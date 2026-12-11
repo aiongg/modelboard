@@ -21,8 +21,12 @@ import {
 } from '../core/wheel.ts';
 import { isEditableTarget } from './keyboard.ts';
 
+/**
+ * Read only in event handlers, never while the attachment sets up: the attachment runs in an
+ * effect, so a reactive read there would recreate it on every change and drop gestures in
+ * progress.
+ */
 export interface PanZoomOptions {
-  /** Read at event time, so the attachment is created once and never re-runs per frame. */
   readonly getViewport: () => Viewport;
   readonly onChange: (viewport: Viewport) => void;
   /** Read at the start of each wheel stream. */
@@ -108,16 +112,16 @@ export const panZoom =
     let wheelStream: WheelStream | null = null;
     let lastPointerType = 'mouse';
     let arming: PointerArming = INITIAL_POINTER_ARMING;
-    let seenViewport = options.getViewport();
+    // Set from the first pointer report, not here: the attachment runs in an effect, and reading
+    // the viewport during setup would recreate it on every board move.
+    let seenViewport: Viewport | null = null;
 
     // Any change counts, wherever it came from (wheel, drag, keys, zoom buttons, deep links).
     // Checked before each pointer report, so the anchor is where the pointer was when it moved.
     const trackPointer = (clientX: number, clientY: number) => {
       const viewport = options.getViewport();
-      if (!isSameViewport(viewport, seenViewport)) {
-        seenViewport = viewport;
-        arming = boardMoved(arming);
-      }
+      if (seenViewport && !isSameViewport(viewport, seenViewport)) arming = boardMoved(arming);
+      seenViewport = viewport;
       arming = pointerAt(arming, { x: clientX, y: clientY });
     };
 
