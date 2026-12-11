@@ -15,6 +15,7 @@ import {
   makeUseCases,
   NO_CHAT_SEARCH,
   NO_GITHUB,
+  NO_GIT,
   NodeFileSystem,
   NotFoundError,
   PathNotAllowedError,
@@ -35,6 +36,7 @@ const deps = () => ({
   accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve('/x') },
   chatSearch: NO_CHAT_SEARCH,
   github: NO_GITHUB,
+  git: NO_GIT,
 });
 
 const write = (path: string, content: string | Uint8Array): void => {
@@ -180,7 +182,8 @@ describe('workspace files', () => {
       kind: 'file',
       data: { path: join(home, 'proj', 'src', 'main.ts'), line: 1 },
     });
-    expect(created.rect).toMatchObject({ width: 576, height: 720 });
+    // The `windowSize` setting's default, medium.
+    expect(created.rect).toMatchObject({ width: 24 * 24, height: 32 * 24 });
     const read = await board.read(agent.id, created.itemId);
     expect(read.content).toEqual({
       path: 'src/main.ts',
@@ -207,6 +210,7 @@ describe('file selection', () => {
     repos: createRepositories(db),
     fs: new NodeFileSystem(home),
     github: NO_GITHUB,
+    git: NO_GIT,
     workspacePath: join(home, 'proj'),
   });
   const item = (data: object) =>

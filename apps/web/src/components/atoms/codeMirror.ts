@@ -40,7 +40,7 @@ import { changedRange } from '../../lib/core/textChange.ts';
 
 const legacy = (parser: StreamParser<unknown>): Extension => StreamLanguage.define(parser);
 
-const loadLanguage = async (language: FileLanguage): Promise<Extension> => {
+export const loadLanguage = async (language: FileLanguage): Promise<Extension> => {
   switch (language) {
     case 'typescript':
     case 'tsx':
@@ -87,7 +87,7 @@ const loadLanguage = async (language: FileLanguage): Promise<Extension> => {
 };
 
 // Colours come from the app's tokens, so light and dark follow the app.
-const theme = EditorView.theme({
+export const theme = EditorView.theme({
   '&': {
     height: '100%',
     color: 'var(--color-ink)',
@@ -149,7 +149,7 @@ const theme = EditorView.theme({
   },
 });
 
-const highlight = HighlightStyle.define([
+export const highlight = HighlightStyle.define([
   {
     tag: [t.keyword, t.modifier, t.operatorKeyword, t.controlKeyword],
     color: 'var(--syntax-keyword)',

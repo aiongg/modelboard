@@ -119,3 +119,12 @@ export const landResize = (
     neighbours,
     distance: snapDistance(zoom),
   });
+
+/** A world size in whole grid dots; a window snapped to an off-grid neighbour rounds. */
+export const sizeInDots = (size: Size, grid: number = GRID_SIZE): Size => ({
+  width: Math.round(size.width / grid),
+  height: Math.round(size.height / grid),
+});
+
+/** A size in grid dots as the user reads it: width × height. */
+export const dotsLabel = (dots: Size): string => `${String(dots.width)} × ${String(dots.height)}`;

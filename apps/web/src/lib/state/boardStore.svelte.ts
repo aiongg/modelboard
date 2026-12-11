@@ -3,7 +3,9 @@ import {
   EMPTY_USAGE,
   DEFAULT_AGENT_TITLE,
   boundsOf,
+  defaultItemSize,
   ITEM_KIND_SPECS,
+  DIFF_DEFAULT_DATA,
   FILE_DEFAULT_DATA,
   NOTE_DEFAULT_DATA,
   newAgentId,
@@ -22,6 +24,9 @@ import {
   type BoardSnapshotResponse,
   type ClosedChat,
   type ItemId,
+  type DiffData,
+  type DiffItem,
+  type ItemKind,
   type FileItem,
   type FileSelection,
   type NoteColor,
@@ -31,6 +36,7 @@ import {
   type Settings,
   type Size,
   type UpdateBoardItemPatch,
+  type WindowSize,
   type WorkspaceId,
 } from '@modelboard/shared';
 import { SvelteMap } from 'svelte/reactivity';
@@ -61,6 +67,8 @@ interface BoardDeps {
   readonly gateway: BoardGateway;
   readonly queue: SaveQueue;
   readonly agents: AgentsStore;
+  /** The `windowSize` setting, read when a window opens. */
+  readonly windowSize: () => WindowSize;
 }
 
 /** Defaults a new agent starts with; the server fills in what is missing. */
@@ -167,6 +175,27 @@ export class BoardStore {
     return this.#createItem(centre, { kind: 'file', data: { ...FILE_DEFAULT_DATA } });
   }
 
+  /** Creates a diff window on the working tree in the free spot nearest `centre`; returns its id. */
+  createDiff(centre: Point): ItemId | null {
+    return this.#createItem(centre, { kind: 'diff', data: { ...DIFF_DEFAULT_DATA } });
+  }
+
+  /** Changes what a diff window compares or shows; a new comparison goes back to the file list. */
+  setDiffData(id: ItemId, change: Partial<DiffData>): void {
+    const item = this.items.get(id);
+    if (item?.kind !== 'diff') return;
+    const data = { ...item.data, ...change };
+    if (
+      data.base === item.data.base &&
+      data.head === item.data.head &&
+      data.path === item.data.path
+    ) {
+      return;
+    }
+    this.items.set(id, { ...item, data, updatedAt: nowTimestamp() });
+    this.#deps.queue.enqueue({ kind: 'updateItem', itemId: id, patch: { data } });
+  }
+
   /** Creates a file window showing `path` at `rect`, or the nearest free spot, and returns its id. */
   createFileAt(rect: Rect, path: string): ItemId | null {
     const centre = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
@@ -194,7 +223,7 @@ export class BoardStore {
       return existing.id;
     }
     const anchor = near.beside === null ? undefined : this.items.get(near.beside);
-    const size = ITEM_KIND_SPECS.file.defaultSize;
+    const size = this.newWindowSize('file');
     const placed = anchor && placeRightOf(anchor, size, [...this.items.values()]);
     return this.#createItem(
       near.centre,
@@ -216,14 +245,17 @@ export class BoardStore {
 
   #createItem(
     centre: Point,
-    content: Pick<NoteItem, 'kind' | 'data'> | Pick<FileItem, 'kind' | 'data'>,
+    content:
+      | Pick<NoteItem, 'kind' | 'data'>
+      | Pick<FileItem, 'kind' | 'data'>
+      | Pick<DiffItem, 'kind' | 'data'>,
     placed?: Rect,
   ): ItemId | null {
     const board = this.board;
     if (!board) return null;
-    const rect = placed ?? this.freeRectNear(centre, ITEM_KIND_SPECS[content.kind].defaultSize);
+    const rect = placed ?? this.freeRectNear(centre, this.newWindowSize(content.kind));
     const now = nowTimestamp();
-    const item: NoteItem | FileItem = {
+    const item: NoteItem | FileItem | DiffItem = {
       id: newItemId(),
       boardId: board.id,
       ...rect,
@@ -258,6 +290,11 @@ export class BoardStore {
     if (item?.kind !== 'file' || sameSelection(item.data.selection ?? null, selection)) return;
     this.items.set(id, { ...item, data: { ...item.data, selection }, updatedAt: nowTimestamp() });
     this.#deps.queue.enqueue({ kind: 'updateItem', itemId: id, patch: { data: { selection } } });
+  }
+
+  /** The size of a new window of `kind`, from the `windowSize` setting; notes have their own. */
+  newWindowSize(kind: ItemKind): Size {
+    return defaultItemSize(kind, this.#deps.windowSize());
   }
 
   /** The free spot nearest `centre` (world coordinates) for a new window of `size`. */
@@ -305,7 +342,7 @@ export class BoardStore {
       (i) => i.kind === 'agent' && i.data.agentId === fromAgentId,
     );
     const anchor = fromItem ?? { x: 0, y: 0, width: 0, height: 0 };
-    const rect = placeRightOf(anchor, ITEM_KIND_SPECS.agent.defaultSize, [...this.items.values()]);
+    const rect = placeRightOf(anchor, this.newWindowSize('agent'), [...this.items.values()]);
     const { agent, item } = this.#addLocalAgent(board, rect, {
       title: pickupTitle(from.title),
       model: from.model,
@@ -347,7 +384,7 @@ export class BoardStore {
       if (!this.#deps.agents.get(op.agent.id)) this.#deps.agents.addLocal(op.agent);
       if (!closing.includes(op.itemId) && !this.items.has(op.itemId)) {
         const { x, y, width, height } = op.input;
-        const size = ITEM_KIND_SPECS.agent.defaultSize;
+        const size = this.newWindowSize('agent');
         this.items.set(op.itemId, {
           id: op.itemId,
           boardId: board.id,

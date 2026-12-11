@@ -78,7 +78,10 @@ it('shows a pickup still on its way after a reload, and sends it with the same i
   const page = () => {
     const agents = new AgentsStore({} as AgentGateway, storage);
     const queue = new SaveQueue({ gateway, journal });
-    return { agents, board: new BoardStore(workspaceId, { gateway, queue, agents }) };
+    return {
+      agents,
+      board: new BoardStore(workspaceId, { gateway, queue, agents, windowSize: () => 'medium' }),
+    };
   };
 
   const before = page();
@@ -127,7 +130,7 @@ it('is live only after a snapshot fetched since its stream last opened', async (
     seen: memory<Timestamp>(),
   });
   const queue = new SaveQueue({ gateway, journal: memory<SaveOp[]>() });
-  const board = new BoardStore(workspaceId, { gateway, queue, agents });
+  const board = new BoardStore(workspaceId, { gateway, queue, agents, windowSize: () => 'medium' });
   const settle = async () => {
     pending.shift()?.();
     await new Promise((r) => setTimeout(r, 0));
