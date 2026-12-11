@@ -41,6 +41,7 @@ import { AgentRecords } from '../sessions/agent-records.ts';
 import { PermissionBroker } from '../sessions/permission-broker.ts';
 import { AgentSessionFiles } from '../sessions/session-files.ts';
 import { SessionManager } from '../sessions/session-manager.ts';
+import { TranscriptService } from '../sessions/transcript-service.ts';
 import { accountConfigDirs } from '../sessions/transcripts.ts';
 import { forwardedHostTools, MODELBOARD_PROMPT_NOTE } from '../tools/index.ts';
 import { HostChannel } from './host-channel.ts';
@@ -98,11 +99,19 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
     logger,
   );
   const records = new AgentRecords(deps.repos, channel, deps.clock, files);
+  // Only this worker's own agent has a live tail; attached agent windows are read from files.
+  const transcripts = new TranscriptService({
+    repos: deps.repos,
+    configDirs: () => accountConfigDirs(deps.accounts, deps.defaultConfigDir, logger),
+    liveTail: (id) => Promise.resolve(id === agentId ? records.liveEntries(id) : null),
+    logger,
+  });
   const manager = new SessionManager({
     runtime: deps.runtime,
     records,
     broker: new PermissionBroker(records, logger),
     repos: deps.repos,
+    transcripts,
     files,
     fs: deps.fs,
     github: deps.github,

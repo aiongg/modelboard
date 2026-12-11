@@ -115,6 +115,7 @@ const setup = async (maxRunning = 6) => {
     records,
     broker: new PermissionBroker(records, logger),
     repos,
+    transcripts: NO_TRANSCRIPTS,
     files,
     fs: new NodeFileSystem(home),
     github: NO_GITHUB,

@@ -51,6 +51,8 @@ export interface SupervisorDeps {
   board: BoardOperations;
   scheduler: SlotScheduler;
   logger: Logger;
+  /** Runs before a new worker is started for the agent; a failure is logged and ignored. */
+  beforeStart?: (agentId: AgentId) => Promise<void>;
   /** How long a new worker may take to answer on its socket. */
   startTimeoutMs?: number;
   helloTimeoutMs?: number;
@@ -302,6 +304,11 @@ export class WorkerSupervisor implements LinkCommands {
       // No worker yet.
     }
     const socketPath = this.#socketFor(agentId);
+    try {
+      await this.#d.beforeStart?.(agentId);
+    } catch (err) {
+      logger.warn({ err, agentId }, 'preparing the agent before its worker starts failed');
+    }
     try {
       await launcher.launch(agentId, socketPath);
     } catch (err) {
