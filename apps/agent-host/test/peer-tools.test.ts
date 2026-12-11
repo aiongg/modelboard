@@ -12,7 +12,10 @@ const SECRET = 'test-secret';
 const me = newAgentId();
 const other = newAgentId();
 
-type Reply = { status: number; body?: unknown };
+interface Reply {
+  status: number;
+  body?: unknown;
+}
 
 let dir: string;
 let servers: Server[] = [];

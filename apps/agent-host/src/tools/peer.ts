@@ -57,7 +57,7 @@ const once = (
             res.on('data', (chunk: Buffer) => chunks.push(chunk));
             res.on('end', () => {
               const text = Buffer.concat(chunks).toString('utf8');
-              let parsed: unknown = null;
+              let parsed: unknown;
               try {
                 parsed = text === '' ? null : (JSON.parse(text) as unknown);
               } catch {
