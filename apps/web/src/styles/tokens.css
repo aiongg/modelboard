@@ -48,7 +48,7 @@
   --note-blue: #bfdbfe;
   --note-green: #bbf7d0;
   --note-purple: #ddd6fe;
-  --note-white: #fbfaf7;
+  --note-white: var(--color-surface);
   --note-ink: #2a2516;
   --note-grip: rgb(0 0 0 / 0.06);
   --note-grip-hover: rgb(0 0 0 / 0.1);
@@ -58,7 +58,6 @@
   --radius-md: 10px;
   --radius-lg: 16px;
   --radius-pill: 999px;
-  --radius-note: 4px;
   --radius-window: 12px;
 
   /* Shadows */
@@ -135,12 +134,15 @@
     --color-chrome-hover: rgb(255 255 255 / 0.06);
     --color-scrim: rgb(0 0 0 / 0.5);
 
-    --note-yellow: #e9d27a;
-    --note-pink: #e7b4cf;
-    --note-blue: #a9c4e8;
-    --note-green: #a8dcb9;
-    --note-purple: #c3b9ea;
-    --note-white: #dcdad4;
+    --note-yellow: #3a3320;
+    --note-pink: #3b2631;
+    --note-blue: #202e42;
+    --note-green: #1f3429;
+    --note-purple: #2e2942;
+    --note-white: var(--color-surface);
+    --note-ink: var(--color-ink);
+    --note-grip: rgb(255 255 255 / 0.05);
+    --note-grip-hover: rgb(255 255 255 / 0.1);
 
     --shadow-panel: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.35);
     --shadow-note: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 16px rgb(0 0 0 / 0.3);

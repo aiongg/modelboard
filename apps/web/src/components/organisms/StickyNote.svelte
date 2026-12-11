@@ -157,7 +157,8 @@
     flex-direction: column;
     width: 100%;
     height: 100%;
-    border-radius: var(--radius-note);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-window);
     background: var(--note-bg, var(--note-yellow));
     color: var(--note-ink);
     box-shadow: var(--shadow-note);
@@ -181,7 +182,7 @@
     flex: none;
     height: var(--note-grip-height);
     padding: 0 var(--space-1);
-    border-radius: var(--radius-note) var(--radius-note) 0 0;
+    border-radius: calc(var(--radius-window) - 1px) calc(var(--radius-window) - 1px) 0 0;
     background: var(--note-grip);
     cursor: grab;
     touch-action: none;
