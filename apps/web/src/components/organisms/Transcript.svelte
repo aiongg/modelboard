@@ -28,7 +28,7 @@
   let { groups, running, live, loading, variant, agentTitle, onRetry, onDecide }: Props = $props();
 
   /** Groups a preview shows. */
-  const PREVIEW_GROUPS = 4;
+  const PREVIEW_GROUPS = 6;
   /** Pixels from the bottom that still count as "at the bottom". */
   const STICK_SLOP = 32;
 
@@ -41,6 +41,16 @@
   let seenSize = 0;
 
   const shown = $derived(variant === 'preview' ? groups.slice(-PREVIEW_GROUPS) : groups);
+  /** Messages waiting for the current turn go below the live status row. */
+  const waitingFrom = $derived.by(() => {
+    let i = shown.length;
+    while (i > 0) {
+      const group = shown[i - 1];
+      if (group?.kind !== 'user' || group.delivery === 'delivered') break;
+      i -= 1;
+    }
+    return i;
+  });
 
   function toBottom() {
     if (!scroller) return;
@@ -70,6 +80,11 @@
     const count = groups.length;
     const last = groups.at(-1);
     const size = last?.kind === 'text' ? last.text.length : 0;
+    // A message just sent from here: show it, wherever the user had scrolled.
+    if (count > seenCount && last?.kind === 'user' && last.delivery === 'sending') {
+      stuck = true;
+      unseen = false;
+    }
     if (stuck) toBottom();
     else if (count > seenCount || size > seenSize) unseen = true;
     seenCount = count;
@@ -86,6 +101,44 @@
     group.source === 'user' ? null : (agentTitle(group.source.agentId) ?? 'another agent');
 </script>
 
+{#snippet item(group: TranscriptGroup)}
+  {#if group.kind === 'user'}
+    <MessageBubble
+      text={group.text}
+      fromAgent={fromAgent(group)}
+      delivery={group.delivery}
+      onRetry={onRetry && variant === 'chat'
+        ? () => {
+            onRetry(group.id as MessageId);
+          }
+        : undefined}
+    />
+  {:else if group.kind === 'text'}
+    <AssistantText text={group.text} streaming={group.streaming} />
+  {:else if group.kind === 'steps'}
+    <StepsFold
+      label={group.label}
+      steps={group.steps}
+      pending={group.pending}
+      failed={group.failed}
+      {running}
+    />
+  {:else if group.kind === 'permission'}
+    <PermissionCard
+      toolName={group.request.toolName}
+      input={group.request.input}
+      title={group.request.title}
+      reason={group.request.reason}
+      decision={group.request.decision}
+      onDecide={(decision: 'allow' | 'deny') => {
+        onDecide?.(group.request.requestId, decision);
+      }}
+    />
+  {:else}
+    <p class="notice" class:error={group.tone === 'error'}>{group.text}</p>
+  {/if}
+{/snippet}
+
 <div class="transcript {variant}">
   <div
     class="scroller"
@@ -100,46 +153,15 @@
       {:else if groups.length === 0 && !live}
         <p class="placeholder empty">Send a message to start.</p>
       {/if}
-      {#each shown as group (group.id)}
-        {#if group.kind === 'user'}
-          <MessageBubble
-            text={group.text}
-            fromAgent={fromAgent(group)}
-            delivery={group.delivery}
-            onRetry={onRetry && variant === 'chat'
-              ? () => {
-                  onRetry(group.id as MessageId);
-                }
-              : undefined}
-          />
-        {:else if group.kind === 'text'}
-          <AssistantText text={group.text} streaming={group.streaming} />
-        {:else if group.kind === 'steps'}
-          <StepsFold
-            label={group.label}
-            steps={group.steps}
-            pending={group.pending}
-            failed={group.failed}
-            {running}
-          />
-        {:else if group.kind === 'permission'}
-          <PermissionCard
-            toolName={group.request.toolName}
-            input={group.request.input}
-            title={group.request.title}
-            reason={group.request.reason}
-            decision={group.request.decision}
-            onDecide={(decision: 'allow' | 'deny') => {
-              onDecide?.(group.request.requestId, decision);
-            }}
-          />
-        {:else}
-          <p class="notice" class:error={group.tone === 'error'}>{group.text}</p>
-        {/if}
+      {#each shown.slice(0, waitingFrom) as group (group.id)}
+        {@render item(group)}
       {/each}
       {#if live}
         <LiveStatus text={live.text} busy={live.busy} />
       {/if}
+      {#each shown.slice(waitingFrom) as group (group.id)}
+        {@render item(group)}
+      {/each}
     </div>
   </div>
   {#if unseen && variant === 'chat'}

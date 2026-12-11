@@ -45,6 +45,8 @@
   /** Header widths (unscaled px) below which the chips get shorter. */
   const NARROW = 560;
   const TIGHT = 440;
+  /** Below this even the chips shrink; above it only the title gives way. */
+  const SQUEEZED = 380;
 
   let width = $state(NARROW);
 
@@ -66,13 +68,13 @@
     {/if}
   </span>
   <AgentStatusDot status={agent.status} />
-  {#if attention}
+  {#if attention && variant !== 'fullscreen'}
     <span class="attention-badge" title="Waiting for your approval">
       <Icon icon={BellRing} size={13} />
       {#if width >= NARROW}<span>Needs approval</span>{/if}
     </span>
   {/if}
-  <span class="chips">
+  <span class="chips" class:squeezed={width < SQUEEZED}>
     {#if variant === 'preview'}
       <span class="model">{modelName} · {agent.effort}</span>
     {:else}
@@ -81,6 +83,7 @@
         effort={agent.effort}
         {models}
         {warnReread}
+        compact={width < NARROW}
         onChange={(patch: Partial<AgentConfigFields>) => {
           onConfigure?.(patch);
         }}
@@ -145,9 +148,10 @@
     }
   }
 
+  /* The title gives way first, then the chips. */
   .title {
     display: inline-flex;
-    flex: 0 1 auto;
+    flex: 0 100 auto;
     min-width: 48px;
     overflow: hidden;
   }
@@ -178,9 +182,13 @@
     align-items: center;
     justify-content: flex-end;
     gap: var(--space-1);
-    flex: 1 1 0;
+    flex: 1 0 auto;
     min-width: 0;
     margin-left: auto;
+  }
+
+  .chips.squeezed {
+    flex-shrink: 1;
   }
 
   .model {

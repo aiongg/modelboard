@@ -12,10 +12,12 @@
     models: readonly ModelOption[];
     /** The chat has turns, so a change rereads all of it. */
     warnReread: boolean;
+    /** Leaves out the chevron, for narrow headers. */
+    compact?: boolean;
     onChange: (patch: { model?: string; effort?: Effort }) => void;
   }
 
-  let { model, effort, models, warnReread, onChange }: Props = $props();
+  let { model, effort, models, warnReread, compact = false, onChange }: Props = $props();
 
   let open = $state(false);
   let anchor = $state<HTMLElement>();
@@ -44,7 +46,7 @@
       }}
     >
       <span class="text">{displayName} · {effort}</span>
-      <Icon icon={ChevronDown} size={12} />
+      {#if !compact}<Icon icon={ChevronDown} size={12} />{/if}
     </ChipButton>
   </span>
   <Popover

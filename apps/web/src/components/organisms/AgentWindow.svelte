@@ -63,6 +63,7 @@
 </section>
 
 <style>
+  /* No overflow clipping: header popovers may extend past the window. */
   .agent {
     display: flex;
     flex-direction: column;
@@ -75,15 +76,6 @@
     transition:
       box-shadow var(--duration-medium) var(--ease-out),
       border-color var(--duration-medium) var(--ease-out);
-  }
-
-  /* Popovers from the header may extend past the window, so only the transcript clips. */
-  .agent :global(.transcript) {
-    overflow: hidden;
-  }
-
-  .agent :global(.chat) {
-    border-radius: inherit;
   }
 
   .agent.dragging {

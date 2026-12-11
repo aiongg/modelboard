@@ -1,6 +1,6 @@
 <script lang="ts">
   import ArrowUp from '@lucide/svelte/icons/arrow-up';
-  import Square from '@lucide/svelte/icons/square';
+  import CircleStop from '@lucide/svelte/icons/circle-stop';
   import { MESSAGE_TEXT_MAX } from '@modelboard/shared';
   import { tick } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
@@ -64,14 +64,14 @@
     class="field"
     rows="1"
     maxlength={MESSAGE_TEXT_MAX}
-    placeholder={running ? 'Queue a message for the next turn' : 'Message the agent'}
+    placeholder={running ? 'Queue a message' : 'Message the agent'}
     aria-label="Message"
     enterkeyhint={enterSends ? 'send' : 'enter'}
     onkeydown={onKeydown}
     oninput={fit}></textarea>
   <div class="actions">
     {#if running}
-      <IconButton icon={Square} label="Stop" size="sm" onclick={onStop} />
+      <IconButton icon={CircleStop} label="Stop" size="sm" onclick={onStop} />
     {/if}
     <IconButton
       icon={ArrowUp}
@@ -129,6 +129,11 @@
 
   .actions :global(.icon-button.primary) {
     border-radius: var(--radius-pill);
+  }
+
+  .actions :global(.icon-button.primary:disabled) {
+    background: var(--color-accent);
+    opacity: 0.35;
   }
 
   @media (pointer: coarse) {
