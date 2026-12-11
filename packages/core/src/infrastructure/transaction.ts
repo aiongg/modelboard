@@ -1,7 +1,6 @@
 import type { Kysely } from 'kysely';
 import type { Repositories, TransactionRunner } from '../domain/ports.ts';
 import type { Database } from './db/schema.ts';
-import { KyselyAgentEntryRepository } from './repositories/kysely-agent-entry-repository.ts';
 import { KyselyAgentMarkRepository } from './repositories/kysely-agent-mark-repository.ts';
 import { KyselyAgentRepository } from './repositories/kysely-agent-repository.ts';
 import { KyselyAgentSessionRepository } from './repositories/kysely-agent-session-repository.ts';
@@ -23,7 +22,6 @@ export const createRepositories = (
   boards: new KyselyBoardRepository(db),
   items: new KyselyBoardItemRepository(db, logger),
   agents: new KyselyAgentRepository(db),
-  entries: new KyselyAgentEntryRepository(db),
   marks: new KyselyAgentMarkRepository(db),
   sessions: new KyselyAgentSessionRepository(db),
   legacyEntries: new KyselyLegacyEntryRepository(db),

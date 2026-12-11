@@ -22,6 +22,7 @@ import {
   PROVISIONAL_SEQ_MIN,
 } from '@modelboard/shared';
 import type { AgentEntry, AgentId, EntryId, Timestamp } from '@modelboard/shared';
+import { sql } from 'kysely';
 import { pino } from 'pino';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { matchUserMarks, pruneLegacyEntries } from '../src/sessions/legacy-entries.ts';
@@ -100,6 +101,15 @@ const writeSession = (configDir: string, sessionId: string, lines: readonly Line
   const path = transcriptPath(configDir, cwd, sessionId);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, jsonl(lines));
+};
+
+/** Stores a row in the old content table, as a worker of an earlier release writes it. */
+const legacyRow = async (row: Record<string, unknown> & { id: string; kind: string }) => {
+  const { id, kind, agentId: _agentId, createdAt: _createdAt, ...fields } = row;
+  await sql`insert into agent_entries (id, agent_id, seq, kind, data, created_at)
+    values (${id}, ${agentId},
+      (select coalesce(max(seq), 0) + 1 from agent_entries where agent_id = ${agentId}),
+      ${kind}, ${JSON.stringify(fields)}, ${NOW})`.execute(db);
 };
 
 const userMark = (id: string, text: string | null, extra: { claudeUuid?: string } = {}) =>
@@ -211,6 +221,45 @@ describe('TranscriptService', () => {
 });
 
 describe('pruneLegacyEntries', () => {
+  it('moves metadata rows written after the migration into marks, once and in order', async () => {
+    writeSession(dirB(), S1, [userLine('hi', {}), assistantLine('msg_1', text('One'))]);
+    await repos.sessions.upsert(agentId, S1, NOW, null);
+    const content = { agentId, createdAt: NOW };
+    await legacyRow({ ...content, id: 'msg_1:0', kind: 'assistant_text', text: 'One' });
+    await legacyRow({
+      ...content,
+      id: 'sub-tool',
+      kind: 'tool_call',
+      toolUseId: 'sub-tool',
+      name: 'Bash',
+      input: {},
+      parentToolUseId: 'task-1',
+      result: null,
+    });
+    await legacyRow({ id: 'late-notice', kind: 'notice', text: 'Stopped' });
+    await legacyRow({ id: 'late-user', kind: 'user_message', text: 'hi', source: 'user' });
+    await legacyRow({ id: 'old:0', kind: 'assistant_text', text: 'Old' });
+    await legacyRow({ id: 'late-result', kind: 'notice', text: 'After old' });
+
+    const deps = { repos, transcripts: service, logger: pino({ level: 'silent' }) };
+    const first = await pruneLegacyEntries(deps);
+    expect(first).toMatchObject({ agents: 1, moved: 3, deleted: 2, kept: 1 });
+    expect((await repos.legacyEntries.listByAgent(agentId)).map((e) => e.id)).toEqual(['old:0']);
+    const marks = await repos.marks.listByAgent(agentId);
+    // Anchored after the nearest earlier content row that is not a subagent's.
+    expect(marks.map((m) => [m.id, m.kind, m.afterEntryId])).toEqual([
+      ['late-notice', 'notice', 'msg_1:0'],
+      ['late-user', 'user_message', 'msg_1:0'],
+      ['late-result', 'notice', 'old:0'],
+    ]);
+    expect(marks.map((m) => m.seq)).toEqual([1, 2, 3]);
+    expect(marks[1]?.data).toMatchObject({ source: 'user' });
+
+    const again = await pruneLegacyEntries(deps);
+    expect(again).toMatchObject({ moved: 0, deleted: 0, matched: 0 });
+    expect(await repos.marks.listByAgent(agentId)).toEqual(marks);
+  });
+
   it('ties user messages to their lines, drops rows the file holds and keeps the rest', async () => {
     const first = '00000000-0000-4000-9000-000000000011';
     const batch = '00000000-0000-4000-9000-000000000012';
@@ -226,7 +275,7 @@ describe('pruneLegacyEntries', () => {
     await userMark('m-a', 'a');
     await userMark('m-b', 'b');
     const content = { agentId, createdAt: NOW };
-    await repos.entries.upsert({
+    await legacyRow({
       ...content,
       id: 'sub-tool' as EntryId,
       kind: 'tool_call',
@@ -236,13 +285,13 @@ describe('pruneLegacyEntries', () => {
       parentToolUseId: 'task-1',
       result: null,
     });
-    await repos.entries.upsert({
+    await legacyRow({
       ...content,
       id: 'msg_1:0' as EntryId,
       kind: 'assistant_text',
       text: 'One',
     });
-    await repos.entries.upsert({
+    await legacyRow({
       ...content,
       id: 'old:0' as EntryId,
       kind: 'assistant_text',
@@ -250,7 +299,13 @@ describe('pruneLegacyEntries', () => {
     });
 
     const deps = { repos, transcripts: service, logger: pino({ level: 'silent' }) };
-    expect(await pruneLegacyEntries(deps)).toEqual({ agents: 1, deleted: 2, kept: 1, matched: 3 });
+    expect(await pruneLegacyEntries(deps)).toEqual({
+      agents: 1,
+      deleted: 2,
+      kept: 1,
+      matched: 3,
+      moved: 0,
+    });
     expect((await repos.legacyEntries.listByAgent(agentId)).map((e) => e.id)).toEqual(['old:0']);
     const marks = new Map((await repos.marks.listByAgent(agentId)).map((m) => [m.id, m]));
     expect(marks.get('m-earlier' as EntryId)).toMatchObject({ claudeUuid: null });
@@ -263,7 +318,13 @@ describe('pruneLegacyEntries', () => {
       data: { text: 'b' },
     });
 
-    expect(await pruneLegacyEntries(deps)).toEqual({ agents: 1, deleted: 0, kept: 1, matched: 0 });
+    expect(await pruneLegacyEntries(deps)).toEqual({
+      agents: 1,
+      deleted: 0,
+      kept: 1,
+      matched: 0,
+      moved: 0,
+    });
     // The archive row and the message before it come first; the batch shows as two messages.
     expect(summary(await service.listEntries(agentId, 0))).toEqual([
       'user_message:from a session before /clear',

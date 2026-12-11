@@ -10,6 +10,8 @@ import {
 } from '@modelboard/shared';
 import type {
   Account,
+  AgentEntry,
+  AgentEntryDraft,
   AgentEntryKind,
   AgentId,
   EntryId,
@@ -47,6 +49,15 @@ let home: string;
 let outside: string;
 let db: ReturnType<typeof createDatabase>;
 let events: { workspaceId: string; event: WorkspaceEvent }[];
+
+/** Stores a legacy chat row (the pickup tests read rows as their transcript). */
+const seedLegacyRow = async (entry: AgentEntryDraft): Promise<void> => {
+  const { id, agentId, kind, createdAt, ...fields } = entry;
+  await sql`insert into agent_entries (id, agent_id, seq, kind, data, created_at)
+    values (${id}, ${agentId},
+      (select coalesce(max(seq), 0) + 1 from agent_entries where agent_id = ${agentId}),
+      ${kind}, ${JSON.stringify(fields)}, ${createdAt})`.execute(db);
+};
 
 const setup = async () => {
   await runMigrations(db);
@@ -353,7 +364,7 @@ describe('use cases', () => {
     ]);
   });
 
-  it('upserts transcript entries by id with a per-agent seq', async () => {
+  it('lists agents by status', async () => {
     const { deps, useCases } = await setup();
     const { workspace } = await useCases.workspaces.openWorkspace({
       id: newWorkspaceId(),
@@ -365,48 +376,7 @@ describe('use cases', () => {
       x: 0,
       y: 0,
     });
-    const base = { agentId: agent.id, createdAt: new Date().toISOString() as Timestamp };
-    const entries = deps.repos.entries;
-    await entries.upsert({
-      ...base,
-      id: 'e1' as EntryId,
-      kind: 'user_message',
-      text: 'hi',
-      source: 'user',
-      attachments: [],
-      pickup: null,
-      handoff: false,
-    });
-    await entries.upsert({ ...base, id: 'e2' as EntryId, kind: 'assistant_text', text: 'Hel' });
-    const updated = await entries.upsert({
-      ...base,
-      id: 'e2' as EntryId,
-      kind: 'assistant_text',
-      text: 'Hello',
-    });
-    expect(updated).toMatchObject({ seq: 2, text: 'Hello' });
-    const stored = await deps.repos.legacyEntries.listByAgent(agent.id);
-    expect(stored.map((e) => [e.seq, e.kind])).toEqual([
-      [1, 'user_message'],
-      [2, 'assistant_text'],
-    ]);
-
-    const permission = {
-      ...base,
-      kind: 'permission_request' as const,
-      requestId: 'r1' as PermissionRequestId,
-      toolName: 'Bash',
-      input: { command: 'ls' },
-      title: null,
-      reason: null,
-    };
-    await entries.upsert({ ...permission, id: 'p1' as EntryId, decision: 'pending' });
-    await entries.upsert({ ...permission, id: 'p2' as EntryId, decision: 'allowed' });
-    const pending = await entries.listPendingPermissions(agent.id);
-    expect(pending.map((e) => e.id)).toEqual(['p1']);
-    expect(await entries.findById('p2' as EntryId)).toMatchObject({ decision: 'allowed' });
-    expect(await entries.findById('nope' as EntryId)).toBeUndefined();
-
+    const base = { createdAt: new Date().toISOString() as Timestamp };
     await deps.repos.agents.updateRuntime(
       agent.id,
       { ...agent, status: 'running' },
@@ -416,6 +386,42 @@ describe('use cases', () => {
       agent.id,
     ]);
     expect(await deps.repos.agents.listByStatus(['error'])).toEqual([]);
+  });
+
+  it('reads an agent window through the transcript reader', async () => {
+    const { deps, useCases } = await setup();
+    const { workspace } = await useCases.workspaces.openWorkspace({
+      id: newWorkspaceId(),
+      path: '~',
+    });
+    const { agent, item } = await useCases.agents.createAgent(workspace.id, {
+      agentId: newAgentId(),
+      itemId: newItemId(),
+      x: 0,
+      y: 0,
+    });
+    const base = { agentId: agent.id, createdAt: new Date().toISOString() as Timestamp };
+    const entries: AgentEntry[] = [
+      { ...base, id: 'f1' as EntryId, seq: 1, kind: 'assistant_text', text: 'First reply' },
+      { ...base, id: 'f2' as EntryId, seq: 2, kind: 'assistant_text', text: 'Last reply' },
+    ];
+    const asked: unknown[][] = [];
+    const transcripts: TranscriptReader = {
+      listFirst: () => Promise.resolve([]),
+      listRecent: (id, limit, kinds) => {
+        asked.push([id, limit, kinds]);
+        return Promise.resolve(
+          entries.filter((e) => kinds?.includes(e.kind) ?? true).slice(-limit),
+        );
+      },
+    };
+    const board = makeBoardOperations({ ...deps, transcripts });
+    const read = await board.read(agent.id, item.id, 'transcript');
+    expect(read.content).toMatchObject({
+      lastReply: 'Last reply',
+      transcript: [{ kind: 'assistant_text', text: 'First reply' }, { text: 'Last reply' }],
+    });
+    expect(asked[0]).toEqual([agent.id, 1, ['assistant_text']]);
   });
 
   it('confines folders to home, also through symlinks', async () => {
@@ -460,7 +466,7 @@ describe('use cases', () => {
       isError = false,
     ) => {
       const base = { agentId, createdAt: new Date().toISOString() as Timestamp };
-      const entries = deps.repos.entries;
+      const entries = { upsert: seedLegacyRow };
       await entries.upsert({
         ...base,
         id: id(),

@@ -1,8 +1,18 @@
-import type { AgentEntry, AgentId, EntryId } from '@modelboard/shared';
-import type { Kysely } from 'kysely';
+import { AgentEntry } from '@modelboard/shared';
+import type { AgentId, EntryId } from '@modelboard/shared';
+import type { Kysely, Selectable } from 'kysely';
 import type { LegacyEntryRepository } from '../../domain/ports.ts';
-import type { Database } from '../db/schema.ts';
-import { toEntity } from './kysely-agent-entry-repository.ts';
+import type { AgentEntriesTable, Database } from '../db/schema.ts';
+
+const toEntity = (row: Selectable<AgentEntriesTable>): AgentEntry =>
+  AgentEntry.parse({
+    ...(JSON.parse(row.data) as object),
+    id: row.id,
+    agentId: row.agent_id,
+    seq: row.seq,
+    kind: row.kind,
+    createdAt: row.created_at,
+  });
 
 const DELETE_CHUNK = 500;
 

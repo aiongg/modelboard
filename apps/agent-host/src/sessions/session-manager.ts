@@ -6,6 +6,7 @@ import type {
   FileSystem,
   GithubSource,
   Repositories,
+  TranscriptReader,
 } from '@modelboard/core';
 import { AGENT_TITLE_MAX, DEFAULT_AGENT_TITLE, isHandoffTurn } from '@modelboard/shared';
 import type {
@@ -56,6 +57,8 @@ export interface SessionManagerDeps {
   repos: Repositories;
   /** Finds the agent's current session file when the manager first sees the agent. */
   files: SessionFiles;
+  /** Reads attached agent windows. */
+  transcripts: TranscriptReader;
   /** Reads attached file windows. */
   fs: FileSystem;
   github: GithubSource;
@@ -195,11 +198,11 @@ export class SessionManager {
 
   /** Stores the message with a snapshot of its attachments and queues it for a turn. */
   async #receive(agent: Agent, state: AgentState, input: InternalMessageInput): Promise<void> {
-    const { records, repos, fs, github } = this.#d;
+    const { records, repos, transcripts, fs, github } = this.#d;
     const entryId = input.messageId as string as EntryId;
     if (this.#seenMessages.has(entryId) || (await repos.marks.findById(entryId))) return;
     const attachments = await snapshotAttachments(
-      { repos, fs, github },
+      { repos, transcripts, fs, github },
       agent.workspaceId,
       input.attachments.map((a) => a.itemId),
     );

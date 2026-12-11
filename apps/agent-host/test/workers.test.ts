@@ -111,7 +111,7 @@ const setup = async () => {
     });
 
   /** One agent host process: its own event bus, scheduler and supervisor. */
-  const startHost = async () => {
+  const startHost = async (beforeStart?: (agentId: AgentId) => Promise<void>) => {
     const bus = new HostEventBus();
     const events: HostEvent[] = [];
     bus.subscribe((e) => events.push(e));
@@ -140,6 +140,7 @@ const setup = async () => {
         logger,
       }),
       logger,
+      ...(beforeStart && { beforeStart }),
     });
     const started = await supervisor.start();
     return { supervisor, events, started };
@@ -218,6 +219,27 @@ describe('agent workers', () => {
     expect(t.launcher.workers.size).toBe(1);
 
     second.supervisor.close();
+    await t.launcher.shutdown('test over');
+  });
+});
+
+describe('worker start', () => {
+  it('runs the before-start step for the agent ahead of launching its worker', async () => {
+    const t = await setup();
+    const seen: [AgentId, number][] = [];
+    const host = await t.startHost((agentId) => {
+      seen.push([agentId, t.launcher.workers.size]);
+      return Promise.resolve();
+    });
+    await host.supervisor.sendMessage(t.agent.id, {
+      messageId: newMessageId(),
+      text: 'hello',
+      source: 'user',
+      attachments: [],
+    });
+    expect(seen).toEqual([[t.agent.id, 0]]);
+    expect(t.launcher.workers.size).toBe(1);
+    host.supervisor.close();
     await t.launcher.shutdown('test over');
   });
 });

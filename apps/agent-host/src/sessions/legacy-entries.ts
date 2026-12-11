@@ -1,7 +1,8 @@
 import { NotFoundError } from '@modelboard/core';
-import type { AgentMark, Repositories } from '@modelboard/core';
+import { MARK_KINDS } from '@modelboard/core';
+import type { AgentMark, MarkKind, Repositories } from '@modelboard/core';
 import { UserMessageEntry } from '@modelboard/shared';
-import type { AgentId, EntryId } from '@modelboard/shared';
+import type { AgentEntry, AgentId, EntryId } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { FileUserLine } from '../runtime/session-file.ts';
 import { userPrompt } from './attachments.ts';
@@ -98,7 +99,7 @@ const findRun = (
 };
 
 export interface LegacyPruneDeps {
-  repos: Pick<Repositories, 'marks' | 'legacyEntries'>;
+  repos: Pick<Repositories, 'marks' | 'sessions' | 'legacyEntries'>;
   transcripts: Pick<TranscriptService, 'sessionFiles'>;
   logger: Pick<Logger, 'info' | 'warn'>;
 }
@@ -111,24 +112,29 @@ export interface LegacyPruneResult {
   kept: number;
   /** User messages matched to their session-file line. */
   matched: number;
+  /** Metadata rows written by an earlier release's worker, moved to marks. */
+  moved: number;
 }
 
 /**
  * Removes the chat content rows stored before transcripts were read from session files, for
  * each agent that still has some: rows a session file holds and all subagent rows go, the rest
- * stay as the agent's archive. User messages are tied to their file lines first. Safe to run
- * again; a second run changes nothing.
+ * stay as the agent's archive. Metadata rows (workers of an earlier release keep writing them
+ * after the migration) become marks first, and user messages are tied to their file lines. Safe
+ * to run again; a second run changes nothing.
  */
 export const pruneLegacyEntries = async (deps: LegacyPruneDeps): Promise<LegacyPruneResult> => {
   const { repos, logger } = deps;
-  const result: LegacyPruneResult = { agents: 0, deleted: 0, kept: 0, matched: 0 };
+  const result: LegacyPruneResult = { agents: 0, deleted: 0, kept: 0, matched: 0, moved: 0 };
   for (const agentId of await repos.legacyEntries.agentIdsWithEntries()) {
     try {
-      const one = await pruneAgent(deps, agentId);
+      const one = await pruneLegacyAgent(deps, agentId);
+      if (!one) continue;
       result.agents++;
       result.deleted += one.deleted;
       result.kept += one.kept;
       result.matched += one.matched;
+      result.moved += one.moved;
     } catch (err) {
       if (err instanceof NotFoundError) continue;
       logger.warn({ err, agentId }, 'pruning archived transcript rows failed');
@@ -137,13 +143,81 @@ export const pruneLegacyEntries = async (deps: LegacyPruneDeps): Promise<LegacyP
   return result;
 };
 
-const pruneAgent = async (
-  { repos, transcripts }: LegacyPruneDeps,
+const isMarkKind = (kind: string): kind is MarkKind =>
+  (MARK_KINDS as readonly string[]).includes(kind);
+
+/** An entry's stored fields: everything the row's own columns do not carry. */
+const entryData = (row: AgentEntry): Record<string, unknown> => {
+  const {
+    id: _id,
+    agentId: _agentId,
+    seq: _seq,
+    kind: _kind,
+    createdAt: _createdAt,
+    ...data
+  } = row;
+  return data;
+};
+
+/**
+ * Moves metadata rows into marks, anchored as migration 0006 did: after the nearest earlier
+ * content row of the agent that is not a subagent's. Returns the rows it moved.
+ */
+const moveMetadata = async (
+  { repos }: LegacyPruneDeps,
   agentId: AgentId,
-): Promise<Omit<LegacyPruneResult, 'agents'>> => {
-  const [files, rows, marks] = await Promise.all([
+  rows: readonly AgentEntry[],
+): Promise<AgentEntry[]> => {
+  const metadata = rows.filter((row) => isMarkKind(row.kind));
+  if (metadata.length === 0) return [];
+  const ordinals = (await repos.sessions.listByAgent(agentId)).map((s) => s.ordinal);
+  const sessionOrdinal = ordinals.length > 0 ? Math.max(...ordinals) : null;
+  let anchor: EntryId | null = null;
+  for (const row of rows) {
+    if (!isMarkKind(row.kind)) {
+      if (!('parentToolUseId' in row) || row.parentToolUseId === null) anchor = row.id;
+      continue;
+    }
+    const data = entryData(row);
+    // An old worker rewrites a row it wrote before (a decided permission request), so a mark
+    // that exists takes the newer fields, except a user message, which the prune has reconciled.
+    const existing = await repos.marks.findById(row.id);
+    if (!existing) {
+      await repos.marks.insert({
+        id: row.id,
+        agentId,
+        kind: row.kind as MarkKind,
+        sessionOrdinal,
+        afterEntryId: anchor,
+        claudeUuid: null,
+        blockIndex: null,
+        data,
+        createdAt: row.createdAt,
+      });
+    } else if (row.kind !== 'user_message') {
+      await repos.marks.update(row.id, { data });
+    }
+  }
+  await repos.legacyEntries.deleteByIds(metadata.map((row) => row.id));
+  return metadata;
+};
+
+/**
+ * Prunes one agent's legacy rows (see `pruneLegacyEntries`); null when it has none, which costs
+ * one query.
+ */
+export const pruneLegacyAgent = async (
+  deps: LegacyPruneDeps,
+  agentId: AgentId,
+): Promise<Omit<LegacyPruneResult, 'agents'> | null> => {
+  const { repos, transcripts } = deps;
+  const all = await repos.legacyEntries.listByAgent(agentId);
+  if (all.length === 0) return null;
+  const moved = await moveMetadata(deps, agentId, all);
+  const movedIds = new Set(moved.map((row) => row.id));
+  const rows = all.filter((row) => !movedIds.has(row.id));
+  const [files, marks] = await Promise.all([
     transcripts.sessionFiles(agentId),
-    repos.legacyEntries.listByAgent(agentId),
     repos.marks.listByAgent(agentId),
   ]);
   const indexes = files.flatMap((f) => (f.file ? [f.file] : []));
@@ -159,5 +233,10 @@ const pruneAgent = async (
       indexes.some((index) => index.entry(row.id) !== undefined),
   );
   await repos.legacyEntries.deleteByIds(gone.map((row) => row.id));
-  return { deleted: gone.length, kept: rows.length - gone.length, matched: matches.length };
+  return {
+    deleted: gone.length,
+    kept: rows.length - gone.length,
+    matched: matches.length,
+    moved: moved.length,
+  };
 };

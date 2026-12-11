@@ -20,7 +20,7 @@ import { createLogger } from './logger.ts';
 import { ClaudeAgentSdkRuntime } from './runtime/claude-agent-sdk-runtime.ts';
 import { AgentRecords } from './sessions/agent-records.ts';
 import { CommandCatalog } from './sessions/command-catalog.ts';
-import { pruneLegacyEntries } from './sessions/legacy-entries.ts';
+import { pruneLegacyAgent, pruneLegacyEntries } from './sessions/legacy-entries.ts';
 import { ModelCatalog } from './sessions/model-catalog.ts';
 import { AgentSessionFiles } from './sessions/session-files.ts';
 import { TranscriptService } from './sessions/transcript-service.ts';
@@ -134,6 +134,10 @@ const main = async (): Promise<void> => {
     board: useCases.board,
     scheduler: slots,
     logger,
+    // Workers of the previous release may have written rows since the last prune.
+    beforeStart: async (agentId) => {
+      await pruneLegacyAgent({ repos, transcripts, logger }, agentId);
+    },
   });
   const models = new ModelCatalog(() => runtime.listModels(), logger);
   const slashCommands = new CommandCatalog(

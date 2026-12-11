@@ -91,23 +91,6 @@ export interface AgentRepository {
   setTitleIfDefault(id: AgentId, title: string, updatedAt: Timestamp): Promise<Agent | undefined>;
 }
 
-export interface AgentEntryRepository {
-  /** The agent's last `limit` entries (of the given kinds, when set), oldest first. */
-  listRecent(
-    agentId: AgentId,
-    limit: number,
-    kinds?: readonly AgentEntryKind[],
-  ): Promise<AgentEntry[]>;
-  findById(id: EntryId): Promise<AgentEntry | undefined>;
-  /** The agent's permission requests still waiting for a decision, oldest first. */
-  listPendingPermissions(agentId: AgentId): Promise<AgentEntry[]>;
-  /**
-   * Inserts the entry with the agent's next seq, or replaces the content of the entry with the
-   * same id (keeping its seq and createdAt). Returns the stored entry.
-   */
-  upsert(entry: AgentEntryDraft): Promise<AgentEntry>;
-}
-
 export const MARK_KINDS = ['user_message', 'permission_request', 'turn_result', 'notice'] as const;
 export type MarkKind = (typeof MARK_KINDS)[number];
 
@@ -192,7 +175,6 @@ export interface Repositories {
   boards: BoardRepository;
   items: BoardItemRepository;
   agents: AgentRepository;
-  entries: AgentEntryRepository;
   marks: AgentMarkRepository;
   sessions: AgentSessionRepository;
   legacyEntries: LegacyEntryRepository;
