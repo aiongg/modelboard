@@ -16,7 +16,8 @@ const block = ({ itemId, item }: AttachmentSnapshot): string =>
 
 /** Prompts as one, in order; text runs merge, so prompts without images stay a string. */
 export const joinPrompts = (prompts: readonly Prompt[]): Prompt => {
-  if (prompts.every((p) => typeof p === 'string')) return prompts.join('\n\n');
+  if (prompts.every((p) => typeof p === 'string'))
+    return prompts.filter((p) => p !== '').join('\n\n');
   const blocks: PromptBlock[] = [];
   for (const block of prompts.flatMap((p) =>
     typeof p === 'string' ? [{ type: 'text' as const, text: p }] : p,

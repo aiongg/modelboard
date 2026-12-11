@@ -432,7 +432,10 @@ export class SessionManager {
             await records.appendEntry(agentId, {
               id: handoff.entryId,
               kind: 'user_message',
-              text: handoffMessages.map((m) => m.prompt).join('\n\n'),
+              // A handoff request is plain text, never with images.
+              text: handoffMessages
+                .map((m) => (typeof m.prompt === 'string' ? m.prompt : ''))
+                .join('\n\n'),
               source: 'user',
               attachments: [],
               pickup: null,

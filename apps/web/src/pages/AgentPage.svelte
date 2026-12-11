@@ -36,7 +36,9 @@
   const router = getRouter();
 
   const board = $derived(boards.get(workspaceId));
-  const chat = $derived(agentChatData(agents, settings, board, commands, agentId, workspaceId, uploads));
+  const chat = $derived(
+    agentChatData(agents, settings, board, commands, agentId, workspaceId, uploads),
+  );
   const workspaces = getWorkspacesStore();
   const camera = getViewportStore();
   const actions = $derived(
