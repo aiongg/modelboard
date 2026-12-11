@@ -3,6 +3,7 @@
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { BOARD_ITEM_ATTR, PAN_IGNORE_ATTR, panZoom } from '../../lib/actions/panZoom.ts';
+  import { tap } from '../../lib/actions/tap.ts';
   import { dotGrid } from '../../lib/core/dotGrid.ts';
   import type { Viewport } from '../../lib/core/viewport.ts';
   import type { InputDevicePreference } from '../../lib/core/wheel.ts';
@@ -15,6 +16,8 @@
     inputDevice: InputDevicePreference;
     /** A press on empty board, with any button. */
     onEmptyPress?: () => void;
+    /** A tap or click on empty board that didn't pan it. */
+    onEmptyTap?: () => void;
     /** Double-click (double-tap on touch) on empty board, at a canvas-relative screen point. */
     onDoubleClick?: (point: Point) => void;
     /** Board items, positioned in world coordinates. */
@@ -27,6 +30,7 @@
     onResize,
     inputDevice,
     onEmptyPress,
+    onEmptyTap,
     onDoubleClick,
     children,
   }: Props = $props();
@@ -144,6 +148,9 @@
     getInputDevice: () => inputDevice,
   })}
   {@attach doubleClick}
+  {@attach tap((event) => {
+    if (onEmptyBoard(event.target)) onEmptyTap?.();
+  })}
   onpointerdown={(event: PointerEvent) => {
     if (onEmptyBoard(event.target)) onEmptyPress?.();
   }}

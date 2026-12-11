@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Trash from '@lucide/svelte/icons/trash-2';
+  import X from '@lucide/svelte/icons/x';
   import type {
     AgentId,
     BoardItem,
@@ -20,7 +22,8 @@
   import BoardWindow from '../components/organisms/BoardWindow.svelte';
   import ToolRail from '../components/organisms/ToolRail.svelte';
   import BoardLayout from '../components/templates/BoardLayout.svelte';
-  import type { WindowControls } from '../components/types.ts';
+  import type { WindowControls, WindowRemoval } from '../components/types.ts';
+  import { isBusy } from '../lib/core/agentStatus.ts';
   import { hasCommandModifier, isEditableTarget } from '../lib/actions/keyboard.ts';
   import {
     centreOf,
@@ -63,6 +66,9 @@
 
   /** The window last clicked or focused; a press on empty board clears it. */
   let activeId = $state<ItemId | null>(null);
+
+  /** Small screens: the window selected to move, resize or close it. */
+  let selectedId = $state<ItemId | null>(null);
 
   /** The note whose text should take focus when it mounts. */
   let autoFocusId = $state<ItemId | null>(null);
@@ -125,6 +131,19 @@
       board.deleteItem(id);
     },
   };
+
+  function removal(item: BoardItem): WindowRemoval {
+    const run = () => {
+      board.deleteItem(item.id);
+    };
+    if (item.kind === 'note') {
+      const warning = item.data.text === '' ? null : 'Delete this note?';
+      return { label: 'Delete note', icon: Trash, warning, confirmLabel: 'Delete', run };
+    }
+    const busy = isBusy(itemContext.agentChat(item.data.agentId).agent.status);
+    const warning = busy ? 'This agent is still working. Closing stops it.' : null;
+    return { label: 'Close agent window', icon: X, warning, confirmLabel: 'Stop and close', run };
+  }
 
   function openItem(id: ItemId) {
     const item = board.items.get(id);
@@ -190,6 +209,9 @@
       onEmptyPress={() => {
         activeId = null;
       }}
+      onEmptyTap={() => {
+        selectedId = null;
+      }}
       onDoubleClick={(point: Point) => {
         createAgent(screenToWorld(camera.viewport, point));
       }}
@@ -203,6 +225,15 @@
           zoom={camera.zoom}
           label={item.kind === 'agent' ? 'Agent window' : 'Note'}
           active={item.id === activeId}
+          touch={layout.compact}
+          selected={item.id === selectedId}
+          removal={removal(item)}
+          onSelect={() => {
+            selectedId = item.id;
+          }}
+          onDeselect={() => {
+            selectedId = null;
+          }}
           onRect={(rect: Rect) => {
             board.setRect(item.id, rect);
           }}

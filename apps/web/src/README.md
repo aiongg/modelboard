@@ -21,7 +21,7 @@ Dependency rule: `lib/state → lib/sync → lib/ports ← lib/api, lib/storage,
 
 `App.svelte` is the composition root: it builds the gateways, queue, stores, router and realtime sync and provides them through context. Every board item renders inside a `BoardWindow` (move, resize, snap, raise); a new kind is one entry in `boardItems/registry.ts` plus its view, and its tool action in `WorkspacePage`.
 
-On small screens board windows are read-only previews (`AgentPreview`, `NotePreview`), with their content enlarged by `--board-preview-zoom`; a tap calls `onOpenItem`, which navigates to the item's route, shown full screen in the `ItemFullscreen` template (`AgentPage`, `NotePage`). Large screens pan to the routed item instead. A kind that opens this way needs a route in `lib/routing`, its cases in `pages/itemRoutes.ts`, a page and its branch in `ShellPage`.
+On small screens board windows are read-only previews (`AgentPreview`, `NotePreview`), with their content enlarged by `--board-preview-zoom`. A long press selects one (`BoardWindow`): only then does it drag, resize from its corner button, and close; otherwise a drag pans the board. A tap calls `onOpenItem`, which navigates to the item's route, shown full screen in the `ItemFullscreen` template (`AgentPage`, `NotePage`). Large screens pan to the routed item instead. A kind that opens this way needs a route in `lib/routing`, its cases in `pages/itemRoutes.ts`, a page and its branch in `ShellPage`.
 
 Shared component prop types live in `components/types.ts`, because typed linting cannot read types exported from `.svelte` files.
 
