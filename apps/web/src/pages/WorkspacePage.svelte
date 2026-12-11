@@ -21,7 +21,6 @@
   import ZoomControl from '../components/molecules/ZoomControl.svelte';
   import BoardCanvas from '../components/organisms/BoardCanvas.svelte';
   import BoardWindow from '../components/organisms/BoardWindow.svelte';
-  import QuickOpen from '../components/organisms/QuickOpen.svelte';
   import ToolRail from '../components/organisms/ToolRail.svelte';
   import BoardLayout from '../components/templates/BoardLayout.svelte';
   import type { WindowControls, WindowRemoval } from '../components/types.ts';
@@ -33,7 +32,9 @@
     type DropCandidate,
     type DwellState,
   } from '../lib/core/attachDrop.ts';
-  import { hasCommandModifier, isEditableTarget } from '../lib/actions/keyboard.ts';
+  import { focusActiveField } from '../lib/actions/keyboard.ts';
+  import { shortcutLabel, type Bindings, type ShortcutId } from '../lib/core/shortcuts.ts';
+  import { stepWindow } from '../lib/core/windowOrder.ts';
   import { MAX_ZOOM, MIN_ZOOM, screenToWorld, type Viewport } from '../lib/core/viewport.ts';
   import { routePath } from '../lib/routing/routes.ts';
   import {
@@ -50,6 +51,7 @@
     getWorkspacesStore,
   } from '../lib/state/context.ts';
   import { agentChatActions, agentChatData } from './agentChat.ts';
+  import type { BoardCommands } from './boardCommands.ts';
   import { boardItemActions } from './boardActions.ts';
   import { chatFileLinks } from './fileLinks.ts';
   import { fileSource, workspaceFolderName } from './fileSource.ts';
@@ -60,9 +62,15 @@
     workspaceId: WorkspaceId;
     /** Deep link to an item on a large screen: pan to its window and raise it. */
     focusRoute: ItemRoute | null;
+    bindings: Bindings;
+    mac: boolean;
+    /** Called with the board's commands once mounted, and with null when it goes. */
+    onCommands: (commands: BoardCommands | null) => void;
+    /** The tool rail's Go to file button. */
+    onSearchFiles: () => void;
   }
 
-  let { workspaceId, focusRoute }: Props = $props();
+  let { workspaceId, focusRoute, bindings, mac, onCommands, onSearchFiles }: Props = $props();
 
   const boards = getBoardStores();
   const agents = getAgentsStore();
@@ -212,7 +220,7 @@
         (itemId) => {
           focusWindow(board.items.get(itemId));
         },
-        chatFileLinks(board, workspaces, workspaceId, id, () => camera.worldCentre, showFileWindow),
+        chatFileLinks(board, workspaces, workspaceId, id, () => camera.worldCentre, showItem),
       ),
     onOpenItem: openItem,
     sourceAgentChip: (id) => agentChipView(board, agents, id),
@@ -268,8 +276,8 @@
     return { label: 'Close agent window', icon: X, warning, confirmLabel: 'Stop and close', run };
   }
 
-  /** A file window now shows what the user asked for: open it full screen, or focus it. */
-  function showFileWindow(id: ItemId) {
+  /** Shows a window: full screen on small screens, else pans to it and makes it active. */
+  function showItem(id: ItemId) {
     if (layout.compact) openItem(id);
     else focusWindow(board.items.get(id));
   }
@@ -359,31 +367,53 @@
     if (workspaceId) untrack(dismissUndo);
   });
 
-  let quickOpen = $state(false);
-
-  function pickFile(path: string) {
-    quickOpen = false;
+  function openFile(path: string) {
     const id = board.openFile(path, null, { beside: null, centre: camera.worldCentre });
-    if (id) showFileWindow(id);
+    if (id) showItem(id);
   }
 
+  function newChat(text: string) {
+    const size = BOARD_ITEM_KINDS.agent.defaultSize;
+    const id = board.createAgent(board.freeRectNear(camera.worldCentre, size), settings.settings);
+    const item = id === null ? undefined : board.items.get(id);
+    if (item?.kind !== 'agent') return;
+    agents.setDraft(item.data.agentId, text);
+    if (layout.compact) {
+      openItem(item.id);
+    } else {
+      focusWindow(item);
+      flushSync();
+    }
+    // Inside the pick's input event, so mobile browsers open the keyboard.
+    focusActiveField();
+  }
+
+  const boardCommands: BoardCommands = {
+    newAgent: toolActions.agent,
+    newNote: toolActions.note,
+    newFile: toolActions.file,
+    tidy,
+    reflow,
+    openFile,
+    showItem,
+    newChat,
+    stepWindow: (step) => {
+      focusWindow(stepWindow(board.items.values(), activeId, step) ?? undefined);
+    },
+  };
+
+  $effect(() => {
+    onCommands(boardCommands);
+    return () => {
+      onCommands(null);
+    };
+  });
+
   function onWindowKeydown(event: KeyboardEvent) {
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'p') {
-      event.preventDefault();
-      quickOpen = true;
-      return;
-    }
-    if (event.key === 'Escape' && movingId !== null) {
-      dragCancelled = true;
-      stepDrop();
-      return;
-    }
-    if (event.repeat || isEditableTarget(event.target) || hasCommandModifier(event)) return;
-    const key = event.key.toLowerCase();
-    const tool = BOARD_TOOLS.find((t) => t.shortcut.toLowerCase() === key);
-    if (!tool) return;
+    if (event.key !== 'Escape' || movingId === null) return;
     event.preventDefault();
-    toolActions[tool.id]();
+    dragCancelled = true;
+    stepDrop();
   }
 
   let pageVisible = $state(document.visibilityState === 'visible');
@@ -476,14 +506,13 @@
   {#snippet rail()}
     <ToolRail
       tools={BOARD_TOOLS}
+      keys={(id: ShortcutId) => shortcutLabel(bindings, id, mac)}
       onSelect={(id: ItemKind) => {
         toolActions[id]();
       }}
       onTidy={tidy}
       onReflow={reflow}
-      onSearch={() => {
-        quickOpen = true;
-      }}
+      onSearch={onSearchFiles}
     />
   {/snippet}
 
@@ -532,15 +561,6 @@
     {/if}
   {/snippet}
 </BoardLayout>
-
-<QuickOpen
-  open={quickOpen}
-  load={() => files.all()}
-  onPick={pickFile}
-  onClose={() => {
-    quickOpen = false;
-  }}
-/>
 
 <style>
   .notice-text {

@@ -1,14 +1,19 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
+  import { fitVisualViewport } from '../../lib/actions/visualViewport.ts';
 
   interface Props {
     open: boolean;
     onClose: () => void;
     /** Accessible name of the dialog. */
     label: string;
-    /** `left`: a drawer sliding in from the left edge. `confirm`: sized to a short question. */
-    placement?: 'center' | 'left' | 'confirm';
+    /**
+     * `left`: a drawer sliding in from the left edge. `confirm`: sized to a short question.
+     * `palette`: near the top on large screens, filling the visible screen above the
+     * on-screen keyboard on small ones.
+     */
+    placement?: 'center' | 'left' | 'confirm' | 'palette';
     children: Snippet;
   }
 
@@ -35,7 +40,12 @@
   };
 </script>
 
-<dialog class="dialog {placement}" aria-label={label} {@attach modal}>
+<dialog
+  class="dialog {placement}"
+  aria-label={label}
+  {@attach modal}
+  {@attach placement === 'palette' ? fitVisualViewport : undefined}
+>
   {#if open}
     <div class="body">{@render children()}</div>
   {/if}
@@ -74,6 +84,21 @@
     border-radius: var(--radius-lg);
   }
 
+  /* The dialog covers the visual viewport; a press beside the body is a press on the backdrop. */
+  .palette {
+    inset: 0 auto auto 0;
+    width: 100vw;
+    height: 100dvh;
+    margin: 0;
+  }
+
+  .palette .body {
+    width: min(640px, calc(100vw - 32px));
+    max-height: calc(100% - 2 * min(12vh, 120px));
+    margin: min(12vh, 120px) auto 0;
+    border-radius: var(--radius-lg);
+  }
+
   .left {
     margin: 0;
     height: 100dvh;
@@ -89,6 +114,19 @@
   }
 
   @media (max-width: 600px) {
+    .palette .body {
+      width: 100%;
+      height: 100%;
+      max-height: none;
+      margin: 0;
+      padding-top: var(--safe-top);
+      border-radius: 0;
+    }
+
+    .palette:not([data-keyboard]) .body {
+      padding-bottom: var(--safe-bottom);
+    }
+
     .center {
       margin: auto 0 0;
     }

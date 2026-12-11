@@ -115,7 +115,9 @@
   {@attach whenVisible(actions.onLoad)}
   tabindex="-1"
   {@attach escape(() => {
-    if (busy) actions.onStop();
+    if (!busy) return false;
+    actions.onStop();
+    return true;
   }, variant === 'fullscreen')}
 >
   <ChatHeader

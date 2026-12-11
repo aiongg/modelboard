@@ -8,10 +8,13 @@
   import Popover from '../atoms/Popover.svelte';
   import Tooltip from '../atoms/Tooltip.svelte';
   import ToolButton from '../molecules/ToolButton.svelte';
+  import type { KeyLabel, ShortcutId } from '../../lib/core/shortcuts.ts';
   import type { ToolDefinition } from '../types.ts';
 
   interface Props {
     tools: readonly ToolDefinition<Id>[];
+    /** How each shortcut is bound now, for tooltips. */
+    keys: (id: ShortcutId) => KeyLabel | null;
     activeToolId?: Id | null;
     onSelect: (id: Id) => void;
     /** Shows the Tidy button, set apart below the item tools. */
@@ -22,19 +25,19 @@
     onSearch?: () => void;
   }
 
-  let { tools, activeToolId = null, onSelect, onTidy, onReflow, onSearch }: Props = $props();
+  let { tools, keys, activeToolId = null, onSelect, onTidy, onReflow, onSearch }: Props = $props();
 
   const TIDY: ToolDefinition<'tidy'> = {
     id: 'tidy',
     label: 'Tidy windows',
     icon: LayoutGrid,
-    shortcut: '',
+    shortcut: null,
   };
   const SEARCH: ToolDefinition<'search'> = {
     id: 'search',
     label: 'Go to file',
     icon: FileSearch,
-    shortcut: 'Ctrl+P',
+    shortcut: 'goToFile',
   };
   const searchIndex = $derived(tools.length);
   const tidyIndex = $derived(tools.length + (onSearch ? 1 : 0));
@@ -116,6 +119,7 @@
       {/if}
       <ToolButton
         {tool}
+        keys={tool.shortcut && keys(tool.shortcut)}
         active={tool.id === activeToolId}
         tabindex={index === focusIndex ? 0 : -1}
         onActivate={() => {
@@ -127,6 +131,7 @@
     {#if onSearch}
       <ToolButton
         tool={SEARCH}
+        keys={keys('goToFile')}
         tabindex={focusIndex === searchIndex ? 0 : -1}
         onActivate={() => {
           focusIndex = searchIndex;

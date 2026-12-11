@@ -1,6 +1,7 @@
 <script lang="ts">
   import LogOut from '@lucide/svelte/icons/log-out';
   import Menu from '@lucide/svelte/icons/menu';
+  import Search from '@lucide/svelte/icons/search';
   import {
     centredRect,
     chatActivityAt,
@@ -10,7 +11,7 @@
     type UpdateSettingsPatch,
     type WorkspaceId,
   } from '@modelboard/shared';
-  import { untrack } from 'svelte';
+  import { flushSync, untrack } from 'svelte';
   import Button from '../components/atoms/Button.svelte';
   import Icon from '../components/atoms/Icon.svelte';
   import IconButton from '../components/atoms/IconButton.svelte';
@@ -23,6 +24,21 @@
   import WorkspaceTabs from '../components/organisms/WorkspaceTabs.svelte';
   import AppShell from '../components/templates/AppShell.svelte';
   import type { ChatView, WorkspaceView } from '../components/types.ts';
+  import {
+    dialogOpen,
+    focusActiveField,
+    isActivatable,
+    isEditableTarget,
+    isMacPlatform,
+    leaveField,
+  } from '../lib/actions/keyboard.ts';
+  import {
+    matchShortcut,
+    resolveBindings,
+    shortcutLabel,
+    tabNumber,
+    type ShortcutId,
+  } from '../lib/core/shortcuts.ts';
   import { baseName, byRecent, tabAfterClose } from '../lib/core/tabs.ts';
   import { formatElapsed } from '../lib/core/usage.ts';
   import type { InputDevicePreference } from '../lib/core/wheel.ts';
@@ -38,11 +54,13 @@
     getWorkspacesStore,
   } from '../lib/state/context.ts';
   import AgentPage from './AgentPage.svelte';
+  import type { BoardCommands } from './boardCommands.ts';
   import EmptyPage from './EmptyPage.svelte';
-  import type { ItemRoute } from './itemRoutes.ts';
+  import { backToBoard, type ItemRoute } from './itemRoutes.ts';
   import GithubPage from './GithubPage.svelte';
   import FilePage from './FilePage.svelte';
   import NotePage from './NotePage.svelte';
+  import OmniSearchPage from './OmniSearchPage.svelte';
   import WorkspacePage from './WorkspacePage.svelte';
 
   const auth = getAuthStore();
@@ -214,7 +232,93 @@
   function showPicker() {
     pickerOpen = true;
   }
+
+  const mac = isMacPlatform();
+  const bindings = resolveBindings();
+  const searchKeys = shortcutLabel(bindings, 'omniSearch', mac);
+
+  /** The shown board's commands, while its page is mounted. */
+  let boardCommands = $state.raw<BoardCommands | null>(null);
+  let omniOpen = $state(false);
+  let omniQuery = $state('');
+
+  function openOmni(initialQuery: string) {
+    omniQuery = initialQuery;
+    omniOpen = true;
+    // Show it and focus its input inside this input event, so phones open the keyboard.
+    flushSync();
+  }
+
+  /** Runs a board command; false when no board is on screen. */
+  function onBoard(run: (commands: BoardCommands) => void): boolean {
+    if (!boardCommands || fullscreen) return false;
+    run(boardCommands);
+    return true;
+  }
+
+  /** Escape: out of a text field, else out of the item shown full screen. */
+  function escapeKey(target: EventTarget | null): boolean {
+    if (target instanceof HTMLElement && isEditableTarget(target)) {
+      leaveField(target);
+      return true;
+    }
+    if (!fullscreen) return false;
+    backToBoard(router, fullscreen.workspaceId);
+    return true;
+  }
+
+  /** True when the shortcut did something, so the key's default action is dropped. */
+  function runShortcut(id: ShortcutId, target: EventTarget | null): boolean {
+    const tab = tabNumber(id);
+    if (tab !== null) {
+      const workspace = workspaces.tabs[tab - 1];
+      if (workspace) selectWorkspace(workspace.id);
+      return workspace !== undefined;
+    }
+    switch (id) {
+      case 'omniSearch':
+      case 'omniSearchSlash':
+        openOmni('');
+        return true;
+      case 'goToFile':
+        openOmni('/');
+        return true;
+      case 'newAgent':
+        return onBoard((board) => {
+          board.newAgent();
+        });
+      case 'newNote':
+        return onBoard((board) => {
+          board.newNote();
+        });
+      case 'newFile':
+        return onBoard((board) => {
+          board.newFile();
+        });
+      case 'previousWindow':
+      case 'nextWindow':
+        return onBoard((board) => {
+          board.stepWindow(id === 'nextWindow' ? 1 : -1);
+        });
+      case 'focusField':
+        return !isActivatable(target) && focusActiveField();
+      case 'escape':
+        return escapeKey(target);
+      default:
+        return false;
+    }
+  }
+
+  function onKeydown(event: KeyboardEvent) {
+    // Taken by the focused control (a list, an editor), or a dialog or popover has the keys.
+    if (event.defaultPrevented || dialogOpen()) return;
+    const typing = isEditableTarget(event.target);
+    const id = matchShortcut(event, { typing, mac }, bindings);
+    if (id !== null && runShortcut(id, event.target)) event.preventDefault();
+  }
 </script>
+
+<svelte:window onkeydown={onKeydown} />
 
 <svelte:head>
   <title>{activeTab ? `${activeTab.label} · Modelboard` : 'Modelboard'}</title>
@@ -241,6 +345,16 @@
       onSelectChat={reopenChat}
       onSelect={selectWorkspace}
       onOpenFolder={showPicker}
+    />
+    <IconButton
+      icon={Search}
+      label="Search"
+      size="sm"
+      title={searchKeys ? `Search (${searchKeys.text})` : 'Search'}
+      aria-keyshortcuts={searchKeys?.aria}
+      onclick={() => {
+        openOmni('');
+      }}
     />
   {/snippet}
 
@@ -270,7 +384,18 @@
       </Panel>
     </div>
   {:else if workspaces.activeId}
-    <WorkspacePage workspaceId={workspaces.activeId} {focusRoute} />
+    <WorkspacePage
+      workspaceId={workspaces.activeId}
+      {focusRoute}
+      {bindings}
+      {mac}
+      onCommands={(commands: BoardCommands | null) => {
+        boardCommands = commands;
+      }}
+      onSearchFiles={() => {
+        openOmni('/');
+      }}
+    />
   {:else if workspaces.loadState.kind === 'ready'}
     <EmptyPage onOpenFolder={showPicker} onSelectWorkspace={selectWorkspace} />
   {/if}
@@ -323,6 +448,20 @@
         </Button>
       {/snippet}
     </NavDrawer>
+
+    <OmniSearchPage
+      open={omniOpen}
+      initialQuery={omniQuery}
+      commands={boardCommands}
+      onClose={() => {
+        omniOpen = false;
+      }}
+      onReopenChat={reopenChat}
+      onOpenFolder={showPicker}
+      onSettings={() => {
+        drawerOpen = true;
+      }}
+    />
 
     <FolderPicker
       open={pickerOpen}

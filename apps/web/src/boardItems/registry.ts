@@ -18,7 +18,7 @@ export const BOARD_ITEM_KINDS: { readonly [K in ItemKind]: ItemKindEntry<K> } = 
   agent: {
     view: AgentView,
     ...ITEM_KIND_SPECS.agent,
-    tool: { id: 'agent', label: 'Agent', icon: Bot, shortcut: 'A', variant: 'primary' },
+    tool: { id: 'agent', label: 'Agent', icon: Bot, shortcut: 'newAgent', variant: 'primary' },
   },
   github: {
     view: GithubView,
@@ -29,12 +29,12 @@ export const BOARD_ITEM_KINDS: { readonly [K in ItemKind]: ItemKindEntry<K> } = 
   note: {
     view: NoteView,
     ...ITEM_KIND_SPECS.note,
-    tool: { id: 'note', label: 'Note', icon: StickyNote, shortcut: 'N' },
+    tool: { id: 'note', label: 'Note', icon: StickyNote, shortcut: 'newNote' },
   },
   file: {
     view: FileView,
     ...ITEM_KIND_SPECS.file,
-    tool: { id: 'file', label: 'File', icon: FileCode, shortcut: 'F' },
+    tool: { id: 'file', label: 'File', icon: FileCode, shortcut: 'newFile' },
   },
 };
 

@@ -71,6 +71,7 @@
 {#if editing}
   <textarea
     class="text"
+    data-primary-field
     aria-label="Note text"
     placeholder="Type something…"
     maxlength={NOTE_TEXT_MAX}
@@ -83,6 +84,7 @@
   <div
     class="body"
     role="button"
+    data-primary-field
     tabindex="0"
     aria-label="Edit note"
     onclick={onBodyClick}
