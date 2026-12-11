@@ -20,6 +20,7 @@ export const apiPaths = {
   login: () => '/api/auth/login',
   logout: () => '/api/auth/logout',
   meta: () => '/api/meta',
+  machines: () => '/api/machines',
   fsDirs: (path?: string) =>
     path === undefined ? '/api/fs/dirs' : `/api/fs/dirs?path=${encodeURIComponent(path)}`,
   githubItems: (workspaceId: WorkspaceId, repo: string, numbers: readonly number[]) =>
@@ -71,6 +72,15 @@ export const apiPaths = {
     `/api/agents/${id}/permissions/${encodeURIComponent(requestId)}`,
 } as const;
 
+/**
+ * The same api path on another machine, passed through by this instance:
+ * `/api/<rest>` becomes `/api/machines/<id>/<rest>`. `/api/auth/*` is not passed through.
+ */
+export const machineApiPath = (machineId: MachineId, path: string): string => {
+  if (!path.startsWith('/api/')) throw new Error(`Not an api path: ${path}`);
+  return `/api/machines/${machineId}/${path.slice('/api/'.length)}`;
+};
+
 /** An absolute path, or one starting with `~` for the home directory. */
 export const InputPath = z
   .string()
@@ -83,6 +93,27 @@ export const InputPath = z
 
 export const HealthResponse = z.object({ status: z.literal('ok') });
 export type HealthResponse = z.infer<typeof HealthResponse>;
+
+/** Names another Modelboard instance in this instance's `machines.json`. */
+export const MachineId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, {
+  error: 'Machine id must be lowercase letters, digits and dashes',
+});
+export type MachineId = z.infer<typeof MachineId>;
+
+export const MachineSummary = z.object({
+  id: MachineId,
+  name: z.string(),
+  /** It answered an authenticated request just now. */
+  online: z.boolean(),
+});
+export type MachineSummary = z.infer<typeof MachineSummary>;
+
+/**
+ * GET /api/machines (browser session only). `/api/machines/<id>/<rest>` passes any request
+ * through to that machine's `/api/<rest>`; 503 `machine_unavailable` while it cannot be reached.
+ */
+export const ListMachinesResponse = z.object({ machines: z.array(MachineSummary) });
+export type ListMachinesResponse = z.infer<typeof ListMachinesResponse>;
 
 /** GET /api/auth/status (public) */
 export const AuthStatusResponse = z.object({
@@ -361,6 +392,7 @@ export const API_ERROR_CODES = [
   'internal',
   'auth_not_configured',
   'host_unavailable',
+  'machine_unavailable',
 ] as const;
 export const ApiErrorCode = z.enum(API_ERROR_CODES);
 export type ApiErrorCode = z.infer<typeof ApiErrorCode>;
@@ -375,6 +407,7 @@ export const API_ERROR_STATUS = {
   internal: 500,
   auth_not_configured: 503,
   host_unavailable: 503,
+  machine_unavailable: 503,
 } as const satisfies Record<ApiErrorCode, number>;
 
 /** Body of every non-2xx response. */

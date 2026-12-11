@@ -8,10 +8,12 @@ import helmet from 'helmet';
 import type { Logger } from 'pino';
 import { pinoHttp } from 'pino-http';
 import type { AgentHostClient } from '../agent-host/client.ts';
+import type { MachineDirectory } from '../machines/machines-file.ts';
 import type { AuthOptions } from './auth.ts';
 import { createAuth, requireJsonForMutations } from './auth.ts';
 import type { ChatActivityFeed } from './chat-activity-feed.ts';
 import { errorHandler } from './errors.ts';
+import { machinesHandler } from './machines.ts';
 import type { RealtimeHub } from './realtime-hub.ts';
 import { agentsRouter } from './routes/agents.ts';
 import { chatsRouter } from './routes/chats.ts';
@@ -33,6 +35,8 @@ export interface AppDeps {
   host: AgentHostClient;
   meta: MetaResponse;
   auth: AuthOptions;
+  /** Other instances reachable under `/api/machines/<id>/`. */
+  machines: MachineDirectory;
   logger: Logger;
   staticDir?: string | undefined;
 }
@@ -44,6 +48,7 @@ export const createApp = ({
   host,
   meta,
   auth,
+  machines,
   logger,
   staticDir,
 }: AppDeps): Express => {
@@ -52,11 +57,16 @@ export const createApp = ({
   // The reverse proxy connects from loopback; its X-Forwarded-Proto decides the cookie's Secure flag.
   app.set('trust proxy', 'loopback');
   app.use(helmet());
-  app.use(compression());
   app.use(pinoHttp({ logger }));
+
+  const { routes: authRoutes, guard, sessionGuard } = createAuth(auth);
+  // Ahead of compression and the body parser: bodies and responses pass through as they are,
+  // and the machine applies its own content-type rule and limits.
+  app.use('/api/machines', sessionGuard, machinesHandler(machines));
+
+  app.use(compression());
   app.use(express.json({ limit: '256kb' }));
 
-  const { routes: authRoutes, guard } = createAuth(auth);
   const api = express.Router();
   api.use(requireJsonForMutations);
   api.get('/health', healthHandler);

@@ -38,6 +38,10 @@ export interface Config {
   authMode: AuthMode;
   /** Password hash and session secret (auth.json, mode 0600). */
   authFile: string;
+  /** Bearer token other instances use to reach this one (machine-token, mode 0600). */
+  machineTokenFile: string;
+  /** Other instances this one passes requests through to (machines.json, mode 0600). */
+  machinesFile: string;
   /** Workspaces and folder browsing are confined to this directory. */
   homeDir: string;
   claudeAccountCmd: string;
@@ -52,9 +56,14 @@ export interface Config {
 
 const nonEmpty = (v: string | undefined): string | undefined => (v === '' ? undefined : v);
 
-/** `$XDG_CONFIG_HOME/modelboard/auth.json`, default `~/.config/modelboard/auth.json`. */
-export const authFilePath = (env: NodeJS.ProcessEnv): string =>
-  join(nonEmpty(env['XDG_CONFIG_HOME']) ?? join(homedir(), '.config'), 'modelboard', 'auth.json');
+/** `$XDG_CONFIG_HOME/modelboard/<name>`, default `~/.config/modelboard/<name>`. */
+const configFilePath = (env: NodeJS.ProcessEnv, name: string): string =>
+  join(nonEmpty(env['XDG_CONFIG_HOME']) ?? join(homedir(), '.config'), 'modelboard', name);
+
+export const authFilePath = (env: NodeJS.ProcessEnv): string => configFilePath(env, 'auth.json');
+
+export const machineTokenPath = (env: NodeJS.ProcessEnv): string =>
+  configFilePath(env, 'machine-token');
 
 export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
   const parsed = EnvSchema.safeParse(env);
@@ -81,6 +90,8 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     nodeEnv: e.NODE_ENV,
     authMode: e.AUTH_MODE,
     authFile: authFilePath(env),
+    machineTokenFile: machineTokenPath(env),
+    machinesFile: configFilePath(env, 'machines.json'),
     homeDir: home,
     claudeAccountCmd: untildify(e.CLAUDE_ACCOUNT_CMD ?? '~/.local/bin/claude-account', home),
     ghBin: e.GH_BIN ? untildify(e.GH_BIN, home) : 'gh',

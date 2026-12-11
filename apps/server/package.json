@@ -8,7 +8,8 @@
     "build": "tsup",
     "start": "node --env-file-if-exists=.env dist/main.js",
     "typecheck": "tsc -p tsconfig.json",
-    "password": "tsx scripts/password.ts"
+    "password": "tsx scripts/password.ts",
+    "token": "tsx scripts/token.ts"
   },
   "dependencies": {
     "@modelboard/core": "workspace:*",
