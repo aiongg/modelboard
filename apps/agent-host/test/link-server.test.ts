@@ -152,7 +152,7 @@ describe('link server', () => {
     const first = internalPaths.agentTranscriptEnd(known, 'first', { limit: 1 });
     expect((await call('GET', first)).status).toBe(200);
     expect(transcripts.listFirst).toHaveBeenLastCalledWith(known, 1, undefined);
-    expect((await call('GET', `${first.replace('limit=1', 'limit=0')}`)).status).toBe(400);
+    expect((await call('GET', first.replace('limit=1', 'limit=0'))).status).toBe(400);
     expect((await call('GET', `${last}&kinds=nope`)).status).toBe(400);
   });
 

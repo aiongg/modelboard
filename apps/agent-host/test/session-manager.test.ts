@@ -624,8 +624,10 @@ describe('SessionManager', () => {
     expect(failed).toMatchObject({ status: 'idle', lastActivityAt: endedAt });
     expect(isHandoffTurn(failed)).toBe(true);
     expect(handoffWritten(failed)).toBe(false);
-    const messages = (await t.entriesOf(agent.id)).filter((e) => e.kind === 'user_message');
-    expect(messages.map((e) => e.kind === 'user_message' && e.handoff)).toEqual([false, true]);
+    const handoffs = (await t.entriesOf(agent.id)).flatMap((e) =>
+      e.kind === 'user_message' ? [e.handoff] : [],
+    );
+    expect(handoffs).toEqual([false, true]);
   });
 
   it('titles an untitled agent from its first message, but never over a rename', async () => {
