@@ -9,6 +9,7 @@ import {
   GhCliGithub,
   GitCli,
   NO_CHAT_SEARCH,
+  NO_TEXT_SEARCH,
   NodeFileSystem,
   runMigrations,
   systemClock,
@@ -67,6 +68,7 @@ const main = async (): Promise<void> => {
     fs,
     accounts,
     chatSearch: NO_CHAT_SEARCH,
+    textSearch: NO_TEXT_SEARCH,
     github: new CachedGithub(new GhCliGithub(config.ghBin)),
     git,
   });

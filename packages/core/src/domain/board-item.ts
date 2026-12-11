@@ -71,6 +71,7 @@ export const buildCreatedItem = (
           path: input.data?.path ?? FILE_DEFAULT_DATA.path,
           ...(input.data?.line != null && { line: input.data.line }),
           ...(input.data?.selection != null && { selection: input.data.selection }),
+          ...(input.data?.sidebar && { sidebar: input.data.sidebar }),
         },
       };
     case 'diff':

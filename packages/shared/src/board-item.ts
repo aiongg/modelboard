@@ -43,7 +43,20 @@ export const selectionRange = (selection: FileSelection): string =>
     ? String(selection.from)
     : `${String(selection.from)}-${String(selection.to)}`;
 
-/** A file window: a file (`path` to it) or a folder's listing (`path` to the folder). */
+export const FILE_SIDEBAR_MIN_WIDTH = 160;
+export const FILE_SIDEBAR_MAX_WIDTH = 1_200;
+
+/** A file window's sidebar on wide windows: its width and whether it shows. */
+export const FileSidebar = z.object({
+  width: z.number().min(FILE_SIDEBAR_MIN_WIDTH).max(FILE_SIDEBAR_MAX_WIDTH),
+  open: z.boolean(),
+});
+export type FileSidebar = z.infer<typeof FileSidebar>;
+
+/** What a file window without saved sidebar settings shows. */
+export const FILE_SIDEBAR_DEFAULT: FileSidebar = { width: 240, open: true };
+
+/** A file window: a file (`path` to it), or a folder (`path` to it) revealed in its sidebar. */
 export const FileData = z.object({
   /** Relative to the workspace folder; `''` is the folder itself. */
   path: WorkspaceFilePath,
@@ -51,6 +64,8 @@ export const FileData = z.object({
   line: z.number().int().min(1).nullable().optional(),
   /** Lines the user selected to point an agent at; null or absent for none. */
   selection: FileSelection.nullable().optional(),
+  /** Absent until the user resizes or toggles the sidebar: `FILE_SIDEBAR_DEFAULT`. */
+  sidebar: FileSidebar.optional(),
 });
 export type FileData = z.infer<typeof FileData>;
 
@@ -157,12 +172,16 @@ export const WINDOW_SIZE_DOTS: Readonly<Record<WindowSize, Size>> = {
   large: { width: 28, height: 40 },
 };
 
-/** The size of a new item of `kind`, in world units, with the `windowSize` setting. */
+/**
+ * The size of a new item of `kind`, in world units, with the `windowSize` setting. A file
+ * window is wider by its sidebar, so its code gets the setting's width.
+ */
 export const defaultItemSize = (kind: ItemKind, windowSize: WindowSize): Size => {
   const fixed: Size | null = ITEM_KIND_SPECS[kind].defaultSize;
   if (fixed) return fixed;
   const dots = WINDOW_SIZE_DOTS[windowSize];
-  return { width: dots.width * GRID_SIZE, height: dots.height * GRID_SIZE };
+  const sidebar = kind === 'file' ? FILE_SIDEBAR_DEFAULT.width : 0;
+  return { width: dots.width * GRID_SIZE + sidebar, height: dots.height * GRID_SIZE };
 };
 
 export const NOTE_DEFAULT_DATA: NoteData = { text: '', color: 'yellow' };

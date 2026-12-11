@@ -2,6 +2,7 @@ import type { LucideProps } from '@lucide/svelte';
 import type {
   Account,
   AllFilesResponse,
+  SearchFilesResponse,
   Agent,
   AgentConfigFields,
   AgentEntry,
@@ -234,6 +235,8 @@ export interface FileSource {
   read(path: string): Promise<FileContent>;
   /** Every file path of the workspace, for quick open. */
   all(): Promise<AllFilesResponse>;
+  /** Lines of the workspace's files holding `query` as typed; `signal` cancels the search. */
+  search(query: string, caseSensitive: boolean, signal?: AbortSignal): Promise<SearchFilesResponse>;
   /** Where an image's or PDF's bytes load from. */
   rawUrl(path: string): string;
 }
