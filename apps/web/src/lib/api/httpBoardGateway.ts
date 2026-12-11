@@ -3,6 +3,7 @@ import {
   BoardItemResponse,
   BoardSnapshotResponse,
   CreateAgentResponse,
+  ListClosedChatsResponse,
 } from '@modelboard/shared';
 import type { BoardGateway } from '../ports/boardGateway.ts';
 import type { HttpClient } from './httpClient.ts';
@@ -15,6 +16,13 @@ export const createHttpBoardGateway = (http: HttpClient): BoardGateway => ({
   },
   createAgent: (workspaceId, input) =>
     http.post(apiPaths.workspaceAgents(workspaceId), input, CreateAgentResponse),
+  async openAgentWindow(agentId, input) {
+    return (await http.post(apiPaths.agentWindow(agentId), input, BoardItemResponse)).item;
+  },
+  async listClosedChats(workspaceId, query) {
+    const path = apiPaths.workspaceClosedChats(workspaceId, query);
+    return (await http.get(path, ListClosedChatsResponse)).chats;
+  },
   async updateItem(itemId, patch) {
     return (await http.patch(apiPaths.item(itemId), patch, BoardItemResponse)).item;
   },

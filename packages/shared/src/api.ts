@@ -25,6 +25,10 @@ export const apiPaths = {
   workspace: (id: WorkspaceId) => `/api/workspaces/${id}`,
   workspaceBoard: (id: WorkspaceId) => `/api/workspaces/${id}/board`,
   workspaceAgents: (id: WorkspaceId) => `/api/workspaces/${id}/agents`,
+  workspaceClosedChats: (id: WorkspaceId, query?: string) =>
+    query === undefined || query === ''
+      ? `/api/workspaces/${id}/closed-chats`
+      : `/api/workspaces/${id}/closed-chats?q=${encodeURIComponent(query)}`,
   workspaceEvents: (id: WorkspaceId) => `/api/workspaces/${id}/events`,
   boardItems: (boardId: BoardId) => `/api/boards/${boardId}/items`,
   item: (id: ItemId) => `/api/items/${id}`,
@@ -32,6 +36,7 @@ export const apiPaths = {
   accounts: () => '/api/accounts',
   models: () => '/api/models',
   agent: (id: AgentId) => `/api/agents/${id}`,
+  agentWindow: (id: AgentId) => `/api/agents/${id}/window`,
   agentEntries: (id: AgentId, after?: number) =>
     after === undefined ? `/api/agents/${id}/entries` : `/api/agents/${id}/entries?after=${after}`,
   agentMessages: (id: AgentId) => `/api/agents/${id}/messages`,
@@ -168,6 +173,41 @@ export type UpdateAgentPatch = z.infer<typeof UpdateAgentPatch>;
 
 export const AgentResponse = z.object({ agent: Agent });
 export type AgentResponse = z.infer<typeof AgentResponse>;
+
+export const CHAT_QUERY_MAX = 500;
+
+/**
+ * GET /api/workspaces/:id/closed-chats?q=: the workspace's agents without a window, newest
+ * activity first. `q` keeps those whose title has every word, plus those whose messages match
+ * in the transcript index (when the box has one); only those carry a `snippet`.
+ */
+export const ListClosedChatsQuery = z.object({
+  q: z.string().trim().max(CHAT_QUERY_MAX).optional(),
+});
+export type ListClosedChatsQuery = z.infer<typeof ListClosedChatsQuery>;
+
+export const ClosedChat = z.object({
+  agent: Agent,
+  /** Message text around the match, plain text. */
+  snippet: z.string().nullable(),
+});
+export type ClosedChat = z.infer<typeof ClosedChat>;
+
+export const ListClosedChatsResponse = z.object({ chats: z.array(ClosedChat) });
+export type ListClosedChatsResponse = z.infer<typeof ListClosedChatsResponse>;
+
+/**
+ * POST /api/agents/:id/window → 201, or 200 when this window already exists. An agent has at
+ * most one window: 409 when it has another one.
+ */
+export const OpenAgentWindowInput = z.object({
+  itemId: ItemId,
+  x: z.number(),
+  y: z.number(),
+  width: z.number().positive().optional(),
+  height: z.number().positive().optional(),
+});
+export type OpenAgentWindowInput = z.infer<typeof OpenAgentWindowInput>;
 
 export const ENTRIES_PAGE_MAX = 500;
 

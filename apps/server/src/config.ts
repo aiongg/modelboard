@@ -22,6 +22,7 @@ const EnvSchema = z.object({
   AUTH_MODE: z.enum(AUTH_MODES).default('password'),
   XDG_CONFIG_HOME: optionalString,
   CLAUDE_ACCOUNT_CMD: optionalString,
+  CHAT_SEARCH_CMD: optionalString,
   AGENT_HOST_SOCKET: optionalString,
   XDG_RUNTIME_DIR: optionalString,
 });
@@ -39,6 +40,8 @@ export interface Config {
   /** Workspaces and folder browsing are confined to this directory. */
   homeDir: string;
   claudeAccountCmd: string;
+  /** Searches Claude Code transcripts for closed chats; title search only without it. */
+  chatSearchCmd: string;
   agentHostSocket: string;
   /** Offered by /api/models while the agent host cannot be asked. */
   fallbackModels: readonly ModelOption[];
@@ -77,6 +80,7 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     authFile: authFilePath(env),
     homeDir: home,
     claudeAccountCmd: untildify(e.CLAUDE_ACCOUNT_CMD ?? '~/.local/bin/claude-account', home),
+    chatSearchCmd: untildify(e.CHAT_SEARCH_CMD ?? '~/.local/bin/muxboard', home),
     agentHostSocket: untildify(
       e.AGENT_HOST_SOCKET ?? join(runtimeDir, 'modelboard', 'agent-host.sock'),
       home,

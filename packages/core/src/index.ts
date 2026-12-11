@@ -15,6 +15,11 @@ export {
   ClaudeAccountDirectory,
   parseAccountTable,
 } from './infrastructure/claude-account-directory.ts';
+export {
+  CommandChatSearch,
+  NO_CHAT_SEARCH,
+  parseSearchOutput,
+} from './infrastructure/command-chat-search.ts';
 export { systemClock } from './infrastructure/clock.ts';
 export { createDatabase } from './infrastructure/db/database.ts';
 export { runMigrations } from './infrastructure/db/migrate.ts';

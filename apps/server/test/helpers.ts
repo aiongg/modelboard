@@ -1,7 +1,9 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Repositories } from '@modelboard/core';
 import {
+  CommandChatSearch,
   createDatabase,
   createRepositories,
   KyselyTransactionRunner,
@@ -25,6 +27,10 @@ export interface TestApp {
   home: string;
   /** Where the password file goes in `password` auth mode (absent until a test writes it). */
   authFile: string;
+  /** Path of the transcript search command; absent until a test writes it. */
+  chatSearchCmd: string;
+  /** For writing what only the agent host writes, e.g. an agent's Claude session id. */
+  repos: Repositories;
   close: () => Promise<void>;
 }
 
@@ -39,13 +45,16 @@ export const buildTestApp = async (
   await runMigrations(db);
   const hub = new RealtimeHub();
   const fs = new NodeFileSystem(home);
+  const chatSearchCmd = join(home, 'chat-search');
+  const repos = createRepositories(db);
   const useCases = makeUseCases({
-    repos: createRepositories(db),
+    repos,
     tx: new KyselyTransactionRunner(db),
     clock: systemClock,
     events: hub,
     fs,
     accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve(home) },
+    chatSearch: new CommandChatSearch(chatSearchCmd),
   });
   const app = createApp({
     useCases,
@@ -61,6 +70,8 @@ export const buildTestApp = async (
     hub,
     home: fs.homeDir,
     authFile,
+    chatSearchCmd,
+    repos,
     close: async () => {
       hub.close();
       await db.destroy();

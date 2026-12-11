@@ -48,6 +48,16 @@ export interface WorkspaceView {
   readonly href: string;
 }
 
+/** A closed chat as the history list shows it. */
+export interface ChatView {
+  readonly id: string;
+  readonly title: string;
+  /** Time since its last activity, e.g. "3 h ago". */
+  readonly elapsed: string;
+  /** Message text that matched the search, when it matched there. */
+  readonly snippet: string | null;
+}
+
 /** What a board window hands to its content. */
 export interface WindowControls {
   /** Attach to the title bar or grip: dragging it moves the window. */

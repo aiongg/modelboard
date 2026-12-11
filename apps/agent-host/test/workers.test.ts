@@ -6,6 +6,7 @@ import {
   createRepositories,
   KyselyTransactionRunner,
   makeUseCases,
+  NO_CHAT_SEARCH,
   NodeFileSystem,
   runMigrations,
   systemClock,
@@ -70,6 +71,7 @@ const setup = async () => {
       events: bus,
       fs: new NodeFileSystem(dir),
       accounts,
+      chatSearch: NO_CHAT_SEARCH,
     });
 
   /** One agent host process: its own event bus, scheduler and supervisor. */

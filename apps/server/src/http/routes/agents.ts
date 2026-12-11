@@ -1,8 +1,9 @@
 import type { AgentUseCases } from '@modelboard/core';
-import type { AgentResponse, ListEntriesResponse } from '@modelboard/shared';
+import type { AgentResponse, BoardItemResponse, ListEntriesResponse } from '@modelboard/shared';
 import {
   AgentId,
   ListEntriesQuery,
+  OpenAgentWindowInput,
   PermissionDecisionInput,
   PermissionRequestId,
   SendMessageInput,
@@ -24,6 +25,14 @@ export const agentsRouter = (agents: AgentUseCases, host: AgentHostClient): Rout
     if (runtimeConfigChanged) await ignoreHostDown(host.reloadConfig(id), req.log);
     const response: AgentResponse = { agent };
     res.json(response);
+  });
+
+  router.post('/:id/window', async (req, res) => {
+    const id = parseWith(AgentId, req.params.id);
+    const input = parseWith(OpenAgentWindowInput, req.body);
+    const { item, created } = await agents.openWindow(id, input);
+    const response: BoardItemResponse = { item };
+    res.status(created ? 201 : 200).json(response);
   });
 
   router.get('/:id/entries', async (req, res) => {

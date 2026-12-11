@@ -6,6 +6,7 @@ import {
   createRepositories,
   KyselyTransactionRunner,
   makeUseCases,
+  NO_CHAT_SEARCH,
   NodeFileSystem,
   runMigrations,
   systemClock,
@@ -64,6 +65,7 @@ const setup = async (maxRunning = 6) => {
     events: bus,
     fs: new NodeFileSystem(home),
     accounts,
+    chatSearch: NO_CHAT_SEARCH,
   });
   const runtime = new FakeRuntime();
   const records = new AgentRecords(repos, bus, systemClock);

@@ -3,6 +3,7 @@ export * from './agent-entry.ts';
 export * from './api.ts';
 export * from './board.ts';
 export * from './board-item.ts';
+export * from './chats.ts';
 export * from './events.ts';
 export * from './fs.ts';
 export * from './geometry.ts';

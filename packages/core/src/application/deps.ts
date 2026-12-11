@@ -1,5 +1,6 @@
 import type {
   AccountDirectory,
+  ChatSearch,
   Clock,
   EventPublisher,
   FileSystem,
@@ -16,4 +17,5 @@ export interface CoreDeps {
   events: EventPublisher;
   fs: FileSystem;
   accounts: AccountDirectory;
+  chatSearch: ChatSearch;
 }

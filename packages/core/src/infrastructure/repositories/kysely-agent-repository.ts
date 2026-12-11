@@ -81,6 +81,19 @@ export class KyselyAgentRepository implements AgentRepository {
     return row && toEntity(row);
   }
 
+  async listClosedByWorkspace(workspaceId: WorkspaceId): Promise<Agent[]> {
+    const rows = await this.db
+      .selectFrom('agents')
+      .leftJoin('board_items', 'board_items.agent_id', 'agents.id')
+      .selectAll('agents')
+      .where('agents.workspace_id', '=', workspaceId)
+      .where('board_items.id', 'is', null)
+      .orderBy((eb) => eb.fn.coalesce('agents.last_activity_at', 'agents.created_at'), 'desc')
+      .orderBy('agents.id')
+      .execute();
+    return rows.map(toEntity);
+  }
+
   async listByStatus(statuses: readonly AgentStatus[]): Promise<Agent[]> {
     if (statuses.length === 0) return [];
     const rows = await this.db

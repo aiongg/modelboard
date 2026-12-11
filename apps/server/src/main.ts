@@ -1,5 +1,6 @@
 import {
   ClaudeAccountDirectory,
+  CommandChatSearch,
   createDatabase,
   createRepositories,
   KyselyTransactionRunner,
@@ -47,6 +48,7 @@ const main = async (): Promise<void> => {
     events: hub,
     fs,
     accounts: new ClaudeAccountDirectory(config.claudeAccountCmd),
+    chatSearch: new CommandChatSearch(config.chatSearchCmd),
   });
   const app = createApp({
     useCases,
