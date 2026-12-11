@@ -2,7 +2,13 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { newAgentId, newItemId, newWorkspaceId, rectsOverlap } from '@modelboard/shared';
-import type { Account, EntryId, Timestamp, WorkspaceEvent } from '@modelboard/shared';
+import type {
+  Account,
+  EntryId,
+  PermissionRequestId,
+  Timestamp,
+  WorkspaceEvent,
+} from '@modelboard/shared';
 import { sql } from 'kysely';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -212,6 +218,32 @@ describe('use cases', () => {
     const after = await useCases.agents.listEntries(agent.id, 1);
     expect(after.map((e) => [e.seq, e.kind])).toEqual([[2, 'assistant_text']]);
     await expect(useCases.agents.listEntries(newAgentId(), 0)).rejects.toThrow('not found');
+
+    const permission = {
+      ...base,
+      kind: 'permission_request' as const,
+      requestId: 'r1' as PermissionRequestId,
+      toolName: 'Bash',
+      input: { command: 'ls' },
+      title: null,
+      reason: null,
+    };
+    await entries.upsert({ ...permission, id: 'p1' as EntryId, decision: 'pending' });
+    await entries.upsert({ ...permission, id: 'p2' as EntryId, decision: 'allowed' });
+    const pending = await entries.listPendingPermissions(agent.id);
+    expect(pending.map((e) => e.id)).toEqual(['p1']);
+    expect(await entries.findById('p2' as EntryId)).toMatchObject({ decision: 'allowed' });
+    expect(await entries.findById('nope' as EntryId)).toBeUndefined();
+
+    await deps.repos.agents.updateRuntime(
+      agent.id,
+      { ...agent, status: 'running' },
+      base.createdAt,
+    );
+    expect((await deps.repos.agents.listByStatus(['running', 'queued'])).map((a) => a.id)).toEqual([
+      agent.id,
+    ]);
+    expect(await deps.repos.agents.listByStatus(['error'])).toEqual([]);
   });
 
   it('confines folders to home, also through symlinks', async () => {

@@ -19,6 +19,7 @@ export const WorkspaceEvent = z.discriminatedUnion('type', [
     agentId: AgentId,
     entryId: EntryId,
     kind: z.enum(['text', 'thinking']),
+    /** The next chunk, appended to the text streamed so far for `entryId`. */
     text: z.string(),
   }),
 ]);

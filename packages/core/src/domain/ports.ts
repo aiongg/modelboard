@@ -6,10 +6,12 @@ import type {
   AgentEntryDraft,
   AgentId,
   AgentRuntimeFields,
+  AgentStatus,
   Board,
   BoardId,
   BoardItem,
   DirEntry,
+  EntryId,
   ItemId,
   Settings,
   Timestamp,
@@ -56,6 +58,8 @@ export interface AgentRepository {
   /** Oldest first. */
   listByWorkspace(workspaceId: WorkspaceId): Promise<Agent[]>;
   findById(id: AgentId): Promise<Agent | undefined>;
+  /** Agents in any workspace whose status is one of `statuses`. */
+  listByStatus(statuses: readonly AgentStatus[]): Promise<Agent[]>;
   insert(agent: Agent): Promise<void>;
   /** Writes only the browser-owned fields; the api is their one writer. */
   updateConfig(id: AgentId, fields: AgentConfigFields, updatedAt: Timestamp): Promise<void>;
@@ -66,6 +70,9 @@ export interface AgentRepository {
 export interface AgentEntryRepository {
   /** Entries with seq > afterSeq, oldest first, at most `limit`. */
   listAfter(agentId: AgentId, afterSeq: number, limit: number): Promise<AgentEntry[]>;
+  findById(id: EntryId): Promise<AgentEntry | undefined>;
+  /** The agent's permission requests still waiting for a decision, oldest first. */
+  listPendingPermissions(agentId: AgentId): Promise<AgentEntry[]>;
   /**
    * Inserts the entry with the agent's next seq, or replaces the content of the entry with the
    * same id (keeping its seq and createdAt). Returns the stored entry.

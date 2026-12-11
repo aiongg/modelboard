@@ -3,6 +3,7 @@ import type {
   AgentConfigFields,
   AgentId,
   AgentRuntimeFields,
+  AgentStatus,
   Timestamp,
   WorkspaceId,
 } from '@modelboard/shared';
@@ -78,6 +79,18 @@ export class KyselyAgentRepository implements AgentRepository {
       .where('id', '=', id)
       .executeTakeFirst();
     return row && toEntity(row);
+  }
+
+  async listByStatus(statuses: readonly AgentStatus[]): Promise<Agent[]> {
+    if (statuses.length === 0) return [];
+    const rows = await this.db
+      .selectFrom('agents')
+      .selectAll()
+      .where('status', 'in', statuses)
+      .orderBy('created_at')
+      .orderBy('id')
+      .execute();
+    return rows.map(toEntity);
   }
 
   async insert(agent: Agent): Promise<void> {

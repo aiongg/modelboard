@@ -1,5 +1,5 @@
 import { AgentEntry } from '@modelboard/shared';
-import type { AgentEntryDraft, AgentId } from '@modelboard/shared';
+import type { AgentEntryDraft, AgentId, EntryId } from '@modelboard/shared';
 import type { Kysely, Selectable } from 'kysely';
 import { sql } from 'kysely';
 import type { AgentEntryRepository } from '../../domain/ports.ts';
@@ -26,6 +26,27 @@ export class KyselyAgentEntryRepository implements AgentEntryRepository {
       .where('seq', '>', afterSeq)
       .orderBy('seq')
       .limit(limit)
+      .execute();
+    return rows.map(toEntity);
+  }
+
+  async findById(id: EntryId): Promise<AgentEntry | undefined> {
+    const row = await this.db
+      .selectFrom('agent_entries')
+      .selectAll()
+      .where('id', '=', id)
+      .executeTakeFirst();
+    return row && toEntity(row);
+  }
+
+  async listPendingPermissions(agentId: AgentId): Promise<AgentEntry[]> {
+    const rows = await this.db
+      .selectFrom('agent_entries')
+      .selectAll()
+      .where('agent_id', '=', agentId)
+      .where('kind', '=', 'permission_request')
+      .where(sql<string>`json_extract(data, '$.decision')`, '=', 'pending')
+      .orderBy('seq')
       .execute();
     return rows.map(toEntity);
   }
