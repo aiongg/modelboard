@@ -46,6 +46,7 @@ const placeholderAgent = (
     usage: EMPTY_USAGE,
     context: null,
     handoff: null,
+    pendingPickup: null,
     createdAt: now,
     updatedAt: now,
   };

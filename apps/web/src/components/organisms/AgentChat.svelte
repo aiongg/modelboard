@@ -18,6 +18,7 @@
   } from '../../lib/core/pickup.ts';
   import Composer from '../molecules/Composer.svelte';
   import PickupOffer from '../molecules/PickupOffer.svelte';
+  import PickupWaiting from '../molecules/PickupWaiting.svelte';
   import ModelEffortPicker from '../molecules/ModelEffortPicker.svelte';
   import UsageBadge from '../molecules/UsageBadge.svelte';
   import type { AgentChatActions, AgentChatData } from '../types.ts';
@@ -109,6 +110,13 @@
     asking = false;
     actions.onPickUp();
   }
+
+  /** A chat that waits on a pickup starts with the old chat's context and the composer's text. */
+  function continuePickup() {
+    actions.onSend(chat.draft.trim());
+    actions.onDraft('');
+  }
+  const uploading = $derived(chat.attachments.some((chip) => chip.upload !== undefined));
 </script>
 
 <div
@@ -150,7 +158,23 @@
       actions.onDecide(requestId, decision);
     }}
     footer={rowOffer && !askingNow ? offerRow : undefined}
+    empty={agent.pendingPickup ? waiting : undefined}
   />
+  {#snippet waiting()}
+    {#if agent.pendingPickup}
+      {@const from = agent.pendingPickup.itemId}
+      <PickupWaiting
+        title={agent.pendingPickup.title}
+        onOpenFrom={from
+          ? () => {
+              actions.onOpenItem(from);
+            }
+          : undefined}
+        onContinue={continuePickup}
+        disabled={uploading}
+      />
+    {/if}
+  {/snippet}
   {#snippet offerRow()}
     {#if rowOffer}
       <PickupOffer reason={rowOffer.reason} detail={describeOffer(rowOffer)} onPickUp={pickUp} />

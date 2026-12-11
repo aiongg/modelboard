@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AgentId, WorkspaceId } from './ids.ts';
+import { AgentId, ItemId, WorkspaceId } from './ids.ts';
 import { Timestamp } from './timestamps.ts';
 
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
@@ -78,6 +78,18 @@ export const AgentHandoff = z.object({
 });
 export type AgentHandoff = z.infer<typeof AgentHandoff>;
 
+/**
+ * The chat a new chat picks up from, until its first message goes: the chat waits for the user
+ * to continue, and that message carries the old chat's context.
+ */
+export const AgentPendingPickup = z.object({
+  agentId: AgentId,
+  /** The old chat's window at pickup; null when it had none. */
+  itemId: ItemId.nullable(),
+  title: z.string(),
+});
+export type AgentPendingPickup = z.infer<typeof AgentPendingPickup>;
+
 export const Agent = z.object({
   id: AgentId,
   workspaceId: WorkspaceId,
@@ -99,6 +111,8 @@ export const Agent = z.object({
   context: AgentContext.nullable(),
   /** Defaults to null because workers on an earlier release send agents without it. */
   handoff: AgentHandoff.nullable().default(null),
+  /** Defaults to null because workers on an earlier release send agents without it. */
+  pendingPickup: AgentPendingPickup.nullable().default(null),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });

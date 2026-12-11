@@ -27,6 +27,7 @@ import {
   resyncCursor,
   type LiveDelta,
   type OutgoingMessage,
+  type PickedUpFrom,
 } from '../core/transcript.ts';
 import type { AgentGateway } from '../ports/agentGateway.ts';
 import type { KeyedStorage } from '../ports/keyedStorage.ts';
@@ -45,6 +46,8 @@ export interface StoredMessage {
   /** Failed for a reason that may pass, so it is sent again when its machine returns. */
   readonly retryable: boolean;
   readonly handoff?: boolean;
+  /** The first message of a chat that waits on a pickup: it carries the old chat. */
+  readonly pickedUpFrom?: PickedUpFrom;
 }
 
 export interface AgentsStorage {
@@ -99,6 +102,10 @@ export class AgentsStore {
   readonly #storage: AgentsStorage;
   readonly #optimistic = new SvelteSet<AgentId>();
   readonly #createdHere = new SvelteSet<AgentId>();
+  /** Created here and not yet seen from the server: their messages wait until it has them. */
+  readonly #unconfirmed = new SvelteSet<AgentId>();
+  /** Messages another write delivers (`showOutgoing`). */
+  readonly #shown = new SvelteSet<MessageId>();
   readonly #loading = new SvelteMap<AgentId, Promise<void>>();
   /** Failed messages that may go through later, e.g. once their machine is back. */
   readonly #unsent = new SvelteSet<MessageId>();
@@ -217,14 +224,25 @@ export class AgentsStore {
     this.agents.set(agent.id, agent);
     this.#optimistic.add(agent.id);
     this.#createdHere.add(agent.id);
+    this.#unconfirmed.add(agent.id);
   }
 
   /** Applies a server version unless a newer one is already here. */
   upsert(agent: Agent): void {
     const current = this.agents.get(agent.id);
     const optimistic = this.#optimistic.delete(agent.id);
+    if (this.#unconfirmed.delete(agent.id)) void this.#deliverWaiting(agent.id);
     if (current && !optimistic && current.updatedAt > agent.updatedAt) return;
     this.agents.set(agent.id, agent);
+  }
+
+  /** Sends, in order, the messages that waited for the server to have their agent. */
+  async #deliverWaiting(agentId: AgentId): Promise<void> {
+    for (const message of this.outbox.get(agentId) ?? []) {
+      if (message.state === 'sending' && !this.#shown.has(message.id)) {
+        await this.#deliver(agentId, message);
+      }
+    }
   }
 
   applyEntry(entry: AgentEntry): void {
@@ -304,15 +322,19 @@ export class AgentsStore {
 
   /**
    * Shows the message at once and sends it with the draft's attachments, which it takes out of
-   * the draft; the host runs it after any running turn.
+   * the draft; the host runs it after any running turn. The first message of a chat that waits
+   * on a pickup starts it, with the old chat's context, and may be empty.
    */
   send(agentId: AgentId, text: string): void {
+    const pickup = this.agents.get(agentId)?.pendingPickup;
+    const first = (this.outbox.get(agentId) ?? []).length === 0;
     const message: OutgoingMessage = {
       id: newMessageId(),
       text,
       createdAt: nowTimestamp(),
       attachments: this.draftAttachments.get(agentId) ?? [],
       state: 'sending',
+      ...(pickup && first && { pickedUpFrom: { itemId: pickup.itemId, title: pickup.title } }),
     };
     this.#setAttachments(agentId, []);
     this.#queue(agentId, message);
@@ -341,6 +363,18 @@ export class AgentsStore {
     void this.#deliver(agentId, message);
   }
 
+  /** Adds text and attachments to the chat's composer, after what it holds. */
+  addToDraft(
+    agentId: AgentId,
+    { text, attachments }: { text: string; attachments: readonly MessageAttachment[] },
+  ): void {
+    const current = (this.drafts.get(agentId) ?? '').trim();
+    this.setDraft(agentId, [current, text.trim()].filter((t) => t !== '').join('\n\n'));
+    const kept = this.draftAttachments.get(agentId) ?? [];
+    const added = attachments.filter((a) => !kept.some((k) => k.itemId === a.itemId));
+    this.#setAttachments(agentId, [...kept, ...added].slice(0, MESSAGE_ATTACHMENTS_MAX));
+  }
+
   /** Takes the composer's text and attachments out of the chat, for a message sent elsewhere. */
   takeDraft(agentId: AgentId): { text: string; attachments: readonly MessageAttachment[] } {
     const text = (this.drafts.get(agentId) ?? '').trim();
@@ -358,19 +392,31 @@ export class AgentsStore {
     const shown = this.outbox.get(agentId) ?? [];
     const stored = this.entries.get(agentId)?.some((e) => e.id === (message.id as string)) ?? false;
     if (stored || shown.some((m) => m.id === message.id)) return;
+    this.#shown.add(message.id);
     this.outbox.set(agentId, [...shown, message]);
   }
 
-  /** The server refused a pickup: its message goes back into the old chat's composer. */
-  pickUpFailed(fromAgentId: AgentId, message: PickUpAgentInput, error: unknown): void {
-    const rest = (this.outbox.get(message.agentId) ?? []).filter((m) => m.id !== message.messageId);
-    if (rest.length > 0) this.outbox.set(message.agentId, rest);
-    else this.outbox.delete(message.agentId);
-    const current = (this.drafts.get(fromAgentId) ?? '').trim();
-    this.setDraft(fromAgentId, [message.text, current].filter((t) => t !== '').join('\n\n'));
-    const kept = this.draftAttachments.get(fromAgentId) ?? [];
-    const added = message.attachments.filter((a) => !kept.some((k) => k.itemId === a.itemId));
-    this.#setAttachments(fromAgentId, [...kept, ...added].slice(0, MESSAGE_ATTACHMENTS_MAX));
+  /**
+   * The server refused a pickup: what the new chat's composer and messages hold goes back into
+   * the old chat's composer, with the message of an op an earlier release saved.
+   */
+  pickUpFailed(fromAgentId: AgentId, input: PickUpAgentInput, error: unknown): void {
+    const messages = this.outbox.get(input.agentId) ?? [];
+    this.outbox.delete(input.agentId);
+    for (const m of messages) this.#storage.outbox.remove(m.id);
+    const draft = this.takeDraft(input.agentId);
+    const parts = [
+      { text: input.text ?? '', attachments: input.attachments ?? [] },
+      ...messages.filter((m) => m.id !== input.messageId),
+      draft,
+    ];
+    this.addToDraft(fromAgentId, {
+      text: parts
+        .map((p) => p.text.trim())
+        .filter((t) => t !== '')
+        .join('\n\n'),
+      attachments: parts.flatMap((p) => p.attachments),
+    });
     this.errors.set(fromAgentId, `Couldn't pick up in a new chat: ${errorMessage(error)}`);
   }
 
@@ -438,12 +484,14 @@ export class AgentsStore {
   async #deliver(agentId: AgentId, message: OutgoingMessage): Promise<void> {
     this.#setOutgoing(agentId, message.id, 'sending');
     this.#unsent.delete(message.id);
+    if (this.#unconfirmed.has(agentId)) return;
     try {
       await this.#gateway.sendMessage(agentId, {
         messageId: message.id,
         text: message.text,
         attachments: [...message.attachments],
         ...(message.handoff === true && { handoff: true }),
+        ...(message.pickedUpFrom && { continuePickup: true }),
       });
       this.#setOutgoing(agentId, message.id, 'sent');
       this.#storage.outbox.remove(message.id);
@@ -458,7 +506,7 @@ export class AgentsStore {
 
   #store(
     agentId: AgentId,
-    { id, text, attachments, createdAt, state, handoff }: OutgoingMessage,
+    { id, text, attachments, createdAt, state, handoff, pickedUpFrom }: OutgoingMessage,
   ): void {
     const failed = state === 'failed';
     const retryable = this.#unsent.has(id);
@@ -471,6 +519,7 @@ export class AgentsStore {
       failed,
       retryable,
       ...(handoff === true && { handoff }),
+      ...(pickedUpFrom && { pickedUpFrom }),
     });
   }
 
