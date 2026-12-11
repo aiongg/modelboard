@@ -1,6 +1,6 @@
 <script lang="ts">
   import MoveDiagonal from '@lucide/svelte/icons/move-diagonal-2';
-  import { GRID_SIZE, type Rect, type Size } from '@modelboard/shared';
+  import { GRID_SIZE, type Point, type Rect, type Size } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { drag } from '../../lib/actions/drag.ts';
@@ -46,6 +46,15 @@
     removal: WindowRemoval;
     /** The press ended: save whatever changed. */
     onCommit: () => void;
+    /** While this window is moved: the pointer's position in world coordinates. */
+    onMovePointer: (world: Point) => void;
+    /**
+     * A move ended. `drop` is true for a deliberate release; the answer is whether the window
+     * was dropped on something, in which case it returns to where the move began, unsaved.
+     */
+    onMoveEnd: (drop: boolean) => boolean;
+    /** Text of the drop overlay when something is being dropped on this window. */
+    dropHint: string | null;
     children: Snippet<[WindowControls]>;
   }
 
@@ -65,6 +74,9 @@
     onFront,
     onActivate,
     onCommit,
+    onMovePointer,
+    onMoveEnd,
+    dropHint,
     children,
   }: Props = $props();
 
@@ -95,18 +107,38 @@
     onCommit();
   }
 
+  let windowEl: HTMLElement | null = null;
+  /** Where the press grabbed the window, in world units from its top left. */
+  let grab: Point = { x: 0, y: 0 };
+
+  function beginMove(pointer: Point) {
+    start = current = rect;
+    const box = windowEl?.getBoundingClientRect();
+    grab = box ? { x: (pointer.x - box.left) / zoom, y: (pointer.y - box.top) / zoom } : grab;
+  }
+
+  function moveBy(delta: Point) {
+    interaction = 'moving';
+    update({ ...start, x: start.x + delta.x, y: start.y + delta.y });
+    onMovePointer({ x: start.x + grab.x + delta.x, y: start.y + grab.y + delta.y });
+  }
+
+  function endMove(moved: boolean, _held: boolean, cancelled: boolean) {
+    const dropped = onMoveEnd(moved && !cancelled);
+    if (dropped) {
+      update(start);
+      interaction = 'idle';
+      onCommit();
+    } else {
+      finish(moved, (r) => snapMovedRect(r, minSize));
+    }
+  }
+
   const dragHandle = drag({
     getZoom: () => zoom,
-    onStart: () => {
-      start = current = rect;
-    },
-    onMove: (delta) => {
-      interaction = 'moving';
-      update({ ...start, x: start.x + delta.x, y: start.y + delta.y });
-    },
-    onEnd: (moved) => {
-      finish(moved, (r) => snapMovedRect(r, minSize));
-    },
+    onStart: beginMove,
+    onMove: moveBy,
+    onEnd: endMove,
   });
 
   /** Small screens: the whole window is the drag handle, once selected. */
@@ -116,15 +148,10 @@
     onHold: () => {
       onSelect();
     },
-    onStart: () => {
-      start = current = rect;
-    },
-    onMove: (delta) => {
-      interaction = 'moving';
-      update({ ...start, x: start.x + delta.x, y: start.y + delta.y });
-    },
-    onEnd: (moved, held) => {
-      finish(moved, (r) => snapMovedRect(r, minSize));
+    onStart: beginMove,
+    onMove: moveBy,
+    onEnd: (moved, held, cancelled) => {
+      endMove(moved, held, cancelled);
       // A tap on the selected window puts it back.
       if (!moved && !held) onDeselect();
     },
@@ -161,6 +188,7 @@
 
   /** Raise and activate on press (capture, before content handles it); save once it ends. */
   const frame: Attachment<HTMLElement> = (node) => {
+    windowEl = node;
     const onDown = () => {
       onFront();
       onActivate();
@@ -180,6 +208,7 @@
     node.addEventListener('pointerup', onUp);
     node.addEventListener('contextmenu', onContextMenu);
     return () => {
+      windowEl = null;
       node.removeEventListener('pointerdown', onDown, true);
       node.removeEventListener('focusin', onFocus);
       node.removeEventListener('pointerup', onUp);
@@ -207,6 +236,9 @@
   {@attach touch ? wholeWindow : undefined}
 >
   {@render children({ dragHandle, nudge, dragging: interaction === 'moving', active })}
+  {#if dropHint}
+    <div class="drop" role="status" data-drop-overlay>{dropHint}</div>
+  {/if}
   {#if !touch}
     {#each RESIZE_EDGES as edge (edge)}
       <ResizeHandle {edge} attach={resizers[edge]} />
@@ -292,6 +324,25 @@
   }
 
   .window.selected > :global(:not(.control)) {
+    pointer-events: none;
+  }
+
+  /* Sizes are in screen pixels. Separate from the window's own border styling. */
+  .drop {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    display: grid;
+    place-items: center;
+    padding: var(--space-2);
+    border-radius: var(--radius-window);
+    background: color-mix(in srgb, var(--color-accent) 28%, transparent);
+    outline: calc(2px / var(--zoom, 1)) dashed var(--color-accent);
+    outline-offset: calc(-4px / var(--zoom, 1));
+    color: var(--color-ink);
+    font-size: calc(var(--text-sm) / var(--zoom, 1));
+    font-weight: 600;
+    text-align: center;
     pointer-events: none;
   }
 
