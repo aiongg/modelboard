@@ -74,9 +74,29 @@ type TitlingQuery = Query & {
   ) => Promise<string | null | undefined>;
 };
 
+/** What the services and the host set to configure Modelboard itself. */
+const SERVICE_ENV = [
+  'AGENT_HOST_SOCKET',
+  'AGENT_IDLE_TIMEOUT',
+  'AGENT_SOCKETS_DIR',
+  'CLAUDE_ACCOUNT_CMD',
+  'CLAUDE_BIN',
+  'DATABASE_PATH',
+  'GH_BIN',
+  'HOST',
+  'LOG_LEVEL',
+  'NODE_ENV',
+  'PORT',
+  'STATIC_DIR',
+  'WORKER_RELEASE_DIR',
+];
+
 /** The host's environment for a session; `configDir` selects the Claude account. */
-const sessionEnv = (configDir: string | null): Record<string, string | undefined> => {
-  const env: Record<string, string | undefined> = { ...process.env };
+export const sessionEnv = (configDir: string | null): Record<string, string | undefined> => {
+  // Commands an agent runs must not act on the Modelboard that runs it, e.g. open its database.
+  const env: Record<string, string | undefined> = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !SERVICE_ENV.includes(name)),
+  );
   // Started from inside a Claude Code session (dev), the child would think it is nested.
   delete env['CLAUDECODE'];
   // Pass the CLI's session_state_changed messages on to us; by default only the SDK reads them.
