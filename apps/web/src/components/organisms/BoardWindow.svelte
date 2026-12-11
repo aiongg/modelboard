@@ -23,14 +23,30 @@
     label: string;
     /** Live geometry while moving or resizing; snapped to the grid on release. */
     onRect: (rect: Rect) => void;
+    /** The window last clicked or focused: it takes the wheel for its scrollable content. */
+    active: boolean;
     /** A press anywhere on the window: raise it. */
     onFront: () => void;
+    /** A press or focus anywhere on the window: make it the active one. */
+    onActivate: () => void;
     /** The press ended: save whatever changed. */
     onCommit: () => void;
     children: Snippet<[WindowControls]>;
   }
 
-  let { rect, z, minSize, zoom, label, onRect, onFront, onCommit, children }: Props = $props();
+  let {
+    rect,
+    z,
+    minSize,
+    zoom,
+    label,
+    active,
+    onRect,
+    onFront,
+    onActivate,
+    onCommit,
+    children,
+  }: Props = $props();
 
   let interaction = $state<'idle' | 'moving' | 'resizing'>('idle');
   // The latest rect this window sent; the `rect` prop catches up on the next render.
@@ -91,18 +107,24 @@
     onCommit();
   }
 
-  /** Raise on press (capture, before content handles it); save once the press ends. */
+  /** Raise and activate on press (capture, before content handles it); save once it ends. */
   const frame: Attachment<HTMLElement> = (node) => {
     const onDown = () => {
       onFront();
+      onActivate();
+    };
+    const onFocus = () => {
+      onActivate();
     };
     const onUp = () => {
       onCommit();
     };
     node.addEventListener('pointerdown', onDown, true);
+    node.addEventListener('focusin', onFocus);
     node.addEventListener('pointerup', onUp);
     return () => {
       node.removeEventListener('pointerdown', onDown, true);
+      node.removeEventListener('focusin', onFocus);
       node.removeEventListener('pointerup', onUp);
     };
   };
@@ -114,6 +136,7 @@
   role="group"
   aria-label={label}
   data-board-item
+  data-active={active ? '' : undefined}
   data-interaction={interaction}
   style:translate="{rect.x}px {rect.y}px"
   style:width="{rect.width}px"
@@ -122,7 +145,7 @@
   style:--zoom={zoom}
   {@attach frame}
 >
-  {@render children({ dragHandle, nudge, dragging: interaction === 'moving' })}
+  {@render children({ dragHandle, nudge, dragging: interaction === 'moving', active })}
   {#each RESIZE_EDGES as edge (edge)}
     <ResizeHandle {edge} attach={resizers[edge]} />
   {/each}

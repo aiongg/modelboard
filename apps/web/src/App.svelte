@@ -7,6 +7,7 @@
   import { createHttpClient } from './lib/api/httpClient.ts';
   import { createHttpSettingsGateway } from './lib/api/httpSettingsGateway.ts';
   import { createHttpWorkspaceGateway } from './lib/api/httpWorkspaceGateway.ts';
+  import { INPUT_DEVICE_PREFERENCES } from './lib/core/wheel.ts';
   import { watchAppUpdate } from './lib/realtime/appUpdate.ts';
   import { createEventSourceStreams } from './lib/realtime/eventSourceStream.ts';
   import { RealtimeSync } from './lib/realtime/realtimeSync.ts';
@@ -18,12 +19,14 @@
     setAgentsStore,
     setAuthStore,
     setBoardStores,
+    setDevicePrefsStore,
     setLayoutStore,
     setRouter,
     setSettingsStore,
     setViewportStore,
     setWorkspacesStore,
   } from './lib/state/context.ts';
+  import { DevicePrefsStore } from './lib/state/devicePrefsStore.svelte.ts';
   import { LayoutStore } from './lib/state/layoutStore.svelte.ts';
   import { SettingsStore } from './lib/state/settingsStore.svelte.ts';
   import { ViewportStore } from './lib/state/viewportStore.svelte.ts';
@@ -63,6 +66,9 @@
   const settingsStore = new SettingsStore(createHttpSettingsGateway(http));
   const viewportStore = new ViewportStore(createLocalViewportStorage());
   const layoutStore = new LayoutStore();
+  const devicePrefsStore = new DevicePrefsStore(
+    createLocalKeyedStorage('device', z.enum(INPUT_DEVICE_PREFERENCES)),
+  );
   const router = new Router(browserHistory);
   // A deploy restarts the server, so a reconnect is when a new build can appear.
   const appUpdate = watchAppUpdate();
@@ -77,6 +83,7 @@
   setSettingsStore(settingsStore);
   setViewportStore(viewportStore);
   setLayoutStore(layoutStore);
+  setDevicePrefsStore(devicePrefsStore);
   setRouter(router);
   void authStore.check();
 

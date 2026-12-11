@@ -9,15 +9,18 @@
   import Panel from '../components/atoms/Panel.svelte';
   import FolderPicker from '../components/organisms/FolderPicker.svelte';
   import NavDrawer from '../components/organisms/NavDrawer.svelte';
+  import DeviceSettings from '../components/organisms/DeviceSettings.svelte';
   import SettingsPanel from '../components/organisms/SettingsPanel.svelte';
   import WorkspaceHistory from '../components/organisms/WorkspaceHistory.svelte';
   import WorkspaceTabs from '../components/organisms/WorkspaceTabs.svelte';
   import AppShell from '../components/templates/AppShell.svelte';
   import type { WorkspaceView } from '../components/types.ts';
   import { baseName, byRecent, tabAfterClose } from '../lib/core/tabs.ts';
+  import type { InputDevicePreference } from '../lib/core/wheel.ts';
   import { workspacePath } from '../lib/routing/routes.ts';
   import {
     getAuthStore,
+    getDevicePrefsStore,
     getLayoutStore,
     getRouter,
     getSettingsStore,
@@ -31,6 +34,7 @@
   const workspaces = getWorkspacesStore();
   const settings = getSettingsStore();
   const layout = getLayoutStore();
+  const devicePrefs = getDevicePrefsStore();
   const router = getRouter();
 
   let drawerOpen = $state(false);
@@ -189,6 +193,12 @@
         error={settings.error}
         onChange={(patch: UpdateSettingsPatch) => {
           void settings.update(patch);
+        }}
+      />
+      <DeviceSettings
+        inputDevice={devicePrefs.inputDevice}
+        onInputDevice={(value: InputDevicePreference) => {
+          devicePrefs.setInputDevice(value);
         }}
       />
       {#snippet footer()}

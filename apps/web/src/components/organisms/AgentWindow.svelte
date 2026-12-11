@@ -52,6 +52,7 @@
 <section
   class="agent"
   class:dragging={controls.dragging}
+  class:active={controls.active}
   class:attention
   aria-label="Agent: {chat.agent.title}"
 >
@@ -112,6 +113,13 @@
     transition:
       box-shadow var(--duration-medium) var(--ease-out),
       border-color var(--duration-medium) var(--ease-out);
+  }
+
+  .agent.active {
+    border-color: var(--color-border-strong);
+    box-shadow:
+      0 0 0 1px var(--color-border-strong),
+      var(--shadow-window);
   }
 
   .agent.dragging {
