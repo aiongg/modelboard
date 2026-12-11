@@ -68,7 +68,8 @@
     turnStartedAt={agent.turnStartedAt}
     showLabel={width >= NARROW || variant === 'preview' || activity === 'waiting'}
   />
-  {#if variant !== 'preview'}
+  <!-- Full screen, the account picker sits with the model under the composer. -->
+  {#if variant === 'window'}
     <span class="account">
       <AccountPicker
         account={agent.account}

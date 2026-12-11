@@ -29,7 +29,7 @@ import { MachinesFile } from '../src/machines/machines-file.ts';
 import type { AgentHostClient } from '../src/agent-host/client.ts';
 import { UnavailableAgentHostClient } from '../src/agent-host/unavailable-client.ts';
 import { createApp } from '../src/http/app.ts';
-import { ChatActivityFeed } from '../src/http/chat-activity-feed.ts';
+import { ChatActivityFeed, loadChatActivitySnapshot } from '../src/http/chat-activity-feed.ts';
 import { RealtimeHub } from '../src/http/realtime-hub.ts';
 
 export interface TestApp {
@@ -84,7 +84,7 @@ export const buildTestApp = async (
   const app = createApp({
     useCases,
     hub,
-    chatActivity: new ChatActivityFeed(hub, useCases.agents.listChatActivity, logger, 10),
+    chatActivity: new ChatActivityFeed(hub, loadChatActivitySnapshot(useCases), logger, 10),
     host,
     meta: { homeDir: fs.homeDir, version: 'test' },
     auth: {

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { MachineId } from '@modelboard/shared';
+  import { AgentId, WorkspaceId, type MachineId } from '@modelboard/shared';
   import { onDestroy, untrack } from 'svelte';
   import { z } from 'zod';
   import { createHttpAgentGateway } from './lib/api/httpAgentGateway.ts';
@@ -141,7 +141,14 @@
   const viewportStore = new ViewportStore(createLocalViewportStorage(), animate);
   const layoutStore = new LayoutStore();
   const devicePrefsStore = new DevicePrefsStore(
-    createLocalKeyedStorage('device', z.union([z.enum(INPUT_DEVICE_PREFERENCES), z.boolean()])),
+    createLocalKeyedStorage(
+      'device',
+      z.union([
+        z.enum(INPUT_DEVICE_PREFERENCES),
+        z.boolean(),
+        z.object({ workspaceId: WorkspaceId, agentId: AgentId }),
+      ]),
+    ),
   );
   const router = new Router(browserHistory);
   // A deploy restarts the server, so a reconnect is when a new build can appear.
@@ -226,8 +233,9 @@
   // Every workspace's chat activity, for the navigation; each (re)connect sends all of it.
   $effect(() => {
     if (!signedIn) return;
-    const feed = connectChatActivity((chats) => {
+    const feed = connectChatActivity((chats, workspaces) => {
       chatActivityStore.replace(chats);
+      workspacesStore.applyListed(null, workspaces);
     });
     return () => {
       feed.close();
@@ -279,8 +287,9 @@
       .split(' ')
       .filter((id) => id !== '')
       .map((id) =>
-        connectChatActivity((chats) => {
+        connectChatActivity((chats, workspaces) => {
           chatActivityStore.replace(chats, id);
+          workspacesStore.applyListed(id, workspaces);
         }, id),
       );
     return () => {

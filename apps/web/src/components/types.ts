@@ -98,8 +98,8 @@ export interface ChatView {
   readonly closed: boolean;
 }
 
-/** A chat of any workspace that needs the user, as the navigation lists it. */
-export interface NeedsYouView {
+/** A chat of any workspace, as the navigation lists it among other workspaces' chats. */
+export interface WorkspaceChatView {
   readonly id: string;
   readonly workspaceId: string;
   readonly title: string;
@@ -111,6 +111,18 @@ export interface NeedsYouView {
   readonly status: AgentStatus;
   readonly turnStartedAt: string | null;
   readonly closed: boolean;
+}
+
+/** A tab of small screens' tab bar. */
+export interface TabView {
+  readonly id: string;
+  readonly label: string;
+  readonly icon: IconComponent;
+  readonly current: boolean;
+  /** A count on the icon, e.g. the chats that need the user; none at 0. */
+  readonly badge: number;
+  /** What the count counts, read after it by screen readers: "need you". */
+  readonly badgeLabel: string;
 }
 
 /** The close button of a window selected on a small screen. */
