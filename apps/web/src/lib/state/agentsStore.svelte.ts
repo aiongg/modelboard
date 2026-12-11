@@ -12,17 +12,19 @@ import {
   type Timestamp,
 } from '@modelboard/shared';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+import { reconnectDelay } from '../core/backoff.ts';
 import { nowTimestamp } from '../core/clock.ts';
 import { definedFields } from '../core/objects.ts';
 import {
-  isOpenEntry,
   mergeEntries,
+  rekeyEntries,
+  resyncCursor,
   type LiveDelta,
   type OutgoingMessage,
 } from '../core/transcript.ts';
 import type { AgentGateway } from '../ports/agentGateway.ts';
 import type { KeyedStorage } from '../ports/keyedStorage.ts';
-import { errorMessage } from '../ports/errors.ts';
+import { errorMessage, GatewayError } from '../ports/errors.ts';
 
 export type { LiveDelta } from '../core/transcript.ts';
 
@@ -47,6 +49,11 @@ export interface AgentsStorage {
  * messages typed here that the server has not echoed yet. The server owns agents (the host
  * writes their runtime state), so server versions always win over optimistic copies.
  */
+const HOST_RETRY_MAX = 10;
+
+const isHostUnavailable = (error: unknown): boolean =>
+  error instanceof GatewayError && error.code === 'host_unavailable';
+
 export class AgentsStore {
   readonly agents = new SvelteMap<AgentId, Agent>();
   /** Transcript entries per agent, in `seq` order. */
@@ -128,6 +135,13 @@ export class AgentsStore {
     this.#merge(entry.agentId, [entry]);
   }
 
+  /** Gives entries their final seq after a turn and restores `seq` order. */
+  applyRekeyed(agentId: AgentId, seqs: readonly { id: string; seq: number }[]): void {
+    const list = this.entries.get(agentId);
+    if (!list || !seqs.some((s) => list.some((e) => e.id === s.id))) return;
+    this.entries.set(agentId, rekeyEntries(list, seqs));
+  }
+
   /** Appends a streamed chunk; a chunk for another entry starts over. */
   applyDelta(agentId: AgentId, delta: LiveDelta): void {
     if (this.#brokenDeltas.get(agentId) === delta.entryId) return;
@@ -166,9 +180,7 @@ export class AgentsStore {
         this.#brokenDeltas.set(agentId, delta.entryId);
         this.deltas.delete(agentId);
       }
-      const list = this.entries.get(agentId) ?? [];
-      const firstOpen = list.find(isOpenEntry);
-      void this.#fetchFrom(agentId, firstOpen ? firstOpen.seq - 1 : this.lastSeq(agentId));
+      void this.#fetchFrom(agentId, resyncCursor(this.entries.get(agentId) ?? []));
     }
   }
 
@@ -284,8 +296,19 @@ export class AgentsStore {
     const load = (async () => {
       try {
         let cursor = after;
+        let attempt = 0;
         for (;;) {
-          const page = await this.#gateway.listEntries(agentId, cursor);
+          let page: AgentEntry[];
+          try {
+            page = await this.#gateway.listEntries(agentId, cursor);
+          } catch (error) {
+            // The host is briefly away during a deploy.
+            if (!isHostUnavailable(error) || attempt >= HOST_RETRY_MAX) throw error;
+            attempt += 1;
+            await new Promise((resolve) => setTimeout(resolve, reconnectDelay(attempt)));
+            continue;
+          }
+          attempt = 0;
           this.#merge(agentId, page);
           const last = page.at(-1);
           if (!last || page.length < ENTRIES_PAGE_MAX) break;
