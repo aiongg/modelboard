@@ -17,6 +17,7 @@ import type {
   AgentId,
   EntryId,
   HostEvent,
+  ItemId,
   PermissionRequestId,
   Timestamp,
 } from '@modelboard/shared';
@@ -104,8 +105,18 @@ const setup = async (maxRunning = 6) => {
     return agent;
   };
   const entriesOf = (id: AgentId) => repos.entries.listAfter(id, 0, 500);
-  const send = (id: AgentId, text: string, messageId = newMessageId()) =>
-    manager.sendMessage(id, { messageId, text, source: 'user' });
+  const send = (
+    id: AgentId,
+    text: string,
+    messageId = newMessageId(),
+    attachments: ItemId[] = [],
+  ) =>
+    manager.sendMessage(id, {
+      messageId,
+      text,
+      source: 'user',
+      attachments: attachments.map((itemId) => ({ itemId })),
+    });
   const statusIs = async (id: AgentId, status: Agent['status']) => {
     await vi.waitFor(async () => {
       expect((await agentOf(id)).status).toBe(status);
@@ -194,6 +205,47 @@ describe('SessionManager', () => {
     await t.turnSent(0, 2);
     await t.statusIs(a.id, 'running');
     expect(sessionA.sent).toEqual(['one', 'two\n\nthree']);
+  });
+
+  it('sends attached board items as they were, and a line for a removed one', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    const board = await t.repos.boards.findByWorkspace(t.workspace.id);
+    if (!board) throw new Error('no board');
+    const { item: note } = await t.useCases.items.createItem(board.id, {
+      id: newItemId(),
+      kind: 'note',
+      x: 0,
+      y: 0,
+      data: { text: '# Plan "A"\n- ship it' },
+    });
+    const gone = newItemId();
+    await t.send(agent.id, 'Do this', newMessageId(), [note.id, gone, note.id]);
+    await t.useCases.items.updateItem(note.id, { data: { text: 'changed later' } });
+
+    const session = await t.turnSent(0);
+    expect(session.sent).toEqual([
+      [
+        'The user attached these items from your board, as they were when the message was ' +
+          "sent. Call board_read with an item's id for its current content.",
+        `<board_item id="${note.id}" kind="note" title="Plan &quot;A&quot;">\n` +
+          '# Plan "A"\n- ship it\n</board_item>',
+        `Board item ${gone} was attached, but it has been removed from the board.`,
+        'Do this',
+      ].join('\n\n'),
+    ]);
+    const [entry] = await t.entriesOf(agent.id);
+    expect(entry).toMatchObject({
+      kind: 'user_message',
+      text: 'Do this',
+      attachments: [
+        {
+          itemId: note.id,
+          item: { kind: 'note', title: 'Plan "A"', content: '# Plan "A"\n- ship it' },
+        },
+        { itemId: gone, item: null },
+      ],
+    });
   });
 
   it('titles an untitled agent from its first message, but never over a rename', async () => {

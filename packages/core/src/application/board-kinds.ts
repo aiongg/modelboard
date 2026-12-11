@@ -1,4 +1,4 @@
-import { GRID_SIZE, NOTE_COLORS, NOTE_TEXT_MAX, NoteColor } from '@modelboard/shared';
+import { GRID_SIZE, NOTE_COLORS, NOTE_TEXT_MAX, NoteColor, noteFirstLine } from '@modelboard/shared';
 import type {
   Agent,
   AgentEntry,
@@ -58,9 +58,13 @@ export interface KindHandler<
   description: string;
   /** One line for listings. */
   summary(item: Item, view: BoardView): string;
+  /** Short name for attachment chips and blocks: a note's first line, an agent's title. */
+  title(item: Item, view: BoardView): string;
   /** Detail levels `read` accepts besides the default, with what each adds. */
   readDetails: Readonly<Record<string, string>>;
   read(item: Item, detail: string | undefined, ctx: KindReadContext): Promise<object>;
+  /** What an agent receives when the item is attached to a message. */
+  attachmentText(item: Item, ctx: KindReadContext): Promise<string>;
   /** Null when this kind is not created through the board operations. */
   create: KindCreate<Item, CreateInput> | null;
   /** Fields an update may set, merged into the data; null when the data never changes. */
@@ -85,15 +89,14 @@ const note: KindHandler<NoteItem, typeof NoteCreateInput> = {
   kind: 'note',
   description: 'a note holding Markdown text, such as a list, plan or summary',
   summary: (item) => {
-    const firstLine = item.data.text
-      .split('\n')
-      .map((line) => line.replace(/^#+\s*/, '').trim())
-      .find((line) => line.length > 0);
+    const firstLine = noteFirstLine(item.data.text);
     const length = `${String(item.data.text.length)} chars`;
-    return firstLine === undefined ? `(empty)` : `${clip(firstLine, SUMMARY_MAX)} (${length})`;
+    return firstLine === null ? `(empty)` : `${clip(firstLine, SUMMARY_MAX)} (${length})`;
   },
+  title: (item) => clip(noteFirstLine(item.data.text) ?? 'Empty note', SUMMARY_MAX),
   readDetails: {},
   read: (item) => Promise.resolve(item.data),
+  attachmentText: (item) => Promise.resolve(item.data.text),
   create: {
     input: NoteCreateInput,
     // A document rather than a sticky note.
@@ -140,6 +143,12 @@ const entryForReader = (entry: AgentEntry): object => {
         ...head,
         from: entry.source === 'user' ? 'user' : { agentId: entry.source.agentId },
         text: clip(entry.text, ENTRY_TEXT_MAX),
+        ...(entry.attachments.length > 0 && {
+          attached: entry.attachments.map(({ itemId, item }) => ({
+            itemId,
+            title: item?.title ?? null,
+          })),
+        }),
       };
     case 'assistant_text':
     case 'thinking':
@@ -169,6 +178,7 @@ const agent: KindHandler<AgentItem> = {
     const found = view.agents.get(item.data.agentId);
     return found ? `${found.title} (${found.status})` : '(agent not found)';
   },
+  title: (item, view) => view.agents.get(item.data.agentId)?.title ?? 'Agent',
   readDetails: {
     transcript: `adds the agent's last ${String(TRANSCRIPT_RECENT)} transcript entries`,
   },
@@ -196,6 +206,7 @@ const agent: KindHandler<AgentItem> = {
       ...(transcript && { transcript: transcript.map(entryForReader) }),
     };
   },
+  attachmentText: async (item, ctx) => JSON.stringify(await agent.read(item, undefined, ctx)),
   create: null,
   updateData: null,
   deletable: false,

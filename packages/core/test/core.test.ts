@@ -281,6 +281,7 @@ describe('use cases', () => {
       kind: 'user_message',
       text: 'hi',
       source: 'user',
+      attachments: [],
     });
     await entries.upsert({ ...base, id: 'e2' as EntryId, kind: 'assistant_text', text: 'Hel' });
     const updated = await entries.upsert({

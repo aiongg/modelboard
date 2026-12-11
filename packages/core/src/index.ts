@@ -5,6 +5,7 @@ export type { CoreDeps } from './application/deps.ts';
 export { makeUseCases } from './application/index.ts';
 export type { UseCases } from './application/index.ts';
 export type { AgentUseCases } from './application/agents.ts';
+export { snapshotAttachments } from './application/attachments.ts';
 export { kindHandler } from './application/board-kinds.ts';
 export type { KindHandler } from './application/board-kinds.ts';
 export { makeBoardOperations } from './application/board-operations.ts';
