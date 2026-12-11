@@ -1,12 +1,12 @@
-import { parseRoute, type Route } from './routes.ts';
+import { isOverlayRoute, parseRoute, type Route } from './routes.ts';
 
 /** What the router keeps in each history entry. */
 interface EntryState {
   /** The path of the in-app page this entry was opened from. */
   readonly from: string | null;
-  /** For settings: the path of the page they lie over; null for a deep link. */
+  /** For settings and history: the path of the page they lie over; null for a deep link. */
   readonly under: string | null;
-  /** For settings: the history entries between this one and `under`. */
+  /** For settings and history: the history entries between this one and `under`. */
   readonly depth: number;
 }
 
@@ -59,7 +59,7 @@ export class Router {
    * back with the browser returns there.
    */
   from = $state<string | null>(null);
-  /** The path of the page settings lie over; null elsewhere and for a deep link. */
+  /** The path of the page settings or history lie over; null elsewhere and for a deep link. */
   under = $state<string | null>(null);
   #depth = 0;
 
@@ -93,7 +93,7 @@ export class Router {
     this.#history.back(1);
   }
 
-  /** Leaves settings for the page they lie over, or for `fallback` after a deep link. */
+  /** Leaves settings or history for the page they lie over, or for `fallback` after a deep link. */
   dismiss(fallback: string): void {
     if (this.under !== null) this.#history.back(this.#depth);
     else this.navigate(fallback, { replace: true });
@@ -101,8 +101,8 @@ export class Router {
 
   #entry(target: Route, current: string, replace: boolean): EntryState {
     const from = replace ? this.from : current;
-    if (target.kind !== 'settings') return { from, under: null, depth: 0 };
-    const within = this.route.kind === 'settings';
+    if (!isOverlayRoute(target)) return { from, under: null, depth: 0 };
+    const within = isOverlayRoute(this.route);
     return {
       from,
       under: within || replace ? this.under : current,

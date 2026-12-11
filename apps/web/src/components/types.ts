@@ -1,4 +1,5 @@
 import type { LucideProps } from '@lucide/svelte';
+import type { TextRun } from '../lib/core/history.ts';
 import type {
   Account,
   QuotaReading,
@@ -15,6 +16,7 @@ import type {
   FileEntry,
   FileStat,
   GitBranchesResponse,
+  HistoryRole,
   ItemId,
   MessageId,
   ModelOption,
@@ -287,4 +289,76 @@ export interface SettingsSectionView {
   readonly id: string;
   readonly label: string;
   readonly icon: Component;
+}
+
+/** A hit inside a history search result. */
+export interface HistoryHitView {
+  /** The hit's chunk reference. */
+  readonly key: string;
+  /** `Explore subagent` when the hit is in a subagent's transcript; null in the main one. */
+  readonly agent: string | null;
+  readonly runs: readonly TextRun[];
+}
+
+/** One conversation among history search results, with its hits. */
+export interface HistoryGroupView {
+  readonly key: string;
+  readonly title: string;
+  /** Project name, account, date and (with several machines) the machine, as short facts. */
+  readonly facts: readonly string[];
+  readonly hits: readonly HistoryHitView[];
+}
+
+/** A conversation in the history's recent list. */
+export interface HistoryConversationView {
+  readonly key: string;
+  readonly title: string;
+  readonly facts: readonly string[];
+}
+
+/** One message in the reader. */
+export interface HistoryMessageView {
+  /** null: the start of a message cut at the chunk before, whose writer is unknown. */
+  readonly role: HistoryRole | null;
+  readonly label: string;
+  /** Continues the message before it, which may be in the chunk before. */
+  readonly cont: boolean;
+  readonly text: string;
+}
+
+/** One chunk in the reader. */
+export interface HistoryChunkView {
+  readonly seq: number;
+  readonly time: string;
+  readonly messages: readonly HistoryMessageView[];
+  /** Tool calls made from this chunk, as `Bash ×3`. */
+  readonly tools: readonly string[];
+  /** The chunk the reader was opened at. */
+  readonly hit: boolean;
+  readonly selected: boolean;
+}
+
+/** A link from the reader's header to another conversation. */
+export interface HistoryLinkView {
+  readonly key: string;
+  readonly label: string;
+  readonly detail: string;
+  /** Absent when the index lacks it, so it cannot be opened. */
+  readonly onOpen?: (() => void) | undefined;
+}
+
+/** The reader's header. */
+export interface HistoryHeaderView {
+  readonly title: string;
+  /** Project, account(s), machine, branch, as short facts. */
+  readonly facts: readonly string[];
+  /** Label and value pairs: dates, turns, tokens, models, compactions. */
+  readonly stats: readonly { readonly label: string; readonly value: string }[];
+  readonly earlier: readonly HistoryLinkView[];
+  readonly later: readonly HistoryLinkView[];
+  readonly subagents: readonly HistoryLinkView[];
+  /** For a subagent: its main conversation. */
+  readonly parent: HistoryLinkView | null;
+  /** The transcript file is gone; the index keeps its text. */
+  readonly missing: boolean;
 }

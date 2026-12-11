@@ -64,7 +64,7 @@ describe('rankOmni', () => {
     expect(titles('', candidates)).toEqual(['Fix login', 'Deploy notes', 'website', 'notes']);
   });
 
-  it('ranks better matches first and ends with New chat', () => {
+  it('ranks better matches first and ends with New chat and a search of chat text', () => {
     const result = rankOmni(parseOmniQuery('notes'), candidates, options);
     expect(result.map((r) => r.candidate.title)).toEqual([
       'notes',
@@ -72,8 +72,19 @@ describe('rankOmni', () => {
       'Release notes',
       'Deploy notes',
       'notes',
+      'notes',
     ]);
-    expect(result.at(-1)?.candidate.target).toEqual({ kind: 'newChat', text: 'notes' });
+    expect(result.slice(-2).map((r) => r.candidate.target)).toEqual([
+      { kind: 'newChat', text: 'notes' },
+      { kind: 'history', text: 'notes' },
+    ]);
+  });
+
+  it('offers only the search of chat text after its prefix', () => {
+    const result = rankOmni(parseOmniQuery('! rate limit'), candidates, options);
+    expect(result.map((r) => r.candidate.target)).toEqual([
+      { kind: 'history', text: 'rate limit' },
+    ]);
   });
 
   it("puts the shown workspace's things ahead of equal matches elsewhere", () => {
@@ -81,14 +92,14 @@ describe('rankOmni', () => {
     const kinds = rankOmni(parseOmniQuery('website'), both, options).map(
       (r) => r.candidate.target.kind,
     );
-    expect(kinds).toEqual(['window', 'workspace', 'newChat']);
+    expect(kinds).toEqual(['window', 'workspace', 'newChat', 'history']);
   });
 
   it('narrows to one kind with a prefix', () => {
     expect(titles('>tid', candidates)).toEqual(['Tidy windows']);
     expect(titles('/notes', candidates)).toEqual(['docs/notes.md']);
     expect(titles('#', candidates)).toEqual(['modelboard', 'website', 'notes']);
-    expect(titles('@log', candidates)).toEqual(['Fix login', 'log']);
+    expect(titles('@log', candidates)).toEqual(['Fix login', 'log', 'log']);
   });
 
   it('matches a path detail and marks the matched characters', () => {
@@ -102,7 +113,10 @@ describe('rankOmni', () => {
     const hit = candidate('server', { kind: 'chat', agentId: 'x' as AgentId }, 'Old chat', {
       matchedScore: 1,
     });
-    expect(titles('database', [hit], { limit: 20, canCreateChat: false })).toEqual(['Old chat']);
+    expect(titles('database', [hit], { limit: 20, canCreateChat: false })).toEqual([
+      'Old chat',
+      'database',
+    ]);
   });
 });
 

@@ -38,6 +38,8 @@ export const routeTab = (route: Route): Tab => {
     case 'file':
     case 'diff':
     case 'settings':
+    case 'history':
+    case 'historyReader':
     case 'not_found':
       return 'board';
   }

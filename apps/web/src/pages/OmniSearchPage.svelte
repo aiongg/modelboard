@@ -45,10 +45,20 @@
     onOpenFolder: () => void;
     /** Opens the settings screen at a section, or at the list of them. */
     onSettings: (section: SettingsSection | null) => void;
+    /** Opens history search for the text of earlier chats. */
+    onHistory: (query: string) => void;
   }
 
-  let { open, initialQuery, commands, onClose, onReopenChat, onOpenFolder, onSettings }: Props =
-    $props();
+  let {
+    open,
+    initialQuery,
+    commands,
+    onClose,
+    onReopenChat,
+    onOpenFolder,
+    onSettings,
+    onHistory,
+  }: Props = $props();
 
   const workspaces = getWorkspacesStore();
   const machines = getMachinesStore();
@@ -328,6 +338,9 @@
         return;
       case 'newChat':
         commands?.newChat(target.text);
+        return;
+      case 'history':
+        onHistory(target.text);
         return;
     }
   }
