@@ -21,6 +21,10 @@ export const apiPaths = {
   logout: () => '/api/auth/logout',
   meta: () => '/api/meta',
   machines: () => '/api/machines',
+  machine: (id: MachineId) => `/api/machines/${id}`,
+  pairingCodes: () => '/api/pairing-codes',
+  pairMachine: () => '/api/link/pair',
+  hubLink: () => '/api/hub',
   fsDirs: (path?: string) =>
     path === undefined ? '/api/fs/dirs' : `/api/fs/dirs?path=${encodeURIComponent(path)}`,
   githubItems: (workspaceId: WorkspaceId, repo: string, numbers: readonly number[]) =>
@@ -77,7 +81,8 @@ export const apiPaths = {
 
 /**
  * The same api path on another machine, passed through by this instance:
- * `/api/<rest>` becomes `/api/machines/<id>/<rest>`. `/api/auth/*` is not passed through.
+ * `/api/<rest>` becomes `/api/machines/<id>/<rest>`. `/api/auth/*`, `/api/machines/*`,
+ * `/api/hub`, `/api/link/*` and `/api/pairing-codes` are not passed through.
  */
 export const machineApiPath = (machineId: MachineId, path: string): string => {
   if (!path.startsWith('/api/')) throw new Error(`Not an api path: ${path}`);
@@ -97,26 +102,106 @@ export const InputPath = z
 export const HealthResponse = z.object({ status: z.literal('ok') });
 export type HealthResponse = z.infer<typeof HealthResponse>;
 
-/** Names another Modelboard instance in this instance's `machines.json`. */
+/** Names a machine paired with this instance (the hub gives it a UUID when it pairs). */
 export const MachineId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, {
   error: 'Machine id must be lowercase letters, digits and dashes',
 });
 export type MachineId = z.infer<typeof MachineId>;
 
+export const MachineName = z.string().trim().min(1).max(100);
+
 export const MachineSummary = z.object({
   id: MachineId,
   name: z.string(),
-  /** It answered an authenticated request just now. */
+  /** Its link to this instance is up. */
   online: z.boolean(),
+  /** The release it runs, as it said when its link came up; absent while offline. */
+  release: z.string().optional(),
 });
 export type MachineSummary = z.infer<typeof MachineSummary>;
 
 /**
- * GET /api/machines (browser session only). `/api/machines/<id>/<rest>` passes any request
- * through to that machine's `/api/<rest>`; 503 `machine_unavailable` while it cannot be reached.
+ * GET /api/machines (browser session only): the machines paired with this instance, the hub.
+ * `/api/machines/<id>/<rest>` passes any request through the machine's link to its
+ * `/api/<rest>`; 503 `machine_unavailable` while the link is down.
+ * DELETE /api/machines/<id> → 204: forgets the machine, revokes its credential and drops its
+ * link; the machine stops trying to reconnect.
  */
 export const ListMachinesResponse = z.object({ machines: z.array(MachineSummary) });
 export type ListMachinesResponse = z.infer<typeof ListMachinesResponse>;
+
+/** How long a pairing code stays valid. */
+export const PAIRING_CODE_TTL_MS = 10 * 60_000;
+
+/** A pairing code as typed: letters and digits, dashes and spaces ignored, any case. */
+export const PairingCode = z
+  .string()
+  .max(64)
+  .transform((s) => s.replace(/[\s-]/g, '').toUpperCase())
+  .pipe(z.string().regex(/^[0-9A-Z]{6,32}$/, { error: 'Not a pairing code' }));
+
+/**
+ * POST /api/pairing-codes (browser session only) → 201: a one-time code that pairs one machine
+ * with this instance. Codes are kept in memory: a restart voids them.
+ */
+export const CreatePairingCodeResponse = z.object({
+  /** Shown as typed, e.g. `ABCD-EFGH-JKMN`. */
+  code: z.string(),
+  expiresAt: z.iso.datetime(),
+});
+export type CreatePairingCodeResponse = z.infer<typeof CreatePairingCodeResponse>;
+
+/**
+ * POST /api/link/pair (public, throttled): a machine trades a pairing code for its id and the
+ * credential that opens its link (`GET /api/link`, a WebSocket). 401 for an unknown, used or
+ * expired code.
+ */
+export const PairMachineInput = z.object({ code: PairingCode, name: MachineName });
+export type PairMachineInput = z.input<typeof PairMachineInput>;
+
+export const PairMachineResponse = z.object({
+  machineId: MachineId,
+  credential: z.string().min(32),
+});
+export type PairMachineResponse = z.infer<typeof PairMachineResponse>;
+
+/**
+ * This instance's link to a hub, as a machine. `none`: not paired. `connecting`: dialling or
+ * waiting to retry; `error` says why the last try failed. `online`: the link is up. `removed`:
+ * the hub removed this machine, so it forgot the hub and stopped retrying.
+ */
+export const HubLinkState = z.enum(['none', 'connecting', 'online', 'removed']);
+export type HubLinkState = z.infer<typeof HubLinkState>;
+
+/** GET /api/hub (browser session only) */
+export const HubLinkStatus = z.object({
+  state: HubLinkState,
+  /** The hub's web address; null when not paired. */
+  hubUrl: z.string().nullable(),
+  /** This instance's id and name on the hub; null when not paired. */
+  machineId: MachineId.nullable(),
+  name: z.string().nullable(),
+  /** The release the hub runs, from the last time the link came up. */
+  hubRelease: z.string().nullable(),
+  error: z.string().nullable(),
+});
+export type HubLinkStatus = z.infer<typeof HubLinkStatus>;
+
+/**
+ * PUT /api/hub (browser session only) → HubLinkStatus: pairs this instance with the hub at
+ * `url` (https, or http on loopback) using a code from that hub, replacing any earlier hub,
+ * and connects. Repeating a request that succeeded returns the status. The hub can then run
+ * commands here as the user this instance runs as.
+ * DELETE /api/hub → 204: drops the link and forgets the hub; the hub forgets this machine when
+ * the link is up to tell it.
+ */
+export const ConnectHubInput = z.object({
+  url: z.url({ protocol: /^https?$/ }).max(2048),
+  code: PairingCode,
+  /** How the hub lists this instance; defaults to its host name. */
+  name: MachineName.optional(),
+});
+export type ConnectHubInput = z.input<typeof ConnectHubInput>;
 
 /** GET /api/auth/status (public) */
 export const AuthStatusResponse = z.object({

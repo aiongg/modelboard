@@ -23,8 +23,10 @@ import { FALLBACK_MODELS } from '@modelboard/shared';
 import type { Express } from 'express';
 import { pino } from 'pino';
 import { AuthFile } from '../src/auth/auth-file.ts';
-import { MachineTokenFile } from '../src/auth/machine-token.ts';
-import { MachinesFile } from '../src/machines/machines-file.ts';
+import { HubLink, LinkedRequests } from '../src/machines/hub-link.ts';
+import { MachineLinks } from '../src/machines/machine-links.ts';
+import { PairingCodes } from '../src/machines/pairing-codes.ts';
+import { MachineRegistry } from '../src/machines/registry.ts';
 import type { AgentHostClient } from '../src/agent-host/client.ts';
 import { UnavailableAgentHostClient } from '../src/agent-host/unavailable-client.ts';
 import { createApp } from '../src/http/app.ts';
@@ -38,10 +40,12 @@ export interface TestApp {
   home: string;
   /** Where the password file goes in `password` auth mode (absent until a test writes it). */
   authFile: string;
-  /** This instance's machine token (absent until a test writes it). */
-  tokenFile: string;
-  /** The machines this instance passes through to (absent until a test writes it). */
-  machinesFile: string;
+  /** As a hub: the machines paired with this instance. */
+  machines: MachineLinks;
+  /** As a machine: the link to its hub. */
+  hubLink: HubLink;
+  /** Where the hub link is kept (absent until this instance pairs with a hub). */
+  hubLinkFile: string;
   /** Path of the transcript search command; absent until a test writes it. */
   chatSearchCmd: string;
   /** For writing what only the agent host writes, e.g. an agent's Claude session id. */
@@ -53,11 +57,11 @@ export const buildTestApp = async (
   authMode: 'disabled' | 'password' = 'disabled',
   staticDir?: string,
   host: AgentHostClient = new UnavailableAgentHostClient(FALLBACK_MODELS),
+  link: { heartbeatMs?: number; retryMs?: { min: number; max: number }; pollMs?: number } = {},
 ): Promise<TestApp> => {
   const home = mkdtempSync(join(tmpdir(), 'modelboard-api-'));
   const authFile = join(home, '.config', 'modelboard', 'auth.json');
-  const tokenFile = join(home, '.config', 'modelboard', 'machine-token');
-  const machinesFile = join(home, '.config', 'modelboard', 'machines.json');
+  const hubLinkFile = join(home, '.config', 'modelboard', 'hub-link.json');
   mkdirSync(join(home, 'proj'));
   const db = createDatabase(':memory:');
   await runMigrations(db);
@@ -79,6 +83,18 @@ export const buildTestApp = async (
     git: NO_GIT,
   });
   const logger = pino({ level: 'silent' });
+  const linked = new LinkedRequests();
+  const release = `test-${home.slice(-6)}`;
+  const machines = new MachineLinks({
+    registry: new MachineRegistry(
+      join(home, '.config', 'modelboard', 'paired-machines.json'),
+      logger,
+    ),
+    release,
+    logger,
+    ...(link.heartbeatMs !== undefined && { heartbeatMs: link.heartbeatMs }),
+  });
+  const hubLink = new HubLink({ path: hubLinkFile, release, linked, logger, ...link });
   const app = createApp({
     useCases,
     hub,
@@ -88,22 +104,28 @@ export const buildTestApp = async (
     auth: {
       mode: authMode,
       authFile: new AuthFile(authFile),
-      tokenFile: new MachineTokenFile(tokenFile),
+      linked,
     },
-    machines: new MachinesFile(machinesFile, home, logger),
+    machines,
+    pairingCodes: new PairingCodes(),
+    hubLink,
     logger,
     staticDir,
   });
+  await hubLink.start(app);
   return {
     app,
     hub,
     home: fs.homeDir,
     authFile,
-    tokenFile,
-    machinesFile,
+    machines,
+    hubLink,
+    hubLinkFile,
     chatSearchCmd,
     repos,
     close: async () => {
+      hubLink.close();
+      machines.close();
       hub.close();
       await db.destroy();
       rmSync(home, { recursive: true, force: true });
