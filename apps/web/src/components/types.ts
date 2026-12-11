@@ -28,6 +28,7 @@ import type { ItemChip } from '../lib/core/itemChips.ts';
 import type { DiffRange } from '../lib/ports/diffGateway.ts';
 import type { CardDetail } from '../lib/core/overview.ts';
 import type { ColdLimits } from '../lib/core/pickup.ts';
+import type { ShortcutId } from '../lib/core/shortcuts.ts';
 import type { AttachedItem, LiveDelta, OutgoingMessage } from '../lib/core/transcript.ts';
 
 // Shared prop types live in .ts files: typed linting cannot see types exported from .svelte.
@@ -42,8 +43,8 @@ export interface ToolDefinition<Id extends string> {
   readonly id: Id;
   readonly label: string;
   readonly icon: IconComponent;
-  /** Single key that activates the tool, e.g. 'N'. */
-  readonly shortcut: string;
+  /** The global shortcut that does what the tool does. */
+  readonly shortcut: ShortcutId | null;
   /** `primary` tools are filled with the accent colour and set apart from the rest. */
   readonly variant?: 'primary';
 }
