@@ -10,8 +10,8 @@
     machines: readonly MachineSummary[];
     /** The list has been read at least once. */
     loaded: boolean;
-    /** Why removing a machine failed. */
-    removeError: string | null;
+    /** Why removing or renaming a machine failed. */
+    error: string | null;
     /** This board's address, as the other computer reaches it. */
     boardAddress: string;
     /** The panel for adding a machine is open. */
@@ -23,13 +23,15 @@
     pairingError: string | null;
     onAdd: () => void;
     onCloseAdd: () => void;
+    /** Resolves to whether the hub took the new name. */
+    onRename: (machine: MachineSummary, name: string) => Promise<boolean> | boolean;
     onRemove: (machine: MachineSummary) => Promise<void> | void;
   }
 
   let {
     machines,
     loaded,
-    removeError,
+    error,
     boardAddress,
     adding,
     code,
@@ -38,6 +40,7 @@
     pairingError,
     onAdd,
     onCloseAdd,
+    onRename,
     onRemove,
   }: Props = $props();
 
@@ -73,6 +76,42 @@
     clearTimeout(copiedTimer);
   });
 
+  let editing = $state<string | null>(null);
+  let draft = $state('');
+  let saving = false;
+  function startEdit(machine: MachineSummary) {
+    editing = machine.id;
+    draft = machine.name;
+  }
+  async function commitEdit(machine: MachineSummary) {
+    if (editing !== machine.id || saving) return;
+    const name = draft.trim();
+    if (name === '' || name === machine.name) {
+      editing = null;
+      return;
+    }
+    saving = true;
+    try {
+      // Keeps the field open with the typed name when the hub refuses it.
+      if (await onRename(machine, name)) editing = null;
+    } finally {
+      saving = false;
+    }
+  }
+  function onEditKey(event: KeyboardEvent, machine: MachineSummary) {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      void commitEdit(machine);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      editing = null;
+    }
+  }
+  function focusAndSelect(node: HTMLInputElement) {
+    node.focus();
+    node.select();
+  }
+
   let removing = $state<MachineSummary | null>(null);
   let removeBusy = $state(false);
   async function confirmRemove() {
@@ -104,7 +143,31 @@
         <li class="row">
           <StatusDot tone={machine.online ? 'ok' : 'idle'} />
           <div class="info">
-            <span class="name">{machine.name}</span>
+            {#if editing === machine.id}
+              <input
+                class="name-input"
+                aria-label="Machine name"
+                maxlength="100"
+                bind:value={draft}
+                use:focusAndSelect
+                onkeydown={(e) => {
+                  onEditKey(e, machine);
+                }}
+                onblur={() => void commitEdit(machine)}
+              />
+            {:else}
+              <button
+                type="button"
+                class="name"
+                title="Rename"
+                aria-label={`Rename ${machine.name}`}
+                onclick={() => {
+                  startEdit(machine);
+                }}
+              >
+                {machine.name}<span class="pencil" aria-hidden="true">✎</span>
+              </button>
+            {/if}
             <span class="meta">
               {machine.online
                 ? 'Online'
@@ -124,9 +187,7 @@
       {/each}
     </ul>
   {/if}
-  {#if removeError}<p class="error" role="alert">
-      Could not remove the machine: {removeError}
-    </p>{/if}
+  {#if error}<p class="error" role="alert">Could not change the machine: {error}</p>{/if}
 
   {#if !adding}
     <div>
@@ -276,9 +337,38 @@
   }
 
   .name {
-    overflow-wrap: anywhere;
+    padding: var(--space-1) 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
     font-size: var(--text-sm);
     font-weight: var(--weight-medium);
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: text;
+  }
+
+  .name:hover {
+    text-decoration: underline dotted;
+  }
+
+  .pencil {
+    margin-left: var(--space-2);
+    color: var(--color-ink-muted);
+    opacity: 0.5;
+  }
+
+  .name-input {
+    min-width: 0;
+    padding: var(--space-1) var(--space-2);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--color-surface);
+    color: inherit;
+    /* 16px keeps iOS from zooming in on focus. */
+    font: inherit;
+    font-size: max(16px, var(--text-sm));
   }
 
   .panel {
