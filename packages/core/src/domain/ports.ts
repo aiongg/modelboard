@@ -14,6 +14,7 @@ import type {
   DiffFile,
   DiffSide,
   GitBranch,
+  ChatActivity,
   GithubItemsResponse,
   DirEntry,
   EntryId,
@@ -75,6 +76,11 @@ export interface AgentRepository {
   findById(id: AgentId): Promise<Agent | undefined>;
   /** The workspace's agents without a window on its board, newest activity first. */
   listClosedByWorkspace(workspaceId: WorkspaceId): Promise<Agent[]>;
+  /**
+   * In every workspace: chats with a window that are in a turn or have finished one, and closed
+   * chats waiting for a permission decision.
+   */
+  listActivity(): Promise<ChatActivity[]>;
   /** Agents in any workspace whose status is one of `statuses`. */
   listByStatus(statuses: readonly AgentStatus[]): Promise<Agent[]>;
   /**

@@ -20,6 +20,7 @@ import { pino } from 'pino';
 import { AuthFile } from '../src/auth/auth-file.ts';
 import { UnavailableAgentHostClient } from '../src/agent-host/unavailable-client.ts';
 import { createApp } from '../src/http/app.ts';
+import { ChatActivityFeed } from '../src/http/chat-activity-feed.ts';
 import { RealtimeHub } from '../src/http/realtime-hub.ts';
 
 export interface TestApp {
@@ -60,13 +61,15 @@ export const buildTestApp = async (
     github: NO_GITHUB,
     git: NO_GIT,
   });
+  const logger = pino({ level: 'silent' });
   const app = createApp({
     useCases,
     hub,
+    chatActivity: new ChatActivityFeed(hub, useCases.agents.listChatActivity, logger, 10),
     host: new UnavailableAgentHostClient(FALLBACK_MODELS),
     meta: { homeDir: fs.homeDir, version: 'test' },
     auth: { mode: authMode, authFile: new AuthFile(authFile) },
-    logger: pino({ level: 'silent' }),
+    logger,
     staticDir,
   });
   return {

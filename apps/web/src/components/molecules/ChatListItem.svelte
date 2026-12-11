@@ -17,11 +17,29 @@
     turnStartedAt: string | null;
     /** The chat has no window on the board. */
     closed: boolean;
+    /** Name of the chat's workspace, when the list mixes workspaces. */
+    workspace?: string | undefined;
+    /** Name the activity next to its icon. */
+    showStatus?: boolean;
     onSelect: () => void;
   }
 
-  let { title, elapsed, snippet, activity, status, turnStartedAt, closed, onSelect }: Props =
-    $props();
+  let {
+    title,
+    elapsed,
+    snippet,
+    activity,
+    status,
+    turnStartedAt,
+    closed,
+    workspace,
+    showStatus = false,
+    onSelect,
+  }: Props = $props();
+
+  const meta = $derived(
+    [workspace, closed ? 'Closed' : undefined, elapsed].filter((s) => s !== undefined).join(' · '),
+  );
 </script>
 
 <button type="button" class="row" class:closed onclick={onSelect}>
@@ -30,10 +48,10 @@
     <span class="head">
       <span class="title">{title}</span>
       {#if activity !== 'idle'}
-        <AgentStatusBadge {activity} {status} {turnStartedAt} showLabel={false} />
+        <AgentStatusBadge {activity} {status} {turnStartedAt} showLabel={showStatus} />
       {/if}
     </span>
-    <span class="meta">{closed ? `Closed · ${elapsed}` : elapsed}</span>
+    <span class="meta">{meta}</span>
     {#if snippet}<span class="snippet">{snippet}</span>{/if}
   </span>
 </button>
@@ -44,8 +62,8 @@
     align-items: flex-start;
     gap: var(--space-3);
     width: 100%;
-    min-height: max(44px, var(--touch-min, 0px));
-    padding: var(--space-2) var(--space-3);
+    min-height: var(--touch-min, 0px);
+    padding: var(--space-1) var(--space-3);
     border: 0;
     border-radius: var(--radius-md);
     background: transparent;
@@ -67,7 +85,6 @@
     display: flex;
     flex-direction: column;
     flex: 1;
-    gap: 2px;
     min-width: 0;
   }
 
@@ -93,6 +110,7 @@
   }
 
   .meta {
+    line-height: 1.3;
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
   }
