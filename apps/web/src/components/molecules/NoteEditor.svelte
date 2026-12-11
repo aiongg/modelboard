@@ -73,6 +73,7 @@
     data-note-editor
     data-pan-ignore
     data-drag-ignore
+    data-primary-field
     aria-label="Note text"
     placeholder={PLACEHOLDER}
     maxlength={NOTE_TEXT_MAX}

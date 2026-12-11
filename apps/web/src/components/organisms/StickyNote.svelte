@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { opensField } from '../../lib/actions/keyboard.ts';
   import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
   import { flushSync, tick, untrack } from 'svelte';
   import Trash from '@lucide/svelte/icons/trash-2';
@@ -165,6 +166,7 @@
       bind:this={body}
       class="body"
       role="button"
+      data-primary-field
       tabindex="0"
       aria-label="Edit note"
       data-scroll-region
@@ -173,6 +175,9 @@
       onpointerdown={onBodyPointerdown}
       onclick={onBodyClick}
       onkeydown={onBodyKeydown}
+      {@attach opensField(() => {
+        startEditing('end');
+      })}
     >
       <NoteMarkdown source={parts.body} empty={text === ''} />
     </div>

@@ -181,6 +181,7 @@ export const createNoteEditor = (parent: HTMLElement, options: NoteEditorOptions
         placeholder(options.placeholder),
         EditorView.contentAttributes.of({
           'aria-label': 'Note text',
+          'data-primary-field': '',
           spellcheck: 'true',
           autocorrect: 'on',
           autocapitalize: 'sentences',

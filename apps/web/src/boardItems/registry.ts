@@ -23,7 +23,7 @@ export const BOARD_ITEM_KINDS: { readonly [K in ItemKind]: ItemKindEntry<K> } = 
     view: AgentView,
     card: agentCard,
     minSize: ITEM_KIND_SPECS.agent.minSize,
-    tool: { id: 'agent', label: 'Agent', icon: Bot, shortcut: 'A', variant: 'primary' },
+    tool: { id: 'agent', label: 'Agent', icon: Bot, shortcut: 'newAgent', variant: 'primary' },
   },
   github: {
     view: GithubView,
@@ -36,19 +36,19 @@ export const BOARD_ITEM_KINDS: { readonly [K in ItemKind]: ItemKindEntry<K> } = 
     view: NoteView,
     card: noteCard,
     minSize: ITEM_KIND_SPECS.note.minSize,
-    tool: { id: 'note', label: 'Note', icon: StickyNote, shortcut: 'N' },
+    tool: { id: 'note', label: 'Note', icon: StickyNote, shortcut: 'newNote' },
   },
   file: {
     view: FileView,
     card: fileCard,
     minSize: ITEM_KIND_SPECS.file.minSize,
-    tool: { id: 'file', label: 'File', icon: FileCode, shortcut: 'F' },
+    tool: { id: 'file', label: 'File', icon: FileCode, shortcut: 'newFile' },
   },
   diff: {
     view: DiffView,
     card: diffCard,
     ...ITEM_KIND_SPECS.diff,
-    tool: { id: 'diff', label: 'Diff', icon: FileDiff, shortcut: 'D' },
+    tool: { id: 'diff', label: 'Diff', icon: FileDiff, shortcut: 'newDiff' },
   },
 };
 

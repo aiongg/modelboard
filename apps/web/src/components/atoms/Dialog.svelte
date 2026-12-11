@@ -1,24 +1,43 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
+  import { fitVisualViewport } from '../../lib/actions/visualViewport.ts';
 
   interface Props {
     open: boolean;
     onClose: () => void;
     /** Accessible name of the dialog. */
     label: string;
-    /** `left`: a drawer sliding in from the left edge. `confirm`: sized to a short question.
-     *  `wide`: room for two columns. */
-    placement?: 'center' | 'left' | 'confirm' | 'wide';
+    /**
+     * `left`: a drawer sliding in from the left edge. `confirm`: sized to a short question.
+     * `wide`: room for two columns. `palette`: near the top on large screens, filling the
+     * visible screen above the on-screen keyboard on small ones.
+     */
+    placement?: 'center' | 'left' | 'confirm' | 'wide' | 'palette';
     children: Snippet;
   }
 
   let { open, onClose, label, placement = 'center', children }: Props = $props();
 
+  /**
+   * The content stays until a frame after the dialog closed. Chromium hands the focus back as
+   * the dialog closes, but until the next frame has rendered, removing the element that had the
+   * focus leaves the field it went back to unable to take typed text.
+   */
+  let shown = $state(false);
+
   /** Modal while open: focus stays inside, Escape and a backdrop press close it. */
   const modal: Attachment<HTMLDialogElement> = (dialog) => {
     if (open && !dialog.open) dialog.showModal();
     else if (!open && dialog.open) dialog.close();
+    if (open) shown = true;
+    const onClosed = () => {
+      requestAnimationFrame(() => {
+        setTimeout(() => {
+          if (!dialog.open) shown = false;
+        });
+      });
+    };
     const onCancel = (event: Event) => {
       event.preventDefault();
       onClose();
@@ -28,16 +47,23 @@
       if (event.target === dialog) onClose();
     };
     dialog.addEventListener('cancel', onCancel);
+    dialog.addEventListener('close', onClosed);
     dialog.addEventListener('pointerdown', onPointerDown);
     return () => {
       dialog.removeEventListener('cancel', onCancel);
+      dialog.removeEventListener('close', onClosed);
       dialog.removeEventListener('pointerdown', onPointerDown);
     };
   };
 </script>
 
-<dialog class="dialog {placement}" aria-label={label} {@attach modal}>
-  {#if open}
+<dialog
+  class="dialog {placement}"
+  aria-label={label}
+  {@attach modal}
+  {@attach placement === 'palette' ? fitVisualViewport : undefined}
+>
+  {#if open || shown}
     <div class="body">{@render children()}</div>
   {/if}
 </dialog>
@@ -81,6 +107,21 @@
     border-radius: var(--radius-lg);
   }
 
+  /* The dialog covers the visual viewport; a press beside the body is a press on the backdrop. */
+  .palette {
+    inset: 0 auto auto 0;
+    width: 100vw;
+    height: 100dvh;
+    margin: 0;
+  }
+
+  .palette .body {
+    width: min(640px, calc(100vw - 32px));
+    max-height: calc(100% - 2 * min(12vh, 120px));
+    margin: min(12vh, 120px) auto 0;
+    border-radius: var(--radius-lg);
+  }
+
   .left {
     margin: 0;
     height: 100dvh;
@@ -95,6 +136,19 @@
   }
 
   @media (max-width: 600px) {
+    .palette .body {
+      width: 100%;
+      height: 100%;
+      max-height: none;
+      margin: 0;
+      padding-top: var(--safe-top);
+      border-radius: 0;
+    }
+
+    .palette:not([data-keyboard]) .body {
+      padding-bottom: var(--safe-bottom);
+    }
+
     .center {
       margin: auto 0 0;
     }
