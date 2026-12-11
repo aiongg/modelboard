@@ -1,13 +1,13 @@
 <script lang="ts">
   import LogOut from '@lucide/svelte/icons/log-out';
   import Menu from '@lucide/svelte/icons/menu';
+  import Settings from '@lucide/svelte/icons/settings';
   import {
     centredRect,
     chatActivityAt,
     ITEM_KIND_SPECS,
     titleMatches,
     type AgentId,
-    type UpdateSettingsPatch,
     type WorkspaceId,
   } from '@modelboard/shared';
   import { untrack } from 'svelte';
@@ -16,24 +16,27 @@
   import IconButton from '../components/atoms/IconButton.svelte';
   import Panel from '../components/atoms/Panel.svelte';
   import FolderPicker from '../components/organisms/FolderPicker.svelte';
-  import NavDrawer from '../components/organisms/NavDrawer.svelte';
-  import DeviceSettings from '../components/organisms/DeviceSettings.svelte';
-  import SettingsPanel from '../components/organisms/SettingsPanel.svelte';
-  import WorkspaceHistory from '../components/organisms/WorkspaceHistory.svelte';
+  import SideNav from '../components/organisms/SideNav.svelte';
   import WorkspaceTabs from '../components/organisms/WorkspaceTabs.svelte';
   import AppShell from '../components/templates/AppShell.svelte';
   import type { ChatView, WorkspaceView } from '../components/types.ts';
-  import { baseName, byRecent, tabAfterClose } from '../lib/core/tabs.ts';
+  import { baseName, byRecent, filterByPath, tabAfterClose } from '../lib/core/tabs.ts';
   import { formatElapsed } from '../lib/core/usage.ts';
-  import type { InputDevicePreference } from '../lib/core/wheel.ts';
-  import { agentPath, routePath, workspacePath } from '../lib/routing/routes.ts';
+  import {
+    agentPath,
+    parseRoute,
+    routePath,
+    routeWorkspaceId,
+    settingsPath,
+    workspacePath,
+  } from '../lib/routing/routes.ts';
   import {
     getAuthStore,
+    getAgentsStore,
     getBoardStores,
     getDevicePrefsStore,
     getLayoutStore,
     getRouter,
-    getSettingsStore,
     getViewportStore,
     getWorkspacesStore,
   } from '../lib/state/context.ts';
@@ -43,41 +46,75 @@
   import GithubPage from './GithubPage.svelte';
   import FilePage from './FilePage.svelte';
   import NotePage from './NotePage.svelte';
+  import SettingsPage from './SettingsPage.svelte';
   import WorkspacePage from './WorkspacePage.svelte';
 
   const auth = getAuthStore();
   const workspaces = getWorkspacesStore();
-  const settings = getSettingsStore();
   const layout = getLayoutStore();
-  const devicePrefs = getDevicePrefsStore();
   const router = getRouter();
   const boards = getBoardStores();
   const camera = getViewportStore();
+  const agents = getAgentsStore();
+  const devicePrefs = getDevicePrefsStore();
 
   /** Waits for a pause in typing before searching message text on the server. */
   const CHAT_SEARCH_DELAY_MS = 250;
 
+  /** How often the navigation's "3 h ago" times refresh while it shows. */
+  const NAV_CLOCK_MS = 30_000;
+
   let drawerOpen = $state(false);
   let pickerOpen = $state(false);
+  // Small screens always get the drawer, whatever this device stored.
+  const navPinned = $derived(!layout.compact && devicePrefs.navPinned);
+  const navShown = $derived(navPinned || drawerOpen);
+  let now = $state(Date.now());
+
+  $effect(() => {
+    if (!navShown) return;
+    now = Date.now();
+    const timer = setInterval(() => {
+      now = Date.now();
+    }, NAV_CLOCK_MS);
+    return () => {
+      clearInterval(timer);
+    };
+  });
 
   // The route decides the active tab: a closed workspace in the URL reopens as a tab, an
-  // unknown one goes home, and home shows the most recent tab when any is open.
+  // unknown one goes home, and a route naming none (home, settings) takes the most recent tab
+  // when any is open.
   $effect(() => {
     if (workspaces.loadState.kind !== 'ready') return;
+    showRoute();
+  });
+
+  /**
+   * Shows the route, following redirects at once: Svelte does not reliably re-run an effect for
+   * state the effect set itself, so a redirect left to the next run could leave no tab active.
+   */
+  function showRoute() {
     const route = router.route;
     if (route.kind === 'not_found') {
       router.navigate('/', { replace: true });
+      showRoute();
       return;
     }
-    if (route.kind === 'home') {
+    const workspaceId = routeWorkspaceId(route);
+    if (workspaceId === null) {
       const latest = byRecent(workspaces.tabs)[0];
-      if (latest) router.navigate(workspacePath(latest.id), { replace: true });
-      else workspaces.activeId = null;
+      if (latest) {
+        const path = route.kind === 'settings' ? settingsPath(latest.id) : workspacePath(latest.id);
+        router.navigate(path, { replace: true });
+        showRoute();
+      } else workspaces.activeId = null;
       return;
     }
-    const workspace = workspaces.all.get(route.workspaceId);
+    const workspace = workspaces.all.get(workspaceId);
     if (!workspace) {
       router.navigate('/', { replace: true });
+      showRoute();
       return;
     }
     if (!workspace.open) {
@@ -86,7 +123,7 @@
       });
     }
     workspaces.activeId = workspace.id;
-  });
+  }
 
   const tabViews = $derived<WorkspaceView[]>(
     workspaces.tabs.map((w) => ({
@@ -94,22 +131,33 @@
       label: workspaces.label(w),
       path: workspaces.displayPath(w.path),
       open: true,
+      current: w.id === workspaces.activeId,
       href: workspacePath(w.id),
     })),
   );
 
-  const historyViews = $derived<WorkspaceView[]>(
-    workspaces.recent.map((w) => ({
-      id: w.id,
-      label: baseName(w.path),
-      path: workspaces.displayPath(w.path),
-      open: w.open,
-      href: workspacePath(w.id),
-    })),
+  let navQuery = $state('');
+
+  /** Open workspaces first, then the rest; each by recent use. */
+  const navWorkspaceViews = $derived<WorkspaceView[]>(
+    filterByPath(
+      workspaces.recent
+        .filter((w) => w.open)
+        .concat(workspaces.recent.filter((w) => !w.open))
+        .map((w) => ({
+          id: w.id,
+          label: baseName(w.path),
+          path: workspaces.displayPath(w.path),
+          open: w.open,
+          current: w.id === workspaces.activeId,
+          href: workspacePath(w.id),
+        })),
+      navQuery,
+    ),
   );
 
   const activeBoard = $derived(workspaces.activeId ? boards.get(workspaces.activeId) : null);
-  let chatQuery = $state('');
+  const chatQuery = $derived(navQuery.trim());
   /** Snippets of the chats whose messages match, by agent id, for one workspace and query. */
   let chatHits = $state<{
     workspaceId: WorkspaceId;
@@ -117,7 +165,7 @@
     snippets: ReadonlyMap<string, string | null>;
   } | null>(null);
   const currentHits = $derived(
-    chatHits?.workspaceId === activeBoard?.workspaceId && chatHits?.query === chatQuery.trim()
+    chatHits?.workspaceId === activeBoard?.workspaceId && chatHits?.query === chatQuery
       ? chatHits.snippets
       : null,
   );
@@ -125,7 +173,7 @@
   // Titles match locally at once; message matches come from the server after a pause.
   $effect(() => {
     const board = activeBoard;
-    const query = chatQuery.trim();
+    const query = chatQuery;
     if (!board || query === '') return;
     let current = true;
     const timer = setTimeout(() => {
@@ -151,40 +199,61 @@
     };
   });
 
+  /** Every chat of the shown workspace matching the query, newest activity first. */
   const chatViews = $derived.by<ChatView[]>(() => {
-    if (!activeBoard) return [];
-    const query = chatQuery.trim();
-    const now = Date.now();
-    return activeBoard.closedAgents.flatMap((agent) => {
+    const board = activeBoard;
+    if (!board) return [];
+    return board.chats.flatMap(({ agent, closed }) => {
       const hit = currentHits?.has(agent.id) === true;
-      if (!hit && !titleMatches(agent.title, query)) return [];
+      if (!hit && !titleMatches(agent.title, chatQuery)) return [];
       return [
         {
           id: agent.id,
           title: agent.title,
           elapsed: formatElapsed(now - Date.parse(chatActivityAt(agent))),
           snippet: currentHits?.get(agent.id) ?? null,
+          activity: agents.activity(agent),
+          status: agent.status,
+          turnStartedAt: agent.turnStartedAt,
+          closed,
         },
       ];
     });
   });
 
-  /** Puts the chat's window back in view; small screens open the chat itself. */
-  function reopenChat(id: string) {
+  /** After a pick in the drawer; the pinned navigation stays. */
+  function leaveNav() {
+    if (navPinned) return;
+    drawerOpen = false;
+    navQuery = '';
+  }
+
+  /**
+   * Goes to the chat: large screens pan to its window, small ones open it. A closed chat's
+   * window comes back in view first.
+   */
+  function openChat(id: string) {
     const board = activeBoard;
     if (!board) return;
+    leaveNav();
     const agentId = id as AgentId;
     board.reopenAgent(agentId, centredRect(camera.worldCentre, ITEM_KIND_SPECS.agent.defaultSize));
     router.navigate(agentPath(board.workspaceId, agentId));
   }
 
   const activeTab = $derived(tabViews.find((t) => t.id === workspaces.activeId));
+  // Settings lie over the page they were opened from, which stays as it was.
+  const pageRoute = $derived(
+    router.route.kind === 'settings' && router.from !== null
+      ? parseRoute(router.from)
+      : router.route,
+  );
   const itemRoute = $derived<ItemRoute | null>(
-    router.route.kind === 'agent' ||
-      router.route.kind === 'note' ||
-      router.route.kind === 'github' ||
-      router.route.kind === 'file'
-      ? router.route
+    pageRoute.kind === 'agent' ||
+      pageRoute.kind === 'note' ||
+      pageRoute.kind === 'github' ||
+      pageRoute.kind === 'file'
+      ? pageRoute
       : null,
   );
   // Large screens focus the item's window on the board; small ones open it full screen.
@@ -211,6 +280,16 @@
     router.navigate(workspacePath(workspace.id));
   }
 
+  function openSettings() {
+    leaveNav();
+    router.navigate(settingsPath(workspaces.activeId));
+  }
+
+  function setNavPinned(pinned: boolean) {
+    drawerOpen = false;
+    devicePrefs.setNavPinned(pinned);
+  }
+
   function showPicker() {
     pickerOpen = true;
   }
@@ -220,28 +299,68 @@
   <title>{activeTab ? `${activeTab.label} · Modelboard` : 'Modelboard'}</title>
 </svelte:head>
 
-<AppShell>
+{#snippet sideNav(pinned: boolean)}
+  <SideNav
+    {pinned}
+    open={drawerOpen}
+    onClose={() => {
+      drawerOpen = false;
+      navQuery = '';
+    }}
+    onPinnedChange={layout.compact ? undefined : setNavPinned}
+    compact={layout.compact}
+    query={navQuery}
+    onQuery={(query: string) => {
+      navQuery = query;
+    }}
+    chatsWorkspace={activeTab?.label ?? null}
+    chats={chatViews}
+    searchingChats={chatQuery !== '' && currentHits === null}
+    workspaces={navWorkspaceViews}
+    onSelectChat={openChat}
+    onSelectWorkspace={(id: string) => {
+      leaveNav();
+      selectWorkspace(id);
+    }}
+    onOpenFolder={() => {
+      leaveNav();
+      showPicker();
+    }}
+  >
+    {#snippet footer()}
+      <Button onclick={openSettings}>
+        <Icon icon={Settings} size={16} />
+        Settings
+      </Button>
+      <Button
+        onclick={() => {
+          leaveNav();
+          void auth.logout();
+        }}
+      >
+        <Icon icon={LogOut} size={16} />
+        Log out
+      </Button>
+    {/snippet}
+  </SideNav>
+{/snippet}
+
+{#snippet navColumn()}
+  {@render sideNav(true)}
+{/snippet}
+
+<AppShell nav={navPinned ? navColumn : undefined}>
   {#snippet start()}
-    <IconButton
-      icon={Menu}
-      label="Menu"
-      size="sm"
-      onclick={() => {
-        drawerOpen = true;
-      }}
-    />
-    <WorkspaceHistory
-      workspaces={historyViews}
-      chats={chatViews}
-      chatsAvailable={activeBoard !== null}
-      searchingChats={chatQuery.trim() !== '' && currentHits === null}
-      onChatQuery={(query: string) => {
-        chatQuery = query;
-      }}
-      onSelectChat={reopenChat}
-      onSelect={selectWorkspace}
-      onOpenFolder={showPicker}
-    />
+    {#if !navPinned}
+      <IconButton
+        icon={Menu}
+        label="Menu"
+        size="sm"
+        onclick={() => {
+          drawerOpen = true;
+        }}
+      />
+    {/if}
   {/snippet}
 
   {#snippet tabs()}
@@ -290,39 +409,11 @@
       {/key}
     {/if}
 
-    <NavDrawer
-      open={drawerOpen}
-      onClose={() => {
-        drawerOpen = false;
-      }}
-    >
-      <SettingsPanel
-        settings={settings.settings}
-        accounts={settings.accounts}
-        models={settings.models}
-        error={settings.error}
-        onChange={(patch: UpdateSettingsPatch) => {
-          void settings.update(patch);
-        }}
-      />
-      <DeviceSettings
-        inputDevice={devicePrefs.inputDevice}
-        onInputDevice={(value: InputDevicePreference) => {
-          devicePrefs.setInputDevice(value);
-        }}
-      />
-      {#snippet footer()}
-        <Button
-          onclick={() => {
-            drawerOpen = false;
-            void auth.logout();
-          }}
-        >
-          <Icon icon={LogOut} size={16} />
-          Log out
-        </Button>
-      {/snippet}
-    </NavDrawer>
+    {#if router.route.kind === 'settings'}
+      <SettingsPage workspaceId={router.route.workspaceId} />
+    {/if}
+
+    {#if !navPinned}{@render sideNav(false)}{/if}
 
     <FolderPicker
       open={pickerOpen}

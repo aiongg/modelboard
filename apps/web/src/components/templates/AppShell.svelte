@@ -2,7 +2,9 @@
   import type { Snippet } from 'svelte';
 
   interface Props {
-    /** Left end of the top bar: menu and history buttons. */
+    /** Left of everything, full height: the navigation while pinned. */
+    nav?: Snippet | undefined;
+    /** Left end of the top bar: the menu button. */
     start: Snippet;
     /** The workspace tabs, filling the rest of the top bar. */
     tabs: Snippet;
@@ -12,23 +14,32 @@
     overlays?: Snippet;
   }
 
-  let { start, tabs, children, overlays }: Props = $props();
+  let { nav, start, tabs, children, overlays }: Props = $props();
 </script>
 
 <div class="shell">
-  <header class="topbar">
-    <div class="start">{@render start()}</div>
-    {@render tabs()}
-  </header>
-  <main class="content">{@render children()}</main>
+  {@render nav?.()}
+  <div class="column">
+    <header class="topbar" class:beside-nav={nav !== undefined}>
+      <div class="start">{@render start()}</div>
+      {@render tabs()}
+    </header>
+    <main class="content">{@render children()}</main>
+  </div>
   {#if overlays}{@render overlays()}{/if}
 </div>
 
 <style>
   .shell {
     display: flex;
-    flex-direction: column;
     height: 100%;
+  }
+
+  .column {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
   }
 
   /* The active tab takes the board colour and covers this bar's bottom line. */
@@ -46,11 +57,19 @@
     box-shadow: inset 0 -1px var(--color-border);
   }
 
+  .topbar.beside-nav {
+    padding-left: var(--space-2);
+  }
+
   .start {
     display: flex;
     align-items: center;
     gap: 2px;
     flex: none;
+  }
+
+  .start:empty {
+    display: none;
   }
 
   .content {

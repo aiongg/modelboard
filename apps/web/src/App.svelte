@@ -90,7 +90,7 @@
   const viewportStore = new ViewportStore(createLocalViewportStorage(), animate);
   const layoutStore = new LayoutStore();
   const devicePrefsStore = new DevicePrefsStore(
-    createLocalKeyedStorage('device', z.enum(INPUT_DEVICE_PREFERENCES)),
+    createLocalKeyedStorage('device', z.union([z.enum(INPUT_DEVICE_PREFERENCES), z.boolean()])),
   );
   const router = new Router(browserHistory);
   // A deploy restarts the server, so a reconnect is when a new build can appear.
