@@ -11,6 +11,7 @@
   import { createHttpFileGateway } from './lib/api/httpFileGateway.ts';
   import { createHttpGithubGateway } from './lib/api/httpGithubGateway.ts';
   import { createHttpHistoryGateway } from './lib/api/httpHistoryGateway.ts';
+  import { createHttpAccountsGateway } from './lib/api/httpAccountsGateway.ts';
   import {
     createHttpHubLinkGateway,
     createHttpMachineGateway,
@@ -29,11 +30,13 @@
   import { retryLater } from './lib/realtime/retryLater.ts';
   import { onWake } from './lib/realtime/wake.ts';
   import { browserHistory, Router } from './lib/routing/router.svelte.ts';
+  import { AccountsStore } from './lib/state/accountsStore.svelte.ts';
   import { AgentsStore } from './lib/state/agentsStore.svelte.ts';
   import { AuthStore } from './lib/state/authStore.svelte.ts';
   import { BoardStores } from './lib/state/boardStore.svelte.ts';
   import { ChatActivityStore } from './lib/state/chatActivityStore.svelte.ts';
   import {
+    setAccountsStore,
     setAgentsStore,
     setAuthStore,
     setBoardStores,
@@ -88,8 +91,11 @@
 
   const MACHINE_POLL_MS = 120_000;
   const MACHINE_POLL_OFFLINE_MS = 20_000;
-  /** A meaning search may take 20 s before it falls back to keywords. */
-  const HISTORY_TIMEOUT_MS = 45_000;
+  /**
+   * A meaning search may take 20 s before it falls back to keywords; an account's sign-in may
+   * wait 30 s for the CLI.
+   */
+  const SLOW_TIMEOUT_MS = 45_000;
 
   // Composition root: the only place that picks concrete adapters.
   const machineRouter = new MachineRouter(createLocalKeyedStorage('machine-of', SavedMachineId));
@@ -157,15 +163,16 @@
   });
   const commandsStore = new CommandsStore(createHttpCommandGateway(http));
   const githubStore = new GithubStore(createHttpGithubGateway(http));
-  const historyGateway = createHttpHistoryGateway(
-    createHttpClient({
-      timeoutMs: HISTORY_TIMEOUT_MS,
-      onUnauthorized: () => {
-        authStore.markSignedOut();
-      },
-      router: machineRouter,
-    }),
-  );
+  // For requests that may take long: history search, and accounts, whose sign-in waits on the CLI.
+  const slowHttp = createHttpClient({
+    timeoutMs: SLOW_TIMEOUT_MS,
+    onUnauthorized: () => {
+      authStore.markSignedOut();
+    },
+    router: machineRouter,
+  });
+  const historyGateway = createHttpHistoryGateway(slowHttp);
+  const accountsStore = new AccountsStore(createHttpAccountsGateway(slowHttp));
   // Offline machines are skipped, so they never hold up the others.
   const onlineMachines = () => [
     null,
@@ -223,6 +230,7 @@
   setChatActivityStore(chatActivityStore);
   setWorkspacesStore(workspacesStore);
   setSettingsStore(settingsStore);
+  setAccountsStore(accountsStore);
   setCommandsStore(commandsStore);
   setGithubStore(githubStore);
   setViewportStore(viewportStore);

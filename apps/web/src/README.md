@@ -52,7 +52,15 @@ A tab is one entry in `TABS` and `routeTab`/`tabPath`, its look in `ShellPage`'s
 
 ## Settings
 
-`SettingsPage` shows `SettingsScreen` on the `settings` route: a list of sections, each with its own organism (`AgentDefaultsSettings`, `IdleChatSettings`, `BoardSettings`, `MachinesSettings` with `HubLinkSettings`, `DeviceSettings`). Large screens show a dialog with the list on the left and the section beside it; small ones show the list full screen, and a section as a view of its own that Back leaves for the list. A section is added to `SETTINGS_SECTIONS` in `lib/routing/routes.ts` and `SettingsPage`. The route carries the workspace of the board underneath (`/settings` when none is open) and the section. `ShellPage` keeps rendering the page settings were opened from (`Router.under`), and closing goes back to it (`Router.dismiss`).
+`SettingsPage` shows `SettingsScreen` on the `settings` route: a list of sections, each with its own organism (`AgentDefaultsSettings`, `AccountsSettings`, `IdleChatSettings`, `BoardSettings`, `MachinesSettings` with `HubLinkSettings`, `DeviceSettings`). Large screens show a dialog with the list on the left and the section beside it; small ones show the list full screen, and a section as a view of its own that Back leaves for the list. A section is added to `SETTINGS_SECTIONS` in `lib/routing/routes.ts` and `SettingsPage`. The route carries the workspace of the board underneath (`/settings` when none is open) and the section. `ShellPage` keeps rendering the page settings were opened from (`Router.under`), and closing goes back to it (`Router.dismiss`).
+
+### Claude accounts
+
+Accounts, their login and sign-in belong to the machine that holds the account's config dir, so `AccountsStore` asks this instance and every online machine on its own (`/api/claude-accounts`, contract in shared `accounts.ts`; an offline machine keeps its last answer). `accountGroups` (`lib/core/accounts.ts`) gives one group per instance. Each account shows its label, login email, plan, whether it is signed in there, whether new chats use it, and its plan usage (`QuotaDetails`, from `SettingsStore.quota`: a plan belongs to the person, so any machine's reading counts).
+
+- Labels and the default account are that instance's settings (`accountLabels`, `defaultAccount`), changed with `SettingsStore.update(patch, machine)`; a label patch changes only the accounts it names.
+- Add runs `claude-account add <name>` there and starts the sign-in. Sign-in runs `claude auth login --claudeai` on the machine over plain pipes: the server shows the URL it prints, sends the pasted code to its stdin, and answers once the CLI exits (`AccountSignIn`). One sign-in per account; it stops after 10 minutes. The code is never stored, logged or kept in the browser.
+- Sign out (`claude auth logout`) asks for confirmation. Accounts are never removed here.
 
 ## Agent chat
 

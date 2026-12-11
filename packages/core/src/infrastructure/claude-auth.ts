@@ -80,7 +80,10 @@ export class ClaudeAuth implements AccountAuth {
     }).then(
       ({ stdout }) => parseAuthStatus(stdout),
       // Signed out exits 1 and still prints the JSON.
-      (error: unknown) => parseAuthStatus(String((error as { stdout?: unknown }).stdout ?? '')),
+      (error: unknown) => {
+        const { stdout } = error as { stdout?: unknown };
+        return parseAuthStatus(typeof stdout === 'string' ? stdout : '');
+      },
     );
     this.#cache.set(configDir, { at: this.#now(), value });
     return value;

@@ -32,7 +32,7 @@ describe('claude auth status', () => {
 
 describe('login output', () => {
   const printed =
-    'Opening browser to sign in…\nIf the browser didn\'t open, visit:\n\x1b[1mhttps://claude.ai/oauth/authorize?code=true&x=1\x1b[0m\nPaste code here if prompted > ';
+    "Opening browser to sign in…\nIf the browser didn't open, visit:\n\x1b[1mhttps://claude.ai/oauth/authorize?code=true&x=1\x1b[0m\nPaste code here if prompted > ";
 
   it('finds the sign-in URL once its line is complete', () => {
     expect(loginUrl(printed)).toBe('https://claude.ai/oauth/authorize?code=true&x=1');
@@ -79,14 +79,19 @@ describe('ClaudeLogins', () => {
   });
 
   const starts = (name: string): number =>
-    readFileSync(join(dir, `${name}.starts`), 'utf8').split('\n').filter(Boolean).length;
+    readFileSync(join(dir, `${name}.starts`), 'utf8')
+      .split('\n')
+      .filter(Boolean).length;
 
   it('signs in with the code, one process per account, and keeps the outcome', async () => {
     const [first, again] = await Promise.all([
       logins.start('a', join(dir, 'ok')),
       logins.start('a', join(dir, 'ok')),
     ]);
-    expect(first).toMatchObject({ state: 'waiting', url: 'https://claude.ai/oauth/authorize?dir=ok' });
+    expect(first).toMatchObject({
+      state: 'waiting',
+      url: 'https://claude.ai/oauth/authorize?dir=ok',
+    });
     expect(again.url).toBe(first.url);
     expect(starts('ok')).toBe(1);
 

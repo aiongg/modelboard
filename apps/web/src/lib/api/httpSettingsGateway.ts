@@ -13,8 +13,8 @@ export const createHttpSettingsGateway = (http: HttpClient): SettingsGateway => 
   async getSettings(machine = null) {
     return (await http.on(machine).get(apiPaths.settings(), SettingsResponse)).settings;
   },
-  async updateSettings(patch) {
-    return (await http.patch(apiPaths.settings(), patch, SettingsResponse)).settings;
+  async updateSettings(patch, machine = null) {
+    return (await http.on(machine).patch(apiPaths.settings(), patch, SettingsResponse)).settings;
   },
   async listAccounts(machine = null) {
     return (await http.on(machine).get(apiPaths.accounts(), ListAccountsResponse)).accounts;

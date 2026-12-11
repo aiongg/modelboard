@@ -119,12 +119,10 @@ export const applySettingsPatch = (current: Settings, patch: UpdateSettingsPatch
   const next: Record<string, unknown> = { ...current };
   for (const [key, value] of Object.entries(fields)) if (value !== undefined) next[key] = value;
   if (accountLabels !== undefined) {
-    const labels: Record<string, string> = { ...current.accountLabels };
-    for (const [name, label] of Object.entries(accountLabels)) {
-      if (label === null) delete labels[name];
-      else labels[name] = label;
-    }
-    next['accountLabels'] = labels;
+    const merged = { ...current.accountLabels, ...accountLabels };
+    next['accountLabels'] = Object.fromEntries(
+      Object.entries(merged).filter(([, label]) => label !== null),
+    );
   }
   return next as Settings;
 };
