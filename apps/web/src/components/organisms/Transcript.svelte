@@ -270,7 +270,7 @@
     flex-direction: column;
     gap: var(--space-3);
     padding: var(--space-3) var(--space-3) var(--space-4);
-    font-size: var(--text-md);
+    font-size: var(--text-chat);
   }
 
   .placeholder {

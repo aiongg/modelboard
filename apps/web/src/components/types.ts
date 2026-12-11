@@ -26,6 +26,7 @@ import type { WrittenItem } from '../lib/core/boardWrites.ts';
 import type { FileRef } from '../lib/core/fileRefs.ts';
 import type { ItemChip } from '../lib/core/itemChips.ts';
 import type { DiffRange } from '../lib/ports/diffGateway.ts';
+import type { CardDetail } from '../lib/core/overview.ts';
 import type { ColdLimits } from '../lib/core/pickup.ts';
 import type { AttachedItem, LiveDelta, OutgoingMessage } from '../lib/core/transcript.ts';
 
@@ -64,6 +65,8 @@ export interface WorkspaceView {
   readonly current: boolean;
   /** Link to the workspace's route, for middle-click and copy link. */
   readonly href: string;
+  /** The most urgent activity among its chats. */
+  readonly activity: AgentActivity;
 }
 
 /** A chat as the navigation lists it. */
@@ -79,6 +82,21 @@ export interface ChatView {
   /** Start of the running turn, for its time so far. */
   readonly turnStartedAt: string | null;
   /** The chat has no window on the board. */
+  readonly closed: boolean;
+}
+
+/** A chat of any workspace that needs the user, as the navigation lists it. */
+export interface NeedsYouView {
+  readonly id: string;
+  readonly workspaceId: string;
+  readonly title: string;
+  /** Name of the chat's workspace. */
+  readonly workspace: string;
+  /** Time since its last activity, e.g. "3 h ago". */
+  readonly elapsed: string;
+  readonly activity: AgentActivity;
+  readonly status: AgentStatus;
+  readonly turnStartedAt: string | null;
   readonly closed: boolean;
 }
 
@@ -110,6 +128,25 @@ export interface ChipUpload {
   readonly progress: number;
   /** Why it failed; null while it uploads. */
   readonly error: string | null;
+}
+
+/** What a window's overview card shows when the board is zoomed too far out to read it. */
+export interface OverviewCardView {
+  /** Accessible name of the card, e.g. `Agent window: Fix login, Needs you`. */
+  readonly name: string;
+  readonly icon: IconComponent;
+  readonly title: string;
+  /** A second line, e.g. a file's folder. */
+  readonly subtitle: string | null;
+  /** Agents only. */
+  readonly status: {
+    readonly activity: AgentActivity;
+    readonly status: Agent['status'];
+    readonly turnStartedAt: string | null;
+  } | null;
+  readonly detail: CardDetail | null;
+  /** Card background, e.g. a note's colour; null for the surface colour. */
+  readonly tint: string | null;
 }
 
 /** A board item as a chip shows it, with its kind's icon. */
@@ -198,4 +235,10 @@ export interface FileSource {
   all(): Promise<AllFilesResponse>;
   /** Where an image's or PDF's bytes load from. */
   rawUrl(path: string): string;
+}
+
+export interface SettingsSectionView {
+  readonly id: string;
+  readonly label: string;
+  readonly icon: Component;
 }

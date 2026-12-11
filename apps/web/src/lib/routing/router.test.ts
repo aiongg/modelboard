@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import { Router, type HistoryHost } from './router.svelte.ts';
+
+const memoryHistory = (start: string): HistoryHost & { path: () => string } => {
+  const entries: { path: string; state: unknown }[] = [{ path: start, state: null }];
+  let at = 0;
+  let pop: () => void = () => undefined;
+  const path = () => entries[at]?.path ?? '';
+  return {
+    path,
+    pathname: path,
+    state: () => entries[at]?.state,
+    push: (next, state) => {
+      entries.splice(++at, entries.length, { path: next, state });
+    },
+    replace: (next, state) => {
+      entries[at] = { path: next, state };
+    },
+    back: (steps) => {
+      at -= steps;
+      pop();
+    },
+    onPop: (listener) => {
+      pop = listener;
+      return () => undefined;
+    },
+  };
+};
+
+describe('Router settings', () => {
+  it('remembers the page under settings and leaves for it from any depth', () => {
+    const history = memoryHistory('/');
+    const router = new Router(history);
+    router.navigate('/settings');
+    router.navigate('/settings/idle');
+    expect(router.under).toBe('/');
+    router.back();
+    expect(history.path()).toBe('/settings');
+    router.navigate('/settings/device');
+    router.navigate('/settings/agents', { replace: true });
+    router.dismiss('/elsewhere');
+    expect(history.path()).toBe('/');
+  });
+
+  it('falls back after a deep link', () => {
+    const history = memoryHistory('/settings');
+    const router = new Router(history);
+    router.navigate('/settings/idle');
+    router.dismiss('/');
+    expect(history.path()).toBe('/');
+  });
+});

@@ -102,3 +102,55 @@ it('shows a pickup still on its way after a reload, and sends it with the same i
   expect(pickUpAgent).toHaveBeenCalledTimes(2);
   expect(pickUpAgent.mock.calls[1]).toEqual(pickUpAgent.mock.calls[0]);
 });
+
+it('is live only after a snapshot fetched since its stream last opened', async () => {
+  const workspaceId = newWorkspaceId();
+  const at = '2026-01-01T00:00:00.000Z' as Timestamp;
+  const snapshot: BoardSnapshotResponse = {
+    board: { id: newBoardId(), workspaceId, createdAt: at, updatedAt: at },
+    items: [],
+    agents: [],
+  };
+  const pending: (() => void)[] = [];
+  const gateway = {
+    getSnapshot: () =>
+      new Promise<BoardSnapshotResponse>((resolve) => {
+        pending.push(() => {
+          resolve(snapshot);
+        });
+      }),
+  } as unknown as BoardGateway;
+  const agents = new AgentsStore({} as AgentGateway, {
+    drafts: memory<string>(),
+    draftAttachments: memory<readonly MessageAttachment[]>(),
+    outbox: memory<StoredMessage>(),
+    seen: memory<Timestamp>(),
+  });
+  const queue = new SaveQueue({ gateway, journal: memory<SaveOp[]>() });
+  const board = new BoardStore(workspaceId, { gateway, queue, agents });
+  const settle = async () => {
+    pending.shift()?.();
+    await new Promise((r) => setTimeout(r, 0));
+  };
+
+  // Cached from an earlier visit: loaded, but not live.
+  void board.load();
+  await settle();
+  expect(board.board).not.toBeNull();
+  expect(board.live).toBe(false);
+
+  board.streamOpened();
+  expect(board.live).toBe(false);
+  await settle();
+  expect(board.live).toBe(true);
+
+  board.streamClosed();
+  expect(board.live).toBe(false);
+  // A fetch that started before the stream opened again does not count.
+  void board.load();
+  board.streamOpened();
+  await settle();
+  expect(board.live).toBe(false);
+  await settle();
+  expect(board.live).toBe(true);
+});
