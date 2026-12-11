@@ -280,6 +280,7 @@ describe('TranscriptService', () => {
       attachments: [],
       pickup: null,
       handoff: false,
+      manualHandoff: false,
     });
     await legacyRow({ id: 'msg_1:0', kind: 'assistant_text', text: 'hi' });
     await legacyRow({ id: 'turn-1', kind: 'notice', text: 'Done' });

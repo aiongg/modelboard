@@ -53,6 +53,8 @@ export interface AgentsTable {
   context_max_tokens: number | null;
   handoff_turn_started_at: string | null;
   handoff_after_activity_at: string | null;
+  /** See migration 0007. */
+  handoff_manual_turn_started_at: string | null;
   created_at: string;
   updated_at: string;
 }

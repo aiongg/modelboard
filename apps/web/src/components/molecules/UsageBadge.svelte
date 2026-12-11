@@ -1,5 +1,6 @@
 <script lang="ts">
   import Clock from '@lucide/svelte/icons/clock-alert';
+  import NotebookPen from '@lucide/svelte/icons/notebook-pen';
   import type { AgentContext, AgentUsage } from '@modelboard/shared';
   import {
     CACHE_TTL_MS,
@@ -9,6 +10,7 @@
     formatTokens,
     isCacheExpired,
   } from '../../lib/core/usage.ts';
+  import Button from '../atoms/Button.svelte';
   import ChipButton from '../atoms/ChipButton.svelte';
   import Icon from '../atoms/Icon.svelte';
   import Popover from '../atoms/Popover.svelte';
@@ -19,9 +21,20 @@
     context: AgentContext | null;
     /** False on previews: the badge is shown but does not open the breakdown. */
     interactive?: boolean;
+    /** Asks the agent for a handoff now; without it the panel offers none. */
+    onHandOff?: () => void;
+    /** Why a handoff cannot be asked for now; null when it can. */
+    handOffBlocked?: string | null;
   }
 
-  let { lastActivityAt, usage, context, interactive = true }: Props = $props();
+  let {
+    lastActivityAt,
+    usage,
+    context,
+    interactive = true,
+    onHandOff,
+    handOffBlocked = null,
+  }: Props = $props();
 
   const TICK_MS = 30_000;
 
@@ -126,6 +139,25 @@
           <dt>Cost</dt>
           <dd class="cost">{formatCost(usage.costUsd)}</dd>
         </dl>
+        {#if onHandOff}
+          <div class="handoff">
+            <Button
+              variant="outline"
+              disabled={handOffBlocked !== null}
+              onclick={() => {
+                open = false;
+                onHandOff();
+              }}
+            >
+              <Icon icon={NotebookPen} size={14} />
+              Hand off
+            </Button>
+            <p class="hint">
+              {handOffBlocked ??
+                'The agent writes a handoff now. A new chat can then start from it.'}
+            </p>
+          </div>
+        {/if}
       </div>
     </Popover>
   {/if}
@@ -204,6 +236,22 @@
     display: block;
     height: 100%;
     background: var(--color-accent);
+  }
+
+  .handoff {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--color-border);
+  }
+
+  .hint {
+    margin: 0;
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+    line-height: 1.4;
   }
 
   .expired {

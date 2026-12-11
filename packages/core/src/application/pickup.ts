@@ -81,7 +81,9 @@ const toTurns = (entries: readonly AgentEntry[]): Turn[] => {
 };
 
 const messageText = (message: UserMessage, max: number): string => {
-  if (message.handoff) return '(automatic request for a handoff)';
+  if (message.handoff) {
+    return message.manualHandoff ? '(request for a handoff)' : '(automatic request for a handoff)';
+  }
   const notes = [
     ...(message.source === 'user' ? [] : ['(sent by another agent)']),
     ...(message.pickup ? [`(picked up from "${message.pickup.title}")`] : []),
@@ -103,7 +105,7 @@ const renderTurn = (turn: Turn): string =>
   ].join('\n\n');
 
 /**
- * The handoff the chat's agent wrote: the reply to an automatic handoff request that is the
+ * The handoff the chat's agent wrote: the reply to a handoff request that is the
  * chat's last message, from a turn that ended without an error or a notice (interrupted, failed,
  * session ended). Null otherwise.
  */

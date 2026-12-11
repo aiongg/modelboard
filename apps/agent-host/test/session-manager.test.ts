@@ -39,6 +39,7 @@ import type {
   EntryId,
   HostEvent,
   ItemId,
+  MessageId,
   PermissionRequestId,
   Timestamp,
 } from '@modelboard/shared';
@@ -680,6 +681,52 @@ describe('SessionManager', () => {
       e.kind === 'user_message' ? [e.handoff] : [],
     );
     expect(handoffs).toEqual([false, true]);
+  });
+
+  it('runs a handoff the user asked for as a turn of its own, once, after the running turn', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    const askHandoff = (messageId: MessageId) =>
+      t.manager.sendMessage(agent.id, {
+        messageId,
+        text: 'handoff please',
+        attachments: [],
+        source: 'user',
+        handoff: true,
+      });
+    await t.send(agent.id, 'hi');
+    const session = await t.turnSent(0);
+    session.emit({ type: 'session', sessionId: 'sess-1' });
+    const handoffId = newMessageId();
+    await askHandoff(handoffId);
+    // A retry of the same request.
+    await askHandoff(handoffId);
+    await t.send(agent.id, 'after');
+    session.endTurn();
+    await t.turnSent(0, 2);
+    session.endTurn();
+    await t.turnSent(0, 3);
+    expect(session.sent).toEqual(['hi', 'handoff please', 'after']);
+    session.endTurn();
+    await t.statusIs(agent.id, 'idle');
+
+    // Asked for while idle: written, marked as the user's, and offered.
+    await askHandoff(newMessageId());
+    await t.turnSent(0, 4);
+    session.endTurn();
+    await vi.waitFor(async () => {
+      expect(handoffWritten(await t.agentOf(agent.id))).toBe(true);
+    });
+    expect((await t.agentOf(agent.id)).handoff?.manual).toBe(true);
+    const requests = (await t.entriesOf(agent.id)).flatMap((e) =>
+      e.kind === 'user_message' ? [[e.handoff, e.manualHandoff]] : [],
+    );
+    expect(requests).toEqual([
+      [false, false],
+      [true, true],
+      [false, false],
+      [true, true],
+    ]);
   });
 
   it('titles an untitled agent from its first message, but never over a rename', async () => {

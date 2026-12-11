@@ -111,11 +111,26 @@ interface PendingMessage {
   /** What an untitled agent is named after. */
   titleText: string;
   /**
-   * An automatic handoff request: always alone, stored as the turn starts, and dropped when a
-   * message arrives first or the turn cannot start before `notAfter`.
+   * A handoff request, always a turn of its own. An automatic one is stored as the turn starts
+   * and dropped when a message arrives first or the turn cannot start at once, before
+   * `notAfter`. One the user asked for (`manual`) is stored as it arrives and waits for its turn
+   * like any message; messages after it wait for the next turn.
    */
-  handoff?: { notAfter: number };
+  handoff?: { manual: false; notAfter: number } | { manual: true };
 }
+
+/** An automatic handoff request waiting for its turn. */
+const isAutomaticHandoff = (m: PendingMessage): boolean => m.handoff?.manual === false;
+
+/**
+ * Takes the messages of the next turn: a handoff request alone, otherwise the messages before
+ * the next handoff request.
+ */
+const takeTurn = (pending: PendingMessage[]): PendingMessage[] => {
+  if (pending[0]?.handoff) return pending.splice(0, 1);
+  const next = pending.findIndex((m) => m.handoff !== undefined);
+  return pending.splice(0, next < 0 ? pending.length : next);
+};
 
 /** What the host knows about one agent while it runs. */
 class AgentState {
@@ -220,7 +235,8 @@ export class SessionManager {
         source: input.source,
         attachments,
         pickup: input.pickup ?? null,
-        handoff: false,
+        handoff: input.handoff === true,
+        manualHandoff: input.handoff === true,
       });
     } catch (err) {
       // Not stored: a retry must go through.
@@ -228,14 +244,18 @@ export class SessionManager {
       throw err;
     }
     if (this.#closing) return;
-    // The chat goes on: a handoff waiting for its turn is moot.
-    state.pending = state.pending.filter((m) => !m.handoff);
+    // The chat goes on: an automatic handoff waiting for its turn is moot.
+    state.pending = state.pending.filter((m) => !isAutomaticHandoff(m));
     const titles = attachments.flatMap(({ item }) => (item ? [item.title] : []));
-    state.pending.push({
-      id: entryId,
-      prompt: userPrompt(input.text, attachments, input.pickup ?? null, images),
-      titleText: input.text === '' ? titles.join('\n') : input.text,
-    });
+    state.pending.push(
+      input.handoff === true
+        ? { id: entryId, prompt: input.text, titleText: '', handoff: { manual: true } }
+        : {
+            id: entryId,
+            prompt: userPrompt(input.text, attachments, input.pickup ?? null, images),
+            titleText: input.text === '' ? titles.join('\n') : input.text,
+          },
+    );
     state.looping ??= this.#loop(agent.id, state);
   }
 
@@ -290,7 +310,7 @@ export class SessionManager {
       id: input.messageId as string as EntryId,
       prompt: input.text,
       titleText: '',
-      handoff: { notAfter },
+      handoff: { manual: false, notAfter },
     });
     state.looping ??= this.#loop(agentId, state);
     return true;
@@ -457,7 +477,8 @@ export class SessionManager {
         state.cancelWait = slot.cancel;
         // Interrupted while the request was on its way.
         if (state.pending.length === 0) slot.cancel();
-        if (state.pending[0]?.handoff && !slot.immediate) {
+        const first = state.pending[0];
+        if (first && isAutomaticHandoff(first) && !slot.immediate) {
           // A handoff never waits for a slot: it would hold up the user's turns.
           slot.cancel();
           // Granted just before the cancel: give it back.
@@ -485,9 +506,9 @@ export class SessionManager {
           this.#closeLive(agentId, state);
         }
         let handoff = state.pending[0]?.handoff;
-        if (handoff && !(await this.#openForHandoff(agentId, state))) {
+        if (handoff?.manual === false && !(await this.#openForHandoff(agentId, state))) {
           slots.release();
-          state.pending = state.pending.filter((m) => !m.handoff);
+          state.pending = state.pending.filter((m) => !isAutomaticHandoff(m));
           state.phase = 'idle';
           if (state.pending.length === 0) this.#afterIdle(agentId, state);
           continue;
@@ -497,30 +518,35 @@ export class SessionManager {
         let outcome: TurnOutcome;
         try {
           // A message arriving from here on waits for the next turn.
-          const handoffMessages = handoff ? state.pending.splice(0) : [];
+          const handoffMessages = handoff ? takeTurn(state.pending) : [];
           const request = handoffMessages[0];
           if (handoff && request) {
-            await records.writeMark(agentId, {
-              id: request.id,
-              kind: 'user_message',
-              text: promptText(request.prompt),
-              source: 'user',
-              attachments: [],
-              pickup: null,
-              handoff: true,
-            });
+            if (!handoff.manual) {
+              await records.writeMark(agentId, {
+                id: request.id,
+                kind: 'user_message',
+                text: promptText(request.prompt),
+                source: 'user',
+                attachments: [],
+                pickup: null,
+                handoff: true,
+                manualHandoff: false,
+              });
+            }
+            const manual = handoff.manual;
             await records.updateRuntime(agentId, (agent, now) => ({
               status: 'running',
-              handoff: { turnStartedAt: now, afterActivityAt: agent.lastActivityAt },
+              handoff: { turnStartedAt: now, afterActivityAt: agent.lastActivityAt, manual },
             }));
           } else {
             await records.setStatus(agentId, 'running');
           }
-          const live = await this.#ensureLive(agentId, state);
+          // A handoff never starts a new conversation: its request is about the earlier one.
+          const live = await this.#ensureLive(agentId, state, handoff !== undefined);
           const done = new Promise<TurnOutcome>((resolve) => {
             state.finishTurn = resolve;
           });
-          const messages = handoff ? handoffMessages : state.pending.splice(0);
+          const messages = handoff ? handoffMessages : takeTurn(state.pending);
           const ids = messages.map((m) => m.id);
           // The prompt's line in the session file takes the first message's id as its uuid.
           const lineUuid = ids[0];
@@ -544,11 +570,9 @@ export class SessionManager {
           slots.release();
           state.phase = 'idle';
         }
-        await this.#afterTurn(agentId, state, outcome, handoff !== undefined).catch(
-          (err: unknown) => {
-            logger.error({ err, agentId }, 'recording the end of a turn failed');
-          },
-        );
+        await this.#afterTurn(agentId, state, outcome, handoff).catch((err: unknown) => {
+          logger.error({ err, agentId }, 'recording the end of a turn failed');
+        });
       }
     } finally {
       state.looping = null;
@@ -599,15 +623,15 @@ export class SessionManager {
   }
 
   /**
-   * A failed or interrupted handoff turn leaves the agent idle, its notice is enough, and keeps
-   * `lastActivityAt`: the prompt cache may not have been refreshed, and the chat offers no
-   * handoff.
+   * A failed or interrupted handoff turn keeps `lastActivityAt`: the prompt cache may not have
+   * been refreshed, and the chat offers no handoff. A failed automatic one leaves the agent idle,
+   * its notice is enough.
    */
   async #afterTurn(
     agentId: AgentId,
     state: AgentState,
     outcome: TurnOutcome,
-    handoff: boolean,
+    handoff: PendingMessage['handoff'],
   ): Promise<void> {
     const { records, logger, clock } = this.#d;
     let context: AgentContext | null = null;
@@ -624,11 +648,11 @@ export class SessionManager {
     const failed =
       outcome.error !== null || (outcome.result?.isError === true && !state.interrupted);
     const result = outcome.result;
-    const status = failed && !handoff ? 'error' : this.#statusAfterLoop(state);
+    const status = failed && handoff?.manual !== false ? 'error' : this.#statusAfterLoop(state);
     const handedOff = !failed && result !== null && !result.isError && !state.interrupted;
     await records.updateRuntime(agentId, (agent) => ({
       status,
-      lastActivityAt: handoff && !handedOff ? agent.lastActivityAt : clock.now(),
+      lastActivityAt: handoff !== undefined && !handedOff ? agent.lastActivityAt : clock.now(),
       ...(context !== null && { context }),
       ...(result !== null && { usage: addUsage(agent.usage, result) }),
     }));
@@ -719,7 +743,7 @@ export class SessionManager {
     await records.rekey(agentId, keys, (e) => MARK_KIND_SET.has(e.kind) || inFile(index, e));
   }
 
-  /** `forHandoff`: fail instead of starting a new conversation when the old one is gone. */
+  /** `forHandoff`: fail instead of starting a new conversation when there is no earlier one. */
   async #ensureLive(agentId: AgentId, state: AgentState, forHandoff = false): Promise<Live> {
     if (state.live) return state.live;
     const { records, repos, accounts, runtime, broker, defaultConfigDir } = this.#d;
@@ -729,6 +753,7 @@ export class SessionManager {
     const configDir = agent.account === null ? null : await accounts.configDir(agent.account);
     const targetDir = configDir ?? defaultConfigDir;
     let resume = agent.claudeSessionId;
+    if (forHandoff && resume === null) throw new Error('The chat has no conversation to hand off');
     if (resume !== null) {
       const sessions = await repos.sessions.listByAgent(agentId);
       const found = await ensureTranscript(

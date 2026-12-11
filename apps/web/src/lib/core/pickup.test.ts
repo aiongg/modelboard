@@ -10,6 +10,7 @@ import { newsEndedAt } from './agentStatus.ts';
 import {
   coldOffer,
   describeOffer,
+  handoffBlocked,
   handoffOffer,
   isClearCommand,
   sentSinceLastTurn,
@@ -74,7 +75,7 @@ describe('coldOffer', () => {
     const handedOff = {
       ...chat(2, 180_000),
       turnStartedAt,
-      handoff: { turnStartedAt, afterActivityAt: endedAgo(53) },
+      handoff: { turnStartedAt, afterActivityAt: endedAgo(53), manual: false },
     };
     const offer = handoffOffer(handedOff, now);
     expect(offer).toMatchObject({ reason: 'handoff', usedTokens: 180_000 });
@@ -87,6 +88,29 @@ describe('coldOffer', () => {
     // The handoff turn is not news: unread goes by the turn before it.
     expect(newsEndedAt(handedOff)).toBe(endedAgo(53));
     expect(newsEndedAt(later)).toBe(endedAgo(2));
+    // One the user asked for is news, and offered the same way.
+    const asked = { ...handedOff, handoff: { ...handedOff.handoff, manual: true } };
+    expect(handoffOffer(asked, now)).toMatchObject({ reason: 'handoff' });
+    expect(newsEndedAt(asked)).toBe(endedAgo(2));
+  });
+
+  it('lets the user ask for a handoff only with nothing running or on its way', () => {
+    const idle = { status: 'idle' as const, claudeSessionId: 'sess-1' };
+    const message = (state: OutgoingMessage['state'], handoff = false): OutgoingMessage => ({
+      id: 'm1' as MessageId,
+      text: handoff ? '' : 'hi',
+      createdAt: endedAgo(0),
+      attachments: [],
+      state,
+      handoff,
+    });
+    expect(handoffBlocked(idle, [])).toBeNull();
+    expect(handoffBlocked({ ...idle, status: 'error' }, [])).toBeNull();
+    expect(handoffBlocked(idle, [message('failed')])).toBeNull();
+    expect(handoffBlocked({ ...idle, claudeSessionId: null }, [])).not.toBeNull();
+    expect(handoffBlocked({ ...idle, status: 'awaiting_permission' }, [])).not.toBeNull();
+    expect(handoffBlocked(idle, [message('sent')])).not.toBeNull();
+    expect(handoffBlocked(idle, [message('sending', true)])).toBe('Handoff requested.');
   });
 
   it('lets /clear through', () => {

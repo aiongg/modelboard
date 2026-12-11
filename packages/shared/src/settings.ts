@@ -4,17 +4,30 @@ import { WindowSize } from './board-item.ts';
 
 export const HANDOFF_INSTRUCTION_MAX = 4_000;
 
+const HANDOFF_REPLY =
+  'Reply with a handoff for that session, as your reply itself: self-contained, covering the ' +
+  'goal, decisions made and instructions from the user that still apply, the state of the work ' +
+  '(what is done, what is in progress, which files), and the next steps. Do not write files or ' +
+  'change anything.';
+
 /** What an automatic handoff turn asks for when the user has set no instruction of their own. */
 export const DEFAULT_HANDOFF_INSTRUCTION =
   'Automatic request, not from the user: this chat has been idle and its context is large, so ' +
-  'the user may continue in a new session. Reply with a handoff for that session, as your ' +
-  'reply itself: self-contained, covering the goal, decisions made and instructions from the ' +
-  'user that still apply, the state of the work (what is done, what is in progress, which ' +
-  'files), and the next steps. Do not write files or change anything.';
+  `the user may continue in a new session. ${HANDOFF_REPLY}`;
 
-/** The text an automatic handoff turn sends. */
-export const handoffInstruction = (settings: Pick<Settings, 'handoffInstruction'>): string =>
-  settings.handoffInstruction.trim() || DEFAULT_HANDOFF_INSTRUCTION;
+/** What a handoff the user asked for sends when they have set no instruction of their own. */
+export const DEFAULT_MANUAL_HANDOFF_INSTRUCTION = `The user asks for a handoff: they will continue this work in a new session. ${HANDOFF_REPLY}`;
+
+/**
+ * The text a handoff turn sends: the user's own instruction for both kinds, else the built-in
+ * one for an automatic or a `manual` (user-requested) handoff.
+ */
+export const handoffInstruction = (
+  settings: Pick<Settings, 'handoffInstruction'>,
+  manual = false,
+): string =>
+  settings.handoffInstruction.trim() ||
+  (manual ? DEFAULT_MANUAL_HANDOFF_INSTRUCTION : DEFAULT_HANDOFF_INSTRUCTION);
 
 export const CODE_WIDTHS = ['80', '100', '120', 'none'] as const;
 /** How many columns "fit width" gives a file window's code; `none` fits the longest line. */
@@ -51,7 +64,10 @@ const SettingsFields = z.object({
     .int()
     .min(1)
     .max(7 * 24 * 60),
-  /** What the handoff turn sends, e.g. a slash command; empty: `DEFAULT_HANDOFF_INSTRUCTION`. */
+  /**
+   * What a handoff turn sends, automatic or asked for, e.g. a slash command; empty: the built-in
+   * instruction (`handoffInstruction`).
+   */
   handoffInstruction: z.string().max(HANDOFF_INSTRUCTION_MAX),
   /** The size of new agent, GitHub and file windows, whoever opens them. */
   windowSize: WindowSize,
