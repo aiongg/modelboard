@@ -24,7 +24,8 @@ import { pruneLegacyAgent, pruneLegacyEntries } from './sessions/legacy-entries.
 import { ModelCatalog } from './sessions/model-catalog.ts';
 import { AgentSessionFiles } from './sessions/session-files.ts';
 import { TranscriptService } from './sessions/transcript-service.ts';
-import { accountConfigDirs } from './sessions/transcripts.ts';
+import { readTranscriptRetention } from './runtime/claude-settings.ts';
+import { accountConfigDirs, namedConfigDirs } from './sessions/transcripts.ts';
 import { InProcessWorkerLauncher, SystemdWorkerLauncher } from './supervisor/launcher.ts';
 import { ProcMeminfoProbe, SlotScheduler } from './supervisor/slot-scheduler.ts';
 import { HandoffScheduler } from './supervisor/handoff-scheduler.ts';
@@ -161,6 +162,10 @@ const main = async (): Promise<void> => {
   const link = createLinkServer({
     commands: supervisor,
     models: () => models.list(),
+    transcriptRetention: async () =>
+      readTranscriptRetention(
+        await namedConfigDirs(accounts, config.defaultClaudeConfigDir, logger),
+      ),
     entries: (agentId, after) => transcripts.listEntries(agentId, after),
     transcripts,
     slashCommands: (cwd, account) => slashCommands.list(cwd, account),

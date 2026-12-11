@@ -18,6 +18,7 @@
   import FolderPicker from '../components/organisms/FolderPicker.svelte';
   import NavDrawer from '../components/organisms/NavDrawer.svelte';
   import DeviceSettings from '../components/organisms/DeviceSettings.svelte';
+  import { retentionWarnings as retentionWarningsFor } from '../lib/core/retention.ts';
   import SettingsPanel from '../components/organisms/SettingsPanel.svelte';
   import WorkspaceHistory from '../components/organisms/WorkspaceHistory.svelte';
   import WorkspaceTabs from '../components/organisms/WorkspaceTabs.svelte';
@@ -48,6 +49,7 @@
   const auth = getAuthStore();
   const workspaces = getWorkspacesStore();
   const settings = getSettingsStore();
+  const retentionWarnings = $derived(retentionWarningsFor(settings.retention, settings.accounts));
   const layout = getLayoutStore();
   const devicePrefs = getDevicePrefsStore();
   const router = getRouter();
@@ -226,6 +228,7 @@
       icon={Menu}
       label="Menu"
       size="sm"
+      dot={retentionWarnings.length > 0}
       onclick={() => {
         drawerOpen = true;
       }}
@@ -301,6 +304,7 @@
         accounts={settings.accounts}
         models={settings.models}
         error={settings.error}
+        {retentionWarnings}
         onChange={(patch: UpdateSettingsPatch) => {
           void settings.update(patch);
         }}

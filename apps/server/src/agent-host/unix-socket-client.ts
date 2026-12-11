@@ -9,6 +9,7 @@ import {
   ListEntriesResponse,
   ListModelsResponse,
   SSE_HEARTBEAT_MS,
+  TranscriptRetentionResponse,
 } from '@modelboard/shared';
 import type {
   AgentEntry,
@@ -20,6 +21,7 @@ import type {
   PermissionRequestId,
   SlashCommand,
   TranscriptEnd,
+  TranscriptRetention,
 } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { AgentHostClient } from './client.ts';
@@ -163,6 +165,13 @@ export class UnixSocketAgentHostClient implements AgentHostClient {
     const reply = await this.#request('GET', path);
     if (reply.status !== 200) throw replyError(path, reply);
     return ListEntriesResponse.parse(reply.body).entries;
+  }
+
+  async transcriptRetention(): Promise<TranscriptRetention[]> {
+    const path = internalPaths.transcriptRetention();
+    const reply = await this.#request('GET', path, undefined, LISTING_TIMEOUT_MS);
+    if (reply.status !== 200) throw replyError(path, reply);
+    return TranscriptRetentionResponse.parse(reply.body);
   }
 
   async listModels(): Promise<ModelOption[]> {

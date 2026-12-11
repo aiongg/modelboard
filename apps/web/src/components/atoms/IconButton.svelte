@@ -12,6 +12,8 @@
     active?: boolean;
     /** `primary`: filled with the accent colour, for the main action of a group. */
     variant?: 'ghost' | 'primary';
+    /** Marks the button with a small warning dot. */
+    dot?: boolean;
   }
 
   let {
@@ -20,6 +22,7 @@
     size = 'md',
     active = false,
     variant = 'ghost',
+    dot = false,
     type = 'button',
     ...rest
   }: Props = $props();
@@ -32,6 +35,7 @@
   class:sm={size === 'sm'}
   class:active
   class:primary={variant === 'primary'}
+  class:dot
   aria-label={label}
 >
   <Icon {icon} size={size === 'sm' ? 16 : 20} />
@@ -52,6 +56,21 @@
     transition:
       background-color var(--duration-fast) var(--ease-out),
       color var(--duration-fast) var(--ease-out);
+  }
+
+  .icon-button.dot {
+    position: relative;
+  }
+
+  .icon-button.dot::after {
+    content: '';
+    position: absolute;
+    top: 20%;
+    right: 20%;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--color-warning);
   }
 
   .icon-button.sm {

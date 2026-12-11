@@ -21,6 +21,7 @@ import type {
   ListModelsResponse,
   ModelOption,
   SlashCommand,
+  TranscriptRetention,
 } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { HostEventBus } from './event-bus.ts';
@@ -45,6 +46,7 @@ export interface LinkCommands {
 export interface LinkServerDeps {
   commands: LinkCommands;
   models: () => Promise<ModelOption[]>;
+  transcriptRetention: () => Promise<TranscriptRetention[]>;
   slashCommands: (cwd: string, account: string | null) => Promise<SlashCommand[]>;
   /** The agent's transcript entries with seq above `after`, one page. */
   entries: (agentId: AgentId, after: number) => Promise<AgentEntry[]>;
@@ -103,6 +105,10 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
     if (method === 'GET' && path === '/internal/health') {
       const body: InternalHealthResponse = { status: 'ok' };
       sendJson(res, 200, body);
+      return;
+    }
+    if (method === 'GET' && path === '/internal/transcript-retention') {
+      sendJson(res, 200, await deps.transcriptRetention());
       return;
     }
     if (method === 'GET' && path === '/internal/models') {

@@ -28,6 +28,7 @@ export const internalPaths = {
   /** The agent's window was closed. */
   agentStop: (id: AgentId) => `/internal/agents/${id}/stop`,
   models: () => '/internal/models',
+  transcriptRetention: () => '/internal/transcript-retention',
   /** `account` null: the default Claude config directory. */
   commands: (cwd: string, account: string | null) =>
     `/internal/commands?cwd=${encodeURIComponent(cwd)}` +
