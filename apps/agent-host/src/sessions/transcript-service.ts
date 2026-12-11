@@ -1,26 +1,32 @@
 import { NotFoundError } from '@modelboard/core';
-import type { AgentSession, Repositories, TranscriptReader } from '@modelboard/core';
+import type {
+  AgentSession,
+  Repositories,
+  TranscriptReader,
+  TransactionRunner,
+} from '@modelboard/core';
 import { ENTRIES_PAGE_MAX } from '@modelboard/shared';
 import type { AgentEntry, AgentEntryKind, AgentId, EntryId } from '@modelboard/shared';
 import type { Logger } from 'pino';
-import { SessionFileIndex } from '../runtime/session-file.ts';
+import type { SessionFileIndex } from '../runtime/session-file.ts';
+import { SessionFileIndexes } from './session-files.ts';
 import { entriesAfter, mergeTranscript, toTranscriptMark } from './transcript-merge.ts';
 import type { TranscriptBand, TranscriptMark } from './transcript-merge.ts';
 import { findSessionFile } from './transcripts.ts';
-
-/** About how many bytes of session files the cached indexes may cover together. */
-const DEFAULT_MAX_CACHED_BYTES = 256 * 1024 * 1024;
 
 const MISSING_TEXT = 'Claude Code removed this part of the conversation.';
 
 export interface TranscriptServiceDeps {
   repos: Pick<Repositories, 'agents' | 'workspaces' | 'sessions' | 'marks' | 'legacyEntries'>;
+  /** Reads marks and legacy rows together, so a prune moving rows between them is seen whole. */
+  tx: TransactionRunner;
   /** Every Claude config directory a session file may be in. */
   configDirs: () => Promise<string[]>;
   /** The worker's live tail; null when the agent has no worker. */
   liveTail: (agentId: AgentId) => Promise<AgentEntry[] | null>;
   logger: Pick<Logger, 'warn'>;
-  maxCachedBytes?: number;
+  /** The session file index cache; by default one of its own, of the default size. */
+  indexes?: SessionFileIndexes;
 }
 
 /** One of an agent's Claude sessions and its file; null when no copy of the file exists. */
@@ -52,18 +58,15 @@ const ofKinds = (
 
 /**
  * Serves agent transcripts read from Claude Code's session files, merged with the marks stored
- * in the database, archived rows from before, and the worker's live tail. Keeps an index per
- * session file, least recently used first out once they cover more than `maxCachedBytes`.
+ * in the database, archived rows from before, and the worker's live tail.
  */
 export class TranscriptService implements TranscriptReader {
   readonly #d: TranscriptServiceDeps;
-  readonly #maxBytes: number;
-  /** In use order, oldest first. */
-  readonly #indexes = new Map<string, SessionFileIndex>();
+  readonly #indexes: SessionFileIndexes;
 
   constructor(deps: TranscriptServiceDeps) {
     this.#d = deps;
-    this.#maxBytes = deps.maxCachedBytes ?? DEFAULT_MAX_CACHED_BYTES;
+    this.#indexes = deps.indexes ?? new SessionFileIndexes(deps.logger);
   }
 
   /** The agent's entries with seq above `after`, at most ENTRIES_PAGE_MAX of them. */
@@ -89,17 +92,24 @@ export class TranscriptService implements TranscriptReader {
 
   /** The agent's whole transcript, oldest first. */
   async #merged(agentId: AgentId): Promise<AgentEntry[]> {
-    const { repos } = this.#d;
-    const [files, marks, legacy, live] = await Promise.all([
+    const [files, [marks, rows], live] = await Promise.all([
       this.sessionFiles(agentId),
-      repos.marks.listByAgent(agentId),
-      repos.legacyEntries.listByAgent(agentId),
+      this.#d.tx.run((repos) =>
+        Promise.all([repos.marks.listByAgent(agentId), repos.legacyEntries.listByAgent(agentId)]),
+      ),
       this.#d.liveTail(agentId),
     ]);
     const bands: TranscriptBand[] = files.map(({ session, file }) => ({
       ordinal: session.ordinal,
       file,
     }));
+    // Workers of an earlier release keep writing legacy rows after the migration, until they
+    // exit. Every archived transcript has marks (its user messages), and the migration and the
+    // prune give marks the time of the rows they come from, so rows newer than the newest mark
+    // were written later: they are not in the archive but still on their way to the file.
+    const newestMark = marks.reduce((t, m) => Math.max(t, Date.parse(m.createdAt)), -Infinity);
+    const isLate = (row: AgentEntry): boolean => Date.parse(row.createdAt) > newestMark;
+    const legacy = rows.filter((row) => !isLate(row));
     const firstLegacySeq = legacy.find((e) => !(e.kind === 'tool_call' && e.parentToolUseId))?.seq;
     const transcriptMarks = marks.map((m) => {
       const mark = toTranscriptMark(m);
@@ -124,6 +134,7 @@ export class TranscriptService implements TranscriptReader {
       bands,
       marks: transcriptMarks,
       legacy,
+      lateLegacy: rows.filter(isLate),
       live: live ?? [],
     });
   }
@@ -146,7 +157,7 @@ export class TranscriptService implements TranscriptReader {
         file: await this.#locate(session, workspace.path, dirs),
       })),
     );
-    this.#evict(new Set(files.flatMap((f) => (f.file ? [f.file] : []))));
+    this.#indexes.evict(new Set(files.flatMap((f) => (f.file ? [f.file] : []))));
     return files;
   }
 
@@ -160,29 +171,6 @@ export class TranscriptService implements TranscriptReader {
     dirs: readonly string[],
   ): Promise<SessionFileIndex | null> {
     const path = await findSessionFile(session.claudeSessionId, cwd, session.configDir, dirs);
-    return path === null ? null : this.#updated(path);
-  }
-
-  /** The cached index of the file at `path`, updated; null (and not cached) if it is absent. */
-  async #updated(path: string): Promise<SessionFileIndex | null> {
-    let index = this.#indexes.get(path);
-    if (index) this.#indexes.delete(path);
-    else index = new SessionFileIndex(path, this.#d.logger);
-    this.#indexes.set(path, index);
-    await index.update();
-    if (index.exists) return index;
-    if (this.#indexes.get(path) === index) this.#indexes.delete(path);
-    return null;
-  }
-
-  #evict(keep: ReadonlySet<SessionFileIndex>): void {
-    let total = 0;
-    for (const index of this.#indexes.values()) total += index.size;
-    for (const [path, index] of this.#indexes) {
-      if (total <= this.#maxBytes) return;
-      if (keep.has(index)) continue;
-      this.#indexes.delete(path);
-      total -= index.size;
-    }
+    return path === null ? null : this.#indexes.get(path);
   }
 }
