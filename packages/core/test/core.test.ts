@@ -290,9 +290,8 @@ describe('use cases', () => {
       text: 'Hello',
     });
     expect(updated).toMatchObject({ seq: 2, text: 'Hello' });
-    const after = await useCases.agents.listEntries(agent.id, 1);
+    const after = await entries.listAfter(agent.id, 1, 500);
     expect(after.map((e) => [e.seq, e.kind])).toEqual([[2, 'assistant_text']]);
-    await expect(useCases.agents.listEntries(newAgentId(), 0)).rejects.toThrow('not found');
 
     const permission = {
       ...base,

@@ -5,10 +5,17 @@ import {
   AgentId,
   InternalMessageInput,
   InternalPermissionInput,
+  ListEntriesQuery,
   PermissionRequestId,
   SSE_HEARTBEAT_MS,
 } from '@modelboard/shared';
-import type { InternalHealthResponse, ListModelsResponse, ModelOption } from '@modelboard/shared';
+import type {
+  AgentEntry,
+  InternalHealthResponse,
+  ListEntriesResponse,
+  ListModelsResponse,
+  ModelOption,
+} from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { HostEventBus } from './event-bus.ts';
 import { accepted, LinkError, parse, readJson, sendFailure, sendJson } from './http.ts';
@@ -32,12 +39,15 @@ export interface LinkCommands {
 export interface LinkServerDeps {
   commands: LinkCommands;
   models: () => Promise<ModelOption[]>;
+  /** The agent's transcript entries with seq above `after`, one page. */
+  entries: (agentId: AgentId, after: number) => Promise<AgentEntry[]>;
   bus: HostEventBus;
   logger: Logger;
   heartbeatMs?: number;
 }
 
 const AGENT_ROUTE = /^\/internal\/agents\/([^/]+)\/(messages|interrupt|config|stop)$/;
+const ENTRIES_ROUTE = /^\/internal\/agents\/([^/]+)\/entries$/;
 const PERMISSION_ROUTE = /^\/internal\/agents\/([^/]+)\/permissions\/([^/]+)$/;
 
 /**
@@ -77,7 +87,8 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
   };
 
   const route = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-    const path = new URL(req.url ?? '/', 'http://agent-host').pathname;
+    const url = new URL(req.url ?? '/', 'http://agent-host');
+    const path = url.pathname;
     const method = req.method ?? 'GET';
     if (method === 'GET' && path === '/internal/health') {
       const body: InternalHealthResponse = { status: 'ok' };
@@ -91,6 +102,14 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
     }
     if (method === 'GET' && path === '/internal/events') {
       openEvents(req, res);
+      return;
+    }
+    const entries = ENTRIES_ROUTE.exec(path);
+    if (method === 'GET' && entries) {
+      const agentId = parse(AgentId, entries[1]);
+      const { after } = parse(ListEntriesQuery, Object.fromEntries(url.searchParams));
+      const body: ListEntriesResponse = { entries: await deps.entries(agentId, after) };
+      sendJson(res, 200, body);
       return;
     }
     const permission = PERMISSION_ROUTE.exec(path);

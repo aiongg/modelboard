@@ -33,6 +33,9 @@ const commands = {
   reloadConfig: vi.fn(() => Promise.resolve()),
   stop: vi.fn(() => Promise.resolve()),
 };
+const entries = vi.fn((id: AgentId, _after: number) =>
+  id === known ? Promise.resolve([]) : Promise.reject(new NotFoundError('agent', id)),
+);
 
 const call = (method: string, path: string, body?: unknown) =>
   new Promise<{ status: number; body: unknown }>((resolve, reject) => {
@@ -55,6 +58,7 @@ beforeEach(async () => {
   link = createLinkServer({
     commands,
     models: () => Promise.resolve([...FALLBACK_MODELS]),
+    entries,
     bus,
     logger: pino({ level: 'silent' }),
     heartbeatMs: 50,
@@ -75,6 +79,7 @@ describe('link server', () => {
     const other = createLinkServer({
       commands,
       models: () => Promise.resolve([]),
+      entries,
       bus,
       logger: pino({ level: 'silent' }),
     });
@@ -108,6 +113,13 @@ describe('link server', () => {
     expect((await permission('r2')).status).toBe(404);
     expect((await call('POST', internalPaths.agentStop(known))).status).toBe(202);
     expect((await call('GET', '/internal/nope')).status).toBe(404);
+    expect(await call('GET', internalPaths.agentEntries(known, 2 ** 52))).toEqual({
+      status: 200,
+      body: { entries: [] },
+    });
+    expect(entries).toHaveBeenLastCalledWith(known, 2 ** 52);
+    expect((await call('GET', internalPaths.agentEntries(known, -1))).status).toBe(400);
+    expect((await call('GET', internalPaths.agentEntries(newAgentId()))).status).toBe(404);
   });
 
   it('streams host events with heartbeats', async () => {
