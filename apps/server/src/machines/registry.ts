@@ -11,6 +11,8 @@ const PairedMachine = z.object({
   /** sha256 of the machine's credential, hex. */
   credentialHash: z.string().regex(/^[0-9a-f]{64}$/),
   pairedAt: z.iso.datetime(),
+  /** Its agents may reach agents on this instance (`peer.ts`); off until the user allows it. */
+  allowAgents: z.boolean().default(false),
 });
 export type PairedMachine = z.infer<typeof PairedMachine>;
 
@@ -102,21 +104,25 @@ export class MachineRegistry {
       name,
       credentialHash: digest(credential).toString('hex'),
       pairedAt: now.toISOString(),
+      allowAgents: false,
     };
     this.#machines = [...this.#machines, machine];
     await this.#save();
     return { machine, credential };
   }
 
-  /** The renamed machine, or undefined when there is no such machine. */
-  async rename(id: string, name: string): Promise<PairedMachine | undefined> {
+  /** The updated machine, or undefined when there is no such machine. */
+  async update(
+    id: string,
+    fields: Partial<Pick<PairedMachine, 'name' | 'allowAgents'>>,
+  ): Promise<PairedMachine | undefined> {
     await this.#load();
     const current = this.#machines.find((m) => m.id === id);
     if (!current) return undefined;
-    const renamed = { ...current, name };
-    this.#machines = this.#machines.map((m) => (m.id === id ? renamed : m));
+    const updated = { ...current, ...fields };
+    this.#machines = this.#machines.map((m) => (m.id === id ? updated : m));
     await this.#save();
-    return renamed;
+    return updated;
   }
 
   /** False when there was no such machine. */

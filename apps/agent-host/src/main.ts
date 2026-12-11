@@ -12,6 +12,7 @@ import {
   NO_QUOTA,
   NO_TEXT_SEARCH,
   NodeFileSystem,
+  peerApiFiles,
   runMigrations,
   systemClock,
 } from '@modelboard/core';
@@ -27,6 +28,7 @@ import { pruneLegacyAgent, pruneLegacyEntries } from './sessions/legacy-entries.
 import { ModelCatalog } from './sessions/model-catalog.ts';
 import { AgentSessionFiles, SessionFileIndexes } from './sessions/session-files.ts';
 import { TranscriptService } from './sessions/transcript-service.ts';
+import { peerApiClient } from './tools/peer.ts';
 import { readTranscriptRetention } from './runtime/claude-settings.ts';
 import { accountConfigDirs, namedConfigDirs } from './sessions/transcripts.ts';
 import {
@@ -157,6 +159,7 @@ const main = async (): Promise<void> => {
     bus,
     spawnAgents: useCases.spawnAgents,
     board: useCases.board,
+    peer: peerApiClient(peerApiFiles(config.socketPath)),
     scheduler: slots,
     logger,
     // Workers of the previous release may have written rows since the last prune.

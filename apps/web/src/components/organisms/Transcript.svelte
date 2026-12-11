@@ -4,6 +4,7 @@
   import type { Snippet } from 'svelte';
   import type { FileRef } from '../../lib/core/fileRefs.ts';
   import type { WrittenItem } from '../../lib/core/boardWrites.ts';
+  import { messageSender } from '../../lib/core/transcript.ts';
   import type { AttachedItem, TranscriptGroup } from '../../lib/core/transcript.ts';
   import type { ItemChipView } from '../types.ts';
   import Icon from '../atoms/Icon.svelte';
@@ -165,7 +166,7 @@
   }
 
   const fromAgent = (group: TranscriptGroup & { kind: 'user' }): string | null =>
-    group.source === 'user' ? null : (agentTitle(group.source.agentId) ?? 'another agent');
+    messageSender(group.source, agentTitle);
 </script>
 
 {#snippet item(group: TranscriptGroup)}

@@ -1,5 +1,6 @@
 import type {
   AgentEntry,
+  AgentId,
   EntryId,
   ItemId,
   ItemKind,
@@ -341,6 +342,20 @@ export const groupTranscript = ({
 };
 
 /** True while the agent waits on a permission request the user has not answered. */
+/**
+ * Who sent a message, as its bubble names them after "from": another agent here by its title,
+ * one on another machine as "<title> on <machine>"; null for the user's own.
+ */
+export const messageSender = (
+  source: MessageSource,
+  agentTitle: (id: AgentId) => string | null,
+): string | null => {
+  if (source === 'user') return null;
+  if (!('peer' in source)) return agentTitle(source.agentId) ?? 'another agent';
+  const { title, machineName } = source.peer;
+  return `${title === '' ? 'an agent' : title} on ${machineName === '' ? 'another computer' : machineName}`;
+};
+
 export const hasPendingPermission = (entries: readonly AgentEntry[]): boolean =>
   entries.some((e) => e.kind === 'permission_request' && e.decision === 'pending');
 

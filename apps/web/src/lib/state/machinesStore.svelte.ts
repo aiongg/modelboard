@@ -1,4 +1,4 @@
-import type { MachineId, MachineSummary } from '@modelboard/shared';
+import type { MachineId, MachineSummary, UpdateMachineInput } from '@modelboard/shared';
 import { errorMessage } from '../ports/errors.ts';
 import type { MachineGateway } from '../ports/machines.ts';
 
@@ -13,7 +13,7 @@ export class MachinesStore {
   /** A fetch of the list has finished, whether or not it succeeded. */
   attempted = $state(false);
 
-  /** Why the last removal or rename failed. */
+  /** Why the last removal or change failed. */
   error = $state<string | null>(null);
 
   readonly #gateway: MachineGateway;
@@ -47,11 +47,23 @@ export class MachinesStore {
   }
 
   /** Renames machine `id` on the hub; the list shows the new name only once the hub has taken it. */
-  async rename(id: MachineId, name: string): Promise<boolean> {
+  rename(id: MachineId, name: string): Promise<boolean> {
+    return this.#update(id, { name });
+  }
+
+  /**
+   * Lets machine `id`'s agents reach agents here, or stops them; the list shows the change only
+   * once the hub has made it.
+   */
+  setAllowAgents(id: MachineId, allowAgents: boolean): Promise<boolean> {
+    return this.#update(id, { allowAgents });
+  }
+
+  async #update(id: MachineId, input: UpdateMachineInput): Promise<boolean> {
     this.error = null;
     try {
-      const renamed = await this.#gateway.rename(id, name);
-      this.list = this.list.map((m) => (m.id === id ? { ...m, name: renamed.name } : m));
+      const { name, allowAgents } = await this.#gateway.update(id, input);
+      this.list = this.list.map((m) => (m.id === id ? { ...m, name, allowAgents } : m));
     } catch (error) {
       this.error = errorMessage(error);
       return false;

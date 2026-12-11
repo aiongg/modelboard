@@ -139,6 +139,11 @@ export const MachineSummary = z.object({
   online: z.boolean(),
   /** The release it runs, as it said when its link came up; absent while offline. */
   release: z.string().optional(),
+  /**
+   * Its agents may list, read and message agents on this instance (see `peer.ts`). Off until
+   * the user turns it on; agents here reach it either way.
+   */
+  allowAgents: z.boolean().default(false),
 });
 export type MachineSummary = z.infer<typeof MachineSummary>;
 
@@ -148,11 +153,16 @@ export type MachineSummary = z.infer<typeof MachineSummary>;
  * `/api/<rest>`; 503 `machine_unavailable` while the link is down.
  * DELETE /api/machines/<id> → 204: forgets the machine, revokes its credential and drops its
  * link; the machine stops trying to reconnect.
- * PATCH /api/machines/<id> `{ name }` → the updated MachineSummary: renames the machine on this
- * instance only; 404 for an unknown id.
+ * PATCH /api/machines/<id> `{ name?, allowAgents? }` → the updated MachineSummary: renames the
+ * machine or changes whether its agents may reach agents here, on this instance only; 404 for an
+ * unknown id.
  */
-export const RenameMachineInput = z.object({ name: MachineName });
-export type RenameMachineInput = z.input<typeof RenameMachineInput>;
+export const UpdateMachineInput = z
+  .object({ name: MachineName.optional(), allowAgents: z.boolean().optional() })
+  .refine((input) => input.name !== undefined || input.allowAgents !== undefined, {
+    error: 'Nothing to change',
+  });
+export type UpdateMachineInput = z.input<typeof UpdateMachineInput>;
 
 export const ListMachinesResponse = z.object({ machines: z.array(MachineSummary) });
 export type ListMachinesResponse = z.infer<typeof ListMachinesResponse>;
@@ -600,6 +610,10 @@ export const API_ERROR_CODES = [
   'host_unavailable',
   'machine_unavailable',
   'unavailable',
+  /** A peer message refused: its sender sent too many, or its target has too many waiting. */
+  'rate_limited',
+  /** The hub does not let this machine's agents reach agents there. */
+  'peer_not_allowed',
 ] as const;
 export const ApiErrorCode = z.enum(API_ERROR_CODES);
 export type ApiErrorCode = z.infer<typeof ApiErrorCode>;
@@ -616,6 +630,8 @@ export const API_ERROR_STATUS = {
   host_unavailable: 503,
   machine_unavailable: 503,
   unavailable: 503,
+  rate_limited: 429,
+  peer_not_allowed: 403,
 } as const satisfies Record<ApiErrorCode, number>;
 
 /** Body of every non-2xx response. */
