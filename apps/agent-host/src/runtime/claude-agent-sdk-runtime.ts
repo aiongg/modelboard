@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { UUID } from 'node:crypto';
 import { createSdkMcpServer, query, tool } from '@anthropic-ai/claude-agent-sdk';
 import type {
   CanUseTool,
@@ -17,6 +18,7 @@ import type {
   RuntimeSession,
   SessionHooks,
   SessionSpec,
+  UserPrompt,
 } from './agent-runtime.ts';
 import { AsyncQueue } from './async-queue.ts';
 import { SdkNormalizer } from './normalize.ts';
@@ -79,10 +81,17 @@ const mcpServerFor = (tools: readonly HostTool[]) =>
     ),
   });
 
-const userMessage = (text: string): SDKUserMessage => ({
+export const userMessage = (prompt: UserPrompt): SDKUserMessage => ({
   type: 'user',
-  message: { role: 'user', content: text },
+  message: {
+    role: 'user',
+    content:
+      prompt.texts.length === 1
+        ? (prompt.texts[0] ?? '')
+        : prompt.texts.map((text) => ({ type: 'text' as const, text })),
+  },
   parent_tool_use_id: null,
+  uuid: prompt.uuid as UUID,
 });
 
 /** Runs agents with the Claude Agent SDK; the only part of the host that knows the SDK. */
@@ -103,6 +112,8 @@ export class ClaudeAgentSdkRuntime implements AgentRuntime {
         input: toolInput,
         title: opts.title ?? null,
         reason: opts.decisionReason ?? null,
+        toolUseId: opts.toolUseID,
+        subagentId: opts.agentID ?? null,
         signal: opts.signal,
       });
     const options: Options = {
@@ -139,8 +150,8 @@ export class ClaudeAgentSdkRuntime implements AgentRuntime {
     })();
 
     return {
-      send: (text) => {
-        input.push(userMessage(text));
+      send: (prompt) => {
+        input.push(userMessage(prompt));
       },
       interrupt: async () => {
         await q.interrupt();

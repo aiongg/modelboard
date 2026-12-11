@@ -35,6 +35,10 @@ export interface PermissionAsk {
   /** The prompt sentence Claude Code renders, e.g. "Claude wants to read foo.txt". */
   title: string | null;
   reason: string | null;
+  /** The tool call asking; its entry id when it runs in the main conversation. */
+  toolUseId: string | null;
+  /** Set when the call comes from inside a subagent. */
+  subagentId: string | null;
   /** Aborted when the turn is interrupted or the session closes. */
   signal: AbortSignal;
 }
@@ -100,9 +104,19 @@ export interface SessionHooks {
   onEnd: (error: Error | null) => void;
 }
 
+/**
+ * What the user sent, as one prompt: a single message goes as plain text (slash commands keep
+ * working), several as one text block each. `uuid` becomes the uuid of the prompt's line in
+ * the session file.
+ */
+export interface UserPrompt {
+  uuid: string;
+  texts: readonly string[];
+}
+
 /** One open conversation with Claude; each `send` starts a turn. */
 export interface RuntimeSession {
-  send: (text: string) => void;
+  send: (prompt: UserPrompt) => void;
   interrupt: () => Promise<void>;
   setModel: (model: string) => Promise<void>;
   contextUsage: () => Promise<AgentContext | null>;

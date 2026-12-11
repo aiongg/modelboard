@@ -18,6 +18,7 @@ import { createLogger } from './logger.ts';
 import { ClaudeAgentSdkRuntime } from './runtime/claude-agent-sdk-runtime.ts';
 import { AgentRecords } from './sessions/agent-records.ts';
 import { ModelCatalog } from './sessions/model-catalog.ts';
+import { AgentSessionFiles } from './sessions/session-files.ts';
 import { InProcessWorkerLauncher, SystemdWorkerLauncher } from './supervisor/launcher.ts';
 import { ProcMeminfoProbe, SlotScheduler } from './supervisor/slot-scheduler.ts';
 import { WorkerSupervisor } from './supervisor/supervisor.ts';
@@ -93,7 +94,12 @@ const main = async (): Promise<void> => {
       }),
     socketsDir: config.agentSocketsDir,
     repos,
-    records: new AgentRecords(repos, bus, systemClock),
+    records: new AgentRecords(
+      repos,
+      bus,
+      systemClock,
+      new AgentSessionFiles(repos, systemClock, config.defaultClaudeConfigDir, logger),
+    ),
     bus,
     spawnAgents: useCases.spawnAgents,
     board: useCases.board,
