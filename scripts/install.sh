@@ -15,6 +15,7 @@
 #   MODELBOARD_HOME     install folder (default ~/.local/share/modelboard)
 #   MODELBOARD_PORT     local port of its API (default 8520)
 #   MODELBOARD_HUB      the hub's address, when this script did not come from the hub
+#   MODELBOARD_NODE_DIRS  folders (colon-separated) searched for node after PATH, instead of the usual ones
 # For a second install beside another one: MODELBOARD_SERVICE (prefix of the service names,
 # default modelboard), MODELBOARD_UNIT_DIR (Linux: where the units go), and AGENT_HOST_SOCKET,
 # AGENT_SOCKETS_DIR and XDG_CONFIG_HOME, which the services keep.
@@ -73,9 +74,8 @@ SHELL_PATH=$(shell_path -ilc) || SHELL_PATH=
 [ -n "$SHELL_PATH" ] || SHELL_PATH=$(shell_path -lc) || SHELL_PATH=
 SEARCH_PATH=$SHELL_PATH:$PATH
 
-# The first executable file `name` in SEARCH_PATH; shell functions and aliases do not count.
-find_exe() {
-  _found=1
+# Every executable file `name` in SEARCH_PATH, in order; shell functions and aliases do not count.
+find_all_exes() {
   _ifs=$IFS
   IFS=:
   set -f
@@ -83,13 +83,40 @@ find_exe() {
     case $_dir in /*) ;; *) continue ;; esac
     if [ -f "$_dir/$1" ] && [ -x "$_dir/$1" ]; then
       printf '%s\n' "$_dir/$1"
-      _found=0
-      break
     fi
   done
   set +f
   IFS=$_ifs
-  return $_found
+}
+
+# The first executable file `name` in SEARCH_PATH.
+find_exe() {
+  _first=$(find_all_exes "$1" | head -n 1)
+  [ -n "$_first" ] || return 1
+  printf '%s\n' "$_first"
+}
+
+# Every node worth trying, in order: those on PATH, then the usual install places, including
+# fnm and nvm version folders (MODELBOARD_NODE_DIRS replaces the usual places).
+node_candidates() {
+  find_all_exes node
+  if [ -n "${MODELBOARD_NODE_DIRS+x}" ]; then
+    _dirs=$MODELBOARD_NODE_DIRS
+  else
+    _dirs="/opt/homebrew/bin:/usr/local/bin:/usr/bin"
+    for _d in "$HOME"/.local/share/fnm/node-versions/*/installation/bin \
+      "$HOME"/.nvm/versions/node/*/bin "$HOME"/.local/share/nvm/*/bin; do
+      [ -d "$_d" ] && _dirs="$_dirs:$_d"
+    done
+  fi
+  _ifs=$IFS
+  IFS=:
+  set -f
+  for _dir in $_dirs; do
+    [ -f "$_dir/node" ] && [ -x "$_dir/node" ] && printf '%s\n' "$_dir/node"
+  done
+  set +f
+  IFS=$_ifs
 }
 
 missing=
@@ -98,17 +125,31 @@ need() {
   - $*"
 }
 
+# The node to use: the newest of version 24 or later among the candidates. A version manager's
+# shim gives way to the node it runs (process.execPath).
 NODE_BIN=
-if node=$(find_exe node); then
-  # A version manager's shim gives way to the node it runs.
-  NODE_BIN=$("$node" -p 'process.execPath' 2>/dev/null) || NODE_BIN=
-  version=$([ -n "$NODE_BIN" ] && "$NODE_BIN" -p 'process.versions.node' 2>/dev/null) || version=
-  major=${version%%.*}
+found=
+best=
+tab=$(printf '\t')
+for node in $(node_candidates | awk '!seen[$0]++'); do
+  real=$("$node" -p 'process.execPath' 2>/dev/null) || real=
+  version=$([ -n "$real" ] && "$real" -p 'process.versions.node' 2>/dev/null) || version=
   if [ -z "$version" ]; then
-    need "Node.js 24 or later: $node does not run (with a version manager, set a default version)."
-  elif [ "$major" -lt 24 ]; then
-    need "Node.js 24 or later: $node is version $version. Install a newer one from https://nodejs.org or with your version manager."
+    found="$found
+    $node: does not run"
+    continue
   fi
+  case $found in *"$tab$real$tab"*) continue ;; esac
+  found="$found
+    $node: version $version$tab$real$tab"
+  [ "${version%%.*}" -ge 24 ] 2>/dev/null && best="$best$version$tab$real
+"
+done
+if [ -n "$best" ]; then
+  NODE_BIN=$(printf '%s' "$best" | sort -s -t . -k1,1nr -k2,2nr -k3,3nr | head -n 1 | cut -f2)
+elif [ -n "$found" ]; then
+  need "Node.js 24 or later: none of the node commands found is new enough:$(printf '%s' "$found" | sed "s/$tab[^$tab]*$tab\$//")
+    Install a newer one from https://nodejs.org or with your version manager."
 else
   need "Node.js 24 or later: no node command found. Install it from https://nodejs.org or with Homebrew (brew install node)."
 fi
