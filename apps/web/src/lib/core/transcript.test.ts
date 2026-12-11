@@ -288,13 +288,9 @@ describe('board items a turn wrote', () => {
 
 describe('usage formatting', () => {
   it('formats tokens, elapsed time, cost and cache expiry', () => {
-    expect([950, 1234, 250_000, 999_999, 1_200_000].map(formatTokens)).toEqual([
-      '950',
-      '1.2k',
-      '250k',
-      '1M',
-      '1.2M',
-    ]);
+    expect(
+      [950, 1234, 250_000, 999_999, 1_200_000, 999_999_999, 112_810_000_000].map(formatTokens),
+    ).toEqual(['950', '1.2k', '250k', '1M', '1.2M', '1B', '113B']);
     expect([5_000, 10 * 60_000, 3 * 3_600_000].map((ms) => formatElapsed(ms))).toEqual([
       'just now',
       '10 min ago',

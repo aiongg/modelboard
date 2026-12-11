@@ -18,7 +18,10 @@ import type {
   IndexLink,
   IndexSummary,
   IndexUsage,
+  IndexUsageFilters,
+  IndexUsageReport,
 } from '../../domain/transcript-index.ts';
+import { usageReport, type SessionFacts, type UsageReportRow } from './usage-report.ts';
 
 export type IndexErrorKind = 'unavailable' | 'invalid' | 'not_found';
 
@@ -33,6 +36,8 @@ export class IndexQueryError extends Error {
 }
 
 const SCHEMA_VERSION = 2;
+/** Usage reports kept at once: a few ranges per project and account filter. */
+const USAGE_MEMO_MAX = 16;
 export const CONVERSATION_ID = /^[0-9a-f][0-9a-f-]{34}[0-9a-f]$/;
 export const AGENT_ID = /^a[0-9a-f]{6,40}$/;
 // index.py's MUXBOARD_TITLE: a session-manager name like host:session says less than the AI title.
@@ -313,6 +318,7 @@ export class IndexQueries {
   readonly #path: string;
   #db: Database.Database | null = null;
   readonly #memo = new Map<string, { v: unknown; value: unknown }>();
+  readonly #usageMemo = new Map<string, { v: unknown; value: IndexUsageReport }>();
 
   constructor(path: string) {
     this.#path = path;
@@ -748,5 +754,82 @@ export class IndexQueries {
         return { seq: c.seq, ts: c.ts, open: !!c.open, messages: splitMessages(c.text), tools };
       }),
     };
+  }
+
+  /**
+   * Usage of the calls the filters match, memoized per filters until the index changes. The day
+   * range reads usage_daily through its primary key (day first); never `calls`, which holds a
+   * row per API request.
+   */
+  usage(filters: IndexUsageFilters): IndexUsageReport {
+    const v = this.#open().pragma('data_version', { simple: true });
+    const key = JSON.stringify(filters);
+    const hit = this.#usageMemo.get(key);
+    if (hit && hit.v === v) return hit.value;
+    const value = this.#usageReport(filters);
+    if (this.#usageMemo.size >= USAGE_MEMO_MAX) this.#usageMemo.clear();
+    this.#usageMemo.set(key, { v, value });
+    return value;
+  }
+
+  #usageReport({ cwds, accountUuids, since, until }: IndexUsageFilters): IndexUsageReport {
+    const db = this.#open();
+    const acct = "COALESCE(NULLIF(u.account_uuid, ''), m.acct, '')";
+    const where: string[] = [];
+    const params: unknown[] = [];
+    if (since !== null) {
+      where.push('u.day >= ?');
+      params.push(since);
+    }
+    if (until !== null) {
+      where.push('u.day <= ?');
+      params.push(until);
+    }
+    if (cwds) {
+      where.push('m.cwd IN (SELECT value FROM json_each(?))');
+      params.push(JSON.stringify(cwds));
+    }
+    if (accountUuids) {
+      where.push(`${acct} IN (SELECT value FROM json_each(?))`);
+      params.push(JSON.stringify(accountUuids));
+    }
+    const rows = db
+      .prepare<unknown[], UsageReportRow>(
+        `SELECT u.day AS day, u.model AS model, ${acct} AS acct, m.cwd AS cwd,` +
+          ' f.session_id AS sid, f.agent_id IS NOT NULL AS sub,' +
+          " COALESCE(f.agent_type, '') AS atype, sum(u.calls) AS calls, sum(u.input) AS input," +
+          ' sum(u.output) AS output, sum(u.cache_read) AS cache_read,' +
+          ' sum(u.cache_write_5m) AS cache_write_5m, sum(u.cache_write_1h) AS cache_write_1h' +
+          ' FROM usage_daily u JOIN files f ON f.id = u.file_id' +
+          ' LEFT JOIN (SELECT session_id, max(cwd) AS cwd, max(account_uuid) AS acct FROM files' +
+          ' WHERE agent_id IS NULL GROUP BY session_id) m ON m.session_id = f.session_id' +
+          (where.length > 0 ? ` WHERE ${where.join(' AND ')}` : '') +
+          ' GROUP BY 1, 2, 3, 4, 5, 6, 7',
+      )
+      .all(...params);
+    return usageReport(rows, (ids) => this.#sessionFacts(ids));
+  }
+
+  /** Title, turns and span of each session's main conversation (its newest main file). */
+  #sessionFacts(ids: readonly string[]): Map<string, SessionFacts> {
+    const out = new Map<string, SessionFacts>();
+    const valid = ids.filter((i) => CONVERSATION_ID.test(i));
+    if (valid.length === 0) return out;
+    const rows = this.#open()
+      .prepare<[string], FileRow>(
+        'SELECT session_id, agent_id, agent_type, agent_desc, custom_title, ai_title,' +
+          ' first_prompt, first_ts, last_ts, turns FROM files WHERE agent_id IS NULL' +
+          ' AND session_id IN (SELECT value FROM json_each(?)) ORDER BY last_ts',
+      )
+      .all(JSON.stringify(valid));
+    for (const r of rows) {
+      out.set(r.session_id, {
+        title: titleOf(r),
+        turns: r.turns ?? 0,
+        firstTs: r.first_ts,
+        lastTs: r.last_ts,
+      });
+    }
+    return out;
   }
 }

@@ -715,7 +715,7 @@ def write_calls(db, file_id, calls):
 
 # Models priced by prompt size (input + cache read + cache writes of a call):
 # calls over the limit are summed under the model id plus the suffix, which
-# lib/prices.mjs has a row for.
+# packages/core/src/infrastructure/history/prices.ts has a row for.
 TIERS = (("claude-haiku-5-5", 100000, " (>100k)"),)
 
 

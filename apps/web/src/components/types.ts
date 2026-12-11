@@ -362,3 +362,58 @@ export interface HistoryHeaderView {
   /** The transcript file is gone; the index keeps its text. */
   readonly missing: boolean;
 }
+
+/** A row of a usage breakdown. */
+export interface UsageRowView {
+  readonly key: string;
+  readonly name: string;
+  /** A second line: a subagent type's models, a conversation's project and date. */
+  readonly detail: string | null;
+  readonly tokens: string;
+  readonly cost: string;
+  /** Of the largest row in its list, 0 to 1, by the measure shown. */
+  readonly share: number;
+  /** Set when the row opens something, such as a conversation in the reader. */
+  readonly onOpen?: (() => void) | undefined;
+}
+
+/** A list of usage rows under a heading. */
+export interface UsageSectionView {
+  readonly key: string;
+  readonly title: string;
+  /** Names the first column, e.g. `model`. */
+  readonly column: string;
+  /** Beside the title, such as the subagents' total. */
+  readonly summary: string | null;
+  readonly rows: readonly UsageRowView[];
+}
+
+/** A headline number. */
+export interface UsageTileView {
+  readonly label: string;
+  readonly value: string;
+  readonly detail: string;
+}
+
+/** One bar of the usage chart. */
+export interface UsageBarView {
+  readonly key: string;
+  /** The day or week, as the axis and the readout name it. */
+  readonly label: string;
+  /** One value per series, bottom first. */
+  readonly parts: readonly number[];
+  readonly total: number;
+  /** The bar's numbers in words, for the readout and screen readers. */
+  readonly readout: string;
+}
+
+export interface UsageChartView {
+  readonly series: readonly string[];
+  readonly bars: readonly UsageBarView[];
+  /** The top of the scale, formatted. */
+  readonly max: string;
+  /** Its heading, e.g. `API-equiv. per day`. */
+  readonly title: string;
+  /** What it shows, for screen readers: the heading, the stacking and the span. */
+  readonly label: string;
+}

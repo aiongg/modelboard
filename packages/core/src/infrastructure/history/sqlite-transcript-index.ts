@@ -8,6 +8,8 @@ import type {
   IndexFilters,
   IndexHits,
   IndexSummary,
+  IndexUsageFilters,
+  IndexUsageReport,
   TranscriptIndex,
 } from '../../domain/transcript-index.ts';
 import type { IndexMethod, IndexReply, IndexRequest, IndexResult } from './index-protocol.ts';
@@ -134,5 +136,9 @@ export class SqliteTranscriptIndex implements TranscriptIndex {
 
   chunks(id: string, from: number, limit: number): Promise<IndexChunks> {
     return this.#call('chunks', id, from, limit);
+  }
+
+  usage(filters: IndexUsageFilters): Promise<IndexUsageReport> {
+    return this.#call('usage', filters);
   }
 }

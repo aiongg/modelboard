@@ -8,7 +8,8 @@ type Method =
   | 'mainCwds'
   | 'conversations'
   | 'conversation'
-  | 'chunks';
+  | 'chunks'
+  | 'usage';
 
 /** A call of an IndexQueries method, posted to the worker. */
 export type IndexRequest = {

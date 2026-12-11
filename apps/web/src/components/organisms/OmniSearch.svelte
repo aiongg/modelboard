@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChartColumn from '@lucide/svelte/icons/chart-column';
   import HistoryIcon from '@lucide/svelte/icons/history';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import Bot from '@lucide/svelte/icons/bot';
@@ -135,6 +136,8 @@
         return { icon: MessageSquarePlus, kind: 'New chat' };
       case 'history':
         return { icon: HistoryIcon, kind: 'History' };
+      case 'usage':
+        return { icon: ChartColumn, kind: 'Screen' };
       case 'window':
         switch (target.itemKind) {
           case 'agent':
