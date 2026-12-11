@@ -477,6 +477,7 @@
           onRect={(rect: Rect) => {
             board.setRect(item.id, rect);
           }}
+          neighbours={() => [...board.items.values()].filter((other) => other.id !== item.id)}
           onFront={() => {
             board.bringToFront(item.id);
           }}

@@ -1,11 +1,16 @@
 import {
   GRID_SIZE,
+  NEIGHBOUR_SNAP_PX,
   snapToGrid,
+  snapToNeighbours,
   snapUp,
   snapValue as snap,
+  WINDOW_SIDES,
+  type NeighbourSnap,
   type Point,
   type Rect,
   type Size,
+  type WindowSide,
 } from '@modelboard/shared';
 
 /** Which edges a resize handle moves: one side, or a corner. */
@@ -71,3 +76,46 @@ export const snapMovedRect = (rect: Rect, min: Size, grid: number = GRID_SIZE): 
     height: Math.max(snapped.height, minOnGrid(min.height, grid)),
   };
 };
+
+const SIDES = { n: 'top', s: 'bottom', e: 'right', w: 'left' } as const satisfies Record<
+  string,
+  WindowSide
+>;
+const COMPASS = ['n', 's', 'e', 'w'] as const;
+
+/** Where a window lands when released: on the grid, and against nearby windows within reach. */
+export interface Landing {
+  /** Every other window on the board; snapping picks the nearby ones. */
+  readonly neighbours: readonly Rect[];
+  /** Current board zoom: the snap distance is the same on screen at every zoom. */
+  readonly zoom: number;
+}
+
+const snapDistance = (zoom: number): number => NEIGHBOUR_SNAP_PX / zoom;
+
+/** Where a moved window lands, and the guides that show why. */
+export const landMove = (rect: Rect, min: Size, { neighbours, zoom }: Landing): NeighbourSnap =>
+  snapToNeighbours({
+    raw: rect,
+    onGrid: snapMovedRect(rect, min),
+    sides: WINDOW_SIDES,
+    minSize: min,
+    neighbours,
+    distance: snapDistance(zoom),
+  });
+
+/** Where a resized window lands, and the guides that show why; only `edge` snaps to neighbours. */
+export const landResize = (
+  rect: Rect,
+  edge: ResizeEdge,
+  min: Size,
+  { neighbours, zoom }: Landing,
+): NeighbourSnap =>
+  snapToNeighbours({
+    raw: rect,
+    onGrid: snapResizedRect(rect, edge, min),
+    sides: COMPASS.filter((side) => moves(edge, side)).map((side) => SIDES[side]),
+    minSize: min,
+    neighbours,
+    distance: snapDistance(zoom),
+  });

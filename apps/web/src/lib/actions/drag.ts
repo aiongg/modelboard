@@ -6,8 +6,11 @@ export interface DragOptions {
   readonly getZoom: () => number;
   /** `pointer` is where the press began, in client pixels. */
   readonly onStart?: (pointer: Point) => void;
-  /** Movement since the press, in world units; `pointer` is the pointer in client pixels. */
-  readonly onMove: (delta: Point, pointer: Point) => void;
+  /**
+   * Movement since the press, in world units; `pointer` is the pointer in client pixels, and
+   * `event` the move itself, for its modifier keys.
+   */
+  readonly onMove: (delta: Point, pointer: Point, event: PointerEvent) => void;
   /**
    * `moved` is false for a press that never moved past the threshold (a click or tap);
    * `held` is true when the drag began with a long press; `cancelled` when the browser
@@ -130,6 +133,7 @@ export const drag =
       options.onMove(
         { x: dx / state.zoom, y: dy / state.zoom },
         { x: event.clientX, y: event.clientY },
+        event,
       );
     };
 
