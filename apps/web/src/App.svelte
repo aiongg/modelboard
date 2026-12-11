@@ -5,6 +5,7 @@
   import { createHttpAuthGateway } from './lib/api/httpAuthGateway.ts';
   import { createHttpBoardGateway } from './lib/api/httpBoardGateway.ts';
   import { createHttpClient } from './lib/api/httpClient.ts';
+  import { createHttpGithubGateway } from './lib/api/httpGithubGateway.ts';
   import { createHttpSettingsGateway } from './lib/api/httpSettingsGateway.ts';
   import { createHttpWorkspaceGateway } from './lib/api/httpWorkspaceGateway.ts';
   import { INPUT_DEVICE_PREFERENCES } from './lib/core/wheel.ts';
@@ -24,12 +25,14 @@
     setDevicePrefsStore,
     setLayoutStore,
     setRouter,
+    setGithubStore,
     setSettingsStore,
     setViewportStore,
     setWorkspacesStore,
   } from './lib/state/context.ts';
   import { DevicePrefsStore } from './lib/state/devicePrefsStore.svelte.ts';
   import { LayoutStore } from './lib/state/layoutStore.svelte.ts';
+  import { GithubStore } from './lib/state/githubStore.svelte.ts';
   import { SettingsStore } from './lib/state/settingsStore.svelte.ts';
   import { ViewportStore } from './lib/state/viewportStore.svelte.ts';
   import { WorkspacesStore } from './lib/state/workspacesStore.svelte.ts';
@@ -75,6 +78,7 @@
   });
   const workspacesStore = new WorkspacesStore(createHttpWorkspaceGateway(http));
   const settingsStore = new SettingsStore(createHttpSettingsGateway(http));
+  const githubStore = new GithubStore(createHttpGithubGateway(http));
   const viewportStore = new ViewportStore(createLocalViewportStorage());
   const layoutStore = new LayoutStore();
   const devicePrefsStore = new DevicePrefsStore(
@@ -96,6 +100,7 @@
   setAgentsStore(agentsStore);
   setWorkspacesStore(workspacesStore);
   setSettingsStore(settingsStore);
+  setGithubStore(githubStore);
   setViewportStore(viewportStore);
   setLayoutStore(layoutStore);
   setDevicePrefsStore(devicePrefsStore);

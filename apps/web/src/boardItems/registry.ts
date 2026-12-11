@@ -4,6 +4,7 @@ import { ITEM_KIND_SPECS, type BoardItem, type ItemKind } from '@modelboard/shar
 import type { Component } from 'svelte';
 import type { ToolDefinition } from '../components/types.ts';
 import AgentView from './AgentView.svelte';
+import GithubView from './GithubView.svelte';
 import NoteView from './NoteView.svelte';
 import type { ItemKindEntry, ItemViewProps } from './types.ts';
 
@@ -16,6 +17,12 @@ export const BOARD_ITEM_KINDS: { readonly [K in ItemKind]: ItemKindEntry<K> } = 
     view: AgentView,
     ...ITEM_KIND_SPECS.agent,
     tool: { id: 'agent', label: 'Agent', icon: Bot, shortcut: 'A', variant: 'primary' },
+  },
+  github: {
+    view: GithubView,
+    ...ITEM_KIND_SPECS.github,
+    // Agents create these; there is no button.
+    tool: null,
   },
   note: {
     view: NoteView,
