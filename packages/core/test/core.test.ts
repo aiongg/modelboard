@@ -290,9 +290,11 @@ describe('use cases', () => {
       text: 'Hello',
     });
     expect(updated).toMatchObject({ seq: 2, text: 'Hello' });
-    const after = await useCases.agents.listEntries(agent.id, 1);
-    expect(after.map((e) => [e.seq, e.kind])).toEqual([[2, 'assistant_text']]);
-    await expect(useCases.agents.listEntries(newAgentId(), 0)).rejects.toThrow('not found');
+    const stored = await deps.repos.legacyEntries.listByAgent(agent.id);
+    expect(stored.map((e) => [e.seq, e.kind])).toEqual([
+      [1, 'user_message'],
+      [2, 'assistant_text'],
+    ]);
 
     const permission = {
       ...base,

@@ -1,4 +1,5 @@
 import type {
+  AgentEntry,
   AgentId,
   HostEvent,
   InternalMessageInput,
@@ -32,6 +33,8 @@ export interface AgentHostClient {
   reloadConfig(agentId: AgentId): Promise<void>;
   /** The agent's window was closed. */
   stop(agentId: AgentId): Promise<void>;
+  /** The agent's transcript entries with seq above `after`, one page. */
+  listEntries(agentId: AgentId, after: number): Promise<AgentEntry[]>;
   listModels(): Promise<ModelOption[]>;
   health(): Promise<boolean>;
   /** Host events, across reconnects of the underlying stream. Returns an unsubscribe function. */

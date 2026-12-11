@@ -8,7 +8,8 @@ import type {
 } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
 import { formatCost, formatElapsed, formatTokens, isCacheExpired } from './usage.ts';
-import { groupTranscript, type TranscriptGroup } from './transcript.ts';
+import { PROVISIONAL_SEQ_MIN } from '@modelboard/shared';
+import { groupTranscript, rekeyEntries, resyncCursor, type TranscriptGroup } from './transcript.ts';
 
 const agentId = '00000000-0000-4000-8000-000000000001' as AgentId;
 const createdAt = '2026-01-01T00:00:00.000Z' as Timestamp;
@@ -197,5 +198,44 @@ describe('usage formatting', () => {
     expect(isCacheExpired(createdAt, at + 59 * 60_000)).toBe(false);
     expect(isCacheExpired(createdAt, at + 61 * 60_000)).toBe(true);
     expect(isCacheExpired(null, at)).toBe(false);
+  });
+});
+
+const at = (e: AgentEntry, n: number): AgentEntry => ({ ...e, seq: n });
+
+describe('resyncCursor', () => {
+  it('is the last seq when nothing is open or provisional', () => {
+    expect(resyncCursor([at(user('c1'), 4), at(text('c2'), 7)])).toBe(7);
+    expect(resyncCursor([])).toBe(0);
+  });
+
+  it('is just before the first open or provisional entry', () => {
+    const open = at(tool('c3', 'Bash', { result: null }), 5);
+    const provisional = at(text('c4'), PROVISIONAL_SEQ_MIN + 1);
+    expect(resyncCursor([at(user('c5'), 4), open, at(text('c6'), 6)])).toBe(4);
+    expect(resyncCursor([at(user('c7'), 4), at(text('c8'), 6), provisional])).toBe(
+      PROVISIONAL_SEQ_MIN,
+    );
+  });
+});
+
+describe('rekeyEntries', () => {
+  it('moves entries to their final seq, re-sorts and ignores unknown ids', () => {
+    const a = at(user('r1'), 3);
+    const b = at(text('r2'), PROVISIONAL_SEQ_MIN);
+    const c = at(text('r3'), PROVISIONAL_SEQ_MIN + 1);
+    const result = rekeyEntries(
+      [a, b, c],
+      [
+        { id: 'r3', seq: 2 },
+        { id: 'r2', seq: 9 },
+        { id: 'nope', seq: 1 },
+      ],
+    );
+    expect(result.map((e) => [e.id, e.seq])).toEqual([
+      ['r3', 2],
+      ['r1', 3],
+      ['r2', 9],
+    ]);
   });
 });

@@ -112,7 +112,12 @@ const setup = async () => {
         repos,
         bus,
         systemClock,
-        new AgentSessionFiles(repos, systemClock, join(dir, '.claude'), logger),
+        new AgentSessionFiles(
+          repos,
+          systemClock,
+          () => Promise.resolve([join(dir, '.claude')]),
+          logger,
+        ),
       ),
       bus,
       spawnAgents: useCasesFor(bus).spawnAgents,

@@ -28,7 +28,7 @@ import type { PermissionBroker } from './permission-broker.ts';
 import { anchorAtEnd } from './session-files.ts';
 import type { CurrentSession, MarkAnchor, SessionFiles } from './session-files.ts';
 import { mergeTranscript, toTranscriptMark } from './transcript-merge.ts';
-import { ensureTranscript, transcriptPath } from './transcripts.ts';
+import { accountConfigDirs, ensureTranscript, transcriptPath } from './transcripts.ts';
 import type { TurnSlotSource } from './turn-slots.ts';
 
 /** How long an interrupted turn may take to wind down before its session is closed. */
@@ -512,7 +512,7 @@ export class SessionManager {
         resume,
         workspace.path,
         targetDir,
-        await this.#configDirs(),
+        await accountConfigDirs(accounts, defaultConfigDir, this.#d.logger),
         sessions.find((s) => s.claudeSessionId === resume)?.configDir ?? null,
       );
       if (found) {
@@ -586,19 +586,6 @@ export class SessionManager {
   #permissionAnchor(ask: PermissionAsk): Partial<MarkAnchor> | undefined {
     if (ask.toolUseId === null || ask.subagentId !== null) return undefined;
     return { afterEntryId: ask.toolUseId as EntryId };
-  }
-
-  /** Every Claude config directory a transcript may be in. */
-  async #configDirs(): Promise<string[]> {
-    const { accounts, defaultConfigDir, logger } = this.#d;
-    try {
-      const list = await accounts.list();
-      const dirs = await Promise.all(list.map((a) => accounts.configDir(a.name)));
-      return [defaultConfigDir, ...dirs];
-    } catch (err) {
-      logger.warn({ err }, 'listing accounts failed');
-      return [defaultConfigDir];
-    }
   }
 
   #onOutput(

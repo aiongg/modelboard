@@ -78,8 +78,6 @@ export interface AgentRepository {
 }
 
 export interface AgentEntryRepository {
-  /** Entries with seq > afterSeq, oldest first, at most `limit`. */
-  listAfter(agentId: AgentId, afterSeq: number, limit: number): Promise<AgentEntry[]>;
   /** The agent's last `limit` entries (of the given kinds, when set), oldest first. */
   listRecent(
     agentId: AgentId,

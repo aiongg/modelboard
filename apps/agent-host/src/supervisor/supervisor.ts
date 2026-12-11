@@ -2,8 +2,14 @@ import { chmodSync, mkdirSync, readdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { NotFoundError } from '@modelboard/core';
 import type { BoardOperations, Repositories, SpawnAgents } from '@modelboard/core';
-import { AgentId, WORKER_PROTOCOL_VERSION, workerPaths } from '@modelboard/shared';
+import {
+  AgentId,
+  WORKER_PROTOCOL_VERSION,
+  WorkerLiveResponse,
+  workerPaths,
+} from '@modelboard/shared';
 import type {
+  AgentEntry,
   InternalMessageInput,
   PermissionRequestId,
   WorkerHello,
@@ -26,6 +32,10 @@ import type { WorkerReply } from './worker-client.ts';
 const SOCKET_FILE = /^([0-9a-f-]{36})\.sock$/;
 /** Pause before checking whether a worker whose stream ended is still there. */
 const LOST_CHECK_MS = 300;
+/** A transcript read waits this long for a worker's live tail, then goes without it. */
+const LIVE_TAIL_TIMEOUT_MS = 2_000;
+/** The first protocol version whose workers keep a live tail. */
+const LIVE_TAIL_PROTOCOL = 2;
 
 export interface SupervisorDeps {
   launcher: WorkerLauncher;
@@ -161,6 +171,33 @@ export class WorkerSupervisor implements LinkCommands {
     } catch (err) {
       if (err instanceof NotFoundError || err instanceof WorkerGoneError) return false;
       throw err;
+    }
+  }
+
+  /**
+   * The entries the agent's worker published that may not be in its session file yet; null when
+   * the agent has no worker. A worker that cannot answer counts as having an empty tail.
+   */
+  async liveTail(agentId: AgentId): Promise<AgentEntry[] | null> {
+    const link = this.#links.get(agentId);
+    if (!link) return null;
+    if (link.hello.protocolVersion < LIVE_TAIL_PROTOCOL) return [];
+    try {
+      const reply = await workerRequest(
+        link.socketPath,
+        'GET',
+        workerPaths.live(),
+        undefined,
+        LIVE_TAIL_TIMEOUT_MS,
+      );
+      if (reply.status === 404) return [];
+      if (reply.status !== 200) throw this.#replyError(link, workerPaths.live(), reply);
+      return WorkerLiveResponse.parse(reply.body).entries;
+    } catch (err) {
+      if (!(err instanceof WorkerGoneError)) {
+        this.#d.logger.warn({ err, agentId }, 'reading the worker live tail failed');
+      }
+      return [];
     }
   }
 

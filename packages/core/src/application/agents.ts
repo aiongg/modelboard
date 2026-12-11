@@ -1,14 +1,8 @@
-import {
-  DEFAULT_AGENT_TITLE,
-  ENTRIES_PAGE_MAX,
-  ITEM_KIND_SPECS,
-  titleMatches,
-} from '@modelboard/shared';
+import { DEFAULT_AGENT_TITLE, ITEM_KIND_SPECS, titleMatches } from '@modelboard/shared';
 import type {
   Account,
   AccountName,
   Agent,
-  AgentEntry,
   AgentId,
   BoardItem,
   ClosedChat,
@@ -210,16 +204,6 @@ export const makeAgentUseCases = ({
       events.publish(result.workspaceId, { type: 'board.item_upserted', item: result.item });
     }
     return { item: result.item, created: result.created };
-  },
-
-  /** Transcript entries after `afterSeq`, oldest first, one page at a time. */
-  listEntries: async (id: AgentId, afterSeq: number): Promise<AgentEntry[]> => {
-    const [agent, entries] = await Promise.all([
-      repos.agents.findById(id),
-      repos.entries.listAfter(id, afterSeq, ENTRIES_PAGE_MAX),
-    ]);
-    if (!agent) throw new NotFoundError('agent', id);
-    return entries;
   },
 });
 

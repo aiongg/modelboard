@@ -5,9 +5,16 @@
  */
 export class GatewayError extends Error {
   readonly retryable: boolean;
+  /** The server's error code, when it sent one. */
+  readonly code: string | null;
 
-  constructor(message: string, retryable: boolean, options?: ErrorOptions) {
+  constructor(
+    message: string,
+    retryable: boolean,
+    options?: ErrorOptions & { code?: string | undefined },
+  ) {
     super(message, options);
+    this.code = options?.code ?? null;
     this.name = 'GatewayError';
     this.retryable = retryable;
   }

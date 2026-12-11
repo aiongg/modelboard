@@ -83,7 +83,7 @@ export interface TranscriptSources {
  */
 export const toTranscriptMark = (mark: AgentMark): TranscriptMark => ({
   entry: {
-    ...(mark.kind === 'user_message' && { text: '' }),
+    ...(mark.kind === 'user_message' && { text: '', source: 'user' }),
     ...mark.data,
     id: mark.id,
     agentId: mark.agentId,

@@ -33,6 +33,7 @@ import { AgentRecords } from '../sessions/agent-records.ts';
 import { PermissionBroker } from '../sessions/permission-broker.ts';
 import { AgentSessionFiles } from '../sessions/session-files.ts';
 import { SessionManager } from '../sessions/session-manager.ts';
+import { accountConfigDirs } from '../sessions/transcripts.ts';
 import { forwardedHostTools, MODELBOARD_PROMPT_NOTE } from '../tools/index.ts';
 import { HostChannel } from './host-channel.ts';
 
@@ -80,7 +81,12 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
     logger,
     ...(deps.slotAnswerMs !== undefined && { slotAnswerMs: deps.slotAnswerMs }),
   });
-  const files = new AgentSessionFiles(deps.repos, deps.clock, deps.defaultConfigDir, logger);
+  const files = new AgentSessionFiles(
+    deps.repos,
+    deps.clock,
+    () => accountConfigDirs(deps.accounts, deps.defaultConfigDir, logger),
+    logger,
+  );
   const records = new AgentRecords(deps.repos, channel, deps.clock, files);
   const manager = new SessionManager({
     runtime: deps.runtime,

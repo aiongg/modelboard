@@ -2,7 +2,7 @@ import type { Clock, Repositories } from '@modelboard/core';
 import type { AgentId, EntryId } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import { SessionFileIndex } from '../runtime/session-file.ts';
-import { transcriptPath } from './transcripts.ts';
+import { findSessionFile } from './transcripts.ts';
 
 /** Where a mark sits: its session (null before the agent has one) and the item it follows. */
 export interface MarkAnchor {
@@ -26,38 +26,42 @@ export const anchorAtEnd = (session: CurrentSession): MarkAnchor => ({
   afterEntryId: session.index?.lastEntryId ?? null,
 });
 
-/** Finds an agent's latest session file where its recorded config dir keeps it. */
+/** Finds the newest copy of an agent's latest session file. */
 export class AgentSessionFiles implements SessionFiles {
   readonly #repos: Repositories;
   readonly #clock: Clock;
-  readonly #defaultConfigDir: string;
+  readonly #configDirs: () => Promise<string[]>;
   readonly #logger: Pick<Logger, 'warn'>;
 
+  /** `configDirs`: every Claude config directory a session file may be in. */
   constructor(
     repos: Repositories,
     clock: Clock,
-    defaultConfigDir: string,
+    configDirs: () => Promise<string[]>,
     logger: Pick<Logger, 'warn'>,
   ) {
     this.#repos = repos;
     this.#clock = clock;
-    this.#defaultConfigDir = defaultConfigDir;
+    this.#configDirs = configDirs;
     this.#logger = logger;
   }
 
   async current(agentId: AgentId): Promise<CurrentSession> {
     const agent = await this.#repos.agents.findById(agentId);
     if (!agent?.claudeSessionId) return { ordinal: null, index: null };
-    const [workspace, session] = await Promise.all([
+    const [workspace, session, dirs] = await Promise.all([
       this.#repos.workspaces.findById(agent.workspaceId),
       this.#repos.sessions.upsert(agentId, agent.claudeSessionId, this.#clock.now()),
+      this.#configDirs(),
     ]);
     if (!workspace) return { ordinal: session.ordinal, index: null };
-    const path = transcriptPath(
-      session.configDir ?? this.#defaultConfigDir,
-      workspace.path,
+    const path = await findSessionFile(
       session.claudeSessionId,
+      workspace.path,
+      session.configDir,
+      dirs,
     );
+    if (path === null) return { ordinal: session.ordinal, index: null };
     const index = new SessionFileIndex(path, this.#logger);
     try {
       await index.update();

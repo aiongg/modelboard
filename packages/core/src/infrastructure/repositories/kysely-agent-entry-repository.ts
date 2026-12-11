@@ -18,18 +18,6 @@ export const toEntity = (row: Selectable<AgentEntriesTable>): AgentEntry =>
 export class KyselyAgentEntryRepository implements AgentEntryRepository {
   constructor(private readonly db: Kysely<Database>) {}
 
-  async listAfter(agentId: AgentId, afterSeq: number, limit: number): Promise<AgentEntry[]> {
-    const rows = await this.db
-      .selectFrom('agent_entries')
-      .selectAll()
-      .where('agent_id', '=', agentId)
-      .where('seq', '>', afterSeq)
-      .orderBy('seq')
-      .limit(limit)
-      .execute();
-    return rows.map(toEntity);
-  }
-
   async listRecent(
     agentId: AgentId,
     limit: number,

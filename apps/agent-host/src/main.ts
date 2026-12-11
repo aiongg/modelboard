@@ -17,8 +17,11 @@ import { createLinkServer, listenOnSocket } from './link/server.ts';
 import { createLogger } from './logger.ts';
 import { ClaudeAgentSdkRuntime } from './runtime/claude-agent-sdk-runtime.ts';
 import { AgentRecords } from './sessions/agent-records.ts';
+import { pruneLegacyEntries } from './sessions/legacy-entries.ts';
 import { ModelCatalog } from './sessions/model-catalog.ts';
 import { AgentSessionFiles } from './sessions/session-files.ts';
+import { TranscriptService } from './sessions/transcript-service.ts';
+import { accountConfigDirs } from './sessions/transcripts.ts';
 import { InProcessWorkerLauncher, SystemdWorkerLauncher } from './supervisor/launcher.ts';
 import { ProcMeminfoProbe, SlotScheduler } from './supervisor/slot-scheduler.ts';
 import { WorkerSupervisor } from './supervisor/supervisor.ts';
@@ -83,6 +86,8 @@ const main = async (): Promise<void> => {
           }),
         )
       : null;
+  const configDirs = (): Promise<string[]> =>
+    accountConfigDirs(accounts, config.defaultClaudeConfigDir, logger);
   const supervisor = new WorkerSupervisor({
     launcher:
       inProcess ??
@@ -98,7 +103,7 @@ const main = async (): Promise<void> => {
       repos,
       bus,
       systemClock,
-      new AgentSessionFiles(repos, systemClock, config.defaultClaudeConfigDir, logger),
+      new AgentSessionFiles(repos, systemClock, configDirs, logger),
     ),
     bus,
     spawnAgents: useCases.spawnAgents,
@@ -117,9 +122,17 @@ const main = async (): Promise<void> => {
   if (adopted > 0) logger.info({ adopted }, 'adopted running agent workers');
   if (recovered > 0) logger.info({ recovered }, 'reset agents interrupted by the last stop');
 
+  const transcripts = new TranscriptService({
+    repos,
+    configDirs,
+    liveTail: (agentId) => supervisor.liveTail(agentId),
+    logger,
+  });
+
   const link = createLinkServer({
     commands: supervisor,
     models: () => models.list(),
+    entries: (agentId, after) => transcripts.listEntries(agentId, after),
     bus,
     logger,
   });
@@ -133,6 +146,16 @@ const main = async (): Promise<void> => {
       claude: config.claudeBin,
     },
     'agent host listening',
+  );
+
+  // Reads merge archived rows correctly while this runs, so it need not hold up the link.
+  void pruneLegacyEntries({ repos, transcripts, logger }).then(
+    (pruned) => {
+      if (pruned.agents > 0) logger.info(pruned, 'pruned archived transcript rows');
+    },
+    (err: unknown) => {
+      logger.error({ err }, 'pruning archived transcript rows failed');
+    },
   );
 
   let shuttingDown = false;

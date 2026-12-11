@@ -45,7 +45,7 @@ import { recoverAgents } from '../src/sessions/recovery.ts';
 import { AgentSessionFiles } from '../src/sessions/session-files.ts';
 import { SessionManager } from '../src/sessions/session-manager.ts';
 import { mergeTranscript, toTranscriptMark } from '../src/sessions/transcript-merge.ts';
-import { transcriptPath } from '../src/sessions/transcripts.ts';
+import { accountConfigDirs, transcriptPath } from '../src/sessions/transcripts.ts';
 import { TurnSlots } from '../src/sessions/turn-slots.ts';
 import { FakeRuntime } from './fakes.ts';
 import type { FakeSession } from './fakes.ts';
@@ -95,7 +95,12 @@ const setup = async (maxRunning = 6) => {
   const runtime = new FakeRuntime();
   const logger = pino({ level: 'silent' });
   const defaultConfigDir = join(home, '.claude');
-  const files = new AgentSessionFiles(repos, systemClock, defaultConfigDir, logger);
+  const files = new AgentSessionFiles(
+    repos,
+    systemClock,
+    () => accountConfigDirs(accounts, defaultConfigDir, logger),
+    logger,
+  );
   const records = new AgentRecords(repos, bus, systemClock, files);
   const manager = new SessionManager({
     runtime,
@@ -152,7 +157,7 @@ const setup = async (maxRunning = 6) => {
     });
   };
   /** Chat rows stored the old way; nothing writes them any more. */
-  const storedContent = (id: AgentId) => repos.entries.listAfter(id, 0, 500);
+  const storedContent = (id: AgentId) => repos.legacyEntries.listByAgent(id);
   const sessionFile = (sessionId: string, dir = defaultConfigDir) =>
     transcriptPath(dir, join(home, 'proj'), sessionId);
   const send = (id: AgentId, text: string, messageId = newMessageId()) =>

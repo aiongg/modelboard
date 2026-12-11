@@ -6,6 +6,7 @@ import type {
   Timestamp,
   ToolResult,
 } from '@modelboard/shared';
+import { isProvisionalSeq } from '@modelboard/shared';
 import { summariseTools } from './toolSummary.ts';
 
 type EntryOf<K extends AgentEntry['kind']> = Extract<AgentEntry, { kind: K }>;
@@ -281,4 +282,22 @@ export const mergeEntries = (
   const byId = new Map(list.map((e) => [e.id, e]));
   for (const entry of incoming) byId.set(entry.id, entry);
   return [...byId.values()].sort((a, b) => a.seq - b.seq);
+};
+
+/**
+ * The `after` cursor for a resync: just before the first entry that may still change in place
+ * (open) or has a provisional seq; the last seq when there is none.
+ */
+export const resyncCursor = (list: readonly AgentEntry[]): number => {
+  const first = list.find((e) => isOpenEntry(e) || isProvisionalSeq(e.seq));
+  return first ? first.seq - 1 : (list.at(-1)?.seq ?? 0);
+};
+
+/** `list` with the listed entries moved to their final seq, in `seq` order; unknown ids are ignored. */
+export const rekeyEntries = (
+  list: readonly AgentEntry[],
+  seqs: readonly { id: string; seq: number }[],
+): AgentEntry[] => {
+  const byId = new Map(seqs.map((s) => [s.id, s.seq]));
+  return list.map((e) => ({ ...e, seq: byId.get(e.id) ?? e.seq })).sort((a, b) => a.seq - b.seq);
 };
