@@ -6,3 +6,7 @@ export const isEditableTarget = (target: EventTarget | null): boolean =>
 
 export const hasCommandModifier = (event: KeyboardEvent): boolean =>
   event.ctrlKey || event.metaKey || event.altKey;
+
+/** A dialog, popover or menu is open, so board keys are not meant for the board. */
+export const isOverlayOpen = (): boolean =>
+  document.querySelector('dialog[open], [role="dialog"], [role="menu"]') !== null;

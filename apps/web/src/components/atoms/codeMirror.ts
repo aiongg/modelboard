@@ -32,7 +32,8 @@ import {
   type DecorationSet,
 } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
-import type { FileLanguage } from '@modelboard/shared';
+import type { FileLanguage, FileSelection } from '@modelboard/shared';
+import { selectedLines } from '../../lib/core/fileSelection.ts';
 import { SCROLL_REGION_ATTR } from '../../lib/actions/panZoom.ts';
 
 const legacy = (parser: StreamParser<unknown>): Extension => StreamLanguage.define(parser);
@@ -103,6 +104,10 @@ const theme = EditorView.theme({
   '.cm-lineNumbers .cm-gutterElement': { padding: '0 var(--space-2) 0 var(--space-3)' },
   '.cm-foldGutter .cm-gutterElement': { padding: '0 var(--space-1)', cursor: 'pointer' },
   '.cm-target-line': { backgroundColor: 'var(--color-accent-soft)' },
+  '.cm-picked-line': {
+    backgroundColor: 'var(--color-accent-soft)',
+    boxShadow: 'inset 3px 0 0 var(--color-accent)',
+  },
   '&.cm-focused': { outline: 'none' },
   '.cm-selectionBackground, &.cm-focused .cm-selectionBackground, ::selection': {
     backgroundColor: 'var(--color-accent-soft) !important',
@@ -184,7 +189,44 @@ const targetLine = StateField.define<DecorationSet>({
   provide: (field) => EditorView.decorations.from(field),
 });
 
+const setPickedLines = StateEffect.define<FileSelection | null>();
+
+/** The lines picked for an agent, kept on their lines as the text around them changes. */
+const pickedLines = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(lines, tr) {
+    let next = lines.map(tr.changes);
+    for (const effect of tr.effects) {
+      if (!effect.is(setPickedLines)) continue;
+      const picked = effect.value;
+      const doc = tr.state.doc;
+      next =
+        picked === null || picked.from > doc.lines
+          ? Decoration.none
+          : Decoration.set(
+              Array.from({ length: Math.min(picked.to, doc.lines) - picked.from + 1 }, (_, i) =>
+                Decoration.line({ class: 'cm-picked-line' }).range(doc.line(picked.from + i).from),
+              ),
+            );
+    }
+    return next;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
+/** What the viewer reports about the user's picks. */
+export interface CodeViewerEvents {
+  /** The text selection changed by the user: the whole lines it covers, null for a caret. */
+  onSelect(selection: FileSelection | null): void;
+  /** A line number was pressed or tapped. */
+  onPickLine(line: number, extend: boolean): void;
+}
+
 export interface CodeViewer {
+  /** Shows the picked lines as highlighted; null clears them. */
+  showSelection(selection: FileSelection | null): void;
+  /** Drops the text selection without reporting it. */
+  collapseSelection(): void;
   /** Shows new text, keeping the scroll position. */
   setText(text: string): void;
   setLanguage(language: FileLanguage | null): void;
@@ -210,7 +252,11 @@ const changedRange = (before: string, after: string) => {
 };
 
 /** A read-only code view in `parent`: line numbers, folding, search, no wrapping; plain text until `setLanguage`. */
-export const createCodeViewer = (parent: HTMLElement, text: string): CodeViewer => {
+export const createCodeViewer = (
+  parent: HTMLElement,
+  text: string,
+  events: CodeViewerEvents,
+): CodeViewer => {
   const languageSlot = new Compartment();
   let languageRequest = 0;
   const view = new EditorView({
@@ -221,7 +267,30 @@ export const createCodeViewer = (parent: HTMLElement, text: string): CodeViewer 
         EditorState.readOnly.of(true),
         // Focusable for selection, keyboard and search, without a phone's on-screen keyboard.
         EditorView.contentAttributes.of({ inputmode: 'none', 'aria-label': 'File content' }),
-        lineNumbers(),
+        lineNumbers({
+          domEventHandlers: {
+            mousedown: (view, line, event) => {
+              events.onPickLine(
+                view.state.doc.lineAt(line.from).number,
+                (event as MouseEvent).shiftKey,
+              );
+              return true;
+            },
+          },
+        }),
+        EditorView.updateListener.of((update) => {
+          if (!update.selectionSet || update.docChanged) return;
+          if (!update.transactions.some((tr) => tr.isUserEvent('select'))) return;
+          const { from, to } = update.state.selection.main;
+          if (from === to) {
+            events.onSelect(null);
+            return;
+          }
+          const doc = update.state.doc;
+          const first = doc.lineAt(from);
+          const last = doc.lineAt(to);
+          events.onSelect(selectedLines(first.number, last.number, to - last.from));
+        }),
         codeFolding(),
         foldGutter(),
         highlightSpecialChars(),
@@ -232,6 +301,7 @@ export const createCodeViewer = (parent: HTMLElement, text: string): CodeViewer 
         syntaxHighlighting(highlight),
         theme,
         targetLine,
+        pickedLines,
         languageSlot.of([]),
       ],
     }),
@@ -252,6 +322,13 @@ export const createCodeViewer = (parent: HTMLElement, text: string): CodeViewer 
   };
 
   return {
+    showSelection(selection) {
+      view.dispatch({ effects: setPickedLines.of(selection) });
+    },
+    collapseSelection() {
+      const { head } = view.state.selection.main;
+      view.dispatch({ selection: { anchor: head } });
+    },
     setText(next) {
       const current = view.state.doc.toString();
       if (current === next) return;

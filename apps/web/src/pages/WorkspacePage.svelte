@@ -1,15 +1,16 @@
 <script lang="ts">
   import Trash from '@lucide/svelte/icons/trash-2';
   import X from '@lucide/svelte/icons/x';
-  import type {
-    AgentId,
-    BoardItem,
-    ItemId,
-    ItemKind,
-    Point,
-    Rect,
-    Size,
-    WorkspaceId,
+  import {
+    centredRect,
+    type AgentId,
+    type BoardItem,
+    type ItemId,
+    type ItemKind,
+    type Point,
+    type Rect,
+    type Size,
+    type WorkspaceId,
   } from '@modelboard/shared';
   import { flushSync, untrack } from 'svelte';
   import { BOARD_ITEM_KINDS, BOARD_TOOLS, itemView } from '../boardItems/registry.ts';
@@ -32,9 +33,8 @@
     type DropCandidate,
     type DwellState,
   } from '../lib/core/attachDrop.ts';
-  import { hasCommandModifier, isEditableTarget } from '../lib/actions/keyboard.ts';
+  import { hasCommandModifier, isEditableTarget, isOverlayOpen } from '../lib/actions/keyboard.ts';
   import { MAX_ZOOM, MIN_ZOOM, screenToWorld, type Viewport } from '../lib/core/viewport.ts';
-  import { centredRect } from '../lib/core/windowGeometry.ts';
   import { routePath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
@@ -237,6 +237,9 @@
     onFileNavigate: (id, path) => {
       board.navigateFile(id, path);
     },
+    onFileSelect: (id, selection) => {
+      board.setFileSelection(id, selection);
+    },
     onDelete: (id) => {
       board.deleteItem(id);
     },
@@ -302,7 +305,8 @@
 
   const toolActions: Record<ItemKind, () => void> = {
     agent: () => {
-      createAgent(camera.worldCentre);
+      const size = BOARD_ITEM_KINDS.agent.defaultSize;
+      board.createAgent(board.freeRectNear(camera.worldCentre, size), settings.settings);
     },
     note: createNote,
     // No tool: agents open these.
@@ -315,27 +319,37 @@
 
   const UNDO_MS = 8000;
   const FIT_PADDING = 48;
-  /** Where the windows were before the last tidy; shown as an Undo chip for a few seconds. */
-  let undoPositions = $state<Map<ItemId, Point> | null>(null);
+  /** The last Tidy or Reflow and where the windows were before it; an Undo chip for a few seconds. */
+  let undo = $state<{ message: string; previous: Map<ItemId, Rect> } | null>(null);
   let undoTimer: ReturnType<typeof setTimeout> | undefined;
 
   function dismissUndo() {
     clearTimeout(undoTimer);
-    undoPositions = null;
+    undo = null;
   }
 
-  function tidy() {
-    const result = board.tidy();
-    if (!result) return;
-    camera.fitTo(result.bounds, FIT_PADDING);
+  function offerUndo(message: string, previous: Map<ItemId, Rect>) {
     clearTimeout(undoTimer);
-    undoPositions = result.previous;
+    undo = { message, previous };
     undoTimer = setTimeout(dismissUndo, UNDO_MS);
   }
 
-  function undoTidy() {
-    if (!undoPositions) return;
-    board.movePositions(undoPositions);
+  function tidy() {
+    const previous = board.tidy();
+    if (previous) offerUndo('Windows tidied', previous);
+  }
+
+  function reflow() {
+    const { width, height } = camera.size;
+    const result = board.reflow(width > 0 && height > 0 ? width / height : 1);
+    if (!result) return;
+    camera.fitTo(result.bounds, FIT_PADDING);
+    offerUndo('Windows arranged by agent', result.previous);
+  }
+
+  function undoArrange() {
+    if (!undo) return;
+    board.restoreRects(undo.previous);
     dismissUndo();
   }
 
@@ -356,18 +370,42 @@
     if (id) showFileWindow(id);
   }
 
+  /**
+   * Escape cancels a window drag, or else returns from a zoom to a window. This listens last, so
+   * whatever else took the key has marked it.
+   */
+  function onEscapeKey(event: KeyboardEvent) {
+    if (movingId !== null) {
+      event.preventDefault();
+      dragCancelled = true;
+      stepDrop();
+      return;
+    }
+    if (layout.compact || event.defaultPrevented || event.repeat || event.isComposing) return;
+    // A text input or an open dialog uses Escape itself, without marking it.
+    if (event.target instanceof HTMLInputElement || document.querySelector('dialog[open]')) return;
+    if (camera.returnFromZoom()) event.preventDefault();
+  }
+
   function onWindowKeydown(event: KeyboardEvent) {
     if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'p') {
       event.preventDefault();
       quickOpen = true;
       return;
     }
-    if (event.key === 'Escape' && movingId !== null) {
-      dragCancelled = true;
-      stepDrop();
+    if (event.key === 'Escape') {
+      onEscapeKey(event);
       return;
     }
     if (event.repeat || isEditableTarget(event.target) || hasCommandModifier(event)) return;
+    // By key position: Shift+2 types a different character on each layout.
+    if (event.shiftKey && event.code === 'Digit2') {
+      const item = activeId === null ? undefined : board.items.get(activeId);
+      if (layout.compact || !item || isOverlayOpen()) return;
+      event.preventDefault();
+      camera.zoomToRect(item);
+      return;
+    }
     const key = event.key.toLowerCase();
     const tool = BOARD_TOOLS.find((t) => t.shortcut.toLowerCase() === key);
     if (!tool) return;
@@ -445,6 +483,9 @@
           onActivate={() => {
             activeId = item.id;
           }}
+          onZoomTo={() => {
+            camera.zoomToRect(item);
+          }}
           onCommit={() => {
             board.commit(item.id);
           }}
@@ -469,6 +510,7 @@
         toolActions[id]();
       }}
       onTidy={tidy}
+      onReflow={reflow}
       onSearch={() => {
         quickOpen = true;
       }}
@@ -494,10 +536,10 @@
   {/snippet}
 
   {#snippet toast()}
-    {#if undoPositions}
+    {#if undo}
       <Panel role="status">
-        <span class="notice-text">Windows arranged</span>
-        <Button onclick={undoTidy}>Undo</Button>
+        <span class="notice-text">{undo.message}</span>
+        <Button onclick={undoArrange}>Undo</Button>
       </Panel>
     {/if}
   {/snippet}

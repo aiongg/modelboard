@@ -45,7 +45,7 @@
 
 <header class="header {variant} {activity}" bind:clientWidth={width} {@attach attach}>
   {@render leading?.()}
-  <span class="title" data-drag-ignore={variant === 'preview' ? undefined : ''}>
+  <span class="title">
     {#if variant === 'preview'}
       <span class="static-title">{agent.title}</span>
     {:else}

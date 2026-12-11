@@ -10,6 +10,7 @@ import {
   NOTE_TEXT_MAX,
   NoteColor,
   noteFirstLine,
+  selectionRange,
 } from '@modelboard/shared';
 import type {
   Agent,
@@ -33,7 +34,7 @@ import { z } from 'zod';
 import { clampSize } from '../domain/board-item.ts';
 import { InvalidInputError } from '../domain/errors.ts';
 import type { FileSystem, GithubSource, Repositories } from '../domain/ports.ts';
-import { readFileForAgent } from './files.ts';
+import { readFileForAgent, readSelectionForAgent } from './files.ts';
 
 /** What the board looks like, loaded once per listing so summaries need no query each. */
 export interface BoardView {
@@ -318,6 +319,11 @@ const FileUpdateInput = z.strictObject({
 
 const fileLabel = (item: FileItem): string => item.data.path || '(workspace folder)';
 
+const fileText = (item: FileItem, ctx: KindReadContext): Promise<string> =>
+  item.data.selection
+    ? readSelectionForAgent(ctx.fs, ctx.workspacePath, item.data.path, item.data.selection)
+    : readFileForAgent(ctx.fs, ctx.workspacePath, item.data.path);
+
 const file: KindHandler<FileItem, typeof FileCreateInput> = {
   kind: 'file',
   description: 'a file window showing the user a file, screenshot or folder of the workspace',
@@ -325,13 +331,23 @@ const file: KindHandler<FileItem, typeof FileCreateInput> = {
     const line = item.data.line == null ? '' : `:${String(item.data.line)}`;
     return clip(`${fileLabel(item)}${line}`, SUMMARY_MAX);
   },
-  title: (item) => clip(fileName(item.data.path) || 'Workspace folder', SUMMARY_MAX),
+  title: (item) => {
+    const range = item.data.selection ? `:${selectionRange(item.data.selection)}` : '';
+    return clip(`${fileName(item.data.path) || 'Workspace folder'}${range}`, SUMMARY_MAX);
+  },
   readDetails: {},
-  read: async (item, _detail, ctx) => ({
-    ...item.data,
-    content: await readFileForAgent(ctx.fs, ctx.workspacePath, item.data.path),
-  }),
-  attachmentText: (item, ctx) => readFileForAgent(ctx.fs, ctx.workspacePath, item.data.path),
+  read: async (item, _detail, ctx) => {
+    const { selection, ...data } = item.data;
+    const content = await fileText(item, ctx);
+    return selection
+      ? {
+          selection: `Lines ${selectionRange(selection)} are selected; the user wants you to look at them.`,
+          ...data,
+          content,
+        }
+      : { ...data, content };
+  },
+  attachmentText: (item, ctx) => fileText(item, ctx),
   create: {
     input: FileCreateInput,
     defaultSize: ITEM_KIND_SPECS.file.defaultSize,

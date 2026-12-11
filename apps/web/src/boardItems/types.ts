@@ -1,4 +1,4 @@
-import type { AgentId, BoardItem, ItemId, ItemKind, Size } from '@modelboard/shared';
+import type { AgentId, BoardItem, FileSelection, ItemId, ItemKind, Size } from '@modelboard/shared';
 import type { Component } from 'svelte';
 import type { GithubView } from '../lib/state/githubStore.svelte.ts';
 import type {
@@ -32,6 +32,8 @@ export interface BoardItemContext {
   readonly workspaceName: string;
   /** Shows another file or folder in a file window. */
   readonly onFileNavigate: (id: ItemId, path: string) => void;
+  /** Sets or clears the lines picked in a file window. */
+  readonly onFileSelect: (id: ItemId, selection: FileSelection | null) => void;
   readonly onDelete: (id: ItemId) => void;
   /** What GitHub last said about these issues and PRs. */
   readonly github: (repo: string, items: readonly number[]) => GithubView;

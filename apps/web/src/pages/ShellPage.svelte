@@ -3,6 +3,7 @@
   import Menu from '@lucide/svelte/icons/menu';
   import Settings from '@lucide/svelte/icons/settings';
   import {
+    centredRect,
     chatActivityAt,
     ITEM_KIND_SPECS,
     titleMatches,
@@ -21,7 +22,6 @@
   import type { ChatView, WorkspaceView } from '../components/types.ts';
   import { baseName, byRecent, filterByPath, tabAfterClose } from '../lib/core/tabs.ts';
   import { formatElapsed } from '../lib/core/usage.ts';
-  import { centredRect } from '../lib/core/windowGeometry.ts';
   import {
     agentPath,
     parseRoute,

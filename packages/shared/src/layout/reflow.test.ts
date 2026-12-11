@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentId, BoardItem, ItemId, Timestamp } from '@modelboard/shared';
-import { TIDY_MAX_ROW_WIDTH, tidyLayout } from './tidy.ts';
+import { boundsOf, rectsOverlap } from './grid.ts';
+import type { BoardItem } from '../board-item.ts';
+import type { AgentId, ItemId } from '../ids.ts';
+import type { Timestamp } from '../timestamps.ts';
+import { REFLOW_MAX_ROW_WIDTH, reflowLayout } from './reflow.ts';
 
 const G = 24;
 const base = (id: string, at: number, x = 100, y = 100, width = 240, height = 120) => ({
@@ -28,14 +31,14 @@ const note = (id: string, at: number, source?: string, x?: number, y?: number) =
   }) as BoardItem;
 const parents: Record<string, string> = { child: 'root', grand: 'child' };
 const parentOf = (a: AgentId) => (parents[a] ?? null) as AgentId | null;
-const layout = (items: BoardItem[]) => tidyLayout(items, parentOf, G);
+const layout = (items: BoardItem[], aspect = 16 / 9) => reflowLayout(items, parentOf, aspect);
 const at = (m: Map<ItemId, { x: number; y: number }>, id: string) => {
   const p = m.get(id as ItemId);
   if (!p) throw new Error(`no position for ${id}`);
   return p;
 };
 
-describe('tidyLayout', () => {
+describe('reflowLayout', () => {
   it('puts parent, children by creation, then linked notes in one row', () => {
     const items = [
       note('n1', 5, 'child'),
@@ -52,12 +55,32 @@ describe('tidyLayout', () => {
     expect((xs[1] ?? 0) - (xs[0] ?? 0)).toBe(264);
   });
 
-  it('stacks families by earliest creation with one cell between rows', () => {
-    const m = layout([agent('b', 9), note('solo', 2), agent('a', 5), note('n', 6, 'a')]);
-    expect(at(m, 'solo').y).toBe(96);
-    expect(at(m, 'w-a').y).toBe(96 + 144);
-    expect(at(m, 'n').y).toBe(at(m, 'w-a').y);
-    expect(at(m, 'w-b').y).toBe(96 + 288);
+  it('packs family blocks side by side by earliest creation, wrapping to the screen shape', () => {
+    const items = [
+      agent('b', 9),
+      note('solo', 2),
+      agent('a', 5),
+      note('n', 6, 'a'),
+      ...Array.from({ length: 8 }, (_, i) => note(`x${String(i)}`, 20 + i)),
+    ];
+    const wide = layout(items, 16 / 9);
+    expect(at(wide, 'solo')).toEqual({ x: 96, y: 96 });
+    expect(at(wide, 'w-a')).toEqual({ x: 96 + 264, y: 96 });
+    expect(at(wide, 'n')).toEqual({ x: 96 + 528, y: 96 });
+    const b = at(wide, 'w-b');
+    expect(b.y > 96 || b.x > 96 + 528).toBe(true);
+    const shape = (m: Map<ItemId, { x: number; y: number }>) => {
+      const box = boundsOf(items.map((i) => ({ ...i, ...m.get(i.id) })));
+      return box ? box.width / box.height : 0;
+    };
+    const tall = layout(items, 9 / 16);
+    expect(shape(wide)).toBeGreaterThan(1);
+    expect(shape(tall)).toBeLessThan(1);
+    for (const m of [wide, tall]) {
+      const rects = items.map((i) => ({ ...i, ...at(m, i.id) }));
+      for (const [k, a] of rects.entries())
+        for (const b of rects.slice(k + 1)) expect(rectsOverlap(a, b)).toBe(false);
+    }
   });
 
   it('keeps the bounding box top left and snaps to the grid', () => {
@@ -67,7 +90,6 @@ describe('tidyLayout', () => {
       expect(p.x % G).toBe(0);
       expect(p.y % G).toBe(0);
     }
-    expect(at(m, 'n')).toEqual({ x: 312, y: 216 + 168 });
   });
 
   it('wraps long rows below within the family block and never overlaps', () => {
@@ -79,7 +101,7 @@ describe('tidyLayout', () => {
     const ys = new Set([...m.values()].map((p) => p.y));
     expect(ys.size).toBeGreaterThan(1);
     for (const p of m.values())
-      expect(p.x + 240).toBeLessThanOrEqual((100 / G) * G + TIDY_MAX_ROW_WIDTH + 24);
+      expect(p.x + 240).toBeLessThanOrEqual((100 / G) * G + REFLOW_MAX_ROW_WIDTH + 24);
     const boxes = items.map((i) => ({ ...at(m, i.id), w: i.width, h: i.height }));
     for (const a of boxes)
       for (const b of boxes)

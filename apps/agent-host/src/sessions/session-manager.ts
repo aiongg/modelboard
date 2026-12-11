@@ -669,6 +669,12 @@ export class SessionManager {
     const fail = (err: unknown): void => {
       logger.error({ err, agentId }, 'recording session output failed');
     };
+    // The session also works on its own (a finished background task is answered unprompted).
+    // The idle timer counts from when it last did anything, not from the last turn sent.
+    if (state.live?.marker === marker && state.phase === 'idle') {
+      if (output.type === 'entry' || output.type === 'delta') this.#clearIdle(state);
+      else if (output.type === 'turn_end') this.#armIdle(agentId, state);
+    }
     switch (output.type) {
       case 'session':
         if (marker.sessionId === output.sessionId) return;
