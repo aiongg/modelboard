@@ -358,6 +358,89 @@ export const HistoryAccountsResponse = z.object({
 });
 export type HistoryAccountsResponse = z.infer<typeof HistoryAccountsResponse>;
 
+/**
+ * GET /api/history/usage: tokens and API-equivalent dollars from the index's per-day usage.
+ * `since` and `until` are local days of the machine asked, both inclusive; either may be left
+ * out. `account` counts the calls each account made.
+ */
+export const HistoryUsageQuery = z
+  .object({
+    project: HistoryProjectKey.optional(),
+    account: AccountName.optional(),
+    since: HistoryDay.optional(),
+    until: HistoryDay.optional(),
+  })
+  .refine((q) => q.since === undefined || q.until === undefined || q.since <= q.until, {
+    error: 'since must not be after until',
+  });
+export type HistoryUsageQuery = z.infer<typeof HistoryUsageQuery>;
+export type HistoryUsageParams = z.input<typeof HistoryUsageQuery>;
+
+/**
+ * Usage with its price: `cost` is US dollars at the API's list prices (what the same tokens
+ * would cost there; subscriptions are not billed this way). Tokens of a model with no listed
+ * price count in `unpricedTokens` and add nothing to `cost`.
+ */
+export const HistoryUsageCost = HistoryUsage.extend({
+  cost: z.number(),
+  unpricedTokens: z.number(),
+});
+export type HistoryUsageCost = z.infer<typeof HistoryUsageCost>;
+
+/** Dollars by token kind; cache writes of both lifetimes together. */
+export const HistoryCostByKind = z.object({
+  input: z.number(),
+  output: z.number(),
+  cacheRead: z.number(),
+  cacheWrite: z.number(),
+});
+export type HistoryCostByKind = z.infer<typeof HistoryCostByKind>;
+
+export const HistoryUsageDay = z.object({
+  day: HistoryDay,
+  usage: HistoryUsageCost,
+  costByKind: HistoryCostByKind,
+  /** By model family (opus, sonnet, haiku…, else the model id). */
+  families: z.record(z.string(), z.object({ tokens: z.number(), cost: z.number() })),
+});
+export type HistoryUsageDay = z.infer<typeof HistoryUsageDay>;
+
+const ModelUsage = z.object({ model: z.string(), usage: HistoryUsageCost });
+
+export const HistoryUsageResponse = z.object({
+  indexedAt: Timestamp.nullable(),
+  /** The date of the price table. */
+  pricesAsOf: HistoryDay,
+  totals: HistoryUsageCost,
+  /** The part subagents used. */
+  subagents: HistoryUsageCost,
+  /** Days with calls, oldest first. */
+  days: z.array(HistoryUsageDay),
+  /** Most tokens first, in every list. `unknown` for a model or type not recorded. */
+  models: z.array(ModelUsage),
+  /** By account name here; `unknown` for one this machine doesn't have. */
+  accounts: z.array(z.object({ name: z.string(), usage: HistoryUsageCost })),
+  /** By project of the main conversation; null when its folder is not recorded. */
+  projects: z.array(z.object({ project: HistoryProject.nullable(), usage: HistoryUsageCost })),
+  /** Subagents by type, each with its models. */
+  agentTypes: z.array(
+    z.object({ type: z.string(), usage: HistoryUsageCost, models: z.array(ModelUsage) }),
+  ),
+  /** The costliest conversations (their subagents included), most dollars first. */
+  conversations: z.array(
+    z.object({
+      id: z.string(),
+      title: z.string(),
+      project: HistoryProject.nullable(),
+      start: Timestamp.nullable(),
+      end: Timestamp.nullable(),
+      turns: z.number(),
+      usage: HistoryUsageCost,
+    }),
+  ),
+});
+export type HistoryUsageResponse = z.infer<typeof HistoryUsageResponse>;
+
 /** `path?k=v&…` for the defined values. */
 export const withQuery = <Q extends { [K in keyof Q]?: string | number | undefined }>(
   path: string,

@@ -18,6 +18,9 @@ import type {
   HistorySearchResponse,
   HistorySimilarQuery,
   HistorySimilarResponse,
+  HistoryUsageCost,
+  HistoryUsageQuery,
+  HistoryUsageResponse,
   Timestamp,
 } from '@modelboard/shared';
 import { SemanticUnavailableError, UnavailableError } from '../domain/errors.ts';
@@ -71,6 +74,22 @@ const ts = (value: string | null | undefined): Timestamp | null => {
   const t = Date.parse(value);
   return Number.isNaN(t) ? null : toTimestamp(new Date(t));
 };
+
+/** Two usages added up; `a` missing counts as none. */
+const addCost = (a: HistoryUsageCost | undefined, b: HistoryUsageCost): HistoryUsageCost =>
+  a === undefined
+    ? { ...b }
+    : {
+        calls: a.calls + b.calls,
+        input: a.input + b.input,
+        output: a.output + b.output,
+        cacheRead: a.cacheRead + b.cacheRead,
+        cacheWrite5m: a.cacheWrite5m + b.cacheWrite5m,
+        cacheWrite1h: a.cacheWrite1h + b.cacheWrite1h,
+        tokens: a.tokens + b.tokens,
+        cost: a.cost + b.cost,
+        unpricedTokens: a.unpricedTokens + b.unpricedTokens,
+      };
 
 export const makeHistoryUseCases = (deps: HistoryDeps) => {
   const { index, semantic, projects, accounts, accountUuids, homeDir } = deps;
@@ -321,6 +340,58 @@ export const makeHistoryUseCases = (deps: HistoryDeps) => {
           a.name.localeCompare(b.name),
       );
       return { indexedAt, projects: list };
+    },
+
+    usage: async (q: HistoryUsageQuery): Promise<HistoryUsageResponse> => {
+      const [indexedAt, map] = await Promise.all([index.indexedAt(), accountMap()]);
+      const r = await index.usage({
+        cwds: q.project === undefined ? null : await cwdsOfProject(q.project),
+        accountUuids: q.account === undefined ? null : (map.byName.get(q.account) ?? []),
+        since: q.since ?? null,
+        until: q.until ?? null,
+      });
+      const cwds = [...new Set([...r.cwds, ...r.conversations].map((c) => c.cwd))];
+      const projectOfCwd = new Map(
+        await Promise.all(cwds.map(async (cwd) => [cwd, (await projectRef(cwd)).project] as const)),
+      );
+      const accountRows = new Map<string, HistoryUsageCost>();
+      for (const a of r.accounts) {
+        const name = map.byUuid.get(a.uuid) ?? 'unknown';
+        accountRows.set(name, addCost(accountRows.get(name), a.usage));
+      }
+      // Worktrees and folders of one project fold into one row.
+      const projectRows = new Map<
+        string,
+        { project: HistoryProject | null; usage: HistoryUsageCost }
+      >();
+      for (const c of r.cwds) {
+        const project = projectOfCwd.get(c.cwd) ?? null;
+        const key = project?.key ?? '';
+        const row = projectRows.get(key);
+        projectRows.set(key, { project, usage: addCost(row?.usage, c.usage) });
+      }
+      const byTokens = (a: { usage: HistoryUsageCost }, b: { usage: HistoryUsageCost }) =>
+        b.usage.tokens - a.usage.tokens;
+      return {
+        indexedAt: ts(indexedAt),
+        pricesAsOf: r.pricesAsOf,
+        totals: r.totals,
+        subagents: r.subagents,
+        days: r.days,
+        models: r.models,
+        accounts: [...accountRows].map(([name, usage]) => ({ name, usage })).sort(byTokens),
+        projects: [...projectRows.values()].sort(byTokens),
+        agentTypes: r.agentTypes,
+        conversations: r.conversations.map((c) => ({
+          id: c.sessionId,
+          title: c.title,
+          project: projectOfCwd.get(c.cwd) ?? null,
+          start: ts(c.firstTs),
+          end: ts(c.lastTs),
+          turns: c.turns,
+          usage: c.usage,
+        })),
+      };
     },
 
     accounts: async (): Promise<HistoryAccountsResponse> => {

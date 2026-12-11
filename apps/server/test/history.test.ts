@@ -25,6 +25,9 @@ describe('history api', () => {
       },
     });
     await request(t.app).get(apiPaths.historyProjects()).expect(503);
+    await request(t.app)
+      .get(apiPaths.historyUsage({ since: '2026-11-01' }))
+      .expect(503);
   });
 
   it('rejects malformed ids and queries', async () => {
@@ -34,5 +37,6 @@ describe('history api', () => {
       .expect(400);
     await request(t.app).get('/api/history/search?q=walrus&mode=fuzzy').expect(400);
     await request(t.app).get('/api/history/search?q=walrus&since=yesterday').expect(400);
+    await request(t.app).get('/api/history/usage?since=2026-11-02&until=2026-11-01').expect(400);
   });
 });
