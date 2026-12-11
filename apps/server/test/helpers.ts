@@ -30,6 +30,7 @@ export interface TestApp {
 
 export const buildTestApp = async (
   authMode: 'disabled' | 'password' = 'disabled',
+  staticDir?: string,
 ): Promise<TestApp> => {
   const home = mkdtempSync(join(tmpdir(), 'modelboard-api-'));
   const authFile = join(home, '.config', 'modelboard', 'auth.json');
@@ -53,6 +54,7 @@ export const buildTestApp = async (
     meta: { homeDir: fs.homeDir, version: 'test' },
     auth: { mode: authMode, authFile: new AuthFile(authFile) },
     logger: pino({ level: 'silent' }),
+    staticDir,
   });
   return {
     app,

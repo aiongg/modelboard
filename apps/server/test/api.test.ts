@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { get } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
@@ -181,4 +183,16 @@ describe('api', () => {
       await guarded.close();
     }
   });
+});
+
+it('serves the app on deep links when it is installed under a dot folder', async () => {
+  const dir = join(t.home, '.local', 'web');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'index.html'), '<title>app</title>');
+  const served = await buildTestApp('disabled', dir);
+
+  const res = await request(served.app).get('/w/abc/a/def').expect(200);
+
+  expect(res.text).toBe('<title>app</title>');
+  await served.close();
 });

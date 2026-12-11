@@ -5,7 +5,6 @@ import compression from 'compression';
 import type { Express } from 'express';
 import express from 'express';
 import helmet from 'helmet';
-import { join } from 'node:path';
 import type { Logger } from 'pino';
 import { pinoHttp } from 'pino-http';
 import type { AgentHostClient } from '../agent-host/client.ts';
@@ -72,7 +71,8 @@ export const createApp = ({
         next();
         return;
       }
-      res.sendFile(join(staticDir, 'index.html'), (err) => {
+      // `root` matters: `send` 404s a full path with a dot folder in it (releases are under ~/.local).
+      res.sendFile('index.html', { root: staticDir }, (err) => {
         if (err) next(err);
       });
     });
