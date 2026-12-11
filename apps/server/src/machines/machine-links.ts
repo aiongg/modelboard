@@ -1,0 +1,191 @@
+import type { IncomingMessage } from 'node:http';
+import type { ClientHttp2Session, ClientHttp2Stream, OutgoingHttpHeaders } from 'node:http2';
+import { connect } from 'node:http2';
+import type { Duplex } from 'node:stream';
+import type { Logger } from 'pino';
+import { createWebSocketStream, WebSocket, WebSocketServer } from 'ws';
+import type { PairedMachine } from './registry.ts';
+import type { MachineRegistry } from './registry.ts';
+import {
+  CONNECTION_WINDOW_BYTES,
+  HEARTBEAT_MS,
+  LINK_PATH,
+  LinkClose,
+  MAX_MESSAGE_BYTES,
+  readBearer,
+  RELEASE_HEADER,
+  RELEASE_TIME_HEADER,
+  STREAM_WINDOW_BYTES,
+} from './link-protocol.ts';
+import type { HubRelease } from './link-protocol.ts';
+
+interface Link {
+  ws: WebSocket;
+  session: ClientHttp2Session;
+  release: string | undefined;
+}
+
+export interface MachineLinksOptions {
+  registry: MachineRegistry;
+  /** This instance's release, sent to each machine as it connects. */
+  release: HubRelease;
+  logger: Logger;
+  heartbeatMs?: number;
+}
+
+const refuse = (socket: Duplex, status: number, reason: string): void => {
+  socket.end(`HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+};
+
+/**
+ * The hub's side of its machines' links. Machines dial in to `/api/link` with their credential;
+ * the hub then sends requests to a machine as HTTP/2 streams over that link.
+ */
+export class MachineLinks {
+  readonly registry: MachineRegistry;
+  #links = new Map<string, Link>();
+  #wss: WebSocketServer;
+  #heartbeat: NodeJS.Timeout;
+  /** Links that answered since the last ping. */
+  #alive = new WeakSet<WebSocket>();
+  #logger: Logger;
+
+  constructor({ registry, release, logger, heartbeatMs = HEARTBEAT_MS }: MachineLinksOptions) {
+    this.registry = registry;
+    this.#logger = logger;
+    this.#wss = new WebSocketServer({
+      noServer: true,
+      perMessageDeflate: false,
+      maxPayload: MAX_MESSAGE_BYTES,
+    });
+    this.#wss.on('headers', (headers) => {
+      headers.push(`${RELEASE_HEADER}: ${release.id}`);
+      if (release.time !== null) headers.push(`${RELEASE_TIME_HEADER}: ${release.time}`);
+    });
+    this.#heartbeat = setInterval(() => {
+      for (const { ws } of this.#links.values()) {
+        if (!this.#alive.has(ws)) {
+          ws.terminate();
+          continue;
+        }
+        this.#alive.delete(ws);
+        if (ws.readyState === WebSocket.OPEN) ws.ping();
+      }
+    }, heartbeatMs);
+    this.#heartbeat.unref();
+  }
+
+  /**
+   * For the http server's `upgrade` event. Only `/api/link` with a paired machine's credential
+   * becomes a link; anything else is refused.
+   */
+  handleUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer): void => {
+    socket.on('error', () => undefined);
+    const path = (req.url ?? '').split('?')[0];
+    if (path !== LINK_PATH || (req.headers.upgrade ?? '').toLowerCase() !== 'websocket') {
+      refuse(socket, 404, 'Not Found');
+      return;
+    }
+    const credential = readBearer(req.headers.authorization);
+    if (credential === null) {
+      refuse(socket, 401, 'Unauthorized');
+      return;
+    }
+    this.registry
+      .findByCredential(credential)
+      .then((machine) => {
+        if (!machine) {
+          refuse(socket, 401, 'Unauthorized');
+          return;
+        }
+        const release = req.headers[RELEASE_HEADER]?.slice(0, 100);
+        this.#wss.handleUpgrade(req, socket, head, (ws) => {
+          this.#attach(machine, ws, typeof release === 'string' ? release : undefined);
+        });
+      })
+      .catch((err: unknown) => {
+        this.#logger.error({ err }, 'machine link upgrade failed');
+        refuse(socket, 500, 'Internal Server Error');
+      });
+  };
+
+  #attach(machine: PairedMachine, ws: WebSocket, release: string | undefined): void {
+    const { id } = machine;
+    this.#links.get(id)?.ws.close(LinkClose.replaced, 'replaced');
+    const duplex = createWebSocketStream(ws);
+    duplex.on('error', () => undefined);
+    const session = connect('http://machine.link', {
+      createConnection: () => duplex,
+      settings: { initialWindowSize: STREAM_WINDOW_BYTES, enablePush: false },
+    });
+    session.on('error', (err) => {
+      this.#logger.warn({ machine: id, err: err.message }, 'machine link failed');
+    });
+    session.on('connect', () => {
+      session.setLocalWindowSize(CONNECTION_WINDOW_BYTES);
+    });
+    const link: Link = { ws, session, release };
+    this.#links.set(id, link);
+    this.#alive.add(ws);
+    ws.on('pong', () => {
+      this.#alive.add(ws);
+    });
+    ws.on('ping', () => {
+      this.#alive.add(ws);
+    });
+    ws.on('close', (code) => {
+      if (this.#links.get(id) === link) this.#links.delete(id);
+      session.destroy();
+      this.#logger.info({ machine: id, code }, 'machine link closed');
+      if (code === LinkClose.disconnected) {
+        this.registry.remove(id).catch((err: unknown) => {
+          this.#logger.error({ err, machine: id }, 'forgetting a disconnected machine failed');
+        });
+      }
+    });
+    // The registry may have dropped the machine while the handshake ran.
+    this.registry
+      .get(id)
+      .then((current) => {
+        if (!current) ws.close(LinkClose.removed, 'removed');
+      })
+      .catch(() => undefined);
+    this.#logger.info({ machine: id, release }, 'machine link up');
+  }
+
+  isOnline(id: string): boolean {
+    return this.#links.has(id);
+  }
+
+  release(id: string): string | undefined {
+    return this.#links.get(id)?.release;
+  }
+
+  /**
+   * A request stream to the machine, or null while its link is down. Throws for headers
+   * HTTP/2 refuses.
+   */
+  request(id: string, headers: OutgoingHttpHeaders): ClientHttp2Stream | null {
+    const link = this.#links.get(id);
+    if (!link || link.session.closed || link.session.destroyed) return null;
+    return link.session.request(headers);
+  }
+
+  /** Forgets the machine and tells it so over its link, if that is up. */
+  async remove(id: string): Promise<boolean> {
+    const removed = await this.registry.remove(id);
+    const link = this.#links.get(id);
+    if (link) {
+      this.#links.delete(id);
+      link.ws.close(LinkClose.removed, 'removed');
+    }
+    return removed;
+  }
+
+  close(): void {
+    clearInterval(this.#heartbeat);
+    for (const { ws } of this.#links.values()) ws.terminate();
+    this.#links.clear();
+    this.#wss.close();
+  }
+}
