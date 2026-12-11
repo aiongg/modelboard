@@ -3,7 +3,7 @@ import { formatCountdown, installCommand } from './pairing.ts';
 
 it('builds the install command from the board address and the code', () => {
   expect(installCommand('https://board.example/', 'ABCD-EFGH')).toBe(
-    'curl -fsSL https://board.example/install.sh | sh -s -- ABCD-EFGH',
+    'curl -fsSL https://board.example/api/link/install.sh | sh -s -- ABCD-EFGH',
   );
 });
 
