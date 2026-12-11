@@ -64,6 +64,8 @@ export interface AgentChatData {
   readonly entries: readonly AgentEntry[];
   /** Text streaming into an entry that is not stored yet. */
   readonly delta: LiveDelta | null;
+  /** Composer text not sent yet. */
+  readonly draft: string;
   /** Messages sent from this device that the server has not echoed yet. */
   readonly outbox: readonly OutgoingMessage[];
   /** The transcript has been fetched. */
@@ -81,6 +83,7 @@ export interface AgentChatActions {
   /** The chat is on screen: fetch its transcript if needed. */
   readonly onLoad: () => void;
   readonly onConfigure: (patch: Partial<AgentConfigFields>) => void;
+  readonly onDraft: (text: string) => void;
   readonly onSend: (text: string) => void;
   readonly onRetry: (messageId: MessageId) => void;
   readonly onStop: () => void;

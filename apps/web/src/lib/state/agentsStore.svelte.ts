@@ -9,6 +9,7 @@ import {
   type MessageId,
   type PermissionRequestId,
   type WorkspaceId,
+  type Timestamp,
 } from '@modelboard/shared';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { nowTimestamp } from '../core/clock.ts';
@@ -20,9 +21,26 @@ import {
   type OutgoingMessage,
 } from '../core/transcript.ts';
 import type { AgentGateway } from '../ports/agentGateway.ts';
+import type { KeyedStorage } from '../ports/keyedStorage.ts';
 import { errorMessage } from '../ports/errors.ts';
 
 export type { LiveDelta } from '../core/transcript.ts';
+
+/** A message as kept on the device until the server has it. */
+export interface StoredMessage {
+  readonly agentId: AgentId;
+  readonly id: MessageId;
+  readonly text: string;
+  readonly createdAt: Timestamp;
+  readonly failed: boolean;
+}
+
+export interface AgentsStorage {
+  /** Composer text by agent id. */
+  readonly drafts: KeyedStorage<string>;
+  /** Unsent messages by message id. */
+  readonly outbox: KeyedStorage<StoredMessage>;
+}
 
 /**
  * Agents of every loaded workspace, their transcript entries, live partial text, and the
@@ -34,6 +52,8 @@ export class AgentsStore {
   /** Transcript entries per agent, in `seq` order. */
   readonly entries = new SvelteMap<AgentId, AgentEntry[]>();
   readonly deltas = new SvelteMap<AgentId, LiveDelta>();
+  /** Composer text not sent yet, kept across reloads. */
+  readonly drafts = new SvelteMap<AgentId, string>();
   /** Messages sent from this device, until their `user_message` entry arrives. */
   readonly outbox = new SvelteMap<AgentId, OutgoingMessage[]>();
   /** Last failed command per agent, shown in its chat until dismissed. */
@@ -42,19 +62,47 @@ export class AgentsStore {
   readonly loaded = new SvelteSet<AgentId>();
 
   readonly #gateway: AgentGateway;
+  readonly #storage: AgentsStorage;
   readonly #optimistic = new SvelteSet<AgentId>();
   readonly #createdHere = new SvelteSet<AgentId>();
   readonly #loading = new SvelteMap<AgentId, Promise<void>>();
   /** A stream dropped mid-entry: its remaining chunks would show a fragment, so skip them. */
   readonly #brokenDeltas = new SvelteMap<AgentId, EntryId>();
 
-  constructor(gateway: AgentGateway) {
+  constructor(gateway: AgentGateway, storage: AgentsStorage) {
     this.#gateway = gateway;
+    this.#storage = storage;
+    for (const [agentId, text] of storage.drafts.loadAll()) {
+      this.drafts.set(agentId as AgentId, text);
+    }
+    const stored = storage.outbox.loadAll().map(([, message]) => message);
+    for (const { agentId, failed, ...message } of stored.sort((a, b) =>
+      a.createdAt < b.createdAt ? -1 : 1,
+    )) {
+      const state = failed ? 'failed' : 'sending';
+      this.outbox.set(agentId, [...(this.outbox.get(agentId) ?? []), { ...message, state }]);
+    }
   }
 
-  /** Some message exists only on this device (sending or failed). */
-  get hasUnsent(): boolean {
-    return [...this.outbox.values()].some((list) => list.some((m) => m.state !== 'sent'));
+  /** Sends the messages a previous page left in flight, in order. Needs a signed-in session. */
+  async resume(): Promise<void> {
+    await Promise.all(
+      [...this.outbox].map(async ([agentId, messages]) => {
+        for (const message of messages) {
+          if (message.state === 'sending') await this.#deliver(agentId, message);
+        }
+      }),
+    );
+  }
+
+  setDraft(agentId: AgentId, text: string): void {
+    if (text === '') {
+      this.drafts.delete(agentId);
+      this.#storage.drafts.remove(agentId);
+    } else {
+      this.drafts.set(agentId, text);
+      this.#storage.drafts.save(agentId, text);
+    }
   }
 
   get(id: AgentId): Agent | undefined {
@@ -155,6 +203,7 @@ export class AgentsStore {
       state: 'sending',
     };
     this.outbox.set(agentId, [...(this.outbox.get(agentId) ?? []), message]);
+    this.#store(agentId, message);
     void this.#deliver(agentId, message);
   }
 
@@ -207,10 +256,17 @@ export class AgentsStore {
     try {
       await this.#gateway.sendMessage(agentId, { messageId: message.id, text: message.text });
       this.#setOutgoing(agentId, message.id, 'sent');
+      this.#storage.outbox.remove(message.id);
     } catch (error) {
       this.#setOutgoing(agentId, message.id, 'failed');
+      this.#store(agentId, { ...message, state: 'failed' });
       this.errors.set(agentId, `Couldn't send the message: ${errorMessage(error)}`);
     }
+  }
+
+  #store(agentId: AgentId, { id, text, createdAt, state }: OutgoingMessage): void {
+    const failed = state === 'failed';
+    this.#storage.outbox.save(id, { agentId, id, text, createdAt, failed });
   }
 
   #setOutgoing(agentId: AgentId, id: MessageId, state: OutgoingMessage['state']): void {
@@ -255,6 +311,7 @@ export class AgentsStore {
     const echoed: string[] = incoming.filter((e) => e.kind === 'user_message').map((e) => e.id);
     const outbox = this.outbox.get(agentId);
     if (outbox?.some((m) => echoed.includes(m.id))) {
+      for (const id of echoed) this.#storage.outbox.remove(id);
       const rest = outbox.filter((m) => !echoed.includes(m.id));
       if (rest.length > 0) this.outbox.set(agentId, rest);
       else this.outbox.delete(agentId);

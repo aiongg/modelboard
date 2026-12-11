@@ -59,7 +59,7 @@ const buildOf = (page: Document): string =>
  * `AppUpdate` over the real page. Create it at startup, before lazy chunks add their own tags.
  * It checks whenever the page is shown again; call `check` on reconnects too.
  */
-export const watchAppUpdate = (hasPendingWork: () => boolean): AppUpdate => {
+export const watchAppUpdate = (): AppUpdate => {
   const update = new AppUpdate({
     loaded: buildOf(document),
     served: async () => {
@@ -68,8 +68,7 @@ export const watchAppUpdate = (hasPendingWork: () => boolean): AppUpdate => {
       return buildOf(new DOMParser().parseFromString(await response.text(), 'text/html'));
     },
     busy: () =>
-      hasPendingWork() ||
-      document.querySelector('[data-unsent], dialog[open]') !== null ||
+      document.querySelector('dialog[open]') !== null ||
       // A focused field means typing; a hidden page has nobody to interrupt.
       (document.visibilityState === 'visible' &&
         document.activeElement?.matches('input, textarea, [contenteditable]') === true),

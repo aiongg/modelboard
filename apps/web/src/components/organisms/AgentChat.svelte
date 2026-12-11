@@ -84,7 +84,14 @@
         <IconButton icon={X} label="Dismiss" size="sm" onclick={actions.onDismissError} />
       </div>
     {/if}
-    <Composer running={busy} {compact} onSend={actions.onSend} onStop={actions.onStop} />
+    <Composer
+      running={busy}
+      {compact}
+      draft={chat.draft}
+      onDraft={actions.onDraft}
+      onSend={actions.onSend}
+      onStop={actions.onStop}
+    />
   </div>
 </div>
 

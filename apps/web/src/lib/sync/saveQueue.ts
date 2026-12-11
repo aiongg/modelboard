@@ -9,6 +9,7 @@ import type {
 } from '@modelboard/shared';
 import { definedFields } from '../core/objects.ts';
 import type { BoardGateway } from '../ports/boardGateway.ts';
+import type { KeyedStorage } from '../ports/keyedStorage.ts';
 import { errorMessage, isRetryable } from '../ports/errors.ts';
 
 /**
@@ -52,6 +53,8 @@ export interface SaveQueueOptions {
   readonly baseRetryMs?: number;
   readonly maxRetryMs?: number;
   readonly onPermanentFailure?: (op: SaveOp, error: unknown) => void;
+  /** Keeps unfinished ops (by item id) across reloads; the constructor sends what it holds. */
+  readonly journal?: KeyedStorage<SaveOp[]>;
 }
 
 export interface EnqueueOptions {
@@ -129,6 +132,7 @@ export class SaveQueue {
   readonly #baseRetryMs: number;
   readonly #maxRetryMs: number;
   readonly #onPermanentFailure: ((op: SaveOp, error: unknown) => void) | undefined;
+  readonly #journal: KeyedStorage<SaveOp[]> | undefined;
   readonly #lanes = new Map<string, Lane>();
   readonly #listeners = new Set<(status: SyncStatus) => void>();
   #lastError: string | null = null;
@@ -140,6 +144,14 @@ export class SaveQueue {
     this.#baseRetryMs = options.baseRetryMs ?? 500;
     this.#maxRetryMs = options.maxRetryMs ?? 30_000;
     this.#onPermanentFailure = options.onPermanentFailure;
+    this.#journal = options.journal;
+    for (const [key, ops] of this.#journal?.loadAll() ?? []) {
+      const lane = this.#lane(key);
+      lane.pending = ops;
+      // The previous page may have sent some of these, so the server may know the item.
+      lane.sent = true;
+      this.#pump(key, lane);
+    }
   }
 
   enqueue(op: SaveOp, options: EnqueueOptions = {}): void {
@@ -166,6 +178,7 @@ export class SaveQueue {
       this.#stopWaiting(lane);
       this.#pump(key, lane);
     }
+    this.#persist(key);
     this.#emit();
   }
 
@@ -272,6 +285,7 @@ export class SaveQueue {
         lane.failures = 0;
         this.#lastError = null;
         this.#pump(key, lane);
+        this.#persist(key);
         this.#emit();
       },
       (error: unknown) => {
@@ -289,9 +303,17 @@ export class SaveQueue {
           this.#onPermanentFailure?.(op, error);
           this.#pump(key, lane);
         }
+        this.#persist(key);
         this.#emit();
       },
     );
+  }
+
+  #persist(key: string): void {
+    const lane = this.#lanes.get(key);
+    const ops = lane ? [...(lane.inFlight ? [lane.inFlight] : []), ...lane.pending] : [];
+    if (ops.length > 0) this.#journal?.save(key, ops);
+    else this.#journal?.remove(key);
   }
 
   #retryDelay(failures: number): number {

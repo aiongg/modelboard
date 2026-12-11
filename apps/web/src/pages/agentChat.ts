@@ -58,6 +58,9 @@ export const agentChatData = (
     get delta() {
       return agents.deltas.get(id) ?? null;
     },
+    get draft() {
+      return agents.drafts.get(id) ?? '';
+    },
     get outbox() {
       return agents.outbox.get(id) ?? NO_MESSAGES;
     },
@@ -83,6 +86,9 @@ export const agentChatActions = (agents: AgentsStore, id: AgentId): AgentChatAct
   },
   onConfigure: (patch) => {
     void agents.configure(id, patch);
+  },
+  onDraft: (text) => {
+    agents.setDraft(id, text);
   },
   onSend: (text) => {
     agents.send(id, text);

@@ -275,8 +275,15 @@ export class BoardStores {
   constructor(deps: BoardDeps) {
     this.#deps = deps;
     this.#stores = new KeyedCache((id) => new BoardStore(id, deps));
+    // Snapshots skip items with unsent writes, and writes restored from a previous page have no
+    // local item to show meanwhile: reload once they are through.
+    let restored = deps.queue.status.pending > 0;
     this.#unsubscribe = deps.queue.subscribe((status) => {
       this.syncStatus = status;
+      if (restored && status.pending === 0) {
+        restored = false;
+        for (const store of this.#stores.values()) void store.load();
+      }
     });
   }
 

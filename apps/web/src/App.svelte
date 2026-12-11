@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
+  import { z } from 'zod';
   import { createHttpAgentGateway } from './lib/api/httpAgentGateway.ts';
   import { createHttpAuthGateway } from './lib/api/httpAuthGateway.ts';
   import { createHttpBoardGateway } from './lib/api/httpBoardGateway.ts';
@@ -27,6 +28,8 @@
   import { SettingsStore } from './lib/state/settingsStore.svelte.ts';
   import { ViewportStore } from './lib/state/viewportStore.svelte.ts';
   import { WorkspacesStore } from './lib/state/workspacesStore.svelte.ts';
+  import { createLocalKeyedStorage } from './lib/storage/localKeyedStorage.ts';
+  import { SavedMessage, SavedOps } from './lib/storage/savedRecords.ts';
   import { createLocalViewportStorage } from './lib/storage/localViewportStorage.ts';
   import { SaveQueue } from './lib/sync/saveQueue.ts';
   import LoginPage from './pages/LoginPage.svelte';
@@ -42,11 +45,15 @@
   const boardGateway = createHttpBoardGateway(http);
   const saveQueue = new SaveQueue({
     gateway: boardGateway,
+    journal: createLocalKeyedStorage('save', SavedOps),
     onPermanentFailure: (op, error) => {
       console.error(`Dropped ${op.kind} for ${op.itemId}`, error);
     },
   });
-  const agentsStore = new AgentsStore(createHttpAgentGateway(http));
+  const agentsStore = new AgentsStore(createHttpAgentGateway(http), {
+    drafts: createLocalKeyedStorage('draft', z.string()),
+    outbox: createLocalKeyedStorage('outbox', SavedMessage),
+  });
   const boardStores = new BoardStores({
     gateway: boardGateway,
     queue: saveQueue,
@@ -58,7 +65,7 @@
   const layoutStore = new LayoutStore();
   const router = new Router(browserHistory);
   // A deploy restarts the server, so a reconnect is when a new build can appear.
-  const appUpdate = watchAppUpdate(() => saveQueue.status.pending > 0 || agentsStore.hasUnsent);
+  const appUpdate = watchAppUpdate();
   const realtime = new RealtimeSync(boardStores, agentsStore, createEventSourceStreams(), () => {
     void appUpdate.check();
   });
@@ -80,6 +87,7 @@
     untrack(() => {
       void workspacesStore.load();
       void settingsStore.load();
+      void agentsStore.resume();
     });
   });
 

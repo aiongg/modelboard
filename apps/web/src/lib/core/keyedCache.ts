@@ -7,6 +7,10 @@ export class KeyedCache<K, V> {
     this.#create = create;
   }
 
+  values(): IterableIterator<V> {
+    return this.#values.values();
+  }
+
   get(key: K): V {
     let value = this.#values.get(key);
     if (value === undefined) {

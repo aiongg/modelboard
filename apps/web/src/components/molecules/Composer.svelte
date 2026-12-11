@@ -11,16 +11,18 @@
     running: boolean;
     /** Compact layout: Enter adds a line and the button sends, as on phones. */
     compact: boolean;
+    /** The unsent text; the owner keeps it, so it survives reloads. */
+    draft: string;
+    onDraft: (text: string) => void;
     onSend: (text: string) => void;
     onStop: () => void;
   }
 
-  let { running, compact, onSend, onStop }: Props = $props();
+  let { running, compact, draft, onDraft, onSend, onStop }: Props = $props();
 
   const coarse = new MediaQuery('(pointer: coarse)', false);
   const enterSends = $derived(!compact && !coarse.current);
 
-  let draft = $state('');
   let field = $state<HTMLTextAreaElement>();
 
   const canSend = $derived(draft.trim() !== '');
@@ -32,13 +34,17 @@
     field.style.height = `${field.scrollHeight}px`;
   }
 
-  $effect(fit);
+  $effect(() => {
+    // The draft also changes from outside: sending, or the same chat typed in elsewhere.
+    if (field && field.value !== draft) field.value = draft;
+    fit();
+  });
 
   function send() {
     const text = draft.trim();
     if (text === '') return;
     onSend(text);
-    draft = '';
+    onDraft('');
     void tick().then(fit);
   }
 
@@ -60,16 +66,16 @@
 >
   <textarea
     bind:this={field}
-    bind:value={draft}
     class="field"
-    data-unsent={canSend ? '' : undefined}
     rows="1"
     maxlength={MESSAGE_TEXT_MAX}
     placeholder={running ? 'Queue a message' : 'Message the agent'}
     aria-label="Message"
     enterkeyhint={enterSends ? 'send' : 'enter'}
     onkeydown={onKeydown}
-    oninput={fit}></textarea>
+    oninput={(event) => {
+      onDraft(event.currentTarget.value);
+    }}></textarea>
   <div class="actions">
     {#if running}
       <IconButton icon={CircleStop} label="Stop" size="sm" onclick={onStop} />
