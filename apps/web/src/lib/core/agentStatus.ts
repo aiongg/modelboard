@@ -1,4 +1,5 @@
-import type { AgentStatus } from '@modelboard/shared';
+import { isHandoffTurn } from '@modelboard/shared';
+import type { Agent, AgentStatus } from '@modelboard/shared';
 
 /** A turn is under way or waiting its turn, so stopping would interrupt something. */
 export const isBusy = (status: AgentStatus): boolean =>
@@ -12,13 +13,22 @@ export type AgentActivity = 'waiting' | 'error' | 'working' | 'unread' | 'idle';
 
 export interface ActivityInput {
   readonly status: AgentStatus;
-  /** When the agent's last turn ended. */
+  /** When the agent's last turn for the user to see ended (`newsEndedAt`). */
   readonly lastActivityAt: string | null;
   /** The `lastActivityAt` this device last showed the user, or null for none. */
   readonly seenAt: string | null;
   /** The loaded transcript has a permission request nobody answered yet. */
   readonly pendingPermission: boolean;
 }
+
+/**
+ * When the agent's last turn worth the user's attention ended. An automatic handoff turn is not
+ * news: the chat shows its offer to pick up, but counts as unread only if the turn before it was.
+ */
+export const newsEndedAt = (
+  agent: Pick<Agent, 'lastActivityAt' | 'handoff' | 'turnStartedAt'>,
+): string | null =>
+  isHandoffTurn(agent) ? (agent.handoff?.afterActivityAt ?? null) : agent.lastActivityAt;
 
 /** The agent finished a turn after the one this device last showed. */
 export const hasUnseenTurn = (lastActivityAt: string | null, seenAt: string | null): boolean =>

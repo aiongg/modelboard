@@ -1,5 +1,6 @@
 import { fileName, noteFirstLine, selectionRange } from '@modelboard/shared';
 import type { AgentId, BoardItem, ItemId, ItemKind } from '@modelboard/shared';
+import type { WrittenItem } from './boardWrites.ts';
 import type { AttachedItem } from './transcript.ts';
 
 /** How a chip names a board item. */
@@ -9,13 +10,13 @@ export interface ItemLabel {
   readonly title: string;
 }
 
-/** An attachment as a chip shows it. */
-export interface AttachmentChip {
+/** A board item as a chip shows it: an attachment, an item an agent wrote, a note's agent. */
+export interface ItemChip {
   readonly itemId: ItemId;
   /** Null when the item is gone and no snapshot named it. */
   readonly kind: ItemKind | null;
   readonly title: string;
-  /** The item is on the board now, so the chip can focus it. */
+  /** The item is on the board now, so the chip can open it. */
   readonly onBoard: boolean;
 }
 
@@ -43,7 +44,7 @@ export const itemLabel = (
 };
 
 /** A chip for an item in a draft: named as it is now. */
-export const draftChip = (itemId: ItemId, current: ItemLabel | null): AttachmentChip => ({
+export const draftChip = (itemId: ItemId, current: ItemLabel | null): ItemChip => ({
   itemId,
   kind: current?.kind ?? null,
   title: current?.title ?? REMOVED_TITLE,
@@ -51,9 +52,17 @@ export const draftChip = (itemId: ItemId, current: ItemLabel | null): Attachment
 });
 
 /** A chip for an item on a sent message: named as it was sent, if the snapshot is here. */
-export const sentChip = (attached: AttachedItem, current: ItemLabel | null): AttachmentChip => ({
+export const sentChip = (attached: AttachedItem, current: ItemLabel | null): ItemChip => ({
   itemId: attached.itemId,
   kind: attached.kind ?? current?.kind ?? null,
   title: attached.title ?? current?.title ?? REMOVED_TITLE,
+  onBoard: current !== null,
+});
+
+/** A chip for an item an agent wrote: named as it is now, or as the agent last wrote it. */
+export const writtenChip = (written: WrittenItem, current: ItemLabel | null): ItemChip => ({
+  itemId: written.itemId,
+  kind: current?.kind ?? written.kind ?? null,
+  title: current?.title ?? written.title ?? REMOVED_TITLE,
   onBoard: current !== null,
 });

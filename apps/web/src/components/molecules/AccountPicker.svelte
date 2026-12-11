@@ -132,7 +132,7 @@
     justify-content: space-between;
     gap: var(--space-2);
     width: 100%;
-    min-height: var(--control-size-sm);
+    min-height: max(var(--control-size-sm), var(--touch-min, 0px));
     padding: var(--space-1) var(--space-2);
     border: 0;
     border-radius: var(--radius-sm);

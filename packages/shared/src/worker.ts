@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { AgentId } from './ids.ts';
+import { AgentId, MessageId } from './ids.ts';
+import { Timestamp } from './timestamps.ts';
 import type { PermissionRequestId } from './ids.ts';
 import { HostEvent } from './internal.ts';
 
@@ -29,6 +30,11 @@ export const workerPaths = {
   slot: () => '/worker/slot',
   /** Body: WorkerToolResult, the outcome of a tool call the host ran for the worker. */
   toolResult: (callId: string) => `/worker/tool-calls/${encodeURIComponent(callId)}/result`,
+  /**
+   * Body: WorkerHandoffInput; answer: WorkerHandoffReply. Workers on releases before it answer
+   * 404, and the host leaves their agents alone.
+   */
+  handoff: () => '/worker/handoff',
 } as const;
 
 /** Whether the worker waits for, or holds, one of the host's turn slots (MAX_RUNNING_AGENTS). */
@@ -70,3 +76,19 @@ export type WorkerSlotInput = z.infer<typeof WorkerSlotInput>;
 
 export const WorkerToolResult = z.object({ text: z.string(), isError: z.boolean().optional() });
 export type WorkerToolResult = z.infer<typeof WorkerToolResult>;
+
+/**
+ * The host asks for an automatic handoff turn. The worker runs it only if the agent is still as
+ * the host saw it: idle with nothing open, its last turn ended at `afterActivityAt`, no handoff
+ * since, and the turn can start before `notAfter` (when the prompt cache expires).
+ */
+export const WorkerHandoffInput = z.object({
+  messageId: MessageId,
+  text: z.string().trim().min(1),
+  afterActivityAt: Timestamp,
+  notAfter: Timestamp,
+});
+export type WorkerHandoffInput = z.infer<typeof WorkerHandoffInput>;
+
+export const WorkerHandoffReply = z.object({ queued: z.boolean() });
+export type WorkerHandoffReply = z.infer<typeof WorkerHandoffReply>;

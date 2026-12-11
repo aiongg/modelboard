@@ -4,6 +4,7 @@ import { get } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import {
+  BoardSnapshotResponse,
   EMPTY_USAGE,
   newAgentId,
   newItemId,
@@ -13,7 +14,6 @@ import {
 } from '@modelboard/shared';
 import type {
   BoardItemResponse,
-  BoardSnapshotResponse,
   ListClosedChatsResponse,
   WorkspaceResponse,
 } from '@modelboard/shared';
@@ -150,6 +150,31 @@ describe('api', () => {
     expect(after.body).toMatchObject({ items: [], agents: [{ id: agentId }] });
   });
 
+  it('opens a pickup chat once, however often the request is retried', async () => {
+    const { workspace } = await openWorkspace();
+    const from = { agentId: newAgentId(), itemId: newItemId(), x: 0, y: 0, title: 'Helper' };
+    await request(t.app).post(`/api/workspaces/${workspace.id}/agents`).send(from).expect(201);
+    const pickup = {
+      agentId: newAgentId(),
+      itemId: newItemId(),
+      x: 1000,
+      y: 0,
+      messageId: newMessageId(),
+      text: '',
+    };
+    // The new chat is stored before its message reaches the host, which is down here.
+    for (let i = 0; i < 2; i++) {
+      await request(t.app).post(`/api/agents/${from.agentId}/pickup`).send(pickup).expect(503);
+    }
+    const board = await request(t.app).get(`/api/workspaces/${workspace.id}/board`).expect(200);
+    const snapshot = BoardSnapshotResponse.parse(board.body);
+    expect(snapshot.items).toHaveLength(2);
+    expect(snapshot.agents.map((a) => [a.id, a.title, a.parentAgentId])).toEqual(
+      expect.arrayContaining([[pickup.agentId, 'Helper (cont.)', from.agentId]]),
+    );
+    expect(snapshot.agents).toHaveLength(2);
+  });
+
   it('lists, searches and reopens closed chats', async () => {
     const { workspace } = await openWorkspace();
     const addAgent = async (title: string, session: string, at: string) => {
@@ -163,6 +188,7 @@ describe('api', () => {
         lastActivityAt,
         usage: EMPTY_USAGE,
         context: null,
+        handoff: null,
       } as const;
       await t.repos.agents.updateRuntime(body.agentId, runtime, lastActivityAt);
       return body;

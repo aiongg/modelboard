@@ -44,7 +44,12 @@
   }
 </script>
 
-<section class="agent" class:dragging={controls.dragging} aria-label="Agent: {chat.agent.title}">
+<section
+  class="agent"
+  class:dragging={controls.dragging}
+  class:active={controls.active}
+  aria-label="Agent: {chat.agent.title}"
+>
   <AgentChat {chat} {actions} variant="window" compact={false} headerAttach={controls.dragHandle}>
     {#snippet leading()}
       <button
@@ -102,6 +107,13 @@
     transition:
       box-shadow var(--duration-medium) var(--ease-out),
       border-color var(--duration-medium) var(--ease-out);
+  }
+
+  .agent.active {
+    border-color: var(--color-border-strong);
+    box-shadow:
+      0 0 0 1px var(--color-border-strong),
+      var(--shadow-window);
   }
 
   .agent.dragging {

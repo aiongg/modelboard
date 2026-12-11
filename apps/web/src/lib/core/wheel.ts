@@ -6,11 +6,6 @@ import { panBy, zoomAt, type Viewport } from './viewport.ts';
  * pinch (which browsers report as ctrl+wheel) zooms. Events close in time form one stream; the
  * device and where the stream goes are decided on its first event and kept until it ends, so
  * momentum scrolling never changes course.
- *
- * A stream scrolls a window's content (transcript, note, overflowing textarea) when it starts
- * over it, the pointer has moved since the board last moved, and the board is zoomed in far
- * enough to read. A window that a pan or zoom slid under a still pointer leaves the wheel to the
- * board until the pointer moves.
  */
 export type InputDevice = 'mouse' | 'trackpad';
 
@@ -71,14 +66,11 @@ export const classifyWheel = (input: WheelInput): InputDevice => {
   return legacy % LEGACY_NOTCH === 0 && !derivedFromPixels ? 'mouse' : 'trackpad';
 };
 
-/**
- * Continues `stream` if this event belongs to it, or starts a new one. `contentTakes`: the
- * content under the pointer would take a new plain scroll stream.
- */
+/** Continues `stream` if this event belongs to it, or starts a new one. */
 export const nextWheelStream = (
   stream: WheelStream | null,
   input: WheelInput,
-  contentTakes: boolean,
+  overContent: boolean,
   preference: InputDevicePreference,
 ): WheelStream => {
   const gap = stream ? input.timeStamp - stream.lastAt : Infinity;
@@ -87,47 +79,10 @@ export const nextWheelStream = (
   }
   return {
     device: preference === 'auto' ? classifyWheel(input) : preference,
-    target: contentTakes && !isZoomWheel(input) ? 'content' : 'board',
+    target: overContent && !isZoomWheel(input) ? 'content' : 'board',
     lastAt: input.timeStamp,
   };
 };
-
-/** Below this zoom, windows never take the wheel. */
-export const MIN_CONTENT_WHEEL_ZOOM = 0.5;
-/** Pointer movement smaller than this is jitter, or the browser's synthetic move events. */
-export const POINTER_MOVE_SLOP_PX = 4;
-
-/** Whether the pointer has moved since the board last moved. Positions are client pixels. */
-export interface PointerArming {
-  readonly pointer: Point | null;
-  /** Where the pointer was when the board last moved; null until known. */
-  readonly anchor: Point | null;
-  readonly moved: boolean;
-}
-
-/** Before anything moves, the pointer counts as having moved onto whatever is under it. */
-export const INITIAL_POINTER_ARMING: PointerArming = { pointer: null, anchor: null, moved: true };
-
-export const boardMoved = (arming: PointerArming): PointerArming => ({
-  pointer: arming.pointer,
-  anchor: arming.pointer,
-  moved: false,
-});
-
-export const pointerAt = (arming: PointerArming, point: Point): PointerArming => {
-  if (arming.moved) return { ...arming, pointer: point };
-  const anchor = arming.anchor ?? point;
-  const moved = Math.hypot(point.x - anchor.x, point.y - anchor.y) > POINTER_MOVE_SLOP_PX;
-  return { pointer: point, anchor, moved };
-};
-
-export interface WheelContext {
-  /** The pointer is over a window's scrollable content that can scroll. */
-  readonly overContent: boolean;
-  /** `PointerArming.moved`. */
-  readonly pointerMoved: boolean;
-  readonly preference: InputDevicePreference;
-}
 
 export interface WheelResult {
   readonly stream: WheelStream;
@@ -135,16 +90,18 @@ export interface WheelResult {
   readonly viewport: Viewport | null;
 }
 
-/** Routes one wheel event. The context matters only for the first event of a stream. */
+/**
+ * Routes one wheel event. `overContent`: the pointer is over scrollable content of the active
+ * window; it matters only for the first event of a stream. Zooming always goes to the board.
+ */
 export const routeWheel = (
   stream: WheelStream | null,
   viewport: Viewport,
   input: WheelInput,
-  context: WheelContext,
+  overContent: boolean,
+  preference: InputDevicePreference,
 ): WheelResult => {
-  const contentTakes =
-    context.overContent && context.pointerMoved && viewport.zoom >= MIN_CONTENT_WHEEL_ZOOM;
-  const next = nextWheelStream(stream, input, contentTakes, context.preference);
+  const next = nextWheelStream(stream, input, overContent, preference);
   if (next.target === 'content' && !isZoomWheel(input)) return { stream: next, viewport: null };
   return { stream: next, viewport: applyWheel(viewport, input, next.device) };
 };

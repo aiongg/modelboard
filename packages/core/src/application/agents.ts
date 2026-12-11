@@ -2,6 +2,7 @@ import {
   DEFAULT_AGENT_TITLE,
   ENTRIES_PAGE_MAX,
   ITEM_KIND_SPECS,
+  pickupTitle,
   titleMatches,
 } from '@modelboard/shared';
 import type {
@@ -14,6 +15,8 @@ import type {
   ClosedChat,
   CreateAgentInput,
   OpenAgentWindowInput,
+  PickupSnapshot,
+  PickUpAgentInput,
   Settings,
   UpdateAgentPatch,
   WorkspaceId,
@@ -23,6 +26,12 @@ import { buildAgentItem, nextZ } from '../domain/board-item.ts';
 import { ConflictError, NotFoundError } from '../domain/errors.ts';
 import type { AccountDirectory } from '../domain/ports.ts';
 import type { CoreDeps } from './deps.ts';
+import { buildPickupContext } from './pickup.ts';
+
+/** Where a new agent and its window go; both ids come from the client. */
+type WindowInput = Pick<CreateAgentInput, 'agentId' | 'itemId' | 'x' | 'y' | 'width' | 'height'>;
+
+type NewAgentFields = Pick<Agent, 'title' | 'model' | 'effort' | 'account' | 'parentAgentId'>;
 
 /** The settings' default account, else the active one; null when neither is known. */
 export const resolveDefaultAccount = async (
@@ -34,30 +43,13 @@ export const resolveDefaultAccount = async (
   return list.find((a) => a.active)?.name ?? null;
 };
 
-export const makeAgentUseCases = ({
-  repos,
-  tx,
-  clock,
-  events,
-  accounts,
-  chatSearch,
-}: CoreDeps) => ({
-  getAgent: async (id: AgentId): Promise<Agent> => {
-    const agent = await repos.agents.findById(id);
-    if (!agent) throw new NotFoundError('agent', id);
-    return agent;
-  },
-
-  /**
-   * Creates an agent and its window. Idempotent on agentId: a repeat returns the stored agent
-   * and item.
-   */
-  createAgent: async (
+export const makeAgentUseCases = ({ repos, tx, clock, events, accounts, chatSearch }: CoreDeps) => {
+  /** Inserts the agent and its window unless the agent exists; publishes what it inserted. */
+  const createWithWindow = async (
     workspaceId: WorkspaceId,
-    input: CreateAgentInput,
+    input: WindowInput,
+    fields: NewAgentFields,
   ): Promise<{ agent: Agent; item: BoardItem; created: boolean }> => {
-    const settings = await repos.settings.get();
-    const account = input.account ?? (await resolveDefaultAccount(settings, accounts));
     const result = await tx.run(async (r) => {
       const [existingAgent, existingItem, board] = await Promise.all([
         r.agents.findById(input.agentId),
@@ -78,18 +70,7 @@ export const makeAgentUseCases = ({
       if (existingItem) throw new ConflictError('item', input.itemId, 'id already used');
       if (!board) throw new NotFoundError('workspace', workspaceId);
       const now = clock.now();
-      const agent = buildAgent(
-        {
-          id: input.agentId,
-          workspaceId,
-          title: input.title ?? DEFAULT_AGENT_TITLE,
-          model: input.model ?? settings.defaultModel,
-          effort: input.effort ?? settings.defaultEffort,
-          account,
-          parentAgentId: null,
-        },
-        now,
-      );
+      const agent = buildAgent({ id: input.agentId, workspaceId, ...fields }, now);
       const size = ITEM_KIND_SPECS.agent.defaultSize;
       const item = buildAgentItem(
         board.id,
@@ -113,114 +94,185 @@ export const makeAgentUseCases = ({
       events.publish(workspaceId, { type: 'board.item_upserted', item: result.item });
     }
     return result;
-  },
+  };
 
-  /** `runtimeConfigChanged`: the agent host must reload the agent (model, effort or account). */
-  updateAgent: async (
-    id: AgentId,
-    patch: UpdateAgentPatch,
-  ): Promise<{ agent: Agent; runtimeConfigChanged: boolean }> => {
-    const result = await tx.run(async (r) => {
-      const existing = await r.agents.findById(id);
-      if (!existing) throw new NotFoundError('agent', id);
-      const fields = {
-        title: patch.title ?? existing.title,
-        model: patch.model ?? existing.model,
-        effort: patch.effort ?? existing.effort,
-        account: patch.account === undefined ? existing.account : patch.account,
-      };
-      const now = clock.now();
-      await r.agents.updateConfig(id, fields, now);
-      return {
-        agent: { ...existing, ...fields, updatedAt: now },
-        runtimeConfigChanged: changesRuntimeConfig(existing, fields),
-      };
-    });
-    events.publish(result.agent.workspaceId, { type: 'agent.upserted', agent: result.agent });
-    return result;
-  },
+  return {
+    getAgent: async (id: AgentId): Promise<Agent> => {
+      const agent = await repos.agents.findById(id);
+      if (!agent) throw new NotFoundError('agent', id);
+      return agent;
+    },
 
-  /**
-   * The workspace's agents without a window, newest activity first. A query keeps those whose
-   * title has every word or whose transcript matches in the chat search.
-   */
-  listClosedChats: async (workspaceId: WorkspaceId, query = ''): Promise<ClosedChat[]> => {
-    const workspace = await repos.workspaces.findById(workspaceId);
-    if (!workspace) throw new NotFoundError('workspace', workspaceId);
-    const q = query.trim();
-    const [closed, hits] = await Promise.all([
-      repos.agents.listClosedByWorkspace(workspaceId),
-      q === '' ? Promise.resolve([]) : chatSearch.search(workspace.path, q),
-    ]);
-    const snippets = new Map<string, string>();
-    for (const hit of hits) {
-      if (!snippets.has(hit.claudeSessionId)) snippets.set(hit.claudeSessionId, hit.snippet);
-    }
-    return closed.flatMap((agent) => {
-      const snippet =
-        agent.claudeSessionId === null ? undefined : snippets.get(agent.claudeSessionId);
-      if (snippet === undefined && !titleMatches(agent.title, q)) return [];
-      return [{ agent, snippet: snippet ?? null }];
-    });
-  },
+    /**
+     * Creates an agent and its window. Idempotent on agentId: a repeat returns the stored agent
+     * and item.
+     */
+    createAgent: async (
+      workspaceId: WorkspaceId,
+      input: CreateAgentInput,
+    ): Promise<{ agent: Agent; item: BoardItem; created: boolean }> => {
+      const settings = await repos.settings.get();
+      return createWithWindow(workspaceId, input, {
+        title: input.title ?? DEFAULT_AGENT_TITLE,
+        model: input.model ?? settings.defaultModel,
+        effort: input.effort ?? settings.defaultEffort,
+        account: input.account ?? (await resolveDefaultAccount(settings, accounts)),
+        parentAgentId: null,
+      });
+    },
 
-  /**
-   * Puts a closed chat's window back on its workspace's board. Idempotent on itemId; an agent
-   * that has another window is a conflict, so it never gets two.
-   */
-  openWindow: async (
-    agentId: AgentId,
-    input: OpenAgentWindowInput,
-  ): Promise<{ item: BoardItem; created: boolean }> => {
-    const result = await tx.run(async (r) => {
-      const [agent, existingItem, window] = await Promise.all([
-        r.agents.findById(agentId),
-        r.items.findById(input.itemId),
-        r.items.findByAgent(agentId),
+    /**
+     * Opens a new chat to pick up from `fromId`: an agent with the same model, effort and account,
+     * in a window placed by the client, and the context its first message carries. A repeat
+     * (same agentId) succeeds, also after the new chat's window was closed, and builds the
+     * context anew.
+     */
+    pickUp: async (
+      fromId: AgentId,
+      input: PickUpAgentInput,
+    ): Promise<{
+      agent: Agent;
+      item: BoardItem | null;
+      created: boolean;
+      pickup: PickupSnapshot;
+    }> => {
+      const [from, fromItem, existing] = await Promise.all([
+        repos.agents.findById(fromId),
+        repos.items.findByAgent(fromId),
+        repos.agents.findById(input.agentId),
       ]);
-      if (!agent) throw new NotFoundError('agent', agentId);
-      if (existingItem) {
-        const item = existingItem.item;
-        if (item.kind !== 'agent' || item.data.agentId !== agentId) {
-          throw new ConflictError('item', input.itemId, 'id already used');
-        }
-        return { item, created: false, workspaceId: agent.workspaceId };
+      if (!from) throw new NotFoundError('agent', fromId);
+      const fromItemId = fromItem?.item.id ?? null;
+      // Built before anything is stored, so a failure here leaves no empty chat behind.
+      const { context, firstRequest } = await buildPickupContext(repos.entries, from, fromItemId);
+      const pickup = {
+        agentId: from.id,
+        itemId: fromItemId,
+        title: from.title,
+        context,
+        firstRequest,
+      };
+      if (existing?.parentAgentId === from.id && existing.workspaceId === from.workspaceId) {
+        const window = await repos.items.findByAgent(existing.id);
+        return { agent: existing, item: window?.item ?? null, created: false, pickup };
       }
-      if (window) throw new ConflictError('agent', agentId, 'the agent already has a window');
-      const board = await r.boards.findByWorkspace(agent.workspaceId);
-      if (!board) throw new NotFoundError('workspace', agent.workspaceId);
-      const size = ITEM_KIND_SPECS.agent.defaultSize;
-      const item = buildAgentItem(
-        board.id,
-        input.itemId,
-        agentId,
-        {
-          x: input.x,
-          y: input.y,
-          width: input.width ?? size.width,
-          height: input.height ?? size.height,
-        },
-        nextZ(await r.items.maxZ(board.id)),
-        clock.now(),
-      );
-      await r.items.insert(item);
-      return { item, created: true, workspaceId: agent.workspaceId };
-    });
-    if (result.created) {
-      events.publish(result.workspaceId, { type: 'board.item_upserted', item: result.item });
-    }
-    return { item: result.item, created: result.created };
-  },
+      const created = await createWithWindow(from.workspaceId, input, {
+        title: pickupTitle(from.title),
+        model: from.model,
+        effort: from.effort,
+        account: from.account,
+        parentAgentId: from.id,
+      });
+      return { ...created, pickup };
+    },
 
-  /** Transcript entries after `afterSeq`, oldest first, one page at a time. */
-  listEntries: async (id: AgentId, afterSeq: number): Promise<AgentEntry[]> => {
-    const [agent, entries] = await Promise.all([
-      repos.agents.findById(id),
-      repos.entries.listAfter(id, afterSeq, ENTRIES_PAGE_MAX),
-    ]);
-    if (!agent) throw new NotFoundError('agent', id);
-    return entries;
-  },
-});
+    /** `runtimeConfigChanged`: the agent host must reload the agent (model, effort or account). */
+    updateAgent: async (
+      id: AgentId,
+      patch: UpdateAgentPatch,
+    ): Promise<{ agent: Agent; runtimeConfigChanged: boolean }> => {
+      const result = await tx.run(async (r) => {
+        const existing = await r.agents.findById(id);
+        if (!existing) throw new NotFoundError('agent', id);
+        const fields = {
+          title: patch.title ?? existing.title,
+          model: patch.model ?? existing.model,
+          effort: patch.effort ?? existing.effort,
+          account: patch.account === undefined ? existing.account : patch.account,
+        };
+        const now = clock.now();
+        await r.agents.updateConfig(id, fields, now);
+        return {
+          agent: { ...existing, ...fields, updatedAt: now },
+          runtimeConfigChanged: changesRuntimeConfig(existing, fields),
+        };
+      });
+      events.publish(result.agent.workspaceId, { type: 'agent.upserted', agent: result.agent });
+      return result;
+    },
+
+    /**
+     * The workspace's agents without a window, newest activity first. A query keeps those whose
+     * title has every word or whose transcript matches in the chat search.
+     */
+    listClosedChats: async (workspaceId: WorkspaceId, query = ''): Promise<ClosedChat[]> => {
+      const workspace = await repos.workspaces.findById(workspaceId);
+      if (!workspace) throw new NotFoundError('workspace', workspaceId);
+      const q = query.trim();
+      const [closed, hits] = await Promise.all([
+        repos.agents.listClosedByWorkspace(workspaceId),
+        q === '' ? Promise.resolve([]) : chatSearch.search(workspace.path, q),
+      ]);
+      const snippets = new Map<string, string>();
+      for (const hit of hits) {
+        if (!snippets.has(hit.claudeSessionId)) snippets.set(hit.claudeSessionId, hit.snippet);
+      }
+      return closed.flatMap((agent) => {
+        const snippet =
+          agent.claudeSessionId === null ? undefined : snippets.get(agent.claudeSessionId);
+        if (snippet === undefined && !titleMatches(agent.title, q)) return [];
+        return [{ agent, snippet: snippet ?? null }];
+      });
+    },
+
+    /**
+     * Puts a closed chat's window back on its workspace's board. Idempotent on itemId; an agent
+     * that has another window is a conflict, so it never gets two.
+     */
+    openWindow: async (
+      agentId: AgentId,
+      input: OpenAgentWindowInput,
+    ): Promise<{ item: BoardItem; created: boolean }> => {
+      const result = await tx.run(async (r) => {
+        const [agent, existingItem, window] = await Promise.all([
+          r.agents.findById(agentId),
+          r.items.findById(input.itemId),
+          r.items.findByAgent(agentId),
+        ]);
+        if (!agent) throw new NotFoundError('agent', agentId);
+        if (existingItem) {
+          const item = existingItem.item;
+          if (item.kind !== 'agent' || item.data.agentId !== agentId) {
+            throw new ConflictError('item', input.itemId, 'id already used');
+          }
+          return { item, created: false, workspaceId: agent.workspaceId };
+        }
+        if (window) throw new ConflictError('agent', agentId, 'the agent already has a window');
+        const board = await r.boards.findByWorkspace(agent.workspaceId);
+        if (!board) throw new NotFoundError('workspace', agent.workspaceId);
+        const size = ITEM_KIND_SPECS.agent.defaultSize;
+        const item = buildAgentItem(
+          board.id,
+          input.itemId,
+          agentId,
+          {
+            x: input.x,
+            y: input.y,
+            width: input.width ?? size.width,
+            height: input.height ?? size.height,
+          },
+          nextZ(await r.items.maxZ(board.id)),
+          clock.now(),
+        );
+        await r.items.insert(item);
+        return { item, created: true, workspaceId: agent.workspaceId };
+      });
+      if (result.created) {
+        events.publish(result.workspaceId, { type: 'board.item_upserted', item: result.item });
+      }
+      return { item: result.item, created: result.created };
+    },
+
+    /** Transcript entries after `afterSeq`, oldest first, one page at a time. */
+    listEntries: async (id: AgentId, afterSeq: number): Promise<AgentEntry[]> => {
+      const [agent, entries] = await Promise.all([
+        repos.agents.findById(id),
+        repos.entries.listAfter(id, afterSeq, ENTRIES_PAGE_MAX),
+      ]);
+      if (!agent) throw new NotFoundError('agent', id);
+      return entries;
+    },
+  };
+};
 
 export type AgentUseCases = ReturnType<typeof makeAgentUseCases>;

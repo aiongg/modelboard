@@ -42,6 +42,7 @@
 {#if editing}
   <input
     class="input"
+    data-drag-ignore
     type="text"
     aria-label="Agent title"
     maxlength={AGENT_TITLE_MAX}
@@ -56,7 +57,9 @@
     }}
   />
 {:else}
-  <button type="button" class="title" title="Rename" onclick={start}>{title}</button>
+  <button type="button" class="title" title="Rename" data-drag-click onclick={start}>
+    {title}
+  </button>
 {/if}
 
 <style>
@@ -65,6 +68,7 @@
     min-width: 0;
     max-width: 100%;
     height: 28px;
+    min-height: var(--touch-min, 0px);
     padding: 0 var(--space-1);
     border-radius: var(--radius-sm);
     font-size: var(--text-sm);

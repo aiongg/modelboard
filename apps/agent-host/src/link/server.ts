@@ -2,13 +2,20 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { NotFoundError } from '@modelboard/core';
 import {
+  AccountName,
   AgentId,
   InternalMessageInput,
   InternalPermissionInput,
   PermissionRequestId,
   SSE_HEARTBEAT_MS,
 } from '@modelboard/shared';
-import type { InternalHealthResponse, ListModelsResponse, ModelOption } from '@modelboard/shared';
+import type {
+  InternalHealthResponse,
+  ListCommandsResponse,
+  ListModelsResponse,
+  ModelOption,
+  SlashCommand,
+} from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { HostEventBus } from './event-bus.ts';
 import { accepted, LinkError, parse, readJson, sendFailure, sendJson } from './http.ts';
@@ -32,6 +39,7 @@ export interface LinkCommands {
 export interface LinkServerDeps {
   commands: LinkCommands;
   models: () => Promise<ModelOption[]>;
+  slashCommands: (cwd: string, account: string | null) => Promise<SlashCommand[]>;
   bus: HostEventBus;
   logger: Logger;
   heartbeatMs?: number;
@@ -77,7 +85,8 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
   };
 
   const route = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-    const path = new URL(req.url ?? '/', 'http://agent-host').pathname;
+    const url = new URL(req.url ?? '/', 'http://agent-host');
+    const path = url.pathname;
     const method = req.method ?? 'GET';
     if (method === 'GET' && path === '/internal/health') {
       const body: InternalHealthResponse = { status: 'ok' };
@@ -86,6 +95,19 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
     }
     if (method === 'GET' && path === '/internal/models') {
       const body: ListModelsResponse = { models: await deps.models() };
+      sendJson(res, 200, body);
+      return;
+    }
+    if (method === 'GET' && path === '/internal/commands') {
+      const cwd = url.searchParams.get('cwd');
+      if (cwd === null) throw new LinkError('validation_failed', 'cwd is required');
+      const account = url.searchParams.get('account');
+      const body: ListCommandsResponse = {
+        commands: await deps.slashCommands(
+          cwd,
+          account === null ? null : parse(AccountName, account),
+        ),
+      };
       sendJson(res, 200, body);
       return;
     }

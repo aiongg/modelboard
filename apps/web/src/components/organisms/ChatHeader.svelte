@@ -45,7 +45,7 @@
 
 <header class="header {variant} {activity}" bind:clientWidth={width} {@attach attach}>
   {@render leading?.()}
-  <span class="title" data-drag-ignore={variant === 'preview' ? undefined : ''}>
+  <span class="title">
     {#if variant === 'preview'}
       <span class="static-title">{agent.title}</span>
     {:else}
@@ -101,7 +101,9 @@
   }
 
   .header.fullscreen {
-    height: var(--topbar-height);
+    --touch-min: 48px;
+    /* The targets, plus the border. */
+    height: calc(var(--touch-min) + 1px);
     padding: 0 var(--space-2) 0 var(--space-1);
   }
 

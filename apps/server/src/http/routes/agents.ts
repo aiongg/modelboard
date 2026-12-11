@@ -1,11 +1,18 @@
-import type { AgentUseCases } from '@modelboard/core';
-import type { AgentResponse, BoardItemResponse, ListEntriesResponse } from '@modelboard/shared';
+import { DomainError } from '@modelboard/core';
+import type { AgentUseCases, ItemUseCases } from '@modelboard/core';
+import type {
+  AgentResponse,
+  BoardItemResponse,
+  PickUpAgentResponse,
+  ListEntriesResponse,
+} from '@modelboard/shared';
 import {
   AgentId,
   ListEntriesQuery,
   OpenAgentWindowInput,
   PermissionDecisionInput,
   PermissionRequestId,
+  PickUpAgentInput,
   SendMessageInput,
   UpdateAgentPatch,
 } from '@modelboard/shared';
@@ -14,7 +21,11 @@ import type { AgentHostClient } from '../../agent-host/client.ts';
 import { ignoreHostDown } from '../host-commands.ts';
 import { parseWith } from '../validate.ts';
 
-export const agentsRouter = (agents: AgentUseCases, host: AgentHostClient): Router => {
+export const agentsRouter = (
+  agents: AgentUseCases,
+  items: ItemUseCases,
+  host: AgentHostClient,
+): Router => {
   const router = Router();
 
   router.patch('/:id', async (req, res) => {
@@ -32,6 +43,24 @@ export const agentsRouter = (agents: AgentUseCases, host: AgentHostClient): Rout
     const input = parseWith(OpenAgentWindowInput, req.body);
     const { item, created } = await agents.openWindow(id, input);
     const response: BoardItemResponse = { item };
+    res.status(created ? 201 : 200).json(response);
+  });
+
+  router.post('/:id/pickup', async (req, res) => {
+    const id = parseWith(AgentId, req.params.id);
+    const input = parseWith(PickUpAgentInput, req.body);
+    const { agent, item, created, pickup } = await agents.pickUp(id, input);
+    // A repeat sends again: the host stores each message id once.
+    const { messageId, text, attachments } = input;
+    try {
+      await host.sendMessage(agent.id, { messageId, text, attachments, source: 'user', pickup });
+    } catch (err) {
+      // Refused for good: the client puts the text back in the old chat, so close the new
+      // one rather than leave an empty chat on the board. A host that is down gets a retry.
+      if (err instanceof DomainError && item) await items.deleteItem(item.id);
+      throw err;
+    }
+    const response: PickUpAgentResponse = { agent, item };
     res.status(created ? 201 : 200).json(response);
   });
 

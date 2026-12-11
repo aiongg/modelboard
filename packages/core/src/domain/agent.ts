@@ -15,6 +15,7 @@ export const buildAgent = (input: NewAgent, now: Timestamp): Agent => ({
   lastActivityAt: null,
   usage: EMPTY_USAGE,
   context: null,
+  handoff: null,
   createdAt: now,
   updatedAt: now,
 });

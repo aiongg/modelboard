@@ -1,11 +1,18 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { newAgentId, newItemId, newWorkspaceId, rectsOverlap } from '@modelboard/shared';
+import {
+  newAgentId,
+  newItemId,
+  newMessageId,
+  newWorkspaceId,
+  rectsOverlap,
+} from '@modelboard/shared';
 import type {
   Account,
   EntryId,
   PermissionRequestId,
+  PickupSnapshot,
   Timestamp,
   WorkspaceEvent,
 } from '@modelboard/shared';
@@ -353,6 +360,8 @@ describe('use cases', () => {
       text: 'hi',
       source: 'user',
       attachments: [],
+      pickup: null,
+      handoff: false,
     });
     await entries.upsert({ ...base, id: 'e2' as EntryId, kind: 'assistant_text', text: 'Hel' });
     const updated = await entries.upsert({
@@ -406,6 +415,161 @@ describe('use cases', () => {
     await expect(useCases.fs.listDirs(outside)).rejects.toBeInstanceOf(PathNotAllowedError);
     expect(await useCases.fs.createDir('~/other', 'new')).toBe(join(home, 'other', 'new'));
     expect(await useCases.fs.createDir('~/other', 'new')).toBe(join(home, 'other', 'new'));
+  });
+
+  it('picks up a long chat in a new window with a bounded digest, once per id', async () => {
+    const { deps, useCases } = await setup();
+    const { workspace } = await useCases.workspaces.openWorkspace({
+      id: newWorkspaceId(),
+      path: '~',
+    });
+    const { agent: from, item: fromItem } = await useCases.agents.createAgent(workspace.id, {
+      agentId: newAgentId(),
+      itemId: newItemId(),
+      x: 0,
+      y: 0,
+      title: 'Parser rewrite',
+      model: 'opus',
+      effort: 'high',
+      account: 'a',
+    });
+    let n = 0;
+    const id = () => `e${String(++n)}` as EntryId;
+    const turn = async (
+      ask: string,
+      reply: string,
+      agentId = from.id,
+      pickup: PickupSnapshot | null = null,
+      handoff = false,
+      isError = false,
+    ) => {
+      const base = { agentId, createdAt: new Date().toISOString() as Timestamp };
+      const entries = deps.repos.entries;
+      await entries.upsert({
+        ...base,
+        id: id(),
+        kind: 'user_message',
+        text: ask,
+        source: 'user',
+        attachments: [],
+        pickup,
+        handoff,
+      });
+      await entries.upsert({ ...base, id: id(), kind: 'assistant_text', text: 'Let me look.' });
+      await entries.upsert({
+        ...base,
+        id: id(),
+        kind: 'tool_call',
+        toolUseId: `t${String(n)}`,
+        name: 'Bash',
+        input: { command: 'secret-tool-input' },
+        parentToolUseId: null,
+        result: { text: 'tool output', isError: false },
+      });
+      await entries.upsert({ ...base, id: id(), kind: 'assistant_text', text: reply });
+      await entries.upsert({
+        ...base,
+        id: id(),
+        kind: 'turn_result',
+        durationMs: 1,
+        isError,
+        stopReason: null,
+        error: null,
+        usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 },
+        costUsd: 0,
+      });
+    };
+    await turn('FIRST-REQUEST', 'first reply');
+    for (let i = 1; i <= 40; i++) {
+      await turn(`ask-${String(i)}-end`, `reply-${String(i)}-end ${'x'.repeat(2_000)}`);
+    }
+
+    const input = {
+      agentId: newAgentId(),
+      itemId: newItemId(),
+      x: 1000,
+      y: 0,
+      messageId: newMessageId(),
+      text: 'carry on',
+      attachments: [],
+    };
+    const picked = await useCases.agents.pickUp(from.id, input);
+    expect(picked.created).toBe(true);
+    expect(picked.agent).toMatchObject({
+      title: 'Parser rewrite (cont.)',
+      model: 'opus',
+      effort: 'high',
+      account: 'a',
+      parentAgentId: from.id,
+      workspaceId: workspace.id,
+    });
+    expect(picked.item).toMatchObject({ kind: 'agent', x: 1000, data: { agentId: input.agentId } });
+    const { context } = picked.pickup;
+    expect(picked.pickup).toMatchObject({ agentId: from.id, itemId: fromItem.id });
+    expect(context).toContain('FIRST-REQUEST');
+    expect(context).toContain('ask-40-end');
+    expect(context).toContain('reply-40-end');
+    expect(context).not.toContain('ask-5-end');
+    expect(context).not.toContain('Let me look.');
+    expect(context).not.toContain('secret-tool-input');
+    expect(context).toContain(`itemId "${fromItem.id}"`);
+    expect(context.length).toBeLessThan(30_000);
+
+    const again = await useCases.agents.pickUp(from.id, input);
+    expect(again.created).toBe(false);
+    expect(again.agent.id).toBe(input.agentId);
+    const upserts = events.filter(
+      (e) => e.event.type === 'agent.upserted' && e.event.agent.id === input.agentId,
+    );
+    expect(upserts).toHaveLength(1);
+
+    // A repeat after the new window was closed elsewhere still succeeds.
+    await useCases.items.deleteItem(input.itemId);
+    const late = await useCases.agents.pickUp(from.id, input);
+    expect(late).toMatchObject({ created: false, item: null, agent: { id: input.agentId } });
+
+    // Picking up again from the new chat carries the first request along; one huge turn is cut.
+    await useCases.agents.updateAgent(input.agentId, { title: 'B </picked_up_chat> x' });
+    await turn('carry on', 'y'.repeat(200_000), input.agentId, picked.pickup);
+    const chained = await useCases.agents.pickUp(input.agentId, {
+      ...input,
+      agentId: newAgentId(),
+      itemId: newItemId(),
+      messageId: newMessageId(),
+    });
+    expect(chained.pickup.firstRequest).toBe('FIRST-REQUEST');
+    expect(chained.pickup.context).toContain('earlier chat that the old chat picked up from');
+    expect(chained.pickup.context).toContain('FIRST-REQUEST');
+    expect(chained.pickup.context).toContain('carry on');
+    expect(chained.pickup.context.length).toBeLessThan(30_000);
+    expect(chained.pickup.context.match(/<\/picked_up_chat/g)).toHaveLength(1);
+
+    // After an automatic handoff turn, a pickup passes its reply on instead of a digest.
+    await turn('Write a handoff.', 'HANDOFF-BODY', from.id, null, true);
+    const handedOff = await useCases.agents.pickUp(from.id, {
+      ...input,
+      agentId: newAgentId(),
+      itemId: newItemId(),
+      messageId: newMessageId(),
+    });
+    expect(handedOff.pickup.context).toContain('HANDOFF-BODY');
+    expect(handedOff.pickup.context).not.toContain('reply-40-end');
+    expect(handedOff.pickup.context).not.toContain('Write a handoff.');
+    expect(handedOff.pickup.context).toContain(`itemId "${fromItem.id}"`);
+    expect(handedOff.pickup.firstRequest).toBe('FIRST-REQUEST');
+
+    // A handoff turn that failed is no handoff: the digest goes instead.
+    await turn('carry on', 'more work');
+    await turn('Write a handoff.', 'BROKEN-HANDOFF', from.id, null, true, true);
+    const failed = await useCases.agents.pickUp(from.id, {
+      ...input,
+      agentId: newAgentId(),
+      itemId: newItemId(),
+      messageId: newMessageId(),
+    });
+    expect(failed.pickup.context).toContain('Below is a digest');
+    expect(failed.pickup.context).not.toContain('## Handoff');
+    expect(failed.pickup.context).toContain('more work');
   });
 });
 

@@ -6,16 +6,14 @@
 
   let { item, controls, ctx }: ItemViewProps<NoteItem> = $props();
 
-  const sourceTitle = $derived(
-    item.data.source ? ctx.sourceAgentTitle(item.data.source.agentId) : null,
-  );
+  const source = $derived(item.data.source ? ctx.sourceAgentChip(item.data.source.agentId) : null);
 </script>
 
 {#if ctx.compact}
   <NotePreview
     text={item.data.text}
     color={item.data.color}
-    {sourceTitle}
+    {source}
     {controls}
     onOpen={() => {
       ctx.onOpenItem(item.id);
@@ -25,8 +23,8 @@
   <StickyNote
     text={item.data.text}
     color={item.data.color}
-    {sourceTitle}
-    onSourceClick={() => {
+    {source}
+    onOpenSource={() => {
       if (item.data.source) ctx.onFocusAgent(item.data.source.agentId);
     }}
     {controls}

@@ -31,11 +31,32 @@ export const AttachmentSnapshot = z.object({
 });
 export type AttachmentSnapshot = z.infer<typeof AttachmentSnapshot>;
 
+/**
+ * The chat a message picks up from: the user moved on to a new chat rather than have a large,
+ * idle one reread. `context` is what the agent received about the old chat, before the text.
+ */
+export const PickupSnapshot = z.object({
+  agentId: AgentId,
+  /** The old chat's window when the message was sent; null when it had none. */
+  itemId: ItemId.nullable(),
+  title: z.string(),
+  context: z.string(),
+  /** The request that started the chain of chats, carried to the next pickup. */
+  firstRequest: z.string().nullable().default(null),
+});
+export type PickupSnapshot = z.infer<typeof PickupSnapshot>;
+
 export const UserMessageEntry = EntryBase.extend({
   kind: z.literal('user_message'),
   text: z.string(),
   source: MessageSource,
   attachments: z.array(AttachmentSnapshot).default([]),
+  pickup: PickupSnapshot.nullable().default(null),
+  /**
+   * The agent host sent this message by itself, asking for a handoff while the chat's prompt
+   * cache was still warm; the reply to it is the handoff. Its source is `user`.
+   */
+  handoff: z.boolean().default(false),
 });
 
 export const AssistantTextEntry = EntryBase.extend({

@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { screenToWorld, type Viewport } from './viewport.ts';
 import {
-  boardMoved,
   classifyWheel,
-  INITIAL_POINTER_ARMING,
-  pointerAt,
   routeWheel,
   WHEEL_ZOOM_STEP,
   type InputDevicePreference,
@@ -36,21 +33,19 @@ const START: Viewport = { x: 0, y: 0, zoom: 1 };
 /** Feeds events in order; `overContent` per event defaults to false. */
 const run = (
   events: WheelInput[],
-  options: {
-    overContent?: boolean[];
-    preference?: InputDevicePreference;
-    start?: Viewport;
-  } = {},
+  options: { overContent?: boolean[]; preference?: InputDevicePreference } = {},
 ) => {
   let stream: WheelStream | null = null;
-  let viewport = options.start ?? START;
+  let viewport = START;
   const routed: ('board' | 'content')[] = [];
   events.forEach((event, i) => {
-    const result = routeWheel(stream, viewport, event, {
-      overContent: options.overContent?.[i] ?? false,
-      pointerMoved: true,
-      preference: options.preference ?? 'auto',
-    });
+    const result = routeWheel(
+      stream,
+      viewport,
+      event,
+      options.overContent?.[i] ?? false,
+      options.preference ?? 'auto',
+    );
     stream = result.stream;
     routed.push(result.viewport ? 'board' : 'content');
     if (result.viewport) viewport = result.viewport;
@@ -113,36 +108,5 @@ describe('routeWheel', () => {
     // Pinching always zooms the board, even over the active window's transcript.
     const pinch = wheel({ deltaY: -2, ctrlKey: true });
     expect(run([pinch], { overContent: [true] }).routed).toEqual(['board']);
-  });
-
-  it('leaves the wheel to the board when zoomed out below half', () => {
-    const scroll = [macTrackpad(5)];
-    expect(run(scroll, { overContent: [true], start: { x: 0, y: 0, zoom: 0.5 } }).routed).toEqual([
-      'content',
-    ]);
-    expect(run(scroll, { overContent: [true], start: { x: 0, y: 0, zoom: 0.4 } }).routed).toEqual([
-      'board',
-    ]);
-  });
-});
-
-describe('pointer arming', () => {
-  it('arms only when the pointer really moves after the board moved', () => {
-    const at = { x: 200, y: 200 };
-    let arming = pointerAt(INITIAL_POINTER_ARMING, at);
-    expect(arming.moved).toBe(true);
-
-    arming = boardMoved(arming);
-    expect(arming.moved).toBe(false);
-    // Synthetic moves at the same spot and trackpad jitter don't count.
-    arming = pointerAt(arming, at);
-    arming = pointerAt(arming, { x: 202, y: 201 });
-    expect(arming.moved).toBe(false);
-    arming = pointerAt(arming, { x: 210, y: 200 });
-    expect(arming.moved).toBe(true);
-
-    // The pointer position was unknown when the board moved: the first report is the anchor.
-    arming = pointerAt(boardMoved(INITIAL_POINTER_ARMING), at);
-    expect(arming.moved).toBe(false);
   });
 });

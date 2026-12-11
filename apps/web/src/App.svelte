@@ -4,6 +4,7 @@
   import { createHttpAgentGateway } from './lib/api/httpAgentGateway.ts';
   import { createHttpAuthGateway } from './lib/api/httpAuthGateway.ts';
   import { createHttpBoardGateway } from './lib/api/httpBoardGateway.ts';
+  import { createHttpCommandGateway } from './lib/api/httpCommandGateway.ts';
   import { createHttpClient } from './lib/api/httpClient.ts';
   import { createHttpFileGateway } from './lib/api/httpFileGateway.ts';
   import { createHttpGithubGateway } from './lib/api/httpGithubGateway.ts';
@@ -23,6 +24,7 @@
     setAgentsStore,
     setAuthStore,
     setBoardStores,
+    setCommandsStore,
     setDevicePrefsStore,
     setLayoutStore,
     setFileGateway,
@@ -32,6 +34,7 @@
     setViewportStore,
     setWorkspacesStore,
   } from './lib/state/context.ts';
+  import { CommandsStore } from './lib/state/commandsStore.svelte.ts';
   import { DevicePrefsStore } from './lib/state/devicePrefsStore.svelte.ts';
   import { LayoutStore } from './lib/state/layoutStore.svelte.ts';
   import { GithubStore } from './lib/state/githubStore.svelte.ts';
@@ -63,6 +66,7 @@
     journal: createLocalKeyedStorage('save', SavedOps),
     onPermanentFailure: (op, error) => {
       console.error(`Dropped ${op.kind} for ${op.itemId}`, error);
+      if (op.kind === 'pickUpAgent') agentsStore.pickUpFailed(op.fromAgentId, op.input, error);
       // Show what the server has, e.g. the window another device reopened for the same chat.
       boardStores.reloadAll();
     },
@@ -80,6 +84,7 @@
   });
   const workspacesStore = new WorkspacesStore(createHttpWorkspaceGateway(http));
   const settingsStore = new SettingsStore(createHttpSettingsGateway(http));
+  const commandsStore = new CommandsStore(createHttpCommandGateway(http));
   const githubStore = new GithubStore(createHttpGithubGateway(http));
   const viewportStore = new ViewportStore(createLocalViewportStorage());
   const layoutStore = new LayoutStore();
@@ -102,6 +107,7 @@
   setAgentsStore(agentsStore);
   setWorkspacesStore(workspacesStore);
   setSettingsStore(settingsStore);
+  setCommandsStore(commandsStore);
   setGithubStore(githubStore);
   setViewportStore(viewportStore);
   setLayoutStore(layoutStore);

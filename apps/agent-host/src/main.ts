@@ -19,9 +19,11 @@ import { createLinkServer, listenOnSocket } from './link/server.ts';
 import { createLogger } from './logger.ts';
 import { ClaudeAgentSdkRuntime } from './runtime/claude-agent-sdk-runtime.ts';
 import { AgentRecords } from './sessions/agent-records.ts';
+import { CommandCatalog } from './sessions/command-catalog.ts';
 import { ModelCatalog } from './sessions/model-catalog.ts';
 import { InProcessWorkerLauncher, SystemdWorkerLauncher } from './supervisor/launcher.ts';
 import { ProcMeminfoProbe, SlotScheduler } from './supervisor/slot-scheduler.ts';
+import { HandoffScheduler } from './supervisor/handoff-scheduler.ts';
 import { WorkerSupervisor } from './supervisor/supervisor.ts';
 import { startWorker } from './worker/worker.ts';
 
@@ -90,6 +92,12 @@ const main = async (): Promise<void> => {
           }),
         )
       : null;
+  const slots = new SlotScheduler({
+    maxRunning: config.maxRunningAgents,
+    minFreeBytes: config.minFreeMemoryBytes,
+    probe: new ProcMeminfoProbe(),
+    logger,
+  });
   const supervisor = new WorkerSupervisor({
     launcher:
       inProcess ??
@@ -105,23 +113,32 @@ const main = async (): Promise<void> => {
     bus,
     spawnAgents: useCases.spawnAgents,
     board: useCases.board,
-    scheduler: new SlotScheduler({
-      maxRunning: config.maxRunningAgents,
-      minFreeBytes: config.minFreeMemoryBytes,
-      probe: new ProcMeminfoProbe(),
-      logger,
-    }),
+    scheduler: slots,
     logger,
   });
   const models = new ModelCatalog(() => runtime.listModels(), logger);
+  const slashCommands = new CommandCatalog(
+    async (cwd, account) =>
+      runtime.listCommands(cwd, account === null ? null : await accounts.configDir(account)),
+    logger,
+  );
 
   const { adopted, recovered } = await supervisor.start();
   if (adopted > 0) logger.info({ adopted }, 'adopted running agent workers');
   if (recovered > 0) logger.info({ recovered }, 'reset agents interrupted by the last stop');
+  const handoffs = new HandoffScheduler({
+    repos,
+    clock: systemClock,
+    handoff: (agentId, input) => supervisor.handoff(agentId, input),
+    slotFree: () => slots.free,
+    logger,
+  });
+  handoffs.start();
 
   const link = createLinkServer({
     commands: supervisor,
     models: () => models.list(),
+    slashCommands: (cwd, account) => slashCommands.list(cwd, account),
     bus,
     logger,
   });
@@ -154,6 +171,7 @@ const main = async (): Promise<void> => {
     });
     link.endStreams();
     link.server.closeIdleConnections();
+    handoffs.close();
     supervisor.close();
     void (inProcess?.shutdown('Interrupted: agent host stopped.') ?? Promise.resolve())
       .then(() => closed)

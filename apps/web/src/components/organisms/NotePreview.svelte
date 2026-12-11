@@ -4,21 +4,22 @@
   import { tap } from '../../lib/actions/tap.ts';
   import { splitNoteTitle } from '../../lib/core/noteTitle.ts';
   import Icon from '../atoms/Icon.svelte';
+  import ItemChip from '../molecules/ItemChip.svelte';
   import NoteMarkdown from '../molecules/NoteMarkdown.svelte';
-  import type { WindowControls } from '../types.ts';
+  import type { ItemChipView, WindowControls } from '../types.ts';
 
   interface Props {
     text: string;
     color: NoteColor;
-    /** Title of the agent the note came from; null when there is none or it is gone. */
-    sourceTitle: string | null;
+    /** The agent the note came from; null when there is none or its window is gone. */
+    source: ItemChipView | null;
     /** From the `BoardWindow` around the note. */
     controls: WindowControls;
     /** A tap (not a drag): open the note full screen. */
     onOpen: () => void;
   }
 
-  let { text, color, sourceTitle, controls, onOpen }: Props = $props();
+  let { text, color, source, controls, onOpen }: Props = $props();
 
   const parts = $derived(splitNoteTitle(text));
 </script>
@@ -36,8 +37,8 @@
       <span class="handle"><Icon icon={StickyNoteIcon} size={16} /></span>
       <span class="title">{parts.title ?? 'Note'}</span>
     </header>
-    {#if sourceTitle !== null}
-      <span class="source">from {sourceTitle}</span>
+    {#if source !== null}
+      <div class="source"><ItemChip chip={source} /></div>
     {/if}
     <div class="body">
       <NoteMarkdown source={parts.body} empty={text === ''} />
@@ -106,14 +107,14 @@
     white-space: nowrap;
   }
 
+  /* The chip in the note's own colours. */
   .source {
     flex: none;
-    overflow: hidden;
-    padding: 2px var(--space-3) 0;
-    font-size: var(--text-xs);
-    opacity: 0.6;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    display: flex;
+    min-width: 0;
+    padding: var(--space-1) var(--space-3) 0;
+    --item-chip-bg: var(--note-grip);
+    --item-chip-ink: var(--note-ink);
   }
 
   /* Links are for the full-screen note: a tap here only opens it. */

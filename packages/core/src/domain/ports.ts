@@ -60,6 +60,12 @@ export interface BoardItemRepository {
   delete(id: ItemId): Promise<void>;
 }
 
+export interface HandoffDue {
+  readonly endedBefore: Timestamp;
+  readonly endedAfter: Timestamp;
+  readonly minContextTokens: number;
+}
+
 export interface AgentRepository {
   /** Oldest first. */
   listByWorkspace(workspaceId: WorkspaceId): Promise<Agent[]>;
@@ -68,6 +74,11 @@ export interface AgentRepository {
   listClosedByWorkspace(workspaceId: WorkspaceId): Promise<Agent[]>;
   /** Agents in any workspace whose status is one of `statuses`. */
   listByStatus(statuses: readonly AgentStatus[]): Promise<Agent[]>;
+  /**
+   * Idle agents with a window whose last turn ended in (`endedAfter`, `endedBefore`], with at
+   * least `minContextTokens` of context, and whose last turn was not an automatic handoff.
+   */
+  listHandoffDue(due: HandoffDue): Promise<Agent[]>;
   insert(agent: Agent): Promise<void>;
   /** Writes only the browser-owned fields; the api is their one writer. */
   updateConfig(id: AgentId, fields: AgentConfigFields, updatedAt: Timestamp): Promise<void>;
@@ -81,8 +92,13 @@ export interface AgentRepository {
 }
 
 export interface AgentEntryRepository {
-  /** Entries with seq > afterSeq, oldest first, at most `limit`. */
-  listAfter(agentId: AgentId, afterSeq: number, limit: number): Promise<AgentEntry[]>;
+  /** Entries with seq > afterSeq (of the given kinds, when set), oldest first, at most `limit`. */
+  listAfter(
+    agentId: AgentId,
+    afterSeq: number,
+    limit: number,
+    kinds?: readonly AgentEntryKind[],
+  ): Promise<AgentEntry[]>;
   /** The agent's last `limit` entries (of the given kinds, when set), oldest first. */
   listRecent(
     agentId: AgentId,

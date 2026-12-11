@@ -2,12 +2,18 @@ import {
   byRecentActivity,
   EMPTY_USAGE,
   DEFAULT_AGENT_TITLE,
-  GRID_SIZE,
+  boundsOf,
   ITEM_KIND_SPECS,
   FILE_DEFAULT_DATA,
   NOTE_DEFAULT_DATA,
   newAgentId,
   newItemId,
+  newMessageId,
+  pickupTitle,
+  placeNear,
+  placeRightOf,
+  reflowLayout,
+  tidyLayout,
   type Agent,
   type AgentId,
   type AgentItem,
@@ -22,6 +28,7 @@ import {
   type Point,
   type Rect,
   type Settings,
+  type Size,
   type UpdateBoardItemPatch,
   type WorkspaceId,
 } from '@modelboard/shared';
@@ -30,12 +37,14 @@ import { nowTimestamp } from '../core/clock.ts';
 import { ChangedFields, missingIds } from '../core/fieldSet.ts';
 import { sameSelection } from '../core/fileSelection.ts';
 import { KeyedCache } from '../core/keyedCache.ts';
-import { arrangedBounds, tidyLayout } from '../core/tidy.ts';
-import { findFreeSpot, placeRightOf } from '../core/placement.ts';
-import { centredRect } from '../core/windowGeometry.ts';
 import type { BoardGateway } from '../ports/boardGateway.ts';
 import { errorMessage } from '../ports/errors.ts';
-import { TEXT_DEBOUNCE_MS, type SaveQueue, type SyncStatus } from '../sync/saveQueue.ts';
+import {
+  TEXT_DEBOUNCE_MS,
+  type SaveOp,
+  type SaveQueue,
+  type SyncStatus,
+} from '../sync/saveQueue.ts';
 import type { AgentsStore } from './agentsStore.svelte.ts';
 
 export type LoadState =
@@ -44,6 +53,8 @@ export type LoadState =
   | { readonly kind: 'failed'; readonly message: string };
 
 type FrameField = 'x' | 'y' | 'width' | 'height' | 'z';
+
+type PickUpOp = Extract<SaveOp, { kind: 'pickUpAgent' }>;
 
 interface BoardDeps {
   readonly gateway: BoardGateway;
@@ -126,19 +137,19 @@ export class BoardStore {
     this.items.delete(id);
   }
 
-  /** Creates a default note centred on `centre` (world coordinates) and returns its id. */
+  /** Creates a default note in the free spot nearest `centre` (world coordinates); returns its id. */
   createNote(centre: Point): ItemId | null {
     return this.#createItem(centre, { kind: 'note', data: { ...NOTE_DEFAULT_DATA } });
   }
 
-  /** Creates a file window on the workspace folder centred on `centre` and returns its id. */
+  /** Creates a file window on the workspace folder in the free spot nearest `centre`; returns its id. */
   createFile(centre: Point): ItemId | null {
     return this.#createItem(centre, { kind: 'file', data: { ...FILE_DEFAULT_DATA } });
   }
 
   /**
    * Shows `path` (at `line`) in the file window that has it, or in a new one: beside the window
-   * `beside`, or centred on `centre` when that window is not on the board. Returns the window's id.
+   * `beside`, or in the free spot nearest `centre` when that window is not on the board. Returns the window's id.
    */
   openFile(
     path: string,
@@ -180,14 +191,12 @@ export class BoardStore {
   ): ItemId | null {
     const board = this.board;
     if (!board) return null;
-    const rect = placed ?? centredRect(centre, ITEM_KIND_SPECS[content.kind].defaultSize);
-    const position = placed ?? findFreeSpot(rect, this.items.values(), GRID_SIZE);
+    const rect = placed ?? this.freeRectNear(centre, ITEM_KIND_SPECS[content.kind].defaultSize);
     const now = nowTimestamp();
     const item: NoteItem | FileItem = {
       id: newItemId(),
       boardId: board.id,
       ...rect,
-      ...position,
       z: this.maxZ + 1,
       createdAt: now,
       updatedAt: now,
@@ -221,25 +230,140 @@ export class BoardStore {
     this.#deps.queue.enqueue({ kind: 'updateItem', itemId: id, patch: { data: { selection } } });
   }
 
+  /** The free spot nearest `centre` (world coordinates) for a new window of `size`. */
+  freeRectNear(centre: Point, size: Size): Rect {
+    return placeNear(centre, size, [...this.items.values()]);
+  }
+
   /** Creates an agent and its window at `rect` (already snapped) and returns the window id. */
   createAgent(rect: Rect, defaults: AgentDefaults): ItemId | null {
     const board = this.board;
     if (!board) return null;
-    const now = nowTimestamp();
-    const agent: Agent = {
-      id: newAgentId(),
-      workspaceId: this.workspaceId,
+    const { agent, item } = this.#addLocalAgent(board, rect, {
       title: DEFAULT_AGENT_TITLE,
       model: defaults.defaultModel,
       effort: defaults.defaultEffort,
       account: defaults.defaultAccount,
       parentAgentId: null,
+    });
+    this.#deps.queue.enqueue({
+      kind: 'createAgent',
+      itemId: item.id,
+      workspaceId: this.workspaceId,
+      input: {
+        agentId: agent.id,
+        itemId: item.id,
+        ...rect,
+        model: agent.model,
+        effort: agent.effort,
+        ...(agent.account !== null && { account: agent.account }),
+      },
+    });
+    return item.id;
+  }
+
+  /**
+   * Opens a new chat beside `fromAgentId`'s window with the same model, effort and account,
+   * and moves the old chat's composer text and attachments into its first message, which also
+   * carries a digest of the old chat. Returns the new window's id.
+   */
+  pickUp(fromAgentId: AgentId): ItemId | null {
+    const board = this.board;
+    const from = this.#deps.agents.get(fromAgentId);
+    if (!board || !from) return null;
+    const fromItem = [...this.items.values()].find(
+      (i) => i.kind === 'agent' && i.data.agentId === fromAgentId,
+    );
+    const anchor = fromItem ?? { x: 0, y: 0, width: 0, height: 0 };
+    const rect = placeRightOf(anchor, ITEM_KIND_SPECS.agent.defaultSize, [...this.items.values()]);
+    const { agent, item } = this.#addLocalAgent(board, rect, {
+      title: pickupTitle(from.title),
+      model: from.model,
+      effort: from.effort,
+      account: from.account,
+      parentAgentId: from.id,
+    });
+    const { text, attachments } = this.#deps.agents.takeDraft(fromAgentId);
+    const op: PickUpOp = {
+      kind: 'pickUpAgent',
+      itemId: item.id,
+      workspaceId: this.workspaceId,
+      fromAgentId,
+      input: {
+        agentId: agent.id,
+        itemId: item.id,
+        ...rect,
+        messageId: newMessageId(),
+        text,
+        attachments: [...attachments],
+      },
+      agent,
+      pickedUpFrom: { itemId: fromItem?.id ?? null, title: from.title },
+    };
+    this.#showPickupMessage(op);
+    this.#deps.queue.enqueue(op);
+    return item.id;
+  }
+
+  /**
+   * Pickups of this board the server has not confirmed, e.g. queued before a reload: shows their
+   * window, unless it is being closed, and their message.
+   */
+  #restorePickups(board: Board): void {
+    const ops = this.#deps.queue.pendingOps();
+    const closing = ops.flatMap((o) => (o.kind === 'deleteItem' ? [o.itemId] : []));
+    for (const op of ops) {
+      if (op.kind !== 'pickUpAgent' || op.workspaceId !== this.workspaceId) continue;
+      if (!this.#deps.agents.get(op.agent.id)) this.#deps.agents.addLocal(op.agent);
+      if (!closing.includes(op.itemId) && !this.items.has(op.itemId)) {
+        const { x, y, width, height } = op.input;
+        const size = ITEM_KIND_SPECS.agent.defaultSize;
+        this.items.set(op.itemId, {
+          id: op.itemId,
+          boardId: board.id,
+          kind: 'agent',
+          x,
+          y,
+          width: width ?? size.width,
+          height: height ?? size.height,
+          z: this.maxZ + 1,
+          createdAt: op.agent.createdAt,
+          updatedAt: op.agent.createdAt,
+          data: { agentId: op.agent.id },
+        });
+      }
+      this.#showPickupMessage(op);
+    }
+  }
+
+  #showPickupMessage({ input, agent, pickedUpFrom }: PickUpOp): void {
+    this.#deps.agents.showOutgoing(agent.id, {
+      id: input.messageId,
+      text: input.text,
+      createdAt: agent.createdAt,
+      attachments: input.attachments,
+      state: 'sending',
+      pickedUpFrom,
+    });
+  }
+
+  #addLocalAgent(
+    board: Board,
+    rect: Rect,
+    fields: Pick<Agent, 'title' | 'model' | 'effort' | 'account' | 'parentAgentId'>,
+  ): { agent: Agent; item: AgentItem } {
+    const now = nowTimestamp();
+    const agent: Agent = {
+      id: newAgentId(),
+      workspaceId: this.workspaceId,
+      ...fields,
       claudeSessionId: null,
       status: 'idle',
       turnStartedAt: null,
       lastActivityAt: null,
       usage: EMPTY_USAGE,
       context: null,
+      handoff: null,
       createdAt: now,
       updatedAt: now,
     };
@@ -255,20 +379,7 @@ export class BoardStore {
     };
     this.#deps.agents.addLocal(agent);
     this.items.set(item.id, item);
-    this.#deps.queue.enqueue({
-      kind: 'createAgent',
-      itemId: item.id,
-      workspaceId: this.workspaceId,
-      input: {
-        agentId: agent.id,
-        itemId: item.id,
-        ...rect,
-        model: agent.model,
-        effort: agent.effort,
-        ...(agent.account !== null && { account: agent.account }),
-      },
-    });
-    return item.id;
+    return { agent, item };
   }
 
   /**
@@ -319,36 +430,59 @@ export class BoardStore {
   }
 
   /**
-   * Moves every window into rows by agent family and saves each moved window. Returns the
-   * previous positions for `restorePositions`, plus the arranged bounds; null if nothing moved.
+   * Cleans up the windows where they are (see `tidyLayout`) and saves each changed one. Returns
+   * the previous rects for `restoreRects`; null if nothing changed.
    */
-  tidy(): { previous: Map<ItemId, Point>; bounds: Rect } | null {
+  tidy(): Map<ItemId, Rect> | null {
     const items = [...this.items.values()];
-    const positions = tidyLayout(
-      items,
-      (agentId) => this.#deps.agents.get(agentId)?.parentAgentId ?? null,
-      GRID_SIZE,
+    const rects = tidyLayout(
+      items.map((item) => ({
+        id: item.id,
+        rect: item,
+        minSize: ITEM_KIND_SPECS[item.kind].minSize,
+      })),
     );
-    const bounds = arrangedBounds(items, positions);
-    const previous = new SvelteMap<ItemId, Point>();
-    for (const item of items) {
-      const to = positions.get(item.id);
-      if (to && (to.x !== item.x || to.y !== item.y))
-        previous.set(item.id, { x: item.x, y: item.y });
-    }
-    if (!bounds || previous.size === 0) return null;
-    this.movePositions(positions);
-    return { previous, bounds };
+    return this.#applyRects(rects);
   }
 
-  /** Moves the given windows and saves each one. */
-  movePositions(positions: ReadonlyMap<ItemId, Point>): void {
-    for (const [id, to] of positions) {
+  /**
+   * Rearranges every window by agent family, wrapping to about `aspect` (width over height), and
+   * saves each moved one. Returns the previous rects for `restoreRects` and the arranged bounds;
+   * null if nothing moved.
+   */
+  reflow(aspect: number): { previous: Map<ItemId, Rect>; bounds: Rect } | null {
+    const items = [...this.items.values()];
+    const positions = reflowLayout(
+      items,
+      (agentId) => this.#deps.agents.get(agentId)?.parentAgentId ?? null,
+      aspect,
+    );
+    const rects = new SvelteMap(
+      items.map((item) => [item.id, { ...item, ...positions.get(item.id) }]),
+    );
+    const bounds = boundsOf(rects.values());
+    const previous = this.#applyRects(rects);
+    return bounds && previous ? { previous, bounds } : null;
+  }
+
+  /** Puts windows back at the given rects and saves each one. */
+  restoreRects(rects: ReadonlyMap<ItemId, Rect>): void {
+    this.#applyRects(rects);
+  }
+
+  /** Moves and resizes the given windows, saving each one; returns the rects of those that changed. */
+  #applyRects(rects: ReadonlyMap<ItemId, Rect>): Map<ItemId, Rect> | null {
+    const previous = new SvelteMap<ItemId, Rect>();
+    for (const [id, to] of rects) {
       const item = this.items.get(id);
       if (!item) continue;
-      this.setRect(id, { x: to.x, y: to.y, width: item.width, height: item.height });
+      const { x, y, width, height } = item;
+      if (x === to.x && y === to.y && width === to.width && height === to.height) continue;
+      previous.set(id, { x, y, width, height });
+      this.setRect(id, { x: to.x, y: to.y, width: to.width, height: to.height });
       this.commit(id);
     }
+    return previous.size === 0 ? null : previous;
   }
 
   /** Raises a window above all others locally; `commit` saves it. */
@@ -419,6 +553,7 @@ export class BoardStore {
     for (const id of missingIds(this.items.keys(), snapshot.items)) this.applyRemoteDelete(id);
     for (const item of snapshot.items) this.applyRemoteItem(item);
     for (const agent of snapshot.agents) this.#deps.agents.upsert(agent);
+    this.#restorePickups(snapshot.board);
   }
 
   #hasLocalChanges(id: ItemId): boolean {

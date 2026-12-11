@@ -9,6 +9,7 @@
   import {
     getAgentsStore,
     getBoardStores,
+    getCommandsStore,
     getRouter,
     getSettingsStore,
     getViewportStore,
@@ -27,17 +28,21 @@
 
   const agents = getAgentsStore();
   const settings = getSettingsStore();
+  const commands = getCommandsStore();
   const boards = getBoardStores();
   const router = getRouter();
 
   const board = $derived(boards.get(workspaceId));
-  const chat = $derived(agentChatData(agents, settings, board, agentId, workspaceId));
+  const chat = $derived(agentChatData(agents, settings, board, commands, agentId, workspaceId));
   const workspaces = getWorkspacesStore();
   const camera = getViewportStore();
   const actions = $derived(
     agentChatActions(
       agents,
+      board,
+      commands,
       agentId,
+      workspaceId,
       openItem,
       chatFileLinks(
         board,

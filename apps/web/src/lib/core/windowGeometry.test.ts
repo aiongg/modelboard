@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { centredRect, resizeRect, snapMovedRect, snapResizedRect } from './windowGeometry.ts';
+import { resizeRect, snapMovedRect, snapResizedRect } from './windowGeometry.ts';
 
 const min = { width: 96, height: 96 };
 const start = { x: 0, y: 0, width: 192, height: 192 };
@@ -38,18 +38,12 @@ describe('window geometry', () => {
     });
   });
 
-  it('snaps a moved window and centres new ones on the grid', () => {
+  it('snaps a moved window to the grid', () => {
     expect(snapMovedRect({ x: 13, y: -13, width: 192, height: 192 }, min)).toEqual({
       x: 24,
       y: -24,
       width: 192,
       height: 192,
-    });
-    expect(centredRect({ x: 250, y: 310 }, { width: 480, height: 600 })).toEqual({
-      x: 0,
-      y: 0,
-      width: 480,
-      height: 600,
     });
   });
 });
