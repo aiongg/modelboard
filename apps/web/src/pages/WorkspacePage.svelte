@@ -33,7 +33,7 @@
     type DropCandidate,
     type DwellState,
   } from '../lib/core/attachDrop.ts';
-  import { hasCommandModifier, isEditableTarget } from '../lib/actions/keyboard.ts';
+  import { hasCommandModifier, isEditableTarget, isOverlayOpen } from '../lib/actions/keyboard.ts';
   import { MAX_ZOOM, MIN_ZOOM, screenToWorld, type Viewport } from '../lib/core/viewport.ts';
   import { routePath } from '../lib/routing/routes.ts';
   import {
@@ -367,18 +367,42 @@
     if (id) showFileWindow(id);
   }
 
+  /**
+   * Escape cancels a window drag, or else returns from a zoom to a window. This listens last, so
+   * whatever else took the key has marked it.
+   */
+  function onEscapeKey(event: KeyboardEvent) {
+    if (movingId !== null) {
+      event.preventDefault();
+      dragCancelled = true;
+      stepDrop();
+      return;
+    }
+    if (layout.compact || event.defaultPrevented || event.repeat || event.isComposing) return;
+    // A text input or an open dialog uses Escape itself, without marking it.
+    if (event.target instanceof HTMLInputElement || document.querySelector('dialog[open]')) return;
+    if (camera.returnFromZoom()) event.preventDefault();
+  }
+
   function onWindowKeydown(event: KeyboardEvent) {
     if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'p') {
       event.preventDefault();
       quickOpen = true;
       return;
     }
-    if (event.key === 'Escape' && movingId !== null) {
-      dragCancelled = true;
-      stepDrop();
+    if (event.key === 'Escape') {
+      onEscapeKey(event);
       return;
     }
     if (event.repeat || isEditableTarget(event.target) || hasCommandModifier(event)) return;
+    // By key position: Shift+2 types a different character on each layout.
+    if (event.shiftKey && event.code === 'Digit2') {
+      const item = activeId === null ? undefined : board.items.get(activeId);
+      if (layout.compact || !item || isOverlayOpen()) return;
+      event.preventDefault();
+      camera.zoomToRect(item);
+      return;
+    }
     const key = event.key.toLowerCase();
     const tool = BOARD_TOOLS.find((t) => t.shortcut.toLowerCase() === key);
     if (!tool) return;
@@ -455,6 +479,9 @@
           }}
           onActivate={() => {
             activeId = item.id;
+          }}
+          onZoomTo={() => {
+            camera.zoomToRect(item);
           }}
           onCommit={() => {
             board.commit(item.id);

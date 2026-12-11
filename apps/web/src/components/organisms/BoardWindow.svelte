@@ -3,6 +3,7 @@
   import { GRID_SIZE, type Point, type Rect, type Size } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
+  import { doubleClick } from '../../lib/actions/doubleClick.ts';
   import { drag } from '../../lib/actions/drag.ts';
   import {
     RESIZE_EDGES,
@@ -31,6 +32,8 @@
     active: boolean;
     /** A press anywhere on the window: raise it. */
     onFront: () => void;
+    /** Large screens: a double-click on the header asks to zoom to the window. */
+    onZoomTo: () => void;
     /** A press or focus anywhere on the window: make it the active one. */
     onActivate: () => void;
     /**
@@ -72,6 +75,7 @@
     removal,
     onRect,
     onFront,
+    onZoomTo,
     onActivate,
     onCommit,
     onMovePointer,
@@ -134,12 +138,25 @@
     }
   }
 
-  const dragHandle = drag({
+  const headerDrag = drag({
     getZoom: () => zoom,
     onStart: beginMove,
     onMove: moveBy,
     onEnd: endMove,
   });
+  const headerZoom = doubleClick(() => {
+    if (!touch) onZoomTo();
+  });
+
+  /** What the content attaches to its header. */
+  const dragHandle: Attachment<HTMLElement> = (node) => {
+    const detachDrag = headerDrag(node);
+    const detachZoom = headerZoom(node);
+    return () => {
+      detachDrag?.();
+      detachZoom?.();
+    };
+  };
 
   /** Small screens: the whole window is the drag handle, once selected. */
   const wholeWindow = drag({
