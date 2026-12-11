@@ -11,9 +11,10 @@
     /**
      * `left`: a drawer sliding in from the left edge. `confirm`: sized to a short question.
      * `wide`: room for two columns. `palette`: near the top on large screens, filling the
-     * visible screen above the on-screen keyboard on small ones.
+     * visible screen above the on-screen keyboard on small ones. `sheet`: sized to a short list,
+     * rising from the bottom edge on small screens.
      */
-    placement?: 'center' | 'left' | 'confirm' | 'wide' | 'palette';
+    placement?: 'center' | 'left' | 'confirm' | 'wide' | 'palette' | 'sheet';
     children: Snippet;
   }
 
@@ -107,6 +108,12 @@
     border-radius: var(--radius-lg);
   }
 
+  .sheet .body {
+    width: min(420px, calc(100vw - 32px));
+    max-height: min(640px, calc(100dvh - 64px));
+    border-radius: var(--radius-lg);
+  }
+
   /* The dialog covers the visual viewport; a press beside the body is a press on the backdrop. */
   .palette {
     inset: 0 auto auto 0;
@@ -149,8 +156,16 @@
       padding-bottom: var(--safe-bottom);
     }
 
-    .center {
+    .center,
+    .sheet {
       margin: auto 0 0;
+    }
+
+    .sheet .body {
+      width: 100vw;
+      max-height: calc(85dvh - var(--safe-top));
+      padding-bottom: var(--safe-bottom);
+      border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     }
 
     .center .body {

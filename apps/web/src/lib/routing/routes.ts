@@ -6,6 +6,10 @@ export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 export type Route =
   | { readonly kind: 'home' }
   | { readonly kind: 'workspace'; readonly workspaceId: WorkspaceId }
+  /** Small screens' Chats tab; the workspace is the one whose board lies beneath. */
+  | { readonly kind: 'chats'; readonly workspaceId: WorkspaceId | null }
+  /** Small screens' Chat tab with no chat to show yet. */
+  | { readonly kind: 'chat'; readonly workspaceId: WorkspaceId | null }
   | { readonly kind: 'agent'; readonly workspaceId: WorkspaceId; readonly agentId: AgentId }
   | { readonly kind: 'note'; readonly workspaceId: WorkspaceId; readonly itemId: ItemId }
   | { readonly kind: 'github'; readonly workspaceId: WorkspaceId; readonly itemId: ItemId }
@@ -30,7 +34,10 @@ const settingsRoute = (
     : { kind: 'settings', workspaceId, section };
 };
 
-/** `/`, `/settings`, `/w/:workspaceId`, `…/settings/:section` under either, and under a workspace `…/a/:agentId`, `…/n/:itemId`, `…/g/:itemId`, `…/f/:itemId`, `…/d/:itemId`; ids are UUIDs. */
+const isTabName = (name: string | undefined): name is 'chats' | 'chat' =>
+  name === 'chats' || name === 'chat';
+
+/** `/`, `/settings`, `/chats`, `/chat`, `/w/:workspaceId`, `…/settings/:section`, `…/chats` and `…/chat` under either, and under a workspace `…/a/:agentId`, `…/n/:itemId`, `…/g/:itemId`, `…/f/:itemId`, `…/d/:itemId`; ids are UUIDs. */
 export const parseRoute = (pathname: string): Route => {
   const segments = pathname.split('/').filter(Boolean).map(decodeURIComponent);
   if (segments.length === 0) return { kind: 'home' };
@@ -38,11 +45,15 @@ export const parseRoute = (pathname: string): Route => {
     return settingsRoute(pathname, null, segments[1]);
   }
   const [w, workspace, type, id] = segments;
+  if (segments.length === 1 && isTabName(w)) return { kind: w, workspaceId: null };
   const workspaceId = WorkspaceId.safeParse(workspace);
   if (w !== 'w' || !workspaceId.success) return { kind: 'not_found', path: pathname };
   if (segments.length === 2) return { kind: 'workspace', workspaceId: workspaceId.data };
   if (type === 'settings' && segments.length <= 4) {
     return settingsRoute(pathname, workspaceId.data, id);
+  }
+  if (segments.length === 3 && isTabName(type)) {
+    return { kind: type, workspaceId: workspaceId.data };
   }
   if (segments.length !== 4) return { kind: 'not_found', path: pathname };
   const agentId = AgentId.safeParse(id);
@@ -81,6 +92,9 @@ export const routePath = (route: Route): string => {
       return `/w/${route.workspaceId}/f/${route.itemId}`;
     case 'diff':
       return `/w/${route.workspaceId}/d/${route.itemId}`;
+    case 'chats':
+    case 'chat':
+      return `${route.workspaceId === null ? '' : `/w/${route.workspaceId}`}/${route.kind}`;
     case 'settings': {
       const base = route.workspaceId === null ? '' : `/w/${route.workspaceId}`;
       return `${base}/settings${route.section === null ? '' : `/${route.section}`}`;
@@ -98,6 +112,14 @@ export const settingsPath = (
   workspaceId: WorkspaceId | null,
   section: SettingsSection | null = null,
 ): string => routePath({ kind: 'settings', workspaceId, section });
+
+/** The Chats tab, over the board of `workspaceId`; null when no workspace is open. */
+export const chatsPath = (workspaceId: WorkspaceId | null): string =>
+  routePath({ kind: 'chats', workspaceId });
+
+/** The Chat tab with no chat open, over the board of `workspaceId`. */
+export const noChatPath = (workspaceId: WorkspaceId | null): string =>
+  routePath({ kind: 'chat', workspaceId });
 
 /** The workspace a route shows, if any. */
 export const routeWorkspaceId = (route: Route): WorkspaceId | null =>

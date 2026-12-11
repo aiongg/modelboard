@@ -12,7 +12,7 @@
   import ChatListItem from '../molecules/ChatListItem.svelte';
   import NavSection from '../molecules/NavSection.svelte';
   import WorkspaceListItem from '../molecules/WorkspaceListItem.svelte';
-  import type { ChatView, NeedsYouView, WorkspaceView } from '../types.ts';
+  import type { ChatView, WorkspaceChatView, WorkspaceView } from '../types.ts';
 
   interface Props {
     /** A column beside the page; otherwise a drawer over it. */
@@ -22,14 +22,12 @@
     onClose: () => void;
     /** Pins or unpins the navigation; without it there is no pin button. */
     onPinnedChange?: ((pinned: boolean) => void) | undefined;
-    /** Small screen: rows get finger-sized. */
-    compact: boolean;
     /** Search text over chats and workspaces. */
     query: string;
     onQuery: (query: string) => void;
     /** Chats of every workspace that need the user (matching the query), most urgent first. */
-    needsYou: readonly NeedsYouView[];
-    onSelectNeedsYou: (chat: NeedsYouView) => void;
+    needsYou: readonly WorkspaceChatView[];
+    onSelectNeedsYou: (chat: WorkspaceChatView) => void;
     /** Label of the workspace whose chats are listed; null when none is shown. */
     chatsWorkspace: string | null;
     /** The shown workspace's chats matching the query, newest activity first. */
@@ -50,7 +48,6 @@
     open,
     onClose,
     onPinnedChange,
-    compact,
     query,
     onQuery,
     needsYou,
@@ -100,7 +97,7 @@
       />
     {/if}
     {#if !pinned}
-      <IconButton icon={X} label="Close menu" size={compact ? 'md' : 'sm'} onclick={onClose} />
+      <IconButton icon={X} label="Close menu" size="sm" onclick={onClose} />
     {/if}
   </header>
   <div class="search">
@@ -115,7 +112,7 @@
   <div class="sections">
     {#if needsYou.length > 0}
       <NavSection label="Needs you" items={needsYou} limit={searching ? null : NEEDS_YOU_SHOWN}>
-        {#snippet row(chat: NeedsYouView)}
+        {#snippet row(chat: WorkspaceChatView)}
           <ChatListItem
             title={chat.title}
             elapsed={chat.elapsed}
@@ -206,10 +203,10 @@
 {/snippet}
 
 {#if pinned}
-  <nav class="nav pinned" class:compact aria-label="Menu">{@render content()}</nav>
+  <nav class="nav pinned" aria-label="Menu">{@render content()}</nav>
 {:else}
   <Dialog {open} {onClose} label="Menu" placement="left">
-    <div class="nav" class:compact>{@render content()}</div>
+    <div class="nav">{@render content()}</div>
   </Dialog>
 {/if}
 
@@ -219,10 +216,6 @@
     flex-direction: column;
     flex: 1;
     min-height: 0;
-  }
-
-  .compact {
-    --touch-min: 48px;
   }
 
   .pinned {
@@ -255,10 +248,6 @@
     padding: var(--space-3) var(--space-3) var(--space-2);
   }
 
-  .compact .search :global(input) {
-    min-height: var(--touch-min);
-  }
-
   .sections {
     display: flex;
     flex-direction: column;
@@ -286,19 +275,11 @@
     padding: 0 var(--space-1);
   }
 
-  .compact .action :global(button) {
-    min-height: var(--touch-min);
-  }
-
   .footer {
     display: flex;
     flex: none;
     justify-content: space-between;
     padding: var(--space-2) var(--space-2) calc(var(--space-2) + var(--safe-bottom));
     border-top: 1px solid var(--color-border);
-  }
-
-  .compact .footer :global(button) {
-    min-height: var(--touch-min);
   }
 </style>
