@@ -85,6 +85,13 @@ describe('routeWheel', () => {
     expect(run([macTrackpad(10)], { preference: 'mouse' }).viewport.zoom).toBeLessThan(1);
   });
 
+  it('zooms a pinch with the fingers, though Chrome reports each event as a mouse notch', () => {
+    const pinch = wheel({ deltaY: -2, wheelDeltaY: 120, ctrlKey: true });
+    for (const preference of ['auto', 'mouse'] as const) {
+      expect(run([pinch], { preference }).viewport.zoom).toBeCloseTo(Math.exp(0.02));
+    }
+  });
+
   it('keeps the device for the whole stream, momentum included', () => {
     // Momentum tails can look like mouse notches; the stream stays a trackpad pan.
     const { viewport, stream } = run([macTrackpad(5, 0), macMouse(40, 16), macMouse(40, 290)]);
