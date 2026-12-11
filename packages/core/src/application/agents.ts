@@ -1,7 +1,6 @@
 import {
   defaultItemSize,
   DEFAULT_AGENT_TITLE,
-  ENTRIES_PAGE_MAX,
   pickupTitle,
   titleMatches,
 } from '@modelboard/shared';
@@ -9,7 +8,6 @@ import type {
   Account,
   AccountName,
   Agent,
-  AgentEntry,
   AgentId,
   BoardItem,
   ChatActivity,
@@ -44,7 +42,15 @@ export const resolveDefaultAccount = async (
   return list.find((a) => a.active)?.name ?? null;
 };
 
-export const makeAgentUseCases = ({ repos, tx, clock, events, accounts, chatSearch }: CoreDeps) => {
+export const makeAgentUseCases = ({
+  repos,
+  tx,
+  clock,
+  events,
+  accounts,
+  chatSearch,
+  transcripts,
+}: CoreDeps) => {
   /** Inserts the agent and its window unless the agent exists; publishes what it inserted. */
   const createWithWindow = async (
     workspaceId: WorkspaceId,
@@ -146,7 +152,7 @@ export const makeAgentUseCases = ({ repos, tx, clock, events, accounts, chatSear
       if (!from) throw new NotFoundError('agent', fromId);
       const fromItemId = fromItem?.item.id ?? null;
       // Built before anything is stored, so a failure here leaves no empty chat behind.
-      const { context, firstRequest } = await buildPickupContext(repos.entries, from, fromItemId);
+      const { context, firstRequest } = await buildPickupContext(transcripts, from, fromItemId);
       const pickup = {
         agentId: from.id,
         itemId: fromItemId,
@@ -267,16 +273,6 @@ export const makeAgentUseCases = ({ repos, tx, clock, events, accounts, chatSear
         events.publish(result.workspaceId, { type: 'board.item_upserted', item: result.item });
       }
       return { item: result.item, created: result.created };
-    },
-
-    /** Transcript entries after `afterSeq`, oldest first, one page at a time. */
-    listEntries: async (id: AgentId, afterSeq: number): Promise<AgentEntry[]> => {
-      const [agent, entries] = await Promise.all([
-        repos.agents.findById(id),
-        repos.entries.listAfter(id, afterSeq, ENTRIES_PAGE_MAX),
-      ]);
-      if (!agent) throw new NotFoundError('agent', id);
-      return entries;
     },
   };
 };

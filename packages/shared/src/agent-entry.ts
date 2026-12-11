@@ -118,6 +118,9 @@ export const AgentEntry = z.discriminatedUnion('kind', [
 ]);
 export type AgentEntry = z.infer<typeof AgentEntry>;
 export type AgentEntryKind = AgentEntry['kind'];
+export const AgentEntryKind = z.enum(
+  AgentEntry.options.map((o) => o.shape.kind.value) as [AgentEntryKind, ...AgentEntryKind[]],
+);
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 

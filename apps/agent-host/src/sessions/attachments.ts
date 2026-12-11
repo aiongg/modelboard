@@ -1,6 +1,11 @@
 import type { AgentImage } from '@modelboard/core';
-import { BOARD_TOOL_NAMES, type AttachmentSnapshot, type ItemId } from '@modelboard/shared';
-import type { Prompt, PromptBlock } from '../runtime/agent-runtime.ts';
+import {
+  BOARD_TOOL_NAMES,
+  type AttachmentSnapshot,
+  type ItemId,
+  type PickupSnapshot,
+} from '@modelboard/shared';
+import type { MessagePrompt, PromptBlock } from '../runtime/agent-runtime.ts';
 
 const attribute = (value: string): string =>
   value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
@@ -15,7 +20,7 @@ const block = ({ itemId, item }: AttachmentSnapshot): string =>
       `${body(item.content)}\n</board_item>`;
 
 /** Prompts as one, in order; text runs merge, so prompts without images stay a string. */
-export const joinPrompts = (prompts: readonly Prompt[]): Prompt => {
+const joinPrompts = (prompts: readonly MessagePrompt[]): MessagePrompt => {
   if (prompts.every((p) => typeof p === 'string'))
     return prompts.filter((p) => p !== '').join('\n\n');
   const blocks: PromptBlock[] = [];
@@ -38,18 +43,18 @@ export const joinPrompts = (prompts: readonly Prompt[]): Prompt => {
  * has one, then what the user typed. The text is the content stored with the message's
  * transcript entry, its closing tags neutralised; images are never stored.
  */
-export const messagePrompt = (
+const messagePrompt = (
   text: string,
   attachments: readonly AttachmentSnapshot[],
   images: ReadonlyMap<ItemId, AgentImage> = new Map(),
-): Prompt => {
+): MessagePrompt => {
   if (attachments.length === 0) return text;
   const intro =
     'The user attached these items from your board, as they were when the message was sent. ' +
     `Call ${BOARD_TOOL_NAMES.read} with an item's id for its current content.`;
   return joinPrompts([
     intro,
-    ...attachments.map((attachment): Prompt => {
+    ...attachments.map((attachment): MessagePrompt => {
       const image = images.get(attachment.itemId);
       return image
         ? [
@@ -61,3 +66,17 @@ export const messagePrompt = (
     text,
   ]);
 };
+
+/** What the model receives for one user message: a pickup's context, then `messagePrompt`. */
+export const userPrompt = (
+  text: string,
+  attachments: readonly AttachmentSnapshot[],
+  pickup: PickupSnapshot | null,
+  images: ReadonlyMap<ItemId, AgentImage> = new Map(),
+): MessagePrompt => joinPrompts([pickup?.context ?? '', messagePrompt(text, attachments, images)]);
+
+/** A prompt's text, its text blocks joined as `joinPrompts` joins them. */
+export const promptText = (prompt: MessagePrompt): string =>
+  typeof prompt === 'string'
+    ? prompt
+    : prompt.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n\n');

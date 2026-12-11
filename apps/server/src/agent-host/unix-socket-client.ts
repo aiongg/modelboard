@@ -6,16 +6,22 @@ import {
   HostEvent,
   internalPaths,
   ListCommandsResponse,
+  ListEntriesResponse,
   ListModelsResponse,
   SSE_HEARTBEAT_MS,
+  TranscriptRetentionResponse,
 } from '@modelboard/shared';
 import type {
+  AgentEntry,
+  AgentEntryKind,
   AgentId,
   InternalMessageInput,
   InternalPermissionInput,
   ModelOption,
   PermissionRequestId,
   SlashCommand,
+  TranscriptEnd,
+  TranscriptRetention,
 } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { AgentHostClient } from './client.ts';
@@ -121,6 +127,51 @@ export class UnixSocketAgentHostClient implements AgentHostClient {
 
   stop(agentId: AgentId): Promise<void> {
     return this.#command(internalPaths.agentStop(agentId));
+  }
+
+  async listEntries(agentId: AgentId, after: number): Promise<AgentEntry[]> {
+    const path = internalPaths.agentEntries(agentId, after);
+    const reply = await this.#request('GET', path);
+    if (reply.status !== 200) throw replyError(path, reply);
+    return ListEntriesResponse.parse(reply.body).entries;
+  }
+
+  listFirst(
+    agentId: AgentId,
+    limit: number,
+    kinds?: readonly AgentEntryKind[],
+  ): Promise<AgentEntry[]> {
+    return this.#transcriptEnd(agentId, 'first', limit, kinds);
+  }
+
+  listRecent(
+    agentId: AgentId,
+    limit: number,
+    kinds?: readonly AgentEntryKind[],
+  ): Promise<AgentEntry[]> {
+    return this.#transcriptEnd(agentId, 'last', limit, kinds);
+  }
+
+  async #transcriptEnd(
+    agentId: AgentId,
+    end: TranscriptEnd,
+    limit: number,
+    kinds: readonly AgentEntryKind[] | undefined,
+  ): Promise<AgentEntry[]> {
+    const path = internalPaths.agentTranscriptEnd(agentId, end, {
+      limit,
+      ...(kinds !== undefined && { kinds: [...kinds] }),
+    });
+    const reply = await this.#request('GET', path);
+    if (reply.status !== 200) throw replyError(path, reply);
+    return ListEntriesResponse.parse(reply.body).entries;
+  }
+
+  async transcriptRetention(): Promise<TranscriptRetention[]> {
+    const path = internalPaths.transcriptRetention();
+    const reply = await this.#request('GET', path, undefined, LISTING_TIMEOUT_MS);
+    if (reply.status !== 200) throw replyError(path, reply);
+    return TranscriptRetentionResponse.parse(reply.body);
   }
 
   async listModels(): Promise<ModelOption[]> {

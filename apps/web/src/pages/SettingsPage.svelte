@@ -8,6 +8,7 @@
   import SettingsScreen from '../components/organisms/SettingsScreen.svelte';
   import ItemFullscreen from '../components/templates/ItemFullscreen.svelte';
   import type { SettingsSectionView } from '../components/types.ts';
+  import type { RetentionWarning } from '../lib/core/retention.ts';
   import type { InputDevicePreference } from '../lib/core/wheel.ts';
   import {
     parseRoute,
@@ -28,9 +29,11 @@
     /** The workspace underneath; null when none is open. */
     workspaceId: WorkspaceId | null;
     section: SettingsSection | null;
+    /** Accounts, here and on every machine, where Claude Code deletes chat history early. */
+    retentionWarnings: readonly RetentionWarning[];
   }
 
-  let { workspaceId, section }: Props = $props();
+  let { workspaceId, section, retentionWarnings }: Props = $props();
 
   const settings = getSettingsStore();
   const layout = getLayoutStore();
@@ -78,6 +81,7 @@
         settings={settings.settings}
         accounts={settings.accounts}
         models={settings.models}
+        {retentionWarnings}
         onChange={update}
       />
     {:else if current === 'idle'}

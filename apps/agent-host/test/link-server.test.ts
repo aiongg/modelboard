@@ -33,6 +33,13 @@ const commands = {
   reloadConfig: vi.fn(() => Promise.resolve()),
   stop: vi.fn(() => Promise.resolve()),
 };
+const entries = vi.fn((id: AgentId, _after: number) =>
+  id === known ? Promise.resolve([]) : Promise.reject(new NotFoundError('agent', id)),
+);
+const transcripts = {
+  listFirst: vi.fn(() => Promise.resolve([])),
+  listRecent: vi.fn(() => Promise.resolve([])),
+};
 
 const call = (method: string, path: string, body?: unknown) =>
   new Promise<{ status: number; body: unknown }>((resolve, reject) => {
@@ -55,6 +62,9 @@ beforeEach(async () => {
   link = createLinkServer({
     commands,
     models: () => Promise.resolve([...FALLBACK_MODELS]),
+    transcriptRetention: () => Promise.resolve([]),
+    entries,
+    transcripts,
     slashCommands: (cwd, account) =>
       Promise.resolve([{ name: cwd, description: account ?? '', argumentHint: '', aliases: [] }]),
     bus,
@@ -88,6 +98,9 @@ describe('link server', () => {
     const other = createLinkServer({
       commands,
       models: () => Promise.resolve([]),
+      transcriptRetention: () => Promise.resolve([]),
+      entries,
+      transcripts,
       slashCommands: () => Promise.resolve([]),
       bus,
       logger: pino({ level: 'silent' }),
@@ -122,6 +135,27 @@ describe('link server', () => {
     expect((await permission('r2')).status).toBe(404);
     expect((await call('POST', internalPaths.agentStop(known))).status).toBe(202);
     expect((await call('GET', '/internal/nope')).status).toBe(404);
+    expect(await call('GET', internalPaths.agentEntries(known, 2 ** 52))).toEqual({
+      status: 200,
+      body: { entries: [] },
+    });
+    expect(entries).toHaveBeenLastCalledWith(known, 2 ** 52);
+    expect((await call('GET', internalPaths.agentEntries(known, -1))).status).toBe(400);
+    expect((await call('GET', internalPaths.agentEntries(newAgentId()))).status).toBe(404);
+    const last = internalPaths.agentTranscriptEnd(known, 'last', {
+      limit: 3,
+      kinds: ['user_message', 'turn_result'],
+    });
+    expect(await call('GET', last)).toEqual({ status: 200, body: { entries: [] } });
+    expect(transcripts.listRecent).toHaveBeenLastCalledWith(known, 3, [
+      'user_message',
+      'turn_result',
+    ]);
+    const first = internalPaths.agentTranscriptEnd(known, 'first', { limit: 1 });
+    expect((await call('GET', first)).status).toBe(200);
+    expect(transcripts.listFirst).toHaveBeenLastCalledWith(known, 1, undefined);
+    expect((await call('GET', first.replace('limit=1', 'limit=0'))).status).toBe(400);
+    expect((await call('GET', `${last}&kinds=nope`)).status).toBe(400);
   });
 
   it('streams host events with heartbeats', async () => {

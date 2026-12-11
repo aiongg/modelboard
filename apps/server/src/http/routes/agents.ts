@@ -67,7 +67,8 @@ export const agentsRouter = (
   router.get('/:id/entries', async (req, res) => {
     const id = parseWith(AgentId, req.params.id);
     const { after } = parseWith(ListEntriesQuery, req.query);
-    const response: ListEntriesResponse = { entries: await agents.listEntries(id, after) };
+    await agents.getAgent(id);
+    const response: ListEntriesResponse = { entries: await host.listEntries(id, after) };
     res.json(response);
   });
 

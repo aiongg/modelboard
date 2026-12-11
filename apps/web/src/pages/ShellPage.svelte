@@ -44,6 +44,7 @@
   import { agentActivity, newsEndedAt, type AgentActivity } from '../lib/core/agentStatus.ts';
   import { needsYou, workspaceActivity, type ChatAttention } from '../lib/core/attention.ts';
   import { baseName, byRecent, filterByPath, tabAfterClose } from '../lib/core/tabs.ts';
+  import { retentionWarnings as retentionWarningsFor } from '../lib/core/retention.ts';
   import { formatElapsed } from '../lib/core/usage.ts';
   import {
     agentPath,
@@ -63,6 +64,7 @@
     getLayoutStore,
     getMachinesStore,
     getRouter,
+    getSettingsStore,
     getViewportStore,
     getWorkspacesStore,
   } from '../lib/state/context.ts';
@@ -82,6 +84,14 @@
   const auth = getAuthStore();
   const workspaces = getWorkspacesStore();
   const machines = getMachinesStore();
+  const settings = getSettingsStore();
+  const retentionWarnings = $derived([
+    ...retentionWarningsFor(settings.retention, settings.accounts),
+    ...machines.list.flatMap((m) => {
+      const machine = settings.of(m.id);
+      return retentionWarningsFor(machine.retention, machine.accounts, m.name);
+    }),
+  ]);
   const layout = getLayoutStore();
   const router = getRouter();
   const boards = getBoardStores();
@@ -588,6 +598,9 @@
       >
         <Icon icon={Settings} size={16} />
         Settings
+        {#if retentionWarnings.length > 0}
+          <span class="warning-dot" title="Claude Code deletes chat history early"></span>
+        {/if}
       </Button>
       <Button
         onclick={() => {
@@ -613,6 +626,7 @@
         icon={Menu}
         label="Menu"
         size="sm"
+        dot={retentionWarnings.length > 0}
         onclick={() => {
           drawerOpen = true;
         }}
@@ -693,7 +707,11 @@
     {/if}
 
     {#if router.route.kind === 'settings'}
-      <SettingsPage workspaceId={router.route.workspaceId} section={router.route.section} />
+      <SettingsPage
+        workspaceId={router.route.workspaceId}
+        section={router.route.section}
+        {retentionWarnings}
+      />
     {/if}
 
     {#if !navPinned}{@render sideNav(false)}{/if}
@@ -730,6 +748,13 @@
 </AppShell>
 
 <style>
+  .warning-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--color-warning);
+  }
+
   .notice {
     display: grid;
     place-items: center;

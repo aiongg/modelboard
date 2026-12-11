@@ -22,6 +22,9 @@ export const dispatchWorkspaceEvent = (
     case 'agent.entry':
       agents.applyEntry(event.entry);
       return;
+    case 'agent.rekeyed':
+      agents.applyRekeyed(event.agentId, event.seqs);
+      return;
     case 'agent.delta':
       agents.applyDelta(event.agentId, {
         entryId: event.entryId,

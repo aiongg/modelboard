@@ -58,6 +58,7 @@ const main = async (): Promise<void> => {
     chatSearch: new CommandChatSearch(config.chatSearchCmd),
     textSearch: new RipgrepTextSearch(config.rgBin),
     github: new CachedGithub(new GhCliGithub(config.ghBin)),
+    transcripts: host,
     git: new GitCli(),
   });
   const app = createApp({
