@@ -1,9 +1,12 @@
 <script lang="ts">
   import Bot from '@lucide/svelte/icons/bot';
   import X from '@lucide/svelte/icons/x';
+  import { isBusy } from '../../lib/core/agentStatus.ts';
   import { hasPendingPermission } from '../../lib/core/transcript.ts';
+  import Button from '../atoms/Button.svelte';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
+  import Popover from '../atoms/Popover.svelte';
   import type { AgentChatActions, AgentChatData, WindowControls } from '../types.ts';
   import AgentChat from './AgentChat.svelte';
 
@@ -27,6 +30,15 @@
   const attention = $derived(
     chat.agent.status === 'awaiting_permission' || hasPendingPermission(chat.entries),
   );
+
+  let confirming = $state(false);
+  let closeButton = $state<HTMLElement>();
+
+  function requestClose() {
+    if (confirming) confirming = false;
+    else if (isBusy(chat.agent.status)) confirming = true;
+    else onClose();
+  }
 
   function onHandleKeydown(event: KeyboardEvent) {
     const move = ARROWS[event.key];
@@ -55,8 +67,32 @@
       </button>
     {/snippet}
     {#snippet trailing()}
-      <span class="close" data-drag-ignore>
-        <IconButton icon={X} label="Close agent window" size="sm" onclick={onClose} />
+      <span class="close" data-drag-ignore bind:this={closeButton}>
+        <IconButton icon={X} label="Close agent window" size="sm" onclick={requestClose} />
+        <Popover
+          open={confirming}
+          onClose={() => {
+            confirming = false;
+          }}
+          label="Close this agent?"
+          anchor={closeButton}
+          align="end"
+          width="260px"
+        >
+          <div class="confirm">
+            <p>This agent is still working. Closing stops it.</p>
+            <div class="choices">
+              <Button
+                onclick={() => {
+                  confirming = false;
+                }}
+              >
+                Cancel
+              </Button>
+              <Button variant="primary" onclick={onClose}>Stop and close</Button>
+            </div>
+          </div>
+        </Popover>
       </span>
     {/snippet}
   </AgentChat>
@@ -108,7 +144,23 @@
   }
 
   .close {
+    position: relative;
     display: inline-flex;
     flex: none;
+  }
+
+  .confirm {
+    padding: var(--space-3);
+    font-size: var(--text-sm);
+  }
+
+  .confirm p {
+    margin: 0 0 var(--space-3);
+  }
+
+  .choices {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-2);
   }
 </style>
