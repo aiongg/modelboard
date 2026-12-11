@@ -40,7 +40,7 @@ export interface QuotaWindowView {
   reset: string;
   /** "~18%/h over the last 43 min"; null while the history is too short. */
   burn: string | null;
-  /** "runs out 19:41, before the reset"; null unless it would. */
+  /** "runs out 19:41"; null unless it would. */
   runOut: string | null;
   /** At or above `QUOTA_WARN_PERCENT`, or running out before the reset. */
   warn: boolean;
@@ -76,7 +76,7 @@ const windowView = (
       w.burnPerHour === null || w.burnMinutes === null
         ? null
         : `~${formatQuotaPercent(w.burnPerHour)}/h over the last ${formatDuration(w.burnMinutes * MINUTE)}`,
-    runOut: runsOut ? `runs out ${formatClock(runsOutAt, now)}, before the reset` : null,
+    runOut: runsOut ? `runs out ${formatClock(runsOutAt, now)}` : null,
     warn: w.usedPercent >= QUOTA_WARN_PERCENT || runsOut,
   };
 };
