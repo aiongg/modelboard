@@ -41,7 +41,8 @@ export interface HttpClientOptions {
 }
 
 export interface HttpClient {
-  get<T>(path: string, schema: z.ZodType<T>): Promise<T>;
+  /** `signal` cancels the request; it then rejects with a `network` error. */
+  get<T>(path: string, schema: z.ZodType<T>, signal?: AbortSignal): Promise<T>;
   post<T>(path: string, body: unknown, schema: z.ZodType<T>): Promise<T>;
   patch<T>(path: string, body: unknown, schema: z.ZodType<T>): Promise<T>;
   /** POST for endpoints that answer with no body (204). */
@@ -56,9 +57,16 @@ export const createHttpClient = (options: HttpClientOptions = {}): HttpClient =>
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const doFetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
 
-  async function send(method: string, path: string, body?: unknown): Promise<Response> {
+  async function send(
+    method: string,
+    path: string,
+    body?: unknown,
+    cancel?: AbortSignal,
+  ): Promise<Response> {
     const headers: Record<string, string> = { Accept: 'application/json' };
-    const init: RequestInit = { method, headers, signal: AbortSignal.timeout(timeoutMs) };
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const signal = cancel ? AbortSignal.any([cancel, timeout]) : timeout;
+    const init: RequestInit = { method, headers, signal };
     // The api refuses writes without a JSON content type (CSRF guard), even bodyless ones.
     if (method !== 'GET') headers['Content-Type'] = 'application/json';
     if (body !== undefined) init.body = JSON.stringify(body);
@@ -67,7 +75,7 @@ export const createHttpClient = (options: HttpClientOptions = {}): HttpClient =>
     try {
       response = await doFetch(`${baseUrl}${path}`, init);
     } catch (error) {
-      if (error instanceof DOMException && error.name === 'TimeoutError') {
+      if (timeout.aborted) {
         throw new ApiError('timeout', `${method} ${path} timed out after ${timeoutMs} ms`, {
           cause: error,
         });
@@ -96,8 +104,9 @@ export const createHttpClient = (options: HttpClientOptions = {}): HttpClient =>
     path: string,
     body: unknown,
     schema: z.ZodType<T>,
+    signal?: AbortSignal,
   ): Promise<T> {
-    const response = await send(method, path, body);
+    const response = await send(method, path, body, signal);
     const parsed = schema.safeParse(await readJson(response));
     if (!parsed.success) {
       throw new ApiError('invalid_response', `${method} ${path} returned an unexpected body`, {
@@ -109,7 +118,7 @@ export const createHttpClient = (options: HttpClientOptions = {}): HttpClient =>
   }
 
   return {
-    get: (path, schema) => sendAndParse('GET', path, undefined, schema),
+    get: (path, schema, signal) => sendAndParse('GET', path, undefined, schema, signal),
     post: (path, body, schema) => sendAndParse('POST', path, body, schema),
     patch: (path, body, schema) => sendAndParse('PATCH', path, body, schema),
     postEmpty: async (path, body) => {

@@ -267,7 +267,7 @@ describe('api', () => {
       kind: 'agent',
       x: 40,
       y: 80,
-      width: 480,
+      width: 576,
       data: { agentId: login.agentId },
     });
     await request(t.app).post(`/api/agents/${login.agentId}/window`).send(reopen).expect(200);
@@ -432,6 +432,22 @@ describe('api', () => {
     await request(t.app).get(`${files}/content`).query({ path: '../x' }).expect(400);
     await request(t.app).get(`${files}/list`).query({ path: 'up' }).expect(403);
     await request(t.app).get(`${files}/content`).query({ path: 'nope.ts' }).expect(404);
+  });
+
+  it('validates text search queries', async () => {
+    const { workspace } = await openWorkspace();
+    const search = `/api/workspaces/${workspace.id}/files/search`;
+    await request(t.app).get(search).expect(400);
+    await request(t.app).get(search).query({ q: '' }).expect(400);
+    await request(t.app)
+      .get(search)
+      .query({ q: 'x'.repeat(501) })
+      .expect(400);
+    await request(t.app).get(search).query({ q: 'a', case: 'maybe' }).expect(400);
+    await request(t.app)
+      .get(`/api/workspaces/not-a-uuid/files/search`)
+      .query({ q: 'a' })
+      .expect(400);
   });
 
   it('stores uploads once each, git-ignored, inside the workspace folder', async () => {

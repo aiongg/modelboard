@@ -1,6 +1,6 @@
 import {
+  defaultItemSize,
   DEFAULT_AGENT_TITLE,
-  ITEM_KIND_SPECS,
   pickupTitle,
   titleMatches,
 } from '@modelboard/shared';
@@ -58,10 +58,11 @@ export const makeAgentUseCases = ({
     fields: NewAgentFields,
   ): Promise<{ agent: Agent; item: BoardItem; created: boolean }> => {
     const result = await tx.run(async (r) => {
-      const [existingAgent, existingItem, board] = await Promise.all([
+      const [existingAgent, existingItem, board, settings] = await Promise.all([
         r.agents.findById(input.agentId),
         r.items.findById(input.itemId),
         r.boards.findByWorkspace(workspaceId),
+        r.settings.get(),
       ]);
       if (existingAgent) {
         const item = existingItem?.item;
@@ -78,7 +79,7 @@ export const makeAgentUseCases = ({
       if (!board) throw new NotFoundError('workspace', workspaceId);
       const now = clock.now();
       const agent = buildAgent({ id: input.agentId, workspaceId, ...fields }, now);
-      const size = ITEM_KIND_SPECS.agent.defaultSize;
+      const size = defaultItemSize('agent', settings.windowSize);
       const item = buildAgentItem(
         board.id,
         input.itemId,
@@ -234,10 +235,11 @@ export const makeAgentUseCases = ({
       input: OpenAgentWindowInput,
     ): Promise<{ item: BoardItem; created: boolean }> => {
       const result = await tx.run(async (r) => {
-        const [agent, existingItem, window] = await Promise.all([
+        const [agent, existingItem, window, settings] = await Promise.all([
           r.agents.findById(agentId),
           r.items.findById(input.itemId),
           r.items.findByAgent(agentId),
+          r.settings.get(),
         ]);
         if (!agent) throw new NotFoundError('agent', agentId);
         if (existingItem) {
@@ -250,7 +252,7 @@ export const makeAgentUseCases = ({
         if (window) throw new ConflictError('agent', agentId, 'the agent already has a window');
         const board = await r.boards.findByWorkspace(agent.workspaceId);
         if (!board) throw new NotFoundError('workspace', agent.workspaceId);
-        const size = ITEM_KIND_SPECS.agent.defaultSize;
+        const size = defaultItemSize('agent', settings.windowSize);
         const item = buildAgentItem(
           board.id,
           input.itemId,

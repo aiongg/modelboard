@@ -13,13 +13,15 @@
     chat: AgentChatData;
     /** From the `BoardWindow` around the agent. */
     controls: WindowControls;
+    /** Show the model and usage row (small screens; a zoomed-out window is too far to read it). */
+    meta: boolean;
     /** The chat should be fetched: the preview is on screen. */
     onLoad: () => void;
     /** A tap (not a drag): open the agent full screen. */
     onOpen: () => void;
   }
 
-  let { chat, controls, onLoad, onOpen }: Props = $props();
+  let { chat, controls, meta, onLoad, onOpen }: Props = $props();
 
   const groups = $derived(
     groupTranscript({ entries: chat.entries, delta: chat.delta, outbox: chat.outbox }),
@@ -71,15 +73,17 @@
       sentChip={chat.sentChip}
       writtenChip={chat.writtenChip}
     />
-    <div class="meta">
-      <span class="model">{modelName} · {chat.agent.effort}</span>
-      <UsageBadge
-        lastActivityAt={chat.agent.lastActivityAt}
-        usage={chat.agent.usage}
-        context={chat.agent.context}
-        interactive={false}
-      />
-    </div>
+    {#if meta}
+      <div class="meta">
+        <span class="model">{modelName} · {chat.agent.effort}</span>
+        <UsageBadge
+          lastActivityAt={chat.agent.lastActivityAt}
+          usage={chat.agent.usage}
+          context={chat.agent.context}
+          interactive={false}
+        />
+      </div>
+    {/if}
   </div>
   <button type="button" class="open" onclick={onOpen}>Open chat</button>
 </section>

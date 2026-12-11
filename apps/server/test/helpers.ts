@@ -12,6 +12,7 @@ import {
   KyselyTransactionRunner,
   makeUseCases,
   NodeFileSystem,
+  RipgrepTextSearch,
   runMigrations,
   systemClock,
 } from '@modelboard/core';
@@ -59,6 +60,7 @@ export const buildTestApp = async (
     fs,
     accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve(home) },
     chatSearch: new CommandChatSearch(chatSearchCmd),
+    textSearch: new RipgrepTextSearch(),
     github: NO_GITHUB,
     transcripts: NO_TRANSCRIPTS,
     git: NO_GIT,

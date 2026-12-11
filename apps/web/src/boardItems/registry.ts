@@ -5,50 +5,53 @@ import StickyNote from '@lucide/svelte/icons/sticky-note';
 import { ITEM_KIND_SPECS, type BoardItem, type ItemKind } from '@modelboard/shared';
 import type { Component } from 'svelte';
 import type { ToolDefinition } from '../components/types.ts';
-import type { OverviewCardView } from '../components/types.ts';
+import AgentCard from './AgentCard.svelte';
 import AgentView from './AgentView.svelte';
-import { agentCard, diffCard, fileCard, githubCard, noteCard } from './cards.ts';
+import DiffCard from './DiffCard.svelte';
 import DiffView from './DiffView.svelte';
+import FileCard from './FileCard.svelte';
+import GithubCard from './GithubCard.svelte';
+import NoteCard from './NoteCard.svelte';
 import FileView from './FileView.svelte';
 import GithubView from './GithubView.svelte';
 import NoteView from './NoteView.svelte';
-import type { BoardItemContext, ItemKindEntry, ItemViewProps } from './types.ts';
+import type { ItemKindEntry, ItemViewProps } from './types.ts';
 
 /**
- * Kind registry: kind → view, sizes (from the shared specs) and tool. Adding a kind is one
+ * Kind registry: kind → view, minimum size (from the shared specs) and tool. Adding a kind is one
  * entry here plus its view, next to the shared registry entry.
  */
 export const BOARD_ITEM_KINDS: { readonly [K in ItemKind]: ItemKindEntry<K> } = {
   agent: {
     view: AgentView,
-    card: agentCard,
-    ...ITEM_KIND_SPECS.agent,
-    tool: { id: 'agent', label: 'Agent', icon: Bot, shortcut: 'A', variant: 'primary' },
+    card: AgentCard,
+    minSize: ITEM_KIND_SPECS.agent.minSize,
+    tool: { id: 'agent', label: 'Agent', icon: Bot, shortcut: 'newAgent', variant: 'primary' },
   },
   github: {
     view: GithubView,
-    card: githubCard,
-    ...ITEM_KIND_SPECS.github,
+    card: GithubCard,
+    minSize: ITEM_KIND_SPECS.github.minSize,
     // Agents create these; there is no button.
     tool: null,
   },
   note: {
     view: NoteView,
-    card: noteCard,
-    ...ITEM_KIND_SPECS.note,
-    tool: { id: 'note', label: 'Note', icon: StickyNote, shortcut: 'N' },
+    card: NoteCard,
+    minSize: ITEM_KIND_SPECS.note.minSize,
+    tool: { id: 'note', label: 'Note', icon: StickyNote, shortcut: 'newNote' },
   },
   file: {
     view: FileView,
-    card: fileCard,
-    ...ITEM_KIND_SPECS.file,
-    tool: { id: 'file', label: 'File', icon: FileCode, shortcut: 'F' },
+    card: FileCard,
+    minSize: ITEM_KIND_SPECS.file.minSize,
+    tool: { id: 'file', label: 'File', icon: FileCode, shortcut: 'newFile' },
   },
   diff: {
     view: DiffView,
-    card: diffCard,
-    ...ITEM_KIND_SPECS.diff,
-    tool: { id: 'diff', label: 'Diff', icon: FileDiff, shortcut: 'D' },
+    card: DiffCard,
+    minSize: ITEM_KIND_SPECS.diff.minSize,
+    tool: { id: 'diff', label: 'Diff', icon: FileDiff, shortcut: 'newDiff' },
   },
 };
 
@@ -64,7 +67,5 @@ export const itemView = (item: BoardItem): Component<ItemViewProps<BoardItem>> =
   BOARD_ITEM_KINDS[item.kind].view as Component<ItemViewProps<BoardItem>>;
 
 /** The overview card for an item. */
-export const itemCard = (item: BoardItem, ctx: BoardItemContext): OverviewCardView =>
-  (
-    BOARD_ITEM_KINDS[item.kind].card as (item: BoardItem, ctx: BoardItemContext) => OverviewCardView
-  )(item, ctx);
+export const itemCard = (item: BoardItem): Component<ItemViewProps<BoardItem>> =>
+  BOARD_ITEM_KINDS[item.kind].card as Component<ItemViewProps<BoardItem>>;

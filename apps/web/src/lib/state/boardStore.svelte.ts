@@ -3,7 +3,9 @@ import {
   EMPTY_USAGE,
   DEFAULT_AGENT_TITLE,
   boundsOf,
+  defaultItemSize,
   ITEM_KIND_SPECS,
+  ITEM_MAX_SIZE,
   DIFF_DEFAULT_DATA,
   FILE_DEFAULT_DATA,
   NOTE_DEFAULT_DATA,
@@ -22,11 +24,15 @@ import {
   type BoardItem,
   type BoardSnapshotResponse,
   type ClosedChat,
+  type CreateBoardItemInput,
   type ItemId,
   type DiffData,
   type DiffItem,
+  type ItemKind,
   type FileItem,
   type FileSelection,
+  type GithubItem,
+  type FileSidebar,
   type NoteColor,
   type NoteItem,
   type Point,
@@ -34,12 +40,14 @@ import {
   type Settings,
   type Size,
   type UpdateBoardItemPatch,
+  type WindowSize,
   type WorkspaceId,
 } from '@modelboard/shared';
 import { SvelteMap } from 'svelte/reactivity';
 import { nowTimestamp } from '../core/clock.ts';
 import { ChangedFields, missingIds } from '../core/fieldSet.ts';
 import { sameSelection } from '../core/fileSelection.ts';
+import { windowWidthForViewer } from '../core/fitWidth.ts';
 import { KeyedCache } from '../core/keyedCache.ts';
 import type { BoardGateway } from '../ports/boardGateway.ts';
 import { errorMessage } from '../ports/errors.ts';
@@ -60,10 +68,49 @@ type FrameField = 'x' | 'y' | 'width' | 'height' | 'z';
 
 type PickUpOp = Extract<SaveOp, { kind: 'pickUpAgent' }>;
 
+/** What an undo puts back: one gesture, a Tidy or an Arrange, or a closed window. */
+export type UndoKind = 'move' | 'resize' | 'tidy' | 'arrange' | 'close';
+
+/** The action the next `undo` reverts. `id`s grow with every action recorded on any board. */
+export interface UndoTop {
+  readonly id: number;
+  readonly kind: UndoKind;
+  /** The closed window's kind, for `close`. */
+  readonly itemKind: ItemKind | null;
+}
+
+type UndoAction =
+  | { readonly kind: Exclude<UndoKind, 'close'>; readonly rects: ReadonlyMap<ItemId, Rect> }
+  | { readonly kind: 'close'; readonly item: BoardItem };
+
+type UndoEntry = UndoAction & { readonly id: number };
+
+const UNDO_MAX = 50;
+let undoSerial = 0;
+
+const rectOf = ({ x, y, width, height }: Rect): Rect => ({ x, y, width, height });
+
+/** The create that puts a closed window back as it was. */
+const recreateInput = (item: NoteItem | FileItem | GithubItem | DiffItem): CreateBoardItemInput => {
+  const placement = { id: item.id, ...rectOf(item), z: item.z };
+  switch (item.kind) {
+    case 'note':
+      return { ...placement, kind: 'note', data: item.data };
+    case 'file':
+      return { ...placement, kind: 'file', data: item.data };
+    case 'github':
+      return { ...placement, kind: 'github', data: item.data };
+    case 'diff':
+      return { ...placement, kind: 'diff', data: item.data };
+  }
+};
+
 interface BoardDeps {
   readonly gateway: BoardGateway;
   readonly queue: SaveQueue;
   readonly agents: AgentsStore;
+  /** The `windowSize` setting, read when a window opens. */
+  readonly windowSize: () => WindowSize;
 }
 
 /** Defaults a new agent starts with; the server fills in what is missing. */
@@ -98,9 +145,20 @@ export class BoardStore {
     ).map((agent) => ({ agent, closed: !windowed.includes(agent.id) }));
   });
 
+  /** The user's own window actions on this board, oldest first; agents' and remote ones never. */
+  #undoStack = $state.raw<readonly UndoEntry[]>([]);
+  readonly canUndo = $derived(this.#undoStack.length > 0);
+  readonly undoTop: UndoTop | null = $derived.by(() => {
+    const top = this.#undoStack.at(-1);
+    if (!top) return null;
+    return { id: top.id, kind: top.kind, itemKind: top.kind === 'close' ? top.item.kind : null };
+  });
+
   readonly #deps: BoardDeps;
   /** Frame fields changed locally (drag, resize, raise) and not yet handed to the queue. */
   readonly #dirty = new ChangedFields<ItemId, FrameField>();
+  /** Where each window being moved or resized was when the gesture began; `commit` ends it. */
+  readonly #gestures = new SvelteMap<ItemId, Rect>();
   #loading: Promise<void> | null = null;
   #reloadQueued = false;
   /** Counts stream openings; a snapshot makes the board live if fetched after the last one. */
@@ -167,12 +225,27 @@ export class BoardStore {
 
   /** Creates a file window on the workspace folder in the free spot nearest `centre`; returns its id. */
   createFile(centre: Point): ItemId | null {
-    return this.#createItem(centre, { kind: 'file', data: { ...FILE_DEFAULT_DATA } });
+    return this.#createItem(centre, { kind: 'file', data: { ...FILE_DEFAULT_DATA, fit: true } });
   }
 
   /** Creates a diff window on the working tree in the free spot nearest `centre`; returns its id. */
   createDiff(centre: Point): ItemId | null {
     return this.#createItem(centre, { kind: 'diff', data: { ...DIFF_DEFAULT_DATA } });
+  }
+
+  /**
+   * Creates a diff window on the working tree showing `path`, right of `near.beside` if it has
+   * room, else near `centre`; returns its id.
+   */
+  openDiffWindow(path: string, near: { beside: ItemId | null; centre: Point }): ItemId | null {
+    const anchor = near.beside === null ? undefined : this.items.get(near.beside);
+    const placed =
+      anchor && placeRightOf(anchor, this.newWindowSize('diff'), [...this.items.values()]);
+    return this.#createItem(
+      near.centre,
+      { kind: 'diff', data: { ...DIFF_DEFAULT_DATA, path } },
+      placed,
+    );
   }
 
   /** Changes what a diff window compares or shows; a new comparison goes back to the file list. */
@@ -217,12 +290,29 @@ export class BoardStore {
       this.#setFileData(existing, { path, line });
       return existing.id;
     }
+    return this.openFileWindow(path, line, near);
+  }
+
+  /** Creates a file window for `path`, right of `near.beside` if it has room, else near `centre`. */
+  openFileWindow(
+    path: string,
+    line: number | null,
+    near: { beside: ItemId | null; centre: Point },
+  ): ItemId | null {
     const anchor = near.beside === null ? undefined : this.items.get(near.beside);
-    const size = ITEM_KIND_SPECS.file.defaultSize;
+    // A window popped out of a file window takes its size.
+    const size =
+      anchor?.kind === 'file'
+        ? { width: anchor.width, height: anchor.height }
+        : this.newWindowSize('file');
     const placed = anchor && placeRightOf(anchor, size, [...this.items.values()]);
+    const sidebar = anchor?.kind === 'file' ? anchor.data.sidebar : undefined;
     return this.#createItem(
       near.centre,
-      { kind: 'file', data: line === null ? { path } : { path, line } },
+      {
+        kind: 'file',
+        data: { path, ...(line !== null && { line }), ...(sidebar && { sidebar }), fit: true },
+      },
       placed,
     );
   }
@@ -234,7 +324,11 @@ export class BoardStore {
       item.data.path === data.path
         ? { ...data, selection: item.data.selection ?? null }
         : { ...data, selection: null };
-    this.items.set(item.id, { ...item, data: next, updatedAt: nowTimestamp() });
+    this.items.set(item.id, {
+      ...item,
+      data: { ...item.data, ...next },
+      updatedAt: nowTimestamp(),
+    });
     this.#deps.queue.enqueue({ kind: 'updateItem', itemId: item.id, patch: { data: next } });
   }
 
@@ -248,7 +342,7 @@ export class BoardStore {
   ): ItemId | null {
     const board = this.board;
     if (!board) return null;
-    const rect = placed ?? this.freeRectNear(centre, ITEM_KIND_SPECS[content.kind].defaultSize);
+    const rect = placed ?? this.freeRectNear(centre, this.newWindowSize(content.kind));
     const now = nowTimestamp();
     const item: NoteItem | FileItem | DiffItem = {
       id: newItemId(),
@@ -270,13 +364,48 @@ export class BoardStore {
     return id;
   }
 
-  /** Shows another file or folder in a file window, with no line highlighted. */
-  navigateFile(id: ItemId, path: string): void {
+  /** Shows a file or folder in a file window, with `line` highlighted (null: none). */
+  navigateFile(id: ItemId, path: string, line: number | null = null): void {
     const item = this.items.get(id);
-    if (item?.kind !== 'file' || item.data.path === path) return;
-    const data = { path, line: null, selection: null };
-    this.items.set(id, { ...item, data, updatedAt: nowTimestamp() });
+    if (item?.kind !== 'file') return;
+    if (item.data.path === path && (item.data.line ?? null) === line) return;
+    // The picked lines belong to the file they were picked in.
+    const data = item.data.path === path ? { line } : { path, line, selection: null };
+    this.items.set(id, { ...item, data: { ...item.data, ...data }, updatedAt: nowTimestamp() });
     this.#deps.queue.enqueue({ kind: 'updateItem', itemId: id, patch: { data } });
+  }
+
+  /** Saves a file window's sidebar width and whether it shows. */
+  setFileSidebar(id: ItemId, sidebar: FileSidebar): void {
+    const item = this.items.get(id);
+    if (item?.kind !== 'file') return;
+    const current = item.data.sidebar;
+    if (current?.width === sidebar.width && current.open === sidebar.open) return;
+    this.items.set(id, { ...item, data: { ...item.data, sidebar }, updatedAt: nowTimestamp() });
+    this.#deps.queue.enqueue({ kind: 'updateItem', itemId: id, patch: { data: { sidebar } } });
+  }
+
+  /** Widens or narrows a file window so its viewer, now `viewer` px wide, is `target` px wide. */
+  fitFileWidth(id: ItemId, target: number, viewer: number): void {
+    const item = this.items.get(id);
+    if (item?.kind !== 'file') return;
+    const width = windowWidthForViewer(
+      item.width,
+      viewer,
+      target,
+      ITEM_KIND_SPECS.file.minSize.width,
+      ITEM_MAX_SIZE,
+    );
+    this.setRect(id, { x: item.x, y: item.y, width, height: item.height });
+    this.commit(id);
+  }
+
+  /** Marks a new file window's first fit as done (or not). */
+  setFileFit(id: ItemId, fit: boolean): void {
+    const item = this.items.get(id);
+    if (item?.kind !== 'file' || (item.data.fit ?? false) === fit) return;
+    this.items.set(id, { ...item, data: { ...item.data, fit }, updatedAt: nowTimestamp() });
+    this.#deps.queue.enqueue({ kind: 'updateItem', itemId: id, patch: { data: { fit } } });
   }
 
   /** Sets the lines picked in a file window, or clears them. */
@@ -285,6 +414,11 @@ export class BoardStore {
     if (item?.kind !== 'file' || sameSelection(item.data.selection ?? null, selection)) return;
     this.items.set(id, { ...item, data: { ...item.data, selection }, updatedAt: nowTimestamp() });
     this.#deps.queue.enqueue({ kind: 'updateItem', itemId: id, patch: { data: { selection } } });
+  }
+
+  /** The size of a new window of `kind`, from the `windowSize` setting; notes have their own. */
+  newWindowSize(kind: ItemKind): Size {
+    return defaultItemSize(kind, this.#deps.windowSize());
   }
 
   /** The free spot nearest `centre` (world coordinates) for a new window of `size`. */
@@ -332,7 +466,7 @@ export class BoardStore {
       (i) => i.kind === 'agent' && i.data.agentId === fromAgentId,
     );
     const anchor = fromItem ?? { x: 0, y: 0, width: 0, height: 0 };
-    const rect = placeRightOf(anchor, ITEM_KIND_SPECS.agent.defaultSize, [...this.items.values()]);
+    const rect = placeRightOf(anchor, this.newWindowSize('agent'), [...this.items.values()]);
     const { agent, item } = this.#addLocalAgent(board, rect, {
       title: pickupTitle(from.title),
       model: from.model,
@@ -374,7 +508,7 @@ export class BoardStore {
       if (!this.#deps.agents.get(op.agent.id)) this.#deps.agents.addLocal(op.agent);
       if (!closing.includes(op.itemId) && !this.items.has(op.itemId)) {
         const { x, y, width, height } = op.input;
-        const size = ITEM_KIND_SPECS.agent.defaultSize;
+        const size = this.newWindowSize('agent');
         this.items.set(op.itemId, {
           id: op.itemId,
           boardId: board.id,
@@ -441,9 +575,10 @@ export class BoardStore {
 
   /**
    * Puts a closed chat's window back at `rect` (already snapped) and returns its id. An agent
-   * that has a window keeps it: its id is returned instead.
+   * that has a window keeps it: its id is returned instead. `itemId` reuses the closed window's
+   * id, so the write waits behind the close in that window's queue.
    */
-  reopenAgent(agentId: AgentId, rect: Rect): ItemId | null {
+  reopenAgent(agentId: AgentId, rect: Rect, itemId: ItemId = newItemId()): ItemId | null {
     const board = this.board;
     if (!board) return null;
     const existing = [...this.items.values()].find(
@@ -452,7 +587,7 @@ export class BoardStore {
     if (existing) return existing.id;
     const now = nowTimestamp();
     const item: AgentItem = {
-      id: newItemId(),
+      id: itemId,
       boardId: board.id,
       kind: 'agent',
       ...rect,
@@ -476,21 +611,24 @@ export class BoardStore {
     return this.#deps.gateway.listClosedChats(this.workspaceId, query);
   }
 
-  /** Moves or resizes a window locally; `commit` saves it. */
+  /** Moves or resizes a window locally; `commit` saves it and ends the gesture. */
   setRect(id: ItemId, rect: Rect): void {
     const item = this.items.get(id);
     if (!item) return;
+    if (!this.#gestures.has(id)) this.#gestures.set(id, rectOf(item));
+    this.#setRect(item, rect);
+  }
+
+  #setRect(item: BoardItem, rect: Rect): void {
+    const id = item.id;
     const changed = (['x', 'y', 'width', 'height'] as const).filter((k) => item[k] !== rect[k]);
     if (changed.length === 0) return;
     this.#dirty.add(id, changed);
     this.items.set(id, { ...item, ...rect, updatedAt: nowTimestamp() });
   }
 
-  /**
-   * Cleans up the windows where they are (see `tidyLayout`) and saves each changed one. Returns
-   * the previous rects for `restoreRects`; null if nothing changed.
-   */
-  tidy(): Map<ItemId, Rect> | null {
+  /** Cleans up the windows where they are (see `tidyLayout`) and saves each changed one. */
+  tidy(): void {
     const items = [...this.items.values()];
     const rects = tidyLayout(
       items.map((item) => ({
@@ -499,15 +637,15 @@ export class BoardStore {
         minSize: ITEM_KIND_SPECS[item.kind].minSize,
       })),
     );
-    return this.#applyRects(rects);
+    const previous = this.#applyRects(rects);
+    if (previous) this.#record({ kind: 'tidy', rects: previous });
   }
 
   /**
    * Rearranges every window by agent family, wrapping to about `aspect` (width over height), and
-   * saves each moved one. Returns the previous rects for `restoreRects` and the arranged bounds;
-   * null if nothing moved.
+   * saves each moved one. Returns the arranged bounds; null if nothing moved.
    */
-  reflow(aspect: number): { previous: Map<ItemId, Rect>; bounds: Rect } | null {
+  reflow(aspect: number): Rect | null {
     const items = [...this.items.values()];
     const positions = reflowLayout(
       items,
@@ -519,12 +657,9 @@ export class BoardStore {
     );
     const bounds = boundsOf(rects.values());
     const previous = this.#applyRects(rects);
-    return bounds && previous ? { previous, bounds } : null;
-  }
-
-  /** Puts windows back at the given rects and saves each one. */
-  restoreRects(rects: ReadonlyMap<ItemId, Rect>): void {
-    this.#applyRects(rects);
+    if (!previous) return null;
+    this.#record({ kind: 'arrange', rects: previous });
+    return bounds;
   }
 
   /** Moves and resizes the given windows, saving each one; returns the rects of those that changed. */
@@ -536,8 +671,8 @@ export class BoardStore {
       const { x, y, width, height } = item;
       if (x === to.x && y === to.y && width === to.width && height === to.height) continue;
       previous.set(id, { x, y, width, height });
-      this.setRect(id, { x: to.x, y: to.y, width: to.width, height: to.height });
-      this.commit(id);
+      this.#setRect(item, rectOf(to));
+      this.#save(id);
     }
     return previous.size === 0 ? null : previous;
   }
@@ -553,8 +688,25 @@ export class BoardStore {
     this.items.set(id, { ...item, z: max + 1, updatedAt: nowTimestamp() });
   }
 
-  /** Saves the window's moved, resized or raised frame in one request. */
+  /**
+   * Saves the window's moved, resized or raised frame in one request. A move or resize since the
+   * last commit is one undo step.
+   */
   commit(id: ItemId): void {
+    const start = this.#gestures.get(id);
+    this.#gestures.delete(id);
+    const item = this.items.get(id);
+    if (start && item) {
+      const resized = item.width !== start.width || item.height !== start.height;
+      const moved = item.x !== start.x || item.y !== start.y;
+      if (resized || moved) {
+        this.#record({ kind: resized ? 'resize' : 'move', rects: new SvelteMap([[id, start]]) });
+      }
+    }
+    this.#save(id);
+  }
+
+  #save(id: ItemId): void {
     const fields = this.#dirty.take(id);
     const item = this.items.get(id);
     if (fields.length === 0 || !item) return;
@@ -593,11 +745,60 @@ export class BoardStore {
     this.#deps.queue.flush(id);
   }
 
-  /** Removes the window; for an agent, the server stops the agent and keeps its record. */
-  deleteItem(id: ItemId): void {
-    if (!this.items.delete(id)) return;
+  /**
+   * Removes the window; for an agent, the server stops the agent and keeps its record. `undoable:
+   * false` keeps it out of the undo stack, for a window that only stood for unfinished work.
+   */
+  deleteItem(id: ItemId, { undoable = true }: { undoable?: boolean } = {}): void {
+    const item = this.items.get(id);
+    if (!item) return;
+    this.items.delete(id);
     this.#dirty.delete(id);
+    this.#gestures.delete(id);
     this.#deps.queue.enqueue({ kind: 'deleteItem', itemId: id });
+    if (undoable) this.#record({ kind: 'close', item });
+  }
+
+  /**
+   * Reverts the user's last recorded window action on this board: windows moved, resized, tidied
+   * or arranged go back where they were (those since closed are skipped), and a closed window
+   * comes back where it was. An undo is not itself recorded.
+   */
+  undo(): void {
+    const entry = this.#undoStack.at(-1);
+    if (!entry) return;
+    this.#undoStack = this.#undoStack.slice(0, -1);
+    if (entry.kind === 'close') this.#reopen(entry.item);
+    else this.#applyRects(entry.rects);
+  }
+
+  #record(action: UndoAction): void {
+    undoSerial += 1;
+    this.#undoStack = [...this.#undoStack, { ...action, id: undoSerial }].slice(-UNDO_MAX);
+  }
+
+  /**
+   * Puts a closed window back with its id, in front. The server deleted it, so windows other
+   * than chats are created again from the copy kept at closing, with any text not yet saved;
+   * an agent's window opens again. Either write waits behind the close in the item's queue.
+   */
+  #reopen(closed: BoardItem): void {
+    const board = this.board;
+    if (!board || this.items.has(closed.id)) return;
+    if (closed.kind === 'agent') {
+      if (this.#deps.agents.get(closed.data.agentId)) {
+        this.reopenAgent(closed.data.agentId, rectOf(closed), closed.id);
+      }
+      return;
+    }
+    const item = { ...closed, z: this.maxZ + 1, updatedAt: nowTimestamp() };
+    this.items.set(item.id, item);
+    this.#deps.queue.enqueue({
+      kind: 'createItem',
+      itemId: item.id,
+      boardId: board.id,
+      input: recreateInput(item),
+    });
   }
 
   async #fetch(): Promise<void> {

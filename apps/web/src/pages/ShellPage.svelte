@@ -1,17 +1,17 @@
 <script lang="ts">
   import LogOut from '@lucide/svelte/icons/log-out';
   import Menu from '@lucide/svelte/icons/menu';
+  import Search from '@lucide/svelte/icons/search';
   import Settings from '@lucide/svelte/icons/settings';
   import {
     centredRect,
     chatActivityAt,
-    ITEM_KIND_SPECS,
     titleMatches,
     type Agent,
     type AgentId,
     type WorkspaceId,
   } from '@modelboard/shared';
-  import { untrack } from 'svelte';
+  import { flushSync, untrack } from 'svelte';
   import Button from '../components/atoms/Button.svelte';
   import Icon from '../components/atoms/Icon.svelte';
   import IconButton from '../components/atoms/IconButton.svelte';
@@ -21,6 +21,21 @@
   import WorkspaceTabs from '../components/organisms/WorkspaceTabs.svelte';
   import AppShell from '../components/templates/AppShell.svelte';
   import type { ChatView, NeedsYouView, WorkspaceView } from '../components/types.ts';
+  import {
+    focusActiveField,
+    isActivatable,
+    isEditableTarget,
+    isMacPlatform,
+    isOverlayOpen,
+    leaveField,
+  } from '../lib/actions/keyboard.ts';
+  import {
+    matchShortcut,
+    resolveBindings,
+    shortcutLabel,
+    tabNumber,
+    type ShortcutId,
+  } from '../lib/core/shortcuts.ts';
   import { agentActivity, newsEndedAt, type AgentActivity } from '../lib/core/agentStatus.ts';
   import { needsYou, workspaceActivity, type ChatAttention } from '../lib/core/attention.ts';
   import { baseName, byRecent, filterByPath, tabAfterClose } from '../lib/core/tabs.ts';
@@ -33,6 +48,7 @@
     routeWorkspaceId,
     settingsPath,
     workspacePath,
+    type SettingsSection,
   } from '../lib/routing/routes.ts';
   import {
     getAuthStore,
@@ -47,12 +63,14 @@
     getWorkspacesStore,
   } from '../lib/state/context.ts';
   import AgentPage from './AgentPage.svelte';
+  import type { BoardCommands } from './boardCommands.ts';
   import EmptyPage from './EmptyPage.svelte';
-  import type { ItemRoute } from './itemRoutes.ts';
+  import { backToBoard, type ItemRoute } from './itemRoutes.ts';
   import DiffPage from './DiffPage.svelte';
   import GithubPage from './GithubPage.svelte';
   import FilePage from './FilePage.svelte';
   import NotePage from './NotePage.svelte';
+  import OmniSearchPage from './OmniSearchPage.svelte';
   import SettingsPage from './SettingsPage.svelte';
   import WorkspacePage from './WorkspacePage.svelte';
 
@@ -332,7 +350,7 @@
     if (!board) return;
     leaveNav();
     const agentId = id as AgentId;
-    board.reopenAgent(agentId, centredRect(camera.worldCentre, ITEM_KIND_SPECS.agent.defaultSize));
+    board.reopenAgent(agentId, centredRect(camera.worldCentre, board.newWindowSize('agent')));
     router.navigate(agentPath(board.workspaceId, agentId));
   }
 
@@ -386,9 +404,9 @@
     router.navigate(workspacePath(workspace.id));
   }
 
-  function openSettings() {
+  function openSettings(section: SettingsSection | null = null) {
     leaveNav();
-    router.navigate(settingsPath(workspaces.activeId));
+    router.navigate(settingsPath(workspaces.activeId, section));
   }
 
   function setNavPinned(pinned: boolean) {
@@ -399,7 +417,111 @@
   function showPicker() {
     pickerOpen = true;
   }
+
+  const mac = isMacPlatform();
+  const bindings = resolveBindings();
+  const searchKeys = shortcutLabel(bindings, 'omniSearch', mac);
+
+  /** The shown board's commands, while its page is mounted. */
+  let boardCommands = $state.raw<BoardCommands | null>(null);
+  let omniOpen = $state(false);
+  let omniQuery = $state('');
+
+  function openOmni(initialQuery: string) {
+    omniQuery = initialQuery;
+    omniOpen = true;
+    // Show it and focus its input inside this input event, so phones open the keyboard.
+    flushSync();
+  }
+
+  /** Runs a board command; false when no board is on screen or the command did nothing. */
+  function onBoard(run: (commands: BoardCommands) => boolean): boolean {
+    if (!boardCommands || fullscreen) return false;
+    return run(boardCommands);
+  }
+
+  /**
+   * Escape: out of a text field, else out of the item shown full screen, else back from a zoom
+   * to a window.
+   */
+  function escapeKey(target: EventTarget | null): boolean {
+    if (target instanceof HTMLElement && isEditableTarget(target)) {
+      leaveField(target);
+      return true;
+    }
+    if (fullscreen) {
+      backToBoard(router, fullscreen.workspaceId);
+      return true;
+    }
+    return onBoard((board) => board.returnFromZoom());
+  }
+
+  /** True when the shortcut did something, so the key's default action is dropped. */
+  function runShortcut(id: ShortcutId, target: EventTarget | null): boolean {
+    const tab = tabNumber(id);
+    if (tab !== null) {
+      const workspace = workspaces.tabs[tab - 1];
+      if (workspace) selectWorkspace(workspace.id);
+      return workspace !== undefined;
+    }
+    switch (id) {
+      case 'omniSearch':
+      case 'omniSearchSlash':
+        openOmni('');
+        return true;
+      case 'goToFile':
+        openOmni('/');
+        return true;
+      case 'newAgent':
+        return onBoard((board) => {
+          board.newAgent();
+          return true;
+        });
+      case 'newNote':
+        return onBoard((board) => {
+          board.newNote();
+          return true;
+        });
+      case 'newFile':
+        return onBoard((board) => {
+          board.newFile();
+          return true;
+        });
+      case 'newDiff':
+        return onBoard((board) => {
+          board.newDiff();
+          return true;
+        });
+      case 'previousWindow':
+      case 'nextWindow':
+        return onBoard((board) => {
+          board.stepWindow(id === 'nextWindow' ? 1 : -1);
+          return true;
+        });
+      case 'zoomToWindow':
+        return onBoard((board) => board.zoomToWindow());
+      case 'undo':
+        return onBoard((board) => board.undo());
+      case 'focusField':
+        return !isActivatable(target) && focusActiveField();
+      case 'escape':
+        return escapeKey(target);
+      default:
+        return false;
+    }
+  }
+
+  function onKeydown(event: KeyboardEvent) {
+    // Taken by the focused control (a list, an editor), or a dialog, popover, menu or the
+    // settings screen has the keys.
+    if (event.defaultPrevented || isOverlayOpen() || router.route.kind === 'settings') return;
+    const typing = isEditableTarget(event.target);
+    const id = matchShortcut(event, { typing, mac }, bindings);
+    if (id !== null && runShortcut(id, event.target)) event.preventDefault();
+  }
 </script>
+
+<svelte:window onkeydown={onKeydown} />
 
 <svelte:head>
   <title>{activeTab ? `${activeTab.label} · Modelboard` : 'Modelboard'}</title>
@@ -436,7 +558,11 @@
     }}
   >
     {#snippet footer()}
-      <Button onclick={openSettings}>
+      <Button
+        onclick={() => {
+          openSettings();
+        }}
+      >
         <Icon icon={Settings} size={16} />
         Settings
         {#if retentionWarnings.length > 0}
@@ -473,6 +599,16 @@
         }}
       />
     {/if}
+    <IconButton
+      icon={Search}
+      label="Search"
+      size="sm"
+      title={searchKeys ? `Search (${searchKeys.text})` : 'Search'}
+      aria-keyshortcuts={searchKeys?.aria}
+      onclick={() => {
+        openOmni('');
+      }}
+    />
   {/snippet}
 
   {#snippet tabs()}
@@ -483,6 +619,9 @@
       onSelect={selectWorkspace}
       onClose={closeTab}
       onOpenFolder={showPicker}
+      onMove={(id: string, index: number) => {
+        workspaces.move(id as WorkspaceId, index);
+      }}
     />
   {/snippet}
 
@@ -501,7 +640,18 @@
       </Panel>
     </div>
   {:else if workspaces.activeId}
-    <WorkspacePage workspaceId={workspaces.activeId} {focusRoute} />
+    <WorkspacePage
+      workspaceId={workspaces.activeId}
+      {focusRoute}
+      {bindings}
+      {mac}
+      onCommands={(commands: BoardCommands | null) => {
+        boardCommands = commands;
+      }}
+      onSearchFiles={() => {
+        openOmni('/');
+      }}
+    />
   {:else if workspaces.loadState.kind === 'ready'}
     <EmptyPage onOpenFolder={showPicker} onSelectWorkspace={selectWorkspace} />
   {/if}
@@ -528,6 +678,18 @@
     {/if}
 
     {#if !navPinned}{@render sideNav(false)}{/if}
+
+    <OmniSearchPage
+      open={omniOpen}
+      initialQuery={omniQuery}
+      commands={boardCommands}
+      onClose={() => {
+        omniOpen = false;
+      }}
+      onReopenChat={openChat}
+      onOpenFolder={showPicker}
+      onSettings={openSettings}
+    />
 
     <FolderPicker
       open={pickerOpen}

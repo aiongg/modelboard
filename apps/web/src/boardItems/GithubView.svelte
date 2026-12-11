@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { GithubItem } from '@modelboard/shared';
-  import GithubPreview from '../components/organisms/GithubPreview.svelte';
+  import GithubCard from './GithubCard.svelte';
   import GithubWindow from '../components/organisms/GithubWindow.svelte';
   import type { ItemViewProps } from './types.ts';
 
@@ -14,16 +14,7 @@
 </script>
 
 {#if ctx.compact}
-  <GithubPreview
-    repo={item.data.repo}
-    items={item.data.items}
-    {view}
-    {controls}
-    onRefresh={refresh}
-    onOpen={() => {
-      ctx.onOpenItem(item.id);
-    }}
-  />
+  <GithubCard {item} {controls} {ctx} />
 {:else}
   <GithubWindow
     repo={item.data.repo}

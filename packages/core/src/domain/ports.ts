@@ -242,6 +242,40 @@ export interface FileSystem {
   writeNewInside(root: string, path: string, data: Uint8Array): Promise<boolean>;
 }
 
+/** One line holding matches; `ranges` are `[start, end)` offsets into `text` (UTF-16 units). */
+export interface TextSearchHit {
+  /** As the search reports it: relative to the searched folder. */
+  path: string;
+  /** 1-based. */
+  line: number;
+  /** The whole line, without its line break. */
+  text: string;
+  ranges: [number, number][];
+}
+
+export interface TextSearchOptions {
+  caseSensitive: boolean;
+  /** Stop after this many matching lines in all; `truncated` when there were more. */
+  maxLines: number;
+  /** Matching lines taken from one file at most. */
+  maxPerFile: number;
+  /** Abandons the search (the request that asked for it went away). */
+  signal?: AbortSignal;
+}
+
+/**
+ * Plain-text search (the query as typed, not a pattern) over the files under a folder, skipping
+ * what git ignores and the folders `FileSystem.listInside` leaves out. Never follows symlinks.
+ * UnavailableError when the search tool is missing.
+ */
+export interface TextSearch {
+  search(
+    root: string,
+    query: string,
+    options: TextSearchOptions,
+  ): Promise<{ hits: TextSearchHit[]; truncated: boolean }>;
+}
+
 export interface ChatSearchHit {
   claudeSessionId: string;
   /** Plain text around the match. */
