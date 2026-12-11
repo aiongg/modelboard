@@ -2,14 +2,17 @@
   import { opensField } from '../../lib/actions/keyboard.ts';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import Trash from '@lucide/svelte/icons/trash-2';
-  import { NOTE_TEXT_MAX, type NoteColor } from '@modelboard/shared';
+  import type { NoteColor } from '@modelboard/shared';
   import { flushSync, untrack } from 'svelte';
-  import { editAtEnd } from '../../lib/actions/focus.ts';
+  import { sourceOffsetAtPoint } from '../../lib/actions/noteCaret.ts';
   import { splitNoteTitle } from '../../lib/core/noteTitle.ts';
   import IconButton from '../atoms/IconButton.svelte';
+  import type { NoteCaret } from '../atoms/noteEditor.ts';
   import ItemChip from '../molecules/ItemChip.svelte';
   import NoteColorPicker from '../molecules/NoteColorPicker.svelte';
+  import NoteEditor from '../molecules/NoteEditor.svelte';
   import NoteMarkdown from '../molecules/NoteMarkdown.svelte';
+  import { preloadNoteEditor } from '../molecules/noteEditorLoader.ts';
   import type { ItemChipView } from '../types.ts';
 
   interface Props {
@@ -39,9 +42,14 @@
 
   // An empty note has nothing to read: it opens in the editor.
   let editing = $state(untrack(() => text === ''));
+  let caret = $state<NoteCaret>('end');
+  let body = $state<HTMLElement>();
   const parts = $derived(splitNoteTitle(text));
 
-  function startEditing() {
+  preloadNoteEditor();
+
+  function startEditing(at: NoteCaret) {
+    caret = at;
     editing = true;
     // Focus inside this input event, or mobile browsers won't open the keyboard.
     flushSync();
@@ -56,20 +64,22 @@
     if (event.target instanceof Element && event.target.closest('a, button')) return;
     // Selecting text to copy it is not a request to edit.
     if (window.getSelection()?.isCollapsed === false) return;
-    startEditing();
+    const offset = body
+      ? sourceOffsetAtPoint(
+          body,
+          event.clientX,
+          event.clientY,
+          text,
+          text.length - parts.body.length,
+        )
+      : null;
+    startEditing(offset === null ? 'end' : { offset, clientY: event.clientY });
   }
 
   function onBodyKeydown(event: KeyboardEvent) {
     if (event.key !== 'Enter' || event.target !== event.currentTarget) return;
     event.preventDefault();
-    startEditing();
-  }
-
-  function onTextKeydown(event: KeyboardEvent) {
-    if (event.key !== 'Escape') return;
-    event.preventDefault();
-    event.stopPropagation();
-    stopEditing();
+    startEditing('end');
   }
 </script>
 
@@ -83,19 +93,12 @@
   <div class="source"><ItemChip chip={source} onOpen={onOpenSource} /></div>
 {/if}
 {#if editing}
-  <textarea
-    class="text"
-    data-primary-field
-    aria-label="Note text"
-    placeholder="Type something…"
-    maxlength={NOTE_TEXT_MAX}
-    spellcheck="true"
-    bind:value={() => text, onTextChange}
-    onblur={stopEditing}
-    onkeydown={onTextKeydown}
-    {@attach editAtEnd}></textarea>
+  <div class="editor">
+    <NoteEditor {text} {caret} {onTextChange} onBlur={stopEditing} onEscape={stopEditing} />
+  </div>
 {:else}
   <div
+    bind:this={body}
     class="body"
     role="button"
     data-primary-field
@@ -103,7 +106,9 @@
     aria-label="Edit note"
     onclick={onBodyClick}
     onkeydown={onBodyKeydown}
-    {@attach opensField(startEditing)}
+    {@attach opensField(() => {
+      startEditing('end');
+    })}
   >
     <NoteMarkdown source={parts.body} empty={text === ''} />
   </div>
@@ -150,30 +155,24 @@
     --item-chip-ink: var(--note-ink);
   }
 
-  .text,
+  .editor,
   .body {
     flex: 1;
     min-height: 0;
-    padding: var(--space-4) 20px calc(var(--space-4) + var(--keyboard-safe-bottom, 0px));
     color: var(--note-ink);
-    font-size: var(--text-md);
-    line-height: 1.6;
   }
 
-  .text {
-    width: 100%;
-    border: 0;
-    background: transparent;
-    resize: none;
-    outline: none;
-  }
-
-  .text::placeholder {
-    color: currentColor;
-    opacity: 0.4;
+  .editor {
+    display: flex;
+    flex-direction: column;
+    --note-editor-padding: var(--space-4) 20px
+      calc(var(--space-4) + var(--keyboard-safe-bottom, 0px));
   }
 
   .body {
+    padding: var(--space-4) 20px calc(var(--space-4) + var(--keyboard-safe-bottom, 0px));
+    font-size: var(--text-md);
+    line-height: 1.6;
     overflow-y: auto;
     overscroll-behavior: contain;
     cursor: text;
