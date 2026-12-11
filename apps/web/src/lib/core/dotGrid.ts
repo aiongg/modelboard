@@ -1,20 +1,21 @@
+import { GRID_SIZE } from '@modelboard/shared';
 import type { Viewport } from './viewport.ts';
 
 /** Dots are never closer than this on screen… */
 export const MIN_DOT_SPACING = 12;
-/** …and the fine layer reaches full strength at this spacing; the coarse layer is twice as far. */
+/** …and the fine layer reaches full strength at twice that. */
 const FULL_DOT_SPACING = MIN_DOT_SPACING * 2;
-const BASE_WORLD_SPACING = 24;
 
 /**
- * Two dot layers drawn as CSS backgrounds. The coarse layer (every other fine dot) is always
- * fully visible; the fine layer fades in as it spreads out. Crossing a power of two swaps the
- * layers with no visible jump, so on-screen spacing stays between 12px and 48px at any zoom.
+ * Two dot layers drawn as CSS backgrounds. Every dot sits on a world multiple of `GRID_SIZE`,
+ * so items snapped to the grid line up with dots at any zoom. Zoomed out, the fine layer is
+ * every `GRID_SIZE · 2^k` world units (the smallest k that keeps dots at least 12px apart) and
+ * fades in as it spreads out; the coarse layer, every other fine dot, is always fully visible.
  */
 export interface DotGrid {
-  /** On-screen distance between fine dots, in [12, 24). */
+  /** On-screen distance between fine dots, at least 12px. */
   readonly fineSpacing: number;
-  /** On-screen distance between coarse dots, in [24, 48). */
+  /** On-screen distance between coarse dots. */
   readonly coarseSpacing: number;
   /** Fine-layer opacity in [0, 1]. */
   readonly fineOpacity: number;
@@ -26,10 +27,9 @@ export interface DotGrid {
 const mod = (value: number, divisor: number): number => ((value % divisor) + divisor) % divisor;
 
 export const dotGrid = (viewport: Viewport): DotGrid => {
-  let spacing = BASE_WORLD_SPACING * viewport.zoom;
-  while (spacing < MIN_DOT_SPACING) spacing *= 2;
-  while (spacing >= FULL_DOT_SPACING) spacing /= 2;
-
+  let worldSpacing = GRID_SIZE;
+  while (worldSpacing * viewport.zoom < MIN_DOT_SPACING) worldSpacing *= 2;
+  const spacing = worldSpacing * viewport.zoom;
   const coarseSpacing = spacing * 2;
   // Each tile draws its dot in the tile centre, so shift by half a tile.
   const offset = (tile: number) => ({
@@ -40,7 +40,7 @@ export const dotGrid = (viewport: Viewport): DotGrid => {
   return {
     fineSpacing: spacing,
     coarseSpacing,
-    fineOpacity: (spacing - MIN_DOT_SPACING) / (FULL_DOT_SPACING - MIN_DOT_SPACING),
+    fineOpacity: Math.min(1, (spacing - MIN_DOT_SPACING) / (FULL_DOT_SPACING - MIN_DOT_SPACING)),
     fineOffset: offset(spacing),
     coarseOffset: offset(coarseSpacing),
   };
