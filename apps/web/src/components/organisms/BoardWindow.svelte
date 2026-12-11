@@ -6,10 +6,12 @@
   import { doubleClick } from '../../lib/actions/doubleClick.ts';
   import { drag } from '../../lib/actions/drag.ts';
   import {
+    dotsLabel,
     landMove,
     landResize,
     RESIZE_EDGES,
     resizeRect,
+    sizeInDots,
     snapMovedRect,
     type Landing,
     type ResizeEdge,
@@ -119,6 +121,8 @@
 
   /** What the window snaps to on release, shown while it moves or resizes. */
   let guides = $state<readonly SnapGuide[]>([]);
+  /** Where a resize will land, labelled with its size while the resize lasts. */
+  let resized = $state<Rect | null>(null);
   let others: readonly Rect[] = [];
   /** Alt held: the window snaps to the grid only. */
   let free = false;
@@ -133,6 +137,7 @@
 
   function finish(moved: boolean, snap: (r: Rect) => Rect) {
     guides = [];
+    resized = null;
     if (moved) update(snap(current));
     interaction = 'idle';
     onCommit();
@@ -239,7 +244,9 @@
           interaction = 'resizing';
           free = event.altKey;
           update(resizeRect(start, edge, delta, minSize));
-          guides = landResize(current, edge, minSize, landing()).guides;
+          const landed = landResize(current, edge, minSize, landing());
+          guides = landed.guides;
+          resized = landed.rect;
         },
         onEnd: (moved) => {
           finish(moved, (r) => landResize(r, edge, minSize, landing()).rect);
@@ -362,6 +369,19 @@
         style:height="{Math.abs(guide.y2 - guide.y1)}px"
       ></div>
     {/each}
+  </div>
+{/if}
+
+{#if resized}
+  <div
+    class="size-label"
+    aria-hidden="true"
+    style:z-index={z + 1}
+    style:--zoom={zoom}
+    style:--x="{resized.x + resized.width / 2}px"
+    style:--y="{resized.y + resized.height}px"
+  >
+    {dotsLabel(sizeInDots(resized))}
   </div>
 {/if}
 
@@ -535,6 +555,24 @@
     min-height: calc(1px / var(--zoom, 1));
     margin: calc(-0.5px / var(--zoom, 1));
     background: var(--color-accent);
+  }
+
+  /* Centred under where the window will land, at one size on screen. */
+  .size-label {
+    position: absolute;
+    left: 0;
+    top: 0;
+    translate: calc(var(--x) - 50%) calc(var(--y) + 8px / var(--zoom, 1));
+    scale: calc(1 / var(--zoom, 1));
+    transform-origin: top center;
+    padding: 2px var(--space-2);
+    border-radius: var(--radius-pill);
+    background: var(--color-accent);
+    color: var(--color-ink-inverse);
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
   }
 
   .window[data-interaction='resizing'] {

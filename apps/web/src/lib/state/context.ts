@@ -1,4 +1,5 @@
 import { createContext } from 'svelte';
+import type { DiffGateway } from '../ports/diffGateway.ts';
 import type { FileGateway } from '../ports/fileGateway.ts';
 import type { Router } from '../routing/router.svelte.ts';
 import type { AgentsStore } from './agentsStore.svelte.ts';
@@ -33,3 +34,4 @@ export const [getRouter, setRouter] = createContext<Router>();
 export const [getUploadsStore, setUploadsStore] = createContext<UploadsStore>();
 /** Workspace files are read on demand, with no store: file windows hold what they show. */
 export const [getFileGateway, setFileGateway] = createContext<FileGateway>();
+export const [getDiffGateway, setDiffGateway] = createContext<DiffGateway>();

@@ -6,6 +6,7 @@
   import { createHttpBoardGateway } from './lib/api/httpBoardGateway.ts';
   import { createHttpCommandGateway } from './lib/api/httpCommandGateway.ts';
   import { createHttpClient } from './lib/api/httpClient.ts';
+  import { createHttpDiffGateway } from './lib/api/httpDiffGateway.ts';
   import { createHttpFileGateway } from './lib/api/httpFileGateway.ts';
   import { createHttpGithubGateway } from './lib/api/httpGithubGateway.ts';
   import { createHttpSettingsGateway } from './lib/api/httpSettingsGateway.ts';
@@ -33,6 +34,7 @@
     setCommandsStore,
     setDevicePrefsStore,
     setLayoutStore,
+    setDiffGateway,
     setFileGateway,
     setRouter,
     setGithubStore,
@@ -87,10 +89,12 @@
     outbox: createLocalKeyedStorage('outbox', SavedMessage),
     seen: createLocalKeyedStorage('seen', SavedTimestamp),
   });
+  const settingsStore = new SettingsStore(createHttpSettingsGateway(http));
   const boardStores = new BoardStores({
     gateway: boardGateway,
     queue: saveQueue,
     agents: agentsStore,
+    windowSize: () => settingsStore.settings.windowSize,
   });
   const uploadsStore = new UploadsStore(
     createHttpUploadGateway({
@@ -109,7 +113,6 @@
     },
   });
   const workspacesStore = new WorkspacesStore(workspaceGateway);
-  const settingsStore = new SettingsStore(createHttpSettingsGateway(http));
   const commandsStore = new CommandsStore(createHttpCommandGateway(http));
   const githubStore = new GithubStore(createHttpGithubGateway(http));
   const viewportStore = new ViewportStore(createLocalViewportStorage(), animate);
@@ -143,6 +146,7 @@
   setRouter(router);
   setUploadsStore(uploadsStore);
   setFileGateway(createHttpFileGateway(http));
+  setDiffGateway(createHttpDiffGateway(http));
   void authStore.check();
 
   const signedIn = $derived(authStore.state.kind === 'authenticated');

@@ -5,6 +5,7 @@ import {
   createDatabase,
   createRepositories,
   GhCliGithub,
+  GitCli,
   NodeFileSystem,
   systemClock,
 } from '@modelboard/core';
@@ -38,6 +39,7 @@ const main = async (): Promise<void> => {
     repos: createRepositories(db, logger),
     fs: new NodeFileSystem(config.homeDir),
     github: new CachedGithub(new GhCliGithub(config.ghBin)),
+    git: new GitCli(),
     runtime: new ClaudeAgentSdkRuntime({
       claudeBin: config.claudeBin,
       homeDir: config.homeDir,
