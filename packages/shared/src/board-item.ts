@@ -41,7 +41,20 @@ export const selectionRange = (selection: FileSelection): string =>
     ? String(selection.from)
     : `${String(selection.from)}-${String(selection.to)}`;
 
-/** A file window: a file (`path` to it) or a folder's listing (`path` to the folder). */
+export const FILE_SIDEBAR_MIN_WIDTH = 160;
+export const FILE_SIDEBAR_MAX_WIDTH = 1_200;
+
+/** A file window's sidebar on wide windows: its width and whether it shows. */
+export const FileSidebar = z.object({
+  width: z.number().min(FILE_SIDEBAR_MIN_WIDTH).max(FILE_SIDEBAR_MAX_WIDTH),
+  open: z.boolean(),
+});
+export type FileSidebar = z.infer<typeof FileSidebar>;
+
+/** What a file window without saved sidebar settings shows. */
+export const FILE_SIDEBAR_DEFAULT: FileSidebar = { width: 240, open: true };
+
+/** A file window: a file (`path` to it), or a folder (`path` to it) revealed in its sidebar. */
 export const FileData = z.object({
   /** Relative to the workspace folder; `''` is the folder itself. */
   path: WorkspaceFilePath,
@@ -49,6 +62,8 @@ export const FileData = z.object({
   line: z.number().int().min(1).nullable().optional(),
   /** Lines the user selected to point an agent at; null or absent for none. */
   selection: FileSelection.nullable().optional(),
+  /** Absent until the user resizes or toggles the sidebar: `FILE_SIDEBAR_DEFAULT`. */
+  sidebar: FileSidebar.optional(),
 });
 export type FileData = z.infer<typeof FileData>;
 

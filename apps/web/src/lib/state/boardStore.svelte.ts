@@ -24,6 +24,7 @@ import {
   type ItemId,
   type FileItem,
   type FileSelection,
+  type FileSidebar,
   type NoteColor,
   type NoteItem,
   type Point,
@@ -172,12 +173,29 @@ export class BoardStore {
       this.#setFileData(existing, { path, line });
       return existing.id;
     }
+    return this.openFileWindow(path, line, near);
+  }
+
+  /** Creates a file window for `path`, right of `near.beside` if it has room, else near `centre`. */
+  openFileWindow(
+    path: string,
+    line: number | null,
+    near: { beside: ItemId | null; centre: Point },
+  ): ItemId | null {
     const anchor = near.beside === null ? undefined : this.items.get(near.beside);
-    const size = ITEM_KIND_SPECS.file.defaultSize;
+    // A window popped out of a file window takes its size.
+    const size =
+      anchor?.kind === 'file'
+        ? { width: anchor.width, height: anchor.height }
+        : ITEM_KIND_SPECS.file.defaultSize;
     const placed = anchor && placeRightOf(anchor, size, [...this.items.values()]);
+    const sidebar = anchor?.kind === 'file' ? anchor.data.sidebar : undefined;
     return this.#createItem(
       near.centre,
-      { kind: 'file', data: line === null ? { path } : { path, line } },
+      {
+        kind: 'file',
+        data: { path, ...(line !== null && { line }), ...(sidebar && { sidebar }) },
+      },
       placed,
     );
   }
@@ -189,7 +207,11 @@ export class BoardStore {
       item.data.path === data.path
         ? { ...data, selection: item.data.selection ?? null }
         : { ...data, selection: null };
-    this.items.set(item.id, { ...item, data: next, updatedAt: nowTimestamp() });
+    this.items.set(item.id, {
+      ...item,
+      data: { ...item.data, ...next },
+      updatedAt: nowTimestamp(),
+    });
     this.#deps.queue.enqueue({ kind: 'updateItem', itemId: item.id, patch: { data: next } });
   }
 
@@ -222,13 +244,25 @@ export class BoardStore {
     return id;
   }
 
-  /** Shows another file or folder in a file window, with no line highlighted. */
-  navigateFile(id: ItemId, path: string): void {
+  /** Shows a file or folder in a file window, with `line` highlighted (null: none). */
+  navigateFile(id: ItemId, path: string, line: number | null = null): void {
     const item = this.items.get(id);
-    if (item?.kind !== 'file' || item.data.path === path) return;
-    const data = { path, line: null, selection: null };
-    this.items.set(id, { ...item, data, updatedAt: nowTimestamp() });
+    if (item?.kind !== 'file') return;
+    if (item.data.path === path && (item.data.line ?? null) === line) return;
+    // The picked lines belong to the file they were picked in.
+    const data = item.data.path === path ? { line } : { path, line, selection: null };
+    this.items.set(id, { ...item, data: { ...item.data, ...data }, updatedAt: nowTimestamp() });
     this.#deps.queue.enqueue({ kind: 'updateItem', itemId: id, patch: { data } });
+  }
+
+  /** Saves a file window's sidebar width and whether it shows. */
+  setFileSidebar(id: ItemId, sidebar: FileSidebar): void {
+    const item = this.items.get(id);
+    if (item?.kind !== 'file') return;
+    const current = item.data.sidebar;
+    if (current?.width === sidebar.width && current.open === sidebar.open) return;
+    this.items.set(id, { ...item, data: { ...item.data, sidebar }, updatedAt: nowTimestamp() });
+    this.#deps.queue.enqueue({ kind: 'updateItem', itemId: id, patch: { data: { sidebar } } });
   }
 
   /** Sets the lines picked in a file window, or clears them. */

@@ -9,12 +9,7 @@ import {
   syntaxHighlighting,
   type StreamParser,
 } from '@codemirror/language';
-import {
-  highlightSelectionMatches,
-  openSearchPanel,
-  search,
-  searchKeymap,
-} from '@codemirror/search';
+import { highlightSelectionMatches } from '@codemirror/search';
 import {
   Compartment,
   EditorState,
@@ -29,11 +24,15 @@ import {
   highlightSpecialChars,
   keymap,
   lineNumbers,
+  MatchDecorator,
+  ViewPlugin,
   type DecorationSet,
+  type ViewUpdate,
 } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
 import type { FileLanguage, FileSelection } from '@modelboard/shared';
 import { selectedLines } from '../../lib/core/fileSelection.ts';
+import { queryPattern } from '../../lib/core/textSearch.ts';
 import { SCROLL_REGION_ATTR } from '../../lib/actions/panZoom.ts';
 
 const legacy = (parser: StreamParser<unknown>): Extension => StreamLanguage.define(parser);
@@ -116,32 +115,11 @@ const theme = EditorView.theme({
     backgroundColor: 'var(--color-warning-soft)',
     outline: '1px solid var(--color-warning)',
   },
-  '.cm-searchMatch-selected': { backgroundColor: 'var(--color-busy-soft)' },
   '.cm-selectionMatch': { backgroundColor: 'var(--color-accent-soft)' },
   '.cm-foldPlaceholder': {
     backgroundColor: 'var(--color-surface-active)',
     border: 'none',
     color: 'var(--color-ink-muted)',
-  },
-  '.cm-panels': {
-    backgroundColor: 'var(--color-surface-hover)',
-    color: 'var(--color-ink)',
-  },
-  '.cm-panels-top': { borderBottom: '1px solid var(--color-border)' },
-  '.cm-panel.cm-search': { fontFamily: 'inherit', fontSize: 'var(--text-sm)' },
-  '.cm-panel.cm-search input, .cm-panel.cm-search button': { fontSize: 'inherit' },
-  '.cm-textfield': {
-    border: '1px solid var(--color-border-strong)',
-    borderRadius: 'var(--radius-sm)',
-    background: 'var(--color-surface)',
-    color: 'inherit',
-  },
-  '.cm-button': {
-    border: '1px solid var(--color-border-strong)',
-    borderRadius: 'var(--radius-sm)',
-    backgroundImage: 'none',
-    background: 'var(--color-surface)',
-    color: 'inherit',
   },
 });
 
@@ -214,6 +192,26 @@ const pickedLines = StateField.define<DecorationSet>({
   provide: (field) => EditorView.decorations.from(field),
 });
 
+/** Marks every place the search box's text appears, in the lines on screen. */
+const queryMarks = (pattern: RegExp): Extension => {
+  const decorator = new MatchDecorator({
+    regexp: pattern,
+    decoration: Decoration.mark({ class: 'cm-searchMatch' }),
+  });
+  return ViewPlugin.fromClass(
+    class {
+      decorations: DecorationSet;
+      constructor(view: EditorView) {
+        this.decorations = decorator.createDeco(view);
+      }
+      update(update: ViewUpdate) {
+        this.decorations = decorator.updateDeco(update, this.decorations);
+      }
+    },
+    { decorations: (plugin) => plugin.decorations },
+  );
+};
+
 /** What the viewer reports about the user's picks. */
 export interface CodeViewerEvents {
   /** The text selection changed by the user: the whole lines it covers, null for a caret. */
@@ -232,7 +230,8 @@ export interface CodeViewer {
   setLanguage(language: FileLanguage | null): void;
   /** Highlights the 1-based line and scrolls it to the middle; null clears the highlight. */
   showLine(line: number | null): void;
-  openSearch(): void;
+  /** Marks where `query` appears (as typed); `''` clears the marks. */
+  showMatches(query: string, caseSensitive: boolean): void;
   destroy(): void;
 }
 
@@ -251,13 +250,17 @@ const changedRange = (before: string, after: string) => {
   return { from: start, to: before.length - end, insert: after.slice(start, after.length - end) };
 };
 
-/** A read-only code view in `parent`: line numbers, folding, search, no wrapping; plain text until `setLanguage`. */
+/**
+ * A read-only code view in `parent`: line numbers, folding, marks for a search, no wrapping;
+ * plain text until `setLanguage`. Searching is the file window's sidebar's job.
+ */
 export const createCodeViewer = (
   parent: HTMLElement,
   text: string,
   events: CodeViewerEvents,
 ): CodeViewer => {
   const languageSlot = new Compartment();
+  const matchesSlot = new Compartment();
   let languageRequest = 0;
   const view = new EditorView({
     parent,
@@ -265,7 +268,7 @@ export const createCodeViewer = (
       doc: text,
       extensions: [
         EditorState.readOnly.of(true),
-        // Focusable for selection, keyboard and search, without a phone's on-screen keyboard.
+        // Focusable for selection and keyboard, without a phone's on-screen keyboard.
         EditorView.contentAttributes.of({ inputmode: 'none', 'aria-label': 'File content' }),
         lineNumbers({
           domEventHandlers: {
@@ -296,13 +299,13 @@ export const createCodeViewer = (
         highlightSpecialChars(),
         drawSelection(),
         highlightSelectionMatches(),
-        search({ top: true }),
-        keymap.of([...searchKeymap, ...foldKeymap]),
+        keymap.of(foldKeymap),
         syntaxHighlighting(highlight),
         theme,
         targetLine,
         pickedLines,
         languageSlot.of([]),
+        matchesSlot.of([]),
       ],
     }),
   });
@@ -345,8 +348,9 @@ export const createCodeViewer = (
       }
       view.dispatch({ effects });
     },
-    openSearch() {
-      openSearchPanel(view);
+    showMatches(query, caseSensitive) {
+      const pattern = queryPattern(query, caseSensitive);
+      view.dispatch({ effects: matchesSlot.reconfigure(pattern ? queryMarks(pattern) : []) });
     },
     destroy() {
       view.destroy();

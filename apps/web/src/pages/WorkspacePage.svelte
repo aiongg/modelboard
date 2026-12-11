@@ -242,8 +242,15 @@
     get workspaceName() {
       return workspaceFolderName(workspaces, workspaceId);
     },
-    onFileNavigate: (id, path) => {
-      board.navigateFile(id, path);
+    onFileNavigate: (id, path, line) => {
+      board.navigateFile(id, path, line);
+    },
+    onFileSidebar: (id, sidebar) => {
+      board.setFileSidebar(id, sidebar);
+    },
+    onFileOpenInNewWindow: (id, path, line) => {
+      const created = board.openFileWindow(path, line, { beside: id, centre: camera.worldCentre });
+      if (created) showFileWindow(created);
     },
     onFileSelect: (id, selection) => {
       board.setFileSelection(id, selection);
@@ -411,6 +418,8 @@
 
   function onWindowKeydown(event: KeyboardEvent) {
     if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'p') {
+      // The active file window, or a file full screen, searches its own sidebar.
+      if (event.defaultPrevented) return;
       event.preventDefault();
       quickOpen = true;
       return;

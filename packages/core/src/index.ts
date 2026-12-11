@@ -46,5 +46,7 @@ export { createDatabase } from './infrastructure/db/database.ts';
 export { runMigrations } from './infrastructure/db/migrate.ts';
 export type { Database } from './infrastructure/db/schema.ts';
 export { NodeFileSystem } from './infrastructure/node-file-system.ts';
+export { NO_TEXT_SEARCH, RipgrepTextSearch } from './infrastructure/ripgrep-text-search.ts';
+export { FILE_SEARCH_MAX_LINES } from './application/files.ts';
 export { createRepositories, KyselyTransactionRunner } from './infrastructure/transaction.ts';
 export type { RepositoryLogger } from './infrastructure/repositories/kysely-board-item-repository.ts';

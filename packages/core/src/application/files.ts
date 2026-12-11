@@ -1,4 +1,5 @@
 import {
+  clipMatchLine,
   FILE_TEXT_MAX_BYTES,
   fileLanguage,
   fileMedia,
@@ -6,12 +7,14 @@ import {
   UPLOAD_MAX_BYTES,
   UPLOADS_DIR,
   uploadPath,
+  WorkspaceFilePath,
 } from '@modelboard/shared';
 import type {
   FileContent,
   FileEntry,
   FileSelection,
   FileStat,
+  SearchFilesResponse,
   UploadId,
   WorkspaceId,
 } from '@modelboard/shared';
@@ -188,8 +191,12 @@ const GITIGNORE_ALL = new TextEncoder().encode('*\n');
 export const ALL_FILES_MAX = 50_000;
 const ALL_FILES_CACHE_MS = 10_000;
 
+/** Most matching lines a text search returns, and per file. */
+export const FILE_SEARCH_MAX_LINES = 200;
+const FILE_SEARCH_MAX_PER_FILE = 20;
+
 /** Files inside a workspace folder, for file windows; written only by uploads. */
-export const makeFileUseCases = ({ repos, fs }: CoreDeps) => {
+export const makeFileUseCases = ({ repos, fs, textSearch }: CoreDeps) => {
   const allCache = new Map<WorkspaceId, { at: number; result: Promise<AllFiles> }>();
   return {
     stat: async (workspaceId: WorkspaceId, path: string): Promise<FileStat> => {
@@ -253,6 +260,34 @@ export const makeFileUseCases = ({ repos, fs }: CoreDeps) => {
         if (allCache.get(workspaceId)?.result === result) allCache.delete(workspaceId);
       });
       return result;
+    },
+
+    /**
+     * Lines holding `query` as typed, at most `FILE_SEARCH_MAX_LINES`. Results whose path is
+     * not inside the workspace folder are dropped.
+     */
+    search: async (
+      workspaceId: WorkspaceId,
+      query: string,
+      caseSensitive: boolean,
+      signal?: AbortSignal,
+    ): Promise<SearchFilesResponse> => {
+      const root = await workspaceRoot(repos, workspaceId);
+      const { hits, truncated } = await textSearch.search(root, query, {
+        caseSensitive,
+        maxLines: FILE_SEARCH_MAX_LINES,
+        maxPerFile: FILE_SEARCH_MAX_PER_FILE,
+        ...(signal && { signal }),
+      });
+      const inside = hits.filter(
+        (hit) => hit.path !== '' && WorkspaceFilePath.safeParse(hit.path).success,
+      );
+      const matches = inside.slice(0, FILE_SEARCH_MAX_LINES).map((hit) => ({
+        path: hit.path,
+        line: hit.line,
+        ...clipMatchLine(hit.text, hit.ranges),
+      }));
+      return { matches, truncated: truncated || inside.length > FILE_SEARCH_MAX_LINES };
     },
   };
 };

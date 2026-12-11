@@ -7,6 +7,7 @@ import {
   KyselyTransactionRunner,
   makeUseCases,
   NO_CHAT_SEARCH,
+  NO_TEXT_SEARCH,
   NO_GITHUB,
   NodeFileSystem,
   runMigrations,
@@ -76,6 +77,7 @@ const setup = async (maxRunning = 6) => {
     fs: new NodeFileSystem(home),
     accounts,
     chatSearch: NO_CHAT_SEARCH,
+    textSearch: NO_TEXT_SEARCH,
     github: NO_GITHUB,
   });
   const runtime = new FakeRuntime();

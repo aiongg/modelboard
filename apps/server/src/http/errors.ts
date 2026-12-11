@@ -3,6 +3,7 @@ import {
   NotFoundError,
   ConflictError,
   PathNotAllowedError,
+  UnavailableError,
 } from '@modelboard/core';
 import { API_ERROR_STATUS } from '@modelboard/shared';
 import type { ApiErrorBody, ApiErrorCode } from '@modelboard/shared';
@@ -53,6 +54,8 @@ export const errorHandler =
       send(res, 'not_found', err.message);
     } else if (err instanceof ConflictError) {
       send(res, 'conflict', err.message);
+    } else if (err instanceof UnavailableError) {
+      send(res, 'unavailable', err.message);
     } else if (err instanceof HostUnavailableError) {
       send(res, 'host_unavailable', err.message);
     } else if (bodyParserErrorType(err) === 'entity.parse.failed') {
