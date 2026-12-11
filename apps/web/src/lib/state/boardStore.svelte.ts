@@ -11,7 +11,6 @@ import {
   NOTE_DEFAULT_DATA,
   newAgentId,
   newItemId,
-  newMessageId,
   pickupTitle,
   placeNear,
   placeRightOf,
@@ -51,12 +50,7 @@ import { windowWidthForViewer } from '../core/fitWidth.ts';
 import { KeyedCache } from '../core/keyedCache.ts';
 import type { BoardGateway } from '../ports/boardGateway.ts';
 import { errorMessage } from '../ports/errors.ts';
-import {
-  TEXT_DEBOUNCE_MS,
-  type SaveOp,
-  type SaveQueue,
-  type SyncStatus,
-} from '../sync/saveQueue.ts';
+import { TEXT_DEBOUNCE_MS, type SaveQueue, type SyncStatus } from '../sync/saveQueue.ts';
 import type { AgentsStore } from './agentsStore.svelte.ts';
 
 export type LoadState =
@@ -65,8 +59,6 @@ export type LoadState =
   | { readonly kind: 'failed'; readonly message: string };
 
 type FrameField = 'x' | 'y' | 'width' | 'height' | 'z';
-
-type PickUpOp = Extract<SaveOp, { kind: 'pickUpAgent' }>;
 
 /** What an undo puts back: one gesture, a Tidy or an Arrange, or a closed window. */
 export type UndoKind = 'move' | 'resize' | 'tidy' | 'arrange' | 'close';
@@ -455,8 +447,8 @@ export class BoardStore {
 
   /**
    * Opens a new chat beside `fromAgentId`'s window with the same model, effort and account,
-   * and moves the old chat's composer text and attachments into its first message, which also
-   * carries a digest of the old chat. Returns the new window's id.
+   * waiting on the pickup until the user continues, and moves the old chat's composer text and
+   * attachments into its composer. Returns the new window's id.
    */
   pickUp(fromAgentId: AgentId): ItemId | null {
     const board = this.board;
@@ -473,39 +465,33 @@ export class BoardStore {
       effort: from.effort,
       account: from.account,
       parentAgentId: from.id,
+      pendingPickup: { agentId: from.id, itemId: fromItem?.id ?? null, title: from.title },
     });
-    const { text, attachments } = this.#deps.agents.takeDraft(fromAgentId);
-    const op: PickUpOp = {
+    this.#deps.agents.addToDraft(agent.id, this.#deps.agents.takeDraft(fromAgentId));
+    this.#deps.queue.enqueue({
       kind: 'pickUpAgent',
       itemId: item.id,
       workspaceId: this.workspaceId,
       fromAgentId,
-      input: {
-        agentId: agent.id,
-        itemId: item.id,
-        ...rect,
-        messageId: newMessageId(),
-        text,
-        attachments: [...attachments],
-      },
+      input: { agentId: agent.id, itemId: item.id, ...rect },
       agent,
-      pickedUpFrom: { itemId: fromItem?.id ?? null, title: from.title },
-    };
-    this.#showPickupMessage(op);
-    this.#deps.queue.enqueue(op);
+    });
     return item.id;
   }
 
   /**
    * Pickups of this board the server has not confirmed, e.g. queued before a reload: shows their
-   * window, unless it is being closed, and their message.
+   * window, unless it is being closed, and the message of one an earlier release saved.
    */
   #restorePickups(board: Board): void {
     const ops = this.#deps.queue.pendingOps();
     const closing = ops.flatMap((o) => (o.kind === 'deleteItem' ? [o.itemId] : []));
     for (const op of ops) {
       if (op.kind !== 'pickUpAgent' || op.workspaceId !== this.workspaceId) continue;
-      if (!this.#deps.agents.get(op.agent.id)) this.#deps.agents.addLocal(op.agent);
+      if (!this.#deps.agents.get(op.agent.id)) {
+        // An earlier release saved the agent without `pendingPickup`.
+        this.#deps.agents.addLocal({ ...op.agent, pendingPickup: op.agent.pendingPickup ?? null });
+      }
       if (!closing.includes(op.itemId) && !this.items.has(op.itemId)) {
         const { x, y, width, height } = op.input;
         const size = this.newWindowSize('agent');
@@ -523,30 +509,31 @@ export class BoardStore {
           data: { agentId: op.agent.id },
         });
       }
-      this.#showPickupMessage(op);
+      const { messageId, text = '', attachments = [] } = op.input;
+      if (messageId !== undefined) {
+        this.#deps.agents.showOutgoing(op.agent.id, {
+          id: messageId,
+          text,
+          createdAt: op.agent.createdAt,
+          attachments,
+          state: 'sending',
+          ...(op.pickedUpFrom && { pickedUpFrom: op.pickedUpFrom }),
+        });
+      }
     }
-  }
-
-  #showPickupMessage({ input, agent, pickedUpFrom }: PickUpOp): void {
-    this.#deps.agents.showOutgoing(agent.id, {
-      id: input.messageId,
-      text: input.text,
-      createdAt: agent.createdAt,
-      attachments: input.attachments,
-      state: 'sending',
-      pickedUpFrom,
-    });
   }
 
   #addLocalAgent(
     board: Board,
     rect: Rect,
-    fields: Pick<Agent, 'title' | 'model' | 'effort' | 'account' | 'parentAgentId'>,
+    fields: Pick<Agent, 'title' | 'model' | 'effort' | 'account' | 'parentAgentId'> &
+      Partial<Pick<Agent, 'pendingPickup'>>,
   ): { agent: Agent; item: AgentItem } {
     const now = nowTimestamp();
     const agent: Agent = {
       id: newAgentId(),
       workspaceId: this.workspaceId,
+      pendingPickup: null,
       ...fields,
       claudeSessionId: null,
       status: 'idle',

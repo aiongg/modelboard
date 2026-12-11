@@ -4,6 +4,7 @@ import {
   BoardSnapshotResponse,
   ChatActivitySnapshot,
   EMPTY_USAGE,
+  FALLBACK_MODELS,
   newAgentId,
   newItemId,
   newMessageId,
@@ -13,15 +14,19 @@ import {
   UPLOAD_MAX_BYTES,
 } from '@modelboard/shared';
 import type {
+  AgentId,
   AgentStatus,
   BoardItemResponse,
   CreateAgentResponse,
+  InternalMessageInput,
   ListClosedChatsResponse,
   WorkspaceResponse,
 } from '@modelboard/shared';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { TestApp } from './helpers.ts';
+import { HostUnavailableError, type AgentHostClient } from '../src/agent-host/client.ts';
+import { UnavailableAgentHostClient } from '../src/agent-host/unavailable-client.ts';
 import { createAuthRecord, writeAuthFile } from '../src/auth/auth-file.ts';
 import { buildTestApp, readEvents, waitFor } from './helpers.ts';
 
@@ -133,10 +138,63 @@ describe('api', () => {
     expect(after.body).toMatchObject({ items: [], agents: [{ id: agentId }] });
   });
 
+  it('starts a pickup chat only when the user continues, with the old chat once', async () => {
+    const sent: { agentId: string; input: InternalMessageInput }[] = [];
+    let hostDown = false;
+    const host: AgentHostClient = Object.assign(new UnavailableAgentHostClient(FALLBACK_MODELS), {
+      sendMessage: (agentId: AgentId, input: InternalMessageInput) => {
+        if (hostDown) return Promise.reject(new HostUnavailableError());
+        sent.push({ agentId, input });
+        return Promise.resolve();
+      },
+    });
+    await t.close();
+    t = await buildTestApp('disabled', undefined, host);
+    const { workspace } = await openWorkspace();
+    const from = { agentId: newAgentId(), itemId: newItemId(), x: 0, y: 0, title: 'Helper' };
+    await request(t.app).post(`/api/workspaces/${workspace.id}/agents`).send(from).expect(201);
+    const pickup = { agentId: newAgentId(), itemId: newItemId(), x: 1000, y: 0 };
+    await request(t.app).post(`/api/agents/${from.agentId}/pickup`).send(pickup).expect(201);
+    await request(t.app).post(`/api/agents/${from.agentId}/pickup`).send(pickup).expect(200);
+    const waiting = async () => {
+      const res = await request(t.app).get(`/api/workspaces/${workspace.id}/board`).expect(200);
+      const snapshot = BoardSnapshotResponse.parse(res.body);
+      return snapshot.agents.find((a) => a.id === pickup.agentId)?.pendingPickup;
+    };
+    expect(await waiting()).toEqual({
+      agentId: from.agentId,
+      itemId: from.itemId,
+      title: 'Helper',
+    });
+    expect(sent).toEqual([]);
+
+    // Continue: an empty first message carries the old chat; a host that is down keeps it waiting.
+    const message = { messageId: newMessageId(), text: '', continuePickup: true };
+    const path = `/api/agents/${pickup.agentId}/messages`;
+    hostDown = true;
+    await request(t.app).post(path).send(message).expect(503);
+    expect(await waiting()).not.toBeNull();
+    hostDown = false;
+    await request(t.app).post(path).send(message).expect(202);
+    await request(t.app).post(path).send(message).expect(202);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.input).toMatchObject({
+      messageId: message.messageId,
+      text: '',
+      pickup: { agentId: from.agentId, title: 'Helper' },
+    });
+    expect(await waiting()).toBeNull();
+
+    // Later messages go without it.
+    await request(t.app).post(path).send({ messageId: newMessageId(), text: 'more' }).expect(202);
+    expect(sent[1]?.input.pickup).toBeUndefined();
+  });
+
   it('opens a pickup chat once, however often the request is retried', async () => {
     const { workspace } = await openWorkspace();
     const from = { agentId: newAgentId(), itemId: newItemId(), x: 0, y: 0, title: 'Helper' };
     await request(t.app).post(`/api/workspaces/${workspace.id}/agents`).send(from).expect(201);
+    // A pickup saved by an earlier release's client sends its message at once.
     const pickup = {
       agentId: newAgentId(),
       itemId: newItemId(),

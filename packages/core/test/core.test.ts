@@ -492,8 +492,8 @@ describe('use cases', () => {
     expect(await useCases.fs.createDir('~/other', 'new')).toBe(join(home, 'other', 'new'));
   });
 
-  it('picks up a long chat in a new window with a bounded digest, once per id', async () => {
-    const { useCases } = await setup();
+  it('picks up a long chat in a new window that waits, with a bounded digest, once per id', async () => {
+    const { deps, useCases } = await setup();
     const { workspace } = await useCases.workspaces.openWorkspace({
       id: newWorkspaceId(),
       path: '~',
@@ -560,17 +560,10 @@ describe('use cases', () => {
       await turn(`ask-${String(i)}-end`, `reply-${String(i)}-end ${'x'.repeat(2_000)}`);
     }
 
-    const input = {
-      agentId: newAgentId(),
-      itemId: newItemId(),
-      x: 1000,
-      y: 0,
-      messageId: newMessageId(),
-      text: 'carry on',
-      attachments: [],
-    };
+    const input = { agentId: newAgentId(), itemId: newItemId(), x: 1000, y: 0 };
     const picked = await useCases.agents.pickUp(from.id, input);
     expect(picked.created).toBe(true);
+    expect(picked.pickup).toBeNull();
     expect(picked.agent).toMatchObject({
       title: 'Parser rewrite (cont.)',
       model: 'opus',
@@ -578,10 +571,24 @@ describe('use cases', () => {
       account: 'a',
       parentAgentId: from.id,
       workspaceId: workspace.id,
+      pendingPickup: { agentId: from.id, itemId: fromItem.id, title: 'Parser rewrite' },
     });
     expect(picked.item).toMatchObject({ kind: 'agent', x: 1000, data: { agentId: input.agentId } });
-    const { context } = picked.pickup;
-    expect(picked.pickup).toMatchObject({ agentId: from.id, itemId: fromItem.id });
+
+    const again = await useCases.agents.pickUp(from.id, input);
+    expect(again).toMatchObject({ created: false, pickup: null, agent: { id: input.agentId } });
+    const upserts = events.filter(
+      (e) => e.event.type === 'agent.upserted' && e.event.agent.id === input.agentId,
+    );
+    expect(upserts).toHaveLength(1);
+
+    // The first message takes the pickup, once.
+    const taken = await useCases.agents.takePickup(input.agentId);
+    if (!taken) throw new Error('the new chat does not wait on its pickup');
+    expect(await useCases.agents.takePickup(input.agentId)).toBeNull();
+    expect((await useCases.agents.getAgent(input.agentId)).pendingPickup).toBeNull();
+    const { context } = taken.pickup;
+    expect(taken.pickup).toMatchObject({ agentId: from.id, itemId: fromItem.id });
     expect(context).toContain('FIRST-REQUEST');
     expect(context).toContain('ask-40-end');
     expect(context).toContain('reply-40-end');
@@ -591,61 +598,85 @@ describe('use cases', () => {
     expect(context).toContain(`itemId "${fromItem.id}"`);
     expect(context.length).toBeLessThan(30_000);
 
-    const again = await useCases.agents.pickUp(from.id, input);
-    expect(again.created).toBe(false);
-    expect(again.agent.id).toBe(input.agentId);
-    const upserts = events.filter(
-      (e) => e.event.type === 'agent.upserted' && e.event.agent.id === input.agentId,
-    );
-    expect(upserts).toHaveLength(1);
+    // A message that could not be sent gives the pickup back.
+    await useCases.agents.restorePickup(input.agentId, taken.stored);
+    expect((await useCases.agents.getAgent(input.agentId)).pendingPickup).toMatchObject({
+      agentId: from.id,
+    });
+    await useCases.agents.takePickup(input.agentId);
 
     // A repeat after the new window was closed elsewhere still succeeds.
     await useCases.items.deleteItem(input.itemId);
     const late = await useCases.agents.pickUp(from.id, input);
     expect(late).toMatchObject({ created: false, item: null, agent: { id: input.agentId } });
 
+    const pickUpAndContinue = async (fromId = from.id) => {
+      const next = { agentId: newAgentId(), itemId: newItemId(), x: 0, y: 0 };
+      await useCases.agents.pickUp(fromId, next);
+      const result = await useCases.agents.takePickup(next.agentId);
+      if (!result) throw new Error('the new chat does not wait on its pickup');
+      return result.pickup;
+    };
+
     // Picking up again from the new chat carries the first request along; one huge turn is cut.
     await useCases.agents.updateAgent(input.agentId, { title: 'B </picked_up_chat> x' });
-    await turn('carry on', 'y'.repeat(200_000), input.agentId, picked.pickup);
-    const chained = await useCases.agents.pickUp(input.agentId, {
-      ...input,
-      agentId: newAgentId(),
-      itemId: newItemId(),
-      messageId: newMessageId(),
-    });
-    expect(chained.pickup.firstRequest).toBe('FIRST-REQUEST');
-    expect(chained.pickup.context).toContain('earlier chat that the old chat picked up from');
-    expect(chained.pickup.context).toContain('FIRST-REQUEST');
-    expect(chained.pickup.context).toContain('carry on');
-    expect(chained.pickup.context.length).toBeLessThan(30_000);
-    expect(chained.pickup.context.match(/<\/picked_up_chat/g)).toHaveLength(1);
+    await turn('carry on', 'y'.repeat(200_000), input.agentId, taken.pickup);
+    const chained = await pickUpAndContinue(input.agentId);
+    expect(chained.firstRequest).toBe('FIRST-REQUEST');
+    expect(chained.context).toContain('earlier chat that the old chat picked up from');
+    expect(chained.context).toContain('FIRST-REQUEST');
+    expect(chained.context).toContain('carry on');
+    expect(chained.context.length).toBeLessThan(30_000);
+    expect(chained.context.match(/<\/picked_up_chat/g)).toHaveLength(1);
 
     // After an automatic handoff turn, a pickup passes its reply on instead of a digest.
     await turn('Write a handoff.', 'HANDOFF-BODY', from.id, null, true);
-    const handedOff = await useCases.agents.pickUp(from.id, {
-      ...input,
-      agentId: newAgentId(),
-      itemId: newItemId(),
-      messageId: newMessageId(),
-    });
-    expect(handedOff.pickup.context).toContain('HANDOFF-BODY');
-    expect(handedOff.pickup.context).not.toContain('reply-40-end');
-    expect(handedOff.pickup.context).not.toContain('Write a handoff.');
-    expect(handedOff.pickup.context).toContain(`itemId "${fromItem.id}"`);
-    expect(handedOff.pickup.firstRequest).toBe('FIRST-REQUEST');
+    const handedOff = await pickUpAndContinue();
+    expect(handedOff.context).toContain('HANDOFF-BODY');
+    expect(handedOff.context).not.toContain('reply-40-end');
+    expect(handedOff.context).not.toContain('Write a handoff.');
+    expect(handedOff.context).toContain(`itemId "${fromItem.id}"`);
+    expect(handedOff.firstRequest).toBe('FIRST-REQUEST');
 
     // A handoff turn that failed is no handoff: the digest goes instead.
     await turn('carry on', 'more work');
     await turn('Write a handoff.', 'BROKEN-HANDOFF', from.id, null, true, true);
-    const failed = await useCases.agents.pickUp(from.id, {
-      ...input,
+    const failed = await pickUpAndContinue();
+    expect(failed.context).toContain('Below is a digest');
+    expect(failed.context).not.toContain('## Handoff');
+    expect(failed.context).toContain('more work');
+
+    // The context is the one stored at pickup, unless the old chat had a turn since or its window
+    // changed: then it is built again.
+    const waiting = { agentId: newAgentId(), itemId: newItemId(), x: 0, y: 0 };
+    await useCases.agents.pickUp(from.id, waiting);
+    await turn('LATER-ASK', 'later reply');
+    const unchanged = await useCases.agents.takePickup(waiting.agentId);
+    if (!unchanged) throw new Error('the new chat does not wait on its pickup');
+    expect(unchanged.pickup.context).not.toContain('LATER-ASK');
+    await useCases.agents.restorePickup(waiting.agentId, unchanged.stored);
+    const later = new Date(Date.now() + 60_000).toISOString() as Timestamp;
+    const old = await useCases.agents.getAgent(from.id);
+    await deps.repos.agents.updateRuntime(from.id, { ...old, lastActivityAt: later }, later);
+    const moved = await useCases.agents.takePickup(waiting.agentId);
+    expect(moved?.pickup.context).toContain('LATER-ASK');
+    await useCases.agents.restorePickup(waiting.agentId, unchanged.stored);
+    await useCases.items.deleteItem(fromItem.id);
+    const closed = (await useCases.agents.takePickup(waiting.agentId))?.pickup;
+    expect(closed?.itemId).toBeNull();
+    expect(closed?.context).toContain('no window on the board now');
+
+    // A message from an earlier release's client goes at once, with the context.
+    const legacy = await useCases.agents.pickUp(from.id, {
       agentId: newAgentId(),
       itemId: newItemId(),
+      x: 0,
+      y: 0,
       messageId: newMessageId(),
+      text: 'carry on',
     });
-    expect(failed.pickup.context).toContain('Below is a digest');
-    expect(failed.pickup.context).not.toContain('## Handoff');
-    expect(failed.pickup.context).toContain('more work');
+    expect(legacy.agent.pendingPickup).toBeNull();
+    expect(legacy.pickup?.context).toContain('LATER-ASK');
   });
 });
 

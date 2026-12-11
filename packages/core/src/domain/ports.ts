@@ -20,6 +20,7 @@ import type {
   FileEntry,
   FileStat,
   ItemId,
+  PickupSnapshot,
   Settings,
   Timestamp,
   Workspace,
@@ -87,7 +88,12 @@ export interface AgentRepository {
    * least `minContextTokens` of context, and whose last turn was not an automatic handoff.
    */
   listHandoffDue(due: HandoffDue): Promise<Agent[]>;
-  insert(agent: Agent): Promise<void>;
+  /** `pendingPickup`: the pickup the new agent waits on (`Agent.pendingPickup` is its summary). */
+  insert(agent: Agent, pendingPickup?: PickupSnapshot | null): Promise<void>;
+  /** The pickup the agent waits on, with the old chat's context as at pickup. */
+  findPendingPickup(id: AgentId): Promise<PickupSnapshot | null>;
+  /** Written by the api only: at pickup, and when the first message takes it. */
+  setPendingPickup(id: AgentId, pickup: PickupSnapshot | null, updatedAt: Timestamp): Promise<void>;
   /** Writes only the browser-owned fields; the api is their one writer. */
   updateConfig(id: AgentId, fields: AgentConfigFields, updatedAt: Timestamp): Promise<void>;
   /** Writes only the host-owned fields; the agent host is their one writer. */
