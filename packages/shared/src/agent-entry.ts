@@ -12,7 +12,27 @@ const EntryBase = z.object({
   createdAt: Timestamp,
 });
 
-export const MessageSource = z.union([z.literal('user'), z.object({ agentId: AgentId })]);
+/**
+ * An agent on another machine (`peer.ts`). `agentId` is that agent's id on its own machine. It
+ * sits beside `peer` rather than inside it so that releases without this variant, whose agent
+ * source strips unknown keys, read a peer message as one from another agent.
+ */
+export const PeerMessageSource = z.object({
+  agentId: AgentId,
+  peer: z.object({
+    machineId: z.string().max(40),
+    machineName: z.string().max(200),
+    title: z.string().max(200),
+  }),
+});
+export type PeerMessageSource = z.infer<typeof PeerMessageSource>;
+
+/** The peer variant comes first: the agent variant would take a peer source and drop `peer`. */
+export const MessageSource = z.union([
+  z.literal('user'),
+  PeerMessageSource,
+  z.object({ agentId: AgentId }),
+]);
 export type MessageSource = z.infer<typeof MessageSource>;
 
 /** A board item attached to a message, as it was when the message was sent. */

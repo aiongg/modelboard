@@ -82,6 +82,8 @@ export interface AgentRepository {
    * chats waiting for a permission decision.
    */
   listActivity(): Promise<ChatActivity[]>;
+  /** Agents with a window, in every workspace, oldest first. */
+  listWithWindow(): Promise<Agent[]>;
   /** Agents in any workspace whose status is one of `statuses`. */
   listByStatus(statuses: readonly AgentStatus[]): Promise<Agent[]>;
   /**

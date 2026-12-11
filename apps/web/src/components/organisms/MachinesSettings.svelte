@@ -25,6 +25,8 @@
     onCloseAdd: () => void;
     /** Resolves to whether the hub took the new name. */
     onRename: (machine: MachineSummary, name: string) => Promise<boolean> | boolean;
+    /** Lets the machine's agents reach agents on this board, or stops them. */
+    onAllowAgents: (machine: MachineSummary, allow: boolean) => Promise<boolean> | boolean;
     onRemove: (machine: MachineSummary) => Promise<void> | void;
   }
 
@@ -41,8 +43,20 @@
     onAdd,
     onCloseAdd,
     onRename,
+    onAllowAgents,
     onRemove,
   }: Props = $props();
+
+  /** Machines whose setting is being changed: the box waits for the hub's answer. */
+  let allowing = $state<ReadonlySet<string>>(new Set());
+  async function setAllowAgents(machine: MachineSummary, allow: boolean) {
+    allowing = new Set([...allowing, machine.id]);
+    try {
+      await onAllowAgents(machine, allow);
+    } finally {
+      allowing = new Set([...allowing].filter((id) => id !== machine.id));
+    }
+  }
 
   let now = $state(Date.now());
   $effect(() => {
@@ -132,6 +146,10 @@
     A computer connected here can be controlled from this board: it can start agents and run
     commands as the user that runs Modelboard on it. Only connect computers you trust.
   </p>
+  <p class="intro">
+    Agents on this board can message and read agents on a connected computer. Its agents can do the
+    same here only when you allow it for that computer.
+  </p>
 
   {#if !loaded}
     <p class="hint">Reading the list of machines…</p>
@@ -180,6 +198,21 @@
                 : 'Offline: its workspaces are unavailable until it returns'}
               {#if machine.release}· release {machine.release}{/if}
             </span>
+            <label class="check">
+              <input
+                type="checkbox"
+                checked={machine.allowAgents}
+                disabled={allowing.has(machine.id)}
+                onchange={(event) => {
+                  const box = event.currentTarget;
+                  const allow = box.checked;
+                  // The box shows what the hub has until it answers.
+                  box.checked = machine.allowAgents;
+                  void setAllowAgents(machine, allow);
+                }}
+              />
+              Let agents on {machine.name} message and read agents on this board
+            </label>
           </div>
           <Button
             variant="outline"
@@ -355,6 +388,20 @@
   .name:hover,
   .name:focus-visible {
     text-decoration-color: var(--color-ink-muted);
+  }
+
+  .check {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--touch-min);
+    font-size: var(--text-sm);
+  }
+
+  .check input {
+    flex: none;
+    width: 20px;
+    height: 20px;
   }
 
   .name-input {

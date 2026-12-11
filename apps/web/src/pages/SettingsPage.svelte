@@ -144,6 +144,8 @@
         onAdd={startAdding}
         onCloseAdd={stopAdding}
         onRename={(machine: MachineSummary, name: string) => machines.rename(machine.id, name)}
+        onAllowAgents={(machine: MachineSummary, allow: boolean) =>
+          machines.setAllowAgents(machine.id, allow)}
         onRemove={async (machine: MachineSummary) => {
           await machines.remove(machine.id);
         }}
