@@ -154,7 +154,7 @@
   .label {
     margin: 0;
     color: var(--color-ink-muted);
-    font-size: 0.6875rem;
+    font-size: calc(var(--text-xs) - 0.125rem);
     font-weight: var(--weight-medium);
     text-transform: uppercase;
     letter-spacing: 0.04em;
@@ -169,7 +169,7 @@
     border-radius: var(--radius-sm);
     background: var(--color-code-bg);
     font-family: var(--font-mono);
-    font-size: 0.6875rem;
+    font-size: calc(var(--text-xs) - 0.125rem);
     line-height: 1.45;
     white-space: pre-wrap;
     overflow-wrap: anywhere;

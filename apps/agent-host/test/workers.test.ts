@@ -123,6 +123,7 @@ describe('agent workers', () => {
       messageId: newMessageId(),
       text: 'run sleep 20',
       source: 'user',
+      attachments: [],
     });
     await vi.waitFor(() => {
       expect(t.runtime.sessions[0]?.sent).toEqual(['run sleep 20']);

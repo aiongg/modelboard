@@ -93,8 +93,7 @@
     transition: background-color var(--duration-medium) var(--ease-out);
   }
 
-  .header.window,
-  .header.preview {
+  .header.window {
     cursor: grab;
     touch-action: none;
     user-select: none;

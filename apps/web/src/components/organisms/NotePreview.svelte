@@ -12,7 +12,7 @@
     color: NoteColor;
     /** Title of the agent the note came from; null when there is none or it is gone. */
     sourceTitle: string | null;
-    /** From the `BoardWindow` around the note: the header moves the window. */
+    /** From the `BoardWindow` around the note. */
     controls: WindowControls;
     /** A tap (not a drag): open the note full screen. */
     onOpen: () => void;
@@ -23,7 +23,7 @@
   const parts = $derived(splitNoteTitle(text));
 </script>
 
-<!-- A tap anywhere opens the note; the header also drags the window, the body pans the board. -->
+<!-- A tap anywhere opens the note; a drag pans the board. -->
 <article
   class="preview"
   class:dragging={controls.dragging}
@@ -32,7 +32,7 @@
   {@attach tap(onOpen)}
 >
   <div class="content">
-    <header class="header" data-pan-ignore {@attach controls.dragHandle}>
+    <header class="header">
       <span class="handle"><Icon icon={StickyNoteIcon} size={16} /></span>
       <span class="title">{parts.title ?? 'Note'}</span>
     </header>
@@ -84,8 +84,6 @@
     height: var(--window-header-height);
     padding: 0 var(--space-1) 0 var(--space-2);
     border-bottom: 1px solid var(--note-grip-hover);
-    cursor: grab;
-    touch-action: none;
   }
 
   .handle {

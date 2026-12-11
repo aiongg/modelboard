@@ -1,7 +1,8 @@
 <script lang="ts">
   import ArrowDown from '@lucide/svelte/icons/arrow-down';
-  import type { AgentId, MessageId, PermissionRequestId } from '@modelboard/shared';
-  import type { TranscriptGroup } from '../../lib/core/transcript.ts';
+  import type { AgentId, ItemId, MessageId, PermissionRequestId } from '@modelboard/shared';
+  import type { AttachedItem, TranscriptGroup } from '../../lib/core/transcript.ts';
+  import type { AttachmentChipView } from '../types.ts';
   import Icon from '../atoms/Icon.svelte';
   import Spinner from '../atoms/Spinner.svelte';
   import AssistantText from '../molecules/AssistantText.svelte';
@@ -21,11 +22,24 @@
     /** `preview`: the last few groups, bottom-aligned, no scrolling or controls. */
     variant: 'chat' | 'preview';
     agentTitle: (id: AgentId) => string | null;
+    sentChip: (attached: AttachedItem) => AttachmentChipView;
+    onOpenItem?: (itemId: ItemId) => void;
     onRetry?: (messageId: MessageId) => void;
     onDecide?: (requestId: PermissionRequestId, decision: 'allow' | 'deny') => void;
   }
 
-  let { groups, running, live, loading, variant, agentTitle, onRetry, onDecide }: Props = $props();
+  let {
+    groups,
+    running,
+    live,
+    loading,
+    variant,
+    agentTitle,
+    sentChip,
+    onOpenItem,
+    onRetry,
+    onDecide,
+  }: Props = $props();
 
   /** Groups a preview shows. */
   const PREVIEW_GROUPS = 6;
@@ -105,6 +119,12 @@
   {#if group.kind === 'user'}
     <MessageBubble
       text={group.text}
+      attachments={group.attachments.map(sentChip)}
+      onOpenItem={onOpenItem && variant === 'chat'
+        ? (chip: AttachmentChipView) => {
+            onOpenItem(chip.itemId);
+          }
+        : undefined}
       fromAgent={fromAgent(group)}
       delivery={group.delivery}
       onRetry={onRetry && variant === 'chat'
@@ -207,10 +227,6 @@
     gap: var(--space-3);
     padding: var(--space-3) var(--space-3) var(--space-4);
     font-size: var(--text-md);
-  }
-
-  .preview .content {
-    font-size: var(--text-sm);
   }
 
   .placeholder {

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Trash from '@lucide/svelte/icons/trash-2';
+  import X from '@lucide/svelte/icons/x';
   import type {
     AgentId,
     BoardItem,
@@ -20,15 +22,17 @@
   import BoardWindow from '../components/organisms/BoardWindow.svelte';
   import ToolRail from '../components/organisms/ToolRail.svelte';
   import BoardLayout from '../components/templates/BoardLayout.svelte';
-  import type { WindowControls } from '../components/types.ts';
-  import { hasCommandModifier, isEditableTarget } from '../lib/actions/keyboard.ts';
+  import type { WindowControls, WindowRemoval } from '../components/types.ts';
+  import { isBusy } from '../lib/core/agentStatus.ts';
   import {
-    centreOf,
-    MAX_ZOOM,
-    MIN_ZOOM,
-    screenToWorld,
-    type Viewport,
-  } from '../lib/core/viewport.ts';
+    NO_DWELL,
+    dwellRemaining,
+    stepDwell,
+    type DropCandidate,
+    type DwellState,
+  } from '../lib/core/attachDrop.ts';
+  import { hasCommandModifier, isEditableTarget } from '../lib/actions/keyboard.ts';
+  import { MAX_ZOOM, MIN_ZOOM, screenToWorld, type Viewport } from '../lib/core/viewport.ts';
   import { centredRect } from '../lib/core/windowGeometry.ts';
   import { routePath } from '../lib/routing/routes.ts';
   import {
@@ -41,6 +45,7 @@
     getViewportStore,
   } from '../lib/state/context.ts';
   import { agentChatActions, agentChatData } from './agentChat.ts';
+  import { boardItemActions } from './boardActions.ts';
   import { itemPath, routedItem, type ItemRoute } from './itemRoutes.ts';
 
   interface Props {
@@ -60,12 +65,87 @@
   const router = getRouter();
 
   const board = $derived(boards.get(workspaceId));
+  /** `attachItem` is what dropping a window onto an agent's window does. */
+  const itemActions = $derived(boardItemActions(board, agents, camera));
 
   /** The window last clicked or focused; a press on empty board clears it. */
   let activeId = $state<ItemId | null>(null);
 
+  /** Small screens: the window selected to move, resize or close it. */
+  let selectedId = $state<ItemId | null>(null);
+
   /** The note whose text should take focus when it mounts. */
   let autoFocusId = $state<ItemId | null>(null);
+
+  /** Dropping a moved window on an agent window: dwell over it, then release to attach. */
+  const FLASH_MS = 1000;
+  let dwell = $state<DwellState>(NO_DWELL);
+  /** The agent window showing why the last drop was refused. */
+  let refused = $state<{ itemId: ItemId; text: string } | null>(null);
+  let dwellTimer: ReturnType<typeof setTimeout> | undefined;
+  let flashTimer: ReturnType<typeof setTimeout> | undefined;
+  let movingId: ItemId | null = null;
+  let lastPoint: Point | null = null;
+  let dragCancelled = false;
+
+  const dropCandidates = (): DropCandidate[] =>
+    [...board.items.values()]
+      .filter((i) => i.kind === 'agent')
+      .map((i) => ({ id: i.id, rect: i, z: i.z }));
+
+  function stepDrop() {
+    clearTimeout(dwellTimer);
+    if (movingId === null) return;
+    const now = performance.now();
+    dwell = stepDwell(dwell, dragCancelled ? null : lastPoint, now, dropCandidates(), movingId);
+    const wait = dwellRemaining(dwell, now);
+    if (wait !== null) dwellTimer = setTimeout(stepDrop, wait);
+  }
+
+  function movePointer(itemId: ItemId, world: Point) {
+    if (movingId !== itemId) {
+      movingId = itemId;
+      dragCancelled = false;
+      dwell = NO_DWELL;
+    }
+    lastPoint = world;
+    stepDrop();
+  }
+
+  function endMove(itemId: ItemId, release: boolean): boolean {
+    const target = dwell.armed && release && movingId === itemId ? dwell.targetId : null;
+    clearTimeout(dwellTimer);
+    movingId = null;
+    lastPoint = null;
+    dwell = NO_DWELL;
+    if (target === null) return false;
+    const targetItem = board.items.get(target);
+    if (targetItem?.kind !== 'agent') return false;
+    if (itemActions.attachItem(targetItem.data.agentId, itemId)) {
+      activeId = target;
+    } else {
+      const already = (agents.draftAttachments.get(targetItem.data.agentId) ?? []).some(
+        (a) => a.itemId === itemId,
+      );
+      refused = { itemId: target, text: already ? 'Already attached' : "Can't attach" };
+      clearTimeout(flashTimer);
+      flashTimer = setTimeout(() => {
+        refused = null;
+      }, FLASH_MS);
+    }
+    return true;
+  }
+
+  function dropHint(item: BoardItem): string | null {
+    if (refused?.itemId === item.id) return refused.text;
+    if (item.kind !== 'agent' || !dwell.armed || dwell.targetId !== item.id) return null;
+    return `Attach to ${agents.get(item.data.agentId)?.title ?? 'agent'}`;
+  }
+
+  $effect(() => () => {
+    clearTimeout(dwellTimer);
+    clearTimeout(flashTimer);
+  });
 
   $effect(() => {
     board.ensureLoaded();
@@ -79,11 +159,8 @@
     [...board.items.values()].find((i) => i.kind === 'agent' && i.data.agentId === agentId);
 
   function focusWindow(item: BoardItem | undefined): boolean {
-    if (!item) return false;
-    camera.centreOn(centreOf(item));
-    board.bringToFront(item.id);
+    if (!item || !itemActions.focusItem(item.id)) return false;
     activeId = item.id;
-    board.commit(item.id);
     return true;
   }
 
@@ -105,8 +182,11 @@
     get compact() {
       return layout.compact;
     },
-    agentChat: (id) => agentChatData(agents, settings, id, workspaceId),
-    agentActions: (id) => agentChatActions(agents, id),
+    agentChat: (id) => agentChatData(agents, settings, board, id, workspaceId),
+    agentActions: (id) =>
+      agentChatActions(agents, id, (itemId) => {
+        focusWindow(board.items.get(itemId));
+      }),
     onOpenItem: openItem,
     sourceAgentTitle: (id) => (agentItem(id) ? (agents.get(id)?.title ?? null) : null),
     onFocusAgent: (id) => {
@@ -125,6 +205,19 @@
       board.deleteItem(id);
     },
   };
+
+  function removal(item: BoardItem): WindowRemoval {
+    const run = () => {
+      board.deleteItem(item.id);
+    };
+    if (item.kind === 'note') {
+      const warning = item.data.text === '' ? null : 'Delete this note?';
+      return { label: 'Delete note', icon: Trash, warning, confirmLabel: 'Delete', run };
+    }
+    const busy = isBusy(itemContext.agentChat(item.data.agentId).agent.status);
+    const warning = busy ? 'This agent is still working. Closing stops it.' : null;
+    return { label: 'Close agent window', icon: X, warning, confirmLabel: 'Stop and close', run };
+  }
 
   function openItem(id: ItemId) {
     const item = board.items.get(id);
@@ -160,6 +253,11 @@
   };
 
   function onWindowKeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape' && movingId !== null) {
+      dragCancelled = true;
+      stepDrop();
+      return;
+    }
     if (event.repeat || isEditableTarget(event.target) || hasCommandModifier(event)) return;
     const key = event.key.toLowerCase();
     const tool = BOARD_TOOLS.find((t) => t.shortcut.toLowerCase() === key);
@@ -204,6 +302,9 @@
       onEmptyPress={() => {
         activeId = null;
       }}
+      onEmptyTap={() => {
+        selectedId = null;
+      }}
       onDoubleClick={(point: Point) => {
         createAgent(screenToWorld(camera.viewport, point));
       }}
@@ -217,6 +318,15 @@
           zoom={camera.zoom}
           label={item.kind === 'agent' ? 'Agent window' : 'Note'}
           active={item.id === activeId}
+          touch={layout.compact}
+          selected={item.id === selectedId}
+          removal={removal(item)}
+          onSelect={() => {
+            selectedId = item.id;
+          }}
+          onDeselect={() => {
+            selectedId = null;
+          }}
           onRect={(rect: Rect) => {
             board.setRect(item.id, rect);
           }}
@@ -229,6 +339,11 @@
           onCommit={() => {
             board.commit(item.id);
           }}
+          onMovePointer={(world: Point) => {
+            movePointer(item.id, world);
+          }}
+          onMoveEnd={(release: boolean) => endMove(item.id, release)}
+          dropHint={dropHint(item)}
         >
           {#snippet children(controls: WindowControls)}
             <View {item} {controls} ctx={itemContext} />

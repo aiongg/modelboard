@@ -219,12 +219,29 @@ export const ListEntriesResponse = z.object({ entries: z.array(AgentEntry) });
 export type ListEntriesResponse = z.infer<typeof ListEntriesResponse>;
 
 export const MESSAGE_TEXT_MAX = 100_000;
+export const MESSAGE_ATTACHMENTS_MAX = 20;
+
+/** A board item whose content goes with a message; read when the agent host receives it. */
+export const MessageAttachment = z.object({ itemId: ItemId });
+export type MessageAttachment = z.infer<typeof MessageAttachment>;
+
+/** The fields of a message, for schemas that add their own. */
+export const MessageFields = z.object({
+  messageId: MessageId,
+  text: z.string().max(MESSAGE_TEXT_MAX),
+  attachments: z.array(MessageAttachment).max(MESSAGE_ATTACHMENTS_MAX).default([]),
+});
+
+/** A message has text, attachments, or both. */
+export const messageHasContent = (input: {
+  text: string;
+  attachments: readonly MessageAttachment[];
+}): boolean => input.text.length > 0 || input.attachments.length > 0;
+
+const EMPTY_MESSAGE = { error: 'A message needs text or an attachment' };
 
 /** POST /api/agents/:id/messages → 202 */
-export const SendMessageInput = z.object({
-  messageId: MessageId,
-  text: z.string().min(1).max(MESSAGE_TEXT_MAX),
-});
+export const SendMessageInput = MessageFields.refine(messageHasContent, EMPTY_MESSAGE);
 export type SendMessageInput = z.infer<typeof SendMessageInput>;
 
 /** POST /api/agents/:id/permissions/:requestId → 202 */

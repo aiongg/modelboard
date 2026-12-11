@@ -34,7 +34,12 @@
   import { ViewportStore } from './lib/state/viewportStore.svelte.ts';
   import { WorkspacesStore } from './lib/state/workspacesStore.svelte.ts';
   import { createLocalKeyedStorage } from './lib/storage/localKeyedStorage.ts';
-  import { SavedMessage, SavedOps, SavedTimestamp } from './lib/storage/savedRecords.ts';
+  import {
+    SavedAttachments,
+    SavedMessage,
+    SavedOps,
+    SavedTimestamp,
+  } from './lib/storage/savedRecords.ts';
   import { createLocalViewportStorage } from './lib/storage/localViewportStorage.ts';
   import { SaveQueue } from './lib/sync/saveQueue.ts';
   import LoginPage from './pages/LoginPage.svelte';
@@ -59,6 +64,7 @@
   });
   const agentsStore = new AgentsStore(createHttpAgentGateway(http), {
     drafts: createLocalKeyedStorage('draft', z.string()),
+    draftAttachments: createLocalKeyedStorage('draft-attachments', SavedAttachments),
     outbox: createLocalKeyedStorage('outbox', SavedMessage),
     seen: createLocalKeyedStorage('seen', SavedTimestamp),
   });

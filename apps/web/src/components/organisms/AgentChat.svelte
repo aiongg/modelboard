@@ -73,6 +73,8 @@
     loading={!chat.loaded}
     variant="chat"
     agentTitle={chat.agentTitle}
+    sentChip={chat.sentChip}
+    onOpenItem={actions.onOpenItem}
     onRetry={(id: MessageId) => {
       actions.onRetry(id);
     }}
@@ -91,9 +93,12 @@
       running={busy}
       {compact}
       draft={chat.draft}
+      attachments={chat.attachments}
       onDraft={actions.onDraft}
       onSend={actions.onSend}
       onStop={actions.onStop}
+      onDetach={actions.onDetach}
+      onOpenItem={actions.onOpenItem}
     />
     <div class="meta">
       <ModelEffortPicker

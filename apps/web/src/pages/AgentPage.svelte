@@ -1,6 +1,6 @@
 <script lang="ts">
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
-  import type { AgentId, WorkspaceId } from '@modelboard/shared';
+  import type { AgentId, ItemId, WorkspaceId } from '@modelboard/shared';
   import { untrack } from 'svelte';
   import IconButton from '../components/atoms/IconButton.svelte';
   import AgentChat from '../components/organisms/AgentChat.svelte';
@@ -13,7 +13,7 @@
     getSettingsStore,
   } from '../lib/state/context.ts';
   import { agentChatActions, agentChatData } from './agentChat.ts';
-  import { backToBoard } from './itemRoutes.ts';
+  import { backToBoard, itemPath } from './itemRoutes.ts';
 
   interface Props {
     workspaceId: WorkspaceId;
@@ -27,9 +27,15 @@
   const boards = getBoardStores();
   const router = getRouter();
 
-  const chat = $derived(agentChatData(agents, settings, agentId, workspaceId));
-  const actions = $derived(agentChatActions(agents, agentId));
   const board = $derived(boards.get(workspaceId));
+  const chat = $derived(agentChatData(agents, settings, board, agentId, workspaceId));
+  const actions = $derived(agentChatActions(agents, agentId, openItem));
+
+  /** An attached item opens full screen: a note's editor, or another agent's chat. */
+  function openItem(itemId: ItemId) {
+    const item = board.items.get(itemId);
+    if (item) router.navigate(itemPath(workspaceId, item));
+  }
 
   let pageVisible = $state(document.visibilityState === 'visible');
 

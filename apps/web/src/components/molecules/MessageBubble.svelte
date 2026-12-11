@@ -1,20 +1,42 @@
 <script lang="ts">
   import type { Delivery } from '../../lib/core/transcript.ts';
+  import type { AttachmentChipView } from '../types.ts';
+  import AttachmentChip from './AttachmentChip.svelte';
 
   interface Props {
     text: string;
+    attachments: readonly AttachmentChipView[];
+    /** Focuses an attached item's window; chips are inert without it. */
+    onOpenItem?: ((chip: AttachmentChipView) => void) | undefined;
     /** Title of the agent that wrote the message; null when the user did. */
     fromAgent: string | null;
     delivery: Delivery;
     onRetry?: (() => void) | undefined;
   }
 
-  let { text, fromAgent, delivery, onRetry }: Props = $props();
+  let { text, attachments, onOpenItem, fromAgent, delivery, onRetry }: Props = $props();
 </script>
 
 <div class="message" class:failed={delivery === 'failed'}>
   {#if fromAgent !== null}<span class="from">from {fromAgent}</span>{/if}
-  <div class="bubble" class:pending={delivery === 'sending'}>{text}</div>
+  {#if attachments.length > 0}
+    <ul class="attachments" aria-label="Attached items">
+      {#each attachments as chip (chip.itemId)}
+        <li>
+          <AttachmentChip
+            {chip}
+            onOpen={onOpenItem &&
+              (() => {
+                onOpenItem(chip);
+              })}
+          />
+        </li>
+      {/each}
+    </ul>
+  {/if}
+  {#if text !== ''}
+    <div class="bubble" class:pending={delivery === 'sending'}>{text}</div>
+  {/if}
   {#if delivery === 'queued'}
     <span class="status">Queued · runs after this turn</span>
   {:else if delivery === 'sending'}
@@ -41,6 +63,22 @@
   .from {
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
+  }
+
+  .attachments {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-1);
+    max-width: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .attachments li {
+    min-width: 0;
+    max-width: 100%;
   }
 
   .bubble {

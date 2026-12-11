@@ -1,6 +1,9 @@
 import type {
   AgentEntry,
   EntryId,
+  ItemId,
+  ItemKind,
+  MessageAttachment,
   MessageId,
   MessageSource,
   Timestamp,
@@ -24,6 +27,7 @@ export interface OutgoingMessage {
   readonly id: MessageId;
   readonly text: string;
   readonly createdAt: Timestamp;
+  readonly attachments: readonly MessageAttachment[];
   /** `sent`: the api accepted it; the entry is on its way. */
   readonly state: 'sending' | 'sent' | 'failed';
 }
@@ -52,11 +56,22 @@ export type Step = ToolStep | ThinkingStep;
  */
 export type Delivery = 'delivered' | 'queued' | OutgoingMessage['state'];
 
+/**
+ * A board item attached to a user message. Kind and title come from the host's snapshot; they
+ * are null while the message is still on this device, and when the item was gone at send time.
+ */
+export interface AttachedItem {
+  readonly itemId: ItemId;
+  readonly kind: ItemKind | null;
+  readonly title: string | null;
+}
+
 export type TranscriptGroup =
   | {
       readonly kind: 'user';
       readonly id: string;
       readonly text: string;
+      readonly attachments: readonly AttachedItem[];
       readonly source: MessageSource;
       readonly delivery: Delivery;
     }
@@ -156,6 +171,11 @@ export const groupTranscript = ({
       kind: 'user',
       id: entry.id,
       text: entry.text,
+      attachments: entry.attachments.map(({ itemId, item }) => ({
+        itemId,
+        kind: item?.kind ?? null,
+        title: item?.title ?? null,
+      })),
       source: entry.source,
       delivery,
     });
@@ -253,6 +273,7 @@ export const groupTranscript = ({
       kind: 'user',
       id: message.id,
       text: message.text,
+      attachments: message.attachments.map(({ itemId }) => ({ itemId, kind: null, title: null })),
       source: 'user',
       delivery: message.state,
     });
