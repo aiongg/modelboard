@@ -1,3 +1,4 @@
+import { defaultItemSize } from '@modelboard/shared';
 import type {
   BoardId,
   BoardItem,
@@ -16,10 +17,11 @@ export const makeItemUseCases = ({ tx, clock, events }: CoreDeps) => ({
     input: CreateBoardItemInput,
   ): Promise<{ item: BoardItem; created: boolean }> => {
     const result = await tx.run(async (r) => {
-      const [board, existing, maxZ] = await Promise.all([
+      const [board, existing, maxZ, settings] = await Promise.all([
         r.boards.findById(boardId),
         r.items.findById(input.id),
         r.items.maxZ(boardId),
+        r.settings.get(),
       ]);
       if (existing) {
         if (existing.item.boardId !== boardId) {
@@ -28,7 +30,8 @@ export const makeItemUseCases = ({ tx, clock, events }: CoreDeps) => ({
         return { item: existing.item, created: false, workspaceId: existing.workspaceId };
       }
       if (!board) throw new NotFoundError('board', boardId);
-      const item = buildCreatedItem(boardId, input, nextZ(maxZ), clock.now());
+      const size = defaultItemSize(input.kind, settings.windowSize);
+      const item = buildCreatedItem(boardId, input, size, nextZ(maxZ), clock.now());
       await r.items.insert(item);
       return { item, created: true, workspaceId: board.workspaceId };
     });

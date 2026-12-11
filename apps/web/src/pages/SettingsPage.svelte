@@ -2,6 +2,7 @@
   import type { UpdateSettingsPatch, WorkspaceId } from '@modelboard/shared';
   import Dialog from '../components/atoms/Dialog.svelte';
   import AgentDefaultsSettings from '../components/organisms/AgentDefaultsSettings.svelte';
+  import BoardSettings from '../components/organisms/BoardSettings.svelte';
   import DeviceSettings from '../components/organisms/DeviceSettings.svelte';
   import IdleChatSettings from '../components/organisms/IdleChatSettings.svelte';
   import SettingsScreen from '../components/organisms/SettingsScreen.svelte';
@@ -81,6 +82,8 @@
       />
     {:else if current === 'idle'}
       <IdleChatSettings settings={settings.settings} onChange={update} />
+    {:else if current === 'board'}
+      <BoardSettings settings={settings.settings} onChange={update} />
     {:else}
       <DeviceSettings
         inputDevice={devicePrefs.inputDevice}
