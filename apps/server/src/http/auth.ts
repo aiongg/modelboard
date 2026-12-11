@@ -4,8 +4,6 @@ import type { Request, RequestHandler } from 'express';
 import { Router } from 'express';
 import type { AuthFile, AuthRecord } from '../auth/auth-file.ts';
 import { verifyPassword } from '../auth/auth-file.ts';
-import type { MachineTokenFile } from '../auth/machine-token.ts';
-import { readBearer } from '../auth/machine-token.ts';
 import {
   clearedSessionCookie,
   issueSession,
@@ -14,6 +12,8 @@ import {
   sessionCookie,
   verifySession,
 } from '../auth/session.ts';
+import { FailureThrottle } from '../auth/throttle.ts';
+import type { LinkedRequests } from '../machines/hub-link.ts';
 import { ApiHttpError } from './errors.ts';
 import { parseWith } from './validate.ts';
 
@@ -24,43 +24,9 @@ export type AuthMode = (typeof AUTH_MODES)[number];
 export interface AuthOptions {
   mode: AuthMode;
   authFile: AuthFile;
-  /** Lets another Modelboard instance in with `Authorization: Bearer <token>`. */
-  tokenFile: MachineTokenFile;
+  /** Requests from this instance's hub, which get in without a session. */
+  linked: LinkedRequests;
   now?: () => number;
-}
-
-const FREE_FAILURES = 3;
-const MAX_LOCK_MS = 60_000;
-
-/** Guessing is throttled process-wide: there is one password. */
-class LoginThrottle {
-  #failures = 0;
-  #lockedUntil = 0;
-
-  constructor(private readonly now: () => number) {}
-
-  check(): void {
-    const wait = this.#lockedUntil - this.now();
-    if (wait > 0) {
-      throw new ApiHttpError(
-        'too_many_attempts',
-        `Too many attempts; wait ${Math.ceil(wait / 1000)} s`,
-      );
-    }
-  }
-
-  fail(): void {
-    this.#failures++;
-    if (this.#failures >= FREE_FAILURES) {
-      this.#lockedUntil =
-        this.now() + Math.min(MAX_LOCK_MS, 250 * 2 ** (this.#failures - FREE_FAILURES));
-    }
-  }
-
-  succeed(): void {
-    this.#failures = 0;
-    this.#lockedUntil = 0;
-  }
 }
 
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -83,10 +49,12 @@ export const requireJsonForMutations: RequestHandler = (req, _res, next) => {
 
 /**
  * `/auth/status|login|logout` (public); `guard`, which every other route sits behind and which
- * takes a browser session or the machine token; and `sessionGuard` for the machine routes.
+ * takes a browser session or a request from this instance's hub; and `sessionGuard`, which
+ * takes a browser session only, for the routes that pair and reach machines.
  */
-export const createAuth = ({ mode, authFile, tokenFile, now = Date.now }: AuthOptions) => {
-  const throttle = new LoginThrottle(now);
+export const createAuth = ({ mode, authFile, linked, now = Date.now }: AuthOptions) => {
+  // One password: guessing is throttled process-wide.
+  const throttle = new FailureThrottle(now);
   // req.secure honours X-Forwarded-Proto from the loopback reverse proxy (trust proxy).
   const secure = (req: Request): boolean => req.secure;
 
@@ -153,32 +121,32 @@ export const createAuth = ({ mode, authFile, tokenFile, now = Date.now }: AuthOp
       .catch(next);
   };
 
-  /** With a token file and no password, only token requests get in. */
+  /** A machine with no password set still serves its hub. */
   const guard: RequestHandler = (req, _res, next) => {
-    const bearer = readBearer(req.headers.authorization);
-    if (bearer === null) {
-      checkSession(req, next);
-      return;
-    }
-    tokenFile
-      .verify(bearer)
-      .then((ok) => {
-        next(ok ? undefined : new ApiHttpError('unauthenticated', 'Wrong machine token'));
-      })
-      .catch(next);
+    if (linked.has(req)) next();
+    else checkSession(req, next);
   };
 
   /**
-   * Browser sessions only. Every passed-through request carries the machine token, so refusing
-   * a bearer token keeps requests from hopping on from one machine to the next.
+   * Requests from a hub never reach these routes: a hub cannot pass requests on to this
+   * instance's own machines, nor pair or unpair it.
    */
   const sessionGuard: RequestHandler = (req, _res, next) => {
-    if (readBearer(req.headers.authorization) !== null) {
-      next(new ApiHttpError('forbidden', 'Machines are reached from the browser only'));
+    if (linked.has(req)) {
+      next(new ApiHttpError('forbidden', 'Not open to requests from a hub'));
       return;
     }
     checkSession(req, next);
   };
 
-  return { routes, guard, sessionGuard };
+  /** The public pairing route: open to anyone but this instance's hub. */
+  const notFromHub: RequestHandler = (req, _res, next) => {
+    next(
+      linked.has(req)
+        ? new ApiHttpError('forbidden', 'Not open to requests from a hub')
+        : undefined,
+    );
+  };
+
+  return { routes, guard, sessionGuard, notFromHub };
 };

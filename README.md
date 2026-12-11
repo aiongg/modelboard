@@ -35,58 +35,22 @@ Run `scripts/deploy-local.sh` from a terminal in the logged-in session. It build
 
 ## Machines
 
-One instance (the hub, the one you open in the browser) can pass requests through to other instances (machines), so one board shows agents on several computers. Every instance runs the same code. Any instance can be a hub, a machine, or both, with two instances each listing the other. The steps below are the same whichever computer takes which role; only the direction of the ssh tunnel depends on which computer can ssh to which.
+One instance (the hub, the one you open in the browser) shows agents on other computers (machines), each running its own complete Modelboard. Every instance runs the same code, and any instance can be a hub, a machine, or both.
 
-1. On the machine, make its token. This prints the token file's path (`~/.config/modelboard/machine-token`, mode 0600); running it again replaces the token.
+A machine dials out to the hub's ordinary web address over a WebSocket and keeps that link open; it opens no port and needs no password of its own. A paired hub can do on the machine whatever the board can do, including running commands as the user Modelboard runs as there. Pair only computers you trust the hub with.
+
+1. On the hub, make a pairing code (`POST /api/pairing-codes` from a logged-in browser). It is valid for ten minutes and pairs one machine.
+2. On the machine, pair with it:
 
    ```sh
-   pnpm --filter @modelboard/server run token
+   pnpm --filter @modelboard/server run hub connect https://<hub address> <code> [name]
    ```
 
-   A machine with a token file and no password answers token requests only.
+   The running server picks up the pairing within a few seconds and connects. `hub status` shows the hub it is paired with; `hub disconnect` unpairs it. A machine that has a password can do the same from its API (`GET|PUT|DELETE /api/hub`).
 
-2. On the hub, make a folder for the tunnel sockets that only you can open, for example `mkdir -m 700 ~/.local/state/modelboard-tunnels`. Keep socket paths short: macOS allows 104 bytes.
+The hub address must be https, except for `http://localhost` or `http://127.0.0.1`. The hub keeps a hash of each machine's credential in `~/.config/modelboard/paired-machines.json`; the machine keeps the hub address and its credential in `~/.config/modelboard/hub-link.json`. Both files are mode 0600.
 
-3. Open the tunnel. It makes a unix socket on the hub that leads to the machine's API port (8520 when installed, 8521 in development). Keep it running with a launchd agent or a systemd user unit.
-   - When the machine can ssh to the hub, run this on the machine. sshd does not replace an existing socket, so remove a stale one first:
-
-     ```sh
-     ssh <hub> rm -f <socket>
-     ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
-       -R <socket>:127.0.0.1:8520 <hub>
-     ```
-
-   - When the hub can ssh to the machine, run this on the hub instead:
-
-     ```sh
-     ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
-       -o StreamLocalBindUnlink=yes -L <socket>:127.0.0.1:8520 <machine>
-     ```
-
-   `<socket>` is the absolute path of the socket on the hub, inside the folder from step 2.
-
-4. On the hub, list the machine in `~/.config/modelboard/machines.json` (mode 0600, as it holds tokens). The hub reads the file again when it changes.
-
-   ```json
-   [
-     {
-       "id": "mac",
-       "name": "Mac",
-       "socket": "~/.local/state/modelboard-tunnels/mac.sock",
-       "token": "<contents of the machine's token file>"
-     }
-   ]
-   ```
-
-   | Field    | Meaning                                                                |
-   | -------- | ---------------------------------------------------------------------- |
-   | `id`     | Lowercase letters, digits and dashes; appears in the hub's URLs        |
-   | `name`   | Shown in the UI                                                        |
-   | `socket` | Unix socket that leads to the machine's API (`~` allowed)              |
-   | `url`    | Instead of `socket`: the machine's API origin, e.g. `http://host:8520` |
-   | `token`  | The machine's token                                                    |
-
-The hub passes `/api/machines/<id>/<path>` to the machine's `/api/<path>` with the token, for browser sessions only. Requests that arrive with a token are not passed on again, so two instances that list each other cannot loop.
+The hub lists its machines at `GET /api/machines` and passes `/api/machines/<id>/<path>` to the machine's `/api/<path>` over the link, for browser sessions only. Requests that arrive over a link get into the machine's API without a session, but never reach its own machines, hub link or pairing routes, so they cannot be passed on further. `DELETE /api/machines/<id>` on the hub revokes the machine's credential and drops its link; the machine then forgets the hub and stops reconnecting. When a reverse proxy sits in front of the hub, it must pass WebSocket upgrades on `/api/link`.
 
 ## Settings
 
