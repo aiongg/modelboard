@@ -1,4 +1,5 @@
 import type {
+  AccountLogin,
   Account,
   AccountQuota,
   Agent,
@@ -324,6 +325,45 @@ export interface AccountDirectory {
   list(): Promise<Account[]>;
   /** The account's CLAUDE_CONFIG_DIR; NotFoundError for an unknown name. */
   configDir(name: string): Promise<string>;
+}
+
+/** Adds accounts to the `claude-account` tool. */
+export interface AccountAdmin {
+  /** Creates the account; nothing happens when it exists. */
+  add(name: string): Promise<void>;
+  /** Drops cached listings, after a change they would not show yet. */
+  refresh(): void;
+}
+
+/** What `claude auth status` says about one config dir; nothing else of its answer is kept. */
+export interface AuthStatus {
+  loggedIn: boolean;
+  email: string | null;
+  /** `subscriptionType`, e.g. `max`. */
+  plan: string | null;
+}
+
+/** Claude Code's login state per CLAUDE_CONFIG_DIR, on this machine. */
+export interface AccountAuth {
+  /** Cached for about a minute; null when the CLI gave no answer that could be read. */
+  status(configDir: string): Promise<AuthStatus | null>;
+  /** Drops the cached status, after a sign-in or sign-out. */
+  forget(configDir: string): void;
+  logout(configDir: string): Promise<void>;
+}
+
+/**
+ * Interactive sign-ins (`claude auth login`), at most one per account. A finished one keeps its
+ * result for a short while, so a repeated request reads it.
+ */
+export interface AccountLogins {
+  current(name: string): AccountLogin | null;
+  /** Starts a sign-in, or returns the one running; resolves once the sign-in URL is known. */
+  start(name: string, configDir: string): Promise<AccountLogin>;
+  /** Sends the code to the running sign-in and resolves with its outcome; NotFoundError: none. */
+  submit(name: string, code: string): Promise<AccountLogin>;
+  /** Stops the sign-in and forgets it. */
+  cancel(name: string): void;
 }
 
 /** An account, its login email and its CLAUDE_CONFIG_DIR (null: not found), which readings name. */
