@@ -48,10 +48,10 @@
     <GithubWindow
       repo={tracked.data.repo}
       items={tracked.data.items}
-      view={github.view(tracked.data.repo, tracked.data.items)}
+      view={github.view(workspaceId, tracked.data.repo, tracked.data.items)}
       controls={null}
       onRefresh={() => {
-        void github.refresh(tracked.data.repo, tracked.data.items);
+        void github.refresh(workspaceId, tracked.data.repo, tracked.data.items);
       }}
       onItemsChange={(items: number[]) => {
         board.setGithubItems(itemId, items);

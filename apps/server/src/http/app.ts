@@ -56,7 +56,7 @@ export const createApp = ({
   api.use(guard);
   api.use(metaRouter(meta));
   api.use('/fs', fsRouter(useCases.fs));
-  api.use('/github', githubRouter(useCases.github));
+  api.use('/workspaces/:workspaceId/github', githubRouter(useCases.github));
   api.use('/workspaces', workspacesRouter(useCases.workspaces, useCases.agents, hub));
   api.use('/agents', agentsRouter(useCases.agents, host));
   api.use(itemsRouter(useCases.items, host));

@@ -136,7 +136,13 @@ export const makeBoardOperations = (
       if (detail !== undefined && !(detail in handler.readDetails)) {
         throw new InvalidInputError(`A ${item.kind} has no detail "${detail}"`);
       }
-      return { ...refOf(item), content: await handler.read(item, detail, { repos, github }) };
+      const workspace = await repos.workspaces.findById(caller.workspaceId);
+      if (!workspace) throw new NotFoundError('workspace', caller.workspaceId);
+      const workspacePath = workspace.path;
+      return {
+        ...refOf(item),
+        content: await handler.read(item, detail, { repos, github, workspacePath }),
+      };
     },
 
     create: async (callerId: AgentId, input: BoardCreateInput): Promise<BoardItemRef> => {

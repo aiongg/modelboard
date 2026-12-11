@@ -51,7 +51,7 @@ const main = async (): Promise<void> => {
     fs,
     accounts: new ClaudeAccountDirectory(config.claudeAccountCmd),
     chatSearch: new CommandChatSearch(config.chatSearchCmd),
-    github: new CachedGithub(new GhCliGithub()),
+    github: new CachedGithub(new GhCliGithub(config.ghBin)),
   });
   const app = createApp({
     useCases,

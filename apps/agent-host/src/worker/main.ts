@@ -1,8 +1,10 @@
 import { join } from 'node:path';
 import {
   ClaudeAccountDirectory,
+  CachedGithub,
   createDatabase,
   createRepositories,
+  GhCliGithub,
   systemClock,
 } from '@modelboard/core';
 import { AgentId } from '@modelboard/shared';
@@ -33,6 +35,7 @@ const main = async (): Promise<void> => {
     socketPath: join(config.agentSocketsDir, `${agentId}.sock`),
     release: config.releaseDir,
     repos: createRepositories(db),
+    github: new CachedGithub(new GhCliGithub(config.ghBin)),
     runtime: new ClaudeAgentSdkRuntime({
       claudeBin: config.claudeBin,
       homeDir: config.homeDir,

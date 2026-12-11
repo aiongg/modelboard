@@ -38,11 +38,12 @@ If you also run a deployed instance on the same machine, give development its ow
 | `WORKER_MEMORY_MAX`  | `4G`    | Memory limit of each agent's unit                   |
 | `AGENT_IDLE_TIMEOUT` | 15 min  | How long an idle agent process stays up             |
 | `CLAUDE_BIN`         |         | Path to `claude`, if it is not on `PATH`            |
+| `GH_BIN`             |         | Path to `gh` for GitHub windows, if not on `PATH`   |
 | `CLAUDE_ACCOUNT_CMD` |         | Optional command that lists several Claude accounts |
 | `DEV_ALLOWED_HOSTS`  |         | Extra hosts the dev server accepts                  |
 | `BUILD_WRAPPER`      |         | Command the deploy script runs the build under      |
 
-The first six belong to the agent host's environment. Server settings are in `apps/server/.env.example`.
+The first seven belong to the agent host's environment; the server reads `GH_BIN` too. Server settings are in `apps/server/.env.example`.
 
 ## Layout
 

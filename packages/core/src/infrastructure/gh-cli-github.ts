@@ -35,7 +35,7 @@ export class GhCliGithub implements GithubSource {
     this.#timeoutMs = timeoutMs;
   }
 
-  async items(repo: string, numbers: readonly number[]): Promise<GithubItemsResponse> {
+  async items(repo: string, numbers: readonly number[], cwd: string): Promise<GithubItemsResponse> {
     const [owner, name] = GithubRepo.parse(repo).split('/');
     GithubNumbers.parse(numbers);
     const fetchedAt = (): string => toTimestamp(new Date());
@@ -53,6 +53,7 @@ export class GhCliGithub implements GithubSource {
     let stdout: string | undefined;
     try {
       ({ stdout } = await run(this.#command, args, {
+        cwd,
         timeout: this.#timeoutMs,
         encoding: 'utf8',
         maxBuffer: 16 * 1024 * 1024,

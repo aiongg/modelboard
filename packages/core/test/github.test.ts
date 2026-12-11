@@ -1,5 +1,6 @@
 import type { GithubItemsResponse } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
+import { makeGithubUseCases } from '../src/application/github.ts';
 import { CachedGithub } from '../src/infrastructure/cached-github.ts';
 import { GhCliGithub } from '../src/infrastructure/gh-cli-github.ts';
 import { mapGraphqlResponse } from '../src/infrastructure/github-graphql.ts';
@@ -113,12 +114,12 @@ describe('mapGraphqlResponse', () => {
 describe('GhCliGithub', () => {
   it('refuses a bad repo before running anything', async () => {
     const gh = new GhCliGithub('/nonexistent/gh');
-    await expect(gh.items('not a repo', [1])).rejects.toThrow();
-    await expect(gh.items('a/b', [0])).rejects.toThrow();
+    await expect(gh.items('not a repo', [1], '/')).rejects.toThrow();
+    await expect(gh.items('a/b', [0], '/')).rejects.toThrow();
   });
 
   it('says so when gh is not installed', async () => {
-    const result = await new GhCliGithub('/nonexistent/gh').items('a/b', [1]);
+    const result = await new GhCliGithub('/nonexistent/gh').items('a/b', [1], '/');
     expect(result.ok).toBe(false);
     expect(!result.ok && result.message).toMatch(/not installed/);
   });
@@ -132,12 +133,12 @@ describe('CachedGithub', () => {
   });
 
   const setup = (reply: (n: readonly number[]) => GithubItemsResponse = answer) => {
-    const calls: [string, readonly number[]][] = [];
+    const calls: [string, readonly number[], string][] = [];
     let now = 1_000;
     const cache = new CachedGithub(
       {
-        items: (repo, numbers) => {
-          calls.push([repo, numbers]);
+        items: (repo, numbers, cwd) => {
+          calls.push([repo, numbers, cwd]);
           return Promise.resolve(reply(numbers));
         },
       },
@@ -149,30 +150,65 @@ describe('CachedGithub', () => {
 
   it('shares one call between requests for the same repo and numbers, in any order', async () => {
     const { cache, calls, advance } = setup();
-    const first = await cache.items('O/R', [2, 1]);
-    const second = await cache.items('o/r', [1, 2]);
+    const first = await cache.items('O/R', [2, 1], '/w');
+    const second = await cache.items('o/r', [1, 2], '/w');
     expect(calls).toHaveLength(1);
     expect(first.ok && first.items.map((i) => i.number)).toEqual([2, 1]);
     expect(second.ok && second.items.map((i) => i.number)).toEqual([1, 2]);
 
     advance(29_000);
-    await cache.items('o/r', [1, 2]);
+    await cache.items('o/r', [1, 2], '/w');
     expect(calls).toHaveLength(1);
     advance(1_000);
-    await cache.items('o/r', [1, 2]);
+    await cache.items('o/r', [1, 2], '/w');
     expect(calls).toHaveLength(2);
-    await cache.items('o/r', [1]);
+    await cache.items('o/r', [1], '/w');
     expect(calls).toHaveLength(3);
+  });
+
+  it('keeps results of different folders apart and passes the folder on', async () => {
+    const { cache, calls } = setup();
+    await cache.items('a/b', [1], '/one');
+    await cache.items('a/b', [1], '/two');
+    await cache.items('a/b', [1], '/one');
+    expect(calls.map((c) => c[2])).toEqual(['/one', '/two']);
   });
 
   it('shares a call that is still running, and does not keep failures', async () => {
     let fail = true;
     const { cache, calls } = setup(() => (fail ? { ok: false, message: 'offline' } : answer([1])));
-    await Promise.all([cache.items('a/b', [1]), cache.items('a/b', [1])]);
+    await Promise.all([cache.items('a/b', [1], '/w'), cache.items('a/b', [1], '/w')]);
     expect(calls).toHaveLength(1);
     await Promise.resolve();
     fail = false;
-    expect((await cache.items('a/b', [1])).ok).toBe(true);
+    expect((await cache.items('a/b', [1], '/w')).ok).toBe(true);
     expect(calls).toHaveLength(2);
+  });
+});
+
+describe('github use case', () => {
+  it('runs gh in the workspace folder', async () => {
+    const seen: string[] = [];
+    const useCases = makeGithubUseCases({
+      repos: {
+        workspaces: {
+          findById: (id: string) =>
+            Promise.resolve(id === 'w1' ? { id, path: '/home/x/proj' } : undefined),
+        },
+      },
+      github: {
+        items: (_repo: string, _numbers: readonly number[], cwd: string) => {
+          seen.push(cwd);
+          return Promise.resolve({
+            ok: true as const,
+            items: [],
+            fetchedAt: '2026-01-01T00:00:00.000Z',
+          });
+        },
+      },
+    } as never);
+    await useCases.items('w1' as never, 'a/b', [1]);
+    expect(seen).toEqual(['/home/x/proj']);
+    await expect(useCases.items('w2' as never, 'a/b', [1])).rejects.toThrow(/not found/);
   });
 });

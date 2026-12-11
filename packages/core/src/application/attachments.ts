@@ -14,7 +14,8 @@ export const snapshotAttachments = async (
 ): Promise<AttachmentSnapshot[]> => {
   const unique = [...new Set(itemIds)];
   if (unique.length === 0) return [];
-  const [items, agents] = await Promise.all([
+  const [workspace, items, agents] = await Promise.all([
+    repos.workspaces.findById(workspaceId),
     repos.items.listByWorkspace(workspaceId),
     repos.agents.listByWorkspace(workspaceId),
   ]);
@@ -30,7 +31,11 @@ export const snapshotAttachments = async (
         item: {
           kind: item.kind,
           title: handler.title(item, view),
-          content: await handler.attachmentText(item, { repos, github }),
+          content: await handler.attachmentText(item, {
+            repos,
+            github,
+            workspacePath: workspace?.path ?? '/',
+          }),
         },
       };
     }),

@@ -37,6 +37,8 @@ export interface BoardView {
 export interface KindReadContext {
   repos: Repositories;
   github: GithubSource;
+  /** Folder of the workspace the item is on. */
+  workspacePath: string;
 }
 
 export interface KindCreateContext {
@@ -258,9 +260,12 @@ const githubBlock = (info: GithubItemInfo): string => {
 };
 
 /** The tracked items as text for an agent, or why they could not be read. */
-const githubText = async (item: GithubItem, { github }: KindReadContext): Promise<string> => {
+const githubText = async (
+  item: GithubItem,
+  { github, workspacePath }: KindReadContext,
+): Promise<string> => {
   if (item.data.items.length === 0) return `${item.data.repo}: no issues or pull requests tracked`;
-  const result = await github.items(item.data.repo, item.data.items);
+  const result = await github.items(item.data.repo, item.data.items, workspacePath);
   if (!result.ok) return `${item.data.repo}: could not read GitHub: ${result.message}`;
   return result.items.map(githubBlock).join('\n\n---\n\n');
 };

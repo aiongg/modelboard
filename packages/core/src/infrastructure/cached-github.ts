@@ -22,14 +22,14 @@ export class CachedGithub implements GithubSource {
     this.#now = now;
   }
 
-  items(repo: string, numbers: readonly number[]): Promise<GithubItemsResponse> {
+  items(repo: string, numbers: readonly number[], cwd: string): Promise<GithubItemsResponse> {
     const sorted = [...new Set(numbers)].sort((a, b) => a - b);
-    const key = `${repo.toLowerCase()}#${sorted.join(',')}`;
+    const key = `${cwd}\0${repo.toLowerCase()}#${sorted.join(',')}`;
     const now = this.#now();
     for (const [k, e] of this.#entries) if (now - e.at >= this.#ttlMs) this.#entries.delete(k);
     const hit = this.#entries.get(key);
     if (hit) return reorder(hit.result, numbers);
-    const result = this.#inner.items(repo, sorted);
+    const result = this.#inner.items(repo, sorted, cwd);
     this.#entries.set(key, { at: now, result });
     const forget = () => {
       if (this.#entries.get(key)?.result === result) this.#entries.delete(key);

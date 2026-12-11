@@ -168,5 +168,6 @@ export interface AccountDirectory {
  * not signed in, unknown repository) resolve to `{ ok: false }` with a readable message.
  */
 export interface GithubSource {
-  items(repo: string, numbers: readonly number[]): Promise<GithubItemsResponse>;
+  /** `cwd` is the workspace folder: the machine's `gh` may pick the account from it. */
+  items(repo: string, numbers: readonly number[], cwd: string): Promise<GithubItemsResponse>;
 }

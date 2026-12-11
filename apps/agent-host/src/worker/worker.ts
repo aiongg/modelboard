@@ -1,8 +1,8 @@
 import { unlinkSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { CachedGithub, GhCliGithub, NotFoundError } from '@modelboard/core';
-import type { AccountDirectory, Clock, Repositories } from '@modelboard/core';
+import { NotFoundError } from '@modelboard/core';
+import type { AccountDirectory, Clock, GithubSource, Repositories } from '@modelboard/core';
 import {
   InternalMessageInput,
   InternalPermissionInput,
@@ -38,6 +38,7 @@ export interface WorkerDeps {
   /** Real path of the release this worker runs from, reported in the hello. */
   release: string;
   repos: Repositories;
+  github: GithubSource;
   runtime: AgentRuntime;
   accounts: AccountDirectory;
   clock: Clock;
@@ -80,7 +81,7 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
     records,
     broker: new PermissionBroker(records, logger),
     repos: deps.repos,
-    github: new CachedGithub(new GhCliGithub()),
+    github: deps.github,
     accounts: deps.accounts,
     slots: channel,
     clock: deps.clock,

@@ -55,6 +55,7 @@ const setup = async () => {
       socketPath,
       release: dir,
       repos,
+      github: NO_GITHUB,
       runtime,
       accounts,
       clock: systemClock,

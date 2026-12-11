@@ -211,9 +211,9 @@
     onDelete: (id) => {
       board.deleteItem(id);
     },
-    github: (repo, items) => github.view(repo, items),
+    github: (repo, items) => github.view(workspaceId, repo, items),
     onGithubRefresh: (repo, items) => {
-      void github.refresh(repo, items);
+      void github.refresh(workspaceId, repo, items);
     },
     onGithubItems: (id, items) => {
       board.setGithubItems(id, items);
