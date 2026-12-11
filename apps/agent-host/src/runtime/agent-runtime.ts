@@ -24,7 +24,12 @@ export type RuntimeOutput =
   /** The turn ended; its usage is this turn's share only. */
   | { type: 'turn_end'; entry: TurnResultContent }
   /** A background task (subagent, shell command, monitor) started or ended. */
-  | { type: 'task'; taskId: string; running: boolean };
+  | { type: 'task'; taskId: string; running: boolean }
+  /**
+   * The session started or finished working. Authoritative for when a turn is over, and the only
+   * sign of a turn the session starts by itself (after a background task finished).
+   */
+  | { type: 'busy'; busy: boolean };
 
 export interface PermissionAsk {
   toolName: string;

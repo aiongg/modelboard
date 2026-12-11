@@ -2,7 +2,7 @@
   import Bot from '@lucide/svelte/icons/bot';
   import { tap } from '../../lib/actions/tap.ts';
   import { whenVisible } from '../../lib/actions/visible.ts';
-  import { groupTranscript, hasPendingPermission } from '../../lib/core/transcript.ts';
+  import { groupTranscript } from '../../lib/core/transcript.ts';
   import Icon from '../atoms/Icon.svelte';
   import UsageBadge from '../molecules/UsageBadge.svelte';
   import type { AgentChatData, WindowControls } from '../types.ts';
@@ -27,9 +27,6 @@
   const modelName = $derived(
     chat.models.find((m) => m.id === chat.agent.model)?.displayName ?? chat.agent.model,
   );
-  const attention = $derived(
-    chat.agent.status === 'awaiting_permission' || hasPendingPermission(chat.entries),
-  );
   const live = $derived.by(() => {
     switch (chat.agent.status) {
       case 'queued':
@@ -48,7 +45,6 @@
 <section
   class="preview"
   class:dragging={controls.dragging}
-  class:attention
   aria-label="Agent: {chat.agent.title}"
   {@attach tap(onOpen)}
   {@attach whenVisible(onLoad)}
@@ -58,7 +54,7 @@
       agent={chat.agent}
       accounts={chat.accounts}
       warnReread={false}
-      {attention}
+      activity={chat.activity}
       variant="preview"
     >
       {#snippet leading()}
@@ -106,13 +102,6 @@
 
   .preview.dragging {
     box-shadow: var(--shadow-dialog);
-  }
-
-  .preview.attention {
-    border-color: var(--color-accent);
-    box-shadow:
-      0 0 0 3px var(--color-accent-soft),
-      var(--shadow-window);
   }
 
   .content {

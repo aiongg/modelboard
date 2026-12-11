@@ -4,7 +4,7 @@
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { whenVisible } from '../../lib/actions/visible.ts';
-  import { groupTranscript, hasPendingPermission, hasTurns } from '../../lib/core/transcript.ts';
+  import { groupTranscript, hasTurns } from '../../lib/core/transcript.ts';
   import IconButton from '../atoms/IconButton.svelte';
   import { escape } from '../../lib/actions/escape.ts';
   import { isBusy } from '../../lib/core/agentStatus.ts';
@@ -34,9 +34,6 @@
   const groups = $derived(
     groupTranscript({ entries: chat.entries, delta: chat.delta, outbox: chat.outbox }),
   );
-  const attention = $derived(
-    agent.status === 'awaiting_permission' || hasPendingPermission(chat.entries),
-  );
   const busy = $derived(isBusy(agent.status));
   const live = $derived.by(() => {
     if (agent.status === 'queued') return { text: 'Queued', busy: true };
@@ -62,7 +59,7 @@
     {agent}
     accounts={chat.accounts}
     warnReread={hasTurns(chat.entries)}
-    {attention}
+    activity={chat.activity}
     {variant}
     attach={headerAttach}
     {leading}

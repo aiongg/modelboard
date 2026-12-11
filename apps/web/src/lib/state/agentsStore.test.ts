@@ -1,5 +1,5 @@
 import { MESSAGE_ATTACHMENTS_MAX, newAgentId, newItemId } from '@modelboard/shared';
-import type { MessageAttachment } from '@modelboard/shared';
+import type { MessageAttachment, Timestamp } from '@modelboard/shared';
 import { expect, it, vi } from 'vitest';
 import type { AgentGateway } from '../ports/agentGateway.ts';
 import type { KeyedStorage } from '../ports/keyedStorage.ts';
@@ -19,6 +19,7 @@ it('keeps drafts and unsent messages across a reload, and sends with the same id
     drafts: memory<string>(),
     draftAttachments: memory<readonly MessageAttachment[]>(),
     outbox: memory<StoredMessage>(),
+    seen: memory<Timestamp>(),
   };
   const agentId = newAgentId();
   const sendMessage = vi.fn<AgentGateway['sendMessage']>(() => new Promise(() => undefined));
@@ -40,6 +41,7 @@ it('keeps attached items in the draft across a reload and sends them with the me
     drafts: memory<string>(),
     draftAttachments: memory<readonly MessageAttachment[]>(),
     outbox: memory<StoredMessage>(),
+    seen: memory<Timestamp>(),
   };
   const agentId = newAgentId();
   const [note, other] = [newItemId(), newItemId()];

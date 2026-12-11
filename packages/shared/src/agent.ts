@@ -67,6 +67,8 @@ export const Agent = z.object({
   parentAgentId: AgentId.nullable(),
   claudeSessionId: z.string().min(1).nullable(),
   status: AgentStatus,
+  /** When the current or last turn started: set as the status enters a turn, kept after it. */
+  turnStartedAt: Timestamp.nullable(),
   lastActivityAt: Timestamp.nullable(),
   usage: AgentUsage,
   context: AgentContext.nullable(),
@@ -87,5 +89,5 @@ export type AgentConfigFields = z.infer<typeof AgentConfigFields>;
 /** The agent fields only the agent host writes. */
 export type AgentRuntimeFields = Pick<
   Agent,
-  'claudeSessionId' | 'status' | 'lastActivityAt' | 'usage' | 'context'
+  'claudeSessionId' | 'status' | 'turnStartedAt' | 'lastActivityAt' | 'usage' | 'context'
 >;

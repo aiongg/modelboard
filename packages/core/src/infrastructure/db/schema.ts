@@ -43,6 +43,7 @@ export interface AgentsTable {
   claude_session_id: string | null;
   status: string;
   last_activity_at: string | null;
+  turn_started_at: string | null;
   input_tokens: number;
   output_tokens: number;
   cache_read_tokens: number;

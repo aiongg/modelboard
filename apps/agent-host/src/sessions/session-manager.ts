@@ -96,6 +96,13 @@ class AgentState {
   idleTimer: NodeJS.Timeout | null = null;
   /** Background tasks the live session reports running; they die with the session. */
   tasks = new Set<string>();
+  /** The live session says it is working: on a turn the loop sent, or on one of its own. */
+  busy = false;
+  /**
+   * The session is working on a turn it started by itself, after a background task finished.
+   * Outside the loop's turns, this turn owns the agent's status.
+   */
+  unprompted = false;
 }
 
 const toError = (err: unknown): Error => (err instanceof Error ? err : new Error(String(err)));
@@ -170,7 +177,7 @@ export class SessionManager {
     if (state.phase === 'waiting') {
       state.cancelWait?.();
       await this.#d.records.notice(agentId, `Stopped before it started.${unsent}`);
-    } else if (state.phase === 'running') {
+    } else if (state.phase === 'running' || state.unprompted) {
       await this.#interruptTurn(agentId, state, 'The user interrupted the turn.');
       await this.#d.records.notice(agentId, `Interrupted.${unsent}`);
     }
@@ -182,13 +189,13 @@ export class SessionManager {
     const state = this.#states.get(agentId);
     if (!state) return;
     state.pending = [];
-    const wasActive = state.phase !== 'idle';
+    const wasActive = state.phase !== 'idle' || state.unprompted;
     state.cancelWait?.();
-    if (state.phase === 'running') {
+    if (state.phase === 'running' || state.unprompted) {
       state.interrupted = true;
       this.#d.broker.denyAll(agentId, 'The agent was stopped.');
     }
-    this.#closeLive(state);
+    this.#closeLive(agentId, state);
     if (wasActive) await this.#d.records.notice(agentId, 'Stopped: the window was closed.');
   }
 
@@ -219,9 +226,9 @@ export class SessionManager {
       await records.notice(agentId, changes.join(' '));
       state.restartAfterTurn = true;
     }
-    if (state.restartAfterTurn && state.phase === 'idle') {
+    if (state.restartAfterTurn && state.phase === 'idle' && !state.unprompted) {
       state.restartAfterTurn = false;
-      this.#closeLive(state);
+      this.#closeLive(agentId, state);
     }
   }
 
@@ -248,7 +255,9 @@ export class SessionManager {
 
   /** Where the agent's turn stands: waiting for a slot, running, or neither. */
   phase(agentId: AgentId): 'idle' | 'queued' | 'running' {
-    const phase = this.#states.get(agentId)?.phase ?? 'idle';
+    const state = this.#states.get(agentId);
+    if (state?.unprompted) return 'running';
+    const phase = state?.phase ?? 'idle';
     return phase === 'waiting' ? 'queued' : phase;
   }
 
@@ -262,7 +271,7 @@ export class SessionManager {
     for (const [agentId, state] of this.#states) {
       state.pending = [];
       state.cancelWait?.();
-      if (state.phase === 'running') {
+      if (state.phase === 'running' || state.unprompted) {
         await records.notice(agentId, notice).catch((err: unknown) => {
           logger.error({ err, agentId }, 'writing the stop notice failed');
         });
@@ -274,7 +283,7 @@ export class SessionManager {
       Promise.all(loops),
       new Promise((resolve) => setTimeout(resolve, SHUTDOWN_GRACE_MS).unref()),
     ]);
-    for (const state of this.#states.values()) this.#closeLive(state);
+    for (const [agentId, state] of this.#states) this.#closeLive(agentId, state);
     await records.flush();
   }
 
@@ -307,16 +316,18 @@ export class SessionManager {
         if (!granted || state.pending.length === 0) {
           if (granted) slots.release();
           state.phase = 'idle';
-          await records.setStatus(agentId, 'idle');
+          await records.setStatus(agentId, this.#statusAfterLoop(state));
+          if (!state.unprompted) this.#afterIdle(agentId, state);
           continue;
         }
         state.phase = 'running';
+        state.unprompted = false;
         let outcome: TurnOutcome;
         try {
           await records.setStatus(agentId, 'running');
           if (state.restartAfterTurn) {
             state.restartAfterTurn = false;
-            this.#closeLive(state);
+            this.#closeLive(agentId, state);
           }
           const live = await this.#ensureLive(agentId, state);
           const done = new Promise<TurnOutcome>((resolve) => {
@@ -376,7 +387,7 @@ export class SessionManager {
     let context: AgentContext | null = null;
     if (outcome.error) {
       logger.warn({ err: outcome.error, agentId }, 'turn failed');
-      this.#closeLive(state);
+      this.#closeLive(agentId, state);
       await records.notice(agentId, `The turn failed: ${outcome.error.message}`);
     } else if (state.live) {
       context = await state.live.session.contextUsage().catch((err: unknown) => {
@@ -387,15 +398,58 @@ export class SessionManager {
     const failed =
       outcome.error !== null || (outcome.result?.isError === true && !state.interrupted);
     const result = outcome.result;
+    const status = failed ? 'error' : this.#statusAfterLoop(state);
     await records.updateRuntime(agentId, (agent) => ({
-      status: failed ? 'error' : 'idle',
+      status,
       lastActivityAt: clock.now(),
       ...(context !== null && { context }),
       ...(result !== null && { usage: addUsage(agent.usage, result) }),
     }));
+    if (!state.unprompted) this.#afterIdle(agentId, state);
+  }
+
+  /**
+   * The loop left a turn or a wait. A session still working goes on with a turn of its own (its
+   * result came before it was done, or a background task finished); otherwise the agent is idle.
+   */
+  #statusAfterLoop(state: AgentState): 'running' | 'idle' {
+    state.unprompted = state.busy && state.live !== null;
+    return state.unprompted ? 'running' : 'idle';
+  }
+
+  /** A turn the session started by itself began: it holds the status until the session is idle. */
+  #beginUnprompted(agentId: AgentId, state: AgentState): void {
+    if (state.unprompted) return;
+    state.unprompted = true;
+    this.#clearIdle(state);
+    this.#d.records.setStatus(agentId, 'running').catch((err: unknown) => {
+      this.#d.logger.error({ err, agentId }, 'recording a turn of the session failed');
+    });
+  }
+
+  #endUnprompted(agentId: AgentId, state: AgentState): void {
+    if (!state.unprompted) return;
+    state.unprompted = false;
+    this.#d.records.setStatus(agentId, 'idle').catch((err: unknown) => {
+      this.#d.logger.error({ err, agentId }, 'recording the end of a turn failed');
+    });
+    this.#afterIdle(agentId, state);
+  }
+
+  /** Records the result of a turn the session started by itself; the turn ends when it is idle. */
+  async #unpromptedResult(agentId: AgentId, result: TurnResultContent): Promise<void> {
+    const { records, clock } = this.#d;
+    await records.updateRuntime(agentId, (agent) => ({
+      lastActivityAt: clock.now(),
+      usage: addUsage(agent.usage, result),
+    }));
+  }
+
+  /** Nothing runs any more: apply a pending restart, then let an unused session close. */
+  #afterIdle(agentId: AgentId, state: AgentState): void {
     if (state.restartAfterTurn) {
       state.restartAfterTurn = false;
-      this.#closeLive(state);
+      this.#closeLive(agentId, state);
     }
     this.#armIdle(agentId, state);
   }
@@ -483,20 +537,32 @@ export class SessionManager {
       case 'delta':
         records.delta(agentId, output.entryId, output.kind, output.text);
         return;
-      case 'turn_end':
+      case 'turn_end': {
+        // Without a turn of the loop waiting, the session ran this one by itself.
+        const sent = state.finishTurn !== null;
         void records
           .appendEntry(agentId, output.entry)
           .catch(fail)
           .finally(() => {
-            this.#finish(state, { error: null, result: output.entry });
+            if (sent) this.#finish(state, { error: null, result: output.entry });
+            else this.#unpromptedResult(agentId, output.entry).catch(fail);
           });
+        return;
+      }
+      case 'busy':
+        if (state.live?.marker !== marker) return;
+        state.busy = output.busy;
+        // During the loop's turns and waits the loop owns the status.
+        if (state.phase !== 'idle') return;
+        if (output.busy) this.#beginUnprompted(agentId, state);
+        else this.#endUnprompted(agentId, state);
         return;
       case 'task':
         if (state.live?.marker !== marker) return;
         if (output.running) {
           state.tasks.add(output.taskId);
         } else if (state.tasks.delete(output.taskId) && state.tasks.size === 0) {
-          if (state.phase === 'idle') this.#armIdle(agentId, state);
+          if (state.phase === 'idle' && !state.unprompted) this.#armIdle(agentId, state);
         }
         return;
     }
@@ -506,7 +572,13 @@ export class SessionManager {
     if (state.live?.marker === marker) {
       state.live = null;
       state.tasks.clear();
+      state.busy = false;
       this.#clearIdle(state);
+      if (state.unprompted) {
+        const reason = error ? `: ${error.message}` : '.';
+        this.#d.records.notice(agentId, `The session ended${reason}`).catch(() => undefined);
+        this.#endUnprompted(agentId, state);
+      }
     }
     if (error) this.#d.logger.warn({ err: error, agentId }, 'session ended');
     // Let the session's last writes land before the turn is closed.
@@ -529,22 +601,26 @@ export class SessionManager {
     const live = state.live;
     if (!live) return;
     const timer = setTimeout(() => {
-      if (state.live === live && state.phase === 'running') this.#closeLive(state);
+      if (state.live === live && (state.phase === 'running' || state.unprompted)) {
+        this.#closeLive(agentId, state);
+      }
     }, INTERRUPT_GRACE_MS);
     timer.unref();
     await live.session.interrupt().catch((err: unknown) => {
       this.#d.logger.warn({ err, agentId }, 'interrupt failed; closing the session');
-      this.#closeLive(state);
+      this.#closeLive(agentId, state);
     });
   }
 
-  #closeLive(state: AgentState): void {
+  #closeLive(agentId: AgentId, state: AgentState): void {
     this.#clearIdle(state);
     const live = state.live;
     if (!live) return;
     state.live = null;
     state.tasks.clear();
+    state.busy = false;
     live.session.close();
+    this.#endUnprompted(agentId, state);
   }
 
   #armIdle(agentId: AgentId, state: AgentState): void {
@@ -552,10 +628,10 @@ export class SessionManager {
     if (!state.live) return;
     state.idleTimer = setTimeout(() => {
       state.idleTimer = null;
-      // Closing the session would kill its background tasks; the last task's end re-arms this.
-      if (state.phase !== 'idle' || state.tasks.size > 0) return;
+      // Closing the session would kill its work: its own turn and background tasks re-arm this.
+      if (state.phase !== 'idle' || state.unprompted || state.tasks.size > 0) return;
       this.#d.logger.debug({ agentId }, 'closing idle session');
-      this.#closeLive(state);
+      this.#closeLive(agentId, state);
     }, this.#d.idleTimeoutMs);
     state.idleTimer.unref();
   }

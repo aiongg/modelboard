@@ -12,6 +12,7 @@ import type {
 } from '@modelboard/shared';
 import type { Component } from 'svelte';
 import type { Attachment } from 'svelte/attachments';
+import type { AgentActivity } from '../lib/core/agentStatus.ts';
 import type { AttachmentChip } from '../lib/core/attachments.ts';
 import type { AttachedItem, LiveDelta, OutgoingMessage } from '../lib/core/transcript.ts';
 
@@ -105,6 +106,8 @@ export interface AgentChatData {
   readonly loaded: boolean;
   /** Last failed command, until dismissed. */
   readonly error: string | null;
+  /** What the agent is doing, as the user should see it at a glance. */
+  readonly activity: AgentActivity;
   readonly models: readonly ModelOption[];
   readonly accounts: readonly Account[];
   /** Title of another agent, for "from <title>" on the messages it sent. */

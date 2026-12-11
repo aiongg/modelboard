@@ -159,6 +159,7 @@ describe('api', () => {
       const runtime = {
         claudeSessionId: session,
         status: 'idle',
+        turnStartedAt: null,
         lastActivityAt,
         usage: EMPTY_USAGE,
         context: null,

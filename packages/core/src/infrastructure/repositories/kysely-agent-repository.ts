@@ -22,6 +22,7 @@ const toEntity = (row: Selectable<AgentsTable>): Agent =>
     parentAgentId: row.parent_agent_id,
     claudeSessionId: row.claude_session_id,
     status: row.status,
+    turnStartedAt: row.turn_started_at,
     lastActivityAt: row.last_activity_at,
     usage: {
       inputTokens: row.input_tokens,
@@ -41,6 +42,7 @@ const toEntity = (row: Selectable<AgentsTable>): Agent =>
 const runtimeColumns = (f: AgentRuntimeFields) => ({
   claude_session_id: f.claudeSessionId,
   status: f.status,
+  turn_started_at: f.turnStartedAt,
   last_activity_at: f.lastActivityAt,
   input_tokens: f.usage.inputTokens,
   output_tokens: f.usage.outputTokens,

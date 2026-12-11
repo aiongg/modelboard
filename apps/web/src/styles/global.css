@@ -82,3 +82,10 @@ textarea {
   white-space: nowrap;
   border: 0;
 }
+
+/* Where the moving accent on a working agent's outline is; animatable because it is typed. */
+@property --activity-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0turn;
+}

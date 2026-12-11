@@ -18,9 +18,13 @@ import type {
   IconComponent,
 } from '../components/types.ts';
 import { draftChip, itemLabel, sentChip, type ItemLabel } from '../lib/core/attachments.ts';
-import type { AttachedItem } from '../lib/core/transcript.ts';
+import { agentActivity } from '../lib/core/agentStatus.ts';
 import { nowTimestamp } from '../lib/core/clock.ts';
-import type { OutgoingMessage } from '../lib/core/transcript.ts';
+import {
+  hasPendingPermission,
+  type AttachedItem,
+  type OutgoingMessage,
+} from '../lib/core/transcript.ts';
 import type { AgentsStore } from '../lib/state/agentsStore.svelte.ts';
 import type { BoardStore } from '../lib/state/boardStore.svelte.ts';
 import type { SettingsStore } from '../lib/state/settingsStore.svelte.ts';
@@ -70,6 +74,7 @@ const placeholderAgent = (
     parentAgentId: null,
     claudeSessionId: null,
     status: 'idle',
+    turnStartedAt: null,
     lastActivityAt: null,
     usage: EMPTY_USAGE,
     context: null,
@@ -114,6 +119,15 @@ export const agentChatData = (
     },
     get error() {
       return agents.errors.get(id) ?? null;
+    },
+    get activity() {
+      const agent = agents.get(id) ?? placeholder;
+      return agentActivity({
+        status: agent.status,
+        lastActivityAt: agent.lastActivityAt,
+        seenAt: agents.seenAt(id),
+        pendingPermission: hasPendingPermission(agents.entries.get(id) ?? NO_ENTRIES),
+      });
     },
     get models() {
       return settings.models;

@@ -266,9 +266,23 @@
     toolActions[tool.id]();
   }
 
+  let pageVisible = $state(document.visibilityState === 'visible');
+
   function onVisibilityChange() {
-    if (document.visibilityState === 'hidden') boards.flushPending();
+    pageVisible = document.visibilityState === 'visible';
+    if (!pageVisible) boards.flushPending();
   }
+
+  // On large screens the user reads an agent in its active window: its finished turns are seen.
+  $effect(() => {
+    const item = activeId === null ? undefined : board.items.get(activeId);
+    if (layout.compact || !pageVisible || item?.kind !== 'agent') return;
+    const { agentId } = item.data;
+    if ((agents.get(agentId)?.lastActivityAt ?? null) === null) return;
+    untrack(() => {
+      agents.markSeen(agentId);
+    });
+  });
 </script>
 
 <svelte:window onkeydown={onWindowKeydown} />
