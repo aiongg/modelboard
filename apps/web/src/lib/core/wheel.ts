@@ -49,6 +49,16 @@ const TRACKPAD_LEGACY_RATIO = -3;
 
 export const isZoomWheel = (input: WheelInput): boolean => input.ctrlKey || input.metaKey;
 
+/** A ctrl+wheel below this is a trackpad pinch; a mouse wheel notch reports more. */
+const PINCH_BELOW_DELTA = 40;
+
+/**
+ * A trackpad pinch, whatever device is preferred or guessed. Chrome gives its events the legacy
+ * delta of a whole mouse wheel notch, so only their small pixel delta tells them apart.
+ */
+const isPinch = (input: WheelInput): boolean =>
+  input.ctrlKey && input.deltaMode === 0 && Math.abs(input.deltaY) < PINCH_BELOW_DELTA;
+
 /**
  * Guesses the device from one event. Line or page deltas come from mouse wheels (Firefox).
  * Sideways movement without shift comes from a trackpad. Chrome and Safari count a mouse wheel
@@ -139,7 +149,7 @@ export const applyWheel = (
   const dx = input.deltaX * scale;
   const dy = input.deltaY * scale;
 
-  if (device === 'mouse') {
+  if (device === 'mouse' && !isPinch(input)) {
     const sideways = input.shiftKey || dy === 0;
     if (sideways && !isZoomWheel(input)) {
       const delta = dx !== 0 ? dx : dy;
