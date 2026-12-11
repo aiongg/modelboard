@@ -1086,7 +1086,9 @@
     padding: var(--space-2);
   }
 
+  /* At board size, whatever scale the window lays out its UI at: it grows as the board zooms. */
   .media img {
+    zoom: calc(1 / var(--ui-scale, 1));
     max-width: 100%;
     max-height: 100%;
     object-fit: contain;
