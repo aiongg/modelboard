@@ -44,8 +44,8 @@
     align-items: flex-start;
     gap: var(--space-3);
     width: 100%;
-    min-height: max(44px, var(--touch-min, 0px));
-    padding: var(--space-2) var(--space-3);
+    min-height: var(--touch-min, 0px);
+    padding: var(--space-1) var(--space-3);
     border: 0;
     border-radius: var(--radius-md);
     background: transparent;
@@ -67,7 +67,6 @@
     display: flex;
     flex-direction: column;
     flex: 1;
-    gap: 2px;
     min-width: 0;
   }
 
@@ -93,6 +92,7 @@
   }
 
   .meta {
+    line-height: 1.3;
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
   }
