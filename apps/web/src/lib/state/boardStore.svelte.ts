@@ -3,7 +3,6 @@ import {
   EMPTY_USAGE,
   DEFAULT_AGENT_TITLE,
   boundsOf,
-  GRID_SIZE,
   ITEM_KIND_SPECS,
   FILE_DEFAULT_DATA,
   NOTE_DEFAULT_DATA,
@@ -14,6 +13,7 @@ import {
   placeNear,
   placeRightOf,
   reflowLayout,
+  tidyLayout,
   type Agent,
   type AgentId,
   type AgentItem,
@@ -418,36 +418,59 @@ export class BoardStore {
   }
 
   /**
-   * Moves every window into rows by agent family and saves each moved window. Returns the
-   * previous positions for `restorePositions`, plus the arranged bounds; null if nothing moved.
+   * Cleans up the windows where they are (see `tidyLayout`) and saves each changed one. Returns
+   * the previous rects for `restoreRects`; null if nothing changed.
    */
-  tidy(): { previous: Map<ItemId, Point>; bounds: Rect } | null {
+  tidy(): Map<ItemId, Rect> | null {
+    const items = [...this.items.values()];
+    const rects = tidyLayout(
+      items.map((item) => ({
+        id: item.id,
+        rect: item,
+        minSize: ITEM_KIND_SPECS[item.kind].minSize,
+      })),
+    );
+    return this.#applyRects(rects);
+  }
+
+  /**
+   * Rearranges every window by agent family, wrapping to about `aspect` (width over height), and
+   * saves each moved one. Returns the previous rects for `restoreRects` and the arranged bounds;
+   * null if nothing moved.
+   */
+  reflow(aspect: number): { previous: Map<ItemId, Rect>; bounds: Rect } | null {
     const items = [...this.items.values()];
     const positions = reflowLayout(
       items,
       (agentId) => this.#deps.agents.get(agentId)?.parentAgentId ?? null,
-      GRID_SIZE,
+      aspect,
     );
-    const bounds = boundsOf(items.map((item) => ({ ...item, ...positions.get(item.id) })));
-    const previous = new SvelteMap<ItemId, Point>();
-    for (const item of items) {
-      const to = positions.get(item.id);
-      if (to && (to.x !== item.x || to.y !== item.y))
-        previous.set(item.id, { x: item.x, y: item.y });
-    }
-    if (!bounds || previous.size === 0) return null;
-    this.movePositions(positions);
-    return { previous, bounds };
+    const rects = new SvelteMap(
+      items.map((item) => [item.id, { ...item, ...positions.get(item.id) }]),
+    );
+    const bounds = boundsOf(rects.values());
+    const previous = this.#applyRects(rects);
+    return bounds && previous ? { previous, bounds } : null;
   }
 
-  /** Moves the given windows and saves each one. */
-  movePositions(positions: ReadonlyMap<ItemId, Point>): void {
-    for (const [id, to] of positions) {
+  /** Puts windows back at the given rects and saves each one. */
+  restoreRects(rects: ReadonlyMap<ItemId, Rect>): void {
+    this.#applyRects(rects);
+  }
+
+  /** Moves and resizes the given windows, saving each one; returns the rects of those that changed. */
+  #applyRects(rects: ReadonlyMap<ItemId, Rect>): Map<ItemId, Rect> | null {
+    const previous = new SvelteMap<ItemId, Rect>();
+    for (const [id, to] of rects) {
       const item = this.items.get(id);
       if (!item) continue;
-      this.setRect(id, { x: to.x, y: to.y, width: item.width, height: item.height });
+      const { x, y, width, height } = item;
+      if (x === to.x && y === to.y && width === to.width && height === to.height) continue;
+      previous.set(id, { x, y, width, height });
+      this.setRect(id, { x: to.x, y: to.y, width: to.width, height: to.height });
       this.commit(id);
     }
+    return previous.size === 0 ? null : previous;
   }
 
   /** Raises a window above all others locally; `commit` saves it. */

@@ -1,7 +1,7 @@
 import type { BoardItem } from '../board-item.ts';
 import type { Point } from '../geometry.ts';
 import type { AgentId, ItemId } from '../ids.ts';
-import { snapUp } from './grid.ts';
+import { GRID_SIZE, snapUp, snapValue } from './grid.ts';
 
 /** A row that would pass this width continues on a new line below, in the same family block. */
 export const REFLOW_MAX_ROW_WIDTH = 2400;
@@ -13,15 +13,16 @@ const agentOf = (item: BoardItem): AgentId | null => {
 };
 
 /**
- * Arranges windows in one row per family: an agent, the agents it opened (by creation), then the
- * notes made by any of them. Unlinked windows are families of one. Families stack by earliest
- * creation. The top left of the result is the top left of the current bounding box, on the grid.
- * Sizes are unchanged; every position is on the grid and no windows overlap.
+ * Arranges windows by family: an agent, the agents it opened (by creation), then the notes made
+ * by any of them, in rows. Unlinked windows are families of one. Family blocks go side by side
+ * by earliest creation and wrap so the whole is about as wide for its height as `aspect` (width
+ * over height). The top left of the result is the top left of the current bounding box, on the
+ * grid. Sizes are unchanged; every position is on the grid and no windows overlap.
  */
 export const reflowLayout = (
   items: readonly BoardItem[],
   parentOf: (agentId: AgentId) => AgentId | null,
-  grid: number,
+  aspect: number,
 ): Map<ItemId, Point> => {
   const result = new Map<ItemId, Point>();
   if (items.length === 0) return result;
@@ -76,26 +77,85 @@ export const reflowLayout = (
   }
   // `sorted` is by creation, so each family's earliest item came first and families are in order.
 
+  const blocks = families.map(({ roots, children, linked }) =>
+    familyBlock([...roots, ...children, ...linked]),
+  );
   const origin = {
-    x: Math.round(Math.min(...items.map((i) => i.x)) / grid) * grid,
-    y: Math.round(Math.min(...items.map((i) => i.y)) / grid) * grid,
+    x: snapValue(Math.min(...items.map((i) => i.x))),
+    y: snapValue(Math.min(...items.map((i) => i.y))),
   };
-
-  let y = origin.y;
-  for (const { roots, children, linked } of families) {
-    let x = origin.x;
-    let lineHeight = 0;
-    for (const item of [...roots, ...children, ...linked]) {
-      if (x > origin.x && x + item.width > origin.x + REFLOW_MAX_ROW_WIDTH) {
-        x = origin.x;
-        y += snapUp(lineHeight + grid, grid);
-        lineHeight = 0;
-      }
-      result.set(item.id, { x, y });
-      x += snapUp(item.width + grid, grid);
-      lineHeight = Math.max(lineHeight, item.height);
-    }
-    y += snapUp(lineHeight + grid, grid);
+  for (const { block, at } of packBlocks(blocks, aspect)) {
+    for (const { item, x, y } of block.items)
+      result.set(item.id, { x: origin.x + at.x + x, y: origin.y + at.y + y });
   }
   return result;
+};
+
+interface Block {
+  readonly items: readonly { readonly item: BoardItem; readonly x: number; readonly y: number }[];
+  readonly width: number;
+  readonly height: number;
+}
+
+/** A family's windows in rows from its top left, wrapping at `REFLOW_MAX_ROW_WIDTH`. */
+const familyBlock = (members: readonly BoardItem[]): Block => {
+  const items: Block['items'][number][] = [];
+  let x = 0;
+  let y = 0;
+  let width = 0;
+  let lineHeight = 0;
+  for (const item of members) {
+    if (x > 0 && x + item.width > REFLOW_MAX_ROW_WIDTH) {
+      x = 0;
+      y += snapUp(lineHeight + GRID_SIZE);
+      lineHeight = 0;
+    }
+    items.push({ item, x, y });
+    width = Math.max(width, x + item.width);
+    x += snapUp(item.width + GRID_SIZE);
+    lineHeight = Math.max(lineHeight, item.height);
+  }
+  return { items, width, height: y + lineHeight };
+};
+
+/** Blocks left to right in rows that wrap past `wrapWidth`, one cell apart. */
+const shelve = (blocks: readonly Block[], wrapWidth: number) => {
+  const placed: { block: Block; at: Point }[] = [];
+  let x = 0;
+  let y = 0;
+  let shelfHeight = 0;
+  let width = 0;
+  for (const block of blocks) {
+    if (x > 0 && x + block.width > wrapWidth) {
+      x = 0;
+      y += snapUp(shelfHeight + GRID_SIZE);
+      shelfHeight = 0;
+    }
+    placed.push({ block, at: { x, y } });
+    width = Math.max(width, x + block.width);
+    x += snapUp(block.width + GRID_SIZE);
+    shelfHeight = Math.max(shelfHeight, block.height);
+  }
+  return { placed, width, height: y + shelfHeight };
+};
+
+/**
+ * Shelves the blocks at the wrap width whose overall shape comes closest to `aspect` (width over
+ * height, e.g. the viewport's), so the result fills the screen instead of one tall column.
+ */
+const packBlocks = (blocks: readonly Block[], aspect: number) => {
+  const area = blocks.reduce((sum, b) => sum + (b.width + GRID_SIZE) * (b.height + GRID_SIZE), 0);
+  const ideal = Math.sqrt(area * aspect);
+  const widest = Math.max(0, ...blocks.map((b) => b.width));
+  let best: ReturnType<typeof shelve> | null = null;
+  let bestScore = Infinity;
+  for (let tenths = 5; tenths <= 20; tenths++) {
+    const packed = shelve(blocks, Math.max(widest, (ideal * tenths) / 10));
+    const score = Math.abs(Math.log(packed.width / Math.max(1, packed.height) / aspect));
+    if (score < bestScore - 1e-9) {
+      best = packed;
+      bestScore = score;
+    }
+  }
+  return best?.placed ?? [];
 };
