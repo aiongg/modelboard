@@ -12,12 +12,25 @@
     current?: boolean;
     /** The most urgent activity among its chats, shown as a dot. */
     activity?: AgentActivity;
+    /** Name of the other machine the workspace lives on. */
+    machine?: string | null;
+    offline?: boolean;
     onSelect: () => void;
   }
 
-  let { name, path, open, current = false, activity = 'idle', onSelect }: Props = $props();
+  let {
+    name,
+    path,
+    open,
+    current = false,
+    activity = 'idle',
+    machine = null,
+    offline = false,
+    onSelect,
+  }: Props = $props();
 
   const activityText = $derived(activityLabel(activity, 'running'));
+  const where = $derived(machine === null ? null : `${machine}${offline ? ' (offline)' : ''}`);
 </script>
 
 <button
@@ -36,7 +49,9 @@
   </span>
   <span class="text">
     <span class="name">{name}</span>
-    <span class="path">{path}</span>
+    <span class="path">
+      {#if where !== null}<span class="machine" class:offline>{where}</span>{/if}{path}
+    </span>
   </span>
   {#if open && !current}<span class="open" title="Open as a tab">Open</span>{/if}
 </button>
@@ -128,6 +143,20 @@
   .path {
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
+  }
+
+  .machine {
+    font-weight: var(--weight-medium);
+  }
+
+  .machine::after {
+    content: ' · ';
+    color: var(--color-ink-muted);
+    font-weight: var(--weight-regular);
+  }
+
+  .machine.offline {
+    color: var(--color-danger);
   }
 
   .open {

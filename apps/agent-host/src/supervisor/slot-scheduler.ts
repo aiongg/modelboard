@@ -8,7 +8,7 @@ export interface MemoryProbe {
   availableBytes: () => number | null;
 }
 
-/** `MemAvailable` from /proc/meminfo. */
+/** `MemAvailable` from /proc/meminfo; unknown where there is none (macOS), so nothing waits. */
 export class ProcMeminfoProbe implements MemoryProbe {
   availableBytes(): number | null {
     try {

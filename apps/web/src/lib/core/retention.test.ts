@@ -25,4 +25,9 @@ describe('retentionWarnings', () => {
     const [w] = retentionWarnings([{ account: 'work', days: 7, persisted: true }], [work]);
     expect(w?.label).toBe('Work');
   });
+
+  it('names the machine', () => {
+    const [w] = retentionWarnings([{ account: null, days: 7, persisted: true }], [], 'Mac');
+    expect(w).toMatchObject({ machine: 'Mac', label: 'Mac, Default account' });
+  });
 });

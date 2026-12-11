@@ -12,7 +12,7 @@
 {#if warnings.length > 0}
   <div class="warnings">
     <h3 class="subtitle">Chat history</h3>
-    {#each warnings as warning (warning.account)}
+    {#each warnings as warning (`${warning.machine ?? ''}/${warning.account ?? ''}`)}
       <p class="warning" role="status">
         {warning.label}:
         {#if warning.persisted}

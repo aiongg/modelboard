@@ -4,11 +4,16 @@
 #
 #   scripts/deploy-local.sh [<git-ref>]
 #
-# Restarts the API and the agent host. Running agents keep going: each one runs in its
-# own unit (modelboard-agent-<agentId>) on the release it started with, and the new host
-# adopts it. Release folders that a running agent uses are never pruned.
+# Restarts the API and the agent host. Running agents keep going: each one runs on the
+# release it started with, in its own unit (modelboard-agent-<agentId>) on Linux and its own
+# process group on macOS, and the new host adopts it. Release folders that a running agent
+# uses are never pruned.
+#
+# On macOS it also installs the launchd agents from deploy/*.plist, which expect the
+# default MODELBOARD_HOME.
 set -euo pipefail
 
+OS="$(uname -s)"
 REF=HEAD
 for arg in "$@"; do
   case "$arg" in
@@ -36,21 +41,48 @@ if [[ ! -f "$RELEASE/.complete" ]]; then
   touch "$RELEASE/.complete"
 fi
 
-ln -sfn "$RELEASE" "$ROOT/current.tmp" && mv -T "$ROOT/current.tmp" "$ROOT/current"
+ln -sfn "$RELEASE" "$ROOT/current.tmp"
+if [[ "$OS" == Darwin ]]; then
+  mv -fh "$ROOT/current.tmp" "$ROOT/current"
+else
+  mv -T "$ROOT/current.tmp" "$ROOT/current"
+fi
 echo "current → $SHA"
 
-systemctl --user daemon-reload
-systemctl --user restart modelboard.service modelboard-agent-host.service
-echo "restarted the API and the agent host"
-
-# Release folders that running agent workers run from (their units' working directory).
-releases_in_use() {
-  systemctl --user list-units --type=service --state=active --plain --no-legend \
-    'modelboard-agent-????????-*' | awk '{print $1}' | while read -r unit; do
-    pid="$(systemctl --user show -p MainPID --value "$unit")"
-    [[ "$pid" != 0 ]] && readlink -f "/proc/$pid/cwd" || true
+if [[ "$OS" == Darwin ]]; then
+  mkdir -p "$ROOT/data" "$ROOT/logs" "$HOME/Library/LaunchAgents"
+  domain="gui/$(id -u)"
+  for label in modelboard.api modelboard.agent-host; do
+    plist="$HOME/Library/LaunchAgents/$label.plist"
+    cp "$RELEASE/deploy/$label.plist" "$plist"
+    launchctl bootout "$domain/$label" 2>/dev/null || true
+    # bootout returns before the job is gone, and bootstrap fails until it is.
+    for _ in {1..200}; do
+      launchctl print "$domain/$label" >/dev/null 2>&1 || break
+      sleep 0.2
+    done
+    launchctl bootstrap "$domain" "$plist"
   done
-}
+
+  # Release folders that running agent workers run from (the entry on their command line).
+  releases_in_use() {
+    ps -axww -o command= |
+      sed -n 's|^[^ ]* \(.*\)/apps/agent-host/dist/worker\.js --agent .*|\1|p'
+  }
+else
+  systemctl --user daemon-reload
+  systemctl --user restart modelboard.service modelboard-agent-host.service
+
+  # Release folders that running agent workers run from (their units' working directory).
+  releases_in_use() {
+    systemctl --user list-units --type=service --state=active --plain --no-legend \
+      'modelboard-agent-????????-*' | awk '{print $1}' | while read -r unit; do
+      pid="$(systemctl --user show -p MainPID --value "$unit")"
+      [[ "$pid" != 0 ]] && readlink -f "/proc/$pid/cwd" || true
+    done
+  }
+fi
+echo "restarted the API and the agent host"
 IN_USE="$(releases_in_use)"
 
 # Keep the five newest releases, the current one, and every one a running agent uses.

@@ -28,7 +28,11 @@ import { AgentSessionFiles, SessionFileIndexes } from './sessions/session-files.
 import { TranscriptService } from './sessions/transcript-service.ts';
 import { readTranscriptRetention } from './runtime/claude-settings.ts';
 import { accountConfigDirs, namedConfigDirs } from './sessions/transcripts.ts';
-import { InProcessWorkerLauncher, SystemdWorkerLauncher } from './supervisor/launcher.ts';
+import {
+  DetachedWorkerLauncher,
+  InProcessWorkerLauncher,
+  SystemdWorkerLauncher,
+} from './supervisor/launcher.ts';
 import { ProcMeminfoProbe, SlotScheduler } from './supervisor/slot-scheduler.ts';
 import { HandoffScheduler } from './supervisor/handoff-scheduler.ts';
 import { WorkerSupervisor } from './supervisor/supervisor.ts';
@@ -38,7 +42,7 @@ import { startWorker } from './worker/worker.ts';
 const SHUTDOWN_TIMEOUT_MS = 25_000;
 
 /**
- * What a worker unit needs that its login shell does not give it, as this host resolved it.
+ * What a worker process needs that its login shell does not give it, as this host resolved it.
  * CLAUDE_CONFIG_DIR passes on only when set: Claude Code reads `~/.claude.json` only without it.
  */
 const workerEnv = (config: Config): Record<string, string> => ({
@@ -124,15 +128,18 @@ const main = async (): Promise<void> => {
     probe: new ProcMeminfoProbe(),
     logger,
   });
+  const workerOptions = {
+    releaseDir: config.workerReleaseDir,
+    env: workerEnv(config),
+    shell: config.workerShell,
+    logger,
+  };
   const supervisor = new WorkerSupervisor({
     launcher:
       inProcess ??
-      new SystemdWorkerLauncher({
-        releaseDir: config.workerReleaseDir,
-        memoryMax: config.workerMemoryMax,
-        env: workerEnv(config),
-        logger,
-      }),
+      (config.workerMode === 'detached'
+        ? new DetachedWorkerLauncher({ ...workerOptions, logDir: config.workerLogDir })
+        : new SystemdWorkerLauncher({ ...workerOptions, memoryMax: config.workerMemoryMax })),
     socketsDir: config.agentSocketsDir,
     repos,
     records: new AgentRecords(

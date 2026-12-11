@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { defaultSocketPath } from '@modelboard/core';
 import { FALLBACK_MODELS, untildify } from '@modelboard/shared';
 import type { ModelOption } from '@modelboard/shared';
 import { z } from 'zod';
@@ -39,6 +40,10 @@ export interface Config {
   authMode: AuthMode;
   /** Password hash and session secret (auth.json, mode 0600). */
   authFile: string;
+  /** Bearer token other instances use to reach this one (machine-token, mode 0600). */
+  machineTokenFile: string;
+  /** Other instances this one passes requests through to (machines.json, mode 0600). */
+  machinesFile: string;
   /** Workspaces and folder browsing are confined to this directory. */
   homeDir: string;
   claudeAccountCmd: string;
@@ -55,9 +60,14 @@ export interface Config {
 
 const nonEmpty = (v: string | undefined): string | undefined => (v === '' ? undefined : v);
 
-/** `$XDG_CONFIG_HOME/modelboard/auth.json`, default `~/.config/modelboard/auth.json`. */
-export const authFilePath = (env: NodeJS.ProcessEnv): string =>
-  join(nonEmpty(env['XDG_CONFIG_HOME']) ?? join(homedir(), '.config'), 'modelboard', 'auth.json');
+/** `$XDG_CONFIG_HOME/modelboard/<name>`, default `~/.config/modelboard/<name>`. */
+const configFilePath = (env: NodeJS.ProcessEnv, name: string): string =>
+  join(nonEmpty(env['XDG_CONFIG_HOME']) ?? join(homedir(), '.config'), 'modelboard', name);
+
+export const authFilePath = (env: NodeJS.ProcessEnv): string => configFilePath(env, 'auth.json');
+
+export const machineTokenPath = (env: NodeJS.ProcessEnv): string =>
+  configFilePath(env, 'machine-token');
 
 export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
   const parsed = EnvSchema.safeParse(env);
@@ -74,7 +84,6 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     ? resolve(e.DATABASE_PATH)
     : resolve(repoRoot, 'data/modelboard.sqlite');
   mkdirSync(dirname(databasePath), { recursive: true });
-  const runtimeDir = e.XDG_RUNTIME_DIR ?? `/run/user/${String(process.getuid?.() ?? 0)}`;
   return {
     port: e.PORT,
     host: e.HOST,
@@ -84,15 +93,14 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     nodeEnv: e.NODE_ENV,
     authMode: e.AUTH_MODE,
     authFile: authFilePath(env),
+    machineTokenFile: machineTokenPath(env),
+    machinesFile: configFilePath(env, 'machines.json'),
     homeDir: home,
     claudeAccountCmd: untildify(e.CLAUDE_ACCOUNT_CMD ?? '~/.local/bin/claude-account', home),
     ghBin: e.GH_BIN ? untildify(e.GH_BIN, home) : 'gh',
     rgBin: e.RG_BIN ? untildify(e.RG_BIN, home) : 'rg',
     chatSearchCmd: untildify(e.CHAT_SEARCH_CMD ?? '~/.local/bin/muxboard', home),
-    agentHostSocket: untildify(
-      e.AGENT_HOST_SOCKET ?? join(runtimeDir, 'modelboard', 'agent-host.sock'),
-      home,
-    ),
+    agentHostSocket: untildify(e.AGENT_HOST_SOCKET ?? defaultSocketPath(e.XDG_RUNTIME_DIR), home),
     fallbackModels: FALLBACK_MODELS,
   };
 };

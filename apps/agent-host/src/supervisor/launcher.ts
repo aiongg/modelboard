@@ -1,5 +1,6 @@
-import { execFile } from 'node:child_process';
-import { access, realpath } from 'node:fs/promises';
+import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { access, mkdir, open, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { AgentId } from '@modelboard/shared';
@@ -16,6 +17,26 @@ export const workerUnitName = (agentId: AgentId): string => `modelboard-agent-${
 /** The worker entry inside a release folder. */
 export const WORKER_ENTRY = 'apps/agent-host/dist/worker.js';
 
+/**
+ * A login shell gives the agent the owner's environment. The entry and the agent id reach it as
+ * positional parameters, never as part of the command string.
+ */
+const loginShellArgs = (release: string, agentId: AgentId): string[] => [
+  '-lc',
+  'exec node "$0" --agent "$1"',
+  join(release, WORKER_ENTRY),
+  agentId,
+];
+
+/** Real path of the release folder a new worker runs from; throws when it has no worker build. */
+const workerRelease = async (releaseDir: string): Promise<string> => {
+  const release = await realpath(releaseDir);
+  await access(join(release, WORKER_ENTRY)).catch(() => {
+    throw new Error(`No worker build in ${release}: ${WORKER_ENTRY} is missing`);
+  });
+  return release;
+};
+
 export interface SystemdRunSpec {
   agentId: AgentId;
   /** Real path of the release folder. */
@@ -25,10 +46,7 @@ export interface SystemdRunSpec {
   shell: string;
 }
 
-/**
- * Arguments of `systemd-run` for one worker unit. The ids and paths reach the login shell as
- * positional parameters, never as part of the command string.
- */
+/** Arguments of `systemd-run` for one worker unit. */
 export const systemdRunArgs = (spec: SystemdRunSpec): string[] => [
   '--user',
   `--unit=${workerUnitName(spec.agentId)}`,
@@ -44,10 +62,7 @@ export const systemdRunArgs = (spec: SystemdRunSpec): string[] => [
   `--working-directory=${spec.release}`,
   ...Object.entries(spec.env).map(([name, value]) => `--setenv=${name}=${value}`),
   spec.shell,
-  '-lc',
-  'exec node "$0" --agent "$1"',
-  join(spec.release, WORKER_ENTRY),
-  spec.agentId,
+  ...loginShellArgs(spec.release, spec.agentId),
 ];
 
 export type ExecFile = (file: string, args: readonly string[]) => Promise<unknown>;
@@ -59,7 +74,7 @@ export interface SystemdWorkerLauncherOptions {
   /** Environment the worker needs that a login shell does not give it. */
   env: Readonly<Record<string, string>>;
   logger: Logger;
-  shell?: string;
+  shell: string;
   exec?: ExecFile;
   /** Pause before another try while a previous unit of the same name is still going away. */
   retryDelayMs?: number;
@@ -69,7 +84,7 @@ const ATTEMPTS = 3;
 
 /**
  * Starts each worker as its own transient user unit, `modelboard-agent-<agentId>`, so restarting
- * the agent host's unit never touches it. A login shell gives the agent the owner's environment.
+ * the agent host's unit never touches it.
  */
 export class SystemdWorkerLauncher implements WorkerLauncher {
   readonly #o: SystemdWorkerLauncherOptions;
@@ -83,16 +98,13 @@ export class SystemdWorkerLauncher implements WorkerLauncher {
 
   async launch(agentId: AgentId): Promise<void> {
     const id = AgentId.parse(agentId);
-    const release = await realpath(this.#o.releaseDir);
-    await access(join(release, WORKER_ENTRY)).catch(() => {
-      throw new Error(`No worker build in ${release}: ${WORKER_ENTRY} is missing`);
-    });
+    const release = await workerRelease(this.#o.releaseDir);
     const args = systemdRunArgs({
       agentId: id,
       release,
       memoryMax: this.#o.memoryMax,
       env: this.#o.env,
-      shell: this.#o.shell ?? '/usr/bin/zsh',
+      shell: this.#o.shell,
     });
     for (let attempt = 1; ; attempt++) {
       try {
@@ -104,6 +116,51 @@ export class SystemdWorkerLauncher implements WorkerLauncher {
         this.#o.logger.warn({ err, agentId: id, attempt }, 'starting the worker failed; retrying');
         await new Promise((resolve) => setTimeout(resolve, this.#o.retryDelayMs ?? 1_000));
       }
+    }
+  }
+}
+
+export interface DetachedWorkerLauncherOptions {
+  /** Release folder, possibly the `current` symlink; resolved at each start. */
+  releaseDir: string;
+  /** Added to this process's environment for the worker. */
+  env: Readonly<Record<string, string>>;
+  /** Where each worker's output goes, as `<agentId>.log`. */
+  logDir: string;
+  logger: Logger;
+  shell: string;
+}
+
+/**
+ * Starts each worker as a process leading its own process group, so it outlives the agent host.
+ * For systems without systemd; the worker has no memory limit. A service manager that kills by
+ * cgroup (systemd) would still stop it with the host.
+ */
+export class DetachedWorkerLauncher implements WorkerLauncher {
+  readonly #o: DetachedWorkerLauncherOptions;
+
+  constructor(options: DetachedWorkerLauncherOptions) {
+    this.#o = options;
+  }
+
+  async launch(agentId: AgentId): Promise<void> {
+    const id = AgentId.parse(agentId);
+    const release = await workerRelease(this.#o.releaseDir);
+    await mkdir(this.#o.logDir, { recursive: true, mode: 0o700 });
+    const log = await open(join(this.#o.logDir, `${id}.log`), 'a', 0o600);
+    try {
+      const child = spawn(this.#o.shell, loginShellArgs(release, id), {
+        cwd: release,
+        env: { ...process.env, ...this.#o.env },
+        detached: true,
+        stdio: ['ignore', log.fd, log.fd],
+      });
+      // Rejects when the shell cannot be started.
+      await once(child, 'spawn');
+      child.unref();
+      this.#o.logger.info({ agentId: id, release, pid: child.pid }, 'started agent worker');
+    } finally {
+      await log.close();
     }
   }
 }
