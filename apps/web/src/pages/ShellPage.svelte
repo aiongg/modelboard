@@ -475,6 +475,9 @@
       onSelect={selectWorkspace}
       onClose={closeTab}
       onOpenFolder={showPicker}
+      onMove={(id: string, index: number) => {
+        workspaces.move(id as WorkspaceId, index);
+      }}
     />
   {/snippet}
 
