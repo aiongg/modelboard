@@ -146,7 +146,12 @@ export type MachineSummary = z.infer<typeof MachineSummary>;
  * `/api/<rest>`; 503 `machine_unavailable` while the link is down.
  * DELETE /api/machines/<id> → 204: forgets the machine, revokes its credential and drops its
  * link; the machine stops trying to reconnect.
+ * PATCH /api/machines/<id> `{ name }` → the updated MachineSummary: renames the machine on this
+ * instance only; 404 for an unknown id.
  */
+export const RenameMachineInput = z.object({ name: MachineName });
+export type RenameMachineInput = z.input<typeof RenameMachineInput>;
+
 export const ListMachinesResponse = z.object({ machines: z.array(MachineSummary) });
 export type ListMachinesResponse = z.infer<typeof ListMachinesResponse>;
 

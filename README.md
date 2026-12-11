@@ -57,6 +57,8 @@ pnpm --filter @modelboard/server run hub connect https://<hub address> <code> [n
 
 `hub status` shows the hub it is paired with; `hub disconnect` unpairs it. A machine that has a password can do the same from its API (`GET|PUT|DELETE /api/hub`).
 
+To remove an install made by `install.sh` or `deploy-local.sh`, run `~/.local/share/modelboard/current/scripts/uninstall.sh` (`--yes` skips the question, `--force` allows an install without `install.env`, `MODELBOARD_HOME` names another install folder). It disconnects from the hub, stops and removes the services and this install's agent workers, and removes the install folder and `hub-link.json`. It keeps the database (`data/`) and the other files in `~/.config/modelboard`; `--purge` removes the database too. The hub still lists the machine until you remove it there.
+
 The hub address must be https, except for `http://localhost` or `http://127.0.0.1`. The hub keeps a hash of each machine's credential in `~/.config/modelboard/paired-machines.json`; the machine keeps the hub address and its credential in `~/.config/modelboard/hub-link.json`. Both files are mode 0600.
 
 The hub lists its machines at `GET /api/machines` and passes `/api/machines/<id>/<path>` to the machine's `/api/<path>` over the link, for browser sessions only. Requests that arrive over a link get into the machine's API without a session, but never reach its own machines, hub link or pairing routes, so they cannot be passed on further. `DELETE /api/machines/<id>` on the hub revokes the machine's credential and drops its link; the machine then forgets the hub and stops reconnecting. When a reverse proxy sits in front of the hub, it must pass WebSocket upgrades on `/api/link`.

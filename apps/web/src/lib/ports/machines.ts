@@ -32,6 +32,8 @@ export interface MachineGateway {
   list(): Promise<MachineSummary[]>;
   /** Forgets the machine and cuts its link; it can be controlled from here no more. */
   remove(id: MachineId): Promise<void>;
+  /** Renames the machine on the hub only; answers the machine as the hub now has it. */
+  rename(id: MachineId, name: string): Promise<MachineSummary>;
   /** A one-time code that pairs one more machine with this instance. */
   createPairingCode(): Promise<CreatePairingCodeResponse>;
 }
