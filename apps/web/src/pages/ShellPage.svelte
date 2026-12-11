@@ -39,6 +39,7 @@
   import { agentActivity, newsEndedAt, type AgentActivity } from '../lib/core/agentStatus.ts';
   import { needsYou, workspaceActivity, type ChatAttention } from '../lib/core/attention.ts';
   import { baseName, byRecent, filterByPath, tabAfterClose } from '../lib/core/tabs.ts';
+  import { retentionWarnings as retentionWarningsFor } from '../lib/core/retention.ts';
   import { formatElapsed } from '../lib/core/usage.ts';
   import {
     agentPath,
@@ -57,6 +58,7 @@
     getDevicePrefsStore,
     getLayoutStore,
     getRouter,
+    getSettingsStore,
     getViewportStore,
     getWorkspacesStore,
   } from '../lib/state/context.ts';
@@ -74,6 +76,8 @@
 
   const auth = getAuthStore();
   const workspaces = getWorkspacesStore();
+  const settings = getSettingsStore();
+  const retentionWarnings = $derived(retentionWarningsFor(settings.retention, settings.accounts));
   const layout = getLayoutStore();
   const router = getRouter();
   const boards = getBoardStores();
@@ -561,6 +565,9 @@
       >
         <Icon icon={Settings} size={16} />
         Settings
+        {#if retentionWarnings.length > 0}
+          <span class="warning-dot" title="Claude Code deletes chat history early"></span>
+        {/if}
       </Button>
       <Button
         onclick={() => {
@@ -586,6 +593,7 @@
         icon={Menu}
         label="Menu"
         size="sm"
+        dot={retentionWarnings.length > 0}
         onclick={() => {
           drawerOpen = true;
         }}
@@ -697,6 +705,13 @@
 </AppShell>
 
 <style>
+  .warning-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--color-warning);
+  }
+
   .notice {
     display: grid;
     place-items: center;

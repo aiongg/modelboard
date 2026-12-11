@@ -7,6 +7,7 @@ import {
   NO_CHAT_SEARCH,
   NO_TEXT_SEARCH,
   NO_GITHUB,
+  NO_TRANSCRIPTS,
   NO_GIT,
   NodeFileSystem,
   runMigrations,
@@ -35,6 +36,7 @@ describe('board tools', () => {
       chatSearch: NO_CHAT_SEARCH,
       textSearch: NO_TEXT_SEARCH,
       github: NO_GITHUB,
+      transcripts: NO_TRANSCRIPTS,
       git: NO_GIT,
     };
     const useCases = makeUseCases(deps);

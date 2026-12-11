@@ -8,6 +8,7 @@
   import SettingsScreen from '../components/organisms/SettingsScreen.svelte';
   import ItemFullscreen from '../components/templates/ItemFullscreen.svelte';
   import type { SettingsSectionView } from '../components/types.ts';
+  import { retentionWarnings } from '../lib/core/retention.ts';
   import type { InputDevicePreference } from '../lib/core/wheel.ts';
   import {
     parseRoute,
@@ -78,6 +79,7 @@
         settings={settings.settings}
         accounts={settings.accounts}
         models={settings.models}
+        retentionWarnings={retentionWarnings(settings.retention, settings.accounts)}
         onChange={update}
       />
     {:else if current === 'idle'}

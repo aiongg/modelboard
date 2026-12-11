@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AgentEntry } from './agent-entry.ts';
 import { AgentId, MessageId } from './ids.ts';
 import { Timestamp } from './timestamps.ts';
 import type { PermissionRequestId } from './ids.ts';
@@ -10,7 +11,7 @@ import { HostEvent } from './internal.ts';
  * field or message type never changes the meaning of an existing one, and both sides ignore
  * what they do not know.
  */
-export const WORKER_PROTOCOL_VERSION = 1;
+export const WORKER_PROTOCOL_VERSION = 2;
 
 export const workerPaths = {
   hello: () => '/worker/hello',
@@ -22,6 +23,8 @@ export const workerPaths = {
   /** Body: InternalPermissionInput. */
   permission: (requestId: PermissionRequestId) =>
     `/worker/permissions/${encodeURIComponent(requestId)}`,
+  /** GET: the worker's live tail, as WorkerLiveResponse. Version 1 workers answer 404. */
+  live: () => '/worker/live',
   /** The agent row changed (model, effort, account). */
   config: () => '/worker/config',
   /** The agent's window was closed: end the turn and the session. */
@@ -36,6 +39,10 @@ export const workerPaths = {
    */
   handoff: () => '/worker/handoff',
 } as const;
+
+/** Entries the worker published that the host may not find in the session file yet. */
+export const WorkerLiveResponse = z.object({ entries: z.array(AgentEntry) });
+export type WorkerLiveResponse = z.infer<typeof WorkerLiveResponse>;
 
 /** Whether the worker waits for, or holds, one of the host's turn slots (MAX_RUNNING_AGENTS). */
 export const WorkerSlotState = z.enum(['none', 'waiting', 'held']);

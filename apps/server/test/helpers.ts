@@ -5,6 +5,7 @@ import type { Repositories } from '@modelboard/core';
 import {
   CommandChatSearch,
   NO_GITHUB,
+  NO_TRANSCRIPTS,
   NO_GIT,
   createDatabase,
   createRepositories,
@@ -61,6 +62,7 @@ export const buildTestApp = async (
     chatSearch: new CommandChatSearch(chatSearchCmd),
     textSearch: new RipgrepTextSearch(),
     github: NO_GITHUB,
+    transcripts: NO_TRANSCRIPTS,
     git: NO_GIT,
   });
   const logger = pino({ level: 'silent' });

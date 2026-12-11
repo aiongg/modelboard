@@ -9,6 +9,7 @@ import type {
   Repositories,
   TextSearch,
   TransactionRunner,
+  TranscriptReader,
 } from '../domain/ports.ts';
 
 /** Everything the use cases need; each factory takes the parts it uses. */
@@ -23,5 +24,6 @@ export interface CoreDeps {
   accounts: AccountDirectory;
   chatSearch: ChatSearch;
   github: GithubSource;
+  transcripts: TranscriptReader;
   git: GitSource;
 }

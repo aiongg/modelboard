@@ -23,7 +23,7 @@ export class ApiError extends GatewayError {
       kind === 'network' ||
       kind === 'timeout' ||
       (kind === 'http' && status !== null && (status >= 500 || status === 408 || status === 429));
-    super(message, retryable, { cause: details.cause });
+    super(message, retryable, { cause: details.cause, code: details.body?.error.code });
     this.name = 'ApiError';
     this.kind = kind;
     this.status = status;
