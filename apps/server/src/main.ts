@@ -130,7 +130,7 @@ const main = async (): Promise<void> => {
       void updater.consider(hubRelease);
     },
   });
-  const peer = new LocalPeer(useCases.agents, host);
+  const peer = new LocalPeer(useCases.agents, host, logger);
   const app = createApp({
     useCases,
     history,

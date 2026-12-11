@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { NotFoundError } from '@modelboard/core';
 import type { BoardOperations, Repositories, SpawnAgents } from '@modelboard/core';
 import {
+  AGENT_MESSAGES_PROTOCOL,
   AgentId,
   WORKER_PROTOCOL_VERSION,
   WorkerHandoffReply,
@@ -13,6 +14,7 @@ import { nextProvisionalSeq } from '../sessions/transcript-merge.ts';
 import type {
   AgentEntry,
   InternalMessageInput,
+  MessageSource,
   PermissionRequestId,
   WorkerHandoffInput,
   WorkerHello,
@@ -39,6 +41,10 @@ const SOCKET_FILE = /^([0-9a-f-]{36})\.sock$/;
 const LOST_CHECK_MS = 300;
 /** A transcript read waits this long for a worker's live tail, then goes without it. */
 const LIVE_TAIL_TIMEOUT_MS = 2_000;
+/** A message an agent sent with `agent_send`, here or on another machine. */
+const isAgentSend = (source: MessageSource): boolean =>
+  source !== 'user' && ('peer' in source || source.agentSend === true);
+
 /** The first protocol version whose workers keep a live tail. */
 const LIVE_TAIL_PROTOCOL = 2;
 
@@ -165,6 +171,13 @@ export class WorkerSupervisor implements LinkCommands {
     await this.#requireAgent(agentId);
     for (let attempt = 1; ; attempt++) {
       const link = await this.#ensureWorker(agentId);
+      if (isAgentSend(input.source) && link.hello.protocolVersion < AGENT_MESSAGES_PROTOCOL) {
+        throw new LinkError(
+          'unavailable',
+          'that agent is still running an older version of Modelboard, which cannot take ' +
+            'messages from other agents; try again after it has been idle for a while',
+        );
+      }
       try {
         await this.#command(link, workerPaths.messages(), input);
         return;
@@ -411,7 +424,7 @@ export class WorkerSupervisor implements LinkCommands {
         this.#onSlot(link, message.state);
         return;
       case 'tool_call':
-        void this.#runTool(link, message.callId, message.name, message.args);
+        void this.#runTool(link, message.callId, message.name, message.args, message.hops);
         return;
       case 'hello':
         return;
@@ -446,11 +459,18 @@ export class WorkerSupervisor implements LinkCommands {
     }
   }
 
-  async #runTool(link: WorkerLink, callId: string, name: string, args: unknown): Promise<void> {
+  async #runTool(
+    link: WorkerLink,
+    callId: string,
+    name: string,
+    args: unknown,
+    hops: number,
+  ): Promise<void> {
     const { logger, spawnAgents, board, peer } = this.#d;
     const tool = hostTools(
       { spawnAgents, board, peer, sendMessage: (id, input) => this.sendMessage(id, input) },
       link.agentId,
+      hops,
     ).find((t) => t.name === name);
     const outcome: ToolOutcome = tool
       ? await tool.handler(args).catch((err: unknown) => {

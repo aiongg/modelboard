@@ -24,6 +24,8 @@ export const PeerMessageSource = z.object({
     machineName: z.string().max(200),
     title: z.string().max(200),
   }),
+  /** Its place in a chain of agent messages (`PEER_HOPS_MAX`); absent counts as 1. */
+  hops: z.number().int().min(1).optional(),
 });
 export type PeerMessageSource = z.infer<typeof PeerMessageSource>;
 
@@ -38,6 +40,8 @@ export const MessageSource = z.union([
      * Releases without it read the message as any other agent's.
      */
     agentSend: z.literal(true).optional(),
+    /** With `agentSend`: its place in a chain of agent messages; absent counts as 1. */
+    hops: z.number().int().min(1).optional(),
   }),
 ]);
 export type MessageSource = z.infer<typeof MessageSource>;

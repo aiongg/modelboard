@@ -112,7 +112,7 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
     logger,
     indexes,
   });
-  const manager = new SessionManager({
+  const manager: SessionManager = new SessionManager({
     runtime: deps.runtime,
     records,
     broker: new PermissionBroker(records, logger),
@@ -129,7 +129,8 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
     idleTimeoutMs: deps.idleTimeoutMs,
     defaultConfigDir: deps.defaultConfigDir,
     systemPromptAppend: MODELBOARD_PROMPT_NOTE,
-    toolsFor: () => forwardedHostTools((name, args) => channel.callTool(name, args)),
+    toolsFor: (id) =>
+      forwardedHostTools((name, args) => channel.callTool(name, args, manager.turnHops(id))),
   });
   await records.get(agentId);
 

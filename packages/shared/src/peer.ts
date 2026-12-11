@@ -18,7 +18,8 @@ import { Timestamp } from './timestamps.ts';
  *   (`MachineSummary.allowAgents`, off by default).
  *
  * Both receiving routes check the sender's machine against the link the request came over and
- * limit each sender's messages (`PEER_RATE`).
+ * limit each sender's messages (`PEER_RATE`), each machine's messages and senders
+ * (`PEER_MACHINE_RATE`, `PEER_MACHINE_SENDERS`) and each machine's reads (`PEER_READ_RATE`).
  */
 
 /** How a machine names its hub as a target or sender. A paired machine's id is a UUID. */
@@ -26,11 +27,28 @@ export const HUB_MACHINE_ID = 'hub';
 
 /** Messages one sending agent may send to agents on one instance, and per how long. */
 export const PEER_RATE = { messages: 10, perMs: 60_000 } as const;
+/** Messages all agents of one machine together may send to agents on one instance. */
+export const PEER_MACHINE_RATE = { messages: 30, perMs: 60_000 } as const;
 /**
- * Peer messages one agent may have waiting: received since its last turn ended. Beyond this,
+ * Distinct sending agents one machine may send from in the window, so that a machine cannot
+ * escape `PEER_RATE` by naming a new sender for every message.
+ */
+export const PEER_MACHINE_SENDERS = { senders: 20, perMs: 10 * 60_000 } as const;
+/** Lists and reads one machine's agents may make of agents on one instance. */
+export const PEER_READ_RATE = { requests: 60, perMs: 60_000 } as const;
+/**
+ * Peer messages one agent may have waiting: delivered and not yet taken by a turn. Beyond this,
  * sends to it are refused until it has worked through them.
  */
 export const PEER_QUEUE_MAX = 50;
+/**
+ * The longest chain of agent messages: a message sent from a turn that a message with `hops` h
+ * started carries h + 1, and one sent from any other turn carries 1. Sends past this are refused.
+ */
+export const PEER_HOPS_MAX = 6;
+
+/** A message's place in a chain of agent messages (`PEER_HOPS_MAX`). */
+export const PeerHops = z.number().int().min(1);
 
 /** The last reply a peer reads is cut to this many characters. */
 export const PEER_REPLY_MAX = 20_000;
@@ -69,7 +87,8 @@ export type PeerAgentDetail = z.infer<typeof PeerAgentDetail>;
  * - GET `<base>/agents/<id>` → `PeerAgentResponse`; 404 for an unknown agent.
  * - POST `<base>/agents/<id>/messages` `PeerSendInput` → 202. Safe to retry with the same
  *   `messageId`. 403 when `sender.machineId` is not the machine the request came from, 429
- *   `rate_limited` past `PEER_RATE` or `PEER_QUEUE_MAX`.
+ *   `rate_limited` past a limit, 503 `unavailable` when the target agent's worker runs a release
+ *   that cannot take agent messages.
  * `<base>` is `/api/peer` on a machine and `/api/link/peer` on a hub.
  */
 export const peerRoutePaths = {
@@ -92,6 +111,8 @@ export const PeerSendInput = z.object({
   messageId: MessageId,
   text: PeerText,
   sender: PeerSender,
+  /** Releases before it send none: their messages count as the first of a chain. */
+  hops: PeerHops.default(1),
 });
 export type PeerSendInput = z.infer<typeof PeerSendInput>;
 
@@ -128,6 +149,7 @@ export const PeerRequest = z.discriminatedUnion('op', [
     /** Chosen by the caller; a retry with the same id delivers once. */
     messageId: MessageId,
     text: PeerText,
+    hops: PeerHops.default(1),
   }),
 ]);
 export type PeerRequest = z.infer<typeof PeerRequest>;

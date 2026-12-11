@@ -42,17 +42,20 @@ const peerRouter = (
       })
       .catch(next);
   });
-  router.get('/agents', async (_req, res) => {
-    const body: PeerAgentsResponse = { agents: await local.list() };
+  router.get('/agents', async (req, res) => {
+    const { machineId } = sendingMachine(req);
+    const body: PeerAgentsResponse = { agents: await local.list({ machineId }) };
     res.json(body);
   });
   router.get('/agents/:id', async (req, res) => {
-    const body: PeerAgentResponse = { agent: await local.read(parseWith(AgentId, req.params.id)) };
+    const { machineId } = sendingMachine(req);
+    const id = parseWith(AgentId, req.params.id);
+    const body: PeerAgentResponse = { agent: await local.read(id, { machineId }) };
     res.json(body);
   });
   router.post('/agents/:id/messages', async (req, res) => {
     const id = parseWith(AgentId, req.params.id);
-    const { messageId, text, sender } = parseWith(PeerSendInput, req.body);
+    const { messageId, text, sender, hops } = parseWith(PeerSendInput, req.body);
     const machine = sendingMachine(req);
     if (sender.machineId !== machine.machineId) {
       throw new ApiHttpError('forbidden', 'The sender is not on the machine the request came from');
@@ -60,6 +63,7 @@ const peerRouter = (
     const source: PeerMessageSource = {
       agentId: sender.agentId,
       peer: { machineId: machine.machineId, machineName: machine.machineName, title: sender.title },
+      hops,
     };
     await local.send(id, { messageId, text }, source);
     res.status(202).end();

@@ -70,14 +70,14 @@ export class PeerRelay {
     if (machine === undefined) {
       switch (request.op) {
         case 'list':
-          return { agents: await local.list() };
+          return { agents: await local.list({ agentId: caller.id }) };
         case 'read':
-          return { agent: await local.read(request.agentId) };
+          return { agent: await local.read(request.agentId, { agentId: caller.id }) };
         case 'send':
           await local.send(
             request.agentId,
             { messageId: request.messageId, text: request.text },
-            { agentId: caller.id, agentSend: true },
+            { agentId: caller.id, agentSend: true, hops: request.hops },
           );
           return { accepted: true };
       }
@@ -107,6 +107,7 @@ export class PeerRelay {
           messageId: request.messageId,
           text: request.text,
           sender,
+          hops: request.hops,
         };
         expectAccepted(
           await target.call('POST', peerRoutePaths.messages(target.base, request.agentId), body),
