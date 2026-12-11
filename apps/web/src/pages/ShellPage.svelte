@@ -1,5 +1,6 @@
 <script lang="ts">
   import FolderTree from '@lucide/svelte/icons/folder-tree';
+  import HistoryIcon from '@lucide/svelte/icons/history';
   import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
   import LogOut from '@lucide/svelte/icons/log-out';
   import Menu from '@lucide/svelte/icons/menu';
@@ -64,6 +65,8 @@
   import {
     agentPath,
     chatsPath,
+    historyPath,
+    isOverlayRoute,
     parseRoute,
     routePath,
     routeWorkspaceId,
@@ -78,6 +81,7 @@
     getBoardStores,
     getChatActivityStore,
     getDevicePrefsStore,
+    getHistoryStore,
     getLayoutStore,
     getMachinesStore,
     getRouter,
@@ -93,6 +97,9 @@
   import GithubPage from './GithubPage.svelte';
   import FilesPage from './FilesPage.svelte';
   import FilePage from './FilePage.svelte';
+  import HistoryReaderPage from './HistoryReaderPage.svelte';
+  import HistorySearchPage from './HistorySearchPage.svelte';
+  import type { ContinueRequest } from './historyViews.ts';
   import NotePage from './NotePage.svelte';
   import OmniSearchPage from './OmniSearchPage.svelte';
   import SettingsPage from './SettingsPage.svelte';
@@ -169,6 +176,13 @@
       const shown = route.workspaceId;
       router.navigate(shown ? workspacePath(shown) : '/', { replace: true });
       showRoute();
+      return;
+    }
+    // History names no workspace; the board beneath stays, or the most recent one shows.
+    if (route.kind === 'history' || route.kind === 'historyReader') {
+      const shown =
+        workspaces.activeId === null ? undefined : workspaces.all.get(workspaces.activeId);
+      if (!shown?.open) workspaces.activeId = byRecent(workspaces.tabs)[0]?.id ?? null;
       return;
     }
     const last = devicePrefs.lastChat;
@@ -432,11 +446,9 @@
   }
 
   const activeTab = $derived(tabViews.find((t) => t.id === workspaces.activeId));
-  // Settings lie over the page they were opened from, which stays as it was.
+  // Settings and history lie over the page they were opened from, which stays as it was.
   const pageRoute = $derived(
-    router.route.kind === 'settings' && router.under !== null
-      ? parseRoute(router.under)
-      : router.route,
+    isOverlayRoute(router.route) && router.under !== null ? parseRoute(router.under) : router.route,
   );
   const itemRoute = $derived<ItemRoute | null>(
     pageRoute.kind === 'agent' ||
@@ -528,6 +540,45 @@
     leaveNav();
     router.navigate(settingsPath(workspaces.activeId, section));
   }
+
+  const history = getHistoryStore();
+
+  /** Opens history search, with `query` in its box when given. */
+  function openHistory(query?: string) {
+    leaveNav();
+    if (query !== undefined) history.set({ query });
+    router.navigate(historyPath());
+  }
+
+  function closeHistory() {
+    router.dismiss(workspaces.activeId ? workspacePath(workspaces.activeId) : '/');
+  }
+
+  /** A chat to start once its workspace's board shows: continuing from an earlier conversation. */
+  let pendingChat = $state.raw<{
+    workspaceId: WorkspaceId;
+    text: string;
+    files: readonly File[];
+  } | null>(null);
+
+  async function continueChat({ machine, folder, text, file }: ContinueRequest) {
+    const workspace = await workspaces.openPath(folder, machine);
+    pendingChat = { workspaceId: workspace.id, text, files: [file] };
+    router.navigate(workspacePath(workspace.id));
+  }
+
+  $effect(() => {
+    const pending = pendingChat;
+    const commands = boardCommands;
+    if (pending === null || commands === null || workspaces.activeId !== pending.workspaceId) {
+      return;
+    }
+    if (boards.get(pending.workspaceId).loadState.kind !== 'ready') return;
+    untrack(() => {
+      pendingChat = null;
+      commands.newChat(pending.text, pending.files);
+    });
+  });
 
   function setNavPinned(pinned: boolean) {
     drawerOpen = false;
@@ -647,9 +698,9 @@
   }
 
   function onKeydown(event: KeyboardEvent) {
-    // Taken by the focused control (a list, an editor), or a dialog, popover, menu or the
-    // settings screen has the keys.
-    if (event.defaultPrevented || isOverlayOpen() || router.route.kind === 'settings') return;
+    // Taken by the focused control (a list, an editor), or a dialog, popover, menu, the
+    // settings screen or history has the keys.
+    if (event.defaultPrevented || isOverlayOpen() || isOverlayRoute(router.route)) return;
     const typing = isEditableTarget(event.target);
     const id = matchShortcut(event, { typing, mac }, bindings);
     if (id !== null && runShortcut(id, event.target)) event.preventDefault();
@@ -692,6 +743,14 @@
     }}
   >
     {#snippet footer()}
+      <Button
+        onclick={() => {
+          openHistory();
+        }}
+      >
+        <Icon icon={HistoryIcon} size={16} />
+        History
+      </Button>
       <Button
         onclick={() => {
           openSettings();
@@ -773,6 +832,9 @@
     onNewChat={newChat}
     onSettings={() => {
       openSettings();
+    }}
+    onHistory={() => {
+      openHistory();
     }}
     settingsWarning={retentionWarnings.length > 0}
     onLogOut={() => {
@@ -897,6 +959,19 @@
       {/key}
     {/if}
 
+    {#if router.route.kind === 'history'}
+      <HistorySearchPage onClose={closeHistory} />
+    {:else if router.route.kind === 'historyReader'}
+      {#key routePath(router.route)}
+        <HistoryReaderPage
+          machine={router.route.machine}
+          conversationId={router.route.conversationId}
+          at={router.route.at}
+          onContinue={continueChat}
+        />
+      {/key}
+    {/if}
+
     {#if router.route.kind === 'settings'}
       <SettingsPage
         workspaceId={router.route.workspaceId}
@@ -917,6 +992,7 @@
       onReopenChat={openChat}
       onOpenFolder={showPicker}
       onSettings={openSettings}
+      onHistory={openHistory}
     />
 
     <FolderPicker
