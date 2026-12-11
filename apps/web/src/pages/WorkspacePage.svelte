@@ -99,8 +99,8 @@
   const router = getRouter();
   const fileGateway = getFileGateway();
   const workspaces = getWorkspacesStore();
-  const files = $derived(fileSource(fileGateway, workspaceId));
   const diffGateway = getDiffGateway();
+  const files = $derived(fileSource(fileGateway, diffGateway, workspaceId));
   const diff = $derived(diffSource(diffGateway, workspaceId));
 
   const board = $derived(boards.get(workspaceId));
@@ -275,6 +275,14 @@
     },
     onFileOpenInNewWindow: (id, path, line) => {
       const created = board.openFileWindow(path, line, { beside: id, centre: camera.worldCentre });
+      if (created) showItem(created);
+    },
+    onFileOpenDiff: (id, path) => {
+      const anchor = board.items.get(id);
+      const created = board.openDiffWindow(path, {
+        beside: id,
+        centre: anchor ? { x: anchor.x, y: anchor.y } : camera.worldCentre,
+      });
       if (created) showItem(created);
     },
     onFileSelect: (id, selection) => {

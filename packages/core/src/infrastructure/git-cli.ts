@@ -269,6 +269,7 @@ export class GitCli implements GitSource {
         additions,
         deletions: additions === null ? null : 0,
         binary,
+        untracked: true,
       });
     }
     return { ok: true, value: files };

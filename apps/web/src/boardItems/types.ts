@@ -54,6 +54,8 @@ export interface BoardItemContext {
   readonly codeColumns: number | null;
   /** Opens `path` in a new file window beside the window `id`. */
   readonly onFileOpenInNewWindow: (id: ItemId, path: string, line: number | null) => void;
+  /** Opens a diff window on the working tree's change to `path`, beside the file window `id`. */
+  readonly onFileOpenDiff: (id: ItemId, path: string) => void;
   /** Sets or clears the lines picked in a file window. */
   readonly onFileSelect: (id: ItemId, selection: FileSelection | null) => void;
   /** The workspace's git diffs, for diff windows. */

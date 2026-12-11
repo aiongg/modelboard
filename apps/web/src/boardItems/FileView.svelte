@@ -43,6 +43,9 @@
     onOpenInNewWindow={(path: string, line: number | null) => {
       ctx.onFileOpenInNewWindow(item.id, path, line);
     }}
+    onOpenDiffWindow={(path: string) => {
+      ctx.onFileOpenDiff(item.id, path);
+    }}
     onClose={() => {
       ctx.onDelete(item.id);
     }}

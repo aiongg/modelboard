@@ -4,6 +4,7 @@
   import type { AllFilesResponse, SearchFilesResponse } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
   import { untrack } from 'svelte';
+  import { NO_MARKS, type ChangeMarks } from '../../lib/core/changeMarks.ts';
   import { highlightRuns, rankPaths, type FuzzyMatch } from '../../lib/core/fuzzy.ts';
   import { findLineMatches, rangeRuns, type LineMatch } from '../../lib/core/textSearch.ts';
   import Icon from '../atoms/Icon.svelte';
@@ -28,6 +29,8 @@
     onLine: (line: number) => void;
     /** Sections between the search box and the tree. */
     sections?: Snippet;
+    /** Git changes the tree marks. */
+    marks?: ChangeMarks;
   }
 
   let {
@@ -40,6 +43,7 @@
     onOpen,
     onLine,
     sections,
+    marks = NO_MARKS,
   }: Props = $props();
 
   const IN_FILE_MAX = 100;
@@ -291,6 +295,7 @@
       list={(folder: string) => source.list(folder)}
       current={path}
       currentIsFolder={isFolder}
+      {marks}
       onOpenFile={(file: string) => {
         onOpen(file, null);
       }}

@@ -231,6 +231,10 @@ export interface FileSource {
   search(query: string, caseSensitive: boolean, signal?: AbortSignal): Promise<SearchFilesResponse>;
   /** Where an image's or PDF's bytes load from. */
   rawUrl(path: string): string;
+  /** The working tree's git changes against `HEAD`; `{ ok: false }` when the folder is no repository. */
+  changes(): Promise<DiffFilesResponse>;
+  /** One file's working-tree diff against `HEAD`. */
+  changeDiff(path: string): Promise<DiffFileResponse>;
 }
 
 export interface SettingsSectionView {
