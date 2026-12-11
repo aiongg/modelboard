@@ -1,9 +1,10 @@
-import type { AgentId, BoardItem, ItemId, Point } from '@modelboard/shared';
+import type { BoardItem } from '../board-item.ts';
+import type { Point } from '../geometry.ts';
+import type { AgentId, ItemId } from '../ids.ts';
+import { snapUp } from './grid.ts';
 
 /** A row that would pass this width continues on a new line below, in the same family block. */
-export const TIDY_MAX_ROW_WIDTH = 2400;
-
-const snapUp = (value: number, grid: number): number => Math.ceil(value / grid) * grid;
+export const REFLOW_MAX_ROW_WIDTH = 2400;
 
 const agentOf = (item: BoardItem): AgentId | null => {
   if (item.kind === 'agent') return item.data.agentId;
@@ -17,7 +18,7 @@ const agentOf = (item: BoardItem): AgentId | null => {
  * creation. The top left of the result is the top left of the current bounding box, on the grid.
  * Sizes are unchanged; every position is on the grid and no windows overlap.
  */
-export const tidyLayout = (
+export const reflowLayout = (
   items: readonly BoardItem[],
   parentOf: (agentId: AgentId) => AgentId | null,
   grid: number,
@@ -85,7 +86,7 @@ export const tidyLayout = (
     let x = origin.x;
     let lineHeight = 0;
     for (const item of [...roots, ...children, ...linked]) {
-      if (x > origin.x && x + item.width > origin.x + TIDY_MAX_ROW_WIDTH) {
+      if (x > origin.x && x + item.width > origin.x + REFLOW_MAX_ROW_WIDTH) {
         x = origin.x;
         y += snapUp(lineHeight + grid, grid);
         lineHeight = 0;
@@ -97,23 +98,4 @@ export const tidyLayout = (
     y += snapUp(lineHeight + grid, grid);
   }
   return result;
-};
-
-/** The smallest rectangle holding every item, once moved to its tidy position. */
-export const arrangedBounds = (
-  items: readonly BoardItem[],
-  positions: ReadonlyMap<ItemId, Point>,
-): { x: number; y: number; width: number; height: number } | null => {
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const item of items) {
-    const p = positions.get(item.id) ?? item;
-    minX = Math.min(minX, p.x);
-    minY = Math.min(minY, p.y);
-    maxX = Math.max(maxX, p.x + item.width);
-    maxY = Math.max(maxY, p.y + item.height);
-  }
-  return minX === Infinity ? null : { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
 };

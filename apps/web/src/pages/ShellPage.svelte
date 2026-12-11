@@ -2,6 +2,7 @@
   import LogOut from '@lucide/svelte/icons/log-out';
   import Menu from '@lucide/svelte/icons/menu';
   import {
+    centredRect,
     chatActivityAt,
     ITEM_KIND_SPECS,
     titleMatches,
@@ -25,7 +26,6 @@
   import { baseName, byRecent, tabAfterClose } from '../lib/core/tabs.ts';
   import { formatElapsed } from '../lib/core/usage.ts';
   import type { InputDevicePreference } from '../lib/core/wheel.ts';
-  import { centredRect } from '../lib/core/windowGeometry.ts';
   import { agentPath, routePath, workspacePath } from '../lib/routing/routes.ts';
   import {
     getAuthStore,

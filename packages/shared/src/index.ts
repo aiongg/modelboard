@@ -11,6 +11,7 @@ export * from './geometry.ts';
 export * from './github.ts';
 export * from './ids.ts';
 export * from './internal.ts';
+export * from './layout/index.ts';
 export * from './paths.ts';
 export * from './settings.ts';
 export * from './timestamps.ts';

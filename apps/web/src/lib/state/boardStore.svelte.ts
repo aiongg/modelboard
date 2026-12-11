@@ -2,6 +2,7 @@ import {
   byRecentActivity,
   EMPTY_USAGE,
   DEFAULT_AGENT_TITLE,
+  boundsOf,
   GRID_SIZE,
   ITEM_KIND_SPECS,
   FILE_DEFAULT_DATA,
@@ -10,6 +11,9 @@ import {
   newItemId,
   newMessageId,
   pickupTitle,
+  placeNear,
+  placeRightOf,
+  reflowLayout,
   type Agent,
   type AgentId,
   type AgentItem,
@@ -23,6 +27,7 @@ import {
   type Point,
   type Rect,
   type Settings,
+  type Size,
   type UpdateBoardItemPatch,
   type WorkspaceId,
 } from '@modelboard/shared';
@@ -30,9 +35,6 @@ import { SvelteMap } from 'svelte/reactivity';
 import { nowTimestamp } from '../core/clock.ts';
 import { ChangedFields, missingIds } from '../core/fieldSet.ts';
 import { KeyedCache } from '../core/keyedCache.ts';
-import { arrangedBounds, tidyLayout } from '../core/tidy.ts';
-import { findFreeSpot, placeRightOf } from '../core/placement.ts';
-import { centredRect } from '../core/windowGeometry.ts';
 import type { BoardGateway } from '../ports/boardGateway.ts';
 import { errorMessage } from '../ports/errors.ts';
 import {
@@ -133,19 +135,19 @@ export class BoardStore {
     this.items.delete(id);
   }
 
-  /** Creates a default note centred on `centre` (world coordinates) and returns its id. */
+  /** Creates a default note in the free spot nearest `centre` (world coordinates); returns its id. */
   createNote(centre: Point): ItemId | null {
     return this.#createItem(centre, { kind: 'note', data: { ...NOTE_DEFAULT_DATA } });
   }
 
-  /** Creates a file window on the workspace folder centred on `centre` and returns its id. */
+  /** Creates a file window on the workspace folder in the free spot nearest `centre`; returns its id. */
   createFile(centre: Point): ItemId | null {
     return this.#createItem(centre, { kind: 'file', data: { ...FILE_DEFAULT_DATA } });
   }
 
   /**
    * Shows `path` (at `line`) in the file window that has it, or in a new one: beside the window
-   * `beside`, or centred on `centre` when that window is not on the board. Returns the window's id.
+   * `beside`, or in the free spot nearest `centre` when that window is not on the board. Returns the window's id.
    */
   openFile(
     path: string,
@@ -182,14 +184,12 @@ export class BoardStore {
   ): ItemId | null {
     const board = this.board;
     if (!board) return null;
-    const rect = placed ?? centredRect(centre, ITEM_KIND_SPECS[content.kind].defaultSize);
-    const position = placed ?? findFreeSpot(rect, this.items.values(), GRID_SIZE);
+    const rect = placed ?? this.freeRectNear(centre, ITEM_KIND_SPECS[content.kind].defaultSize);
     const now = nowTimestamp();
     const item: NoteItem | FileItem = {
       id: newItemId(),
       boardId: board.id,
       ...rect,
-      ...position,
       z: this.maxZ + 1,
       createdAt: now,
       updatedAt: now,
@@ -216,6 +216,11 @@ export class BoardStore {
       itemId: id,
       patch: { data: { path, line: null } },
     });
+  }
+
+  /** The free spot nearest `centre` (world coordinates) for a new window of `size`. */
+  freeRectNear(centre: Point, size: Size): Rect {
+    return placeNear(centre, size, [...this.items.values()]);
   }
 
   /** Creates an agent and its window at `rect` (already snapped) and returns the window id. */
@@ -418,12 +423,12 @@ export class BoardStore {
    */
   tidy(): { previous: Map<ItemId, Point>; bounds: Rect } | null {
     const items = [...this.items.values()];
-    const positions = tidyLayout(
+    const positions = reflowLayout(
       items,
       (agentId) => this.#deps.agents.get(agentId)?.parentAgentId ?? null,
       GRID_SIZE,
     );
-    const bounds = arrangedBounds(items, positions);
+    const bounds = boundsOf(items.map((item) => ({ ...item, ...positions.get(item.id) })));
     const previous = new SvelteMap<ItemId, Point>();
     for (const item of items) {
       const to = positions.get(item.id);

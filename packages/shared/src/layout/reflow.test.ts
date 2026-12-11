@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentId, BoardItem, ItemId, Timestamp } from '@modelboard/shared';
-import { TIDY_MAX_ROW_WIDTH, tidyLayout } from './tidy.ts';
+import type { BoardItem } from '../board-item.ts';
+import type { AgentId, ItemId } from '../ids.ts';
+import type { Timestamp } from '../timestamps.ts';
+import { REFLOW_MAX_ROW_WIDTH, reflowLayout } from './reflow.ts';
 
 const G = 24;
 const base = (id: string, at: number, x = 100, y = 100, width = 240, height = 120) => ({
@@ -28,14 +30,14 @@ const note = (id: string, at: number, source?: string, x?: number, y?: number) =
   }) as BoardItem;
 const parents: Record<string, string> = { child: 'root', grand: 'child' };
 const parentOf = (a: AgentId) => (parents[a] ?? null) as AgentId | null;
-const layout = (items: BoardItem[]) => tidyLayout(items, parentOf, G);
+const layout = (items: BoardItem[]) => reflowLayout(items, parentOf, G);
 const at = (m: Map<ItemId, { x: number; y: number }>, id: string) => {
   const p = m.get(id as ItemId);
   if (!p) throw new Error(`no position for ${id}`);
   return p;
 };
 
-describe('tidyLayout', () => {
+describe('reflowLayout', () => {
   it('puts parent, children by creation, then linked notes in one row', () => {
     const items = [
       note('n1', 5, 'child'),
@@ -79,7 +81,7 @@ describe('tidyLayout', () => {
     const ys = new Set([...m.values()].map((p) => p.y));
     expect(ys.size).toBeGreaterThan(1);
     for (const p of m.values())
-      expect(p.x + 240).toBeLessThanOrEqual((100 / G) * G + TIDY_MAX_ROW_WIDTH + 24);
+      expect(p.x + 240).toBeLessThanOrEqual((100 / G) * G + REFLOW_MAX_ROW_WIDTH + 24);
     const boxes = items.map((i) => ({ ...at(m, i.id), w: i.width, h: i.height }));
     for (const a of boxes)
       for (const b of boxes)

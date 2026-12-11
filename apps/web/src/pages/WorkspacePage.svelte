@@ -1,15 +1,16 @@
 <script lang="ts">
   import Trash from '@lucide/svelte/icons/trash-2';
   import X from '@lucide/svelte/icons/x';
-  import type {
-    AgentId,
-    BoardItem,
-    ItemId,
-    ItemKind,
-    Point,
-    Rect,
-    Size,
-    WorkspaceId,
+  import {
+    centredRect,
+    type AgentId,
+    type BoardItem,
+    type ItemId,
+    type ItemKind,
+    type Point,
+    type Rect,
+    type Size,
+    type WorkspaceId,
   } from '@modelboard/shared';
   import { flushSync, untrack } from 'svelte';
   import { BOARD_ITEM_KINDS, BOARD_TOOLS, itemView } from '../boardItems/registry.ts';
@@ -34,7 +35,6 @@
   } from '../lib/core/attachDrop.ts';
   import { hasCommandModifier, isEditableTarget } from '../lib/actions/keyboard.ts';
   import { MAX_ZOOM, MIN_ZOOM, screenToWorld, type Viewport } from '../lib/core/viewport.ts';
-  import { centredRect } from '../lib/core/windowGeometry.ts';
   import { routePath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
@@ -301,7 +301,8 @@
 
   const toolActions: Record<ItemKind, () => void> = {
     agent: () => {
-      createAgent(camera.worldCentre);
+      const size = BOARD_ITEM_KINDS.agent.defaultSize;
+      board.createAgent(board.freeRectNear(camera.worldCentre, size), settings.settings);
     },
     note: createNote,
     // No tool: agents open these.
