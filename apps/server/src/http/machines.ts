@@ -1,12 +1,15 @@
 import type { IncomingHttpHeaders, OutgoingHttpHeaders } from 'node:http';
 import type { ClientHttp2Stream } from 'node:http2';
 import { NotFoundError } from '@modelboard/core';
-import type { ListMachinesResponse } from '@modelboard/shared';
+import { RenameMachineInput } from '@modelboard/shared';
+import type { ListMachinesResponse, MachineSummary } from '@modelboard/shared';
+import express from 'express';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { endToEndHeaders } from '../machines/link-protocol.ts';
 import type { MachineLinks } from '../machines/machine-links.ts';
 import { requireJsonForMutations } from './auth.ts';
 import { ApiHttpError } from './errors.ts';
+import { parseWith } from './validate.ts';
 
 /** How long a passed-through request may wait for the machine's response headers. */
 const RESPONSE_TIMEOUT_MS = 60_000;
@@ -180,9 +183,11 @@ const passThrough = (
   req.pipe(stream);
 };
 
+const json: RequestHandler = express.json({ limit: '4kb' });
+
 /**
  * Mounted at `/api/machines`, ahead of the body parser and compression, so bodies and event
- * streams pass through untouched. `GET /` lists the machines, `DELETE /<id>` removes one, and
+ * streams pass through untouched. `GET /` lists the machines, `DELETE /<id>` removes one, `PATCH /<id>` renames one, and
  * `/<id>/<rest>` passes through to it.
  */
 export const machinesHandler =
@@ -217,13 +222,37 @@ export const machinesHandler =
     const slash = url.indexOf('/', 1);
     if (slash === -1 || (q !== -1 && q < slash)) {
       const id = url.slice(1, q === -1 ? undefined : q);
-      if (req.method !== 'DELETE') {
+      if (req.method !== 'DELETE' && req.method !== 'PATCH') {
         next(new NotFoundError('route', req.originalUrl));
         return;
       }
       requireJsonForMutations(req, res, (err?: unknown) => {
         if (err) {
           next(err);
+          return;
+        }
+        if (req.method === 'PATCH') {
+          // This handler sits ahead of the body parser, so the body is read here.
+          json(req, res, (parseErr?: unknown) => {
+            if (parseErr) {
+              next(parseErr);
+              return;
+            }
+            Promise.resolve()
+              .then(() => links.registry.rename(id, parseWith(RenameMachineInput, req.body).name))
+              .then((renamed) => {
+                if (!renamed) throw new NotFoundError('machine', id);
+                const release = links.release(id);
+                const body: MachineSummary = {
+                  id,
+                  name: renamed.name,
+                  online: links.isOnline(id),
+                  ...(release !== undefined && { release }),
+                };
+                res.json(body);
+              })
+              .catch(next);
+          });
           return;
         }
         // Removing a machine that is already gone succeeds.

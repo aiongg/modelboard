@@ -12,6 +12,7 @@ const setup = (initial: MachineSummary[]) => {
   const removeMock = vi.fn<(id: string) => Promise<void>>(() => Promise.resolve());
   const gateway: MachineGateway = {
     list: () => Promise.resolve(list),
+    rename: (id: string, name: string) => Promise.resolve({ id, name, online: true }),
     remove: (id: string) => {
       list = list.filter((m) => m.id !== id);
       return removeMock(id);
@@ -45,6 +46,7 @@ it('does not make a code when the machine list cannot be read', async () => {
   const gateway: MachineGateway = {
     list: () => Promise.reject(new GatewayError('offline', true)),
     remove: () => Promise.resolve(),
+    rename: () => Promise.reject(new GatewayError('offline', true)),
     createPairingCode: create,
   };
   const pairing = new PairingStore(gateway, new MachinesStore(gateway));
@@ -64,4 +66,24 @@ it('keeps a machine in the list when removing it fails', async () => {
   expect(machines.error).toBe('Hub unreachable');
   expect(await machines.remove('a')).toBe(true);
   expect(machines.list.map((m) => m.id)).toEqual(['b']);
+});
+
+it('shows a new name only once the hub has taken it', async () => {
+  const renameMock = vi.fn<MachineGateway['rename']>();
+  const gateway: MachineGateway = {
+    list: () => Promise.resolve([machine('a'), machine('b')]),
+    remove: () => Promise.resolve(),
+    rename: renameMock,
+    createPairingCode: () => Promise.reject(new Error('unused')),
+  };
+  const machines = new MachinesStore(gateway);
+  await machines.load();
+  renameMock.mockRejectedValueOnce(new GatewayError('Hub unreachable', true));
+  expect(await machines.rename('a', 'Studio')).toBe(false);
+  expect(machines.get('a')?.name).toBe('a');
+  expect(machines.error).toBe('Hub unreachable');
+  renameMock.mockResolvedValueOnce({ id: 'a', name: 'Studio', online: true });
+  expect(await machines.rename('a', 'Studio')).toBe(true);
+  expect(machines.list.map((m) => m.name)).toEqual(['Studio', 'b']);
+  expect(machines.error).toBeNull();
 });

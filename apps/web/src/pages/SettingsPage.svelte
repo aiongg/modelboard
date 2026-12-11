@@ -134,7 +134,7 @@
       <MachinesSettings
         machines={machines.list}
         loaded={machines.loaded}
-        removeError={machines.error}
+        error={machines.error}
         boardAddress={location.origin}
         {adding}
         code={pairing.code}
@@ -143,6 +143,7 @@
         pairingError={pairing.error}
         onAdd={startAdding}
         onCloseAdd={stopAdding}
+        onRename={(machine: MachineSummary, name: string) => machines.rename(machine.id, name)}
         onRemove={async (machine: MachineSummary) => {
           await machines.remove(machine.id);
         }}
