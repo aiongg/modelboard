@@ -36,6 +36,7 @@ import { selectedLines } from '../../lib/core/fileSelection.ts';
 import { queryPattern } from '../../lib/core/textSearch.ts';
 import { SCROLL_REGION_ATTR } from '../../lib/actions/panZoom.ts';
 import { changedRange } from '../../lib/core/textChange.ts';
+import type { CodeMeasure } from '../../lib/core/fitWidth.ts';
 
 const legacy = (parser: StreamParser<unknown>): Extension => StreamLanguage.define(parser);
 
@@ -236,6 +237,8 @@ export interface CodeViewer {
   showLine(line: number | null): void;
   /** Marks where `query` appears (as typed); `''` clears the marks. */
   showMatches(query: string, caseSensitive: boolean): void;
+  /** The editor's character width, gutter and padding, or null while it is not laid out. */
+  measure(): CodeMeasure | null;
   destroy(): void;
 }
 
@@ -340,6 +343,24 @@ export const createCodeViewer = (
     showMatches(query, caseSensitive) {
       const pattern = queryPattern(query, caseSensitive);
       view.dispatch({ effects: matchesSlot.reconfigure(pattern ? queryMarks(pattern) : []) });
+    },
+    measure() {
+      const gutters = view.dom.querySelector<HTMLElement>('.cm-gutters');
+      const content = view.contentDOM;
+      if (!gutters || view.dom.offsetWidth === 0) return null;
+      const line = content.querySelector<HTMLElement>('.cm-line');
+      const style = line ? getComputedStyle(line) : null;
+      const linePadding = style
+        ? parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) || 0
+        : 0;
+      const scrollbar = view.scrollDOM.offsetWidth - view.scrollDOM.clientWidth;
+      return {
+        charWidth: view.defaultCharacterWidth,
+        gutterWidth: gutters.offsetWidth,
+        // A little room for the caret's column at the end of the longest line.
+        paddingWidth: linePadding + scrollbar + 2,
+        tabSize: view.state.tabSize,
+      };
     },
     destroy() {
       view.destroy();

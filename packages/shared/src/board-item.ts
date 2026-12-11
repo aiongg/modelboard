@@ -66,6 +66,11 @@ export const FileData = z.object({
   selection: FileSelection.nullable().optional(),
   /** Absent until the user resizes or toggles the sidebar: `FILE_SIDEBAR_DEFAULT`. */
   sidebar: FileSidebar.optional(),
+  /**
+   * Set on a new window: the first client that shows a text file in it fits the window's width
+   * to the code once, then clears this. Absent: false.
+   */
+  fit: z.boolean().optional(),
 });
 export type FileData = z.infer<typeof FileData>;
 
@@ -197,7 +202,10 @@ const Placement = {
   z: z.number().int().optional(),
 };
 
-/** POST /api/boards/:boardId/items. Notes and files; agent items come with their agent. */
+/**
+ * POST /api/boards/:boardId/items. Notes, files and diffs; a GitHub window only as a closed one
+ * put back, so it carries all its data. Agent items come with their agent.
+ */
 export const CreateBoardItemInput = z.discriminatedUnion('kind', [
   z.object({
     id: ItemId,
@@ -216,6 +224,12 @@ export const CreateBoardItemInput = z.discriminatedUnion('kind', [
     kind: z.literal('diff'),
     ...Placement,
     data: DiffData.partial().optional(),
+  }),
+  z.object({
+    id: ItemId,
+    kind: z.literal('github'),
+    ...Placement,
+    data: GithubData,
   }),
 ]);
 export type CreateBoardItemInput = z.infer<typeof CreateBoardItemInput>;

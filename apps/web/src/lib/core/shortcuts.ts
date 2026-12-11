@@ -12,6 +12,7 @@ export type ShortcutId =
   | 'previousWindow'
   | 'nextWindow'
   | 'zoomToWindow'
+  | 'undo'
   | 'focusField'
   | 'escape';
 
@@ -59,6 +60,13 @@ export const SHORTCUTS: readonly ShortcutSpec[] = [
     id: 'zoomToWindow',
     label: 'Zoom to the active window',
     binding: 'Shift+2',
+    whileTyping: false,
+    repeats: false,
+  },
+  {
+    id: 'undo',
+    label: 'Undo the last window change',
+    binding: 'Mod+Z',
     whileTyping: false,
     repeats: false,
   },

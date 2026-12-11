@@ -16,7 +16,16 @@ export const DEFAULT_HANDOFF_INSTRUCTION =
 export const handoffInstruction = (settings: Pick<Settings, 'handoffInstruction'>): string =>
   settings.handoffInstruction.trim() || DEFAULT_HANDOFF_INSTRUCTION;
 
-export const Settings = z.object({
+export const CODE_WIDTHS = ['80', '100', '120', 'none'] as const;
+/** How many columns "fit width" gives a file window's code; `none` fits the longest line. */
+export const CodeWidth = z.enum(CODE_WIDTHS);
+export type CodeWidth = z.infer<typeof CodeWidth>;
+
+/** The column limit of a `CodeWidth`; null for no limit. */
+export const codeWidthColumns = (width: CodeWidth): number | null =>
+  width === 'none' ? null : Number(width);
+
+const SettingsFields = z.object({
   defaultModel: ModelId,
   defaultEffort: Effort,
   /** Null: use whichever account `claude-account` reports as active. */
@@ -46,7 +55,12 @@ export const Settings = z.object({
   handoffInstruction: z.string().max(HANDOFF_INSTRUCTION_MAX),
   /** The size of new agent, GitHub and file windows, whoever opens them. */
   windowSize: WindowSize,
+  /** The most columns of code "fit width" makes room for. */
+  codeWidth: CodeWidth,
 });
+
+/** As stored and sent by other releases: a settings object without `codeWidth` gets 100. */
+export const Settings = SettingsFields.extend({ codeWidth: CodeWidth.default('100') });
 export type Settings = z.infer<typeof Settings>;
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -59,9 +73,10 @@ export const DEFAULT_SETTINGS: Settings = {
   handoffAfterMinutes: 50,
   handoffInstruction: '',
   windowSize: 'medium',
+  codeWidth: '100',
 };
 
-export const UpdateSettingsPatch = Settings.partial()
+export const UpdateSettingsPatch = SettingsFields.partial()
   .strict()
   .refine((patch) => Object.keys(patch).length > 0, {
     error: 'Patch must change at least one field',

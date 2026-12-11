@@ -41,6 +41,10 @@
   --color-busy: #3b6ef5;
   --color-warning: #d98a12;
   --color-danger: #d4423b;
+  --color-change-added: var(--color-success);
+  --color-change-modified: var(--color-warning);
+  --color-change-deleted: var(--color-danger);
+  --color-change-renamed: var(--color-accent);
   --color-accent-hover: #2f5fe0;
   --color-tooltip-bg: #1f2024;
   --color-tooltip-ink: #f6f5f2;

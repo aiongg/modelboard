@@ -19,7 +19,12 @@
     onNavigate: (path: string, line: number | null) => void;
     sidebar: FileSidebar;
     onSidebar: (sidebar: FileSidebar) => void;
+    onFitWidth: (target: number, viewer: number) => void;
+    maxColumns: number | null;
+    fit: boolean;
+    onFitDone: () => void;
     onOpenInNewWindow: (path: string, line: number | null) => void;
+    onOpenDiffWindow: (path: string) => void;
     onClose: () => void;
   }
 
@@ -34,7 +39,12 @@
     onNavigate,
     sidebar,
     onSidebar,
+    onFitWidth,
+    maxColumns,
+    fit,
+    onFitDone,
     onOpenInNewWindow,
+    onOpenDiffWindow,
     onClose,
   }: Props = $props();
 
@@ -70,7 +80,12 @@
     {onNavigate}
     {sidebar}
     {onSidebar}
+    {onFitWidth}
+    {maxColumns}
+    {fit}
+    {onFitDone}
     {onOpenInNewWindow}
+    {onOpenDiffWindow}
     shortcuts={controls.active}
     dragHandle={controls.dragHandle}
   >

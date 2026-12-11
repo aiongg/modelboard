@@ -20,14 +20,13 @@ import type {
   PermissionRequestId,
   SlashCommand,
 } from '@modelboard/shared';
-import type { Component } from 'svelte';
+import type { Component, Snippet } from 'svelte';
 import type { Attachment } from 'svelte/attachments';
 import type { AgentActivity } from '../lib/core/agentStatus.ts';
 import type { WrittenItem } from '../lib/core/boardWrites.ts';
 import type { FileRef } from '../lib/core/fileRefs.ts';
 import type { ItemChip } from '../lib/core/itemChips.ts';
 import type { DiffRange } from '../lib/ports/diffGateway.ts';
-import type { CardDetail } from '../lib/core/overview.ts';
 import type { ColdLimits } from '../lib/core/pickup.ts';
 import type { ShortcutId } from '../lib/core/shortcuts.ts';
 import type { AttachedItem, LiveDelta, OutgoingMessage } from '../lib/core/transcript.ts';
@@ -143,23 +142,25 @@ export interface ChipUpload {
   readonly error: string | null;
 }
 
-/** What a window's overview card shows when the board is zoomed too far out to read it. */
-export interface OverviewCardView {
-  /** Accessible name of the card, e.g. `Agent window: Fix login, Needs you`. */
-  readonly name: string;
+/**
+ * A zoomed-out window on a large screen: its read-only preview, laid out larger, covers the
+ * window, and the whole surface moves it or zooms to it.
+ */
+export interface WindowCard {
+  /** Accessible name of the surface. */
+  readonly label: string;
+  /** How much larger the preview lays out its content (`overviewScale`). */
+  readonly scale: number;
+  readonly content: Snippet<[WindowControls]>;
+  /** Replaces the preview when the board is too far out for any content. */
+  readonly title: WindowTitle | null;
+}
+
+export interface WindowTitle {
   readonly icon: IconComponent;
   readonly title: string;
-  /** A second line, e.g. a file's folder. */
-  readonly subtitle: string | null;
-  /** Agents only. */
-  readonly status: {
-    readonly activity: AgentActivity;
-    readonly status: Agent['status'];
-    readonly turnStartedAt: string | null;
-  } | null;
-  readonly detail: CardDetail | null;
-  /** Card background, e.g. a note's colour; null for the surface colour. */
-  readonly tint: string | null;
+  /** A note's colour; null for the surface colour. */
+  readonly background: string | null;
 }
 
 /** A board item as a chip shows it, with its kind's icon. */
@@ -250,6 +251,10 @@ export interface FileSource {
   search(query: string, caseSensitive: boolean, signal?: AbortSignal): Promise<SearchFilesResponse>;
   /** Where an image's or PDF's bytes load from. */
   rawUrl(path: string): string;
+  /** The working tree's git changes against `HEAD`; `{ ok: false }` when the folder is no repository. */
+  changes(): Promise<DiffFilesResponse>;
+  /** One file's working-tree diff against `HEAD`. */
+  changeDiff(path: string): Promise<DiffFileResponse>;
 }
 
 export interface SettingsSectionView {
