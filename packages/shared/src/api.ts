@@ -10,6 +10,7 @@ import type {
   HistoryConversationsParams,
   HistorySearchParams,
   HistorySimilarParams,
+  HistoryUsageParams,
 } from './history.ts';
 import type { BoardId, PermissionRequestId } from './ids.ts';
 import { AgentId, ItemId, MessageId, WorkspaceId } from './ids.ts';
@@ -95,6 +96,7 @@ export const apiPaths = {
     withQuery(`/api/history/conversations/${encodeURIComponent(id)}/chunks`, query),
   historyProjects: () => '/api/history/projects',
   historyAccounts: () => '/api/history/accounts',
+  historyUsage: (query: HistoryUsageParams = {}) => withQuery('/api/history/usage', query),
   agentPermission: (id: AgentId, requestId: PermissionRequestId) =>
     `/api/agents/${id}/permissions/${encodeURIComponent(requestId)}`,
 } as const;

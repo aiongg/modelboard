@@ -25,6 +25,8 @@ const run = (req: IndexRequest): unknown => {
       return queries.conversation(...req.args);
     case 'chunks':
       return queries.chunks(...req.args);
+    case 'usage':
+      return queries.usage(...req.args);
   }
 };
 

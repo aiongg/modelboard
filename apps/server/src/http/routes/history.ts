@@ -7,6 +7,7 @@ import type {
   HistoryProjectsResponse,
   HistorySearchResponse,
   HistorySimilarResponse,
+  HistoryUsageResponse,
 } from '@modelboard/shared';
 import {
   HistoryChunksQuery,
@@ -14,6 +15,7 @@ import {
   HistoryConversationsQuery,
   HistorySearchQuery,
   HistorySimilarQuery,
+  HistoryUsageQuery,
 } from '@modelboard/shared';
 import { Router } from 'express';
 import { parseWith } from '../validate.ts';
@@ -65,6 +67,13 @@ export const historyRouter = (history: HistoryUseCases): Router => {
 
   router.get('/accounts', async (_req, res) => {
     const response: HistoryAccountsResponse = await history.accounts();
+    res.json(response);
+  });
+
+  router.get('/usage', async (req, res) => {
+    const response: HistoryUsageResponse = await history.usage(
+      parseWith(HistoryUsageQuery, req.query),
+    );
     res.json(response);
   });
 
