@@ -101,7 +101,9 @@
   }
 
   .header.fullscreen {
-    height: var(--topbar-height);
+    --touch-min: 48px;
+    /* The targets, plus the border. */
+    height: calc(var(--touch-min) + 1px);
     padding: 0 var(--space-2) 0 var(--space-1);
   }
 

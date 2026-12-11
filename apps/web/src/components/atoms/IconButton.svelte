@@ -60,6 +60,11 @@
     border-radius: var(--radius-sm);
   }
 
+  .icon-button {
+    min-width: var(--touch-min, 0px);
+    min-height: var(--touch-min, 0px);
+  }
+
   .icon-button:hover {
     background: var(--color-surface-hover);
   }
