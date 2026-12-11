@@ -141,6 +141,15 @@ export interface WindowCard {
   /** How much larger the preview lays out its content (`overviewScale`). */
   readonly scale: number;
   readonly content: Snippet<[WindowControls]>;
+  /** Replaces the preview when the board is too far out for any content. */
+  readonly title: WindowTitle | null;
+}
+
+export interface WindowTitle {
+  readonly icon: IconComponent;
+  readonly title: string;
+  /** A note's colour; null for the surface colour. */
+  readonly background: string | null;
 }
 
 /** A board item as a chip shows it, with its kind's icon. */
