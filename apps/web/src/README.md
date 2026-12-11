@@ -27,7 +27,7 @@ Shared component prop types live in `components/types.ts`, because typed linting
 
 ## Navigation
 
-`SideNav` is the app's navigation: one search field, then `NavSection`s (each shows its first rows with "Show all"; a search shows every match), then Settings and Log out. Chats lists every chat of the shown workspace (`BoardStore.chats`, open and closed, newest activity first) with its activity (`AgentsStore.activity`); a search matches titles locally and closed chats' message text on the server. A tap goes to the chat, putting a closed chat's window back first. Workspaces lists open ones, then the rest, each by recent use. On small screens it is a drawer behind the menu button. On large screens it can be pinned as a column left of the top bar and board (`DevicePrefsStore.navPinned`, per device); `BoardCanvas` pans by the width the canvas moves, so the board's content stays put.
+`SideNav` is the app's navigation: one search field, then `NavSection`s (each shows its first rows with "Show all"; a search shows every match), then Settings and Log out. Chats lists the shown workspace's open chats, newest activity first, with their activity (`AgentsStore.activity`); a search covers closed ones too (`BoardStore.chats`), matching titles locally and closed chats' message text on the server. A tap goes to the chat, putting a closed chat's window back first. Workspaces lists open ones, then the rest, each by recent use. On small screens it is a drawer behind the menu button. On large screens it can be pinned as a column left of the top bar and board (`DevicePrefsStore.navPinned`, per device); `BoardCanvas` pans by the width the canvas moves, so the board's content stays put.
 
 ## Settings
 

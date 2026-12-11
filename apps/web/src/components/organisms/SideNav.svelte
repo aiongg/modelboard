@@ -132,7 +132,7 @@
           {#if chatsWorkspace === null}
             Open a workspace to see its chats.
           {:else if !searching}
-            No chats in this workspace yet.
+            No open chats in this workspace.
           {:else if searchingChats}
             Searching messages…
           {:else}

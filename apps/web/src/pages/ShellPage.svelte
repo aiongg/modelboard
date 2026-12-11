@@ -199,11 +199,16 @@
     };
   });
 
-  /** Every chat of the shown workspace matching the query, newest activity first. */
+  /**
+   * The shown workspace's open chats, or while searching every chat that matches, newest
+   * activity first.
+   */
   const chatViews = $derived.by<ChatView[]>(() => {
     const board = activeBoard;
     if (!board) return [];
+    const searching = chatQuery.trim() !== '';
     return board.chats.flatMap(({ agent, closed }) => {
+      if (closed && !searching) return [];
       const hit = currentHits?.has(agent.id) === true;
       if (!hit && !titleMatches(agent.title, chatQuery)) return [];
       return [
