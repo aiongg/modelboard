@@ -153,6 +153,12 @@ export interface FileSystem {
    * symlinks that are broken or lead outside `root`.
    */
   listInside(root: string, path: string): Promise<FileEntry[]>;
+  /**
+   * Paths of the files under `root`, relative to it, at most `max`. In a git repository: tracked
+   * and untracked files git does not ignore. Elsewhere a walk that skips `.git`,
+   * `node_modules` and `target`. `truncated` when there were more.
+   */
+  listAll(root: string, max: number): Promise<{ paths: string[]; truncated: boolean }>;
   /** Up to `maxBytes` from the start of the file at a real path from `statInside`. */
   readHead(realPath: string, maxBytes: number): Promise<Uint8Array>;
 }

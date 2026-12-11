@@ -298,6 +298,8 @@ describe('api', () => {
     const raw = await request(t.app).get(`${files}/raw`).query({ path: 'shot.png' }).expect(200);
     expect(raw.headers['content-type']).toBe('image/png');
     expect(raw.headers['x-content-type-options']).toBe('nosniff');
+    const all = await request(t.app).get(`${files}/all`).expect(200);
+    expect(all.body).toEqual({ paths: ['a.ts', 'shot.png'], truncated: false });
     await request(t.app).get(`${files}/content`).query({ path: '../x' }).expect(400);
     await request(t.app).get(`${files}/list`).query({ path: 'up' }).expect(403);
     await request(t.app).get(`${files}/content`).query({ path: 'nope.ts' }).expect(404);

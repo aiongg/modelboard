@@ -28,6 +28,7 @@ export const apiPaths = {
   workspaceBoard: (id: WorkspaceId) => `/api/workspaces/${id}/board`,
   workspaceFiles: (id: WorkspaceId, op: 'stat' | 'list' | 'content' | 'raw', path: string) =>
     `/api/workspaces/${id}/files/${op}?path=${encodeURIComponent(path)}`,
+  workspaceAllFiles: (id: WorkspaceId) => `/api/workspaces/${id}/files/all`,
   workspaceAgents: (id: WorkspaceId) => `/api/workspaces/${id}/agents`,
   workspaceClosedChats: (id: WorkspaceId, query?: string) =>
     query === undefined || query === ''
@@ -110,6 +111,10 @@ export type FilePathQuery = z.infer<typeof FilePathQuery>;
 /** GET …/files/list: dirs first, then files, each by name. */
 export const ListFilesResponse = z.object({ entries: z.array(FileEntry) });
 export type ListFilesResponse = z.infer<typeof ListFilesResponse>;
+
+/** GET …/files/all: workspace-relative paths of the workspace's files. */
+export const AllFilesResponse = z.object({ paths: z.array(z.string()), truncated: z.boolean() });
+export type AllFilesResponse = z.infer<typeof AllFilesResponse>;
 
 /** GET /api/workspaces: every workspace; the client splits open and recent. */
 export const ListWorkspacesResponse = z.object({ workspaces: z.array(Workspace) });

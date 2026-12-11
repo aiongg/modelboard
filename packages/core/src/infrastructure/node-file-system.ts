@@ -1,5 +1,5 @@
-import { spawn } from 'node:child_process';
-import { access, mkdir, open, readdir, realpath, stat } from 'node:fs/promises';
+import { execFile, spawn } from 'node:child_process';
+import { access, lstat, mkdir, open, readdir, realpath, stat } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import type { DirEntry, FileEntry, FileStat } from '@modelboard/shared';
@@ -52,6 +52,82 @@ const gitIgnored = (dir: string, names: readonly string[]): Promise<Set<string>>
     git.stdin.on('error', () => undefined);
     git.stdin.end(names.map((n) => `${n}\0`).join(''));
   });
+
+const GIT_LIST_TIMEOUT_MS = 15_000;
+const GIT_LIST_MAX_BUFFER = 256 * 1024 * 1024;
+
+/** Files git lists in `dir` (tracked, plus untracked and not ignored); null when not a repository. */
+const gitFiles = (dir: string): Promise<string[] | null> =>
+  new Promise((done) => {
+    execFile(
+      'git',
+      ['ls-files', '-z', '-c', '-o', '--exclude-standard'],
+      { cwd: dir, timeout: GIT_LIST_TIMEOUT_MS, maxBuffer: GIT_LIST_MAX_BUFFER, encoding: 'utf8' },
+      (err, stdout) => {
+        if (err) {
+          done(null);
+          return;
+        }
+        done([...new Set(stdout.split('\0').filter(Boolean))]);
+      },
+    );
+  });
+
+/**
+ * The paths that are files now: git still lists deleted files, and symlinks that are broken or
+ * lead outside `root` could not be opened.
+ */
+const existingFiles = async (root: string, paths: readonly string[]): Promise<string[]> => {
+  const keep: boolean[] = [];
+  const BATCH = 128;
+  for (let i = 0; i < paths.length; i += BATCH) {
+    const batch = paths.slice(i, i + BATCH);
+    keep.push(
+      ...(await Promise.all(
+        batch.map(async (path) => {
+          try {
+            const full = join(root, path);
+            const info = await lstat(full);
+            if (info.isFile()) return true;
+            if (!info.isSymbolicLink()) return false;
+            const target = await realpath(full);
+            return isWithin(root, target) && (await stat(target)).isFile();
+          } catch {
+            return false;
+          }
+        }),
+      )),
+    );
+  }
+  return paths.filter((_, i) => keep[i]);
+};
+
+/** Up to `limit` files under `root`, breadth first, not following symlinks. */
+const walkFiles = async (root: string, limit: number): Promise<string[]> => {
+  const files: string[] = [];
+  let level = [''];
+  while (level.length > 0 && files.length < limit) {
+    const next: string[] = [];
+    for (const rel of level) {
+      let dirents;
+      try {
+        dirents = await readdir(join(root, rel), { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      dirents.sort((a, b) => a.name.localeCompare(b.name));
+      for (const d of dirents) {
+        if (NEVER_LISTED.has(d.name)) continue;
+        const path = rel === '' ? d.name : `${rel}/${d.name}`;
+        if (d.isDirectory()) next.push(path);
+        else if (d.isFile()) files.push(path);
+        if (files.length >= limit) return files;
+      }
+    }
+    level = next;
+  }
+  return files;
+};
 
 /** FileSystem on node:fs, confined to the home directory after resolving symlinks. */
 export class NodeFileSystem implements FileSystem {
@@ -192,6 +268,15 @@ export class NodeFileSystem implements FileSystem {
       .sort((a, b) =>
         a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'dir' ? -1 : 1,
       );
+  }
+
+  async listAll(root: string, max: number): Promise<{ paths: string[]; truncated: boolean }> {
+    const realRoot = await this.realDir(root);
+    const tracked = await gitFiles(realRoot);
+    const all = tracked
+      ? await existingFiles(realRoot, tracked)
+      : await walkFiles(realRoot, max + 1);
+    return { paths: all.slice(0, max), truncated: all.length > max };
   }
 
   async readHead(realPath: string, maxBytes: number): Promise<Uint8Array> {
