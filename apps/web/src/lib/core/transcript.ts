@@ -359,12 +359,19 @@ export const mergeEntries = (
 };
 
 /**
- * The `after` cursor for a resync: just before the first entry that may still change in place
- * (open) or has a provisional seq; the last seq when there is none.
+ * The `after` cursor for a resync: the seq of the last final entry before the first entry that
+ * may still change (open) or has a provisional seq, so no final entry that changed or was added
+ * meanwhile lies above it; 0 when no final entry precedes it, the last seq when none is open or
+ * provisional. Provisional seqs are above every final seq, so they are never the cursor.
  */
 export const resyncCursor = (list: readonly AgentEntry[]): number => {
-  const first = list.find((e) => isOpenEntry(e) || isProvisionalSeq(e.seq));
-  return first ? first.seq - 1 : (list.at(-1)?.seq ?? 0);
+  let cursor = 0;
+  for (const e of list) {
+    if (isProvisionalSeq(e.seq)) return cursor;
+    if (isOpenEntry(e)) return Math.min(cursor, e.seq - 1);
+    cursor = e.seq;
+  }
+  return cursor;
 };
 
 /** `list` with the listed entries moved to their final seq, in `seq` order; unknown ids are ignored. */
