@@ -1,0 +1,183 @@
+import { randomUUID } from 'node:crypto';
+import type { EventPublisher } from '@modelboard/core';
+import type {
+  WorkerSlotState,
+  WorkerStreamMessage,
+  WorkerToolResult,
+  WorkspaceEvent,
+  WorkspaceId,
+} from '@modelboard/shared';
+import type { Logger } from 'pino';
+import type { ToolOutcome } from '../runtime/agent-runtime.ts';
+import type { SlotRequest, TurnSlotSource } from '../sessions/turn-slots.ts';
+
+/** One agent host reading the worker's event stream. */
+export interface HostSubscriber {
+  send: (message: WorkerStreamMessage) => void;
+}
+
+interface PendingCall {
+  subscriber: HostSubscriber;
+  resolve: (outcome: ToolOutcome) => void;
+}
+
+export interface HostChannelOptions {
+  logger: Logger;
+  /** How long a slot request waits for the host's first answer before the turn counts as queued. */
+  slotAnswerMs?: number;
+  toolCallTimeoutMs?: number;
+}
+
+const HOST_UNAVAILABLE =
+  'The Modelboard agent host is not available right now (it may be restarting). Try again in a ' +
+  'minute.';
+const HOST_LOST =
+  'The Modelboard agent host restarted before it answered. Agents may or may not have been ' +
+  'opened; check the board before trying again.';
+
+/**
+ * Everything a worker sends the agent host over its event stream: workspace events, requests for
+ * a turn slot, and tool calls the host runs. With no host connected, events are dropped (the api
+ * refetches when the host comes back), slot requests wait for the next host, and tool calls fail
+ * with a message the model can read.
+ */
+export class HostChannel implements EventPublisher, TurnSlotSource {
+  readonly #o: Required<HostChannelOptions>;
+  /** Oldest first; normally one, two while a restarted host takes over. */
+  readonly #subscribers: HostSubscriber[] = [];
+  readonly #calls = new Map<string, PendingCall>();
+  #slot: WorkerSlotState = 'none';
+  #firstAnswer: ((granted: boolean) => void) | null = null;
+  #grant: ((granted: boolean) => void) | null = null;
+
+  constructor(options: HostChannelOptions) {
+    this.#o = { slotAnswerMs: 3_000, toolCallTimeoutMs: 120_000, ...options };
+  }
+
+  get slotState(): WorkerSlotState {
+    return this.#slot;
+  }
+
+  get pendingCalls(): number {
+    return this.#calls.size;
+  }
+
+  /** Adds a host; returns its removal. */
+  subscribe(subscriber: HostSubscriber): () => void {
+    this.#subscribers.push(subscriber);
+    return () => {
+      const index = this.#subscribers.indexOf(subscriber);
+      if (index >= 0) this.#subscribers.splice(index, 1);
+      for (const [callId, call] of this.#calls) {
+        if (call.subscriber !== subscriber) continue;
+        this.#calls.delete(callId);
+        call.resolve({ text: HOST_LOST, isError: true });
+      }
+    };
+  }
+
+  publish(workspaceId: WorkspaceId, event: WorkspaceEvent): void {
+    this.#broadcast({ type: 'event', event: { workspaceId, event } });
+  }
+
+  acquire(): Promise<SlotRequest> {
+    this.#slot = 'waiting';
+    let resolveGranted!: (granted: boolean) => void;
+    const granted = new Promise<boolean>((resolve) => {
+      resolveGranted = resolve;
+    });
+    this.#grant = resolveGranted;
+    const cancel = (): void => {
+      if (this.#grant !== resolveGranted) return;
+      this.#grant = null;
+      this.#firstAnswer?.(false);
+      this.#setSlot('none');
+      resolveGranted(false);
+    };
+    return new Promise((resolve) => {
+      const answer = (immediate: boolean): void => {
+        clearTimeout(timer);
+        this.#firstAnswer = null;
+        resolve({ immediate, granted, cancel });
+      };
+      this.#firstAnswer = answer;
+      const timer = setTimeout(() => {
+        answer(false);
+      }, this.#o.slotAnswerMs);
+      timer.unref();
+      if (!this.#broadcast({ type: 'slot', state: 'waiting' })) answer(false);
+    });
+  }
+
+  release(): void {
+    if (this.#slot === 'held') this.#setSlot('none');
+  }
+
+  /** The host's answer to the slot request. */
+  answerSlot(granted: boolean): void {
+    if (this.#slot !== 'waiting') {
+      // Granted after the request was withdrawn: give it straight back.
+      if (granted && this.#slot === 'none') this.#broadcast({ type: 'slot', state: 'none' });
+      return;
+    }
+    if (!granted) {
+      this.#firstAnswer?.(false);
+      return;
+    }
+    this.#slot = 'held';
+    const grant = this.#grant;
+    this.#grant = null;
+    this.#firstAnswer?.(true);
+    grant?.(true);
+  }
+
+  /** Asks the newest host to run a tool for this worker's agent. */
+  callTool(name: string, args: unknown): Promise<ToolOutcome> {
+    const subscriber = this.#subscribers.at(-1);
+    if (!subscriber) return Promise.resolve({ text: HOST_UNAVAILABLE, isError: true });
+    const callId = randomUUID();
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        if (this.#calls.delete(callId)) resolve({ text: HOST_LOST, isError: true });
+      }, this.#o.toolCallTimeoutMs);
+      timer.unref();
+      this.#calls.set(callId, {
+        subscriber,
+        resolve: (outcome) => {
+          clearTimeout(timer);
+          resolve(outcome);
+        },
+      });
+      subscriber.send({ type: 'tool_call', callId, name, args });
+    });
+  }
+
+  /** False when no such call is waiting. */
+  answerTool(callId: string, result: WorkerToolResult): boolean {
+    const call = this.#calls.get(callId);
+    if (!call) return false;
+    this.#calls.delete(callId);
+    call.resolve({
+      text: result.text,
+      ...(result.isError !== undefined && { isError: result.isError }),
+    });
+    return true;
+  }
+
+  #setSlot(state: WorkerSlotState): void {
+    this.#slot = state;
+    this.#broadcast({ type: 'slot', state });
+  }
+
+  /** False when no host is connected. */
+  #broadcast(message: WorkerStreamMessage): boolean {
+    for (const subscriber of this.#subscribers) {
+      try {
+        subscriber.send(message);
+      } catch (err) {
+        this.#o.logger.warn({ err }, 'writing to the host stream failed');
+      }
+    }
+    return this.#subscribers.length > 0;
+  }
+}

@@ -4,7 +4,7 @@ import { AgentTitle, Effort, MESSAGE_TEXT_MAX, ModelId, newMessageId } from '@mo
 import type { AgentId, InternalMessageInput } from '@modelboard/shared';
 import { z } from 'zod';
 import { defineHostTool } from '../runtime/agent-runtime.ts';
-import type { HostTool } from '../runtime/agent-runtime.ts';
+import type { HostTool, ToolOutcome } from '../runtime/agent-runtime.ts';
 
 export const OPEN_AGENTS_TOOL = 'open_agents';
 
@@ -46,15 +46,19 @@ export interface OpenAgentsDeps {
   sendMessage: (agentId: AgentId, input: InternalMessageInput) => Promise<void>;
 }
 
-/** The `open_agents` tool for one agent's sessions. */
+const spec = {
+  name: OPEN_AGENTS_TOOL,
+  description:
+    'Open new interactive Claude agents on the Modelboard board, each in its own window next to ' +
+    `yours, and start each on its prompt. 1 to ${String(SPAWN_MAX)} agents per call. Returns ` +
+    'their ids and titles. Use only when the user wants separate agents they can talk to.',
+  inputShape,
+};
+
+/** The `open_agents` tool for one agent's sessions, run where the agent host's use cases are. */
 export const openAgentsTool = (deps: OpenAgentsDeps, parentAgentId: AgentId): HostTool =>
   defineHostTool({
-    name: OPEN_AGENTS_TOOL,
-    description:
-      'Open new interactive Claude agents on the Modelboard board, each in its own window next to ' +
-      `yours, and start each on its prompt. 1 to ${String(SPAWN_MAX)} agents per call. Returns ` +
-      'their ids and titles. Use only when the user wants separate agents they can talk to.',
-    inputShape,
+    ...spec,
     handler: async ({ agents }) => {
       try {
         const spawned = await deps.spawnAgents(
@@ -83,3 +87,7 @@ export const openAgentsTool = (deps: OpenAgentsDeps, parentAgentId: AgentId): Ho
       }
     },
   });
+
+/** The `open_agents` tool as a worker offers it: `run` asks the agent host to run it. */
+export const forwardedOpenAgentsTool = (run: (args: unknown) => Promise<ToolOutcome>): HostTool =>
+  defineHostTool({ ...spec, handler: (args) => run(args) });

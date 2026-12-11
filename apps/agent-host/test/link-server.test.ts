@@ -27,7 +27,9 @@ const commands = {
     id === known ? Promise.resolve() : Promise.reject(new NotFoundError('agent', id)),
   ),
   interrupt: vi.fn(() => Promise.resolve()),
-  decidePermission: vi.fn((_id: AgentId, requestId: PermissionRequestId) => requestId === 'r1'),
+  decidePermission: vi.fn((_id: AgentId, requestId: PermissionRequestId) =>
+    Promise.resolve(requestId === 'r1'),
+  ),
   reloadConfig: vi.fn(() => Promise.resolve()),
   stop: vi.fn(() => Promise.resolve()),
 };
@@ -76,7 +78,9 @@ describe('link server', () => {
       bus,
       logger: pino({ level: 'silent' }),
     });
-    await expect(listenOnSocket(other.server, socketPath)).rejects.toThrow('Another agent host');
+    await expect(listenOnSocket(other.server, socketPath)).rejects.toThrow(
+      'Another process is listening',
+    );
     expect(await call('GET', internalPaths.health())).toEqual({
       status: 200,
       body: { status: 'ok' },

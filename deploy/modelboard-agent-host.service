@@ -1,17 +1,21 @@
 [Unit]
 Description=Modelboard agent host (current local release; unix socket $XDG_RUNTIME_DIR/modelboard/agent-host.sock)
-# Restarted only by deploy-local.sh when its build changed: a restart interrupts running agents.
+# Supervises the agents; each agent runs in its own unit, modelboard-agent-<agentId>.service,
+# started by the host with systemd-run. Restarting the host never interrupts a turn: the new
+# host adopts the running workers from $XDG_RUNTIME_DIR/modelboard/agents/.
 
 [Service]
 WorkingDirectory=%h/.local/share/modelboard/current
 Environment=NODE_ENV=production
 Environment=DATABASE_PATH=%h/.local/share/modelboard/data/modelboard.sqlite
-# A login shell gives agents the same PATH and environment as the owner's terminal sessions.
+# New workers run the release `current` points to when they start, and keep it until they exit.
+Environment=WORKER_RELEASE_DIR=%h/.local/share/modelboard/current
+# A login shell gives the host (and, through systemd-run, each worker) the owner's environment.
 ExecStart=/usr/bin/zsh -lc 'exec node apps/agent-host/dist/main.js'
 Restart=on-failure
 RestartSec=3
-# SIGTERM reaches only the main process, which interrupts its turns and closes its Claude
-# sessions; whatever is left is killed when the timeout runs out.
+# SIGTERM reaches only the main process, which closes its connections and exits; whatever is
+# left is killed when the timeout runs out. Workers are in their own units and keep running.
 KillMode=mixed
 TimeoutStopSec=30
 

@@ -12,3 +12,4 @@ export * from './paths.ts';
 export * from './settings.ts';
 export * from './timestamps.ts';
 export * from './workspace.ts';
+export * from './worker.ts';

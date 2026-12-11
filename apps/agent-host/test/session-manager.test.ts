@@ -10,13 +10,7 @@ import {
   runMigrations,
   systemClock,
 } from '@modelboard/core';
-import {
-  FALLBACK_MODELS,
-  newAgentId,
-  newItemId,
-  newMessageId,
-  newWorkspaceId,
-} from '@modelboard/shared';
+import { newAgentId, newItemId, newMessageId, newWorkspaceId } from '@modelboard/shared';
 import type {
   Agent,
   AgentId,
@@ -28,82 +22,15 @@ import type {
 import { pino } from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HostEventBus } from '../src/link/event-bus.ts';
-import type {
-  AgentRuntime,
-  PermissionAnswer,
-  RuntimeOutput,
-  RuntimeSession,
-  SessionHooks,
-  SessionSpec,
-  TurnResultContent,
-} from '../src/runtime/agent-runtime.ts';
+import type { PermissionAnswer } from '../src/runtime/agent-runtime.ts';
 import { AgentRecords } from '../src/sessions/agent-records.ts';
 import { PermissionBroker } from '../src/sessions/permission-broker.ts';
+import { recoverAgents } from '../src/sessions/recovery.ts';
 import { SessionManager } from '../src/sessions/session-manager.ts';
 import { transcriptPath } from '../src/sessions/transcripts.ts';
 import { TurnSlots } from '../src/sessions/turn-slots.ts';
-
-class FakeSession implements RuntimeSession {
-  readonly sent: string[] = [];
-  closed = false;
-  interrupted = 0;
-  models: string[] = [];
-
-  constructor(
-    readonly spec: SessionSpec,
-    readonly hooks: SessionHooks,
-  ) {}
-
-  send(text: string): void {
-    this.sent.push(text);
-  }
-  emit(...outputs: RuntimeOutput[]): void {
-    for (const o of outputs) this.hooks.onOutput(o);
-  }
-  endTurn(isError = false): void {
-    this.emit({ type: 'turn_end', entry: turnResult(isError) });
-  }
-  interrupt(): Promise<void> {
-    this.interrupted++;
-    this.endTurn(true);
-    return Promise.resolve();
-  }
-  setModel(model: string): Promise<void> {
-    this.models.push(model);
-    return Promise.resolve();
-  }
-  contextUsage() {
-    return Promise.resolve({ usedTokens: 1234, maxTokens: 200_000 });
-  }
-  close(): void {
-    this.closed = true;
-    this.hooks.onEnd(null);
-  }
-}
-
-class FakeRuntime implements AgentRuntime {
-  readonly sessions: FakeSession[] = [];
-  openSession(spec: SessionSpec, hooks: SessionHooks): RuntimeSession {
-    const session = new FakeSession(spec, hooks);
-    this.sessions.push(session);
-    return session;
-  }
-  listModels() {
-    return Promise.resolve([...FALLBACK_MODELS]);
-  }
-}
-
-let turnIds = 0;
-const turnResult = (isError: boolean): TurnResultContent => ({
-  id: `turn-${String(++turnIds)}` as EntryId,
-  kind: 'turn_result',
-  durationMs: 10,
-  isError,
-  stopReason: null,
-  error: isError ? 'stopped' : null,
-  usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 },
-  costUsd: 0.5,
-});
+import { FakeRuntime } from './fakes.ts';
+import type { FakeSession } from './fakes.ts';
 
 let home: string;
 let db: ReturnType<typeof createDatabase>;
@@ -193,6 +120,7 @@ const setup = async (maxRunning = 6) => {
   };
   return {
     turnSent,
+    records,
     repos,
     useCases,
     runtime,
@@ -359,7 +287,7 @@ describe('SessionManager', () => {
       reason: null,
       decision: 'pending',
     });
-    expect(await t.manager.recover()).toBe(1);
+    expect(await recoverAgents(t.repos, t.records, 'Interrupted: agent host restarted.')).toBe(1);
     expect((await t.agentOf(agent.id)).status).toBe('idle');
     const entries = await t.entriesOf(agent.id);
     expect(entries).toMatchObject([
