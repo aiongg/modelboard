@@ -5,15 +5,22 @@ Plan and contract: `.thoughts/plan.md`. Web layer rules: `apps/web/src/README.md
 
 ## Layout
 
-- `packages/shared`: domain schemas (zod) and the HTTP contract. Change it first when the API changes.
-- `apps/server`: Express 5 + Kysely, clean architecture (`domain` ← `application` ← `http`; `infrastructure` implements domain ports; `main.ts` wires it). Only `infrastructure/db/database.ts` knows the SQL engine.
+Design for the current milestone: `.thoughts/design-agents.md`.
+
+- `packages/shared`: domain schemas (zod), the HTTP, SSE and internal-link contract, pure helpers. Change it first when an API changes.
+- `packages/core`: clean architecture (`domain` ← `application`; `infrastructure` implements domain ports). Used by both server processes; consumers import only from its `index.ts`. Only `infrastructure/db/database.ts` knows the SQL engine.
+- `apps/server`: Express 5 API, SSE realtime hub, password auth, and the client for the agent host. `main.ts` is the composition root.
+- `apps/agent-host`: runs agents through the Claude Agent SDK, reached by the API over a unix socket. Separate process so API restarts never kill agents.
 - `apps/web`: Svelte 5 runes, atomic design (`atoms` → `molecules` → `organisms` → `templates` → `pages`). Only pages read stores.
 
 ## Rules
 
 - Storage may become a remote database: repository methods stay async, avoid N+1, the client never waits on the server to show a change.
 - Ids are client-generated UUIDs; every endpoint is safe to retry.
-- Schema changes are new files in `apps/server/src/infrastructure/db/migrations/`, registered in its `index.ts`. Never edit a shipped migration.
+- Schema changes are new files in `packages/core/src/infrastructure/db/migrations/`, registered in its `index.ts`. Never edit a shipped migration.
+- Each table has one writing process (design §2). The agent host writes agent runtime state and transcript entries; the API writes everything else.
+- No test calls a real model.
+- The password is set by the owner with `pnpm --filter @modelboard/server password`. Never run it from a Claude session.
 
 ## Commands
 
