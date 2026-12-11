@@ -109,8 +109,15 @@
     if (entry) reading = { entry, offset: entry.offsetTop - top };
   }
 
+  /** The size of the view the last time the content was positioned in it. */
+  let laidOut = '';
+  const viewSize = (view: HTMLElement) => `${view.clientWidth}x${view.clientHeight}`;
+
   function onScroll() {
     if (!scroller) return;
+    // The view changed size and the observer has yet to put the content back: this scroll comes
+    // from the rewrap, not the user.
+    if (laidOut !== '' && laidOut !== viewSize(scroller)) return;
     const gap = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
     stuck = gap <= STICK_SLOP;
     if (stuck) unseen = false;
@@ -123,6 +130,7 @@
   $effect(() => {
     if (variant !== 'chat' || !content || !scroller) return;
     const observer = new ResizeObserver(() => {
+      if (scroller) laidOut = viewSize(scroller);
       if (stuck) toBottom();
       else if (scroller && reading?.entry.isConnected) {
         scroller.scrollTop = reading.entry.offsetTop - reading.offset;
