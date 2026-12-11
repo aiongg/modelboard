@@ -24,6 +24,7 @@ import {
   type ItemId,
   type FileItem,
   type FileSelection,
+  type NoteColor,
   type NoteItem,
   type Point,
   type Rect,
@@ -523,6 +524,13 @@ export class BoardStore {
       { kind: 'updateItem', itemId: id, patch: { data: { text } } },
       { debounceMs: TEXT_DEBOUNCE_MS },
     );
+  }
+
+  setNoteColor(id: ItemId, color: NoteColor): void {
+    const item = this.items.get(id);
+    if (item?.kind !== 'note' || item.data.color === color) return;
+    this.items.set(id, { ...item, data: { ...item.data, color }, updatedAt: nowTimestamp() });
+    this.#deps.queue.enqueue({ kind: 'updateItem', itemId: id, patch: { data: { color } } });
   }
 
   /** Replaces the numbers a GitHub window tracks. */

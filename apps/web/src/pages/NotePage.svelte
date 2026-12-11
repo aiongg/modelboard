@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ItemId, WorkspaceId } from '@modelboard/shared';
+  import type { ItemId, NoteColor, WorkspaceId } from '@modelboard/shared';
   import NoteScreen from '../components/organisms/NoteScreen.svelte';
   import ItemFullscreen from '../components/templates/ItemFullscreen.svelte';
   import { splitNoteTitle } from '../lib/core/noteTitle.ts';
@@ -53,6 +53,7 @@
   {#if note}
     <NoteScreen
       text={note.data.text}
+      color={note.data.color}
       {source}
       onOpenSource={() => {
         if (sourceId !== null) router.navigate(agentPath(workspaceId, sourceId));
@@ -62,6 +63,9 @@
       }}
       onTextCommit={() => {
         board.commitText(itemId);
+      }}
+      onColorChange={(color: NoteColor) => {
+        board.setNoteColor(itemId, color);
       }}
       onBack={() => {
         backToBoard(router, workspaceId);

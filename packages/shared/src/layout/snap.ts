@@ -6,7 +6,7 @@ import { TIDY_NEAR_GAP } from './tidy.ts';
  * Screen pixels within which a moved or resized edge snaps to a neighbour's edge. Divide by the
  * zoom for world units, so snapping feels the same at every zoom.
  */
-export const NEIGHBOUR_SNAP_PX = 12;
+export const NEIGHBOUR_SNAP_PX = 24;
 /** Only windows at most this far away on both axes count as neighbours: the gap Tidy calls near. */
 export const NEIGHBOUR_RANGE = TIDY_NEAR_GAP;
 
