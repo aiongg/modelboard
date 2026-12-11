@@ -692,8 +692,7 @@ export class SessionManager {
 
   /**
    * Matches the live tail to the session file: entries the file now holds move to their final
-   * seqs (published as `agent.rekeyed`) and leave the tail, and user messages the file holds
-   * drop their stored text.
+   * seqs (published as `agent.rekeyed`) and leave the tail.
    */
   async #confirm(agentId: AgentId, state: AgentState): Promise<void> {
     const { records, repos } = this.#d;
@@ -710,22 +709,6 @@ export class SessionManager {
       await delay(CONFIRM_RETRY_MS);
     }
     const marks = await repos.marks.listByAgent(agentId);
-    const perLine = new Map<string, number>();
-    for (const m of marks) {
-      if (m.claudeUuid !== null) perLine.set(m.claudeUuid, (perLine.get(m.claudeUuid) ?? 0) + 1);
-    }
-    const held = marks.filter((m) => {
-      if (m.kind !== 'user_message' || m.claudeUuid === null || !('text' in m.data)) return false;
-      const line = index.userLine(m.claudeUuid);
-      // A plain-text line carrying several messages holds them joined: keep each one's text.
-      // A message sent with attachments or a pickup's context keeps its text: the line holds more.
-      return (
-        line !== undefined &&
-        line.blocks[m.blockIndex ?? 0] === m.data['text'] &&
-        (!line.isString || perLine.get(m.claudeUuid) === 1)
-      );
-    });
-    await Promise.all(held.map((m) => repos.marks.clearText(m.id)));
     const merged = mergeTranscript({
       agentId,
       bands: [{ ordinal, file: index }],

@@ -1,9 +1,12 @@
-import { NotFoundError } from '@modelboard/core';
-import { MARK_KINDS } from '@modelboard/core';
-import type { AgentMark, MarkKind, Repositories } from '@modelboard/core';
+import { readdir } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
+import { MARK_KINDS, NotFoundError } from '@modelboard/core';
+import type { AgentMark, MarkKind, Repositories, TransactionRunner } from '@modelboard/core';
 import { UserMessageEntry } from '@modelboard/shared';
 import type { AgentEntry, AgentId, EntryId } from '@modelboard/shared';
 import type { Logger } from 'pino';
+import { readTranscriptRetention } from '../runtime/claude-settings.ts';
+import { SessionFileIndex } from '../runtime/session-file.ts';
 import type { FileUserLine } from '../runtime/session-file.ts';
 import { promptText, userPrompt } from './attachments.ts';
 import type { TranscriptService } from './transcript-service.ts';
@@ -16,9 +19,13 @@ export interface UserMarkMatch {
   id: EntryId;
   claudeUuid: string;
   blockIndex: number;
-  /** The line holds exactly this message's text, so the mark need not keep it. */
-  clearText: boolean;
 }
+
+/** How long after a message's mark its prompt line may be written and still be its line. */
+const MATCH_WINDOW_MS = 10 * 60 * 1000;
+
+/** Claude Code keeps session files at least this many days, or the prune leaves content rows be. */
+const MIN_RETENTION_DAYS = 90;
 
 const markText = (mark: AgentMark): string | null =>
   typeof mark.data['text'] === 'string' ? mark.data['text'] : null;
@@ -36,7 +43,8 @@ const sentText = (mark: AgentMark): string | null => {
 /**
  * Matches user message marks that predate session-file references to the file's prompt lines,
  * by the text the model received and in order: a line holds one message, or several sent together and joined by a
- * blank line, which number their blocks 0..n-1. Lines and marks already matched stay so; a line
+ * blank line, which number their blocks 0..n-1. A line matches a mark only if it was written
+ * after the mark and within ten minutes of it. Lines and marks already matched stay so; a line
  * that matches no mark, such as one from a session the marks skip, is passed over.
  */
 export const matchUserMarks = (
@@ -48,8 +56,6 @@ export const matchUserMarks = (
   users.forEach((mark, i) => {
     if (mark.claudeUuid !== null) claimedUpTo.set(mark.claudeUuid, i);
   });
-  const open = (mark: AgentMark | undefined): mark is AgentMark =>
-    mark?.claudeUuid === null && markText(mark) !== null;
   const matches: UserMarkMatch[] = [];
   let next = 0;
   for (const line of lines) {
@@ -59,19 +65,19 @@ export const matchUserMarks = (
       continue;
     }
     const lineText = line.blocks.join(BATCH_SEPARATOR);
+    const lineAt = Date.parse(line.createdAt);
+    const open = (mark: AgentMark | undefined): mark is AgentMark => {
+      if (mark?.claudeUuid !== null || markText(mark) === null) return false;
+      const age = lineAt - Date.parse(mark.createdAt);
+      return age >= 0 && age <= MATCH_WINDOW_MS;
+    };
     const run = findRun(users, next, lineText.trim(), open);
     if (!run) continue;
     const [start, end] = run;
-    const single = end === start;
     for (let i = start; i <= end; i++) {
       const mark = users[i];
       if (!mark) continue;
-      matches.push({
-        id: mark.id,
-        claudeUuid: line.uuid,
-        blockIndex: i - start,
-        clearText: single && line.blocks.length === 1 && markText(mark) === lineText,
-      });
+      matches.push({ id: mark.id, claudeUuid: line.uuid, blockIndex: i - start });
     }
     next = end + 1;
   }
@@ -102,9 +108,82 @@ const findRun = (
 
 export interface LegacyPruneDeps {
   repos: Pick<Repositories, 'marks' | 'sessions' | 'legacyEntries'>;
+  /** Moves a metadata row to a mark and deletes the row in one transaction. */
+  tx: TransactionRunner;
   transcripts: Pick<TranscriptService, 'sessionFiles'>;
   logger: Pick<Logger, 'info' | 'warn'>;
+  /** How many days Claude Code keeps session files in each config dir; reads the settings. */
+  retention?: typeof readTranscriptRetention;
 }
+
+/** Retention per config dir, read once per prune run, and the dirs already logged as too short. */
+interface RetentionCache {
+  days: Map<string, Promise<number>>;
+  warned: Set<string>;
+}
+
+const newRetentionCache = (): RetentionCache => ({ days: new Map(), warned: new Set() });
+
+/** The config dir a session file is in: `<dir>/projects/<slug>/<session>.jsonl`. */
+const configDirOf = (path: string): string => dirname(dirname(dirname(path)));
+
+/** The session files whose config dir keeps files long enough to delete what they hold. */
+const durableFiles = async (
+  deps: LegacyPruneDeps,
+  cache: RetentionCache,
+  files: readonly SessionFileIndex[],
+): Promise<SessionFileIndex[]> => {
+  const read = deps.retention ?? readTranscriptRetention;
+  const fresh = [...new Set(files.map((f) => configDirOf(f.path)))].filter(
+    (dir) => !cache.days.has(dir),
+  );
+  if (fresh.length > 0) {
+    const pending = read(fresh.map((dir) => ({ account: null, dir })));
+    fresh.forEach((dir, i) => {
+      cache.days.set(
+        dir,
+        pending.then((all) => all[i]?.days ?? 0),
+      );
+    });
+  }
+  const kept: SessionFileIndex[] = [];
+  for (const file of files) {
+    const dir = configDirOf(file.path);
+    const days = (await cache.days.get(dir)) ?? 0;
+    if (days >= MIN_RETENTION_DAYS) kept.push(file);
+    else if (!cache.warned.has(dir)) {
+      cache.warned.add(dir);
+      deps.logger.warn(
+        { dir, days },
+        'claude keeps session files under 90 days here: archived rows stay',
+      );
+    }
+  }
+  return kept;
+};
+
+/** Indexes of the subagent files that sit beside a session file. */
+const subagentFiles = async (
+  file: SessionFileIndex,
+  logger: LegacyPruneDeps['logger'],
+): Promise<SessionFileIndex[]> => {
+  const dir = join(dirname(file.path), basename(file.path, '.jsonl'), 'subagents');
+  let names: string[];
+  try {
+    names = await readdir(dir);
+  } catch {
+    return [];
+  }
+  return Promise.all(
+    names
+      .filter((n) => n.startsWith('agent-') && n.endsWith('.jsonl'))
+      .map(async (n) => {
+        const index = new SessionFileIndex(join(dir, n), logger);
+        await index.update();
+        return index;
+      }),
+  );
+};
 
 export interface LegacyPruneResult {
   agents: number;
@@ -128,9 +207,10 @@ export interface LegacyPruneResult {
 export const pruneLegacyEntries = async (deps: LegacyPruneDeps): Promise<LegacyPruneResult> => {
   const { repos, logger } = deps;
   const result: LegacyPruneResult = { agents: 0, deleted: 0, kept: 0, matched: 0, moved: 0 };
+  const cache = newRetentionCache();
   for (const agentId of await repos.legacyEntries.agentIdsWithEntries()) {
     try {
-      const one = await pruneLegacyAgent(deps, agentId);
+      const one = await pruneLegacyAgent(deps, agentId, cache);
       if (!one) continue;
       result.agents++;
       result.deleted += one.deleted;
@@ -159,7 +239,7 @@ const entryData = (row: AgentEntry): Record<string, unknown> =>
  * content row of the agent that is not a subagent's. Returns the rows it moved.
  */
 const moveMetadata = async (
-  { repos }: LegacyPruneDeps,
+  { repos, tx }: LegacyPruneDeps,
   agentId: AgentId,
   rows: readonly AgentEntry[],
 ): Promise<AgentEntry[]> => {
@@ -173,27 +253,30 @@ const moveMetadata = async (
       if (!('parentToolUseId' in row) || row.parentToolUseId === null) anchor = row.id;
       continue;
     }
+    const { kind } = row;
     const data = entryData(row);
     // An old worker rewrites a row it wrote before (a decided permission request), so a mark
     // that exists takes the newer fields, except a user message, which the prune has reconciled.
-    const existing = await repos.marks.findById(row.id);
-    if (!existing) {
-      await repos.marks.insert({
-        id: row.id,
-        agentId,
-        kind: row.kind,
-        sessionOrdinal,
-        afterEntryId: anchor,
-        claudeUuid: null,
-        blockIndex: null,
-        data,
-        createdAt: row.createdAt,
-      });
-    } else if (row.kind !== 'user_message') {
-      await repos.marks.update(row.id, { data });
-    }
+    await tx.run(async (t) => {
+      const existing = await t.marks.findById(row.id);
+      if (!existing) {
+        await t.marks.insert({
+          id: row.id,
+          agentId,
+          kind,
+          sessionOrdinal,
+          afterEntryId: anchor,
+          claudeUuid: null,
+          blockIndex: null,
+          data,
+          createdAt: row.createdAt,
+        });
+      } else if (row.kind !== 'user_message') {
+        await t.marks.update(row.id, { data });
+      }
+      await t.legacyEntries.deleteByIds([row.id]);
+    });
   }
-  await repos.legacyEntries.deleteByIds(metadata.map((row) => row.id));
   return metadata;
 };
 
@@ -204,6 +287,7 @@ const moveMetadata = async (
 export const pruneLegacyAgent = async (
   deps: LegacyPruneDeps,
   agentId: AgentId,
+  cache: RetentionCache = newRetentionCache(),
 ): Promise<Omit<LegacyPruneResult, 'agents'> | null> => {
   const { repos, transcripts } = deps;
   const all = await repos.legacyEntries.listByAgent(agentId);
@@ -216,16 +300,25 @@ export const pruneLegacyAgent = async (
     repos.marks.listByAgent(agentId),
   ]);
   const indexes = files.flatMap((f) => (f.file ? [f.file] : []));
-  const lines = indexes.flatMap((index) => [...index.userLines()]);
-  const matches = matchUserMarks(marks, lines);
-  for (const m of matches) {
-    await repos.marks.setClaudeRef(m.id, m.claudeUuid, m.blockIndex);
-    if (m.clearText) await repos.marks.clearText(m.id);
-  }
-  const gone = rows.filter(
-    (row) =>
-      (row.kind === 'tool_call' && row.parentToolUseId !== null) ||
-      indexes.some((index) => index.entry(row.id) !== undefined),
+  // Lines are scanned only when a message mark still lacks its line.
+  const unmatched = marks.some(
+    (m) => m.kind === 'user_message' && m.claudeUuid === null && markText(m) !== null,
+  );
+  const matches = unmatched
+    ? matchUserMarks(
+        marks,
+        indexes.flatMap((index) => [...index.userLines()]),
+      )
+    : [];
+  for (const m of matches) await repos.marks.setClaudeRef(m.id, m.claudeUuid, m.blockIndex);
+  const durable = await durableFiles(deps, cache, indexes);
+  const subagents = rows.some((row) => row.kind === 'tool_call' && row.parentToolUseId !== null)
+    ? (await Promise.all(durable.map((f) => subagentFiles(f, deps.logger)))).flat()
+    : [];
+  const gone = rows.filter((row) =>
+    row.kind === 'tool_call' && row.parentToolUseId !== null
+      ? subagents.some((index) => index.entry(row.id) !== undefined)
+      : durable.some((index) => index.entry(row.id) !== undefined),
   );
   await repos.legacyEntries.deleteByIds(gone.map((row) => row.id));
   return {
