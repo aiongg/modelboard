@@ -36,6 +36,9 @@ export const systemdRunArgs = (spec: SystemdRunSpec): string[] => [
   '--collect',
   '--quiet',
   `--property=MemoryMax=${spec.memoryMax}`,
+  // By default systemd stops the whole unit when one of its processes is OOM-killed; keep the
+  // agent running and lose only the process that was too big.
+  '--property=OOMPolicy=continue',
   '--property=KillMode=mixed',
   '--property=TimeoutStopSec=30',
   `--working-directory=${spec.release}`,

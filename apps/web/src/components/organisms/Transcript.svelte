@@ -248,18 +248,23 @@
   }
 
   .notice {
-    margin: 0;
+    /* Short notices sit centred; long ones wrap as a left-aligned block. */
+    width: fit-content;
+    max-width: 100%;
+    margin: 0 auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
-    text-align: center;
   }
 
   .notice.error {
+    width: auto;
+    margin: 0;
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-sm);
     background: var(--color-danger-soft);
     color: var(--color-danger);
-    text-align: left;
   }
 
   .pill {
