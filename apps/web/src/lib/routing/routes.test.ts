@@ -25,6 +25,7 @@ describe('routes', () => {
       { kind: 'files', workspaceId },
       { kind: 'files', workspaceId: null },
       { kind: 'history' },
+      { kind: 'usage' },
       { kind: 'historyReader', machine: null, conversationId, at: null },
       { kind: 'historyReader', machine: 'laptop', conversationId, at: 12 },
       { kind: 'historyReader', machine: null, conversationId: 'a1b2c3d4e5', at: 0 },

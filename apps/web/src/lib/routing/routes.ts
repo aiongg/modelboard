@@ -25,6 +25,8 @@ export type Route =
     }
   /** Search over earlier Claude conversations, lying over the page it was opened from. */
   | { readonly kind: 'history' }
+  /** Token use and API-equivalent cost over time, lying over the page it was opened from. */
+  | { readonly kind: 'usage' }
   /** One earlier conversation; `at` is the chunk to show first. */
   | {
       readonly kind: 'historyReader';
@@ -36,10 +38,16 @@ export type Route =
   | { readonly kind: 'not_found'; readonly path: string };
 
 /** Routes that lie over the page they were opened from, which stays mounted beneath. */
-export type OverlayRoute = Extract<Route, { kind: 'settings' | 'history' | 'historyReader' }>;
+export type OverlayRoute = Extract<
+  Route,
+  { kind: 'settings' | 'history' | 'historyReader' | 'usage' }
+>;
 
 export const isOverlayRoute = (route: Route): route is OverlayRoute =>
-  route.kind === 'settings' || route.kind === 'history' || route.kind === 'historyReader';
+  route.kind === 'settings' ||
+  route.kind === 'history' ||
+  route.kind === 'historyReader' ||
+  route.kind === 'usage';
 
 /** The machine segment of a history path that names this instance. */
 const THIS_MACHINE = '-';
@@ -75,11 +83,12 @@ const settingsRoute = (
 const isTabName = (name: string | undefined): name is 'chats' | 'chat' | 'files' =>
   name === 'chats' || name === 'chat' || name === 'files';
 
-/** `/history`, `/history/:machine/:conversationId/:seq?` (machine `-` is this instance), `/`, `/settings`, `/chats`, `/chat`, `/files`, `/w/:workspaceId`, `…/settings/:section`, `…/chats`, `…/chat` and `…/files` under either, and under a workspace `…/a/:agentId`, `…/n/:itemId`, `…/g/:itemId`, `…/f/:itemId`, `…/d/:itemId`; ids are UUIDs. */
+/** `/history`, `/history/:machine/:conversationId/:seq?` (machine `-` is this instance), `/usage`, `/`, `/settings`, `/chats`, `/chat`, `/files`, `/w/:workspaceId`, `…/settings/:section`, `…/chats`, `…/chat` and `…/files` under either, and under a workspace `…/a/:agentId`, `…/n/:itemId`, `…/g/:itemId`, `…/f/:itemId`, `…/d/:itemId`; ids are UUIDs. */
 export const parseRoute = (pathname: string): Route => {
   const segments = pathname.split('/').filter(Boolean).map(decodeURIComponent);
   if (segments.length === 0) return { kind: 'home' };
   if (segments[0] === 'history') return historyRoute(pathname, segments);
+  if (segments[0] === 'usage' && segments.length === 1) return { kind: 'usage' };
   if (segments[0] === 'settings' && segments.length <= 2) {
     return settingsRoute(pathname, null, segments[1]);
   }
@@ -141,6 +150,8 @@ export const routePath = (route: Route): string => {
     }
     case 'history':
       return '/history';
+    case 'usage':
+      return '/usage';
     case 'historyReader': {
       const machine = route.machine ?? THIS_MACHINE;
       const at = route.at === null ? '' : `/${String(route.at)}`;
@@ -152,6 +163,8 @@ export const routePath = (route: Route): string => {
 };
 
 export const historyPath = (): string => routePath({ kind: 'history' });
+
+export const usagePath = (): string => routePath({ kind: 'usage' });
 
 /** The reader for `conversationId` on `machine` (null: this instance), at chunk `at`. */
 export const historyReaderPath = (

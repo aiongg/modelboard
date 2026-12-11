@@ -1,5 +1,6 @@
 <script lang="ts">
   import FolderTree from '@lucide/svelte/icons/folder-tree';
+  import ChartColumn from '@lucide/svelte/icons/chart-column';
   import HistoryIcon from '@lucide/svelte/icons/history';
   import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
   import LogOut from '@lucide/svelte/icons/log-out';
@@ -66,6 +67,7 @@
     agentPath,
     chatsPath,
     historyPath,
+    usagePath,
     isOverlayRoute,
     parseRoute,
     routePath,
@@ -99,6 +101,7 @@
   import FilePage from './FilePage.svelte';
   import HistoryReaderPage from './HistoryReaderPage.svelte';
   import HistorySearchPage from './HistorySearchPage.svelte';
+  import UsagePage from './UsagePage.svelte';
   import type { ContinueRequest } from './historyViews.ts';
   import NotePage from './NotePage.svelte';
   import OmniSearchPage from './OmniSearchPage.svelte';
@@ -178,8 +181,8 @@
       showRoute();
       return;
     }
-    // History names no workspace; the board beneath stays, or the most recent one shows.
-    if (route.kind === 'history' || route.kind === 'historyReader') {
+    // History and usage name no workspace; the board beneath stays, or the most recent one shows.
+    if (route.kind === 'history' || route.kind === 'historyReader' || route.kind === 'usage') {
       const shown =
         workspaces.activeId === null ? undefined : workspaces.all.get(workspaces.activeId);
       if (!shown?.open) workspaces.activeId = byRecent(workspaces.tabs)[0]?.id ?? null;
@@ -550,7 +553,13 @@
     router.navigate(historyPath());
   }
 
-  function closeHistory() {
+  function openUsage() {
+    leaveNav();
+    router.navigate(usagePath());
+  }
+
+  /** Leaves history or usage for the page beneath. */
+  function closeOverlay() {
     router.dismiss(workspaces.activeId ? workspacePath(workspaces.activeId) : '/');
   }
 
@@ -753,6 +762,14 @@
       </Button>
       <Button
         onclick={() => {
+          openUsage();
+        }}
+      >
+        <Icon icon={ChartColumn} size={16} />
+        Usage
+      </Button>
+      <Button
+        onclick={() => {
           openSettings();
         }}
       >
@@ -835,6 +852,9 @@
     }}
     onHistory={() => {
       openHistory();
+    }}
+    onUsage={() => {
+      openUsage();
     }}
     settingsWarning={retentionWarnings.length > 0}
     onLogOut={() => {
@@ -960,7 +980,7 @@
     {/if}
 
     {#if router.route.kind === 'history'}
-      <HistorySearchPage onClose={closeHistory} />
+      <HistorySearchPage onClose={closeOverlay} />
     {:else if router.route.kind === 'historyReader'}
       {#key routePath(router.route)}
         <HistoryReaderPage
@@ -970,6 +990,8 @@
           onContinue={continueChat}
         />
       {/key}
+    {:else if router.route.kind === 'usage'}
+      <UsagePage onClose={closeOverlay} />
     {/if}
 
     {#if router.route.kind === 'settings'}
@@ -993,6 +1015,7 @@
       onOpenFolder={showPicker}
       onSettings={openSettings}
       onHistory={openHistory}
+      onUsage={openUsage}
     />
 
     <FolderPicker
