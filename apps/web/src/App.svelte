@@ -34,6 +34,7 @@
     setViewportStore,
     setWorkspacesStore,
   } from './lib/state/context.ts';
+  import { animate } from './lib/actions/animate.ts';
   import { CommandsStore } from './lib/state/commandsStore.svelte.ts';
   import { DevicePrefsStore } from './lib/state/devicePrefsStore.svelte.ts';
   import { LayoutStore } from './lib/state/layoutStore.svelte.ts';
@@ -86,7 +87,7 @@
   const settingsStore = new SettingsStore(createHttpSettingsGateway(http));
   const commandsStore = new CommandsStore(createHttpCommandGateway(http));
   const githubStore = new GithubStore(createHttpGithubGateway(http));
-  const viewportStore = new ViewportStore(createLocalViewportStorage());
+  const viewportStore = new ViewportStore(createLocalViewportStorage(), animate);
   const layoutStore = new LayoutStore();
   const devicePrefsStore = new DevicePrefsStore(
     createLocalKeyedStorage('device', z.enum(INPUT_DEVICE_PREFERENCES)),

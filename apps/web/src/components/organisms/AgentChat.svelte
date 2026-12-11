@@ -116,6 +116,7 @@
   tabindex="-1"
   {@attach escape(() => {
     if (busy) actions.onStop();
+    return busy;
   }, variant === 'fullscreen')}
 >
   <ChatHeader
