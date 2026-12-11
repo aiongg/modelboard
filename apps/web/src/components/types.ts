@@ -1,6 +1,7 @@
 import type { LucideProps } from '@lucide/svelte';
 import type {
   Account,
+  QuotaReading,
   AllFilesResponse,
   SearchFilesResponse,
   Agent,
@@ -97,8 +98,8 @@ export interface ChatView {
   readonly closed: boolean;
 }
 
-/** A chat of any workspace that needs the user, as the navigation lists it. */
-export interface NeedsYouView {
+/** A chat of any workspace, as the navigation lists it among other workspaces' chats. */
+export interface WorkspaceChatView {
   readonly id: string;
   readonly workspaceId: string;
   readonly title: string;
@@ -110,6 +111,18 @@ export interface NeedsYouView {
   readonly status: AgentStatus;
   readonly turnStartedAt: string | null;
   readonly closed: boolean;
+}
+
+/** A tab of small screens' tab bar. */
+export interface TabView {
+  readonly id: string;
+  readonly label: string;
+  readonly icon: IconComponent;
+  readonly current: boolean;
+  /** A count on the icon, e.g. the chats that need the user; none at 0. */
+  readonly badge: number;
+  /** What the count counts, read after it by screen readers: "need you". */
+  readonly badgeLabel: string;
 }
 
 /** The close button of a window selected on a small screen. */
@@ -194,12 +207,21 @@ export interface AgentChatData {
   readonly activity: AgentActivity;
   readonly models: readonly ModelOption[];
   readonly accounts: readonly Account[];
+  /** Plan usage of an account here (`null`: the active one); null without a reading. */
+  readonly planUsage: (account: string | null) => PlanUsage | null;
   /** Title of another agent, for "from <title>" on the messages it sent. */
   readonly agentTitle: (id: AgentId) => string | null;
   /** When an idle chat counts as cold and offers to pick up in a new chat. */
   readonly coldLimits: ColdLimits;
   /** Slash commands and skills the composer completes; empty until fetched. */
   readonly commands: readonly SlashCommand[];
+}
+
+/** An account's latest plan usage reading, from any machine where the account is. */
+export interface PlanUsage {
+  reading: QuotaReading;
+  /** The machine that took it, when not the agent's own. */
+  from: string | null;
 }
 
 /** What a chat can ask for; the page turns each into a store action. */
@@ -210,6 +232,8 @@ export interface AgentChatActions {
   readonly onDraft: (text: string) => void;
   /** A slash command is being typed: fetch the list. */
   readonly onNeedCommands: () => void;
+  /** Plan usage is shown: read it if it is old. */
+  readonly onNeedQuota: () => void;
   /** Sends the text with the draft's attachments. */
   readonly onSend: (text: string) => void;
   /**

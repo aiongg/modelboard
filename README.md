@@ -79,6 +79,20 @@ The hub lists its machines at `GET /api/machines` and passes `/api/machines/<id>
 
 The first nine belong to the agent host's environment; the server reads `GH_BIN` too. Server settings are in `apps/server/.env.example`.
 
+## Conversation history search
+
+`history/` (Python, independent of the server) indexes the Claude Code transcripts under `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR/projects`) into SQLite with keyword and, once embedded, semantic search. `bin/modelboard-history` runs it:
+
+```
+modelboard-history search QUERY [--project S] [--since D] [--until D] [--main-only]
+modelboard-history search --show REF [--context N]
+modelboard-history update | stats | embed | bench N | slim
+```
+
+`update`, `stats`, `search` and `slim` need python3; `embed` and hybrid search need [uv](https://docs.astral.sh/uv/) (the first `embed` pass over a large history takes many CPU hours). The index lives in `$XDG_DATA_HOME/modelboard/history` (`MODELBOARD_HISTORY_DIR` overrides it). Globs of project folders to leave out go in `$XDG_CONFIG_HOME/modelboard/history-exclude`, one per line. `MODELBOARD_HISTORY_ROOTS` (colon-separated folders) are stripped from project names in results.
+
+To keep the index current on Linux, copy `deploy/modelboard-history-{update,embed,slim}.{service,timer}` to `~/.config/systemd/user/` and enable the timers. The units run `~/.local/share/modelboard/current/bin/modelboard-history`, so they follow each deploy. `pnpm test:history` runs the indexer's test.
+
 ## Layout
 
 - `packages/shared`: schemas and the API, event and internal contracts

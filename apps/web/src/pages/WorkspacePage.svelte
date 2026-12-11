@@ -66,7 +66,7 @@
     getViewportStore,
     getWorkspacesStore,
   } from '../lib/state/context.ts';
-  import { agentChatActions, agentChatData } from './agentChat.ts';
+  import { agentChatActions, agentChatData, quotaSources } from './agentChat.ts';
   import type { BoardCommands } from './boardCommands.ts';
   import { agentUploadActions } from './fileUploads.ts';
   import { boardItemActions } from './boardActions.ts';
@@ -119,6 +119,7 @@
   const machine = $derived(workspaces.machineOf(workspaceId));
   const agentDefaults = $derived(settings.of(machine).settings);
   const machines = getMachinesStore();
+  const quotaFrom = quotaSources(machines);
   /** Name of the workspace's machine while it can't be reached. */
   const offlineMachine = $derived.by(() => {
     if (machine === null || !machines.loaded) return null;
@@ -243,7 +244,17 @@
       return layout.compact;
     },
     agentChat: (id) =>
-      agentChatData(agents, settings, board, commands, id, workspaceId, uploads, () => machine),
+      agentChatData(
+        agents,
+        settings,
+        board,
+        commands,
+        id,
+        workspaceId,
+        uploads,
+        () => machine,
+        quotaFrom.name,
+      ),
     agentActions: (id) =>
       agentChatActions(
         agents,
@@ -256,6 +267,9 @@
         },
         agentUploadActions(board, agents, uploads, workspaceId, id),
         chatFileLinks(board, workspaces, workspaceId, id, () => camera.worldCentre, showItem),
+        () => {
+          settings.loadQuotaFrom(quotaFrom.online());
+        },
       ),
     onOpenItem: openItem,
     sourceAgentChip: (id) => agentChipView(board, agents, id),

@@ -6,11 +6,17 @@
   import ChipButton from '../atoms/ChipButton.svelte';
   import Icon from '../atoms/Icon.svelte';
   import Popover from '../atoms/Popover.svelte';
+  import type { PlanUsage } from '../types.ts';
+  import QuotaDetails from './QuotaDetails.svelte';
 
   interface Props {
     /** Null: the agent uses whichever account is active. */
     account: string | null;
     accounts: readonly Account[];
+    /** Plan usage of an account (`null`: the active one), from any machine. */
+    planUsage?: ((account: string | null) => PlanUsage | null) | undefined;
+    /** The list opened: read plan usage if it is old. */
+    onOpen?: (() => void) | undefined;
     /** The chat has turns, so a change rereads all of it. */
     warnReread: boolean;
     /** Icon only, for narrow headers; the name is in the tooltip. */
@@ -18,9 +24,19 @@
     onChange: (account: string | null) => void;
   }
 
-  let { account, accounts, warnReread, compact = false, onChange }: Props = $props();
+  let {
+    account,
+    accounts,
+    planUsage = () => null,
+    onOpen,
+    warnReread,
+    compact = false,
+    onChange,
+  }: Props = $props();
 
   let open = $state(false);
+  /** The time the list was opened, for reset times and reading ages. */
+  let now = $state(Date.now());
   let anchor = $state<HTMLElement>();
 
   const active = $derived(accounts.find((a) => a.active));
@@ -29,9 +45,16 @@
       ? (active?.label ?? 'Default')
       : (accounts.find((a) => a.name === account)?.label ?? account),
   );
-  const choices = $derived<{ value: string | null; label: string; detail: string | null }[]>([
-    { value: null, label: 'Active account', detail: active?.label ?? null },
-    ...accounts.map((a) => ({ value: a.name, label: a.label, detail: a.identity })),
+  const choices = $derived<
+    { value: string | null; label: string; detail: string | null; signedOut: boolean }[]
+  >([
+    { value: null, label: 'Active account', detail: active?.label ?? null, signedOut: false },
+    ...accounts.map((a) => ({
+      value: a.name,
+      label: a.label,
+      detail: a.identity,
+      signedOut: a.signedIn === false,
+    })),
   ]);
 
   function pick(value: string | null) {
@@ -49,6 +72,10 @@
       aria-label="Claude account: {label}"
       onclick={() => {
         open = !open;
+        if (open) {
+          now = Date.now();
+          onOpen?.();
+        }
       }}
     >
       <Icon icon={UserRound} size={12} />
@@ -60,7 +87,7 @@
     {open}
     {anchor}
     align="end"
-    width="260px"
+    width="300px"
     label="Claude account"
     onClose={() => {
       open = false;
@@ -69,6 +96,7 @@
     <div class="body">
       <ul class="list">
         {#each choices as choice (choice.value ?? '')}
+          {@const usage = planUsage(choice.value)}
           <li>
             <button
               type="button"
@@ -81,6 +109,8 @@
               <span class="labels">
                 <span>{choice.label}</span>
                 {#if choice.detail}<span class="detail">{choice.detail}</span>{/if}
+                {#if choice.signedOut}<span class="signed-out">Not signed in here</span>{/if}
+                {#if usage}<QuotaDetails {usage} {now} compact />{/if}
               </span>
               {#if choice.value === account}<Icon icon={Check} size={14} />{/if}
             </button>
@@ -152,7 +182,9 @@
 
   .labels {
     display: flex;
+    flex: 1;
     flex-direction: column;
+    gap: 2px;
     min-width: 0;
   }
 
@@ -161,6 +193,11 @@
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
     text-overflow: ellipsis;
+  }
+
+  .signed-out {
+    color: var(--color-warning);
+    font-size: var(--text-xs);
   }
 
   .warning {

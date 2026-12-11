@@ -17,13 +17,27 @@ describe('routes', () => {
       { kind: 'settings', workspaceId, section: 'idle' },
       { kind: 'settings', workspaceId: null, section: null },
       { kind: 'settings', workspaceId: null, section: 'device' },
+      { kind: 'chats', workspaceId },
+      { kind: 'chats', workspaceId: null },
+      { kind: 'chat', workspaceId },
+      { kind: 'chat', workspaceId: null },
+      { kind: 'files', workspaceId },
+      { kind: 'files', workspaceId: null },
     ];
     for (const route of routes) expect(parseRoute(routePath(route))).toEqual(route);
     expect(parseRoute(`/w/${workspaceId}/`)).toEqual({ kind: 'workspace', workspaceId });
   });
 
   it('rejects unknown paths and malformed ids', () => {
-    const paths = ['/x', '/settings/nope', '/w/not-a-uuid', `/w/${workspaceId}/b`];
+    const paths = [
+      '/x',
+      '/chats/x',
+      `/w/${workspaceId}/files/x`,
+      `/w/${workspaceId}/chats/x`,
+      '/settings/nope',
+      '/w/not-a-uuid',
+      `/w/${workspaceId}/b`,
+    ];
     for (const path of [...paths, `/w/${workspaceId}/a/nope`, `/w/${workspaceId}/n/nope`]) {
       expect(parseRoute(path)).toEqual({ kind: 'not_found', path });
     }

@@ -105,6 +105,8 @@ export const Account = z.object({
   label: z.string().min(1),
   /** Login email, when known. */
   identity: z.string().nullable(),
+  /** Whether it is signed in on this machine; null when unknown. */
+  signedIn: z.boolean().nullable().default(null),
   active: z.boolean(),
 });
 export type Account = z.infer<typeof Account>;

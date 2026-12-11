@@ -2,6 +2,7 @@ import {
   DEFAULT_SETTINGS,
   FALLBACK_MODELS,
   type Account,
+  type AccountQuota,
   type MachineId,
   type ModelOption,
   type Settings,
@@ -10,6 +11,7 @@ import {
 } from '@modelboard/shared';
 import { SvelteMap } from 'svelte/reactivity';
 import { definedFields } from '../core/objects.ts';
+import { mergeQuota, quotaKey, type SharedReading } from '../core/quota.ts';
 import { errorMessage } from '../ports/errors.ts';
 import type { SettingsGateway } from '../ports/settingsGateway.ts';
 
@@ -21,6 +23,11 @@ export interface MachineSettings {
   /** How long Claude Code keeps chat history there, per account. */
   readonly retention: readonly TranscriptRetention[];
 }
+
+/** Quota is asked for at most this often per instance. */
+const QUOTA_MIN_INTERVAL_MS = 30_000;
+/** After the server starts a refresh, ask again this much later for its result. */
+const QUOTA_FOLLOW_UP_MS = 15_000;
 
 /** Until a machine answers: no accounts to pick, and the models every instance knows. */
 const UNKNOWN_MACHINE: MachineSettings = {
@@ -44,6 +51,17 @@ export class SettingsStore {
   error = $state<string | null>(null);
 
   readonly #machines = new SvelteMap<MachineId, MachineSettings>();
+  /** Each instance's last answer, kept while it is offline: plans don't belong to a machine. */
+  readonly #quota = new SvelteMap<MachineId | null, readonly AccountQuota[]>();
+  readonly #sharedQuota = $derived(
+    mergeQuota([...this.#quota].map(([machine, accounts]) => ({ machine, accounts }))),
+  );
+  /**
+   * Per instance (`''`: this one): when quota was last asked for, and whether a follow-up is
+   * waiting. Not reactive: reading them must not make the asking effect rerun.
+   */
+  readonly #quotaAskedAt: Record<string, number | undefined> = {};
+  readonly #quotaFollowUps: Record<string, boolean | undefined> = {};
   readonly #gateway: SettingsGateway;
 
   constructor(gateway: SettingsGateway) {
@@ -92,6 +110,44 @@ export class SettingsStore {
   of(machine: MachineId | null): MachineSettings {
     if (machine === null) return this;
     return this.#machines.get(machine) ?? UNKNOWN_MACHINE;
+  }
+
+  /**
+   * The freshest plan usage of `account` on `machine` (`null`: this instance), read on whichever
+   * instance has the same account; null until one has.
+   */
+  quota(machine: MachineId | null, account: string): SharedReading | null {
+    return this.#sharedQuota.get(quotaKey(machine, account)) ?? null;
+  }
+
+  /** Asks each instance on its own, so an offline or slow one holds up none of the others. */
+  loadQuotaFrom(machines: readonly (MachineId | null)[]): void {
+    for (const machine of machines) void this.#loadQuota(machine);
+  }
+
+  /**
+   * Reads plan usage, at most every 30 s per instance. When the server starts a refresh, asks
+   * again once it should be done. A failed read keeps the last.
+   */
+  async #loadQuota(machine: MachineId | null): Promise<void> {
+    const key = machine ?? '';
+    const now = Date.now();
+    if (now - (this.#quotaAskedAt[key] ?? -Infinity) < QUOTA_MIN_INTERVAL_MS) return;
+    this.#quotaAskedAt[key] = now;
+    try {
+      const { quota, refreshing } = await this.#gateway.listQuota(machine);
+      this.#quota.set(machine, quota);
+      if (refreshing && !this.#quotaFollowUps[key]) {
+        this.#quotaFollowUps[key] = true;
+        setTimeout(() => {
+          this.#quotaFollowUps[key] = false;
+          this.#quotaAskedAt[key] = undefined;
+          void this.#loadQuota(machine);
+        }, QUOTA_FOLLOW_UP_MS);
+      }
+    } catch {
+      // Keeps the last answer.
+    }
   }
 
   /** The warning is optional: when the host cannot answer, none is shown. */

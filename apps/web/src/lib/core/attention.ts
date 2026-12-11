@@ -55,3 +55,12 @@ export const workspaceActivity = (
   }
   return result;
 };
+
+/**
+ * The chats with a window, of every workspace, that `needsYou` leaves out: newest activity
+ * first.
+ */
+export const recentChats = (chats: Iterable<ChatAttention>): ChatAttention[] =>
+  [...chats]
+    .filter((c) => !c.closed && URGENCY[attentionOf(c)] < URGENCY.unread)
+    .sort((a, b) => b.activityAt.localeCompare(a.activityAt));

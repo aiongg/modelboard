@@ -31,6 +31,7 @@ import {
   makeBoardOperations,
   makeUseCases,
   NO_CHAT_SEARCH,
+  NO_QUOTA,
   NO_TEXT_SEARCH,
   NO_GITHUB,
   NO_GIT,
@@ -44,8 +45,8 @@ import {
 import type { TranscriptReader } from '../src/index.ts';
 
 const ACCOUNTS: Account[] = [
-  { name: 'a', label: 'a', identity: null, active: false },
-  { name: 'b', label: 'b', identity: 'b@example.com', active: true },
+  { name: 'a', label: 'a', identity: null, signedIn: null, active: false },
+  { name: 'b', label: 'b', identity: 'b@example.com', signedIn: true, active: true },
 ];
 
 let home: string;
@@ -87,6 +88,7 @@ const setup = async () => {
     fs,
     accounts: { list: () => Promise.resolve(ACCOUNTS), configDir: () => Promise.resolve('/x') },
     chatSearch: NO_CHAT_SEARCH,
+    quota: NO_QUOTA,
     textSearch: NO_TEXT_SEARCH,
     github: NO_GITHUB,
     transcripts,
@@ -190,6 +192,9 @@ describe('use cases', () => {
     expect(snapshot.items.map((i) => i.kind)).toEqual(['agent']);
     expect(snapshot.agents.map((a) => a.id)).toEqual([agent.id]);
     expect(events.map((e) => e.event.type)).toEqual([
+      'workspace.upserted',
+      'workspace.upserted',
+      'workspace.upserted',
       'board.item_upserted',
       'board.item_upserted',
       'agent.upserted',
@@ -237,6 +242,7 @@ describe('use cases', () => {
     // An obstacle where the second window would go.
     await useCases.items.createItem(board.id, { id: newItemId(), kind: 'note', x: 1500, y: 10 });
 
+    events.length = 0;
     const spawned = await useCases.spawnAgents(parent.agent.id, [
       { title: 'One' },
       { title: 'Two' },
@@ -248,6 +254,11 @@ describe('use cases', () => {
     expect(two && one && rectsOverlap(one.item, two.item)).toBe(false);
     expect(one?.agent).toMatchObject({ model: 'opus', parentAgentId: parent.agent.id });
     expect(elsewhere?.agent.workspaceId).not.toBe(workspace.id);
+    // A browser that never streamed the new workspace hears of it through its own event.
+    const opened = events.filter((e) => e.event.type === 'workspace.upserted');
+    expect(opened.map((e) => e.workspaceId)).toEqual([elsewhere?.agent.workspaceId]);
+    const event = opened[0]?.event;
+    expect(event?.type === 'workspace.upserted' && event.workspace.path).toBe(join(home, 'other'));
     const workspaces = await useCases.workspaces.listWorkspaces();
     expect(workspaces.map((w) => w.path).sort()).toEqual([join(home, 'other'), join(home, 'proj')]);
   });
@@ -683,11 +694,12 @@ describe('use cases', () => {
 describe('parseAccountTable', () => {
   it('reads the active marker and identities', () => {
     const table = parseAccountTable(
-      '  a        /h/.claude-a (logged in as a@x.org)\n* b        /h/.claude-b\n\nsome footer: text\n',
+      '  a        /h/.claude-a (logged in as a@x.org)\n* b        /h/.claude-b\n  c   /h/.claude-c (not logged in)\n\nsome footer: text\n',
     );
     expect(Object.fromEntries(table)).toEqual({
-      a: { active: false, identity: 'a@x.org' },
-      b: { active: true, identity: null },
+      a: { active: false, identity: 'a@x.org', signedIn: true },
+      b: { active: true, identity: null, signedIn: null },
+      c: { active: false, identity: null, signedIn: false },
     });
   });
 });

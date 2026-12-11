@@ -3,6 +3,7 @@
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import type { AgentActivity } from '../../lib/core/agentStatus.ts';
+  import type { PlanUsage } from '../types.ts';
   import AccountPicker from '../molecules/AccountPicker.svelte';
   import AgentStatusBadge from '../molecules/AgentStatusBadge.svelte';
   import EditableTitle from '../molecules/EditableTitle.svelte';
@@ -10,6 +11,9 @@
   interface Props {
     agent: Agent;
     accounts: readonly Account[];
+    /** Plan usage of an account, shown in the account list. */
+    planUsage?: ((account: string | null) => PlanUsage | null) | undefined;
+    onNeedQuota?: (() => void) | undefined;
     /** The chat has turns, so an account change rereads all of it. */
     warnReread: boolean;
     /** What the agent is doing, as the user should see it at a glance. */
@@ -28,6 +32,8 @@
   let {
     agent,
     accounts,
+    planUsage,
+    onNeedQuota,
     warnReread,
     activity,
     variant,
@@ -63,11 +69,14 @@
     turnStartedAt={agent.turnStartedAt}
     showLabel={width >= NARROW || variant === 'preview' || activity === 'waiting'}
   />
-  {#if variant !== 'preview'}
+  <!-- Full screen, the account picker sits with the model under the composer. -->
+  {#if variant === 'window'}
     <span class="account">
       <AccountPicker
         account={agent.account}
         {accounts}
+        {planUsage}
+        onOpen={onNeedQuota}
         {warnReread}
         compact={width < NARROW}
         onChange={(account: string | null) => {

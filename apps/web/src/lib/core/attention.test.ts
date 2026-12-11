@@ -1,6 +1,6 @@
 import type { WorkspaceId } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
-import { needsYou, workspaceActivity, type ChatAttention } from './attention.ts';
+import { needsYou, recentChats, workspaceActivity, type ChatAttention } from './attention.ts';
 
 const A = 'aaaaaaaa-0000-4000-8000-000000000000' as WorkspaceId;
 const B = 'bbbbbbbb-0000-4000-8000-000000000000' as WorkspaceId;
@@ -52,5 +52,16 @@ describe('workspaceActivity', () => {
       new Map([[B, 'working']]),
     );
     expect(workspaceActivity([chat('c', { activity: 'unread', closed: true })]).size).toBe(0);
+  });
+});
+
+describe('recentChats', () => {
+  it('lists the open chats of every workspace that needsYou leaves out, newest first', () => {
+    const older = chat('idle-old', { workspaceId: B, activityAt: '2026-12-11T06:00:00.000Z' });
+    expect(recentChats([...chats, older]).map((c) => c.id)).toEqual([
+      'working',
+      'idle',
+      'idle-old',
+    ]);
   });
 });
