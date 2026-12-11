@@ -1,0 +1,67 @@
+import type { Point, Rect, Size } from '@modelboard/shared';
+
+/**
+ * Maps world coordinates to screen coordinates: `screen = world * zoom + (x, y)`.
+ * (x, y) is where the world origin sits on screen, in CSS pixels.
+ */
+export interface Viewport {
+  readonly x: number;
+  readonly y: number;
+  readonly zoom: number;
+}
+
+export const MIN_ZOOM = 0.1;
+export const MAX_ZOOM = 4;
+export const ZOOM_STEP = 1.2;
+export const INITIAL_VIEWPORT: Viewport = { x: 0, y: 0, zoom: 1 };
+
+export const clampZoom = (zoom: number): number => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
+
+export const screenToWorld = (viewport: Viewport, point: Point): Point => ({
+  x: (point.x - viewport.x) / viewport.zoom,
+  y: (point.y - viewport.y) / viewport.zoom,
+});
+
+export const worldToScreen = (viewport: Viewport, point: Point): Point => ({
+  x: point.x * viewport.zoom + viewport.x,
+  y: point.y * viewport.zoom + viewport.y,
+});
+
+export const panBy = (viewport: Viewport, dx: number, dy: number): Viewport => ({
+  ...viewport,
+  x: viewport.x + dx,
+  y: viewport.y + dy,
+});
+
+/** Sets the zoom (clamped) while keeping the world point under `anchor` at `anchor`. */
+export const zoomTo = (viewport: Viewport, anchor: Point, zoom: number): Viewport => {
+  const nextZoom = clampZoom(zoom);
+  const world = screenToWorld(viewport, anchor);
+  return {
+    x: anchor.x - world.x * nextZoom,
+    y: anchor.y - world.y * nextZoom,
+    zoom: nextZoom,
+  };
+};
+
+/** Multiplies the zoom by `factor` (clamped) while keeping the point under `anchor` fixed. */
+export const zoomAt = (viewport: Viewport, anchor: Point, factor: number): Viewport =>
+  zoomTo(viewport, anchor, viewport.zoom * factor);
+
+export const visibleWorldRect = (viewport: Viewport, screen: Size): Rect => {
+  const topLeft = screenToWorld(viewport, { x: 0, y: 0 });
+  return {
+    x: topLeft.x,
+    y: topLeft.y,
+    width: screen.width / viewport.zoom,
+    height: screen.height / viewport.zoom,
+  };
+};
+
+export const centreOf = (rect: Rect): Point => ({
+  x: rect.x + rect.width / 2,
+  y: rect.y + rect.height / 2,
+});
+
+export const isSameViewport = (a: Viewport, b: Viewport): boolean =>
+  a.x === b.x && a.y === b.y && a.zoom === b.zoom;

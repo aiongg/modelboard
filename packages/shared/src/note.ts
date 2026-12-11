@@ -11,9 +11,9 @@ export const NOTE_MIN_SIZE = 40;
 export const NOTE_MAX_SIZE = 4_000;
 export const NOTE_DEFAULTS = { width: 200, height: 200, color: 'yellow', text: '' } as const;
 
-/** World coordinates are unbounded but must be finite. */
-const Coordinate = z.number().finite();
-const Dimension = z.number().finite().min(NOTE_MIN_SIZE).max(NOTE_MAX_SIZE);
+/** World coordinates are unbounded; zod 4 numbers already reject NaN and Infinity. */
+const Coordinate = z.number();
+const Dimension = z.number().min(NOTE_MIN_SIZE).max(NOTE_MAX_SIZE);
 
 export const Note = z.object({
   id: NoteId,
@@ -51,6 +51,6 @@ export type CreateNoteInput = z.infer<typeof CreateNoteInput>;
 export const UpdateNotePatch = NoteFields.partial()
   .strict()
   .refine((patch) => Object.keys(patch).length > 0, {
-    message: 'Patch must change at least one field',
+    error: 'Patch must change at least one field',
   });
 export type UpdateNotePatch = z.infer<typeof UpdateNotePatch>;

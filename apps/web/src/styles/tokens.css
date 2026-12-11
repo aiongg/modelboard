@@ -1,0 +1,125 @@
+/* Design tokens. Components read only these custom properties, never raw values. */
+:root {
+  color-scheme: light dark;
+
+  /* Typography */
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.9375rem;
+  --weight-regular: 400;
+  --weight-medium: 550;
+
+  /* Surfaces and ink */
+  --color-canvas: #f6f5f2;
+  --color-grid-dot: #a9a59c;
+  --color-surface: #ffffff;
+  --color-surface-hover: #f1f0ec;
+  --color-surface-active: #e7e5df;
+  --color-border: rgb(20 20 25 / 0.08);
+  --color-ink: #1f2024;
+  --color-ink-muted: #6b6c72;
+  --color-ink-inverse: #ffffff;
+  --color-accent: #3b6ef5;
+  --color-accent-soft: rgb(59 110 245 / 0.12);
+  --color-focus: #3b6ef5;
+  --color-success: #2f9e62;
+  --color-busy: #3b6ef5;
+  --color-warning: #d98a12;
+  --color-danger: #d4423b;
+  --color-tooltip-bg: #1f2024;
+  --color-tooltip-ink: #f6f5f2;
+
+  /* Sticky-note palette: one entry per NOTE_COLORS value */
+  --note-yellow: #fde68a;
+  --note-pink: #fbcfe8;
+  --note-blue: #bfdbfe;
+  --note-green: #bbf7d0;
+  --note-purple: #ddd6fe;
+  --note-ink: #2a2516;
+  --note-grip: rgb(0 0 0 / 0.06);
+  --note-grip-hover: rgb(0 0 0 / 0.1);
+
+  /* Radii */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+  --radius-note: 4px;
+
+  /* Shadows */
+  --shadow-panel: 0 1px 2px rgb(20 20 25 / 0.06), 0 6px 20px rgb(20 20 25 / 0.08);
+  --shadow-note: 0 1px 1px rgb(20 20 25 / 0.08), 0 4px 12px rgb(20 20 25 / 0.1);
+  --shadow-note-lifted: 0 2px 4px rgb(20 20 25 / 0.1), 0 14px 32px rgb(20 20 25 / 0.16);
+
+  /* Spacing */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+
+  /* Sizes */
+  --control-size: 40px;
+  --control-size-sm: 32px;
+  --icon-size: 20px;
+  --icon-size-sm: 16px;
+  --note-grip-height: 24px;
+
+  /* Layers */
+  --z-canvas: 0;
+  --z-world: 1;
+  --z-overlay: 10;
+  --z-tooltip: 20;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --duration-fast: 120ms;
+  --duration-medium: 200ms;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-canvas: #17181b;
+    --color-grid-dot: #4a4c53;
+    --color-surface: #24262b;
+    --color-surface-hover: #2e3036;
+    --color-surface-active: #383a41;
+    --color-border: rgb(255 255 255 / 0.08);
+    --color-ink: #ececee;
+    --color-ink-muted: #9a9ca4;
+    --color-ink-inverse: #17181b;
+    --color-accent: #7c9cff;
+    --color-accent-soft: rgb(124 156 255 / 0.16);
+    --color-focus: #7c9cff;
+    --color-success: #4cc283;
+    --color-busy: #7c9cff;
+    --color-warning: #f0a94a;
+    --color-danger: #f0716b;
+    --color-tooltip-bg: #ececee;
+    --color-tooltip-ink: #17181b;
+
+    --note-yellow: #e9d27a;
+    --note-pink: #e7b4cf;
+    --note-blue: #a9c4e8;
+    --note-green: #a8dcb9;
+    --note-purple: #c3b9ea;
+
+    --shadow-panel: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.35);
+    --shadow-note: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 16px rgb(0 0 0 / 0.3);
+    --shadow-note-lifted: 0 4px 8px rgb(0 0 0 / 0.35), 0 18px 40px rgb(0 0 0 / 0.45);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-medium: 0ms;
+  }
+}

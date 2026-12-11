@@ -1,0 +1,125 @@
+import { ApiErrorBody } from '@modelboard/shared';
+import type { z } from 'zod';
+import { GatewayError } from '../ports/errors.ts';
+
+export type ApiErrorKind = 'network' | 'timeout' | 'http' | 'invalid_response';
+
+/**
+ * A failed HTTP call. Network failures, timeouts, 408, 429 and 5xx are retryable; other 4xx
+ * responses and responses that don't match the contract are permanent.
+ */
+export class ApiError extends GatewayError {
+  readonly kind: ApiErrorKind;
+  readonly status: number | null;
+  readonly body: ApiErrorBody | null;
+
+  constructor(
+    kind: ApiErrorKind,
+    message: string,
+    details: { status?: number; body?: ApiErrorBody; cause?: unknown } = {},
+  ) {
+    const status = details.status ?? null;
+    const retryable =
+      kind === 'network' ||
+      kind === 'timeout' ||
+      (kind === 'http' && status !== null && (status >= 500 || status === 408 || status === 429));
+    super(message, retryable, { cause: details.cause });
+    this.name = 'ApiError';
+    this.kind = kind;
+    this.status = status;
+    this.body = details.body ?? null;
+  }
+}
+
+export interface HttpClientOptions {
+  /** Prefix for every path; empty means same origin. */
+  readonly baseUrl?: string;
+  readonly timeoutMs?: number;
+  readonly fetch?: typeof fetch;
+}
+
+export interface HttpClient {
+  get<T>(path: string, schema: z.ZodType<T>): Promise<T>;
+  post<T>(path: string, body: unknown, schema: z.ZodType<T>): Promise<T>;
+  patch<T>(path: string, body: unknown, schema: z.ZodType<T>): Promise<T>;
+  delete(path: string): Promise<void>;
+}
+
+const DEFAULT_TIMEOUT_MS = 10_000;
+
+export const createHttpClient = (options: HttpClientOptions = {}): HttpClient => {
+  const baseUrl = options.baseUrl ?? '';
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const doFetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
+
+  async function send(method: string, path: string, body?: unknown): Promise<Response> {
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    const init: RequestInit = { method, headers, signal: AbortSignal.timeout(timeoutMs) };
+    if (body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      init.body = JSON.stringify(body);
+    }
+
+    let response: Response;
+    try {
+      response = await doFetch(`${baseUrl}${path}`, init);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'TimeoutError') {
+        throw new ApiError('timeout', `${method} ${path} timed out after ${timeoutMs} ms`, {
+          cause: error,
+        });
+      }
+      throw new ApiError('network', `${method} ${path} failed: network unavailable`, {
+        cause: error,
+      });
+    }
+
+    if (!response.ok) {
+      const parsed = ApiErrorBody.safeParse(await readJson(response));
+      const message = parsed.success
+        ? parsed.data.error.message
+        : `${method} ${path} failed with HTTP ${response.status}`;
+      throw new ApiError('http', message, {
+        status: response.status,
+        ...(parsed.success ? { body: parsed.data } : {}),
+      });
+    }
+    return response;
+  }
+
+  async function sendAndParse<T>(
+    method: string,
+    path: string,
+    body: unknown,
+    schema: z.ZodType<T>,
+  ): Promise<T> {
+    const response = await send(method, path, body);
+    const parsed = schema.safeParse(await readJson(response));
+    if (!parsed.success) {
+      throw new ApiError('invalid_response', `${method} ${path} returned an unexpected body`, {
+        status: response.status,
+        cause: parsed.error,
+      });
+    }
+    return parsed.data;
+  }
+
+  return {
+    get: (path, schema) => sendAndParse('GET', path, undefined, schema),
+    post: (path, body, schema) => sendAndParse('POST', path, body, schema),
+    patch: (path, body, schema) => sendAndParse('PATCH', path, body, schema),
+    delete: async (path) => {
+      await send('DELETE', path);
+    },
+  };
+};
+
+/** Reads a JSON body, or returns undefined for an empty or non-JSON body. */
+const readJson = async (response: Response): Promise<unknown> => {
+  try {
+    const text = await response.text();
+    return text === '' ? undefined : (JSON.parse(text) as unknown);
+  } catch {
+    return undefined;
+  }
+};
