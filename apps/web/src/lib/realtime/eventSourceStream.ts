@@ -162,7 +162,7 @@ export const createChatActivityStream =
             machine,
             snapshot.chats.flatMap((c) => [c.id, c.workspaceId]),
           );
-          onSnapshot(snapshot.chats);
+          onSnapshot(snapshot.chats, snapshot.workspaces);
         },
       },
       options,

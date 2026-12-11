@@ -226,8 +226,9 @@
   // Every workspace's chat activity, for the navigation; each (re)connect sends all of it.
   $effect(() => {
     if (!signedIn) return;
-    const feed = connectChatActivity((chats) => {
+    const feed = connectChatActivity((chats, workspaces) => {
       chatActivityStore.replace(chats);
+      workspacesStore.applyListed(null, workspaces);
     });
     return () => {
       feed.close();
@@ -279,8 +280,9 @@
       .split(' ')
       .filter((id) => id !== '')
       .map((id) =>
-        connectChatActivity((chats) => {
+        connectChatActivity((chats, workspaces) => {
           chatActivityStore.replace(chats, id);
+          workspacesStore.applyListed(id, workspaces);
         }, id),
       );
     return () => {
