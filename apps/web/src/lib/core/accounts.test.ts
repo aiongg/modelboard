@@ -1,75 +1,26 @@
-import type { ManagedAccount } from '@modelboard/shared';
+import type { Account } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
-import { accountGroups, labelFor, type InstanceAccounts } from './accounts.ts';
+import { accountChoices } from './accounts.ts';
 
-const account = (name: string, extra: Partial<ManagedAccount> = {}): ManagedAccount => ({
+const account = (name: string, active: boolean): Account => ({
   name,
-  email: null,
-  plan: null,
+  label: name,
+  identity: null,
   signedIn: true,
-  active: false,
-  login: null,
-  ...extra,
+  active,
 });
 
-const answered = (accounts: ManagedAccount[]): InstanceAccounts => ({
-  accounts,
-  loading: false,
-  error: null,
-});
-
-describe('accountGroups', () => {
-  const instances = [
-    { machine: null, name: 'This computer', online: true },
-    { machine: 'laptop', name: 'Laptop', online: false },
-    { machine: 'desk', name: 'Desk', online: true },
-  ];
-
-  it('gives every instance its own group from its own answer, in order', () => {
-    const answers = new Map<string | null, InstanceAccounts>([
-      [null, answered([account('a', { active: true }), account('b')])],
-      // Offline, with the rows it gave before.
-      ['laptop', { ...answered([account('a', { signedIn: false })]), error: 'offline' }],
+describe('accountChoices', () => {
+  it('shows the usage of each account once, not again under "Active account"', () => {
+    const choices = accountChoices([account('work', true), account('home', false)]);
+    expect(choices.map((c) => [c.value, c.showUsage])).toEqual([
+      [null, false],
+      ['work', true],
+      ['home', true],
     ]);
-    const groups = accountGroups({
-      instances,
-      answers,
-      settings: (machine) =>
-        machine === null
-          ? { defaultAccount: null, accountLabels: { b: 'Work' } }
-          : { defaultAccount: 'a', accountLabels: {} },
-    });
-
-    expect(groups.map((g) => g.machineName)).toEqual(['This computer', 'Laptop', 'Desk']);
-    const [here, laptop, desk] = groups;
-    expect(here?.rows?.map((r) => [r.title, r.isDefault])).toEqual([
-      ['a', true],
-      ['Work', false],
-    ]);
-    expect(here?.followsActive).toBe(true);
-    expect(laptop?.rows?.map((r) => [r.name, r.signedIn, r.isDefault])).toEqual([
-      ['a', false, true],
-    ]);
-    expect(laptop?.error).toBe('offline');
-    // Not answered yet: no rows rather than an empty list.
-    expect(desk?.rows).toBeNull();
   });
 
-  it('notes a default account that the instance does not list', () => {
-    const [group] = accountGroups({
-      instances: [{ machine: null, name: 'Here', online: true }],
-      answers: new Map([[null, answered([account('a', { active: true })])]]),
-      settings: () => ({ defaultAccount: 'gone', accountLabels: {} }),
-    });
-    expect(group?.missingDefault).toBe('gone');
-    expect(group?.rows?.some((r) => r.isDefault)).toBe(false);
-  });
-});
-
-describe('labelFor', () => {
-  it('drops a blank label or one equal to the name', () => {
-    expect(labelFor('a', '  ')).toBeNull();
-    expect(labelFor('a', 'a')).toBeNull();
-    expect(labelFor('a', ' Work ')).toBe('Work');
+  it('shows the usage under "Active account" when no listed account is active', () => {
+    expect(accountChoices([account('home', false)])[0]?.showUsage).toBe(true);
   });
 });

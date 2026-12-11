@@ -24,13 +24,12 @@
       </span>
       <span class="percent">{formatQuotaPercent(w.percent)}</span>
       <span class="reset">{w.reset}</span>
-      {#if !compact && w.burn}<span class="line">{w.burn}</span>{/if}
-      {#if w.runOut}<span class="line run-out">{w.runOut}</span>{/if}
+      {#if !compact && w.runOut}<span class="line run-out">{w.runOut}</span>{/if}
     </span>
   {/each}
-  {#if !compact || view.stale}
+  {#if view.stale || (!compact && usage.from)}
     <span class="age" class:stale={view.stale}>
-      Plan usage {view.age}{usage.from ? ` on ${usage.from}` : ''}
+      {view.age}{usage.from ? ` on ${usage.from}` : ''}
     </span>
   {/if}
 </span>

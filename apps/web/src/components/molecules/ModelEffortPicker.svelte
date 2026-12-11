@@ -5,6 +5,7 @@
   import type { Effort, ModelOption } from '@modelboard/shared';
   import { tick, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
+  import { shortModelLabel } from '../../lib/core/modelLabel.ts';
   import ChipButton from '../atoms/ChipButton.svelte';
   import Icon from '../atoms/Icon.svelte';
   import Popover from '../atoms/Popover.svelte';
@@ -13,12 +14,10 @@
     model: string;
     effort: Effort;
     models: readonly ModelOption[];
-    /** The chat has turns, so a change rereads all of it. */
-    warnReread: boolean;
     onChange: (patch: { model?: string; effort?: Effort }) => void;
   }
 
-  let { model, effort, models, warnReread, onChange }: Props = $props();
+  let { model, effort, models, onChange }: Props = $props();
 
   /** Model ids listed in the menu itself, in this order; the rest are under Other. */
   const MAIN_MODELS = ['opus', 'fable', 'sonnet', 'haiku'];
@@ -163,13 +162,14 @@
     <ChipButton
       pressed={open}
       aria-haspopup="dialog"
-      title="Model and effort"
+      title="Model and effort: {displayName} · {effort}"
+      aria-label="Model and effort: {displayName} · {effort}"
       onclick={() => {
         open = !open;
         flyout = null;
       }}
     >
-      <span class="text">{displayName} · {effort}</span>
+      <span class="text">{shortModelLabel(displayName, effort)}</span>
       <Icon icon={ChevronDown} size={12} />
     </ChipButton>
   </span>
@@ -191,9 +191,6 @@
       {#if otherModels.length > 0}
         <hr class="separator" />
         {@render flyoutRow('other', 'Other', otherCurrent?.displayName, otherList)}
-      {/if}
-      {#if warnReread}
-        <p class="warning">Switching rereads the whole chat and rebuilds the prompt cache.</p>
       {/if}
     </div>
   </Popover>
@@ -299,13 +296,6 @@
     gap: var(--space-1);
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
-  }
-
-  .warning {
-    margin: var(--space-1) var(--space-2) 0;
-    color: var(--color-warning);
-    font-size: var(--text-xs);
-    line-height: 1.4;
   }
 
   @media (max-width: 600px) {
