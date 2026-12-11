@@ -55,6 +55,8 @@ export interface AgentsTable {
   handoff_after_activity_at: string | null;
   /** See migration 0007. */
   handoff_manual_turn_started_at: string | null;
+  /** See migration 0008. */
+  pending_pickup: string | null;
   created_at: string;
   updated_at: string;
 }

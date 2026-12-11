@@ -41,7 +41,10 @@ export type SaveOp =
       readonly input: OpenAgentWindowInput;
     }
   | {
-      /** Creates the agent and its window and sends its first message, which it carries. */
+      /**
+       * Creates the agent and its window, waiting on the pickup. An earlier release saved ops
+       * that also send a first message (`input.messageId`), shown with `pickedUpFrom`.
+       */
       readonly kind: 'pickUpAgent';
       readonly itemId: ItemId;
       readonly workspaceId: WorkspaceId;
@@ -49,7 +52,7 @@ export type SaveOp =
       readonly input: PickUpAgentInput;
       /** The new agent as shown until the server has it, also after a reload. */
       readonly agent: Agent;
-      readonly pickedUpFrom: PickedUpFrom;
+      readonly pickedUpFrom?: PickedUpFrom;
     }
   | { readonly kind: 'updateItem'; readonly itemId: ItemId; readonly patch: UpdateBoardItemPatch }
   | { readonly kind: 'deleteItem'; readonly itemId: ItemId };
@@ -197,7 +200,8 @@ export class SaveQueue {
     const lane = this.#lane(key);
 
     if (op.kind === 'deleteItem') {
-      // A pickup carries a typed message: it still goes, and the chat ends up closed.
+      // A pickup still goes, and the chat ends up closed: the text moved into its composer, or
+      // the message an earlier release's op carries, stays with it.
       const pickups = lane.pending.filter((p) => p.kind === 'pickUpAgent');
       const neverSent =
         pickups.length === 0 && !lane.sent && lane.pending.some((p) => CREATES.has(p.kind));

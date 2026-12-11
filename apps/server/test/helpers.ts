@@ -25,6 +25,7 @@ import { pino } from 'pino';
 import { AuthFile } from '../src/auth/auth-file.ts';
 import { MachineTokenFile } from '../src/auth/machine-token.ts';
 import { MachinesFile } from '../src/machines/machines-file.ts';
+import type { AgentHostClient } from '../src/agent-host/client.ts';
 import { UnavailableAgentHostClient } from '../src/agent-host/unavailable-client.ts';
 import { createApp } from '../src/http/app.ts';
 import { ChatActivityFeed } from '../src/http/chat-activity-feed.ts';
@@ -51,6 +52,7 @@ export interface TestApp {
 export const buildTestApp = async (
   authMode: 'disabled' | 'password' = 'disabled',
   staticDir?: string,
+  host: AgentHostClient = new UnavailableAgentHostClient(FALLBACK_MODELS),
 ): Promise<TestApp> => {
   const home = mkdtempSync(join(tmpdir(), 'modelboard-api-'));
   const authFile = join(home, '.config', 'modelboard', 'auth.json');
@@ -81,7 +83,7 @@ export const buildTestApp = async (
     useCases,
     hub,
     chatActivity: new ChatActivityFeed(hub, useCases.agents.listChatActivity, logger, 10),
-    host: new UnavailableAgentHostClient(FALLBACK_MODELS),
+    host,
     meta: { homeDir: fs.homeDir, version: 'test' },
     auth: {
       mode: authMode,

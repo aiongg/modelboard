@@ -406,26 +406,38 @@ const EMPTY_MESSAGE = { error: 'A message needs text or an attachment' };
 /**
  * POST /api/agents/:id/messages → 202. `handoff`: the user asks for a handoff turn now; the api
  * sends the handoff instruction in place of the text and attachments, which may be empty.
+ * While the agent waits on a pickup (`Agent.pendingPickup`), the message carries the old chat's
+ * context; `continuePickup` lets it be empty. An empty one to an agent that no longer waits is a
+ * repeat and sends nothing.
  */
-export const SendMessageInput = MessageFields.extend({ handoff: z.boolean().optional() }).refine(
-  (input) => input.handoff === true || messageHasContent(input),
+export const SendMessageInput = MessageFields.extend({
+  handoff: z.boolean().optional(),
+  continuePickup: z.boolean().optional(),
+}).refine(
+  (input) => input.handoff === true || input.continuePickup === true || messageHasContent(input),
   EMPTY_MESSAGE,
 );
 export type SendMessageInput = z.infer<typeof SendMessageInput>;
 
 /**
  * POST /api/agents/:id/pickup → 201, or 200 when this pickup was already made: opens a new
- * agent (same model, effort and account) in a window beside the old one, and sends it the
- * message with a digest of the old chat. Idempotent on agentId and messageId. The message may
- * be empty.
+ * agent (same model, effort and account) in a window beside the old one, waiting on the pickup
+ * until its first message. Idempotent on agentId.
+ *
+ * A message (`messageId`, `text`, `attachments`) comes only from clients of an earlier release,
+ * saved before a reload: the pickup sends it at once with the old chat's context, as it did
+ * when the user made it, and a repeat sends it again (the host stores each message id once).
  */
-export const PickUpAgentInput = MessageFields.extend({
+export const PickUpAgentInput = z.object({
   agentId: AgentId,
   itemId: ItemId,
   x: z.number(),
   y: z.number(),
   width: z.number().positive().optional(),
   height: z.number().positive().optional(),
+  messageId: MessageId.optional(),
+  text: z.string().max(MESSAGE_TEXT_MAX).optional(),
+  attachments: z.array(MessageAttachment).max(MESSAGE_ATTACHMENTS_MAX).optional(),
 });
 export type PickUpAgentInput = z.infer<typeof PickUpAgentInput>;
 
