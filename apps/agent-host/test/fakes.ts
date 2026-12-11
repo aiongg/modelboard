@@ -2,17 +2,18 @@ import { FALLBACK_MODELS } from '@modelboard/shared';
 import type { EntryId } from '@modelboard/shared';
 import type {
   AgentRuntime,
-  Prompt,
   RuntimeOutput,
   RuntimeSession,
   SessionHooks,
   SessionSpec,
   TurnResultContent,
+  UserPrompt,
 } from '../src/runtime/agent-runtime.ts';
+import { promptText } from '../src/sessions/attachments.ts';
 
 /** Fake Agent SDK sessions: tests drive their output by hand. */
 export class FakeSession implements RuntimeSession {
-  readonly sent: Prompt[] = [];
+  readonly prompts: UserPrompt[] = [];
   closed = false;
   interrupted = 0;
   models: string[] = [];
@@ -24,8 +25,12 @@ export class FakeSession implements RuntimeSession {
     readonly hooks: SessionHooks,
   ) {}
 
-  send(prompt: Prompt): void {
-    this.sent.push(prompt);
+  send(prompt: UserPrompt): void {
+    this.prompts.push(prompt);
+  }
+  /** Each prompt's text, its messages joined. */
+  get sent(): string[] {
+    return this.prompts.map((p) => p.messages.map(promptText).join('\n\n'));
   }
   emit(...outputs: RuntimeOutput[]): void {
     for (const o of outputs) this.hooks.onOutput(o);

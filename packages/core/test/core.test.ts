@@ -11,8 +11,11 @@ import {
 } from '@modelboard/shared';
 import type {
   Account,
+  AgentEntry,
+  AgentEntryDraft,
+  AgentEntryKind,
+  AgentId,
   EntryId,
-  PermissionRequestId,
   PickupSnapshot,
   Timestamp,
   WorkspaceEvent,
@@ -38,6 +41,7 @@ import {
   StaleVersionError,
   systemClock,
 } from '../src/index.ts';
+import type { TranscriptReader } from '../src/index.ts';
 
 const ACCOUNTS: Account[] = [
   { name: 'a', label: 'a', identity: null, active: false },
@@ -49,11 +53,30 @@ let outside: string;
 let db: ReturnType<typeof createDatabase>;
 let events: { workspaceId: string; event: WorkspaceEvent }[];
 
+/** Stores a legacy chat row (the pickup tests read rows as their transcript). */
+const seedLegacyRow = async (entry: AgentEntryDraft): Promise<void> => {
+  const { id, agentId, kind, createdAt, ...fields } = entry;
+  await sql`insert into agent_entries (id, agent_id, seq, kind, data, created_at)
+    values (${id}, ${agentId},
+      (select coalesce(max(seq), 0) + 1 from agent_entries where agent_id = ${agentId}),
+      ${kind}, ${JSON.stringify(fields)}, ${createdAt})`.execute(db);
+};
+
 const setup = async () => {
   await runMigrations(db);
   const fs = new NodeFileSystem(home);
+  const repos = createRepositories(db);
+  /** Reads the stored rows as the transcript. */
+  const stored = async (agentId: AgentId, kinds?: readonly AgentEntryKind[]) =>
+    (await repos.legacyEntries.listByAgent(agentId)).filter(
+      (e) => kinds === undefined || kinds.includes(e.kind),
+    );
+  const transcripts: TranscriptReader = {
+    listFirst: async (agentId, limit, kinds) => (await stored(agentId, kinds)).slice(0, limit),
+    listRecent: async (agentId, limit, kinds) => (await stored(agentId, kinds)).slice(-limit),
+  };
   const deps = {
-    repos: createRepositories(db),
+    repos,
     tx: new KyselyTransactionRunner(db),
     clock: systemClock,
     events: {
@@ -66,6 +89,7 @@ const setup = async () => {
     chatSearch: NO_CHAT_SEARCH,
     textSearch: NO_TEXT_SEARCH,
     github: NO_GITHUB,
+    transcripts,
     git: NO_GIT,
   };
   return { deps, useCases: makeUseCases(deps) };
@@ -368,7 +392,7 @@ describe('use cases', () => {
     ]);
   });
 
-  it('upserts transcript entries by id with a per-agent seq', async () => {
+  it('lists agents by status', async () => {
     const { deps, useCases } = await setup();
     const { workspace } = await useCases.workspaces.openWorkspace({
       id: newWorkspaceId(),
@@ -380,46 +404,7 @@ describe('use cases', () => {
       x: 0,
       y: 0,
     });
-    const base = { agentId: agent.id, createdAt: new Date().toISOString() as Timestamp };
-    const entries = deps.repos.entries;
-    await entries.upsert({
-      ...base,
-      id: 'e1' as EntryId,
-      kind: 'user_message',
-      text: 'hi',
-      source: 'user',
-      attachments: [],
-      pickup: null,
-      handoff: false,
-    });
-    await entries.upsert({ ...base, id: 'e2' as EntryId, kind: 'assistant_text', text: 'Hel' });
-    const updated = await entries.upsert({
-      ...base,
-      id: 'e2' as EntryId,
-      kind: 'assistant_text',
-      text: 'Hello',
-    });
-    expect(updated).toMatchObject({ seq: 2, text: 'Hello' });
-    const after = await useCases.agents.listEntries(agent.id, 1);
-    expect(after.map((e) => [e.seq, e.kind])).toEqual([[2, 'assistant_text']]);
-    await expect(useCases.agents.listEntries(newAgentId(), 0)).rejects.toThrow('not found');
-
-    const permission = {
-      ...base,
-      kind: 'permission_request' as const,
-      requestId: 'r1' as PermissionRequestId,
-      toolName: 'Bash',
-      input: { command: 'ls' },
-      title: null,
-      reason: null,
-    };
-    await entries.upsert({ ...permission, id: 'p1' as EntryId, decision: 'pending' });
-    await entries.upsert({ ...permission, id: 'p2' as EntryId, decision: 'allowed' });
-    const pending = await entries.listPendingPermissions(agent.id);
-    expect(pending.map((e) => e.id)).toEqual(['p1']);
-    expect(await entries.findById('p2' as EntryId)).toMatchObject({ decision: 'allowed' });
-    expect(await entries.findById('nope' as EntryId)).toBeUndefined();
-
+    const base = { createdAt: new Date().toISOString() as Timestamp };
     await deps.repos.agents.updateRuntime(
       agent.id,
       { ...agent, status: 'running' },
@@ -429,6 +414,42 @@ describe('use cases', () => {
       agent.id,
     ]);
     expect(await deps.repos.agents.listByStatus(['error'])).toEqual([]);
+  });
+
+  it('reads an agent window through the transcript reader', async () => {
+    const { deps, useCases } = await setup();
+    const { workspace } = await useCases.workspaces.openWorkspace({
+      id: newWorkspaceId(),
+      path: '~',
+    });
+    const { agent, item } = await useCases.agents.createAgent(workspace.id, {
+      agentId: newAgentId(),
+      itemId: newItemId(),
+      x: 0,
+      y: 0,
+    });
+    const base = { agentId: agent.id, createdAt: new Date().toISOString() as Timestamp };
+    const entries: AgentEntry[] = [
+      { ...base, id: 'f1' as EntryId, seq: 1, kind: 'assistant_text', text: 'First reply' },
+      { ...base, id: 'f2' as EntryId, seq: 2, kind: 'assistant_text', text: 'Last reply' },
+    ];
+    const asked: unknown[][] = [];
+    const transcripts: TranscriptReader = {
+      listFirst: () => Promise.resolve([]),
+      listRecent: (id, limit, kinds) => {
+        asked.push([id, limit, kinds]);
+        return Promise.resolve(
+          entries.filter((e) => kinds?.includes(e.kind) ?? true).slice(-limit),
+        );
+      },
+    };
+    const board = makeBoardOperations({ ...deps, transcripts });
+    const read = await board.read(agent.id, item.id, 'transcript');
+    expect(read.content).toMatchObject({
+      lastReply: 'Last reply',
+      transcript: [{ kind: 'assistant_text', text: 'First reply' }, { text: 'Last reply' }],
+    });
+    expect(asked[0]).toEqual([agent.id, 1, ['assistant_text']]);
   });
 
   it('confines folders to home, also through symlinks', async () => {
@@ -447,7 +468,7 @@ describe('use cases', () => {
   });
 
   it('picks up a long chat in a new window with a bounded digest, once per id', async () => {
-    const { deps, useCases } = await setup();
+    const { useCases } = await setup();
     const { workspace } = await useCases.workspaces.openWorkspace({
       id: newWorkspaceId(),
       path: '~',
@@ -473,7 +494,7 @@ describe('use cases', () => {
       isError = false,
     ) => {
       const base = { agentId, createdAt: new Date().toISOString() as Timestamp };
-      const entries = deps.repos.entries;
+      const entries = { upsert: seedLegacyRow };
       await entries.upsert({
         ...base,
         id: id(),

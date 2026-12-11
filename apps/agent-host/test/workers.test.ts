@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -9,6 +10,7 @@ import {
   NO_CHAT_SEARCH,
   NO_TEXT_SEARCH,
   NO_GITHUB,
+  NO_TRANSCRIPTS,
   NO_GIT,
   NodeFileSystem,
   runMigrations,
@@ -23,12 +25,15 @@ import {
   newMessageId,
   newWorkspaceId,
   toTimestamp,
+  WorkerLiveResponse,
+  workerPaths,
 } from '@modelboard/shared';
 import type { AgentId, EntryId, HostEvent } from '@modelboard/shared';
 import { pino } from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HostEventBus } from '../src/link/event-bus.ts';
 import { AgentRecords } from '../src/sessions/agent-records.ts';
+import { AgentSessionFiles } from '../src/sessions/session-files.ts';
 import { InProcessWorkerLauncher } from '../src/supervisor/launcher.ts';
 import { HandoffScheduler } from '../src/supervisor/handoff-scheduler.ts';
 import { SlotScheduler } from '../src/supervisor/slot-scheduler.ts';
@@ -51,6 +56,22 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+const getJson = (socketPath: string, path: string): Promise<unknown> =>
+  new Promise((resolve, reject) => {
+    const req = request({ socketPath, path, method: 'GET' }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk: string) => {
+        body += chunk;
+      });
+      res.on('end', () => {
+        resolve(JSON.parse(body));
+      });
+    });
+    req.on('error', reject);
+    req.end();
+  });
+
 const accounts = {
   list: () => Promise.resolve([]),
   configDir: () => Promise.resolve(join(dir, '.claude')),
@@ -67,6 +88,7 @@ const setup = async () => {
       socketPath,
       release: dir,
       repos,
+      tx: new KyselyTransactionRunner(db),
       fs: new NodeFileSystem(dir),
       github: NO_GITHUB,
       git: NO_GIT,
@@ -90,11 +112,12 @@ const setup = async () => {
       chatSearch: NO_CHAT_SEARCH,
       textSearch: NO_TEXT_SEARCH,
       github: NO_GITHUB,
+      transcripts: NO_TRANSCRIPTS,
       git: NO_GIT,
     });
 
   /** One agent host process: its own event bus, scheduler and supervisor. */
-  const startHost = async () => {
+  const startHost = async (beforeStart?: (agentId: AgentId) => Promise<void>) => {
     const bus = new HostEventBus();
     const events: HostEvent[] = [];
     bus.subscribe((e) => events.push(e));
@@ -102,7 +125,17 @@ const setup = async () => {
       launcher,
       socketsDir,
       repos,
-      records: new AgentRecords(repos, bus, systemClock),
+      records: new AgentRecords(
+        repos,
+        bus,
+        systemClock,
+        new AgentSessionFiles(
+          repos,
+          systemClock,
+          () => Promise.resolve([join(dir, '.claude')]),
+          logger,
+        ),
+      ),
       bus,
       spawnAgents: useCasesFor(bus).spawnAgents,
       board: useCasesFor(bus).board,
@@ -113,6 +146,7 @@ const setup = async () => {
         logger,
       }),
       logger,
+      ...(beforeStart && { beforeStart }),
     });
     const started = await supervisor.start();
     return { supervisor, events, started };
@@ -179,9 +213,39 @@ describe('agent workers', () => {
         ({ event }) => event.type === 'agent.entry' && event.entry.kind === 'turn_result',
       ),
     ).toBe(false);
+    // The worker serves what it published, for reads before the session file has it.
+    const live = WorkerLiveResponse.parse(
+      await getJson(join(dir, 'agents', `${t.agent.id}.sock`), workerPaths.live()),
+    );
+    expect(live.entries.map((e) => e.kind)).toEqual([
+      'user_message',
+      'assistant_text',
+      'turn_result',
+    ]);
     expect(t.launcher.workers.size).toBe(1);
 
     second.supervisor.close();
+    await t.launcher.shutdown('test over');
+  });
+});
+
+describe('worker start', () => {
+  it('runs the before-start step for the agent ahead of launching its worker', async () => {
+    const t = await setup();
+    const seen: [AgentId, number][] = [];
+    const host = await t.startHost((agentId) => {
+      seen.push([agentId, t.launcher.workers.size]);
+      return Promise.resolve();
+    });
+    await host.supervisor.sendMessage(t.agent.id, {
+      messageId: newMessageId(),
+      text: 'hello',
+      source: 'user',
+      attachments: [],
+    });
+    expect(seen).toEqual([[t.agent.id, 0]]);
+    expect(t.launcher.workers.size).toBe(1);
+    host.supervisor.close();
     await t.launcher.shutdown('test over');
   });
 });
@@ -247,8 +311,9 @@ describe('HandoffScheduler', () => {
     expect(t.runtime.sessions[0]?.sent[1]).toBe(DEFAULT_HANDOFF_INSTRUCTION);
     expect(handoffWritten(handedOff)).toBe(true);
     expect(handedOff.handoff?.afterActivityAt).toBe(worked.lastActivityAt);
-    const entries = await t.repos.entries.listAfter(t.agent.id, 0, 50, ['user_message']);
-    expect(entries.map((e) => e.kind === 'user_message' && e.handoff)).toEqual([false, true]);
+    const marks = await t.repos.marks.listByAgent(t.agent.id);
+    const messages = marks.filter((m) => m.kind === 'user_message');
+    expect(messages.map((m) => m.data['handoff'])).toEqual([false, true]);
 
     // The handoff turn itself does not re-arm it.
     now = minutes(handedOff.lastActivityAt, 51);

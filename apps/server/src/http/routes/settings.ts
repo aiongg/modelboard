@@ -3,6 +3,7 @@ import type {
   ListAccountsResponse,
   ListModelsResponse,
   SettingsResponse,
+  TranscriptRetentionResponse,
 } from '@modelboard/shared';
 import { UpdateSettingsPatch } from '@modelboard/shared';
 import { Router } from 'express';
@@ -31,6 +32,11 @@ export const settingsRouter = (settings: SettingsUseCases, host: AgentHostClient
 
   router.get('/models', async (_req, res) => {
     const response: ListModelsResponse = { models: await host.listModels() };
+    res.json(response);
+  });
+
+  router.get('/transcript-retention', async (_req, res) => {
+    const response: TranscriptRetentionResponse = await host.transcriptRetention();
     res.json(response);
   });
 

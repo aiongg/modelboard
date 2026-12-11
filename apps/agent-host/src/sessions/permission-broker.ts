@@ -3,6 +3,7 @@ import type { AgentId, EntryId, PermissionRequestId } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { PermissionAnswer, PermissionAsk } from '../runtime/agent-runtime.ts';
 import type { AgentRecords } from './agent-records.ts';
+import type { MarkAnchor } from './session-files.ts';
 
 interface PermissionEntry {
   id: EntryId;
@@ -25,7 +26,7 @@ const DENIED_BY_USER = 'The user denied this action.';
 
 /**
  * Holds tool calls that auto mode escalated until the owner decides. Each request is stored as
- * a `permission_request` entry and puts the agent in `awaiting_permission`.
+ * a `permission_request` mark and puts the agent in `awaiting_permission`.
  */
 export class PermissionBroker {
   readonly #records: AgentRecords;
@@ -37,7 +38,12 @@ export class PermissionBroker {
     this.#logger = logger;
   }
 
-  async request(agentId: AgentId, ask: PermissionAsk): Promise<PermissionAnswer> {
+  /** `anchor`: where the request shows; by default after the agent's last entry. */
+  async request(
+    agentId: AgentId,
+    ask: PermissionAsk,
+    anchor?: Partial<MarkAnchor>,
+  ): Promise<PermissionAnswer> {
     const requestId = randomUUID() as PermissionRequestId;
     const entry: PermissionEntry = {
       id: requestId as string as EntryId,
@@ -56,7 +62,7 @@ export class PermissionBroker {
       this.#settle(requestId, { behavior: 'deny', message: 'The turn was interrupted.' });
     };
     ask.signal.addEventListener('abort', abort, { once: true });
-    await this.#records.appendEntry(agentId, entry);
+    await this.#records.writeMark(agentId, entry, anchor);
     await this.#records.setStatus(agentId, 'awaiting_permission');
     if (ask.signal.aborted) abort();
     return answer.finally(() => {
@@ -100,7 +106,7 @@ export class PermissionBroker {
     const fail = (err: unknown): void => {
       this.#logger.error({ err, agentId: p.agentId, requestId }, 'recording a decision failed');
     };
-    this.#records.appendEntry(p.agentId, { ...p.entry, decision }).catch(fail);
+    this.#records.updateMark(p.agentId, { ...p.entry, decision }).catch(fail);
     if (!this.hasPending(p.agentId)) {
       this.#records
         .updateRuntime(p.agentId, (agent) =>

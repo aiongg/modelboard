@@ -1,6 +1,7 @@
 import { MESSAGE_ATTACHMENTS_MAX, newAgentId, newItemId } from '@modelboard/shared';
 import type { MessageAttachment, Timestamp } from '@modelboard/shared';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import { GatewayError } from '../ports/errors.ts';
 import type { AgentGateway } from '../ports/agentGateway.ts';
 import type { KeyedStorage } from '../ports/keyedStorage.ts';
 import { AgentsStore, type StoredMessage } from './agentsStore.svelte.ts';
@@ -34,6 +35,46 @@ it('keeps drafts and unsent messages across a reload, and sends with the same id
 
   expect(sendMessage.mock.calls[1]).toEqual(sendMessage.mock.calls[0]);
   expect(storage.outbox.loadAll()).toEqual([]);
+});
+
+afterEach(() => vi.useRealTimers());
+
+it('retries loading the transcript while the host is unavailable', async () => {
+  vi.useFakeTimers();
+  const agentId = newAgentId();
+  const listEntries = vi
+    .fn<AgentGateway['listEntries']>()
+    .mockRejectedValueOnce(new GatewayError('down', true, { code: 'host_unavailable' }))
+    .mockResolvedValue([]);
+  const store = new AgentsStore({ listEntries } as unknown as AgentGateway, {
+    drafts: memory<string>(),
+    draftAttachments: memory<readonly MessageAttachment[]>(),
+    outbox: memory<StoredMessage>(),
+    seen: memory<Timestamp>(),
+  });
+  const load = store.ensureEntries(agentId);
+  await vi.advanceTimersByTimeAsync(30_000);
+  await load;
+  expect(listEntries).toHaveBeenCalledTimes(2);
+  expect(store.loaded.has(agentId)).toBe(true);
+  expect(store.errors.has(agentId)).toBe(false);
+});
+
+it('shows other load errors without retrying', async () => {
+  const agentId = newAgentId();
+  const listEntries = vi
+    .fn<AgentGateway['listEntries']>()
+    .mockRejectedValue(new GatewayError('boom', true));
+  const store = new AgentsStore({ listEntries } as unknown as AgentGateway, {
+    drafts: memory<string>(),
+    draftAttachments: memory<readonly MessageAttachment[]>(),
+    outbox: memory<StoredMessage>(),
+    seen: memory<Timestamp>(),
+  });
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  await store.ensureEntries(agentId);
+  expect(listEntries).toHaveBeenCalledTimes(1);
+  expect(store.errors.has(agentId)).toBe(true);
 });
 
 it('keeps attached items in the draft across a reload and sends them with the message', async () => {

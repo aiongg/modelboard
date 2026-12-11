@@ -9,6 +9,7 @@ import type {
   Timestamp,
   ToolResult,
 } from '@modelboard/shared';
+import { isProvisionalSeq } from '@modelboard/shared';
 import { boardWrite, type WrittenItem } from './boardWrites.ts';
 import { summariseTools } from './toolSummary.ts';
 
@@ -355,4 +356,29 @@ export const mergeEntries = (
   const byId = new Map(list.map((e) => [e.id, e]));
   for (const entry of incoming) byId.set(entry.id, entry);
   return [...byId.values()].sort((a, b) => a.seq - b.seq);
+};
+
+/**
+ * The `after` cursor for a resync: the seq of the last final entry before the first entry that
+ * may still change (open) or has a provisional seq, so no final entry that changed or was added
+ * meanwhile lies above it; 0 when no final entry precedes it, the last seq when none is open or
+ * provisional. Provisional seqs are above every final seq, so they are never the cursor.
+ */
+export const resyncCursor = (list: readonly AgentEntry[]): number => {
+  let cursor = 0;
+  for (const e of list) {
+    if (isProvisionalSeq(e.seq)) return cursor;
+    if (isOpenEntry(e)) return Math.min(cursor, e.seq - 1);
+    cursor = e.seq;
+  }
+  return cursor;
+};
+
+/** `list` with the listed entries moved to their final seq, in `seq` order; unknown ids are ignored. */
+export const rekeyEntries = (
+  list: readonly AgentEntry[],
+  seqs: readonly { id: string; seq: number }[],
+): AgentEntry[] => {
+  const byId = new Map(seqs.map((s) => [s.id, s.seq]));
+  return list.map((e) => ({ ...e, seq: byId.get(e.id) ?? e.seq })).sort((a, b) => a.seq - b.seq);
 };

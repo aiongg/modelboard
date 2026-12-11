@@ -1,0 +1,65 @@
+import type { AgentId, Timestamp } from '@modelboard/shared';
+import type { Kysely, Selectable } from 'kysely';
+import { sql } from 'kysely';
+import type { AgentSession, AgentSessionRepository } from '../../domain/ports.ts';
+import type { AgentSessionsTable, Database } from '../db/schema.ts';
+
+const toSession = (row: Selectable<AgentSessionsTable>): AgentSession => ({
+  agentId: row.agent_id as AgentId,
+  ordinal: row.ordinal,
+  claudeSessionId: row.claude_session_id,
+  configDir: row.config_dir,
+  createdAt: row.created_at as Timestamp,
+});
+
+export class KyselyAgentSessionRepository implements AgentSessionRepository {
+  constructor(private readonly db: Kysely<Database>) {}
+
+  async upsert(
+    agentId: AgentId,
+    claudeSessionId: string,
+    createdAt: Timestamp,
+    configDir: string | null = null,
+  ): Promise<AgentSession> {
+    await this.db
+      .insertInto('agent_sessions')
+      .values((eb) => ({
+        agent_id: agentId,
+        ordinal: eb
+          .selectFrom('agent_sessions')
+          .select(sql<number>`coalesce(max(ordinal), 0) + 1`.as('next'))
+          .where('agent_id', '=', agentId),
+        claude_session_id: claudeSessionId,
+        config_dir: configDir,
+        created_at: createdAt,
+      }))
+      .onConflict((oc) => oc.columns(['agent_id', 'claude_session_id']).doNothing())
+      .execute();
+    const row = await this.db
+      .selectFrom('agent_sessions')
+      .selectAll()
+      .where('agent_id', '=', agentId)
+      .where('claude_session_id', '=', claudeSessionId)
+      .executeTakeFirstOrThrow();
+    return toSession(row);
+  }
+
+  async listByAgent(agentId: AgentId): Promise<AgentSession[]> {
+    const rows = await this.db
+      .selectFrom('agent_sessions')
+      .selectAll()
+      .where('agent_id', '=', agentId)
+      .orderBy('ordinal')
+      .execute();
+    return rows.map(toSession);
+  }
+
+  async setConfigDir(agentId: AgentId, ordinal: number, configDir: string): Promise<void> {
+    await this.db
+      .updateTable('agent_sessions')
+      .set({ config_dir: configDir })
+      .where('agent_id', '=', agentId)
+      .where('ordinal', '=', ordinal)
+      .execute();
+  }
+}

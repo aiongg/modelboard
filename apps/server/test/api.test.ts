@@ -141,6 +141,9 @@ describe('api', () => {
       .send({ messageId: newMessageId(), text: 'hi' })
       .expect(503);
     expect(res.body).toMatchObject({ error: { code: 'host_unavailable' } });
+    const entries = await request(t.app).get(`/api/agents/${agentId}/entries?after=0`).expect(503);
+    expect(entries.body).toMatchObject({ error: { code: 'host_unavailable' } });
+    await request(t.app).get(`/api/agents/${newAgentId()}/entries`).expect(404);
     const models = await request(t.app).get('/api/models').expect(200);
     expect(models.body).toMatchObject({
       models: [{ id: 'sonnet' }, { id: 'opus' }, { id: 'haiku' }],

@@ -6,6 +6,7 @@ import {
   createRepositories,
   GhCliGithub,
   GitCli,
+  KyselyTransactionRunner,
   NodeFileSystem,
   systemClock,
 } from '@modelboard/core';
@@ -37,6 +38,7 @@ const main = async (): Promise<void> => {
     socketPath: join(config.agentSocketsDir, `${agentId}.sock`),
     release: config.releaseDir,
     repos: createRepositories(db, logger),
+    tx: new KyselyTransactionRunner(db, logger),
     fs: new NodeFileSystem(config.homeDir),
     github: new CachedGithub(new GhCliGithub(config.ghBin)),
     git: new GitCli(),

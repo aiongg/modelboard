@@ -64,14 +64,42 @@ export const toolResultText = (content: unknown): string => {
 
 const TOOL_USE_TYPES = new Set(['tool_use', 'server_tool_use', 'mcp_tool_use']);
 
+/** What one line of a Claude Code session file (`<session id>.jsonl`) contributes. */
+export type FileLineOutput =
+  /** Insert, or replace in place, the entry with this id; `block` is its index in the line. */
+  | { type: 'entry'; entry: EntryContent; block: number }
+  /** A prompt the user sent: per text or image block of the line, its text, or null for an image. */
+  | { type: 'user_text'; uuid: string; blocks: (string | null)[]; isString: boolean }
+  /** Claude Code summarised the conversation so far. */
+  | { type: 'compacted'; uuid: string };
+
+/** Receives each entry the mapping produces; `thread` is the subagent's tool-use id. */
+type EntrySink = (entry: EntryContent, block: number, thread: string | null) => void;
+
+const INTERRUPTED = '[Request interrupted by user';
+const COMMAND_NAME = /<command-name>([^<]*)<\/command-name>/;
+const COMMAND_ARGS = /<command-args>([^<]*)<\/command-args>/;
+
+/** A typed slash command is stored expanded into tags; show it as it was typed. */
+const promptText = (text: string): string => {
+  const name = COMMAND_NAME.exec(text)?.[1];
+  if (name === undefined) return text;
+  const args = COMMAND_ARGS.exec(text)?.[1]?.trim() ?? '';
+  return args === '' ? name : `${name} ${args}`;
+};
+
 /**
- * Maps one live session's SDK messages to transcript entries and live deltas. Holds only the
- * state the mapping needs (block positions, open tool calls, usage totals); does no IO.
+ * Maps one session's SDK messages, or the lines of its session file, to transcript entries
+ * and live deltas. Holds only the state the mapping needs (block positions, open tool calls,
+ * usage totals); does no IO. Use one instance per source: live messages or one file.
  *
  * Entry ids: assistant blocks are `<api message id>:<block index>` (streamed deltas use the
- * same id), tool calls are their tool-use id. Text and thinking inside subagents are left out:
- * their tool calls are kept with `parentToolUseId`, and the subagent's answer arrives as the
- * parent's tool result.
+ * same id), tool calls are their tool-use id. Claude Code writes each assistant block as its
+ * own line, so counting lines per message id gives the same ids from a file as live.
+ *
+ * Live output from inside a subagent (`parent_tool_use_id` set) is tagged with `thread`, the
+ * subagent's tool-use id; it belongs to the subagent's own conversation, not this one. A
+ * session file holds no subagent output: Claude Code writes that to the subagent's own file.
  */
 export class SdkNormalizer {
   readonly #newId: () => string;
@@ -90,6 +118,9 @@ export class SdkNormalizer {
 
   push(msg: SDKMessage): RuntimeOutput[] {
     const out: RuntimeOutput[] = [];
+    const sink: EntrySink = (entry, _block, thread) => {
+      out.push(thread === null ? { type: 'entry', entry } : { type: 'entry', entry, thread });
+    };
     if (msg.session_id && msg.session_id !== this.#sessionId) {
       this.#sessionId = msg.session_id;
       out.push({ type: 'session', sessionId: msg.session_id });
@@ -99,10 +130,10 @@ export class SdkNormalizer {
         if (msg.parent_tool_use_id === null) this.#streamEvent(msg.event, out);
         break;
       case 'assistant':
-        this.#assistant(msg.message.id, msg.message.content, msg.parent_tool_use_id, out);
+        this.#assistant(msg.message.id, msg.message.content, msg.parent_tool_use_id, sink);
         break;
       case 'user':
-        if (!('isReplay' in msg)) this.#toolResults(msg.message.content, out);
+        if (!('isReplay' in msg)) this.#toolResults(msg.message.content, sink);
         break;
       case 'result':
         out.push({ type: 'turn_end', entry: this.#turnResult(msg) });
@@ -128,6 +159,55 @@ export class SdkNormalizer {
     return out;
   }
 
+  /**
+   * Maps one parsed line of a session file. Only `user` and `assistant` lines with a `uuid`
+   * count; Claude Code's bookkeeping lines are skipped. User lines that the user did not type
+   * (meta lines, task notifications, peer messages, interruption markers) are hidden.
+   */
+  pushFileLine(line: unknown): FileLineOutput[] {
+    if (!isRecord(line) || typeof line['uuid'] !== 'string') return [];
+    const message = line['message'];
+    if (!isRecord(message)) return [];
+    const out: FileLineOutput[] = [];
+    const sink: EntrySink = (entry, block) => {
+      out.push({ type: 'entry', entry, block });
+    };
+    if (line['type'] === 'assistant') {
+      if (typeof message['id'] === 'string' && Array.isArray(message['content'])) {
+        this.#assistant(message['id'], message['content'], null, sink);
+      }
+    } else if (line['type'] === 'user') {
+      const content = message['content'];
+      this.#toolResults(content, sink);
+      const user = this.#userLine(line, content);
+      if (user) out.push(user);
+    }
+    return out;
+  }
+
+  #userLine(line: Record<string, unknown>, content: unknown): FileLineOutput | null {
+    const uuid = line['uuid'] as string;
+    if (line['isCompactSummary'] === true) return { type: 'compacted', uuid };
+    if (line['isMeta'] === true) return null;
+    const origin = line['origin'];
+    if (isRecord(origin) && origin['kind'] !== 'human') return null;
+    if (typeof content === 'string') {
+      if (content.startsWith(INTERRUPTED)) return null;
+      return { type: 'user_text', uuid, blocks: [promptText(content)], isString: true };
+    }
+    if (!Array.isArray(content)) return null;
+    const blocks: (string | null)[] = [];
+    for (const block of content) {
+      if (!isRecord(block)) continue;
+      if (block['type'] === 'image') blocks.push(null);
+      else if (block['type'] === 'text' && typeof block['text'] === 'string') {
+        blocks.push(promptText(block['text']));
+      }
+    }
+    if (blocks.every((t) => t?.startsWith(INTERRUPTED) === true)) return null;
+    return { type: 'user_text', uuid, blocks, isString: false };
+  }
+
   #streamEvent(
     event: Extract<SDKMessage, { type: 'stream_event' }>['event'],
     out: RuntimeOutput[],
@@ -149,45 +229,42 @@ export class SdkNormalizer {
     messageId: string,
     content: readonly unknown[],
     parentToolUseId: string | null,
-    out: RuntimeOutput[],
+    emit: EntrySink,
   ) {
     const key = messageId;
     let index = this.#blockCount.get(key) ?? 0;
-    for (const block of content) {
+    for (const [block, value] of content.entries()) {
       const id = `${key}:${String(index++)}` as EntryId;
-      if (!isRecord(block)) continue;
-      const type = block['type'];
+      if (!isRecord(value)) continue;
+      const type = value['type'];
       if (typeof type !== 'string') continue;
-      if (type === 'text' && parentToolUseId === null) {
-        const text = typeof block['text'] === 'string' ? block['text'] : '';
-        if (text !== '') out.push({ type: 'entry', entry: { id, kind: 'assistant_text', text } });
-      } else if (
-        (type === 'thinking' || type === 'redacted_thinking') &&
-        parentToolUseId === null
-      ) {
-        const text = typeof block['thinking'] === 'string' ? block['thinking'] : '';
-        out.push({ type: 'entry', entry: { id, kind: 'thinking', text } });
-      } else if (TOOL_USE_TYPES.has(type) && typeof block['id'] === 'string') {
+      if (type === 'text') {
+        const text = typeof value['text'] === 'string' ? value['text'] : '';
+        if (text !== '') emit({ id, kind: 'assistant_text', text }, block, parentToolUseId);
+      } else if (type === 'thinking' || type === 'redacted_thinking') {
+        const text = typeof value['thinking'] === 'string' ? value['thinking'] : '';
+        emit({ id, kind: 'thinking', text }, block, parentToolUseId);
+      } else if (TOOL_USE_TYPES.has(type) && typeof value['id'] === 'string') {
         const call: ToolCallContent = {
-          id: block['id'] as EntryId,
+          id: value['id'] as EntryId,
           kind: 'tool_call',
-          toolUseId: block['id'],
-          name: typeof block['name'] === 'string' ? block['name'] : type,
-          input: block['input'] ?? null,
+          toolUseId: value['id'],
+          name: typeof value['name'] === 'string' ? value['name'] : type,
+          input: value['input'] ?? null,
           parentToolUseId,
           result: null,
         };
         this.#toolCalls.set(call.toolUseId, call);
-        out.push({ type: 'entry', entry: call });
-      } else if (type.endsWith('_tool_result') && typeof block['tool_use_id'] === 'string') {
+        emit(call, block, parentToolUseId);
+      } else if (type.endsWith('_tool_result') && typeof value['tool_use_id'] === 'string') {
         // Server tools (web search, code execution) answer inside the assistant message.
-        this.#fillResult(block['tool_use_id'], toolResultText(block['content']), false, out);
+        this.#fillResult(value['tool_use_id'], toolResultText(value['content']), false, emit);
       }
     }
     this.#blockCount.set(key, index);
   }
 
-  #toolResults(content: unknown, out: RuntimeOutput[]) {
+  #toolResults(content: unknown, emit: EntrySink) {
     if (!Array.isArray(content)) return;
     for (const block of content) {
       if (!isRecord(block) || block['type'] !== 'tool_result') continue;
@@ -197,17 +274,17 @@ export class SdkNormalizer {
         toolUseId,
         toolResultText(block['content']),
         block['is_error'] === true,
-        out,
+        emit,
       );
     }
   }
 
-  #fillResult(toolUseId: string, text: string, isError: boolean, out: RuntimeOutput[]) {
+  #fillResult(toolUseId: string, text: string, isError: boolean, emit: EntrySink) {
     const call = this.#toolCalls.get(toolUseId);
     if (!call) return;
     this.#toolCalls.delete(toolUseId);
     const result: ToolResult = { text, isError };
-    out.push({ type: 'entry', entry: { ...call, result } });
+    emit({ ...call, result }, 0, call.parentToolUseId);
   }
 
   #turnResult(msg: SDKResultMessage): TurnResultContent {

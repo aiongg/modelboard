@@ -1,4 +1,5 @@
-import { NotFoundError, readAttachments } from '@modelboard/core';
+import { setTimeout as delay } from 'node:timers/promises';
+import { MARK_KINDS, NotFoundError, readAttachments } from '@modelboard/core';
 import type {
   AccountDirectory,
   Clock,
@@ -6,12 +7,14 @@ import type {
   GithubSource,
   GitSource,
   Repositories,
+  TranscriptReader,
 } from '@modelboard/core';
 import { AGENT_TITLE_MAX, DEFAULT_AGENT_TITLE, isHandoffTurn } from '@modelboard/shared';
 import type {
   AccountName,
   Agent,
   AgentContext,
+  AgentEntry,
   AgentId,
   AgentUsage,
   Effort,
@@ -24,26 +27,41 @@ import type { Logger } from 'pino';
 import type {
   AgentRuntime,
   HostTool,
-  Prompt,
+  MessagePrompt,
+  PermissionAsk,
   RuntimeOutput,
   RuntimeSession,
   TurnResultContent,
 } from '../runtime/agent-runtime.ts';
 import type { AgentRecords } from './agent-records.ts';
-import { joinPrompts, messagePrompt } from './attachments.ts';
+import { messageBlockStarts } from '../runtime/agent-runtime.ts';
+import { SessionFileIndex } from '../runtime/session-file.ts';
+import { promptText, userPrompt } from './attachments.ts';
 import type { PermissionBroker } from './permission-broker.ts';
-import { ensureTranscript } from './transcripts.ts';
+import { anchorAtEnd } from './session-files.ts';
+import type { CurrentSession, MarkAnchor, SessionFiles } from './session-files.ts';
+import { mergeTranscript, toTranscriptMark } from './transcript-merge.ts';
+import { accountConfigDirs, ensureTranscript, transcriptPath } from './transcripts.ts';
 import type { TurnSlotSource } from './turn-slots.ts';
 
 /** How long an interrupted turn may take to wind down before its session is closed. */
 const INTERRUPT_GRACE_MS = 10_000;
 const SHUTDOWN_GRACE_MS = 10_000;
+/** Claude Code writes lines shortly after it reports them; how long a turn end waits for them. */
+const CONFIRM_ATTEMPTS = 10;
+const CONFIRM_RETRY_MS = 100;
+
+const MARK_KIND_SET: ReadonlySet<string> = new Set(MARK_KINDS);
 
 export interface SessionManagerDeps {
   runtime: AgentRuntime;
   records: AgentRecords;
   broker: PermissionBroker;
   repos: Repositories;
+  /** Finds the agent's current session file when the manager first sees the agent. */
+  files: SessionFiles;
+  /** Reads attached agent windows. */
+  transcripts: TranscriptReader;
   /** Reads attached file windows. */
   fs: FileSystem;
   github: GithubSource;
@@ -69,6 +87,9 @@ interface RunConfig {
 /** Identifies one opened session; its hooks may still fire after it was replaced. */
 interface SessionMarker {
   sessionId: string | null;
+  /** Where the session writes its file. */
+  configDir: string;
+  cwd: string;
 }
 
 interface Live {
@@ -84,15 +105,16 @@ interface TurnOutcome {
 
 /** A stored message waiting for its turn. */
 interface PendingMessage {
-  /** What the model receives: attached items (with their images), then the text. */
-  prompt: Prompt;
+  id: EntryId;
+  /** What the model receives: a pickup's context, attached items (with images), the text. */
+  prompt: MessagePrompt;
   /** What an untitled agent is named after. */
   titleText: string;
   /**
    * An automatic handoff request: always alone, stored as the turn starts, and dropped when a
    * message arrives first or the turn cannot start before `notAfter`.
    */
-  handoff?: { entryId: EntryId; notAfter: number };
+  handoff?: { notAfter: number };
 }
 
 /** What the host knows about one agent while it runs. */
@@ -114,6 +136,13 @@ class AgentState {
   idleTimer: NodeJS.Timeout | null = null;
   /** Background tasks the live session reports running; they die with the session. */
   tasks = new Set<string>();
+  /** Set up once: the current session file found and the agent tracked in the records. */
+  ready: Promise<void> | null = null;
+  /** The Claude session the agent is in and its file, to confirm live entries against. */
+  session: CurrentSession = { ordinal: null, index: null };
+  /** The messages of the latest prompt, which a new session claims. */
+  sentIds: EntryId[] = [];
+  confirming: Promise<void> = Promise.resolve();
   /** The live session says it is working: on a turn the loop sent, or on one of its own. */
   busy = false;
   /**
@@ -122,6 +151,18 @@ class AgentState {
    */
   unprompted = false;
 }
+
+/** The file holds the entry as the worker last published it. */
+const inFile = (index: SessionFileIndex, entry: AgentEntry): boolean => {
+  const found = index.entry(entry.id)?.entry;
+  if (!found) return false;
+  return !(
+    entry.kind === 'tool_call' &&
+    entry.result !== null &&
+    found.kind === 'tool_call' &&
+    found.result === null
+  );
+};
 
 const toError = (err: unknown): Error => (err instanceof Error ? err : new Error(String(err)));
 
@@ -161,33 +202,38 @@ export class SessionManager {
 
   /** Stores the message with a snapshot of its attachments and queues it for a turn. */
   async #receive(agent: Agent, state: AgentState, input: InternalMessageInput): Promise<void> {
-    const { records, repos, fs, github, git } = this.#d;
+    const { records, repos, transcripts, fs, github, git } = this.#d;
     const entryId = input.messageId as string as EntryId;
-    if (this.#seenMessages.has(entryId) || (await repos.entries.findById(entryId))) return;
+    if (this.#seenMessages.has(entryId) || (await repos.marks.findById(entryId))) return;
     const { snapshots: attachments, images } = await readAttachments(
-      { repos, fs, github, git },
+      { repos, transcripts, fs, github, git },
       agent.workspaceId,
       input.attachments.map((a) => a.itemId),
     );
     this.#seenMessages.add(entryId);
-    await records.appendEntry(agent.id, {
-      id: entryId,
-      kind: 'user_message',
-      text: input.text,
-      source: input.source,
-      attachments,
-      pickup: input.pickup ?? null,
-      handoff: false,
-    });
+    try {
+      await this.#ready(agent.id, state);
+      await records.writeMark(agent.id, {
+        id: entryId,
+        kind: 'user_message',
+        text: input.text,
+        source: input.source,
+        attachments,
+        pickup: input.pickup ?? null,
+        handoff: false,
+      });
+    } catch (err) {
+      // Not stored: a retry must go through.
+      this.#seenMessages.delete(entryId);
+      throw err;
+    }
     if (this.#closing) return;
     // The chat goes on: a handoff waiting for its turn is moot.
     state.pending = state.pending.filter((m) => !m.handoff);
     const titles = attachments.flatMap(({ item }) => (item ? [item.title] : []));
     state.pending.push({
-      prompt: joinPrompts([
-        input.pickup?.context ?? '',
-        messagePrompt(input.text, attachments, images),
-      ]),
+      id: entryId,
+      prompt: userPrompt(input.text, attachments, input.pickup ?? null, images),
       titleText: input.text === '' ? titles.join('\n') : input.text,
     });
     state.looping ??= this.#loop(agent.id, state);
@@ -226,6 +272,8 @@ export class SessionManager {
       state.tasks.size === 0 &&
       Date.parse(clock.now()) < notAfter;
     if (!quiet()) return false;
+    // The request is a mark: it needs the agent tracked from its session file.
+    await this.#ready(agentId, state);
     const agent = await records.get(agentId);
     if (
       agent.status !== 'idle' ||
@@ -239,9 +287,10 @@ export class SessionManager {
       return false;
     }
     state.pending.push({
+      id: input.messageId as string as EntryId,
       prompt: input.text,
       titleText: '',
-      handoff: { entryId: input.messageId as string as EntryId, notAfter },
+      handoff: { notAfter },
     });
     state.looping ??= this.#loop(agentId, state);
     return true;
@@ -255,10 +304,10 @@ export class SessionManager {
     const unsent = dropped > 0 ? ` ${plural(dropped, 'queued message')} not sent.` : '';
     if (state.phase === 'waiting') {
       state.cancelWait?.();
-      await this.#d.records.notice(agentId, `Stopped before it started.${unsent}`);
+      await this.#notice(agentId, state, `Stopped before it started.${unsent}`);
     } else if (state.phase === 'running' || state.unprompted) {
       await this.#interruptTurn(agentId, state, 'The user interrupted the turn.');
-      await this.#d.records.notice(agentId, `Interrupted.${unsent}`);
+      await this.#notice(agentId, state, `Interrupted.${unsent}`);
     }
   }
 
@@ -275,7 +324,7 @@ export class SessionManager {
       this.#d.broker.denyAll(agentId, 'The agent was stopped.');
     }
     this.#closeLive(agentId, state);
-    if (wasActive) await this.#d.records.notice(agentId, 'Stopped: the window was closed.');
+    if (wasActive) await this.#notice(agentId, state, 'Stopped: the window was closed.');
   }
 
   /** The agent row's model, effort or account changed. */
@@ -283,12 +332,13 @@ export class SessionManager {
     const { records, logger } = this.#d;
     const agent = await records.get(agentId);
     const state = this.#state(agentId);
+    await this.#ready(agentId, state);
     const before = state.known;
     state.known = { model: agent.model, effort: agent.effort, account: agent.account };
     if (before === null) return;
     const live = state.live;
     if (agent.model !== before.model) {
-      await records.notice(agentId, `Model changed to ${agent.model}.`);
+      await this.#notice(agentId, state, `Model changed to ${agent.model}.`);
       if (live) {
         await live.session.setModel(agent.model).catch((err: unknown) => {
           logger.warn({ err, agentId }, 'setModel failed; the session restarts');
@@ -302,7 +352,7 @@ export class SessionManager {
       changes.push(`Account changed to ${agent.account ?? 'the default account'}.`);
     }
     if (changes.length > 0) {
-      await records.notice(agentId, changes.join(' '));
+      await this.#notice(agentId, state, changes.join(' '));
       state.restartAfterTurn = true;
     }
     if (state.restartAfterTurn && state.phase === 'idle' && !state.unprompted) {
@@ -378,6 +428,24 @@ export class SessionManager {
     return state;
   }
 
+  /** Tracks the agent from the end of its current session file, once. */
+  async #ready(agentId: AgentId, state: AgentState): Promise<void> {
+    state.ready ??= (async () => {
+      const session = await this.#d.files.current(agentId);
+      state.session = session;
+      this.#d.records.track(agentId, anchorAtEnd(session));
+    })().catch((err: unknown) => {
+      state.ready = null;
+      throw err;
+    });
+    await state.ready;
+  }
+
+  async #notice(agentId: AgentId, state: AgentState, text: string): Promise<void> {
+    await this.#d.records.notice(agentId, text);
+    this.#scheduleConfirm(agentId, state);
+  }
+
   async #loop(agentId: AgentId, state: AgentState): Promise<void> {
     const { records, slots, logger } = this.#d;
     try {
@@ -430,14 +498,12 @@ export class SessionManager {
         try {
           // A message arriving from here on waits for the next turn.
           const handoffMessages = handoff ? state.pending.splice(0) : [];
-          if (handoff) {
-            await records.appendEntry(agentId, {
-              id: handoff.entryId,
+          const request = handoffMessages[0];
+          if (handoff && request) {
+            await records.writeMark(agentId, {
+              id: request.id,
               kind: 'user_message',
-              // A handoff request is plain text, never with images.
-              text: handoffMessages
-                .map((m) => (typeof m.prompt === 'string' ? m.prompt : ''))
-                .join('\n\n'),
+              text: promptText(request.prompt),
               source: 'user',
               attachments: [],
               pickup: null,
@@ -455,7 +521,19 @@ export class SessionManager {
             state.finishTurn = resolve;
           });
           const messages = handoff ? handoffMessages : state.pending.splice(0);
-          live.session.send(joinPrompts(messages.map((m) => m.prompt)));
+          const ids = messages.map((m) => m.id);
+          // The prompt's line in the session file takes the first message's id as its uuid.
+          const lineUuid = ids[0];
+          if (lineUuid === undefined) throw new Error('No message to send');
+          const prompts = messages.map((m) => m.prompt);
+          const starts = messageBlockStarts(prompts);
+          await records.placeUserMessages(
+            agentId,
+            ids.map((id, i) => ({ id, blockIndex: starts[i] ?? 0 })),
+            lineUuid,
+          );
+          state.sentIds = ids;
+          live.session.send({ uuid: lineUuid, messages: prompts });
           const titleText = messages.map((m) => m.titleText).join('\n\n');
           void this.#titleIfUntitled(agentId, state, live.session, titleText);
           outcome = await done;
@@ -601,6 +679,44 @@ export class SessionManager {
       this.#closeLive(agentId, state);
     }
     this.#armIdle(agentId, state);
+    this.#scheduleConfirm(agentId, state);
+  }
+
+  #scheduleConfirm(agentId: AgentId, state: AgentState): void {
+    state.confirming = state.confirming
+      .then(() => this.#confirm(agentId, state))
+      .catch((err: unknown) => {
+        this.#d.logger.warn({ err, agentId }, 'confirming live entries failed');
+      });
+  }
+
+  /**
+   * Matches the live tail to the session file: entries the file now holds move to their final
+   * seqs (published as `agent.rekeyed`) and leave the tail.
+   */
+  async #confirm(agentId: AgentId, state: AgentState): Promise<void> {
+    const { records, repos } = this.#d;
+    const { ordinal, index } = state.session;
+    if (ordinal === null || index === null) return;
+    // Let queued writes land first.
+    await records.serial(agentId, () => Promise.resolve());
+    for (let attempt = 1; ; attempt++) {
+      await index.update();
+      const waiting = records
+        .liveEntries(agentId)
+        .some((e) => !MARK_KIND_SET.has(e.kind) && !inFile(index, e));
+      if (!waiting || !index.exists || attempt >= CONFIRM_ATTEMPTS) break;
+      await delay(CONFIRM_RETRY_MS);
+    }
+    const marks = await repos.marks.listByAgent(agentId);
+    const merged = mergeTranscript({
+      agentId,
+      bands: [{ ordinal, file: index }],
+      marks: marks.map(toTranscriptMark),
+      live: records.liveEntries(agentId),
+    });
+    const keys = new Map<string, number>(merged.map((e) => [e.id, e.seq]));
+    await records.rekey(agentId, keys, (e) => MARK_KIND_SET.has(e.kind) || inFile(index, e));
   }
 
   /** `forHandoff`: fail instead of starting a new conversation when the old one is gone. */
@@ -611,22 +727,27 @@ export class SessionManager {
     const workspace = await repos.workspaces.findById(agent.workspaceId);
     if (!workspace) throw new NotFoundError('workspace', agent.workspaceId);
     const configDir = agent.account === null ? null : await accounts.configDir(agent.account);
+    const targetDir = configDir ?? defaultConfigDir;
     let resume = agent.claudeSessionId;
     if (resume !== null) {
+      const sessions = await repos.sessions.listByAgent(agentId);
       const found = await ensureTranscript(
         resume,
         workspace.path,
-        configDir ?? defaultConfigDir,
-        await this.#configDirs(),
+        targetDir,
+        await accountConfigDirs(accounts, defaultConfigDir, this.#d.logger),
+        sessions.find((s) => s.claudeSessionId === resume)?.configDir ?? null,
       );
-      if (!found) {
+      if (found) {
+        await this.#enterSession(agentId, state, resume, targetDir, workspace.path);
+      } else {
         if (forHandoff) throw new Error('The earlier conversation was not found');
         await records.notice(agentId, 'The earlier conversation was not found; starting anew.');
         resume = null;
       }
     }
     state.known = { model: agent.model, effort: agent.effort, account: agent.account };
-    const marker: SessionMarker = { sessionId: resume };
+    const marker: SessionMarker = { sessionId: resume, configDir: targetDir, cwd: workspace.path };
     const session = runtime.openSession(
       {
         cwd: workspace.path,
@@ -637,7 +758,7 @@ export class SessionManager {
         systemPromptAppend: this.#d.systemPromptAppend,
         tools: this.#d.toolsFor(agentId),
         usageBaseline: resume === null ? null : agent.usage,
-        canUseTool: (ask) => broker.request(agentId, ask),
+        canUseTool: (ask) => broker.request(agentId, ask, this.#permissionAnchor(ask)),
       },
       {
         onOutput: (output) => {
@@ -653,17 +774,42 @@ export class SessionManager {
     return live;
   }
 
-  /** Every Claude config directory a transcript may be in. */
-  async #configDirs(): Promise<string[]> {
-    const { accounts, defaultConfigDir, logger } = this.#d;
-    try {
-      const list = await accounts.list();
-      const dirs = await Promise.all(list.map((a) => accounts.configDir(a.name)));
-      return [defaultConfigDir, ...dirs];
-    } catch (err) {
-      logger.warn({ err }, 'listing accounts failed');
-      return [defaultConfigDir];
+  /**
+   * The agent's session is `sessionId`, written under `configDir`: recorded with that dir, its
+   * file indexed, and marks from now on in its band.
+   */
+  async #enterSession(
+    agentId: AgentId,
+    state: AgentState,
+    sessionId: string,
+    configDir: string,
+    cwd: string,
+  ): Promise<number> {
+    const { repos, records, clock, logger } = this.#d;
+    const row = await repos.sessions.upsert(agentId, sessionId, clock.now(), configDir);
+    if (row.configDir !== configDir) {
+      await repos.sessions.setConfigDir(agentId, row.ordinal, configDir);
     }
+    const path = transcriptPath(configDir, cwd, sessionId);
+    let { index } = state.session;
+    if (index?.path !== path || state.session.ordinal !== row.ordinal) {
+      index = new SessionFileIndex(path, logger);
+      await index.update().catch((err: unknown) => {
+        logger.warn({ err, agentId, path }, 'reading the session file failed');
+      });
+      state.session = { ordinal: row.ordinal, index };
+    }
+    records.setAnchor(agentId, {
+      sessionOrdinal: row.ordinal,
+      afterEntryId: records.anchor(agentId)?.afterEntryId ?? index.lastEntryId,
+    });
+    return row.ordinal;
+  }
+
+  /** A main-thread tool call's request shows right after the call; others after the last entry. */
+  #permissionAnchor(ask: PermissionAsk): Partial<MarkAnchor> | undefined {
+    if (ask.toolUseId === null || ask.subagentId !== null) return undefined;
+    return { afterEntryId: ask.toolUseId as EntryId };
   }
 
   #onOutput(
@@ -687,9 +833,31 @@ export class SessionManager {
         if (marker.sessionId === output.sessionId) return;
         marker.sessionId = output.sessionId;
         records.updateRuntime(agentId, () => ({ claudeSessionId: output.sessionId })).catch(fail);
+        // Later writes wait, so they land in the new session's band.
+        records
+          .serial(agentId, async () => {
+            const sessionId = output.sessionId;
+            const ordinal = await this.#enterSession(
+              agentId,
+              state,
+              sessionId,
+              marker.configDir,
+              marker.cwd,
+            );
+            await Promise.all(
+              state.sentIds.map((id) =>
+                this.#d.repos.marks.update(id, { sessionOrdinal: ordinal }),
+              ),
+            );
+          })
+          .catch(fail);
         return;
       case 'entry':
-        records.appendEntry(agentId, output.entry).catch(fail);
+        // Subagent steps belong in the subagent's own conversation, not in this transcript.
+        if (output.thread !== undefined) return;
+        // A hook's message: the session file has no line the transcript reader shows for it.
+        if (output.entry.kind === 'notice') records.writeMark(agentId, output.entry).catch(fail);
+        else records.publishEntry(agentId, output.entry).catch(fail);
         return;
       case 'delta':
         records.delta(agentId, output.entryId, output.kind, output.text);
@@ -698,7 +866,7 @@ export class SessionManager {
         // Without a turn of the loop waiting, the session ran this one by itself.
         const sent = state.finishTurn !== null;
         void records
-          .appendEntry(agentId, output.entry)
+          .writeMark(agentId, output.entry)
           .catch(fail)
           .finally(() => {
             if (sent) this.#finish(state, { error: null, result: output.entry });
