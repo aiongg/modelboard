@@ -15,11 +15,22 @@
     selection?: FileSelection | null;
     /** The user picked lines (null: none). Text selections arrive after a short pause. */
     onSelect?: (selection: FileSelection | null) => void;
+    /** Text to mark wherever it appears, as typed; `''` for none. */
+    query?: string;
+    caseSensitive?: boolean;
   }
 
   const SELECT_DEBOUNCE_MS = 400;
 
-  let { text, language, line = null, selection = null, onSelect }: Props = $props();
+  let {
+    text,
+    language,
+    line = null,
+    selection = null,
+    onSelect,
+    query = '',
+    caseSensitive = false,
+  }: Props = $props();
 
   let pending: ReturnType<typeof setTimeout> | undefined;
 
@@ -76,6 +87,10 @@
     viewer?.showSelection(selection);
   });
 
+  $effect(() => {
+    viewer?.showMatches(query, caseSensitive);
+  });
+
   /** Clears the picked lines and the text selection. */
   export function clearSelection(): void {
     clearTimeout(pending);
@@ -83,9 +98,9 @@
     onSelect?.(null);
   }
 
-  /** Opens the search bar (for touch screens, which have no Ctrl+F). */
-  export function openSearch(): void {
-    viewer?.openSearch();
+  /** Scrolls to the 1-based line and highlights it again, e.g. when it is picked twice. */
+  export function revealLine(target: number): void {
+    viewer?.showLine(target);
   }
 </script>
 

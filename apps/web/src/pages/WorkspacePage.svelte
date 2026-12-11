@@ -256,8 +256,15 @@
     get workspaceName() {
       return workspaceFolderName(workspaces, workspaceId);
     },
-    onFileNavigate: (id, path) => {
-      board.navigateFile(id, path);
+    onFileNavigate: (id, path, line) => {
+      board.navigateFile(id, path, line);
+    },
+    onFileSidebar: (id, sidebar) => {
+      board.setFileSidebar(id, sidebar);
+    },
+    onFileOpenInNewWindow: (id, path, line) => {
+      const created = board.openFileWindow(path, line, { beside: id, centre: camera.worldCentre });
+      if (created) showItem(created);
     },
     onFileSelect: (id, selection) => {
       board.setFileSelection(id, selection);

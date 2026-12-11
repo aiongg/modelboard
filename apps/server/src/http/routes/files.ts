@@ -4,8 +4,9 @@ import type {
   FileContent,
   FileStat,
   ListFilesResponse,
+  SearchFilesResponse,
 } from '@modelboard/shared';
-import { FilePathQuery, WorkspaceId } from '@modelboard/shared';
+import { FilePathQuery, SearchFilesQuery, WorkspaceId } from '@modelboard/shared';
 import { Router } from 'express';
 import { parseWith } from '../validate.ts';
 
@@ -39,6 +40,34 @@ export const filesRouter = (files: FileUseCases): Router => {
       parseWith(WorkspaceId, (req.params as { workspaceId?: unknown }).workspaceId),
     );
     res.set('Cache-Control', 'no-store').json(response);
+  });
+
+  /** Lines of the workspace's files holding a text; the search stops when the client leaves. */
+  router.get('/search', async (req, res) => {
+    const workspaceId = parseWith(
+      WorkspaceId,
+      (req.params as { workspaceId?: unknown }).workspaceId,
+    );
+    const query = parseWith(SearchFilesQuery, req.query);
+    const abort = new AbortController();
+    const onClose = (): void => {
+      if (!res.writableFinished) abort.abort();
+    };
+    res.on('close', onClose);
+    try {
+      const response: SearchFilesResponse = await files.search(
+        workspaceId,
+        query.q,
+        query.case,
+        abort.signal,
+      );
+      res.set('Cache-Control', 'no-store').json(response);
+    } catch (err) {
+      if (abort.signal.aborted) return;
+      throw err;
+    } finally {
+      res.off('close', onClose);
+    }
   });
 
   router.get('/content', async (req, res) => {
