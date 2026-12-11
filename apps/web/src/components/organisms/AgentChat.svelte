@@ -6,6 +6,8 @@
   import { whenVisible } from '../../lib/actions/visible.ts';
   import { groupTranscript, hasPendingPermission, hasTurns } from '../../lib/core/transcript.ts';
   import IconButton from '../atoms/IconButton.svelte';
+  import { escape } from '../../lib/actions/escape.ts';
+  import { isBusy } from '../../lib/core/agentStatus.ts';
   import Composer from '../molecules/Composer.svelte';
   import type { AgentChatActions, AgentChatData } from '../types.ts';
   import ChatHeader from './ChatHeader.svelte';
@@ -33,11 +35,7 @@
   const attention = $derived(
     agent.status === 'awaiting_permission' || hasPendingPermission(chat.entries),
   );
-  const busy = $derived(
-    agent.status === 'running' ||
-      agent.status === 'queued' ||
-      agent.status === 'awaiting_permission',
-  );
+  const busy = $derived(isBusy(agent.status));
   const live = $derived.by(() => {
     if (agent.status === 'queued') return { text: 'Queued', busy: true };
     if (agent.status === 'awaiting_permission') {
@@ -50,7 +48,14 @@
   });
 </script>
 
-<div class="chat {variant}" {@attach whenVisible(actions.onLoad)}>
+<div
+  class="chat {variant}"
+  {@attach whenVisible(actions.onLoad)}
+  tabindex="-1"
+  {@attach escape(() => {
+    if (busy) actions.onStop();
+  }, variant === 'fullscreen')}
+>
   <ChatHeader
     {agent}
     models={chat.models}
@@ -102,6 +107,8 @@
     width: 100%;
     height: 100%;
     min-height: 0;
+    /* Focusable only so Escape reaches the chat after a click anywhere in it. */
+    outline: none;
   }
 
   .footer {
