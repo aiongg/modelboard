@@ -3,13 +3,17 @@ import type { Size } from './geometry.ts';
 import { AgentId, BoardId, ItemId } from './ids.ts';
 import { Timestamp } from './timestamps.ts';
 
-export const NOTE_COLORS = ['yellow', 'pink', 'blue', 'green', 'purple'] as const;
+export const NOTE_COLORS = ['yellow', 'pink', 'blue', 'green', 'purple', 'white'] as const;
 export const NoteColor = z.enum(NOTE_COLORS);
 export type NoteColor = z.infer<typeof NoteColor>;
 
-export const NOTE_TEXT_MAX = 10_000;
+export const NOTE_TEXT_MAX = 100_000;
 
-export const NoteData = z.object({ text: z.string().max(NOTE_TEXT_MAX), color: NoteColor });
+export const NoteData = z.object({
+  text: z.string().max(NOTE_TEXT_MAX),
+  color: NoteColor,
+  source: z.object({ agentId: AgentId }).optional(),
+});
 export type NoteData = z.infer<typeof NoteData>;
 
 export const AgentItemData = z.object({ agentId: AgentId });
