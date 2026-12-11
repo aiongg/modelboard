@@ -56,6 +56,11 @@ export class SlotScheduler {
     return this.#held.size;
   }
 
+  /** No turn waits and a slot is free (memory aside). */
+  get free(): boolean {
+    return this.#queue.length === 0 && this.#held.size < this.#o.maxRunning;
+  }
+
   get queued(): AgentId[] {
     return this.#queue.map((w) => w.agentId);
   }

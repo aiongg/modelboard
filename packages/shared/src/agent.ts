@@ -123,3 +123,15 @@ export type AgentRuntimeFields = Pick<
 /** The agent's current or last turn is its automatic handoff: no other turn started since. */
 export const isHandoffTurn = (agent: Pick<Agent, 'handoff' | 'turnStartedAt'>): boolean =>
   agent.handoff !== null && agent.handoff.turnStartedAt === agent.turnStartedAt;
+
+/**
+ * The agent's last turn is its handoff and it succeeded: a failed or interrupted one keeps the
+ * `lastActivityAt` of the turn before it.
+ */
+export const handoffWritten = (
+  agent: Pick<Agent, 'handoff' | 'turnStartedAt' | 'lastActivityAt'>,
+): boolean =>
+  isHandoffTurn(agent) &&
+  agent.lastActivityAt !== null &&
+  agent.handoff !== null &&
+  agent.lastActivityAt >= agent.handoff.turnStartedAt;

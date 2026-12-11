@@ -14,6 +14,7 @@ import {
 } from '@modelboard/core';
 import {
   DEFAULT_HANDOFF_INSTRUCTION,
+  handoffWritten,
   isHandoffTurn,
   newAgentId,
   newItemId,
@@ -197,6 +198,7 @@ describe('HandoffScheduler', () => {
         repos: t.repos,
         clock: { now: () => now },
         handoff: (id, input) => host.supervisor.handoff(id, input),
+        slotFree: () => true,
         logger,
       });
     const turnDone = async (sends: number, reply: string) => {
@@ -204,10 +206,13 @@ describe('HandoffScheduler', () => {
         expect(t.runtime.sessions[0]?.sent).toHaveLength(sends);
       });
       const session = t.runtime.sessions[0];
-      session?.emit({
-        type: 'entry',
-        entry: { id: `a:${String(sends)}` as EntryId, kind: 'assistant_text', text: reply },
-      });
+      session?.emit(
+        { type: 'session', sessionId: 'sess-1' },
+        {
+          type: 'entry',
+          entry: { id: `a:${String(sends)}` as EntryId, kind: 'assistant_text', text: reply },
+        },
+      );
       session?.endTurn();
       await vi.waitFor(async () => {
         expect((await agentNow()).status).toBe('idle');
@@ -225,24 +230,24 @@ describe('HandoffScheduler', () => {
     });
     const worked = await turnDone(1, 'fixed');
     now = minutes(worked.lastActivityAt, 49);
-    expect(await schedulerOf(first).sweep()).toBe(0);
+    expect(await schedulerOf(first).sweep()).toBe(false);
 
     // A restarted host finds the chat due from the database.
     first.supervisor.close();
     const second = await t.startHost();
     const scheduler = schedulerOf(second);
     now = minutes(worked.lastActivityAt, 51);
-    expect(await scheduler.sweep()).toBe(1);
+    expect(await scheduler.sweep()).toBe(true);
     const handedOff = await turnDone(2, 'HANDOFF');
     expect(t.runtime.sessions[0]?.sent[1]).toBe(DEFAULT_HANDOFF_INSTRUCTION);
-    expect(isHandoffTurn(handedOff)).toBe(true);
+    expect(handoffWritten(handedOff)).toBe(true);
     expect(handedOff.handoff?.afterActivityAt).toBe(worked.lastActivityAt);
     const entries = await t.repos.entries.listAfter(t.agent.id, 0, 50, ['user_message']);
     expect(entries.map((e) => e.kind === 'user_message' && e.handoff)).toEqual([false, true]);
 
     // The handoff turn itself does not re-arm it.
     now = minutes(handedOff.lastActivityAt, 51);
-    expect(await scheduler.sweep()).toBe(0);
+    expect(await scheduler.sweep()).toBe(false);
 
     // A message from the user does, but never once the cache has expired.
     await second.supervisor.sendMessage(t.agent.id, {
@@ -254,12 +259,12 @@ describe('HandoffScheduler', () => {
     const again = await turnDone(3, 'done');
     expect(isHandoffTurn(again)).toBe(false);
     now = minutes(again.lastActivityAt, 56);
-    expect(await scheduler.sweep()).toBe(0);
+    expect(await scheduler.sweep()).toBe(false);
     now = minutes(again.lastActivityAt, 51);
     await t.useCases.settings.updateSettings({ autoHandoff: false });
-    expect(await scheduler.sweep()).toBe(0);
+    expect(await scheduler.sweep()).toBe(false);
     await t.useCases.settings.updateSettings({ autoHandoff: true });
-    expect(await scheduler.sweep()).toBe(1);
+    expect(await scheduler.sweep()).toBe(true);
 
     second.supervisor.close();
     await t.launcher.shutdown('test over');

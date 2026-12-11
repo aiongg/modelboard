@@ -92,6 +92,12 @@ const main = async (): Promise<void> => {
           }),
         )
       : null;
+  const slots = new SlotScheduler({
+    maxRunning: config.maxRunningAgents,
+    minFreeBytes: config.minFreeMemoryBytes,
+    probe: new ProcMeminfoProbe(),
+    logger,
+  });
   const supervisor = new WorkerSupervisor({
     launcher:
       inProcess ??
@@ -107,12 +113,7 @@ const main = async (): Promise<void> => {
     bus,
     spawnAgents: useCases.spawnAgents,
     board: useCases.board,
-    scheduler: new SlotScheduler({
-      maxRunning: config.maxRunningAgents,
-      minFreeBytes: config.minFreeMemoryBytes,
-      probe: new ProcMeminfoProbe(),
-      logger,
-    }),
+    scheduler: slots,
     logger,
   });
   const models = new ModelCatalog(() => runtime.listModels(), logger);
@@ -129,6 +130,7 @@ const main = async (): Promise<void> => {
     repos,
     clock: systemClock,
     handoff: (agentId, input) => supervisor.handoff(agentId, input),
+    slotFree: () => slots.free,
     logger,
   });
   handoffs.start();

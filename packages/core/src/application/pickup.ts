@@ -104,12 +104,24 @@ const renderTurn = (turn: Turn): string =>
 
 /**
  * The handoff the chat's agent wrote: the reply to an automatic handoff request that is the
- * chat's last turn. Null when the last turn is anything else or has no reply.
+ * chat's last message, from a turn that ended without an error or a notice (interrupted, failed,
+ * session ended). Null otherwise.
  */
-const handoffReply = (turns: readonly Turn[]): string | null => {
-  const last = turns.at(-1);
-  if (last?.messages.length !== 1 || last.messages[0]?.handoff !== true) return null;
-  return last.reply;
+const handoffReply = (entries: readonly AgentEntry[]): string | null => {
+  const start = entries.findLastIndex((e) => e.kind === 'user_message');
+  const request = entries[start];
+  if (request?.kind !== 'user_message' || !request.handoff) return null;
+  let reply: string | null = null;
+  let ended = false;
+  for (const entry of entries.slice(start + 1)) {
+    if (entry.kind === 'notice') return null;
+    if (entry.kind === 'turn_result') {
+      if (entry.isError) return null;
+      ended = true;
+    }
+    if (entry.kind === 'assistant_text' && !ended && entry.text.trim() !== '') reply = entry.text;
+  }
+  return ended ? reply : null;
 };
 
 /** What a pickup's first message carries about the chat it picks up from. */
@@ -146,7 +158,7 @@ export const buildPickupContext = async (
     window = start === -1 ? [] : recent.slice(start);
   }
   const turns = toTurns(window);
-  const handoff = handoffReply(turns);
+  const handoff = handoffReply(window);
 
   const kept: { turn: Turn; text: string }[] = [];
   let budget = PICKUP_TURNS_MAX;

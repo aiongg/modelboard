@@ -1,4 +1,4 @@
-import { isHandoffTurn } from '@modelboard/shared';
+import { handoffWritten } from '@modelboard/shared';
 import type { Agent, AgentEntry, Settings } from '@modelboard/shared';
 import type { OutgoingMessage } from './transcript.ts';
 import { formatTokens } from './usage.ts';
@@ -37,13 +37,13 @@ export const coldOffer = (
   return { reason: 'cold', idleMs, usedTokens };
 };
 
-/** The offer for a chat with no turn running whose last turn was its automatic handoff. */
+/** The offer for a chat with no turn running whose last turn wrote its automatic handoff. */
 export const handoffOffer = (
   agent: Pick<Agent, 'status' | 'lastActivityAt' | 'context' | 'handoff' | 'turnStartedAt'>,
   now: number,
 ): PickupOffer | null => {
   if (agent.status !== 'idle' && agent.status !== 'error') return null;
-  if (!isHandoffTurn(agent) || agent.lastActivityAt === null) return null;
+  if (!handoffWritten(agent) || agent.lastActivityAt === null) return null;
   return {
     reason: 'handoff',
     idleMs: now - Date.parse(agent.lastActivityAt),

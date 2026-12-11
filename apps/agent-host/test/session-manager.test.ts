@@ -13,6 +13,8 @@ import {
   systemClock,
 } from '@modelboard/core';
 import {
+  handoffWritten,
+  isHandoffTurn,
   newAgentId,
   newItemId,
   newMessageId,
@@ -380,13 +382,16 @@ describe('SessionManager', () => {
     expect(quiet.titleRequests).toEqual([]);
   });
 
-  it('queues a handoff turn only with nothing open, and drops it for a message that comes first', async () => {
+  it('runs a handoff turn only with nothing open and a free slot; a failed one is not written', async () => {
     const t = await setup(1);
     const agent = await t.newAgent();
     const other = await t.newAgent();
     await t.send(agent.id, 'hi');
     const session = await t.turnSent(0);
-    session.emit({ type: 'task', taskId: 'a', running: true });
+    session.emit(
+      { type: 'session', sessionId: 'sess-1' },
+      { type: 'task', taskId: 'a', running: true },
+    );
     session.endTurn();
     await t.statusIs(agent.id, 'idle');
     const endedAt = (await t.agentOf(agent.id)).lastActivityAt;
@@ -404,18 +409,30 @@ describe('SessionManager', () => {
     // The host saw an earlier turn.
     expect(await ask(toTimestamp(new Date(0)))).toBe(false);
 
-    // Another agent holds the only slot: the handoff waits, and a message replaces it.
+    // Another agent holds the only slot: the handoff does not wait for it.
     await t.send(other.id, 'busy');
     const otherSession = await t.turnSent(1);
     expect(await ask()).toBe(true);
-    await t.statusIs(agent.id, 'queued');
-    await t.send(agent.id, 'go on');
+    await new Promise((resolve) => setTimeout(resolve, 50));
     otherSession.endTurn();
-    await vi.waitFor(() => {
-      expect(session.sent).toEqual(['hi', 'go on']);
+    await t.statusIs(other.id, 'idle');
+    expect(session.sent).toEqual(['hi']);
+    expect((await t.agentOf(agent.id)).status).toBe('idle');
+
+    // A handoff turn that fails keeps the last activity and offers no handoff.
+    expect(await ask()).toBe(true);
+    await t.turnSent(0, 2);
+    expect(session.sent[1]).toBe('handoff please');
+    session.endTurn(true);
+    await vi.waitFor(async () => {
+      expect((await t.agentOf(agent.id)).usage.outputTokens).toBe(10);
     });
+    const failed = await t.agentOf(agent.id);
+    expect(failed).toMatchObject({ status: 'idle', lastActivityAt: endedAt });
+    expect(isHandoffTurn(failed)).toBe(true);
+    expect(handoffWritten(failed)).toBe(false);
     const messages = await t.repos.entries.listAfter(agent.id, 0, 50, ['user_message']);
-    expect(messages.map((e) => e.kind === 'user_message' && e.handoff)).toEqual([false, false]);
+    expect(messages.map((e) => e.kind === 'user_message' && e.handoff)).toEqual([false, true]);
   });
 
   it('titles an untitled agent from its first message, but never over a rename', async () => {

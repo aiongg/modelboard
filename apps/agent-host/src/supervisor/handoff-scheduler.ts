@@ -1,33 +1,39 @@
 import type { Clock, Repositories } from '@modelboard/core';
-import { handoffInstruction, newMessageId, toTimestamp } from '@modelboard/shared';
+import { handoffInstruction, isHandoffTurn, newMessageId, toTimestamp } from '@modelboard/shared';
 import type { AgentId, WorkerHandoffInput } from '@modelboard/shared';
 import type { Logger } from 'pino';
+import type { HandoffAnswer } from './supervisor.ts';
 
 const MINUTE = 60_000;
+/** Often enough that chats due together get their turn, one after another, within the window. */
+const SWEEP_MS = 20_000;
 
 export interface HandoffSchedulerDeps {
   repos: Repositories;
   clock: Clock;
-  /** Asks the agent's worker for a handoff turn; resolves to whether it queued one. */
-  handoff: (agentId: AgentId, input: WorkerHandoffInput) => Promise<boolean>;
+  /** Asks the agent's worker for a handoff turn. */
+  handoff: (agentId: AgentId, input: WorkerHandoffInput) => Promise<HandoffAnswer>;
+  /** No user turn waits for a slot and one is free: a handoff would hold nobody up. */
+  slotFree: () => boolean;
   logger: Logger;
   intervalMs?: number;
 }
 
 /**
- * Starts automatic handoff turns (the `autoHandoff` settings): every minute it finds open, idle
+ * Starts automatic handoff turns (the `autoHandoff` settings). Every sweep it finds open, idle
  * chats with a large context whose last turn ended at least `handoffAfterMinutes` ago, but less
  * than `coldAfterMinutes` (the prompt cache's lifetime), and was not itself a handoff, and asks
- * each one's worker for a handoff turn. It runs in the host because workers exit once their
- * agent is quiet; everything it needs is in the database, so after a restart the next sweep
- * picks up where the last host stopped.
+ * the worker of the one nearest to expiry for a handoff turn. Handoffs run one at a time, only
+ * while a slot is free and no user turn waits; the worker drops one that cannot start at once.
+ * It runs in the host because workers exit once their agent is quiet; everything it needs is in
+ * the database, so after a restart the next sweep picks up where the last host stopped.
  */
 export class HandoffScheduler {
   readonly #d: HandoffSchedulerDeps;
   #timer: NodeJS.Timeout | null = null;
   #sweeping = false;
-  /** `agentId@lastActivityAt` of the idle periods a handoff was queued for. */
-  #queued = new Set<string>();
+  /** `agentId@lastActivityAt` of idle periods whose worker would not start: not asked again. */
+  #unavailable = new Set<string>();
 
   constructor(deps: HandoffSchedulerDeps) {
     this.#d = deps;
@@ -38,7 +44,7 @@ export class HandoffScheduler {
       void this.sweep();
     };
     run();
-    this.#timer = setInterval(run, this.#d.intervalMs ?? MINUTE);
+    this.#timer = setInterval(run, this.#d.intervalMs ?? SWEEP_MS);
     this.#timer.unref();
   }
 
@@ -47,16 +53,19 @@ export class HandoffScheduler {
     this.#timer = null;
   }
 
-  /** Asks every chat that is due; returns how many queued a handoff turn this time. */
-  async sweep(): Promise<number> {
-    if (this.#sweeping) return 0;
+  /** Asks the chat due first; returns whether one queued a handoff turn. */
+  async sweep(): Promise<boolean> {
+    if (this.#sweeping) return false;
     this.#sweeping = true;
     const { repos, clock, logger } = this.#d;
     try {
       const settings = await repos.settings.get();
       if (!settings.autoHandoff || settings.handoffAfterMinutes >= settings.coldAfterMinutes) {
-        return 0;
+        return false;
       }
+      if (!this.#d.slotFree()) return false;
+      const busy = await repos.agents.listByStatus(['queued', 'running', 'awaiting_permission']);
+      if (busy.some(isHandoffTurn)) return false;
       const now = Date.parse(clock.now());
       const ttl = settings.coldAfterMinutes * MINUTE;
       const due = await repos.agents.listHandoffDue({
@@ -64,37 +73,35 @@ export class HandoffScheduler {
         endedAfter: toTimestamp(new Date(now - ttl)),
         minContextTokens: settings.coldContextTokens,
       });
-      const queued = new Set<string>();
-      let asked = 0;
+      const unavailable = new Set<string>();
+      let queued = false;
       for (const agent of due) {
         const endedAt = agent.lastActivityAt;
         if (endedAt === null) continue;
         const key = `${agent.id}@${endedAt}`;
-        if (this.#queued.has(key)) {
-          // Queued earlier and dropped by the worker since (it could not start in time).
-          queued.add(key);
+        if (this.#unavailable.has(key)) {
+          unavailable.add(key);
           continue;
         }
+        if (queued) continue;
         try {
-          const ok = await this.#d.handoff(agent.id, {
+          const answer = await this.#d.handoff(agent.id, {
             messageId: newMessageId(),
             text: handoffInstruction(settings),
             afterActivityAt: endedAt,
             notAfter: toTimestamp(new Date(Date.parse(endedAt) + ttl)),
           });
-          if (ok) {
-            queued.add(key);
-            asked++;
-          }
+          if (answer === 'unavailable') unavailable.add(key);
+          queued = answer === 'queued';
         } catch (err) {
           logger.warn({ err, agentId: agent.id }, 'asking for a handoff turn failed');
         }
       }
-      this.#queued = queued;
-      return asked;
+      this.#unavailable = unavailable;
+      return queued;
     } catch (err) {
       logger.error({ err }, 'looking for chats due a handoff failed');
-      return 0;
+      return false;
     } finally {
       this.#sweeping = false;
     }

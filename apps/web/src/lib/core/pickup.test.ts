@@ -80,6 +80,8 @@ describe('coldOffer', () => {
     expect(offer).toMatchObject({ reason: 'handoff', usedTokens: 180_000 });
     expect(offer && describeOffer(offer)).toContain('Handoff written');
     expect(handoffOffer({ ...handedOff, status: 'running' }, now)).toBeNull();
+    // A failed handoff turn kept the last activity of the turn before it.
+    expect(handoffOffer({ ...handedOff, lastActivityAt: endedAgo(53) }, now)).toBeNull();
     const later = { ...handedOff, turnStartedAt: endedAgo(1) };
     expect(handoffOffer(later, now)).toBeNull();
     // The handoff turn is not news: unread goes by the turn before it.

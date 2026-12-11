@@ -441,6 +441,7 @@ describe('use cases', () => {
       agentId = from.id,
       pickup: PickupSnapshot | null = null,
       handoff = false,
+      isError = false,
     ) => {
       const base = { agentId, createdAt: new Date().toISOString() as Timestamp };
       const entries = deps.repos.entries;
@@ -471,7 +472,7 @@ describe('use cases', () => {
         id: id(),
         kind: 'turn_result',
         durationMs: 1,
-        isError: false,
+        isError,
         stopReason: null,
         error: null,
         usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 },
@@ -556,6 +557,19 @@ describe('use cases', () => {
     expect(handedOff.pickup.context).not.toContain('Write a handoff.');
     expect(handedOff.pickup.context).toContain(`itemId "${fromItem.id}"`);
     expect(handedOff.pickup.firstRequest).toBe('FIRST-REQUEST');
+
+    // A handoff turn that failed is no handoff: the digest goes instead.
+    await turn('carry on', 'more work');
+    await turn('Write a handoff.', 'BROKEN-HANDOFF', from.id, null, true, true);
+    const failed = await useCases.agents.pickUp(from.id, {
+      ...input,
+      agentId: newAgentId(),
+      itemId: newItemId(),
+      messageId: newMessageId(),
+    });
+    expect(failed.pickup.context).toContain('Below is a digest');
+    expect(failed.pickup.context).not.toContain('## Handoff');
+    expect(failed.pickup.context).toContain('more work');
   });
 });
 
