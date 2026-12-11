@@ -27,7 +27,7 @@ Browser → API (`apps/server`) → unix socket → agent host → one worker pr
 - Ids are client-generated UUIDs; every endpoint is safe to retry.
 - Never lose what the user typed: unsent input and writes survive a reload.
 - Schema changes are new files in `packages/core/src/infrastructure/db/migrations/`, registered in its `index.ts`. Never edit a shipped migration.
-- Each table has one writing process: the host and workers write agent runtime state and transcript entries; the API writes everything else. One exception: the host titles an agent that still has the default title.
+- Who writes what: only the host and workers write agent runtime state and transcript entries. Workspaces, boards, board items and new agents are written by the API for the user and by the host for agents' tools (`open_agents`, `board_*`), always through `core` use cases, each publishing its event. Only the API writes agent and app settings; the one exception is the host titling an agent that still has the default title.
 - No test calls a real model.
 - The owner sets the password (`pnpm --filter @modelboard/server password`). Never run it.
 - The repo is public: no names, emails, domains, hostnames or home paths in files or commit messages.

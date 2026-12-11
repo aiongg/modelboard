@@ -5,6 +5,18 @@ export type { CoreDeps } from './application/deps.ts';
 export { makeUseCases } from './application/index.ts';
 export type { UseCases } from './application/index.ts';
 export type { AgentUseCases } from './application/agents.ts';
+export { kindHandler } from './application/board-kinds.ts';
+export type { KindHandler } from './application/board-kinds.ts';
+export { makeBoardOperations } from './application/board-operations.ts';
+export type {
+  BoardCreateInput,
+  BoardItemRef,
+  BoardListing,
+  BoardOperations,
+  BoardOperationsOptions,
+  BoardReadResult,
+  BoardUpdateInput,
+} from './application/board-operations.ts';
 export type { FsUseCases } from './application/fs.ts';
 export type { ItemUseCases } from './application/items.ts';
 export type { SettingsUseCases } from './application/settings.ts';

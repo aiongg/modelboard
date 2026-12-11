@@ -1,4 +1,5 @@
 import { makeAgentUseCases } from './agents.ts';
+import { makeBoardOperations } from './board-operations.ts';
 import type { CoreDeps } from './deps.ts';
 import { makeFsUseCases } from './fs.ts';
 import { makeItemUseCases } from './items.ts';
@@ -13,6 +14,7 @@ export const makeUseCases = (deps: CoreDeps) => ({
   settings: makeSettingsUseCases(deps),
   fs: makeFsUseCases(deps),
   spawnAgents: makeSpawnAgents(deps),
+  board: makeBoardOperations(deps),
 });
 
 export type UseCases = ReturnType<typeof makeUseCases>;

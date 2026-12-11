@@ -36,3 +36,14 @@ export class PathNotAllowedError extends DomainError {
     this.name = 'PathNotAllowedError';
   }
 }
+
+/** A write based on an older version of the item than the stored one. */
+export class StaleVersionError extends DomainError {
+  constructor(
+    readonly id: string,
+    readonly version: string,
+  ) {
+    super(`item ${id} changed since version ${version}`);
+    this.name = 'StaleVersionError';
+  }
+}

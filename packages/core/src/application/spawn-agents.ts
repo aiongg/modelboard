@@ -1,5 +1,4 @@
 import {
-  GRID_SIZE,
   ITEM_KIND_SPECS,
   newAgentId,
   newItemId,
@@ -12,14 +11,13 @@ import type {
   BoardItem,
   Effort,
   ModelId,
-  Rect,
   WorkspaceEvent,
   WorkspaceId,
 } from '@modelboard/shared';
 import { buildAgent } from '../domain/agent.ts';
 import { buildAgentItem, nextZ } from '../domain/board-item.ts';
 import { InvalidInputError, NotFoundError } from '../domain/errors.ts';
-import { placeInRowRightOf } from '../domain/placement.ts';
+import { ORIGIN_ANCHOR, placeInRowRightOf } from '../domain/placement.ts';
 import type { CoreDeps } from './deps.ts';
 import { ensureOpenWorkspace } from './workspaces.ts';
 
@@ -37,9 +35,6 @@ export interface SpawnedAgent {
   agent: Agent;
   item: BoardItem;
 }
-
-/** Where windows go on a board that has no window of the parent: right of the origin. */
-const ORIGIN_ANCHOR: Rect = { x: -GRID_SIZE, y: 0, width: 0, height: 0 };
 
 /**
  * Creates agents opened by another agent, with their windows. Windows on the parent's board go

@@ -1,0 +1,75 @@
+import {
+  createDatabase,
+  createRepositories,
+  KyselyTransactionRunner,
+  makeBoardOperations,
+  makeUseCases,
+  NO_CHAT_SEARCH,
+  NodeFileSystem,
+  runMigrations,
+  systemClock,
+} from '@modelboard/core';
+import { newAgentId, newItemId, newWorkspaceId } from '@modelboard/shared';
+import { afterEach, describe, expect, it } from 'vitest';
+import { forwardedHostTools, hostTools } from '../src/tools/index.ts';
+
+const db = createDatabase(':memory:');
+
+afterEach(async () => {
+  await db.destroy();
+});
+
+describe('board tools', () => {
+  it('match what workers offer and hand a stale writer the current note', async () => {
+    await runMigrations(db);
+    const deps = {
+      repos: createRepositories(db),
+      tx: new KyselyTransactionRunner(db),
+      clock: systemClock,
+      events: { publish: () => undefined },
+      fs: new NodeFileSystem('/'),
+      accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve('/x') },
+      chatSearch: NO_CHAT_SEARCH,
+    };
+    const useCases = makeUseCases(deps);
+    const { workspace } = await useCases.workspaces.openWorkspace({
+      id: newWorkspaceId(),
+      path: '/',
+    });
+    const { agent } = await useCases.agents.createAgent(workspace.id, {
+      agentId: newAgentId(),
+      itemId: newItemId(),
+      x: 0,
+      y: 0,
+    });
+    const tools = hostTools(
+      {
+        spawnAgents: useCases.spawnAgents,
+        board: makeBoardOperations(deps, { quietMs: 0 }),
+        sendMessage: () => Promise.resolve(),
+      },
+      agent.id,
+    );
+    const forwarded = forwardedHostTools(() => Promise.resolve({ text: '' }));
+    expect(forwarded.map((t) => [t.name, t.description])).toEqual(
+      tools.map((t) => [t.name, t.description]),
+    );
+    const create = tools.find((t) => t.name === 'board_create');
+    expect(create?.description).toContain('note { text: Markdown text');
+    const update = tools.find((t) => t.name === 'board_update');
+    expect(update?.description).toContain('note { text (optional): Markdown text');
+
+    const call = async (name: string, args: unknown) => {
+      const tool = tools.find((t) => t.name === name);
+      if (!tool) throw new Error(name);
+      return tool.handler(args);
+    };
+    const created = await call('board_create', { kind: 'note', data: { text: 'one' } });
+    const { itemId, version } = JSON.parse(created.text) as { itemId: string; version: string };
+    await call('board_update', { itemId, version, data: { text: 'two' } });
+    const stale = await call('board_update', { itemId, version, data: { text: 'three' } });
+    expect(stale.isError).toBe(true);
+    expect(stale.text).toContain('"text":"two"');
+    expect((await call('board_update', { itemId, data: { text: 'x' } })).text).toContain('version');
+  });
+});

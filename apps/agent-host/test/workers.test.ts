@@ -86,6 +86,7 @@ const setup = async () => {
       records: new AgentRecords(repos, bus, systemClock),
       bus,
       spawnAgents: useCasesFor(bus).spawnAgents,
+      board: useCasesFor(bus).board,
       scheduler: new SlotScheduler({
         maxRunning: 6,
         minFreeBytes: 0,

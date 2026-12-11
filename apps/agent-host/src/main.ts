@@ -96,6 +96,7 @@ const main = async (): Promise<void> => {
     records: new AgentRecords(repos, bus, systemClock),
     bus,
     spawnAgents: useCases.spawnAgents,
+    board: useCases.board,
     scheduler: new SlotScheduler({
       maxRunning: config.maxRunningAgents,
       minFreeBytes: config.minFreeMemoryBytes,

@@ -27,11 +27,7 @@ import type { AgentRuntime } from '../runtime/agent-runtime.ts';
 import { AgentRecords } from '../sessions/agent-records.ts';
 import { PermissionBroker } from '../sessions/permission-broker.ts';
 import { SessionManager } from '../sessions/session-manager.ts';
-import {
-  forwardedOpenAgentsTool,
-  MODELBOARD_PROMPT_NOTE,
-  OPEN_AGENTS_TOOL,
-} from '../tools/open-agents.ts';
+import { forwardedHostTools, MODELBOARD_PROMPT_NOTE } from '../tools/index.ts';
 import { HostChannel } from './host-channel.ts';
 
 const QUIET_CHECK_MS = 1_000;
@@ -91,7 +87,7 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
     idleTimeoutMs: deps.idleTimeoutMs,
     defaultConfigDir: deps.defaultConfigDir,
     systemPromptAppend: MODELBOARD_PROMPT_NOTE,
-    toolsFor: () => [forwardedOpenAgentsTool((args) => channel.callTool(OPEN_AGENTS_TOOL, args))],
+    toolsFor: () => forwardedHostTools((name, args) => channel.callTool(name, args)),
   });
   await records.get(agentId);
 

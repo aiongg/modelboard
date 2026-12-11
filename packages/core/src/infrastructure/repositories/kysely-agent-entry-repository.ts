@@ -1,5 +1,5 @@
 import { AgentEntry } from '@modelboard/shared';
-import type { AgentEntryDraft, AgentId, EntryId } from '@modelboard/shared';
+import type { AgentEntryDraft, AgentEntryKind, AgentId, EntryId } from '@modelboard/shared';
 import type { Kysely, Selectable } from 'kysely';
 import { sql } from 'kysely';
 import type { AgentEntryRepository } from '../../domain/ports.ts';
@@ -28,6 +28,22 @@ export class KyselyAgentEntryRepository implements AgentEntryRepository {
       .limit(limit)
       .execute();
     return rows.map(toEntity);
+  }
+
+  async listRecent(
+    agentId: AgentId,
+    limit: number,
+    kinds?: readonly AgentEntryKind[],
+  ): Promise<AgentEntry[]> {
+    let query = this.db
+      .selectFrom('agent_entries')
+      .selectAll()
+      .where('agent_id', '=', agentId)
+      .orderBy('seq', 'desc')
+      .limit(limit);
+    if (kinds !== undefined) query = query.where('kind', 'in', [...kinds]);
+    const rows = await query.execute();
+    return rows.reverse().map(toEntity);
   }
 
   async findById(id: EntryId): Promise<AgentEntry | undefined> {
