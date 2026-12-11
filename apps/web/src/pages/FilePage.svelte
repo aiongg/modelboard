@@ -1,7 +1,7 @@
 <script lang="ts">
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import X from '@lucide/svelte/icons/x';
-  import type { ItemId, WorkspaceId } from '@modelboard/shared';
+  import type { FileSelection, ItemId, WorkspaceId } from '@modelboard/shared';
   import IconButton from '../components/atoms/IconButton.svelte';
   import FileViewer from '../components/organisms/FileViewer.svelte';
   import ItemFullscreen from '../components/templates/ItemFullscreen.svelte';
@@ -68,6 +68,10 @@
       {source}
       path={file.data.path}
       line={file.data.line ?? null}
+      selection={file.data.selection ?? null}
+      onSelect={(selection: FileSelection | null) => {
+        board.setFileSelection(itemId, selection);
+      }}
       {rootName}
       onNavigate={(path: string) => {
         board.navigateFile(itemId, path);

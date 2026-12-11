@@ -1,4 +1,4 @@
-import { fileName, noteFirstLine } from '@modelboard/shared';
+import { fileName, noteFirstLine, selectionRange } from '@modelboard/shared';
 import type { AgentId, BoardItem, ItemId, ItemKind } from '@modelboard/shared';
 import type { WrittenItem } from './boardWrites.ts';
 import type { AttachedItem } from './transcript.ts';
@@ -34,7 +34,12 @@ export const itemLabel = (
     case 'agent':
       return { kind: 'agent', title: agentTitle(item.data.agentId) ?? 'Agent' };
     case 'file':
-      return { kind: 'file', title: fileName(item.data.path) || 'Workspace folder' };
+      return {
+        kind: 'file',
+        title: `${fileName(item.data.path) || 'Workspace folder'}${
+          item.data.selection ? `:${selectionRange(item.data.selection)}` : ''
+        }`,
+      };
   }
 };
 

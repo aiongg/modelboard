@@ -1,5 +1,11 @@
-import { FILE_TEXT_MAX_BYTES, fileLanguage, fileMedia } from '@modelboard/shared';
-import type { FileContent, FileEntry, FileStat, WorkspaceId } from '@modelboard/shared';
+import { FILE_TEXT_MAX_BYTES, fileLanguage, fileMedia, selectionRange } from '@modelboard/shared';
+import type {
+  FileContent,
+  FileEntry,
+  FileSelection,
+  FileStat,
+  WorkspaceId,
+} from '@modelboard/shared';
 import { BINARY_SNIFF_BYTES, contentKind, textHead } from '../domain/file-content.ts';
 import { DomainError, InvalidInputError, NotFoundError } from '../domain/errors.ts';
 import type { FileSystem, Repositories } from '../domain/ports.ts';
@@ -80,6 +86,42 @@ export const readFileForAgent = async (
     return `${shown}\n\n${content.text}${cut}`;
   } catch (err) {
     if (err instanceof DomainError) return `${shown}: ${err.message}`;
+    throw err;
+  }
+};
+
+/**
+ * A selection of a text file as an agent receives it: `path:from-to`, those lines numbered, and a
+ * note that the whole file is at `path`. Falls back to the whole-file text for a folder, a file
+ * that is not text, or an error.
+ */
+export const readSelectionForAgent = async (
+  fs: FileSystem,
+  root: string,
+  path: string,
+  selection: FileSelection,
+): Promise<string> => {
+  const whole = async () => readFileForAgent(fs, root, path);
+  try {
+    const file = await fs.statInside(root, path);
+    if (file.kind === 'dir') return await whole();
+    const content = await readContent(fs, root, path, AGENT_TEXT_MAX_BYTES, AGENT_TEXT_MAX_LINES);
+    if (content.text === undefined) return await whole();
+    const lines = content.text.split('\n');
+    if (lines.at(-1) === '') lines.pop();
+    const to = Math.min(selection.to, lines.length);
+    const chosen = lines.slice(selection.from - 1, to);
+    const width = String(to).length;
+    const numbered = chosen.map((l, i) => `${String(selection.from + i).padStart(width)}  ${l}`);
+    return [
+      `${path}:${selectionRange(selection)}`,
+      '',
+      ...numbered,
+      '',
+      `[Selected lines only; the whole file is at ${path}]`,
+    ].join('\n');
+  } catch (err) {
+    if (err instanceof DomainError) return await whole();
     throw err;
   }
 };

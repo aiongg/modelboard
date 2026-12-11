@@ -29,12 +29,26 @@ export const noteFirstLine = (text: string): string | null =>
 export const AgentItemData = z.object({ agentId: AgentId });
 export type AgentItemData = z.infer<typeof AgentItemData>;
 
+/** Whole lines of a file, 1-based and inclusive. */
+export const FileSelection = z
+  .object({ from: z.number().int().min(1), to: z.number().int().min(1) })
+  .refine((s) => s.from <= s.to, 'from is after to');
+export type FileSelection = z.infer<typeof FileSelection>;
+
+/** `12-40`, or `12` for one line. */
+export const selectionRange = (selection: FileSelection): string =>
+  selection.from === selection.to
+    ? String(selection.from)
+    : `${String(selection.from)}-${String(selection.to)}`;
+
 /** A file window: a file (`path` to it) or a folder's listing (`path` to the folder). */
 export const FileData = z.object({
   /** Relative to the workspace folder; `''` is the folder itself. */
   path: WorkspaceFilePath,
   /** 1-based line to scroll to and highlight; null clears it. */
   line: z.number().int().min(1).nullable().optional(),
+  /** Lines the user selected to point an agent at; null or absent for none. */
+  selection: FileSelection.nullable().optional(),
 });
 export type FileData = z.infer<typeof FileData>;
 
