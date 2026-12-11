@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -74,28 +74,43 @@ describe('quota files', () => {
     const command = join(dir, 'refresh.sh');
     writeFileSync(command, `#!/bin/sh\necho "$1" >> '${marker}'\n`);
     chmodSync(command, 0o755);
-    writeFileSync(join(dir, 'other-name.json'), reading('/cfg/.claude-work/', T - 600, 40));
+    const workDir = join(dir, 'cfg-work');
+    mkdirSync(workDir);
+    writeFileSync(
+      join(workDir, '.claude.json'),
+      JSON.stringify({ projects: {}, oauthAccount: { accountUuid: 'u-work', emailAddress: 'w' } }),
+    );
+    writeFileSync(join(dir, 'other-name.json'), reading(`${workDir}/`, T - 600, 40));
     writeFileSync(join(dir, 'broken.json'), '{');
     let now = T * 1000;
     const files = new ClaudeQuotaFiles(dir, { refreshCommand: command, now: () => now });
 
+    const work = [{ name: 'work', identity: 'w@example.com', configDir: workDir }];
     const first = await files.read([
-      { name: 'work', configDir: '/cfg/.claude-work' },
-      { name: 'home', configDir: '/cfg/.claude-home' },
+      ...work,
+      // Not signed in: no UUID and no reading, which alone would not start a refresh.
+      { name: 'home', identity: null, configDir: join(dir, 'cfg-home') },
+      { name: 'gone', identity: null, configDir: null },
     ]);
     expect(first.quota).toEqual([
       {
         account: 'work',
-        readAt: iso(T - 600),
-        fiveHour: null,
-        weekly: {
-          usedPercent: 40,
-          resetsAt: iso(T + 86_400),
-          burnPerHour: null,
-          burnMinutes: null,
-          runsOutAt: null,
+        accountUuid: 'u-work',
+        identity: 'w@example.com',
+        reading: {
+          readAt: iso(T - 600),
+          fiveHour: null,
+          weekly: {
+            usedPercent: 40,
+            resetsAt: iso(T + 86_400),
+            burnPerHour: null,
+            burnMinutes: null,
+            runsOutAt: null,
+          },
         },
       },
+      { account: 'home', accountUuid: null, identity: null, reading: null },
+      { account: 'gone', accountUuid: null, identity: null, reading: null },
     ]);
     expect(first.refreshing).toBe(true);
 
@@ -109,7 +124,6 @@ describe('quota files', () => {
     await expect.poll(ran).toBe('refresh\n');
     // Still old, but a refresh ran a minute ago.
     now += 60_000;
-    const work = [{ name: 'work', configDir: '/cfg/.claude-work' }];
     await expect.poll(async () => (await files.read(work)).refreshing).toBe(false);
     expect(ran()).toBe('refresh\n');
   });

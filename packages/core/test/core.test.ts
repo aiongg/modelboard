@@ -45,8 +45,8 @@ import {
 import type { TranscriptReader } from '../src/index.ts';
 
 const ACCOUNTS: Account[] = [
-  { name: 'a', label: 'a', identity: null, active: false },
-  { name: 'b', label: 'b', identity: 'b@example.com', active: true },
+  { name: 'a', label: 'a', identity: null, signedIn: null, active: false },
+  { name: 'b', label: 'b', identity: 'b@example.com', signedIn: true, active: true },
 ];
 
 let home: string;
@@ -694,11 +694,12 @@ describe('use cases', () => {
 describe('parseAccountTable', () => {
   it('reads the active marker and identities', () => {
     const table = parseAccountTable(
-      '  a        /h/.claude-a (logged in as a@x.org)\n* b        /h/.claude-b\n\nsome footer: text\n',
+      '  a        /h/.claude-a (logged in as a@x.org)\n* b        /h/.claude-b\n  c   /h/.claude-c (not logged in)\n\nsome footer: text\n',
     );
     expect(Object.fromEntries(table)).toEqual({
-      a: { active: false, identity: 'a@x.org' },
-      b: { active: true, identity: null },
+      a: { active: false, identity: 'a@x.org', signedIn: true },
+      b: { active: true, identity: null, signedIn: null },
+      c: { active: false, identity: null, signedIn: false },
     });
   });
 });

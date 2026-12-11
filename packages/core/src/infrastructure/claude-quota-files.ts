@@ -3,7 +3,7 @@ import { constants } from 'node:fs';
 import { access, open, readdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { toTimestamp } from '@modelboard/shared';
-import type { AccountQuota, QuotaWindow } from '@modelboard/shared';
+import type { AccountQuota, QuotaReading, QuotaWindow } from '@modelboard/shared';
 import { z } from 'zod';
 import type { AccountDir, QuotaSource } from '../domain/ports.ts';
 
@@ -19,7 +19,7 @@ const Reading = z.object({
     .nullish()
     .transform((r) => r ?? {}),
 });
-export type QuotaReading = z.infer<typeof Reading>;
+export type QuotaFile = z.infer<typeof Reading>;
 
 /** A line of `<account>.history.jsonl`; times in epoch seconds. */
 const HistoryPoint = z.object({
@@ -31,7 +31,7 @@ const HistoryPoint = z.object({
 });
 export type HistoryPoint = z.infer<typeof HistoryPoint>;
 
-export const parseQuotaReading = (text: string): QuotaReading | null => {
+export const parseQuotaReading = (text: string): QuotaFile | null => {
   try {
     const parsed = Reading.safeParse(JSON.parse(text));
     return parsed.success ? parsed.data : null;
@@ -150,6 +150,11 @@ export interface ClaudeQuotaFilesOptions {
 
 const normalDir = (dir: string): string => resolve(dir);
 
+const UUID_TTL_MS = 5 * 60_000;
+const ClaudeJson = z.object({
+  oauthAccount: z.object({ accountUuid: z.string().min(1).optional() }).nullish(),
+});
+
 /**
  * Plan usage from the files an outside tool keeps in one folder: `<name>.json` with the latest
  * reading and `<name>.history.jsonl` with every change. Files are matched to accounts by the
@@ -166,6 +171,7 @@ export class ClaudeQuotaFiles implements QuotaSource {
   readonly #now: () => number;
   #running = false;
   #lastStart = -Infinity;
+  readonly #uuids = new Map<string, { at: number; value: Promise<string | null> }>();
 
   constructor(dir: string, options: ClaudeQuotaFilesOptions = {}) {
     this.#dir = dir;
@@ -181,36 +187,61 @@ export class ClaudeQuotaFiles implements QuotaSource {
     accounts: readonly AccountDir[],
   ): Promise<{ quota: AccountQuota[]; refreshing: boolean }> {
     const readings = await this.#readings();
-    const found = await Promise.all(
-      accounts.map(async ({ name, configDir }): Promise<AccountQuota | null> => {
-        const match = readings.get(normalDir(configDir));
-        if (match === undefined) return null;
-        const { reading, file } = match;
-        const writtenAt = reading.written_at;
-        const history = await readHistoryTail(
-          join(this.#dir, `${file}.history.jsonl`),
-          writtenAt - WINDOWS.d7.lookbackS,
-        );
+    const quota = await Promise.all(
+      accounts.map(async ({ name, identity, configDir }): Promise<AccountQuota> => {
+        const match = configDir === null ? undefined : readings.get(normalDir(configDir));
         return {
           account: name,
-          readAt: time(writtenAt),
-          fiveHour: quotaWindow(reading.rate_limits.five_hour, writtenAt, history, 'h5'),
-          weekly: quotaWindow(reading.rate_limits.seven_day, writtenAt, history, 'd7'),
+          accountUuid: configDir === null ? null : await this.#uuidOf(configDir),
+          identity,
+          reading: match === undefined ? null : await this.#reading(match.reading, match.file),
         };
       }),
     );
-    const quota = found.filter((q) => q !== null);
-    const stale =
-      quota.length < accounts.length ||
-      quota.some((q) => this.#now() - Date.parse(q.readAt) >= this.#staleAfterMs);
+    // An account without a login has no UUID and gets no reading, so it doesn't count.
+    const stale = quota.some((q) =>
+      q.reading === null
+        ? q.accountUuid !== null
+        : this.#now() - Date.parse(q.reading.readAt) >= this.#staleAfterMs,
+    );
     const refreshing = await this.#refreshIf(stale);
     return { quota, refreshing };
   }
 
+  async #reading(file: QuotaFile, name: string): Promise<QuotaReading> {
+    const writtenAt = file.written_at;
+    const history = await readHistoryTail(
+      join(this.#dir, `${name}.history.jsonl`),
+      writtenAt - WINDOWS.d7.lookbackS,
+    );
+    return {
+      readAt: time(writtenAt),
+      fiveHour: quotaWindow(file.rate_limits.five_hour, writtenAt, history, 'h5'),
+      weekly: quotaWindow(file.rate_limits.seven_day, writtenAt, history, 'd7'),
+    };
+  }
+
+  /**
+   * The account's UUID: `oauthAccount.accountUuid` in `<configDir>/.claude.json`, the one field
+   * read from it. Cached, since the file is large.
+   */
+  #uuidOf(configDir: string): Promise<string | null> {
+    const key = normalDir(configDir);
+    const cached = this.#uuids.get(key);
+    if (cached !== undefined && this.#now() - cached.at < UUID_TTL_MS) return cached.value;
+    const value = readFile(join(key, '.claude.json'), 'utf8')
+      .then(
+        (text) => ClaudeJson.safeParse(JSON.parse(text)).data?.oauthAccount?.accountUuid ?? null,
+      )
+      .catch(() => null);
+    this.#uuids.set(key, { at: this.#now(), value });
+    return value;
+  }
+
   /** The latest reading per config dir, with the file name it was read from (no extension). */
-  async #readings(): Promise<Map<string, { reading: QuotaReading; file: string }>> {
+  async #readings(): Promise<Map<string, { reading: QuotaFile; file: string }>> {
     const names = await readdir(this.#dir).catch(() => [] as string[]);
-    const found = new Map<string, { reading: QuotaReading; file: string }>();
+    const found = new Map<string, { reading: QuotaFile; file: string }>();
     await Promise.all(
       names
         .filter((n) => n.endsWith('.json') && !n.startsWith('.'))

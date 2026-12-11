@@ -1,17 +1,17 @@
 <script lang="ts">
-  import type { AccountQuota } from '@modelboard/shared';
   import { formatQuotaPercent, quotaView } from '../../lib/core/quota.ts';
+  import type { PlanUsage } from '../types.ts';
 
   interface Props {
-    quota: AccountQuota;
+    usage: PlanUsage;
     now: number;
     /** One line per limit without the burn rate, for lists of accounts. */
     compact?: boolean;
   }
 
-  let { quota, now, compact = false }: Props = $props();
+  let { usage, now, compact = false }: Props = $props();
 
-  const view = $derived(quotaView(quota, now));
+  const view = $derived(quotaView(usage.reading, now));
   const windows = $derived([view.fiveHour, view.weekly]);
 </script>
 
@@ -29,7 +29,9 @@
     </span>
   {/each}
   {#if !compact || view.stale}
-    <span class="age" class:stale={view.stale}>Plan usage {view.age}</span>
+    <span class="age" class:stale={view.stale}>
+      Plan usage {view.age}{usage.from ? ` on ${usage.from}` : ''}
+    </span>
   {/if}
 </span>
 

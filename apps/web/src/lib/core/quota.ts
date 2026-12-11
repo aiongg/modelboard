@@ -1,4 +1,4 @@
-import type { Account, AccountQuota, QuotaWindow } from '@modelboard/shared';
+import type { AccountQuota, MachineId, QuotaReading, QuotaWindow } from '@modelboard/shared';
 
 /** A limit used this much warns. */
 export const QUOTA_WARN_PERCENT = 90;
@@ -91,7 +91,7 @@ export interface QuotaView {
   warn: boolean;
 }
 
-export const quotaView = (q: AccountQuota, now: number): QuotaView => {
+export const quotaView = (q: QuotaReading, now: number): QuotaView => {
   const fiveHour = windowView('5h', q.fiveHour, now);
   const weekly = windowView('Weekly', q.weekly, now);
   const age = Math.max(0, now - Date.parse(q.readAt));
@@ -108,7 +108,7 @@ export const quotaView = (q: AccountQuota, now: number): QuotaView => {
  * One line on the limits an account is near, for starting new work on it: "5h limit at 92%,
  * resets 19:30 (in 1h 28m)". Null when neither warns.
  */
-export const quotaWarning = (q: AccountQuota, now: number): string | null => {
+export const quotaWarning = (q: QuotaReading, now: number): string | null => {
   const view = quotaView(q, now);
   const parts = [view.fiveHour, view.weekly]
     .filter((w) => w.warn)
@@ -120,12 +120,60 @@ export const quotaWarning = (q: AccountQuota, now: number): string | null => {
   return `${parts.join('; ')}${view.stale ? ` (${view.age})` : ''}`;
 };
 
-/** The quota of the account an agent uses; `null` is whichever account is active. */
-export const quotaOf = (
-  account: string | null,
-  accounts: readonly Account[],
-  quota: readonly AccountQuota[],
-): AccountQuota | null => {
-  const name = account ?? accounts.find((a) => a.active)?.name;
-  return quota.find((q) => q.account === name) ?? null;
+/** The readings one instance (`null`: this one) gave for its accounts. */
+export interface MachineQuota {
+  machine: MachineId | null;
+  accounts: readonly AccountQuota[];
+}
+
+/** A reading and the instance that took it. */
+export interface SharedReading {
+  reading: QuotaReading;
+  machine: MachineId | null;
+}
+
+export const quotaKey = (machine: MachineId | null, account: string): string =>
+  `${machine ?? ''}/${account}`;
+
+/**
+ * A plan belongs to the person, not the machine: for each account on each instance (by
+ * `quotaKey`), the freshest reading of the same account from any instance. Accounts are the same
+ * when they share the account UUID or the login email; names may differ between machines.
+ */
+export const mergeQuota = (all: readonly MachineQuota[]): ReadonlyMap<string, SharedReading> => {
+  const entries = all.flatMap(({ machine, accounts }) => accounts.map((q) => ({ machine, q })));
+  const parent = entries.map((_, i) => i);
+  const root = (i: number): number => {
+    let r = i;
+    while (parent[r] !== r) r = parent[r] ?? r;
+    return r;
+  };
+  const firstWith = new Map<string, number>();
+  entries.forEach(({ q }, i) => {
+    const ids = [
+      q.accountUuid === null ? null : `uuid:${q.accountUuid}`,
+      q.identity === null ? null : `email:${q.identity.toLowerCase()}`,
+    ];
+    for (const id of ids) {
+      if (id === null) continue;
+      const first = firstWith.get(id);
+      if (first === undefined) firstWith.set(id, i);
+      else parent[root(i)] = root(first);
+    }
+  });
+  const freshest = new Map<number, SharedReading>();
+  entries.forEach(({ machine, q }, i) => {
+    if (q.reading === null) return;
+    const r = root(i);
+    const best = freshest.get(r);
+    if (best === undefined || Date.parse(q.reading.readAt) > Date.parse(best.reading.readAt)) {
+      freshest.set(r, { reading: q.reading, machine });
+    }
+  });
+  const merged = new Map<string, SharedReading>();
+  entries.forEach(({ machine, q }, i) => {
+    const best = freshest.get(root(i));
+    if (best) merged.set(quotaKey(machine, q.account), best);
+  });
+  return merged;
 };

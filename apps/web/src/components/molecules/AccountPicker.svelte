@@ -2,19 +2,19 @@
   import Check from '@lucide/svelte/icons/check';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import UserRound from '@lucide/svelte/icons/user-round';
-  import type { Account, AccountQuota } from '@modelboard/shared';
-  import { quotaOf } from '../../lib/core/quota.ts';
+  import type { Account } from '@modelboard/shared';
   import ChipButton from '../atoms/ChipButton.svelte';
   import Icon from '../atoms/Icon.svelte';
   import Popover from '../atoms/Popover.svelte';
+  import type { PlanUsage } from '../types.ts';
   import QuotaDetails from './QuotaDetails.svelte';
 
   interface Props {
     /** Null: the agent uses whichever account is active. */
     account: string | null;
     accounts: readonly Account[];
-    /** Plan usage of the accounts that have a reading. */
-    quota?: readonly AccountQuota[];
+    /** Plan usage of an account (`null`: the active one), from any machine. */
+    planUsage?: ((account: string | null) => PlanUsage | null) | undefined;
     /** The list opened: read plan usage if it is old. */
     onOpen?: (() => void) | undefined;
     /** The chat has turns, so a change rereads all of it. */
@@ -27,7 +27,7 @@
   let {
     account,
     accounts,
-    quota = [],
+    planUsage = () => null,
     onOpen,
     warnReread,
     compact = false,
@@ -45,9 +45,16 @@
       ? (active?.label ?? 'Default')
       : (accounts.find((a) => a.name === account)?.label ?? account),
   );
-  const choices = $derived<{ value: string | null; label: string; detail: string | null }[]>([
-    { value: null, label: 'Active account', detail: active?.label ?? null },
-    ...accounts.map((a) => ({ value: a.name, label: a.label, detail: a.identity })),
+  const choices = $derived<
+    { value: string | null; label: string; detail: string | null; signedOut: boolean }[]
+  >([
+    { value: null, label: 'Active account', detail: active?.label ?? null, signedOut: false },
+    ...accounts.map((a) => ({
+      value: a.name,
+      label: a.label,
+      detail: a.identity,
+      signedOut: a.signedIn === false,
+    })),
   ]);
 
   function pick(value: string | null) {
@@ -89,7 +96,7 @@
     <div class="body">
       <ul class="list">
         {#each choices as choice (choice.value ?? '')}
-          {@const usage = quotaOf(choice.value, accounts, quota)}
+          {@const usage = planUsage(choice.value)}
           <li>
             <button
               type="button"
@@ -102,7 +109,8 @@
               <span class="labels">
                 <span>{choice.label}</span>
                 {#if choice.detail}<span class="detail">{choice.detail}</span>{/if}
-                {#if usage}<QuotaDetails quota={usage} {now} compact />{/if}
+                {#if choice.signedOut}<span class="signed-out">Not signed in here</span>{/if}
+                {#if usage}<QuotaDetails {usage} {now} compact />{/if}
               </span>
               {#if choice.value === account}<Icon icon={Check} size={14} />{/if}
             </button>
@@ -185,6 +193,11 @@
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
     text-overflow: ellipsis;
+  }
+
+  .signed-out {
+    color: var(--color-warning);
+    font-size: var(--text-xs);
   }
 
   .warning {

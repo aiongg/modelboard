@@ -1,7 +1,7 @@
 import { toTimestamp } from '@modelboard/shared';
-import type { Account, AccountQuota, QuotaWindow } from '@modelboard/shared';
+import type { AccountQuota, MachineId, QuotaReading, QuotaWindow } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
-import { quotaOf, quotaView, quotaWarning } from './quota.ts';
+import { mergeQuota, quotaKey, quotaView, quotaWarning } from './quota.ts';
 
 const NOW = Date.parse('2026-12-11T12:00:00Z');
 const at = (minutes: number) => toTimestamp(new Date(NOW + minutes * 60_000));
@@ -15,8 +15,7 @@ const limit = (fields: Partial<QuotaWindow>): QuotaWindow => ({
   ...fields,
 });
 
-const quota = (fields: Partial<AccountQuota>): AccountQuota => ({
-  account: 'work',
+const quota = (fields: Partial<QuotaReading>): QuotaReading => ({
   readAt: at(-1),
   fiveHour: null,
   weekly: null,
@@ -64,14 +63,47 @@ describe('quota', () => {
     expect(quotaWarning(old, NOW)).toMatch(/\(read 25 min ago\)$/);
   });
 
-  it('finds the active account’s quota for an agent without one', () => {
-    const accounts = [
-      { name: 'home', active: false },
-      { name: 'work', active: true },
-    ] as Account[];
-    const list = [quota({ account: 'home' }), quota({})];
-    expect(quotaOf(null, accounts, list)?.account).toBe('work');
-    expect(quotaOf('home', accounts, list)?.account).toBe('home');
-    expect(quotaOf('gone', accounts, list)).toBeNull();
+  it('shows each account the freshest reading of the same person on any machine', () => {
+    const mac = 'mac' as MachineId;
+    const entry = (fields: Partial<AccountQuota>): AccountQuota => ({
+      account: 'work',
+      accountUuid: null,
+      identity: null,
+      reading: null,
+      ...fields,
+    });
+    const merged = mergeQuota([
+      {
+        machine: null,
+        accounts: [
+          entry({ accountUuid: 'u1', reading: quota({ readAt: at(-30) }) }),
+          // Signed out here: no email, but the UUID is still known.
+          entry({ account: 'home', accountUuid: 'u2' }),
+          entry({ account: 'solo', reading: quota({ readAt: at(-1) }) }),
+        ],
+      },
+      {
+        machine: mac,
+        accounts: [
+          entry({ account: 'job', accountUuid: 'u1', reading: quota({ readAt: at(-2) }) }),
+          // Another name, matched by email to the entry with UUID u2 below.
+          entry({ account: 'mine', identity: 'Me@x.org', reading: quota({ readAt: at(-5) }) }),
+          entry({ account: 'mine2', accountUuid: 'u2', identity: 'me@x.org' }),
+          entry({ account: 'solo', reading: quota({ readAt: at(-60) }) }),
+        ],
+      },
+    ]);
+    expect(merged.get(quotaKey(null, 'work'))).toEqual({
+      machine: mac,
+      reading: quota({ readAt: at(-2) }),
+    });
+    expect(merged.get(quotaKey(mac, 'job'))?.reading.readAt).toBe(at(-2));
+    expect(merged.get(quotaKey(null, 'home'))).toEqual({
+      machine: mac,
+      reading: quota({ readAt: at(-5) }),
+    });
+    // Same name, but nothing says it is the same account.
+    expect(merged.get(quotaKey(null, 'solo'))?.reading.readAt).toBe(at(-1));
+    expect(merged.get(quotaKey(mac, 'solo'))?.reading.readAt).toBe(at(-60));
   });
 });

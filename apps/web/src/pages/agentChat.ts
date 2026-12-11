@@ -15,6 +15,7 @@ import type { OutgoingMessage } from '../lib/core/transcript.ts';
 import type { AgentsStore } from '../lib/state/agentsStore.svelte.ts';
 import type { BoardStore } from '../lib/state/boardStore.svelte.ts';
 import type { CommandsStore } from '../lib/state/commandsStore.svelte.ts';
+import type { MachinesStore } from '../lib/state/machinesStore.svelte.ts';
 import type { MachineSettings, SettingsStore } from '../lib/state/settingsStore.svelte.ts';
 import type { UploadsStore } from '../lib/state/uploadsStore.svelte.ts';
 import type { AgentUploadActions } from './fileUploads.ts';
@@ -65,6 +66,7 @@ export const agentChatData = (
   workspaceId: WorkspaceId,
   uploads: UploadsStore,
   machine: () => MachineId | null = () => null,
+  machineName: (machine: MachineId | null) => string = () => 'another machine',
 ): AgentChatData => {
   const placeholder = placeholderAgent(id, workspaceId, settings.of(machine()));
   return {
@@ -109,8 +111,15 @@ export const agentChatData = (
     get accounts() {
       return settings.of(machine()).accounts;
     },
-    get quota() {
-      return settings.quota(machine());
+    planUsage: (account) => {
+      const here = machine();
+      const name = account ?? settings.of(here).accounts.find((a) => a.active)?.name;
+      const shared = name === undefined ? null : settings.quota(here, name);
+      if (shared === null) return null;
+      return {
+        reading: shared.reading,
+        from: shared.machine === here ? null : machineName(shared.machine),
+      };
     },
     agentTitle: (other) => agents.get(other)?.title ?? null,
     get coldLimits() {
@@ -121,6 +130,19 @@ export const agentChatData = (
     },
   };
 };
+
+/**
+ * Where plan usage comes from: every instance that answers (a plan belongs to the person, so any
+ * machine's reading counts), and their names for "read on …".
+ */
+export const quotaSources = (machines: MachinesStore) => ({
+  name: (id: MachineId | null): string =>
+    id === null ? 'this machine' : (machines.get(id)?.name ?? 'another machine'),
+  online: (): (MachineId | null)[] => [
+    null,
+    ...machines.list.filter((m) => m.online).map((m) => m.id),
+  ],
+});
 
 /** `onOpenItem` also shows the new chat after a pickup. */
 export const agentChatActions = (
