@@ -8,15 +8,21 @@ import {
   KyselyTransactionRunner,
   makeUseCases,
   NO_CHAT_SEARCH,
+  NO_GITHUB,
+  NO_TRANSCRIPTS,
   NodeFileSystem,
   runMigrations,
   systemClock,
 } from '@modelboard/core';
 import {
+  DEFAULT_HANDOFF_INSTRUCTION,
+  handoffWritten,
+  isHandoffTurn,
   newAgentId,
   newItemId,
   newMessageId,
   newWorkspaceId,
+  toTimestamp,
   WorkerLiveResponse,
   workerPaths,
 } from '@modelboard/shared';
@@ -27,6 +33,7 @@ import { HostEventBus } from '../src/link/event-bus.ts';
 import { AgentRecords } from '../src/sessions/agent-records.ts';
 import { AgentSessionFiles } from '../src/sessions/session-files.ts';
 import { InProcessWorkerLauncher } from '../src/supervisor/launcher.ts';
+import { HandoffScheduler } from '../src/supervisor/handoff-scheduler.ts';
 import { SlotScheduler } from '../src/supervisor/slot-scheduler.ts';
 import { WorkerSupervisor } from '../src/supervisor/supervisor.ts';
 import { startWorker } from '../src/worker/worker.ts';
@@ -79,6 +86,8 @@ const setup = async () => {
       socketPath,
       release: dir,
       repos,
+      fs: new NodeFileSystem(dir),
+      github: NO_GITHUB,
       runtime,
       accounts,
       clock: systemClock,
@@ -97,6 +106,8 @@ const setup = async () => {
       fs: new NodeFileSystem(dir),
       accounts,
       chatSearch: NO_CHAT_SEARCH,
+      github: NO_GITHUB,
+      transcripts: NO_TRANSCRIPTS,
     });
 
   /** One agent host process: its own event bus, scheduler and supervisor. */
@@ -147,7 +158,7 @@ const setup = async () => {
     account: undefined,
   });
   const statusOf = async (id: AgentId) => (await repos.agents.findById(id))?.status;
-  return { runtime, launcher, startHost, agent, statusOf };
+  return { runtime, launcher, startHost, agent, statusOf, repos, useCases: useCasesFor(setupBus) };
 };
 
 describe('agent workers', () => {
@@ -158,6 +169,7 @@ describe('agent workers', () => {
       messageId: newMessageId(),
       text: 'run sleep 20',
       source: 'user',
+      attachments: [],
     });
     await vi.waitFor(() => {
       expect(t.runtime.sessions[0]?.sent).toEqual(['run sleep 20']);
@@ -204,6 +216,97 @@ describe('agent workers', () => {
       'turn_result',
     ]);
     expect(t.launcher.workers.size).toBe(1);
+
+    second.supervisor.close();
+    await t.launcher.shutdown('test over');
+  });
+});
+
+describe('HandoffScheduler', () => {
+  it('asks a large, idle chat for one handoff per idle period, before its cache expires', async () => {
+    const t = await setup();
+    await t.useCases.settings.updateSettings({ coldContextTokens: 1_000 });
+    const agentNow = async () => {
+      const agent = await t.repos.agents.findById(t.agent.id);
+      if (!agent) throw new Error('missing agent');
+      return agent;
+    };
+    const minutes = (from: string | null, n: number) =>
+      toTimestamp(new Date(Date.parse(from ?? '') + n * 60_000));
+    let now = toTimestamp(new Date());
+    const schedulerOf = (host: Awaited<ReturnType<typeof t.startHost>>) =>
+      new HandoffScheduler({
+        repos: t.repos,
+        clock: { now: () => now },
+        handoff: (id, input) => host.supervisor.handoff(id, input),
+        slotFree: () => true,
+        logger,
+      });
+    const turnDone = async (sends: number, reply: string) => {
+      await vi.waitFor(() => {
+        expect(t.runtime.sessions[0]?.sent).toHaveLength(sends);
+      });
+      const session = t.runtime.sessions[0];
+      session?.emit(
+        { type: 'session', sessionId: 'sess-1' },
+        {
+          type: 'entry',
+          entry: { id: `a:${String(sends)}` as EntryId, kind: 'assistant_text', text: reply },
+        },
+      );
+      session?.endTurn();
+      await vi.waitFor(async () => {
+        expect((await agentNow()).status).toBe('idle');
+        expect((await agentNow()).lastActivityAt).not.toBeNull();
+      });
+      return agentNow();
+    };
+
+    const first = await t.startHost();
+    await first.supervisor.sendMessage(t.agent.id, {
+      messageId: newMessageId(),
+      text: 'fix the parser',
+      source: 'user',
+      attachments: [],
+    });
+    const worked = await turnDone(1, 'fixed');
+    now = minutes(worked.lastActivityAt, 49);
+    expect(await schedulerOf(first).sweep()).toBe(false);
+
+    // A restarted host finds the chat due from the database.
+    first.supervisor.close();
+    const second = await t.startHost();
+    const scheduler = schedulerOf(second);
+    now = minutes(worked.lastActivityAt, 51);
+    expect(await scheduler.sweep()).toBe(true);
+    const handedOff = await turnDone(2, 'HANDOFF');
+    expect(t.runtime.sessions[0]?.sent[1]).toBe(DEFAULT_HANDOFF_INSTRUCTION);
+    expect(handoffWritten(handedOff)).toBe(true);
+    expect(handedOff.handoff?.afterActivityAt).toBe(worked.lastActivityAt);
+    const marks = await t.repos.marks.listByAgent(t.agent.id);
+    const messages = marks.filter((m) => m.kind === 'user_message');
+    expect(messages.map((m) => m.data['handoff'])).toEqual([false, true]);
+
+    // The handoff turn itself does not re-arm it.
+    now = minutes(handedOff.lastActivityAt, 51);
+    expect(await scheduler.sweep()).toBe(false);
+
+    // A message from the user does, but never once the cache has expired.
+    await second.supervisor.sendMessage(t.agent.id, {
+      messageId: newMessageId(),
+      text: 'one more thing',
+      source: 'user',
+      attachments: [],
+    });
+    const again = await turnDone(3, 'done');
+    expect(isHandoffTurn(again)).toBe(false);
+    now = minutes(again.lastActivityAt, 56);
+    expect(await scheduler.sweep()).toBe(false);
+    now = minutes(again.lastActivityAt, 51);
+    await t.useCases.settings.updateSettings({ autoHandoff: false });
+    expect(await scheduler.sweep()).toBe(false);
+    await t.useCases.settings.updateSettings({ autoHandoff: true });
+    expect(await scheduler.sweep()).toBe(true);
 
     second.supervisor.close();
     await t.launcher.shutdown('test over');

@@ -1,17 +1,28 @@
 import type { LucideProps } from '@lucide/svelte';
 import type {
   Account,
+  AllFilesResponse,
   Agent,
   AgentConfigFields,
   AgentEntry,
   AgentId,
+  FileContent,
+  FileEntry,
+  FileStat,
+  ItemId,
   MessageId,
   ModelOption,
   PermissionRequestId,
+  SlashCommand,
 } from '@modelboard/shared';
 import type { Component } from 'svelte';
 import type { Attachment } from 'svelte/attachments';
-import type { LiveDelta, OutgoingMessage } from '../lib/core/transcript.ts';
+import type { AgentActivity } from '../lib/core/agentStatus.ts';
+import type { WrittenItem } from '../lib/core/boardWrites.ts';
+import type { FileRef } from '../lib/core/fileRefs.ts';
+import type { ItemChip } from '../lib/core/itemChips.ts';
+import type { ColdLimits } from '../lib/core/pickup.ts';
+import type { AttachedItem, LiveDelta, OutgoingMessage } from '../lib/core/transcript.ts';
 
 // Shared prop types live in .ts files: typed linting cannot see types exported from .svelte.
 
@@ -58,6 +69,16 @@ export interface ChatView {
   readonly snippet: string | null;
 }
 
+/** The close button of a window selected on a small screen. */
+export interface WindowRemoval {
+  readonly label: string;
+  readonly icon: IconComponent;
+  /** What would be lost, asked before removing; null removes at once. */
+  readonly warning: string | null;
+  readonly confirmLabel: string;
+  readonly run: () => void;
+}
+
 /** What a board window hands to its content. */
 export interface WindowControls {
   /** Attach to the title bar or grip: dragging it moves the window. */
@@ -66,8 +87,13 @@ export interface WindowControls {
   readonly nudge: (cellsX: number, cellsY: number) => void;
   /** True while the window is being moved. */
   readonly dragging: boolean;
-  /** The window last clicked or focused (a press on empty board clears it). */
+  /** The window last clicked or focused; its scrollable content takes the wheel. */
   readonly active: boolean;
+}
+
+/** A board item as a chip shows it, with its kind's icon. */
+export interface ItemChipView extends ItemChip {
+  readonly icon: IconComponent;
 }
 
 /** Everything a chat shows about one agent; built by the page from the stores. */
@@ -78,16 +104,28 @@ export interface AgentChatData {
   readonly delta: LiveDelta | null;
   /** Composer text not sent yet. */
   readonly draft: string;
+  /** Board items attached to the draft. */
+  readonly attachments: readonly ItemChipView[];
+  /** The chip for an item attached to a message in the transcript. */
+  readonly sentChip: (attached: AttachedItem) => ItemChipView;
+  /** The chip for an item a turn created or changed with the board tools. */
+  readonly writtenChip: (written: WrittenItem) => ItemChipView;
   /** Messages sent from this device that the server has not echoed yet. */
   readonly outbox: readonly OutgoingMessage[];
   /** The transcript has been fetched. */
   readonly loaded: boolean;
   /** Last failed command, until dismissed. */
   readonly error: string | null;
+  /** What the agent is doing, as the user should see it at a glance. */
+  readonly activity: AgentActivity;
   readonly models: readonly ModelOption[];
   readonly accounts: readonly Account[];
   /** Title of another agent, for "from <title>" on the messages it sent. */
   readonly agentTitle: (id: AgentId) => string | null;
+  /** When an idle chat counts as cold and offers to pick up in a new chat. */
+  readonly coldLimits: ColdLimits;
+  /** Slash commands and skills the composer completes; empty until fetched. */
+  readonly commands: readonly SlashCommand[];
 }
 
 /** What a chat can ask for; the page turns each into a store action. */
@@ -96,9 +134,35 @@ export interface AgentChatActions {
   readonly onLoad: () => void;
   readonly onConfigure: (patch: Partial<AgentConfigFields>) => void;
   readonly onDraft: (text: string) => void;
+  /** A slash command is being typed: fetch the list. */
+  readonly onNeedCommands: () => void;
+  /** Sends the text with the draft's attachments. */
   readonly onSend: (text: string) => void;
+  /**
+   * Opens a new chat beside this one and sends it the draft (text and attachments) with a digest
+   * of this chat.
+   */
+  readonly onPickUp: () => void;
+  readonly onDetach: (itemId: ItemId) => void;
+  /** Focuses the item's window on the board. */
+  readonly onOpenItem: (itemId: ItemId) => void;
+  /** The file a link in the transcript names, resolved against the workspace; null when the text is not a file here. */
+  readonly linkFile: (text: string) => FileRef | null;
+  /** Shows the file in a file window (full screen on small screens). */
+  readonly onOpenFile: (ref: FileRef) => void;
   readonly onRetry: (messageId: MessageId) => void;
   readonly onStop: () => void;
   readonly onDecide: (requestId: PermissionRequestId, decision: 'allow' | 'deny') => void;
   readonly onDismissError: () => void;
+}
+
+/** The files of the workspace a file window shows; paths are relative to its folder. */
+export interface FileSource {
+  stat(path: string): Promise<FileStat>;
+  list(path: string): Promise<FileEntry[]>;
+  read(path: string): Promise<FileContent>;
+  /** Every file path of the workspace, for quick open. */
+  all(): Promise<AllFilesResponse>;
+  /** Where an image's or PDF's bytes load from. */
+  rawUrl(path: string): string;
 }

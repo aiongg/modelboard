@@ -144,6 +144,13 @@ export class SdkNormalizer {
           out.push({ type: 'task', taskId: msg.task_id, running: true });
         } else if (msg.subtype === 'task_notification') {
           out.push({ type: 'task', taskId: msg.task_id, running: false });
+        } else if (msg.subtype === 'session_state_changed') {
+          // `requires_action` (a permission prompt) is part of a running turn.
+          out.push({ type: 'busy', busy: msg.state !== 'idle' });
+        } else if (msg.subtype === 'informational' && msg.level !== 'info') {
+          // E.g. a hook blocked the prompt: without this the turn ends with nothing to show.
+          const id = this.#newId() as EntryId;
+          out.push({ type: 'entry', entry: { id, kind: 'notice', text: msg.content } });
         }
         break;
       default:

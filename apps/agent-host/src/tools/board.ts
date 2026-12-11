@@ -1,18 +1,16 @@
-import { DomainError, kindHandler, StaleVersionError } from '@modelboard/core';
+import {
+  DomainError,
+  kindHandler,
+  StaleVersionError,
+  TEXT_EDITS_MAX,
+  TextEdit,
+} from '@modelboard/core';
 import type { BoardOperations } from '@modelboard/core';
-import { ITEM_KINDS, ITEM_MAX_SIZE, ItemId, ItemKind } from '@modelboard/shared';
+import { BOARD_TOOL_NAMES, ITEM_KINDS, ITEM_MAX_SIZE, ItemId, ItemKind } from '@modelboard/shared';
 import type { AgentId } from '@modelboard/shared';
 import { z } from 'zod';
 import { defineHostTool } from '../runtime/agent-runtime.ts';
 import type { HostTool, ToolOutcome } from '../runtime/agent-runtime.ts';
-
-export const BOARD_TOOLS = {
-  list: 'board_list',
-  read: 'board_read',
-  create: 'board_create',
-  update: 'board_update',
-  delete: 'board_delete',
-} as const;
 
 const handlers = ITEM_KINDS.map(kindHandler);
 
@@ -44,7 +42,7 @@ const DetailName = z.enum(details.map((d) => d.name) as [string, ...string[]]);
 const detailDocs = details.map((d) => `"${d.name}" (${d.kind}) ${d.doc}`).join('; ');
 
 const listSpec = {
-  name: BOARD_TOOLS.list,
+  name: BOARD_TOOL_NAMES.list,
   description:
     'List the windows and notes on your Modelboard board (your workspace). Each item has an ' +
     'itemId, kind, rect (world units) and a one-line summary; your own window has self: true. ' +
@@ -55,10 +53,10 @@ const listSpec = {
 };
 
 const readSpec = {
-  name: BOARD_TOOLS.read,
+  name: BOARD_TOOL_NAMES.read,
   description:
     'Read one item on your board: its content and its current version. Pass the version to ' +
-    `${BOARD_TOOLS.update} when you change its data. Details: ${detailDocs}.`,
+    `${BOARD_TOOL_NAMES.update} when you change its data. Details: ${detailDocs}.`,
   inputShape: {
     itemId: ItemId,
     detail: DetailName.optional().describe('Include more than the default content'),
@@ -66,11 +64,11 @@ const readSpec = {
 };
 
 const createSpec = {
-  name: BOARD_TOOLS.create,
+  name: BOARD_TOOL_NAMES.create,
   description:
     'Put a new item on your board, by default to the right of your window, where the user sees ' +
     'it. Use a note for output the user should keep in view, such as a long list, plan or ' +
-    `report, and keep it up to date with ${BOARD_TOOLS.update}. Data by kind: ${createDocs}. ` +
+    `report, and keep it up to date with ${BOARD_TOOL_NAMES.update}. Data by kind: ${createDocs}. ` +
     'Returns the itemId and version.',
   inputShape: {
     kind: z.enum(creatable as [ItemKind, ...ItemKind[]]),
@@ -80,17 +78,23 @@ const createSpec = {
 };
 
 const updateSpec = {
-  name: BOARD_TOOLS.update,
+  name: BOARD_TOOL_NAMES.update,
   description:
     'Change an item on your board. `data` fields replace the item’s fields (a note’s text is ' +
     'replaced whole), and need the `version` from your last read, create or update of the ' +
     'item. If the user or another agent changed it since, nothing is written and you get the ' +
     'current content and version: merge your change into it and try again. `rect` moves or ' +
-    `resizes the item. Editable data by kind: ${updateDocs}. Returns the new version.`,
+    `resizes the item. Editable data by kind: ${updateDocs}. Returns the new version (and the text length after edits).`,
   inputShape: {
     itemId: ItemId,
-    version: z.string().optional().describe('Version the data change is based on'),
+    version: z
+      .string()
+      .optional()
+      .describe(
+        'Version the data change is based on (a hash of the item’s data; moving it keeps it)',
+      ),
     data: z.record(z.string(), z.unknown()).optional(),
+    edits: z.array(TextEdit).min(1).max(TEXT_EDITS_MAX).optional(),
     rect: z
       .object({
         x: z.number().optional(),
@@ -103,7 +107,7 @@ const updateSpec = {
 };
 
 const deleteSpec = {
-  name: BOARD_TOOLS.delete,
+  name: BOARD_TOOL_NAMES.delete,
   description: `Remove an item from your board. Kinds that can be removed: ${deletable.join(', ')}.`,
   inputShape: { itemId: ItemId },
 };
@@ -146,10 +150,10 @@ export const boardTools = (board: BoardOperations, agentId: AgentId): HostTool[]
   }),
   defineHostTool({
     ...updateSpec,
-    handler: ({ itemId, version, data, rect }) =>
+    handler: ({ itemId, version, data, edits, rect }) =>
       answering(async () => {
         try {
-          return ok(await board.update(agentId, itemId, { version, data, rect }));
+          return ok(await board.update(agentId, itemId, { version, data, edits, rect }));
         } catch (err) {
           if (!(err instanceof StaleVersionError)) throw err;
           const current = await board.read(agentId, itemId);

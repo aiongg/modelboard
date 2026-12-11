@@ -1,11 +1,10 @@
 <script lang="ts">
-  import BellRing from '@lucide/svelte/icons/bell-ring';
   import type { Account, Agent, AgentConfigFields } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
-  import Icon from '../atoms/Icon.svelte';
+  import type { AgentActivity } from '../../lib/core/agentStatus.ts';
   import AccountPicker from '../molecules/AccountPicker.svelte';
-  import AgentStatusDot from '../molecules/AgentStatusDot.svelte';
+  import AgentStatusBadge from '../molecules/AgentStatusBadge.svelte';
   import EditableTitle from '../molecules/EditableTitle.svelte';
 
   interface Props {
@@ -13,8 +12,8 @@
     accounts: readonly Account[];
     /** The chat has turns, so an account change rereads all of it. */
     warnReread: boolean;
-    /** A permission request is waiting for the user. */
-    attention: boolean;
+    /** What the agent is doing, as the user should see it at a glance. */
+    activity: AgentActivity;
     /** `preview`: read-only, for board previews on small screens. */
     variant: 'window' | 'fullscreen' | 'preview';
     /** Attached to the header element, e.g. the window's drag handle. */
@@ -30,7 +29,7 @@
     agent,
     accounts,
     warnReread,
-    attention,
+    activity,
     variant,
     attach,
     leading,
@@ -44,9 +43,9 @@
   let width = $state(NARROW);
 </script>
 
-<header class="header {variant}" class:attention bind:clientWidth={width} {@attach attach}>
+<header class="header {variant} {activity}" bind:clientWidth={width} {@attach attach}>
   {@render leading?.()}
-  <span class="title" data-drag-ignore={variant === 'preview' ? undefined : ''}>
+  <span class="title">
     {#if variant === 'preview'}
       <span class="static-title">{agent.title}</span>
     {:else}
@@ -58,13 +57,12 @@
       />
     {/if}
   </span>
-  <AgentStatusDot status={agent.status} />
-  {#if attention && variant !== 'fullscreen'}
-    <span class="attention-badge" title="Waiting for your approval">
-      <Icon icon={BellRing} size={13} />
-      {#if width >= NARROW}<span>Needs approval</span>{/if}
-    </span>
-  {/if}
+  <AgentStatusBadge
+    {activity}
+    status={agent.status}
+    turnStartedAt={agent.turnStartedAt}
+    showLabel={width >= NARROW || variant === 'preview' || activity === 'waiting'}
+  />
   {#if variant !== 'preview'}
     <span class="account">
       <AccountPicker
@@ -83,6 +81,7 @@
 
 <style>
   .header {
+    position: relative;
     display: flex;
     align-items: center;
     gap: var(--space-1);
@@ -94,8 +93,7 @@
     transition: background-color var(--duration-medium) var(--ease-out);
   }
 
-  .header.window,
-  .header.preview {
+  .header.window {
     cursor: grab;
     touch-action: none;
     user-select: none;
@@ -103,18 +101,43 @@
   }
 
   .header.fullscreen {
-    height: var(--topbar-height);
+    --touch-min: 48px;
+    /* The targets, plus the border. */
+    height: calc(var(--touch-min) + 1px);
     padding: 0 var(--space-2) 0 var(--space-1);
   }
 
-  .header.attention {
-    background: var(--color-accent-soft);
+  .header.waiting {
+    background: var(--color-warning-soft);
     animation: attention 2s var(--ease-out) infinite;
   }
 
   @keyframes attention {
     50% {
       background: transparent;
+    }
+  }
+
+  /* Working: a highlight sweeps along the header's bottom edge. */
+  .header.working::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    bottom: -1px;
+    left: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--color-busy), transparent) no-repeat
+      var(--color-busy-soft);
+    background-size: 35% 100%;
+    animation: sweep 1.6s linear infinite;
+  }
+
+  @keyframes sweep {
+    from {
+      background-position: -60% 0;
+    }
+    to {
+      background-position: 160% 0;
     }
   }
 
@@ -135,18 +158,6 @@
     white-space: nowrap;
   }
 
-  .attention-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    flex: none;
-    padding: 0 var(--space-1);
-    color: var(--color-accent);
-    font-size: var(--text-xs);
-    font-weight: var(--weight-medium);
-    white-space: nowrap;
-  }
-
   .account {
     display: inline-flex;
     flex: none;
@@ -154,8 +165,13 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .header.attention {
+    .header.waiting,
+    .header.working::after {
       animation: none;
+    }
+
+    .header.working::after {
+      background: var(--color-busy);
     }
   }
 </style>

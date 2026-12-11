@@ -5,6 +5,8 @@ import {
   createRepositories,
   KyselyTransactionRunner,
   makeUseCases,
+  CachedGithub,
+  GhCliGithub,
   NO_CHAT_SEARCH,
   NodeFileSystem,
   runMigrations,
@@ -17,6 +19,7 @@ import { createLinkServer, listenOnSocket } from './link/server.ts';
 import { createLogger } from './logger.ts';
 import { ClaudeAgentSdkRuntime } from './runtime/claude-agent-sdk-runtime.ts';
 import { AgentRecords } from './sessions/agent-records.ts';
+import { CommandCatalog } from './sessions/command-catalog.ts';
 import { pruneLegacyEntries } from './sessions/legacy-entries.ts';
 import { ModelCatalog } from './sessions/model-catalog.ts';
 import { AgentSessionFiles } from './sessions/session-files.ts';
@@ -24,6 +27,7 @@ import { TranscriptService } from './sessions/transcript-service.ts';
 import { accountConfigDirs } from './sessions/transcripts.ts';
 import { InProcessWorkerLauncher, SystemdWorkerLauncher } from './supervisor/launcher.ts';
 import { ProcMeminfoProbe, SlotScheduler } from './supervisor/slot-scheduler.ts';
+import { HandoffScheduler } from './supervisor/handoff-scheduler.ts';
 import { WorkerSupervisor } from './supervisor/supervisor.ts';
 import { startWorker } from './worker/worker.ts';
 
@@ -40,6 +44,7 @@ const workerEnv = (config: Config): Record<string, string> => ({
   LOG_LEVEL: config.logLevel,
   DATABASE_PATH: config.databasePath,
   CLAUDE_BIN: config.claudeBin,
+  GH_BIN: config.ghBin,
   CLAUDE_ACCOUNT_CMD: config.claudeAccountCmd,
   AGENT_IDLE_TIMEOUT: String(config.idleTimeoutMs / 1000),
   AGENT_SOCKETS_DIR: config.agentSocketsDir,
@@ -52,23 +57,36 @@ const main = async (): Promise<void> => {
   const db = createDatabase(config.databasePath);
   await runMigrations(db);
 
-  const repos = createRepositories(db);
+  const repos = createRepositories(db, logger);
   const bus = new HostEventBus();
   const accounts = new ClaudeAccountDirectory(config.claudeAccountCmd);
+  const fs = new NodeFileSystem(config.homeDir);
+  const configDirs = (): Promise<string[]> =>
+    accountConfigDirs(accounts, config.defaultClaudeConfigDir, logger);
+  // Reads the live tail through the supervisor, which is set up below.
+  const transcripts = new TranscriptService({
+    repos,
+    configDirs,
+    liveTail: (agentId) => supervisor.liveTail(agentId),
+    logger,
+  });
   const useCases = makeUseCases({
     repos,
-    tx: new KyselyTransactionRunner(db),
+    tx: new KyselyTransactionRunner(db, logger),
     clock: systemClock,
     events: bus,
-    fs: new NodeFileSystem(config.homeDir),
+    fs,
     accounts,
     chatSearch: NO_CHAT_SEARCH,
+    github: new CachedGithub(new GhCliGithub(config.ghBin)),
+    transcripts,
   });
   const runtime = new ClaudeAgentSdkRuntime({
     claudeBin: config.claudeBin,
     homeDir: config.homeDir,
     logger,
   });
+  const github = new CachedGithub(new GhCliGithub(config.ghBin));
   const inProcess =
     config.workerMode === 'inprocess'
       ? new InProcessWorkerLauncher((agentId, socketPath) =>
@@ -77,6 +95,8 @@ const main = async (): Promise<void> => {
             socketPath,
             release: config.releaseDir,
             repos,
+            fs,
+            github,
             runtime,
             accounts,
             clock: systemClock,
@@ -86,8 +106,12 @@ const main = async (): Promise<void> => {
           }),
         )
       : null;
-  const configDirs = (): Promise<string[]> =>
-    accountConfigDirs(accounts, config.defaultClaudeConfigDir, logger);
+  const slots = new SlotScheduler({
+    maxRunning: config.maxRunningAgents,
+    minFreeBytes: config.minFreeMemoryBytes,
+    probe: new ProcMeminfoProbe(),
+    logger,
+  });
   const supervisor = new WorkerSupervisor({
     launcher:
       inProcess ??
@@ -108,31 +132,34 @@ const main = async (): Promise<void> => {
     bus,
     spawnAgents: useCases.spawnAgents,
     board: useCases.board,
-    scheduler: new SlotScheduler({
-      maxRunning: config.maxRunningAgents,
-      minFreeBytes: config.minFreeMemoryBytes,
-      probe: new ProcMeminfoProbe(),
-      logger,
-    }),
+    scheduler: slots,
     logger,
   });
   const models = new ModelCatalog(() => runtime.listModels(), logger);
+  const slashCommands = new CommandCatalog(
+    async (cwd, account) =>
+      runtime.listCommands(cwd, account === null ? null : await accounts.configDir(account)),
+    logger,
+  );
 
   const { adopted, recovered } = await supervisor.start();
   if (adopted > 0) logger.info({ adopted }, 'adopted running agent workers');
   if (recovered > 0) logger.info({ recovered }, 'reset agents interrupted by the last stop');
-
-  const transcripts = new TranscriptService({
+  const handoffs = new HandoffScheduler({
     repos,
-    configDirs,
-    liveTail: (agentId) => supervisor.liveTail(agentId),
+    clock: systemClock,
+    handoff: (agentId, input) => supervisor.handoff(agentId, input),
+    slotFree: () => slots.free,
     logger,
   });
+  handoffs.start();
 
   const link = createLinkServer({
     commands: supervisor,
     models: () => models.list(),
     entries: (agentId, after) => transcripts.listEntries(agentId, after),
+    transcripts,
+    slashCommands: (cwd, account) => slashCommands.list(cwd, account),
     bus,
     logger,
   });
@@ -175,6 +202,7 @@ const main = async (): Promise<void> => {
     });
     link.endStreams();
     link.server.closeIdleConnections();
+    handoffs.close();
     supervisor.close();
     void (inProcess?.shutdown('Interrupted: agent host stopped.') ?? Promise.resolve())
       .then(() => closed)

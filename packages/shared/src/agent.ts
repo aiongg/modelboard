@@ -32,6 +32,14 @@ export const AGENT_TITLE_MAX = 200;
 export const AgentTitle = z.string().trim().min(1).max(AGENT_TITLE_MAX);
 export const DEFAULT_AGENT_TITLE = 'New agent';
 
+const PICKUP_SUFFIX = ' (cont.)';
+
+/** Title of the chat that picks up from one titled `title`; an untitled chat stays untitled. */
+export const pickupTitle = (title: string): string => {
+  if (title === DEFAULT_AGENT_TITLE || title.endsWith(PICKUP_SUFFIX)) return title;
+  return title.slice(0, AGENT_TITLE_MAX - PICKUP_SUFFIX.length).trimEnd() + PICKUP_SUFFIX;
+};
+
 const TokenCount = z.number().int().min(0);
 
 export const TokenUsage = z.object({
@@ -56,6 +64,15 @@ export const EMPTY_USAGE: AgentUsage = {
 export const AgentContext = z.object({ usedTokens: TokenCount, maxTokens: TokenCount });
 export type AgentContext = z.infer<typeof AgentContext>;
 
+/** The agent's last automatic handoff turn: a turn, started by the agent host, asking for a handoff. */
+export const AgentHandoff = z.object({
+  /** The handoff turn's `turnStartedAt`. */
+  turnStartedAt: Timestamp,
+  /** The agent's `lastActivityAt` before the handoff turn: when the turn it hands off ended. */
+  afterActivityAt: Timestamp.nullable(),
+});
+export type AgentHandoff = z.infer<typeof AgentHandoff>;
+
 export const Agent = z.object({
   id: AgentId,
   workspaceId: WorkspaceId,
@@ -67,9 +84,16 @@ export const Agent = z.object({
   parentAgentId: AgentId.nullable(),
   claudeSessionId: z.string().min(1).nullable(),
   status: AgentStatus,
+  /**
+   * When the current or last turn started: set as the status enters a turn, kept after it.
+   * Defaults to null because workers on an earlier release send agents without it.
+   */
+  turnStartedAt: Timestamp.nullable().default(null),
   lastActivityAt: Timestamp.nullable(),
   usage: AgentUsage,
   context: AgentContext.nullable(),
+  /** Defaults to null because workers on an earlier release send agents without it. */
+  handoff: AgentHandoff.nullable().default(null),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -87,5 +111,27 @@ export type AgentConfigFields = z.infer<typeof AgentConfigFields>;
 /** The agent fields only the agent host writes. */
 export type AgentRuntimeFields = Pick<
   Agent,
-  'claudeSessionId' | 'status' | 'lastActivityAt' | 'usage' | 'context'
+  | 'claudeSessionId'
+  | 'status'
+  | 'turnStartedAt'
+  | 'lastActivityAt'
+  | 'usage'
+  | 'context'
+  | 'handoff'
 >;
+
+/** The agent's current or last turn is its automatic handoff: no other turn started since. */
+export const isHandoffTurn = (agent: Pick<Agent, 'handoff' | 'turnStartedAt'>): boolean =>
+  agent.handoff !== null && agent.handoff.turnStartedAt === agent.turnStartedAt;
+
+/**
+ * The agent's last turn is its handoff and it succeeded: a failed or interrupted one keeps the
+ * `lastActivityAt` of the turn before it.
+ */
+export const handoffWritten = (
+  agent: Pick<Agent, 'handoff' | 'turnStartedAt' | 'lastActivityAt'>,
+): boolean =>
+  isHandoffTurn(agent) &&
+  agent.lastActivityAt !== null &&
+  agent.handoff !== null &&
+  agent.lastActivityAt >= agent.handoff.turnStartedAt;

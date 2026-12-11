@@ -1,17 +1,23 @@
 <script lang="ts">
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
-  import type { AgentId, WorkspaceId } from '@modelboard/shared';
+  import type { AgentId, ItemId, WorkspaceId } from '@modelboard/shared';
+  import { untrack } from 'svelte';
   import IconButton from '../components/atoms/IconButton.svelte';
   import AgentChat from '../components/organisms/AgentChat.svelte';
-  import AgentFullscreen from '../components/templates/AgentFullscreen.svelte';
+  import ItemFullscreen from '../components/templates/ItemFullscreen.svelte';
   import { workspacePath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
     getBoardStores,
+    getCommandsStore,
     getRouter,
     getSettingsStore,
+    getViewportStore,
+    getWorkspacesStore,
   } from '../lib/state/context.ts';
   import { agentChatActions, agentChatData } from './agentChat.ts';
+  import { chatFileLinks } from './fileLinks.ts';
+  import { backToBoard, itemPath } from './itemRoutes.ts';
 
   interface Props {
     workspaceId: WorkspaceId;
@@ -22,17 +28,54 @@
 
   const agents = getAgentsStore();
   const settings = getSettingsStore();
+  const commands = getCommandsStore();
   const boards = getBoardStores();
   const router = getRouter();
 
-  const chat = $derived(agentChatData(agents, settings, agentId, workspaceId));
-  const actions = $derived(agentChatActions(agents, agentId));
   const board = $derived(boards.get(workspaceId));
+  const chat = $derived(agentChatData(agents, settings, board, commands, agentId, workspaceId));
+  const workspaces = getWorkspacesStore();
+  const camera = getViewportStore();
+  const actions = $derived(
+    agentChatActions(
+      agents,
+      board,
+      commands,
+      agentId,
+      workspaceId,
+      openItem,
+      chatFileLinks(
+        board,
+        workspaces,
+        workspaceId,
+        agentId,
+        () => camera.worldCentre,
+        (itemId) => {
+          const item = board.items.get(itemId);
+          if (item) router.navigate(itemPath(workspaceId, item));
+        },
+      ),
+    ),
+  );
 
-  /** Back to the board: the browser's back when we came from it, so history stays tidy. */
+  /** An attached item opens full screen: a note's editor, or another agent's chat. */
+  function openItem(itemId: ItemId) {
+    const item = board.items.get(itemId);
+    if (item) router.navigate(itemPath(workspaceId, item));
+  }
+
+  let pageVisible = $state(document.visibilityState === 'visible');
+
+  // The chat is open full screen: every turn it finishes while the page is shown is seen.
+  $effect(() => {
+    if (!pageVisible || chat.agent.lastActivityAt === null) return;
+    untrack(() => {
+      agents.markSeen(agentId);
+    });
+  });
+
   function back() {
-    if (router.from === workspacePath(workspaceId)) router.back();
-    else router.navigate(workspacePath(workspaceId), { replace: true });
+    backToBoard(router, workspaceId);
   }
 
   // A link to an agent this board doesn't have goes to the board.
@@ -45,14 +88,20 @@
   });
 </script>
 
+<svelte:document
+  onvisibilitychange={() => {
+    pageVisible = document.visibilityState === 'visible';
+  }}
+/>
+
 <svelte:head>
   <title>{chat.agent.title} · Modelboard</title>
 </svelte:head>
 
-<AgentFullscreen>
+<ItemFullscreen>
   <AgentChat {chat} {actions} variant="fullscreen" compact>
     {#snippet leading()}
       <IconButton icon={ArrowLeft} label="Back to the board" size="sm" onclick={back} />
     {/snippet}
   </AgentChat>
-</AgentFullscreen>
+</ItemFullscreen>

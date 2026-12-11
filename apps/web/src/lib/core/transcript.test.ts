@@ -21,6 +21,9 @@ const user = (id: string, text = id): AgentEntry => ({
   kind: 'user_message',
   text,
   source: 'user',
+  attachments: [],
+  pickup: null,
+  handoff: false,
 });
 const text = (id: string, body = id): AgentEntry => ({
   ...base(id),
@@ -164,8 +167,8 @@ describe('groupTranscript', () => {
       entries,
       delta: { entryId: 'live' as EntryId, kind: 'text', text: 'Partial' },
       outbox: [
-        { id: 'm1' as MessageId, text: 'm1', createdAt, state: 'sent' },
-        { id: 'm2' as MessageId, text: 'm2', createdAt, state: 'failed' },
+        { id: 'm1' as MessageId, text: 'm1', createdAt, attachments: [], state: 'sent' },
+        { id: 'm2' as MessageId, text: 'm2', createdAt, attachments: [], state: 'failed' },
       ],
     });
     expect(shape(groups)).toEqual([
@@ -176,6 +179,82 @@ describe('groupTranscript', () => {
       'user:m2:failed',
     ]);
     expect(groups[2]).toMatchObject({ streaming: true, text: 'Partial' });
+  });
+});
+
+describe('board items a turn wrote', () => {
+  const itemId = (n: number) => `00000000-0000-4000-8000-00000000010${n}`;
+  const board = (
+    id: string,
+    tool: 'create' | 'update' | 'delete',
+    input: object,
+    result: { kind?: string; itemId?: string; error?: boolean } = {},
+  ): AgentEntry => ({
+    ...base(id),
+    kind: 'tool_call',
+    toolUseId: `use-${id}`,
+    name: `mcp__modelboard__board_${tool}`,
+    input,
+    parentToolUseId: null,
+    result: result.error
+      ? { text: 'Not written', isError: true }
+      : { text: JSON.stringify({ itemId: result.itemId, kind: result.kind }), isError: false },
+  });
+  const written = (groups: TranscriptGroup[]) =>
+    groups.flatMap((g) => (g.kind === 'written' ? [g.items] : []));
+
+  it('lists each created or changed item once after the turn, named by its latest content', () => {
+    const groups = groupTranscript({
+      entries: [
+        user('u1'),
+        board(
+          'c1',
+          'create',
+          { kind: 'note', data: { text: '# Plan\n- one' } },
+          {
+            itemId: itemId(1),
+            kind: 'note',
+          },
+        ),
+        board('m1', 'update', { itemId: itemId(1), rect: { x: 4 } }, { kind: 'note' }),
+        board('e1', 'update', { itemId: itemId(1), edits: [] }, { kind: 'note' }),
+        board('w2', 'update', { itemId: itemId(2), data: { text: 'Shopping' } }, { kind: 'note' }),
+        board(
+          'c3',
+          'create',
+          { kind: 'note', data: { text: 'Scratch' } },
+          {
+            itemId: itemId(3),
+            kind: 'note',
+          },
+        ),
+        board('d3', 'delete', { itemId: itemId(3) }),
+        board('c4', 'create', { kind: 'note', data: { text: 'Bad' } }, { error: true }),
+        board('m5', 'update', { itemId: itemId(5), rect: { x: 1 } }, { kind: 'note' }),
+        text('t1'),
+        done('d1'),
+        user('u3'),
+        board('c1b', 'update', { itemId: itemId(1), data: { text: 'Plan v2' } }, { kind: 'note' }),
+        text('t2'),
+      ],
+    });
+    expect(shape(groups)).toEqual([
+      'user:u1:delivered',
+      'steps:8 steps',
+      'text:t1',
+      'written:c1:written',
+      'user:u3:delivered',
+      'steps:1 step',
+      'text:t2',
+      'written:c1b:written',
+    ]);
+    expect(written(groups)).toEqual([
+      [
+        { itemId: itemId(1), kind: 'note', title: 'Plan' },
+        { itemId: itemId(2), kind: 'note', title: 'Shopping' },
+      ],
+      [{ itemId: itemId(1), kind: 'note', title: 'Plan v2' }],
+    ]);
   });
 });
 

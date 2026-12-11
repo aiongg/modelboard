@@ -1,0 +1,204 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { newAgentId, newItemId, newWorkspaceId } from '@modelboard/shared';
+import type { WorkspaceId } from '@modelboard/shared';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { textHead } from '../src/domain/file-content.ts';
+import {
+  createDatabase,
+  createRepositories,
+  KyselyTransactionRunner,
+  makeBoardOperations,
+  makeUseCases,
+  NO_CHAT_SEARCH,
+  NO_GITHUB,
+  NO_TRANSCRIPTS,
+  NodeFileSystem,
+  NotFoundError,
+  PathNotAllowedError,
+  runMigrations,
+  systemClock,
+} from '../src/index.ts';
+
+let home: string;
+let outside: string;
+let db: ReturnType<typeof createDatabase>;
+
+const deps = () => ({
+  repos: createRepositories(db),
+  tx: new KyselyTransactionRunner(db),
+  clock: systemClock,
+  events: { publish: () => undefined },
+  fs: new NodeFileSystem(home),
+  accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve('/x') },
+  chatSearch: NO_CHAT_SEARCH,
+  github: NO_GITHUB,
+  transcripts: NO_TRANSCRIPTS,
+});
+
+const write = (path: string, content: string | Uint8Array): void => {
+  writeFileSync(join(home, 'proj', path), content);
+};
+
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), 'modelboard-files-'));
+  outside = mkdtempSync(join(tmpdir(), 'modelboard-outside-'));
+  const proj = join(home, 'proj');
+  for (const dir of ['src', 'build', 'node_modules', 'target']) {
+    mkdirSync(join(proj, dir), { recursive: true });
+  }
+  execFileSync('git', ['init', '-q'], { cwd: proj });
+  write('.gitignore', 'build/\n*.log\n');
+  write('debug.log', 'noise');
+  write('README.md', '# Proj\n');
+  write('src/main.ts', 'export const a = 1;\n');
+  write('data.bin', new Uint8Array([0x50, 0x4b, 0x00, 0x01]));
+  writeFileSync(join(home, 'secret.txt'), 'secret');
+  writeFileSync(join(outside, 'far.txt'), 'far');
+  symlinkSync(join(home, 'secret.txt'), join(proj, 'secret-link'));
+  symlinkSync(outside, join(proj, 'outside-link'));
+  symlinkSync(join(proj, 'src'), join(proj, 'src-link'));
+  db = createDatabase(':memory:');
+});
+
+afterEach(async () => {
+  await db.destroy();
+  rmSync(home, { recursive: true, force: true });
+  rmSync(outside, { recursive: true, force: true });
+});
+
+const openProj = async (): Promise<{
+  id: WorkspaceId;
+  useCases: ReturnType<typeof makeUseCases>;
+}> => {
+  await runMigrations(db);
+  const useCases = makeUseCases(deps());
+  const { workspace } = await useCases.workspaces.openWorkspace({
+    id: newWorkspaceId(),
+    path: '~/proj',
+  });
+  return { id: workspace.id, useCases };
+};
+
+describe('workspace files', () => {
+  it('lists folders first, without .git, dependency folders, ignored or escaping entries', async () => {
+    const { id, useCases } = await openProj();
+    const entries = await useCases.files.list(id, '');
+    expect(entries.map((e) => `${e.kind}:${e.name}`)).toEqual([
+      'dir:src',
+      'dir:src-link',
+      'file:.gitignore',
+      'file:data.bin',
+      'file:README.md',
+    ]);
+    expect(entries.find((e) => e.name === 'README.md')?.size).toBe(7);
+  });
+
+  it('lists every file for quick open: tracked and untracked, not ignored', async () => {
+    const { id, useCases } = await openProj();
+    execFileSync('git', ['add', 'README.md'], { cwd: join(home, 'proj') });
+    write('build/out.js', 'ignored');
+    write('src/new.ts', 'untracked');
+    const all = await useCases.files.all(id);
+    expect(all.truncated).toBe(false);
+    expect([...all.paths].sort()).toEqual(
+      ['.gitignore', 'README.md', 'data.bin', 'src/main.ts', 'src/new.ts'].sort(),
+    );
+  });
+
+  it('walks folders that are not git repositories, and flags a cut list', async () => {
+    const fs = new NodeFileSystem(home);
+    const plain = join(home, 'plain');
+    mkdirSync(join(plain, 'node_modules'), { recursive: true });
+    mkdirSync(join(plain, 'sub'), { recursive: true });
+    writeFileSync(join(plain, 'node_modules', 'x.js'), '');
+    writeFileSync(join(plain, 'a.txt'), '');
+    writeFileSync(join(plain, 'sub', 'b.txt'), '');
+    writeFileSync(join(plain, 'sub', 'c.txt'), '');
+    expect(await fs.listAll(plain, 10)).toEqual({
+      paths: ['a.txt', 'sub/b.txt', 'sub/c.txt'],
+      truncated: false,
+    });
+    const cut = await fs.listAll(plain, 2);
+    expect(cut.paths).toHaveLength(2);
+    expect(cut.truncated).toBe(true);
+    const proj = await fs.listAll(join(home, 'proj'), 2);
+    expect(proj.paths).toHaveLength(2);
+    expect(proj.truncated).toBe(true);
+  });
+
+  it('keeps every path inside the workspace folder', async () => {
+    const { id, useCases } = await openProj();
+    for (const path of ['../secret.txt', '/etc/passwd', 'secret-link', 'outside-link/far.txt']) {
+      await expect(useCases.files.read(id, path)).rejects.toBeInstanceOf(PathNotAllowedError);
+    }
+    await expect(useCases.files.list(id, 'outside-link')).rejects.toBeInstanceOf(
+      PathNotAllowedError,
+    );
+    await expect(useCases.files.read(id, 'missing.ts')).rejects.toBeInstanceOf(NotFoundError);
+    expect(await useCases.files.read(id, 'src-link/main.ts')).toMatchObject({
+      kind: 'text',
+      language: 'typescript',
+      text: 'export const a = 1;\n',
+    });
+  });
+
+  it('tells text from binaries, images and PDFs', async () => {
+    const { id, useCases } = await openProj();
+    expect(await useCases.files.read(id, 'data.bin')).toEqual(
+      expect.objectContaining({ kind: 'binary', size: 4 }),
+    );
+    expect((await useCases.files.read(id, 'data.bin')).text).toBeUndefined();
+    write('shot.png', 'not really a png');
+    expect(await useCases.files.read(id, 'shot.png')).toMatchObject({ kind: 'image' });
+    expect(await useCases.files.raw(id, 'shot.png')).toMatchObject({ type: 'image/png' });
+    await expect(useCases.files.raw(id, 'README.md')).rejects.toThrow('not an image');
+  });
+
+  it('cuts text at whole lines', () => {
+    const bytes = new TextEncoder().encode('one\ntwo\nthree\n');
+    expect(textHead(bytes, bytes.length, 100)).toEqual({
+      text: 'one\ntwo\nthree\n',
+      truncated: false,
+    });
+    expect(textHead(bytes, bytes.length, 10)).toEqual({ text: 'one\ntwo\n', truncated: true });
+    expect(textHead(bytes, bytes.length, 100, 1)).toEqual({ text: 'one\n', truncated: true });
+    expect(textHead(bytes, 1000, 100)).toMatchObject({ truncated: true });
+  });
+
+  it('lets an agent show a file and read it', async () => {
+    const { id, useCases } = await openProj();
+    const { agent } = await useCases.agents.createAgent(id, {
+      agentId: newAgentId(),
+      itemId: newItemId(),
+      x: 0,
+      y: 0,
+    });
+    const board = makeBoardOperations(deps(), { quietMs: 0 });
+    const created = await board.create(agent.id, {
+      kind: 'file',
+      data: { path: join(home, 'proj', 'src', 'main.ts'), line: 1 },
+    });
+    expect(created.rect).toMatchObject({ width: 576, height: 720 });
+    const read = await board.read(agent.id, created.itemId);
+    expect(read.content).toEqual({
+      path: 'src/main.ts',
+      line: 1,
+      content: 'src/main.ts\n\nexport const a = 1;\n',
+    });
+    await expect(
+      board.create(agent.id, { kind: 'file', data: { path: '/etc/passwd' } }),
+    ).rejects.toThrow('not inside the workspace folder');
+    const updated = await board.update(agent.id, created.itemId, {
+      version: read.version,
+      data: { path: './src/', line: null },
+    });
+    expect((await board.read(agent.id, updated.itemId)).content).toEqual({
+      path: 'src',
+      line: null,
+      content: 'src/ (folder)\nmain.ts',
+    });
+  });
+});

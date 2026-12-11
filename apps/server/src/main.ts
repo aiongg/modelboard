@@ -1,6 +1,8 @@
 import {
   ClaudeAccountDirectory,
+  CachedGithub,
   CommandChatSearch,
+  GhCliGithub,
   createDatabase,
   createRepositories,
   KyselyTransactionRunner,
@@ -42,13 +44,15 @@ const main = async (): Promise<void> => {
   });
   const fs = new NodeFileSystem(config.homeDir);
   const useCases = makeUseCases({
-    repos: createRepositories(db),
-    tx: new KyselyTransactionRunner(db),
+    repos: createRepositories(db, logger),
+    tx: new KyselyTransactionRunner(db, logger),
     clock: systemClock,
     events: hub,
     fs,
     accounts: new ClaudeAccountDirectory(config.claudeAccountCmd),
     chatSearch: new CommandChatSearch(config.chatSearchCmd),
+    github: new CachedGithub(new GhCliGithub(config.ghBin)),
+    transcripts: host,
   });
   const app = createApp({
     useCases,

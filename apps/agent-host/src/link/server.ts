@@ -1,20 +1,26 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { NotFoundError } from '@modelboard/core';
+import type { TranscriptReader } from '@modelboard/core';
 import {
+  AccountName,
   AgentId,
   InternalMessageInput,
   InternalPermissionInput,
   ListEntriesQuery,
   PermissionRequestId,
   SSE_HEARTBEAT_MS,
+  TranscriptEnd,
+  TranscriptEndQuery,
 } from '@modelboard/shared';
 import type {
   AgentEntry,
   InternalHealthResponse,
+  ListCommandsResponse,
   ListEntriesResponse,
   ListModelsResponse,
   ModelOption,
+  SlashCommand,
 } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { HostEventBus } from './event-bus.ts';
@@ -39,8 +45,11 @@ export interface LinkCommands {
 export interface LinkServerDeps {
   commands: LinkCommands;
   models: () => Promise<ModelOption[]>;
+  slashCommands: (cwd: string, account: string | null) => Promise<SlashCommand[]>;
   /** The agent's transcript entries with seq above `after`, one page. */
   entries: (agentId: AgentId, after: number) => Promise<AgentEntry[]>;
+  /** The transcript's first and last entries. */
+  transcripts: TranscriptReader;
   bus: HostEventBus;
   logger: Logger;
   heartbeatMs?: number;
@@ -48,6 +57,7 @@ export interface LinkServerDeps {
 
 const AGENT_ROUTE = /^\/internal\/agents\/([^/]+)\/(messages|interrupt|config|stop)$/;
 const ENTRIES_ROUTE = /^\/internal\/agents\/([^/]+)\/entries$/;
+const TRANSCRIPT_END_ROUTE = /^\/internal\/agents\/([^/]+)\/entries\/([^/]+)$/;
 const PERMISSION_ROUTE = /^\/internal\/agents\/([^/]+)\/permissions\/([^/]+)$/;
 
 /**
@@ -100,6 +110,19 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
       sendJson(res, 200, body);
       return;
     }
+    if (method === 'GET' && path === '/internal/commands') {
+      const cwd = url.searchParams.get('cwd');
+      if (cwd === null) throw new LinkError('validation_failed', 'cwd is required');
+      const account = url.searchParams.get('account');
+      const body: ListCommandsResponse = {
+        commands: await deps.slashCommands(
+          cwd,
+          account === null ? null : parse(AccountName, account),
+        ),
+      };
+      sendJson(res, 200, body);
+      return;
+    }
     if (method === 'GET' && path === '/internal/events') {
       openEvents(req, res);
       return;
@@ -109,6 +132,21 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
       const agentId = parse(AgentId, entries[1]);
       const { after } = parse(ListEntriesQuery, Object.fromEntries(url.searchParams));
       const body: ListEntriesResponse = { entries: await deps.entries(agentId, after) };
+      sendJson(res, 200, body);
+      return;
+    }
+    const transcriptEnd = TRANSCRIPT_END_ROUTE.exec(path);
+    if (method === 'GET' && transcriptEnd) {
+      const agentId = parse(AgentId, transcriptEnd[1]);
+      const end = parse(TranscriptEnd, transcriptEnd[2]);
+      const { limit, kinds } = parse(TranscriptEndQuery, Object.fromEntries(url.searchParams));
+      const { transcripts } = deps;
+      const body: ListEntriesResponse = {
+        entries:
+          end === 'first'
+            ? await transcripts.listFirst(agentId, limit, kinds)
+            : await transcripts.listRecent(agentId, limit, kinds),
+      };
       sendJson(res, 200, body);
       return;
     }

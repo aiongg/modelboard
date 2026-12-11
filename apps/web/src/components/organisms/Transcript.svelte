@@ -1,10 +1,15 @@
 <script lang="ts">
   import ArrowDown from '@lucide/svelte/icons/arrow-down';
-  import type { AgentId, MessageId, PermissionRequestId } from '@modelboard/shared';
-  import type { TranscriptGroup } from '../../lib/core/transcript.ts';
+  import type { AgentId, ItemId, MessageId, PermissionRequestId } from '@modelboard/shared';
+  import type { Snippet } from 'svelte';
+  import type { FileRef } from '../../lib/core/fileRefs.ts';
+  import type { WrittenItem } from '../../lib/core/boardWrites.ts';
+  import type { AttachedItem, TranscriptGroup } from '../../lib/core/transcript.ts';
+  import type { ItemChipView } from '../types.ts';
   import Icon from '../atoms/Icon.svelte';
   import Spinner from '../atoms/Spinner.svelte';
   import AssistantText from '../molecules/AssistantText.svelte';
+  import ItemChip from '../molecules/ItemChip.svelte';
   import LiveStatus from '../molecules/LiveStatus.svelte';
   import MessageBubble from '../molecules/MessageBubble.svelte';
   import PermissionCard from '../molecules/PermissionCard.svelte';
@@ -21,11 +26,34 @@
     /** `preview`: the last few groups, bottom-aligned, no scrolling or controls. */
     variant: 'chat' | 'preview';
     agentTitle: (id: AgentId) => string | null;
+    sentChip: (attached: AttachedItem) => ItemChipView;
+    writtenChip: (written: WrittenItem) => ItemChipView;
+    onOpenItem?: (itemId: ItemId) => void;
+    /** Makes file names in the assistant's text links. */
+    linkFile?: (text: string) => FileRef | null;
+    onOpenFile?: (ref: FileRef) => void;
     onRetry?: (messageId: MessageId) => void;
     onDecide?: (requestId: PermissionRequestId, decision: 'allow' | 'deny') => void;
+    /** Shown after the last message in a chat, e.g. an offer to pick up in a new chat. */
+    footer?: Snippet | undefined;
   }
 
-  let { groups, running, live, loading, variant, agentTitle, onRetry, onDecide }: Props = $props();
+  let {
+    groups,
+    running,
+    live,
+    loading,
+    variant,
+    agentTitle,
+    sentChip,
+    writtenChip,
+    onOpenItem,
+    linkFile,
+    onOpenFile,
+    onRetry,
+    onDecide,
+    footer,
+  }: Props = $props();
 
   /** Groups a preview shows. */
   const PREVIEW_GROUPS = 6;
@@ -102,10 +130,28 @@
 </script>
 
 {#snippet item(group: TranscriptGroup)}
-  {#if group.kind === 'user'}
+  {#if group.kind === 'user' && group.handoff}
+    <details class="notice handoff">
+      <summary>Automatic handoff request</summary>
+      <p class="instruction">{group.text}</p>
+    </details>
+  {:else if group.kind === 'user'}
     <MessageBubble
       text={group.text}
+      attachments={group.attachments.map(sentChip)}
+      onOpenItem={onOpenItem && variant === 'chat'
+        ? (chip: ItemChipView) => {
+            onOpenItem(chip.itemId);
+          }
+        : undefined}
       fromAgent={fromAgent(group)}
+      pickedUpFrom={group.pickedUpFrom?.title ?? null}
+      onOpenPickedUp={onOpenItem && variant === 'chat' && group.pickedUpFrom?.itemId
+        ? () => {
+            const from = group.pickedUpFrom?.itemId;
+            if (from) onOpenItem(from);
+          }
+        : undefined}
       delivery={group.delivery}
       onRetry={onRetry && variant === 'chat'
         ? () => {
@@ -114,7 +160,7 @@
         : undefined}
     />
   {:else if group.kind === 'text'}
-    <AssistantText text={group.text} streaming={group.streaming} />
+    <AssistantText text={group.text} streaming={group.streaming} {linkFile} {onOpenFile} />
   {:else if group.kind === 'steps'}
     <StepsFold
       label={group.label}
@@ -123,6 +169,21 @@
       failed={group.failed}
       {running}
     />
+  {:else if group.kind === 'written'}
+    <ul class="written" aria-label="Board items this turn wrote">
+      {#each group.items.map(writtenChip) as chip (chip.itemId)}
+        <li>
+          <ItemChip
+            {chip}
+            onOpen={onOpenItem && variant === 'chat'
+              ? () => {
+                  onOpenItem(chip.itemId);
+                }
+              : undefined}
+          />
+        </li>
+      {/each}
+    </ul>
   {:else if group.kind === 'permission'}
     <PermissionCard
       toolName={group.request.toolName}
@@ -162,6 +223,9 @@
       {#each shown.slice(waitingFrom) as group (group.id)}
         {@render item(group)}
       {/each}
+      {#if footer && variant === 'chat'}
+        {@render footer()}
+      {/if}
     </div>
   </div>
   {#if unseen && variant === 'chat'}
@@ -209,10 +273,6 @@
     font-size: var(--text-md);
   }
 
-  .preview .content {
-    font-size: var(--text-sm);
-  }
-
   .placeholder {
     display: grid;
     place-items: center;
@@ -226,18 +286,46 @@
   }
 
   .notice {
-    margin: 0;
+    /* Short notices sit centred; long ones wrap as a left-aligned block. */
+    width: fit-content;
+    max-width: 100%;
+    margin: 0 auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
-    text-align: center;
+  }
+
+  .written {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    max-width: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .written li {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .handoff summary {
+    cursor: pointer;
+  }
+
+  .instruction {
+    margin: var(--space-1) 0 0;
   }
 
   .notice.error {
+    width: auto;
+    margin: 0;
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-sm);
     background: var(--color-danger-soft);
     color: var(--color-danger);
-    text-align: left;
   }
 
   .pill {

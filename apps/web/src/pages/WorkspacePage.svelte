@@ -1,12 +1,16 @@
 <script lang="ts">
-  import type {
-    AgentId,
-    ItemId,
-    ItemKind,
-    Point,
-    Rect,
-    Size,
-    WorkspaceId,
+  import Trash from '@lucide/svelte/icons/trash-2';
+  import X from '@lucide/svelte/icons/x';
+  import {
+    centredRect,
+    type AgentId,
+    type BoardItem,
+    type ItemId,
+    type ItemKind,
+    type Point,
+    type Rect,
+    type Size,
+    type WorkspaceId,
   } from '@modelboard/shared';
   import { flushSync, untrack } from 'svelte';
   import { BOARD_ITEM_KINDS, BOARD_TOOLS, itemView } from '../boardItems/registry.ts';
@@ -17,53 +21,150 @@
   import ZoomControl from '../components/molecules/ZoomControl.svelte';
   import BoardCanvas from '../components/organisms/BoardCanvas.svelte';
   import BoardWindow from '../components/organisms/BoardWindow.svelte';
+  import QuickOpen from '../components/organisms/QuickOpen.svelte';
   import ToolRail from '../components/organisms/ToolRail.svelte';
   import BoardLayout from '../components/templates/BoardLayout.svelte';
-  import type { WindowControls } from '../components/types.ts';
-  import { hasCommandModifier, isEditableTarget } from '../lib/actions/keyboard.ts';
+  import type { WindowControls, WindowRemoval } from '../components/types.ts';
+  import { isBusy } from '../lib/core/agentStatus.ts';
   import {
-    centreOf,
-    MAX_ZOOM,
-    MIN_ZOOM,
-    screenToWorld,
-    type Viewport,
-  } from '../lib/core/viewport.ts';
-  import { centredRect } from '../lib/core/windowGeometry.ts';
-  import { agentPath } from '../lib/routing/routes.ts';
+    NO_DWELL,
+    dwellRemaining,
+    stepDwell,
+    type DropCandidate,
+    type DwellState,
+  } from '../lib/core/attachDrop.ts';
+  import { hasCommandModifier, isEditableTarget } from '../lib/actions/keyboard.ts';
+  import { MAX_ZOOM, MIN_ZOOM, screenToWorld, type Viewport } from '../lib/core/viewport.ts';
+  import { routePath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
     getBoardStores,
+    getCommandsStore,
     getDevicePrefsStore,
+    getFileGateway,
     getLayoutStore,
     getRouter,
+    getGithubStore,
     getSettingsStore,
     getViewportStore,
+    getWorkspacesStore,
   } from '../lib/state/context.ts';
   import { agentChatActions, agentChatData } from './agentChat.ts';
+  import { boardItemActions } from './boardActions.ts';
+  import { chatFileLinks } from './fileLinks.ts';
+  import { fileSource, workspaceFolderName } from './fileSource.ts';
+  import { agentChipView } from './itemChips.ts';
+  import { itemPath, routedItem, type ItemRoute } from './itemRoutes.ts';
 
   interface Props {
     workspaceId: WorkspaceId;
-    /** Deep link to an agent on a large screen: pan to its window and raise it. */
-    focusAgentId: AgentId | null;
+    /** Deep link to an item on a large screen: pan to its window and raise it. */
+    focusRoute: ItemRoute | null;
   }
 
-  let { workspaceId, focusAgentId }: Props = $props();
+  let { workspaceId, focusRoute }: Props = $props();
 
   const boards = getBoardStores();
   const agents = getAgentsStore();
   const settings = getSettingsStore();
+  const commands = getCommandsStore();
+  const github = getGithubStore();
+  const ITEM_LABELS: Record<ItemKind, string> = {
+    agent: 'Agent window',
+    note: 'Note',
+    github: 'GitHub window',
+    file: 'File window',
+  };
   const camera = getViewportStore();
   const layout = getLayoutStore();
   const devicePrefs = getDevicePrefsStore();
   const router = getRouter();
+  const fileGateway = getFileGateway();
+  const workspaces = getWorkspacesStore();
+  const files = $derived(fileSource(fileGateway, workspaceId));
 
   const board = $derived(boards.get(workspaceId));
+  /** `attachItem` is what dropping a window onto an agent's window does. */
+  const itemActions = $derived(boardItemActions(board, agents, camera));
 
   /** The window last clicked or focused; a press on empty board clears it. */
   let activeId = $state<ItemId | null>(null);
 
+  /** Small screens: the window selected to move, resize or close it. */
+  let selectedId = $state<ItemId | null>(null);
+
   /** The note whose text should take focus when it mounts. */
   let autoFocusId = $state<ItemId | null>(null);
+
+  /** Dropping a moved window on an agent window: dwell over it, then release to attach. */
+  const FLASH_MS = 1000;
+  let dwell = $state<DwellState>(NO_DWELL);
+  /** The agent window showing why the last drop was refused. */
+  let refused = $state<{ itemId: ItemId; text: string } | null>(null);
+  let dwellTimer: ReturnType<typeof setTimeout> | undefined;
+  let flashTimer: ReturnType<typeof setTimeout> | undefined;
+  let movingId: ItemId | null = null;
+  let lastPoint: Point | null = null;
+  let dragCancelled = false;
+
+  const dropCandidates = (): DropCandidate[] =>
+    [...board.items.values()]
+      .filter((i) => i.kind === 'agent')
+      .map((i) => ({ id: i.id, rect: i, z: i.z }));
+
+  function stepDrop() {
+    clearTimeout(dwellTimer);
+    if (movingId === null) return;
+    const now = performance.now();
+    dwell = stepDwell(dwell, dragCancelled ? null : lastPoint, now, dropCandidates(), movingId);
+    const wait = dwellRemaining(dwell, now);
+    if (wait !== null) dwellTimer = setTimeout(stepDrop, wait);
+  }
+
+  function movePointer(itemId: ItemId, world: Point) {
+    if (movingId !== itemId) {
+      movingId = itemId;
+      dragCancelled = false;
+      dwell = NO_DWELL;
+    }
+    lastPoint = world;
+    stepDrop();
+  }
+
+  function endMove(itemId: ItemId, release: boolean): boolean {
+    const target = dwell.armed && release && movingId === itemId ? dwell.targetId : null;
+    clearTimeout(dwellTimer);
+    movingId = null;
+    lastPoint = null;
+    dwell = NO_DWELL;
+    if (target === null) return false;
+    const targetItem = board.items.get(target);
+    if (targetItem?.kind !== 'agent') return false;
+    if (itemActions.attachItem(targetItem.data.agentId, itemId)) {
+      activeId = target;
+    } else {
+      const already = (agents.draftAttachments.get(targetItem.data.agentId) ?? []).some(
+        (a) => a.itemId === itemId,
+      );
+      refused = { itemId: target, text: already ? 'Already attached' : "Can't attach" };
+      clearTimeout(flashTimer);
+      flashTimer = setTimeout(() => {
+        refused = null;
+      }, FLASH_MS);
+    }
+    return true;
+  }
+
+  function dropHint(item: BoardItem): string | null {
+    if (refused?.itemId === item.id) return refused.text;
+    if (item.kind !== 'agent' || !dwell.armed || dwell.targetId !== item.id) return null;
+    return `Attach to ${agents.get(item.data.agentId)?.title ?? 'agent'}`;
+  }
+
+  $effect(() => () => {
+    clearTimeout(dwellTimer);
+    clearTimeout(flashTimer);
+  });
 
   $effect(() => {
     board.ensureLoaded();
@@ -76,27 +177,23 @@
   const agentItem = (agentId: AgentId) =>
     [...board.items.values()].find((i) => i.kind === 'agent' && i.data.agentId === agentId);
 
-  function focusAgentWindow(agentId: AgentId): boolean {
-    const item = agentItem(agentId);
-    if (!item) return false;
-    camera.centreOn(centreOf(item));
-    board.bringToFront(item.id);
+  function focusWindow(item: BoardItem | undefined): boolean {
+    if (!item || !itemActions.focusItem(item.id)) return false;
     activeId = item.id;
-    board.commit(item.id);
     return true;
   }
 
   let focusedLink: string | null = null;
   $effect(() => {
-    if (!focusAgentId) {
+    if (!focusRoute) {
       focusedLink = null;
       return;
     }
-    const link = `${workspaceId}/${focusAgentId}`;
+    const route = focusRoute;
+    const link = routePath(route);
     if (focusedLink === link || !board.board || camera.size.width === 0) return;
-    const id = focusAgentId;
     untrack(() => {
-      if (focusAgentWindow(id)) focusedLink = link;
+      if (focusWindow(routedItem(board.items, route))) focusedLink = link;
     });
   });
 
@@ -104,14 +201,23 @@
     get compact() {
       return layout.compact;
     },
-    agentChat: (id) => agentChatData(agents, settings, id, workspaceId),
-    agentActions: (id) => agentChatActions(agents, id),
-    onOpenAgent: (id) => {
-      router.navigate(agentPath(workspaceId, id));
-    },
-    sourceAgentTitle: (id) => (agentItem(id) ? (agents.get(id)?.title ?? null) : null),
+    agentChat: (id) => agentChatData(agents, settings, board, commands, id, workspaceId),
+    agentActions: (id) =>
+      agentChatActions(
+        agents,
+        board,
+        commands,
+        id,
+        workspaceId,
+        (itemId) => {
+          focusWindow(board.items.get(itemId));
+        },
+        chatFileLinks(board, workspaces, workspaceId, id, () => camera.worldCentre, showFileWindow),
+      ),
+    onOpenItem: openItem,
+    sourceAgentChip: (id) => agentChipView(board, agents, id),
     onFocusAgent: (id) => {
-      focusAgentWindow(id);
+      focusWindow(agentItem(id));
     },
     get autoFocusId() {
       return autoFocusId;
@@ -122,14 +228,67 @@
     onNoteCommit: (id) => {
       board.commitText(id);
     },
+    get files() {
+      return files;
+    },
+    get workspaceName() {
+      return workspaceFolderName(workspaces, workspaceId);
+    },
+    onFileNavigate: (id, path) => {
+      board.navigateFile(id, path);
+    },
     onDelete: (id) => {
       board.deleteItem(id);
     },
+    github: (repo, items) => github.view(workspaceId, repo, items),
+    onGithubRefresh: (repo, items) => {
+      void github.refresh(workspaceId, repo, items);
+    },
+    onGithubItems: (id, items) => {
+      board.setGithubItems(id, items);
+    },
   };
+
+  function removal(item: BoardItem): WindowRemoval {
+    const run = () => {
+      board.deleteItem(item.id);
+    };
+    if (item.kind === 'note') {
+      const warning = item.data.text === '' ? null : 'Delete this note?';
+      return { label: 'Delete note', icon: Trash, warning, confirmLabel: 'Delete', run };
+    }
+    if (item.kind === 'github') {
+      return { label: 'Close GitHub window', icon: X, warning: null, confirmLabel: 'Close', run };
+    }
+    if (item.kind === 'file') {
+      return { label: 'Close file window', icon: X, warning: null, confirmLabel: 'Close', run };
+    }
+    const busy = isBusy(itemContext.agentChat(item.data.agentId).agent.status);
+    const warning = busy ? 'This agent is still working. Closing stops it.' : null;
+    return { label: 'Close agent window', icon: X, warning, confirmLabel: 'Stop and close', run };
+  }
+
+  /** A file window now shows what the user asked for: open it full screen, or focus it. */
+  function showFileWindow(id: ItemId) {
+    if (layout.compact) openItem(id);
+    else focusWindow(board.items.get(id));
+  }
+
+  function openItem(id: ItemId) {
+    const item = board.items.get(id);
+    if (!item) return;
+    router.navigate(itemPath(workspaceId, item));
+    // Mount inside this input event, so an editor that takes focus opens the mobile keyboard.
+    flushSync();
+  }
 
   function createNote() {
     const id = board.createNote(camera.worldCentre);
     if (!id) return;
+    if (layout.compact) {
+      openItem(id);
+      return;
+    }
     autoFocusId = id;
     // Mount and focus inside this input event, or mobile browsers won't open the keyboard.
     flushSync();
@@ -143,12 +302,82 @@
 
   const toolActions: Record<ItemKind, () => void> = {
     agent: () => {
-      createAgent(camera.worldCentre);
+      const size = BOARD_ITEM_KINDS.agent.defaultSize;
+      board.createAgent(board.freeRectNear(camera.worldCentre, size), settings.settings);
     },
     note: createNote,
+    // No tool: agents open these.
+    github: () => undefined,
+    file: () => {
+      const id = board.createFile(camera.worldCentre);
+      if (id && layout.compact) openItem(id);
+    },
   };
 
+  const UNDO_MS = 8000;
+  const FIT_PADDING = 48;
+  /** The last Tidy or Reflow and where the windows were before it; an Undo chip for a few seconds. */
+  let undo = $state<{ message: string; previous: Map<ItemId, Rect> } | null>(null);
+  let undoTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function dismissUndo() {
+    clearTimeout(undoTimer);
+    undo = null;
+  }
+
+  function offerUndo(message: string, previous: Map<ItemId, Rect>) {
+    clearTimeout(undoTimer);
+    undo = { message, previous };
+    undoTimer = setTimeout(dismissUndo, UNDO_MS);
+  }
+
+  function tidy() {
+    const previous = board.tidy();
+    if (previous) offerUndo('Windows tidied', previous);
+  }
+
+  function reflow() {
+    const { width, height } = camera.size;
+    const result = board.reflow(width > 0 && height > 0 ? width / height : 1);
+    if (!result) return;
+    camera.fitTo(result.bounds, FIT_PADDING);
+    offerUndo('Windows arranged by agent', result.previous);
+  }
+
+  function undoArrange() {
+    if (!undo) return;
+    board.restoreRects(undo.previous);
+    dismissUndo();
+  }
+
+  $effect(() => () => {
+    clearTimeout(undoTimer);
+  });
+
+  // The undo belongs to the board it was made on.
+  $effect(() => {
+    if (workspaceId) untrack(dismissUndo);
+  });
+
+  let quickOpen = $state(false);
+
+  function pickFile(path: string) {
+    quickOpen = false;
+    const id = board.openFile(path, null, { beside: null, centre: camera.worldCentre });
+    if (id) showFileWindow(id);
+  }
+
   function onWindowKeydown(event: KeyboardEvent) {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'p') {
+      event.preventDefault();
+      quickOpen = true;
+      return;
+    }
+    if (event.key === 'Escape' && movingId !== null) {
+      dragCancelled = true;
+      stepDrop();
+      return;
+    }
     if (event.repeat || isEditableTarget(event.target) || hasCommandModifier(event)) return;
     const key = event.key.toLowerCase();
     const tool = BOARD_TOOLS.find((t) => t.shortcut.toLowerCase() === key);
@@ -157,9 +386,23 @@
     toolActions[tool.id]();
   }
 
+  let pageVisible = $state(document.visibilityState === 'visible');
+
   function onVisibilityChange() {
-    if (document.visibilityState === 'hidden') boards.flushPending();
+    pageVisible = document.visibilityState === 'visible';
+    if (!pageVisible) boards.flushPending();
   }
+
+  // On large screens the user reads an agent in its active window: its finished turns are seen.
+  $effect(() => {
+    const item = activeId === null ? undefined : board.items.get(activeId);
+    if (layout.compact || !pageVisible || item?.kind !== 'agent') return;
+    const { agentId } = item.data;
+    if ((agents.get(agentId)?.lastActivityAt ?? null) === null) return;
+    untrack(() => {
+      agents.markSeen(agentId);
+    });
+  });
 </script>
 
 <svelte:window onkeydown={onWindowKeydown} />
@@ -179,6 +422,9 @@
       onEmptyPress={() => {
         activeId = null;
       }}
+      onEmptyTap={() => {
+        selectedId = null;
+      }}
       onDoubleClick={(point: Point) => {
         createAgent(screenToWorld(camera.viewport, point));
       }}
@@ -190,8 +436,17 @@
           z={item.z}
           minSize={BOARD_ITEM_KINDS[item.kind].minSize}
           zoom={camera.zoom}
-          label={item.kind === 'agent' ? 'Agent window' : 'Note'}
+          label={ITEM_LABELS[item.kind]}
           active={item.id === activeId}
+          touch={layout.compact}
+          selected={item.id === selectedId}
+          removal={removal(item)}
+          onSelect={() => {
+            selectedId = item.id;
+          }}
+          onDeselect={() => {
+            selectedId = null;
+          }}
           onRect={(rect: Rect) => {
             board.setRect(item.id, rect);
           }}
@@ -204,6 +459,11 @@
           onCommit={() => {
             board.commit(item.id);
           }}
+          onMovePointer={(world: Point) => {
+            movePointer(item.id, world);
+          }}
+          onMoveEnd={(release: boolean) => endMove(item.id, release)}
+          dropHint={dropHint(item)}
         >
           {#snippet children(controls: WindowControls)}
             <View {item} {controls} ctx={itemContext} />
@@ -218,6 +478,11 @@
       tools={BOARD_TOOLS}
       onSelect={(id: ItemKind) => {
         toolActions[id]();
+      }}
+      onTidy={tidy}
+      onReflow={reflow}
+      onSearch={() => {
+        quickOpen = true;
       }}
     />
   {/snippet}
@@ -240,6 +505,15 @@
     />
   {/snippet}
 
+  {#snippet toast()}
+    {#if undo}
+      <Panel role="status">
+        <span class="notice-text">{undo.message}</span>
+        <Button onclick={undoArrange}>Undo</Button>
+      </Panel>
+    {/if}
+  {/snippet}
+
   {#snippet notice()}
     {#if board.loadState.kind === 'loading'}
       <Panel role="status"><span class="notice-text">Loading board…</span></Panel>
@@ -258,6 +532,15 @@
     {/if}
   {/snippet}
 </BoardLayout>
+
+<QuickOpen
+  open={quickOpen}
+  load={() => files.all()}
+  onPick={pickFile}
+  onClose={() => {
+    quickOpen = false;
+  }}
+/>
 
 <style>
   .notice-text {

@@ -1,13 +1,20 @@
-import { GRID_SIZE, snapToGrid, type Point, type Rect, type Size } from '@modelboard/shared';
+import {
+  GRID_SIZE,
+  snapToGrid,
+  snapUp,
+  snapValue as snap,
+  type Point,
+  type Rect,
+  type Size,
+} from '@modelboard/shared';
 
 /** Which edges a resize handle moves: one side, or a corner. */
 export type ResizeEdge = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 export const RESIZE_EDGES: readonly ResizeEdge[] = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];
 
 const moves = (edge: ResizeEdge, side: 'n' | 's' | 'e' | 'w'): boolean => edge.includes(side);
-const snap = (value: number, grid: number): number => Math.round(value / grid) * grid || 0;
 /** A minimum size rounded up to whole grid cells, so a snapped window never undercuts it. */
-const minOnGrid = (min: number, grid: number): number => Math.ceil(min / grid) * grid;
+const minOnGrid = snapUp;
 
 /**
  * The rect while dragging `edge` by `delta` world units from `start`. Sizes never drop below
@@ -64,7 +71,3 @@ export const snapMovedRect = (rect: Rect, min: Size, grid: number = GRID_SIZE): 
     height: Math.max(snapped.height, minOnGrid(min.height, grid)),
   };
 };
-
-/** A rect of `size` centred on `centre`, snapped to the grid. */
-export const centredRect = (centre: Point, size: Size, grid: number = GRID_SIZE): Rect =>
-  snapToGrid({ x: centre.x - size.width / 2, y: centre.y - size.height / 2, ...size }, grid);

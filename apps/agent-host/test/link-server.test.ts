@@ -36,6 +36,10 @@ const commands = {
 const entries = vi.fn((id: AgentId, _after: number) =>
   id === known ? Promise.resolve([]) : Promise.reject(new NotFoundError('agent', id)),
 );
+const transcripts = {
+  listFirst: vi.fn(() => Promise.resolve([])),
+  listRecent: vi.fn(() => Promise.resolve([])),
+};
 
 const call = (method: string, path: string, body?: unknown) =>
   new Promise<{ status: number; body: unknown }>((resolve, reject) => {
@@ -59,6 +63,9 @@ beforeEach(async () => {
     commands,
     models: () => Promise.resolve([...FALLBACK_MODELS]),
     entries,
+    transcripts,
+    slashCommands: (cwd, account) =>
+      Promise.resolve([{ name: cwd, description: account ?? '', argumentHint: '', aliases: [] }]),
     bus,
     logger: pino({ level: 'silent' }),
     heartbeatMs: 50,
@@ -73,6 +80,17 @@ afterEach(async () => {
 });
 
 describe('link server', () => {
+  it('lists the commands of a folder and account', async () => {
+    const cwd = '/work/a b&c';
+    expect(await call('GET', internalPaths.commands(cwd, 'work'))).toMatchObject({
+      status: 200,
+      body: { commands: [{ name: cwd, description: 'work' }] },
+    });
+    expect(await call('GET', internalPaths.commands(cwd, null))).toMatchObject({
+      body: { commands: [{ description: '' }] },
+    });
+  });
+
   it('listens on an owner-only socket and refuses a second host', async () => {
     expect(statSync(socketPath).mode & 0o777).toBe(0o600);
     expect(statSync(join(dir, 'run')).mode & 0o777).toBe(0o700);
@@ -80,6 +98,8 @@ describe('link server', () => {
       commands,
       models: () => Promise.resolve([]),
       entries,
+      transcripts,
+      slashCommands: () => Promise.resolve([]),
       bus,
       logger: pino({ level: 'silent' }),
     });
@@ -96,7 +116,7 @@ describe('link server', () => {
   it('validates commands and maps errors to api error bodies', async () => {
     const message = { messageId: newMessageId(), text: 'hi', source: 'user' };
     expect((await call('POST', internalPaths.agentMessages(known), message)).status).toBe(202);
-    expect(commands.sendMessage).toHaveBeenCalledWith(known, message);
+    expect(commands.sendMessage).toHaveBeenCalledWith(known, { ...message, attachments: [] });
     expect(await call('POST', internalPaths.agentMessages(known), { text: '' })).toMatchObject({
       status: 400,
       body: { error: { code: 'validation_failed' } },
@@ -120,6 +140,20 @@ describe('link server', () => {
     expect(entries).toHaveBeenLastCalledWith(known, 2 ** 52);
     expect((await call('GET', internalPaths.agentEntries(known, -1))).status).toBe(400);
     expect((await call('GET', internalPaths.agentEntries(newAgentId()))).status).toBe(404);
+    const last = internalPaths.agentTranscriptEnd(known, 'last', {
+      limit: 3,
+      kinds: ['user_message', 'turn_result'],
+    });
+    expect(await call('GET', last)).toEqual({ status: 200, body: { entries: [] } });
+    expect(transcripts.listRecent).toHaveBeenLastCalledWith(known, 3, [
+      'user_message',
+      'turn_result',
+    ]);
+    const first = internalPaths.agentTranscriptEnd(known, 'first', { limit: 1 });
+    expect((await call('GET', first)).status).toBe(200);
+    expect(transcripts.listFirst).toHaveBeenLastCalledWith(known, 1, undefined);
+    expect((await call('GET', `${first.replace('limit=1', 'limit=0')}`)).status).toBe(400);
+    expect((await call('GET', `${last}&kinds=nope`)).status).toBe(400);
   });
 
   it('streams host events with heartbeats', async () => {

@@ -2,6 +2,7 @@
   import LogOut from '@lucide/svelte/icons/log-out';
   import Menu from '@lucide/svelte/icons/menu';
   import {
+    centredRect,
     chatActivityAt,
     ITEM_KIND_SPECS,
     titleMatches,
@@ -25,8 +26,7 @@
   import { baseName, byRecent, tabAfterClose } from '../lib/core/tabs.ts';
   import { formatElapsed } from '../lib/core/usage.ts';
   import type { InputDevicePreference } from '../lib/core/wheel.ts';
-  import { centredRect } from '../lib/core/windowGeometry.ts';
-  import { agentPath, workspacePath } from '../lib/routing/routes.ts';
+  import { agentPath, routePath, workspacePath } from '../lib/routing/routes.ts';
   import {
     getAuthStore,
     getBoardStores,
@@ -39,6 +39,10 @@
   } from '../lib/state/context.ts';
   import AgentPage from './AgentPage.svelte';
   import EmptyPage from './EmptyPage.svelte';
+  import type { ItemRoute } from './itemRoutes.ts';
+  import GithubPage from './GithubPage.svelte';
+  import FilePage from './FilePage.svelte';
+  import NotePage from './NotePage.svelte';
   import WorkspacePage from './WorkspacePage.svelte';
 
   const auth = getAuthStore();
@@ -175,13 +179,18 @@
   }
 
   const activeTab = $derived(tabViews.find((t) => t.id === workspaces.activeId));
-  const agentRoute = $derived(router.route.kind === 'agent' ? router.route : null);
-  // Large screens focus the agent's window on the board; small ones open it full screen.
-  const focusAgentId = $derived(agentRoute && !layout.compact ? agentRoute.agentId : null);
-  const fullscreenAgent = $derived(
-    agentRoute && layout.compact && agentRoute.workspaceId === workspaces.activeId
-      ? agentRoute
+  const itemRoute = $derived<ItemRoute | null>(
+    router.route.kind === 'agent' ||
+      router.route.kind === 'note' ||
+      router.route.kind === 'github' ||
+      router.route.kind === 'file'
+      ? router.route
       : null,
+  );
+  // Large screens focus the item's window on the board; small ones open it full screen.
+  const focusRoute = $derived(layout.compact ? null : itemRoute);
+  const fullscreen = $derived(
+    layout.compact && itemRoute?.workspaceId === workspaces.activeId ? itemRoute : null,
   );
 
   function selectWorkspace(id: string) {
@@ -261,15 +270,23 @@
       </Panel>
     </div>
   {:else if workspaces.activeId}
-    <WorkspacePage workspaceId={workspaces.activeId} {focusAgentId} />
+    <WorkspacePage workspaceId={workspaces.activeId} {focusRoute} />
   {:else if workspaces.loadState.kind === 'ready'}
     <EmptyPage onOpenFolder={showPicker} onSelectWorkspace={selectWorkspace} />
   {/if}
 
   {#snippet overlays()}
-    {#if fullscreenAgent}
-      {#key fullscreenAgent.agentId}
-        <AgentPage workspaceId={fullscreenAgent.workspaceId} agentId={fullscreenAgent.agentId} />
+    {#if fullscreen}
+      {#key routePath(fullscreen)}
+        {#if fullscreen.kind === 'agent'}
+          <AgentPage workspaceId={fullscreen.workspaceId} agentId={fullscreen.agentId} />
+        {:else if fullscreen.kind === 'github'}
+          <GithubPage workspaceId={fullscreen.workspaceId} itemId={fullscreen.itemId} />
+        {:else if fullscreen.kind === 'note'}
+          <NotePage workspaceId={fullscreen.workspaceId} itemId={fullscreen.itemId} />
+        {:else}
+          <FilePage workspaceId={fullscreen.workspaceId} itemId={fullscreen.itemId} />
+        {/if}
       {/key}
     {/if}
 

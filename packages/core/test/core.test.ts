@@ -1,11 +1,20 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { newAgentId, newItemId, newWorkspaceId, rectsOverlap } from '@modelboard/shared';
+import {
+  newAgentId,
+  newItemId,
+  newMessageId,
+  newWorkspaceId,
+  rectsOverlap,
+} from '@modelboard/shared';
 import type {
   Account,
+  AgentEntryKind,
+  AgentId,
   EntryId,
   PermissionRequestId,
+  PickupSnapshot,
   Timestamp,
   WorkspaceEvent,
 } from '@modelboard/shared';
@@ -19,6 +28,7 @@ import {
   makeBoardOperations,
   makeUseCases,
   NO_CHAT_SEARCH,
+  NO_GITHUB,
   NodeFileSystem,
   parseAccountTable,
   PathNotAllowedError,
@@ -26,6 +36,7 @@ import {
   StaleVersionError,
   systemClock,
 } from '../src/index.ts';
+import type { TranscriptReader } from '../src/index.ts';
 
 const ACCOUNTS: Account[] = [
   { name: 'a', label: 'a', identity: null, active: false },
@@ -40,8 +51,18 @@ let events: { workspaceId: string; event: WorkspaceEvent }[];
 const setup = async () => {
   await runMigrations(db);
   const fs = new NodeFileSystem(home);
+  const repos = createRepositories(db);
+  /** Reads the stored rows as the transcript. */
+  const stored = async (agentId: AgentId, kinds?: readonly AgentEntryKind[]) =>
+    (await repos.legacyEntries.listByAgent(agentId)).filter(
+      (e) => kinds === undefined || kinds.includes(e.kind),
+    );
+  const transcripts: TranscriptReader = {
+    listFirst: async (agentId, limit, kinds) => (await stored(agentId, kinds)).slice(0, limit),
+    listRecent: async (agentId, limit, kinds) => (await stored(agentId, kinds)).slice(-limit),
+  };
   const deps = {
-    repos: createRepositories(db),
+    repos,
     tx: new KyselyTransactionRunner(db),
     clock: systemClock,
     events: {
@@ -52,6 +73,8 @@ const setup = async () => {
     fs,
     accounts: { list: () => Promise.resolve(ACCOUNTS), configDir: () => Promise.resolve('/x') },
     chatSearch: NO_CHAT_SEARCH,
+    github: NO_GITHUB,
+    transcripts,
   };
   return { deps, useCases: makeUseCases(deps) };
 };
@@ -190,6 +213,75 @@ describe('use cases', () => {
     expect(workspaces.map((w) => w.path).sort()).toEqual([join(home, 'other'), join(home, 'proj')]);
   });
 
+  it('applies find-and-replace edits to a note on top of the current text', async () => {
+    const { deps, useCases } = await setup();
+    const { workspace } = await useCases.workspaces.openWorkspace({
+      id: newWorkspaceId(),
+      path: '~/proj',
+    });
+    const { agent } = await useCases.agents.createAgent(workspace.id, {
+      agentId: newAgentId(),
+      itemId: newItemId(),
+      x: 0,
+      y: 0,
+    });
+    const board = makeBoardOperations(deps, { quietMs: 0, sleep: () => Promise.resolve() });
+    const note = await board.create(agent.id, {
+      kind: 'note',
+      data: { text: 'a one\nb two\nb three' },
+    });
+    const text = async (): Promise<unknown> =>
+      ((await board.read(agent.id, note.itemId)).content as { text: string }).text;
+
+    const first = await board.update(agent.id, note.itemId, {
+      version: note.version,
+      edits: [{ old: 'a one', new: 'a 1' }],
+    });
+    expect(first.textLength).toBe('a 1\nb two\nb three'.length);
+
+    // Ambiguous and missing `old` write nothing and name the edit and the current version.
+    const before = (await board.read(agent.id, note.itemId)).version;
+    await expect(
+      board.update(agent.id, note.itemId, {
+        edits: [
+          { old: 'a 1', new: 'x' },
+          { old: 'b', new: 'y' },
+        ],
+      }),
+    ).rejects.toThrow(`Edit 2: old text occurs 2 times`);
+    await expect(
+      board.update(agent.id, note.itemId, { edits: [{ old: 'zzz', new: 'y' }] }),
+    ).rejects.toThrow(`Edit 1: old text not found. Current version: ${before}`);
+    expect(await text()).toBe('a 1\nb two\nb three');
+
+    // A user edit lands after the agent's version; the edits still apply on top of it.
+    await useCases.items.updateItem(note.itemId, { data: { text: 'user\nb two\nb three' } });
+    await board.update(agent.id, note.itemId, {
+      version: first.version,
+      edits: [{ old: 'two', new: '2' }],
+    });
+    expect(await text()).toBe('user\nb 2\nb three');
+
+    // Moving or raising the note keeps the version; a text change does not.
+    const read = await board.read(agent.id, note.itemId);
+    await useCases.items.updateItem(note.itemId, { x: 40, width: 300, z: 99 });
+    expect((await board.read(agent.id, note.itemId)).version).toBe(read.version);
+    await board.update(agent.id, note.itemId, {
+      version: read.version,
+      data: { text: 'user\nb 2\nb three!' },
+    });
+    await expect(
+      board.update(agent.id, note.itemId, { version: read.version, data: { text: 'x' } }),
+    ).rejects.toBeInstanceOf(StaleVersionError);
+    await board.update(agent.id, note.itemId, {
+      edits: [{ old: '!', new: '' }],
+    });
+    await board.update(agent.id, note.itemId, {
+      edits: [{ old: 'b ', new: 'c ', all: true }],
+    });
+    expect(await text()).toBe('user\nc 2\nc three');
+  });
+
   it('lets an agent keep a note next to its window without overwriting newer edits', async () => {
     const { deps, useCases } = await setup();
     const { workspace } = await useCases.workspaces.openWorkspace({
@@ -281,6 +373,9 @@ describe('use cases', () => {
       kind: 'user_message',
       text: 'hi',
       source: 'user',
+      attachments: [],
+      pickup: null,
+      handoff: false,
     });
     await entries.upsert({ ...base, id: 'e2' as EntryId, kind: 'assistant_text', text: 'Hel' });
     const updated = await entries.upsert({
@@ -337,6 +432,161 @@ describe('use cases', () => {
     expect(await useCases.fs.createDir('~/other', 'new')).toBe(join(home, 'other', 'new'));
     expect(await useCases.fs.createDir('~/other', 'new')).toBe(join(home, 'other', 'new'));
   });
+
+  it('picks up a long chat in a new window with a bounded digest, once per id', async () => {
+    const { deps, useCases } = await setup();
+    const { workspace } = await useCases.workspaces.openWorkspace({
+      id: newWorkspaceId(),
+      path: '~',
+    });
+    const { agent: from, item: fromItem } = await useCases.agents.createAgent(workspace.id, {
+      agentId: newAgentId(),
+      itemId: newItemId(),
+      x: 0,
+      y: 0,
+      title: 'Parser rewrite',
+      model: 'opus',
+      effort: 'high',
+      account: 'a',
+    });
+    let n = 0;
+    const id = () => `e${String(++n)}` as EntryId;
+    const turn = async (
+      ask: string,
+      reply: string,
+      agentId = from.id,
+      pickup: PickupSnapshot | null = null,
+      handoff = false,
+      isError = false,
+    ) => {
+      const base = { agentId, createdAt: new Date().toISOString() as Timestamp };
+      const entries = deps.repos.entries;
+      await entries.upsert({
+        ...base,
+        id: id(),
+        kind: 'user_message',
+        text: ask,
+        source: 'user',
+        attachments: [],
+        pickup,
+        handoff,
+      });
+      await entries.upsert({ ...base, id: id(), kind: 'assistant_text', text: 'Let me look.' });
+      await entries.upsert({
+        ...base,
+        id: id(),
+        kind: 'tool_call',
+        toolUseId: `t${String(n)}`,
+        name: 'Bash',
+        input: { command: 'secret-tool-input' },
+        parentToolUseId: null,
+        result: { text: 'tool output', isError: false },
+      });
+      await entries.upsert({ ...base, id: id(), kind: 'assistant_text', text: reply });
+      await entries.upsert({
+        ...base,
+        id: id(),
+        kind: 'turn_result',
+        durationMs: 1,
+        isError,
+        stopReason: null,
+        error: null,
+        usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 },
+        costUsd: 0,
+      });
+    };
+    await turn('FIRST-REQUEST', 'first reply');
+    for (let i = 1; i <= 40; i++) {
+      await turn(`ask-${String(i)}-end`, `reply-${String(i)}-end ${'x'.repeat(2_000)}`);
+    }
+
+    const input = {
+      agentId: newAgentId(),
+      itemId: newItemId(),
+      x: 1000,
+      y: 0,
+      messageId: newMessageId(),
+      text: 'carry on',
+      attachments: [],
+    };
+    const picked = await useCases.agents.pickUp(from.id, input);
+    expect(picked.created).toBe(true);
+    expect(picked.agent).toMatchObject({
+      title: 'Parser rewrite (cont.)',
+      model: 'opus',
+      effort: 'high',
+      account: 'a',
+      parentAgentId: from.id,
+      workspaceId: workspace.id,
+    });
+    expect(picked.item).toMatchObject({ kind: 'agent', x: 1000, data: { agentId: input.agentId } });
+    const { context } = picked.pickup;
+    expect(picked.pickup).toMatchObject({ agentId: from.id, itemId: fromItem.id });
+    expect(context).toContain('FIRST-REQUEST');
+    expect(context).toContain('ask-40-end');
+    expect(context).toContain('reply-40-end');
+    expect(context).not.toContain('ask-5-end');
+    expect(context).not.toContain('Let me look.');
+    expect(context).not.toContain('secret-tool-input');
+    expect(context).toContain(`itemId "${fromItem.id}"`);
+    expect(context.length).toBeLessThan(30_000);
+
+    const again = await useCases.agents.pickUp(from.id, input);
+    expect(again.created).toBe(false);
+    expect(again.agent.id).toBe(input.agentId);
+    const upserts = events.filter(
+      (e) => e.event.type === 'agent.upserted' && e.event.agent.id === input.agentId,
+    );
+    expect(upserts).toHaveLength(1);
+
+    // A repeat after the new window was closed elsewhere still succeeds.
+    await useCases.items.deleteItem(input.itemId);
+    const late = await useCases.agents.pickUp(from.id, input);
+    expect(late).toMatchObject({ created: false, item: null, agent: { id: input.agentId } });
+
+    // Picking up again from the new chat carries the first request along; one huge turn is cut.
+    await useCases.agents.updateAgent(input.agentId, { title: 'B </picked_up_chat> x' });
+    await turn('carry on', 'y'.repeat(200_000), input.agentId, picked.pickup);
+    const chained = await useCases.agents.pickUp(input.agentId, {
+      ...input,
+      agentId: newAgentId(),
+      itemId: newItemId(),
+      messageId: newMessageId(),
+    });
+    expect(chained.pickup.firstRequest).toBe('FIRST-REQUEST');
+    expect(chained.pickup.context).toContain('earlier chat that the old chat picked up from');
+    expect(chained.pickup.context).toContain('FIRST-REQUEST');
+    expect(chained.pickup.context).toContain('carry on');
+    expect(chained.pickup.context.length).toBeLessThan(30_000);
+    expect(chained.pickup.context.match(/<\/picked_up_chat/g)).toHaveLength(1);
+
+    // After an automatic handoff turn, a pickup passes its reply on instead of a digest.
+    await turn('Write a handoff.', 'HANDOFF-BODY', from.id, null, true);
+    const handedOff = await useCases.agents.pickUp(from.id, {
+      ...input,
+      agentId: newAgentId(),
+      itemId: newItemId(),
+      messageId: newMessageId(),
+    });
+    expect(handedOff.pickup.context).toContain('HANDOFF-BODY');
+    expect(handedOff.pickup.context).not.toContain('reply-40-end');
+    expect(handedOff.pickup.context).not.toContain('Write a handoff.');
+    expect(handedOff.pickup.context).toContain(`itemId "${fromItem.id}"`);
+    expect(handedOff.pickup.firstRequest).toBe('FIRST-REQUEST');
+
+    // A handoff turn that failed is no handoff: the digest goes instead.
+    await turn('carry on', 'more work');
+    await turn('Write a handoff.', 'BROKEN-HANDOFF', from.id, null, true, true);
+    const failed = await useCases.agents.pickUp(from.id, {
+      ...input,
+      agentId: newAgentId(),
+      itemId: newItemId(),
+      messageId: newMessageId(),
+    });
+    expect(failed.pickup.context).toContain('Below is a digest');
+    expect(failed.pickup.context).not.toContain('## Handoff');
+    expect(failed.pickup.context).toContain('more work');
+  });
 });
 
 describe('parseAccountTable', () => {
@@ -348,5 +598,50 @@ describe('parseAccountTable', () => {
       a: { active: false, identity: 'a@x.org' },
       b: { active: true, identity: null },
     });
+  });
+});
+
+describe('board items from a later release', () => {
+  it('leaves items of an unknown kind out of listings and reports each once', async () => {
+    const { deps, useCases } = await setup();
+    const { workspace } = await useCases.workspaces.openWorkspace({
+      id: newWorkspaceId(),
+      path: '~/proj',
+    });
+    const board = await deps.repos.boards.findByWorkspace(workspace.id);
+    if (!board) throw new Error('no board');
+    const note = await useCases.items.createItem(board.id, {
+      id: newItemId(),
+      kind: 'note',
+      x: 0,
+      y: 0,
+    });
+    const now = new Date().toISOString();
+    const futureId = newItemId();
+    await db
+      .insertInto('board_items')
+      .values({
+        id: futureId,
+        board_id: board.id,
+        kind: 'hologram',
+        x: 0,
+        y: 0,
+        width: 480,
+        height: 480,
+        z: 5,
+        data: '{}',
+        agent_id: null,
+        created_at: now,
+        updated_at: now,
+      })
+      .execute();
+    const warnings: object[] = [];
+    const repos = createRepositories(db, { warn: (details) => warnings.push(details) });
+    for (let i = 0; i < 2; i++) {
+      const items = await repos.items.listByWorkspace(workspace.id);
+      expect(items.map((item) => item.id)).toEqual([note.item.id]);
+    }
+    expect(await repos.items.findById(futureId)).toBeUndefined();
+    expect(warnings).toEqual([expect.objectContaining({ itemId: futureId, kind: 'hologram' })]);
   });
 });

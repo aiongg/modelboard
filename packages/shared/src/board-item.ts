@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import type { Size } from './geometry.ts';
+import { WorkspaceFilePath } from './fs.ts';
+import { GithubData } from './github.ts';
 import { AgentId, BoardId, ItemId } from './ids.ts';
 import { Timestamp } from './timestamps.ts';
 
@@ -17,10 +19,26 @@ export const NoteData = z.object({
 });
 export type NoteData = z.infer<typeof NoteData>;
 
+/** A note's first non-empty line without heading marks, or null when it has none. */
+export const noteFirstLine = (text: string): string | null =>
+  text
+    .split('\n')
+    .map((line) => line.replace(/^#+\s*/, '').trim())
+    .find((line) => line.length > 0) ?? null;
+
 export const AgentItemData = z.object({ agentId: AgentId });
 export type AgentItemData = z.infer<typeof AgentItemData>;
 
-export const ITEM_KINDS = ['note', 'agent'] as const;
+/** A file window: a file (`path` to it) or a folder's listing (`path` to the folder). */
+export const FileData = z.object({
+  /** Relative to the workspace folder; `''` is the folder itself. */
+  path: WorkspaceFilePath,
+  /** 1-based line to scroll to and highlight; null clears it. */
+  line: z.number().int().min(1).nullable().optional(),
+});
+export type FileData = z.infer<typeof FileData>;
+
+export const ITEM_KINDS = ['note', 'agent', 'github', 'file'] as const;
 export const ItemKind = z.enum(ITEM_KINDS);
 export type ItemKind = z.infer<typeof ItemKind>;
 
@@ -49,8 +67,14 @@ export type NoteItem = z.infer<typeof NoteItem>;
 export const AgentItem = ItemBase.extend({ kind: z.literal('agent'), data: AgentItemData });
 export type AgentItem = z.infer<typeof AgentItem>;
 
+export const GithubItem = ItemBase.extend({ kind: z.literal('github'), data: GithubData });
+export type GithubItem = z.infer<typeof GithubItem>;
+
+export const FileItem = ItemBase.extend({ kind: z.literal('file'), data: FileData });
+export type FileItem = z.infer<typeof FileItem>;
+
 /** A window on a board. `data` is validated by its kind's schema on every read and write. */
-export const BoardItem = z.discriminatedUnion('kind', [NoteItem, AgentItem]);
+export const BoardItem = z.discriminatedUnion('kind', [NoteItem, AgentItem, GithubItem, FileItem]);
 export type BoardItem = z.infer<typeof BoardItem>;
 
 export interface ItemKindSpec {
@@ -75,9 +99,24 @@ export const ITEM_KIND_SPECS = {
     minSize: { width: 288, height: 240 },
     dataEditable: false,
   },
+  github: {
+    data: GithubData,
+    defaultSize: { width: 480, height: 600 },
+    minSize: { width: 288, height: 240 },
+    dataEditable: true,
+  },
+  file: {
+    data: FileData,
+    defaultSize: { width: 576, height: 720 },
+    minSize: { width: 240, height: 192 },
+    dataEditable: true,
+  },
 } as const satisfies Record<ItemKind, ItemKindSpec>;
 
 export const NOTE_DEFAULT_DATA: NoteData = { text: '', color: 'yellow' };
+
+/** A new file window shows the workspace folder. */
+export const FILE_DEFAULT_DATA: FileData = { path: '' };
 
 const Placement = {
   x: Coordinate,
@@ -87,13 +126,19 @@ const Placement = {
   z: z.number().int().optional(),
 };
 
-/** POST /api/boards/:boardId/items. Only notes; agent items come with their agent. */
+/** POST /api/boards/:boardId/items. Notes and files; agent items come with their agent. */
 export const CreateBoardItemInput = z.discriminatedUnion('kind', [
   z.object({
     id: ItemId,
     kind: z.literal('note'),
     ...Placement,
     data: NoteData.partial().optional(),
+  }),
+  z.object({
+    id: ItemId,
+    kind: z.literal('file'),
+    ...Placement,
+    data: FileData.partial().optional(),
   }),
 ]);
 export type CreateBoardItemInput = z.infer<typeof CreateBoardItemInput>;

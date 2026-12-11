@@ -1,10 +1,20 @@
 <script lang="ts">
   import ArrowUp from '@lucide/svelte/icons/arrow-up';
   import CircleStop from '@lucide/svelte/icons/circle-stop';
-  import { MESSAGE_TEXT_MAX } from '@modelboard/shared';
-  import { tick } from 'svelte';
+  import { MESSAGE_TEXT_MAX, type ItemId, type SlashCommand } from '@modelboard/shared';
+  import { tick, untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
+  import {
+    completeCommand,
+    isCommand,
+    matchCommands,
+    slashQuery,
+  } from '../../lib/core/slashCommands.ts';
   import IconButton from '../atoms/IconButton.svelte';
+  import Popover from '../atoms/Popover.svelte';
+  import type { ItemChipView } from '../types.ts';
+  import ItemChip from './ItemChip.svelte';
+  import CommandList from './CommandList.svelte';
 
   interface Props {
     /** A turn is running: offers Stop; new messages run after it. */
@@ -13,12 +23,36 @@
     compact: boolean;
     /** The unsent text; the owner keeps it, so it survives reloads. */
     draft: string;
+    /** Board items that go with the message; part of the draft. */
+    attachments: readonly ItemChipView[];
     onDraft: (text: string) => void;
-    onSend: (text: string) => void;
+    /**
+     * Sends the text, which may be empty when items are attached, with the attachments. False:
+     * not sent, so the draft stays.
+     */
+    onSend: (text: string) => boolean;
     onStop: () => void;
+    onDetach: (itemId: ItemId) => void;
+    onOpenItem: (itemId: ItemId) => void;
+    /** Slash commands to complete from; empty until they are known. */
+    commands: readonly SlashCommand[];
+    /** A command is being typed: fetch the list. */
+    onNeedCommands: () => void;
   }
 
-  let { running, compact, draft, onDraft, onSend, onStop }: Props = $props();
+  let {
+    running,
+    compact,
+    draft,
+    attachments,
+    onDraft,
+    onSend,
+    onStop,
+    onDetach,
+    onOpenItem,
+    commands,
+    onNeedCommands,
+  }: Props = $props();
 
   const coarse = new MediaQuery('(pointer: coarse)', false);
   const enterSends = $derived(!compact && !coarse.current);
@@ -26,7 +60,65 @@
   let field = $state<HTMLTextAreaElement>();
 
   const buttons = $derived(Number(running) + Number(!enterSends));
-  const canSend = $derived(draft.trim() !== '');
+  const canSend = $derived(draft.trim() !== '' || attachments.length > 0);
+
+  let focused = $state(false);
+  let caret = $state(0);
+  /** Closed with Escape or a press elsewhere, until the text changes. */
+  let dismissed = $state(false);
+  /** The row the user moved to, for the query it was chosen under. */
+  let choice = $state<{ query: string; index: number } | null>(null);
+
+  const listId = $props.id();
+  const query = $derived(focused && !dismissed ? slashQuery(draft, caret) : null);
+  const matches = $derived(query === null ? [] : matchCommands(commands, query));
+  const listed = $derived(matches.length > 0);
+  const completing = $derived(query !== null);
+  /** A moved selection also makes Enter pick it over a whole command. */
+  const moved = $derived(choice !== null && choice.query === query);
+  const selected = $derived(moved ? Math.min(choice?.index ?? 0, matches.length - 1) : 0);
+
+  $effect(() => {
+    if (completing) untrack(onNeedCommands);
+  });
+
+  function readCaret() {
+    if (field) caret = field.selectionStart;
+  }
+
+  function pick(command: SlashCommand) {
+    if (!field) return;
+    const completed = completeCommand(draft, command.name);
+    field.value = completed.text;
+    field.setSelectionRange(completed.caret, completed.caret);
+    caret = completed.caret;
+    onDraft(completed.text);
+    field.focus();
+    void tick().then(fit);
+  }
+
+  /** True: the key belonged to the command list. */
+  function listKey(event: KeyboardEvent): boolean {
+    if (!listed || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) {
+      return false;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (event.shiftKey) return false;
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      choice = { query: query ?? '', index: (selected + step + matches.length) % matches.length };
+      return true;
+    }
+    if (event.key === 'Escape') {
+      dismissed = true;
+      return true;
+    }
+    if (event.shiftKey || (event.key !== 'Enter' && event.key !== 'Tab')) return false;
+    if (event.key === 'Enter' && !moved && isCommand(commands, draft)) return false;
+    const command = matches[selected];
+    if (!command) return false;
+    pick(command);
+    return true;
+  }
 
   /** Grows with the text; CSS caps it at about eight lines, then it scrolls. */
   function fit() {
@@ -37,24 +129,33 @@
 
   $effect(() => {
     // The draft also changes from outside: sending, or the same chat typed in elsewhere.
-    if (field && field.value !== draft) field.value = draft;
+    if (field && field.value !== draft) {
+      field.value = draft;
+      untrack(readCaret);
+    }
     fit();
   });
 
   function send() {
     const text = draft.trim();
-    if (text === '') return;
-    onSend(text);
+    if (text === '' && attachments.length === 0) return;
+    if (!onSend(text)) return;
     onDraft('');
     void tick().then(fit);
   }
 
   function onKeydown(event: KeyboardEvent) {
+    if (listKey(event)) {
+      event.preventDefault();
+      return;
+    }
     if (event.key !== 'Enter' || event.shiftKey || event.isComposing || !enterSends) return;
     event.preventDefault();
     send();
   }
 </script>
+
+<svelte:document onselectionchange={readCaret} />
 
 <form
   class="composer"
@@ -66,6 +167,23 @@
     field?.focus();
   }}
 >
+  {#if attachments.length > 0}
+    <ul class="attachments" aria-label="Attached items">
+      {#each attachments as chip (chip.itemId)}
+        <li>
+          <ItemChip
+            {chip}
+            onOpen={() => {
+              onOpenItem(chip.itemId);
+            }}
+            onRemove={() => {
+              onDetach(chip.itemId);
+            }}
+          />
+        </li>
+      {/each}
+    </ul>
+  {/if}
   <textarea
     bind:this={field}
     class="field"
@@ -74,10 +192,34 @@
     placeholder={running ? 'Queue a message' : 'Message the agent'}
     aria-label="Message"
     enterkeyhint={enterSends ? 'send' : 'enter'}
+    aria-autocomplete="list"
+    aria-controls={listed ? listId : undefined}
+    aria-activedescendant={listed ? `${listId}-${selected}` : undefined}
     onkeydown={onKeydown}
+    onfocus={() => {
+      focused = true;
+      readCaret();
+    }}
+    onblur={() => {
+      focused = false;
+    }}
     oninput={(event) => {
+      dismissed = false;
+      readCaret();
       onDraft(event.currentTarget.value);
     }}></textarea>
+  <Popover
+    open={listed}
+    onClose={() => {
+      dismissed = true;
+    }}
+    label="Commands"
+    anchor={field}
+    above
+    width="100%"
+  >
+    <CommandList id={listId} commands={matches} {selected} onPick={pick} />
+  </Popover>
   <div class="actions">
     {#if running}
       <IconButton icon={CircleStop} label="Stop" size="sm" onclick={onStop} />
@@ -105,6 +247,7 @@
     --scrollbar-gutter: var(--space-2);
     position: relative;
     display: flex;
+    flex-wrap: wrap;
     margin: 0;
     padding: var(--space-1) 2px var(--space-1) var(--space-1);
     border: 1px solid var(--color-border-strong);
@@ -115,6 +258,22 @@
 
   .composer:focus-within {
     border-color: var(--color-focus);
+  }
+
+  .attachments {
+    display: flex;
+    flex-wrap: wrap;
+    flex-basis: 100%;
+    gap: var(--space-1);
+    min-width: 0;
+    margin: 0;
+    padding: var(--space-1) var(--space-1) 0;
+    list-style: none;
+  }
+
+  .attachments li {
+    min-width: 0;
+    max-width: 100%;
   }
 
   .field {
@@ -157,7 +316,7 @@
   @media (pointer: coarse) {
     .field {
       /* 16px and up keeps iOS from zooming into the field. */
-      font-size: 1rem;
+      font-size: var(--text-md);
     }
   }
 </style>

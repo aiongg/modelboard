@@ -14,3 +14,17 @@ export const whenVisible =
       observer.disconnect();
     };
   };
+
+/** Calls `onChange` whenever the element comes on screen or leaves it. */
+export const onVisibility =
+  (onChange: (visible: boolean) => void): Attachment<HTMLElement> =>
+  (node) => {
+    const observer = new IntersectionObserver((records) => {
+      const last = records.at(-1);
+      if (last) onChange(last.isIntersecting);
+    });
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+    };
+  };

@@ -7,3 +7,21 @@ import type { Attachment } from 'svelte/attachments';
 export const focusOnMount: Attachment<HTMLElement> = (node) => {
   node.focus({ preventScroll: true });
 };
+
+/**
+ * Focuses a textarea with the caret after its text, and keeps that end visible while the field
+ * changes height (an on-screen keyboard opening over it).
+ */
+export const editAtEnd: Attachment<HTMLTextAreaElement> = (node) => {
+  const showEnd = () => {
+    if (node.selectionStart === node.value.length) node.scrollTop = node.scrollHeight;
+  };
+  node.focus({ preventScroll: true });
+  node.setSelectionRange(node.value.length, node.value.length);
+  showEnd();
+  const observer = new ResizeObserver(showEnd);
+  observer.observe(node);
+  return () => {
+    observer.disconnect();
+  };
+};

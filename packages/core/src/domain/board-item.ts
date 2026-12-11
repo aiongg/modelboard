@@ -1,4 +1,9 @@
-import { BoardItem, ITEM_KIND_SPECS, NOTE_DEFAULT_DATA } from '@modelboard/shared';
+import {
+  BoardItem,
+  FILE_DEFAULT_DATA,
+  ITEM_KIND_SPECS,
+  NOTE_DEFAULT_DATA,
+} from '@modelboard/shared';
 import type {
   AgentId,
   AgentItem,
@@ -6,7 +11,6 @@ import type {
   CreateBoardItemInput,
   ItemId,
   ItemKind,
-  NoteItem,
   Rect,
   Size,
   Timestamp,
@@ -23,31 +27,47 @@ export const clampSize = (kind: ItemKind, size: Size): Size => {
 
 export const nextZ = (maxZ: number | null): number => (maxZ ?? 0) + 1;
 
-export const buildNoteItem = (
+/** A note or file window created by the browser, with defaults for what the input leaves out. */
+export const buildCreatedItem = (
   boardId: BoardId,
   input: CreateBoardItemInput,
   z: number,
   now: Timestamp,
-): NoteItem => {
-  const defaults = ITEM_KIND_SPECS.note.defaultSize;
-  return {
+): BoardItem => {
+  const defaults = ITEM_KIND_SPECS[input.kind].defaultSize;
+  const base = {
     id: input.id,
     boardId,
-    kind: 'note',
     x: input.x,
     y: input.y,
-    ...clampSize('note', {
+    ...clampSize(input.kind, {
       width: input.width ?? defaults.width,
       height: input.height ?? defaults.height,
     }),
     z: input.z ?? z,
-    data: {
-      text: input.data?.text ?? NOTE_DEFAULT_DATA.text,
-      color: input.data?.color ?? NOTE_DEFAULT_DATA.color,
-    },
     createdAt: now,
     updatedAt: now,
   };
+  switch (input.kind) {
+    case 'note':
+      return {
+        ...base,
+        kind: 'note',
+        data: {
+          text: input.data?.text ?? NOTE_DEFAULT_DATA.text,
+          color: input.data?.color ?? NOTE_DEFAULT_DATA.color,
+        },
+      };
+    case 'file':
+      return {
+        ...base,
+        kind: 'file',
+        data: {
+          path: input.data?.path ?? FILE_DEFAULT_DATA.path,
+          ...(input.data?.line != null && { line: input.data.line }),
+        },
+      };
+  }
 };
 
 export const buildAgentItem = (

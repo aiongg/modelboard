@@ -4,16 +4,23 @@ import {
   type Agent,
   type AgentEntry,
   type AgentId,
+  type ItemId,
+  type MessageAttachment,
   type WorkspaceId,
 } from '@modelboard/shared';
 import type { AgentChatActions, AgentChatData } from '../components/types.ts';
+import { agentActivity, newsEndedAt } from '../lib/core/agentStatus.ts';
 import { nowTimestamp } from '../lib/core/clock.ts';
-import type { OutgoingMessage } from '../lib/core/transcript.ts';
+import { hasPendingPermission, type OutgoingMessage } from '../lib/core/transcript.ts';
 import type { AgentsStore } from '../lib/state/agentsStore.svelte.ts';
+import type { BoardStore } from '../lib/state/boardStore.svelte.ts';
+import type { CommandsStore } from '../lib/state/commandsStore.svelte.ts';
 import type { SettingsStore } from '../lib/state/settingsStore.svelte.ts';
+import { draftChipView, sentChipView, writtenChipView } from './itemChips.ts';
 
 const NO_ENTRIES: readonly AgentEntry[] = [];
 const NO_MESSAGES: readonly OutgoingMessage[] = [];
+const NO_ATTACHMENTS: readonly MessageAttachment[] = [];
 
 /** Shown until the agent's record arrives (its window can come first). */
 const placeholderAgent = (
@@ -32,9 +39,11 @@ const placeholderAgent = (
     parentAgentId: null,
     claudeSessionId: null,
     status: 'idle',
+    turnStartedAt: null,
     lastActivityAt: null,
     usage: EMPTY_USAGE,
     context: null,
+    handoff: null,
     createdAt: now,
     updatedAt: now,
   };
@@ -44,6 +53,8 @@ const placeholderAgent = (
 export const agentChatData = (
   agents: AgentsStore,
   settings: SettingsStore,
+  board: BoardStore,
+  commands: CommandsStore,
   id: AgentId,
   workspaceId: WorkspaceId,
 ): AgentChatData => {
@@ -61,6 +72,13 @@ export const agentChatData = (
     get draft() {
       return agents.drafts.get(id) ?? '';
     },
+    get attachments() {
+      return (agents.draftAttachments.get(id) ?? NO_ATTACHMENTS).map(({ itemId }) =>
+        draftChipView(board, agents, itemId),
+      );
+    },
+    sentChip: (attached) => sentChipView(board, agents, attached),
+    writtenChip: (written) => writtenChipView(board, agents, written),
     get outbox() {
       return agents.outbox.get(id) ?? NO_MESSAGES;
     },
@@ -70,6 +88,15 @@ export const agentChatData = (
     get error() {
       return agents.errors.get(id) ?? null;
     },
+    get activity() {
+      const agent = agents.get(id) ?? placeholder;
+      return agentActivity({
+        status: agent.status,
+        lastActivityAt: newsEndedAt(agent),
+        seenAt: agents.seenAt(id),
+        pendingPermission: hasPendingPermission(agents.entries.get(id) ?? NO_ENTRIES),
+      });
+    },
     get models() {
       return settings.models;
     },
@@ -77,10 +104,26 @@ export const agentChatData = (
       return settings.accounts;
     },
     agentTitle: (other) => agents.get(other)?.title ?? null,
+    get coldLimits() {
+      return settings.settings;
+    },
+    get commands() {
+      return commands.get(workspaceId, (agents.get(id) ?? placeholder).account);
+    },
   };
 };
 
-export const agentChatActions = (agents: AgentsStore, id: AgentId): AgentChatActions => ({
+/** `onOpenItem` also shows the new chat after a pickup. */
+export const agentChatActions = (
+  agents: AgentsStore,
+  board: BoardStore,
+  commands: CommandsStore,
+  id: AgentId,
+  workspaceId: WorkspaceId,
+  onOpenItem: (itemId: ItemId) => void,
+  files: Pick<AgentChatActions, 'linkFile' | 'onOpenFile'>,
+): AgentChatActions => ({
+  ...files,
   onLoad: () => {
     void agents.ensureEntries(id);
   },
@@ -90,9 +133,21 @@ export const agentChatActions = (agents: AgentsStore, id: AgentId): AgentChatAct
   onDraft: (text) => {
     agents.setDraft(id, text);
   },
+  onNeedCommands: () => {
+    const agent = agents.get(id);
+    if (agent) void commands.load(workspaceId, agent.account);
+  },
   onSend: (text) => {
     agents.send(id, text);
   },
+  onPickUp: () => {
+    const itemId = board.pickUp(id);
+    if (itemId) onOpenItem(itemId);
+  },
+  onDetach: (itemId) => {
+    agents.detachItem(id, itemId);
+  },
+  onOpenItem,
   onRetry: (messageId) => {
     agents.retry(id, messageId);
   },

@@ -209,4 +209,30 @@ describe('SdkNormalizer', () => {
       { type: 'task', taskId: 't1', running: false },
     ]);
   });
+
+  it('reports when the session starts and stops working', () => {
+    const n = new SdkNormalizer(newId);
+    const out = run(n, [
+      sdk({ type: 'system', subtype: 'session_state_changed', state: 'running' }),
+      sdk({ type: 'system', subtype: 'session_state_changed', state: 'requires_action' }),
+      sdk({ type: 'system', subtype: 'session_state_changed', state: 'idle' }),
+    ]).filter((o) => o.type === 'busy');
+    expect(out).toEqual([
+      { type: 'busy', busy: true },
+      { type: 'busy', busy: true },
+      { type: 'busy', busy: false },
+    ]);
+  });
+
+  it('shows informational messages above info level, such as a hook blocking a prompt', () => {
+    const informational = (level: string, content: string) =>
+      sdk({ type: 'system', subtype: 'informational', level, content });
+    const out = run(new SdkNormalizer(newId), [
+      informational('info', 'transcript-only detail'),
+      informational('warning', 'UserPromptSubmit operation blocked by hook:\nx'),
+    ]).filter((o) => o.type === 'entry');
+    expect(out.map((o) => o.entry)).toMatchObject([
+      { kind: 'notice', text: 'UserPromptSubmit operation blocked by hook:\nx' },
+    ]);
+  });
 });

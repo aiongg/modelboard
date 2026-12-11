@@ -1,9 +1,12 @@
 import Bot from '@lucide/svelte/icons/bot';
+import FileCode from '@lucide/svelte/icons/file-code';
 import StickyNote from '@lucide/svelte/icons/sticky-note';
 import { ITEM_KIND_SPECS, type BoardItem, type ItemKind } from '@modelboard/shared';
 import type { Component } from 'svelte';
 import type { ToolDefinition } from '../components/types.ts';
 import AgentView from './AgentView.svelte';
+import FileView from './FileView.svelte';
+import GithubView from './GithubView.svelte';
 import NoteView from './NoteView.svelte';
 import type { ItemKindEntry, ItemViewProps } from './types.ts';
 
@@ -17,15 +20,26 @@ export const BOARD_ITEM_KINDS: { readonly [K in ItemKind]: ItemKindEntry<K> } = 
     ...ITEM_KIND_SPECS.agent,
     tool: { id: 'agent', label: 'Agent', icon: Bot, shortcut: 'A', variant: 'primary' },
   },
+  github: {
+    view: GithubView,
+    ...ITEM_KIND_SPECS.github,
+    // Agents create these; there is no button.
+    tool: null,
+  },
   note: {
     view: NoteView,
     ...ITEM_KIND_SPECS.note,
     tool: { id: 'note', label: 'Note', icon: StickyNote, shortcut: 'N' },
   },
+  file: {
+    view: FileView,
+    ...ITEM_KIND_SPECS.file,
+    tool: { id: 'file', label: 'File', icon: FileCode, shortcut: 'F' },
+  },
 };
 
 /** The tool rail, top to bottom: Agent first, set apart, then the rest. */
-export const BOARD_TOOLS: readonly ToolDefinition<ItemKind>[] = (['agent', 'note'] as const)
+export const BOARD_TOOLS: readonly ToolDefinition<ItemKind>[] = (['agent', 'note', 'file'] as const)
   .map((kind) => BOARD_ITEM_KINDS[kind].tool)
   .filter((tool) => tool !== null);
 

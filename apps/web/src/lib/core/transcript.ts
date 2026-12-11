@@ -1,12 +1,16 @@
 import type {
   AgentEntry,
   EntryId,
+  ItemId,
+  ItemKind,
+  MessageAttachment,
   MessageId,
   MessageSource,
   Timestamp,
   ToolResult,
 } from '@modelboard/shared';
 import { isProvisionalSeq } from '@modelboard/shared';
+import { boardWrite, type WrittenItem } from './boardWrites.ts';
 import { summariseTools } from './toolSummary.ts';
 
 type EntryOf<K extends AgentEntry['kind']> = Extract<AgentEntry, { kind: K }>;
@@ -25,8 +29,17 @@ export interface OutgoingMessage {
   readonly id: MessageId;
   readonly text: string;
   readonly createdAt: Timestamp;
+  readonly attachments: readonly MessageAttachment[];
   /** `sent`: the api accepted it; the entry is on its way. */
   readonly state: 'sending' | 'sent' | 'failed';
+  /** The chat this message picks up from, when it opens a new chat. */
+  readonly pickedUpFrom?: PickedUpFrom;
+}
+
+/** The chat a message picked up from: its window, if it has one, and its title. */
+export interface PickedUpFrom {
+  readonly itemId: ItemId | null;
+  readonly title: string;
 }
 
 export interface ToolStep {
@@ -53,13 +66,28 @@ export type Step = ToolStep | ThinkingStep;
  */
 export type Delivery = 'delivered' | 'queued' | OutgoingMessage['state'];
 
+/**
+ * A board item attached to a user message. Kind and title come from the host's snapshot; they
+ * are null while the message is still on this device, and when the item was gone at send time.
+ */
+export interface AttachedItem {
+  readonly itemId: ItemId;
+  readonly kind: ItemKind | null;
+  readonly title: string | null;
+}
+
 export type TranscriptGroup =
   | {
       readonly kind: 'user';
       readonly id: string;
       readonly text: string;
+      readonly attachments: readonly AttachedItem[];
       readonly source: MessageSource;
       readonly delivery: Delivery;
+      /** Shown as a marker; the context the agent got with the message is not shown. */
+      readonly pickedUpFrom: PickedUpFrom | null;
+      /** The agent host's automatic handoff request, shown as a marker; the reply follows. */
+      readonly handoff: boolean;
     }
   | {
       readonly kind: 'text';
@@ -80,6 +108,12 @@ export type TranscriptGroup =
       readonly failed: boolean;
     }
   | { readonly kind: 'permission'; readonly id: string; readonly request: PermissionRequestEntry }
+  | {
+      /** Board items the turn created or changed, once each, after its reply. */
+      readonly kind: 'written';
+      readonly id: string;
+      readonly items: readonly WrittenItem[];
+    }
   | {
       readonly kind: 'notice';
       readonly id: string;
@@ -121,6 +155,7 @@ const someTool = (steps: readonly MutableToolStep[], test: (s: MutableToolStep) 
  * Turns a transcript into what the chat shows: user bubbles, assistant text, and one fold per
  * run of steps (thinking, tool calls with their subagent calls nested) between two texts.
  * Permission requests, notices and failed turns stand alone; finished turns show nothing.
+ * The board items a turn wrote with the board tools follow its reply, minus those it deleted.
  *
  * The host stores a message sent during a turn right away, but runs it after that turn. Such a
  * message is shown after the turn's output, marked queued until the turn ends.
@@ -137,6 +172,7 @@ export const groupTranscript = ({
   let held: EntryOf<'user_message'>[] = [];
 
   const folds: { index: number; id: string; steps: MutableStep[] }[] = [];
+  let written: { id: string; items: Map<ItemId, WrittenItem> } | null = null;
 
   // Folds are finished after the loop: subagent calls may still join one after it closes.
   const closeFold = () => {
@@ -146,19 +182,50 @@ export const groupTranscript = ({
     fold = null;
   };
 
+  const flushWritten = () => {
+    if (written && written.items.size > 0) {
+      closeFold();
+      groups.push({ kind: 'written', id: written.id, items: [...written.items.values()] });
+    }
+    written = null;
+  };
+
+  const noteWrite = (entry: ToolCallEntry) => {
+    const write = boardWrite(entry);
+    if (write?.type === 'deleted') {
+      written?.items.delete(write.itemId);
+    } else if (write) {
+      written ??= { id: `${entry.id}:written`, items: new Map() };
+      const before = written.items.get(write.item.itemId);
+      written.items.set(write.item.itemId, {
+        itemId: write.item.itemId,
+        kind: write.item.kind ?? before?.kind ?? null,
+        title: write.item.title ?? before?.title ?? null,
+      });
+    }
+  };
+
   const addStep = (id: string, step: MutableStep) => {
     fold ??= { id, steps: [] };
     fold.steps.push(step);
   };
 
   const pushUser = (entry: EntryOf<'user_message'>, delivery: Delivery) => {
+    flushWritten();
     closeFold();
     groups.push({
       kind: 'user',
       id: entry.id,
       text: entry.text,
+      attachments: entry.attachments.map(({ itemId, item }) => ({
+        itemId,
+        kind: item?.kind ?? null,
+        title: item?.title ?? null,
+      })),
       source: entry.source,
       delivery,
+      pickedUpFrom: entry.pickup && { itemId: entry.pickup.itemId, title: entry.pickup.title },
+      handoff: entry.handoff,
     });
   };
 
@@ -201,6 +268,7 @@ export const groupTranscript = ({
           children: [],
         };
         toolsById.set(entry.toolUseId, step);
+        noteWrite(entry);
         const parent = entry.parentToolUseId ? toolsById.get(entry.parentToolUseId) : undefined;
         if (parent) parent.children.push(step);
         else addStep(entry.id, step);
@@ -211,6 +279,7 @@ export const groupTranscript = ({
         groups.push({ kind: 'permission', id: entry.id, request: entry });
         break;
       case 'turn_result':
+        flushWritten();
         if (entry.isError) {
           closeFold();
           groups.push({
@@ -223,6 +292,7 @@ export const groupTranscript = ({
         endTurn();
         break;
       case 'notice':
+        flushWritten();
         closeFold();
         groups.push({ kind: 'notice', id: entry.id, text: entry.text, tone: 'info' });
         endTurn();
@@ -235,6 +305,7 @@ export const groupTranscript = ({
     closeFold();
     groups.push({ kind: 'text', id: delta.entryId, text: delta.text, streaming: true });
   }
+  flushWritten();
   closeFold();
   for (const { index, id, steps } of folds) {
     const tools = steps.filter((s) => s.kind === 'tool');
@@ -254,8 +325,11 @@ export const groupTranscript = ({
       kind: 'user',
       id: message.id,
       text: message.text,
+      attachments: message.attachments.map(({ itemId }) => ({ itemId, kind: null, title: null })),
       source: 'user',
       delivery: message.state,
+      pickedUpFrom: message.pickedUpFrom ?? null,
+      handoff: false,
     });
   }
   return groups;

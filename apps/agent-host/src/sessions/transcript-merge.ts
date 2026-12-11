@@ -65,6 +65,12 @@ export interface TranscriptMark {
   /** User messages: the uuid of the file line that carries the message, and its block. */
   claudeUuid: string | null;
   blockIndex: number | null;
+  /**
+   * User messages: the mark holds the text to show, which wins over the line's. Set while the
+   * file has not confirmed the text, and for good when the line holds more than the text
+   * (attachments, a pickup's context).
+   */
+  ownText?: boolean;
 }
 
 export interface TranscriptSources {
@@ -83,7 +89,13 @@ export interface TranscriptSources {
  */
 export const toTranscriptMark = (mark: AgentMark): TranscriptMark => ({
   entry: {
-    ...(mark.kind === 'user_message' && { text: '', source: 'user' }),
+    ...(mark.kind === 'user_message' && {
+      text: '',
+      source: 'user',
+      attachments: [],
+      pickup: null,
+      handoff: false,
+    }),
     ...mark.data,
     id: mark.id,
     agentId: mark.agentId,
@@ -95,6 +107,7 @@ export const toTranscriptMark = (mark: AgentMark): TranscriptMark => ({
   afterEntryId: mark.afterEntryId,
   claudeUuid: mark.claudeUuid,
   blockIndex: mark.blockIndex,
+  ownText: mark.kind === 'user_message' && typeof mark.data['text'] === 'string',
 });
 
 type Base =
@@ -182,7 +195,10 @@ export function mergeTranscript(sources: TranscriptSources): AgentEntry[] {
       covered.add(block);
       positions.set(mark.entry.id, { kind: 'line', ordinal, lineOffset: line.lineOffset });
       // A string line that carries several messages holds them joined: keep each mark's text.
-      const fileText = line.isString && marks.length > 1 ? undefined : line.blocks[block];
+      const fileText =
+        mark.ownText === true || (line.isString && marks.length > 1)
+          ? undefined
+          : line.blocks[block];
       out.set(mark.entry.id, {
         ...mark.entry,
         ...(mark.entry.kind === 'user_message' && fileText !== undefined ? { text: fileText } : {}),
@@ -199,6 +215,9 @@ export function mergeTranscript(sources: TranscriptSources): AgentEntry[] {
         kind: 'user_message',
         text,
         source: 'user',
+        attachments: [],
+        pickup: null,
+        handoff: false,
         createdAt: line.createdAt,
         seq: fileKey(ordinal, line.lineOffset, block),
       });

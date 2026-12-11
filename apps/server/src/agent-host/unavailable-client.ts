@@ -1,4 +1,4 @@
-import type { HostEvent, ModelOption } from '@modelboard/shared';
+import type { HostEvent, ModelOption, SlashCommand } from '@modelboard/shared';
 import type { AgentHostClient } from './client.ts';
 import { HostUnavailableError } from './client.ts';
 
@@ -14,9 +14,15 @@ export class UnavailableAgentHostClient implements AgentHostClient {
   reloadConfig = unavailable;
   stop = unavailable;
   listEntries = unavailable;
+  listFirst = unavailable;
+  listRecent = unavailable;
 
   listModels(): Promise<ModelOption[]> {
     return Promise.resolve([...this.fallbackModels]);
+  }
+
+  listCommands(): Promise<SlashCommand[]> {
+    return Promise.resolve([]);
   }
 
   health(): Promise<boolean> {

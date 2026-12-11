@@ -8,6 +8,7 @@ import type {
   AgentRuntimeFields,
   AgentStatus,
   EntryId,
+  Timestamp,
   WorkspaceId,
 } from '@modelboard/shared';
 import type { EntryContent } from '../runtime/agent-runtime.ts';
@@ -26,6 +27,9 @@ const markData = (mark: MarkContent): Record<string, unknown> => {
   delete data['kind'];
   return data;
 };
+
+/** Statuses of a turn that has started; waiting in the queue is not part of the turn. */
+const IN_TURN: ReadonlySet<AgentStatus> = new Set(['running', 'awaiting_permission']);
 
 /**
  * The host's and workers' writes to agent rows and transcripts, each followed by its event.
@@ -207,14 +211,19 @@ export class AgentRecords {
     });
   }
 
-  /** Applies `change` to the current runtime fields and publishes the updated agent. */
+  /**
+   * Applies `change` to the current runtime fields and publishes the updated agent. A status that
+   * enters a turn stamps `turnStartedAt`.
+   */
   updateRuntime(
     id: AgentId,
-    change: (agent: Agent) => Partial<AgentRuntimeFields>,
+    change: (agent: Agent, now: Timestamp) => Partial<AgentRuntimeFields>,
   ): Promise<Agent> {
     return this.serial(id, async () => {
       const agent = await this.get(id);
-      const next = { ...agent, ...change(agent), updatedAt: this.#clock.now() };
+      const now = this.#clock.now();
+      const next = { ...agent, ...change(agent, now), updatedAt: now };
+      if (IN_TURN.has(next.status) && !IN_TURN.has(agent.status)) next.turnStartedAt = now;
       await this.#repos.agents.updateRuntime(id, next, next.updatedAt);
       this.#events.publish(agent.workspaceId, { type: 'agent.upserted', agent: next });
       return next;

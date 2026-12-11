@@ -70,6 +70,9 @@ export class FakeRuntime implements AgentRuntime {
   listModels() {
     return Promise.resolve([...FALLBACK_MODELS]);
   }
+  listCommands() {
+    return Promise.resolve([]);
+  }
 }
 
 let turnIds = 0;

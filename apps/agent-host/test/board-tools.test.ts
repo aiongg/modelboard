@@ -5,6 +5,8 @@ import {
   makeBoardOperations,
   makeUseCases,
   NO_CHAT_SEARCH,
+  NO_GITHUB,
+  NO_TRANSCRIPTS,
   NodeFileSystem,
   runMigrations,
   systemClock,
@@ -30,6 +32,8 @@ describe('board tools', () => {
       fs: new NodeFileSystem('/'),
       accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve('/x') },
       chatSearch: NO_CHAT_SEARCH,
+      github: NO_GITHUB,
+      transcripts: NO_TRANSCRIPTS,
     };
     const useCases = makeUseCases(deps);
     const { workspace } = await useCases.workspaces.openWorkspace({

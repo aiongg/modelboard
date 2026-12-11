@@ -1,21 +1,22 @@
 <script lang="ts">
   import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import Trash from '@lucide/svelte/icons/trash-2';
   import { NOTE_TEXT_MAX, type NoteColor } from '@modelboard/shared';
   import { focusOnMount } from '../../lib/actions/focus.ts';
   import { splitNoteTitle } from '../../lib/core/noteTitle.ts';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
-  import Markdown from '../atoms/Markdown.svelte';
-  import type { WindowControls } from '../types.ts';
+  import ItemChip from '../molecules/ItemChip.svelte';
+  import NoteMarkdown from '../molecules/NoteMarkdown.svelte';
+  import type { ItemChipView, WindowControls } from '../types.ts';
 
   interface Props {
     text: string;
     color: NoteColor;
-    /** Title of the agent the note came from; null when there is none or it is gone. */
-    sourceTitle?: string | null;
-    onSourceClick?: () => void;
+    /** The agent the note came from; null when there is none or its window is gone. */
+    source?: ItemChipView | null;
+    onOpenSource?: () => void;
     /** From the `BoardWindow` around the note. */
     controls: WindowControls;
     /** Focus the text as soon as the note mounts (a freshly created note). */
@@ -28,8 +29,8 @@
   let {
     text,
     color,
-    sourceTitle = null,
-    onSourceClick,
+    source = null,
+    onOpenSource,
     controls,
     autoFocus = false,
     onTextChange,
@@ -42,27 +43,28 @@
   const parts = $derived(splitNoteTitle(text));
   let pressedAt = 0;
   let activatedAt = 0;
-  let pointerType = 'mouse';
+  let body = $state<HTMLElement>();
+  // Where the rendered text was scrolled to, kept while the editor replaces it.
+  let bodyScroll = 0;
 
-  // Records when the window became active, to tell a tap on an already-active note from the
-  // tap that activated it (the window activates on pointerdown, before the click).
+  // Records when the window became active, to tell a click on an already-active note from the
+  // click that activated it (the window activates on pointerdown, before the click).
   $effect(() => {
     if (controls.active) activatedAt = performance.now();
   });
 
   function onBodyPointerdown(event: PointerEvent) {
     pressedAt = event.timeStamp;
-    pointerType = event.pointerType;
   }
 
   function onBodyClick(event: MouseEvent) {
     if (event.target instanceof Element && event.target.closest('a')) return;
     // Selecting text to copy it is not a request to edit.
     if (window.getSelection()?.isCollapsed === false) return;
-    // A first tap on a touch screen only activates the window.
-    const firstTap = pointerType !== 'mouse' && !(controls.active && activatedAt < pressedAt);
-    // An empty note has nothing to read: one tap starts writing.
-    if (text === '' || !firstTap) startEditing();
+    // The first click only activates the window, so that its text can be scrolled.
+    const wasActive = controls.active && activatedAt < pressedAt;
+    // An empty note has nothing to read: one click starts writing.
+    if (text === '' || wasActive) startEditing();
   }
 
   function onBodyKeydown(event: KeyboardEvent) {
@@ -72,6 +74,7 @@
   }
 
   function startEditing() {
+    bodyScroll = body?.scrollTop ?? 0;
     editing = true;
   }
 
@@ -80,11 +83,15 @@
     onTextCommit();
   }
 
-  function onTextKeydown(event: KeyboardEvent) {
+  async function onTextKeydown(event: KeyboardEvent) {
     if (event.key !== 'Escape') return;
     event.preventDefault();
     event.stopPropagation();
     stopEditing();
+    // Keep the keyboard on the note: arrows scroll it, Enter edits again.
+    await tick();
+    body?.focus({ preventScroll: true });
+    if (body) body.scrollTop = bodyScroll;
   }
 
   const ARROWS: Record<string, [number, number]> = {
@@ -124,10 +131,10 @@
       <IconButton icon={Trash} label="Delete note" size="sm" onclick={onDelete} />
     </span>
   </header>
-  {#if sourceTitle !== null}
-    <button type="button" class="source" data-drag-ignore onclick={onSourceClick}>
-      from {sourceTitle}
-    </button>
+  {#if source !== null}
+    <div class="source" data-pan-ignore data-drag-ignore>
+      <ItemChip chip={source} onOpen={onOpenSource} />
+    </div>
   {/if}
   {#if editing}
     <textarea
@@ -142,6 +149,7 @@
       {@attach focusOnMount}></textarea>
   {:else}
     <div
+      bind:this={body}
       class="body"
       role="button"
       tabindex="0"
@@ -153,11 +161,7 @@
       onclick={onBodyClick}
       onkeydown={onBodyKeydown}
     >
-      {#if text === ''}
-        <p class="empty">Type something…</p>
-      {:else}
-        <Markdown source={parts.body} />
-      {/if}
+      <NoteMarkdown source={parts.body} empty={text === ''} />
     </div>
   {/if}
 </article>
@@ -249,7 +253,7 @@
     flex: 1;
     min-height: 0;
     padding: var(--space-4) 20px;
-    font-size: 0.9375rem;
+    font-size: var(--text-md);
     line-height: 1.6;
   }
 
@@ -264,146 +268,22 @@
 
   .body {
     overflow-y: auto;
-    cursor: text;
     touch-action: pan-y;
     overscroll-behavior: contain;
   }
 
-  /* Spacing and headings as GitHub renders Markdown. */
-  .body :global(.markdown) {
-    line-height: 1.6;
+  .active .body {
+    cursor: text;
   }
 
-  .body :global(.markdown :is(p, ul, ol, pre, blockquote, table, hr)) {
-    margin: 0 0 1em;
-  }
-
-  .body :global(.markdown :is(ul, ol) :is(ul, ol)) {
-    margin: 0.25em 0 0;
-  }
-
-  .body :global(.markdown ul) {
-    list-style-type: disc;
-  }
-
-  .body :global(.markdown ul ul) {
-    list-style-type: circle;
-  }
-
-  .body :global(.markdown :is(ul, ol)) {
-    padding-left: 2em;
-  }
-
-  .body :global(.markdown li + li) {
-    margin-top: 0.25em;
-  }
-
-  .body :global(.markdown li > p) {
-    margin: 1em 0 0.5em;
-  }
-
-  .body :global(.markdown li:has(> input[type='checkbox'])) {
-    list-style: none;
-  }
-
-  .body :global(.markdown li > input[type='checkbox']) {
-    margin: 0 0.4em 0 -1.5em;
-  }
-
-  .body :global(.markdown :is(h1, h2, h3, h4, h5, h6)) {
-    margin: 1.5em 0 0.75em;
-    font-weight: 600;
-    line-height: 1.25;
-  }
-
-  .body :global(.markdown h1) {
-    font-size: 1.6em;
-  }
-
-  .body :global(.markdown h2) {
-    font-size: 1.35em;
-  }
-
-  .body :global(.markdown :is(h1, h2)) {
-    padding-bottom: 0.3em;
-    border-bottom: 1px solid var(--note-grip-hover);
-  }
-
-  .body :global(.markdown h3) {
-    font-size: 1.15em;
-  }
-
-  .body :global(.markdown :is(h4, h5, h6)) {
-    font-size: 1em;
-  }
-
-  .body :global(.markdown > :first-child) {
-    margin-top: 0;
-  }
-
-  .body :global(.markdown > :last-child) {
-    margin-bottom: 0;
-  }
-
-  .body :global(.markdown a) {
-    color: var(--color-accent);
-  }
-
-  .body :global(.markdown code),
-  .body :global(.markdown pre) {
-    background: var(--note-grip);
-  }
-
-  .body :global(.markdown pre) {
-    padding: var(--space-3) var(--space-4);
-    border: 0;
-  }
-
-  .body :global(.markdown pre code) {
-    background: none;
-  }
-
-  .body :global(.markdown blockquote) {
-    padding-left: 1em;
-    border-left: 0.25em solid var(--note-grip-hover);
-    color: inherit;
-    opacity: 0.75;
-  }
-
-  .body :global(.markdown :is(th, td)) {
-    padding: 6px 13px;
-    border-color: var(--note-grip-hover);
-  }
-
-  .body :global(.markdown hr) {
-    border-top: 2px solid var(--note-grip-hover);
-  }
-
-  .empty {
-    margin: 0;
-    opacity: 0.4;
-  }
-
+  /* The chip in the note's own colours. */
   .source {
     flex: none;
-    max-width: 100%;
-    padding: 2px var(--space-3) 0;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    font-size: var(--text-xs);
-    opacity: 0.6;
-    text-align: left;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    overflow: hidden;
-    cursor: pointer;
-  }
-
-  .source:hover {
-    opacity: 0.9;
-    text-decoration: underline;
+    display: flex;
+    min-width: 0;
+    padding: var(--space-1) var(--space-3) 0;
+    --item-chip-bg: var(--note-grip);
+    --item-chip-ink: var(--note-ink);
   }
 
   .text::placeholder {

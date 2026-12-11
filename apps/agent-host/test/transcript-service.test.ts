@@ -7,6 +7,8 @@ import {
   KyselyTransactionRunner,
   makeUseCases,
   NO_CHAT_SEARCH,
+  NO_GITHUB,
+  NO_TRANSCRIPTS,
   NodeFileSystem,
   runMigrations,
   systemClock,
@@ -65,6 +67,8 @@ beforeEach(async () => {
     fs: new NodeFileSystem(home),
     accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve(home) },
     chatSearch: NO_CHAT_SEARCH,
+    github: NO_GITHUB,
+    transcripts: NO_TRANSCRIPTS,
   });
   const { workspace } = await useCases.workspaces.openWorkspace({
     id: newWorkspaceId(),
@@ -176,6 +180,15 @@ describe('TranscriptService', () => {
       const page = await service.listEntries(agentId, all[i]?.seq ?? 0);
       expect(page).toEqual(all.slice(i + 1));
     }
+    // What a pickup reads: the first message and the latest entries of some kinds.
+    expect(summary(await service.listFirst(agentId, 1, ['user_message']))).toEqual([
+      'user_message:hello',
+    ]);
+    expect(summary(await service.listRecent(agentId, 2, ['user_message', 'notice']))).toEqual([
+      'notice:Model changed',
+      'user_message:again',
+    ]);
+    expect(await service.listRecent(agentId, 2)).toEqual(all.slice(-2));
   });
 
   it('shows a notice for a session file nobody has, unless its worker is still writing it', async () => {

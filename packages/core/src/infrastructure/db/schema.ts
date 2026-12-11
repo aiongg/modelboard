@@ -43,6 +43,7 @@ export interface AgentsTable {
   claude_session_id: string | null;
   status: string;
   last_activity_at: string | null;
+  turn_started_at: string | null;
   input_tokens: number;
   output_tokens: number;
   cache_read_tokens: number;
@@ -50,6 +51,8 @@ export interface AgentsTable {
   cost_usd: number;
   context_used_tokens: number | null;
   context_max_tokens: number | null;
+  handoff_turn_started_at: string | null;
+  handoff_after_activity_at: string | null;
   created_at: string;
   updated_at: string;
 }

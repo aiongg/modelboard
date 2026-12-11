@@ -51,7 +51,12 @@
   );
 </script>
 
-<span class="badge" data-drag-ignore data-pan-ignore>
+<!-- A badge that doesn't open is part of its window: presses on it tap, pan or select. -->
+<span
+  class="badge"
+  data-drag-ignore={interactive ? '' : undefined}
+  data-pan-ignore={interactive ? '' : undefined}
+>
   <span class="anchor" bind:this={anchor}>
     <ChipButton
       tone={expired ? 'warning' : 'neutral'}
@@ -144,7 +149,7 @@
   }
 
   .badge :global(button:disabled) {
-    cursor: inherit;
+    pointer-events: none;
   }
 
   .body {

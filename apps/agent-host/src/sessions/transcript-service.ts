@@ -1,7 +1,7 @@
 import { NotFoundError } from '@modelboard/core';
-import type { AgentSession, Repositories } from '@modelboard/core';
+import type { AgentSession, Repositories, TranscriptReader } from '@modelboard/core';
 import { ENTRIES_PAGE_MAX } from '@modelboard/shared';
-import type { AgentEntry, AgentId, EntryId } from '@modelboard/shared';
+import type { AgentEntry, AgentEntryKind, AgentId, EntryId } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import { SessionFileIndex } from '../runtime/session-file.ts';
 import { entriesAfter, mergeTranscript, toTranscriptMark } from './transcript-merge.ts';
@@ -45,12 +45,17 @@ const missingNotice = (agentId: AgentId, session: AgentSession): TranscriptMark 
   blockIndex: null,
 });
 
+const ofKinds = (
+  entries: AgentEntry[],
+  kinds: readonly AgentEntryKind[] | undefined,
+): AgentEntry[] => (kinds === undefined ? entries : entries.filter((e) => kinds.includes(e.kind)));
+
 /**
  * Serves agent transcripts read from Claude Code's session files, merged with the marks stored
  * in the database, archived rows from before, and the worker's live tail. Keeps an index per
  * session file, least recently used first out once they cover more than `maxCachedBytes`.
  */
-export class TranscriptService {
+export class TranscriptService implements TranscriptReader {
   readonly #d: TranscriptServiceDeps;
   readonly #maxBytes: number;
   /** In use order, oldest first. */
@@ -63,6 +68,27 @@ export class TranscriptService {
 
   /** The agent's entries with seq above `after`, at most ENTRIES_PAGE_MAX of them. */
   async listEntries(agentId: AgentId, after: number): Promise<AgentEntry[]> {
+    return entriesAfter(await this.#merged(agentId), after, ENTRIES_PAGE_MAX);
+  }
+
+  async listFirst(
+    agentId: AgentId,
+    limit: number,
+    kinds?: readonly AgentEntryKind[],
+  ): Promise<AgentEntry[]> {
+    return ofKinds(await this.#merged(agentId), kinds).slice(0, limit);
+  }
+
+  async listRecent(
+    agentId: AgentId,
+    limit: number,
+    kinds?: readonly AgentEntryKind[],
+  ): Promise<AgentEntry[]> {
+    return ofKinds(await this.#merged(agentId), kinds).slice(-limit);
+  }
+
+  /** The agent's whole transcript, oldest first. */
+  async #merged(agentId: AgentId): Promise<AgentEntry[]> {
     const { repos } = this.#d;
     const [files, marks, legacy, live] = await Promise.all([
       this.sessionFiles(agentId),
@@ -93,14 +119,13 @@ export class TranscriptService {
         transcriptMarks.push(missingNotice(agentId, session));
       }
     }
-    const entries = mergeTranscript({
+    return mergeTranscript({
       agentId,
       bands,
       marks: transcriptMarks,
       legacy,
       live: live ?? [],
     });
-    return entriesAfter(entries, after, ENTRIES_PAGE_MAX);
   }
 
   /** The agent's sessions in order, each with its file's index brought up to date. */

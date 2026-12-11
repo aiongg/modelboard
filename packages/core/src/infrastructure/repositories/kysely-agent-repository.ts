@@ -8,7 +8,7 @@ import type {
   WorkspaceId,
 } from '@modelboard/shared';
 import type { Kysely, Selectable } from 'kysely';
-import type { AgentRepository } from '../../domain/ports.ts';
+import type { AgentRepository, HandoffDue } from '../../domain/ports.ts';
 import type { AgentsTable, Database } from '../db/schema.ts';
 
 const toEntity = (row: Selectable<AgentsTable>): Agent =>
@@ -22,6 +22,7 @@ const toEntity = (row: Selectable<AgentsTable>): Agent =>
     parentAgentId: row.parent_agent_id,
     claudeSessionId: row.claude_session_id,
     status: row.status,
+    turnStartedAt: row.turn_started_at,
     lastActivityAt: row.last_activity_at,
     usage: {
       inputTokens: row.input_tokens,
@@ -34,6 +35,13 @@ const toEntity = (row: Selectable<AgentsTable>): Agent =>
       row.context_used_tokens === null || row.context_max_tokens === null
         ? null
         : { usedTokens: row.context_used_tokens, maxTokens: row.context_max_tokens },
+    handoff:
+      row.handoff_turn_started_at === null
+        ? null
+        : {
+            turnStartedAt: row.handoff_turn_started_at,
+            afterActivityAt: row.handoff_after_activity_at,
+          },
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   });
@@ -41,6 +49,7 @@ const toEntity = (row: Selectable<AgentsTable>): Agent =>
 const runtimeColumns = (f: AgentRuntimeFields) => ({
   claude_session_id: f.claudeSessionId,
   status: f.status,
+  turn_started_at: f.turnStartedAt,
   last_activity_at: f.lastActivityAt,
   input_tokens: f.usage.inputTokens,
   output_tokens: f.usage.outputTokens,
@@ -49,6 +58,8 @@ const runtimeColumns = (f: AgentRuntimeFields) => ({
   cost_usd: f.usage.costUsd,
   context_used_tokens: f.context?.usedTokens ?? null,
   context_max_tokens: f.context?.maxTokens ?? null,
+  handoff_turn_started_at: f.handoff?.turnStartedAt ?? null,
+  handoff_after_activity_at: f.handoff?.afterActivityAt ?? null,
 });
 
 const configColumns = (f: AgentConfigFields) => ({
@@ -102,6 +113,27 @@ export class KyselyAgentRepository implements AgentRepository {
       .where('status', 'in', statuses)
       .orderBy('created_at')
       .orderBy('id')
+      .execute();
+    return rows.map(toEntity);
+  }
+
+  async listHandoffDue(due: HandoffDue): Promise<Agent[]> {
+    const rows = await this.db
+      .selectFrom('agents')
+      .innerJoin('board_items', 'board_items.agent_id', 'agents.id')
+      .selectAll('agents')
+      .where('agents.status', '=', 'idle')
+      .where('agents.context_used_tokens', '>=', due.minContextTokens)
+      .where('agents.last_activity_at', '<=', due.endedBefore)
+      .where('agents.last_activity_at', '>', due.endedAfter)
+      .where((eb) =>
+        eb.or([
+          eb('agents.handoff_turn_started_at', 'is', null),
+          eb('agents.turn_started_at', 'is', null),
+          eb('agents.handoff_turn_started_at', '!=', eb.ref('agents.turn_started_at')),
+        ]),
+      )
+      .orderBy('agents.last_activity_at')
       .execute();
     return rows.map(toEntity);
   }

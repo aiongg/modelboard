@@ -1,0 +1,278 @@
+// CodeMirror for the file viewer. Loaded only through a dynamic import, so the editor stays out
+// of the main bundle; each language loads on first use.
+import {
+  codeFolding,
+  foldGutter,
+  foldKeymap,
+  HighlightStyle,
+  StreamLanguage,
+  syntaxHighlighting,
+  type StreamParser,
+} from '@codemirror/language';
+import {
+  highlightSelectionMatches,
+  openSearchPanel,
+  search,
+  searchKeymap,
+} from '@codemirror/search';
+import {
+  Compartment,
+  EditorState,
+  StateEffect,
+  StateField,
+  type Extension,
+} from '@codemirror/state';
+import {
+  Decoration,
+  drawSelection,
+  EditorView,
+  highlightSpecialChars,
+  keymap,
+  lineNumbers,
+  type DecorationSet,
+} from '@codemirror/view';
+import { tags as t } from '@lezer/highlight';
+import type { FileLanguage } from '@modelboard/shared';
+import { SCROLL_REGION_ATTR } from '../../lib/actions/panZoom.ts';
+
+const legacy = (parser: StreamParser<unknown>): Extension => StreamLanguage.define(parser);
+
+const loadLanguage = async (language: FileLanguage): Promise<Extension> => {
+  switch (language) {
+    case 'typescript':
+    case 'tsx':
+    case 'javascript':
+    case 'jsx': {
+      const { javascript } = await import('@codemirror/lang-javascript');
+      return javascript({
+        typescript: language === 'typescript' || language === 'tsx',
+        jsx: language === 'tsx' || language === 'jsx',
+      });
+    }
+    case 'svelte':
+    case 'html':
+      return (await import('@codemirror/lang-html')).html();
+    case 'rust':
+      return (await import('@codemirror/lang-rust')).rust();
+    case 'python':
+      return (await import('@codemirror/lang-python')).python();
+    case 'json':
+      return (await import('@codemirror/lang-json')).json();
+    case 'markdown':
+      return (await import('@codemirror/lang-markdown')).markdown();
+    case 'yaml':
+      return (await import('@codemirror/lang-yaml')).yaml();
+    case 'css':
+      return (await import('@codemirror/lang-css')).css();
+    case 'sql':
+      return (await import('@codemirror/lang-sql')).sql();
+    case 'java':
+      return (await import('@codemirror/lang-java')).java();
+    case 'toml':
+      return legacy((await import('@codemirror/legacy-modes/mode/toml')).toml);
+    case 'shell':
+      return legacy((await import('@codemirror/legacy-modes/mode/shell')).shell);
+    case 'kotlin':
+      return legacy((await import('@codemirror/legacy-modes/mode/clike')).kotlin);
+    case 'swift':
+      return legacy((await import('@codemirror/legacy-modes/mode/swift')).swift);
+    case 'dockerfile':
+      return legacy((await import('@codemirror/legacy-modes/mode/dockerfile')).dockerFile);
+  }
+};
+
+// Colours come from the app's tokens, so light and dark follow the app.
+const theme = EditorView.theme({
+  '&': {
+    height: '100%',
+    color: 'var(--color-ink)',
+    backgroundColor: 'var(--color-surface)',
+    fontSize: 'var(--text-sm)',
+  },
+  '.cm-scroller': {
+    fontFamily: 'var(--font-mono)',
+    lineHeight: '1.55',
+    overscrollBehavior: 'contain',
+  },
+  '.cm-content': { caretColor: 'transparent', padding: 'var(--space-2) 0' },
+  '.cm-gutters': {
+    backgroundColor: 'var(--color-surface)',
+    color: 'var(--color-ink-muted)',
+    border: 'none',
+  },
+  '.cm-lineNumbers .cm-gutterElement': { padding: '0 var(--space-2) 0 var(--space-3)' },
+  '.cm-foldGutter .cm-gutterElement': { padding: '0 var(--space-1)', cursor: 'pointer' },
+  '.cm-target-line': { backgroundColor: 'var(--color-accent-soft)' },
+  '&.cm-focused': { outline: 'none' },
+  '.cm-selectionBackground, &.cm-focused .cm-selectionBackground, ::selection': {
+    backgroundColor: 'var(--color-accent-soft) !important',
+  },
+  '.cm-searchMatch': {
+    backgroundColor: 'var(--color-warning-soft)',
+    outline: '1px solid var(--color-warning)',
+  },
+  '.cm-searchMatch-selected': { backgroundColor: 'var(--color-busy-soft)' },
+  '.cm-selectionMatch': { backgroundColor: 'var(--color-accent-soft)' },
+  '.cm-foldPlaceholder': {
+    backgroundColor: 'var(--color-surface-active)',
+    border: 'none',
+    color: 'var(--color-ink-muted)',
+  },
+  '.cm-panels': {
+    backgroundColor: 'var(--color-surface-hover)',
+    color: 'var(--color-ink)',
+  },
+  '.cm-panels-top': { borderBottom: '1px solid var(--color-border)' },
+  '.cm-panel.cm-search': { fontFamily: 'inherit', fontSize: 'var(--text-sm)' },
+  '.cm-panel.cm-search input, .cm-panel.cm-search button': { fontSize: 'inherit' },
+  '.cm-textfield': {
+    border: '1px solid var(--color-border-strong)',
+    borderRadius: 'var(--radius-sm)',
+    background: 'var(--color-surface)',
+    color: 'inherit',
+  },
+  '.cm-button': {
+    border: '1px solid var(--color-border-strong)',
+    borderRadius: 'var(--radius-sm)',
+    backgroundImage: 'none',
+    background: 'var(--color-surface)',
+    color: 'inherit',
+  },
+});
+
+const highlight = HighlightStyle.define([
+  {
+    tag: [t.keyword, t.modifier, t.operatorKeyword, t.controlKeyword],
+    color: 'var(--syntax-keyword)',
+  },
+  { tag: [t.string, t.special(t.string), t.regexp, t.url], color: 'var(--syntax-string)' },
+  { tag: [t.number, t.bool, t.null, t.atom], color: 'var(--syntax-number)' },
+  { tag: [t.comment, t.meta], color: 'var(--syntax-comment)', fontStyle: 'italic' },
+  { tag: [t.typeName, t.className, t.namespace], color: 'var(--syntax-type)' },
+  {
+    tag: [t.function(t.variableName), t.function(t.propertyName), t.macroName],
+    color: 'var(--syntax-function)',
+  },
+  { tag: [t.propertyName, t.attributeName, t.labelName], color: 'var(--syntax-property)' },
+  { tag: [t.tagName, t.angleBracket], color: 'var(--syntax-tag)' },
+  { tag: t.heading, color: 'var(--syntax-heading)', fontWeight: 'bold' },
+  { tag: t.emphasis, fontStyle: 'italic' },
+  { tag: t.strong, fontWeight: 'bold' },
+  { tag: t.link, textDecoration: 'underline' },
+  { tag: t.invalid, color: 'var(--color-danger)' },
+]);
+
+const setTargetLine = StateEffect.define<number | null>();
+
+/** The highlighted line, kept on its line as the text around it changes. */
+const targetLine = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(lines, tr) {
+    let next = lines.map(tr.changes);
+    for (const effect of tr.effects) {
+      if (!effect.is(setTargetLine)) continue;
+      const number = effect.value;
+      next =
+        number === null || number > tr.state.doc.lines
+          ? Decoration.none
+          : Decoration.set(
+              Decoration.line({ class: 'cm-target-line' }).range(tr.state.doc.line(number).from),
+            );
+    }
+    return next;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
+export interface CodeViewer {
+  /** Shows new text, keeping the scroll position. */
+  setText(text: string): void;
+  setLanguage(language: FileLanguage | null): void;
+  /** Highlights the 1-based line and scrolls it to the middle; null clears the highlight. */
+  showLine(line: number | null): void;
+  openSearch(): void;
+  destroy(): void;
+}
+
+/** The changed middle of two texts, so a reload keeps positions in the unchanged parts. */
+const changedRange = (before: string, after: string) => {
+  let start = 0;
+  const shorter = Math.min(before.length, after.length);
+  while (start < shorter && before.charCodeAt(start) === after.charCodeAt(start)) start++;
+  let end = 0;
+  while (
+    end < shorter - start &&
+    before.charCodeAt(before.length - 1 - end) === after.charCodeAt(after.length - 1 - end)
+  ) {
+    end++;
+  }
+  return { from: start, to: before.length - end, insert: after.slice(start, after.length - end) };
+};
+
+/** A read-only code view in `parent`: line numbers, folding, search, no wrapping; plain text until `setLanguage`. */
+export const createCodeViewer = (parent: HTMLElement, text: string): CodeViewer => {
+  const languageSlot = new Compartment();
+  let languageRequest = 0;
+  const view = new EditorView({
+    parent,
+    state: EditorState.create({
+      doc: text,
+      extensions: [
+        EditorState.readOnly.of(true),
+        // Focusable for selection, keyboard and search, without a phone's on-screen keyboard.
+        EditorView.contentAttributes.of({ inputmode: 'none', 'aria-label': 'File content' }),
+        lineNumbers(),
+        codeFolding(),
+        foldGutter(),
+        highlightSpecialChars(),
+        drawSelection(),
+        highlightSelectionMatches(),
+        search({ top: true }),
+        keymap.of([...searchKeymap, ...foldKeymap]),
+        syntaxHighlighting(highlight),
+        theme,
+        targetLine,
+        languageSlot.of([]),
+      ],
+    }),
+  });
+  view.scrollDOM.setAttribute(SCROLL_REGION_ATTR, '');
+
+  const setLanguage = (next: FileLanguage | null): void => {
+    const request = ++languageRequest;
+    if (next === null) {
+      view.dispatch({ effects: languageSlot.reconfigure([]) });
+      return;
+    }
+    void loadLanguage(next).then((extension) => {
+      if (request === languageRequest) {
+        view.dispatch({ effects: languageSlot.reconfigure(extension) });
+      }
+    });
+  };
+
+  return {
+    setText(next) {
+      const current = view.state.doc.toString();
+      if (current === next) return;
+      view.dispatch({
+        changes: changedRange(current, next),
+        effects: view.scrollSnapshot(),
+      });
+    },
+    setLanguage,
+    showLine(line) {
+      const effects: StateEffect<unknown>[] = [setTargetLine.of(line)];
+      if (line !== null && line <= view.state.doc.lines) {
+        effects.push(EditorView.scrollIntoView(view.state.doc.line(line).from, { y: 'center' }));
+      }
+      view.dispatch({ effects });
+    },
+    openSearch() {
+      openSearchPanel(view);
+    },
+    destroy() {
+      view.destroy();
+    },
+  };
+};

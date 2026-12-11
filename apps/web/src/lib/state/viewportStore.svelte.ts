@@ -1,6 +1,7 @@
-import type { BoardId, Point, Size } from '@modelboard/shared';
+import type { BoardId, Point, Rect, Size } from '@modelboard/shared';
 import {
   centreOf,
+  fitRect,
   INITIAL_VIEWPORT,
   visibleWorldRect,
   zoomAt,
@@ -59,6 +60,12 @@ export class ViewportStore {
       y: this.screenCentre.y - point.y * zoom,
       zoom,
     });
+  }
+
+  /** Pans and zooms out as needed to show all of `rect` (world coordinates). */
+  fitTo(rect: Rect, padding: number): void {
+    if (this.size.width === 0 || this.size.height === 0) return;
+    this.set(fitRect(rect, this.size, padding));
   }
 
   zoomIn(): void {

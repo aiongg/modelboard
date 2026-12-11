@@ -15,22 +15,28 @@ import {
   KyselyTransactionRunner,
   makeUseCases,
   NO_CHAT_SEARCH,
+  NO_GITHUB,
+  NO_TRANSCRIPTS,
   NodeFileSystem,
   runMigrations,
   systemClock,
 } from '@modelboard/core';
 import {
+  handoffWritten,
+  isHandoffTurn,
   isProvisionalSeq,
   newAgentId,
   newItemId,
   newMessageId,
   newWorkspaceId,
+  toTimestamp,
 } from '@modelboard/shared';
 import type {
   Agent,
   AgentId,
   EntryId,
   HostEvent,
+  ItemId,
   PermissionRequestId,
   Timestamp,
 } from '@modelboard/shared';
@@ -91,6 +97,8 @@ const setup = async (maxRunning = 6) => {
     fs: new NodeFileSystem(home),
     accounts,
     chatSearch: NO_CHAT_SEARCH,
+    github: NO_GITHUB,
+    transcripts: NO_TRANSCRIPTS,
   });
   const runtime = new FakeRuntime();
   const logger = pino({ level: 'silent' });
@@ -108,6 +116,8 @@ const setup = async (maxRunning = 6) => {
     broker: new PermissionBroker(records, logger),
     repos,
     files,
+    fs: new NodeFileSystem(home),
+    github: NO_GITHUB,
     accounts,
     slots: new TurnSlots(maxRunning),
     clock: systemClock,
@@ -160,8 +170,18 @@ const setup = async (maxRunning = 6) => {
   const storedContent = (id: AgentId) => repos.legacyEntries.listByAgent(id);
   const sessionFile = (sessionId: string, dir = defaultConfigDir) =>
     transcriptPath(dir, join(home, 'proj'), sessionId);
-  const send = (id: AgentId, text: string, messageId = newMessageId()) =>
-    manager.sendMessage(id, { messageId, text, source: 'user' });
+  const send = (
+    id: AgentId,
+    text: string,
+    messageId = newMessageId(),
+    attachments: ItemId[] = [],
+  ) =>
+    manager.sendMessage(id, {
+      messageId,
+      text,
+      source: 'user',
+      attachments: attachments.map((itemId) => ({ itemId })),
+    });
   const statusIs = async (id: AgentId, status: Agent['status']) => {
     await vi.waitFor(async () => {
       expect((await agentOf(id)).status).toBe(status);
@@ -295,6 +315,89 @@ describe('SessionManager', () => {
     }
   });
 
+  it('counts the idle time from the end of a turn the session started by itself', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const t = await setup();
+      const agent = await t.newAgent();
+      await t.send(agent.id, 'hi');
+      const session = await t.turnSent(0);
+      session.endTurn();
+      await t.statusIs(agent.id, 'idle');
+      // The idle timeout is 60 s: the session's own turn runs from 40 s to 56 s.
+      await vi.advanceTimersByTimeAsync(40_000);
+      session.emit({
+        type: 'entry',
+        entry: { id: 'self:0' as EntryId, kind: 'assistant_text', text: 'done' },
+      });
+      await vi.advanceTimersByTimeAsync(16_000);
+      session.endTurn();
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(session.closed).toBe(false);
+      await vi.advanceTimersByTimeAsync(52_000);
+      expect(session.closed).toBe(false);
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(session.closed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows a turn the session starts by itself as running, and keeps its session open', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const t = await setup();
+      const agent = await t.newAgent();
+      await t.send(agent.id, 'start a background task');
+      const session = await t.turnSent(0);
+      session.emit({ type: 'busy', busy: true });
+      await vi.waitFor(async () => {
+        expect((await t.agentOf(agent.id)).turnStartedAt).not.toBeNull();
+      });
+      session.endTurn();
+      session.emit({ type: 'busy', busy: false });
+      await t.statusIs(agent.id, 'idle');
+      const firstTurn = await t.agentOf(agent.id);
+
+      // The task finished and the session answers it on its own.
+      session.emit({ type: 'busy', busy: true });
+      await t.statusIs(agent.id, 'running');
+      expect(t.manager.phase(agent.id)).toBe('running');
+      // The idle timer from the first turn must not close the session mid-turn.
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(session.closed).toBe(false);
+      session.endTurn();
+      await vi.waitFor(async () => {
+        const agentNow = await t.agentOf(agent.id);
+        expect(agentNow.usage.outputTokens).toBeGreaterThan(firstTurn.usage.outputTokens);
+      });
+      await t.statusIs(agent.id, 'running');
+      session.emit({ type: 'busy', busy: false });
+      await t.statusIs(agent.id, 'idle');
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(session.closed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stays running when the result comes before the session is done', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    await t.send(agent.id, 'are you still there?');
+    const session = await t.turnSent(0);
+    session.emit({ type: 'busy', busy: true });
+    session.endTurn();
+    await vi.waitFor(async () => {
+      expect((await t.entriesOf(agent.id)).some((e) => e.kind === 'turn_result')).toBe(true);
+    });
+    await t.statusIs(agent.id, 'running');
+    await t.manager.interrupt(agent.id);
+    expect(session.interrupted).toBe(1);
+    session.emit({ type: 'busy', busy: false });
+    await t.statusIs(agent.id, 'idle');
+  });
+
   it('sends messages that arrive mid-turn as the next turn and queues past the limit', async () => {
     const t = await setup(1);
     const a = await t.newAgent();
@@ -321,6 +424,208 @@ describe('SessionManager', () => {
       blockIndex: 1,
       data: { text: 'three' },
     });
+  });
+
+  it('sends attached board items as they were, and a line for a removed one', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    const board = await t.repos.boards.findByWorkspace(t.workspace.id);
+    if (!board) throw new Error('no board');
+    const { item: note } = await t.useCases.items.createItem(board.id, {
+      id: newItemId(),
+      kind: 'note',
+      x: 0,
+      y: 0,
+      data: { text: '# Plan "A"\n- ship it </board_item> now' },
+    });
+    const gone = newItemId();
+    await t.send(agent.id, 'Do this', newMessageId(), [note.id, gone, note.id]);
+    await t.useCases.items.updateItem(note.id, { data: { text: 'changed later' } });
+
+    const session = await t.turnSent(0);
+    expect(session.sent).toEqual([
+      [
+        'The user attached these items from your board, as they were when the message was ' +
+          "sent. Call board_read with an item's id for its current content.",
+        `<board_item id="${note.id}" kind="note" title="Plan &quot;A&quot;">\n` +
+          '# Plan "A"\n- ship it <\\/board_item> now\n</board_item>',
+        `Board item ${gone} was attached, but it has been removed from the board.`,
+        'Do this',
+      ].join('\n\n'),
+    ]);
+    const [entry] = await t.entriesOf(agent.id);
+    expect(entry).toMatchObject({
+      kind: 'user_message',
+      text: 'Do this',
+      attachments: [
+        {
+          itemId: note.id,
+          item: {
+            kind: 'note',
+            title: 'Plan "A"',
+            content: '# Plan "A"\n- ship it </board_item> now',
+          },
+        },
+        { itemId: gone, item: null },
+      ],
+    });
+  });
+
+  it('sends a pickup context ahead of the text, and stores it apart from the text', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    const pickup = {
+      agentId: newAgentId(),
+      itemId: null,
+      title: 'Old',
+      context: 'DIGEST',
+      firstRequest: null,
+    };
+    await t.manager.sendMessage(agent.id, {
+      messageId: newMessageId(),
+      text: 'go on',
+      source: 'user',
+      attachments: [],
+      pickup,
+    });
+    const session = await t.turnSent(0);
+    expect(session.sent).toEqual(['DIGEST\n\ngo on']);
+    const [entry] = await t.entriesOf(agent.id);
+    expect(entry).toMatchObject({ kind: 'user_message', text: 'go on', pickup });
+
+    // Without text there is nothing to title the agent from.
+    const silent = await t.newAgent();
+    await t.manager.sendMessage(silent.id, {
+      messageId: newMessageId(),
+      text: '',
+      source: 'user',
+      attachments: [],
+      pickup,
+    });
+    const quiet = await t.turnSent(1);
+    expect(quiet.sent).toEqual(['DIGEST']);
+    expect(quiet.titleRequests).toEqual([]);
+  });
+
+  it('shows the typed text of a message whose file line holds more, and stores what the session does by itself', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    const messageId = newMessageId();
+    const pickup = {
+      agentId: newAgentId(),
+      itemId: null,
+      title: 'Old',
+      context: 'DIGEST',
+      firstRequest: null,
+    };
+    await t.manager.sendMessage(agent.id, {
+      messageId,
+      text: 'go on',
+      source: 'user',
+      attachments: [],
+      pickup,
+    });
+    const session = await t.turnSent(0);
+    const reply = (id: string, said: string) => ({
+      type: 'entry' as const,
+      entry: { id: `${id}:0` as EntryId, kind: 'assistant_text' as const, text: said },
+    });
+    session.emit({ type: 'session', sessionId: 'sess-1' }, reply('msg_1', 'On it'));
+    const file = t.sessionFile('sess-1');
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(
+      file,
+      jsonl([userLine('DIGEST\n\ngo on', {}, messageId), assistantLine('msg_1', text('On it'))]),
+    );
+    session.endTurn();
+    await t.statusIs(agent.id, 'idle');
+    await vi.waitFor(() => {
+      expect(t.records.liveEntries(agent.id)).toEqual([]);
+    });
+
+    // A background task finished: the session answers it by itself, and a hook speaks up.
+    session.emit(
+      { type: 'busy', busy: true },
+      { type: 'entry', entry: { id: 'hook-1' as EntryId, kind: 'notice', text: 'Hook said no' } },
+      reply('msg_2', 'Task done'),
+    );
+    appendFileSync(file, jsonl([assistantLine('msg_2', text('Task done'))]));
+    session.endTurn();
+    session.emit({ type: 'busy', busy: false });
+    await t.statusIs(agent.id, 'idle');
+    await vi.waitFor(() => {
+      expect(t.records.liveEntries(agent.id)).toEqual([]);
+    });
+
+    const entries = await t.entriesOf(agent.id);
+    expect(entries.map((e) => e.kind)).toEqual([
+      'user_message',
+      'assistant_text',
+      'turn_result',
+      'notice',
+      'assistant_text',
+      'turn_result',
+    ]);
+    expect(entries[0]).toMatchObject({ text: 'go on', pickup });
+    expect((await t.repos.marks.listByAgent(agent.id)).map((m) => m.kind)).toEqual([
+      'user_message',
+      'turn_result',
+      'notice',
+      'turn_result',
+    ]);
+  });
+
+  it('runs a handoff turn only with nothing open and a free slot; a failed one is not written', async () => {
+    const t = await setup(1);
+    const agent = await t.newAgent();
+    const other = await t.newAgent();
+    await t.send(agent.id, 'hi');
+    const session = await t.turnSent(0);
+    session.emit(
+      { type: 'session', sessionId: 'sess-1' },
+      { type: 'task', taskId: 'a', running: true },
+    );
+    session.endTurn();
+    await t.statusIs(agent.id, 'idle');
+    const endedAt = (await t.agentOf(agent.id)).lastActivityAt;
+    if (endedAt === null) throw new Error('no last activity');
+    const ask = (afterActivityAt = endedAt) =>
+      t.manager.handoff(agent.id, {
+        messageId: newMessageId(),
+        text: 'handoff please',
+        afterActivityAt,
+        notAfter: toTimestamp(new Date(Date.now() + 60_000)),
+      });
+    // A background task still runs.
+    expect(await ask()).toBe(false);
+    session.emit({ type: 'task', taskId: 'a', running: false });
+    // The host saw an earlier turn.
+    expect(await ask(toTimestamp(new Date(0)))).toBe(false);
+
+    // Another agent holds the only slot: the handoff does not wait for it.
+    await t.send(other.id, 'busy');
+    const otherSession = await t.turnSent(1);
+    expect(await ask()).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    otherSession.endTurn();
+    await t.statusIs(other.id, 'idle');
+    expect(session.sent).toEqual(['hi']);
+    expect((await t.agentOf(agent.id)).status).toBe('idle');
+
+    // A handoff turn that fails keeps the last activity and offers no handoff.
+    expect(await ask()).toBe(true);
+    await t.turnSent(0, 2);
+    expect(session.sent[1]).toBe('handoff please');
+    session.endTurn(true);
+    await vi.waitFor(async () => {
+      expect((await t.agentOf(agent.id)).usage.outputTokens).toBe(10);
+    });
+    const failed = await t.agentOf(agent.id);
+    expect(failed).toMatchObject({ status: 'idle', lastActivityAt: endedAt });
+    expect(isHandoffTurn(failed)).toBe(true);
+    expect(handoffWritten(failed)).toBe(false);
+    const messages = (await t.entriesOf(agent.id)).filter((e) => e.kind === 'user_message');
+    expect(messages.map((e) => e.kind === 'user_message' && e.handoff)).toEqual([false, true]);
   });
 
   it('titles an untitled agent from its first message, but never over a rename', async () => {

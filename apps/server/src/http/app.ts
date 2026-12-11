@@ -13,8 +13,11 @@ import { createAuth, requireJsonForMutations } from './auth.ts';
 import { errorHandler } from './errors.ts';
 import type { RealtimeHub } from './realtime-hub.ts';
 import { agentsRouter } from './routes/agents.ts';
+import { commandsRouter } from './routes/commands.ts';
+import { filesRouter } from './routes/files.ts';
 import { fsRouter } from './routes/fs.ts';
 import { itemsRouter } from './routes/items.ts';
+import { githubRouter } from './routes/github.ts';
 import { healthHandler, metaRouter } from './routes/meta.ts';
 import { settingsRouter } from './routes/settings.ts';
 import { workspacesRouter } from './routes/workspaces.ts';
@@ -55,8 +58,11 @@ export const createApp = ({
   api.use(guard);
   api.use(metaRouter(meta));
   api.use('/fs', fsRouter(useCases.fs));
+  api.use('/workspaces/:workspaceId/commands', commandsRouter(useCases.workspaces, host));
+  api.use('/workspaces/:workspaceId/files', filesRouter(useCases.files));
+  api.use('/workspaces/:workspaceId/github', githubRouter(useCases.github));
   api.use('/workspaces', workspacesRouter(useCases.workspaces, useCases.agents, hub));
-  api.use('/agents', agentsRouter(useCases.agents, host));
+  api.use('/agents', agentsRouter(useCases.agents, useCases.items, host));
   api.use(itemsRouter(useCases.items, host));
   api.use(settingsRouter(useCases.settings, host));
   api.use((req, _res, next) => {

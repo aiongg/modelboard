@@ -1,7 +1,8 @@
 import type { BoardOperations } from '@modelboard/core';
 import type { AgentId } from '@modelboard/shared';
 import type { HostTool, ToolOutcome } from '../runtime/agent-runtime.ts';
-import { BOARD_TOOLS, boardTools, forwardedBoardTools } from './board.ts';
+import { BOARD_TOOL_NAMES } from '@modelboard/shared';
+import { boardTools, forwardedBoardTools } from './board.ts';
 import { forwardedOpenAgentsTool, OPEN_AGENTS_TOOL, openAgentsTool } from './open-agents.ts';
 import type { OpenAgentsDeps } from './open-agents.ts';
 
@@ -13,7 +14,7 @@ export const MODELBOARD_PROMPT_NOTE = [
   'its own window and starts on the prompt you write, so make each prompt self-contained. For',
   'work you do on your own behalf, keep using subagents as usual. The `board_*` tools let you see',
   'and change the board: when you produce a long list, plan or report the user will want to keep',
-  `in view, put it in a note with \`${BOARD_TOOLS.create}\` and keep that note up to date.`,
+  `in view, put it in a note with \`${BOARD_TOOL_NAMES.create}\` and keep that note up to date.`,
 ].join(' ');
 
 export interface HostToolDeps extends OpenAgentsDeps {

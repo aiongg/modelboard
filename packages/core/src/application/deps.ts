@@ -4,8 +4,10 @@ import type {
   Clock,
   EventPublisher,
   FileSystem,
+  GithubSource,
   Repositories,
   TransactionRunner,
+  TranscriptReader,
 } from '../domain/ports.ts';
 
 /** Everything the use cases need; each factory takes the parts it uses. */
@@ -18,4 +20,6 @@ export interface CoreDeps {
   fs: FileSystem;
   accounts: AccountDirectory;
   chatSearch: ChatSearch;
+  github: GithubSource;
+  transcripts: TranscriptReader;
 }

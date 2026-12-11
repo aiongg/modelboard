@@ -2,7 +2,7 @@
   import Bot from '@lucide/svelte/icons/bot';
   import { tap } from '../../lib/actions/tap.ts';
   import { whenVisible } from '../../lib/actions/visible.ts';
-  import { groupTranscript, hasPendingPermission } from '../../lib/core/transcript.ts';
+  import { groupTranscript } from '../../lib/core/transcript.ts';
   import Icon from '../atoms/Icon.svelte';
   import UsageBadge from '../molecules/UsageBadge.svelte';
   import type { AgentChatData, WindowControls } from '../types.ts';
@@ -11,7 +11,7 @@
 
   interface Props {
     chat: AgentChatData;
-    /** From the `BoardWindow` around the agent: the header still moves the window. */
+    /** From the `BoardWindow` around the agent. */
     controls: WindowControls;
     /** The chat should be fetched: the preview is on screen. */
     onLoad: () => void;
@@ -27,9 +27,6 @@
   const modelName = $derived(
     chat.models.find((m) => m.id === chat.agent.model)?.displayName ?? chat.agent.model,
   );
-  const attention = $derived(
-    chat.agent.status === 'awaiting_permission' || hasPendingPermission(chat.entries),
-  );
   const live = $derived.by(() => {
     switch (chat.agent.status) {
       case 'queued':
@@ -44,43 +41,45 @@
   });
 </script>
 
-<!-- A tap anywhere opens the chat; the header also drags the window, the body pans the board. -->
+<!-- A tap anywhere opens the chat; a drag pans the board. -->
 <section
   class="preview"
   class:dragging={controls.dragging}
-  class:attention
   aria-label="Agent: {chat.agent.title}"
   {@attach tap(onOpen)}
   {@attach whenVisible(onLoad)}
 >
-  <ChatHeader
-    agent={chat.agent}
-    accounts={chat.accounts}
-    warnReread={false}
-    {attention}
-    variant="preview"
-    attach={controls.dragHandle}
-  >
-    {#snippet leading()}
-      <span class="handle"><Icon icon={Bot} size={16} /></span>
-    {/snippet}
-  </ChatHeader>
-  <Transcript
-    {groups}
-    running={chat.agent.status !== 'idle' && chat.agent.status !== 'error'}
-    {live}
-    loading={!chat.loaded}
-    variant="preview"
-    agentTitle={chat.agentTitle}
-  />
-  <div class="meta">
-    <span class="model">{modelName} · {chat.agent.effort}</span>
-    <UsageBadge
-      lastActivityAt={chat.agent.lastActivityAt}
-      usage={chat.agent.usage}
-      context={chat.agent.context}
-      interactive={false}
+  <div class="content">
+    <ChatHeader
+      agent={chat.agent}
+      accounts={chat.accounts}
+      warnReread={false}
+      activity={chat.activity}
+      variant="preview"
+    >
+      {#snippet leading()}
+        <span class="handle"><Icon icon={Bot} size={16} /></span>
+      {/snippet}
+    </ChatHeader>
+    <Transcript
+      {groups}
+      running={chat.agent.status !== 'idle' && chat.agent.status !== 'error'}
+      {live}
+      loading={!chat.loaded}
+      variant="preview"
+      agentTitle={chat.agentTitle}
+      sentChip={chat.sentChip}
+      writtenChip={chat.writtenChip}
     />
+    <div class="meta">
+      <span class="model">{modelName} · {chat.agent.effort}</span>
+      <UsageBadge
+        lastActivityAt={chat.agent.lastActivityAt}
+        usage={chat.agent.usage}
+        context={chat.agent.context}
+        interactive={false}
+      />
+    </div>
   </div>
   <button type="button" class="open" onclick={onOpen}>Open chat</button>
 </section>
@@ -106,11 +105,12 @@
     box-shadow: var(--shadow-dialog);
   }
 
-  .preview.attention {
-    border-color: var(--color-accent);
-    box-shadow:
-      0 0 0 3px var(--color-accent-soft),
-      var(--shadow-window);
+  .content {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    zoom: var(--board-preview-zoom);
   }
 
   .handle {

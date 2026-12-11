@@ -1,15 +1,17 @@
 import type {
+  Agent,
   AgentId,
   BoardId,
   CreateAgentInput,
   CreateBoardItemInput,
   ItemId,
-  NoteData,
   OpenAgentWindowInput,
+  PickUpAgentInput,
   UpdateBoardItemPatch,
   WorkspaceId,
 } from '@modelboard/shared';
 import { definedFields } from '../core/objects.ts';
+import type { PickedUpFrom } from '../core/transcript.ts';
 import type { BoardGateway } from '../ports/boardGateway.ts';
 import type { KeyedStorage } from '../ports/keyedStorage.ts';
 import { errorMessage, isRetryable } from '../ports/errors.ts';
@@ -37,6 +39,17 @@ export type SaveOp =
       readonly itemId: ItemId;
       readonly agentId: AgentId;
       readonly input: OpenAgentWindowInput;
+    }
+  | {
+      /** Creates the agent and its window and sends its first message, which it carries. */
+      readonly kind: 'pickUpAgent';
+      readonly itemId: ItemId;
+      readonly workspaceId: WorkspaceId;
+      readonly fromAgentId: AgentId;
+      readonly input: PickUpAgentInput;
+      /** The new agent as shown until the server has it, also after a reload. */
+      readonly agent: Agent;
+      readonly pickedUpFrom: PickedUpFrom;
     }
   | { readonly kind: 'updateItem'; readonly itemId: ItemId; readonly patch: UpdateBoardItemPatch }
   | { readonly kind: 'deleteItem'; readonly itemId: ItemId };
@@ -93,7 +106,12 @@ const defaultSchedule: Schedule = (fn, ms) => {
   };
 };
 
-const CREATES = new Set<SaveOp['kind']>(['createItem', 'createAgent', 'openAgentWindow']);
+const CREATES = new Set<SaveOp['kind']>([
+  'createItem',
+  'createAgent',
+  'openAgentWindow',
+  'pickUpAgent',
+]);
 
 const GEOMETRY_KEYS = new Set(['x', 'y', 'width', 'height']);
 
@@ -109,13 +127,17 @@ export const coalesce = (prev: SaveOp, next: SaveOp): SaveOp | null => {
   const fields = definedFields(rest);
   switch (prev.kind) {
     case 'createItem': {
-      // Only notes are created through this route, so `data` holds note fields.
-      const noteData = data as Partial<NoteData> | undefined;
-      const input = { ...prev.input, ...fields, data: { ...prev.input.data, ...noteData } };
+      // The patch is for the item being created, so `data` holds fields of its kind.
+      const input = {
+        ...prev.input,
+        ...fields,
+        data: { ...prev.input.data, ...data },
+      } as CreateBoardItemInput;
       return { ...prev, input };
     }
     case 'createAgent':
     case 'openAgentWindow':
+    case 'pickUpAgent':
       // The create carries geometry but not z; anything else waits for its own PATCH.
       if (data !== undefined || Object.keys(fields).some((k) => !GEOMETRY_KEYS.has(k))) return null;
       return withGeometry(prev, fields);
@@ -175,8 +197,11 @@ export class SaveQueue {
     const lane = this.#lane(key);
 
     if (op.kind === 'deleteItem') {
-      const neverSent = !lane.sent && lane.pending.some((p) => CREATES.has(p.kind));
-      lane.pending = neverSent ? [] : [op];
+      // A pickup carries a typed message: it still goes, and the chat ends up closed.
+      const pickups = lane.pending.filter((p) => p.kind === 'pickUpAgent');
+      const neverSent =
+        pickups.length === 0 && !lane.sent && lane.pending.some((p) => CREATES.has(p.kind));
+      lane.pending = neverSent ? [] : [...pickups, op];
     } else {
       const last = lane.pending.at(-1);
       const merged = last ? coalesce(last, op) : null;
@@ -223,6 +248,14 @@ export class SaveQueue {
       this.#pump(key, lane);
     }
     this.#emit();
+  }
+
+  /** Every op not yet settled, oldest first per item. */
+  pendingOps(): SaveOp[] {
+    return [...this.#lanes.values()].flatMap((lane) => [
+      ...(lane.inFlight ? [lane.inFlight] : []),
+      ...lane.pending,
+    ]);
   }
 
   /** True while a write for the item is queued, waiting or in flight. */
@@ -357,6 +390,9 @@ export class SaveQueue {
         return;
       case 'openAgentWindow':
         await this.#gateway.openAgentWindow(op.agentId, op.input);
+        return;
+      case 'pickUpAgent':
+        await this.#gateway.pickUpAgent(op.fromAgentId, op.input);
         return;
       case 'updateItem':
         await this.#gateway.updateItem(op.itemId, op.patch);

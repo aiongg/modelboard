@@ -1,9 +1,10 @@
 import { join } from 'node:path';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { get } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import {
+  BoardSnapshotResponse,
   EMPTY_USAGE,
   newAgentId,
   newItemId,
@@ -13,7 +14,6 @@ import {
 } from '@modelboard/shared';
 import type {
   BoardItemResponse,
-  BoardSnapshotResponse,
   ListClosedChatsResponse,
   WorkspaceResponse,
 } from '@modelboard/shared';
@@ -153,6 +153,31 @@ describe('api', () => {
     expect(after.body).toMatchObject({ items: [], agents: [{ id: agentId }] });
   });
 
+  it('opens a pickup chat once, however often the request is retried', async () => {
+    const { workspace } = await openWorkspace();
+    const from = { agentId: newAgentId(), itemId: newItemId(), x: 0, y: 0, title: 'Helper' };
+    await request(t.app).post(`/api/workspaces/${workspace.id}/agents`).send(from).expect(201);
+    const pickup = {
+      agentId: newAgentId(),
+      itemId: newItemId(),
+      x: 1000,
+      y: 0,
+      messageId: newMessageId(),
+      text: '',
+    };
+    // The new chat is stored before its message reaches the host, which is down here.
+    for (let i = 0; i < 2; i++) {
+      await request(t.app).post(`/api/agents/${from.agentId}/pickup`).send(pickup).expect(503);
+    }
+    const board = await request(t.app).get(`/api/workspaces/${workspace.id}/board`).expect(200);
+    const snapshot = BoardSnapshotResponse.parse(board.body);
+    expect(snapshot.items).toHaveLength(2);
+    expect(snapshot.agents.map((a) => [a.id, a.title, a.parentAgentId])).toEqual(
+      expect.arrayContaining([[pickup.agentId, 'Helper (cont.)', from.agentId]]),
+    );
+    expect(snapshot.agents).toHaveLength(2);
+  });
+
   it('lists, searches and reopens closed chats', async () => {
     const { workspace } = await openWorkspace();
     const addAgent = async (title: string, session: string, at: string) => {
@@ -162,9 +187,11 @@ describe('api', () => {
       const runtime = {
         claudeSessionId: session,
         status: 'idle',
+        turnStartedAt: null,
         lastActivityAt,
         usage: EMPTY_USAGE,
         context: null,
+        handoff: null,
       } as const;
       await t.repos.agents.updateRuntime(body.agentId, runtime, lastActivityAt);
       return body;
@@ -258,12 +285,53 @@ describe('api', () => {
     expect(items.sort()).toEqual([open.itemId, reopen.itemId].sort());
   });
 
+  it('validates GitHub queries and returns GitHub failures as a message', async () => {
+    const workspace = await openWorkspace();
+    const base = `/api/workspaces/${workspace.workspace.id}/github/items`;
+    await request(t.app).get(`${base}?repo=nope&numbers=1`).expect(400);
+    await request(t.app).get(`${base}?repo=a/b&numbers=0`).expect(400);
+    await request(t.app)
+      .get(`/api/workspaces/${newWorkspaceId()}/github/items?repo=a/b&numbers=1`)
+      .expect(404);
+    const res = await request(t.app).get(`${base}?repo=a/b&numbers=1,2`).expect(200);
+    expect(res.body).toEqual({ ok: false, message: 'GitHub is not available here' });
+  });
+
   it('keeps folder browsing inside home', async () => {
     const listing = await request(t.app).get('/api/fs/dirs').expect(200);
     expect(listing.body).toMatchObject({ path: t.home, parent: null, entries: [{ name: 'proj' }] });
     const res = await request(t.app).get('/api/fs/dirs').query({ path: '/etc' }).expect(403);
     expect(res.body).toMatchObject({ error: { code: 'forbidden' } });
     await request(t.app).get('/api/fs/dirs').query({ path: 'relative' }).expect(400);
+  });
+
+  it('serves workspace files read-only, inside the workspace folder', async () => {
+    const { workspace } = await openWorkspace();
+    writeFileSync(join(t.home, 'proj', 'a.ts'), 'const a = 1;\n');
+    writeFileSync(join(t.home, 'proj', 'shot.png'), 'png bytes');
+    symlinkSync(join(t.home, 'proj'), join(t.home, 'proj', 'loop'));
+    symlinkSync(t.home, join(t.home, 'proj', 'up'));
+    const files = `/api/workspaces/${workspace.id}/files`;
+    const list = await request(t.app).get(`${files}/list`).expect(200);
+    expect(list.body).toEqual({
+      entries: [
+        { name: 'loop', kind: 'dir' },
+        { name: 'a.ts', kind: 'file', size: 13 },
+        { name: 'shot.png', kind: 'file', size: 9 },
+      ],
+    });
+    const content = await request(t.app).get(`${files}/content`).query({ path: 'loop/a.ts' });
+    expect(content.body).toMatchObject({ kind: 'text', language: 'typescript', size: 13 });
+    const stat = await request(t.app).get(`${files}/stat`).query({ path: 'a.ts' }).expect(200);
+    expect(stat.body).toMatchObject({ kind: 'file', size: 13 });
+    const raw = await request(t.app).get(`${files}/raw`).query({ path: 'shot.png' }).expect(200);
+    expect(raw.headers['content-type']).toBe('image/png');
+    expect(raw.headers['x-content-type-options']).toBe('nosniff');
+    const all = await request(t.app).get(`${files}/all`).expect(200);
+    expect(all.body).toEqual({ paths: ['a.ts', 'shot.png'], truncated: false });
+    await request(t.app).get(`${files}/content`).query({ path: '../x' }).expect(400);
+    await request(t.app).get(`${files}/list`).query({ path: 'up' }).expect(403);
+    await request(t.app).get(`${files}/content`).query({ path: 'nope.ts' }).expect(404);
   });
 
   it('guards the api with the password session', async () => {

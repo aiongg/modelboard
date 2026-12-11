@@ -2,18 +2,26 @@ import { unlinkSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { NotFoundError } from '@modelboard/core';
-import type { AccountDirectory, Clock, Repositories } from '@modelboard/core';
+import type {
+  AccountDirectory,
+  Clock,
+  FileSystem,
+  GithubSource,
+  Repositories,
+} from '@modelboard/core';
 import {
   InternalMessageInput,
   InternalPermissionInput,
   PermissionRequestId,
   WORKER_PROTOCOL_VERSION,
+  WorkerHandoffInput,
   workerPaths,
   WorkerSlotInput,
   WorkerToolResult,
 } from '@modelboard/shared';
 import type {
   AgentId,
+  WorkerHandoffReply,
   WorkerHello,
   WorkerLiveResponse,
   WorkerStreamMessage,
@@ -45,6 +53,8 @@ export interface WorkerDeps {
   /** Real path of the release this worker runs from, reported in the hello. */
   release: string;
   repos: Repositories;
+  fs: FileSystem;
+  github: GithubSource;
   runtime: AgentRuntime;
   accounts: AccountDirectory;
   clock: Clock;
@@ -94,6 +104,8 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
     broker: new PermissionBroker(records, logger),
     repos: deps.repos,
     files,
+    fs: deps.fs,
+    github: deps.github,
     accounts: deps.accounts,
     slots: channel,
     clock: deps.clock,
@@ -179,6 +191,12 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
         if (exiting) throw new LinkError('host_unavailable', 'The agent worker is exiting');
         await manager.sendMessage(agentId, input);
         break;
+      }
+      case workerPaths.handoff(): {
+        const input = parse(WorkerHandoffInput, await readJson(req));
+        const queued = !exiting && (await manager.handoff(agentId, input));
+        sendJson(res, 200, { queued } satisfies WorkerHandoffReply);
+        return;
       }
       case workerPaths.interrupt():
         await manager.interrupt(agentId);

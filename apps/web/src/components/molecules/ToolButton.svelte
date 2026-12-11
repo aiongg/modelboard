@@ -21,7 +21,7 @@
     {active}
     variant={tool.variant ?? 'ghost'}
     {tabindex}
-    aria-keyshortcuts={tool.shortcut}
+    aria-keyshortcuts={tool.shortcut || undefined}
     data-tool={tool.id}
     onclick={onActivate}
   />

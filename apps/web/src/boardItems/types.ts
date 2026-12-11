@@ -1,29 +1,42 @@
 import type { AgentId, BoardItem, ItemId, ItemKind, Size } from '@modelboard/shared';
 import type { Component } from 'svelte';
+import type { GithubView } from '../lib/state/githubStore.svelte.ts';
 import type {
   AgentChatActions,
   AgentChatData,
+  FileSource,
+  ItemChipView,
   ToolDefinition,
   WindowControls,
 } from '../components/types.ts';
 
 /** Board-wide data and actions every item view may use; supplied by the workspace page. */
 export interface BoardItemContext {
-  /** Small screens: agent windows are previews that open full screen. */
+  /** Small screens: windows are read-only previews that open full screen. */
   readonly compact: boolean;
   readonly agentChat: (id: AgentId) => AgentChatData;
   readonly agentActions: (id: AgentId) => AgentChatActions;
-  /** Opens the agent's full-screen chat (compact layout). */
-  readonly onOpenAgent: (id: AgentId) => void;
+  /** Opens the item full screen (compact layout). */
+  readonly onOpenItem: (id: ItemId) => void;
   /** The item whose text should take focus when it mounts (a fresh note). */
   readonly autoFocusId: ItemId | null;
-  /** Title of the agent a note came from, or null when that agent has no window here. */
-  readonly sourceAgentTitle: (id: AgentId) => string | null;
+  /** The chip for the agent a note came from, or null when that agent has no window here. */
+  readonly sourceAgentChip: (id: AgentId) => ItemChipView | null;
   /** Pans to the agent's window and raises it. */
   readonly onFocusAgent: (id: AgentId) => void;
   readonly onNoteText: (id: ItemId, text: string) => void;
   readonly onNoteCommit: (id: ItemId) => void;
+  /** The workspace's files, for file windows. */
+  readonly files: FileSource;
+  /** The workspace folder's name. */
+  readonly workspaceName: string;
+  /** Shows another file or folder in a file window. */
+  readonly onFileNavigate: (id: ItemId, path: string) => void;
   readonly onDelete: (id: ItemId) => void;
+  /** What GitHub last said about these issues and PRs. */
+  readonly github: (repo: string, items: readonly number[]) => GithubView;
+  readonly onGithubRefresh: (repo: string, items: readonly number[]) => void;
+  readonly onGithubItems: (id: ItemId, items: number[]) => void;
 }
 
 export type ItemOfKind<K extends ItemKind> = Extract<BoardItem, { kind: K }>;

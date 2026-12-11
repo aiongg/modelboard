@@ -103,6 +103,7 @@ describe('UnixSocketAgentHostClient', () => {
       messageId: newMessageId(),
       text: 'hi',
       source: 'user',
+      attachments: [],
     });
     await expect(
       client.decidePermission(newAgentId(), 'r' as PermissionRequestId, { decision: 'allow' }),
