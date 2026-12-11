@@ -1,4 +1,4 @@
-import { Agent, DEFAULT_AGENT_TITLE } from '@modelboard/shared';
+import { Agent, ChatActivity, DEFAULT_AGENT_TITLE } from '@modelboard/shared';
 import type {
   AgentConfigFields,
   AgentId,
@@ -103,6 +103,58 @@ export class KyselyAgentRepository implements AgentRepository {
       .orderBy('agents.id')
       .execute();
     return rows.map(toEntity);
+  }
+
+  async listActivity(): Promise<ChatActivity[]> {
+    const rows = await this.db
+      .selectFrom('agents')
+      .leftJoin('board_items', 'board_items.agent_id', 'agents.id')
+      .select([
+        'agents.id',
+        'agents.workspace_id',
+        'agents.title',
+        'agents.status',
+        'agents.turn_started_at',
+        'agents.last_activity_at',
+        'agents.handoff_turn_started_at',
+        'agents.handoff_after_activity_at',
+        'agents.created_at',
+        'board_items.id as item_id',
+      ])
+      .where((eb) =>
+        eb.or([
+          eb.and([
+            eb('board_items.id', 'is not', null),
+            eb.or([
+              eb('agents.status', '!=', 'idle'),
+              eb('agents.last_activity_at', 'is not', null),
+            ]),
+          ]),
+          eb('agents.status', '=', 'awaiting_permission'),
+        ]),
+      )
+      .orderBy('agents.created_at')
+      .orderBy('agents.id')
+      .execute();
+    return rows.map((row) =>
+      ChatActivity.parse({
+        id: row.id,
+        workspaceId: row.workspace_id,
+        title: row.title,
+        status: row.status,
+        turnStartedAt: row.turn_started_at,
+        lastActivityAt: row.last_activity_at,
+        handoff:
+          row.handoff_turn_started_at === null
+            ? null
+            : {
+                turnStartedAt: row.handoff_turn_started_at,
+                afterActivityAt: row.handoff_after_activity_at,
+              },
+        createdAt: row.created_at,
+        closed: row.item_id === null,
+      }),
+    );
   }
 
   async listByStatus(statuses: readonly AgentStatus[]): Promise<Agent[]> {

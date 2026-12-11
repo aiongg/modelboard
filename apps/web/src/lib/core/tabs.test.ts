@@ -1,6 +1,13 @@
 import type { Timestamp, Workspace, WorkspaceId } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
-import { byRecent, filterByPath, nextTabIndex, openTabs, tabAfterClose } from './tabs.ts';
+import {
+  byRecent,
+  dropIndex,
+  filterByPath,
+  nextTabIndex,
+  openTabs,
+  tabAfterClose,
+} from './tabs.ts';
 
 const ws = (
   id: string,
@@ -39,5 +46,21 @@ describe('tabs', () => {
     expect(tabAfterClose(tabs, b.id)).toBe('a');
     expect(tabAfterClose(tabs, a.id)).toBe('b');
     expect(tabAfterClose([a], a.id)).toBeNull();
+  });
+});
+
+describe('dropIndex', () => {
+  // A wide tab between narrow ones.
+  const slots = [
+    { left: 0, right: 80 },
+    { left: 80, right: 280 },
+    { left: 280, right: 360 },
+  ];
+
+  it('moves past a neighbour once the leading edge crosses its middle', () => {
+    expect(dropIndex(slots, 1, 40)).toBe(1);
+    expect(dropIndex(slots, 1, 41)).toBe(2);
+    expect(dropIndex(slots, 1, -41)).toBe(0);
+    expect(dropIndex(slots, 0, 280)).toBe(2);
   });
 });

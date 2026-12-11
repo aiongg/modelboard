@@ -12,7 +12,7 @@
   import ChatListItem from '../molecules/ChatListItem.svelte';
   import NavSection from '../molecules/NavSection.svelte';
   import WorkspaceListItem from '../molecules/WorkspaceListItem.svelte';
-  import type { ChatView, WorkspaceView } from '../types.ts';
+  import type { ChatView, NeedsYouView, WorkspaceView } from '../types.ts';
 
   interface Props {
     /** A column beside the page; otherwise a drawer over it. */
@@ -27,6 +27,9 @@
     /** Search text over chats and workspaces. */
     query: string;
     onQuery: (query: string) => void;
+    /** Chats of every workspace that need the user (matching the query), most urgent first. */
+    needsYou: readonly NeedsYouView[];
+    onSelectNeedsYou: (chat: NeedsYouView) => void;
     /** Label of the workspace whose chats are listed; null when none is shown. */
     chatsWorkspace: string | null;
     /** The shown workspace's chats matching the query, newest activity first. */
@@ -50,6 +53,8 @@
     compact,
     query,
     onQuery,
+    needsYou,
+    onSelectNeedsYou,
     chatsWorkspace,
     chats,
     searchingChats,
@@ -61,6 +66,7 @@
   }: Props = $props();
 
   /** Rows a section shows before "Show all"; a search shows every match. */
+  const NEEDS_YOU_SHOWN = 5;
   const CHATS_SHOWN = 5;
   const WORKSPACES_SHOWN = 5;
 
@@ -107,6 +113,27 @@
     />
   </div>
   <div class="sections">
+    {#if needsYou.length > 0}
+      <NavSection label="Needs you" items={needsYou} limit={searching ? null : NEEDS_YOU_SHOWN}>
+        {#snippet row(chat: NeedsYouView)}
+          <ChatListItem
+            title={chat.title}
+            elapsed={chat.elapsed}
+            snippet={null}
+            activity={chat.activity}
+            status={chat.status}
+            turnStartedAt={chat.turnStartedAt}
+            closed={chat.closed}
+            workspace={chat.workspace}
+            showStatus
+            onSelect={() => {
+              onSelectNeedsYou(chat);
+            }}
+          />
+        {/snippet}
+      </NavSection>
+    {/if}
+
     <NavSection
       label="Chats"
       detail={chatsWorkspace ?? undefined}
@@ -132,7 +159,7 @@
           {#if chatsWorkspace === null}
             Open a workspace to see its chats.
           {:else if !searching}
-            No chats in this workspace yet.
+            No open chats in this workspace.
           {:else if searchingChats}
             Searching messages…
           {:else}
@@ -154,6 +181,7 @@
           path={workspace.path}
           open={workspace.open}
           current={workspace.current}
+          activity={workspace.activity}
           onSelect={() => {
             onSelectWorkspace(workspace.id);
           }}

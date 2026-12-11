@@ -3,7 +3,9 @@ import {
   EMPTY_USAGE,
   DEFAULT_AGENT_TITLE,
   boundsOf,
+  defaultItemSize,
   ITEM_KIND_SPECS,
+  DIFF_DEFAULT_DATA,
   FILE_DEFAULT_DATA,
   NOTE_DEFAULT_DATA,
   newAgentId,
@@ -23,10 +25,12 @@ import {
   type ClosedChat,
   type CreateBoardItemInput,
   type ItemId,
+  type DiffData,
+  type DiffItem,
+  type ItemKind,
   type FileItem,
   type FileSelection,
   type GithubItem,
-  type ItemKind,
   type NoteColor,
   type NoteItem,
   type Point,
@@ -34,6 +38,7 @@ import {
   type Settings,
   type Size,
   type UpdateBoardItemPatch,
+  type WindowSize,
   type WorkspaceId,
 } from '@modelboard/shared';
 import { SvelteMap } from 'svelte/reactivity';
@@ -83,7 +88,7 @@ let undoSerial = 0;
 const rectOf = ({ x, y, width, height }: Rect): Rect => ({ x, y, width, height });
 
 /** The create that puts a closed window back as it was. */
-const recreateInput = (item: NoteItem | FileItem | GithubItem): CreateBoardItemInput => {
+const recreateInput = (item: NoteItem | FileItem | GithubItem | DiffItem): CreateBoardItemInput => {
   const placement = { id: item.id, ...rectOf(item), z: item.z };
   switch (item.kind) {
     case 'note':
@@ -92,6 +97,8 @@ const recreateInput = (item: NoteItem | FileItem | GithubItem): CreateBoardItemI
       return { ...placement, kind: 'file', data: item.data };
     case 'github':
       return { ...placement, kind: 'github', data: item.data };
+    case 'diff':
+      return { ...placement, kind: 'diff', data: item.data };
   }
 };
 
@@ -99,6 +106,8 @@ interface BoardDeps {
   readonly gateway: BoardGateway;
   readonly queue: SaveQueue;
   readonly agents: AgentsStore;
+  /** The `windowSize` setting, read when a window opens. */
+  readonly windowSize: () => WindowSize;
 }
 
 /** Defaults a new agent starts with; the server fills in what is missing. */
@@ -115,6 +124,11 @@ export class BoardStore {
   board = $state<Board | null>(null);
   readonly items = new SvelteMap<ItemId, BoardItem>();
   loadState = $state<LoadState>({ kind: 'loading' });
+  /**
+   * Its event stream is open and a snapshot fetched since then has arrived, so its agents are
+   * current. A board cached from an earlier visit is not live until then.
+   */
+  live = $state(false);
   readonly maxZ = $derived(
     this.items.size === 0 ? 0 : Math.max(...[...this.items.values()].map((i) => i.z)),
   );
@@ -144,6 +158,9 @@ export class BoardStore {
   readonly #gestures = new SvelteMap<ItemId, Rect>();
   #loading: Promise<void> | null = null;
   #reloadQueued = false;
+  /** Counts stream openings; a snapshot makes the board live if fetched after the last one. */
+  #streamGeneration = 0;
+  #streaming = false;
 
   constructor(workspaceId: WorkspaceId, deps: BoardDeps) {
     this.workspaceId = workspaceId;
@@ -170,6 +187,19 @@ export class BoardStore {
     return run;
   }
 
+  /** Its event stream (re)opened: fetches the snapshot, after which the board is live. */
+  streamOpened(): void {
+    this.#streamGeneration += 1;
+    this.#streaming = true;
+    void this.load();
+  }
+
+  /** Its event stream was closed: what it shows may fall behind. */
+  streamClosed(): void {
+    this.#streaming = false;
+    this.live = false;
+  }
+
   /** Loads the board the first time it is shown; later visits show the cached copy. */
   ensureLoaded(): void {
     if (!this.board && !this.#loading) void this.load();
@@ -193,6 +223,27 @@ export class BoardStore {
   /** Creates a file window on the workspace folder in the free spot nearest `centre`; returns its id. */
   createFile(centre: Point): ItemId | null {
     return this.#createItem(centre, { kind: 'file', data: { ...FILE_DEFAULT_DATA } });
+  }
+
+  /** Creates a diff window on the working tree in the free spot nearest `centre`; returns its id. */
+  createDiff(centre: Point): ItemId | null {
+    return this.#createItem(centre, { kind: 'diff', data: { ...DIFF_DEFAULT_DATA } });
+  }
+
+  /** Changes what a diff window compares or shows; a new comparison goes back to the file list. */
+  setDiffData(id: ItemId, change: Partial<DiffData>): void {
+    const item = this.items.get(id);
+    if (item?.kind !== 'diff') return;
+    const data = { ...item.data, ...change };
+    if (
+      data.base === item.data.base &&
+      data.head === item.data.head &&
+      data.path === item.data.path
+    ) {
+      return;
+    }
+    this.items.set(id, { ...item, data, updatedAt: nowTimestamp() });
+    this.#deps.queue.enqueue({ kind: 'updateItem', itemId: id, patch: { data } });
   }
 
   /** Creates a file window showing `path` at `rect`, or the nearest free spot, and returns its id. */
@@ -222,7 +273,7 @@ export class BoardStore {
       return existing.id;
     }
     const anchor = near.beside === null ? undefined : this.items.get(near.beside);
-    const size = ITEM_KIND_SPECS.file.defaultSize;
+    const size = this.newWindowSize('file');
     const placed = anchor && placeRightOf(anchor, size, [...this.items.values()]);
     return this.#createItem(
       near.centre,
@@ -244,14 +295,17 @@ export class BoardStore {
 
   #createItem(
     centre: Point,
-    content: Pick<NoteItem, 'kind' | 'data'> | Pick<FileItem, 'kind' | 'data'>,
+    content:
+      | Pick<NoteItem, 'kind' | 'data'>
+      | Pick<FileItem, 'kind' | 'data'>
+      | Pick<DiffItem, 'kind' | 'data'>,
     placed?: Rect,
   ): ItemId | null {
     const board = this.board;
     if (!board) return null;
-    const rect = placed ?? this.freeRectNear(centre, ITEM_KIND_SPECS[content.kind].defaultSize);
+    const rect = placed ?? this.freeRectNear(centre, this.newWindowSize(content.kind));
     const now = nowTimestamp();
-    const item: NoteItem | FileItem = {
+    const item: NoteItem | FileItem | DiffItem = {
       id: newItemId(),
       boardId: board.id,
       ...rect,
@@ -286,6 +340,11 @@ export class BoardStore {
     if (item?.kind !== 'file' || sameSelection(item.data.selection ?? null, selection)) return;
     this.items.set(id, { ...item, data: { ...item.data, selection }, updatedAt: nowTimestamp() });
     this.#deps.queue.enqueue({ kind: 'updateItem', itemId: id, patch: { data: { selection } } });
+  }
+
+  /** The size of a new window of `kind`, from the `windowSize` setting; notes have their own. */
+  newWindowSize(kind: ItemKind): Size {
+    return defaultItemSize(kind, this.#deps.windowSize());
   }
 
   /** The free spot nearest `centre` (world coordinates) for a new window of `size`. */
@@ -333,7 +392,7 @@ export class BoardStore {
       (i) => i.kind === 'agent' && i.data.agentId === fromAgentId,
     );
     const anchor = fromItem ?? { x: 0, y: 0, width: 0, height: 0 };
-    const rect = placeRightOf(anchor, ITEM_KIND_SPECS.agent.defaultSize, [...this.items.values()]);
+    const rect = placeRightOf(anchor, this.newWindowSize('agent'), [...this.items.values()]);
     const { agent, item } = this.#addLocalAgent(board, rect, {
       title: pickupTitle(from.title),
       model: from.model,
@@ -375,7 +434,7 @@ export class BoardStore {
       if (!this.#deps.agents.get(op.agent.id)) this.#deps.agents.addLocal(op.agent);
       if (!closing.includes(op.itemId) && !this.items.has(op.itemId)) {
         const { x, y, width, height } = op.input;
-        const size = ITEM_KIND_SPECS.agent.defaultSize;
+        const size = this.newWindowSize('agent');
         this.items.set(op.itemId, {
           id: op.itemId,
           boardId: board.id,
@@ -645,8 +704,8 @@ export class BoardStore {
   }
 
   /**
-   * Puts a closed window back with its id, in front. The server deleted it, so notes, files and
-   * GitHub windows are created again from the copy kept at closing, with any text not yet saved;
+   * Puts a closed window back with its id, in front. The server deleted it, so windows other
+   * than chats are created again from the copy kept at closing, with any text not yet saved;
    * an agent's window opens again. Either write waits behind the close in the item's queue.
    */
   #reopen(closed: BoardItem): void {
@@ -670,9 +729,11 @@ export class BoardStore {
 
   async #fetch(): Promise<void> {
     if (!this.board) this.loadState = { kind: 'loading' };
+    const generation = this.#streamGeneration;
     try {
       this.#applySnapshot(await this.#deps.gateway.getSnapshot(this.workspaceId));
       this.loadState = { kind: 'ready' };
+      if (this.#streaming && generation === this.#streamGeneration) this.live = true;
     } catch (error) {
       // A cached board stays usable; only a board never loaded shows the failure.
       if (!this.board) this.loadState = { kind: 'failed', message: errorMessage(error) };

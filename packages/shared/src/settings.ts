@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AccountName, Effort, EFFORTS, ModelId } from './agent.ts';
+import { WindowSize } from './board-item.ts';
 
 export const HANDOFF_INSTRUCTION_MAX = 4_000;
 
@@ -43,6 +44,8 @@ export const Settings = z.object({
     .max(7 * 24 * 60),
   /** What the handoff turn sends, e.g. a slash command; empty: `DEFAULT_HANDOFF_INSTRUCTION`. */
   handoffInstruction: z.string().max(HANDOFF_INSTRUCTION_MAX),
+  /** The size of new agent, GitHub and file windows, whoever opens them. */
+  windowSize: WindowSize,
 });
 export type Settings = z.infer<typeof Settings>;
 
@@ -55,6 +58,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoHandoff: true,
   handoffAfterMinutes: 50,
   handoffInstruction: '',
+  windowSize: 'medium',
 };
 
 export const UpdateSettingsPatch = Settings.partial()

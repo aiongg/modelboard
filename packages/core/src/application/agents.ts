@@ -1,7 +1,7 @@
 import {
+  defaultItemSize,
   DEFAULT_AGENT_TITLE,
   ENTRIES_PAGE_MAX,
-  ITEM_KIND_SPECS,
   pickupTitle,
   titleMatches,
 } from '@modelboard/shared';
@@ -12,6 +12,7 @@ import type {
   AgentEntry,
   AgentId,
   BoardItem,
+  ChatActivity,
   ClosedChat,
   CreateAgentInput,
   OpenAgentWindowInput,
@@ -51,10 +52,11 @@ export const makeAgentUseCases = ({ repos, tx, clock, events, accounts, chatSear
     fields: NewAgentFields,
   ): Promise<{ agent: Agent; item: BoardItem; created: boolean }> => {
     const result = await tx.run(async (r) => {
-      const [existingAgent, existingItem, board] = await Promise.all([
+      const [existingAgent, existingItem, board, settings] = await Promise.all([
         r.agents.findById(input.agentId),
         r.items.findById(input.itemId),
         r.boards.findByWorkspace(workspaceId),
+        r.settings.get(),
       ]);
       if (existingAgent) {
         const item = existingItem?.item;
@@ -71,7 +73,7 @@ export const makeAgentUseCases = ({ repos, tx, clock, events, accounts, chatSear
       if (!board) throw new NotFoundError('workspace', workspaceId);
       const now = clock.now();
       const agent = buildAgent({ id: input.agentId, workspaceId, ...fields }, now);
-      const size = ITEM_KIND_SPECS.agent.defaultSize;
+      const size = defaultItemSize('agent', settings.windowSize);
       const item = buildAgentItem(
         board.id,
         input.itemId,
@@ -191,6 +193,9 @@ export const makeAgentUseCases = ({ repos, tx, clock, events, accounts, chatSear
       return result;
     },
 
+    /** The chats of every workspace whose activity the browser shows: see `listActivity`. */
+    listChatActivity: (): Promise<ChatActivity[]> => repos.agents.listActivity(),
+
     /**
      * The workspace's agents without a window, newest activity first. A query keeps those whose
      * title has every word or whose transcript matches in the chat search.
@@ -224,10 +229,11 @@ export const makeAgentUseCases = ({ repos, tx, clock, events, accounts, chatSear
       input: OpenAgentWindowInput,
     ): Promise<{ item: BoardItem; created: boolean }> => {
       const result = await tx.run(async (r) => {
-        const [agent, existingItem, window] = await Promise.all([
+        const [agent, existingItem, window, settings] = await Promise.all([
           r.agents.findById(agentId),
           r.items.findById(input.itemId),
           r.items.findByAgent(agentId),
+          r.settings.get(),
         ]);
         if (!agent) throw new NotFoundError('agent', agentId);
         if (existingItem) {
@@ -240,7 +246,7 @@ export const makeAgentUseCases = ({ repos, tx, clock, events, accounts, chatSear
         if (window) throw new ConflictError('agent', agentId, 'the agent already has a window');
         const board = await r.boards.findByWorkspace(agent.workspaceId);
         if (!board) throw new NotFoundError('workspace', agent.workspaceId);
-        const size = ITEM_KIND_SPECS.agent.defaultSize;
+        const size = defaultItemSize('agent', settings.windowSize);
         const item = buildAgentItem(
           board.id,
           input.itemId,
