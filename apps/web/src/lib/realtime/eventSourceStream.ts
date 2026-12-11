@@ -1,6 +1,7 @@
 import { apiPaths, WorkspaceEvent } from '@modelboard/shared';
 import { reconnectDelay } from '../core/backoff.ts';
 import type { ConnectWorkspaceEvents } from '../ports/workspaceEvents.ts';
+import { onWake, type OnWake } from './wake.ts';
 
 /** The parts of the browser's `EventSource` the stream uses. */
 export interface EventSourceLike {
@@ -13,6 +14,7 @@ export interface EventSourceLike {
 export interface EventSourceStreamOptions {
   readonly createSource?: (url: string) => EventSourceLike;
   readonly schedule?: (fn: () => void, ms: number) => () => void;
+  readonly onWake?: OnWake;
 }
 
 const defaultSchedule = (fn: () => void, ms: number) => {
@@ -24,7 +26,8 @@ const defaultSchedule = (fn: () => void, ms: number) => {
 
 /**
  * Workspace events over SSE. The browser's own retry gives up on an HTTP error (401, 503), so
- * every error closes the source and reconnects here with exponential backoff instead.
+ * every error closes the source and reconnects here with exponential backoff instead. A wake
+ * skips the rest of the wait.
  */
 export const createEventSourceStreams =
   (options: EventSourceStreamOptions = {}): ConnectWorkspaceEvents =>
@@ -65,10 +68,17 @@ export const createEventSourceStreams =
       };
     };
 
+    const stopListening = (options.onWake ?? onWake)(() => {
+      if (!cancelRetry) return;
+      cancelRetry();
+      connect();
+    });
+
     connect();
     return {
       close() {
         closed = true;
+        stopListening();
         cancelRetry?.();
         source?.close();
         source = null;

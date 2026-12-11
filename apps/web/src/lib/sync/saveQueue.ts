@@ -215,6 +215,16 @@ export class SaveQueue {
     }
   }
 
+  /** Retries now every write that is backing off (the connection is back). */
+  retryNow(): void {
+    for (const [key, lane] of this.#lanes) {
+      if (lane.waiting !== 'backoff') continue;
+      this.#stopWaiting(lane);
+      this.#pump(key, lane);
+    }
+    this.#emit();
+  }
+
   /** True while a write for the item is queued, waiting or in flight. */
   isPending(itemId: ItemId): boolean {
     return this.#lanes.has(itemId);

@@ -11,6 +11,8 @@
   import { watchAppUpdate } from './lib/realtime/appUpdate.ts';
   import { createEventSourceStreams } from './lib/realtime/eventSourceStream.ts';
   import { RealtimeSync } from './lib/realtime/realtimeSync.ts';
+  import { retryLater } from './lib/realtime/retryLater.ts';
+  import { onWake } from './lib/realtime/wake.ts';
   import { browserHistory, Router } from './lib/routing/router.svelte.ts';
   import { AgentsStore } from './lib/state/agentsStore.svelte.ts';
   import { AuthStore } from './lib/state/authStore.svelte.ts';
@@ -75,7 +77,11 @@
   // A deploy restarts the server, so a reconnect is when a new build can appear.
   const appUpdate = watchAppUpdate();
   const realtime = new RealtimeSync(boardStores, agentsStore, createEventSourceStreams(), () => {
+    saveQueue.retryNow();
     void appUpdate.check();
+  });
+  const stopWake = onWake(() => {
+    saveQueue.retryNow();
   });
 
   setAuthStore(authStore);
@@ -100,6 +106,23 @@
     });
   });
 
+  // A startup that failed for lack of a server retries by itself.
+  let failedStarts = 0;
+  $effect(() => {
+    const noSession = authStore.state.kind === 'failed';
+    const noWorkspaces = signedIn && workspacesStore.loadState.kind === 'failed';
+    if (signedIn && workspacesStore.loadState.kind === 'ready') failedStarts = 0;
+    if (!noSession && !noWorkspaces) return;
+    failedStarts += 1;
+    return retryLater(() => {
+      if (noSession) void authStore.check();
+      else {
+        void workspacesStore.load();
+        void settingsStore.load();
+      }
+    }, failedStarts);
+  });
+
   // Only the workspace on screen streams events; the others refresh when shown again.
   $effect(() => {
     const id = signedIn ? workspacesStore.activeId : null;
@@ -111,6 +134,7 @@
   onDestroy(() => {
     realtime.dispose();
     appUpdate.dispose();
+    stopWake();
     boardStores.dispose();
     saveQueue.dispose();
     router.dispose();

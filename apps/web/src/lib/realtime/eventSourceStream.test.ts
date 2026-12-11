@@ -70,4 +70,29 @@ describe('event source streams', () => {
     sources[2]?.fail();
     expect(timers).toHaveLength(2);
   });
+
+  it('reconnects at once on wake, only while waiting to retry', () => {
+    const sources: FakeSource[] = [];
+    let wake = (): void => undefined;
+    const connect = createEventSourceStreams({
+      createSource: (url) => {
+        const source = new FakeSource(url);
+        sources.push(source);
+        return source;
+      },
+      schedule: () => () => undefined,
+      onWake: (fn) => {
+        wake = fn;
+        return () => undefined;
+      },
+    });
+    connect(workspaceId, { onOpen: () => undefined, onEvent: () => undefined });
+
+    wake();
+    expect(sources).toHaveLength(1);
+    sources[0]?.fail();
+    wake();
+    wake();
+    expect(sources).toHaveLength(2);
+  });
 });
