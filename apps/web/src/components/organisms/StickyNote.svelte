@@ -1,10 +1,10 @@
 <script lang="ts">
-  import GripHorizontal from '@lucide/svelte/icons/grip-horizontal';
-  import Pencil from '@lucide/svelte/icons/pencil';
+  import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
   import { untrack } from 'svelte';
   import Trash from '@lucide/svelte/icons/trash-2';
   import { NOTE_TEXT_MAX, type NoteColor } from '@modelboard/shared';
   import { focusOnMount } from '../../lib/actions/focus.ts';
+  import { splitNoteTitle } from '../../lib/core/noteTitle.ts';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
   import Markdown from '../atoms/Markdown.svelte';
@@ -39,8 +39,10 @@
 
   // A note opens in the editor when it is created; otherwise it shows the rendered text.
   let editing = $state(untrack(() => autoFocus));
+  const parts = $derived(splitNoteTitle(text));
   let pressedAt = 0;
   let activatedAt = 0;
+  let pointerType = 'mouse';
 
   // Records when the window became active, to tell a tap on an already-active note from the
   // tap that activated it (the window activates on pointerdown, before the click).
@@ -50,13 +52,23 @@
 
   function onBodyPointerdown(event: PointerEvent) {
     pressedAt = event.timeStamp;
+    pointerType = event.pointerType;
   }
 
   function onBodyClick(event: MouseEvent) {
     if (event.target instanceof Element && event.target.closest('a')) return;
-    const touchTap = controls.active && activatedAt < pressedAt && event.detail <= 1;
-    // An empty note has nothing to read: one click starts writing.
-    if (text === '' || touchTap) startEditing();
+    // Selecting text to copy it is not a request to edit.
+    if (window.getSelection()?.isCollapsed === false) return;
+    // A first tap on a touch screen only activates the window.
+    const firstTap = pointerType !== 'mouse' && !(controls.active && activatedAt < pressedAt);
+    // An empty note has nothing to read: one tap starts writing.
+    if (text === '' || !firstTap) startEditing();
+  }
+
+  function onBodyKeydown(event: KeyboardEvent) {
+    if (event.key !== 'Enter' || event.target !== event.currentTarget) return;
+    event.preventDefault();
+    startEditing();
   }
 
   function startEditing() {
@@ -98,22 +110,20 @@
   style:--note-bg="var(--note-{color})"
   aria-label="Sticky note"
 >
-  <div class="grip" data-pan-ignore {@attach controls.dragHandle}>
+  <header class="header" data-pan-ignore {@attach controls.dragHandle}>
     <button
       type="button"
       class="handle"
       aria-label="Move note (drag, or use the arrow keys)"
       onkeydown={onHandleKeydown}
     >
-      <Icon icon={GripHorizontal} size={16} />
+      <Icon icon={StickyNoteIcon} size={16} />
     </button>
+    <span class="title">{parts.title ?? 'Note'}</span>
     <span class="actions" data-drag-ignore>
-      {#if !editing}
-        <IconButton icon={Pencil} label="Edit note" size="sm" onclick={startEditing} />
-      {/if}
       <IconButton icon={Trash} label="Delete note" size="sm" onclick={onDelete} />
     </span>
-  </div>
+  </header>
   {#if sourceTitle !== null}
     <button type="button" class="source" data-drag-ignore onclick={onSourceClick}>
       from {sourceTitle}
@@ -131,21 +141,22 @@
       onkeydown={onTextKeydown}
       {@attach focusOnMount}></textarea>
   {:else}
-    <!-- Keyboard users reach the editor through the "Edit note" button. -->
     <div
       class="body"
-      role="presentation"
+      role="button"
+      tabindex="0"
+      aria-label="Edit note"
       data-scroll-region
       data-pan-ignore
       data-drag-ignore
       onpointerdown={onBodyPointerdown}
       onclick={onBodyClick}
-      ondblclick={startEditing}
+      onkeydown={onBodyKeydown}
     >
       {#if text === ''}
         <p class="empty">Type something…</p>
       {:else}
-        <Markdown source={text} />
+        <Markdown source={parts.body} />
       {/if}
     </div>
   {/if}
@@ -175,115 +186,197 @@
     box-shadow: var(--shadow-note-lifted);
   }
 
-  .grip {
+  .header {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    gap: var(--space-1);
     flex: none;
-    height: var(--note-grip-height);
-    padding: 0 var(--space-1);
-    border-radius: calc(var(--radius-window) - 1px) calc(var(--radius-window) - 1px) 0 0;
-    background: var(--note-grip);
+    height: var(--window-header-height);
+    padding: 0 var(--space-1) 0 var(--space-2);
+    border-bottom: 1px solid var(--note-grip-hover);
     cursor: grab;
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
   }
 
-  .grip:hover {
-    background: var(--note-grip-hover);
-  }
-
-  .dragging .grip {
+  .dragging .header {
     cursor: grabbing;
   }
 
   .handle {
     display: inline-grid;
     place-items: center;
-    height: 100%;
-    padding: 0 var(--space-1);
+    flex: none;
+    width: 26px;
+    height: 26px;
+    padding: 0;
     border: 0;
-    background: transparent;
+    border-radius: var(--radius-sm);
+    background: var(--note-grip);
     color: inherit;
-    opacity: 0.45;
     cursor: inherit;
+  }
+
+  .title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    padding: 0 var(--space-1);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .actions {
     display: inline-flex;
-    opacity: 0;
-    transition: opacity var(--duration-fast) var(--ease-out);
+    flex: none;
   }
 
   .actions :global(.icon-button) {
-    width: 22px;
-    height: 22px;
     color: inherit;
+    opacity: 0.6;
   }
 
   .actions :global(.icon-button:hover) {
     background: var(--note-grip-hover);
+    opacity: 1;
   }
 
-  .note:focus-within .actions,
-  .note:hover .actions {
-    opacity: 0.7;
-  }
-
-  @media (hover: none) {
-    .actions {
-      opacity: 0.7;
-    }
+  .text,
+  .body {
+    flex: 1;
+    min-height: 0;
+    padding: var(--space-4) 20px;
+    font-size: 0.9375rem;
+    line-height: 1.6;
   }
 
   .text {
-    flex: 1;
     width: 100%;
-    min-height: 0;
-    padding: var(--space-2) var(--space-3) var(--space-3);
     border: 0;
     background: transparent;
     color: inherit;
-    font-size: 1rem;
-    line-height: 1.4;
     resize: none;
     outline: none;
   }
 
   .body {
-    flex: 1;
-    min-height: 0;
     overflow-y: auto;
-    padding: var(--space-2) var(--space-3) var(--space-3);
-    font-size: 1rem;
-    line-height: 1.4;
+    cursor: text;
     touch-action: pan-y;
     overscroll-behavior: contain;
   }
 
+  /* Spacing and headings as GitHub renders Markdown. */
   .body :global(.markdown) {
-    line-height: 1.4;
+    line-height: 1.6;
+  }
+
+  .body :global(.markdown :is(p, ul, ol, pre, blockquote, table, hr)) {
+    margin: 0 0 1em;
+  }
+
+  .body :global(.markdown :is(ul, ol) :is(ul, ol)) {
+    margin: 0.25em 0 0;
+  }
+
+  .body :global(.markdown ul) {
+    list-style-type: disc;
+  }
+
+  .body :global(.markdown ul ul) {
+    list-style-type: circle;
+  }
+
+  .body :global(.markdown :is(ul, ol)) {
+    padding-left: 2em;
+  }
+
+  .body :global(.markdown li + li) {
+    margin-top: 0.25em;
+  }
+
+  .body :global(.markdown li > p) {
+    margin: 1em 0 0.5em;
+  }
+
+  .body :global(.markdown li:has(> input[type='checkbox'])) {
+    list-style: none;
+  }
+
+  .body :global(.markdown li > input[type='checkbox']) {
+    margin: 0 0.4em 0 -1.5em;
+  }
+
+  .body :global(.markdown :is(h1, h2, h3, h4, h5, h6)) {
+    margin: 1.5em 0 0.75em;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+
+  .body :global(.markdown h1) {
+    font-size: 1.6em;
+  }
+
+  .body :global(.markdown h2) {
+    font-size: 1.35em;
+  }
+
+  .body :global(.markdown :is(h1, h2)) {
+    padding-bottom: 0.3em;
+    border-bottom: 1px solid var(--note-grip-hover);
+  }
+
+  .body :global(.markdown h3) {
+    font-size: 1.15em;
+  }
+
+  .body :global(.markdown :is(h4, h5, h6)) {
+    font-size: 1em;
+  }
+
+  .body :global(.markdown > :first-child) {
+    margin-top: 0;
+  }
+
+  .body :global(.markdown > :last-child) {
+    margin-bottom: 0;
   }
 
   .body :global(.markdown a) {
-    color: inherit;
+    color: var(--color-accent);
   }
 
   .body :global(.markdown code),
   .body :global(.markdown pre) {
     background: var(--note-grip);
-    border-color: var(--note-grip-hover);
+  }
+
+  .body :global(.markdown pre) {
+    padding: var(--space-3) var(--space-4);
+    border: 0;
+  }
+
+  .body :global(.markdown pre code) {
+    background: none;
   }
 
   .body :global(.markdown blockquote) {
+    padding-left: 1em;
+    border-left: 0.25em solid var(--note-grip-hover);
     color: inherit;
-    border-left-color: var(--note-grip-hover);
+    opacity: 0.75;
   }
 
-  .body :global(.markdown th),
-  .body :global(.markdown td) {
+  .body :global(.markdown :is(th, td)) {
+    padding: 6px 13px;
     border-color: var(--note-grip-hover);
+  }
+
+  .body :global(.markdown hr) {
+    border-top: 2px solid var(--note-grip-hover);
   }
 
   .empty {
