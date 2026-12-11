@@ -67,7 +67,9 @@ describe('self-update', () => {
   });
 
   it('leaves checkouts and installs not made by the installer alone', async () => {
-    await updater({ id: 'dev', dir: root, installRoot: null, sourceArchive: null }).consider('bbbb');
+    await updater({ id: 'dev', dir: root, installRoot: null, sourceArchive: null }).consider(
+      'bbbb',
+    );
     rmSync(join(root, 'install.env'));
     await updater().consider('bbbb');
     expect(launched).toEqual([]);

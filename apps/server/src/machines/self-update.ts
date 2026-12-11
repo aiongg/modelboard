@@ -48,12 +48,16 @@ export const launchUpdateScript =
   (target: string): void => {
     const env: NodeJS.ProcessEnv = { MODELBOARD_HOME: installRoot };
     for (const name of UPDATE_ENV) if (process.env[name]) env[name] = process.env[name];
-    const child = spawn('bash', [join(release.dir, 'scripts/deploy-local.sh'), '--update', target], {
-      cwd: installRoot,
-      env,
-      detached: true,
-      stdio: 'ignore',
-    });
+    const child = spawn(
+      'bash',
+      [join(release.dir, 'scripts/deploy-local.sh'), '--update', target],
+      {
+        cwd: installRoot,
+        env,
+        detached: true,
+        stdio: 'ignore',
+      },
+    );
     child.on('error', (err) => {
       logger.error({ err, target }, 'starting the update failed');
     });
@@ -85,15 +89,20 @@ export class SelfUpdater {
   #queue: Promise<void> = Promise.resolve();
   #timer: NodeJS.Timeout | null = null;
 
-  constructor({ release, logger, now = Date.now, launch, checkMs = 15 * MINUTE }: SelfUpdaterOptions) {
+  constructor({
+    release,
+    logger,
+    now = Date.now,
+    launch,
+    checkMs = 15 * MINUTE,
+  }: SelfUpdaterOptions) {
     this.#release = release;
     this.#logger = logger;
     this.#now = now;
     this.#checkMs = checkMs;
     const root = release.id === 'dev' ? null : release.installRoot;
     this.#statePath = root === null ? null : join(root, 'update.json');
-    this.#launch =
-      root === null ? null : (launch ?? launchUpdateScript(release, root, logger));
+    this.#launch = root === null ? null : (launch ?? launchUpdateScript(release, root, logger));
   }
 
   /** Looks again every `checkMs` at what `hubRelease` returns (null: the link is down). */

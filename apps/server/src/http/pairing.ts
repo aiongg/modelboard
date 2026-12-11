@@ -11,11 +11,7 @@ import { Router } from 'express';
 import { FailureThrottle } from '../auth/throttle.ts';
 import type { HubLink } from '../machines/hub-link.ts';
 import { PairingError } from '../machines/hub-link-file.ts';
-import {
-  InvalidHubUrlError,
-  PAIRING_CODE_HEADER,
-  readBearer,
-} from '../machines/link-protocol.ts';
+import { InvalidHubUrlError, PAIRING_CODE_HEADER, readBearer } from '../machines/link-protocol.ts';
 import type { MachineRegistry } from '../machines/registry.ts';
 import type { PairingCodes } from '../machines/pairing-codes.ts';
 import { ApiHttpError } from './errors.ts';
