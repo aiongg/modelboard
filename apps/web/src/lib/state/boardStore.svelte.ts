@@ -23,12 +23,14 @@ import {
   type BoardItem,
   type BoardSnapshotResponse,
   type ClosedChat,
+  type CreateBoardItemInput,
   type ItemId,
   type DiffData,
   type DiffItem,
   type ItemKind,
   type FileItem,
   type FileSelection,
+  type GithubItem,
   type FileSidebar,
   type NoteColor,
   type NoteItem,
@@ -63,6 +65,43 @@ export type LoadState =
 type FrameField = 'x' | 'y' | 'width' | 'height' | 'z';
 
 type PickUpOp = Extract<SaveOp, { kind: 'pickUpAgent' }>;
+
+/** What an undo puts back: one gesture, a Tidy or an Arrange, or a closed window. */
+export type UndoKind = 'move' | 'resize' | 'tidy' | 'arrange' | 'close';
+
+/** The action the next `undo` reverts. `id`s grow with every action recorded on any board. */
+export interface UndoTop {
+  readonly id: number;
+  readonly kind: UndoKind;
+  /** The closed window's kind, for `close`. */
+  readonly itemKind: ItemKind | null;
+}
+
+type UndoAction =
+  | { readonly kind: Exclude<UndoKind, 'close'>; readonly rects: ReadonlyMap<ItemId, Rect> }
+  | { readonly kind: 'close'; readonly item: BoardItem };
+
+type UndoEntry = UndoAction & { readonly id: number };
+
+const UNDO_MAX = 50;
+let undoSerial = 0;
+
+const rectOf = ({ x, y, width, height }: Rect): Rect => ({ x, y, width, height });
+
+/** The create that puts a closed window back as it was. */
+const recreateInput = (item: NoteItem | FileItem | GithubItem | DiffItem): CreateBoardItemInput => {
+  const placement = { id: item.id, ...rectOf(item), z: item.z };
+  switch (item.kind) {
+    case 'note':
+      return { ...placement, kind: 'note', data: item.data };
+    case 'file':
+      return { ...placement, kind: 'file', data: item.data };
+    case 'github':
+      return { ...placement, kind: 'github', data: item.data };
+    case 'diff':
+      return { ...placement, kind: 'diff', data: item.data };
+  }
+};
 
 interface BoardDeps {
   readonly gateway: BoardGateway;
@@ -104,9 +143,20 @@ export class BoardStore {
     ).map((agent) => ({ agent, closed: !windowed.includes(agent.id) }));
   });
 
+  /** The user's own window actions on this board, oldest first; agents' and remote ones never. */
+  #undoStack = $state.raw<readonly UndoEntry[]>([]);
+  readonly canUndo = $derived(this.#undoStack.length > 0);
+  readonly undoTop: UndoTop | null = $derived.by(() => {
+    const top = this.#undoStack.at(-1);
+    if (!top) return null;
+    return { id: top.id, kind: top.kind, itemKind: top.kind === 'close' ? top.item.kind : null };
+  });
+
   readonly #deps: BoardDeps;
   /** Frame fields changed locally (drag, resize, raise) and not yet handed to the queue. */
   readonly #dirty = new ChangedFields<ItemId, FrameField>();
+  /** Where each window being moved or resized was when the gesture began; `commit` ends it. */
+  readonly #gestures = new SvelteMap<ItemId, Rect>();
   #loading: Promise<void> | null = null;
   #reloadQueued = false;
   /** Counts stream openings; a snapshot makes the board live if fetched after the last one. */
@@ -485,9 +535,10 @@ export class BoardStore {
 
   /**
    * Puts a closed chat's window back at `rect` (already snapped) and returns its id. An agent
-   * that has a window keeps it: its id is returned instead.
+   * that has a window keeps it: its id is returned instead. `itemId` reuses the closed window's
+   * id, so the write waits behind the close in that window's queue.
    */
-  reopenAgent(agentId: AgentId, rect: Rect): ItemId | null {
+  reopenAgent(agentId: AgentId, rect: Rect, itemId: ItemId = newItemId()): ItemId | null {
     const board = this.board;
     if (!board) return null;
     const existing = [...this.items.values()].find(
@@ -496,7 +547,7 @@ export class BoardStore {
     if (existing) return existing.id;
     const now = nowTimestamp();
     const item: AgentItem = {
-      id: newItemId(),
+      id: itemId,
       boardId: board.id,
       kind: 'agent',
       ...rect,
@@ -520,21 +571,24 @@ export class BoardStore {
     return this.#deps.gateway.listClosedChats(this.workspaceId, query);
   }
 
-  /** Moves or resizes a window locally; `commit` saves it. */
+  /** Moves or resizes a window locally; `commit` saves it and ends the gesture. */
   setRect(id: ItemId, rect: Rect): void {
     const item = this.items.get(id);
     if (!item) return;
+    if (!this.#gestures.has(id)) this.#gestures.set(id, rectOf(item));
+    this.#setRect(item, rect);
+  }
+
+  #setRect(item: BoardItem, rect: Rect): void {
+    const id = item.id;
     const changed = (['x', 'y', 'width', 'height'] as const).filter((k) => item[k] !== rect[k]);
     if (changed.length === 0) return;
     this.#dirty.add(id, changed);
     this.items.set(id, { ...item, ...rect, updatedAt: nowTimestamp() });
   }
 
-  /**
-   * Cleans up the windows where they are (see `tidyLayout`) and saves each changed one. Returns
-   * the previous rects for `restoreRects`; null if nothing changed.
-   */
-  tidy(): Map<ItemId, Rect> | null {
+  /** Cleans up the windows where they are (see `tidyLayout`) and saves each changed one. */
+  tidy(): void {
     const items = [...this.items.values()];
     const rects = tidyLayout(
       items.map((item) => ({
@@ -543,15 +597,15 @@ export class BoardStore {
         minSize: ITEM_KIND_SPECS[item.kind].minSize,
       })),
     );
-    return this.#applyRects(rects);
+    const previous = this.#applyRects(rects);
+    if (previous) this.#record({ kind: 'tidy', rects: previous });
   }
 
   /**
    * Rearranges every window by agent family, wrapping to about `aspect` (width over height), and
-   * saves each moved one. Returns the previous rects for `restoreRects` and the arranged bounds;
-   * null if nothing moved.
+   * saves each moved one. Returns the arranged bounds; null if nothing moved.
    */
-  reflow(aspect: number): { previous: Map<ItemId, Rect>; bounds: Rect } | null {
+  reflow(aspect: number): Rect | null {
     const items = [...this.items.values()];
     const positions = reflowLayout(
       items,
@@ -563,12 +617,9 @@ export class BoardStore {
     );
     const bounds = boundsOf(rects.values());
     const previous = this.#applyRects(rects);
-    return bounds && previous ? { previous, bounds } : null;
-  }
-
-  /** Puts windows back at the given rects and saves each one. */
-  restoreRects(rects: ReadonlyMap<ItemId, Rect>): void {
-    this.#applyRects(rects);
+    if (!previous) return null;
+    this.#record({ kind: 'arrange', rects: previous });
+    return bounds;
   }
 
   /** Moves and resizes the given windows, saving each one; returns the rects of those that changed. */
@@ -580,8 +631,8 @@ export class BoardStore {
       const { x, y, width, height } = item;
       if (x === to.x && y === to.y && width === to.width && height === to.height) continue;
       previous.set(id, { x, y, width, height });
-      this.setRect(id, { x: to.x, y: to.y, width: to.width, height: to.height });
-      this.commit(id);
+      this.#setRect(item, rectOf(to));
+      this.#save(id);
     }
     return previous.size === 0 ? null : previous;
   }
@@ -597,8 +648,25 @@ export class BoardStore {
     this.items.set(id, { ...item, z: max + 1, updatedAt: nowTimestamp() });
   }
 
-  /** Saves the window's moved, resized or raised frame in one request. */
+  /**
+   * Saves the window's moved, resized or raised frame in one request. A move or resize since the
+   * last commit is one undo step.
+   */
   commit(id: ItemId): void {
+    const start = this.#gestures.get(id);
+    this.#gestures.delete(id);
+    const item = this.items.get(id);
+    if (start && item) {
+      const resized = item.width !== start.width || item.height !== start.height;
+      const moved = item.x !== start.x || item.y !== start.y;
+      if (resized || moved) {
+        this.#record({ kind: resized ? 'resize' : 'move', rects: new SvelteMap([[id, start]]) });
+      }
+    }
+    this.#save(id);
+  }
+
+  #save(id: ItemId): void {
     const fields = this.#dirty.take(id);
     const item = this.items.get(id);
     if (fields.length === 0 || !item) return;
@@ -637,11 +705,60 @@ export class BoardStore {
     this.#deps.queue.flush(id);
   }
 
-  /** Removes the window; for an agent, the server stops the agent and keeps its record. */
-  deleteItem(id: ItemId): void {
-    if (!this.items.delete(id)) return;
+  /**
+   * Removes the window; for an agent, the server stops the agent and keeps its record. `undoable:
+   * false` keeps it out of the undo stack, for a window that only stood for unfinished work.
+   */
+  deleteItem(id: ItemId, { undoable = true }: { undoable?: boolean } = {}): void {
+    const item = this.items.get(id);
+    if (!item) return;
+    this.items.delete(id);
     this.#dirty.delete(id);
+    this.#gestures.delete(id);
     this.#deps.queue.enqueue({ kind: 'deleteItem', itemId: id });
+    if (undoable) this.#record({ kind: 'close', item });
+  }
+
+  /**
+   * Reverts the user's last recorded window action on this board: windows moved, resized, tidied
+   * or arranged go back where they were (those since closed are skipped), and a closed window
+   * comes back where it was. An undo is not itself recorded.
+   */
+  undo(): void {
+    const entry = this.#undoStack.at(-1);
+    if (!entry) return;
+    this.#undoStack = this.#undoStack.slice(0, -1);
+    if (entry.kind === 'close') this.#reopen(entry.item);
+    else this.#applyRects(entry.rects);
+  }
+
+  #record(action: UndoAction): void {
+    undoSerial += 1;
+    this.#undoStack = [...this.#undoStack, { ...action, id: undoSerial }].slice(-UNDO_MAX);
+  }
+
+  /**
+   * Puts a closed window back with its id, in front. The server deleted it, so windows other
+   * than chats are created again from the copy kept at closing, with any text not yet saved;
+   * an agent's window opens again. Either write waits behind the close in the item's queue.
+   */
+  #reopen(closed: BoardItem): void {
+    const board = this.board;
+    if (!board || this.items.has(closed.id)) return;
+    if (closed.kind === 'agent') {
+      if (this.#deps.agents.get(closed.data.agentId)) {
+        this.reopenAgent(closed.data.agentId, rectOf(closed), closed.id);
+      }
+      return;
+    }
+    const item = { ...closed, z: this.maxZ + 1, updatedAt: nowTimestamp() };
+    this.items.set(item.id, item);
+    this.#deps.queue.enqueue({
+      kind: 'createItem',
+      itemId: item.id,
+      boardId: board.id,
+      input: recreateInput(item),
+    });
   }
 
   async #fetch(): Promise<void> {

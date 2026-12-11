@@ -275,8 +275,10 @@
     const onFocus = () => {
       onActivate();
     };
+    // A move or resize saves when it ends, as one step: on small screens the whole window is
+    // the drag handle, whose release comes after this one.
     const onUp = () => {
-      onCommit();
+      if (interaction === 'idle') onCommit();
     };
     // The browser's own long-press menu would fight the one that selects.
     const onContextMenu = (event: Event) => {

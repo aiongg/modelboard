@@ -6,8 +6,11 @@ import {
   newWorkspaceId,
   type Agent,
   type AgentItem,
+  type BoardId,
+  type BoardItem,
   type BoardSnapshotResponse,
   type MessageAttachment,
+  type NoteItem,
   type Timestamp,
 } from '@modelboard/shared';
 import { expect, it, vi } from 'vitest';
@@ -156,4 +159,194 @@ it('is live only after a snapshot fetched since its stream last opened', async (
   expect(board.live).toBe(false);
   await settle();
   expect(board.live).toBe(true);
+});
+
+const at = '2026-01-01T00:00:00.000Z' as Timestamp;
+
+/** A board with `items` on the server, whose writes wait until the test settles them. */
+const undoFixture = (items: (boardId: BoardId) => BoardItem[], agents: Agent[] = []) => {
+  const workspaceId = agents[0]?.workspaceId ?? newWorkspaceId();
+  const board = { id: newBoardId(), workspaceId, createdAt: at, updatedAt: at };
+  const snapshot: BoardSnapshotResponse = { board, items: items(board.id), agents };
+  const calls: { name: string; args: unknown[]; settled: boolean; settle: () => void }[] = [];
+  const write =
+    (name: string) =>
+    (...args: unknown[]) =>
+      new Promise<void>((resolve) => {
+        calls.push({ name, args, settled: false, settle: resolve });
+      });
+  const gateway = {
+    getSnapshot: () => Promise.resolve(snapshot),
+    createItem: write('createItem'),
+    updateItem: write('updateItem'),
+    deleteItem: write('deleteItem'),
+    openAgentWindow: write('openAgentWindow'),
+  } as unknown as BoardGateway;
+  const storage = {
+    drafts: memory<string>(),
+    draftAttachments: memory<readonly MessageAttachment[]>(),
+    outbox: memory<StoredMessage>(),
+    seen: memory<Timestamp>(),
+  };
+  const journal = memory<SaveOp[]>();
+  const page = async () => {
+    const agentsStore = new AgentsStore({} as AgentGateway, storage);
+    const queue = new SaveQueue({ gateway, journal });
+    const store = new BoardStore(workspaceId, {
+      gateway,
+      queue,
+      agents: agentsStore,
+      windowSize: () => 'medium',
+    });
+    await store.load();
+    return store;
+  };
+  /** Settles the oldest unsettled write and lets the queue send the next one. */
+  const settle = async () => {
+    const call = calls.find((c) => !c.settled);
+    if (!call) throw new Error('no write to settle');
+    call.settled = true;
+    call.settle();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  return { board, calls, page, settle };
+};
+
+const noteOn = (boardId: BoardId): NoteItem => ({
+  id: newItemId(),
+  boardId,
+  kind: 'note',
+  x: 0,
+  y: 0,
+  width: 192,
+  height: 192,
+  z: 1,
+  createdAt: at,
+  updatedAt: at,
+  data: { text: 'saved', color: 'pink' },
+});
+
+it('undoes a drag as one step, and a raise not at all', async () => {
+  let note: NoteItem | undefined;
+  const { calls, page } = undoFixture((boardId) => [(note = noteOn(boardId))]);
+  const board = await page();
+  if (!note) throw new Error('no note');
+  const { id } = note;
+
+  board.bringToFront(id);
+  board.commit(id);
+  expect(board.canUndo).toBe(false);
+
+  board.setRect(id, { x: 24, y: 0, width: 192, height: 192 });
+  board.setRect(id, { x: 48, y: 24, width: 192, height: 192 });
+  board.commit(id);
+  expect(board.undoTop).toMatchObject({ kind: 'move' });
+
+  board.undo();
+  expect(board.items.get(id)).toMatchObject({ x: 0, y: 0, width: 192, height: 192 });
+  expect(board.canUndo).toBe(false);
+  expect(calls.map((c) => c.name)).toEqual(['updateItem']);
+});
+
+it('brings a deleted note back with its unsaved text, created after the delete, also after a reload', async () => {
+  let note: NoteItem | undefined;
+  const {
+    board: shown,
+    calls,
+    page,
+    settle,
+  } = undoFixture((boardId) => [(note = noteOn(boardId))]);
+  const board = await page();
+  if (!note) throw new Error('no note');
+  const { id } = note;
+
+  board.editNoteText(id, 'typed, not yet saved');
+  board.deleteItem(id);
+  expect(board.undoTop).toMatchObject({ kind: 'close', itemKind: 'note' });
+  board.undo();
+  expect(board.items.get(id)).toMatchObject({ x: 0, y: 0, data: { text: 'typed, not yet saved' } });
+  // The delete is in flight: the create waits behind it, here and on the next page.
+  expect(calls.map((c) => c.name)).toEqual(['deleteItem']);
+
+  const reloaded = await page();
+  expect(calls.map((c) => c.name)).toEqual(['deleteItem', 'deleteItem']);
+  await settle();
+  await settle();
+  const creates = calls.filter((c) => c.name === 'createItem');
+  expect(creates).toHaveLength(2);
+  for (const create of creates) {
+    expect(create.args).toEqual([
+      shown.id,
+      expect.objectContaining({
+        id,
+        kind: 'note',
+        x: 0,
+        y: 0,
+        width: 192,
+        height: 192,
+        data: { text: 'typed, not yet saved', color: 'pink' },
+      }),
+    ]);
+  }
+  expect(reloaded.canUndo).toBe(false);
+});
+
+it('reopens a closed chat in its old window once the close is through', async () => {
+  const workspaceId = newWorkspaceId();
+  const agent: Agent = {
+    id: newAgentId(),
+    workspaceId,
+    title: 'Parser',
+    model: 'opus',
+    effort: 'high',
+    account: null,
+    parentAgentId: null,
+    claudeSessionId: null,
+    status: 'running',
+    turnStartedAt: at,
+    lastActivityAt: at,
+    usage: EMPTY_USAGE,
+    context: null,
+    handoff: null,
+    createdAt: at,
+    updatedAt: at,
+  };
+  let window: AgentItem | undefined;
+  const { calls, page, settle } = undoFixture(
+    (boardId) => [
+      (window = {
+        id: newItemId(),
+        boardId,
+        kind: 'agent',
+        x: 96,
+        y: 48,
+        width: 480,
+        height: 600,
+        z: 1,
+        createdAt: at,
+        updatedAt: at,
+        data: { agentId: agent.id },
+      }),
+    ],
+    [agent],
+  );
+  const board = await page();
+  if (!window) throw new Error('no window');
+  const { id } = window;
+
+  board.deleteItem(id);
+  expect(board.chats[0]?.closed).toBe(true);
+  board.undo();
+  expect(board.items.get(id)).toMatchObject({
+    kind: 'agent',
+    x: 96,
+    y: 48,
+    data: { agentId: agent.id },
+  });
+  expect(board.chats[0]?.closed).toBe(false);
+  expect(calls.map((c) => c.name)).toEqual(['deleteItem']);
+
+  await settle();
+  expect(calls.map((c) => c.name)).toEqual(['deleteItem', 'openAgentWindow']);
+  expect(calls[1]?.args).toEqual([agent.id, { itemId: id, x: 96, y: 48, width: 480, height: 600 }]);
 });

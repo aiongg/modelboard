@@ -496,6 +496,8 @@
         });
       case 'zoomToWindow':
         return onBoard((board) => board.zoomToWindow());
+      case 'undo':
+        return onBoard((board) => board.undo());
       case 'focusField':
         return !isActivatable(target) && focusActiveField();
       case 'escape':
