@@ -17,3 +17,30 @@ export const Workspace = z.object({
   lastOpenedAt: Timestamp,
 });
 export type Workspace = z.infer<typeof Workspace>;
+
+/** Open workspaces in tab order. */
+export const openTabs = (workspaces: Iterable<Workspace>): Workspace[] =>
+  [...workspaces]
+    .filter((w) => w.open)
+    .sort(
+      (a, b) =>
+        (a.tabIndex ?? Number.MAX_SAFE_INTEGER) - (b.tabIndex ?? Number.MAX_SAFE_INTEGER) ||
+        a.lastOpenedAt.localeCompare(b.lastOpenedAt),
+    );
+
+/**
+ * The open tabs, renumbered from 0, with `id` moved to position `index` (clamped to the ends).
+ * Empty when `id` has no open tab.
+ */
+export const moveTab = (
+  workspaces: Iterable<Workspace>,
+  id: WorkspaceId,
+  index: number,
+): Workspace[] => {
+  const tabs = openTabs(workspaces);
+  const moved = tabs.find((w) => w.id === id);
+  if (!moved) return [];
+  const order = tabs.filter((w) => w !== moved);
+  order.splice(index, 0, moved);
+  return order.map((w, tabIndex) => ({ ...w, tabIndex }));
+};

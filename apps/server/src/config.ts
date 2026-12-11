@@ -25,6 +25,7 @@ const EnvSchema = z.object({
   CLAUDE_ACCOUNT_CMD: optionalString,
   CHAT_SEARCH_CMD: optionalString,
   GH_BIN: optionalString,
+  RG_BIN: optionalString,
   AGENT_HOST_SOCKET: optionalString,
   XDG_RUNTIME_DIR: optionalString,
 });
@@ -50,6 +51,8 @@ export interface Config {
   chatSearchCmd: string;
   /** The `gh` executable: `GH_BIN`, else `gh` found on PATH when it runs. */
   ghBin: string;
+  /** The ripgrep executable for text search: `RG_BIN`, else `rg` found on PATH. */
+  rgBin: string;
   agentHostSocket: string;
   /** Offered by /api/models while the agent host cannot be asked. */
   fallbackModels: readonly ModelOption[];
@@ -95,6 +98,7 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     homeDir: home,
     claudeAccountCmd: untildify(e.CLAUDE_ACCOUNT_CMD ?? '~/.local/bin/claude-account', home),
     ghBin: e.GH_BIN ? untildify(e.GH_BIN, home) : 'gh',
+    rgBin: e.RG_BIN ? untildify(e.RG_BIN, home) : 'rg',
     chatSearchCmd: untildify(e.CHAT_SEARCH_CMD ?? '~/.local/bin/muxboard', home),
     agentHostSocket: untildify(e.AGENT_HOST_SOCKET ?? defaultSocketPath(e.XDG_RUNTIME_DIR), home),
     fallbackModels: FALLBACK_MODELS,
