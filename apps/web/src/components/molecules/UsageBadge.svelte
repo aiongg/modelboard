@@ -144,6 +144,7 @@
             <Button
               variant="outline"
               disabled={handOffBlocked !== null}
+              title={handOffBlocked}
               onclick={() => {
                 open = false;
                 onHandOff();
@@ -152,10 +153,6 @@
               <Icon icon={NotebookPen} size={14} />
               Hand off
             </Button>
-            <p class="hint">
-              {handOffBlocked ??
-                'The agent writes a handoff now. A new chat can then start from it.'}
-            </p>
           </div>
         {/if}
       </div>
@@ -245,13 +242,6 @@
     gap: var(--space-1);
     padding-top: var(--space-2);
     border-top: 1px solid var(--color-border);
-  }
-
-  .hint {
-    margin: 0;
-    color: var(--color-ink-muted);
-    font-size: var(--text-xs);
-    line-height: 1.4;
   }
 
   .expired {
