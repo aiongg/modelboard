@@ -12,7 +12,12 @@ import {
   WorkerSlotInput,
   WorkerToolResult,
 } from '@modelboard/shared';
-import type { AgentId, WorkerHello, WorkerStreamMessage } from '@modelboard/shared';
+import type {
+  AgentId,
+  WorkerHello,
+  WorkerLiveResponse,
+  WorkerStreamMessage,
+} from '@modelboard/shared';
 import type { Logger } from 'pino';
 import {
   accepted,
@@ -26,6 +31,7 @@ import {
 import type { AgentRuntime } from '../runtime/agent-runtime.ts';
 import { AgentRecords } from '../sessions/agent-records.ts';
 import { PermissionBroker } from '../sessions/permission-broker.ts';
+import { AgentSessionFiles } from '../sessions/session-files.ts';
 import { SessionManager } from '../sessions/session-manager.ts';
 import { forwardedHostTools, MODELBOARD_PROMPT_NOTE } from '../tools/index.ts';
 import { HostChannel } from './host-channel.ts';
@@ -74,12 +80,14 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
     logger,
     ...(deps.slotAnswerMs !== undefined && { slotAnswerMs: deps.slotAnswerMs }),
   });
-  const records = new AgentRecords(deps.repos, channel, deps.clock);
+  const files = new AgentSessionFiles(deps.repos, deps.clock, deps.defaultConfigDir, logger);
+  const records = new AgentRecords(deps.repos, channel, deps.clock, files);
   const manager = new SessionManager({
     runtime: deps.runtime,
     records,
     broker: new PermissionBroker(records, logger),
     repos: deps.repos,
+    files,
     accounts: deps.accounts,
     slots: channel,
     clock: deps.clock,
@@ -127,6 +135,11 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
     }
     if (method === 'GET' && path === workerPaths.events()) {
       openEvents(req, res);
+      return;
+    }
+    if (method === 'GET' && path === workerPaths.live()) {
+      const live: WorkerLiveResponse = { entries: records.liveEntries(agentId) };
+      sendJson(res, 200, live);
       return;
     }
     if (method !== 'POST') throw new LinkError('not_found', `No route for ${method} ${path}`);
