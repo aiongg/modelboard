@@ -281,6 +281,10 @@ export const PickUpAgentInput = MessageFields.extend({
 });
 export type PickUpAgentInput = z.infer<typeof PickUpAgentInput>;
 
+/** `item` is null when the new chat's window was closed before a repeat of the request. */
+export const PickUpAgentResponse = z.object({ agent: Agent, item: BoardItem.nullable() });
+export type PickUpAgentResponse = z.infer<typeof PickUpAgentResponse>;
+
 /** POST /api/agents/:id/permissions/:requestId → 202 */
 export const PermissionDecisionInput = z.object({
   decision: z.enum(['allow', 'deny']),

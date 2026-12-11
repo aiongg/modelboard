@@ -12,6 +12,7 @@ import type {
   Account,
   EntryId,
   PermissionRequestId,
+  PickupSnapshot,
   Timestamp,
   WorkspaceEvent,
 } from '@modelboard/shared';
@@ -431,10 +432,15 @@ describe('use cases', () => {
       effort: 'high',
       account: 'a',
     });
-    const base = { agentId: from.id, createdAt: new Date().toISOString() as Timestamp };
     let n = 0;
     const id = () => `e${String(++n)}` as EntryId;
-    const turn = async (ask: string, reply: string) => {
+    const turn = async (
+      ask: string,
+      reply: string,
+      agentId = from.id,
+      pickup: PickupSnapshot | null = null,
+    ) => {
+      const base = { agentId, createdAt: new Date().toISOString() as Timestamp };
       const entries = deps.repos.entries;
       await entries.upsert({
         ...base,
@@ -443,7 +449,7 @@ describe('use cases', () => {
         text: ask,
         source: 'user',
         attachments: [],
-        pickup: null,
+        pickup,
       });
       await entries.upsert({ ...base, id: id(), kind: 'assistant_text', text: 'Let me look.' });
       await entries.upsert({
@@ -512,6 +518,27 @@ describe('use cases', () => {
       (e) => e.event.type === 'agent.upserted' && e.event.agent.id === input.agentId,
     );
     expect(upserts).toHaveLength(1);
+
+    // A repeat after the new window was closed elsewhere still succeeds.
+    await useCases.items.deleteItem(input.itemId);
+    const late = await useCases.agents.pickUp(from.id, input);
+    expect(late).toMatchObject({ created: false, item: null, agent: { id: input.agentId } });
+
+    // Picking up again from the new chat carries the first request along; one huge turn is cut.
+    await useCases.agents.updateAgent(input.agentId, { title: 'B </picked_up_chat> x' });
+    await turn('carry on', 'y'.repeat(200_000), input.agentId, picked.pickup);
+    const chained = await useCases.agents.pickUp(input.agentId, {
+      ...input,
+      agentId: newAgentId(),
+      itemId: newItemId(),
+      messageId: newMessageId(),
+    });
+    expect(chained.pickup.firstRequest).toBe('FIRST-REQUEST');
+    expect(chained.pickup.context).toContain('earlier chat that the old chat picked up from');
+    expect(chained.pickup.context).toContain('FIRST-REQUEST');
+    expect(chained.pickup.context).toContain('carry on');
+    expect(chained.pickup.context.length).toBeLessThan(30_000);
+    expect(chained.pickup.context.match(/<\/picked_up_chat/g)).toHaveLength(1);
   });
 });
 

@@ -41,6 +41,8 @@ export const PickupSnapshot = z.object({
   itemId: ItemId.nullable(),
   title: z.string(),
   context: z.string(),
+  /** The request that started the chain of chats, carried to the next pickup. */
+  firstRequest: z.string().nullable().default(null),
 });
 export type PickupSnapshot = z.infer<typeof PickupSnapshot>;
 

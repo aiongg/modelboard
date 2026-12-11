@@ -101,6 +101,17 @@ const renderTurn = (turn: Turn): string =>
     ...(turn.reply === null ? [] : [`### Agent\n\n${clip(turn.reply, REPLY_MAX)}`]),
   ].join('\n\n');
 
+/** What a pickup's first message carries about the chat it picks up from. */
+export interface PickupContext {
+  /** The digest the agent receives ahead of the user's text. */
+  readonly context: string;
+  /**
+   * The request that started the chain of chats: this chat's first message, or the one its
+   * first message carried when it picked up from another chat. Null when it has none.
+   */
+  readonly firstRequest: string | null;
+}
+
 /**
  * What a new chat receives about the chat it picks up from, built from the stored transcript
  * without a model call: the first request and the most recent turns (the user's messages and
@@ -110,7 +121,7 @@ export const buildPickupContext = async (
   entries: AgentEntryRepository,
   from: Agent,
   fromItemId: ItemId | null,
-): Promise<string> => {
+): Promise<PickupContext> => {
   const [firstMessages, recent] = await Promise.all([
     entries.listAfter(from.id, 0, 1, ['user_message']),
     entries.listRecent(from.id, RECENT_SCAN, SCAN_KINDS),
@@ -125,19 +136,23 @@ export const buildPickupContext = async (
   }
   const turns = toTurns(window);
 
-  const kept: Turn[] = [];
+  const kept: { turn: Turn; text: string }[] = [];
   let budget = PICKUP_TURNS_MAX;
   for (let i = turns.length - 1; i >= 0; i--) {
     const turn = turns[i];
     if (!turn) continue;
-    const size = renderTurn(turn).length;
-    if (size > budget && kept.length > 0) break;
-    kept.unshift(turn);
-    budget -= size;
+    const text = renderTurn(turn);
+    if (text.length > budget && kept.length > 0) break;
+    // The newest turn always goes in, cut to the budget.
+    kept.unshift({ turn, text: clip(text, budget) });
+    budget -= Math.min(text.length, budget);
   }
-  const firstKept = first !== null && kept.some((t) => t.messages.some((m) => m.id === first.id));
+  const carried = first?.pickup?.firstRequest ?? null;
+  const firstRequest = carried ?? (first && messageText(first, FIRST_REQUEST_MAX));
+  const firstKept =
+    first !== null && kept.some(({ turn }) => turn.messages.some((m) => m.id === first.id));
   const leftOut = kept.length < turns.length || truncated;
-  const showFirst = first !== null && !firstKept;
+  const showFirst = firstRequest !== null && (carried !== null || !firstKept);
 
   const reading =
     fromItemId === null
@@ -157,15 +172,25 @@ export const buildPickupContext = async (
       'progress the old chat left. The user may add a message after this block.',
   ];
   const sections = [
-    ...(showFirst ? [`## First request\n\n${messageText(first, FIRST_REQUEST_MAX)}`] : []),
+    ...(showFirst
+      ? [
+          carried === null
+            ? `## First request\n\n${firstRequest}`
+            : `## First request\n\nMade in an earlier chat that the old chat picked up from:\n\n${firstRequest}`,
+        ]
+      : []),
     ...(kept.length > 0
       ? [
-          `## ${showFirst || leftOut ? 'Recent turns' : 'Turns'}\n\n${kept.map(renderTurn).join('\n\n')}`,
+          `## ${showFirst || leftOut ? 'Recent turns' : 'Turns'}\n\n` +
+            kept.map(({ text }) => text).join('\n\n'),
         ]
       : []),
   ];
   const attrs =
     `title="${attribute(from.title)}" agent_id="${from.id}"` +
     (fromItemId === null ? '' : ` item_id="${fromItemId}"`);
-  return [`<${TAG} ${attrs}>`, ...intro, ...sections.map(body), `</${TAG}>`].join('\n\n');
+  const context = [`<${TAG} ${attrs}>`, ...[...intro, ...sections].map(body), `</${TAG}>`].join(
+    '\n\n',
+  );
+  return { context, firstRequest };
 };

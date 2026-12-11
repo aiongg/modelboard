@@ -341,7 +341,13 @@ describe('SessionManager', () => {
   it('sends a pickup context ahead of the text, and stores it apart from the text', async () => {
     const t = await setup();
     const agent = await t.newAgent();
-    const pickup = { agentId: newAgentId(), itemId: null, title: 'Old', context: 'DIGEST' };
+    const pickup = {
+      agentId: newAgentId(),
+      itemId: null,
+      title: 'Old',
+      context: 'DIGEST',
+      firstRequest: null,
+    };
     await t.manager.sendMessage(agent.id, {
       messageId: newMessageId(),
       text: 'go on',
@@ -353,6 +359,19 @@ describe('SessionManager', () => {
     expect(session.sent).toEqual(['DIGEST\n\ngo on']);
     const [entry] = await t.entriesOf(agent.id);
     expect(entry).toMatchObject({ kind: 'user_message', text: 'go on', pickup });
+
+    // Without text there is nothing to title the agent from.
+    const silent = await t.newAgent();
+    await t.manager.sendMessage(silent.id, {
+      messageId: newMessageId(),
+      text: '',
+      source: 'user',
+      attachments: [],
+      pickup,
+    });
+    const quiet = await t.turnSent(1);
+    expect(quiet.sent).toEqual(['DIGEST']);
+    expect(quiet.titleRequests).toEqual([]);
   });
 
   it('titles an untitled agent from its first message, but never over a rename', async () => {

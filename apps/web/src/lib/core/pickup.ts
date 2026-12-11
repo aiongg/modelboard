@@ -1,4 +1,5 @@
-import type { Agent, Settings } from '@modelboard/shared';
+import type { Agent, AgentEntry, Settings } from '@modelboard/shared';
+import type { OutgoingMessage } from './transcript.ts';
 import { formatTokens } from './usage.ts';
 
 export type ColdLimits = Pick<Settings, 'coldAfterMinutes' | 'coldContextTokens'>;
@@ -33,6 +34,21 @@ export const coldOffer = (
   }
   return { reason: 'cold', idleMs, usedTokens };
 };
+
+/**
+ * The user has sent this chat a message since its last turn ended (it may still be on its way
+ * or have failed), so they already chose to go on here: the chat does not ask again.
+ */
+export const sentSinceLastTurn = (
+  lastActivityAt: string | null,
+  entries: readonly AgentEntry[],
+  outbox: readonly OutgoingMessage[],
+): boolean =>
+  outbox.length > 0 ||
+  (lastActivityAt !== null &&
+    entries.some(
+      (e) => e.kind === 'user_message' && e.source === 'user' && e.createdAt > lastActivityAt,
+    ));
 
 /** "40 min", "2 h 5 min", "3 d". */
 export const formatIdle = (ms: number): string => {

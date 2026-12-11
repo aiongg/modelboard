@@ -10,6 +10,7 @@ import type {
   ItemId,
   OpenAgentWindowInput,
   PickUpAgentInput,
+  PickUpAgentResponse,
   UpdateBoardItemPatch,
   WorkspaceId,
 } from '@modelboard/shared';
@@ -28,7 +29,7 @@ export interface BoardGateway {
    * Opens a new chat beside `fromAgentId`'s and sends it the message with a digest of the old
    * chat. Safe to repeat with the same ids.
    */
-  pickUpAgent(fromAgentId: AgentId, input: PickUpAgentInput): Promise<CreateAgentResponse>;
+  pickUpAgent(fromAgentId: AgentId, input: PickUpAgentInput): Promise<PickUpAgentResponse>;
   /** The workspace's chats without a window, newest activity first, matching `query`. */
   listClosedChats(workspaceId: WorkspaceId, query: string): Promise<ClosedChat[]>;
   updateItem(itemId: ItemId, patch: UpdateBoardItemPatch): Promise<BoardItem>;

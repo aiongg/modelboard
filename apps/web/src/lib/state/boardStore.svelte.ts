@@ -35,7 +35,12 @@ import { findFreeSpot, placeRightOf } from '../core/placement.ts';
 import { centredRect } from '../core/windowGeometry.ts';
 import type { BoardGateway } from '../ports/boardGateway.ts';
 import { errorMessage } from '../ports/errors.ts';
-import { TEXT_DEBOUNCE_MS, type SaveQueue, type SyncStatus } from '../sync/saveQueue.ts';
+import {
+  TEXT_DEBOUNCE_MS,
+  type SaveOp,
+  type SaveQueue,
+  type SyncStatus,
+} from '../sync/saveQueue.ts';
 import type { AgentsStore } from './agentsStore.svelte.ts';
 
 export type LoadState =
@@ -44,6 +49,8 @@ export type LoadState =
   | { readonly kind: 'failed'; readonly message: string };
 
 type FrameField = 'x' | 'y' | 'width' | 'height' | 'z';
+
+type PickUpOp = Extract<SaveOp, { kind: 'pickUpAgent' }>;
 
 interface BoardDeps {
   readonly gateway: BoardGateway;
@@ -260,29 +267,67 @@ export class BoardStore {
       parentAgentId: from.id,
     });
     const { text, attachments } = this.#deps.agents.takeDraft(fromAgentId);
-    const messageId = newMessageId();
-    this.#deps.agents.showOutgoing(agent.id, {
-      id: messageId,
-      text,
-      createdAt: item.createdAt,
-      attachments,
-      state: 'sending',
-      pickedUpFrom: { itemId: fromItem?.id ?? null, title: from.title },
-    });
-    this.#deps.queue.enqueue({
+    const op: PickUpOp = {
       kind: 'pickUpAgent',
       itemId: item.id,
+      workspaceId: this.workspaceId,
       fromAgentId,
       input: {
         agentId: agent.id,
         itemId: item.id,
         ...rect,
-        messageId,
+        messageId: newMessageId(),
         text,
         attachments: [...attachments],
       },
-    });
+      agent,
+      pickedUpFrom: { itemId: fromItem?.id ?? null, title: from.title },
+    };
+    this.#showPickupMessage(op);
+    this.#deps.queue.enqueue(op);
     return item.id;
+  }
+
+  /**
+   * Pickups of this board the server has not confirmed, e.g. queued before a reload: shows their
+   * window, unless it is being closed, and their message.
+   */
+  #restorePickups(board: Board): void {
+    const ops = this.#deps.queue.pendingOps();
+    const closing = ops.flatMap((o) => (o.kind === 'deleteItem' ? [o.itemId] : []));
+    for (const op of ops) {
+      if (op.kind !== 'pickUpAgent' || op.workspaceId !== this.workspaceId) continue;
+      if (!this.#deps.agents.get(op.agent.id)) this.#deps.agents.addLocal(op.agent);
+      if (!closing.includes(op.itemId) && !this.items.has(op.itemId)) {
+        const { x, y, width, height } = op.input;
+        const size = ITEM_KIND_SPECS.agent.defaultSize;
+        this.items.set(op.itemId, {
+          id: op.itemId,
+          boardId: board.id,
+          kind: 'agent',
+          x,
+          y,
+          width: width ?? size.width,
+          height: height ?? size.height,
+          z: this.maxZ + 1,
+          createdAt: op.agent.createdAt,
+          updatedAt: op.agent.createdAt,
+          data: { agentId: op.agent.id },
+        });
+      }
+      this.#showPickupMessage(op);
+    }
+  }
+
+  #showPickupMessage({ input, agent, pickedUpFrom }: PickUpOp): void {
+    this.#deps.agents.showOutgoing(agent.id, {
+      id: input.messageId,
+      text: input.text,
+      createdAt: agent.createdAt,
+      attachments: input.attachments,
+      state: 'sending',
+      pickedUpFrom,
+    });
   }
 
   #addLocalAgent(
@@ -467,6 +512,7 @@ export class BoardStore {
     for (const id of missingIds(this.items.keys(), snapshot.items)) this.applyRemoteDelete(id);
     for (const item of snapshot.items) this.applyRemoteItem(item);
     for (const agent of snapshot.agents) this.#deps.agents.upsert(agent);
+    this.#restorePickups(snapshot.board);
   }
 
   #hasLocalChanges(id: ItemId): boolean {

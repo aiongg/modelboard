@@ -8,7 +8,12 @@
   import IconButton from '../atoms/IconButton.svelte';
   import { escape } from '../../lib/actions/escape.ts';
   import { isBusy } from '../../lib/core/agentStatus.ts';
-  import { coldOffer, describeOffer, isClearCommand } from '../../lib/core/pickup.ts';
+  import {
+    coldOffer,
+    describeOffer,
+    isClearCommand,
+    sentSinceLastTurn,
+  } from '../../lib/core/pickup.ts';
   import Composer from '../molecules/Composer.svelte';
   import PickupOffer from '../molecules/PickupOffer.svelte';
   import ModelEffortPicker from '../molecules/ModelEffortPicker.svelte';
@@ -60,14 +65,19 @@
     };
   });
 
-  const offer = $derived(coldOffer(agent, chat.coldLimits, now));
+  /** Null once the user sent a message since the last turn, e.g. with "Send anyway". */
+  const currentOffer = (at: number) =>
+    sentSinceLastTurn(agent.lastActivityAt, chat.entries, chat.outbox)
+      ? null
+      : coldOffer(agent, chat.coldLimits, at);
+  const offer = $derived(currentOffer(now));
   /** A send waits for the user to choose: a new chat, or this one anyway. */
   let asking = $state(false);
   const askingNow = $derived(asking && offer !== null);
 
   function send(text: string): boolean {
     now = Date.now();
-    if (coldOffer(agent, chat.coldLimits, now) !== null && !isClearCommand(text)) {
+    if (currentOffer(now) !== null && !isClearCommand(text)) {
       asking = true;
       return false;
     }

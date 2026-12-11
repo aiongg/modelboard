@@ -379,7 +379,8 @@ export class SessionManager {
     session: RuntimeSession,
     text: string,
   ): Promise<void> {
-    if (state.titling) return;
+    // Nothing to title from (a pickup without text): a later message titles the agent.
+    if (state.titling || text.trim() === '') return;
     state.titling = true;
     const { records, logger } = this.#d;
     try {

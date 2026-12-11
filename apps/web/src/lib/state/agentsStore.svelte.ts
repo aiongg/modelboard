@@ -305,7 +305,10 @@ export class AgentsStore {
    * until its entry arrives.
    */
   showOutgoing(agentId: AgentId, message: OutgoingMessage): void {
-    this.outbox.set(agentId, [...(this.outbox.get(agentId) ?? []), message]);
+    const shown = this.outbox.get(agentId) ?? [];
+    const stored = this.entries.get(agentId)?.some((e) => e.id === (message.id as string)) ?? false;
+    if (stored || shown.some((m) => m.id === message.id)) return;
+    this.outbox.set(agentId, [...shown, message]);
   }
 
   /** The server refused a pickup: its message goes back into the old chat's composer. */

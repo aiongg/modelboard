@@ -60,7 +60,7 @@ export const createApp = ({
   api.use('/workspaces/:workspaceId/files', filesRouter(useCases.files));
   api.use('/workspaces/:workspaceId/github', githubRouter(useCases.github));
   api.use('/workspaces', workspacesRouter(useCases.workspaces, useCases.agents, hub));
-  api.use('/agents', agentsRouter(useCases.agents, host));
+  api.use('/agents', agentsRouter(useCases.agents, useCases.items, host));
   api.use(itemsRouter(useCases.items, host));
   api.use(settingsRouter(useCases.settings, host));
   api.use((req, _res, next) => {

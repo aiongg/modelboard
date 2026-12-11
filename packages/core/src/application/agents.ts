@@ -123,33 +123,47 @@ export const makeAgentUseCases = ({ repos, tx, clock, events, accounts, chatSear
 
     /**
      * Opens a new chat to pick up from `fromId`: an agent with the same model, effort and account,
-     * in a window placed by the client, and the context its first message carries. Idempotent on
-     * agentId; the context is built anew on every call.
+     * in a window placed by the client, and the context its first message carries. A repeat
+     * (same agentId) succeeds, also after the new chat's window was closed, and builds the
+     * context anew.
      */
     pickUp: async (
       fromId: AgentId,
       input: PickUpAgentInput,
-    ): Promise<{ agent: Agent; item: BoardItem; created: boolean; pickup: PickupSnapshot }> => {
-      const [from, fromItem] = await Promise.all([
+    ): Promise<{
+      agent: Agent;
+      item: BoardItem | null;
+      created: boolean;
+      pickup: PickupSnapshot;
+    }> => {
+      const [from, fromItem, existing] = await Promise.all([
         repos.agents.findById(fromId),
         repos.items.findByAgent(fromId),
+        repos.agents.findById(input.agentId),
       ]);
       if (!from) throw new NotFoundError('agent', fromId);
       const fromItemId = fromItem?.item.id ?? null;
-      const [created, context] = await Promise.all([
-        createWithWindow(from.workspaceId, input, {
-          title: pickupTitle(from.title),
-          model: from.model,
-          effort: from.effort,
-          account: from.account,
-          parentAgentId: from.id,
-        }),
-        buildPickupContext(repos.entries, from, fromItemId),
-      ]);
-      return {
-        ...created,
-        pickup: { agentId: from.id, itemId: fromItemId, title: from.title, context },
+      // Built before anything is stored, so a failure here leaves no empty chat behind.
+      const { context, firstRequest } = await buildPickupContext(repos.entries, from, fromItemId);
+      const pickup = {
+        agentId: from.id,
+        itemId: fromItemId,
+        title: from.title,
+        context,
+        firstRequest,
       };
+      if (existing?.parentAgentId === from.id && existing.workspaceId === from.workspaceId) {
+        const window = await repos.items.findByAgent(existing.id);
+        return { agent: existing, item: window?.item ?? null, created: false, pickup };
+      }
+      const created = await createWithWindow(from.workspaceId, input, {
+        title: pickupTitle(from.title),
+        model: from.model,
+        effort: from.effort,
+        account: from.account,
+        parentAgentId: from.id,
+      });
+      return { ...created, pickup };
     },
 
     /** `runtimeConfigChanged`: the agent host must reload the agent (model, effort or account). */

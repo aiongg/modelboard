@@ -1,4 +1,5 @@
 import type {
+  Agent,
   AgentId,
   BoardId,
   CreateAgentInput,
@@ -10,6 +11,7 @@ import type {
   WorkspaceId,
 } from '@modelboard/shared';
 import { definedFields } from '../core/objects.ts';
+import type { PickedUpFrom } from '../core/transcript.ts';
 import type { BoardGateway } from '../ports/boardGateway.ts';
 import type { KeyedStorage } from '../ports/keyedStorage.ts';
 import { errorMessage, isRetryable } from '../ports/errors.ts';
@@ -42,8 +44,12 @@ export type SaveOp =
       /** Creates the agent and its window and sends its first message, which it carries. */
       readonly kind: 'pickUpAgent';
       readonly itemId: ItemId;
+      readonly workspaceId: WorkspaceId;
       readonly fromAgentId: AgentId;
       readonly input: PickUpAgentInput;
+      /** The new agent as shown until the server has it, also after a reload. */
+      readonly agent: Agent;
+      readonly pickedUpFrom: PickedUpFrom;
     }
   | { readonly kind: 'updateItem'; readonly itemId: ItemId; readonly patch: UpdateBoardItemPatch }
   | { readonly kind: 'deleteItem'; readonly itemId: ItemId };
@@ -242,6 +248,14 @@ export class SaveQueue {
       this.#pump(key, lane);
     }
     this.#emit();
+  }
+
+  /** Every op not yet settled, oldest first per item. */
+  pendingOps(): SaveOp[] {
+    return [...this.#lanes.values()].flatMap((lane) => [
+      ...(lane.inFlight ? [lane.inFlight] : []),
+      ...lane.pending,
+    ]);
   }
 
   /** True while a write for the item is queued, waiting or in flight. */

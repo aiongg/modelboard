@@ -1,10 +1,11 @@
 import type {
+  Agent,
   AgentId,
   BoardId,
   BoardItem,
-  CreateAgentResponse,
   ItemId,
   MessageId,
+  PickUpAgentResponse,
   WorkspaceId,
 } from '@modelboard/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -38,7 +39,7 @@ const fakeGateway = () => {
     getSnapshot: () => Promise.reject(new Error('unused')),
     createAgent: () => Promise.reject(new Error('unused')),
     openAgentWindow: () => Promise.reject(new Error('unused')),
-    pickUpAgent: (...args) => record('pickUpAgent', args, {} as CreateAgentResponse),
+    pickUpAgent: (...args) => record('pickUpAgent', args, {} as PickUpAgentResponse),
     listClosedChats: () => Promise.reject(new Error('unused')),
     createItem: (...args) => record('createItem', args, item),
     updateItem: (...args) => record('updateItem', args, item),
@@ -162,7 +163,16 @@ describe('SaveQueue', () => {
       text: 'carry on',
       attachments: [],
     };
-    queue.enqueue({ kind: 'pickUpAgent', itemId, fromAgentId, input }, { debounceMs: 400 });
+    const op: SaveOp = {
+      kind: 'pickUpAgent',
+      itemId,
+      workspaceId: crypto.randomUUID() as WorkspaceId,
+      fromAgentId,
+      input,
+      agent: {} as Agent,
+      pickedUpFrom: { itemId: null, title: 'Old' },
+    };
+    queue.enqueue(op, { debounceMs: 400 });
     queue.enqueue({ kind: 'updateItem', itemId, patch: { x: 80 } }, { debounceMs: 400 });
     queue.enqueue({ kind: 'deleteItem', itemId });
     await settle();

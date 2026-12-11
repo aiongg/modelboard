@@ -1,6 +1,12 @@
-import { DEFAULT_SETTINGS, type Timestamp } from '@modelboard/shared';
+import {
+  DEFAULT_SETTINGS,
+  type AgentEntry,
+  type MessageId,
+  type Timestamp,
+} from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
-import { coldOffer, describeOffer, isClearCommand } from './pickup.ts';
+import type { OutgoingMessage } from './transcript.ts';
+import { coldOffer, describeOffer, isClearCommand, sentSinceLastTurn } from './pickup.ts';
 
 const now = Date.parse('2026-01-01T12:00:00.000Z');
 const endedAgo = (minutes: number) => new Date(now - minutes * 60_000).toISOString() as Timestamp;
@@ -32,6 +38,28 @@ describe('coldOffer', () => {
     expect(offer && describeOffer(offer)).toBe(
       'Idle 1 h 12 min with 180k tokens of context: the next message rereads all of it.',
     );
+  });
+
+  it('stops asking once a message went to the chat after its last turn', () => {
+    const ended = endedAgo(90);
+    const sent = {
+      id: 'm1',
+      agentId: 'a1',
+      seq: 9,
+      createdAt: endedAgo(1),
+      kind: 'user_message',
+      text: 'hi',
+      source: 'user',
+      attachments: [],
+      pickup: null,
+    } as unknown as AgentEntry;
+    expect(sentSinceLastTurn(ended, [], [])).toBe(false);
+    expect(sentSinceLastTurn(ended, [{ ...sent, createdAt: endedAgo(95) }], [])).toBe(false);
+    expect(sentSinceLastTurn(ended, [sent], [])).toBe(true);
+    const failed = { id: 'm2' as MessageId, text: 'hi', createdAt: endedAgo(1), attachments: [] };
+    expect(
+      sentSinceLastTurn(ended, [], [{ ...failed, state: 'failed' } satisfies OutgoingMessage]),
+    ).toBe(true);
   });
 
   it('lets /clear through', () => {
