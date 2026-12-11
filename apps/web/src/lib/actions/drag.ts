@@ -21,7 +21,7 @@ export interface DragOptions {
    * How long a press must rest before it becomes a drag; 0 (the default) drags at once.
    * Until then the press belongs to everyone else: it can tap, pan or pinch.
    */
-  readonly holdMs?: () => number;
+  readonly holdMs?: (pointerType: string) => number;
   /** A long press just took over. */
   readonly onHold?: () => void;
 }
@@ -111,7 +111,7 @@ export const drag =
       const ignored =
         event.target instanceof Element ? event.target.closest(`[${DRAG_IGNORE_ATTR}]`) : null;
       if (ignored && ignored !== node && node.contains(ignored)) return;
-      const ms = options.holdMs?.() ?? 0;
+      const ms = options.holdMs?.(event.pointerType) ?? 0;
       if (ms > 0) {
         hold(event, ms);
         return;

@@ -5,7 +5,7 @@
   interface Props {
     text: string;
     /** Keyboard shortcut shown next to the text. */
-    shortcut?: string;
+    shortcut?: string | undefined;
     placement?: 'right' | 'top';
     children: Snippet;
   }

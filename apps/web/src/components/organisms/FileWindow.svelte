@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { FileSelection } from '@modelboard/shared';
+  import type { FileSelection, FileSidebar } from '@modelboard/shared';
   import FileCode from '@lucide/svelte/icons/file-code';
   import X from '@lucide/svelte/icons/x';
   import Icon from '../atoms/Icon.svelte';
@@ -16,12 +16,37 @@
     rootName: string;
     /** From the `BoardWindow` around the file. */
     controls: WindowControls;
-    onNavigate: (path: string) => void;
+    onNavigate: (path: string, line: number | null) => void;
+    sidebar: FileSidebar;
+    onSidebar: (sidebar: FileSidebar) => void;
+    onFitWidth: (target: number, viewer: number) => void;
+    maxColumns: number | null;
+    fit: boolean;
+    onFitDone: () => void;
+    onOpenInNewWindow: (path: string, line: number | null) => void;
+    onOpenDiffWindow: (path: string) => void;
     onClose: () => void;
   }
 
-  let { source, path, line, selection, onSelect, rootName, controls, onNavigate, onClose }: Props =
-    $props();
+  let {
+    source,
+    path,
+    line,
+    selection,
+    onSelect,
+    rootName,
+    controls,
+    onNavigate,
+    sidebar,
+    onSidebar,
+    onFitWidth,
+    maxColumns,
+    fit,
+    onFitDone,
+    onOpenInNewWindow,
+    onOpenDiffWindow,
+    onClose,
+  }: Props = $props();
 
   const ARROWS: Record<string, [number, number]> = {
     ArrowLeft: [-1, 0],
@@ -53,6 +78,15 @@
     {onSelect}
     {rootName}
     {onNavigate}
+    {sidebar}
+    {onSidebar}
+    {onFitWidth}
+    {maxColumns}
+    {fit}
+    {onFitDone}
+    {onOpenInNewWindow}
+    {onOpenDiffWindow}
+    shortcuts={controls.active}
     dragHandle={controls.dragHandle}
   >
     {#snippet leading()}

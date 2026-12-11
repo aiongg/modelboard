@@ -6,6 +6,7 @@
   import Icon from '../atoms/Icon.svelte';
   import ItemChip from '../molecules/ItemChip.svelte';
   import NoteMarkdown from '../molecules/NoteMarkdown.svelte';
+  import { preloadNoteEditor } from '../molecules/noteEditorLoader.ts';
   import type { ItemChipView, WindowControls } from '../types.ts';
 
   interface Props {
@@ -22,6 +23,9 @@
   let { text, color, source, controls, onOpen }: Props = $props();
 
   const parts = $derived(splitNoteTitle(text));
+
+  // A tap opens the note full screen, where its editor has to be ready.
+  preloadNoteEditor();
 </script>
 
 <!-- A tap anywhere opens the note; a drag pans the board. -->

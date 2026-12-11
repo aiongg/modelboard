@@ -65,6 +65,8 @@ export const DiffFile = z.object({
   additions: z.number().int().nonnegative().nullable(),
   deletions: z.number().int().nonnegative().nullable(),
   binary: z.boolean(),
+  /** Not known to git yet (listed as added); absent for files git tracks. */
+  untracked: z.boolean().optional(),
 });
 export type DiffFile = z.infer<typeof DiffFile>;
 

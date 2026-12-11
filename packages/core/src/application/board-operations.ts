@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { newItemId, ORIGIN_ANCHOR, placeInRowRightOf } from '@modelboard/shared';
+import { defaultItemSize, newItemId, ORIGIN_ANCHOR, placeInRowRightOf } from '@modelboard/shared';
 import type {
   Agent,
   AgentId,
@@ -171,17 +171,19 @@ export const makeBoardOperations = (
       const data = parseWith(create.input, input.data, `${input.kind} data`);
       const { item, workspaceId } = await tx.run(async (r) => {
         const caller = await callerOf(r, callerId);
-        const [workspace, board, items] = await Promise.all([
+        const [workspace, board, items, settings] = await Promise.all([
           r.workspaces.findById(caller.workspaceId),
           r.boards.findByWorkspace(caller.workspaceId),
           r.items.listByWorkspace(caller.workspaceId),
+          r.settings.get(),
         ]);
         if (!workspace || !board) throw new NotFoundError('workspace', caller.workspaceId);
         const anchor =
           input.near === undefined
             ? items.find((i) => i.kind === 'agent' && i.data.agentId === callerId)
             : await itemFor(r, caller, input.near);
-        const [rect] = placeInRowRightOf(anchor ?? ORIGIN_ANCHOR, [create.defaultSize], items);
+        const size = create.defaultSize ?? defaultItemSize(input.kind, settings.windowSize);
+        const [rect] = placeInRowRightOf(anchor ?? ORIGIN_ANCHOR, [size], items);
         if (!rect) throw new Error('placement returned no rect');
         const maxZ = items.reduce<number | null>((max, i) => Math.max(max ?? i.z, i.z), null);
         const created = create.build(data, {

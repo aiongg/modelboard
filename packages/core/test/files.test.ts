@@ -1,9 +1,10 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { newAgentId, newItemId, newWorkspaceId } from '@modelboard/shared';
 import type { WorkspaceId } from '@modelboard/shared';
+import type { TextSearch, TextSearchHit, TextSearchOptions } from '../src/index.ts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { textHead } from '../src/domain/file-content.ts';
 import {
@@ -14,12 +15,15 @@ import {
   makeBoardOperations,
   makeUseCases,
   NO_CHAT_SEARCH,
+  NO_TEXT_SEARCH,
   NO_GITHUB,
   NO_TRANSCRIPTS,
   NO_GIT,
   NodeFileSystem,
+  FILE_SEARCH_MAX_LINES,
   NotFoundError,
   PathNotAllowedError,
+  RipgrepTextSearch,
   runMigrations,
   systemClock,
 } from '../src/index.ts';
@@ -36,6 +40,7 @@ const deps = () => ({
   fs: new NodeFileSystem(home),
   accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve('/x') },
   chatSearch: NO_CHAT_SEARCH,
+  textSearch: NO_TEXT_SEARCH,
   github: NO_GITHUB,
   transcripts: NO_TRANSCRIPTS,
   git: NO_GIT,
@@ -72,12 +77,14 @@ afterEach(async () => {
   rmSync(outside, { recursive: true, force: true });
 });
 
-const openProj = async (): Promise<{
+const openProj = async (
+  textSearch: TextSearch = NO_TEXT_SEARCH,
+): Promise<{
   id: WorkspaceId;
   useCases: ReturnType<typeof makeUseCases>;
 }> => {
   await runMigrations(db);
-  const useCases = makeUseCases(deps());
+  const useCases = makeUseCases({ ...deps(), textSearch });
   const { workspace } = await useCases.workspaces.openWorkspace({
     id: newWorkspaceId(),
     path: '~/proj',
@@ -184,7 +191,8 @@ describe('workspace files', () => {
       kind: 'file',
       data: { path: join(home, 'proj', 'src', 'main.ts'), line: 1 },
     });
-    expect(created.rect).toMatchObject({ width: 576, height: 720 });
+    // The `windowSize` setting's default, medium, plus the sidebar.
+    expect(created.rect).toMatchObject({ width: 24 * 24 + 240, height: 32 * 24 });
     const read = await board.read(agent.id, created.itemId);
     expect(read.content).toEqual({
       path: 'src/main.ts',
@@ -204,6 +212,69 @@ describe('workspace files', () => {
       content: 'src/ (folder)\nmain.ts',
     });
   });
+});
+
+describe('text search', () => {
+  const hit = (path: string, line = 1): TextSearchHit => ({
+    path,
+    line,
+    text: '    const needle = 1;',
+    ranges: [[10, 16]],
+  });
+
+  it('keeps results inside the workspace folder, capped, with clipped lines', async () => {
+    let asked: TextSearchOptions | undefined;
+    const fake: TextSearch = {
+      search: (_root, _query, options) => {
+        asked = options;
+        const many = Array.from({ length: 250 }, (_, i) => hit('src/a.ts', i + 1));
+        return Promise.resolve({
+          hits: [hit('../secret.txt'), hit('/etc/passwd'), hit(''), hit('a/../../b'), ...many],
+          truncated: false,
+        });
+      },
+    };
+    const { id, useCases } = await openProj(fake);
+    const result = await useCases.files.search(id, 'needle', false);
+    expect(asked).toMatchObject({ caseSensitive: false, maxLines: FILE_SEARCH_MAX_LINES });
+    expect(result.truncated).toBe(true);
+    expect(result.matches).toHaveLength(FILE_SEARCH_MAX_LINES);
+    expect(result.matches.every((m) => m.path === 'src/a.ts')).toBe(true);
+    expect(result.matches[0]).toEqual({
+      path: 'src/a.ts',
+      line: 1,
+      text: 'const needle = 1;',
+      ranges: [[6, 12]],
+    });
+  });
+
+  it.skipIf(spawnSync('rg', ['--version']).error !== undefined)(
+    'searches with ripgrep, skipping ignored files, with ranges in UTF-16 units',
+    async () => {
+      write('src/accents.ts', '// é needle Needle\n');
+      write('build/out.js', 'needle');
+      write('debug.log', 'needle');
+      const { id, useCases } = await openProj(new RipgrepTextSearch());
+      const found = await useCases.files.search(id, 'needle', false);
+      expect(found).toEqual({
+        matches: [
+          {
+            path: 'src/accents.ts',
+            line: 1,
+            text: '// é needle Needle',
+            ranges: [
+              [5, 11],
+              [12, 18],
+            ],
+          },
+        ],
+        truncated: false,
+      });
+      const exact = await useCases.files.search(id, 'Needle', true);
+      expect(exact.matches[0]?.ranges).toEqual([[12, 18]]);
+      expect((await useCases.files.search(id, '-e', false)).matches).toEqual([]);
+    },
+  );
 });
 
 describe('file selection', () => {

@@ -6,7 +6,6 @@ import {
   GRID_SIZE,
   GithubNumbers,
   GithubRepo,
-  ITEM_KIND_SPECS,
   normalizeFilePath,
   NOTE_COLORS,
   NOTE_TEXT_MAX,
@@ -117,7 +116,8 @@ export const applyTextEdits = (
 export interface KindCreate<Item extends BoardItem, Input extends z.ZodObject> {
   /** Fields carry `.describe()` texts; tool descriptions are built from them. */
   input: Input;
-  defaultSize: Size;
+  /** A size of its own for items created here; else the kind's size for new windows. */
+  defaultSize?: Size;
   build(input: z.output<Input>, ctx: KindCreateContext): Item;
 }
 
@@ -355,6 +355,7 @@ const file: KindHandler<FileItem, typeof FileCreateInput> = {
   readDetails: {},
   read: async (item, _detail, ctx) => {
     const { selection, ...data } = item.data;
+    delete data.fit;
     const content = await fileText(item, ctx);
     return selection
       ? {
@@ -368,7 +369,6 @@ const file: KindHandler<FileItem, typeof FileCreateInput> = {
   attachmentImage: (item, ctx) => readImageForAgent(ctx.fs, ctx.workspacePath, item.data.path),
   create: {
     input: FileCreateInput,
-    defaultSize: ITEM_KIND_SPECS.file.defaultSize,
     build: (input, ctx) => {
       const path = normalizeFilePath(input.path, ctx.workspacePath);
       if (path === null) {
@@ -382,7 +382,7 @@ const file: KindHandler<FileItem, typeof FileCreateInput> = {
         y: ctx.rect.y,
         ...clampSize('file', ctx.rect),
         z: ctx.z,
-        data: { path, ...(input.line !== undefined && { line: input.line }) },
+        data: { path, ...(input.line !== undefined && { line: input.line }), fit: true },
         createdAt: ctx.now,
         updatedAt: ctx.now,
       };
@@ -447,7 +447,6 @@ const githubKind: KindHandler<GithubItem, typeof GithubCreateInput> = {
   attachmentText: (item, ctx) => githubText(item, ctx),
   create: {
     input: GithubCreateInput,
-    defaultSize: { width: 20 * GRID_SIZE, height: 25 * GRID_SIZE },
     build: (input, ctx) => ({
       id: ctx.itemId,
       boardId: ctx.boardId,
@@ -506,7 +505,6 @@ const diffKind: KindHandler<DiffItem, typeof DiffCreateInput> = {
   attachmentText: (item, ctx) => diffTextForAgent(ctx.git, ctx.workspacePath, item.data),
   create: {
     input: DiffCreateInput,
-    defaultSize: ITEM_KIND_SPECS.diff.defaultSize,
     build: (input, ctx) => ({
       id: ctx.itemId,
       boardId: ctx.boardId,

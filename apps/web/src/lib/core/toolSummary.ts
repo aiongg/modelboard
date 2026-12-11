@@ -35,6 +35,10 @@ const SUMMARY_FIELD: Record<string, { field: string; path?: boolean }> = {
 /** A short description of what a tool call does, e.g. the file it reads or the command. */
 export const toolInputSummary = (name: string, input: unknown): string => {
   const record = asRecord(input);
+  // A question for the user (`questions: [{ question }]`) reads best as its first question.
+  const questions = record['questions'];
+  const question = Array.isArray(questions) ? asRecord(questions[0])['question'] : undefined;
+  if (typeof question === 'string' && question.trim() !== '') return firstLine(question);
   const known = SUMMARY_FIELD[name];
   const value = known ? record[known.field] : undefined;
   if (typeof value === 'string' && value.trim() !== '') {
