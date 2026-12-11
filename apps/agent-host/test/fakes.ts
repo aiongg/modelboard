@@ -7,11 +7,12 @@ import type {
   SessionHooks,
   SessionSpec,
   TurnResultContent,
+  UserPrompt,
 } from '../src/runtime/agent-runtime.ts';
 
 /** Fake Agent SDK sessions: tests drive their output by hand. */
 export class FakeSession implements RuntimeSession {
-  readonly sent: string[] = [];
+  readonly prompts: UserPrompt[] = [];
   closed = false;
   interrupted = 0;
   models: string[] = [];
@@ -23,8 +24,12 @@ export class FakeSession implements RuntimeSession {
     readonly hooks: SessionHooks,
   ) {}
 
-  send(text: string): void {
-    this.sent.push(text);
+  send(prompt: UserPrompt): void {
+    this.prompts.push(prompt);
+  }
+  /** Each prompt's texts, joined. */
+  get sent(): string[] {
+    return this.prompts.map((p) => p.texts.join('\n\n'));
   }
   emit(...outputs: RuntimeOutput[]): void {
     for (const o of outputs) this.hooks.onOutput(o);

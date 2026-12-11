@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
@@ -17,21 +25,33 @@ import type {
   AgentId,
   EntryId,
   HostEvent,
+  MessageId,
   PermissionRequestId,
   Timestamp,
 } from '@modelboard/shared';
 import { pino } from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HostEventBus } from '../src/link/event-bus.ts';
-import type { PermissionAnswer } from '../src/runtime/agent-runtime.ts';
+import type { PermissionAnswer, PermissionAsk } from '../src/runtime/agent-runtime.ts';
+import { SessionFileIndex } from '../src/runtime/session-file.ts';
 import { AgentRecords } from '../src/sessions/agent-records.ts';
 import { PermissionBroker } from '../src/sessions/permission-broker.ts';
 import { recoverAgents } from '../src/sessions/recovery.ts';
+import { AgentSessionFiles } from '../src/sessions/session-files.ts';
 import { SessionManager } from '../src/sessions/session-manager.ts';
+import { mergeTranscript, toTranscriptMark } from '../src/sessions/transcript-merge.ts';
 import { transcriptPath } from '../src/sessions/transcripts.ts';
 import { TurnSlots } from '../src/sessions/turn-slots.ts';
 import { FakeRuntime } from './fakes.ts';
 import type { FakeSession } from './fakes.ts';
+import {
+  assistantLine,
+  jsonl,
+  text,
+  toolResultLine,
+  toolUse,
+  userLine,
+} from './session-fixtures.ts';
 
 let home: string;
 let db: ReturnType<typeof createDatabase>;
@@ -68,19 +88,22 @@ const setup = async (maxRunning = 6) => {
     chatSearch: NO_CHAT_SEARCH,
   });
   const runtime = new FakeRuntime();
-  const records = new AgentRecords(repos, bus, systemClock);
   const logger = pino({ level: 'silent' });
+  const defaultConfigDir = join(home, '.claude');
+  const files = new AgentSessionFiles(repos, systemClock, defaultConfigDir, logger);
+  const records = new AgentRecords(repos, bus, systemClock, files);
   const manager = new SessionManager({
     runtime,
     records,
     broker: new PermissionBroker(records, logger),
     repos,
+    files,
     accounts,
     slots: new TurnSlots(maxRunning),
     clock: systemClock,
     logger,
     idleTimeoutMs: 60_000,
-    defaultConfigDir: join(home, '.claude'),
+    defaultConfigDir,
     systemPromptAppend: 'note',
     toolsFor: () => [],
   });
@@ -103,7 +126,30 @@ const setup = async (maxRunning = 6) => {
     if (!agent) throw new Error('missing agent');
     return agent;
   };
-  const entriesOf = (id: AgentId) => repos.entries.listAfter(id, 0, 500);
+  /** The transcript as a reader assembles it: session files, marks and the live tail. */
+  const entriesOf = async (id: AgentId) => {
+    const sessions = await repos.sessions.listByAgent(id);
+    const bands = await Promise.all(
+      sessions.map(async (s) => {
+        const index = new SessionFileIndex(
+          transcriptPath(s.configDir ?? defaultConfigDir, join(home, 'proj'), s.claudeSessionId),
+        );
+        await index.update();
+        return { ordinal: s.ordinal, file: index.exists ? index : null };
+      }),
+    );
+    const marks = await repos.marks.listByAgent(id);
+    return mergeTranscript({
+      agentId: id,
+      bands,
+      marks: marks.map(toTranscriptMark),
+      live: records.liveEntries(id),
+    });
+  };
+  /** Chat rows stored the old way; nothing writes them any more. */
+  const storedContent = (id: AgentId) => repos.entries.listAfter(id, 0, 500);
+  const sessionFile = (sessionId: string, dir = defaultConfigDir) =>
+    transcriptPath(dir, join(home, 'proj'), sessionId);
   const send = (id: AgentId, text: string, messageId = newMessageId()) =>
     manager.sendMessage(id, { messageId, text, source: 'user' });
   const statusIs = async (id: AgentId, status: Agent['status']) => {
@@ -132,10 +178,26 @@ const setup = async (maxRunning = 6) => {
     newAgent,
     agentOf,
     entriesOf,
+    storedContent,
+    sessionFile,
     send,
     statusIs,
   };
 };
+
+const ask = (
+  toolName: string,
+  toolUseId: string | null = null,
+  subagentId: string | null = null,
+): PermissionAsk => ({
+  toolName,
+  input: { command: 'ls' },
+  title: `Claude wants to run ${toolName}`,
+  reason: null,
+  toolUseId,
+  subagentId,
+  signal: new AbortController().signal,
+});
 
 describe('SessionManager', () => {
   it('runs a turn: stores the message and output, then records usage and context', async () => {
@@ -169,6 +231,16 @@ describe('SessionManager', () => {
       'turn_result',
     ]);
     expect(t.events.some((e) => e.event.type === 'agent.delta')).toBe(true);
+    expect(session.prompts).toEqual([{ uuid: messageId, texts: ['hi'] }]);
+    // Chat content stays in Claude's session file; only metadata is stored.
+    expect(await t.storedContent(agent.id)).toEqual([]);
+    expect((await t.repos.marks.listByAgent(agent.id)).map((m) => m.kind)).toEqual([
+      'user_message',
+      'turn_result',
+    ]);
+    expect(await t.repos.sessions.listByAgent(agent.id)).toMatchObject([
+      { ordinal: 1, claudeSessionId: 'sess-1', configDir: join(home, '.claude') },
+    ]);
 
     // A retried message is stored and sent once.
     await t.send(agent.id, 'hi', messageId);
@@ -209,8 +281,10 @@ describe('SessionManager', () => {
     const b = await t.newAgent();
     await t.send(a.id, 'one');
     const sessionA = await t.turnSent(0);
-    await t.send(a.id, 'two');
-    await t.send(a.id, 'three');
+    const two = newMessageId();
+    const three = newMessageId();
+    await t.send(a.id, 'two', two);
+    await t.send(a.id, 'three', three);
     await t.send(b.id, 'b1');
     await t.statusIs(b.id, 'queued');
 
@@ -220,7 +294,13 @@ describe('SessionManager', () => {
     sessionB.endTurn();
     await t.turnSent(0, 2);
     await t.statusIs(a.id, 'running');
-    expect(sessionA.sent).toEqual(['one', 'two\n\nthree']);
+    // Queued messages go as one prompt, one text block each, under the first one's id.
+    expect(sessionA.prompts[1]).toEqual({ uuid: two, texts: ['two', 'three'] });
+    expect(await t.repos.marks.findById(three as string as EntryId)).toMatchObject({
+      claudeUuid: two,
+      blockIndex: 1,
+      data: { text: 'three' },
+    });
   });
 
   it('titles an untitled agent from its first message, but never over a rename', async () => {
@@ -252,13 +332,7 @@ describe('SessionManager', () => {
     const agent = await t.newAgent();
     await t.send(agent.id, 'run ls');
     const session = await t.turnSent(0);
-    const answer: Promise<PermissionAnswer> = session.spec.canUseTool({
-      toolName: 'Bash',
-      input: { command: 'ls' },
-      title: 'Claude wants to run ls',
-      reason: null,
-      signal: new AbortController().signal,
-    });
+    const answer: Promise<PermissionAnswer> = session.spec.canUseTool(ask('Bash'));
     await t.statusIs(agent.id, 'awaiting_permission');
     const request = (await t.entriesOf(agent.id)).find((e) => e.kind === 'permission_request');
     if (request?.kind !== 'permission_request') throw new Error('no request');
@@ -271,7 +345,9 @@ describe('SessionManager', () => {
     await expect(answer).resolves.toEqual({ behavior: 'allow' });
     await t.statusIs(agent.id, 'running');
     await vi.waitFor(async () => {
-      expect(await t.repos.entries.findById(request.id)).toMatchObject({ decision: 'allowed' });
+      expect(await t.repos.marks.findById(request.id)).toMatchObject({
+        data: { decision: 'allowed' },
+      });
     });
   });
 
@@ -328,17 +404,23 @@ describe('SessionManager', () => {
     const agent = await t.newAgent();
     const now = new Date().toISOString() as Timestamp;
     await t.repos.agents.updateRuntime(agent.id, { ...agent, status: 'awaiting_permission' }, now);
-    await t.repos.entries.upsert({
+    await t.repos.marks.insert({
       id: 'p1' as EntryId,
       agentId: agent.id,
-      createdAt: now,
       kind: 'permission_request',
-      requestId: 'p1' as PermissionRequestId,
-      toolName: 'Bash',
-      input: {},
-      title: null,
-      reason: null,
-      decision: 'pending',
+      sessionOrdinal: null,
+      afterEntryId: null,
+      claudeUuid: null,
+      blockIndex: null,
+      data: {
+        requestId: 'p1',
+        toolName: 'Bash',
+        input: {},
+        title: null,
+        reason: null,
+        decision: 'pending',
+      },
+      createdAt: now,
     });
     expect(await recoverAgents(t.repos, t.records, 'Interrupted: agent host restarted.')).toBe(1);
     expect((await t.agentOf(agent.id)).status).toBe('idle');

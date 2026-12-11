@@ -535,7 +535,7 @@ export class SessionManager {
         systemPromptAppend: this.#d.systemPromptAppend,
         tools: this.#d.toolsFor(agentId),
         usageBaseline: resume === null ? null : agent.usage,
-        canUseTool: (ask) => broker.request(agentId, ask, this.#permissionAnchor(agentId, ask)),
+        canUseTool: (ask) => broker.request(agentId, ask, this.#permissionAnchor(ask)),
       },
       {
         onOutput: (output) => {
@@ -584,10 +584,9 @@ export class SessionManager {
   }
 
   /** A main-thread tool call's request shows right after the call; others after the last entry. */
-  #permissionAnchor(agentId: AgentId, ask: PermissionAsk): MarkAnchor | undefined {
-    const at = this.#d.records.anchor(agentId);
-    if (ask.toolUseId === null || ask.subagentId !== null) return at;
-    return { sessionOrdinal: at?.sessionOrdinal ?? null, afterEntryId: ask.toolUseId as EntryId };
+  #permissionAnchor(ask: PermissionAsk): Partial<MarkAnchor> | undefined {
+    if (ask.toolUseId === null || ask.subagentId !== null) return undefined;
+    return { afterEntryId: ask.toolUseId as EntryId };
   }
 
   /** Every Claude config directory a transcript may be in. */
@@ -630,7 +629,9 @@ export class SessionManager {
               marker.cwd,
             );
             await Promise.all(
-              state.sentIds.map((id) => this.#d.repos.marks.update(id, { sessionOrdinal: ordinal })),
+              state.sentIds.map((id) =>
+                this.#d.repos.marks.update(id, { sessionOrdinal: ordinal }),
+              ),
             );
           })
           .catch(fail);

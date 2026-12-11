@@ -115,14 +115,18 @@ export class AgentRecords {
 
   /**
    * Stores what the session file lacks (a user message, permission request, turn result or
-   * notice) as a mark after `anchor`, by default after the agent's last entry, and publishes it.
+   * notice) as a mark and publishes it. It goes after the agent's last entry as of the write;
+   * `anchor` overrides parts of that position.
    */
-  writeMark(id: AgentId, mark: MarkContent, anchor?: MarkAnchor): Promise<AgentEntry> {
+  writeMark(id: AgentId, mark: MarkContent, anchor?: Partial<MarkAnchor>): Promise<AgentEntry> {
     return this.serial(id, async () => {
       const workspaceId = await this.#workspaceOf(id);
       const tail = this.#tails.get(id);
       const session = tail ? null : await this.#files.current(id);
-      const at = anchor ?? this.#anchors.get(id) ?? anchorAtEnd(session ?? { ordinal: null, index: null });
+      const at: MarkAnchor = {
+        ...(this.#anchors.get(id) ?? anchorAtEnd(session ?? { ordinal: null, index: null })),
+        ...anchor,
+      };
       const { id: entryId, kind, ...data } = mark;
       const createdAt = this.#clock.now();
       await this.#repos.marks.insert({
@@ -162,8 +166,8 @@ export class AgentRecords {
     });
   }
 
-  notice(id: AgentId, text: string, anchor?: MarkAnchor): Promise<AgentEntry> {
-    return this.writeMark(id, { id: crypto.randomUUID() as EntryId, kind: 'notice', text }, anchor);
+  notice(id: AgentId, text: string): Promise<AgentEntry> {
+    return this.writeMark(id, { id: crypto.randomUUID() as EntryId, kind: 'notice', text });
   }
 
   /**
@@ -230,11 +234,7 @@ export class AgentRecords {
   }
 
   /** Where the mark sits in the merged transcript, for a process that keeps no live tail. */
-  async #finalSeq(
-    id: AgentId,
-    entryId: EntryId,
-    known: CurrentSession | null,
-  ): Promise<number> {
+  async #finalSeq(id: AgentId, entryId: EntryId, known: CurrentSession | null): Promise<number> {
     const session = known ?? (await this.#files.current(id));
     const marks = await this.#repos.marks.listByAgent(id);
     const merged = mergeTranscript({

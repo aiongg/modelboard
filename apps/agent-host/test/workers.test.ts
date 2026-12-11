@@ -17,6 +17,7 @@ import { pino } from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HostEventBus } from '../src/link/event-bus.ts';
 import { AgentRecords } from '../src/sessions/agent-records.ts';
+import { AgentSessionFiles } from '../src/sessions/session-files.ts';
 import { InProcessWorkerLauncher } from '../src/supervisor/launcher.ts';
 import { SlotScheduler } from '../src/supervisor/slot-scheduler.ts';
 import { WorkerSupervisor } from '../src/supervisor/supervisor.ts';
@@ -83,7 +84,12 @@ const setup = async () => {
       launcher,
       socketsDir,
       repos,
-      records: new AgentRecords(repos, bus, systemClock),
+      records: new AgentRecords(
+        repos,
+        bus,
+        systemClock,
+        new AgentSessionFiles(repos, systemClock, join(dir, '.claude'), logger),
+      ),
       bus,
       spawnAgents: useCasesFor(bus).spawnAgents,
       board: useCasesFor(bus).board,

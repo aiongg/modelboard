@@ -42,7 +42,7 @@ export class PermissionBroker {
   async request(
     agentId: AgentId,
     ask: PermissionAsk,
-    anchor?: MarkAnchor,
+    anchor?: Partial<MarkAnchor>,
   ): Promise<PermissionAnswer> {
     const requestId = randomUUID() as PermissionRequestId;
     const entry: PermissionEntry = {
