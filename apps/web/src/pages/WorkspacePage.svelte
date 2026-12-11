@@ -358,12 +358,12 @@
 
   /** Opens an agent window centred on `centre` (world coordinates), snapped to the grid. */
   function createAgent(centre: Point) {
-    board.createAgent(centredRect(centre, BOARD_ITEM_KINDS.agent.defaultSize), settings.settings);
+    board.createAgent(centredRect(centre, board.newWindowSize('agent')), settings.settings);
   }
 
   const toolActions: Record<ItemKind, () => void> = {
     agent: () => {
-      const size = BOARD_ITEM_KINDS.agent.defaultSize;
+      const size = board.newWindowSize('agent');
       board.createAgent(board.freeRectNear(camera.worldCentre, size), settings.settings);
     },
     note: createNote,
@@ -430,7 +430,7 @@
   }
 
   function newChat(text: string) {
-    const size = BOARD_ITEM_KINDS.agent.defaultSize;
+    const size = board.newWindowSize('agent');
     const id = board.createAgent(board.freeRectNear(camera.worldCentre, size), settings.settings);
     const item = id === null ? undefined : board.items.get(id);
     if (item?.kind !== 'agent') return;
