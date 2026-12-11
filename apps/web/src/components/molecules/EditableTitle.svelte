@@ -65,6 +65,7 @@
     min-width: 0;
     max-width: 100%;
     height: 28px;
+    min-height: var(--touch-min, 0px);
     padding: 0 var(--space-1);
     border-radius: var(--radius-sm);
     font-size: var(--text-sm);

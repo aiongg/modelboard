@@ -223,7 +223,7 @@
   }
 
   .fullscreen .footer {
-    padding: var(--space-2) var(--space-3) calc(var(--space-1) + var(--keyboard-safe-bottom, 0px));
+    padding: var(--space-2) var(--space-3) var(--keyboard-safe-bottom, 0px);
     border-top: 1px solid var(--color-border);
     background: var(--color-surface);
   }
@@ -235,6 +235,14 @@
     justify-content: space-between;
     gap: var(--space-2);
     margin-top: calc(-1 * var(--space-1));
+  }
+
+  .fullscreen .meta {
+    --touch-min: 48px;
+    align-items: center;
+    min-height: var(--touch-min);
+    /* The row's own height spaces the chips from the composer. */
+    margin-top: calc(-1 * var(--space-2));
   }
 
   .error {
