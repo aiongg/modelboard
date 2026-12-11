@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, readdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { NotFoundError } from '@modelboard/core';
-import type { Repositories, SpawnAgents } from '@modelboard/core';
+import type { BoardOperations, Repositories, SpawnAgents } from '@modelboard/core';
 import { AgentId, WORKER_PROTOCOL_VERSION, workerPaths } from '@modelboard/shared';
 import type {
   InternalMessageInput,
@@ -17,7 +17,7 @@ import type { LinkCommands } from '../link/server.ts';
 import type { ToolOutcome } from '../runtime/agent-runtime.ts';
 import type { AgentRecords } from '../sessions/agent-records.ts';
 import { recoverAgents } from '../sessions/recovery.ts';
-import { OPEN_AGENTS_TOOL, openAgentsTool } from '../tools/open-agents.ts';
+import { hostTools } from '../tools/index.ts';
 import type { WorkerLauncher } from './launcher.ts';
 import type { SlotScheduler } from './slot-scheduler.ts';
 import { openWorkerStream, WorkerGoneError, workerRequest } from './worker-client.ts';
@@ -36,6 +36,7 @@ export interface SupervisorDeps {
   records: AgentRecords;
   bus: HostEventBus;
   spawnAgents: SpawnAgents;
+  board: BoardOperations;
   scheduler: SlotScheduler;
   logger: Logger;
   /** How long a new worker may take to answer on its socket. */
@@ -56,8 +57,8 @@ const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 /**
  * The agent host's side of the workers (design §11): starts a worker when an agent gets a message,
  * forwards the link's commands to it, passes its events on to the api, hands out turn slots, and
- * runs `open_agents` for it. Closing the supervisor leaves the workers running; the next host
- * adopts them from their sockets.
+ * runs its board tools (`open_agents`, `board_*`). Closing the supervisor leaves the workers
+ * running; the next host adopts them from their sockets.
  */
 export class WorkerSupervisor implements LinkCommands {
   readonly #d: SupervisorDeps;
@@ -345,20 +346,17 @@ export class WorkerSupervisor implements LinkCommands {
   }
 
   async #runTool(link: WorkerLink, callId: string, name: string, args: unknown): Promise<void> {
-    const { logger, spawnAgents } = this.#d;
-    let outcome: ToolOutcome;
-    if (name === OPEN_AGENTS_TOOL) {
-      const tool = openAgentsTool(
-        { spawnAgents, sendMessage: (id, input) => this.sendMessage(id, input) },
-        link.agentId,
-      );
-      outcome = await tool.handler(args).catch((err: unknown) => {
-        logger.error({ err, agentId: link.agentId }, 'open_agents failed');
-        return { text: `Opening agents failed: ${String(err)}`, isError: true };
-      });
-    } else {
-      outcome = { text: `This agent host has no tool named ${name}.`, isError: true };
-    }
+    const { logger, spawnAgents, board } = this.#d;
+    const tool = hostTools(
+      { spawnAgents, board, sendMessage: (id, input) => this.sendMessage(id, input) },
+      link.agentId,
+    ).find((t) => t.name === name);
+    const outcome: ToolOutcome = tool
+      ? await tool.handler(args).catch((err: unknown) => {
+          logger.error({ err, agentId: link.agentId, tool: name }, 'host tool failed');
+          return { text: `${name} failed: ${String(err)}`, isError: true };
+        })
+      : { text: `This agent host has no tool named ${name}.`, isError: true };
     try {
       await this.#command(link, workerPaths.toolResult(callId), outcome);
     } catch (err) {

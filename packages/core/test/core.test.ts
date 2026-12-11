@@ -16,12 +16,14 @@ import {
   createRepositories,
   InvalidInputError,
   KyselyTransactionRunner,
+  makeBoardOperations,
   makeUseCases,
   NO_CHAT_SEARCH,
   NodeFileSystem,
   parseAccountTable,
   PathNotAllowedError,
   runMigrations,
+  StaleVersionError,
   systemClock,
 } from '../src/index.ts';
 
@@ -186,6 +188,77 @@ describe('use cases', () => {
     expect(elsewhere?.agent.workspaceId).not.toBe(workspace.id);
     const workspaces = await useCases.workspaces.listWorkspaces();
     expect(workspaces.map((w) => w.path).sort()).toEqual([join(home, 'other'), join(home, 'proj')]);
+  });
+
+  it('lets an agent keep a note next to its window without overwriting newer edits', async () => {
+    const { deps, useCases } = await setup();
+    const { workspace } = await useCases.workspaces.openWorkspace({
+      id: newWorkspaceId(),
+      path: '~/proj',
+    });
+    const { agent } = await useCases.agents.createAgent(workspace.id, {
+      agentId: newAgentId(),
+      itemId: newItemId(),
+      x: 0,
+      y: 0,
+    });
+    let duringWait: () => Promise<unknown> = () => Promise.resolve();
+    const board = makeBoardOperations(deps, {
+      quietMs: 60_000,
+      sleep: async () => {
+        await duringWait();
+        duringWait = () => Promise.resolve();
+      },
+    });
+    events.length = 0;
+
+    const note = await board.create(agent.id, { kind: 'note', data: { text: '# Plan\n- a' } });
+    expect(note.rect).toEqual({ x: 504, y: 0, width: 480, height: 624 });
+    const listing = await board.list(agent.id);
+    expect(listing.items.map((i) => [i.kind, i.summary, i.self])).toEqual([
+      ['agent', 'New agent (idle)', true],
+      ['note', 'Plan (10 chars)', undefined],
+    ]);
+
+    // The user saves an edit while the agent's update waits for the note to be quiet.
+    duringWait = () => useCases.items.updateItem(note.itemId, { data: { text: 'user text' } });
+    await expect(
+      board.update(agent.id, note.itemId, { version: note.version, data: { text: 'agent' } }),
+    ).rejects.toBeInstanceOf(StaleVersionError);
+
+    const current = await board.read(agent.id, note.itemId);
+    expect(current.content).toEqual({
+      text: 'user text',
+      color: 'white',
+      source: { agentId: agent.id },
+    });
+    const updated = await board.update(agent.id, note.itemId, {
+      version: current.version,
+      data: { text: 'user text\n- b' },
+      rect: { x: 600 },
+    });
+    expect(updated.rect.x).toBe(600);
+    await expect(
+      board.update(agent.id, note.itemId, { version: updated.version, data: { source: null } }),
+    ).rejects.toThrow('note data');
+    expect((await board.read(agent.id, note.itemId)).content).toMatchObject({
+      text: 'user text\n- b',
+    });
+
+    const window = listing.items.find((i) => i.self)?.itemId;
+    if (!window) throw new Error('no window');
+    expect(await board.read(agent.id, window)).toMatchObject({
+      content: { agentId: agent.id, title: 'New agent', status: 'idle', lastReply: null },
+    });
+    await expect(board.delete(agent.id, window)).rejects.toBeInstanceOf(InvalidInputError);
+    await expect(board.read(newAgentId(), note.itemId)).rejects.toThrow('not found');
+    expect(await board.delete(agent.id, note.itemId)).toBe(true);
+    expect(events.map((e) => e.event.type)).toEqual([
+      'board.item_upserted',
+      'board.item_upserted',
+      'board.item_upserted',
+      'board.item_deleted',
+    ]);
   });
 
   it('upserts transcript entries by id with a per-agent seq', async () => {
