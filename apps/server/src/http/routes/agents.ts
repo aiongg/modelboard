@@ -10,6 +10,7 @@ import {
   AgentId,
   handoffInstruction,
   ListEntriesQuery,
+  messageHasContent,
   OpenAgentWindowInput,
   PermissionDecisionInput,
   PermissionRequestId,
@@ -52,15 +53,18 @@ export const agentsRouter = (
     const id = parseWith(AgentId, req.params.id);
     const input = parseWith(PickUpAgentInput, req.body);
     const { agent, item, created, pickup } = await agents.pickUp(id, input);
-    // A repeat sends again: the host stores each message id once.
-    const { messageId, text, attachments } = input;
-    try {
-      await host.sendMessage(agent.id, { messageId, text, attachments, source: 'user', pickup });
-    } catch (err) {
-      // Refused for good: the client puts the text back in the old chat, so close the new
-      // one rather than leave an empty chat on the board. A host that is down gets a retry.
-      if (err instanceof DomainError && item) await items.deleteItem(item.id);
-      throw err;
+    // Only an earlier release's client sends a message with the pickup. A repeat sends again:
+    // the host stores each message id once.
+    const { messageId, text = '', attachments = [] } = input;
+    if (messageId !== undefined && pickup) {
+      try {
+        await host.sendMessage(agent.id, { messageId, text, attachments, source: 'user', pickup });
+      } catch (err) {
+        // Refused for good: the client puts the text back in the old chat, so close the new
+        // one rather than leave an empty chat on the board. A host that is down gets a retry.
+        if (err instanceof DomainError && item) await items.deleteItem(item.id);
+        throw err;
+      }
     }
     const response: PickUpAgentResponse = { agent, item };
     res.status(created ? 201 : 200).json(response);
@@ -79,18 +83,36 @@ export const agentsRouter = (
     const input = parseWith(SendMessageInput, req.body);
     await agents.getAgent(id);
     const { messageId } = input;
-    await host.sendMessage(
-      id,
-      input.handoff === true
-        ? {
-            messageId,
-            text: handoffInstruction(await settings.getSettings(), true),
-            attachments: [],
-            source: 'user',
-            handoff: true,
-          }
-        : { messageId, text: input.text, attachments: input.attachments, source: 'user' },
-    );
+    if (input.handoff === true) {
+      await host.sendMessage(id, {
+        messageId,
+        text: handoffInstruction(await settings.getSettings(), true),
+        attachments: [],
+        source: 'user',
+        handoff: true,
+      });
+      res.status(202).end();
+      return;
+    }
+    const taken = await agents.takePickup(id);
+    if (!taken && !messageHasContent(input)) {
+      // An empty Continue to a chat that no longer waits: a repeat of one that went.
+      res.status(202).end();
+      return;
+    }
+    const { text, attachments } = input;
+    try {
+      await host.sendMessage(id, {
+        messageId,
+        text,
+        attachments,
+        source: 'user',
+        ...(taken && { pickup: taken.pickup }),
+      });
+    } catch (err) {
+      if (taken) await agents.restorePickup(id, taken.stored);
+      throw err;
+    }
     res.status(202).end();
   });
 

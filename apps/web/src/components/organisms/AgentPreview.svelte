@@ -4,6 +4,7 @@
   import { whenVisible } from '../../lib/actions/visible.ts';
   import { groupTranscript } from '../../lib/core/transcript.ts';
   import Icon from '../atoms/Icon.svelte';
+  import PickupWaiting from '../molecules/PickupWaiting.svelte';
   import UsageBadge from '../molecules/UsageBadge.svelte';
   import type { AgentChatData, WindowControls } from '../types.ts';
   import ChatHeader from './ChatHeader.svelte';
@@ -72,7 +73,13 @@
       agentTitle={chat.agentTitle}
       sentChip={chat.sentChip}
       writtenChip={chat.writtenChip}
+      empty={chat.agent.pendingPickup ? waiting : undefined}
     />
+    {#snippet waiting()}
+      {#if chat.agent.pendingPickup}
+        <PickupWaiting title={chat.agent.pendingPickup.title} />
+      {/if}
+    {/snippet}
     {#if meta}
       <div class="meta">
         <span class="model">{modelName} · {chat.agent.effort}</span>
