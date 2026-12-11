@@ -47,6 +47,8 @@
     onSettings: (section: SettingsSection | null) => void;
     /** Opens history search for the text of earlier chats. */
     onHistory: (query: string) => void;
+    /** Opens the Usage screen. */
+    onUsage: () => void;
   }
 
   let {
@@ -58,6 +60,7 @@
     onOpenFolder,
     onSettings,
     onHistory,
+    onUsage,
   }: Props = $props();
 
   const workspaces = getWorkspacesStore();
@@ -234,6 +237,15 @@
       });
     }
 
+    list.push({
+      key: 'usage',
+      target: { kind: 'usage' },
+      title: 'Usage',
+      detail: 'Tokens and cost over time',
+      current: false,
+      recentAt: null,
+    });
+
     if (files?.workspaceId === workspaceId) {
       for (const path of files.paths) {
         list.push({
@@ -341,6 +353,9 @@
         return;
       case 'history':
         onHistory(target.text);
+        return;
+      case 'usage':
+        onUsage();
         return;
     }
   }

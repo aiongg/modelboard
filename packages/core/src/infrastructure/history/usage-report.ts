@@ -173,14 +173,12 @@ export const usageReport = (
     const f = (d.families[fam] ??= { tokens: 0, cost: 0 });
     f.tokens += tokensOf(r);
     f.cost += cost ?? 0;
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- '' is unknown too
     const model = r.model || 'unknown';
     add(slot(byModel, model), r, cost);
     add(slot(byAccount, r.acct), r, cost);
     add(slot(byCwd, r.cwd), r, cost);
     if (r.sub) {
       add(sub, r, cost);
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- '' is unknown too
       const type = r.atype || 'unknown';
       let t = byType.get(type);
       if (!t) {

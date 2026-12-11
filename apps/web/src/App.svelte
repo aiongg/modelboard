@@ -49,6 +49,7 @@
     setRouter,
     setGithubStore,
     setHistoryStore,
+    setUsageStore,
     setSettingsStore,
     setUploadsStore,
     setViewportStore,
@@ -63,6 +64,7 @@
   import { PairingStore } from './lib/state/pairingStore.svelte.ts';
   import { GithubStore } from './lib/state/githubStore.svelte.ts';
   import { HistoryStore } from './lib/state/historyStore.svelte.ts';
+  import { UsageStore } from './lib/state/usageStore.svelte.ts';
   import { SettingsStore } from './lib/state/settingsStore.svelte.ts';
   import { UploadsStore } from './lib/state/uploadsStore.svelte.ts';
   import { ViewportStore } from './lib/state/viewportStore.svelte.ts';
@@ -72,6 +74,7 @@
   import {
     SavedAttachments,
     SavedHistorySearch,
+    SavedUsageInput,
     SavedMachineId,
     SavedMachineWorkspaces,
     SavedMessage,
@@ -154,21 +157,29 @@
   });
   const commandsStore = new CommandsStore(createHttpCommandGateway(http));
   const githubStore = new GithubStore(createHttpGithubGateway(http));
+  const historyGateway = createHttpHistoryGateway(
+    createHttpClient({
+      timeoutMs: HISTORY_TIMEOUT_MS,
+      onUnauthorized: () => {
+        authStore.markSignedOut();
+      },
+      router: machineRouter,
+    }),
+  );
+  // Offline machines are skipped, so they never hold up the others.
+  const onlineMachines = () => [
+    null,
+    ...machinesStore.list.filter((m) => m.online).map((m) => m.id),
+  ];
   const historyStore = new HistoryStore(
-    createHttpHistoryGateway(
-      createHttpClient({
-        timeoutMs: HISTORY_TIMEOUT_MS,
-        onUnauthorized: () => {
-          authStore.markSignedOut();
-        },
-        router: machineRouter,
-      }),
-    ),
+    historyGateway,
     createLocalKeyedStorage('history', SavedHistorySearch),
-    {
-      // Offline machines are skipped, so they never hold up the others.
-      machines: () => [null, ...machinesStore.list.filter((m) => m.online).map((m) => m.id)],
-    },
+    { machines: onlineMachines },
+  );
+  const usageStore = new UsageStore(
+    historyGateway,
+    createLocalKeyedStorage('usage', SavedUsageInput),
+    { machines: onlineMachines },
   );
   const viewportStore = new ViewportStore(createLocalViewportStorage(), animate);
   const layoutStore = new LayoutStore();
@@ -222,6 +233,7 @@
   setDevicePrefsStore(devicePrefsStore);
   setRouter(router);
   setHistoryStore(historyStore);
+  setUsageStore(usageStore);
   setUploadsStore(uploadsStore);
   setFileGateway(createHttpFileGateway(http, { routes: machineRouter }));
   setDiffGateway(createHttpDiffGateway(http));
@@ -351,6 +363,7 @@
   onDestroy(() => {
     stopReachable();
     historyStore.dispose();
+    usageStore.dispose();
     realtime.dispose();
     appUpdate.dispose();
     stopWake();
