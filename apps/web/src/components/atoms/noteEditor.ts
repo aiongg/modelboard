@@ -222,7 +222,8 @@ export const createNoteEditor = (parent: HTMLElement, options: NoteEditorOptions
         ? EditorView.scrollIntoView(anchor, { y: 'nearest' })
         : EditorView.scrollIntoView(anchor, {
             y: 'start',
-            yMargin: Math.max(0, clientY - top - view.defaultLineHeight / 2),
+            // In screen pixels, like the rects CodeMirror compares it with.
+            yMargin: Math.max(0, clientY - top - (view.defaultLineHeight * view.scaleY) / 2),
           }),
   });
 
