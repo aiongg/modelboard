@@ -1,6 +1,10 @@
 <script lang="ts">
+  import FolderTree from '@lucide/svelte/icons/folder-tree';
+  import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
   import LogOut from '@lucide/svelte/icons/log-out';
   import Menu from '@lucide/svelte/icons/menu';
+  import MessageSquare from '@lucide/svelte/icons/message-square';
+  import MessagesSquare from '@lucide/svelte/icons/messages-square';
   import Search from '@lucide/svelte/icons/search';
   import Settings from '@lucide/svelte/icons/settings';
   import {
@@ -16,14 +20,20 @@
   import Icon from '../components/atoms/Icon.svelte';
   import IconButton from '../components/atoms/IconButton.svelte';
   import Panel from '../components/atoms/Panel.svelte';
+  import ChatsScreen from '../components/organisms/ChatsScreen.svelte';
   import FolderPicker from '../components/organisms/FolderPicker.svelte';
+  import NoChatScreen from '../components/organisms/NoChatScreen.svelte';
   import SideNav from '../components/organisms/SideNav.svelte';
+  import TabBar from '../components/organisms/TabBar.svelte';
+  import WorkspaceSwitcher from '../components/organisms/WorkspaceSwitcher.svelte';
   import WorkspaceTabs from '../components/organisms/WorkspaceTabs.svelte';
   import AppShell from '../components/templates/AppShell.svelte';
   import type {
     ChatView,
+    IconComponent,
     MachineChoice,
-    NeedsYouView,
+    TabView,
+    WorkspaceChatView,
     WorkspaceView,
   } from '../components/types.ts';
   import {
@@ -42,12 +52,18 @@
     type ShortcutId,
   } from '../lib/core/shortcuts.ts';
   import { agentActivity, newsEndedAt, type AgentActivity } from '../lib/core/agentStatus.ts';
-  import { needsYou, workspaceActivity, type ChatAttention } from '../lib/core/attention.ts';
+  import {
+    needsYou,
+    recentChats,
+    workspaceActivity,
+    type ChatAttention,
+  } from '../lib/core/attention.ts';
   import { baseName, byRecent, filterByPath, tabAfterClose } from '../lib/core/tabs.ts';
   import { retentionWarnings as retentionWarningsFor } from '../lib/core/retention.ts';
   import { formatElapsed } from '../lib/core/usage.ts';
   import {
     agentPath,
+    chatsPath,
     parseRoute,
     routePath,
     routeWorkspaceId,
@@ -55,6 +71,7 @@
     workspacePath,
     type SettingsSection,
   } from '../lib/routing/routes.ts';
+  import { routeTab, TABS, tabPath, type Tab } from '../lib/routing/tabs.ts';
   import {
     getAuthStore,
     getAgentsStore,
@@ -71,9 +88,10 @@
   import AgentPage from './AgentPage.svelte';
   import type { BoardCommands } from './boardCommands.ts';
   import EmptyPage from './EmptyPage.svelte';
-  import { backToBoard, type ItemRoute } from './itemRoutes.ts';
+  import { backFromChat, backToBoard, type ItemRoute } from './itemRoutes.ts';
   import DiffPage from './DiffPage.svelte';
   import GithubPage from './GithubPage.svelte';
+  import FilesPage from './FilesPage.svelte';
   import FilePage from './FilePage.svelte';
   import NotePage from './NotePage.svelte';
   import OmniSearchPage from './OmniSearchPage.svelte';
@@ -114,7 +132,7 @@
   let now = $state(Date.now());
 
   $effect(() => {
-    if (!navShown) return;
+    if (!navShown && tab !== 'chats') return;
     now = Date.now();
     const timer = setInterval(() => {
       now = Date.now();
@@ -143,14 +161,36 @@
       showRoute();
       return;
     }
+    // The tabs are small screens'; large ones show the board, with the navigation beside it.
+    if (
+      (route.kind === 'chats' || route.kind === 'chat' || route.kind === 'files') &&
+      !layout.compact
+    ) {
+      const shown = route.workspaceId;
+      router.navigate(shown ? workspacePath(shown) : '/', { replace: true });
+      showRoute();
+      return;
+    }
+    const last = devicePrefs.lastChat;
+    if (route.kind === 'chat' && last) {
+      router.navigate(agentPath(last.workspaceId, last.agentId), { replace: true });
+      showRoute();
+      return;
+    }
     const workspaceId = routeWorkspaceId(route);
     if (workspaceId === null) {
       const latest = byRecent(workspaces.tabs)[0];
       if (latest) {
+        // Phones open on Chats: what needs the user comes first there.
         const path =
-          route.kind === 'settings'
-            ? settingsPath(latest.id, route.section)
-            : workspacePath(latest.id);
+          route.kind === 'settings' ||
+          route.kind === 'chats' ||
+          route.kind === 'chat' ||
+          route.kind === 'files'
+            ? routePath({ ...route, workspaceId: latest.id })
+            : layout.compact && route.kind === 'home'
+              ? chatsPath(latest.id)
+              : workspacePath(latest.id);
         router.navigate(path, { replace: true });
         showRoute();
       } else workspaces.activeId = null;
@@ -160,6 +200,11 @@
     if (!workspace) {
       // It may be on a machine that has not listed its workspaces yet.
       if (!workspaces.settled) return;
+      if (last?.workspaceId === workspaceId) {
+        untrack(() => {
+          devicePrefs.setLastChat(null);
+        });
+      }
       router.navigate('/', { replace: true });
       showRoute();
       return;
@@ -243,24 +288,22 @@
   let navQuery = $state('');
 
   /** Open workspaces first, then the rest; each by recent use. */
-  const navWorkspaceViews = $derived<WorkspaceView[]>(
-    filterByPath(
-      workspaces.recent
-        .filter((w) => w.open)
-        .concat(workspaces.recent.filter((w) => !w.open))
-        .map((w) => ({
-          id: w.id,
-          label: baseName(w.path),
-          path: workspaces.pathOf(w),
-          open: w.open,
-          current: w.id === workspaces.activeId,
-          href: workspacePath(w.id),
-          activity: activityByWorkspace.get(w.id) ?? 'idle',
-          ...workspaceMachine(workspaces, machines, w),
-        })),
-      navQuery,
-    ),
+  const workspaceViews = $derived<WorkspaceView[]>(
+    workspaces.recent
+      .filter((w) => w.open)
+      .concat(workspaces.recent.filter((w) => !w.open))
+      .map((w) => ({
+        id: w.id,
+        label: baseName(w.path),
+        path: workspaces.pathOf(w),
+        open: w.open,
+        current: w.id === workspaces.activeId,
+        href: workspacePath(w.id),
+        activity: activityByWorkspace.get(w.id) ?? 'idle',
+        ...workspaceMachine(workspaces, machines, w),
+      })),
   );
+  const navWorkspaceViews = $derived(filterByPath(workspaceViews, navQuery));
 
   const chatQuery = $derived(navQuery.trim());
   /** Snippets of the chats whose messages match, by agent id, for one workspace and query. */
@@ -331,9 +374,9 @@
     });
   });
 
-  /** Chats of every workspace that need the user and match the query, most urgent first. */
-  const needsYouViews = $derived<NeedsYouView[]>(
-    needsYou(chatAttention).flatMap((chat) => {
+  /** The chats among `chats` whose titles match the query, as the navigation lists them. */
+  function workspaceChatViews(chats: readonly ChatAttention[]): WorkspaceChatView[] {
+    return chats.flatMap((chat) => {
       if (!titleMatches(chat.title, chatQuery)) return [];
       const workspace = workspaces.all.get(chat.workspaceId);
       return [
@@ -349,8 +392,14 @@
           closed: chat.closed,
         },
       ];
-    }),
-  );
+    });
+  }
+
+  const needingYou = $derived(needsYou(chatAttention));
+  /** Chats of every workspace that need the user and match the query, most urgent first. */
+  const needsYouViews = $derived(workspaceChatViews(needingYou));
+  /** While searching on the Chats tab: the shown workspace's closed chats that match. */
+  const closedViews = $derived(chatViews.filter((c) => c.closed));
 
   /** After a pick in the drawer; the pinned navigation stays. */
   function leaveNav() {
@@ -372,8 +421,8 @@
     router.navigate(agentPath(board.workspaceId, agentId));
   }
 
-  /** Goes to a chat that needs the user, in its own workspace. */
-  function openNeedsYou(chat: NeedsYouView) {
+  /** Goes to a chat of any workspace, in its own workspace. */
+  function openWorkspaceChat(chat: WorkspaceChatView) {
     if (chat.workspaceId === activeBoard?.workspaceId) {
       openChat(chat.id);
       return;
@@ -404,6 +453,46 @@
     layout.compact && itemRoute?.workspaceId === workspaces.activeId ? itemRoute : null,
   );
 
+  /** Small screens' tab; null on large screens, which have none. */
+  const tab = $derived<Tab | null>(layout.compact ? routeTab(pageRoute) : null);
+
+  /** Small screens' Chats tab: the other chats of every workspace, newest first. */
+  const recentViews = $derived(
+    tab === 'chats' ? workspaceChatViews(recentChats(chatAttention)) : [],
+  );
+
+  // The Chat tab comes back to the chat last open full screen, also after a reload.
+  $effect(() => {
+    const shown = fullscreen;
+    if (shown?.kind !== 'agent') return;
+    untrack(() => {
+      devicePrefs.setLastChat({ workspaceId: shown.workspaceId, agentId: shown.agentId });
+    });
+  });
+
+  const TAB_LOOKS: Record<Tab, { readonly label: string; readonly icon: IconComponent }> = {
+    chats: { label: 'Chats', icon: MessagesSquare },
+    chat: { label: 'Chat', icon: MessageSquare },
+    files: { label: 'Files', icon: FolderTree },
+    board: { label: 'Board', icon: LayoutDashboard },
+  };
+
+  const barTabs = $derived<TabView[]>(
+    TABS.map((id) => ({
+      id,
+      ...TAB_LOOKS[id],
+      current: id === tab,
+      badge: id === 'chats' ? needingYou.length : 0,
+      badgeLabel: 'need you',
+    })),
+  );
+
+  function selectTab(id: string) {
+    const target = TABS.find((t) => t === id);
+    if (!target) return;
+    router.navigate(tabPath(target, workspaces.activeId, devicePrefs.lastChat));
+  }
+
   function selectWorkspace(id: string) {
     router.navigate(workspacePath(id as WorkspaceId));
   }
@@ -411,6 +500,7 @@
   function closeTab(id: string) {
     const closing = id as WorkspaceId;
     const wasActive = closing === workspaces.activeId;
+    if (devicePrefs.lastChat?.workspaceId === closing) devicePrefs.setLastChat(null);
     const next = tabAfterClose(workspaces.tabs, closing);
     workspaces.close(closing);
     if (wasActive) router.navigate(next ? workspacePath(next) : '/');
@@ -457,6 +547,17 @@
 
   /** The shown board's commands, while its page is mounted. */
   let boardCommands = $state.raw<BoardCommands | null>(null);
+
+  /** Starts a chat in the shown workspace, opened full screen with the composer focused. */
+  const newChat = $derived(
+    boardCommands
+      ? () => {
+          leaveNav();
+          boardCommands?.newChat('');
+        }
+      : undefined,
+  );
+
   let omniOpen = $state(false);
   let omniQuery = $state('');
 
@@ -469,7 +570,7 @@
 
   /** Runs a board command; false when no board is on screen or the command did nothing. */
   function onBoard(run: (commands: BoardCommands) => boolean): boolean {
-    if (!boardCommands || fullscreen) return false;
+    if (!boardCommands || fullscreen || (tab !== null && tab !== 'board')) return false;
     return run(boardCommands);
   }
 
@@ -483,7 +584,8 @@
       return true;
     }
     if (fullscreen) {
-      backToBoard(router, fullscreen.workspaceId);
+      if (fullscreen.kind === 'agent') backFromChat(router, fullscreen.workspaceId);
+      else backToBoard(router, fullscreen.workspaceId);
       return true;
     }
     return onBoard((board) => board.returnFromZoom());
@@ -568,14 +670,13 @@
       drawerOpen = false;
       navQuery = '';
     }}
-    onPinnedChange={layout.compact ? undefined : setNavPinned}
-    compact={layout.compact}
+    onPinnedChange={setNavPinned}
     query={navQuery}
     onQuery={(query: string) => {
       navQuery = query;
     }}
     needsYou={needsYouViews}
-    onSelectNeedsYou={openNeedsYou}
+    onSelectNeedsYou={openWorkspaceChat}
     chatsWorkspace={activeTab?.label ?? null}
     chats={chatViews}
     searchingChats={chatQuery !== '' && currentHits === null}
@@ -619,45 +720,131 @@
   {@render sideNav(true)}
 {/snippet}
 
-<AppShell nav={navPinned ? navColumn : undefined}>
-  {#snippet start()}
-    {#if !navPinned}
-      <IconButton
-        icon={Menu}
-        label="Menu"
-        size="sm"
-        dot={retentionWarnings.length > 0}
-        onclick={() => {
-          drawerOpen = true;
+{#snippet startButtons()}
+  {#if !navPinned}
+    <IconButton
+      icon={Menu}
+      label="Menu"
+      size="sm"
+      dot={retentionWarnings.length > 0}
+      onclick={() => {
+        drawerOpen = true;
+      }}
+    />
+  {/if}
+  {@render searchButton('sm')}
+{/snippet}
+
+{#snippet searchButton(size: 'sm' | 'md')}
+  <IconButton
+    icon={Search}
+    label="Search"
+    {size}
+    title={searchKeys ? `Search (${searchKeys.text})` : 'Search'}
+    aria-keyshortcuts={searchKeys?.aria}
+    onclick={() => {
+      openOmni('');
+    }}
+  />
+{/snippet}
+
+{#snippet compactEnd()}
+  {@render searchButton('md')}
+{/snippet}
+
+{#snippet chatsScreen()}
+  <ChatsScreen
+    query={navQuery}
+    onQuery={(query: string) => {
+      navQuery = query;
+    }}
+    needsYou={needsYouViews}
+    recent={recentViews}
+    onSelectChat={openWorkspaceChat}
+    closedWorkspace={activeTab?.label ?? null}
+    closed={closedViews}
+    onSelectClosed={openChat}
+    searchingChats={chatQuery !== '' && currentHits === null}
+    workspaces={navWorkspaceViews}
+    onSelectWorkspace={(id: string) => {
+      leaveNav();
+      selectWorkspace(id);
+    }}
+    onNewChat={newChat}
+    onSettings={() => {
+      openSettings();
+    }}
+    settingsWarning={retentionWarnings.length > 0}
+    onLogOut={() => {
+      leaveNav();
+      void auth.logout();
+    }}
+  />
+{/snippet}
+
+{#snippet noChatScreen()}
+  <NoChatScreen
+    onChats={() => {
+      selectTab('chats');
+    }}
+  />
+{/snippet}
+
+{#snippet switcher()}
+  <WorkspaceSwitcher
+    current={activeTab ?? null}
+    workspaces={workspaceViews}
+    onSelect={selectWorkspace}
+    onClose={closeTab}
+    onOpenFolder={showPicker}
+  />
+{/snippet}
+
+{#snippet filesScreen()}
+  {#if workspaces.activeId}
+    {#key workspaces.activeId}
+      <FilesPage workspaceId={workspaces.activeId} header={switcher} />
+    {/key}
+  {/if}
+{/snippet}
+
+{#snippet tabBar()}
+  <TabBar tabs={barTabs} onSelect={selectTab} />
+{/snippet}
+
+{#snippet shellTabBar()}
+  <TabBar tabs={barTabs} onSelect={selectTab} covered={fullscreen !== null} />
+{/snippet}
+
+<AppShell
+  nav={navPinned ? navColumn : undefined}
+  start={layout.compact ? undefined : startButtons}
+  end={layout.compact ? compactEnd : undefined}
+  screen={tab === 'chats'
+    ? chatsScreen
+    : tab === 'chat' && pageRoute.kind === 'chat'
+      ? noChatScreen
+      : tab === 'files'
+        ? filesScreen
+        : undefined}
+  bottom={tab === null ? undefined : shellTabBar}
+>
+  {#snippet tabs()}
+    {#if layout.compact}
+      {@render switcher()}
+    {:else}
+      <WorkspaceTabs
+        tabs={tabViews}
+        activeId={workspaces.activeId}
+        onSelect={selectWorkspace}
+        onClose={closeTab}
+        onOpenFolder={showPicker}
+        onMove={(id: string, index: number) => {
+          workspaces.move(id as WorkspaceId, index);
         }}
       />
     {/if}
-    <IconButton
-      icon={Search}
-      label="Search"
-      size="sm"
-      title={searchKeys ? `Search (${searchKeys.text})` : 'Search'}
-      aria-keyshortcuts={searchKeys?.aria}
-      onclick={() => {
-        openOmni('');
-      }}
-    />
   {/snippet}
-
-  {#snippet tabs()}
-    <WorkspaceTabs
-      tabs={tabViews}
-      activeId={workspaces.activeId}
-      compact={layout.compact}
-      onSelect={selectWorkspace}
-      onClose={closeTab}
-      onOpenFolder={showPicker}
-      onMove={(id: string, index: number) => {
-        workspaces.move(id as WorkspaceId, index);
-      }}
-    />
-  {/snippet}
-
   {#if workspaces.loadState.kind === 'failed'}
     <div class="notice">
       <Panel role="alert">
@@ -693,7 +880,11 @@
     {#if fullscreen}
       {#key routePath(fullscreen)}
         {#if fullscreen.kind === 'agent'}
-          <AgentPage workspaceId={fullscreen.workspaceId} agentId={fullscreen.agentId} />
+          <AgentPage
+            workspaceId={fullscreen.workspaceId}
+            agentId={fullscreen.agentId}
+            footer={tab === 'chat' ? tabBar : undefined}
+          />
         {:else if fullscreen.kind === 'github'}
           <GithubPage workspaceId={fullscreen.workspaceId} itemId={fullscreen.itemId} />
         {:else if fullscreen.kind === 'note'}
@@ -714,7 +905,7 @@
       />
     {/if}
 
-    {#if !navPinned}{@render sideNav(false)}{/if}
+    {#if !navPinned && !layout.compact}{@render sideNav(false)}{/if}
 
     <OmniSearchPage
       open={omniOpen}

@@ -3,6 +3,7 @@ import { Agent } from './agent.ts';
 import { AgentEntry } from './agent-entry.ts';
 import { BoardItem } from './board-item.ts';
 import { AgentId, EntryId, ItemId } from './ids.ts';
+import { Workspace } from './workspace.ts';
 
 /**
  * Realtime events for one workspace, sent over SSE as unnamed messages whose `data` is the
@@ -12,6 +13,11 @@ import { AgentId, EntryId, ItemId } from './ids.ts';
 export const WorkspaceEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('board.item_upserted'), item: BoardItem }),
   z.object({ type: z.literal('board.item_deleted'), itemId: ItemId }),
+  /**
+   * A workspace was created or (re)opened as a tab. Published on the workspace's own id, so
+   * the cross-workspace feeds hear of it; no browser streams a workspace it has not shown.
+   */
+  z.object({ type: z.literal('workspace.upserted'), workspace: Workspace }),
   z.object({ type: z.literal('agent.upserted'), agent: Agent }),
   z.object({ type: z.literal('agent.entry'), entry: AgentEntry }),
   /**

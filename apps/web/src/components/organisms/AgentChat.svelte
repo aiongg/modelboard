@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
+  import ChevronUp from '@lucide/svelte/icons/chevron-up';
   import Gauge from '@lucide/svelte/icons/gauge';
   import X from '@lucide/svelte/icons/x';
   import type { AgentConfigFields, MessageId, PermissionRequestId } from '@modelboard/shared';
@@ -9,6 +11,7 @@
   import { groupTranscript, hasTurns } from '../../lib/core/transcript.ts';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
+  import { formatTokens } from '../../lib/core/usage.ts';
   import { escape } from '../../lib/actions/escape.ts';
   import { isBusy } from '../../lib/core/agentStatus.ts';
   import {
@@ -19,6 +22,7 @@
     isClearCommand,
     sentSinceLastTurn,
   } from '../../lib/core/pickup.ts';
+  import AccountPicker from '../molecules/AccountPicker.svelte';
   import Composer from '../molecules/Composer.svelte';
   import PickupOffer from '../molecules/PickupOffer.svelte';
   import PickupWaiting from '../molecules/PickupWaiting.svelte';
@@ -146,6 +150,18 @@
     actions.onDraft('');
   }
   const uploading = $derived(chat.attachments.some((chip) => chip.upload !== undefined));
+
+  /** Full screen, the model, usage and account row stays folded into one line until tapped. */
+  let metaOpen = $state(false);
+  const metaSummary = $derived(
+    [
+      chat.models.find((m) => m.id === agent.model)?.displayName ?? agent.model,
+      agent.effort,
+      agent.context ? formatTokens(agent.context.usedTokens) : null,
+    ]
+      .filter((part) => part !== null)
+      .join(' · '),
+  );
 </script>
 
 <div
@@ -250,26 +266,55 @@
       commands={chat.commands}
       onNeedCommands={actions.onNeedCommands}
     />
-    <div class="meta">
-      <ModelEffortPicker
-        model={agent.model}
-        effort={agent.effort}
-        models={chat.models}
-        warnReread={hasTurns(chat.entries)}
-        onChange={(patch: Partial<AgentConfigFields>) => {
-          actions.onConfigure(patch);
+    {#if variant === 'window' || metaOpen}
+      <div class="meta">
+        <ModelEffortPicker
+          model={agent.model}
+          effort={agent.effort}
+          models={chat.models}
+          warnReread={hasTurns(chat.entries)}
+          onChange={(patch: Partial<AgentConfigFields>) => {
+            actions.onConfigure(patch);
+          }}
+        />
+        <UsageBadge
+          lastActivityAt={agent.lastActivityAt}
+          usage={agent.usage}
+          context={agent.context}
+          {quota}
+          {accountLabel}
+          handOffBlocked={handoffBlocked(agent, chat.outbox)}
+          onHandOff={actions.onHandOff}
+        />
+        {#if variant === 'fullscreen'}
+          <AccountPicker
+            account={agent.account}
+            accounts={chat.accounts}
+            quota={chat.quota}
+            onOpen={actions.onNeedQuota}
+            warnReread={hasTurns(chat.entries)}
+            compact
+            onChange={(account: string | null) => {
+              actions.onConfigure({ account });
+            }}
+          />
+        {/if}
+      </div>
+    {/if}
+    {#if variant === 'fullscreen'}
+      <button
+        type="button"
+        class="meta-toggle"
+        aria-expanded={metaOpen}
+        aria-label="Model and usage: {metaSummary}"
+        onclick={() => {
+          metaOpen = !metaOpen;
         }}
-      />
-      <UsageBadge
-        lastActivityAt={agent.lastActivityAt}
-        usage={agent.usage}
-        context={agent.context}
-        {quota}
-        {accountLabel}
-        handOffBlocked={handoffBlocked(agent, chat.outbox)}
-        onHandOff={actions.onHandOff}
-      />
-    </div>
+      >
+        <span class="meta-summary">{metaSummary}</span>
+        <Icon icon={metaOpen ? ChevronDown : ChevronUp} size={16} />
+      </button>
+    {/if}
   </div>
 </div>
 
@@ -327,10 +372,33 @@
 
   .fullscreen .meta {
     --touch-min: 48px;
+    flex-wrap: wrap;
+    justify-content: flex-start;
     align-items: center;
     min-height: var(--touch-min);
     /* The row's own height spaces the chips from the composer. */
     margin-top: calc(-1 * var(--space-2));
+  }
+
+  .meta-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-1);
+    min-height: 40px;
+    margin-top: calc(-1 * var(--space-1));
+    padding: 0 var(--space-1);
+    border: 0;
+    background: transparent;
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+    cursor: pointer;
+  }
+
+  .meta-summary {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .error {

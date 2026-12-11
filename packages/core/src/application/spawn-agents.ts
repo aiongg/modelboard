@@ -13,6 +13,7 @@ import type {
   BoardItem,
   Effort,
   ModelId,
+  Workspace,
   WorkspaceEvent,
   WorkspaceId,
 } from '@modelboard/shared';
@@ -67,14 +68,20 @@ export const makeSpawnAgents =
 
       // Group specs by target workspace so each board is laid out once.
       const groups = new Map<WorkspaceId, number[]>();
+      const touched = new Map<WorkspaceId, Workspace>();
       for (const [index, realPath] of realPaths.entries()) {
-        const workspaceId =
-          realPath === undefined || realPath === parentWorkspace.path
-            ? parentWorkspace.id
-            : (await ensureOpenWorkspace(r, newWorkspaceId(), realPath, now)).workspace.id;
+        let workspaceId = parentWorkspace.id;
+        if (realPath !== undefined && realPath !== parentWorkspace.path) {
+          const { workspace } = await ensureOpenWorkspace(r, newWorkspaceId(), realPath, now);
+          workspaceId = workspace.id;
+          touched.set(workspace.id, workspace);
+        }
         groups.set(workspaceId, [...(groups.get(workspaceId) ?? []), index]);
       }
 
+      for (const [workspaceId, workspace] of touched) {
+        published.push({ workspaceId, event: { type: 'workspace.upserted', workspace } });
+      }
       const settings = await r.settings.get();
       const results: SpawnedAgent[] = [];
       for (const [workspaceId, indexes] of groups) {
