@@ -223,8 +223,18 @@ describe('pruneLegacyEntries', () => {
       parentToolUseId: 'task-1',
       result: null,
     });
-    await repos.entries.upsert({ ...content, id: 'msg_1:0' as EntryId, kind: 'assistant_text', text: 'One' });
-    await repos.entries.upsert({ ...content, id: 'old:0' as EntryId, kind: 'assistant_text', text: 'Old' });
+    await repos.entries.upsert({
+      ...content,
+      id: 'msg_1:0' as EntryId,
+      kind: 'assistant_text',
+      text: 'One',
+    });
+    await repos.entries.upsert({
+      ...content,
+      id: 'old:0' as EntryId,
+      kind: 'assistant_text',
+      text: 'Old',
+    });
 
     const deps = { repos, transcripts: service, logger: pino({ level: 'silent' }) };
     expect(await pruneLegacyEntries(deps)).toEqual({ agents: 1, deleted: 2, kept: 1, matched: 3 });

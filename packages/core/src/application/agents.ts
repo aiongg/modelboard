@@ -1,8 +1,4 @@
-import {
-  DEFAULT_AGENT_TITLE,
-  ITEM_KIND_SPECS,
-  titleMatches,
-} from '@modelboard/shared';
+import { DEFAULT_AGENT_TITLE, ITEM_KIND_SPECS, titleMatches } from '@modelboard/shared';
 import type {
   Account,
   AccountName,

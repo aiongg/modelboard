@@ -36,7 +36,7 @@ export const matchUserMarks = (
     if (mark.claudeUuid !== null) claimedUpTo.set(mark.claudeUuid, i);
   });
   const open = (mark: AgentMark | undefined): mark is AgentMark =>
-    mark !== undefined && mark.claudeUuid === null && markText(mark) !== null;
+    mark?.claudeUuid === null && markText(mark) !== null;
   const matches: UserMarkMatch[] = [];
   let next = 0;
   for (const line of lines) {
@@ -77,7 +77,8 @@ const findRun = (
     for (let end = start; end < users.length; end++) {
       const mark = users[end];
       if (!open(mark)) break;
-      joined = end === start ? (markText(mark) ?? '') : joined + BATCH_SEPARATOR + markText(mark);
+      const text = markText(mark) ?? '';
+      joined = end === start ? text : joined + BATCH_SEPARATOR + text;
       const trimmed = joined.trim();
       if (trimmed === target) return [start, end];
       if (!target.startsWith(joined.trimStart())) break;
