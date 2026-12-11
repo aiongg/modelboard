@@ -1,25 +1,56 @@
-import type { Agent, AgentEntry, AgentId, EntryId } from '@modelboard/shared';
+import {
+  ENTRIES_PAGE_MAX,
+  newMessageId,
+  type Agent,
+  type AgentConfigFields,
+  type AgentEntry,
+  type AgentId,
+  type EntryId,
+  type MessageId,
+  type PermissionRequestId,
+  type WorkspaceId,
+} from '@modelboard/shared';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+import { nowTimestamp } from '../core/clock.ts';
+import { definedFields } from '../core/objects.ts';
+import {
+  isOpenEntry,
+  mergeEntries,
+  type LiveDelta,
+  type OutgoingMessage,
+} from '../core/transcript.ts';
+import type { AgentGateway } from '../ports/agentGateway.ts';
+import { errorMessage } from '../ports/errors.ts';
 
-/** Text an agent is streaming into an entry that is not stored yet. */
-export interface LiveDelta {
-  readonly entryId: EntryId;
-  readonly kind: 'text' | 'thinking';
-  readonly text: string;
-}
+export type { LiveDelta } from '../core/transcript.ts';
 
 /**
- * Agents of every loaded workspace, their transcript entries and live partial text. The server
- * owns agents (the host writes their runtime state), so server versions always win over the
- * optimistic copy made when an agent is created here.
+ * Agents of every loaded workspace, their transcript entries, live partial text, and the
+ * messages typed here that the server has not echoed yet. The server owns agents (the host
+ * writes their runtime state), so server versions always win over optimistic copies.
  */
 export class AgentsStore {
   readonly agents = new SvelteMap<AgentId, Agent>();
   /** Transcript entries per agent, in `seq` order. */
   readonly entries = new SvelteMap<AgentId, AgentEntry[]>();
   readonly deltas = new SvelteMap<AgentId, LiveDelta>();
+  /** Messages sent from this device, until their `user_message` entry arrives. */
+  readonly outbox = new SvelteMap<AgentId, OutgoingMessage[]>();
+  /** Last failed command per agent, shown in its chat until dismissed. */
+  readonly errors = new SvelteMap<AgentId, string>();
+  /** Agents whose transcript has been fetched at least once. */
+  readonly loaded = new SvelteSet<AgentId>();
 
+  readonly #gateway: AgentGateway;
   readonly #optimistic = new SvelteSet<AgentId>();
+  readonly #createdHere = new SvelteSet<AgentId>();
+  readonly #loading = new SvelteMap<AgentId, Promise<void>>();
+  /** A stream dropped mid-entry: its remaining chunks would show a fragment, so skip them. */
+  readonly #brokenDeltas = new SvelteMap<AgentId, EntryId>();
+
+  constructor(gateway: AgentGateway) {
+    this.#gateway = gateway;
+  }
 
   get(id: AgentId): Agent | undefined {
     return this.agents.get(id);
@@ -29,6 +60,7 @@ export class AgentsStore {
   addLocal(agent: Agent): void {
     this.agents.set(agent.id, agent);
     this.#optimistic.add(agent.id);
+    this.#createdHere.add(agent.id);
   }
 
   /** Applies a server version unless a newer one is already here. */
@@ -40,18 +72,13 @@ export class AgentsStore {
   }
 
   applyEntry(entry: AgentEntry): void {
-    const list = this.entries.get(entry.agentId) ?? [];
-    const index = list.findIndex((e) => e.id === entry.id);
-    const next =
-      index === -1
-        ? [...list, entry].sort((a, b) => a.seq - b.seq)
-        : list.map((e, i) => (i === index ? entry : e));
-    this.entries.set(entry.agentId, next);
-    if (this.deltas.get(entry.agentId)?.entryId === entry.id) this.deltas.delete(entry.agentId);
+    this.#merge(entry.agentId, [entry]);
   }
 
   /** Appends a streamed chunk; a chunk for another entry starts over. */
   applyDelta(agentId: AgentId, delta: LiveDelta): void {
+    if (this.#brokenDeltas.get(agentId) === delta.entryId) return;
+    this.#brokenDeltas.delete(agentId);
     const current = this.deltas.get(agentId);
     const text = current?.entryId === delta.entryId ? current.text + delta.text : delta.text;
     this.deltas.set(agentId, { ...delta, text });
@@ -60,5 +87,172 @@ export class AgentsStore {
   /** Highest stored `seq` for the agent, 0 when none is loaded. */
   lastSeq(agentId: AgentId): number {
     return this.entries.get(agentId)?.at(-1)?.seq ?? 0;
+  }
+
+  /** Fetches the whole transcript the first time a chat is shown. */
+  ensureEntries(agentId: AgentId): Promise<void> {
+    if (this.loaded.has(agentId)) return Promise.resolve();
+    // Created on this device and not saved yet: there is nothing to fetch.
+    if (this.#createdHere.has(agentId)) {
+      this.loaded.add(agentId);
+      return Promise.resolve();
+    }
+    return this.#fetchFrom(agentId, 0);
+  }
+
+  /**
+   * After the event stream reconnects: fetch what was missed for every transcript on screen in
+   * the workspace. Starts before the oldest entry that may have changed in place, and drops
+   * any half-streamed text, since deltas are never replayed.
+   */
+  resync(workspaceId: WorkspaceId): void {
+    for (const agentId of this.loaded) {
+      if (this.agents.get(agentId)?.workspaceId !== workspaceId) continue;
+      const delta = this.deltas.get(agentId);
+      if (delta) {
+        this.#brokenDeltas.set(agentId, delta.entryId);
+        this.deltas.delete(agentId);
+      }
+      const list = this.entries.get(agentId) ?? [];
+      const firstOpen = list.find(isOpenEntry);
+      void this.#fetchFrom(agentId, firstOpen ? firstOpen.seq - 1 : this.lastSeq(agentId));
+    }
+  }
+
+  /** Changes title, model, effort or account at once; restores them if the server refuses. */
+  async configure(agentId: AgentId, patch: Partial<AgentConfigFields>): Promise<void> {
+    const current = this.agents.get(agentId);
+    if (!current) return;
+    const fields = definedFields(patch);
+    const keys = Object.keys(fields) as (keyof AgentConfigFields)[];
+    if (keys.every((k) => current[k] === fields[k])) return;
+    this.agents.set(agentId, { ...current, ...fields });
+    this.#optimistic.add(agentId);
+    try {
+      this.upsert(await this.#gateway.update(agentId, fields));
+      this.errors.delete(agentId);
+    } catch (error) {
+      const now = this.agents.get(agentId);
+      if (now) {
+        const restored = Object.fromEntries(keys.map((k) => [k, current[k]]));
+        this.agents.set(agentId, { ...now, ...restored });
+      }
+      this.errors.set(agentId, `Couldn't change the agent: ${errorMessage(error)}`);
+    }
+  }
+
+  /** Shows the message at once and sends it; the host runs it after any running turn. */
+  send(agentId: AgentId, text: string): void {
+    const message: OutgoingMessage = {
+      id: newMessageId(),
+      text,
+      createdAt: nowTimestamp(),
+      state: 'sending',
+    };
+    this.outbox.set(agentId, [...(this.outbox.get(agentId) ?? []), message]);
+    void this.#deliver(agentId, message);
+  }
+
+  /** Sends a failed message again with the same id, so the server never runs it twice. */
+  retry(agentId: AgentId, messageId: MessageId): void {
+    const message = this.outbox.get(agentId)?.find((m) => m.id === messageId);
+    if (message?.state !== 'failed') return;
+    void this.#deliver(agentId, message);
+  }
+
+  async interrupt(agentId: AgentId): Promise<void> {
+    try {
+      await this.#gateway.interrupt(agentId);
+    } catch (error) {
+      this.errors.set(agentId, `Couldn't stop the agent: ${errorMessage(error)}`);
+    }
+  }
+
+  /** Shows the decision at once; reopens the request if the server refuses it. */
+  async decide(
+    agentId: AgentId,
+    requestId: PermissionRequestId,
+    decision: 'allow' | 'deny',
+  ): Promise<void> {
+    const request = this.entries
+      .get(agentId)
+      ?.find((e) => e.kind === 'permission_request' && e.requestId === requestId);
+    if (request?.kind !== 'permission_request' || request.decision !== 'pending') return;
+    const decided: AgentEntry = {
+      ...request,
+      decision: decision === 'allow' ? 'allowed' : 'denied',
+    };
+    this.#merge(agentId, [decided]);
+    try {
+      await this.#gateway.decide(agentId, requestId, { decision });
+    } catch (error) {
+      // Only undo our own guess; a server version that arrived meanwhile stays.
+      const now = this.entries.get(agentId)?.find((e) => e.id === request.id);
+      if (now === decided) this.#merge(agentId, [request]);
+      this.errors.set(agentId, `Couldn't send the decision: ${errorMessage(error)}`);
+    }
+  }
+
+  dismissError(agentId: AgentId): void {
+    this.errors.delete(agentId);
+  }
+
+  async #deliver(agentId: AgentId, message: OutgoingMessage): Promise<void> {
+    this.#setOutgoing(agentId, message.id, 'sending');
+    try {
+      await this.#gateway.sendMessage(agentId, { messageId: message.id, text: message.text });
+      this.#setOutgoing(agentId, message.id, 'sent');
+    } catch (error) {
+      this.#setOutgoing(agentId, message.id, 'failed');
+      this.errors.set(agentId, `Couldn't send the message: ${errorMessage(error)}`);
+    }
+  }
+
+  #setOutgoing(agentId: AgentId, id: MessageId, state: OutgoingMessage['state']): void {
+    const list = this.outbox.get(agentId);
+    if (!list?.some((m) => m.id === id)) return;
+    this.outbox.set(
+      agentId,
+      list.map((m) => (m.id === id ? { ...m, state } : m)),
+    );
+  }
+
+  async #fetchFrom(agentId: AgentId, after: number): Promise<void> {
+    const running = this.#loading.get(agentId);
+    if (running) return running;
+    const load = (async () => {
+      try {
+        let cursor = after;
+        for (;;) {
+          const page = await this.#gateway.listEntries(agentId, cursor);
+          this.#merge(agentId, page);
+          const last = page.at(-1);
+          if (!last || page.length < ENTRIES_PAGE_MAX) break;
+          cursor = last.seq;
+        }
+        this.loaded.add(agentId);
+      } catch (error) {
+        console.warn('Loading the transcript failed', error);
+        this.errors.set(agentId, `Couldn't load the chat: ${errorMessage(error)}`);
+      } finally {
+        this.#loading.delete(agentId);
+      }
+    })();
+    this.#loading.set(agentId, load);
+    return load;
+  }
+
+  #merge(agentId: AgentId, incoming: readonly AgentEntry[]): void {
+    if (incoming.length === 0) return;
+    this.entries.set(agentId, mergeEntries(this.entries.get(agentId) ?? [], incoming));
+    const delta = this.deltas.get(agentId);
+    if (delta && incoming.some((e) => e.id === delta.entryId)) this.deltas.delete(agentId);
+    const echoed: string[] = incoming.filter((e) => e.kind === 'user_message').map((e) => e.id);
+    const outbox = this.outbox.get(agentId);
+    if (outbox?.some((m) => echoed.includes(m.id))) {
+      const rest = outbox.filter((m) => !echoed.includes(m.id));
+      if (rest.length > 0) this.outbox.set(agentId, rest);
+      else this.outbox.delete(agentId);
+    }
   }
 }

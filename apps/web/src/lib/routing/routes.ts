@@ -40,3 +40,6 @@ export const workspacePath = (workspaceId: WorkspaceId): string =>
 /** The workspace a route shows, if any. */
 export const routeWorkspaceId = (route: Route): WorkspaceId | null =>
   route.kind === 'workspace' || route.kind === 'agent' ? route.workspaceId : null;
+
+export const agentPath = (workspaceId: WorkspaceId, agentId: AgentId): string =>
+  routePath({ kind: 'agent', workspaceId, agentId });

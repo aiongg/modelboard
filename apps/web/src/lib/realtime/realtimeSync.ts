@@ -35,7 +35,8 @@ export const dispatchWorkspaceEvent = (
 /**
  * Keeps the shown workspace live. Only one stream is open: switching tabs closes the old one,
  * and the cached board of a background tab is refreshed when it is shown again. Every
- * (re)connect refetches the snapshot, since events sent while disconnected are lost.
+ * (re)connect refetches the snapshot and the loaded transcripts, since events sent while
+ * disconnected are lost.
  */
 export class RealtimeSync {
   readonly #boards: BoardStores;
@@ -60,6 +61,7 @@ export class RealtimeSync {
     this.#stream = this.#connect(workspaceId, {
       onOpen: () => {
         void board.load();
+        this.#agents.resync(workspaceId);
       },
       onEvent: (event) => {
         dispatchWorkspaceEvent(event, board, this.#agents);

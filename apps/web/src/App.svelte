@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
+  import { createHttpAgentGateway } from './lib/api/httpAgentGateway.ts';
   import { createHttpAuthGateway } from './lib/api/httpAuthGateway.ts';
   import { createHttpBoardGateway } from './lib/api/httpBoardGateway.ts';
   import { createHttpClient } from './lib/api/httpClient.ts';
@@ -44,7 +45,7 @@
       console.error(`Dropped ${op.kind} for ${op.itemId}`, error);
     },
   });
-  const agentsStore = new AgentsStore();
+  const agentsStore = new AgentsStore(createHttpAgentGateway(http));
   const boardStores = new BoardStores({
     gateway: boardGateway,
     queue: saveQueue,
