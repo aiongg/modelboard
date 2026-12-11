@@ -5,7 +5,7 @@
     type FileSelection,
     type FileSidebar,
   } from '@modelboard/shared';
-  import FilePreview from '../components/organisms/FilePreview.svelte';
+  import FileCard from './FileCard.svelte';
   import FileWindow from '../components/organisms/FileWindow.svelte';
   import type { ItemViewProps } from './types.ts';
 
@@ -13,15 +13,7 @@
 </script>
 
 {#if ctx.compact}
-  <FilePreview
-    source={ctx.files}
-    path={item.data.path}
-    rootName={ctx.workspaceName}
-    {controls}
-    onOpen={() => {
-      ctx.onOpenItem(item.id);
-    }}
-  />
+  <FileCard {item} {controls} {ctx} />
 {:else}
   <FileWindow
     source={ctx.files}

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { NoteColor, NoteItem } from '@modelboard/shared';
-  import NotePreview from '../components/organisms/NotePreview.svelte';
+  import NoteCard from './NoteCard.svelte';
   import StickyNote from '../components/organisms/StickyNote.svelte';
   import type { ItemViewProps } from './types.ts';
 
@@ -10,15 +10,7 @@
 </script>
 
 {#if ctx.compact}
-  <NotePreview
-    text={item.data.text}
-    color={item.data.color}
-    {source}
-    {controls}
-    onOpen={() => {
-      ctx.onOpenItem(item.id);
-    }}
-  />
+  <NoteCard {item} {controls} {ctx} />
 {:else}
   <StickyNote
     text={item.data.text}

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { DiffData, DiffItem } from '@modelboard/shared';
-  import DiffPreview from '../components/organisms/DiffPreview.svelte';
+  import DiffCard from './DiffCard.svelte';
   import DiffWindow from '../components/organisms/DiffWindow.svelte';
   import type { ItemViewProps } from './types.ts';
 
@@ -8,14 +8,7 @@
 </script>
 
 {#if ctx.compact}
-  <DiffPreview
-    source={ctx.diff}
-    data={item.data}
-    {controls}
-    onOpen={() => {
-      ctx.onOpenItem(item.id);
-    }}
-  />
+  <DiffCard {item} {controls} {ctx} />
 {:else}
   <DiffWindow
     source={ctx.diff}
