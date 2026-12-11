@@ -29,6 +29,8 @@ const fakeGateway = () => {
   const gateway: BoardGateway = {
     getSnapshot: () => Promise.reject(new Error('unused')),
     createAgent: () => Promise.reject(new Error('unused')),
+    openAgentWindow: () => Promise.reject(new Error('unused')),
+    listClosedChats: () => Promise.reject(new Error('unused')),
     createItem: (...args) => record('createItem', args, item),
     updateItem: (...args) => record('updateItem', args, item),
     deleteItem: (...args) => record('deleteItem', args, undefined),

@@ -1,4 +1,5 @@
 import {
+  byRecentActivity,
   EMPTY_USAGE,
   DEFAULT_AGENT_TITLE,
   GRID_SIZE,
@@ -7,10 +8,12 @@ import {
   newAgentId,
   newItemId,
   type Agent,
+  type AgentId,
   type AgentItem,
   type Board,
   type BoardItem,
   type BoardSnapshotResponse,
+  type ClosedChat,
   type ItemId,
   type NoteItem,
   type Point,
@@ -60,6 +63,17 @@ export class BoardStore {
   readonly maxZ = $derived(
     this.items.size === 0 ? 0 : Math.max(...[...this.items.values()].map((i) => i.z)),
   );
+  /** This workspace's chats without a window, newest activity first. */
+  readonly closedAgents: Agent[] = $derived.by(() => {
+    const windowed: AgentId[] = [...this.items.values()].flatMap((item) =>
+      item.kind === 'agent' ? [item.data.agentId] : [],
+    );
+    return byRecentActivity(
+      [...this.#deps.agents.agents.values()].filter(
+        (a) => a.workspaceId === this.workspaceId && !windowed.includes(a.id),
+      ),
+    );
+  });
 
   readonly #deps: BoardDeps;
   /** Frame fields changed locally (drag, resize, raise) and not yet handed to the queue. */
@@ -185,6 +199,43 @@ export class BoardStore {
     return item.id;
   }
 
+  /**
+   * Puts a closed chat's window back at `rect` (already snapped) and returns its id. An agent
+   * that has a window keeps it: its id is returned instead.
+   */
+  reopenAgent(agentId: AgentId, rect: Rect): ItemId | null {
+    const board = this.board;
+    if (!board) return null;
+    const existing = [...this.items.values()].find(
+      (i) => i.kind === 'agent' && i.data.agentId === agentId,
+    );
+    if (existing) return existing.id;
+    const now = nowTimestamp();
+    const item: AgentItem = {
+      id: newItemId(),
+      boardId: board.id,
+      kind: 'agent',
+      ...rect,
+      z: this.maxZ + 1,
+      createdAt: now,
+      updatedAt: now,
+      data: { agentId },
+    };
+    this.items.set(item.id, item);
+    this.#deps.queue.enqueue({
+      kind: 'openAgentWindow',
+      itemId: item.id,
+      agentId,
+      input: { itemId: item.id, ...rect },
+    });
+    return item.id;
+  }
+
+  /** Closed chats whose title or messages match `query`, from the server. */
+  searchClosedChats(query: string): Promise<ClosedChat[]> {
+    return this.#deps.gateway.listClosedChats(this.workspaceId, query);
+  }
+
   /** Moves or resizes a window locally; `commit` saves it. */
   setRect(id: ItemId, rect: Rect): void {
     const item = this.items.get(id);
@@ -289,6 +340,13 @@ export class BoardStores {
 
   get(workspaceId: WorkspaceId): BoardStore {
     return this.#stores.get(workspaceId);
+  }
+
+  /** Fetches every loaded board again, e.g. after the server refused a write. */
+  reloadAll(): void {
+    for (const store of this.#stores.values()) {
+      if (store.board) void store.load();
+    }
   }
 
   /** Sends debounced edits now, e.g. before the page is hidden. */

@@ -1,7 +1,14 @@
 <script lang="ts">
   import LogOut from '@lucide/svelte/icons/log-out';
   import Menu from '@lucide/svelte/icons/menu';
-  import type { UpdateSettingsPatch, WorkspaceId } from '@modelboard/shared';
+  import {
+    chatActivityAt,
+    ITEM_KIND_SPECS,
+    titleMatches,
+    type AgentId,
+    type UpdateSettingsPatch,
+    type WorkspaceId,
+  } from '@modelboard/shared';
   import { untrack } from 'svelte';
   import Button from '../components/atoms/Button.svelte';
   import Icon from '../components/atoms/Icon.svelte';
@@ -13,14 +20,18 @@
   import WorkspaceHistory from '../components/organisms/WorkspaceHistory.svelte';
   import WorkspaceTabs from '../components/organisms/WorkspaceTabs.svelte';
   import AppShell from '../components/templates/AppShell.svelte';
-  import type { WorkspaceView } from '../components/types.ts';
+  import type { ChatView, WorkspaceView } from '../components/types.ts';
   import { baseName, byRecent, tabAfterClose } from '../lib/core/tabs.ts';
-  import { workspacePath } from '../lib/routing/routes.ts';
+  import { formatElapsed } from '../lib/core/usage.ts';
+  import { centredRect } from '../lib/core/windowGeometry.ts';
+  import { agentPath, workspacePath } from '../lib/routing/routes.ts';
   import {
     getAuthStore,
+    getBoardStores,
     getLayoutStore,
     getRouter,
     getSettingsStore,
+    getViewportStore,
     getWorkspacesStore,
   } from '../lib/state/context.ts';
   import AgentPage from './AgentPage.svelte';
@@ -32,6 +43,11 @@
   const settings = getSettingsStore();
   const layout = getLayoutStore();
   const router = getRouter();
+  const boards = getBoardStores();
+  const camera = getViewportStore();
+
+  /** Waits for a pause in typing before searching message text on the server. */
+  const CHAT_SEARCH_DELAY_MS = 250;
 
   let drawerOpen = $state(false);
   let pickerOpen = $state(false);
@@ -84,6 +100,76 @@
     })),
   );
 
+  const activeBoard = $derived(workspaces.activeId ? boards.get(workspaces.activeId) : null);
+  let chatQuery = $state('');
+  /** Snippets of the chats whose messages match, by agent id, for one workspace and query. */
+  let chatHits = $state<{
+    workspaceId: WorkspaceId;
+    query: string;
+    snippets: ReadonlyMap<string, string | null>;
+  } | null>(null);
+  const currentHits = $derived(
+    chatHits?.workspaceId === activeBoard?.workspaceId && chatHits?.query === chatQuery.trim()
+      ? chatHits.snippets
+      : null,
+  );
+
+  // Titles match locally at once; message matches come from the server after a pause.
+  $effect(() => {
+    const board = activeBoard;
+    const query = chatQuery.trim();
+    if (!board || query === '') return;
+    let current = true;
+    const timer = setTimeout(() => {
+      board.searchClosedChats(query).then(
+        (chats) => {
+          if (!current) return;
+          chatHits = {
+            workspaceId: board.workspaceId,
+            query,
+            snippets: new Map(chats.map((c) => [c.agent.id, c.snippet])),
+          };
+        },
+        (error: unknown) => {
+          console.warn('Chat search failed', error);
+          // Title matches still show; stop waiting for message matches.
+          if (current) chatHits = { workspaceId: board.workspaceId, query, snippets: new Map() };
+        },
+      );
+    }, CHAT_SEARCH_DELAY_MS);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  });
+
+  const chatViews = $derived.by<ChatView[]>(() => {
+    if (!activeBoard) return [];
+    const query = chatQuery.trim();
+    const now = Date.now();
+    return activeBoard.closedAgents.flatMap((agent) => {
+      const hit = currentHits?.has(agent.id) === true;
+      if (!hit && !titleMatches(agent.title, query)) return [];
+      return [
+        {
+          id: agent.id,
+          title: agent.title,
+          elapsed: formatElapsed(now - Date.parse(chatActivityAt(agent))),
+          snippet: currentHits?.get(agent.id) ?? null,
+        },
+      ];
+    });
+  });
+
+  /** Puts the chat's window back in view; small screens open the chat itself. */
+  function reopenChat(id: string) {
+    const board = activeBoard;
+    if (!board) return;
+    const agentId = id as AgentId;
+    board.reopenAgent(agentId, centredRect(camera.worldCentre, ITEM_KIND_SPECS.agent.defaultSize));
+    router.navigate(agentPath(board.workspaceId, agentId));
+  }
+
   const activeTab = $derived(tabViews.find((t) => t.id === workspaces.activeId));
   const agentRoute = $derived(router.route.kind === 'agent' ? router.route : null);
   // Large screens focus the agent's window on the board; small ones open it full screen.
@@ -133,6 +219,13 @@
     />
     <WorkspaceHistory
       workspaces={historyViews}
+      chats={chatViews}
+      chatsAvailable={activeBoard !== null}
+      searchingChats={chatQuery.trim() !== '' && currentHits === null}
+      onChatQuery={(query: string) => {
+        chatQuery = query;
+      }}
+      onSelectChat={reopenChat}
       onSelect={selectWorkspace}
       onOpenFolder={showPicker}
     />

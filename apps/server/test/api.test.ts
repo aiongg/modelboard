@@ -9,6 +9,7 @@ import {
   newItemId,
   newMessageId,
   newWorkspaceId,
+  Timestamp,
 } from '@modelboard/shared';
 import type {
   BoardItemResponse,
@@ -151,7 +152,8 @@ describe('api', () => {
 
   it('lists, searches and reopens closed chats', async () => {
     const { workspace } = await openWorkspace();
-    const addAgent = async (title: string, session: string, lastActivityAt: string) => {
+    const addAgent = async (title: string, session: string, at: string) => {
+      const lastActivityAt = Timestamp.parse(at);
       const body = { agentId: newAgentId(), itemId: newItemId(), x: 0, y: 0, title };
       await request(t.app).post(`/api/workspaces/${workspace.id}/agents`).send(body).expect(201);
       const runtime = {

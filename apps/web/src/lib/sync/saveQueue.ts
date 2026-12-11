@@ -1,9 +1,11 @@
 import type {
+  AgentId,
   BoardId,
   CreateAgentInput,
   CreateBoardItemInput,
   ItemId,
   NoteData,
+  OpenAgentWindowInput,
   UpdateBoardItemPatch,
   WorkspaceId,
 } from '@modelboard/shared';
@@ -29,6 +31,12 @@ export type SaveOp =
       readonly itemId: ItemId;
       readonly workspaceId: WorkspaceId;
       readonly input: CreateAgentInput;
+    }
+  | {
+      readonly kind: 'openAgentWindow';
+      readonly itemId: ItemId;
+      readonly agentId: AgentId;
+      readonly input: OpenAgentWindowInput;
     }
   | { readonly kind: 'updateItem'; readonly itemId: ItemId; readonly patch: UpdateBoardItemPatch }
   | { readonly kind: 'deleteItem'; readonly itemId: ItemId };
@@ -85,7 +93,14 @@ const defaultSchedule: Schedule = (fn, ms) => {
   };
 };
 
+const CREATES = new Set<SaveOp['kind']>(['createItem', 'createAgent', 'openAgentWindow']);
+
 const GEOMETRY_KEYS = new Set(['x', 'y', 'width', 'height']);
+
+const withGeometry = <T extends { readonly input: object }>(op: T, fields: object): T => ({
+  ...op,
+  input: { ...op.input, ...fields },
+});
 
 /** Folds `next` into `prev` when one request can carry both; PATCH carries absolute values. */
 export const coalesce = (prev: SaveOp, next: SaveOp): SaveOp | null => {
@@ -100,9 +115,10 @@ export const coalesce = (prev: SaveOp, next: SaveOp): SaveOp | null => {
       return { ...prev, input };
     }
     case 'createAgent':
+    case 'openAgentWindow':
       // The create carries geometry but not z; anything else waits for its own PATCH.
       if (data !== undefined || Object.keys(fields).some((k) => !GEOMETRY_KEYS.has(k))) return null;
-      return { ...prev, input: { ...prev.input, ...fields } };
+      return withGeometry(prev, fields);
     case 'updateItem': {
       const mergedData = prev.patch.data || data ? { ...prev.patch.data, ...data } : undefined;
       return {
@@ -159,8 +175,7 @@ export class SaveQueue {
     const lane = this.#lane(key);
 
     if (op.kind === 'deleteItem') {
-      const neverSent =
-        !lane.sent && lane.pending.some((p) => p.kind === 'createItem' || p.kind === 'createAgent');
+      const neverSent = !lane.sent && lane.pending.some((p) => CREATES.has(p.kind));
       lane.pending = neverSent ? [] : [op];
     } else {
       const last = lane.pending.at(-1);
@@ -329,6 +344,9 @@ export class SaveQueue {
         return;
       case 'createAgent':
         await this.#gateway.createAgent(op.workspaceId, op.input);
+        return;
+      case 'openAgentWindow':
+        await this.#gateway.openAgentWindow(op.agentId, op.input);
         return;
       case 'updateItem':
         await this.#gateway.updateItem(op.itemId, op.patch);
