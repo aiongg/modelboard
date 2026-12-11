@@ -16,9 +16,11 @@ import {
   type Timestamp,
 } from '@modelboard/shared';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+import { agentActivity, newsEndedAt, type AgentActivity } from '../core/agentStatus.ts';
 import { nowTimestamp } from '../core/clock.ts';
 import { definedFields } from '../core/objects.ts';
 import {
+  hasPendingPermission,
   isOpenEntry,
   mergeEntries,
   type LiveDelta,
@@ -185,6 +187,16 @@ export class AgentsStore {
 
   get(id: AgentId): Agent | undefined {
     return this.agents.get(id);
+  }
+
+  /** What the agent needs from the user, as this device sees it. */
+  activity(agent: Agent): AgentActivity {
+    return agentActivity({
+      status: agent.status,
+      lastActivityAt: newsEndedAt(agent),
+      seenAt: this.seenAt(agent.id),
+      pendingPermission: hasPendingPermission(this.entries.get(agent.id) ?? []),
+    });
   }
 
   /** An agent created on this device, shown until the server's version arrives. */

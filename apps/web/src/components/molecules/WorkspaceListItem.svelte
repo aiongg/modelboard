@@ -7,19 +7,27 @@
     /** `~/…` path. */
     path: string;
     open: boolean;
+    /** The workspace shown now. */
+    current?: boolean;
     onSelect: () => void;
   }
 
-  let { name, path, open, onSelect }: Props = $props();
+  let { name, path, open, current = false, onSelect }: Props = $props();
 </script>
 
-<button type="button" class="row" onclick={onSelect}>
+<button
+  type="button"
+  class="row"
+  class:current
+  aria-current={current ? 'true' : undefined}
+  onclick={onSelect}
+>
   <span class="icon"><Icon icon={Folder} size={16} /></span>
   <span class="text">
     <span class="name">{name}</span>
     <span class="path">{path}</span>
   </span>
-  {#if open}<span class="open" title="Open as a tab">Open</span>{/if}
+  {#if open && !current}<span class="open" title="Open as a tab">Open</span>{/if}
 </button>
 
 <style>
@@ -28,7 +36,7 @@
     align-items: center;
     gap: var(--space-3);
     width: 100%;
-    min-height: 44px;
+    min-height: max(44px, var(--touch-min, 0px));
     padding: var(--space-1) var(--space-3);
     border: 0;
     border-radius: var(--radius-md);
@@ -39,6 +47,16 @@
 
   .row:hover {
     background: var(--color-surface-hover);
+  }
+
+  .current,
+  .current:hover {
+    background: var(--color-accent-soft);
+  }
+
+  .current .icon,
+  .current .name {
+    color: var(--color-accent);
   }
 
   .icon {

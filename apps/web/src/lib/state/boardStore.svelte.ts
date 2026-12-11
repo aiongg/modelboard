@@ -75,16 +75,14 @@ export class BoardStore {
   readonly maxZ = $derived(
     this.items.size === 0 ? 0 : Math.max(...[...this.items.values()].map((i) => i.z)),
   );
-  /** This workspace's chats without a window, newest activity first. */
-  readonly closedAgents: Agent[] = $derived.by(() => {
+  /** This workspace's chats, newest activity first; a closed one has no window. */
+  readonly chats: { readonly agent: Agent; readonly closed: boolean }[] = $derived.by(() => {
     const windowed: AgentId[] = [...this.items.values()].flatMap((item) =>
       item.kind === 'agent' ? [item.data.agentId] : [],
     );
     return byRecentActivity(
-      [...this.#deps.agents.agents.values()].filter(
-        (a) => a.workspaceId === this.workspaceId && !windowed.includes(a.id),
-      ),
-    );
+      [...this.#deps.agents.agents.values()].filter((a) => a.workspaceId === this.workspaceId),
+    ).map((agent) => ({ agent, closed: !windowed.includes(agent.id) }));
   });
 
   readonly #deps: BoardDeps;

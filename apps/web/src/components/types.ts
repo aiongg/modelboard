@@ -6,6 +6,7 @@ import type {
   AgentConfigFields,
   AgentEntry,
   AgentId,
+  AgentStatus,
   FileContent,
   FileEntry,
   FileStat,
@@ -55,11 +56,13 @@ export interface WorkspaceView {
   /** `~/…` path. */
   readonly path: string;
   readonly open: boolean;
+  /** The workspace shown now. */
+  readonly current: boolean;
   /** Link to the workspace's route, for middle-click and copy link. */
   readonly href: string;
 }
 
-/** A closed chat as the history list shows it. */
+/** A chat as the navigation lists it. */
 export interface ChatView {
   readonly id: string;
   readonly title: string;
@@ -67,6 +70,12 @@ export interface ChatView {
   readonly elapsed: string;
   /** Message text that matched the search, when it matched there. */
   readonly snippet: string | null;
+  readonly activity: AgentActivity;
+  readonly status: AgentStatus;
+  /** Start of the running turn, for its time so far. */
+  readonly turnStartedAt: string | null;
+  /** The chat has no window on the board. */
+  readonly closed: boolean;
 }
 
 /** The close button of a window selected on a small screen. */
