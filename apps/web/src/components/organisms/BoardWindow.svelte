@@ -276,7 +276,10 @@
       height var(--duration-fast) var(--ease-out);
   }
 
+  /* A long press selects the window, never its text. */
   .window.touch {
+    user-select: none;
+    -webkit-user-select: none;
     -webkit-touch-callout: none;
   }
 
