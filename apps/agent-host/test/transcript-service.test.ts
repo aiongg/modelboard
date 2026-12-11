@@ -265,6 +265,26 @@ describe('TranscriptService', () => {
     expect(running.map((e) => e.id)).toContain(`transcript-missing:${S2}`);
     expect(running.map((e) => e.id)).not.toContain(`transcript-missing:${S3}`);
   });
+  it("shows an earlier release's message once, at its line", async () => {
+    await repos.sessions.upsert(agentId, S1, NOW, dirA());
+    writeSession(dirA(), S1, [
+      userLine('hello', { timestamp: NOW }, 'line-1'),
+      assistantLine('msg_1', text('hi')),
+    ]);
+    await legacyRow({
+      id: 'row-1',
+      kind: 'user_message',
+      text: 'hello',
+      source: 'user',
+      attachments: [],
+      pickup: null,
+      handoff: false,
+    });
+
+    const entries = await service.listEntries(agentId, 0);
+    expect(entries.map((e) => e.id)).toEqual(['row-1', 'msg_1:0']);
+  });
+
   it('shows rows an earlier release wrote after the migration last, and its mark rewrites', async () => {
     const u1 = '00000000-0000-4000-9000-000000000001';
     const before = '2026-01-02T03:00:00.000Z' as Timestamp;

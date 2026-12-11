@@ -9,6 +9,7 @@ import {
   WorkerLiveResponse,
   workerPaths,
 } from '@modelboard/shared';
+import { nextProvisionalSeq } from '../sessions/transcript-merge.ts';
 import type {
   AgentEntry,
   InternalMessageInput,
@@ -17,6 +18,7 @@ import type {
   WorkerHello,
   WorkerSlotState,
   WorkerStreamMessage,
+  WorkspaceEvent,
 } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { HostEventBus } from '../link/event-bus.ts';
@@ -38,6 +40,20 @@ const LOST_CHECK_MS = 300;
 const LIVE_TAIL_TIMEOUT_MS = 2_000;
 /** The first protocol version whose workers keep a live tail. */
 const LIVE_TAIL_PROTOCOL = 2;
+
+/** No worker that reads session files publishes a seq this low. */
+const ROW_SEQ_LIMIT = 2 ** 32;
+
+/**
+ * A worker of an earlier release numbers its entries by database row, which would sort them
+ * above the whole transcript: give them a provisional seq, from the creation time so that an
+ * update keeps its place.
+ */
+const placeEntry = (event: WorkspaceEvent): WorkspaceEvent => {
+  if (event.type !== 'agent.entry' || event.entry.seq >= ROW_SEQ_LIMIT) return event;
+  const seq = nextProvisionalSeq(0, Date.parse(event.entry.createdAt));
+  return { ...event, entry: { ...event.entry, seq } };
+};
 
 export interface SupervisorDeps {
   launcher: WorkerLauncher;
@@ -386,7 +402,7 @@ export class WorkerSupervisor implements LinkCommands {
   #onMessage(link: WorkerLink, message: WorkerStreamMessage): void {
     switch (message.type) {
       case 'event':
-        this.#d.bus.publish(message.event.workspaceId, message.event.event);
+        this.#d.bus.publish(message.event.workspaceId, placeEntry(message.event.event));
         return;
       case 'slot':
         this.#onSlot(link, message.state);
