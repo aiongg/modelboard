@@ -8,6 +8,7 @@
   import GitPullRequest from '@lucide/svelte/icons/git-pull-request';
   import MessageSquare from '@lucide/svelte/icons/message-square';
   import MessageSquarePlus from '@lucide/svelte/icons/message-square-plus';
+  import Settings from '@lucide/svelte/icons/settings';
   import StickyNote from '@lucide/svelte/icons/sticky-note';
   import { untrack } from 'svelte';
   import { highlightRuns } from '../../lib/core/fuzzy.ts';
@@ -121,6 +122,8 @@
         return { icon: MessageSquare, kind: 'Closed chat' };
       case 'file':
         return { icon: File, kind: 'File' };
+      case 'settings':
+        return { icon: Settings, kind: 'Settings' };
       case 'action':
         return { icon: Command, kind: 'Action' };
       case 'newChat':

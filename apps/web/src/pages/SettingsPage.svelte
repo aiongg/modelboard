@@ -1,8 +1,5 @@
 <script lang="ts">
   import type { UpdateSettingsPatch, WorkspaceId } from '@modelboard/shared';
-  import Bot from '@lucide/svelte/icons/bot';
-  import Clock from '@lucide/svelte/icons/clock';
-  import MonitorSmartphone from '@lucide/svelte/icons/monitor-smartphone';
   import Dialog from '../components/atoms/Dialog.svelte';
   import AgentDefaultsSettings from '../components/organisms/AgentDefaultsSettings.svelte';
   import DeviceSettings from '../components/organisms/DeviceSettings.svelte';
@@ -24,6 +21,7 @@
     getRouter,
     getSettingsStore,
   } from '../lib/state/context.ts';
+  import { SETTINGS_SECTION_VIEWS } from './settingsSections.ts';
 
   interface Props {
     /** The workspace underneath; null when none is open. */
@@ -38,15 +36,7 @@
   const devicePrefs = getDevicePrefsStore();
   const router = getRouter();
 
-  const SECTION_VIEWS: Record<SettingsSection, Omit<SettingsSectionView, 'id'>> = {
-    agents: { label: 'New agents', icon: Bot },
-    idle: { label: 'Idle chats and handoff', icon: Clock },
-    device: { label: 'This device', icon: MonitorSmartphone },
-  };
-  const sections: SettingsSectionView[] = SETTINGS_SECTIONS.map((id) => ({
-    id,
-    ...SECTION_VIEWS[id],
-  }));
+  const sections: readonly SettingsSectionView[] = SETTINGS_SECTION_VIEWS;
 
   // Large screens always have a section beside the list.
   const current = $derived(section ?? (layout.compact ? null : SETTINGS_SECTIONS[0]));

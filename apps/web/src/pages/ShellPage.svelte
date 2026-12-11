@@ -45,6 +45,7 @@
     routeWorkspaceId,
     settingsPath,
     workspacePath,
+    type SettingsSection,
   } from '../lib/routing/routes.ts';
   import {
     getAuthStore,
@@ -306,9 +307,9 @@
     router.navigate(workspacePath(workspace.id));
   }
 
-  function openSettings() {
+  function openSettings(section: SettingsSection | null = null) {
     leaveNav();
-    router.navigate(settingsPath(workspaces.activeId));
+    router.navigate(settingsPath(workspaces.activeId, section));
   }
 
   function setNavPinned(pinned: boolean) {
@@ -337,9 +338,9 @@
   }
 
   /** Runs a board command; false when no board is on screen or the command did nothing. */
-  function onBoard(run: (commands: BoardCommands) => boolean | void): boolean {
+  function onBoard(run: (commands: BoardCommands) => boolean): boolean {
     if (!boardCommands || fullscreen) return false;
-    return run(boardCommands) !== false;
+    return run(boardCommands);
   }
 
   /**
@@ -377,19 +378,23 @@
       case 'newAgent':
         return onBoard((board) => {
           board.newAgent();
+          return true;
         });
       case 'newNote':
         return onBoard((board) => {
           board.newNote();
+          return true;
         });
       case 'newFile':
         return onBoard((board) => {
           board.newFile();
+          return true;
         });
       case 'previousWindow':
       case 'nextWindow':
         return onBoard((board) => {
           board.stepWindow(id === 'nextWindow' ? 1 : -1);
+          return true;
         });
       case 'zoomToWindow':
         return onBoard((board) => board.zoomToWindow());
@@ -447,7 +452,11 @@
     }}
   >
     {#snippet footer()}
-      <Button onclick={openSettings}>
+      <Button
+        onclick={() => {
+          openSettings();
+        }}
+      >
         <Icon icon={Settings} size={16} />
         Settings
       </Button>

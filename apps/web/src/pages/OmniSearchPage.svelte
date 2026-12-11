@@ -15,7 +15,7 @@
   } from '../lib/core/omniSearch.ts';
   import { baseName } from '../lib/core/tabs.ts';
   import { errorMessage } from '../lib/ports/errors.ts';
-  import { workspacePath } from '../lib/routing/routes.ts';
+  import { workspacePath, type SettingsSection } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
     getBoardStores,
@@ -24,6 +24,7 @@
     getWorkspacesStore,
   } from '../lib/state/context.ts';
   import type { BoardCommands } from './boardCommands.ts';
+  import { SETTINGS_SECTION_VIEWS } from './settingsSections.ts';
 
   interface Props {
     open: boolean;
@@ -33,7 +34,8 @@
     onClose: () => void;
     onReopenChat: (agentId: AgentId) => void;
     onOpenFolder: () => void;
-    onSettings: () => void;
+    /** Opens the settings screen at a section, or at the list of them. */
+    onSettings: (section: SettingsSection | null) => void;
   }
 
   let { open, initialQuery, commands, onClose, onReopenChat, onOpenFolder, onSettings }: Props =
@@ -53,7 +55,6 @@
     { action: 'tidy', title: 'Tidy windows', board: true },
     { action: 'reflow', title: 'Arrange windows by agent', board: true },
     { action: 'openFolder', title: 'Open folder', board: false },
-    { action: 'settings', title: 'Settings', board: false },
   ];
 
   let query = $state('');
@@ -187,6 +188,17 @@
       });
     }
 
+    for (const { id, label } of [{ id: null, label: '' }, ...SETTINGS_SECTION_VIEWS]) {
+      list.push({
+        key: `settings:${id ?? ''}`,
+        target: { kind: 'settings', section: id },
+        title: label === '' ? 'Settings' : `Settings: ${label}`,
+        detail: null,
+        current: false,
+        recentAt: null,
+      });
+    }
+
     if (files?.workspaceId === workspaceId) {
       for (const path of files.paths) {
         list.push({
@@ -239,9 +251,6 @@
       case 'openFolder':
         onOpenFolder();
         return;
-      case 'settings':
-        onSettings();
-        return;
     }
   }
 
@@ -276,6 +285,9 @@
         return;
       case 'file':
         commands?.openFile(target.path);
+        return;
+      case 'settings':
+        onSettings(target.section as SettingsSection | null);
         return;
       case 'action':
         runAction(target.action);

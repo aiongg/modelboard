@@ -26,7 +26,7 @@ export const parseOmniQuery = (input: string): OmniQuery => {
 };
 
 export type OmniAction =
-  'newAgent' | 'newNote' | 'newFile' | 'tidy' | 'reflow' | 'openFolder' | 'settings';
+  'newAgent' | 'newNote' | 'newFile' | 'zoomToWindow' | 'tidy' | 'reflow' | 'openFolder';
 
 /** What picking a result does. */
 export type OmniTarget =
@@ -40,6 +40,8 @@ export type OmniTarget =
   /** A path relative to the shown workspace's folder. */
   | { readonly kind: 'file'; readonly path: string }
   | { readonly kind: 'action'; readonly action: OmniAction }
+  /** The settings screen, at one of its sections or at the list of them (null). */
+  | { readonly kind: 'settings'; readonly section: string | null }
   /** A new agent window with `text` as its unsent draft. */
   | { readonly kind: 'newChat'; readonly text: string };
 
@@ -84,6 +86,7 @@ const KIND_WEIGHT: Readonly<Record<OmniTarget['kind'], number>> = {
   window: 2,
   chat: 1,
   action: 1,
+  settings: 1,
   file: 0,
   newChat: 0,
   folder: -4,
@@ -97,7 +100,7 @@ const inScope = (target: OmniTarget, scope: OmniScope): boolean => {
     case 'all':
       return target.kind !== 'newChat';
     case 'actions':
-      return target.kind === 'action';
+      return target.kind === 'action' || target.kind === 'settings';
     case 'chats':
       return isChat(target);
     case 'workspaces':
