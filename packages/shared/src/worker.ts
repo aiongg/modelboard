@@ -1,0 +1,72 @@
+import { z } from 'zod';
+import { AgentId } from './ids.ts';
+import type { PermissionRequestId } from './ids.ts';
+import { HostEvent } from './internal.ts';
+
+/**
+ * Agent worker protocol (design §11): HTTP over the worker's unix socket
+ * `<agents dir>/<agentId>.sock`. The agent host is the only client. Changes are additive: a new
+ * field or message type never changes the meaning of an existing one, and both sides ignore
+ * what they do not know.
+ */
+export const WORKER_PROTOCOL_VERSION = 1;
+
+export const workerPaths = {
+  hello: () => '/worker/hello',
+  /** NDJSON stream of WorkerStreamMessage; the first line is the hello. */
+  events: () => '/worker/events',
+  /** Body: InternalMessageInput. */
+  messages: () => '/worker/messages',
+  interrupt: () => '/worker/interrupt',
+  /** Body: InternalPermissionInput. */
+  permission: (requestId: PermissionRequestId) =>
+    `/worker/permissions/${encodeURIComponent(requestId)}`,
+  /** The agent row changed (model, effort, account). */
+  config: () => '/worker/config',
+  /** The agent's window was closed: end the turn and the session. */
+  stop: () => '/worker/stop',
+  /** Body: WorkerSlotInput, the host's answer to a slot request. */
+  slot: () => '/worker/slot',
+  /** Body: WorkerToolResult, the outcome of a tool call the host ran for the worker. */
+  toolResult: (callId: string) => `/worker/tool-calls/${encodeURIComponent(callId)}/result`,
+} as const;
+
+/** Whether the worker waits for, or holds, one of the host's turn slots (MAX_RUNNING_AGENTS). */
+export const WorkerSlotState = z.enum(['none', 'waiting', 'held']);
+export type WorkerSlotState = z.infer<typeof WorkerSlotState>;
+
+export const WorkerStatus = z.enum(['idle', 'queued', 'running']);
+export type WorkerStatus = z.infer<typeof WorkerStatus>;
+
+export const WorkerHello = z.looseObject({
+  protocolVersion: z.number().int(),
+  /** Real path of the release folder the worker runs from. */
+  release: z.string(),
+  agentId: AgentId,
+  pid: z.number().int(),
+  status: WorkerStatus,
+  slot: WorkerSlotState,
+});
+export type WorkerHello = z.infer<typeof WorkerHello>;
+
+export const WorkerStreamMessage = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('hello'), hello: WorkerHello }),
+  /** A workspace event for the host to pass on to the api. */
+  z.object({ type: z.literal('event'), event: HostEvent }),
+  /** The worker asks for a slot (`waiting`) or gives its slot back (`none`). */
+  z.object({ type: z.literal('slot'), state: WorkerSlotState }),
+  /** A tool the host runs for the worker (`open_agents`); answered at `toolResult`. */
+  z.object({
+    type: z.literal('tool_call'),
+    callId: z.string().min(1),
+    name: z.string().min(1),
+    args: z.unknown(),
+  }),
+]);
+export type WorkerStreamMessage = z.infer<typeof WorkerStreamMessage>;
+
+export const WorkerSlotInput = z.object({ granted: z.boolean() });
+export type WorkerSlotInput = z.infer<typeof WorkerSlotInput>;
+
+export const WorkerToolResult = z.object({ text: z.string(), isError: z.boolean().optional() });
+export type WorkerToolResult = z.infer<typeof WorkerToolResult>;
