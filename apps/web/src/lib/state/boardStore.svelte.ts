@@ -126,21 +126,31 @@ export class BoardStore {
 
   /** Creates a default note centred on `centre` (world coordinates) and returns its id. */
   createNote(centre: Point): ItemId | null {
-    return this.#createItem(centre, { kind: 'note', data: { ...NOTE_DEFAULT_DATA } });
+    return this.#createItem(centredRect(centre, ITEM_KIND_SPECS.note.defaultSize), {
+      kind: 'note',
+      data: { ...NOTE_DEFAULT_DATA },
+    });
   }
 
   /** Creates a file window on the workspace folder centred on `centre` and returns its id. */
   createFile(centre: Point): ItemId | null {
-    return this.#createItem(centre, { kind: 'file', data: { ...FILE_DEFAULT_DATA } });
+    return this.#createItem(centredRect(centre, ITEM_KIND_SPECS.file.defaultSize), {
+      kind: 'file',
+      data: { ...FILE_DEFAULT_DATA },
+    });
+  }
+
+  /** Creates a file window showing `path` at `rect`, or the nearest free spot, and returns its id. */
+  createFileAt(rect: Rect, path: string): ItemId | null {
+    return this.#createItem(rect, { kind: 'file', data: { path } });
   }
 
   #createItem(
-    centre: Point,
+    rect: Rect,
     content: Pick<NoteItem, 'kind' | 'data'> | Pick<FileItem, 'kind' | 'data'>,
   ): ItemId | null {
     const board = this.board;
     if (!board) return null;
-    const rect = centredRect(centre, ITEM_KIND_SPECS[content.kind].defaultSize);
     const position = findFreeSpot(rect, this.items.values(), GRID_SIZE);
     const now = nowTimestamp();
     const item: NoteItem | FileItem = {

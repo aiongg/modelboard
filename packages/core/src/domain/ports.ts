@@ -155,6 +155,12 @@ export interface FileSystem {
   listInside(root: string, path: string): Promise<FileEntry[]>;
   /** Up to `maxBytes` from the start of the file at a real path from `statInside`. */
   readHead(realPath: string, maxBytes: number): Promise<Uint8Array>;
+  /**
+   * Creates the file at `path` with `data`, and its missing parent folders, all inside `root`.
+   * Never replaces anything: false when the file exists already. The file appears whole or not
+   * at all.
+   */
+  writeNewInside(root: string, path: string, data: Uint8Array): Promise<boolean>;
 }
 
 export interface ChatSearchHit {

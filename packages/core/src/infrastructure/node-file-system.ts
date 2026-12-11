@@ -1,6 +1,18 @@
 import { spawn } from 'node:child_process';
-import { access, mkdir, open, readdir, realpath, stat } from 'node:fs/promises';
-import { realpathSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import {
+  access,
+  copyFile,
+  link,
+  mkdir,
+  open,
+  readdir,
+  realpath,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
+import { constants, realpathSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import type { DirEntry, FileEntry, FileStat } from '@modelboard/shared';
 import { InvalidInputError, NotFoundError, PathNotAllowedError } from '../domain/errors.ts';
@@ -192,6 +204,51 @@ export class NodeFileSystem implements FileSystem {
       .sort((a, b) =>
         a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'dir' ? -1 : 1,
       );
+  }
+
+  async writeNewInside(root: string, path: string, data: Uint8Array): Promise<boolean> {
+    const realRoot = await this.realDir(root);
+    const segments = path.split('/');
+    const name = segments.pop();
+    if (name === undefined || name === '' || !isWithin(realRoot, resolve(realRoot, path))) {
+      throw new PathNotAllowedError(path, 'the workspace folder');
+    }
+    // Each folder is checked after creating it, so a symlink can't lead the write outside.
+    let dir = realRoot;
+    for (const segment of segments) {
+      const next = join(dir, segment);
+      try {
+        await mkdir(next);
+      } catch (err) {
+        if (errorCode(err) !== 'EEXIST') throw err;
+      }
+      dir = await realpath(next);
+      if (!isWithin(realRoot, dir)) throw new PathNotAllowedError(path, 'the workspace folder');
+      if (!(await stat(dir)).isDirectory()) throw new InvalidInputError(`${path} is not a folder`);
+    }
+    // Written aside, then linked into place: never half a file under the name, never a
+    // replaced one (linking fails when the name exists, symlink or not).
+    const target = join(dir, name);
+    const temp = join(dir, `.${randomUUID()}.part`);
+    await writeFile(temp, data, { flag: 'wx' });
+    try {
+      await link(temp, target);
+      return true;
+    } catch (err) {
+      const code = errorCode(err);
+      if (code === 'EEXIST') return false;
+      if (code !== 'EPERM' && code !== 'ENOTSUP' && code !== 'EXDEV') throw err;
+      // File systems without hard links: copying with EXCL still never replaces.
+      try {
+        await copyFile(temp, target, constants.COPYFILE_EXCL);
+        return true;
+      } catch (copyErr) {
+        if (errorCode(copyErr) === 'EEXIST') return false;
+        throw copyErr;
+      }
+    } finally {
+      await rm(temp, { force: true });
+    }
   }
 
   async readHead(realPath: string, maxBytes: number): Promise<Uint8Array> {

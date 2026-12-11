@@ -8,6 +8,7 @@
   import { createHttpFileGateway } from './lib/api/httpFileGateway.ts';
   import { createHttpGithubGateway } from './lib/api/httpGithubGateway.ts';
   import { createHttpSettingsGateway } from './lib/api/httpSettingsGateway.ts';
+  import { createHttpUploadGateway } from './lib/api/httpUploadGateway.ts';
   import { createHttpWorkspaceGateway } from './lib/api/httpWorkspaceGateway.ts';
   import { INPUT_DEVICE_PREFERENCES } from './lib/core/wheel.ts';
   import { watchAppUpdate } from './lib/realtime/appUpdate.ts';
@@ -29,6 +30,7 @@
     setRouter,
     setGithubStore,
     setSettingsStore,
+    setUploadsStore,
     setViewportStore,
     setWorkspacesStore,
   } from './lib/state/context.ts';
@@ -36,8 +38,10 @@
   import { LayoutStore } from './lib/state/layoutStore.svelte.ts';
   import { GithubStore } from './lib/state/githubStore.svelte.ts';
   import { SettingsStore } from './lib/state/settingsStore.svelte.ts';
+  import { UploadsStore } from './lib/state/uploadsStore.svelte.ts';
   import { ViewportStore } from './lib/state/viewportStore.svelte.ts';
   import { WorkspacesStore } from './lib/state/workspacesStore.svelte.ts';
+  import { createIndexedDbUploadStorage } from './lib/storage/indexedDbUploads.ts';
   import { createLocalKeyedStorage } from './lib/storage/localKeyedStorage.ts';
   import {
     SavedAttachments,
@@ -78,6 +82,14 @@
     queue: saveQueue,
     agents: agentsStore,
   });
+  const uploadsStore = new UploadsStore(
+    createHttpUploadGateway({
+      onUnauthorized: () => {
+        authStore.markSignedOut();
+      },
+    }),
+    createIndexedDbUploadStorage(),
+  );
   const workspacesStore = new WorkspacesStore(createHttpWorkspaceGateway(http));
   const settingsStore = new SettingsStore(createHttpSettingsGateway(http));
   const githubStore = new GithubStore(createHttpGithubGateway(http));
@@ -95,6 +107,7 @@
   });
   const stopWake = onWake(() => {
     saveQueue.retryNow();
+    uploadsStore.retryFailed();
   });
 
   setAuthStore(authStore);
@@ -107,6 +120,7 @@
   setLayoutStore(layoutStore);
   setDevicePrefsStore(devicePrefsStore);
   setRouter(router);
+  setUploadsStore(uploadsStore);
   setFileGateway(createHttpFileGateway(http));
   void authStore.check();
 
@@ -118,6 +132,7 @@
       void workspacesStore.load();
       void settingsStore.load();
       void agentsStore.resume();
+      void uploadsStore.resume();
     });
   });
 

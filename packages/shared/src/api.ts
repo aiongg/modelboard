@@ -7,6 +7,7 @@ import { DirEntry, DirName, FileEntry, WorkspaceFilePath } from './fs.ts';
 import type { BoardId, PermissionRequestId } from './ids.ts';
 import { AgentId, ItemId, MessageId, WorkspaceId } from './ids.ts';
 import { Account, ModelOption, Settings } from './settings.ts';
+import type { UploadId } from './uploads.ts';
 import { AbsolutePath, PATH_MAX, Workspace } from './workspace.ts';
 
 /**
@@ -28,6 +29,8 @@ export const apiPaths = {
   workspaceBoard: (id: WorkspaceId) => `/api/workspaces/${id}/board`,
   workspaceFiles: (id: WorkspaceId, op: 'stat' | 'list' | 'content' | 'raw', path: string) =>
     `/api/workspaces/${id}/files/${op}?path=${encodeURIComponent(path)}`,
+  workspaceUpload: (id: WorkspaceId, uploadId: UploadId, name: string) =>
+    `/api/workspaces/${id}/uploads/${uploadId}?name=${encodeURIComponent(name)}`,
   workspaceAgents: (id: WorkspaceId) => `/api/workspaces/${id}/agents`,
   workspaceClosedChats: (id: WorkspaceId, query?: string) =>
     query === undefined || query === ''

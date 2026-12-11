@@ -1,4 +1,4 @@
-import { NotFoundError, snapshotAttachments } from '@modelboard/core';
+import { NotFoundError, readAttachments } from '@modelboard/core';
 import type {
   AccountDirectory,
   Clock,
@@ -22,12 +22,13 @@ import type { Logger } from 'pino';
 import type {
   AgentRuntime,
   HostTool,
+  Prompt,
   RuntimeOutput,
   RuntimeSession,
   TurnResultContent,
 } from '../runtime/agent-runtime.ts';
 import type { AgentRecords } from './agent-records.ts';
-import { messagePrompt } from './attachments.ts';
+import { joinPrompts, messagePrompt } from './attachments.ts';
 import type { PermissionBroker } from './permission-broker.ts';
 import { ensureTranscript } from './transcripts.ts';
 import type { TurnSlotSource } from './turn-slots.ts';
@@ -80,8 +81,8 @@ interface TurnOutcome {
 
 /** A stored message waiting for its turn. */
 interface PendingMessage {
-  /** What the model receives: attached items, then the text. */
-  prompt: string;
+  /** What the model receives: attached items (with their images), then the text. */
+  prompt: Prompt;
   /** What an untitled agent is named after. */
   titleText: string;
 }
@@ -155,7 +156,7 @@ export class SessionManager {
     const { records, repos, fs, github } = this.#d;
     const entryId = input.messageId as string as EntryId;
     if (this.#seenMessages.has(entryId) || (await repos.entries.findById(entryId))) return;
-    const attachments = await snapshotAttachments(
+    const { snapshots: attachments, images } = await readAttachments(
       { repos, fs, github },
       agent.workspaceId,
       input.attachments.map((a) => a.itemId),
@@ -171,7 +172,7 @@ export class SessionManager {
     if (this.#closing) return;
     const titles = attachments.flatMap(({ item }) => (item ? [item.title] : []));
     state.pending.push({
-      prompt: messagePrompt(input.text, attachments),
+      prompt: messagePrompt(input.text, attachments, images),
       titleText: input.text === '' ? titles.join('\n') : input.text,
     });
     state.looping ??= this.#loop(agent.id, state);
@@ -343,7 +344,7 @@ export class SessionManager {
             state.finishTurn = resolve;
           });
           const messages = state.pending.splice(0);
-          live.session.send(messages.map((m) => m.prompt).join('\n\n'));
+          live.session.send(joinPrompts(messages.map((m) => m.prompt)));
           const titleText = messages.map((m) => m.titleText).join('\n\n');
           void this.#titleIfUntitled(agentId, state, live.session, titleText);
           outcome = await done;

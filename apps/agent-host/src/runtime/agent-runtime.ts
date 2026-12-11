@@ -6,6 +6,7 @@ import type {
   EntryId,
   ModelOption,
 } from '@modelboard/shared';
+import type { ImageMediaType } from '@modelboard/core';
 import { z } from 'zod';
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -102,9 +103,16 @@ export interface SessionHooks {
   onEnd: (error: Error | null) => void;
 }
 
+export type PromptBlock =
+  | { type: 'text'; text: string }
+  | { type: 'image'; mediaType: ImageMediaType; /** Base64. */ data: string };
+
+/** What one turn sends: plain text, or text and images in order. */
+export type Prompt = string | readonly PromptBlock[];
+
 /** One open conversation with Claude; each `send` starts a turn. */
 export interface RuntimeSession {
-  send: (text: string) => void;
+  send: (prompt: Prompt) => void;
   interrupt: () => Promise<void>;
   setModel: (model: string) => Promise<void>;
   contextUsage: () => Promise<AgentContext | null>;

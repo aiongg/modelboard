@@ -38,6 +38,7 @@
   import {
     getAgentsStore,
     getBoardStores,
+    getUploadsStore,
     getDevicePrefsStore,
     getFileGateway,
     getLayoutStore,
@@ -48,6 +49,7 @@
     getWorkspacesStore,
   } from '../lib/state/context.ts';
   import { agentChatActions, agentChatData } from './agentChat.ts';
+  import { agentUploadActions } from './fileUploads.ts';
   import { boardItemActions } from './boardActions.ts';
   import { fileSource, workspaceFolderName } from './fileSource.ts';
   import { itemPath, routedItem, type ItemRoute } from './itemRoutes.ts';
@@ -61,6 +63,7 @@
   let { workspaceId, focusRoute }: Props = $props();
 
   const boards = getBoardStores();
+  const uploads = getUploadsStore();
   const agents = getAgentsStore();
   const settings = getSettingsStore();
   const github = getGithubStore();
@@ -196,11 +199,16 @@
     get compact() {
       return layout.compact;
     },
-    agentChat: (id) => agentChatData(agents, settings, board, id, workspaceId),
+    agentChat: (id) => agentChatData(agents, settings, board, id, workspaceId, uploads),
     agentActions: (id) =>
-      agentChatActions(agents, id, (itemId) => {
-        focusWindow(board.items.get(itemId));
-      }),
+      agentChatActions(
+        agents,
+        id,
+        (itemId) => {
+          focusWindow(board.items.get(itemId));
+        },
+        agentUploadActions(board, agents, uploads, workspaceId, id),
+      ),
     onOpenItem: openItem,
     sourceAgentTitle: (id) => (agentItem(id) ? (agents.get(id)?.title ?? null) : null),
     onFocusAgent: (id) => {

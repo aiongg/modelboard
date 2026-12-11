@@ -14,6 +14,7 @@ import { errorHandler } from './errors.ts';
 import type { RealtimeHub } from './realtime-hub.ts';
 import { agentsRouter } from './routes/agents.ts';
 import { filesRouter } from './routes/files.ts';
+import { uploadsRouter } from './routes/uploads.ts';
 import { fsRouter } from './routes/fs.ts';
 import { itemsRouter } from './routes/items.ts';
 import { githubRouter } from './routes/github.ts';
@@ -58,6 +59,7 @@ export const createApp = ({
   api.use(metaRouter(meta));
   api.use('/fs', fsRouter(useCases.fs));
   api.use('/workspaces/:workspaceId/files', filesRouter(useCases.files));
+  api.use('/workspaces/:workspaceId/uploads', uploadsRouter(useCases.files));
   api.use('/workspaces/:workspaceId/github', githubRouter(useCases.github));
   api.use('/workspaces', workspacesRouter(useCases.workspaces, useCases.agents, hub));
   api.use('/agents', agentsRouter(useCases.agents, host));

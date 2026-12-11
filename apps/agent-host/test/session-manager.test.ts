@@ -25,7 +25,7 @@ import type {
 import { pino } from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HostEventBus } from '../src/link/event-bus.ts';
-import type { PermissionAnswer } from '../src/runtime/agent-runtime.ts';
+import type { PermissionAnswer, PromptBlock } from '../src/runtime/agent-runtime.ts';
 import { AgentRecords } from '../src/sessions/agent-records.ts';
 import { PermissionBroker } from '../src/sessions/permission-broker.ts';
 import { recoverAgents } from '../src/sessions/recovery.ts';
@@ -336,6 +336,37 @@ describe('SessionManager', () => {
         { itemId: gone, item: null },
       ],
     });
+  });
+
+  it('sends an attached image as an image block, and stores only its text', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    const board = await t.repos.boards.findByWorkspace(t.workspace.id);
+    if (!board) throw new Error('no board');
+    // A JPEG named .png: the block declares what the bytes are.
+    const bytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    writeFileSync(join(home, 'proj', 'shot.png'), bytes);
+    const { item: file } = await t.useCases.items.createItem(board.id, {
+      id: newItemId(),
+      kind: 'file',
+      x: 0,
+      y: 0,
+      data: { path: 'shot.png' },
+    });
+    await t.send(agent.id, 'Look', newMessageId(), [file.id]);
+
+    const session = await t.turnSent(0);
+    const data = bytes.toString('base64');
+    expect(session.sent).toHaveLength(1);
+    const [first, image, last] = session.sent[0] as PromptBlock[];
+    expect(first?.type === 'text' && first.text).toContain(
+      `<board_item id="${file.id}" kind="file" title="shot.png">`,
+    );
+    expect(image).toEqual({ type: 'image', mediaType: 'image/jpeg', data });
+    expect(last).toEqual({ type: 'text', text: 'Look' });
+    const [entry] = await t.entriesOf(agent.id);
+    expect(entry).toMatchObject({ kind: 'user_message', attachments: [{ itemId: file.id }] });
+    expect(JSON.stringify(entry)).not.toContain(data);
   });
 
   it('titles an untitled agent from its first message, but never over a rename', async () => {

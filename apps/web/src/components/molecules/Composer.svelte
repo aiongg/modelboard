@@ -1,6 +1,7 @@
 <script lang="ts">
   import ArrowUp from '@lucide/svelte/icons/arrow-up';
   import CircleStop from '@lucide/svelte/icons/circle-stop';
+  import Paperclip from '@lucide/svelte/icons/paperclip';
   import { MESSAGE_TEXT_MAX, type ItemId } from '@modelboard/shared';
   import { tick } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
@@ -23,6 +24,9 @@
     onStop: () => void;
     onDetach: (itemId: ItemId) => void;
     onOpenItem: (itemId: ItemId) => void;
+    /** Files chosen, pasted or dropped, to attach; without it the composer takes none. */
+    onAttachFiles?: ((files: readonly File[]) => void) | undefined;
+    onRetryUpload?: ((itemId: ItemId) => void) | undefined;
   }
 
   let {
@@ -35,15 +39,30 @@
     onStop,
     onDetach,
     onOpenItem,
+    onAttachFiles,
+    onRetryUpload,
   }: Props = $props();
 
   const coarse = new MediaQuery('(pointer: coarse)', false);
   const enterSends = $derived(!compact && !coarse.current);
 
   let field = $state<HTMLTextAreaElement>();
+  let picker = $state<HTMLInputElement>();
+  let dropping = $state(false);
 
-  const buttons = $derived(Number(running) + Number(!enterSends));
-  const canSend = $derived(draft.trim() !== '' || attachments.length > 0);
+  const buttons = $derived(
+    Number(running) + Number(!enterSends) + Number(onAttachFiles !== undefined),
+  );
+  /** A message goes only once the files it shows are on the server. */
+  const uploading = $derived(attachments.some((chip) => chip.upload !== undefined));
+  const canSend = $derived((draft.trim() !== '' || attachments.length > 0) && !uploading);
+
+  const hasFiles = (event: DragEvent): boolean =>
+    onAttachFiles !== undefined && (event.dataTransfer?.types.includes('Files') ?? false);
+
+  function attach(files: FileList | null | undefined) {
+    if (onAttachFiles && files && files.length > 0) onAttachFiles([...files]);
+  }
 
   /** Grows with the text; CSS caps it at about eight lines, then it scrolls. */
   function fit() {
@@ -60,7 +79,7 @@
 
   function send() {
     const text = draft.trim();
-    if (text === '' && attachments.length === 0) return;
+    if (!canSend) return;
     onSend(text);
     onDraft('');
     void tick().then(fit);
@@ -75,12 +94,28 @@
 
 <form
   class="composer"
+  class:dropping
   style:--buttons={buttons}
   data-pan-ignore
   onsubmit={(event) => {
     event.preventDefault();
     send();
     field?.focus();
+  }}
+  ondragover={(event) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    dropping = true;
+  }}
+  ondragleave={(event) => {
+    if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)))
+      dropping = false;
+  }}
+  ondrop={(event) => {
+    dropping = false;
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    attach(event.dataTransfer?.files);
   }}
 >
   {#if attachments.length > 0}
@@ -95,6 +130,10 @@
             onRemove={() => {
               onDetach(chip.itemId);
             }}
+            onRetry={onRetryUpload &&
+              (() => {
+                onRetryUpload(chip.itemId);
+              })}
           />
         </li>
       {/each}
@@ -109,17 +148,45 @@
     aria-label="Message"
     enterkeyhint={enterSends ? 'send' : 'enter'}
     onkeydown={onKeydown}
+    onpaste={(event) => {
+      // A screenshot pastes as a file alone; rich text may carry an image beside its text.
+      const data = event.clipboardData;
+      if (!data || data.files.length === 0 || data.types.includes('text/plain')) return;
+      if (!onAttachFiles) return;
+      event.preventDefault();
+      attach(data.files);
+    }}
     oninput={(event) => {
       onDraft(event.currentTarget.value);
     }}></textarea>
   <div class="actions">
+    {#if onAttachFiles}
+      <input
+        bind:this={picker}
+        type="file"
+        multiple
+        hidden
+        onchange={(event) => {
+          attach(event.currentTarget.files);
+          event.currentTarget.value = '';
+        }}
+      />
+      <IconButton
+        icon={Paperclip}
+        label="Attach files"
+        size="sm"
+        onclick={() => {
+          picker?.click();
+        }}
+      />
+    {/if}
     {#if running}
       <IconButton icon={CircleStop} label="Stop" size="sm" onclick={onStop} />
     {/if}
     {#if !enterSends}
       <IconButton
         icon={ArrowUp}
-        label={running ? 'Queue message' : 'Send'}
+        label={uploading ? 'Waiting for uploads' : running ? 'Queue message' : 'Send'}
         size="sm"
         variant="primary"
         type="submit"
@@ -148,7 +215,8 @@
     transition: border-color var(--duration-fast) var(--ease-out);
   }
 
-  .composer:focus-within {
+  .composer:focus-within,
+  .composer.dropping {
     border-color: var(--color-focus);
   }
 

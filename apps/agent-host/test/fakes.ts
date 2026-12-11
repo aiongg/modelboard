@@ -2,6 +2,7 @@ import { FALLBACK_MODELS } from '@modelboard/shared';
 import type { EntryId } from '@modelboard/shared';
 import type {
   AgentRuntime,
+  Prompt,
   RuntimeOutput,
   RuntimeSession,
   SessionHooks,
@@ -11,7 +12,7 @@ import type {
 
 /** Fake Agent SDK sessions: tests drive their output by hand. */
 export class FakeSession implements RuntimeSession {
-  readonly sent: string[] = [];
+  readonly sent: Prompt[] = [];
   closed = false;
   interrupted = 0;
   models: string[] = [];
@@ -23,8 +24,8 @@ export class FakeSession implements RuntimeSession {
     readonly hooks: SessionHooks,
   ) {}
 
-  send(text: string): void {
-    this.sent.push(text);
+  send(prompt: Prompt): void {
+    this.sent.push(prompt);
   }
   emit(...outputs: RuntimeOutput[]): void {
     for (const o of outputs) this.hooks.onOutput(o);

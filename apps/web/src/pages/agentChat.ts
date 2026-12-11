@@ -28,7 +28,9 @@ import {
 import type { AgentsStore } from '../lib/state/agentsStore.svelte.ts';
 import type { BoardStore } from '../lib/state/boardStore.svelte.ts';
 import type { SettingsStore } from '../lib/state/settingsStore.svelte.ts';
+import type { UploadsStore } from '../lib/state/uploadsStore.svelte.ts';
 import type { Agents, Board } from './boardActions.ts';
+import type { AgentUploadActions } from './fileUploads.ts';
 
 const NO_ENTRIES: readonly AgentEntry[] = [];
 const NO_MESSAGES: readonly OutgoingMessage[] = [];
@@ -90,6 +92,7 @@ export const agentChatData = (
   board: BoardStore,
   id: AgentId,
   workspaceId: WorkspaceId,
+  uploads: UploadsStore,
 ): AgentChatData => {
   const placeholder = placeholderAgent(id, workspaceId, settings);
   return {
@@ -106,9 +109,13 @@ export const agentChatData = (
       return agents.drafts.get(id) ?? '';
     },
     get attachments() {
-      return (agents.draftAttachments.get(id) ?? NO_ATTACHMENTS).map(({ itemId }) =>
-        draftChipView(board, agents, itemId),
-      );
+      return (agents.draftAttachments.get(id) ?? NO_ATTACHMENTS).map(({ itemId }) => {
+        const upload = uploads.states.get(itemId);
+        const chip = draftChipView(board, agents, itemId);
+        return upload
+          ? { ...chip, upload: { progress: upload.progress, error: upload.error } }
+          : chip;
+      });
     },
     sentChip: (attached) => sentChipView(board, agents, attached),
     get outbox() {
@@ -143,6 +150,7 @@ export const agentChatActions = (
   agents: AgentsStore,
   id: AgentId,
   onOpenItem: (itemId: ItemId) => void,
+  files: AgentUploadActions,
 ): AgentChatActions => ({
   onLoad: () => {
     void agents.ensureEntries(id);
@@ -157,7 +165,13 @@ export const agentChatActions = (
     agents.send(id, text);
   },
   onDetach: (itemId) => {
-    agents.detachItem(id, itemId);
+    files.detach(itemId);
+  },
+  onAttachFiles: (list) => {
+    files.attach(list);
+  },
+  onRetryUpload: (itemId) => {
+    files.retry(itemId);
   },
   onOpenItem,
   onRetry: (messageId) => {

@@ -14,6 +14,7 @@ import type { Logger } from 'pino';
 import type {
   AgentRuntime,
   HostTool,
+  Prompt,
   RuntimeSession,
   SessionHooks,
   SessionSpec,
@@ -81,9 +82,23 @@ const mcpServerFor = (tools: readonly HostTool[]) =>
     ),
   });
 
-const userMessage = (text: string): SDKUserMessage => ({
+/** The SDK user message for a prompt; images go as base64 content blocks. */
+export const userMessage = (prompt: Prompt): SDKUserMessage => ({
   type: 'user',
-  message: { role: 'user', content: text },
+  message: {
+    role: 'user',
+    content:
+      typeof prompt === 'string'
+        ? prompt
+        : prompt.map((block) =>
+            block.type === 'text'
+              ? { type: 'text', text: block.text }
+              : {
+                  type: 'image',
+                  source: { type: 'base64', media_type: block.mediaType, data: block.data },
+                },
+          ),
+  },
   parent_tool_use_id: null,
 });
 
@@ -141,8 +156,8 @@ export class ClaudeAgentSdkRuntime implements AgentRuntime {
     })();
 
     return {
-      send: (text) => {
-        input.push(userMessage(text));
+      send: (prompt) => {
+        input.push(userMessage(prompt));
       },
       interrupt: async () => {
         await q.interrupt();

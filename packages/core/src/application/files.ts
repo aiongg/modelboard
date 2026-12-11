@@ -1,6 +1,20 @@
-import { FILE_TEXT_MAX_BYTES, fileLanguage, fileMedia } from '@modelboard/shared';
-import type { FileContent, FileEntry, FileStat, WorkspaceId } from '@modelboard/shared';
-import { BINARY_SNIFF_BYTES, contentKind, textHead } from '../domain/file-content.ts';
+import {
+  FILE_TEXT_MAX_BYTES,
+  fileLanguage,
+  fileMedia,
+  UPLOAD_MAX_BYTES,
+  UPLOADS_DIR,
+  uploadPath,
+} from '@modelboard/shared';
+import type { FileContent, FileEntry, FileStat, UploadId, WorkspaceId } from '@modelboard/shared';
+import {
+  BINARY_SNIFF_BYTES,
+  contentKind,
+  IMAGE_SNIFF_BYTES,
+  imageMediaType,
+  textHead,
+} from '../domain/file-content.ts';
+import type { ImageMediaType } from '../domain/file-content.ts';
 import { DomainError, InvalidInputError, NotFoundError } from '../domain/errors.ts';
 import type { FileSystem, Repositories } from '../domain/ports.ts';
 import type { CoreDeps } from './deps.ts';
@@ -79,7 +93,49 @@ export const readFileForAgent = async (
   }
 };
 
-/** Files inside a workspace folder, read-only, for file windows. */
+/** The model takes images up to 5 MB once base64-encoded, which adds a third. */
+export const AGENT_IMAGE_MAX_BYTES = 3_750_000;
+
+/** An image as the model receives it next to its attachment block. */
+export interface AgentImage {
+  mediaType: ImageMediaType;
+  /** Base64. */
+  data: string;
+}
+
+/**
+ * The image at `path` for the model: an `AgentImage`, a note when it is too large to send, or
+ * null when it is not an image the model reads (or can't be read).
+ */
+export const readImageForAgent = async (
+  fs: FileSystem,
+  root: string,
+  path: string,
+): Promise<AgentImage | { note: string } | null> => {
+  if (fileMedia(path)?.kind !== 'image') return null;
+  try {
+    const file = await fs.statInside(root, path);
+    if (file.kind === 'dir') return null;
+    const mediaType = imageMediaType(await fs.readHead(file.realPath, IMAGE_SNIFF_BYTES));
+    if (mediaType === null) return null;
+    if (file.size > AGENT_IMAGE_MAX_BYTES) {
+      return {
+        note:
+          `[The image itself is not attached: at ${formatSize(file.size)} it is over the ` +
+          `${formatSize(AGENT_IMAGE_MAX_BYTES)} a message can carry. Read or resize the file.]`,
+      };
+    }
+    const bytes = await fs.readHead(file.realPath, file.size);
+    return { mediaType, data: Buffer.from(bytes).toString('base64') };
+  } catch (err) {
+    if (err instanceof DomainError) return null;
+    throw err;
+  }
+};
+
+const GITIGNORE_ALL = new TextEncoder().encode('*\n');
+
+/** Files inside a workspace folder, for file windows; written only by uploads. */
 export const makeFileUseCases = ({ repos, fs }: CoreDeps) => ({
   stat: async (workspaceId: WorkspaceId, path: string): Promise<FileStat> => {
     const { kind, size, mtime } = await fs.statInside(
@@ -105,6 +161,27 @@ export const makeFileUseCases = ({ repos, fs }: CoreDeps) => ({
     const file = await fs.statInside(await workspaceRoot(repos, workspaceId), path);
     if (file.kind === 'dir') throw new InvalidInputError(`${path} is a folder`);
     return { realPath: file.realPath, type: media.type };
+  },
+
+  /**
+   * Stores a file the user gives an agent under `UPLOADS_DIR` and returns its path. The same
+   * upload again stores nothing new. The uploads folder ignores itself in git.
+   */
+  upload: async (
+    workspaceId: WorkspaceId,
+    uploadId: UploadId,
+    name: string,
+    data: Uint8Array,
+  ): Promise<string> => {
+    if (data.length > UPLOAD_MAX_BYTES) {
+      throw new InvalidInputError(`Uploads are limited to ${formatSize(UPLOAD_MAX_BYTES)}`);
+    }
+    const root = await workspaceRoot(repos, workspaceId);
+    const uploadsParent = UPLOADS_DIR.slice(0, UPLOADS_DIR.lastIndexOf('/'));
+    await fs.writeNewInside(root, `${uploadsParent}/.gitignore`, GITIGNORE_ALL);
+    const path = uploadPath(uploadId, name);
+    await fs.writeNewInside(root, path, data);
+    return path;
   },
 });
 

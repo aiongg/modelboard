@@ -9,10 +9,12 @@
   import {
     getAgentsStore,
     getBoardStores,
+    getUploadsStore,
     getRouter,
     getSettingsStore,
   } from '../lib/state/context.ts';
   import { agentChatActions, agentChatData } from './agentChat.ts';
+  import { agentUploadActions } from './fileUploads.ts';
   import { backToBoard, itemPath } from './itemRoutes.ts';
 
   interface Props {
@@ -25,11 +27,19 @@
   const agents = getAgentsStore();
   const settings = getSettingsStore();
   const boards = getBoardStores();
+  const uploads = getUploadsStore();
   const router = getRouter();
 
   const board = $derived(boards.get(workspaceId));
-  const chat = $derived(agentChatData(agents, settings, board, agentId, workspaceId));
-  const actions = $derived(agentChatActions(agents, agentId, openItem));
+  const chat = $derived(agentChatData(agents, settings, board, agentId, workspaceId, uploads));
+  const actions = $derived(
+    agentChatActions(
+      agents,
+      agentId,
+      openItem,
+      agentUploadActions(board, agents, uploads, workspaceId, agentId),
+    ),
+  );
 
   /** An attached item opens full screen: a note's editor, or another agent's chat. */
   function openItem(itemId: ItemId) {

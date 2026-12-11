@@ -87,8 +87,18 @@ export interface WindowControls {
 }
 
 /** A board item attached to a message, with its kind's icon. */
+/** A file on its way to the server, for its chip. */
+export interface ChipUpload {
+  /** Share sent, from 0 to 1. */
+  readonly progress: number;
+  /** Why it failed; null while it uploads. */
+  readonly error: string | null;
+}
+
 export interface AttachmentChipView extends AttachmentChip {
   readonly icon: IconComponent;
+  /** Present until the file the item shows has been uploaded. */
+  readonly upload?: ChipUpload | undefined;
 }
 
 /** Everything a chat shows about one agent; built by the page from the stores. */
@@ -126,6 +136,9 @@ export interface AgentChatActions {
   /** Sends the text with the draft's attachments. */
   readonly onSend: (text: string) => void;
   readonly onDetach: (itemId: ItemId) => void;
+  /** Uploads the files, each shown in a new file window, and attaches them to the draft. */
+  readonly onAttachFiles: (files: readonly File[]) => void;
+  readonly onRetryUpload: (itemId: ItemId) => void;
   /** Focuses the item's window on the board. */
   readonly onOpenItem: (itemId: ItemId) => void;
   readonly onRetry: (messageId: MessageId) => void;

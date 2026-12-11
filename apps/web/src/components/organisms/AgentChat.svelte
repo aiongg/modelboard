@@ -99,6 +99,8 @@
       onStop={actions.onStop}
       onDetach={actions.onDetach}
       onOpenItem={actions.onOpenItem}
+      onAttachFiles={actions.onAttachFiles}
+      onRetryUpload={actions.onRetryUpload}
     />
     <div class="meta">
       <ModelEffortPicker
