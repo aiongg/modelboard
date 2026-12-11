@@ -9,7 +9,7 @@ import type {
 import { ENTRIES_PAGE_MAX } from '@modelboard/shared';
 import type { AgentEntry, AgentEntryKind, AgentId, EntryId } from '@modelboard/shared';
 import type { Logger } from 'pino';
-import { matchUserMarks } from './legacy-entries.ts';
+import { matchUserMarks, metadataMarks } from './legacy-entries.ts';
 import type { SessionFileIndex } from '../runtime/session-file.ts';
 import { SessionFileIndexes } from './session-files.ts';
 import { entriesAfter, mergeTranscript, toTranscriptMark } from './transcript-merge.ts';
@@ -53,21 +53,34 @@ const missingNotice = (agentId: AgentId, session: AgentSession): TranscriptMark 
   blockIndex: null,
 });
 
-/** A late user message row in the shape of a mark that has no line yet. */
-const toLateMessageMark = (row: AgentEntry): AgentMark => {
-  const { id, agentId, seq, kind, createdAt, ...data } = row;
-  return {
-    id,
-    agentId,
-    seq,
-    kind: kind as 'user_message',
-    sessionOrdinal: null,
-    afterEntryId: null,
-    claudeUuid: null,
-    blockIndex: null,
-    data,
-    createdAt,
-  };
+/**
+ * The metadata an earlier release's worker wrote since the last prune, as marks, so it shows
+ * where it happened: a user message at its line (its id is not the line's uuid), the rest after
+ * the content they followed. Rows that follow content no file holds yet stay at the end.
+ */
+const placeLateMetadata = (
+  marks: readonly AgentMark[],
+  rows: readonly AgentEntry[],
+  late: readonly AgentEntry[],
+  files: readonly SessionFile[],
+): AgentMark[] => {
+  if (late.length === 0) return [];
+  const lateIds = new Set(late.map((row) => row.id));
+  const markIds = new Set(marks.map((m) => m.id));
+  const candidates = metadataMarks(rows, files.at(-1)?.session.ordinal ?? null).filter(
+    (m) => lateIds.has(m.id) && !markIds.has(m.id),
+  );
+  const lines = candidates.some((m) => m.kind === 'user_message')
+    ? files.flatMap(({ file }) => (file ? [...file.userLines()] : []))
+    : [];
+  const matches = new Map(matchUserMarks([...marks, ...candidates], lines).map((m) => [m.id, m]));
+  return candidates.flatMap((mark) => {
+    const match = matches.get(mark.id);
+    if (match) return [{ ...mark, ...match }];
+    const anchor = mark.afterEntryId;
+    const inFile = anchor !== null && files.some(({ file }) => file?.entry(anchor) !== undefined);
+    return inFile ? [mark] : [];
+  });
 };
 
 const ofKinds = (
@@ -142,21 +155,9 @@ export class TranscriptService implements TranscriptReader {
         ? { ...mark, sessionOrdinal: 0 }
         : mark;
     });
-    // An earlier release's worker stores a user message under its own id, not its line's uuid:
-    // until the prune ties them together, match them here or the message shows twice.
-    const lateMessages = late.flatMap((row) =>
-      row.kind === 'user_message' ? [toLateMessageMark(row)] : [],
-    );
-    const matched = new Set<string>();
-    if (lateMessages.length > 0) {
-      const lines = files.flatMap(({ file }) => (file ? [...file.userLines()] : []));
-      for (const match of matchUserMarks([...marks, ...lateMessages], lines)) {
-        const message = lateMessages.find((m) => m.id === match.id);
-        if (!message) continue;
-        matched.add(match.id);
-        transcriptMarks.push(toTranscriptMark({ ...message, ...match }));
-      }
-    }
+    const placed = placeLateMetadata(marks, rows, late, files);
+    transcriptMarks.push(...placed.map(toTranscriptMark));
+    const placedIds = new Set(placed.map((m) => m.id));
     const latest = files.at(-1);
     for (const { session, file } of files) {
       // While a worker runs, its newest session's file may not be written yet.
@@ -169,7 +170,7 @@ export class TranscriptService implements TranscriptReader {
       bands,
       marks: transcriptMarks,
       legacy,
-      lateLegacy: late.filter((row) => !matched.has(row.id)),
+      lateLegacy: late.filter((row) => !placedIds.has(row.id)),
       live: live ?? [],
     });
   }
