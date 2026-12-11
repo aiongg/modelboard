@@ -1,3 +1,6 @@
+import type { UseCases } from '@modelboard/core';
+import { NotFoundError } from '@modelboard/core';
+import type { MetaResponse } from '@modelboard/shared';
 import compression from 'compression';
 import type { Express } from 'express';
 import express from 'express';
@@ -5,32 +8,58 @@ import helmet from 'helmet';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
 import { pinoHttp } from 'pino-http';
-import type { BoardUseCases } from '../application/boards.ts';
-import type { NoteUseCases } from '../application/notes.ts';
-import { NotFoundError } from '../domain/errors.ts';
+import type { AgentHostClient } from '../agent-host/client.ts';
+import type { AuthOptions } from './auth.ts';
+import { createAuth, requireJsonForMutations } from './auth.ts';
 import { errorHandler } from './errors.ts';
-import { boardsRouter } from './routes/boards.ts';
-import { healthRouter } from './routes/health.ts';
-import { notesRouter } from './routes/notes.ts';
+import type { RealtimeHub } from './realtime-hub.ts';
+import { agentsRouter } from './routes/agents.ts';
+import { fsRouter } from './routes/fs.ts';
+import { itemsRouter } from './routes/items.ts';
+import { healthHandler, metaRouter } from './routes/meta.ts';
+import { settingsRouter } from './routes/settings.ts';
+import { workspacesRouter } from './routes/workspaces.ts';
 
 export interface AppDeps {
-  useCases: { boards: BoardUseCases; notes: NoteUseCases };
+  useCases: UseCases;
+  hub: RealtimeHub;
+  host: AgentHostClient;
+  meta: MetaResponse;
+  auth: AuthOptions;
   logger: Logger;
   staticDir?: string | undefined;
 }
 
-export const createApp = ({ useCases, logger, staticDir }: AppDeps): Express => {
+export const createApp = ({
+  useCases,
+  hub,
+  host,
+  meta,
+  auth,
+  logger,
+  staticDir,
+}: AppDeps): Express => {
   const app = express();
   app.disable('x-powered-by');
+  // The reverse proxy connects from loopback; its X-Forwarded-Proto decides the cookie's Secure flag.
+  app.set('trust proxy', 'loopback');
   app.use(helmet());
   app.use(compression());
   app.use(pinoHttp({ logger }));
   app.use(express.json({ limit: '256kb' }));
 
+  const { routes: authRoutes, guard } = createAuth(auth);
   const api = express.Router();
-  api.use(healthRouter());
-  api.use('/boards', boardsRouter(useCases.boards, useCases.notes));
-  api.use('/notes', notesRouter(useCases.notes));
+  api.use(requireJsonForMutations);
+  api.get('/health', healthHandler);
+  api.use(authRoutes);
+  api.use(guard);
+  api.use(metaRouter(meta));
+  api.use('/fs', fsRouter(useCases.fs));
+  api.use('/workspaces', workspacesRouter(useCases.workspaces, useCases.agents, hub));
+  api.use('/agents', agentsRouter(useCases.agents, host));
+  api.use(itemsRouter(useCases.items, host));
+  api.use(settingsRouter(useCases.settings, host));
   api.use((req, _res, next) => {
     next(new NotFoundError('route', req.path));
   });

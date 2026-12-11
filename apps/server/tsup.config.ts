@@ -5,7 +5,7 @@ export default defineConfig({
   format: 'esm',
   platform: 'node',
   target: 'node24',
-  noExternal: ['@modelboard/shared'],
+  noExternal: ['@modelboard/shared', '@modelboard/core'],
   sourcemap: true,
   clean: true,
 });

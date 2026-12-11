@@ -1,16 +1,33 @@
-import type { ApiErrorBody } from '@modelboard/shared';
-import type { ErrorRequestHandler } from 'express';
+import {
+  InvalidInputError,
+  NotFoundError,
+  ConflictError,
+  PathNotAllowedError,
+} from '@modelboard/core';
+import { API_ERROR_STATUS } from '@modelboard/shared';
+import type { ApiErrorBody, ApiErrorCode } from '@modelboard/shared';
+import type { ErrorRequestHandler, Response } from 'express';
 import type { Logger } from 'pino';
-import { ConflictError, NotFoundError } from '../domain/errors.ts';
+import { HostUnavailableError } from '../agent-host/client.ts';
 import { RequestValidationError } from './validate.ts';
 
-const body = (
-  code: ApiErrorBody['error']['code'],
-  message: string,
-  details?: unknown,
-): ApiErrorBody => ({
-  error: { code, message, ...(details !== undefined && { details }) },
-});
+/** An error that maps straight to an api error code. */
+export class ApiHttpError extends Error {
+  constructor(
+    readonly code: ApiErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'ApiHttpError';
+  }
+}
+
+const send = (res: Response, code: ApiErrorCode, message: string, details?: unknown): void => {
+  const body: ApiErrorBody = {
+    error: { code, message, ...(details !== undefined && { details }) },
+  };
+  res.status(API_ERROR_STATUS[code]).json(body);
+};
 
 const bodyParserErrorType = (err: unknown): string | undefined =>
   typeof err === 'object' && err !== null && 'type' in err && typeof err.type === 'string'
@@ -24,18 +41,28 @@ export const errorHandler =
       next(err);
       return;
     }
-    if (err instanceof RequestValidationError) {
-      res.status(400).json(body('validation_failed', err.message, err.issues));
+    if (err instanceof ApiHttpError) {
+      send(res, err.code, err.message);
+    } else if (err instanceof RequestValidationError) {
+      send(res, 'validation_failed', err.message, err.issues);
+    } else if (err instanceof InvalidInputError) {
+      send(res, 'validation_failed', err.message);
+    } else if (err instanceof PathNotAllowedError) {
+      send(res, 'forbidden', err.message);
     } else if (err instanceof NotFoundError) {
-      res.status(404).json(body('not_found', err.message));
+      send(res, 'not_found', err.message);
     } else if (err instanceof ConflictError) {
-      res.status(409).json(body('conflict', err.message));
+      send(res, 'conflict', err.message);
+    } else if (err instanceof HostUnavailableError) {
+      send(res, 'host_unavailable', err.message);
     } else if (bodyParserErrorType(err) === 'entity.parse.failed') {
-      res.status(400).json(body('validation_failed', 'Malformed JSON body'));
+      send(res, 'validation_failed', 'Malformed JSON body');
     } else if (bodyParserErrorType(err) === 'entity.too.large') {
-      res.status(413).json(body('validation_failed', 'Request body too large'));
+      res
+        .status(413)
+        .json({ error: { code: 'validation_failed', message: 'Request body too large' } });
     } else {
       logger.error({ err, method: req.method, url: req.originalUrl }, 'unhandled error');
-      res.status(500).json(body('internal', 'Internal server error'));
+      send(res, 'internal', 'Internal server error');
     }
   };

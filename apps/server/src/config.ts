@@ -1,6 +1,11 @@
 import { mkdirSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { FALLBACK_MODELS, untildify } from '@modelboard/shared';
+import type { ModelOption } from '@modelboard/shared';
 import { z } from 'zod';
+import { AUTH_MODES } from './http/auth.ts';
+import type { AuthMode } from './http/auth.ts';
 
 const repoRoot = resolve(import.meta.dirname, '../../..');
 
@@ -14,6 +19,11 @@ const EnvSchema = z.object({
   STATIC_DIR: optionalString,
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+  AUTH_MODE: z.enum(AUTH_MODES).default('password'),
+  XDG_CONFIG_HOME: optionalString,
+  CLAUDE_ACCOUNT_CMD: optionalString,
+  AGENT_HOST_SOCKET: optionalString,
+  XDG_RUNTIME_DIR: optionalString,
 });
 
 export interface Config {
@@ -23,7 +33,22 @@ export interface Config {
   staticDir: string | undefined;
   logLevel: string;
   nodeEnv: 'development' | 'production' | 'test';
+  authMode: AuthMode;
+  /** Password hash and session secret (auth.json, mode 0600). */
+  authFile: string;
+  /** Workspaces and folder browsing are confined to this directory. */
+  homeDir: string;
+  claudeAccountCmd: string;
+  agentHostSocket: string;
+  /** Offered by /api/models while the agent host cannot be asked. */
+  fallbackModels: readonly ModelOption[];
 }
+
+const nonEmpty = (v: string | undefined): string | undefined => (v === '' ? undefined : v);
+
+/** `$XDG_CONFIG_HOME/modelboard/auth.json`, default `~/.config/modelboard/auth.json`. */
+export const authFilePath = (env: NodeJS.ProcessEnv): string =>
+  join(nonEmpty(env['XDG_CONFIG_HOME']) ?? join(homedir(), '.config'), 'modelboard', 'auth.json');
 
 export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
   const parsed = EnvSchema.safeParse(env);
@@ -32,10 +57,15 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     throw new Error(`Invalid configuration:\n${lines.join('\n')}`);
   }
   const e = parsed.data;
+  if (e.AUTH_MODE === 'disabled' && e.NODE_ENV === 'production') {
+    throw new Error('Invalid configuration:\n  AUTH_MODE: disabled is refused in production');
+  }
+  const home = homedir();
   const databasePath = e.DATABASE_PATH
     ? resolve(e.DATABASE_PATH)
     : resolve(repoRoot, 'data/modelboard.sqlite');
   mkdirSync(dirname(databasePath), { recursive: true });
+  const runtimeDir = e.XDG_RUNTIME_DIR ?? `/run/user/${String(process.getuid?.() ?? 0)}`;
   return {
     port: e.PORT,
     host: e.HOST,
@@ -43,5 +73,14 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     staticDir: e.STATIC_DIR ? resolve(e.STATIC_DIR) : undefined,
     logLevel: e.LOG_LEVEL,
     nodeEnv: e.NODE_ENV,
+    authMode: e.AUTH_MODE,
+    authFile: authFilePath(env),
+    homeDir: home,
+    claudeAccountCmd: untildify(e.CLAUDE_ACCOUNT_CMD ?? '~/.local/bin/claude-account', home),
+    agentHostSocket: untildify(
+      e.AGENT_HOST_SOCKET ?? join(runtimeDir, 'modelboard', 'agent-host.sock'),
+      home,
+    ),
+    fallbackModels: FALLBACK_MODELS,
   };
 };

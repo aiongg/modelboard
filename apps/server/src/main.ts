@@ -1,13 +1,19 @@
+import {
+  ClaudeAccountDirectory,
+  createDatabase,
+  createRepositories,
+  KyselyTransactionRunner,
+  makeUseCases,
+  NodeFileSystem,
+  runMigrations,
+  systemClock,
+} from '@modelboard/core';
+import packageJson from '../package.json' with { type: 'json' };
+import { AuthFile } from './auth/auth-file.ts';
+import { UnavailableAgentHostClient } from './agent-host/unavailable-client.ts';
 import { loadConfig } from './config.ts';
-import { makeBoardUseCases } from './application/boards.ts';
-import { makeNoteUseCases } from './application/notes.ts';
 import { createApp } from './http/app.ts';
-import { systemClock } from './infrastructure/clock.ts';
-import { createDatabase } from './infrastructure/db/database.ts';
-import { runMigrations } from './infrastructure/db/migrate.ts';
-import { KyselyBoardRepository } from './infrastructure/repositories/kysely-board-repository.ts';
-import { KyselyNoteRepository } from './infrastructure/repositories/kysely-note-repository.ts';
-import { KyselyTransactionRunner } from './infrastructure/transaction.ts';
+import { RealtimeHub } from './http/realtime-hub.ts';
 import { createLogger } from './logger.ts';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -15,19 +21,31 @@ const SHUTDOWN_TIMEOUT_MS = 10_000;
 const main = async (): Promise<void> => {
   const config = loadConfig();
   const logger = createLogger(config);
+  if (config.authMode === 'disabled') logger.warn('AUTH_MODE=disabled: the api is open to anyone');
 
   const db = createDatabase(config.databasePath);
   await runMigrations(db);
 
-  const boards = new KyselyBoardRepository(db);
-  const notes = new KyselyNoteRepository(db);
-  const tx = new KyselyTransactionRunner(db);
-  const clock = systemClock;
+  const hub = new RealtimeHub();
+  const host = new UnavailableAgentHostClient(config.fallbackModels);
+  const unsubscribeHost = host.subscribe(({ workspaceId, event }) => {
+    hub.publish(workspaceId, event);
+  });
+  const fs = new NodeFileSystem(config.homeDir);
+  const useCases = makeUseCases({
+    repos: createRepositories(db),
+    tx: new KyselyTransactionRunner(db),
+    clock: systemClock,
+    events: hub,
+    fs,
+    accounts: new ClaudeAccountDirectory(config.claudeAccountCmd),
+  });
   const app = createApp({
-    useCases: {
-      boards: makeBoardUseCases({ tx, boards, notes, clock }),
-      notes: makeNoteUseCases({ tx, notes, clock }),
-    },
+    useCases,
+    hub,
+    host,
+    meta: { homeDir: fs.homeDir, version: packageJson.version },
+    auth: { mode: config.authMode, authFile: new AuthFile(config.authFile) },
     logger,
     staticDir: config.staticDir,
   });
@@ -46,15 +64,17 @@ const main = async (): Promise<void> => {
       process.exit(1);
     }, SHUTDOWN_TIMEOUT_MS);
     timer.unref();
+    unsubscribeHost();
     server.close((err) => {
-      db.destroy()
-        .catch((destroyErr: unknown) => {
-          logger.error({ err: destroyErr }, 'closing database failed');
+      Promise.all([host.close(), db.destroy()])
+        .catch((closeErr: unknown) => {
+          logger.error({ err: closeErr }, 'closing resources failed');
         })
         .finally(() => {
           process.exit(err ? 1 : 0);
         });
     });
+    hub.close();
     server.closeIdleConnections();
   };
   process.on('SIGINT', () => {

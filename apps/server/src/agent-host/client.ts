@@ -1,0 +1,39 @@
+import type {
+  AgentId,
+  HostEvent,
+  InternalMessageInput,
+  InternalPermissionInput,
+  ModelOption,
+  PermissionRequestId,
+} from '@modelboard/shared';
+
+/** The agent host is down or unreachable; the api answers 503 host_unavailable. */
+export class HostUnavailableError extends Error {
+  constructor(message = 'The agent host is not available') {
+    super(message);
+    this.name = 'HostUnavailableError';
+  }
+}
+
+/**
+ * The api's view of the agent host (the internal link over a unix socket). Commands reject
+ * with HostUnavailableError when the host cannot be reached.
+ */
+export interface AgentHostClient {
+  sendMessage(agentId: AgentId, input: InternalMessageInput): Promise<void>;
+  interrupt(agentId: AgentId): Promise<void>;
+  decidePermission(
+    agentId: AgentId,
+    requestId: PermissionRequestId,
+    input: InternalPermissionInput,
+  ): Promise<void>;
+  /** The agent row's model, effort or account changed. */
+  reloadConfig(agentId: AgentId): Promise<void>;
+  /** The agent's window was closed. */
+  stop(agentId: AgentId): Promise<void>;
+  listModels(): Promise<ModelOption[]>;
+  health(): Promise<boolean>;
+  /** Host events, across reconnects of the underlying stream. Returns an unsubscribe function. */
+  subscribe(listener: (event: HostEvent) => void): () => void;
+  close(): Promise<void>;
+}

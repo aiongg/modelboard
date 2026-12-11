@@ -1,28 +1,68 @@
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  createDatabase,
+  createRepositories,
+  KyselyTransactionRunner,
+  makeUseCases,
+  NodeFileSystem,
+  runMigrations,
+  systemClock,
+} from '@modelboard/core';
+import { FALLBACK_MODELS } from '@modelboard/shared';
 import type { Express } from 'express';
 import { pino } from 'pino';
-import { makeBoardUseCases } from '../src/application/boards.ts';
-import { makeNoteUseCases } from '../src/application/notes.ts';
+import { AuthFile } from '../src/auth/auth-file.ts';
+import { UnavailableAgentHostClient } from '../src/agent-host/unavailable-client.ts';
 import { createApp } from '../src/http/app.ts';
-import { systemClock } from '../src/infrastructure/clock.ts';
-import { createDatabase } from '../src/infrastructure/db/database.ts';
-import { runMigrations } from '../src/infrastructure/db/migrate.ts';
-import { KyselyBoardRepository } from '../src/infrastructure/repositories/kysely-board-repository.ts';
-import { KyselyNoteRepository } from '../src/infrastructure/repositories/kysely-note-repository.ts';
-import { KyselyTransactionRunner } from '../src/infrastructure/transaction.ts';
+import { RealtimeHub } from '../src/http/realtime-hub.ts';
 
-export const buildTestApp = async (): Promise<{ app: Express; close: () => Promise<void> }> => {
+export interface TestApp {
+  app: Express;
+  hub: RealtimeHub;
+  /** A temporary home directory with a `proj` folder. */
+  home: string;
+  /** Where the password file goes in `password` auth mode (absent until a test writes it). */
+  authFile: string;
+  close: () => Promise<void>;
+}
+
+export const buildTestApp = async (
+  authMode: 'disabled' | 'password' = 'disabled',
+): Promise<TestApp> => {
+  const home = mkdtempSync(join(tmpdir(), 'modelboard-api-'));
+  const authFile = join(home, '.config', 'modelboard', 'auth.json');
+  mkdirSync(join(home, 'proj'));
   const db = createDatabase(':memory:');
   await runMigrations(db);
-  const boards = new KyselyBoardRepository(db);
-  const notes = new KyselyNoteRepository(db);
-  const tx = new KyselyTransactionRunner(db);
-  const clock = systemClock;
+  const hub = new RealtimeHub();
+  const fs = new NodeFileSystem(home);
+  const useCases = makeUseCases({
+    repos: createRepositories(db),
+    tx: new KyselyTransactionRunner(db),
+    clock: systemClock,
+    events: hub,
+    fs,
+    accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve(home) },
+  });
   const app = createApp({
-    useCases: {
-      boards: makeBoardUseCases({ tx, boards, notes, clock }),
-      notes: makeNoteUseCases({ tx, notes, clock }),
-    },
+    useCases,
+    hub,
+    host: new UnavailableAgentHostClient(FALLBACK_MODELS),
+    meta: { homeDir: fs.homeDir, version: 'test' },
+    auth: { mode: authMode, authFile: new AuthFile(authFile) },
     logger: pino({ level: 'silent' }),
   });
-  return { app, close: () => db.destroy() };
+  return {
+    app,
+    hub,
+    home: fs.homeDir,
+    authFile,
+    close: async () => {
+      hub.close();
+      await db.destroy();
+      rmSync(home, { recursive: true, force: true });
+    },
+  };
 };

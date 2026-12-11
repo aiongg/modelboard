@@ -1,0 +1,32 @@
+import type { HostEvent, ModelOption } from '@modelboard/shared';
+import type { AgentHostClient } from './client.ts';
+import { HostUnavailableError } from './client.ts';
+
+const unavailable = (): Promise<never> => Promise.reject(new HostUnavailableError());
+
+/** Stands in for the agent host until it exists: every command fails, no event ever arrives. */
+export class UnavailableAgentHostClient implements AgentHostClient {
+  constructor(private readonly fallbackModels: readonly ModelOption[]) {}
+
+  sendMessage = unavailable;
+  interrupt = unavailable;
+  decidePermission = unavailable;
+  reloadConfig = unavailable;
+  stop = unavailable;
+
+  listModels(): Promise<ModelOption[]> {
+    return Promise.resolve([...this.fallbackModels]);
+  }
+
+  health(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+
+  subscribe(_listener: (event: HostEvent) => void): () => void {
+    return () => undefined;
+  }
+
+  close(): Promise<void> {
+    return Promise.resolve();
+  }
+}
