@@ -2,6 +2,7 @@ import type {
   Account,
   MachineId,
   ModelOption,
+  QuotaResponse,
   Settings,
   TranscriptRetention,
   UpdateSettingsPatch,
@@ -16,6 +17,8 @@ export interface SettingsGateway {
   updateSettings(patch: UpdateSettingsPatch): Promise<Settings>;
   listAccounts(machine?: MachineId | null): Promise<Account[]>;
   listModels(machine?: MachineId | null): Promise<ModelOption[]>;
+  /** Plan usage per account; may start a refresh that a later call returns. */
+  listQuota(machine?: MachineId | null): Promise<QuotaResponse>;
   /** How long Claude Code keeps chat history, per account. */
   getTranscriptRetention(machine?: MachineId | null): Promise<TranscriptRetention[]>;
 }

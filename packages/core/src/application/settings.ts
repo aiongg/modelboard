@@ -1,7 +1,8 @@
-import type { Account, Settings, UpdateSettingsPatch } from '@modelboard/shared';
+import type { Account, QuotaResponse, Settings, UpdateSettingsPatch } from '@modelboard/shared';
+import type { AccountDir } from '../domain/ports.ts';
 import type { CoreDeps } from './deps.ts';
 
-export const makeSettingsUseCases = ({ repos, tx, accounts }: CoreDeps) => ({
+export const makeSettingsUseCases = ({ repos, tx, accounts, quota }: CoreDeps) => ({
   getSettings: (): Promise<Settings> => repos.settings.get(),
 
   updateSettings: (patch: UpdateSettingsPatch): Promise<Settings> =>
@@ -25,6 +26,20 @@ export const makeSettingsUseCases = ({ repos, tx, accounts }: CoreDeps) => ({
     }),
 
   listAccounts: (): Promise<Account[]> => accounts.list(),
+
+  /** Plan usage per account; an account whose folder can't be found has none. */
+  listQuota: async (): Promise<QuotaResponse> => {
+    const list = await accounts.list();
+    const dirs = await Promise.all(
+      list.map((a) =>
+        accounts.configDir(a.name).then(
+          (configDir): AccountDir => ({ name: a.name, configDir }),
+          () => null,
+        ),
+      ),
+    );
+    return quota.read(dirs.filter((d) => d !== null));
+  },
 });
 
 export type SettingsUseCases = ReturnType<typeof makeSettingsUseCases>;

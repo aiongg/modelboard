@@ -1,5 +1,6 @@
 import {
   ClaudeAccountDirectory,
+  ClaudeQuotaFiles,
   CachedGithub,
   CommandChatSearch,
   GhCliGithub,
@@ -56,6 +57,7 @@ const main = async (): Promise<void> => {
     fs,
     accounts: new ClaudeAccountDirectory(config.claudeAccountCmd),
     chatSearch: new CommandChatSearch(config.chatSearchCmd),
+    quota: new ClaudeQuotaFiles(config.quotaDir, { refreshCommand: config.quotaRefreshCmd }),
     textSearch: new RipgrepTextSearch(config.rgBin),
     github: new CachedGithub(new GhCliGithub(config.ghBin)),
     transcripts: host,

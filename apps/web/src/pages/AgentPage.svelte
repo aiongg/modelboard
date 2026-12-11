@@ -63,6 +63,9 @@
           if (item) router.navigate(itemPath(workspaceId, item));
         },
       ),
+      () => {
+        void settings.loadQuota(workspaces.machineOf(workspaceId));
+      },
     ),
   );
 

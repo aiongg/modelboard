@@ -1,6 +1,7 @@
 import type { LucideProps } from '@lucide/svelte';
 import type {
   Account,
+  AccountQuota,
   AllFilesResponse,
   SearchFilesResponse,
   Agent,
@@ -194,6 +195,8 @@ export interface AgentChatData {
   readonly activity: AgentActivity;
   readonly models: readonly ModelOption[];
   readonly accounts: readonly Account[];
+  /** Plan usage of those accounts that have a reading. */
+  readonly quota: readonly AccountQuota[];
   /** Title of another agent, for "from <title>" on the messages it sent. */
   readonly agentTitle: (id: AgentId) => string | null;
   /** When an idle chat counts as cold and offers to pick up in a new chat. */
@@ -210,6 +213,8 @@ export interface AgentChatActions {
   readonly onDraft: (text: string) => void;
   /** A slash command is being typed: fetch the list. */
   readonly onNeedCommands: () => void;
+  /** Plan usage is shown: read it if it is old. */
+  readonly onNeedQuota: () => void;
   /** Sends the text with the draft's attachments. */
   readonly onSend: (text: string) => void;
   /**

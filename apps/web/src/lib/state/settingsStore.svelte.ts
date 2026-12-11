@@ -2,6 +2,7 @@ import {
   DEFAULT_SETTINGS,
   FALLBACK_MODELS,
   type Account,
+  type AccountQuota,
   type MachineId,
   type ModelOption,
   type Settings,
@@ -21,6 +22,12 @@ export interface MachineSettings {
   /** How long Claude Code keeps chat history there, per account. */
   readonly retention: readonly TranscriptRetention[];
 }
+
+/** Quota is asked for at most this often per instance. */
+const QUOTA_MIN_INTERVAL_MS = 30_000;
+/** After the server starts a refresh, ask again this much later for its result. */
+const QUOTA_FOLLOW_UP_MS = 15_000;
+const NO_QUOTA: readonly AccountQuota[] = [];
 
 /** Until a machine answers: no accounts to pick, and the models every instance knows. */
 const UNKNOWN_MACHINE: MachineSettings = {
@@ -44,6 +51,13 @@ export class SettingsStore {
   error = $state<string | null>(null);
 
   readonly #machines = new SvelteMap<MachineId, MachineSettings>();
+  readonly #quota = new SvelteMap<MachineId | null, readonly AccountQuota[]>();
+  /**
+   * Per instance (`''`: this one): when quota was last asked for, and whether a follow-up is
+   * waiting. Not reactive: reading them must not make the asking effect rerun.
+   */
+  readonly #quotaAskedAt: Record<string, number | undefined> = {};
+  readonly #quotaFollowUps: Record<string, boolean | undefined> = {};
   readonly #gateway: SettingsGateway;
 
   constructor(gateway: SettingsGateway) {
@@ -92,6 +106,36 @@ export class SettingsStore {
   of(machine: MachineId | null): MachineSettings {
     if (machine === null) return this;
     return this.#machines.get(machine) ?? UNKNOWN_MACHINE;
+  }
+
+  /** Plan usage per account on `machine` (`null`: this instance); empty until read. */
+  quota(machine: MachineId | null): readonly AccountQuota[] {
+    return this.#quota.get(machine) ?? NO_QUOTA;
+  }
+
+  /**
+   * Reads plan usage, at most every 30 s per instance. When the server starts a refresh, asks
+   * again once it should be done. A failed read keeps the last.
+   */
+  async loadQuota(machine: MachineId | null = null): Promise<void> {
+    const key = machine ?? '';
+    const now = Date.now();
+    if (now - (this.#quotaAskedAt[key] ?? -Infinity) < QUOTA_MIN_INTERVAL_MS) return;
+    this.#quotaAskedAt[key] = now;
+    try {
+      const { quota, refreshing } = await this.#gateway.listQuota(machine);
+      this.#quota.set(machine, quota);
+      if (refreshing && !this.#quotaFollowUps[key]) {
+        this.#quotaFollowUps[key] = true;
+        setTimeout(() => {
+          this.#quotaFollowUps[key] = false;
+          this.#quotaAskedAt[key] = undefined;
+          void this.loadQuota(machine);
+        }, QUOTA_FOLLOW_UP_MS);
+      }
+    } catch {
+      // Keeps the last answer.
+    }
   }
 
   /** The warning is optional: when the host cannot answer, none is shown. */

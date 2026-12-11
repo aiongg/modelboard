@@ -6,6 +6,7 @@ import type {
   FileSystem,
   GithubSource,
   GitSource,
+  QuotaSource,
   Repositories,
   TextSearch,
   TransactionRunner,
@@ -22,6 +23,7 @@ export interface CoreDeps {
   fs: FileSystem;
   textSearch: TextSearch;
   accounts: AccountDirectory;
+  quota: QuotaSource;
   chatSearch: ChatSearch;
   github: GithubSource;
   transcripts: TranscriptReader;
