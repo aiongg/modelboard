@@ -1,5 +1,6 @@
 import { handoffWritten } from '@modelboard/shared';
 import type { Agent, AgentEntry, Settings } from '@modelboard/shared';
+import { isBusy } from './agentStatus.ts';
 import type { OutgoingMessage } from './transcript.ts';
 import { formatTokens } from './usage.ts';
 
@@ -8,7 +9,7 @@ export type ColdLimits = Pick<Settings, 'coldAfterMinutes' | 'coldContextTokens'
 /**
  * Why a chat offers to pick up in a new chat. `cold`: its prompt cache has expired and its
  * context is large, so the next message writes all of it to the cache again. `handoff`: its
- * last turn was an automatic handoff, which a new chat starts from.
+ * last turn wrote a handoff, which a new chat starts from.
  */
 export interface PickupOffer {
   readonly reason: 'cold' | 'handoff';
@@ -37,7 +38,7 @@ export const coldOffer = (
   return { reason: 'cold', idleMs, usedTokens };
 };
 
-/** The offer for a chat with no turn running whose last turn wrote its automatic handoff. */
+/** The offer for a chat with no turn running whose last turn wrote a handoff. */
 export const handoffOffer = (
   agent: Pick<Agent, 'status' | 'lastActivityAt' | 'context' | 'handoff' | 'turnStartedAt'>,
   now: number,
@@ -49,6 +50,22 @@ export const handoffOffer = (
     idleMs: now - Date.parse(agent.lastActivityAt),
     usedTokens: agent.context?.usedTokens ?? 0,
   };
+};
+
+/**
+ * Why the user cannot ask the chat for a handoff now, or null when they can. It needs a
+ * conversation to hand off, no turn running or waiting, and nothing the user sent still on its
+ * way; a failed message does not block it.
+ */
+export const handoffBlocked = (
+  agent: Pick<Agent, 'status' | 'claudeSessionId'>,
+  outbox: readonly OutgoingMessage[],
+): string | null => {
+  if (agent.claudeSessionId === null) return 'Available once the chat has a reply.';
+  const onItsWay = outbox.filter((m) => m.state !== 'failed');
+  if (onItsWay.some((m) => m.handoff === true)) return 'Handoff requested.';
+  if (isBusy(agent.status) || onItsWay.length > 0) return 'Available once the turn ends.';
+  return null;
 };
 
 /**

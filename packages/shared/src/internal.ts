@@ -53,10 +53,15 @@ export const TranscriptEndQuery = z.object({
 });
 export type TranscriptEndQuery = z.infer<typeof TranscriptEndQuery>;
 
-/** POST /internal/agents/:id/messages. A pickup's first message may be empty. */
+/**
+ * POST /internal/agents/:id/messages. A pickup's first message may be empty. `handoff`: a
+ * handoff request the user asked for, `text` its instruction; it runs as a turn of its own.
+ * Workers on earlier releases ignore the field and run the instruction as a plain message.
+ */
 export const InternalMessageInput = MessageFields.extend({
   source: MessageSource,
   pickup: PickupSnapshot.optional(),
+  handoff: z.boolean().optional(),
 }).refine((input) => messageHasContent(input) || input.pickup !== undefined, {
   error: 'A message needs text or an attachment',
 });

@@ -73,6 +73,7 @@ const userMark = (
       attachments: [],
       pickup: null,
       handoff: false,
+      manualHandoff: false,
     },
     after,
     seq,

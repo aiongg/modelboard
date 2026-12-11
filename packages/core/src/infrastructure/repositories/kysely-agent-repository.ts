@@ -11,6 +11,21 @@ import type { Kysely, Selectable } from 'kysely';
 import type { AgentRepository, HandoffDue } from '../../domain/ports.ts';
 import type { AgentsTable, Database } from '../db/schema.ts';
 
+/** The handoff columns, for `Agent.parse`. */
+const toHandoff = (
+  row: Pick<
+    Selectable<AgentsTable>,
+    'handoff_turn_started_at' | 'handoff_after_activity_at' | 'handoff_manual_turn_started_at'
+  >,
+) =>
+  row.handoff_turn_started_at === null
+    ? null
+    : {
+        turnStartedAt: row.handoff_turn_started_at,
+        afterActivityAt: row.handoff_after_activity_at,
+        manual: row.handoff_manual_turn_started_at === row.handoff_turn_started_at,
+      };
+
 const toEntity = (row: Selectable<AgentsTable>): Agent =>
   Agent.parse({
     id: row.id,
@@ -35,13 +50,7 @@ const toEntity = (row: Selectable<AgentsTable>): Agent =>
       row.context_used_tokens === null || row.context_max_tokens === null
         ? null
         : { usedTokens: row.context_used_tokens, maxTokens: row.context_max_tokens },
-    handoff:
-      row.handoff_turn_started_at === null
-        ? null
-        : {
-            turnStartedAt: row.handoff_turn_started_at,
-            afterActivityAt: row.handoff_after_activity_at,
-          },
+    handoff: toHandoff(row),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   });
@@ -60,6 +69,7 @@ const runtimeColumns = (f: AgentRuntimeFields) => ({
   context_max_tokens: f.context?.maxTokens ?? null,
   handoff_turn_started_at: f.handoff?.turnStartedAt ?? null,
   handoff_after_activity_at: f.handoff?.afterActivityAt ?? null,
+  handoff_manual_turn_started_at: f.handoff?.manual ? f.handoff.turnStartedAt : null,
 });
 
 const configColumns = (f: AgentConfigFields) => ({
@@ -118,6 +128,7 @@ export class KyselyAgentRepository implements AgentRepository {
         'agents.last_activity_at',
         'agents.handoff_turn_started_at',
         'agents.handoff_after_activity_at',
+        'agents.handoff_manual_turn_started_at',
         'agents.created_at',
         'board_items.id as item_id',
       ])
@@ -144,13 +155,7 @@ export class KyselyAgentRepository implements AgentRepository {
         status: row.status,
         turnStartedAt: row.turn_started_at,
         lastActivityAt: row.last_activity_at,
-        handoff:
-          row.handoff_turn_started_at === null
-            ? null
-            : {
-                turnStartedAt: row.handoff_turn_started_at,
-                afterActivityAt: row.handoff_after_activity_at,
-              },
+        handoff: toHandoff(row),
         createdAt: row.created_at,
         closed: row.item_id === null,
       }),

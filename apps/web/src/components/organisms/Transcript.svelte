@@ -159,10 +159,37 @@
 
 {#snippet item(group: TranscriptGroup)}
   {#if group.kind === 'user' && group.handoff}
-    <details class="notice handoff">
-      <summary>Automatic handoff request</summary>
-      <p class="instruction">{group.text}</p>
-    </details>
+    {@const label = group.handoff === 'manual' ? 'Handoff request' : 'Automatic handoff request'}
+    <div class="notice handoff">
+      {#if group.text === ''}
+        <span>{label}</span>
+      {:else}
+        <details>
+          <summary>{label}</summary>
+          <p class="instruction">{group.text}</p>
+        </details>
+      {/if}
+      {#if group.delivery === 'queued'}
+        <span>Queued · runs after this turn</span>
+      {:else if group.delivery === 'sending'}
+        <span>Sending…</span>
+      {:else if group.delivery === 'failed'}
+        <span class="failed">
+          Not sent
+          {#if onRetry && variant === 'chat'}
+            · <button
+              type="button"
+              class="retry"
+              onclick={() => {
+                onRetry(group.id as MessageId);
+              }}
+            >
+              Retry
+            </button>
+          {/if}
+        </span>
+      {/if}
+    </div>
   {:else if group.kind === 'user'}
     <MessageBubble
       text={group.text}
@@ -341,7 +368,28 @@
     max-width: 100%;
   }
 
+  .handoff {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
   .handoff summary {
+    cursor: pointer;
+  }
+
+  .handoff .failed {
+    color: var(--color-danger);
+  }
+
+  .retry {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline;
     cursor: pointer;
   }
 

@@ -11,6 +11,7 @@
   import {
     coldOffer,
     describeOffer,
+    handoffBlocked,
     handoffOffer,
     isClearCommand,
     sentSinceLastTurn,
@@ -202,6 +203,8 @@
         lastActivityAt={agent.lastActivityAt}
         usage={agent.usage}
         context={agent.context}
+        handOffBlocked={handoffBlocked(agent, chat.outbox)}
+        onHandOff={actions.onHandOff}
       />
     </div>
   </div>
