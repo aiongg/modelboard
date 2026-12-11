@@ -51,13 +51,13 @@ const main = async (): Promise<void> => {
   const db = createDatabase(config.databasePath);
   await runMigrations(db);
 
-  const repos = createRepositories(db);
+  const repos = createRepositories(db, logger);
   const bus = new HostEventBus();
   const accounts = new ClaudeAccountDirectory(config.claudeAccountCmd);
   const fs = new NodeFileSystem(config.homeDir);
   const useCases = makeUseCases({
     repos,
-    tx: new KyselyTransactionRunner(db),
+    tx: new KyselyTransactionRunner(db, logger),
     clock: systemClock,
     events: bus,
     fs,

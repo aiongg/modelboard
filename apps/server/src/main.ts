@@ -44,8 +44,8 @@ const main = async (): Promise<void> => {
   });
   const fs = new NodeFileSystem(config.homeDir);
   const useCases = makeUseCases({
-    repos: createRepositories(db),
-    tx: new KyselyTransactionRunner(db),
+    repos: createRepositories(db, logger),
+    tx: new KyselyTransactionRunner(db, logger),
     clock: systemClock,
     events: hub,
     fs,

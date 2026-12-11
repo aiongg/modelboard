@@ -420,3 +420,48 @@ describe('parseAccountTable', () => {
     });
   });
 });
+
+describe('board items from a later release', () => {
+  it('leaves items of an unknown kind out of listings and reports each once', async () => {
+    const { deps, useCases } = await setup();
+    const { workspace } = await useCases.workspaces.openWorkspace({
+      id: newWorkspaceId(),
+      path: '~/proj',
+    });
+    const board = await deps.repos.boards.findByWorkspace(workspace.id);
+    if (!board) throw new Error('no board');
+    const note = await useCases.items.createItem(board.id, {
+      id: newItemId(),
+      kind: 'note',
+      x: 0,
+      y: 0,
+    });
+    const now = new Date().toISOString();
+    const futureId = newItemId();
+    await db
+      .insertInto('board_items')
+      .values({
+        id: futureId,
+        board_id: board.id,
+        kind: 'hologram',
+        x: 0,
+        y: 0,
+        width: 480,
+        height: 480,
+        z: 5,
+        data: '{}',
+        agent_id: null,
+        created_at: now,
+        updated_at: now,
+      })
+      .execute();
+    const warnings: object[] = [];
+    const repos = createRepositories(db, { warn: (details) => warnings.push(details) });
+    for (let i = 0; i < 2; i++) {
+      const items = await repos.items.listByWorkspace(workspace.id);
+      expect(items.map((item) => item.id)).toEqual([note.item.id]);
+    }
+    expect(await repos.items.findById(futureId)).toBeUndefined();
+    expect(warnings).toEqual([expect.objectContaining({ itemId: futureId, kind: 'hologram' })]);
+  });
+});

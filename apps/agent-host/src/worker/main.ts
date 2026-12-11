@@ -35,7 +35,7 @@ const main = async (): Promise<void> => {
     agentId,
     socketPath: join(config.agentSocketsDir, `${agentId}.sock`),
     release: config.releaseDir,
-    repos: createRepositories(db),
+    repos: createRepositories(db, logger),
     fs: new NodeFileSystem(config.homeDir),
     github: new CachedGithub(new GhCliGithub(config.ghBin)),
     runtime: new ClaudeAgentSdkRuntime({
