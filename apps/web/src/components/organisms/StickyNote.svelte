@@ -1,6 +1,6 @@
 <script lang="ts">
   import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import Trash from '@lucide/svelte/icons/trash-2';
   import { NOTE_TEXT_MAX, type NoteColor } from '@modelboard/shared';
   import { focusOnMount } from '../../lib/actions/focus.ts';
@@ -43,27 +43,28 @@
   const parts = $derived(splitNoteTitle(text));
   let pressedAt = 0;
   let activatedAt = 0;
-  let pointerType = 'mouse';
+  let body = $state<HTMLElement>();
+  // Where the rendered text was scrolled to, kept while the editor replaces it.
+  let bodyScroll = 0;
 
-  // Records when the window became active, to tell a tap on an already-active note from the
-  // tap that activated it (the window activates on pointerdown, before the click).
+  // Records when the window became active, to tell a click on an already-active note from the
+  // click that activated it (the window activates on pointerdown, before the click).
   $effect(() => {
     if (controls.active) activatedAt = performance.now();
   });
 
   function onBodyPointerdown(event: PointerEvent) {
     pressedAt = event.timeStamp;
-    pointerType = event.pointerType;
   }
 
   function onBodyClick(event: MouseEvent) {
     if (event.target instanceof Element && event.target.closest('a')) return;
     // Selecting text to copy it is not a request to edit.
     if (window.getSelection()?.isCollapsed === false) return;
-    // A first tap on a touch screen only activates the window.
-    const firstTap = pointerType !== 'mouse' && !(controls.active && activatedAt < pressedAt);
-    // An empty note has nothing to read: one tap starts writing.
-    if (text === '' || !firstTap) startEditing();
+    // The first click only activates the window, so that its text can be scrolled.
+    const wasActive = controls.active && activatedAt < pressedAt;
+    // An empty note has nothing to read: one click starts writing.
+    if (text === '' || wasActive) startEditing();
   }
 
   function onBodyKeydown(event: KeyboardEvent) {
@@ -73,6 +74,7 @@
   }
 
   function startEditing() {
+    bodyScroll = body?.scrollTop ?? 0;
     editing = true;
   }
 
@@ -81,11 +83,15 @@
     onTextCommit();
   }
 
-  function onTextKeydown(event: KeyboardEvent) {
+  async function onTextKeydown(event: KeyboardEvent) {
     if (event.key !== 'Escape') return;
     event.preventDefault();
     event.stopPropagation();
     stopEditing();
+    // Keep the keyboard on the note: arrows scroll it, Enter edits again.
+    await tick();
+    body?.focus({ preventScroll: true });
+    if (body) body.scrollTop = bodyScroll;
   }
 
   const ARROWS: Record<string, [number, number]> = {
@@ -143,6 +149,7 @@
       {@attach focusOnMount}></textarea>
   {:else}
     <div
+      bind:this={body}
       class="body"
       role="button"
       tabindex="0"
@@ -261,9 +268,12 @@
 
   .body {
     overflow-y: auto;
-    cursor: text;
     touch-action: pan-y;
     overscroll-behavior: contain;
+  }
+
+  .active .body {
+    cursor: text;
   }
 
   /* The chip in the note's own colours. */
