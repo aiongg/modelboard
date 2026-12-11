@@ -27,14 +27,17 @@ export const clampSize = (kind: ItemKind, size: Size): Size => {
 
 export const nextZ = (maxZ: number | null): number => (maxZ ?? 0) + 1;
 
-/** A note or file window created by the browser, with defaults for what the input leaves out. */
+/**
+ * A note or file window created by the browser, with defaults for what the input leaves out;
+ * `defaults` is the kind's size for new windows.
+ */
 export const buildCreatedItem = (
   boardId: BoardId,
   input: CreateBoardItemInput,
+  defaults: Size,
   z: number,
   now: Timestamp,
 ): BoardItem => {
-  const defaults = ITEM_KIND_SPECS[input.kind].defaultSize;
   const base = {
     id: input.id,
     boardId,

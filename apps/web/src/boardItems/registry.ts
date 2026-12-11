@@ -13,33 +13,33 @@ import NoteView from './NoteView.svelte';
 import type { BoardItemContext, ItemKindEntry, ItemViewProps } from './types.ts';
 
 /**
- * Kind registry: kind → view, sizes (from the shared specs) and tool. Adding a kind is one
+ * Kind registry: kind → view, minimum size (from the shared specs) and tool. Adding a kind is one
  * entry here plus its view, next to the shared registry entry.
  */
 export const BOARD_ITEM_KINDS: { readonly [K in ItemKind]: ItemKindEntry<K> } = {
   agent: {
     view: AgentView,
     card: agentCard,
-    ...ITEM_KIND_SPECS.agent,
+    minSize: ITEM_KIND_SPECS.agent.minSize,
     tool: { id: 'agent', label: 'Agent', icon: Bot, shortcut: 'A', variant: 'primary' },
   },
   github: {
     view: GithubView,
     card: githubCard,
-    ...ITEM_KIND_SPECS.github,
+    minSize: ITEM_KIND_SPECS.github.minSize,
     // Agents create these; there is no button.
     tool: null,
   },
   note: {
     view: NoteView,
     card: noteCard,
-    ...ITEM_KIND_SPECS.note,
+    minSize: ITEM_KIND_SPECS.note.minSize,
     tool: { id: 'note', label: 'Note', icon: StickyNote, shortcut: 'N' },
   },
   file: {
     view: FileView,
     card: fileCard,
-    ...ITEM_KIND_SPECS.file,
+    minSize: ITEM_KIND_SPECS.file.minSize,
     tool: { id: 'file', label: 'File', icon: FileCode, shortcut: 'F' },
   },
 };

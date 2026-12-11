@@ -78,7 +78,10 @@ it('shows a pickup still on its way after a reload, and sends it with the same i
   const page = () => {
     const agents = new AgentsStore({} as AgentGateway, storage);
     const queue = new SaveQueue({ gateway, journal });
-    return { agents, board: new BoardStore(workspaceId, { gateway, queue, agents }) };
+    return {
+      agents,
+      board: new BoardStore(workspaceId, { gateway, queue, agents, windowSize: () => 'medium' }),
+    };
   };
 
   const before = page();

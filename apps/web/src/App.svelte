@@ -82,10 +82,12 @@
     outbox: createLocalKeyedStorage('outbox', SavedMessage),
     seen: createLocalKeyedStorage('seen', SavedTimestamp),
   });
+  const settingsStore = new SettingsStore(createHttpSettingsGateway(http));
   const boardStores = new BoardStores({
     gateway: boardGateway,
     queue: saveQueue,
     agents: agentsStore,
+    windowSize: () => settingsStore.settings.windowSize,
   });
   const uploadsStore = new UploadsStore(
     createHttpUploadGateway({
@@ -96,7 +98,6 @@
     createIndexedDbUploadStorage(),
   );
   const workspacesStore = new WorkspacesStore(createHttpWorkspaceGateway(http));
-  const settingsStore = new SettingsStore(createHttpSettingsGateway(http));
   const commandsStore = new CommandsStore(createHttpCommandGateway(http));
   const githubStore = new GithubStore(createHttpGithubGateway(http));
   const viewportStore = new ViewportStore(createLocalViewportStorage(), animate);

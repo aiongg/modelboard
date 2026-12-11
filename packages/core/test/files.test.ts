@@ -180,7 +180,8 @@ describe('workspace files', () => {
       kind: 'file',
       data: { path: join(home, 'proj', 'src', 'main.ts'), line: 1 },
     });
-    expect(created.rect).toMatchObject({ width: 576, height: 720 });
+    // The `windowSize` setting's default, medium.
+    expect(created.rect).toMatchObject({ width: 24 * 24, height: 32 * 24 });
     const read = await board.read(agent.id, created.itemId);
     expect(read.content).toEqual({
       path: 'src/main.ts',

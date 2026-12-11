@@ -65,7 +65,6 @@ export interface ItemKindEntry<K extends ItemKind> {
   readonly view: Component<ItemViewProps<ItemOfKind<K>>>;
   /** What the window's overview card shows (large screens, zoomed out too far to read). */
   readonly card: (item: ItemOfKind<K>, ctx: BoardItemContext) => OverviewCardView;
-  readonly defaultSize: Size;
   readonly minSize: Size;
   /** The tool-rail button that creates this kind, if any. */
   readonly tool: ToolDefinition<K> | null;

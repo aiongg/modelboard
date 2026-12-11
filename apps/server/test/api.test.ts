@@ -261,7 +261,7 @@ describe('api', () => {
       kind: 'agent',
       x: 40,
       y: 80,
-      width: 480,
+      width: 576,
       data: { agentId: login.agentId },
     });
     await request(t.app).post(`/api/agents/${login.agentId}/window`).send(reopen).expect(200);

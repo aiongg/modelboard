@@ -2,9 +2,11 @@
   import type { UpdateSettingsPatch, WorkspaceId } from '@modelboard/shared';
   import Bot from '@lucide/svelte/icons/bot';
   import Clock from '@lucide/svelte/icons/clock';
+  import LayoutGrid from '@lucide/svelte/icons/layout-grid';
   import MonitorSmartphone from '@lucide/svelte/icons/monitor-smartphone';
   import Dialog from '../components/atoms/Dialog.svelte';
   import AgentDefaultsSettings from '../components/organisms/AgentDefaultsSettings.svelte';
+  import BoardSettings from '../components/organisms/BoardSettings.svelte';
   import DeviceSettings from '../components/organisms/DeviceSettings.svelte';
   import IdleChatSettings from '../components/organisms/IdleChatSettings.svelte';
   import SettingsScreen from '../components/organisms/SettingsScreen.svelte';
@@ -41,6 +43,7 @@
   const SECTION_VIEWS: Record<SettingsSection, Omit<SettingsSectionView, 'id'>> = {
     agents: { label: 'New agents', icon: Bot },
     idle: { label: 'Idle chats and handoff', icon: Clock },
+    board: { label: 'Board', icon: LayoutGrid },
     device: { label: 'This device', icon: MonitorSmartphone },
   };
   const sections: SettingsSectionView[] = SETTINGS_SECTIONS.map((id) => ({
@@ -91,6 +94,8 @@
       />
     {:else if current === 'idle'}
       <IdleChatSettings settings={settings.settings} onChange={update} />
+    {:else if current === 'board'}
+      <BoardSettings settings={settings.settings} onChange={update} />
     {:else}
       <DeviceSettings
         inputDevice={devicePrefs.inputDevice}

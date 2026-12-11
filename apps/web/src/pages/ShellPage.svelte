@@ -5,7 +5,6 @@
   import {
     centredRect,
     chatActivityAt,
-    ITEM_KIND_SPECS,
     titleMatches,
     type AgentId,
     type WorkspaceId,
@@ -245,7 +244,7 @@
     if (!board) return;
     leaveNav();
     const agentId = id as AgentId;
-    board.reopenAgent(agentId, centredRect(camera.worldCentre, ITEM_KIND_SPECS.agent.defaultSize));
+    board.reopenAgent(agentId, centredRect(camera.worldCentre, board.newWindowSize('agent')));
     router.navigate(agentPath(board.workspaceId, agentId));
   }
 
