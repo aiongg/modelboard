@@ -31,7 +31,7 @@ Shared component prop types live in `components/types.ts`, because typed linting
 
 ## Settings
 
-`SettingsPage` shows `SettingsScreen` (holding `SettingsPanel` and `DeviceSettings`) on the `settings` route: full screen on small screens, a dialog on large ones. The route carries the workspace of the board underneath (`/settings` when none is open), and `ShellPage` keeps rendering the page it was opened from (`Router.from`), so closing is the browser's Back.
+`SettingsPage` shows `SettingsScreen` on the `settings` route: a list of sections, each with its own organism (`AgentDefaultsSettings`, `IdleChatSettings`, `DeviceSettings`). Large screens show a dialog with the list on the left and the section beside it; small ones show the list full screen, and a section as a view of its own that Back leaves for the list. A section is added to `SETTINGS_SECTIONS` in `lib/routing/routes.ts` and `SettingsPage`. The route carries the workspace of the board underneath (`/settings` when none is open) and the section. `ShellPage` keeps rendering the page settings were opened from (`Router.under`), and closing goes back to it (`Router.dismiss`).
 
 ## Agent chat
 
