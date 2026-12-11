@@ -1,16 +1,23 @@
 <script module lang="ts">
   import DOMPurify from 'dompurify';
-  import { Marked } from 'marked';
+  import { Marked, Renderer, type Tokens } from 'marked';
   import { findFileRefs, type FileRef } from '../../lib/core/fileRefs.ts';
 
   const escapeHtml = (text: string): string =>
     text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+  const plain = new Renderer();
+
+  /** A code block with its copy button. */
+  const codeBlock = (token: Tokens.Code): string =>
+    `<div class="code-block">${plain.code(token)}<button type="button" data-copy-code aria-label="Copy code" title="Copy code"></button></div>`;
 
   // Raw HTML in the source is shown as text, never rendered.
   const marked = new Marked({
     gfm: true,
     renderer: {
       html: ({ text }) => escapeHtml(text),
+      code: codeBlock,
     },
   });
 
@@ -30,6 +37,7 @@
       gfm: true,
       renderer: {
         html: ({ text }) => escapeHtml(text),
+        code: codeBlock,
         link(token) {
           const url = escapeAttr(token.href);
           const title = token.title ? ` title="${escapeAttr(token.title)}"` : '';
@@ -94,8 +102,33 @@
   const parser = $derived(linkFile ? fileLinkingMarked(linkFile) : marked);
   const html = $derived(render(parser, source));
 
+  async function copyCode(button: Element) {
+    const code = button.parentElement?.querySelector('code')?.textContent;
+    if (code === undefined) return;
+    try {
+      await navigator.clipboard.writeText(code.replace(/\n$/, ''));
+    } catch {
+      return; // The browser refused; the button stays as it was.
+    }
+    const label = (text: string) => {
+      button.setAttribute('aria-label', text);
+      button.setAttribute('title', text);
+    };
+    button.setAttribute('data-copied', '');
+    label('Copied');
+    setTimeout(() => {
+      button.removeAttribute('data-copied');
+      label('Copy code');
+    }, 1500);
+  }
+
   function onClick(event: MouseEvent) {
     if (!(event.target instanceof Element)) return;
+    const copy = event.target.closest('button[data-copy-code]');
+    if (copy) {
+      void copyCode(copy);
+      return;
+    }
     const link = event.target.closest('a[data-file-path]');
     const path = link?.getAttribute('data-file-path');
     if (!link || path === null || path === undefined) return;
@@ -127,6 +160,7 @@
   .markdown :global(ul),
   .markdown :global(ol),
   .markdown :global(pre),
+  .markdown :global(.code-block),
   .markdown :global(blockquote),
   .markdown :global(table) {
     margin: 0 0 var(--space-2);
@@ -182,6 +216,56 @@
     background: none;
     font-size: var(--text-xs);
     white-space: pre;
+  }
+
+  .markdown :global(.code-block) {
+    position: relative;
+  }
+
+  /* The wrapper carries the block's margin. */
+  .markdown :global(.code-block > pre:only-of-type) {
+    margin: 0;
+  }
+
+  /* Room to scroll the end of a long line out from under the button. */
+  .markdown :global(.code-block code) {
+    display: inline-block;
+    min-width: 100%;
+    padding-right: 2.5rem;
+  }
+
+  .markdown :global([data-copy-code]) {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: var(--color-surface);
+    color: var(--color-ink-muted);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .markdown :global([data-copy-code]:hover) {
+    color: var(--color-ink);
+  }
+
+  .markdown :global([data-copy-code]::before) {
+    content: '';
+    width: 16px;
+    height: 16px;
+    background: currentColor;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='14' height='14' x='8' y='8' rx='2'/%3E%3Cpath d='M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2'/%3E%3C/svg%3E")
+      center / contain no-repeat;
+  }
+
+  .markdown :global([data-copy-code][data-copied]::before) {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
   }
 
   .markdown :global(blockquote) {
