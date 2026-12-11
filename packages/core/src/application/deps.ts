@@ -4,6 +4,7 @@ import type {
   Clock,
   EventPublisher,
   FileSystem,
+  GithubSource,
   Repositories,
   TransactionRunner,
 } from '../domain/ports.ts';
@@ -18,4 +19,5 @@ export interface CoreDeps {
   fs: FileSystem;
   accounts: AccountDirectory;
   chatSearch: ChatSearch;
+  github: GithubSource;
 }

@@ -1,5 +1,5 @@
 import type { AttachmentSnapshot, ItemId, WorkspaceId } from '@modelboard/shared';
-import type { Repositories } from '../domain/ports.ts';
+import type { GithubSource, Repositories } from '../domain/ports.ts';
 import { kindHandler } from './board-kinds.ts';
 
 /**
@@ -8,6 +8,7 @@ import { kindHandler } from './board-kinds.ts';
  */
 export const snapshotAttachments = async (
   repos: Repositories,
+  github: GithubSource,
   workspaceId: WorkspaceId,
   itemIds: readonly ItemId[],
 ): Promise<AttachmentSnapshot[]> => {
@@ -29,7 +30,7 @@ export const snapshotAttachments = async (
         item: {
           kind: item.kind,
           title: handler.title(item, view),
-          content: await handler.attachmentText(item, { repos }),
+          content: await handler.attachmentText(item, { repos, github }),
         },
       };
     }),

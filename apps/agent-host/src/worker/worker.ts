@@ -1,7 +1,7 @@
 import { unlinkSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { NotFoundError } from '@modelboard/core';
+import { CachedGithub, GhCliGithub, NotFoundError } from '@modelboard/core';
 import type { AccountDirectory, Clock, Repositories } from '@modelboard/core';
 import {
   InternalMessageInput,
@@ -80,6 +80,7 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
     records,
     broker: new PermissionBroker(records, logger),
     repos: deps.repos,
+    github: new CachedGithub(new GhCliGithub()),
     accounts: deps.accounts,
     slots: channel,
     clock: deps.clock,

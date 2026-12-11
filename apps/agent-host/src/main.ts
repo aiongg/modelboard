@@ -5,6 +5,8 @@ import {
   createRepositories,
   KyselyTransactionRunner,
   makeUseCases,
+  CachedGithub,
+  GhCliGithub,
   NO_CHAT_SEARCH,
   NodeFileSystem,
   runMigrations,
@@ -59,6 +61,7 @@ const main = async (): Promise<void> => {
     fs: new NodeFileSystem(config.homeDir),
     accounts,
     chatSearch: NO_CHAT_SEARCH,
+    github: new CachedGithub(new GhCliGithub()),
   });
   const runtime = new ClaudeAgentSdkRuntime({
     claudeBin: config.claudeBin,

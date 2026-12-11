@@ -21,6 +21,8 @@ export const apiPaths = {
   meta: () => '/api/meta',
   fsDirs: (path?: string) =>
     path === undefined ? '/api/fs/dirs' : `/api/fs/dirs?path=${encodeURIComponent(path)}`,
+  githubItems: (repo: string, numbers: readonly number[]) =>
+    `/api/github/items?repo=${encodeURIComponent(repo)}&numbers=${numbers.join(',')}`,
   workspaces: () => '/api/workspaces',
   workspace: (id: WorkspaceId) => `/api/workspaces/${id}`,
   workspaceBoard: (id: WorkspaceId) => `/api/workspaces/${id}/board`,

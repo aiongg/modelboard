@@ -1,5 +1,5 @@
 import { NotFoundError, snapshotAttachments } from '@modelboard/core';
-import type { AccountDirectory, Clock, Repositories } from '@modelboard/core';
+import type { AccountDirectory, Clock, GithubSource, Repositories } from '@modelboard/core';
 import { AGENT_TITLE_MAX, DEFAULT_AGENT_TITLE } from '@modelboard/shared';
 import type {
   AccountName,
@@ -35,6 +35,7 @@ export interface SessionManagerDeps {
   records: AgentRecords;
   broker: PermissionBroker;
   repos: Repositories;
+  github: GithubSource;
   accounts: AccountDirectory;
   slots: TurnSlotSource;
   clock: Clock;
@@ -143,11 +144,12 @@ export class SessionManager {
 
   /** Stores the message with a snapshot of its attachments and queues it for a turn. */
   async #receive(agent: Agent, state: AgentState, input: InternalMessageInput): Promise<void> {
-    const { records, repos } = this.#d;
+    const { records, repos, github } = this.#d;
     const entryId = input.messageId as string as EntryId;
     if (this.#seenMessages.has(entryId) || (await repos.entries.findById(entryId))) return;
     const attachments = await snapshotAttachments(
       repos,
+      github,
       agent.workspaceId,
       input.attachments.map((a) => a.itemId),
     );
