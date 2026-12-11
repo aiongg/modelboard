@@ -3,6 +3,7 @@ import {
   CachedGithub,
   CommandChatSearch,
   GhCliGithub,
+  GitCli,
   createDatabase,
   createRepositories,
   KyselyTransactionRunner,
@@ -16,6 +17,7 @@ import { AuthFile } from './auth/auth-file.ts';
 import { UnixSocketAgentHostClient } from './agent-host/unix-socket-client.ts';
 import { loadConfig } from './config.ts';
 import { createApp } from './http/app.ts';
+import { ChatActivityFeed } from './http/chat-activity-feed.ts';
 import { RealtimeHub } from './http/realtime-hub.ts';
 import { createLogger } from './logger.ts';
 
@@ -52,10 +54,12 @@ const main = async (): Promise<void> => {
     accounts: new ClaudeAccountDirectory(config.claudeAccountCmd),
     chatSearch: new CommandChatSearch(config.chatSearchCmd),
     github: new CachedGithub(new GhCliGithub(config.ghBin)),
+    git: new GitCli(),
   });
   const app = createApp({
     useCases,
     hub,
+    chatActivity: new ChatActivityFeed(hub, useCases.agents.listChatActivity, logger),
     host,
     meta: { homeDir: fs.homeDir, version: packageJson.version },
     auth: { mode: config.authMode, authFile: new AuthFile(config.authFile) },

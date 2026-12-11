@@ -1,5 +1,6 @@
 import {
   BoardItem,
+  DIFF_DEFAULT_DATA,
   FILE_DEFAULT_DATA,
   ITEM_KIND_SPECS,
   NOTE_DEFAULT_DATA,
@@ -65,6 +66,16 @@ export const buildCreatedItem = (
         data: {
           path: input.data?.path ?? FILE_DEFAULT_DATA.path,
           ...(input.data?.line != null && { line: input.data.line }),
+        },
+      };
+    case 'diff':
+      return {
+        ...base,
+        kind: 'diff',
+        data: {
+          base: input.data?.base ?? DIFF_DEFAULT_DATA.base,
+          head: input.data?.head ?? DIFF_DEFAULT_DATA.head,
+          path: input.data?.path ?? DIFF_DEFAULT_DATA.path,
         },
       };
   }

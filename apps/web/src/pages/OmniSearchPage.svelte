@@ -3,6 +3,7 @@
   import { flushSync, untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import OmniSearch from '../components/organisms/OmniSearch.svelte';
+  import { releaseFocus } from '../lib/actions/keyboard.ts';
   import { itemLabel } from '../lib/core/itemChips.ts';
   import {
     folderCandidates,
@@ -20,6 +21,7 @@
     getAgentsStore,
     getBoardStores,
     getFileGateway,
+    getLayoutStore,
     getRouter,
     getWorkspacesStore,
   } from '../lib/state/context.ts';
@@ -46,12 +48,20 @@
   const agents = getAgentsStore();
   const fileGateway = getFileGateway();
   const router = getRouter();
+  const layout = getLayoutStore();
 
-  const ACTIONS: readonly { action: OmniAction; title: string; board: boolean }[] = [
+  /** `large`: only large screens have it. */
+  const ACTIONS: readonly {
+    action: OmniAction;
+    title: string;
+    board: boolean;
+    large?: boolean;
+  }[] = [
     { action: 'newAgent', title: 'New agent', board: true },
     { action: 'newNote', title: 'New note', board: true },
     { action: 'newFile', title: 'New file window', board: true },
-    { action: 'zoomToWindow', title: 'Zoom to the active window', board: true },
+    { action: 'newDiff', title: 'New diff window', board: true },
+    { action: 'zoomToWindow', title: 'Zoom to the active window', board: true, large: true },
     { action: 'tidy', title: 'Tidy windows', board: true },
     { action: 'reflow', title: 'Arrange windows by agent', board: true },
     { action: 'openFolder', title: 'Open folder', board: false },
@@ -176,8 +186,8 @@
       }
     }
 
-    for (const { action, title, board: needsBoard } of ACTIONS) {
-      if (needsBoard && commands === null) continue;
+    for (const { action, title, board: needsBoard, large } of ACTIONS) {
+      if ((needsBoard && commands === null) || (large && layout.compact)) continue;
       list.push({
         key: `action:${action}`,
         target: { kind: 'action', action },
@@ -239,6 +249,9 @@
       case 'newFile':
         commands?.newFile();
         return;
+      case 'newDiff':
+        commands?.newDiff();
+        return;
       case 'zoomToWindow':
         commands?.zoomToWindow();
         return;
@@ -270,9 +283,11 @@
       void openFolder(target.path);
       return;
     }
-    // Close first: the dialog gives the focus back as it closes, before the pick moves it.
+    // Close first: the dialog gives the focus back as it closes, to an old field or the search
+    // button. The pick goes elsewhere, so the focus does not stay there.
     onClose();
     flushSync();
+    releaseFocus();
     switch (target.kind) {
       case 'workspace':
         router.navigate(workspacePath(target.workspaceId));

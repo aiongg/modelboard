@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { opensField } from '../../lib/actions/keyboard.ts';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import Trash from '@lucide/svelte/icons/trash-2';
   import { NOTE_TEXT_MAX, type NoteColor } from '@modelboard/shared';
@@ -102,6 +103,7 @@
     aria-label="Edit note"
     onclick={onBodyClick}
     onkeydown={onBodyKeydown}
+    {@attach opensField(startEditing)}
   >
     <NoteMarkdown source={parts.body} empty={text === ''} />
   </div>

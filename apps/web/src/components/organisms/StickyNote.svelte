@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { opensField } from '../../lib/actions/keyboard.ts';
   import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
   import { tick, untrack } from 'svelte';
   import Trash from '@lucide/svelte/icons/trash-2';
@@ -168,6 +169,7 @@
       onpointerdown={onBodyPointerdown}
       onclick={onBodyClick}
       onkeydown={onBodyKeydown}
+      {@attach opensField(startEditing)}
     >
       <NoteMarkdown source={parts.body} empty={text === ''} />
     </div>

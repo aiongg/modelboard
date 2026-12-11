@@ -7,6 +7,7 @@ export type ShortcutId =
   | 'newAgent'
   | 'newNote'
   | 'newFile'
+  | 'newDiff'
   | `tab${TabNumber}`
   | 'previousWindow'
   | 'nextWindow'
@@ -38,6 +39,7 @@ export const SHORTCUTS: readonly ShortcutSpec[] = [
   { id: 'newAgent', label: 'New agent', binding: 'A', whileTyping: false, repeats: false },
   { id: 'newNote', label: 'New note', binding: 'N', whileTyping: false, repeats: false },
   { id: 'newFile', label: 'New file window', binding: 'F', whileTyping: false, repeats: false },
+  { id: 'newDiff', label: 'New diff window', binding: 'D', whileTyping: false, repeats: false },
   ...TAB_NUMBERS.map((n): ShortcutSpec => ({
     id: `tab${n}`,
     label: `Workspace tab ${String(n)}`,

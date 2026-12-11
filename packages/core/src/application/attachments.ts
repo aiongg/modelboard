@@ -1,5 +1,5 @@
 import type { AttachmentSnapshot, ItemId, WorkspaceId } from '@modelboard/shared';
-import type { FileSystem, GithubSource, Repositories } from '../domain/ports.ts';
+import type { FileSystem, GithubSource, GitSource, Repositories } from '../domain/ports.ts';
 import { kindHandler } from './board-kinds.ts';
 import type { AgentImage } from './files.ts';
 
@@ -16,7 +16,12 @@ export interface AttachmentsRead {
  * image can't go to the model, its snapshot says why.
  */
 export const readAttachments = async (
-  { repos, fs, github }: { repos: Repositories; fs: FileSystem; github: GithubSource },
+  {
+    repos,
+    fs,
+    github,
+    git,
+  }: { repos: Repositories; fs: FileSystem; github: GithubSource; git: GitSource },
   workspaceId: WorkspaceId,
   itemIds: readonly ItemId[],
 ): Promise<AttachmentsRead> => {
@@ -30,7 +35,7 @@ export const readAttachments = async (
   ]);
   const byId = new Map(items.map((item) => [item.id, item]));
   const view = { agents: new Map(agents.map((a) => [a.id, a])) };
-  const ctx = { repos, fs, github, workspacePath: workspace?.path ?? '/' };
+  const ctx = { repos, fs, github, git, workspacePath: workspace?.path ?? '/' };
   const snapshots = await Promise.all(
     unique.map(async (itemId): Promise<AttachmentSnapshot> => {
       const item = byId.get(itemId);

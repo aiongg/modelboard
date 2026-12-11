@@ -27,6 +27,7 @@ import {
   makeUseCases,
   NO_CHAT_SEARCH,
   NO_GITHUB,
+  NO_GIT,
   NodeFileSystem,
   parseAccountTable,
   PathNotAllowedError,
@@ -61,6 +62,7 @@ const setup = async () => {
     accounts: { list: () => Promise.resolve(ACCOUNTS), configDir: () => Promise.resolve('/x') },
     chatSearch: NO_CHAT_SEARCH,
     github: NO_GITHUB,
+    git: NO_GIT,
   };
   return { deps, useCases: makeUseCases(deps) };
 };
