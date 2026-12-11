@@ -1,4 +1,5 @@
-import type { Point } from '@modelboard/shared';
+import { GRID_SIZE, rectsOverlap, snapToGrid } from '@modelboard/shared';
+import type { Point, Rect, Size } from '@modelboard/shared';
 
 /**
  * Returns `preferred`, or the first spot down and to the right of it (in `step` increments)
@@ -17,4 +18,17 @@ export const findFreeSpot = (
     if (!taken.has(`${Math.round(candidate.x)},${Math.round(candidate.y)}`)) return candidate;
   }
   return preferred;
+};
+
+/**
+ * Where a window of `size` goes beside `anchor`: one grid cell to its right, top-aligned,
+ * snapped, and moved right past any obstacle it would overlap.
+ */
+export const placeRightOf = (anchor: Rect, size: Size, obstacles: readonly Rect[]): Rect => {
+  let rect = snapToGrid({ x: anchor.x + anchor.width + GRID_SIZE, y: anchor.y, ...size });
+  for (;;) {
+    const hit = obstacles.find((other) => rectsOverlap(rect, other));
+    if (!hit) return rect;
+    rect = snapToGrid({ ...rect, x: hit.x + hit.width + GRID_SIZE });
+  }
 };

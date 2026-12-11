@@ -1,6 +1,7 @@
 <script module lang="ts">
   import DOMPurify from 'dompurify';
   import { Marked } from 'marked';
+  import { findFileRefs, type FileRef } from '../../lib/core/fileRefs.ts';
 
   const escapeHtml = (text: string): string =>
     text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -13,30 +14,99 @@
     },
   });
 
+  const escapeAttr = (text: string): string => escapeHtml(text).replace(/"/g, '&quot;');
+
+  /**
+   * A parser that turns file names in inline code and plain text into links (`data-file-path`,
+   * `data-file-line`), as `linkFile` resolves them. Code blocks and existing links stay as they are.
+   */
+  const fileLinkingMarked = (linkFile: (text: string) => FileRef | null): Marked => {
+    let inLink = 0;
+    const anchor = (ref: FileRef, inner: string): string =>
+      `<a href="#" data-file-path="${escapeAttr(ref.path)}"${
+        ref.line === undefined ? '' : ` data-file-line="${String(ref.line)}"`
+      }>${inner}</a>`;
+    return new Marked({
+      gfm: true,
+      renderer: {
+        html: ({ text }) => escapeHtml(text),
+        link(token) {
+          const url = escapeAttr(token.href);
+          const title = token.title ? ` title="${escapeAttr(token.title)}"` : '';
+          inLink += 1;
+          try {
+            const inner = token.autolink
+              ? escapeHtml(token.text)
+              : this.parser.parseInline(token.tokens);
+            return `<a href="${url}"${title}>${inner}</a>`;
+          } finally {
+            inLink -= 1;
+          }
+        },
+        codespan({ text }) {
+          const ref = inLink === 0 ? linkFile(text) : null;
+          const code = `<code>${escapeHtml(text)}</code>`;
+          return ref ? anchor(ref, code) : code;
+        },
+        text(token) {
+          if (inLink > 0 || 'tokens' in token) return false;
+          if ('escaped' in token && token.escaped) return false;
+          let html = '';
+          let at = 0;
+          for (const match of findFileRefs(token.text)) {
+            const ref = linkFile(match.text);
+            if (!ref) continue;
+            html += escapeHtml(token.text.slice(at, match.start));
+            html += anchor(ref, escapeHtml(match.text));
+            at = match.end;
+          }
+          return html + escapeHtml(token.text.slice(at));
+        },
+      },
+    });
+  };
+
   DOMPurify.addHook('afterSanitizeAttributes', (node) => {
-    if (node.tagName === 'A') {
+    if (node.tagName === 'A' && node.hasAttribute('data-file-path')) {
+      node.setAttribute('href', '#');
+    } else if (node.tagName === 'A') {
       node.setAttribute('target', '_blank');
       node.setAttribute('rel', 'noopener noreferrer');
     }
   });
 
   /** Markdown to sanitised HTML; links open in a new tab. */
-  const render = (source: string): string =>
-    DOMPurify.sanitize(marked.parse(source, { async: false }), { USE_PROFILES: { html: true } });
+  const render = (parser: Marked, source: string): string =>
+    DOMPurify.sanitize(parser.parse(source, { async: false }), { USE_PROFILES: { html: true } });
 </script>
 
 <script lang="ts">
   interface Props {
     source: string;
+    /** Resolves a file name in the text to a workspace path; null when it is not a file here. */
+    linkFile?: ((text: string) => FileRef | null) | undefined;
+    /** A file link was activated. */
+    onOpenFile?: ((ref: FileRef) => void) | undefined;
   }
 
-  let { source }: Props = $props();
+  let { source, linkFile, onOpenFile }: Props = $props();
 
-  const html = $derived(render(source));
+  const parser = $derived(linkFile ? fileLinkingMarked(linkFile) : marked);
+  const html = $derived(render(parser, source));
+
+  function onClick(event: MouseEvent) {
+    if (!(event.target instanceof Element)) return;
+    const link = event.target.closest('a[data-file-path]');
+    const path = link?.getAttribute('data-file-path');
+    if (!link || path === null || path === undefined) return;
+    event.preventDefault();
+    const line = link.getAttribute('data-file-line');
+    onOpenFile?.(line === null ? { path } : { path, line: Number(line) });
+  }
 </script>
 
 <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised by DOMPurify above -->
-<div class="markdown">{@html html}</div>
+<div class="markdown" onclick={onClick} role="presentation">{@html html}</div>
 
 <style>
   .markdown {

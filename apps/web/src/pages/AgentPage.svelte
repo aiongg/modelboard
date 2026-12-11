@@ -11,8 +11,11 @@
     getBoardStores,
     getRouter,
     getSettingsStore,
+    getViewportStore,
+    getWorkspacesStore,
   } from '../lib/state/context.ts';
   import { agentChatActions, agentChatData } from './agentChat.ts';
+  import { chatFileLinks } from './fileLinks.ts';
   import { backToBoard, itemPath } from './itemRoutes.ts';
 
   interface Props {
@@ -29,7 +32,26 @@
 
   const board = $derived(boards.get(workspaceId));
   const chat = $derived(agentChatData(agents, settings, board, agentId, workspaceId));
-  const actions = $derived(agentChatActions(agents, agentId, openItem));
+  const workspaces = getWorkspacesStore();
+  const camera = getViewportStore();
+  const actions = $derived(
+    agentChatActions(
+      agents,
+      agentId,
+      openItem,
+      chatFileLinks(
+        board,
+        workspaces,
+        workspaceId,
+        agentId,
+        () => camera.worldCentre,
+        (itemId) => {
+          const item = board.items.get(itemId);
+          if (item) router.navigate(itemPath(workspaceId, item));
+        },
+      ),
+    ),
+  );
 
   /** An attached item opens full screen: a note's editor, or another agent's chat. */
   function openItem(itemId: ItemId) {

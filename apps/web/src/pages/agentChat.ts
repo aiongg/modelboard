@@ -143,7 +143,9 @@ export const agentChatActions = (
   agents: AgentsStore,
   id: AgentId,
   onOpenItem: (itemId: ItemId) => void,
+  files: Pick<AgentChatActions, 'linkFile' | 'onOpenFile'>,
 ): AgentChatActions => ({
+  ...files,
   onLoad: () => {
     void agents.ensureEntries(id);
   },

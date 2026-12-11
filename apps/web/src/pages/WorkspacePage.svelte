@@ -20,6 +20,7 @@
   import ZoomControl from '../components/molecules/ZoomControl.svelte';
   import BoardCanvas from '../components/organisms/BoardCanvas.svelte';
   import BoardWindow from '../components/organisms/BoardWindow.svelte';
+  import QuickOpen from '../components/organisms/QuickOpen.svelte';
   import ToolRail from '../components/organisms/ToolRail.svelte';
   import BoardLayout from '../components/templates/BoardLayout.svelte';
   import type { WindowControls, WindowRemoval } from '../components/types.ts';
@@ -49,6 +50,7 @@
   } from '../lib/state/context.ts';
   import { agentChatActions, agentChatData } from './agentChat.ts';
   import { boardItemActions } from './boardActions.ts';
+  import { chatFileLinks } from './fileLinks.ts';
   import { fileSource, workspaceFolderName } from './fileSource.ts';
   import { itemPath, routedItem, type ItemRoute } from './itemRoutes.ts';
 
@@ -198,9 +200,14 @@
     },
     agentChat: (id) => agentChatData(agents, settings, board, id, workspaceId),
     agentActions: (id) =>
-      agentChatActions(agents, id, (itemId) => {
-        focusWindow(board.items.get(itemId));
-      }),
+      agentChatActions(
+        agents,
+        id,
+        (itemId) => {
+          focusWindow(board.items.get(itemId));
+        },
+        chatFileLinks(board, workspaces, workspaceId, id, () => camera.worldCentre, showFileWindow),
+      ),
     onOpenItem: openItem,
     sourceAgentTitle: (id) => (agentItem(id) ? (agents.get(id)?.title ?? null) : null),
     onFocusAgent: (id) => {
@@ -253,6 +260,12 @@
     const busy = isBusy(itemContext.agentChat(item.data.agentId).agent.status);
     const warning = busy ? 'This agent is still working. Closing stops it.' : null;
     return { label: 'Close agent window', icon: X, warning, confirmLabel: 'Stop and close', run };
+  }
+
+  /** A file window now shows what the user asked for: open it full screen, or focus it. */
+  function showFileWindow(id: ItemId) {
+    if (layout.compact) openItem(id);
+    else focusWindow(board.items.get(id));
   }
 
   function openItem(id: ItemId) {
@@ -329,7 +342,20 @@
     if (workspaceId) untrack(dismissUndo);
   });
 
+  let quickOpen = $state(false);
+
+  function pickFile(path: string) {
+    quickOpen = false;
+    const id = board.openFile(path, null, { beside: null, centre: camera.worldCentre });
+    if (id) showFileWindow(id);
+  }
+
   function onWindowKeydown(event: KeyboardEvent) {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'p') {
+      event.preventDefault();
+      quickOpen = true;
+      return;
+    }
     if (event.key === 'Escape' && movingId !== null) {
       dragCancelled = true;
       stepDrop();
@@ -437,6 +463,9 @@
         toolActions[id]();
       }}
       onTidy={tidy}
+      onSearch={() => {
+        quickOpen = true;
+      }}
     />
   {/snippet}
 
@@ -485,6 +514,15 @@
     {/if}
   {/snippet}
 </BoardLayout>
+
+<QuickOpen
+  open={quickOpen}
+  load={() => files.all()}
+  onPick={pickFile}
+  onClose={() => {
+    quickOpen = false;
+  }}
+/>
 
 <style>
   .notice-text {

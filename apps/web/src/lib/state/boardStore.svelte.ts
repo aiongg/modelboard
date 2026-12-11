@@ -29,7 +29,7 @@ import { nowTimestamp } from '../core/clock.ts';
 import { ChangedFields, missingIds } from '../core/fieldSet.ts';
 import { KeyedCache } from '../core/keyedCache.ts';
 import { arrangedBounds, tidyLayout } from '../core/tidy.ts';
-import { findFreeSpot } from '../core/placement.ts';
+import { findFreeSpot, placeRightOf } from '../core/placement.ts';
 import { centredRect } from '../core/windowGeometry.ts';
 import type { BoardGateway } from '../ports/boardGateway.ts';
 import { errorMessage } from '../ports/errors.ts';
@@ -134,14 +134,47 @@ export class BoardStore {
     return this.#createItem(centre, { kind: 'file', data: { ...FILE_DEFAULT_DATA } });
   }
 
+  /**
+   * Shows `path` (at `line`) in the file window that has it, or in a new one: beside the window
+   * `beside`, or centred on `centre` when that window is not on the board. Returns the window's id.
+   */
+  openFile(
+    path: string,
+    line: number | null,
+    near: { beside: ItemId | null; centre: Point },
+  ): ItemId | null {
+    const existing = [...this.items.values()].find(
+      (i): i is FileItem => i.kind === 'file' && i.data.path === path,
+    );
+    if (existing) {
+      this.#setFileData(existing, { path, line });
+      return existing.id;
+    }
+    const anchor = near.beside === null ? undefined : this.items.get(near.beside);
+    const size = ITEM_KIND_SPECS.file.defaultSize;
+    const placed = anchor && placeRightOf(anchor, size, [...this.items.values()]);
+    return this.#createItem(
+      near.centre,
+      { kind: 'file', data: line === null ? { path } : { path, line } },
+      placed,
+    );
+  }
+
+  #setFileData(item: FileItem, data: { path: string; line: number | null }): void {
+    if (item.data.path === data.path && (item.data.line ?? null) === data.line) return;
+    this.items.set(item.id, { ...item, data, updatedAt: nowTimestamp() });
+    this.#deps.queue.enqueue({ kind: 'updateItem', itemId: item.id, patch: { data } });
+  }
+
   #createItem(
     centre: Point,
     content: Pick<NoteItem, 'kind' | 'data'> | Pick<FileItem, 'kind' | 'data'>,
+    placed?: Rect,
   ): ItemId | null {
     const board = this.board;
     if (!board) return null;
-    const rect = centredRect(centre, ITEM_KIND_SPECS[content.kind].defaultSize);
-    const position = findFreeSpot(rect, this.items.values(), GRID_SIZE);
+    const rect = placed ?? centredRect(centre, ITEM_KIND_SPECS[content.kind].defaultSize);
+    const position = placed ?? findFreeSpot(rect, this.items.values(), GRID_SIZE);
     const now = nowTimestamp();
     const item: NoteItem | FileItem = {
       id: newItemId(),

@@ -4,6 +4,7 @@
   import FileIcon from '@lucide/svelte/icons/file';
   import FolderIcon from '@lucide/svelte/icons/folder';
   import FolderOpen from '@lucide/svelte/icons/folder-open';
+  import FileSearch from '@lucide/svelte/icons/file-search';
   import Search from '@lucide/svelte/icons/search';
   import {
     FILE_TEXT_MAX_BYTES,
@@ -22,6 +23,7 @@
   import IconButton from '../atoms/IconButton.svelte';
   import Markdown from '../atoms/Markdown.svelte';
   import Spinner from '../atoms/Spinner.svelte';
+  import QuickOpen from './QuickOpen.svelte';
   import type { FileSource } from '../types.ts';
 
   interface Props {
@@ -58,6 +60,7 @@
   let markdownSource = $state(false);
   let onScreen = $state(true);
   let request = 0;
+  let quickOpen = $state(false);
   let codeView = $state<{ openSearch: () => void }>();
 
   const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -171,6 +174,14 @@
       {/each}
     </nav>
     <span class="actions" data-drag-ignore>
+      <IconButton
+        icon={FileSearch}
+        label="Go to file"
+        size="sm"
+        onclick={() => {
+          quickOpen = true;
+        }}
+      />
       {#if content?.kind === 'text' && !folder && !rendersMarkdown}
         <IconButton
           icon={Search}
@@ -279,6 +290,18 @@
       {/if}
     {/if}
   </div>
+  <QuickOpen
+    open={quickOpen}
+    load={() => source.all()}
+    onPick={(picked: string) => {
+      quickOpen = false;
+      folder = null;
+      onNavigate(picked);
+    }}
+    onClose={() => {
+      quickOpen = false;
+    }}
+  />
 </section>
 
 <style>

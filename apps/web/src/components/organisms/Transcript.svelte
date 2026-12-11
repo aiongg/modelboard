@@ -1,6 +1,7 @@
 <script lang="ts">
   import ArrowDown from '@lucide/svelte/icons/arrow-down';
   import type { AgentId, ItemId, MessageId, PermissionRequestId } from '@modelboard/shared';
+  import type { FileRef } from '../../lib/core/fileRefs.ts';
   import type { AttachedItem, TranscriptGroup } from '../../lib/core/transcript.ts';
   import type { AttachmentChipView } from '../types.ts';
   import Icon from '../atoms/Icon.svelte';
@@ -24,6 +25,9 @@
     agentTitle: (id: AgentId) => string | null;
     sentChip: (attached: AttachedItem) => AttachmentChipView;
     onOpenItem?: (itemId: ItemId) => void;
+    /** Makes file names in the assistant's text links. */
+    linkFile?: (text: string) => FileRef | null;
+    onOpenFile?: (ref: FileRef) => void;
     onRetry?: (messageId: MessageId) => void;
     onDecide?: (requestId: PermissionRequestId, decision: 'allow' | 'deny') => void;
   }
@@ -37,6 +41,8 @@
     agentTitle,
     sentChip,
     onOpenItem,
+    linkFile,
+    onOpenFile,
     onRetry,
     onDecide,
   }: Props = $props();
@@ -134,7 +140,7 @@
         : undefined}
     />
   {:else if group.kind === 'text'}
-    <AssistantText text={group.text} streaming={group.streaming} />
+    <AssistantText text={group.text} streaming={group.streaming} {linkFile} {onOpenFile} />
   {:else if group.kind === 'steps'}
     <StepsFold
       label={group.label}

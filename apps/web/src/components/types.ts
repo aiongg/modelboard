@@ -1,6 +1,7 @@
 import type { LucideProps } from '@lucide/svelte';
 import type {
   Account,
+  AllFilesResponse,
   Agent,
   AgentConfigFields,
   AgentEntry,
@@ -16,6 +17,7 @@ import type {
 import type { Component } from 'svelte';
 import type { Attachment } from 'svelte/attachments';
 import type { AgentActivity } from '../lib/core/agentStatus.ts';
+import type { FileRef } from '../lib/core/fileRefs.ts';
 import type { AttachmentChip } from '../lib/core/attachments.ts';
 import type { AttachedItem, LiveDelta, OutgoingMessage } from '../lib/core/transcript.ts';
 
@@ -128,6 +130,10 @@ export interface AgentChatActions {
   readonly onDetach: (itemId: ItemId) => void;
   /** Focuses the item's window on the board. */
   readonly onOpenItem: (itemId: ItemId) => void;
+  /** The file a link in the transcript names, resolved against the workspace; null when the text is not a file here. */
+  readonly linkFile: (text: string) => FileRef | null;
+  /** Shows the file in a file window (full screen on small screens). */
+  readonly onOpenFile: (ref: FileRef) => void;
   readonly onRetry: (messageId: MessageId) => void;
   readonly onStop: () => void;
   readonly onDecide: (requestId: PermissionRequestId, decision: 'allow' | 'deny') => void;
@@ -139,6 +145,8 @@ export interface FileSource {
   stat(path: string): Promise<FileStat>;
   list(path: string): Promise<FileEntry[]>;
   read(path: string): Promise<FileContent>;
+  /** Every file path of the workspace, for quick open. */
+  all(): Promise<AllFilesResponse>;
   /** Where an image's or PDF's bytes load from. */
   rawUrl(path: string): string;
 }

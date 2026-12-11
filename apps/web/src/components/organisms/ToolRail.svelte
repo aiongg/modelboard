@@ -1,4 +1,5 @@
 <script lang="ts" generics="Id extends string">
+  import FileSearch from '@lucide/svelte/icons/file-search';
   import LayoutGrid from '@lucide/svelte/icons/layout-grid';
   import Panel from '../atoms/Panel.svelte';
   import ToolButton from '../molecules/ToolButton.svelte';
@@ -10,9 +11,11 @@
     onSelect: (id: Id) => void;
     /** Shows the Arrange button, set apart below the item tools. */
     onTidy?: () => void;
+    /** Shows the Go to file button, right after the item tools. */
+    onSearch?: () => void;
   }
 
-  let { tools, activeToolId = null, onSelect, onTidy }: Props = $props();
+  let { tools, activeToolId = null, onSelect, onTidy, onSearch }: Props = $props();
 
   const TIDY: ToolDefinition<'tidy'> = {
     id: 'tidy',
@@ -20,7 +23,15 @@
     icon: LayoutGrid,
     shortcut: '',
   };
-  const buttonCount = $derived(tools.length + (onTidy ? 1 : 0));
+  const SEARCH: ToolDefinition<'search'> = {
+    id: 'search',
+    label: 'Go to file',
+    icon: FileSearch,
+    shortcut: 'Ctrl+P',
+  };
+  const searchIndex = $derived(tools.length);
+  const tidyIndex = $derived(tools.length + (onSearch ? 1 : 0));
+  const buttonCount = $derived(tidyIndex + (onTidy ? 1 : 0));
 
   let focusIndex = $state(0);
   let rail = $state<HTMLElement>();
@@ -57,13 +68,23 @@
         }}
       />
     {/each}
+    {#if onSearch}
+      <ToolButton
+        tool={SEARCH}
+        tabindex={focusIndex === searchIndex ? 0 : -1}
+        onActivate={() => {
+          focusIndex = searchIndex;
+          onSearch();
+        }}
+      />
+    {/if}
     {#if onTidy}
       <span class="divider" role="separator"></span>
       <ToolButton
         tool={TIDY}
-        tabindex={focusIndex === tools.length ? 0 : -1}
+        tabindex={focusIndex === tidyIndex ? 0 : -1}
         onActivate={() => {
-          focusIndex = tools.length;
+          focusIndex = tidyIndex;
           onTidy();
         }}
       />

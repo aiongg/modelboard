@@ -75,6 +75,8 @@
     agentTitle={chat.agentTitle}
     sentChip={chat.sentChip}
     onOpenItem={actions.onOpenItem}
+    linkFile={actions.linkFile}
+    onOpenFile={actions.onOpenFile}
     onRetry={(id: MessageId) => {
       actions.onRetry(id);
     }}
