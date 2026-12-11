@@ -29,6 +29,12 @@ const HOLD_SLOP = 8;
 /** Descendants of a drag handle with this attribute (e.g. a delete button) don't start drags. */
 export const DRAG_IGNORE_ATTR = 'data-drag-ignore';
 
+/**
+ * A press on a descendant with this attribute becomes a drag only once it moves; released
+ * before that, it is the descendant's own click.
+ */
+const DRAG_CLICK_ATTR = 'data-drag-click';
+
 /** Screen pixels a press may wander before it counts as a drag. */
 const DRAG_THRESHOLD = 3;
 
@@ -45,12 +51,14 @@ export const drag =
       zoom: number;
       moved: boolean;
       held: boolean;
+      /** Waiting for movement before taking the pointer from what was pressed. */
+      deferred: boolean;
     } | null = null;
     let releaseHold: (() => void) | null = null;
 
-    const begin = (pointerId: number, start: Point, held: boolean) => {
-      node.setPointerCapture(pointerId);
-      state = { pointerId, start, zoom: options.getZoom(), moved: false, held };
+    const begin = (pointerId: number, start: Point, held: boolean, deferred = false) => {
+      if (!deferred) node.setPointerCapture(pointerId);
+      state = { pointerId, start, zoom: options.getZoom(), moved: false, held, deferred };
       options.onStart?.(start);
     };
 
@@ -102,8 +110,10 @@ export const drag =
         hold(event, ms);
         return;
       }
-      event.preventDefault();
-      begin(event.pointerId, { x: event.clientX, y: event.clientY }, false);
+      const deferred =
+        event.target instanceof Element && event.target.closest(`[${DRAG_CLICK_ATTR}]`) !== null;
+      if (!deferred) event.preventDefault();
+      begin(event.pointerId, { x: event.clientX, y: event.clientY }, false, deferred);
     };
 
     const onPointerMove = (event: PointerEvent) => {
@@ -112,6 +122,11 @@ export const drag =
       const dy = event.clientY - state.start.y;
       if (!state.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
       state.moved = true;
+      if (state.deferred) {
+        // Capturing also keeps the release from clicking what was pressed.
+        node.setPointerCapture(event.pointerId);
+        state.deferred = false;
+      }
       options.onMove(
         { x: dx / state.zoom, y: dy / state.zoom },
         { x: event.clientX, y: event.clientY },
