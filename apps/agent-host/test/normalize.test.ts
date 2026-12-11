@@ -194,4 +194,18 @@ describe('SdkNormalizer', () => {
       entry: { isError: true, error: 'API overloaded' },
     });
   });
+
+  it('reports background tasks starting and ending, ignoring ambient ones', () => {
+    const n = new SdkNormalizer(newId);
+    const out = run(n, [
+      sdk({ type: 'system', subtype: 'task_started', task_id: 't1', description: 'x' }),
+      sdk({ type: 'system', subtype: 'task_started', task_id: 't2', ambient: true }),
+      sdk({ type: 'system', subtype: 'task_started', task_id: 't3', skip_transcript: true }),
+      sdk({ type: 'system', subtype: 'task_notification', task_id: 't1', status: 'failed' }),
+    ]).filter((o) => o.type === 'task');
+    expect(out).toEqual([
+      { type: 'task', taskId: 't1', running: true },
+      { type: 'task', taskId: 't1', running: false },
+    ]);
+  });
 });
