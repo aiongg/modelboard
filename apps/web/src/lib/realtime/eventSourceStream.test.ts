@@ -28,7 +28,9 @@ describe('event source streams', () => {
   it('reconnects with backoff after errors, reporting every open, until closed', () => {
     const sources: FakeSource[] = [];
     const timers: { fn: () => void; ms: number; cancelled: boolean }[] = [];
+    let failedConnects = 0;
     const connect = createEventSourceStreams({
+      onConnectFailed: () => failedConnects++,
       createSource: (url) => {
         const source = new FakeSource(url);
         sources.push(source);
@@ -58,8 +60,11 @@ describe('event source streams', () => {
     sources[0]?.fail();
     expect(sources[0]?.closed).toBe(true);
     expect(timers).toHaveLength(1);
+    // Only a connection that never opened may have been refused, e.g. with a 401.
+    expect(failedConnects).toBe(0);
     timers[0]?.fn();
     sources[1]?.fail();
+    expect(failedConnects).toBe(1);
     expect(timers[1]?.ms).toBeGreaterThanOrEqual(timers[0]?.ms ?? Infinity);
     timers[1]?.fn();
     sources[2]?.open();

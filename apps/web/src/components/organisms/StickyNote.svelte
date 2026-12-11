@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { opensField } from '../../lib/actions/keyboard.ts';
   import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
   import { tick, untrack } from 'svelte';
   import Trash from '@lucide/svelte/icons/trash-2';
@@ -61,7 +62,7 @@
   }
 
   function onBodyClick(event: MouseEvent) {
-    if (event.target instanceof Element && event.target.closest('a')) return;
+    if (event.target instanceof Element && event.target.closest('a, button')) return;
     // Selecting text to copy it is not a request to edit.
     if (window.getSelection()?.isCollapsed === false) return;
     // The first click only activates the window, so that its text can be scrolled.
@@ -145,6 +146,7 @@
   {#if editing}
     <textarea
       class="text"
+      data-primary-field
       aria-label="Note text"
       placeholder="Type something…"
       maxlength={NOTE_TEXT_MAX}
@@ -158,6 +160,7 @@
       bind:this={body}
       class="body"
       role="button"
+      data-primary-field
       tabindex="0"
       aria-label="Edit note"
       data-scroll-region
@@ -166,6 +169,7 @@
       onpointerdown={onBodyPointerdown}
       onclick={onBodyClick}
       onkeydown={onBodyKeydown}
+      {@attach opensField(startEditing)}
     >
       <NoteMarkdown source={parts.body} empty={text === ''} />
     </div>

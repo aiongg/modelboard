@@ -1,14 +1,6 @@
 import { tildify, type Workspace, type WorkspaceId } from '@modelboard/shared';
 
-/** Open workspaces in tab order. */
-export const openTabs = (workspaces: Iterable<Workspace>): Workspace[] =>
-  [...workspaces]
-    .filter((w) => w.open)
-    .sort(
-      (a, b) =>
-        (a.tabIndex ?? Number.MAX_SAFE_INTEGER) - (b.tabIndex ?? Number.MAX_SAFE_INTEGER) ||
-        a.lastOpenedAt.localeCompare(b.lastOpenedAt),
-    );
+export { openTabs } from '@modelboard/shared';
 
 /** Every workspace, most recently opened first. */
 export const byRecent = (workspaces: Iterable<Workspace>): Workspace[] =>
@@ -46,3 +38,24 @@ export const nextTabIndex = (tabs: readonly Pick<Workspace, 'tabIndex'>[]): numb
 
 /** Last path segment, e.g. `modelboard` for `/home/me/modelboard`. */
 export const baseName = (path: string): string => path.split('/').filter(Boolean).at(-1) ?? '/';
+
+/** A tab's horizontal extent when the drag began. */
+export interface TabSlot {
+  readonly left: number;
+  readonly right: number;
+}
+
+/**
+ * Where the tab at `from`, dragged `dx` pixels, would land: it passes a neighbour once its
+ * leading edge crosses that neighbour's middle.
+ */
+export const dropIndex = (slots: readonly TabSlot[], from: number, dx: number): number => {
+  const dragged = slots[from];
+  if (!dragged) return from;
+  const edge = (dx > 0 ? dragged.right : dragged.left) + dx;
+  const passed = slots.filter((slot, i) => {
+    const middle = (slot.left + slot.right) / 2;
+    return dx > 0 ? i > from && edge > middle : i < from && edge < middle;
+  }).length;
+  return dx > 0 ? from + passed : from - passed;
+};
