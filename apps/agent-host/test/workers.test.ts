@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -11,7 +12,14 @@ import {
   runMigrations,
   systemClock,
 } from '@modelboard/core';
-import { newAgentId, newItemId, newMessageId, newWorkspaceId } from '@modelboard/shared';
+import {
+  newAgentId,
+  newItemId,
+  newMessageId,
+  newWorkspaceId,
+  WorkerLiveResponse,
+  workerPaths,
+} from '@modelboard/shared';
 import type { AgentId, EntryId, HostEvent } from '@modelboard/shared';
 import { pino } from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -38,6 +46,22 @@ afterEach(async () => {
   await db.destroy();
   rmSync(dir, { recursive: true, force: true });
 });
+
+const getJson = (socketPath: string, path: string): Promise<unknown> =>
+  new Promise((resolve, reject) => {
+    const req = request({ socketPath, path, method: 'GET' }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk: string) => {
+        body += chunk;
+      });
+      res.on('end', () => {
+        resolve(JSON.parse(body));
+      });
+    });
+    req.on('error', reject);
+    req.end();
+  });
 
 const accounts = {
   list: () => Promise.resolve([]),
@@ -165,6 +189,15 @@ describe('agent workers', () => {
         ({ event }) => event.type === 'agent.entry' && event.entry.kind === 'turn_result',
       ),
     ).toBe(false);
+    // The worker serves what it published, for reads before the session file has it.
+    const live = WorkerLiveResponse.parse(
+      await getJson(join(dir, 'agents', `${t.agent.id}.sock`), workerPaths.live()),
+    );
+    expect(live.entries.map((e) => e.kind)).toEqual([
+      'user_message',
+      'assistant_text',
+      'turn_result',
+    ]);
     expect(t.launcher.workers.size).toBe(1);
 
     second.supervisor.close();
