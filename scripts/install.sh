@@ -193,7 +193,7 @@ set -- "$tmp"/src/*/scripts/deploy-local.sh
 printf '\n%s: installing from %s\n' "$(date)" "$HUB" >>"$LOG"
 if ! MODELBOARD_HOME=$ROOT bash "$1" --archive "$tmp/source.tar.gz" >>"$LOG" 2>&1; then
   tail -n 15 "$LOG" >&2
-  die "the build failed; the full log is in $LOG"
+  die "the build failed or Modelboard did not start; the full log is in $LOG"
 fi
 
 NAME=${MODELBOARD_NAME:-$(hostname -s 2>/dev/null || hostname)}
