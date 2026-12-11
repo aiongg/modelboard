@@ -8,7 +8,7 @@ import type {
 import { ConnectHubInput, PairingCode, PairMachineInput } from '@modelboard/shared';
 import type { Request } from 'express';
 import { Router } from 'express';
-import { FailureThrottle } from '../auth/throttle.ts';
+import { AddressThrottle } from '../auth/throttle.ts';
 import type { HubLink } from '../machines/hub-link.ts';
 import { PairingError } from '../machines/hub-link-file.ts';
 import { InvalidHubUrlError, PAIRING_CODE_HEADER, readBearer } from '../machines/link-protocol.ts';
@@ -57,16 +57,17 @@ export const pairRouter = (
   now: () => number = Date.now,
 ): Router => {
   // Codes are random enough that guessing is hopeless; this keeps anyone from trying hard.
-  const throttle = new FailureThrottle(now);
+  // req.ip is the client's address as the loopback reverse proxy reports it (trust proxy).
+  const throttle = new AddressThrottle(now);
   const router = Router();
   router.post('/pair', async (req, res) => {
     const { code, name } = parseWith(PairMachineInput, req.body);
-    throttle.check();
+    throttle.check(req.ip);
     if (!codes.take(code)) {
-      throttle.fail();
+      throttle.fail(req.ip);
       throw new ApiHttpError('unauthenticated', 'Unknown, used or expired pairing code');
     }
-    throttle.succeed();
+    throttle.succeed(req.ip);
     const { machine, credential } = await registry.add(name, new Date(now()));
     const body: PairMachineResponse = { machineId: machine.id, credential };
     res.status(201).json(body);
@@ -80,18 +81,17 @@ export const pairRouter = (
       .send(origin === null ? script : script.replace(HUB_PLACEHOLDER, origin));
   });
   router.get('/source.tar.gz', async (req, res, next) => {
-    throttle.check();
+    // A paired machine's credential opens it whatever others try; only guesses wait.
     const credential = readBearer(req.get('authorization'));
-    const code = PairingCode.safeParse(req.get(PAIRING_CODE_HEADER) ?? '');
-    const allowed =
-      credential !== null
-        ? (await registry.findByCredential(credential)) !== undefined
-        : code.success && codes.isOpen(code.data);
-    if (!allowed) {
-      throttle.fail();
-      throw new ApiHttpError('unauthenticated', 'Needs a pairing code or a machine credential');
+    if (credential === null || (await registry.findByCredential(credential)) === undefined) {
+      throttle.check(req.ip);
+      const code = PairingCode.safeParse(req.get(PAIRING_CODE_HEADER) ?? '');
+      if (credential !== null || !code.success || !codes.isOpen(code.data)) {
+        throttle.fail(req.ip);
+        throw new ApiHttpError('unauthenticated', 'Needs a pairing code or a machine credential');
+      }
+      throttle.succeed(req.ip);
     }
-    throttle.succeed();
     if (install.sourceArchive === null) {
       throw new ApiHttpError('not_found', 'This hub runs from a checkout and has no release');
     }

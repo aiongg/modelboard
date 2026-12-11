@@ -14,17 +14,41 @@ export const HubLinkRecord = z.object({
 });
 export type HubLinkRecord = z.infer<typeof HubLinkRecord>;
 
-/** The record and the file's mtime, or null without a valid file. */
+/** hub-link.json exists but cannot be read or holds no valid record. Names no contents. */
+export class HubLinkFileError extends Error {
+  constructor(readonly reason: string) {
+    super(`The hub link file cannot be used (${reason})`);
+    this.name = 'HubLinkFileError';
+  }
+}
+
+/**
+ * The record and the file's mtime, or null when there is no file. Throws `HubLinkFileError`
+ * for any other failure, which must not read as "no hub": that would end the pairing.
+ */
 export const readHubLinkFile = async (
   path: string,
 ): Promise<{ record: HubLinkRecord; mtimeMs: number } | null> => {
+  let mtimeMs: number;
+  let text: string;
   try {
-    const { mtimeMs } = await stat(path);
-    const parsed = HubLinkRecord.safeParse(JSON.parse(await readFile(path, 'utf8')));
-    return parsed.success ? { record: parsed.data, mtimeMs } : null;
-  } catch {
-    return null;
+    mtimeMs = (await stat(path)).mtimeMs;
+    text = await readFile(path, 'utf8');
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') return null;
+    throw new HubLinkFileError(code ?? 'unreadable');
   }
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    // The parser's message quotes the text, which holds the credential.
+    throw new HubLinkFileError('not JSON');
+  }
+  const parsed = HubLinkRecord.safeParse(json);
+  if (!parsed.success) throw new HubLinkFileError('not a hub link');
+  return { record: parsed.data, mtimeMs };
 };
 
 /** Written whole and renamed into place, so a reader never sees half a file. Returns the mtime. */
@@ -40,7 +64,7 @@ export const writeHubLinkFile = async (path: string, record: HubLinkRecord): Pro
 /** Removes the file only while it still holds `credential`: a newer pairing stays. */
 export const removeHubLinkFile = async (path: string, credential?: string): Promise<void> => {
   if (credential !== undefined) {
-    const current = await readHubLinkFile(path);
+    const current = await readHubLinkFile(path).catch(() => undefined);
     if (current?.record.credential !== credential) return;
   }
   await unlink(path).catch(() => undefined);

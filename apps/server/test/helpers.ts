@@ -96,7 +96,7 @@ export const buildTestApp = async (
       join(home, '.config', 'modelboard', 'paired-machines.json'),
       logger,
     ),
-    release,
+    release: { id: release, time: null },
     logger,
     ...(link.heartbeatMs !== undefined && { heartbeatMs: link.heartbeatMs }),
   });
