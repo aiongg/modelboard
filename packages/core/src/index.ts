@@ -35,6 +35,14 @@ export {
   parseAccountTable,
 } from './infrastructure/claude-account-directory.ts';
 export {
+  ClaudeQuotaFiles,
+  NO_QUOTA,
+  parseHistory,
+  parseQuotaReading,
+  quotaWindow,
+  readHistoryTail,
+} from './infrastructure/claude-quota-files.ts';
+export {
   CommandChatSearch,
   NO_CHAT_SEARCH,
   parseSearchOutput,

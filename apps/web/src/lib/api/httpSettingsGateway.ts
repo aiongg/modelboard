@@ -2,6 +2,7 @@ import {
   apiPaths,
   ListAccountsResponse,
   ListModelsResponse,
+  QuotaResponse,
   SettingsResponse,
   TranscriptRetentionResponse,
 } from '@modelboard/shared';
@@ -20,6 +21,9 @@ export const createHttpSettingsGateway = (http: HttpClient): SettingsGateway => 
   },
   async getTranscriptRetention(machine = null) {
     return http.on(machine).get(apiPaths.transcriptRetention(), TranscriptRetentionResponse);
+  },
+  async listQuota(machine = null) {
+    return http.on(machine).get(apiPaths.quota(), QuotaResponse);
   },
   async listModels(machine = null) {
     return (await http.on(machine).get(apiPaths.models(), ListModelsResponse)).models;

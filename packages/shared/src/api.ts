@@ -6,6 +6,7 @@ import { BoardItem } from './board-item.ts';
 import { DirEntry, DirName, FileEntry, WorkspaceFilePath } from './fs.ts';
 import type { BoardId, PermissionRequestId } from './ids.ts';
 import { AgentId, ItemId, MessageId, WorkspaceId } from './ids.ts';
+import { AccountQuota } from './quota.ts';
 import { Account, ModelOption, Settings } from './settings.ts';
 import type { UploadId } from './uploads.ts';
 import { AbsolutePath, PATH_MAX, Workspace } from './workspace.ts';
@@ -62,6 +63,7 @@ export const apiPaths = {
   item: (id: ItemId) => `/api/items/${id}`,
   settings: () => '/api/settings',
   accounts: () => '/api/accounts',
+  quota: () => '/api/quota',
   models: () => '/api/models',
   agent: (id: AgentId) => `/api/agents/${id}`,
   agentWindow: (id: AgentId) => `/api/agents/${id}/window`,
@@ -246,6 +248,13 @@ export type SettingsResponse = z.infer<typeof SettingsResponse>;
 /** GET /api/accounts */
 export const ListAccountsResponse = z.object({ accounts: z.array(Account) });
 export type ListAccountsResponse = z.infer<typeof ListAccountsResponse>;
+
+/**
+ * GET /api/quota: plan usage of each account on this machine. `refreshing`: the server has
+ * started reading newer usage; asking again in a few seconds returns it.
+ */
+export const QuotaResponse = z.object({ quota: z.array(AccountQuota), refreshing: z.boolean() });
+export type QuotaResponse = z.infer<typeof QuotaResponse>;
 
 /** GET /api/models */
 export const ListModelsResponse = z.object({ models: z.array(ModelOption) });
