@@ -3,6 +3,7 @@ import {
   CachedGithub,
   CommandChatSearch,
   GhCliGithub,
+  GitCli,
   createDatabase,
   createRepositories,
   KyselyTransactionRunner,
@@ -52,6 +53,7 @@ const main = async (): Promise<void> => {
     accounts: new ClaudeAccountDirectory(config.claudeAccountCmd),
     chatSearch: new CommandChatSearch(config.chatSearchCmd),
     github: new CachedGithub(new GhCliGithub(config.ghBin)),
+    git: new GitCli(),
   });
   const app = createApp({
     useCases,

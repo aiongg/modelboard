@@ -6,6 +6,7 @@
   import { createHttpBoardGateway } from './lib/api/httpBoardGateway.ts';
   import { createHttpCommandGateway } from './lib/api/httpCommandGateway.ts';
   import { createHttpClient } from './lib/api/httpClient.ts';
+  import { createHttpDiffGateway } from './lib/api/httpDiffGateway.ts';
   import { createHttpFileGateway } from './lib/api/httpFileGateway.ts';
   import { createHttpGithubGateway } from './lib/api/httpGithubGateway.ts';
   import { createHttpSettingsGateway } from './lib/api/httpSettingsGateway.ts';
@@ -28,6 +29,7 @@
     setCommandsStore,
     setDevicePrefsStore,
     setLayoutStore,
+    setDiffGateway,
     setFileGateway,
     setRouter,
     setGithubStore,
@@ -129,6 +131,7 @@
   setRouter(router);
   setUploadsStore(uploadsStore);
   setFileGateway(createHttpFileGateway(http));
+  setDiffGateway(createHttpDiffGateway(http));
   void authStore.check();
 
   const signedIn = $derived(authStore.state.kind === 'authenticated');

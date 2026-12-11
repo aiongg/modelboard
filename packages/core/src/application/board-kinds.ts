@@ -1,5 +1,7 @@
 import {
+  diffLabel,
   fileName,
+  GitRef,
   GITHUB_ITEMS_MAX,
   GRID_SIZE,
   GithubNumbers,
@@ -20,6 +22,7 @@ import type {
   AgentItem,
   BoardId,
   BoardItem,
+  DiffItem,
   FileItem,
   GithubItem,
   GithubItemInfo,
@@ -33,7 +36,8 @@ import type {
 import { z } from 'zod';
 import { clampSize } from '../domain/board-item.ts';
 import { InvalidInputError } from '../domain/errors.ts';
-import type { FileSystem, GithubSource, Repositories } from '../domain/ports.ts';
+import type { FileSystem, GithubSource, GitSource, Repositories } from '../domain/ports.ts';
+import { diffTextForAgent } from './diff.ts';
 import { readFileForAgent, readImageForAgent, readSelectionForAgent } from './files.ts';
 import type { AgentImage } from './files.ts';
 
@@ -46,6 +50,7 @@ export interface KindReadContext {
   repos: Repositories;
   fs: FileSystem;
   github: GithubSource;
+  git: GitSource;
   /** Folder of the workspace the item is on. */
   workspacePath: string;
 }
@@ -453,9 +458,88 @@ const githubKind: KindHandler<GithubItem, typeof GithubCreateInput> = {
   deletable: true,
 };
 
+const DiffCreateInput = z.strictObject({
+  head: GitRef.optional().describe(
+    'Branch or commit to show against the base; leave out for the uncommitted working tree',
+  ),
+  base: GitRef.optional().describe('Branch or commit to compare with; default main (or master)'),
+  path: z
+    .string()
+    .optional()
+    .describe('A changed file relative to the workspace folder; leave out for the list of files'),
+});
+
+const normalizeDiffPath = (path: string, root: string): string => {
+  const normalized = normalizeFilePath(path, root);
+  if (normalized === null)
+    throw new InvalidInputError(`${path} is not inside the workspace folder`);
+  return normalized;
+};
+
+const diffKind: KindHandler<DiffItem, typeof DiffCreateInput> = {
+  kind: 'diff',
+  description:
+    'a window showing the user a git diff of the workspace: the uncommitted changes, or a branch ' +
+    "against the main branch, as a list of changed files and each file's changes",
+  summary: (item) =>
+    clip(
+      `${diffLabel(item.data)}${item.data.path === null ? '' : ` ${item.data.path}`}`,
+      SUMMARY_MAX,
+    ),
+  title: (item) =>
+    clip(
+      `Diff ${diffLabel(item.data)}${item.data.path === null ? '' : ` ${fileName(item.data.path)}`}`,
+      SUMMARY_MAX,
+    ),
+  readDetails: {},
+  read: async (item, _detail, ctx) => ({
+    ...item.data,
+    text: await diffTextForAgent(ctx.git, ctx.workspacePath, item.data),
+  }),
+  attachmentText: (item, ctx) => diffTextForAgent(ctx.git, ctx.workspacePath, item.data),
+  create: {
+    input: DiffCreateInput,
+    defaultSize: ITEM_KIND_SPECS.diff.defaultSize,
+    build: (input, ctx) => ({
+      id: ctx.itemId,
+      boardId: ctx.boardId,
+      kind: 'diff',
+      x: ctx.rect.x,
+      y: ctx.rect.y,
+      ...clampSize('diff', ctx.rect),
+      z: ctx.z,
+      data: {
+        base: input.base ?? null,
+        head: input.head ?? null,
+        path: input.path === undefined ? null : normalizeDiffPath(input.path, ctx.workspacePath),
+      },
+      createdAt: ctx.now,
+      updatedAt: ctx.now,
+    }),
+  },
+  updateData: DiffCreateInput.extend({
+    head: GitRef.nullable().optional(),
+    base: GitRef.nullable().optional(),
+    path: z
+      .string()
+      .nullable()
+      .transform((path, ctx) => {
+        if (path === null) return null;
+        const normalized = path.startsWith('/') ? null : normalizeFilePath(path, '/');
+        if (normalized === null) {
+          ctx.addIssue({ code: 'custom', message: 'Give a path relative to the workspace folder' });
+          return z.NEVER;
+        }
+        return normalized;
+      })
+      .optional(),
+  }),
+  deletable: true,
+};
+
 export const KIND_HANDLERS: {
   readonly [K in ItemKind]: KindHandler<Extract<BoardItem, { kind: K }>>;
-} = { note, agent, github: githubKind, file };
+} = { note, agent, github: githubKind, file, diff: diffKind };
 
 /** The handler for an item's kind, typed for code that handles every kind alike. */
 export const kindHandler = (kind: ItemKind): KindHandler<BoardItem> => KIND_HANDLERS[kind];

@@ -21,6 +21,7 @@ export type {
   BoardReadResult,
   BoardUpdateInput,
 } from './application/board-operations.ts';
+export type { DiffUseCases } from './application/diff.ts';
 export type { FileUseCases } from './application/files.ts';
 export type { FsUseCases } from './application/fs.ts';
 export type { GithubUseCases } from './application/github.ts';
@@ -39,6 +40,7 @@ export {
   parseSearchOutput,
 } from './infrastructure/command-chat-search.ts';
 export { CachedGithub, NO_GITHUB } from './infrastructure/cached-github.ts';
+export { GitCli, NO_GIT } from './infrastructure/git-cli.ts';
 export { GhCliGithub } from './infrastructure/gh-cli-github.ts';
 export { mapGraphqlResponse, buildQuery } from './infrastructure/github-graphql.ts';
 export { systemClock } from './infrastructure/clock.ts';

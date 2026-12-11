@@ -43,6 +43,7 @@
   import AgentPage from './AgentPage.svelte';
   import EmptyPage from './EmptyPage.svelte';
   import type { ItemRoute } from './itemRoutes.ts';
+  import DiffPage from './DiffPage.svelte';
   import GithubPage from './GithubPage.svelte';
   import FilePage from './FilePage.svelte';
   import NotePage from './NotePage.svelte';
@@ -252,7 +253,8 @@
     pageRoute.kind === 'agent' ||
       pageRoute.kind === 'note' ||
       pageRoute.kind === 'github' ||
-      pageRoute.kind === 'file'
+      pageRoute.kind === 'file' ||
+      pageRoute.kind === 'diff'
       ? pageRoute
       : null,
   );
@@ -403,6 +405,8 @@
           <GithubPage workspaceId={fullscreen.workspaceId} itemId={fullscreen.itemId} />
         {:else if fullscreen.kind === 'note'}
           <NotePage workspaceId={fullscreen.workspaceId} itemId={fullscreen.itemId} />
+        {:else if fullscreen.kind === 'diff'}
+          <DiffPage workspaceId={fullscreen.workspaceId} itemId={fullscreen.itemId} />
         {:else}
           <FilePage workspaceId={fullscreen.workspaceId} itemId={fullscreen.itemId} />
         {/if}

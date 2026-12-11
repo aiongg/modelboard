@@ -4,6 +4,7 @@ import {
   DEFAULT_AGENT_TITLE,
   boundsOf,
   ITEM_KIND_SPECS,
+  DIFF_DEFAULT_DATA,
   FILE_DEFAULT_DATA,
   NOTE_DEFAULT_DATA,
   newAgentId,
@@ -22,6 +23,8 @@ import {
   type BoardSnapshotResponse,
   type ClosedChat,
   type ItemId,
+  type DiffData,
+  type DiffItem,
   type FileItem,
   type FileSelection,
   type NoteColor,
@@ -146,6 +149,27 @@ export class BoardStore {
     return this.#createItem(centre, { kind: 'file', data: { ...FILE_DEFAULT_DATA } });
   }
 
+  /** Creates a diff window on the working tree in the free spot nearest `centre`; returns its id. */
+  createDiff(centre: Point): ItemId | null {
+    return this.#createItem(centre, { kind: 'diff', data: { ...DIFF_DEFAULT_DATA } });
+  }
+
+  /** Changes what a diff window compares or shows; a new comparison goes back to the file list. */
+  setDiffData(id: ItemId, change: Partial<DiffData>): void {
+    const item = this.items.get(id);
+    if (item?.kind !== 'diff') return;
+    const data = { ...item.data, ...change };
+    if (
+      data.base === item.data.base &&
+      data.head === item.data.head &&
+      data.path === item.data.path
+    ) {
+      return;
+    }
+    this.items.set(id, { ...item, data, updatedAt: nowTimestamp() });
+    this.#deps.queue.enqueue({ kind: 'updateItem', itemId: id, patch: { data } });
+  }
+
   /** Creates a file window showing `path` at `rect`, or the nearest free spot, and returns its id. */
   createFileAt(rect: Rect, path: string): ItemId | null {
     const centre = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
@@ -195,14 +219,17 @@ export class BoardStore {
 
   #createItem(
     centre: Point,
-    content: Pick<NoteItem, 'kind' | 'data'> | Pick<FileItem, 'kind' | 'data'>,
+    content:
+      | Pick<NoteItem, 'kind' | 'data'>
+      | Pick<FileItem, 'kind' | 'data'>
+      | Pick<DiffItem, 'kind' | 'data'>,
     placed?: Rect,
   ): ItemId | null {
     const board = this.board;
     if (!board) return null;
     const rect = placed ?? this.freeRectNear(centre, ITEM_KIND_SPECS[content.kind].defaultSize);
     const now = nowTimestamp();
-    const item: NoteItem | FileItem = {
+    const item: NoteItem | FileItem | DiffItem = {
       id: newItemId(),
       boardId: board.id,
       ...rect,

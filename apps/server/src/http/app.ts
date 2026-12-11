@@ -18,6 +18,7 @@ import { filesRouter } from './routes/files.ts';
 import { uploadsRouter } from './routes/uploads.ts';
 import { fsRouter } from './routes/fs.ts';
 import { itemsRouter } from './routes/items.ts';
+import { diffRouter } from './routes/diff.ts';
 import { githubRouter } from './routes/github.ts';
 import { healthHandler, metaRouter } from './routes/meta.ts';
 import { settingsRouter } from './routes/settings.ts';
@@ -62,6 +63,7 @@ export const createApp = ({
   api.use('/workspaces/:workspaceId/commands', commandsRouter(useCases.workspaces, host));
   api.use('/workspaces/:workspaceId/files', filesRouter(useCases.files));
   api.use('/workspaces/:workspaceId/uploads', uploadsRouter(useCases.files));
+  api.use('/workspaces/:workspaceId/diff', diffRouter(useCases.diff));
   api.use('/workspaces/:workspaceId/github', githubRouter(useCases.github));
   api.use('/workspaces', workspacesRouter(useCases.workspaces, useCases.agents, hub));
   api.use('/agents', agentsRouter(useCases.agents, useCases.items, host));

@@ -7,9 +7,12 @@ import type {
   AgentEntry,
   AgentId,
   AgentStatus,
+  DiffFileResponse,
+  DiffFilesResponse,
   FileContent,
   FileEntry,
   FileStat,
+  GitBranchesResponse,
   ItemId,
   MessageId,
   ModelOption,
@@ -22,6 +25,7 @@ import type { AgentActivity } from '../lib/core/agentStatus.ts';
 import type { WrittenItem } from '../lib/core/boardWrites.ts';
 import type { FileRef } from '../lib/core/fileRefs.ts';
 import type { ItemChip } from '../lib/core/itemChips.ts';
+import type { DiffRange } from '../lib/ports/diffGateway.ts';
 import type { ColdLimits } from '../lib/core/pickup.ts';
 import type { AttachedItem, LiveDelta, OutgoingMessage } from '../lib/core/transcript.ts';
 
@@ -176,6 +180,13 @@ export interface AgentChatActions {
   readonly onStop: () => void;
   readonly onDecide: (requestId: PermissionRequestId, decision: 'allow' | 'deny') => void;
   readonly onDismissError: () => void;
+}
+
+/** The git diffs of the workspace a diff window shows. */
+export interface DiffSource {
+  files(range: DiffRange): Promise<DiffFilesResponse>;
+  file(range: DiffRange, path: string): Promise<DiffFileResponse>;
+  branches(): Promise<GitBranchesResponse>;
 }
 
 /** The files of the workspace a file window shows; paths are relative to its folder. */

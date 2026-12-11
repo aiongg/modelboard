@@ -7,10 +7,11 @@ export type Route =
   | { readonly kind: 'note'; readonly workspaceId: WorkspaceId; readonly itemId: ItemId }
   | { readonly kind: 'github'; readonly workspaceId: WorkspaceId; readonly itemId: ItemId }
   | { readonly kind: 'file'; readonly workspaceId: WorkspaceId; readonly itemId: ItemId }
+  | { readonly kind: 'diff'; readonly workspaceId: WorkspaceId; readonly itemId: ItemId }
   | { readonly kind: 'settings'; readonly workspaceId: WorkspaceId | null }
   | { readonly kind: 'not_found'; readonly path: string };
 
-/** `/`, `/settings`, `/w/:workspaceId`, and under it `…/settings`, `…/a/:agentId`, `…/n/:itemId`, `…/g/:itemId`, `…/f/:itemId`; ids are UUIDs. */
+/** `/`, `/settings`, `/w/:workspaceId`, and under it `…/settings`, `…/a/:agentId`, `…/n/:itemId`, `…/g/:itemId`, `…/f/:itemId`, `…/d/:itemId`; ids are UUIDs. */
 export const parseRoute = (pathname: string): Route => {
   const segments = pathname.split('/').filter(Boolean).map(decodeURIComponent);
   if (segments.length === 0) return { kind: 'home' };
@@ -39,6 +40,9 @@ export const parseRoute = (pathname: string): Route => {
   if (type === 'f' && itemId.success) {
     return { kind: 'file', workspaceId: workspaceId.data, itemId: itemId.data };
   }
+  if (type === 'd' && itemId.success) {
+    return { kind: 'diff', workspaceId: workspaceId.data, itemId: itemId.data };
+  }
   return { kind: 'not_found', path: pathname };
 };
 
@@ -56,6 +60,8 @@ export const routePath = (route: Route): string => {
       return `/w/${route.workspaceId}/g/${route.itemId}`;
     case 'file':
       return `/w/${route.workspaceId}/f/${route.itemId}`;
+    case 'diff':
+      return `/w/${route.workspaceId}/d/${route.itemId}`;
     case 'settings':
       return route.workspaceId === null ? '/settings' : `/w/${route.workspaceId}/settings`;
     case 'not_found':
@@ -85,3 +91,6 @@ export const notePath = (workspaceId: WorkspaceId, itemId: ItemId): string =>
 
 export const filePath = (workspaceId: WorkspaceId, itemId: ItemId): string =>
   routePath({ kind: 'file', workspaceId, itemId });
+
+export const diffPath = (workspaceId: WorkspaceId, itemId: ItemId): string =>
+  routePath({ kind: 'diff', workspaceId, itemId });

@@ -98,7 +98,7 @@ const parseWith = <T>(schema: z.ZodType<T>, value: unknown, what: string): T => 
  * publish the same events as the browser's, so open boards update live.
  */
 export const makeBoardOperations = (
-  { repos, tx, clock, events, fs, github }: CoreDeps,
+  { repos, tx, clock, events, fs, github, git }: CoreDeps,
   options: BoardOperationsOptions = {},
 ) => {
   const quietMs = options.quietMs ?? QUIET_MS;
@@ -154,7 +154,7 @@ export const makeBoardOperations = (
       const workspacePath = workspace.path;
       return {
         ...refOf(item),
-        content: await handler.read(item, detail, { repos, fs, github, workspacePath }),
+        content: await handler.read(item, detail, { repos, fs, github, git, workspacePath }),
       };
     },
 

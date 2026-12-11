@@ -11,6 +11,9 @@ import type {
   Board,
   BoardId,
   BoardItem,
+  DiffFile,
+  DiffSide,
+  GitBranch,
   GithubItemsResponse,
   DirEntry,
   EntryId,
@@ -214,4 +217,52 @@ export interface AccountDirectory {
 export interface GithubSource {
   /** `cwd` is the workspace folder: the machine's `gh` may pick the account from it. */
   items(repo: string, numbers: readonly number[], cwd: string): Promise<GithubItemsResponse>;
+}
+
+/** What a diff compares: both null is the working tree against `HEAD`. */
+export interface GitRange {
+  base: string | null;
+  head: string | null;
+}
+
+export type GitResult<T> =
+  { ok: true; value: T } | { ok: false; reason: 'not_git' | 'bad_ref' | 'failed'; message: string };
+
+export interface GitDiffFiles {
+  /** The base as resolved (the default branch's name when none was given); null for the working tree. */
+  base: string | null;
+  head: string | null;
+  /** Whether the new side is what the workspace folder holds. */
+  openable: boolean;
+  files: DiffFile[];
+  truncated: boolean;
+}
+
+/**
+ * Read-only git access for diff windows, run in the workspace folder. Every ref is checked to be
+ * a commit before use; paths are relative to the folder.
+ */
+export interface GitSource {
+  /** Local branches, most recently committed first. */
+  branches(cwd: string): Promise<GitResult<GitBranch[]>>;
+  /** Changed files, with untracked ones (not ignored) for the working tree. */
+  files(cwd: string, range: GitRange): Promise<GitResult<GitDiffFiles>>;
+  /** The unified diff of one file, or null when it is over `maxBytes`. */
+  patch(
+    cwd: string,
+    range: GitRange,
+    file: DiffFile,
+    maxBytes: number,
+  ): Promise<GitResult<string | null>>;
+  /**
+   * A file as committed on one side: the merge base for `old`, the head for `new`. Never the
+   * working tree; read that through the file system.
+   */
+  blob(
+    cwd: string,
+    range: GitRange,
+    side: 'old' | 'new',
+    path: string,
+    maxBytes: number,
+  ): Promise<GitResult<DiffSide>>;
 }

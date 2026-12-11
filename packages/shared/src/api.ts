@@ -31,6 +31,18 @@ export const apiPaths = {
     `/api/workspaces/${id}/files/${op}?path=${encodeURIComponent(path)}`,
   workspaceUpload: (id: WorkspaceId, uploadId: UploadId, name: string) =>
     `/api/workspaces/${id}/uploads/${uploadId}?name=${encodeURIComponent(name)}`,
+  workspaceDiff: (
+    id: WorkspaceId,
+    op: 'files' | 'file' | 'branches',
+    query: { base?: string | null; head?: string | null; path?: string | null } = {},
+  ) => {
+    const params = new URLSearchParams();
+    if (query.base) params.set('base', query.base);
+    if (query.head) params.set('head', query.head);
+    if (query.path != null) params.set('path', query.path);
+    const text = params.toString();
+    return `/api/workspaces/${id}/diff/${op}${text === '' ? '' : `?${text}`}`;
+  },
   workspaceAllFiles: (id: WorkspaceId) => `/api/workspaces/${id}/files/all`,
   workspaceCommands: (id: WorkspaceId, account: string | null) =>
     account === null
