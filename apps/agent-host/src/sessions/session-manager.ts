@@ -20,6 +20,7 @@ import type {
   Effort,
   EntryId,
   InternalMessageInput,
+  MessageSource,
   PermissionRequestId,
   WorkerHandoffInput,
 } from '@modelboard/shared';
@@ -36,7 +37,7 @@ import type {
 import type { AgentRecords } from './agent-records.ts';
 import { messageBlockStarts } from '../runtime/agent-runtime.ts';
 import { SessionFileIndex } from '../runtime/session-file.ts';
-import { promptText, userPrompt } from './attachments.ts';
+import { promptText, senderHeader, userPrompt } from './attachments.ts';
 import type { PermissionBroker } from './permission-broker.ts';
 import { anchorAtEnd } from './session-files.ts';
 import type { CurrentSession, MarkAnchor, SessionFiles } from './session-files.ts';
@@ -225,6 +226,7 @@ export class SessionManager {
       agent.workspaceId,
       input.attachments.map((a) => a.itemId),
     );
+    const sender = await this.#senderHeader(input.source);
     this.#seenMessages.add(entryId);
     try {
       await this.#ready(agent.id, state);
@@ -252,11 +254,19 @@ export class SessionManager {
         ? { id: entryId, prompt: input.text, titleText: '', handoff: { manual: true } }
         : {
             id: entryId,
-            prompt: userPrompt(input.text, attachments, input.pickup ?? null, images),
+            prompt: userPrompt(input.text, attachments, input.pickup ?? null, images, sender),
             titleText: input.text === '' ? titles.join('\n') : input.text,
           },
     );
     state.looping ??= this.#loop(agent.id, state);
+  }
+
+  /** The header ahead of a message from another agent; null for the user's. */
+  async #senderHeader(source: MessageSource): Promise<string | null> {
+    if (source === 'user') return null;
+    const local =
+      'peer' in source ? undefined : await this.#d.repos.agents.findById(source.agentId);
+    return senderHeader(source, local?.title ?? null);
   }
 
   /**

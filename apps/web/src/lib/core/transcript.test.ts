@@ -12,6 +12,7 @@ import { PROVISIONAL_SEQ_MIN } from '@modelboard/shared';
 import {
   groupTranscript,
   mergeEntries,
+  messageSender,
   rekeyEntries,
   resyncCursor,
   type TranscriptGroup,
@@ -363,5 +364,18 @@ describe('rekeyEntries', () => {
       ['r1', 3],
       ['r2', 9],
     ]);
+  });
+});
+
+describe('messageSender', () => {
+  it('names an agent here by title and one on another machine with its machine', () => {
+    const title = (id: AgentId) => (id === agentId ? 'Planner' : null);
+    expect(messageSender('user', title)).toBeNull();
+    expect(messageSender({ agentId }, title)).toBe('Planner');
+    const remote = {
+      agentId,
+      peer: { machineId: 'hub', machineName: 'Studio', title: 'Builder' },
+    };
+    expect(messageSender(remote, title)).toBe('Builder on Studio');
   });
 });
