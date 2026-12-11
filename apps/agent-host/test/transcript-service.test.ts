@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
@@ -14,7 +14,7 @@ import {
   runMigrations,
   systemClock,
 } from '@modelboard/core';
-import type { Repositories } from '@modelboard/core';
+import type { Repositories, TransactionRunner } from '@modelboard/core';
 import {
   isProvisionalSeq,
   newAgentId,
@@ -25,10 +25,10 @@ import {
 import type { AgentEntry, AgentId, EntryId, Timestamp } from '@modelboard/shared';
 import { sql } from 'kysely';
 import { pino } from 'pino';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { matchUserMarks, pruneLegacyEntries } from '../src/sessions/legacy-entries.ts';
 import { TranscriptService } from '../src/sessions/transcript-service.ts';
-import { transcriptPath } from '../src/sessions/transcripts.ts';
+import { ensureTranscript, findSessionFile, transcriptPath } from '../src/sessions/transcripts.ts';
 import {
   assistantLine,
   jsonl,
@@ -126,6 +126,44 @@ const userMark = (id: string, text: string | null, extra: { claudeUuid?: string 
     data: text === null ? { source: 'user' } : { text, source: 'user' },
     createdAt: NOW,
   });
+
+/** Prune dependencies where every config dir keeps its session files for `days` days. */
+const pruneDeps = (
+  days = 90,
+  extra: { tx?: TransactionRunner; logger?: { info: () => void; warn: () => void } } = {},
+) => ({
+  repos,
+  tx: new KyselyTransactionRunner(db),
+  transcripts: service,
+  logger: pino({ level: 'silent' }),
+  retention: (dirs: readonly { account: string | null; dir: string }[]) =>
+    Promise.resolve(dirs.map(({ account }) => ({ account, days, persisted: true }))),
+  ...extra,
+});
+
+/** A subagent's file beside the session file, holding a tool call. */
+const writeSubagent = (configDir: string, sessionId: string, toolUseId: string): void => {
+  const path = join(
+    dirname(transcriptPath(configDir, cwd, sessionId)),
+    sessionId,
+    'subagents',
+    'agent-a1.jsonl',
+  );
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, jsonl([assistantLine('msg_sub', toolUse(toolUseId))]));
+};
+
+const subRow = (id: string) => ({
+  agentId,
+  createdAt: NOW,
+  id,
+  kind: 'tool_call',
+  toolUseId: id,
+  name: 'Bash',
+  input: {},
+  parentToolUseId: 'task-1',
+  result: null,
+});
 
 const summary = (entries: readonly AgentEntry[]) =>
   entries.map((e) => {
@@ -241,9 +279,10 @@ describe('pruneLegacyEntries', () => {
     await legacyRow({ id: 'late-notice', kind: 'notice', text: 'Stopped' });
     await legacyRow({ id: 'late-user', kind: 'user_message', text: 'hi', source: 'user' });
     await legacyRow({ id: 'old:0', kind: 'assistant_text', text: 'Old' });
+    writeSubagent(dirB(), S1, 'sub-tool');
     await legacyRow({ id: 'late-result', kind: 'notice', text: 'After old' });
 
-    const deps = { repos, transcripts: service, logger: pino({ level: 'silent' }) };
+    const deps = pruneDeps();
     const first = await pruneLegacyEntries(deps);
     expect(first).toMatchObject({ agents: 1, moved: 3, deleted: 2, kept: 1 });
     expect((await repos.legacyEntries.listByAgent(agentId)).map((e) => e.id)).toEqual(['old:0']);
@@ -277,16 +316,8 @@ describe('pruneLegacyEntries', () => {
     await userMark('m-a', 'a');
     await userMark('m-b', 'b');
     const content = { agentId, createdAt: NOW };
-    await legacyRow({
-      ...content,
-      id: 'sub-tool',
-      kind: 'tool_call',
-      toolUseId: 'sub-tool',
-      name: 'Bash',
-      input: {},
-      parentToolUseId: 'task-1',
-      result: null,
-    });
+    writeSubagent(dirB(), S1, 'sub-tool');
+    await legacyRow(subRow('sub-tool'));
     await legacyRow({
       ...content,
       id: 'msg_1:0',
@@ -300,7 +331,7 @@ describe('pruneLegacyEntries', () => {
       text: 'Old',
     });
 
-    const deps = { repos, transcripts: service, logger: pino({ level: 'silent' }) };
+    const deps = pruneDeps();
     expect(await pruneLegacyEntries(deps)).toEqual({
       agents: 1,
       deleted: 2,
@@ -312,7 +343,7 @@ describe('pruneLegacyEntries', () => {
     const marks = new Map((await repos.marks.listByAgent(agentId)).map((m) => [m.id, m]));
     expect(marks.get('m-earlier' as EntryId)).toMatchObject({ claudeUuid: null });
     expect(marks.get('m-first' as EntryId)).toMatchObject({ claudeUuid: first, blockIndex: 0 });
-    expect(marks.get('m-first' as EntryId)?.data).not.toHaveProperty('text');
+    expect(marks.get('m-first' as EntryId)?.data).toMatchObject({ text: 'first' });
     expect(marks.get('m-a' as EntryId)).toMatchObject({ claudeUuid: batch, blockIndex: 0 });
     expect(marks.get('m-b' as EntryId)).toMatchObject({
       claudeUuid: batch,
@@ -364,8 +395,8 @@ describe('pruneLegacyEntries', () => {
       [line('l1', ['typed elsewhere']), line('l2', ['same']), line('l3', ['same '])],
     );
     expect(matches).toEqual([
-      { id: 'x', claudeUuid: 'l2', blockIndex: 0, clearText: true },
-      { id: 'y', claudeUuid: 'l3', blockIndex: 0, clearText: false },
+      { id: 'x', claudeUuid: 'l2', blockIndex: 0 },
+      { id: 'y', claudeUuid: 'l3', blockIndex: 0 },
     ]);
 
     // A message sent with a pickup's context matches the prompt it was sent as, and keeps its text.
@@ -375,7 +406,139 @@ describe('pruneLegacyEntries', () => {
       pickup: { agentId, itemId: null, title: 'Old', context: 'DIGEST', firstRequest: null },
     };
     expect(matchUserMarks([pickedUp], [line('l4', ['DIGEST\n\ngo on'])])).toEqual([
-      { id: 'z', claudeUuid: 'l4', blockIndex: 0, clearText: false },
+      { id: 'z', claudeUuid: 'l4', blockIndex: 0 },
     ]);
+  });
+
+  it('binds a line only to a mark written before it and within ten minutes', () => {
+    const at = (iso: string) => iso as Timestamp;
+    const mark = (id: string, createdAt: Timestamp) => ({
+      id: id as EntryId,
+      agentId,
+      seq: 1,
+      kind: 'user_message' as const,
+      sessionOrdinal: 1,
+      afterEntryId: null,
+      claudeUuid: null,
+      blockIndex: null,
+      data: { text: 'same', source: 'user' } as Record<string, unknown>,
+      createdAt,
+    });
+    const line = (uuid: string, createdAt: Timestamp) => ({
+      uuid,
+      lineOffset: 0,
+      blocks: ['same'],
+      isString: true,
+      createdAt,
+    });
+    const lineAt = at('2026-01-02T03:04:05.000Z');
+    expect(
+      matchUserMarks([mark('old', at('2026-01-01T03:04:05.000Z'))], [line('l', lineAt)]),
+    ).toEqual([]);
+    expect(
+      matchUserMarks([mark('later', at('2026-01-02T03:04:06.000Z'))], [line('l', lineAt)]),
+    ).toEqual([]);
+    expect(
+      matchUserMarks([mark('near', at('2026-01-02T03:00:05.000Z'))], [line('l', lineAt)]),
+    ).toEqual([{ id: 'near', claudeUuid: 'l', blockIndex: 0 }]);
+  });
+});
+
+describe('pruneLegacyEntries guards', () => {
+  it('keeps subagent rows no subagent file holds', async () => {
+    writeSession(dirB(), S1, [userLine('hi', {}), assistantLine('msg_1', text('One'))]);
+    await repos.sessions.upsert(agentId, S1, NOW, null);
+    writeSubagent(dirB(), S1, 'in-file');
+    await legacyRow(subRow('in-file'));
+    await legacyRow(subRow('nowhere'));
+    expect(await pruneLegacyEntries(pruneDeps())).toMatchObject({ deleted: 1, kept: 1 });
+    expect((await repos.legacyEntries.listByAgent(agentId)).map((e) => e.id)).toEqual(['nowhere']);
+  });
+
+  it('deletes no content rows where Claude Code keeps files under 90 days, but moves metadata', async () => {
+    writeSession(dirB(), S1, [userLine('hi', {}), assistantLine('msg_1', text('One'))]);
+    await repos.sessions.upsert(agentId, S1, NOW, null);
+    await legacyRow({
+      agentId,
+      createdAt: NOW,
+      id: 'msg_1:0',
+      kind: 'assistant_text',
+      text: 'One',
+    });
+    await legacyRow({ id: 'late-notice', kind: 'notice', text: 'Stopped' });
+    const warn = vi.fn();
+    const deps = pruneDeps(30, { logger: { info: vi.fn(), warn } });
+    expect(await pruneLegacyEntries(deps)).toMatchObject({ deleted: 0, kept: 1, moved: 1 });
+    expect((await repos.legacyEntries.listByAgent(agentId)).map((e) => e.id)).toEqual(['msg_1:0']);
+    expect(await repos.marks.findById('late-notice' as EntryId)).toBeDefined();
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not scan prompt lines when every user mark has its line', async () => {
+    writeSession(dirB(), S1, [userLine('hi', {}), assistantLine('msg_1', text('One'))]);
+    await repos.sessions.upsert(agentId, S1, NOW, null);
+    await legacyRow({
+      agentId,
+      createdAt: NOW,
+      id: 'msg_1:0',
+      kind: 'assistant_text',
+      text: 'One',
+    });
+    await userMark('done', 'hi', { claudeUuid: 'some-line' });
+    const file = (await service.sessionFiles(agentId))[0]?.file;
+    const scan = vi.spyOn(file!, 'userLines');
+    await pruneLegacyEntries(pruneDeps());
+    expect(scan).not.toHaveBeenCalled();
+  });
+
+  it('moves a metadata row and deletes its legacy row together', async () => {
+    await repos.sessions.upsert(agentId, S1, NOW, null);
+    await legacyRow({ id: 'late-notice', kind: 'notice', text: 'Stopped' });
+    const real = new KyselyTransactionRunner(db);
+    const failing: TransactionRunner = {
+      run: (work) =>
+        real.run((r) =>
+          work({
+            ...r,
+            legacyEntries: Object.assign(
+              Object.create(r.legacyEntries) as Repositories['legacyEntries'],
+              {
+                deleteByIds: () => Promise.reject(new Error('disk')),
+              },
+            ),
+          }),
+        ),
+    };
+    await pruneLegacyEntries(pruneDeps(90, { tx: failing }));
+    expect(await repos.marks.findById('late-notice' as EntryId)).toBeUndefined();
+    expect(await repos.legacyEntries.listByAgent(agentId)).toHaveLength(1);
+  });
+});
+
+describe('session file copies', () => {
+  const touch = (path: string, seconds: number) => {
+    utimesSync(path, seconds, seconds);
+  };
+
+  it('prefers the most recently modified copy over the largest', async () => {
+    writeSession(dirA(), S1, [userLine('hi'), assistantLine('msg_1', text('a long answer here'))]);
+    writeSession(dirB(), S1, [userLine('hi')]);
+    touch(transcriptPath(dirA(), cwd, S1), 1000);
+    touch(transcriptPath(dirB(), cwd, S1), 2000);
+    expect(await findSessionFile(S1, cwd, null, [dirA(), dirB()])).toBe(
+      transcriptPath(dirB(), cwd, S1),
+    );
+  });
+
+  it('keeps a newer copy in the target when the recorded dir is unknown', async () => {
+    writeSession(dirA(), S1, [userLine('old')]);
+    writeSession(dirB(), S1, [userLine('new')]);
+    touch(transcriptPath(dirA(), cwd, S1), 1000);
+    touch(transcriptPath(dirB(), cwd, S1), 2000);
+    // With no recorded dir the target's newer copy stays; a recorded dir's copy wins.
+    expect(await ensureTranscript(S1, cwd, dirB(), [dirA()], null)).toBe(true);
+    expect(readFileSync(transcriptPath(dirB(), cwd, S1), 'utf8')).toContain('new');
+    expect(await ensureTranscript(S1, cwd, dirB(), [dirA()], dirA())).toBe(true);
+    expect(readFileSync(transcriptPath(dirB(), cwd, S1), 'utf8')).toContain('old');
   });
 });

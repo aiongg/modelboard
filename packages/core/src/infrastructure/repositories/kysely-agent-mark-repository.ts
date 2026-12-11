@@ -106,12 +106,4 @@ export class KyselyAgentMarkRepository implements AgentMarkRepository {
       .where('id', '=', id)
       .execute();
   }
-
-  async clearText(id: EntryId): Promise<void> {
-    await this.db
-      .updateTable('agent_marks')
-      .set({ data: sql<string>`json_remove(data, '$.text')` })
-      .where('id', '=', id)
-      .execute();
-  }
 }

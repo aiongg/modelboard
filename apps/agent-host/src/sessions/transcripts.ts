@@ -11,6 +11,7 @@ export const transcriptPath = (configDir: string, cwd: string, sessionId: string
 
 interface FileStat {
   size: number;
+  mtimeMs: number;
   dev: number;
   ino: number;
 }
@@ -18,7 +19,7 @@ interface FileStat {
 const fileStat = async (path: string): Promise<FileStat | null> => {
   try {
     const s = await stat(path);
-    return s.isFile() ? { size: s.size, dev: s.dev, ino: s.ino } : null;
+    return s.isFile() ? { size: s.size, mtimeMs: s.mtimeMs, dev: s.dev, ino: s.ino } : null;
   } catch {
     return null;
   }
@@ -60,7 +61,7 @@ export const namedConfigDirs = async (
 
 /**
  * The newest copy of a session's file: the one in `recordedDir`, the config dir the session
- * last ran in, if it is there; else the largest copy among `dirs` (the first on a tie). Null
+ * last ran in, if it is there; else the most recently modified copy among `dirs` (the first on a tie). Null
  * when no copy exists.
  */
 export const findSessionFile = async (
@@ -76,11 +77,11 @@ export const findSessionFile = async (
   const paths = [...new Set(dirs.map((dir) => transcriptPath(dir, cwd, sessionId)))];
   const stats = await Promise.all(paths.map(fileStat));
   let best: string | null = null;
-  let bestSize = -1;
+  let bestTime = -1;
   stats.forEach((found, i) => {
-    if (found && found.size > bestSize) {
+    if (found && found.mtimeMs > bestTime) {
       best = paths[i] ?? null;
-      bestSize = found.size;
+      bestTime = found.mtimeMs;
     }
   });
   return best;
@@ -105,6 +106,8 @@ export const ensureTranscript = async (
   const [from, to] = await Promise.all([fileStat(source), fileStat(target)]);
   // Config dirs may share one projects folder: then the source is the target.
   if (from && to?.dev === from.dev && to.ino === from.ino) return true;
+  // With no recorded dir, a newer copy already in the target is the one the session ran from.
+  if (recordedDir === null && from && to && to.mtimeMs > from.mtimeMs) return true;
   await mkdir(dirname(target), { recursive: true, mode: 0o700 });
   const sessionDir = join(dirname(source), sessionId);
   if (await exists(sessionDir)) {
