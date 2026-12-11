@@ -1,0 +1,97 @@
+import { BoardItem, ITEM_KIND_SPECS, NOTE_DEFAULT_DATA } from '@modelboard/shared';
+import type {
+  AgentId,
+  AgentItem,
+  BoardId,
+  CreateBoardItemInput,
+  ItemId,
+  ItemKind,
+  NoteItem,
+  Rect,
+  Size,
+  Timestamp,
+  UpdateBoardItemPatch,
+} from '@modelboard/shared';
+import { z } from 'zod';
+import { InvalidInputError } from './errors.ts';
+
+/** Sizes below the kind's minimum are raised to it rather than rejected. */
+export const clampSize = (kind: ItemKind, size: Size): Size => {
+  const min = ITEM_KIND_SPECS[kind].minSize;
+  return { width: Math.max(min.width, size.width), height: Math.max(min.height, size.height) };
+};
+
+export const nextZ = (maxZ: number | null): number => (maxZ ?? 0) + 1;
+
+export const buildNoteItem = (
+  boardId: BoardId,
+  input: CreateBoardItemInput,
+  z: number,
+  now: Timestamp,
+): NoteItem => {
+  const defaults = ITEM_KIND_SPECS.note.defaultSize;
+  return {
+    id: input.id,
+    boardId,
+    kind: 'note',
+    x: input.x,
+    y: input.y,
+    ...clampSize('note', {
+      width: input.width ?? defaults.width,
+      height: input.height ?? defaults.height,
+    }),
+    z: input.z ?? z,
+    data: {
+      text: input.data?.text ?? NOTE_DEFAULT_DATA.text,
+      color: input.data?.color ?? NOTE_DEFAULT_DATA.color,
+    },
+    createdAt: now,
+    updatedAt: now,
+  };
+};
+
+export const buildAgentItem = (
+  boardId: BoardId,
+  id: ItemId,
+  agentId: AgentId,
+  rect: Rect,
+  z: number,
+  now: Timestamp,
+): AgentItem => ({
+  id,
+  boardId,
+  kind: 'agent',
+  x: rect.x,
+  y: rect.y,
+  ...clampSize('agent', rect),
+  z,
+  data: { agentId },
+  createdAt: now,
+  updatedAt: now,
+});
+
+/** Applies absolute values; `data` merges field by field and must satisfy the kind's schema. */
+export const applyItemPatch = (
+  item: BoardItem,
+  patch: UpdateBoardItemPatch,
+  now: Timestamp,
+): BoardItem => {
+  if (patch.data !== undefined && !ITEM_KIND_SPECS[item.kind].dataEditable) {
+    throw new InvalidInputError(`The data of a ${item.kind} item cannot be changed`);
+  }
+  const next = {
+    ...item,
+    x: patch.x ?? item.x,
+    y: patch.y ?? item.y,
+    ...clampSize(item.kind, {
+      width: patch.width ?? item.width,
+      height: patch.height ?? item.height,
+    }),
+    z: patch.z ?? item.z,
+    data: { ...item.data, ...patch.data },
+    updatedAt: now,
+  };
+  const parsed = BoardItem.safeParse(next);
+  if (!parsed.success) throw new InvalidInputError(z.prettifyError(parsed.error));
+  return parsed.data;
+};

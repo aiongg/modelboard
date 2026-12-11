@@ -1,0 +1,23 @@
+export * from './domain/errors.ts';
+export type * from './domain/ports.ts';
+export { placeInRowRightOf } from './domain/placement.ts';
+export type { CoreDeps } from './application/deps.ts';
+export { makeUseCases } from './application/index.ts';
+export type { UseCases } from './application/index.ts';
+export type { AgentUseCases } from './application/agents.ts';
+export type { FsUseCases } from './application/fs.ts';
+export type { ItemUseCases } from './application/items.ts';
+export type { SettingsUseCases } from './application/settings.ts';
+export { SPAWN_MAX } from './application/spawn-agents.ts';
+export type { SpawnAgents, SpawnAgentSpec, SpawnedAgent } from './application/spawn-agents.ts';
+export type { WorkspaceUseCases } from './application/workspaces.ts';
+export {
+  ClaudeAccountDirectory,
+  parseAccountTable,
+} from './infrastructure/claude-account-directory.ts';
+export { systemClock } from './infrastructure/clock.ts';
+export { createDatabase } from './infrastructure/db/database.ts';
+export { runMigrations } from './infrastructure/db/migrate.ts';
+export type { Database } from './infrastructure/db/schema.ts';
+export { NodeFileSystem } from './infrastructure/node-file-system.ts';
+export { createRepositories, KyselyTransactionRunner } from './infrastructure/transaction.ts';

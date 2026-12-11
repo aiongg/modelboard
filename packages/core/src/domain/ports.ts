@@ -1,25 +1,91 @@
-import type { Board, BoardId, Note, NoteId, Timestamp } from '@modelboard/shared';
+import type {
+  Account,
+  Agent,
+  AgentConfigFields,
+  AgentEntry,
+  AgentEntryDraft,
+  AgentId,
+  AgentRuntimeFields,
+  Board,
+  BoardId,
+  BoardItem,
+  DirEntry,
+  ItemId,
+  Settings,
+  Timestamp,
+  Workspace,
+  WorkspaceEvent,
+  WorkspaceId,
+} from '@modelboard/shared';
+
+export interface WorkspaceRepository {
+  /** Newest lastOpenedAt first. */
+  list(): Promise<Workspace[]>;
+  findById(id: WorkspaceId): Promise<Workspace | undefined>;
+  findByPath(path: string): Promise<Workspace | undefined>;
+  insert(workspace: Workspace): Promise<void>;
+  update(workspace: Workspace): Promise<void>;
+  /** Highest tabIndex among open workspaces, or null when none is open. */
+  maxTabIndex(): Promise<number | null>;
+}
 
 export interface BoardRepository {
-  /** Oldest first. */
-  list(): Promise<Board[]>;
   findById(id: BoardId): Promise<Board | undefined>;
+  findByWorkspace(workspaceId: WorkspaceId): Promise<Board | undefined>;
   insert(board: Board): Promise<void>;
 }
 
-export interface NoteRepository {
-  /** Ordered by createdAt. */
-  listByBoard(boardId: BoardId): Promise<Note[]>;
-  findById(id: NoteId): Promise<Note | undefined>;
-  insert(note: Note): Promise<void>;
-  update(note: Note): Promise<void>;
-  /** Succeeds when the note does not exist. */
-  delete(id: NoteId): Promise<void>;
+export interface LocatedItem {
+  item: BoardItem;
+  workspaceId: WorkspaceId;
+}
+
+export interface BoardItemRepository {
+  /** Items on the workspace's board, back to front (z, then createdAt). */
+  listByWorkspace(workspaceId: WorkspaceId): Promise<BoardItem[]>;
+  findById(id: ItemId): Promise<LocatedItem | undefined>;
+  /** Highest z on the board, or null when it is empty. */
+  maxZ(boardId: BoardId): Promise<number | null>;
+  insert(item: BoardItem): Promise<void>;
+  update(item: BoardItem): Promise<void>;
+  /** Succeeds when the item does not exist. */
+  delete(id: ItemId): Promise<void>;
+}
+
+export interface AgentRepository {
+  /** Oldest first. */
+  listByWorkspace(workspaceId: WorkspaceId): Promise<Agent[]>;
+  findById(id: AgentId): Promise<Agent | undefined>;
+  insert(agent: Agent): Promise<void>;
+  /** Writes only the browser-owned fields; the api is their one writer. */
+  updateConfig(id: AgentId, fields: AgentConfigFields, updatedAt: Timestamp): Promise<void>;
+  /** Writes only the host-owned fields; the agent host is their one writer. */
+  updateRuntime(id: AgentId, fields: AgentRuntimeFields, updatedAt: Timestamp): Promise<void>;
+}
+
+export interface AgentEntryRepository {
+  /** Entries with seq > afterSeq, oldest first, at most `limit`. */
+  listAfter(agentId: AgentId, afterSeq: number, limit: number): Promise<AgentEntry[]>;
+  /**
+   * Inserts the entry with the agent's next seq, or replaces the content of the entry with the
+   * same id (keeping its seq and createdAt). Returns the stored entry.
+   */
+  upsert(entry: AgentEntryDraft): Promise<AgentEntry>;
+}
+
+export interface SettingsRepository {
+  /** Stored settings, with defaults for anything never set. */
+  get(): Promise<Settings>;
+  save(settings: Settings): Promise<void>;
 }
 
 export interface Repositories {
+  workspaces: WorkspaceRepository;
   boards: BoardRepository;
-  notes: NoteRepository;
+  items: BoardItemRepository;
+  agents: AgentRepository;
+  entries: AgentEntryRepository;
+  settings: SettingsRepository;
 }
 
 export interface TransactionRunner {
@@ -28,4 +94,32 @@ export interface TransactionRunner {
 
 export interface Clock {
   now(): Timestamp;
+}
+
+/** Fans workspace events out to whoever watches that workspace. */
+export interface EventPublisher {
+  publish(workspaceId: WorkspaceId, event: WorkspaceEvent): void;
+}
+
+/**
+ * Directories under the home directory. Every method resolves symlinks first and rejects a
+ * path whose real location is outside home with PathNotAllowedError.
+ */
+export interface FileSystem {
+  /** Real path of the home directory. */
+  readonly homeDir: string;
+  /** Real path of an existing directory; NotFoundError when missing or not a directory. */
+  realDir(path: string): Promise<string>;
+  /** Subdirectories, sorted by name; hidden ones and ones resolving outside home left out. */
+  listDirs(path: string): Promise<DirEntry[]>;
+  /** Creates `name` inside `parent` (fine if it exists) and returns its real path. */
+  mkdir(parent: string, name: string): Promise<string>;
+  isGitRepo(path: string): Promise<boolean>;
+}
+
+/** Claude logins available on the box (the `claude-account` tool). */
+export interface AccountDirectory {
+  list(): Promise<Account[]>;
+  /** The account's CLAUDE_CONFIG_DIR; NotFoundError for an unknown name. */
+  configDir(name: string): Promise<string>;
 }

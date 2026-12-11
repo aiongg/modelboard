@@ -1,0 +1,243 @@
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { newAgentId, newItemId, newWorkspaceId, rectsOverlap } from '@modelboard/shared';
+import type { Account, EntryId, Timestamp, WorkspaceEvent } from '@modelboard/shared';
+import { sql } from 'kysely';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  createDatabase,
+  createRepositories,
+  InvalidInputError,
+  KyselyTransactionRunner,
+  makeUseCases,
+  NodeFileSystem,
+  parseAccountTable,
+  PathNotAllowedError,
+  runMigrations,
+  systemClock,
+} from '../src/index.ts';
+
+const ACCOUNTS: Account[] = [
+  { name: 'a', label: 'a', identity: null, active: false },
+  { name: 'b', label: 'b', identity: 'b@example.com', active: true },
+];
+
+let home: string;
+let outside: string;
+let db: ReturnType<typeof createDatabase>;
+let events: { workspaceId: string; event: WorkspaceEvent }[];
+
+const setup = async () => {
+  await runMigrations(db);
+  const fs = new NodeFileSystem(home);
+  const deps = {
+    repos: createRepositories(db),
+    tx: new KyselyTransactionRunner(db),
+    clock: systemClock,
+    events: {
+      publish: (workspaceId: string, event: WorkspaceEvent) => {
+        events.push({ workspaceId, event });
+      },
+    },
+    fs,
+    accounts: { list: () => Promise.resolve(ACCOUNTS), configDir: () => Promise.resolve('/x') },
+  };
+  return { deps, useCases: makeUseCases(deps) };
+};
+
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), 'modelboard-home-'));
+  outside = mkdtempSync(join(tmpdir(), 'modelboard-outside-'));
+  mkdirSync(join(home, 'proj', '.git'), { recursive: true });
+  mkdirSync(join(home, 'other'));
+  symlinkSync(join(home, 'proj'), join(home, 'proj-link'));
+  symlinkSync(outside, join(home, 'escape'));
+  db = createDatabase(':memory:');
+  events = [];
+});
+
+afterEach(async () => {
+  await db.destroy();
+  rmSync(home, { recursive: true, force: true });
+  rmSync(outside, { recursive: true, force: true });
+});
+
+describe('migrations', () => {
+  it('migrates a 0001 database with a note, dropping the workspace-less board', async () => {
+    await runMigrations(db, '0001_initial');
+    const now = new Date().toISOString();
+    await sql`insert into boards (id, name, created_at, updated_at) values ('b1', 'Old', ${now}, ${now})`.execute(
+      db,
+    );
+    await sql`insert into notes (id, board_id, x, y, width, height, text, color, created_at, updated_at)
+      values ('n1', 'b1', 0, 0, 200, 200, 'hi', 'yellow', ${now}, ${now})`.execute(db);
+
+    const { useCases } = await setup();
+    expect(await db.selectFrom('board_items').selectAll().execute()).toEqual([]);
+    expect(await db.selectFrom('boards').selectAll().execute()).toEqual([]);
+    const { workspace } = await useCases.workspaces.openWorkspace({
+      id: newWorkspaceId(),
+      path: '~/proj',
+    });
+    const snapshot = await useCases.workspaces.getBoardSnapshot(workspace.id);
+    expect(snapshot.board.workspaceId).toBe(workspace.id);
+  });
+});
+
+describe('use cases', () => {
+  it('opens a workspace once per real path and keeps board items valid', async () => {
+    const { useCases } = await setup();
+    const first = await useCases.workspaces.openWorkspace({ id: newWorkspaceId(), path: '~/proj' });
+    const again = await useCases.workspaces.openWorkspace({
+      id: newWorkspaceId(),
+      path: join(home, 'proj-link'),
+    });
+    expect(first.created).toBe(true);
+    expect(again).toMatchObject({
+      created: false,
+      workspace: { id: first.workspace.id, tabIndex: 0 },
+    });
+    const second = await useCases.workspaces.openWorkspace({
+      id: newWorkspaceId(),
+      path: '~/other',
+    });
+    expect(second.workspace.tabIndex).toBe(1);
+
+    const { board } = await useCases.workspaces.getBoardSnapshot(first.workspace.id);
+    const id = newItemId();
+    const created = await useCases.items.createItem(board.id, { id, kind: 'note', x: 5, y: 5 });
+    expect(created.item).toMatchObject({ width: 192, z: 1, data: { text: '', color: 'yellow' } });
+    expect(
+      (await useCases.items.createItem(board.id, { id, kind: 'note', x: 9, y: 9 })).created,
+    ).toBe(false);
+
+    const patched = await useCases.items.updateItem(id, { data: { text: 'hi' }, width: 10 });
+    expect(patched).toMatchObject({ width: 96, data: { text: 'hi', color: 'yellow' } });
+    await expect(useCases.items.updateItem(id, { data: { color: 'red' } })).rejects.toBeInstanceOf(
+      InvalidInputError,
+    );
+
+    const { agent, item } = await useCases.agents.createAgent(first.workspace.id, {
+      agentId: newAgentId(),
+      itemId: newItemId(),
+      x: 0,
+      y: 300,
+    });
+    expect(agent).toMatchObject({
+      model: 'sonnet',
+      effort: 'medium',
+      account: 'b',
+      status: 'idle',
+    });
+    expect(item).toMatchObject({ kind: 'agent', width: 480, height: 600, z: 2 });
+    await expect(
+      useCases.items.updateItem(item.id, { data: { agentId: newAgentId() } }),
+    ).rejects.toBeInstanceOf(InvalidInputError);
+
+    await useCases.items.deleteItem(id);
+    const snapshot = await useCases.workspaces.getBoardSnapshot(first.workspace.id);
+    expect(snapshot.items.map((i) => i.kind)).toEqual(['agent']);
+    expect(snapshot.agents.map((a) => a.id)).toEqual([agent.id]);
+    expect(events.map((e) => e.event.type)).toEqual([
+      'board.item_upserted',
+      'board.item_upserted',
+      'agent.upserted',
+      'board.item_upserted',
+      'board.item_deleted',
+    ]);
+  });
+
+  it('spawns agents in a snapped row right of the parent, opening other folders', async () => {
+    const { useCases } = await setup();
+    const { workspace } = await useCases.workspaces.openWorkspace({
+      id: newWorkspaceId(),
+      path: '~/proj',
+    });
+    const parent = await useCases.agents.createAgent(workspace.id, {
+      agentId: newAgentId(),
+      itemId: newItemId(),
+      x: 0,
+      y: 0,
+      model: 'opus',
+    });
+    const { board } = await useCases.workspaces.getBoardSnapshot(workspace.id);
+    // An obstacle where the second window would go.
+    await useCases.items.createItem(board.id, { id: newItemId(), kind: 'note', x: 1100, y: 10 });
+
+    const spawned = await useCases.spawnAgents(parent.agent.id, [
+      { title: 'One' },
+      { title: 'Two' },
+      { title: 'Elsewhere', workspacePath: '~/other' },
+    ]);
+    const [one, two, elsewhere] = spawned;
+    expect(one?.item).toMatchObject({ x: 504, y: 0 });
+    expect(two?.item.x).toBeGreaterThanOrEqual(1100 + 192);
+    expect(two && one && rectsOverlap(one.item, two.item)).toBe(false);
+    expect(one?.agent).toMatchObject({ model: 'opus', parentAgentId: parent.agent.id });
+    expect(elsewhere?.agent.workspaceId).not.toBe(workspace.id);
+    const workspaces = await useCases.workspaces.listWorkspaces();
+    expect(workspaces.map((w) => w.path).sort()).toEqual([join(home, 'other'), join(home, 'proj')]);
+  });
+
+  it('upserts transcript entries by id with a per-agent seq', async () => {
+    const { deps, useCases } = await setup();
+    const { workspace } = await useCases.workspaces.openWorkspace({
+      id: newWorkspaceId(),
+      path: '~',
+    });
+    const { agent } = await useCases.agents.createAgent(workspace.id, {
+      agentId: newAgentId(),
+      itemId: newItemId(),
+      x: 0,
+      y: 0,
+    });
+    const base = { agentId: agent.id, createdAt: new Date().toISOString() as Timestamp };
+    const entries = deps.repos.entries;
+    await entries.upsert({
+      ...base,
+      id: 'e1' as EntryId,
+      kind: 'user_message',
+      text: 'hi',
+      source: 'user',
+    });
+    await entries.upsert({ ...base, id: 'e2' as EntryId, kind: 'assistant_text', text: 'Hel' });
+    const updated = await entries.upsert({
+      ...base,
+      id: 'e2' as EntryId,
+      kind: 'assistant_text',
+      text: 'Hello',
+    });
+    expect(updated).toMatchObject({ seq: 2, text: 'Hello' });
+    const after = await useCases.agents.listEntries(agent.id, 1);
+    expect(after.map((e) => [e.seq, e.kind])).toEqual([[2, 'assistant_text']]);
+    await expect(useCases.agents.listEntries(newAgentId(), 0)).rejects.toThrow('not found');
+  });
+
+  it('confines folders to home, also through symlinks', async () => {
+    const { useCases } = await setup();
+    const listing = await useCases.fs.listDirs(undefined);
+    expect(listing.parent).toBeNull();
+    expect(listing.entries.map((e) => [e.name, e.isGitRepo])).toEqual([
+      ['other', false],
+      ['proj', true],
+      ['proj-link', true],
+    ]);
+    await expect(useCases.fs.listDirs('~/escape')).rejects.toBeInstanceOf(PathNotAllowedError);
+    await expect(useCases.fs.listDirs(outside)).rejects.toBeInstanceOf(PathNotAllowedError);
+    expect(await useCases.fs.createDir('~/other', 'new')).toBe(join(home, 'other', 'new'));
+    expect(await useCases.fs.createDir('~/other', 'new')).toBe(join(home, 'other', 'new'));
+  });
+});
+
+describe('parseAccountTable', () => {
+  it('reads the active marker and identities', () => {
+    const table = parseAccountTable(
+      '  a        /h/.claude-a (logged in as a@x.org)\n* b        /h/.claude-b\n\nsome footer: text\n',
+    );
+    expect(Object.fromEntries(table)).toEqual({
+      a: { active: false, identity: 'a@x.org' },
+      b: { active: true, identity: null },
+    });
+  });
+});

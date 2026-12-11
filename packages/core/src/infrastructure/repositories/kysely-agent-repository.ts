@@ -1,0 +1,117 @@
+import { Agent } from '@modelboard/shared';
+import type {
+  AgentConfigFields,
+  AgentId,
+  AgentRuntimeFields,
+  Timestamp,
+  WorkspaceId,
+} from '@modelboard/shared';
+import type { Kysely, Selectable } from 'kysely';
+import type { AgentRepository } from '../../domain/ports.ts';
+import type { AgentsTable, Database } from '../db/schema.ts';
+
+const toEntity = (row: Selectable<AgentsTable>): Agent =>
+  Agent.parse({
+    id: row.id,
+    workspaceId: row.workspace_id,
+    title: row.title,
+    model: row.model,
+    effort: row.effort,
+    account: row.account,
+    parentAgentId: row.parent_agent_id,
+    claudeSessionId: row.claude_session_id,
+    status: row.status,
+    lastActivityAt: row.last_activity_at,
+    usage: {
+      inputTokens: row.input_tokens,
+      outputTokens: row.output_tokens,
+      cacheReadTokens: row.cache_read_tokens,
+      cacheWriteTokens: row.cache_write_tokens,
+      costUsd: row.cost_usd,
+    },
+    context:
+      row.context_used_tokens === null || row.context_max_tokens === null
+        ? null
+        : { usedTokens: row.context_used_tokens, maxTokens: row.context_max_tokens },
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  });
+
+const runtimeColumns = (f: AgentRuntimeFields) => ({
+  claude_session_id: f.claudeSessionId,
+  status: f.status,
+  last_activity_at: f.lastActivityAt,
+  input_tokens: f.usage.inputTokens,
+  output_tokens: f.usage.outputTokens,
+  cache_read_tokens: f.usage.cacheReadTokens,
+  cache_write_tokens: f.usage.cacheWriteTokens,
+  cost_usd: f.usage.costUsd,
+  context_used_tokens: f.context?.usedTokens ?? null,
+  context_max_tokens: f.context?.maxTokens ?? null,
+});
+
+const configColumns = (f: AgentConfigFields) => ({
+  title: f.title,
+  model: f.model,
+  effort: f.effort,
+  account: f.account,
+});
+
+export class KyselyAgentRepository implements AgentRepository {
+  constructor(private readonly db: Kysely<Database>) {}
+
+  async listByWorkspace(workspaceId: WorkspaceId): Promise<Agent[]> {
+    const rows = await this.db
+      .selectFrom('agents')
+      .selectAll()
+      .where('workspace_id', '=', workspaceId)
+      .orderBy('created_at')
+      .orderBy('id')
+      .execute();
+    return rows.map(toEntity);
+  }
+
+  async findById(id: AgentId): Promise<Agent | undefined> {
+    const row = await this.db
+      .selectFrom('agents')
+      .selectAll()
+      .where('id', '=', id)
+      .executeTakeFirst();
+    return row && toEntity(row);
+  }
+
+  async insert(agent: Agent): Promise<void> {
+    await this.db
+      .insertInto('agents')
+      .values({
+        id: agent.id,
+        workspace_id: agent.workspaceId,
+        parent_agent_id: agent.parentAgentId,
+        created_at: agent.createdAt,
+        updated_at: agent.updatedAt,
+        ...configColumns(agent),
+        ...runtimeColumns(agent),
+      })
+      .execute();
+  }
+
+  async updateConfig(id: AgentId, fields: AgentConfigFields, updatedAt: Timestamp): Promise<void> {
+    await this.db
+      .updateTable('agents')
+      .set({ ...configColumns(fields), updated_at: updatedAt })
+      .where('id', '=', id)
+      .execute();
+  }
+
+  async updateRuntime(
+    id: AgentId,
+    fields: AgentRuntimeFields,
+    updatedAt: Timestamp,
+  ): Promise<void> {
+    await this.db
+      .updateTable('agents')
+      .set({ ...runtimeColumns(fields), updated_at: updatedAt })
+      .where('id', '=', id)
+      .execute();
+  }
+}

@@ -1,0 +1,19 @@
+import type {
+  AccountDirectory,
+  Clock,
+  EventPublisher,
+  FileSystem,
+  Repositories,
+  TransactionRunner,
+} from '../domain/ports.ts';
+
+/** Everything the use cases need; each factory takes the parts it uses. */
+export interface CoreDeps {
+  /** Repositories outside any transaction, for reads. */
+  repos: Repositories;
+  tx: TransactionRunner;
+  clock: Clock;
+  events: EventPublisher;
+  fs: FileSystem;
+  accounts: AccountDirectory;
+}

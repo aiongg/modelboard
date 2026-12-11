@@ -1,0 +1,102 @@
+import { newBoardId, untildify } from '@modelboard/shared';
+import type {
+  Agent,
+  Board,
+  BoardItem,
+  CreateWorkspaceInput,
+  Timestamp,
+  UpdateWorkspacePatch,
+  Workspace,
+  WorkspaceId,
+} from '@modelboard/shared';
+import { ConflictError, NotFoundError } from '../domain/errors.ts';
+import type { Repositories } from '../domain/ports.ts';
+import { closeWorkspace, nextTabIndex, reopenWorkspace } from '../domain/workspace.ts';
+import type { CoreDeps } from './deps.ts';
+
+/**
+ * Opens the workspace at `realPath`, creating it and its board when the path is new. Runs
+ * inside the caller's transaction.
+ */
+export const ensureOpenWorkspace = async (
+  repos: Repositories,
+  id: WorkspaceId,
+  realPath: string,
+  now: Timestamp,
+): Promise<{ workspace: Workspace; created: boolean }> => {
+  const [byPath, maxTab] = await Promise.all([
+    repos.workspaces.findByPath(realPath),
+    repos.workspaces.maxTabIndex(),
+  ]);
+  if (byPath) {
+    const workspace = reopenWorkspace(byPath, maxTab, now);
+    await repos.workspaces.update(workspace);
+    return { workspace, created: false };
+  }
+  if (await repos.workspaces.findById(id)) {
+    throw new ConflictError('workspace', id, 'id already used for another path');
+  }
+  const workspace: Workspace = {
+    id,
+    path: realPath,
+    open: true,
+    tabIndex: nextTabIndex(maxTab),
+    createdAt: now,
+    lastOpenedAt: now,
+  };
+  const board: Board = { id: newBoardId(), workspaceId: id, createdAt: now, updatedAt: now };
+  await repos.workspaces.insert(workspace);
+  await repos.boards.insert(board);
+  return { workspace, created: true };
+};
+
+export const makeWorkspaceUseCases = ({ repos, tx, clock, fs }: CoreDeps) => ({
+  listWorkspaces: (): Promise<Workspace[]> => repos.workspaces.list(),
+
+  getWorkspace: async (id: WorkspaceId): Promise<Workspace> => {
+    const workspace = await repos.workspaces.findById(id);
+    if (!workspace) throw new NotFoundError('workspace', id);
+    return workspace;
+  },
+
+  /** Idempotent on the real path: an already known folder reopens its workspace. */
+  openWorkspace: async (
+    input: CreateWorkspaceInput,
+  ): Promise<{ workspace: Workspace; created: boolean }> => {
+    const realPath = await fs.realDir(untildify(input.path, fs.homeDir));
+    return tx.run((r) => ensureOpenWorkspace(r, input.id, realPath, clock.now()));
+  },
+
+  updateWorkspace: (id: WorkspaceId, patch: UpdateWorkspacePatch): Promise<Workspace> =>
+    tx.run(async (r) => {
+      const [existing, maxTab] = await Promise.all([
+        r.workspaces.findById(id),
+        r.workspaces.maxTabIndex(),
+      ]);
+      if (!existing) throw new NotFoundError('workspace', id);
+      let workspace: Workspace;
+      if (patch.open === true) {
+        workspace = reopenWorkspace(existing, maxTab, clock.now(), patch.tabIndex);
+      } else if (patch.open === false) {
+        workspace = closeWorkspace(existing);
+      } else {
+        workspace = { ...existing, tabIndex: patch.tabIndex ?? existing.tabIndex };
+      }
+      await r.workspaces.update(workspace);
+      return workspace;
+    }),
+
+  getBoardSnapshot: async (
+    workspaceId: WorkspaceId,
+  ): Promise<{ board: Board; items: BoardItem[]; agents: Agent[] }> => {
+    const [board, items, agents] = await Promise.all([
+      repos.boards.findByWorkspace(workspaceId),
+      repos.items.listByWorkspace(workspaceId),
+      repos.agents.listByWorkspace(workspaceId),
+    ]);
+    if (!board) throw new NotFoundError('workspace', workspaceId);
+    return { board, items, agents };
+  },
+});
+
+export type WorkspaceUseCases = ReturnType<typeof makeWorkspaceUseCases>;

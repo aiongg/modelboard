@@ -47,6 +47,9 @@ importers:
 
   apps/server:
     dependencies:
+      '@modelboard/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@modelboard/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -124,6 +127,25 @@ importers:
       vite:
         specifier: ^8.4.2
         version: 8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(tsx@4.23.15)
+
+  packages/core:
+    dependencies:
+      '@modelboard/shared':
+        specifier: workspace:*
+        version: link:../shared
+      better-sqlite3:
+        specifier: ^13.2.0
+        version: 13.2.0
+      kysely:
+        specifier: ^0.29.9
+        version: 0.29.9
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/better-sqlite3':
+        specifier: ^9.6.0
+        version: 9.6.0
 
   packages/shared:
     dependencies:

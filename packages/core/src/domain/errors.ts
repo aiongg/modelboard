@@ -20,3 +20,19 @@ export class ConflictError extends DomainError {
     this.name = 'ConflictError';
   }
 }
+
+/** Input that is well-formed but breaks a domain rule (e.g. new data for an agent item). */
+export class InvalidInputError extends DomainError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'InvalidInputError';
+  }
+}
+
+/** A filesystem path outside the home directory, after resolving symlinks. */
+export class PathNotAllowedError extends DomainError {
+  constructor(readonly path: string) {
+    super(`${path} is outside the home directory`);
+    this.name = 'PathNotAllowedError';
+  }
+}

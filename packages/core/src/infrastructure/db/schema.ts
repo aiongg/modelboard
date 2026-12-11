@@ -1,24 +1,78 @@
+/** SQLite has no boolean or JSON types: booleans are 0/1, JSON columns are TEXT. */
+export interface WorkspacesTable {
+  id: string;
+  path: string;
+  open: number;
+  tab_index: number | null;
+  created_at: string;
+  last_opened_at: string;
+}
+
 export interface BoardsTable {
   id: string;
-  name: string;
+  workspace_id: string;
   created_at: string;
   updated_at: string;
 }
 
-export interface NotesTable {
+export interface BoardItemsTable {
   id: string;
   board_id: string;
+  kind: string;
   x: number;
   y: number;
   width: number;
   height: number;
-  text: string;
-  color: string;
+  z: number;
+  /** JSON, validated by the kind's schema. */
+  data: string;
   created_at: string;
   updated_at: string;
 }
 
+export interface AgentsTable {
+  id: string;
+  workspace_id: string;
+  title: string;
+  model: string;
+  effort: string;
+  account: string | null;
+  parent_agent_id: string | null;
+  claude_session_id: string | null;
+  status: string;
+  last_activity_at: string | null;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  cost_usd: number;
+  context_used_tokens: number | null;
+  context_max_tokens: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AgentEntriesTable {
+  id: string;
+  agent_id: string;
+  seq: number;
+  kind: string;
+  /** JSON of the kind-specific fields. */
+  data: string;
+  created_at: string;
+}
+
+export interface SettingsTable {
+  key: string;
+  /** JSON value. */
+  value: string;
+}
+
 export interface Database {
+  workspaces: WorkspacesTable;
   boards: BoardsTable;
-  notes: NotesTable;
+  board_items: BoardItemsTable;
+  agents: AgentsTable;
+  agent_entries: AgentEntriesTable;
+  settings: SettingsTable;
 }
