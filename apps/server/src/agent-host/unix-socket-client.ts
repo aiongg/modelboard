@@ -5,10 +5,12 @@ import {
   ApiErrorBody,
   HostEvent,
   internalPaths,
+  ListEntriesResponse,
   ListModelsResponse,
   SSE_HEARTBEAT_MS,
 } from '@modelboard/shared';
 import type {
+  AgentEntry,
   AgentId,
   InternalMessageInput,
   InternalPermissionInput,
@@ -119,6 +121,13 @@ export class UnixSocketAgentHostClient implements AgentHostClient {
 
   stop(agentId: AgentId): Promise<void> {
     return this.#command(internalPaths.agentStop(agentId));
+  }
+
+  async listEntries(agentId: AgentId, after: number): Promise<AgentEntry[]> {
+    const path = internalPaths.agentEntries(agentId, after);
+    const reply = await this.#request('GET', path);
+    if (reply.status !== 200) throw replyError(path, reply);
+    return ListEntriesResponse.parse(reply.body).entries;
   }
 
   async listModels(): Promise<ModelOption[]> {
