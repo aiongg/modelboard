@@ -51,7 +51,7 @@ export const conversationView = (
     conversation.project?.name,
     formatHistoryDate(conversation.end ?? conversation.start),
     `${String(conversation.turns)} turn${conversation.turns === 1 ? '' : 's'}`,
-    formatTokens(conversation.tokens),
+    `${formatTokens(conversation.tokens)} tokens`,
     machine,
   ),
 });

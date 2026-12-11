@@ -62,6 +62,7 @@
 <style>
   .card {
     display: flex;
+    flex: none;
     flex-direction: column;
     border: 1px solid var(--color-border);
     border-radius: var(--radius-lg);
