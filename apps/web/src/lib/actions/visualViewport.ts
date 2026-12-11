@@ -4,18 +4,27 @@ import type { Attachment } from 'svelte/attachments';
 const KEYBOARD_MIN_PX = 120;
 
 /**
- * Pins a fixed element to the visible part of the screen. When the on-screen keyboard opens,
- * phones shrink (and on iOS scroll) the visual viewport but not the layout viewport, so the
- * element follows `visualViewport` to keep its bottom edge (a composer) above the keyboard.
+ * Pins a fixed element to the visible part of the screen, keeping its bottom edge (a composer)
+ * above the on-screen keyboard. Android resizes the layout viewport for the keyboard
+ * (`interactive-widget` in index.html); iOS only shrinks and scrolls the visual viewport, so the
+ * element follows `visualViewport`.
  * Sets `data-keyboard` while the keyboard is open, so the bottom safe-area padding can go.
  */
 export const fitVisualViewport: Attachment<HTMLElement> = (node) => {
   const viewport = window.visualViewport;
   if (!viewport) return;
+  // The keyboard may shrink `innerHeight` too, so compare with the tallest seen at this width.
+  let width = 0;
+  let tallest = 0;
   const update = () => {
     node.style.top = `${viewport.offsetTop}px`;
     node.style.height = `${viewport.height}px`;
-    const keyboard = window.innerHeight - viewport.height > KEYBOARD_MIN_PX;
+    if (window.innerWidth !== width) {
+      width = window.innerWidth;
+      tallest = 0;
+    }
+    tallest = Math.max(tallest, window.innerHeight);
+    const keyboard = tallest - viewport.height > KEYBOARD_MIN_PX;
     if (keyboard) node.dataset['keyboard'] = '';
     else delete node.dataset['keyboard'];
   };
