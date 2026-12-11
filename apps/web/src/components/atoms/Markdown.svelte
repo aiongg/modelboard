@@ -72,7 +72,7 @@
   }
 
   .markdown :global(h1) {
-    font-size: 1.1rem;
+    font-size: 1.15em;
   }
 
   .markdown :global(ul),

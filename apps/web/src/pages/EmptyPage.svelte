@@ -48,6 +48,7 @@
 <style>
   .page {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     place-items: center;
     height: 100%;
     padding: var(--space-4);
