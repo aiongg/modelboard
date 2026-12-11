@@ -17,6 +17,7 @@ import {
   NO_CHAT_SEARCH,
   NO_TEXT_SEARCH,
   NO_GITHUB,
+  NO_TRANSCRIPTS,
   NO_GIT,
   NodeFileSystem,
   FILE_SEARCH_MAX_LINES,
@@ -41,6 +42,7 @@ const deps = () => ({
   chatSearch: NO_CHAT_SEARCH,
   textSearch: NO_TEXT_SEARCH,
   github: NO_GITHUB,
+  transcripts: NO_TRANSCRIPTS,
   git: NO_GIT,
 });
 
@@ -278,6 +280,7 @@ describe('text search', () => {
 describe('file selection', () => {
   const ctx = () => ({
     repos: createRepositories(db),
+    transcripts: NO_TRANSCRIPTS,
     fs: new NodeFileSystem(home),
     github: NO_GITHUB,
     git: NO_GIT,

@@ -130,7 +130,7 @@ describe('SdkNormalizer', () => {
     ]);
   });
 
-  it('keeps subagent tool calls under their parent and leaves out subagent text', () => {
+  it('tags subagent output with its thread and streams no subagent deltas', () => {
     const out = run(new SdkNormalizer(newId), [
       assistant('msg_1', [{ type: 'tool_use', id: 'toolu_task', name: 'Agent', input: {} }]),
       stream(
@@ -145,14 +145,15 @@ describe('SdkNormalizer', () => {
       ),
       toolResult('toolu_sub', 'boom', true),
     ]);
-    const entries = out.flatMap((o) => (o.type === 'entry' ? [o.entry] : []));
     expect(out.some((o) => o.type === 'delta')).toBe(false);
-    expect(entries.map((e) => [e.id, e.kind])).toEqual([
-      ['toolu_task', 'tool_call'],
-      ['toolu_sub', 'tool_call'],
-      ['toolu_sub', 'tool_call'],
+    const entries = out.flatMap((o) => (o.type === 'entry' ? [o] : []));
+    expect(entries.map((o) => [o.entry.id, o.entry.kind, o.thread])).toEqual([
+      ['toolu_task', 'tool_call', undefined],
+      ['msg_sub:0', 'assistant_text', 'toolu_task'],
+      ['toolu_sub', 'tool_call', 'toolu_task'],
+      ['toolu_sub', 'tool_call', 'toolu_task'],
     ]);
-    expect(entries[2]).toMatchObject({
+    expect(entries[3]?.entry).toMatchObject({
       parentToolUseId: 'toolu_task',
       result: { text: 'boom', isError: true },
     });

@@ -1,5 +1,5 @@
 import type { Agent, AgentEntry, AgentEntryKind, ItemId } from '@modelboard/shared';
-import type { AgentEntryRepository } from '../domain/ports.ts';
+import type { TranscriptReader } from '../domain/ports.ts';
 import { TRANSCRIPT_RECENT } from './board-kinds.ts';
 
 /** Characters of turns the digest keeps, newest first; the first request comes on top. */
@@ -136,18 +136,18 @@ export interface PickupContext {
 }
 
 /**
- * What a new chat receives about the chat it picks up from, built from the stored transcript
+ * What a new chat receives about the chat it picks up from, built from the transcript
  * without a model call: the first request and the most recent turns (the user's messages and
  * the agent's final reply of each), within `PICKUP_TURNS_MAX`, and how to read more.
  */
 export const buildPickupContext = async (
-  entries: AgentEntryRepository,
+  transcripts: TranscriptReader,
   from: Agent,
   fromItemId: ItemId | null,
 ): Promise<PickupContext> => {
   const [firstMessages, recent] = await Promise.all([
-    entries.listAfter(from.id, 0, 1, ['user_message']),
-    entries.listRecent(from.id, RECENT_SCAN, SCAN_KINDS),
+    transcripts.listFirst(from.id, 1, ['user_message']),
+    transcripts.listRecent(from.id, RECENT_SCAN, SCAN_KINDS),
   ]);
   const first = firstMessages[0]?.kind === 'user_message' ? firstMessages[0] : null;
   const truncated = recent.length === RECENT_SCAN;

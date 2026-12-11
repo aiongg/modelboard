@@ -14,6 +14,15 @@ export const WorkspaceEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('board.item_deleted'), itemId: ItemId }),
   z.object({ type: z.literal('agent.upserted'), agent: Agent }),
   z.object({ type: z.literal('agent.entry'), entry: AgentEntry }),
+  /**
+   * A turn ended and the worker matched its live entries to the session file: these are their
+   * final seqs (ids and numbers only).
+   */
+  z.object({
+    type: z.literal('agent.rekeyed'),
+    agentId: AgentId,
+    seqs: z.array(z.object({ id: EntryId, seq: z.number().int().positive() })),
+  }),
   z.object({
     type: z.literal('agent.delta'),
     agentId: AgentId,

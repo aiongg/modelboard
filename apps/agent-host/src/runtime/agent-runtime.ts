@@ -19,8 +19,11 @@ export type TurnResultContent = Extract<EntryContent, { kind: 'turn_result' }>;
 /** What a live session reports, already mapped from the SDK's messages. */
 export type RuntimeOutput =
   | { type: 'session'; sessionId: string }
-  /** Insert or replace the entry with this id. */
-  | { type: 'entry'; entry: EntryContent }
+  /**
+   * Insert or replace the entry with this id. `thread` is set, to the subagent's tool-use id,
+   * for output from inside a subagent: it belongs to that subagent's conversation.
+   */
+  | { type: 'entry'; entry: EntryContent; thread?: string }
   /** Live partial text of an entry that is still streaming. */
   | { type: 'delta'; entryId: EntryId; kind: 'text' | 'thinking'; text: string }
   /** The turn ended; its usage is this turn's share only. */
@@ -39,6 +42,10 @@ export interface PermissionAsk {
   /** The prompt sentence Claude Code renders, e.g. "Claude wants to read foo.txt". */
   title: string | null;
   reason: string | null;
+  /** The tool call asking; its entry id when it runs in the main conversation. */
+  toolUseId: string | null;
+  /** Set when the call comes from inside a subagent. */
+  subagentId: string | null;
   /** Aborted when the turn is interrupted or the session closes. */
   signal: AbortSignal;
 }
@@ -108,12 +115,44 @@ export type PromptBlock =
   | { type: 'text'; text: string }
   | { type: 'image'; mediaType: ImageMediaType; /** Base64. */ data: string };
 
-/** What one turn sends: plain text, or text and images in order. */
-export type Prompt = string | readonly PromptBlock[];
+/** One user message as the model receives it: plain text, or text and images in order. */
+export type MessagePrompt = string | readonly PromptBlock[];
+
+/**
+ * What the user sent, as one prompt. `uuid` becomes the uuid of the prompt's line in the
+ * session file.
+ */
+export interface UserPrompt {
+  uuid: string;
+  messages: readonly MessagePrompt[];
+}
+
+const messageBlocks = (message: MessagePrompt): readonly PromptBlock[] =>
+  typeof message === 'string' ? [{ type: 'text', text: message }] : message;
+
+/**
+ * A prompt's content: a single plain-text message goes as plain text (slash commands keep
+ * working); otherwise each message's blocks, in order, so no block holds two messages.
+ */
+export const promptContent = (prompt: UserPrompt): string | readonly PromptBlock[] => {
+  const [only] = prompt.messages;
+  if (prompt.messages.length === 1 && typeof only === 'string') return only;
+  return prompt.messages.flatMap(messageBlocks);
+};
+
+/** Where each message starts among `promptContent`'s blocks. */
+export const messageBlockStarts = (messages: readonly MessagePrompt[]): number[] => {
+  let next = 0;
+  return messages.map((message) => {
+    const start = next;
+    next += messageBlocks(message).length;
+    return start;
+  });
+};
 
 /** One open conversation with Claude; each `send` starts a turn. */
 export interface RuntimeSession {
-  send: (prompt: Prompt) => void;
+  send: (prompt: UserPrompt) => void;
   interrupt: () => Promise<void>;
   setModel: (model: string) => Promise<void>;
   contextUsage: () => Promise<AgentContext | null>;

@@ -1,20 +1,27 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { NotFoundError } from '@modelboard/core';
+import type { TranscriptReader } from '@modelboard/core';
 import {
   AccountName,
   AgentId,
   InternalMessageInput,
   InternalPermissionInput,
+  ListEntriesQuery,
   PermissionRequestId,
   SSE_HEARTBEAT_MS,
+  TranscriptEnd,
+  TranscriptEndQuery,
 } from '@modelboard/shared';
 import type {
+  AgentEntry,
   InternalHealthResponse,
   ListCommandsResponse,
+  ListEntriesResponse,
   ListModelsResponse,
   ModelOption,
   SlashCommand,
+  TranscriptRetention,
 } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { HostEventBus } from './event-bus.ts';
@@ -39,13 +46,20 @@ export interface LinkCommands {
 export interface LinkServerDeps {
   commands: LinkCommands;
   models: () => Promise<ModelOption[]>;
+  transcriptRetention: () => Promise<TranscriptRetention[]>;
   slashCommands: (cwd: string, account: string | null) => Promise<SlashCommand[]>;
+  /** The agent's transcript entries with seq above `after`, one page. */
+  entries: (agentId: AgentId, after: number) => Promise<AgentEntry[]>;
+  /** The transcript's first and last entries. */
+  transcripts: TranscriptReader;
   bus: HostEventBus;
   logger: Logger;
   heartbeatMs?: number;
 }
 
 const AGENT_ROUTE = /^\/internal\/agents\/([^/]+)\/(messages|interrupt|config|stop)$/;
+const ENTRIES_ROUTE = /^\/internal\/agents\/([^/]+)\/entries$/;
+const TRANSCRIPT_END_ROUTE = /^\/internal\/agents\/([^/]+)\/entries\/([^/]+)$/;
 const PERMISSION_ROUTE = /^\/internal\/agents\/([^/]+)\/permissions\/([^/]+)$/;
 
 /**
@@ -93,6 +107,10 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
       sendJson(res, 200, body);
       return;
     }
+    if (method === 'GET' && path === '/internal/transcript-retention') {
+      sendJson(res, 200, await deps.transcriptRetention());
+      return;
+    }
     if (method === 'GET' && path === '/internal/models') {
       const body: ListModelsResponse = { models: await deps.models() };
       sendJson(res, 200, body);
@@ -113,6 +131,29 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
     }
     if (method === 'GET' && path === '/internal/events') {
       openEvents(req, res);
+      return;
+    }
+    const entries = ENTRIES_ROUTE.exec(path);
+    if (method === 'GET' && entries) {
+      const agentId = parse(AgentId, entries[1]);
+      const { after } = parse(ListEntriesQuery, Object.fromEntries(url.searchParams));
+      const body: ListEntriesResponse = { entries: await deps.entries(agentId, after) };
+      sendJson(res, 200, body);
+      return;
+    }
+    const transcriptEnd = TRANSCRIPT_END_ROUTE.exec(path);
+    if (method === 'GET' && transcriptEnd) {
+      const agentId = parse(AgentId, transcriptEnd[1]);
+      const end = parse(TranscriptEnd, transcriptEnd[2]);
+      const { limit, kinds } = parse(TranscriptEndQuery, Object.fromEntries(url.searchParams));
+      const { transcripts } = deps;
+      const body: ListEntriesResponse = {
+        entries:
+          end === 'first'
+            ? await transcripts.listFirst(agentId, limit, kinds)
+            : await transcripts.listRecent(agentId, limit, kinds),
+      };
+      sendJson(res, 200, body);
       return;
     }
     const permission = PERMISSION_ROUTE.exec(path);

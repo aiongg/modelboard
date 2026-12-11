@@ -35,7 +35,13 @@ import type {
 import { z } from 'zod';
 import { clampSize } from '../domain/board-item.ts';
 import { InvalidInputError } from '../domain/errors.ts';
-import type { FileSystem, GithubSource, GitSource, Repositories } from '../domain/ports.ts';
+import type {
+  FileSystem,
+  GithubSource,
+  GitSource,
+  Repositories,
+  TranscriptReader,
+} from '../domain/ports.ts';
 import { diffTextForAgent } from './diff.ts';
 import { readFileForAgent, readImageForAgent, readSelectionForAgent } from './files.ts';
 import type { AgentImage } from './files.ts';
@@ -47,6 +53,7 @@ export interface BoardView {
 
 export interface KindReadContext {
   repos: Repositories;
+  transcripts: TranscriptReader;
   fs: FileSystem;
   github: GithubSource;
   git: GitSource;
@@ -268,13 +275,13 @@ const agent: KindHandler<AgentItem> = {
   readDetails: {
     transcript: `adds the agent's last ${String(TRANSCRIPT_RECENT)} transcript entries`,
   },
-  read: async (item, detail, { repos }) => {
+  read: async (item, detail, { repos, transcripts }) => {
     const agentId = item.data.agentId;
     const [found, lastReply, transcript] = await Promise.all([
       repos.agents.findById(agentId),
-      repos.entries.listRecent(agentId, 1, ['assistant_text']),
+      transcripts.listRecent(agentId, 1, ['assistant_text']),
       detail === 'transcript'
-        ? repos.entries.listRecent(agentId, TRANSCRIPT_RECENT, TRANSCRIPT_KINDS)
+        ? transcripts.listRecent(agentId, TRANSCRIPT_RECENT, TRANSCRIPT_KINDS)
         : Promise.resolve(null),
     ]);
     const reply = lastReply[0];

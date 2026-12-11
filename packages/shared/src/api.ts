@@ -69,6 +69,7 @@ export const apiPaths = {
   agentEntries: (id: AgentId, after?: number) =>
     after === undefined ? `/api/agents/${id}/entries` : `/api/agents/${id}/entries?after=${after}`,
   agentMessages: (id: AgentId) => `/api/agents/${id}/messages`,
+  transcriptRetention: () => '/api/transcript-retention',
   agentInterrupt: (id: AgentId) => `/api/agents/${id}/interrupt`,
   agentPermission: (id: AgentId, requestId: PermissionRequestId) =>
     `/api/agents/${id}/permissions/${encodeURIComponent(requestId)}`,
@@ -356,10 +357,25 @@ export const OpenAgentWindowInput = z.object({
 });
 export type OpenAgentWindowInput = z.infer<typeof OpenAgentWindowInput>;
 
+/**
+ * GET /api/transcript-retention: per Claude account (null: the default one), how many days
+ * Claude keeps session files, and whether the setting is stored explicitly.
+ */
+export const TranscriptRetention = z.object({
+  account: z.string().nullable(),
+  days: z.number().int().positive(),
+  persisted: z.boolean(),
+});
+export type TranscriptRetention = z.infer<typeof TranscriptRetention>;
+export const TranscriptRetentionResponse = z.array(TranscriptRetention);
+export type TranscriptRetentionResponse = z.infer<typeof TranscriptRetentionResponse>;
+
 export const ENTRIES_PAGE_MAX = 500;
 
 /** GET /api/agents/:id/entries?after=<seq>: entries with seq > after, oldest first. */
-export const ListEntriesQuery = z.object({ after: z.coerce.number().int().min(0).default(0) });
+export const ListEntriesQuery = z.object({
+  after: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
+});
 export type ListEntriesQuery = z.infer<typeof ListEntriesQuery>;
 
 export const ListEntriesResponse = z.object({ entries: z.array(AgentEntry) });

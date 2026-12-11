@@ -3,6 +3,7 @@ import type {
   MachineId,
   ModelOption,
   Settings,
+  TranscriptRetention,
   UpdateSettingsPatch,
 } from '@modelboard/shared';
 
@@ -15,4 +16,6 @@ export interface SettingsGateway {
   updateSettings(patch: UpdateSettingsPatch): Promise<Settings>;
   listAccounts(machine?: MachineId | null): Promise<Account[]>;
   listModels(machine?: MachineId | null): Promise<ModelOption[]>;
+  /** How long Claude Code keeps chat history, per account. */
+  getTranscriptRetention(machine?: MachineId | null): Promise<TranscriptRetention[]>;
 }

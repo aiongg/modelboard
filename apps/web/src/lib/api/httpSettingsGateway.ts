@@ -3,6 +3,7 @@ import {
   ListAccountsResponse,
   ListModelsResponse,
   SettingsResponse,
+  TranscriptRetentionResponse,
 } from '@modelboard/shared';
 import type { SettingsGateway } from '../ports/settingsGateway.ts';
 import type { HttpClient } from './httpClient.ts';
@@ -16,6 +17,9 @@ export const createHttpSettingsGateway = (http: HttpClient): SettingsGateway => 
   },
   async listAccounts(machine = null) {
     return (await http.on(machine).get(apiPaths.accounts(), ListAccountsResponse)).accounts;
+  },
+  async getTranscriptRetention(machine = null) {
+    return http.on(machine).get(apiPaths.transcriptRetention(), TranscriptRetentionResponse);
   },
   async listModels(machine = null) {
     return (await http.on(machine).get(apiPaths.models(), ListModelsResponse)).models;

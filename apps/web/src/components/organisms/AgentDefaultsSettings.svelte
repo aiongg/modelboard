@@ -6,6 +6,8 @@
     Settings,
     UpdateSettingsPatch,
   } from '@modelboard/shared';
+  import type { RetentionWarning } from '../../lib/core/retention.ts';
+  import RetentionWarnings from '../molecules/RetentionWarnings.svelte';
   import SelectField from '../molecules/SelectField.svelte';
   import type { SelectOption } from '../types.ts';
 
@@ -13,10 +15,12 @@
     settings: Settings;
     accounts: readonly Account[];
     models: readonly ModelOption[];
+    /** Config directories where Claude Code deletes chat history early. */
+    retentionWarnings?: readonly RetentionWarning[];
     onChange: (patch: UpdateSettingsPatch) => void;
   }
 
-  let { settings, accounts, models, onChange }: Props = $props();
+  let { settings, accounts, models, retentionWarnings = [], onChange }: Props = $props();
 
   /** Option value for "no default account". */
   const ACTIVE_ACCOUNT = '';
@@ -78,6 +82,7 @@
       if (effort) onChange({ defaultEffort: effort });
     }}
   />
+  <RetentionWarnings warnings={retentionWarnings} />
 </div>
 
 <style>

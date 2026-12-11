@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { UUID } from 'node:crypto';
 import { createSdkMcpServer, query, tool } from '@anthropic-ai/claude-agent-sdk';
 import type {
   CanUseTool,
@@ -15,11 +16,12 @@ import type { Logger } from 'pino';
 import type {
   AgentRuntime,
   HostTool,
-  Prompt,
   RuntimeSession,
   SessionHooks,
   SessionSpec,
+  UserPrompt,
 } from './agent-runtime.ts';
+import { promptContent } from './agent-runtime.ts';
 import { AsyncQueue } from './async-queue.ts';
 import { SdkNormalizer } from './normalize.ts';
 
@@ -128,24 +130,28 @@ const mcpServerFor = (tools: readonly HostTool[]) =>
   });
 
 /** The SDK user message for a prompt; images go as base64 content blocks. */
-export const userMessage = (prompt: Prompt): SDKUserMessage => ({
-  type: 'user',
-  message: {
-    role: 'user',
-    content:
-      typeof prompt === 'string'
-        ? prompt
-        : prompt.map((block) =>
-            block.type === 'text'
-              ? { type: 'text', text: block.text }
-              : {
-                  type: 'image',
-                  source: { type: 'base64', media_type: block.mediaType, data: block.data },
-                },
-          ),
-  },
-  parent_tool_use_id: null,
-});
+export const userMessage = (prompt: UserPrompt): SDKUserMessage => {
+  const content = promptContent(prompt);
+  return {
+    type: 'user',
+    message: {
+      role: 'user',
+      content:
+        typeof content === 'string'
+          ? content
+          : content.map((block) =>
+              block.type === 'text'
+                ? { type: 'text', text: block.text }
+                : {
+                    type: 'image',
+                    source: { type: 'base64', media_type: block.mediaType, data: block.data },
+                  },
+            ),
+    },
+    parent_tool_use_id: null,
+    uuid: prompt.uuid as UUID,
+  };
+};
 
 /** Runs agents with the Claude Agent SDK; the only part of the host that knows the SDK. */
 export class ClaudeAgentSdkRuntime implements AgentRuntime {
@@ -165,6 +171,8 @@ export class ClaudeAgentSdkRuntime implements AgentRuntime {
         input: toolInput,
         title: opts.title ?? null,
         reason: opts.decisionReason ?? null,
+        toolUseId: opts.toolUseID,
+        subagentId: opts.agentID ?? null,
         signal: opts.signal,
       });
     const options: Options = {
