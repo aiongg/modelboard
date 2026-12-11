@@ -2,8 +2,8 @@ import type { Attachment } from 'svelte/attachments';
 
 /**
  * Calls `onEscape` for Escape pressed inside the element, or anywhere with `global`. Skips
- * presses that belong to something else: a text input, an open popover or a dialog. When
- * `onEscape` returns true it handled the press, which no one else should act on.
+ * presses that belong to something else: a text input, an open popover or a dialog. A true
+ * answer from `onEscape` marks the press as taken.
  */
 export const escape =
   (onEscape: () => boolean, global: boolean): Attachment<HTMLElement> =>

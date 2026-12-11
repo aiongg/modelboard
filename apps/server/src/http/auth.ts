@@ -63,12 +63,14 @@ const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 /**
  * With SameSite=Strict cookies, requiring a JSON content type keeps other sites from posting
- * forms or simple requests to the api.
+ * forms or simple requests to the api. Uploads may PUT raw bytes: another site can't send a PUT
+ * without a CORS preflight, which the api never grants.
  */
 export const requireJsonForMutations: RequestHandler = (req, _res, next) => {
   // Read the header itself: req.is() answers null for bodyless requests such as DELETE.
   const type = (req.headers['content-type'] ?? '').split(';')[0]?.trim().toLowerCase();
-  if (MUTATING.has(req.method) && type !== 'application/json') {
+  const rawPut = req.method === 'PUT' && type === 'application/octet-stream';
+  if (MUTATING.has(req.method) && type !== 'application/json' && !rawPut) {
     next(new ApiHttpError('validation_failed', 'Content-Type must be application/json'));
     return;
   }

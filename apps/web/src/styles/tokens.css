@@ -101,6 +101,7 @@
   --icon-size: 20px;
   --icon-size-sm: 16px;
   --topbar-height: 44px;
+  --nav-width: 300px;
   --tab-height: 34px;
   /* Width of the angled cut on a tab's right edge */
   --tab-slant: 14px;

@@ -10,6 +10,7 @@ export type ShortcutId =
   | `tab${TabNumber}`
   | 'previousWindow'
   | 'nextWindow'
+  | 'zoomToWindow'
   | 'focusField'
   | 'escape';
 
@@ -52,6 +53,13 @@ export const SHORTCUTS: readonly ShortcutSpec[] = [
     repeats: true,
   },
   { id: 'nextWindow', label: 'Next window', binding: ']', whileTyping: false, repeats: true },
+  {
+    id: 'zoomToWindow',
+    label: 'Zoom to the active window',
+    binding: 'Shift+2',
+    whileTyping: false,
+    repeats: false,
+  },
   {
     id: 'focusField',
     label: "Type in the active window's text field",
@@ -144,12 +152,16 @@ const pressedKey = (press: KeyPress): string => {
 };
 
 const matches = (chord: Chord, press: KeyPress, key: string): boolean => {
-  if (chord.key.toLowerCase() !== key.toLowerCase()) return false;
+  const typed = chord.key.toLowerCase() === key.toLowerCase();
+  // Digits also match by key position: Shift+2 types a different character on each layout,
+  // and some layouts need Shift for the digits themselves.
+  const byPosition = /^[0-9]$/.test(chord.key) && press.code === `Digit${chord.key}`;
+  if (!typed && !byPosition) return false;
   if (chord.ctrl !== press.ctrlKey || chord.meta !== press.metaKey) return false;
   if (chord.alt !== press.altKey) return false;
+  if (chord.shift || !press.shiftKey) return chord.shift === press.shiftKey;
   // A typed symbol such as `/` or `[` needs Shift on some layouts; the character says enough.
-  const symbol = key.length === 1 && !LETTER.test(key) && key !== ' ';
-  return symbol || chord.shift === press.shiftKey;
+  return typed && key.length === 1 && !LETTER.test(key) && key !== ' ';
 };
 
 /** The shortcut `press` triggers with these bindings, or null. */

@@ -50,6 +50,15 @@ describe('matchShortcut', () => {
     expect(matchShortcut(press('a', { repeat: true }), pc, defaults)).toBeNull();
   });
 
+  it('zooms with Shift+2 by key position, whatever character the layout types', () => {
+    const shift2 = (key: string) => press(key, { code: 'Digit2', shiftKey: true });
+    expect(matchShortcut(shift2('@'), pc, defaults)).toBe('zoomToWindow');
+    expect(matchShortcut(shift2('"'), pc, defaults)).toBe('zoomToWindow');
+    expect(matchShortcut(press('2', { code: 'Digit2' }), pc, defaults)).toBe('tab2');
+    // AZERTY types `é` on that key and needs Shift for the digit.
+    expect(matchShortcut(press('é', { code: 'Digit2' }), pc, defaults)).toBe('tab2');
+  });
+
   it('falls back to the physical key on layouts without Latin letters', () => {
     expect(matchShortcut(press('л', { code: 'KeyK', ctrlKey: true }), pc, defaults)).toBe(
       'omniSearch',

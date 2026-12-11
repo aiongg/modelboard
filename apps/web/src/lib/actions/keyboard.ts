@@ -4,6 +4,13 @@ export const isEditableTarget = (target: EventTarget | null): boolean =>
   (target.isContentEditable ||
     target.closest('input, textarea, select, [contenteditable]') !== null);
 
+export const hasCommandModifier = (event: KeyboardEvent): boolean =>
+  event.ctrlKey || event.metaKey || event.altKey;
+
+/** A dialog, popover or menu is open, so board keys are not meant for the board. */
+export const isOverlayOpen = (): boolean =>
+  document.querySelector('dialog[open], [role="dialog"], [role="menu"]') !== null;
+
 /** True when Enter on `target` activates it: a button, link or similar control. */
 export const isActivatable = (target: EventTarget | null): boolean =>
   target instanceof Element &&
@@ -13,10 +20,6 @@ export const isActivatable = (target: EventTarget | null): boolean =>
 
 export const isMacPlatform = (): boolean =>
   /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
-
-/** A modal dialog or a popover is open: global shortcuts wait until it closes. */
-export const dialogOpen = (): boolean =>
-  document.querySelector('dialog[open], [role="dialog"]') !== null;
 
 /**
  * Focuses the text field of the item shown full screen, else of the active board window. The

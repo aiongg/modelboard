@@ -115,9 +115,8 @@
   {@attach whenVisible(actions.onLoad)}
   tabindex="-1"
   {@attach escape(() => {
-    if (!busy) return false;
-    actions.onStop();
-    return true;
+    if (busy) actions.onStop();
+    return busy;
   }, variant === 'fullscreen')}
 >
   <ChatHeader
@@ -184,6 +183,8 @@
       onStop={actions.onStop}
       onDetach={actions.onDetach}
       onOpenItem={actions.onOpenItem}
+      onAttachFiles={actions.onAttachFiles}
+      onRetryUpload={actions.onRetryUpload}
       commands={chat.commands}
       onNeedCommands={actions.onNeedCommands}
     />

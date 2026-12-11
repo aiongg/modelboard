@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { NoteItem } from '@modelboard/shared';
+  import type { NoteColor, NoteItem } from '@modelboard/shared';
   import NotePreview from '../components/organisms/NotePreview.svelte';
   import StickyNote from '../components/organisms/StickyNote.svelte';
   import type { ItemViewProps } from './types.ts';
@@ -34,6 +34,9 @@
     }}
     onTextCommit={() => {
       ctx.onNoteCommit(item.id);
+    }}
+    onColorChange={(color: NoteColor) => {
+      ctx.onNoteColor(item.id, color);
     }}
     onDelete={() => {
       ctx.onDelete(item.id);

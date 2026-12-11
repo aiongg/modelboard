@@ -71,6 +71,7 @@
   // Menu pattern: arrows and Home/End move between items; Escape closes and returns to the toggle.
   function onMenuKeydown(event: KeyboardEvent) {
     if (event.key === 'Escape') {
+      event.preventDefault();
       closeMenu(true);
       return;
     }

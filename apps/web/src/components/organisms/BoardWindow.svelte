@@ -1,14 +1,17 @@
 <script lang="ts">
   import MoveDiagonal from '@lucide/svelte/icons/move-diagonal-2';
-  import { GRID_SIZE, type Point, type Rect, type Size } from '@modelboard/shared';
+  import { GRID_SIZE, type Point, type Rect, type Size, type SnapGuide } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
+  import { doubleClick } from '../../lib/actions/doubleClick.ts';
   import { drag } from '../../lib/actions/drag.ts';
   import {
+    landMove,
+    landResize,
     RESIZE_EDGES,
     resizeRect,
     snapMovedRect,
-    snapResizedRect,
+    type Landing,
     type ResizeEdge,
   } from '../../lib/core/windowGeometry.ts';
   import Button from '../atoms/Button.svelte';
@@ -25,12 +28,16 @@
     zoom: number;
     /** Accessible name of the window. */
     label: string;
-    /** Live geometry while moving or resizing; snapped to the grid on release. */
+    /** Live geometry while moving or resizing; snapped to the grid and neighbours on release. */
     onRect: (rect: Rect) => void;
+    /** The other windows' rects, read as a move or resize begins, to snap to. */
+    neighbours: () => readonly Rect[];
     /** The window last clicked or focused: it takes the wheel for its scrollable content. */
     active: boolean;
     /** A press anywhere on the window: raise it. */
     onFront: () => void;
+    /** Large screens: a double-click on the header asks to zoom to the window. */
+    onZoomTo: () => void;
     /** A press or focus anywhere on the window: make it the active one. */
     onActivate: () => void;
     /**
@@ -71,7 +78,9 @@
     onDeselect,
     removal,
     onRect,
+    neighbours,
     onFront,
+    onZoomTo,
     onActivate,
     onCommit,
     onMovePointer,
@@ -101,7 +110,22 @@
     onRect(next);
   }
 
+  /** What the window snaps to on release, shown while it moves or resizes. */
+  let guides = $state<readonly SnapGuide[]>([]);
+  let others: readonly Rect[] = [];
+  /** Alt held: the window snaps to the grid only. */
+  let free = false;
+
+  function startGesture() {
+    start = current = rect;
+    others = neighbours();
+    free = false;
+  }
+
+  const landing = (): Landing => ({ neighbours: free ? [] : others, zoom });
+
   function finish(moved: boolean, snap: (r: Rect) => Rect) {
+    guides = [];
     if (moved) update(snap(current));
     interaction = 'idle';
     onCommit();
@@ -112,34 +136,50 @@
   let grab: Point = { x: 0, y: 0 };
 
   function beginMove(pointer: Point) {
-    start = current = rect;
+    startGesture();
     const box = windowEl?.getBoundingClientRect();
     grab = box ? { x: (pointer.x - box.left) / zoom, y: (pointer.y - box.top) / zoom } : grab;
   }
 
-  function moveBy(delta: Point) {
+  function moveBy(delta: Point, _pointer: Point, event: PointerEvent) {
     interaction = 'moving';
+    free = event.altKey;
     update({ ...start, x: start.x + delta.x, y: start.y + delta.y });
+    guides = landMove(current, minSize, landing()).guides;
     onMovePointer({ x: start.x + grab.x + delta.x, y: start.y + grab.y + delta.y });
   }
 
   function endMove(moved: boolean, _held: boolean, cancelled: boolean) {
     const dropped = onMoveEnd(moved && !cancelled);
     if (dropped) {
+      guides = [];
       update(start);
       interaction = 'idle';
       onCommit();
     } else {
-      finish(moved, (r) => snapMovedRect(r, minSize));
+      finish(moved, (r) => landMove(r, minSize, landing()).rect);
     }
   }
 
-  const dragHandle = drag({
+  const headerDrag = drag({
     getZoom: () => zoom,
     onStart: beginMove,
     onMove: moveBy,
     onEnd: endMove,
   });
+  const headerZoom = doubleClick(() => {
+    if (!touch) onZoomTo();
+  });
+
+  /** What the content attaches to its header. */
+  const dragHandle: Attachment<HTMLElement> = (node) => {
+    const detachDrag = headerDrag(node);
+    const detachZoom = headerZoom(node);
+    return () => {
+      detachDrag?.();
+      detachZoom?.();
+    };
+  };
 
   /** Small screens: the whole window is the drag handle, once selected. */
   const wholeWindow = drag({
@@ -163,14 +203,16 @@
       drag({
         getZoom: () => zoom,
         onStart: () => {
-          start = current = rect;
+          startGesture();
         },
-        onMove: (delta) => {
+        onMove: (delta, _pointer, event) => {
           interaction = 'resizing';
+          free = event.altKey;
           update(resizeRect(start, edge, delta, minSize));
+          guides = landResize(current, edge, minSize, landing()).guides;
         },
         onEnd: (moved) => {
-          finish(moved, (r) => snapResizedRect(r, edge, minSize));
+          finish(moved, (r) => landResize(r, edge, minSize, landing()).rect);
         },
       }),
     ]),
@@ -265,6 +307,19 @@
     </div>
   {/if}
 </div>
+
+{#if guides.length > 0}
+  <div class="guides" aria-hidden="true" style:z-index={z + 1} style:--zoom={zoom}>
+    {#each guides as guide, i (i)}
+      <div
+        class="guide"
+        style:translate="{Math.min(guide.x1, guide.x2)}px {Math.min(guide.y1, guide.y2)}px"
+        style:width="{Math.abs(guide.x2 - guide.x1)}px"
+        style:height="{Math.abs(guide.y2 - guide.y1)}px"
+      ></div>
+    {/each}
+  </div>
+{/if}
 
 <!-- Beside the window, so presses in the dialog neither move it nor reach the board. -->
 {#if confirming}
@@ -384,6 +439,24 @@
     justify-content: flex-end;
     gap: var(--space-2);
     padding: var(--space-4);
+  }
+
+  /* Above the window being dragged, which is in front of every other. One screen pixel wide. */
+  .guides {
+    position: absolute;
+    left: 0;
+    top: 0;
+    pointer-events: none;
+  }
+
+  .guide {
+    position: absolute;
+    left: 0;
+    top: 0;
+    min-width: calc(1px / var(--zoom, 1));
+    min-height: calc(1px / var(--zoom, 1));
+    margin: calc(-0.5px / var(--zoom, 1));
+    background: var(--color-accent);
   }
 
   .window[data-interaction='resizing'] {

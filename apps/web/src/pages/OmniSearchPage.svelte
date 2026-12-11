@@ -49,6 +49,7 @@
     { action: 'newAgent', title: 'New agent', board: true },
     { action: 'newNote', title: 'New note', board: true },
     { action: 'newFile', title: 'New file window', board: true },
+    { action: 'zoomToWindow', title: 'Zoom to the active window', board: true },
     { action: 'tidy', title: 'Tidy windows', board: true },
     { action: 'reflow', title: 'Arrange windows by agent', board: true },
     { action: 'openFolder', title: 'Open folder', board: false },
@@ -161,7 +162,8 @@
           recentAt: agent ? recentAt(chatActivityAt(agent)) : null,
         });
       }
-      for (const agent of board.closedAgents) {
+      for (const { agent, closed } of board.chats) {
+        if (!closed) continue;
         list.push({
           key: `chat:${agent.id}`,
           target: { kind: 'chat', agentId: agent.id },
@@ -224,6 +226,9 @@
         return;
       case 'newFile':
         commands?.newFile();
+        return;
+      case 'zoomToWindow':
+        commands?.zoomToWindow();
         return;
       case 'tidy':
         commands?.tidy();

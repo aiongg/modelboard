@@ -6,6 +6,7 @@ import type {
   AgentConfigFields,
   AgentEntry,
   AgentId,
+  AgentStatus,
   FileContent,
   FileEntry,
   FileStat,
@@ -56,11 +57,13 @@ export interface WorkspaceView {
   /** `~/…` path. */
   readonly path: string;
   readonly open: boolean;
+  /** The workspace shown now. */
+  readonly current: boolean;
   /** Link to the workspace's route, for middle-click and copy link. */
   readonly href: string;
 }
 
-/** A closed chat as the history list shows it. */
+/** A chat as the navigation lists it. */
 export interface ChatView {
   readonly id: string;
   readonly title: string;
@@ -68,6 +71,12 @@ export interface ChatView {
   readonly elapsed: string;
   /** Message text that matched the search, when it matched there. */
   readonly snippet: string | null;
+  readonly activity: AgentActivity;
+  readonly status: AgentStatus;
+  /** Start of the running turn, for its time so far. */
+  readonly turnStartedAt: string | null;
+  /** The chat has no window on the board. */
+  readonly closed: boolean;
 }
 
 /** The close button of a window selected on a small screen. */
@@ -92,9 +101,19 @@ export interface WindowControls {
   readonly active: boolean;
 }
 
+/** A file on its way to the server, for its chip. */
+export interface ChipUpload {
+  /** Share sent, from 0 to 1. */
+  readonly progress: number;
+  /** Why it failed; null while it uploads. */
+  readonly error: string | null;
+}
+
 /** A board item as a chip shows it, with its kind's icon. */
 export interface ItemChipView extends ItemChip {
   readonly icon: IconComponent;
+  /** Present until the file the item shows has been uploaded. */
+  readonly upload?: ChipUpload | undefined;
 }
 
 /** Everything a chat shows about one agent; built by the page from the stores. */
@@ -145,6 +164,9 @@ export interface AgentChatActions {
    */
   readonly onPickUp: () => void;
   readonly onDetach: (itemId: ItemId) => void;
+  /** Uploads the files, each shown in a new file window, and attaches them to the draft. */
+  readonly onAttachFiles: (files: readonly File[]) => void;
+  readonly onRetryUpload: (itemId: ItemId) => void;
   /** Focuses the item's window on the board. */
   readonly onOpenItem: (itemId: ItemId) => void;
   /** The file a link in the transcript names, resolved against the workspace; null when the text is not a file here. */

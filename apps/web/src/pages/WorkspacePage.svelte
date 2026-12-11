@@ -41,6 +41,7 @@
     getAgentsStore,
     getBoardStores,
     getCommandsStore,
+    getUploadsStore,
     getDevicePrefsStore,
     getFileGateway,
     getLayoutStore,
@@ -52,6 +53,7 @@
   } from '../lib/state/context.ts';
   import { agentChatActions, agentChatData } from './agentChat.ts';
   import type { BoardCommands } from './boardCommands.ts';
+  import { agentUploadActions } from './fileUploads.ts';
   import { boardItemActions } from './boardActions.ts';
   import { chatFileLinks } from './fileLinks.ts';
   import { fileSource, workspaceFolderName } from './fileSource.ts';
@@ -73,6 +75,7 @@
   let { workspaceId, focusRoute, bindings, mac, onCommands, onSearchFiles }: Props = $props();
 
   const boards = getBoardStores();
+  const uploads = getUploadsStore();
   const agents = getAgentsStore();
   const settings = getSettingsStore();
   const commands = getCommandsStore();
@@ -209,7 +212,7 @@
     get compact() {
       return layout.compact;
     },
-    agentChat: (id) => agentChatData(agents, settings, board, commands, id, workspaceId),
+    agentChat: (id) => agentChatData(agents, settings, board, commands, id, workspaceId, uploads),
     agentActions: (id) =>
       agentChatActions(
         agents,
@@ -220,6 +223,7 @@
         (itemId) => {
           focusWindow(board.items.get(itemId));
         },
+        agentUploadActions(board, agents, uploads, workspaceId, id),
         chatFileLinks(board, workspaces, workspaceId, id, () => camera.worldCentre, showItem),
       ),
     onOpenItem: openItem,
@@ -233,6 +237,9 @@
     onNoteText: (id, text) => {
       board.editNoteText(id, text);
     },
+    onNoteColor: (id, color) => {
+      board.setNoteColor(id, color);
+    },
     onNoteCommit: (id) => {
       board.commitText(id);
     },
@@ -244,6 +251,9 @@
     },
     onFileNavigate: (id, path) => {
       board.navigateFile(id, path);
+    },
+    onFileSelect: (id, selection) => {
+      board.setFileSelection(id, selection);
     },
     onDelete: (id) => {
       board.deleteItem(id);
@@ -400,6 +410,13 @@
     stepWindow: (step) => {
       focusWindow(stepWindow(board.items.values(), activeId, step) ?? undefined);
     },
+    zoomToWindow: () => {
+      const item = activeId === null ? undefined : board.items.get(activeId);
+      if (layout.compact || !item) return false;
+      camera.zoomToRect(item);
+      return true;
+    },
+    returnFromZoom: () => !layout.compact && camera.returnFromZoom(),
   };
 
   $effect(() => {
@@ -409,6 +426,7 @@
     };
   });
 
+  /** Escape while a window is dragged cancels the drag, before anything else sees the key. */
   function onWindowKeydown(event: KeyboardEvent) {
     if (event.key !== 'Escape' || movingId === null) return;
     event.preventDefault();
@@ -435,7 +453,7 @@
   });
 </script>
 
-<svelte:window onkeydown={onWindowKeydown} />
+<svelte:window onkeydowncapture={onWindowKeydown} />
 <svelte:document onvisibilitychange={onVisibilityChange} />
 
 <BoardLayout>
@@ -480,11 +498,15 @@
           onRect={(rect: Rect) => {
             board.setRect(item.id, rect);
           }}
+          neighbours={() => [...board.items.values()].filter((other) => other.id !== item.id)}
           onFront={() => {
             board.bringToFront(item.id);
           }}
           onActivate={() => {
             activeId = item.id;
+          }}
+          onZoomTo={() => {
+            camera.zoomToRect(item);
           }}
           onCommit={() => {
             board.commit(item.id);

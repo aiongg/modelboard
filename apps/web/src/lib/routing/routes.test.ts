@@ -13,6 +13,8 @@ describe('routes', () => {
       { kind: 'workspace', workspaceId },
       { kind: 'agent', workspaceId, agentId },
       { kind: 'note', workspaceId, itemId },
+      { kind: 'settings', workspaceId },
+      { kind: 'settings', workspaceId: null },
     ];
     for (const route of routes) expect(parseRoute(routePath(route))).toEqual(route);
     expect(parseRoute(`/w/${workspaceId}/`)).toEqual({ kind: 'workspace', workspaceId });
