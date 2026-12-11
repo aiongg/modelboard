@@ -181,6 +181,8 @@
       onStop={actions.onStop}
       onDetach={actions.onDetach}
       onOpenItem={actions.onOpenItem}
+      commands={chat.commands}
+      onNeedCommands={actions.onNeedCommands}
     />
     <div class="meta">
       <ModelEffortPicker

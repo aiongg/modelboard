@@ -39,6 +39,7 @@
   import {
     getAgentsStore,
     getBoardStores,
+    getCommandsStore,
     getDevicePrefsStore,
     getFileGateway,
     getLayoutStore,
@@ -65,6 +66,7 @@
   const boards = getBoardStores();
   const agents = getAgentsStore();
   const settings = getSettingsStore();
+  const commands = getCommandsStore();
   const github = getGithubStore();
   const ITEM_LABELS: Record<ItemKind, string> = {
     agent: 'Agent window',
@@ -198,12 +200,14 @@
     get compact() {
       return layout.compact;
     },
-    agentChat: (id) => agentChatData(agents, settings, board, id, workspaceId),
+    agentChat: (id) => agentChatData(agents, settings, board, commands, id, workspaceId),
     agentActions: (id) =>
       agentChatActions(
         agents,
         board,
+        commands,
         id,
+        workspaceId,
         (itemId) => {
           focusWindow(board.items.get(itemId));
         },

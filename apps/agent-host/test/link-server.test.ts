@@ -55,6 +55,8 @@ beforeEach(async () => {
   link = createLinkServer({
     commands,
     models: () => Promise.resolve([...FALLBACK_MODELS]),
+    slashCommands: (cwd, account) =>
+      Promise.resolve([{ name: cwd, description: account ?? '', argumentHint: '', aliases: [] }]),
     bus,
     logger: pino({ level: 'silent' }),
     heartbeatMs: 50,
@@ -69,12 +71,24 @@ afterEach(async () => {
 });
 
 describe('link server', () => {
+  it('lists the commands of a folder and account', async () => {
+    const cwd = '/work/a b&c';
+    expect(await call('GET', internalPaths.commands(cwd, 'work'))).toMatchObject({
+      status: 200,
+      body: { commands: [{ name: cwd, description: 'work' }] },
+    });
+    expect(await call('GET', internalPaths.commands(cwd, null))).toMatchObject({
+      body: { commands: [{ description: '' }] },
+    });
+  });
+
   it('listens on an owner-only socket and refuses a second host', async () => {
     expect(statSync(socketPath).mode & 0o777).toBe(0o600);
     expect(statSync(join(dir, 'run')).mode & 0o777).toBe(0o700);
     const other = createLinkServer({
       commands,
       models: () => Promise.resolve([]),
+      slashCommands: () => Promise.resolve([]),
       bus,
       logger: pino({ level: 'silent' }),
     });

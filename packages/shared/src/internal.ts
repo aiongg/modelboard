@@ -19,6 +19,10 @@ export const internalPaths = {
   /** The agent's window was closed. */
   agentStop: (id: AgentId) => `/internal/agents/${id}/stop`,
   models: () => '/internal/models',
+  /** `account` null: the default Claude config directory. */
+  commands: (cwd: string, account: string | null) =>
+    `/internal/commands?cwd=${encodeURIComponent(cwd)}` +
+    (account === null ? '' : `&account=${encodeURIComponent(account)}`),
   events: () => '/internal/events',
   health: () => '/internal/health',
 } as const;

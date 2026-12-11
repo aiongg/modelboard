@@ -13,6 +13,7 @@ import type {
   MessageId,
   ModelOption,
   PermissionRequestId,
+  SlashCommand,
 } from '@modelboard/shared';
 import type { Component } from 'svelte';
 import type { Attachment } from 'svelte/attachments';
@@ -120,6 +121,8 @@ export interface AgentChatData {
   readonly agentTitle: (id: AgentId) => string | null;
   /** When an idle chat counts as cold and offers to pick up in a new chat. */
   readonly coldLimits: ColdLimits;
+  /** Slash commands and skills the composer completes; empty until fetched. */
+  readonly commands: readonly SlashCommand[];
 }
 
 /** What a chat can ask for; the page turns each into a store action. */
@@ -128,6 +131,8 @@ export interface AgentChatActions {
   readonly onLoad: () => void;
   readonly onConfigure: (patch: Partial<AgentConfigFields>) => void;
   readonly onDraft: (text: string) => void;
+  /** A slash command is being typed: fetch the list. */
+  readonly onNeedCommands: () => void;
   /** Sends the text with the draft's attachments. */
   readonly onSend: (text: string) => void;
   /**
