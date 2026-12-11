@@ -4,6 +4,7 @@ import {
   type Account,
   type ModelOption,
   type Settings,
+  type TranscriptRetention,
   type UpdateSettingsPatch,
 } from '@modelboard/shared';
 import { definedFields } from '../core/objects.ts';
@@ -15,6 +16,7 @@ export class SettingsStore {
   settings = $state<Settings>(DEFAULT_SETTINGS);
   accounts = $state<readonly Account[]>([]);
   models = $state<readonly ModelOption[]>(FALLBACK_MODELS);
+  retention = $state<readonly TranscriptRetention[]>([]);
   loaded = $state(false);
   /** Last failed load or save, shown next to the settings. */
   error = $state<string | null>(null);
@@ -26,6 +28,7 @@ export class SettingsStore {
   }
 
   async load(): Promise<void> {
+    void this.#loadRetention();
     try {
       const [settings, accounts, models] = await Promise.all([
         this.#gateway.getSettings(),
@@ -39,6 +42,15 @@ export class SettingsStore {
       this.error = null;
     } catch (error) {
       this.error = errorMessage(error);
+    }
+  }
+
+  /** The warning is optional: when the host cannot answer, none is shown. */
+  async #loadRetention(): Promise<void> {
+    try {
+      this.retention = await this.#gateway.getTranscriptRetention();
+    } catch {
+      // Keeps the last answer.
     }
   }
 

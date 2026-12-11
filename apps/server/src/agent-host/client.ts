@@ -8,6 +8,7 @@ import type {
   ModelOption,
   PermissionRequestId,
   SlashCommand,
+  TranscriptRetention,
 } from '@modelboard/shared';
 
 /** The agent host is down or unreachable; the api answers 503 host_unavailable. */
@@ -37,6 +38,8 @@ export interface AgentHostClient extends TranscriptReader {
   stop(agentId: AgentId): Promise<void>;
   /** The agent's transcript entries with seq above `after`, one page. */
   listEntries(agentId: AgentId, after: number): Promise<AgentEntry[]>;
+  /** Claude's session-file retention per account; fails when the host cannot be asked. */
+  transcriptRetention(): Promise<TranscriptRetention[]>;
   listModels(): Promise<ModelOption[]>;
   /** Empty when the host cannot be asked. */
   listCommands(cwd: string, account: string | null): Promise<SlashCommand[]>;

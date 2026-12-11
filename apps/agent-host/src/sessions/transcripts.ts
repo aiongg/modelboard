@@ -38,14 +38,23 @@ export const accountConfigDirs = async (
   accounts: AccountDirectory,
   defaultDir: string,
   logger: Pick<Logger, 'warn'>,
-): Promise<string[]> => {
+): Promise<string[]> => (await namedConfigDirs(accounts, defaultDir, logger)).map((d) => d.dir);
+
+/** Like accountConfigDirs, with the account each directory belongs to (null: the default one). */
+export const namedConfigDirs = async (
+  accounts: AccountDirectory,
+  defaultDir: string,
+  logger: Pick<Logger, 'warn'>,
+): Promise<{ account: string | null; dir: string }[]> => {
   try {
     const list = await accounts.list();
-    const dirs = await Promise.all(list.map((a) => accounts.configDir(a.name)));
-    return [defaultDir, ...dirs];
+    const dirs = await Promise.all(
+      list.map(async (a) => ({ account: a.name, dir: await accounts.configDir(a.name) })),
+    );
+    return [{ account: null, dir: defaultDir }, ...dirs];
   } catch (err) {
     logger.warn({ err }, 'listing accounts failed');
-    return [defaultDir];
+    return [{ account: null, dir: defaultDir }];
   }
 };
 

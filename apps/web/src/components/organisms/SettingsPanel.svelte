@@ -7,6 +7,7 @@
     UpdateSettingsPatch,
   } from '@modelboard/shared';
   import { DEFAULT_HANDOFF_INSTRUCTION, HANDOFF_INSTRUCTION_MAX } from '@modelboard/shared';
+  import type { RetentionWarning } from '../../lib/core/retention.ts';
   import { formatTokens } from '../../lib/core/usage.ts';
   import SelectField from '../molecules/SelectField.svelte';
   import type { SelectOption } from '../types.ts';
@@ -17,10 +18,12 @@
     models: readonly ModelOption[];
     /** Last load or save failure. */
     error: string | null;
+    /** Config directories where Claude Code deletes chat history early. */
+    retentionWarnings?: readonly RetentionWarning[];
     onChange: (patch: UpdateSettingsPatch) => void;
   }
 
-  let { settings, accounts, models, error, onChange }: Props = $props();
+  let { settings, accounts, models, error, retentionWarnings = [], onChange }: Props = $props();
 
   /** Option value for "no default account". */
   const ACTIVE_ACCOUNT = '';
@@ -207,6 +210,23 @@
       reply is the handoff.
     </p>
   </div>
+  {#if retentionWarnings.length > 0}
+    <h3 class="subtitle">Chat history</h3>
+    {#each retentionWarnings as warning (warning.account)}
+      <p class="warning" role="status">
+        {warning.label}:
+        {#if warning.persisted}
+          Claude Code deletes chats older than {String(warning.days)}
+          {warning.days === 1 ? 'day' : 'days'}.
+        {:else}
+          Claude Code does not keep chats.
+        {/if}
+        Set <code>cleanupPeriodDays</code> in {warning.account === null
+          ? 'the default'
+          : 'that account’s'} settings.json to keep them longer.
+      </p>
+    {/each}
+  {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 </section>
 
@@ -266,6 +286,14 @@
   .hint {
     margin: 0;
     color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+  }
+
+  .warning {
+    margin: 0;
+    padding: var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--color-warning-soft);
     font-size: var(--text-xs);
   }
 

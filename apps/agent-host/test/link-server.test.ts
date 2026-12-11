@@ -62,6 +62,7 @@ beforeEach(async () => {
   link = createLinkServer({
     commands,
     models: () => Promise.resolve([...FALLBACK_MODELS]),
+    transcriptRetention: () => Promise.resolve([]),
     entries,
     transcripts,
     slashCommands: (cwd, account) =>
@@ -97,6 +98,7 @@ describe('link server', () => {
     const other = createLinkServer({
       commands,
       models: () => Promise.resolve([]),
+      transcriptRetention: () => Promise.resolve([]),
       entries,
       transcripts,
       slashCommands: () => Promise.resolve([]),
