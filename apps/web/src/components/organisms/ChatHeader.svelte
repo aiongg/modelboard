@@ -1,20 +1,17 @@
 <script lang="ts">
   import BellRing from '@lucide/svelte/icons/bell-ring';
-  import type { Account, Agent, AgentConfigFields, ModelOption } from '@modelboard/shared';
+  import type { Account, Agent, AgentConfigFields } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import Icon from '../atoms/Icon.svelte';
   import AccountPicker from '../molecules/AccountPicker.svelte';
   import AgentStatusDot from '../molecules/AgentStatusDot.svelte';
   import EditableTitle from '../molecules/EditableTitle.svelte';
-  import ModelEffortPicker from '../molecules/ModelEffortPicker.svelte';
-  import UsageBadge from '../molecules/UsageBadge.svelte';
 
   interface Props {
     agent: Agent;
-    models: readonly ModelOption[];
     accounts: readonly Account[];
-    /** The chat has turns, so a model or account change rereads all of it. */
+    /** The chat has turns, so an account change rereads all of it. */
     warnReread: boolean;
     /** A permission request is waiting for the user. */
     attention: boolean;
@@ -31,7 +28,6 @@
 
   let {
     agent,
-    models,
     accounts,
     warnReread,
     attention,
@@ -42,15 +38,10 @@
     onConfigure,
   }: Props = $props();
 
-  /** Header widths (unscaled px) below which the chips get shorter. */
+  /** Header width (unscaled px) below which the header's chips are icons only. */
   const NARROW = 560;
-  const TIGHT = 440;
-  /** Below this even the chips shrink; above it only the title gives way. */
-  const SQUEEZED = 380;
 
   let width = $state(NARROW);
-
-  const modelName = $derived(models.find((m) => m.id === agent.model)?.displayName ?? agent.model);
 </script>
 
 <header class="header {variant}" class:attention bind:clientWidth={width} {@attach attach}>
@@ -74,40 +65,19 @@
       {#if width >= NARROW}<span>Needs approval</span>{/if}
     </span>
   {/if}
-  <span class="chips" class:squeezed={width < SQUEEZED}>
-    {#if variant === 'preview'}
-      <span class="model">{modelName} · {agent.effort}</span>
-    {:else}
-      <ModelEffortPicker
-        model={agent.model}
-        effort={agent.effort}
-        {models}
+  {#if variant !== 'preview'}
+    <span class="account">
+      <AccountPicker
+        account={agent.account}
+        {accounts}
         {warnReread}
         compact={width < NARROW}
-        onChange={(patch: Partial<AgentConfigFields>) => {
-          onConfigure?.(patch);
+        onChange={(account: string | null) => {
+          onConfigure?.({ account });
         }}
       />
-      {#if width >= TIGHT}
-        <AccountPicker
-          account={agent.account}
-          {accounts}
-          {warnReread}
-          compact={width < NARROW}
-          onChange={(account: string | null) => {
-            onConfigure?.({ account });
-          }}
-        />
-      {/if}
-    {/if}
-    <UsageBadge
-      lastActivityAt={agent.lastActivityAt}
-      usage={agent.usage}
-      context={agent.context}
-      interactive={variant !== 'preview'}
-      short={width < NARROW}
-    />
-  </span>
+    </span>
+  {/if}
   {@render trailing?.()}
 </header>
 
@@ -148,10 +118,10 @@
     }
   }
 
-  /* The title gives way first, then the chips. */
+  /* Only the title gives way. */
   .title {
     display: inline-flex;
-    flex: 0 100 auto;
+    flex: 0 1 auto;
     min-width: 48px;
     overflow: hidden;
   }
@@ -177,26 +147,10 @@
     white-space: nowrap;
   }
 
-  .chips {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--space-1);
-    flex: 1 0 auto;
-    min-width: 0;
+  .account {
+    display: inline-flex;
+    flex: none;
     margin-left: auto;
-  }
-
-  .chips.squeezed {
-    flex-shrink: 1;
-  }
-
-  .model {
-    overflow: hidden;
-    color: var(--color-ink-muted);
-    font-size: var(--text-xs);
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   @media (prefers-reduced-motion: reduce) {

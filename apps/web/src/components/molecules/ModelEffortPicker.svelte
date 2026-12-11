@@ -15,12 +15,10 @@
     models: readonly ModelOption[];
     /** The chat has turns, so a change rereads all of it. */
     warnReread: boolean;
-    /** Leaves out the chevron, for narrow headers. */
-    compact?: boolean;
     onChange: (patch: { model?: string; effort?: Effort }) => void;
   }
 
-  let { model, effort, models, warnReread, compact = false, onChange }: Props = $props();
+  let { model, effort, models, warnReread, onChange }: Props = $props();
 
   /** Model ids listed in the menu itself, in this order; the rest are under Other. */
   const MAIN_MODELS = ['opus', 'fable', 'sonnet', 'haiku'];
@@ -172,18 +170,10 @@
       }}
     >
       <span class="text">{displayName} · {effort}</span>
-      {#if !compact}<Icon icon={ChevronDown} size={12} />{/if}
+      <Icon icon={ChevronDown} size={12} />
     </ChipButton>
   </span>
-  <Popover
-    {open}
-    {anchor}
-    align="end"
-    width="260px"
-    label="Model and effort"
-    flyouts
-    onClose={close}
-  >
+  <Popover {open} {anchor} above width="260px" label="Model and effort" flyouts onClose={close}>
     <div class="body">
       <ul class="list" aria-label="Model">
         {#each mainModels as option (option.id)}
@@ -214,6 +204,13 @@
     position: relative;
     display: inline-flex;
     min-width: 0;
+  }
+
+  /* The menu spans the row the chip is in. */
+  @media (max-width: 600px) {
+    .picker {
+      position: static;
+    }
   }
 
   .anchor {

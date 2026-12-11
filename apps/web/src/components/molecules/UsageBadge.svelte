@@ -19,11 +19,9 @@
     context: AgentContext | null;
     /** False on previews: the badge is shown but does not open the breakdown. */
     interactive?: boolean;
-    /** "10m · 250k" instead of "10 min ago · 250k", for narrow headers. */
-    short?: boolean;
   }
 
-  let { lastActivityAt, usage, context, interactive = true, short = false }: Props = $props();
+  let { lastActivityAt, usage, context, interactive = true }: Props = $props();
 
   const TICK_MS = 30_000;
 
@@ -44,7 +42,7 @@
   const text = $derived(
     lastActivityAt === null
       ? '—'
-      : `${formatElapsed(now - Date.parse(lastActivityAt), short)} · ${formatTokens(context?.usedTokens ?? 0)}`,
+      : `${formatElapsed(now - Date.parse(lastActivityAt))} · ${formatTokens(context?.usedTokens ?? 0)}`,
   );
   const tooltip = $derived(
     expired
@@ -74,6 +72,7 @@
     <Popover
       {open}
       {anchor}
+      above
       align="end"
       width="260px"
       label="Usage"
@@ -132,6 +131,12 @@
     position: relative;
     display: inline-flex;
     flex: none;
+  }
+
+  @media (max-width: 600px) {
+    .badge {
+      position: static;
+    }
   }
 
   .anchor {
