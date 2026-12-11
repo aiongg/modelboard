@@ -9,7 +9,7 @@ It is a single-user app that runs agents on your own machine, with your own Clau
 - Linux with systemd user services, or macOS (headless, see below)
 - Node 24+ and pnpm
 - The `claude` CLI, signed in
-- `trash` (trash-cli; built into macOS 14 and later), used by the deploy script
+- `trash` (trash-cli; built into macOS 14 and later): the deploy script moves old releases there, and deletes them without it
 
 ## Develop
 
@@ -39,14 +39,23 @@ One instance (the hub, the one you open in the browser) shows agents on other co
 
 A machine dials out to the hub's ordinary web address over a WebSocket and keeps that link open; it opens no port and needs no password of its own. A paired hub can do on the machine whatever the board can do, including running commands as the user Modelboard runs as there. Pair only computers you trust the hub with.
 
-1. On the hub, make a pairing code (`POST /api/pairing-codes` from a logged-in browser). It is valid for ten minutes and pairs one machine.
-2. On the machine, pair with it:
+To add a computer, make a pairing code on the hub (`POST /api/pairing-codes` from a logged-in browser; it is valid for ten minutes and pairs one machine), then run this on the new computer:
 
-   ```sh
-   pnpm --filter @modelboard/server run hub connect https://<hub address> <code> [name]
-   ```
+```sh
+curl -fsSL https://<hub address>/api/link/install.sh | sh -s -- <code>
+```
 
-   The running server picks up the pairing within a few seconds and connects. `hub status` shows the hub it is paired with; `hub disconnect` unpairs it. A machine that has a password can do the same from its API (`GET|PUT|DELETE /api/hub`).
+It needs Node 24+ and the `claude` CLI, and says what is missing. It finds them, and pnpm, through your interactive shell, so a `claude` shell function or a node that only `.zshrc` sets up works too. It downloads the source of the release the hub runs (the code opens the download without using it up), builds it into `~/.local/share/modelboard` as `scripts/deploy-local.sh` does, sets up the services (launchd on macOS, systemd user units on Linux) and pairs. The services get absolute paths to node and claude and the `PATH` of your interactive shell, recorded in `~/.local/share/modelboard/install.env`, so they do not depend on your shell's startup files. The machine's name is its host name; set `MODELBOARD_NAME` to choose another. Running the command again is safe, also over an install made with `deploy-local.sh`; it pairs again with the new code and the hub forgets the earlier pairing. On Linux, run `loginctl enable-linger` once if the services should run while you are logged out.
+
+An installed machine keeps to the hub's release: when they differ as its link comes up, it fetches the hub's source with its credential and runs `deploy-local.sh --update`, which switches to the new release and restarts the services only after the build succeeded. Running agents keep going, as with any deploy. A failed update leaves the old release running; the machine tries that release again after 10 minutes, then four times longer each time, up to a day (`update.json`; the log is `logs/update.log`). A hub that runs from a checkout (release `dev`) has nothing to install, and a machine running from a checkout never updates.
+
+An instance that is already installed pairs with a code like this; the running server picks it up within a few seconds:
+
+```sh
+pnpm --filter @modelboard/server run hub connect https://<hub address> <code> [name]
+```
+
+`hub status` shows the hub it is paired with; `hub disconnect` unpairs it. A machine that has a password can do the same from its API (`GET|PUT|DELETE /api/hub`).
 
 The hub address must be https, except for `http://localhost` or `http://127.0.0.1`. The hub keeps a hash of each machine's credential in `~/.config/modelboard/paired-machines.json`; the machine keeps the hub address and its credential in `~/.config/modelboard/hub-link.json`. Both files are mode 0600.
 
