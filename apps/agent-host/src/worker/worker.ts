@@ -9,6 +9,7 @@ import type {
   GithubSource,
   GitSource,
   Repositories,
+  TransactionRunner,
 } from '@modelboard/core';
 import {
   InternalMessageInput,
@@ -40,7 +41,7 @@ import {
 import type { AgentRuntime } from '../runtime/agent-runtime.ts';
 import { AgentRecords } from '../sessions/agent-records.ts';
 import { PermissionBroker } from '../sessions/permission-broker.ts';
-import { AgentSessionFiles } from '../sessions/session-files.ts';
+import { AgentSessionFiles, SessionFileIndexes } from '../sessions/session-files.ts';
 import { SessionManager } from '../sessions/session-manager.ts';
 import { TranscriptService } from '../sessions/transcript-service.ts';
 import { accountConfigDirs } from '../sessions/transcripts.ts';
@@ -48,6 +49,8 @@ import { forwardedHostTools, MODELBOARD_PROMPT_NOTE } from '../tools/index.ts';
 import { HostChannel } from './host-channel.ts';
 
 const QUIET_CHECK_MS = 1_000;
+/** A worker reads its own agent's files and the few it attaches; the host caches the rest. */
+const WORKER_MAX_CACHED_BYTES = 32 * 1024 * 1024;
 
 export interface WorkerDeps {
   agentId: AgentId;
@@ -55,6 +58,7 @@ export interface WorkerDeps {
   /** Real path of the release this worker runs from, reported in the hello. */
   release: string;
   repos: Repositories;
+  tx: TransactionRunner;
   fs: FileSystem;
   github: GithubSource;
   git: GitSource;
@@ -94,19 +98,19 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
     logger,
     ...(deps.slotAnswerMs !== undefined && { slotAnswerMs: deps.slotAnswerMs }),
   });
-  const files = new AgentSessionFiles(
-    deps.repos,
-    deps.clock,
-    () => accountConfigDirs(deps.accounts, deps.defaultConfigDir, logger),
-    logger,
-  );
-  const records = new AgentRecords(deps.repos, channel, deps.clock, files);
+  const configDirs = (): Promise<string[]> =>
+    accountConfigDirs(deps.accounts, deps.defaultConfigDir, logger);
+  const indexes = new SessionFileIndexes(logger, WORKER_MAX_CACHED_BYTES);
+  const files = new AgentSessionFiles(deps.repos, deps.clock, configDirs, logger, indexes);
+  const records = new AgentRecords(deps.repos, channel, deps.clock, files, logger);
   // Only this worker's own agent has a live tail; attached agent windows are read from files.
   const transcripts = new TranscriptService({
     repos: deps.repos,
-    configDirs: () => accountConfigDirs(deps.accounts, deps.defaultConfigDir, logger),
+    tx: deps.tx,
+    configDirs,
     liveTail: (id) => Promise.resolve(id === agentId ? records.liveEntries(id) : null),
     logger,
+    indexes,
   });
   const manager = new SessionManager({
     runtime: deps.runtime,
