@@ -5,15 +5,24 @@
   interface Props {
     /** The item, header included; it fills the visible screen. */
     children: Snippet;
+    /** Under the item, hidden while the on-screen keyboard is up: small screens' tab bar. */
+    footer?: Snippet | undefined;
     /** Replaces the surface colour, safe areas included. */
     background?: string | undefined;
   }
 
-  let { children, background }: Props = $props();
+  let { children, footer, background }: Props = $props();
 </script>
 
-<div class="fullscreen" data-item-fullscreen style:background {@attach fitVisualViewport}>
+<div
+  class="fullscreen"
+  class:with-footer={footer !== undefined}
+  data-item-fullscreen
+  style:background
+  {@attach fitVisualViewport}
+>
   {@render children()}
+  {#if footer}<div class="footer">{@render footer()}</div>{/if}
 </div>
 
 <style>
@@ -32,7 +41,19 @@
     background: var(--color-surface);
   }
 
-  .fullscreen:global([data-keyboard]) {
+  .fullscreen:global([data-keyboard]),
+  .with-footer {
     --keyboard-safe-bottom: 0px;
+  }
+
+  .footer {
+    display: flex;
+    flex-direction: column;
+    flex: none;
+    margin: 0 calc(-1 * var(--safe-right)) 0 calc(-1 * var(--safe-left));
+  }
+
+  .fullscreen:global([data-keyboard]) .footer {
+    display: none;
   }
 </style>
