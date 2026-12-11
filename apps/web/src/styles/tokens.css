@@ -19,6 +19,11 @@
   --color-surface-hover: #f1f0ec;
   --color-surface-active: #e7e5df;
   --color-border: rgb(20 20 25 / 0.08);
+  --color-border-strong: rgb(20 20 25 / 0.16);
+  --color-code-bg: #f7f6f3;
+  --color-bubble: #ecebe6;
+  --color-warning-soft: rgb(217 138 18 / 0.14);
+  --color-danger-soft: rgb(212 66 59 / 0.1);
   --color-ink: #1f2024;
   --color-ink-muted: #6b6c72;
   --color-ink-inverse: #ffffff;
@@ -107,6 +112,11 @@
     --color-surface-hover: #2e3036;
     --color-surface-active: #383a41;
     --color-border: rgb(255 255 255 / 0.08);
+    --color-border-strong: rgb(255 255 255 / 0.16);
+    --color-code-bg: #1d1f23;
+    --color-bubble: #33363d;
+    --color-warning-soft: rgb(240 169 74 / 0.16);
+    --color-danger-soft: rgb(240 113 107 / 0.14);
     --color-ink: #ececee;
     --color-ink-muted: #9a9ca4;
     --color-ink-inverse: #17181b;

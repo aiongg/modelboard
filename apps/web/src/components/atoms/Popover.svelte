@@ -9,14 +9,33 @@
     label: string;
     /** The element that toggles the popover; presses on it don't count as outside. */
     anchor?: HTMLElement | undefined;
+    /** Which edge of the parent the popover lines up with. */
+    align?: 'start' | 'end';
+    /** Preferred width, e.g. `280px`; never wider than the screen. */
+    width?: string;
     children: Snippet;
   }
 
-  let { open, onClose, label, anchor, children }: Props = $props();
+  let {
+    open,
+    onClose,
+    label,
+    anchor,
+    align = 'start',
+    width = '380px',
+    children,
+  }: Props = $props();
 </script>
 
 {#if open}
-  <div class="popover" role="dialog" aria-label={label} {@attach dismiss(onClose, () => anchor)}>
+  <div
+    class="popover"
+    class:end={align === 'end'}
+    role="dialog"
+    aria-label={label}
+    style:--popover-width={width}
+    {@attach dismiss(onClose, () => anchor)}
+  >
     {@render children()}
   </div>
 {/if}
@@ -30,14 +49,20 @@
     z-index: var(--z-tooltip);
     display: flex;
     flex-direction: column;
-    width: min(380px, calc(100vw - 16px));
+    width: min(var(--popover-width), calc(100vw - 16px));
     max-height: min(520px, calc(100dvh - 80px));
     overflow: hidden;
     border: 1px solid var(--color-border);
     border-radius: var(--radius-lg);
     background: var(--color-surface);
     box-shadow: var(--shadow-dialog);
+    cursor: auto;
     animation: pop-in var(--duration-fast) var(--ease-out);
+  }
+
+  .popover.end {
+    left: auto;
+    right: 0;
   }
 
   /* Small screens: full width under the top bar instead of hanging off the anchor. */

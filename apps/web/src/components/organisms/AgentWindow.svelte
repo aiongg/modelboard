@@ -1,25 +1,21 @@
 <script lang="ts">
   import Bot from '@lucide/svelte/icons/bot';
   import X from '@lucide/svelte/icons/x';
-  import type { AgentStatus, Effort } from '@modelboard/shared';
+  import { hasPendingPermission } from '../../lib/core/transcript.ts';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
-  import AgentStatusDot from '../molecules/AgentStatusDot.svelte';
-  import ModelEffortChip from '../molecules/ModelEffortChip.svelte';
-  import type { WindowControls } from '../types.ts';
+  import type { AgentChatActions, AgentChatData, WindowControls } from '../types.ts';
+  import AgentChat from './AgentChat.svelte';
 
   interface Props {
-    title: string;
-    status: AgentStatus;
-    /** Display name of the model. */
-    model: string;
-    effort: Effort;
+    chat: AgentChatData;
+    actions: AgentChatActions;
     /** From the `BoardWindow` around the agent. */
     controls: WindowControls;
     onClose: () => void;
   }
 
-  let { title, status, model, effort, controls, onClose }: Props = $props();
+  let { chat, actions, controls, onClose }: Props = $props();
 
   const ARROWS: Record<string, [number, number]> = {
     ArrowLeft: [-1, 0],
@@ -27,6 +23,10 @@
     ArrowUp: [0, -1],
     ArrowDown: [0, 1],
   };
+
+  const attention = $derived(
+    chat.agent.status === 'awaiting_permission' || hasPendingPermission(chat.entries),
+  );
 
   function onHandleKeydown(event: KeyboardEvent) {
     const move = ARROWS[event.key];
@@ -37,28 +37,29 @@
   }
 </script>
 
-<section class="agent" class:dragging={controls.dragging} aria-label="Agent: {title}">
-  <header class="header" data-pan-ignore {@attach controls.dragHandle}>
-    <button
-      type="button"
-      class="handle"
-      aria-label="Move agent window (drag, or use the arrow keys)"
-      onkeydown={onHandleKeydown}
-    >
-      <Icon icon={Bot} size={16} />
-    </button>
-    <h2 class="title">{title}</h2>
-    <AgentStatusDot {status} />
-    <span class="meta">
-      <ModelEffortChip {model} {effort} />
-    </span>
-    <span class="close" data-drag-ignore>
-      <IconButton icon={X} label="Close agent window" size="sm" onclick={onClose} />
-    </span>
-  </header>
-  <div class="body">
-    <p class="placeholder">Chat arrives in the next phase</p>
-  </div>
+<section
+  class="agent"
+  class:dragging={controls.dragging}
+  class:attention
+  aria-label="Agent: {chat.agent.title}"
+>
+  <AgentChat {chat} {actions} variant="window" compact={false} headerAttach={controls.dragHandle}>
+    {#snippet leading()}
+      <button
+        type="button"
+        class="handle"
+        aria-label="Move agent window (drag, or use the arrow keys)"
+        onkeydown={onHandleKeydown}
+      >
+        <Icon icon={Bot} size={16} />
+      </button>
+    {/snippet}
+    {#snippet trailing()}
+      <span class="close" data-drag-ignore>
+        <IconButton icon={X} label="Close agent window" size="sm" onclick={onClose} />
+      </span>
+    {/snippet}
+  </AgentChat>
 </section>
 
 <style>
@@ -67,34 +68,37 @@
     flex-direction: column;
     width: 100%;
     height: 100%;
-    overflow: hidden;
     border: 1px solid var(--color-border);
     border-radius: var(--radius-window);
     background: var(--color-surface);
     box-shadow: var(--shadow-window);
-    transition: box-shadow var(--duration-medium) var(--ease-out);
+    transition:
+      box-shadow var(--duration-medium) var(--ease-out),
+      border-color var(--duration-medium) var(--ease-out);
+  }
+
+  /* Popovers from the header may extend past the window, so only the transcript clips. */
+  .agent :global(.transcript) {
+    overflow: hidden;
+  }
+
+  .agent :global(.chat) {
+    border-radius: inherit;
   }
 
   .agent.dragging {
     box-shadow: var(--shadow-dialog);
   }
 
-  .header {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    flex: none;
-    height: var(--window-header-height);
-    padding: 0 var(--space-1) 0 var(--space-2);
-    border-bottom: 1px solid var(--color-border);
-    cursor: grab;
-    touch-action: none;
-    user-select: none;
-    -webkit-user-select: none;
+  .agent.dragging :global(.header) {
+    cursor: grabbing;
   }
 
-  .dragging .header {
-    cursor: grabbing;
+  .agent.attention {
+    border-color: var(--color-accent);
+    box-shadow:
+      0 0 0 3px var(--color-accent-soft),
+      var(--shadow-window);
   }
 
   .handle {
@@ -111,38 +115,8 @@
     cursor: inherit;
   }
 
-  .title {
-    min-width: 0;
-    margin: 0;
-    overflow: hidden;
-    font-size: var(--text-sm);
-    font-weight: var(--weight-medium);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .meta {
-    display: inline-flex;
-    flex: none;
-    margin-left: auto;
-  }
-
   .close {
     display: inline-flex;
     flex: none;
-  }
-
-  .body {
-    display: grid;
-    flex: 1;
-    place-items: center;
-    min-height: 0;
-    padding: var(--space-4);
-  }
-
-  .placeholder {
-    margin: 0;
-    color: var(--color-ink-muted);
-    font-size: var(--text-sm);
   }
 </style>

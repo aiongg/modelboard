@@ -1,0 +1,62 @@
+<script lang="ts">
+  import type { Snippet } from 'svelte';
+  import type { HTMLButtonAttributes } from 'svelte/elements';
+
+  interface Props extends Omit<HTMLButtonAttributes, 'children'> {
+    /** `warning`: something needs a look (an expired cache). */
+    tone?: 'neutral' | 'warning';
+    /** Shows the button pressed while its popover is open. */
+    pressed?: boolean;
+    children: Snippet;
+  }
+
+  let { tone = 'neutral', pressed = false, type = 'button', children, ...rest }: Props = $props();
+</script>
+
+<button
+  {...rest}
+  {type}
+  class="chip"
+  class:warning={tone === 'warning'}
+  class:pressed
+  aria-expanded={pressed}
+>
+  {@render children()}
+</button>
+
+<style>
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-width: 0;
+    max-width: 100%;
+    height: 24px;
+    padding: 0 var(--space-2);
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--color-surface-hover);
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color var(--duration-fast) var(--ease-out);
+  }
+
+  .chip:hover,
+  .chip.pressed {
+    background: var(--color-surface-active);
+    color: var(--color-ink);
+  }
+
+  .chip.warning {
+    background: var(--color-warning-soft);
+    color: var(--color-warning);
+  }
+
+  .chip:disabled {
+    cursor: default;
+  }
+</style>

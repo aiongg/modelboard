@@ -23,6 +23,7 @@
     getSettingsStore,
     getWorkspacesStore,
   } from '../lib/state/context.ts';
+  import AgentPage from './AgentPage.svelte';
   import EmptyPage from './EmptyPage.svelte';
   import WorkspacePage from './WorkspacePage.svelte';
 
@@ -84,7 +85,14 @@
   );
 
   const activeTab = $derived(tabViews.find((t) => t.id === workspaces.activeId));
-  const focusAgentId = $derived(router.route.kind === 'agent' ? router.route.agentId : null);
+  const agentRoute = $derived(router.route.kind === 'agent' ? router.route : null);
+  // Large screens focus the agent's window on the board; small ones open it full screen.
+  const focusAgentId = $derived(agentRoute && !layout.compact ? agentRoute.agentId : null);
+  const fullscreenAgent = $derived(
+    agentRoute && layout.compact && agentRoute.workspaceId === workspaces.activeId
+      ? agentRoute
+      : null,
+  );
 
   function selectWorkspace(id: string) {
     router.navigate(workspacePath(id as WorkspaceId));
@@ -162,6 +170,12 @@
   {/if}
 
   {#snippet overlays()}
+    {#if fullscreenAgent}
+      {#key fullscreenAgent.agentId}
+        <AgentPage workspaceId={fullscreenAgent.workspaceId} agentId={fullscreenAgent.agentId} />
+      {/key}
+    {/if}
+
     <NavDrawer
       open={drawerOpen}
       onClose={() => {

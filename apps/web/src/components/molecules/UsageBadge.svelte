@@ -1,0 +1,208 @@
+<script lang="ts">
+  import Clock from '@lucide/svelte/icons/clock-alert';
+  import type { AgentContext, AgentUsage } from '@modelboard/shared';
+  import {
+    CACHE_TTL_MS,
+    formatCost,
+    formatElapsed,
+    formatPercent,
+    formatTokens,
+    isCacheExpired,
+  } from '../../lib/core/usage.ts';
+  import ChipButton from '../atoms/ChipButton.svelte';
+  import Icon from '../atoms/Icon.svelte';
+  import Popover from '../atoms/Popover.svelte';
+
+  interface Props {
+    lastActivityAt: string | null;
+    usage: AgentUsage;
+    context: AgentContext | null;
+    /** False on previews: the badge is shown but does not open the breakdown. */
+    interactive?: boolean;
+    /** "10m · 250k" instead of "10 min ago · 250k", for narrow headers. */
+    short?: boolean;
+  }
+
+  let { lastActivityAt, usage, context, interactive = true, short = false }: Props = $props();
+
+  const TICK_MS = 30_000;
+
+  let now = $state(Date.now());
+  let open = $state(false);
+  let anchor = $state<HTMLElement>();
+
+  $effect(() => {
+    const timer = setInterval(() => {
+      now = Date.now();
+    }, TICK_MS);
+    return () => {
+      clearInterval(timer);
+    };
+  });
+
+  const expired = $derived(isCacheExpired(lastActivityAt, now));
+  const text = $derived(
+    lastActivityAt === null
+      ? '—'
+      : `${formatElapsed(now - Date.parse(lastActivityAt), short)} · ${formatTokens(context?.usedTokens ?? 0)}`,
+  );
+  const tooltip = $derived(
+    expired
+      ? `Cache expired: the prompt cache lasts ${CACHE_TTL_MS / 3_600_000} hour, so the next message rereads the whole chat at full price.`
+      : 'Last activity · context used',
+  );
+</script>
+
+<span class="badge" data-drag-ignore data-pan-ignore>
+  <span class="anchor" bind:this={anchor}>
+    <ChipButton
+      tone={expired ? 'warning' : 'neutral'}
+      pressed={open}
+      disabled={!interactive}
+      title={tooltip}
+      aria-haspopup={interactive ? 'dialog' : undefined}
+      aria-label="Usage: {text}{expired ? ', cache expired' : ''}"
+      onclick={() => {
+        open = !open;
+      }}
+    >
+      {#if expired}<Icon icon={Clock} size={12} />{/if}
+      {text}
+    </ChipButton>
+  </span>
+  {#if interactive}
+    <Popover
+      {open}
+      {anchor}
+      align="end"
+      width="260px"
+      label="Usage"
+      onClose={() => {
+        open = false;
+      }}
+    >
+      <div class="body">
+        {#if expired}
+          <p class="expired">
+            Cache expired. The prompt cache lasts 1 hour; the next message rereads the whole chat at
+            full price.
+          </p>
+        {/if}
+        <dl class="rows">
+          <dt>Context</dt>
+          <dd>
+            {#if context}
+              {formatTokens(context.usedTokens)} / {formatTokens(context.maxTokens)}
+              <span class="muted">({formatPercent(context.usedTokens, context.maxTokens)})</span>
+            {:else}
+              —
+            {/if}
+          </dd>
+          {#if context}
+            <div class="meter" aria-hidden="true">
+              <span
+                style:width="{Math.min(
+                  100,
+                  (context.usedTokens / Math.max(1, context.maxTokens)) * 100,
+                )}%"
+              ></span>
+            </div>
+          {/if}
+        </dl>
+        <p class="heading">Session</p>
+        <dl class="rows">
+          <dt>Input</dt>
+          <dd>{formatTokens(usage.inputTokens)}</dd>
+          <dt>Output</dt>
+          <dd>{formatTokens(usage.outputTokens)}</dd>
+          <dt>Cache read</dt>
+          <dd>{formatTokens(usage.cacheReadTokens)}</dd>
+          <dt>Cache write</dt>
+          <dd>{formatTokens(usage.cacheWriteTokens)}</dd>
+          <dt>Cost</dt>
+          <dd class="cost">{formatCost(usage.costUsd)}</dd>
+        </dl>
+      </div>
+    </Popover>
+  {/if}
+</span>
+
+<style>
+  .badge {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+  }
+
+  .anchor {
+    display: inline-flex;
+  }
+
+  .badge :global(button:disabled) {
+    cursor: inherit;
+  }
+
+  .body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    font-size: var(--text-sm);
+  }
+
+  .heading {
+    margin: var(--space-1) 0 0;
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+  }
+
+  .rows {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: var(--space-1) var(--space-3);
+    margin: 0;
+  }
+
+  dt {
+    color: var(--color-ink-muted);
+  }
+
+  dd {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+
+  .cost {
+    font-weight: var(--weight-medium);
+  }
+
+  .muted {
+    color: var(--color-ink-muted);
+  }
+
+  .meter {
+    grid-column: 1 / -1;
+    height: 4px;
+    overflow: hidden;
+    border-radius: var(--radius-pill);
+    background: var(--color-surface-hover);
+  }
+
+  .meter span {
+    display: block;
+    height: 100%;
+    background: var(--color-accent);
+  }
+
+  .expired {
+    margin: 0;
+    padding: var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--color-warning-soft);
+    color: var(--color-warning);
+    font-size: var(--text-xs);
+    line-height: 1.4;
+  }
+</style>

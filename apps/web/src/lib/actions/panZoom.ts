@@ -23,6 +23,8 @@ export interface PanZoomOptions {
 export const PAN_IGNORE_ATTR = 'data-pan-ignore';
 /** Board items (notes). Mouse presses on them don't pan; touches do, so fingers can pinch. */
 export const BOARD_ITEM_ATTR = 'data-board-item';
+/** Scrollable content inside a window (a chat transcript): the wheel scrolls it, not the board. */
+export const SCROLL_REGION_ATTR = 'data-scroll-region';
 
 /** Safari's non-standard trackpad pinch event. */
 interface SafariGestureEvent extends UIEvent {
@@ -104,7 +106,9 @@ export const panZoom =
 
     const onWheel = (event: WheelEvent) => {
       const zooming = event.ctrlKey || event.metaKey;
-      const textarea = event.target instanceof Element ? event.target.closest('textarea') : null;
+      const target = event.target instanceof Element ? event.target : null;
+      if (!zooming && target?.closest(`[${SCROLL_REGION_ATTR}]`)) return;
+      const textarea = target?.closest('textarea');
       if (!zooming && textarea && textarea.scrollHeight > textarea.clientHeight) return;
       // Also stops the browser's own ctrl+wheel page zoom.
       event.preventDefault();

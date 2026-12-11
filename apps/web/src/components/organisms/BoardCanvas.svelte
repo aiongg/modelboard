@@ -10,7 +10,7 @@
     viewport: Viewport;
     onViewportChange: (viewport: Viewport) => void;
     onResize: (size: Size) => void;
-    /** Double-click on empty board, at a canvas-relative screen point. */
+    /** Double-click (double-tap on touch) on empty board, at a canvas-relative screen point. */
     onDoubleClick?: (point: Point) => void;
     /** Board items, positioned in world coordinates. */
     children: Snippet;
@@ -20,42 +20,83 @@
 
   /** Screen pixels a press may move and still count as a click. */
   const CLICK_SLOP = 4;
+  /** Touch: the second tap must land this close in time and space to make a double tap. */
+  const DOUBLE_TAP_MS = 320;
+  const DOUBLE_TAP_SLOP = 24;
 
   /**
-   * Double-click on empty board. Ignored on windows and when either press of the pair panned
-   * the board.
+   * Double-click, or double-tap on touch screens, on empty board. Ignored on windows and when
+   * either press of the pair panned the board or was part of a pinch.
    */
   const doubleClick: Attachment<HTMLElement> = (node) => {
-    let press: Point | null = null;
+    let press: (Point & { id: number }) | null = null;
     let moved = [false, false];
+    let touches = 0;
+    let lastTap: (Point & { at: number }) | null = null;
+    let lastPointerType = 'mouse';
+
+    const onEmptyBoard = (target: EventTarget | null) =>
+      !(target instanceof Element && target.closest(`[${BOARD_ITEM_ATTR}], [${PAN_IGNORE_ATTR}]`));
+
+    const fire = (clientX: number, clientY: number) => {
+      const rect = node.getBoundingClientRect();
+      onDoubleClick?.({ x: clientX - rect.left, y: clientY - rect.top });
+    };
+
     const onDown = (event: PointerEvent) => {
-      if (!event.isPrimary) return;
-      press = { x: event.clientX, y: event.clientY };
+      lastPointerType = event.pointerType;
+      if (event.pointerType === 'touch') touches += 1;
+      if (!event.isPrimary) {
+        press = null;
+        lastTap = null;
+        return;
+      }
+      press = { id: event.pointerId, x: event.clientX, y: event.clientY };
       moved = [moved[1] ?? false, false];
     };
     const onMove = (event: PointerEvent) => {
-      if (!press || !event.isPrimary) return;
+      if (press?.id !== event.pointerId) return;
       if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > CLICK_SLOP)
         moved[1] = true;
     };
-    const onUp = () => {
+    const onUp = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') touches = Math.max(0, touches - 1);
+      const wasPress = press?.id === event.pointerId;
       press = null;
+      if (!wasPress || event.pointerType !== 'touch') return;
+      if (moved[1] || touches > 0 || !onEmptyBoard(event.target)) {
+        lastTap = null;
+        return;
+      }
+      const tapAt = { x: event.clientX, y: event.clientY, at: event.timeStamp };
+      const isDouble =
+        lastTap !== null &&
+        tapAt.at - lastTap.at <= DOUBLE_TAP_MS &&
+        Math.hypot(tapAt.x - lastTap.x, tapAt.y - lastTap.y) <= DOUBLE_TAP_SLOP;
+      lastTap = isDouble ? null : tapAt;
+      if (isDouble) fire(event.clientX, event.clientY);
+    };
+    const onCancel = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') touches = Math.max(0, touches - 1);
+      press = null;
+      lastTap = null;
     };
     const onDblClick = (event: MouseEvent) => {
-      const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest(`[${BOARD_ITEM_ATTR}], [${PAN_IGNORE_ATTR}]`)) return;
-      if (moved.some(Boolean)) return;
-      const rect = node.getBoundingClientRect();
-      onDoubleClick?.({ x: event.clientX - rect.left, y: event.clientY - rect.top });
+      // Touch double taps are handled above; some browsers also report them as dblclick.
+      if (lastPointerType === 'touch') return;
+      if (!onEmptyBoard(event.target) || moved.some(Boolean)) return;
+      fire(event.clientX, event.clientY);
     };
     node.addEventListener('pointerdown', onDown);
     node.addEventListener('pointermove', onMove);
     node.addEventListener('pointerup', onUp);
+    node.addEventListener('pointercancel', onCancel);
     node.addEventListener('dblclick', onDblClick);
     return () => {
       node.removeEventListener('pointerdown', onDown);
       node.removeEventListener('pointermove', onMove);
       node.removeEventListener('pointerup', onUp);
+      node.removeEventListener('pointercancel', onCancel);
       node.removeEventListener('dblclick', onDblClick);
     };
   };

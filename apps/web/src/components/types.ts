@@ -1,6 +1,17 @@
 import type { LucideProps } from '@lucide/svelte';
+import type {
+  Account,
+  Agent,
+  AgentConfigFields,
+  AgentEntry,
+  AgentId,
+  MessageId,
+  ModelOption,
+  PermissionRequestId,
+} from '@modelboard/shared';
 import type { Component } from 'svelte';
 import type { Attachment } from 'svelte/attachments';
+import type { LiveDelta, OutgoingMessage } from '../lib/core/transcript.ts';
 
 // Shared prop types live in .ts files: typed linting cannot see types exported from .svelte.
 
@@ -45,4 +56,34 @@ export interface WindowControls {
   readonly nudge: (cellsX: number, cellsY: number) => void;
   /** True while the window is being moved. */
   readonly dragging: boolean;
+}
+
+/** Everything a chat shows about one agent; built by the page from the stores. */
+export interface AgentChatData {
+  readonly agent: Agent;
+  readonly entries: readonly AgentEntry[];
+  /** Text streaming into an entry that is not stored yet. */
+  readonly delta: LiveDelta | null;
+  /** Messages sent from this device that the server has not echoed yet. */
+  readonly outbox: readonly OutgoingMessage[];
+  /** The transcript has been fetched. */
+  readonly loaded: boolean;
+  /** Last failed command, until dismissed. */
+  readonly error: string | null;
+  readonly models: readonly ModelOption[];
+  readonly accounts: readonly Account[];
+  /** Title of another agent, for "from <title>" on the messages it sent. */
+  readonly agentTitle: (id: AgentId) => string | null;
+}
+
+/** What a chat can ask for; the page turns each into a store action. */
+export interface AgentChatActions {
+  /** The chat is on screen: fetch its transcript if needed. */
+  readonly onLoad: () => void;
+  readonly onConfigure: (patch: Partial<AgentConfigFields>) => void;
+  readonly onSend: (text: string) => void;
+  readonly onRetry: (messageId: MessageId) => void;
+  readonly onStop: () => void;
+  readonly onDecide: (requestId: PermissionRequestId, decision: 'allow' | 'deny') => void;
+  readonly onDismissError: () => void;
 }

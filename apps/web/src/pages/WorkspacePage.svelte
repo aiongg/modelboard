@@ -29,16 +29,20 @@
     type Viewport,
   } from '../lib/core/viewport.ts';
   import { centredRect } from '../lib/core/windowGeometry.ts';
+  import { agentPath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
     getBoardStores,
+    getLayoutStore,
+    getRouter,
     getSettingsStore,
     getViewportStore,
   } from '../lib/state/context.ts';
+  import { agentChatActions, agentChatData } from './agentChat.ts';
 
   interface Props {
     workspaceId: WorkspaceId;
-    /** Deep link to an agent: pan to its window and raise it. */
+    /** Deep link to an agent on a large screen: pan to its window and raise it. */
     focusAgentId: AgentId | null;
   }
 
@@ -48,6 +52,8 @@
   const agents = getAgentsStore();
   const settings = getSettingsStore();
   const camera = getViewportStore();
+  const layout = getLayoutStore();
+  const router = getRouter();
 
   const board = $derived(boards.get(workspaceId));
 
@@ -83,8 +89,14 @@
   });
 
   const itemContext: BoardItemContext = {
-    agent: (id) => agents.get(id),
-    modelName: (id) => settings.modelName(id),
+    get compact() {
+      return layout.compact;
+    },
+    agentChat: (id) => agentChatData(agents, settings, id, workspaceId),
+    agentActions: (id) => agentChatActions(agents, id),
+    onOpenAgent: (id) => {
+      router.navigate(agentPath(workspaceId, id));
+    },
     get autoFocusId() {
       return autoFocusId;
     },

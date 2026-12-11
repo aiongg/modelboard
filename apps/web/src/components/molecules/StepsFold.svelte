@@ -1,0 +1,103 @@
+<script lang="ts">
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import CircleAlert from '@lucide/svelte/icons/circle-alert';
+  import type { Step } from '../../lib/core/transcript.ts';
+  import Icon from '../atoms/Icon.svelte';
+  import Spinner from '../atoms/Spinner.svelte';
+  import ToolCallRow from './ToolCallRow.svelte';
+
+  interface Props {
+    label: string;
+    steps: readonly Step[];
+    pending: boolean;
+    failed: boolean;
+    /** The agent's turn is still running. */
+    running: boolean;
+  }
+
+  let { label, steps, pending, failed, running }: Props = $props();
+
+  let expanded = $state(false);
+</script>
+
+<div class="fold">
+  <button
+    type="button"
+    class="toggle"
+    aria-expanded={expanded}
+    onclick={() => {
+      expanded = !expanded;
+    }}
+  >
+    <span class="chevron" class:open={expanded}><Icon icon={ChevronRight} size={14} /></span>
+    <span class="label">{label}</span>
+    {#if pending && running}
+      <Spinner size={11} label="Running" />
+    {:else if failed}
+      <span class="error" title="A step failed"><Icon icon={CircleAlert} size={13} /></span>
+    {/if}
+  </button>
+  {#if expanded}
+    <ul class="steps">
+      {#each steps as step (step.id)}
+        <ToolCallRow {step} {running} />
+      {/each}
+    </ul>
+  {/if}
+</div>
+
+<style>
+  .fold {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    max-width: 100%;
+    min-height: 26px;
+    padding: 0 var(--space-2) 0 var(--space-1);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--color-ink-muted);
+    font-size: var(--text-sm);
+    cursor: pointer;
+  }
+
+  .toggle:hover {
+    background: var(--color-surface-hover);
+    color: var(--color-ink);
+  }
+
+  .chevron {
+    display: inline-flex;
+    transition: rotate var(--duration-fast) var(--ease-out);
+  }
+
+  .chevron.open {
+    rotate: 90deg;
+  }
+
+  .label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .error {
+    display: inline-flex;
+    color: var(--color-danger);
+  }
+
+  .steps {
+    align-self: stretch;
+    margin: 2px 0 0;
+    padding: 0 0 0 var(--space-2);
+    border-left: 1px solid var(--color-border);
+    margin-left: 10px;
+  }
+</style>

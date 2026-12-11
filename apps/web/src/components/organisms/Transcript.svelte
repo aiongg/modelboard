@@ -1,0 +1,248 @@
+<script lang="ts">
+  import ArrowDown from '@lucide/svelte/icons/arrow-down';
+  import type { AgentId, MessageId, PermissionRequestId } from '@modelboard/shared';
+  import type { TranscriptGroup } from '../../lib/core/transcript.ts';
+  import Icon from '../atoms/Icon.svelte';
+  import Spinner from '../atoms/Spinner.svelte';
+  import AssistantText from '../molecules/AssistantText.svelte';
+  import LiveStatus from '../molecules/LiveStatus.svelte';
+  import MessageBubble from '../molecules/MessageBubble.svelte';
+  import PermissionCard from '../molecules/PermissionCard.svelte';
+  import StepsFold from '../molecules/StepsFold.svelte';
+
+  interface Props {
+    groups: readonly TranscriptGroup[];
+    /** The agent's turn is running, so calls without results are in progress. */
+    running: boolean;
+    /** "Thinking…", "Queued", "Waiting for approval", or null. */
+    live: { text: string; busy: boolean } | null;
+    /** The transcript has not been fetched yet. */
+    loading: boolean;
+    /** `preview`: the last few groups, bottom-aligned, no scrolling or controls. */
+    variant: 'chat' | 'preview';
+    agentTitle: (id: AgentId) => string | null;
+    onRetry?: (messageId: MessageId) => void;
+    onDecide?: (requestId: PermissionRequestId, decision: 'allow' | 'deny') => void;
+  }
+
+  let { groups, running, live, loading, variant, agentTitle, onRetry, onDecide }: Props = $props();
+
+  /** Groups a preview shows. */
+  const PREVIEW_GROUPS = 4;
+  /** Pixels from the bottom that still count as "at the bottom". */
+  const STICK_SLOP = 32;
+
+  let scroller = $state<HTMLElement>();
+  let content = $state<HTMLElement>();
+  /** Follow new content; false once the user scrolls up. */
+  let stuck = $state(true);
+  let unseen = $state(false);
+  let seenCount = 0;
+  let seenSize = 0;
+
+  const shown = $derived(variant === 'preview' ? groups.slice(-PREVIEW_GROUPS) : groups);
+
+  function toBottom() {
+    if (!scroller) return;
+    scroller.scrollTop = scroller.scrollHeight;
+  }
+
+  function onScroll() {
+    if (!scroller) return;
+    const gap = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+    stuck = gap <= STICK_SLOP;
+    if (stuck) unseen = false;
+  }
+
+  // Content grows as text streams, folds open and markdown lays out: keep the bottom in view.
+  $effect(() => {
+    if (variant !== 'chat' || !content) return;
+    const observer = new ResizeObserver(() => {
+      if (stuck) toBottom();
+    });
+    observer.observe(content);
+    return () => {
+      observer.disconnect();
+    };
+  });
+
+  $effect(() => {
+    const count = groups.length;
+    const last = groups.at(-1);
+    const size = last?.kind === 'text' ? last.text.length : 0;
+    if (stuck) toBottom();
+    else if (count > seenCount || size > seenSize) unseen = true;
+    seenCount = count;
+    seenSize = size;
+  });
+
+  function jump() {
+    stuck = true;
+    unseen = false;
+    scroller?.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
+  }
+
+  const fromAgent = (group: TranscriptGroup & { kind: 'user' }): string | null =>
+    group.source === 'user' ? null : (agentTitle(group.source.agentId) ?? 'another agent');
+</script>
+
+<div class="transcript {variant}">
+  <div
+    class="scroller"
+    bind:this={scroller}
+    onscroll={onScroll}
+    data-scroll-region={variant === 'chat' ? '' : undefined}
+    data-pan-ignore={variant === 'chat' ? '' : undefined}
+  >
+    <div class="content" bind:this={content}>
+      {#if loading && groups.length === 0}
+        <div class="placeholder"><Spinner size={16} label="Loading the chat" /></div>
+      {:else if groups.length === 0 && !live}
+        <p class="placeholder empty">Send a message to start.</p>
+      {/if}
+      {#each shown as group (group.id)}
+        {#if group.kind === 'user'}
+          <MessageBubble
+            text={group.text}
+            fromAgent={fromAgent(group)}
+            delivery={group.delivery}
+            onRetry={onRetry && variant === 'chat'
+              ? () => {
+                  onRetry(group.id as MessageId);
+                }
+              : undefined}
+          />
+        {:else if group.kind === 'text'}
+          <AssistantText text={group.text} streaming={group.streaming} />
+        {:else if group.kind === 'steps'}
+          <StepsFold
+            label={group.label}
+            steps={group.steps}
+            pending={group.pending}
+            failed={group.failed}
+            {running}
+          />
+        {:else if group.kind === 'permission'}
+          <PermissionCard
+            toolName={group.request.toolName}
+            input={group.request.input}
+            title={group.request.title}
+            reason={group.request.reason}
+            decision={group.request.decision}
+            onDecide={(decision: 'allow' | 'deny') => {
+              onDecide?.(group.request.requestId, decision);
+            }}
+          />
+        {:else}
+          <p class="notice" class:error={group.tone === 'error'}>{group.text}</p>
+        {/if}
+      {/each}
+      {#if live}
+        <LiveStatus text={live.text} busy={live.busy} />
+      {/if}
+    </div>
+  </div>
+  {#if unseen && variant === 'chat'}
+    <button type="button" class="pill" onclick={jump}>
+      <Icon icon={ArrowDown} size={14} />
+      New messages
+    </button>
+  {/if}
+</div>
+
+<style>
+  .transcript {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .scroller {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  .preview .scroller {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    overflow: hidden;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-3) var(--space-4);
+    font-size: var(--text-md);
+  }
+
+  .preview .content {
+    font-size: var(--text-sm);
+  }
+
+  .placeholder {
+    display: grid;
+    place-items: center;
+    min-height: 120px;
+    margin: 0;
+    color: var(--color-ink-muted);
+  }
+
+  .empty {
+    font-size: var(--text-sm);
+  }
+
+  .notice {
+    margin: 0;
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+    text-align: center;
+  }
+
+  .notice.error {
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-sm);
+    background: var(--color-danger-soft);
+    color: var(--color-danger);
+    text-align: left;
+  }
+
+  .pill {
+    position: absolute;
+    bottom: var(--space-2);
+    left: 50%;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    height: 28px;
+    padding: 0 var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-pill);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-panel);
+    color: var(--color-ink);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    translate: -50% 0;
+    cursor: pointer;
+    animation: rise var(--duration-medium) var(--ease-out);
+  }
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      translate: -50% 6px;
+    }
+  }
+</style>

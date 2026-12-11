@@ -1,0 +1,140 @@
+<script lang="ts">
+  import ArrowUp from '@lucide/svelte/icons/arrow-up';
+  import Square from '@lucide/svelte/icons/square';
+  import { MESSAGE_TEXT_MAX } from '@modelboard/shared';
+  import { tick } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
+  import IconButton from '../atoms/IconButton.svelte';
+
+  interface Props {
+    /** A turn is running: offers Stop; new messages run after it. */
+    running: boolean;
+    /** Compact layout: Enter adds a line and the button sends, as on phones. */
+    compact: boolean;
+    onSend: (text: string) => void;
+    onStop: () => void;
+  }
+
+  let { running, compact, onSend, onStop }: Props = $props();
+
+  const coarse = new MediaQuery('(pointer: coarse)', false);
+  const enterSends = $derived(!compact && !coarse.current);
+
+  let draft = $state('');
+  let field = $state<HTMLTextAreaElement>();
+
+  const canSend = $derived(draft.trim() !== '');
+
+  /** Grows with the text; CSS caps it at about eight lines, then it scrolls. */
+  function fit() {
+    if (!field) return;
+    field.style.height = 'auto';
+    field.style.height = `${field.scrollHeight}px`;
+  }
+
+  $effect(fit);
+
+  function send() {
+    const text = draft.trim();
+    if (text === '') return;
+    onSend(text);
+    draft = '';
+    void tick().then(fit);
+  }
+
+  function onKeydown(event: KeyboardEvent) {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing || !enterSends) return;
+    event.preventDefault();
+    send();
+  }
+</script>
+
+<form
+  class="composer"
+  data-pan-ignore
+  onsubmit={(event) => {
+    event.preventDefault();
+    send();
+    field?.focus();
+  }}
+>
+  <textarea
+    bind:this={field}
+    bind:value={draft}
+    class="field"
+    rows="1"
+    maxlength={MESSAGE_TEXT_MAX}
+    placeholder={running ? 'Queue a message for the next turn' : 'Message the agent'}
+    aria-label="Message"
+    enterkeyhint={enterSends ? 'send' : 'enter'}
+    onkeydown={onKeydown}
+    oninput={fit}></textarea>
+  <div class="actions">
+    {#if running}
+      <IconButton icon={Square} label="Stop" size="sm" onclick={onStop} />
+    {/if}
+    <IconButton
+      icon={ArrowUp}
+      label={running ? 'Queue message' : 'Send'}
+      size="sm"
+      variant="primary"
+      type="submit"
+      disabled={!canSend}
+      onpointerdown={(event: PointerEvent) => {
+        // Keep the keyboard open on phones: the tap must not blur the text field.
+        event.preventDefault();
+      }}
+    />
+  </div>
+</form>
+
+<style>
+  .composer {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--space-1);
+    margin: 0;
+    padding: var(--space-1);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+    transition: border-color var(--duration-fast) var(--ease-out);
+  }
+
+  .composer:focus-within {
+    border-color: var(--color-focus);
+  }
+
+  .field {
+    flex: 1;
+    min-width: 0;
+    /* About eight lines, then the field scrolls. */
+    max-height: calc(8lh + 2 * var(--space-2));
+    padding: var(--space-2);
+    border: 0;
+    background: transparent;
+    line-height: 1.45;
+    resize: none;
+    outline: none;
+    overflow-y: auto;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  .actions {
+    display: flex;
+    gap: var(--space-1);
+    padding: 2px;
+  }
+
+  .actions :global(.icon-button.primary) {
+    border-radius: var(--radius-pill);
+  }
+
+  @media (pointer: coarse) {
+    .field {
+      /* 16px and up keeps iOS from zooming into the field. */
+      font-size: 1rem;
+    }
+  }
+</style>
