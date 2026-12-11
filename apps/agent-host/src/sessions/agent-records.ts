@@ -1,8 +1,9 @@
 import { NotFoundError } from '@modelboard/core';
-import type { Clock, EventPublisher, Repositories } from '@modelboard/core';
+import type { Clock, EventPublisher, MarkKind, Repositories } from '@modelboard/core';
 import type {
   Agent,
   AgentEntry,
+  AgentEntryDraft,
   AgentId,
   AgentRuntimeFields,
   AgentStatus,
@@ -10,11 +11,23 @@ import type {
   WorkspaceId,
 } from '@modelboard/shared';
 import type { EntryContent } from '../runtime/agent-runtime.ts';
+import { LiveTail } from './live-tail.ts';
+import { anchorAtEnd } from './session-files.ts';
+import type { CurrentSession, MarkAnchor, SessionFiles } from './session-files.ts';
+import { mergeTranscript, toTranscriptMark } from './transcript-merge.ts';
+
+/** The entries stored as marks: what Claude's session files lack. */
+export type MarkContent = Extract<EntryContent, { kind: MarkKind }>;
 
 /**
- * The host's writes to agent rows and transcripts, each followed by its event. Writes for one
- * agent run one at a time, in call order, so entries keep the order the session produced them
- * and runtime updates never overwrite each other.
+ * The host's and workers' writes to agent rows and transcripts, each followed by its event.
+ * Writes for one agent run one at a time, in call order, so entries keep the order the session
+ * produced them and runtime updates never overwrite each other.
+ *
+ * Chat content is only published (Claude Code's session file stores it); metadata is stored as
+ * marks. A worker tracks its agent: it keeps a live tail and the anchor for the next mark. A
+ * process that does not (the host recovering an agent) anchors marks at the end of the
+ * session file and publishes them with their final seq.
  */
 export class AgentRecords {
   readonly #repos: Repositories;
@@ -22,11 +35,15 @@ export class AgentRecords {
   readonly #clock: Clock;
   readonly #chains = new Map<AgentId, Promise<unknown>>();
   readonly #workspaces = new Map<AgentId, WorkspaceId>();
+  readonly #files: SessionFiles;
+  readonly #tails = new Map<AgentId, LiveTail>();
+  readonly #anchors = new Map<AgentId, MarkAnchor>();
 
-  constructor(repos: Repositories, events: EventPublisher, clock: Clock) {
+  constructor(repos: Repositories, events: EventPublisher, clock: Clock, files: SessionFiles) {
     this.#repos = repos;
     this.#events = events;
     this.#clock = clock;
+    this.#files = files;
   }
 
   async get(id: AgentId): Promise<Agent> {
@@ -53,21 +70,130 @@ export class AgentRecords {
     while (this.#chains.size > 0) await Promise.all(this.#chains.values());
   }
 
-  appendEntry(id: AgentId, entry: EntryContent): Promise<AgentEntry> {
+  /**
+   * From now on this process writes the agent's transcript: marks get provisional seqs and go
+   * into the live tail with the content, and anchors follow the entries published here.
+   */
+  track(id: AgentId, anchor: MarkAnchor): void {
+    if (!this.#tails.has(id)) this.#tails.set(id, new LiveTail());
+    this.#anchors.set(id, anchor);
+  }
+
+  /** Where the agent's next mark goes, for a tracked agent. */
+  anchor(id: AgentId): MarkAnchor | undefined {
+    return this.#anchors.get(id);
+  }
+
+  setAnchor(id: AgentId, change: Partial<MarkAnchor>): void {
+    const anchor = this.#anchors.get(id);
+    if (anchor) this.#anchors.set(id, { ...anchor, ...change });
+  }
+
+  /** The entries published here that the session file may not hold yet. */
+  liveEntries(id: AgentId): AgentEntry[] {
+    return this.#tails.get(id)?.entries() ?? [];
+  }
+
+  /**
+   * Publishes chat content with a provisional seq; it is never stored, since Claude Code's
+   * session file holds it. Replacing an entry (a tool call getting its result) keeps its seq.
+   */
+  publishEntry(id: AgentId, content: EntryContent): Promise<AgentEntry> {
     return this.serial(id, async () => {
       const workspaceId = await this.#workspaceOf(id);
-      const stored = await this.#repos.entries.upsert({
-        ...entry,
-        agentId: id,
-        createdAt: this.#clock.now(),
-      });
-      this.#events.publish(workspaceId, { type: 'agent.entry', entry: stored });
-      return stored;
+      let tail = this.#tails.get(id);
+      if (!tail) {
+        tail = new LiveTail();
+        this.#tails.set(id, tail);
+      }
+      const { entry, isNew } = tail.put({ ...content, agentId: id, createdAt: this.#clock.now() });
+      if (isNew) this.setAnchor(id, { afterEntryId: entry.id });
+      this.#events.publish(workspaceId, { type: 'agent.entry', entry });
+      return entry;
     });
   }
 
-  notice(id: AgentId, text: string): Promise<AgentEntry> {
-    return this.appendEntry(id, { id: crypto.randomUUID() as EntryId, kind: 'notice', text });
+  /**
+   * Stores what the session file lacks (a user message, permission request, turn result or
+   * notice) as a mark after `anchor`, by default after the agent's last entry, and publishes it.
+   */
+  writeMark(id: AgentId, mark: MarkContent, anchor?: MarkAnchor): Promise<AgentEntry> {
+    return this.serial(id, async () => {
+      const workspaceId = await this.#workspaceOf(id);
+      const tail = this.#tails.get(id);
+      const session = tail ? null : await this.#files.current(id);
+      const at = anchor ?? this.#anchors.get(id) ?? anchorAtEnd(session ?? { ordinal: null, index: null });
+      const { id: entryId, kind, ...data } = mark;
+      const createdAt = this.#clock.now();
+      await this.#repos.marks.insert({
+        id: entryId,
+        agentId: id,
+        kind,
+        sessionOrdinal: at.sessionOrdinal,
+        afterEntryId: at.afterEntryId,
+        claudeUuid: null,
+        blockIndex: null,
+        data,
+        createdAt,
+      });
+      const draft: AgentEntryDraft = { ...mark, agentId: id, createdAt };
+      const entry = tail
+        ? tail.put(draft).entry
+        : { ...draft, seq: await this.#finalSeq(id, entryId, session) };
+      this.#events.publish(workspaceId, { type: 'agent.entry', entry });
+      return entry;
+    });
+  }
+
+  /** Replaces a mark's fields (a permission decision) and publishes it in its place. */
+  updateMark(id: AgentId, mark: MarkContent): Promise<AgentEntry | undefined> {
+    return this.serial(id, async () => {
+      const workspaceId = await this.#workspaceOf(id);
+      const { id: entryId, kind: _kind, ...data } = mark;
+      const stored = await this.#repos.marks.update(entryId, { data });
+      if (!stored) return undefined;
+      const draft: AgentEntryDraft = { ...mark, agentId: id, createdAt: stored.createdAt };
+      const tail = this.#tails.get(id);
+      const entry = tail
+        ? tail.put(draft).entry
+        : { ...draft, seq: await this.#finalSeq(id, entryId, null) };
+      this.#events.publish(workspaceId, { type: 'agent.entry', entry });
+      return entry;
+    });
+  }
+
+  notice(id: AgentId, text: string, anchor?: MarkAnchor): Promise<AgentEntry> {
+    return this.writeMark(id, { id: crypto.randomUUID() as EntryId, kind: 'notice', text }, anchor);
+  }
+
+  /**
+   * The messages went to Claude as one prompt line with uuid `lineUuid`, one block each, in
+   * order. Marks written next follow that line.
+   */
+  placeUserMessages(id: AgentId, ids: readonly EntryId[], lineUuid: EntryId): Promise<void> {
+    return this.serial(id, async () => {
+      await Promise.all(ids.map((m, block) => this.#repos.marks.setClaudeRef(m, lineUuid, block)));
+      this.setAnchor(id, { afterEntryId: lineUuid });
+    });
+  }
+
+  /**
+   * Moves live entries to their final seqs (`keys`, from merging the session file), drops the
+   * ones the file now holds, and publishes the seqs that changed.
+   */
+  rekey(
+    id: AgentId,
+    keys: ReadonlyMap<string, number>,
+    confirmed: (entry: AgentEntry) => boolean,
+  ): Promise<void> {
+    return this.serial(id, async () => {
+      const tail = this.#tails.get(id);
+      if (!tail) return;
+      const seqs = tail.settle(keys, confirmed);
+      if (seqs.length === 0) return;
+      const workspaceId = await this.#workspaceOf(id);
+      this.#events.publish(workspaceId, { type: 'agent.rekeyed', agentId: id, seqs });
+    });
   }
 
   /** Applies `change` to the current runtime fields and publishes the updated agent. */
@@ -101,6 +227,24 @@ export class AgentRecords {
     const workspaceId = this.#workspaces.get(id);
     if (workspaceId === undefined) return;
     this.#events.publish(workspaceId, { type: 'agent.delta', agentId: id, entryId, kind, text });
+  }
+
+  /** Where the mark sits in the merged transcript, for a process that keeps no live tail. */
+  async #finalSeq(
+    id: AgentId,
+    entryId: EntryId,
+    known: CurrentSession | null,
+  ): Promise<number> {
+    const session = known ?? (await this.#files.current(id));
+    const marks = await this.#repos.marks.listByAgent(id);
+    const merged = mergeTranscript({
+      agentId: id,
+      bands: session.ordinal === null ? [] : [{ ordinal: session.ordinal, file: session.index }],
+      marks: marks.map(toTranscriptMark),
+    });
+    const seq = merged.find((e) => e.id === entryId)?.seq;
+    if (seq === undefined) throw new NotFoundError('mark', entryId);
+    return seq;
   }
 
   async #workspaceOf(id: AgentId): Promise<WorkspaceId> {
