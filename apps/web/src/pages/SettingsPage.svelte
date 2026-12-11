@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { UpdateSettingsPatch, WorkspaceId } from '@modelboard/shared';
+  import type { MachineSummary, UpdateSettingsPatch, WorkspaceId } from '@modelboard/shared';
   import Dialog from '../components/atoms/Dialog.svelte';
   import AgentDefaultsSettings from '../components/organisms/AgentDefaultsSettings.svelte';
   import BoardSettings from '../components/organisms/BoardSettings.svelte';
@@ -143,7 +143,7 @@
         pairingError={pairing.error}
         onAdd={startAdding}
         onCloseAdd={stopAdding}
-        onRemove={async (machine) => {
+        onRemove={async (machine: MachineSummary) => {
           await machines.remove(machine.id);
         }}
       />

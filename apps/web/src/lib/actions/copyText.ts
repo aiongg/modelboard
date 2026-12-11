@@ -19,6 +19,8 @@ export async function copyText(text: string): Promise<boolean> {
   document.body.append(field);
   field.select();
   try {
+    // Deprecated, but the only way to copy where the async clipboard is missing.
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
     return document.execCommand('copy');
   } catch {
     return false;
