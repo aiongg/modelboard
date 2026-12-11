@@ -192,6 +192,75 @@ describe('use cases', () => {
     expect(workspaces.map((w) => w.path).sort()).toEqual([join(home, 'other'), join(home, 'proj')]);
   });
 
+  it('applies find-and-replace edits to a note on top of the current text', async () => {
+    const { deps, useCases } = await setup();
+    const { workspace } = await useCases.workspaces.openWorkspace({
+      id: newWorkspaceId(),
+      path: '~/proj',
+    });
+    const { agent } = await useCases.agents.createAgent(workspace.id, {
+      agentId: newAgentId(),
+      itemId: newItemId(),
+      x: 0,
+      y: 0,
+    });
+    const board = makeBoardOperations(deps, { quietMs: 0, sleep: () => Promise.resolve() });
+    const note = await board.create(agent.id, {
+      kind: 'note',
+      data: { text: 'a one\nb two\nb three' },
+    });
+    const text = async (): Promise<unknown> =>
+      ((await board.read(agent.id, note.itemId)).content as { text: string }).text;
+
+    const first = await board.update(agent.id, note.itemId, {
+      version: note.version,
+      edits: [{ old: 'a one', new: 'a 1' }],
+    });
+    expect(first.textLength).toBe('a 1\nb two\nb three'.length);
+
+    // Ambiguous and missing `old` write nothing and name the edit and the current version.
+    const before = (await board.read(agent.id, note.itemId)).version;
+    await expect(
+      board.update(agent.id, note.itemId, {
+        edits: [
+          { old: 'a 1', new: 'x' },
+          { old: 'b', new: 'y' },
+        ],
+      }),
+    ).rejects.toThrow(`Edit 2: old text occurs 2 times`);
+    await expect(
+      board.update(agent.id, note.itemId, { edits: [{ old: 'zzz', new: 'y' }] }),
+    ).rejects.toThrow(`Edit 1: old text not found. Current version: ${before}`);
+    expect(await text()).toBe('a 1\nb two\nb three');
+
+    // A user edit lands after the agent's version; the edits still apply on top of it.
+    await useCases.items.updateItem(note.itemId, { data: { text: 'user\nb two\nb three' } });
+    await board.update(agent.id, note.itemId, {
+      version: first.version,
+      edits: [{ old: 'two', new: '2' }],
+    });
+    expect(await text()).toBe('user\nb 2\nb three');
+
+    // Moving or raising the note keeps the version; a text change does not.
+    const read = await board.read(agent.id, note.itemId);
+    await useCases.items.updateItem(note.itemId, { x: 40, width: 300, z: 99 });
+    expect((await board.read(agent.id, note.itemId)).version).toBe(read.version);
+    await board.update(agent.id, note.itemId, {
+      version: read.version,
+      data: { text: 'user\nb 2\nb three!' },
+    });
+    await expect(
+      board.update(agent.id, note.itemId, { version: read.version, data: { text: 'x' } }),
+    ).rejects.toBeInstanceOf(StaleVersionError);
+    await board.update(agent.id, note.itemId, {
+      edits: [{ old: '!', new: '' }],
+    });
+    await board.update(agent.id, note.itemId, {
+      edits: [{ old: 'b ', new: 'c ', all: true }],
+    });
+    expect(await text()).toBe('user\nc 2\nc three');
+  });
+
   it('lets an agent keep a note next to its window without overwriting newer edits', async () => {
     const { deps, useCases } = await setup();
     const { workspace } = await useCases.workspaces.openWorkspace({

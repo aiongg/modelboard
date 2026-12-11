@@ -51,6 +51,46 @@ export interface KindCreateContext {
   callerAgentId: AgentId;
 }
 
+/** Find-and-replace edit of a text field; `old` must occur once unless `all` is set. */
+export const TextEdit = z.strictObject({
+  old: z.string().min(1).describe('Text to find, exactly as in the note'),
+  new: z.string().describe('Replacement text'),
+  all: z.boolean().optional().describe('Replace every occurrence instead of requiring one'),
+});
+export type TextEdit = z.infer<typeof TextEdit>;
+export const TEXT_EDITS_MAX = 20;
+
+export type EditsResult =
+  { ok: true; data: Record<string, unknown> } | { ok: false; message: string };
+
+/** Applies the edits in order; stops at the first one whose `old` is missing or ambiguous. */
+export const applyTextEdits = (
+  text: string,
+  edits: readonly TextEdit[],
+  max: number,
+): { ok: true; text: string } | { ok: false; message: string } => {
+  let result = text;
+  for (const [index, edit] of edits.entries()) {
+    const label = `Edit ${String(index + 1)}`;
+    const count = result.split(edit.old).length - 1;
+    if (count === 0) return { ok: false, message: `${label}: old text not found` };
+    if (count > 1 && edit.all !== true) {
+      return {
+        ok: false,
+        message: `${label}: old text occurs ${String(count)} times; add context to make it unique or set all`,
+      };
+    }
+    result = result.split(edit.old).join(edit.new);
+  }
+  if (result.length > max) {
+    return {
+      ok: false,
+      message: `The edited text is ${String(result.length)} characters; the limit is ${String(max)}`,
+    };
+  }
+  return { ok: true, text: result };
+};
+
 export interface KindCreate<Item extends BoardItem, Input extends z.ZodObject> {
   /** Fields carry `.describe()` texts; tool descriptions are built from them. */
   input: Input;
@@ -83,6 +123,8 @@ export interface KindHandler<
   create: KindCreate<Item, CreateInput> | null;
   /** Fields an update may set, merged into the data; null when the data never changes. */
   updateData: z.ZodObject | null;
+  /** Present when the kind's text can be changed by find-and-replace; returns the data to merge. */
+  applyEdits?(item: Item, edits: readonly TextEdit[]): EditsResult;
   deletable: boolean;
 }
 
@@ -133,6 +175,10 @@ const note: KindHandler<NoteItem, typeof NoteCreateInput> = {
     }),
   },
   updateData: NoteCreateInput.partial(),
+  applyEdits: (item, edits) => {
+    const result = applyTextEdits(item.data.text, edits, NOTE_TEXT_MAX);
+    return result.ok ? { ok: true, data: { text: result.text } } : result;
+  },
   deletable: true,
 };
 

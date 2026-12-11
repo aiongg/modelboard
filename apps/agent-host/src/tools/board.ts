@@ -1,4 +1,10 @@
-import { DomainError, kindHandler, StaleVersionError } from '@modelboard/core';
+import {
+  DomainError,
+  kindHandler,
+  StaleVersionError,
+  TEXT_EDITS_MAX,
+  TextEdit,
+} from '@modelboard/core';
 import type { BoardOperations } from '@modelboard/core';
 import { ITEM_KINDS, ITEM_MAX_SIZE, ItemId, ItemKind } from '@modelboard/shared';
 import type { AgentId } from '@modelboard/shared';
@@ -86,11 +92,17 @@ const updateSpec = {
     'replaced whole), and need the `version` from your last read, create or update of the ' +
     'item. If the user or another agent changed it since, nothing is written and you get the ' +
     'current content and version: merge your change into it and try again. `rect` moves or ' +
-    `resizes the item. Editable data by kind: ${updateDocs}. Returns the new version.`,
+    `resizes the item. Editable data by kind: ${updateDocs}. Returns the new version (and the text length after edits).`,
   inputShape: {
     itemId: ItemId,
-    version: z.string().optional().describe('Version the data change is based on'),
+    version: z
+      .string()
+      .optional()
+      .describe(
+        'Version the data change is based on (a hash of the item’s data; moving it keeps it)',
+      ),
     data: z.record(z.string(), z.unknown()).optional(),
+    edits: z.array(TextEdit).min(1).max(TEXT_EDITS_MAX).optional(),
     rect: z
       .object({
         x: z.number().optional(),
@@ -146,10 +158,10 @@ export const boardTools = (board: BoardOperations, agentId: AgentId): HostTool[]
   }),
   defineHostTool({
     ...updateSpec,
-    handler: ({ itemId, version, data, rect }) =>
+    handler: ({ itemId, version, data, edits, rect }) =>
       answering(async () => {
         try {
-          return ok(await board.update(agentId, itemId, { version, data, rect }));
+          return ok(await board.update(agentId, itemId, { version, data, edits, rect }));
         } catch (err) {
           if (!(err instanceof StaleVersionError)) throw err;
           const current = await board.read(agentId, itemId);
