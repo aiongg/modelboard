@@ -35,8 +35,13 @@ Browser → API (`apps/server`) → unix socket → agent host → one worker pr
 
 ## Working on a task
 
-- Other agents may be working here at the same time. Use your own git worktree, then merge into `main`; leave uncommitted changes that aren't yours.
-- Check with `pnpm check` (typecheck, lint, prettier, tests; under a minute).
-- When the task is done and checked: commit, then deploy from `main` with `scripts/deploy-local.sh`. Running agents, you included, survive the deploy. Push only when asked.
+`main` is what gets deployed, and several agents work here at once. So:
+
+- Never commit on `main` except to merge a branch. Do each task on its own branch in its own worktree: `git worktree add ~/.cache/modelboard-wt/<branch> -b <branch> main`, then `pnpm install` there (or the worktree your harness made for you). The pre-commit hook in `scripts/git-hooks` rejects other commits on `main`; enable it once per clone with `git config core.hooksPath scripts/git-hooks`.
+- Land only finished work. A task with several steps stays on its branch until all of it works, then lands as one merge. Unfinished work stays on the branch, committed.
+- To land: merge `main` into your branch, run `pnpm check` there (typecheck, lint, prettier, tests; under a minute) and fix what fails, then in the main checkout run `git merge --no-ff <branch>`. If `main` moved in between, repeat.
+- A migration takes the next free number when it lands. Renumber yours if `main` took that number; a migration that never landed may be renumbered.
+- Leave uncommitted changes that aren't yours, in any checkout.
+- After landing, deploy from `main` with `scripts/deploy-local.sh`. Running agents, you included, survive the deploy. Push only when asked.
 - Never point development at the live instance (ports 8520/8521, the default socket and database). Throwaway servers need `AUTH_MODE=disabled`, a scratch `DATABASE_PATH`, `AGENT_HOST_SOCKET` and `AGENT_SOCKETS_DIR`, `PORT=853x`, and Vite with `API_TARGET`.
 - Agent workers are user units `modelboard-agent-<agentId>.service` (`journalctl --user -u <unit>` for logs). `systemctl --user stop 'modelboard-agent-????????-*'` stops them all, yourself included.

@@ -1,6 +1,7 @@
 <script lang="ts">
-  import type { FileLanguage } from '@modelboard/shared';
+  import type { FileLanguage, FileSelection } from '@modelboard/shared';
   import { untrack } from 'svelte';
+  import { pickLine, sameSelection } from '../../lib/core/fileSelection.ts';
   import type { CodeViewer } from './codeMirror.ts';
   import Spinner from './Spinner.svelte';
 
@@ -10,9 +11,21 @@
     language: FileLanguage | null;
     /** 1-based line to highlight and scroll to. */
     line?: number | null;
+    /** The lines picked for an agent; highlighted. */
+    selection?: FileSelection | null;
+    /** The user picked lines (null: none). Text selections arrive after a short pause. */
+    onSelect?: (selection: FileSelection | null) => void;
   }
 
-  let { text, language, line = null }: Props = $props();
+  const SELECT_DEBOUNCE_MS = 400;
+
+  let { text, language, line = null, selection = null, onSelect }: Props = $props();
+
+  let pending: ReturnType<typeof setTimeout> | undefined;
+
+  const report = (next: FileSelection | null) => {
+    if (!sameSelection(next, selection)) onSelect?.(next);
+  };
 
   let viewer = $state<CodeViewer | null>(null);
 
@@ -22,11 +35,26 @@
     let created: CodeViewer | null = null;
     void import('./codeMirror.ts').then(({ createCodeViewer }) => {
       if (gone) return;
-      created = untrack(() => createCodeViewer(node, text));
+      created = untrack(() =>
+        createCodeViewer(node, text, {
+          onSelect: (next) => {
+            clearTimeout(pending);
+            pending = setTimeout(() => {
+              report(next);
+            }, SELECT_DEBOUNCE_MS);
+          },
+          onPickLine: (picked, extend) => {
+            clearTimeout(pending);
+            report(pickLine(extend || selection ? selection : null, picked));
+            created?.collapseSelection();
+          },
+        }),
+      );
       viewer = created;
     });
     return () => {
       gone = true;
+      clearTimeout(pending);
       created?.destroy();
       viewer = null;
     };
@@ -43,6 +71,17 @@
   $effect(() => {
     viewer?.showLine(line);
   });
+
+  $effect(() => {
+    viewer?.showSelection(selection);
+  });
+
+  /** Clears the picked lines and the text selection. */
+  export function clearSelection(): void {
+    clearTimeout(pending);
+    viewer?.collapseSelection();
+    onSelect?.(null);
+  }
 
   /** Opens the search bar (for touch screens, which have no Ctrl+F). */
   export function openSearch(): void {

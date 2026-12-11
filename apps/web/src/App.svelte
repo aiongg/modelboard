@@ -9,6 +9,7 @@
   import { createHttpFileGateway } from './lib/api/httpFileGateway.ts';
   import { createHttpGithubGateway } from './lib/api/httpGithubGateway.ts';
   import { createHttpSettingsGateway } from './lib/api/httpSettingsGateway.ts';
+  import { createHttpUploadGateway } from './lib/api/httpUploadGateway.ts';
   import { createHttpWorkspaceGateway } from './lib/api/httpWorkspaceGateway.ts';
   import { INPUT_DEVICE_PREFERENCES } from './lib/core/wheel.ts';
   import { watchAppUpdate } from './lib/realtime/appUpdate.ts';
@@ -31,16 +32,20 @@
     setRouter,
     setGithubStore,
     setSettingsStore,
+    setUploadsStore,
     setViewportStore,
     setWorkspacesStore,
   } from './lib/state/context.ts';
+  import { animate } from './lib/actions/animate.ts';
   import { CommandsStore } from './lib/state/commandsStore.svelte.ts';
   import { DevicePrefsStore } from './lib/state/devicePrefsStore.svelte.ts';
   import { LayoutStore } from './lib/state/layoutStore.svelte.ts';
   import { GithubStore } from './lib/state/githubStore.svelte.ts';
   import { SettingsStore } from './lib/state/settingsStore.svelte.ts';
+  import { UploadsStore } from './lib/state/uploadsStore.svelte.ts';
   import { ViewportStore } from './lib/state/viewportStore.svelte.ts';
   import { WorkspacesStore } from './lib/state/workspacesStore.svelte.ts';
+  import { createIndexedDbUploadStorage } from './lib/storage/indexedDbUploads.ts';
   import { createLocalKeyedStorage } from './lib/storage/localKeyedStorage.ts';
   import {
     SavedAttachments,
@@ -82,14 +87,22 @@
     queue: saveQueue,
     agents: agentsStore,
   });
+  const uploadsStore = new UploadsStore(
+    createHttpUploadGateway({
+      onUnauthorized: () => {
+        authStore.markSignedOut();
+      },
+    }),
+    createIndexedDbUploadStorage(),
+  );
   const workspacesStore = new WorkspacesStore(createHttpWorkspaceGateway(http));
   const settingsStore = new SettingsStore(createHttpSettingsGateway(http));
   const commandsStore = new CommandsStore(createHttpCommandGateway(http));
   const githubStore = new GithubStore(createHttpGithubGateway(http));
-  const viewportStore = new ViewportStore(createLocalViewportStorage());
+  const viewportStore = new ViewportStore(createLocalViewportStorage(), animate);
   const layoutStore = new LayoutStore();
   const devicePrefsStore = new DevicePrefsStore(
-    createLocalKeyedStorage('device', z.enum(INPUT_DEVICE_PREFERENCES)),
+    createLocalKeyedStorage('device', z.union([z.enum(INPUT_DEVICE_PREFERENCES), z.boolean()])),
   );
   const router = new Router(browserHistory);
   // A deploy restarts the server, so a reconnect is when a new build can appear.
@@ -100,6 +113,7 @@
   });
   const stopWake = onWake(() => {
     saveQueue.retryNow();
+    uploadsStore.retryFailed();
   });
 
   setAuthStore(authStore);
@@ -113,6 +127,7 @@
   setLayoutStore(layoutStore);
   setDevicePrefsStore(devicePrefsStore);
   setRouter(router);
+  setUploadsStore(uploadsStore);
   setFileGateway(createHttpFileGateway(http));
   void authStore.check();
 
@@ -124,6 +139,7 @@
       void workspacesStore.load();
       void settingsStore.load();
       void agentsStore.resume();
+      void uploadsStore.resume();
     });
   });
 

@@ -1,4 +1,12 @@
-import type { AgentId, BoardItem, ItemId, ItemKind, Size } from '@modelboard/shared';
+import type {
+  AgentId,
+  BoardItem,
+  FileSelection,
+  ItemId,
+  ItemKind,
+  NoteColor,
+  Size,
+} from '@modelboard/shared';
 import type { Component } from 'svelte';
 import type { GithubView } from '../lib/state/githubStore.svelte.ts';
 import type {
@@ -6,6 +14,7 @@ import type {
   AgentChatData,
   FileSource,
   ItemChipView,
+  OverviewCardView,
   ToolDefinition,
   WindowControls,
 } from '../components/types.ts';
@@ -26,12 +35,15 @@ export interface BoardItemContext {
   readonly onFocusAgent: (id: AgentId) => void;
   readonly onNoteText: (id: ItemId, text: string) => void;
   readonly onNoteCommit: (id: ItemId) => void;
+  readonly onNoteColor: (id: ItemId, color: NoteColor) => void;
   /** The workspace's files, for file windows. */
   readonly files: FileSource;
   /** The workspace folder's name. */
   readonly workspaceName: string;
   /** Shows another file or folder in a file window. */
   readonly onFileNavigate: (id: ItemId, path: string) => void;
+  /** Sets or clears the lines picked in a file window. */
+  readonly onFileSelect: (id: ItemId, selection: FileSelection | null) => void;
   readonly onDelete: (id: ItemId) => void;
   /** What GitHub last said about these issues and PRs. */
   readonly github: (repo: string, items: readonly number[]) => GithubView;
@@ -51,6 +63,8 @@ export interface ItemViewProps<I extends BoardItem> {
 export interface ItemKindEntry<K extends ItemKind> {
   /** Renders the window content inside a `BoardWindow`. */
   readonly view: Component<ItemViewProps<ItemOfKind<K>>>;
+  /** What the window's overview card shows (large screens, zoomed out too far to read). */
+  readonly card: (item: ItemOfKind<K>, ctx: BoardItemContext) => OverviewCardView;
   readonly defaultSize: Size;
   readonly minSize: Size;
   /** The tool-rail button that creates this kind, if any. */

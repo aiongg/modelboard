@@ -10,6 +10,7 @@
     getAgentsStore,
     getBoardStores,
     getCommandsStore,
+    getUploadsStore,
     getRouter,
     getSettingsStore,
     getViewportStore,
@@ -17,6 +18,7 @@
   } from '../lib/state/context.ts';
   import { agentChatActions, agentChatData } from './agentChat.ts';
   import { chatFileLinks } from './fileLinks.ts';
+  import { agentUploadActions } from './fileUploads.ts';
   import { backToBoard, itemPath } from './itemRoutes.ts';
 
   interface Props {
@@ -30,10 +32,13 @@
   const settings = getSettingsStore();
   const commands = getCommandsStore();
   const boards = getBoardStores();
+  const uploads = getUploadsStore();
   const router = getRouter();
 
   const board = $derived(boards.get(workspaceId));
-  const chat = $derived(agentChatData(agents, settings, board, commands, agentId, workspaceId));
+  const chat = $derived(
+    agentChatData(agents, settings, board, commands, agentId, workspaceId, uploads),
+  );
   const workspaces = getWorkspacesStore();
   const camera = getViewportStore();
   const actions = $derived(
@@ -44,6 +49,7 @@
       agentId,
       workspaceId,
       openItem,
+      agentUploadActions(board, agents, uploads, workspaceId, agentId),
       chatFileLinks(
         board,
         workspaces,

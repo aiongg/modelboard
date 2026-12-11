@@ -118,6 +118,24 @@
     };
   };
 
+  /**
+   * When the canvas moves sideways on the page (the navigation pinned or unpinned beside it),
+   * pans by the same amount so the board's content stays where it was on screen.
+   */
+  const keepInPlace: Attachment<HTMLElement> = (node) => {
+    let left = node.getBoundingClientRect().left;
+    const observer = new ResizeObserver(() => {
+      const next = node.getBoundingClientRect().left;
+      const shift = next - left;
+      left = next;
+      if (shift !== 0) onViewportChange({ ...viewport, x: viewport.x - shift });
+    });
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+    };
+  };
+
   let width = $state(0);
   let height = $state(0);
   const grid = $derived(dotGrid(viewport));
@@ -148,6 +166,7 @@
     getInputDevice: () => inputDevice,
   })}
   {@attach doubleClick}
+  {@attach keepInPlace}
   {@attach tap((event) => {
     if (onEmptyBoard(event.target)) onEmptyTap?.();
   })}

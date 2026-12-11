@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { FileSelection } from '@modelboard/shared';
   import FileCode from '@lucide/svelte/icons/file-code';
   import X from '@lucide/svelte/icons/x';
   import Icon from '../atoms/Icon.svelte';
@@ -10,6 +11,8 @@
     source: FileSource;
     path: string;
     line: number | null;
+    selection: FileSelection | null;
+    onSelect: (selection: FileSelection | null) => void;
     rootName: string;
     /** From the `BoardWindow` around the file. */
     controls: WindowControls;
@@ -17,7 +20,8 @@
     onClose: () => void;
   }
 
-  let { source, path, line, rootName, controls, onNavigate, onClose }: Props = $props();
+  let { source, path, line, selection, onSelect, rootName, controls, onNavigate, onClose }: Props =
+    $props();
 
   const ARROWS: Record<string, [number, number]> = {
     ArrowLeft: [-1, 0],
@@ -41,7 +45,16 @@
   class:active={controls.active}
   aria-label="File: {path || rootName}"
 >
-  <FileViewer {source} {path} {line} {rootName} {onNavigate} dragHandle={controls.dragHandle}>
+  <FileViewer
+    {source}
+    {path}
+    {line}
+    {selection}
+    {onSelect}
+    {rootName}
+    {onNavigate}
+    dragHandle={controls.dragHandle}
+  >
     {#snippet leading()}
       <button
         type="button"

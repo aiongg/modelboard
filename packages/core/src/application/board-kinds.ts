@@ -10,6 +10,7 @@ import {
   NOTE_TEXT_MAX,
   NoteColor,
   noteFirstLine,
+  selectionRange,
 } from '@modelboard/shared';
 import type {
   Agent,
@@ -33,7 +34,8 @@ import { z } from 'zod';
 import { clampSize } from '../domain/board-item.ts';
 import { InvalidInputError } from '../domain/errors.ts';
 import type { FileSystem, GithubSource, Repositories } from '../domain/ports.ts';
-import { readFileForAgent } from './files.ts';
+import { readFileForAgent, readImageForAgent, readSelectionForAgent } from './files.ts';
+import type { AgentImage } from './files.ts';
 
 /** What the board looks like, loaded once per listing so summaries need no query each. */
 export interface BoardView {
@@ -128,6 +130,8 @@ export interface KindHandler<
   read(item: Item, detail: string | undefined, ctx: KindReadContext): Promise<object>;
   /** What an agent receives when the item is attached to a message. */
   attachmentText(item: Item, ctx: KindReadContext): Promise<string>;
+  /** An image the model sees next to the attachment's text, or a note on why it doesn't. */
+  attachmentImage?(item: Item, ctx: KindReadContext): Promise<AgentImage | { note: string } | null>;
   /** Null when this kind is not created through the board operations. */
   create: KindCreate<Item, CreateInput> | null;
   /** Fields an update may set, merged into the data; null when the data never changes. */
@@ -318,20 +322,38 @@ const FileUpdateInput = z.strictObject({
 
 const fileLabel = (item: FileItem): string => item.data.path || '(workspace folder)';
 
+const fileText = (item: FileItem, ctx: KindReadContext): Promise<string> =>
+  item.data.selection
+    ? readSelectionForAgent(ctx.fs, ctx.workspacePath, item.data.path, item.data.selection)
+    : readFileForAgent(ctx.fs, ctx.workspacePath, item.data.path);
+
 const file: KindHandler<FileItem, typeof FileCreateInput> = {
   kind: 'file',
-  description: 'a file window showing the user a file, screenshot or folder of the workspace',
+  description:
+    'a file window showing the user a file or folder of the workspace, such as an image, a ' +
+    'screenshot or a PDF you saved there',
   summary: (item) => {
     const line = item.data.line == null ? '' : `:${String(item.data.line)}`;
     return clip(`${fileLabel(item)}${line}`, SUMMARY_MAX);
   },
-  title: (item) => clip(fileName(item.data.path) || 'Workspace folder', SUMMARY_MAX),
+  title: (item) => {
+    const range = item.data.selection ? `:${selectionRange(item.data.selection)}` : '';
+    return clip(`${fileName(item.data.path) || 'Workspace folder'}${range}`, SUMMARY_MAX);
+  },
   readDetails: {},
-  read: async (item, _detail, ctx) => ({
-    ...item.data,
-    content: await readFileForAgent(ctx.fs, ctx.workspacePath, item.data.path),
-  }),
-  attachmentText: (item, ctx) => readFileForAgent(ctx.fs, ctx.workspacePath, item.data.path),
+  read: async (item, _detail, ctx) => {
+    const { selection, ...data } = item.data;
+    const content = await fileText(item, ctx);
+    return selection
+      ? {
+          selection: `Lines ${selectionRange(selection)} are selected; the user wants you to look at them.`,
+          ...data,
+          content,
+        }
+      : { ...data, content };
+  },
+  attachmentText: (item, ctx) => fileText(item, ctx),
+  attachmentImage: (item, ctx) => readImageForAgent(ctx.fs, ctx.workspacePath, item.data.path),
   create: {
     input: FileCreateInput,
     defaultSize: ITEM_KIND_SPECS.file.defaultSize,

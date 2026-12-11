@@ -1,6 +1,10 @@
 <script lang="ts">
   import MessageSquare from '@lucide/svelte/icons/message-square';
+  import MessageSquareDashed from '@lucide/svelte/icons/message-square-dashed';
+  import type { AgentStatus } from '@modelboard/shared';
+  import type { AgentActivity } from '../../lib/core/agentStatus.ts';
   import Icon from '../atoms/Icon.svelte';
+  import AgentStatusBadge from './AgentStatusBadge.svelte';
 
   interface Props {
     title: string;
@@ -8,19 +12,28 @@
     elapsed: string;
     /** Message text that matched the search. */
     snippet: string | null;
+    activity: AgentActivity;
+    status: AgentStatus;
+    turnStartedAt: string | null;
+    /** The chat has no window on the board. */
+    closed: boolean;
     onSelect: () => void;
   }
 
-  let { title, elapsed, snippet, onSelect }: Props = $props();
+  let { title, elapsed, snippet, activity, status, turnStartedAt, closed, onSelect }: Props =
+    $props();
 </script>
 
-<button type="button" class="row" onclick={onSelect}>
-  <span class="icon"><Icon icon={MessageSquare} size={16} /></span>
+<button type="button" class="row" class:closed onclick={onSelect}>
+  <span class="icon"><Icon icon={closed ? MessageSquareDashed : MessageSquare} size={16} /></span>
   <span class="text">
     <span class="head">
       <span class="title">{title}</span>
-      <span class="elapsed">{elapsed}</span>
+      {#if activity !== 'idle'}
+        <AgentStatusBadge {activity} {status} {turnStartedAt} showLabel={false} />
+      {/if}
     </span>
+    <span class="meta">{closed ? `Closed · ${elapsed}` : elapsed}</span>
     {#if snippet}<span class="snippet">{snippet}</span>{/if}
   </span>
 </button>
@@ -31,8 +44,8 @@
     align-items: flex-start;
     gap: var(--space-3);
     width: 100%;
-    min-height: 44px;
-    padding: var(--space-2) var(--space-3);
+    min-height: var(--touch-min, 0px);
+    padding: var(--space-1) var(--space-3);
     border: 0;
     border-radius: var(--radius-md);
     background: transparent;
@@ -54,14 +67,14 @@
     display: flex;
     flex-direction: column;
     flex: 1;
-    gap: 2px;
     min-width: 0;
   }
 
   .head {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: var(--space-2);
+    min-height: 20px;
   }
 
   .title {
@@ -74,8 +87,12 @@
     white-space: nowrap;
   }
 
-  .elapsed {
-    flex: none;
+  .closed .title {
+    color: var(--color-ink-muted);
+  }
+
+  .meta {
+    line-height: 1.3;
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
   }

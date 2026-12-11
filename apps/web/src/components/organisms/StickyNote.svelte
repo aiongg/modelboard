@@ -9,6 +9,7 @@
   import IconButton from '../atoms/IconButton.svelte';
   import type { NoteCaret } from '../atoms/noteEditor.ts';
   import ItemChip from '../molecules/ItemChip.svelte';
+  import NoteColorPicker from '../molecules/NoteColorPicker.svelte';
   import NoteEditor from '../molecules/NoteEditor.svelte';
   import NoteMarkdown from '../molecules/NoteMarkdown.svelte';
   import { preloadNoteEditor } from '../molecules/noteEditorLoader.ts';
@@ -26,6 +27,7 @@
     autoFocus?: boolean;
     onTextChange: (text: string) => void;
     onTextCommit: () => void;
+    onColorChange: (color: NoteColor) => void;
     onDelete: () => void;
   }
 
@@ -38,6 +40,7 @@
     autoFocus = false,
     onTextChange,
     onTextCommit,
+    onColorChange,
     onDelete,
   }: Props = $props();
 
@@ -144,6 +147,9 @@
     </button>
     <span class="title">{parts.title ?? 'Note'}</span>
     <span class="actions" data-drag-ignore>
+      {#if controls.active}
+        <NoteColorPicker {color} onPick={onColorChange} />
+      {/if}
       <IconButton icon={Trash} label="Delete note" size="sm" onclick={onDelete} />
     </span>
   </header>

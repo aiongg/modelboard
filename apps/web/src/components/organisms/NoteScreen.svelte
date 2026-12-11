@@ -1,12 +1,14 @@
 <script lang="ts">
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import Trash from '@lucide/svelte/icons/trash-2';
+  import type { NoteColor } from '@modelboard/shared';
   import { flushSync, untrack } from 'svelte';
   import { sourceOffsetAtPoint } from '../../lib/actions/noteCaret.ts';
   import { splitNoteTitle } from '../../lib/core/noteTitle.ts';
   import IconButton from '../atoms/IconButton.svelte';
   import type { NoteCaret } from '../atoms/noteEditor.ts';
   import ItemChip from '../molecules/ItemChip.svelte';
+  import NoteColorPicker from '../molecules/NoteColorPicker.svelte';
   import NoteEditor from '../molecules/NoteEditor.svelte';
   import NoteMarkdown from '../molecules/NoteMarkdown.svelte';
   import { preloadNoteEditor } from '../molecules/noteEditorLoader.ts';
@@ -14,17 +16,28 @@
 
   interface Props {
     text: string;
+    color: NoteColor;
     /** The agent the note came from; null when there is none or its window is gone. */
     source: ItemChipView | null;
     onOpenSource: () => void;
     onTextChange: (text: string) => void;
     onTextCommit: () => void;
+    onColorChange: (color: NoteColor) => void;
     onBack: () => void;
     onDelete: () => void;
   }
 
-  let { text, source, onOpenSource, onTextChange, onTextCommit, onBack, onDelete }: Props =
-    $props();
+  let {
+    text,
+    color,
+    source,
+    onOpenSource,
+    onTextChange,
+    onTextCommit,
+    onColorChange,
+    onBack,
+    onDelete,
+  }: Props = $props();
 
   // An empty note has nothing to read: it opens in the editor.
   let editing = $state(untrack(() => text === ''));
@@ -72,6 +85,7 @@
 <header class="header">
   <IconButton icon={ArrowLeft} label="Back to the board" size="sm" onclick={onBack} />
   <span class="title">{parts.title ?? 'Note'}</span>
+  <NoteColorPicker {color} onPick={onColorChange} />
   <IconButton icon={Trash} label="Delete note" size="sm" onclick={onDelete} />
 </header>
 {#if source !== null}
