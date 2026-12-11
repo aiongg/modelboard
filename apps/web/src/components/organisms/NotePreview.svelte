@@ -124,7 +124,7 @@
     min-height: 0;
     overflow: hidden;
     padding: var(--space-4) 20px;
-    font-size: 0.9375rem;
+    font-size: var(--text-md);
     line-height: 1.6;
     pointer-events: none;
   }

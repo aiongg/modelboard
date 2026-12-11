@@ -245,7 +245,7 @@
     flex: 1;
     min-height: 0;
     padding: var(--space-4) 20px;
-    font-size: 0.9375rem;
+    font-size: var(--text-md);
     line-height: 1.6;
   }
 

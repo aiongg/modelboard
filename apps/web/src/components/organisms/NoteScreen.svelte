@@ -145,7 +145,7 @@
     min-height: 0;
     padding: var(--space-4) 20px calc(var(--space-4) + var(--keyboard-safe-bottom, 0px));
     color: var(--note-ink);
-    font-size: 1rem;
+    font-size: var(--text-md);
     line-height: 1.6;
   }
 
