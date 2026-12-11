@@ -56,7 +56,6 @@
     <ChatHeader
       agent={chat.agent}
       accounts={chat.accounts}
-      warnReread={false}
       activity={chat.activity}
       variant="preview"
     >

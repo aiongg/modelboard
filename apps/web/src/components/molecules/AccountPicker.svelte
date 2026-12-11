@@ -3,6 +3,7 @@
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import UserRound from '@lucide/svelte/icons/user-round';
   import type { Account } from '@modelboard/shared';
+  import { accountChoices } from '../../lib/core/accounts.ts';
   import ChipButton from '../atoms/ChipButton.svelte';
   import Icon from '../atoms/Icon.svelte';
   import Popover from '../atoms/Popover.svelte';
@@ -17,10 +18,10 @@
     planUsage?: ((account: string | null) => PlanUsage | null) | undefined;
     /** The list opened: read plan usage if it is old. */
     onOpen?: (() => void) | undefined;
-    /** The chat has turns, so a change rereads all of it. */
-    warnReread: boolean;
     /** Icon only, for narrow headers; the name is in the tooltip. */
     compact?: boolean;
+    /** A short name beside the icon, for rows with little room. */
+    short?: boolean;
     onChange: (account: string | null) => void;
   }
 
@@ -29,8 +30,8 @@
     accounts,
     planUsage = () => null,
     onOpen,
-    warnReread,
     compact = false,
+    short = false,
     onChange,
   }: Props = $props();
 
@@ -45,17 +46,7 @@
       ? (active?.label ?? 'Default')
       : (accounts.find((a) => a.name === account)?.label ?? account),
   );
-  const choices = $derived<
-    { value: string | null; label: string; detail: string | null; signedOut: boolean }[]
-  >([
-    { value: null, label: 'Active account', detail: active?.label ?? null, signedOut: false },
-    ...accounts.map((a) => ({
-      value: a.name,
-      label: a.label,
-      detail: a.identity,
-      signedOut: a.signedIn === false,
-    })),
-  ]);
+  const choices = $derived(accountChoices(accounts));
 
   function pick(value: string | null) {
     open = false;
@@ -79,7 +70,7 @@
       }}
     >
       <Icon icon={UserRound} size={12} />
-      {#if !compact}<span class="text">{label}</span>{/if}
+      {#if !compact}<span class="text" class:short>{label}</span>{/if}
       <Icon icon={ChevronDown} size={12} />
     </ChipButton>
   </span>
@@ -110,16 +101,13 @@
                 <span>{choice.label}</span>
                 {#if choice.detail}<span class="detail">{choice.detail}</span>{/if}
                 {#if choice.signedOut}<span class="signed-out">Not signed in here</span>{/if}
-                {#if usage}<QuotaDetails {usage} {now} compact />{/if}
+                {#if usage && choice.showUsage}<QuotaDetails {usage} {now} compact />{/if}
               </span>
               {#if choice.value === account}<Icon icon={Check} size={14} />{/if}
             </button>
           </li>
         {/each}
       </ul>
-      {#if warnReread}
-        <p class="warning">Switching rereads the whole chat and rebuilds the prompt cache.</p>
-      {/if}
     </div>
   </Popover>
 </span>
@@ -139,7 +127,12 @@
   .text {
     overflow: hidden;
     max-width: 10em;
+    white-space: nowrap;
     text-overflow: ellipsis;
+  }
+
+  .text.short {
+    max-width: 6em;
   }
 
   .body {
@@ -198,12 +191,5 @@
   .signed-out {
     color: var(--color-warning);
     font-size: var(--text-xs);
-  }
-
-  .warning {
-    margin: var(--space-1) var(--space-2) 0;
-    color: var(--color-warning);
-    font-size: var(--text-xs);
-    line-height: 1.4;
   }
 </style>
