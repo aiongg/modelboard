@@ -3,6 +3,7 @@ import { makeBoardOperations } from './board-operations.ts';
 import type { CoreDeps } from './deps.ts';
 import { makeFileUseCases } from './files.ts';
 import { makeFsUseCases } from './fs.ts';
+import { makeGithubUseCases } from './github.ts';
 import { makeItemUseCases } from './items.ts';
 import { makeSettingsUseCases } from './settings.ts';
 import { makeSpawnAgents } from './spawn-agents.ts';
@@ -15,6 +16,7 @@ export const makeUseCases = (deps: CoreDeps) => ({
   settings: makeSettingsUseCases(deps),
   fs: makeFsUseCases(deps),
   files: makeFileUseCases(deps),
+  github: makeGithubUseCases(deps),
   spawnAgents: makeSpawnAgents(deps),
   board: makeBoardOperations(deps),
 });

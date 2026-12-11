@@ -28,6 +28,8 @@ export const itemLabel = (
   switch (item.kind) {
     case 'note':
       return { kind: 'note', title: noteFirstLine(item.data.text) ?? 'Empty note' };
+    case 'github':
+      return { kind: 'github', title: item.data.repo };
     case 'agent':
       return { kind: 'agent', title: agentTitle(item.data.agentId) ?? 'Agent' };
     case 'file':

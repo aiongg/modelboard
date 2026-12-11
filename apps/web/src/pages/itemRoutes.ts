@@ -1,9 +1,16 @@
 import type { BoardItem, ItemId, WorkspaceId } from '@modelboard/shared';
 import type { Router } from '../lib/routing/router.svelte.ts';
-import { agentPath, filePath, notePath, workspacePath, type Route } from '../lib/routing/routes.ts';
+import {
+  agentPath,
+  filePath,
+  githubPath,
+  notePath,
+  workspacePath,
+  type Route,
+} from '../lib/routing/routes.ts';
 
 /** A route to one board item: full screen on small screens, focused on large ones. */
-export type ItemRoute = Extract<Route, { readonly kind: 'agent' | 'note' | 'file' }>;
+export type ItemRoute = Extract<Route, { readonly kind: 'agent' | 'note' | 'github' | 'file' }>;
 
 export const itemPath = (workspaceId: WorkspaceId, item: BoardItem): string => {
   switch (item.kind) {
@@ -11,6 +18,8 @@ export const itemPath = (workspaceId: WorkspaceId, item: BoardItem): string => {
       return agentPath(workspaceId, item.data.agentId);
     case 'note':
       return notePath(workspaceId, item.id);
+    case 'github':
+      return githubPath(workspaceId, item.id);
     case 'file':
       return filePath(workspaceId, item.id);
   }
@@ -27,6 +36,7 @@ export const routedItem = (
         (i) => i.kind === 'agent' && i.data.agentId === route.agentId,
       );
     case 'note':
+    case 'github':
     case 'file':
       return items.get(route.itemId);
   }

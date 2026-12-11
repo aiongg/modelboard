@@ -5,10 +5,11 @@ export type Route =
   | { readonly kind: 'workspace'; readonly workspaceId: WorkspaceId }
   | { readonly kind: 'agent'; readonly workspaceId: WorkspaceId; readonly agentId: AgentId }
   | { readonly kind: 'note'; readonly workspaceId: WorkspaceId; readonly itemId: ItemId }
+  | { readonly kind: 'github'; readonly workspaceId: WorkspaceId; readonly itemId: ItemId }
   | { readonly kind: 'file'; readonly workspaceId: WorkspaceId; readonly itemId: ItemId }
   | { readonly kind: 'not_found'; readonly path: string };
 
-/** `/`, `/w/:workspaceId`, `…/a/:agentId`, `…/n/:itemId` and `…/f/:itemId` under it; ids are UUIDs. */
+/** `/`, `/w/:workspaceId`, and under it `…/a/:agentId`, `…/n/:itemId`, `…/g/:itemId`, `…/f/:itemId`; ids are UUIDs. */
 export const parseRoute = (pathname: string): Route => {
   const segments = pathname.split('/').filter(Boolean).map(decodeURIComponent);
   if (segments.length === 0) return { kind: 'home' };
@@ -24,6 +25,9 @@ export const parseRoute = (pathname: string): Route => {
   const itemId = ItemId.safeParse(id);
   if (type === 'n' && itemId.success) {
     return { kind: 'note', workspaceId: workspaceId.data, itemId: itemId.data };
+  }
+  if (type === 'g' && itemId.success) {
+    return { kind: 'github', workspaceId: workspaceId.data, itemId: itemId.data };
   }
   if (type === 'f' && itemId.success) {
     return { kind: 'file', workspaceId: workspaceId.data, itemId: itemId.data };
@@ -41,6 +45,8 @@ export const routePath = (route: Route): string => {
       return `/w/${route.workspaceId}/a/${route.agentId}`;
     case 'note':
       return `/w/${route.workspaceId}/n/${route.itemId}`;
+    case 'github':
+      return `/w/${route.workspaceId}/g/${route.itemId}`;
     case 'file':
       return `/w/${route.workspaceId}/f/${route.itemId}`;
     case 'not_found':
@@ -57,6 +63,9 @@ export const routeWorkspaceId = (route: Route): WorkspaceId | null =>
 
 export const agentPath = (workspaceId: WorkspaceId, agentId: AgentId): string =>
   routePath({ kind: 'agent', workspaceId, agentId });
+
+export const githubPath = (workspaceId: WorkspaceId, itemId: ItemId): string =>
+  routePath({ kind: 'github', workspaceId, itemId });
 
 export const notePath = (workspaceId: WorkspaceId, itemId: ItemId): string =>
   routePath({ kind: 'note', workspaceId, itemId });

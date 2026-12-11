@@ -1,6 +1,9 @@
 import {
   fileName,
+  GITHUB_ITEMS_MAX,
   GRID_SIZE,
+  GithubNumbers,
+  GithubRepo,
   ITEM_KIND_SPECS,
   normalizeFilePath,
   NOTE_COLORS,
@@ -17,18 +20,19 @@ import type {
   BoardId,
   BoardItem,
   FileItem,
+  GithubItem,
+  GithubItemInfo,
   ItemId,
   ItemKind,
   NoteItem,
   Rect,
   Size,
   Timestamp,
-  WorkspaceId,
 } from '@modelboard/shared';
 import { z } from 'zod';
 import { clampSize } from '../domain/board-item.ts';
 import { InvalidInputError } from '../domain/errors.ts';
-import type { FileSystem, Repositories } from '../domain/ports.ts';
+import type { FileSystem, GithubSource, Repositories } from '../domain/ports.ts';
 import { readFileForAgent } from './files.ts';
 
 /** What the board looks like, loaded once per listing so summaries need no query each. */
@@ -39,8 +43,9 @@ export interface BoardView {
 export interface KindReadContext {
   repos: Repositories;
   fs: FileSystem;
-  /** The workspace whose board holds the item. */
-  workspaceId: WorkspaceId;
+  github: GithubSource;
+  /** Folder of the workspace the item is on. */
+  workspacePath: string;
 }
 
 export interface KindCreateContext {
@@ -54,6 +59,46 @@ export interface KindCreateContext {
   /** The agent creating the item. */
   callerAgentId: AgentId;
 }
+
+/** Find-and-replace edit of a text field; `old` must occur once unless `all` is set. */
+export const TextEdit = z.strictObject({
+  old: z.string().min(1).describe('Text to find, exactly as in the note'),
+  new: z.string().describe('Replacement text'),
+  all: z.boolean().optional().describe('Replace every occurrence instead of requiring one'),
+});
+export type TextEdit = z.infer<typeof TextEdit>;
+export const TEXT_EDITS_MAX = 20;
+
+export type EditsResult =
+  { ok: true; data: Record<string, unknown> } | { ok: false; message: string };
+
+/** Applies the edits in order; stops at the first one whose `old` is missing or ambiguous. */
+export const applyTextEdits = (
+  text: string,
+  edits: readonly TextEdit[],
+  max: number,
+): { ok: true; text: string } | { ok: false; message: string } => {
+  let result = text;
+  for (const [index, edit] of edits.entries()) {
+    const label = `Edit ${String(index + 1)}`;
+    const count = result.split(edit.old).length - 1;
+    if (count === 0) return { ok: false, message: `${label}: old text not found` };
+    if (count > 1 && edit.all !== true) {
+      return {
+        ok: false,
+        message: `${label}: old text occurs ${String(count)} times; add context to make it unique or set all`,
+      };
+    }
+    result = result.split(edit.old).join(edit.new);
+  }
+  if (result.length > max) {
+    return {
+      ok: false,
+      message: `The edited text is ${String(result.length)} characters; the limit is ${String(max)}`,
+    };
+  }
+  return { ok: true, text: result };
+};
 
 export interface KindCreate<Item extends BoardItem, Input extends z.ZodObject> {
   /** Fields carry `.describe()` texts; tool descriptions are built from them. */
@@ -87,6 +132,8 @@ export interface KindHandler<
   create: KindCreate<Item, CreateInput> | null;
   /** Fields an update may set, merged into the data; null when the data never changes. */
   updateData: z.ZodObject | null;
+  /** Present when the kind's text can be changed by find-and-replace; returns the data to merge. */
+  applyEdits?(item: Item, edits: readonly TextEdit[]): EditsResult;
   deletable: boolean;
 }
 
@@ -137,6 +184,10 @@ const note: KindHandler<NoteItem, typeof NoteCreateInput> = {
     }),
   },
   updateData: NoteCreateInput.partial(),
+  applyEdits: (item, edits) => {
+    const result = applyTextEdits(item.data.text, edits, NOTE_TEXT_MAX);
+    return result.ok ? { ok: true, data: { text: result.text } } : result;
+  },
   deletable: true,
 };
 
@@ -270,9 +321,9 @@ const file: KindHandler<FileItem, typeof FileCreateInput> = {
   readDetails: {},
   read: async (item, _detail, ctx) => ({
     ...item.data,
-    content: await readFileForAgent(ctx, ctx.workspaceId, item.data.path),
+    content: await readFileForAgent(ctx.fs, ctx.workspacePath, item.data.path),
   }),
-  attachmentText: (item, ctx) => readFileForAgent(ctx, ctx.workspaceId, item.data.path),
+  attachmentText: (item, ctx) => readFileForAgent(ctx.fs, ctx.workspacePath, item.data.path),
   create: {
     input: FileCreateInput,
     defaultSize: ITEM_KIND_SPECS.file.defaultSize,
@@ -299,9 +350,82 @@ const file: KindHandler<FileItem, typeof FileCreateInput> = {
   deletable: true,
 };
 
+const GithubCreateInput = z.strictObject({
+  repo: GithubRepo.describe('The repository as owner/name'),
+  items: GithubNumbers.describe(
+    `Issue and pull request numbers, up to ${String(GITHUB_ITEMS_MAX)}`,
+  ),
+});
+
+const githubSummary = (data: GithubItem['data']): string =>
+  `${data.repo} ${data.items.length === 0 ? '(no items)' : data.items.map((n) => `#${String(n)}`).join(', ')}`;
+
+const githubBlock = (info: GithubItemInfo): string => {
+  if (info.type === 'missing') return `#${String(info.number)}: not found in this repository`;
+  const lines = [
+    `#${String(info.number)} ${info.title}`,
+    `${info.type === 'pull_request' ? (info.isDraft ? 'Draft pull request' : 'Pull request') : 'Issue'}, ${info.state}, by ${info.author ?? 'unknown'}`,
+    `Labels: ${info.labels.map((l) => l.name).join(', ') || 'none'}`,
+  ];
+  if (info.type === 'pull_request') {
+    lines.push(
+      `Branch: ${info.headRefName}`,
+      `Review: ${info.reviewDecision.replace('_', ' ')}; ${info.mergeable}`,
+      `CI: ${info.ci.state}${info.ci.failing.length > 0 ? ` (failing: ${info.ci.failing.join(', ')})` : ''}`,
+    );
+  } else if (info.closingPullRequests.length > 0) {
+    lines.push(
+      `Closed by: ${info.closingPullRequests.map((p) => `#${String(p.number)} (${p.state})`).join(', ')}`,
+    );
+  }
+  if (info.body !== '') lines.push('', info.body);
+  lines.push('', info.url);
+  return lines.join('\n');
+};
+
+/** The tracked items as text for an agent, or why they could not be read. */
+const githubText = async (
+  item: GithubItem,
+  { github, workspacePath }: KindReadContext,
+): Promise<string> => {
+  if (item.data.items.length === 0) return `${item.data.repo}: no issues or pull requests tracked`;
+  const result = await github.items(item.data.repo, item.data.items, workspacePath);
+  if (!result.ok) return `${item.data.repo}: could not read GitHub: ${result.message}`;
+  return result.items.map(githubBlock).join('\n\n---\n\n');
+};
+
+const githubKind: KindHandler<GithubItem, typeof GithubCreateInput> = {
+  kind: 'github',
+  description:
+    'a window that tracks GitHub issues and PRs the user asked you to work on; shows state and CI live',
+  summary: (item) => githubSummary(item.data),
+  title: (item) => item.data.repo,
+  readDetails: {},
+  read: async (item, _detail, ctx) => ({ ...item.data, text: await githubText(item, ctx) }),
+  attachmentText: (item, ctx) => githubText(item, ctx),
+  create: {
+    input: GithubCreateInput,
+    defaultSize: { width: 20 * GRID_SIZE, height: 25 * GRID_SIZE },
+    build: (input, ctx) => ({
+      id: ctx.itemId,
+      boardId: ctx.boardId,
+      kind: 'github',
+      x: ctx.rect.x,
+      y: ctx.rect.y,
+      ...clampSize('github', ctx.rect),
+      z: ctx.z,
+      data: { repo: input.repo, items: input.items },
+      createdAt: ctx.now,
+      updatedAt: ctx.now,
+    }),
+  },
+  updateData: GithubCreateInput.partial(),
+  deletable: true,
+};
+
 export const KIND_HANDLERS: {
   readonly [K in ItemKind]: KindHandler<Extract<BoardItem, { kind: K }>>;
-} = { note, agent, file };
+} = { note, agent, github: githubKind, file };
 
 /** The handler for an item's kind, typed for code that handles every kind alike. */
 export const kindHandler = (kind: ItemKind): KindHandler<BoardItem> => KIND_HANDLERS[kind];

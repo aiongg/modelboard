@@ -2,7 +2,13 @@ import { unlinkSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { NotFoundError } from '@modelboard/core';
-import type { AccountDirectory, Clock, FileSystem, Repositories } from '@modelboard/core';
+import type {
+  AccountDirectory,
+  Clock,
+  FileSystem,
+  GithubSource,
+  Repositories,
+} from '@modelboard/core';
 import {
   InternalMessageInput,
   InternalPermissionInput,
@@ -39,6 +45,7 @@ export interface WorkerDeps {
   release: string;
   repos: Repositories;
   fs: FileSystem;
+  github: GithubSource;
   runtime: AgentRuntime;
   accounts: AccountDirectory;
   clock: Clock;
@@ -82,6 +89,7 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
     broker: new PermissionBroker(records, logger),
     repos: deps.repos,
     fs: deps.fs,
+    github: deps.github,
     accounts: deps.accounts,
     slots: channel,
     clock: deps.clock,

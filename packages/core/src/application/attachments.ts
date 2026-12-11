@@ -1,5 +1,5 @@
 import type { AttachmentSnapshot, ItemId, WorkspaceId } from '@modelboard/shared';
-import type { FileSystem, Repositories } from '../domain/ports.ts';
+import type { FileSystem, GithubSource, Repositories } from '../domain/ports.ts';
 import { kindHandler } from './board-kinds.ts';
 
 /**
@@ -7,13 +7,14 @@ import { kindHandler } from './board-kinds.ts';
  * board are found; any other id snapshots as removed. Ids are read once each, in order.
  */
 export const snapshotAttachments = async (
-  { repos, fs }: { repos: Repositories; fs: FileSystem },
+  { repos, fs, github }: { repos: Repositories; fs: FileSystem; github: GithubSource },
   workspaceId: WorkspaceId,
   itemIds: readonly ItemId[],
 ): Promise<AttachmentSnapshot[]> => {
   const unique = [...new Set(itemIds)];
   if (unique.length === 0) return [];
-  const [items, agents] = await Promise.all([
+  const [workspace, items, agents] = await Promise.all([
+    repos.workspaces.findById(workspaceId),
     repos.items.listByWorkspace(workspaceId),
     repos.agents.listByWorkspace(workspaceId),
   ]);
@@ -29,7 +30,12 @@ export const snapshotAttachments = async (
         item: {
           kind: item.kind,
           title: handler.title(item, view),
-          content: await handler.attachmentText(item, { repos, fs, workspaceId }),
+          content: await handler.attachmentText(item, {
+            repos,
+            fs,
+            github,
+            workspacePath: workspace?.path ?? '/',
+          }),
         },
       };
     }),

@@ -7,6 +7,7 @@ import {
   KyselyTransactionRunner,
   makeUseCases,
   NO_CHAT_SEARCH,
+  NO_GITHUB,
   NodeFileSystem,
   runMigrations,
   systemClock,
@@ -55,6 +56,7 @@ const setup = async () => {
       release: dir,
       repos,
       fs: new NodeFileSystem(dir),
+      github: NO_GITHUB,
       runtime,
       accounts,
       clock: systemClock,
@@ -73,6 +75,7 @@ const setup = async () => {
       fs: new NodeFileSystem(dir),
       accounts,
       chatSearch: NO_CHAT_SEARCH,
+      github: NO_GITHUB,
     });
 
   /** One agent host process: its own event bus, scheduler and supervisor. */

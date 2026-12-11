@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { newItemId } from '@modelboard/shared';
 import type {
   Agent,
@@ -6,7 +7,6 @@ import type {
   ItemId,
   ItemKind,
   Rect,
-  Timestamp,
   WorkspaceId,
 } from '@modelboard/shared';
 import { z } from 'zod';
@@ -14,14 +14,15 @@ import { applyItemPatch, nextZ } from '../domain/board-item.ts';
 import { InvalidInputError, NotFoundError, StaleVersionError } from '../domain/errors.ts';
 import { ORIGIN_ANCHOR, placeInRowRightOf } from '../domain/placement.ts';
 import type { Repositories } from '../domain/ports.ts';
-import { kindHandler } from './board-kinds.ts';
+import { kindHandler, TEXT_EDITS_MAX } from './board-kinds.ts';
+import type { TextEdit } from './board-kinds.ts';
 import type { CoreDeps } from './deps.ts';
 
 /** An item as the board operations report it. `version` changes on every write. */
 export interface BoardItemRef {
   itemId: ItemId;
   kind: ItemKind;
-  version: Timestamp;
+  version: string;
   rect: Rect;
 }
 
@@ -42,9 +43,11 @@ export interface BoardCreateInput {
 }
 
 export interface BoardUpdateInput {
-  /** Required with `data`: the version the change is based on. */
+  /** Required with `data`: the version the change is based on. Optional with `edits`. */
   version?: string | undefined;
   data?: Record<string, unknown> | undefined;
+  /** Find-and-replace edits for kinds that support them; applied to the current text. */
+  edits?: readonly TextEdit[] | undefined;
   rect?: { [K in keyof Rect]?: number | undefined } | undefined;
 }
 
@@ -66,10 +69,21 @@ const QUIET_ROUNDS = 3;
 const defaultSleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Short stable hash of the item's data; rect and z changes leave it alone. */
+const versionOf = (item: BoardItem): string =>
+  createHash('sha256').update(stableJson(item.data)).digest('hex').slice(0, 16);
+
+const stableJson = (value: unknown): string =>
+  JSON.stringify(value, (_key, v: unknown) =>
+    v !== null && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : v,
+  );
+
 const refOf = (item: BoardItem): BoardItemRef => ({
   itemId: item.id,
   kind: item.kind,
-  version: item.updatedAt,
+  version: versionOf(item),
   rect: { x: item.x, y: item.y, width: item.width, height: item.height },
 });
 
@@ -85,7 +99,7 @@ const parseWith = <T>(schema: z.ZodType<T>, value: unknown, what: string): T => 
  * publish the same events as the browser's, so open boards update live.
  */
 export const makeBoardOperations = (
-  { repos, tx, clock, events, fs }: CoreDeps,
+  { repos, tx, clock, events, fs, github }: CoreDeps,
   options: BoardOperationsOptions = {},
 ) => {
   const quietMs = options.quietMs ?? QUIET_MS;
@@ -136,13 +150,12 @@ export const makeBoardOperations = (
       if (detail !== undefined && !(detail in handler.readDetails)) {
         throw new InvalidInputError(`A ${item.kind} has no detail "${detail}"`);
       }
+      const workspace = await repos.workspaces.findById(caller.workspaceId);
+      if (!workspace) throw new NotFoundError('workspace', caller.workspaceId);
+      const workspacePath = workspace.path;
       return {
         ...refOf(item),
-        content: await handler.read(item, detail, {
-          repos,
-          fs,
-          workspaceId: caller.workspaceId,
-        }),
+        content: await handler.read(item, detail, { repos, fs, github, workspacePath }),
       };
     },
 
@@ -189,10 +202,17 @@ export const makeBoardOperations = (
       callerId: AgentId,
       itemId: ItemId,
       input: BoardUpdateInput,
-    ): Promise<BoardItemRef> => {
+    ): Promise<BoardItemRef & { textLength?: number }> => {
       const changesData = input.data !== undefined && Object.keys(input.data).length > 0;
-      if (!changesData && input.rect === undefined) {
-        throw new InvalidInputError('Give data or rect to change');
+      const edits = input.edits;
+      if (edits !== undefined) {
+        if (changesData) throw new InvalidInputError('Give data or edits, not both');
+        if (edits.length === 0 || edits.length > TEXT_EDITS_MAX) {
+          throw new InvalidInputError(`Give 1 to ${String(TEXT_EDITS_MAX)} edits`);
+        }
+      }
+      if (!changesData && edits === undefined && input.rect === undefined) {
+        throw new InvalidInputError('Give data, edits or rect to change');
       }
       if (changesData && input.version === undefined) {
         throw new InvalidInputError('Changing data needs the version you last read');
@@ -202,11 +222,24 @@ export const makeBoardOperations = (
           const caller = await callerOf(r, callerId);
           const item = await itemFor(r, caller, itemId);
           let patchData: Record<string, unknown> | undefined;
-          if (changesData) {
+          if (edits !== undefined) {
+            const handler = kindHandler(item.kind);
+            if (!handler.applyEdits) throw new InvalidInputError(`A ${item.kind} takes no edits`);
+            const quietFor = Date.parse(clock.now()) - Date.parse(item.updatedAt);
+            if (quietFor < quietMs && round < QUIET_ROUNDS) return { waitMs: quietMs - quietFor };
+            // Edits merge with changes made since `version`, so a stale version is not an error.
+            const applied = handler.applyEdits(item, edits);
+            if (!applied.ok) {
+              throw new InvalidInputError(
+                `Not written. ${applied.message}. Current version: ${versionOf(item)}; use board_read for the text.`,
+              );
+            }
+            patchData = applied.data;
+          } else if (changesData) {
             const schema = kindHandler(item.kind).updateData;
             if (!schema) throw new InvalidInputError(`The data of a ${item.kind} cannot change`);
             patchData = parseWith(schema, input.data, `${item.kind} data`);
-            if (input.version !== item.updatedAt) {
+            if (input.version !== versionOf(item)) {
               throw new StaleVersionError(itemId, input.version ?? '');
             }
             const now = Date.parse(clock.now());
@@ -226,7 +259,11 @@ export const makeBoardOperations = (
           continue;
         }
         events.publish(outcome.workspaceId, { type: 'board.item_upserted', item: outcome.item });
-        return refOf(outcome.item);
+        return {
+          ...refOf(outcome.item),
+          ...(edits !== undefined &&
+            outcome.item.kind === 'note' && { textLength: outcome.item.data.text.length }),
+        };
       }
     },
 

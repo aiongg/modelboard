@@ -6,7 +6,7 @@ export { makeUseCases } from './application/index.ts';
 export type { UseCases } from './application/index.ts';
 export type { AgentUseCases } from './application/agents.ts';
 export { snapshotAttachments } from './application/attachments.ts';
-export { kindHandler } from './application/board-kinds.ts';
+export { kindHandler, TextEdit, TEXT_EDITS_MAX } from './application/board-kinds.ts';
 export type { KindHandler } from './application/board-kinds.ts';
 export { makeBoardOperations } from './application/board-operations.ts';
 export type {
@@ -20,6 +20,7 @@ export type {
 } from './application/board-operations.ts';
 export type { FileUseCases } from './application/files.ts';
 export type { FsUseCases } from './application/fs.ts';
+export type { GithubUseCases } from './application/github.ts';
 export type { ItemUseCases } from './application/items.ts';
 export type { SettingsUseCases } from './application/settings.ts';
 export { SPAWN_MAX } from './application/spawn-agents.ts';
@@ -34,6 +35,9 @@ export {
   NO_CHAT_SEARCH,
   parseSearchOutput,
 } from './infrastructure/command-chat-search.ts';
+export { CachedGithub, NO_GITHUB } from './infrastructure/cached-github.ts';
+export { GhCliGithub } from './infrastructure/gh-cli-github.ts';
+export { mapGraphqlResponse, buildQuery } from './infrastructure/github-graphql.ts';
 export { systemClock } from './infrastructure/clock.ts';
 export { createDatabase } from './infrastructure/db/database.ts';
 export { runMigrations } from './infrastructure/db/migrate.ts';

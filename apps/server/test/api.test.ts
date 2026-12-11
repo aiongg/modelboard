@@ -256,6 +256,18 @@ describe('api', () => {
     expect(items.sort()).toEqual([open.itemId, reopen.itemId].sort());
   });
 
+  it('validates GitHub queries and returns GitHub failures as a message', async () => {
+    const workspace = await openWorkspace();
+    const base = `/api/workspaces/${workspace.workspace.id}/github/items`;
+    await request(t.app).get(`${base}?repo=nope&numbers=1`).expect(400);
+    await request(t.app).get(`${base}?repo=a/b&numbers=0`).expect(400);
+    await request(t.app)
+      .get(`/api/workspaces/${newWorkspaceId()}/github/items?repo=a/b&numbers=1`)
+      .expect(404);
+    const res = await request(t.app).get(`${base}?repo=a/b&numbers=1,2`).expect(200);
+    expect(res.body).toEqual({ ok: false, message: 'GitHub is not available here' });
+  });
+
   it('keeps folder browsing inside home', async () => {
     const listing = await request(t.app).get('/api/fs/dirs').expect(200);
     expect(listing.body).toMatchObject({ path: t.home, parent: null, entries: [{ name: 'proj' }] });

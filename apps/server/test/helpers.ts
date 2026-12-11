@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { Repositories } from '@modelboard/core';
 import {
   CommandChatSearch,
+  NO_GITHUB,
   createDatabase,
   createRepositories,
   KyselyTransactionRunner,
@@ -55,6 +56,7 @@ export const buildTestApp = async (
     fs,
     accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve(home) },
     chatSearch: new CommandChatSearch(chatSearchCmd),
+    github: NO_GITHUB,
   });
   const app = createApp({
     useCases,

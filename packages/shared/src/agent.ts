@@ -67,8 +67,11 @@ export const Agent = z.object({
   parentAgentId: AgentId.nullable(),
   claudeSessionId: z.string().min(1).nullable(),
   status: AgentStatus,
-  /** When the current or last turn started: set as the status enters a turn, kept after it. */
-  turnStartedAt: Timestamp.nullable(),
+  /**
+   * When the current or last turn started: set as the status enters a turn, kept after it.
+   * Defaults to null because workers on an earlier release send agents without it.
+   */
+  turnStartedAt: Timestamp.nullable().default(null),
   lastActivityAt: Timestamp.nullable(),
   usage: AgentUsage,
   context: AgentContext.nullable(),

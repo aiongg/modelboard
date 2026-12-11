@@ -23,6 +23,7 @@ const EnvSchema = z.object({
   XDG_CONFIG_HOME: optionalString,
   CLAUDE_ACCOUNT_CMD: optionalString,
   CHAT_SEARCH_CMD: optionalString,
+  GH_BIN: optionalString,
   AGENT_HOST_SOCKET: optionalString,
   XDG_RUNTIME_DIR: optionalString,
 });
@@ -42,6 +43,8 @@ export interface Config {
   claudeAccountCmd: string;
   /** Searches Claude Code transcripts for closed chats; title search only without it. */
   chatSearchCmd: string;
+  /** The `gh` executable: `GH_BIN`, else `gh` found on PATH when it runs. */
+  ghBin: string;
   agentHostSocket: string;
   /** Offered by /api/models while the agent host cannot be asked. */
   fallbackModels: readonly ModelOption[];
@@ -80,6 +83,7 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     authFile: authFilePath(env),
     homeDir: home,
     claudeAccountCmd: untildify(e.CLAUDE_ACCOUNT_CMD ?? '~/.local/bin/claude-account', home),
+    ghBin: e.GH_BIN ? untildify(e.GH_BIN, home) : 'gh',
     chatSearchCmd: untildify(e.CHAT_SEARCH_CMD ?? '~/.local/bin/muxboard', home),
     agentHostSocket: untildify(
       e.AGENT_HOST_SOCKET ?? join(runtimeDir, 'modelboard', 'agent-host.sock'),

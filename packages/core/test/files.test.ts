@@ -13,6 +13,7 @@ import {
   makeBoardOperations,
   makeUseCases,
   NO_CHAT_SEARCH,
+  NO_GITHUB,
   NodeFileSystem,
   NotFoundError,
   PathNotAllowedError,
@@ -32,6 +33,7 @@ const deps = () => ({
   fs: new NodeFileSystem(home),
   accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve('/x') },
   chatSearch: NO_CHAT_SEARCH,
+  github: NO_GITHUB,
 });
 
 const write = (path: string, content: string | Uint8Array): void => {

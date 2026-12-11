@@ -72,3 +72,22 @@ it('keeps attached items in the draft across a reload and sends them with the me
   expect(again.attachItem(agentId, newItemId())).toBe(false);
   expect(again.draftAttachments.get(agentId)).toHaveLength(MESSAGE_ATTACHMENTS_MAX);
 });
+
+it('clears a failed load once the chat loads', async () => {
+  const storage = {
+    drafts: memory<string>(),
+    draftAttachments: memory<readonly MessageAttachment[]>(),
+    outbox: memory<StoredMessage>(),
+    seen: memory<Timestamp>(),
+  };
+  const agentId = newAgentId();
+  const listEntries = vi
+    .fn<AgentGateway['listEntries']>()
+    .mockRejectedValueOnce(new Error('timed out'))
+    .mockResolvedValue([]);
+  const store = new AgentsStore({ listEntries } as unknown as AgentGateway, storage);
+  await store.ensureEntries(agentId);
+  expect(store.errors.get(agentId)).toMatch(/Couldn't load the chat/);
+  await store.ensureEntries(agentId);
+  expect(store.errors.has(agentId)).toBe(false);
+});

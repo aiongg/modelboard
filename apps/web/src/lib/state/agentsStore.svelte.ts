@@ -56,6 +56,8 @@ export interface AgentsStorage {
 /** Key of the `seen` record from which on turns count as unseen; earlier ones count as seen. */
 const SEEN_SINCE = 'since';
 
+const LOAD_ERROR = "Couldn't load the chat: ";
+
 /**
  * Agents of every loaded workspace, their transcript entries, live partial text, and the
  * messages typed here that the server has not echoed yet. The server owns agents (the host
@@ -377,9 +379,10 @@ export class AgentsStore {
           cursor = last.seq;
         }
         this.loaded.add(agentId);
+        if (this.errors.get(agentId)?.startsWith(LOAD_ERROR)) this.errors.delete(agentId);
       } catch (error) {
         console.warn('Loading the transcript failed', error);
-        this.errors.set(agentId, `Couldn't load the chat: ${errorMessage(error)}`);
+        this.errors.set(agentId, `${LOAD_ERROR}${errorMessage(error)}`);
       } finally {
         this.#loading.delete(agentId);
       }

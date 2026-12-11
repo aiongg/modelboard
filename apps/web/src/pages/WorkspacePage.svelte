@@ -42,6 +42,7 @@
     getFileGateway,
     getLayoutStore,
     getRouter,
+    getGithubStore,
     getSettingsStore,
     getViewportStore,
     getWorkspacesStore,
@@ -62,6 +63,13 @@
   const boards = getBoardStores();
   const agents = getAgentsStore();
   const settings = getSettingsStore();
+  const github = getGithubStore();
+  const ITEM_LABELS: Record<ItemKind, string> = {
+    agent: 'Agent window',
+    note: 'Note',
+    github: 'GitHub window',
+    file: 'File window',
+  };
   const camera = getViewportStore();
   const layout = getLayoutStore();
   const devicePrefs = getDevicePrefsStore();
@@ -219,6 +227,13 @@
     onDelete: (id) => {
       board.deleteItem(id);
     },
+    github: (repo, items) => github.view(workspaceId, repo, items),
+    onGithubRefresh: (repo, items) => {
+      void github.refresh(workspaceId, repo, items);
+    },
+    onGithubItems: (id, items) => {
+      board.setGithubItems(id, items);
+    },
   };
 
   function removal(item: BoardItem): WindowRemoval {
@@ -228,6 +243,9 @@
     if (item.kind === 'note') {
       const warning = item.data.text === '' ? null : 'Delete this note?';
       return { label: 'Delete note', icon: Trash, warning, confirmLabel: 'Delete', run };
+    }
+    if (item.kind === 'github') {
+      return { label: 'Close GitHub window', icon: X, warning: null, confirmLabel: 'Close', run };
     }
     if (item.kind === 'file') {
       return { label: 'Close file window', icon: X, warning: null, confirmLabel: 'Close', run };
@@ -268,6 +286,8 @@
       createAgent(camera.worldCentre);
     },
     note: createNote,
+    // No tool: agents open these.
+    github: () => undefined,
     file: () => {
       const id = board.createFile(camera.worldCentre);
       if (id && layout.compact) openItem(id);
@@ -338,7 +358,7 @@
           z={item.z}
           minSize={BOARD_ITEM_KINDS[item.kind].minSize}
           zoom={camera.zoom}
-          label={item.kind === 'agent' ? 'Agent window' : 'Note'}
+          label={ITEM_LABELS[item.kind]}
           active={item.id === activeId}
           touch={layout.compact}
           selected={item.id === selectedId}

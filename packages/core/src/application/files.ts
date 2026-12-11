@@ -48,13 +48,12 @@ const formatSize = (bytes: number): string =>
 
 /** A file or folder as an agent reads it: a folder's listing, a text file's start, else a line. */
 export const readFileForAgent = async (
-  { repos, fs }: { repos: Repositories; fs: FileSystem },
-  workspaceId: WorkspaceId,
+  fs: FileSystem,
+  root: string,
   path: string,
 ): Promise<string> => {
   const shown = path === '' ? '(workspace folder)' : path;
   try {
-    const root = await workspaceRoot(repos, workspaceId);
     const file = await fs.statInside(root, path);
     if (file.kind === 'dir') {
       const entries = await fs.listInside(root, path);
