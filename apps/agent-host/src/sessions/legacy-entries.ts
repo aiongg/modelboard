@@ -1,8 +1,10 @@
 import { NotFoundError } from '@modelboard/core';
 import type { AgentMark, Repositories } from '@modelboard/core';
+import { UserMessageEntry } from '@modelboard/shared';
 import type { AgentId, EntryId } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { FileUserLine } from '../runtime/session-file.ts';
+import { userPrompt } from './attachments.ts';
 import type { TranscriptService } from './transcript-service.ts';
 
 /** How messages sent together were joined into one prompt before they became text blocks. */
@@ -20,9 +22,17 @@ export interface UserMarkMatch {
 const markText = (mark: AgentMark): string | null =>
   typeof mark.data['text'] === 'string' ? mark.data['text'] : null;
 
+/** What the model received for the message: its text with attachments and pickup context. */
+const sentText = (mark: AgentMark): string | null => {
+  const text = markText(mark);
+  if (text === null) return null;
+  const parsed = UserMessageEntry.pick({ attachments: true, pickup: true }).safeParse(mark.data);
+  return parsed.success ? userPrompt(text, parsed.data.attachments, parsed.data.pickup) : text;
+};
+
 /**
  * Matches user message marks that predate session-file references to the file's prompt lines,
- * by text and in order: a line holds one message, or several sent together and joined by a
+ * by the text the model received and in order: a line holds one message, or several sent together and joined by a
  * blank line, which number their blocks 0..n-1. Lines and marks already matched stay so; a line
  * that matches no mark, such as one from a session the marks skip, is passed over.
  */
@@ -77,7 +87,7 @@ const findRun = (
     for (let end = start; end < users.length; end++) {
       const mark = users[end];
       if (!open(mark)) break;
-      const text = markText(mark) ?? '';
+      const text = sentText(mark) ?? '';
       joined = end === start ? text : joined + BATCH_SEPARATOR + text;
       const trimmed = joined.trim();
       if (trimmed === target) return [start, end];

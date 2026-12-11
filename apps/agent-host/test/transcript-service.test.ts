@@ -286,7 +286,7 @@ describe('pruneLegacyEntries', () => {
       afterEntryId: null,
       claudeUuid: null,
       blockIndex: null,
-      data: { text, source: 'user' },
+      data: { text, source: 'user' } as Record<string, unknown>,
       createdAt: NOW,
     });
     const line = (uuid: string, blocks: string[], isString = true) => ({
@@ -303,6 +303,16 @@ describe('pruneLegacyEntries', () => {
     expect(matches).toEqual([
       { id: 'x', claudeUuid: 'l2', blockIndex: 0, clearText: true },
       { id: 'y', claudeUuid: 'l3', blockIndex: 0, clearText: false },
+    ]);
+
+    // A message sent with a pickup's context matches the prompt it was sent as, and keeps its text.
+    const pickedUp = mark('z', 'go on', 3);
+    pickedUp.data = {
+      ...pickedUp.data,
+      pickup: { agentId, itemId: null, title: 'Old', context: 'DIGEST', firstRequest: null },
+    };
+    expect(matchUserMarks([pickedUp], [line('l4', ['DIGEST\n\ngo on'])])).toEqual([
+      { id: 'z', claudeUuid: 'l4', blockIndex: 0, clearText: false },
     ]);
   });
 });

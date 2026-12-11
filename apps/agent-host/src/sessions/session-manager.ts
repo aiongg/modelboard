@@ -32,7 +32,7 @@ import type {
 } from '../runtime/agent-runtime.ts';
 import type { AgentRecords } from './agent-records.ts';
 import { SessionFileIndex } from '../runtime/session-file.ts';
-import { messagePrompt } from './attachments.ts';
+import { userPrompt } from './attachments.ts';
 import type { PermissionBroker } from './permission-broker.ts';
 import { anchorAtEnd } from './session-files.ts';
 import type { CurrentSession, MarkAnchor, SessionFiles } from './session-files.ts';
@@ -226,9 +226,7 @@ export class SessionManager {
     const titles = attachments.flatMap(({ item }) => (item ? [item.title] : []));
     state.pending.push({
       id: entryId,
-      prompt: [input.pickup?.context ?? '', messagePrompt(input.text, attachments)]
-        .filter((part) => part !== '')
-        .join('\n\n'),
+      prompt: userPrompt(input.text, attachments, input.pickup ?? null),
       titleText: input.text === '' ? titles.join('\n') : input.text,
     });
     state.looping ??= this.#loop(agent.id, state);

@@ -1,4 +1,4 @@
-import { BOARD_TOOL_NAMES, type AttachmentSnapshot } from '@modelboard/shared';
+import { BOARD_TOOL_NAMES, type AttachmentSnapshot, type PickupSnapshot } from '@modelboard/shared';
 
 const attribute = (value: string): string =>
   value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
@@ -23,3 +23,13 @@ export const messagePrompt = (text: string, attachments: readonly AttachmentSnap
     `Call ${BOARD_TOOL_NAMES.read} with an item's id for its current content.`;
   return [intro, ...attachments.map(block), text].filter((part) => part !== '').join('\n\n');
 };
+
+/** What the model receives for one user message: a pickup's context, then `messagePrompt`. */
+export const userPrompt = (
+  text: string,
+  attachments: readonly AttachmentSnapshot[],
+  pickup: PickupSnapshot | null,
+): string =>
+  [pickup?.context ?? '', messagePrompt(text, attachments)]
+    .filter((part) => part !== '')
+    .join('\n\n');
