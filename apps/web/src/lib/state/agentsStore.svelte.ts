@@ -40,7 +40,15 @@ export interface AgentsStorage {
   readonly drafts: KeyedStorage<string>;
   /** Unsent messages by message id. */
   readonly outbox: KeyedStorage<StoredMessage>;
+  /**
+   * The finished turn (its `lastActivityAt`) this device last showed, by agent id; under
+   * `SEEN_SINCE`, when this device started keeping track.
+   */
+  readonly seen: KeyedStorage<Timestamp>;
 }
+
+/** Key of the `seen` record from which on turns count as unseen; earlier ones count as seen. */
+const SEEN_SINCE = 'since';
 
 /**
  * Agents of every loaded workspace, their transcript entries, live partial text, and the
@@ -60,6 +68,9 @@ export class AgentsStore {
   readonly errors = new SvelteMap<AgentId, string>();
   /** Agents whose transcript has been fetched at least once. */
   readonly loaded = new SvelteSet<AgentId>();
+  /** Per agent, the finished turn this device last showed the user. */
+  readonly #seen = new SvelteMap<AgentId, Timestamp>();
+  readonly #seenSince: Timestamp;
 
   readonly #gateway: AgentGateway;
   readonly #storage: AgentsStorage;
@@ -72,6 +83,16 @@ export class AgentsStore {
   constructor(gateway: AgentGateway, storage: AgentsStorage) {
     this.#gateway = gateway;
     this.#storage = storage;
+    let since: Timestamp | null = null;
+    for (const [key, at] of storage.seen.loadAll()) {
+      if (key === SEEN_SINCE) since = at;
+      else this.#seen.set(key as AgentId, at);
+    }
+    if (since === null) {
+      since = nowTimestamp();
+      storage.seen.save(SEEN_SINCE, since);
+    }
+    this.#seenSince = since;
     for (const [agentId, text] of storage.drafts.loadAll()) {
       this.drafts.set(agentId as AgentId, text);
     }
@@ -103,6 +124,19 @@ export class AgentsStore {
       this.drafts.set(agentId, text);
       this.#storage.drafts.save(agentId, text);
     }
+  }
+
+  /** The last finished turn this device showed the user; turns before it count as seen. */
+  seenAt(agentId: AgentId): Timestamp {
+    return this.#seen.get(agentId) ?? this.#seenSince;
+  }
+
+  /** The user has seen the agent's latest finished turn. */
+  markSeen(agentId: AgentId): void {
+    const at = this.get(agentId)?.lastActivityAt ?? null;
+    if (at === null || at <= this.seenAt(agentId)) return;
+    this.#seen.set(agentId, at);
+    this.#storage.seen.save(agentId, at);
   }
 
   get(id: AgentId): Agent | undefined {
@@ -202,6 +236,7 @@ export class AgentsStore {
       createdAt: nowTimestamp(),
       state: 'sending',
     };
+    this.markSeen(agentId);
     this.outbox.set(agentId, [...(this.outbox.get(agentId) ?? []), message]);
     this.#store(agentId, message);
     void this.#deliver(agentId, message);

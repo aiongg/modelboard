@@ -1,4 +1,4 @@
-import { newAgentId } from '@modelboard/shared';
+import { newAgentId, type Timestamp } from '@modelboard/shared';
 import { expect, it, vi } from 'vitest';
 import type { AgentGateway } from '../ports/agentGateway.ts';
 import type { KeyedStorage } from '../ports/keyedStorage.ts';
@@ -14,7 +14,11 @@ const memory = <T>(): KeyedStorage<T> => {
 };
 
 it('keeps drafts and unsent messages across a reload, and sends with the same id', async () => {
-  const storage = { drafts: memory<string>(), outbox: memory<StoredMessage>() };
+  const storage = {
+    drafts: memory<string>(),
+    outbox: memory<StoredMessage>(),
+    seen: memory<Timestamp>(),
+  };
   const agentId = newAgentId();
   const sendMessage = vi.fn<AgentGateway['sendMessage']>(() => new Promise(() => undefined));
   const before = new AgentsStore({ sendMessage } as unknown as AgentGateway, storage);

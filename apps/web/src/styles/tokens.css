@@ -25,6 +25,10 @@
   --color-bubble: #ecebe6;
   --color-warning-soft: rgb(217 138 18 / 0.14);
   --color-danger-soft: rgb(212 66 59 / 0.1);
+  --color-success-soft: rgb(47 158 98 / 0.12);
+  --color-busy-soft: rgb(59 110 245 / 0.3);
+  /* Text on a warning fill */
+  --color-on-warning: #1f2024;
   --color-ink: #1f2024;
   --color-ink-muted: #6b6c72;
   --color-ink-inverse: #ffffff;
@@ -119,6 +123,9 @@
     --color-bubble: #33363d;
     --color-warning-soft: rgb(240 169 74 / 0.16);
     --color-danger-soft: rgb(240 113 107 / 0.14);
+    --color-success-soft: rgb(76 194 131 / 0.14);
+    --color-busy-soft: rgb(124 156 255 / 0.3);
+    --color-on-warning: #17181b;
     --color-ink: #ececee;
     --color-ink-muted: #9a9ca4;
     --color-ink-inverse: #17181b;

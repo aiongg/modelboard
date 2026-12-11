@@ -1,6 +1,7 @@
 <script lang="ts">
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import type { AgentId, WorkspaceId } from '@modelboard/shared';
+  import { untrack } from 'svelte';
   import IconButton from '../components/atoms/IconButton.svelte';
   import AgentChat from '../components/organisms/AgentChat.svelte';
   import ItemFullscreen from '../components/templates/ItemFullscreen.svelte';
@@ -30,6 +31,16 @@
   const actions = $derived(agentChatActions(agents, agentId));
   const board = $derived(boards.get(workspaceId));
 
+  let pageVisible = $state(document.visibilityState === 'visible');
+
+  // The chat is open full screen: every turn it finishes while the page is shown is seen.
+  $effect(() => {
+    if (!pageVisible || chat.agent.lastActivityAt === null) return;
+    untrack(() => {
+      agents.markSeen(agentId);
+    });
+  });
+
   function back() {
     backToBoard(router, workspaceId);
   }
@@ -43,6 +54,12 @@
     if (!onBoard) router.navigate(workspacePath(workspaceId), { replace: true });
   });
 </script>
+
+<svelte:document
+  onvisibilitychange={() => {
+    pageVisible = document.visibilityState === 'visible';
+  }}
+/>
 
 <svelte:head>
   <title>{chat.agent.title} · Modelboard</title>

@@ -2,7 +2,6 @@
   import Bot from '@lucide/svelte/icons/bot';
   import X from '@lucide/svelte/icons/x';
   import { isBusy } from '../../lib/core/agentStatus.ts';
-  import { hasPendingPermission } from '../../lib/core/transcript.ts';
   import Button from '../atoms/Button.svelte';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
@@ -27,10 +26,6 @@
     ArrowDown: [0, 1],
   };
 
-  const attention = $derived(
-    chat.agent.status === 'awaiting_permission' || hasPendingPermission(chat.entries),
-  );
-
   let confirming = $state(false);
   let closeButton = $state<HTMLElement>();
 
@@ -49,12 +44,7 @@
   }
 </script>
 
-<section
-  class="agent"
-  class:dragging={controls.dragging}
-  class:attention
-  aria-label="Agent: {chat.agent.title}"
->
+<section class="agent" class:dragging={controls.dragging} aria-label="Agent: {chat.agent.title}">
   <AgentChat {chat} {actions} variant="window" compact={false} headerAttach={controls.dragHandle}>
     {#snippet leading()}
       <button
@@ -120,13 +110,6 @@
 
   .agent.dragging :global(.header) {
     cursor: grabbing;
-  }
-
-  .agent.attention {
-    border-color: var(--color-accent);
-    box-shadow:
-      0 0 0 3px var(--color-accent-soft),
-      var(--shadow-window);
   }
 
   .handle {

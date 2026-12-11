@@ -7,8 +7,9 @@ import {
   type WorkspaceId,
 } from '@modelboard/shared';
 import type { AgentChatActions, AgentChatData } from '../components/types.ts';
+import { agentActivity } from '../lib/core/agentStatus.ts';
 import { nowTimestamp } from '../lib/core/clock.ts';
-import type { OutgoingMessage } from '../lib/core/transcript.ts';
+import { hasPendingPermission, type OutgoingMessage } from '../lib/core/transcript.ts';
 import type { AgentsStore } from '../lib/state/agentsStore.svelte.ts';
 import type { SettingsStore } from '../lib/state/settingsStore.svelte.ts';
 
@@ -70,6 +71,15 @@ export const agentChatData = (
     },
     get error() {
       return agents.errors.get(id) ?? null;
+    },
+    get activity() {
+      const agent = agents.get(id) ?? placeholder;
+      return agentActivity({
+        status: agent.status,
+        lastActivityAt: agent.lastActivityAt,
+        seenAt: agents.seenAt(id),
+        pendingPermission: hasPendingPermission(agents.entries.get(id) ?? NO_ENTRIES),
+      });
     },
     get models() {
       return settings.models;

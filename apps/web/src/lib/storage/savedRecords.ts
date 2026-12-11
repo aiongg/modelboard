@@ -1,3 +1,4 @@
+import type { Timestamp } from '@modelboard/shared';
 import { z } from 'zod';
 import type { StoredMessage } from '../state/agentsStore.svelte.ts';
 import type { SaveOp } from '../sync/saveQueue.ts';
@@ -18,3 +19,5 @@ export const SavedOps = z.array(
     itemId: z.string(),
   }),
 ) as unknown as z.ZodType<SaveOp[]>;
+
+export const SavedTimestamp = z.iso.datetime() as unknown as z.ZodType<Timestamp>;
