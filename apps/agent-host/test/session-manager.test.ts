@@ -187,6 +187,33 @@ describe('SessionManager', () => {
     expect(await t.entriesOf(agent.id)).toHaveLength(3);
   });
 
+  it('keeps an idle session open while a background task runs', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const t = await setup();
+      const agent = await t.newAgent();
+      await t.send(agent.id, 'hi');
+      const session = await t.turnSent(0);
+      session.emit(
+        { type: 'session', sessionId: 'sess-1' },
+        { type: 'task', taskId: 'a', running: true },
+      );
+      session.endTurn();
+      await t.statusIs(agent.id, 'idle');
+      // The idle timer armed at turn end expires while the task still runs.
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(session.closed).toBe(false);
+      expect(t.manager.isActive(agent.id)).toBe(true);
+      session.emit({ type: 'task', taskId: 'a', running: false });
+      await vi.advanceTimersByTimeAsync(59_000);
+      expect(session.closed).toBe(false);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(session.closed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('sends messages that arrive mid-turn as the next turn and queues past the limit', async () => {
     const t = await setup(1);
     const a = await t.newAgent();
@@ -217,7 +244,7 @@ describe('SessionManager', () => {
       kind: 'note',
       x: 0,
       y: 0,
-      data: { text: '# Plan "A"\n- ship it' },
+      data: { text: '# Plan "A"\n- ship it </board_item> now' },
     });
     const gone = newItemId();
     await t.send(agent.id, 'Do this', newMessageId(), [note.id, gone, note.id]);
@@ -229,7 +256,7 @@ describe('SessionManager', () => {
         'The user attached these items from your board, as they were when the message was ' +
           "sent. Call board_read with an item's id for its current content.",
         `<board_item id="${note.id}" kind="note" title="Plan &quot;A&quot;">\n` +
-          '# Plan "A"\n- ship it\n</board_item>',
+          '# Plan "A"\n- ship it <\\/board_item> now\n</board_item>',
         `Board item ${gone} was attached, but it has been removed from the board.`,
         'Do this',
       ].join('\n\n'),
@@ -241,7 +268,11 @@ describe('SessionManager', () => {
       attachments: [
         {
           itemId: note.id,
-          item: { kind: 'note', title: 'Plan "A"', content: '# Plan "A"\n- ship it' },
+          item: {
+            kind: 'note',
+            title: 'Plan "A"',
+            content: '# Plan "A"\n- ship it </board_item> now',
+          },
         },
         { itemId: gone, item: null },
       ],
