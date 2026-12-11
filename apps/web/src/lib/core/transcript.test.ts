@@ -1,0 +1,201 @@
+import type {
+  AgentEntry,
+  AgentId,
+  EntryId,
+  MessageId,
+  PermissionRequestId,
+  Timestamp,
+} from '@modelboard/shared';
+import { describe, expect, it } from 'vitest';
+import { formatCost, formatElapsed, formatTokens, isCacheExpired } from './usage.ts';
+import { groupTranscript, type TranscriptGroup } from './transcript.ts';
+
+const agentId = '00000000-0000-4000-8000-000000000001' as AgentId;
+const createdAt = '2026-01-01T00:00:00.000Z' as Timestamp;
+let seq = 0;
+const base = (id: string) => ({ id: id as EntryId, agentId, seq: ++seq, createdAt });
+
+const user = (id: string, text = id): AgentEntry => ({
+  ...base(id),
+  kind: 'user_message',
+  text,
+  source: 'user',
+});
+const text = (id: string, body = id): AgentEntry => ({
+  ...base(id),
+  kind: 'assistant_text',
+  text: body,
+});
+const thinking = (id: string, body: string): AgentEntry => ({
+  ...base(id),
+  kind: 'thinking',
+  text: body,
+});
+const tool = (
+  id: string,
+  name: string,
+  opts: { parent?: string; result?: { text: string; isError: boolean } | null } = {},
+): AgentEntry => ({
+  ...base(id),
+  kind: 'tool_call',
+  toolUseId: `use-${id}`,
+  name,
+  input: {},
+  parentToolUseId: opts.parent ? `use-${opts.parent}` : null,
+  result: opts.result === undefined ? { text: 'ok', isError: false } : opts.result,
+});
+const done = (id: string, error: string | null = null): AgentEntry => ({
+  ...base(id),
+  kind: 'turn_result',
+  durationMs: 10,
+  isError: error !== null,
+  stopReason: null,
+  error,
+  usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 },
+  costUsd: 0,
+});
+const permission = (id: string): AgentEntry => ({
+  ...base(id),
+  kind: 'permission_request',
+  requestId: id as PermissionRequestId,
+  toolName: 'Bash',
+  input: { command: 'rm -rf build' },
+  title: null,
+  reason: null,
+  decision: 'pending',
+});
+
+/** Compact view of groups: kind and id, plus the fold label. */
+const shape = (groups: TranscriptGroup[]) =>
+  groups.map((g) => {
+    if (g.kind === 'steps') return `steps:${g.label}`;
+    if (g.kind === 'user') return `user:${g.id}:${g.delivery}`;
+    return `${g.kind}:${g.id}`;
+  });
+
+describe('groupTranscript', () => {
+  it('folds the steps between two texts and summarises simple folds', () => {
+    const groups = groupTranscript({
+      entries: [
+        user('u1'),
+        thinking('t0', ''),
+        tool('r1', 'Read'),
+        tool('r2', 'Read'),
+        tool('b1', 'Bash'),
+        text('a1'),
+        thinking('t1', 'hmm'),
+        tool('x1', 'TodoWrite'),
+        text('a2'),
+        done('d1'),
+      ],
+    });
+    expect(shape(groups)).toEqual([
+      'user:u1:delivered',
+      'steps:Read 2 files, ran 1 command',
+      'text:a1',
+      'steps:2 steps',
+      'text:a2',
+    ]);
+  });
+
+  it('nests subagent calls under their parent call, even across folds', () => {
+    const groups = groupTranscript({
+      entries: [
+        user('u1'),
+        tool('task', 'Task', { result: null }),
+        tool('sub1', 'Read', { parent: 'task' }),
+        text('a1'),
+        tool('sub2', 'Bash', { parent: 'task', result: { text: 'boom', isError: true } }),
+      ],
+    });
+    const fold = groups[1];
+    expect(fold?.kind).toBe('steps');
+    if (fold?.kind !== 'steps') return;
+    expect(fold.label).toBe('Ran 1 subagent');
+    expect(fold.pending).toBe(true);
+    expect(fold.failed).toBe(true);
+    const [task] = fold.steps;
+    expect(task?.kind === 'tool' && task.children.map((c) => c.id)).toEqual(['sub1', 'sub2']);
+    expect(shape(groups)).toEqual(['user:u1:delivered', 'steps:Ran 1 subagent', 'text:a1']);
+  });
+
+  it('never folds permission requests and shows only failed turn results', () => {
+    const groups = groupTranscript({
+      entries: [
+        user('u1'),
+        tool('r1', 'Read'),
+        permission('p1'),
+        tool('b1', 'Bash'),
+        done('d1', 'Rate limited'),
+      ],
+    });
+    expect(shape(groups)).toEqual([
+      'user:u1:delivered',
+      'steps:Read 1 file',
+      'permission:p1',
+      'steps:Ran 1 command',
+      'notice:d1',
+    ]);
+    expect(groups.at(-1)).toMatchObject({ tone: 'error', text: 'Rate limited' });
+  });
+
+  it('shows a message sent during a turn after that turn, queued until it ends', () => {
+    const running = [user('u1'), tool('r1', 'Read'), user('u2'), text('a1')];
+    expect(shape(groupTranscript({ entries: running }))).toEqual([
+      'user:u1:delivered',
+      'steps:Read 1 file',
+      'text:a1',
+      'user:u2:queued',
+    ]);
+    const finished = [...running, done('d1'), text('a2')];
+    expect(shape(groupTranscript({ entries: finished }))).toEqual([
+      'user:u1:delivered',
+      'steps:Read 1 file',
+      'text:a1',
+      'user:u2:delivered',
+      'text:a2',
+    ]);
+  });
+
+  it('appends streaming text, then optimistic messages the server has not echoed', () => {
+    const entries = [user('u1'), tool('r1', 'Read'), user('m1')];
+    const groups = groupTranscript({
+      entries,
+      delta: { entryId: 'live' as EntryId, kind: 'text', text: 'Partial' },
+      outbox: [
+        { id: 'm1' as MessageId, text: 'm1', createdAt, state: 'sent' },
+        { id: 'm2' as MessageId, text: 'm2', createdAt, state: 'failed' },
+      ],
+    });
+    expect(shape(groups)).toEqual([
+      'user:u1:delivered',
+      'steps:Read 1 file',
+      'text:live',
+      'user:m1:queued',
+      'user:m2:failed',
+    ]);
+    expect(groups[2]).toMatchObject({ streaming: true, text: 'Partial' });
+  });
+});
+
+describe('usage formatting', () => {
+  it('formats tokens, elapsed time, cost and cache expiry', () => {
+    expect([950, 1234, 250_000, 999_999, 1_200_000].map(formatTokens)).toEqual([
+      '950',
+      '1.2k',
+      '250k',
+      '1M',
+      '1.2M',
+    ]);
+    expect([5_000, 10 * 60_000, 3 * 3_600_000].map((ms) => formatElapsed(ms))).toEqual([
+      'just now',
+      '10 min ago',
+      '3 h ago',
+    ]);
+    expect([12.3456, 0.5, 0.01234].map(formatCost)).toEqual(['$12.35', '$0.50', '$0.0123']);
+    const at = Date.parse(createdAt);
+    expect(isCacheExpired(createdAt, at + 59 * 60_000)).toBe(false);
+    expect(isCacheExpired(createdAt, at + 61 * 60_000)).toBe(true);
+    expect(isCacheExpired(null, at)).toBe(false);
+  });
+});

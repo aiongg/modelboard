@@ -1,0 +1,284 @@
+import type {
+  AgentEntry,
+  EntryId,
+  MessageId,
+  MessageSource,
+  Timestamp,
+  ToolResult,
+} from '@modelboard/shared';
+import { summariseTools } from './toolSummary.ts';
+
+type EntryOf<K extends AgentEntry['kind']> = Extract<AgentEntry, { kind: K }>;
+export type ToolCallEntry = EntryOf<'tool_call'>;
+export type PermissionRequestEntry = EntryOf<'permission_request'>;
+
+/** Text an agent is streaming into an entry that is not stored yet. */
+export interface LiveDelta {
+  readonly entryId: EntryId;
+  readonly kind: 'text' | 'thinking';
+  readonly text: string;
+}
+
+/** A message typed on this device that the server has not echoed back as an entry yet. */
+export interface OutgoingMessage {
+  readonly id: MessageId;
+  readonly text: string;
+  readonly createdAt: Timestamp;
+  /** `sent`: the api accepted it; the entry is on its way. */
+  readonly state: 'sending' | 'sent' | 'failed';
+}
+
+export interface ToolStep {
+  readonly kind: 'tool';
+  readonly id: string;
+  readonly name: string;
+  readonly input: unknown;
+  readonly result: ToolResult | null;
+  /** Calls a subagent made inside this call. */
+  readonly children: readonly ToolStep[];
+}
+
+export interface ThinkingStep {
+  readonly kind: 'thinking';
+  readonly id: string;
+  readonly text: string;
+}
+
+export type Step = ToolStep | ThinkingStep;
+
+/**
+ * How a user message stands: `delivered` and `queued` are stored entries (queued: sent while a
+ * turn was running, so it runs next); the rest are still on this device.
+ */
+export type Delivery = 'delivered' | 'queued' | OutgoingMessage['state'];
+
+export type TranscriptGroup =
+  | {
+      readonly kind: 'user';
+      readonly id: string;
+      readonly text: string;
+      readonly source: MessageSource;
+      readonly delivery: Delivery;
+    }
+  | {
+      readonly kind: 'text';
+      readonly id: string;
+      readonly text: string;
+      readonly streaming: boolean;
+    }
+  | {
+      readonly kind: 'steps';
+      /** The first entry's id, stable while the fold grows. */
+      readonly id: string;
+      readonly steps: readonly Step[];
+      /** "Read 3 files, ran 2 commands", or "4 steps". */
+      readonly label: string;
+      /** Some tool call has no result yet. */
+      readonly pending: boolean;
+      /** Some tool call failed. */
+      readonly failed: boolean;
+    }
+  | { readonly kind: 'permission'; readonly id: string; readonly request: PermissionRequestEntry }
+  | {
+      readonly kind: 'notice';
+      readonly id: string;
+      readonly text: string;
+      readonly tone: 'info' | 'error';
+    };
+
+export interface TranscriptInput {
+  readonly entries: readonly AgentEntry[];
+  readonly delta?: LiveDelta | null;
+  readonly outbox?: readonly OutgoingMessage[];
+}
+
+interface MutableToolStep {
+  kind: 'tool';
+  id: string;
+  name: string;
+  input: unknown;
+  result: ToolResult | null;
+  children: MutableToolStep[];
+}
+
+type MutableStep = MutableToolStep | ThinkingStep;
+
+const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
+const foldLabel = (steps: readonly MutableStep[]): string => {
+  const tools = steps.filter((s) => s.kind === 'tool');
+  return summariseTools(tools.map((t) => t.name)) ?? plural(steps.length, 'step', 'steps');
+};
+
+const someTool = (steps: readonly MutableToolStep[], test: (s: MutableToolStep) => boolean) => {
+  const visit = (list: readonly MutableToolStep[]): boolean =>
+    list.some((s) => test(s) || visit(s.children));
+  return visit(steps);
+};
+
+/**
+ * Turns a transcript into what the chat shows: user bubbles, assistant text, and one fold per
+ * run of steps (thinking, tool calls with their subagent calls nested) between two texts.
+ * Permission requests, notices and failed turns stand alone; finished turns show nothing.
+ *
+ * The host stores a message sent during a turn right away, but runs it after that turn. Such a
+ * message is shown after the turn's output, marked queued until the turn ends.
+ */
+export const groupTranscript = ({
+  entries,
+  delta = null,
+  outbox = [],
+}: TranscriptInput): TranscriptGroup[] => {
+  const groups: TranscriptGroup[] = [];
+  const toolsById = new Map<string, MutableToolStep>();
+  let fold: { id: string; steps: MutableStep[] } | null = null;
+  let turnOpen = false;
+  let held: EntryOf<'user_message'>[] = [];
+
+  const folds: { index: number; id: string; steps: MutableStep[] }[] = [];
+
+  // Folds are finished after the loop: subagent calls may still join one after it closes.
+  const closeFold = () => {
+    if (!fold) return;
+    folds.push({ index: groups.length, ...fold });
+    groups.push({ kind: 'notice', id: fold.id, text: '', tone: 'info' });
+    fold = null;
+  };
+
+  const addStep = (id: string, step: MutableStep) => {
+    fold ??= { id, steps: [] };
+    fold.steps.push(step);
+  };
+
+  const pushUser = (entry: EntryOf<'user_message'>, delivery: Delivery) => {
+    closeFold();
+    groups.push({
+      kind: 'user',
+      id: entry.id,
+      text: entry.text,
+      source: entry.source,
+      delivery,
+    });
+  };
+
+  const endTurn = () => {
+    turnOpen = false;
+    if (held.length === 0) return;
+    for (const message of held) pushUser(message, 'delivered');
+    held = [];
+    turnOpen = true;
+  };
+
+  for (const entry of entries) {
+    switch (entry.kind) {
+      case 'user_message':
+        if (turnOpen) {
+          held.push(entry);
+        } else {
+          pushUser(entry, 'delivered');
+          turnOpen = true;
+        }
+        break;
+      case 'assistant_text':
+        closeFold();
+        if (entry.text.trim() !== '') {
+          groups.push({ kind: 'text', id: entry.id, text: entry.text, streaming: false });
+        }
+        break;
+      case 'thinking':
+        if (entry.text.trim() !== '') {
+          addStep(entry.id, { kind: 'thinking', id: entry.id, text: entry.text });
+        }
+        break;
+      case 'tool_call': {
+        const step: MutableToolStep = {
+          kind: 'tool',
+          id: entry.id,
+          name: entry.name,
+          input: entry.input,
+          result: entry.result,
+          children: [],
+        };
+        toolsById.set(entry.toolUseId, step);
+        const parent = entry.parentToolUseId ? toolsById.get(entry.parentToolUseId) : undefined;
+        if (parent) parent.children.push(step);
+        else addStep(entry.id, step);
+        break;
+      }
+      case 'permission_request':
+        closeFold();
+        groups.push({ kind: 'permission', id: entry.id, request: entry });
+        break;
+      case 'turn_result':
+        if (entry.isError) {
+          closeFold();
+          groups.push({
+            kind: 'notice',
+            id: entry.id,
+            text: entry.error ?? 'The turn failed.',
+            tone: 'error',
+          });
+        }
+        endTurn();
+        break;
+      case 'notice':
+        closeFold();
+        groups.push({ kind: 'notice', id: entry.id, text: entry.text, tone: 'info' });
+        endTurn();
+        break;
+    }
+  }
+
+  const stored = new Set<string>(entries.map((e) => e.id));
+  if (delta?.kind === 'text' && delta.text.trim() !== '' && !stored.has(delta.entryId)) {
+    closeFold();
+    groups.push({ kind: 'text', id: delta.entryId, text: delta.text, streaming: true });
+  }
+  closeFold();
+  for (const { index, id, steps } of folds) {
+    const tools = steps.filter((s) => s.kind === 'tool');
+    groups[index] = {
+      kind: 'steps',
+      id,
+      steps,
+      label: foldLabel(steps),
+      pending: someTool(tools, (s) => s.result === null),
+      failed: someTool(tools, (s) => s.result?.isError === true),
+    };
+  }
+  for (const message of held) pushUser(message, 'queued');
+  for (const message of outbox) {
+    if (stored.has(message.id)) continue;
+    groups.push({
+      kind: 'user',
+      id: message.id,
+      text: message.text,
+      source: 'user',
+      delivery: message.state,
+    });
+  }
+  return groups;
+};
+
+/** True while the agent waits on a permission request the user has not answered. */
+export const hasPendingPermission = (entries: readonly AgentEntry[]): boolean =>
+  entries.some((e) => e.kind === 'permission_request' && e.decision === 'pending');
+
+/** True once the chat has a message, so a model or account change rereads the whole chat. */
+export const hasTurns = (entries: readonly AgentEntry[]): boolean =>
+  entries.some((e) => e.kind === 'user_message' || e.kind === 'turn_result');
+
+/** Entries the host may still update in place: a call awaiting its result, an open request. */
+export const isOpenEntry = (entry: AgentEntry): boolean =>
+  (entry.kind === 'tool_call' && entry.result === null) ||
+  (entry.kind === 'permission_request' && entry.decision === 'pending');
+
+/** `list` with `incoming` added or replaced by id, in `seq` order. */
+export const mergeEntries = (
+  list: readonly AgentEntry[],
+  incoming: readonly AgentEntry[],
+): AgentEntry[] => {
+  const byId = new Map(list.map((e) => [e.id, e]));
+  for (const entry of incoming) byId.set(entry.id, entry);
+  return [...byId.values()].sort((a, b) => a.seq - b.seq);
+};
