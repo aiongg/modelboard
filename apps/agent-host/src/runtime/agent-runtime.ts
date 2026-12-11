@@ -1,0 +1,111 @@
+import type {
+  AgentContext,
+  AgentEntryDraft,
+  AgentUsage,
+  Effort,
+  EntryId,
+  ModelOption,
+} from '@modelboard/shared';
+import { z } from 'zod';
+
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
+/** A transcript entry as the runtime produces it; the session manager adds agent and time. */
+export type EntryContent = DistributiveOmit<AgentEntryDraft, 'agentId' | 'createdAt'>;
+export type TurnResultContent = Extract<EntryContent, { kind: 'turn_result' }>;
+
+/** What a live session reports, already mapped from the SDK's messages. */
+export type RuntimeOutput =
+  | { type: 'session'; sessionId: string }
+  /** Insert or replace the entry with this id. */
+  | { type: 'entry'; entry: EntryContent }
+  /** Live partial text of an entry that is still streaming. */
+  | { type: 'delta'; entryId: EntryId; kind: 'text' | 'thinking'; text: string }
+  /** The turn ended; its usage is this turn's share only. */
+  | { type: 'turn_end'; entry: TurnResultContent };
+
+export interface PermissionAsk {
+  toolName: string;
+  input: Record<string, unknown>;
+  /** The prompt sentence Claude Code renders, e.g. "Claude wants to read foo.txt". */
+  title: string | null;
+  reason: string | null;
+  /** Aborted when the turn is interrupted or the session closes. */
+  signal: AbortSignal;
+}
+
+export type PermissionAnswer = { behavior: 'allow' } | { behavior: 'deny'; message: string };
+
+export interface ToolOutcome {
+  text: string;
+  isError?: boolean;
+}
+
+/** An in-process tool offered to agents, independent of the SDK's MCP types. */
+export interface HostTool {
+  name: string;
+  description: string;
+  inputShape: z.ZodRawShape;
+  /** Takes the arguments as the model sent them; validates them itself. */
+  handler: (args: unknown) => Promise<ToolOutcome>;
+}
+
+/** A HostTool whose handler receives arguments already checked against `inputShape`. */
+export const defineHostTool = <Shape extends z.ZodRawShape>(tool: {
+  name: string;
+  description: string;
+  inputShape: Shape;
+  handler: (args: z.output<z.ZodObject<Shape>>) => Promise<ToolOutcome>;
+}): HostTool => {
+  const schema = z.object(tool.inputShape);
+  return {
+    name: tool.name,
+    description: tool.description,
+    inputShape: tool.inputShape,
+    handler: async (args) => {
+      const parsed = schema.safeParse(args);
+      if (!parsed.success) return { text: z.prettifyError(parsed.error), isError: true };
+      return tool.handler(parsed.data);
+    },
+  };
+};
+
+export interface SessionSpec {
+  /** The workspace folder. */
+  cwd: string;
+  model: string;
+  effort: Effort;
+  /** Claude session to resume, or null for a new conversation. */
+  resume: string | null;
+  /** CLAUDE_CONFIG_DIR for the session; null inherits the host's environment. */
+  configDir: string | null;
+  systemPromptAppend: string;
+  tools: readonly HostTool[];
+  /**
+   * The agent's running totals when a resumed session opens. A resumed session may report totals
+   * that already include earlier turns; this lets the runtime report only each turn's share.
+   */
+  usageBaseline: AgentUsage | null;
+  canUseTool: (ask: PermissionAsk) => Promise<PermissionAnswer>;
+}
+
+export interface SessionHooks {
+  onOutput: (output: RuntimeOutput) => void;
+  /** The session ended: `error` is null when it was closed on purpose. */
+  onEnd: (error: Error | null) => void;
+}
+
+/** One open conversation with Claude; each `send` starts a turn. */
+export interface RuntimeSession {
+  send: (text: string) => void;
+  interrupt: () => Promise<void>;
+  setModel: (model: string) => Promise<void>;
+  contextUsage: () => Promise<AgentContext | null>;
+  close: () => void;
+}
+
+export interface AgentRuntime {
+  openSession: (spec: SessionSpec, hooks: SessionHooks) => RuntimeSession;
+  /** Models the installed Claude Code offers. */
+  listModels: () => Promise<ModelOption[]>;
+}

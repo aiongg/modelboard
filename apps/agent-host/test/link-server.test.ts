@@ -1,0 +1,138 @@
+import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { request } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { NotFoundError } from '@modelboard/core';
+import {
+  FALLBACK_MODELS,
+  internalPaths,
+  newAgentId,
+  newMessageId,
+  newWorkspaceId,
+} from '@modelboard/shared';
+import type { AgentId, PermissionRequestId } from '@modelboard/shared';
+import { pino } from 'pino';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { HostEventBus } from '../src/link/event-bus.ts';
+import { createLinkServer, listenOnSocket } from '../src/link/server.ts';
+import type { LinkServer } from '../src/link/server.ts';
+
+let dir: string;
+let socketPath: string;
+let link: LinkServer;
+const bus = new HostEventBus();
+const known = newAgentId();
+const commands = {
+  sendMessage: vi.fn((id: AgentId) =>
+    id === known ? Promise.resolve() : Promise.reject(new NotFoundError('agent', id)),
+  ),
+  interrupt: vi.fn(() => Promise.resolve()),
+  decidePermission: vi.fn((_id: AgentId, requestId: PermissionRequestId) => requestId === 'r1'),
+  reloadConfig: vi.fn(() => Promise.resolve()),
+  stop: vi.fn(() => Promise.resolve()),
+};
+
+const call = (method: string, path: string, body?: unknown) =>
+  new Promise<{ status: number; body: unknown }>((resolve, reject) => {
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const req = request({ socketPath, path, method }, (res) => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', (c: string) => (text += c));
+      res.on('end', () => {
+        resolve({ status: res.statusCode ?? 0, body: text ? (JSON.parse(text) as unknown) : null });
+      });
+    });
+    req.on('error', reject);
+    req.end(payload);
+  });
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'mb-link-'));
+  socketPath = join(dir, 'run', 'host.sock');
+  link = createLinkServer({
+    commands,
+    models: () => Promise.resolve([...FALLBACK_MODELS]),
+    bus,
+    logger: pino({ level: 'silent' }),
+    heartbeatMs: 50,
+  });
+  await listenOnSocket(link.server, socketPath);
+});
+
+afterEach(async () => {
+  link.endStreams();
+  await new Promise((resolve) => link.server.close(resolve));
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe('link server', () => {
+  it('listens on an owner-only socket and refuses a second host', async () => {
+    expect(statSync(socketPath).mode & 0o777).toBe(0o600);
+    expect(statSync(join(dir, 'run')).mode & 0o777).toBe(0o700);
+    const other = createLinkServer({
+      commands,
+      models: () => Promise.resolve([]),
+      bus,
+      logger: pino({ level: 'silent' }),
+    });
+    await expect(listenOnSocket(other.server, socketPath)).rejects.toThrow('Another agent host');
+    expect(await call('GET', internalPaths.health())).toEqual({
+      status: 200,
+      body: { status: 'ok' },
+    });
+    expect(await call('GET', internalPaths.models())).toMatchObject({ status: 200 });
+  });
+
+  it('validates commands and maps errors to api error bodies', async () => {
+    const message = { messageId: newMessageId(), text: 'hi', source: 'user' };
+    expect((await call('POST', internalPaths.agentMessages(known), message)).status).toBe(202);
+    expect(commands.sendMessage).toHaveBeenCalledWith(known, message);
+    expect(await call('POST', internalPaths.agentMessages(known), { text: '' })).toMatchObject({
+      status: 400,
+      body: { error: { code: 'validation_failed' } },
+    });
+    expect(await call('POST', internalPaths.agentMessages(newAgentId()), message)).toMatchObject({
+      status: 404,
+      body: { error: { code: 'not_found', details: { entity: 'agent' } } },
+    });
+    const permission = (id: string) =>
+      call('POST', internalPaths.agentPermission(known, id as PermissionRequestId), {
+        decision: 'allow',
+      });
+    expect((await permission('r1')).status).toBe(202);
+    expect((await permission('r2')).status).toBe(404);
+    expect((await call('POST', internalPaths.agentStop(known))).status).toBe(202);
+    expect((await call('GET', '/internal/nope')).status).toBe(404);
+  });
+
+  it('streams host events with heartbeats', async () => {
+    const workspaceId = newWorkspaceId();
+    const received = await new Promise<string>((resolve, reject) => {
+      const req = request({ socketPath, path: internalPaths.events() }, (res) => {
+        let text = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk: string) => {
+          text += chunk;
+          if (text.includes(': heartbeat') && text.includes('data: ')) {
+            req.destroy();
+            resolve(text);
+          }
+        });
+        setTimeout(() => {
+          bus.publish(workspaceId, {
+            type: 'board.item_deleted',
+            itemId: crypto.randomUUID() as never,
+          });
+        }, 10);
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    const line = received.split('\n').find((l) => l.startsWith('data: '));
+    expect(JSON.parse(line?.slice(6) ?? '')).toMatchObject({
+      workspaceId,
+      event: { type: 'board.item_deleted' },
+    });
+  });
+});

@@ -37,7 +37,13 @@ export default tseslint.config(
     languageOptions: { globals: globals.browser },
   },
   {
-    files: ['apps/server/**', 'packages/core/**', '*.config.*', '**/*.config.*'],
+    files: [
+      'apps/server/**',
+      'apps/agent-host/**',
+      'packages/core/**',
+      '*.config.*',
+      '**/*.config.*',
+    ],
     languageOptions: { globals: globals.node },
   },
   {
