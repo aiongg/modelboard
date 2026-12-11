@@ -15,8 +15,11 @@ export interface BoardCommands {
   openFile(path: string): void;
   /** Large screens pan to the window and make it active; small screens open it full screen. */
   showItem(itemId: ItemId): void;
-  /** Opens a new agent window with `text` as its unsent draft and focuses the composer. */
-  newChat(text: string): void;
+  /**
+   * Opens a new agent window with `text` as its unsent draft and focuses the composer; `files`
+   * are attached to the draft as uploads.
+   */
+  newChat(text: string, files?: readonly File[]): void;
   /** Makes the next (1) or previous (-1) window in reading order active and pans to it. */
   stepWindow(step: 1 | -1): void;
   /** Large screens: fills the screen with the active window. False when there is none. */

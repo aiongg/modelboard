@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { StoredMessage } from '../state/agentsStore.svelte.ts';
 import type { MachineWorkspaces } from '../state/workspacesStore.svelte.ts';
 import type { SaveOp } from '../sync/saveQueue.ts';
+import type { HistorySearchInput } from '../core/history.ts';
 
 // This app wrote these records, so the checks only guard against corrupt or foreign data.
 
@@ -44,3 +45,14 @@ export const SavedMachineWorkspaces = z.object({
   homeDir: z.string(),
   workspaces: z.array(Workspace),
 }) as unknown as z.ZodType<MachineWorkspaces>;
+
+/** The history search screen's query and filters; a field that doesn't parse falls back. */
+export const SavedHistorySearch = z.object({
+  query: z.string().catch(''),
+  mode: z.enum(['fts', 'hybrid', 'vec']).catch('fts'),
+  project: z.string().catch(''),
+  account: z.string().catch(''),
+  since: z.string().catch(''),
+  until: z.string().catch(''),
+  mainOnly: z.boolean().catch(false),
+}) as unknown as z.ZodType<HistorySearchInput>;

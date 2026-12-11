@@ -504,12 +504,15 @@
     if (id) showItem(id);
   }
 
-  function newChat(text: string) {
+  function newChat(text: string, files: readonly File[] = []) {
     const size = board.newWindowSize('agent');
     const id = board.createAgent(board.freeRectNear(camera.worldCentre, size), agentDefaults);
     const item = id === null ? undefined : board.items.get(id);
     if (item?.kind !== 'agent') return;
     agents.setDraft(item.data.agentId, text);
+    if (files.length > 0) {
+      agentUploadActions(board, agents, uploads, workspaceId, item.data.agentId).attach(files);
+    }
     if (layout.compact) {
       openItem(item.id);
     } else {

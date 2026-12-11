@@ -3,14 +3,15 @@ import { splitPathInput } from './folderPath.ts';
 import { fuzzyMatch } from './fuzzy.ts';
 
 /** What a query searches: everything, or one kind narrowed by a prefix. */
-export type OmniScope = 'all' | 'actions' | 'chats' | 'workspaces' | 'files';
+export type OmniScope = 'all' | 'actions' | 'chats' | 'workspaces' | 'files' | 'history';
 
-/** `>` actions, `@` chats, `#` workspaces and folders, `/` files. */
+/** `>` actions, `@` chats, `#` workspaces and folders, `/` files, `!` text of earlier chats. */
 export const OMNI_PREFIXES: Readonly<Record<string, OmniScope>> = {
   '>': 'actions',
   '@': 'chats',
   '#': 'workspaces',
   '/': 'files',
+  '!': 'history',
 };
 
 export interface OmniQuery {
@@ -50,7 +51,9 @@ export type OmniTarget =
   /** The settings screen, at one of its sections or at the list of them (null). */
   | { readonly kind: 'settings'; readonly section: string | null }
   /** A new agent window with `text` as its unsent draft. */
-  | { readonly kind: 'newChat'; readonly text: string };
+  | { readonly kind: 'newChat'; readonly text: string }
+  /** History search over the text of earlier chats, for `text`. */
+  | { readonly kind: 'history'; readonly text: string };
 
 export interface OmniCandidate {
   /** Unique among the candidates. */
@@ -96,6 +99,7 @@ const KIND_WEIGHT: Readonly<Record<OmniTarget['kind'], number>> = {
   settings: 1,
   file: 0,
   newChat: 0,
+  history: 0,
   folder: -4,
 };
 
@@ -105,7 +109,7 @@ const isChat = (target: OmniTarget): boolean =>
 const inScope = (target: OmniTarget, scope: OmniScope): boolean => {
   switch (scope) {
     case 'all':
-      return target.kind !== 'newChat';
+      return target.kind !== 'newChat' && target.kind !== 'history';
     case 'actions':
       return target.kind === 'action' || target.kind === 'settings';
     case 'chats':
@@ -114,6 +118,8 @@ const inScope = (target: OmniTarget, scope: OmniScope): boolean => {
       return target.kind === 'workspace' || target.kind === 'folder';
     case 'files':
       return target.kind === 'file';
+    case 'history':
+      return false;
   }
 };
 
@@ -165,7 +171,8 @@ const score = (text: string, candidate: OmniCandidate): OmniResult | null => {
 
 /**
  * One ranked list for the query: the best fuzzy matches of title or detail, the shown
- * workspace's things ahead of comparable matches elsewhere, then "New chat" with the text.
+ * workspace's things ahead of comparable matches elsewhere, then "New chat" with the text and
+ * "Search chat text" for it.
  * Candidates from slower sources (the server) can be appended and ranked again.
  */
 export const rankOmni = (
@@ -186,20 +193,33 @@ export const rankOmni = (
               (a.candidate.key < b.candidate.key ? -1 : 1),
           )
           .slice(0, options.limit);
-  const chatRow =
-    options.canCreateChat &&
-    query.text !== '' &&
-    (query.scope === 'all' || query.scope === 'chats');
-  if (!chatRow) return results;
-  const newChat: OmniCandidate = {
-    key: 'new-chat',
-    target: { kind: 'newChat', text: query.text },
-    title: query.text,
-    detail: null,
-    current: true,
-    recentAt: null,
-  };
-  return [...results, unmatched(newChat)];
+  const textRows = query.text !== '' && (query.scope === 'all' || query.scope === 'chats');
+  const rows = [...results];
+  if (textRows && options.canCreateChat) {
+    rows.push(
+      unmatched({
+        key: 'new-chat',
+        target: { kind: 'newChat', text: query.text },
+        title: query.text,
+        detail: null,
+        current: true,
+        recentAt: null,
+      }),
+    );
+  }
+  if (textRows || (query.scope === 'history' && query.text !== '')) {
+    rows.push(
+      unmatched({
+        key: 'history',
+        target: { kind: 'history', text: query.text },
+        title: query.text,
+        detail: null,
+        current: false,
+        recentAt: null,
+      }),
+    );
+  }
+  return rows;
 };
 
 const MAX_SIBLING_SOURCES = 8;
