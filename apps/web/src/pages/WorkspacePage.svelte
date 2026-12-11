@@ -41,6 +41,7 @@
     getDevicePrefsStore,
     getLayoutStore,
     getRouter,
+    getGithubStore,
     getSettingsStore,
     getViewportStore,
   } from '../lib/state/context.ts';
@@ -59,6 +60,12 @@
   const boards = getBoardStores();
   const agents = getAgentsStore();
   const settings = getSettingsStore();
+  const github = getGithubStore();
+  const ITEM_LABELS: Record<ItemKind, string> = {
+    agent: 'Agent window',
+    note: 'Note',
+    github: 'GitHub window',
+  };
   const camera = getViewportStore();
   const layout = getLayoutStore();
   const devicePrefs = getDevicePrefsStore();
@@ -204,6 +211,13 @@
     onDelete: (id) => {
       board.deleteItem(id);
     },
+    github: (repo, items) => github.view(workspaceId, repo, items),
+    onGithubRefresh: (repo, items) => {
+      void github.refresh(workspaceId, repo, items);
+    },
+    onGithubItems: (id, items) => {
+      board.setGithubItems(id, items);
+    },
   };
 
   function removal(item: BoardItem): WindowRemoval {
@@ -213,6 +227,9 @@
     if (item.kind === 'note') {
       const warning = item.data.text === '' ? null : 'Delete this note?';
       return { label: 'Delete note', icon: Trash, warning, confirmLabel: 'Delete', run };
+    }
+    if (item.kind === 'github') {
+      return { label: 'Close GitHub window', icon: X, warning: null, confirmLabel: 'Close', run };
     }
     const busy = isBusy(itemContext.agentChat(item.data.agentId).agent.status);
     const warning = busy ? 'This agent is still working. Closing stops it.' : null;
@@ -250,6 +267,8 @@
       createAgent(camera.worldCentre);
     },
     note: createNote,
+    // No tool: agents open these.
+    github: () => undefined,
   };
 
   function onWindowKeydown(event: KeyboardEvent) {
@@ -316,7 +335,7 @@
           z={item.z}
           minSize={BOARD_ITEM_KINDS[item.kind].minSize}
           zoom={camera.zoom}
-          label={item.kind === 'agent' ? 'Agent window' : 'Note'}
+          label={ITEM_LABELS[item.kind]}
           active={item.id === activeId}
           touch={layout.compact}
           selected={item.id === selectedId}

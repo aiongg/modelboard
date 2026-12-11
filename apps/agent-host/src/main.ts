@@ -5,6 +5,8 @@ import {
   createRepositories,
   KyselyTransactionRunner,
   makeUseCases,
+  CachedGithub,
+  GhCliGithub,
   NO_CHAT_SEARCH,
   NodeFileSystem,
   runMigrations,
@@ -36,6 +38,7 @@ const workerEnv = (config: Config): Record<string, string> => ({
   LOG_LEVEL: config.logLevel,
   DATABASE_PATH: config.databasePath,
   CLAUDE_BIN: config.claudeBin,
+  GH_BIN: config.ghBin,
   CLAUDE_ACCOUNT_CMD: config.claudeAccountCmd,
   AGENT_IDLE_TIMEOUT: String(config.idleTimeoutMs / 1000),
   AGENT_SOCKETS_DIR: config.agentSocketsDir,
@@ -59,12 +62,14 @@ const main = async (): Promise<void> => {
     fs: new NodeFileSystem(config.homeDir),
     accounts,
     chatSearch: NO_CHAT_SEARCH,
+    github: new CachedGithub(new GhCliGithub(config.ghBin)),
   });
   const runtime = new ClaudeAgentSdkRuntime({
     claudeBin: config.claudeBin,
     homeDir: config.homeDir,
     logger,
   });
+  const github = new CachedGithub(new GhCliGithub(config.ghBin));
   const inProcess =
     config.workerMode === 'inprocess'
       ? new InProcessWorkerLauncher((agentId, socketPath) =>
@@ -73,6 +78,7 @@ const main = async (): Promise<void> => {
             socketPath,
             release: config.releaseDir,
             repos,
+            github,
             runtime,
             accounts,
             clock: systemClock,

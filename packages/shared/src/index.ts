@@ -7,6 +7,7 @@ export * from './chats.ts';
 export * from './events.ts';
 export * from './fs.ts';
 export * from './geometry.ts';
+export * from './github.ts';
 export * from './ids.ts';
 export * from './internal.ts';
 export * from './paths.ts';

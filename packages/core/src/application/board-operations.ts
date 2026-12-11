@@ -85,7 +85,7 @@ const parseWith = <T>(schema: z.ZodType<T>, value: unknown, what: string): T => 
  * publish the same events as the browser's, so open boards update live.
  */
 export const makeBoardOperations = (
-  { repos, tx, clock, events }: CoreDeps,
+  { repos, tx, clock, events, github }: CoreDeps,
   options: BoardOperationsOptions = {},
 ) => {
   const quietMs = options.quietMs ?? QUIET_MS;
@@ -136,7 +136,13 @@ export const makeBoardOperations = (
       if (detail !== undefined && !(detail in handler.readDetails)) {
         throw new InvalidInputError(`A ${item.kind} has no detail "${detail}"`);
       }
-      return { ...refOf(item), content: await handler.read(item, detail, { repos }) };
+      const workspace = await repos.workspaces.findById(caller.workspaceId);
+      if (!workspace) throw new NotFoundError('workspace', caller.workspaceId);
+      const workspacePath = workspace.path;
+      return {
+        ...refOf(item),
+        content: await handler.read(item, detail, { repos, github, workspacePath }),
+      };
     },
 
     create: async (callerId: AgentId, input: BoardCreateInput): Promise<BoardItemRef> => {

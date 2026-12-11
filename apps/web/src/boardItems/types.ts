@@ -1,5 +1,6 @@
 import type { AgentId, BoardItem, ItemId, ItemKind, Size } from '@modelboard/shared';
 import type { Component } from 'svelte';
+import type { GithubView } from '../lib/state/githubStore.svelte.ts';
 import type {
   AgentChatActions,
   AgentChatData,
@@ -24,6 +25,10 @@ export interface BoardItemContext {
   readonly onNoteText: (id: ItemId, text: string) => void;
   readonly onNoteCommit: (id: ItemId) => void;
   readonly onDelete: (id: ItemId) => void;
+  /** What GitHub last said about these issues and PRs. */
+  readonly github: (repo: string, items: readonly number[]) => GithubView;
+  readonly onGithubRefresh: (repo: string, items: readonly number[]) => void;
+  readonly onGithubItems: (id: ItemId, items: number[]) => void;
 }
 
 export type ItemOfKind<K extends ItemKind> = Extract<BoardItem, { kind: K }>;

@@ -279,6 +279,14 @@ export class BoardStore {
     );
   }
 
+  /** Replaces the numbers a GitHub window tracks. */
+  setGithubItems(id: ItemId, items: number[]): void {
+    const item = this.items.get(id);
+    if (item?.kind !== 'github') return;
+    this.items.set(id, { ...item, data: { ...item.data, items }, updatedAt: nowTimestamp() });
+    this.#deps.queue.enqueue({ kind: 'updateItem', itemId: id, patch: { data: { items } } });
+  }
+
   commitText(id: ItemId): void {
     this.#deps.queue.flush(id);
   }

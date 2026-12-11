@@ -7,6 +7,7 @@ import {
   KyselyTransactionRunner,
   makeUseCases,
   NO_CHAT_SEARCH,
+  NO_GITHUB,
   NodeFileSystem,
   runMigrations,
   systemClock,
@@ -67,6 +68,7 @@ const setup = async (maxRunning = 6) => {
     fs: new NodeFileSystem(home),
     accounts,
     chatSearch: NO_CHAT_SEARCH,
+    github: NO_GITHUB,
   });
   const runtime = new FakeRuntime();
   const records = new AgentRecords(repos, bus, systemClock);
@@ -76,6 +78,7 @@ const setup = async (maxRunning = 6) => {
     records,
     broker: new PermissionBroker(records, logger),
     repos,
+    github: NO_GITHUB,
     accounts,
     slots: new TurnSlots(maxRunning),
     clock: systemClock,

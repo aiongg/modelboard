@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Size } from './geometry.ts';
+import { GithubData } from './github.ts';
 import { AgentId, BoardId, ItemId } from './ids.ts';
 import { Timestamp } from './timestamps.ts';
 
@@ -27,7 +28,7 @@ export const noteFirstLine = (text: string): string | null =>
 export const AgentItemData = z.object({ agentId: AgentId });
 export type AgentItemData = z.infer<typeof AgentItemData>;
 
-export const ITEM_KINDS = ['note', 'agent'] as const;
+export const ITEM_KINDS = ['note', 'agent', 'github'] as const;
 export const ItemKind = z.enum(ITEM_KINDS);
 export type ItemKind = z.infer<typeof ItemKind>;
 
@@ -56,8 +57,11 @@ export type NoteItem = z.infer<typeof NoteItem>;
 export const AgentItem = ItemBase.extend({ kind: z.literal('agent'), data: AgentItemData });
 export type AgentItem = z.infer<typeof AgentItem>;
 
+export const GithubItem = ItemBase.extend({ kind: z.literal('github'), data: GithubData });
+export type GithubItem = z.infer<typeof GithubItem>;
+
 /** A window on a board. `data` is validated by its kind's schema on every read and write. */
-export const BoardItem = z.discriminatedUnion('kind', [NoteItem, AgentItem]);
+export const BoardItem = z.discriminatedUnion('kind', [NoteItem, AgentItem, GithubItem]);
 export type BoardItem = z.infer<typeof BoardItem>;
 
 export interface ItemKindSpec {
@@ -81,6 +85,12 @@ export const ITEM_KIND_SPECS = {
     defaultSize: { width: 480, height: 600 },
     minSize: { width: 288, height: 240 },
     dataEditable: false,
+  },
+  github: {
+    data: GithubData,
+    defaultSize: { width: 480, height: 600 },
+    minSize: { width: 288, height: 240 },
+    dataEditable: true,
   },
 } as const satisfies Record<ItemKind, ItemKindSpec>;
 

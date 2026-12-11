@@ -11,6 +11,7 @@ import type {
   Board,
   BoardId,
   BoardItem,
+  GithubItemsResponse,
   DirEntry,
   EntryId,
   ItemId,
@@ -160,4 +161,13 @@ export interface AccountDirectory {
   list(): Promise<Account[]>;
   /** The account's CLAUDE_CONFIG_DIR; NotFoundError for an unknown name. */
   configDir(name: string): Promise<string>;
+}
+
+/**
+ * Issues and pull requests of a GitHub repository. Failures that the user can act on (no `gh`,
+ * not signed in, unknown repository) resolve to `{ ok: false }` with a readable message.
+ */
+export interface GithubSource {
+  /** `cwd` is the workspace folder: the machine's `gh` may pick the account from it. */
+  items(repo: string, numbers: readonly number[], cwd: string): Promise<GithubItemsResponse>;
 }

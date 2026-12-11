@@ -30,6 +30,7 @@ const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   CLAUDE_ACCOUNT_CMD: optionalString,
   CLAUDE_BIN: optionalString,
+  GH_BIN: optionalString,
   CLAUDE_CONFIG_DIR: optionalString,
   AGENT_HOST_SOCKET: optionalString,
   XDG_RUNTIME_DIR: optionalString,
@@ -61,6 +62,8 @@ export interface Config {
   claudeAccountCmd: string;
   /** The system `claude` executable the Agent SDK runs. */
   claudeBin: string;
+  /** The `gh` executable for GitHub windows: `GH_BIN`, else the first on PATH, else `gh`. */
+  ghBin: string;
   /** Config directory of agents without an account: the inherited one, else `~/.claude`. */
   defaultClaudeConfigDir: string;
   socketPath: string;
@@ -122,6 +125,7 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     homeDir: home,
     claudeAccountCmd: untildify(e.CLAUDE_ACCOUNT_CMD ?? '~/.local/bin/claude-account', home),
     claudeBin,
+    ghBin: e.GH_BIN ? untildify(e.GH_BIN, home) : (findOnPath('gh', e.PATH) ?? 'gh'),
     defaultClaudeConfigDir: e.CLAUDE_CONFIG_DIR
       ? untildify(e.CLAUDE_CONFIG_DIR, home)
       : join(home, '.claude'),
