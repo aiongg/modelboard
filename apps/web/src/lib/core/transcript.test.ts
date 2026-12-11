@@ -9,7 +9,13 @@ import type {
 import { describe, expect, it } from 'vitest';
 import { formatCost, formatElapsed, formatTokens, isCacheExpired } from './usage.ts';
 import { PROVISIONAL_SEQ_MIN } from '@modelboard/shared';
-import { groupTranscript, rekeyEntries, resyncCursor, type TranscriptGroup } from './transcript.ts';
+import {
+  groupTranscript,
+  mergeEntries,
+  rekeyEntries,
+  resyncCursor,
+  type TranscriptGroup,
+} from './transcript.ts';
 
 const agentId = '00000000-0000-4000-8000-000000000001' as AgentId;
 const createdAt = '2026-01-01T00:00:00.000Z' as Timestamp;
@@ -288,13 +294,32 @@ describe('resyncCursor', () => {
     expect(resyncCursor([])).toBe(0);
   });
 
-  it('is just before the first open or provisional entry', () => {
+  it('is the last final seq before the first open entry', () => {
     const open = at(tool('c3', 'Bash', { result: null }), 5);
-    const provisional = at(text('c4'), PROVISIONAL_SEQ_MIN + 1);
     expect(resyncCursor([at(user('c5'), 4), open, at(text('c6'), 6)])).toBe(4);
-    expect(resyncCursor([at(user('c7'), 4), at(text('c8'), 6), provisional])).toBe(
-      PROVISIONAL_SEQ_MIN,
-    );
+    expect(resyncCursor([open])).toBe(0);
+  });
+
+  it('never exceeds a final seq when the first stale entry is provisional', () => {
+    const provisional = at(text('c4'), PROVISIONAL_SEQ_MIN + 1);
+    expect(resyncCursor([at(user('c7'), 4), at(text('c8'), 6), provisional])).toBe(6);
+    expect(resyncCursor([provisional])).toBe(0);
+  });
+
+  it('fetches entries confirmed while a rekey was missed and replaces the provisional copies', () => {
+    const p1 = at(text('m1'), PROVISIONAL_SEQ_MIN);
+    const p2 = at(text('m2'), PROVISIONAL_SEQ_MIN + 1);
+    const local = [at(user('m0'), 4), p1, p2];
+    const cursor = resyncCursor(local);
+    const server = [at(user('m0'), 4), at(text('m1'), 5), at(text('m2'), 6), at(text('m3'), 7)];
+    const page = server.filter((e) => e.seq > cursor);
+    expect(page.map((e) => e.id)).toEqual(['m1', 'm2', 'm3']);
+    expect(mergeEntries(local, page).map((e) => [e.id, e.seq])).toEqual([
+      ['m0', 4],
+      ['m1', 5],
+      ['m2', 6],
+      ['m3', 7],
+    ]);
   });
 });
 
