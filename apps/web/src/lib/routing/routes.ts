@@ -7,16 +7,23 @@ export type Route =
   | { readonly kind: 'note'; readonly workspaceId: WorkspaceId; readonly itemId: ItemId }
   | { readonly kind: 'github'; readonly workspaceId: WorkspaceId; readonly itemId: ItemId }
   | { readonly kind: 'file'; readonly workspaceId: WorkspaceId; readonly itemId: ItemId }
+  | { readonly kind: 'settings'; readonly workspaceId: WorkspaceId | null }
   | { readonly kind: 'not_found'; readonly path: string };
 
-/** `/`, `/w/:workspaceId`, and under it `…/a/:agentId`, `…/n/:itemId`, `…/g/:itemId`, `…/f/:itemId`; ids are UUIDs. */
+/** `/`, `/settings`, `/w/:workspaceId`, and under it `…/settings`, `…/a/:agentId`, `…/n/:itemId`, `…/g/:itemId`, `…/f/:itemId`; ids are UUIDs. */
 export const parseRoute = (pathname: string): Route => {
   const segments = pathname.split('/').filter(Boolean).map(decodeURIComponent);
   if (segments.length === 0) return { kind: 'home' };
+  if (segments.length === 1 && segments[0] === 'settings') {
+    return { kind: 'settings', workspaceId: null };
+  }
   const [w, workspace, type, id] = segments;
   const workspaceId = WorkspaceId.safeParse(workspace);
   if (w !== 'w' || !workspaceId.success) return { kind: 'not_found', path: pathname };
   if (segments.length === 2) return { kind: 'workspace', workspaceId: workspaceId.data };
+  if (segments.length === 3 && type === 'settings') {
+    return { kind: 'settings', workspaceId: workspaceId.data };
+  }
   if (segments.length !== 4) return { kind: 'not_found', path: pathname };
   const agentId = AgentId.safeParse(id);
   if (type === 'a' && agentId.success) {
@@ -49,6 +56,8 @@ export const routePath = (route: Route): string => {
       return `/w/${route.workspaceId}/g/${route.itemId}`;
     case 'file':
       return `/w/${route.workspaceId}/f/${route.itemId}`;
+    case 'settings':
+      return route.workspaceId === null ? '/settings' : `/w/${route.workspaceId}/settings`;
     case 'not_found':
       return route.path;
   }
@@ -56,6 +65,10 @@ export const routePath = (route: Route): string => {
 
 export const workspacePath = (workspaceId: WorkspaceId): string =>
   routePath({ kind: 'workspace', workspaceId });
+
+/** Settings, over the board of `workspaceId`; null when no workspace is open. */
+export const settingsPath = (workspaceId: WorkspaceId | null): string =>
+  routePath({ kind: 'settings', workspaceId });
 
 /** The workspace a route shows, if any. */
 export const routeWorkspaceId = (route: Route): WorkspaceId | null =>

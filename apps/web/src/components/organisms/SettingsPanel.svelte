@@ -107,9 +107,9 @@
   }
 </script>
 
-<section class="settings" aria-labelledby="settings-title">
-  <h2 id="settings-title" class="title">Settings</h2>
-  <p class="intro">Defaults for new agents.</p>
+{#if error}<p class="error" role="alert">{error}</p>{/if}
+<section class="settings" aria-labelledby="settings-agents-title">
+  <h2 id="settings-agents-title" class="title">New agents</h2>
   <SelectField
     id="settings-account"
     label="Account"
@@ -136,6 +136,10 @@
       if (effort) onChange({ defaultEffort: effort });
     }}
   />
+</section>
+
+<section class="settings" aria-labelledby="settings-idle-title">
+  <h2 id="settings-idle-title" class="title">Idle chats and handoff</h2>
   <h3 class="subtitle">Idle chats</h3>
   <p class="intro">
     A message to a chat idle this long, with at least this much context, rereads all of it. Such a
@@ -207,7 +211,6 @@
       reply is the handoff.
     </p>
   </div>
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
 </section>
 
 <style>
@@ -219,7 +222,7 @@
 
   .title {
     margin: 0;
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     font-weight: var(--weight-medium);
   }
 

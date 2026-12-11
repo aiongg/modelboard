@@ -1,12 +1,12 @@
 <script lang="ts">
   import LogOut from '@lucide/svelte/icons/log-out';
   import Menu from '@lucide/svelte/icons/menu';
+  import Settings from '@lucide/svelte/icons/settings';
   import {
     chatActivityAt,
     ITEM_KIND_SPECS,
     titleMatches,
     type AgentId,
-    type UpdateSettingsPatch,
     type WorkspaceId,
   } from '@modelboard/shared';
   import { untrack } from 'svelte';
@@ -16,24 +16,26 @@
   import Panel from '../components/atoms/Panel.svelte';
   import FolderPicker from '../components/organisms/FolderPicker.svelte';
   import NavDrawer from '../components/organisms/NavDrawer.svelte';
-  import DeviceSettings from '../components/organisms/DeviceSettings.svelte';
-  import SettingsPanel from '../components/organisms/SettingsPanel.svelte';
   import WorkspaceHistory from '../components/organisms/WorkspaceHistory.svelte';
   import WorkspaceTabs from '../components/organisms/WorkspaceTabs.svelte';
   import AppShell from '../components/templates/AppShell.svelte';
   import type { ChatView, WorkspaceView } from '../components/types.ts';
   import { baseName, byRecent, tabAfterClose } from '../lib/core/tabs.ts';
   import { formatElapsed } from '../lib/core/usage.ts';
-  import type { InputDevicePreference } from '../lib/core/wheel.ts';
   import { centredRect } from '../lib/core/windowGeometry.ts';
-  import { agentPath, routePath, workspacePath } from '../lib/routing/routes.ts';
+  import {
+    agentPath,
+    parseRoute,
+    routePath,
+    routeWorkspaceId,
+    settingsPath,
+    workspacePath,
+  } from '../lib/routing/routes.ts';
   import {
     getAuthStore,
     getBoardStores,
-    getDevicePrefsStore,
     getLayoutStore,
     getRouter,
-    getSettingsStore,
     getViewportStore,
     getWorkspacesStore,
   } from '../lib/state/context.ts';
@@ -43,13 +45,12 @@
   import GithubPage from './GithubPage.svelte';
   import FilePage from './FilePage.svelte';
   import NotePage from './NotePage.svelte';
+  import SettingsPage from './SettingsPage.svelte';
   import WorkspacePage from './WorkspacePage.svelte';
 
   const auth = getAuthStore();
   const workspaces = getWorkspacesStore();
-  const settings = getSettingsStore();
   const layout = getLayoutStore();
-  const devicePrefs = getDevicePrefsStore();
   const router = getRouter();
   const boards = getBoardStores();
   const camera = getViewportStore();
@@ -61,7 +62,8 @@
   let pickerOpen = $state(false);
 
   // The route decides the active tab: a closed workspace in the URL reopens as a tab, an
-  // unknown one goes home, and home shows the most recent tab when any is open.
+  // unknown one goes home, and a route naming none (home, settings) takes the most recent tab
+  // when any is open.
   $effect(() => {
     if (workspaces.loadState.kind !== 'ready') return;
     const route = router.route;
@@ -69,13 +71,16 @@
       router.navigate('/', { replace: true });
       return;
     }
-    if (route.kind === 'home') {
+    const workspaceId = routeWorkspaceId(route);
+    if (workspaceId === null) {
       const latest = byRecent(workspaces.tabs)[0];
-      if (latest) router.navigate(workspacePath(latest.id), { replace: true });
-      else workspaces.activeId = null;
+      if (latest) {
+        const path = route.kind === 'settings' ? settingsPath(latest.id) : workspacePath(latest.id);
+        router.navigate(path, { replace: true });
+      } else workspaces.activeId = null;
       return;
     }
-    const workspace = workspaces.all.get(route.workspaceId);
+    const workspace = workspaces.all.get(workspaceId);
     if (!workspace) {
       router.navigate('/', { replace: true });
       return;
@@ -179,12 +184,18 @@
   }
 
   const activeTab = $derived(tabViews.find((t) => t.id === workspaces.activeId));
+  // Settings lie over the page they were opened from, which stays as it was.
+  const pageRoute = $derived(
+    router.route.kind === 'settings' && router.from !== null
+      ? parseRoute(router.from)
+      : router.route,
+  );
   const itemRoute = $derived<ItemRoute | null>(
-    router.route.kind === 'agent' ||
-      router.route.kind === 'note' ||
-      router.route.kind === 'github' ||
-      router.route.kind === 'file'
-      ? router.route
+    pageRoute.kind === 'agent' ||
+      pageRoute.kind === 'note' ||
+      pageRoute.kind === 'github' ||
+      pageRoute.kind === 'file'
+      ? pageRoute
       : null,
   );
   // Large screens focus the item's window on the board; small ones open it full screen.
@@ -209,6 +220,11 @@
     const workspace = await workspaces.openPath(path);
     pickerOpen = false;
     router.navigate(workspacePath(workspace.id));
+  }
+
+  function openSettings() {
+    drawerOpen = false;
+    router.navigate(settingsPath(workspaces.activeId));
   }
 
   function showPicker() {
@@ -290,28 +306,21 @@
       {/key}
     {/if}
 
+    {#if router.route.kind === 'settings'}
+      <SettingsPage workspaceId={router.route.workspaceId} />
+    {/if}
+
     <NavDrawer
       open={drawerOpen}
       onClose={() => {
         drawerOpen = false;
       }}
     >
-      <SettingsPanel
-        settings={settings.settings}
-        accounts={settings.accounts}
-        models={settings.models}
-        error={settings.error}
-        onChange={(patch: UpdateSettingsPatch) => {
-          void settings.update(patch);
-        }}
-      />
-      <DeviceSettings
-        inputDevice={devicePrefs.inputDevice}
-        onInputDevice={(value: InputDevicePreference) => {
-          devicePrefs.setInputDevice(value);
-        }}
-      />
       {#snippet footer()}
+        <Button onclick={openSettings}>
+          <Icon icon={Settings} size={16} />
+          Settings
+        </Button>
         <Button
           onclick={() => {
             drawerOpen = false;

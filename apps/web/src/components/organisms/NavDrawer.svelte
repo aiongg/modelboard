@@ -7,9 +7,9 @@
   interface Props {
     open: boolean;
     onClose: () => void;
-    /** Drawer sections (Settings, …). */
-    children: Snippet;
-    /** Pinned to the bottom (log out). */
+    /** Drawer sections. */
+    children?: Snippet;
+    /** Pinned to the bottom (settings, log out). */
     footer?: Snippet;
   }
 
@@ -21,7 +21,7 @@
     <span class="brand">Modelboard</span>
     <IconButton icon={X} label="Close menu" size="sm" onclick={onClose} />
   </header>
-  <div class="sections">{@render children()}</div>
+  <div class="sections">{@render children?.()}</div>
   {#if footer}<footer class="footer">{@render footer()}</footer>{/if}
 </Dialog>
 
@@ -51,6 +51,7 @@
 
   .footer {
     display: flex;
+    justify-content: space-between;
     padding: var(--space-2) var(--space-2) calc(var(--space-2) + var(--safe-bottom));
     border-top: 1px solid var(--color-border);
   }
