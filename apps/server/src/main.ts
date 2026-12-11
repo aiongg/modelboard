@@ -10,7 +10,7 @@ import {
 } from '@modelboard/core';
 import packageJson from '../package.json' with { type: 'json' };
 import { AuthFile } from './auth/auth-file.ts';
-import { UnavailableAgentHostClient } from './agent-host/unavailable-client.ts';
+import { UnixSocketAgentHostClient } from './agent-host/unix-socket-client.ts';
 import { loadConfig } from './config.ts';
 import { createApp } from './http/app.ts';
 import { RealtimeHub } from './http/realtime-hub.ts';
@@ -27,7 +27,15 @@ const main = async (): Promise<void> => {
   await runMigrations(db);
 
   const hub = new RealtimeHub();
-  const host = new UnavailableAgentHostClient(config.fallbackModels);
+  const host = new UnixSocketAgentHostClient({
+    socketPath: config.agentHostSocket,
+    fallbackModels: config.fallbackModels,
+    logger,
+    // Browsers may have missed host events; ending their streams makes them resync.
+    onResync: () => {
+      hub.close();
+    },
+  });
   const unsubscribeHost = host.subscribe(({ workspaceId, event }) => {
     hub.publish(workspaceId, event);
   });
