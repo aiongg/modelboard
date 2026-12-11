@@ -1,6 +1,6 @@
 <script lang="ts">
   import X from '@lucide/svelte/icons/x';
-  import type { MessageId, PermissionRequestId } from '@modelboard/shared';
+  import type { AgentConfigFields, MessageId, PermissionRequestId } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { whenVisible } from '../../lib/actions/visible.ts';
@@ -9,6 +9,8 @@
   import { escape } from '../../lib/actions/escape.ts';
   import { isBusy } from '../../lib/core/agentStatus.ts';
   import Composer from '../molecules/Composer.svelte';
+  import ModelEffortPicker from '../molecules/ModelEffortPicker.svelte';
+  import UsageBadge from '../molecules/UsageBadge.svelte';
   import type { AgentChatActions, AgentChatData } from '../types.ts';
   import ChatHeader from './ChatHeader.svelte';
   import Transcript from './Transcript.svelte';
@@ -58,7 +60,6 @@
 >
   <ChatHeader
     {agent}
-    models={chat.models}
     accounts={chat.accounts}
     warnReread={hasTurns(chat.entries)}
     {attention}
@@ -97,6 +98,22 @@
       onSend={actions.onSend}
       onStop={actions.onStop}
     />
+    <div class="meta">
+      <ModelEffortPicker
+        model={agent.model}
+        effort={agent.effort}
+        models={chat.models}
+        warnReread={hasTurns(chat.entries)}
+        onChange={(patch: Partial<AgentConfigFields>) => {
+          actions.onConfigure(patch);
+        }}
+      />
+      <UsageBadge
+        lastActivityAt={agent.lastActivityAt}
+        usage={agent.usage}
+        context={agent.context}
+      />
+    </div>
   </div>
 </div>
 
@@ -116,13 +133,22 @@
     flex-direction: column;
     gap: var(--space-2);
     flex: none;
-    padding: 0 var(--space-3) var(--space-3);
+    padding: 0 var(--space-3) var(--space-2);
   }
 
   .fullscreen .footer {
-    padding: var(--space-2) var(--space-3) calc(var(--space-2) + var(--keyboard-safe-bottom, 0px));
+    padding: var(--space-2) var(--space-3) calc(var(--space-1) + var(--keyboard-safe-bottom, 0px));
     border-top: 1px solid var(--color-border);
     background: var(--color-surface);
+  }
+
+  /* The pickers' menus line up with this row on small screens. */
+  .meta {
+    position: relative;
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-2);
+    margin-top: calc(-1 * var(--space-1));
   }
 
   .error {

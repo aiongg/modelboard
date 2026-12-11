@@ -4,6 +4,7 @@
   import { whenVisible } from '../../lib/actions/visible.ts';
   import { groupTranscript, hasPendingPermission } from '../../lib/core/transcript.ts';
   import Icon from '../atoms/Icon.svelte';
+  import UsageBadge from '../molecules/UsageBadge.svelte';
   import type { AgentChatData, WindowControls } from '../types.ts';
   import ChatHeader from './ChatHeader.svelte';
   import Transcript from './Transcript.svelte';
@@ -22,6 +23,9 @@
 
   const groups = $derived(
     groupTranscript({ entries: chat.entries, delta: chat.delta, outbox: chat.outbox }),
+  );
+  const modelName = $derived(
+    chat.models.find((m) => m.id === chat.agent.model)?.displayName ?? chat.agent.model,
   );
   const attention = $derived(
     chat.agent.status === 'awaiting_permission' || hasPendingPermission(chat.entries),
@@ -51,7 +55,6 @@
 >
   <ChatHeader
     agent={chat.agent}
-    models={chat.models}
     accounts={chat.accounts}
     warnReread={false}
     {attention}
@@ -70,6 +73,15 @@
     variant="preview"
     agentTitle={chat.agentTitle}
   />
+  <div class="meta">
+    <span class="model">{modelName} · {chat.agent.effort}</span>
+    <UsageBadge
+      lastActivityAt={chat.agent.lastActivityAt}
+      usage={chat.agent.usage}
+      context={chat.agent.context}
+      interactive={false}
+    />
+  </div>
   <button type="button" class="open" onclick={onOpen}>Open chat</button>
 </section>
 
@@ -110,6 +122,23 @@
     border-radius: var(--radius-sm);
     background: var(--color-accent-soft);
     color: var(--color-accent);
+  }
+
+  .meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    flex: none;
+    padding: var(--space-1) var(--space-2);
+  }
+
+  .model {
+    overflow: hidden;
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   /* For keyboard and screen-reader users; pointers tap anywhere on the preview. */

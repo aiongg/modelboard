@@ -16,18 +16,17 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** "just now", "10 min ago", "3 h ago", "2 d ago"; `short`: "now", "10m", "3h", "2d". */
-export const formatElapsed = (ms: number, short = false): string => {
+/** "just now", "10 min ago", "3 h ago", "2 d ago". */
+export const formatElapsed = (ms: number): string => {
   const [value, unit] =
     ms < MINUTE
       ? [0, '']
       : ms < HOUR
-        ? [Math.floor(ms / MINUTE), short ? 'm' : ' min']
+        ? [Math.floor(ms / MINUTE), 'min']
         : ms < DAY
-          ? [Math.floor(ms / HOUR), short ? 'h' : ' h']
-          : [Math.floor(ms / DAY), short ? 'd' : ' d'];
-  if (unit === '') return short ? 'now' : 'just now';
-  return short ? `${value}${unit}` : `${value}${unit} ago`;
+          ? [Math.floor(ms / HOUR), 'h']
+          : [Math.floor(ms / DAY), 'd'];
+  return unit === '' ? 'just now' : `${value} ${unit} ago`;
 };
 
 export const isCacheExpired = (lastActivityAt: string | null, now: number): boolean =>
