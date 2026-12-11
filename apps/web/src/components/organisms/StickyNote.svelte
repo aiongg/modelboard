@@ -1,14 +1,17 @@
 <script lang="ts">
   import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
-  import { tick, untrack } from 'svelte';
+  import { flushSync, tick, untrack } from 'svelte';
   import Trash from '@lucide/svelte/icons/trash-2';
-  import { NOTE_TEXT_MAX, type NoteColor } from '@modelboard/shared';
-  import { focusOnMount } from '../../lib/actions/focus.ts';
+  import type { NoteColor } from '@modelboard/shared';
+  import { sourceOffsetAtPoint } from '../../lib/actions/noteCaret.ts';
   import { splitNoteTitle } from '../../lib/core/noteTitle.ts';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
+  import type { NoteCaret } from '../atoms/noteEditor.ts';
   import ItemChip from '../molecules/ItemChip.svelte';
+  import NoteEditor from '../molecules/NoteEditor.svelte';
   import NoteMarkdown from '../molecules/NoteMarkdown.svelte';
+  import { preloadNoteEditor } from '../molecules/noteEditorLoader.ts';
   import type { ItemChipView, WindowControls } from '../types.ts';
 
   interface Props {
@@ -40,6 +43,7 @@
 
   // A note opens in the editor when it is created; otherwise it shows the rendered text.
   let editing = $state(untrack(() => autoFocus));
+  let caret = $state<NoteCaret>('end');
   const parts = $derived(splitNoteTitle(text));
   let pressedAt = 0;
   let activatedAt = 0;
@@ -53,6 +57,8 @@
     if (controls.active) activatedAt = performance.now();
   });
 
+  preloadNoteEditor();
+
   function onBodyPointerdown(event: PointerEvent) {
     pressedAt = event.timeStamp;
   }
@@ -64,18 +70,31 @@
     // The first click only activates the window, so that its text can be scrolled.
     const wasActive = controls.active && activatedAt < pressedAt;
     // An empty note has nothing to read: one click starts writing.
-    if (text === '' || wasActive) startEditing();
+    if (text !== '' && !wasActive) return;
+    const offset = body
+      ? sourceOffsetAtPoint(
+          body,
+          event.clientX,
+          event.clientY,
+          text,
+          text.length - parts.body.length,
+        )
+      : null;
+    startEditing(offset === null ? 'end' : { offset, clientY: event.clientY });
   }
 
   function onBodyKeydown(event: KeyboardEvent) {
     if (event.key !== 'Enter' || event.target !== event.currentTarget) return;
     event.preventDefault();
-    startEditing();
+    startEditing('end');
   }
 
-  function startEditing() {
+  function startEditing(at: NoteCaret) {
     bodyScroll = body?.scrollTop ?? 0;
+    caret = at;
     editing = true;
+    // Focus inside this input event, or touch screens won't open the keyboard.
+    flushSync();
   }
 
   function stopEditing() {
@@ -83,10 +102,7 @@
     onTextCommit();
   }
 
-  async function onTextKeydown(event: KeyboardEvent) {
-    if (event.key !== 'Escape') return;
-    event.preventDefault();
-    event.stopPropagation();
+  async function onEscape() {
     stopEditing();
     // Keep the keyboard on the note: arrows scroll it, Enter edits again.
     await tick();
@@ -137,16 +153,7 @@
     </div>
   {/if}
   {#if editing}
-    <textarea
-      class="text"
-      aria-label="Note text"
-      placeholder="Type something…"
-      maxlength={NOTE_TEXT_MAX}
-      spellcheck="true"
-      bind:value={() => text, onTextChange}
-      onblur={stopEditing}
-      onkeydown={onTextKeydown}
-      {@attach focusOnMount}></textarea>
+    <NoteEditor {text} {caret} {onTextChange} onBlur={stopEditing} {onEscape} />
   {:else}
     <div
       bind:this={body}
@@ -248,25 +255,12 @@
     opacity: 1;
   }
 
-  .text,
   .body {
     flex: 1;
     min-height: 0;
     padding: var(--space-4) 20px;
     font-size: var(--text-md);
     line-height: 1.6;
-  }
-
-  .text {
-    width: 100%;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    resize: none;
-    outline: none;
-  }
-
-  .body {
     overflow-y: auto;
     touch-action: pan-y;
     overscroll-behavior: contain;
@@ -286,12 +280,7 @@
     --item-chip-ink: var(--note-ink);
   }
 
-  .text::placeholder {
-    color: currentColor;
-    opacity: 0.4;
-  }
-
-  .note:has(.text:focus-visible) {
+  .note:has(:global([data-note-editor]:focus-within)) {
     outline: 2px solid var(--color-focus);
     outline-offset: 2px;
   }
