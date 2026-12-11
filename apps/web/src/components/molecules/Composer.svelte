@@ -57,6 +57,7 @@
 
 <form
   class="composer"
+  class:running
   data-pan-ignore
   onsubmit={(event) => {
     event.preventDefault();
@@ -97,15 +98,21 @@
 
 <style>
   .composer {
+    /* The buttons lie over the field, so its scrollbar runs along the box's edge, outside them. */
+    --scrollbar-gutter: var(--space-2);
+    --actions-width: var(--control-size-sm);
+    position: relative;
     display: flex;
-    align-items: flex-end;
-    gap: var(--space-1);
     margin: 0;
-    padding: var(--space-1);
+    padding: var(--space-1) 2px var(--space-1) var(--space-1);
     border: 1px solid var(--color-border-strong);
     border-radius: var(--radius-lg);
     background: var(--color-surface);
     transition: border-color var(--duration-fast) var(--ease-out);
+  }
+
+  .composer.running {
+    --actions-width: calc(2 * var(--control-size-sm) + var(--space-1));
   }
 
   .composer:focus-within {
@@ -117,7 +124,9 @@
     min-width: 0;
     /* About eight lines, then the field scrolls. */
     max-height: calc(8lh + 2 * var(--space-2));
+    min-height: calc(var(--control-size-sm) + var(--space-1));
     padding: var(--space-2);
+    padding-right: calc(var(--actions-width) + var(--scrollbar-gutter) + var(--space-1));
     border: 0;
     background: transparent;
     line-height: 1.45;
@@ -129,9 +138,11 @@
   }
 
   .actions {
+    position: absolute;
+    right: var(--scrollbar-gutter);
+    bottom: calc(var(--space-1) + 2px);
     display: flex;
     gap: var(--space-1);
-    padding: 2px;
   }
 
   .actions :global(.icon-button.primary) {
