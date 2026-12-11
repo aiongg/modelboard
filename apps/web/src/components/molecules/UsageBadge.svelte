@@ -7,6 +7,7 @@
   import {
     CACHE_TTL_MS,
     formatCost,
+    formatAge,
     formatElapsed,
     formatPercent,
     formatTokens,
@@ -65,6 +66,11 @@
   const text = $derived(
     lastActivityAt === null
       ? '—'
+      : `${formatAge(now - Date.parse(lastActivityAt))} · ${formatTokens(context?.usedTokens ?? 0)}`,
+  );
+  const spoken = $derived(
+    lastActivityAt === null
+      ? '—'
       : `${formatElapsed(now - Date.parse(lastActivityAt))} · ${formatTokens(context?.usedTokens ?? 0)}`,
   );
   const tooltip = $derived(
@@ -92,7 +98,7 @@
       disabled={!interactive}
       title={tooltip}
       aria-haspopup={interactive ? 'dialog' : undefined}
-      aria-label="Usage: {text}{expired ? ', cache expired' : ''}{quotaWarn
+      aria-label="Usage: {spoken}{expired ? ', cache expired' : ''}{quotaWarn
         ? ', account near a usage limit'
         : ''}"
       onclick={() => {
