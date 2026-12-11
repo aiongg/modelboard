@@ -115,7 +115,7 @@
   });
 
   // The route decides the active tab: a closed workspace in the URL reopens as a tab, an
-  // unknown one goes home, and a route naming none (home, settings) takes the most recent tab
+  // unknown one goes home once every machine has listed its workspaces, and a route naming none (home, settings) takes the most recent tab
   // when any is open.
   $effect(() => {
     if (workspaces.loadState.kind !== 'ready') return;
@@ -148,6 +148,8 @@
     }
     const workspace = workspaces.all.get(workspaceId);
     if (!workspace) {
+      // It may be on a machine that has not listed its workspaces yet.
+      if (!workspaces.settled) return;
       router.navigate('/', { replace: true });
       showRoute();
       return;
@@ -667,7 +669,7 @@
         openOmni('/');
       }}
     />
-  {:else if workspaces.loadState.kind === 'ready'}
+  {:else if workspaces.loadState.kind === 'ready' && routeWorkspaceId(router.route) === null}
     <EmptyPage onOpenFolder={showPicker} onSelectWorkspace={selectWorkspace} />
   {/if}
 

@@ -50,8 +50,7 @@
   <span class="text">
     <span class="name">{name}</span>
     <span class="path">
-      {#if where !== null}<span class="machine" class:offline>{where}</span> ·
-      {/if}{path}
+      {#if where !== null}<span class="machine" class:offline>{where}</span>{/if}{path}
     </span>
   </span>
   {#if open && !current}<span class="open" title="Open as a tab">Open</span>{/if}
@@ -148,6 +147,12 @@
 
   .machine {
     font-weight: var(--weight-medium);
+  }
+
+  .machine::after {
+    content: ' · ';
+    color: var(--color-ink-muted);
+    font-weight: var(--weight-regular);
   }
 
   .machine.offline {

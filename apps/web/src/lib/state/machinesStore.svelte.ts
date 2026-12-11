@@ -9,6 +9,8 @@ export class MachinesStore {
   list = $state.raw<readonly MachineSummary[]>([]);
   /** The list has been fetched at least once. */
   loaded = $state(false);
+  /** A fetch of the list has finished, whether or not it succeeded. */
+  attempted = $state(false);
 
   readonly #gateway: MachineGateway;
 
@@ -22,6 +24,8 @@ export class MachinesStore {
       this.loaded = true;
     } catch (error) {
       console.warn('Machines list failed', error);
+    } finally {
+      this.attempted = true;
     }
   }
 
