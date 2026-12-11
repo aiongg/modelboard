@@ -33,7 +33,7 @@
     type DropCandidate,
     type DwellState,
   } from '../lib/core/attachDrop.ts';
-  import { focusActiveField } from '../lib/actions/keyboard.ts';
+  import { focusActiveField, releaseFocusOutsideActive } from '../lib/actions/keyboard.ts';
   import { shortcutLabel, type Bindings, type ShortcutId } from '../lib/core/shortcuts.ts';
   import { stepWindow } from '../lib/core/windowOrder.ts';
   import { MAX_ZOOM, MIN_ZOOM, screenToWorld, type Viewport } from '../lib/core/viewport.ts';
@@ -47,6 +47,7 @@
     getFileGateway,
     getLayoutStore,
     getRouter,
+    getDiffGateway,
     getGithubStore,
     getSettingsStore,
     getViewportStore,
@@ -57,6 +58,7 @@
   import { agentUploadActions } from './fileUploads.ts';
   import { boardItemActions } from './boardActions.ts';
   import { chatFileLinks } from './fileLinks.ts';
+  import { diffSource } from './diffSource.ts';
   import { fileSource, workspaceFolderName } from './fileSource.ts';
   import { agentChipView } from './itemChips.ts';
   import { itemPath, routedItem, type ItemRoute } from './itemRoutes.ts';
@@ -86,6 +88,7 @@
     note: 'Note',
     github: 'GitHub window',
     file: 'File window',
+    diff: 'Diff window',
   };
   const camera = getViewportStore();
   const layout = getLayoutStore();
@@ -94,6 +97,8 @@
   const fileGateway = getFileGateway();
   const workspaces = getWorkspacesStore();
   const files = $derived(fileSource(fileGateway, workspaceId));
+  const diffGateway = getDiffGateway();
+  const diff = $derived(diffSource(diffGateway, workspaceId));
 
   const board = $derived(boards.get(workspaceId));
   /** `attachItem` is what dropping a window onto an agent's window does. */
@@ -256,6 +261,20 @@
     onFileSelect: (id, selection) => {
       board.setFileSelection(id, selection);
     },
+    get diff() {
+      return diff;
+    },
+    onDiffChange: (id, change) => {
+      board.setDiffData(id, change);
+    },
+    onDiffOpenFile: (id, path) => {
+      const anchor = board.items.get(id);
+      const opened = board.openFile(path, null, {
+        beside: id,
+        centre: anchor ? { x: anchor.x, y: anchor.y } : camera.worldCentre,
+      });
+      if (opened !== null) showItem(opened);
+    },
     onDelete: (id) => {
       board.deleteItem(id);
     },
@@ -293,6 +312,9 @@
     if (item.kind === 'github') {
       return { label: 'Close GitHub window', icon: X, warning: null, confirmLabel: 'Close', run };
     }
+    if (item.kind === 'diff') {
+      return { label: 'Close diff window', icon: X, warning: null, confirmLabel: 'Close', run };
+    }
     if (item.kind === 'file') {
       return { label: 'Close file window', icon: X, warning: null, confirmLabel: 'Close', run };
     }
@@ -303,8 +325,14 @@
 
   /** Shows a window: full screen on small screens, else pans to it and makes it active. */
   function showItem(id: ItemId) {
-    if (layout.compact) openItem(id);
-    else focusWindow(board.items.get(id));
+    if (layout.compact) {
+      openItem(id);
+      return;
+    }
+    focusWindow(board.items.get(id));
+    // Keys typed next must not land in the window the user came from.
+    flushSync();
+    releaseFocusOutsideActive();
   }
 
   function openItem(id: ItemId) {
@@ -343,6 +371,10 @@
     github: () => undefined,
     file: () => {
       const id = board.createFile(camera.worldCentre);
+      if (id && layout.compact) openItem(id);
+    },
+    diff: () => {
+      const id = board.createDiff(camera.worldCentre);
       if (id && layout.compact) openItem(id);
     },
   };
@@ -417,6 +449,7 @@
     newAgent: toolActions.agent,
     newNote: toolActions.note,
     newFile: toolActions.file,
+    newDiff: toolActions.diff,
     tidy,
     reflow,
     openFile,

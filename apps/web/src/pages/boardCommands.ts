@@ -8,6 +8,7 @@ export interface BoardCommands {
   newAgent(): void;
   newNote(): void;
   newFile(): void;
+  newDiff(): void;
   tidy(): void;
   reflow(): void;
   /** Opens a workspace file in a new window near the viewport centre. */

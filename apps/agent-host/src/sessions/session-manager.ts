@@ -4,6 +4,7 @@ import type {
   Clock,
   FileSystem,
   GithubSource,
+  GitSource,
   Repositories,
 } from '@modelboard/core';
 import { AGENT_TITLE_MAX, DEFAULT_AGENT_TITLE, isHandoffTurn } from '@modelboard/shared';
@@ -46,6 +47,7 @@ export interface SessionManagerDeps {
   /** Reads attached file windows. */
   fs: FileSystem;
   github: GithubSource;
+  git: GitSource;
   accounts: AccountDirectory;
   slots: TurnSlotSource;
   clock: Clock;
@@ -159,11 +161,11 @@ export class SessionManager {
 
   /** Stores the message with a snapshot of its attachments and queues it for a turn. */
   async #receive(agent: Agent, state: AgentState, input: InternalMessageInput): Promise<void> {
-    const { records, repos, fs, github } = this.#d;
+    const { records, repos, fs, github, git } = this.#d;
     const entryId = input.messageId as string as EntryId;
     if (this.#seenMessages.has(entryId) || (await repos.entries.findById(entryId))) return;
     const { snapshots: attachments, images } = await readAttachments(
-      { repos, fs, github },
+      { repos, fs, github, git },
       agent.workspaceId,
       input.attachments.map((a) => a.itemId),
     );

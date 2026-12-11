@@ -2,6 +2,7 @@ import type { BoardItem, ItemId, WorkspaceId } from '@modelboard/shared';
 import type { Router } from '../lib/routing/router.svelte.ts';
 import {
   agentPath,
+  diffPath,
   filePath,
   githubPath,
   notePath,
@@ -10,7 +11,10 @@ import {
 } from '../lib/routing/routes.ts';
 
 /** A route to one board item: full screen on small screens, focused on large ones. */
-export type ItemRoute = Extract<Route, { readonly kind: 'agent' | 'note' | 'github' | 'file' }>;
+export type ItemRoute = Extract<
+  Route,
+  { readonly kind: 'agent' | 'note' | 'github' | 'file' | 'diff' }
+>;
 
 export const itemPath = (workspaceId: WorkspaceId, item: BoardItem): string => {
   switch (item.kind) {
@@ -22,6 +26,8 @@ export const itemPath = (workspaceId: WorkspaceId, item: BoardItem): string => {
       return githubPath(workspaceId, item.id);
     case 'file':
       return filePath(workspaceId, item.id);
+    case 'diff':
+      return diffPath(workspaceId, item.id);
   }
 };
 
@@ -38,6 +44,7 @@ export const routedItem = (
     case 'note':
     case 'github':
     case 'file':
+    case 'diff':
       return items.get(route.itemId);
   }
 };

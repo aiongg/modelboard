@@ -15,6 +15,7 @@ import {
   makeUseCases,
   NO_CHAT_SEARCH,
   NO_GITHUB,
+  NO_GIT,
   NodeFileSystem,
   NotFoundError,
   PathNotAllowedError,
@@ -35,6 +36,7 @@ const deps = () => ({
   accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve('/x') },
   chatSearch: NO_CHAT_SEARCH,
   github: NO_GITHUB,
+  git: NO_GIT,
 });
 
 const write = (path: string, content: string | Uint8Array): void => {
@@ -207,6 +209,7 @@ describe('file selection', () => {
     repos: createRepositories(db),
     fs: new NodeFileSystem(home),
     github: NO_GITHUB,
+    git: NO_GIT,
     workspacePath: join(home, 'proj'),
   });
   const item = (data: object) =>

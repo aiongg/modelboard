@@ -26,7 +26,14 @@ export const parseOmniQuery = (input: string): OmniQuery => {
 };
 
 export type OmniAction =
-  'newAgent' | 'newNote' | 'newFile' | 'zoomToWindow' | 'tidy' | 'reflow' | 'openFolder';
+  | 'newAgent'
+  | 'newNote'
+  | 'newFile'
+  | 'newDiff'
+  | 'zoomToWindow'
+  | 'tidy'
+  | 'reflow'
+  | 'openFolder';
 
 /** What picking a result does. */
 export type OmniTarget =

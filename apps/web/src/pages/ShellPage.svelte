@@ -8,6 +8,7 @@
     chatActivityAt,
     ITEM_KIND_SPECS,
     titleMatches,
+    type Agent,
     type AgentId,
     type WorkspaceId,
   } from '@modelboard/shared';
@@ -20,7 +21,7 @@
   import SideNav from '../components/organisms/SideNav.svelte';
   import WorkspaceTabs from '../components/organisms/WorkspaceTabs.svelte';
   import AppShell from '../components/templates/AppShell.svelte';
-  import type { ChatView, WorkspaceView } from '../components/types.ts';
+  import type { ChatView, NeedsYouView, WorkspaceView } from '../components/types.ts';
   import {
     focusActiveField,
     isActivatable,
@@ -36,6 +37,8 @@
     tabNumber,
     type ShortcutId,
   } from '../lib/core/shortcuts.ts';
+  import { agentActivity, newsEndedAt, type AgentActivity } from '../lib/core/agentStatus.ts';
+  import { needsYou, workspaceActivity, type ChatAttention } from '../lib/core/attention.ts';
   import { baseName, byRecent, filterByPath, tabAfterClose } from '../lib/core/tabs.ts';
   import { formatElapsed } from '../lib/core/usage.ts';
   import {
@@ -51,6 +54,7 @@
     getAuthStore,
     getAgentsStore,
     getBoardStores,
+    getChatActivityStore,
     getDevicePrefsStore,
     getLayoutStore,
     getRouter,
@@ -61,6 +65,7 @@
   import type { BoardCommands } from './boardCommands.ts';
   import EmptyPage from './EmptyPage.svelte';
   import { backToBoard, type ItemRoute } from './itemRoutes.ts';
+  import DiffPage from './DiffPage.svelte';
   import GithubPage from './GithubPage.svelte';
   import FilePage from './FilePage.svelte';
   import NotePage from './NotePage.svelte';
@@ -75,6 +80,7 @@
   const boards = getBoardStores();
   const camera = getViewportStore();
   const agents = getAgentsStore();
+  const chatActivity = getChatActivityStore();
   const devicePrefs = getDevicePrefsStore();
 
   /** Waits for a pause in typing before searching message text on the server. */
@@ -147,6 +153,61 @@
     workspaces.activeId = workspace.id;
   }
 
+  const activeBoard = $derived(workspaces.activeId ? boards.get(workspaces.activeId) : null);
+
+  /**
+   * Every workspace's chats as this device judges them: the shown workspace's from its live
+   * stores once its stream is open and its board loaded, so a read reply or an answered request
+   * counts at once; the others from the server's feed, by status alone, since their cached
+   * transcripts no longer update.
+   */
+  const chatAttention = $derived.by<ChatAttention[]>(() => {
+    const attention = (
+      chat: Pick<
+        Agent,
+        | 'id'
+        | 'workspaceId'
+        | 'title'
+        | 'status'
+        | 'turnStartedAt'
+        | 'lastActivityAt'
+        | 'handoff'
+        | 'createdAt'
+      >,
+      closed: boolean,
+      activity: AgentActivity,
+    ): ChatAttention => ({
+      id: chat.id,
+      workspaceId: chat.workspaceId,
+      title: chat.title,
+      activity,
+      status: chat.status,
+      turnStartedAt: chat.turnStartedAt,
+      activityAt: chatActivityAt(chat),
+      closed,
+    });
+    const live = activeBoard?.live ? activeBoard : null;
+    const shown = live
+      ? live.chats.map(({ agent, closed }) => attention(agent, closed, agents.activity(agent)))
+      : [];
+    const others = chatActivity.chats
+      .filter((c) => c.workspaceId !== live?.workspaceId)
+      .map((c) =>
+        attention(
+          c,
+          c.closed,
+          agentActivity({
+            status: c.status,
+            lastActivityAt: newsEndedAt(c),
+            seenAt: agents.seenAt(c.id),
+            pendingPermission: false,
+          }),
+        ),
+      );
+    return [...shown, ...others];
+  });
+  const activityByWorkspace = $derived(workspaceActivity(chatAttention));
+
   const tabViews = $derived<WorkspaceView[]>(
     workspaces.tabs.map((w) => ({
       id: w.id,
@@ -155,6 +216,7 @@
       open: true,
       current: w.id === workspaces.activeId,
       href: workspacePath(w.id),
+      activity: activityByWorkspace.get(w.id) ?? 'idle',
     })),
   );
 
@@ -173,12 +235,12 @@
           open: w.open,
           current: w.id === workspaces.activeId,
           href: workspacePath(w.id),
+          activity: activityByWorkspace.get(w.id) ?? 'idle',
         })),
       navQuery,
     ),
   );
 
-  const activeBoard = $derived(workspaces.activeId ? boards.get(workspaces.activeId) : null);
   const chatQuery = $derived(navQuery.trim());
   /** Snippets of the chats whose messages match, by agent id, for one workspace and query. */
   let chatHits = $state<{
@@ -248,6 +310,27 @@
     });
   });
 
+  /** Chats of every workspace that need the user and match the query, most urgent first. */
+  const needsYouViews = $derived<NeedsYouView[]>(
+    needsYou(chatAttention).flatMap((chat) => {
+      if (!titleMatches(chat.title, chatQuery)) return [];
+      const workspace = workspaces.all.get(chat.workspaceId);
+      return [
+        {
+          id: chat.id,
+          workspaceId: chat.workspaceId,
+          title: chat.title,
+          workspace: workspace ? baseName(workspace.path) : '',
+          elapsed: formatElapsed(now - Date.parse(chat.activityAt)),
+          activity: chat.activity,
+          status: chat.status,
+          turnStartedAt: chat.turnStartedAt,
+          closed: chat.closed,
+        },
+      ];
+    }),
+  );
+
   /** After a pick in the drawer; the pinned navigation stays. */
   function leaveNav() {
     if (navPinned) return;
@@ -268,6 +351,16 @@
     router.navigate(agentPath(board.workspaceId, agentId));
   }
 
+  /** Goes to a chat that needs the user, in its own workspace. */
+  function openNeedsYou(chat: NeedsYouView) {
+    if (chat.workspaceId === activeBoard?.workspaceId) {
+      openChat(chat.id);
+      return;
+    }
+    leaveNav();
+    router.navigate(agentPath(chat.workspaceId as WorkspaceId, chat.id as AgentId));
+  }
+
   const activeTab = $derived(tabViews.find((t) => t.id === workspaces.activeId));
   // Settings lie over the page they were opened from, which stays as it was.
   const pageRoute = $derived(
@@ -279,7 +372,8 @@
     pageRoute.kind === 'agent' ||
       pageRoute.kind === 'note' ||
       pageRoute.kind === 'github' ||
-      pageRoute.kind === 'file'
+      pageRoute.kind === 'file' ||
+      pageRoute.kind === 'diff'
       ? pageRoute
       : null,
   );
@@ -390,6 +484,11 @@
           board.newFile();
           return true;
         });
+      case 'newDiff':
+        return onBoard((board) => {
+          board.newDiff();
+          return true;
+        });
       case 'previousWindow':
       case 'nextWindow':
         return onBoard((board) => {
@@ -437,6 +536,8 @@
     onQuery={(query: string) => {
       navQuery = query;
     }}
+    needsYou={needsYouViews}
+    onSelectNeedsYou={openNeedsYou}
     chatsWorkspace={activeTab?.label ?? null}
     chats={chatViews}
     searchingChats={chatQuery !== '' && currentHits === null}
@@ -552,6 +653,8 @@
           <GithubPage workspaceId={fullscreen.workspaceId} itemId={fullscreen.itemId} />
         {:else if fullscreen.kind === 'note'}
           <NotePage workspaceId={fullscreen.workspaceId} itemId={fullscreen.itemId} />
+        {:else if fullscreen.kind === 'diff'}
+          <DiffPage workspaceId={fullscreen.workspaceId} itemId={fullscreen.itemId} />
         {:else}
           <FilePage workspaceId={fullscreen.workspaceId} itemId={fullscreen.itemId} />
         {/if}

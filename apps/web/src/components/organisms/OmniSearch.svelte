@@ -1,8 +1,10 @@
 <script lang="ts">
+  import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import Bot from '@lucide/svelte/icons/bot';
   import Command from '@lucide/svelte/icons/command';
   import File from '@lucide/svelte/icons/file';
   import FileCode from '@lucide/svelte/icons/file-code';
+  import FileDiff from '@lucide/svelte/icons/file-diff';
   import Folder from '@lucide/svelte/icons/folder';
   import FolderPlus from '@lucide/svelte/icons/folder-plus';
   import GitPullRequest from '@lucide/svelte/icons/git-pull-request';
@@ -22,6 +24,7 @@
   } from '../../lib/core/omniSearch.ts';
   import Dialog from '../atoms/Dialog.svelte';
   import Icon from '../atoms/Icon.svelte';
+  import IconButton from '../atoms/IconButton.svelte';
   import Spinner from '../atoms/Spinner.svelte';
   import TextInput from '../atoms/TextInput.svelte';
   import type { IconComponent } from '../types.ts';
@@ -138,6 +141,8 @@
             return { icon: FileCode, kind: 'File window' };
           case 'github':
             return { icon: GitPullRequest, kind: 'GitHub' };
+          case 'diff':
+            return { icon: FileDiff, kind: 'Diff window' };
         }
     }
   };
@@ -146,6 +151,9 @@
 <Dialog {open} {onClose} label="Search" placement="palette">
   <div class="omni" data-pan-ignore data-drag-ignore>
     <div class="field">
+      <span class="close">
+        <IconButton icon={ArrowLeft} label="Close search" size="sm" onclick={onClose} />
+      </span>
       <TextInput
         bind:element={input}
         bind:value={() => query, setQuery}
@@ -243,7 +251,21 @@
 
   .field {
     position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
     flex: none;
+  }
+
+  /* Phones have no Escape key and no backdrop to tap. */
+  .close {
+    display: none;
+  }
+
+  @media (max-width: 600px) {
+    .close {
+      display: inline-flex;
+    }
   }
 
   .field :global(input) {
