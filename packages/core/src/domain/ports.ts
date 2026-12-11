@@ -96,6 +96,79 @@ export interface AgentEntryRepository {
   upsert(entry: AgentEntryDraft): Promise<AgentEntry>;
 }
 
+export const MARK_KINDS = ['user_message', 'permission_request', 'turn_result', 'notice'] as const;
+export type MarkKind = (typeof MARK_KINDS)[number];
+
+/** A chat entry the session files lack, anchored after the entry it follows. */
+export interface AgentMark {
+  /** The entry id. */
+  id: EntryId;
+  agentId: AgentId;
+  /** Write order, from 1. */
+  seq: number;
+  kind: MarkKind;
+  sessionOrdinal: number | null;
+  afterEntryId: EntryId | null;
+  /** user_message: the session-file line and block carrying the text. */
+  claudeUuid: string | null;
+  blockIndex: number | null;
+  /** The kind-specific fields (user_message text is kept only until the file confirms it). */
+  data: Record<string, unknown>;
+  createdAt: Timestamp;
+}
+
+export type AgentMarkDraft = Omit<AgentMark, 'seq'>;
+
+export interface AgentMarkRepository {
+  /** Stores the mark with the agent's next seq. */
+  insert(mark: AgentMarkDraft): Promise<AgentMark>;
+  /** Replaces the given fields; undefined fields stay. Returns the mark, or undefined if absent. */
+  update(
+    id: EntryId,
+    patch: Partial<Pick<AgentMark, 'sessionOrdinal' | 'afterEntryId' | 'data'>>,
+  ): Promise<AgentMark | undefined>;
+  findById(id: EntryId): Promise<AgentMark | undefined>;
+  /** Oldest (lowest seq) first. */
+  listByAgent(agentId: AgentId): Promise<AgentMark[]>;
+  /** One query for all agents, ordered by agent then seq. */
+  listByAgents(agentIds: readonly AgentId[]): Promise<Map<AgentId, AgentMark[]>>;
+  /** Records the session-file line and block that carry a user message. */
+  setClaudeRef(id: EntryId, claudeUuid: string, blockIndex: number): Promise<void>;
+  /** Removes `data.text` once the session file holds the text. */
+  clearText(id: EntryId): Promise<void>;
+}
+
+export interface AgentSession {
+  agentId: AgentId;
+  /** 1-based, in the order the agent's sessions began. */
+  ordinal: number;
+  claudeSessionId: string;
+  configDir: string | null;
+  createdAt: Timestamp;
+}
+
+export interface AgentSessionRepository {
+  /** Returns the agent's session with this id; a new one gets the next ordinal. */
+  upsert(
+    agentId: AgentId,
+    claudeSessionId: string,
+    createdAt: Timestamp,
+    configDir?: string | null,
+  ): Promise<AgentSession>;
+  /** Ordered by ordinal. */
+  listByAgent(agentId: AgentId): Promise<AgentSession[]>;
+  setConfigDir(agentId: AgentId, ordinal: number, configDir: string): Promise<void>;
+}
+
+/** Chat content rows from before transcripts moved to session files, until pruned. */
+export interface LegacyEntryRepository {
+  /** Oldest (lowest seq) first. */
+  listByAgent(agentId: AgentId): Promise<AgentEntry[]>;
+  deleteByIds(ids: readonly EntryId[]): Promise<void>;
+  /** Agents that still have rows. */
+  agentIdsWithEntries(): Promise<AgentId[]>;
+}
+
 export interface SettingsRepository {
   /** Stored settings, with defaults for anything never set. */
   get(): Promise<Settings>;
@@ -108,6 +181,9 @@ export interface Repositories {
   items: BoardItemRepository;
   agents: AgentRepository;
   entries: AgentEntryRepository;
+  marks: AgentMarkRepository;
+  sessions: AgentSessionRepository;
+  legacyEntries: LegacyEntryRepository;
   settings: SettingsRepository;
 }
 
