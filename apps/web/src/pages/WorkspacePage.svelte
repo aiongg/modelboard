@@ -256,6 +256,9 @@
         },
         agentUploadActions(board, agents, uploads, workspaceId, id),
         chatFileLinks(board, workspaces, workspaceId, id, () => camera.worldCentre, showItem),
+        () => {
+          void settings.loadQuota(machine);
+        },
       ),
     onOpenItem: openItem,
     sourceAgentChip: (id) => agentChipView(board, agents, id),

@@ -1,10 +1,13 @@
 <script lang="ts">
+  import Gauge from '@lucide/svelte/icons/gauge';
   import X from '@lucide/svelte/icons/x';
   import type { AgentConfigFields, MessageId, PermissionRequestId } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { whenVisible } from '../../lib/actions/visible.ts';
+  import { quotaOf, quotaWarning } from '../../lib/core/quota.ts';
   import { groupTranscript, hasTurns } from '../../lib/core/transcript.ts';
+  import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
   import { escape } from '../../lib/actions/escape.ts';
   import { isBusy } from '../../lib/core/agentStatus.ts';
@@ -67,6 +70,32 @@
       clearInterval(timer);
     };
   });
+
+  /** How often a shown chat asks for plan usage; the store asks the server less often. */
+  const QUOTA_POLL_MS = 60_000;
+  $effect(() => {
+    const ask = actions.onNeedQuota;
+    const askIfShown = () => {
+      if (document.visibilityState === 'visible') ask();
+    };
+    askIfShown();
+    const timer = setInterval(askIfShown, QUOTA_POLL_MS);
+    return () => {
+      clearInterval(timer);
+    };
+  });
+
+  const quota = $derived(quotaOf(agent.account, chat.accounts, chat.quota));
+  const accountLabel = $derived.by(() => {
+    const name = agent.account ?? chat.accounts.find((a) => a.active)?.name;
+    return chat.accounts.find((a) => a.name === name)?.label ?? name ?? '';
+  });
+  /** Before the first message: whether the account is near a limit. Never blocks a send. */
+  const quotaNote = $derived(
+    quota !== null && !hasTurns(chat.entries) && chat.outbox.length === 0
+      ? quotaWarning(quota, now)
+      : null,
+  );
 
   /**
    * What a send asks about: a cold chat. Null once the user sent a message since the last turn,
@@ -131,6 +160,8 @@
   <ChatHeader
     {agent}
     accounts={chat.accounts}
+    quota={chat.quota}
+    onNeedQuota={actions.onNeedQuota}
     warnReread={hasTurns(chat.entries)}
     activity={chat.activity}
     {variant}
@@ -187,6 +218,12 @@
         <IconButton icon={X} label="Dismiss" size="sm" onclick={actions.onDismissError} />
       </div>
     {/if}
+    {#if quotaNote}
+      <p class="quota-note" role="status">
+        <Icon icon={Gauge} size={14} />
+        <span>{accountLabel ? `Account ${accountLabel}: ` : ''}{quotaNote}</span>
+      </p>
+    {/if}
     {#if askingNow && askOffer}
       <PickupOffer
         reason={askOffer.reason}
@@ -227,6 +264,8 @@
         lastActivityAt={agent.lastActivityAt}
         usage={agent.usage}
         context={agent.context}
+        {quota}
+        {accountLabel}
         handOffBlocked={handoffBlocked(agent, chat.outbox)}
         onHandOff={actions.onHandOff}
       />
@@ -260,6 +299,24 @@
   }
 
   /* The pickers' menus line up with this row on small screens. */
+  .quota-note {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    margin: 0;
+    padding: var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--color-warning-soft);
+    color: var(--color-warning);
+    font-size: var(--text-xs);
+    line-height: 1.4;
+  }
+
+  .quota-note :global(svg) {
+    flex: none;
+    margin-top: 1px;
+  }
+
   .meta {
     position: relative;
     display: flex;

@@ -109,6 +109,9 @@ export const agentChatData = (
     get accounts() {
       return settings.of(machine()).accounts;
     },
+    get quota() {
+      return settings.quota(machine());
+    },
     agentTitle: (other) => agents.get(other)?.title ?? null,
     get coldLimits() {
       return settings.settings;
@@ -129,8 +132,10 @@ export const agentChatActions = (
   onOpenItem: (itemId: ItemId) => void,
   uploadActions: AgentUploadActions,
   links: Pick<AgentChatActions, 'linkFile' | 'onOpenFile'>,
+  onNeedQuota: () => void,
 ): AgentChatActions => ({
   ...links,
+  onNeedQuota,
   onLoad: () => {
     void agents.ensureEntries(id);
   },
