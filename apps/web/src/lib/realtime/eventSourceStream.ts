@@ -1,7 +1,14 @@
-import { apiPaths, ChatActivitySnapshot, WorkspaceEvent } from '@modelboard/shared';
+import {
+  apiPaths,
+  ChatActivitySnapshot,
+  machineApiPath,
+  WorkspaceEvent,
+  type MachineId,
+} from '@modelboard/shared';
 import type { z } from 'zod';
 import { reconnectDelay } from '../core/backoff.ts';
 import type { ConnectChatActivity } from '../ports/chatActivity.ts';
+import type { MachineRoutes } from '../ports/machines.ts';
 import type { ConnectWorkspaceEvents } from '../ports/workspaceEvents.ts';
 import { onWake, type OnWake } from './wake.ts';
 
@@ -22,6 +29,8 @@ export interface EventSourceStreamOptions {
    * the app can make a request that tells a 401 apart.
    */
   readonly onConnectFailed?: () => void;
+  /** Where each stream lives; without it every stream is this instance's. */
+  readonly routes?: MachineRoutes;
 }
 
 const defaultSchedule = (fn: () => void, ms: number) => {
@@ -34,10 +43,11 @@ const defaultSchedule = (fn: () => void, ms: number) => {
 /**
  * Messages of one SSE url, each parsed with `schema`. The browser's own retry gives up on an
  * HTTP error (401, 503), so every error closes the source and reconnects here with exponential
- * backoff instead. A wake skips the rest of the wait.
+ * backoff instead. A wake skips the rest of the wait. `url` is asked again on every connect, as
+ * the machine an id lives on may become known meanwhile.
  */
 const openEventSource = <T>(
-  url: string,
+  url: () => string,
   schema: z.ZodType<T>,
   handlers: { readonly onOpen: () => void; readonly onEvent: (event: T) => void },
   options: EventSourceStreamOptions,
@@ -51,7 +61,7 @@ const openEventSource = <T>(
 
   const connect = () => {
     cancelRetry = null;
-    const next = createSource(url);
+    const next = createSource(url());
     source = next;
     let opened = false;
     next.onopen = () => {
@@ -68,7 +78,7 @@ const openEventSource = <T>(
       }
       const parsed = schema.safeParse(json);
       if (parsed.success) handlers.onEvent(parsed.data);
-      else console.warn(`Ignored an unreadable event from ${url}`, parsed.error);
+      else console.warn(`Ignored an unreadable event from ${url()}`, parsed.error);
     };
     next.onerror = () => {
       next.close();
@@ -98,24 +108,59 @@ const openEventSource = <T>(
   };
 };
 
+/** Ids an event brings that later requests are about. */
+const eventIds = (event: WorkspaceEvent): string[] => {
+  switch (event.type) {
+    case 'board.item_upserted':
+      return [event.item.id];
+    case 'agent.upserted':
+      return [event.agent.id];
+    default:
+      return [];
+  }
+};
+
 /** Workspace events over SSE, reconnecting until closed. */
 export const createEventSourceStreams =
   (options: EventSourceStreamOptions = {}): ConnectWorkspaceEvents =>
-  (workspaceId, handlers) =>
-    openEventSource(apiPaths.workspaceEvents(workspaceId), WorkspaceEvent, handlers, options);
+  (workspaceId, handlers) => {
+    const path = apiPaths.workspaceEvents(workspaceId);
+    return openEventSource(
+      () => options.routes?.path(path) ?? path,
+      WorkspaceEvent,
+      {
+        onOpen: handlers.onOpen,
+        onEvent: (event) => {
+          options.routes?.follow(workspaceId, eventIds(event));
+          handlers.onEvent(event);
+        },
+      },
+      options,
+    );
+  };
 
-/** Chat activity of every workspace over SSE; every (re)connect starts with a whole snapshot. */
+/**
+ * Chat activity of every workspace on one machine (`null`: this instance) over SSE; every
+ * (re)connect starts with a whole snapshot.
+ */
 export const createChatActivityStream =
   (options: EventSourceStreamOptions = {}): ConnectChatActivity =>
-  (onSnapshot) =>
-    openEventSource(
-      apiPaths.chatActivity(),
+  (onSnapshot, machine: MachineId | null = null) => {
+    const path = apiPaths.chatActivity();
+    const url = machine === null ? path : machineApiPath(machine, path);
+    return openEventSource(
+      () => url,
       ChatActivitySnapshot,
       {
         onOpen: () => undefined,
         onEvent: (snapshot) => {
+          options.routes?.assign(
+            machine,
+            snapshot.chats.flatMap((c) => [c.id, c.workspaceId]),
+          );
           onSnapshot(snapshot.chats);
         },
       },
       options,
     );
+  };

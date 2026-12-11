@@ -1,6 +1,7 @@
-import type { MessageAttachment, Timestamp } from '@modelboard/shared';
+import { MachineId, Workspace, type MessageAttachment, type Timestamp } from '@modelboard/shared';
 import { z } from 'zod';
 import type { StoredMessage } from '../state/agentsStore.svelte.ts';
+import type { MachineWorkspaces } from '../state/workspacesStore.svelte.ts';
 import type { SaveOp } from '../sync/saveQueue.ts';
 
 // This app wrote these records, so the checks only guard against corrupt or foreign data.
@@ -33,3 +34,10 @@ export const SavedOps = z.array(
 ) as unknown as z.ZodType<SaveOp[]>;
 
 export const SavedTimestamp = z.iso.datetime() as unknown as z.ZodType<Timestamp>;
+
+export const SavedMachineId = MachineId;
+
+export const SavedMachineWorkspaces = z.object({
+  homeDir: z.string(),
+  workspaces: z.array(Workspace),
+}) as unknown as z.ZodType<MachineWorkspaces>;

@@ -10,6 +10,7 @@ import type { DevicePrefsStore } from './devicePrefsStore.svelte.ts';
 import type { CommandsStore } from './commandsStore.svelte.ts';
 import type { GithubStore } from './githubStore.svelte.ts';
 import type { LayoutStore } from './layoutStore.svelte.ts';
+import type { MachinesStore } from './machinesStore.svelte.ts';
 import type { SettingsStore } from './settingsStore.svelte.ts';
 import type { ViewportStore } from './viewportStore.svelte.ts';
 import type { WorkspacesStore } from './workspacesStore.svelte.ts';
@@ -28,6 +29,7 @@ export const [getSettingsStore, setSettingsStore] = createContext<SettingsStore>
 export const [getCommandsStore, setCommandsStore] = createContext<CommandsStore>();
 export const [getViewportStore, setViewportStore] = createContext<ViewportStore>();
 export const [getLayoutStore, setLayoutStore] = createContext<LayoutStore>();
+export const [getMachinesStore, setMachinesStore] = createContext<MachinesStore>();
 export const [getDevicePrefsStore, setDevicePrefsStore] = createContext<DevicePrefsStore>();
 export const [getGithubStore, setGithubStore] = createContext<GithubStore>();
 export const [getRouter, setRouter] = createContext<Router>();

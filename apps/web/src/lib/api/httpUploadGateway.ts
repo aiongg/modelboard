@@ -2,6 +2,7 @@ import { apiPaths, UploadResponse } from '@modelboard/shared';
 import type { UploadGateway } from '../ports/uploadGateway.ts';
 import { GatewayError } from '../ports/errors.ts';
 import { ApiError } from './httpClient.ts';
+import type { MachineRouter } from './machineRouter.ts';
 import { ApiErrorBody } from '@modelboard/shared';
 
 /** Uploads stall on bad connections; give up after this long without finishing. */
@@ -17,13 +18,14 @@ const parse = (text: string): unknown => {
 
 /** Raw-body PUTs over XMLHttpRequest, which, unlike fetch, reports upload progress. */
 export const createHttpUploadGateway = (
-  options: { baseUrl?: string; onUnauthorized?: () => void } = {},
+  options: { baseUrl?: string; onUnauthorized?: () => void; router?: MachineRouter } = {},
 ): UploadGateway => ({
   upload: (workspaceId, uploadId, name, file, { onProgress, signal } = {}) =>
     new Promise<string>((resolve, reject) => {
       const path = apiPaths.workspaceUpload(workspaceId, uploadId, name);
+      const machine = options.router?.target(path) ?? null;
       const xhr = new XMLHttpRequest();
-      xhr.open('PUT', `${options.baseUrl ?? ''}${path}`);
+      xhr.open('PUT', `${options.baseUrl ?? ''}${options.router?.path(path) ?? path}`);
       xhr.setRequestHeader('Content-Type', 'application/octet-stream');
       xhr.setRequestHeader('Accept', 'application/json');
       xhr.timeout = UPLOAD_TIMEOUT_MS;
@@ -32,6 +34,11 @@ export const createHttpUploadGateway = (
       };
       xhr.onload = () => {
         const body = parse(xhr.responseText);
+        const error = ApiErrorBody.safeParse(body);
+        if (machine !== null) {
+          const unavailable = error.success && error.data.error.code === 'machine_unavailable';
+          options.router?.reached(machine, !unavailable);
+        }
         if (xhr.status >= 200 && xhr.status < 300) {
           const parsed = UploadResponse.safeParse(body);
           if (parsed.success) resolve(parsed.data.path);
@@ -39,7 +46,6 @@ export const createHttpUploadGateway = (
           return;
         }
         if (xhr.status === 401) options.onUnauthorized?.();
-        const error = ApiErrorBody.safeParse(body);
         const message =
           xhr.status === 413
             ? 'The file is too large to upload'

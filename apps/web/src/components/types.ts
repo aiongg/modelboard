@@ -69,6 +69,17 @@ export interface WorkspaceView {
   readonly href: string;
   /** The most urgent activity among its chats. */
   readonly activity: AgentActivity;
+  /** Name of the other machine it lives on; null on this instance. */
+  readonly machine: string | null;
+  /** Its machine can't be reached now. */
+  readonly offline: boolean;
+}
+
+/** A computer a folder can be opened on: this instance or another machine. */
+export interface MachineChoice {
+  readonly id: string;
+  readonly name: string;
+  readonly online: boolean;
 }
 
 /** A chat as the navigation lists it. */
