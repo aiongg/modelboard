@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { get } from 'node:http';
 import type { Server } from 'node:http';
@@ -16,6 +16,7 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createAuthRecord, writeAuthFile } from '../src/auth/auth-file.ts';
 import type { TestApp } from './helpers.ts';
+import { passedResponseHeaders } from '../src/http/machines.ts';
 import { buildTestApp, readEvents, waitFor } from './helpers.ts';
 
 /** The hub serves the browser; the machine dials out to it and listens on nothing. */
@@ -142,6 +143,10 @@ describe('machines', () => {
       })
       .expect(200);
     expect(Buffer.compare(raw.body as Buffer, bytes)).toBe(0);
+    // An image shows inline, under the hub's own policy.
+    expect(raw.headers['content-type']).toBe('image/png');
+    expect(raw.headers['content-disposition']).toBeUndefined();
+    expect(raw.headers['content-security-policy']).not.toContain('sandbox');
 
     const board = await request(hubServer)
       .get(via(`workspaces/${workspace.id}/board`))
@@ -308,6 +313,26 @@ describe('machines', () => {
     expect(machine.hubLink.status().state).toBe('removed');
   });
 
+  it('keeps the link while the link file cannot be read, and drops it once the file is gone', async () => {
+    const { machineId } = await pair();
+    const saved = readFileSync(machine.hubLinkFile, 'utf8');
+    const pause = () => new Promise((r) => setTimeout(r, 100));
+    writeFileSync(machine.hubLinkFile, '{"credential": "half a fi');
+    await pause();
+    expect(machine.hubLink.status()).toMatchObject({ state: 'online', machineId });
+    writeFileSync(machine.hubLinkFile, saved);
+    chmodSync(machine.hubLinkFile, 0o000);
+    await pause();
+    expect(machine.hubLink.status()).toMatchObject({ state: 'online', machineId });
+    chmodSync(machine.hubLinkFile, 0o600);
+    await pause();
+    expect(await listMachines()).toMatchObject([{ id: machineId, online: true }]);
+
+    rmSync(machine.hubLinkFile);
+    await waitFor(() => machine.hubLink.status().state === 'none');
+    expect(machine.hubLink.status().state).toBe('none');
+  });
+
   it('lets the machine disconnect itself', async () => {
     await pair();
     await request(machine.app)
@@ -324,5 +349,56 @@ describe('machines', () => {
       machines = await listMachines();
     }
     expect(machines).toEqual([]);
+  });
+});
+
+describe('passed-through responses', () => {
+  const sent = (type: string | undefined, more: Record<string, string> = {}) =>
+    passedResponseHeaders({
+      ...(type !== undefined && { 'content-type': type }),
+      'content-security-policy': "default-src *; script-src 'unsafe-inline'",
+      'access-control-allow-origin': '*',
+      'set-cookie': ['a=b'],
+      ...more,
+    });
+
+  it('keeps data, streams and media as they are, under the hub policy', () => {
+    for (const type of [
+      'application/json; charset=utf-8',
+      'text/event-stream',
+      'application/octet-stream',
+      'image/png',
+      'video/mp4',
+    ]) {
+      const headers = sent(type, { 'content-disposition': 'inline; filename="a"' });
+      expect(headers).toEqual({
+        'content-type': type,
+        'content-disposition': 'inline; filename="a"',
+        'x-content-type-options': 'nosniff',
+      });
+    }
+    // A PDF goes without CSP, so the browser's viewer may run (the hub's header is removed).
+    const pdf = sent('application/pdf');
+    expect('content-security-policy' in pdf && pdf['content-security-policy']).toBeUndefined();
+  });
+
+  it('downloads, in a sandbox, anything that could run as a page in the hub origin', () => {
+    for (const type of [
+      'text/html; charset=utf-8',
+      'image/svg+xml',
+      'application/xhtml+xml',
+      'text/xml',
+      'application/javascript',
+      'TEXT/HTML',
+      'application/x-unknown',
+      undefined,
+    ]) {
+      expect(sent(type, { 'content-disposition': 'inline' })).toMatchObject({
+        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+        'content-disposition': 'attachment',
+        'x-content-type-options': 'nosniff',
+      });
+      expect(sent(type)['access-control-allow-origin']).toBeUndefined();
+    }
   });
 });

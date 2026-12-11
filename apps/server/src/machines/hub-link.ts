@@ -11,6 +11,7 @@ import { createWebSocketStream, WebSocket } from 'ws';
 import type { HubLinkRecord } from './hub-link-file.ts';
 import {
   pairWithHub,
+  HubLinkFileError,
   readHubLinkFile,
   removeHubLinkFile,
   writeHubLinkFile,
@@ -22,9 +23,12 @@ import {
   LinkClose,
   MAX_MESSAGE_BYTES,
   normalizeHubUrl,
+  parseReleaseTime,
   RELEASE_HEADER,
+  RELEASE_TIME_HEADER,
   STREAM_WINDOW_BYTES,
 } from './link-protocol.ts';
+import type { HubRelease } from './link-protocol.ts';
 
 /**
  * The requests that came in over this instance's link to its hub. They are made in memory, on
@@ -54,7 +58,7 @@ export interface HubLinkOptions {
   /** How often the file is checked for changes made by the `hub` command. */
   pollMs?: number;
   /** Called each time the link comes up, with the release the hub said it runs. */
-  onOnline?: (hubRelease: string | null) => void;
+  onOnline?: (hubRelease: HubRelease | null) => void;
 }
 
 const HANDSHAKE_TIMEOUT_MS = 15_000;
@@ -77,7 +81,7 @@ export class HubLink {
   #mtimeMs: number | null = null;
   #state: HubLinkState = 'none';
   #error: string | null = null;
-  #hubRelease: string | null = null;
+  #hubRelease: HubRelease | null = null;
   #ws: WebSocket | null = null;
   #retry: NodeJS.Timeout | null = null;
   #attempt = 0;
@@ -89,6 +93,8 @@ export class HubLink {
   #closed = false;
   /** Counts switches of hub, so a file read that raced one is dropped. */
   #generation = 0;
+  /** Why the last look at the file failed, so each failure is logged once. */
+  #fileError: string | null = null;
   readonly #o: Required<HubLinkOptions>;
 
   constructor(options: HubLinkOptions) {
@@ -120,7 +126,7 @@ export class HubLink {
       hubUrl: shown?.hubUrl ?? null,
       machineId: shown?.machineId ?? null,
       name: shown?.name ?? null,
-      hubRelease: this.#hubRelease,
+      hubRelease: this.#hubRelease?.id ?? null,
       error: this.#error,
     };
   }
@@ -158,6 +164,11 @@ export class HubLink {
   }
 
   /** Drops the link and forgets the hub; the hub forgets this machine if the link was up. */
+  /** The release of the hub while the link is up. */
+  hubRelease(): HubRelease | null {
+    return this.#state === 'online' ? this.#hubRelease : null;
+  }
+
   async disconnect(): Promise<void> {
     this.#use(null, null);
     this.#removedFrom = null;
@@ -173,7 +184,19 @@ export class HubLink {
 
   async #checkFile(): Promise<void> {
     const generation = this.#generation;
-    const file = await readHubLinkFile(this.#o.path);
+    let file: Awaited<ReturnType<typeof readHubLinkFile>>;
+    try {
+      file = await readHubLinkFile(this.#o.path);
+    } catch (err) {
+      // Keeps the link as it is: the file may be readable again on the next look.
+      const reason = err instanceof HubLinkFileError ? err.reason : 'unreadable';
+      if (reason !== this.#fileError) {
+        this.#o.logger.warn({ reason }, 'cannot read the hub link file; keeping the current link');
+      }
+      this.#fileError = reason;
+      return;
+    }
+    this.#fileError = null;
     const mtimeMs = file?.mtimeMs ?? null;
     // A connect or disconnect while the file was read knows better than what was read.
     if (this.#closed || generation !== this.#generation || mtimeMs === this.#mtimeMs) return;
@@ -233,7 +256,10 @@ export class HubLink {
     let reason: string | null = null;
     ws.on('upgrade', (res) => {
       const release = res.headers[RELEASE_HEADER];
-      this.#hubRelease = typeof release === 'string' ? release : null;
+      this.#hubRelease =
+        typeof release === 'string'
+          ? { id: release, time: parseReleaseTime(res.headers[RELEASE_TIME_HEADER]) }
+          : null;
     });
     ws.on('unexpected-response', (_req, res) => {
       refused = res.statusCode === 401;
