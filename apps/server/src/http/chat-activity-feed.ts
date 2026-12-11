@@ -1,4 +1,4 @@
-import type { ChatActivity, ChatActivitySnapshot, WorkspaceEvent } from '@modelboard/shared';
+import type { ChatActivitySnapshot, WorkspaceEvent } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { RealtimeHub } from './realtime-hub.ts';
 
@@ -15,9 +15,24 @@ interface Subscriber {
   sent: string | null;
 }
 
-/** Events that can change a chat's status, turns, title or whether it has a window. */
+/** What a snapshot holds, read from the use cases. */
+export const loadChatActivitySnapshot =
+  (useCases: {
+    agents: { listChatActivity: () => Promise<ChatActivitySnapshot['chats']> };
+    workspaces: { listWorkspaces: () => Promise<ChatActivitySnapshot['workspaces']> };
+  }) =>
+  async (): Promise<ChatActivitySnapshot> => {
+    const [chats, workspaces] = await Promise.all([
+      useCases.agents.listChatActivity(),
+      useCases.workspaces.listWorkspaces(),
+    ]);
+    return { chats, workspaces };
+  };
+
+/** Events that can change a chat's status, turns, title, whether it has a window, or the tabs. */
 const touchesActivity = (event: WorkspaceEvent): boolean =>
   event.type === 'agent.upserted' ||
+  event.type === 'workspace.upserted' ||
   event.type === 'board.item_deleted' ||
   (event.type === 'board.item_upserted' && event.item.kind === 'agent');
 
@@ -29,7 +44,7 @@ const touchesActivity = (event: WorkspaceEvent): boolean =>
  */
 export class ChatActivityFeed {
   readonly #hub: RealtimeHub;
-  readonly #load: () => Promise<ChatActivity[]>;
+  readonly #load: () => Promise<ChatActivitySnapshot>;
   readonly #logger: Logger;
   readonly #delayMs: number;
   readonly #subscribers = new Set<Subscriber>();
@@ -41,7 +56,7 @@ export class ChatActivityFeed {
 
   constructor(
     hub: RealtimeHub,
-    load: () => Promise<ChatActivity[]>,
+    load: () => Promise<ChatActivitySnapshot>,
     logger: Logger,
     delayMs: number = CHAT_ACTIVITY_DELAY_MS,
   ) {
@@ -96,7 +111,7 @@ export class ChatActivityFeed {
     if (this.#subscribers.size === 0) return;
     this.#reading = true;
     try {
-      const snapshot: ChatActivitySnapshot = { chats: await this.#load() };
+      const snapshot = await this.#load();
       const json = JSON.stringify(snapshot);
       for (const s of this.#subscribers) {
         if (s.sent === json) continue;

@@ -59,3 +59,14 @@ it('shows this instance’s workspaces at once and keeps an offline machine’s 
   expect(store.tabs.map((w) => w.id)).toEqual([local.id]);
   expect(cache.has(mac)).toBe(false);
 });
+
+it('adds workspaces a feed lists that it missed, and leaves known tabs alone', () => {
+  const known = workspace('/home/me/known', 0);
+  const gateway = { getMeta: vi.fn(), listWorkspaces: vi.fn() } as unknown as WorkspaceGateway;
+  const store = new WorkspacesStore(gateway);
+  store.applyListed(null, [known]);
+  const fresh = workspace('/home/me/fresh', 1);
+  store.applyListed(null, [{ ...known, tabIndex: 5 }, fresh]);
+  expect(store.tabs.map((w) => w.id)).toEqual([known.id, fresh.id]);
+  expect(store.all.get(known.id)?.tabIndex).toBe(0);
+});
