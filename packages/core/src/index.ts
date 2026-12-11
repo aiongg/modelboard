@@ -64,7 +64,12 @@ export { createDatabase } from './infrastructure/db/database.ts';
 export { runMigrations } from './infrastructure/db/migrate.ts';
 export type { Database } from './infrastructure/db/schema.ts';
 export { NodeFileSystem } from './infrastructure/node-file-system.ts';
-export { defaultSocketPath } from './infrastructure/socket-path.ts';
+export {
+  defaultSocketPath,
+  listenOnSocket,
+  peerApiFiles,
+  socketInUse,
+} from './infrastructure/socket-path.ts';
 export { NO_TRANSCRIPTS } from './infrastructure/no-transcripts.ts';
 export { NO_TEXT_SEARCH, RipgrepTextSearch } from './infrastructure/ripgrep-text-search.ts';
 export { FILE_SEARCH_MAX_LINES } from './application/files.ts';

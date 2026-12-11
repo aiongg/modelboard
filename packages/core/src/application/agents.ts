@@ -1,6 +1,7 @@
 import {
   defaultItemSize,
   DEFAULT_AGENT_TITLE,
+  PEER_REPLY_MAX,
   pickupTitle,
   titleMatches,
 } from '@modelboard/shared';
@@ -16,11 +17,14 @@ import type {
   CreateAgentInput,
   ItemId,
   OpenAgentWindowInput,
+  PeerAgent,
+  PeerAgentDetail,
   PickupSnapshot,
   PickUpAgentInput,
   Settings,
   Timestamp,
   UpdateAgentPatch,
+  Workspace,
   WorkspaceId,
 } from '@modelboard/shared';
 import { buildAgent, changesRuntimeConfig } from '../domain/agent.ts';
@@ -39,6 +43,15 @@ const summary = ({ agentId, itemId, title }: PickupSnapshot): AgentPendingPickup
   agentId,
   itemId,
   title,
+});
+
+const peerAgent = (agent: Agent, workspace: Workspace | undefined): PeerAgent => ({
+  id: agent.id,
+  title: agent.title,
+  status: agent.status,
+  workspaceId: agent.workspaceId,
+  folder: workspace?.path ?? '',
+  lastActivityAt: agent.lastActivityAt,
 });
 
 /** The settings' default account, else the active one; null when neither is known. */
@@ -285,6 +298,37 @@ export const makeAgentUseCases = ({
       });
       events.publish(result.agent.workspaceId, { type: 'agent.upserted', agent: result.agent });
       return result;
+    },
+
+    /** Agents with a window, as agents on other machines see them. */
+    listForPeers: async (): Promise<PeerAgent[]> => {
+      const [agents, workspaces] = await Promise.all([
+        repos.agents.listWithWindow(),
+        repos.workspaces.list(),
+      ]);
+      const byId = new Map(workspaces.map((w) => [w.id, w]));
+      return agents.map((agent) => peerAgent(agent, byId.get(agent.workspaceId)));
+    },
+
+    /**
+     * An agent's status and last reply, as another agent reads them. Only agents with a window,
+     * as `listForPeers` shows them: a closed chat is the user's to reopen.
+     */
+    readForPeer: async (id: AgentId): Promise<PeerAgentDetail> => {
+      const [agent, window] = await Promise.all([
+        repos.agents.findById(id),
+        repos.items.findByAgent(id),
+      ]);
+      if (!agent || !window) throw new NotFoundError('agent', id);
+      const [workspace, replies] = await Promise.all([
+        repos.workspaces.findById(agent.workspaceId),
+        transcripts.listRecent(id, 1, ['assistant_text']),
+      ]);
+      const reply = replies[0];
+      return {
+        ...peerAgent(agent, workspace),
+        lastReply: reply?.kind === 'assistant_text' ? reply.text.slice(0, PEER_REPLY_MAX) : null,
+      };
     },
 
     /** The chats of every workspace whose activity the browser shows: see `listActivity`. */

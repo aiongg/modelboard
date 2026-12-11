@@ -1,12 +1,13 @@
 import type { IncomingHttpHeaders, OutgoingHttpHeaders } from 'node:http';
 import type { ClientHttp2Stream } from 'node:http2';
 import { NotFoundError } from '@modelboard/core';
-import { RenameMachineInput } from '@modelboard/shared';
+import { UpdateMachineInput } from '@modelboard/shared';
 import type { ListMachinesResponse, MachineSummary } from '@modelboard/shared';
 import express from 'express';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { endToEndHeaders } from '../machines/link-protocol.ts';
 import type { MachineLinks } from '../machines/machine-links.ts';
+import type { PairedMachine } from '../machines/registry.ts';
 import { requireJsonForMutations } from './auth.ts';
 import { ApiHttpError } from './errors.ts';
 import { parseWith } from './validate.ts';
@@ -75,7 +76,8 @@ export const passedResponseHeaders = (headers: IncomingHttpHeaders): OutgoingHtt
   return out;
 };
 /** First path segments under a machine that are not passed through. */
-const NOT_PASSED = new Set(['auth', 'machines', 'hub', 'link', 'pairing-codes']);
+/** `peer` is for the hub's own server, which reaches it over the link directly. */
+const NOT_PASSED = new Set(['auth', 'machines', 'hub', 'link', 'pairing-codes', 'peer']);
 
 /**
  * `/<rest>?<query>` → `/api/<rest>?<query>`, or null when it would leave the machine's api:
@@ -185,9 +187,21 @@ const passThrough = (
 
 const json: RequestHandler = express.json({ limit: '4kb' });
 
+const summary = (links: MachineLinks, machine: PairedMachine): MachineSummary => {
+  const release = links.release(machine.id);
+  return {
+    id: machine.id,
+    name: machine.name,
+    online: links.isOnline(machine.id),
+    ...(release !== undefined && { release }),
+    allowAgents: machine.allowAgents,
+  };
+};
+
 /**
  * Mounted at `/api/machines`, ahead of the body parser and compression, so bodies and event
- * streams pass through untouched. `GET /` lists the machines, `DELETE /<id>` removes one, `PATCH /<id>` renames one, and
+ * streams pass through untouched. `GET /` lists the machines, `DELETE /<id>` removes one,
+ * `PATCH /<id>` renames one or changes whether its agents may reach agents here, and
  * `/<id>/<rest>` passes through to it.
  */
 export const machinesHandler =
@@ -203,15 +217,7 @@ export const machinesHandler =
         .list()
         .then((machines) => {
           const body: ListMachinesResponse = {
-            machines: machines.map(({ id, name }) => {
-              const release = links.release(id);
-              return {
-                id,
-                name,
-                online: links.isOnline(id),
-                ...(release !== undefined && { release }),
-              };
-            }),
+            machines: machines.map((machine) => summary(links, machine)),
           };
           res.json(body);
         })
@@ -239,17 +245,16 @@ export const machinesHandler =
               return;
             }
             Promise.resolve()
-              .then(() => links.registry.rename(id, parseWith(RenameMachineInput, req.body).name))
-              .then((renamed) => {
-                if (!renamed) throw new NotFoundError('machine', id);
-                const release = links.release(id);
-                const body: MachineSummary = {
-                  id,
-                  name: renamed.name,
-                  online: links.isOnline(id),
-                  ...(release !== undefined && { release }),
-                };
-                res.json(body);
+              .then(() => {
+                const { name, allowAgents } = parseWith(UpdateMachineInput, req.body);
+                return links.registry.update(id, {
+                  ...(name !== undefined && { name }),
+                  ...(allowAgents !== undefined && { allowAgents }),
+                });
+              })
+              .then((updated) => {
+                if (!updated) throw new NotFoundError('machine', id);
+                res.json(summary(links, updated));
               })
               .catch(next);
           });

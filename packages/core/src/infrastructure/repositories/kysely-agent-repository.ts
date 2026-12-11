@@ -172,6 +172,24 @@ export class KyselyAgentRepository implements AgentRepository {
     );
   }
 
+  async listWithWindow(): Promise<Agent[]> {
+    const rows = await this.db
+      .selectFrom('agents')
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom('board_items')
+            .select('board_items.id')
+            .whereRef('board_items.agent_id', '=', 'agents.id'),
+        ),
+      )
+      .selectAll('agents')
+      .orderBy('agents.created_at')
+      .orderBy('agents.id')
+      .execute();
+    return rows.map(toEntity);
+  }
+
   async listByStatus(statuses: readonly AgentStatus[]): Promise<Agent[]> {
     if (statuses.length === 0) return [];
     const rows = await this.db

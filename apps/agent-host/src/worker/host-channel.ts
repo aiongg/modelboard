@@ -131,8 +131,8 @@ export class HostChannel implements EventPublisher, TurnSlotSource {
     grant?.(true);
   }
 
-  /** Asks the newest host to run a tool for this worker's agent. */
-  callTool(name: string, args: unknown): Promise<ToolOutcome> {
+  /** Asks the newest host to run a tool for this worker's agent, in a turn at `hops`. */
+  callTool(name: string, args: unknown, hops = 0): Promise<ToolOutcome> {
     const subscriber = this.#subscribers.at(-1);
     if (!subscriber) return Promise.resolve({ text: HOST_UNAVAILABLE, isError: true });
     const callId = randomUUID();
@@ -148,7 +148,7 @@ export class HostChannel implements EventPublisher, TurnSlotSource {
           resolve(outcome);
         },
       });
-      subscriber.send({ type: 'tool_call', callId, name, args });
+      subscriber.send({ type: 'tool_call', callId, name, args, hops });
     });
   }
 

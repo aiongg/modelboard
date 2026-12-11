@@ -233,7 +233,14 @@ const entryForReader = (entry: AgentEntry): object => {
             : 'automatic handoff request'
           : entry.source === 'user'
             ? 'user'
-            : { agentId: entry.source.agentId },
+            : 'peer' in entry.source
+              ? {
+                  agentId: entry.source.agentId,
+                  title: entry.source.peer.title,
+                  machine: entry.source.peer.machineId,
+                  machineName: entry.source.peer.machineName,
+                }
+              : { agentId: entry.source.agentId },
         text: clip(entry.text, ENTRY_TEXT_MAX),
         ...(entry.pickup && {
           pickedUpFrom: { agentId: entry.pickup.agentId, title: entry.pickup.title },

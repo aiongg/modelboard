@@ -20,6 +20,7 @@ import type {
   Effort,
   EntryId,
   InternalMessageInput,
+  MessageSource,
   PermissionRequestId,
   WorkerHandoffInput,
 } from '@modelboard/shared';
@@ -37,6 +38,7 @@ import type { AgentRecords } from './agent-records.ts';
 import { messageBlockStarts } from '../runtime/agent-runtime.ts';
 import { SessionFileIndex } from '../runtime/session-file.ts';
 import { promptText, userPrompt } from './attachments.ts';
+import { quotedAgentMessage } from '../tools/peer-text.ts';
 import type { PermissionBroker } from './permission-broker.ts';
 import { anchorAtEnd } from './session-files.ts';
 import type { CurrentSession, MarkAnchor, SessionFiles } from './session-files.ts';
@@ -110,6 +112,8 @@ interface PendingMessage {
   prompt: MessagePrompt;
   /** What an untitled agent is named after. */
   titleText: string;
+  /** A message another agent sent: its place in their chain (`PEER_HOPS_MAX`). */
+  hops?: number;
   /**
    * A handoff request, always a turn of its own. An automatic one is stored as the turn starts
    * and dropped when a message arrives first or the turn cannot start at once, before
@@ -160,6 +164,11 @@ class AgentState {
   confirming: Promise<void> = Promise.resolve();
   /** The live session says it is working: on a turn the loop sent, or on one of its own. */
   busy = false;
+  /**
+   * The largest `hops` of the agent messages that started the latest turn, 0 when none did. A
+   * turn the session starts by itself goes on from the turn before it.
+   */
+  turnHops = 0;
   /**
    * The session is working on a turn it started by itself, after a background task finished.
    * Outside the loop's turns, this turn owns the agent's status.
@@ -225,6 +234,7 @@ export class SessionManager {
       agent.workspaceId,
       input.attachments.map((a) => a.itemId),
     );
+    const quoted = await this.#quotedAgentMessage(entryId, input.text, input.source);
     this.#seenMessages.add(entryId);
     try {
       await this.#ready(agent.id, state);
@@ -252,11 +262,35 @@ export class SessionManager {
         ? { id: entryId, prompt: input.text, titleText: '', handoff: { manual: true } }
         : {
             id: entryId,
-            prompt: userPrompt(input.text, attachments, input.pickup ?? null, images),
+            prompt: userPrompt(
+              quoted?.text ?? input.text,
+              attachments,
+              input.pickup ?? null,
+              images,
+            ),
             titleText: input.text === '' ? titles.join('\n') : input.text,
+            ...(quoted && { hops: quoted.hops }),
           },
     );
     state.looping ??= this.#loop(agent.id, state);
+  }
+
+  /**
+   * A message another agent sent with `agent_send`, quoted with its sender, and its hops; null
+   * for the user's, and for the first prompt of an agent another agent opened for the user.
+   */
+  async #quotedAgentMessage(
+    id: EntryId,
+    text: string,
+    source: MessageSource,
+  ): Promise<{ text: string; hops: number } | null> {
+    if (source === 'user' || !('peer' in source || source.agentSend === true)) return null;
+    const local =
+      'peer' in source ? undefined : await this.#d.repos.agents.findById(source.agentId);
+    return {
+      text: quotedAgentMessage(id, source, local?.title ?? null, text),
+      hops: source.hops ?? 1,
+    };
   }
 
   /**
@@ -400,6 +434,11 @@ export class SessionManager {
       state.looping !== null ||
       state.live !== null
     );
+  }
+
+  /** The latest turn's `turnHops`: what its `agent_send` calls build on. */
+  turnHops(agentId: AgentId): number {
+    return this.#states.get(agentId)?.turnHops ?? 0;
   }
 
   /** Where the agent's turn stands: waiting for a slot, running, or neither. */
@@ -548,6 +587,7 @@ export class SessionManager {
           });
           const messages = handoff ? handoffMessages : takeTurn(state.pending);
           const ids = messages.map((m) => m.id);
+          state.turnHops = Math.max(0, ...messages.map((m) => m.hops ?? 0));
           // The prompt's line in the session file takes the first message's id as its uuid.
           const lineUuid = ids[0];
           if (lineUuid === undefined) throw new Error('No message to send');

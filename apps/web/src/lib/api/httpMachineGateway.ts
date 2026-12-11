@@ -17,8 +17,8 @@ export const createHttpMachineGateway = (http: HttpClient): MachineGateway => ({
   async remove(id) {
     await http.on(null).delete(apiPaths.machine(id));
   },
-  rename(id, name) {
-    return http.on(null).patch(apiPaths.machine(id), { name }, MachineSummary);
+  update(id, input) {
+    return http.on(null).patch(apiPaths.machine(id), input, MachineSummary);
   },
   createPairingCode() {
     return http.on(null).post(apiPaths.pairingCodes(), {}, CreatePairingCodeResponse);

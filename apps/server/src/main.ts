@@ -1,3 +1,4 @@
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 import {
   ClaudeAccountDirectory,
@@ -12,6 +13,8 @@ import {
   GhCliGithub,
   GitCli,
   createDatabase,
+  listenOnSocket,
+  peerApiFiles,
   createRepositories,
   KyselyTransactionRunner,
   makeUseCases,
@@ -33,6 +36,9 @@ import { MachineLinks } from './machines/machine-links.ts';
 import { PairingCodes } from './machines/pairing-codes.ts';
 import { MachineRegistry } from './machines/registry.ts';
 import { SelfUpdater } from './machines/self-update.ts';
+import { LocalPeer } from './peer/local-peer.ts';
+import { createPeerApi, writePeerSecret } from './peer/peer-api.ts';
+import { PeerRelay } from './peer/relay.ts';
 import { currentRelease } from './release.ts';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -124,6 +130,7 @@ const main = async (): Promise<void> => {
       void updater.consider(hubRelease);
     },
   });
+  const peer = new LocalPeer(useCases.agents, host, logger);
   const app = createApp({
     useCases,
     history,
@@ -143,6 +150,7 @@ const main = async (): Promise<void> => {
       sourceArchive: release.sourceArchive,
     },
     hubLink,
+    peer,
     logger,
     staticDir: config.staticDir,
   });
@@ -153,6 +161,16 @@ const main = async (): Promise<void> => {
   server.on('upgrade', machines.handleUpgrade);
   await hubLink.start(app);
   updater.start(() => hubLink.hubRelease());
+
+  const peerFiles = peerApiFiles(config.agentHostSocket);
+  const peerApi = createServer(
+    createPeerApi(
+      new PeerRelay({ agents: useCases.agents, local: peer, machines, hubLink }),
+      await writePeerSecret(peerFiles.secret),
+      logger,
+    ),
+  );
+  await listenOnSocket(peerApi, peerFiles.socket);
 
   let shuttingDown = false;
   const shutdown = (signal: string): void => {
@@ -168,6 +186,7 @@ const main = async (): Promise<void> => {
     updater.close();
     hubLink.close();
     machines.close();
+    peerApi.close();
     server.close((err) => {
       Promise.all([host.close(), db.destroy(), historyIndex.close()])
         .catch((closeErr: unknown) => {
