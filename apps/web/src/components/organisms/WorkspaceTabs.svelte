@@ -160,6 +160,8 @@
       <WorkspaceTab
         label={tab.label}
         path={tab.path}
+        machine={tab.machine}
+        offline={tab.offline}
         href={tab.href}
         active={tab.id === activeId}
         onSelect={() => {

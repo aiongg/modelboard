@@ -1,5 +1,10 @@
 <script lang="ts">
-  import { chatActivityAt, type AgentId, type ListDirsResponse } from '@modelboard/shared';
+  import {
+    chatActivityAt,
+    type AgentId,
+    type ListDirsResponse,
+    type Workspace,
+  } from '@modelboard/shared';
   import { flushSync, untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import OmniSearch from '../components/organisms/OmniSearch.svelte';
@@ -22,11 +27,13 @@
     getBoardStores,
     getFileGateway,
     getLayoutStore,
+    getMachinesStore,
     getRouter,
     getWorkspacesStore,
   } from '../lib/state/context.ts';
   import type { BoardCommands } from './boardCommands.ts';
   import { SETTINGS_SECTION_VIEWS } from './settingsSections.ts';
+  import { workspaceMachine } from './workspaceMachine.ts';
 
   interface Props {
     open: boolean;
@@ -44,6 +51,7 @@
     $props();
 
   const workspaces = getWorkspacesStore();
+  const machines = getMachinesStore();
   const boards = getBoardStores();
   const agents = getAgentsStore();
   const fileGateway = getFileGateway();
@@ -85,7 +93,8 @@
   const sources = $derived(
     searchingFolders
       ? folderSources(
-          workspaces.recent.map((w) => w.path),
+          // Folders are listed and opened on this instance.
+          workspaces.recent.filter((w) => workspaces.machineOf(w.id) === null).map((w) => w.path),
           workspaces.homeDir,
           parsed,
         )
@@ -145,6 +154,12 @@
 
   const recentAt = (timestamp: string): number => Date.parse(timestamp);
 
+  /** The workspace's path, after the name of the machine it lives on. */
+  const machineDetail = (w: Workspace): string => {
+    const { machine } = workspaceMachine(workspaces, machines, w);
+    return machine === null ? workspaces.pathOf(w) : `${machine}: ${workspaces.pathOf(w)}`;
+  };
+
   const candidates = $derived.by((): OmniCandidate[] => {
     if (!open) return [];
     const list: OmniCandidate[] = [];
@@ -153,7 +168,7 @@
         key: `workspace:${w.id}`,
         target: { kind: 'workspace', workspaceId: w.id },
         title: baseName(w.path),
-        detail: workspaces.displayPath(w.path),
+        detail: machineDetail(w),
         current: w.id === workspaceId,
         recentAt: recentAt(w.lastOpenedAt),
       });
@@ -229,7 +244,11 @@
       if (path === typed) folders.push({ name: baseName(listing.path), path: listing.path });
       folders.push(...listing.entries);
     }
-    const known = new Set([...workspaces.all.values()].map((w) => w.path));
+    const known = new Set(
+      [...workspaces.all.values()]
+        .filter((w) => workspaces.machineOf(w.id) === null)
+        .map((w) => w.path),
+    );
     list.push(...folderCandidates(folders, known, (path) => workspaces.displayPath(path)));
     return list;
   });

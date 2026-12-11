@@ -1,0 +1,61 @@
+import { GatewayError } from '../ports/errors.ts';
+import type { MachineId, Workspace, WorkspaceId } from '@modelboard/shared';
+import { expect, it, vi } from 'vitest';
+import type { KeyedStorage } from '../ports/keyedStorage.ts';
+import type { WorkspaceGateway } from '../ports/workspaceGateway.ts';
+import { WorkspacesStore, type MachineWorkspaces } from './workspacesStore.svelte.ts';
+
+const mac = 'mac' as MachineId;
+const now = '2026-12-11T10:00:00.000Z';
+const workspace = (path: string, tabIndex: number): Workspace =>
+  ({
+    id: crypto.randomUUID() as WorkspaceId,
+    path,
+    open: true,
+    tabIndex,
+    createdAt: now,
+    lastOpenedAt: now,
+  }) as Workspace;
+
+it('shows this instance’s workspaces at once and keeps an offline machine’s last listing', async () => {
+  const local = workspace('/home/me/here', 0);
+  const remote = workspace('/Users/me/there', 0);
+  const cache = new Map<string, MachineWorkspaces>([
+    [mac, { homeDir: '/Users/me', workspaces: [remote] }],
+  ]);
+  const storage: KeyedStorage<MachineWorkspaces> = {
+    loadAll: () => [...cache],
+    save: (key, value) => void cache.set(key, value),
+    remove: (key) => void cache.delete(key),
+  };
+  const gateway: WorkspaceGateway = {
+    getMeta: (machine) =>
+      machine
+        ? Promise.reject(new GatewayError('mac is offline', true))
+        : Promise.resolve({ homeDir: '/home/me', version: '1' }),
+    // The machine never answers.
+    listWorkspaces: (machine) =>
+      machine ? new Promise(() => undefined) : Promise.resolve([local]),
+    openWorkspace: vi.fn(),
+    updateWorkspace: vi.fn(),
+    listDirs: vi.fn(),
+    createDir: vi.fn(),
+  };
+
+  const store = new WorkspacesStore(gateway, storage);
+  store.setMachines([mac]);
+  const slow = store.loadMachine(mac);
+  await store.load();
+  await slow;
+
+  expect(store.loadState.kind).toBe('ready');
+  expect(store.tabs.map((w) => w.id)).toEqual([local.id, remote.id]);
+  expect(store.machineOf(remote.id)).toBe(mac);
+  expect(store.pathOf(remote)).toBe('~/there');
+  expect(cache.has(mac)).toBe(true);
+
+  // A machine taken out of the list takes its workspaces along.
+  store.setMachines([]);
+  expect(store.tabs.map((w) => w.id)).toEqual([local.id]);
+  expect(cache.has(mac)).toBe(false);
+});
