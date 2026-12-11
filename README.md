@@ -40,7 +40,7 @@ One instance (the hub, the one you open in the browser) can pass requests throug
 1. On the machine, make its token. This prints the token file's path (`~/.config/modelboard/machine-token`, mode 0600); running it again replaces the token.
 
    ```sh
-   pnpm --filter @modelboard/server token
+   pnpm --filter @modelboard/server run token
    ```
 
    A machine with a token file and no password answers token requests only.
