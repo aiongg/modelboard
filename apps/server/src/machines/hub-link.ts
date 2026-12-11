@@ -67,6 +67,15 @@ const CONNECT_WAIT_MS = 5_000;
 
 const defaultName = (): string => hostname().slice(0, 100) || 'Machine';
 
+/** How this instance names its hub to its agents: the hub's host, as the user typed it. */
+const hubDisplayName = (hubUrl: string): string => {
+  try {
+    return new URL(hubUrl).host.slice(0, 100) || 'Hub';
+  } catch {
+    return 'Hub';
+  }
+};
+
 const linkUrl = (hubUrl: string): string => `${hubUrl.replace(/^http/, 'ws')}${LINK_PATH}`;
 
 /**
@@ -163,12 +172,26 @@ export class HubLink {
     return this.status();
   }
 
-  /** Drops the link and forgets the hub; the hub forgets this machine if the link was up. */
   /** The release of the hub while the link is up. */
   hubRelease(): HubRelease | null {
     return this.#state === 'online' ? this.#hubRelease : null;
   }
 
+  /**
+   * What this instance's server needs to call the hub's peer routes: null when not paired.
+   * `online` is the link's state, which stands for whether the hub can be reached.
+   */
+  hub(): (HubLinkRecord & { displayName: string; online: boolean }) | null {
+    const record = this.#record;
+    if (!record) return null;
+    return {
+      ...record,
+      displayName: hubDisplayName(record.hubUrl),
+      online: this.#state === 'online',
+    };
+  }
+
+  /** Drops the link and forgets the hub; the hub forgets this machine if the link was up. */
   async disconnect(): Promise<void> {
     this.#use(null, null);
     this.#removedFrom = null;

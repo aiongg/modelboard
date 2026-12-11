@@ -11,6 +11,7 @@ import type { AgentHostClient } from '../agent-host/client.ts';
 import type { HubLink } from '../machines/hub-link.ts';
 import type { MachineLinks } from '../machines/machine-links.ts';
 import type { PairingCodes } from '../machines/pairing-codes.ts';
+import type { LocalPeer } from '../peer/local-peer.ts';
 import type { AuthOptions } from './auth.ts';
 import { createAuth, requireJsonForMutations } from './auth.ts';
 import type { ChatActivityFeed } from './chat-activity-feed.ts';
@@ -18,6 +19,7 @@ import { errorHandler } from './errors.ts';
 import { machinesHandler } from './machines.ts';
 import type { InstallFiles } from './pairing.ts';
 import { hubLinkRouter, pairingCodesRouter, pairRouter } from './pairing.ts';
+import { peerFromHubRouter, peerFromMachineRouter } from './peer.ts';
 import type { RealtimeHub } from './realtime-hub.ts';
 import { agentsRouter } from './routes/agents.ts';
 import { chatsRouter } from './routes/chats.ts';
@@ -49,6 +51,8 @@ export interface AppDeps {
   install: InstallFiles;
   /** As a machine: this instance's link to its hub. */
   hubLink: HubLink;
+  /** This instance's agents, as agents on the hub or on paired machines reach them. */
+  peer: LocalPeer;
   logger: Logger;
   staticDir?: string | undefined;
 }
@@ -65,6 +69,7 @@ export const createApp = ({
   pairingCodes,
   install,
   hubLink,
+  peer,
   logger,
   staticDir,
 }: AppDeps): Express => {
@@ -87,7 +92,9 @@ export const createApp = ({
   api.use(requireJsonForMutations);
   api.get('/health', healthHandler);
   api.use(authRoutes);
+  api.use('/link/peer', notFromHub, peerFromMachineRouter(peer, machines.registry));
   api.use('/link', notFromHub, pairRouter(pairingCodes, machines.registry, install));
+  api.use('/peer', peerFromHubRouter(peer, auth.linked, hubLink));
   api.use('/pairing-codes', sessionGuard, pairingCodesRouter(pairingCodes));
   api.use('/hub', sessionGuard, hubLinkRouter(hubLink));
   api.use(guard);
