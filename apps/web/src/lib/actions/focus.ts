@@ -9,19 +9,22 @@ export const focusOnMount: Attachment<HTMLElement> = (node) => {
 };
 
 /**
- * Focuses a textarea with the caret after its text, and keeps that end visible while the field
- * changes height (an on-screen keyboard opening over it).
+ * Focuses a textarea with the caret at `offset` (null: after its text), and keeps the end visible
+ * while the field changes height (an on-screen keyboard opening over it) if the caret is there.
  */
-export const editAtEnd: Attachment<HTMLTextAreaElement> = (node) => {
-  const showEnd = () => {
-    if (node.selectionStart === node.value.length) node.scrollTop = node.scrollHeight;
+export const editAt =
+  (offset: number | null): Attachment<HTMLTextAreaElement> =>
+  (node) => {
+    const showEnd = () => {
+      if (node.selectionStart === node.value.length) node.scrollTop = node.scrollHeight;
+    };
+    const at = offset ?? node.value.length;
+    node.focus({ preventScroll: true });
+    node.setSelectionRange(at, at);
+    showEnd();
+    const observer = new ResizeObserver(showEnd);
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+    };
   };
-  node.focus({ preventScroll: true });
-  node.setSelectionRange(node.value.length, node.value.length);
-  showEnd();
-  const observer = new ResizeObserver(showEnd);
-  observer.observe(node);
-  return () => {
-    observer.disconnect();
-  };
-};

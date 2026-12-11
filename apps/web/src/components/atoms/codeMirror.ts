@@ -5,6 +5,7 @@ import {
   foldGutter,
   foldKeymap,
   HighlightStyle,
+  LanguageSupport,
   StreamLanguage,
   syntaxHighlighting,
   type StreamParser,
@@ -35,6 +36,7 @@ import { tags as t } from '@lezer/highlight';
 import type { FileLanguage, FileSelection } from '@modelboard/shared';
 import { selectedLines } from '../../lib/core/fileSelection.ts';
 import { SCROLL_REGION_ATTR } from '../../lib/actions/panZoom.ts';
+import { changedRange } from '../../lib/core/textChange.ts';
 
 const legacy = (parser: StreamParser<unknown>): Extension => StreamLanguage.define(parser);
 
@@ -60,7 +62,9 @@ export const loadLanguage = async (language: FileLanguage): Promise<Extension> =
     case 'json':
       return (await import('@codemirror/lang-json')).json();
     case 'markdown':
-      return (await import('@codemirror/lang-markdown')).markdown();
+      // Not `markdown()`: it pulls in HTML, CSS and JavaScript support, which the note editor,
+      // sharing this module, would then load too.
+      return new LanguageSupport((await import('@codemirror/lang-markdown')).markdownLanguage);
     case 'yaml':
       return (await import('@codemirror/lang-yaml')).yaml();
     case 'css':
@@ -235,21 +239,6 @@ export interface CodeViewer {
   openSearch(): void;
   destroy(): void;
 }
-
-/** The changed middle of two texts, so a reload keeps positions in the unchanged parts. */
-const changedRange = (before: string, after: string) => {
-  let start = 0;
-  const shorter = Math.min(before.length, after.length);
-  while (start < shorter && before.charCodeAt(start) === after.charCodeAt(start)) start++;
-  let end = 0;
-  while (
-    end < shorter - start &&
-    before.charCodeAt(before.length - 1 - end) === after.charCodeAt(after.length - 1 - end)
-  ) {
-    end++;
-  }
-  return { from: start, to: before.length - end, insert: after.slice(start, after.length - end) };
-};
 
 /** A read-only code view in `parent`: line numbers, folding, search, no wrapping; plain text until `setLanguage`. */
 export const createCodeViewer = (
