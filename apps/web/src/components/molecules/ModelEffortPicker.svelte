@@ -270,7 +270,7 @@
     align-items: center;
     justify-content: space-between;
     width: 100%;
-    min-height: var(--control-size-sm);
+    min-height: max(var(--control-size-sm), var(--touch-min, 0px));
     padding: 0 var(--space-2);
     border: 0;
     border-radius: var(--radius-sm);

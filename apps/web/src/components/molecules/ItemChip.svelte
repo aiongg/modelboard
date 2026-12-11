@@ -2,11 +2,11 @@
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import X from '@lucide/svelte/icons/x';
   import Icon from '../atoms/Icon.svelte';
-  import type { AttachmentChipView } from '../types.ts';
+  import type { ItemChipView } from '../types.ts';
 
   interface Props {
-    chip: AttachmentChipView;
-    /** Focuses the item's window; the chip is inert without it or when the item is gone. */
+    chip: ItemChipView;
+    /** Opens the item; the chip is inert without it or when the item is gone. */
     onOpen?: (() => void) | undefined;
     /** Takes the item out of the draft. */
     onRemove?: (() => void) | undefined;
@@ -27,8 +27,9 @@
   );
 </script>
 
+<!-- Surroundings may set --item-chip-bg and --item-chip-ink, e.g. a note's own colours. -->
 <span
-  class="attachment"
+  class="chip"
   class:gone={!chip.onBoard}
   class:uploading={chip.upload !== undefined && !failed}
   class:failed
@@ -62,15 +63,15 @@
 </span>
 
 <style>
-  .attachment {
+  .chip {
     display: inline-flex;
     align-items: center;
     min-width: 0;
     max-width: 100%;
     height: 24px;
     border-radius: var(--radius-pill);
-    background: var(--color-surface-hover);
-    color: var(--color-ink-muted);
+    background: var(--item-chip-bg, var(--color-surface-hover));
+    color: var(--item-chip-ink, var(--color-ink-muted));
     font-size: var(--text-xs);
     font-weight: var(--weight-medium);
   }
@@ -142,7 +143,7 @@
   }
 
   @media (pointer: coarse) {
-    .attachment {
+    .chip {
       height: 32px;
     }
 

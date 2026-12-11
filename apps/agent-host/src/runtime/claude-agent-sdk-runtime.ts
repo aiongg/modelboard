@@ -7,9 +7,10 @@ import type {
   PermissionResult,
   Query,
   SDKUserMessage,
+  SlashCommand as SdkSlashCommand,
 } from '@anthropic-ai/claude-agent-sdk';
-import { EFFORTS } from '@modelboard/shared';
-import type { Effort, ModelOption } from '@modelboard/shared';
+import { EFFORTS, HOST_MCP_SERVER } from '@modelboard/shared';
+import type { Effort, ModelOption, SlashCommand } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type {
   AgentRuntime,
@@ -22,8 +23,9 @@ import type {
 import { AsyncQueue } from './async-queue.ts';
 import { SdkNormalizer } from './normalize.ts';
 
-const MODELS_TIMEOUT_MS = 60_000;
-const MCP_SERVER_NAME = 'modelboard';
+const LISTING_TIMEOUT_MS = 60_000;
+/** Rows show one line of a description; some run to over a thousand characters. */
+const DESCRIPTION_MAX = 300;
 
 export interface ClaudeAgentSdkRuntimeOptions {
   /** The system `claude` executable. */
@@ -49,6 +51,21 @@ export const toModelOption = (info: ModelInfo): ModelOption => {
   };
 };
 
+/** One row per name: a user's and a project's skill may share one. */
+export const toSlashCommands = (commands: readonly SdkSlashCommand[]): SlashCommand[] => {
+  const byName = new Map<string, SlashCommand>();
+  for (const c of commands) {
+    if (c.name === '' || byName.has(c.name)) continue;
+    byName.set(c.name, {
+      name: c.name,
+      description: c.description.replace(/\s+/g, ' ').trim().slice(0, DESCRIPTION_MAX),
+      argumentHint: c.argumentHint,
+      aliases: c.aliases ?? [],
+    });
+  }
+  return [...byName.values()];
+};
+
 /** A method the SDK's Query has at runtime but leaves out of its type declarations. */
 type TitlingQuery = Query & {
   generateSessionTitle?: (
@@ -57,20 +74,42 @@ type TitlingQuery = Query & {
   ) => Promise<string | null | undefined>;
 };
 
+/** What the services and the host set to configure Modelboard itself. */
+const SERVICE_ENV = [
+  'AGENT_HOST_SOCKET',
+  'AGENT_IDLE_TIMEOUT',
+  'AGENT_SOCKETS_DIR',
+  'CLAUDE_ACCOUNT_CMD',
+  'CLAUDE_BIN',
+  'DATABASE_PATH',
+  'GH_BIN',
+  'HOST',
+  'LOG_LEVEL',
+  'NODE_ENV',
+  'PORT',
+  'STATIC_DIR',
+  'WORKER_RELEASE_DIR',
+];
+
 /** The host's environment for a session; `configDir` selects the Claude account. */
-const sessionEnv = (configDir: string | null): Record<string, string | undefined> => {
-  const env: Record<string, string | undefined> = { ...process.env };
+export const sessionEnv = (configDir: string | null): Record<string, string | undefined> => {
+  // Commands an agent runs must not act on the Modelboard that runs it, e.g. open its database.
+  const env: Record<string, string | undefined> = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !SERVICE_ENV.includes(name)),
+  );
   // Started from inside a Claude Code session (dev), the child would think it is nested.
   delete env['CLAUDECODE'];
   // Pass the CLI's session_state_changed messages on to us; by default only the SDK reads them.
   env['CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS'] = '1';
+  // Lets the user's own hooks tell they run under Modelboard.
+  env['MODELBOARD'] = '1';
   if (configDir !== null) env['CLAUDE_CONFIG_DIR'] = configDir;
   return env;
 };
 
 const mcpServerFor = (tools: readonly HostTool[]) =>
   createSdkMcpServer({
-    name: MCP_SERVER_NAME,
+    name: HOST_MCP_SERVER,
     tools: tools.map((t) =>
       tool(t.name, t.description, t.inputShape, async (args) => {
         const outcome = await t.handler(args);
@@ -138,7 +177,7 @@ export class ClaudeAgentSdkRuntime implements AgentRuntime {
         log.debug({ stderr: data.trimEnd() }, 'claude stderr');
       },
       ...(spec.resume !== null && { resume: spec.resume }),
-      ...(spec.tools.length > 0 && { mcpServers: { [MCP_SERVER_NAME]: mcpServerFor(spec.tools) } }),
+      ...(spec.tools.length > 0 && { mcpServers: { [HOST_MCP_SERVER]: mcpServerFor(spec.tools) } }),
     };
     const q: Query = query({ prompt: input, options });
     const normalizer = new SdkNormalizer(randomUUID, spec.usageBaseline);
@@ -192,17 +231,35 @@ export class ClaudeAgentSdkRuntime implements AgentRuntime {
     };
   }
 
-  /**
-   * Asks Claude Code for its models. The session gets no prompt, so no model is called: the
-   * list comes from the CLI's initialize answer.
-   */
   async listModels(): Promise<ModelOption[]> {
+    const models = await this.#ask(this.#options.homeDir, null, 'models', (q) =>
+      q.supportedModels(),
+    );
+    return models.map(toModelOption);
+  }
+
+  async listCommands(cwd: string, configDir: string | null): Promise<SlashCommand[]> {
+    return toSlashCommands(
+      await this.#ask(cwd, configDir, 'commands', (q) => q.supportedCommands()),
+    );
+  }
+
+  /**
+   * Asks Claude Code about itself. The session gets no prompt, so no model is called: the
+   * answer comes from the CLI's initialize answer.
+   */
+  async #ask<T>(
+    cwd: string,
+    configDir: string | null,
+    what: string,
+    question: (q: Query) => Promise<T>,
+  ): Promise<T> {
     const input = new AsyncQueue<SDKUserMessage>();
     const q = query({
       prompt: input,
       options: {
-        cwd: this.#options.homeDir,
-        env: sessionEnv(null),
+        cwd,
+        env: sessionEnv(configDir),
         pathToClaudeCodeExecutable: this.#options.claudeBin,
       },
     });
@@ -213,15 +270,14 @@ export class ClaudeAgentSdkRuntime implements AgentRuntime {
     })().catch(() => undefined);
     let timer: NodeJS.Timeout | undefined;
     try {
-      const models = await Promise.race([
-        q.supportedModels(),
+      return await Promise.race([
+        question(q),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => {
-            reject(new Error('Timed out asking Claude Code for its models'));
-          }, MODELS_TIMEOUT_MS);
+            reject(new Error(`Timed out asking Claude Code for its ${what}`));
+          }, LISTING_TIMEOUT_MS);
         }),
       ]);
-      return models.map(toModelOption);
     } finally {
       clearTimeout(timer);
       input.end();

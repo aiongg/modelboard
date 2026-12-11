@@ -10,15 +10,7 @@ import {
   type GestureState,
 } from '../core/gestures.ts';
 import { isSameViewport, zoomAt, type Viewport } from '../core/viewport.ts';
-import {
-  boardMoved,
-  INITIAL_POINTER_ARMING,
-  pointerAt,
-  routeWheel,
-  type InputDevicePreference,
-  type PointerArming,
-  type WheelStream,
-} from '../core/wheel.ts';
+import { routeWheel, type InputDevicePreference, type WheelStream } from '../core/wheel.ts';
 import { isEditableTarget } from './keyboard.ts';
 
 /**
@@ -37,7 +29,9 @@ export interface PanZoomOptions {
 export const PAN_IGNORE_ATTR = 'data-pan-ignore';
 /** Board items (notes). Mouse presses on them don't pan; touches do, so fingers can pinch. */
 export const BOARD_ITEM_ATTR = 'data-board-item';
-/** Scrollable content inside a window (a chat transcript, a note); textareas count too. */
+/** The board item last clicked or focused. Only it takes the wheel for its scrollable content. */
+export const ACTIVE_ITEM_ATTR = 'data-active';
+/** Scrollable content inside a window (a chat transcript); textareas count too. */
 export const SCROLL_REGION_ATTR = 'data-scroll-region';
 
 /** Safari's non-standard trackpad pinch event. */
@@ -56,11 +50,11 @@ interface LegacyWheelEvent extends WheelEvent {
 const canScroll = (element: Element): boolean =>
   element.scrollHeight > element.clientHeight || element.scrollWidth > element.clientWidth;
 
-/** The pointer is over content a board item scrolls itself, and it has something to scroll. */
-const isOverContent = (target: EventTarget | null): boolean => {
+/** The pointer is over content the active board item scrolls itself. */
+const isOverActiveContent = (target: EventTarget | null): boolean => {
   if (!(target instanceof Element)) return false;
   const item = target.closest(`[${BOARD_ITEM_ATTR}]`);
-  if (!item) return false;
+  if (!item?.hasAttribute(ACTIVE_ITEM_ATTR)) return false;
   const region = target.closest(`[${SCROLL_REGION_ATTR}], textarea`);
   return region !== null && item.contains(region) && canScroll(region);
 };
@@ -98,10 +92,9 @@ const opensContextMenu = (event: MouseEvent): boolean => {
  * about the midpoint; + / - / 0 keys about the centre.
  *
  * Whether the wheel comes from a mouse or a trackpad is the device preference, or in `auto` a
- * guess from the first event of each stream. A plain wheel stream that starts over a window's
- * scrollable content (transcript, note, overflowing textarea) scrolls it, if the pointer moved
- * there since the board last moved and the zoom is at least 50 %; otherwise the wheel drives the
- * board. A stream keeps its target until it ends.
+ * guess from the first event of each stream. Plain wheel streams that start over the active
+ * window's scrollable content (transcript, overflowing textarea) scroll it; everywhere else the
+ * wheel drives the board. A stream keeps its target until it ends.
  */
 export const panZoom =
   (options: PanZoomOptions): Attachment<HTMLElement> =>
@@ -111,19 +104,6 @@ export const panZoom =
     let safariScale = 1;
     let wheelStream: WheelStream | null = null;
     let lastPointerType = 'mouse';
-    let arming: PointerArming = INITIAL_POINTER_ARMING;
-    // Set from the first pointer report, not here: the attachment runs in an effect, and reading
-    // the viewport during setup would recreate it on every board move.
-    let seenViewport: Viewport | null = null;
-
-    // Any change counts, wherever it came from (wheel, drag, keys, zoom buttons, deep links).
-    // Checked before each pointer report, so the anchor is where the pointer was when it moved.
-    const trackPointer = (clientX: number, clientY: number) => {
-      const viewport = options.getViewport();
-      if (seenViewport && !isSameViewport(viewport, seenViewport)) arming = boardMoved(arming);
-      seenViewport = viewport;
-      arming = pointerAt(arming, { x: clientX, y: clientY });
-    };
 
     const localPoint = (clientX: number, clientY: number): Point => {
       const rect = node.getBoundingClientRect();
@@ -195,7 +175,6 @@ export const panZoom =
 
     const onWheel = (event: WheelEvent) => {
       const legacy = event as LegacyWheelEvent;
-      trackPointer(event.clientX, event.clientY);
       const result = routeWheel(
         wheelStream,
         options.getViewport(),
@@ -211,11 +190,8 @@ export const panZoom =
           point: localPoint(event.clientX, event.clientY),
           timeStamp: event.timeStamp,
         },
-        {
-          overContent: isOverContent(event.target),
-          pointerMoved: arming.moved,
-          preference: options.getInputDevice(),
-        },
+        isOverActiveContent(event.target),
+        options.getInputDevice(),
       );
       wheelStream = result.stream;
       if (!result.viewport) return;
@@ -237,11 +213,6 @@ export const panZoom =
       if (scale <= 0) return;
       commit(zoomAt(options.getViewport(), localPoint(clientX, clientY), scale / safariScale));
       safariScale = scale;
-    };
-
-    // Capture phase, so a drag-pan move is seen before it moves the board.
-    const onAnyPointerMove = (event: PointerEvent) => {
-      if (event.pointerType !== 'touch') trackPointer(event.clientX, event.clientY);
     };
 
     // Pinching over the floating panels must not zoom the page either.
@@ -292,7 +263,6 @@ export const panZoom =
     node.addEventListener('gesturestart', onSafariGestureStart);
     node.addEventListener('gesturechange', onSafariGestureChange);
     window.addEventListener('wheel', onWindowWheel, { passive: false });
-    window.addEventListener('pointermove', onAnyPointerMove, { capture: true, passive: true });
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', releaseSpace);
@@ -308,7 +278,6 @@ export const panZoom =
       node.removeEventListener('gesturestart', onSafariGestureStart);
       node.removeEventListener('gesturechange', onSafariGestureChange);
       window.removeEventListener('wheel', onWindowWheel);
-      window.removeEventListener('pointermove', onAnyPointerMove, { capture: true });
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', releaseSpace);

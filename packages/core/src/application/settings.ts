@@ -12,6 +12,11 @@ export const makeSettingsUseCases = ({ repos, tx, accounts }: CoreDeps) => ({
         defaultEffort: patch.defaultEffort ?? current.defaultEffort,
         defaultAccount:
           patch.defaultAccount === undefined ? current.defaultAccount : patch.defaultAccount,
+        coldAfterMinutes: patch.coldAfterMinutes ?? current.coldAfterMinutes,
+        coldContextTokens: patch.coldContextTokens ?? current.coldContextTokens,
+        autoHandoff: patch.autoHandoff ?? current.autoHandoff,
+        handoffAfterMinutes: patch.handoffAfterMinutes ?? current.handoffAfterMinutes,
+        handoffInstruction: patch.handoffInstruction ?? current.handoffInstruction,
       };
       await r.settings.save(settings);
       return settings;

@@ -1,4 +1,10 @@
-import { apiPaths, FileContent, FileStat, ListFilesResponse } from '@modelboard/shared';
+import {
+  AllFilesResponse,
+  apiPaths,
+  FileContent,
+  FileStat,
+  ListFilesResponse,
+} from '@modelboard/shared';
 import type { FileGateway } from '../ports/fileGateway.ts';
 import type { HttpClient } from './httpClient.ts';
 
@@ -11,5 +17,6 @@ export const createHttpFileGateway = (http: HttpClient, baseUrl = ''): FileGatew
   },
   read: (workspaceId, path) =>
     http.get(apiPaths.workspaceFiles(workspaceId, 'content', path), FileContent),
+  all: (workspaceId) => http.get(apiPaths.workspaceAllFiles(workspaceId), AllFilesResponse),
   rawUrl: (workspaceId, path) => `${baseUrl}${apiPaths.workspaceFiles(workspaceId, 'raw', path)}`,
 });

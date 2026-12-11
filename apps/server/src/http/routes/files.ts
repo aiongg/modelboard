@@ -1,5 +1,10 @@
 import type { FileUseCases } from '@modelboard/core';
-import type { FileContent, FileStat, ListFilesResponse } from '@modelboard/shared';
+import type {
+  AllFilesResponse,
+  FileContent,
+  FileStat,
+  ListFilesResponse,
+} from '@modelboard/shared';
 import { FilePathQuery, WorkspaceId } from '@modelboard/shared';
 import { Router } from 'express';
 import { parseWith } from '../validate.ts';
@@ -25,6 +30,14 @@ export const filesRouter = (files: FileUseCases): Router => {
     const response: ListFilesResponse = {
       entries: await files.list(...target(req.params, req.query)),
     };
+    res.set('Cache-Control', 'no-store').json(response);
+  });
+
+  /** Every file path of the workspace, for quick open. */
+  router.get('/all', async (req, res) => {
+    const response: AllFilesResponse = await files.all(
+      parseWith(WorkspaceId, (req.params as { workspaceId?: unknown }).workspaceId),
+    );
     res.set('Cache-Control', 'no-store').json(response);
   });
 

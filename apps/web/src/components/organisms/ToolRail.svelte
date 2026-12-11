@@ -1,6 +1,12 @@
 <script lang="ts" generics="Id extends string">
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
+  import FileSearch from '@lucide/svelte/icons/file-search';
   import LayoutGrid from '@lucide/svelte/icons/layout-grid';
+  import { tick } from 'svelte';
+  import IconButton from '../atoms/IconButton.svelte';
   import Panel from '../atoms/Panel.svelte';
+  import Popover from '../atoms/Popover.svelte';
+  import Tooltip from '../atoms/Tooltip.svelte';
   import ToolButton from '../molecules/ToolButton.svelte';
   import type { ToolDefinition } from '../types.ts';
 
@@ -8,19 +14,80 @@
     tools: readonly ToolDefinition<Id>[];
     activeToolId?: Id | null;
     onSelect: (id: Id) => void;
-    /** Shows the Arrange button, set apart below the item tools. */
+    /** Shows the Tidy button, set apart below the item tools. */
     onTidy?: () => void;
+    /** Adds Reflow to a menu beside the Tidy button. */
+    onReflow?: () => void;
+    /** Shows the Go to file button, right after the item tools. */
+    onSearch?: () => void;
   }
 
-  let { tools, activeToolId = null, onSelect, onTidy }: Props = $props();
+  let { tools, activeToolId = null, onSelect, onTidy, onReflow, onSearch }: Props = $props();
 
   const TIDY: ToolDefinition<'tidy'> = {
     id: 'tidy',
-    label: 'Arrange windows',
+    label: 'Tidy windows',
     icon: LayoutGrid,
     shortcut: '',
   };
-  const buttonCount = $derived(tools.length + (onTidy ? 1 : 0));
+  const SEARCH: ToolDefinition<'search'> = {
+    id: 'search',
+    label: 'Go to file',
+    icon: FileSearch,
+    shortcut: 'Ctrl+P',
+  };
+  const searchIndex = $derived(tools.length);
+  const tidyIndex = $derived(tools.length + (onSearch ? 1 : 0));
+  const menuIndex = $derived(tidyIndex + (onTidy ? 1 : 0));
+  const buttonCount = $derived(menuIndex + (onTidy && onReflow ? 1 : 0));
+
+  let menuOpen = $state(false);
+  let menuAnchor = $state<HTMLElement>();
+  let menu = $state<HTMLElement>();
+
+  const menuItems = (): HTMLButtonElement[] => [
+    ...(menu?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []),
+  ];
+
+  async function openMenu() {
+    menuOpen = true;
+    await tick();
+    menuItems()[0]?.focus();
+  }
+
+  function closeMenu(refocus: boolean) {
+    menuOpen = false;
+    if (refocus) menuAnchor?.querySelector('button')?.focus();
+  }
+
+  function choose(action: (() => void) | undefined) {
+    closeMenu(true);
+    action?.();
+  }
+
+  // Menu pattern: arrows and Home/End move between items; Escape closes and returns to the toggle.
+  function onMenuKeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape') {
+      closeMenu(true);
+      return;
+    }
+    const items = menuItems();
+    const current = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next =
+      event.key === 'ArrowDown'
+        ? current + 1
+        : event.key === 'ArrowUp'
+          ? current - 1
+          : event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? items.length - 1
+              : null;
+    if (next === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    items[(next + items.length) % items.length]?.focus();
+  }
 
   let focusIndex = $state(0);
   let rail = $state<HTMLElement>();
@@ -57,16 +124,87 @@
         }}
       />
     {/each}
+    {#if onSearch}
+      <ToolButton
+        tool={SEARCH}
+        tabindex={focusIndex === searchIndex ? 0 : -1}
+        onActivate={() => {
+          focusIndex = searchIndex;
+          onSearch();
+        }}
+      />
+    {/if}
     {#if onTidy}
       <span class="divider" role="separator"></span>
       <ToolButton
         tool={TIDY}
-        tabindex={focusIndex === tools.length ? 0 : -1}
+        tabindex={focusIndex === tidyIndex ? 0 : -1}
         onActivate={() => {
-          focusIndex = tools.length;
+          focusIndex = tidyIndex;
           onTidy();
         }}
       />
+      {#if onReflow}
+        <span class="menu-anchor" bind:this={menuAnchor}>
+          <Tooltip text="More ways to arrange">
+            <IconButton
+              icon={ChevronDown}
+              size="sm"
+              label="More ways to arrange"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              data-tool="arrange-menu"
+              tabindex={focusIndex === menuIndex ? 0 : -1}
+              onclick={() => {
+                focusIndex = menuIndex;
+                if (menuOpen) closeMenu(false);
+                else void openMenu();
+              }}
+            />
+          </Tooltip>
+          <Popover
+            open={menuOpen}
+            anchor={menuAnchor}
+            width="240px"
+            label="Arrange windows"
+            onClose={() => {
+              closeMenu(false);
+            }}
+          >
+            <div
+              class="menu"
+              role="menu"
+              aria-label="Arrange windows"
+              tabindex="-1"
+              bind:this={menu}
+              onkeydown={onMenuKeydown}
+            >
+              <button
+                type="button"
+                class="item"
+                role="menuitem"
+                onclick={() => {
+                  choose(onTidy);
+                }}
+              >
+                <span>Tidy</span>
+                <span class="detail">Line up and space windows where they are</span>
+              </button>
+              <button
+                type="button"
+                class="item"
+                role="menuitem"
+                onclick={() => {
+                  choose(onReflow);
+                }}
+              >
+                <span>Reflow by agent</span>
+                <span class="detail">Group each agent with its helpers and notes</span>
+              </button>
+            </div>
+          </Popover>
+        </span>
+      {/if}
     {/if}
   </Panel>
 </div>
@@ -74,6 +212,43 @@
 <style>
   .rail {
     display: contents;
+  }
+
+  .menu-anchor {
+    position: relative;
+    display: inline-flex;
+  }
+
+  .menu {
+    display: flex;
+    flex-direction: column;
+    padding: var(--space-1);
+  }
+
+  .item {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    width: 100%;
+    min-height: max(var(--control-size-sm), var(--touch-min, 0px));
+    padding: var(--space-2);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    font-size: var(--text-sm);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .item:hover,
+  .item:focus-visible {
+    background: var(--color-surface-hover);
+  }
+
+  .detail {
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
   }
 
   /* Sets the primary tools (Agent) apart from the rest. */

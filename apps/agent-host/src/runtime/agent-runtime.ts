@@ -5,6 +5,7 @@ import type {
   Effort,
   EntryId,
   ModelOption,
+  SlashCommand,
 } from '@modelboard/shared';
 import type { ImageMediaType } from '@modelboard/core';
 import { z } from 'zod';
@@ -128,4 +129,6 @@ export interface AgentRuntime {
   openSession: (spec: SessionSpec, hooks: SessionHooks) => RuntimeSession;
   /** Models the installed Claude Code offers. */
   listModels: () => Promise<ModelOption[]>;
+  /** Slash commands and skills of sessions in `cwd`; `configDir` selects the Claude account. */
+  listCommands: (cwd: string, configDir: string | null) => Promise<SlashCommand[]>;
 }

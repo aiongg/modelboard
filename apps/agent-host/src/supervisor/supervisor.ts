@@ -2,10 +2,16 @@ import { chmodSync, mkdirSync, readdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { NotFoundError } from '@modelboard/core';
 import type { BoardOperations, Repositories, SpawnAgents } from '@modelboard/core';
-import { AgentId, WORKER_PROTOCOL_VERSION, workerPaths } from '@modelboard/shared';
+import {
+  AgentId,
+  WORKER_PROTOCOL_VERSION,
+  WorkerHandoffReply,
+  workerPaths,
+} from '@modelboard/shared';
 import type {
   InternalMessageInput,
   PermissionRequestId,
+  WorkerHandoffInput,
   WorkerHello,
   WorkerSlotState,
   WorkerStreamMessage,
@@ -51,6 +57,19 @@ interface WorkerLink {
   hello: WorkerHello;
   close: () => void;
 }
+
+/** The agent's worker could not be started. */
+export class WorkerStartError extends LinkError {
+  constructor(message: string) {
+    super('host_unavailable', message);
+  }
+}
+
+/**
+ * What a worker answered to a handoff request: `unavailable` when it could not be started or
+ * runs a release without handoffs.
+ */
+export type HandoffAnswer = 'queued' | 'declined' | 'unavailable';
 
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -129,6 +148,24 @@ export class WorkerSupervisor implements LinkCommands {
         await delay(200 * attempt);
       }
     }
+  }
+
+  /**
+   * Asks the agent's worker, started if need be, for an automatic handoff turn. A worker that
+   * will not start leaves no notice: the user did not ask for anything.
+   */
+  async handoff(agentId: AgentId, input: WorkerHandoffInput): Promise<HandoffAnswer> {
+    let link: WorkerLink;
+    try {
+      link = await this.#ensureWorker(agentId, false);
+    } catch (err) {
+      if (err instanceof WorkerStartError) return 'unavailable';
+      throw err;
+    }
+    const reply = await workerRequest(link.socketPath, 'POST', workerPaths.handoff(), input);
+    if (reply.status === 404) return 'unavailable';
+    if (reply.status !== 200) throw this.#replyError(link, workerPaths.handoff(), reply);
+    return WorkerHandoffReply.parse(reply.body).queued ? 'queued' : 'declined';
   }
 
   async interrupt(agentId: AgentId): Promise<void> {
@@ -210,12 +247,13 @@ export class WorkerSupervisor implements LinkCommands {
     return join(this.#d.socketsDir, `${agentId}.sock`);
   }
 
-  #ensureWorker(agentId: AgentId): Promise<WorkerLink> {
+  /** `notify`: a worker that will not start leaves a notice in the transcript. */
+  #ensureWorker(agentId: AgentId, notify = true): Promise<WorkerLink> {
     const existing = this.#links.get(agentId);
     if (existing) return Promise.resolve(existing);
     let starting = this.#starting.get(agentId);
     if (!starting) {
-      starting = this.#startWorker(agentId).finally(() => {
+      starting = this.#startWorker(agentId, notify).finally(() => {
         this.#starting.delete(agentId);
       });
       this.#starting.set(agentId, starting);
@@ -223,7 +261,7 @@ export class WorkerSupervisor implements LinkCommands {
     return starting;
   }
 
-  async #startWorker(agentId: AgentId): Promise<WorkerLink> {
+  async #startWorker(agentId: AgentId, notify: boolean): Promise<WorkerLink> {
     const { launcher, logger, records } = this.#d;
     try {
       return await this.#connect(agentId);
@@ -235,9 +273,13 @@ export class WorkerSupervisor implements LinkCommands {
       await launcher.launch(agentId, socketPath);
     } catch (err) {
       logger.error({ err, agentId }, 'starting the agent worker failed');
-      const reason = err instanceof Error ? err.message : String(err);
-      await records.notice(agentId, `Could not start the agent: ${reason}`).catch(() => undefined);
-      throw new LinkError('host_unavailable', 'The agent could not be started');
+      if (notify) {
+        const reason = err instanceof Error ? err.message : String(err);
+        await records
+          .notice(agentId, `Could not start the agent: ${reason}`)
+          .catch(() => undefined);
+      }
+      throw new WorkerStartError('The agent could not be started');
     }
     const deadline = Date.now() + (this.#d.startTimeoutMs ?? 30_000);
     for (;;) {
@@ -246,7 +288,7 @@ export class WorkerSupervisor implements LinkCommands {
       } catch (err) {
         if (Date.now() > deadline) {
           logger.error({ err, agentId }, 'the agent worker did not answer');
-          throw new LinkError('host_unavailable', 'The agent did not start in time');
+          throw new WorkerStartError('The agent did not start in time');
         }
         await delay(100);
       }

@@ -24,6 +24,11 @@ export const AGENT_TEXT_MAX_LINES = 2_000;
 export const AGENT_TEXT_MAX_BYTES = 200 * 1024;
 const AGENT_LIST_MAX = 500;
 
+interface AllFiles {
+  paths: string[];
+  truncated: boolean;
+}
+
 const workspaceRoot = async (repos: Repositories, workspaceId: WorkspaceId): Promise<string> => {
   const workspace = await repos.workspaces.findById(workspaceId);
   if (!workspace) throw new NotFoundError('workspace', workspaceId);
@@ -135,54 +140,77 @@ export const readImageForAgent = async (
 
 const GITIGNORE_ALL = new TextEncoder().encode('*\n');
 
+/** Most paths the quick-open list holds. */
+export const ALL_FILES_MAX = 50_000;
+const ALL_FILES_CACHE_MS = 10_000;
+
 /** Files inside a workspace folder, for file windows; written only by uploads. */
-export const makeFileUseCases = ({ repos, fs }: CoreDeps) => ({
-  stat: async (workspaceId: WorkspaceId, path: string): Promise<FileStat> => {
-    const { kind, size, mtime } = await fs.statInside(
-      await workspaceRoot(repos, workspaceId),
-      path,
-    );
-    return { kind, size, mtime };
-  },
+export const makeFileUseCases = ({ repos, fs }: CoreDeps) => {
+  const allCache = new Map<WorkspaceId, { at: number; result: Promise<AllFiles> }>();
+  return {
+    stat: async (workspaceId: WorkspaceId, path: string): Promise<FileStat> => {
+      const { kind, size, mtime } = await fs.statInside(
+        await workspaceRoot(repos, workspaceId),
+        path,
+      );
+      return { kind, size, mtime };
+    },
 
-  list: async (workspaceId: WorkspaceId, path: string): Promise<FileEntry[]> =>
-    fs.listInside(await workspaceRoot(repos, workspaceId), path),
+    list: async (workspaceId: WorkspaceId, path: string): Promise<FileEntry[]> =>
+      fs.listInside(await workspaceRoot(repos, workspaceId), path),
 
-  read: async (workspaceId: WorkspaceId, path: string): Promise<FileContent> =>
-    readContent(fs, await workspaceRoot(repos, workspaceId), path, FILE_TEXT_MAX_BYTES),
+    read: async (workspaceId: WorkspaceId, path: string): Promise<FileContent> =>
+      readContent(fs, await workspaceRoot(repos, workspaceId), path, FILE_TEXT_MAX_BYTES),
 
-  /** The real path and media type of an image or PDF, for sending its bytes. */
-  raw: async (
-    workspaceId: WorkspaceId,
-    path: string,
-  ): Promise<{ realPath: string; type: string }> => {
-    const media = fileMedia(path);
-    if (!media) throw new InvalidInputError(`${path} is not an image or PDF`);
-    const file = await fs.statInside(await workspaceRoot(repos, workspaceId), path);
-    if (file.kind === 'dir') throw new InvalidInputError(`${path} is a folder`);
-    return { realPath: file.realPath, type: media.type };
-  },
+    /** The real path and media type of an image or PDF, for sending its bytes. */
+    raw: async (
+      workspaceId: WorkspaceId,
+      path: string,
+    ): Promise<{ realPath: string; type: string }> => {
+      const media = fileMedia(path);
+      if (!media) throw new InvalidInputError(`${path} is not an image or PDF`);
+      const file = await fs.statInside(await workspaceRoot(repos, workspaceId), path);
+      if (file.kind === 'dir') throw new InvalidInputError(`${path} is a folder`);
+      return { realPath: file.realPath, type: media.type };
+    },
 
-  /**
-   * Stores a file the user gives an agent under `UPLOADS_DIR` and returns its path. The same
-   * upload again stores nothing new. The uploads folder ignores itself in git.
-   */
-  upload: async (
-    workspaceId: WorkspaceId,
-    uploadId: UploadId,
-    name: string,
-    data: Uint8Array,
-  ): Promise<string> => {
-    if (data.length > UPLOAD_MAX_BYTES) {
-      throw new InvalidInputError(`Uploads are limited to ${formatSize(UPLOAD_MAX_BYTES)}`);
-    }
-    const root = await workspaceRoot(repos, workspaceId);
-    const uploadsParent = UPLOADS_DIR.slice(0, UPLOADS_DIR.lastIndexOf('/'));
-    await fs.writeNewInside(root, `${uploadsParent}/.gitignore`, GITIGNORE_ALL);
-    const path = uploadPath(uploadId, name);
-    await fs.writeNewInside(root, path, data);
-    return path;
-  },
-});
+    /**
+     * Stores a file the user gives an agent under `UPLOADS_DIR` and returns its path. The same
+     * upload again stores nothing new. The uploads folder ignores itself in git.
+     */
+    upload: async (
+      workspaceId: WorkspaceId,
+      uploadId: UploadId,
+      name: string,
+      data: Uint8Array,
+    ): Promise<string> => {
+      if (data.length > UPLOAD_MAX_BYTES) {
+        throw new InvalidInputError(`Uploads are limited to ${formatSize(UPLOAD_MAX_BYTES)}`);
+      }
+      const root = await workspaceRoot(repos, workspaceId);
+      const uploadsParent = UPLOADS_DIR.slice(0, UPLOADS_DIR.lastIndexOf('/'));
+      await fs.writeNewInside(root, `${uploadsParent}/.gitignore`, GITIGNORE_ALL);
+      const path = uploadPath(uploadId, name);
+      await fs.writeNewInside(root, path, data);
+      return path;
+    },
+
+    /** Every file path of the workspace, relative to its folder; cached for a few seconds. */
+    all: (workspaceId: WorkspaceId): Promise<AllFiles> => {
+      const now = Date.now();
+      const cached = allCache.get(workspaceId);
+      if (cached && now - cached.at < ALL_FILES_CACHE_MS) return cached.result;
+      const result = workspaceRoot(repos, workspaceId).then((root) =>
+        fs.listAll(root, ALL_FILES_MAX),
+      );
+      allCache.set(workspaceId, { at: now, result });
+      // A failed listing is not kept.
+      result.catch(() => {
+        if (allCache.get(workspaceId)?.result === result) allCache.delete(workspaceId);
+      });
+      return result;
+    },
+  };
+};
 
 export type FileUseCases = ReturnType<typeof makeFileUseCases>;

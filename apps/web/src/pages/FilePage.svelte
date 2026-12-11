@@ -39,9 +39,15 @@
   // Set while this page closes its window and leaves, so the redirect below stays out of the way.
   let closing = false;
 
+  /** Back to where the file was opened from (a chat, the board), or the board on a deep link. */
+  function back() {
+    if (router.from !== null) router.back();
+    else backToBoard(router, workspaceId);
+  }
+
   function close() {
     closing = true;
-    backToBoard(router, workspaceId);
+    back();
     board.deleteItem(itemId);
   }
 
@@ -68,14 +74,7 @@
       }}
     >
       {#snippet leading()}
-        <IconButton
-          icon={ArrowLeft}
-          label="Back to the board"
-          size="sm"
-          onclick={() => {
-            backToBoard(router, workspaceId);
-          }}
-        />
+        <IconButton icon={ArrowLeft} label="Back to the board" size="sm" onclick={back} />
       {/snippet}
       {#snippet trailing()}
         <IconButton icon={X} label="Close file window" size="sm" onclick={close} />

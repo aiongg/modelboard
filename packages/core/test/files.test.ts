@@ -94,6 +94,39 @@ describe('workspace files', () => {
     expect(entries.find((e) => e.name === 'README.md')?.size).toBe(7);
   });
 
+  it('lists every file for quick open: tracked and untracked, not ignored', async () => {
+    const { id, useCases } = await openProj();
+    execFileSync('git', ['add', 'README.md'], { cwd: join(home, 'proj') });
+    write('build/out.js', 'ignored');
+    write('src/new.ts', 'untracked');
+    const all = await useCases.files.all(id);
+    expect(all.truncated).toBe(false);
+    expect([...all.paths].sort()).toEqual(
+      ['.gitignore', 'README.md', 'data.bin', 'src/main.ts', 'src/new.ts'].sort(),
+    );
+  });
+
+  it('walks folders that are not git repositories, and flags a cut list', async () => {
+    const fs = new NodeFileSystem(home);
+    const plain = join(home, 'plain');
+    mkdirSync(join(plain, 'node_modules'), { recursive: true });
+    mkdirSync(join(plain, 'sub'), { recursive: true });
+    writeFileSync(join(plain, 'node_modules', 'x.js'), '');
+    writeFileSync(join(plain, 'a.txt'), '');
+    writeFileSync(join(plain, 'sub', 'b.txt'), '');
+    writeFileSync(join(plain, 'sub', 'c.txt'), '');
+    expect(await fs.listAll(plain, 10)).toEqual({
+      paths: ['a.txt', 'sub/b.txt', 'sub/c.txt'],
+      truncated: false,
+    });
+    const cut = await fs.listAll(plain, 2);
+    expect(cut.paths).toHaveLength(2);
+    expect(cut.truncated).toBe(true);
+    const proj = await fs.listAll(join(home, 'proj'), 2);
+    expect(proj.paths).toHaveLength(2);
+    expect(proj.truncated).toBe(true);
+  });
+
   it('keeps every path inside the workspace folder', async () => {
     const { id, useCases } = await openProj();
     for (const path of ['../secret.txt', '/etc/passwd', 'secret-link', 'outside-link/far.txt']) {

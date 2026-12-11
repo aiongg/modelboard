@@ -20,7 +20,14 @@ export const SavedMessage = z.object({
 
 export const SavedOps = z.array(
   z.looseObject({
-    kind: z.enum(['createItem', 'createAgent', 'openAgentWindow', 'updateItem', 'deleteItem']),
+    kind: z.enum([
+      'createItem',
+      'createAgent',
+      'openAgentWindow',
+      'pickUpAgent',
+      'updateItem',
+      'deleteItem',
+    ]),
     itemId: z.string(),
   }),
 ) as unknown as z.ZodType<SaveOp[]>;

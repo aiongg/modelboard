@@ -31,6 +31,11 @@ export const apiPaths = {
     `/api/workspaces/${id}/files/${op}?path=${encodeURIComponent(path)}`,
   workspaceUpload: (id: WorkspaceId, uploadId: UploadId, name: string) =>
     `/api/workspaces/${id}/uploads/${uploadId}?name=${encodeURIComponent(name)}`,
+  workspaceAllFiles: (id: WorkspaceId) => `/api/workspaces/${id}/files/all`,
+  workspaceCommands: (id: WorkspaceId, account: string | null) =>
+    account === null
+      ? `/api/workspaces/${id}/commands`
+      : `/api/workspaces/${id}/commands?account=${encodeURIComponent(account)}`,
   workspaceAgents: (id: WorkspaceId) => `/api/workspaces/${id}/agents`,
   workspaceClosedChats: (id: WorkspaceId, query?: string) =>
     query === undefined || query === ''
@@ -44,6 +49,7 @@ export const apiPaths = {
   models: () => '/api/models',
   agent: (id: AgentId) => `/api/agents/${id}`,
   agentWindow: (id: AgentId) => `/api/agents/${id}/window`,
+  agentPickup: (id: AgentId) => `/api/agents/${id}/pickup`,
   agentEntries: (id: AgentId, after?: number) =>
     after === undefined ? `/api/agents/${id}/entries` : `/api/agents/${id}/entries?after=${after}`,
   agentMessages: (id: AgentId) => `/api/agents/${id}/messages`,
@@ -114,6 +120,10 @@ export type FilePathQuery = z.infer<typeof FilePathQuery>;
 export const ListFilesResponse = z.object({ entries: z.array(FileEntry) });
 export type ListFilesResponse = z.infer<typeof ListFilesResponse>;
 
+/** GET …/files/all: workspace-relative paths of the workspace's files. */
+export const AllFilesResponse = z.object({ paths: z.array(z.string()), truncated: z.boolean() });
+export type AllFilesResponse = z.infer<typeof AllFilesResponse>;
+
 /** GET /api/workspaces: every workspace; the client splits open and recent. */
 export const ListWorkspacesResponse = z.object({ workspaces: z.array(Workspace) });
 export type ListWorkspacesResponse = z.infer<typeof ListWorkspacesResponse>;
@@ -159,6 +169,20 @@ export type ListAccountsResponse = z.infer<typeof ListAccountsResponse>;
 /** GET /api/models */
 export const ListModelsResponse = z.object({ models: z.array(ModelOption) });
 export type ListModelsResponse = z.infer<typeof ListModelsResponse>;
+
+/** A slash command or skill that chats in a folder accept, without its slash. */
+export const SlashCommand = z.object({
+  name: z.string().min(1),
+  description: z.string(),
+  /** What may follow the name, e.g. `<file>`; empty for none. */
+  argumentHint: z.string(),
+  aliases: z.array(z.string()),
+});
+export type SlashCommand = z.infer<typeof SlashCommand>;
+
+/** GET /api/workspaces/:workspaceId/commands[?account=]: empty when they cannot be listed. */
+export const ListCommandsResponse = z.object({ commands: z.array(SlashCommand) });
+export type ListCommandsResponse = z.infer<typeof ListCommandsResponse>;
 
 /**
  * POST /api/workspaces/:id/agents → 201 or 200. Omitted model, effort and account come from
@@ -261,6 +285,26 @@ const EMPTY_MESSAGE = { error: 'A message needs text or an attachment' };
 /** POST /api/agents/:id/messages → 202 */
 export const SendMessageInput = MessageFields.refine(messageHasContent, EMPTY_MESSAGE);
 export type SendMessageInput = z.infer<typeof SendMessageInput>;
+
+/**
+ * POST /api/agents/:id/pickup → 201, or 200 when this pickup was already made: opens a new
+ * agent (same model, effort and account) in a window beside the old one, and sends it the
+ * message with a digest of the old chat. Idempotent on agentId and messageId. The message may
+ * be empty.
+ */
+export const PickUpAgentInput = MessageFields.extend({
+  agentId: AgentId,
+  itemId: ItemId,
+  x: z.number(),
+  y: z.number(),
+  width: z.number().positive().optional(),
+  height: z.number().positive().optional(),
+});
+export type PickUpAgentInput = z.infer<typeof PickUpAgentInput>;
+
+/** `item` is null when the new chat's window was closed before a repeat of the request. */
+export const PickUpAgentResponse = z.object({ agent: Agent, item: BoardItem.nullable() });
+export type PickUpAgentResponse = z.infer<typeof PickUpAgentResponse>;
 
 /** POST /api/agents/:id/permissions/:requestId → 202 */
 export const PermissionDecisionInput = z.object({

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CreateBoardItemInput, UpdateBoardItemPatch } from './board-item.ts';
-import { snapToGrid } from './geometry.ts';
+import { snapToGrid } from './layout/grid.ts';
 import { tildify, untildify, workspaceTabLabels } from './paths.ts';
 
 describe('workspaceTabLabels', () => {

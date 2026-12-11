@@ -1,7 +1,6 @@
 import type { AgentImage } from '@modelboard/core';
-import type { AttachmentSnapshot, ItemId } from '@modelboard/shared';
+import { BOARD_TOOL_NAMES, type AttachmentSnapshot, type ItemId } from '@modelboard/shared';
 import type { Prompt, PromptBlock } from '../runtime/agent-runtime.ts';
-import { BOARD_TOOLS } from '../tools/board.ts';
 
 const attribute = (value: string): string =>
   value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
@@ -46,7 +45,7 @@ export const messagePrompt = (
   if (attachments.length === 0) return text;
   const intro =
     'The user attached these items from your board, as they were when the message was sent. ' +
-    `Call ${BOARD_TOOLS.read} with an item's id for its current content.`;
+    `Call ${BOARD_TOOL_NAMES.read} with an item's id for its current content.`;
   return joinPrompts([
     intro,
     ...attachments.map((attachment): Prompt => {

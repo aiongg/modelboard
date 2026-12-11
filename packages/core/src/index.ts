@@ -1,6 +1,5 @@
 export * from './domain/errors.ts';
 export type * from './domain/ports.ts';
-export { placeInRowRightOf } from './domain/placement.ts';
 export type { CoreDeps } from './application/deps.ts';
 export { makeUseCases } from './application/index.ts';
 export type { UseCases } from './application/index.ts';

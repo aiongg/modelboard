@@ -6,20 +6,22 @@
   import { editAtEnd } from '../../lib/actions/focus.ts';
   import { splitNoteTitle } from '../../lib/core/noteTitle.ts';
   import IconButton from '../atoms/IconButton.svelte';
+  import ItemChip from '../molecules/ItemChip.svelte';
   import NoteMarkdown from '../molecules/NoteMarkdown.svelte';
+  import type { ItemChipView } from '../types.ts';
 
   interface Props {
     text: string;
-    /** Title of the agent the note came from; null when there is none or it is gone. */
-    sourceTitle: string | null;
-    onSourceClick: () => void;
+    /** The agent the note came from; null when there is none or its window is gone. */
+    source: ItemChipView | null;
+    onOpenSource: () => void;
     onTextChange: (text: string) => void;
     onTextCommit: () => void;
     onBack: () => void;
     onDelete: () => void;
   }
 
-  let { text, sourceTitle, onSourceClick, onTextChange, onTextCommit, onBack, onDelete }: Props =
+  let { text, source, onOpenSource, onTextChange, onTextCommit, onBack, onDelete }: Props =
     $props();
 
   // An empty note has nothing to read: it opens in the editor.
@@ -63,8 +65,8 @@
   <span class="title">{parts.title ?? 'Note'}</span>
   <IconButton icon={Trash} label="Delete note" size="sm" onclick={onDelete} />
 </header>
-{#if sourceTitle !== null}
-  <button type="button" class="source" onclick={onSourceClick}>from {sourceTitle}</button>
+{#if source !== null}
+  <div class="source"><ItemChip chip={source} onOpen={onOpenSource} /></div>
 {/if}
 {#if editing}
   <textarea
@@ -121,22 +123,14 @@
     white-space: nowrap;
   }
 
+  /* The chip in the note's own colours. */
   .source {
     flex: none;
-    align-self: flex-start;
-    max-width: 100%;
-    overflow: hidden;
+    display: flex;
+    min-width: 0;
     padding: var(--space-2) 20px 0;
-    border: 0;
-    background: transparent;
-    color: var(--note-ink);
-    font-size: var(--text-sm);
-    opacity: 0.6;
-    text-align: left;
-    text-decoration: underline;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    cursor: pointer;
+    --item-chip-bg: var(--note-grip);
+    --item-chip-ink: var(--note-ink);
   }
 
   .text,

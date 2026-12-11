@@ -1,29 +1,52 @@
 <script lang="ts">
   import type { Delivery } from '../../lib/core/transcript.ts';
-  import type { AttachmentChipView } from '../types.ts';
-  import AttachmentChip from './AttachmentChip.svelte';
+  import type { ItemChipView } from '../types.ts';
+  import ItemChip from './ItemChip.svelte';
 
   interface Props {
     text: string;
-    attachments: readonly AttachmentChipView[];
+    attachments: readonly ItemChipView[];
     /** Focuses an attached item's window; chips are inert without it. */
-    onOpenItem?: ((chip: AttachmentChipView) => void) | undefined;
+    onOpenItem?: ((chip: ItemChipView) => void) | undefined;
     /** Title of the agent that wrote the message; null when the user did. */
     fromAgent: string | null;
+    /** Title of the chat this message picked up from; null for an ordinary message. */
+    pickedUpFrom?: string | null;
+    /** Opens the chat it picked up from; the marker is plain text without it. */
+    onOpenPickedUp?: (() => void) | undefined;
     delivery: Delivery;
     onRetry?: (() => void) | undefined;
   }
 
-  let { text, attachments, onOpenItem, fromAgent, delivery, onRetry }: Props = $props();
+  let {
+    text,
+    attachments,
+    onOpenItem,
+    fromAgent,
+    pickedUpFrom = null,
+    onOpenPickedUp,
+    delivery,
+    onRetry,
+  }: Props = $props();
 </script>
 
 <div class="message" class:failed={delivery === 'failed'}>
   {#if fromAgent !== null}<span class="from">from {fromAgent}</span>{/if}
+  {#if pickedUpFrom !== null}
+    <span class="from">
+      Picked up from
+      {#if onOpenPickedUp}
+        <button type="button" class="link" onclick={onOpenPickedUp}>{pickedUpFrom}</button>
+      {:else}
+        {pickedUpFrom}
+      {/if}
+    </span>
+  {/if}
   {#if attachments.length > 0}
     <ul class="attachments" aria-label="Attached items">
       {#each attachments as chip (chip.itemId)}
         <li>
-          <AttachmentChip
+          <ItemChip
             {chip}
             onOpen={onOpenItem &&
               (() => {
@@ -108,7 +131,8 @@
     color: var(--color-danger);
   }
 
-  .retry {
+  .retry,
+  .link {
     padding: 0;
     border: 0;
     background: none;

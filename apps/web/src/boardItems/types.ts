@@ -5,6 +5,7 @@ import type {
   AgentChatActions,
   AgentChatData,
   FileSource,
+  ItemChipView,
   ToolDefinition,
   WindowControls,
 } from '../components/types.ts';
@@ -19,8 +20,8 @@ export interface BoardItemContext {
   readonly onOpenItem: (id: ItemId) => void;
   /** The item whose text should take focus when it mounts (a fresh note). */
   readonly autoFocusId: ItemId | null;
-  /** Title of the agent a note came from, or null when that agent has no window here. */
-  readonly sourceAgentTitle: (id: AgentId) => string | null;
+  /** The chip for the agent a note came from, or null when that agent has no window here. */
+  readonly sourceAgentChip: (id: AgentId) => ItemChipView | null;
   /** Pans to the agent's window and raises it. */
   readonly onFocusAgent: (id: AgentId) => void;
   readonly onNoteText: (id: ItemId, text: string) => void;

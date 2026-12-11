@@ -26,6 +26,7 @@
 
 <style>
   .chip {
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
@@ -43,6 +44,13 @@
     white-space: nowrap;
     cursor: pointer;
     transition: background-color var(--duration-fast) var(--ease-out);
+  }
+
+  /* The tap area grows to `--touch-min` where a surface sets it; the pill keeps its size. */
+  .chip::after {
+    content: '';
+    position: absolute;
+    inset: min(0px, (100% - var(--touch-min, 0px)) / 2);
   }
 
   .chip:hover,

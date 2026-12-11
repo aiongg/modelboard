@@ -1,15 +1,16 @@
 <script lang="ts">
   import Trash from '@lucide/svelte/icons/trash-2';
   import X from '@lucide/svelte/icons/x';
-  import type {
-    AgentId,
-    BoardItem,
-    ItemId,
-    ItemKind,
-    Point,
-    Rect,
-    Size,
-    WorkspaceId,
+  import {
+    centredRect,
+    type AgentId,
+    type BoardItem,
+    type ItemId,
+    type ItemKind,
+    type Point,
+    type Rect,
+    type Size,
+    type WorkspaceId,
   } from '@modelboard/shared';
   import { flushSync, untrack } from 'svelte';
   import { BOARD_ITEM_KINDS, BOARD_TOOLS, itemView } from '../boardItems/registry.ts';
@@ -20,6 +21,7 @@
   import ZoomControl from '../components/molecules/ZoomControl.svelte';
   import BoardCanvas from '../components/organisms/BoardCanvas.svelte';
   import BoardWindow from '../components/organisms/BoardWindow.svelte';
+  import QuickOpen from '../components/organisms/QuickOpen.svelte';
   import ToolRail from '../components/organisms/ToolRail.svelte';
   import BoardLayout from '../components/templates/BoardLayout.svelte';
   import type { WindowControls, WindowRemoval } from '../components/types.ts';
@@ -33,11 +35,11 @@
   } from '../lib/core/attachDrop.ts';
   import { hasCommandModifier, isEditableTarget } from '../lib/actions/keyboard.ts';
   import { MAX_ZOOM, MIN_ZOOM, screenToWorld, type Viewport } from '../lib/core/viewport.ts';
-  import { centredRect } from '../lib/core/windowGeometry.ts';
   import { routePath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
     getBoardStores,
+    getCommandsStore,
     getUploadsStore,
     getDevicePrefsStore,
     getFileGateway,
@@ -51,7 +53,9 @@
   import { agentChatActions, agentChatData } from './agentChat.ts';
   import { agentUploadActions } from './fileUploads.ts';
   import { boardItemActions } from './boardActions.ts';
+  import { chatFileLinks } from './fileLinks.ts';
   import { fileSource, workspaceFolderName } from './fileSource.ts';
+  import { agentChipView } from './itemChips.ts';
   import { itemPath, routedItem, type ItemRoute } from './itemRoutes.ts';
 
   interface Props {
@@ -66,6 +70,7 @@
   const uploads = getUploadsStore();
   const agents = getAgentsStore();
   const settings = getSettingsStore();
+  const commands = getCommandsStore();
   const github = getGithubStore();
   const ITEM_LABELS: Record<ItemKind, string> = {
     agent: 'Agent window',
@@ -199,18 +204,22 @@
     get compact() {
       return layout.compact;
     },
-    agentChat: (id) => agentChatData(agents, settings, board, id, workspaceId, uploads),
+    agentChat: (id) => agentChatData(agents, settings, board, commands, id, workspaceId, uploads),
     agentActions: (id) =>
       agentChatActions(
         agents,
+        board,
+        commands,
         id,
+        workspaceId,
         (itemId) => {
           focusWindow(board.items.get(itemId));
         },
         agentUploadActions(board, agents, uploads, workspaceId, id),
+        chatFileLinks(board, workspaces, workspaceId, id, () => camera.worldCentre, showFileWindow),
       ),
     onOpenItem: openItem,
-    sourceAgentTitle: (id) => (agentItem(id) ? (agents.get(id)?.title ?? null) : null),
+    sourceAgentChip: (id) => agentChipView(board, agents, id),
     onFocusAgent: (id) => {
       focusWindow(agentItem(id));
     },
@@ -263,6 +272,12 @@
     return { label: 'Close agent window', icon: X, warning, confirmLabel: 'Stop and close', run };
   }
 
+  /** A file window now shows what the user asked for: open it full screen, or focus it. */
+  function showFileWindow(id: ItemId) {
+    if (layout.compact) openItem(id);
+    else focusWindow(board.items.get(id));
+  }
+
   function openItem(id: ItemId) {
     const item = board.items.get(id);
     if (!item) return;
@@ -291,7 +306,8 @@
 
   const toolActions: Record<ItemKind, () => void> = {
     agent: () => {
-      createAgent(camera.worldCentre);
+      const size = BOARD_ITEM_KINDS.agent.defaultSize;
+      board.createAgent(board.freeRectNear(camera.worldCentre, size), settings.settings);
     },
     note: createNote,
     // No tool: agents open these.
@@ -304,27 +320,37 @@
 
   const UNDO_MS = 8000;
   const FIT_PADDING = 48;
-  /** Where the windows were before the last tidy; shown as an Undo chip for a few seconds. */
-  let undoPositions = $state<Map<ItemId, Point> | null>(null);
+  /** The last Tidy or Reflow and where the windows were before it; an Undo chip for a few seconds. */
+  let undo = $state<{ message: string; previous: Map<ItemId, Rect> } | null>(null);
   let undoTimer: ReturnType<typeof setTimeout> | undefined;
 
   function dismissUndo() {
     clearTimeout(undoTimer);
-    undoPositions = null;
+    undo = null;
   }
 
-  function tidy() {
-    const result = board.tidy();
-    if (!result) return;
-    camera.fitTo(result.bounds, FIT_PADDING);
+  function offerUndo(message: string, previous: Map<ItemId, Rect>) {
     clearTimeout(undoTimer);
-    undoPositions = result.previous;
+    undo = { message, previous };
     undoTimer = setTimeout(dismissUndo, UNDO_MS);
   }
 
-  function undoTidy() {
-    if (!undoPositions) return;
-    board.movePositions(undoPositions);
+  function tidy() {
+    const previous = board.tidy();
+    if (previous) offerUndo('Windows tidied', previous);
+  }
+
+  function reflow() {
+    const { width, height } = camera.size;
+    const result = board.reflow(width > 0 && height > 0 ? width / height : 1);
+    if (!result) return;
+    camera.fitTo(result.bounds, FIT_PADDING);
+    offerUndo('Windows arranged by agent', result.previous);
+  }
+
+  function undoArrange() {
+    if (!undo) return;
+    board.restoreRects(undo.previous);
     dismissUndo();
   }
 
@@ -337,7 +363,20 @@
     if (workspaceId) untrack(dismissUndo);
   });
 
+  let quickOpen = $state(false);
+
+  function pickFile(path: string) {
+    quickOpen = false;
+    const id = board.openFile(path, null, { beside: null, centre: camera.worldCentre });
+    if (id) showFileWindow(id);
+  }
+
   function onWindowKeydown(event: KeyboardEvent) {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'p') {
+      event.preventDefault();
+      quickOpen = true;
+      return;
+    }
     if (event.key === 'Escape' && movingId !== null) {
       dragCancelled = true;
       stepDrop();
@@ -445,6 +484,10 @@
         toolActions[id]();
       }}
       onTidy={tidy}
+      onReflow={reflow}
+      onSearch={() => {
+        quickOpen = true;
+      }}
     />
   {/snippet}
 
@@ -467,10 +510,10 @@
   {/snippet}
 
   {#snippet toast()}
-    {#if undoPositions}
+    {#if undo}
       <Panel role="status">
-        <span class="notice-text">Windows arranged</span>
-        <Button onclick={undoTidy}>Undo</Button>
+        <span class="notice-text">{undo.message}</span>
+        <Button onclick={undoArrange}>Undo</Button>
       </Panel>
     {/if}
   {/snippet}
@@ -493,6 +536,15 @@
     {/if}
   {/snippet}
 </BoardLayout>
+
+<QuickOpen
+  open={quickOpen}
+  load={() => files.all()}
+  onPick={pickFile}
+  onClose={() => {
+    quickOpen = false;
+  }}
+/>
 
 <style>
   .notice-text {

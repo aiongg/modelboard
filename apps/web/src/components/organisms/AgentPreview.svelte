@@ -69,6 +69,7 @@
       variant="preview"
       agentTitle={chat.agentTitle}
       sentChip={chat.sentChip}
+      writtenChip={chat.writtenChip}
     />
     <div class="meta">
       <span class="model">{modelName} · {chat.agent.effort}</span>

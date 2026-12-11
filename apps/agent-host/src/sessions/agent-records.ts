@@ -7,6 +7,7 @@ import type {
   AgentRuntimeFields,
   AgentStatus,
   EntryId,
+  Timestamp,
   WorkspaceId,
 } from '@modelboard/shared';
 import type { EntryContent } from '../runtime/agent-runtime.ts';
@@ -79,12 +80,12 @@ export class AgentRecords {
    */
   updateRuntime(
     id: AgentId,
-    change: (agent: Agent) => Partial<AgentRuntimeFields>,
+    change: (agent: Agent, now: Timestamp) => Partial<AgentRuntimeFields>,
   ): Promise<Agent> {
     return this.serial(id, async () => {
       const agent = await this.get(id);
       const now = this.#clock.now();
-      const next = { ...agent, ...change(agent), updatedAt: now };
+      const next = { ...agent, ...change(agent, now), updatedAt: now };
       if (IN_TURN.has(next.status) && !IN_TURN.has(agent.status)) next.turnStartedAt = now;
       await this.#repos.agents.updateRuntime(id, next, next.updatedAt);
       this.#events.publish(agent.workspaceId, { type: 'agent.upserted', agent: next });
