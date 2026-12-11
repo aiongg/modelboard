@@ -29,7 +29,8 @@ if [[ ! -f "$RELEASE/.complete" ]]; then
   (
     cd "$RELEASE"
     pnpm install --frozen-lockfile --prefer-offline
-    build-slot --pool pnpm build
+    # BUILD_WRAPPER: optional command that runs the build, e.g. under a memory limit.
+    ${BUILD_WRAPPER:-} pnpm build
     pnpm --filter @modelboard/agent-host build
   )
   touch "$RELEASE/.complete"

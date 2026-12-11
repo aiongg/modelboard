@@ -8,7 +8,8 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 8520,
     strictPort: true,
-    allowedHosts: ['.example.com', '.ts.net'],
+    // DEV_ALLOWED_HOSTS: comma-separated hosts a reverse proxy serves the dev server on.
+    allowedHosts: ['.ts.net', ...(process.env['DEV_ALLOWED_HOSTS']?.split(',') ?? [])],
     // API_TARGET points a second dev server at another api, e.g. a throwaway one for screenshots.
     proxy: { '/api': process.env['API_TARGET'] ?? 'http://127.0.0.1:8521' },
   },
