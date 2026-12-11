@@ -24,6 +24,7 @@ import {
   type ItemId,
   type FileItem,
   type FileSelection,
+  type NoteColor,
   type NoteItem,
   type Point,
   type Rect,
@@ -164,6 +165,16 @@ export class BoardStore {
   /** Creates a file window on the workspace folder in the free spot nearest `centre`; returns its id. */
   createFile(centre: Point): ItemId | null {
     return this.#createItem(centre, { kind: 'file', data: { ...FILE_DEFAULT_DATA } });
+  }
+
+  /** Creates a file window showing `path` at `rect`, or the nearest free spot, and returns its id. */
+  createFileAt(rect: Rect, path: string): ItemId | null {
+    const centre = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    return this.#createItem(
+      centre,
+      { kind: 'file', data: { path } },
+      this.freeRectNear(centre, rect),
+    );
   }
 
   /**
@@ -534,6 +545,13 @@ export class BoardStore {
       { kind: 'updateItem', itemId: id, patch: { data: { text } } },
       { debounceMs: TEXT_DEBOUNCE_MS },
     );
+  }
+
+  setNoteColor(id: ItemId, color: NoteColor): void {
+    const item = this.items.get(id);
+    if (item?.kind !== 'note' || item.data.color === color) return;
+    this.items.set(id, { ...item, data: { ...item.data, color }, updatedAt: nowTimestamp() });
+    this.#deps.queue.enqueue({ kind: 'updateItem', itemId: id, patch: { data: { color } } });
   }
 
   /** Replaces the numbers a GitHub window tracks. */

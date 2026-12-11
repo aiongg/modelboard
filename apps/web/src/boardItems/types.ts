@@ -1,4 +1,12 @@
-import type { AgentId, BoardItem, FileSelection, ItemId, ItemKind, Size } from '@modelboard/shared';
+import type {
+  AgentId,
+  BoardItem,
+  FileSelection,
+  ItemId,
+  ItemKind,
+  NoteColor,
+  Size,
+} from '@modelboard/shared';
 import type { Component } from 'svelte';
 import type { GithubView } from '../lib/state/githubStore.svelte.ts';
 import type {
@@ -26,6 +34,7 @@ export interface BoardItemContext {
   readonly onFocusAgent: (id: AgentId) => void;
   readonly onNoteText: (id: ItemId, text: string) => void;
   readonly onNoteCommit: (id: ItemId) => void;
+  readonly onNoteColor: (id: ItemId, color: NoteColor) => void;
   /** The workspace's files, for file windows. */
   readonly files: FileSource;
   /** The workspace folder's name. */
