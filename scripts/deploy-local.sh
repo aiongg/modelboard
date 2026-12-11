@@ -14,7 +14,9 @@
 # Restarts the API and the agent host. Running agents keep going: each one runs on the
 # release it started with, in its own unit (modelboard-agent-<agentId>) on Linux and its own
 # process group on macOS, and the new host adopts it. Release folders that a running agent
-# uses are never pruned. A failed build leaves the running release as it was.
+# uses are never pruned. A failed build leaves the running release as it was, and a release
+# whose API does not answer its health check within MODELBOARD_HEALTH_TIMEOUT seconds (120)
+# hands back to the one it replaced; both exit with an error.
 #
 # Services: an install made by scripts/install.sh has install.env in MODELBOARD_HOME, and this
 # script writes the service definitions from it. Without it, on macOS it installs the launchd
@@ -153,13 +155,18 @@ if [[ ! -f "$RELEASE/.complete" ]]; then
   touch "$RELEASE/.complete"
 fi
 
-ln -sfn "$RELEASE" "$ROOT/current.tmp"
-if [[ "$OS" == Darwin ]]; then
-  mv -fh "$ROOT/current.tmp" "$ROOT/current"
-else
-  mv -T "$ROOT/current.tmp" "$ROOT/current"
-fi
-echo "current → $SHA"
+# point_current <release folder>
+point_current() {
+  ln -sfn "$1" "$ROOT/current.tmp"
+  if [[ "$OS" == Darwin ]]; then
+    mv -fh "$ROOT/current.tmp" "$ROOT/current"
+  else
+    mv -T "$ROOT/current.tmp" "$ROOT/current"
+  fi
+  echo "current → $(basename "$1")"
+}
+PREVIOUS="$(readlink "$ROOT/current" 2>/dev/null || true)"
+point_current "$RELEASE"
 
 # The services' settings for an install made by scripts/install.sh, as NAME=value lines.
 service_env() {
@@ -295,26 +302,54 @@ write_plists() {
     "$(host_env | plist_env)" >"$agents/$NAME.agent-host.plist"
 }
 
+# The API's port: install.env's, or the one in the service definition.
+api_port() {
+  if [[ -n "$INSTALLED" ]]; then
+    printf '%s\n' "$PORT"
+  elif [[ "$OS" == Darwin ]]; then
+    grep -oE '(^|[^A-Z_])PORT=[0-9]+' "$HOME/Library/LaunchAgents/$NAME.api.plist" |
+      grep -oE '[0-9]+$' | head -n 1
+  else
+    systemctl --user show -p Environment --value "$NAME.service" | tr ' ' '\n' |
+      sed -n 's/^PORT=\([0-9][0-9]*\)$/\1/p' | head -n 1
+  fi
+}
+
+# Waits for the API to answer its health check; fails after MODELBOARD_HEALTH_TIMEOUT seconds.
+api_healthy() {
+  local deadline=$((SECONDS + ${MODELBOARD_HEALTH_TIMEOUT:-120}))
+  while ((SECONDS < deadline)); do
+    curl -fsS --max-time 2 -o /dev/null "http://127.0.0.1:$API_PORT/api/health" 2>/dev/null &&
+      return 0
+    sleep 1
+  done
+  return 1
+}
+
 if [[ "$OS" == Darwin ]]; then
   mkdir -p "$ROOT/data" "$ROOT/logs" "$HOME/Library/LaunchAgents"
-  if [[ -n "$INSTALLED" ]]; then
-    write_plists
-  else
-    for label in modelboard.api modelboard.agent-host; do
-      cp "$RELEASE/deploy/$label.plist" "$HOME/Library/LaunchAgents/$label.plist"
+  # restart_services <release folder whose service definitions to use>
+  restart_services() {
+    if [[ -n "$INSTALLED" ]]; then
+      write_plists
+    else
+      for label in modelboard.api modelboard.agent-host; do
+        cp "$1/deploy/$label.plist" "$HOME/Library/LaunchAgents/$label.plist"
+      done
+    fi
+    local domain label plist
+    domain="gui/$(id -u)"
+    for label in "$NAME.api" "$NAME.agent-host"; do
+      plist="$HOME/Library/LaunchAgents/$label.plist"
+      launchctl bootout "$domain/$label" 2>/dev/null || true
+      # bootout returns before the job is gone, and bootstrap fails until it is.
+      for _ in {1..200}; do
+        launchctl print "$domain/$label" >/dev/null 2>&1 || break
+        sleep 0.2
+      done
+      launchctl bootstrap "$domain" "$plist"
     done
-  fi
-  domain="gui/$(id -u)"
-  for label in "$NAME.api" "$NAME.agent-host"; do
-    plist="$HOME/Library/LaunchAgents/$label.plist"
-    launchctl bootout "$domain/$label" 2>/dev/null || true
-    # bootout returns before the job is gone, and bootstrap fails until it is.
-    for _ in {1..200}; do
-      launchctl print "$domain/$label" >/dev/null 2>&1 || break
-      sleep 0.2
-    done
-    launchctl bootstrap "$domain" "$plist"
-  done
+  }
 
   # Release folders that running agent workers run from (the entry on their command line).
   releases_in_use() {
@@ -322,12 +357,14 @@ if [[ "$OS" == Darwin ]]; then
       sed -n 's|^[^ ]* \(.*\)/apps/agent-host/dist/worker\.js --agent .*|\1|p'
   }
 else
-  if [[ -n "$INSTALLED" ]]; then
-    write_units
-  else
-    systemctl --user daemon-reload
-  fi
-  systemctl --user restart "$NAME.service" "$NAME-agent-host.service"
+  restart_services() {
+    if [[ -n "$INSTALLED" ]]; then
+      write_units
+    else
+      systemctl --user daemon-reload
+    fi
+    systemctl --user restart "$NAME.service" "$NAME-agent-host.service"
+  }
 
   # Release folders that running agent workers run from (their units' working directory).
   releases_in_use() {
@@ -338,7 +375,30 @@ else
     done
   }
 fi
+restart_services "$RELEASE"
 echo "restarted the API and the agent host"
+
+# A release that does not come up gives way to the one it replaced: it may fail at startup,
+# e.g. on a database a later release migrated, and its services would restart without end.
+API_PORT="$(api_port || true)"
+if [[ -z "$API_PORT" ]] || ! command -v curl >/dev/null; then
+  echo "skipped the health check: no API port in the service definition, or no curl"
+elif api_healthy; then
+  echo "the API answers on port $API_PORT"
+else
+  echo "the API did not answer on port $API_PORT" >&2
+  if [[ -n "$PREVIOUS" && -f "$PREVIOUS/.complete" && ! "$PREVIOUS" -ef "$RELEASE" ]]; then
+    point_current "$PREVIOUS"
+    restart_services "$PREVIOUS"
+    if api_healthy; then
+      echo "rolled back to $(basename "$PREVIOUS")" >&2
+    else
+      echo "rolled back to $(basename "$PREVIOUS"), whose API does not answer either" >&2
+    fi
+  fi
+  exit 1
+fi
+
 IN_USE="$(releases_in_use)"
 
 # Keep the five newest releases, the current one, and every one a running agent uses.
