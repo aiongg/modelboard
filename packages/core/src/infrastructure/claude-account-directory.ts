@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { AccountName } from '@modelboard/shared';
+import { AccountName, NewAccountName } from '@modelboard/shared';
 import type { Account } from '@modelboard/shared';
-import { NotFoundError } from '../domain/errors.ts';
-import type { AccountDirectory } from '../domain/ports.ts';
+import { InvalidInputError, NotFoundError, UnavailableError } from '../domain/errors.ts';
+import type { AccountAdmin, AccountDirectory } from '../domain/ports.ts';
 
 const run = promisify(execFile);
 
@@ -55,7 +55,7 @@ export const parseAccountTable = (output: string): Map<string, AccountRow> => {
  * Accounts from the `claude-account` command (run without a shell). Results are cached; a
  * failing command yields no accounts rather than an error.
  */
-export class ClaudeAccountDirectory implements AccountDirectory {
+export class ClaudeAccountDirectory implements AccountDirectory, AccountAdmin {
   readonly #command: string;
   readonly #ttlMs: number;
   readonly #timeoutMs: number;
@@ -74,9 +74,9 @@ export class ClaudeAccountDirectory implements AccountDirectory {
     return cached !== undefined && this.#now() - cached.at < this.#ttlMs;
   }
 
-  async #run(args: string[]): Promise<string> {
+  async #run(args: string[], timeoutMs = this.#timeoutMs): Promise<string> {
     const { stdout } = await run(this.#command, args, {
-      timeout: this.#timeoutMs,
+      timeout: timeoutMs,
       encoding: 'utf8',
     });
     return stdout;
@@ -106,6 +106,28 @@ export class ClaudeAccountDirectory implements AccountDirectory {
       signedIn: rows.get(name)?.signedIn ?? null,
       active: rows.get(name)?.active ?? false,
     }));
+  }
+
+  /** `claude-account add` creates the account's folder; it does nothing more when it exists. */
+  async add(name: string): Promise<void> {
+    if (!NewAccountName.safeParse(name).success) {
+      throw new InvalidInputError('Account names are lowercase letters, digits, - and _');
+    }
+    try {
+      await this.#run(['add', name], 30_000);
+    } catch (error) {
+      const code = (error as { code?: unknown }).code;
+      throw new UnavailableError(
+        `claude-account add failed (${typeof code === 'number' || typeof code === 'string' ? `exit ${String(code)}` : 'no exit code'})`,
+      );
+    } finally {
+      this.refresh();
+    }
+  }
+
+  refresh(): void {
+    this.#accounts = undefined;
+    this.#dirs.clear();
   }
 
   configDir(name: string): Promise<string> {

@@ -7,8 +7,11 @@ import { join, resolve } from 'node:path';
 import type { Repositories } from '@modelboard/core';
 import {
   ClaudeAccountUuids,
+  ClaudeAuth,
+  ClaudeLogins,
   CommandChatSearch,
   GitProjectFolder,
+  makeAccountUseCases,
   makeHistoryUseCases,
   SqliteTranscriptIndex,
   NO_GITHUB,
@@ -127,9 +130,20 @@ export const buildTestApp = async (
   });
   const hubLink = new HubLink({ path: hubLinkFile, release, linked, logger, ...link });
   const peer = new LocalPeer(useCases.agents, host, logger);
+  const accounts = makeAccountUseCases({
+    accounts: {
+      list: () => Promise.resolve([]),
+      configDir: () => Promise.resolve(home),
+      add: () => Promise.resolve(),
+      refresh: () => undefined,
+    },
+    auth: new ClaudeAuth(join(home, 'no-claude')),
+    logins: new ClaudeLogins(join(home, 'no-claude')),
+  });
   const app = createApp({
     useCases,
     history,
+    accounts,
     hub,
     chatActivity: new ChatActivityFeed(hub, loadChatActivitySnapshot(useCases), logger, 10),
     host,

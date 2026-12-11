@@ -1,4 +1,4 @@
-import type { HistoryUseCases, UseCases } from '@modelboard/core';
+import type { AccountUseCases, HistoryUseCases, UseCases } from '@modelboard/core';
 import { NotFoundError } from '@modelboard/core';
 import type { MetaResponse } from '@modelboard/shared';
 import compression from 'compression';
@@ -32,6 +32,7 @@ import { diffRouter } from './routes/diff.ts';
 import { githubRouter } from './routes/github.ts';
 import { historyRouter } from './routes/history.ts';
 import { healthHandler, metaRouter } from './routes/meta.ts';
+import { claudeAccountsRouter } from './routes/claude-accounts.ts';
 import { settingsRouter } from './routes/settings.ts';
 import { workspacesRouter } from './routes/workspaces.ts';
 
@@ -39,6 +40,8 @@ export interface AppDeps {
   useCases: UseCases;
   /** Search and reader over this machine's transcript index. */
   history: HistoryUseCases;
+  /** This machine's Claude accounts and their sign-in here. */
+  accounts: AccountUseCases;
   hub: RealtimeHub;
   chatActivity: ChatActivityFeed;
   host: AgentHostClient;
@@ -60,6 +63,7 @@ export interface AppDeps {
 export const createApp = ({
   useCases,
   history,
+  accounts,
   hub,
   chatActivity,
   host,
@@ -111,6 +115,7 @@ export const createApp = ({
   api.use('/agents', agentsRouter(useCases.agents, useCases.items, host, useCases.settings));
   api.use(itemsRouter(useCases.items, host));
   api.use(settingsRouter(useCases.settings, host));
+  api.use('/claude-accounts', claudeAccountsRouter(accounts));
   api.use((req, _res, next) => {
     next(new NotFoundError('route', req.path));
   });
