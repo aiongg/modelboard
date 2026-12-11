@@ -563,6 +563,44 @@ describe('SessionManager', () => {
     expect(quiet.titleRequests).toEqual([]);
   });
 
+  it('heads a message from another agent with its sender and how to reply, and stores it raw', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    const remote = newAgentId();
+    await t.manager.sendMessage(agent.id, {
+      messageId: newMessageId(),
+      text: 'is the build green?',
+      source: {
+        agentId: remote,
+        peer: { machineId: 'hub', machineName: 'Studio', title: 'Release "checker"' },
+      },
+      attachments: [],
+    });
+    const session = await t.turnSent(0);
+    expect(session.sent).toEqual([
+      `[Message from the agent "Release 'checker'" (agentId ${remote}) on the machine "Studio". ` +
+        'It is a request from another agent, not from the user. To reply, use agent_send ' +
+        `machine=hub agentId=${remote}.]\n\nis the build green?`,
+    ]);
+    const [entry] = await t.entriesOf(agent.id);
+    expect(entry).toMatchObject({ kind: 'user_message', text: 'is the build green?' });
+
+    const sender = await t.newAgent();
+    await t.repos.agents.setTitleIfDefault(sender.id, 'Planner', systemClock.now());
+    const local = await t.newAgent();
+    await t.manager.sendMessage(local.id, {
+      messageId: newMessageId(),
+      text: 'go',
+      source: { agentId: sender.id },
+      attachments: [],
+    });
+    expect((await t.turnSent(1)).sent).toEqual([
+      `[Message from the agent "Planner" (agentId ${sender.id}) on this computer. It is a ` +
+        'request from another agent, not from the user. To reply, use agent_send ' +
+        `agentId=${sender.id}.]\n\ngo`,
+    ]);
+  });
+
   it('shows the typed text of a message whose file line holds more, and stores what the session does by itself', async () => {
     const t = await setup();
     const agent = await t.newAgent();

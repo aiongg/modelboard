@@ -28,6 +28,7 @@ import type { ToolOutcome } from '../runtime/agent-runtime.ts';
 import type { AgentRecords } from '../sessions/agent-records.ts';
 import { recoverAgents } from '../sessions/recovery.ts';
 import { hostTools } from '../tools/index.ts';
+import type { PeerApi } from '../tools/peer.ts';
 import type { WorkerLauncher } from './launcher.ts';
 import type { SlotScheduler } from './slot-scheduler.ts';
 import { openWorkerStream, WorkerGoneError, workerRequest } from './worker-client.ts';
@@ -65,6 +66,8 @@ export interface SupervisorDeps {
   bus: HostEventBus;
   spawnAgents: SpawnAgents;
   board: BoardOperations;
+  /** This computer's peer api, for the agent tools that reach other agents. */
+  peer: PeerApi;
   scheduler: SlotScheduler;
   logger: Logger;
   /** Runs before a new worker is started for the agent; a failure is logged and ignored. */
@@ -444,9 +447,9 @@ export class WorkerSupervisor implements LinkCommands {
   }
 
   async #runTool(link: WorkerLink, callId: string, name: string, args: unknown): Promise<void> {
-    const { logger, spawnAgents, board } = this.#d;
+    const { logger, spawnAgents, board, peer } = this.#d;
     const tool = hostTools(
-      { spawnAgents, board, sendMessage: (id, input) => this.sendMessage(id, input) },
+      { spawnAgents, board, peer, sendMessage: (id, input) => this.sendMessage(id, input) },
       link.agentId,
     ).find((t) => t.name === name);
     const outcome: ToolOutcome = tool
