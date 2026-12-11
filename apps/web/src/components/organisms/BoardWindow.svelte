@@ -18,7 +18,8 @@
   import Dialog from '../atoms/Dialog.svelte';
   import Icon from '../atoms/Icon.svelte';
   import ResizeHandle from '../atoms/ResizeHandle.svelte';
-  import type { WindowControls, WindowRemoval } from '../types.ts';
+  import OverviewCard from '../molecules/OverviewCard.svelte';
+  import type { OverviewCardView, WindowControls, WindowRemoval } from '../types.ts';
 
   interface Props {
     rect: Rect;
@@ -36,8 +37,13 @@
     active: boolean;
     /** A press anywhere on the window: raise it. */
     onFront: () => void;
-    /** Large screens: a double-click on the header asks to zoom to the window. */
+    /** Large screens: a double-click on the header, or a click on the card, zooms to the window. */
     onZoomTo: () => void;
+    /**
+     * Large screens zoomed out too far to read: a card covering the window, at one size on
+     * screen. The content stays mounted underneath, inert.
+     */
+    card: OverviewCardView | null;
     /** A press or focus anywhere on the window: make it the active one. */
     onActivate: () => void;
     /**
@@ -81,6 +87,7 @@
     neighbours,
     onFront,
     onZoomTo,
+    card,
     onActivate,
     onCommit,
     onMovePointer,
@@ -181,6 +188,29 @@
     };
   };
 
+  /** Whether the last press on the card moved the window, so its click must not zoom. */
+  let cardPressMoved = false;
+  const cardDrag = drag({
+    getZoom: () => zoom,
+    onStart: (pointer) => {
+      cardPressMoved = false;
+      beginMove(pointer);
+    },
+    onMove: moveBy,
+    onEnd: (moved, held, cancelled) => {
+      cardPressMoved = moved;
+      endMove(moved, held, cancelled);
+    },
+  });
+
+  function onCardClick(event: MouseEvent) {
+    // Keyboard activation has no pointer press (detail 0).
+    if (event.detail === 0 || !cardPressMoved) onZoomTo();
+    cardPressMoved = false;
+  }
+
+  const covered = $derived(card !== null && !touch);
+
   /** Small screens: the whole window is the drag handle, once selected. */
   const wholeWindow = drag({
     getZoom: () => zoom,
@@ -278,7 +308,21 @@
   {@attach frame}
   {@attach touch ? wholeWindow : undefined}
 >
-  {@render children({ dragHandle, nudge, dragging: interaction === 'moving', active })}
+  <div class="content" inert={covered}>
+    {@render children({ dragHandle, nudge, dragging: interaction === 'moving', active })}
+  </div>
+  {#if card && covered}
+    <button
+      type="button"
+      class="card"
+      class:dragging={interaction === 'moving'}
+      aria-label={card.name}
+      onclick={onCardClick}
+      {@attach cardDrag}
+    >
+      <OverviewCard view={card} />
+    </button>
+  {/if}
   {#if dropHint}
     <div class="drop" role="status" data-drop-overlay>{dropHint}</div>
   {/if}
@@ -381,6 +425,40 @@
 
   .window.selected > :global(:not(.control)) {
     pointer-events: none;
+  }
+
+  .content {
+    display: contents;
+  }
+
+  /* Laid out in screen pixels, then scaled back by the zoom: it covers the window exactly. */
+  .card {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 1;
+    width: calc(100% * var(--zoom, 1));
+    height: calc(100% * var(--zoom, 1));
+    padding: 0;
+    border: 0;
+    border-radius: calc(var(--radius-window) * var(--zoom, 1));
+    background: none;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    scale: calc(1 / var(--zoom, 1));
+    transform-origin: 0 0;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .card.dragging {
+    cursor: grabbing;
+  }
+
+  .card:focus-visible {
+    outline: 3px solid var(--color-focus);
+    outline-offset: 2px;
   }
 
   /* Sizes are in screen pixels. Separate from the window's own border styling. */
