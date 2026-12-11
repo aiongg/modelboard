@@ -22,7 +22,6 @@
   import ZoomControl from '../components/molecules/ZoomControl.svelte';
   import BoardCanvas from '../components/organisms/BoardCanvas.svelte';
   import BoardWindow from '../components/organisms/BoardWindow.svelte';
-  import QuickOpen from '../components/organisms/QuickOpen.svelte';
   import ToolRail from '../components/organisms/ToolRail.svelte';
   import BoardLayout from '../components/templates/BoardLayout.svelte';
   import type { WindowControls, WindowRemoval } from '../components/types.ts';
@@ -35,7 +34,9 @@
     type DropCandidate,
     type DwellState,
   } from '../lib/core/attachDrop.ts';
-  import { hasCommandModifier, isEditableTarget, isOverlayOpen } from '../lib/actions/keyboard.ts';
+  import { focusActiveField, releaseFocusOutsideActive } from '../lib/actions/keyboard.ts';
+  import { shortcutLabel, type Bindings, type ShortcutId } from '../lib/core/shortcuts.ts';
+  import { stepWindow } from '../lib/core/windowOrder.ts';
   import { MAX_ZOOM, MIN_ZOOM, screenToWorld, type Viewport } from '../lib/core/viewport.ts';
   import { routePath } from '../lib/routing/routes.ts';
   import {
@@ -47,26 +48,36 @@
     getFileGateway,
     getLayoutStore,
     getRouter,
+    getDiffGateway,
     getGithubStore,
     getSettingsStore,
     getViewportStore,
     getWorkspacesStore,
   } from '../lib/state/context.ts';
   import { agentChatActions, agentChatData } from './agentChat.ts';
+  import type { BoardCommands } from './boardCommands.ts';
   import { agentUploadActions } from './fileUploads.ts';
   import { boardItemActions } from './boardActions.ts';
   import { chatFileLinks } from './fileLinks.ts';
+  import { diffSource } from './diffSource.ts';
   import { fileSource, workspaceFolderName } from './fileSource.ts';
   import { agentChipView } from './itemChips.ts';
   import { itemPath, routedItem, type ItemRoute } from './itemRoutes.ts';
+  import { undoMessage } from './undoMessages.ts';
 
   interface Props {
     workspaceId: WorkspaceId;
     /** Deep link to an item on a large screen: pan to its window and raise it. */
     focusRoute: ItemRoute | null;
+    bindings: Bindings;
+    mac: boolean;
+    /** Called with the board's commands once mounted, and with null when it goes. */
+    onCommands: (commands: BoardCommands | null) => void;
+    /** The tool rail's Go to file button. */
+    onSearchFiles: () => void;
   }
 
-  let { workspaceId, focusRoute }: Props = $props();
+  let { workspaceId, focusRoute, bindings, mac, onCommands, onSearchFiles }: Props = $props();
 
   const boards = getBoardStores();
   const uploads = getUploadsStore();
@@ -79,6 +90,7 @@
     note: 'Note',
     github: 'GitHub window',
     file: 'File window',
+    diff: 'Diff window',
   };
   const camera = getViewportStore();
   const layout = getLayoutStore();
@@ -87,6 +99,8 @@
   const fileGateway = getFileGateway();
   const workspaces = getWorkspacesStore();
   const files = $derived(fileSource(fileGateway, workspaceId));
+  const diffGateway = getDiffGateway();
+  const diff = $derived(diffSource(diffGateway, workspaceId));
 
   const board = $derived(boards.get(workspaceId));
   /** `attachItem` is what dropping a window onto an agent's window does. */
@@ -218,7 +232,7 @@
           focusWindow(board.items.get(itemId));
         },
         agentUploadActions(board, agents, uploads, workspaceId, id),
-        chatFileLinks(board, workspaces, workspaceId, id, () => camera.worldCentre, showFileWindow),
+        chatFileLinks(board, workspaces, workspaceId, id, () => camera.worldCentre, showItem),
       ),
     onOpenItem: openItem,
     sourceAgentChip: (id) => agentChipView(board, agents, id),
@@ -243,11 +257,32 @@
     get workspaceName() {
       return workspaceFolderName(workspaces, workspaceId);
     },
-    onFileNavigate: (id, path) => {
-      board.navigateFile(id, path);
+    onFileNavigate: (id, path, line) => {
+      board.navigateFile(id, path, line);
+    },
+    onFileSidebar: (id, sidebar) => {
+      board.setFileSidebar(id, sidebar);
+    },
+    onFileOpenInNewWindow: (id, path, line) => {
+      const created = board.openFileWindow(path, line, { beside: id, centre: camera.worldCentre });
+      if (created) showItem(created);
     },
     onFileSelect: (id, selection) => {
       board.setFileSelection(id, selection);
+    },
+    get diff() {
+      return diff;
+    },
+    onDiffChange: (id, change) => {
+      board.setDiffData(id, change);
+    },
+    onDiffOpenFile: (id, path) => {
+      const anchor = board.items.get(id);
+      const opened = board.openFile(path, null, {
+        beside: id,
+        centre: anchor ? { x: anchor.x, y: anchor.y } : camera.worldCentre,
+      });
+      if (opened !== null) showItem(opened);
     },
     onDelete: (id) => {
       board.deleteItem(id);
@@ -289,6 +324,9 @@
     if (item.kind === 'github') {
       return { label: 'Close GitHub window', icon: X, warning: null, confirmLabel: 'Close', run };
     }
+    if (item.kind === 'diff') {
+      return { label: 'Close diff window', icon: X, warning: null, confirmLabel: 'Close', run };
+    }
     if (item.kind === 'file') {
       return { label: 'Close file window', icon: X, warning: null, confirmLabel: 'Close', run };
     }
@@ -297,10 +335,16 @@
     return { label: 'Close agent window', icon: X, warning, confirmLabel: 'Stop and close', run };
   }
 
-  /** A file window now shows what the user asked for: open it full screen, or focus it. */
-  function showFileWindow(id: ItemId) {
-    if (layout.compact) openItem(id);
-    else focusWindow(board.items.get(id));
+  /** Shows a window: full screen on small screens, else pans to it and makes it active. */
+  function showItem(id: ItemId) {
+    if (layout.compact) {
+      openItem(id);
+      return;
+    }
+    focusWindow(board.items.get(id));
+    // Keys typed next must not land in the window the user came from.
+    flushSync();
+    releaseFocusOutsideActive();
   }
 
   function openItem(id: ItemId) {
@@ -326,12 +370,12 @@
 
   /** Opens an agent window centred on `centre` (world coordinates), snapped to the grid. */
   function createAgent(centre: Point) {
-    board.createAgent(centredRect(centre, BOARD_ITEM_KINDS.agent.defaultSize), settings.settings);
+    board.createAgent(centredRect(centre, board.newWindowSize('agent')), settings.settings);
   }
 
   const toolActions: Record<ItemKind, () => void> = {
     agent: () => {
-      const size = BOARD_ITEM_KINDS.agent.defaultSize;
+      const size = board.newWindowSize('agent');
       board.createAgent(board.freeRectNear(camera.worldCentre, size), settings.settings);
     },
     note: createNote,
@@ -341,41 +385,52 @@
       const id = board.createFile(camera.worldCentre);
       if (id && layout.compact) openItem(id);
     },
+    diff: () => {
+      const id = board.createDiff(camera.worldCentre);
+      if (id && layout.compact) openItem(id);
+    },
   };
 
   const UNDO_MS = 8000;
   const FIT_PADDING = 48;
-  /** The last Tidy or Reflow and where the windows were before it; an Undo chip for a few seconds. */
-  let undo = $state<{ message: string; previous: Map<ItemId, Rect> } | null>(null);
+  /** An Undo chip for a few seconds after a step is recorded, while that step is the last one. */
+  let offered = $state<{ id: number; message: string } | null>(null);
+  const undoChip = $derived(board.undoTop?.id === offered?.id ? offered : null);
   let undoTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The newest undo step this page has seen; null until it has looked. */
+  let seenUndo: number | null = null;
 
   function dismissUndo() {
     clearTimeout(undoTimer);
-    undo = null;
+    offered = null;
   }
 
-  function offerUndo(message: string, previous: Map<ItemId, Rect>) {
-    clearTimeout(undoTimer);
-    undo = { message, previous };
-    undoTimer = setTimeout(dismissUndo, UNDO_MS);
-  }
+  $effect(() => {
+    const top = board.undoTop;
+    untrack(() => {
+      const seen = seenUndo;
+      seenUndo = Math.max(seen ?? 0, top?.id ?? 0);
+      if (top === null || seen === null || top.id <= seen) return;
+      const message = undoMessage(top, layout.compact);
+      if (message === null) return;
+      clearTimeout(undoTimer);
+      offered = { id: top.id, message };
+      undoTimer = setTimeout(dismissUndo, UNDO_MS);
+    });
+  });
 
   function tidy() {
-    const previous = board.tidy();
-    if (previous) offerUndo('Windows tidied', previous);
+    board.tidy();
   }
 
   function reflow() {
     const { width, height } = camera.size;
-    const result = board.reflow(width > 0 && height > 0 ? width / height : 1);
-    if (!result) return;
-    camera.fitTo(result.bounds, FIT_PADDING);
-    offerUndo('Windows arranged by agent', result.previous);
+    const bounds = board.reflow(width > 0 && height > 0 ? width / height : 1);
+    if (bounds) camera.fitTo(bounds, FIT_PADDING);
   }
 
-  function undoArrange() {
-    if (!undo) return;
-    board.restoreRects(undo.previous);
+  function undoLast() {
+    if (undoChip) board.undo();
     dismissUndo();
   }
 
@@ -388,55 +443,67 @@
     if (workspaceId) untrack(dismissUndo);
   });
 
-  let quickOpen = $state(false);
-
-  function pickFile(path: string) {
-    quickOpen = false;
+  function openFile(path: string) {
     const id = board.openFile(path, null, { beside: null, centre: camera.worldCentre });
-    if (id) showFileWindow(id);
+    if (id) showItem(id);
   }
 
-  /**
-   * Escape cancels a window drag, or else returns from a zoom to a window. This listens last, so
-   * whatever else took the key has marked it.
-   */
-  function onEscapeKey(event: KeyboardEvent) {
-    if (movingId !== null) {
-      event.preventDefault();
-      dragCancelled = true;
-      stepDrop();
-      return;
+  function newChat(text: string) {
+    const size = board.newWindowSize('agent');
+    const id = board.createAgent(board.freeRectNear(camera.worldCentre, size), settings.settings);
+    const item = id === null ? undefined : board.items.get(id);
+    if (item?.kind !== 'agent') return;
+    agents.setDraft(item.data.agentId, text);
+    if (layout.compact) {
+      openItem(item.id);
+    } else {
+      focusWindow(item);
+      flushSync();
     }
-    if (layout.compact || event.defaultPrevented || event.repeat || event.isComposing) return;
-    // A text input or an open dialog uses Escape itself, without marking it.
-    if (event.target instanceof HTMLInputElement || document.querySelector('dialog[open]')) return;
-    if (camera.returnFromZoom()) event.preventDefault();
+    // Inside the pick's input event, so mobile browsers open the keyboard.
+    focusActiveField();
   }
 
-  function onWindowKeydown(event: KeyboardEvent) {
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'p') {
-      event.preventDefault();
-      quickOpen = true;
-      return;
-    }
-    if (event.key === 'Escape') {
-      onEscapeKey(event);
-      return;
-    }
-    if (event.repeat || isEditableTarget(event.target) || hasCommandModifier(event)) return;
-    // By key position: Shift+2 types a different character on each layout.
-    if (event.shiftKey && event.code === 'Digit2') {
+  const boardCommands: BoardCommands = {
+    newAgent: toolActions.agent,
+    newNote: toolActions.note,
+    newFile: toolActions.file,
+    newDiff: toolActions.diff,
+    tidy,
+    reflow,
+    openFile,
+    showItem,
+    newChat,
+    stepWindow: (step) => {
+      focusWindow(stepWindow(board.items.values(), activeId, step) ?? undefined);
+    },
+    zoomToWindow: () => {
       const item = activeId === null ? undefined : board.items.get(activeId);
-      if (layout.compact || !item || isOverlayOpen()) return;
-      event.preventDefault();
+      if (layout.compact || !item) return false;
       camera.zoomToRect(item);
-      return;
-    }
-    const key = event.key.toLowerCase();
-    const tool = BOARD_TOOLS.find((t) => t.shortcut.toLowerCase() === key);
-    if (!tool) return;
+      return true;
+    },
+    returnFromZoom: () => !layout.compact && camera.returnFromZoom(),
+    undo: () => {
+      if (!board.canUndo) return false;
+      board.undo();
+      return true;
+    },
+  };
+
+  $effect(() => {
+    onCommands(boardCommands);
+    return () => {
+      onCommands(null);
+    };
+  });
+
+  /** Escape while a window is dragged cancels the drag, before anything else sees the key. */
+  function onWindowKeydown(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || movingId === null) return;
     event.preventDefault();
-    toolActions[tool.id]();
+    dragCancelled = true;
+    stepDrop();
   }
 
   let pageVisible = $state(document.visibilityState === 'visible');
@@ -458,7 +525,7 @@
   });
 </script>
 
-<svelte:window onkeydown={onWindowKeydown} />
+<svelte:window onkeydowncapture={onWindowKeydown} />
 <svelte:document onvisibilitychange={onVisibilityChange} />
 
 <BoardLayout>
@@ -540,14 +607,13 @@
   {#snippet rail()}
     <ToolRail
       tools={BOARD_TOOLS}
+      keys={(id: ShortcutId) => shortcutLabel(bindings, id, mac)}
       onSelect={(id: ItemKind) => {
         toolActions[id]();
       }}
       onTidy={tidy}
       onReflow={reflow}
-      onSearch={() => {
-        quickOpen = true;
-      }}
+      onSearch={onSearchFiles}
     />
   {/snippet}
 
@@ -570,10 +636,10 @@
   {/snippet}
 
   {#snippet toast()}
-    {#if undo}
+    {#if undoChip}
       <Panel role="status">
-        <span class="notice-text">{undo.message}</span>
-        <Button onclick={undoArrange}>Undo</Button>
+        <span class="notice-text">{undoChip.message}</span>
+        <Button onclick={undoLast}>Undo</Button>
       </Panel>
     {/if}
   {/snippet}
@@ -596,15 +662,6 @@
     {/if}
   {/snippet}
 </BoardLayout>
-
-<QuickOpen
-  open={quickOpen}
-  load={() => files.all()}
-  onPick={pickFile}
-  onClose={() => {
-    quickOpen = false;
-  }}
-/>
 
 <style>
   .notice-text {

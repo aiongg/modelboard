@@ -17,6 +17,7 @@ export const makeSettingsUseCases = ({ repos, tx, accounts }: CoreDeps) => ({
         autoHandoff: patch.autoHandoff ?? current.autoHandoff,
         handoffAfterMinutes: patch.handoffAfterMinutes ?? current.handoffAfterMinutes,
         handoffInstruction: patch.handoffInstruction ?? current.handoffInstruction,
+        windowSize: patch.windowSize ?? current.windowSize,
       };
       await r.settings.save(settings);
       return settings;

@@ -31,7 +31,21 @@ export const apiPaths = {
     `/api/workspaces/${id}/files/${op}?path=${encodeURIComponent(path)}`,
   workspaceUpload: (id: WorkspaceId, uploadId: UploadId, name: string) =>
     `/api/workspaces/${id}/uploads/${uploadId}?name=${encodeURIComponent(name)}`,
+  workspaceDiff: (
+    id: WorkspaceId,
+    op: 'files' | 'file' | 'branches',
+    query: { base?: string | null; head?: string | null; path?: string | null } = {},
+  ) => {
+    const params = new URLSearchParams();
+    if (query.base) params.set('base', query.base);
+    if (query.head) params.set('head', query.head);
+    if (query.path != null) params.set('path', query.path);
+    const text = params.toString();
+    return `/api/workspaces/${id}/diff/${op}${text === '' ? '' : `?${text}`}`;
+  },
   workspaceAllFiles: (id: WorkspaceId) => `/api/workspaces/${id}/files/all`,
+  workspaceSearchFiles: (id: WorkspaceId, q: string, caseSensitive: boolean) =>
+    `/api/workspaces/${id}/files/search?q=${encodeURIComponent(q)}&case=${String(caseSensitive)}`,
   workspaceCommands: (id: WorkspaceId, account: string | null) =>
     account === null
       ? `/api/workspaces/${id}/commands`
@@ -42,6 +56,7 @@ export const apiPaths = {
       ? `/api/workspaces/${id}/closed-chats`
       : `/api/workspaces/${id}/closed-chats?q=${encodeURIComponent(query)}`,
   workspaceEvents: (id: WorkspaceId) => `/api/workspaces/${id}/events`,
+  chatActivity: () => '/api/chats/activity',
   boardItems: (boardId: BoardId) => `/api/boards/${boardId}/items`,
   item: (id: ItemId) => `/api/items/${id}`,
   settings: () => '/api/settings',
@@ -124,6 +139,37 @@ export type ListFilesResponse = z.infer<typeof ListFilesResponse>;
 export const AllFilesResponse = z.object({ paths: z.array(z.string()), truncated: z.boolean() });
 export type AllFilesResponse = z.infer<typeof AllFilesResponse>;
 
+export const FILE_SEARCH_QUERY_MAX = 500;
+
+/**
+ * GET …/files/search?q=&case=: lines of the workspace's files that hold `q` as typed (not a
+ * pattern), ignoring case unless `case` is true. Files git ignores are skipped.
+ */
+export const SearchFilesQuery = z.object({
+  q: z.string().min(1).max(FILE_SEARCH_QUERY_MAX),
+  case: z.stringbool().default(false),
+});
+export type SearchFilesQuery = z.infer<typeof SearchFilesQuery>;
+
+/** A line holding a match: `ranges` are `[start, end)` offsets into `text` (UTF-16 units). */
+export const TextMatch = z.object({
+  /** Relative to the workspace folder. */
+  path: z.string(),
+  /** 1-based. */
+  line: z.number().int().min(1),
+  /** The line, clipped around its first match (`clipMatchLine`). */
+  text: z.string(),
+  ranges: z.array(z.tuple([z.number().int().min(0), z.number().int().min(0)])),
+});
+export type TextMatch = z.infer<typeof TextMatch>;
+
+/** `truncated` when there were more matches than the response holds, or the search ran out of time. */
+export const SearchFilesResponse = z.object({
+  matches: z.array(TextMatch),
+  truncated: z.boolean(),
+});
+export type SearchFilesResponse = z.infer<typeof SearchFilesResponse>;
+
 /** GET /api/workspaces: every workspace; the client splits open and recent. */
 export const ListWorkspacesResponse = z.object({ workspaces: z.array(Workspace) });
 export type ListWorkspacesResponse = z.infer<typeof ListWorkspacesResponse>;
@@ -135,7 +181,10 @@ export type ListWorkspacesResponse = z.infer<typeof ListWorkspacesResponse>;
 export const CreateWorkspaceInput = z.object({ id: WorkspaceId, path: InputPath });
 export type CreateWorkspaceInput = z.infer<typeof CreateWorkspaceInput>;
 
-/** PATCH /api/workspaces/:id. `open: true` bumps lastOpenedAt; `open: false` clears tabIndex. */
+/**
+ * PATCH /api/workspaces/:id. `open: true` bumps lastOpenedAt; `open: false` clears tabIndex.
+ * `tabIndex` moves an open tab to that position and renumbers the others.
+ */
 export const UpdateWorkspacePatch = z
   .strictObject({ open: z.boolean().optional(), tabIndex: z.number().int().min(0).optional() })
   .refine((patch) => Object.keys(patch).length > 0, {
@@ -238,6 +287,31 @@ export type ClosedChat = z.infer<typeof ClosedChat>;
 export const ListClosedChatsResponse = z.object({ chats: z.array(ClosedChat) });
 export type ListClosedChatsResponse = z.infer<typeof ListClosedChatsResponse>;
 
+/** What a browser needs to judge a chat's activity: its status and turns, not its transcript. */
+export const ChatActivity = Agent.pick({
+  id: true,
+  workspaceId: true,
+  title: true,
+  status: true,
+  turnStartedAt: true,
+  lastActivityAt: true,
+  handoff: true,
+  createdAt: true,
+}).extend({
+  /** The chat has no window on its workspace's board. */
+  closed: z.boolean(),
+});
+export type ChatActivity = z.infer<typeof ChatActivity>;
+
+/**
+ * GET /api/chats/activity: an SSE stream across every workspace. Each message is a whole
+ * `ChatActivitySnapshot`, sent on connect and again a moment after a change: chats with a window
+ * that are in a turn or have finished one, and closed chats waiting for a permission decision.
+ * Whether a finished turn is unread is the browser's call, since what was seen is kept per device.
+ */
+export const ChatActivitySnapshot = z.object({ chats: z.array(ChatActivity) });
+export type ChatActivitySnapshot = z.infer<typeof ChatActivitySnapshot>;
+
 /**
  * POST /api/agents/:id/window → 201, or 200 when this window already exists. An agent has at
  * most one window: 409 when it has another one.
@@ -323,6 +397,7 @@ export const API_ERROR_CODES = [
   'internal',
   'auth_not_configured',
   'host_unavailable',
+  'unavailable',
 ] as const;
 export const ApiErrorCode = z.enum(API_ERROR_CODES);
 export type ApiErrorCode = z.infer<typeof ApiErrorCode>;
@@ -337,6 +412,7 @@ export const API_ERROR_STATUS = {
   internal: 500,
   auth_not_configured: 503,
   host_unavailable: 503,
+  unavailable: 503,
 } as const satisfies Record<ApiErrorCode, number>;
 
 /** Body of every non-2xx response. */

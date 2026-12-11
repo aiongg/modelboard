@@ -6,6 +6,7 @@
   import { createHttpBoardGateway } from './lib/api/httpBoardGateway.ts';
   import { createHttpCommandGateway } from './lib/api/httpCommandGateway.ts';
   import { createHttpClient } from './lib/api/httpClient.ts';
+  import { createHttpDiffGateway } from './lib/api/httpDiffGateway.ts';
   import { createHttpFileGateway } from './lib/api/httpFileGateway.ts';
   import { createHttpGithubGateway } from './lib/api/httpGithubGateway.ts';
   import { createHttpSettingsGateway } from './lib/api/httpSettingsGateway.ts';
@@ -13,7 +14,10 @@
   import { createHttpWorkspaceGateway } from './lib/api/httpWorkspaceGateway.ts';
   import { INPUT_DEVICE_PREFERENCES } from './lib/core/wheel.ts';
   import { watchAppUpdate } from './lib/realtime/appUpdate.ts';
-  import { createEventSourceStreams } from './lib/realtime/eventSourceStream.ts';
+  import {
+    createChatActivityStream,
+    createEventSourceStreams,
+  } from './lib/realtime/eventSourceStream.ts';
   import { RealtimeSync } from './lib/realtime/realtimeSync.ts';
   import { retryLater } from './lib/realtime/retryLater.ts';
   import { onWake } from './lib/realtime/wake.ts';
@@ -21,13 +25,16 @@
   import { AgentsStore } from './lib/state/agentsStore.svelte.ts';
   import { AuthStore } from './lib/state/authStore.svelte.ts';
   import { BoardStores } from './lib/state/boardStore.svelte.ts';
+  import { ChatActivityStore } from './lib/state/chatActivityStore.svelte.ts';
   import {
     setAgentsStore,
     setAuthStore,
     setBoardStores,
+    setChatActivityStore,
     setCommandsStore,
     setDevicePrefsStore,
     setLayoutStore,
+    setDiffGateway,
     setFileGateway,
     setRouter,
     setGithubStore,
@@ -82,10 +89,12 @@
     outbox: createLocalKeyedStorage('outbox', SavedMessage),
     seen: createLocalKeyedStorage('seen', SavedTimestamp),
   });
+  const settingsStore = new SettingsStore(createHttpSettingsGateway(http));
   const boardStores = new BoardStores({
     gateway: boardGateway,
     queue: saveQueue,
     agents: agentsStore,
+    windowSize: () => settingsStore.settings.windowSize,
   });
   const uploadsStore = new UploadsStore(
     createHttpUploadGateway({
@@ -95,8 +104,15 @@
     }),
     createIndexedDbUploadStorage(),
   );
-  const workspacesStore = new WorkspacesStore(createHttpWorkspaceGateway(http));
-  const settingsStore = new SettingsStore(createHttpSettingsGateway(http));
+  const chatActivityStore = new ChatActivityStore();
+  const workspaceGateway = createHttpWorkspaceGateway(http);
+  const connectChatActivity = createChatActivityStream({
+    // A 401 from any request returns the app to the login page.
+    onConnectFailed: () => {
+      workspaceGateway.getMeta().catch(() => undefined);
+    },
+  });
+  const workspacesStore = new WorkspacesStore(workspaceGateway);
   const commandsStore = new CommandsStore(createHttpCommandGateway(http));
   const githubStore = new GithubStore(createHttpGithubGateway(http));
   const viewportStore = new ViewportStore(createLocalViewportStorage(), animate);
@@ -119,6 +135,7 @@
   setAuthStore(authStore);
   setBoardStores(boardStores);
   setAgentsStore(agentsStore);
+  setChatActivityStore(chatActivityStore);
   setWorkspacesStore(workspacesStore);
   setSettingsStore(settingsStore);
   setCommandsStore(commandsStore);
@@ -129,6 +146,7 @@
   setRouter(router);
   setUploadsStore(uploadsStore);
   setFileGateway(createHttpFileGateway(http));
+  setDiffGateway(createHttpDiffGateway(http));
   void authStore.check();
 
   const signedIn = $derived(authStore.state.kind === 'authenticated');
@@ -166,6 +184,17 @@
     untrack(() => {
       realtime.follow(id);
     });
+  });
+
+  // Every workspace's chat activity, for the navigation; each (re)connect sends all of it.
+  $effect(() => {
+    if (!signedIn) return;
+    const feed = connectChatActivity((chats) => {
+      chatActivityStore.replace(chats);
+    });
+    return () => {
+      feed.close();
+    };
   });
 
   onDestroy(() => {

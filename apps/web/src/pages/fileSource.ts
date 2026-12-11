@@ -9,6 +9,7 @@ export const fileSource = (files: FileGateway, workspaceId: WorkspaceId): FileSo
   list: (path) => files.list(workspaceId, path),
   read: (path) => files.read(workspaceId, path),
   all: () => files.all(workspaceId),
+  search: (query, caseSensitive, signal) => files.search(workspaceId, query, caseSensitive, signal),
   rawUrl: (path) => files.rawUrl(workspaceId, path),
 });
 

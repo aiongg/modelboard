@@ -62,12 +62,13 @@ export class RealtimeSync {
     if (workspaceId === this.#workspaceId) return;
     this.#stream?.close();
     this.#stream = null;
+    if (this.#workspaceId) this.#boards.get(this.#workspaceId).streamClosed();
     this.#workspaceId = workspaceId;
     if (!workspaceId) return;
     const board = this.#boards.get(workspaceId);
     this.#stream = this.#connect(workspaceId, {
       onOpen: () => {
-        void board.load();
+        board.streamOpened();
         this.#agents.resync(workspaceId);
         this.#onConnect();
       },

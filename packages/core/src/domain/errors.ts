@@ -29,6 +29,14 @@ export class InvalidInputError extends DomainError {
   }
 }
 
+/** A tool the feature needs is missing or broken on this machine (e.g. `rg` for text search). */
+export class UnavailableError extends DomainError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UnavailableError';
+  }
+}
+
 /** A filesystem path outside the home directory or workspace folder, after resolving symlinks. */
 export class PathNotAllowedError extends DomainError {
   constructor(
