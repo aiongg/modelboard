@@ -325,7 +325,16 @@
   </div>
   {#if card && covered}
     {@const controls = { dragHandle, nudge, dragging: interaction === 'moving', active }}
-    <div class="preview" inert>{@render card.content(controls)}</div>
+    {#if card.title}
+      <div class="preview" inert>
+        <div class="titled" style:background={card.title.background}>
+          <Icon icon={card.title.icon} size={18} />
+          <span class="name">{card.title.title}</span>
+        </div>
+      </div>
+    {:else}
+      <div class="preview" inert>{@render card.content(controls)}</div>
+    {/if}
     <!-- The whole surface moves the window or zooms to it; the preview under it only shows. -->
     <button
       type="button"
@@ -466,6 +475,42 @@
 
   .preview {
     pointer-events: none;
+  }
+
+  /* Laid out in screen pixels, so it reads the same at any zoom. */
+  .titled {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    width: calc(100% * var(--zoom, 1));
+    height: calc(100% * var(--zoom, 1));
+    padding: var(--space-1);
+    overflow: hidden;
+    scale: calc(1 / var(--zoom, 1));
+    transform-origin: top left;
+    border-radius: calc(var(--radius-window) * var(--zoom, 1));
+    background: var(--color-surface);
+    text-align: center;
+  }
+
+  .titled > :global(svg) {
+    flex: none;
+  }
+
+  .name {
+    display: -webkit-box;
+    flex: none;
+    max-width: 100%;
+    overflow: hidden;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
   }
 
   .surface {

@@ -14,7 +14,7 @@
     type WorkspaceId,
   } from '@modelboard/shared';
   import { flushSync, untrack } from 'svelte';
-  import { cardLabel } from '../boardItems/cards.ts';
+  import { cardLabel, cardTitle } from '../boardItems/cards.ts';
   import { BOARD_ITEM_KINDS, BOARD_TOOLS, itemCard, itemView } from '../boardItems/registry.ts';
   import type { BoardItemContext } from '../boardItems/types.ts';
   import Button from '../components/atoms/Button.svelte';
@@ -327,7 +327,7 @@
   const chatPx = chatTextPx();
   /**
    * Large screens zoomed out too far to read a chat: above 1, windows show their previews laid
-   * out this much larger.
+   * out this much larger. Null: too far out for content, so windows show their titles.
    */
   const overviewScale = $derived(layout.compact ? 1 : scaleForZoom(camera.zoom, chatPx));
 
@@ -602,9 +602,14 @@
           onZoomTo={() => {
             camera.zoomToRect(item);
           }}
-          card={overviewScale > 1
-            ? { label: cardLabel(item, itemContext), scale: overviewScale, content: cardContent }
-            : null}
+          card={overviewScale === 1
+            ? null
+            : {
+                label: cardLabel(item, itemContext),
+                scale: overviewScale ?? 1,
+                content: cardContent,
+                title: overviewScale === null ? cardTitle(item, itemContext) : null,
+              }}
           onCommit={() => {
             board.commit(item.id);
           }}
