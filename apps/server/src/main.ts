@@ -19,7 +19,7 @@ import { MachineTokenFile } from './auth/machine-token.ts';
 import { UnixSocketAgentHostClient } from './agent-host/unix-socket-client.ts';
 import { loadConfig } from './config.ts';
 import { createApp } from './http/app.ts';
-import { ChatActivityFeed } from './http/chat-activity-feed.ts';
+import { ChatActivityFeed, loadChatActivitySnapshot } from './http/chat-activity-feed.ts';
 import { RealtimeHub } from './http/realtime-hub.ts';
 import { createLogger } from './logger.ts';
 import { MachinesFile } from './machines/machines-file.ts';
@@ -64,7 +64,7 @@ const main = async (): Promise<void> => {
   const app = createApp({
     useCases,
     hub,
-    chatActivity: new ChatActivityFeed(hub, useCases.agents.listChatActivity, logger),
+    chatActivity: new ChatActivityFeed(hub, loadChatActivitySnapshot(useCases), logger),
     host,
     meta: { homeDir: fs.homeDir, version: packageJson.version },
     auth: {
