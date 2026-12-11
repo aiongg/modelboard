@@ -151,6 +151,22 @@ export class WorkspacesStore {
     return workspace;
   }
 
+  /**
+   * Takes in workspaces an instance's feed lists that this browser missed: ones it does not
+   * know, and closed ones the feed shows open. Known tabs stay as they are, since they hold
+   * moves and closes not yet saved; a feed from an older release lists none.
+   */
+  applyListed(machine: MachineId | null, listed: readonly Workspace[]): void {
+    if (machine !== null && !this.machines.includes(machine)) return;
+    for (const w of listed) {
+      const known = this.all.get(w.id);
+      if (known && (known.open || !w.open)) continue;
+      if (machine === null) this.#machineOf.delete(w.id);
+      else this.#machineOf.set(w.id, machine);
+      this.all.set(w.id, w);
+    }
+  }
+
   /** Shows a closed workspace as the last tab of its machine again. */
   reopen(id: WorkspaceId): void {
     const workspace = this.all.get(id);

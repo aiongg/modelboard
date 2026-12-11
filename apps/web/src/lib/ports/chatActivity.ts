@@ -1,4 +1,4 @@
-import type { ChatActivity, MachineId } from '@modelboard/shared';
+import type { ChatActivity, MachineId, Workspace } from '@modelboard/shared';
 
 /**
  * A live feed of the chats of every workspace on `machine` (default: this instance) that are in
@@ -6,7 +6,7 @@ import type { ChatActivity, MachineId } from '@modelboard/shared';
  * the feed for good.
  */
 export type ConnectChatActivity = (
-  onSnapshot: (chats: readonly ChatActivity[]) => void,
+  onSnapshot: (chats: readonly ChatActivity[], workspaces: readonly Workspace[]) => void,
   machine?: MachineId | null,
 ) => {
   close(): void;

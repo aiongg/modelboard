@@ -339,9 +339,16 @@ export type ChatActivity = z.infer<typeof ChatActivity>;
  * GET /api/chats/activity: an SSE stream across every workspace. Each message is a whole
  * `ChatActivitySnapshot`, sent on connect and again a moment after a change: chats with a window
  * that are in a turn or have finished one, and closed chats waiting for a permission decision.
- * Whether a finished turn is unread is the browser's call, since what was seen is kept per device.
+ * `workspaces` lists every workspace, new ones included. Whether a finished turn is unread is the browser's call, since what was seen is kept per device.
  */
-export const ChatActivitySnapshot = z.object({ chats: z.array(ChatActivity) });
+export const ChatActivitySnapshot = z.object({
+  chats: z.array(ChatActivity),
+  /**
+   * Every workspace, so a browser learns of tabs created behind its back (an agent's
+   * `open_agents`, another device). Absent from servers of earlier releases.
+   */
+  workspaces: z.array(Workspace).default([]),
+});
 export type ChatActivitySnapshot = z.infer<typeof ChatActivitySnapshot>;
 
 /**
