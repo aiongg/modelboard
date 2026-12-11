@@ -72,7 +72,7 @@ const main = async (): Promise<void> => {
   const linked = new LinkedRequests();
   const machines = new MachineLinks({
     registry: new MachineRegistry(config.pairedMachinesFile, logger),
-    release: release.id,
+    release,
     logger,
   });
   const updater = new SelfUpdater({ release, logger });
@@ -112,10 +112,7 @@ const main = async (): Promise<void> => {
   });
   server.on('upgrade', machines.handleUpgrade);
   await hubLink.start(app);
-  updater.start(() => {
-    const status = hubLink.status();
-    return status.state === 'online' ? status.hubRelease : null;
-  });
+  updater.start(() => hubLink.hubRelease());
 
   let shuttingDown = false;
   const shutdown = (signal: string): void => {

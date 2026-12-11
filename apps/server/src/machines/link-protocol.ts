@@ -10,6 +10,18 @@ export const LINK_PATH = '/api/link';
 
 /** Each side's release id, sent with the WebSocket handshake in both directions. */
 export const RELEASE_HEADER = 'x-modelboard-release';
+/** The hub's release time (`Release.time`), sent with its release id when it has one. */
+export const RELEASE_TIME_HEADER = 'x-modelboard-release-time';
+
+/** The release a hub runs, as its machines see it. */
+export interface HubRelease {
+  id: string;
+  /** Seconds since the epoch; null when the hub's release does not carry it. */
+  time: number | null;
+}
+
+export const parseReleaseTime = (header: string | string[] | undefined): number | null =>
+  typeof header === 'string' && /^\d{1,12}$/.test(header) ? Number(header) : null;
 
 /** Carries a pairing code where a code, not a credential, opens a route (the source archive). */
 export const PAIRING_CODE_HEADER = 'x-modelboard-pairing-code';
