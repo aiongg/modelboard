@@ -486,7 +486,8 @@ describe('pruneLegacyEntries guards', () => {
     });
     await userMark('done', 'hi', { claudeUuid: 'some-line' });
     const file = (await service.sessionFiles(agentId))[0]?.file;
-    const scan = vi.spyOn(file!, 'userLines');
+    if (!file) throw new Error('no session file');
+    const scan = vi.spyOn(file, 'userLines');
     await pruneLegacyEntries(pruneDeps());
     expect(scan).not.toHaveBeenCalled();
   });
