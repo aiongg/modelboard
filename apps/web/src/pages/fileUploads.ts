@@ -71,7 +71,7 @@ export const agentUploadActions = (
     uploads.retry(itemId);
   },
   detach(itemId) {
-    if (uploads.cancel(itemId)) board.deleteItem(itemId);
+    if (uploads.cancel(itemId)) board.deleteItem(itemId, { undoable: false });
     agents.detachItem(agentId, itemId);
   },
 });

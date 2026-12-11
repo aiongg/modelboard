@@ -57,6 +57,7 @@
   import { fileSource, workspaceFolderName } from './fileSource.ts';
   import { agentChipView } from './itemChips.ts';
   import { itemPath, routedItem, type ItemRoute } from './itemRoutes.ts';
+  import { undoMessage } from './undoMessages.ts';
 
   interface Props {
     workspaceId: WorkspaceId;
@@ -326,37 +327,44 @@
 
   const UNDO_MS = 8000;
   const FIT_PADDING = 48;
-  /** The last Tidy or Reflow and where the windows were before it; an Undo chip for a few seconds. */
-  let undo = $state<{ message: string; previous: Map<ItemId, Rect> } | null>(null);
+  /** An Undo chip for a few seconds after a step is recorded, while that step is the last one. */
+  let offered = $state<{ id: number; message: string } | null>(null);
+  const undoChip = $derived(board.undoTop?.id === offered?.id ? offered : null);
   let undoTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The newest undo step this page has seen; null until it has looked. */
+  let seenUndo: number | null = null;
 
   function dismissUndo() {
     clearTimeout(undoTimer);
-    undo = null;
+    offered = null;
   }
 
-  function offerUndo(message: string, previous: Map<ItemId, Rect>) {
-    clearTimeout(undoTimer);
-    undo = { message, previous };
-    undoTimer = setTimeout(dismissUndo, UNDO_MS);
-  }
+  $effect(() => {
+    const top = board.undoTop;
+    untrack(() => {
+      const seen = seenUndo;
+      seenUndo = Math.max(seen ?? 0, top?.id ?? 0);
+      if (top === null || seen === null || top.id <= seen) return;
+      const message = undoMessage(top, layout.compact);
+      if (message === null) return;
+      clearTimeout(undoTimer);
+      offered = { id: top.id, message };
+      undoTimer = setTimeout(dismissUndo, UNDO_MS);
+    });
+  });
 
   function tidy() {
-    const previous = board.tidy();
-    if (previous) offerUndo('Windows tidied', previous);
+    board.tidy();
   }
 
   function reflow() {
     const { width, height } = camera.size;
-    const result = board.reflow(width > 0 && height > 0 ? width / height : 1);
-    if (!result) return;
-    camera.fitTo(result.bounds, FIT_PADDING);
-    offerUndo('Windows arranged by agent', result.previous);
+    const bounds = board.reflow(width > 0 && height > 0 ? width / height : 1);
+    if (bounds) camera.fitTo(bounds, FIT_PADDING);
   }
 
-  function undoArrange() {
-    if (!undo) return;
-    board.restoreRects(undo.previous);
+  function undoLast() {
+    if (undoChip) board.undo();
     dismissUndo();
   }
 
@@ -544,10 +552,10 @@
   {/snippet}
 
   {#snippet toast()}
-    {#if undo}
+    {#if undoChip}
       <Panel role="status">
-        <span class="notice-text">{undo.message}</span>
-        <Button onclick={undoArrange}>Undo</Button>
+        <span class="notice-text">{undoChip.message}</span>
+        <Button onclick={undoLast}>Undo</Button>
       </Panel>
     {/if}
   {/snippet}
