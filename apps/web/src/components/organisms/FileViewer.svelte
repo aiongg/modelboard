@@ -4,9 +4,11 @@
   import ArrowRight from '@lucide/svelte/icons/arrow-right';
   import Code from '@lucide/svelte/icons/code';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
+  import FoldHorizontal from '@lucide/svelte/icons/fold-horizontal';
   import Eye from '@lucide/svelte/icons/eye';
   import PanelLeft from '@lucide/svelte/icons/panel-left';
   import PanelLeftClose from '@lucide/svelte/icons/panel-left-close';
+  import UnfoldHorizontal from '@lucide/svelte/icons/unfold-horizontal';
   import {
     FILE_SIDEBAR_MIN_WIDTH,
     FILE_TEXT_MAX_BYTES,
@@ -20,6 +22,8 @@
   import type { Attachment } from 'svelte/attachments';
   import { onVisibility } from '../../lib/actions/visible.ts';
   import { formatBytes, pathCrumbs } from '../../lib/core/files.ts';
+  import { fitViewerWidth, longestLineColumns } from '../../lib/core/fitWidth.ts';
+  import type { CodeMeasure } from '../../lib/core/fitWidth.ts';
   import CodeView from '../atoms/CodeView.svelte';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
@@ -45,6 +49,17 @@
     /** The saved sidebar width and whether it shows, for wide viewers. */
     sidebar: FileSidebar;
     onSidebar: (sidebar: FileSidebar) => void;
+    /**
+     * Makes the window wide enough for a viewer `target` px wide (it is now `viewer` px wide).
+     * Absent where the viewer's width is not a window's, such as full screen: no button.
+     */
+    onFitWidth?: (target: number, viewer: number) => void;
+    /** The most columns of code that fit width makes room for; null for no limit. */
+    maxColumns?: number | null;
+    /** Fit the width once, when the first text file has loaded (other content: skip). */
+    fit?: boolean;
+    /** The fit above has been done or skipped. */
+    onFitDone?: () => void;
     /** Shows the file in a window of its own, beside this one. */
     onOpenInNewWindow?: (path: string, line: number | null) => void;
     /** Ctrl/Cmd+F and Ctrl/Cmd+P go to the sidebar's search (the active window, a full screen). */
@@ -69,6 +84,10 @@
     onNavigate,
     sidebar,
     onSidebar,
+    onFitWidth,
+    maxColumns = 100,
+    fit = false,
+    onFitDone,
     onOpenInNewWindow,
     shortcuts,
     touch = false,
@@ -93,7 +112,14 @@
   let markdownSource = $state(false);
   let onScreen = $state(true);
   let request = 0;
-  let codeView = $state<{ clearSelection: () => void; revealLine: (line: number) => void }>();
+  let codeView = $state<{
+    clearSelection: () => void;
+    revealLine: (line: number) => void;
+    measure: () => CodeMeasure | null;
+  }>();
+  let codeReady = $state(false);
+  /** The viewer's width before the last fit width, to go back to. */
+  let widthBefore = $state<number | null>(null);
   let sidebarView = $state<{
     focusSearch: (section: 'line' | 'file') => void;
     reveal: (folder: string) => void;
@@ -173,6 +199,73 @@
   const sidebarWidth = $derived(
     Math.max(FILE_SIDEBAR_MIN_WIDTH, Math.min(dragWidth ?? sidebar.width, width - CODE_MIN_WIDTH)),
   );
+
+  const canFit = $derived(!!onFitWidth && content?.kind === 'text' && !rendersMarkdown);
+  /** The viewer is wider or narrower than before the last fit width. */
+  const fitted = $derived(widthBefore !== null && Math.abs(width - widthBefore) > 1);
+
+  /** The viewer width that shows the file's code, or null while the editor is not laid out. */
+  function fitTarget(): number | null {
+    const measure = codeView?.measure();
+    if (!measure || content?.kind !== 'text') return null;
+    return fitViewerWidth({
+      measure,
+      columns: longestLineColumns(content.text ?? '', measure.tabSize),
+      maxColumns,
+      sidebarWidth: sidebar.open ? Math.max(FILE_SIDEBAR_MIN_WIDTH, sidebar.width) : 0,
+      dockMinWidth: DOCK_MIN_WIDTH,
+    });
+  }
+
+  /** Fits the width to the code, or goes back to the width before. Returns false if not ready. */
+  function toggleFit(): boolean {
+    if (!onFitWidth) return true;
+    if (fitted && widthBefore !== null) {
+      onFitWidth(widthBefore, width);
+      widthBefore = null;
+      return true;
+    }
+    const target = fitTarget();
+    if (target === null) return false;
+    if (Math.abs(target - width) > 1) {
+      widthBefore = width;
+      onFitWidth(target, width);
+    }
+    return true;
+  }
+
+  // A new window fits once its first text file is laid out; anything else keeps its size.
+  $effect(() => {
+    if (!fit || !onFitDone) return;
+    if (error !== null && !current) {
+      onFitDone();
+      return;
+    }
+    if (!current) return;
+    if (!canFit) {
+      if (current.kind === 'dir' || content) onFitDone();
+      return;
+    }
+    if (!codeReady) return;
+    // CodeMirror measures its font in its first frames.
+    let frames = 0;
+    let frame = 0;
+    const tryFit = () => {
+      frames++;
+      if (frames > 2 && (fitTarget() !== null || frames > 30)) {
+        untrack(() => {
+          if (fitTarget() !== null) toggleFit();
+          onFitDone();
+        });
+        return;
+      }
+      frame = requestAnimationFrame(tryFit);
+    };
+    frame = requestAnimationFrame(tryFit);
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  });
 
   // A folder has nothing to show but the tree.
   $effect(() => {
@@ -320,6 +413,14 @@
         aria-expanded={sidebarShows}
         onclick={toggleSidebar}
       />
+      {#if canFit}
+        <IconButton
+          icon={fitted ? UnfoldHorizontal : FoldHorizontal}
+          label={fitted ? 'Restore width' : 'Fit width'}
+          size="sm"
+          onclick={() => void toggleFit()}
+        />
+      {/if}
       {#if !touch}
         <IconButton
           icon={ArrowLeft}
@@ -522,6 +623,7 @@
               {onSelect}
               {query}
               {caseSensitive}
+              onReady={() => (codeReady = true)}
             />
           </div>
           {#if selection}

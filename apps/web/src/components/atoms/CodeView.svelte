@@ -2,6 +2,7 @@
   import type { FileLanguage, FileSelection } from '@modelboard/shared';
   import { untrack } from 'svelte';
   import { pickLine, sameSelection } from '../../lib/core/fileSelection.ts';
+  import type { CodeMeasure } from '../../lib/core/fitWidth.ts';
   import type { CodeViewer } from './codeMirror.ts';
   import Spinner from './Spinner.svelte';
 
@@ -18,6 +19,8 @@
     /** Text to mark wherever it appears, as typed; `''` for none. */
     query?: string;
     caseSensitive?: boolean;
+    /** The editor has loaded, so `measure` can answer. */
+    onReady?: () => void;
   }
 
   const SELECT_DEBOUNCE_MS = 400;
@@ -30,6 +33,7 @@
     onSelect,
     query = '',
     caseSensitive = false,
+    onReady,
   }: Props = $props();
 
   let pending: ReturnType<typeof setTimeout> | undefined;
@@ -62,6 +66,7 @@
         }),
       );
       viewer = created;
+      onReady?.();
     });
     return () => {
       gone = true;
@@ -96,6 +101,11 @@
     clearTimeout(pending);
     viewer?.collapseSelection();
     onSelect?.(null);
+  }
+
+  /** The editor's character width, gutter and padding; null before it has loaded. */
+  export function measure(): CodeMeasure | null {
+    return viewer?.measure() ?? null;
   }
 
   /** Scrolls to the 1-based line and highlights it again, e.g. when it is picked twice. */
