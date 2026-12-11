@@ -637,7 +637,10 @@
     {#if offlineMachine !== null}
       <Panel role="status">
         <span class="notice-text">
-          {offlineMachine} is offline. What you write here is kept and sent when it is back.
+          {offlineMachine} is offline.
+          {board.board
+            ? 'Changes made here are kept and sent when it is back.'
+            : 'Its board shows when it is back.'}
         </span>
       </Panel>
     {:else if board.loadState.kind === 'loading'}

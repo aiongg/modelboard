@@ -119,13 +119,15 @@
   );
   const chatActivityStore = new ChatActivityStore();
   const workspaceGateway = createHttpWorkspaceGateway(http, machineRouter);
-  const connectChatActivity = createChatActivityStream({
-    // A 401 from any request returns the app to the login page.
-    onConnectFailed: () => {
-      workspaceGateway.getMeta().catch(() => undefined);
+  const streamOptions = {
+    // A 401 from any request returns the app to the login page, and a machine that can't be
+    // reached shows as offline.
+    onConnectFailed: (machine: MachineId | null) => {
+      workspaceGateway.getMeta(machine).catch(() => undefined);
     },
     routes: machineRouter,
-  });
+  };
+  const connectChatActivity = createChatActivityStream(streamOptions);
   const workspacesStore = new WorkspacesStore(
     workspaceGateway,
     createLocalKeyedStorage('machine-workspaces', SavedMachineWorkspaces),
@@ -147,12 +149,16 @@
   const realtime = new RealtimeSync(
     boardStores,
     agentsStore,
-    createEventSourceStreams({ routes: machineRouter }),
+    // Of the workspace streams, only a machine's is checked.
+    createEventSourceStreams({
+      ...streamOptions,
+      onConnectFailed: (machine) => {
+        if (machine !== null) streamOptions.onConnectFailed(machine);
+      },
+    }),
     () => {
       saveQueue.retryNow();
       void appUpdate.check();
-      // The hub may have restarted with other machines.
-      void machinesStore.load();
     },
   );
   const stopWake = onWake(() => {
@@ -234,17 +240,22 @@
   let wasOnline = new Map<MachineId, boolean>();
   $effect(() => {
     const list = machinesStore.list;
-    if (!signedIn || !machinesStore.loaded) return;
+    if (!signedIn || !machinesStore.attempted) return;
     untrack(() => {
+      if (!machinesStore.loaded) {
+        workspacesStore.machinesSettled();
+        return;
+      }
       workspacesStore.setMachines(list.map((m) => m.id));
       for (const id of wasOnline.keys()) {
         if (!list.some((m) => m.id === id)) chatActivityStore.drop(id);
       }
+      const listings: Promise<void>[] = [];
       for (const machine of list) {
         const before = wasOnline.get(machine.id);
         const back = before === false && machine.online;
         if (before === undefined || back) {
-          void workspacesStore.loadMachine(machine.id);
+          listings.push(workspacesStore.loadMachine(machine.id));
           void settingsStore.loadMachine(machine.id);
         }
         if (back) {
@@ -254,6 +265,11 @@
         }
       }
       wasOnline = new Map(list.map((m) => [m.id, m.online]));
+      if (!workspacesStore.settled) {
+        void Promise.all(listings).then(() => {
+          workspacesStore.machinesSettled();
+        });
+      }
     });
   });
 
@@ -272,10 +288,10 @@
     };
   });
 
-  // The list asks every machine, so it is polled only while there are machines: often while
-  // one is offline, to notice its return.
+  // The list asks every machine whether it answers; while one doesn't, it is asked more often,
+  // to notice its return.
   $effect(() => {
-    if (!signedIn || machinesStore.list.length === 0) return;
+    if (!signedIn) return;
     const offline = machinesStore.list.some((m) => !m.online);
     const timer = setInterval(
       () => {

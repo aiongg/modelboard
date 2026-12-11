@@ -25,10 +25,11 @@ export interface EventSourceStreamOptions {
   readonly schedule?: (fn: () => void, ms: number) => () => void;
   readonly onWake?: OnWake;
   /**
-   * A connection failed before it opened. `EventSource` hides the HTTP status, so this is where
-   * the app can make a request that tells a 401 apart.
+   * A connection to `machine` (`null`: this instance) failed before it opened. `EventSource`
+   * hides the HTTP status, so this is where the app can make a request that tells a 401, or a
+   * machine that can't be reached, apart.
    */
-  readonly onConnectFailed?: () => void;
+  readonly onConnectFailed?: (machine: MachineId | null) => void;
   /** Where each stream lives; without it every stream is this instance's. */
   readonly routes?: MachineRoutes;
 }
@@ -48,6 +49,7 @@ const defaultSchedule = (fn: () => void, ms: number) => {
  */
 const openEventSource = <T>(
   url: () => string,
+  machine: () => MachineId | null,
   schema: z.ZodType<T>,
   handlers: { readonly onOpen: () => void; readonly onEvent: (event: T) => void },
   options: EventSourceStreamOptions,
@@ -84,7 +86,7 @@ const openEventSource = <T>(
       next.close();
       if (closed || source !== next) return;
       source = null;
-      if (!opened) options.onConnectFailed?.();
+      if (!opened) options.onConnectFailed?.(machine());
       failures += 1;
       cancelRetry = schedule(connect, reconnectDelay(failures));
     };
@@ -127,6 +129,7 @@ export const createEventSourceStreams =
     const path = apiPaths.workspaceEvents(workspaceId);
     return openEventSource(
       () => options.routes?.path(path) ?? path,
+      () => options.routes?.machineOf(workspaceId) ?? null,
       WorkspaceEvent,
       {
         onOpen: handlers.onOpen,
@@ -150,6 +153,7 @@ export const createChatActivityStream =
     const url = machine === null ? path : machineApiPath(machine, path);
     return openEventSource(
       () => url,
+      () => machine,
       ChatActivitySnapshot,
       {
         onOpen: () => undefined,

@@ -36,6 +36,11 @@ export class WorkspacesStore {
   activeId = $state<WorkspaceId | null>(null);
   /** The machines whose workspaces are listed, in the order their tabs follow ours. */
   machines = $state.raw<readonly MachineId[]>([]);
+  /**
+   * Every machine has been asked for its workspaces once, so an id not listed by now is
+   * unknown rather than on a machine that has not answered yet.
+   */
+  settled = $state(false);
 
   /** The machine of each workspace that is not this instance's. */
   readonly #machineOf = new SvelteMap<WorkspaceId, MachineId>();
@@ -87,6 +92,11 @@ export class WorkspacesStore {
       this.#cache?.remove(machine);
     }
     this.machines = machines;
+  }
+
+  /** Called once every machine listed at startup has answered or failed. */
+  machinesSettled(): void {
+    this.settled = true;
   }
 
   /** Loads a machine's workspaces. A machine that can't be reached keeps the ones shown. */
