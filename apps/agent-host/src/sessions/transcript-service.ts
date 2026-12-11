@@ -1,5 +1,6 @@
 import { NotFoundError } from '@modelboard/core';
 import type {
+  AgentMark,
   AgentSession,
   Repositories,
   TranscriptReader,
@@ -8,6 +9,7 @@ import type {
 import { ENTRIES_PAGE_MAX } from '@modelboard/shared';
 import type { AgentEntry, AgentEntryKind, AgentId, EntryId } from '@modelboard/shared';
 import type { Logger } from 'pino';
+import { matchUserMarks } from './legacy-entries.ts';
 import type { SessionFileIndex } from '../runtime/session-file.ts';
 import { SessionFileIndexes } from './session-files.ts';
 import { entriesAfter, mergeTranscript, toTranscriptMark } from './transcript-merge.ts';
@@ -50,6 +52,23 @@ const missingNotice = (agentId: AgentId, session: AgentSession): TranscriptMark 
   claudeUuid: null,
   blockIndex: null,
 });
+
+/** A late user message row in the shape of a mark that has no line yet. */
+const toLateMessageMark = (row: AgentEntry): AgentMark => {
+  const { id, agentId, seq, kind, createdAt, ...data } = row;
+  return {
+    id,
+    agentId,
+    seq,
+    kind: kind as 'user_message',
+    sessionOrdinal: null,
+    afterEntryId: null,
+    claudeUuid: null,
+    blockIndex: null,
+    data,
+    createdAt,
+  };
+};
 
 const ofKinds = (
   entries: AgentEntry[],
@@ -110,6 +129,7 @@ export class TranscriptService implements TranscriptReader {
     const newestMark = marks.reduce((t, m) => Math.max(t, Date.parse(m.createdAt)), -Infinity);
     const isLate = (row: AgentEntry): boolean => Date.parse(row.createdAt) > newestMark;
     const legacy = rows.filter((row) => !isLate(row));
+    const late = rows.filter(isLate);
     const firstLegacySeq = legacy.find((e) => !(e.kind === 'tool_call' && e.parentToolUseId))?.seq;
     const transcriptMarks = marks.map((m) => {
       const mark = toTranscriptMark(m);
@@ -122,6 +142,21 @@ export class TranscriptService implements TranscriptReader {
         ? { ...mark, sessionOrdinal: 0 }
         : mark;
     });
+    // An earlier release's worker stores a user message under its own id, not its line's uuid:
+    // until the prune ties them together, match them here or the message shows twice.
+    const lateMessages = late.flatMap((row) =>
+      row.kind === 'user_message' ? [toLateMessageMark(row)] : [],
+    );
+    const matched = new Set<string>();
+    if (lateMessages.length > 0) {
+      const lines = files.flatMap(({ file }) => (file ? [...file.userLines()] : []));
+      for (const match of matchUserMarks([...marks, ...lateMessages], lines)) {
+        const message = lateMessages.find((m) => m.id === match.id);
+        if (!message) continue;
+        matched.add(match.id);
+        transcriptMarks.push(toTranscriptMark({ ...message, ...match }));
+      }
+    }
     const latest = files.at(-1);
     for (const { session, file } of files) {
       // While a worker runs, its newest session's file may not be written yet.
@@ -134,7 +169,7 @@ export class TranscriptService implements TranscriptReader {
       bands,
       marks: transcriptMarks,
       legacy,
-      lateLegacy: rows.filter(isLate),
+      lateLegacy: late.filter((row) => !matched.has(row.id)),
       live: live ?? [],
     });
   }
