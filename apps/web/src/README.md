@@ -27,6 +27,8 @@ On small screens board windows are read-only previews (`AgentPreview`, `NotePrev
 
 Overview cards: on large screens, once the board zoom would render chat body text (the `--text-chat` token) under 11 screen pixels (`overviewBelowZoom` in `lib/core/overview.ts`), every `BoardWindow` is covered by an `OverviewCard`. The card is laid out in screen pixels and scaled back by the zoom, so its text keeps one size; container queries and whole-line clipping decide how much shows. The window's content stays mounted underneath, inert. Each kind builds its card's view in `boardItems/cards.ts` (registry entry `card`): an agent shows its title, its activity and, if there is room, the pending permission request or question, or else the end of its last reply, taken from the transcript the store already holds (`agentCardDetail`); other kinds show a title and at most one more line. A click or Enter zooms to the window, a drag moves it, and the wheel and board gestures work over cards as over any window.
 
+Undo: each `BoardStore` keeps the user's last window actions in memory (`undo()`, `canUndo`, `undoTop`): one entry per move or resize gesture (`setRect` calls up to `commit`), Tidy, Arrange, and closed window. Agents' and remote changes are not recorded. Undo puts rects back, skipping windows since closed, and brings a closed window back with its item id: a chat through `reopenAgent`, any other kind as a create from the copy kept at closing. Either write queues behind the close in that item's lane, so the server deletes before it creates, also across a reload. `WorkspacePage` offers an Undo chip for a few seconds after a close, Tidy or Arrange, and after a move or resize on small screens; it hides once another step is on top.
+
 Shared component prop types live in `components/types.ts`, because typed linting cannot read types exported from `.svelte` files.
 
 ## Navigation
@@ -87,6 +89,7 @@ File links in chats: `Markdown` takes an optional `linkFile(text)` and `onOpenFi
 | 1-9        | Switch to that workspace tab                                             | no           |
 | [ and ]    | Previous / next window in reading order: pans to it and makes it active  | no           |
 | Shift+2    | Zoom to the active window (large screens)                                | no           |
+| Mod+Z      | Undo the last window close, move, resize, Tidy or Arrange                | no           |
 | Enter      | Focus the active window's text field (never on a focused button or link) | no           |
 | Escape     | Leave the text field; else back from a full-screen item or a zoom        | yes          |
 

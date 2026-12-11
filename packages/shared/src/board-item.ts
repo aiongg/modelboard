@@ -197,7 +197,10 @@ const Placement = {
   z: z.number().int().optional(),
 };
 
-/** POST /api/boards/:boardId/items. Notes and files; agent items come with their agent. */
+/**
+ * POST /api/boards/:boardId/items. Notes, files and diffs; a GitHub window only as a closed one
+ * put back, so it carries all its data. Agent items come with their agent.
+ */
 export const CreateBoardItemInput = z.discriminatedUnion('kind', [
   z.object({
     id: ItemId,
@@ -216,6 +219,12 @@ export const CreateBoardItemInput = z.discriminatedUnion('kind', [
     kind: z.literal('diff'),
     ...Placement,
     data: DiffData.partial().optional(),
+  }),
+  z.object({
+    id: ItemId,
+    kind: z.literal('github'),
+    ...Placement,
+    data: GithubData,
   }),
 ]);
 export type CreateBoardItemInput = z.infer<typeof CreateBoardItemInput>;
