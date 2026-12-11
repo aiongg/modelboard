@@ -6,6 +6,7 @@ import {
   type AgentId,
   type EntryId,
 } from '@modelboard/shared';
+import type { AgentMark } from '@modelboard/core';
 import type { FileUserLine, SessionFileView } from '../runtime/session-file.ts';
 
 /*
@@ -75,6 +76,26 @@ export interface TranscriptSources {
   /** Entries the worker emitted that may not be in a file yet, with provisional seqs. */
   live?: readonly AgentEntry[];
 }
+
+/**
+ * A stored mark as the merge reads it. A user message whose text was cleared (the file holds
+ * it) gets an empty text, which the merge replaces with the file's when it finds the line.
+ */
+export const toTranscriptMark = (mark: AgentMark): TranscriptMark => ({
+  entry: {
+    ...(mark.kind === 'user_message' && { text: '' }),
+    ...mark.data,
+    id: mark.id,
+    agentId: mark.agentId,
+    kind: mark.kind,
+    createdAt: mark.createdAt,
+  } as AgentEntryDraft,
+  seq: mark.seq,
+  sessionOrdinal: mark.sessionOrdinal,
+  afterEntryId: mark.afterEntryId,
+  claudeUuid: mark.claudeUuid,
+  blockIndex: mark.blockIndex,
+});
 
 type Base =
   | { kind: 'line'; ordinal: number; lineOffset: number }
