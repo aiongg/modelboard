@@ -91,7 +91,7 @@
   --tab-slant: 14px;
   --window-header-height: 40px;
   /* Enlarges what board previews on small screens show, so it reads when zoomed out */
-  --board-preview-zoom: 2;
+  --board-preview-zoom: 1.8;
 
   /* Layers */
   --z-canvas: 0;
@@ -104,6 +104,15 @@
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --duration-fast: 120ms;
   --duration-medium: 200ms;
+}
+
+/* Small screens: the query matches COMPACT_MEDIA_QUERY in lib/state/layoutStore.svelte.ts. */
+@media (max-width: 767.98px), (pointer: coarse) and (max-width: 1023.98px) {
+  :root {
+    --text-xs: 0.9375rem;
+    --text-sm: 1rem;
+    --text-md: 1.125rem;
+  }
 }
 
 @media (prefers-color-scheme: dark) {
