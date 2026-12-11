@@ -14,7 +14,8 @@
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "test": "vitest run",
-    "check": "pnpm typecheck && pnpm lint && pnpm test"
+    "test:history": "python3 history/test_index.py",
+    "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm test:history"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
