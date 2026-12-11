@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FolderTree from '@lucide/svelte/icons/folder-tree';
   import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
   import LogOut from '@lucide/svelte/icons/log-out';
   import Menu from '@lucide/svelte/icons/menu';
@@ -90,6 +91,7 @@
   import { backFromChat, backToBoard, type ItemRoute } from './itemRoutes.ts';
   import DiffPage from './DiffPage.svelte';
   import GithubPage from './GithubPage.svelte';
+  import FilesPage from './FilesPage.svelte';
   import FilePage from './FilePage.svelte';
   import NotePage from './NotePage.svelte';
   import OmniSearchPage from './OmniSearchPage.svelte';
@@ -160,7 +162,10 @@
       return;
     }
     // The tabs are small screens'; large ones show the board, with the navigation beside it.
-    if ((route.kind === 'chats' || route.kind === 'chat') && !layout.compact) {
+    if (
+      (route.kind === 'chats' || route.kind === 'chat' || route.kind === 'files') &&
+      !layout.compact
+    ) {
       const shown = route.workspaceId;
       router.navigate(shown ? workspacePath(shown) : '/', { replace: true });
       showRoute();
@@ -178,7 +183,10 @@
       if (latest) {
         // Phones open on Chats: what needs the user comes first there.
         const path =
-          route.kind === 'settings' || route.kind === 'chats' || route.kind === 'chat'
+          route.kind === 'settings' ||
+          route.kind === 'chats' ||
+          route.kind === 'chat' ||
+          route.kind === 'files'
             ? routePath({ ...route, workspaceId: latest.id })
             : layout.compact && route.kind === 'home'
               ? chatsPath(latest.id)
@@ -465,6 +473,7 @@
   const TAB_LOOKS: Record<Tab, { readonly label: string; readonly icon: IconComponent }> = {
     chats: { label: 'Chats', icon: MessagesSquare },
     chat: { label: 'Chat', icon: MessageSquare },
+    files: { label: 'Files', icon: FolderTree },
     board: { label: 'Board', icon: LayoutDashboard },
   };
 
@@ -781,6 +790,24 @@
   />
 {/snippet}
 
+{#snippet switcher()}
+  <WorkspaceSwitcher
+    current={activeTab ?? null}
+    workspaces={workspaceViews}
+    onSelect={selectWorkspace}
+    onClose={closeTab}
+    onOpenFolder={showPicker}
+  />
+{/snippet}
+
+{#snippet filesScreen()}
+  {#if workspaces.activeId}
+    {#key workspaces.activeId}
+      <FilesPage workspaceId={workspaces.activeId} header={switcher} />
+    {/key}
+  {/if}
+{/snippet}
+
 {#snippet tabBar()}
   <TabBar tabs={barTabs} onSelect={selectTab} />
 {/snippet}
@@ -797,18 +824,14 @@
     ? chatsScreen
     : tab === 'chat' && pageRoute.kind === 'chat'
       ? noChatScreen
-      : undefined}
+      : tab === 'files'
+        ? filesScreen
+        : undefined}
   bottom={tab === null ? undefined : shellTabBar}
 >
   {#snippet tabs()}
     {#if layout.compact}
-      <WorkspaceSwitcher
-        current={activeTab ?? null}
-        workspaces={workspaceViews}
-        onSelect={selectWorkspace}
-        onClose={closeTab}
-        onOpenFolder={showPicker}
-      />
+      {@render switcher()}
     {:else}
       <WorkspaceTabs
         tabs={tabViews}

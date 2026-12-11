@@ -21,6 +21,8 @@ describe('routes', () => {
       { kind: 'chats', workspaceId: null },
       { kind: 'chat', workspaceId },
       { kind: 'chat', workspaceId: null },
+      { kind: 'files', workspaceId },
+      { kind: 'files', workspaceId: null },
     ];
     for (const route of routes) expect(parseRoute(routePath(route))).toEqual(route);
     expect(parseRoute(`/w/${workspaceId}/`)).toEqual({ kind: 'workspace', workspaceId });
@@ -30,6 +32,7 @@ describe('routes', () => {
     const paths = [
       '/x',
       '/chats/x',
+      `/w/${workspaceId}/files/x`,
       `/w/${workspaceId}/chats/x`,
       '/settings/nope',
       '/w/not-a-uuid',

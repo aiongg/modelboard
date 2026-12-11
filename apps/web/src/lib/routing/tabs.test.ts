@@ -17,6 +17,7 @@ describe('tabs', () => {
       ['/chat', 'chat'],
       [`${w}/chat`, 'chat'],
       [`${w}/a/${agentId}`, 'chat'],
+      [`${w}/files`, 'files'],
       ['/', 'board'],
       [w, 'board'],
       [`${w}/n/${itemId}`, 'board'],
@@ -31,6 +32,7 @@ describe('tabs', () => {
     expect(tabPath('chat', workspaceId, last)).toBe(`/w/${other}/a/${agentId}`);
     expect(tabPath('chat', workspaceId, null)).toBe(`/w/${workspaceId}/chat`);
     expect(tabPath('chats', workspaceId, last)).toBe(`/w/${workspaceId}/chats`);
+    expect(tabPath('files', workspaceId, last)).toBe(`/w/${workspaceId}/files`);
     expect(tabPath('board', null, last)).toBe('/');
   });
 });

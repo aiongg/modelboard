@@ -10,6 +10,8 @@ export type Route =
   | { readonly kind: 'chats'; readonly workspaceId: WorkspaceId | null }
   /** Small screens' Chat tab with no chat to show yet. */
   | { readonly kind: 'chat'; readonly workspaceId: WorkspaceId | null }
+  /** Small screens' Files tab: the workspace's file tree and changes. */
+  | { readonly kind: 'files'; readonly workspaceId: WorkspaceId | null }
   | { readonly kind: 'agent'; readonly workspaceId: WorkspaceId; readonly agentId: AgentId }
   | { readonly kind: 'note'; readonly workspaceId: WorkspaceId; readonly itemId: ItemId }
   | { readonly kind: 'github'; readonly workspaceId: WorkspaceId; readonly itemId: ItemId }
@@ -34,10 +36,10 @@ const settingsRoute = (
     : { kind: 'settings', workspaceId, section };
 };
 
-const isTabName = (name: string | undefined): name is 'chats' | 'chat' =>
-  name === 'chats' || name === 'chat';
+const isTabName = (name: string | undefined): name is 'chats' | 'chat' | 'files' =>
+  name === 'chats' || name === 'chat' || name === 'files';
 
-/** `/`, `/settings`, `/chats`, `/chat`, `/w/:workspaceId`, `…/settings/:section`, `…/chats` and `…/chat` under either, and under a workspace `…/a/:agentId`, `…/n/:itemId`, `…/g/:itemId`, `…/f/:itemId`, `…/d/:itemId`; ids are UUIDs. */
+/** `/`, `/settings`, `/chats`, `/chat`, `/files`, `/w/:workspaceId`, `…/settings/:section`, `…/chats`, `…/chat` and `…/files` under either, and under a workspace `…/a/:agentId`, `…/n/:itemId`, `…/g/:itemId`, `…/f/:itemId`, `…/d/:itemId`; ids are UUIDs. */
 export const parseRoute = (pathname: string): Route => {
   const segments = pathname.split('/').filter(Boolean).map(decodeURIComponent);
   if (segments.length === 0) return { kind: 'home' };
@@ -94,6 +96,7 @@ export const routePath = (route: Route): string => {
       return `/w/${route.workspaceId}/d/${route.itemId}`;
     case 'chats':
     case 'chat':
+    case 'files':
       return `${route.workspaceId === null ? '' : `/w/${route.workspaceId}`}/${route.kind}`;
     case 'settings': {
       const base = route.workspaceId === null ? '' : `/w/${route.workspaceId}`;
@@ -120,6 +123,10 @@ export const chatsPath = (workspaceId: WorkspaceId | null): string =>
 /** The Chat tab with no chat open, over the board of `workspaceId`. */
 export const noChatPath = (workspaceId: WorkspaceId | null): string =>
   routePath({ kind: 'chat', workspaceId });
+
+/** The Files tab, over the board of `workspaceId`; null when no workspace is open. */
+export const filesPath = (workspaceId: WorkspaceId | null): string =>
+  routePath({ kind: 'files', workspaceId });
 
 /** The workspace a route shows, if any. */
 export const routeWorkspaceId = (route: Route): WorkspaceId | null =>
