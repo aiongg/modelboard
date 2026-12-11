@@ -45,6 +45,8 @@ export const apiPaths = {
     return `/api/workspaces/${id}/diff/${op}${text === '' ? '' : `?${text}`}`;
   },
   workspaceAllFiles: (id: WorkspaceId) => `/api/workspaces/${id}/files/all`,
+  workspaceSearchFiles: (id: WorkspaceId, q: string, caseSensitive: boolean) =>
+    `/api/workspaces/${id}/files/search?q=${encodeURIComponent(q)}&case=${String(caseSensitive)}`,
   workspaceCommands: (id: WorkspaceId, account: string | null) =>
     account === null
       ? `/api/workspaces/${id}/commands`
@@ -168,6 +170,37 @@ export type ListFilesResponse = z.infer<typeof ListFilesResponse>;
 export const AllFilesResponse = z.object({ paths: z.array(z.string()), truncated: z.boolean() });
 export type AllFilesResponse = z.infer<typeof AllFilesResponse>;
 
+export const FILE_SEARCH_QUERY_MAX = 500;
+
+/**
+ * GET …/files/search?q=&case=: lines of the workspace's files that hold `q` as typed (not a
+ * pattern), ignoring case unless `case` is true. Files git ignores are skipped.
+ */
+export const SearchFilesQuery = z.object({
+  q: z.string().min(1).max(FILE_SEARCH_QUERY_MAX),
+  case: z.stringbool().default(false),
+});
+export type SearchFilesQuery = z.infer<typeof SearchFilesQuery>;
+
+/** A line holding a match: `ranges` are `[start, end)` offsets into `text` (UTF-16 units). */
+export const TextMatch = z.object({
+  /** Relative to the workspace folder. */
+  path: z.string(),
+  /** 1-based. */
+  line: z.number().int().min(1),
+  /** The line, clipped around its first match (`clipMatchLine`). */
+  text: z.string(),
+  ranges: z.array(z.tuple([z.number().int().min(0), z.number().int().min(0)])),
+});
+export type TextMatch = z.infer<typeof TextMatch>;
+
+/** `truncated` when there were more matches than the response holds, or the search ran out of time. */
+export const SearchFilesResponse = z.object({
+  matches: z.array(TextMatch),
+  truncated: z.boolean(),
+});
+export type SearchFilesResponse = z.infer<typeof SearchFilesResponse>;
+
 /** GET /api/workspaces: every workspace; the client splits open and recent. */
 export const ListWorkspacesResponse = z.object({ workspaces: z.array(Workspace) });
 export type ListWorkspacesResponse = z.infer<typeof ListWorkspacesResponse>;
@@ -179,7 +212,10 @@ export type ListWorkspacesResponse = z.infer<typeof ListWorkspacesResponse>;
 export const CreateWorkspaceInput = z.object({ id: WorkspaceId, path: InputPath });
 export type CreateWorkspaceInput = z.infer<typeof CreateWorkspaceInput>;
 
-/** PATCH /api/workspaces/:id. `open: true` bumps lastOpenedAt; `open: false` clears tabIndex. */
+/**
+ * PATCH /api/workspaces/:id. `open: true` bumps lastOpenedAt; `open: false` clears tabIndex.
+ * `tabIndex` moves an open tab to that position and renumbers the others.
+ */
 export const UpdateWorkspacePatch = z
   .strictObject({ open: z.boolean().optional(), tabIndex: z.number().int().min(0).optional() })
   .refine((patch) => Object.keys(patch).length > 0, {
@@ -393,6 +429,7 @@ export const API_ERROR_CODES = [
   'auth_not_configured',
   'host_unavailable',
   'machine_unavailable',
+  'unavailable',
 ] as const;
 export const ApiErrorCode = z.enum(API_ERROR_CODES);
 export type ApiErrorCode = z.infer<typeof ApiErrorCode>;
@@ -408,6 +445,7 @@ export const API_ERROR_STATUS = {
   auth_not_configured: 503,
   host_unavailable: 503,
   machine_unavailable: 503,
+  unavailable: 503,
 } as const satisfies Record<ApiErrorCode, number>;
 
 /** Body of every non-2xx response. */

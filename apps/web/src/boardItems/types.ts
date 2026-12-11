@@ -3,6 +3,7 @@ import type {
   BoardItem,
   DiffData,
   FileSelection,
+  FileSidebar,
   ItemId,
   ItemKind,
   NoteColor,
@@ -42,8 +43,12 @@ export interface BoardItemContext {
   readonly files: FileSource;
   /** The workspace folder's name. */
   readonly workspaceName: string;
-  /** Shows another file or folder in a file window. */
-  readonly onFileNavigate: (id: ItemId, path: string) => void;
+  /** Shows another file (at a line, or none) or folder in a file window. */
+  readonly onFileNavigate: (id: ItemId, path: string, line: number | null) => void;
+  /** Saves a file window's sidebar width and whether it shows. */
+  readonly onFileSidebar: (id: ItemId, sidebar: FileSidebar) => void;
+  /** Opens `path` in a new file window beside the window `id`. */
+  readonly onFileOpenInNewWindow: (id: ItemId, path: string, line: number | null) => void;
   /** Sets or clears the lines picked in a file window. */
   readonly onFileSelect: (id: ItemId, selection: FileSelection | null) => void;
   /** The workspace's git diffs, for diff windows. */

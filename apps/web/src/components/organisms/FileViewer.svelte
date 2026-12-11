@@ -1,22 +1,22 @@
 <script lang="ts">
+  import AppWindow from '@lucide/svelte/icons/app-window';
+  import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+  import ArrowRight from '@lucide/svelte/icons/arrow-right';
   import Code from '@lucide/svelte/icons/code';
+  import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import Eye from '@lucide/svelte/icons/eye';
-  import FileIcon from '@lucide/svelte/icons/file';
-  import FolderIcon from '@lucide/svelte/icons/folder';
-  import FolderOpen from '@lucide/svelte/icons/folder-open';
-  import FileSearch from '@lucide/svelte/icons/file-search';
-  import Search from '@lucide/svelte/icons/search';
+  import PanelLeft from '@lucide/svelte/icons/panel-left';
+  import PanelLeftClose from '@lucide/svelte/icons/panel-left-close';
   import {
+    FILE_SIDEBAR_MIN_WIDTH,
     FILE_TEXT_MAX_BYTES,
     fileLanguage,
-    joinPath,
-    parentPath,
     selectionRange,
-    type FileSelection,
     type FileContent,
-    type FileEntry,
+    type FileSelection,
+    type FileSidebar,
   } from '@modelboard/shared';
-  import type { Snippet } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { onVisibility } from '../../lib/actions/visible.ts';
   import { formatBytes, pathCrumbs } from '../../lib/core/files.ts';
@@ -24,9 +24,10 @@
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
   import Markdown from '../atoms/Markdown.svelte';
+  import Popover from '../atoms/Popover.svelte';
   import Spinner from '../atoms/Spinner.svelte';
-  import QuickOpen from './QuickOpen.svelte';
   import type { FileSource } from '../types.ts';
+  import FileSidebarView from './FileSidebar.svelte';
 
   interface Props {
     source: FileSource;
@@ -39,8 +40,17 @@
     onSelect: (selection: FileSelection | null) => void;
     /** The workspace folder's name, the first crumb. */
     rootName: string;
-    /** Opens another file or folder in this viewer. */
-    onNavigate: (path: string) => void;
+    /** Opens another file (at a line, or none) or folder in this viewer. */
+    onNavigate: (path: string, line: number | null) => void;
+    /** The saved sidebar width and whether it shows, for wide viewers. */
+    sidebar: FileSidebar;
+    onSidebar: (sidebar: FileSidebar) => void;
+    /** Shows the file in a window of its own, beside this one. */
+    onOpenInNewWindow?: (path: string, line: number | null) => void;
+    /** Ctrl/Cmd+F and Ctrl/Cmd+P go to the sidebar's search (the active window, a full screen). */
+    shortcuts: boolean;
+    /** Full screen on a phone: 48 px targets in the header. */
+    touch?: boolean;
     /** Before the path: a window's grip, a back button. */
     leading?: Snippet;
     /** After the actions: a close button. */
@@ -57,6 +67,11 @@
     onSelect,
     rootName,
     onNavigate,
+    sidebar,
+    onSidebar,
+    onOpenInNewWindow,
+    shortcuts,
+    touch = false,
     leading,
     trailing,
     dragHandle,
@@ -64,20 +79,34 @@
 
   /** How often an open file is checked for changes. */
   const POLL_MS = 3_000;
+  /** Narrower viewers show the sidebar as a drawer over the code. */
+  const DOCK_MIN_WIDTH = 640;
+  /** The code keeps at least this much room beside a docked sidebar. */
+  const CODE_MIN_WIDTH = 240;
 
   type Shown =
-    | { kind: 'dir'; path: string; mtime: number; entries: FileEntry[] }
+    | { kind: 'dir'; path: string; mtime: number }
     | { kind: 'file'; path: string; mtime: number; content: FileContent };
 
   let shown = $state<Shown | null>(null);
   let error = $state<string | null>(null);
-  /** For a file: its folder's listing, shown in place of the file. */
-  let folder = $state<{ path: string; entries: FileEntry[] } | null>(null);
   let markdownSource = $state(false);
   let onScreen = $state(true);
   let request = 0;
-  let quickOpen = $state(false);
-  let codeView = $state<{ openSearch: () => void; clearSelection: () => void }>();
+  let codeView = $state<{ clearSelection: () => void; revealLine: (line: number) => void }>();
+  let sidebarView = $state<{
+    focusSearch: (section: 'line' | 'file') => void;
+    reveal: (folder: string) => void;
+  }>();
+  let width = $state(0);
+  let drawerOpen = $state(false);
+  /** The width while the sidebar's edge is dragged. */
+  let dragWidth = $state<number | null>(null);
+  let query = $state('');
+  let caseSensitive = $state(false);
+  let menuOpen = $state(false);
+  let menuAnchor = $state<HTMLElement>();
+  let aside = $state<HTMLElement>();
 
   const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
@@ -87,7 +116,7 @@
       const stat = await source.stat(target);
       const next: Shown =
         stat.kind === 'dir'
-          ? { kind: 'dir', path: target, mtime: stat.mtime, entries: await source.list(target) }
+          ? { kind: 'dir', path: target, mtime: stat.mtime }
           : {
               kind: 'file',
               path: target,
@@ -105,18 +134,18 @@
   // A new path starts over; the old view stays until the new one is there.
   $effect(() => {
     const target = path;
-    folder = null;
     markdownSource = false;
     error = null;
     void load(target);
   });
 
-  // While on screen, reloads when the file or folder changes on disk.
+  // While on screen, reloads when the file changes on disk.
   $effect(() => {
     if (!onScreen) return;
     const timer = setInterval(() => {
       const current = shown;
       if (document.visibilityState !== 'visible' || current?.path !== path) return;
+      if (current.kind !== 'file') return;
       const ticket = request;
       source.stat(current.path).then(
         (stat) => {
@@ -130,47 +159,188 @@
     };
   });
 
-  async function toggleFolder(): Promise<void> {
-    if (folder) {
-      folder = null;
-      return;
-    }
-    const dir = parentPath(path);
-    try {
-      const entries = await source.list(dir);
-      folder = { path: dir, entries };
-    } catch (err) {
-      error = message(err);
-    }
-  }
-
-  function open(dir: string, entry: FileEntry): void {
-    folder = null;
-    onNavigate(joinPath(dir, entry.name));
-  }
-
   const current = $derived(shown?.path === path ? shown : null);
   const content = $derived(current?.kind === 'file' ? current.content : null);
   const language = $derived(fileLanguage(path));
-  const rendersMarkdown = $derived(
-    content?.kind === 'text' && language === 'markdown' && !markdownSource,
-  );
-  const listing = $derived(
-    folder ?? (current?.kind === 'dir' ? { path: current.path, entries: current.entries } : null),
-  );
+  const isMarkdown = $derived(content?.kind === 'text' && language === 'markdown');
+  const rendersMarkdown = $derived(isMarkdown && !markdownSource);
   const crumbs = $derived(pathCrumbs(path, rootName));
   const versioned = (url: string, mtime: number): string => `${url}&v=${String(mtime)}`;
+
+  const narrow = $derived(width > 0 && width < DOCK_MIN_WIDTH);
+  const docked = $derived(!narrow && sidebar.open);
+  const sidebarShows = $derived(docked || (narrow && drawerOpen));
+  const sidebarWidth = $derived(
+    Math.max(FILE_SIDEBAR_MIN_WIDTH, Math.min(dragWidth ?? sidebar.width, width - CODE_MIN_WIDTH)),
+  );
+
+  // A folder has nothing to show but the tree.
+  $effect(() => {
+    if (current?.kind === 'dir' && narrow) untrack(() => (drawerOpen = true));
+  });
+
+  // Files visited in this viewer, for back and forward; not saved.
+  let history = $state<{ path: string; line: number | null }[]>([]);
+  let at = $state(-1);
+  /** The path a back or forward step is going to. */
+  let stepping: string | null = null;
+
+  $effect(() => {
+    const visited = { path, line };
+    untrack(() => {
+      if (stepping === visited.path) {
+        stepping = null;
+        return;
+      }
+      if (history[at]?.path === visited.path) {
+        history[at] = visited;
+        return;
+      }
+      history = [...history.slice(0, at + 1), visited];
+      at = history.length - 1;
+    });
+  });
+
+  function step(by: -1 | 1): void {
+    const target = history[at + by];
+    if (!target) return;
+    at += by;
+    stepping = target.path;
+    onNavigate(target.path, target.line);
+  }
+
+  async function showSidebar(): Promise<void> {
+    if (narrow) drawerOpen = true;
+    else if (!sidebar.open) onSidebar({ width: sidebar.width, open: true });
+    await tick();
+  }
+
+  function toggleSidebar(): void {
+    if (narrow) drawerOpen = !drawerOpen;
+    else onSidebar({ width: sidebar.width, open: !sidebar.open });
+  }
+
+  function openFromSidebar(target: string, targetLine: number | null): void {
+    if (narrow) drawerOpen = false;
+    onNavigate(target, targetLine);
+  }
+
+  function goToLine(target: number): void {
+    if (narrow) drawerOpen = false;
+    markdownSource = true;
+    onNavigate(path, target);
+    codeView?.revealLine(target);
+  }
+
+  async function revealFolder(folder: string): Promise<void> {
+    await showSidebar();
+    sidebarView?.reveal(folder);
+  }
+
+  /** Escape in the drawer closes it, once the search box has nothing left to clear. */
+  function onEscape(event: KeyboardEvent): void {
+    if (event.key !== 'Escape' || !narrow || !drawerOpen || event.defaultPrevented) return;
+    if (event.target instanceof Node && aside?.contains(event.target)) {
+      event.preventDefault();
+      drawerOpen = false;
+    }
+  }
+
+  function onShortcut(event: KeyboardEvent): void {
+    if (!shortcuts || event.altKey || !(event.ctrlKey || event.metaKey)) return;
+    const key = event.key.toLowerCase();
+    if (key !== 'f' && key !== 'p') return;
+    event.preventDefault();
+    void showSidebar().then(() => sidebarView?.focusSearch(key === 'f' ? 'line' : 'file'));
+  }
+
+  /** Dragging the sidebar's right edge resizes it; the width is saved on release. */
+  const resizeEdge: Attachment<HTMLElement> = (node) => {
+    let start: { x: number; width: number; scale: number } | null = null;
+    const onDown = (event: PointerEvent) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      node.setPointerCapture(event.pointerId);
+      const box = node.parentElement;
+      // The board may be zoomed: screen pixels per viewer pixel.
+      const scale = box ? box.getBoundingClientRect().width / box.offsetWidth || 1 : 1;
+      start = { x: event.clientX, width: sidebarWidth, scale };
+    };
+    const onMove = (event: PointerEvent) => {
+      if (!start) return;
+      dragWidth = start.width + (event.clientX - start.x) / start.scale;
+    };
+    const onUp = () => {
+      if (!start) return;
+      start = null;
+      if (dragWidth !== null) onSidebar({ width: Math.round(sidebarWidth), open: true });
+      dragWidth = null;
+    };
+    node.addEventListener('pointerdown', onDown);
+    node.addEventListener('pointermove', onMove);
+    node.addEventListener('pointerup', onUp);
+    node.addEventListener('pointercancel', onUp);
+    return () => {
+      node.removeEventListener('pointerdown', onDown);
+      node.removeEventListener('pointermove', onMove);
+      node.removeEventListener('pointerup', onUp);
+      node.removeEventListener('pointercancel', onUp);
+    };
+  };
 
   /** Keeps the end of a long path in view. */
   const scrollToEnd: Attachment<HTMLElement> = (node) => {
     // Reads `crumbs`, so it runs again when the path changes.
     if (crumbs.length > 0) node.scrollLeft = node.scrollWidth;
   };
+
+  function choose(action: () => void): void {
+    menuOpen = false;
+    action();
+  }
 </script>
 
-<section class="viewer" {@attach onVisibility((visible) => (onScreen = visible))}>
+<!-- Capture: runs before the board's own Ctrl/Cmd+P, which then sees the key taken. -->
+<svelte:window onkeydowncapture={onShortcut} onkeydown={onEscape} />
+
+<section
+  class="viewer"
+  class:touch
+  bind:clientWidth={width}
+  {@attach onVisibility((visible) => (onScreen = visible))}
+>
   <header class="header" data-pan-ignore {@attach dragHandle}>
     {@render leading?.()}
+    <span class="actions" data-drag-ignore>
+      <IconButton
+        icon={sidebarShows ? PanelLeftClose : PanelLeft}
+        label={sidebarShows ? 'Hide files' : 'Show files'}
+        size="sm"
+        active={sidebarShows}
+        aria-expanded={sidebarShows}
+        onclick={toggleSidebar}
+      />
+      {#if !touch}
+        <IconButton
+          icon={ArrowLeft}
+          label="Back"
+          size="sm"
+          disabled={at <= 0}
+          onclick={() => {
+            step(-1);
+          }}
+        />
+        <IconButton
+          icon={ArrowRight}
+          label="Forward"
+          size="sm"
+          disabled={at >= history.length - 1}
+          onclick={() => {
+            step(1);
+          }}
+        />
+      {/if}
+    </span>
     <nav class="crumbs" aria-label="Path" {@attach scrollToEnd}>
       {#each crumbs as crumb, index (crumb.path)}
         {#if index > 0}<span class="separator" aria-hidden="true">/</span>{/if}
@@ -180,9 +350,8 @@
           <button
             type="button"
             class="crumb"
-            onclick={() => {
-              onNavigate(crumb.path);
-            }}
+            title="Show in the sidebar"
+            onclick={() => void revealFolder(crumb.path)}
           >
             {crumb.name}
           </button>
@@ -190,150 +359,201 @@
       {/each}
     </nav>
     <span class="actions" data-drag-ignore>
-      <IconButton
-        icon={FileSearch}
-        label="Go to file"
-        size="sm"
-        onclick={() => {
-          quickOpen = true;
-        }}
-      />
-      {#if content?.kind === 'text' && !folder && !rendersMarkdown}
+      <span class="menu-anchor" bind:this={menuAnchor}>
         <IconButton
-          icon={Search}
-          label="Search in file"
+          icon={Ellipsis}
+          label="More"
           size="sm"
-          onclick={() => codeView?.openSearch()}
-        />
-      {/if}
-      {#if content?.kind === 'text' && language === 'markdown' && !folder}
-        <IconButton
-          icon={markdownSource ? Eye : Code}
-          label={markdownSource ? 'Show rendered' : 'Show source'}
-          size="sm"
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
           onclick={() => {
-            markdownSource = !markdownSource;
+            menuOpen = !menuOpen;
           }}
         />
-      {/if}
-      {#if current?.kind === 'file'}
-        <IconButton
-          icon={folder ? FolderOpen : FolderIcon}
-          label={folder ? 'Back to the file' : 'Show the folder'}
-          size="sm"
-          active={folder !== null}
-          onclick={() => void toggleFolder()}
-        />
-      {/if}
+        <Popover
+          open={menuOpen}
+          anchor={menuAnchor}
+          align="end"
+          width="220px"
+          label="File actions"
+          onClose={() => {
+            menuOpen = false;
+          }}
+        >
+          <div class="menu" role="menu" aria-label="File actions">
+            {#if touch}
+              <button
+                type="button"
+                class="item"
+                role="menuitem"
+                disabled={at <= 0}
+                onclick={() => {
+                  choose(() => {
+                    step(-1);
+                  });
+                }}
+              >
+                <Icon icon={ArrowLeft} size={16} /> Previous file
+              </button>
+              <button
+                type="button"
+                class="item"
+                role="menuitem"
+                disabled={at >= history.length - 1}
+                onclick={() => {
+                  choose(() => {
+                    step(1);
+                  });
+                }}
+              >
+                <Icon icon={ArrowRight} size={16} /> Next file
+              </button>
+            {/if}
+            {#if isMarkdown}
+              <button
+                type="button"
+                class="item"
+                role="menuitem"
+                onclick={() => {
+                  choose(() => (markdownSource = !markdownSource));
+                }}
+              >
+                <Icon icon={markdownSource ? Eye : Code} size={16} />
+                {markdownSource ? 'Show rendered' : 'Show source'}
+              </button>
+            {/if}
+            {#if onOpenInNewWindow}
+              <button
+                type="button"
+                class="item"
+                role="menuitem"
+                disabled={current?.kind !== 'file'}
+                onclick={() => {
+                  choose(() => {
+                    onOpenInNewWindow(path, line);
+                  });
+                }}
+              >
+                <Icon icon={AppWindow} size={16} /> Open in new window
+              </button>
+            {/if}
+            {#if !touch && !isMarkdown && !onOpenInNewWindow}
+              <p class="item none">No actions for this file</p>
+            {/if}
+          </div>
+        </Popover>
+      </span>
       {@render trailing?.()}
     </span>
   </header>
 
-  <div class="body">
-    {#if error !== null && !current}
-      <p class="notice">{error}</p>
-    {:else if !current}
-      <span class="notice"><Spinner /></span>
-    {:else if listing}
-      <ul class="listing" data-scroll-region data-pan-ignore data-drag-ignore>
-        {#if listing.path !== ''}
-          <li>
-            <button
-              type="button"
-              class="entry"
-              onclick={() => {
-                folder = null;
-                onNavigate(parentPath(listing.path));
-              }}
-            >
-              <Icon icon={FolderIcon} size={16} />
-              <span class="name">..</span>
-            </button>
-          </li>
-        {/if}
-        {#each listing.entries as entry (entry.name)}
-          <li>
-            <button
-              type="button"
-              class="entry"
-              class:selected={joinPath(listing.path, entry.name) === path}
-              onclick={() => {
-                open(listing.path, entry);
-              }}
-            >
-              <Icon icon={entry.kind === 'dir' ? FolderIcon : FileIcon} size={16} />
-              <span class="name">{entry.name}</span>
-              {#if entry.size !== undefined}
-                <span class="size">{formatBytes(entry.size)}</span>
-              {/if}
-            </button>
-          </li>
-        {:else}
-          <li class="empty">Empty folder</li>
-        {/each}
-      </ul>
-    {:else if content}
-      {#if content.truncated}
-        <p class="banner">
-          Showing the first {formatBytes(FILE_TEXT_MAX_BYTES)} of {formatBytes(content.size)}
-        </p>
-      {/if}
-      {#if content.kind === 'text' && rendersMarkdown}
-        <div class="document" data-scroll-region data-pan-ignore data-drag-ignore>
-          <Markdown source={content.text ?? ''} />
-        </div>
-      {:else if content.kind === 'text'}
-        <div class="code">
-          <CodeView
-            bind:this={codeView}
-            text={content.text ?? ''}
-            {language}
-            {line}
-            {selection}
-            {onSelect}
-          />
-        </div>
-        {#if selection}
-          <div class="selection-bar">
-            <span>
-              {selection.from === selection.to ? 'Line' : 'Lines'}
-              {selectionRange(selection).replace('-', '\u2013')} selected
-            </span>
-            <button type="button" onclick={() => codeView?.clearSelection()}>Clear</button>
-          </div>
-        {/if}
-      {:else if content.kind === 'image'}
-        <div class="media" data-scroll-region data-pan-ignore data-drag-ignore>
-          <img src={versioned(source.rawUrl(path), content.mtime)} alt={path} />
-        </div>
-      {:else if content.kind === 'pdf'}
-        <iframe
-          class="pdf"
-          title={path}
-          src={versioned(source.rawUrl(path), content.mtime)}
-          data-pan-ignore
-          data-drag-ignore
-        ></iframe>
-        <a class="banner" href={source.rawUrl(path)} target="_blank" rel="noopener">
-          Open the PDF in a new tab
-        </a>
-      {:else}
-        <p class="notice">Binary file, {formatBytes(content.size)}</p>
-      {/if}
+  <div class="body" class:resizing={dragWidth !== null}>
+    <!-- Kept mounted while hidden, so the tree keeps its open folders. -->
+    <aside
+      class="side"
+      class:docked
+      class:drawer={narrow}
+      class:hidden={!sidebarShows}
+      style:width={docked ? `${String(sidebarWidth)}px` : undefined}
+      aria-label="Files"
+      bind:this={aside}
+    >
+      <FileSidebarView
+        bind:this={sidebarView}
+        bind:query
+        bind:caseSensitive
+        {source}
+        {path}
+        isFolder={current?.kind === 'dir'}
+        text={content?.kind === 'text' ? (content.text ?? '') : null}
+        onOpen={openFromSidebar}
+        onLine={goToLine}
+      />
+    </aside>
+    {#if docked}
+      <div
+        class="edge"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize the sidebar"
+        data-pan-ignore
+        data-drag-ignore
+        {@attach resizeEdge}
+      ></div>
     {/if}
+    {#if narrow && drawerOpen}
+      <button
+        type="button"
+        class="scrim"
+        aria-label="Close the sidebar"
+        data-pan-ignore
+        data-drag-ignore
+        onclick={() => {
+          drawerOpen = false;
+        }}
+      ></button>
+    {/if}
+
+    <div class="pane">
+      {#if error !== null && !current}
+        <p class="notice">{error}</p>
+      {:else if !current}
+        <span class="notice"><Spinner /></span>
+      {:else if current.kind === 'dir'}
+        <p class="notice">Pick a file</p>
+      {:else if content}
+        {#if content.truncated}
+          <p class="banner">
+            Showing the first {formatBytes(FILE_TEXT_MAX_BYTES)} of {formatBytes(content.size)}
+          </p>
+        {/if}
+        {#if content.kind === 'text' && rendersMarkdown}
+          <div class="document" data-scroll-region data-pan-ignore data-drag-ignore>
+            <Markdown source={content.text ?? ''} />
+          </div>
+        {:else if content.kind === 'text'}
+          <div class="code">
+            <CodeView
+              bind:this={codeView}
+              text={content.text ?? ''}
+              {language}
+              {line}
+              {selection}
+              {onSelect}
+              {query}
+              {caseSensitive}
+            />
+          </div>
+          {#if selection}
+            <div class="selection-bar">
+              <span>
+                {selection.from === selection.to ? 'Line' : 'Lines'}
+                {selectionRange(selection).replace('-', '–')} selected
+              </span>
+              <button type="button" onclick={() => codeView?.clearSelection()}>Clear</button>
+            </div>
+          {/if}
+        {:else if content.kind === 'image'}
+          <div class="media" data-scroll-region data-pan-ignore data-drag-ignore>
+            <img src={versioned(source.rawUrl(path), content.mtime)} alt={path} />
+          </div>
+        {:else if content.kind === 'pdf'}
+          <iframe
+            class="pdf"
+            title={path}
+            src={versioned(source.rawUrl(path), content.mtime)}
+            data-pan-ignore
+            data-drag-ignore
+          ></iframe>
+          <a class="banner" href={source.rawUrl(path)} target="_blank" rel="noopener">
+            Open the PDF in a new tab
+          </a>
+        {:else}
+          <p class="notice">Binary file, {formatBytes(content.size)}</p>
+        {/if}
+      {/if}
+    </div>
   </div>
-  <QuickOpen
-    open={quickOpen}
-    load={() => source.all()}
-    onPick={(picked: string) => {
-      quickOpen = false;
-      folder = null;
-      onNavigate(picked);
-    }}
-    onClose={() => {
-      quickOpen = false;
-    }}
-  />
 </section>
 
 <style>
@@ -403,10 +623,116 @@
     flex: none;
   }
 
+  .viewer.touch .header {
+    --touch-min: 48px;
+    /* The targets, plus the border. */
+    height: calc(var(--touch-min) + 1px);
+    padding: 0 var(--space-1);
+  }
+
+  .menu-anchor {
+    position: relative;
+    display: inline-flex;
+  }
+
+  .menu {
+    display: flex;
+    flex-direction: column;
+    padding: var(--space-1);
+  }
+
+  .item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    min-height: max(var(--control-size-sm), var(--touch-min, 0px));
+    margin: 0;
+    padding: 0 var(--space-2);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--color-ink);
+    font: inherit;
+    font-size: var(--text-sm);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .item:hover:not(:disabled) {
+    background: var(--color-surface-hover);
+  }
+
+  .item:disabled,
+  .item.none {
+    color: var(--color-ink-muted);
+    cursor: default;
+  }
+
   .body {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .body.resizing {
+    cursor: ew-resize;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .side {
+    display: flex;
+    flex: none;
+    min-height: 0;
+    border-right: 1px solid var(--color-border);
+  }
+
+  .side.hidden {
+    display: none;
+  }
+
+  .side.drawer {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 2;
+    width: min(320px, 88%);
+    box-shadow: var(--shadow-dialog);
+  }
+
+  .edge {
+    flex: none;
+    width: 8px;
+    margin: 0 -4px;
+    z-index: 1;
+    cursor: ew-resize;
+    touch-action: none;
+  }
+
+  .edge:hover,
+  .resizing .edge {
+    background: linear-gradient(var(--color-accent), var(--color-accent)) center / 2px 100%
+      no-repeat;
+  }
+
+  .scrim {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    padding: 0;
+    border: 0;
+    background: color-mix(in srgb, var(--color-ink) 18%, transparent);
+    cursor: default;
+  }
+
+  .pane {
     display: flex;
     flex: 1;
     flex-direction: column;
+    min-width: 0;
     min-height: 0;
   }
 
@@ -433,7 +759,6 @@
   }
 
   .code,
-  .listing,
   .document,
   .media,
   .pdf {
@@ -441,64 +766,11 @@
     min-height: 0;
   }
 
-  .listing,
   .document,
   .media {
     overflow: auto;
     overscroll-behavior: contain;
     touch-action: pan-x pan-y;
-  }
-
-  .listing {
-    margin: 0;
-    padding: var(--space-1) 0;
-    list-style: none;
-  }
-
-  .entry {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    width: 100%;
-    padding: var(--space-1) var(--space-3);
-    border: 0;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    font-size: var(--text-sm);
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .entry:hover {
-    background: var(--color-surface-hover);
-  }
-
-  .entry.selected {
-    background: var(--color-accent-soft);
-  }
-
-  .entry :global(svg) {
-    flex: none;
-    color: var(--color-ink-muted);
-  }
-
-  .name {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .size,
-  .empty {
-    color: var(--color-ink-muted);
-    font-size: var(--text-xs);
-  }
-
-  .empty {
-    padding: var(--space-2) var(--space-3);
   }
 
   .document {

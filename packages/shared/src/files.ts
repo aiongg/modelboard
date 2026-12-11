@@ -130,3 +130,37 @@ const MEDIA_TYPES: Readonly<Record<string, { kind: 'image' | 'pdf'; type: string
 /** Images and PDFs, which the viewer shows from their raw bytes; null for other files. */
 export const fileMedia = (path: string): { kind: 'image' | 'pdf'; type: string } | null =>
   MEDIA_TYPES[extensionOf(fileName(path))] ?? null;
+
+/** Longest line text a text-search result carries. */
+export const MATCH_LINE_MAX = 240;
+/** Characters kept before the first match when a long line is clipped. */
+const MATCH_LEAD = 40;
+
+/**
+ * A matched line for a result row: leading indentation dropped, and a line longer than `max`
+ * cut to a window around its first match, with `…` where text was cut. `ranges` (`[start, end)`,
+ * sorted) move with the text; parts outside the window are dropped.
+ */
+export const clipMatchLine = (
+  text: string,
+  ranges: readonly (readonly [number, number])[],
+  max = MATCH_LINE_MAX,
+): { text: string; ranges: [number, number][] } => {
+  const first = ranges[0]?.[0] ?? 0;
+  const indent = text.length - text.trimStart().length;
+  let start = Math.min(indent, first);
+  if (text.length - start > max)
+    start = Math.max(start, Math.min(first - MATCH_LEAD, text.length - max));
+  const end = Math.min(text.length, start + max);
+  const head = start > 0 && start > indent ? '…' : '';
+  const tail = end < text.length ? '…' : '';
+  const shift = head.length - start;
+  const limit = end - start + head.length;
+  const moved: [number, number][] = [];
+  for (const [from, to] of ranges) {
+    const a = Math.max(from + shift, head.length);
+    const b = Math.min(to + shift, limit);
+    if (a < b) moved.push([a, b]);
+  }
+  return { text: head + text.slice(start, end) + tail, ranges: moved };
+};

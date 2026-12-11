@@ -7,6 +7,7 @@ import {
   KyselyTransactionRunner,
   makeUseCases,
   NO_CHAT_SEARCH,
+  NO_TEXT_SEARCH,
   NO_GITHUB,
   NO_GIT,
   NodeFileSystem,
@@ -87,6 +88,7 @@ const setup = async () => {
       fs: new NodeFileSystem(dir),
       accounts,
       chatSearch: NO_CHAT_SEARCH,
+      textSearch: NO_TEXT_SEARCH,
       github: NO_GITHUB,
       git: NO_GIT,
     });
