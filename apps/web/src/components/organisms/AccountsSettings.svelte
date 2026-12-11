@@ -126,6 +126,10 @@
     row.signedIn === true ? 'ok' : row.signedIn === false ? 'warning' : 'idle';
   const statusText = (row: AccountRow) =>
     row.signedIn === true ? 'Signed in' : row.signedIn === false ? 'Signed out' : 'Sign-in unknown';
+  const meta = (row: AccountRow) =>
+    [statusText(row), row.email, row.plan === null ? null : planName(row.plan)]
+      .filter((part) => part !== null)
+      .join(' · ');
   const place = (group: AccountGroup) =>
     group.machine === null ? 'this computer' : group.machineName;
 </script>
@@ -202,9 +206,7 @@
               </div>
               <p class="meta">
                 {#if row.label}<span class="mono">{row.name}</span> ·{/if}
-                {statusText(row)}{#if row.email}
-                  · {row.email}{/if}{#if row.plan}
-                  · {planName(row.plan)}{/if}
+                {meta(row)}
               </p>
               {#if plan}<QuotaDetails usage={plan} {now} compact />{/if}
 
@@ -417,7 +419,7 @@
   .row {
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
+    gap: var(--space-1);
     padding: var(--space-2) var(--space-3);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-sm);
@@ -483,6 +485,10 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
+  }
+
+  .row .actions {
+    margin-top: var(--space-1);
   }
 
   .add {
