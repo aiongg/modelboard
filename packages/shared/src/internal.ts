@@ -17,6 +17,11 @@ export const internalPaths = {
   /** The agent row changed (model, effort, account); the host reloads it. */
   agentConfig: (id: AgentId) => `/internal/agents/${id}/config`,
   /** The agent's window was closed. */
+  /** GET: entries with seq > `after`, as ListEntriesResponse. */
+  agentEntries: (id: AgentId, after?: number) =>
+    after === undefined
+      ? `/internal/agents/${id}/entries`
+      : `/internal/agents/${id}/entries?after=${after}`,
   agentStop: (id: AgentId) => `/internal/agents/${id}/stop`,
   models: () => '/internal/models',
   events: () => '/internal/events',

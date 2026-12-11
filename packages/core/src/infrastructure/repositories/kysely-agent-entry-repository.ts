@@ -5,7 +5,7 @@ import { sql } from 'kysely';
 import type { AgentEntryRepository } from '../../domain/ports.ts';
 import type { AgentEntriesTable, Database } from '../db/schema.ts';
 
-const toEntity = (row: Selectable<AgentEntriesTable>): AgentEntry =>
+export const toEntity = (row: Selectable<AgentEntriesTable>): AgentEntry =>
   AgentEntry.parse({
     ...(JSON.parse(row.data) as object),
     id: row.id,

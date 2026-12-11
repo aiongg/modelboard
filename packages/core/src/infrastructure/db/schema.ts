@@ -64,6 +64,34 @@ export interface AgentEntriesTable {
   created_at: string;
 }
 
+export interface AgentSessionsTable {
+  agent_id: string;
+  /** 1-based, in the order the agent's sessions began. */
+  ordinal: number;
+  claude_session_id: string;
+  /** Claude config dir the session file lives under; null until known. */
+  config_dir: string | null;
+  created_at: string;
+}
+
+export interface AgentMarksTable {
+  /** The entry id. */
+  id: string;
+  agent_id: string;
+  /** Write order. */
+  seq: number;
+  /** user_message | permission_request | turn_result | notice */
+  kind: string;
+  session_ordinal: number | null;
+  /** The entry this mark follows. */
+  after_entry_id: string | null;
+  claude_uuid: string | null;
+  block_index: number | null;
+  /** JSON of the kind-specific fields. */
+  data: string;
+  created_at: string;
+}
+
 export interface SettingsTable {
   key: string;
   /** JSON value. */
@@ -76,5 +104,7 @@ export interface Database {
   board_items: BoardItemsTable;
   agents: AgentsTable;
   agent_entries: AgentEntriesTable;
+  agent_sessions: AgentSessionsTable;
+  agent_marks: AgentMarksTable;
   settings: SettingsTable;
 }
