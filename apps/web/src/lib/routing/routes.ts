@@ -1,6 +1,13 @@
 import { AgentId, HistoryConversationId, ItemId, MachineId, WorkspaceId } from '@modelboard/shared';
 
-export const SETTINGS_SECTIONS = ['agents', 'idle', 'board', 'machines', 'device'] as const;
+export const SETTINGS_SECTIONS = [
+  'agents',
+  'accounts',
+  'idle',
+  'board',
+  'machines',
+  'device',
+] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 export type Route =

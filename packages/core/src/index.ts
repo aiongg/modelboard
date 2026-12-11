@@ -5,6 +5,8 @@ export type { CoreDeps } from './application/deps.ts';
 export { makeUseCases } from './application/index.ts';
 export type { UseCases } from './application/index.ts';
 export type { AgentUseCases } from './application/agents.ts';
+export { makeAccountUseCases } from './application/accounts.ts';
+export type { AccountDeps, AccountUseCases } from './application/accounts.ts';
 export { readAttachments } from './application/attachments.ts';
 export type { AttachmentsRead } from './application/attachments.ts';
 export type { AgentImage } from './application/files.ts';
@@ -51,6 +53,8 @@ export {
   parseSearchOutput,
 } from './infrastructure/command-chat-search.ts';
 export { ClaudeAccountUuids } from './infrastructure/claude-account-uuids.ts';
+export { ClaudeAuth, parseAuthStatus } from './infrastructure/claude-auth.ts';
+export { ClaudeLogins, loginError, loginUrl } from './infrastructure/claude-logins.ts';
 export { EmbedHelper } from './infrastructure/history/embed-helper.ts';
 export type { EmbedHelperOptions } from './infrastructure/history/embed-helper.ts';
 export { GitProjectFolder } from './infrastructure/history/git-project-folder.ts';

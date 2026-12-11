@@ -178,7 +178,8 @@ service_env() {
 }
 api_env() {
   service_env
-  printf '%s\n' HOST=127.0.0.1 "PORT=$PORT" "STATIC_DIR=$ROOT/current/apps/web/dist"
+  printf '%s\n' HOST=127.0.0.1 "PORT=$PORT" "STATIC_DIR=$ROOT/current/apps/web/dist" \
+    "CLAUDE_BIN=$CLAUDE_BIN"
 }
 host_env() {
   service_env

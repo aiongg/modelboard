@@ -3,8 +3,11 @@ import { join } from 'node:path';
 import {
   ClaudeAccountDirectory,
   ClaudeAccountUuids,
+  ClaudeAuth,
+  ClaudeLogins,
   EmbedHelper,
   GitProjectFolder,
+  makeAccountUseCases,
   makeHistoryUseCases,
   SqliteTranscriptIndex,
   ClaudeQuotaFiles,
@@ -80,6 +83,12 @@ const main = async (): Promise<void> => {
   });
   const fs = new NodeFileSystem(config.homeDir);
   const accounts = new ClaudeAccountDirectory(config.claudeAccountCmd);
+  const logins = new ClaudeLogins(config.claudeBin);
+  const accountUseCases = makeAccountUseCases({
+    accounts,
+    auth: new ClaudeAuth(config.claudeBin),
+    logins,
+  });
   const historyIndex = new SqliteTranscriptIndex(config.historyIndexPath);
   const history = makeHistoryUseCases({
     index: historyIndex,
@@ -132,6 +141,7 @@ const main = async (): Promise<void> => {
   });
   const peer = new LocalPeer(useCases.agents, host, logger);
   const app = createApp({
+    accounts: accountUseCases,
     useCases,
     history,
     hub,
@@ -187,6 +197,7 @@ const main = async (): Promise<void> => {
     hubLink.close();
     machines.close();
     peerApi.close();
+    logins.close();
     server.close((err) => {
       Promise.all([host.close(), db.destroy(), historyIndex.close()])
         .catch((closeErr: unknown) => {

@@ -1,6 +1,13 @@
 <script lang="ts">
-  import type { MachineSummary, UpdateSettingsPatch, WorkspaceId } from '@modelboard/shared';
+  import type {
+    MachineId,
+    MachineSummary,
+    UpdateSettingsPatch,
+    WorkspaceId,
+  } from '@modelboard/shared';
+  import { untrack } from 'svelte';
   import Dialog from '../components/atoms/Dialog.svelte';
+  import AccountsSettings from '../components/organisms/AccountsSettings.svelte';
   import AgentDefaultsSettings from '../components/organisms/AgentDefaultsSettings.svelte';
   import BoardSettings from '../components/organisms/BoardSettings.svelte';
   import DeviceSettings from '../components/organisms/DeviceSettings.svelte';
@@ -9,7 +16,9 @@
   import MachinesSettings from '../components/organisms/MachinesSettings.svelte';
   import SettingsScreen from '../components/organisms/SettingsScreen.svelte';
   import ItemFullscreen from '../components/templates/ItemFullscreen.svelte';
-  import type { SettingsSectionView } from '../components/types.ts';
+  import type { PlanUsage, SettingsSectionView } from '../components/types.ts';
+  import { accountGroups } from '../lib/core/accountGroups.ts';
+  import { quotaKey } from '../lib/core/quota.ts';
   import type { RetentionWarning } from '../lib/core/retention.ts';
   import type { InputDevicePreference } from '../lib/core/wheel.ts';
   import {
@@ -20,6 +29,7 @@
     type SettingsSection,
   } from '../lib/routing/routes.ts';
   import {
+    getAccountsStore,
     getDevicePrefsStore,
     getHubLinkStore,
     getLayoutStore,
@@ -28,6 +38,7 @@
     getRouter,
     getSettingsStore,
   } from '../lib/state/context.ts';
+  import { quotaSources } from './agentChat.ts';
   import { SETTINGS_SECTION_VIEWS } from './settingsSections.ts';
 
   interface Props {
@@ -47,6 +58,7 @@
   const machines = getMachinesStore();
   const pairing = getPairingStore();
   const hubLink = getHubLinkStore();
+  const accounts = getAccountsStore();
 
   const sections: readonly SettingsSectionView[] = SETTINGS_SECTION_VIEWS;
 
@@ -87,6 +99,73 @@
     return hubLink.connect(input);
   }
 
+  const quotaFrom = quotaSources(machines);
+  const groups = $derived(
+    accountGroups({
+      instances: [
+        { machine: null, name: 'This computer', online: true },
+        ...machines.list.map((m) => ({ machine: m.id, name: m.name, online: m.online })),
+      ],
+      answers: accounts.answers,
+      settings: (machine) => settings.of(machine).settings,
+    }),
+  );
+
+  // While Accounts is shown: each online instance's accounts and plan usage, asked of each on
+  // its own, again when a machine comes online.
+  $effect(() => {
+    if (current !== 'accounts') return;
+    const online = quotaFrom.online();
+    untrack(() => {
+      accounts.load(online);
+      settings.loadQuotaFrom(online);
+    });
+  });
+
+  type Machine = MachineId | null;
+
+  function planUsage(machine: Machine, name: string): PlanUsage | null {
+    const shared = settings.quota(machine, name);
+    if (shared === null) return null;
+    return {
+      reading: shared.reading,
+      from: shared.machine === machine ? null : quotaFrom.name(shared.machine),
+    };
+  }
+
+  /** The accounts new chats pick from, after one was added, signed in or signed out. */
+  function reloadPickable(machine: Machine) {
+    void (machine === null ? settings.load() : settings.loadMachine(machine));
+  }
+
+  const accountActions = {
+    onRename: (machine: Machine, name: string, label: string | null) => {
+      void settings.update({ accountLabels: { [name]: label } }, machine);
+    },
+    onMakeDefault: (machine: Machine, name: string | null) => {
+      void settings.update({ defaultAccount: name }, machine);
+    },
+    onAdd: async (machine: Machine, name: string) => {
+      const added = await accounts.add(machine, name);
+      if (added) reloadPickable(machine);
+      return added;
+    },
+    onSignIn: (machine: Machine, name: string) => {
+      void accounts.startLogin(machine, name);
+    },
+    onSubmitCode: (machine: Machine, name: string, code: string) => {
+      void accounts.submitCode(machine, name, code).then((signedIn) => {
+        if (signedIn) reloadPickable(machine);
+      });
+    },
+    onCloseSignIn: (machine: Machine, name: string) => {
+      void accounts.cancelLogin(machine, name);
+    },
+    onSignOut: async (machine: Machine, name: string) => {
+      if (await accounts.logout(machine, name)) reloadPickable(machine);
+    },
+  };
+
   /** A small screen stacks the section on the list; a large one swaps it in place. */
   function select(id: string) {
     const next = SETTINGS_SECTIONS.find((s) => s === id);
@@ -125,6 +204,15 @@
         models={settings.models}
         {retentionWarnings}
         onChange={update}
+      />
+    {:else if current === 'accounts'}
+      <AccountsSettings
+        {groups}
+        busy={(machine: Machine, name: string) => accounts.busy.has(quotaKey(machine, name))}
+        error={(machine: Machine, name: string) =>
+          accounts.errors.get(quotaKey(machine, name)) ?? null}
+        usage={planUsage}
+        {...accountActions}
       />
     {:else if current === 'idle'}
       <IdleChatSettings settings={settings.settings} onChange={update} />
