@@ -1,5 +1,5 @@
 import { DomainError } from '@modelboard/core';
-import type { AgentUseCases, ItemUseCases } from '@modelboard/core';
+import type { AgentUseCases, ItemUseCases, SettingsUseCases } from '@modelboard/core';
 import type {
   AgentResponse,
   BoardItemResponse,
@@ -8,6 +8,7 @@ import type {
 } from '@modelboard/shared';
 import {
   AgentId,
+  handoffInstruction,
   ListEntriesQuery,
   OpenAgentWindowInput,
   PermissionDecisionInput,
@@ -25,6 +26,7 @@ export const agentsRouter = (
   agents: AgentUseCases,
   items: ItemUseCases,
   host: AgentHostClient,
+  settings: SettingsUseCases,
 ): Router => {
   const router = Router();
 
@@ -76,7 +78,19 @@ export const agentsRouter = (
     const id = parseWith(AgentId, req.params.id);
     const input = parseWith(SendMessageInput, req.body);
     await agents.getAgent(id);
-    await host.sendMessage(id, { ...input, source: 'user' });
+    const { messageId } = input;
+    await host.sendMessage(
+      id,
+      input.handoff === true
+        ? {
+            messageId,
+            text: handoffInstruction(await settings.getSettings(), true),
+            attachments: [],
+            source: 'user',
+            handoff: true,
+          }
+        : { messageId, text: input.text, attachments: input.attachments, source: 'user' },
+    );
     res.status(202).end();
   });
 

@@ -30,6 +30,7 @@ const user = (id: string, text = id): AgentEntry => ({
   attachments: [],
   pickup: null,
   handoff: false,
+  manualHandoff: false,
 });
 const text = (id: string, body = id): AgentEntry => ({
   ...base(id),
@@ -185,6 +186,27 @@ describe('groupTranscript', () => {
       'user:m2:failed',
     ]);
     expect(groups[2]).toMatchObject({ streaming: true, text: 'Partial' });
+  });
+
+  it('marks handoff requests by who asked, sent or still on its way', () => {
+    const automatic = { ...user('h1', 'write a handoff'), handoff: true };
+    const asked = { ...user('h2', 'write a handoff'), handoff: true, manualHandoff: true };
+    const groups = groupTranscript({
+      entries: [automatic, text('t1'), asked, text('t2')],
+      outbox: [
+        {
+          id: 'h3' as MessageId,
+          text: '',
+          createdAt,
+          attachments: [],
+          state: 'sending',
+          handoff: true,
+        },
+      ],
+    });
+    const users = groups.flatMap((g) => (g.kind === 'user' ? [g] : []));
+    expect(users.map((g) => g.handoff)).toEqual(['automatic', 'manual', 'manual']);
+    expect(users.at(-1)?.delivery).toBe('sending');
   });
 });
 

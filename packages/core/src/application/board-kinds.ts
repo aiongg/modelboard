@@ -228,7 +228,9 @@ const entryForReader = (entry: AgentEntry): object => {
       return {
         ...head,
         from: entry.handoff
-          ? 'automatic handoff request'
+          ? entry.manualHandoff
+            ? 'handoff request from the user'
+            : 'automatic handoff request'
           : entry.source === 'user'
             ? 'user'
             : { agentId: entry.source.agentId },
