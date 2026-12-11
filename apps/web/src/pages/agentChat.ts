@@ -4,16 +4,54 @@ import {
   type Agent,
   type AgentEntry,
   type AgentId,
+  type ItemId,
+  type ItemKind,
+  type MessageAttachment,
   type WorkspaceId,
 } from '@modelboard/shared';
-import type { AgentChatActions, AgentChatData } from '../components/types.ts';
+import Paperclip from '@lucide/svelte/icons/paperclip';
+import { BOARD_ITEM_KINDS } from '../boardItems/registry.ts';
+import type {
+  AgentChatActions,
+  AgentChatData,
+  AttachmentChipView,
+  IconComponent,
+} from '../components/types.ts';
+import { draftChip, itemLabel, sentChip, type ItemLabel } from '../lib/core/attachments.ts';
+import type { AttachedItem } from '../lib/core/transcript.ts';
 import { nowTimestamp } from '../lib/core/clock.ts';
 import type { OutgoingMessage } from '../lib/core/transcript.ts';
 import type { AgentsStore } from '../lib/state/agentsStore.svelte.ts';
+import type { BoardStore } from '../lib/state/boardStore.svelte.ts';
 import type { SettingsStore } from '../lib/state/settingsStore.svelte.ts';
+import type { Agents, Board } from './boardActions.ts';
 
 const NO_ENTRIES: readonly AgentEntry[] = [];
 const NO_MESSAGES: readonly OutgoingMessage[] = [];
+const NO_ATTACHMENTS: readonly MessageAttachment[] = [];
+
+const kindIcon = (kind: ItemKind | null): IconComponent =>
+  (kind && BOARD_ITEM_KINDS[kind].tool?.icon) ?? Paperclip;
+
+/** Kind and title of an item on the board now, or null when it is not there. */
+export const boardItemLabel = (board: Board, agents: Agents, itemId: ItemId): ItemLabel | null => {
+  const item = board.items.get(itemId);
+  return item ? itemLabel(item, (id) => agents.get(id)?.title ?? null) : null;
+};
+
+export const draftChipView = (board: Board, agents: Agents, itemId: ItemId): AttachmentChipView => {
+  const chip = draftChip(itemId, boardItemLabel(board, agents, itemId));
+  return { ...chip, icon: kindIcon(chip.kind) };
+};
+
+export const sentChipView = (
+  board: Board,
+  agents: Agents,
+  attached: AttachedItem,
+): AttachmentChipView => {
+  const chip = sentChip(attached, boardItemLabel(board, agents, attached.itemId));
+  return { ...chip, icon: kindIcon(chip.kind) };
+};
 
 /** Shown until the agent's record arrives (its window can come first). */
 const placeholderAgent = (
@@ -44,6 +82,7 @@ const placeholderAgent = (
 export const agentChatData = (
   agents: AgentsStore,
   settings: SettingsStore,
+  board: BoardStore,
   id: AgentId,
   workspaceId: WorkspaceId,
 ): AgentChatData => {
@@ -61,6 +100,12 @@ export const agentChatData = (
     get draft() {
       return agents.drafts.get(id) ?? '';
     },
+    get attachments() {
+      return (agents.draftAttachments.get(id) ?? NO_ATTACHMENTS).map(({ itemId }) =>
+        draftChipView(board, agents, itemId),
+      );
+    },
+    sentChip: (attached) => sentChipView(board, agents, attached),
     get outbox() {
       return agents.outbox.get(id) ?? NO_MESSAGES;
     },
@@ -80,7 +125,11 @@ export const agentChatData = (
   };
 };
 
-export const agentChatActions = (agents: AgentsStore, id: AgentId): AgentChatActions => ({
+export const agentChatActions = (
+  agents: AgentsStore,
+  id: AgentId,
+  onOpenItem: (itemId: ItemId) => void,
+): AgentChatActions => ({
   onLoad: () => {
     void agents.ensureEntries(id);
   },
@@ -93,6 +142,10 @@ export const agentChatActions = (agents: AgentsStore, id: AgentId): AgentChatAct
   onSend: (text) => {
     agents.send(id, text);
   },
+  onDetach: (itemId) => {
+    agents.detachItem(id, itemId);
+  },
+  onOpenItem,
   onRetry: (messageId) => {
     agents.retry(id, messageId);
   },

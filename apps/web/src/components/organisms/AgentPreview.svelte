@@ -72,6 +72,7 @@
       loading={!chat.loaded}
       variant="preview"
       agentTitle={chat.agentTitle}
+      sentChip={chat.sentChip}
     />
     <div class="meta">
       <span class="model">{modelName} · {chat.agent.effort}</span>

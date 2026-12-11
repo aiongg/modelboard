@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PermissionDecisionInput, SendMessageInput } from './api.ts';
+import { MessageFields, messageHasContent, PermissionDecisionInput } from './api.ts';
 import { MessageSource } from './agent-entry.ts';
 import { WorkspaceEvent } from './events.ts';
 import type { AgentId, PermissionRequestId } from './ids.ts';
@@ -24,7 +24,10 @@ export const internalPaths = {
 } as const;
 
 /** POST /internal/agents/:id/messages */
-export const InternalMessageInput = SendMessageInput.extend({ source: MessageSource });
+export const InternalMessageInput = MessageFields.extend({ source: MessageSource }).refine(
+  messageHasContent,
+  { error: 'A message needs text or an attachment' },
+);
 export type InternalMessageInput = z.infer<typeof InternalMessageInput>;
 
 /** POST /internal/agents/:id/permissions/:requestId */

@@ -1,8 +1,9 @@
-import { NotFoundError } from '@modelboard/core';
+import { NotFoundError, snapshotAttachments } from '@modelboard/core';
 import type { AccountDirectory, Clock, Repositories } from '@modelboard/core';
 import { AGENT_TITLE_MAX, DEFAULT_AGENT_TITLE } from '@modelboard/shared';
 import type {
   AccountName,
+  Agent,
   AgentContext,
   AgentId,
   AgentUsage,
@@ -20,6 +21,7 @@ import type {
   TurnResultContent,
 } from '../runtime/agent-runtime.ts';
 import type { AgentRecords } from './agent-records.ts';
+import { messagePrompt } from './attachments.ts';
 import type { PermissionBroker } from './permission-broker.ts';
 import { ensureTranscript } from './transcripts.ts';
 import type { TurnSlotSource } from './turn-slots.ts';
@@ -67,9 +69,19 @@ interface TurnOutcome {
   result: TurnResultContent | null;
 }
 
+/** A stored message waiting for its turn. */
+interface PendingMessage {
+  /** What the model receives: attached items, then the text. */
+  prompt: string;
+  /** What an untitled agent is named after. */
+  titleText: string;
+}
+
 /** What the host knows about one agent while it runs. */
 class AgentState {
-  pending: string[] = [];
+  pending: PendingMessage[] = [];
+  /** Messages are stored one at a time, in the order they arrived. */
+  receiving: Promise<void> = Promise.resolve();
   phase: 'idle' | 'waiting' | 'running' = 'idle';
   looping: Promise<void> | null = null;
   live: Live | null = null;
@@ -115,21 +127,38 @@ export class SessionManager {
   }
 
   async sendMessage(agentId: AgentId, input: InternalMessageInput): Promise<void> {
+    const agent = await this.#d.records.get(agentId);
+    const state = this.#state(agentId, agent);
+    const received = state.receiving.then(() => this.#receive(agent, state, input));
+    state.receiving = received.catch(() => undefined);
+    await received;
+  }
+
+  /** Stores the message with a snapshot of its attachments and queues it for a turn. */
+  async #receive(agent: Agent, state: AgentState, input: InternalMessageInput): Promise<void> {
     const { records, repos } = this.#d;
     const entryId = input.messageId as string as EntryId;
-    const agent = await records.get(agentId);
     if (this.#seenMessages.has(entryId) || (await repos.entries.findById(entryId))) return;
+    const attachments = await snapshotAttachments(
+      repos,
+      agent.workspaceId,
+      input.attachments.map((a) => a.itemId),
+    );
     this.#seenMessages.add(entryId);
-    const state = this.#state(agentId, agent);
-    await records.appendEntry(agentId, {
+    await records.appendEntry(agent.id, {
       id: entryId,
       kind: 'user_message',
       text: input.text,
       source: input.source,
+      attachments,
     });
     if (this.#closing) return;
-    state.pending.push(input.text);
-    state.looping ??= this.#loop(agentId, state);
+    const titles = attachments.flatMap(({ item }) => (item ? [item.title] : []));
+    state.pending.push({
+      prompt: messagePrompt(input.text, attachments),
+      titleText: input.text === '' ? titles.join('\n') : input.text,
+    });
+    state.looping ??= this.#loop(agent.id, state);
   }
 
   async interrupt(agentId: AgentId): Promise<void> {
@@ -293,9 +322,10 @@ export class SessionManager {
           const done = new Promise<TurnOutcome>((resolve) => {
             state.finishTurn = resolve;
           });
-          const text = state.pending.splice(0).join('\n\n');
-          live.session.send(text);
-          void this.#titleIfUntitled(agentId, state, live.session, text);
+          const messages = state.pending.splice(0);
+          live.session.send(messages.map((m) => m.prompt).join('\n\n'));
+          const titleText = messages.map((m) => m.titleText).join('\n\n');
+          void this.#titleIfUntitled(agentId, state, live.session, titleText);
           outcome = await done;
         } catch (err) {
           state.pending = [];

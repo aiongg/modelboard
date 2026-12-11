@@ -25,13 +25,7 @@
   import type { WindowControls, WindowRemoval } from '../components/types.ts';
   import { isBusy } from '../lib/core/agentStatus.ts';
   import { hasCommandModifier, isEditableTarget } from '../lib/actions/keyboard.ts';
-  import {
-    centreOf,
-    MAX_ZOOM,
-    MIN_ZOOM,
-    screenToWorld,
-    type Viewport,
-  } from '../lib/core/viewport.ts';
+  import { MAX_ZOOM, MIN_ZOOM, screenToWorld, type Viewport } from '../lib/core/viewport.ts';
   import { centredRect } from '../lib/core/windowGeometry.ts';
   import { routePath } from '../lib/routing/routes.ts';
   import {
@@ -44,6 +38,7 @@
     getViewportStore,
   } from '../lib/state/context.ts';
   import { agentChatActions, agentChatData } from './agentChat.ts';
+  import { boardItemActions } from './boardActions.ts';
   import { itemPath, routedItem, type ItemRoute } from './itemRoutes.ts';
 
   interface Props {
@@ -63,6 +58,8 @@
   const router = getRouter();
 
   const board = $derived(boards.get(workspaceId));
+  /** `attachItem` is what dropping a window onto an agent's window does. */
+  const itemActions = $derived(boardItemActions(board, agents, camera));
 
   /** The window last clicked or focused; a press on empty board clears it. */
   let activeId = $state<ItemId | null>(null);
@@ -85,11 +82,8 @@
     [...board.items.values()].find((i) => i.kind === 'agent' && i.data.agentId === agentId);
 
   function focusWindow(item: BoardItem | undefined): boolean {
-    if (!item) return false;
-    camera.centreOn(centreOf(item));
-    board.bringToFront(item.id);
+    if (!item || !itemActions.focusItem(item.id)) return false;
     activeId = item.id;
-    board.commit(item.id);
     return true;
   }
 
@@ -111,8 +105,11 @@
     get compact() {
       return layout.compact;
     },
-    agentChat: (id) => agentChatData(agents, settings, id, workspaceId),
-    agentActions: (id) => agentChatActions(agents, id),
+    agentChat: (id) => agentChatData(agents, settings, board, id, workspaceId),
+    agentActions: (id) =>
+      agentChatActions(agents, id, (itemId) => {
+        focusWindow(board.items.get(itemId));
+      }),
     onOpenItem: openItem,
     sourceAgentTitle: (id) => (agentItem(id) ? (agents.get(id)?.title ?? null) : null),
     onFocusAgent: (id) => {

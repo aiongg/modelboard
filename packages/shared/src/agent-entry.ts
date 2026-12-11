@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { TokenUsage } from './agent.ts';
-import { AgentId, EntryId, PermissionRequestId } from './ids.ts';
+import { ItemKind } from './board-item.ts';
+import { AgentId, EntryId, ItemId, PermissionRequestId } from './ids.ts';
 import { Timestamp } from './timestamps.ts';
 
 const EntryBase = z.object({
@@ -14,10 +15,27 @@ const EntryBase = z.object({
 export const MessageSource = z.union([z.literal('user'), z.object({ agentId: AgentId })]);
 export type MessageSource = z.infer<typeof MessageSource>;
 
+/** A board item attached to a message, as it was when the message was sent. */
+export const AttachmentSnapshot = z.object({
+  itemId: ItemId,
+  /** Null when the item no longer existed on the agent's board. */
+  item: z
+    .object({
+      kind: ItemKind,
+      /** A note's first line, an agent's title. */
+      title: z.string(),
+      /** What the agent received as the item's content. */
+      content: z.string(),
+    })
+    .nullable(),
+});
+export type AttachmentSnapshot = z.infer<typeof AttachmentSnapshot>;
+
 export const UserMessageEntry = EntryBase.extend({
   kind: z.literal('user_message'),
   text: z.string(),
   source: MessageSource,
+  attachments: z.array(AttachmentSnapshot).default([]),
 });
 
 export const AssistantTextEntry = EntryBase.extend({

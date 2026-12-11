@@ -67,6 +67,7 @@ export const openAgentsTool = (deps: OpenAgentsDeps, parentAgentId: AgentId): Ho
               messageId: newMessageId(),
               text: agents[i]?.prompt ?? '',
               source: { agentId: parentAgentId },
+              attachments: [],
             }),
           ),
         );

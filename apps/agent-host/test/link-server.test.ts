@@ -91,7 +91,7 @@ describe('link server', () => {
   it('validates commands and maps errors to api error bodies', async () => {
     const message = { messageId: newMessageId(), text: 'hi', source: 'user' };
     expect((await call('POST', internalPaths.agentMessages(known), message)).status).toBe(202);
-    expect(commands.sendMessage).toHaveBeenCalledWith(known, message);
+    expect(commands.sendMessage).toHaveBeenCalledWith(known, { ...message, attachments: [] });
     expect(await call('POST', internalPaths.agentMessages(known), { text: '' })).toMatchObject({
       status: 400,
       body: { error: { code: 'validation_failed' } },

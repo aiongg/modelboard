@@ -17,6 +17,13 @@ export const NoteData = z.object({
 });
 export type NoteData = z.infer<typeof NoteData>;
 
+/** A note's first non-empty line without heading marks, or null when it has none. */
+export const noteFirstLine = (text: string): string | null =>
+  text
+    .split('\n')
+    .map((line) => line.replace(/^#+\s*/, '').trim())
+    .find((line) => line.length > 0) ?? null;
+
 export const AgentItemData = z.object({ agentId: AgentId });
 export type AgentItemData = z.infer<typeof AgentItemData>;
 
