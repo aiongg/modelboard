@@ -226,6 +226,7 @@
   <textarea
     bind:this={field}
     class="field"
+    data-primary-field
     rows="1"
     maxlength={MESSAGE_TEXT_MAX}
     placeholder={running ? 'Queue a message' : 'Message the agent'}

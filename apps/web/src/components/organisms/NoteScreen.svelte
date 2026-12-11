@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { opensField } from '../../lib/actions/keyboard.ts';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import Trash from '@lucide/svelte/icons/trash-2';
   import { NOTE_TEXT_MAX, type NoteColor } from '@modelboard/shared';
@@ -52,7 +53,7 @@
   }
 
   function onBodyClick(event: MouseEvent) {
-    if (event.target instanceof Element && event.target.closest('a')) return;
+    if (event.target instanceof Element && event.target.closest('a, button')) return;
     // Selecting text to copy it is not a request to edit.
     if (window.getSelection()?.isCollapsed === false) return;
     startEditing();
@@ -84,6 +85,7 @@
 {#if editing}
   <textarea
     class="text"
+    data-primary-field
     aria-label="Note text"
     placeholder="Type something…"
     maxlength={NOTE_TEXT_MAX}
@@ -96,10 +98,12 @@
   <div
     class="body"
     role="button"
+    data-primary-field
     tabindex="0"
     aria-label="Edit note"
     onclick={onBodyClick}
     onkeydown={onBodyKeydown}
+    {@attach opensField(startEditing)}
   >
     <NoteMarkdown source={parts.body} empty={text === ''} />
   </div>

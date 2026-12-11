@@ -7,6 +7,7 @@ import {
   NO_CHAT_SEARCH,
   NO_TEXT_SEARCH,
   NO_GITHUB,
+  NO_GIT,
   NodeFileSystem,
   runMigrations,
   systemClock,
@@ -34,6 +35,7 @@ describe('board tools', () => {
       chatSearch: NO_CHAT_SEARCH,
       textSearch: NO_TEXT_SEARCH,
       github: NO_GITHUB,
+      git: NO_GIT,
     };
     const useCases = makeUseCases(deps);
     const { workspace } = await useCases.workspaces.openWorkspace({

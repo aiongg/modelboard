@@ -1,9 +1,11 @@
 import Bot from '@lucide/svelte/icons/bot';
+import FileDiff from '@lucide/svelte/icons/file-diff';
 import FileCode from '@lucide/svelte/icons/file-code';
 import Folder from '@lucide/svelte/icons/folder';
 import GitPullRequest from '@lucide/svelte/icons/git-pull-request';
 import StickyNote from '@lucide/svelte/icons/sticky-note';
-import type { AgentItem, FileItem, GithubItem, NoteItem } from '@modelboard/shared';
+import { diffLabel } from '@modelboard/shared';
+import type { AgentItem, DiffItem, FileItem, GithubItem, NoteItem } from '@modelboard/shared';
 import type { OverviewCardView } from '../components/types.ts';
 import { activityLabel } from '../lib/core/agentStatus.ts';
 import { itemLabel } from '../lib/core/itemChips.ts';
@@ -67,3 +69,6 @@ export const githubCard = (item: GithubItem): OverviewCardView => {
     count === 0 ? null : count === 1 ? '1 issue or PR' : `${String(count)} issues and PRs`,
   );
 };
+
+export const diffCard = (item: DiffItem): OverviewCardView =>
+  plain('Diff', FileDiff, diffLabel(item.data), item.data.path);

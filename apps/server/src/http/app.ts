@@ -10,14 +10,17 @@ import { pinoHttp } from 'pino-http';
 import type { AgentHostClient } from '../agent-host/client.ts';
 import type { AuthOptions } from './auth.ts';
 import { createAuth, requireJsonForMutations } from './auth.ts';
+import type { ChatActivityFeed } from './chat-activity-feed.ts';
 import { errorHandler } from './errors.ts';
 import type { RealtimeHub } from './realtime-hub.ts';
 import { agentsRouter } from './routes/agents.ts';
+import { chatsRouter } from './routes/chats.ts';
 import { commandsRouter } from './routes/commands.ts';
 import { filesRouter } from './routes/files.ts';
 import { uploadsRouter } from './routes/uploads.ts';
 import { fsRouter } from './routes/fs.ts';
 import { itemsRouter } from './routes/items.ts';
+import { diffRouter } from './routes/diff.ts';
 import { githubRouter } from './routes/github.ts';
 import { healthHandler, metaRouter } from './routes/meta.ts';
 import { settingsRouter } from './routes/settings.ts';
@@ -26,6 +29,7 @@ import { workspacesRouter } from './routes/workspaces.ts';
 export interface AppDeps {
   useCases: UseCases;
   hub: RealtimeHub;
+  chatActivity: ChatActivityFeed;
   host: AgentHostClient;
   meta: MetaResponse;
   auth: AuthOptions;
@@ -36,6 +40,7 @@ export interface AppDeps {
 export const createApp = ({
   useCases,
   hub,
+  chatActivity,
   host,
   meta,
   auth,
@@ -62,8 +67,10 @@ export const createApp = ({
   api.use('/workspaces/:workspaceId/commands', commandsRouter(useCases.workspaces, host));
   api.use('/workspaces/:workspaceId/files', filesRouter(useCases.files));
   api.use('/workspaces/:workspaceId/uploads', uploadsRouter(useCases.files));
+  api.use('/workspaces/:workspaceId/diff', diffRouter(useCases.diff));
   api.use('/workspaces/:workspaceId/github', githubRouter(useCases.github));
   api.use('/workspaces', workspacesRouter(useCases.workspaces, useCases.agents, hub));
+  api.use('/chats', chatsRouter(chatActivity));
   api.use('/agents', agentsRouter(useCases.agents, useCases.items, host));
   api.use(itemsRouter(useCases.items, host));
   api.use(settingsRouter(useCases.settings, host));
