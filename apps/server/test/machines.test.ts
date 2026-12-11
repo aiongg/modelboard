@@ -12,10 +12,12 @@ import type {
   WorkspaceResponse,
 } from '@modelboard/shared';
 import type { Express } from 'express';
+import pino from 'pino';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createAuthRecord, writeAuthFile } from '../src/auth/auth-file.ts';
 import type { TestApp } from './helpers.ts';
+import { MachineRegistry } from '../src/machines/registry.ts';
 import { passedResponseHeaders } from '../src/http/machines.ts';
 import { buildTestApp, readEvents, waitFor } from './helpers.ts';
 
@@ -400,5 +402,31 @@ describe('passed-through responses', () => {
       });
       expect(sent(type)['access-control-allow-origin']).toBeUndefined();
     }
+  });
+});
+
+describe('renaming', () => {
+  it('renames a machine, keeps the name across a registry reload, and refuses bad names', async () => {
+    const { machineId } = await pair();
+    const id = machineId ?? '';
+    const patch = (path: string, body: unknown) =>
+      request(hub.app)
+        .patch(path)
+        .set('Cookie', hubSession)
+        .set('Content-Type', 'application/json')
+        .send(JSON.stringify(body));
+
+    const res = await patch(`/api/machines/${id}`, { name: '  Studio  ' }).expect(200);
+    expect(res.body).toMatchObject({ id, name: 'Studio', online: true });
+    expect((await listMachines())[0]?.name).toBe('Studio');
+    const reloaded = new MachineRegistry(hub.machines.registry.path, pino({ level: 'silent' }));
+    expect((await reloaded.get(id))?.name).toBe('Studio');
+
+    await patch(`/api/machines/${id}`, { name: '   ' }).expect(400);
+    await patch(`/api/machines/${id}`, { name: 'x'.repeat(101) }).expect(400);
+    await patch(`/api/machines/${id}`, {}).expect(400);
+    await patch('/api/machines/nope', { name: 'A' }).expect(404);
+    await request(hub.app).patch(`/api/machines/${id}`).send({ name: 'A' }).expect(401);
+    expect((await listMachines())[0]?.name).toBe('Studio');
   });
 });
