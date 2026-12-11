@@ -1,0 +1,11 @@
+[Unit]
+Description=Modelboard dev servers (web :8520 behind a reverse proxy, api :8521)
+
+[Service]
+WorkingDirectory=%h/aiongg/modelboard
+ExecStart=/usr/bin/pnpm dev
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
