@@ -4,7 +4,9 @@
   import AgentDefaultsSettings from '../components/organisms/AgentDefaultsSettings.svelte';
   import BoardSettings from '../components/organisms/BoardSettings.svelte';
   import DeviceSettings from '../components/organisms/DeviceSettings.svelte';
+  import HubLinkSettings from '../components/organisms/HubLinkSettings.svelte';
   import IdleChatSettings from '../components/organisms/IdleChatSettings.svelte';
+  import MachinesSettings from '../components/organisms/MachinesSettings.svelte';
   import SettingsScreen from '../components/organisms/SettingsScreen.svelte';
   import ItemFullscreen from '../components/templates/ItemFullscreen.svelte';
   import type { SettingsSectionView } from '../components/types.ts';
@@ -19,7 +21,10 @@
   } from '../lib/routing/routes.ts';
   import {
     getDevicePrefsStore,
+    getHubLinkStore,
     getLayoutStore,
+    getMachinesStore,
+    getPairingStore,
     getRouter,
     getSettingsStore,
   } from '../lib/state/context.ts';
@@ -39,11 +44,48 @@
   const layout = getLayoutStore();
   const devicePrefs = getDevicePrefsStore();
   const router = getRouter();
+  const machines = getMachinesStore();
+  const pairing = getPairingStore();
+  const hubLink = getHubLinkStore();
 
   const sections: readonly SettingsSectionView[] = SETTINGS_SECTION_VIEWS;
 
   // Large screens always have a section beside the list.
   const current = $derived(section ?? (layout.compact ? null : SETTINGS_SECTIONS[0]));
+
+  const POLL_MS = 3000;
+  let adding = $state(false);
+
+  // While Machines is shown: the link status is read, a link that is still connecting is
+  // watched, and an open pairing code is checked for the machine that uses it.
+  $effect(() => {
+    if (current !== 'machines') return;
+    void machines.load();
+    void hubLink.load();
+    const timer = setInterval(() => {
+      if (hubLink.status?.state === 'connecting') void hubLink.load();
+      if (pairing.code !== null) void pairing.refresh();
+    }, POLL_MS);
+    return () => {
+      clearInterval(timer);
+      adding = false;
+      pairing.stop();
+    };
+  });
+
+  function startAdding() {
+    adding = true;
+    void pairing.start();
+  }
+
+  function stopAdding() {
+    adding = false;
+    pairing.stop();
+  }
+
+  async function connectHub(input: { url: string; code: string; name?: string }) {
+    return hubLink.connect(input);
+  }
 
   /** A small screen stacks the section on the list; a large one swaps it in place. */
   function select(id: string) {
@@ -88,6 +130,30 @@
       <IdleChatSettings settings={settings.settings} onChange={update} />
     {:else if current === 'board'}
       <BoardSettings settings={settings.settings} onChange={update} />
+    {:else if current === 'machines'}
+      <MachinesSettings
+        machines={machines.list}
+        loaded={machines.loaded}
+        removeError={machines.error}
+        boardAddress={location.origin}
+        {adding}
+        code={pairing.code}
+        connected={pairing.connected}
+        preparing={pairing.busy}
+        pairingError={pairing.error}
+        onAdd={startAdding}
+        onCloseAdd={stopAdding}
+        onRemove={async (machine) => {
+          await machines.remove(machine.id);
+        }}
+      />
+      <HubLinkSettings
+        status={hubLink.status}
+        busy={hubLink.busy}
+        error={hubLink.error}
+        onConnect={connectHub}
+        onDisconnect={() => hubLink.disconnect()}
+      />
     {:else}
       <DeviceSettings
         inputDevice={devicePrefs.inputDevice}
