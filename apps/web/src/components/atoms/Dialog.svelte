@@ -84,7 +84,6 @@
     height: 100%;
     padding-top: var(--safe-top);
     padding-left: var(--safe-left);
-    border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
     animation: slide-in var(--duration-medium) var(--ease-out);
   }
 
