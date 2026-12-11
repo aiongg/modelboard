@@ -6,6 +6,7 @@ import {
   newItemId,
   newMessageId,
   newWorkspaceId,
+  openTabs,
   rectsOverlap,
 } from '@modelboard/shared';
 import type {
@@ -15,6 +16,7 @@ import type {
   PickupSnapshot,
   Timestamp,
   WorkspaceEvent,
+  WorkspaceId,
 } from '@modelboard/shared';
 import { sql } from 'kysely';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -166,6 +168,28 @@ describe('use cases', () => {
       'agent.upserted',
       'board.item_upserted',
       'board.item_deleted',
+    ]);
+  });
+
+  it('moves a tab and renumbers the others, any number of times', async () => {
+    const { useCases } = await setup();
+    const { workspaces } = useCases;
+    const ids = [];
+    for (const name of ['a', 'b', 'c']) {
+      mkdirSync(join(home, name));
+      const input = { id: newWorkspaceId(), path: join(home, name) };
+      ids.push((await workspaces.openWorkspace(input)).workspace.id);
+    }
+    const [a, b, c] = ids as [WorkspaceId, WorkspaceId, WorkspaceId];
+
+    await workspaces.updateWorkspace(c, { tabIndex: 0 });
+    await workspaces.updateWorkspace(c, { tabIndex: 0 });
+
+    const order = openTabs(await workspaces.listWorkspaces()).map((w) => [w.id, w.tabIndex]);
+    expect(order).toEqual([
+      [c, 0],
+      [a, 1],
+      [b, 2],
     ]);
   });
 

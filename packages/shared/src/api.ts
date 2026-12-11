@@ -148,7 +148,10 @@ export type ListWorkspacesResponse = z.infer<typeof ListWorkspacesResponse>;
 export const CreateWorkspaceInput = z.object({ id: WorkspaceId, path: InputPath });
 export type CreateWorkspaceInput = z.infer<typeof CreateWorkspaceInput>;
 
-/** PATCH /api/workspaces/:id. `open: true` bumps lastOpenedAt; `open: false` clears tabIndex. */
+/**
+ * PATCH /api/workspaces/:id. `open: true` bumps lastOpenedAt; `open: false` clears tabIndex.
+ * `tabIndex` moves an open tab to that position and renumbers the others.
+ */
 export const UpdateWorkspacePatch = z
   .strictObject({ open: z.boolean().optional(), tabIndex: z.number().int().min(0).optional() })
   .refine((patch) => Object.keys(patch).length > 0, {
