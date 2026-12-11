@@ -42,13 +42,20 @@ export class RealtimeSync {
   readonly #boards: BoardStores;
   readonly #agents: AgentsStore;
   readonly #connect: ConnectWorkspaceEvents;
+  readonly #onConnect: () => void;
   #workspaceId: WorkspaceId | null = null;
   #stream: WorkspaceEventStream | null = null;
 
-  constructor(boards: BoardStores, agents: AgentsStore, connect: ConnectWorkspaceEvents) {
+  constructor(
+    boards: BoardStores,
+    agents: AgentsStore,
+    connect: ConnectWorkspaceEvents,
+    onConnect: () => void,
+  ) {
     this.#boards = boards;
     this.#agents = agents;
     this.#connect = connect;
+    this.#onConnect = onConnect;
   }
 
   follow(workspaceId: WorkspaceId | null): void {
@@ -62,6 +69,7 @@ export class RealtimeSync {
       onOpen: () => {
         void board.load();
         this.#agents.resync(workspaceId);
+        this.#onConnect();
       },
       onEvent: (event) => {
         dispatchWorkspaceEvent(event, board, this.#agents);

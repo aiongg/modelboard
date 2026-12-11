@@ -52,6 +52,11 @@ export class AgentsStore {
     this.#gateway = gateway;
   }
 
+  /** Some message exists only on this device (sending or failed). */
+  get hasUnsent(): boolean {
+    return [...this.outbox.values()].some((list) => list.some((m) => m.state !== 'sent'));
+  }
+
   get(id: AgentId): Agent | undefined {
     return this.agents.get(id);
   }

@@ -62,6 +62,7 @@
     bind:this={field}
     bind:value={draft}
     class="field"
+    data-unsent={canSend ? '' : undefined}
     rows="1"
     maxlength={MESSAGE_TEXT_MAX}
     placeholder={running ? 'Queue a message' : 'Message the agent'}

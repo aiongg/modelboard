@@ -6,6 +6,7 @@
   import { createHttpClient } from './lib/api/httpClient.ts';
   import { createHttpSettingsGateway } from './lib/api/httpSettingsGateway.ts';
   import { createHttpWorkspaceGateway } from './lib/api/httpWorkspaceGateway.ts';
+  import { watchAppUpdate } from './lib/realtime/appUpdate.ts';
   import { createEventSourceStreams } from './lib/realtime/eventSourceStream.ts';
   import { RealtimeSync } from './lib/realtime/realtimeSync.ts';
   import { browserHistory, Router } from './lib/routing/router.svelte.ts';
@@ -56,7 +57,11 @@
   const viewportStore = new ViewportStore(createLocalViewportStorage());
   const layoutStore = new LayoutStore();
   const router = new Router(browserHistory);
-  const realtime = new RealtimeSync(boardStores, agentsStore, createEventSourceStreams());
+  // A deploy restarts the server, so a reconnect is when a new build can appear.
+  const appUpdate = watchAppUpdate(() => saveQueue.status.pending > 0 || agentsStore.hasUnsent);
+  const realtime = new RealtimeSync(boardStores, agentsStore, createEventSourceStreams(), () => {
+    void appUpdate.check();
+  });
 
   setAuthStore(authStore);
   setBoardStores(boardStores);
@@ -88,6 +93,7 @@
 
   onDestroy(() => {
     realtime.dispose();
+    appUpdate.dispose();
     boardStores.dispose();
     saveQueue.dispose();
     router.dispose();
