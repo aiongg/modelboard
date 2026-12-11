@@ -1,0 +1,16 @@
+[Unit]
+Description=Modelboard agent host (runs agents; unix socket $XDG_RUNTIME_DIR/modelboard/agent-host.sock)
+# Not restarted with the dev servers: API restarts must never stop running agents.
+
+[Service]
+WorkingDirectory=%h/aiongg/modelboard
+ExecStart=/usr/bin/pnpm --filter @modelboard/agent-host dev
+Restart=on-failure
+RestartSec=3
+# SIGTERM reaches only the main process, which interrupts its turns and closes its Claude
+# sessions; whatever is left is killed when the timeout runs out.
+KillMode=mixed
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target
