@@ -10,3 +10,4 @@ data/
 .thoughts/
 .DS_Store
 .vitest/
+__pycache__/

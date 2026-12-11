@@ -1,0 +1,18 @@
+# Hourly: index new transcript lines. Holds update.lock, so a run that finds
+# the last one still going exits at once.
+# ExecStart runs the current release, so it stays valid across deploys. node and
+# python3 must be in PATH; embed also needs uv (%h/.local/bin).
+[Unit]
+Description=Update the Modelboard session history index
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/share/modelboard/current/bin/modelboard-history update
+TimeoutStartSec=infinity
+MemoryMax=4G
+MemorySwapMax=1G
+CPUWeight=20
+Nice=19
+IOSchedulingClass=idle
+OOMScoreAdjust=500

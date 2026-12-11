@@ -1,0 +1,55 @@
+#!/usr/bin/env node
+// modelboard-history search|update|stats|embed|bench|slim: runs the Python in history/.
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+
+const HISTORY = fileURLToPath(new URL('../history/', import.meta.url));
+
+const USAGE = `modelboard-history: search the Claude Code conversation history
+
+  modelboard-history search QUERY [--project S] [--since D] [--until D] [--main-only]
+  modelboard-history search --show REF [--context N]
+  modelboard-history update [--reindex] [-v]
+  modelboard-history stats
+  modelboard-history embed [--limit N]
+  modelboard-history bench N
+  modelboard-history slim [--days N] [--dry-run] [--verbose] [--limit N] [FILE...]
+
+update indexes new transcript lines, stats shows what the index holds, embed
+computes the vectors hybrid search needs (slow), bench times embedding N chunks,
+and slim shrinks transcripts untouched for --days days (default 30), keeping a
+zstd copy of each original. search, update, stats and slim need python3; embed,
+bench and hybrid search need uv.`;
+
+// Runs one of the history scripts in the foreground and exits with its status.
+function run(script, args) {
+  const embed = script === 'embed.py';
+  const [bin, argv] = embed
+    ? ['uv', ['run', '--quiet', '--script', join(HISTORY, script), ...args]]
+    : ['python3', [join(HISTORY, script), ...args]];
+  const r = spawnSync(bin, argv, { stdio: 'inherit' });
+  if (r.error?.code === 'ENOENT') {
+    throw new Error(
+      `${bin} not found on PATH; ${embed ? 'embedding needs uv (https://docs.astral.sh/uv/)' : 'search and history need Python 3'}`,
+    );
+  }
+  if (r.error) throw r.error;
+  if (r.signal) process.kill(process.pid, r.signal);
+  process.exitCode = r.status ?? 1;
+}
+
+const [sub, ...args] = process.argv.slice(2);
+try {
+  if (sub === 'search') run('index.py', ['search', ...args]);
+  else if (sub === 'update' || sub === 'stats') run('index.py', [sub, ...args]);
+  else if (sub === 'embed' || sub === 'bench') run('embed.py', [sub, ...args]);
+  else if (sub === 'slim') run('slim.py', args);
+  else {
+    console.log(USAGE);
+    process.exitCode = sub && sub !== 'help' && sub !== '--help' ? 2 : 0;
+  }
+} catch (err) {
+  console.error(err.message);
+  process.exitCode = 1;
+}
