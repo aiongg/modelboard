@@ -43,6 +43,7 @@
   <input
     class="input"
     data-drag-ignore
+    data-title-editor
     type="text"
     aria-label="Agent title"
     maxlength={AGENT_TITLE_MAX}
@@ -51,13 +52,16 @@
     onblur={() => {
       finish(true);
     }}
+    oncancel={() => {
+      finish(false);
+    }}
     {@attach focusOnMount}
     {@attach (node: HTMLInputElement) => {
       node.select();
     }}
   />
 {:else}
-  <button type="button" class="title" title="Rename" data-drag-click onclick={start}>
+  <button type="button" class="title" title="Rename" data-window-title onclick={start}>
     {title}
   </button>
 {/if}
