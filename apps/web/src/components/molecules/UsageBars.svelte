@@ -102,7 +102,7 @@
               if (event.pointerType === 'mouse') select(i);
             }}
             onclick={() => {
-              select(selected === i ? null : i);
+              select(i);
             }}
           >
             <title>{bar.readout}</title>
