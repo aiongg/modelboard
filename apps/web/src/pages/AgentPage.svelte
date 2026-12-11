@@ -1,7 +1,7 @@
 <script lang="ts">
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import type { AgentId, ItemId, WorkspaceId } from '@modelboard/shared';
-  import { untrack } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import IconButton from '../components/atoms/IconButton.svelte';
   import AgentChat from '../components/organisms/AgentChat.svelte';
   import ItemFullscreen from '../components/templates/ItemFullscreen.svelte';
@@ -10,6 +10,7 @@
     getAgentsStore,
     getBoardStores,
     getCommandsStore,
+    getDevicePrefsStore,
     getUploadsStore,
     getRouter,
     getSettingsStore,
@@ -19,14 +20,16 @@
   import { agentChatActions, agentChatData } from './agentChat.ts';
   import { chatFileLinks } from './fileLinks.ts';
   import { agentUploadActions } from './fileUploads.ts';
-  import { backToBoard, itemPath } from './itemRoutes.ts';
+  import { backFromChat, itemPath } from './itemRoutes.ts';
 
   interface Props {
     workspaceId: WorkspaceId;
     agentId: AgentId;
+    /** Under the chat: the tab bar. */
+    footer?: Snippet | undefined;
   }
 
-  let { workspaceId, agentId }: Props = $props();
+  let { workspaceId, agentId, footer }: Props = $props();
 
   const agents = getAgentsStore();
   const settings = getSettingsStore();
@@ -34,6 +37,7 @@
   const boards = getBoardStores();
   const uploads = getUploadsStore();
   const router = getRouter();
+  const devicePrefs = getDevicePrefsStore();
 
   const board = $derived(boards.get(workspaceId));
   const chat = $derived(
@@ -83,16 +87,20 @@
   });
 
   function back() {
-    backToBoard(router, workspaceId);
+    backFromChat(router, workspaceId);
   }
 
-  // A link to an agent this board doesn't have goes to the board.
+  // A link to an agent this board doesn't have goes to the board, and the Chat tab forgets it.
   $effect(() => {
     if (board.loadState.kind !== 'ready' || agents.get(agentId)) return;
     const onBoard = [...board.items.values()].some(
       (i) => i.kind === 'agent' && i.data.agentId === agentId,
     );
-    if (!onBoard) router.navigate(workspacePath(workspaceId), { replace: true });
+    if (onBoard) return;
+    untrack(() => {
+      if (devicePrefs.lastChat?.agentId === agentId) devicePrefs.setLastChat(null);
+    });
+    router.navigate(workspacePath(workspaceId), { replace: true });
   });
 </script>
 
@@ -106,10 +114,10 @@
   <title>{chat.agent.title} · Modelboard</title>
 </svelte:head>
 
-<ItemFullscreen>
+<ItemFullscreen {footer}>
   <AgentChat {chat} {actions} variant="fullscreen" compact>
     {#snippet leading()}
-      <IconButton icon={ArrowLeft} label="Back to the board" size="sm" onclick={back} />
+      <IconButton icon={ArrowLeft} label="Back" size="sm" onclick={back} />
     {/snippet}
   </AgentChat>
 </ItemFullscreen>
