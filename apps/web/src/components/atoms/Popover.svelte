@@ -13,6 +13,8 @@
     align?: 'start' | 'end';
     /** Preferred width, e.g. `280px`; never wider than the screen. */
     width?: string;
+    /** Lets side menus extend past the popover on large screens. */
+    flyouts?: boolean;
     children: Snippet;
   }
 
@@ -23,6 +25,7 @@
     anchor,
     align = 'start',
     width = '380px',
+    flyouts = false,
     children,
   }: Props = $props();
 </script>
@@ -31,6 +34,7 @@
   <div
     class="popover"
     class:end={align === 'end'}
+    class:flyouts
     role="dialog"
     aria-label={label}
     style:--popover-width={width}
@@ -65,9 +69,17 @@
     right: 0;
   }
 
+  @media (min-width: 601px) {
+    .popover.flyouts {
+      max-height: none;
+      overflow: visible;
+    }
+  }
+
   /* Small screens: full width under the top bar instead of hanging off the anchor. */
   @media (max-width: 600px) {
-    .popover {
+    .popover,
+    .popover.end {
       position: fixed;
       top: calc(var(--topbar-height) + var(--safe-top) + var(--space-1));
       left: var(--space-2);
