@@ -18,6 +18,8 @@ export const SavedMessage = z.object({
   createdAt: z.string(),
   failed: z.boolean(),
   retryable: z.boolean().default(false),
+  handoff: z.boolean().optional(),
+  pickedUpFrom: z.object({ itemId: z.string().nullable(), title: z.string() }).optional(),
 }) as unknown as z.ZodType<StoredMessage>;
 
 export const SavedOps = z.array(

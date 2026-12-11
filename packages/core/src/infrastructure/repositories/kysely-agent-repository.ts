@@ -1,4 +1,4 @@
-import { Agent, ChatActivity, DEFAULT_AGENT_TITLE } from '@modelboard/shared';
+import { Agent, ChatActivity, DEFAULT_AGENT_TITLE, PickupSnapshot } from '@modelboard/shared';
 import type {
   AgentConfigFields,
   AgentId,
@@ -26,8 +26,12 @@ const toHandoff = (
         manual: row.handoff_manual_turn_started_at === row.handoff_turn_started_at,
       };
 
-const toEntity = (row: Selectable<AgentsTable>): Agent =>
-  Agent.parse({
+const toPickup = (json: string | null): PickupSnapshot | null =>
+  json === null ? null : PickupSnapshot.parse(JSON.parse(json));
+
+const toEntity = (row: Selectable<AgentsTable>): Agent => {
+  const pickup = toPickup(row.pending_pickup);
+  return Agent.parse({
     id: row.id,
     workspaceId: row.workspace_id,
     title: row.title,
@@ -51,9 +55,15 @@ const toEntity = (row: Selectable<AgentsTable>): Agent =>
         ? null
         : { usedTokens: row.context_used_tokens, maxTokens: row.context_max_tokens },
     handoff: toHandoff(row),
+    pendingPickup: pickup && {
+      agentId: pickup.agentId,
+      itemId: pickup.itemId,
+      title: pickup.title,
+    },
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   });
+};
 
 const runtimeColumns = (f: AgentRuntimeFields) => ({
   claude_session_id: f.claudeSessionId,
@@ -195,7 +205,7 @@ export class KyselyAgentRepository implements AgentRepository {
     return rows.map(toEntity);
   }
 
-  async insert(agent: Agent): Promise<void> {
+  async insert(agent: Agent, pendingPickup: PickupSnapshot | null = null): Promise<void> {
     await this.db
       .insertInto('agents')
       .values({
@@ -204,9 +214,31 @@ export class KyselyAgentRepository implements AgentRepository {
         parent_agent_id: agent.parentAgentId,
         created_at: agent.createdAt,
         updated_at: agent.updatedAt,
+        pending_pickup: pendingPickup && JSON.stringify(pendingPickup),
         ...configColumns(agent),
         ...runtimeColumns(agent),
       })
+      .execute();
+  }
+
+  async findPendingPickup(id: AgentId): Promise<PickupSnapshot | null> {
+    const row = await this.db
+      .selectFrom('agents')
+      .select('pending_pickup')
+      .where('id', '=', id)
+      .executeTakeFirst();
+    return toPickup(row?.pending_pickup ?? null);
+  }
+
+  async setPendingPickup(
+    id: AgentId,
+    pickup: PickupSnapshot | null,
+    updatedAt: Timestamp,
+  ): Promise<void> {
+    await this.db
+      .updateTable('agents')
+      .set({ pending_pickup: pickup && JSON.stringify(pickup), updated_at: updatedAt })
+      .where('id', '=', id)
       .execute();
   }
 

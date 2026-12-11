@@ -36,6 +36,8 @@
     onDecide?: (requestId: PermissionRequestId, decision: 'allow' | 'deny') => void;
     /** Shown after the last message in a chat, e.g. an offer to pick up in a new chat. */
     footer?: Snippet | undefined;
+    /** Shown while the chat has nothing to show, also before it loads: the pickup it waits on. */
+    empty?: Snippet | undefined;
   }
 
   let {
@@ -53,6 +55,7 @@
     onRetry,
     onDecide,
     footer,
+    empty,
   }: Props = $props();
 
   /** Groups a preview shows. */
@@ -264,7 +267,9 @@
     data-pan-ignore={variant === 'chat' ? '' : undefined}
   >
     <div class="content" bind:this={content}>
-      {#if loading && groups.length === 0}
+      {#if empty && groups.length === 0 && !live}
+        {@render empty()}
+      {:else if loading && groups.length === 0}
         <div class="placeholder"><Spinner size={16} label="Loading the chat" /></div>
       {:else if groups.length === 0 && !live}
         <p class="placeholder empty">Send a message to start.</p>

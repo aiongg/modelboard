@@ -3,6 +3,7 @@ import {
   newAgentId,
   newBoardId,
   newItemId,
+  newMessageId,
   newWorkspaceId,
   type Agent,
   type AgentItem,
@@ -30,7 +31,7 @@ const memory = <T>(): KeyedStorage<T> => {
   };
 };
 
-it('shows a pickup still on its way after a reload, and sends it with the same ids', async () => {
+const pickupFixture = () => {
   const at = '2026-01-01T00:00:00.000Z' as Timestamp;
   const workspaceId = newWorkspaceId();
   const old: Agent = {
@@ -48,6 +49,7 @@ it('shows a pickup still on its way after a reload, and sends it with the same i
     usage: EMPTY_USAGE,
     context: { usedTokens: 200_000, maxTokens: 1_000_000 },
     handoff: null,
+    pendingPickup: null,
     createdAt: at,
     updatedAt: at,
   };
@@ -67,6 +69,7 @@ it('shows a pickup still on its way after a reload, and sends it with the same i
   };
   const snapshot: BoardSnapshotResponse = { board, items: [oldItem], agents: [old] };
   const pickUpAgent = vi.fn<BoardGateway['pickUpAgent']>(() => new Promise(() => undefined));
+  const sendMessage = vi.fn<AgentGateway['sendMessage']>(() => Promise.resolve());
   const gateway = {
     getSnapshot: () => Promise.resolve(snapshot),
     pickUpAgent,
@@ -79,14 +82,18 @@ it('shows a pickup still on its way after a reload, and sends it with the same i
   };
   const journal = memory<SaveOp[]>();
   const page = () => {
-    const agents = new AgentsStore({} as AgentGateway, storage);
+    const agents = new AgentsStore({ sendMessage } as unknown as AgentGateway, storage);
     const queue = new SaveQueue({ gateway, journal });
     return {
       agents,
       board: new BoardStore(workspaceId, { gateway, queue, agents, windowSize: () => 'medium' }),
     };
   };
+  return { at, old, oldItem, pickUpAgent, sendMessage, journal, page };
+};
 
+it('opens a pickup that sends nothing until the user continues, also across a reload', async () => {
+  const { old, oldItem, pickUpAgent, sendMessage, page } = pickupFixture();
   const before = page();
   await before.board.load();
   before.agents.setDraft(old.id, 'carry on');
@@ -97,16 +104,70 @@ it('shows a pickup still on its way after a reload, and sends it with the same i
   await after.board.load();
   const item = itemId === null ? undefined : after.board.items.get(itemId);
   if (item?.kind !== 'agent') throw new Error('the pickup window is missing');
-  expect(after.agents.get(item.data.agentId)).toMatchObject({
+  const id = item.data.agentId;
+  const agent = after.agents.get(id);
+  expect(agent).toMatchObject({
     title: 'Parser (cont.)',
     model: 'opus',
     parentAgentId: old.id,
+    pendingPickup: { agentId: old.id, itemId: oldItem.id, title: 'Parser' },
   });
-  expect(after.agents.outbox.get(item.data.agentId)).toMatchObject([
-    { text: 'carry on', state: 'sending', pickedUpFrom: { itemId: oldItem.id, title: 'Parser' } },
-  ]);
+  expect(after.agents.drafts.get(id)).toBe('carry on');
+  expect(after.agents.outbox.get(id)).toBeUndefined();
   expect(pickUpAgent).toHaveBeenCalledTimes(2);
   expect(pickUpAgent.mock.calls[1]).toEqual(pickUpAgent.mock.calls[0]);
+  expect(pickUpAgent.mock.calls[0]?.[1]).not.toHaveProperty('messageId');
+
+  // Continue waits until the server has the new chat, then sends once, carrying the old chat.
+  after.agents.send(id, 'carry on');
+  await Promise.resolve();
+  expect(sendMessage).not.toHaveBeenCalled();
+  if (!agent) throw new Error('the new agent is missing');
+  after.agents.upsert(agent);
+  await vi.waitFor(() => {
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+  });
+  expect(sendMessage.mock.calls[0]?.[1]).toMatchObject({ text: 'carry on', continuePickup: true });
+  expect(after.agents.outbox.get(id)).toMatchObject([
+    { pickedUpFrom: { itemId: oldItem.id, title: 'Parser' } },
+  ]);
+});
+
+it('shows the message of a pickup an earlier release saved, and sends it with the same ids', async () => {
+  const { at, old, oldItem, pickUpAgent, journal, page } = pickupFixture();
+  const agentId = newAgentId();
+  const itemId = newItemId();
+  // An earlier release saved the agent without `pendingPickup`.
+  const savedAgent: Partial<Agent> = { ...old, id: agentId, title: 'Parser (cont.)' };
+  delete savedAgent.pendingPickup;
+  const input = {
+    agentId,
+    itemId,
+    x: 500,
+    y: 0,
+    messageId: newMessageId(),
+    text: 'carry on',
+    attachments: [],
+  };
+  journal.save(itemId, [
+    {
+      kind: 'pickUpAgent',
+      itemId,
+      workspaceId: old.workspaceId,
+      fromAgentId: old.id,
+      input,
+      agent: { ...savedAgent, parentAgentId: old.id, createdAt: at } as Agent,
+      pickedUpFrom: { itemId: oldItem.id, title: 'Parser' },
+    },
+  ]);
+  const { agents, board } = page();
+  await board.load();
+  expect(board.items.get(itemId)).toMatchObject({ kind: 'agent', x: 500 });
+  expect(agents.get(agentId)?.pendingPickup).toBeNull();
+  expect(agents.outbox.get(agentId)).toMatchObject([
+    { text: 'carry on', state: 'sending', pickedUpFrom: { itemId: oldItem.id, title: 'Parser' } },
+  ]);
+  expect(pickUpAgent).toHaveBeenCalledWith(old.id, input);
 });
 
 it('is live only after a snapshot fetched since its stream last opened', async () => {
@@ -308,6 +369,7 @@ it('reopens a closed chat in its old window once the close is through', async ()
     usage: EMPTY_USAGE,
     context: null,
     handoff: null,
+    pendingPickup: null,
     createdAt: at,
     updatedAt: at,
   };

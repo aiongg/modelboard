@@ -9,14 +9,17 @@ import type {
   AccountName,
   Agent,
   AgentId,
+  AgentPendingPickup,
   BoardItem,
   ChatActivity,
   ClosedChat,
   CreateAgentInput,
+  ItemId,
   OpenAgentWindowInput,
   PickupSnapshot,
   PickUpAgentInput,
   Settings,
+  Timestamp,
   UpdateAgentPatch,
   WorkspaceId,
 } from '@modelboard/shared';
@@ -31,6 +34,12 @@ import { buildPickupContext } from './pickup.ts';
 type WindowInput = Pick<CreateAgentInput, 'agentId' | 'itemId' | 'x' | 'y' | 'width' | 'height'>;
 
 type NewAgentFields = Pick<Agent, 'title' | 'model' | 'effort' | 'account' | 'parentAgentId'>;
+
+const summary = ({ agentId, itemId, title }: PickupSnapshot): AgentPendingPickup => ({
+  agentId,
+  itemId,
+  title,
+});
 
 /** The settings' default account, else the active one; null when neither is known. */
 export const resolveDefaultAccount = async (
@@ -56,6 +65,7 @@ export const makeAgentUseCases = ({
     workspaceId: WorkspaceId,
     input: WindowInput,
     fields: NewAgentFields,
+    pendingPickup: PickupSnapshot | null = null,
   ): Promise<{ agent: Agent; item: BoardItem; created: boolean }> => {
     const result = await tx.run(async (r) => {
       const [existingAgent, existingItem, board, settings] = await Promise.all([
@@ -78,7 +88,10 @@ export const makeAgentUseCases = ({
       if (existingItem) throw new ConflictError('item', input.itemId, 'id already used');
       if (!board) throw new NotFoundError('workspace', workspaceId);
       const now = clock.now();
-      const agent = buildAgent({ id: input.agentId, workspaceId, ...fields }, now);
+      const agent: Agent = {
+        ...buildAgent({ id: input.agentId, workspaceId, ...fields }, now),
+        pendingPickup: pendingPickup && summary(pendingPickup),
+      };
       const size = defaultItemSize('agent', settings.windowSize);
       const item = buildAgentItem(
         board.id,
@@ -93,13 +106,61 @@ export const makeAgentUseCases = ({
         nextZ(await r.items.maxZ(board.id)),
         now,
       );
-      await r.agents.insert(agent);
+      await r.agents.insert(agent, pendingPickup);
       await r.items.insert(item);
       return { agent, item, created: true };
     });
     if (result.created) {
       events.publish(workspaceId, { type: 'agent.upserted', agent: result.agent });
       events.publish(workspaceId, { type: 'board.item_upserted', item: result.item });
+    }
+    return result;
+  };
+
+  /** The old chat as it is now, with a context built from its transcript. */
+  const snapshotOf = async (from: Agent, fromItemId: ItemId | null): Promise<PickupSnapshot> => {
+    const { context, firstRequest } = await buildPickupContext(transcripts, from, fromItemId);
+    return { agentId: from.id, itemId: fromItemId, title: from.title, context, firstRequest };
+  };
+
+  /**
+   * What the first message of `agent` carries: the pickup stored when it was made, or one built
+   * anew when the old chat had a turn since or its window changed. An old chat that is gone
+   * leaves the stored one.
+   */
+  const currentPickup = async (agent: Agent, stored: PickupSnapshot): Promise<PickupSnapshot> => {
+    const [from, fromItem] = await Promise.all([
+      repos.agents.findById(stored.agentId),
+      repos.items.findByAgent(stored.agentId),
+    ]);
+    if (!from) return stored;
+    const fromItemId = fromItem?.item.id ?? null;
+    const since = (at: Timestamp | null) => at !== null && at > agent.createdAt;
+    const changed =
+      fromItemId !== stored.itemId || since(from.lastActivityAt) || since(from.turnStartedAt);
+    return changed ? snapshotOf(from, fromItemId) : stored;
+  };
+
+  /** Stores the pickup the agent waits on, or clears it, and publishes the agent. */
+  const setPendingPickup = async (
+    id: AgentId,
+    pickup: PickupSnapshot | null,
+    when: (current: PickupSnapshot | null) => boolean,
+  ): Promise<{ agent: Agent; previous: PickupSnapshot | null } | null> => {
+    const result = await tx.run(async (r) => {
+      const [agent, previous] = await Promise.all([
+        r.agents.findById(id),
+        r.agents.findPendingPickup(id),
+      ]);
+      if (!agent) throw new NotFoundError('agent', id);
+      if (!when(previous)) return null;
+      const now = clock.now();
+      await r.agents.setPendingPickup(id, pickup, now);
+      const updated = { ...agent, pendingPickup: pickup && summary(pickup), updatedAt: now };
+      return { agent: updated, previous };
+    });
+    if (result) {
+      events.publish(result.agent.workspaceId, { type: 'agent.upserted', agent: result.agent });
     }
     return result;
   };
@@ -131,9 +192,12 @@ export const makeAgentUseCases = ({
 
     /**
      * Opens a new chat to pick up from `fromId`: an agent with the same model, effort and account,
-     * in a window placed by the client, and the context its first message carries. A repeat
-     * (same agentId) succeeds, also after the new chat's window was closed, and builds the
-     * context anew.
+     * in a window placed by the client. The chat waits on the pickup, with the old chat's context
+     * as it is now, until `takePickup`. A repeat (same agentId) succeeds, also after the new
+     * chat's window was closed or its first message went, and changes nothing.
+     *
+     * `pickup` is the context to send now with the message of an earlier release's client
+     * (`input.messageId`), which then does not wait; built anew on a repeat.
      */
     pickUp: async (
       fromId: AgentId,
@@ -142,7 +206,7 @@ export const makeAgentUseCases = ({
       agent: Agent;
       item: BoardItem | null;
       created: boolean;
-      pickup: PickupSnapshot;
+      pickup: PickupSnapshot | null;
     }> => {
       const [from, fromItem, existing] = await Promise.all([
         repos.agents.findById(fromId),
@@ -151,27 +215,51 @@ export const makeAgentUseCases = ({
       ]);
       if (!from) throw new NotFoundError('agent', fromId);
       const fromItemId = fromItem?.item.id ?? null;
-      // Built before anything is stored, so a failure here leaves no empty chat behind.
-      const { context, firstRequest } = await buildPickupContext(transcripts, from, fromItemId);
-      const pickup = {
-        agentId: from.id,
-        itemId: fromItemId,
-        title: from.title,
-        context,
-        firstRequest,
-      };
+      const sendsNow = input.messageId !== undefined;
       if (existing?.parentAgentId === from.id && existing.workspaceId === from.workspaceId) {
         const window = await repos.items.findByAgent(existing.id);
+        const pickup = sendsNow ? await snapshotOf(from, fromItemId) : null;
         return { agent: existing, item: window?.item ?? null, created: false, pickup };
       }
-      const created = await createWithWindow(from.workspaceId, input, {
-        title: pickupTitle(from.title),
-        model: from.model,
-        effort: from.effort,
-        account: from.account,
-        parentAgentId: from.id,
-      });
-      return { ...created, pickup };
+      // Built before anything is stored, so a failure here leaves no empty chat behind.
+      const pickup = await snapshotOf(from, fromItemId);
+      const created = await createWithWindow(
+        from.workspaceId,
+        input,
+        {
+          title: pickupTitle(from.title),
+          model: from.model,
+          effort: from.effort,
+          account: from.account,
+          parentAgentId: from.id,
+        },
+        sendsNow ? null : pickup,
+      );
+      return { ...created, pickup: sendsNow ? pickup : null };
+    },
+
+    /**
+     * Takes the pickup the agent waits on, for the message that starts it; null when it waits on
+     * none. Taken before the message goes, so two messages never both carry it: if sending
+     * fails, the caller gives `stored` back with `restorePickup`.
+     */
+    takePickup: async (
+      id: AgentId,
+    ): Promise<{ pickup: PickupSnapshot; stored: PickupSnapshot } | null> => {
+      const taken = await setPendingPickup(id, null, (current) => current !== null);
+      const stored = taken?.previous;
+      if (!taken || !stored) return null;
+      try {
+        return { pickup: await currentPickup(taken.agent, stored), stored };
+      } catch (err) {
+        await setPendingPickup(id, stored, (current) => current === null);
+        throw err;
+      }
+    },
+
+    /** Gives back a pickup whose message could not be sent, so the chat waits on it again. */
+    restorePickup: async (id: AgentId, stored: PickupSnapshot): Promise<void> => {
+      await setPendingPickup(id, stored, (current) => current === null);
     },
 
     /** `runtimeConfigChanged`: the agent host must reload the agent (model, effort or account). */
