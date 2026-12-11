@@ -118,7 +118,7 @@ export function mergeTranscript(sources: TranscriptSources): AgentEntry[] {
         agentId,
         createdAt: item.createdAt,
         seq: fileKey(ordinal, item.lineOffset, item.block),
-      } as AgentEntry);
+      });
     }
     for (const line of file.userLines()) {
       positions.set(line.uuid, { kind: 'line', ordinal, lineOffset: line.lineOffset });
@@ -164,11 +164,9 @@ export function mergeTranscript(sources: TranscriptSources): AgentEntry[] {
       const fileText = line.isString && marks.length > 1 ? undefined : line.blocks[block];
       out.set(mark.entry.id, {
         ...mark.entry,
-        ...(mark.entry.kind === 'user_message' && fileText !== undefined
-          ? { text: fileText }
-          : {}),
+        ...(mark.entry.kind === 'user_message' && fileText !== undefined ? { text: fileText } : {}),
         seq: fileKey(ordinal, line.lineOffset, block),
-      } as AgentEntry);
+      });
     }
     if (line.isString && marks.length > 0) continue;
     line.blocks.forEach((text, block) => {
@@ -236,7 +234,7 @@ export function mergeTranscript(sources: TranscriptSources): AgentEntry[] {
           seq = liveSeq.get(mark.entry.id) ?? fallbackKey(mark.sessionOrdinal ?? 0, mark.seq);
           break;
       }
-      out.set(mark.entry.id, { ...mark.entry, seq } as AgentEntry);
+      out.set(mark.entry.id, { ...mark.entry, seq });
     });
   }
 

@@ -183,7 +183,7 @@ describe('SessionFileIndex', () => {
         '{"uuid": not json}\n' +
         jsonl([assistantLine('msg_1', text('B'))]),
     );
-    const index = new SessionFileIndex(path, logger as never);
+    const index = new SessionFileIndex(path, logger);
     await index.update();
     expect(ids(index)).toEqual(['msg_1:0', 'msg_1:1']);
     expect(warnings).toHaveLength(1);

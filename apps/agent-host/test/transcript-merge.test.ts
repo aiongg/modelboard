@@ -230,6 +230,11 @@ describe('mergeTranscript', () => {
   });
 });
 
+const must = <T>(value: T | undefined): T => {
+  if (value === undefined) throw new Error('missing test value');
+  return value;
+};
+
 /** Deterministic PRNG (mulberry32), so failures reproduce. */
 const rng = (seed: number) => () => {
   seed = (seed + 0x6d2b79f5) | 0;
@@ -256,14 +261,16 @@ const randomSession = (rand: () => number, tag: string): Session => {
     if (r < 0.15) {
       const uuid = `${tag}-u${String(i)}`;
       const content =
-        rand() < 0.5 ? `prompt ${String(i)}` : [text('a'), text('b'), text('c')].slice(0, 1 + i % 3);
+        rand() < 0.5
+          ? `prompt ${String(i)}`
+          : [text('a'), text('b'), text('c')].slice(0, 1 + (i % 3));
       lines.push(userLine(content, {}, uuid));
       anchors.push(uuid);
       userUuids.push(uuid);
     } else if (r < 0.25) {
       lines.push(pick([...bookkeeping(), userLine('meta', { isMeta: true })]));
     } else if (r < 0.35 && open.length > 0) {
-      lines.push(toolResultLine(open.shift() as string, 'out'.repeat(Math.floor(rand() * 50))));
+      lines.push(toolResultLine(must(open.shift()), 'out'.repeat(Math.floor(rand() * 50))));
     } else {
       const msg = `${tag}-msg${String(Math.floor(i / 3))}`;
       const kind = rand();
@@ -294,16 +301,16 @@ describe('transcript keys (property)', () => {
       const marks: TranscriptMark[] = [];
       for (let seq = 1, n = Math.floor(rand() * 15); seq <= n; seq++) {
         const ordinal = 1 + Math.floor(rand() * sessions.length);
-        const session = sessions[ordinal - 1] as Session;
+        const session = must(sessions[ordinal - 1]);
         const r = rand();
         if (r < 0.25 && session.userUuids.length > 0) {
-          const uuid = session.userUuids[Math.floor(rand() * session.userUuids.length)] as string;
+          const uuid = must(session.userUuids[Math.floor(rand() * session.userUuids.length)]);
           const taken = marks.filter((m) => m.claudeUuid === uuid).length;
           marks.push(userMark(taken ? `m${String(seq)}` : uuid, 'x', seq, uuid, taken, null));
         } else {
           const earlier = marks.map((m) => m.entry.id as string);
           const choices = [...session.anchors, ...earlier, 'nowhere'];
-          const after = r < 0.35 ? null : (choices[Math.floor(rand() * choices.length)] as string);
+          const after = r < 0.35 ? null : must(choices[Math.floor(rand() * choices.length)]);
           marks.push(notice(`m${String(seq)}`, after, seq, ordinal));
         }
       }
@@ -316,9 +323,9 @@ describe('transcript keys (property)', () => {
       const bands = indexes.map((file, i) => ({ ordinal: i + 1, file }));
       await Promise.all(indexes.map((x) => x.update()));
       // The live tail holds what the last session emitted but its file does not have yet.
-      const last = indexes.at(-1) as SessionFileIndex;
-      const live = (sessions.at(-1) as Session).anchors
-        .filter((id) => !last.entry(id) && !last.userLine(id) && id.includes('msg'))
+      const last = must(indexes.at(-1));
+      const live = must(sessions.at(-1))
+        .anchors.filter((id) => !last.entry(id) && !last.userLine(id) && id.includes('msg'))
         .map((id, i) => liveEntry(id, PROVISIONAL_SEQ_MIN + i + 1));
       const before = mergeTranscript({ agentId, bands, marks, live });
       // A user message found in a file leaves the place it waited at, and so can the marks
@@ -345,7 +352,7 @@ describe('transcript keys (property)', () => {
       const bySeq = new Map(after.map((e) => [e.id as string, e.seq]));
       indexes.forEach((index, i) => {
         const items = [
-          ...[...index.entries()].map((e) => ({ id: e.entry.id as string, o: e.lineOffset })),
+          ...[...index.entries()].map((e) => ({ id: e.entry.id, o: e.lineOffset })),
           ...[...index.userLines()].map((l) => ({ id: l.uuid, o: l.lineOffset })),
         ].filter((x) => bySeq.has(x.id));
         items.sort((a, b) => a.o - b.o || (bySeq.get(a.id) ?? 0) - (bySeq.get(b.id) ?? 0));
