@@ -66,7 +66,7 @@ export interface WindowControls {
   readonly nudge: (cellsX: number, cellsY: number) => void;
   /** True while the window is being moved. */
   readonly dragging: boolean;
-  /** The window last clicked or focused (a press on empty board clears it). */
+  /** The window last clicked or focused; its scrollable content takes the wheel. */
   readonly active: boolean;
 }
 

@@ -23,7 +23,7 @@
     label: string;
     /** Live geometry while moving or resizing; snapped to the grid on release. */
     onRect: (rect: Rect) => void;
-    /** The window last clicked or focused. */
+    /** The window last clicked or focused: it takes the wheel for its scrollable content. */
     active: boolean;
     /** A press anywhere on the window: raise it. */
     onFront: () => void;
@@ -136,6 +136,7 @@
   role="group"
   aria-label={label}
   data-board-item
+  data-active={active ? '' : undefined}
   data-interaction={interaction}
   style:translate="{rect.x}px {rect.y}px"
   style:width="{rect.width}px"
