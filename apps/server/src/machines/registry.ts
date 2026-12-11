@@ -108,6 +108,17 @@ export class MachineRegistry {
     return { machine, credential };
   }
 
+  /** The renamed machine, or undefined when there is no such machine. */
+  async rename(id: string, name: string): Promise<PairedMachine | undefined> {
+    await this.#load();
+    const current = this.#machines.find((m) => m.id === id);
+    if (!current) return undefined;
+    const renamed = { ...current, name };
+    this.#machines = this.#machines.map((m) => (m.id === id ? renamed : m));
+    await this.#save();
+    return renamed;
+  }
+
   /** False when there was no such machine. */
   async remove(id: string): Promise<boolean> {
     await this.#load();
