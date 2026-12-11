@@ -58,3 +58,11 @@ export class StaleVersionError extends DomainError {
     this.name = 'StaleVersionError';
   }
 }
+
+/** Meaning-based search can't answer now (no model, no memory, too slow); keywords still work. */
+export class SemanticUnavailableError extends DomainError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SemanticUnavailableError';
+  }
+}

@@ -1,7 +1,11 @@
 import { defineConfig } from 'tsup';
 
 export default defineConfig({
-  entry: ['src/main.ts'],
+  entry: {
+    main: 'src/main.ts',
+    // SqliteTranscriptIndex starts this worker from next to the bundle.
+    'history-index-worker': '../../packages/core/src/infrastructure/history/index-worker.ts',
+  },
   format: 'esm',
   platform: 'node',
   target: 'node24',

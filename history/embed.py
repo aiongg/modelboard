@@ -371,7 +371,7 @@ class Searcher:
         hits, note = ti.search(
             self.db, req["query"], req.get("project"), req.get("since"), req.get("until"),
             bool(req.get("main_only")), int(req.get("limit", 10)), int(req.get("per_session", 3)),
-            mode=mode, rank_vec=self.rank_vec, cwds=req.get("cwds"))
+            mode=mode, rank_vec=self.rank_vec, cwds=req.get("cwds"), accounts=req.get("accounts"))
         return {"mode": mode, "note": note, "hits": hits}
 
     def similar(self, req):
@@ -385,7 +385,8 @@ class Searcher:
         at = np.flatnonzero(ids == c[0]) if c else []
         if not len(at):
             raise Unavailable("that chunk has no vector yet")
-        where, params = ti.filter_sql(req.get("project"), main_only=bool(req.get("main_only")), cwds=req.get("cwds"))
+        where, params = ti.filter_sql(req.get("project"), main_only=bool(req.get("main_only")), cwds=req.get("cwds"),
+                                      accounts=req.get("accounts"))
         mask = self.allowed(where, params)
         own = [r[0] for r in self.db.execute(
             "SELECT c.id FROM chunks c JOIN files f ON f.id = c.file_id WHERE f.session_id = ?", (row["session_id"],))]
@@ -399,7 +400,7 @@ def cmd_serve(_args, searcher=None, idle=None, stdin=None, stdout=None):
     one JSON reply per line on stdout, in order:
 
       {"id", "op": "search", "query", "mode": "hybrid"|"vec", "project", "since", "until",
-       "main_only", "limit", "per_session", "cwds"}   ->  {"id", "mode", "note", "hits"}
+       "main_only", "limit", "per_session", "cwds", "accounts"}   ->  {"id", "mode", "note", "hits"}
       {"id", "op": "similar", "ref": "SESSION|AGENT:SEQ", "limit", ...}  ->  {"id", "hits"}
       {"id", "op": "ping"}                                                ->  {"id", "pid", "loaded"}
 
