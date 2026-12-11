@@ -2,14 +2,18 @@ import type { LucideProps } from '@lucide/svelte';
 import type {
   Account,
   AllFilesResponse,
+  SearchFilesResponse,
   Agent,
   AgentConfigFields,
   AgentEntry,
   AgentId,
   AgentStatus,
+  DiffFileResponse,
+  DiffFilesResponse,
   FileContent,
   FileEntry,
   FileStat,
+  GitBranchesResponse,
   ItemId,
   MessageId,
   ModelOption,
@@ -22,7 +26,9 @@ import type { AgentActivity } from '../lib/core/agentStatus.ts';
 import type { WrittenItem } from '../lib/core/boardWrites.ts';
 import type { FileRef } from '../lib/core/fileRefs.ts';
 import type { ItemChip } from '../lib/core/itemChips.ts';
+import type { DiffRange } from '../lib/ports/diffGateway.ts';
 import type { ColdLimits } from '../lib/core/pickup.ts';
+import type { ShortcutId } from '../lib/core/shortcuts.ts';
 import type { AttachedItem, LiveDelta, OutgoingMessage } from '../lib/core/transcript.ts';
 
 // Shared prop types live in .ts files: typed linting cannot see types exported from .svelte.
@@ -37,8 +43,8 @@ export interface ToolDefinition<Id extends string> {
   readonly id: Id;
   readonly label: string;
   readonly icon: IconComponent;
-  /** Single key that activates the tool, e.g. 'N'. */
-  readonly shortcut: string;
+  /** The global shortcut that does what the tool does. */
+  readonly shortcut: ShortcutId | null;
   /** `primary` tools are filled with the accent colour and set apart from the rest. */
   readonly variant?: 'primary';
 }
@@ -60,6 +66,8 @@ export interface WorkspaceView {
   readonly current: boolean;
   /** Link to the workspace's route, for middle-click and copy link. */
   readonly href: string;
+  /** The most urgent activity among its chats. */
+  readonly activity: AgentActivity;
 }
 
 /** A chat as the navigation lists it. */
@@ -75,6 +83,21 @@ export interface ChatView {
   /** Start of the running turn, for its time so far. */
   readonly turnStartedAt: string | null;
   /** The chat has no window on the board. */
+  readonly closed: boolean;
+}
+
+/** A chat of any workspace that needs the user, as the navigation lists it. */
+export interface NeedsYouView {
+  readonly id: string;
+  readonly workspaceId: string;
+  readonly title: string;
+  /** Name of the chat's workspace. */
+  readonly workspace: string;
+  /** Time since its last activity, e.g. "3 h ago". */
+  readonly elapsed: string;
+  readonly activity: AgentActivity;
+  readonly status: AgentStatus;
+  readonly turnStartedAt: string | null;
   readonly closed: boolean;
 }
 
@@ -190,6 +213,13 @@ export interface AgentChatActions {
   readonly onDismissError: () => void;
 }
 
+/** The git diffs of the workspace a diff window shows. */
+export interface DiffSource {
+  files(range: DiffRange): Promise<DiffFilesResponse>;
+  file(range: DiffRange, path: string): Promise<DiffFileResponse>;
+  branches(): Promise<GitBranchesResponse>;
+}
+
 /** The files of the workspace a file window shows; paths are relative to its folder. */
 export interface FileSource {
   stat(path: string): Promise<FileStat>;
@@ -197,6 +227,8 @@ export interface FileSource {
   read(path: string): Promise<FileContent>;
   /** Every file path of the workspace, for quick open. */
   all(): Promise<AllFilesResponse>;
+  /** Lines of the workspace's files holding `query` as typed; `signal` cancels the search. */
+  search(query: string, caseSensitive: boolean, signal?: AbortSignal): Promise<SearchFilesResponse>;
   /** Where an image's or PDF's bytes load from. */
   rawUrl(path: string): string;
 }

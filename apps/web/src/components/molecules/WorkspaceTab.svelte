@@ -1,5 +1,7 @@
 <script lang="ts">
   import X from '@lucide/svelte/icons/x';
+  import type { Attachment } from 'svelte/attachments';
+  import { DRAG_IGNORE_ATTR } from '../../lib/actions/drag.ts';
   import Icon from '../atoms/Icon.svelte';
 
   interface Props {
@@ -10,11 +12,29 @@
     active: boolean;
     onSelect: () => void;
     onClose: () => void;
+    /** Makes the tab a drag handle. */
+    handle: Attachment<HTMLElement>;
+    /** This tab is under the pointer; any tab is, when `sorting`. */
+    dragging: boolean;
+    sorting: boolean;
+    /** Pixels the tab is drawn away from its place. */
+    shift: number;
   }
 
-  let { label, path, href, active, onSelect, onClose }: Props = $props();
+  let { label, path, href, active, onSelect, onClose, handle, dragging, sorting, shift }: Props =
+    $props();
+
+  /** The release that ends a drag is not a click. */
+  let dragged = false;
+  $effect(() => {
+    if (dragging) dragged = true;
+  });
 
   function onClick(event: MouseEvent) {
+    if (dragged) {
+      event.preventDefault();
+      return;
+    }
     // Modified clicks keep the browser's behaviour (open in a new tab or window).
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
       return;
@@ -30,18 +50,39 @@
   }
 </script>
 
-<div class="tab" class:active title={path} data-active={active || undefined}>
+<div
+  role="presentation"
+  class="tab"
+  class:active
+  class:dragging
+  class:sorting
+  title={path}
+  data-active={active || undefined}
+  style:transform={shift ? `translateX(${String(shift)}px)` : undefined}
+  onpointerdown={() => (dragged = false)}
+  oncontextmenu={(event) => {
+    if (dragging) event.preventDefault();
+  }}
+  {@attach handle}
+>
   <a
     class="link"
     role="tab"
     aria-selected={active}
     {href}
+    draggable="false"
     onclick={onClick}
     onauxclick={onAuxClick}
   >
     <span class="label">{label}</span>
   </a>
-  <button type="button" class="close" aria-label="Close {label}" onclick={onClose}>
+  <button
+    type="button"
+    class="close"
+    aria-label="Close {label}"
+    onclick={onClose}
+    {...{ [DRAG_IGNORE_ATTR]: true }}
+  >
     <Icon icon={X} size={14} />
   </button>
 </div>
@@ -60,6 +101,11 @@
     border-radius: 10px 0 0 0;
     clip-path: polygon(0 0, calc(100% - var(--tab-slant)) 0, 100% 100%, 0 100%);
     color: var(--color-ink-muted);
+    /* Swiping scrolls the row; a long press drags the tab. */
+    touch-action: pan-x;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
     transition:
       background-color var(--duration-fast) var(--ease-out),
       color var(--duration-fast) var(--ease-out);
@@ -73,6 +119,21 @@
   .tab.active {
     background: var(--color-canvas);
     color: var(--color-ink);
+  }
+
+  .tab.sorting:not(.dragging) {
+    transition: transform var(--duration-fast) var(--ease-out);
+  }
+
+  .tab.dragging {
+    z-index: 1;
+    background: var(--color-chrome-hover);
+    color: var(--color-ink);
+    cursor: grabbing;
+  }
+
+  .tab.dragging.active {
+    background: var(--color-canvas);
   }
 
   .link {

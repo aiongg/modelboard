@@ -1,7 +1,6 @@
 import {
   fileMedia,
   GRID_SIZE,
-  ITEM_KIND_SPECS,
   MESSAGE_ATTACHMENTS_MAX,
   newUploadId,
   UPLOAD_MAX_BYTES,
@@ -53,8 +52,7 @@ export const agentUploadActions = (
       }
       const uploadId = newUploadId();
       const path = uploadPath(uploadId, name);
-      const size =
-        fileMedia(path)?.kind === 'image' ? IMAGE_WINDOW : ITEM_KIND_SPECS.file.defaultSize;
+      const size = fileMedia(path)?.kind === 'image' ? IMAGE_WINDOW : board.newWindowSize('file');
       const itemId = board.createFileAt({ x, y, ...size }, path);
       if (itemId === null) {
         problems.push(`${name}: the board hasn't loaded yet`);
@@ -71,7 +69,7 @@ export const agentUploadActions = (
     uploads.retry(itemId);
   },
   detach(itemId) {
-    if (uploads.cancel(itemId)) board.deleteItem(itemId);
+    if (uploads.cancel(itemId)) board.deleteItem(itemId, { undoable: false });
     agents.detachItem(agentId, itemId);
   },
 });

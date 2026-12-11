@@ -17,11 +17,29 @@
     turnStartedAt: string | null;
     /** The chat has no window on the board. */
     closed: boolean;
+    /** Name of the chat's workspace, when the list mixes workspaces. */
+    workspace?: string | undefined;
+    /** Name the activity next to its icon. */
+    showStatus?: boolean;
     onSelect: () => void;
   }
 
-  let { title, elapsed, snippet, activity, status, turnStartedAt, closed, onSelect }: Props =
-    $props();
+  let {
+    title,
+    elapsed,
+    snippet,
+    activity,
+    status,
+    turnStartedAt,
+    closed,
+    workspace,
+    showStatus = false,
+    onSelect,
+  }: Props = $props();
+
+  const meta = $derived(
+    [workspace, closed ? 'Closed' : undefined, elapsed].filter((s) => s !== undefined).join(' · '),
+  );
 </script>
 
 <button type="button" class="row" class:closed onclick={onSelect}>
@@ -30,10 +48,10 @@
     <span class="head">
       <span class="title">{title}</span>
       {#if activity !== 'idle'}
-        <AgentStatusBadge {activity} {status} {turnStartedAt} showLabel={false} />
+        <AgentStatusBadge {activity} {status} {turnStartedAt} showLabel={showStatus} />
       {/if}
     </span>
-    <span class="meta">{closed ? `Closed · ${elapsed}` : elapsed}</span>
+    <span class="meta">{meta}</span>
     {#if snippet}<span class="snippet">{snippet}</span>{/if}
   </span>
 </button>

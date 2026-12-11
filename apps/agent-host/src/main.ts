@@ -7,7 +7,9 @@ import {
   makeUseCases,
   CachedGithub,
   GhCliGithub,
+  GitCli,
   NO_CHAT_SEARCH,
+  NO_TEXT_SEARCH,
   NodeFileSystem,
   runMigrations,
   systemClock,
@@ -57,6 +59,7 @@ const main = async (): Promise<void> => {
   const bus = new HostEventBus();
   const accounts = new ClaudeAccountDirectory(config.claudeAccountCmd);
   const fs = new NodeFileSystem(config.homeDir);
+  const git = new GitCli();
   const useCases = makeUseCases({
     repos,
     tx: new KyselyTransactionRunner(db, logger),
@@ -65,7 +68,9 @@ const main = async (): Promise<void> => {
     fs,
     accounts,
     chatSearch: NO_CHAT_SEARCH,
+    textSearch: NO_TEXT_SEARCH,
     github: new CachedGithub(new GhCliGithub(config.ghBin)),
+    git,
   });
   const runtime = new ClaudeAgentSdkRuntime({
     claudeBin: config.claudeBin,
@@ -83,6 +88,7 @@ const main = async (): Promise<void> => {
             repos,
             fs,
             github,
+            git,
             runtime,
             accounts,
             clock: systemClock,

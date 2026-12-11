@@ -1,7 +1,9 @@
 import type {
   AgentId,
   BoardItem,
+  DiffData,
   FileSelection,
+  FileSidebar,
   ItemId,
   ItemKind,
   NoteColor,
@@ -12,6 +14,7 @@ import type { GithubView } from '../lib/state/githubStore.svelte.ts';
 import type {
   AgentChatActions,
   AgentChatData,
+  DiffSource,
   FileSource,
   ItemChipView,
   ToolDefinition,
@@ -39,10 +42,20 @@ export interface BoardItemContext {
   readonly files: FileSource;
   /** The workspace folder's name. */
   readonly workspaceName: string;
-  /** Shows another file or folder in a file window. */
-  readonly onFileNavigate: (id: ItemId, path: string) => void;
+  /** Shows another file (at a line, or none) or folder in a file window. */
+  readonly onFileNavigate: (id: ItemId, path: string, line: number | null) => void;
+  /** Saves a file window's sidebar width and whether it shows. */
+  readonly onFileSidebar: (id: ItemId, sidebar: FileSidebar) => void;
+  /** Opens `path` in a new file window beside the window `id`. */
+  readonly onFileOpenInNewWindow: (id: ItemId, path: string, line: number | null) => void;
   /** Sets or clears the lines picked in a file window. */
   readonly onFileSelect: (id: ItemId, selection: FileSelection | null) => void;
+  /** The workspace's git diffs, for diff windows. */
+  readonly diff: DiffSource;
+  /** Changes what a diff window compares or which file it shows. */
+  readonly onDiffChange: (id: ItemId, change: Partial<DiffData>) => void;
+  /** Shows a file of the diff window's workspace in a file window beside it. */
+  readonly onDiffOpenFile: (id: ItemId, path: string) => void;
   readonly onDelete: (id: ItemId) => void;
   /** What GitHub last said about these issues and PRs. */
   readonly github: (repo: string, items: readonly number[]) => GithubView;
@@ -67,7 +80,6 @@ export interface ItemKindEntry<K extends ItemKind> {
    * over the window while the board is zoomed out too far to read it.
    */
   readonly card: Component<ItemViewProps<ItemOfKind<K>>>;
-  readonly defaultSize: Size;
   readonly minSize: Size;
   /** The tool-rail button that creates this kind, if any. */
   readonly tool: ToolDefinition<K> | null;

@@ -1,5 +1,10 @@
 <script lang="ts">
-  import type { FileItem, FileSelection } from '@modelboard/shared';
+  import {
+    FILE_SIDEBAR_DEFAULT,
+    type FileItem,
+    type FileSelection,
+    type FileSidebar,
+  } from '@modelboard/shared';
   import FileCard from './FileCard.svelte';
   import FileWindow from '../components/organisms/FileWindow.svelte';
   import type { ItemViewProps } from './types.ts';
@@ -20,8 +25,15 @@
     }}
     rootName={ctx.workspaceName}
     {controls}
-    onNavigate={(path: string) => {
-      ctx.onFileNavigate(item.id, path);
+    onNavigate={(path: string, line: number | null) => {
+      ctx.onFileNavigate(item.id, path, line);
+    }}
+    sidebar={item.data.sidebar ?? FILE_SIDEBAR_DEFAULT}
+    onSidebar={(sidebar: FileSidebar) => {
+      ctx.onFileSidebar(item.id, sidebar);
+    }}
+    onOpenInNewWindow={(path: string, line: number | null) => {
+      ctx.onFileOpenInNewWindow(item.id, path, line);
     }}
     onClose={() => {
       ctx.onDelete(item.id);

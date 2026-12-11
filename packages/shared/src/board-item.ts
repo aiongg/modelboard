@@ -1,8 +1,10 @@
 import { z } from 'zod';
 import type { Size } from './geometry.ts';
+import { DiffData } from './diff.ts';
 import { WorkspaceFilePath } from './fs.ts';
 import { GithubData } from './github.ts';
 import { AgentId, BoardId, ItemId } from './ids.ts';
+import { GRID_SIZE } from './layout/grid.ts';
 import { Timestamp } from './timestamps.ts';
 
 export const NOTE_COLORS = ['yellow', 'pink', 'blue', 'green', 'purple', 'white'] as const;
@@ -41,7 +43,20 @@ export const selectionRange = (selection: FileSelection): string =>
     ? String(selection.from)
     : `${String(selection.from)}-${String(selection.to)}`;
 
-/** A file window: a file (`path` to it) or a folder's listing (`path` to the folder). */
+export const FILE_SIDEBAR_MIN_WIDTH = 160;
+export const FILE_SIDEBAR_MAX_WIDTH = 1_200;
+
+/** A file window's sidebar on wide windows: its width and whether it shows. */
+export const FileSidebar = z.object({
+  width: z.number().min(FILE_SIDEBAR_MIN_WIDTH).max(FILE_SIDEBAR_MAX_WIDTH),
+  open: z.boolean(),
+});
+export type FileSidebar = z.infer<typeof FileSidebar>;
+
+/** What a file window without saved sidebar settings shows. */
+export const FILE_SIDEBAR_DEFAULT: FileSidebar = { width: 240, open: true };
+
+/** A file window: a file (`path` to it), or a folder (`path` to it) revealed in its sidebar. */
 export const FileData = z.object({
   /** Relative to the workspace folder; `''` is the folder itself. */
   path: WorkspaceFilePath,
@@ -49,10 +64,12 @@ export const FileData = z.object({
   line: z.number().int().min(1).nullable().optional(),
   /** Lines the user selected to point an agent at; null or absent for none. */
   selection: FileSelection.nullable().optional(),
+  /** Absent until the user resizes or toggles the sidebar: `FILE_SIDEBAR_DEFAULT`. */
+  sidebar: FileSidebar.optional(),
 });
 export type FileData = z.infer<typeof FileData>;
 
-export const ITEM_KINDS = ['note', 'agent', 'github', 'file'] as const;
+export const ITEM_KINDS = ['note', 'agent', 'github', 'file', 'diff'] as const;
 export const ItemKind = z.enum(ITEM_KINDS);
 export type ItemKind = z.infer<typeof ItemKind>;
 
@@ -87,13 +104,23 @@ export type GithubItem = z.infer<typeof GithubItem>;
 export const FileItem = ItemBase.extend({ kind: z.literal('file'), data: FileData });
 export type FileItem = z.infer<typeof FileItem>;
 
+export const DiffItem = ItemBase.extend({ kind: z.literal('diff'), data: DiffData });
+export type DiffItem = z.infer<typeof DiffItem>;
+
 /** A window on a board. `data` is validated by its kind's schema on every read and write. */
-export const BoardItem = z.discriminatedUnion('kind', [NoteItem, AgentItem, GithubItem, FileItem]);
+export const BoardItem = z.discriminatedUnion('kind', [
+  NoteItem,
+  AgentItem,
+  GithubItem,
+  FileItem,
+  DiffItem,
+]);
 export type BoardItem = z.infer<typeof BoardItem>;
 
 export interface ItemKindSpec {
   readonly data: z.ZodType;
-  readonly defaultSize: Size;
+  /** Null: new windows of the kind take the size of the `windowSize` setting. */
+  readonly defaultSize: Size | null;
   readonly minSize: Size;
   /** Whether a PATCH may change `data`; agent items always point at the same agent. */
   readonly dataEditable: boolean;
@@ -109,23 +136,53 @@ export const ITEM_KIND_SPECS = {
   },
   agent: {
     data: AgentItemData,
-    defaultSize: { width: 480, height: 600 },
+    defaultSize: null,
     minSize: { width: 288, height: 240 },
     dataEditable: false,
   },
   github: {
     data: GithubData,
-    defaultSize: { width: 480, height: 600 },
+    defaultSize: null,
     minSize: { width: 288, height: 240 },
     dataEditable: true,
   },
   file: {
     data: FileData,
-    defaultSize: { width: 576, height: 720 },
+    defaultSize: null,
     minSize: { width: 240, height: 192 },
     dataEditable: true,
   },
+  diff: {
+    data: DiffData,
+    defaultSize: null,
+    minSize: { width: 288, height: 240 },
+    dataEditable: true,
+  },
 } as const satisfies Record<ItemKind, ItemKindSpec>;
+
+export const WINDOW_SIZES = ['small', 'medium', 'large'] as const;
+/** The size of new agent, GitHub and file windows; notes keep their own. */
+export const WindowSize = z.enum(WINDOW_SIZES);
+export type WindowSize = z.infer<typeof WindowSize>;
+
+/** Width and height of each `WindowSize` in grid dots. */
+export const WINDOW_SIZE_DOTS: Readonly<Record<WindowSize, Size>> = {
+  small: { width: 20, height: 24 },
+  medium: { width: 24, height: 32 },
+  large: { width: 28, height: 40 },
+};
+
+/**
+ * The size of a new item of `kind`, in world units, with the `windowSize` setting. A file
+ * window is wider by its sidebar, so its code gets the setting's width.
+ */
+export const defaultItemSize = (kind: ItemKind, windowSize: WindowSize): Size => {
+  const fixed: Size | null = ITEM_KIND_SPECS[kind].defaultSize;
+  if (fixed) return fixed;
+  const dots = WINDOW_SIZE_DOTS[windowSize];
+  const sidebar = kind === 'file' ? FILE_SIDEBAR_DEFAULT.width : 0;
+  return { width: dots.width * GRID_SIZE + sidebar, height: dots.height * GRID_SIZE };
+};
 
 export const NOTE_DEFAULT_DATA: NoteData = { text: '', color: 'yellow' };
 
@@ -140,7 +197,10 @@ const Placement = {
   z: z.number().int().optional(),
 };
 
-/** POST /api/boards/:boardId/items. Notes and files; agent items come with their agent. */
+/**
+ * POST /api/boards/:boardId/items. Notes, files and diffs; a GitHub window only as a closed one
+ * put back, so it carries all its data. Agent items come with their agent.
+ */
 export const CreateBoardItemInput = z.discriminatedUnion('kind', [
   z.object({
     id: ItemId,
@@ -153,6 +213,18 @@ export const CreateBoardItemInput = z.discriminatedUnion('kind', [
     kind: z.literal('file'),
     ...Placement,
     data: FileData.partial().optional(),
+  }),
+  z.object({
+    id: ItemId,
+    kind: z.literal('diff'),
+    ...Placement,
+    data: DiffData.partial().optional(),
+  }),
+  z.object({
+    id: ItemId,
+    kind: z.literal('github'),
+    ...Placement,
+    data: GithubData,
   }),
 ]);
 export type CreateBoardItemInput = z.infer<typeof CreateBoardItemInput>;
