@@ -5,24 +5,40 @@
   import { BOARD_ITEM_ATTR, PAN_IGNORE_ATTR, panZoom } from '../../lib/actions/panZoom.ts';
   import { dotGrid } from '../../lib/core/dotGrid.ts';
   import type { Viewport } from '../../lib/core/viewport.ts';
+  import type { InputDevicePreference } from '../../lib/core/wheel.ts';
 
   interface Props {
     viewport: Viewport;
     onViewportChange: (viewport: Viewport) => void;
     onResize: (size: Size) => void;
+    /** What the wheel is on this device: decides whether it zooms or pans. */
+    inputDevice: InputDevicePreference;
+    /** A press on empty board, with any button. */
+    onEmptyPress?: () => void;
     /** Double-click (double-tap on touch) on empty board, at a canvas-relative screen point. */
     onDoubleClick?: (point: Point) => void;
     /** Board items, positioned in world coordinates. */
     children: Snippet;
   }
 
-  let { viewport, onViewportChange, onResize, onDoubleClick, children }: Props = $props();
+  let {
+    viewport,
+    onViewportChange,
+    onResize,
+    inputDevice,
+    onEmptyPress,
+    onDoubleClick,
+    children,
+  }: Props = $props();
 
   /** Screen pixels a press may move and still count as a click. */
   const CLICK_SLOP = 4;
   /** Touch: the second tap must land this close in time and space to make a double tap. */
   const DOUBLE_TAP_MS = 320;
   const DOUBLE_TAP_SLOP = 24;
+
+  const onEmptyBoard = (target: EventTarget | null) =>
+    !(target instanceof Element && target.closest(`[${BOARD_ITEM_ATTR}], [${PAN_IGNORE_ATTR}]`));
 
   /**
    * Double-click, or double-tap on touch screens, on empty board. Ignored on windows and when
@@ -34,9 +50,6 @@
     let touches = 0;
     let lastTap: (Point & { at: number }) | null = null;
     let lastPointerType = 'mouse';
-
-    const onEmptyBoard = (target: EventTarget | null) =>
-      !(target instanceof Element && target.closest(`[${BOARD_ITEM_ATTR}], [${PAN_IGNORE_ATTR}]`));
 
     const fire = (clientX: number, clientY: number) => {
       const rect = node.getBoundingClientRect();
@@ -128,8 +141,12 @@
     onChange: (next) => {
       onViewportChange(next);
     },
+    getInputDevice: () => inputDevice,
   })}
   {@attach doubleClick}
+  onpointerdown={(event: PointerEvent) => {
+    if (onEmptyBoard(event.target)) onEmptyPress?.();
+  }}
 >
   <!-- One transform places every item: items use world coordinates, never screen math. -->
   <div

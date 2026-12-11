@@ -66,6 +66,8 @@ export interface WindowControls {
   readonly nudge: (cellsX: number, cellsY: number) => void;
   /** True while the window is being moved. */
   readonly dragging: boolean;
+  /** The window last clicked or focused; its scrollable content takes the wheel. */
+  readonly active: boolean;
 }
 
 /** Everything a chat shows about one agent; built by the page from the stores. */

@@ -1,7 +1,6 @@
 import type { Point } from '@modelboard/shared';
 import type { Attachment } from 'svelte/attachments';
 import {
-  applyWheel,
   applyZoomKey,
   gestureMode,
   IDLE_GESTURE,
@@ -11,19 +10,24 @@ import {
   type GestureState,
 } from '../core/gestures.ts';
 import { isSameViewport, zoomAt, type Viewport } from '../core/viewport.ts';
+import { routeWheel, type InputDevicePreference, type WheelStream } from '../core/wheel.ts';
 import { isEditableTarget } from './keyboard.ts';
 
 export interface PanZoomOptions {
   /** Read at event time, so the attachment is created once and never re-runs per frame. */
   readonly getViewport: () => Viewport;
   readonly onChange: (viewport: Viewport) => void;
+  /** Read at the start of each wheel stream. */
+  readonly getInputDevice: () => InputDevicePreference;
 }
 
 /** Elements (and their descendants) that never start a pan: tool buttons, note grips… */
 export const PAN_IGNORE_ATTR = 'data-pan-ignore';
 /** Board items (notes). Mouse presses on them don't pan; touches do, so fingers can pinch. */
 export const BOARD_ITEM_ATTR = 'data-board-item';
-/** Scrollable content inside a window (a chat transcript): the wheel scrolls it, not the board. */
+/** The board item last clicked or focused. Only it takes the wheel for its scrollable content. */
+export const ACTIVE_ITEM_ATTR = 'data-active';
+/** Scrollable content inside a window (a chat transcript); textareas count too. */
 export const SCROLL_REGION_ATTR = 'data-scroll-region';
 
 /** Safari's non-standard trackpad pinch event. */
@@ -33,12 +37,60 @@ interface SafariGestureEvent extends UIEvent {
   readonly clientY: number;
 }
 
+/** Chrome and Safari's non-standard wheel deltas, counted in notches of 120 for mouse wheels. */
+interface LegacyWheelEvent extends WheelEvent {
+  readonly wheelDeltaX?: number;
+  readonly wheelDeltaY?: number;
+}
+
+const canScroll = (element: Element): boolean =>
+  element.scrollHeight > element.clientHeight || element.scrollWidth > element.clientWidth;
+
+/** The pointer is over content the active board item scrolls itself. */
+const isOverActiveContent = (target: EventTarget | null): boolean => {
+  if (!(target instanceof Element)) return false;
+  const item = target.closest(`[${BOARD_ITEM_ATTR}]`);
+  if (!item?.hasAttribute(ACTIVE_ITEM_ATTR)) return false;
+  const region = target.closest(`[${SCROLL_REGION_ATTR}], textarea`);
+  return region !== null && item.contains(region) && canScroll(region);
+};
+
+/** Editable fields, links and selected text keep the browser's context menu. */
+const opensContextMenu = (event: MouseEvent): boolean => {
+  const target = event.target;
+  if (isEditableTarget(target)) return true;
+  if (target instanceof Element && target.closest('a[href]')) return true;
+  const selection = document.getSelection();
+  if (!selection || selection.isCollapsed) return false;
+  for (let i = 0; i < selection.rangeCount; i += 1) {
+    for (const rect of selection.getRangeAt(i).getClientRects()) {
+      if (
+        event.clientX >= rect.left &&
+        event.clientX <= rect.right &&
+        event.clientY >= rect.top &&
+        event.clientY <= rect.bottom
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+};
+
 /**
- * Wires pointer, wheel and keyboard input on the canvas element to the pure gesture reducer.
+ * Wires pointer, wheel and keyboard input on the canvas element to the pure gesture reducer and
+ * wheel router.
  *
- * Pan: left-drag on empty canvas, middle-drag or space+drag anywhere, one finger on the canvas
- * or a note body, wheel / two-finger trackpad scroll. Zoom: ctrl/meta+wheel and trackpad pinch
- * about the pointer, two-finger touch pinch about the midpoint, + / - / 0 keys about the centre.
+ * Pan: left-drag on empty canvas; middle-drag or space+drag anywhere; right-drag anywhere except
+ * on editable fields, links and selected text, which keep their context menu; one finger on the
+ * canvas or a note body; two-finger trackpad scroll; shift+mouse wheel (horizontal).
+ * Zoom: mouse wheel, ctrl/meta+wheel and trackpad pinch about the pointer; two-finger touch pinch
+ * about the midpoint; + / - / 0 keys about the centre.
+ *
+ * Whether the wheel comes from a mouse or a trackpad is the device preference, or in `auto` a
+ * guess from the first event of each stream. Plain wheel streams that start over the active
+ * window's scrollable content (transcript, overflowing textarea) scroll it; everywhere else the
+ * wheel drives the board. A stream keeps its target until it ends.
  */
 export const panZoom =
   (options: PanZoomOptions): Attachment<HTMLElement> =>
@@ -46,6 +98,8 @@ export const panZoom =
     let gesture: GestureState = IDLE_GESTURE;
     let spaceHeld = false;
     let safariScale = 1;
+    let wheelStream: WheelStream | null = null;
+    let lastPointerType = 'mouse';
 
     const localPoint = (clientX: number, clientY: number): Point => {
       const rect = node.getBoundingClientRect();
@@ -66,6 +120,7 @@ export const panZoom =
     const shouldTrack = (event: PointerEvent): boolean => {
       if (event.pointerType === 'touch' && gesture.pointers.length > 0) return true;
       if (event.button === 1) return true;
+      if (event.button === 2) return !opensContextMenu(event);
       if (event.button !== 0) return false;
       if (spaceHeld && event.pointerType !== 'touch') return true;
       const target = event.target instanceof Element ? event.target : null;
@@ -75,14 +130,18 @@ export const panZoom =
     };
 
     const onPointerDown = (event: PointerEvent) => {
+      lastPointerType = event.pointerType;
       if (!shouldTrack(event)) return;
       if (event.pointerType !== 'touch') {
         // Touches are not captured or prevented, so a tap on a note still focuses its text.
         event.preventDefault();
         node.setPointerCapture(event.pointerId);
-        // The prevented press doesn't move focus, so leave note editing explicitly.
+        // The prevented press doesn't move focus, so leave note editing explicitly. A right-drag
+        // pans without ending typing.
         const active = document.activeElement;
-        if (active instanceof HTMLElement && node.contains(active)) active.blur();
+        if (event.button !== 2 && active instanceof HTMLElement && node.contains(active)) {
+          active.blur();
+        }
       }
       feed({
         type: 'down',
@@ -104,25 +163,37 @@ export const panZoom =
       if (isTracking(gesture, event.pointerId)) feed({ type: 'up', pointerId: event.pointerId });
     };
 
+    // Mac and Linux open the menu on press, Windows on release; either way only menu targets
+    // keep it. Touch long-presses keep theirs, which also select text.
+    const onContextMenu = (event: MouseEvent) => {
+      if (lastPointerType !== 'touch' && !opensContextMenu(event)) event.preventDefault();
+    };
+
     const onWheel = (event: WheelEvent) => {
-      const zooming = event.ctrlKey || event.metaKey;
-      const target = event.target instanceof Element ? event.target : null;
-      if (!zooming && target?.closest(`[${SCROLL_REGION_ATTR}]`)) return;
-      const textarea = target?.closest('textarea');
-      if (!zooming && textarea && textarea.scrollHeight > textarea.clientHeight) return;
-      // Also stops the browser's own ctrl+wheel page zoom.
-      event.preventDefault();
-      commit(
-        applyWheel(options.getViewport(), {
+      const legacy = event as LegacyWheelEvent;
+      const result = routeWheel(
+        wheelStream,
+        options.getViewport(),
+        {
           deltaX: event.deltaX,
           deltaY: event.deltaY,
           deltaMode: event.deltaMode,
+          wheelDeltaX: legacy.wheelDeltaX,
+          wheelDeltaY: legacy.wheelDeltaY,
           ctrlKey: event.ctrlKey,
           metaKey: event.metaKey,
           shiftKey: event.shiftKey,
           point: localPoint(event.clientX, event.clientY),
-        }),
+          timeStamp: event.timeStamp,
+        },
+        isOverActiveContent(event.target),
+        options.getInputDevice(),
       );
+      wheelStream = result.stream;
+      if (!result.viewport) return;
+      // Also stops the browser's own ctrl+wheel page zoom and the trackpad's history swipe.
+      event.preventDefault();
+      commit(result.viewport);
     };
 
     // Safari reports trackpad pinches as gesture events, and on iOS also touch pinches, which
@@ -183,6 +254,7 @@ export const panZoom =
     node.addEventListener('pointerup', onPointerEnd);
     node.addEventListener('pointercancel', onPointerEnd);
     node.addEventListener('lostpointercapture', onPointerEnd);
+    node.addEventListener('contextmenu', onContextMenu);
     node.addEventListener('wheel', onWheel, { passive: false });
     node.addEventListener('gesturestart', onSafariGestureStart);
     node.addEventListener('gesturechange', onSafariGestureChange);
@@ -197,6 +269,7 @@ export const panZoom =
       node.removeEventListener('pointerup', onPointerEnd);
       node.removeEventListener('pointercancel', onPointerEnd);
       node.removeEventListener('lostpointercapture', onPointerEnd);
+      node.removeEventListener('contextmenu', onContextMenu);
       node.removeEventListener('wheel', onWheel);
       node.removeEventListener('gesturestart', onSafariGestureStart);
       node.removeEventListener('gesturechange', onSafariGestureChange);

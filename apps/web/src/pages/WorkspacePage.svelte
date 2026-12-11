@@ -33,6 +33,7 @@
   import {
     getAgentsStore,
     getBoardStores,
+    getDevicePrefsStore,
     getLayoutStore,
     getRouter,
     getSettingsStore,
@@ -53,9 +54,13 @@
   const settings = getSettingsStore();
   const camera = getViewportStore();
   const layout = getLayoutStore();
+  const devicePrefs = getDevicePrefsStore();
   const router = getRouter();
 
   const board = $derived(boards.get(workspaceId));
+
+  /** The window last clicked or focused; a press on empty board clears it. */
+  let activeId = $state<ItemId | null>(null);
 
   /** The note whose text should take focus when it mounts. */
   let autoFocusId = $state<ItemId | null>(null);
@@ -84,6 +89,7 @@
     untrack(() => {
       camera.centreOn(centreOf(item));
       board.bringToFront(item.id);
+      activeId = item.id;
       board.commit(item.id);
     });
   });
@@ -159,6 +165,10 @@
       onResize={(size: Size) => {
         camera.setSize(size);
       }}
+      inputDevice={devicePrefs.inputDevice}
+      onEmptyPress={() => {
+        activeId = null;
+      }}
       onDoubleClick={(point: Point) => {
         createAgent(screenToWorld(camera.viewport, point));
       }}
@@ -171,11 +181,15 @@
           minSize={BOARD_ITEM_KINDS[item.kind].minSize}
           zoom={camera.zoom}
           label={item.kind === 'agent' ? 'Agent window' : 'Note'}
+          active={item.id === activeId}
           onRect={(rect: Rect) => {
             board.setRect(item.id, rect);
           }}
           onFront={() => {
             board.bringToFront(item.id);
+          }}
+          onActivate={() => {
+            activeId = item.id;
           }}
           onCommit={() => {
             board.commit(item.id);

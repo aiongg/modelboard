@@ -3,6 +3,7 @@ import type { Router } from '../routing/router.svelte.ts';
 import type { AgentsStore } from './agentsStore.svelte.ts';
 import type { AuthStore } from './authStore.svelte.ts';
 import type { BoardStores } from './boardStore.svelte.ts';
+import type { DevicePrefsStore } from './devicePrefsStore.svelte.ts';
 import type { LayoutStore } from './layoutStore.svelte.ts';
 import type { SettingsStore } from './settingsStore.svelte.ts';
 import type { ViewportStore } from './viewportStore.svelte.ts';
@@ -19,4 +20,5 @@ export const [getWorkspacesStore, setWorkspacesStore] = createContext<Workspaces
 export const [getSettingsStore, setSettingsStore] = createContext<SettingsStore>();
 export const [getViewportStore, setViewportStore] = createContext<ViewportStore>();
 export const [getLayoutStore, setLayoutStore] = createContext<LayoutStore>();
+export const [getDevicePrefsStore, setDevicePrefsStore] = createContext<DevicePrefsStore>();
 export const [getRouter, setRouter] = createContext<Router>();

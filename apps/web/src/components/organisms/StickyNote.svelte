@@ -48,6 +48,7 @@
 <article
   class="note"
   class:dragging={controls.dragging}
+  class:active={controls.active}
   style:--note-bg="var(--note-{color})"
   aria-label="Sticky note"
 >
@@ -86,6 +87,12 @@
     color: var(--note-ink);
     box-shadow: var(--shadow-note);
     transition: box-shadow var(--duration-medium) var(--ease-out);
+  }
+
+  .note.active {
+    box-shadow:
+      0 0 0 1.5px var(--color-border-strong),
+      var(--shadow-note);
   }
 
   .note.dragging {
