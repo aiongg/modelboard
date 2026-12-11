@@ -105,7 +105,7 @@ const writeSession = (configDir: string, sessionId: string, lines: readonly Line
 
 /** Stores a row in the old content table, as a worker of an earlier release writes it. */
 const legacyRow = async (row: Record<string, unknown> & { id: string; kind: string }) => {
-  const { id, kind, agentId: _agentId, createdAt: _createdAt, ...fields } = row;
+  const { id, kind, ...fields } = row;
   await sql`insert into agent_entries (id, agent_id, seq, kind, data, created_at)
     values (${id}, ${agentId},
       (select coalesce(max(seq), 0) + 1 from agent_entries where agent_id = ${agentId}),
@@ -277,7 +277,7 @@ describe('pruneLegacyEntries', () => {
     const content = { agentId, createdAt: NOW };
     await legacyRow({
       ...content,
-      id: 'sub-tool' as EntryId,
+      id: 'sub-tool',
       kind: 'tool_call',
       toolUseId: 'sub-tool',
       name: 'Bash',
@@ -287,13 +287,13 @@ describe('pruneLegacyEntries', () => {
     });
     await legacyRow({
       ...content,
-      id: 'msg_1:0' as EntryId,
+      id: 'msg_1:0',
       kind: 'assistant_text',
       text: 'One',
     });
     await legacyRow({
       ...content,
-      id: 'old:0' as EntryId,
+      id: 'old:0',
       kind: 'assistant_text',
       text: 'Old',
     });

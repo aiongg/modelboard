@@ -15,7 +15,6 @@ import type {
   AgentEntryKind,
   AgentId,
   EntryId,
-  PermissionRequestId,
   PickupSnapshot,
   Timestamp,
   WorkspaceEvent,
@@ -440,7 +439,7 @@ describe('use cases', () => {
   });
 
   it('picks up a long chat in a new window with a bounded digest, once per id', async () => {
-    const { deps, useCases } = await setup();
+    const { useCases } = await setup();
     const { workspace } = await useCases.workspaces.openWorkspace({
       id: newWorkspaceId(),
       path: '~',

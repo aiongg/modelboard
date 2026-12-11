@@ -146,18 +146,11 @@ export const pruneLegacyEntries = async (deps: LegacyPruneDeps): Promise<LegacyP
 const isMarkKind = (kind: string): kind is MarkKind =>
   (MARK_KINDS as readonly string[]).includes(kind);
 
+const ROW_COLUMNS = new Set(['id', 'agentId', 'seq', 'kind', 'createdAt']);
+
 /** An entry's stored fields: everything the row's own columns do not carry. */
-const entryData = (row: AgentEntry): Record<string, unknown> => {
-  const {
-    id: _id,
-    agentId: _agentId,
-    seq: _seq,
-    kind: _kind,
-    createdAt: _createdAt,
-    ...data
-  } = row;
-  return data;
-};
+const entryData = (row: AgentEntry): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(row).filter(([key]) => !ROW_COLUMNS.has(key)));
 
 /**
  * Moves metadata rows into marks, anchored as migration 0006 did: after the nearest earlier
@@ -186,7 +179,7 @@ const moveMetadata = async (
       await repos.marks.insert({
         id: row.id,
         agentId,
-        kind: row.kind as MarkKind,
+        kind: row.kind,
         sessionOrdinal,
         afterEntryId: anchor,
         claudeUuid: null,

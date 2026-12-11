@@ -3,7 +3,6 @@ import type {
   Agent,
   AgentConfigFields,
   AgentEntry,
-  AgentEntryDraft,
   AgentEntryKind,
   AgentId,
   AgentRuntimeFields,
