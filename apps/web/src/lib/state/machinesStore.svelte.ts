@@ -1,4 +1,5 @@
 import type { MachineId, MachineSummary } from '@modelboard/shared';
+import { errorMessage } from '../ports/errors.ts';
 import type { MachineGateway } from '../ports/machines.ts';
 
 /**
@@ -11,6 +12,9 @@ export class MachinesStore {
   loaded = $state(false);
   /** A fetch of the list has finished, whether or not it succeeded. */
   attempted = $state(false);
+
+  /** Why the last removal failed. */
+  error = $state<string | null>(null);
 
   readonly #gateway: MachineGateway;
 
@@ -27,6 +31,19 @@ export class MachinesStore {
     } finally {
       this.attempted = true;
     }
+  }
+
+  /** Forgets machine `id` on the hub; it leaves the list only once the hub has done so. */
+  async remove(id: MachineId): Promise<boolean> {
+    this.error = null;
+    try {
+      await this.#gateway.remove(id);
+    } catch (error) {
+      this.error = errorMessage(error);
+      return false;
+    }
+    this.list = this.list.filter((m) => m.id !== id);
+    return true;
   }
 
   get(id: MachineId): MachineSummary | null {

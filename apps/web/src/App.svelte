@@ -10,7 +10,10 @@
   import { createHttpDiffGateway } from './lib/api/httpDiffGateway.ts';
   import { createHttpFileGateway } from './lib/api/httpFileGateway.ts';
   import { createHttpGithubGateway } from './lib/api/httpGithubGateway.ts';
-  import { createHttpMachineGateway } from './lib/api/httpMachineGateway.ts';
+  import {
+    createHttpHubLinkGateway,
+    createHttpMachineGateway,
+  } from './lib/api/httpMachineGateway.ts';
   import { MachineRouter } from './lib/api/machineRouter.ts';
   import { createHttpSettingsGateway } from './lib/api/httpSettingsGateway.ts';
   import { createHttpUploadGateway } from './lib/api/httpUploadGateway.ts';
@@ -37,7 +40,9 @@
     setCommandsStore,
     setDevicePrefsStore,
     setLayoutStore,
+    setHubLinkStore,
     setMachinesStore,
+    setPairingStore,
     setDiffGateway,
     setFileGateway,
     setRouter,
@@ -51,7 +56,9 @@
   import { CommandsStore } from './lib/state/commandsStore.svelte.ts';
   import { DevicePrefsStore } from './lib/state/devicePrefsStore.svelte.ts';
   import { LayoutStore } from './lib/state/layoutStore.svelte.ts';
+  import { HubLinkStore } from './lib/state/hubLinkStore.svelte.ts';
   import { MachinesStore } from './lib/state/machinesStore.svelte.ts';
+  import { PairingStore } from './lib/state/pairingStore.svelte.ts';
   import { GithubStore } from './lib/state/githubStore.svelte.ts';
   import { SettingsStore } from './lib/state/settingsStore.svelte.ts';
   import { UploadsStore } from './lib/state/uploadsStore.svelte.ts';
@@ -132,7 +139,10 @@
     workspaceGateway,
     createLocalKeyedStorage('machine-workspaces', SavedMachineWorkspaces),
   );
-  const machinesStore = new MachinesStore(createHttpMachineGateway(http));
+  const machineGateway = createHttpMachineGateway(http);
+  const machinesStore = new MachinesStore(machineGateway);
+  const pairingStore = new PairingStore(machineGateway, machinesStore);
+  const hubLinkStore = new HubLinkStore(createHttpHubLinkGateway(http));
   const stopReachable = machineRouter.onReachable((machine, reachable) => {
     machinesStore.setOnline(machine, reachable);
   });
@@ -178,6 +188,8 @@
   setViewportStore(viewportStore);
   setLayoutStore(layoutStore);
   setMachinesStore(machinesStore);
+  setPairingStore(pairingStore);
+  setHubLinkStore(hubLinkStore);
   setDevicePrefsStore(devicePrefsStore);
   setRouter(router);
   setUploadsStore(uploadsStore);

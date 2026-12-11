@@ -51,6 +51,7 @@ export interface HttpClient {
   get<T>(path: string, schema: z.ZodType<T>, signal?: AbortSignal): Promise<T>;
   post<T>(path: string, body: unknown, schema: z.ZodType<T>): Promise<T>;
   patch<T>(path: string, body: unknown, schema: z.ZodType<T>): Promise<T>;
+  put<T>(path: string, body: unknown, schema: z.ZodType<T>): Promise<T>;
   /** POST for endpoints that answer with no body (204). */
   postEmpty(path: string, body?: unknown): Promise<void>;
   delete(path: string): Promise<void>;
@@ -145,6 +146,7 @@ export const createHttpClient = (
     get: (path, schema, signal) => sendAndParse('GET', path, undefined, schema, signal),
     post: (path, body, schema) => sendAndParse('POST', path, body, schema),
     patch: (path, body, schema) => sendAndParse('PATCH', path, body, schema),
+    put: (path, body, schema) => sendAndParse('PUT', path, body, schema),
     postEmpty: async (path, body) => {
       await send('POST', path, body);
     },

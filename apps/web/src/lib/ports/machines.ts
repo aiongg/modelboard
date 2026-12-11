@@ -1,4 +1,10 @@
-import type { MachineId, MachineSummary } from '@modelboard/shared';
+import type {
+  ConnectHubInput,
+  CreatePairingCodeResponse,
+  HubLinkStatus,
+  MachineId,
+  MachineSummary,
+} from '@modelboard/shared';
 
 /**
  * Which instance each workspace, board, item and agent lives on. `null` is this instance, which
@@ -24,4 +30,15 @@ export interface MachineRoutes {
 export interface MachineGateway {
   /** Each machine with whether it answered just now; empty when none is configured. */
   list(): Promise<MachineSummary[]>;
+  /** Forgets the machine and cuts its link; it can be controlled from here no more. */
+  remove(id: MachineId): Promise<void>;
+  /** A one-time code that pairs one more machine with this instance. */
+  createPairingCode(): Promise<CreatePairingCodeResponse>;
+}
+
+/** This instance's own link to a hub, as a machine. Always about this instance, never a machine's. */
+export interface HubLinkGateway {
+  status(): Promise<HubLinkStatus>;
+  connect(input: ConnectHubInput): Promise<HubLinkStatus>;
+  disconnect(): Promise<void>;
 }
