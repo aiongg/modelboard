@@ -156,17 +156,23 @@
                 onblur={() => void commitEdit(machine)}
               />
             {:else}
-              <button
-                type="button"
+              <span
                 class="name"
-                title="Rename"
+                role="button"
+                tabindex="0"
                 aria-label={`Rename ${machine.name}`}
                 onclick={() => {
                   startEdit(machine);
                 }}
+                onkeydown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    startEdit(machine);
+                  }
+                }}
               >
-                {machine.name}<span class="pencil" aria-hidden="true">✎</span>
-              </button>
+                {machine.name}
+              </span>
             {/if}
             <span class="meta">
               {machine.online
@@ -338,25 +344,17 @@
 
   .name {
     padding: var(--space-1) 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
+    overflow-wrap: anywhere;
     font-size: var(--text-sm);
     font-weight: var(--weight-medium);
-    text-align: left;
-    overflow-wrap: anywhere;
+    text-decoration: underline dotted transparent;
+    text-underline-offset: 3px;
     cursor: text;
   }
 
-  .name:hover {
-    text-decoration: underline dotted;
-  }
-
-  .pencil {
-    margin-left: var(--space-2);
-    color: var(--color-ink-muted);
-    opacity: 0.5;
+  .name:hover,
+  .name:focus-visible {
+    text-decoration-color: var(--color-ink-muted);
   }
 
   .name-input {
