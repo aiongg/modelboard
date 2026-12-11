@@ -2,7 +2,7 @@ import {
   byRecentActivity,
   EMPTY_USAGE,
   DEFAULT_AGENT_TITLE,
-  GRID_SIZE,
+  boundsOf,
   ITEM_KIND_SPECS,
   FILE_DEFAULT_DATA,
   NOTE_DEFAULT_DATA,
@@ -10,6 +10,10 @@ import {
   newItemId,
   newMessageId,
   pickupTitle,
+  placeNear,
+  placeRightOf,
+  reflowLayout,
+  tidyLayout,
   type Agent,
   type AgentId,
   type AgentItem,
@@ -23,6 +27,7 @@ import {
   type Point,
   type Rect,
   type Settings,
+  type Size,
   type UpdateBoardItemPatch,
   type WorkspaceId,
 } from '@modelboard/shared';
@@ -30,9 +35,6 @@ import { SvelteMap } from 'svelte/reactivity';
 import { nowTimestamp } from '../core/clock.ts';
 import { ChangedFields, missingIds } from '../core/fieldSet.ts';
 import { KeyedCache } from '../core/keyedCache.ts';
-import { arrangedBounds, tidyLayout } from '../core/tidy.ts';
-import { findFreeSpot, placeRightOf } from '../core/placement.ts';
-import { centredRect } from '../core/windowGeometry.ts';
 import type { BoardGateway } from '../ports/boardGateway.ts';
 import { errorMessage } from '../ports/errors.ts';
 import {
@@ -133,19 +135,19 @@ export class BoardStore {
     this.items.delete(id);
   }
 
-  /** Creates a default note centred on `centre` (world coordinates) and returns its id. */
+  /** Creates a default note in the free spot nearest `centre` (world coordinates); returns its id. */
   createNote(centre: Point): ItemId | null {
     return this.#createItem(centre, { kind: 'note', data: { ...NOTE_DEFAULT_DATA } });
   }
 
-  /** Creates a file window on the workspace folder centred on `centre` and returns its id. */
+  /** Creates a file window on the workspace folder in the free spot nearest `centre`; returns its id. */
   createFile(centre: Point): ItemId | null {
     return this.#createItem(centre, { kind: 'file', data: { ...FILE_DEFAULT_DATA } });
   }
 
   /**
    * Shows `path` (at `line`) in the file window that has it, or in a new one: beside the window
-   * `beside`, or centred on `centre` when that window is not on the board. Returns the window's id.
+   * `beside`, or in the free spot nearest `centre` when that window is not on the board. Returns the window's id.
    */
   openFile(
     path: string,
@@ -182,14 +184,12 @@ export class BoardStore {
   ): ItemId | null {
     const board = this.board;
     if (!board) return null;
-    const rect = placed ?? centredRect(centre, ITEM_KIND_SPECS[content.kind].defaultSize);
-    const position = placed ?? findFreeSpot(rect, this.items.values(), GRID_SIZE);
+    const rect = placed ?? this.freeRectNear(centre, ITEM_KIND_SPECS[content.kind].defaultSize);
     const now = nowTimestamp();
     const item: NoteItem | FileItem = {
       id: newItemId(),
       boardId: board.id,
       ...rect,
-      ...position,
       z: this.maxZ + 1,
       createdAt: now,
       updatedAt: now,
@@ -216,6 +216,11 @@ export class BoardStore {
       itemId: id,
       patch: { data: { path, line: null } },
     });
+  }
+
+  /** The free spot nearest `centre` (world coordinates) for a new window of `size`. */
+  freeRectNear(centre: Point, size: Size): Rect {
+    return placeNear(centre, size, [...this.items.values()]);
   }
 
   /** Creates an agent and its window at `rect` (already snapped) and returns the window id. */
@@ -413,36 +418,59 @@ export class BoardStore {
   }
 
   /**
-   * Moves every window into rows by agent family and saves each moved window. Returns the
-   * previous positions for `restorePositions`, plus the arranged bounds; null if nothing moved.
+   * Cleans up the windows where they are (see `tidyLayout`) and saves each changed one. Returns
+   * the previous rects for `restoreRects`; null if nothing changed.
    */
-  tidy(): { previous: Map<ItemId, Point>; bounds: Rect } | null {
+  tidy(): Map<ItemId, Rect> | null {
     const items = [...this.items.values()];
-    const positions = tidyLayout(
-      items,
-      (agentId) => this.#deps.agents.get(agentId)?.parentAgentId ?? null,
-      GRID_SIZE,
+    const rects = tidyLayout(
+      items.map((item) => ({
+        id: item.id,
+        rect: item,
+        minSize: ITEM_KIND_SPECS[item.kind].minSize,
+      })),
     );
-    const bounds = arrangedBounds(items, positions);
-    const previous = new SvelteMap<ItemId, Point>();
-    for (const item of items) {
-      const to = positions.get(item.id);
-      if (to && (to.x !== item.x || to.y !== item.y))
-        previous.set(item.id, { x: item.x, y: item.y });
-    }
-    if (!bounds || previous.size === 0) return null;
-    this.movePositions(positions);
-    return { previous, bounds };
+    return this.#applyRects(rects);
   }
 
-  /** Moves the given windows and saves each one. */
-  movePositions(positions: ReadonlyMap<ItemId, Point>): void {
-    for (const [id, to] of positions) {
+  /**
+   * Rearranges every window by agent family, wrapping to about `aspect` (width over height), and
+   * saves each moved one. Returns the previous rects for `restoreRects` and the arranged bounds;
+   * null if nothing moved.
+   */
+  reflow(aspect: number): { previous: Map<ItemId, Rect>; bounds: Rect } | null {
+    const items = [...this.items.values()];
+    const positions = reflowLayout(
+      items,
+      (agentId) => this.#deps.agents.get(agentId)?.parentAgentId ?? null,
+      aspect,
+    );
+    const rects = new SvelteMap(
+      items.map((item) => [item.id, { ...item, ...positions.get(item.id) }]),
+    );
+    const bounds = boundsOf(rects.values());
+    const previous = this.#applyRects(rects);
+    return bounds && previous ? { previous, bounds } : null;
+  }
+
+  /** Puts windows back at the given rects and saves each one. */
+  restoreRects(rects: ReadonlyMap<ItemId, Rect>): void {
+    this.#applyRects(rects);
+  }
+
+  /** Moves and resizes the given windows, saving each one; returns the rects of those that changed. */
+  #applyRects(rects: ReadonlyMap<ItemId, Rect>): Map<ItemId, Rect> | null {
+    const previous = new SvelteMap<ItemId, Rect>();
+    for (const [id, to] of rects) {
       const item = this.items.get(id);
       if (!item) continue;
-      this.setRect(id, { x: to.x, y: to.y, width: item.width, height: item.height });
+      const { x, y, width, height } = item;
+      if (x === to.x && y === to.y && width === to.width && height === to.height) continue;
+      previous.set(id, { x, y, width, height });
+      this.setRect(id, { x: to.x, y: to.y, width: to.width, height: to.height });
       this.commit(id);
     }
+    return previous.size === 0 ? null : previous;
   }
 
   /** Raises a window above all others locally; `commit` saves it. */

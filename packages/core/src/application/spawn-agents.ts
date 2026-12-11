@@ -3,6 +3,8 @@ import {
   newAgentId,
   newItemId,
   newWorkspaceId,
+  ORIGIN_ANCHOR,
+  placeInRowRightOf,
   untildify,
 } from '@modelboard/shared';
 import type {
@@ -17,7 +19,6 @@ import type {
 import { buildAgent } from '../domain/agent.ts';
 import { buildAgentItem, nextZ } from '../domain/board-item.ts';
 import { InvalidInputError, NotFoundError } from '../domain/errors.ts';
-import { ORIGIN_ANCHOR, placeInRowRightOf } from '../domain/placement.ts';
 import type { CoreDeps } from './deps.ts';
 import { ensureOpenWorkspace } from './workspaces.ts';
 

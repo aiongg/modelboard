@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { newItemId } from '@modelboard/shared';
+import { newItemId, ORIGIN_ANCHOR, placeInRowRightOf } from '@modelboard/shared';
 import type {
   Agent,
   AgentId,
@@ -12,7 +12,6 @@ import type {
 import { z } from 'zod';
 import { applyItemPatch, nextZ } from '../domain/board-item.ts';
 import { InvalidInputError, NotFoundError, StaleVersionError } from '../domain/errors.ts';
-import { ORIGIN_ANCHOR, placeInRowRightOf } from '../domain/placement.ts';
 import type { Repositories } from '../domain/ports.ts';
 import { kindHandler, TEXT_EDITS_MAX } from './board-kinds.ts';
 import type { TextEdit } from './board-kinds.ts';

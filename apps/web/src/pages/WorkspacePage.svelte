@@ -1,15 +1,16 @@
 <script lang="ts">
   import Trash from '@lucide/svelte/icons/trash-2';
   import X from '@lucide/svelte/icons/x';
-  import type {
-    AgentId,
-    BoardItem,
-    ItemId,
-    ItemKind,
-    Point,
-    Rect,
-    Size,
-    WorkspaceId,
+  import {
+    centredRect,
+    type AgentId,
+    type BoardItem,
+    type ItemId,
+    type ItemKind,
+    type Point,
+    type Rect,
+    type Size,
+    type WorkspaceId,
   } from '@modelboard/shared';
   import { flushSync, untrack } from 'svelte';
   import { BOARD_ITEM_KINDS, BOARD_TOOLS, itemView } from '../boardItems/registry.ts';
@@ -34,7 +35,6 @@
   } from '../lib/core/attachDrop.ts';
   import { hasCommandModifier, isEditableTarget } from '../lib/actions/keyboard.ts';
   import { MAX_ZOOM, MIN_ZOOM, screenToWorld, type Viewport } from '../lib/core/viewport.ts';
-  import { centredRect } from '../lib/core/windowGeometry.ts';
   import { routePath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
@@ -302,7 +302,8 @@
 
   const toolActions: Record<ItemKind, () => void> = {
     agent: () => {
-      createAgent(camera.worldCentre);
+      const size = BOARD_ITEM_KINDS.agent.defaultSize;
+      board.createAgent(board.freeRectNear(camera.worldCentre, size), settings.settings);
     },
     note: createNote,
     // No tool: agents open these.
@@ -315,27 +316,37 @@
 
   const UNDO_MS = 8000;
   const FIT_PADDING = 48;
-  /** Where the windows were before the last tidy; shown as an Undo chip for a few seconds. */
-  let undoPositions = $state<Map<ItemId, Point> | null>(null);
+  /** The last Tidy or Reflow and where the windows were before it; an Undo chip for a few seconds. */
+  let undo = $state<{ message: string; previous: Map<ItemId, Rect> } | null>(null);
   let undoTimer: ReturnType<typeof setTimeout> | undefined;
 
   function dismissUndo() {
     clearTimeout(undoTimer);
-    undoPositions = null;
+    undo = null;
   }
 
-  function tidy() {
-    const result = board.tidy();
-    if (!result) return;
-    camera.fitTo(result.bounds, FIT_PADDING);
+  function offerUndo(message: string, previous: Map<ItemId, Rect>) {
     clearTimeout(undoTimer);
-    undoPositions = result.previous;
+    undo = { message, previous };
     undoTimer = setTimeout(dismissUndo, UNDO_MS);
   }
 
-  function undoTidy() {
-    if (!undoPositions) return;
-    board.movePositions(undoPositions);
+  function tidy() {
+    const previous = board.tidy();
+    if (previous) offerUndo('Windows tidied', previous);
+  }
+
+  function reflow() {
+    const { width, height } = camera.size;
+    const result = board.reflow(width > 0 && height > 0 ? width / height : 1);
+    if (!result) return;
+    camera.fitTo(result.bounds, FIT_PADDING);
+    offerUndo('Windows arranged by agent', result.previous);
+  }
+
+  function undoArrange() {
+    if (!undo) return;
+    board.restoreRects(undo.previous);
     dismissUndo();
   }
 
@@ -469,6 +480,7 @@
         toolActions[id]();
       }}
       onTidy={tidy}
+      onReflow={reflow}
       onSearch={() => {
         quickOpen = true;
       }}
@@ -494,10 +506,10 @@
   {/snippet}
 
   {#snippet toast()}
-    {#if undoPositions}
+    {#if undo}
       <Panel role="status">
-        <span class="notice-text">Windows arranged</span>
-        <Button onclick={undoTidy}>Undo</Button>
+        <span class="notice-text">{undo.message}</span>
+        <Button onclick={undoArrange}>Undo</Button>
       </Panel>
     {/if}
   {/snippet}
