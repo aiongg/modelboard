@@ -149,9 +149,13 @@ const passThrough = (
     if (res.headersSent) res.destroy();
     else next(unavailable(machine, reason));
   };
+  // Counts from the last part of the body: a slow upload may take longer than the limit.
   const timer = setTimeout(() => {
     fail('did not answer in time');
   }, RESPONSE_TIMEOUT_MS);
+  req.on('data', () => {
+    timer.refresh();
+  });
 
   upstream.on('error', () => {
     clearTimeout(timer);

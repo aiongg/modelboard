@@ -17,6 +17,7 @@ export const SavedMessage = z.object({
   attachments: SavedAttachments,
   createdAt: z.string(),
   failed: z.boolean(),
+  retryable: z.boolean().default(false),
 }) as unknown as z.ZodType<StoredMessage>;
 
 export const SavedOps = z.array(

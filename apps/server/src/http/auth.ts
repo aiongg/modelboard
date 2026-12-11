@@ -170,10 +170,10 @@ export const createAuth = ({ mode, authFile, tokenFile, now = Date.now }: AuthOp
 
   /**
    * Browser sessions only. Every passed-through request carries the machine token, so refusing
-   * any Authorization header keeps requests from hopping on from one machine to the next.
+   * a bearer token keeps requests from hopping on from one machine to the next.
    */
   const sessionGuard: RequestHandler = (req, _res, next) => {
-    if (req.headers.authorization !== undefined) {
+    if (readBearer(req.headers.authorization) !== null) {
       next(new ApiHttpError('forbidden', 'Machines are reached from the browser only'));
       return;
     }

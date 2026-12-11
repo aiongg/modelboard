@@ -86,6 +86,15 @@ export class MachinesFile implements MachineDirectory {
         );
         if (parsed.success) {
           machines = parsed.data.map((entry) => toMachine(entry, this.home));
+          for (const { id, target } of machines) {
+            if (
+              target.kind === 'url' &&
+              target.protocol === 'http:' &&
+              !['localhost', '127.0.0.1', '::1'].includes(target.hostname)
+            ) {
+              this.logger.warn({ id }, 'machine url is plain http: its token crosses the network');
+            }
+          }
         } else {
           const issues = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
           this.logger.error({ path: this.path, issues }, 'machines file is invalid; ignoring it');

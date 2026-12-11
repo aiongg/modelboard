@@ -40,6 +40,8 @@ export interface StoredMessage {
   readonly attachments: readonly MessageAttachment[];
   readonly createdAt: Timestamp;
   readonly failed: boolean;
+  /** Failed for a reason that may pass, so it is sent again when its machine returns. */
+  readonly retryable: boolean;
 }
 
 export interface AgentsStorage {
@@ -115,10 +117,11 @@ export class AgentsStore {
       this.draftAttachments.set(agentId as AgentId, attachments);
     }
     const stored = storage.outbox.loadAll().map(([, message]) => message);
-    for (const { agentId, failed, ...message } of stored.sort((a, b) =>
+    for (const { agentId, failed, retryable, ...message } of stored.sort((a, b) =>
       a.createdAt < b.createdAt ? -1 : 1,
     )) {
       const state = failed ? 'failed' : 'sending';
+      if (retryable) this.#unsent.add(message.id);
       this.outbox.set(agentId, [...(this.outbox.get(agentId) ?? []), { ...message, state }]);
     }
   }
@@ -420,7 +423,16 @@ export class AgentsStore {
 
   #store(agentId: AgentId, { id, text, attachments, createdAt, state }: OutgoingMessage): void {
     const failed = state === 'failed';
-    this.#storage.outbox.save(id, { agentId, id, text, attachments, createdAt, failed });
+    const retryable = this.#unsent.has(id);
+    this.#storage.outbox.save(id, {
+      agentId,
+      id,
+      text,
+      attachments,
+      createdAt,
+      failed,
+      retryable,
+    });
   }
 
   #setOutgoing(agentId: AgentId, id: MessageId, state: OutgoingMessage['state']): void {
