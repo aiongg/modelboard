@@ -53,6 +53,8 @@ export interface HubLinkOptions {
   retryMs?: { min: number; max: number };
   /** How often the file is checked for changes made by the `hub` command. */
   pollMs?: number;
+  /** Called each time the link comes up, with the release the hub said it runs. */
+  onOnline?: (hubRelease: string | null) => void;
 }
 
 const HANDSHAKE_TIMEOUT_MS = 15_000;
@@ -94,6 +96,7 @@ export class HubLink {
       heartbeatMs: HEARTBEAT_MS,
       retryMs: { min: 1_000, max: 60_000 },
       pollMs: 5_000,
+      onOnline: () => undefined,
       ...options,
     };
   }
@@ -249,6 +252,7 @@ export class HubLink {
       this.#o.logger.info({ hub: record.hubUrl }, 'hub link up');
       this.#serve(ws);
       this.#settle();
+      this.#o.onOnline(this.#hubRelease);
     });
     ws.on('close', (code) => {
       if (this.#ws !== ws) return;

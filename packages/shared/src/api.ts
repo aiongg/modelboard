@@ -24,6 +24,8 @@ export const apiPaths = {
   machine: (id: MachineId) => `/api/machines/${id}`,
   pairingCodes: () => '/api/pairing-codes',
   pairMachine: () => '/api/link/pair',
+  installScript: () => '/api/link/install.sh',
+  releaseSource: () => '/api/link/source.tar.gz',
   hubLink: () => '/api/hub',
   fsDirs: (path?: string) =>
     path === undefined ? '/api/fs/dirs' : `/api/fs/dirs?path=${encodeURIComponent(path)}`,
@@ -151,6 +153,16 @@ export const CreatePairingCodeResponse = z.object({
 });
 export type CreatePairingCodeResponse = z.infer<typeof CreatePairingCodeResponse>;
 
+/**
+ * GET /api/link/install.sh (public): the installer, with this hub's address filled in. A new
+ * machine runs `curl -fsSL <hub>/api/link/install.sh | sh -s -- <code>`; the script holds no
+ * secret, the code arrives as its argument.
+ *
+ * GET /api/link/source.tar.gz (public, throttled): the source of the release this hub runs,
+ * one top folder named after the release. Needs `Authorization: Bearer <credential>` of a paired
+ * machine, or a pairing code in `X-Modelboard-Pairing-Code`, which this does not use up. 401
+ * without either; 404 when the hub runs from a checkout (release `dev`).
+ */
 /**
  * POST /api/link/pair (public, throttled): a machine trades a pairing code for its id and the
  * credential that opens its link (`GET /api/link`, a WebSocket). 401 for an unknown, used or

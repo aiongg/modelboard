@@ -37,6 +37,12 @@ export class PairingCodes {
     return { code: code.match(/.{4}/g)?.join('-') ?? code, expiresAt: new Date(expiresAt) };
   }
 
+  /** Whether `code` would pair a machine now, without using it up. */
+  isOpen(code: string): boolean {
+    const expires = this.#open.get(canonical(code));
+    return expires !== undefined && expires > this.now();
+  }
+
   /** `code` as `PairingCode` normalizes it: no dashes or spaces, upper case. */
   take(code: string): boolean {
     const key = canonical(code);

@@ -16,6 +16,7 @@ import { createAuth, requireJsonForMutations } from './auth.ts';
 import type { ChatActivityFeed } from './chat-activity-feed.ts';
 import { errorHandler } from './errors.ts';
 import { machinesHandler } from './machines.ts';
+import type { InstallFiles } from './pairing.ts';
 import { hubLinkRouter, pairingCodesRouter, pairRouter } from './pairing.ts';
 import type { RealtimeHub } from './realtime-hub.ts';
 import { agentsRouter } from './routes/agents.ts';
@@ -41,6 +42,8 @@ export interface AppDeps {
   /** As a hub: the machines paired with this instance, reached under `/api/machines/<id>/`. */
   machines: MachineLinks;
   pairingCodes: PairingCodes;
+  /** As a hub: the installer and the running release's source, for machines. */
+  install: InstallFiles;
   /** As a machine: this instance's link to its hub. */
   hubLink: HubLink;
   logger: Logger;
@@ -56,6 +59,7 @@ export const createApp = ({
   auth,
   machines,
   pairingCodes,
+  install,
   hubLink,
   logger,
   staticDir,
@@ -79,7 +83,7 @@ export const createApp = ({
   api.use(requireJsonForMutations);
   api.get('/health', healthHandler);
   api.use(authRoutes);
-  api.use('/link', notFromHub, pairRouter(pairingCodes, machines.registry));
+  api.use('/link', notFromHub, pairRouter(pairingCodes, machines.registry, install));
   api.use('/pairing-codes', sessionGuard, pairingCodesRouter(pairingCodes));
   api.use('/hub', sessionGuard, hubLinkRouter(hubLink));
   api.use(guard);
