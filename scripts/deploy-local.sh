@@ -2,17 +2,16 @@
 # Build a committed version of Modelboard into its own release folder and serve it
 # on a local port. The working tree stays free for development.
 #
-#   scripts/deploy-local.sh [<git-ref>] [--restart-host]
+#   scripts/deploy-local.sh [<git-ref>]
 #
-# The agent host restarts only with --restart-host, or when its build changed:
-# restarting it interrupts running agent turns.
+# Restarts the API and the agent host. Running agents keep going: each one runs in its
+# own unit (modelboard-agent-<agentId>) on the release it started with, and the new host
+# adopts it. Release folders that a running agent uses are never pruned.
 set -euo pipefail
 
 REF=HEAD
-RESTART_HOST=auto
 for arg in "$@"; do
   case "$arg" in
-    --restart-host) RESTART_HOST=yes ;;
     -*) echo "unknown option: $arg" >&2; exit 2 ;;
     *) REF="$arg" ;;
   esac
@@ -36,28 +35,30 @@ if [[ ! -f "$RELEASE/.complete" ]]; then
   touch "$RELEASE/.complete"
 fi
 
-host_hash() { sha256sum "$1/apps/agent-host/dist/main.js" 2>/dev/null | cut -d' ' -f1; }
-PREVIOUS="$(readlink -f "$ROOT/current" 2>/dev/null || true)"
-if [[ "$RESTART_HOST" == auto ]]; then
-  if [[ -z "$PREVIOUS" || "$(host_hash "$PREVIOUS")" != "$(host_hash "$RELEASE")" ]]; then
-    RESTART_HOST=yes
-  else
-    RESTART_HOST=no
-  fi
-fi
-
 ln -sfn "$RELEASE" "$ROOT/current.tmp" && mv -T "$ROOT/current.tmp" "$ROOT/current"
 echo "current → $SHA"
 
-systemctl --user restart modelboard.service
-if [[ "$RESTART_HOST" == yes ]]; then
-  systemctl --user restart modelboard-agent-host.service
-  echo "restarted the API and the agent host"
-else
-  echo "restarted the API (agent host unchanged, left running)"
-fi
+systemctl --user daemon-reload
+systemctl --user restart modelboard.service modelboard-agent-host.service
+echo "restarted the API and the agent host"
 
-# Keep the five newest releases.
+# Release folders that running agent workers run from (their units' working directory).
+releases_in_use() {
+  systemctl --user list-units --type=service --state=active --plain --no-legend \
+    'modelboard-agent-????????-*' | awk '{print $1}' | while read -r unit; do
+    pid="$(systemctl --user show -p MainPID --value "$unit")"
+    [[ "$pid" != 0 ]] && readlink -f "/proc/$pid/cwd" || true
+  done
+}
+IN_USE="$(releases_in_use)"
+
+# Keep the five newest releases, the current one, and every one a running agent uses.
 ls -1dt "$ROOT"/releases/*/ | tail -n +6 | while read -r old; do
-  [[ "$(readlink -f "$old")" == "$(readlink -f "$ROOT/current")" ]] || trash "$old"
+  dir="$(readlink -f "$old")"
+  [[ "$dir" == "$(readlink -f "$ROOT/current")" ]] && continue
+  if grep -qxF "$dir" <<<"$IN_USE"; then
+    echo "kept $(basename "$dir"): a running agent uses it"
+    continue
+  fi
+  trash "$old"
 done
