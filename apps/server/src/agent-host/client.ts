@@ -9,8 +9,9 @@ import type {
 
 /** The agent host is down or unreachable; the api answers 503 host_unavailable. */
 export class HostUnavailableError extends Error {
-  constructor(message = 'The agent host is not available') {
-    super(message);
+  /** The message reaches browsers; low-level details (socket paths) go in `cause` for the logs. */
+  constructor(message = 'The agent host is not available', options?: ErrorOptions) {
+    super(message, options);
     this.name = 'HostUnavailableError';
   }
 }

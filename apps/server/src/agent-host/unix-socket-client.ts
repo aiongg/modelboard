@@ -195,7 +195,7 @@ export class UnixSocketAgentHostClient implements AgentHostClient {
               resolve({ status: res.statusCode ?? 500, body: parsed });
             },
             (err: unknown) => {
-              reject(new HostUnavailableError(`Agent host reply broke off: ${String(err)}`));
+              reject(new HostUnavailableError('The agent host reply broke off', { cause: err }));
             },
           );
         },
@@ -207,7 +207,7 @@ export class UnixSocketAgentHostClient implements AgentHostClient {
         reject(
           err instanceof HostUnavailableError
             ? err
-            : new HostUnavailableError(`The agent host is not available (${err.message})`),
+            : new HostUnavailableError(undefined, { cause: err }),
         );
       });
       req.end(payload);
