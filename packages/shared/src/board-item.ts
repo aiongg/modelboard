@@ -172,12 +172,16 @@ export const WINDOW_SIZE_DOTS: Readonly<Record<WindowSize, Size>> = {
   large: { width: 28, height: 40 },
 };
 
-/** The size of a new item of `kind`, in world units, with the `windowSize` setting. */
+/**
+ * The size of a new item of `kind`, in world units, with the `windowSize` setting. A file
+ * window is wider by its sidebar, so its code gets the setting's width.
+ */
 export const defaultItemSize = (kind: ItemKind, windowSize: WindowSize): Size => {
   const fixed: Size | null = ITEM_KIND_SPECS[kind].defaultSize;
   if (fixed) return fixed;
   const dots = WINDOW_SIZE_DOTS[windowSize];
-  return { width: dots.width * GRID_SIZE, height: dots.height * GRID_SIZE };
+  const sidebar = kind === 'file' ? FILE_SIDEBAR_DEFAULT.width : 0;
+  return { width: dots.width * GRID_SIZE + sidebar, height: dots.height * GRID_SIZE };
 };
 
 export const NOTE_DEFAULT_DATA: NoteData = { text: '', color: 'yellow' };
