@@ -81,30 +81,26 @@
     background: var(--color-surface-hover);
   }
 
+  /* A long name wraps, so it can be read in full; the hint then takes its own line. */
   .head {
     display: flex;
-    gap: var(--space-2);
+    flex-wrap: wrap;
+    column-gap: var(--space-2);
     max-width: 100%;
   }
 
   .name {
+    min-width: 0;
     font-family: var(--font-mono);
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .hint,
   .description {
+    max-width: 100%;
     overflow: hidden;
     color: var(--color-ink-muted);
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .hint {
-    min-width: 0;
-  }
-
-  .description {
-    max-width: 100%;
   }
 </style>
