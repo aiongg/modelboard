@@ -151,8 +151,8 @@ export class TranscriptService implements TranscriptReader {
   }
 
   /**
-   * The session's file: in its recorded config dir if it is there, else the largest copy in
-   * any config dir (`findSessionFile`).
+   * The session's file: in its recorded config dir if it is there, else the most recently
+   * modified copy in any config dir (`findSessionFile`).
    */
   async #locate(
     session: AgentSession,

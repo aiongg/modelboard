@@ -137,8 +137,6 @@ export interface AgentMarkRepository {
   listByAgents(agentIds: readonly AgentId[]): Promise<Map<AgentId, AgentMark[]>>;
   /** Records the session-file line and block that carry a user message. */
   setClaudeRef(id: EntryId, claudeUuid: string, blockIndex: number): Promise<void>;
-  /** Removes `data.text` once the session file holds the text. */
-  clearText(id: EntryId): Promise<void>;
 }
 
 export interface AgentSession {

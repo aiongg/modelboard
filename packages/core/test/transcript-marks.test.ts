@@ -86,7 +86,7 @@ describe('transcript repositories', () => {
     createdAt: NOW,
   });
 
-  it('numbers marks per agent, lists without N+1, and clears text', async () => {
+  it('numbers marks per agent, and lists without N+1', async () => {
     await runMigrations(db);
     await seedAgent(A, null);
     await seedAgent(B, null);
@@ -96,11 +96,10 @@ describe('transcript repositories', () => {
     expect((await marks.insert({ ...draft('m3'), agentId: B })).seq).toBe(1);
 
     await marks.setClaudeRef('m2' as EntryId, 'uuid-1', 3);
-    await marks.clearText('m2' as EntryId);
     expect(await marks.findById('m2' as EntryId)).toMatchObject({
       claudeUuid: 'uuid-1',
       blockIndex: 3,
-      data: {},
+      data: { text: 'hello' },
     });
     await marks.update('m1' as EntryId, { afterEntryId: 'e1' as EntryId });
     const byAgent = await marks.listByAgents([A, B]);

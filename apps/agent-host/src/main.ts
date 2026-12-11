@@ -65,6 +65,7 @@ const main = async (): Promise<void> => {
   const fs = new NodeFileSystem(config.homeDir);
   const configDirs = (): Promise<string[]> =>
     accountConfigDirs(accounts, config.defaultClaudeConfigDir, logger);
+  const tx = new KyselyTransactionRunner(db, logger);
   // Reads the live tail through the supervisor, which is set up below.
   const transcripts = new TranscriptService({
     repos,
@@ -75,7 +76,7 @@ const main = async (): Promise<void> => {
   const git = new GitCli();
   const useCases = makeUseCases({
     repos,
-    tx: new KyselyTransactionRunner(db, logger),
+    tx,
     clock: systemClock,
     events: bus,
     fs,
@@ -141,7 +142,7 @@ const main = async (): Promise<void> => {
     logger,
     // Workers of the previous release may have written rows since the last prune.
     beforeStart: async (agentId) => {
-      await pruneLegacyAgent({ repos, transcripts, logger }, agentId);
+      await pruneLegacyAgent({ repos, tx, transcripts, logger }, agentId);
     },
   });
   const models = new ModelCatalog(() => runtime.listModels(), logger);
@@ -189,7 +190,7 @@ const main = async (): Promise<void> => {
   );
 
   // Reads merge archived rows correctly while this runs, so it need not hold up the link.
-  void pruneLegacyEntries({ repos, transcripts, logger }).then(
+  void pruneLegacyEntries({ repos, tx, transcripts, logger }).then(
     (pruned) => {
       if (pruned.agents > 0) logger.info(pruned, 'pruned archived transcript rows');
     },
