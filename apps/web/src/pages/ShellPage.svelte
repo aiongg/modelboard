@@ -846,6 +846,7 @@
       leaveNav();
       selectWorkspace(id);
     }}
+    {switcher}
     onNewChat={newChat}
     onSettings={() => {
       openSettings();

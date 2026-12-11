@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import ChartColumn from '@lucide/svelte/icons/chart-column';
   import HistoryIcon from '@lucide/svelte/icons/history';
   import LogOut from '@lucide/svelte/icons/log-out';
@@ -33,6 +34,8 @@
     /** While searching: workspaces that match. */
     workspaces: readonly WorkspaceView[];
     onSelectWorkspace: (id: string) => void;
+    /** Names the shown workspace and switches it; replaces the title when given. */
+    switcher?: Snippet | undefined;
     /** Starts a chat in the shown workspace; absent when none is shown. */
     onNewChat?: (() => void) | undefined;
     onSettings: () => void;
@@ -57,6 +60,7 @@
     searchingChats,
     workspaces,
     onSelectWorkspace,
+    switcher,
     onNewChat,
     onSettings,
     onHistory,
@@ -103,7 +107,11 @@
 
 <section class="screen" aria-label="Chats">
   <header class="header">
-    <h1 class="title">Chats</h1>
+    {#if switcher}
+      <div class="title switcher">{@render switcher()}</div>
+    {:else}
+      <h1 class="title">Chats</h1>
+    {/if}
     {#if onNewChat}
       <IconButton
         icon={Plus}
@@ -223,6 +231,11 @@
     margin: 0;
     font-size: 1.5rem;
     font-weight: var(--weight-medium);
+  }
+
+  .switcher {
+    min-width: 0;
+    font-size: var(--text-md);
   }
 
   .search {
