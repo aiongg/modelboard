@@ -1,7 +1,6 @@
 <script lang="ts">
   import FolderOpen from '@lucide/svelte/icons/folder-open';
   import Pin from '@lucide/svelte/icons/pin';
-  import PinOff from '@lucide/svelte/icons/pin-off';
   import X from '@lucide/svelte/icons/x';
   import type { Snippet } from 'svelte';
   import { baseName } from '../../lib/core/tabs.ts';
@@ -83,7 +82,8 @@
     <span class="brand">Modelboard</span>
     {#if onPinnedChange}
       <IconButton
-        icon={pinned ? PinOff : Pin}
+        icon={Pin}
+        filled={pinned}
         label={pinned ? 'Unpin menu' : 'Pin menu'}
         size="sm"
         active={pinned}
