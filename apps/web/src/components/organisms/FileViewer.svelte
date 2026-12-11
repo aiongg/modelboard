@@ -11,6 +11,8 @@
     fileLanguage,
     joinPath,
     parentPath,
+    selectionRange,
+    type FileSelection,
     type FileContent,
     type FileEntry,
   } from '@modelboard/shared';
@@ -32,6 +34,9 @@
     path: string;
     /** 1-based line to highlight. */
     line: number | null;
+    /** Lines picked for an agent. */
+    selection: FileSelection | null;
+    onSelect: (selection: FileSelection | null) => void;
     /** The workspace folder's name, the first crumb. */
     rootName: string;
     /** Opens another file or folder in this viewer. */
@@ -44,7 +49,18 @@
     dragHandle?: Attachment<HTMLElement>;
   }
 
-  let { source, path, line, rootName, onNavigate, leading, trailing, dragHandle }: Props = $props();
+  let {
+    source,
+    path,
+    line,
+    selection,
+    onSelect,
+    rootName,
+    onNavigate,
+    leading,
+    trailing,
+    dragHandle,
+  }: Props = $props();
 
   /** How often an open file is checked for changes. */
   const POLL_MS = 3_000;
@@ -61,7 +77,7 @@
   let onScreen = $state(true);
   let request = 0;
   let quickOpen = $state(false);
-  let codeView = $state<{ openSearch: () => void }>();
+  let codeView = $state<{ openSearch: () => void; clearSelection: () => void }>();
 
   const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
@@ -268,8 +284,24 @@
         </div>
       {:else if content.kind === 'text'}
         <div class="code">
-          <CodeView bind:this={codeView} text={content.text ?? ''} {language} {line} />
+          <CodeView
+            bind:this={codeView}
+            text={content.text ?? ''}
+            {language}
+            {line}
+            {selection}
+            {onSelect}
+          />
         </div>
+        {#if selection}
+          <div class="selection-bar">
+            <span>
+              {selection.from === selection.to ? 'Line' : 'Lines'}
+              {selectionRange(selection).replace('-', '\u2013')} selected
+            </span>
+            <button type="button" onclick={() => codeView?.clearSelection()}>Clear</button>
+          </div>
+        {/if}
       {:else if content.kind === 'image'}
         <div class="media" data-scroll-region data-pan-ignore data-drag-ignore>
           <img src={versioned(source.rawUrl(path), content.mtime)} alt={path} />
@@ -376,6 +408,28 @@
     flex: 1;
     flex-direction: column;
     min-height: 0;
+  }
+
+  .selection-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    flex: none;
+    padding: var(--space-1) var(--space-3);
+    border-top: 1px solid var(--color-border);
+    background: var(--color-accent-soft);
+    font-size: var(--text-sm);
+  }
+
+  .selection-bar button {
+    min-height: 32px;
+    padding: 0 var(--space-3);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--color-surface);
+    color: inherit;
+    font: inherit;
   }
 
   .code,

@@ -17,6 +17,7 @@ import {
   type ClosedChat,
   type ItemId,
   type FileItem,
+  type FileSelection,
   type NoteItem,
   type Point,
   type Rect,
@@ -27,6 +28,7 @@ import {
 import { SvelteMap } from 'svelte/reactivity';
 import { nowTimestamp } from '../core/clock.ts';
 import { ChangedFields, missingIds } from '../core/fieldSet.ts';
+import { sameSelection } from '../core/fileSelection.ts';
 import { KeyedCache } from '../core/keyedCache.ts';
 import { arrangedBounds, tidyLayout } from '../core/tidy.ts';
 import { findFreeSpot, placeRightOf } from '../core/placement.ts';
@@ -162,8 +164,13 @@ export class BoardStore {
 
   #setFileData(item: FileItem, data: { path: string; line: number | null }): void {
     if (item.data.path === data.path && (item.data.line ?? null) === data.line) return;
-    this.items.set(item.id, { ...item, data, updatedAt: nowTimestamp() });
-    this.#deps.queue.enqueue({ kind: 'updateItem', itemId: item.id, patch: { data } });
+    // The picked lines belong to the file they were picked in.
+    const next =
+      item.data.path === data.path
+        ? { ...data, selection: item.data.selection ?? null }
+        : { ...data, selection: null };
+    this.items.set(item.id, { ...item, data: next, updatedAt: nowTimestamp() });
+    this.#deps.queue.enqueue({ kind: 'updateItem', itemId: item.id, patch: { data: next } });
   }
 
   #createItem(
@@ -201,12 +208,17 @@ export class BoardStore {
   navigateFile(id: ItemId, path: string): void {
     const item = this.items.get(id);
     if (item?.kind !== 'file' || item.data.path === path) return;
-    this.items.set(id, { ...item, data: { path, line: null }, updatedAt: nowTimestamp() });
-    this.#deps.queue.enqueue({
-      kind: 'updateItem',
-      itemId: id,
-      patch: { data: { path, line: null } },
-    });
+    const data = { path, line: null, selection: null };
+    this.items.set(id, { ...item, data, updatedAt: nowTimestamp() });
+    this.#deps.queue.enqueue({ kind: 'updateItem', itemId: id, patch: { data } });
+  }
+
+  /** Sets the lines picked in a file window, or clears them. */
+  setFileSelection(id: ItemId, selection: FileSelection | null): void {
+    const item = this.items.get(id);
+    if (item?.kind !== 'file' || sameSelection(item.data.selection ?? null, selection)) return;
+    this.items.set(id, { ...item, data: { ...item.data, selection }, updatedAt: nowTimestamp() });
+    this.#deps.queue.enqueue({ kind: 'updateItem', itemId: id, patch: { data: { selection } } });
   }
 
   /** Creates an agent and its window at `rect` (already snapped) and returns the window id. */

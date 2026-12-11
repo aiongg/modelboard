@@ -231,6 +231,9 @@
     onFileNavigate: (id, path) => {
       board.navigateFile(id, path);
     },
+    onFileSelect: (id, selection) => {
+      board.setFileSelection(id, selection);
+    },
     onDelete: (id) => {
       board.deleteItem(id);
     },

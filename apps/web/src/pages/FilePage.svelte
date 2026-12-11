@@ -68,6 +68,10 @@
       {source}
       path={file.data.path}
       line={file.data.line ?? null}
+      selection={file.data.selection ?? null}
+      onSelect={(selection) => {
+        board.setFileSelection(itemId, selection);
+      }}
       {rootName}
       onNavigate={(path: string) => {
         board.navigateFile(itemId, path);
