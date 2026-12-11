@@ -50,7 +50,7 @@ export const ensureOpenWorkspace = async (
   return { workspace, created: true };
 };
 
-export const makeWorkspaceUseCases = ({ repos, tx, clock, fs }: CoreDeps) => ({
+export const makeWorkspaceUseCases = ({ repos, tx, clock, fs, events }: CoreDeps) => ({
   listWorkspaces: (): Promise<Workspace[]> => repos.workspaces.list(),
 
   getWorkspace: async (id: WorkspaceId): Promise<Workspace> => {
@@ -64,7 +64,12 @@ export const makeWorkspaceUseCases = ({ repos, tx, clock, fs }: CoreDeps) => ({
     input: CreateWorkspaceInput,
   ): Promise<{ workspace: Workspace; created: boolean }> => {
     const realPath = await fs.realDir(untildify(input.path, fs.homeDir));
-    return tx.run((r) => ensureOpenWorkspace(r, input.id, realPath, clock.now()));
+    const result = await tx.run((r) => ensureOpenWorkspace(r, input.id, realPath, clock.now()));
+    events.publish(result.workspace.id, {
+      type: 'workspace.upserted',
+      workspace: result.workspace,
+    });
+    return result;
   },
 
   updateWorkspace: (id: WorkspaceId, patch: UpdateWorkspacePatch): Promise<Workspace> =>

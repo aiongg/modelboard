@@ -10,8 +10,6 @@
   interface Props {
     tabs: readonly WorkspaceView[];
     activeId: string | null;
-    /** Narrow tabs for small screens. */
-    compact: boolean;
     onSelect: (id: string) => void;
     onClose: (id: string) => void;
     onOpenFolder: () => void;
@@ -19,7 +17,7 @@
     onMove: (id: string, index: number) => void;
   }
 
-  let { tabs, activeId, compact, onSelect, onClose, onOpenFolder, onMove }: Props = $props();
+  let { tabs, activeId, onSelect, onClose, onOpenFolder, onMove }: Props = $props();
 
   /** How long a finger rests on a tab before it drags rather than scrolls the row. */
   const HOLD_MS = 350;
@@ -148,7 +146,7 @@
   });
 </script>
 
-<div class="tabs" class:compact>
+<div class="tabs">
   <div
     class="scroller"
     role="tablist"
@@ -189,12 +187,6 @@
     flex: 0 1 auto;
     min-width: 0;
     height: 100%;
-  }
-
-  /* Tabs shrink to their minimum before the row starts to scroll. */
-  .compact {
-    --tab-min-width: 84px;
-    --tab-max-width: 150px;
   }
 
   /* Scrolls sideways when the tabs don't fit; the + after it stays in view. */
