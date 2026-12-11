@@ -1,12 +1,22 @@
 import { createContext } from 'svelte';
+import type { Router } from '../routing/router.svelte.ts';
+import type { AgentsStore } from './agentsStore.svelte.ts';
 import type { AuthStore } from './authStore.svelte.ts';
-import type { BoardStore } from './boardStore.svelte.ts';
+import type { BoardStores } from './boardStore.svelte.ts';
+import type { LayoutStore } from './layoutStore.svelte.ts';
+import type { SettingsStore } from './settingsStore.svelte.ts';
 import type { ViewportStore } from './viewportStore.svelte.ts';
+import type { WorkspacesStore } from './workspacesStore.svelte.ts';
 
 /**
  * Stores reach components only through context, set once by the composition root (App.svelte)
  * and read only by pages. Lower component levels receive plain props.
  */
 export const [getAuthStore, setAuthStore] = createContext<AuthStore>();
-export const [getBoardStore, setBoardStore] = createContext<BoardStore>();
+export const [getBoardStores, setBoardStores] = createContext<BoardStores>();
+export const [getAgentsStore, setAgentsStore] = createContext<AgentsStore>();
+export const [getWorkspacesStore, setWorkspacesStore] = createContext<WorkspacesStore>();
+export const [getSettingsStore, setSettingsStore] = createContext<SettingsStore>();
 export const [getViewportStore, setViewportStore] = createContext<ViewportStore>();
+export const [getLayoutStore, setLayoutStore] = createContext<LayoutStore>();
+export const [getRouter, setRouter] = createContext<Router>();

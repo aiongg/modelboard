@@ -10,9 +10,19 @@
     size?: 'sm' | 'md';
     /** Shows the button as the active choice (e.g. the current tool). */
     active?: boolean;
+    /** `primary`: filled with the accent colour, for the main action of a group. */
+    variant?: 'ghost' | 'primary';
   }
 
-  let { icon, label, size = 'md', active = false, type = 'button', ...rest }: Props = $props();
+  let {
+    icon,
+    label,
+    size = 'md',
+    active = false,
+    variant = 'ghost',
+    type = 'button',
+    ...rest
+  }: Props = $props();
 </script>
 
 <button
@@ -21,6 +31,7 @@
   class="icon-button"
   class:sm={size === 'sm'}
   class:active
+  class:primary={variant === 'primary'}
   aria-label={label}
 >
   <Icon {icon} size={size === 'sm' ? 16 : 20} />
@@ -60,6 +71,15 @@
   .icon-button.active {
     background: var(--color-accent-soft);
     color: var(--color-accent);
+  }
+
+  .icon-button.primary {
+    background: var(--color-accent);
+    color: var(--color-ink-inverse);
+  }
+
+  .icon-button.primary:hover {
+    background: var(--color-accent-hover);
   }
 
   .icon-button:disabled {

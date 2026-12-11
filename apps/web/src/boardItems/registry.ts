@@ -1,0 +1,34 @@
+import Bot from '@lucide/svelte/icons/bot';
+import StickyNote from '@lucide/svelte/icons/sticky-note';
+import { ITEM_KIND_SPECS, type BoardItem, type ItemKind } from '@modelboard/shared';
+import type { Component } from 'svelte';
+import type { ToolDefinition } from '../components/types.ts';
+import AgentView from './AgentView.svelte';
+import NoteView from './NoteView.svelte';
+import type { ItemKindEntry, ItemViewProps } from './types.ts';
+
+/**
+ * Kind registry: kind → view, sizes (from the shared specs) and tool. Adding a kind is one
+ * entry here plus its view, next to the shared registry entry.
+ */
+export const BOARD_ITEM_KINDS: { readonly [K in ItemKind]: ItemKindEntry<K> } = {
+  agent: {
+    view: AgentView,
+    ...ITEM_KIND_SPECS.agent,
+    tool: { id: 'agent', label: 'Agent', icon: Bot, shortcut: 'A', variant: 'primary' },
+  },
+  note: {
+    view: NoteView,
+    ...ITEM_KIND_SPECS.note,
+    tool: { id: 'note', label: 'Note', icon: StickyNote, shortcut: 'N' },
+  },
+};
+
+/** The tool rail, top to bottom: Agent first, set apart, then the rest. */
+export const BOARD_TOOLS: readonly ToolDefinition<ItemKind>[] = (['agent', 'note'] as const)
+  .map((kind) => BOARD_ITEM_KINDS[kind].tool)
+  .filter((tool) => tool !== null);
+
+/** The view for an item. Each view takes only its own kind, which `item.kind` guarantees. */
+export const itemView = (item: BoardItem): Component<ItemViewProps<BoardItem>> =>
+  BOARD_ITEM_KINDS[item.kind].view as Component<ItemViewProps<BoardItem>>;

@@ -51,6 +51,16 @@ export class ViewportStore {
     this.size = size;
   }
 
+  /** Pans so `point` (world coordinates) is at the centre of the canvas, keeping the zoom. */
+  centreOn(point: Point): void {
+    const { zoom } = this.viewport;
+    this.set({
+      x: this.screenCentre.x - point.x * zoom,
+      y: this.screenCentre.y - point.y * zoom,
+      zoom,
+    });
+  }
+
   zoomIn(): void {
     this.set(zoomAt(this.viewport, this.screenCentre, ZOOM_STEP));
   }

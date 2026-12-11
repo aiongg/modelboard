@@ -1,7 +1,8 @@
 <script lang="ts">
-  import type { Size } from '@modelboard/shared';
+  import type { Point, Size } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
-  import { panZoom } from '../../lib/actions/panZoom.ts';
+  import type { Attachment } from 'svelte/attachments';
+  import { BOARD_ITEM_ATTR, PAN_IGNORE_ATTR, panZoom } from '../../lib/actions/panZoom.ts';
   import { dotGrid } from '../../lib/core/dotGrid.ts';
   import type { Viewport } from '../../lib/core/viewport.ts';
 
@@ -9,11 +10,55 @@
     viewport: Viewport;
     onViewportChange: (viewport: Viewport) => void;
     onResize: (size: Size) => void;
+    /** Double-click on empty board, at a canvas-relative screen point. */
+    onDoubleClick?: (point: Point) => void;
     /** Board items, positioned in world coordinates. */
     children: Snippet;
   }
 
-  let { viewport, onViewportChange, onResize, children }: Props = $props();
+  let { viewport, onViewportChange, onResize, onDoubleClick, children }: Props = $props();
+
+  /** Screen pixels a press may move and still count as a click. */
+  const CLICK_SLOP = 4;
+
+  /**
+   * Double-click on empty board. Ignored on windows and when either press of the pair panned
+   * the board.
+   */
+  const doubleClick: Attachment<HTMLElement> = (node) => {
+    let press: Point | null = null;
+    let moved = [false, false];
+    const onDown = (event: PointerEvent) => {
+      if (!event.isPrimary) return;
+      press = { x: event.clientX, y: event.clientY };
+      moved = [moved[1] ?? false, false];
+    };
+    const onMove = (event: PointerEvent) => {
+      if (!press || !event.isPrimary) return;
+      if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > CLICK_SLOP)
+        moved[1] = true;
+    };
+    const onUp = () => {
+      press = null;
+    };
+    const onDblClick = (event: MouseEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest(`[${BOARD_ITEM_ATTR}], [${PAN_IGNORE_ATTR}]`)) return;
+      if (moved.some(Boolean)) return;
+      const rect = node.getBoundingClientRect();
+      onDoubleClick?.({ x: event.clientX - rect.left, y: event.clientY - rect.top });
+    };
+    node.addEventListener('pointerdown', onDown);
+    node.addEventListener('pointermove', onMove);
+    node.addEventListener('pointerup', onUp);
+    node.addEventListener('dblclick', onDblClick);
+    return () => {
+      node.removeEventListener('pointerdown', onDown);
+      node.removeEventListener('pointermove', onMove);
+      node.removeEventListener('pointerup', onUp);
+      node.removeEventListener('dblclick', onDblClick);
+    };
+  };
 
   let width = $state(0);
   let height = $state(0);
@@ -43,6 +88,7 @@
       onViewportChange(next);
     },
   })}
+  {@attach doubleClick}
 >
   <!-- One transform places every item: items use world coordinates, never screen math. -->
   <div

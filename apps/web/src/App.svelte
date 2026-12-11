@@ -1,16 +1,34 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { createHttpAuthGateway } from './lib/api/httpAuthGateway.ts';
   import { createHttpBoardGateway } from './lib/api/httpBoardGateway.ts';
   import { createHttpClient } from './lib/api/httpClient.ts';
+  import { createHttpSettingsGateway } from './lib/api/httpSettingsGateway.ts';
+  import { createHttpWorkspaceGateway } from './lib/api/httpWorkspaceGateway.ts';
+  import { createEventSourceStreams } from './lib/realtime/eventSourceStream.ts';
+  import { RealtimeSync } from './lib/realtime/realtimeSync.ts';
+  import { browserHistory, Router } from './lib/routing/router.svelte.ts';
+  import { AgentsStore } from './lib/state/agentsStore.svelte.ts';
   import { AuthStore } from './lib/state/authStore.svelte.ts';
-  import { BoardStore } from './lib/state/boardStore.svelte.ts';
-  import { setAuthStore, setBoardStore, setViewportStore } from './lib/state/context.ts';
+  import { BoardStores } from './lib/state/boardStore.svelte.ts';
+  import {
+    setAgentsStore,
+    setAuthStore,
+    setBoardStores,
+    setLayoutStore,
+    setRouter,
+    setSettingsStore,
+    setViewportStore,
+    setWorkspacesStore,
+  } from './lib/state/context.ts';
+  import { LayoutStore } from './lib/state/layoutStore.svelte.ts';
+  import { SettingsStore } from './lib/state/settingsStore.svelte.ts';
   import { ViewportStore } from './lib/state/viewportStore.svelte.ts';
+  import { WorkspacesStore } from './lib/state/workspacesStore.svelte.ts';
   import { createLocalViewportStorage } from './lib/storage/localViewportStorage.ts';
   import { SaveQueue } from './lib/sync/saveQueue.ts';
-  import BoardPage from './pages/BoardPage.svelte';
   import LoginPage from './pages/LoginPage.svelte';
+  import ShellPage from './pages/ShellPage.svelte';
 
   // Composition root: the only place that picks concrete adapters.
   const http = createHttpClient({
@@ -19,34 +37,64 @@
     },
   });
   const authStore = new AuthStore(createHttpAuthGateway(http));
-  const gateway = createHttpBoardGateway(http);
+  const boardGateway = createHttpBoardGateway(http);
   const saveQueue = new SaveQueue({
-    gateway,
+    gateway: boardGateway,
     onPermanentFailure: (op, error) => {
-      console.error(`Dropped ${op.kind} for ${op.noteId}`, error);
+      console.error(`Dropped ${op.kind} for ${op.itemId}`, error);
     },
   });
-  const boardStore = new BoardStore(gateway, saveQueue);
+  const agentsStore = new AgentsStore();
+  const boardStores = new BoardStores({
+    gateway: boardGateway,
+    queue: saveQueue,
+    agents: agentsStore,
+  });
+  const workspacesStore = new WorkspacesStore(createHttpWorkspaceGateway(http));
+  const settingsStore = new SettingsStore(createHttpSettingsGateway(http));
   const viewportStore = new ViewportStore(createLocalViewportStorage());
+  const layoutStore = new LayoutStore();
+  const router = new Router(browserHistory);
+  const realtime = new RealtimeSync(boardStores, agentsStore, createEventSourceStreams());
 
   setAuthStore(authStore);
-  setBoardStore(boardStore);
+  setBoardStores(boardStores);
+  setAgentsStore(agentsStore);
+  setWorkspacesStore(workspacesStore);
+  setSettingsStore(settingsStore);
   setViewportStore(viewportStore);
+  setLayoutStore(layoutStore);
+  setRouter(router);
   void authStore.check();
 
   const signedIn = $derived(authStore.state.kind === 'authenticated');
+
   $effect(() => {
-    if (signedIn) void boardStore.load();
+    if (!signedIn) return;
+    untrack(() => {
+      void workspacesStore.load();
+      void settingsStore.load();
+    });
+  });
+
+  // Only the workspace on screen streams events; the others refresh when shown again.
+  $effect(() => {
+    const id = signedIn ? workspacesStore.activeId : null;
+    untrack(() => {
+      realtime.follow(id);
+    });
   });
 
   onDestroy(() => {
-    boardStore.dispose();
+    realtime.dispose();
+    boardStores.dispose();
     saveQueue.dispose();
+    router.dispose();
   });
 </script>
 
 {#if signedIn}
-  <BoardPage />
+  <ShellPage />
 {:else}
   <LoginPage />
 {/if}

@@ -1,43 +1,124 @@
 <script lang="ts">
-  import type { ItemId, Point, Size } from '@modelboard/shared';
-  import { flushSync } from 'svelte';
+  import type {
+    AgentId,
+    ItemId,
+    ItemKind,
+    Point,
+    Rect,
+    Size,
+    WorkspaceId,
+  } from '@modelboard/shared';
+  import { flushSync, untrack } from 'svelte';
+  import { BOARD_ITEM_KINDS, BOARD_TOOLS, itemView } from '../boardItems/registry.ts';
+  import type { BoardItemContext } from '../boardItems/types.ts';
   import Button from '../components/atoms/Button.svelte';
   import Panel from '../components/atoms/Panel.svelte';
   import SyncStatus from '../components/molecules/SyncStatus.svelte';
   import ZoomControl from '../components/molecules/ZoomControl.svelte';
   import BoardCanvas from '../components/organisms/BoardCanvas.svelte';
-  import StickyNote from '../components/organisms/StickyNote.svelte';
+  import BoardWindow from '../components/organisms/BoardWindow.svelte';
   import ToolRail from '../components/organisms/ToolRail.svelte';
   import BoardLayout from '../components/templates/BoardLayout.svelte';
+  import type { WindowControls } from '../components/types.ts';
   import { hasCommandModifier, isEditableTarget } from '../lib/actions/keyboard.ts';
-  import { MAX_ZOOM, MIN_ZOOM, type Viewport } from '../lib/core/viewport.ts';
-  import { getBoardStore, getViewportStore } from '../lib/state/context.ts';
-  import { BOARD_TOOLS, type BoardToolId } from './boardTools.ts';
+  import {
+    centreOf,
+    MAX_ZOOM,
+    MIN_ZOOM,
+    screenToWorld,
+    type Viewport,
+  } from '../lib/core/viewport.ts';
+  import { centredRect } from '../lib/core/windowGeometry.ts';
+  import {
+    getAgentsStore,
+    getBoardStores,
+    getSettingsStore,
+    getViewportStore,
+  } from '../lib/state/context.ts';
 
-  const board = getBoardStore();
+  interface Props {
+    workspaceId: WorkspaceId;
+    /** Deep link to an agent: pan to its window and raise it. */
+    focusAgentId: AgentId | null;
+  }
+
+  let { workspaceId, focusAgentId }: Props = $props();
+
+  const boards = getBoardStores();
+  const agents = getAgentsStore();
+  const settings = getSettingsStore();
   const camera = getViewportStore();
 
+  const board = $derived(boards.get(workspaceId));
+
   /** The note whose text should take focus when it mounts. */
-  let focusItemId = $state<ItemId | null>(null);
+  let autoFocusId = $state<ItemId | null>(null);
+
+  $effect(() => {
+    board.ensureLoaded();
+  });
 
   $effect(() => {
     if (board.board) camera.showBoard(board.board.id);
   });
 
+  let focusedLink: string | null = null;
+  $effect(() => {
+    if (!focusAgentId) {
+      focusedLink = null;
+      return;
+    }
+    const link = `${workspaceId}/${focusAgentId}`;
+    if (focusedLink === link || !board.board || camera.size.width === 0) return;
+    const item = [...board.items.values()].find(
+      (i) => i.kind === 'agent' && i.data.agentId === focusAgentId,
+    );
+    if (!item) return;
+    focusedLink = link;
+    untrack(() => {
+      camera.centreOn(centreOf(item));
+      board.bringToFront(item.id);
+      board.commit(item.id);
+    });
+  });
+
+  const itemContext: BoardItemContext = {
+    agent: (id) => agents.get(id),
+    modelName: (id) => settings.modelName(id),
+    get autoFocusId() {
+      return autoFocusId;
+    },
+    onNoteText: (id, text) => {
+      board.editNoteText(id, text);
+    },
+    onNoteCommit: (id) => {
+      board.commitText(id);
+    },
+    onDelete: (id) => {
+      board.deleteItem(id);
+    },
+  };
+
   function createNote() {
     const id = board.createNote(camera.worldCentre);
     if (!id) return;
-    focusItemId = id;
+    autoFocusId = id;
     // Mount and focus inside this input event, or mobile browsers won't open the keyboard.
     flushSync();
-    focusItemId = null;
+    autoFocusId = null;
   }
 
-  const toolActions: Record<BoardToolId, () => void> = { note: createNote };
-
-  function selectTool(id: BoardToolId) {
-    toolActions[id]();
+  /** Opens an agent window centred on `centre` (world coordinates), snapped to the grid. */
+  function createAgent(centre: Point) {
+    board.createAgent(centredRect(centre, BOARD_ITEM_KINDS.agent.defaultSize), settings.settings);
   }
+
+  const toolActions: Record<ItemKind, () => void> = {
+    agent: () => {
+      createAgent(camera.worldCentre);
+    },
+    note: createNote,
+  };
 
   function onWindowKeydown(event: KeyboardEvent) {
     if (event.repeat || isEditableTarget(event.target) || hasCommandModifier(event)) return;
@@ -45,11 +126,11 @@
     const tool = BOARD_TOOLS.find((t) => t.shortcut.toLowerCase() === key);
     if (!tool) return;
     event.preventDefault();
-    selectTool(tool.id);
+    toolActions[tool.id]();
   }
 
   function onVisibilityChange() {
-    if (document.visibilityState === 'hidden') board.flushPending();
+    if (document.visibilityState === 'hidden') boards.flushPending();
   }
 </script>
 
@@ -66,38 +147,47 @@
       onResize={(size: Size) => {
         camera.setSize(size);
       }}
+      onDoubleClick={(point: Point) => {
+        createAgent(screenToWorld(camera.viewport, point));
+      }}
     >
-      {#each board.notes.values() as note (note.id)}
-        <StickyNote
-          {note}
+      {#each board.items.values() as item (item.id)}
+        {@const View = itemView(item)}
+        <BoardWindow
+          rect={item}
+          z={item.z}
+          minSize={BOARD_ITEM_KINDS[item.kind].minSize}
           zoom={camera.zoom}
-          autoFocus={note.id === focusItemId}
-          onMove={(position: Point) => {
-            board.moveNote(note.id, position);
+          label={item.kind === 'agent' ? 'Agent window' : 'Note'}
+          onRect={(rect: Rect) => {
+            board.setRect(item.id, rect);
           }}
-          onMoveEnd={() => {
-            board.commitMove(note.id);
+          onFront={() => {
+            board.bringToFront(item.id);
           }}
-          onTextChange={(text: string) => {
-            board.editNoteText(note.id, text);
+          onCommit={() => {
+            board.commit(item.id);
           }}
-          onTextCommit={() => {
-            board.commitText(note.id);
-          }}
-          onDelete={() => {
-            board.deleteNote(note.id);
-          }}
-        />
+        >
+          {#snippet children(controls: WindowControls)}
+            <View {item} {controls} ctx={itemContext} />
+          {/snippet}
+        </BoardWindow>
       {/each}
     </BoardCanvas>
   {/snippet}
 
   {#snippet rail()}
-    <ToolRail tools={BOARD_TOOLS} onSelect={selectTool} />
+    <ToolRail
+      tools={BOARD_TOOLS}
+      onSelect={(id: ItemKind) => {
+        toolActions[id]();
+      }}
+    />
   {/snippet}
 
   {#snippet status()}
-    <SyncStatus status={board.syncStatus} />
+    <SyncStatus status={boards.syncStatus} />
     <ZoomControl
       zoom={camera.zoom}
       minZoom={MIN_ZOOM}

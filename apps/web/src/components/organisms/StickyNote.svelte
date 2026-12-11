@@ -1,86 +1,57 @@
 <script lang="ts">
   import GripHorizontal from '@lucide/svelte/icons/grip-horizontal';
   import Trash from '@lucide/svelte/icons/trash-2';
-  import { NOTE_TEXT_MAX, type Point } from '@modelboard/shared';
-  import type { Note } from '../../lib/core/note.ts';
+  import { NOTE_TEXT_MAX, type NoteColor } from '@modelboard/shared';
   import { focusOnMount } from '../../lib/actions/focus.ts';
-  import { noteDrag } from '../../lib/actions/noteDrag.ts';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
+  import type { WindowControls } from '../types.ts';
 
   interface Props {
-    note: Note;
-    /** Current board zoom, to turn pointer movement into world movement. */
-    zoom: number;
+    text: string;
+    color: NoteColor;
+    /** From the `BoardWindow` around the note. */
+    controls: WindowControls;
     /** Focus the text as soon as the note mounts (a freshly created note). */
     autoFocus?: boolean;
-    onMove: (position: Point) => void;
-    onMoveEnd: () => void;
     onTextChange: (text: string) => void;
     onTextCommit: () => void;
     onDelete: () => void;
   }
 
   let {
-    note,
-    zoom,
+    text,
+    color,
+    controls,
     autoFocus = false,
-    onMove,
-    onMoveEnd,
     onTextChange,
     onTextCommit,
     onDelete,
   }: Props = $props();
 
-  let dragging = $state(false);
-
-  const KEY_STEP = 8;
-  const KEY_STEP_LARGE = 40;
+  const ARROWS: Record<string, [number, number]> = {
+    ArrowLeft: [-1, 0],
+    ArrowRight: [1, 0],
+    ArrowUp: [0, -1],
+    ArrowDown: [0, 1],
+  };
 
   function onHandleKeydown(event: KeyboardEvent) {
-    const step = event.shiftKey ? KEY_STEP_LARGE : KEY_STEP;
-    const delta: Record<string, Point> = {
-      ArrowLeft: { x: -step, y: 0 },
-      ArrowRight: { x: step, y: 0 },
-      ArrowUp: { x: 0, y: -step },
-      ArrowDown: { x: 0, y: step },
-    };
-    const move = delta[event.key];
+    const move = ARROWS[event.key];
     if (!move) return;
     event.preventDefault();
-    onMove({ x: note.x + move.x, y: note.y + move.y });
-    onMoveEnd();
+    const step = event.shiftKey ? 4 : 1;
+    controls.nudge(move[0] * step, move[1] * step);
   }
 </script>
 
 <article
   class="note"
-  class:dragging
-  style:translate="{note.x}px {note.y}px"
-  style:width="{note.width}px"
-  style:height="{note.height}px"
-  style:--note-bg="var(--note-{note.color})"
+  class:dragging={controls.dragging}
+  style:--note-bg="var(--note-{color})"
   aria-label="Sticky note"
-  data-board-item
 >
-  <div
-    class="grip"
-    data-pan-ignore
-    {@attach noteDrag({
-      getOrigin: () => ({ x: note.x, y: note.y }),
-      getZoom: () => zoom,
-      onStart: () => {
-        dragging = true;
-      },
-      onMove: (position) => {
-        onMove(position);
-      },
-      onEnd: (moved) => {
-        dragging = false;
-        if (moved) onMoveEnd();
-      },
-    })}
-  >
+  <div class="grip" data-pan-ignore {@attach controls.dragHandle}>
     <button
       type="button"
       class="handle"
@@ -99,18 +70,17 @@
     placeholder="Type something…"
     maxlength={NOTE_TEXT_MAX}
     spellcheck="true"
-    bind:value={() => note.text, onTextChange}
+    bind:value={() => text, onTextChange}
     onblur={onTextCommit}
     {@attach autoFocus && focusOnMount}></textarea>
 </article>
 
 <style>
   .note {
-    position: absolute;
-    left: 0;
-    top: 0;
     display: flex;
     flex-direction: column;
+    width: 100%;
+    height: 100%;
     border-radius: var(--radius-note);
     background: var(--note-bg, var(--note-yellow));
     color: var(--note-ink);
@@ -176,6 +146,12 @@
   .note:focus-within .delete,
   .note:hover .delete {
     opacity: 0.7;
+  }
+
+  @media (hover: none) {
+    .delete {
+      opacity: 0.7;
+    }
   }
 
   .text {

@@ -29,8 +29,13 @@
   --color-busy: #3b6ef5;
   --color-warning: #d98a12;
   --color-danger: #d4423b;
+  --color-accent-hover: #2f5fe0;
   --color-tooltip-bg: #1f2024;
   --color-tooltip-ink: #f6f5f2;
+  /* App chrome: the top bar behind the workspace tabs */
+  --color-chrome: #e7e5e0;
+  --color-chrome-hover: rgb(20 20 25 / 0.06);
+  --color-scrim: rgb(20 20 25 / 0.3);
 
   /* Sticky-note palette: one entry per NOTE_COLORS value */
   --note-yellow: #fde68a;
@@ -48,11 +53,14 @@
   --radius-lg: 16px;
   --radius-pill: 999px;
   --radius-note: 4px;
+  --radius-window: 12px;
 
   /* Shadows */
   --shadow-panel: 0 1px 2px rgb(20 20 25 / 0.06), 0 6px 20px rgb(20 20 25 / 0.08);
   --shadow-note: 0 1px 1px rgb(20 20 25 / 0.08), 0 4px 12px rgb(20 20 25 / 0.1);
   --shadow-note-lifted: 0 2px 4px rgb(20 20 25 / 0.1), 0 14px 32px rgb(20 20 25 / 0.16);
+  --shadow-window: 0 1px 2px rgb(20 20 25 / 0.08), 0 10px 30px rgb(20 20 25 / 0.12);
+  --shadow-dialog: 0 4px 12px rgb(20 20 25 / 0.12), 0 24px 64px rgb(20 20 25 / 0.2);
 
   /* Spacing */
   --space-1: 4px;
@@ -64,6 +72,7 @@
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-top: env(safe-area-inset-top, 0px);
 
   /* Sizes */
   --control-size: 40px;
@@ -71,12 +80,18 @@
   --icon-size: 20px;
   --icon-size-sm: 16px;
   --note-grip-height: 24px;
+  --topbar-height: 44px;
+  --tab-height: 34px;
+  /* Width of the angled cut on a tab's right edge */
+  --tab-slant: 14px;
+  --window-header-height: 40px;
 
   /* Layers */
   --z-canvas: 0;
   --z-world: 1;
   --z-overlay: 10;
   --z-tooltip: 20;
+  --z-topbar: 30;
 
   /* Motion */
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -102,8 +117,12 @@
     --color-busy: #7c9cff;
     --color-warning: #f0a94a;
     --color-danger: #f0716b;
+    --color-accent-hover: #96b0ff;
     --color-tooltip-bg: #ececee;
     --color-tooltip-ink: #17181b;
+    --color-chrome: #0f1012;
+    --color-chrome-hover: rgb(255 255 255 / 0.06);
+    --color-scrim: rgb(0 0 0 / 0.5);
 
     --note-yellow: #e9d27a;
     --note-pink: #e7b4cf;
@@ -114,6 +133,8 @@
     --shadow-panel: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.35);
     --shadow-note: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 16px rgb(0 0 0 / 0.3);
     --shadow-note-lifted: 0 4px 8px rgb(0 0 0 / 0.35), 0 18px 40px rgb(0 0 0 / 0.45);
+    --shadow-window: 0 1px 2px rgb(0 0 0 / 0.35), 0 12px 32px rgb(0 0 0 / 0.4);
+    --shadow-dialog: 0 4px 12px rgb(0 0 0 / 0.4), 0 24px 64px rgb(0 0 0 / 0.55);
   }
 }
 

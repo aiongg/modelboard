@@ -19,6 +19,7 @@
     icon={tool.icon}
     label={tool.label}
     {active}
+    variant={tool.variant ?? 'ghost'}
     {tabindex}
     aria-keyshortcuts={tool.shortcut}
     data-tool={tool.id}

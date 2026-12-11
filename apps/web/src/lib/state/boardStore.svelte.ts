@@ -1,147 +1,295 @@
 import {
+  EMPTY_USAGE,
+  DEFAULT_AGENT_TITLE,
+  GRID_SIZE,
   ITEM_KIND_SPECS,
   NOTE_DEFAULT_DATA,
+  newAgentId,
   newItemId,
-  newWorkspaceId,
+  type Agent,
+  type AgentItem,
   type Board,
+  type BoardItem,
+  type BoardSnapshotResponse,
   type ItemId,
+  type NoteItem,
   type Point,
+  type Rect,
+  type Settings,
+  type UpdateBoardItemPatch,
+  type WorkspaceId,
 } from '@modelboard/shared';
 import { SvelteMap } from 'svelte/reactivity';
 import { nowTimestamp } from '../core/clock.ts';
-import type { Note } from '../core/note.ts';
+import { ChangedFields, missingIds } from '../core/fieldSet.ts';
+import { KeyedCache } from '../core/keyedCache.ts';
 import { findFreeSpot } from '../core/placement.ts';
+import { centredRect } from '../core/windowGeometry.ts';
 import type { BoardGateway } from '../ports/boardGateway.ts';
 import { errorMessage } from '../ports/errors.ts';
 import { TEXT_DEBOUNCE_MS, type SaveQueue, type SyncStatus } from '../sync/saveQueue.ts';
-
-/** Offset between notes created at the same spot, in world units. */
-const STACK_OFFSET = 24;
+import type { AgentsStore } from './agentsStore.svelte.ts';
 
 export type LoadState =
   | { readonly kind: 'loading' }
   | { readonly kind: 'ready' }
   | { readonly kind: 'failed'; readonly message: string };
 
+type FrameField = 'x' | 'y' | 'width' | 'height' | 'z';
+
+interface BoardDeps {
+  readonly gateway: BoardGateway;
+  readonly queue: SaveQueue;
+  readonly agents: AgentsStore;
+}
+
+/** Defaults a new agent starts with; the server fills in what is missing. */
+export type AgentDefaults = Pick<Settings, 'defaultModel' | 'defaultEffort' | 'defaultAccount'>;
+
 /**
- * The open board and its notes. Every mutation updates local state first and then queues the
- * write, so the UI never waits for the server; server responses are not applied back because
- * newer local edits may already exist.
+ * One workspace's board and its windows. Every mutation updates local state first and then
+ * queues the write, so the UI never waits for the server. Server versions (snapshots, realtime
+ * events) replace local items only when the item has no local change waiting to be sent: such
+ * an echo is older than what the user sees.
  */
 export class BoardStore {
+  readonly workspaceId: WorkspaceId;
   board = $state<Board | null>(null);
-  readonly notes = new SvelteMap<ItemId, Note>();
+  readonly items = new SvelteMap<ItemId, BoardItem>();
   loadState = $state<LoadState>({ kind: 'loading' });
-  syncStatus = $state<SyncStatus>({ state: 'idle', pending: 0, lastError: null });
+  readonly maxZ = $derived(
+    this.items.size === 0 ? 0 : Math.max(...[...this.items.values()].map((i) => i.z)),
+  );
 
-  readonly #gateway: BoardGateway;
-  readonly #queue: SaveQueue;
-  readonly #unsubscribe: () => void;
+  readonly #deps: BoardDeps;
+  /** Frame fields changed locally (drag, resize, raise) and not yet handed to the queue. */
+  readonly #dirty = new ChangedFields<ItemId, FrameField>();
+  #loading: Promise<void> | null = null;
+  #reloadQueued = false;
 
-  constructor(gateway: BoardGateway, queue: SaveQueue) {
-    this.#gateway = gateway;
-    this.#queue = queue;
-    this.#unsubscribe = queue.subscribe((status) => {
-      this.syncStatus = status;
-    });
+  constructor(workspaceId: WorkspaceId, deps: BoardDeps) {
+    this.workspaceId = workspaceId;
+    this.#deps = deps;
   }
 
-  /** Opens the most recently opened workspace's board, or a workspace for the home folder. */
-  async load(): Promise<void> {
-    this.loadState = { kind: 'loading' };
-    try {
-      const workspaces = await this.#gateway.listWorkspaces();
-      const workspace =
-        workspaces[0] ??
-        (await this.#gateway.openWorkspace({
-          id: newWorkspaceId(),
-          path: (await this.#gateway.getMeta()).homeDir,
-        }));
-      const snapshot = await this.#gateway.getSnapshot(workspace.id);
-      this.notes.clear();
-      for (const note of snapshot.notes) this.notes.set(note.id, note);
-      this.board = snapshot.board;
-      this.loadState = { kind: 'ready' };
-    } catch (error) {
-      this.loadState = { kind: 'failed', message: errorMessage(error) };
+  /**
+   * Fetches the snapshot. A call while a fetch runs fetches once more after it, because the
+   * running one may have read the server before the change that prompted the call.
+   */
+  load(): Promise<void> {
+    if (this.#loading) {
+      this.#reloadQueued = true;
+      return this.#loading;
     }
+    const run = this.#fetch().finally(() => {
+      this.#loading = null;
+      if (this.#reloadQueued) {
+        this.#reloadQueued = false;
+        void this.load();
+      }
+    });
+    this.#loading = run;
+    return run;
+  }
+
+  /** Loads the board the first time it is shown; later visits show the cached copy. */
+  ensureLoaded(): void {
+    if (!this.board && !this.#loading) void this.load();
+  }
+
+  applyRemoteItem(item: BoardItem): void {
+    if (this.#hasLocalChanges(item.id)) return;
+    this.items.set(item.id, item);
+  }
+
+  applyRemoteDelete(id: ItemId): void {
+    if (this.#hasLocalChanges(id)) return;
+    this.items.delete(id);
   }
 
   /** Creates a default note centred on `centre` (world coordinates) and returns its id. */
   createNote(centre: Point): ItemId | null {
     const board = this.board;
     if (!board) return null;
-    const { width, height } = ITEM_KIND_SPECS.note.defaultSize;
-    const { color, text } = NOTE_DEFAULT_DATA;
-    const position = findFreeSpot(
-      { x: Math.round(centre.x - width / 2), y: Math.round(centre.y - height / 2) },
-      this.notes.values(),
-      STACK_OFFSET,
-    );
+    const rect = centredRect(centre, ITEM_KIND_SPECS.note.defaultSize);
+    const position = findFreeSpot(rect, this.items.values(), GRID_SIZE);
     const now = nowTimestamp();
-    const note: Note = {
+    const item: NoteItem = {
       id: newItemId(),
       boardId: board.id,
+      kind: 'note',
+      ...rect,
       ...position,
-      width,
-      height,
-      color,
-      text,
+      z: this.maxZ + 1,
+      createdAt: now,
+      updatedAt: now,
+      data: { ...NOTE_DEFAULT_DATA },
+    };
+    this.items.set(item.id, item);
+    const { id, kind, x, y, width, height, z, data } = item;
+    this.#deps.queue.enqueue({
+      kind: 'createItem',
+      itemId: id,
+      boardId: board.id,
+      input: { id, kind, x, y, width, height, z, data },
+    });
+    return id;
+  }
+
+  /** Creates an agent and its window at `rect` (already snapped) and returns the window id. */
+  createAgent(rect: Rect, defaults: AgentDefaults): ItemId | null {
+    const board = this.board;
+    if (!board) return null;
+    const now = nowTimestamp();
+    const agent: Agent = {
+      id: newAgentId(),
+      workspaceId: this.workspaceId,
+      title: DEFAULT_AGENT_TITLE,
+      model: defaults.defaultModel,
+      effort: defaults.defaultEffort,
+      account: defaults.defaultAccount,
+      parentAgentId: null,
+      claudeSessionId: null,
+      status: 'idle',
+      lastActivityAt: null,
+      usage: EMPTY_USAGE,
+      context: null,
       createdAt: now,
       updatedAt: now,
     };
-    this.notes.set(note.id, note);
-    this.#queue.enqueue({
-      kind: 'createNote',
-      noteId: note.id,
+    const item: AgentItem = {
+      id: newItemId(),
       boardId: board.id,
-      input: { id: note.id, x: note.x, y: note.y, width, height, color, text },
+      kind: 'agent',
+      ...rect,
+      z: this.maxZ + 1,
+      createdAt: now,
+      updatedAt: now,
+      data: { agentId: agent.id },
+    };
+    this.#deps.agents.addLocal(agent);
+    this.items.set(item.id, item);
+    this.#deps.queue.enqueue({
+      kind: 'createAgent',
+      itemId: item.id,
+      workspaceId: this.workspaceId,
+      input: {
+        agentId: agent.id,
+        itemId: item.id,
+        ...rect,
+        model: agent.model,
+        effort: agent.effort,
+        ...(agent.account !== null && { account: agent.account }),
+      },
     });
-    return note.id;
+    return item.id;
   }
 
-  /** Moves a note locally while it is dragged; `commitMove` saves the final position. */
-  moveNote(id: ItemId, position: Point): void {
-    this.#patchLocal(id, { x: position.x, y: position.y });
+  /** Moves or resizes a window locally; `commit` saves it. */
+  setRect(id: ItemId, rect: Rect): void {
+    const item = this.items.get(id);
+    if (!item) return;
+    const changed = (['x', 'y', 'width', 'height'] as const).filter((k) => item[k] !== rect[k]);
+    if (changed.length === 0) return;
+    this.#dirty.add(id, changed);
+    this.items.set(id, { ...item, ...rect, updatedAt: nowTimestamp() });
   }
 
-  commitMove(id: ItemId): void {
-    const note = this.notes.get(id);
-    if (!note) return;
-    this.#queue.enqueue({ kind: 'updateNote', noteId: id, patch: { x: note.x, y: note.y } });
+  /** Raises a window above all others locally; `commit` saves it. */
+  bringToFront(id: ItemId): void {
+    const item = this.items.get(id);
+    if (!item) return;
+    const max = this.maxZ;
+    const alone = [...this.items.values()].every((i) => i.id === id || i.z < max);
+    if (item.z === max && alone) return;
+    this.#dirty.add(id, ['z']);
+    this.items.set(id, { ...item, z: max + 1, updatedAt: nowTimestamp() });
+  }
+
+  /** Saves the window's moved, resized or raised frame in one request. */
+  commit(id: ItemId): void {
+    const fields = this.#dirty.take(id);
+    const item = this.items.get(id);
+    if (fields.length === 0 || !item) return;
+    const patch: UpdateBoardItemPatch = {};
+    for (const field of fields) patch[field] = item[field];
+    this.#deps.queue.enqueue({ kind: 'updateItem', itemId: id, patch });
   }
 
   /** Text is saved after a short pause in typing, or at once by `commitText`. */
   editNoteText(id: ItemId, text: string): void {
-    if (!this.#patchLocal(id, { text })) return;
-    this.#queue.enqueue(
-      { kind: 'updateNote', noteId: id, patch: { text } },
+    const item = this.items.get(id);
+    if (item?.kind !== 'note') return;
+    this.items.set(id, { ...item, data: { ...item.data, text }, updatedAt: nowTimestamp() });
+    this.#deps.queue.enqueue(
+      { kind: 'updateItem', itemId: id, patch: { data: { text } } },
       { debounceMs: TEXT_DEBOUNCE_MS },
     );
   }
 
   commitText(id: ItemId): void {
-    this.#queue.flush(id);
+    this.#deps.queue.flush(id);
   }
 
-  deleteNote(id: ItemId): void {
-    if (!this.notes.delete(id)) return;
-    this.#queue.enqueue({ kind: 'deleteNote', noteId: id });
+  /** Removes the window; for an agent, the server stops the agent and keeps its record. */
+  deleteItem(id: ItemId): void {
+    if (!this.items.delete(id)) return;
+    this.#dirty.delete(id);
+    this.#deps.queue.enqueue({ kind: 'deleteItem', itemId: id });
+  }
+
+  async #fetch(): Promise<void> {
+    if (!this.board) this.loadState = { kind: 'loading' };
+    try {
+      this.#applySnapshot(await this.#deps.gateway.getSnapshot(this.workspaceId));
+      this.loadState = { kind: 'ready' };
+    } catch (error) {
+      // A cached board stays usable; only a board never loaded shows the failure.
+      if (!this.board) this.loadState = { kind: 'failed', message: errorMessage(error) };
+      else console.warn('Board refresh failed', error);
+    }
+  }
+
+  #applySnapshot(snapshot: BoardSnapshotResponse): void {
+    this.board = snapshot.board;
+    for (const id of missingIds(this.items.keys(), snapshot.items)) this.applyRemoteDelete(id);
+    for (const item of snapshot.items) this.applyRemoteItem(item);
+    for (const agent of snapshot.agents) this.#deps.agents.upsert(agent);
+  }
+
+  #hasLocalChanges(id: ItemId): boolean {
+    return this.#dirty.has(id) || this.#deps.queue.isPending(id);
+  }
+}
+
+/** One cached `BoardStore` per workspace, so switching tabs shows a board at once. */
+export class BoardStores {
+  syncStatus = $state<SyncStatus>({ state: 'idle', pending: 0, lastError: null });
+
+  readonly #deps: BoardDeps;
+  // Not reactive: pages look stores up while rendering, where creating one must not count as
+  // a state change.
+  readonly #stores: KeyedCache<WorkspaceId, BoardStore>;
+  readonly #unsubscribe: () => void;
+
+  constructor(deps: BoardDeps) {
+    this.#deps = deps;
+    this.#stores = new KeyedCache((id) => new BoardStore(id, deps));
+    this.#unsubscribe = deps.queue.subscribe((status) => {
+      this.syncStatus = status;
+    });
+  }
+
+  get(workspaceId: WorkspaceId): BoardStore {
+    return this.#stores.get(workspaceId);
   }
 
   /** Sends debounced edits now, e.g. before the page is hidden. */
   flushPending(): void {
-    this.#queue.flushAll();
+    this.#deps.queue.flushAll();
   }
 
   dispose(): void {
     this.#unsubscribe();
-  }
-
-  #patchLocal(id: ItemId, fields: Partial<Pick<Note, 'x' | 'y' | 'text'>>): boolean {
-    const note = this.notes.get(id);
-    if (!note) return false;
-    this.notes.set(id, { ...note, ...fields, updatedAt: nowTimestamp() });
-    return true;
   }
 }

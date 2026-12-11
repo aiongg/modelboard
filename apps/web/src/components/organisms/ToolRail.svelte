@@ -33,6 +33,9 @@
     onkeydown={onKeydown}
   >
     {#each tools as tool, index (tool.id)}
+      {#if index > 0 && tools[index - 1]?.variant === 'primary' && tool.variant !== 'primary'}
+        <span class="divider" role="separator"></span>
+      {/if}
       <ToolButton
         {tool}
         active={tool.id === activeToolId}
@@ -49,5 +52,13 @@
 <style>
   .rail {
     display: contents;
+  }
+
+  /* Sets the primary tools (Agent) apart from the rest. */
+  .divider {
+    width: 60%;
+    height: 1px;
+    margin: var(--space-1) 0;
+    background: var(--color-border);
   }
 </style>

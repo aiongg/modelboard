@@ -1,21 +1,36 @@
-import type { BoardId, ItemId } from '@modelboard/shared';
-import type { CreateNoteInput, UpdateNotePatch } from '../core/note.ts';
+import type {
+  BoardId,
+  CreateAgentInput,
+  CreateBoardItemInput,
+  ItemId,
+  NoteData,
+  UpdateBoardItemPatch,
+  WorkspaceId,
+} from '@modelboard/shared';
+import { definedFields } from '../core/objects.ts';
 import type { BoardGateway } from '../ports/boardGateway.ts';
 import { errorMessage, isRetryable } from '../ports/errors.ts';
 
 /**
- * A write waiting to reach the server. Each op belongs to one entity; ops for the same entity
- * run strictly in order, ops for different entities run independently.
+ * A write waiting to reach the server. Each op belongs to one board item (an agent travels with
+ * its window); ops for the same item run strictly in order, ops for different items run
+ * independently.
  */
 export type SaveOp =
   | {
-      readonly kind: 'createNote';
-      readonly noteId: ItemId;
+      readonly kind: 'createItem';
+      readonly itemId: ItemId;
       readonly boardId: BoardId;
-      readonly input: CreateNoteInput;
+      readonly input: CreateBoardItemInput;
     }
-  | { readonly kind: 'updateNote'; readonly noteId: ItemId; readonly patch: UpdateNotePatch }
-  | { readonly kind: 'deleteNote'; readonly noteId: ItemId };
+  | {
+      readonly kind: 'createAgent';
+      readonly itemId: ItemId;
+      readonly workspaceId: WorkspaceId;
+      readonly input: CreateAgentInput;
+    }
+  | { readonly kind: 'updateItem'; readonly itemId: ItemId; readonly patch: UpdateBoardItemPatch }
+  | { readonly kind: 'deleteItem'; readonly itemId: ItemId };
 
 export type SyncState = 'idle' | 'saving' | 'retrying' | 'error';
 
@@ -67,26 +82,43 @@ const defaultSchedule: Schedule = (fn, ms) => {
   };
 };
 
-const entityKey = (op: SaveOp): string => `note:${op.noteId}`;
+const GEOMETRY_KEYS = new Set(['x', 'y', 'width', 'height']);
 
 /** Folds `next` into `prev` when one request can carry both; PATCH carries absolute values. */
 export const coalesce = (prev: SaveOp, next: SaveOp): SaveOp | null => {
-  if (next.kind !== 'updateNote') return null;
-  if (prev.kind === 'createNote') {
-    const { x = prev.input.x, y = prev.input.y, ...rest } = next.patch;
-    return { ...prev, input: { ...prev.input, ...rest, x, y } };
+  if (next.kind !== 'updateItem') return null;
+  const { data, ...rest } = next.patch;
+  const fields = definedFields(rest);
+  switch (prev.kind) {
+    case 'createItem': {
+      // Only notes are created through this route, so `data` holds note fields.
+      const noteData = data as Partial<NoteData> | undefined;
+      const input = { ...prev.input, ...fields, data: { ...prev.input.data, ...noteData } };
+      return { ...prev, input };
+    }
+    case 'createAgent':
+      // The create carries geometry but not z; anything else waits for its own PATCH.
+      if (data !== undefined || Object.keys(fields).some((k) => !GEOMETRY_KEYS.has(k))) return null;
+      return { ...prev, input: { ...prev.input, ...fields } };
+    case 'updateItem': {
+      const mergedData = prev.patch.data || data ? { ...prev.patch.data, ...data } : undefined;
+      return {
+        ...prev,
+        patch: { ...prev.patch, ...fields, ...(mergedData && { data: mergedData }) },
+      };
+    }
+    case 'deleteItem':
+      return null;
   }
-  if (prev.kind === 'updateNote') return { ...prev, patch: { ...prev.patch, ...next.patch } };
-  return null;
 };
 
 /**
  * Ordered, coalescing, retrying write queue between optimistic local state and the gateway.
  *
- * - Per entity, an op is sent only after the previous one settled, so a note's PATCH never
+ * - Per entity, an op is sent only after the previous one settled, so an item's PATCH never
  *   overtakes its POST.
  * - Consecutive unsent updates merge into one request (and into an unsent create).
- * - Deleting an entity the server has never heard of cancels its queue without a request.
+ * - Deleting an item the server has never heard of cancels its queue without a request.
  * - Retryable failures retry the same op with exponential backoff and jitter; permanent
  *   failures drop the op, report it, and let the entity's later ops continue.
  */
@@ -111,11 +143,12 @@ export class SaveQueue {
   }
 
   enqueue(op: SaveOp, options: EnqueueOptions = {}): void {
-    const key = entityKey(op);
+    const key = op.itemId;
     const lane = this.#lane(key);
 
-    if (op.kind === 'deleteNote') {
-      const neverSent = !lane.sent && lane.pending.some((p) => p.kind === 'createNote');
+    if (op.kind === 'deleteItem') {
+      const neverSent =
+        !lane.sent && lane.pending.some((p) => p.kind === 'createItem' || p.kind === 'createAgent');
       lane.pending = neverSent ? [] : [op];
     } else {
       const last = lane.pending.at(-1);
@@ -136,9 +169,9 @@ export class SaveQueue {
     this.#emit();
   }
 
-  /** Sends debounced ops for `noteId` now (on blur or drag end). */
-  flush(noteId: ItemId): void {
-    const key = `note:${noteId}`;
+  /** Sends debounced ops for `itemId` now (on blur or drag end). */
+  flush(itemId: ItemId): void {
+    const key = itemId;
     const lane = this.#lanes.get(key);
     if (lane?.waiting !== 'debounce') return;
     this.#stopWaiting(lane);
@@ -152,6 +185,11 @@ export class SaveQueue {
       this.#stopWaiting(lane);
       this.#pump(key, lane);
     }
+  }
+
+  /** True while a write for the item is queued, waiting or in flight. */
+  isPending(itemId: ItemId): boolean {
+    return this.#lanes.has(itemId);
   }
 
   get status(): SyncStatus {
@@ -264,14 +302,17 @@ export class SaveQueue {
 
   async #execute(op: SaveOp): Promise<void> {
     switch (op.kind) {
-      case 'createNote':
-        await this.#gateway.createNote(op.boardId, op.input);
+      case 'createItem':
+        await this.#gateway.createItem(op.boardId, op.input);
         return;
-      case 'updateNote':
-        await this.#gateway.updateNote(op.noteId, op.patch);
+      case 'createAgent':
+        await this.#gateway.createAgent(op.workspaceId, op.input);
         return;
-      case 'deleteNote':
-        await this.#gateway.deleteNote(op.noteId);
+      case 'updateItem':
+        await this.#gateway.updateItem(op.itemId, op.patch);
+        return;
+      case 'deleteItem':
+        await this.#gateway.deleteItem(op.itemId);
         return;
     }
   }

@@ -19,6 +19,11 @@
     flex: none;
   }
 
+  .idle {
+    background: var(--color-ink-muted);
+    opacity: 0.6;
+  }
+
   .ok {
     background: var(--color-success);
   }
