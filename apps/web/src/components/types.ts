@@ -61,6 +61,8 @@ export interface WorkspaceView {
   readonly current: boolean;
   /** Link to the workspace's route, for middle-click and copy link. */
   readonly href: string;
+  /** The most urgent activity among its chats. */
+  readonly activity: AgentActivity;
 }
 
 /** A chat as the navigation lists it. */
@@ -76,6 +78,21 @@ export interface ChatView {
   /** Start of the running turn, for its time so far. */
   readonly turnStartedAt: string | null;
   /** The chat has no window on the board. */
+  readonly closed: boolean;
+}
+
+/** A chat of any workspace that needs the user, as the navigation lists it. */
+export interface NeedsYouView {
+  readonly id: string;
+  readonly workspaceId: string;
+  readonly title: string;
+  /** Name of the chat's workspace. */
+  readonly workspace: string;
+  /** Time since its last activity, e.g. "3 h ago". */
+  readonly elapsed: string;
+  readonly activity: AgentActivity;
+  readonly status: AgentStatus;
+  readonly turnStartedAt: string | null;
   readonly closed: boolean;
 }
 
