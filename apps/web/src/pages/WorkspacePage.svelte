@@ -679,7 +679,7 @@
     {/if}
   {/snippet}
 
-  {#snippet notice()}
+  {#snippet banner()}
     {#if offlineMachine !== null}
       <Panel role="status">
         <span class="notice-text">
@@ -689,6 +689,12 @@
             : 'Its board shows when it is back.'}
         </span>
       </Panel>
+    {/if}
+  {/snippet}
+
+  {#snippet notice()}
+    {#if offlineMachine !== null}
+      <!-- The banner says why there is nothing to load. -->
     {:else if board.loadState.kind === 'loading'}
       <Panel role="status"><span class="notice-text">Loading board…</span></Panel>
     {:else if board.loadState.kind === 'failed'}
