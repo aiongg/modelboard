@@ -53,34 +53,36 @@
   {@attach tap(onOpen)}
   {@attach whenVisible(onLoad)}
 >
-  <ChatHeader
-    agent={chat.agent}
-    accounts={chat.accounts}
-    warnReread={false}
-    {attention}
-    variant="preview"
-    attach={controls.dragHandle}
-  >
-    {#snippet leading()}
-      <span class="handle"><Icon icon={Bot} size={16} /></span>
-    {/snippet}
-  </ChatHeader>
-  <Transcript
-    {groups}
-    running={chat.agent.status !== 'idle' && chat.agent.status !== 'error'}
-    {live}
-    loading={!chat.loaded}
-    variant="preview"
-    agentTitle={chat.agentTitle}
-  />
-  <div class="meta">
-    <span class="model">{modelName} · {chat.agent.effort}</span>
-    <UsageBadge
-      lastActivityAt={chat.agent.lastActivityAt}
-      usage={chat.agent.usage}
-      context={chat.agent.context}
-      interactive={false}
+  <div class="content">
+    <ChatHeader
+      agent={chat.agent}
+      accounts={chat.accounts}
+      warnReread={false}
+      {attention}
+      variant="preview"
+      attach={controls.dragHandle}
+    >
+      {#snippet leading()}
+        <span class="handle"><Icon icon={Bot} size={16} /></span>
+      {/snippet}
+    </ChatHeader>
+    <Transcript
+      {groups}
+      running={chat.agent.status !== 'idle' && chat.agent.status !== 'error'}
+      {live}
+      loading={!chat.loaded}
+      variant="preview"
+      agentTitle={chat.agentTitle}
     />
+    <div class="meta">
+      <span class="model">{modelName} · {chat.agent.effort}</span>
+      <UsageBadge
+        lastActivityAt={chat.agent.lastActivityAt}
+        usage={chat.agent.usage}
+        context={chat.agent.context}
+        interactive={false}
+      />
+    </div>
   </div>
   <button type="button" class="open" onclick={onOpen}>Open chat</button>
 </section>
@@ -111,6 +113,14 @@
     box-shadow:
       0 0 0 3px var(--color-accent-soft),
       var(--shadow-window);
+  }
+
+  .content {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    zoom: var(--board-preview-zoom);
   }
 
   .handle {

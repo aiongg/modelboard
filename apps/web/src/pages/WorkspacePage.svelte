@@ -1,6 +1,7 @@
 <script lang="ts">
   import type {
     AgentId,
+    BoardItem,
     ItemId,
     ItemKind,
     Point,
@@ -29,7 +30,7 @@
     type Viewport,
   } from '../lib/core/viewport.ts';
   import { centredRect } from '../lib/core/windowGeometry.ts';
-  import { agentPath } from '../lib/routing/routes.ts';
+  import { routePath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
     getBoardStores,
@@ -40,14 +41,15 @@
     getViewportStore,
   } from '../lib/state/context.ts';
   import { agentChatActions, agentChatData } from './agentChat.ts';
+  import { itemPath, routedItem, type ItemRoute } from './itemRoutes.ts';
 
   interface Props {
     workspaceId: WorkspaceId;
-    /** Deep link to an agent on a large screen: pan to its window and raise it. */
-    focusAgentId: AgentId | null;
+    /** Deep link to an item on a large screen: pan to its window and raise it. */
+    focusRoute: ItemRoute | null;
   }
 
-  let { workspaceId, focusAgentId }: Props = $props();
+  let { workspaceId, focusRoute }: Props = $props();
 
   const boards = getBoardStores();
   const agents = getAgentsStore();
@@ -76,8 +78,7 @@
   const agentItem = (agentId: AgentId) =>
     [...board.items.values()].find((i) => i.kind === 'agent' && i.data.agentId === agentId);
 
-  function focusAgentWindow(agentId: AgentId): boolean {
-    const item = agentItem(agentId);
+  function focusWindow(item: BoardItem | undefined): boolean {
     if (!item) return false;
     camera.centreOn(centreOf(item));
     board.bringToFront(item.id);
@@ -88,15 +89,15 @@
 
   let focusedLink: string | null = null;
   $effect(() => {
-    if (!focusAgentId) {
+    if (!focusRoute) {
       focusedLink = null;
       return;
     }
-    const link = `${workspaceId}/${focusAgentId}`;
+    const route = focusRoute;
+    const link = routePath(route);
     if (focusedLink === link || !board.board || camera.size.width === 0) return;
-    const id = focusAgentId;
     untrack(() => {
-      if (focusAgentWindow(id)) focusedLink = link;
+      if (focusWindow(routedItem(board.items, route))) focusedLink = link;
     });
   });
 
@@ -106,12 +107,10 @@
     },
     agentChat: (id) => agentChatData(agents, settings, id, workspaceId),
     agentActions: (id) => agentChatActions(agents, id),
-    onOpenAgent: (id) => {
-      router.navigate(agentPath(workspaceId, id));
-    },
+    onOpenItem: openItem,
     sourceAgentTitle: (id) => (agentItem(id) ? (agents.get(id)?.title ?? null) : null),
     onFocusAgent: (id) => {
-      focusAgentWindow(id);
+      focusWindow(agentItem(id));
     },
     get autoFocusId() {
       return autoFocusId;
@@ -127,9 +126,21 @@
     },
   };
 
+  function openItem(id: ItemId) {
+    const item = board.items.get(id);
+    if (!item) return;
+    router.navigate(itemPath(workspaceId, item));
+    // Mount inside this input event, so an editor that takes focus opens the mobile keyboard.
+    flushSync();
+  }
+
   function createNote() {
     const id = board.createNote(camera.worldCentre);
     if (!id) return;
+    if (layout.compact) {
+      openItem(id);
+      return;
+    }
     autoFocusId = id;
     // Mount and focus inside this input event, or mobile browsers won't open the keyboard.
     flushSync();

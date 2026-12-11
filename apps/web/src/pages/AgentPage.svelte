@@ -3,7 +3,7 @@
   import type { AgentId, WorkspaceId } from '@modelboard/shared';
   import IconButton from '../components/atoms/IconButton.svelte';
   import AgentChat from '../components/organisms/AgentChat.svelte';
-  import AgentFullscreen from '../components/templates/AgentFullscreen.svelte';
+  import ItemFullscreen from '../components/templates/ItemFullscreen.svelte';
   import { workspacePath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
@@ -12,6 +12,7 @@
     getSettingsStore,
   } from '../lib/state/context.ts';
   import { agentChatActions, agentChatData } from './agentChat.ts';
+  import { backToBoard } from './itemRoutes.ts';
 
   interface Props {
     workspaceId: WorkspaceId;
@@ -29,10 +30,8 @@
   const actions = $derived(agentChatActions(agents, agentId));
   const board = $derived(boards.get(workspaceId));
 
-  /** Back to the board: the browser's back when we came from it, so history stays tidy. */
   function back() {
-    if (router.from === workspacePath(workspaceId)) router.back();
-    else router.navigate(workspacePath(workspaceId), { replace: true });
+    backToBoard(router, workspaceId);
   }
 
   // A link to an agent this board doesn't have goes to the board.
@@ -49,10 +48,10 @@
   <title>{chat.agent.title} · Modelboard</title>
 </svelte:head>
 
-<AgentFullscreen>
+<ItemFullscreen>
   <AgentChat {chat} {actions} variant="fullscreen" compact>
     {#snippet leading()}
       <IconButton icon={ArrowLeft} label="Back to the board" size="sm" onclick={back} />
     {/snippet}
   </AgentChat>
-</AgentFullscreen>
+</ItemFullscreen>

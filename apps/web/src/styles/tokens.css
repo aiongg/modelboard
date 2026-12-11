@@ -4,11 +4,12 @@
 
   /* Typography */
   --font-sans:
-    ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
-  --text-xs: 0.75rem;
-  --text-sm: 0.8125rem;
-  --text-md: 0.9375rem;
+    'Atkinson Hyperlegible Next Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI',
+    Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'Fira Code Variable', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --text-xs: 0.8125rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
   --weight-regular: 400;
   --weight-medium: 550;
 
@@ -89,6 +90,8 @@
   /* Width of the angled cut on a tab's right edge */
   --tab-slant: 14px;
   --window-header-height: 40px;
+  /* Enlarges what board previews on small screens show, so it reads when zoomed out */
+  --board-preview-zoom: 1.4;
 
   /* Layers */
   --z-canvas: 0;

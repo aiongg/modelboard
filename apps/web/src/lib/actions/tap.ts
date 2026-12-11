@@ -8,15 +8,20 @@ const TAP_MAX_MS = 600;
  * Calls `onTap` for a short press that didn't move and wasn't part of a multi-finger gesture,
  * so dragging or pinching over the element never counts. It only listens: other handlers on
  * the element (window drag, board pan) still see every event.
+ *
+ * It fires on the press's `click`, the last event of a tap: what `onTap` shows under the finger
+ * can't receive that tap too.
  */
 export const tap =
   (onTap: () => void): Attachment<HTMLElement> =>
   (node) => {
     const down = new Set<number>();
     let press: { id: number; x: number; y: number; at: number } | null = null;
+    let tapped = false;
 
     const onPointerDown = (event: PointerEvent) => {
       down.add(event.pointerId);
+      tapped = false;
       press =
         down.size === 1 && event.button === 0
           ? { id: event.pointerId, x: event.clientX, y: event.clientY, at: event.timeStamp }
@@ -29,9 +34,13 @@ export const tap =
     const onPointerUp = (event: PointerEvent) => {
       down.delete(event.pointerId);
       if (press?.id !== event.pointerId) return;
-      const quick = event.timeStamp - press.at <= TAP_MAX_MS;
+      tapped = event.timeStamp - press.at <= TAP_MAX_MS;
       press = null;
-      if (quick) onTap();
+    };
+    const onClick = () => {
+      if (!tapped) return;
+      tapped = false;
+      onTap();
     };
     const onPointerCancel = (event: PointerEvent) => {
       down.delete(event.pointerId);
@@ -42,10 +51,12 @@ export const tap =
     node.addEventListener('pointermove', onPointerMove);
     node.addEventListener('pointerup', onPointerUp);
     node.addEventListener('pointercancel', onPointerCancel);
+    node.addEventListener('click', onClick);
     return () => {
       node.removeEventListener('pointerdown', onPointerDown);
       node.removeEventListener('pointermove', onPointerMove);
       node.removeEventListener('pointerup', onPointerUp);
       node.removeEventListener('pointercancel', onPointerCancel);
+      node.removeEventListener('click', onClick);
     };
   };
