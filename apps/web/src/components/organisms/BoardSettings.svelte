@@ -1,7 +1,9 @@
 <script lang="ts">
   import {
+    CODE_WIDTHS,
     WINDOW_SIZE_DOTS,
     WINDOW_SIZES,
+    type CodeWidth,
     type Settings,
     type UpdateSettingsPatch,
     type WindowSize,
@@ -22,6 +24,11 @@
     value: size,
     label: `${LABELS[size]}: ${dotsLabel(WINDOW_SIZE_DOTS[size])} dots`,
   }));
+
+  const CODE_WIDTH_OPTIONS: SelectOption[] = CODE_WIDTHS.map((width) => ({
+    value: width,
+    label: width === 'none' ? 'No limit' : `${width} columns`,
+  }));
 </script>
 
 <div class="settings">
@@ -38,6 +45,20 @@
   <p class="hint">
     Width × height in grid dots of new agent, GitHub and file windows, including those agents open.
     Notes and windows already on the board keep their size.
+  </p>
+  <SelectField
+    id="settings-code-width"
+    label="Code width"
+    value={settings.codeWidth}
+    options={CODE_WIDTH_OPTIONS}
+    onChange={(value: string) => {
+      const width: CodeWidth | undefined = CODE_WIDTHS.find((w) => w === value);
+      if (width) onChange({ codeWidth: width });
+    }}
+  />
+  <p class="hint">
+    The most columns of code a file window's "Fit width" makes room for. New file windows fit their
+    width when they open.
   </p>
 </div>
 

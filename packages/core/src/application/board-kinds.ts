@@ -348,6 +348,7 @@ const file: KindHandler<FileItem, typeof FileCreateInput> = {
   readDetails: {},
   read: async (item, _detail, ctx) => {
     const { selection, ...data } = item.data;
+    delete data.fit;
     const content = await fileText(item, ctx);
     return selection
       ? {
@@ -374,7 +375,7 @@ const file: KindHandler<FileItem, typeof FileCreateInput> = {
         y: ctx.rect.y,
         ...clampSize('file', ctx.rect),
         z: ctx.z,
-        data: { path, ...(input.line !== undefined && { line: input.line }) },
+        data: { path, ...(input.line !== undefined && { line: input.line }), fit: true },
         createdAt: ctx.now,
         updatedAt: ctx.now,
       };

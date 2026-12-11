@@ -3,6 +3,7 @@
   import X from '@lucide/svelte/icons/x';
   import {
     centredRect,
+    codeWidthColumns,
     type AgentId,
     type BoardItem,
     type ItemId,
@@ -262,6 +263,15 @@
     },
     onFileSidebar: (id, sidebar) => {
       board.setFileSidebar(id, sidebar);
+    },
+    onFileFitWidth: (id, target, viewer) => {
+      board.fitFileWidth(id, target, viewer);
+    },
+    onFileFitDone: (id) => {
+      board.setFileFit(id, false);
+    },
+    get codeColumns() {
+      return codeWidthColumns(settings.settings.codeWidth);
     },
     onFileOpenInNewWindow: (id, path, line) => {
       const created = board.openFileWindow(path, line, { beside: id, centre: camera.worldCentre });
