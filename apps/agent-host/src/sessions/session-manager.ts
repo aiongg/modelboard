@@ -482,8 +482,7 @@ export class SessionManager {
       const line = index.userLine(m.claudeUuid);
       // A plain-text line carrying several messages holds them joined: keep each one's text.
       return (
-        line !== undefined &&
-        line.blocks[m.blockIndex ?? 0] !== undefined &&
+        line?.blocks[m.blockIndex ?? 0] !== undefined &&
         (!line.isString || perLine.get(m.claudeUuid) === 1)
       );
     });

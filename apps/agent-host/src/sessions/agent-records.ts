@@ -19,6 +19,14 @@ import { mergeTranscript, toTranscriptMark } from './transcript-merge.ts';
 /** The entries stored as marks: what Claude's session files lack. */
 export type MarkContent = Extract<EntryContent, { kind: MarkKind }>;
 
+/** A mark's kind-specific fields, as stored. */
+const markData = (mark: MarkContent): Record<string, unknown> => {
+  const data: Record<string, unknown> = { ...mark };
+  delete data['id'];
+  delete data['kind'];
+  return data;
+};
+
 /**
  * The host's and workers' writes to agent rows and transcripts, each followed by its event.
  * Writes for one agent run one at a time, in call order, so entries keep the order the session
@@ -153,14 +161,13 @@ export class AgentRecords {
   updateMark(id: AgentId, mark: MarkContent): Promise<AgentEntry | undefined> {
     return this.serial(id, async () => {
       const workspaceId = await this.#workspaceOf(id);
-      const { id: entryId, kind: _kind, ...data } = mark;
-      const stored = await this.#repos.marks.update(entryId, { data });
+      const stored = await this.#repos.marks.update(mark.id, { data: markData(mark) });
       if (!stored) return undefined;
       const draft: AgentEntryDraft = { ...mark, agentId: id, createdAt: stored.createdAt };
       const tail = this.#tails.get(id);
       const entry = tail
         ? tail.put(draft).entry
-        : { ...draft, seq: await this.#finalSeq(id, entryId, null) };
+        : { ...draft, seq: await this.#finalSeq(id, mark.id, null) };
       this.#events.publish(workspaceId, { type: 'agent.entry', entry });
       return entry;
     });
