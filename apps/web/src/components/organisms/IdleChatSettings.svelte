@@ -134,7 +134,7 @@
       }}></textarea>
     <p class="hint">
       Leave it empty for the built-in instruction shown. A slash command of your own works too; its
-      reply is the handoff.
+      reply is the handoff. "Hand off" in a chat's usage panel sends this instruction as well.
     </p>
   </div>
 </div>

@@ -24,11 +24,14 @@ export interface ActivityInput {
 /**
  * When the agent's last turn worth the user's attention ended. An automatic handoff turn is not
  * news: the chat shows its offer to pick up, but counts as unread only if the turn before it was.
+ * A handoff the user asked for is news like any reply.
  */
 export const newsEndedAt = (
   agent: Pick<Agent, 'lastActivityAt' | 'handoff' | 'turnStartedAt'>,
 ): string | null =>
-  isHandoffTurn(agent) ? (agent.handoff?.afterActivityAt ?? null) : agent.lastActivityAt;
+  agent.handoff !== null && !agent.handoff.manual && isHandoffTurn(agent)
+    ? agent.handoff.afterActivityAt
+    : agent.lastActivityAt;
 
 /** The agent finished a turn after the one this device last showed. */
 export const hasUnseenTurn = (lastActivityAt: string | null, seenAt: string | null): boolean =>

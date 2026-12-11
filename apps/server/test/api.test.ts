@@ -109,6 +109,13 @@ describe('api', () => {
       .send({ messageId: newMessageId(), text: 'hi' })
       .expect(503);
     expect(res.body).toMatchObject({ error: { code: 'host_unavailable' } });
+    // A handoff request needs no text; a message does.
+    const handoff = { messageId: newMessageId(), text: '', handoff: true };
+    await request(t.app).post(`/api/agents/${agentId}/messages`).send(handoff).expect(503);
+    await request(t.app)
+      .post(`/api/agents/${agentId}/messages`)
+      .send({ messageId: newMessageId(), text: '' })
+      .expect(400);
     const entries = await request(t.app).get(`/api/agents/${agentId}/entries?after=0`).expect(503);
     expect(entries.body).toMatchObject({ error: { code: 'host_unavailable' } });
     await request(t.app).get(`/api/agents/${newAgentId()}/entries`).expect(404);

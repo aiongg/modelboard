@@ -81,7 +81,7 @@ export const createApp = ({
   api.use('/workspaces/:workspaceId/github', githubRouter(useCases.github));
   api.use('/workspaces', workspacesRouter(useCases.workspaces, useCases.agents, hub));
   api.use('/chats', chatsRouter(chatActivity));
-  api.use('/agents', agentsRouter(useCases.agents, useCases.items, host));
+  api.use('/agents', agentsRouter(useCases.agents, useCases.items, host, useCases.settings));
   api.use(itemsRouter(useCases.items, host));
   api.use(settingsRouter(useCases.settings, host));
   api.use((req, _res, next) => {

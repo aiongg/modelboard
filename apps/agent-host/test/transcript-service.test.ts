@@ -279,6 +279,7 @@ describe('TranscriptService', () => {
       attachments: [],
       pickup: null,
       handoff: false,
+      manualHandoff: false,
     });
 
     const entries = await service.listEntries(agentId, 0);

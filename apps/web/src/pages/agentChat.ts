@@ -150,6 +150,9 @@ export const agentChatActions = (
     const itemId = board.pickUp(id);
     if (itemId) onOpenItem(itemId);
   },
+  onHandOff: () => {
+    agents.handOff(id);
+  },
   onDetach: (itemId) => {
     uploadActions.detach(itemId);
   },

@@ -416,6 +416,31 @@ describe('use cases', () => {
     expect(await deps.repos.agents.listByStatus(['error'])).toEqual([]);
   });
 
+  it('keeps a manual handoff apart from a later one an earlier release wrote', async () => {
+    const { deps, useCases } = await setup();
+    const { workspace } = await useCases.workspaces.openWorkspace({
+      id: newWorkspaceId(),
+      path: '~',
+    });
+    const { agent } = await useCases.agents.createAgent(workspace.id, {
+      agentId: newAgentId(),
+      itemId: newItemId(),
+      x: 0,
+      y: 0,
+    });
+    const at = (minute: number) =>
+      new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString() as Timestamp;
+    const handoff = { turnStartedAt: at(1), afterActivityAt: at(0), manual: true };
+    await deps.repos.agents.updateRuntime(agent.id, { ...agent, handoff }, at(1));
+    const handoffOf = async () => (await useCases.agents.getAgent(agent.id)).handoff;
+    expect(await handoffOf()).toEqual(handoff);
+    // An earlier release's worker writes only the columns it knows.
+    await sql`update agents set handoff_turn_started_at = ${at(5)} where id = ${agent.id}`.execute(
+      db,
+    );
+    expect(await handoffOf()).toMatchObject({ turnStartedAt: at(5), manual: false });
+  });
+
   it('reads an agent window through the transcript reader', async () => {
     const { deps, useCases } = await setup();
     const { workspace } = await useCases.workspaces.openWorkspace({
@@ -504,6 +529,7 @@ describe('use cases', () => {
         attachments: [],
         pickup,
         handoff,
+        manualHandoff: false,
       });
       await entries.upsert({ ...base, id: id(), kind: 'assistant_text', text: 'Let me look.' });
       await entries.upsert({

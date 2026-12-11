@@ -217,6 +217,8 @@ export interface AgentChatActions {
    * of this chat.
    */
   readonly onPickUp: () => void;
+  /** Asks the agent for a handoff turn now, whatever its context size. */
+  readonly onHandOff: () => void;
   readonly onDetach: (itemId: ItemId) => void;
   /** Uploads the files, each shown in a new file window, and attaches them to the draft. */
   readonly onAttachFiles: (files: readonly File[]) => void;

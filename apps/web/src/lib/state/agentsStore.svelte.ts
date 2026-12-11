@@ -44,6 +44,7 @@ export interface StoredMessage {
   readonly failed: boolean;
   /** Failed for a reason that may pass, so it is sent again when its machine returns. */
   readonly retryable: boolean;
+  readonly handoff?: boolean;
 }
 
 export interface AgentsStorage {
@@ -313,8 +314,28 @@ export class AgentsStore {
       attachments: this.draftAttachments.get(agentId) ?? [],
       state: 'sending',
     };
-    this.markSeen(agentId);
     this.#setAttachments(agentId, []);
+    this.#queue(agentId, message);
+  }
+
+  /**
+   * Asks the agent for a handoff turn now. The request shows at once and goes like a message:
+   * kept across reloads, retried with the same id, run after any running turn. Its reply offers
+   * to pick up in a new chat.
+   */
+  handOff(agentId: AgentId): void {
+    this.#queue(agentId, {
+      id: newMessageId(),
+      text: '',
+      createdAt: nowTimestamp(),
+      attachments: [],
+      state: 'sending',
+      handoff: true,
+    });
+  }
+
+  #queue(agentId: AgentId, message: OutgoingMessage): void {
+    this.markSeen(agentId);
     this.outbox.set(agentId, [...(this.outbox.get(agentId) ?? []), message]);
     this.#store(agentId, message);
     void this.#deliver(agentId, message);
@@ -422,6 +443,7 @@ export class AgentsStore {
         messageId: message.id,
         text: message.text,
         attachments: [...message.attachments],
+        ...(message.handoff === true && { handoff: true }),
       });
       this.#setOutgoing(agentId, message.id, 'sent');
       this.#storage.outbox.remove(message.id);
@@ -429,11 +451,15 @@ export class AgentsStore {
       this.#setOutgoing(agentId, message.id, 'failed');
       if (isRetryable(error)) this.#unsent.add(message.id);
       this.#store(agentId, { ...message, state: 'failed' });
-      this.errors.set(agentId, `Couldn't send the message: ${errorMessage(error)}`);
+      const what = message.handoff === true ? 'ask for a handoff' : 'send the message';
+      this.errors.set(agentId, `Couldn't ${what}: ${errorMessage(error)}`);
     }
   }
 
-  #store(agentId: AgentId, { id, text, attachments, createdAt, state }: OutgoingMessage): void {
+  #store(
+    agentId: AgentId,
+    { id, text, attachments, createdAt, state, handoff }: OutgoingMessage,
+  ): void {
     const failed = state === 'failed';
     const retryable = this.#unsent.has(id);
     this.#storage.outbox.save(id, {
@@ -444,6 +470,7 @@ export class AgentsStore {
       createdAt,
       failed,
       retryable,
+      ...(handoff === true && { handoff }),
     });
   }
 

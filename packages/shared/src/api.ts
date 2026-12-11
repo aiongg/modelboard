@@ -403,8 +403,14 @@ export const messageHasContent = (input: {
 
 const EMPTY_MESSAGE = { error: 'A message needs text or an attachment' };
 
-/** POST /api/agents/:id/messages → 202 */
-export const SendMessageInput = MessageFields.refine(messageHasContent, EMPTY_MESSAGE);
+/**
+ * POST /api/agents/:id/messages → 202. `handoff`: the user asks for a handoff turn now; the api
+ * sends the handoff instruction in place of the text and attachments, which may be empty.
+ */
+export const SendMessageInput = MessageFields.extend({ handoff: z.boolean().optional() }).refine(
+  (input) => input.handoff === true || messageHasContent(input),
+  EMPTY_MESSAGE,
+);
 export type SendMessageInput = z.infer<typeof SendMessageInput>;
 
 /**
