@@ -72,7 +72,9 @@ describe('install', () => {
       .parse((res, done) => {
         let body = '';
         res.on('data', (chunk: Buffer) => (body += chunk.toString()));
-        res.on('end', () => done(null, body));
+        res.on('end', () => {
+          done(null, body);
+        });
       })
       .expect(200);
     expect(byCode.body).toBe('the source');
