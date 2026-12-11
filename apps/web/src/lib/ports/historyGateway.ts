@@ -10,6 +10,8 @@ import type {
   HistorySearchResponse,
   HistorySimilarParams,
   HistorySimilarResponse,
+  HistoryUsageParams,
+  HistoryUsageResponse,
   MachineId,
 } from '@modelboard/shared';
 
@@ -47,4 +49,9 @@ export interface HistoryGateway {
   ): Promise<HistoryChunksResponse>;
   projects(machine: MachineId | null): Promise<HistoryProjectsResponse>;
   accounts(machine: MachineId | null): Promise<HistoryAccountsResponse>;
+  usage(
+    machine: MachineId | null,
+    params: HistoryUsageParams,
+    signal?: AbortSignal,
+  ): Promise<HistoryUsageResponse>;
 }

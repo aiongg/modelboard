@@ -40,6 +40,7 @@ export const routeTab = (route: Route): Tab => {
     case 'settings':
     case 'history':
     case 'historyReader':
+    case 'usage':
     case 'not_found':
       return 'board';
   }

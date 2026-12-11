@@ -7,6 +7,7 @@ import {
   HistoryProjectsResponse,
   HistorySearchResponse,
   HistorySimilarResponse,
+  HistoryUsageResponse,
 } from '@modelboard/shared';
 import type { HistoryGateway } from '../ports/historyGateway.ts';
 import type { HttpClient } from './httpClient.ts';
@@ -27,4 +28,6 @@ export const createHttpHistoryGateway = (http: HttpClient): HistoryGateway => ({
     http.on(machine).get(apiPaths.historyChunks(id, params), HistoryChunksResponse, signal),
   projects: (machine) => http.on(machine).get(apiPaths.historyProjects(), HistoryProjectsResponse),
   accounts: (machine) => http.on(machine).get(apiPaths.historyAccounts(), HistoryAccountsResponse),
+  usage: (machine, params, signal) =>
+    http.on(machine).get(apiPaths.historyUsage(params), HistoryUsageResponse, signal),
 });
