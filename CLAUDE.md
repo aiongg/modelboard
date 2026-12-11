@@ -24,7 +24,7 @@ Design for the current milestone: `.thoughts/design-agents.md`.
 
 ## Commands
 
-- `pnpm dev`: web on 127.0.0.1:8520 (proxies `/api`), api on 127.0.0.1:8521.
-  Runs as the `modelboard-dev` user service; URL https://modelboard.example.com.
+- `scripts/deploy-local.sh [ref] [--restart-host]`: builds a committed version into `~/.local/share/modelboard/releases/<sha>` and serves it as the owner's instance on 127.0.0.1:8520 (https://modelboard.example.com). Units: `modelboard.service` (API + built web) and `modelboard-agent-host.service` (restarted only when its build changed, since a restart interrupts agents). Data: `~/.local/share/modelboard/data/`. Deploy after each finished, checked batch of work.
+- Development never uses 8520/8521 or the real socket: run throwaway servers with `AUTH_MODE=disabled`, a scratch `DATABASE_PATH` and `AGENT_HOST_SOCKET`, `PORT=853x`, and Vite with `API_TARGET`.
 - `pnpm check`: typecheck, lint, prettier, tests. Run through `build-slot`.
-- `pnpm build && pnpm start`: production mode, the server serves the built web app (`STATIC_DIR`).
+- Parallel agents work in separate git worktrees: a shared checkout shares the git index, so their commits pick up each other's staged changes.
