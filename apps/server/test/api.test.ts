@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { get } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
@@ -9,8 +9,10 @@ import {
   newAgentId,
   newItemId,
   newMessageId,
+  newUploadId,
   newWorkspaceId,
   Timestamp,
+  UPLOAD_MAX_BYTES,
 } from '@modelboard/shared';
 import type {
   BoardItemResponse,
@@ -32,10 +34,10 @@ afterEach(async () => {
   await t.close();
 });
 
-const openWorkspace = async () => {
+const openWorkspace = async (path = '~/proj') => {
   const res = await request(t.app)
     .post('/api/workspaces')
-    .send({ id: newWorkspaceId(), path: '~/proj' })
+    .send({ id: newWorkspaceId(), path })
     .expect(201);
   const { workspace } = res.body as WorkspaceResponse;
   const board = await request(t.app).get(`/api/workspaces/${workspace.id}/board`).expect(200);
@@ -329,6 +331,45 @@ describe('api', () => {
     await request(t.app).get(`${files}/content`).query({ path: '../x' }).expect(400);
     await request(t.app).get(`${files}/list`).query({ path: 'up' }).expect(403);
     await request(t.app).get(`${files}/content`).query({ path: 'nope.ts' }).expect(404);
+  });
+
+  it('stores uploads once each, git-ignored, inside the workspace folder', async () => {
+    const { workspace } = await openWorkspace();
+    const proj = join(t.home, 'proj');
+    const id = newUploadId();
+    const put = (uploadId: string, name: string, body: Buffer, ws = workspace.id) =>
+      request(t.app)
+        .put(`/api/workspaces/${ws}/uploads/${uploadId}`)
+        .query({ name })
+        .set('Content-Type', 'application/octet-stream')
+        .send(body);
+
+    const first = await put(id, '../../evil/.Shot 1?.png', Buffer.from('one')).expect(200);
+    const { path } = first.body as { path: string };
+    expect(path).toBe(`.modelboard/uploads/${id}/Shot 1_.png`);
+    expect(readFileSync(join(proj, path), 'utf8')).toBe('one');
+    expect(readFileSync(join(proj, '.modelboard', '.gitignore'), 'utf8')).toBe('*\n');
+    // A retry answers the same path and never replaces the file.
+    const again = await put(id, '../../evil/.Shot 1?.png', Buffer.from('two')).expect(200);
+    expect(again.body).toEqual(first.body);
+    expect(readFileSync(join(proj, path), 'utf8')).toBe('one');
+    expect(readdirSync(join(proj, '.modelboard', 'uploads', id))).toEqual(['Shot 1_.png']);
+
+    await put(newUploadId(), 'big.bin', Buffer.alloc(UPLOAD_MAX_BYTES + 1)).expect(413);
+    await put('not-a-uuid', 'a.txt', Buffer.from('x')).expect(400);
+    await request(t.app)
+      .put(`/api/workspaces/${workspace.id}/uploads/${newUploadId()}`)
+      .query({ name: 'a.txt' })
+      .set('Content-Type', 'text/plain')
+      .send('x')
+      .expect(400);
+
+    // A workspace whose uploads folder leads outside it gets nothing written there.
+    const other = join(t.home, 'other');
+    mkdirSync(join(other, '.modelboard'), { recursive: true });
+    symlinkSync(t.home, join(other, '.modelboard', 'uploads'));
+    const { workspace: linked } = await openWorkspace('~/other');
+    await put(newUploadId(), 'x.txt', Buffer.from('x'), linked.id).expect(403);
   });
 
   it('guards the api with the password session', async () => {

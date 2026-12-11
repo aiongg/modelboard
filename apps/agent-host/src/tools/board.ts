@@ -68,7 +68,9 @@ const createSpec = {
   description:
     'Put a new item on your board, by default to the right of your window, where the user sees ' +
     'it. Use a note for output the user should keep in view, such as a long list, plan or ' +
-    `report, and keep it up to date with ${BOARD_TOOL_NAMES.update}. Data by kind: ${createDocs}. ` +
+    `report, and keep it up to date with ${BOARD_TOOL_NAMES.update}. Use a file window to show the ` +
+    'user a file you made, such as a screenshot or image you saved in the workspace folder. ' +
+    `Data by kind: ${createDocs}. ` +
     'Returns the itemId and version.',
   inputShape: {
     kind: z.enum(creatable as [ItemKind, ...ItemKind[]]),

@@ -11,6 +11,7 @@ import type { LayoutStore } from './layoutStore.svelte.ts';
 import type { SettingsStore } from './settingsStore.svelte.ts';
 import type { ViewportStore } from './viewportStore.svelte.ts';
 import type { WorkspacesStore } from './workspacesStore.svelte.ts';
+import type { UploadsStore } from './uploadsStore.svelte.ts';
 
 /**
  * Stores reach components only through context, set once by the composition root (App.svelte)
@@ -27,5 +28,6 @@ export const [getLayoutStore, setLayoutStore] = createContext<LayoutStore>();
 export const [getDevicePrefsStore, setDevicePrefsStore] = createContext<DevicePrefsStore>();
 export const [getGithubStore, setGithubStore] = createContext<GithubStore>();
 export const [getRouter, setRouter] = createContext<Router>();
+export const [getUploadsStore, setUploadsStore] = createContext<UploadsStore>();
 /** Workspace files are read on demand, with no store: file windows hold what they show. */
 export const [getFileGateway, setFileGateway] = createContext<FileGateway>();

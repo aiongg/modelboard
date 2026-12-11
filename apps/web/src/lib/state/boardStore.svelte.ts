@@ -145,6 +145,16 @@ export class BoardStore {
     return this.#createItem(centre, { kind: 'file', data: { ...FILE_DEFAULT_DATA } });
   }
 
+  /** Creates a file window showing `path` at `rect`, or the nearest free spot, and returns its id. */
+  createFileAt(rect: Rect, path: string): ItemId | null {
+    const centre = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    return this.#createItem(
+      centre,
+      { kind: 'file', data: { path } },
+      this.freeRectNear(centre, rect),
+    );
+  }
+
   /**
    * Shows `path` (at `line`) in the file window that has it, or in a new one: beside the window
    * `beside`, or in the free spot nearest `centre` when that window is not on the board. Returns the window's id.

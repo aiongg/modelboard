@@ -183,6 +183,8 @@
       onStop={actions.onStop}
       onDetach={actions.onDetach}
       onOpenItem={actions.onOpenItem}
+      onAttachFiles={actions.onAttachFiles}
+      onRetryUpload={actions.onRetryUpload}
       commands={chat.commands}
       onNeedCommands={actions.onNeedCommands}
     />

@@ -40,6 +40,7 @@
     getAgentsStore,
     getBoardStores,
     getCommandsStore,
+    getUploadsStore,
     getDevicePrefsStore,
     getFileGateway,
     getLayoutStore,
@@ -50,6 +51,7 @@
     getWorkspacesStore,
   } from '../lib/state/context.ts';
   import { agentChatActions, agentChatData } from './agentChat.ts';
+  import { agentUploadActions } from './fileUploads.ts';
   import { boardItemActions } from './boardActions.ts';
   import { chatFileLinks } from './fileLinks.ts';
   import { fileSource, workspaceFolderName } from './fileSource.ts';
@@ -65,6 +67,7 @@
   let { workspaceId, focusRoute }: Props = $props();
 
   const boards = getBoardStores();
+  const uploads = getUploadsStore();
   const agents = getAgentsStore();
   const settings = getSettingsStore();
   const commands = getCommandsStore();
@@ -201,7 +204,7 @@
     get compact() {
       return layout.compact;
     },
-    agentChat: (id) => agentChatData(agents, settings, board, commands, id, workspaceId),
+    agentChat: (id) => agentChatData(agents, settings, board, commands, id, workspaceId, uploads),
     agentActions: (id) =>
       agentChatActions(
         agents,
@@ -212,6 +215,7 @@
         (itemId) => {
           focusWindow(board.items.get(itemId));
         },
+        agentUploadActions(board, agents, uploads, workspaceId, id),
         chatFileLinks(board, workspaces, workspaceId, id, () => camera.worldCentre, showFileWindow),
       ),
     onOpenItem: openItem,

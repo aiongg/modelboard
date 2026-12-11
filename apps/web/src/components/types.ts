@@ -100,9 +100,19 @@ export interface WindowControls {
   readonly active: boolean;
 }
 
+/** A file on its way to the server, for its chip. */
+export interface ChipUpload {
+  /** Share sent, from 0 to 1. */
+  readonly progress: number;
+  /** Why it failed; null while it uploads. */
+  readonly error: string | null;
+}
+
 /** A board item as a chip shows it, with its kind's icon. */
 export interface ItemChipView extends ItemChip {
   readonly icon: IconComponent;
+  /** Present until the file the item shows has been uploaded. */
+  readonly upload?: ChipUpload | undefined;
 }
 
 /** Everything a chat shows about one agent; built by the page from the stores. */
@@ -153,6 +163,9 @@ export interface AgentChatActions {
    */
   readonly onPickUp: () => void;
   readonly onDetach: (itemId: ItemId) => void;
+  /** Uploads the files, each shown in a new file window, and attaches them to the draft. */
+  readonly onAttachFiles: (files: readonly File[]) => void;
+  readonly onRetryUpload: (itemId: ItemId) => void;
   /** Focuses the item's window on the board. */
   readonly onOpenItem: (itemId: ItemId) => void;
   /** The file a link in the transcript names, resolved against the workspace; null when the text is not a file here. */

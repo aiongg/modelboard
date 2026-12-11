@@ -376,6 +376,11 @@ export class AgentsStore {
     }
   }
 
+  /** Shows a problem in the agent's chat until dismissed. */
+  showError(agentId: AgentId, message: string): void {
+    this.errors.set(agentId, message);
+  }
+
   dismissError(agentId: AgentId): void {
     this.errors.delete(agentId);
   }
