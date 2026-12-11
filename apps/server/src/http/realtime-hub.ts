@@ -2,6 +2,7 @@ import type { EventPublisher } from '@modelboard/core';
 import type { WorkspaceEvent, WorkspaceId } from '@modelboard/shared';
 
 export type WorkspaceListener = (event: WorkspaceEvent) => void;
+export type AnyWorkspaceListener = (workspaceId: WorkspaceId, event: WorkspaceEvent) => void;
 
 interface Subscriber {
   listener: WorkspaceListener;
@@ -12,9 +13,20 @@ interface Subscriber {
 /** Fans events out to the browsers watching each workspace. */
 export class RealtimeHub implements EventPublisher {
   readonly #subscribers = new Map<WorkspaceId, Set<Subscriber>>();
+  readonly #watchers = new Set<{ listener: AnyWorkspaceListener; end: () => void }>();
 
   publish(workspaceId: WorkspaceId, event: WorkspaceEvent): void {
     for (const s of this.#subscribers.get(workspaceId) ?? []) s.listener(event);
+    for (const w of this.#watchers) w.listener(workspaceId, event);
+  }
+
+  /** Receives every workspace's events; `end` runs when the hub closes. */
+  watchAll(listener: AnyWorkspaceListener, end: () => void): () => void {
+    const watcher = { listener, end };
+    this.#watchers.add(watcher);
+    return () => {
+      this.#watchers.delete(watcher);
+    };
   }
 
   subscribe(workspaceId: WorkspaceId, listener: WorkspaceListener, end: () => void): () => void {
@@ -38,5 +50,6 @@ export class RealtimeHub implements EventPublisher {
   /** Ends every stream, so the server can close without waiting on them. */
   close(): void {
     for (const set of this.#subscribers.values()) for (const s of set) s.end();
+    for (const w of [...this.#watchers]) w.end();
   }
 }
