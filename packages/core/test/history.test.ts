@@ -14,8 +14,8 @@ import {
   UnavailableError,
 } from '../src/index.ts';
 import type { HistoryDeps, SemanticSearch, TranscriptIndex } from '../src/index.ts';
-import { HistorySearchQuery } from '@modelboard/shared';
-import type { HistorySearchParams } from '@modelboard/shared';
+import { HistorySearchQuery, HistoryUsageQuery } from '@modelboard/shared';
+import type { HistorySearchParams, HistoryUsageParams } from '@modelboard/shared';
 
 // A tiny index that history/index.py builds from invented transcripts.
 
@@ -281,6 +281,7 @@ describe('history search', () => {
       conversations: (options) => index.conversations(options),
       conversation: (id) => index.conversation(id),
       chunks: (...args) => index.chunks(...args),
+      usage: (filters) => index.usage(filters),
     };
     const failing: SemanticSearch = {
       search: () => Promise.reject(new SemanticUnavailableError('the search helper took too long')),
@@ -381,6 +382,35 @@ describe('history reader', () => {
       ['/work/alpha', 'alpha', 2],
     ]);
     expect(await history.accounts()).toEqual({ accounts: [{ name: 'alice' }, { name: 'bob' }] });
+  });
+});
+
+describe('history usage', () => {
+  const usage = (q: HistoryUsageParams = {}) =>
+    makeHistoryUseCases(deps()).usage(HistoryUsageQuery.parse(q));
+
+  it('sums the calls by day, account, project and conversation, with filters', async () => {
+    const all = await usage();
+    // Six calls of 10 input, 5 output and 100 cache-read tokens, by a model with no price.
+    expect(all.totals).toMatchObject({ calls: 6, tokens: 690, cost: 0, unpricedTokens: 690 });
+    expect(all.days.map((d) => [d.day, d.usage.tokens])).toEqual([['2026-11-01', 690]]);
+    expect(all.models).toEqual([{ model: 'model-one', usage: all.totals }]);
+    expect(all.accounts).toEqual([{ name: 'alice', usage: all.totals }]);
+    expect(all.projects.map((p) => [p.project?.key, p.usage.tokens])).toEqual([
+      ['/work/alpha', 690],
+    ]);
+    expect(all.conversations).toMatchObject([
+      { id: SID_A, title: 'Walrus credential rotation', turns: 6, project: { name: 'alpha' } },
+    ]);
+    expect(all.pricesAsOf).toMatch(/^\d{4}-\d\d-\d\d$/);
+
+    const tokens = async (q: HistoryUsageParams) => (await usage(q)).totals.tokens;
+    expect(await tokens({ project: '/work/alpha', account: 'alice' })).toBe(690);
+    expect(await tokens({ since: '2026-11-01', until: '2026-11-01' })).toBe(690);
+    expect(await tokens({ project: '/work/beta' })).toBe(0);
+    expect(await tokens({ account: 'bob' })).toBe(0);
+    expect(await tokens({ since: '2026-11-02' })).toBe(0);
+    expect(() => HistoryUsageQuery.parse({ since: '2026-11-02', until: '2026-11-01' })).toThrow();
   });
 });
 

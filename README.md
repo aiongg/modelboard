@@ -97,6 +97,8 @@ modelboard-history update | stats | embed | bench N | slim
 
 To keep the index current on Linux, copy `deploy/modelboard-history-{update,embed,slim}.{service,timer}` to `~/.config/systemd/user/` and enable the timers. The units run `~/.local/share/modelboard/current/bin/modelboard-history`, so they follow each deploy. `pnpm test:history` runs the indexer's test.
 
+The web app's History screen searches and reads this index, and its Usage screen shows token use and what the same tokens would cost at API list prices, by day, model, account, project and conversation.
+
 ## Layout
 
 - `packages/shared`: schemas and the API, event and internal contracts
