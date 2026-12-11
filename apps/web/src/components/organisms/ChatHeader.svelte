@@ -1,8 +1,9 @@
 <script lang="ts">
-  import type { Account, AccountQuota, Agent, AgentConfigFields } from '@modelboard/shared';
+  import type { Account, Agent, AgentConfigFields } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import type { AgentActivity } from '../../lib/core/agentStatus.ts';
+  import type { PlanUsage } from '../types.ts';
   import AccountPicker from '../molecules/AccountPicker.svelte';
   import AgentStatusBadge from '../molecules/AgentStatusBadge.svelte';
   import EditableTitle from '../molecules/EditableTitle.svelte';
@@ -10,8 +11,8 @@
   interface Props {
     agent: Agent;
     accounts: readonly Account[];
-    /** Plan usage of the accounts, shown in the account list. */
-    quota?: readonly AccountQuota[];
+    /** Plan usage of an account, shown in the account list. */
+    planUsage?: ((account: string | null) => PlanUsage | null) | undefined;
     onNeedQuota?: (() => void) | undefined;
     /** The chat has turns, so an account change rereads all of it. */
     warnReread: boolean;
@@ -31,7 +32,7 @@
   let {
     agent,
     accounts,
-    quota = [],
+    planUsage,
     onNeedQuota,
     warnReread,
     activity,
@@ -74,7 +75,7 @@
       <AccountPicker
         account={agent.account}
         {accounts}
-        {quota}
+        {planUsage}
         onOpen={onNeedQuota}
         {warnReread}
         compact={width < NARROW}

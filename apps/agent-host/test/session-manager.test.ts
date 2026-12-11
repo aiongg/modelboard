@@ -91,7 +91,8 @@ const setup = async (maxRunning = 6) => {
   const events: HostEvent[] = [];
   bus.subscribe((e) => events.push(e));
   const accounts = {
-    list: () => Promise.resolve([{ name: 'b', label: 'b', identity: null, active: false }]),
+    list: () =>
+      Promise.resolve([{ name: 'b', label: 'b', identity: null, signedIn: null, active: false }]),
     configDir: () => Promise.resolve(join(home, 'acct-b')),
   };
   const useCases = makeUseCases({

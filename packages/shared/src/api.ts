@@ -250,7 +250,7 @@ export const ListAccountsResponse = z.object({ accounts: z.array(Account) });
 export type ListAccountsResponse = z.infer<typeof ListAccountsResponse>;
 
 /**
- * GET /api/quota: plan usage of each account that has a reading. `refreshing`: the server has
+ * GET /api/quota: plan usage of each account on this machine. `refreshing`: the server has
  * started reading newer usage; asking again in a few seconds returns it.
  */
 export const QuotaResponse = z.object({ quota: z.array(AccountQuota), refreshing: z.boolean() });

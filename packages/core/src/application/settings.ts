@@ -27,18 +27,17 @@ export const makeSettingsUseCases = ({ repos, tx, accounts, quota }: CoreDeps) =
 
   listAccounts: (): Promise<Account[]> => accounts.list(),
 
-  /** Plan usage per account; an account whose folder can't be found has none. */
+  /** Plan usage per account; an account whose folder can't be found has no reading. */
   listQuota: async (): Promise<QuotaResponse> => {
     const list = await accounts.list();
     const dirs = await Promise.all(
-      list.map((a) =>
-        accounts.configDir(a.name).then(
-          (configDir): AccountDir => ({ name: a.name, configDir }),
-          () => null,
-        ),
-      ),
+      list.map(async (a): Promise<AccountDir> => ({
+        name: a.name,
+        identity: a.identity,
+        configDir: await accounts.configDir(a.name).catch(() => null),
+      })),
     );
-    return quota.read(dirs.filter((d) => d !== null));
+    return quota.read(dirs);
   },
 });
 

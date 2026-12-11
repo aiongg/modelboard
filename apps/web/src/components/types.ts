@@ -1,7 +1,7 @@
 import type { LucideProps } from '@lucide/svelte';
 import type {
   Account,
-  AccountQuota,
+  QuotaReading,
   AllFilesResponse,
   SearchFilesResponse,
   Agent,
@@ -207,14 +207,21 @@ export interface AgentChatData {
   readonly activity: AgentActivity;
   readonly models: readonly ModelOption[];
   readonly accounts: readonly Account[];
-  /** Plan usage of those accounts that have a reading. */
-  readonly quota: readonly AccountQuota[];
+  /** Plan usage of an account here (`null`: the active one); null without a reading. */
+  readonly planUsage: (account: string | null) => PlanUsage | null;
   /** Title of another agent, for "from <title>" on the messages it sent. */
   readonly agentTitle: (id: AgentId) => string | null;
   /** When an idle chat counts as cold and offers to pick up in a new chat. */
   readonly coldLimits: ColdLimits;
   /** Slash commands and skills the composer completes; empty until fetched. */
   readonly commands: readonly SlashCommand[];
+}
+
+/** An account's latest plan usage reading, from any machine where the account is. */
+export interface PlanUsage {
+  reading: QuotaReading;
+  /** The machine that took it, when not the agent's own. */
+  from: string | null;
 }
 
 /** What a chat can ask for; the page turns each into a store action. */

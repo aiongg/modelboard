@@ -324,15 +324,17 @@ export interface AccountDirectory {
   configDir(name: string): Promise<string>;
 }
 
-/** An account and its CLAUDE_CONFIG_DIR, which is how quota readings name it. */
+/** An account, its login email and its CLAUDE_CONFIG_DIR (null: not found), which readings name. */
 export interface AccountDir {
   name: string;
-  configDir: string;
+  identity: string | null;
+  configDir: string | null;
 }
 
 /**
- * Plan usage readings that an outside tool writes per Claude account. Reading may start a refresh
- * in the background when the readings are old; `refreshing` says one is under way.
+ * Plan usage readings that an outside tool writes per Claude account, one entry per account given.
+ * Reading may start a refresh in the background when the readings are old; `refreshing` says one
+ * is under way.
  */
 export interface QuotaSource {
   read(accounts: readonly AccountDir[]): Promise<{ quota: AccountQuota[]; refreshing: boolean }>;

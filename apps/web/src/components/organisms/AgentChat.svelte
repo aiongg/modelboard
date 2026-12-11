@@ -7,7 +7,7 @@
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { whenVisible } from '../../lib/actions/visible.ts';
-  import { quotaOf, quotaWarning } from '../../lib/core/quota.ts';
+  import { quotaWarning } from '../../lib/core/quota.ts';
   import { groupTranscript, hasTurns } from '../../lib/core/transcript.ts';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
@@ -89,7 +89,7 @@
     };
   });
 
-  const quota = $derived(quotaOf(agent.account, chat.accounts, chat.quota));
+  const quota = $derived(chat.planUsage(agent.account));
   const accountLabel = $derived.by(() => {
     const name = agent.account ?? chat.accounts.find((a) => a.active)?.name;
     return chat.accounts.find((a) => a.name === name)?.label ?? name ?? '';
@@ -97,7 +97,7 @@
   /** Before the first message: whether the account is near a limit. Never blocks a send. */
   const quotaNote = $derived(
     quota !== null && !hasTurns(chat.entries) && chat.outbox.length === 0
-      ? quotaWarning(quota, now)
+      ? quotaWarning(quota.reading, now)
       : null,
   );
 
@@ -176,7 +176,7 @@
   <ChatHeader
     {agent}
     accounts={chat.accounts}
-    quota={chat.quota}
+    planUsage={chat.planUsage}
     onNeedQuota={actions.onNeedQuota}
     warnReread={hasTurns(chat.entries)}
     activity={chat.activity}
@@ -290,7 +290,7 @@
           <AccountPicker
             account={agent.account}
             accounts={chat.accounts}
-            quota={chat.quota}
+            planUsage={chat.planUsage}
             onOpen={actions.onNeedQuota}
             warnReread={hasTurns(chat.entries)}
             compact

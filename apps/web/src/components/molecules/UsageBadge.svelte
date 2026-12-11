@@ -2,7 +2,7 @@
   import Clock from '@lucide/svelte/icons/clock-alert';
   import Gauge from '@lucide/svelte/icons/gauge';
   import NotebookPen from '@lucide/svelte/icons/notebook-pen';
-  import type { AccountQuota, AgentContext, AgentUsage } from '@modelboard/shared';
+  import type { AgentContext, AgentUsage } from '@modelboard/shared';
   import { quotaView } from '../../lib/core/quota.ts';
   import {
     CACHE_TTL_MS,
@@ -16,6 +16,7 @@
   import ChipButton from '../atoms/ChipButton.svelte';
   import Icon from '../atoms/Icon.svelte';
   import Popover from '../atoms/Popover.svelte';
+  import type { PlanUsage } from '../types.ts';
   import QuotaDetails from './QuotaDetails.svelte';
 
   interface Props {
@@ -23,7 +24,7 @@
     usage: AgentUsage;
     context: AgentContext | null;
     /** Plan usage of the agent's account, when there is a reading. */
-    quota?: AccountQuota | null;
+    quota?: PlanUsage | null;
     accountLabel?: string;
     /** False on previews: the badge is shown but does not open the breakdown. */
     interactive?: boolean;
@@ -60,7 +61,7 @@
   });
 
   const expired = $derived(isCacheExpired(lastActivityAt, now));
-  const quotaWarn = $derived(quota !== null && quotaView(quota, now).warn);
+  const quotaWarn = $derived(quota !== null && quotaView(quota.reading, now).warn);
   const text = $derived(
     lastActivityAt === null
       ? '—'
@@ -158,7 +159,7 @@
         </dl>
         {#if quota}
           <p class="heading">Plan usage{accountLabel ? ` · ${accountLabel}` : ''}</p>
-          <QuotaDetails {quota} {now} />
+          <QuotaDetails usage={quota} {now} />
         {/if}
         {#if onHandOff}
           <div class="handoff">
