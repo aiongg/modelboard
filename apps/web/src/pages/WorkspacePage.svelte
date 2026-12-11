@@ -225,6 +225,9 @@
     onNoteText: (id, text) => {
       board.editNoteText(id, text);
     },
+    onNoteColor: (id, color) => {
+      board.setNoteColor(id, color);
+    },
     onNoteCommit: (id) => {
       board.commitText(id);
     },
