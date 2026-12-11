@@ -190,7 +190,9 @@ export class AgentsStore {
   }
 
   /** What the agent needs from the user, as this device sees it. */
-  activity(agent: Agent): AgentActivity {
+  activity(
+    agent: Pick<Agent, 'id' | 'status' | 'lastActivityAt' | 'handoff' | 'turnStartedAt'>,
+  ): AgentActivity {
     return agentActivity({
       status: agent.status,
       lastActivityAt: newsEndedAt(agent),

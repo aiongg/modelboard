@@ -1,5 +1,4 @@
 import { SSE_HEARTBEAT_MS } from '@modelboard/shared';
-import type { WorkspaceEvent } from '@modelboard/shared';
 import type { Request, Response } from 'express';
 
 /** Client reconnect delay the browser's EventSource uses after a drop. */
@@ -12,7 +11,7 @@ const RETRY_MS = 3_000;
 export const openEventStream = (
   req: Request,
   res: Response,
-  subscribe: (send: (event: WorkspaceEvent) => void, end: () => void) => () => void,
+  subscribe: (send: (event: unknown) => void, end: () => void) => () => void,
   heartbeatMs: number = SSE_HEARTBEAT_MS,
 ): void => {
   res.status(200);
