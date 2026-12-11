@@ -9,7 +9,7 @@
   interface Props {
     /** A turn is running: offers Stop; new messages run after it. */
     running: boolean;
-    /** Compact layout: Enter adds a line and the button sends, as on phones. */
+    /** Compact layout: Enter adds a line and a button sends, as on phones. */
     compact: boolean;
     /** The unsent text; the owner keeps it, so it survives reloads. */
     draft: string;
@@ -25,6 +25,7 @@
 
   let field = $state<HTMLTextAreaElement>();
 
+  const buttons = $derived(Number(running) + Number(!enterSends));
   const canSend = $derived(draft.trim() !== '');
 
   /** Grows with the text; CSS caps it at about eight lines, then it scrolls. */
@@ -57,7 +58,7 @@
 
 <form
   class="composer"
-  class:running
+  style:--buttons={buttons}
   data-pan-ignore
   onsubmit={(event) => {
     event.preventDefault();
@@ -81,18 +82,20 @@
     {#if running}
       <IconButton icon={CircleStop} label="Stop" size="sm" onclick={onStop} />
     {/if}
-    <IconButton
-      icon={ArrowUp}
-      label={running ? 'Queue message' : 'Send'}
-      size="sm"
-      variant="primary"
-      type="submit"
-      disabled={!canSend}
-      onpointerdown={(event: PointerEvent) => {
-        // Keep the keyboard open on phones: the tap must not blur the text field.
-        event.preventDefault();
-      }}
-    />
+    {#if !enterSends}
+      <IconButton
+        icon={ArrowUp}
+        label={running ? 'Queue message' : 'Send'}
+        size="sm"
+        variant="primary"
+        type="submit"
+        disabled={!canSend}
+        onpointerdown={(event: PointerEvent) => {
+          // Keep the keyboard open on phones: the tap must not blur the text field.
+          event.preventDefault();
+        }}
+      />
+    {/if}
   </div>
 </form>
 
@@ -100,7 +103,6 @@
   .composer {
     /* The buttons lie over the field, so its scrollbar runs along the box's edge, outside them. */
     --scrollbar-gutter: var(--space-2);
-    --actions-width: var(--control-size-sm);
     position: relative;
     display: flex;
     margin: 0;
@@ -109,10 +111,6 @@
     border-radius: var(--radius-lg);
     background: var(--color-surface);
     transition: border-color var(--duration-fast) var(--ease-out);
-  }
-
-  .composer.running {
-    --actions-width: calc(2 * var(--control-size-sm) + var(--space-1));
   }
 
   .composer:focus-within {
@@ -126,7 +124,9 @@
     max-height: calc(8lh + 2 * var(--space-2));
     min-height: calc(var(--control-size-sm) + var(--space-1));
     padding: var(--space-2);
-    padding-right: calc(var(--actions-width) + var(--scrollbar-gutter) + var(--space-1));
+    padding-right: calc(
+      var(--buttons) * (var(--control-size-sm) + var(--space-1)) + var(--scrollbar-gutter)
+    );
     border: 0;
     background: transparent;
     line-height: 1.45;
