@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>modelboard.agent-host</string>
+  <!-- A login shell gives the process the owner's environment; it also expands $HOME. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/zsh</string>
+    <string>-lc</string>
+    <string>root="$HOME/.local/share/modelboard"
+exec &gt;&gt;"$root/logs/agent-host.log" 2&gt;&amp;1
+cd "$root/current" || exit 1
+NODE_ENV=production DATABASE_PATH="$root/data/modelboard.sqlite" WORKER_RELEASE_DIR="$root/current" exec node apps/agent-host/dist/main.js</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <!-- Stopping or restarting the host must leave its agent workers running. -->
+  <key>AbandonProcessGroup</key>
+  <true/>
+  <key>ExitTimeOut</key>
+  <integer>30</integer>
+</dict>
+</plist>

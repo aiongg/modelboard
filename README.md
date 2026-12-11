@@ -6,10 +6,10 @@ It is a single-user app that runs agents on your own machine, with your own Clau
 
 ## Requirements
 
-- Linux with systemd user services
+- Linux with systemd user services, or macOS (headless, see below)
 - Node 24+ and pnpm
 - The `claude` CLI, signed in
-- `trash` (trash-cli), used by the deploy script
+- `trash` (trash-cli; built into macOS 14 and later), used by the deploy script
 
 ## Develop
 
@@ -29,6 +29,10 @@ If you also run a deployed instance on the same machine, give development its ow
 3. Run `scripts/deploy-local.sh`. It builds the committed version into `~/.local/share/modelboard/releases/` and restarts both services.
 4. Open http://127.0.0.1:8520, or put an HTTPS reverse proxy in front.
 
+### macOS
+
+Run `scripts/deploy-local.sh` from a terminal in the logged-in session. It builds the release and installs the launchd agents `modelboard.api` and `modelboard.agent-host`; logs are in `~/.local/share/modelboard/logs/`, each agent's in `data/worker-logs/`. The services start through `zsh -lc`, so `node`, `claude` and `gh` must be on the `PATH` that `.zprofile` or `.zshenv` sets. Agents have no memory limit and turns do not wait for free memory.
+
 ## Settings
 
 | Variable             | Default | Meaning                                             |
@@ -36,6 +40,8 @@ If you also run a deployed instance on the same machine, give development its ow
 | `MAX_RUNNING_AGENTS` | 20      | Turns running at once                               |
 | `MIN_FREE_MEMORY`    | `4G`    | Turns stay queued while available memory is lower   |
 | `WORKER_MEMORY_MAX`  | `4G`    | Memory limit of each agent's unit                   |
+| `WORKER_MODE`        |         | `systemd`, or `detached` (the default on macOS)     |
+| `WORKER_SHELL`       | zsh     | Login shell that starts each agent                  |
 | `AGENT_IDLE_TIMEOUT` | 15 min  | How long an idle agent process stays up             |
 | `CLAUDE_BIN`         |         | Path to `claude`, if it is not on `PATH`            |
 | `GH_BIN`             |         | Path to `gh` for GitHub windows, if not on `PATH`   |
@@ -43,7 +49,7 @@ If you also run a deployed instance on the same machine, give development its ow
 | `DEV_ALLOWED_HOSTS`  |         | Extra hosts the dev server accepts                  |
 | `BUILD_WRAPPER`      |         | Command the deploy script runs the build under      |
 
-The first seven belong to the agent host's environment; the server reads `GH_BIN` too. Server settings are in `apps/server/.env.example`.
+The first nine belong to the agent host's environment; the server reads `GH_BIN` too. Server settings are in `apps/server/.env.example`.
 
 ## Layout
 

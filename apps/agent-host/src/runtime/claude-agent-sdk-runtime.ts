@@ -77,6 +77,7 @@ type TitlingQuery = Query & {
 /** What the services and the host set to configure Modelboard itself. */
 const SERVICE_ENV = [
   'AGENT_HOST_SOCKET',
+  'AGENT_HOST_SOCKET',
   'AGENT_IDLE_TIMEOUT',
   'AGENT_SOCKETS_DIR',
   'CLAUDE_ACCOUNT_CMD',
@@ -85,10 +86,15 @@ const SERVICE_ENV = [
   'GH_BIN',
   'HOST',
   'LOG_LEVEL',
+  'MAX_RUNNING_AGENTS',
+  'MIN_FREE_MEMORY',
   'NODE_ENV',
   'PORT',
   'STATIC_DIR',
+  'WORKER_MEMORY_MAX',
+  'WORKER_MODE',
   'WORKER_RELEASE_DIR',
+  'WORKER_SHELL',
 ];
 
 /** The host's environment for a session; `configDir` selects the Claude account. */
