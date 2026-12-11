@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { get } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { Repositories } from '@modelboard/core';
 import {
   CommandChatSearch,
@@ -30,8 +30,11 @@ import { MachineRegistry } from '../src/machines/registry.ts';
 import type { AgentHostClient } from '../src/agent-host/client.ts';
 import { UnavailableAgentHostClient } from '../src/agent-host/unavailable-client.ts';
 import { createApp } from '../src/http/app.ts';
+import type { InstallFiles } from '../src/http/pairing.ts';
 import { ChatActivityFeed } from '../src/http/chat-activity-feed.ts';
 import { RealtimeHub } from '../src/http/realtime-hub.ts';
+
+const repoRoot = resolve(import.meta.dirname, '../../..');
 
 export interface TestApp {
   app: Express;
@@ -58,6 +61,7 @@ export const buildTestApp = async (
   staticDir?: string,
   host: AgentHostClient = new UnavailableAgentHostClient(FALLBACK_MODELS),
   link: { heartbeatMs?: number; retryMs?: { min: number; max: number }; pollMs?: number } = {},
+  install: InstallFiles = { script: join(repoRoot, 'scripts/install.sh'), sourceArchive: null },
 ): Promise<TestApp> => {
   const home = mkdtempSync(join(tmpdir(), 'modelboard-api-'));
   const authFile = join(home, '.config', 'modelboard', 'auth.json');
@@ -108,6 +112,7 @@ export const buildTestApp = async (
     },
     machines,
     pairingCodes: new PairingCodes(),
+    install,
     hubLink,
     logger,
     staticDir,
