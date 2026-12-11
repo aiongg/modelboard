@@ -12,6 +12,7 @@ import {
   LINK_PATH,
   LinkClose,
   MAX_MESSAGE_BYTES,
+  readBearer,
   RELEASE_HEADER,
   STREAM_WINDOW_BYTES,
 } from './link-protocol.ts';
@@ -33,9 +34,6 @@ export interface MachineLinksOptions {
 const refuse = (socket: Duplex, status: number, reason: string): void => {
   socket.end(`HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
 };
-
-const readBearer = (header: string | undefined): string | null =>
-  /^Bearer\s+(\S+)\s*$/i.exec(header ?? '')?.[1] ?? null;
 
 /**
  * The hub's side of its machines' links. Machines dial in to `/api/link` with their credential;
