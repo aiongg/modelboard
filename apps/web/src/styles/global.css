@@ -33,6 +33,31 @@ body {
   height: 100%;
 }
 
+/* Thin thumb on a clear track, so a scrolling field or panel keeps its own shape. */
+@supports selector(::-webkit-scrollbar) {
+  /* Chromium and Safari drop the arrow buttons only when styled this way. */
+  @media (pointer: fine) {
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      border: 2px solid transparent;
+      border-radius: var(--radius-pill);
+      background: var(--color-border-strong) padding-box;
+    }
+  }
+}
+
+/* Firefox. Chromium would ignore the rules above if it saw these. */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-border-strong) transparent;
+  }
+}
+
 button,
 input,
 select,
