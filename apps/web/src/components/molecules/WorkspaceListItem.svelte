@@ -47,7 +47,7 @@
     align-items: center;
     gap: var(--space-3);
     width: 100%;
-    min-height: max(44px, var(--touch-min, 0px));
+    min-height: max(36px, var(--touch-min, 0px));
     padding: var(--space-1) var(--space-3);
     border: 0;
     border-radius: var(--radius-md);

@@ -34,7 +34,8 @@ import { z } from 'zod';
 import { clampSize } from '../domain/board-item.ts';
 import { InvalidInputError } from '../domain/errors.ts';
 import type { FileSystem, GithubSource, Repositories } from '../domain/ports.ts';
-import { readFileForAgent, readSelectionForAgent } from './files.ts';
+import { readFileForAgent, readImageForAgent, readSelectionForAgent } from './files.ts';
+import type { AgentImage } from './files.ts';
 
 /** What the board looks like, loaded once per listing so summaries need no query each. */
 export interface BoardView {
@@ -129,6 +130,8 @@ export interface KindHandler<
   read(item: Item, detail: string | undefined, ctx: KindReadContext): Promise<object>;
   /** What an agent receives when the item is attached to a message. */
   attachmentText(item: Item, ctx: KindReadContext): Promise<string>;
+  /** An image the model sees next to the attachment's text, or a note on why it doesn't. */
+  attachmentImage?(item: Item, ctx: KindReadContext): Promise<AgentImage | { note: string } | null>;
   /** Null when this kind is not created through the board operations. */
   create: KindCreate<Item, CreateInput> | null;
   /** Fields an update may set, merged into the data; null when the data never changes. */
@@ -326,7 +329,9 @@ const fileText = (item: FileItem, ctx: KindReadContext): Promise<string> =>
 
 const file: KindHandler<FileItem, typeof FileCreateInput> = {
   kind: 'file',
-  description: 'a file window showing the user a file, screenshot or folder of the workspace',
+  description:
+    'a file window showing the user a file or folder of the workspace, such as an image, a ' +
+    'screenshot or a PDF you saved there',
   summary: (item) => {
     const line = item.data.line == null ? '' : `:${String(item.data.line)}`;
     return clip(`${fileLabel(item)}${line}`, SUMMARY_MAX);
@@ -348,6 +353,7 @@ const file: KindHandler<FileItem, typeof FileCreateInput> = {
       : { ...data, content };
   },
   attachmentText: (item, ctx) => fileText(item, ctx),
+  attachmentImage: (item, ctx) => readImageForAgent(ctx.fs, ctx.workspacePath, item.data.path),
   create: {
     input: FileCreateInput,
     defaultSize: ITEM_KIND_SPECS.file.defaultSize,

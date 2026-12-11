@@ -17,6 +17,7 @@ import { agentsRouter } from './routes/agents.ts';
 import { chatsRouter } from './routes/chats.ts';
 import { commandsRouter } from './routes/commands.ts';
 import { filesRouter } from './routes/files.ts';
+import { uploadsRouter } from './routes/uploads.ts';
 import { fsRouter } from './routes/fs.ts';
 import { itemsRouter } from './routes/items.ts';
 import { githubRouter } from './routes/github.ts';
@@ -64,6 +65,7 @@ export const createApp = ({
   api.use('/fs', fsRouter(useCases.fs));
   api.use('/workspaces/:workspaceId/commands', commandsRouter(useCases.workspaces, host));
   api.use('/workspaces/:workspaceId/files', filesRouter(useCases.files));
+  api.use('/workspaces/:workspaceId/uploads', uploadsRouter(useCases.files));
   api.use('/workspaces/:workspaceId/github', githubRouter(useCases.github));
   api.use('/workspaces', workspacesRouter(useCases.workspaces, useCases.agents, hub));
   api.use('/chats', chatsRouter(chatActivity));
