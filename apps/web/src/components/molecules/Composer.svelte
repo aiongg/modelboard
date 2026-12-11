@@ -155,6 +155,21 @@
     fit();
   });
 
+  // Lines rewrap when the field's width changes: a resized window or a new UI scale.
+  $effect(() => {
+    if (!field) return;
+    let width = field.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (!field || field.clientWidth === width) return;
+      width = field.clientWidth;
+      fit();
+    });
+    observer.observe(field);
+    return () => {
+      observer.disconnect();
+    };
+  });
+
   function send() {
     const text = draft.trim();
     if (!canSend) return;

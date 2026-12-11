@@ -19,8 +19,9 @@
 {/if}
 
 <style>
+  /* Board size, whatever scale the window lays out its UI at. */
   .outline {
-    --ring: max(3px, calc(3px / var(--zoom, 1)));
+    --ring: calc(max(3px, calc(3px / var(--zoom, 1))) / var(--ui-scale, 1));
     position: absolute;
     inset: calc(-1 * var(--ring));
     border: var(--ring) solid var(--ring-color);

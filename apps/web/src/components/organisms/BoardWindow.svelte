@@ -1,7 +1,7 @@
 <script lang="ts">
   import MoveDiagonal from '@lucide/svelte/icons/move-diagonal-2';
   import { GRID_SIZE, type Point, type Rect, type Size, type SnapGuide } from '@modelboard/shared';
-  import type { Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { doubleClick } from '../../lib/actions/doubleClick.ts';
   import { drag } from '../../lib/actions/drag.ts';
@@ -28,6 +28,16 @@
     minSize: Size;
     /** Current board zoom, to turn pointer movement into world movement. */
     zoom: number;
+    /**
+     * How much larger the content lays out its UI (CSS `zoom`), so its text stays readable at
+     * any board zoom. The window's geometry, frame controls and resize handles keep board size.
+     */
+    uiScale: number;
+    /**
+     * On or near the screen. Only then does the content take a new `uiScale`, so a new scale
+     * reflows only the windows that show it; the others take it as they come near.
+     */
+    nearView: boolean;
     /** Accessible name of the window. */
     label: string;
     /** Live geometry while moving or resizing; snapped to the grid and neighbours on release. */
@@ -80,6 +90,8 @@
     z,
     minSize,
     zoom,
+    uiScale,
+    nearView,
     label,
     active,
     touch,
@@ -101,6 +113,13 @@
   }: Props = $props();
 
   let interaction = $state<'idle' | 'moving' | 'resizing'>('idle');
+
+  let lastScale = untrack(() => uiScale);
+  /** The UI scale the content is laid out at. */
+  const contentScale = $derived.by(() => {
+    if (nearView) lastScale = uiScale;
+    return lastScale;
+  });
   /** How long a press rests on a window to select it. */
   const HOLD_MS = 450;
 
@@ -320,7 +339,7 @@
   {@attach frame}
   {@attach touch ? wholeWindow : undefined}
 >
-  <div class="content" inert={covered}>
+  <div class="content" class:covered inert={covered} style:--ui-scale={contentScale}>
     {@render children({ dragHandle, nudge, dragging: interaction === 'moving', active })}
   </div>
   {#if card && covered}
@@ -463,7 +482,14 @@
   }
 
   .content {
-    display: contents;
+    position: absolute;
+    inset: 0;
+    zoom: var(--ui-scale, 1);
+  }
+
+  /* Under the preview, also the parts of the content that lie above the rest of it. */
+  .content.covered {
+    z-index: 0;
   }
 
   .preview,

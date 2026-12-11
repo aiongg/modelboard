@@ -85,20 +85,48 @@
     scroller.scrollTop = scroller.scrollHeight;
   }
 
+  /** Scrolled up: the first entry in view and how far below the top of the view it starts. */
+  let reading: { readonly entry: HTMLElement; readonly offset: number } | null = null;
+
+  function findReading() {
+    reading = null;
+    if (!scroller || !content || stuck) return;
+    const top = scroller.scrollTop;
+    const entries = [...content.children].filter((child) => child instanceof HTMLElement);
+    // Entries are stacked in order: the first one whose bottom is below the top of the view.
+    let low = 0;
+    let high = entries.length - 1;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      const entry = entries[mid];
+      if (entry && entry.offsetTop + entry.offsetHeight <= top) low = mid + 1;
+      else high = mid;
+    }
+    const entry = entries[low];
+    if (entry) reading = { entry, offset: entry.offsetTop - top };
+  }
+
   function onScroll() {
     if (!scroller) return;
     const gap = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
     stuck = gap <= STICK_SLOP;
     if (stuck) unseen = false;
+    findReading();
   }
 
   // Content grows as text streams, folds open and markdown lays out: keep the bottom in view.
+  // When the text rewraps (a resized window, a new UI scale), a pinned chat stays at the bottom
+  // and a scrolled one keeps the entry being read where it was.
   $effect(() => {
-    if (variant !== 'chat' || !content) return;
+    if (variant !== 'chat' || !content || !scroller) return;
     const observer = new ResizeObserver(() => {
       if (stuck) toBottom();
+      else if (scroller && reading?.entry.isConnected) {
+        scroller.scrollTop = reading.entry.offsetTop - reading.offset;
+      }
     });
     observer.observe(content);
+    observer.observe(scroller);
     return () => {
       observer.disconnect();
     };
@@ -245,7 +273,9 @@
     min-height: 0;
   }
 
+  /* Positioned, so entries' offsets are measured within it. */
   .scroller {
+    position: relative;
     flex: 1;
     min-height: 0;
     overflow-y: auto;

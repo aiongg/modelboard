@@ -3,6 +3,7 @@
   import X from '@lucide/svelte/icons/x';
   import {
     centredRect,
+    rectsOverlap,
     codeWidthColumns,
     type AgentId,
     type BoardItem,
@@ -27,7 +28,11 @@
   import BoardLayout from '../components/templates/BoardLayout.svelte';
   import type { WindowControls, WindowRemoval } from '../components/types.ts';
   import { isBusy } from '../lib/core/agentStatus.ts';
-  import { overviewScale as scaleForZoom } from '../lib/core/overview.ts';
+  import {
+    overviewScale as scaleForZoom,
+    settleUiScale,
+    uiScale as uiScaleForZoom,
+  } from '../lib/core/overview.ts';
   import {
     NO_DWELL,
     dwellRemaining,
@@ -38,7 +43,13 @@
   import { focusActiveField, releaseFocusOutsideActive } from '../lib/actions/keyboard.ts';
   import { shortcutLabel, type Bindings, type ShortcutId } from '../lib/core/shortcuts.ts';
   import { stepWindow } from '../lib/core/windowOrder.ts';
-  import { MAX_ZOOM, MIN_ZOOM, screenToWorld, type Viewport } from '../lib/core/viewport.ts';
+  import {
+    MAX_ZOOM,
+    MIN_ZOOM,
+    screenToWorld,
+    visibleWorldRect,
+    type Viewport,
+  } from '../lib/core/viewport.ts';
   import { routePath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
@@ -343,6 +354,45 @@
    */
   const overviewScale = $derived(layout.compact ? 1 : scaleForZoom(camera.zoom, chatPx));
 
+  /** Large screens: how much larger windows lay out their UI, so chat text stays readable. */
+  const uiScaleAt = (zoom: number): number => (layout.compact ? 1 : uiScaleForZoom(zoom, chatPx));
+  /** The UI scale windows show. It follows the zoom once the zoom rests. */
+  let uiScale = $state(untrack(() => uiScaleAt(camera.zoom)));
+  /** The board the UI scale was set for: a board just shown takes its own scale at once. */
+  let scaledBoard: string | null = null;
+  $effect(() => {
+    // Every zoom change restarts the wait, also where the target stays the same.
+    const target = uiScaleAt(camera.zoom);
+    // After the effect that shows the board's own viewport.
+    const shownBoard = board.board?.id ?? null;
+    if (shownBoard !== scaledBoard) {
+      scaledBoard = shownBoard;
+      uiScale = target;
+      return;
+    }
+    const changedAt = performance.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const settle = () => {
+      const next = settleUiScale(uiScale, target, performance.now() - changedAt);
+      if (next.wait === null) uiScale = next.scale;
+      else timer = setTimeout(settle, next.wait);
+    };
+    untrack(settle);
+    return () => {
+      clearTimeout(timer);
+    };
+  });
+  /** What is on screen and half a screen around it: windows there take a new UI scale. */
+  const nearView = $derived.by(() => {
+    const seen = visibleWorldRect(camera.viewport, camera.size);
+    return {
+      x: seen.x - seen.width / 2,
+      y: seen.y - seen.height / 2,
+      width: seen.width * 2,
+      height: seen.height * 2,
+    };
+  });
+
   function removal(item: BoardItem): WindowRemoval {
     const run = () => {
       board.deleteItem(item.id);
@@ -590,6 +640,8 @@
           z={item.z}
           minSize={BOARD_ITEM_KINDS[item.kind].minSize}
           zoom={camera.zoom}
+          {uiScale}
+          nearView={rectsOverlap(item, nearView)}
           label={ITEM_LABELS[item.kind]}
           active={item.id === activeId}
           touch={layout.compact}
