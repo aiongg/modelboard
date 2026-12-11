@@ -4,6 +4,13 @@ import { AgentEntry } from './agent-entry.ts';
 import { Board } from './board.ts';
 import { BoardItem } from './board-item.ts';
 import { DirEntry, DirName, FileEntry, WorkspaceFilePath } from './fs.ts';
+import { withQuery } from './history.ts';
+import type {
+  HistoryChunksParams,
+  HistoryConversationsParams,
+  HistorySearchParams,
+  HistorySimilarParams,
+} from './history.ts';
 import type { BoardId, PermissionRequestId } from './ids.ts';
 import { AgentId, ItemId, MessageId, WorkspaceId } from './ids.ts';
 import { AccountQuota } from './quota.ts';
@@ -73,6 +80,15 @@ export const apiPaths = {
   agentMessages: (id: AgentId) => `/api/agents/${id}/messages`,
   transcriptRetention: () => '/api/transcript-retention',
   agentInterrupt: (id: AgentId) => `/api/agents/${id}/interrupt`,
+  historySearch: (query: HistorySearchParams) => withQuery('/api/history/search', query),
+  historySimilar: (query: HistorySimilarParams) => withQuery('/api/history/similar', query),
+  historyConversations: (query: HistoryConversationsParams = {}) =>
+    withQuery('/api/history/conversations', query),
+  historyConversation: (id: string) => `/api/history/conversations/${encodeURIComponent(id)}`,
+  historyChunks: (id: string, query: HistoryChunksParams = {}) =>
+    withQuery(`/api/history/conversations/${encodeURIComponent(id)}/chunks`, query),
+  historyProjects: () => '/api/history/projects',
+  historyAccounts: () => '/api/history/accounts',
   agentPermission: (id: AgentId, requestId: PermissionRequestId) =>
     `/api/agents/${id}/permissions/${encodeURIComponent(requestId)}`,
 } as const;

@@ -10,6 +10,7 @@ export * from './files.ts';
 export * from './fs.ts';
 export * from './geometry.ts';
 export * from './github.ts';
+export * from './history.ts';
 export * from './host-tools.ts';
 export * from './ids.ts';
 export * from './internal.ts';

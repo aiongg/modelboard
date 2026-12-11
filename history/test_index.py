@@ -236,6 +236,13 @@ try:
     assert [tuple(r) for r in db.execute("SELECT request_id, account_uuid, tools FROM calls WHERE file_id=?",
                                          (fs["id"],))] == [("s1", None, '{"Grep": 1}')]
 
+    # The account filter keeps sessions an account ran, by its session-owner record or a call.
+    def heron(accounts):
+        hits, _ = ti.search(db, "heron", accounts=accounts, limit=50)
+        return {h["session_id"] for h in hits}
+    assert heron(["acct-a"]) == heron(["acct-b"]) == heron(None) == {SID2}
+    assert heron(["acct-z"]) == heron([]) == set()
+
     def usage():
         return db.execute("SELECT f.path, c.request_id, c.ts, c.model, c.account_uuid, c.input, c.output,"
                           " c.cache_read, c.cache_write_5m, c.cache_write_1h, c.web_search, c.tools"
