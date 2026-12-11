@@ -21,7 +21,7 @@ import type {
 import type { AgentRecords } from './agent-records.ts';
 import type { PermissionBroker } from './permission-broker.ts';
 import { ensureTranscript } from './transcripts.ts';
-import type { TurnSlots } from './turn-slots.ts';
+import type { TurnSlotSource } from './turn-slots.ts';
 
 /** How long an interrupted turn may take to wind down before its session is closed. */
 const INTERRUPT_GRACE_MS = 10_000;
@@ -33,7 +33,7 @@ export interface SessionManagerDeps {
   broker: PermissionBroker;
   repos: Repositories;
   accounts: AccountDirectory;
-  slots: TurnSlots;
+  slots: TurnSlotSource;
   clock: Clock;
   logger: Logger;
   idleTimeoutMs: number;
@@ -107,30 +107,6 @@ export class SessionManager {
 
   constructor(deps: SessionManagerDeps) {
     this.#d = deps;
-  }
-
-  /** Agents a previous host left mid-turn go back to idle, with a notice. */
-  async recover(): Promise<number> {
-    const { repos, records } = this.#d;
-    const stuck = await repos.agents.listByStatus(['running', 'queued', 'awaiting_permission']);
-    for (const agent of stuck) {
-      for (const entry of await repos.entries.listPendingPermissions(agent.id)) {
-        if (entry.kind !== 'permission_request') continue;
-        await records.appendEntry(agent.id, {
-          id: entry.id,
-          kind: entry.kind,
-          requestId: entry.requestId,
-          toolName: entry.toolName,
-          input: entry.input,
-          title: entry.title,
-          reason: entry.reason,
-          decision: 'denied',
-        });
-      }
-      await records.setStatus(agent.id, 'idle');
-      await records.notice(agent.id, 'Interrupted: agent host restarted.');
-    }
-    return stuck.length;
   }
 
   async sendMessage(agentId: AgentId, input: InternalMessageInput): Promise<void> {
@@ -224,18 +200,39 @@ export class SessionManager {
     return this.#d.broker.decide(agentId, requestId, decision, message);
   }
 
-  /** Interrupts running turns, drops queued ones and closes every session. */
-  async shutdown(): Promise<void> {
+  /** True while the agent has a turn, queued messages or an open session. */
+  isActive(agentId: AgentId): boolean {
+    const state = this.#states.get(agentId);
+    if (!state) return false;
+    return (
+      state.phase !== 'idle' ||
+      state.pending.length > 0 ||
+      state.looping !== null ||
+      state.live !== null
+    );
+  }
+
+  /** Where the agent's turn stands: waiting for a slot, running, or neither. */
+  phase(agentId: AgentId): 'idle' | 'queued' | 'running' {
+    const phase = this.#states.get(agentId)?.phase ?? 'idle';
+    return phase === 'waiting' ? 'queued' : phase;
+  }
+
+  /**
+   * Interrupts running turns, drops queued ones and closes every session; `notice` goes into the
+   * transcript of each interrupted turn.
+   */
+  async shutdown(notice: string): Promise<void> {
     this.#closing = true;
     const { records, logger } = this.#d;
     for (const [agentId, state] of this.#states) {
       state.pending = [];
       state.cancelWait?.();
       if (state.phase === 'running') {
-        await records.notice(agentId, 'Interrupted: agent host stopped.').catch((err: unknown) => {
+        await records.notice(agentId, notice).catch((err: unknown) => {
           logger.error({ err, agentId }, 'writing the stop notice failed');
         });
-        void this.#interruptTurn(agentId, state, 'The agent host is stopping.');
+        void this.#interruptTurn(agentId, state, 'The agent is stopping.');
       }
     }
     const loops = [...this.#states.values()].flatMap((s) => (s.looping ? [s.looping] : []));
@@ -266,8 +263,10 @@ export class SessionManager {
         state.phase = 'waiting';
         state.interrupted = false;
         this.#clearIdle(state);
-        const slot = slots.acquire();
+        const slot = await slots.acquire();
         state.cancelWait = slot.cancel;
+        // Interrupted while the request was on its way.
+        if (state.pending.length === 0) slot.cancel();
         if (!slot.immediate) await records.setStatus(agentId, 'queued');
         const granted = await slot.granted;
         state.cancelWait = null;

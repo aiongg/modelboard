@@ -1,10 +1,25 @@
-import { accessSync, constants, mkdirSync } from 'node:fs';
+import { accessSync, constants, mkdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { untildify } from '@modelboard/shared';
 import { z } from 'zod';
 
+/** The repo root in development, the release folder when built (`apps/agent-host/dist`). */
 const repoRoot = resolve(import.meta.dirname, '../../..');
+
+const SIZE_UNITS = { '': 1, K: 1024, M: 1024 ** 2, G: 1024 ** 3, T: 1024 ** 4 } as const;
+const SIZE = /^(\d+)([KMGT]?)$/;
+
+/** Bytes of a size such as `4G`, `512M` or `1073741824` (powers of 1024, as systemd reads them). */
+export const parseSize = (text: string): number | undefined => {
+  const match = SIZE.exec(text.trim().toUpperCase());
+  if (!match) return undefined;
+  return Number(match[1]) * SIZE_UNITS[(match[2] ?? '') as keyof typeof SIZE_UNITS];
+};
+
+const Size = z
+  .string()
+  .refine((v) => parseSize(v) !== undefined, 'expected bytes or a size such as 4G or 512M');
 
 /** Empty strings (e.g. `CLAUDE_BIN=` in an env file) count as unset. */
 const optionalString = z.preprocess((v) => (v === '' ? undefined : v), z.string().optional());
@@ -24,7 +39,17 @@ const EnvSchema = z.object({
     .int()
     .min(1)
     .default(15 * 60),
-  MAX_RUNNING_AGENTS: z.coerce.number().int().min(1).default(6),
+  MAX_RUNNING_AGENTS: z.coerce.number().int().min(1).default(20),
+  /** Turns wait in `queued` while MemAvailable is below this. */
+  MIN_FREE_MEMORY: Size.default('4G'),
+  /** `systemd`: each agent runs in its own user unit; `inprocess`: inside the host (development). */
+  WORKER_MODE: z.enum(['systemd', 'inprocess']).default('systemd'),
+  /** MemoryMax of each worker unit. */
+  WORKER_MEMORY_MAX: Size.default('4G'),
+  /** Release folder new workers run from, resolved at each start (e.g. the `current` link). */
+  WORKER_RELEASE_DIR: optionalString,
+  /** Directory of the worker sockets; defaults to `agents/` beside the host socket. */
+  AGENT_SOCKETS_DIR: optionalString,
   PATH: optionalString,
 });
 
@@ -39,8 +64,17 @@ export interface Config {
   /** Config directory of agents without an account: the inherited one, else `~/.claude`. */
   defaultClaudeConfigDir: string;
   socketPath: string;
+  /** Directory of the worker sockets, one `<agentId>.sock` per running agent. */
+  agentSocketsDir: string;
   idleTimeoutMs: number;
   maxRunningAgents: number;
+  minFreeMemoryBytes: number;
+  workerMode: 'systemd' | 'inprocess';
+  workerMemoryMax: string;
+  /** Possibly a symlink; resolve it when a worker starts. */
+  workerReleaseDir: string;
+  /** Real path of the release this process runs from. */
+  releaseDir: string;
 }
 
 const isExecutable = (path: string): boolean => {
@@ -77,6 +111,10 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     throw new Error('Invalid configuration:\n  CLAUDE_BIN: no `claude` on PATH; set CLAUDE_BIN');
   }
   const runtimeDir = e.XDG_RUNTIME_DIR ?? `/run/user/${String(process.getuid?.() ?? 0)}`;
+  const socketPath = untildify(
+    e.AGENT_HOST_SOCKET ?? join(runtimeDir, 'modelboard', 'agent-host.sock'),
+    home,
+  );
   return {
     databasePath,
     logLevel: e.LOG_LEVEL,
@@ -87,11 +125,16 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     defaultClaudeConfigDir: e.CLAUDE_CONFIG_DIR
       ? untildify(e.CLAUDE_CONFIG_DIR, home)
       : join(home, '.claude'),
-    socketPath: untildify(
-      e.AGENT_HOST_SOCKET ?? join(runtimeDir, 'modelboard', 'agent-host.sock'),
-      home,
-    ),
+    socketPath,
+    agentSocketsDir: e.AGENT_SOCKETS_DIR
+      ? untildify(e.AGENT_SOCKETS_DIR, home)
+      : join(dirname(socketPath), 'agents'),
     idleTimeoutMs: e.AGENT_IDLE_TIMEOUT * 1000,
     maxRunningAgents: e.MAX_RUNNING_AGENTS,
+    minFreeMemoryBytes: parseSize(e.MIN_FREE_MEMORY) ?? 0,
+    workerMode: e.WORKER_MODE,
+    workerMemoryMax: e.WORKER_MEMORY_MAX.trim().toUpperCase(),
+    workerReleaseDir: e.WORKER_RELEASE_DIR ? untildify(e.WORKER_RELEASE_DIR, home) : repoRoot,
+    releaseDir: realpathSync(repoRoot),
   };
 };

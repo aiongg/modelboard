@@ -9,22 +9,36 @@ import {
   runMigrations,
   systemClock,
 } from '@modelboard/core';
-import type { AgentId } from '@modelboard/shared';
+import type { Config } from './config.ts';
 import { loadConfig } from './config.ts';
 import { HostEventBus } from './link/event-bus.ts';
 import { createLinkServer, listenOnSocket } from './link/server.ts';
 import { createLogger } from './logger.ts';
-import type { HostTool } from './runtime/agent-runtime.ts';
 import { ClaudeAgentSdkRuntime } from './runtime/claude-agent-sdk-runtime.ts';
 import { AgentRecords } from './sessions/agent-records.ts';
 import { ModelCatalog } from './sessions/model-catalog.ts';
-import { PermissionBroker } from './sessions/permission-broker.ts';
-import { SessionManager } from './sessions/session-manager.ts';
-import { TurnSlots } from './sessions/turn-slots.ts';
-import { MODELBOARD_PROMPT_NOTE, openAgentsTool } from './tools/open-agents.ts';
+import { InProcessWorkerLauncher, SystemdWorkerLauncher } from './supervisor/launcher.ts';
+import { ProcMeminfoProbe, SlotScheduler } from './supervisor/slot-scheduler.ts';
+import { WorkerSupervisor } from './supervisor/supervisor.ts';
+import { startWorker } from './worker/worker.ts';
 
 /** Below the unit's TimeoutStopSec, so a stuck shutdown still exits on its own. */
 const SHUTDOWN_TIMEOUT_MS = 25_000;
+
+/**
+ * What a worker unit needs that its login shell does not give it, as this host resolved it.
+ * CLAUDE_CONFIG_DIR passes on only when set: Claude Code reads `~/.claude.json` only without it.
+ */
+const workerEnv = (config: Config): Record<string, string> => ({
+  ...(process.env['CLAUDE_CONFIG_DIR'] && { CLAUDE_CONFIG_DIR: config.defaultClaudeConfigDir }),
+  NODE_ENV: config.nodeEnv,
+  LOG_LEVEL: config.logLevel,
+  DATABASE_PATH: config.databasePath,
+  CLAUDE_BIN: config.claudeBin,
+  CLAUDE_ACCOUNT_CMD: config.claudeAccountCmd,
+  AGENT_IDLE_TIMEOUT: String(config.idleTimeoutMs / 1000),
+  AGENT_SOCKETS_DIR: config.agentSocketsDir,
+});
 
 const main = async (): Promise<void> => {
   const config = loadConfig();
@@ -49,50 +63,66 @@ const main = async (): Promise<void> => {
     homeDir: config.homeDir,
     logger,
   });
-  const records = new AgentRecords(repos, bus, systemClock);
-  const manager: SessionManager = new SessionManager({
-    runtime,
-    records,
-    broker: new PermissionBroker(records, logger),
+  const inProcess =
+    config.workerMode === 'inprocess'
+      ? new InProcessWorkerLauncher((agentId, socketPath) =>
+          startWorker({
+            agentId,
+            socketPath,
+            release: config.releaseDir,
+            repos,
+            runtime,
+            accounts,
+            clock: systemClock,
+            logger: logger.child({ agentId }),
+            idleTimeoutMs: config.idleTimeoutMs,
+            defaultConfigDir: config.defaultClaudeConfigDir,
+          }),
+        )
+      : null;
+  const supervisor = new WorkerSupervisor({
+    launcher:
+      inProcess ??
+      new SystemdWorkerLauncher({
+        releaseDir: config.workerReleaseDir,
+        memoryMax: config.workerMemoryMax,
+        env: workerEnv(config),
+        logger,
+      }),
+    socketsDir: config.agentSocketsDir,
     repos,
-    accounts,
-    slots: new TurnSlots(config.maxRunningAgents),
-    clock: systemClock,
+    records: new AgentRecords(repos, bus, systemClock),
+    bus,
+    spawnAgents: useCases.spawnAgents,
+    scheduler: new SlotScheduler({
+      maxRunning: config.maxRunningAgents,
+      minFreeBytes: config.minFreeMemoryBytes,
+      probe: new ProcMeminfoProbe(),
+      logger,
+    }),
     logger,
-    idleTimeoutMs: config.idleTimeoutMs,
-    defaultConfigDir: config.defaultClaudeConfigDir,
-    systemPromptAppend: MODELBOARD_PROMPT_NOTE,
-    toolsFor: (agentId: AgentId): HostTool[] => [
-      openAgentsTool(
-        {
-          spawnAgents: useCases.spawnAgents,
-          sendMessage: (id, input) => manager.sendMessage(id, input),
-        },
-        agentId,
-      ),
-    ],
   });
   const models = new ModelCatalog(() => runtime.listModels(), logger);
 
-  const recovered = await manager.recover();
+  const { adopted, recovered } = await supervisor.start();
+  if (adopted > 0) logger.info({ adopted }, 'adopted running agent workers');
   if (recovered > 0) logger.info({ recovered }, 'reset agents interrupted by the last stop');
 
   const link = createLinkServer({
-    commands: {
-      sendMessage: (id, input) => manager.sendMessage(id, input),
-      interrupt: (id) => manager.interrupt(id),
-      decidePermission: (id, requestId, decision, message) =>
-        manager.decidePermission(id, requestId, decision, message),
-      reloadConfig: (id) => manager.reloadConfig(id),
-      stop: (id) => manager.stop(id),
-    },
+    commands: supervisor,
     models: () => models.list(),
     bus,
     logger,
   });
   await listenOnSocket(link.server, config.socketPath);
   logger.info(
-    { socket: config.socketPath, db: config.databasePath, claude: config.claudeBin },
+    {
+      socket: config.socketPath,
+      workers: config.agentSocketsDir,
+      workerMode: config.workerMode,
+      db: config.databasePath,
+      claude: config.claudeBin,
+    },
     'agent host listening',
   );
 
@@ -100,7 +130,7 @@ const main = async (): Promise<void> => {
   const shutdown = (signal: string): void => {
     if (shuttingDown) return;
     shuttingDown = true;
-    logger.info({ signal }, 'shutting down');
+    logger.info({ signal }, 'shutting down; agent workers keep running');
     const timer = setTimeout(() => {
       logger.error('shutdown timed out');
       process.exit(1);
@@ -113,8 +143,8 @@ const main = async (): Promise<void> => {
     });
     link.endStreams();
     link.server.closeIdleConnections();
-    void manager
-      .shutdown()
+    supervisor.close();
+    void (inProcess?.shutdown('Interrupted: agent host stopped.') ?? Promise.resolve())
       .then(() => closed)
       .then(() => db.destroy())
       .then(

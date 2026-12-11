@@ -1,0 +1,407 @@
+import { chmodSync, mkdirSync, readdirSync, unlinkSync } from 'node:fs';
+import { join } from 'node:path';
+import { NotFoundError } from '@modelboard/core';
+import type { Repositories, SpawnAgents } from '@modelboard/core';
+import { AgentId, WORKER_PROTOCOL_VERSION, workerPaths } from '@modelboard/shared';
+import type {
+  InternalMessageInput,
+  PermissionRequestId,
+  WorkerHello,
+  WorkerSlotState,
+  WorkerStreamMessage,
+} from '@modelboard/shared';
+import type { Logger } from 'pino';
+import type { HostEventBus } from '../link/event-bus.ts';
+import { LinkError } from '../link/http.ts';
+import type { LinkCommands } from '../link/server.ts';
+import type { ToolOutcome } from '../runtime/agent-runtime.ts';
+import type { AgentRecords } from '../sessions/agent-records.ts';
+import { recoverAgents } from '../sessions/recovery.ts';
+import { OPEN_AGENTS_TOOL, openAgentsTool } from '../tools/open-agents.ts';
+import type { WorkerLauncher } from './launcher.ts';
+import type { SlotScheduler } from './slot-scheduler.ts';
+import { openWorkerStream, WorkerGoneError, workerRequest } from './worker-client.ts';
+import type { WorkerReply } from './worker-client.ts';
+
+const SOCKET_FILE = /^([0-9a-f-]{36})\.sock$/;
+/** Pause before checking whether a worker whose stream ended is still there. */
+const LOST_CHECK_MS = 300;
+
+export interface SupervisorDeps {
+  launcher: WorkerLauncher;
+  /** Where workers put their sockets, `<agentId>.sock`. */
+  socketsDir: string;
+  repos: Repositories;
+  /** The host's own writes (recovery, launch failures), published on `bus`. */
+  records: AgentRecords;
+  bus: HostEventBus;
+  spawnAgents: SpawnAgents;
+  scheduler: SlotScheduler;
+  logger: Logger;
+  /** How long a new worker may take to answer on its socket. */
+  startTimeoutMs?: number;
+  helloTimeoutMs?: number;
+}
+
+/** The host's connection to one live worker. */
+interface WorkerLink {
+  agentId: AgentId;
+  socketPath: string;
+  hello: WorkerHello;
+  close: () => void;
+}
+
+const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * The agent host's side of the workers (design §11): starts a worker when an agent gets a message,
+ * forwards the link's commands to it, passes its events on to the api, hands out turn slots, and
+ * runs `open_agents` for it. Closing the supervisor leaves the workers running; the next host
+ * adopts them from their sockets.
+ */
+export class WorkerSupervisor implements LinkCommands {
+  readonly #d: SupervisorDeps;
+  readonly #links = new Map<AgentId, WorkerLink>();
+  readonly #starting = new Map<AgentId, Promise<WorkerLink>>();
+  #closed = false;
+
+  constructor(deps: SupervisorDeps) {
+    this.#d = deps;
+  }
+
+  /** Agents with a connected worker. */
+  get live(): AgentId[] {
+    return [...this.#links.keys()];
+  }
+
+  /**
+   * Adopts every worker that answers on its socket, removes sockets nobody answers on, then resets
+   * agents a previous host or worker left mid-turn and that have no worker now.
+   */
+  async start(): Promise<{ adopted: number; recovered: number }> {
+    const { socketsDir, logger } = this.#d;
+    mkdirSync(socketsDir, { recursive: true, mode: 0o700 });
+    chmodSync(socketsDir, 0o700);
+    for (const name of readdirSync(socketsDir)) {
+      const match = SOCKET_FILE.exec(name);
+      const parsed = AgentId.safeParse(match?.[1]);
+      if (!parsed.success) continue;
+      try {
+        await this.#connect(parsed.data);
+      } catch {
+        logger.info({ agentId: parsed.data }, 'removing a stale worker socket');
+        try {
+          unlinkSync(join(socketsDir, name));
+        } catch {
+          // Gone already.
+        }
+      }
+    }
+    const recovered = await recoverAgents(
+      this.#d.repos,
+      this.#d.records,
+      'Interrupted: agent host restarted.',
+      { skip: new Set(this.#links.keys()) },
+    );
+    return { adopted: this.#links.size, recovered };
+  }
+
+  /** Disconnects from the workers without stopping them. */
+  close(): void {
+    this.#closed = true;
+    for (const link of this.#links.values()) link.close();
+    this.#links.clear();
+    this.#d.scheduler.close();
+  }
+
+  async sendMessage(agentId: AgentId, input: InternalMessageInput): Promise<void> {
+    await this.#requireAgent(agentId);
+    for (let attempt = 1; ; attempt++) {
+      const link = await this.#ensureWorker(agentId);
+      try {
+        await this.#command(link, workerPaths.messages(), input);
+        return;
+      } catch (err) {
+        // The worker was exiting after going quiet: start a new one.
+        if (!(err instanceof WorkerGoneError) || attempt >= 3) throw err;
+        this.#forget(link);
+        await delay(200 * attempt);
+      }
+    }
+  }
+
+  async interrupt(agentId: AgentId): Promise<void> {
+    await this.#forward(agentId, workerPaths.interrupt());
+  }
+
+  async reloadConfig(agentId: AgentId): Promise<void> {
+    // A worker that is not running reads the agent row when it starts.
+    await this.#forward(agentId, workerPaths.config());
+  }
+
+  async stop(agentId: AgentId): Promise<void> {
+    await this.#forward(agentId, workerPaths.stop());
+  }
+
+  async decidePermission(
+    agentId: AgentId,
+    requestId: PermissionRequestId,
+    decision: 'allow' | 'deny',
+    message?: string,
+  ): Promise<boolean> {
+    const link = await this.#liveLink(agentId);
+    if (!link) return false;
+    try {
+      await this.#command(link, workerPaths.permission(requestId), {
+        decision,
+        ...(message !== undefined && { message }),
+      });
+      return true;
+    } catch (err) {
+      if (err instanceof NotFoundError || err instanceof WorkerGoneError) return false;
+      throw err;
+    }
+  }
+
+  async #requireAgent(agentId: AgentId): Promise<void> {
+    if (!(await this.#d.repos.agents.findById(agentId))) throw new NotFoundError('agent', agentId);
+  }
+
+  async #liveLink(agentId: AgentId): Promise<WorkerLink | undefined> {
+    return this.#links.get(agentId) ?? (await this.#starting.get(agentId)?.catch(() => undefined));
+  }
+
+  /** Forwards a command to the agent's worker; without a worker there is nothing to do. */
+  async #forward(agentId: AgentId, path: string): Promise<void> {
+    await this.#requireAgent(agentId);
+    const link = await this.#liveLink(agentId);
+    if (!link) return;
+    try {
+      await this.#command(link, path);
+    } catch (err) {
+      if (!(err instanceof WorkerGoneError)) throw err;
+    }
+  }
+
+  async #command(link: WorkerLink, path: string, body: unknown = {}): Promise<void> {
+    const reply = await workerRequest(link.socketPath, 'POST', path, body);
+    if (reply.status >= 200 && reply.status < 300) return;
+    throw this.#replyError(link, path, reply);
+  }
+
+  #replyError(link: WorkerLink, path: string, reply: WorkerReply): Error {
+    const body = reply.body as { error?: { message?: string; details?: unknown } } | undefined;
+    const message = body?.error?.message ?? `Worker answered ${String(reply.status)} to ${path}`;
+    switch (reply.status) {
+      case 404:
+        return new NotFoundError('resource', path);
+      case 400:
+        return new LinkError('validation_failed', message, body?.error?.details);
+      case 503:
+        return new WorkerGoneError(message);
+      default:
+        this.#d.logger.error({ agentId: link.agentId, path, status: reply.status }, message);
+        return new Error(`Agent worker: ${message}`);
+    }
+  }
+
+  #socketFor(agentId: AgentId): string {
+    return join(this.#d.socketsDir, `${agentId}.sock`);
+  }
+
+  #ensureWorker(agentId: AgentId): Promise<WorkerLink> {
+    const existing = this.#links.get(agentId);
+    if (existing) return Promise.resolve(existing);
+    let starting = this.#starting.get(agentId);
+    if (!starting) {
+      starting = this.#startWorker(agentId).finally(() => {
+        this.#starting.delete(agentId);
+      });
+      this.#starting.set(agentId, starting);
+    }
+    return starting;
+  }
+
+  async #startWorker(agentId: AgentId): Promise<WorkerLink> {
+    const { launcher, logger, records } = this.#d;
+    try {
+      return await this.#connect(agentId);
+    } catch {
+      // No worker yet.
+    }
+    const socketPath = this.#socketFor(agentId);
+    try {
+      await launcher.launch(agentId, socketPath);
+    } catch (err) {
+      logger.error({ err, agentId }, 'starting the agent worker failed');
+      const reason = err instanceof Error ? err.message : String(err);
+      await records.notice(agentId, `Could not start the agent: ${reason}`).catch(() => undefined);
+      throw new LinkError('host_unavailable', 'The agent could not be started');
+    }
+    const deadline = Date.now() + (this.#d.startTimeoutMs ?? 30_000);
+    for (;;) {
+      try {
+        return await this.#connect(agentId);
+      } catch (err) {
+        if (Date.now() > deadline) {
+          logger.error({ err, agentId }, 'the agent worker did not answer');
+          throw new LinkError('host_unavailable', 'The agent did not start in time');
+        }
+        await delay(100);
+      }
+    }
+  }
+
+  /** Connects to the agent's worker and takes over its slot state. */
+  async #connect(agentId: AgentId): Promise<WorkerLink> {
+    const { logger } = this.#d;
+    const socketPath = this.#socketFor(agentId);
+    let link: WorkerLink | null = null;
+    const early = { ended: false };
+    const stream = await openWorkerStream(
+      socketPath,
+      workerPaths.events(),
+      {
+        logger,
+        onMessage: (message) => {
+          if (link) this.#onMessage(link, message);
+        },
+        onClose: () => {
+          if (link) this.#lost(link);
+          else early.ended = true;
+        },
+      },
+      this.#d.helloTimeoutMs ?? 2_000,
+    );
+    const { hello } = stream;
+    if (hello.agentId !== agentId) {
+      stream.close();
+      throw new Error(`Socket of agent ${agentId} answered for ${hello.agentId}`);
+    }
+    if (hello.protocolVersion !== WORKER_PROTOCOL_VERSION) {
+      logger.warn(
+        { agentId, theirs: hello.protocolVersion, ours: WORKER_PROTOCOL_VERSION },
+        'agent worker speaks another protocol version; routing what this host understands',
+      );
+    }
+    const existing = this.#links.get(agentId);
+    if (existing) {
+      stream.close();
+      return existing;
+    }
+    link = { agentId, socketPath, hello, close: stream.close };
+    this.#links.set(agentId, link);
+    logger.info(
+      { agentId, release: hello.release, status: hello.status, slot: hello.slot },
+      'connected to agent worker',
+    );
+    this.#onSlot(link, hello.slot);
+    if (early.ended) this.#lost(link);
+    return link;
+  }
+
+  #onMessage(link: WorkerLink, message: WorkerStreamMessage): void {
+    switch (message.type) {
+      case 'event':
+        this.#d.bus.publish(message.event.workspaceId, message.event.event);
+        return;
+      case 'slot':
+        this.#onSlot(link, message.state);
+        return;
+      case 'tool_call':
+        void this.#runTool(link, message.callId, message.name, message.args);
+        return;
+      case 'hello':
+        return;
+    }
+  }
+
+  #onSlot(link: WorkerLink, state: WorkerSlotState): void {
+    const { scheduler } = this.#d;
+    const { agentId } = link;
+    if (state === 'none') {
+      scheduler.release(agentId);
+    } else if (state === 'held') {
+      scheduler.hold(agentId);
+    } else {
+      const now = scheduler.request(agentId, () => {
+        void this.#answerSlot(link, true);
+      });
+      void this.#answerSlot(link, now);
+    }
+  }
+
+  async #answerSlot(link: WorkerLink, granted: boolean): Promise<void> {
+    if (this.#links.get(link.agentId) !== link) {
+      if (granted) this.#d.scheduler.release(link.agentId);
+      return;
+    }
+    try {
+      await this.#command(link, workerPaths.slot(), { granted });
+    } catch (err) {
+      this.#d.logger.warn({ err, agentId: link.agentId }, 'answering a slot request failed');
+      if (granted) this.#d.scheduler.release(link.agentId);
+    }
+  }
+
+  async #runTool(link: WorkerLink, callId: string, name: string, args: unknown): Promise<void> {
+    const { logger, spawnAgents } = this.#d;
+    let outcome: ToolOutcome;
+    if (name === OPEN_AGENTS_TOOL) {
+      const tool = openAgentsTool(
+        { spawnAgents, sendMessage: (id, input) => this.sendMessage(id, input) },
+        link.agentId,
+      );
+      outcome = await tool.handler(args).catch((err: unknown) => {
+        logger.error({ err, agentId: link.agentId }, 'open_agents failed');
+        return { text: `Opening agents failed: ${String(err)}`, isError: true };
+      });
+    } else {
+      outcome = { text: `This agent host has no tool named ${name}.`, isError: true };
+    }
+    try {
+      await this.#command(link, workerPaths.toolResult(callId), outcome);
+    } catch (err) {
+      logger.warn({ err, agentId: link.agentId, callId }, 'returning a tool result failed');
+    }
+  }
+
+  /** Drops a link without treating the worker as lost. */
+  #forget(link: WorkerLink): void {
+    link.close();
+    if (this.#links.get(link.agentId) !== link) return;
+    this.#links.delete(link.agentId);
+    this.#d.scheduler.release(link.agentId);
+  }
+
+  /** The worker's stream ended: reconnect if it is still there, else reset its agent. */
+  #lost(link: WorkerLink): void {
+    const { agentId } = link;
+    if (this.#links.get(agentId) !== link) return;
+    this.#links.delete(agentId);
+    this.#d.scheduler.release(agentId);
+    if (this.#closed) return;
+    setTimeout(() => {
+      void this.#afterLoss(agentId);
+    }, LOST_CHECK_MS).unref();
+  }
+
+  async #afterLoss(agentId: AgentId): Promise<void> {
+    if (this.#closed || this.#links.has(agentId) || this.#starting.has(agentId)) return;
+    try {
+      await this.#connect(agentId);
+      return;
+    } catch {
+      // The worker is gone.
+    }
+    const { repos, records, logger } = this.#d;
+    try {
+      const reset = await recoverAgents(repos, records, 'Interrupted: the agent process stopped.', {
+        only: agentId,
+      });
+      if (reset > 0) logger.warn({ agentId }, 'agent worker ended mid-turn');
+    } catch (err) {
+      logger.error({ err, agentId }, 'resetting an agent after its worker ended failed');
+    }
+  }
+}
