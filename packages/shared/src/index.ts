@@ -9,6 +9,7 @@ export * from './files.ts';
 export * from './fs.ts';
 export * from './geometry.ts';
 export * from './github.ts';
+export * from './host-tools.ts';
 export * from './ids.ts';
 export * from './internal.ts';
 export * from './paths.ts';

@@ -5,58 +5,22 @@ import {
   type AgentEntry,
   type AgentId,
   type ItemId,
-  type ItemKind,
   type MessageAttachment,
   type WorkspaceId,
 } from '@modelboard/shared';
-import Paperclip from '@lucide/svelte/icons/paperclip';
-import { BOARD_ITEM_KINDS } from '../boardItems/registry.ts';
-import type {
-  AgentChatActions,
-  AgentChatData,
-  AttachmentChipView,
-  IconComponent,
-} from '../components/types.ts';
-import { draftChip, itemLabel, sentChip, type ItemLabel } from '../lib/core/attachments.ts';
+import type { AgentChatActions, AgentChatData } from '../components/types.ts';
 import { agentActivity, newsEndedAt } from '../lib/core/agentStatus.ts';
 import { nowTimestamp } from '../lib/core/clock.ts';
-import {
-  hasPendingPermission,
-  type AttachedItem,
-  type OutgoingMessage,
-} from '../lib/core/transcript.ts';
+import { hasPendingPermission, type OutgoingMessage } from '../lib/core/transcript.ts';
 import type { AgentsStore } from '../lib/state/agentsStore.svelte.ts';
 import type { BoardStore } from '../lib/state/boardStore.svelte.ts';
 import type { CommandsStore } from '../lib/state/commandsStore.svelte.ts';
 import type { SettingsStore } from '../lib/state/settingsStore.svelte.ts';
-import type { Agents, Board } from './boardActions.ts';
+import { draftChipView, sentChipView, writtenChipView } from './itemChips.ts';
 
 const NO_ENTRIES: readonly AgentEntry[] = [];
 const NO_MESSAGES: readonly OutgoingMessage[] = [];
 const NO_ATTACHMENTS: readonly MessageAttachment[] = [];
-
-const kindIcon = (kind: ItemKind | null): IconComponent =>
-  (kind && BOARD_ITEM_KINDS[kind].tool?.icon) ?? Paperclip;
-
-/** Kind and title of an item on the board now, or null when it is not there. */
-export const boardItemLabel = (board: Board, agents: Agents, itemId: ItemId): ItemLabel | null => {
-  const item = board.items.get(itemId);
-  return item ? itemLabel(item, (id) => agents.get(id)?.title ?? null) : null;
-};
-
-export const draftChipView = (board: Board, agents: Agents, itemId: ItemId): AttachmentChipView => {
-  const chip = draftChip(itemId, boardItemLabel(board, agents, itemId));
-  return { ...chip, icon: kindIcon(chip.kind) };
-};
-
-export const sentChipView = (
-  board: Board,
-  agents: Agents,
-  attached: AttachedItem,
-): AttachmentChipView => {
-  const chip = sentChip(attached, boardItemLabel(board, agents, attached.itemId));
-  return { ...chip, icon: kindIcon(chip.kind) };
-};
 
 /** Shown until the agent's record arrives (its window can come first). */
 const placeholderAgent = (
@@ -114,6 +78,7 @@ export const agentChatData = (
       );
     },
     sentChip: (attached) => sentChipView(board, agents, attached),
+    writtenChip: (written) => writtenChipView(board, agents, written),
     get outbox() {
       return agents.outbox.get(id) ?? NO_MESSAGES;
     },

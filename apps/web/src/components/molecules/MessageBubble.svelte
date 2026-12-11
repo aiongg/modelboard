@@ -1,13 +1,13 @@
 <script lang="ts">
   import type { Delivery } from '../../lib/core/transcript.ts';
-  import type { AttachmentChipView } from '../types.ts';
-  import AttachmentChip from './AttachmentChip.svelte';
+  import type { ItemChipView } from '../types.ts';
+  import ItemChip from './ItemChip.svelte';
 
   interface Props {
     text: string;
-    attachments: readonly AttachmentChipView[];
+    attachments: readonly ItemChipView[];
     /** Focuses an attached item's window; chips are inert without it. */
-    onOpenItem?: ((chip: AttachmentChipView) => void) | undefined;
+    onOpenItem?: ((chip: ItemChipView) => void) | undefined;
     /** Title of the agent that wrote the message; null when the user did. */
     fromAgent: string | null;
     /** Title of the chat this message picked up from; null for an ordinary message. */
@@ -46,7 +46,7 @@
     <ul class="attachments" aria-label="Attached items">
       {#each attachments as chip (chip.itemId)}
         <li>
-          <AttachmentChip
+          <ItemChip
             {chip}
             onOpen={onOpenItem &&
               (() => {

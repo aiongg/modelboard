@@ -9,7 +9,7 @@ import type {
   SDKUserMessage,
   SlashCommand as SdkSlashCommand,
 } from '@anthropic-ai/claude-agent-sdk';
-import { EFFORTS } from '@modelboard/shared';
+import { EFFORTS, HOST_MCP_SERVER } from '@modelboard/shared';
 import type { Effort, ModelOption, SlashCommand } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type {
@@ -25,7 +25,6 @@ import { SdkNormalizer } from './normalize.ts';
 const LISTING_TIMEOUT_MS = 60_000;
 /** Rows show one line of a description; some run to over a thousand characters. */
 const DESCRIPTION_MAX = 300;
-const MCP_SERVER_NAME = 'modelboard';
 
 export interface ClaudeAgentSdkRuntimeOptions {
   /** The system `claude` executable. */
@@ -109,7 +108,7 @@ export const sessionEnv = (configDir: string | null): Record<string, string | un
 
 const mcpServerFor = (tools: readonly HostTool[]) =>
   createSdkMcpServer({
-    name: MCP_SERVER_NAME,
+    name: HOST_MCP_SERVER,
     tools: tools.map((t) =>
       tool(t.name, t.description, t.inputShape, async (args) => {
         const outcome = await t.handler(args);
@@ -163,7 +162,7 @@ export class ClaudeAgentSdkRuntime implements AgentRuntime {
         log.debug({ stderr: data.trimEnd() }, 'claude stderr');
       },
       ...(spec.resume !== null && { resume: spec.resume }),
-      ...(spec.tools.length > 0 && { mcpServers: { [MCP_SERVER_NAME]: mcpServerFor(spec.tools) } }),
+      ...(spec.tools.length > 0 && { mcpServers: { [HOST_MCP_SERVER]: mcpServerFor(spec.tools) } }),
     };
     const q: Query = query({ prompt: input, options });
     const normalizer = new SdkNormalizer(randomUUID, spec.usageBaseline);

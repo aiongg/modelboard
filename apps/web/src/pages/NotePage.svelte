@@ -5,6 +5,7 @@
   import { splitNoteTitle } from '../lib/core/noteTitle.ts';
   import { agentPath, workspacePath } from '../lib/routing/routes.ts';
   import { getAgentsStore, getBoardStores, getRouter } from '../lib/state/context.ts';
+  import { agentChipView } from './itemChips.ts';
   import { backToBoard } from './itemRoutes.ts';
 
   interface Props {
@@ -23,13 +24,8 @@
     const item = board.items.get(itemId);
     return item?.kind === 'note' ? item : null;
   });
-  const source = $derived(note?.data.source?.agentId ?? null);
-  const sourceTitle = $derived(
-    source !== null &&
-      [...board.items.values()].some((i) => i.kind === 'agent' && i.data.agentId === source)
-      ? (agents.get(source)?.title ?? null)
-      : null,
-  );
+  const sourceId = $derived(note?.data.source?.agentId ?? null);
+  const source = $derived(sourceId === null ? null : agentChipView(board, agents, sourceId));
 
   const title = $derived((note && splitNoteTitle(note.data.text).title) ?? 'Note');
 
@@ -57,9 +53,9 @@
   {#if note}
     <NoteScreen
       text={note.data.text}
-      {sourceTitle}
-      onSourceClick={() => {
-        if (source !== null) router.navigate(agentPath(workspaceId, source));
+      {source}
+      onOpenSource={() => {
+        if (sourceId !== null) router.navigate(agentPath(workspaceId, sourceId));
       }}
       onTextChange={(text: string) => {
         board.editNoteText(itemId, text);

@@ -18,8 +18,9 @@ import type {
 import type { Component } from 'svelte';
 import type { Attachment } from 'svelte/attachments';
 import type { AgentActivity } from '../lib/core/agentStatus.ts';
+import type { WrittenItem } from '../lib/core/boardWrites.ts';
 import type { FileRef } from '../lib/core/fileRefs.ts';
-import type { AttachmentChip } from '../lib/core/attachments.ts';
+import type { ItemChip } from '../lib/core/itemChips.ts';
 import type { ColdLimits } from '../lib/core/pickup.ts';
 import type { AttachedItem, LiveDelta, OutgoingMessage } from '../lib/core/transcript.ts';
 
@@ -90,8 +91,8 @@ export interface WindowControls {
   readonly active: boolean;
 }
 
-/** A board item attached to a message, with its kind's icon. */
-export interface AttachmentChipView extends AttachmentChip {
+/** A board item as a chip shows it, with its kind's icon. */
+export interface ItemChipView extends ItemChip {
   readonly icon: IconComponent;
 }
 
@@ -104,9 +105,11 @@ export interface AgentChatData {
   /** Composer text not sent yet. */
   readonly draft: string;
   /** Board items attached to the draft. */
-  readonly attachments: readonly AttachmentChipView[];
+  readonly attachments: readonly ItemChipView[];
   /** The chip for an item attached to a message in the transcript. */
-  readonly sentChip: (attached: AttachedItem) => AttachmentChipView;
+  readonly sentChip: (attached: AttachedItem) => ItemChipView;
+  /** The chip for an item a turn created or changed with the board tools. */
+  readonly writtenChip: (written: WrittenItem) => ItemChipView;
   /** Messages sent from this device that the server has not echoed yet. */
   readonly outbox: readonly OutgoingMessage[];
   /** The transcript has been fetched. */

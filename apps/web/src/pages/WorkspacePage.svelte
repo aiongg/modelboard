@@ -53,6 +53,7 @@
   import { boardItemActions } from './boardActions.ts';
   import { chatFileLinks } from './fileLinks.ts';
   import { fileSource, workspaceFolderName } from './fileSource.ts';
+  import { agentChipView } from './itemChips.ts';
   import { itemPath, routedItem, type ItemRoute } from './itemRoutes.ts';
 
   interface Props {
@@ -214,7 +215,7 @@
         chatFileLinks(board, workspaces, workspaceId, id, () => camera.worldCentre, showFileWindow),
       ),
     onOpenItem: openItem,
-    sourceAgentTitle: (id) => (agentItem(id) ? (agents.get(id)?.title ?? null) : null),
+    sourceAgentChip: (id) => agentChipView(board, agents, id),
     onFocusAgent: (id) => {
       focusWindow(agentItem(id));
     },

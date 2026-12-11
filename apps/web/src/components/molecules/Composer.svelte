@@ -12,8 +12,8 @@
   } from '../../lib/core/slashCommands.ts';
   import IconButton from '../atoms/IconButton.svelte';
   import Popover from '../atoms/Popover.svelte';
-  import type { AttachmentChipView } from '../types.ts';
-  import AttachmentChip from './AttachmentChip.svelte';
+  import type { ItemChipView } from '../types.ts';
+  import ItemChip from './ItemChip.svelte';
   import CommandList from './CommandList.svelte';
 
   interface Props {
@@ -24,7 +24,7 @@
     /** The unsent text; the owner keeps it, so it survives reloads. */
     draft: string;
     /** Board items that go with the message; part of the draft. */
-    attachments: readonly AttachmentChipView[];
+    attachments: readonly ItemChipView[];
     onDraft: (text: string) => void;
     /**
      * Sends the text, which may be empty when items are attached, with the attachments. False:
@@ -171,7 +171,7 @@
     <ul class="attachments" aria-label="Attached items">
       {#each attachments as chip (chip.itemId)}
         <li>
-          <AttachmentChip
+          <ItemChip
             {chip}
             onOpen={() => {
               onOpenItem(chip.itemId);

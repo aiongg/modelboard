@@ -3,11 +3,13 @@
   import type { AgentId, ItemId, MessageId, PermissionRequestId } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
   import type { FileRef } from '../../lib/core/fileRefs.ts';
+  import type { WrittenItem } from '../../lib/core/boardWrites.ts';
   import type { AttachedItem, TranscriptGroup } from '../../lib/core/transcript.ts';
-  import type { AttachmentChipView } from '../types.ts';
+  import type { ItemChipView } from '../types.ts';
   import Icon from '../atoms/Icon.svelte';
   import Spinner from '../atoms/Spinner.svelte';
   import AssistantText from '../molecules/AssistantText.svelte';
+  import ItemChip from '../molecules/ItemChip.svelte';
   import LiveStatus from '../molecules/LiveStatus.svelte';
   import MessageBubble from '../molecules/MessageBubble.svelte';
   import PermissionCard from '../molecules/PermissionCard.svelte';
@@ -24,7 +26,8 @@
     /** `preview`: the last few groups, bottom-aligned, no scrolling or controls. */
     variant: 'chat' | 'preview';
     agentTitle: (id: AgentId) => string | null;
-    sentChip: (attached: AttachedItem) => AttachmentChipView;
+    sentChip: (attached: AttachedItem) => ItemChipView;
+    writtenChip: (written: WrittenItem) => ItemChipView;
     onOpenItem?: (itemId: ItemId) => void;
     /** Makes file names in the assistant's text links. */
     linkFile?: (text: string) => FileRef | null;
@@ -43,6 +46,7 @@
     variant,
     agentTitle,
     sentChip,
+    writtenChip,
     onOpenItem,
     linkFile,
     onOpenFile,
@@ -136,7 +140,7 @@
       text={group.text}
       attachments={group.attachments.map(sentChip)}
       onOpenItem={onOpenItem && variant === 'chat'
-        ? (chip: AttachmentChipView) => {
+        ? (chip: ItemChipView) => {
             onOpenItem(chip.itemId);
           }
         : undefined}
@@ -165,6 +169,21 @@
       failed={group.failed}
       {running}
     />
+  {:else if group.kind === 'written'}
+    <ul class="written" aria-label="Board items this turn wrote">
+      {#each group.items.map(writtenChip) as chip (chip.itemId)}
+        <li>
+          <ItemChip
+            {chip}
+            onOpen={onOpenItem && variant === 'chat'
+              ? () => {
+                  onOpenItem(chip.itemId);
+                }
+              : undefined}
+          />
+        </li>
+      {/each}
+    </ul>
   {:else if group.kind === 'permission'}
     <PermissionCard
       toolName={group.request.toolName}
@@ -275,6 +294,21 @@
     overflow-wrap: anywhere;
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
+  }
+
+  .written {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    max-width: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .written li {
+    min-width: 0;
+    max-width: 100%;
   }
 
   .handoff summary {

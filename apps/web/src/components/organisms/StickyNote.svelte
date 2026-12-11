@@ -7,15 +7,16 @@
   import { splitNoteTitle } from '../../lib/core/noteTitle.ts';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
+  import ItemChip from '../molecules/ItemChip.svelte';
   import NoteMarkdown from '../molecules/NoteMarkdown.svelte';
-  import type { WindowControls } from '../types.ts';
+  import type { ItemChipView, WindowControls } from '../types.ts';
 
   interface Props {
     text: string;
     color: NoteColor;
-    /** Title of the agent the note came from; null when there is none or it is gone. */
-    sourceTitle?: string | null;
-    onSourceClick?: () => void;
+    /** The agent the note came from; null when there is none or its window is gone. */
+    source?: ItemChipView | null;
+    onOpenSource?: () => void;
     /** From the `BoardWindow` around the note. */
     controls: WindowControls;
     /** Focus the text as soon as the note mounts (a freshly created note). */
@@ -28,8 +29,8 @@
   let {
     text,
     color,
-    sourceTitle = null,
-    onSourceClick,
+    source = null,
+    onOpenSource,
     controls,
     autoFocus = false,
     onTextChange,
@@ -124,10 +125,10 @@
       <IconButton icon={Trash} label="Delete note" size="sm" onclick={onDelete} />
     </span>
   </header>
-  {#if sourceTitle !== null}
-    <button type="button" class="source" data-drag-ignore onclick={onSourceClick}>
-      from {sourceTitle}
-    </button>
+  {#if source !== null}
+    <div class="source" data-pan-ignore data-drag-ignore>
+      <ItemChip chip={source} onOpen={onOpenSource} />
+    </div>
   {/if}
   {#if editing}
     <textarea
@@ -265,26 +266,14 @@
     overscroll-behavior: contain;
   }
 
+  /* The chip in the note's own colours. */
   .source {
     flex: none;
-    max-width: 100%;
-    padding: 2px var(--space-3) 0;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    font-size: var(--text-xs);
-    opacity: 0.6;
-    text-align: left;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    overflow: hidden;
-    cursor: pointer;
-  }
-
-  .source:hover {
-    opacity: 0.9;
-    text-decoration: underline;
+    display: flex;
+    min-width: 0;
+    padding: var(--space-1) var(--space-3) 0;
+    --item-chip-bg: var(--note-grip);
+    --item-chip-ink: var(--note-ink);
   }
 
   .text::placeholder {

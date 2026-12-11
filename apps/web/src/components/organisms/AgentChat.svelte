@@ -137,6 +137,7 @@
     variant="chat"
     agentTitle={chat.agentTitle}
     sentChip={chat.sentChip}
+    writtenChip={chat.writtenChip}
     onOpenItem={actions.onOpenItem}
     linkFile={actions.linkFile}
     onOpenFile={actions.onOpenFile}
