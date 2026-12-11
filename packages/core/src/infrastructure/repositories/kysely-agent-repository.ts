@@ -1,4 +1,4 @@
-import { Agent } from '@modelboard/shared';
+import { Agent, DEFAULT_AGENT_TITLE } from '@modelboard/shared';
 import type {
   AgentConfigFields,
   AgentId,
@@ -114,6 +114,21 @@ export class KyselyAgentRepository implements AgentRepository {
       .set({ ...configColumns(fields), updated_at: updatedAt })
       .where('id', '=', id)
       .execute();
+  }
+
+  async setTitleIfDefault(
+    id: AgentId,
+    title: string,
+    updatedAt: Timestamp,
+  ): Promise<Agent | undefined> {
+    const row = await this.db
+      .updateTable('agents')
+      .set({ title, updated_at: updatedAt })
+      .where('id', '=', id)
+      .where('title', '=', DEFAULT_AGENT_TITLE)
+      .returningAll()
+      .executeTakeFirst();
+    return row && toEntity(row);
   }
 
   async updateRuntime(

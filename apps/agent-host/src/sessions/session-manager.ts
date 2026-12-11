@@ -1,5 +1,6 @@
 import { NotFoundError } from '@modelboard/core';
 import type { AccountDirectory, Clock, Repositories } from '@modelboard/core';
+import { AGENT_TITLE_MAX, DEFAULT_AGENT_TITLE } from '@modelboard/shared';
 import type {
   AccountName,
   AgentContext,
@@ -77,6 +78,8 @@ class AgentState {
   cancelWait: (() => void) | null = null;
   finishTurn: ((outcome: TurnOutcome) => void) | null = null;
   interrupted = false;
+  /** A title request is in flight. */
+  titling = false;
   restartAfterTurn = false;
   idleTimer: NodeJS.Timeout | null = null;
 }
@@ -288,7 +291,9 @@ export class SessionManager {
           const done = new Promise<TurnOutcome>((resolve) => {
             state.finishTurn = resolve;
           });
-          live.session.send(state.pending.splice(0).join('\n\n'));
+          const text = state.pending.splice(0).join('\n\n');
+          live.session.send(text);
+          void this.#titleIfUntitled(agentId, state, live.session, text);
           outcome = await done;
         } catch (err) {
           state.pending = [];
@@ -305,6 +310,32 @@ export class SessionManager {
       state.looping = null;
       // A message that arrived after the last check starts a new loop.
       if (state.pending.length > 0 && !this.#closing) state.looping = this.#loop(agentId, state);
+    }
+  }
+
+  /**
+   * Names a still-untitled agent after its message; the turn never waits for it. Without a result
+   * the next message tries again. An open session keeps the worker up until the title arrives, and
+   * closing it ends the request.
+   */
+  async #titleIfUntitled(
+    agentId: AgentId,
+    state: AgentState,
+    session: RuntimeSession,
+    text: string,
+  ): Promise<void> {
+    if (state.titling) return;
+    state.titling = true;
+    const { records, logger } = this.#d;
+    try {
+      if ((await records.get(agentId)).title !== DEFAULT_AGENT_TITLE) return;
+      const generated = await session.generateTitle(text);
+      const title = generated?.trim().slice(0, AGENT_TITLE_MAX).trim();
+      if (title) await records.setTitleIfDefault(agentId, title);
+    } catch (err) {
+      logger.warn({ err, agentId }, 'titling the agent failed');
+    } finally {
+      state.titling = false;
     }
   }
 

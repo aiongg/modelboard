@@ -48,6 +48,14 @@ export const toModelOption = (info: ModelInfo): ModelOption => {
   };
 };
 
+/** A method the SDK's Query has at runtime but leaves out of its type declarations. */
+type TitlingQuery = Query & {
+  generateSessionTitle?: (
+    description: string,
+    options?: { persist?: boolean },
+  ) => Promise<string | null | undefined>;
+};
+
 /** The host's environment for a session; `configDir` selects the Claude account. */
 const sessionEnv = (configDir: string | null): Record<string, string | undefined> => {
   const env: Record<string, string | undefined> = { ...process.env };
@@ -144,6 +152,19 @@ export class ClaudeAgentSdkRuntime implements AgentRuntime {
           usedTokens: Math.round(usage.totalTokens),
           maxTokens: Math.round(usage.maxTokens),
         };
+      },
+      generateTitle: async (description) => {
+        const titling = q as TitlingQuery;
+        if (!titling.generateSessionTitle) {
+          log.warn('the Agent SDK cannot generate session titles');
+          return null;
+        }
+        try {
+          return (await titling.generateSessionTitle(description, { persist: true })) ?? null;
+        } catch (err) {
+          log.warn({ err }, 'generating a session title failed');
+          return null;
+        }
       },
       close: () => {
         if (state.closed) return;
