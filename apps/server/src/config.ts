@@ -30,6 +30,11 @@ const EnvSchema = z.object({
   RG_BIN: optionalString,
   AGENT_HOST_SOCKET: optionalString,
   XDG_RUNTIME_DIR: optionalString,
+  XDG_DATA_HOME: optionalString,
+  MODELBOARD_HISTORY_DIR: optionalString,
+  MODELBOARD_HISTORY_ROOTS: optionalString,
+  SEARCH_HELPER: z.enum(['on', 'off']).default('on'),
+  SEARCH_HELPER_MEMORY_MAX: optionalString,
 });
 
 export interface Config {
@@ -60,6 +65,17 @@ export interface Config {
   /** The ripgrep executable for text search: `RG_BIN`, else `rg` found on PATH. */
   rgBin: string;
   agentHostSocket: string;
+  /** The transcript index history/index.py keeps (read only here). */
+  historyIndexPath: string;
+  /** Folders project names are shown relative to (`MODELBOARD_HISTORY_ROOTS`, colon-separated). */
+  historyRoots: string[];
+  /** history/embed.py, run as the meaning-based search helper; null when turned off. */
+  searchHelperScript: string | null;
+  /**
+   * The helper runs in its own systemd scope with this MemoryMax, so loading the model can't take
+   * the api's memory; null runs it as a plain child (no systemd, or `none`).
+   */
+  searchHelperMemoryMax: string | null;
   /** Offered by /api/models while the agent host cannot be asked. */
   fallbackModels: readonly ModelOption[];
 }
@@ -108,6 +124,20 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     rgBin: e.RG_BIN ? untildify(e.RG_BIN, home) : 'rg',
     chatSearchCmd: untildify(e.CHAT_SEARCH_CMD ?? '~/.local/bin/muxboard', home),
     agentHostSocket: untildify(e.AGENT_HOST_SOCKET ?? defaultSocketPath(e.XDG_RUNTIME_DIR), home),
+    historyIndexPath: join(
+      untildify(
+        e.MODELBOARD_HISTORY_DIR ??
+          join(e.XDG_DATA_HOME ?? join(home, '.local/share'), 'modelboard', 'history'),
+        home,
+      ),
+      'index.db',
+    ),
+    historyRoots: (e.MODELBOARD_HISTORY_ROOTS ?? '').split(':').filter((r) => r !== ''),
+    searchHelperScript: e.SEARCH_HELPER === 'on' ? join(repoRoot, 'history', 'embed.py') : null,
+    searchHelperMemoryMax:
+      process.platform !== 'linux' || e.SEARCH_HELPER_MEMORY_MAX === 'none'
+        ? null
+        : (e.SEARCH_HELPER_MEMORY_MAX ?? '4G'),
     fallbackModels: FALLBACK_MODELS,
   };
 };

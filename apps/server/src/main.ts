@@ -1,6 +1,11 @@
 import { join } from 'node:path';
 import {
   ClaudeAccountDirectory,
+  ClaudeAccountUuids,
+  EmbedHelper,
+  GitProjectFolder,
+  makeHistoryUseCases,
+  SqliteTranscriptIndex,
   ClaudeQuotaFiles,
   CachedGithub,
   CommandChatSearch,
@@ -32,6 +37,20 @@ import { currentRelease } from './release.ts';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
+/** `systemd-run` arguments that run the search helper in its own scope under a memory limit. */
+const searchHelperScope = (memoryMax: string | null): string[] =>
+  memoryMax === null
+    ? []
+    : [
+        'systemd-run',
+        '--user',
+        '--scope',
+        '--quiet',
+        '--collect',
+        '--description=Modelboard search helper',
+        `--property=MemoryMax=${memoryMax}`,
+      ];
+
 const main = async (): Promise<void> => {
   const config = loadConfig();
   const logger = createLogger(config);
@@ -54,13 +73,33 @@ const main = async (): Promise<void> => {
     hub.publish(workspaceId, event);
   });
   const fs = new NodeFileSystem(config.homeDir);
+  const accounts = new ClaudeAccountDirectory(config.claudeAccountCmd);
+  const historyIndex = new SqliteTranscriptIndex(config.historyIndexPath);
+  const history = makeHistoryUseCases({
+    index: historyIndex,
+    semantic:
+      config.searchHelperScript === null
+        ? null
+        : new EmbedHelper({
+            script: config.searchHelperScript,
+            wrapper: searchHelperScope(config.searchHelperMemoryMax),
+            log: (message) => {
+              logger.warn(message);
+            },
+          }),
+    projects: new GitProjectFolder(),
+    accounts,
+    accountUuids: new ClaudeAccountUuids(),
+    homeDir: config.homeDir,
+    roots: config.historyRoots,
+  });
   const useCases = makeUseCases({
     repos: createRepositories(db, logger),
     tx: new KyselyTransactionRunner(db, logger),
     clock: systemClock,
     events: hub,
     fs,
-    accounts: new ClaudeAccountDirectory(config.claudeAccountCmd),
+    accounts,
     chatSearch: new CommandChatSearch(config.chatSearchCmd),
     quota: new ClaudeQuotaFiles(config.quotaDir, { refreshCommand: config.quotaRefreshCmd }),
     textSearch: new RipgrepTextSearch(config.rgBin),
@@ -87,6 +126,7 @@ const main = async (): Promise<void> => {
   });
   const app = createApp({
     useCases,
+    history,
     hub,
     chatActivity: new ChatActivityFeed(hub, loadChatActivitySnapshot(useCases), logger),
     host,
@@ -129,7 +169,7 @@ const main = async (): Promise<void> => {
     hubLink.close();
     machines.close();
     server.close((err) => {
-      Promise.all([host.close(), db.destroy()])
+      Promise.all([host.close(), db.destroy(), historyIndex.close()])
         .catch((closeErr: unknown) => {
           logger.error({ err: closeErr }, 'closing resources failed');
         })

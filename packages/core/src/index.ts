@@ -1,5 +1,6 @@
 export * from './domain/errors.ts';
 export type * from './domain/ports.ts';
+export type * from './domain/transcript-index.ts';
 export type { CoreDeps } from './application/deps.ts';
 export { makeUseCases } from './application/index.ts';
 export type { UseCases } from './application/index.ts';
@@ -25,6 +26,8 @@ export type { DiffUseCases } from './application/diff.ts';
 export type { FileUseCases } from './application/files.ts';
 export type { FsUseCases } from './application/fs.ts';
 export type { GithubUseCases } from './application/github.ts';
+export { highlighted, makeHistoryUseCases } from './application/history.ts';
+export type { HistoryDeps, HistoryUseCases } from './application/history.ts';
 export type { ItemUseCases } from './application/items.ts';
 export type { SettingsUseCases } from './application/settings.ts';
 export { SPAWN_MAX } from './application/spawn-agents.ts';
@@ -47,6 +50,11 @@ export {
   NO_CHAT_SEARCH,
   parseSearchOutput,
 } from './infrastructure/command-chat-search.ts';
+export { ClaudeAccountUuids } from './infrastructure/claude-account-uuids.ts';
+export { EmbedHelper } from './infrastructure/history/embed-helper.ts';
+export type { EmbedHelperOptions } from './infrastructure/history/embed-helper.ts';
+export { GitProjectFolder } from './infrastructure/history/git-project-folder.ts';
+export { SqliteTranscriptIndex } from './infrastructure/history/sqlite-transcript-index.ts';
 export { CachedGithub, NO_GITHUB } from './infrastructure/cached-github.ts';
 export { GitCli, NO_GIT } from './infrastructure/git-cli.ts';
 export { GhCliGithub } from './infrastructure/gh-cli-github.ts';

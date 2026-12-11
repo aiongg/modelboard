@@ -6,7 +6,11 @@ import type { AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
 import type { Repositories } from '@modelboard/core';
 import {
+  ClaudeAccountUuids,
   CommandChatSearch,
+  GitProjectFolder,
+  makeHistoryUseCases,
+  SqliteTranscriptIndex,
   NO_GITHUB,
   NO_QUOTA,
   NO_TRANSCRIPTS,
@@ -52,6 +56,8 @@ export interface TestApp {
   hubLinkFile: string;
   /** Path of the transcript search command; absent until a test writes it. */
   chatSearchCmd: string;
+  /** Where the transcript index is read from (absent until a test writes it). */
+  historyIndexPath: string;
   /** For writing what only the agent host writes, e.g. an agent's Claude session id. */
   repos: Repositories;
   close: () => Promise<void>;
@@ -88,6 +94,17 @@ export const buildTestApp = async (
     transcripts: NO_TRANSCRIPTS,
     git: NO_GIT,
   });
+  const historyIndexPath = join(home, 'history', 'index.db');
+  const historyIndex = new SqliteTranscriptIndex(historyIndexPath);
+  const history = makeHistoryUseCases({
+    index: historyIndex,
+    semantic: null,
+    projects: new GitProjectFolder(),
+    accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve(home) },
+    accountUuids: new ClaudeAccountUuids(),
+    homeDir: home,
+    roots: [],
+  });
   const logger = pino({ level: 'silent' });
   const linked = new LinkedRequests();
   const release = `test-${home.slice(-6)}`;
@@ -103,6 +120,7 @@ export const buildTestApp = async (
   const hubLink = new HubLink({ path: hubLinkFile, release, linked, logger, ...link });
   const app = createApp({
     useCases,
+    history,
     hub,
     chatActivity: new ChatActivityFeed(hub, loadChatActivitySnapshot(useCases), logger, 10),
     host,
@@ -129,11 +147,13 @@ export const buildTestApp = async (
     hubLink,
     hubLinkFile,
     chatSearchCmd,
+    historyIndexPath,
     repos,
     close: async () => {
       hubLink.close();
       machines.close();
       hub.close();
+      await historyIndex.close();
       await db.destroy();
       rmSync(home, { recursive: true, force: true });
     },

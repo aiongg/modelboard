@@ -955,9 +955,10 @@ def fts_query(q, op="AND"):
     return f" {op} ".join('"' + t.replace('"', '""') + '"' for t in terms)
 
 
-def filter_sql(project=None, since=None, until=None, main_only=False, cwds=None):
+def filter_sql(project=None, since=None, until=None, main_only=False, cwds=None, accounts=None):
     """WHERE fragment (each part led by ' AND ', over chunks c and files f) and its params.
-    cwds: exact working directories (an empty list matches nothing)."""
+    cwds: exact working directories (an empty list matches nothing). accounts: account UUIDs;
+    sessions any of them ran, by a session-owner record or a call (an empty list matches nothing)."""
     filters, params = [], []
     if project:
         filters.append("(f.project LIKE ? OR f.cwd LIKE ?)")
@@ -973,6 +974,11 @@ def filter_sql(project=None, since=None, until=None, main_only=False, cwds=None)
         params.append(parse_date(until, end=True))
     if main_only:
         filters.append("f.agent_id IS NULL")
+    if accounts is not None:
+        marks = ",".join("?" * len(accounts))
+        filters.append(f"f.session_id IN (SELECT session_id FROM files WHERE account_uuid IN ({marks})"
+                       f" OR id IN (SELECT file_id FROM usage_daily WHERE account_uuid IN ({marks})))")
+        params += list(accounts) * 2
     return "".join(" AND " + x for x in filters), params
 
 
@@ -1084,11 +1090,11 @@ def ranked_hits(db, query, ranked, limit, per_session):
 
 
 def search(db, query, project=None, since=None, until=None, main_only=False, limit=10, per_session=3,
-           mode="fts", rank_vec=vector_rank, cwds=None):
+           mode="fts", rank_vec=vector_rank, cwds=None, accounts=None):
     """(hits, note). mode: fts (bm25), vec (cosine to the query embedding), or
     hybrid (both, merged by reciprocal rank fusion). vec and hybrid raise
     VecUnavailable when the query cannot be embedded."""
-    where, params = filter_sql(project, since, until, main_only, cwds)
+    where, params = filter_sql(project, since, until, main_only, cwds, accounts)
     if mode == "fts":
         return fts_search(db, query, where, params, limit, per_session)
     vec = rank_vec(query, where, params, CANDIDATES)

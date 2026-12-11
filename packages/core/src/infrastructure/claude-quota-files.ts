@@ -6,6 +6,7 @@ import { toTimestamp } from '@modelboard/shared';
 import type { AccountQuota, QuotaReading, QuotaWindow } from '@modelboard/shared';
 import { z } from 'zod';
 import type { AccountDir, QuotaSource } from '../domain/ports.ts';
+import { ClaudeAccountUuids } from './claude-account-uuids.ts';
 
 const Limit = z.object({ used_percentage: z.number(), resets_at: z.number() });
 type Limit = z.infer<typeof Limit>;
@@ -150,11 +151,6 @@ export interface ClaudeQuotaFilesOptions {
 
 const normalDir = (dir: string): string => resolve(dir);
 
-const UUID_TTL_MS = 5 * 60_000;
-const ClaudeJson = z.object({
-  oauthAccount: z.object({ accountUuid: z.string().min(1).optional() }).nullish(),
-});
-
 /**
  * Plan usage from the files an outside tool keeps in one folder: `<name>.json` with the latest
  * reading and `<name>.history.jsonl` with every change. Files are matched to accounts by the
@@ -171,7 +167,7 @@ export class ClaudeQuotaFiles implements QuotaSource {
   readonly #now: () => number;
   #running = false;
   #lastStart = -Infinity;
-  readonly #uuids = new Map<string, { at: number; value: Promise<string | null> }>();
+  readonly #uuids: ClaudeAccountUuids;
 
   constructor(dir: string, options: ClaudeQuotaFilesOptions = {}) {
     this.#dir = dir;
@@ -181,6 +177,7 @@ export class ClaudeQuotaFiles implements QuotaSource {
     this.#intervalMs = options.refreshIntervalMs ?? 3 * 60_000;
     this.#timeoutMs = options.refreshTimeoutMs ?? 60_000;
     this.#now = options.now ?? Date.now;
+    this.#uuids = new ClaudeAccountUuids({ now: this.#now });
   }
 
   async read(
@@ -192,7 +189,7 @@ export class ClaudeQuotaFiles implements QuotaSource {
         const match = configDir === null ? undefined : readings.get(normalDir(configDir));
         return {
           account: name,
-          accountUuid: configDir === null ? null : await this.#uuidOf(configDir),
+          accountUuid: configDir === null ? null : await this.#uuids.uuidOf(configDir),
           identity,
           reading: match === undefined ? null : await this.#reading(match.reading, match.file),
         };
@@ -219,23 +216,6 @@ export class ClaudeQuotaFiles implements QuotaSource {
       fiveHour: quotaWindow(file.rate_limits.five_hour, writtenAt, history, 'h5'),
       weekly: quotaWindow(file.rate_limits.seven_day, writtenAt, history, 'd7'),
     };
-  }
-
-  /**
-   * The account's UUID: `oauthAccount.accountUuid` in `<configDir>/.claude.json`, the one field
-   * read from it. Cached, since the file is large.
-   */
-  #uuidOf(configDir: string): Promise<string | null> {
-    const key = normalDir(configDir);
-    const cached = this.#uuids.get(key);
-    if (cached !== undefined && this.#now() - cached.at < UUID_TTL_MS) return cached.value;
-    const value = readFile(join(key, '.claude.json'), 'utf8')
-      .then(
-        (text) => ClaudeJson.safeParse(JSON.parse(text)).data?.oauthAccount?.accountUuid ?? null,
-      )
-      .catch(() => null);
-    this.#uuids.set(key, { at: this.#now(), value });
-    return value;
   }
 
   /** The latest reading per config dir, with the file name it was read from (no extension). */
