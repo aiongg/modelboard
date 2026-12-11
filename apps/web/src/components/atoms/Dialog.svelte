@@ -7,8 +7,8 @@
     onClose: () => void;
     /** Accessible name of the dialog. */
     label: string;
-    /** `left`: a drawer sliding in from the left edge. */
-    placement?: 'center' | 'left';
+    /** `left`: a drawer sliding in from the left edge. `confirm`: sized to a short question. */
+    placement?: 'center' | 'left' | 'confirm';
     children: Snippet;
   }
 
@@ -66,6 +66,11 @@
   .center .body {
     width: min(560px, calc(100vw - 32px));
     height: min(640px, calc(100dvh - 64px));
+    border-radius: var(--radius-lg);
+  }
+
+  .confirm .body {
+    width: min(360px, calc(100vw - 32px));
     border-radius: var(--radius-lg);
   }
 

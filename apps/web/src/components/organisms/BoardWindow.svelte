@@ -1,4 +1,5 @@
 <script lang="ts">
+  import MoveDiagonal from '@lucide/svelte/icons/move-diagonal-2';
   import { GRID_SIZE, type Rect, type Size } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
@@ -10,8 +11,11 @@
     snapResizedRect,
     type ResizeEdge,
   } from '../../lib/core/windowGeometry.ts';
+  import Button from '../atoms/Button.svelte';
+  import Dialog from '../atoms/Dialog.svelte';
+  import Icon from '../atoms/Icon.svelte';
   import ResizeHandle from '../atoms/ResizeHandle.svelte';
-  import type { WindowControls } from '../types.ts';
+  import type { WindowControls, WindowRemoval } from '../types.ts';
 
   interface Props {
     rect: Rect;
@@ -29,6 +33,17 @@
     onFront: () => void;
     /** A press or focus anywhere on the window: make it the active one. */
     onActivate: () => void;
+    /**
+     * Small screens: a long press selects the window, and only a selected window moves,
+     * resizes or closes. Otherwise it is part of the board: it can be tapped, panned over and
+     * pinched.
+     */
+    touch: boolean;
+    selected: boolean;
+    onSelect: () => void;
+    onDeselect: () => void;
+    /** What the close button of a selected window does. */
+    removal: WindowRemoval;
     /** The press ended: save whatever changed. */
     onCommit: () => void;
     children: Snippet<[WindowControls]>;
@@ -41,6 +56,11 @@
     zoom,
     label,
     active,
+    touch,
+    selected,
+    onSelect,
+    onDeselect,
+    removal,
     onRect,
     onFront,
     onActivate,
@@ -49,6 +69,17 @@
   }: Props = $props();
 
   let interaction = $state<'idle' | 'moving' | 'resizing'>('idle');
+  /** How long a press rests on a window to select it. */
+  const HOLD_MS = 450;
+
+  let confirming = $state(false);
+  const picked = $derived(touch && selected);
+
+  function requestRemove() {
+    if (removal.warning === null) removal.run();
+    else confirming = true;
+  }
+
   // The latest rect this window sent; the `rect` prop catches up on the next render.
   let start: Rect = { x: 0, y: 0, width: 0, height: 0 };
   let current: Rect = start;
@@ -75,6 +106,27 @@
     },
     onEnd: (moved) => {
       finish(moved, (r) => snapMovedRect(r, minSize));
+    },
+  });
+
+  /** Small screens: the whole window is the drag handle, once selected. */
+  const wholeWindow = drag({
+    getZoom: () => zoom,
+    holdMs: () => (selected ? 0 : HOLD_MS),
+    onHold: () => {
+      onSelect();
+    },
+    onStart: () => {
+      start = current = rect;
+    },
+    onMove: (delta) => {
+      interaction = 'moving';
+      update({ ...start, x: start.x + delta.x, y: start.y + delta.y });
+    },
+    onEnd: (moved, held) => {
+      finish(moved, (r) => snapMovedRect(r, minSize));
+      // A tap on the selected window puts it back.
+      if (!moved && !held) onDeselect();
     },
   });
 
@@ -119,23 +171,32 @@
     const onUp = () => {
       onCommit();
     };
+    // The browser's own long-press menu would fight the one that selects.
+    const onContextMenu = (event: Event) => {
+      if (touch) event.preventDefault();
+    };
     node.addEventListener('pointerdown', onDown, true);
     node.addEventListener('focusin', onFocus);
     node.addEventListener('pointerup', onUp);
+    node.addEventListener('contextmenu', onContextMenu);
     return () => {
       node.removeEventListener('pointerdown', onDown, true);
       node.removeEventListener('focusin', onFocus);
       node.removeEventListener('pointerup', onUp);
+      node.removeEventListener('contextmenu', onContextMenu);
     };
   };
 </script>
 
 <div
   class="window"
+  class:touch
+  class:selected={picked}
   class:settled={interaction === 'idle'}
   role="group"
   aria-label={label}
   data-board-item
+  data-pan-ignore={picked ? '' : undefined}
   data-interaction={interaction}
   style:translate="{rect.x}px {rect.y}px"
   style:width="{rect.width}px"
@@ -143,12 +204,62 @@
   style:z-index={z}
   style:--zoom={zoom}
   {@attach frame}
+  {@attach touch ? wholeWindow : undefined}
 >
   {@render children({ dragHandle, nudge, dragging: interaction === 'moving', active })}
-  {#each RESIZE_EDGES as edge (edge)}
-    <ResizeHandle {edge} attach={resizers[edge]} />
-  {/each}
+  {#if !touch}
+    {#each RESIZE_EDGES as edge (edge)}
+      <ResizeHandle {edge} attach={resizers[edge]} />
+    {/each}
+  {:else if selected}
+    <button
+      type="button"
+      class="control close"
+      aria-label={removal.label}
+      data-drag-ignore
+      onclick={requestRemove}
+    >
+      <Icon icon={removal.icon} size={22} />
+    </button>
+    <div
+      class="control resize"
+      aria-hidden="true"
+      data-drag-ignore
+      data-pan-ignore
+      {@attach resizers.se}
+    >
+      <Icon icon={MoveDiagonal} size={22} />
+    </div>
+  {/if}
 </div>
+
+<!-- Beside the window, so presses in the dialog neither move it nor reach the board. -->
+{#if confirming}
+  <div data-pan-ignore>
+    <Dialog
+      open
+      placement="confirm"
+      label={removal.label}
+      onClose={() => {
+        confirming = false;
+      }}
+    >
+      <p class="warning">{removal.warning}</p>
+      <div class="choices">
+        <Button
+          size="lg"
+          variant="outline"
+          onclick={() => {
+            confirming = false;
+          }}
+        >
+          Cancel
+        </Button>
+        <Button size="lg" variant="primary" onclick={removal.run}>{removal.confirmLabel}</Button>
+      </div>
+    </Dialog>
+  </div>
+{/if}
 
 <style>
   .window {
@@ -163,6 +274,61 @@
       translate var(--duration-fast) var(--ease-out),
       width var(--duration-fast) var(--ease-out),
       height var(--duration-fast) var(--ease-out);
+  }
+
+  .window.touch {
+    -webkit-touch-callout: none;
+  }
+
+  /* Presses on a selected window move it; its content waits. Sizes are in screen pixels. */
+  .window.selected {
+    border-radius: var(--radius-window);
+    outline: calc(3px / var(--zoom, 1)) solid var(--color-accent);
+    outline-offset: calc(2px / var(--zoom, 1));
+    touch-action: none;
+  }
+
+  .window.selected > :global(:not(.control)) {
+    pointer-events: none;
+  }
+
+  .control {
+    position: absolute;
+    z-index: 3;
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    border: 2px solid var(--color-surface);
+    border-radius: 50%;
+    background: var(--color-accent);
+    color: var(--color-ink-inverse);
+    box-shadow: var(--shadow-window);
+    scale: calc(1 / var(--zoom, 1));
+    touch-action: none;
+  }
+
+  .close {
+    top: -24px;
+    right: -24px;
+  }
+
+  .resize {
+    right: -24px;
+    bottom: -24px;
+  }
+
+  .warning {
+    margin: 0;
+    padding: var(--space-4) var(--space-4) 0;
+  }
+
+  .choices {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    padding: var(--space-4);
   }
 
   .window[data-interaction='resizing'] {

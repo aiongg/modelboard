@@ -11,7 +11,7 @@
 
   interface Props {
     chat: AgentChatData;
-    /** From the `BoardWindow` around the agent: the header still moves the window. */
+    /** From the `BoardWindow` around the agent. */
     controls: WindowControls;
     /** The chat should be fetched: the preview is on screen. */
     onLoad: () => void;
@@ -44,7 +44,7 @@
   });
 </script>
 
-<!-- A tap anywhere opens the chat; the header also drags the window, the body pans the board. -->
+<!-- A tap anywhere opens the chat; a drag pans the board. -->
 <section
   class="preview"
   class:dragging={controls.dragging}
@@ -60,7 +60,6 @@
       warnReread={false}
       {attention}
       variant="preview"
-      attach={controls.dragHandle}
     >
       {#snippet leading()}
         <span class="handle"><Icon icon={Bot} size={16} /></span>

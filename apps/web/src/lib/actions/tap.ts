@@ -13,7 +13,7 @@ const TAP_MAX_MS = 600;
  * can't receive that tap too.
  */
 export const tap =
-  (onTap: () => void): Attachment<HTMLElement> =>
+  (onTap: (click: MouseEvent) => void): Attachment<HTMLElement> =>
   (node) => {
     const down = new Set<number>();
     let press: { id: number; x: number; y: number; at: number } | null = null;
@@ -37,10 +37,10 @@ export const tap =
       tapped = event.timeStamp - press.at <= TAP_MAX_MS;
       press = null;
     };
-    const onClick = () => {
+    const onClick = (event: MouseEvent) => {
       if (!tapped) return;
       tapped = false;
-      onTap();
+      onTap(event);
     };
     const onPointerCancel = (event: PointerEvent) => {
       down.delete(event.pointerId);
