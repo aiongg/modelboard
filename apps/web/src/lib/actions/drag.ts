@@ -4,14 +4,16 @@ import type { Attachment } from 'svelte/attachments';
 export interface DragOptions {
   /** Current zoom, to turn screen movement into world movement. */
   readonly getZoom: () => number;
-  readonly onStart?: () => void;
-  /** Movement since the press, in world units. */
-  readonly onMove: (delta: Point) => void;
+  /** `pointer` is where the press began, in client pixels. */
+  readonly onStart?: (pointer: Point) => void;
+  /** Movement since the press, in world units; `pointer` is the pointer in client pixels. */
+  readonly onMove: (delta: Point, pointer: Point) => void;
   /**
    * `moved` is false for a press that never moved past the threshold (a click or tap);
-   * `held` is true when the drag began with a long press.
+   * `held` is true when the drag began with a long press; `cancelled` when the browser
+   * took the pointer away (so the release is not a deliberate drop).
    */
-  readonly onEnd: (moved: boolean, held: boolean) => void;
+  readonly onEnd: (moved: boolean, held: boolean, cancelled: boolean) => void;
   /**
    * How long a press must rest before it becomes a drag; 0 (the default) drags at once.
    * Until then the press belongs to everyone else: it can tap, pan or pinch.
@@ -49,7 +51,7 @@ export const drag =
     const begin = (pointerId: number, start: Point, held: boolean) => {
       node.setPointerCapture(pointerId);
       state = { pointerId, start, zoom: options.getZoom(), moved: false, held };
-      options.onStart?.();
+      options.onStart?.(start);
     };
 
     /** Waits for the press to rest; moving, lifting or a second finger calls it off. */
@@ -110,7 +112,10 @@ export const drag =
       const dy = event.clientY - state.start.y;
       if (!state.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
       state.moved = true;
-      options.onMove({ x: dx / state.zoom, y: dy / state.zoom });
+      options.onMove(
+        { x: dx / state.zoom, y: dy / state.zoom },
+        { x: event.clientX, y: event.clientY },
+      );
     };
 
     const onPointerEnd = (event: PointerEvent) => {
@@ -119,7 +124,7 @@ export const drag =
       if (event.type === 'lostpointercapture' && event.target !== node) return;
       const { moved, held } = state;
       state = null;
-      options.onEnd(moved, held);
+      options.onEnd(moved, held, event.type !== 'pointerup');
     };
 
     node.addEventListener('pointerdown', onPointerDown);

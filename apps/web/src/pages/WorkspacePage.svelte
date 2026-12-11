@@ -24,6 +24,13 @@
   import BoardLayout from '../components/templates/BoardLayout.svelte';
   import type { WindowControls, WindowRemoval } from '../components/types.ts';
   import { isBusy } from '../lib/core/agentStatus.ts';
+  import {
+    NO_DWELL,
+    dwellRemaining,
+    stepDwell,
+    type DropCandidate,
+    type DwellState,
+  } from '../lib/core/attachDrop.ts';
   import { hasCommandModifier, isEditableTarget } from '../lib/actions/keyboard.ts';
   import { MAX_ZOOM, MIN_ZOOM, screenToWorld, type Viewport } from '../lib/core/viewport.ts';
   import { centredRect } from '../lib/core/windowGeometry.ts';
@@ -69,6 +76,76 @@
 
   /** The note whose text should take focus when it mounts. */
   let autoFocusId = $state<ItemId | null>(null);
+
+  /** Dropping a moved window on an agent window: dwell over it, then release to attach. */
+  const FLASH_MS = 1000;
+  let dwell = $state<DwellState>(NO_DWELL);
+  /** The agent window showing why the last drop was refused. */
+  let refused = $state<{ itemId: ItemId; text: string } | null>(null);
+  let dwellTimer: ReturnType<typeof setTimeout> | undefined;
+  let flashTimer: ReturnType<typeof setTimeout> | undefined;
+  let movingId: ItemId | null = null;
+  let lastPoint: Point | null = null;
+  let dragCancelled = false;
+
+  const dropCandidates = (): DropCandidate[] =>
+    [...board.items.values()]
+      .filter((i) => i.kind === 'agent')
+      .map((i) => ({ id: i.id, rect: i, z: i.z }));
+
+  function stepDrop() {
+    clearTimeout(dwellTimer);
+    if (movingId === null) return;
+    const now = performance.now();
+    dwell = stepDwell(dwell, dragCancelled ? null : lastPoint, now, dropCandidates(), movingId);
+    const wait = dwellRemaining(dwell, now);
+    if (wait !== null) dwellTimer = setTimeout(stepDrop, wait);
+  }
+
+  function movePointer(itemId: ItemId, world: Point) {
+    if (movingId !== itemId) {
+      movingId = itemId;
+      dragCancelled = false;
+      dwell = NO_DWELL;
+    }
+    lastPoint = world;
+    stepDrop();
+  }
+
+  function endMove(itemId: ItemId, release: boolean): boolean {
+    const target = dwell.armed && release && movingId === itemId ? dwell.targetId : null;
+    clearTimeout(dwellTimer);
+    movingId = null;
+    lastPoint = null;
+    dwell = NO_DWELL;
+    if (target === null) return false;
+    const targetItem = board.items.get(target);
+    if (targetItem?.kind !== 'agent') return false;
+    if (itemActions.attachItem(targetItem.data.agentId, itemId)) {
+      activeId = target;
+    } else {
+      const already = (agents.draftAttachments.get(targetItem.data.agentId) ?? []).some(
+        (a) => a.itemId === itemId,
+      );
+      refused = { itemId: target, text: already ? 'Already attached' : "Can't attach" };
+      clearTimeout(flashTimer);
+      flashTimer = setTimeout(() => {
+        refused = null;
+      }, FLASH_MS);
+    }
+    return true;
+  }
+
+  function dropHint(item: BoardItem): string | null {
+    if (refused?.itemId === item.id) return refused.text;
+    if (item.kind !== 'agent' || !dwell.armed || dwell.targetId !== item.id) return null;
+    return `Attach to ${agents.get(item.data.agentId)?.title ?? 'agent'}`;
+  }
+
+  $effect(() => () => {
+    clearTimeout(dwellTimer);
+    clearTimeout(flashTimer);
+  });
 
   $effect(() => {
     board.ensureLoaded();
@@ -176,6 +253,11 @@
   };
 
   function onWindowKeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape' && movingId !== null) {
+      dragCancelled = true;
+      stepDrop();
+      return;
+    }
     if (event.repeat || isEditableTarget(event.target) || hasCommandModifier(event)) return;
     const key = event.key.toLowerCase();
     const tool = BOARD_TOOLS.find((t) => t.shortcut.toLowerCase() === key);
@@ -243,6 +325,11 @@
           onCommit={() => {
             board.commit(item.id);
           }}
+          onMovePointer={(world: Point) => {
+            movePointer(item.id, world);
+          }}
+          onMoveEnd={(release: boolean) => endMove(item.id, release)}
+          dropHint={dropHint(item)}
         >
           {#snippet children(controls: WindowControls)}
             <View {item} {controls} ctx={itemContext} />
