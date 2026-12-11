@@ -13,7 +13,7 @@ export class MachinesStore {
   /** A fetch of the list has finished, whether or not it succeeded. */
   attempted = $state(false);
 
-  /** Why the last removal failed. */
+  /** Why the last removal or rename failed. */
   error = $state<string | null>(null);
 
   readonly #gateway: MachineGateway;
@@ -43,6 +43,19 @@ export class MachinesStore {
       return false;
     }
     this.list = this.list.filter((m) => m.id !== id);
+    return true;
+  }
+
+  /** Renames machine `id` on the hub; the list shows the new name only once the hub has taken it. */
+  async rename(id: MachineId, name: string): Promise<boolean> {
+    this.error = null;
+    try {
+      const renamed = await this.#gateway.rename(id, name);
+      this.list = this.list.map((m) => (m.id === id ? { ...m, name: renamed.name } : m));
+    } catch (error) {
+      this.error = errorMessage(error);
+      return false;
+    }
     return true;
   }
 
