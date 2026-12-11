@@ -7,7 +7,7 @@ import {
   type Workspace,
   type WorkspaceId,
 } from '@modelboard/shared';
-import { SvelteMap } from 'svelte/reactivity';
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { nowTimestamp } from '../core/clock.ts';
 import { byRecent, machineTabs, moveMachineTab, nextTabIndex } from '../core/tabs.ts';
 import { errorMessage } from '../ports/errors.ts';
@@ -50,7 +50,15 @@ export class WorkspacesStore {
     machineTabs(this.all.values(), (id) => this.machineOf(id), this.machines),
   );
   readonly recent = $derived(byRecent(this.all.values()));
-  readonly #labels = $derived(workspaceTabLabels(this.tabs.map((w) => w.path)));
+  /** Labels are made unique per machine: the machine badge tells the rest apart. */
+  readonly #labels = $derived.by(() => {
+    const labels = new SvelteMap<MachineId | null, Map<string, string>>();
+    for (const machine of new SvelteSet(this.tabs.map((w) => this.machineOf(w.id)))) {
+      const paths = this.tabs.filter((w) => this.machineOf(w.id) === machine).map((w) => w.path);
+      labels.set(machine, workspaceTabLabels(paths));
+    }
+    return labels;
+  });
 
   readonly #gateway: WorkspaceGateway;
   readonly #cache: KeyedStorage<MachineWorkspaces> | null;
@@ -123,9 +131,9 @@ export class WorkspacesStore {
     return machine === null ? this.homeDir : (this.#homeDirs.get(machine) ?? '');
   }
 
-  /** Tab label: the shortest path tail that tells it apart from the other open tabs. */
+  /** Tab label: the shortest path tail that tells it apart from the other open tabs on its machine. */
   label(workspace: Workspace): string {
-    return this.#labels.get(workspace.path) ?? workspace.path;
+    return this.#labels.get(this.machineOf(workspace.id))?.get(workspace.path) ?? workspace.path;
   }
 
   /** `~/…` form of a path on `machine`. */
