@@ -61,7 +61,7 @@
   }
 
   function onBodyClick(event: MouseEvent) {
-    if (event.target instanceof Element && event.target.closest('a')) return;
+    if (event.target instanceof Element && event.target.closest('a, button')) return;
     // Selecting text to copy it is not a request to edit.
     if (window.getSelection()?.isCollapsed === false) return;
     // The first click only activates the window, so that its text can be scrolled.

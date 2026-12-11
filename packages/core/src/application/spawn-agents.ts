@@ -1,5 +1,5 @@
 import {
-  ITEM_KIND_SPECS,
+  defaultItemSize,
   newAgentId,
   newItemId,
   newWorkspaceId,
@@ -75,6 +75,7 @@ export const makeSpawnAgents =
         groups.set(workspaceId, [...(groups.get(workspaceId) ?? []), index]);
       }
 
+      const settings = await r.settings.get();
       const results: SpawnedAgent[] = [];
       for (const [workspaceId, indexes] of groups) {
         const [board, items] = await Promise.all([
@@ -83,7 +84,7 @@ export const makeSpawnAgents =
         ]);
         if (!board) throw new NotFoundError('workspace', workspaceId);
         const parentWindow = items.find((i) => i.kind === 'agent' && i.data.agentId === parent.id);
-        const size = ITEM_KIND_SPECS.agent.defaultSize;
+        const size = defaultItemSize('agent', settings.windowSize);
         const rects = placeInRowRightOf(
           parentWindow ?? ORIGIN_ANCHOR,
           indexes.map(() => size),

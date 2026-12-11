@@ -141,6 +141,7 @@ describe('use cases', () => {
       InvalidInputError,
     );
 
+    await useCases.settings.updateSettings({ windowSize: 'small' });
     const { agent, item } = await useCases.agents.createAgent(first.workspace.id, {
       agentId: newAgentId(),
       itemId: newItemId(),
@@ -153,7 +154,7 @@ describe('use cases', () => {
       account: 'b',
       status: 'idle',
     });
-    expect(item).toMatchObject({ kind: 'agent', width: 480, height: 600, z: 2 });
+    expect(item).toMatchObject({ kind: 'agent', width: 20 * 24, height: 24 * 24, z: 2 });
     await expect(
       useCases.items.updateItem(item.id, { data: { agentId: newAgentId() } }),
     ).rejects.toBeInstanceOf(InvalidInputError);
@@ -208,7 +209,7 @@ describe('use cases', () => {
     });
     const { board } = await useCases.workspaces.getBoardSnapshot(workspace.id);
     // An obstacle where the second window would go.
-    await useCases.items.createItem(board.id, { id: newItemId(), kind: 'note', x: 1100, y: 10 });
+    await useCases.items.createItem(board.id, { id: newItemId(), kind: 'note', x: 1500, y: 10 });
 
     const spawned = await useCases.spawnAgents(parent.agent.id, [
       { title: 'One' },
@@ -216,8 +217,8 @@ describe('use cases', () => {
       { title: 'Elsewhere', workspacePath: '~/other' },
     ]);
     const [one, two, elsewhere] = spawned;
-    expect(one?.item).toMatchObject({ x: 504, y: 0 });
-    expect(two?.item.x).toBeGreaterThanOrEqual(1100 + 192);
+    expect(one?.item).toMatchObject({ x: 600, y: 0, width: 576, height: 768 });
+    expect(two?.item.x).toBeGreaterThanOrEqual(1500 + 192);
     expect(two && one && rectsOverlap(one.item, two.item)).toBe(false);
     expect(one?.agent).toMatchObject({ model: 'opus', parentAgentId: parent.agent.id });
     expect(elsewhere?.agent.workspaceId).not.toBe(workspace.id);
@@ -317,7 +318,7 @@ describe('use cases', () => {
     events.length = 0;
 
     const note = await board.create(agent.id, { kind: 'note', data: { text: '# Plan\n- a' } });
-    expect(note.rect).toEqual({ x: 504, y: 0, width: 480, height: 624 });
+    expect(note.rect).toEqual({ x: 600, y: 0, width: 480, height: 624 });
     const listing = await board.list(agent.id);
     expect(listing.items.map((i) => [i.kind, i.summary, i.self])).toEqual([
       ['agent', 'New agent (idle)', true],
