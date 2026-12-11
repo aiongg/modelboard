@@ -176,6 +176,33 @@ describe('SessionManager', () => {
     expect(await t.entriesOf(agent.id)).toHaveLength(3);
   });
 
+  it('keeps an idle session open while a background task runs', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const t = await setup();
+      const agent = await t.newAgent();
+      await t.send(agent.id, 'hi');
+      const session = await t.turnSent(0);
+      session.emit(
+        { type: 'session', sessionId: 'sess-1' },
+        { type: 'task', taskId: 'a', running: true },
+      );
+      session.endTurn();
+      await t.statusIs(agent.id, 'idle');
+      // The idle timer armed at turn end expires while the task still runs.
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(session.closed).toBe(false);
+      expect(t.manager.isActive(agent.id)).toBe(true);
+      session.emit({ type: 'task', taskId: 'a', running: false });
+      await vi.advanceTimersByTimeAsync(59_000);
+      expect(session.closed).toBe(false);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(session.closed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('sends messages that arrive mid-turn as the next turn and queues past the limit', async () => {
     const t = await setup(1);
     const a = await t.newAgent();

@@ -107,6 +107,14 @@ export class SdkNormalizer {
       case 'result':
         out.push({ type: 'turn_end', entry: this.#turnResult(msg) });
         break;
+      case 'system':
+        // Ambient tasks are housekeeping; they must not keep a session alive.
+        if (msg.subtype === 'task_started' && !msg.skip_transcript && !msg.ambient) {
+          out.push({ type: 'task', taskId: msg.task_id, running: true });
+        } else if (msg.subtype === 'task_notification') {
+          out.push({ type: 'task', taskId: msg.task_id, running: false });
+        }
+        break;
       default:
         break;
     }
