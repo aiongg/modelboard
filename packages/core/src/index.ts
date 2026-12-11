@@ -48,5 +48,6 @@ export { createDatabase } from './infrastructure/db/database.ts';
 export { runMigrations } from './infrastructure/db/migrate.ts';
 export type { Database } from './infrastructure/db/schema.ts';
 export { NodeFileSystem } from './infrastructure/node-file-system.ts';
+export { defaultSocketPath } from './infrastructure/socket-path.ts';
 export { createRepositories, KyselyTransactionRunner } from './infrastructure/transaction.ts';
 export type { RepositoryLogger } from './infrastructure/repositories/kysely-board-item-repository.ts';
