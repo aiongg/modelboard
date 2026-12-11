@@ -1,0 +1,287 @@
+import {
+  PROVISIONAL_SEQ_MIN,
+  SPAN,
+  type AgentEntry,
+  type AgentEntryDraft,
+  type AgentId,
+  type EntryId,
+} from '@modelboard/shared';
+import type { FileUserLine, SessionFileView } from '../runtime/session-file.ts';
+
+/*
+ * Position keys (`seq`) for a transcript assembled from session files, metadata marks, legacy
+ * rows and the worker's live tail. See `transcript-seq.ts` in shared for the bands.
+ *
+ * Within a session band, `local` is:
+ * - file entry from the line at byte offset `o`, block `b`: `o + 1 + b` (b capped at 63);
+ * - mark anchored after an item on line `o`: `o + 65 + k`, k its rank by mark seq among the
+ *   marks resolved to that line (directly or through other marks);
+ * - mark with no anchor: before everything in its band, `k - 64` (band 0: `1 + k`);
+ * - mark whose anchor is not found: `2^40 + mark seq`, after everything in its band.
+ * Band 0 also holds legacy rows at `legacy seq * 1024`, with marks after them as above.
+ *
+ * A line holding an item is at least 65 bytes plus the marks anchored there, so keys never
+ * reach the next line's.
+ */
+
+const MAX_BLOCK = 63;
+const MARK_GAP = 65;
+const HEAD_ROOM = 64;
+const FALLBACK_LOCAL = 2 ** 40;
+const LEGACY_SCALE = 1024;
+const PROVISIONAL_TICKS_PER_MS = 256;
+
+export const fileKey = (ordinal: number, lineOffset: number, block: number): number =>
+  ordinal * SPAN + lineOffset + 1 + Math.min(block, MAX_BLOCK);
+
+export const legacyKey = (legacySeq: number): number => legacySeq * LEGACY_SCALE;
+
+export const fallbackKey = (ordinal: number, markSeq: number): number =>
+  ordinal * SPAN + FALLBACK_LOCAL + markSeq;
+
+const headKey = (ordinal: number, rank: number): number =>
+  ordinal === 0 ? 1 + rank : ordinal * SPAN - HEAD_ROOM + Math.min(rank, HEAD_ROOM - 1);
+
+/** The next provisional seq after `prev`: increasing, and across worker restarts too. */
+export const nextProvisionalSeq = (prev: number, nowMs: number): number =>
+  Math.max(prev + 1, PROVISIONAL_SEQ_MIN + nowMs * PROVISIONAL_TICKS_PER_MS);
+
+/** One Claude session of the agent; `file` is null when it could not be read. */
+export interface TranscriptBand {
+  /** From 1, in the order the agent's sessions started. */
+  ordinal: number;
+  file: SessionFileView | null;
+}
+
+/** A metadata row: user message, permission request, turn result or notice. */
+export interface TranscriptMark {
+  entry: AgentEntryDraft;
+  /** Write order within the agent. */
+  seq: number;
+  sessionOrdinal: number | null;
+  /** The item it follows; null when nothing preceded it in its session. */
+  afterEntryId: string | null;
+  /** User messages: the uuid of the file line that carries the message, and its block. */
+  claudeUuid: string | null;
+  blockIndex: number | null;
+}
+
+export interface TranscriptSources {
+  agentId: AgentId;
+  bands: readonly TranscriptBand[];
+  marks: readonly TranscriptMark[];
+  /** Archived entries kept from before transcripts were read from files; band 0. */
+  legacy?: readonly AgentEntry[];
+  /** Entries the worker emitted that may not be in a file yet, with provisional seqs. */
+  live?: readonly AgentEntry[];
+}
+
+type Base =
+  | { kind: 'line'; ordinal: number; lineOffset: number }
+  | { kind: 'legacy'; seq: number }
+  | { kind: 'head'; ordinal: number }
+  | { kind: 'fallback' };
+
+const COMPACTED_TEXT = 'Conversation compacted';
+
+const baseKey = (base: Base): string => {
+  switch (base.kind) {
+    case 'line':
+      return `l:${String(base.ordinal)}:${String(base.lineOffset)}`;
+    case 'legacy':
+      return `g:${String(base.seq)}`;
+    case 'head':
+      return `h:${String(base.ordinal)}`;
+    case 'fallback':
+      return 'f';
+  }
+};
+
+/**
+ * Assembles an agent's transcript and keys every entry. Pure: the same sources give the same
+ * entries and seqs, and appending to a file never changes the seq of anything already keyed.
+ * Returns the entries sorted by seq.
+ */
+export function mergeTranscript(sources: TranscriptSources): AgentEntry[] {
+  const { agentId } = sources;
+  const out = new Map<string, AgentEntry>();
+  /** Where each item id sits, for anchors. */
+  const positions = new Map<string, Base>();
+  const userLines = new Map<string, { ordinal: number; line: FileUserLine }>();
+
+  for (const { ordinal, file } of sources.bands) {
+    if (!file) continue;
+    for (const item of file.entries()) {
+      positions.set(item.entry.id, { kind: 'line', ordinal, lineOffset: item.lineOffset });
+      out.set(item.entry.id, {
+        ...item.entry,
+        agentId,
+        createdAt: item.createdAt,
+        seq: fileKey(ordinal, item.lineOffset, item.block),
+      });
+    }
+    for (const line of file.userLines()) {
+      positions.set(line.uuid, { kind: 'line', ordinal, lineOffset: line.lineOffset });
+      if (!userLines.has(line.uuid)) userLines.set(line.uuid, { ordinal, line });
+    }
+    for (const c of file.compactions()) {
+      const id = `compacted:${c.uuid}` as EntryId;
+      const base: Base = { kind: 'line', ordinal, lineOffset: c.lineOffset };
+      positions.set(c.uuid, base);
+      positions.set(id, base);
+      out.set(id, {
+        id,
+        agentId,
+        kind: 'notice',
+        text: COMPACTED_TEXT,
+        createdAt: c.createdAt,
+        seq: fileKey(ordinal, c.lineOffset, 0),
+      });
+    }
+  }
+
+  // User messages found in a file take their line's key.
+  const marksByLine = new Map<string, TranscriptMark[]>();
+  const anchored: TranscriptMark[] = [];
+  for (const mark of sources.marks) {
+    const found = mark.claudeUuid !== null ? userLines.get(mark.claudeUuid) : undefined;
+    if (mark.entry.kind === 'user_message' && found) {
+      const list = marksByLine.get(found.line.uuid) ?? [];
+      list.push(mark);
+      marksByLine.set(found.line.uuid, list);
+    } else {
+      anchored.push(mark);
+    }
+  }
+  for (const { ordinal, line } of userLines.values()) {
+    const marks = marksByLine.get(line.uuid) ?? [];
+    const covered = new Set<number>();
+    for (const mark of marks) {
+      const block = mark.blockIndex ?? 0;
+      covered.add(block);
+      positions.set(mark.entry.id, { kind: 'line', ordinal, lineOffset: line.lineOffset });
+      // A string line that carries several messages holds them joined: keep each mark's text.
+      const fileText = line.isString && marks.length > 1 ? undefined : line.blocks[block];
+      out.set(mark.entry.id, {
+        ...mark.entry,
+        ...(mark.entry.kind === 'user_message' && fileText !== undefined ? { text: fileText } : {}),
+        seq: fileKey(ordinal, line.lineOffset, block),
+      });
+    }
+    if (line.isString && marks.length > 0) continue;
+    line.blocks.forEach((text, block) => {
+      if (covered.has(block)) return;
+      const id = (block === 0 ? line.uuid : `${line.uuid}:${String(block)}`) as EntryId;
+      out.set(id, {
+        id,
+        agentId,
+        kind: 'user_message',
+        text,
+        source: 'user',
+        createdAt: line.createdAt,
+        seq: fileKey(ordinal, line.lineOffset, block),
+      });
+    });
+  }
+
+  const legacy = (sources.legacy ?? []).filter((row) => !positions.has(row.id));
+  for (const row of legacy) positions.set(row.id, { kind: 'legacy', seq: row.seq });
+
+  // Other marks follow their anchor, through other marks if need be.
+  const markById = new Map(anchored.map((m) => [m.entry.id as string, m]));
+  const resolved = new Map<string, Base>();
+  const resolve = (mark: TranscriptMark, seen: Set<string>): Base => {
+    const done = resolved.get(mark.entry.id);
+    if (done) return done;
+    let base: Base;
+    const anchor = mark.afterEntryId;
+    if (anchor === null) {
+      base = { kind: 'head', ordinal: mark.sessionOrdinal ?? 0 };
+    } else {
+      const known = positions.get(anchor);
+      const via = markById.get(anchor);
+      if (known) base = known;
+      else if (via && !seen.has(anchor)) base = resolve(via, seen.add(mark.entry.id));
+      else base = { kind: 'fallback' };
+    }
+    resolved.set(mark.entry.id, base);
+    return base;
+  };
+  const groups = new Map<string, { base: Base; marks: TranscriptMark[] }>();
+  for (const mark of anchored) {
+    const base = resolve(mark, new Set());
+    const key = baseKey(base);
+    const group = groups.get(key) ?? { base, marks: [] };
+    group.marks.push(mark);
+    groups.set(key, group);
+  }
+  const liveSeq = new Map((sources.live ?? []).map((e) => [e.id as string, e.seq]));
+  for (const { base, marks } of groups.values()) {
+    marks.sort((a, b) => a.seq - b.seq);
+    marks.forEach((mark, rank) => {
+      let seq: number;
+      switch (base.kind) {
+        case 'line':
+          seq = base.ordinal * SPAN + base.lineOffset + MARK_GAP + rank;
+          break;
+        case 'legacy':
+          seq = legacyKey(base.seq) + MARK_GAP + rank;
+          break;
+        case 'head':
+          seq = headKey(base.ordinal, rank);
+          break;
+        case 'fallback':
+          seq = liveSeq.get(mark.entry.id) ?? fallbackKey(mark.sessionOrdinal ?? 0, mark.seq);
+          break;
+      }
+      out.set(mark.entry.id, { ...mark.entry, seq });
+    });
+  }
+
+  for (const row of legacy) {
+    if (!out.has(row.id)) out.set(row.id, { ...row, seq: legacyKey(row.seq) });
+  }
+
+  for (const entry of sources.live ?? []) {
+    const known = out.get(entry.id);
+    if (!known) {
+      out.set(entry.id, entry);
+    } else if (
+      known.kind === 'tool_call' &&
+      known.result === null &&
+      entry.kind === 'tool_call' &&
+      entry.result !== null
+    ) {
+      // The call is on disk but its result not yet.
+      out.set(entry.id, { ...known, result: entry.result });
+    }
+  }
+
+  return [...out.values()].sort((a, b) => a.seq - b.seq);
+}
+
+/** The entries after `after`, at most `limit` of them; `entries` sorted by seq. */
+export const entriesAfter = (
+  entries: readonly AgentEntry[],
+  after: number,
+  limit: number,
+): AgentEntry[] => {
+  let lo = 0;
+  let hi = entries.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if ((entries[mid]?.seq ?? Infinity) <= after) lo = mid + 1;
+    else hi = mid;
+  }
+  return entries.slice(lo, lo + limit);
+};
+
+/** The entries whose seq differs from what was sent before, as `agent.rekeyed` carries them. */
+export const changedSeqs = (
+  previous: ReadonlyMap<string, number>,
+  entries: readonly AgentEntry[],
+): { id: EntryId; seq: number }[] =>
+  entries.flatMap((e) => {
+    const before = previous.get(e.id);
+    return before !== undefined && before !== e.seq ? [{ id: e.id, seq: e.seq }] : [];
+  });

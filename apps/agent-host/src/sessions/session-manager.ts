@@ -448,6 +448,8 @@ export class SessionManager {
         records.updateRuntime(agentId, () => ({ claudeSessionId: output.sessionId })).catch(fail);
         return;
       case 'entry':
+        // Subagent steps belong in the subagent's own conversation, not in this transcript.
+        if (output.thread !== undefined) return;
         records.appendEntry(agentId, output.entry).catch(fail);
         return;
       case 'delta':
