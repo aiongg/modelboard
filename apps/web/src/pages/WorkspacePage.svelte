@@ -13,7 +13,7 @@
     type WorkspaceId,
   } from '@modelboard/shared';
   import { flushSync, untrack } from 'svelte';
-  import { BOARD_ITEM_KINDS, BOARD_TOOLS, itemView } from '../boardItems/registry.ts';
+  import { BOARD_ITEM_KINDS, BOARD_TOOLS, itemCard, itemView } from '../boardItems/registry.ts';
   import type { BoardItemContext } from '../boardItems/types.ts';
   import Button from '../components/atoms/Button.svelte';
   import Panel from '../components/atoms/Panel.svelte';
@@ -25,6 +25,7 @@
   import BoardLayout from '../components/templates/BoardLayout.svelte';
   import type { WindowControls, WindowRemoval } from '../components/types.ts';
   import { isBusy } from '../lib/core/agentStatus.ts';
+  import { overviewBelowZoom } from '../lib/core/overview.ts';
   import {
     NO_DWELL,
     dwellRemaining,
@@ -267,6 +268,20 @@
     },
   };
 
+  /** Chat body text size in CSS pixels, read from its token. */
+  function chatTextPx(): number {
+    const probe = document.createElement('span');
+    probe.style.fontSize = 'var(--text-chat)';
+    document.body.append(probe);
+    const px = Number.parseFloat(getComputedStyle(probe).fontSize);
+    probe.remove();
+    return px;
+  }
+
+  const overviewBelow = overviewBelowZoom(chatTextPx());
+  /** Large screens zoomed out too far to read a chat: windows show overview cards. */
+  const overview = $derived(!layout.compact && camera.zoom < overviewBelow);
+
   function removal(item: BoardItem): WindowRemoval {
     const run = () => {
       board.deleteItem(item.id);
@@ -508,6 +523,7 @@
           onZoomTo={() => {
             camera.zoomToRect(item);
           }}
+          card={overview ? itemCard(item, itemContext) : null}
           onCommit={() => {
             board.commit(item.id);
           }}
