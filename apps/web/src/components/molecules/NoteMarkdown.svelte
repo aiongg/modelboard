@@ -25,7 +25,7 @@
     line-height: 1.6;
   }
 
-  .note-markdown :global(.markdown :is(p, ul, ol, pre, blockquote, table, hr)) {
+  .note-markdown :global(.markdown :is(p, ul, ol, pre, .code-block, blockquote, table, hr)) {
     margin: 0 0 1em;
   }
 
