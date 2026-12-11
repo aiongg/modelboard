@@ -6,7 +6,7 @@ import type {
   GithubSource,
   Repositories,
 } from '@modelboard/core';
-import { AGENT_TITLE_MAX, DEFAULT_AGENT_TITLE } from '@modelboard/shared';
+import { AGENT_TITLE_MAX, DEFAULT_AGENT_TITLE, isHandoffTurn } from '@modelboard/shared';
 import type {
   AccountName,
   Agent,
@@ -17,6 +17,7 @@ import type {
   EntryId,
   InternalMessageInput,
   PermissionRequestId,
+  WorkerHandoffInput,
 } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type {
@@ -84,6 +85,11 @@ interface PendingMessage {
   prompt: string;
   /** What an untitled agent is named after. */
   titleText: string;
+  /**
+   * An automatic handoff request: always alone, stored as the turn starts, and dropped when a
+   * message arrives first or the turn cannot start before `notAfter`.
+   */
+  handoff?: { entryId: EntryId; notAfter: number };
 }
 
 /** What the host knows about one agent while it runs. */
@@ -168,8 +174,11 @@ export class SessionManager {
       source: input.source,
       attachments,
       pickup: input.pickup ?? null,
+      handoff: false,
     });
     if (this.#closing) return;
+    // The chat goes on: a handoff waiting for its turn is moot.
+    state.pending = state.pending.filter((m) => !m.handoff);
     const titles = attachments.flatMap(({ item }) => (item ? [item.title] : []));
     state.pending.push({
       prompt: [input.pickup?.context ?? '', messagePrompt(input.text, attachments)]
@@ -178,6 +187,59 @@ export class SessionManager {
       titleText: input.text === '' ? titles.join('\n') : input.text,
     });
     state.looping ??= this.#loop(agent.id, state);
+  }
+
+  /**
+   * Queues an automatic handoff turn if the agent is still as the host saw it (see
+   * `WorkerHandoffInput`) and nothing is open: no turn, queued message, background task or
+   * permission request. Returns whether it was queued.
+   */
+  async handoff(agentId: AgentId, input: WorkerHandoffInput): Promise<boolean> {
+    const agent = await this.#d.records.get(agentId);
+    const state = this.#state(agentId, agent);
+    const queued = state.receiving.then(() => this.#queueHandoff(agent.id, state, input));
+    state.receiving = queued.then(
+      () => undefined,
+      () => undefined,
+    );
+    return queued;
+  }
+
+  async #queueHandoff(
+    agentId: AgentId,
+    state: AgentState,
+    input: WorkerHandoffInput,
+  ): Promise<boolean> {
+    const { records, clock } = this.#d;
+    const notAfter = Date.parse(input.notAfter);
+    if (
+      this.#closing ||
+      state.phase !== 'idle' ||
+      state.pending.length > 0 ||
+      state.looping !== null ||
+      state.unprompted ||
+      state.busy ||
+      state.tasks.size > 0 ||
+      Date.parse(clock.now()) >= notAfter
+    ) {
+      return false;
+    }
+    const agent = await records.get(agentId);
+    if (
+      agent.status !== 'idle' ||
+      agent.lastActivityAt !== input.afterActivityAt ||
+      isHandoffTurn(agent) ||
+      (await this.#d.repos.items.findByAgent(agentId)) === undefined
+    ) {
+      return false;
+    }
+    state.pending.push({
+      prompt: input.text,
+      titleText: '',
+      handoff: { entryId: input.messageId as string as EntryId, notAfter },
+    });
+    state.looping ??= this.#loop(agentId, state);
+    return true;
   }
 
   async interrupt(agentId: AgentId): Promise<void> {
@@ -325,6 +387,8 @@ export class SessionManager {
         if (!slot.immediate) await records.setStatus(agentId, 'queued');
         const granted = await slot.granted;
         state.cancelWait = null;
+        const handoff = state.pending[0]?.handoff;
+        if (handoff && Date.parse(this.#d.clock.now()) >= handoff.notAfter) state.pending = [];
         if (!granted || state.pending.length === 0) {
           if (granted) slots.release();
           state.phase = 'idle';
@@ -336,7 +400,25 @@ export class SessionManager {
         state.unprompted = false;
         let outcome: TurnOutcome;
         try {
-          await records.setStatus(agentId, 'running');
+          // A message arriving from here on waits for the next turn.
+          const handoffMessages = handoff ? state.pending.splice(0) : [];
+          if (handoff) {
+            await records.appendEntry(agentId, {
+              id: handoff.entryId,
+              kind: 'user_message',
+              text: handoffMessages.map((m) => m.prompt).join('\n\n'),
+              source: 'user',
+              attachments: [],
+              pickup: null,
+              handoff: true,
+            });
+            await records.updateRuntime(agentId, (agent, now) => ({
+              status: 'running',
+              handoff: { turnStartedAt: now, afterActivityAt: agent.lastActivityAt },
+            }));
+          } else {
+            await records.setStatus(agentId, 'running');
+          }
           if (state.restartAfterTurn) {
             state.restartAfterTurn = false;
             this.#closeLive(agentId, state);
@@ -345,7 +427,7 @@ export class SessionManager {
           const done = new Promise<TurnOutcome>((resolve) => {
             state.finishTurn = resolve;
           });
-          const messages = state.pending.splice(0);
+          const messages = handoff ? handoffMessages : state.pending.splice(0);
           live.session.send(messages.map((m) => m.prompt).join('\n\n'));
           const titleText = messages.map((m) => m.titleText).join('\n\n');
           void this.#titleIfUntitled(agentId, state, live.session, titleText);
@@ -357,9 +439,11 @@ export class SessionManager {
           slots.release();
           state.phase = 'idle';
         }
-        await this.#afterTurn(agentId, state, outcome).catch((err: unknown) => {
-          logger.error({ err, agentId }, 'recording the end of a turn failed');
-        });
+        await this.#afterTurn(agentId, state, outcome, handoff !== undefined).catch(
+          (err: unknown) => {
+            logger.error({ err, agentId }, 'recording the end of a turn failed');
+          },
+        );
       }
     } finally {
       state.looping = null;
@@ -395,7 +479,13 @@ export class SessionManager {
     }
   }
 
-  async #afterTurn(agentId: AgentId, state: AgentState, outcome: TurnOutcome): Promise<void> {
+  /** A failed handoff turn leaves the agent idle: it was not the user's, its notice is enough. */
+  async #afterTurn(
+    agentId: AgentId,
+    state: AgentState,
+    outcome: TurnOutcome,
+    handoff: boolean,
+  ): Promise<void> {
     const { records, logger, clock } = this.#d;
     let context: AgentContext | null = null;
     if (outcome.error) {
@@ -411,7 +501,7 @@ export class SessionManager {
     const failed =
       outcome.error !== null || (outcome.result?.isError === true && !state.interrupted);
     const result = outcome.result;
-    const status = failed ? 'error' : this.#statusAfterLoop(state);
+    const status = failed && !handoff ? 'error' : this.#statusAfterLoop(state);
     await records.updateRuntime(agentId, (agent) => ({
       status,
       lastActivityAt: clock.now(),

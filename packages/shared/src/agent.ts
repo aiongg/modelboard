@@ -64,6 +64,15 @@ export const EMPTY_USAGE: AgentUsage = {
 export const AgentContext = z.object({ usedTokens: TokenCount, maxTokens: TokenCount });
 export type AgentContext = z.infer<typeof AgentContext>;
 
+/** The agent's last automatic handoff turn: a turn, started by the agent host, asking for a handoff. */
+export const AgentHandoff = z.object({
+  /** The handoff turn's `turnStartedAt`. */
+  turnStartedAt: Timestamp,
+  /** The agent's `lastActivityAt` before the handoff turn: when the turn it hands off ended. */
+  afterActivityAt: Timestamp.nullable(),
+});
+export type AgentHandoff = z.infer<typeof AgentHandoff>;
+
 export const Agent = z.object({
   id: AgentId,
   workspaceId: WorkspaceId,
@@ -83,6 +92,8 @@ export const Agent = z.object({
   lastActivityAt: Timestamp.nullable(),
   usage: AgentUsage,
   context: AgentContext.nullable(),
+  /** Defaults to null because workers on an earlier release send agents without it. */
+  handoff: AgentHandoff.nullable().default(null),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -100,5 +111,15 @@ export type AgentConfigFields = z.infer<typeof AgentConfigFields>;
 /** The agent fields only the agent host writes. */
 export type AgentRuntimeFields = Pick<
   Agent,
-  'claudeSessionId' | 'status' | 'turnStartedAt' | 'lastActivityAt' | 'usage' | 'context'
+  | 'claudeSessionId'
+  | 'status'
+  | 'turnStartedAt'
+  | 'lastActivityAt'
+  | 'usage'
+  | 'context'
+  | 'handoff'
 >;
+
+/** The agent's current or last turn is its automatic handoff: no other turn started since. */
+export const isHandoffTurn = (agent: Pick<Agent, 'handoff' | 'turnStartedAt'>): boolean =>
+  agent.handoff !== null && agent.handoff.turnStartedAt === agent.turnStartedAt;

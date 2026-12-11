@@ -188,6 +188,7 @@ describe('api', () => {
         lastActivityAt,
         usage: EMPTY_USAGE,
         context: null,
+        handoff: null,
       } as const;
       await t.repos.agents.updateRuntime(body.agentId, runtime, lastActivityAt);
       return body;

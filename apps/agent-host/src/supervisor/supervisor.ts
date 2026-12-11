@@ -2,10 +2,16 @@ import { chmodSync, mkdirSync, readdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { NotFoundError } from '@modelboard/core';
 import type { BoardOperations, Repositories, SpawnAgents } from '@modelboard/core';
-import { AgentId, WORKER_PROTOCOL_VERSION, workerPaths } from '@modelboard/shared';
+import {
+  AgentId,
+  WORKER_PROTOCOL_VERSION,
+  WorkerHandoffReply,
+  workerPaths,
+} from '@modelboard/shared';
 import type {
   InternalMessageInput,
   PermissionRequestId,
+  WorkerHandoffInput,
   WorkerHello,
   WorkerSlotState,
   WorkerStreamMessage,
@@ -129,6 +135,18 @@ export class WorkerSupervisor implements LinkCommands {
         await delay(200 * attempt);
       }
     }
+  }
+
+  /**
+   * Asks the agent's worker, started if need be, for an automatic handoff turn. Returns whether
+   * it queued one; a worker on a release without handoffs answers 404 and gets none.
+   */
+  async handoff(agentId: AgentId, input: WorkerHandoffInput): Promise<boolean> {
+    const link = await this.#ensureWorker(agentId);
+    const reply = await workerRequest(link.socketPath, 'POST', workerPaths.handoff(), input);
+    if (reply.status === 404) return false;
+    if (reply.status !== 200) throw this.#replyError(link, workerPaths.handoff(), reply);
+    return WorkerHandoffReply.parse(reply.body).queued;
   }
 
   async interrupt(agentId: AgentId): Promise<void> {

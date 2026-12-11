@@ -52,6 +52,11 @@ export const UserMessageEntry = EntryBase.extend({
   source: MessageSource,
   attachments: z.array(AttachmentSnapshot).default([]),
   pickup: PickupSnapshot.nullable().default(null),
+  /**
+   * The agent host sent this message by itself, asking for a handoff while the chat's prompt
+   * cache was still warm; the reply to it is the handoff. Its source is `user`.
+   */
+  handoff: z.boolean().default(false),
 });
 
 export const AssistantTextEntry = EntryBase.extend({

@@ -81,6 +81,7 @@ const toTurns = (entries: readonly AgentEntry[]): Turn[] => {
 };
 
 const messageText = (message: UserMessage, max: number): string => {
+  if (message.handoff) return '(automatic request for a handoff)';
   const notes = [
     ...(message.source === 'user' ? [] : ['(sent by another agent)']),
     ...(message.pickup ? [`(picked up from "${message.pickup.title}")`] : []),
@@ -100,6 +101,16 @@ const renderTurn = (turn: Turn): string =>
     ...turn.messages.map((m) => `### User\n\n${messageText(m, MESSAGE_MAX)}`),
     ...(turn.reply === null ? [] : [`### Agent\n\n${clip(turn.reply, REPLY_MAX)}`]),
   ].join('\n\n');
+
+/**
+ * The handoff the chat's agent wrote: the reply to an automatic handoff request that is the
+ * chat's last turn. Null when the last turn is anything else or has no reply.
+ */
+const handoffReply = (turns: readonly Turn[]): string | null => {
+  const last = turns.at(-1);
+  if (!last || last.messages.length !== 1 || last.messages[0]?.handoff !== true) return null;
+  return last.reply;
+};
 
 /** What a pickup's first message carries about the chat it picks up from. */
 export interface PickupContext {
@@ -135,6 +146,7 @@ export const buildPickupContext = async (
     window = start === -1 ? [] : recent.slice(start);
   }
   const turns = toTurns(window);
+  const handoff = handoffReply(turns);
 
   const kept: { turn: Turn; text: string }[] = [];
   let budget = PICKUP_TURNS_MAX;
@@ -160,16 +172,42 @@ export const buildPickupContext = async (
       : `To read more of the old chat, call ${BOARD_READ} with itemId "${fromItemId}" and ` +
         `detail "transcript": it returns its last ${String(TRANSCRIPT_RECENT)} entries, tool ` +
         'calls included.';
-  const intro = [
+  const moved =
     `The user moved to this new chat from the chat "${from.title}" on this board, which had ` +
-      'grown large. Below is a digest of it: ' +
+    'grown large. ';
+  const checkTree =
+    'Before you change anything, check the working tree (git status, git diff) for work in ' +
+    'progress the old chat left. The user may add a message after this block.';
+  const attrs =
+    `title="${attribute(from.title)}" agent_id="${from.id}"` +
+    (fromItemId === null ? '' : ` item_id="${fromItemId}"`);
+  const wrap = (parts: string[]): string =>
+    [`<${TAG} ${attrs}>`, ...parts.map(body), `</${TAG}>`].join('\n\n');
+
+  if (handoff !== null) {
+    const parts = [
+      moved + 'Below is the handoff its agent wrote for a new session when asked for one.',
+      reading,
+      checkTree,
+      ...(carried === null
+        ? []
+        : [
+            `## First request\n\nMade in an earlier chat that the old chat picked up from:\n\n${carried}`,
+          ]),
+      `## Handoff\n\n${clip(handoff, PICKUP_TURNS_MAX)}`,
+    ];
+    return { context: wrap(parts), firstRequest };
+  }
+
+  const intro = [
+    moved +
+      'Below is a digest of it: ' +
       (first === null && turns.length === 0
         ? 'it has no messages.'
         : "the user's messages and the agent's final reply of each turn, without the steps " +
           `in between${leftOut ? '; turns in the middle are left out' : ''}.`),
     reading,
-    'Before you change anything, check the working tree (git status, git diff) for work in ' +
-      'progress the old chat left. The user may add a message after this block.',
+    checkTree,
   ];
   const sections = [
     ...(showFirst
@@ -186,11 +224,5 @@ export const buildPickupContext = async (
         ]
       : []),
   ];
-  const attrs =
-    `title="${attribute(from.title)}" agent_id="${from.id}"` +
-    (fromItemId === null ? '' : ` item_id="${fromItemId}"`);
-  const context = [`<${TAG} ${attrs}>`, ...[...intro, ...sections].map(body), `</${TAG}>`].join(
-    '\n\n',
-  );
-  return { context, firstRequest };
+  return { context: wrap([...intro, ...sections]), firstRequest };
 };

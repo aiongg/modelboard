@@ -1,6 +1,20 @@
 import { z } from 'zod';
 import { AccountName, Effort, EFFORTS, ModelId } from './agent.ts';
 
+export const HANDOFF_INSTRUCTION_MAX = 4_000;
+
+/** What an automatic handoff turn asks for when the user has set no instruction of their own. */
+export const DEFAULT_HANDOFF_INSTRUCTION =
+  'Automatic request, not from the user: this chat has been idle and its context is large, so ' +
+  'the user may continue in a new session. Reply with a handoff for that session, as your ' +
+  'reply itself: self-contained, covering the goal, decisions made and instructions from the ' +
+  'user that still apply, the state of the work (what is done, what is in progress, which ' +
+  'files), and the next steps. Do not write files or change anything.';
+
+/** The text an automatic handoff turn sends. */
+export const handoffInstruction = (settings: Pick<Settings, 'handoffInstruction'>): string =>
+  settings.handoffInstruction.trim() || DEFAULT_HANDOFF_INSTRUCTION;
+
 export const Settings = z.object({
   defaultModel: ModelId,
   defaultEffort: Effort,
@@ -17,6 +31,18 @@ export const Settings = z.object({
     .max(7 * 24 * 60),
   /** A cold chat with at least this much context offers to pick up in a new chat. */
   coldContextTokens: z.number().int().min(0),
+  /**
+   * A chat with at least `coldContextTokens` of context that has been idle `handoffAfterMinutes`
+   * gets one turn asking for a handoff, while its prompt cache is still warm.
+   */
+  autoHandoff: z.boolean(),
+  handoffAfterMinutes: z
+    .number()
+    .int()
+    .min(1)
+    .max(7 * 24 * 60),
+  /** What the handoff turn sends, e.g. a slash command; empty: `DEFAULT_HANDOFF_INSTRUCTION`. */
+  handoffInstruction: z.string().max(HANDOFF_INSTRUCTION_MAX),
 });
 export type Settings = z.infer<typeof Settings>;
 
@@ -26,6 +52,9 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultAccount: null,
   coldAfterMinutes: 55,
   coldContextTokens: 150_000,
+  autoHandoff: true,
+  handoffAfterMinutes: 50,
+  handoffInstruction: '',
 };
 
 export const UpdateSettingsPatch = Settings.partial()

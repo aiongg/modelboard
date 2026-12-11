@@ -12,7 +12,13 @@ import {
   runMigrations,
   systemClock,
 } from '@modelboard/core';
-import { newAgentId, newItemId, newMessageId, newWorkspaceId } from '@modelboard/shared';
+import {
+  newAgentId,
+  newItemId,
+  newMessageId,
+  newWorkspaceId,
+  toTimestamp,
+} from '@modelboard/shared';
 import type {
   Agent,
   AgentId,
@@ -372,6 +378,44 @@ describe('SessionManager', () => {
     const quiet = await t.turnSent(1);
     expect(quiet.sent).toEqual(['DIGEST']);
     expect(quiet.titleRequests).toEqual([]);
+  });
+
+  it('queues a handoff turn only with nothing open, and drops it for a message that comes first', async () => {
+    const t = await setup(1);
+    const agent = await t.newAgent();
+    const other = await t.newAgent();
+    await t.send(agent.id, 'hi');
+    const session = await t.turnSent(0);
+    session.emit({ type: 'task', taskId: 'a', running: true });
+    session.endTurn();
+    await t.statusIs(agent.id, 'idle');
+    const endedAt = (await t.agentOf(agent.id)).lastActivityAt;
+    if (endedAt === null) throw new Error('no last activity');
+    const ask = (afterActivityAt = endedAt) =>
+      t.manager.handoff(agent.id, {
+        messageId: newMessageId(),
+        text: 'handoff please',
+        afterActivityAt,
+        notAfter: toTimestamp(new Date(Date.now() + 60_000)),
+      });
+    // A background task still runs.
+    expect(await ask()).toBe(false);
+    session.emit({ type: 'task', taskId: 'a', running: false });
+    // The host saw an earlier turn.
+    expect(await ask(toTimestamp(new Date(0)))).toBe(false);
+
+    // Another agent holds the only slot: the handoff waits, and a message replaces it.
+    await t.send(other.id, 'busy');
+    const otherSession = await t.turnSent(1);
+    expect(await ask()).toBe(true);
+    await t.statusIs(agent.id, 'queued');
+    await t.send(agent.id, 'go on');
+    otherSession.endTurn();
+    await vi.waitFor(() => {
+      expect(session.sent).toEqual(['hi', 'go on']);
+    });
+    const messages = (await t.entriesOf(agent.id)).filter((e) => e.kind === 'user_message');
+    expect(messages.map((e) => e.kind === 'user_message' && e.handoff)).toEqual([false, false]);
   });
 
   it('titles an untitled agent from its first message, but never over a rename', async () => {

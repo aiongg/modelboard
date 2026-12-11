@@ -14,11 +14,17 @@ import {
   InternalPermissionInput,
   PermissionRequestId,
   WORKER_PROTOCOL_VERSION,
+  WorkerHandoffInput,
   workerPaths,
   WorkerSlotInput,
   WorkerToolResult,
 } from '@modelboard/shared';
-import type { AgentId, WorkerHello, WorkerStreamMessage } from '@modelboard/shared';
+import type {
+  AgentId,
+  WorkerHandoffReply,
+  WorkerHello,
+  WorkerStreamMessage,
+} from '@modelboard/shared';
 import type { Logger } from 'pino';
 import {
   accepted,
@@ -170,6 +176,12 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
         if (exiting) throw new LinkError('host_unavailable', 'The agent worker is exiting');
         await manager.sendMessage(agentId, input);
         break;
+      }
+      case workerPaths.handoff(): {
+        const input = parse(WorkerHandoffInput, await readJson(req));
+        const queued = !exiting && (await manager.handoff(agentId, input));
+        sendJson(res, 200, { queued } satisfies WorkerHandoffReply);
+        return;
       }
       case workerPaths.interrupt():
         await manager.interrupt(agentId);

@@ -22,6 +22,7 @@ import { AgentRecords } from './sessions/agent-records.ts';
 import { ModelCatalog } from './sessions/model-catalog.ts';
 import { InProcessWorkerLauncher, SystemdWorkerLauncher } from './supervisor/launcher.ts';
 import { ProcMeminfoProbe, SlotScheduler } from './supervisor/slot-scheduler.ts';
+import { HandoffScheduler } from './supervisor/handoff-scheduler.ts';
 import { WorkerSupervisor } from './supervisor/supervisor.ts';
 import { startWorker } from './worker/worker.ts';
 
@@ -118,6 +119,13 @@ const main = async (): Promise<void> => {
   const { adopted, recovered } = await supervisor.start();
   if (adopted > 0) logger.info({ adopted }, 'adopted running agent workers');
   if (recovered > 0) logger.info({ recovered }, 'reset agents interrupted by the last stop');
+  const handoffs = new HandoffScheduler({
+    repos,
+    clock: systemClock,
+    handoff: (agentId, input) => supervisor.handoff(agentId, input),
+    logger,
+  });
+  handoffs.start();
 
   const link = createLinkServer({
     commands: supervisor,
@@ -154,6 +162,7 @@ const main = async (): Promise<void> => {
     });
     link.endStreams();
     link.server.closeIdleConnections();
+    handoffs.close();
     supervisor.close();
     void (inProcess?.shutdown('Interrupted: agent host stopped.') ?? Promise.resolve())
       .then(() => closed)

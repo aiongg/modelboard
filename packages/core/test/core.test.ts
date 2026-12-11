@@ -361,6 +361,7 @@ describe('use cases', () => {
       source: 'user',
       attachments: [],
       pickup: null,
+      handoff: false,
     });
     await entries.upsert({ ...base, id: 'e2' as EntryId, kind: 'assistant_text', text: 'Hel' });
     const updated = await entries.upsert({
@@ -439,6 +440,7 @@ describe('use cases', () => {
       reply: string,
       agentId = from.id,
       pickup: PickupSnapshot | null = null,
+      handoff = false,
     ) => {
       const base = { agentId, createdAt: new Date().toISOString() as Timestamp };
       const entries = deps.repos.entries;
@@ -450,6 +452,7 @@ describe('use cases', () => {
         source: 'user',
         attachments: [],
         pickup,
+        handoff,
       });
       await entries.upsert({ ...base, id: id(), kind: 'assistant_text', text: 'Let me look.' });
       await entries.upsert({
@@ -539,6 +542,20 @@ describe('use cases', () => {
     expect(chained.pickup.context).toContain('carry on');
     expect(chained.pickup.context.length).toBeLessThan(30_000);
     expect(chained.pickup.context.match(/<\/picked_up_chat/g)).toHaveLength(1);
+
+    // After an automatic handoff turn, a pickup passes its reply on instead of a digest.
+    await turn('Write a handoff.', 'HANDOFF-BODY', from.id, null, true);
+    const handedOff = await useCases.agents.pickUp(from.id, {
+      ...input,
+      agentId: newAgentId(),
+      itemId: newItemId(),
+      messageId: newMessageId(),
+    });
+    expect(handedOff.pickup.context).toContain('HANDOFF-BODY');
+    expect(handedOff.pickup.context).not.toContain('reply-40-end');
+    expect(handedOff.pickup.context).not.toContain('Write a handoff.');
+    expect(handedOff.pickup.context).toContain(`itemId "${fromItem.id}"`);
+    expect(handedOff.pickup.firstRequest).toBe('FIRST-REQUEST');
   });
 });
 
