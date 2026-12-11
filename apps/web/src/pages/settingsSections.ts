@@ -3,11 +3,13 @@ import Clock from '@lucide/svelte/icons/clock';
 import LayoutGrid from '@lucide/svelte/icons/layout-grid';
 import Laptop from '@lucide/svelte/icons/laptop';
 import MonitorSmartphone from '@lucide/svelte/icons/monitor-smartphone';
+import UserRound from '@lucide/svelte/icons/user-round';
 import type { SettingsSectionView } from '../components/types.ts';
 import { SETTINGS_SECTIONS, type SettingsSection } from '../lib/routing/routes.ts';
 
 const SECTION_VIEWS: Record<SettingsSection, Omit<SettingsSectionView, 'id'>> = {
   agents: { label: 'New agents', icon: Bot },
+  accounts: { label: 'Claude accounts', icon: UserRound },
   idle: { label: 'Idle chats and handoff', icon: Clock },
   board: { label: 'Board', icon: LayoutGrid },
   machines: { label: 'Machines', icon: Laptop },

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AccountLabel } from './accounts.ts';
 import { AccountName, Effort, EFFORTS, ModelId } from './agent.ts';
 import { WindowSize } from './board-item.ts';
 
@@ -73,10 +74,18 @@ const SettingsFields = z.object({
   windowSize: WindowSize,
   /** The most columns of code "fit width" makes room for. */
   codeWidth: CodeWidth,
+  /** Display names of this machine's Claude accounts, by account name. */
+  accountLabels: z.record(AccountName, AccountLabel),
 });
 
-/** As stored and sent by other releases: a settings object without `codeWidth` gets 100. */
-export const Settings = SettingsFields.extend({ codeWidth: CodeWidth.default('100') });
+/**
+ * As stored and sent by other releases: a settings object without `codeWidth` gets 100, one
+ * without `accountLabels` none.
+ */
+export const Settings = SettingsFields.extend({
+  codeWidth: CodeWidth.default('100'),
+  accountLabels: z.record(AccountName, AccountLabel).default({}),
+});
 export type Settings = z.infer<typeof Settings>;
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -90,14 +99,33 @@ export const DEFAULT_SETTINGS: Settings = {
   handoffInstruction: '',
   windowSize: 'medium',
   codeWidth: '100',
+  accountLabels: {},
 };
 
+/**
+ * Changes the fields it names. `accountLabels` changes only the accounts it names: a label sets
+ * one, null removes it.
+ */
 export const UpdateSettingsPatch = SettingsFields.partial()
+  .extend({ accountLabels: z.record(AccountName, AccountLabel.nullable()).optional() })
   .strict()
   .refine((patch) => Object.keys(patch).length > 0, {
     error: 'Patch must change at least one field',
   });
 export type UpdateSettingsPatch = z.infer<typeof UpdateSettingsPatch>;
+
+export const applySettingsPatch = (current: Settings, patch: UpdateSettingsPatch): Settings => {
+  const { accountLabels, ...fields } = patch;
+  const next: Record<string, unknown> = { ...current };
+  for (const [key, value] of Object.entries(fields)) if (value !== undefined) next[key] = value;
+  if (accountLabels !== undefined) {
+    const merged = { ...current.accountLabels, ...accountLabels };
+    next['accountLabels'] = Object.fromEntries(
+      Object.entries(merged).filter(([, label]) => label !== null),
+    );
+  }
+  return next as Settings;
+};
 
 /** A Claude login known to `claude-account`. */
 export const Account = z.object({
