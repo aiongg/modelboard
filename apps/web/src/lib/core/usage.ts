@@ -30,6 +30,16 @@ export const formatElapsed = (ms: number): string => {
   return unit === '' ? 'just now' : `${value} ${unit} ago`;
 };
 
+/** "now", "54m", "3h", "2d": the age at a glance. */
+export const formatAge = (ms: number): string =>
+  ms < MINUTE
+    ? 'now'
+    : ms < HOUR
+      ? `${Math.floor(ms / MINUTE)}m`
+      : ms < DAY
+        ? `${Math.floor(ms / HOUR)}h`
+        : `${Math.floor(ms / DAY)}d`;
+
 export const isCacheExpired = (lastActivityAt: string | null, now: number): boolean =>
   lastActivityAt !== null && now - Date.parse(lastActivityAt) > CACHE_TTL_MS;
 

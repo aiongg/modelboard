@@ -14,8 +14,6 @@
     /** Plan usage of an account, shown in the account list. */
     planUsage?: ((account: string | null) => PlanUsage | null) | undefined;
     onNeedQuota?: (() => void) | undefined;
-    /** The chat has turns, so an account change rereads all of it. */
-    warnReread: boolean;
     /** What the agent is doing, as the user should see it at a glance. */
     activity: AgentActivity;
     /** `preview`: read-only, for board previews on small screens. */
@@ -34,7 +32,6 @@
     accounts,
     planUsage,
     onNeedQuota,
-    warnReread,
     activity,
     variant,
     attach,
@@ -77,7 +74,6 @@
         {accounts}
         {planUsage}
         onOpen={onNeedQuota}
-        {warnReread}
         compact={width < NARROW}
         onChange={(account: string | null) => {
           onConfigure?.({ account });
