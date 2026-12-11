@@ -12,7 +12,7 @@
   let { children, background }: Props = $props();
 </script>
 
-<div class="fullscreen" style:background {@attach fitVisualViewport}>
+<div class="fullscreen" data-item-fullscreen style:background {@attach fitVisualViewport}>
   {@render children()}
 </div>
 
