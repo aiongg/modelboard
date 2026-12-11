@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { get } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
@@ -262,6 +262,33 @@ describe('api', () => {
     const res = await request(t.app).get('/api/fs/dirs').query({ path: '/etc' }).expect(403);
     expect(res.body).toMatchObject({ error: { code: 'forbidden' } });
     await request(t.app).get('/api/fs/dirs').query({ path: 'relative' }).expect(400);
+  });
+
+  it('serves workspace files read-only, inside the workspace folder', async () => {
+    const { workspace } = await openWorkspace();
+    writeFileSync(join(t.home, 'proj', 'a.ts'), 'const a = 1;\n');
+    writeFileSync(join(t.home, 'proj', 'shot.png'), 'png bytes');
+    symlinkSync(join(t.home, 'proj'), join(t.home, 'proj', 'loop'));
+    symlinkSync(t.home, join(t.home, 'proj', 'up'));
+    const files = `/api/workspaces/${workspace.id}/files`;
+    const list = await request(t.app).get(`${files}/list`).expect(200);
+    expect(list.body).toEqual({
+      entries: [
+        { name: 'loop', kind: 'dir' },
+        { name: 'a.ts', kind: 'file', size: 13 },
+        { name: 'shot.png', kind: 'file', size: 9 },
+      ],
+    });
+    const content = await request(t.app).get(`${files}/content`).query({ path: 'loop/a.ts' });
+    expect(content.body).toMatchObject({ kind: 'text', language: 'typescript', size: 13 });
+    const stat = await request(t.app).get(`${files}/stat`).query({ path: 'a.ts' }).expect(200);
+    expect(stat.body).toMatchObject({ kind: 'file', size: 13 });
+    const raw = await request(t.app).get(`${files}/raw`).query({ path: 'shot.png' }).expect(200);
+    expect(raw.headers['content-type']).toBe('image/png');
+    expect(raw.headers['x-content-type-options']).toBe('nosniff');
+    await request(t.app).get(`${files}/content`).query({ path: '../x' }).expect(400);
+    await request(t.app).get(`${files}/list`).query({ path: 'up' }).expect(403);
+    await request(t.app).get(`${files}/content`).query({ path: 'nope.ts' }).expect(404);
   });
 
   it('guards the api with the password session', async () => {

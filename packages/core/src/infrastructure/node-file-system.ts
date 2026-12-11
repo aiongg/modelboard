@@ -1,7 +1,8 @@
-import { access, mkdir, readdir, realpath, stat } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { access, mkdir, open, readdir, realpath, stat } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
-import type { DirEntry } from '@modelboard/shared';
+import type { DirEntry, FileEntry, FileStat } from '@modelboard/shared';
 import { InvalidInputError, NotFoundError, PathNotAllowedError } from '../domain/errors.ts';
 import type { FileSystem } from '../domain/ports.ts';
 
@@ -11,6 +12,46 @@ const errorCode = (err: unknown): string | undefined =>
     : undefined;
 
 const MISSING = new Set(['ENOENT', 'ENOTDIR', 'EACCES', 'ELOOP']);
+
+/** Never listed in a file window: git's own data, and dependency and build folders. */
+const NEVER_LISTED = new Set(['.git', 'node_modules', 'target']);
+
+const GIT_TIMEOUT_MS = 5_000;
+
+const isWithin = (root: string, path: string): boolean =>
+  path === root || path.startsWith(`${root}/`);
+
+/**
+ * The names in `dir` that git ignores, asked in one `git check-ignore` run. None when `dir` is
+ * not in a git repository or git fails.
+ */
+const gitIgnored = (dir: string, names: readonly string[]): Promise<Set<string>> =>
+  new Promise((done) => {
+    if (names.length === 0) {
+      done(new Set());
+      return;
+    }
+    const git = spawn('git', ['check-ignore', '-z', '--stdin'], {
+      cwd: dir,
+      stdio: ['pipe', 'pipe', 'ignore'],
+      timeout: GIT_TIMEOUT_MS,
+    });
+    const chunks: Buffer[] = [];
+    git.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
+    git.on('error', () => {
+      done(new Set());
+    });
+    git.on('close', (code) => {
+      // 0: some ignored, 1: none; anything else (128: not a repository) counts as none.
+      if (code !== 0) {
+        done(new Set());
+        return;
+      }
+      done(new Set(Buffer.concat(chunks).toString('utf8').split('\0').filter(Boolean)));
+    });
+    git.stdin.on('error', () => undefined);
+    git.stdin.end(names.map((n) => `${n}\0`).join(''));
+  });
 
 /** FileSystem on node:fs, confined to the home directory after resolving symlinks. */
 export class NodeFileSystem implements FileSystem {
@@ -83,6 +124,84 @@ export class NodeFileSystem implements FileSystem {
       return true;
     } catch {
       return false;
+    }
+  }
+
+  /** `path` inside `realRoot` resolved through symlinks, confined to `realRoot`. */
+  async #resolveInside(realRoot: string, path: string): Promise<string> {
+    const joined = resolve(realRoot, path);
+    if (!isWithin(realRoot, joined)) throw new PathNotAllowedError(path, 'the workspace folder');
+    let real: string;
+    try {
+      real = await realpath(joined);
+    } catch (err) {
+      if (MISSING.has(errorCode(err) ?? '')) throw new NotFoundError('file', path);
+      throw err;
+    }
+    if (!isWithin(realRoot, real)) throw new PathNotAllowedError(path, 'the workspace folder');
+    return real;
+  }
+
+  async statInside(root: string, path: string): Promise<FileStat & { realPath: string }> {
+    const realPath = await this.#resolveInside(await this.realDir(root), path);
+    const info = await stat(realPath);
+    if (!info.isDirectory() && !info.isFile()) throw new NotFoundError('file', path);
+    return {
+      realPath,
+      kind: info.isDirectory() ? 'dir' : 'file',
+      size: info.isDirectory() ? 0 : info.size,
+      mtime: Math.floor(info.mtimeMs),
+    };
+  }
+
+  async listInside(root: string, path: string): Promise<FileEntry[]> {
+    // The workspace folder itself must be inside home.
+    const realRoot = await this.realDir(root);
+    const dir = await this.#resolveInside(realRoot, path);
+    let dirents;
+    try {
+      dirents = await readdir(dir, { withFileTypes: true });
+    } catch (err) {
+      if (MISSING.has(errorCode(err) ?? '')) throw new NotFoundError('folder', path);
+      throw err;
+    }
+    const candidates = dirents.filter((d) => !NEVER_LISTED.has(d.name));
+    const ignored = await gitIgnored(
+      dir,
+      candidates.map((d) => d.name),
+    );
+    const entries = await Promise.all(
+      candidates
+        .filter((d) => !ignored.has(d.name))
+        .map(async (d): Promise<FileEntry | undefined> => {
+          const entryPath = join(dir, d.name);
+          try {
+            const target = d.isSymbolicLink() ? await realpath(entryPath) : entryPath;
+            if (!isWithin(realRoot, target)) return undefined;
+            const info = await stat(target);
+            if (info.isDirectory()) return { name: d.name, kind: 'dir' };
+            if (info.isFile()) return { name: d.name, kind: 'file', size: info.size };
+          } catch {
+            // Broken links and entries that vanished meanwhile are left out.
+          }
+          return undefined;
+        }),
+    );
+    return entries
+      .filter((e): e is FileEntry => e !== undefined)
+      .sort((a, b) =>
+        a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'dir' ? -1 : 1,
+      );
+  }
+
+  async readHead(realPath: string, maxBytes: number): Promise<Uint8Array> {
+    const handle = await open(realPath, 'r');
+    try {
+      const buffer = Buffer.alloc(maxBytes);
+      const { bytesRead } = await handle.read(buffer, 0, maxBytes, 0);
+      return buffer.subarray(0, bytesRead);
+    } finally {
+      await handle.close();
     }
   }
 }

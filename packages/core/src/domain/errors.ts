@@ -29,10 +29,13 @@ export class InvalidInputError extends DomainError {
   }
 }
 
-/** A filesystem path outside the home directory, after resolving symlinks. */
+/** A filesystem path outside the home directory or workspace folder, after resolving symlinks. */
 export class PathNotAllowedError extends DomainError {
-  constructor(readonly path: string) {
-    super(`${path} is outside the home directory`);
+  constructor(
+    readonly path: string,
+    within = 'the home directory',
+  ) {
+    super(`${path} is outside ${within}`);
     this.name = 'PathNotAllowedError';
   }
 }

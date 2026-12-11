@@ -5,7 +5,7 @@ import type {
   ItemId,
   UpdateBoardItemPatch,
 } from '@modelboard/shared';
-import { applyItemPatch, buildNoteItem, nextZ } from '../domain/board-item.ts';
+import { applyItemPatch, buildCreatedItem, nextZ } from '../domain/board-item.ts';
 import { ConflictError, NotFoundError } from '../domain/errors.ts';
 import type { CoreDeps } from './deps.ts';
 
@@ -28,7 +28,7 @@ export const makeItemUseCases = ({ tx, clock, events }: CoreDeps) => ({
         return { item: existing.item, created: false, workspaceId: existing.workspaceId };
       }
       if (!board) throw new NotFoundError('board', boardId);
-      const item = buildNoteItem(boardId, input, nextZ(maxZ), clock.now());
+      const item = buildCreatedItem(boardId, input, nextZ(maxZ), clock.now());
       await r.items.insert(item);
       return { item, created: true, workspaceId: board.workspaceId };
     });

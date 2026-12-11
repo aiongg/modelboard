@@ -3,6 +3,7 @@ import {
   ClaudeAccountDirectory,
   createDatabase,
   createRepositories,
+  NodeFileSystem,
   systemClock,
 } from '@modelboard/core';
 import { AgentId } from '@modelboard/shared';
@@ -33,6 +34,7 @@ const main = async (): Promise<void> => {
     socketPath: join(config.agentSocketsDir, `${agentId}.sock`),
     release: config.releaseDir,
     repos: createRepositories(db),
+    fs: new NodeFileSystem(config.homeDir),
     runtime: new ClaudeAgentSdkRuntime({
       claudeBin: config.claudeBin,
       homeDir: config.homeDir,

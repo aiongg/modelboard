@@ -1,5 +1,5 @@
 import type { AttachmentSnapshot, ItemId, WorkspaceId } from '@modelboard/shared';
-import type { Repositories } from '../domain/ports.ts';
+import type { FileSystem, Repositories } from '../domain/ports.ts';
 import { kindHandler } from './board-kinds.ts';
 
 /**
@@ -7,7 +7,7 @@ import { kindHandler } from './board-kinds.ts';
  * board are found; any other id snapshots as removed. Ids are read once each, in order.
  */
 export const snapshotAttachments = async (
-  repos: Repositories,
+  { repos, fs }: { repos: Repositories; fs: FileSystem },
   workspaceId: WorkspaceId,
   itemIds: readonly ItemId[],
 ): Promise<AttachmentSnapshot[]> => {
@@ -29,7 +29,7 @@ export const snapshotAttachments = async (
         item: {
           kind: item.kind,
           title: handler.title(item, view),
-          content: await handler.attachmentText(item, { repos }),
+          content: await handler.attachmentText(item, { repos, fs, workspaceId }),
         },
       };
     }),

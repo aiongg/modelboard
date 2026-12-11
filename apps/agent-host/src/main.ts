@@ -51,12 +51,13 @@ const main = async (): Promise<void> => {
   const repos = createRepositories(db);
   const bus = new HostEventBus();
   const accounts = new ClaudeAccountDirectory(config.claudeAccountCmd);
+  const fs = new NodeFileSystem(config.homeDir);
   const useCases = makeUseCases({
     repos,
     tx: new KyselyTransactionRunner(db),
     clock: systemClock,
     events: bus,
-    fs: new NodeFileSystem(config.homeDir),
+    fs,
     accounts,
     chatSearch: NO_CHAT_SEARCH,
   });
@@ -73,6 +74,7 @@ const main = async (): Promise<void> => {
             socketPath,
             release: config.releaseDir,
             repos,
+            fs,
             runtime,
             accounts,
             clock: systemClock,

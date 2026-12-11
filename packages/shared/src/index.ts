@@ -5,6 +5,7 @@ export * from './board.ts';
 export * from './board-item.ts';
 export * from './chats.ts';
 export * from './events.ts';
+export * from './files.ts';
 export * from './fs.ts';
 export * from './geometry.ts';
 export * from './ids.ts';

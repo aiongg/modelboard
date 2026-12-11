@@ -13,6 +13,8 @@ import type {
   BoardItem,
   DirEntry,
   EntryId,
+  FileEntry,
+  FileStat,
   ItemId,
   Settings,
   Timestamp,
@@ -138,6 +140,20 @@ export interface FileSystem {
   /** Creates `name` inside `parent` (fine if it exists) and returns its real path. */
   mkdir(parent: string, name: string): Promise<string>;
   isGitRepo(path: string): Promise<boolean>;
+
+  // Inside a workspace folder `root`, for file windows. `path` is relative to `root` in canonical
+  // form (`WorkspaceFilePath`); PathNotAllowedError when it resolves outside `root`, NotFoundError
+  // when it is missing.
+
+  /** The file or folder at `path`, with its real path for reading. */
+  statInside(root: string, path: string): Promise<FileStat & { realPath: string }>;
+  /**
+   * The folder's entries. Left out: `.git`, `node_modules`, `target`, entries git ignores, and
+   * symlinks that are broken or lead outside `root`.
+   */
+  listInside(root: string, path: string): Promise<FileEntry[]>;
+  /** Up to `maxBytes` from the start of the file at a real path from `statInside`. */
+  readHead(realPath: string, maxBytes: number): Promise<Uint8Array>;
 }
 
 export interface ChatSearchHit {

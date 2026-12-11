@@ -54,6 +54,7 @@ const setup = async () => {
       socketPath,
       release: dir,
       repos,
+      fs: new NodeFileSystem(dir),
       runtime,
       accounts,
       clock: systemClock,

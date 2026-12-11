@@ -1,5 +1,8 @@
 import {
+  fileName,
   GRID_SIZE,
+  ITEM_KIND_SPECS,
+  normalizeFilePath,
   NOTE_COLORS,
   NOTE_TEXT_MAX,
   NoteColor,
@@ -13,16 +16,20 @@ import type {
   AgentItem,
   BoardId,
   BoardItem,
+  FileItem,
   ItemId,
   ItemKind,
   NoteItem,
   Rect,
   Size,
   Timestamp,
+  WorkspaceId,
 } from '@modelboard/shared';
 import { z } from 'zod';
 import { clampSize } from '../domain/board-item.ts';
-import type { Repositories } from '../domain/ports.ts';
+import { InvalidInputError } from '../domain/errors.ts';
+import type { FileSystem, Repositories } from '../domain/ports.ts';
+import { readFileForAgent } from './files.ts';
 
 /** What the board looks like, loaded once per listing so summaries need no query each. */
 export interface BoardView {
@@ -31,6 +38,9 @@ export interface BoardView {
 
 export interface KindReadContext {
   repos: Repositories;
+  fs: FileSystem;
+  /** The workspace whose board holds the item. */
+  workspaceId: WorkspaceId;
 }
 
 export interface KindCreateContext {
@@ -39,6 +49,8 @@ export interface KindCreateContext {
   rect: Rect;
   z: number;
   now: Timestamp;
+  /** Real path of the workspace folder. */
+  workspacePath: string;
   /** The agent creating the item. */
   callerAgentId: AgentId;
 }
@@ -218,9 +230,78 @@ const agent: KindHandler<AgentItem> = {
   deletable: false,
 };
 
+const FileLine = z.number().int().min(1).describe('1-based line to scroll to and highlight');
+
+const FileCreateInput = z.strictObject({
+  path: z
+    .string()
+    .describe(
+      "A file or folder in the workspace folder, relative to it or absolute; '' for the folder itself",
+    ),
+  line: FileLine.optional(),
+});
+
+const FileUpdateInput = z.strictObject({
+  path: z
+    .string()
+    .transform((path, ctx) => {
+      const normalized = path.startsWith('/') ? null : normalizeFilePath(path, '/');
+      if (normalized === null) {
+        ctx.addIssue({ code: 'custom', message: 'Give a path relative to the workspace folder' });
+        return z.NEVER;
+      }
+      return normalized;
+    })
+    .describe('A file or folder relative to the workspace folder')
+    .optional(),
+  line: FileLine.nullable().optional().describe('1-based line to highlight; null for none'),
+});
+
+const fileLabel = (item: FileItem): string => item.data.path || '(workspace folder)';
+
+const file: KindHandler<FileItem, typeof FileCreateInput> = {
+  kind: 'file',
+  description: 'a file window showing the user a file, screenshot or folder of the workspace',
+  summary: (item) => {
+    const line = item.data.line == null ? '' : `:${String(item.data.line)}`;
+    return clip(`${fileLabel(item)}${line}`, SUMMARY_MAX);
+  },
+  title: (item) => clip(fileName(item.data.path) || 'Workspace folder', SUMMARY_MAX),
+  readDetails: {},
+  read: async (item, _detail, ctx) => ({
+    ...item.data,
+    content: await readFileForAgent(ctx, ctx.workspaceId, item.data.path),
+  }),
+  attachmentText: (item, ctx) => readFileForAgent(ctx, ctx.workspaceId, item.data.path),
+  create: {
+    input: FileCreateInput,
+    defaultSize: ITEM_KIND_SPECS.file.defaultSize,
+    build: (input, ctx) => {
+      const path = normalizeFilePath(input.path, ctx.workspacePath);
+      if (path === null) {
+        throw new InvalidInputError(`${input.path} is not inside the workspace folder`);
+      }
+      return {
+        id: ctx.itemId,
+        boardId: ctx.boardId,
+        kind: 'file',
+        x: ctx.rect.x,
+        y: ctx.rect.y,
+        ...clampSize('file', ctx.rect),
+        z: ctx.z,
+        data: { path, ...(input.line !== undefined && { line: input.line }) },
+        createdAt: ctx.now,
+        updatedAt: ctx.now,
+      };
+    },
+  },
+  updateData: FileUpdateInput,
+  deletable: true,
+};
+
 export const KIND_HANDLERS: {
   readonly [K in ItemKind]: KindHandler<Extract<BoardItem, { kind: K }>>;
-} = { note, agent };
+} = { note, agent, file };
 
 /** The handler for an item's kind, typed for code that handles every kind alike. */
 export const kindHandler = (kind: ItemKind): KindHandler<BoardItem> => KIND_HANDLERS[kind];

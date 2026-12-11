@@ -85,7 +85,7 @@ const parseWith = <T>(schema: z.ZodType<T>, value: unknown, what: string): T => 
  * publish the same events as the browser's, so open boards update live.
  */
 export const makeBoardOperations = (
-  { repos, tx, clock, events }: CoreDeps,
+  { repos, tx, clock, events, fs }: CoreDeps,
   options: BoardOperationsOptions = {},
 ) => {
   const quietMs = options.quietMs ?? QUIET_MS;
@@ -136,7 +136,14 @@ export const makeBoardOperations = (
       if (detail !== undefined && !(detail in handler.readDetails)) {
         throw new InvalidInputError(`A ${item.kind} has no detail "${detail}"`);
       }
-      return { ...refOf(item), content: await handler.read(item, detail, { repos }) };
+      return {
+        ...refOf(item),
+        content: await handler.read(item, detail, {
+          repos,
+          fs,
+          workspaceId: caller.workspaceId,
+        }),
+      };
     },
 
     create: async (callerId: AgentId, input: BoardCreateInput): Promise<BoardItemRef> => {
@@ -145,11 +152,12 @@ export const makeBoardOperations = (
       const data = parseWith(create.input, input.data, `${input.kind} data`);
       const { item, workspaceId } = await tx.run(async (r) => {
         const caller = await callerOf(r, callerId);
-        const [board, items] = await Promise.all([
+        const [workspace, board, items] = await Promise.all([
+          r.workspaces.findById(caller.workspaceId),
           r.boards.findByWorkspace(caller.workspaceId),
           r.items.listByWorkspace(caller.workspaceId),
         ]);
-        if (!board) throw new NotFoundError('workspace', caller.workspaceId);
+        if (!workspace || !board) throw new NotFoundError('workspace', caller.workspaceId);
         const anchor =
           input.near === undefined
             ? items.find((i) => i.kind === 'agent' && i.data.agentId === callerId)
@@ -163,6 +171,7 @@ export const makeBoardOperations = (
           rect,
           z: nextZ(maxZ),
           now: clock.now(),
+          workspacePath: workspace.path,
           callerAgentId: callerId,
         });
         await r.items.insert(created);

@@ -76,6 +76,7 @@ const setup = async (maxRunning = 6) => {
     records,
     broker: new PermissionBroker(records, logger),
     repos,
+    fs: new NodeFileSystem(home),
     accounts,
     slots: new TurnSlots(maxRunning),
     clock: systemClock,

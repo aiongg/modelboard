@@ -18,6 +18,7 @@ export type {
   BoardReadResult,
   BoardUpdateInput,
 } from './application/board-operations.ts';
+export type { FileUseCases } from './application/files.ts';
 export type { FsUseCases } from './application/fs.ts';
 export type { ItemUseCases } from './application/items.ts';
 export type { SettingsUseCases } from './application/settings.ts';

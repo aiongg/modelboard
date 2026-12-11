@@ -3,7 +3,7 @@ import { AccountName, Agent, AgentConfigFields, AgentTitle, Effort, ModelId } fr
 import { AgentEntry } from './agent-entry.ts';
 import { Board } from './board.ts';
 import { BoardItem } from './board-item.ts';
-import { DirEntry, DirName } from './fs.ts';
+import { DirEntry, DirName, FileEntry, WorkspaceFilePath } from './fs.ts';
 import type { BoardId, PermissionRequestId } from './ids.ts';
 import { AgentId, ItemId, MessageId, WorkspaceId } from './ids.ts';
 import { Account, ModelOption, Settings } from './settings.ts';
@@ -95,6 +95,17 @@ export type CreateDirInput = z.infer<typeof CreateDirInput>;
 
 export const CreateDirResponse = z.object({ path: AbsolutePath });
 export type CreateDirResponse = z.infer<typeof CreateDirResponse>;
+
+/**
+ * Query of GET /api/workspaces/:workspaceId/files/{stat,list,content,raw}: a path inside the
+ * workspace folder, `''` (the default) for the folder itself.
+ */
+export const FilePathQuery = z.object({ path: WorkspaceFilePath.default('') });
+export type FilePathQuery = z.infer<typeof FilePathQuery>;
+
+/** GET …/files/list: dirs first, then files, each by name. */
+export const ListFilesResponse = z.object({ entries: z.array(FileEntry) });
+export type ListFilesResponse = z.infer<typeof ListFilesResponse>;
 
 /** GET /api/workspaces: every workspace; the client splits open and recent. */
 export const ListWorkspacesResponse = z.object({ workspaces: z.array(Workspace) });
