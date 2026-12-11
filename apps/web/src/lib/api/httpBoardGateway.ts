@@ -19,6 +19,8 @@ export const createHttpBoardGateway = (http: HttpClient): BoardGateway => ({
   async openAgentWindow(agentId, input) {
     return (await http.post(apiPaths.agentWindow(agentId), input, BoardItemResponse)).item;
   },
+  pickUpAgent: (fromAgentId, input) =>
+    http.post(apiPaths.agentPickup(fromAgentId), input, CreateAgentResponse),
   async listClosedChats(workspaceId, query) {
     const path = apiPaths.workspaceClosedChats(workspaceId, query);
     return (await http.get(path, ListClosedChatsResponse)).chats;

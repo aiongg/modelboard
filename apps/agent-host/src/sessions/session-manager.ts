@@ -167,11 +167,14 @@ export class SessionManager {
       text: input.text,
       source: input.source,
       attachments,
+      pickup: input.pickup ?? null,
     });
     if (this.#closing) return;
     const titles = attachments.flatMap(({ item }) => (item ? [item.title] : []));
     state.pending.push({
-      prompt: messagePrompt(input.text, attachments),
+      prompt: [input.pickup?.context ?? '', messagePrompt(input.text, attachments)]
+        .filter((part) => part !== '')
+        .join('\n\n'),
       titleText: input.text === '' ? titles.join('\n') : input.text,
     });
     state.looping ??= this.#loop(agent.id, state);

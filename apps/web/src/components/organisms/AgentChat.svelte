@@ -8,7 +8,9 @@
   import IconButton from '../atoms/IconButton.svelte';
   import { escape } from '../../lib/actions/escape.ts';
   import { isBusy } from '../../lib/core/agentStatus.ts';
+  import { coldOffer, describeOffer, isClearCommand } from '../../lib/core/pickup.ts';
   import Composer from '../molecules/Composer.svelte';
+  import PickupOffer from '../molecules/PickupOffer.svelte';
   import ModelEffortPicker from '../molecules/ModelEffortPicker.svelte';
   import UsageBadge from '../molecules/UsageBadge.svelte';
   import type { AgentChatActions, AgentChatData } from '../types.ts';
@@ -45,6 +47,47 @@
     }
     return null;
   });
+
+  /** How often a chat checks whether it has gone cold. */
+  const COLD_CHECK_MS = 30_000;
+  let now = $state(Date.now());
+  $effect(() => {
+    const timer = setInterval(() => {
+      now = Date.now();
+    }, COLD_CHECK_MS);
+    return () => {
+      clearInterval(timer);
+    };
+  });
+
+  const offer = $derived(coldOffer(agent, chat.coldLimits, now));
+  /** A send waits for the user to choose: a new chat, or this one anyway. */
+  let asking = $state(false);
+  const askingNow = $derived(asking && offer !== null);
+
+  function send(text: string): boolean {
+    now = Date.now();
+    if (coldOffer(agent, chat.coldLimits, now) !== null && !isClearCommand(text)) {
+      asking = true;
+      return false;
+    }
+    asking = false;
+    actions.onSend(text);
+    return true;
+  }
+
+  function sendAnyway() {
+    asking = false;
+    const text = chat.draft.trim();
+    if (text === '' && chat.attachments.length === 0) return;
+    actions.onSend(text);
+    actions.onDraft('');
+  }
+
+  function pickUp() {
+    asking = false;
+    actions.onPickUp();
+  }
 </script>
 
 <div
@@ -83,7 +126,11 @@
     onDecide={(requestId: PermissionRequestId, decision: 'allow' | 'deny') => {
       actions.onDecide(requestId, decision);
     }}
+    footer={offer && !askingNow ? offerRow : undefined}
   />
+  {#snippet offerRow()}
+    {#if offer}<PickupOffer detail={describeOffer(offer)} onPickUp={pickUp} />{/if}
+  {/snippet}
   <div class="footer" data-pan-ignore>
     {#if chat.error}
       <div class="error" role="alert">
@@ -91,13 +138,23 @@
         <IconButton icon={X} label="Dismiss" size="sm" onclick={actions.onDismissError} />
       </div>
     {/if}
+    {#if askingNow && offer}
+      <PickupOffer
+        detail={describeOffer(offer)}
+        onPickUp={pickUp}
+        onSendAnyway={sendAnyway}
+        onDismiss={() => {
+          asking = false;
+        }}
+      />
+    {/if}
     <Composer
       running={busy}
       {compact}
       draft={chat.draft}
       attachments={chat.attachments}
       onDraft={actions.onDraft}
-      onSend={actions.onSend}
+      onSend={send}
       onStop={actions.onStop}
       onDetach={actions.onDetach}
       onOpenItem={actions.onOpenItem}

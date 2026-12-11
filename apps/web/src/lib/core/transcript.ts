@@ -30,6 +30,14 @@ export interface OutgoingMessage {
   readonly attachments: readonly MessageAttachment[];
   /** `sent`: the api accepted it; the entry is on its way. */
   readonly state: 'sending' | 'sent' | 'failed';
+  /** The chat this message picks up from, when it opens a new chat. */
+  readonly pickedUpFrom?: PickedUpFrom;
+}
+
+/** The chat a message picked up from: its window, if it has one, and its title. */
+export interface PickedUpFrom {
+  readonly itemId: ItemId | null;
+  readonly title: string;
 }
 
 export interface ToolStep {
@@ -74,6 +82,8 @@ export type TranscriptGroup =
       readonly attachments: readonly AttachedItem[];
       readonly source: MessageSource;
       readonly delivery: Delivery;
+      /** Shown as a marker; the context the agent got with the message is not shown. */
+      readonly pickedUpFrom: PickedUpFrom | null;
     }
   | {
       readonly kind: 'text';
@@ -178,6 +188,7 @@ export const groupTranscript = ({
       })),
       source: entry.source,
       delivery,
+      pickedUpFrom: entry.pickup && { itemId: entry.pickup.itemId, title: entry.pickup.title },
     });
   };
 
@@ -276,6 +287,7 @@ export const groupTranscript = ({
       attachments: message.attachments.map(({ itemId }) => ({ itemId, kind: null, title: null })),
       source: 'user',
       delivery: message.state,
+      pickedUpFrom: message.pickedUpFrom ?? null,
     });
   }
   return groups;

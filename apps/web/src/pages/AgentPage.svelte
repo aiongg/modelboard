@@ -37,6 +37,7 @@
   const actions = $derived(
     agentChatActions(
       agents,
+      board,
       agentId,
       openItem,
       chatFileLinks(

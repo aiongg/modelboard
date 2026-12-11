@@ -1,0 +1,171 @@
+import type { Agent, AgentEntry, AgentEntryKind, ItemId } from '@modelboard/shared';
+import type { AgentEntryRepository } from '../domain/ports.ts';
+import { TRANSCRIPT_RECENT } from './board-kinds.ts';
+
+/** Characters of turns the digest keeps, newest first; the first request comes on top. */
+export const PICKUP_TURNS_MAX = 24_000;
+const FIRST_REQUEST_MAX = 4_000;
+const MESSAGE_MAX = 3_000;
+const REPLY_MAX = 6_000;
+/** Entries read from the end of the transcript; far more than the budget can hold. */
+const RECENT_SCAN = 400;
+const SCAN_KINDS: readonly AgentEntryKind[] = [
+  'user_message',
+  'assistant_text',
+  'turn_result',
+  'notice',
+];
+
+/** The `board_read` tool of the agent host; core only names it. */
+const BOARD_READ = 'board_read';
+const TAG = 'picked_up_chat';
+
+type UserMessage = Extract<AgentEntry, { kind: 'user_message' }>;
+
+interface Turn {
+  readonly messages: UserMessage[];
+  reply: string | null;
+}
+
+const clip = (text: string, max: number): string =>
+  text.length <= max ? text : `${text.slice(0, max - 1)}…`;
+
+const attribute = (value: string): string =>
+  value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
+
+/** Chat text can't close the block: `</picked_up_chat` becomes `<\/picked_up_chat`. */
+const body = (text: string): string =>
+  text.replace(new RegExp(`</(${TAG})`, 'gi'), String.raw`<\/$1`);
+
+/**
+ * Splits entries into turns the way the chat shows them: a message sent while a turn runs
+ * belongs to the next turn; a turn's reply is its last assistant text.
+ */
+const toTurns = (entries: readonly AgentEntry[]): Turn[] => {
+  const turns: Turn[] = [];
+  /** The turn still running, which later messages wait behind. */
+  let open: Turn | null = null;
+  let held: UserMessage[] = [];
+  for (const entry of entries) {
+    switch (entry.kind) {
+      case 'user_message':
+        if (open) {
+          held.push(entry);
+        } else {
+          open = { messages: [entry], reply: null };
+          turns.push(open);
+        }
+        break;
+      case 'assistant_text':
+        if (!open) {
+          open = { messages: [], reply: null };
+          turns.push(open);
+        }
+        if (entry.text.trim() !== '') open.reply = entry.text;
+        break;
+      case 'turn_result':
+      case 'notice':
+        open = null;
+        if (held.length > 0) {
+          open = { messages: held, reply: null };
+          turns.push(open);
+          held = [];
+        }
+        break;
+      default:
+        break;
+    }
+  }
+  if (held.length > 0) turns.push({ messages: held, reply: null });
+  return turns;
+};
+
+const messageText = (message: UserMessage, max: number): string => {
+  const notes = [
+    ...(message.source === 'user' ? [] : ['(sent by another agent)']),
+    ...(message.pickup ? [`(picked up from "${message.pickup.title}")`] : []),
+    ...(message.attachments.length > 0
+      ? [
+          `(attached: ${message.attachments
+            .map((a) => a.item?.title ?? 'a removed item')
+            .join(', ')})`,
+        ]
+      : []),
+  ];
+  return [...notes, clip(message.text, max)].filter((part) => part !== '').join('\n');
+};
+
+const renderTurn = (turn: Turn): string =>
+  [
+    ...turn.messages.map((m) => `### User\n\n${messageText(m, MESSAGE_MAX)}`),
+    ...(turn.reply === null ? [] : [`### Agent\n\n${clip(turn.reply, REPLY_MAX)}`]),
+  ].join('\n\n');
+
+/**
+ * What a new chat receives about the chat it picks up from, built from the stored transcript
+ * without a model call: the first request and the most recent turns (the user's messages and
+ * the agent's final reply of each), within `PICKUP_TURNS_MAX`, and how to read more.
+ */
+export const buildPickupContext = async (
+  entries: AgentEntryRepository,
+  from: Agent,
+  fromItemId: ItemId | null,
+): Promise<string> => {
+  const [firstMessages, recent] = await Promise.all([
+    entries.listAfter(from.id, 0, 1, ['user_message']),
+    entries.listRecent(from.id, RECENT_SCAN, SCAN_KINDS),
+  ]);
+  const first = firstMessages[0]?.kind === 'user_message' ? firstMessages[0] : null;
+  const truncated = recent.length === RECENT_SCAN;
+  let window = recent;
+  if (truncated) {
+    // The scan starts mid-chat: drop the tail of a turn whose message is out of view.
+    const start = recent.findIndex((e) => e.kind === 'user_message');
+    window = start === -1 ? [] : recent.slice(start);
+  }
+  const turns = toTurns(window);
+
+  const kept: Turn[] = [];
+  let budget = PICKUP_TURNS_MAX;
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const turn = turns[i];
+    if (!turn) continue;
+    const size = renderTurn(turn).length;
+    if (size > budget && kept.length > 0) break;
+    kept.unshift(turn);
+    budget -= size;
+  }
+  const firstKept = first !== null && kept.some((t) => t.messages.some((m) => m.id === first.id));
+  const leftOut = kept.length < turns.length || truncated;
+  const showFirst = first !== null && !firstKept;
+
+  const reading =
+    fromItemId === null
+      ? 'The old chat has no window on the board now, so you cannot read more of it.'
+      : `To read more of the old chat, call ${BOARD_READ} with itemId "${fromItemId}" and ` +
+        `detail "transcript": it returns its last ${String(TRANSCRIPT_RECENT)} entries, tool ` +
+        'calls included.';
+  const intro = [
+    `The user moved to this new chat from the chat "${from.title}" on this board, which had ` +
+      'grown large. Below is a digest of it: ' +
+      (first === null && turns.length === 0
+        ? 'it has no messages.'
+        : "the user's messages and the agent's final reply of each turn, without the steps " +
+          `in between${leftOut ? '; turns in the middle are left out' : ''}.`),
+    reading,
+    'Before you change anything, check the working tree (git status, git diff) for work in ' +
+      'progress the old chat left. The user may add a message after this block.',
+  ];
+  const sections = [
+    ...(showFirst ? [`## First request\n\n${messageText(first, FIRST_REQUEST_MAX)}`] : []),
+    ...(kept.length > 0
+      ? [
+          `## ${showFirst || leftOut ? 'Recent turns' : 'Turns'}\n\n${kept.map(renderTurn).join('\n\n')}`,
+        ]
+      : []),
+  ];
+  const attrs =
+    `title="${attribute(from.title)}" agent_id="${from.id}"` +
+    (fromItemId === null ? '' : ` item_id="${fromItemId}"`);
+  return [`<${TAG} ${attrs}>`, ...intro, ...sections.map(body), `</${TAG}>`].join('\n\n');
+};

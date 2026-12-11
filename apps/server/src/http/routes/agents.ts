@@ -1,11 +1,17 @@
 import type { AgentUseCases } from '@modelboard/core';
-import type { AgentResponse, BoardItemResponse, ListEntriesResponse } from '@modelboard/shared';
+import type {
+  AgentResponse,
+  BoardItemResponse,
+  CreateAgentResponse,
+  ListEntriesResponse,
+} from '@modelboard/shared';
 import {
   AgentId,
   ListEntriesQuery,
   OpenAgentWindowInput,
   PermissionDecisionInput,
   PermissionRequestId,
+  PickUpAgentInput,
   SendMessageInput,
   UpdateAgentPatch,
 } from '@modelboard/shared';
@@ -32,6 +38,17 @@ export const agentsRouter = (agents: AgentUseCases, host: AgentHostClient): Rout
     const input = parseWith(OpenAgentWindowInput, req.body);
     const { item, created } = await agents.openWindow(id, input);
     const response: BoardItemResponse = { item };
+    res.status(created ? 201 : 200).json(response);
+  });
+
+  router.post('/:id/pickup', async (req, res) => {
+    const id = parseWith(AgentId, req.params.id);
+    const input = parseWith(PickUpAgentInput, req.body);
+    const { agent, item, created, pickup } = await agents.pickUp(id, input);
+    // A repeat sends again: the host stores each message id once.
+    const { messageId, text, attachments } = input;
+    await host.sendMessage(agent.id, { messageId, text, attachments, source: 'user', pickup });
+    const response: CreateAgentResponse = { agent, item };
     res.status(created ? 201 : 200).json(response);
   });
 

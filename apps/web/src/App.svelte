@@ -63,6 +63,7 @@
     journal: createLocalKeyedStorage('save', SavedOps),
     onPermanentFailure: (op, error) => {
       console.error(`Dropped ${op.kind} for ${op.itemId}`, error);
+      if (op.kind === 'pickUpAgent') agentsStore.pickUpFailed(op.fromAgentId, op.input, error);
       // Show what the server has, e.g. the window another device reopened for the same chat.
       boardStores.reloadAll();
     },

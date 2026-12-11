@@ -19,6 +19,7 @@ import type { Attachment } from 'svelte/attachments';
 import type { AgentActivity } from '../lib/core/agentStatus.ts';
 import type { FileRef } from '../lib/core/fileRefs.ts';
 import type { AttachmentChip } from '../lib/core/attachments.ts';
+import type { ColdLimits } from '../lib/core/pickup.ts';
 import type { AttachedItem, LiveDelta, OutgoingMessage } from '../lib/core/transcript.ts';
 
 // Shared prop types live in .ts files: typed linting cannot see types exported from .svelte.
@@ -117,6 +118,8 @@ export interface AgentChatData {
   readonly accounts: readonly Account[];
   /** Title of another agent, for "from <title>" on the messages it sent. */
   readonly agentTitle: (id: AgentId) => string | null;
+  /** When an idle chat counts as cold and offers to pick up in a new chat. */
+  readonly coldLimits: ColdLimits;
 }
 
 /** What a chat can ask for; the page turns each into a store action. */
@@ -127,6 +130,11 @@ export interface AgentChatActions {
   readonly onDraft: (text: string) => void;
   /** Sends the text with the draft's attachments. */
   readonly onSend: (text: string) => void;
+  /**
+   * Opens a new chat beside this one and sends it the draft (text and attachments) with a digest
+   * of this chat.
+   */
+  readonly onPickUp: () => void;
   readonly onDetach: (itemId: ItemId) => void;
   /** Focuses the item's window on the board. */
   readonly onOpenItem: (itemId: ItemId) => void;

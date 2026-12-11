@@ -6,6 +6,17 @@ export const Settings = z.object({
   defaultEffort: Effort,
   /** Null: use whichever account `claude-account` reports as active. */
   defaultAccount: AccountName.nullable(),
+  /**
+   * A chat counts as cold this long after its last turn ended: its prompt cache has expired,
+   * so the next message writes the whole context to the cache again.
+   */
+  coldAfterMinutes: z
+    .number()
+    .int()
+    .min(1)
+    .max(7 * 24 * 60),
+  /** A cold chat with at least this much context offers to pick up in a new chat. */
+  coldContextTokens: z.number().int().min(0),
 });
 export type Settings = z.infer<typeof Settings>;
 
@@ -13,6 +24,8 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultModel: 'sonnet',
   defaultEffort: 'medium',
   defaultAccount: null,
+  coldAfterMinutes: 55,
+  coldContextTokens: 150_000,
 };
 
 export const UpdateSettingsPatch = Settings.partial()

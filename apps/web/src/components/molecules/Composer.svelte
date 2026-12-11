@@ -18,8 +18,11 @@
     /** Board items that go with the message; part of the draft. */
     attachments: readonly AttachmentChipView[];
     onDraft: (text: string) => void;
-    /** Sends the text, which may be empty when items are attached, with the attachments. */
-    onSend: (text: string) => void;
+    /**
+     * Sends the text, which may be empty when items are attached, with the attachments. False:
+     * not sent, so the draft stays.
+     */
+    onSend: (text: string) => boolean;
     onStop: () => void;
     onDetach: (itemId: ItemId) => void;
     onOpenItem: (itemId: ItemId) => void;
@@ -61,7 +64,7 @@
   function send() {
     const text = draft.trim();
     if (text === '' && attachments.length === 0) return;
-    onSend(text);
+    if (!onSend(text)) return;
     onDraft('');
     void tick().then(fit);
   }

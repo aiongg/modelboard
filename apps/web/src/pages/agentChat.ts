@@ -136,11 +136,16 @@ export const agentChatData = (
       return settings.accounts;
     },
     agentTitle: (other) => agents.get(other)?.title ?? null,
+    get coldLimits() {
+      return settings.settings;
+    },
   };
 };
 
+/** `onOpenItem` also shows the new chat after a pickup. */
 export const agentChatActions = (
   agents: AgentsStore,
+  board: BoardStore,
   id: AgentId,
   onOpenItem: (itemId: ItemId) => void,
   files: Pick<AgentChatActions, 'linkFile' | 'onOpenFile'>,
@@ -157,6 +162,10 @@ export const agentChatActions = (
   },
   onSend: (text) => {
     agents.send(id, text);
+  },
+  onPickUp: () => {
+    const itemId = board.pickUp(id);
+    if (itemId) onOpenItem(itemId);
   },
   onDetach: (itemId) => {
     agents.detachItem(id, itemId);

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { MessageFields, messageHasContent, PermissionDecisionInput } from './api.ts';
-import { MessageSource } from './agent-entry.ts';
+import { MessageSource, PickupSnapshot } from './agent-entry.ts';
 import { WorkspaceEvent } from './events.ts';
 import type { AgentId, PermissionRequestId } from './ids.ts';
 import { WorkspaceId } from './ids.ts';
@@ -23,11 +23,13 @@ export const internalPaths = {
   health: () => '/internal/health',
 } as const;
 
-/** POST /internal/agents/:id/messages */
-export const InternalMessageInput = MessageFields.extend({ source: MessageSource }).refine(
-  messageHasContent,
-  { error: 'A message needs text or an attachment' },
-);
+/** POST /internal/agents/:id/messages. A pickup's first message may be empty. */
+export const InternalMessageInput = MessageFields.extend({
+  source: MessageSource,
+  pickup: PickupSnapshot.optional(),
+}).refine((input) => messageHasContent(input) || input.pickup !== undefined, {
+  error: 'A message needs text or an attachment',
+});
 export type InternalMessageInput = z.infer<typeof InternalMessageInput>;
 
 /** POST /internal/agents/:id/permissions/:requestId */

@@ -1,6 +1,7 @@
 <script lang="ts">
   import ArrowDown from '@lucide/svelte/icons/arrow-down';
   import type { AgentId, ItemId, MessageId, PermissionRequestId } from '@modelboard/shared';
+  import type { Snippet } from 'svelte';
   import type { FileRef } from '../../lib/core/fileRefs.ts';
   import type { AttachedItem, TranscriptGroup } from '../../lib/core/transcript.ts';
   import type { AttachmentChipView } from '../types.ts';
@@ -30,6 +31,8 @@
     onOpenFile?: (ref: FileRef) => void;
     onRetry?: (messageId: MessageId) => void;
     onDecide?: (requestId: PermissionRequestId, decision: 'allow' | 'deny') => void;
+    /** Shown after the last message in a chat, e.g. an offer to pick up in a new chat. */
+    footer?: Snippet | undefined;
   }
 
   let {
@@ -45,6 +48,7 @@
     onOpenFile,
     onRetry,
     onDecide,
+    footer,
   }: Props = $props();
 
   /** Groups a preview shows. */
@@ -132,6 +136,13 @@
           }
         : undefined}
       fromAgent={fromAgent(group)}
+      pickedUpFrom={group.pickedUpFrom?.title ?? null}
+      onOpenPickedUp={onOpenItem && variant === 'chat' && group.pickedUpFrom?.itemId
+        ? () => {
+            const from = group.pickedUpFrom?.itemId;
+            if (from) onOpenItem(from);
+          }
+        : undefined}
       delivery={group.delivery}
       onRetry={onRetry && variant === 'chat'
         ? () => {
@@ -188,6 +199,9 @@
       {#each shown.slice(waitingFrom) as group (group.id)}
         {@render item(group)}
       {/each}
+      {#if footer && variant === 'chat'}
+        {@render footer()}
+      {/if}
     </div>
   </div>
   {#if unseen && variant === 'chat'}

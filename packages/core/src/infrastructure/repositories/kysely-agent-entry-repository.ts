@@ -18,15 +18,21 @@ const toEntity = (row: Selectable<AgentEntriesTable>): AgentEntry =>
 export class KyselyAgentEntryRepository implements AgentEntryRepository {
   constructor(private readonly db: Kysely<Database>) {}
 
-  async listAfter(agentId: AgentId, afterSeq: number, limit: number): Promise<AgentEntry[]> {
-    const rows = await this.db
+  async listAfter(
+    agentId: AgentId,
+    afterSeq: number,
+    limit: number,
+    kinds?: readonly AgentEntryKind[],
+  ): Promise<AgentEntry[]> {
+    let query = this.db
       .selectFrom('agent_entries')
       .selectAll()
       .where('agent_id', '=', agentId)
       .where('seq', '>', afterSeq)
       .orderBy('seq')
-      .limit(limit)
-      .execute();
+      .limit(limit);
+    if (kinds !== undefined) query = query.where('kind', 'in', [...kinds]);
+    const rows = await query.execute();
     return rows.map(toEntity);
   }
 

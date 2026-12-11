@@ -42,6 +42,7 @@ export const apiPaths = {
   models: () => '/api/models',
   agent: (id: AgentId) => `/api/agents/${id}`,
   agentWindow: (id: AgentId) => `/api/agents/${id}/window`,
+  agentPickup: (id: AgentId) => `/api/agents/${id}/pickup`,
   agentEntries: (id: AgentId, after?: number) =>
     after === undefined ? `/api/agents/${id}/entries` : `/api/agents/${id}/entries?after=${after}`,
   agentMessages: (id: AgentId) => `/api/agents/${id}/messages`,
@@ -263,6 +264,22 @@ const EMPTY_MESSAGE = { error: 'A message needs text or an attachment' };
 /** POST /api/agents/:id/messages → 202 */
 export const SendMessageInput = MessageFields.refine(messageHasContent, EMPTY_MESSAGE);
 export type SendMessageInput = z.infer<typeof SendMessageInput>;
+
+/**
+ * POST /api/agents/:id/pickup → 201, or 200 when this pickup was already made: opens a new
+ * agent (same model, effort and account) in a window beside the old one, and sends it the
+ * message with a digest of the old chat. Idempotent on agentId and messageId. The message may
+ * be empty.
+ */
+export const PickUpAgentInput = MessageFields.extend({
+  agentId: AgentId,
+  itemId: ItemId,
+  x: z.number(),
+  y: z.number(),
+  width: z.number().positive().optional(),
+  height: z.number().positive().optional(),
+});
+export type PickUpAgentInput = z.infer<typeof PickUpAgentInput>;
 
 /** POST /api/agents/:id/permissions/:requestId → 202 */
 export const PermissionDecisionInput = z.object({

@@ -338,6 +338,23 @@ describe('SessionManager', () => {
     });
   });
 
+  it('sends a pickup context ahead of the text, and stores it apart from the text', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    const pickup = { agentId: newAgentId(), itemId: null, title: 'Old', context: 'DIGEST' };
+    await t.manager.sendMessage(agent.id, {
+      messageId: newMessageId(),
+      text: 'go on',
+      source: 'user',
+      attachments: [],
+      pickup,
+    });
+    const session = await t.turnSent(0);
+    expect(session.sent).toEqual(['DIGEST\n\ngo on']);
+    const [entry] = await t.entriesOf(agent.id);
+    expect(entry).toMatchObject({ kind: 'user_message', text: 'go on', pickup });
+  });
+
   it('titles an untitled agent from its first message, but never over a rename', async () => {
     const t = await setup();
     const titled = await t.newAgent();

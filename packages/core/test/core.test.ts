@@ -1,7 +1,13 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { newAgentId, newItemId, newWorkspaceId, rectsOverlap } from '@modelboard/shared';
+import {
+  newAgentId,
+  newItemId,
+  newMessageId,
+  newWorkspaceId,
+  rectsOverlap,
+} from '@modelboard/shared';
 import type {
   Account,
   EntryId,
@@ -353,6 +359,7 @@ describe('use cases', () => {
       text: 'hi',
       source: 'user',
       attachments: [],
+      pickup: null,
     });
     await entries.upsert({ ...base, id: 'e2' as EntryId, kind: 'assistant_text', text: 'Hel' });
     const updated = await entries.upsert({
@@ -406,6 +413,105 @@ describe('use cases', () => {
     await expect(useCases.fs.listDirs(outside)).rejects.toBeInstanceOf(PathNotAllowedError);
     expect(await useCases.fs.createDir('~/other', 'new')).toBe(join(home, 'other', 'new'));
     expect(await useCases.fs.createDir('~/other', 'new')).toBe(join(home, 'other', 'new'));
+  });
+
+  it('picks up a long chat in a new window with a bounded digest, once per id', async () => {
+    const { deps, useCases } = await setup();
+    const { workspace } = await useCases.workspaces.openWorkspace({
+      id: newWorkspaceId(),
+      path: '~',
+    });
+    const { agent: from, item: fromItem } = await useCases.agents.createAgent(workspace.id, {
+      agentId: newAgentId(),
+      itemId: newItemId(),
+      x: 0,
+      y: 0,
+      title: 'Parser rewrite',
+      model: 'opus',
+      effort: 'high',
+      account: 'a',
+    });
+    const base = { agentId: from.id, createdAt: new Date().toISOString() as Timestamp };
+    let n = 0;
+    const id = () => `e${String(++n)}` as EntryId;
+    const turn = async (ask: string, reply: string) => {
+      const entries = deps.repos.entries;
+      await entries.upsert({
+        ...base,
+        id: id(),
+        kind: 'user_message',
+        text: ask,
+        source: 'user',
+        attachments: [],
+        pickup: null,
+      });
+      await entries.upsert({ ...base, id: id(), kind: 'assistant_text', text: 'Let me look.' });
+      await entries.upsert({
+        ...base,
+        id: id(),
+        kind: 'tool_call',
+        toolUseId: `t${String(n)}`,
+        name: 'Bash',
+        input: { command: 'secret-tool-input' },
+        parentToolUseId: null,
+        result: { text: 'tool output', isError: false },
+      });
+      await entries.upsert({ ...base, id: id(), kind: 'assistant_text', text: reply });
+      await entries.upsert({
+        ...base,
+        id: id(),
+        kind: 'turn_result',
+        durationMs: 1,
+        isError: false,
+        stopReason: null,
+        error: null,
+        usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 },
+        costUsd: 0,
+      });
+    };
+    await turn('FIRST-REQUEST', 'first reply');
+    for (let i = 1; i <= 40; i++) {
+      await turn(`ask-${String(i)}-end`, `reply-${String(i)}-end ${'x'.repeat(2_000)}`);
+    }
+
+    const input = {
+      agentId: newAgentId(),
+      itemId: newItemId(),
+      x: 1000,
+      y: 0,
+      messageId: newMessageId(),
+      text: 'carry on',
+      attachments: [],
+    };
+    const picked = await useCases.agents.pickUp(from.id, input);
+    expect(picked.created).toBe(true);
+    expect(picked.agent).toMatchObject({
+      title: 'Parser rewrite (cont.)',
+      model: 'opus',
+      effort: 'high',
+      account: 'a',
+      parentAgentId: from.id,
+      workspaceId: workspace.id,
+    });
+    expect(picked.item).toMatchObject({ kind: 'agent', x: 1000, data: { agentId: input.agentId } });
+    const { context } = picked.pickup;
+    expect(picked.pickup).toMatchObject({ agentId: from.id, itemId: fromItem.id });
+    expect(context).toContain('FIRST-REQUEST');
+    expect(context).toContain('ask-40-end');
+    expect(context).toContain('reply-40-end');
+    expect(context).not.toContain('ask-5-end');
+    expect(context).not.toContain('Let me look.');
+    expect(context).not.toContain('secret-tool-input');
+    expect(context).toContain(`itemId "${fromItem.id}"`);
+    expect(context.length).toBeLessThan(30_000);
+
+    const again = await useCases.agents.pickUp(from.id, input);
+    expect(again.created).toBe(false);
+    expect(again.agent.id).toBe(input.agentId);
+    const upserts = events.filter(
+      (e) => e.event.type === 'agent.upserted' && e.event.agent.id === input.agentId,
+    );
+    expect(upserts).toHaveLength(1);
   });
 });
 

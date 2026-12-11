@@ -202,6 +202,7 @@
     agentActions: (id) =>
       agentChatActions(
         agents,
+        board,
         id,
         (itemId) => {
           focusWindow(board.items.get(itemId));

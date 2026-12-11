@@ -191,7 +191,8 @@ const note: KindHandler<NoteItem, typeof NoteCreateInput> = {
   deletable: true,
 };
 
-const TRANSCRIPT_RECENT = 40;
+/** Entries `board_read` returns for an agent with detail `transcript`. */
+export const TRANSCRIPT_RECENT = 40;
 const ENTRY_TEXT_MAX = 4_000;
 const TOOL_TEXT_MAX = 500;
 const TRANSCRIPT_KINDS: readonly AgentEntryKind[] = [
@@ -212,6 +213,9 @@ const entryForReader = (entry: AgentEntry): object => {
         ...head,
         from: entry.source === 'user' ? 'user' : { agentId: entry.source.agentId },
         text: clip(entry.text, ENTRY_TEXT_MAX),
+        ...(entry.pickup && {
+          pickedUpFrom: { agentId: entry.pickup.agentId, title: entry.pickup.title },
+        }),
         ...(entry.attachments.length > 0 && {
           attached: entry.attachments.map(({ itemId, item }) => ({
             itemId,

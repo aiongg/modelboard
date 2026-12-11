@@ -1,11 +1,19 @@
-import type { AgentId, BoardId, BoardItem, ItemId, WorkspaceId } from '@modelboard/shared';
+import type {
+  AgentId,
+  BoardId,
+  BoardItem,
+  CreateAgentResponse,
+  ItemId,
+  MessageId,
+  WorkspaceId,
+} from '@modelboard/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BoardGateway } from '../ports/boardGateway.ts';
 import { GatewayError } from '../ports/errors.ts';
 import { coalesce, SaveQueue, type SaveOp } from './saveQueue.ts';
 
 interface Call {
-  readonly method: 'createItem' | 'updateItem' | 'deleteItem';
+  readonly method: 'createItem' | 'pickUpAgent' | 'updateItem' | 'deleteItem';
   readonly args: unknown[];
   resolve(): void;
   reject(error: unknown): void;
@@ -30,6 +38,7 @@ const fakeGateway = () => {
     getSnapshot: () => Promise.reject(new Error('unused')),
     createAgent: () => Promise.reject(new Error('unused')),
     openAgentWindow: () => Promise.reject(new Error('unused')),
+    pickUpAgent: (...args) => record('pickUpAgent', args, {} as CreateAgentResponse),
     listClosedChats: () => Promise.reject(new Error('unused')),
     createItem: (...args) => record('createItem', args, item),
     updateItem: (...args) => record('updateItem', args, item),
@@ -138,6 +147,30 @@ describe('SaveQueue', () => {
     queue.enqueue({ kind: 'deleteItem', itemId: fresh });
     await vi.advanceTimersByTimeAsync(1000);
     expect(calls).toHaveLength(1);
+  });
+
+  it('still sends a pickup, with its typed message, when its window is closed first', async () => {
+    const { gateway, calls } = fakeGateway();
+    const queue = new SaveQueue({ gateway });
+    const fromAgentId = crypto.randomUUID() as AgentId;
+    const input = {
+      agentId: crypto.randomUUID() as AgentId,
+      itemId,
+      x: 0,
+      y: 0,
+      messageId: crypto.randomUUID() as MessageId,
+      text: 'carry on',
+      attachments: [],
+    };
+    queue.enqueue({ kind: 'pickUpAgent', itemId, fromAgentId, input }, { debounceMs: 400 });
+    queue.enqueue({ kind: 'updateItem', itemId, patch: { x: 80 } }, { debounceMs: 400 });
+    queue.enqueue({ kind: 'deleteItem', itemId });
+    await settle();
+    expect(calls.map((c) => c.method)).toEqual(['pickUpAgent']);
+    expect(calls[0]?.args).toEqual([fromAgentId, { ...input, x: 80 }]);
+    calls[0]?.resolve();
+    await settle();
+    expect(calls.map((c) => c.method)).toEqual(['pickUpAgent', 'deleteItem']);
   });
 
   it('folds geometry into an unsent agent create but sends z separately', () => {

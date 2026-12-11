@@ -11,6 +11,7 @@ import {
   type MessageAttachment,
   type MessageId,
   type PermissionRequestId,
+  type PickUpAgentInput,
   type WorkspaceId,
   type Timestamp,
 } from '@modelboard/shared';
@@ -288,6 +289,36 @@ export class AgentsStore {
     this.outbox.set(agentId, [...(this.outbox.get(agentId) ?? []), message]);
     this.#store(agentId, message);
     void this.#deliver(agentId, message);
+  }
+
+  /** Takes the composer's text and attachments out of the chat, for a message sent elsewhere. */
+  takeDraft(agentId: AgentId): { text: string; attachments: readonly MessageAttachment[] } {
+    const text = (this.drafts.get(agentId) ?? '').trim();
+    const attachments = this.draftAttachments.get(agentId) ?? [];
+    this.setDraft(agentId, '');
+    this.#setAttachments(agentId, []);
+    return { text, attachments };
+  }
+
+  /**
+   * Shows a message another write delivers (a pickup, saved and retried by the board's queue)
+   * until its entry arrives.
+   */
+  showOutgoing(agentId: AgentId, message: OutgoingMessage): void {
+    this.outbox.set(agentId, [...(this.outbox.get(agentId) ?? []), message]);
+  }
+
+  /** The server refused a pickup: its message goes back into the old chat's composer. */
+  pickUpFailed(fromAgentId: AgentId, message: PickUpAgentInput, error: unknown): void {
+    const rest = (this.outbox.get(message.agentId) ?? []).filter((m) => m.id !== message.messageId);
+    if (rest.length > 0) this.outbox.set(message.agentId, rest);
+    else this.outbox.delete(message.agentId);
+    const current = (this.drafts.get(fromAgentId) ?? '').trim();
+    this.setDraft(fromAgentId, [message.text, current].filter((t) => t !== '').join('\n\n'));
+    const kept = this.draftAttachments.get(fromAgentId) ?? [];
+    const added = message.attachments.filter((a) => !kept.some((k) => k.itemId === a.itemId));
+    this.#setAttachments(fromAgentId, [...kept, ...added].slice(0, MESSAGE_ATTACHMENTS_MAX));
+    this.errors.set(fromAgentId, `Couldn't pick up in a new chat: ${errorMessage(error)}`);
   }
 
   /** Sends a failed message again with the same id, so the server never runs it twice. */

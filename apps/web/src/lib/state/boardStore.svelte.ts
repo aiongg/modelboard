@@ -8,6 +8,8 @@ import {
   NOTE_DEFAULT_DATA,
   newAgentId,
   newItemId,
+  newMessageId,
+  pickupTitle,
   type Agent,
   type AgentId,
   type AgentItem,
@@ -213,15 +215,86 @@ export class BoardStore {
   createAgent(rect: Rect, defaults: AgentDefaults): ItemId | null {
     const board = this.board;
     if (!board) return null;
-    const now = nowTimestamp();
-    const agent: Agent = {
-      id: newAgentId(),
-      workspaceId: this.workspaceId,
+    const { agent, item } = this.#addLocalAgent(board, rect, {
       title: DEFAULT_AGENT_TITLE,
       model: defaults.defaultModel,
       effort: defaults.defaultEffort,
       account: defaults.defaultAccount,
       parentAgentId: null,
+    });
+    this.#deps.queue.enqueue({
+      kind: 'createAgent',
+      itemId: item.id,
+      workspaceId: this.workspaceId,
+      input: {
+        agentId: agent.id,
+        itemId: item.id,
+        ...rect,
+        model: agent.model,
+        effort: agent.effort,
+        ...(agent.account !== null && { account: agent.account }),
+      },
+    });
+    return item.id;
+  }
+
+  /**
+   * Opens a new chat beside `fromAgentId`'s window with the same model, effort and account,
+   * and moves the old chat's composer text and attachments into its first message, which also
+   * carries a digest of the old chat. Returns the new window's id.
+   */
+  pickUp(fromAgentId: AgentId): ItemId | null {
+    const board = this.board;
+    const from = this.#deps.agents.get(fromAgentId);
+    if (!board || !from) return null;
+    const fromItem = [...this.items.values()].find(
+      (i) => i.kind === 'agent' && i.data.agentId === fromAgentId,
+    );
+    const anchor = fromItem ?? { x: 0, y: 0, width: 0, height: 0 };
+    const rect = placeRightOf(anchor, ITEM_KIND_SPECS.agent.defaultSize, [...this.items.values()]);
+    const { agent, item } = this.#addLocalAgent(board, rect, {
+      title: pickupTitle(from.title),
+      model: from.model,
+      effort: from.effort,
+      account: from.account,
+      parentAgentId: from.id,
+    });
+    const { text, attachments } = this.#deps.agents.takeDraft(fromAgentId);
+    const messageId = newMessageId();
+    this.#deps.agents.showOutgoing(agent.id, {
+      id: messageId,
+      text,
+      createdAt: item.createdAt,
+      attachments,
+      state: 'sending',
+      pickedUpFrom: { itemId: fromItem?.id ?? null, title: from.title },
+    });
+    this.#deps.queue.enqueue({
+      kind: 'pickUpAgent',
+      itemId: item.id,
+      fromAgentId,
+      input: {
+        agentId: agent.id,
+        itemId: item.id,
+        ...rect,
+        messageId,
+        text,
+        attachments: [...attachments],
+      },
+    });
+    return item.id;
+  }
+
+  #addLocalAgent(
+    board: Board,
+    rect: Rect,
+    fields: Pick<Agent, 'title' | 'model' | 'effort' | 'account' | 'parentAgentId'>,
+  ): { agent: Agent; item: AgentItem } {
+    const now = nowTimestamp();
+    const agent: Agent = {
+      id: newAgentId(),
+      workspaceId: this.workspaceId,
+      ...fields,
       claudeSessionId: null,
       status: 'idle',
       turnStartedAt: null,
@@ -243,20 +316,7 @@ export class BoardStore {
     };
     this.#deps.agents.addLocal(agent);
     this.items.set(item.id, item);
-    this.#deps.queue.enqueue({
-      kind: 'createAgent',
-      itemId: item.id,
-      workspaceId: this.workspaceId,
-      input: {
-        agentId: agent.id,
-        itemId: item.id,
-        ...rect,
-        model: agent.model,
-        effort: agent.effort,
-        ...(agent.account !== null && { account: agent.account }),
-      },
-    });
-    return item.id;
+    return { agent, item };
   }
 
   /**
