@@ -30,7 +30,6 @@
   import { isBusy } from '../lib/core/agentStatus.ts';
   import {
     overviewScale as scaleForZoom,
-    settleUiScale,
     uiScale as uiScaleForZoom,
   } from '../lib/core/overview.ts';
   import {
@@ -337,51 +336,14 @@
     },
   };
 
-  /** Chat body text size in CSS pixels, read from its token. */
-  function chatTextPx(): number {
-    const probe = document.createElement('span');
-    probe.style.fontSize = 'var(--text-chat)';
-    document.body.append(probe);
-    const px = Number.parseFloat(getComputedStyle(probe).fontSize);
-    probe.remove();
-    return px;
-  }
-
-  const chatPx = chatTextPx();
   /**
    * Large screens zoomed out too far to read a chat: above 1, windows show their previews laid
    * out this much larger. Null: too far out for content, so windows show their titles.
    */
-  const overviewScale = $derived(layout.compact ? 1 : scaleForZoom(camera.zoom, chatPx));
+  const overviewScale = $derived(layout.compact ? 1 : scaleForZoom(camera.zoom));
 
-  /** Large screens: how much larger windows lay out their UI, so chat text stays readable. */
-  const uiScaleAt = (zoom: number): number => (layout.compact ? 1 : uiScaleForZoom(zoom, chatPx));
-  /** The UI scale windows show. It follows the zoom once the zoom rests. */
-  let uiScale = $state(untrack(() => uiScaleAt(camera.zoom)));
-  /** The board the UI scale was set for: a board just shown takes its own scale at once. */
-  let scaledBoard: string | null = null;
-  $effect(() => {
-    // Every zoom change restarts the wait, also where the target stays the same.
-    const target = uiScaleAt(camera.zoom);
-    // After the effect that shows the board's own viewport.
-    const shownBoard = board.board?.id ?? null;
-    if (shownBoard !== scaledBoard) {
-      scaledBoard = shownBoard;
-      uiScale = target;
-      return;
-    }
-    const changedAt = performance.now();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const settle = () => {
-      const next = settleUiScale(uiScale, target, performance.now() - changedAt);
-      if (next.wait === null) uiScale = next.scale;
-      else timer = setTimeout(settle, next.wait);
-    };
-    untrack(settle);
-    return () => {
-      clearTimeout(timer);
-    };
-  });
+  /** Large screens: how much larger windows lay out their UI, so text keeps its size. */
+  const uiScale = $derived(layout.compact ? 1 : uiScaleForZoom(camera.zoom));
   /** What is on screen and half a screen around it: windows there take a new UI scale. */
   const nearView = $derived.by(() => {
     const seen = visibleWorldRect(camera.viewport, camera.size);
