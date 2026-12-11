@@ -1,6 +1,7 @@
 import { makeAgentUseCases } from './agents.ts';
 import { makeBoardOperations } from './board-operations.ts';
 import type { CoreDeps } from './deps.ts';
+import { makeDiffUseCases } from './diff.ts';
 import { makeFileUseCases } from './files.ts';
 import { makeFsUseCases } from './fs.ts';
 import { makeGithubUseCases } from './github.ts';
@@ -15,6 +16,7 @@ export const makeUseCases = (deps: CoreDeps) => ({
   agents: makeAgentUseCases(deps),
   settings: makeSettingsUseCases(deps),
   fs: makeFsUseCases(deps),
+  diff: makeDiffUseCases(deps),
   files: makeFileUseCases(deps),
   github: makeGithubUseCases(deps),
   spawnAgents: makeSpawnAgents(deps),

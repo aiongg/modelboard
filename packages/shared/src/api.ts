@@ -31,6 +31,18 @@ export const apiPaths = {
     `/api/workspaces/${id}/files/${op}?path=${encodeURIComponent(path)}`,
   workspaceUpload: (id: WorkspaceId, uploadId: UploadId, name: string) =>
     `/api/workspaces/${id}/uploads/${uploadId}?name=${encodeURIComponent(name)}`,
+  workspaceDiff: (
+    id: WorkspaceId,
+    op: 'files' | 'file' | 'branches',
+    query: { base?: string | null; head?: string | null; path?: string | null } = {},
+  ) => {
+    const params = new URLSearchParams();
+    if (query.base) params.set('base', query.base);
+    if (query.head) params.set('head', query.head);
+    if (query.path != null) params.set('path', query.path);
+    const text = params.toString();
+    return `/api/workspaces/${id}/diff/${op}${text === '' ? '' : `?${text}`}`;
+  },
   workspaceAllFiles: (id: WorkspaceId) => `/api/workspaces/${id}/files/all`,
   workspaceCommands: (id: WorkspaceId, account: string | null) =>
     account === null
@@ -42,6 +54,7 @@ export const apiPaths = {
       ? `/api/workspaces/${id}/closed-chats`
       : `/api/workspaces/${id}/closed-chats?q=${encodeURIComponent(query)}`,
   workspaceEvents: (id: WorkspaceId) => `/api/workspaces/${id}/events`,
+  chatActivity: () => '/api/chats/activity',
   boardItems: (boardId: BoardId) => `/api/boards/${boardId}/items`,
   item: (id: ItemId) => `/api/items/${id}`,
   settings: () => '/api/settings',
@@ -135,7 +148,10 @@ export type ListWorkspacesResponse = z.infer<typeof ListWorkspacesResponse>;
 export const CreateWorkspaceInput = z.object({ id: WorkspaceId, path: InputPath });
 export type CreateWorkspaceInput = z.infer<typeof CreateWorkspaceInput>;
 
-/** PATCH /api/workspaces/:id. `open: true` bumps lastOpenedAt; `open: false` clears tabIndex. */
+/**
+ * PATCH /api/workspaces/:id. `open: true` bumps lastOpenedAt; `open: false` clears tabIndex.
+ * `tabIndex` moves an open tab to that position and renumbers the others.
+ */
 export const UpdateWorkspacePatch = z
   .strictObject({ open: z.boolean().optional(), tabIndex: z.number().int().min(0).optional() })
   .refine((patch) => Object.keys(patch).length > 0, {
@@ -237,6 +253,31 @@ export type ClosedChat = z.infer<typeof ClosedChat>;
 
 export const ListClosedChatsResponse = z.object({ chats: z.array(ClosedChat) });
 export type ListClosedChatsResponse = z.infer<typeof ListClosedChatsResponse>;
+
+/** What a browser needs to judge a chat's activity: its status and turns, not its transcript. */
+export const ChatActivity = Agent.pick({
+  id: true,
+  workspaceId: true,
+  title: true,
+  status: true,
+  turnStartedAt: true,
+  lastActivityAt: true,
+  handoff: true,
+  createdAt: true,
+}).extend({
+  /** The chat has no window on its workspace's board. */
+  closed: z.boolean(),
+});
+export type ChatActivity = z.infer<typeof ChatActivity>;
+
+/**
+ * GET /api/chats/activity: an SSE stream across every workspace. Each message is a whole
+ * `ChatActivitySnapshot`, sent on connect and again a moment after a change: chats with a window
+ * that are in a turn or have finished one, and closed chats waiting for a permission decision.
+ * Whether a finished turn is unread is the browser's call, since what was seen is kept per device.
+ */
+export const ChatActivitySnapshot = z.object({ chats: z.array(ChatActivity) });
+export type ChatActivitySnapshot = z.infer<typeof ChatActivitySnapshot>;
 
 /**
  * POST /api/agents/:id/window → 201, or 200 when this window already exists. An agent has at

@@ -1,4 +1,5 @@
 import {
+  moveTab,
   newWorkspaceId,
   tildify,
   workspaceTabLabels,
@@ -29,6 +30,8 @@ export class WorkspacesStore {
   readonly #labels = $derived(workspaceTabLabels(this.tabs.map((w) => w.path)));
 
   readonly #gateway: WorkspaceGateway;
+  /** Moves are sent one at a time: each position assumes the moves before it. */
+  #moves: Promise<void> = Promise.resolve();
 
   constructor(gateway: WorkspaceGateway) {
     this.#gateway = gateway;
@@ -84,6 +87,20 @@ export class WorkspacesStore {
     if (!workspace?.open) return;
     this.all.set(id, { ...workspace, open: false, tabIndex: null });
     this.#write(this.#gateway.updateWorkspace(id, { open: false }));
+  }
+
+  /** Moves an open tab to position `index`. */
+  move(id: WorkspaceId, index: number): void {
+    if (this.tabs.findIndex((w) => w.id === id) === index) return;
+    for (const w of moveTab(this.all.values(), id, index)) this.all.set(w.id, w);
+    this.#moves = this.#moves.then(async () => {
+      try {
+        await this.#gateway.updateWorkspace(id, { tabIndex: index });
+      } catch (error) {
+        console.error('Workspace update failed', error);
+        await this.load();
+      }
+    });
   }
 
   listDirs(path?: string): Promise<ListDirsResponse> {

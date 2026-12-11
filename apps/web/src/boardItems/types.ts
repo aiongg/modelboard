@@ -1,6 +1,7 @@
 import type {
   AgentId,
   BoardItem,
+  DiffData,
   FileSelection,
   ItemId,
   ItemKind,
@@ -12,8 +13,10 @@ import type { GithubView } from '../lib/state/githubStore.svelte.ts';
 import type {
   AgentChatActions,
   AgentChatData,
+  DiffSource,
   FileSource,
   ItemChipView,
+  OverviewCardView,
   ToolDefinition,
   WindowControls,
 } from '../components/types.ts';
@@ -43,6 +46,12 @@ export interface BoardItemContext {
   readonly onFileNavigate: (id: ItemId, path: string) => void;
   /** Sets or clears the lines picked in a file window. */
   readonly onFileSelect: (id: ItemId, selection: FileSelection | null) => void;
+  /** The workspace's git diffs, for diff windows. */
+  readonly diff: DiffSource;
+  /** Changes what a diff window compares or which file it shows. */
+  readonly onDiffChange: (id: ItemId, change: Partial<DiffData>) => void;
+  /** Shows a file of the diff window's workspace in a file window beside it. */
+  readonly onDiffOpenFile: (id: ItemId, path: string) => void;
   readonly onDelete: (id: ItemId) => void;
   /** What GitHub last said about these issues and PRs. */
   readonly github: (repo: string, items: readonly number[]) => GithubView;
@@ -62,7 +71,8 @@ export interface ItemViewProps<I extends BoardItem> {
 export interface ItemKindEntry<K extends ItemKind> {
   /** Renders the window content inside a `BoardWindow`. */
   readonly view: Component<ItemViewProps<ItemOfKind<K>>>;
-  readonly defaultSize: Size;
+  /** What the window's overview card shows (large screens, zoomed out too far to read). */
+  readonly card: (item: ItemOfKind<K>, ctx: BoardItemContext) => OverviewCardView;
   readonly minSize: Size;
   /** The tool-rail button that creates this kind, if any. */
   readonly tool: ToolDefinition<K> | null;

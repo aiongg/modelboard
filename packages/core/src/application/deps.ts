@@ -5,6 +5,7 @@ import type {
   EventPublisher,
   FileSystem,
   GithubSource,
+  GitSource,
   Repositories,
   TransactionRunner,
 } from '../domain/ports.ts';
@@ -20,4 +21,5 @@ export interface CoreDeps {
   accounts: AccountDirectory;
   chatSearch: ChatSearch;
   github: GithubSource;
+  git: GitSource;
 }

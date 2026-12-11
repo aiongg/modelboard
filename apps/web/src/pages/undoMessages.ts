@@ -6,6 +6,7 @@ const CLOSED: Record<ItemKind, string> = {
   note: 'Note deleted',
   github: 'GitHub window closed',
   file: 'File window closed',
+  diff: 'Diff window closed',
 };
 
 /**

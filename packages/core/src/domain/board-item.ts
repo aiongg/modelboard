@@ -1,5 +1,6 @@
 import {
   BoardItem,
+  DIFF_DEFAULT_DATA,
   FILE_DEFAULT_DATA,
   ITEM_KIND_SPECS,
   NOTE_DEFAULT_DATA,
@@ -27,14 +28,17 @@ export const clampSize = (kind: ItemKind, size: Size): Size => {
 
 export const nextZ = (maxZ: number | null): number => (maxZ ?? 0) + 1;
 
-/** A window created by the browser, with defaults for what the input leaves out. */
+/**
+ * A window created by the browser, with defaults for what the input leaves out; `defaults` is
+ * the kind's size for new windows.
+ */
 export const buildCreatedItem = (
   boardId: BoardId,
   input: CreateBoardItemInput,
+  defaults: Size,
   z: number,
   now: Timestamp,
 ): BoardItem => {
-  const defaults = ITEM_KIND_SPECS[input.kind].defaultSize;
   const base = {
     id: input.id,
     boardId,
@@ -67,6 +71,16 @@ export const buildCreatedItem = (
           path: input.data?.path ?? FILE_DEFAULT_DATA.path,
           ...(input.data?.line != null && { line: input.data.line }),
           ...(input.data?.selection != null && { selection: input.data.selection }),
+        },
+      };
+    case 'diff':
+      return {
+        ...base,
+        kind: 'diff',
+        data: {
+          base: input.data?.base ?? DIFF_DEFAULT_DATA.base,
+          head: input.data?.head ?? DIFF_DEFAULT_DATA.head,
+          path: input.data?.path ?? DIFF_DEFAULT_DATA.path,
         },
       };
     case 'github':
