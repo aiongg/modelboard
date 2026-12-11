@@ -3,6 +3,7 @@ import type {
   FileContent,
   FileEntry,
   FileStat,
+  SearchFilesResponse,
   WorkspaceId,
 } from '@modelboard/shared';
 
@@ -17,6 +18,13 @@ export interface FileGateway {
   read(workspaceId: WorkspaceId, path: string): Promise<FileContent>;
   /** Every file path of the workspace, relative to its folder. */
   all(workspaceId: WorkspaceId): Promise<AllFilesResponse>;
+  /** Lines of the workspace's files holding `query` as typed; `signal` cancels the search. */
+  search(
+    workspaceId: WorkspaceId,
+    query: string,
+    caseSensitive: boolean,
+    signal?: AbortSignal,
+  ): Promise<SearchFilesResponse>;
   /** Where the browser loads an image's or PDF's bytes from. */
   rawUrl(workspaceId: WorkspaceId, path: string): string;
 }
