@@ -21,13 +21,7 @@
   import BoardLayout from '../components/templates/BoardLayout.svelte';
   import type { WindowControls } from '../components/types.ts';
   import { hasCommandModifier, isEditableTarget } from '../lib/actions/keyboard.ts';
-  import {
-    centreOf,
-    MAX_ZOOM,
-    MIN_ZOOM,
-    screenToWorld,
-    type Viewport,
-  } from '../lib/core/viewport.ts';
+  import { MAX_ZOOM, MIN_ZOOM, screenToWorld, type Viewport } from '../lib/core/viewport.ts';
   import { centredRect } from '../lib/core/windowGeometry.ts';
   import { agentPath } from '../lib/routing/routes.ts';
   import {
@@ -40,6 +34,7 @@
     getViewportStore,
   } from '../lib/state/context.ts';
   import { agentChatActions, agentChatData } from './agentChat.ts';
+  import { boardItemActions } from './boardActions.ts';
 
   interface Props {
     workspaceId: WorkspaceId;
@@ -58,6 +53,8 @@
   const router = getRouter();
 
   const board = $derived(boards.get(workspaceId));
+  /** `attachItem` is what dropping a window onto an agent's window does. */
+  const itemActions = $derived(boardItemActions(board, agents, camera));
 
   /** The window last clicked or focused; a press on empty board clears it. */
   let activeId = $state<ItemId | null>(null);
@@ -76,14 +73,15 @@
   const agentItem = (agentId: AgentId) =>
     [...board.items.values()].find((i) => i.kind === 'agent' && i.data.agentId === agentId);
 
+  function focusItemWindow(itemId: ItemId): boolean {
+    if (!itemActions.focusItem(itemId)) return false;
+    activeId = itemId;
+    return true;
+  }
+
   function focusAgentWindow(agentId: AgentId): boolean {
     const item = agentItem(agentId);
-    if (!item) return false;
-    camera.centreOn(centreOf(item));
-    board.bringToFront(item.id);
-    activeId = item.id;
-    board.commit(item.id);
-    return true;
+    return item ? focusItemWindow(item.id) : false;
   }
 
   let focusedLink: string | null = null;
@@ -104,8 +102,8 @@
     get compact() {
       return layout.compact;
     },
-    agentChat: (id) => agentChatData(agents, settings, id, workspaceId),
-    agentActions: (id) => agentChatActions(agents, id),
+    agentChat: (id) => agentChatData(agents, settings, board, id, workspaceId),
+    agentActions: (id) => agentChatActions(agents, id, focusItemWindow),
     onOpenAgent: (id) => {
       router.navigate(agentPath(workspaceId, id));
     },

@@ -1,4 +1,10 @@
-import { GRID_SIZE, NOTE_COLORS, NOTE_TEXT_MAX, NoteColor, noteFirstLine } from '@modelboard/shared';
+import {
+  GRID_SIZE,
+  NOTE_COLORS,
+  NOTE_TEXT_MAX,
+  NoteColor,
+  noteFirstLine,
+} from '@modelboard/shared';
 import type {
   Agent,
   AgentEntry,

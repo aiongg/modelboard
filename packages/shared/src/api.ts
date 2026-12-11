@@ -238,7 +238,7 @@ export const messageHasContent = (input: {
   attachments: readonly MessageAttachment[];
 }): boolean => input.text.length > 0 || input.attachments.length > 0;
 
-const EMPTY_MESSAGE = { message: 'A message needs text or an attachment' };
+const EMPTY_MESSAGE = { error: 'A message needs text or an attachment' };
 
 /** POST /api/agents/:id/messages → 202 */
 export const SendMessageInput = MessageFields.refine(messageHasContent, EMPTY_MESSAGE);

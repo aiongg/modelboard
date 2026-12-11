@@ -5,13 +5,15 @@ import type {
   AgentConfigFields,
   AgentEntry,
   AgentId,
+  ItemId,
   MessageId,
   ModelOption,
   PermissionRequestId,
 } from '@modelboard/shared';
 import type { Component } from 'svelte';
 import type { Attachment } from 'svelte/attachments';
-import type { LiveDelta, OutgoingMessage } from '../lib/core/transcript.ts';
+import type { AttachmentChip } from '../lib/core/attachments.ts';
+import type { AttachedItem, LiveDelta, OutgoingMessage } from '../lib/core/transcript.ts';
 
 // Shared prop types live in .ts files: typed linting cannot see types exported from .svelte.
 
@@ -70,6 +72,11 @@ export interface WindowControls {
   readonly active: boolean;
 }
 
+/** A board item attached to a message, with its kind's icon. */
+export interface AttachmentChipView extends AttachmentChip {
+  readonly icon: IconComponent;
+}
+
 /** Everything a chat shows about one agent; built by the page from the stores. */
 export interface AgentChatData {
   readonly agent: Agent;
@@ -78,6 +85,10 @@ export interface AgentChatData {
   readonly delta: LiveDelta | null;
   /** Composer text not sent yet. */
   readonly draft: string;
+  /** Board items attached to the draft. */
+  readonly attachments: readonly AttachmentChipView[];
+  /** The chip for an item attached to a message in the transcript. */
+  readonly sentChip: (attached: AttachedItem) => AttachmentChipView;
   /** Messages sent from this device that the server has not echoed yet. */
   readonly outbox: readonly OutgoingMessage[];
   /** The transcript has been fetched. */
@@ -96,7 +107,11 @@ export interface AgentChatActions {
   readonly onLoad: () => void;
   readonly onConfigure: (patch: Partial<AgentConfigFields>) => void;
   readonly onDraft: (text: string) => void;
+  /** Sends the text with the draft's attachments. */
   readonly onSend: (text: string) => void;
+  readonly onDetach: (itemId: ItemId) => void;
+  /** Focuses the item's window on the board. */
+  readonly onOpenItem: (itemId: ItemId) => void;
   readonly onRetry: (messageId: MessageId) => void;
   readonly onStop: () => void;
   readonly onDecide: (requestId: PermissionRequestId, decision: 'allow' | 'deny') => void;

@@ -26,7 +26,7 @@ export const internalPaths = {
 /** POST /internal/agents/:id/messages */
 export const InternalMessageInput = MessageFields.extend({ source: MessageSource }).refine(
   messageHasContent,
-  { message: 'A message needs text or an attachment' },
+  { error: 'A message needs text or an attachment' },
 );
 export type InternalMessageInput = z.infer<typeof InternalMessageInput>;
 

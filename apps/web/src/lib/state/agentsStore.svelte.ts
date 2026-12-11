@@ -1,11 +1,14 @@
 import {
   ENTRIES_PAGE_MAX,
+  MESSAGE_ATTACHMENTS_MAX,
   newMessageId,
   type Agent,
   type AgentConfigFields,
   type AgentEntry,
   type AgentId,
   type EntryId,
+  type ItemId,
+  type MessageAttachment,
   type MessageId,
   type PermissionRequestId,
   type WorkspaceId,
@@ -31,6 +34,7 @@ export interface StoredMessage {
   readonly agentId: AgentId;
   readonly id: MessageId;
   readonly text: string;
+  readonly attachments: readonly MessageAttachment[];
   readonly createdAt: Timestamp;
   readonly failed: boolean;
 }
@@ -38,6 +42,8 @@ export interface StoredMessage {
 export interface AgentsStorage {
   /** Composer text by agent id. */
   readonly drafts: KeyedStorage<string>;
+  /** Board items attached to the composer's message, by agent id. */
+  readonly draftAttachments: KeyedStorage<readonly MessageAttachment[]>;
   /** Unsent messages by message id. */
   readonly outbox: KeyedStorage<StoredMessage>;
 }
@@ -54,6 +60,8 @@ export class AgentsStore {
   readonly deltas = new SvelteMap<AgentId, LiveDelta>();
   /** Composer text not sent yet, kept across reloads. */
   readonly drafts = new SvelteMap<AgentId, string>();
+  /** Board items attached to the composer's message, kept across reloads like its text. */
+  readonly draftAttachments = new SvelteMap<AgentId, readonly MessageAttachment[]>();
   /** Messages sent from this device, until their `user_message` entry arrives. */
   readonly outbox = new SvelteMap<AgentId, OutgoingMessage[]>();
   /** Last failed command per agent, shown in its chat until dismissed. */
@@ -74,6 +82,9 @@ export class AgentsStore {
     this.#storage = storage;
     for (const [agentId, text] of storage.drafts.loadAll()) {
       this.drafts.set(agentId as AgentId, text);
+    }
+    for (const [agentId, attachments] of storage.draftAttachments.loadAll()) {
+      this.draftAttachments.set(agentId as AgentId, attachments);
     }
     const stored = storage.outbox.loadAll().map(([, message]) => message);
     for (const { agentId, failed, ...message } of stored.sort((a, b) =>
@@ -102,6 +113,36 @@ export class AgentsStore {
     } else {
       this.drafts.set(agentId, text);
       this.#storage.drafts.save(agentId, text);
+    }
+  }
+
+  /**
+   * Adds a board item to the agent's draft message. False when it is attached already or the
+   * draft holds `MESSAGE_ATTACHMENTS_MAX` items.
+   */
+  attachItem(agentId: AgentId, itemId: ItemId): boolean {
+    const current = this.draftAttachments.get(agentId) ?? [];
+    if (current.some((a) => a.itemId === itemId)) return false;
+    if (current.length >= MESSAGE_ATTACHMENTS_MAX) return false;
+    this.#setAttachments(agentId, [...current, { itemId }]);
+    return true;
+  }
+
+  detachItem(agentId: AgentId, itemId: ItemId): void {
+    const current = this.draftAttachments.get(agentId) ?? [];
+    this.#setAttachments(
+      agentId,
+      current.filter((a) => a.itemId !== itemId),
+    );
+  }
+
+  #setAttachments(agentId: AgentId, attachments: readonly MessageAttachment[]): void {
+    if (attachments.length === 0) {
+      this.draftAttachments.delete(agentId);
+      this.#storage.draftAttachments.remove(agentId);
+    } else {
+      this.draftAttachments.set(agentId, attachments);
+      this.#storage.draftAttachments.save(agentId, attachments);
     }
   }
 
@@ -194,14 +235,19 @@ export class AgentsStore {
     }
   }
 
-  /** Shows the message at once and sends it; the host runs it after any running turn. */
+  /**
+   * Shows the message at once and sends it with the draft's attachments, which it takes out of
+   * the draft; the host runs it after any running turn.
+   */
   send(agentId: AgentId, text: string): void {
     const message: OutgoingMessage = {
       id: newMessageId(),
       text,
       createdAt: nowTimestamp(),
+      attachments: this.draftAttachments.get(agentId) ?? [],
       state: 'sending',
     };
+    this.#setAttachments(agentId, []);
     this.outbox.set(agentId, [...(this.outbox.get(agentId) ?? []), message]);
     this.#store(agentId, message);
     void this.#deliver(agentId, message);
@@ -254,7 +300,11 @@ export class AgentsStore {
   async #deliver(agentId: AgentId, message: OutgoingMessage): Promise<void> {
     this.#setOutgoing(agentId, message.id, 'sending');
     try {
-      await this.#gateway.sendMessage(agentId, { messageId: message.id, text: message.text });
+      await this.#gateway.sendMessage(agentId, {
+        messageId: message.id,
+        text: message.text,
+        attachments: [...message.attachments],
+      });
       this.#setOutgoing(agentId, message.id, 'sent');
       this.#storage.outbox.remove(message.id);
     } catch (error) {
@@ -264,9 +314,9 @@ export class AgentsStore {
     }
   }
 
-  #store(agentId: AgentId, { id, text, createdAt, state }: OutgoingMessage): void {
+  #store(agentId: AgentId, { id, text, attachments, createdAt, state }: OutgoingMessage): void {
     const failed = state === 'failed';
-    this.#storage.outbox.save(id, { agentId, id, text, createdAt, failed });
+    this.#storage.outbox.save(id, { agentId, id, text, attachments, createdAt, failed });
   }
 
   #setOutgoing(agentId: AgentId, id: MessageId, state: OutgoingMessage['state']): void {

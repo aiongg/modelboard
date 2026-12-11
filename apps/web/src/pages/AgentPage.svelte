@@ -1,6 +1,6 @@
 <script lang="ts">
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
-  import type { AgentId, WorkspaceId } from '@modelboard/shared';
+  import type { AgentId, ItemId, WorkspaceId } from '@modelboard/shared';
   import IconButton from '../components/atoms/IconButton.svelte';
   import AgentChat from '../components/organisms/AgentChat.svelte';
   import AgentFullscreen from '../components/templates/AgentFullscreen.svelte';
@@ -10,8 +10,10 @@
     getBoardStores,
     getRouter,
     getSettingsStore,
+    getViewportStore,
   } from '../lib/state/context.ts';
   import { agentChatActions, agentChatData } from './agentChat.ts';
+  import { boardItemActions } from './boardActions.ts';
 
   interface Props {
     workspaceId: WorkspaceId;
@@ -24,10 +26,19 @@
   const settings = getSettingsStore();
   const boards = getBoardStores();
   const router = getRouter();
+  const camera = getViewportStore();
 
-  const chat = $derived(agentChatData(agents, settings, agentId, workspaceId));
-  const actions = $derived(agentChatActions(agents, agentId));
   const board = $derived(boards.get(workspaceId));
+  const chat = $derived(agentChatData(agents, settings, board, agentId, workspaceId));
+  const actions = $derived(agentChatActions(agents, agentId, openItem));
+  const itemActions = $derived(boardItemActions(board, agents, camera));
+
+  /** Back to the board, which sits under this chat, with the item's window in view. */
+  function openItem(itemId: ItemId) {
+    if (!board.items.has(itemId)) return;
+    back();
+    itemActions.focusItem(itemId);
+  }
 
   /** Back to the board: the browser's back when we came from it, so history stays tidy. */
   function back() {

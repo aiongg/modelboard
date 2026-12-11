@@ -1,4 +1,5 @@
-import { newAgentId } from '@modelboard/shared';
+import { MESSAGE_ATTACHMENTS_MAX, newAgentId, newItemId } from '@modelboard/shared';
+import type { MessageAttachment } from '@modelboard/shared';
 import { expect, it, vi } from 'vitest';
 import type { AgentGateway } from '../ports/agentGateway.ts';
 import type { KeyedStorage } from '../ports/keyedStorage.ts';
@@ -14,7 +15,11 @@ const memory = <T>(): KeyedStorage<T> => {
 };
 
 it('keeps drafts and unsent messages across a reload, and sends with the same id', async () => {
-  const storage = { drafts: memory<string>(), outbox: memory<StoredMessage>() };
+  const storage = {
+    drafts: memory<string>(),
+    draftAttachments: memory<readonly MessageAttachment[]>(),
+    outbox: memory<StoredMessage>(),
+  };
   const agentId = newAgentId();
   const sendMessage = vi.fn<AgentGateway['sendMessage']>(() => new Promise(() => undefined));
   const before = new AgentsStore({ sendMessage } as unknown as AgentGateway, storage);
@@ -28,4 +33,40 @@ it('keeps drafts and unsent messages across a reload, and sends with the same id
 
   expect(sendMessage.mock.calls[1]).toEqual(sendMessage.mock.calls[0]);
   expect(storage.outbox.loadAll()).toEqual([]);
+});
+
+it('keeps attached items in the draft across a reload and sends them with the message', async () => {
+  const storage = {
+    drafts: memory<string>(),
+    draftAttachments: memory<readonly MessageAttachment[]>(),
+    outbox: memory<StoredMessage>(),
+  };
+  const agentId = newAgentId();
+  const [note, other] = [newItemId(), newItemId()];
+  const sendMessage = vi.fn<AgentGateway['sendMessage']>(() => new Promise(() => undefined));
+  const before = new AgentsStore({ sendMessage } as unknown as AgentGateway, storage);
+  expect(before.attachItem(agentId, note)).toBe(true);
+  expect(before.attachItem(agentId, note)).toBe(false);
+  expect(before.attachItem(agentId, other)).toBe(true);
+  before.detachItem(agentId, other);
+
+  const reloaded = new AgentsStore({ sendMessage } as unknown as AgentGateway, storage);
+  expect(reloaded.draftAttachments.get(agentId)).toEqual([{ itemId: note }]);
+  reloaded.send(agentId, '');
+  expect(reloaded.draftAttachments.has(agentId)).toBe(false);
+  expect(storage.draftAttachments.loadAll()).toEqual([]);
+
+  // Unsent, the message keeps its attachments through another reload.
+  sendMessage.mockResolvedValue(undefined);
+  const again = new AgentsStore({ sendMessage } as unknown as AgentGateway, storage);
+  await again.resume();
+  expect(sendMessage.mock.calls[1]?.[1]).toMatchObject({
+    text: '',
+    attachments: [{ itemId: note }],
+  });
+  expect(sendMessage.mock.calls[1]).toEqual(sendMessage.mock.calls[0]);
+
+  for (let i = 0; i < MESSAGE_ATTACHMENTS_MAX; i += 1) again.attachItem(agentId, newItemId());
+  expect(again.attachItem(agentId, newItemId())).toBe(false);
+  expect(again.draftAttachments.get(agentId)).toHaveLength(MESSAGE_ATTACHMENTS_MAX);
 });

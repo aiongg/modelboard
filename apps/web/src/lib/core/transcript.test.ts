@@ -20,6 +20,7 @@ const user = (id: string, text = id): AgentEntry => ({
   kind: 'user_message',
   text,
   source: 'user',
+  attachments: [],
 });
 const text = (id: string, body = id): AgentEntry => ({
   ...base(id),
@@ -163,8 +164,8 @@ describe('groupTranscript', () => {
       entries,
       delta: { entryId: 'live' as EntryId, kind: 'text', text: 'Partial' },
       outbox: [
-        { id: 'm1' as MessageId, text: 'm1', createdAt, state: 'sent' },
-        { id: 'm2' as MessageId, text: 'm2', createdAt, state: 'failed' },
+        { id: 'm1' as MessageId, text: 'm1', createdAt, attachments: [], state: 'sent' },
+        { id: 'm2' as MessageId, text: 'm2', createdAt, attachments: [], state: 'failed' },
       ],
     });
     expect(shape(groups)).toEqual([
