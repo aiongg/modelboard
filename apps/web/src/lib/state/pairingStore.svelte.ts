@@ -13,7 +13,7 @@ export class PairingStore {
 
   readonly #gateway: MachineGateway;
   readonly #machines: MachinesStore;
-  #known = new Set<string>();
+  #known: readonly string[] = [];
   /** Bumped by every start and stop, so a slow answer for an earlier code is dropped. */
   #generation = 0;
 
@@ -32,7 +32,7 @@ export class PairingStore {
     try {
       await this.#machines.load();
       if (!this.#machines.loaded) throw new Error('Could not read the list of machines.');
-      const known = new Set(this.#machines.list.map((m) => m.id));
+      const known = this.#machines.list.map((m) => m.id);
       const code = await this.#gateway.createPairingCode();
       if (generation !== this.#generation) return;
       this.#known = known;
@@ -50,7 +50,7 @@ export class PairingStore {
     const generation = this.#generation;
     await this.#machines.load();
     if (generation !== this.#generation) return;
-    const fresh = this.#machines.list.find((m) => !this.#known.has(m.id));
+    const fresh = this.#machines.list.find((m) => !this.#known.includes(m.id));
     if (fresh) {
       this.connected = fresh;
       this.code = null;
