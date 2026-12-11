@@ -194,6 +194,30 @@ describe('SessionManager', () => {
     expect(sessionA.sent).toEqual(['one', 'two\n\nthree']);
   });
 
+  it('titles an untitled agent from its first message, but never over a rename', async () => {
+    const t = await setup();
+    const titled = await t.newAgent();
+    const renamed = await t.newAgent();
+    await t.send(titled.id, 'fix the login bug');
+    const first = await t.turnSent(0);
+    await t.send(renamed.id, 'write the docs');
+    const second = await t.turnSent(1);
+    await vi.waitFor(() => {
+      expect(first.titleRequests).toHaveLength(1);
+      expect(second.titleRequests).toHaveLength(1);
+    });
+    expect(first.titleRequests[0]?.text).toBe('fix the login bug');
+
+    await t.useCases.agents.updateAgent(renamed.id, { title: 'Mine' });
+    second.titleRequests[0]?.resolve('Write docs');
+    first.titleRequests[0]?.resolve('  Fix login bug ');
+    await vi.waitFor(async () => {
+      expect((await t.agentOf(titled.id)).title).toBe('Fix login bug');
+    });
+    await t.records.flush();
+    expect((await t.agentOf(renamed.id)).title).toBe('Mine');
+  });
+
   it('holds an escalated tool call until the owner decides', async () => {
     const t = await setup();
     const agent = await t.newAgent();

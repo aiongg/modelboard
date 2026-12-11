@@ -12,8 +12,11 @@
 
   let editing = $state(false);
   let draft = $state('');
+  /** The title when editing began; it can change meanwhile, which is not a rename. */
+  let original = '';
 
   function start() {
+    original = title;
     draft = title;
     editing = true;
   }
@@ -22,7 +25,7 @@
     if (!editing) return;
     editing = false;
     const next = draft.trim();
-    if (save && next !== '' && next !== title) onRename(next);
+    if (save && next !== '' && next !== original) onRename(next);
   }
 
   function onKeydown(event: KeyboardEvent) {

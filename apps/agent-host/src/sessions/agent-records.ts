@@ -88,6 +88,14 @@ export class AgentRecords {
     return this.updateRuntime(id, () => ({ status }));
   }
 
+  /** Stores a generated title unless the agent was renamed, and publishes the agent if so. */
+  setTitleIfDefault(id: AgentId, title: string): Promise<void> {
+    return this.serial(id, async () => {
+      const agent = await this.#repos.agents.setTitleIfDefault(id, title, this.#clock.now());
+      if (agent) this.#events.publish(agent.workspaceId, { type: 'agent.upserted', agent });
+    });
+  }
+
   /** Publishes live partial text; never stored. */
   delta(id: AgentId, entryId: EntryId, kind: 'text' | 'thinking', text: string): void {
     const workspaceId = this.#workspaces.get(id);

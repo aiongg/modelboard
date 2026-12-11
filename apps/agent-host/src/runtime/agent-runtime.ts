@@ -101,6 +101,11 @@ export interface RuntimeSession {
   interrupt: () => Promise<void>;
   setModel: (model: string) => Promise<void>;
   contextUsage: () => Promise<AgentContext | null>;
+  /**
+   * A short title for a conversation that starts with `description`, or null when there is none.
+   * Settles when the session closes.
+   */
+  generateTitle: (description: string) => Promise<string | null>;
   close: () => void;
 }
 

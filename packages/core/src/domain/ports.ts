@@ -65,6 +65,11 @@ export interface AgentRepository {
   updateConfig(id: AgentId, fields: AgentConfigFields, updatedAt: Timestamp): Promise<void>;
   /** Writes only the host-owned fields; the agent host is their one writer. */
   updateRuntime(id: AgentId, fields: AgentRuntimeFields, updatedAt: Timestamp): Promise<void>;
+  /**
+   * Titles an agent that still has the default title and returns it; otherwise writes nothing.
+   * The one browser-owned field the host writes too: conditional, so a rename always wins.
+   */
+  setTitleIfDefault(id: AgentId, title: string, updatedAt: Timestamp): Promise<Agent | undefined>;
 }
 
 export interface AgentEntryRepository {

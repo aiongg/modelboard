@@ -15,6 +15,8 @@ export class FakeSession implements RuntimeSession {
   closed = false;
   interrupted = 0;
   models: string[] = [];
+  /** Title requests; the test answers each with `resolve`. */
+  readonly titleRequests: { text: string; resolve: (title: string | null) => void }[] = [];
 
   constructor(
     readonly spec: SessionSpec,
@@ -41,6 +43,11 @@ export class FakeSession implements RuntimeSession {
   }
   contextUsage() {
     return Promise.resolve({ usedTokens: 1234, maxTokens: 200_000 });
+  }
+  generateTitle(text: string): Promise<string | null> {
+    return new Promise((resolve) => {
+      this.titleRequests.push({ text, resolve });
+    });
   }
   close(): void {
     this.closed = true;
