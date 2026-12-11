@@ -9,7 +9,7 @@ It is a single-user app that runs agents on your own machine, with your own Clau
 - Linux with systemd user services, or macOS (headless, see below)
 - Node 24+ and pnpm
 - The `claude` CLI, signed in
-- `trash` (trash-cli; built into macOS 14 and later), used by the deploy script
+- `trash` (trash-cli; built into macOS 14 and later): the deploy script moves old releases there, and deletes them without it
 
 ## Develop
 
@@ -35,58 +35,31 @@ Run `scripts/deploy-local.sh` from a terminal in the logged-in session. It build
 
 ## Machines
 
-One instance (the hub, the one you open in the browser) can pass requests through to other instances (machines), so one board shows agents on several computers. Every instance runs the same code. Any instance can be a hub, a machine, or both, with two instances each listing the other. The steps below are the same whichever computer takes which role; only the direction of the ssh tunnel depends on which computer can ssh to which.
+One instance (the hub, the one you open in the browser) shows agents on other computers (machines), each running its own complete Modelboard. Every instance runs the same code, and any instance can be a hub, a machine, or both.
 
-1. On the machine, make its token. This prints the token file's path (`~/.config/modelboard/machine-token`, mode 0600); running it again replaces the token.
+A machine dials out to the hub's ordinary web address over a WebSocket and keeps that link open; it opens no port and needs no password of its own. A paired hub can do on the machine whatever the board can do, including running commands as the user Modelboard runs as there. Pair only computers you trust the hub with.
 
-   ```sh
-   pnpm --filter @modelboard/server run token
-   ```
+To add a computer, make a pairing code on the hub (`POST /api/pairing-codes` from a logged-in browser; it is valid for ten minutes and pairs one machine), then run this on the new computer:
 
-   A machine with a token file and no password answers token requests only.
+```sh
+curl -fsSL https://<hub address>/api/link/install.sh | sh -s -- <code>
+```
 
-2. On the hub, make a folder for the tunnel sockets that only you can open, for example `mkdir -m 700 ~/.local/state/modelboard-tunnels`. Keep socket paths short: macOS allows 104 bytes.
+It needs Node 24+ and the `claude` CLI, and says what is missing. It finds them, and pnpm, through your interactive shell, so a `claude` shell function or a node that only `.zshrc` sets up works too. It downloads the source of the release the hub runs (the code opens the download without using it up), builds it into `~/.local/share/modelboard` as `scripts/deploy-local.sh` does, sets up the services (launchd on macOS, systemd user units on Linux) and pairs. The services get absolute paths to node and claude and the `PATH` of your interactive shell, recorded in `~/.local/share/modelboard/install.env`, so they do not depend on your shell's startup files. The machine's name is its host name; set `MODELBOARD_NAME` to choose another. Running the command again is safe, also over an install made with `deploy-local.sh`; it pairs again with the new code and the hub forgets the earlier pairing. On Linux, run `loginctl enable-linger` once if the services should run while you are logged out.
 
-3. Open the tunnel. It makes a unix socket on the hub that leads to the machine's API port (8520 when installed, 8521 in development). Keep it running with a launchd agent or a systemd user unit.
-   - When the machine can ssh to the hub, run this on the machine. sshd does not replace an existing socket, so remove a stale one first:
+An installed machine keeps to the hub's release: when they differ as its link comes up, it fetches the hub's source with its credential and runs `deploy-local.sh --update`, which switches to the new release and restarts the services only after the build succeeded. Running agents keep going, as with any deploy. A failed update leaves the old release running; the machine tries that release again after 10 minutes, then four times longer each time, up to a day (`update.json`; the log is `logs/update.log`). A hub that runs from a checkout (release `dev`) has nothing to install, and a machine running from a checkout never updates.
 
-     ```sh
-     ssh <hub> rm -f <socket>
-     ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
-       -R <socket>:127.0.0.1:8520 <hub>
-     ```
+An instance that is already installed pairs with a code like this; the running server picks it up within a few seconds:
 
-   - When the hub can ssh to the machine, run this on the hub instead:
+```sh
+pnpm --filter @modelboard/server run hub connect https://<hub address> <code> [name]
+```
 
-     ```sh
-     ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
-       -o StreamLocalBindUnlink=yes -L <socket>:127.0.0.1:8520 <machine>
-     ```
+`hub status` shows the hub it is paired with; `hub disconnect` unpairs it. A machine that has a password can do the same from its API (`GET|PUT|DELETE /api/hub`).
 
-   `<socket>` is the absolute path of the socket on the hub, inside the folder from step 2.
+The hub address must be https, except for `http://localhost` or `http://127.0.0.1`. The hub keeps a hash of each machine's credential in `~/.config/modelboard/paired-machines.json`; the machine keeps the hub address and its credential in `~/.config/modelboard/hub-link.json`. Both files are mode 0600.
 
-4. On the hub, list the machine in `~/.config/modelboard/machines.json` (mode 0600, as it holds tokens). The hub reads the file again when it changes.
-
-   ```json
-   [
-     {
-       "id": "mac",
-       "name": "Mac",
-       "socket": "~/.local/state/modelboard-tunnels/mac.sock",
-       "token": "<contents of the machine's token file>"
-     }
-   ]
-   ```
-
-   | Field    | Meaning                                                                |
-   | -------- | ---------------------------------------------------------------------- |
-   | `id`     | Lowercase letters, digits and dashes; appears in the hub's URLs        |
-   | `name`   | Shown in the UI                                                        |
-   | `socket` | Unix socket that leads to the machine's API (`~` allowed)              |
-   | `url`    | Instead of `socket`: the machine's API origin, e.g. `http://host:8520` |
-   | `token`  | The machine's token                                                    |
-
-The hub passes `/api/machines/<id>/<path>` to the machine's `/api/<path>` with the token, for browser sessions only. Requests that arrive with a token are not passed on again, so two instances that list each other cannot loop.
+The hub lists its machines at `GET /api/machines` and passes `/api/machines/<id>/<path>` to the machine's `/api/<path>` over the link, for browser sessions only. Requests that arrive over a link get into the machine's API without a session, but never reach its own machines, hub link or pairing routes, so they cannot be passed on further. `DELETE /api/machines/<id>` on the hub revokes the machine's credential and drops its link; the machine then forgets the hub and stops reconnecting. When a reverse proxy sits in front of the hub, it must pass WebSocket upgrades on `/api/link`.
 
 ## Settings
 

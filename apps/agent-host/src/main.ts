@@ -45,9 +45,12 @@ const SHUTDOWN_TIMEOUT_MS = 25_000;
 /**
  * What a worker process needs that its login shell does not give it, as this host resolved it.
  * CLAUDE_CONFIG_DIR passes on only when set: Claude Code reads `~/.claude.json` only without it.
+ * PATH too: an install made by scripts/install.sh gives its services the PATH of the user's
+ * interactive shell, which a login shell may not set up (node from a version manager in .zshrc).
  */
 const workerEnv = (config: Config): Record<string, string> => ({
   ...(process.env['CLAUDE_CONFIG_DIR'] && { CLAUDE_CONFIG_DIR: config.defaultClaudeConfigDir }),
+  ...(process.env['PATH'] && { PATH: process.env['PATH'] }),
   NODE_ENV: config.nodeEnv,
   LOG_LEVEL: config.logLevel,
   DATABASE_PATH: config.databasePath,

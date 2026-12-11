@@ -1,96 +1,113 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { get } from 'node:http';
 import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { dirname, join } from 'node:path';
+import type { AddressInfo, Socket } from 'node:net';
 import { newItemId, newUploadId, newWorkspaceId } from '@modelboard/shared';
-import type { BoardSnapshotResponse, WorkspaceResponse } from '@modelboard/shared';
+import type {
+  BoardSnapshotResponse,
+  CreatePairingCodeResponse,
+  HubLinkStatus,
+  ListMachinesResponse,
+  WorkspaceResponse,
+} from '@modelboard/shared';
+import type { Express } from 'express';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createAuthRecord, writeAuthFile } from '../src/auth/auth-file.ts';
-import { writeMachineToken } from '../src/auth/machine-token.ts';
 import type { TestApp } from './helpers.ts';
+import { passedResponseHeaders } from '../src/http/machines.ts';
 import { buildTestApp, readEvents, waitFor } from './helpers.ts';
 
-/** A machine reached over a unix socket (as through an ssh tunnel) and the hub in front of it. */
-let machine: TestApp;
+/** The hub serves the browser; the machine dials out to it and listens on nothing. */
 let hub: TestApp;
-let machineServer: Server;
+let machine: TestApp;
 let hubServer: Server;
-let token: string;
-let session: string;
+let hubUrl: string;
+let hubSession: string;
+let machineSession: string;
+/** Upgraded sockets, which closing the server leaves open. */
+const linkSockets = new Set<Socket>();
 
-beforeEach(async () => {
-  // The machine has a token and no password: it takes token requests only.
-  machine = await buildTestApp('password');
-  await writeMachineToken(machine.tokenFile);
-  token = (await readFile(machine.tokenFile, 'utf8')).trim();
-  const socket = join(machine.home, 'm.sock');
-  machineServer = machine.app.listen(socket);
-  await new Promise((resolve) => machineServer.once('listening', resolve));
-
-  hub = await buildTestApp('password');
-  mkdirSync(dirname(hub.machinesFile), { recursive: true });
-  writeFileSync(
-    hub.machinesFile,
-    JSON.stringify([
-      { id: 'mac', name: 'Mac', socket, token },
-      { id: 'gone', name: 'Gone', socket: join(hub.home, 'gone.sock'), token },
-    ]),
-    { mode: 0o600 },
-  );
-  await writeAuthFile(hub.authFile, await createAuthRecord('correct horse'));
-  const login = await request(hub.app)
+const login = async (t: TestApp): Promise<string> => {
+  await writeAuthFile(t.authFile, await createAuthRecord('correct horse'));
+  const res = await request(t.app)
     .post('/api/auth/login')
     .send({ password: 'correct horse' })
     .expect(204);
-  session = (login.headers['set-cookie']?.[0] ?? '').split(';')[0] ?? '';
-  hubServer = hub.app.listen(0, '127.0.0.1');
-  await new Promise((resolve) => hubServer.once('listening', resolve));
+  return (res.headers['set-cookie']?.[0] ?? '').split(';')[0] ?? '';
+};
+
+const listen = (app: Express, port = 0): Promise<Server> =>
+  new Promise((resolve) => {
+    const server = app.listen(port, '127.0.0.1', () => {
+      resolve(server);
+    });
+    server.on('upgrade', (req, socket: Socket, head: Buffer) => {
+      linkSockets.add(socket);
+      hub.machines.handleUpgrade(req, socket, head);
+    });
+  });
+
+const stopHubServer = async (): Promise<void> => {
+  hubServer.closeAllConnections();
+  for (const socket of linkSockets) socket.destroy();
+  linkSockets.clear();
+  await new Promise((resolve) => hubServer.close(resolve));
+};
+
+const newCode = async (): Promise<string> => {
+  const res = await request(hub.app).post('/api/pairing-codes').set('Cookie', hubSession).send({});
+  expect(res.status).toBe(201);
+  return (res.body as CreatePairingCodeResponse).code;
+};
+
+/** Pairs the machine through its own api, as its settings page does. */
+const pair = async (): Promise<HubLinkStatus> => {
+  const res = await request(machine.app)
+    .put('/api/hub')
+    .set('Cookie', machineSession)
+    .send({ url: hubUrl, code: await newCode(), name: 'Mac' })
+    .expect(200);
+  return res.body as HubLinkStatus;
+};
+
+const listMachines = async (): Promise<ListMachinesResponse['machines']> =>
+  (
+    (await request(hub.app).get('/api/machines').set('Cookie', hubSession).expect(200))
+      .body as ListMachinesResponse
+  ).machines;
+
+beforeEach(async () => {
+  hub = await buildTestApp('password');
+  machine = await buildTestApp('password', undefined, undefined, {
+    retryMs: { min: 10, max: 50 },
+    pollMs: 20,
+  });
+  hubSession = await login(hub);
+  machineSession = await login(machine);
+  hubServer = await listen(hub.app);
+  hubUrl = `http://127.0.0.1:${(hubServer.address() as AddressInfo).port}`;
 });
 afterEach(async () => {
-  hubServer.closeAllConnections();
-  machineServer.closeAllConnections();
-  await new Promise((resolve) => hubServer.close(resolve));
-  await new Promise((resolve) => machineServer.close(resolve));
-  await hub.close();
   await machine.close();
+  await stopHubServer();
+  await hub.close();
 });
 
 describe('machines', () => {
-  it('lets the hub in with the machine token, and never further on', async () => {
-    const res = await request(machine.app).get('/api/workspaces').expect(503);
-    expect(res.body).toMatchObject({ error: { code: 'auth_not_configured' } });
-    await request(machine.app)
-      .get('/api/workspaces')
-      .set('Authorization', `Bearer ${'0'.repeat(64)}`)
-      .expect(401);
-    await request(machine.app)
-      .get('/api/workspaces')
-      .set('Authorization', `Bearer ${token}`)
-      .expect(200);
-    // A token request reaches neither the machine list nor another pass-through.
-    await request(machine.app)
-      .get('/api/machines')
-      .set('Authorization', `Bearer ${token}`)
-      .expect(403);
-    await request(hub.app).get('/api/machines').expect(401);
-  });
+  it('pairs with a one-time code and passes requests, uploads and streams over the link', async () => {
+    const status = await pair();
+    expect(status).toMatchObject({ state: 'online', hubUrl, name: 'Mac', error: null });
+    const id = status.machineId ?? '';
+    expect(await listMachines()).toEqual([
+      { id, name: 'Mac', online: true, release: expect.stringMatching(/^test-/) as string },
+    ]);
 
-  it('passes requests, uploads, downloads and event streams through to a machine', async () => {
-    const list = await request(hubServer).get('/api/machines').set('Cookie', session).expect(200);
-    expect(list.body).toEqual({
-      machines: [
-        { id: 'mac', name: 'Mac', online: true },
-        { id: 'gone', name: 'Gone', online: false },
-      ],
-    });
-
-    const via = (path: string) => `/api/machines/mac/${path}`;
+    const via = (path: string) => `/api/machines/${id}/${path}`;
     const created = await request(hubServer)
       .post(via('workspaces'))
-      .set('Cookie', session)
+      .set('Cookie', hubSession)
       .send({ id: newWorkspaceId(), path: '~/proj' })
       .expect(201);
     const { workspace } = created.body as WorkspaceResponse;
@@ -99,23 +116,23 @@ describe('machines', () => {
     // The machine applies its own content-type rule.
     await request(hubServer)
       .post(via('workspaces'))
-      .set('Cookie', session)
+      .set('Cookie', hubSession)
       .type('form')
       .send('path=x')
       .expect(400);
 
     // Raw bytes beyond the hub's JSON limit go up and come back unchanged.
-    const bytes = Buffer.alloc(300_000, 7);
+    const bytes = Buffer.alloc(3_000_000, 7);
     const put = await request(hubServer)
       .put(via(`workspaces/${workspace.id}/uploads/${newUploadId()}?name=a.png`))
-      .set('Cookie', session)
+      .set('Cookie', hubSession)
       .set('Content-Type', 'application/octet-stream')
       .send(bytes)
       .expect(200);
     const { path } = put.body as { path: string };
     const raw = await request(hubServer)
       .get(via(`workspaces/${workspace.id}/files/raw?path=${encodeURIComponent(path)}`))
-      .set('Cookie', session)
+      .set('Cookie', hubSession)
       .buffer(true)
       .parse((res, done) => {
         const chunks: Buffer[] = [];
@@ -126,23 +143,28 @@ describe('machines', () => {
       })
       .expect(200);
     expect(Buffer.compare(raw.body as Buffer, bytes)).toBe(0);
+    // An image shows inline, under the hub's own policy.
+    expect(raw.headers['content-type']).toBe('image/png');
+    expect(raw.headers['content-disposition']).toBeUndefined();
+    expect(raw.headers['content-security-policy']).not.toContain('sandbox');
 
     const board = await request(hubServer)
       .get(via(`workspaces/${workspace.id}/board`))
-      .set('Cookie', session)
+      .set('Cookie', hubSession)
       .expect(200);
     const { board: b } = board.body as BoardSnapshotResponse;
     const stream = readEvents(hubServer, via(`workspaces/${workspace.id}/events`), {
-      Cookie: session,
+      Cookie: hubSession,
     });
     const stop = await stream.ready;
     await waitFor(() => machine.hub.subscriberCount(workspace.id) === 1);
     expect(stream.headers()).toMatchObject({ 'content-type': 'text/event-stream; charset=utf-8' });
     expect(stream.headers()['content-encoding']).toBeUndefined();
+    // Requests made while the stream is open do not wait behind it.
     const itemId = newItemId();
     await request(hubServer)
       .post(via(`boards/${b.id}/items`))
-      .set('Cookie', session)
+      .set('Cookie', hubSession)
       .send({ id: itemId, kind: 'note', x: 0, y: 0 })
       .expect(201);
     await waitFor(() => stream.events.length >= 1);
@@ -153,19 +175,84 @@ describe('machines', () => {
     expect(machine.hub.subscriberCount(workspace.id)).toBe(0);
   });
 
-  it("keeps requests inside the machine's api and reports an offline machine", async () => {
+  it('uses each code once', async () => {
+    const code = await newCode();
+    const first = await request(machine.app)
+      .put('/api/hub')
+      .set('Cookie', machineSession)
+      .send({ url: hubUrl, code, name: 'Mac' })
+      .expect(200);
+    // The same request again answers as before and pairs nothing new.
+    const again = await request(machine.app)
+      .put('/api/hub')
+      .set('Cookie', machineSession)
+      .send({ url: hubUrl, code, name: 'Mac' })
+      .expect(200);
+    expect((again.body as HubLinkStatus).machineId).toBe((first.body as HubLinkStatus).machineId);
+    await request(hub.app).post('/api/link/pair').send({ code, name: 'Other' }).expect(401);
+    expect(await listMachines()).toHaveLength(1);
+    // Codes are made for browser sessions only.
+    await request(hub.app).post('/api/pairing-codes').send({}).expect(401);
+  });
+
+  it('trusts requests over the link only', async () => {
+    const { machineId } = await pair();
+    const id = machineId ?? '';
+    const { credential } = JSON.parse(await readFile(machine.hubLinkFile, 'utf8')) as {
+      credential: string;
+    };
+
+    // From the network, the machine wants its own session, whatever else comes along.
+    await request(machine.app).get('/api/workspaces').expect(401);
+    await request(machine.app)
+      .get('/api/workspaces')
+      .set('Authorization', `Bearer ${credential}`)
+      .expect(401);
+    // The credential opens a link on the hub, not its api.
+    await request(hub.app)
+      .get('/api/workspaces')
+      .set('Authorization', `Bearer ${credential}`)
+      .expect(401);
+
+    // Over the link: the machine's api, but not its machines, hub link or pairing codes.
+    const statusOf = async (method: string, path: string): Promise<number> => {
+      const stream = hub.machines.request(id, {
+        ':method': method,
+        ':path': path,
+        'content-type': 'application/json',
+      });
+      if (!stream) throw new Error('link is down');
+      stream.end();
+      stream.resume();
+      return new Promise((resolve) =>
+        stream.on('response', (h) => {
+          resolve(Number(h[':status']));
+        }),
+      );
+    };
+    expect(await statusOf('GET', '/api/workspaces')).toBe(200);
+    expect(await statusOf('GET', '/api/machines')).toBe(403);
+    expect(await statusOf('GET', '/api/hub')).toBe(403);
+    expect(await statusOf('DELETE', '/api/hub')).toBe(403);
+    expect(await statusOf('POST', '/api/pairing-codes')).toBe(403);
+    expect(await statusOf('POST', '/api/link/pair')).toBe(403);
+    expect(await statusOf('GET', '/health')).toBe(404);
+
     // Sent as written: an HTTP client would resolve the dot segments itself.
-    const statusOf = (path: string) =>
+    const hubStatusOf = (path: string) =>
       new Promise<number | undefined>((resolve, reject) => {
         const { port } = hubServer.address() as AddressInfo;
-        get({ port, path, headers: { Cookie: session } }, (res) => {
+        get({ port, path, headers: { Cookie: hubSession } }, (res) => {
           res.resume();
           resolve(res.statusCode);
         }).on('error', reject);
       });
-    expect(await statusOf('/api/machines/mac/health')).toBe(200);
+    expect(await hubStatusOf(`/api/machines/${id}/health`)).toBe(200);
     for (const rest of [
       'AUTH/status',
+      'hub',
+      'pairing-codes',
+      'link/pair',
       '%2e%2e/health',
       'x/../../health',
       '%5C..%5Chealth',
@@ -173,14 +260,145 @@ describe('machines', () => {
       '/health',
       '',
     ]) {
-      expect(await statusOf(`/api/machines/mac/${rest}`)).toBe(404);
+      expect(await hubStatusOf(`/api/machines/${id}/${rest}`)).toBe(404);
     }
-    await request(hubServer).get('/api/machines/nope/health').set('Cookie', session).expect(404);
-    const offline = await request(hubServer)
-      .post('/api/machines/gone/workspaces')
-      .set('Cookie', session)
-      .send({ id: newWorkspaceId(), path: '~/proj' })
+    await request(hubServer).get('/api/machines/nope/health').set('Cookie', hubSession).expect(404);
+  });
+
+  it('reconnects after the hub restarts, and reports it offline meanwhile', async () => {
+    const { machineId } = await pair();
+    const id = machineId ?? '';
+    const { port } = hubServer.address() as AddressInfo;
+    await stopHubServer();
+    await waitFor(() => machine.hubLink.status().state === 'connecting');
+    expect(machine.hubLink.status().state).toBe('connecting');
+    expect((await listMachines())[0]).toEqual({ id, name: 'Mac', online: false });
+    const offline = await request(hub.app)
+      .get(`/api/machines/${id}/workspaces`)
+      .set('Cookie', hubSession)
       .expect(503);
     expect(offline.body).toMatchObject({ error: { code: 'machine_unavailable' } });
+
+    hubServer = await listen(hub.app, port);
+    await waitFor(() => machine.hubLink.status().state === 'online');
+    expect(machine.hubLink.status().state).toBe('online');
+    await request(hubServer)
+      .get(`/api/machines/${id}/workspaces`)
+      .set('Cookie', hubSession)
+      .expect(200);
+  });
+
+  it('stops a removed machine from coming back', async () => {
+    const { machineId } = await pair();
+    const id = machineId ?? '';
+    await request(hub.app)
+      .delete(`/api/machines/${id}`)
+      .set('Cookie', hubSession)
+      .set('Content-Type', 'application/json')
+      .expect(204);
+    await waitFor(() => machine.hubLink.status().state === 'removed');
+    expect(machine.hubLink.status()).toMatchObject({ state: 'removed', hubUrl, machineId: id });
+    await waitFor(() => !existsSync(machine.hubLinkFile));
+    expect(existsSync(machine.hubLinkFile)).toBe(false);
+    expect(await listMachines()).toEqual([]);
+    await request(hub.app).get(`/api/machines/${id}/health`).set('Cookie', hubSession).expect(404);
+
+    // A machine removed while offline learns it when it next dials in.
+    const second = await pair();
+    const { port } = hubServer.address() as AddressInfo;
+    await stopHubServer();
+    await hub.machines.remove(second.machineId ?? '');
+    hubServer = await listen(hub.app, port);
+    await waitFor(() => machine.hubLink.status().state === 'removed');
+    expect(machine.hubLink.status().state).toBe('removed');
+  });
+
+  it('keeps the link while the link file cannot be read, and drops it once the file is gone', async () => {
+    const { machineId } = await pair();
+    const saved = readFileSync(machine.hubLinkFile, 'utf8');
+    const pause = () => new Promise((r) => setTimeout(r, 100));
+    writeFileSync(machine.hubLinkFile, '{"credential": "half a fi');
+    await pause();
+    expect(machine.hubLink.status()).toMatchObject({ state: 'online', machineId });
+    writeFileSync(machine.hubLinkFile, saved);
+    chmodSync(machine.hubLinkFile, 0o000);
+    await pause();
+    expect(machine.hubLink.status()).toMatchObject({ state: 'online', machineId });
+    chmodSync(machine.hubLinkFile, 0o600);
+    await pause();
+    expect(await listMachines()).toMatchObject([{ id: machineId, online: true }]);
+
+    rmSync(machine.hubLinkFile);
+    await waitFor(() => machine.hubLink.status().state === 'none');
+    expect(machine.hubLink.status().state).toBe('none');
+  });
+
+  it('lets the machine disconnect itself', async () => {
+    await pair();
+    await request(machine.app)
+      .delete('/api/hub')
+      .set('Cookie', machineSession)
+      .set('Content-Type', 'application/json')
+      .expect(204);
+    expect(machine.hubLink.status()).toMatchObject({ state: 'none', hubUrl: null });
+    expect(existsSync(machine.hubLinkFile)).toBe(false);
+    // The hub forgets it once the link's close reaches it.
+    let machines = await listMachines();
+    for (let i = 0; i < 100 && machines.length > 0; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+      machines = await listMachines();
+    }
+    expect(machines).toEqual([]);
+  });
+});
+
+describe('passed-through responses', () => {
+  const sent = (type: string | undefined, more: Record<string, string> = {}) =>
+    passedResponseHeaders({
+      ...(type !== undefined && { 'content-type': type }),
+      'content-security-policy': "default-src *; script-src 'unsafe-inline'",
+      'access-control-allow-origin': '*',
+      'set-cookie': ['a=b'],
+      ...more,
+    });
+
+  it('keeps data, streams and media as they are, under the hub policy', () => {
+    for (const type of [
+      'application/json; charset=utf-8',
+      'text/event-stream',
+      'application/octet-stream',
+      'image/png',
+      'video/mp4',
+    ]) {
+      const headers = sent(type, { 'content-disposition': 'inline; filename="a"' });
+      expect(headers).toEqual({
+        'content-type': type,
+        'content-disposition': 'inline; filename="a"',
+        'x-content-type-options': 'nosniff',
+      });
+    }
+    // A PDF goes without CSP, so the browser's viewer may run (the hub's header is removed).
+    const pdf = sent('application/pdf');
+    expect('content-security-policy' in pdf && pdf['content-security-policy']).toBeUndefined();
+  });
+
+  it('downloads, in a sandbox, anything that could run as a page in the hub origin', () => {
+    for (const type of [
+      'text/html; charset=utf-8',
+      'image/svg+xml',
+      'application/xhtml+xml',
+      'text/xml',
+      'application/javascript',
+      'TEXT/HTML',
+      'application/x-unknown',
+      undefined,
+    ]) {
+      expect(sent(type, { 'content-disposition': 'inline' })).toMatchObject({
+        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+        'content-disposition': 'attachment',
+        'x-content-type-options': 'nosniff',
+      });
+      expect(sent(type)['access-control-allow-origin']).toBeUndefined();
+    }
   });
 });

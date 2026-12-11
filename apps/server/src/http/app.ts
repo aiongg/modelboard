@@ -8,12 +8,16 @@ import helmet from 'helmet';
 import type { Logger } from 'pino';
 import { pinoHttp } from 'pino-http';
 import type { AgentHostClient } from '../agent-host/client.ts';
-import type { MachineDirectory } from '../machines/machines-file.ts';
+import type { HubLink } from '../machines/hub-link.ts';
+import type { MachineLinks } from '../machines/machine-links.ts';
+import type { PairingCodes } from '../machines/pairing-codes.ts';
 import type { AuthOptions } from './auth.ts';
 import { createAuth, requireJsonForMutations } from './auth.ts';
 import type { ChatActivityFeed } from './chat-activity-feed.ts';
 import { errorHandler } from './errors.ts';
 import { machinesHandler } from './machines.ts';
+import type { InstallFiles } from './pairing.ts';
+import { hubLinkRouter, pairingCodesRouter, pairRouter } from './pairing.ts';
 import type { RealtimeHub } from './realtime-hub.ts';
 import { agentsRouter } from './routes/agents.ts';
 import { chatsRouter } from './routes/chats.ts';
@@ -38,8 +42,13 @@ export interface AppDeps {
   host: AgentHostClient;
   meta: MetaResponse;
   auth: AuthOptions;
-  /** Other instances reachable under `/api/machines/<id>/`. */
-  machines: MachineDirectory;
+  /** As a hub: the machines paired with this instance, reached under `/api/machines/<id>/`. */
+  machines: MachineLinks;
+  pairingCodes: PairingCodes;
+  /** As a hub: the installer and the running release's source, for machines. */
+  install: InstallFiles;
+  /** As a machine: this instance's link to its hub. */
+  hubLink: HubLink;
   logger: Logger;
   staticDir?: string | undefined;
 }
@@ -53,6 +62,9 @@ export const createApp = ({
   meta,
   auth,
   machines,
+  pairingCodes,
+  install,
+  hubLink,
   logger,
   staticDir,
 }: AppDeps): Express => {
@@ -63,7 +75,7 @@ export const createApp = ({
   app.use(helmet());
   app.use(pinoHttp({ logger }));
 
-  const { routes: authRoutes, guard, sessionGuard } = createAuth(auth);
+  const { routes: authRoutes, guard, sessionGuard, notFromHub } = createAuth(auth);
   // Ahead of compression and the body parser: bodies and responses pass through as they are,
   // and the machine applies its own content-type rule and limits.
   app.use('/api/machines', sessionGuard, machinesHandler(machines));
@@ -75,6 +87,9 @@ export const createApp = ({
   api.use(requireJsonForMutations);
   api.get('/health', healthHandler);
   api.use(authRoutes);
+  api.use('/link', notFromHub, pairRouter(pairingCodes, machines.registry, install));
+  api.use('/pairing-codes', sessionGuard, pairingCodesRouter(pairingCodes));
+  api.use('/hub', sessionGuard, hubLinkRouter(hubLink));
   api.use(guard);
   api.use(metaRouter(meta));
   api.use('/fs', fsRouter(useCases.fs));
