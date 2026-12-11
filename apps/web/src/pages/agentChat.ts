@@ -27,6 +27,7 @@ import {
 } from '../lib/core/transcript.ts';
 import type { AgentsStore } from '../lib/state/agentsStore.svelte.ts';
 import type { BoardStore } from '../lib/state/boardStore.svelte.ts';
+import type { CommandsStore } from '../lib/state/commandsStore.svelte.ts';
 import type { SettingsStore } from '../lib/state/settingsStore.svelte.ts';
 import type { Agents, Board } from './boardActions.ts';
 
@@ -88,6 +89,7 @@ export const agentChatData = (
   agents: AgentsStore,
   settings: SettingsStore,
   board: BoardStore,
+  commands: CommandsStore,
   id: AgentId,
   workspaceId: WorkspaceId,
 ): AgentChatData => {
@@ -139,6 +141,9 @@ export const agentChatData = (
     get coldLimits() {
       return settings.settings;
     },
+    get commands() {
+      return commands.get(workspaceId, (agents.get(id) ?? placeholder).account);
+    },
   };
 };
 
@@ -146,7 +151,9 @@ export const agentChatData = (
 export const agentChatActions = (
   agents: AgentsStore,
   board: BoardStore,
+  commands: CommandsStore,
   id: AgentId,
+  workspaceId: WorkspaceId,
   onOpenItem: (itemId: ItemId) => void,
   files: Pick<AgentChatActions, 'linkFile' | 'onOpenFile'>,
 ): AgentChatActions => ({
@@ -159,6 +166,10 @@ export const agentChatActions = (
   },
   onDraft: (text) => {
     agents.setDraft(id, text);
+  },
+  onNeedCommands: () => {
+    const agent = agents.get(id);
+    if (agent) void commands.load(workspaceId, agent.account);
   },
   onSend: (text) => {
     agents.send(id, text);

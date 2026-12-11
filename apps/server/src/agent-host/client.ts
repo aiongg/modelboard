@@ -5,6 +5,7 @@ import type {
   InternalPermissionInput,
   ModelOption,
   PermissionRequestId,
+  SlashCommand,
 } from '@modelboard/shared';
 
 /** The agent host is down or unreachable; the api answers 503 host_unavailable. */
@@ -33,6 +34,8 @@ export interface AgentHostClient {
   /** The agent's window was closed. */
   stop(agentId: AgentId): Promise<void>;
   listModels(): Promise<ModelOption[]>;
+  /** Empty when the host cannot be asked. */
+  listCommands(cwd: string, account: string | null): Promise<SlashCommand[]>;
   health(): Promise<boolean>;
   /** Host events, across reconnects of the underlying stream. Returns an unsubscribe function. */
   subscribe(listener: (event: HostEvent) => void): () => void;

@@ -7,9 +7,10 @@ import type {
   PermissionResult,
   Query,
   SDKUserMessage,
+  SlashCommand as SdkSlashCommand,
 } from '@anthropic-ai/claude-agent-sdk';
 import { EFFORTS } from '@modelboard/shared';
-import type { Effort, ModelOption } from '@modelboard/shared';
+import type { Effort, ModelOption, SlashCommand } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type {
   AgentRuntime,
@@ -21,7 +22,9 @@ import type {
 import { AsyncQueue } from './async-queue.ts';
 import { SdkNormalizer } from './normalize.ts';
 
-const MODELS_TIMEOUT_MS = 60_000;
+const LISTING_TIMEOUT_MS = 60_000;
+/** Rows show one line of a description; some run to over a thousand characters. */
+const DESCRIPTION_MAX = 300;
 const MCP_SERVER_NAME = 'modelboard';
 
 export interface ClaudeAgentSdkRuntimeOptions {
@@ -46,6 +49,21 @@ export const toModelOption = (info: ModelInfo): ModelOption => {
     efforts: list,
     defaultEffort,
   };
+};
+
+/** One row per name: a user's and a project's skill may share one. */
+export const toSlashCommands = (commands: readonly SdkSlashCommand[]): SlashCommand[] => {
+  const byName = new Map<string, SlashCommand>();
+  for (const c of commands) {
+    if (c.name === '' || byName.has(c.name)) continue;
+    byName.set(c.name, {
+      name: c.name,
+      description: c.description.replace(/\s+/g, ' ').trim().slice(0, DESCRIPTION_MAX),
+      argumentHint: c.argumentHint,
+      aliases: c.aliases ?? [],
+    });
+  }
+  return [...byName.values()];
 };
 
 /** A method the SDK's Query has at runtime but leaves out of its type declarations. */
@@ -179,17 +197,35 @@ export class ClaudeAgentSdkRuntime implements AgentRuntime {
     };
   }
 
-  /**
-   * Asks Claude Code for its models. The session gets no prompt, so no model is called: the
-   * list comes from the CLI's initialize answer.
-   */
   async listModels(): Promise<ModelOption[]> {
+    const models = await this.#ask(this.#options.homeDir, null, 'models', (q) =>
+      q.supportedModels(),
+    );
+    return models.map(toModelOption);
+  }
+
+  async listCommands(cwd: string, configDir: string | null): Promise<SlashCommand[]> {
+    return toSlashCommands(
+      await this.#ask(cwd, configDir, 'commands', (q) => q.supportedCommands()),
+    );
+  }
+
+  /**
+   * Asks Claude Code about itself. The session gets no prompt, so no model is called: the
+   * answer comes from the CLI's initialize answer.
+   */
+  async #ask<T>(
+    cwd: string,
+    configDir: string | null,
+    what: string,
+    question: (q: Query) => Promise<T>,
+  ): Promise<T> {
     const input = new AsyncQueue<SDKUserMessage>();
     const q = query({
       prompt: input,
       options: {
-        cwd: this.#options.homeDir,
-        env: sessionEnv(null),
+        cwd,
+        env: sessionEnv(configDir),
         pathToClaudeCodeExecutable: this.#options.claudeBin,
       },
     });
@@ -200,15 +236,14 @@ export class ClaudeAgentSdkRuntime implements AgentRuntime {
     })().catch(() => undefined);
     let timer: NodeJS.Timeout | undefined;
     try {
-      const models = await Promise.race([
-        q.supportedModels(),
+      return await Promise.race([
+        question(q),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => {
-            reject(new Error('Timed out asking Claude Code for its models'));
-          }, MODELS_TIMEOUT_MS);
+            reject(new Error(`Timed out asking Claude Code for its ${what}`));
+          }, LISTING_TIMEOUT_MS);
         }),
       ]);
-      return models.map(toModelOption);
     } finally {
       clearTimeout(timer);
       input.end();

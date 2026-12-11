@@ -19,6 +19,7 @@ import { createLinkServer, listenOnSocket } from './link/server.ts';
 import { createLogger } from './logger.ts';
 import { ClaudeAgentSdkRuntime } from './runtime/claude-agent-sdk-runtime.ts';
 import { AgentRecords } from './sessions/agent-records.ts';
+import { CommandCatalog } from './sessions/command-catalog.ts';
 import { ModelCatalog } from './sessions/model-catalog.ts';
 import { InProcessWorkerLauncher, SystemdWorkerLauncher } from './supervisor/launcher.ts';
 import { ProcMeminfoProbe, SlotScheduler } from './supervisor/slot-scheduler.ts';
@@ -114,6 +115,11 @@ const main = async (): Promise<void> => {
     logger,
   });
   const models = new ModelCatalog(() => runtime.listModels(), logger);
+  const slashCommands = new CommandCatalog(
+    async (cwd, account) =>
+      runtime.listCommands(cwd, account === null ? null : await accounts.configDir(account)),
+    logger,
+  );
 
   const { adopted, recovered } = await supervisor.start();
   if (adopted > 0) logger.info({ adopted }, 'adopted running agent workers');
@@ -122,6 +128,7 @@ const main = async (): Promise<void> => {
   const link = createLinkServer({
     commands: supervisor,
     models: () => models.list(),
+    slashCommands: (cwd, account) => slashCommands.list(cwd, account),
     bus,
     logger,
   });
