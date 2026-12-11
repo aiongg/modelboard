@@ -1,11 +1,13 @@
 [Unit]
-Description=Modelboard agent host (runs agents; unix socket $XDG_RUNTIME_DIR/modelboard/agent-host.sock)
-# Not restarted with the dev servers: API restarts must never stop running agents.
+Description=Modelboard agent host (current local release; unix socket $XDG_RUNTIME_DIR/modelboard/agent-host.sock)
+# Restarted only by deploy-local.sh when its build changed: a restart interrupts running agents.
 
 [Service]
-WorkingDirectory=%h/aiongg/modelboard
+WorkingDirectory=%h/.local/share/modelboard/current
+Environment=NODE_ENV=production
+Environment=DATABASE_PATH=%h/.local/share/modelboard/data/modelboard.sqlite
 # A login shell gives agents the same PATH and environment as the owner's terminal sessions.
-ExecStart=/usr/bin/zsh -lc 'exec pnpm --filter @modelboard/agent-host dev'
+ExecStart=/usr/bin/zsh -lc 'exec node apps/agent-host/dist/main.js'
 Restart=on-failure
 RestartSec=3
 # SIGTERM reaches only the main process, which interrupts its turns and closes its Claude

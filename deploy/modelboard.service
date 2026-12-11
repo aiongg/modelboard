@@ -1,0 +1,16 @@
+[Unit]
+Description=Modelboard API and web app (current local release, 127.0.0.1:8520 behind a reverse proxy)
+
+[Service]
+WorkingDirectory=%h/.local/share/modelboard/current
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=8520
+Environment=DATABASE_PATH=%h/.local/share/modelboard/data/modelboard.sqlite
+Environment=STATIC_DIR=%h/.local/share/modelboard/current/apps/web/dist
+ExecStart=/usr/bin/node apps/server/dist/main.js
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
