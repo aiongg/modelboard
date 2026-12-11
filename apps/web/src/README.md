@@ -27,11 +27,11 @@ Shared component prop types live in `components/types.ts`, because typed linting
 
 ## Navigation
 
-`SideNav` is the app's navigation: one search field, then `NavSection`s (each shows its first rows with "Show all"; a search shows every match), then Settings and Log out. Chats lists every chat of the shown workspace (`BoardStore.chats`, open and closed, newest activity first) with its activity (`AgentsStore.activity`); a search matches titles locally and closed chats' message text on the server. A tap goes to the chat, putting a closed chat's window back first. Workspaces lists open ones, then the rest, each by recent use. On small screens it is a drawer behind the menu button. On large screens it can be pinned as a column left of the top bar and board (`DevicePrefsStore.navPinned`, per device); `BoardCanvas` pans by the width the canvas moves, so the board's content stays put.
+`SideNav` is the app's navigation: one search field, then `NavSection`s (each shows its first rows with "Show all"; a search shows every match), then Settings and Log out. Chats lists the shown workspace's open chats, newest activity first, with their activity (`AgentsStore.activity`); a search covers closed ones too (`BoardStore.chats`), matching titles locally and closed chats' message text on the server. A tap goes to the chat, putting a closed chat's window back first. Workspaces lists open ones, then the rest, each by recent use. On small screens it is a drawer behind the menu button. On large screens it can be pinned as a column left of the top bar and board (`DevicePrefsStore.navPinned`, per device); `BoardCanvas` pans by the width the canvas moves, so the board's content stays put.
 
 ## Settings
 
-`SettingsPage` shows `SettingsScreen` (holding `SettingsPanel` and `DeviceSettings`) on the `settings` route: full screen on small screens, a dialog on large ones. The route carries the workspace of the board underneath (`/settings` when none is open), and `ShellPage` keeps rendering the page it was opened from (`Router.from`), so closing is the browser's Back.
+`SettingsPage` shows `SettingsScreen` on the `settings` route: a list of sections, each with its own organism (`AgentDefaultsSettings`, `IdleChatSettings`, `DeviceSettings`). Large screens show a dialog with the list on the left and the section beside it; small ones show the list full screen, and a section as a view of its own that Back leaves for the list. A section is added to `SETTINGS_SECTIONS` in `lib/routing/routes.ts` and `SettingsPage`. The route carries the workspace of the board underneath (`/settings` when none is open) and the section. `ShellPage` keeps rendering the page settings were opened from (`Router.under`), and closing goes back to it (`Router.dismiss`).
 
 ## Agent chat
 

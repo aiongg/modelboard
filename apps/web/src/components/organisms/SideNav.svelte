@@ -132,7 +132,7 @@
           {#if chatsWorkspace === null}
             Open a workspace to see its chats.
           {:else if !searching}
-            No chats in this workspace yet.
+            No open chats in this workspace.
           {:else if searchingChats}
             Searching messages…
           {:else}
@@ -232,7 +232,7 @@
   .sections {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
+    gap: var(--space-3);
     flex: 1;
     min-height: 0;
     padding: var(--space-2) var(--space-2) var(--space-4);

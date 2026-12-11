@@ -10,10 +10,10 @@
     label: string;
     /**
      * `left`: a drawer sliding in from the left edge. `confirm`: sized to a short question.
-     * `palette`: near the top on large screens, filling the visible screen above the
-     * on-screen keyboard on small ones.
+     * `wide`: room for two columns. `palette`: near the top on large screens, filling the
+     * visible screen above the on-screen keyboard on small ones.
      */
-    placement?: 'center' | 'left' | 'confirm' | 'palette';
+    placement?: 'center' | 'left' | 'confirm' | 'wide' | 'palette';
     children: Snippet;
   }
 
@@ -75,6 +75,12 @@
 
   .center .body {
     width: min(560px, calc(100vw - 32px));
+    height: min(640px, calc(100dvh - 64px));
+    border-radius: var(--radius-lg);
+  }
+
+  .wide .body {
+    width: min(820px, calc(100vw - 32px));
     height: min(640px, calc(100dvh - 64px));
     border-radius: var(--radius-lg);
   }

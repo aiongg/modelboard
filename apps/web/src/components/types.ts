@@ -189,3 +189,9 @@ export interface FileSource {
   /** Where an image's or PDF's bytes load from. */
   rawUrl(path: string): string;
 }
+
+export interface SettingsSectionView {
+  readonly id: string;
+  readonly label: string;
+  readonly icon: Component;
+}
