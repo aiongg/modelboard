@@ -265,11 +265,12 @@ describe('TranscriptService', () => {
     expect(running.map((e) => e.id)).toContain(`transcript-missing:${S2}`);
     expect(running.map((e) => e.id)).not.toContain(`transcript-missing:${S3}`);
   });
-  it("shows an earlier release's message once, at its line", async () => {
+  it("places an earlier release's message and turn result, once each", async () => {
     await repos.sessions.upsert(agentId, S1, NOW, dirA());
     writeSession(dirA(), S1, [
       userLine('hello', { timestamp: NOW }, 'line-1'),
       assistantLine('msg_1', text('hi')),
+      userLine('again', { timestamp: NOW }, 'line-2'),
     ]);
     await legacyRow({
       id: 'row-1',
@@ -280,9 +281,11 @@ describe('TranscriptService', () => {
       pickup: null,
       handoff: false,
     });
+    await legacyRow({ id: 'msg_1:0', kind: 'assistant_text', text: 'hi' });
+    await legacyRow({ id: 'turn-1', kind: 'notice', text: 'Done' });
 
     const entries = await service.listEntries(agentId, 0);
-    expect(entries.map((e) => e.id)).toEqual(['row-1', 'msg_1:0']);
+    expect(entries.map((e) => e.id)).toEqual(['row-1', 'msg_1:0', 'turn-1', 'line-2']);
   });
 
   it('shows rows an earlier release wrote after the migration last, and its mark rewrites', async () => {

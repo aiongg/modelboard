@@ -235,9 +235,38 @@ const entryData = (row: AgentEntry): Record<string, unknown> =>
   Object.fromEntries(Object.entries(row).filter(([key]) => !ROW_COLUMNS.has(key)));
 
 /**
- * Moves metadata rows into marks, anchored as migration 0006 did: after the nearest earlier
- * content row of the agent that is not a subagent's. Returns the rows it moved.
+ * The metadata rows among `rows` (one agent's, in order) in the shape of marks, anchored as
+ * migration 0006 did: after the nearest earlier content row that is not a subagent's.
  */
+export const metadataMarks = (
+  rows: readonly AgentEntry[],
+  sessionOrdinal: number | null,
+): AgentMark[] => {
+  const marks: AgentMark[] = [];
+  let anchor: EntryId | null = null;
+  for (const row of rows) {
+    const { id, agentId, seq, kind, createdAt } = row;
+    if (!isMarkKind(kind)) {
+      if (!('parentToolUseId' in row) || row.parentToolUseId === null) anchor = id;
+      continue;
+    }
+    marks.push({
+      id,
+      agentId,
+      seq,
+      kind,
+      sessionOrdinal,
+      afterEntryId: anchor,
+      claudeUuid: null,
+      blockIndex: null,
+      data: entryData(row),
+      createdAt,
+    });
+  }
+  return marks;
+};
+
+/** Moves metadata rows into marks. Returns the rows it moved. */
 const moveMetadata = async (
   { repos, tx }: LegacyPruneDeps,
   agentId: AgentId,
@@ -247,34 +276,28 @@ const moveMetadata = async (
   if (metadata.length === 0) return [];
   const ordinals = (await repos.sessions.listByAgent(agentId)).map((s) => s.ordinal);
   const sessionOrdinal = ordinals.length > 0 ? Math.max(...ordinals) : null;
-  let anchor: EntryId | null = null;
-  for (const row of rows) {
-    if (!isMarkKind(row.kind)) {
-      if (!('parentToolUseId' in row) || row.parentToolUseId === null) anchor = row.id;
-      continue;
-    }
-    const { kind } = row;
-    const data = entryData(row);
+  for (const mark of metadataMarks(rows, sessionOrdinal)) {
     // An old worker rewrites a row it wrote before (a decided permission request), so a mark
     // that exists takes the newer fields, except a user message, which the prune has reconciled.
     await tx.run(async (t) => {
-      const existing = await t.marks.findById(row.id);
+      const existing = await t.marks.findById(mark.id);
       if (!existing) {
+        // The repository numbers marks itself, not by the row's seq.
         await t.marks.insert({
-          id: row.id,
+          id: mark.id,
           agentId,
-          kind,
+          kind: mark.kind,
           sessionOrdinal,
-          afterEntryId: anchor,
+          afterEntryId: mark.afterEntryId,
           claudeUuid: null,
           blockIndex: null,
-          data,
-          createdAt: row.createdAt,
+          data: mark.data,
+          createdAt: mark.createdAt,
         });
-      } else if (row.kind !== 'user_message') {
-        await t.marks.update(row.id, { data });
+      } else if (mark.kind !== 'user_message') {
+        await t.marks.update(mark.id, { data: mark.data });
       }
-      await t.legacyEntries.deleteByIds([row.id]);
+      await t.legacyEntries.deleteByIds([mark.id]);
     });
   }
   return metadata;
