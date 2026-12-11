@@ -310,10 +310,16 @@ export const makeAgentUseCases = ({
       return agents.map((agent) => peerAgent(agent, byId.get(agent.workspaceId)));
     },
 
-    /** An agent's status and last reply, as an agent on another machine reads them. */
+    /**
+     * An agent's status and last reply, as another agent reads them. Only agents with a window,
+     * as `listForPeers` shows them: a closed chat is the user's to reopen.
+     */
     readForPeer: async (id: AgentId): Promise<PeerAgentDetail> => {
-      const agent = await repos.agents.findById(id);
-      if (!agent) throw new NotFoundError('agent', id);
+      const [agent, window] = await Promise.all([
+        repos.agents.findById(id),
+        repos.items.findByAgent(id),
+      ]);
+      if (!agent || !window) throw new NotFoundError('agent', id);
       const [workspace, replies] = await Promise.all([
         repos.workspaces.findById(agent.workspaceId),
         transcripts.listRecent(id, 1, ['assistant_text']),

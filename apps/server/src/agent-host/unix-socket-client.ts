@@ -1,6 +1,11 @@
 import { request } from 'node:http';
 import type { ClientRequest, IncomingMessage } from 'node:http';
-import { ConflictError, InvalidInputError, NotFoundError } from '@modelboard/core';
+import {
+  ConflictError,
+  InvalidInputError,
+  NotFoundError,
+  UnavailableError,
+} from '@modelboard/core';
 import {
   ApiErrorBody,
   HostEvent,
@@ -80,6 +85,8 @@ const replyError = (path: string, reply: Reply): Error => {
       return new InvalidInputError(message);
     case 'host_unavailable':
       return new HostUnavailableError(message);
+    case 'unavailable':
+      return new UnavailableError(message);
     default:
       return new Error(`Agent host: ${message}`);
   }

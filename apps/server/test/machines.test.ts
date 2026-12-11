@@ -10,6 +10,7 @@ import {
   newMessageId,
   newUploadId,
   newWorkspaceId,
+  PEER_HOPS_MAX,
   PEER_RATE,
 } from '@modelboard/shared';
 import type {
@@ -476,7 +477,12 @@ describe('renaming', () => {
 
 describe('peer messages', () => {
   /** A workspace with one agent, made through `t`'s own api. */
-  const addAgent = async (t: TestApp, session: string, title: string): Promise<AgentId> => {
+  const addAgent = async (
+    t: TestApp,
+    session: string,
+    title: string,
+    itemId = newItemId(),
+  ): Promise<AgentId> => {
     const created = await request(t.app)
       .post('/api/workspaces')
       .set('Cookie', session)
@@ -488,7 +494,7 @@ describe('peer messages', () => {
     await request(t.app)
       .post(`/api/workspaces/${workspace.id}/agents`)
       .set('Cookie', session)
-      .send({ agentId, itemId: newItemId(), x: 0, y: 0, title })
+      .send({ agentId, itemId, x: 0, y: 0, title })
       .expect(201);
     return agentId;
   };
@@ -543,6 +549,7 @@ describe('peer messages', () => {
           source: {
             agentId: onHub,
             peer: { machineId: 'hub', machineName: new URL(hubUrl).host, title: 'Planner' },
+            hops: 1,
           },
         },
       },
@@ -566,17 +573,37 @@ describe('peer messages', () => {
     await peerApi(machine, toHub).expect(202);
     // A retry delivers the same message id, which the host stores once.
     await peerApi(machine, toHub).expect(202);
-    expect(hubSent.map((s) => s.input.source)).toEqual([
-      { agentId: onMachine, peer: { machineId: id, machineName: 'Mac', title: 'Builder' } },
-      { agentId: onMachine, peer: { machineId: id, machineName: 'Mac', title: 'Builder' } },
-    ]);
+    const fromBuilder = {
+      agentId: onMachine,
+      peer: { machineId: id, machineName: 'Mac', title: 'Builder' },
+      hops: 1,
+    };
+    expect(hubSent.map((s) => s.input.source)).toEqual([fromBuilder, fromBuilder]);
     await allow(id, false);
     await peerApi(machine, toHub).expect(403);
 
     // Local messages go as from another agent here.
     const second = await addAgent(hub, hubSession, 'Reviewer');
     await peerApi(hub, { ...toMachine, machine: undefined, agentId: second }).expect(202);
-    expect(hubSent.at(-1)?.input.source).toEqual({ agentId: onHub, agentSend: true });
+    expect(hubSent.at(-1)?.input.source).toEqual({ agentId: onHub, agentSend: true, hops: 1 });
+    // A chain of messages keeps its count across machines, and ends at its limit.
+    await peerApi(hub, { ...toMachine, messageId: newMessageId(), hops: 4 }).expect(202);
+    expect(machineSent.at(-1)?.input.source).toMatchObject({ hops: 4 });
+    const tooLong = { ...toMachine, messageId: newMessageId(), hops: PEER_HOPS_MAX + 1 };
+    expect((await peerApi(hub, tooLong).expect(429)).body).toMatchObject({
+      error: { code: 'rate_limited', message: expect.stringMatching(/chain/) as unknown },
+    });
+
+    // Reads serve only agents with a window, as lists show them.
+    const closedItem = newItemId();
+    const closed = await addAgent(hub, hubSession, 'Closed', closedItem);
+    await peerApi(hub, { from: onHub, op: 'read', agentId: closed }).expect(200);
+    await request(hub.app)
+      .delete(`/api/items/${closedItem}`)
+      .set('Cookie', hubSession)
+      .set('Content-Type', 'application/json')
+      .expect(204);
+    await peerApi(hub, { from: onHub, op: 'read', agentId: closed }).expect(404);
   });
 
   it('keeps the peer api and routes to their callers', async () => {

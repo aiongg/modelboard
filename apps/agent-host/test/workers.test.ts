@@ -1,5 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { request } from 'node:http';
+import { createServer, request } from 'node:http';
+import type { ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -25,11 +26,13 @@ import {
   newItemId,
   newMessageId,
   newWorkspaceId,
+  PEER_HOPS_MAX,
+  PEER_TOOL_NAMES,
   toTimestamp,
   WorkerLiveResponse,
   workerPaths,
 } from '@modelboard/shared';
-import type { AgentId, EntryId, HostEvent } from '@modelboard/shared';
+import type { AgentId, EntryId, HostEvent, MessageSource } from '@modelboard/shared';
 import { pino } from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HostEventBus } from '../src/link/event-bus.ts';
@@ -229,6 +232,99 @@ describe('agent workers', () => {
 
     second.supervisor.close();
     await t.launcher.shutdown('test over');
+  });
+});
+
+/**
+ * A worker on `socketPath` that says hello with `protocolVersion` and takes every command,
+ * keeping what it was sent.
+ */
+const fakeWorker = async (socketPath: string, agentId: AgentId, protocolVersion: number) => {
+  const posts: { path: string; body: unknown }[] = [];
+  let stream: ServerResponse | null = null;
+  const server = createServer((req, res) => {
+    if (req.method === 'GET' && req.url === workerPaths.events()) {
+      res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+      const hello = {
+        protocolVersion,
+        release: '/old',
+        agentId,
+        pid: 1,
+        status: 'idle',
+        slot: 'none',
+      };
+      res.write(`${JSON.stringify({ type: 'hello', hello })}\n`);
+      stream = res;
+      return;
+    }
+    let body = '';
+    req.on('data', (chunk: Buffer) => {
+      body += chunk.toString('utf8');
+    });
+    req.on('end', () => {
+      posts.push({ path: req.url ?? '', body: body === '' ? null : (JSON.parse(body) as unknown) });
+      res.writeHead(202).end();
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+  return {
+    posts,
+    emit: (message: object) => stream?.write(`${JSON.stringify(message)}\n`),
+    close: () => {
+      stream?.end();
+      server.close();
+    },
+  };
+};
+
+describe('agent messages', () => {
+  it('are refused to a worker on an earlier release, and a turn’s hops reach the tools', async () => {
+    const t = await setup();
+    const socketsDir = join(dir, 'agents');
+    mkdirSync(socketsDir, { recursive: true });
+    const worker = await fakeWorker(join(socketsDir, `${t.agent.id}.sock`), t.agent.id, 2);
+    const host = await t.startHost();
+    const message = (source: MessageSource) => ({
+      messageId: newMessageId(),
+      text: 'hi',
+      source,
+      attachments: [],
+    });
+    const peer = { machineId: 'hub', machineName: 'Studio', title: 'Planner' };
+    for (const source of [
+      { agentId: newAgentId(), agentSend: true as const },
+      { agentId: newAgentId(), peer },
+    ]) {
+      await expect(host.supervisor.sendMessage(t.agent.id, message(source))).rejects.toMatchObject({
+        code: 'unavailable',
+        message: expect.stringMatching(/older version/) as unknown,
+      });
+    }
+    // The user's messages and the first prompt of an agent another agent opened still go.
+    await host.supervisor.sendMessage(t.agent.id, message('user'));
+    await host.supervisor.sendMessage(t.agent.id, message({ agentId: newAgentId() }));
+    expect(worker.posts.map((p) => p.path)).toEqual([
+      workerPaths.messages(),
+      workerPaths.messages(),
+    ]);
+
+    // A turn at the end of a chain: agent_send refuses and tells the agent to stop.
+    worker.emit({
+      type: 'tool_call',
+      callId: 'c1',
+      name: PEER_TOOL_NAMES.send,
+      args: { agentId: newAgentId(), text: 'more' },
+      hops: PEER_HOPS_MAX,
+    });
+    await vi.waitFor(() => {
+      expect(worker.posts.at(-1)?.path).toBe(workerPaths.toolResult('c1'));
+    });
+    expect(worker.posts.at(-1)?.body).toMatchObject({
+      isError: true,
+      text: expect.stringMatching(/report to the user/) as unknown,
+    });
+    host.supervisor.close();
+    worker.close();
   });
 });
 

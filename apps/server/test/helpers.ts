@@ -126,7 +126,7 @@ export const buildTestApp = async (
     ...(link.heartbeatMs !== undefined && { heartbeatMs: link.heartbeatMs }),
   });
   const hubLink = new HubLink({ path: hubLinkFile, release, linked, logger, ...link });
-  const peer = new LocalPeer(useCases.agents, host);
+  const peer = new LocalPeer(useCases.agents, host, logger);
   const app = createApp({
     useCases,
     history,

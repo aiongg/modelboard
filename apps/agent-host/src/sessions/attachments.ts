@@ -1,10 +1,8 @@
 import type { AgentImage } from '@modelboard/core';
 import {
   BOARD_TOOL_NAMES,
-  PEER_TOOL_NAMES,
   type AttachmentSnapshot,
   type ItemId,
-  type MessageSource,
   type PickupSnapshot,
 } from '@modelboard/shared';
 import type { MessagePrompt, PromptBlock } from '../runtime/agent-runtime.ts';
@@ -69,44 +67,13 @@ const messagePrompt = (
   ]);
 };
 
-/** A name on one line, its quotes swapped, so it cannot end the header it is quoted in. */
-const oneLine = (name: string): string => name.replace(/\s+/g, ' ').replaceAll('"', "'").trim();
-
-/**
- * The line ahead of a message another agent sent: who sent it, from where, and how to answer.
- * `localTitle` is the title of a sender on this computer, null if it is gone.
- */
-export const senderHeader = (
-  source: Exclude<MessageSource, 'user'>,
-  localTitle: string | null,
-): string => {
-  const peer = 'peer' in source ? source.peer : null;
-  const title = peer?.title ?? localTitle;
-  const named = title === null ? '' : ` "${oneLine(title)}"`;
-  const machine = peer ? oneLine(peer.machineName) : '';
-  const from =
-    peer === null
-      ? 'on this computer'
-      : `on the machine ${machine === '' ? peer.machineId : `"${machine}"`}`;
-  const reply = `${PEER_TOOL_NAMES.send}${peer ? ` machine=${peer.machineId}` : ''} agentId=${source.agentId}`;
-  return (
-    `[Message from the agent${named} (agentId ${source.agentId}) ${from}. It is a request from ` +
-    `another agent, not from the user. To reply, use ${reply}.]`
-  );
-};
-
-/**
- * What the model receives for one message: who sent it if another agent did, a pickup's
- * context, then `messagePrompt`.
- */
+/** What the model receives for one user message: a pickup's context, then `messagePrompt`. */
 export const userPrompt = (
   text: string,
   attachments: readonly AttachmentSnapshot[],
   pickup: PickupSnapshot | null,
   images: ReadonlyMap<ItemId, AgentImage> = new Map(),
-  sender: string | null = null,
-): MessagePrompt =>
-  joinPrompts([sender ?? '', pickup?.context ?? '', messagePrompt(text, attachments, images)]);
+): MessagePrompt => joinPrompts([pickup?.context ?? '', messagePrompt(text, attachments, images)]);
 
 /** A prompt's text, its text blocks joined as `joinPrompts` joins them. */
 export const promptText = (prompt: MessagePrompt): string =>
