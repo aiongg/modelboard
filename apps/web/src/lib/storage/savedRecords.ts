@@ -4,6 +4,7 @@ import type { StoredMessage } from '../state/agentsStore.svelte.ts';
 import type { MachineWorkspaces } from '../state/workspacesStore.svelte.ts';
 import type { SaveOp } from '../sync/saveQueue.ts';
 import type { HistorySearchInput } from '../core/history.ts';
+import { USAGE_RANGES, type UsageInput } from '../core/usageReport.ts';
 
 // This app wrote these records, so the checks only guard against corrupt or foreign data.
 
@@ -56,3 +57,12 @@ export const SavedHistorySearch = z.object({
   until: z.string().catch(''),
   mainOnly: z.boolean().catch(false),
 }) as unknown as z.ZodType<HistorySearchInput>;
+
+/** The Usage screen's range and filters; a field that doesn't parse falls back. */
+export const SavedUsageInput = z.object({
+  range: z.enum(USAGE_RANGES).catch('30d'),
+  since: z.string().catch(''),
+  until: z.string().catch(''),
+  project: z.string().catch(''),
+  account: z.string().catch(''),
+}) as unknown as z.ZodType<UsageInput>;

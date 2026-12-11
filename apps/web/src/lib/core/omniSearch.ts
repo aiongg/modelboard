@@ -53,7 +53,9 @@ export type OmniTarget =
   /** A new agent window with `text` as its unsent draft. */
   | { readonly kind: 'newChat'; readonly text: string }
   /** History search over the text of earlier chats, for `text`. */
-  | { readonly kind: 'history'; readonly text: string };
+  | { readonly kind: 'history'; readonly text: string }
+  /** The Usage screen: token use and cost over time. */
+  | { readonly kind: 'usage' };
 
 export interface OmniCandidate {
   /** Unique among the candidates. */
@@ -97,6 +99,7 @@ const KIND_WEIGHT: Readonly<Record<OmniTarget['kind'], number>> = {
   chat: 1,
   action: 1,
   settings: 1,
+  usage: 1,
   file: 0,
   newChat: 0,
   history: 0,
@@ -111,7 +114,7 @@ const inScope = (target: OmniTarget, scope: OmniScope): boolean => {
     case 'all':
       return target.kind !== 'newChat' && target.kind !== 'history';
     case 'actions':
-      return target.kind === 'action' || target.kind === 'settings';
+      return target.kind === 'action' || target.kind === 'settings' || target.kind === 'usage';
     case 'chats':
       return isChat(target);
     case 'workspaces':

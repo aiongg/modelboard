@@ -159,6 +159,61 @@ export interface TranscriptIndex {
   conversation(id: string): Promise<IndexConversation>;
   /** Chunks from seq `from`, split into messages. */
   chunks(id: string, from: number, limit: number): Promise<IndexChunks>;
+  /** Tokens and API-equivalent dollars of the calls the filters match. */
+  usage(filters: IndexUsageFilters): Promise<IndexUsageReport>;
+}
+
+export interface IndexUsageFilters {
+  /** Main conversations' exact working directories; an empty list matches nothing. null: any. */
+  cwds: readonly string[] | null;
+  /** Calls these accounts made; an empty list matches nothing. null: any. */
+  accountUuids: readonly string[] | null;
+  /** Local days YYYY-MM-DD, both inclusive. */
+  since: string | null;
+  until: string | null;
+}
+
+/** Usage with its API-equivalent dollars; unpriced models' tokens add nothing to `cost`. */
+export interface IndexUsageCost extends IndexUsage {
+  cost: number;
+  unpricedTokens: number;
+}
+
+export interface IndexModelUsage {
+  model: string;
+  usage: IndexUsageCost;
+}
+
+/** Usage grouped as the Usage page shows it; account UUIDs and cwds are left to the caller. */
+export interface IndexUsageReport {
+  /** The date of the price table. */
+  pricesAsOf: string;
+  totals: IndexUsageCost;
+  subagents: IndexUsageCost;
+  /** Days with calls, oldest first. */
+  days: {
+    day: string;
+    usage: IndexUsageCost;
+    costByKind: { input: number; output: number; cacheRead: number; cacheWrite: number };
+    families: Record<string, { tokens: number; cost: number }>;
+  }[];
+  /** Most tokens first, in every list. */
+  models: IndexModelUsage[];
+  /** '' for calls with no recorded account. */
+  accounts: { uuid: string; usage: IndexUsageCost }[];
+  /** By the main conversation's working directory. */
+  cwds: { cwd: string | null; usage: IndexUsageCost }[];
+  agentTypes: { type: string; usage: IndexUsageCost; models: IndexModelUsage[] }[];
+  /** The costliest sessions, subagents included; most dollars first. */
+  conversations: {
+    sessionId: string;
+    cwd: string | null;
+    title: string;
+    firstTs: string | null;
+    lastTs: string | null;
+    turns: number;
+    usage: IndexUsageCost;
+  }[];
 }
 
 /** A meaning-based search request, in the shape `embed.py serve` takes. */

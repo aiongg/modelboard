@@ -3,13 +3,14 @@
 /** Prompt-cache lifetime: after this long without activity the next turn rebuilds the cache. */
 export const CACHE_TTL_MS = 60 * 60 * 1000;
 
-/** 950, 12k, 250k, 1.2M: lowercase k, one decimal only below ten. */
+/** 950, 12k, 250k, 1.2M, 3.4B: lowercase k, one decimal only below ten. */
 export const formatTokens = (n: number): string => {
   const scaled = (value: number, unit: string) =>
     `${value < 10 ? (Math.round(value * 10) / 10).toString() : Math.round(value).toString()}${unit}`;
   if (n < 1000) return String(n);
   if (n < 999_500) return scaled(n / 1000, 'k');
-  return scaled(n / 1_000_000, 'M');
+  if (n < 999_500_000) return scaled(n / 1_000_000, 'M');
+  return scaled(n / 1_000_000_000, 'B');
 };
 
 const MINUTE = 60_000;

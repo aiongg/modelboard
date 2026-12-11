@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChartColumn from '@lucide/svelte/icons/chart-column';
   import HistoryIcon from '@lucide/svelte/icons/history';
   import LogOut from '@lucide/svelte/icons/log-out';
   import Plus from '@lucide/svelte/icons/plus';
@@ -37,6 +38,8 @@
     onSettings: () => void;
     /** Opens search over earlier chats. */
     onHistory: () => void;
+    /** Opens token use and cost over time. */
+    onUsage: () => void;
     /** Marks the settings button: something there needs a look. */
     settingsWarning: boolean;
     onLogOut: () => void;
@@ -57,6 +60,7 @@
     onNewChat,
     onSettings,
     onHistory,
+    onUsage,
     settingsWarning,
     onLogOut,
   }: Props = $props();
@@ -109,6 +113,7 @@
       />
     {/if}
     <IconButton icon={HistoryIcon} label="Search earlier chats" onclick={onHistory} />
+    <IconButton icon={ChartColumn} label="Usage" onclick={onUsage} />
     <IconButton icon={Settings} label="Settings" dot={settingsWarning} onclick={onSettings} />
   </header>
   <div class="search">
