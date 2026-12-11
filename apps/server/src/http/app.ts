@@ -1,4 +1,4 @@
-import type { UseCases } from '@modelboard/core';
+import type { HistoryUseCases, UseCases } from '@modelboard/core';
 import { NotFoundError } from '@modelboard/core';
 import type { MetaResponse } from '@modelboard/shared';
 import compression from 'compression';
@@ -28,12 +28,15 @@ import { fsRouter } from './routes/fs.ts';
 import { itemsRouter } from './routes/items.ts';
 import { diffRouter } from './routes/diff.ts';
 import { githubRouter } from './routes/github.ts';
+import { historyRouter } from './routes/history.ts';
 import { healthHandler, metaRouter } from './routes/meta.ts';
 import { settingsRouter } from './routes/settings.ts';
 import { workspacesRouter } from './routes/workspaces.ts';
 
 export interface AppDeps {
   useCases: UseCases;
+  /** Search and reader over this machine's transcript index. */
+  history: HistoryUseCases;
   hub: RealtimeHub;
   chatActivity: ChatActivityFeed;
   host: AgentHostClient;
@@ -52,6 +55,7 @@ export interface AppDeps {
 
 export const createApp = ({
   useCases,
+  history,
   hub,
   chatActivity,
   host,
@@ -96,6 +100,7 @@ export const createApp = ({
   api.use('/workspaces/:workspaceId/github', githubRouter(useCases.github));
   api.use('/workspaces', workspacesRouter(useCases.workspaces, useCases.agents, hub));
   api.use('/chats', chatsRouter(chatActivity));
+  api.use('/history', historyRouter(history));
   api.use('/agents', agentsRouter(useCases.agents, useCases.items, host, useCases.settings));
   api.use(itemsRouter(useCases.items, host));
   api.use(settingsRouter(useCases.settings, host));
