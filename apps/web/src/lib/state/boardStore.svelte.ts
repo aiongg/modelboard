@@ -346,6 +346,7 @@ export class BoardStore {
       lastActivityAt: null,
       usage: EMPTY_USAGE,
       context: null,
+      handoff: null,
       createdAt: now,
       updatedAt: now,
     };

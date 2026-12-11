@@ -84,6 +84,8 @@ export type TranscriptGroup =
       readonly delivery: Delivery;
       /** Shown as a marker; the context the agent got with the message is not shown. */
       readonly pickedUpFrom: PickedUpFrom | null;
+      /** The agent host's automatic handoff request, shown as a marker; the reply follows. */
+      readonly handoff: boolean;
     }
   | {
       readonly kind: 'text';
@@ -189,6 +191,7 @@ export const groupTranscript = ({
       source: entry.source,
       delivery,
       pickedUpFrom: entry.pickup && { itemId: entry.pickup.itemId, title: entry.pickup.title },
+      handoff: entry.handoff,
     });
   };
 
@@ -288,6 +291,7 @@ export const groupTranscript = ({
       source: 'user',
       delivery: message.state,
       pickedUpFrom: message.pickedUpFrom ?? null,
+      handoff: false,
     });
   }
   return groups;

@@ -414,7 +414,7 @@ describe('SessionManager', () => {
     await vi.waitFor(() => {
       expect(session.sent).toEqual(['hi', 'go on']);
     });
-    const messages = (await t.entriesOf(agent.id)).filter((e) => e.kind === 'user_message');
+    const messages = await t.repos.entries.listAfter(agent.id, 0, 50, ['user_message']);
     expect(messages.map((e) => e.kind === 'user_message' && e.handoff)).toEqual([false, false]);
   });
 

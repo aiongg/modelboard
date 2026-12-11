@@ -1,3 +1,4 @@
+import { isHandoffTurn } from '@modelboard/shared';
 import type { Agent, AgentEntry, Settings } from '@modelboard/shared';
 import type { OutgoingMessage } from './transcript.ts';
 import { formatTokens } from './usage.ts';
@@ -6,10 +7,11 @@ export type ColdLimits = Pick<Settings, 'coldAfterMinutes' | 'coldContextTokens'
 
 /**
  * Why a chat offers to pick up in a new chat. `cold`: its prompt cache has expired and its
- * context is large, so the next message writes all of it to the cache again.
+ * context is large, so the next message writes all of it to the cache again. `handoff`: its
+ * last turn was an automatic handoff, which a new chat starts from.
  */
 export interface PickupOffer {
-  readonly reason: 'cold';
+  readonly reason: 'cold' | 'handoff';
   readonly idleMs: number;
   readonly usedTokens: number;
 }
@@ -35,6 +37,20 @@ export const coldOffer = (
   return { reason: 'cold', idleMs, usedTokens };
 };
 
+/** The offer for a chat with no turn running whose last turn was its automatic handoff. */
+export const handoffOffer = (
+  agent: Pick<Agent, 'status' | 'lastActivityAt' | 'context' | 'handoff' | 'turnStartedAt'>,
+  now: number,
+): PickupOffer | null => {
+  if (agent.status !== 'idle' && agent.status !== 'error') return null;
+  if (!isHandoffTurn(agent) || agent.lastActivityAt === null) return null;
+  return {
+    reason: 'handoff',
+    idleMs: now - Date.parse(agent.lastActivityAt),
+    usedTokens: agent.context?.usedTokens ?? 0,
+  };
+};
+
 /**
  * The user has sent this chat a message since its last turn ended (it may still be on its way
  * or have failed), so they already chose to go on here: the chat does not ask again.
@@ -47,7 +63,11 @@ export const sentSinceLastTurn = (
   outbox.length > 0 ||
   (lastActivityAt !== null &&
     entries.some(
-      (e) => e.kind === 'user_message' && e.source === 'user' && e.createdAt > lastActivityAt,
+      (e) =>
+        e.kind === 'user_message' &&
+        e.source === 'user' &&
+        !e.handoff &&
+        e.createdAt > lastActivityAt,
     ));
 
 /** "40 min", "2 h 5 min", "3 d". */
@@ -62,8 +82,11 @@ export const formatIdle = (ms: number): string => {
 
 /** One line on why the offer is made, for the row under the transcript and the send prompt. */
 export const describeOffer = (offer: PickupOffer): string =>
-  `Idle ${formatIdle(offer.idleMs)} with ${formatTokens(offer.usedTokens)} tokens of context: ` +
-  'the next message rereads all of it.';
+  offer.reason === 'handoff'
+    ? `Handoff written for a new chat, which starts from it instead of ` +
+      `${formatTokens(offer.usedTokens)} tokens of context.`
+    : `Idle ${formatIdle(offer.idleMs)} with ${formatTokens(offer.usedTokens)} tokens of ` +
+      'context: the next message rereads all of it.';
 
 /** `/clear` starts the chat over, so it never needs the cold-send prompt. */
 export const isClearCommand = (text: string): boolean => /^\/clear(\s|$)/.test(text.trim());

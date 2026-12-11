@@ -6,7 +6,14 @@ import {
 } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
 import type { OutgoingMessage } from './transcript.ts';
-import { coldOffer, describeOffer, isClearCommand, sentSinceLastTurn } from './pickup.ts';
+import { newsEndedAt } from './agentStatus.ts';
+import {
+  coldOffer,
+  describeOffer,
+  handoffOffer,
+  isClearCommand,
+  sentSinceLastTurn,
+} from './pickup.ts';
 
 const now = Date.parse('2026-01-01T12:00:00.000Z');
 const endedAgo = (minutes: number) => new Date(now - minutes * 60_000).toISOString() as Timestamp;
@@ -60,6 +67,24 @@ describe('coldOffer', () => {
     expect(
       sentSinceLastTurn(ended, [], [{ ...failed, state: 'failed' } satisfies OutgoingMessage]),
     ).toBe(true);
+  });
+
+  it('offers a handoff after an automatic handoff turn until another turn starts', () => {
+    const turnStartedAt = endedAgo(3);
+    const handedOff = {
+      ...chat(2, 180_000),
+      turnStartedAt,
+      handoff: { turnStartedAt, afterActivityAt: endedAgo(53) },
+    };
+    const offer = handoffOffer(handedOff, now);
+    expect(offer).toMatchObject({ reason: 'handoff', usedTokens: 180_000 });
+    expect(offer && describeOffer(offer)).toContain('Handoff written');
+    expect(handoffOffer({ ...handedOff, status: 'running' }, now)).toBeNull();
+    const later = { ...handedOff, turnStartedAt: endedAgo(1) };
+    expect(handoffOffer(later, now)).toBeNull();
+    // The handoff turn is not news: unread goes by the turn before it.
+    expect(newsEndedAt(handedOff)).toBe(endedAgo(53));
+    expect(newsEndedAt(later)).toBe(endedAgo(2));
   });
 
   it('lets /clear through', () => {

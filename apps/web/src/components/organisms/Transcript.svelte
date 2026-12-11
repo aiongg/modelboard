@@ -126,7 +126,12 @@
 </script>
 
 {#snippet item(group: TranscriptGroup)}
-  {#if group.kind === 'user'}
+  {#if group.kind === 'user' && group.handoff}
+    <details class="notice handoff">
+      <summary>Automatic handoff request</summary>
+      <p class="instruction">{group.text}</p>
+    </details>
+  {:else if group.kind === 'user'}
     <MessageBubble
       text={group.text}
       attachments={group.attachments.map(sentChip)}
@@ -270,6 +275,14 @@
     overflow-wrap: anywhere;
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
+  }
+
+  .handoff summary {
+    cursor: pointer;
+  }
+
+  .instruction {
+    margin: var(--space-1) 0 0;
   }
 
   .notice.error {

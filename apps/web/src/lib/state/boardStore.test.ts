@@ -44,6 +44,7 @@ it('shows a pickup still on its way after a reload, and sends it with the same i
     lastActivityAt: at,
     usage: EMPTY_USAGE,
     context: { usedTokens: 200_000, maxTokens: 1_000_000 },
+    handoff: null,
     createdAt: at,
     updatedAt: at,
   };

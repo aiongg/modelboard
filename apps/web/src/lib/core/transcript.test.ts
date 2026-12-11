@@ -22,6 +22,7 @@ const user = (id: string, text = id): AgentEntry => ({
   source: 'user',
   attachments: [],
   pickup: null,
+  handoff: false,
 });
 const text = (id: string, body = id): AgentEntry => ({
   ...base(id),

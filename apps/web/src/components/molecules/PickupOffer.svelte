@@ -1,12 +1,17 @@
 <script lang="ts">
   import MessageSquarePlus from '@lucide/svelte/icons/message-square-plus';
+  import NotebookPen from '@lucide/svelte/icons/notebook-pen';
   import Snowflake from '@lucide/svelte/icons/snowflake';
   import X from '@lucide/svelte/icons/x';
   import Button from '../atoms/Button.svelte';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
+  import type { PickupOffer } from '../../lib/core/pickup.ts';
+
+  type PickupOfferReason = PickupOffer['reason'];
 
   interface Props {
+    reason: PickupOfferReason;
     /** Why the chat offers a new one, e.g. how long it has been idle and how large it is. */
     detail: string;
     onPickUp: () => void;
@@ -18,14 +23,16 @@
     onDismiss?: (() => void) | undefined;
   }
 
-  let { detail, onPickUp, onSendAnyway, onDismiss }: Props = $props();
+  let { reason, detail, onPickUp, onSendAnyway, onDismiss }: Props = $props();
 
   const asking = $derived(onSendAnyway !== undefined);
 </script>
 
 <div class="offer" class:asking role={asking ? 'alert' : undefined}>
   <p class="detail">
-    <span class="icon"><Icon icon={Snowflake} size={14} /></span>
+    <span class="icon">
+      <Icon icon={reason === 'handoff' ? NotebookPen : Snowflake} size={14} />
+    </span>
     <span class="text">{detail}</span>
     {#if onDismiss}
       <IconButton icon={X} label="Dismiss" size="sm" onclick={onDismiss} />

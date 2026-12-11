@@ -11,6 +11,7 @@
   import {
     coldOffer,
     describeOffer,
+    handoffOffer,
     isClearCommand,
     sentSinceLastTurn,
   } from '../../lib/core/pickup.ts';
@@ -65,19 +66,28 @@
     };
   });
 
-  /** Null once the user sent a message since the last turn, e.g. with "Send anyway". */
-  const currentOffer = (at: number) =>
+  /**
+   * What a send asks about: a cold chat. Null once the user sent a message since the last turn,
+   * e.g. with "Send anyway".
+   */
+  const sendOffer = (at: number) =>
     sentSinceLastTurn(agent.lastActivityAt, chat.entries, chat.outbox)
       ? null
       : coldOffer(agent, chat.coldLimits, at);
-  const offer = $derived(currentOffer(now));
+  const askOffer = $derived(sendOffer(now));
+  /** The row after the transcript also offers a handoff the chat wrote, cold or not. */
+  const rowOffer = $derived(
+    sentSinceLastTurn(agent.lastActivityAt, chat.entries, chat.outbox)
+      ? null
+      : (handoffOffer(agent, now) ?? askOffer),
+  );
   /** A send waits for the user to choose: a new chat, or this one anyway. */
   let asking = $state(false);
-  const askingNow = $derived(asking && offer !== null);
+  const askingNow = $derived(asking && askOffer !== null);
 
   function send(text: string): boolean {
     now = Date.now();
-    if (currentOffer(now) !== null && !isClearCommand(text)) {
+    if (sendOffer(now) !== null && !isClearCommand(text)) {
       asking = true;
       return false;
     }
@@ -136,10 +146,12 @@
     onDecide={(requestId: PermissionRequestId, decision: 'allow' | 'deny') => {
       actions.onDecide(requestId, decision);
     }}
-    footer={offer && !askingNow ? offerRow : undefined}
+    footer={rowOffer && !askingNow ? offerRow : undefined}
   />
   {#snippet offerRow()}
-    {#if offer}<PickupOffer detail={describeOffer(offer)} onPickUp={pickUp} />{/if}
+    {#if rowOffer}
+      <PickupOffer reason={rowOffer.reason} detail={describeOffer(rowOffer)} onPickUp={pickUp} />
+    {/if}
   {/snippet}
   <div class="footer" data-pan-ignore>
     {#if chat.error}
@@ -148,9 +160,10 @@
         <IconButton icon={X} label="Dismiss" size="sm" onclick={actions.onDismissError} />
       </div>
     {/if}
-    {#if askingNow && offer}
+    {#if askingNow && askOffer}
       <PickupOffer
-        detail={describeOffer(offer)}
+        reason={askOffer.reason}
+        detail={describeOffer(askOffer)}
         onPickUp={pickUp}
         onSendAnyway={sendAnyway}
         onDismiss={() => {

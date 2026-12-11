@@ -211,7 +211,11 @@ const entryForReader = (entry: AgentEntry): object => {
     case 'user_message':
       return {
         ...head,
-        from: entry.source === 'user' ? 'user' : { agentId: entry.source.agentId },
+        from: entry.handoff
+          ? 'automatic handoff request'
+          : entry.source === 'user'
+            ? 'user'
+            : { agentId: entry.source.agentId },
         text: clip(entry.text, ENTRY_TEXT_MAX),
         ...(entry.pickup && {
           pickedUpFrom: { agentId: entry.pickup.agentId, title: entry.pickup.title },

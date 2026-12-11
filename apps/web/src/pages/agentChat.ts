@@ -18,7 +18,7 @@ import type {
   IconComponent,
 } from '../components/types.ts';
 import { draftChip, itemLabel, sentChip, type ItemLabel } from '../lib/core/attachments.ts';
-import { agentActivity } from '../lib/core/agentStatus.ts';
+import { agentActivity, newsEndedAt } from '../lib/core/agentStatus.ts';
 import { nowTimestamp } from '../lib/core/clock.ts';
 import {
   hasPendingPermission,
@@ -78,6 +78,7 @@ const placeholderAgent = (
     lastActivityAt: null,
     usage: EMPTY_USAGE,
     context: null,
+    handoff: null,
     createdAt: now,
     updatedAt: now,
   };
@@ -124,7 +125,7 @@ export const agentChatData = (
       const agent = agents.get(id) ?? placeholder;
       return agentActivity({
         status: agent.status,
-        lastActivityAt: agent.lastActivityAt,
+        lastActivityAt: newsEndedAt(agent),
         seenAt: agents.seenAt(id),
         pendingPermission: hasPendingPermission(agents.entries.get(id) ?? NO_ENTRIES),
       });

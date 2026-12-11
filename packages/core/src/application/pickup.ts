@@ -108,7 +108,7 @@ const renderTurn = (turn: Turn): string =>
  */
 const handoffReply = (turns: readonly Turn[]): string | null => {
   const last = turns.at(-1);
-  if (!last || last.messages.length !== 1 || last.messages[0]?.handoff !== true) return null;
+  if (last?.messages.length !== 1 || last.messages[0]?.handoff !== true) return null;
   return last.reply;
 };
 
