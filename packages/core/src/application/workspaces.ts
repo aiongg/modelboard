@@ -1,4 +1,4 @@
-import { newBoardId, untildify } from '@modelboard/shared';
+import { moveTab, newBoardId, untildify } from '@modelboard/shared';
 import type {
   Agent,
   Board,
@@ -76,11 +76,20 @@ export const makeWorkspaceUseCases = ({ repos, tx, clock, fs }: CoreDeps) => ({
       if (!existing) throw new NotFoundError('workspace', id);
       let workspace: Workspace;
       if (patch.open === true) {
-        workspace = reopenWorkspace(existing, maxTab, clock.now(), patch.tabIndex);
+        workspace = reopenWorkspace(existing, maxTab, clock.now());
       } else if (patch.open === false) {
         workspace = closeWorkspace(existing);
       } else {
-        workspace = { ...existing, tabIndex: patch.tabIndex ?? existing.tabIndex };
+        workspace = existing;
+      }
+      if (patch.tabIndex !== undefined && workspace.open) {
+        const others = (await r.workspaces.list()).filter((w) => w.id !== id);
+        for (const tab of moveTab([...others, workspace], id, patch.tabIndex)) {
+          if (tab.id === id) workspace = tab;
+          else if (others.find((w) => w.id === tab.id)?.tabIndex !== tab.tabIndex) {
+            await r.workspaces.update(tab);
+          }
+        }
       }
       await r.workspaces.update(workspace);
       return workspace;
