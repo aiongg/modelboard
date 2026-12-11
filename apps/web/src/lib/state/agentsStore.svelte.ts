@@ -30,7 +30,7 @@ import {
 } from '../core/transcript.ts';
 import type { AgentGateway } from '../ports/agentGateway.ts';
 import type { KeyedStorage } from '../ports/keyedStorage.ts';
-import { errorMessage, GatewayError } from '../ports/errors.ts';
+import { errorMessage, GatewayError, isRetryable } from '../ports/errors.ts';
 
 export type { LiveDelta } from '../core/transcript.ts';
 
@@ -42,6 +42,8 @@ export interface StoredMessage {
   readonly attachments: readonly MessageAttachment[];
   readonly createdAt: Timestamp;
   readonly failed: boolean;
+  /** Failed for a reason that may pass, so it is sent again when its machine returns. */
+  readonly retryable: boolean;
 }
 
 export interface AgentsStorage {
@@ -97,6 +99,8 @@ export class AgentsStore {
   readonly #optimistic = new SvelteSet<AgentId>();
   readonly #createdHere = new SvelteSet<AgentId>();
   readonly #loading = new SvelteMap<AgentId, Promise<void>>();
+  /** Failed messages that may go through later, e.g. once their machine is back. */
+  readonly #unsent = new SvelteSet<MessageId>();
   /** A stream dropped mid-entry: its remaining chunks would show a fragment, so skip them. */
   readonly #brokenDeltas = new SvelteMap<AgentId, EntryId>();
 
@@ -120,10 +124,11 @@ export class AgentsStore {
       this.draftAttachments.set(agentId as AgentId, attachments);
     }
     const stored = storage.outbox.loadAll().map(([, message]) => message);
-    for (const { agentId, failed, ...message } of stored.sort((a, b) =>
+    for (const { agentId, failed, retryable, ...message } of stored.sort((a, b) =>
       a.createdAt < b.createdAt ? -1 : 1,
     )) {
       const state = failed ? 'failed' : 'sending';
+      if (retryable) this.#unsent.add(message.id);
       this.outbox.set(agentId, [...(this.outbox.get(agentId) ?? []), { ...message, state }]);
     }
   }
@@ -355,6 +360,18 @@ export class AgentsStore {
     void this.#deliver(agentId, message);
   }
 
+  /** Sends again the messages of matching agents that failed for a reason that may have passed. */
+  retryUnsent(matches: (agentId: AgentId) => boolean): void {
+    for (const [agentId, messages] of this.outbox) {
+      if (!matches(agentId)) continue;
+      for (const message of messages) {
+        if (message.state === 'failed' && this.#unsent.has(message.id)) {
+          void this.#deliver(agentId, message);
+        }
+      }
+    }
+  }
+
   async interrupt(agentId: AgentId): Promise<void> {
     try {
       await this.#gateway.interrupt(agentId);
@@ -399,6 +416,7 @@ export class AgentsStore {
 
   async #deliver(agentId: AgentId, message: OutgoingMessage): Promise<void> {
     this.#setOutgoing(agentId, message.id, 'sending');
+    this.#unsent.delete(message.id);
     try {
       await this.#gateway.sendMessage(agentId, {
         messageId: message.id,
@@ -409,6 +427,7 @@ export class AgentsStore {
       this.#storage.outbox.remove(message.id);
     } catch (error) {
       this.#setOutgoing(agentId, message.id, 'failed');
+      if (isRetryable(error)) this.#unsent.add(message.id);
       this.#store(agentId, { ...message, state: 'failed' });
       this.errors.set(agentId, `Couldn't send the message: ${errorMessage(error)}`);
     }
@@ -416,7 +435,16 @@ export class AgentsStore {
 
   #store(agentId: AgentId, { id, text, attachments, createdAt, state }: OutgoingMessage): void {
     const failed = state === 'failed';
-    this.#storage.outbox.save(id, { agentId, id, text, attachments, createdAt, failed });
+    const retryable = this.#unsent.has(id);
+    this.#storage.outbox.save(id, {
+      agentId,
+      id,
+      text,
+      attachments,
+      createdAt,
+      failed,
+      retryable,
+    });
   }
 
   #setOutgoing(agentId: AgentId, id: MessageId, state: OutgoingMessage['state']): void {

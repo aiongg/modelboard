@@ -4,6 +4,8 @@ import type { Request, RequestHandler } from 'express';
 import { Router } from 'express';
 import type { AuthFile, AuthRecord } from '../auth/auth-file.ts';
 import { verifyPassword } from '../auth/auth-file.ts';
+import type { MachineTokenFile } from '../auth/machine-token.ts';
+import { readBearer } from '../auth/machine-token.ts';
 import {
   clearedSessionCookie,
   issueSession,
@@ -22,6 +24,8 @@ export type AuthMode = (typeof AUTH_MODES)[number];
 export interface AuthOptions {
   mode: AuthMode;
   authFile: AuthFile;
+  /** Lets another Modelboard instance in with `Authorization: Bearer <token>`. */
+  tokenFile: MachineTokenFile;
   now?: () => number;
 }
 
@@ -77,8 +81,11 @@ export const requireJsonForMutations: RequestHandler = (req, _res, next) => {
   next();
 };
 
-/** `/auth/status|login|logout` (public) and the guard every other route sits behind. */
-export const createAuth = ({ mode, authFile, now = Date.now }: AuthOptions) => {
+/**
+ * `/auth/status|login|logout` (public); `guard`, which every other route sits behind and which
+ * takes a browser session or the machine token; and `sessionGuard` for the machine routes.
+ */
+export const createAuth = ({ mode, authFile, tokenFile, now = Date.now }: AuthOptions) => {
   const throttle = new LoginThrottle(now);
   // req.secure honours X-Forwarded-Proto from the loopback reverse proxy (trust proxy).
   const secure = (req: Request): boolean => req.secure;
@@ -127,7 +134,7 @@ export const createAuth = ({ mode, authFile, now = Date.now }: AuthOptions) => {
     res.status(204).end();
   });
 
-  const guard: RequestHandler = (req, _res, next) => {
+  const checkSession = (req: Request, next: (err?: unknown) => void): void => {
     if (mode === 'disabled') {
       next();
       return;
@@ -146,5 +153,32 @@ export const createAuth = ({ mode, authFile, now = Date.now }: AuthOptions) => {
       .catch(next);
   };
 
-  return { routes, guard };
+  /** With a token file and no password, only token requests get in. */
+  const guard: RequestHandler = (req, _res, next) => {
+    const bearer = readBearer(req.headers.authorization);
+    if (bearer === null) {
+      checkSession(req, next);
+      return;
+    }
+    tokenFile
+      .verify(bearer)
+      .then((ok) => {
+        next(ok ? undefined : new ApiHttpError('unauthenticated', 'Wrong machine token'));
+      })
+      .catch(next);
+  };
+
+  /**
+   * Browser sessions only. Every passed-through request carries the machine token, so refusing
+   * a bearer token keeps requests from hopping on from one machine to the next.
+   */
+  const sessionGuard: RequestHandler = (req, _res, next) => {
+    if (readBearer(req.headers.authorization) !== null) {
+      next(new ApiHttpError('forbidden', 'Machines are reached from the browser only'));
+      return;
+    }
+    checkSession(req, next);
+  };
+
+  return { routes, guard, sessionGuard };
 };

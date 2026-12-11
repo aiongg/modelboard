@@ -20,7 +20,12 @@
   import SideNav from '../components/organisms/SideNav.svelte';
   import WorkspaceTabs from '../components/organisms/WorkspaceTabs.svelte';
   import AppShell from '../components/templates/AppShell.svelte';
-  import type { ChatView, NeedsYouView, WorkspaceView } from '../components/types.ts';
+  import type {
+    ChatView,
+    MachineChoice,
+    NeedsYouView,
+    WorkspaceView,
+  } from '../components/types.ts';
   import {
     focusActiveField,
     isActivatable,
@@ -57,6 +62,7 @@
     getChatActivityStore,
     getDevicePrefsStore,
     getLayoutStore,
+    getMachinesStore,
     getRouter,
     getSettingsStore,
     getViewportStore,
@@ -73,11 +79,19 @@
   import OmniSearchPage from './OmniSearchPage.svelte';
   import SettingsPage from './SettingsPage.svelte';
   import WorkspacePage from './WorkspacePage.svelte';
+  import { workspaceMachine } from './workspaceMachine.ts';
 
   const auth = getAuthStore();
   const workspaces = getWorkspacesStore();
+  const machines = getMachinesStore();
   const settings = getSettingsStore();
-  const retentionWarnings = $derived(retentionWarningsFor(settings.retention, settings.accounts));
+  const retentionWarnings = $derived([
+    ...retentionWarningsFor(settings.retention, settings.accounts),
+    ...machines.list.flatMap((m) => {
+      const machine = settings.of(m.id);
+      return retentionWarningsFor(machine.retention, machine.accounts, m.name);
+    }),
+  ]);
   const layout = getLayoutStore();
   const router = getRouter();
   const boards = getBoardStores();
@@ -111,7 +125,7 @@
   });
 
   // The route decides the active tab: a closed workspace in the URL reopens as a tab, an
-  // unknown one goes home, and a route naming none (home, settings) takes the most recent tab
+  // unknown one goes home once every machine has listed its workspaces, and a route naming none (home, settings) takes the most recent tab
   // when any is open.
   $effect(() => {
     if (workspaces.loadState.kind !== 'ready') return;
@@ -144,6 +158,8 @@
     }
     const workspace = workspaces.all.get(workspaceId);
     if (!workspace) {
+      // It may be on a machine that has not listed its workspaces yet.
+      if (!workspaces.settled) return;
       router.navigate('/', { replace: true });
       showRoute();
       return;
@@ -215,11 +231,12 @@
     workspaces.tabs.map((w) => ({
       id: w.id,
       label: workspaces.label(w),
-      path: workspaces.displayPath(w.path),
+      path: workspaces.pathOf(w),
       open: true,
       current: w.id === workspaces.activeId,
       href: workspacePath(w.id),
       activity: activityByWorkspace.get(w.id) ?? 'idle',
+      ...workspaceMachine(workspaces, machines, w),
     })),
   );
 
@@ -234,11 +251,12 @@
         .map((w) => ({
           id: w.id,
           label: baseName(w.path),
-          path: workspaces.displayPath(w.path),
+          path: workspaces.pathOf(w),
           open: w.open,
           current: w.id === workspaces.activeId,
           href: workspacePath(w.id),
           activity: activityByWorkspace.get(w.id) ?? 'idle',
+          ...workspaceMachine(workspaces, machines, w),
         })),
       navQuery,
     ),
@@ -398,8 +416,20 @@
     if (wasActive) router.navigate(next ? workspacePath(next) : '/');
   }
 
+  /** The computer the folder picker opens on: '' is this instance. */
+  let pickerMachine = $state('');
+  const pickerMachineId = $derived(pickerMachine === '' ? null : pickerMachine);
+  const machineChoices = $derived<MachineChoice[]>(
+    machines.list.length === 0
+      ? []
+      : [
+          { id: '', name: 'This server', online: true },
+          ...machines.list.map((m) => ({ id: m.id, name: m.name, online: m.online })),
+        ],
+  );
+
   async function openFolder(path: string) {
-    const workspace = await workspaces.openPath(path);
+    const workspace = await workspaces.openPath(path, pickerMachineId);
     pickerOpen = false;
     router.navigate(workspacePath(workspace.id));
   }
@@ -414,7 +444,10 @@
     devicePrefs.setNavPinned(pinned);
   }
 
+  /** Opens the folder picker on the shown workspace's computer. */
   function showPicker() {
+    const shown = workspaces.activeId ? workspaces.machineOf(workspaces.activeId) : null;
+    pickerMachine = shown ?? '';
     pickerOpen = true;
   }
 
@@ -652,7 +685,7 @@
         openOmni('/');
       }}
     />
-  {:else if workspaces.loadState.kind === 'ready'}
+  {:else if workspaces.loadState.kind === 'ready' && routeWorkspaceId(router.route) === null}
     <EmptyPage onOpenFolder={showPicker} onSelectWorkspace={selectWorkspace} />
   {/if}
 
@@ -674,7 +707,11 @@
     {/if}
 
     {#if router.route.kind === 'settings'}
-      <SettingsPage workspaceId={router.route.workspaceId} section={router.route.section} />
+      <SettingsPage
+        workspaceId={router.route.workspaceId}
+        section={router.route.section}
+        {retentionWarnings}
+      />
     {/if}
 
     {#if !navPinned}{@render sideNav(false)}{/if}
@@ -693,9 +730,15 @@
 
     <FolderPicker
       open={pickerOpen}
-      homeDir={workspaces.homeDir}
-      listDirs={(path?: string) => workspaces.listDirs(path)}
-      createDir={(parent: string, name: string) => workspaces.createDir(parent, name)}
+      machines={machineChoices}
+      machine={pickerMachine}
+      onMachine={(id: string) => {
+        pickerMachine = id;
+      }}
+      homeDir={workspaces.homeDirOf(pickerMachineId)}
+      listDirs={(path?: string) => workspaces.listDirs(path, pickerMachineId)}
+      createDir={(parent: string, name: string) =>
+        workspaces.createDir(parent, name, pickerMachineId)}
       onOpen={openFolder}
       onClose={() => {
         pickerOpen = false;

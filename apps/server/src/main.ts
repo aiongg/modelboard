@@ -15,12 +15,14 @@ import {
 } from '@modelboard/core';
 import packageJson from '../package.json' with { type: 'json' };
 import { AuthFile } from './auth/auth-file.ts';
+import { MachineTokenFile } from './auth/machine-token.ts';
 import { UnixSocketAgentHostClient } from './agent-host/unix-socket-client.ts';
 import { loadConfig } from './config.ts';
 import { createApp } from './http/app.ts';
 import { ChatActivityFeed } from './http/chat-activity-feed.ts';
 import { RealtimeHub } from './http/realtime-hub.ts';
 import { createLogger } from './logger.ts';
+import { MachinesFile } from './machines/machines-file.ts';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -65,7 +67,12 @@ const main = async (): Promise<void> => {
     chatActivity: new ChatActivityFeed(hub, useCases.agents.listChatActivity, logger),
     host,
     meta: { homeDir: fs.homeDir, version: packageJson.version },
-    auth: { mode: config.authMode, authFile: new AuthFile(config.authFile) },
+    auth: {
+      mode: config.authMode,
+      authFile: new AuthFile(config.authFile),
+      tokenFile: new MachineTokenFile(config.machineTokenFile),
+    },
+    machines: new MachinesFile(config.machinesFile, config.homeDir, logger),
     logger,
     staticDir: config.staticDir,
   });

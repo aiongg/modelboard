@@ -26,7 +26,7 @@ const agentArg = (argv: readonly string[]): AgentId => {
   return parsed.data;
 };
 
-/** One agent's worker process, started by the agent host as its own systemd unit (design §11). */
+/** One agent's worker process, started by the agent host (design §11). */
 const main = async (): Promise<void> => {
   const agentId = agentArg(process.argv.slice(2));
   const config = loadConfig();

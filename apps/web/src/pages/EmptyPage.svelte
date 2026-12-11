@@ -4,7 +4,8 @@
   import Icon from '../components/atoms/Icon.svelte';
   import WorkspaceListItem from '../components/molecules/WorkspaceListItem.svelte';
   import { baseName } from '../lib/core/tabs.ts';
-  import { getWorkspacesStore } from '../lib/state/context.ts';
+  import { getMachinesStore, getWorkspacesStore } from '../lib/state/context.ts';
+  import { workspaceMachine } from './workspaceMachine.ts';
 
   interface Props {
     onOpenFolder: () => void;
@@ -14,6 +15,7 @@
   let { onOpenFolder, onSelectWorkspace }: Props = $props();
 
   const workspaces = getWorkspacesStore();
+  const machines = getMachinesStore();
 
   const RECENT_LIMIT = 8;
   const recent = $derived(workspaces.recent.slice(0, RECENT_LIMIT));
@@ -33,8 +35,9 @@
         {#each recent as workspace (workspace.id)}
           <WorkspaceListItem
             name={baseName(workspace.path)}
-            path={workspaces.displayPath(workspace.path)}
+            path={workspaces.pathOf(workspace)}
             open={workspace.open}
+            {...workspaceMachine(workspaces, machines, workspace)}
             onSelect={() => {
               onSelectWorkspace(workspace.id);
             }}

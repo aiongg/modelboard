@@ -182,6 +182,8 @@
           open={workspace.open}
           current={workspace.current}
           activity={workspace.activity}
+          machine={workspace.machine}
+          offline={workspace.offline}
           onSelect={() => {
             onSelectWorkspace(workspace.id);
           }}

@@ -6,10 +6,10 @@ It is a single-user app that runs agents on your own machine, with your own Clau
 
 ## Requirements
 
-- Linux with systemd user services
+- Linux with systemd user services, or macOS (headless, see below)
 - Node 24+ and pnpm
 - The `claude` CLI, signed in
-- `trash` (trash-cli), used by the deploy script
+- `trash` (trash-cli; built into macOS 14 and later), used by the deploy script
 
 ## Develop
 
@@ -29,6 +29,65 @@ If you also run a deployed instance on the same machine, give development its ow
 3. Run `scripts/deploy-local.sh`. It builds the committed version into `~/.local/share/modelboard/releases/` and restarts both services.
 4. Open http://127.0.0.1:8520, or put an HTTPS reverse proxy in front.
 
+### macOS
+
+Run `scripts/deploy-local.sh` from a terminal in the logged-in session. It builds the release and installs the launchd agents `modelboard.api` and `modelboard.agent-host`; logs are in `~/.local/share/modelboard/logs/`, each agent's in `data/worker-logs/`. The services start through `zsh -lc`, so `node`, `claude` and `gh` must be on the `PATH` that `.zprofile` or `.zshenv` sets. Agents have no memory limit and turns do not wait for free memory.
+
+## Machines
+
+One instance (the hub, the one you open in the browser) can pass requests through to other instances (machines), so one board shows agents on several computers. Every instance runs the same code. Any instance can be a hub, a machine, or both, with two instances each listing the other. The steps below are the same whichever computer takes which role; only the direction of the ssh tunnel depends on which computer can ssh to which.
+
+1. On the machine, make its token. This prints the token file's path (`~/.config/modelboard/machine-token`, mode 0600); running it again replaces the token.
+
+   ```sh
+   pnpm --filter @modelboard/server token
+   ```
+
+   A machine with a token file and no password answers token requests only.
+
+2. On the hub, make a folder for the tunnel sockets that only you can open, for example `mkdir -m 700 ~/.local/state/modelboard-tunnels`. Keep socket paths short: macOS allows 104 bytes.
+
+3. Open the tunnel. It makes a unix socket on the hub that leads to the machine's API port (8520 when installed, 8521 in development). Keep it running with a launchd agent or a systemd user unit.
+   - When the machine can ssh to the hub, run this on the machine. sshd does not replace an existing socket, so remove a stale one first:
+
+     ```sh
+     ssh <hub> rm -f <socket>
+     ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
+       -R <socket>:127.0.0.1:8520 <hub>
+     ```
+
+   - When the hub can ssh to the machine, run this on the hub instead:
+
+     ```sh
+     ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
+       -o StreamLocalBindUnlink=yes -L <socket>:127.0.0.1:8520 <machine>
+     ```
+
+   `<socket>` is the absolute path of the socket on the hub, inside the folder from step 2.
+
+4. On the hub, list the machine in `~/.config/modelboard/machines.json` (mode 0600, as it holds tokens). The hub reads the file again when it changes.
+
+   ```json
+   [
+     {
+       "id": "mac",
+       "name": "Mac",
+       "socket": "~/.local/state/modelboard-tunnels/mac.sock",
+       "token": "<contents of the machine's token file>"
+     }
+   ]
+   ```
+
+   | Field    | Meaning                                                                |
+   | -------- | ---------------------------------------------------------------------- |
+   | `id`     | Lowercase letters, digits and dashes; appears in the hub's URLs        |
+   | `name`   | Shown in the UI                                                        |
+   | `socket` | Unix socket that leads to the machine's API (`~` allowed)              |
+   | `url`    | Instead of `socket`: the machine's API origin, e.g. `http://host:8520` |
+   | `token`  | The machine's token                                                    |
+
+The hub passes `/api/machines/<id>/<path>` to the machine's `/api/<path>` with the token, for browser sessions only. Requests that arrive with a token are not passed on again, so two instances that list each other cannot loop.
+
 ## Settings
 
 | Variable             | Default | Meaning                                             |
@@ -36,6 +95,8 @@ If you also run a deployed instance on the same machine, give development its ow
 | `MAX_RUNNING_AGENTS` | 20      | Turns running at once                               |
 | `MIN_FREE_MEMORY`    | `4G`    | Turns stay queued while available memory is lower   |
 | `WORKER_MEMORY_MAX`  | `4G`    | Memory limit of each agent's unit                   |
+| `WORKER_MODE`        |         | `systemd`, or `detached` (the default on macOS)     |
+| `WORKER_SHELL`       | zsh     | Login shell that starts each agent                  |
 | `AGENT_IDLE_TIMEOUT` | 15 min  | How long an idle agent process stays up             |
 | `CLAUDE_BIN`         |         | Path to `claude`, if it is not on `PATH`            |
 | `GH_BIN`             |         | Path to `gh` for GitHub windows, if not on `PATH`   |
@@ -43,7 +104,7 @@ If you also run a deployed instance on the same machine, give development its ow
 | `DEV_ALLOWED_HOSTS`  |         | Extra hosts the dev server accepts                  |
 | `BUILD_WRAPPER`      |         | Command the deploy script runs the build under      |
 
-The first seven belong to the agent host's environment; the server reads `GH_BIN` too. Server settings are in `apps/server/.env.example`.
+The first nine belong to the agent host's environment; the server reads `GH_BIN` too. Server settings are in `apps/server/.env.example`.
 
 ## Layout
 

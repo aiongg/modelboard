@@ -37,7 +37,9 @@
 
   const board = $derived(boards.get(workspaceId));
   const chat = $derived(
-    agentChatData(agents, settings, board, commands, agentId, workspaceId, uploads),
+    agentChatData(agents, settings, board, commands, agentId, workspaceId, uploads, () =>
+      workspaces.machineOf(workspaceId),
+    ),
   );
   const workspaces = getWorkspacesStore();
   const camera = getViewportStore();

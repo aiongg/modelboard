@@ -11,8 +11,8 @@ import type { z } from 'zod';
 /** HTTP over unix sockets, shared by the host's link server and the worker's socket server. */
 
 const BODY_LIMIT_BYTES = 1024 * 1024;
-/** sun_path holds 108 bytes on Linux, including the terminating NUL. */
-const SOCKET_PATH_MAX = 107;
+/** sun_path holds 108 bytes on Linux and 104 on macOS, including the terminating NUL. */
+const SOCKET_PATH_MAX = process.platform === 'darwin' ? 103 : 107;
 
 export class LinkError extends Error {
   constructor(

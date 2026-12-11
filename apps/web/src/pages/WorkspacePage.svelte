@@ -48,6 +48,7 @@
     getDevicePrefsStore,
     getFileGateway,
     getLayoutStore,
+    getMachinesStore,
     getRouter,
     getDiffGateway,
     getGithubStore,
@@ -104,6 +105,16 @@
   const diff = $derived(diffSource(diffGateway, workspaceId));
 
   const board = $derived(boards.get(workspaceId));
+  /** The instance the workspace lives on (`null`: this one); new agents take its defaults. */
+  const machine = $derived(workspaces.machineOf(workspaceId));
+  const agentDefaults = $derived(settings.of(machine).settings);
+  const machines = getMachinesStore();
+  /** Name of the workspace's machine while it can't be reached. */
+  const offlineMachine = $derived.by(() => {
+    if (machine === null || !machines.loaded) return null;
+    const summary = machines.get(machine);
+    return summary?.online === true ? null : (summary?.name ?? machine);
+  });
   /** `attachItem` is what dropping a window onto an agent's window does. */
   const itemActions = $derived(boardItemActions(board, agents, camera));
 
@@ -221,7 +232,8 @@
     get compact() {
       return layout.compact;
     },
-    agentChat: (id) => agentChatData(agents, settings, board, commands, id, workspaceId, uploads),
+    agentChat: (id) =>
+      agentChatData(agents, settings, board, commands, id, workspaceId, uploads, () => machine),
     agentActions: (id) =>
       agentChatActions(
         agents,
@@ -388,13 +400,13 @@
 
   /** Opens an agent window centred on `centre` (world coordinates), snapped to the grid. */
   function createAgent(centre: Point) {
-    board.createAgent(centredRect(centre, board.newWindowSize('agent')), settings.settings);
+    board.createAgent(centredRect(centre, board.newWindowSize('agent')), agentDefaults);
   }
 
   const toolActions: Record<ItemKind, () => void> = {
     agent: () => {
       const size = board.newWindowSize('agent');
-      board.createAgent(board.freeRectNear(camera.worldCentre, size), settings.settings);
+      board.createAgent(board.freeRectNear(camera.worldCentre, size), agentDefaults);
     },
     note: createNote,
     // No tool: agents open these.
@@ -468,7 +480,7 @@
 
   function newChat(text: string) {
     const size = board.newWindowSize('agent');
-    const id = board.createAgent(board.freeRectNear(camera.worldCentre, size), settings.settings);
+    const id = board.createAgent(board.freeRectNear(camera.worldCentre, size), agentDefaults);
     const item = id === null ? undefined : board.items.get(id);
     if (item?.kind !== 'agent') return;
     agents.setDraft(item.data.agentId, text);
@@ -667,8 +679,23 @@
     {/if}
   {/snippet}
 
+  {#snippet banner()}
+    {#if offlineMachine !== null}
+      <Panel role="status">
+        <span class="notice-text">
+          {offlineMachine} is offline.
+          {board.board
+            ? 'Changes made here are kept and sent when it is back.'
+            : 'Its board shows when it is back.'}
+        </span>
+      </Panel>
+    {/if}
+  {/snippet}
+
   {#snippet notice()}
-    {#if board.loadState.kind === 'loading'}
+    {#if offlineMachine !== null}
+      <!-- The banner says why there is nothing to load. -->
+    {:else if board.loadState.kind === 'loading'}
       <Panel role="status"><span class="notice-text">Loading board…</span></Panel>
     {:else if board.loadState.kind === 'failed'}
       <Panel role="alert">

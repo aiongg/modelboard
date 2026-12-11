@@ -1,8 +1,8 @@
 import { MESSAGE_ATTACHMENTS_MAX, newAgentId, newItemId } from '@modelboard/shared';
 import type { MessageAttachment, Timestamp } from '@modelboard/shared';
 import { afterEach, expect, it, vi } from 'vitest';
-import { GatewayError } from '../ports/errors.ts';
 import type { AgentGateway } from '../ports/agentGateway.ts';
+import { GatewayError } from '../ports/errors.ts';
 import type { KeyedStorage } from '../ports/keyedStorage.ts';
 import { AgentsStore, type StoredMessage } from './agentsStore.svelte.ts';
 
@@ -131,4 +131,28 @@ it('clears a failed load once the chat loads', async () => {
   expect(store.errors.get(agentId)).toMatch(/Couldn't load the chat/);
   await store.ensureEntries(agentId);
   expect(store.errors.has(agentId)).toBe(false);
+});
+
+it('sends a message again after a reload when it failed for a passing reason', async () => {
+  const storage = {
+    drafts: memory<string>(),
+    draftAttachments: memory<readonly MessageAttachment[]>(),
+    outbox: memory<StoredMessage>(),
+    seen: memory<Timestamp>(),
+  };
+  const sendMessage = vi
+    .fn<AgentGateway['sendMessage']>()
+    .mockRejectedValueOnce(new GatewayError('offline', true))
+    .mockResolvedValue(undefined);
+  const gateway = { sendMessage } as unknown as AgentGateway;
+  new AgentsStore(gateway, storage).send(newAgentId(), 'first');
+  await vi.waitFor(() => {
+    expect(storage.outbox.loadAll()[0]?.[1].failed).toBe(true);
+  });
+
+  new AgentsStore(gateway, storage).retryUnsent(() => true);
+
+  await vi.waitFor(() => {
+    expect(storage.outbox.loadAll()).toEqual([]);
+  });
 });
