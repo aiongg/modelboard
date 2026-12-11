@@ -229,10 +229,6 @@
     font-size: var(--text-md);
   }
 
-  .preview .content {
-    font-size: var(--text-sm);
-  }
-
   .placeholder {
     display: grid;
     place-items: center;

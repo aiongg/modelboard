@@ -22,7 +22,9 @@ export type RuntimeOutput =
   /** Live partial text of an entry that is still streaming. */
   | { type: 'delta'; entryId: EntryId; kind: 'text' | 'thinking'; text: string }
   /** The turn ended; its usage is this turn's share only. */
-  | { type: 'turn_end'; entry: TurnResultContent };
+  | { type: 'turn_end'; entry: TurnResultContent }
+  /** A background task (subagent, shell command, monitor) started or ended. */
+  | { type: 'task'; taskId: string; running: boolean };
 
 export interface PermissionAsk {
   toolName: string;

@@ -208,7 +208,7 @@
   @media (pointer: coarse) {
     .field {
       /* 16px and up keeps iOS from zooming into the field. */
-      font-size: 1rem;
+      font-size: var(--text-md);
     }
   }
 </style>

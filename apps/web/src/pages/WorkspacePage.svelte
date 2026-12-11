@@ -1,6 +1,9 @@
 <script lang="ts">
+  import Trash from '@lucide/svelte/icons/trash-2';
+  import X from '@lucide/svelte/icons/x';
   import type {
     AgentId,
+    BoardItem,
     ItemId,
     ItemKind,
     Point,
@@ -19,11 +22,12 @@
   import BoardWindow from '../components/organisms/BoardWindow.svelte';
   import ToolRail from '../components/organisms/ToolRail.svelte';
   import BoardLayout from '../components/templates/BoardLayout.svelte';
-  import type { WindowControls } from '../components/types.ts';
+  import type { WindowControls, WindowRemoval } from '../components/types.ts';
+  import { isBusy } from '../lib/core/agentStatus.ts';
   import { hasCommandModifier, isEditableTarget } from '../lib/actions/keyboard.ts';
   import { MAX_ZOOM, MIN_ZOOM, screenToWorld, type Viewport } from '../lib/core/viewport.ts';
   import { centredRect } from '../lib/core/windowGeometry.ts';
-  import { agentPath } from '../lib/routing/routes.ts';
+  import { routePath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
     getBoardStores,
@@ -35,14 +39,15 @@
   } from '../lib/state/context.ts';
   import { agentChatActions, agentChatData } from './agentChat.ts';
   import { boardItemActions } from './boardActions.ts';
+  import { itemPath, routedItem, type ItemRoute } from './itemRoutes.ts';
 
   interface Props {
     workspaceId: WorkspaceId;
-    /** Deep link to an agent on a large screen: pan to its window and raise it. */
-    focusAgentId: AgentId | null;
+    /** Deep link to an item on a large screen: pan to its window and raise it. */
+    focusRoute: ItemRoute | null;
   }
 
-  let { workspaceId, focusAgentId }: Props = $props();
+  let { workspaceId, focusRoute }: Props = $props();
 
   const boards = getBoardStores();
   const agents = getAgentsStore();
@@ -59,6 +64,9 @@
   /** The window last clicked or focused; a press on empty board clears it. */
   let activeId = $state<ItemId | null>(null);
 
+  /** Small screens: the window selected to move, resize or close it. */
+  let selectedId = $state<ItemId | null>(null);
+
   /** The note whose text should take focus when it mounts. */
   let autoFocusId = $state<ItemId | null>(null);
 
@@ -73,28 +81,23 @@
   const agentItem = (agentId: AgentId) =>
     [...board.items.values()].find((i) => i.kind === 'agent' && i.data.agentId === agentId);
 
-  function focusItemWindow(itemId: ItemId): boolean {
-    if (!itemActions.focusItem(itemId)) return false;
-    activeId = itemId;
+  function focusWindow(item: BoardItem | undefined): boolean {
+    if (!item || !itemActions.focusItem(item.id)) return false;
+    activeId = item.id;
     return true;
-  }
-
-  function focusAgentWindow(agentId: AgentId): boolean {
-    const item = agentItem(agentId);
-    return item ? focusItemWindow(item.id) : false;
   }
 
   let focusedLink: string | null = null;
   $effect(() => {
-    if (!focusAgentId) {
+    if (!focusRoute) {
       focusedLink = null;
       return;
     }
-    const link = `${workspaceId}/${focusAgentId}`;
+    const route = focusRoute;
+    const link = routePath(route);
     if (focusedLink === link || !board.board || camera.size.width === 0) return;
-    const id = focusAgentId;
     untrack(() => {
-      if (focusAgentWindow(id)) focusedLink = link;
+      if (focusWindow(routedItem(board.items, route))) focusedLink = link;
     });
   });
 
@@ -103,13 +106,14 @@
       return layout.compact;
     },
     agentChat: (id) => agentChatData(agents, settings, board, id, workspaceId),
-    agentActions: (id) => agentChatActions(agents, id, focusItemWindow),
-    onOpenAgent: (id) => {
-      router.navigate(agentPath(workspaceId, id));
-    },
+    agentActions: (id) =>
+      agentChatActions(agents, id, (itemId) => {
+        focusWindow(board.items.get(itemId));
+      }),
+    onOpenItem: openItem,
     sourceAgentTitle: (id) => (agentItem(id) ? (agents.get(id)?.title ?? null) : null),
     onFocusAgent: (id) => {
-      focusAgentWindow(id);
+      focusWindow(agentItem(id));
     },
     get autoFocusId() {
       return autoFocusId;
@@ -125,9 +129,34 @@
     },
   };
 
+  function removal(item: BoardItem): WindowRemoval {
+    const run = () => {
+      board.deleteItem(item.id);
+    };
+    if (item.kind === 'note') {
+      const warning = item.data.text === '' ? null : 'Delete this note?';
+      return { label: 'Delete note', icon: Trash, warning, confirmLabel: 'Delete', run };
+    }
+    const busy = isBusy(itemContext.agentChat(item.data.agentId).agent.status);
+    const warning = busy ? 'This agent is still working. Closing stops it.' : null;
+    return { label: 'Close agent window', icon: X, warning, confirmLabel: 'Stop and close', run };
+  }
+
+  function openItem(id: ItemId) {
+    const item = board.items.get(id);
+    if (!item) return;
+    router.navigate(itemPath(workspaceId, item));
+    // Mount inside this input event, so an editor that takes focus opens the mobile keyboard.
+    flushSync();
+  }
+
   function createNote() {
     const id = board.createNote(camera.worldCentre);
     if (!id) return;
+    if (layout.compact) {
+      openItem(id);
+      return;
+    }
     autoFocusId = id;
     // Mount and focus inside this input event, or mobile browsers won't open the keyboard.
     flushSync();
@@ -177,6 +206,9 @@
       onEmptyPress={() => {
         activeId = null;
       }}
+      onEmptyTap={() => {
+        selectedId = null;
+      }}
       onDoubleClick={(point: Point) => {
         createAgent(screenToWorld(camera.viewport, point));
       }}
@@ -190,6 +222,15 @@
           zoom={camera.zoom}
           label={item.kind === 'agent' ? 'Agent window' : 'Note'}
           active={item.id === activeId}
+          touch={layout.compact}
+          selected={item.id === selectedId}
+          removal={removal(item)}
+          onSelect={() => {
+            selectedId = item.id;
+          }}
+          onDeselect={() => {
+            selectedId = null;
+          }}
           onRect={(rect: Rect) => {
             board.setRect(item.id, rect);
           }}

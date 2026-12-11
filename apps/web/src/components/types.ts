@@ -60,6 +60,16 @@ export interface ChatView {
   readonly snippet: string | null;
 }
 
+/** The close button of a window selected on a small screen. */
+export interface WindowRemoval {
+  readonly label: string;
+  readonly icon: IconComponent;
+  /** What would be lost, asked before removing; null removes at once. */
+  readonly warning: string | null;
+  readonly confirmLabel: string;
+  readonly run: () => void;
+}
+
 /** What a board window hands to its content. */
 export interface WindowControls {
   /** Attach to the title bar or grip: dragging it moves the window. */
@@ -68,7 +78,7 @@ export interface WindowControls {
   readonly nudge: (cellsX: number, cellsY: number) => void;
   /** True while the window is being moved. */
   readonly dragging: boolean;
-  /** The window last clicked or focused; its scrollable content takes the wheel. */
+  /** The window last clicked or focused (a press on empty board clears it). */
   readonly active: boolean;
 }
 

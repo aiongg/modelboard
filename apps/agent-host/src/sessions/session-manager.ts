@@ -94,6 +94,8 @@ class AgentState {
   titling = false;
   restartAfterTurn = false;
   idleTimer: NodeJS.Timeout | null = null;
+  /** Background tasks the live session reports running; they die with the session. */
+  tasks = new Set<string>();
 }
 
 const toError = (err: unknown): Error => (err instanceof Error ? err : new Error(String(err)));
@@ -489,12 +491,21 @@ export class SessionManager {
             this.#finish(state, { error: null, result: output.entry });
           });
         return;
+      case 'task':
+        if (state.live?.marker !== marker) return;
+        if (output.running) {
+          state.tasks.add(output.taskId);
+        } else if (state.tasks.delete(output.taskId) && state.tasks.size === 0) {
+          if (state.phase === 'idle') this.#armIdle(agentId, state);
+        }
+        return;
     }
   }
 
   #onEnd(agentId: AgentId, state: AgentState, marker: SessionMarker, error: Error | null): void {
     if (state.live?.marker === marker) {
       state.live = null;
+      state.tasks.clear();
       this.#clearIdle(state);
     }
     if (error) this.#d.logger.warn({ err: error, agentId }, 'session ended');
@@ -532,6 +543,7 @@ export class SessionManager {
     const live = state.live;
     if (!live) return;
     state.live = null;
+    state.tasks.clear();
     live.session.close();
   }
 
@@ -540,7 +552,8 @@ export class SessionManager {
     if (!state.live) return;
     state.idleTimer = setTimeout(() => {
       state.idleTimer = null;
-      if (state.phase !== 'idle') return;
+      // Closing the session would kill its background tasks; the last task's end re-arms this.
+      if (state.phase !== 'idle' || state.tasks.size > 0) return;
       this.#d.logger.debug({ agentId }, 'closing idle session');
       this.#closeLive(state);
     }, this.#d.idleTimeoutMs);

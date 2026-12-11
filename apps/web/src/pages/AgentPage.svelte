@@ -3,17 +3,16 @@
   import type { AgentId, ItemId, WorkspaceId } from '@modelboard/shared';
   import IconButton from '../components/atoms/IconButton.svelte';
   import AgentChat from '../components/organisms/AgentChat.svelte';
-  import AgentFullscreen from '../components/templates/AgentFullscreen.svelte';
+  import ItemFullscreen from '../components/templates/ItemFullscreen.svelte';
   import { workspacePath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
     getBoardStores,
     getRouter,
     getSettingsStore,
-    getViewportStore,
   } from '../lib/state/context.ts';
   import { agentChatActions, agentChatData } from './agentChat.ts';
-  import { boardItemActions } from './boardActions.ts';
+  import { backToBoard, itemPath } from './itemRoutes.ts';
 
   interface Props {
     workspaceId: WorkspaceId;
@@ -26,24 +25,19 @@
   const settings = getSettingsStore();
   const boards = getBoardStores();
   const router = getRouter();
-  const camera = getViewportStore();
 
   const board = $derived(boards.get(workspaceId));
   const chat = $derived(agentChatData(agents, settings, board, agentId, workspaceId));
   const actions = $derived(agentChatActions(agents, agentId, openItem));
-  const itemActions = $derived(boardItemActions(board, agents, camera));
 
-  /** Back to the board, which sits under this chat, with the item's window in view. */
+  /** An attached item opens full screen: a note's editor, or another agent's chat. */
   function openItem(itemId: ItemId) {
-    if (!board.items.has(itemId)) return;
-    back();
-    itemActions.focusItem(itemId);
+    const item = board.items.get(itemId);
+    if (item) router.navigate(itemPath(workspaceId, item));
   }
 
-  /** Back to the board: the browser's back when we came from it, so history stays tidy. */
   function back() {
-    if (router.from === workspacePath(workspaceId)) router.back();
-    else router.navigate(workspacePath(workspaceId), { replace: true });
+    backToBoard(router, workspaceId);
   }
 
   // A link to an agent this board doesn't have goes to the board.
@@ -60,10 +54,10 @@
   <title>{chat.agent.title} · Modelboard</title>
 </svelte:head>
 
-<AgentFullscreen>
+<ItemFullscreen>
   <AgentChat {chat} {actions} variant="fullscreen" compact>
     {#snippet leading()}
       <IconButton icon={ArrowLeft} label="Back to the board" size="sm" onclick={back} />
     {/snippet}
   </AgentChat>
-</AgentFullscreen>
+</ItemFullscreen>

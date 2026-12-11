@@ -9,12 +9,12 @@ import type {
 
 /** Board-wide data and actions every item view may use; supplied by the workspace page. */
 export interface BoardItemContext {
-  /** Small screens: agent windows are previews that open full screen. */
+  /** Small screens: windows are read-only previews that open full screen. */
   readonly compact: boolean;
   readonly agentChat: (id: AgentId) => AgentChatData;
   readonly agentActions: (id: AgentId) => AgentChatActions;
-  /** Opens the agent's full-screen chat (compact layout). */
-  readonly onOpenAgent: (id: AgentId) => void;
+  /** Opens the item full screen (compact layout). */
+  readonly onOpenItem: (id: ItemId) => void;
   /** The item whose text should take focus when it mounts (a fresh note). */
   readonly autoFocusId: ItemId | null;
   /** Title of the agent a note came from, or null when that agent has no window here. */
