@@ -9,6 +9,7 @@ import type { ChatActivityStore } from './chatActivityStore.svelte.ts';
 import type { DevicePrefsStore } from './devicePrefsStore.svelte.ts';
 import type { CommandsStore } from './commandsStore.svelte.ts';
 import type { GithubStore } from './githubStore.svelte.ts';
+import type { HistoryStore } from './historyStore.svelte.ts';
 import type { LayoutStore } from './layoutStore.svelte.ts';
 import type { HubLinkStore } from './hubLinkStore.svelte.ts';
 import type { MachinesStore } from './machinesStore.svelte.ts';
@@ -37,6 +38,7 @@ export const [getHubLinkStore, setHubLinkStore] = createContext<HubLinkStore>();
 export const [getDevicePrefsStore, setDevicePrefsStore] = createContext<DevicePrefsStore>();
 export const [getGithubStore, setGithubStore] = createContext<GithubStore>();
 export const [getRouter, setRouter] = createContext<Router>();
+export const [getHistoryStore, setHistoryStore] = createContext<HistoryStore>();
 export const [getUploadsStore, setUploadsStore] = createContext<UploadsStore>();
 /** Workspace files are read on demand, with no store: file windows hold what they show. */
 export const [getFileGateway, setFileGateway] = createContext<FileGateway>();

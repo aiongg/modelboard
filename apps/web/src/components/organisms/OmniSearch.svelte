@@ -1,4 +1,5 @@
 <script lang="ts">
+  import HistoryIcon from '@lucide/svelte/icons/history';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import Bot from '@lucide/svelte/icons/bot';
   import Command from '@lucide/svelte/icons/command';
@@ -63,6 +64,7 @@
     chats: 'Chats',
     workspaces: 'Workspaces',
     files: 'Files',
+    history: 'Chat text',
   };
   const PREFIX_HINTS = Object.entries(OMNI_PREFIXES).map(([prefix, scope]) => ({
     prefix,
@@ -131,6 +133,8 @@
         return { icon: Command, kind: 'Action' };
       case 'newChat':
         return { icon: MessageSquarePlus, kind: 'New chat' };
+      case 'history':
+        return { icon: HistoryIcon, kind: 'History' };
       case 'window':
         switch (target.itemKind) {
           case 'agent':
@@ -215,6 +219,9 @@
             <span class="text">
               <span class="title">
                 {#if candidate.target.kind === 'newChat'}<span class="lead">New chat:</span>{/if}
+                {#if candidate.target.kind === 'history'}<span class="lead">
+                    Search chat text for
+                  </span>{/if}
                 {#each highlightRuns(candidate.title, result.titleHits) as run, runIndex (runIndex)}
                   {#if run.hit}<mark>{run.text}</mark>{:else}{run.text}{/if}
                 {/each}
