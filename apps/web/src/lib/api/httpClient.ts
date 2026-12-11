@@ -36,12 +36,16 @@ export interface HttpClientOptions {
   readonly baseUrl?: string;
   readonly timeoutMs?: number;
   readonly fetch?: typeof fetch;
+  /** Called on every 401, so the app can return to the login page. */
+  readonly onUnauthorized?: () => void;
 }
 
 export interface HttpClient {
   get<T>(path: string, schema: z.ZodType<T>): Promise<T>;
   post<T>(path: string, body: unknown, schema: z.ZodType<T>): Promise<T>;
   patch<T>(path: string, body: unknown, schema: z.ZodType<T>): Promise<T>;
+  /** POST for endpoints that answer with no body (204). */
+  postEmpty(path: string, body?: unknown): Promise<void>;
   delete(path: string): Promise<void>;
 }
 
@@ -55,10 +59,9 @@ export const createHttpClient = (options: HttpClientOptions = {}): HttpClient =>
   async function send(method: string, path: string, body?: unknown): Promise<Response> {
     const headers: Record<string, string> = { Accept: 'application/json' };
     const init: RequestInit = { method, headers, signal: AbortSignal.timeout(timeoutMs) };
-    if (body !== undefined) {
-      headers['Content-Type'] = 'application/json';
-      init.body = JSON.stringify(body);
-    }
+    // The api refuses writes without a JSON content type (CSRF guard), even bodyless ones.
+    if (method !== 'GET') headers['Content-Type'] = 'application/json';
+    if (body !== undefined) init.body = JSON.stringify(body);
 
     let response: Response;
     try {
@@ -75,6 +78,7 @@ export const createHttpClient = (options: HttpClientOptions = {}): HttpClient =>
     }
 
     if (!response.ok) {
+      if (response.status === 401) options.onUnauthorized?.();
       const parsed = ApiErrorBody.safeParse(await readJson(response));
       const message = parsed.success
         ? parsed.data.error.message
@@ -108,6 +112,9 @@ export const createHttpClient = (options: HttpClientOptions = {}): HttpClient =>
     get: (path, schema) => sendAndParse('GET', path, undefined, schema),
     post: (path, body, schema) => sendAndParse('POST', path, body, schema),
     patch: (path, body, schema) => sendAndParse('PATCH', path, body, schema),
+    postEmpty: async (path, body) => {
+      await send('POST', path, body);
+    },
     delete: async (path) => {
       await send('DELETE', path);
     },

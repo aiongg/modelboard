@@ -1,20 +1,20 @@
 import {
-  NOTE_DEFAULTS,
-  newBoardId,
-  newNoteId,
+  ITEM_KIND_SPECS,
+  NOTE_DEFAULT_DATA,
+  newItemId,
+  newWorkspaceId,
   type Board,
-  type Note,
-  type NoteId,
+  type ItemId,
   type Point,
 } from '@modelboard/shared';
 import { SvelteMap } from 'svelte/reactivity';
 import { nowTimestamp } from '../core/clock.ts';
+import type { Note } from '../core/note.ts';
 import { findFreeSpot } from '../core/placement.ts';
 import type { BoardGateway } from '../ports/boardGateway.ts';
 import { errorMessage } from '../ports/errors.ts';
 import { TEXT_DEBOUNCE_MS, type SaveQueue, type SyncStatus } from '../sync/saveQueue.ts';
 
-export const DEFAULT_BOARD_NAME = 'Untitled board';
 /** Offset between notes created at the same spot, in world units. */
 const STACK_OFFSET = 24;
 
@@ -30,7 +30,7 @@ export type LoadState =
  */
 export class BoardStore {
   board = $state<Board | null>(null);
-  readonly notes = new SvelteMap<NoteId, Note>();
+  readonly notes = new SvelteMap<ItemId, Note>();
   loadState = $state<LoadState>({ kind: 'loading' });
   syncStatus = $state<SyncStatus>({ state: 'idle', pending: 0, lastError: null });
 
@@ -46,15 +46,18 @@ export class BoardStore {
     });
   }
 
-  /** Opens the oldest board, creating one on first use. */
+  /** Opens the most recently opened workspace's board, or a workspace for the home folder. */
   async load(): Promise<void> {
     this.loadState = { kind: 'loading' };
     try {
-      const boards = await this.#gateway.listBoards();
-      const board =
-        boards[0] ??
-        (await this.#gateway.createBoard({ id: newBoardId(), name: DEFAULT_BOARD_NAME }));
-      const snapshot = await this.#gateway.getSnapshot(board.id);
+      const workspaces = await this.#gateway.listWorkspaces();
+      const workspace =
+        workspaces[0] ??
+        (await this.#gateway.openWorkspace({
+          id: newWorkspaceId(),
+          path: (await this.#gateway.getMeta()).homeDir,
+        }));
+      const snapshot = await this.#gateway.getSnapshot(workspace.id);
       this.notes.clear();
       for (const note of snapshot.notes) this.notes.set(note.id, note);
       this.board = snapshot.board;
@@ -65,10 +68,11 @@ export class BoardStore {
   }
 
   /** Creates a default note centred on `centre` (world coordinates) and returns its id. */
-  createNote(centre: Point): NoteId | null {
+  createNote(centre: Point): ItemId | null {
     const board = this.board;
     if (!board) return null;
-    const { width, height, color, text } = NOTE_DEFAULTS;
+    const { width, height } = ITEM_KIND_SPECS.note.defaultSize;
+    const { color, text } = NOTE_DEFAULT_DATA;
     const position = findFreeSpot(
       { x: Math.round(centre.x - width / 2), y: Math.round(centre.y - height / 2) },
       this.notes.values(),
@@ -76,7 +80,7 @@ export class BoardStore {
     );
     const now = nowTimestamp();
     const note: Note = {
-      id: newNoteId(),
+      id: newItemId(),
       boardId: board.id,
       ...position,
       width,
@@ -97,18 +101,18 @@ export class BoardStore {
   }
 
   /** Moves a note locally while it is dragged; `commitMove` saves the final position. */
-  moveNote(id: NoteId, position: Point): void {
+  moveNote(id: ItemId, position: Point): void {
     this.#patchLocal(id, { x: position.x, y: position.y });
   }
 
-  commitMove(id: NoteId): void {
+  commitMove(id: ItemId): void {
     const note = this.notes.get(id);
     if (!note) return;
     this.#queue.enqueue({ kind: 'updateNote', noteId: id, patch: { x: note.x, y: note.y } });
   }
 
   /** Text is saved after a short pause in typing, or at once by `commitText`. */
-  editNoteText(id: NoteId, text: string): void {
+  editNoteText(id: ItemId, text: string): void {
     if (!this.#patchLocal(id, { text })) return;
     this.#queue.enqueue(
       { kind: 'updateNote', noteId: id, patch: { text } },
@@ -116,11 +120,11 @@ export class BoardStore {
     );
   }
 
-  commitText(id: NoteId): void {
+  commitText(id: ItemId): void {
     this.#queue.flush(id);
   }
 
-  deleteNote(id: NoteId): void {
+  deleteNote(id: ItemId): void {
     if (!this.notes.delete(id)) return;
     this.#queue.enqueue({ kind: 'deleteNote', noteId: id });
   }
@@ -134,7 +138,7 @@ export class BoardStore {
     this.#unsubscribe();
   }
 
-  #patchLocal(id: NoteId, fields: Partial<Pick<Note, 'x' | 'y' | 'text'>>): boolean {
+  #patchLocal(id: ItemId, fields: Partial<Pick<Note, 'x' | 'y' | 'text'>>): boolean {
     const note = this.notes.get(id);
     if (!note) return false;
     this.notes.set(id, { ...note, ...fields, updatedAt: nowTimestamp() });

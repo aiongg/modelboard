@@ -1,7 +1,8 @@
 <script lang="ts">
   import GripHorizontal from '@lucide/svelte/icons/grip-horizontal';
   import Trash from '@lucide/svelte/icons/trash-2';
-  import { NOTE_TEXT_MAX, type Note, type Point } from '@modelboard/shared';
+  import { NOTE_TEXT_MAX, type Point } from '@modelboard/shared';
+  import type { Note } from '../../lib/core/note.ts';
   import { focusOnMount } from '../../lib/actions/focus.ts';
   import { noteDrag } from '../../lib/actions/noteDrag.ts';
   import Icon from '../atoms/Icon.svelte';

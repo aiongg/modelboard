@@ -1,4 +1,5 @@
-import type { BoardId, CreateNoteInput, NoteId, UpdateNotePatch } from '@modelboard/shared';
+import type { BoardId, ItemId } from '@modelboard/shared';
+import type { CreateNoteInput, UpdateNotePatch } from '../core/note.ts';
 import type { BoardGateway } from '../ports/boardGateway.ts';
 import { errorMessage, isRetryable } from '../ports/errors.ts';
 
@@ -9,12 +10,12 @@ import { errorMessage, isRetryable } from '../ports/errors.ts';
 export type SaveOp =
   | {
       readonly kind: 'createNote';
-      readonly noteId: NoteId;
+      readonly noteId: ItemId;
       readonly boardId: BoardId;
       readonly input: CreateNoteInput;
     }
-  | { readonly kind: 'updateNote'; readonly noteId: NoteId; readonly patch: UpdateNotePatch }
-  | { readonly kind: 'deleteNote'; readonly noteId: NoteId };
+  | { readonly kind: 'updateNote'; readonly noteId: ItemId; readonly patch: UpdateNotePatch }
+  | { readonly kind: 'deleteNote'; readonly noteId: ItemId };
 
 export type SyncState = 'idle' | 'saving' | 'retrying' | 'error';
 
@@ -136,7 +137,7 @@ export class SaveQueue {
   }
 
   /** Sends debounced ops for `noteId` now (on blur or drag end). */
-  flush(noteId: NoteId): void {
+  flush(noteId: ItemId): void {
     const key = `note:${noteId}`;
     const lane = this.#lanes.get(key);
     if (lane?.waiting !== 'debounce') return;

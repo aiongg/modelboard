@@ -1,25 +1,29 @@
 import type {
   Board,
   BoardId,
-  BoardSnapshotResponse,
-  CreateBoardInput,
-  CreateNoteInput,
-  Note,
-  NoteId,
-  UpdateNotePatch,
+  CreateWorkspaceInput,
+  ItemId,
+  MetaResponse,
+  Workspace,
+  WorkspaceId,
 } from '@modelboard/shared';
+import type { CreateNoteInput, Note, UpdateNotePatch } from '../core/note.ts';
 
-export type BoardSnapshot = BoardSnapshotResponse;
+export interface BoardSnapshot {
+  readonly board: Board;
+  readonly notes: Note[];
+}
 
 /**
  * Everything the app needs from the backend. Every call may take hundreds of milliseconds and
  * may fail; implementations reject with a `GatewayError` so callers can tell whether to retry.
  */
 export interface BoardGateway {
-  listBoards(): Promise<Board[]>;
-  createBoard(input: CreateBoardInput): Promise<Board>;
-  getSnapshot(boardId: BoardId): Promise<BoardSnapshot>;
+  getMeta(): Promise<MetaResponse>;
+  listWorkspaces(): Promise<Workspace[]>;
+  openWorkspace(input: CreateWorkspaceInput): Promise<Workspace>;
+  getSnapshot(workspaceId: WorkspaceId): Promise<BoardSnapshot>;
   createNote(boardId: BoardId, input: CreateNoteInput): Promise<Note>;
-  updateNote(noteId: NoteId, patch: UpdateNotePatch): Promise<Note>;
-  deleteNote(noteId: NoteId): Promise<void>;
+  updateNote(noteId: ItemId, patch: UpdateNotePatch): Promise<Note>;
+  deleteNote(noteId: ItemId): Promise<void>;
 }

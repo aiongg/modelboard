@@ -1,4 +1,5 @@
-import type { BoardId, Note, NoteId } from '@modelboard/shared';
+import type { BoardId, ItemId } from '@modelboard/shared';
+import type { Note } from '../core/note.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BoardGateway } from '../ports/boardGateway.ts';
 import { GatewayError } from '../ports/errors.ts';
@@ -27,8 +28,9 @@ const fakeGateway = () => {
     });
   const note = {} as Note;
   const gateway: BoardGateway = {
-    listBoards: () => Promise.resolve([]),
-    createBoard: () => Promise.reject(new Error('unused')),
+    getMeta: () => Promise.reject(new Error('unused')),
+    listWorkspaces: () => Promise.resolve([]),
+    openWorkspace: () => Promise.reject(new Error('unused')),
     getSnapshot: () => Promise.reject(new Error('unused')),
     createNote: (...args) => record('createNote', args, note),
     updateNote: (...args) => record('updateNote', args, note),
@@ -38,7 +40,7 @@ const fakeGateway = () => {
 };
 
 const boardId = crypto.randomUUID() as BoardId;
-const noteId = crypto.randomUUID() as NoteId;
+const noteId = crypto.randomUUID() as ItemId;
 const settle = () => vi.advanceTimersByTimeAsync(0);
 
 describe('SaveQueue', () => {
@@ -103,14 +105,14 @@ describe('SaveQueue', () => {
   it('drops a never-sent note entirely when it is deleted', async () => {
     const { gateway, calls } = fakeGateway();
     const queue = new SaveQueue({ gateway });
-    const other = crypto.randomUUID() as NoteId;
+    const other = crypto.randomUUID() as ItemId;
 
     queue.enqueue({ kind: 'updateNote', noteId: other, patch: { text: 'x' } }, { debounceMs: 400 });
     queue.enqueue({ kind: 'deleteNote', noteId: other });
     await settle();
     expect(calls.map((c) => c.method)).toEqual(['deleteNote']);
 
-    const fresh = crypto.randomUUID() as NoteId;
+    const fresh = crypto.randomUUID() as ItemId;
     queue.enqueue(
       { kind: 'createNote', noteId: fresh, boardId, input: { id: fresh, x: 0, y: 0 } },
       { debounceMs: 400 },

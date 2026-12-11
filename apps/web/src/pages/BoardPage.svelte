@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { NoteId, Point, Size } from '@modelboard/shared';
+  import type { ItemId, Point, Size } from '@modelboard/shared';
   import { flushSync } from 'svelte';
   import Button from '../components/atoms/Button.svelte';
   import Panel from '../components/atoms/Panel.svelte';
@@ -18,7 +18,7 @@
   const camera = getViewportStore();
 
   /** The note whose text should take focus when it mounts. */
-  let focusNoteId = $state<NoteId | null>(null);
+  let focusItemId = $state<ItemId | null>(null);
 
   $effect(() => {
     if (board.board) camera.showBoard(board.board.id);
@@ -27,10 +27,10 @@
   function createNote() {
     const id = board.createNote(camera.worldCentre);
     if (!id) return;
-    focusNoteId = id;
+    focusItemId = id;
     // Mount and focus inside this input event, or mobile browsers won't open the keyboard.
     flushSync();
-    focusNoteId = null;
+    focusItemId = null;
   }
 
   const toolActions: Record<BoardToolId, () => void> = { note: createNote };
@@ -71,7 +71,7 @@
         <StickyNote
           {note}
           zoom={camera.zoom}
-          autoFocus={note.id === focusNoteId}
+          autoFocus={note.id === focusItemId}
           onMove={(position: Point) => {
             board.moveNote(note.id, position);
           }}
