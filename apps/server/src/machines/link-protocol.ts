@@ -11,6 +11,15 @@ export const LINK_PATH = '/api/link';
 /** Each side's release id, sent with the WebSocket handshake in both directions. */
 export const RELEASE_HEADER = 'x-modelboard-release';
 
+/** Carries a pairing code where a code, not a credential, opens a route (the source archive). */
+export const PAIRING_CODE_HEADER = 'x-modelboard-pairing-code';
+
+/** A release id as it may appear in a file name or on a command line. */
+export const RELEASE_ID = /^[0-9A-Za-z][0-9A-Za-z._-]{0,99}$/;
+
+export const readBearer = (header: string | undefined): string | null =>
+  /^Bearer\s+(\S+)\s*$/i.exec(header ?? '')?.[1] ?? null;
+
 /** WebSocket close codes the two sides use to tell each other why a link ends. */
 export const LinkClose = {
   /** The machine was disconnected from the hub by its owner: the hub forgets it. */

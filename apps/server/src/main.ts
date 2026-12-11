@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import {
   ClaudeAccountDirectory,
   CachedGithub,
@@ -25,7 +26,8 @@ import { HubLink, LinkedRequests } from './machines/hub-link.ts';
 import { MachineLinks } from './machines/machine-links.ts';
 import { PairingCodes } from './machines/pairing-codes.ts';
 import { MachineRegistry } from './machines/registry.ts';
-import { releaseId } from './release.ts';
+import { SelfUpdater } from './machines/self-update.ts';
+import { currentRelease } from './release.ts';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -64,14 +66,23 @@ const main = async (): Promise<void> => {
     transcripts: host,
     git: new GitCli(),
   });
-  const release = releaseId();
+  const release = currentRelease();
   const linked = new LinkedRequests();
   const machines = new MachineLinks({
     registry: new MachineRegistry(config.pairedMachinesFile, logger),
-    release,
+    release: release.id,
     logger,
   });
-  const hubLink = new HubLink({ path: config.hubLinkFile, release, linked, logger });
+  const updater = new SelfUpdater({ release, logger });
+  const hubLink = new HubLink({
+    path: config.hubLinkFile,
+    release: release.id,
+    linked,
+    logger,
+    onOnline: (hubRelease) => {
+      void updater.consider(hubRelease);
+    },
+  });
   const app = createApp({
     useCases,
     hub,
@@ -85,6 +96,10 @@ const main = async (): Promise<void> => {
     },
     machines,
     pairingCodes: new PairingCodes(),
+    install: {
+      script: join(release.dir, 'scripts/install.sh'),
+      sourceArchive: release.sourceArchive,
+    },
     hubLink,
     logger,
     staticDir: config.staticDir,
@@ -95,6 +110,10 @@ const main = async (): Promise<void> => {
   });
   server.on('upgrade', machines.handleUpgrade);
   await hubLink.start(app);
+  updater.start(() => {
+    const status = hubLink.status();
+    return status.state === 'online' ? status.hubRelease : null;
+  });
 
   let shuttingDown = false;
   const shutdown = (signal: string): void => {
@@ -107,6 +126,7 @@ const main = async (): Promise<void> => {
     }, SHUTDOWN_TIMEOUT_MS);
     timer.unref();
     unsubscribeHost();
+    updater.close();
     hubLink.close();
     machines.close();
     server.close((err) => {
