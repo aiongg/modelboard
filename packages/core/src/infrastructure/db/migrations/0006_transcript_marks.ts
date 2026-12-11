@@ -68,5 +68,5 @@ export async function up(db: Kysely<unknown>): Promise<void> {
 }
 
 export function down(): Promise<void> {
-  return Promise.reject(new Error('0004_transcript_marks cannot be reverted: metadata moved'));
+  return Promise.reject(new Error('0006_transcript_marks cannot be reverted: metadata moved'));
 }

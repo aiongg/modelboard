@@ -32,7 +32,7 @@ const entry = async (agent: string, id: string, seq: number, kind: string, data:
     values (${id}, ${agent}, ${seq}, ${kind}, ${JSON.stringify(data)}, ${NOW})`.execute(db);
 };
 
-describe('migration 0004', () => {
+describe('migration 0006', () => {
   it('moves metadata to marks with anchors and keeps content rows', async () => {
     await runMigrations(db, '0003_window_agent_id');
     await seedAgent(A, 'sess-a');
