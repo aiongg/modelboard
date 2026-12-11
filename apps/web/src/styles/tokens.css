@@ -89,6 +89,8 @@
   /* Width of the angled cut on a tab's right edge */
   --tab-slant: 14px;
   --window-header-height: 40px;
+  /* Enlarges what board previews on small screens show, so it reads when zoomed out */
+  --board-preview-zoom: 1.4;
 
   /* Layers */
   --z-canvas: 0;

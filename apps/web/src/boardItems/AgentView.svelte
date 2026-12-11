@@ -16,7 +16,7 @@
     {controls}
     onLoad={actions.onLoad}
     onOpen={() => {
-      ctx.onOpenAgent(item.data.agentId);
+      ctx.onOpenItem(item.id);
     }}
   />
 {:else}

@@ -7,7 +7,7 @@
   import { splitNoteTitle } from '../../lib/core/noteTitle.ts';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
-  import Markdown from '../atoms/Markdown.svelte';
+  import NoteMarkdown from '../molecules/NoteMarkdown.svelte';
   import type { WindowControls } from '../types.ts';
 
   interface Props {
@@ -153,11 +153,7 @@
       onclick={onBodyClick}
       onkeydown={onBodyKeydown}
     >
-      {#if text === ''}
-        <p class="empty">Type something…</p>
-      {:else}
-        <Markdown source={parts.body} />
-      {/if}
+      <NoteMarkdown source={parts.body} empty={text === ''} />
     </div>
   {/if}
 </article>
@@ -267,121 +263,6 @@
     cursor: text;
     touch-action: pan-y;
     overscroll-behavior: contain;
-  }
-
-  /* Spacing and headings as GitHub renders Markdown. */
-  .body :global(.markdown) {
-    line-height: 1.6;
-  }
-
-  .body :global(.markdown :is(p, ul, ol, pre, blockquote, table, hr)) {
-    margin: 0 0 1em;
-  }
-
-  .body :global(.markdown :is(ul, ol) :is(ul, ol)) {
-    margin: 0.25em 0 0;
-  }
-
-  .body :global(.markdown ul) {
-    list-style-type: disc;
-  }
-
-  .body :global(.markdown ul ul) {
-    list-style-type: circle;
-  }
-
-  .body :global(.markdown :is(ul, ol)) {
-    padding-left: 2em;
-  }
-
-  .body :global(.markdown li + li) {
-    margin-top: 0.25em;
-  }
-
-  .body :global(.markdown li > p) {
-    margin: 1em 0 0.5em;
-  }
-
-  .body :global(.markdown li:has(> input[type='checkbox'])) {
-    list-style: none;
-  }
-
-  .body :global(.markdown li > input[type='checkbox']) {
-    margin: 0 0.4em 0 -1.5em;
-  }
-
-  .body :global(.markdown :is(h1, h2, h3, h4, h5, h6)) {
-    margin: 1.5em 0 0.75em;
-    font-weight: 600;
-    line-height: 1.25;
-  }
-
-  .body :global(.markdown h1) {
-    font-size: 1.6em;
-  }
-
-  .body :global(.markdown h2) {
-    font-size: 1.35em;
-  }
-
-  .body :global(.markdown :is(h1, h2)) {
-    padding-bottom: 0.3em;
-    border-bottom: 1px solid var(--note-grip-hover);
-  }
-
-  .body :global(.markdown h3) {
-    font-size: 1.15em;
-  }
-
-  .body :global(.markdown :is(h4, h5, h6)) {
-    font-size: 1em;
-  }
-
-  .body :global(.markdown > :first-child) {
-    margin-top: 0;
-  }
-
-  .body :global(.markdown > :last-child) {
-    margin-bottom: 0;
-  }
-
-  .body :global(.markdown a) {
-    color: var(--color-accent);
-  }
-
-  .body :global(.markdown code),
-  .body :global(.markdown pre) {
-    background: var(--note-grip);
-  }
-
-  .body :global(.markdown pre) {
-    padding: var(--space-3) var(--space-4);
-    border: 0;
-  }
-
-  .body :global(.markdown pre code) {
-    background: none;
-  }
-
-  .body :global(.markdown blockquote) {
-    padding-left: 1em;
-    border-left: 0.25em solid var(--note-grip-hover);
-    color: inherit;
-    opacity: 0.75;
-  }
-
-  .body :global(.markdown :is(th, td)) {
-    padding: 6px 13px;
-    border-color: var(--note-grip-hover);
-  }
-
-  .body :global(.markdown hr) {
-    border-top: 2px solid var(--note-grip-hover);
-  }
-
-  .empty {
-    margin: 0;
-    opacity: 0.4;
   }
 
   .source {

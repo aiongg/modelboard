@@ -3,19 +3,21 @@
   import { fitVisualViewport } from '../../lib/actions/visualViewport.ts';
 
   interface Props {
-    /** The chat, header and composer included; it fills the visible screen. */
+    /** The item, header included; it fills the visible screen. */
     children: Snippet;
+    /** Replaces the surface colour, safe areas included. */
+    background?: string | undefined;
   }
 
-  let { children }: Props = $props();
+  let { children, background }: Props = $props();
 </script>
 
-<div class="fullscreen" {@attach fitVisualViewport}>
+<div class="fullscreen" style:background {@attach fitVisualViewport}>
   {@render children()}
 </div>
 
 <style>
-  /* Covers the board; follows the visual viewport so the composer stays above the keyboard. */
+  /* Covers the board; follows the visual viewport so the bottom edge stays above the keyboard. */
   .fullscreen {
     --keyboard-safe-bottom: var(--safe-bottom);
     position: fixed;
