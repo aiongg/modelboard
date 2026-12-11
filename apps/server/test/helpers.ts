@@ -8,6 +8,7 @@ import type { Repositories } from '@modelboard/core';
 import {
   CommandChatSearch,
   NO_GITHUB,
+  NO_QUOTA,
   NO_TRANSCRIPTS,
   NO_GIT,
   createDatabase,
@@ -31,7 +32,7 @@ import type { AgentHostClient } from '../src/agent-host/client.ts';
 import { UnavailableAgentHostClient } from '../src/agent-host/unavailable-client.ts';
 import { createApp } from '../src/http/app.ts';
 import type { InstallFiles } from '../src/http/pairing.ts';
-import { ChatActivityFeed } from '../src/http/chat-activity-feed.ts';
+import { ChatActivityFeed, loadChatActivitySnapshot } from '../src/http/chat-activity-feed.ts';
 import { RealtimeHub } from '../src/http/realtime-hub.ts';
 
 const repoRoot = resolve(import.meta.dirname, '../../..');
@@ -81,6 +82,7 @@ export const buildTestApp = async (
     fs,
     accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve(home) },
     chatSearch: new CommandChatSearch(chatSearchCmd),
+    quota: NO_QUOTA,
     textSearch: new RipgrepTextSearch(),
     github: NO_GITHUB,
     transcripts: NO_TRANSCRIPTS,
@@ -102,7 +104,7 @@ export const buildTestApp = async (
   const app = createApp({
     useCases,
     hub,
-    chatActivity: new ChatActivityFeed(hub, useCases.agents.listChatActivity, logger, 10),
+    chatActivity: new ChatActivityFeed(hub, loadChatActivitySnapshot(useCases), logger, 10),
     host,
     meta: { homeDir: fs.homeDir, version: 'test' },
     auth: {

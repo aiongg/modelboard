@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import {
   ClaudeAccountDirectory,
+  ClaudeQuotaFiles,
   CachedGithub,
   CommandChatSearch,
   GhCliGithub,
@@ -19,7 +20,7 @@ import { AuthFile } from './auth/auth-file.ts';
 import { UnixSocketAgentHostClient } from './agent-host/unix-socket-client.ts';
 import { loadConfig } from './config.ts';
 import { createApp } from './http/app.ts';
-import { ChatActivityFeed } from './http/chat-activity-feed.ts';
+import { ChatActivityFeed, loadChatActivitySnapshot } from './http/chat-activity-feed.ts';
 import { RealtimeHub } from './http/realtime-hub.ts';
 import { createLogger } from './logger.ts';
 import { HubLink, LinkedRequests } from './machines/hub-link.ts';
@@ -61,6 +62,7 @@ const main = async (): Promise<void> => {
     fs,
     accounts: new ClaudeAccountDirectory(config.claudeAccountCmd),
     chatSearch: new CommandChatSearch(config.chatSearchCmd),
+    quota: new ClaudeQuotaFiles(config.quotaDir, { refreshCommand: config.quotaRefreshCmd }),
     textSearch: new RipgrepTextSearch(config.rgBin),
     github: new CachedGithub(new GhCliGithub(config.ghBin)),
     transcripts: host,
@@ -86,7 +88,7 @@ const main = async (): Promise<void> => {
   const app = createApp({
     useCases,
     hub,
-    chatActivity: new ChatActivityFeed(hub, useCases.agents.listChatActivity, logger),
+    chatActivity: new ChatActivityFeed(hub, loadChatActivitySnapshot(useCases), logger),
     host,
     meta: { homeDir: fs.homeDir, version: packageJson.version },
     auth: {

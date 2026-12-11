@@ -16,6 +16,9 @@ export const dispatchWorkspaceEvent = (
     case 'board.item_deleted':
       board.applyRemoteDelete(event.itemId);
       return;
+    case 'workspace.upserted':
+      // Tabs come from the chat-activity feed, which hears of every workspace.
+      return;
     case 'agent.upserted':
       agents.upsert(event.agent);
       return;

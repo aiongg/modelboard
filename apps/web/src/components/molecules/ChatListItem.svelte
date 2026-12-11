@@ -21,6 +21,8 @@
     workspace?: string | undefined;
     /** Name the activity next to its icon. */
     showStatus?: boolean;
+    /** Finger-sized two-line row: the title and time, then the activity and workspace. */
+    large?: boolean;
     onSelect: () => void;
   }
 
@@ -34,24 +36,40 @@
     closed,
     workspace,
     showStatus = false,
+    large = false,
     onSelect,
   }: Props = $props();
 
   const meta = $derived(
-    [workspace, closed ? 'Closed' : undefined, elapsed].filter((s) => s !== undefined).join(' · '),
+    [workspace, closed ? 'Closed' : undefined, large ? undefined : elapsed]
+      .filter((s) => s !== undefined && s !== '')
+      .join(' · '),
   );
 </script>
 
-<button type="button" class="row" class:closed onclick={onSelect}>
-  <span class="icon"><Icon icon={closed ? MessageSquareDashed : MessageSquare} size={16} /></span>
+<button type="button" class="row" class:closed class:large onclick={onSelect}>
+  {#if !large}
+    <span class="icon"><Icon icon={closed ? MessageSquareDashed : MessageSquare} size={16} /></span>
+  {/if}
   <span class="text">
     <span class="head">
       <span class="title">{title}</span>
-      {#if activity !== 'idle'}
+      {#if large}
+        <span class="elapsed">{elapsed}</span>
+      {:else if activity !== 'idle'}
         <AgentStatusBadge {activity} {status} {turnStartedAt} showLabel={showStatus} />
       {/if}
     </span>
-    <span class="meta">{meta}</span>
+    {#if large}
+      <span class="sub">
+        {#if activity !== 'idle'}
+          <AgentStatusBadge {activity} {status} {turnStartedAt} showLabel />
+        {/if}
+        <span class="meta">{meta}</span>
+      </span>
+    {:else}
+      <span class="meta">{meta}</span>
+    {/if}
     {#if snippet}<span class="snippet">{snippet}</span>{/if}
   </span>
 </button>
@@ -73,6 +91,39 @@
 
   .row:hover {
     background: var(--color-surface-hover);
+  }
+
+  .large {
+    min-height: 64px;
+    padding: var(--space-2) var(--space-4);
+    border-radius: 0;
+  }
+
+  .large .text {
+    gap: 2px;
+  }
+
+  .large .title {
+    font-size: var(--text-md);
+  }
+
+  .elapsed {
+    flex: none;
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+  }
+
+  .sub {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .sub .meta {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .icon {

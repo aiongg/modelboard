@@ -1,5 +1,6 @@
 import type {
   Account,
+  AccountQuota,
   Agent,
   AgentConfigFields,
   AgentEntry,
@@ -321,6 +322,22 @@ export interface AccountDirectory {
   list(): Promise<Account[]>;
   /** The account's CLAUDE_CONFIG_DIR; NotFoundError for an unknown name. */
   configDir(name: string): Promise<string>;
+}
+
+/** An account, its login email and its CLAUDE_CONFIG_DIR (null: not found), which readings name. */
+export interface AccountDir {
+  name: string;
+  identity: string | null;
+  configDir: string | null;
+}
+
+/**
+ * Plan usage readings that an outside tool writes per Claude account, one entry per account given.
+ * Reading may start a refresh in the background when the readings are old; `refreshing` says one
+ * is under way.
+ */
+export interface QuotaSource {
+  read(accounts: readonly AccountDir[]): Promise<{ quota: AccountQuota[]; refreshing: boolean }>;
 }
 
 /**

@@ -24,6 +24,8 @@ const EnvSchema = z.object({
   XDG_CONFIG_HOME: optionalString,
   CLAUDE_ACCOUNT_CMD: optionalString,
   CHAT_SEARCH_CMD: optionalString,
+  QUOTA_DIR: optionalString,
+  QUOTA_REFRESH_CMD: optionalString,
   GH_BIN: optionalString,
   RG_BIN: optionalString,
   AGENT_HOST_SOCKET: optionalString,
@@ -49,6 +51,10 @@ export interface Config {
   claudeAccountCmd: string;
   /** Searches Claude Code transcripts for closed chats; title search only without it. */
   chatSearchCmd: string;
+  /** Plan usage readings per Claude account (`<name>.json`, `<name>.history.jsonl`). */
+  quotaDir: string;
+  /** Run as `<cmd> refresh` to update old readings; off when the file is missing. */
+  quotaRefreshCmd: string;
   /** The `gh` executable: `GH_BIN`, else `gh` found on PATH when it runs. */
   ghBin: string;
   /** The ripgrep executable for text search: `RG_BIN`, else `rg` found on PATH. */
@@ -96,6 +102,8 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     hubLinkFile: hubLinkPath(env),
     homeDir: home,
     claudeAccountCmd: untildify(e.CLAUDE_ACCOUNT_CMD ?? '~/.local/bin/claude-account', home),
+    quotaDir: untildify(e.QUOTA_DIR ?? '~/.cache/claude-usage', home),
+    quotaRefreshCmd: untildify(e.QUOTA_REFRESH_CMD ?? '~/.local/bin/claude-quota', home),
     ghBin: e.GH_BIN ? untildify(e.GH_BIN, home) : 'gh',
     rgBin: e.RG_BIN ? untildify(e.RG_BIN, home) : 'rg',
     chatSearchCmd: untildify(e.CHAT_SEARCH_CMD ?? '~/.local/bin/muxboard', home),

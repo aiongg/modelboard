@@ -2,6 +2,7 @@ import type { SettingsUseCases } from '@modelboard/core';
 import type {
   ListAccountsResponse,
   ListModelsResponse,
+  QuotaResponse,
   SettingsResponse,
   TranscriptRetentionResponse,
 } from '@modelboard/shared';
@@ -10,7 +11,7 @@ import { Router } from 'express';
 import type { AgentHostClient } from '../../agent-host/client.ts';
 import { parseWith } from '../validate.ts';
 
-/** Mounted at /api: serves /settings, /accounts and /models. */
+/** Mounted at /api: serves /settings, /accounts, /quota and /models. */
 export const settingsRouter = (settings: SettingsUseCases, host: AgentHostClient): Router => {
   const router = Router();
 
@@ -27,6 +28,11 @@ export const settingsRouter = (settings: SettingsUseCases, host: AgentHostClient
 
   router.get('/accounts', async (_req, res) => {
     const response: ListAccountsResponse = { accounts: await settings.listAccounts() };
+    res.json(response);
+  });
+
+  router.get('/quota', async (_req, res) => {
+    const response: QuotaResponse = await settings.listQuota();
     res.json(response);
   });
 

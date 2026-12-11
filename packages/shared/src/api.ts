@@ -6,6 +6,7 @@ import { BoardItem } from './board-item.ts';
 import { DirEntry, DirName, FileEntry, WorkspaceFilePath } from './fs.ts';
 import type { BoardId, PermissionRequestId } from './ids.ts';
 import { AgentId, ItemId, MessageId, WorkspaceId } from './ids.ts';
+import { AccountQuota } from './quota.ts';
 import { Account, ModelOption, Settings } from './settings.ts';
 import type { UploadId } from './uploads.ts';
 import { AbsolutePath, PATH_MAX, Workspace } from './workspace.ts';
@@ -68,6 +69,7 @@ export const apiPaths = {
   item: (id: ItemId) => `/api/items/${id}`,
   settings: () => '/api/settings',
   accounts: () => '/api/accounts',
+  quota: () => '/api/quota',
   models: () => '/api/models',
   agent: (id: AgentId) => `/api/agents/${id}`,
   agentWindow: (id: AgentId) => `/api/agents/${id}/window`,
@@ -344,6 +346,13 @@ export type SettingsResponse = z.infer<typeof SettingsResponse>;
 export const ListAccountsResponse = z.object({ accounts: z.array(Account) });
 export type ListAccountsResponse = z.infer<typeof ListAccountsResponse>;
 
+/**
+ * GET /api/quota: plan usage of each account on this machine. `refreshing`: the server has
+ * started reading newer usage; asking again in a few seconds returns it.
+ */
+export const QuotaResponse = z.object({ quota: z.array(AccountQuota), refreshing: z.boolean() });
+export type QuotaResponse = z.infer<typeof QuotaResponse>;
+
 /** GET /api/models */
 export const ListModelsResponse = z.object({ models: z.array(ModelOption) });
 export type ListModelsResponse = z.infer<typeof ListModelsResponse>;
@@ -436,9 +445,16 @@ export type ChatActivity = z.infer<typeof ChatActivity>;
  * GET /api/chats/activity: an SSE stream across every workspace. Each message is a whole
  * `ChatActivitySnapshot`, sent on connect and again a moment after a change: chats with a window
  * that are in a turn or have finished one, and closed chats waiting for a permission decision.
- * Whether a finished turn is unread is the browser's call, since what was seen is kept per device.
+ * `workspaces` lists every workspace, new ones included. Whether a finished turn is unread is the browser's call, since what was seen is kept per device.
  */
-export const ChatActivitySnapshot = z.object({ chats: z.array(ChatActivity) });
+export const ChatActivitySnapshot = z.object({
+  chats: z.array(ChatActivity),
+  /**
+   * Every workspace, so a browser learns of tabs created behind its back (an agent's
+   * `open_agents`, another device). Absent from servers of earlier releases.
+   */
+  workspaces: z.array(Workspace).default([]),
+});
 export type ChatActivitySnapshot = z.infer<typeof ChatActivitySnapshot>;
 
 /**
