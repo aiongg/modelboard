@@ -171,7 +171,7 @@
 <section class="viewer" {@attach onVisibility((visible) => (onScreen = visible))}>
   <header class="header" data-pan-ignore {@attach dragHandle}>
     {@render leading?.()}
-    <nav class="crumbs" aria-label="Path" data-drag-ignore {@attach scrollToEnd}>
+    <nav class="crumbs" aria-label="Path" {@attach scrollToEnd}>
       {#each crumbs as crumb, index (crumb.path)}
         {#if index > 0}<span class="separator" aria-hidden="true">/</span>{/if}
         {#if index === crumbs.length - 1}
