@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import X from '@lucide/svelte/icons/x';
   import Icon from '../atoms/Icon.svelte';
   import type { ItemChipView } from '../types.ts';
@@ -9,15 +10,35 @@
     onOpen?: (() => void) | undefined;
     /** Takes the item out of the draft. */
     onRemove?: (() => void) | undefined;
+    /** Uploads the item's file again after a failure. */
+    onRetry?: (() => void) | undefined;
   }
 
-  let { chip, onOpen, onRemove }: Props = $props();
+  let { chip, onOpen, onRemove, onRetry }: Props = $props();
 
   const open = $derived(chip.onBoard ? onOpen : undefined);
+  const failed = $derived(chip.upload !== undefined && chip.upload.error !== null);
+  const status = $derived(
+    chip.upload === undefined
+      ? ''
+      : chip.upload.error !== null
+        ? `Not uploaded: ${chip.upload.error}`
+        : `Uploading, ${String(Math.round(chip.upload.progress * 100))} %`,
+  );
 </script>
 
 <!-- Surroundings may set --item-chip-bg and --item-chip-ink, e.g. a note's own colours. -->
-<span class="chip" class:gone={!chip.onBoard} title={chip.title}>
+<span
+  class="chip"
+  class:gone={!chip.onBoard}
+  class:uploading={chip.upload !== undefined && !failed}
+  class:failed
+  style:--progress={chip.upload ? `${String(chip.upload.progress * 100)}%` : undefined}
+  title={status === '' ? chip.title : `${chip.title}. ${status}`}
+>
+  {#if status !== ''}
+    <span class="visually-hidden">{status}</span>
+  {/if}
   {#if open}
     <button type="button" class="label" onclick={open}>
       <Icon icon={chip.icon} size={14} />
@@ -28,6 +49,11 @@
       <Icon icon={chip.icon} size={14} />
       <span class="title">{chip.title}</span>
     </span>
+  {/if}
+  {#if failed && onRetry}
+    <button type="button" class="remove" aria-label="Upload {chip.title} again" onclick={onRetry}>
+      <Icon icon={RefreshCw} size={12} />
+    </button>
   {/if}
   {#if onRemove}
     <button type="button" class="remove" aria-label="Remove {chip.title}" onclick={onRemove}>
@@ -52,6 +78,19 @@
 
   .gone {
     opacity: 0.6;
+  }
+
+  .uploading {
+    background: linear-gradient(
+      to right,
+      var(--color-surface-active) var(--progress),
+      var(--color-surface-hover) var(--progress)
+    );
+  }
+
+  .failed {
+    outline: 1px solid var(--color-danger);
+    outline-offset: -1px;
   }
 
   .label {

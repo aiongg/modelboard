@@ -1,19 +1,24 @@
 import { join } from 'node:path';
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { get } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import {
   BoardSnapshotResponse,
+  ChatActivitySnapshot,
   EMPTY_USAGE,
   newAgentId,
   newItemId,
   newMessageId,
+  newUploadId,
   newWorkspaceId,
   Timestamp,
+  UPLOAD_MAX_BYTES,
 } from '@modelboard/shared';
 import type {
+  AgentStatus,
   BoardItemResponse,
+  CreateAgentResponse,
   ListClosedChatsResponse,
   WorkspaceResponse,
 } from '@modelboard/shared';
@@ -32,10 +37,10 @@ afterEach(async () => {
   await t.close();
 });
 
-const openWorkspace = async () => {
+const openWorkspace = async (path = '~/proj') => {
   const res = await request(t.app)
     .post('/api/workspaces')
-    .send({ id: newWorkspaceId(), path: '~/proj' })
+    .send({ id: newWorkspaceId(), path })
     .expect(201);
   const { workspace } = res.body as WorkspaceResponse;
   const board = await request(t.app).get(`/api/workspaces/${workspace.id}/board`).expect(200);
@@ -285,6 +290,101 @@ describe('api', () => {
     expect(items.sort()).toEqual([open.itemId, reopen.itemId].sort());
   });
 
+  it('streams chat activity across workspaces, without idle or closed chats', async () => {
+    const { workspace: first } = await openWorkspace();
+    mkdirSync(join(t.home, 'other'));
+    const res = await request(t.app)
+      .post('/api/workspaces')
+      .send({ id: newWorkspaceId(), path: '~/other' })
+      .expect(201);
+    const second = (res.body as WorkspaceResponse).workspace;
+    const addAgent = async (
+      workspaceId: string,
+      title: string,
+      status: AgentStatus,
+      lastActivityAt: string | null,
+    ) => {
+      const body = { agentId: newAgentId(), itemId: newItemId(), x: 0, y: 0, title };
+      const created = await request(t.app)
+        .post(`/api/workspaces/${workspaceId}/agents`)
+        .send(body)
+        .expect(201);
+      const runtime = {
+        claudeSessionId: null,
+        status,
+        turnStartedAt: lastActivityAt === null ? null : Timestamp.parse(lastActivityAt),
+        lastActivityAt: lastActivityAt === null ? null : Timestamp.parse(lastActivityAt),
+        usage: EMPTY_USAGE,
+        context: null,
+        handoff: null,
+      };
+      await t.repos.agents.updateRuntime(
+        body.agentId,
+        runtime,
+        Timestamp.parse(new Date().toISOString()),
+      );
+      const { agent } = created.body as CreateAgentResponse;
+      return { ...body, agent: { ...agent, ...runtime } };
+    };
+    const done = await addAgent(first.id, 'Done', 'idle', '2026-01-01T00:00:00.000Z');
+    const fresh = await addAgent(first.id, 'Fresh', 'idle', null);
+    await addAgent(second.id, 'Working', 'running', '2026-01-02T00:00:00.000Z');
+    const closedDone = await addAgent(second.id, 'Closed', 'idle', '2026-01-03T00:00:00.000Z');
+    const closedAsking = await addAgent(
+      second.id,
+      'Asking',
+      'awaiting_permission',
+      '2026-01-04T00:00:00.000Z',
+    );
+    for (const { itemId } of [closedDone, closedAsking]) {
+      await request(t.app)
+        .delete(`/api/items/${itemId}`)
+        .set('Content-Type', 'application/json')
+        .expect(204);
+    }
+
+    const server = t.app.listen(0, '127.0.0.1');
+    await new Promise((resolve) => server.once('listening', resolve));
+    try {
+      const stream = readEvents(server, '/api/chats/activity');
+      const stop = await stream.ready;
+      await waitFor(() => stream.events.length >= 1);
+      const chats = (n: number) =>
+        ChatActivitySnapshot.parse(stream.events[n])
+          .chats.map((c) => [c.title, c.workspaceId, c.status, c.closed])
+          .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+      expect(chats(0)).toEqual([
+        ['Asking', second.id, 'awaiting_permission', true],
+        ['Done', first.id, 'idle', false],
+        ['Working', second.id, 'running', false],
+      ]);
+
+      // The host writes the runtime and publishes the agent; the feed reads again.
+      const failed = { ...fresh.agent, status: 'error' as const };
+      await t.repos.agents.updateRuntime(
+        fresh.agentId,
+        failed,
+        Timestamp.parse(new Date().toISOString()),
+      );
+      t.hub.publish(first.id, { type: 'agent.upserted', agent: failed });
+      await waitFor(() => stream.events.length >= 2);
+      expect(chats(1)).toEqual([
+        ['Asking', second.id, 'awaiting_permission', true],
+        ['Done', first.id, 'idle', false],
+        ['Fresh', first.id, 'error', false],
+        ['Working', second.id, 'running', false],
+      ]);
+
+      // A change that leaves the snapshot as it was sends nothing.
+      t.hub.publish(first.id, { type: 'agent.upserted', agent: done.agent });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(stream.events).toHaveLength(2);
+      stop();
+    } finally {
+      server.close();
+    }
+  });
+
   it('validates GitHub queries and returns GitHub failures as a message', async () => {
     const workspace = await openWorkspace();
     const base = `/api/workspaces/${workspace.workspace.id}/github/items`;
@@ -332,6 +432,45 @@ describe('api', () => {
     await request(t.app).get(`${files}/content`).query({ path: '../x' }).expect(400);
     await request(t.app).get(`${files}/list`).query({ path: 'up' }).expect(403);
     await request(t.app).get(`${files}/content`).query({ path: 'nope.ts' }).expect(404);
+  });
+
+  it('stores uploads once each, git-ignored, inside the workspace folder', async () => {
+    const { workspace } = await openWorkspace();
+    const proj = join(t.home, 'proj');
+    const id = newUploadId();
+    const put = (uploadId: string, name: string, body: Buffer, ws = workspace.id) =>
+      request(t.app)
+        .put(`/api/workspaces/${ws}/uploads/${uploadId}`)
+        .query({ name })
+        .set('Content-Type', 'application/octet-stream')
+        .send(body);
+
+    const first = await put(id, '../../evil/.Shot 1?.png', Buffer.from('one')).expect(200);
+    const { path } = first.body as { path: string };
+    expect(path).toBe(`.modelboard/uploads/${id}/Shot 1_.png`);
+    expect(readFileSync(join(proj, path), 'utf8')).toBe('one');
+    expect(readFileSync(join(proj, '.modelboard', '.gitignore'), 'utf8')).toBe('*\n');
+    // A retry answers the same path and never replaces the file.
+    const again = await put(id, '../../evil/.Shot 1?.png', Buffer.from('two')).expect(200);
+    expect(again.body).toEqual(first.body);
+    expect(readFileSync(join(proj, path), 'utf8')).toBe('one');
+    expect(readdirSync(join(proj, '.modelboard', 'uploads', id))).toEqual(['Shot 1_.png']);
+
+    await put(newUploadId(), 'big.bin', Buffer.alloc(UPLOAD_MAX_BYTES + 1)).expect(413);
+    await put('not-a-uuid', 'a.txt', Buffer.from('x')).expect(400);
+    await request(t.app)
+      .put(`/api/workspaces/${workspace.id}/uploads/${newUploadId()}`)
+      .query({ name: 'a.txt' })
+      .set('Content-Type', 'text/plain')
+      .send('x')
+      .expect(400);
+
+    // A workspace whose uploads folder leads outside it gets nothing written there.
+    const other = join(t.home, 'other');
+    mkdirSync(join(other, '.modelboard'), { recursive: true });
+    symlinkSync(t.home, join(other, '.modelboard', 'uploads'));
+    const { workspace: linked } = await openWorkspace('~/other');
+    await put(newUploadId(), 'x.txt', Buffer.from('x'), linked.id).expect(403);
   });
 
   it('guards the api with the password session', async () => {

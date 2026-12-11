@@ -224,6 +224,33 @@ describe('mergeTranscript', () => {
     ]);
   });
 
+  it('keeps images in the message that sent them, and shows unclaimed ones', async () => {
+    const image = {
+      type: 'image',
+      source: { type: 'base64', media_type: 'image/png', data: 'AA' },
+    };
+    const file = await indexOf(
+      's.jsonl',
+      jsonl([
+        userLine([text('<board_item>'), image, text('Look'), text('next')], {}, 'u-1'),
+        userLine([image, text('typed in Claude Code'), image], {}, 'u-2'),
+      ]),
+    );
+    const entries = mergeTranscript({
+      agentId,
+      bands: [{ ordinal: 1, file }],
+      marks: [
+        { ...userMark('u-1', 'Look', 1, 'u-1', 0), ownText: true },
+        userMark('m-2', '', 2, 'u-1', 3),
+      ],
+    });
+    expect(entries.map((e) => [e.id, e.kind === 'user_message' ? e.text : ''])).toEqual([
+      ['u-1', 'Look'],
+      ['m-2', 'next'],
+      ['u-2', '[image]\ntyped in Claude Code\n[image]'],
+    ]);
+  });
+
   it('assigns provisional seqs that increase even when the clock does not', () => {
     const a = nextProvisionalSeq(0, 1_800_000_000_000);
     const b = nextProvisionalSeq(a, 1_700_000_000_000);

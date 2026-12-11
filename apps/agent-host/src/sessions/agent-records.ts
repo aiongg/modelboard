@@ -182,12 +182,18 @@ export class AgentRecords {
   }
 
   /**
-   * The messages went to Claude as one prompt line with uuid `lineUuid`, one block each, in
-   * order. Marks written next follow that line.
+   * The messages went to Claude as one prompt line with uuid `lineUuid`, in order, each from
+   * its `blockIndex` up to the next one's. Marks written next follow that line.
    */
-  placeUserMessages(id: AgentId, ids: readonly EntryId[], lineUuid: EntryId): Promise<void> {
+  placeUserMessages(
+    id: AgentId,
+    messages: readonly { id: EntryId; blockIndex: number }[],
+    lineUuid: EntryId,
+  ): Promise<void> {
     return this.serial(id, async () => {
-      await Promise.all(ids.map((m, block) => this.#repos.marks.setClaudeRef(m, lineUuid, block)));
+      await Promise.all(
+        messages.map((m) => this.#repos.marks.setClaudeRef(m.id, lineUuid, m.blockIndex)),
+      );
       this.setAnchor(id, { afterEntryId: lineUuid });
     });
   }

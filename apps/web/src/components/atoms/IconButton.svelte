@@ -10,6 +10,8 @@
     size?: 'sm' | 'md';
     /** Shows the button as the active choice (e.g. the current tool). */
     active?: boolean;
+    /** Draws the icon filled in. */
+    filled?: boolean;
     /** `primary`: filled with the accent colour, for the main action of a group. */
     variant?: 'ghost' | 'primary';
     /** Marks the button with a small warning dot. */
@@ -21,6 +23,7 @@
     label,
     size = 'md',
     active = false,
+    filled = false,
     variant = 'ghost',
     dot = false,
     type = 'button',
@@ -38,7 +41,7 @@
   class:dot
   aria-label={label}
 >
-  <Icon {icon} size={size === 'sm' ? 16 : 20} />
+  <Icon {icon} {filled} size={size === 'sm' ? 16 : 20} />
 </button>
 
 <style>

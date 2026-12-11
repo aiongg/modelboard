@@ -7,6 +7,7 @@ import {
   makeUseCases,
   CachedGithub,
   GhCliGithub,
+  GitCli,
   NO_CHAT_SEARCH,
   NodeFileSystem,
   runMigrations,
@@ -71,6 +72,7 @@ const main = async (): Promise<void> => {
     liveTail: (agentId) => supervisor.liveTail(agentId),
     logger,
   });
+  const git = new GitCli();
   const useCases = makeUseCases({
     repos,
     tx: new KyselyTransactionRunner(db, logger),
@@ -81,6 +83,7 @@ const main = async (): Promise<void> => {
     chatSearch: NO_CHAT_SEARCH,
     github: new CachedGithub(new GhCliGithub(config.ghBin)),
     transcripts,
+    git,
   });
   const runtime = new ClaudeAgentSdkRuntime({
     claudeBin: config.claudeBin,
@@ -98,6 +101,7 @@ const main = async (): Promise<void> => {
             repos,
             fs,
             github,
+            git,
             runtime,
             accounts,
             clock: systemClock,

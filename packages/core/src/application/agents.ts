@@ -10,6 +10,7 @@ import type {
   Agent,
   AgentId,
   BoardItem,
+  ChatActivity,
   ClosedChat,
   CreateAgentInput,
   OpenAgentWindowInput,
@@ -196,6 +197,9 @@ export const makeAgentUseCases = ({
       events.publish(result.agent.workspaceId, { type: 'agent.upserted', agent: result.agent });
       return result;
     },
+
+    /** The chats of every workspace whose activity the browser shows: see `listActivity`. */
+    listChatActivity: (): Promise<ChatActivity[]> => repos.agents.listActivity(),
 
     /**
      * The workspace's agents without a window, newest activity first. A query keeps those whose

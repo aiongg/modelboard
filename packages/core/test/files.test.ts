@@ -9,12 +9,14 @@ import { textHead } from '../src/domain/file-content.ts';
 import {
   createDatabase,
   createRepositories,
+  kindHandler,
   KyselyTransactionRunner,
   makeBoardOperations,
   makeUseCases,
   NO_CHAT_SEARCH,
   NO_GITHUB,
   NO_TRANSCRIPTS,
+  NO_GIT,
   NodeFileSystem,
   NotFoundError,
   PathNotAllowedError,
@@ -36,6 +38,7 @@ const deps = () => ({
   chatSearch: NO_CHAT_SEARCH,
   github: NO_GITHUB,
   transcripts: NO_TRANSCRIPTS,
+  git: NO_GIT,
 });
 
 const write = (path: string, content: string | Uint8Array): void => {
@@ -200,5 +203,34 @@ describe('workspace files', () => {
       line: null,
       content: 'src/ (folder)\nmain.ts',
     });
+  });
+});
+
+describe('file selection', () => {
+  const ctx = () => ({
+    repos: createRepositories(db),
+    transcripts: NO_TRANSCRIPTS,
+    fs: new NodeFileSystem(home),
+    github: NO_GITHUB,
+    git: NO_GIT,
+    workspacePath: join(home, 'proj'),
+  });
+  const item = (data: object) =>
+    ({ id: newItemId(), kind: 'file', data }) as unknown as Parameters<
+      ReturnType<typeof kindHandler>['title']
+    >[0];
+
+  it('snapshots only the selected lines, numbered, and titles the chip with the range', async () => {
+    write('sel.ts', 'a\nb\nc\nd\ne\n');
+    const handler = kindHandler('file');
+    const selected = item({ path: 'sel.ts', selection: { from: 2, to: 4 } });
+    const text = await handler.attachmentText(selected, ctx());
+    expect(text).toBe(
+      'sel.ts:2-4\n\n2  b\n3  c\n4  d\n\n[Selected lines only; the whole file is at sel.ts]',
+    );
+    expect(handler.title(selected, { agents: new Map() })).toBe('sel.ts:2-4');
+    const plain = item({ path: 'sel.ts' });
+    expect(await handler.attachmentText(plain, ctx())).toBe('sel.ts\n\na\nb\nc\nd\ne\n');
+    expect(handler.title(plain, { agents: new Map() })).toBe('sel.ts');
   });
 });

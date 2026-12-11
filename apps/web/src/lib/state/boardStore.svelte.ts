@@ -4,6 +4,7 @@ import {
   DEFAULT_AGENT_TITLE,
   boundsOf,
   ITEM_KIND_SPECS,
+  DIFF_DEFAULT_DATA,
   FILE_DEFAULT_DATA,
   NOTE_DEFAULT_DATA,
   newAgentId,
@@ -22,7 +23,11 @@ import {
   type BoardSnapshotResponse,
   type ClosedChat,
   type ItemId,
+  type DiffData,
+  type DiffItem,
   type FileItem,
+  type FileSelection,
+  type NoteColor,
   type NoteItem,
   type Point,
   type Rect,
@@ -34,6 +39,7 @@ import {
 import { SvelteMap } from 'svelte/reactivity';
 import { nowTimestamp } from '../core/clock.ts';
 import { ChangedFields, missingIds } from '../core/fieldSet.ts';
+import { sameSelection } from '../core/fileSelection.ts';
 import { KeyedCache } from '../core/keyedCache.ts';
 import type { BoardGateway } from '../ports/boardGateway.ts';
 import { errorMessage } from '../ports/errors.ts';
@@ -74,19 +80,22 @@ export class BoardStore {
   board = $state<Board | null>(null);
   readonly items = new SvelteMap<ItemId, BoardItem>();
   loadState = $state<LoadState>({ kind: 'loading' });
+  /**
+   * Its event stream is open and a snapshot fetched since then has arrived, so its agents are
+   * current. A board cached from an earlier visit is not live until then.
+   */
+  live = $state(false);
   readonly maxZ = $derived(
     this.items.size === 0 ? 0 : Math.max(...[...this.items.values()].map((i) => i.z)),
   );
-  /** This workspace's chats without a window, newest activity first. */
-  readonly closedAgents: Agent[] = $derived.by(() => {
+  /** This workspace's chats, newest activity first; a closed one has no window. */
+  readonly chats: { readonly agent: Agent; readonly closed: boolean }[] = $derived.by(() => {
     const windowed: AgentId[] = [...this.items.values()].flatMap((item) =>
       item.kind === 'agent' ? [item.data.agentId] : [],
     );
     return byRecentActivity(
-      [...this.#deps.agents.agents.values()].filter(
-        (a) => a.workspaceId === this.workspaceId && !windowed.includes(a.id),
-      ),
-    );
+      [...this.#deps.agents.agents.values()].filter((a) => a.workspaceId === this.workspaceId),
+    ).map((agent) => ({ agent, closed: !windowed.includes(agent.id) }));
   });
 
   readonly #deps: BoardDeps;
@@ -94,6 +103,9 @@ export class BoardStore {
   readonly #dirty = new ChangedFields<ItemId, FrameField>();
   #loading: Promise<void> | null = null;
   #reloadQueued = false;
+  /** Counts stream openings; a snapshot makes the board live if fetched after the last one. */
+  #streamGeneration = 0;
+  #streaming = false;
 
   constructor(workspaceId: WorkspaceId, deps: BoardDeps) {
     this.workspaceId = workspaceId;
@@ -120,6 +132,19 @@ export class BoardStore {
     return run;
   }
 
+  /** Its event stream (re)opened: fetches the snapshot, after which the board is live. */
+  streamOpened(): void {
+    this.#streamGeneration += 1;
+    this.#streaming = true;
+    void this.load();
+  }
+
+  /** Its event stream was closed: what it shows may fall behind. */
+  streamClosed(): void {
+    this.#streaming = false;
+    this.live = false;
+  }
+
   /** Loads the board the first time it is shown; later visits show the cached copy. */
   ensureLoaded(): void {
     if (!this.board && !this.#loading) void this.load();
@@ -143,6 +168,37 @@ export class BoardStore {
   /** Creates a file window on the workspace folder in the free spot nearest `centre`; returns its id. */
   createFile(centre: Point): ItemId | null {
     return this.#createItem(centre, { kind: 'file', data: { ...FILE_DEFAULT_DATA } });
+  }
+
+  /** Creates a diff window on the working tree in the free spot nearest `centre`; returns its id. */
+  createDiff(centre: Point): ItemId | null {
+    return this.#createItem(centre, { kind: 'diff', data: { ...DIFF_DEFAULT_DATA } });
+  }
+
+  /** Changes what a diff window compares or shows; a new comparison goes back to the file list. */
+  setDiffData(id: ItemId, change: Partial<DiffData>): void {
+    const item = this.items.get(id);
+    if (item?.kind !== 'diff') return;
+    const data = { ...item.data, ...change };
+    if (
+      data.base === item.data.base &&
+      data.head === item.data.head &&
+      data.path === item.data.path
+    ) {
+      return;
+    }
+    this.items.set(id, { ...item, data, updatedAt: nowTimestamp() });
+    this.#deps.queue.enqueue({ kind: 'updateItem', itemId: id, patch: { data } });
+  }
+
+  /** Creates a file window showing `path` at `rect`, or the nearest free spot, and returns its id. */
+  createFileAt(rect: Rect, path: string): ItemId | null {
+    const centre = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    return this.#createItem(
+      centre,
+      { kind: 'file', data: { path } },
+      this.freeRectNear(centre, rect),
+    );
   }
 
   /**
@@ -173,20 +229,28 @@ export class BoardStore {
 
   #setFileData(item: FileItem, data: { path: string; line: number | null }): void {
     if (item.data.path === data.path && (item.data.line ?? null) === data.line) return;
-    this.items.set(item.id, { ...item, data, updatedAt: nowTimestamp() });
-    this.#deps.queue.enqueue({ kind: 'updateItem', itemId: item.id, patch: { data } });
+    // The picked lines belong to the file they were picked in.
+    const next =
+      item.data.path === data.path
+        ? { ...data, selection: item.data.selection ?? null }
+        : { ...data, selection: null };
+    this.items.set(item.id, { ...item, data: next, updatedAt: nowTimestamp() });
+    this.#deps.queue.enqueue({ kind: 'updateItem', itemId: item.id, patch: { data: next } });
   }
 
   #createItem(
     centre: Point,
-    content: Pick<NoteItem, 'kind' | 'data'> | Pick<FileItem, 'kind' | 'data'>,
+    content:
+      | Pick<NoteItem, 'kind' | 'data'>
+      | Pick<FileItem, 'kind' | 'data'>
+      | Pick<DiffItem, 'kind' | 'data'>,
     placed?: Rect,
   ): ItemId | null {
     const board = this.board;
     if (!board) return null;
     const rect = placed ?? this.freeRectNear(centre, ITEM_KIND_SPECS[content.kind].defaultSize);
     const now = nowTimestamp();
-    const item: NoteItem | FileItem = {
+    const item: NoteItem | FileItem | DiffItem = {
       id: newItemId(),
       boardId: board.id,
       ...rect,
@@ -210,12 +274,17 @@ export class BoardStore {
   navigateFile(id: ItemId, path: string): void {
     const item = this.items.get(id);
     if (item?.kind !== 'file' || item.data.path === path) return;
-    this.items.set(id, { ...item, data: { path, line: null }, updatedAt: nowTimestamp() });
-    this.#deps.queue.enqueue({
-      kind: 'updateItem',
-      itemId: id,
-      patch: { data: { path, line: null } },
-    });
+    const data = { path, line: null, selection: null };
+    this.items.set(id, { ...item, data, updatedAt: nowTimestamp() });
+    this.#deps.queue.enqueue({ kind: 'updateItem', itemId: id, patch: { data } });
+  }
+
+  /** Sets the lines picked in a file window, or clears them. */
+  setFileSelection(id: ItemId, selection: FileSelection | null): void {
+    const item = this.items.get(id);
+    if (item?.kind !== 'file' || sameSelection(item.data.selection ?? null, selection)) return;
+    this.items.set(id, { ...item, data: { ...item.data, selection }, updatedAt: nowTimestamp() });
+    this.#deps.queue.enqueue({ kind: 'updateItem', itemId: id, patch: { data: { selection } } });
   }
 
   /** The free spot nearest `centre` (world coordinates) for a new window of `size`. */
@@ -505,6 +574,13 @@ export class BoardStore {
     );
   }
 
+  setNoteColor(id: ItemId, color: NoteColor): void {
+    const item = this.items.get(id);
+    if (item?.kind !== 'note' || item.data.color === color) return;
+    this.items.set(id, { ...item, data: { ...item.data, color }, updatedAt: nowTimestamp() });
+    this.#deps.queue.enqueue({ kind: 'updateItem', itemId: id, patch: { data: { color } } });
+  }
+
   /** Replaces the numbers a GitHub window tracks. */
   setGithubItems(id: ItemId, items: number[]): void {
     const item = this.items.get(id);
@@ -526,9 +602,11 @@ export class BoardStore {
 
   async #fetch(): Promise<void> {
     if (!this.board) this.loadState = { kind: 'loading' };
+    const generation = this.#streamGeneration;
     try {
       this.#applySnapshot(await this.#deps.gateway.getSnapshot(this.workspaceId));
       this.loadState = { kind: 'ready' };
+      if (this.#streaming && generation === this.#streamGeneration) this.live = true;
     } catch (error) {
       // A cached board stays usable; only a board never loaded shows the failure.
       if (!this.board) this.loadState = { kind: 'failed', message: errorMessage(error) };

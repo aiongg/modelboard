@@ -1,28 +1,40 @@
 <script lang="ts">
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import Trash from '@lucide/svelte/icons/trash-2';
-  import { NOTE_TEXT_MAX } from '@modelboard/shared';
+  import { NOTE_TEXT_MAX, type NoteColor } from '@modelboard/shared';
   import { flushSync, untrack } from 'svelte';
   import { editAtEnd } from '../../lib/actions/focus.ts';
   import { splitNoteTitle } from '../../lib/core/noteTitle.ts';
   import IconButton from '../atoms/IconButton.svelte';
   import ItemChip from '../molecules/ItemChip.svelte';
+  import NoteColorPicker from '../molecules/NoteColorPicker.svelte';
   import NoteMarkdown from '../molecules/NoteMarkdown.svelte';
   import type { ItemChipView } from '../types.ts';
 
   interface Props {
     text: string;
+    color: NoteColor;
     /** The agent the note came from; null when there is none or its window is gone. */
     source: ItemChipView | null;
     onOpenSource: () => void;
     onTextChange: (text: string) => void;
     onTextCommit: () => void;
+    onColorChange: (color: NoteColor) => void;
     onBack: () => void;
     onDelete: () => void;
   }
 
-  let { text, source, onOpenSource, onTextChange, onTextCommit, onBack, onDelete }: Props =
-    $props();
+  let {
+    text,
+    color,
+    source,
+    onOpenSource,
+    onTextChange,
+    onTextCommit,
+    onColorChange,
+    onBack,
+    onDelete,
+  }: Props = $props();
 
   // An empty note has nothing to read: it opens in the editor.
   let editing = $state(untrack(() => text === ''));
@@ -40,7 +52,7 @@
   }
 
   function onBodyClick(event: MouseEvent) {
-    if (event.target instanceof Element && event.target.closest('a')) return;
+    if (event.target instanceof Element && event.target.closest('a, button')) return;
     // Selecting text to copy it is not a request to edit.
     if (window.getSelection()?.isCollapsed === false) return;
     startEditing();
@@ -63,6 +75,7 @@
 <header class="header">
   <IconButton icon={ArrowLeft} label="Back to the board" size="sm" onclick={onBack} />
   <span class="title">{parts.title ?? 'Note'}</span>
+  <NoteColorPicker {color} onPick={onColorChange} />
   <IconButton icon={Trash} label="Delete note" size="sm" onclick={onDelete} />
 </header>
 {#if source !== null}

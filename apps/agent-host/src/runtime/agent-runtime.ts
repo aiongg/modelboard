@@ -7,6 +7,7 @@ import type {
   ModelOption,
   SlashCommand,
 } from '@modelboard/shared';
+import type { ImageMediaType } from '@modelboard/core';
 import { z } from 'zod';
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -110,15 +111,44 @@ export interface SessionHooks {
   onEnd: (error: Error | null) => void;
 }
 
+export type PromptBlock =
+  | { type: 'text'; text: string }
+  | { type: 'image'; mediaType: ImageMediaType; /** Base64. */ data: string };
+
+/** One user message as the model receives it: plain text, or text and images in order. */
+export type MessagePrompt = string | readonly PromptBlock[];
+
 /**
- * What the user sent, as one prompt: a single message goes as plain text (slash commands keep
- * working), several as one text block each. `uuid` becomes the uuid of the prompt's line in
- * the session file.
+ * What the user sent, as one prompt. `uuid` becomes the uuid of the prompt's line in the
+ * session file.
  */
 export interface UserPrompt {
   uuid: string;
-  texts: readonly string[];
+  messages: readonly MessagePrompt[];
 }
+
+const messageBlocks = (message: MessagePrompt): readonly PromptBlock[] =>
+  typeof message === 'string' ? [{ type: 'text', text: message }] : message;
+
+/**
+ * A prompt's content: a single plain-text message goes as plain text (slash commands keep
+ * working); otherwise each message's blocks, in order, so no block holds two messages.
+ */
+export const promptContent = (prompt: UserPrompt): string | readonly PromptBlock[] => {
+  const [only] = prompt.messages;
+  if (prompt.messages.length === 1 && typeof only === 'string') return only;
+  return prompt.messages.flatMap(messageBlocks);
+};
+
+/** Where each message starts among `promptContent`'s blocks. */
+export const messageBlockStarts = (messages: readonly MessagePrompt[]): number[] => {
+  let next = 0;
+  return messages.map((message) => {
+    const start = next;
+    next += messageBlocks(message).length;
+    return start;
+  });
+};
 
 /** One open conversation with Claude; each `send` starts a turn. */
 export interface RuntimeSession {

@@ -10,6 +10,8 @@
   --text-xs: 0.8125rem;
   --text-sm: 0.875rem;
   --text-md: 1rem;
+  /* Chat body text; board windows turn into overview cards where it would read too small */
+  --text-chat: var(--text-md);
   --weight-regular: 400;
   --weight-medium: 550;
 
@@ -101,6 +103,7 @@
   --icon-size: 20px;
   --icon-size-sm: 16px;
   --topbar-height: 44px;
+  --nav-width: 300px;
   --tab-height: 34px;
   /* Width of the angled cut on a tab's right edge */
   --tab-slant: 14px;

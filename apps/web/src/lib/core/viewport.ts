@@ -84,3 +84,27 @@ export const fitRect = (rect: Rect, screen: Size, padding: number, maxZoom = 1):
     zoom,
   };
 };
+
+/** Screen pixels left around a window that is zoomed to. */
+export const FOCUS_PADDING = 24;
+export const FOCUS_MAX_ZOOM = 1.25;
+
+/** The viewport that centres `rect` (a window) as large as it can be read comfortably. */
+export const focusViewport = (rect: Rect, screen: Size): Viewport =>
+  fitRect(rect, screen, FOCUS_PADDING, FOCUS_MAX_ZOOM);
+
+/**
+ * The viewport at `progress` (0 to 1, eased out) of a glide. The zoom changes geometrically and
+ * the pan follows it, so the board scales about one fixed screen point instead of swerving.
+ */
+export const glideViewport = (from: Viewport, to: Viewport, progress: number): Viewport => {
+  if (progress >= 1) return to;
+  const eased = 1 - (1 - progress) ** 3;
+  const zoom = from.zoom * (to.zoom / from.zoom) ** eased;
+  const share = to.zoom === from.zoom ? eased : (zoom - from.zoom) / (to.zoom - from.zoom);
+  return {
+    x: from.x + (to.x - from.x) * share,
+    y: from.y + (to.y - from.y) * share,
+    zoom,
+  };
+};

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resizeRect, snapMovedRect, snapResizedRect } from './windowGeometry.ts';
+import { landResize, resizeRect, snapMovedRect, snapResizedRect } from './windowGeometry.ts';
 
 const min = { width: 96, height: 96 };
 const start = { x: 0, y: 0, width: 192, height: 192 };
@@ -44,6 +44,21 @@ describe('window geometry', () => {
       y: -24,
       width: 192,
       height: 192,
+    });
+  });
+
+  it('snaps the dragged edge to a neighbour within the same screen distance at any zoom', () => {
+    const above = { x: 0, y: -240, width: 480, height: 216 };
+    const dragged = { x: 32, y: 0, width: 472, height: 192 };
+    // 32 world units is 32 screen pixels at zoom 1, too far: the grid decides.
+    expect(landResize(dragged, 'w', min, { neighbours: [above], zoom: 1 })).toEqual({
+      rect: { x: 24, y: 0, width: 480, height: 192 },
+      guides: [],
+    });
+    // At zoom 0.5 it is 16 screen pixels: the left edge lines up, the right edge stays.
+    expect(landResize(dragged, 'w', min, { neighbours: [above], zoom: 0.5 })).toEqual({
+      rect: { x: 0, y: 0, width: 504, height: 192 },
+      guides: [{ x1: 0, y1: -240, x2: 0, y2: 192 }],
     });
   });
 });

@@ -9,6 +9,7 @@ import type {
   TurnResultContent,
   UserPrompt,
 } from '../src/runtime/agent-runtime.ts';
+import { promptText } from '../src/sessions/attachments.ts';
 
 /** Fake Agent SDK sessions: tests drive their output by hand. */
 export class FakeSession implements RuntimeSession {
@@ -27,9 +28,9 @@ export class FakeSession implements RuntimeSession {
   send(prompt: UserPrompt): void {
     this.prompts.push(prompt);
   }
-  /** Each prompt's texts, joined. */
+  /** Each prompt's text, its messages joined. */
   get sent(): string[] {
-    return this.prompts.map((p) => p.texts.join('\n\n'));
+    return this.prompts.map((p) => p.messages.map(promptText).join('\n\n'));
   }
   emit(...outputs: RuntimeOutput[]): void {
     for (const o of outputs) this.hooks.onOutput(o);

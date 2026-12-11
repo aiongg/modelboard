@@ -1,5 +1,6 @@
 <script lang="ts">
   import Folder from '@lucide/svelte/icons/folder';
+  import { activityLabel, type AgentActivity } from '../../lib/core/agentStatus.ts';
   import Icon from '../atoms/Icon.svelte';
 
   interface Props {
@@ -7,19 +8,37 @@
     /** `~/…` path. */
     path: string;
     open: boolean;
+    /** The workspace shown now. */
+    current?: boolean;
+    /** The most urgent activity among its chats, shown as a dot. */
+    activity?: AgentActivity;
     onSelect: () => void;
   }
 
-  let { name, path, open, onSelect }: Props = $props();
+  let { name, path, open, current = false, activity = 'idle', onSelect }: Props = $props();
+
+  const activityText = $derived(activityLabel(activity, 'running'));
 </script>
 
-<button type="button" class="row" onclick={onSelect}>
-  <span class="icon"><Icon icon={Folder} size={16} /></span>
+<button
+  type="button"
+  class="row"
+  class:current
+  aria-current={current ? 'true' : undefined}
+  onclick={onSelect}
+>
+  <span class="icon">
+    <Icon icon={Folder} size={16} />
+    {#if activity !== 'idle'}
+      <span class="dot {activity}" title={activityText}></span>
+      <span class="visually-hidden">{activityText}</span>
+    {/if}
+  </span>
   <span class="text">
     <span class="name">{name}</span>
     <span class="path">{path}</span>
   </span>
-  {#if open}<span class="open" title="Open as a tab">Open</span>{/if}
+  {#if open && !current}<span class="open" title="Open as a tab">Open</span>{/if}
 </button>
 
 <style>
@@ -28,7 +47,7 @@
     align-items: center;
     gap: var(--space-3);
     width: 100%;
-    min-height: 44px;
+    min-height: max(36px, var(--touch-min, 0px));
     padding: var(--space-1) var(--space-3);
     border: 0;
     border-radius: var(--radius-md);
@@ -41,9 +60,50 @@
     background: var(--color-surface-hover);
   }
 
+  .current,
+  .current:hover {
+    background: var(--color-accent-soft);
+  }
+
+  .current .icon,
+  .current .name {
+    color: var(--color-accent);
+  }
+
   .icon {
+    position: relative;
     display: inline-grid;
     color: var(--color-ink-muted);
+  }
+
+  /* A halo of the surface colour keeps the dot apart from the icon, also on the current row. */
+  .dot {
+    position: absolute;
+    top: -3px;
+    right: -4px;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px var(--color-surface);
+  }
+
+  .waiting {
+    background: var(--color-warning);
+  }
+
+  .error {
+    background: var(--color-danger);
+  }
+
+  .unread {
+    background: var(--color-success);
+  }
+
+  /* A ring: in progress, nothing to do yet; and unlike a filled dot it stays apart from the
+     accent-coloured icon of the current row. */
+  .working {
+    border: 2px solid var(--color-busy);
+    background: var(--color-surface);
   }
 
   .text {

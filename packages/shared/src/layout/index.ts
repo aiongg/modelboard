@@ -2,4 +2,5 @@
 export * from './grid.ts';
 export * from './place.ts';
 export * from './reflow.ts';
+export * from './snap.ts';
 export * from './tidy.ts';

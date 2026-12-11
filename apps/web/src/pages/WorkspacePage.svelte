@@ -13,7 +13,7 @@
     type WorkspaceId,
   } from '@modelboard/shared';
   import { flushSync, untrack } from 'svelte';
-  import { BOARD_ITEM_KINDS, BOARD_TOOLS, itemView } from '../boardItems/registry.ts';
+  import { BOARD_ITEM_KINDS, BOARD_TOOLS, itemCard, itemView } from '../boardItems/registry.ts';
   import type { BoardItemContext } from '../boardItems/types.ts';
   import Button from '../components/atoms/Button.svelte';
   import Panel from '../components/atoms/Panel.svelte';
@@ -26,6 +26,7 @@
   import BoardLayout from '../components/templates/BoardLayout.svelte';
   import type { WindowControls, WindowRemoval } from '../components/types.ts';
   import { isBusy } from '../lib/core/agentStatus.ts';
+  import { overviewBelowZoom } from '../lib/core/overview.ts';
   import {
     NO_DWELL,
     dwellRemaining,
@@ -33,25 +34,29 @@
     type DropCandidate,
     type DwellState,
   } from '../lib/core/attachDrop.ts';
-  import { hasCommandModifier, isEditableTarget } from '../lib/actions/keyboard.ts';
+  import { hasCommandModifier, isEditableTarget, isOverlayOpen } from '../lib/actions/keyboard.ts';
   import { MAX_ZOOM, MIN_ZOOM, screenToWorld, type Viewport } from '../lib/core/viewport.ts';
   import { routePath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
     getBoardStores,
     getCommandsStore,
+    getUploadsStore,
     getDevicePrefsStore,
     getFileGateway,
     getLayoutStore,
     getRouter,
+    getDiffGateway,
     getGithubStore,
     getSettingsStore,
     getViewportStore,
     getWorkspacesStore,
   } from '../lib/state/context.ts';
   import { agentChatActions, agentChatData } from './agentChat.ts';
+  import { agentUploadActions } from './fileUploads.ts';
   import { boardItemActions } from './boardActions.ts';
   import { chatFileLinks } from './fileLinks.ts';
+  import { diffSource } from './diffSource.ts';
   import { fileSource, workspaceFolderName } from './fileSource.ts';
   import { agentChipView } from './itemChips.ts';
   import { itemPath, routedItem, type ItemRoute } from './itemRoutes.ts';
@@ -65,6 +70,7 @@
   let { workspaceId, focusRoute }: Props = $props();
 
   const boards = getBoardStores();
+  const uploads = getUploadsStore();
   const agents = getAgentsStore();
   const settings = getSettingsStore();
   const commands = getCommandsStore();
@@ -74,6 +80,7 @@
     note: 'Note',
     github: 'GitHub window',
     file: 'File window',
+    diff: 'Diff window',
   };
   const camera = getViewportStore();
   const layout = getLayoutStore();
@@ -82,6 +89,8 @@
   const fileGateway = getFileGateway();
   const workspaces = getWorkspacesStore();
   const files = $derived(fileSource(fileGateway, workspaceId));
+  const diffGateway = getDiffGateway();
+  const diff = $derived(diffSource(diffGateway, workspaceId));
 
   const board = $derived(boards.get(workspaceId));
   /** `attachItem` is what dropping a window onto an agent's window does. */
@@ -201,7 +210,7 @@
     get compact() {
       return layout.compact;
     },
-    agentChat: (id) => agentChatData(agents, settings, board, commands, id, workspaceId),
+    agentChat: (id) => agentChatData(agents, settings, board, commands, id, workspaceId, uploads),
     agentActions: (id) =>
       agentChatActions(
         agents,
@@ -212,6 +221,7 @@
         (itemId) => {
           focusWindow(board.items.get(itemId));
         },
+        agentUploadActions(board, agents, uploads, workspaceId, id),
         chatFileLinks(board, workspaces, workspaceId, id, () => camera.worldCentre, showFileWindow),
       ),
     onOpenItem: openItem,
@@ -225,6 +235,9 @@
     onNoteText: (id, text) => {
       board.editNoteText(id, text);
     },
+    onNoteColor: (id, color) => {
+      board.setNoteColor(id, color);
+    },
     onNoteCommit: (id) => {
       board.commitText(id);
     },
@@ -236,6 +249,23 @@
     },
     onFileNavigate: (id, path) => {
       board.navigateFile(id, path);
+    },
+    onFileSelect: (id, selection) => {
+      board.setFileSelection(id, selection);
+    },
+    get diff() {
+      return diff;
+    },
+    onDiffChange: (id, change) => {
+      board.setDiffData(id, change);
+    },
+    onDiffOpenFile: (id, path) => {
+      const anchor = board.items.get(id);
+      const opened = board.openFile(path, null, {
+        beside: id,
+        centre: anchor ? { x: anchor.x, y: anchor.y } : camera.worldCentre,
+      });
+      if (opened !== null) showFileWindow(opened);
     },
     onDelete: (id) => {
       board.deleteItem(id);
@@ -249,6 +279,20 @@
     },
   };
 
+  /** Chat body text size in CSS pixels, read from its token. */
+  function chatTextPx(): number {
+    const probe = document.createElement('span');
+    probe.style.fontSize = 'var(--text-chat)';
+    document.body.append(probe);
+    const px = Number.parseFloat(getComputedStyle(probe).fontSize);
+    probe.remove();
+    return px;
+  }
+
+  const overviewBelow = overviewBelowZoom(chatTextPx());
+  /** Large screens zoomed out too far to read a chat: windows show overview cards. */
+  const overview = $derived(!layout.compact && camera.zoom < overviewBelow);
+
   function removal(item: BoardItem): WindowRemoval {
     const run = () => {
       board.deleteItem(item.id);
@@ -259,6 +303,9 @@
     }
     if (item.kind === 'github') {
       return { label: 'Close GitHub window', icon: X, warning: null, confirmLabel: 'Close', run };
+    }
+    if (item.kind === 'diff') {
+      return { label: 'Close diff window', icon: X, warning: null, confirmLabel: 'Close', run };
     }
     if (item.kind === 'file') {
       return { label: 'Close file window', icon: X, warning: null, confirmLabel: 'Close', run };
@@ -310,6 +357,10 @@
     github: () => undefined,
     file: () => {
       const id = board.createFile(camera.worldCentre);
+      if (id && layout.compact) openItem(id);
+    },
+    diff: () => {
+      const id = board.createDiff(camera.worldCentre);
       if (id && layout.compact) openItem(id);
     },
   };
@@ -367,18 +418,42 @@
     if (id) showFileWindow(id);
   }
 
+  /**
+   * Escape cancels a window drag, or else returns from a zoom to a window. This listens last, so
+   * whatever else took the key has marked it.
+   */
+  function onEscapeKey(event: KeyboardEvent) {
+    if (movingId !== null) {
+      event.preventDefault();
+      dragCancelled = true;
+      stepDrop();
+      return;
+    }
+    if (layout.compact || event.defaultPrevented || event.repeat || event.isComposing) return;
+    // A text input or an open dialog uses Escape itself, without marking it.
+    if (event.target instanceof HTMLInputElement || document.querySelector('dialog[open]')) return;
+    if (camera.returnFromZoom()) event.preventDefault();
+  }
+
   function onWindowKeydown(event: KeyboardEvent) {
     if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'p') {
       event.preventDefault();
       quickOpen = true;
       return;
     }
-    if (event.key === 'Escape' && movingId !== null) {
-      dragCancelled = true;
-      stepDrop();
+    if (event.key === 'Escape') {
+      onEscapeKey(event);
       return;
     }
     if (event.repeat || isEditableTarget(event.target) || hasCommandModifier(event)) return;
+    // By key position: Shift+2 types a different character on each layout.
+    if (event.shiftKey && event.code === 'Digit2') {
+      const item = activeId === null ? undefined : board.items.get(activeId);
+      if (layout.compact || !item || isOverlayOpen()) return;
+      event.preventDefault();
+      camera.zoomToRect(item);
+      return;
+    }
     const key = event.key.toLowerCase();
     const tool = BOARD_TOOLS.find((t) => t.shortcut.toLowerCase() === key);
     if (!tool) return;
@@ -450,12 +525,17 @@
           onRect={(rect: Rect) => {
             board.setRect(item.id, rect);
           }}
+          neighbours={() => [...board.items.values()].filter((other) => other.id !== item.id)}
           onFront={() => {
             board.bringToFront(item.id);
           }}
           onActivate={() => {
             activeId = item.id;
           }}
+          onZoomTo={() => {
+            camera.zoomToRect(item);
+          }}
+          card={overview ? itemCard(item, itemContext) : null}
           onCommit={() => {
             board.commit(item.id);
           }}
