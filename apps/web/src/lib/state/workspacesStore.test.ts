@@ -70,3 +70,28 @@ it('adds workspaces a feed lists that it missed, and leaves known tabs alone', (
   expect(store.tabs.map((w) => w.id)).toEqual([known.id, fresh.id]);
   expect(store.all.get(known.id)?.tabIndex).toBe(0);
 });
+
+it('makes tab labels unique only among workspaces of the same machine', async () => {
+  const a = workspace('/home/me/a/cgui', 0);
+  const b = workspace('/home/me/b/cgui', 1);
+  const remote = workspace('/Users/me/a/cgui', 0);
+  const storage: KeyedStorage<MachineWorkspaces> = {
+    loadAll: () => [[mac, { homeDir: '/Users/me', workspaces: [remote] }]],
+    save: vi.fn(),
+    remove: vi.fn(),
+  };
+  const gateway: WorkspaceGateway = {
+    getMeta: () => Promise.resolve({ homeDir: '/home/me', version: '1' }),
+    listWorkspaces: () => Promise.resolve([a, b]),
+    openWorkspace: vi.fn(),
+    updateWorkspace: vi.fn(),
+    listDirs: vi.fn(),
+    createDir: vi.fn(),
+  };
+  const store = new WorkspacesStore(gateway, storage);
+  await store.load();
+
+  expect(store.label(a)).toBe('a/cgui');
+  expect(store.label(b)).toBe('b/cgui');
+  expect(store.label(remote)).toBe('cgui');
+});
