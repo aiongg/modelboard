@@ -226,6 +226,34 @@ describe('SessionManager', () => {
     }
   });
 
+  it('counts the idle time from the end of a turn the session started by itself', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const t = await setup();
+      const agent = await t.newAgent();
+      await t.send(agent.id, 'hi');
+      const session = await t.turnSent(0);
+      session.endTurn();
+      await t.statusIs(agent.id, 'idle');
+      // The idle timeout is 60 s: the session's own turn runs from 40 s to 56 s.
+      await vi.advanceTimersByTimeAsync(40_000);
+      session.emit({
+        type: 'entry',
+        entry: { id: 'self:0' as EntryId, kind: 'assistant_text', text: 'done' },
+      });
+      await vi.advanceTimersByTimeAsync(16_000);
+      session.endTurn();
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(session.closed).toBe(false);
+      await vi.advanceTimersByTimeAsync(52_000);
+      expect(session.closed).toBe(false);
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(session.closed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shows a turn the session starts by itself as running, and keeps its session open', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
