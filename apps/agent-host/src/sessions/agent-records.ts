@@ -11,8 +11,9 @@ import type {
   Timestamp,
   WorkspaceId,
 } from '@modelboard/shared';
+import type { Logger } from 'pino';
 import type { EntryContent } from '../runtime/agent-runtime.ts';
-import { LiveTail } from './live-tail.ts';
+import { LIVE_TAIL_MAX, LiveTail } from './live-tail.ts';
 import { anchorAtEnd } from './session-files.ts';
 import type { CurrentSession, MarkAnchor, SessionFiles } from './session-files.ts';
 import { mergeTranscript, toTranscriptMark } from './transcript-merge.ts';
@@ -50,12 +51,20 @@ export class AgentRecords {
   readonly #files: SessionFiles;
   readonly #tails = new Map<AgentId, LiveTail>();
   readonly #anchors = new Map<AgentId, MarkAnchor>();
+  readonly #logger: Pick<Logger, 'warn'> | null;
 
-  constructor(repos: Repositories, events: EventPublisher, clock: Clock, files: SessionFiles) {
+  constructor(
+    repos: Repositories,
+    events: EventPublisher,
+    clock: Clock,
+    files: SessionFiles,
+    logger: Pick<Logger, 'warn'> | null = null,
+  ) {
     this.#repos = repos;
     this.#events = events;
     this.#clock = clock;
     this.#files = files;
+    this.#logger = logger;
   }
 
   async get(id: AgentId): Promise<Agent> {
@@ -87,7 +96,7 @@ export class AgentRecords {
    * into the live tail with the content, and anchors follow the entries published here.
    */
   track(id: AgentId, anchor: MarkAnchor): void {
-    if (!this.#tails.has(id)) this.#tails.set(id, new LiveTail());
+    this.#tail(id);
     this.#anchors.set(id, anchor);
   }
 
@@ -113,11 +122,7 @@ export class AgentRecords {
   publishEntry(id: AgentId, content: EntryContent): Promise<AgentEntry> {
     return this.serial(id, async () => {
       const workspaceId = await this.#workspaceOf(id);
-      let tail = this.#tails.get(id);
-      if (!tail) {
-        tail = new LiveTail();
-        this.#tails.set(id, tail);
-      }
+      const tail = this.#tail(id);
       const { entry, isNew } = tail.put({ ...content, agentId: id, createdAt: this.#clock.now() });
       if (isNew) this.setAnchor(id, { afterEntryId: entry.id });
       this.#events.publish(workspaceId, { type: 'agent.entry', entry });
@@ -267,6 +272,21 @@ export class AgentRecords {
     const seq = merged.find((e) => e.id === entryId)?.seq;
     if (seq === undefined) throw new NotFoundError('mark', entryId);
     return seq;
+  }
+
+  #tail(id: AgentId): LiveTail {
+    let tail = this.#tails.get(id);
+    if (!tail) {
+      const onOverflow = (): void => {
+        this.#logger?.warn(
+          { agentId: id, max: LIVE_TAIL_MAX },
+          'the session file confirms no live entries; the live tail drops its oldest',
+        );
+      };
+      tail = new LiveTail(Date.now, { onOverflow });
+      this.#tails.set(id, tail);
+    }
+    return tail;
   }
 
   async #workspaceOf(id: AgentId): Promise<WorkspaceId> {

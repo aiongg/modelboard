@@ -17,9 +17,15 @@ import type { FileUserLine, SessionFileView } from '../runtime/session-file.ts';
  * - file entry from the line at byte offset `o`, block `b`: `o + 1 + b` (b capped at 63);
  * - mark anchored after an item on line `o`: `o + 65 + k`, k its rank by mark seq among the
  *   marks resolved to that line (directly or through other marks);
- * - mark with no anchor: before everything in its band, `k - 64` (band 0: `1 + k`);
- * - mark whose anchor is not found: `2^40 + mark seq`, after everything in its band.
- * Band 0 also holds legacy rows at `legacy seq * 1024`, with marks after them as above.
+ * - mark with no anchor: before everything in its band, `k - HEAD_ROOM` (band 0: `1 + k`).
+ * Band 0 also holds legacy rows at `HEAD_ROOM + legacy seq * 1024`, with marks after them as
+ * above.
+ *
+ * A mark whose anchor is in no file (a line that was never written, or not yet) goes by time:
+ * after the last item of its band that is no newer than it and has nothing newer before it, or
+ * at the band's head. Lines appended later always get higher keys than it, so a reader that has
+ * fetched up to it misses none of them; it only moves up, when its anchor or an older line lands.
+ * A live mark whose anchor is not in a file keeps its provisional seq.
  *
  * A line holding an item is at least 65 bytes plus the marks anchored there, so keys never
  * reach the next line's.
@@ -27,21 +33,18 @@ import type { FileUserLine, SessionFileView } from '../runtime/session-file.ts';
 
 const MAX_BLOCK = 63;
 const MARK_GAP = 65;
-const HEAD_ROOM = 64;
-const FALLBACK_LOCAL = 2 ** 40;
+/** Room for marks with nothing before them: just below their band, or band 0's legacy rows. */
+const HEAD_ROOM = 2 ** 32;
 const LEGACY_SCALE = 1024;
 const PROVISIONAL_TICKS_PER_MS = 256;
 
 export const fileKey = (ordinal: number, lineOffset: number, block: number): number =>
   ordinal * SPAN + lineOffset + 1 + Math.min(block, MAX_BLOCK);
 
-export const legacyKey = (legacySeq: number): number => legacySeq * LEGACY_SCALE;
-
-export const fallbackKey = (ordinal: number, markSeq: number): number =>
-  ordinal * SPAN + FALLBACK_LOCAL + markSeq;
+export const legacyKey = (legacySeq: number): number => HEAD_ROOM + legacySeq * LEGACY_SCALE;
 
 const headKey = (ordinal: number, rank: number): number =>
-  ordinal === 0 ? 1 + rank : ordinal * SPAN - HEAD_ROOM + Math.min(rank, HEAD_ROOM - 1);
+  ordinal === 0 ? 1 + rank : ordinal * SPAN - HEAD_ROOM + rank;
 
 /** The next provisional seq after `prev`: increasing, and across worker restarts too. */
 export const nextProvisionalSeq = (prev: number, nowMs: number): number =>
@@ -79,6 +82,11 @@ export interface TranscriptSources {
   marks: readonly TranscriptMark[];
   /** Archived entries kept from before transcripts were read from files; band 0. */
   legacy?: readonly AgentEntry[];
+  /**
+   * Rows a worker of an earlier release wrote after the archive: not confirmed by a file yet,
+   * so they follow everything with provisional seqs, in creation order.
+   */
+  lateLegacy?: readonly AgentEntry[];
   /** Entries the worker emitted that may not be in a file yet, with provisional seqs. */
   live?: readonly AgentEntry[];
 }
@@ -139,8 +147,7 @@ const blockGroups = (blocks: readonly (string | null)[]): { block: number; end: 
 type Base =
   | { kind: 'line'; ordinal: number; lineOffset: number }
   | { kind: 'legacy'; seq: number }
-  | { kind: 'head'; ordinal: number }
-  | { kind: 'fallback' };
+  | { kind: 'head'; ordinal: number };
 
 const COMPACTED_TEXT = 'Conversation compacted';
 
@@ -152,9 +159,36 @@ const baseKey = (base: Base): string => {
       return `g:${String(base.seq)}`;
     case 'head':
       return `h:${String(base.ordinal)}`;
-    case 'fallback':
-      return 'f';
   }
+};
+
+/** Items in key order, each with the newest creation time up to it, to place marks by time. */
+interface Timeline {
+  until: number[];
+  bases: Base[];
+}
+
+const timelineOf = (items: { order: number; time: number; base: Base }[]): Timeline => {
+  items.sort((a, b) => a.order - b.order);
+  let newest = -Infinity;
+  const until: number[] = [];
+  for (const item of items) {
+    newest = Math.max(newest, item.time);
+    until.push(newest);
+  }
+  return { until, bases: items.map((i) => i.base) };
+};
+
+/** The last item with nothing newer than `time` up to it; null if the first is newer. */
+const lastBefore = ({ until, bases }: Timeline, time: number): Base | null => {
+  let lo = 0;
+  let hi = until.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if ((until[mid] ?? Infinity) <= time) lo = mid + 1;
+    else hi = mid;
+  }
+  return bases[lo - 1] ?? null;
 };
 
 /**
@@ -252,38 +286,95 @@ export function mergeTranscript(sources: TranscriptSources): AgentEntry[] {
     }
   }
 
-  const legacy = (sources.legacy ?? []).filter((row) => !positions.has(row.id));
+  // A legacy row with a mark's id is that mark rewritten by an earlier release's worker (a
+  // permission decided after the prune moved the request): its fields are the newer ones. The
+  // prune has reconciled user messages, which keep the mark's.
+  const markIds = new Set(sources.marks.map((m) => m.entry.id as string));
+  const rewrites = new Map<string, AgentEntry>();
+  const unplaced = (rows: readonly AgentEntry[]): AgentEntry[] =>
+    rows.filter((row) => {
+      if (!markIds.has(row.id)) return !positions.has(row.id);
+      rewrites.set(row.id, row);
+      return false;
+    });
+  const withRewrite = (mark: TranscriptMark): AgentEntryDraft => {
+    const row = rewrites.get(mark.entry.id);
+    return row && mark.entry.kind !== 'user_message' ? row : mark.entry;
+  };
+  const legacy = unplaced(sources.legacy ?? []);
+  const late = unplaced(sources.lateLegacy ?? []);
   for (const row of legacy) positions.set(row.id, { kind: 'legacy', seq: row.seq });
 
-  // Other marks follow their anchor, through other marks if need be.
+  const timelines = new Map<number, Timeline>();
+  const timeline = (ordinal: number): Timeline => {
+    const known = timelines.get(ordinal);
+    if (known) return known;
+    const items: { order: number; time: number; base: Base }[] = [];
+    if (ordinal === 0) {
+      for (const row of legacy) {
+        const base: Base = { kind: 'legacy', seq: row.seq };
+        items.push({ order: row.seq, time: Date.parse(row.createdAt), base });
+      }
+    }
+    const file = sources.bands.find((b) => b.ordinal === ordinal)?.file;
+    if (file) {
+      const add = (x: { lineOffset: number; createdAt: string }): void => {
+        const base: Base = { kind: 'line', ordinal, lineOffset: x.lineOffset };
+        items.push({ order: x.lineOffset, time: Date.parse(x.createdAt), base });
+      };
+      for (const item of file.entries()) add(item);
+      for (const line of file.userLines()) add(line);
+      for (const c of file.compactions()) add(c);
+    }
+    const made = timelineOf(items);
+    timelines.set(ordinal, made);
+    return made;
+  };
+
+  // Other marks follow their anchor, through other marks if need be, or else go by time.
   const markById = new Map(anchored.map((m) => [m.entry.id as string, m]));
   const resolved = new Map<string, Base>();
+  /** Marks placed by time, directly or through the mark they follow. */
+  const byTime = new Set<string>();
   const resolve = (mark: TranscriptMark, seen: Set<string>): Base => {
     const done = resolved.get(mark.entry.id);
     if (done) return done;
     let base: Base;
     const anchor = mark.afterEntryId;
+    const ordinal = mark.sessionOrdinal ?? 0;
     if (anchor === null) {
-      base = { kind: 'head', ordinal: mark.sessionOrdinal ?? 0 };
+      base = { kind: 'head', ordinal };
     } else {
       const known = positions.get(anchor);
       const via = markById.get(anchor);
-      if (known) base = known;
-      else if (via && !seen.has(anchor)) base = resolve(via, seen.add(mark.entry.id));
-      else base = { kind: 'fallback' };
+      if (known) {
+        base = known;
+      } else if (via && !seen.has(anchor)) {
+        base = resolve(via, seen.add(mark.entry.id));
+        if (byTime.has(anchor)) byTime.add(mark.entry.id);
+      } else {
+        const time = Date.parse(mark.entry.createdAt);
+        base = lastBefore(timeline(ordinal), time) ?? { kind: 'head', ordinal };
+        byTime.add(mark.entry.id);
+      }
     }
     resolved.set(mark.entry.id, base);
     return base;
   };
+  const liveSeq = new Map((sources.live ?? []).map((e) => [e.id as string, e.seq]));
   const groups = new Map<string, { base: Base; marks: TranscriptMark[] }>();
   for (const mark of anchored) {
     const base = resolve(mark, new Set());
+    const live = byTime.has(mark.entry.id) ? liveSeq.get(mark.entry.id) : undefined;
+    if (live !== undefined) {
+      out.set(mark.entry.id, { ...withRewrite(mark), seq: live });
+      continue;
+    }
     const key = baseKey(base);
     const group = groups.get(key) ?? { base, marks: [] };
     group.marks.push(mark);
     groups.set(key, group);
   }
-  const liveSeq = new Map((sources.live ?? []).map((e) => [e.id as string, e.seq]));
   for (const { base, marks } of groups.values()) {
     marks.sort((a, b) => a.seq - b.seq);
     marks.forEach((mark, rank) => {
@@ -298,16 +389,22 @@ export function mergeTranscript(sources: TranscriptSources): AgentEntry[] {
         case 'head':
           seq = headKey(base.ordinal, rank);
           break;
-        case 'fallback':
-          seq = liveSeq.get(mark.entry.id) ?? fallbackKey(mark.sessionOrdinal ?? 0, mark.seq);
-          break;
       }
-      out.set(mark.entry.id, { ...mark.entry, seq });
+      out.set(mark.entry.id, { ...withRewrite(mark), seq });
     });
   }
 
   for (const row of legacy) {
     if (!out.has(row.id)) out.set(row.id, { ...row, seq: legacyKey(row.seq) });
+  }
+  let lateSeq = 0;
+  const lateOrder = late.toSorted(
+    (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.seq - b.seq,
+  );
+  for (const row of lateOrder) {
+    if (out.has(row.id)) continue;
+    lateSeq = nextProvisionalSeq(lateSeq, Date.parse(row.createdAt));
+    out.set(row.id, { ...row, seq: lateSeq });
   }
 
   for (const entry of sources.live ?? []) {

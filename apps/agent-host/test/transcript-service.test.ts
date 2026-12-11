@@ -27,6 +27,7 @@ import { sql } from 'kysely';
 import { pino } from 'pino';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { matchUserMarks, pruneLegacyEntries } from '../src/sessions/legacy-entries.ts';
+import { AgentSessionFiles, SessionFileIndexes } from '../src/sessions/session-files.ts';
 import { TranscriptService } from '../src/sessions/transcript-service.ts';
 import { transcriptPath } from '../src/sessions/transcripts.ts';
 import {
@@ -88,6 +89,7 @@ beforeEach(async () => {
   live = null;
   service = new TranscriptService({
     repos,
+    tx: new KyselyTransactionRunner(db),
     configDirs: () => Promise.resolve([dirA(), dirB()]),
     liveTail: () => Promise.resolve(live),
     logger: pino({ level: 'silent' }),
@@ -106,12 +108,15 @@ const writeSession = (configDir: string, sessionId: string, lines: readonly Line
 };
 
 /** Stores a row in the old content table, as a worker of an earlier release writes it. */
-const legacyRow = async (row: Record<string, unknown> & { id: string; kind: string }) => {
+const legacyRow = async (
+  row: Record<string, unknown> & { id: string; kind: string },
+  createdAt: Timestamp = NOW,
+) => {
   const { id, kind, ...fields } = row;
-  await sql`insert into agent_entries (id, agent_id, seq, kind, data, created_at)
+  await sql`insert or replace into agent_entries (id, agent_id, seq, kind, data, created_at)
     values (${id}, ${agentId},
       (select coalesce(max(seq), 0) + 1 from agent_entries where agent_id = ${agentId}),
-      ${kind}, ${JSON.stringify(fields)}, ${NOW})`.execute(db);
+      ${kind}, ${JSON.stringify(fields)}, ${createdAt})`.execute(db);
 };
 
 const userMark = (id: string, text: string | null, extra: { claudeUuid?: string } = {}) =>
@@ -219,6 +224,91 @@ describe('TranscriptService', () => {
     const running = await service.listEntries(agentId, 0);
     expect(running.map((e) => e.id)).toContain(`transcript-missing:${S2}`);
     expect(running.map((e) => e.id)).not.toContain(`transcript-missing:${S3}`);
+  });
+  it('shows rows an earlier release wrote after the migration last, and its mark rewrites', async () => {
+    const u1 = '00000000-0000-4000-9000-000000000001';
+    const before = '2026-01-02T03:00:00.000Z' as Timestamp;
+    const after = '2026-01-02T03:10:00.000Z' as Timestamp;
+    writeSession(dirA(), S1, [userLine('hello', {}, u1), assistantLine('msg_1', text('Hi'))]);
+    await repos.sessions.upsert(agentId, S1, NOW, dirA());
+    await userMark('m-hello', null, { claudeUuid: u1 });
+    const permission = {
+      kind: 'permission_request',
+      requestId: 'r1',
+      toolName: 'Bash',
+      input: {},
+      title: null,
+      reason: null,
+    };
+    await repos.marks.insert({
+      id: 'perm' as EntryId,
+      agentId,
+      kind: 'permission_request',
+      sessionOrdinal: 1,
+      afterEntryId: 'msg_1:0' as EntryId,
+      claudeUuid: null,
+      blockIndex: null,
+      data: { ...permission, decision: 'pending' },
+      createdAt: NOW,
+    });
+    await legacyRow({ id: 'old:0', kind: 'assistant_text', text: 'Archived' }, before);
+    // The old worker decides the request the prune moved, then goes on with its seqs from 1.
+    await legacyRow({ ...permission, id: 'perm', decision: 'allowed' }, after);
+    await legacyRow({ id: 'msg_2:0', kind: 'assistant_text', text: 'Late' }, after);
+    await legacyRow({ id: 'late-turn', kind: 'notice', text: 'Stopped' }, after);
+
+    const all = await service.listEntries(agentId, 0);
+    expect(summary(all)).toEqual([
+      'assistant_text:Archived',
+      'user_message:hello',
+      'assistant_text:Hi',
+      'permission_request:perm',
+      'assistant_text:Late',
+      'notice:Stopped',
+    ]);
+    expect(all.find((e) => e.id === 'perm')).toMatchObject({ decision: 'allowed' });
+    // A reader that has every final entry still gets the late rows.
+    const cursor = all.filter((e) => !isProvisionalSeq(e.seq)).at(-1)?.seq ?? 0;
+    expect(summary(await service.listEntries(agentId, cursor))).toEqual([
+      'assistant_text:Late',
+      'notice:Stopped',
+    ]);
+    // Once the file has a late row, it shows from there.
+    writeSession(dirA(), S1, [
+      userLine('hello', {}, u1),
+      assistantLine('msg_1', text('Hi')),
+      assistantLine('msg_2', text('Late')),
+    ]);
+    const confirmed = await service.listEntries(agentId, 0);
+    expect(summary(confirmed).at(-2)).toBe('assistant_text:Late');
+    expect(confirmed.find((e) => e.id === 'msg_2:0')?.seq).toBeLessThan(PROVISIONAL_SEQ_MIN);
+  });
+});
+
+describe('AgentSessionFiles', () => {
+  it("reuses the cached index of the agent's session file", async () => {
+    writeSession(dirA(), S1, [userLine('hello'), assistantLine('msg_1', text('Hi'))]);
+    const agent = await repos.agents.findById(agentId);
+    if (!agent) throw new Error('no agent');
+    await repos.agents.updateRuntime(agentId, { ...agent, claudeSessionId: S1 }, NOW);
+    const logger = pino({ level: 'silent' });
+    const files = new AgentSessionFiles(
+      repos,
+      systemClock,
+      () => Promise.resolve([dirA()]),
+      logger,
+      new SessionFileIndexes(logger),
+    );
+    const first = await files.current(agentId);
+    expect(first.index?.lastEntryId).toBe('msg_1:0');
+    writeSession(dirA(), S1, [
+      userLine('hello'),
+      assistantLine('msg_1', text('Hi')),
+      assistantLine('msg_2', text('More')),
+    ]);
+    const second = await files.current(agentId);
+    expect(second.index).toBe(first.index);
+    expect(second.index?.lastEntryId).toBe('msg_2:0');
   });
 });
 

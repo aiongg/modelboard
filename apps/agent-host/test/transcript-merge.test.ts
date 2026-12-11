@@ -251,6 +251,48 @@ describe('mergeTranscript', () => {
     ]);
   });
 
+  it('places a mark whose anchor never lands by time, below every line written after it', async () => {
+    const atTime = (line: Line, minute: number): Line => ({
+      ...line,
+      timestamp: `2026-01-02T03:${String(minute).padStart(2, '0')}:00.000Z`,
+    });
+    const lines = [
+      atTime(assistantLine('msg_1', text('one')), 1),
+      atTime(assistantLine('msg_2', text('two')), 2),
+      atTime(assistantLine('msg_3', text('three')), 4),
+    ];
+    const lost = (id: string, seq: number) =>
+      mark(
+        {
+          id: id as EntryId,
+          agentId,
+          createdAt: '2026-01-02T03:03:00.000Z' as Timestamp,
+          kind: 'notice',
+          text: id,
+        },
+        'never-written',
+        seq,
+      );
+    // Many marks with nothing before them, past what the head once had room for.
+    const heads = Array.from({ length: 70 }, (_, i) => notice(`head-${String(i)}`, null, 10 + i));
+    const marks = [lost('lost', 1), ...heads];
+    const file = await indexOf('s.jsonl', jsonl(lines.slice(0, 2)));
+    const bands = [{ ordinal: 1, file }];
+    const before = mergeTranscript({ agentId, bands, marks });
+    expect(before.slice(-3).map((e) => e.id)).toEqual(['msg_1:0', 'msg_2:0', 'lost']);
+    const lostSeq = before.at(-1)?.seq ?? Infinity;
+    expect(lostSeq).toBeLessThan(2 * SPAN);
+
+    await writeFile(file.path, jsonl(lines));
+    await file.update();
+    const after = mergeTranscript({ agentId, bands, marks });
+    const seqs = after.map((e) => e.seq);
+    expect(new Set(seqs).size).toBe(seqs.length);
+    expect(after.slice(-3).map((e) => e.id)).toEqual(['msg_2:0', 'lost', 'msg_3:0']);
+    expect(after.find((e) => e.id === 'lost')?.seq).toBe(lostSeq);
+    expect(after.at(-1)?.seq).toBeGreaterThan(lostSeq);
+  });
+
   it('assigns provisional seqs that increase even when the clock does not', () => {
     const a = nextProvisionalSeq(0, 1_800_000_000_000);
     const b = nextProvisionalSeq(a, 1_700_000_000_000);
@@ -358,11 +400,6 @@ describe('transcript keys (property)', () => {
         .anchors.filter((id) => !last.entry(id) && !last.userLine(id) && id.includes('msg'))
         .map((id, i) => liveEntry(id, PROVISIONAL_SEQ_MIN + i + 1));
       const before = mergeTranscript({ agentId, bands, marks, live });
-      // A user message found in a file leaves the place it waited at, and so can the marks
-      // that follow it or share that place: their keys may change, and `agent.rekeyed` says so.
-      const marksMayMove = marks.some(
-        (m) => m.claudeUuid !== null && !indexes.some((x) => x.userLine(m.claudeUuid ?? '')),
-      );
       const markIds = new Set(marks.map((m) => m.entry.id as string));
 
       await Promise.all(paths.map((p, i) => writeFile(p, full[i] ?? '')));
@@ -409,12 +446,26 @@ describe('transcript keys (property)', () => {
         }
       }
 
-      // Keys given before the files grew stay, apart from placeholders.
+      // File items keep their keys as files grow. Marks may move: to their anchor or a later
+      // line once it lands, and others then change rank; `agent.rekeyed` says so.
       for (const e of before) {
-        const local = e.seq % SPAN;
-        const placeholder = e.seq >= PROVISIONAL_SEQ_MIN || (local >= 2 ** 40 && local < SPAN - 64);
-        if (placeholder || (marksMayMove && markIds.has(e.id))) continue;
+        if (e.seq >= PROVISIONAL_SEQ_MIN || markIds.has(e.id)) continue;
         expect(bySeq.get(e.id), `${context} ${e.id}`).toBe(e.seq);
+      }
+
+      // What the files add sorts after everything already read in its band, so a reader that
+      // fetched up to there misses none of it. Head marks count with the band they head.
+      const bandOf = (seq: number) => Math.floor((seq + 2 ** 32) / SPAN);
+      const top = new Map<number, number>();
+      for (const e of before) {
+        if (e.seq < PROVISIONAL_SEQ_MIN) {
+          top.set(bandOf(e.seq), Math.max(top.get(bandOf(e.seq)) ?? 0, e.seq));
+        }
+      }
+      const seen = new Set(before.map((e) => e.id as string));
+      for (const e of after) {
+        if (seen.has(e.id)) continue;
+        expect(e.seq, `${context} ${e.id}`).toBeGreaterThan(top.get(bandOf(e.seq)) ?? 0);
       }
     }
   });

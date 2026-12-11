@@ -87,6 +87,7 @@ const setup = async () => {
       socketPath,
       release: dir,
       repos,
+      tx: new KyselyTransactionRunner(db),
       fs: new NodeFileSystem(dir),
       github: NO_GITHUB,
       git: NO_GIT,
