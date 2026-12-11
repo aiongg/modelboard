@@ -1,4 +1,9 @@
-import { DEFAULT_AGENT_TITLE, ENTRIES_PAGE_MAX, ITEM_KIND_SPECS } from '@modelboard/shared';
+import {
+  DEFAULT_AGENT_TITLE,
+  ENTRIES_PAGE_MAX,
+  ITEM_KIND_SPECS,
+  titleMatches,
+} from '@modelboard/shared';
 import type {
   Account,
   AccountName,
@@ -6,7 +11,9 @@ import type {
   AgentEntry,
   AgentId,
   BoardItem,
+  ClosedChat,
   CreateAgentInput,
+  OpenAgentWindowInput,
   Settings,
   UpdateAgentPatch,
   WorkspaceId,
@@ -27,7 +34,14 @@ export const resolveDefaultAccount = async (
   return list.find((a) => a.active)?.name ?? null;
 };
 
-export const makeAgentUseCases = ({ repos, tx, clock, events, accounts }: CoreDeps) => ({
+export const makeAgentUseCases = ({
+  repos,
+  tx,
+  clock,
+  events,
+  accounts,
+  chatSearch,
+}: CoreDeps) => ({
   getAgent: async (id: AgentId): Promise<Agent> => {
     const agent = await repos.agents.findById(id);
     if (!agent) throw new NotFoundError('agent', id);
@@ -124,6 +138,78 @@ export const makeAgentUseCases = ({ repos, tx, clock, events, accounts }: CoreDe
     });
     events.publish(result.agent.workspaceId, { type: 'agent.upserted', agent: result.agent });
     return result;
+  },
+
+  /**
+   * The workspace's agents without a window, newest activity first. A query keeps those whose
+   * title has every word or whose transcript matches in the chat search.
+   */
+  listClosedChats: async (workspaceId: WorkspaceId, query = ''): Promise<ClosedChat[]> => {
+    const workspace = await repos.workspaces.findById(workspaceId);
+    if (!workspace) throw new NotFoundError('workspace', workspaceId);
+    const q = query.trim();
+    const [closed, hits] = await Promise.all([
+      repos.agents.listClosedByWorkspace(workspaceId),
+      q === '' ? Promise.resolve([]) : chatSearch.search(workspace.path, q),
+    ]);
+    const snippets = new Map<string, string>();
+    for (const hit of hits) {
+      if (!snippets.has(hit.claudeSessionId)) snippets.set(hit.claudeSessionId, hit.snippet);
+    }
+    return closed.flatMap((agent) => {
+      const snippet =
+        agent.claudeSessionId === null ? undefined : snippets.get(agent.claudeSessionId);
+      if (snippet === undefined && !titleMatches(agent.title, q)) return [];
+      return [{ agent, snippet: snippet ?? null }];
+    });
+  },
+
+  /**
+   * Puts a closed chat's window back on its workspace's board. Idempotent on itemId; an agent
+   * that has another window is a conflict, so it never gets two.
+   */
+  openWindow: async (
+    agentId: AgentId,
+    input: OpenAgentWindowInput,
+  ): Promise<{ item: BoardItem; created: boolean }> => {
+    const result = await tx.run(async (r) => {
+      const [agent, existingItem, window] = await Promise.all([
+        r.agents.findById(agentId),
+        r.items.findById(input.itemId),
+        r.items.findByAgent(agentId),
+      ]);
+      if (!agent) throw new NotFoundError('agent', agentId);
+      if (existingItem) {
+        const item = existingItem.item;
+        if (item.kind !== 'agent' || item.data.agentId !== agentId) {
+          throw new ConflictError('item', input.itemId, 'id already used');
+        }
+        return { item, created: false, workspaceId: agent.workspaceId };
+      }
+      if (window) throw new ConflictError('agent', agentId, 'the agent already has a window');
+      const board = await r.boards.findByWorkspace(agent.workspaceId);
+      if (!board) throw new NotFoundError('workspace', agent.workspaceId);
+      const size = ITEM_KIND_SPECS.agent.defaultSize;
+      const item = buildAgentItem(
+        board.id,
+        input.itemId,
+        agentId,
+        {
+          x: input.x,
+          y: input.y,
+          width: input.width ?? size.width,
+          height: input.height ?? size.height,
+        },
+        nextZ(await r.items.maxZ(board.id)),
+        clock.now(),
+      );
+      await r.items.insert(item);
+      return { item, created: true, workspaceId: agent.workspaceId };
+    });
+    if (result.created) {
+      events.publish(result.workspaceId, { type: 'board.item_upserted', item: result.item });
+    }
+    return { item: result.item, created: result.created };
   },
 
   /** Transcript entries after `afterSeq`, oldest first, one page at a time. */

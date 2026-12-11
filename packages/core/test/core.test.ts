@@ -17,6 +17,7 @@ import {
   InvalidInputError,
   KyselyTransactionRunner,
   makeUseCases,
+  NO_CHAT_SEARCH,
   NodeFileSystem,
   parseAccountTable,
   PathNotAllowedError,
@@ -48,6 +49,7 @@ const setup = async () => {
     },
     fs,
     accounts: { list: () => Promise.resolve(ACCOUNTS), configDir: () => Promise.resolve('/x') },
+    chatSearch: NO_CHAT_SEARCH,
   };
   return { deps, useCases: makeUseCases(deps) };
 };

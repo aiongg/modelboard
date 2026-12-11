@@ -5,6 +5,7 @@ import {
   createRepositories,
   KyselyTransactionRunner,
   makeUseCases,
+  NO_CHAT_SEARCH,
   NodeFileSystem,
   runMigrations,
   systemClock,
@@ -57,6 +58,7 @@ const main = async (): Promise<void> => {
     events: bus,
     fs: new NodeFileSystem(config.homeDir),
     accounts,
+    chatSearch: NO_CHAT_SEARCH,
   });
   const runtime = new ClaudeAgentSdkRuntime({
     claudeBin: config.claudeBin,

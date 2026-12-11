@@ -2,12 +2,14 @@ import type { AgentUseCases, WorkspaceUseCases } from '@modelboard/core';
 import type {
   BoardSnapshotResponse,
   CreateAgentResponse,
+  ListClosedChatsResponse,
   ListWorkspacesResponse,
   WorkspaceResponse,
 } from '@modelboard/shared';
 import {
   CreateAgentInput,
   CreateWorkspaceInput,
+  ListClosedChatsQuery,
   UpdateWorkspacePatch,
   WorkspaceId,
 } from '@modelboard/shared';
@@ -54,6 +56,13 @@ export const workspacesRouter = (
     const { agent, item, created } = await agents.createAgent(id, input);
     const response: CreateAgentResponse = { agent, item };
     res.status(created ? 201 : 200).json(response);
+  });
+
+  router.get('/:id/closed-chats', async (req, res) => {
+    const id = parseWith(WorkspaceId, req.params.id);
+    const { q } = parseWith(ListClosedChatsQuery, req.query);
+    const response: ListClosedChatsResponse = { chats: await agents.listClosedChats(id, q) };
+    res.json(response);
   });
 
   router.get('/:id/events', async (req, res) => {

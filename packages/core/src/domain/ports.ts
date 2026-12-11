@@ -46,6 +46,8 @@ export interface BoardItemRepository {
   /** Items on the workspace's board, back to front (z, then createdAt). */
   listByWorkspace(workspaceId: WorkspaceId): Promise<BoardItem[]>;
   findById(id: ItemId): Promise<LocatedItem | undefined>;
+  /** The agent's window, if it has one (at most one: the storage enforces it). */
+  findByAgent(agentId: AgentId): Promise<LocatedItem | undefined>;
   /** Highest z on the board, or null when it is empty. */
   maxZ(boardId: BoardId): Promise<number | null>;
   insert(item: BoardItem): Promise<void>;
@@ -58,6 +60,8 @@ export interface AgentRepository {
   /** Oldest first. */
   listByWorkspace(workspaceId: WorkspaceId): Promise<Agent[]>;
   findById(id: AgentId): Promise<Agent | undefined>;
+  /** The workspace's agents without a window on its board, newest activity first. */
+  listClosedByWorkspace(workspaceId: WorkspaceId): Promise<Agent[]>;
   /** Agents in any workspace whose status is one of `statuses`. */
   listByStatus(statuses: readonly AgentStatus[]): Promise<Agent[]>;
   insert(agent: Agent): Promise<void>;
@@ -122,6 +126,21 @@ export interface FileSystem {
   /** Creates `name` inside `parent` (fine if it exists) and returns its real path. */
   mkdir(parent: string, name: string): Promise<string>;
   isGitRepo(path: string): Promise<boolean>;
+}
+
+export interface ChatSearchHit {
+  claudeSessionId: string;
+  /** Plain text around the match. */
+  snippet: string;
+}
+
+/** Full-text search over Claude Code transcripts, kept by a tool outside this app. */
+export interface ChatSearch {
+  /**
+   * Best hits first, for sessions run in `projectPath` (and possibly others). Resolves to no
+   * hits when the search is unavailable; the index may lag behind recent messages.
+   */
+  search(projectPath: string, query: string): Promise<ChatSearchHit[]>;
 }
 
 /** Claude logins available on the box (the `claude-account` tool). */

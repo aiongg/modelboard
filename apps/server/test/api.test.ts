@@ -1,10 +1,21 @@
 import { join } from 'node:path';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { get } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
-import { newAgentId, newItemId, newMessageId, newWorkspaceId } from '@modelboard/shared';
-import type { BoardSnapshotResponse, WorkspaceResponse } from '@modelboard/shared';
+import {
+  EMPTY_USAGE,
+  newAgentId,
+  newItemId,
+  newMessageId,
+  newWorkspaceId,
+} from '@modelboard/shared';
+import type {
+  BoardItemResponse,
+  BoardSnapshotResponse,
+  ListClosedChatsResponse,
+  WorkspaceResponse,
+} from '@modelboard/shared';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { TestApp } from './helpers.ts';
@@ -136,6 +147,110 @@ describe('api', () => {
       .expect(204);
     const after = await request(t.app).get(`/api/workspaces/${workspace.id}/board`).expect(200);
     expect(after.body).toMatchObject({ items: [], agents: [{ id: agentId }] });
+  });
+
+  it('lists, searches and reopens closed chats', async () => {
+    const { workspace } = await openWorkspace();
+    const addAgent = async (title: string, session: string, lastActivityAt: string) => {
+      const body = { agentId: newAgentId(), itemId: newItemId(), x: 0, y: 0, title };
+      await request(t.app).post(`/api/workspaces/${workspace.id}/agents`).send(body).expect(201);
+      const runtime = {
+        claudeSessionId: session,
+        status: 'idle',
+        lastActivityAt,
+        usage: EMPTY_USAGE,
+        context: null,
+      } as const;
+      await t.repos.agents.updateRuntime(body.agentId, runtime, lastActivityAt);
+      return body;
+    };
+    const login = await addAgent('Fix the login bug', 'sess-login', '2026-01-01T00:00:00.000Z');
+    const release = await addAgent('Plan the release', 'sess-release', '2026-02-01T00:00:00.000Z');
+    const open = await addAgent('Still open', 'sess-open', '2026-03-01T00:00:00.000Z');
+    for (const { itemId } of [login, release]) {
+      await request(t.app)
+        .delete(`/api/items/${itemId}`)
+        .set('Content-Type', 'application/json')
+        .expect(204);
+    }
+    const closedChats = async (q?: string) => {
+      const res = await request(t.app)
+        .get(`/api/workspaces/${workspace.id}/closed-chats`)
+        .query(q === undefined ? {} : { q })
+        .expect(200);
+      return (res.body as ListClosedChatsResponse).chats.map((c) => [c.agent.id, c.snippet]);
+    };
+
+    expect(await closedChats()).toEqual([
+      [release.agentId, null],
+      [login.agentId, null],
+    ]);
+    // Without the search command, titles still match.
+    expect(await closedChats('LOGIN fix')).toEqual([[login.agentId, null]]);
+
+    const output = JSON.stringify({
+      hits: [
+        { session_id: 'sess-open', snippet: 'open «deploy»' },
+        { session_id: 'sess-release', snippet: '…the «deploy» «steps»…' },
+        { session_id: 'sess-elsewhere', snippet: 'other' },
+      ],
+    });
+    writeFileSync(
+      t.chatSearchCmd,
+      `#!/bin/sh\nprintf '%s\\n' "$@" > "$0.args"\ncat <<'EOF'\n${output}\nEOF\n`,
+      { mode: 0o755 },
+    );
+    expect(await closedChats(' deploy  steps ')).toEqual([[release.agentId, '…the deploy steps…']]);
+    expect(readFileSync(`${t.chatSearchCmd}.args`, 'utf8').split('\n')).toEqual([
+      'search',
+      '--mode',
+      'fts',
+      '--main-only',
+      '--json',
+      '--limit',
+      '50',
+      '--project',
+      workspace.path,
+      '--',
+      'deploy',
+      'steps',
+      '',
+    ]);
+    // A failing command leaves title matching.
+    writeFileSync(t.chatSearchCmd, '#!/bin/sh\nexit 3\n');
+    expect(await closedChats('release')).toEqual([[release.agentId, null]]);
+
+    const reopen = { itemId: newItemId(), x: 40, y: 80 };
+    const res = await request(t.app)
+      .post(`/api/agents/${login.agentId}/window`)
+      .send(reopen)
+      .expect(201);
+    expect((res.body as BoardItemResponse).item).toMatchObject({
+      id: reopen.itemId,
+      kind: 'agent',
+      x: 40,
+      y: 80,
+      width: 480,
+      data: { agentId: login.agentId },
+    });
+    await request(t.app).post(`/api/agents/${login.agentId}/window`).send(reopen).expect(200);
+    // One window per agent, and item ids stay unique.
+    for (const [agentId, itemId] of [
+      [login.agentId, newItemId()],
+      [open.agentId, newItemId()],
+      [release.agentId, reopen.itemId],
+    ] as const) {
+      await request(t.app)
+        .post(`/api/agents/${agentId}/window`)
+        .send({ ...reopen, itemId })
+        .expect(409);
+    }
+    await request(t.app).post(`/api/agents/${newAgentId()}/window`).send(reopen).expect(404);
+
+    expect(await closedChats()).toEqual([[release.agentId, null]]);
+    const board = await request(t.app).get(`/api/workspaces/${workspace.id}/board`).expect(200);
+    const items = (board.body as BoardSnapshotResponse).items.map((i) => i.id);
+    expect(items.sort()).toEqual([open.itemId, reopen.itemId].sort());
   });
 
   it('keeps folder browsing inside home', async () => {

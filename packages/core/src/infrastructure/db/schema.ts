@@ -26,6 +26,8 @@ export interface BoardItemsTable {
   z: number;
   /** JSON, validated by the kind's schema. */
   data: string;
+  /** The agent of an agent window, unique; null for other kinds. */
+  agent_id: string | null;
   created_at: string;
   updated_at: string;
 }

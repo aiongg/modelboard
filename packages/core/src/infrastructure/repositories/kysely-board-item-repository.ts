@@ -1,5 +1,5 @@
 import { BoardItem, WorkspaceId } from '@modelboard/shared';
-import type { BoardId, ItemId } from '@modelboard/shared';
+import type { AgentId, BoardId, ItemId } from '@modelboard/shared';
 import type { Kysely, Selectable } from 'kysely';
 import type { BoardItemRepository, LocatedItem } from '../../domain/ports.ts';
 import type { BoardItemsTable, Database } from '../db/schema.ts';
@@ -30,6 +30,7 @@ const toRow = (item: BoardItem): BoardItemsTable => ({
   height: item.height,
   z: item.z,
   data: JSON.stringify(BoardItem.parse(item).data),
+  agent_id: item.kind === 'agent' ? item.data.agentId : null,
   created_at: item.createdAt,
   updated_at: item.updatedAt,
 });
@@ -57,6 +58,17 @@ export class KyselyBoardItemRepository implements BoardItemRepository {
       .selectAll('board_items')
       .select('boards.workspace_id')
       .where('board_items.id', '=', id)
+      .executeTakeFirst();
+    return row && { item: toEntity(row), workspaceId: WorkspaceId.parse(row.workspace_id) };
+  }
+
+  async findByAgent(agentId: AgentId): Promise<LocatedItem | undefined> {
+    const row = await this.db
+      .selectFrom('board_items')
+      .innerJoin('boards', 'boards.id', 'board_items.board_id')
+      .selectAll('board_items')
+      .select('boards.workspace_id')
+      .where('board_items.agent_id', '=', agentId)
       .executeTakeFirst();
     return row && { item: toEntity(row), workspaceId: WorkspaceId.parse(row.workspace_id) };
   }
