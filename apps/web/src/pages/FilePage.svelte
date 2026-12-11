@@ -15,6 +15,7 @@
   import { workspacePath } from '../lib/routing/routes.ts';
   import {
     getBoardStores,
+    getDiffGateway,
     getFileGateway,
     getRouter,
     getViewportStore,
@@ -34,6 +35,7 @@
   const router = getRouter();
   const workspaces = getWorkspacesStore();
   const gateway = getFileGateway();
+  const diffGateway = getDiffGateway();
   const camera = getViewportStore();
 
   const board = $derived(boards.get(workspaceId));
@@ -41,7 +43,7 @@
     const item = board.items.get(itemId);
     return item?.kind === 'file' ? item : null;
   });
-  const source = $derived(fileSource(gateway, workspaceId));
+  const source = $derived(fileSource(gateway, diffGateway, workspaceId));
   const rootName = $derived(workspaceFolderName(workspaces, workspaceId));
 
   // Set while this page closes its window and leaves, so the redirect below stays out of the way.
@@ -56,6 +58,13 @@
   /** Pops the file out into a window beside this one and shows that one; Back returns here. */
   function openInNewWindow(path: string, line: number | null) {
     const id = board.openFileWindow(path, line, { beside: itemId, centre: camera.worldCentre });
+    const item = id === null ? undefined : board.items.get(id);
+    if (item) router.navigate(itemPath(workspaceId, item));
+  }
+
+  /** Shows the file's diff in a new diff window beside this one; Back returns here. */
+  function openDiffWindow(path: string) {
+    const id = board.openDiffWindow(path, { beside: itemId, centre: camera.worldCentre });
     const item = id === null ? undefined : board.items.get(id);
     if (item) router.navigate(itemPath(workspaceId, item));
   }
@@ -96,6 +105,7 @@
         board.setFileSidebar(itemId, sidebar);
       }}
       onOpenInNewWindow={openInNewWindow}
+      onOpenDiffWindow={openDiffWindow}
       shortcuts
       touch
     >

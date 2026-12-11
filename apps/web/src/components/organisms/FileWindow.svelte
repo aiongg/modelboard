@@ -24,6 +24,7 @@
     fit: boolean;
     onFitDone: () => void;
     onOpenInNewWindow: (path: string, line: number | null) => void;
+    onOpenDiffWindow: (path: string) => void;
     onClose: () => void;
   }
 
@@ -43,6 +44,7 @@
     fit,
     onFitDone,
     onOpenInNewWindow,
+    onOpenDiffWindow,
     onClose,
   }: Props = $props();
 
@@ -83,6 +85,7 @@
     {fit}
     {onFitDone}
     {onOpenInNewWindow}
+    {onOpenDiffWindow}
     shortcuts={controls.active}
     dragHandle={controls.dragHandle}
   >

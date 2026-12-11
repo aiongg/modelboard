@@ -233,6 +233,21 @@ export class BoardStore {
     return this.#createItem(centre, { kind: 'diff', data: { ...DIFF_DEFAULT_DATA } });
   }
 
+  /**
+   * Creates a diff window on the working tree showing `path`, right of `near.beside` if it has
+   * room, else near `centre`; returns its id.
+   */
+  openDiffWindow(path: string, near: { beside: ItemId | null; centre: Point }): ItemId | null {
+    const anchor = near.beside === null ? undefined : this.items.get(near.beside);
+    const placed =
+      anchor && placeRightOf(anchor, this.newWindowSize('diff'), [...this.items.values()]);
+    return this.#createItem(
+      near.centre,
+      { kind: 'diff', data: { ...DIFF_DEFAULT_DATA, path } },
+      placed,
+    );
+  }
+
   /** Changes what a diff window compares or shows; a new comparison goes back to the file list. */
   setDiffData(id: ItemId, change: Partial<DiffData>): void {
     const item = this.items.get(id);

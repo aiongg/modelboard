@@ -6,6 +6,7 @@
   import type { FileEntry } from '@modelboard/shared';
   import { tick, untrack } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+  import { CHANGE_NAMES, NO_MARKS, type ChangeMarks } from '../../lib/core/changeMarks.ts';
   import { ancestorFolders, treeRows } from '../../lib/core/fileTree.ts';
   import Icon from '../atoms/Icon.svelte';
   import Spinner from '../atoms/Spinner.svelte';
@@ -18,9 +19,11 @@
     /** Whether `current` is a folder, which is then expanded too. */
     currentIsFolder: boolean;
     onOpenFile: (path: string) => void;
+    /** Git changes to mark: a status letter on files, a dot on folders holding changes. */
+    marks?: ChangeMarks;
   }
 
-  let { list, current, currentIsFolder, onOpenFile }: Props = $props();
+  let { list, current, currentIsFolder, onOpenFile, marks = NO_MARKS }: Props = $props();
 
   const listings = new SvelteMap<string, FileEntry[]>();
   const failed = new SvelteMap<string, string>();
@@ -124,6 +127,24 @@
           {/if}
           <span class="name">{row.name}</span>
           {#if row.loading}<Spinner size={12} />{/if}
+          {#if row.kind === 'dir'}
+            {#if marks.folders.has(row.path)}
+              <span class="dot" title="Contains changes" role="img" aria-label="Contains changes"
+              ></span>
+            {/if}
+          {:else}
+            {@const letter = marks.files.get(row.path)}
+            {#if letter}
+              <span
+                class="letter letter-{letter === '?' ? 'U' : letter}"
+                title={CHANGE_NAMES[letter]}
+                role="img"
+                aria-label={CHANGE_NAMES[letter]}
+              >
+                {letter}
+              </span>
+            {/if}
+          {/if}
         </button>
         {#if row.expanded && failed.has(row.path)}
           <p class="failed" style:--depth={row.depth + 1}>{failed.get(row.path)}</p>
@@ -203,6 +224,34 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .letter {
+    flex: none;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+  }
+
+  .letter-A,
+  .letter-U {
+    color: var(--color-change-added);
+  }
+
+  .letter-M {
+    color: var(--color-change-modified);
+  }
+
+  .letter-R {
+    color: var(--color-change-renamed);
+  }
+
+  .dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--color-change-modified);
   }
 
   .failed,
