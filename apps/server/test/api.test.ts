@@ -1,8 +1,5 @@
 import { join } from 'node:path';
 import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
-import { get } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import type { Server } from 'node:http';
 import {
   BoardSnapshotResponse,
   ChatActivitySnapshot,
@@ -26,7 +23,7 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { TestApp } from './helpers.ts';
 import { createAuthRecord, writeAuthFile } from '../src/auth/auth-file.ts';
-import { buildTestApp } from './helpers.ts';
+import { buildTestApp, readEvents, waitFor } from './helpers.ts';
 
 let t: TestApp;
 
@@ -45,35 +42,6 @@ const openWorkspace = async (path = '~/proj') => {
   const { workspace } = res.body as WorkspaceResponse;
   const board = await request(t.app).get(`/api/workspaces/${workspace.id}/board`).expect(200);
   return { workspace, snapshot: board.body as BoardSnapshotResponse };
-};
-
-/** Collects SSE `data:` payloads from a live server until `done` returns true. */
-const readEvents = (server: Server, path: string) => {
-  const { port } = server.address() as AddressInfo;
-  const events: unknown[] = [];
-  let headers: Record<string, unknown> = {};
-  const ready = new Promise<() => void>((resolve, reject) => {
-    const req = get({ port, path, headers: { 'Accept-Encoding': 'gzip' } }, (res) => {
-      headers = res.headers;
-      res.setEncoding('utf8');
-      let buffer = '';
-      res.on('data', (chunk: string) => {
-        buffer += chunk;
-        const blocks = buffer.split('\n\n');
-        buffer = blocks.pop() ?? '';
-        for (const block of blocks) {
-          if (block.startsWith('data: ')) events.push(JSON.parse(block.slice(6)));
-        }
-      });
-      resolve(() => req.destroy());
-    });
-    req.on('error', reject);
-  });
-  return { ready, events, headers: () => headers };
-};
-
-const waitFor = async (check: () => boolean): Promise<void> => {
-  for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 10));
 };
 
 describe('api', () => {

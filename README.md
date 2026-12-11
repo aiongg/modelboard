@@ -33,6 +33,61 @@ If you also run a deployed instance on the same machine, give development its ow
 
 Run `scripts/deploy-local.sh` from a terminal in the logged-in session. It builds the release and installs the launchd agents `modelboard.api` and `modelboard.agent-host`; logs are in `~/.local/share/modelboard/logs/`, each agent's in `data/worker-logs/`. The services start through `zsh -lc`, so `node`, `claude` and `gh` must be on the `PATH` that `.zprofile` or `.zshenv` sets. Agents have no memory limit and turns do not wait for free memory.
 
+## Machines
+
+One instance (the hub, the one you open in the browser) can pass requests through to other instances (machines), so one board shows agents on several computers. Every instance runs the same code. Any instance can be a hub, a machine, or both, with two instances each listing the other. The steps below are the same whichever computer takes which role; only the direction of the ssh tunnel depends on which computer can ssh to which.
+
+1. On the machine, make its token. This prints the token file's path (`~/.config/modelboard/machine-token`, mode 0600); running it again replaces the token.
+
+   ```sh
+   pnpm --filter @modelboard/server token
+   ```
+
+   A machine with a token file and no password answers token requests only.
+
+2. On the hub, make a folder for the tunnel sockets that only you can open, for example `mkdir -m 700 ~/.local/state/modelboard-tunnels`. Keep socket paths short: macOS allows 104 bytes.
+
+3. Open the tunnel. It makes a unix socket on the hub that leads to the machine's API port (8520 when installed, 8521 in development). Keep it running with a launchd agent or a systemd user unit.
+   - When the machine can ssh to the hub, run this on the machine. sshd does not replace an existing socket, so remove a stale one first:
+
+     ```sh
+     ssh <hub> rm -f <socket>
+     ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
+       -R <socket>:127.0.0.1:8520 <hub>
+     ```
+
+   - When the hub can ssh to the machine, run this on the hub instead:
+
+     ```sh
+     ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
+       -o StreamLocalBindUnlink=yes -L <socket>:127.0.0.1:8520 <machine>
+     ```
+
+   `<socket>` is the absolute path of the socket on the hub, inside the folder from step 2.
+
+4. On the hub, list the machine in `~/.config/modelboard/machines.json` (mode 0600, as it holds tokens). The hub reads the file again when it changes.
+
+   ```json
+   [
+     {
+       "id": "mac",
+       "name": "Mac",
+       "socket": "~/.local/state/modelboard-tunnels/mac.sock",
+       "token": "<contents of the machine's token file>"
+     }
+   ]
+   ```
+
+   | Field    | Meaning                                                                |
+   | -------- | ---------------------------------------------------------------------- |
+   | `id`     | Lowercase letters, digits and dashes; appears in the hub's URLs        |
+   | `name`   | Shown in the UI                                                        |
+   | `socket` | Unix socket that leads to the machine's API (`~` allowed)              |
+   | `url`    | Instead of `socket`: the machine's API origin, e.g. `http://host:8520` |
+   | `token`  | The machine's token                                                    |
+
+The hub passes `/api/machines/<id>/<path>` to the machine's `/api/<path>` with the token, for browser sessions only. Requests that arrive with a token are not passed on again, so two instances that list each other cannot loop.
+
 ## Settings
 
 | Variable             | Default | Meaning                                             |
