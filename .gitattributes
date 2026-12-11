@@ -1,0 +1,2 @@
+# git archive writes the commit time into it; deploy-local.sh releases are built from archives.
+/release-time export-subst

@@ -1,3 +1,4 @@
+import type { IncomingHttpHeaders, OutgoingHttpHeaders } from 'node:http';
 import type { ClientHttp2Stream } from 'node:http2';
 import { NotFoundError } from '@modelboard/core';
 import type { ListMachinesResponse } from '@modelboard/shared';
@@ -20,7 +21,56 @@ const DROP_REQUEST = new Set([
   'x-forwarded-host',
   'x-forwarded-proto',
 ]);
-const DROP_RESPONSE = new Set(['set-cookie']);
+/**
+ * The machine's responses reach the browser under the hub's origin and with its session: they
+ * set no cookies, clear no site data, and keep the hub's content security and CORS policies.
+ */
+const DROP_RESPONSE = new Set([
+  'set-cookie',
+  'clear-site-data',
+  'content-security-policy',
+  'content-security-policy-report-only',
+  'access-control-allow-origin',
+  'access-control-allow-credentials',
+  'access-control-allow-headers',
+  'access-control-allow-methods',
+  'access-control-allow-private-network',
+  'access-control-expose-headers',
+  'access-control-max-age',
+]);
+/**
+ * Media types a browser never runs script from (with `nosniff`): data, event streams, and what
+ * the web app shows from a machine in img, embed and iframe elements. SVG is not among them.
+ */
+const PASSIVE_TYPE =
+  /^(?:application\/(?:json|[\w.-]+\+json|x-ndjson|octet-stream|pdf|gzip|zip)|text\/(?:event-stream|plain)|image\/(?!svg)[\w.+-]+|(?:audio|video|font)\/[\w.+-]+)$/;
+/** The machine's own CSP for an SVG, which the files route sends. */
+const SANDBOX_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+
+/**
+ * The headers of a machine's response as the hub sends them on; an undefined value removes the
+ * hub's own header. Anything that could run as a document in the hub's origin (HTML, SVG, XML,
+ * scripts, an unknown or missing type) gets a sandbox and is downloaded rather than shown. A
+ * PDF goes without CSP, as the machine's files route sends it: the browser's PDF viewer needs
+ * its plugin, which the hub's policy would block.
+ */
+export const passedResponseHeaders = (headers: IncomingHttpHeaders): OutgoingHttpHeaders => {
+  const out = endToEndHeaders(headers, DROP_RESPONSE);
+  out['x-content-type-options'] = 'nosniff';
+  const contentType = out['content-type'];
+  const type = (typeof contentType === 'string' ? contentType : '')
+    .replace(/;.*$/s, '')
+    .trim()
+    .toLowerCase();
+  if (!PASSIVE_TYPE.test(type)) {
+    out['content-security-policy'] = SANDBOX_CSP;
+    out['content-disposition'] = 'attachment';
+  } else if (type === 'application/pdf') {
+    // Undefined: the hub's own header is removed.
+    out['content-security-policy'] = undefined;
+  }
+  return out;
+};
 /** First path segments under a machine that are not passed through. */
 const NOT_PASSED = new Set(['auth', 'machines', 'hub', 'link', 'pairing-codes']);
 
@@ -110,8 +160,10 @@ const passThrough = (
       return;
     }
     res.status(status);
-    for (const [name, value] of Object.entries(endToEndHeaders(headers, DROP_RESPONSE))) {
-      if (value !== undefined) res.setHeader(name, value);
+    const passed = passedResponseHeaders(headers);
+    for (const [name, value] of Object.entries(passed)) {
+      if (value === undefined) res.removeHeader(name);
+      else res.setHeader(name, value);
     }
     // Sends the headers now: an event stream has no body until its first event.
     res.flushHeaders();

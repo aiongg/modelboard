@@ -14,8 +14,10 @@ import {
   MAX_MESSAGE_BYTES,
   readBearer,
   RELEASE_HEADER,
+  RELEASE_TIME_HEADER,
   STREAM_WINDOW_BYTES,
 } from './link-protocol.ts';
+import type { HubRelease } from './link-protocol.ts';
 
 interface Link {
   ws: WebSocket;
@@ -25,8 +27,8 @@ interface Link {
 
 export interface MachineLinksOptions {
   registry: MachineRegistry;
-  /** This instance's release id, sent to each machine as it connects. */
-  release: string;
+  /** This instance's release, sent to each machine as it connects. */
+  release: HubRelease;
   logger: Logger;
   heartbeatMs?: number;
 }
@@ -57,7 +59,8 @@ export class MachineLinks {
       maxPayload: MAX_MESSAGE_BYTES,
     });
     this.#wss.on('headers', (headers) => {
-      headers.push(`${RELEASE_HEADER}: ${release}`);
+      headers.push(`${RELEASE_HEADER}: ${release.id}`);
+      if (release.time !== null) headers.push(`${RELEASE_TIME_HEADER}: ${release.time}`);
     });
     this.#heartbeat = setInterval(() => {
       for (const { ws } of this.#links.values()) {
