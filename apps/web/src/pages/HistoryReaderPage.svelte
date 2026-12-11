@@ -80,7 +80,7 @@
         : `${formatHistoryDate(c.start)}${c.end && formatHistoryDate(c.end) !== formatHistoryDate(c.start) ? ` – ${formatHistoryDate(c.end)}` : ''}`;
     const stats = [
       { label: 'When', value: span },
-      { label: 'Turns', value: String(c.turns) },
+      { label: 'Turns', value: c.turns > 0 ? String(c.turns) : '' },
       { label: 'Tokens', value: formatTokens(c.tokens) },
       {
         label: models.length > 1 ? 'Models' : 'Model',
@@ -104,7 +104,7 @@
         ),
       );
     return {
-      title: c.agentType ? `${c.agentType}: ${c.title}` : c.title,
+      title: c.title,
       facts: [
         c.project?.name ?? '',
         c.worktree ? `worktree ${c.worktree}` : '',
@@ -140,7 +140,15 @@
     const roles = messageRoles(reader.chunks);
     return reader.chunks.map((chunk, c) => ({
       seq: chunk.seq,
-      time: chunk.ts === null ? '' : new Date(chunk.ts).toLocaleString(),
+      time:
+        chunk.ts === null
+          ? ''
+          : new Date(chunk.ts).toLocaleString(undefined, {
+              day: 'numeric',
+              month: 'short',
+              hour: '2-digit',
+              minute: '2-digit',
+            }),
       messages: chunk.messages.map((message, m) => {
         const role = roles[c]?.[m] ?? null;
         return {

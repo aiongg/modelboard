@@ -57,6 +57,7 @@
 <style>
   .chunk {
     display: flex;
+    flex: none;
     flex-direction: column;
     gap: var(--space-3);
     padding: var(--space-2) var(--space-4) var(--space-4);
@@ -84,6 +85,10 @@
 
   .when {
     flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-family: var(--font-mono);
   }
 
