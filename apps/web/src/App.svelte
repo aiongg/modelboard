@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { MachineId } from '@modelboard/shared';
   import { onDestroy, untrack } from 'svelte';
   import { z } from 'zod';
   import { createHttpAgentGateway } from './lib/api/httpAgentGateway.ts';
@@ -9,6 +10,8 @@
   import { createHttpDiffGateway } from './lib/api/httpDiffGateway.ts';
   import { createHttpFileGateway } from './lib/api/httpFileGateway.ts';
   import { createHttpGithubGateway } from './lib/api/httpGithubGateway.ts';
+  import { createHttpMachineGateway } from './lib/api/httpMachineGateway.ts';
+  import { MachineRouter } from './lib/api/machineRouter.ts';
   import { createHttpSettingsGateway } from './lib/api/httpSettingsGateway.ts';
   import { createHttpUploadGateway } from './lib/api/httpUploadGateway.ts';
   import { createHttpWorkspaceGateway } from './lib/api/httpWorkspaceGateway.ts';
@@ -34,6 +37,7 @@
     setCommandsStore,
     setDevicePrefsStore,
     setLayoutStore,
+    setMachinesStore,
     setDiffGateway,
     setFileGateway,
     setRouter,
@@ -47,6 +51,7 @@
   import { CommandsStore } from './lib/state/commandsStore.svelte.ts';
   import { DevicePrefsStore } from './lib/state/devicePrefsStore.svelte.ts';
   import { LayoutStore } from './lib/state/layoutStore.svelte.ts';
+  import { MachinesStore } from './lib/state/machinesStore.svelte.ts';
   import { GithubStore } from './lib/state/githubStore.svelte.ts';
   import { SettingsStore } from './lib/state/settingsStore.svelte.ts';
   import { UploadsStore } from './lib/state/uploadsStore.svelte.ts';
@@ -56,6 +61,8 @@
   import { createLocalKeyedStorage } from './lib/storage/localKeyedStorage.ts';
   import {
     SavedAttachments,
+    SavedMachineId,
+    SavedMachineWorkspaces,
     SavedMessage,
     SavedOps,
     SavedTimestamp,
@@ -65,14 +72,19 @@
   import LoginPage from './pages/LoginPage.svelte';
   import ShellPage from './pages/ShellPage.svelte';
 
+  const MACHINE_POLL_MS = 120_000;
+  const MACHINE_POLL_OFFLINE_MS = 20_000;
+
   // Composition root: the only place that picks concrete adapters.
+  const machineRouter = new MachineRouter(createLocalKeyedStorage('machine-of', SavedMachineId));
   const http = createHttpClient({
     onUnauthorized: () => {
       authStore.markSignedOut();
     },
+    router: machineRouter,
   });
   const authStore = new AuthStore(createHttpAuthGateway(http));
-  const boardGateway = createHttpBoardGateway(http);
+  const boardGateway = createHttpBoardGateway(http, machineRouter);
   const saveQueue = new SaveQueue({
     gateway: boardGateway,
     journal: createLocalKeyedStorage('save', SavedOps),
@@ -101,18 +113,27 @@
       onUnauthorized: () => {
         authStore.markSignedOut();
       },
+      router: machineRouter,
     }),
     createIndexedDbUploadStorage(),
   );
   const chatActivityStore = new ChatActivityStore();
-  const workspaceGateway = createHttpWorkspaceGateway(http);
+  const workspaceGateway = createHttpWorkspaceGateway(http, machineRouter);
   const connectChatActivity = createChatActivityStream({
     // A 401 from any request returns the app to the login page.
     onConnectFailed: () => {
       workspaceGateway.getMeta().catch(() => undefined);
     },
+    routes: machineRouter,
   });
-  const workspacesStore = new WorkspacesStore(workspaceGateway);
+  const workspacesStore = new WorkspacesStore(
+    workspaceGateway,
+    createLocalKeyedStorage('machine-workspaces', SavedMachineWorkspaces),
+  );
+  const machinesStore = new MachinesStore(createHttpMachineGateway(http));
+  const stopReachable = machineRouter.onReachable((machine, reachable) => {
+    machinesStore.setOnline(machine, reachable);
+  });
   const commandsStore = new CommandsStore(createHttpCommandGateway(http));
   const githubStore = new GithubStore(createHttpGithubGateway(http));
   const viewportStore = new ViewportStore(createLocalViewportStorage(), animate);
@@ -123,13 +144,21 @@
   const router = new Router(browserHistory);
   // A deploy restarts the server, so a reconnect is when a new build can appear.
   const appUpdate = watchAppUpdate();
-  const realtime = new RealtimeSync(boardStores, agentsStore, createEventSourceStreams(), () => {
-    saveQueue.retryNow();
-    void appUpdate.check();
-  });
+  const realtime = new RealtimeSync(
+    boardStores,
+    agentsStore,
+    createEventSourceStreams({ routes: machineRouter }),
+    () => {
+      saveQueue.retryNow();
+      void appUpdate.check();
+      // The hub may have restarted with other machines.
+      void machinesStore.load();
+    },
+  );
   const stopWake = onWake(() => {
     saveQueue.retryNow();
     uploadsStore.retryFailed();
+    if (authStore.state.kind === 'authenticated') void machinesStore.load();
   });
 
   setAuthStore(authStore);
@@ -142,10 +171,11 @@
   setGithubStore(githubStore);
   setViewportStore(viewportStore);
   setLayoutStore(layoutStore);
+  setMachinesStore(machinesStore);
   setDevicePrefsStore(devicePrefsStore);
   setRouter(router);
   setUploadsStore(uploadsStore);
-  setFileGateway(createHttpFileGateway(http));
+  setFileGateway(createHttpFileGateway(http, { routes: machineRouter }));
   setDiffGateway(createHttpDiffGateway(http));
   void authStore.check();
 
@@ -156,6 +186,7 @@
     untrack(() => {
       void workspacesStore.load();
       void settingsStore.load();
+      void machinesStore.load();
       void agentsStore.resume();
       void uploadsStore.resume();
     });
@@ -197,7 +228,68 @@
     };
   });
 
+  // Other machines: their workspaces, settings and chat activity. Each loads on its own, so a
+  // slow or offline machine never holds up this instance's.
+  const machineIds = $derived(machinesStore.list.map((m) => m.id).join(' '));
+  let wasOnline = new Map<MachineId, boolean>();
+  $effect(() => {
+    const list = machinesStore.list;
+    if (!signedIn || !machinesStore.loaded) return;
+    untrack(() => {
+      workspacesStore.setMachines(list.map((m) => m.id));
+      for (const id of wasOnline.keys()) {
+        if (!list.some((m) => m.id === id)) chatActivityStore.drop(id);
+      }
+      for (const machine of list) {
+        const before = wasOnline.get(machine.id);
+        const back = before === false && machine.online;
+        if (before === undefined || back) {
+          void workspacesStore.loadMachine(machine.id);
+          void settingsStore.loadMachine(machine.id);
+        }
+        if (back) {
+          saveQueue.retryNow();
+          uploadsStore.retryFailed();
+          agentsStore.retryUnsent((id) => machineRouter.machineOf(id) === machine.id);
+        }
+      }
+      wasOnline = new Map(list.map((m) => [m.id, m.online]));
+    });
+  });
+
+  $effect(() => {
+    if (!signedIn) return;
+    const feeds = machineIds
+      .split(' ')
+      .filter((id) => id !== '')
+      .map((id) =>
+        connectChatActivity((chats) => {
+          chatActivityStore.replace(chats, id);
+        }, id),
+      );
+    return () => {
+      for (const feed of feeds) feed.close();
+    };
+  });
+
+  // The list asks every machine, so it is polled only while there are machines: often while
+  // one is offline, to notice its return.
+  $effect(() => {
+    if (!signedIn || machinesStore.list.length === 0) return;
+    const offline = machinesStore.list.some((m) => !m.online);
+    const timer = setInterval(
+      () => {
+        if (document.visibilityState === 'visible') void machinesStore.load();
+      },
+      offline ? MACHINE_POLL_OFFLINE_MS : MACHINE_POLL_MS,
+    );
+    return () => {
+      clearInterval(timer);
+    };
+  });
+
   onDestroy(() => {
+    stopReachable();
     realtime.dispose();
     appUpdate.dispose();
     stopWake();

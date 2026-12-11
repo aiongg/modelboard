@@ -110,3 +110,19 @@ A diff window shows the git changes of the workspace folder: the working tree ag
 ## Uploads
 
 The composer's paperclip, a paste or a drop gives an agent files (`pages/fileUploads.ts`): each gets a file window right of the agent's, showing `.modelboard/uploads/<uploadId>/<name>` in the workspace folder, which is attached to the draft at once. `UploadsStore` sends the file (`UploadGateway`, a raw `PUT` with progress) and keeps it in IndexedDB until the server has it, so a reload resumes it. Its chip shows progress, or a retry button after a failure; the message can't be sent until every attached file is uploaded. Removing such a chip cancels the upload and closes its window.
+
+## Machines
+
+The instance the browser opens (the hub) can pass requests through to other Modelboard instances (machines; see the root README). Their workspaces show among this instance's, marked with the machine's name.
+
+`MachineRouter` (`lib/api`) is the one place that maps ids to machines. It keeps, in localStorage, the id of every workspace, board, item and agent learned from another machine: from its listings, snapshots, closed chats, events and chat activity, and from the ids the client sends it, before the request leaves. So saved writes and unsent messages reach the right machine after a reload, also while it is offline. The HTTP client, uploads, raw file URLs (used in `img` and `a` tags) and event streams resolve every path through it: a path naming such an id goes to `/api/machines/<machine>/…`. Calls that name no id (workspace listing, meta, settings, accounts, models, folders) pick a machine with `HttpClient.on(machine)`. Every other id is this instance's, so with no machines nothing changes.
+
+| What                                     | Where it comes from                                                                                                                                                      |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Machines and whether each can be reached | `MachinesStore`: the hub's list, polled while there are machines (every 20 s while one is offline), and every request to a machine (`machine_unavailable` means offline) |
+| A machine's workspaces and home folder   | `WorkspacesStore.loadMachine`, loaded apart from this instance's; the last listing is kept, so an offline machine's tabs stay                                            |
+| Tab order                                | This instance's tabs first, then each machine's, each in its own order; a tab moves only among its machine's                                                             |
+| Accounts, models, new-agent defaults     | `SettingsStore.of(machine)`, for agents on that machine; this instance's settings are the ones the settings screen edits                                                 |
+| Chat activity                            | One stream per machine, merged in `ChatActivityStore`                                                                                                                    |
+
+When a machine comes back, the save queue, failed uploads and messages that failed for a reason that may pass are sent again. The folder picker asks which computer to open a folder on, starting with the shown workspace's; omni-search lists folders of this instance only. A machine workspace shows a notice while its machine is offline.

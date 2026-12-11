@@ -19,10 +19,29 @@
     sorting: boolean;
     /** Pixels the tab is drawn away from its place. */
     shift: number;
+    /** Name of the other machine the workspace lives on. */
+    machine?: string | null;
+    offline?: boolean;
   }
 
-  let { label, path, href, active, onSelect, onClose, handle, dragging, sorting, shift }: Props =
-    $props();
+  let {
+    label,
+    path,
+    href,
+    active,
+    onSelect,
+    onClose,
+    handle,
+    dragging,
+    sorting,
+    shift,
+    machine = null,
+    offline = false,
+  }: Props = $props();
+
+  const where = $derived(
+    machine === null ? path : `${machine}${offline ? ' (offline)' : ''}: ${path}`,
+  );
 
   /** The release that ends a drag is not a click. */
   let dragged = false;
@@ -56,7 +75,8 @@
   class:active
   class:dragging
   class:sorting
-  title={path}
+  class:offline
+  title={where}
   data-active={active || undefined}
   style:transform={shift ? `translateX(${String(shift)}px)` : undefined}
   onpointerdown={() => (dragged = false)}
@@ -75,6 +95,10 @@
     onauxclick={onAuxClick}
   >
     <span class="label">{label}</span>
+    {#if machine !== null}
+      <span class="machine">{machine}</span>
+      {#if offline}<span class="visually-hidden">(offline)</span>{/if}
+    {/if}
   </a>
   <button
     type="button"
@@ -158,6 +182,25 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .machine {
+    flex: none;
+    margin-left: var(--space-1);
+    padding: 0 var(--space-1);
+    border-radius: var(--radius-sm);
+    background: var(--color-chrome-hover);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-regular);
+  }
+
+  .offline .label,
+  .offline .machine {
+    opacity: 0.55;
+  }
+
+  .offline .machine {
+    text-decoration: line-through;
   }
 
   .close {

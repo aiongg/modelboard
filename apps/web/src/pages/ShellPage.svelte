@@ -20,7 +20,12 @@
   import SideNav from '../components/organisms/SideNav.svelte';
   import WorkspaceTabs from '../components/organisms/WorkspaceTabs.svelte';
   import AppShell from '../components/templates/AppShell.svelte';
-  import type { ChatView, NeedsYouView, WorkspaceView } from '../components/types.ts';
+  import type {
+    ChatView,
+    MachineChoice,
+    NeedsYouView,
+    WorkspaceView,
+  } from '../components/types.ts';
   import {
     focusActiveField,
     isActivatable,
@@ -56,6 +61,7 @@
     getChatActivityStore,
     getDevicePrefsStore,
     getLayoutStore,
+    getMachinesStore,
     getRouter,
     getViewportStore,
     getWorkspacesStore,
@@ -71,9 +77,11 @@
   import OmniSearchPage from './OmniSearchPage.svelte';
   import SettingsPage from './SettingsPage.svelte';
   import WorkspacePage from './WorkspacePage.svelte';
+  import { workspaceMachine } from './workspaceMachine.ts';
 
   const auth = getAuthStore();
   const workspaces = getWorkspacesStore();
+  const machines = getMachinesStore();
   const layout = getLayoutStore();
   const router = getRouter();
   const boards = getBoardStores();
@@ -211,11 +219,12 @@
     workspaces.tabs.map((w) => ({
       id: w.id,
       label: workspaces.label(w),
-      path: workspaces.displayPath(w.path),
+      path: workspaces.pathOf(w),
       open: true,
       current: w.id === workspaces.activeId,
       href: workspacePath(w.id),
       activity: activityByWorkspace.get(w.id) ?? 'idle',
+      ...workspaceMachine(workspaces, machines, w),
     })),
   );
 
@@ -230,11 +239,12 @@
         .map((w) => ({
           id: w.id,
           label: baseName(w.path),
-          path: workspaces.displayPath(w.path),
+          path: workspaces.pathOf(w),
           open: w.open,
           current: w.id === workspaces.activeId,
           href: workspacePath(w.id),
           activity: activityByWorkspace.get(w.id) ?? 'idle',
+          ...workspaceMachine(workspaces, machines, w),
         })),
       navQuery,
     ),
@@ -394,8 +404,20 @@
     if (wasActive) router.navigate(next ? workspacePath(next) : '/');
   }
 
+  /** The computer the folder picker opens on: '' is this instance. */
+  let pickerMachine = $state('');
+  const pickerMachineId = $derived(pickerMachine === '' ? null : pickerMachine);
+  const machineChoices = $derived<MachineChoice[]>(
+    machines.list.length === 0
+      ? []
+      : [
+          { id: '', name: 'This server', online: true },
+          ...machines.list.map((m) => ({ id: m.id, name: m.name, online: m.online })),
+        ],
+  );
+
   async function openFolder(path: string) {
-    const workspace = await workspaces.openPath(path);
+    const workspace = await workspaces.openPath(path, pickerMachineId);
     pickerOpen = false;
     router.navigate(workspacePath(workspace.id));
   }
@@ -410,7 +432,10 @@
     devicePrefs.setNavPinned(pinned);
   }
 
+  /** Opens the folder picker on the shown workspace's computer. */
   function showPicker() {
+    const shown = workspaces.activeId ? workspaces.machineOf(workspaces.activeId) : null;
+    pickerMachine = shown ?? '';
     pickerOpen = true;
   }
 
@@ -683,9 +708,15 @@
 
     <FolderPicker
       open={pickerOpen}
-      homeDir={workspaces.homeDir}
-      listDirs={(path?: string) => workspaces.listDirs(path)}
-      createDir={(parent: string, name: string) => workspaces.createDir(parent, name)}
+      machines={machineChoices}
+      machine={pickerMachine}
+      onMachine={(id: string) => {
+        pickerMachine = id;
+      }}
+      homeDir={workspaces.homeDirOf(pickerMachineId)}
+      listDirs={(path?: string) => workspaces.listDirs(path, pickerMachineId)}
+      createDir={(parent: string, name: string) =>
+        workspaces.createDir(parent, name, pickerMachineId)}
       onOpen={openFolder}
       onClose={() => {
         pickerOpen = false;
