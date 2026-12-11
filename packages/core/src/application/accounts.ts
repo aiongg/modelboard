@@ -50,8 +50,7 @@ export const makeAccountUseCases = ({ accounts, auth, logins }: AccountDeps) => 
   };
 
   return {
-    list: async (): Promise<ManagedAccount[]> =>
-      Promise.all((await accounts.list()).map(manage)),
+    list: async (): Promise<ManagedAccount[]> => Promise.all((await accounts.list()).map(manage)),
 
     /** Creates the account (safe to repeat) and answers with it. */
     add: async (name: string): Promise<ManagedAccount> => {

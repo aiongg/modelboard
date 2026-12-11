@@ -81,12 +81,10 @@ export const apiPaths = {
   models: () => '/api/models',
   claudeAccounts: () => '/api/claude-accounts',
   claudeAccount: (name: string) => `/api/claude-accounts/${encodeURIComponent(name)}`,
-  claudeAccountLogin: (name: string) =>
-    `/api/claude-accounts/${encodeURIComponent(name)}/login`,
+  claudeAccountLogin: (name: string) => `/api/claude-accounts/${encodeURIComponent(name)}/login`,
   claudeAccountLoginCode: (name: string) =>
     `/api/claude-accounts/${encodeURIComponent(name)}/login/code`,
-  claudeAccountLogout: (name: string) =>
-    `/api/claude-accounts/${encodeURIComponent(name)}/logout`,
+  claudeAccountLogout: (name: string) => `/api/claude-accounts/${encodeURIComponent(name)}/logout`,
   agent: (id: AgentId) => `/api/agents/${id}`,
   agentWindow: (id: AgentId) => `/api/agents/${id}/window`,
   agentPickup: (id: AgentId) => `/api/agents/${id}/pickup`,

@@ -21,31 +21,31 @@ export const claudeAccountsRouter = (accounts: AccountUseCases): Router => {
   });
 
   router.put('/:name', async (req, res) => {
-    const name = parseWith(NewAccountName, req.params['name']);
+    const name = parseWith(NewAccountName, req.params.name);
     const response: ManagedAccountResponse = { account: await accounts.add(name) };
     res.json(response);
   });
 
   router.post('/:name/login', async (req, res) => {
-    const name = parseWith(AccountName, req.params['name']);
+    const name = parseWith(AccountName, req.params.name);
     const response: AccountLoginResponse = { login: await accounts.startLogin(name) };
     res.json(response);
   });
 
   router.delete('/:name/login', (req, res) => {
-    accounts.cancelLogin(parseWith(AccountName, req.params['name']));
+    accounts.cancelLogin(parseWith(AccountName, req.params.name));
     res.status(204).end();
   });
 
   router.post('/:name/login/code', async (req, res) => {
-    const name = parseWith(AccountName, req.params['name']);
+    const name = parseWith(AccountName, req.params.name);
     const { code } = parseWith(SubmitLoginCodeInput, req.body);
     const response: AccountLoginResponse = { login: await accounts.submitLoginCode(name, code) };
     res.json(response);
   });
 
   router.post('/:name/logout', async (req, res) => {
-    const name = parseWith(AccountName, req.params['name']);
+    const name = parseWith(AccountName, req.params.name);
     const response: ManagedAccountResponse = { account: await accounts.logout(name) };
     res.json(response);
   });

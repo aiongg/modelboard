@@ -149,7 +149,7 @@ export class ClaudeLogins implements AccountLogins {
       });
     });
     // A write after the CLI exited fails with EPIPE; the exit already tells what happened.
-    child.stdin?.on('error', () => undefined);
+    child.stdin.on('error', () => undefined);
     let urlFound: () => void = () => undefined;
     const login: Login = {
       child,
@@ -173,8 +173,8 @@ export class ClaudeLogins implements AccountLogins {
       login.state = 'waiting';
       urlFound();
     };
-    child.stdout?.on('data', read);
-    child.stderr?.on('data', read);
+    child.stdout.on('data', read);
+    child.stderr.on('data', read);
     this.#logins.set(name, login);
 
     const fail = (error: string): void => {

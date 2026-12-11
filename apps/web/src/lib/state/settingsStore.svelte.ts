@@ -1,4 +1,5 @@
 import {
+  applySettingsPatch,
   DEFAULT_SETTINGS,
   FALLBACK_MODELS,
   type Account,
@@ -10,7 +11,6 @@ import {
   type UpdateSettingsPatch,
 } from '@modelboard/shared';
 import { SvelteMap } from 'svelte/reactivity';
-import { definedFields } from '../core/objects.ts';
 import { mergeQuota, quotaKey, type SharedReading } from '../core/quota.ts';
 import { errorMessage } from '../ports/errors.ts';
 import type { SettingsGateway } from '../ports/settingsGateway.ts';
@@ -23,6 +23,12 @@ export interface MachineSettings {
   /** How long Claude Code keeps chat history there, per account. */
   readonly retention: readonly TranscriptRetention[];
 }
+
+/** Accounts under the labels the settings give them. */
+const withLabels = (
+  accounts: readonly Account[],
+  labels: Settings['accountLabels'],
+): readonly Account[] => accounts.map((a) => ({ ...a, label: labels[a.name] ?? a.name }));
 
 /** Quota is asked for at most this often per instance. */
 const QUOTA_MIN_INTERVAL_MS = 30_000;
@@ -167,17 +173,46 @@ export class SettingsStore {
     }
   }
 
-  /** Shows the change at once; puts the old value back if the server refuses it. */
-  async update(patch: UpdateSettingsPatch): Promise<void> {
-    const previous = this.settings;
-    this.settings = { ...previous, ...definedFields(patch) };
+  /**
+   * Changes the settings of `machine` (`null`: this instance). Shows the change at once, account
+   * labels included; puts the old values back if the server refuses it.
+   */
+  async update(patch: UpdateSettingsPatch, machine: MachineId | null = null): Promise<void> {
+    const previous = this.#snapshot(machine);
+    const settings = applySettingsPatch(previous.settings, patch);
+    this.#set(machine, {
+      ...previous,
+      settings,
+      accounts: withLabels(previous.accounts, settings.accountLabels),
+    });
     try {
-      this.settings = await this.#gateway.updateSettings(patch);
+      const saved = await this.#gateway.updateSettings(patch, machine);
+      const current = this.#snapshot(machine);
+      this.#set(machine, {
+        ...current,
+        settings: saved,
+        accounts: withLabels(current.accounts, saved.accountLabels),
+      });
       this.error = null;
     } catch (error) {
-      this.settings = previous;
+      this.#set(machine, previous);
       this.error = errorMessage(error);
     }
+  }
+
+  /** A plain copy: this instance's fields are runes, which a spread does not copy. */
+  #snapshot(machine: MachineId | null): MachineSettings {
+    const { settings, accounts, models, retention } = this.of(machine);
+    return { settings, accounts, models, retention };
+  }
+
+  #set(machine: MachineId | null, next: MachineSettings): void {
+    if (machine !== null) {
+      this.#machines.set(machine, next);
+      return;
+    }
+    this.settings = next.settings;
+    this.accounts = next.accounts;
   }
 
   modelName(id: string): string {
