@@ -87,9 +87,18 @@
   // when any is open.
   $effect(() => {
     if (workspaces.loadState.kind !== 'ready') return;
+    showRoute();
+  });
+
+  /**
+   * Shows the route, following redirects at once: Svelte does not reliably re-run an effect for
+   * state the effect set itself, so a redirect left to the next run could leave no tab active.
+   */
+  function showRoute() {
     const route = router.route;
     if (route.kind === 'not_found') {
       router.navigate('/', { replace: true });
+      showRoute();
       return;
     }
     const workspaceId = routeWorkspaceId(route);
@@ -98,12 +107,14 @@
       if (latest) {
         const path = route.kind === 'settings' ? settingsPath(latest.id) : workspacePath(latest.id);
         router.navigate(path, { replace: true });
+        showRoute();
       } else workspaces.activeId = null;
       return;
     }
     const workspace = workspaces.all.get(workspaceId);
     if (!workspace) {
       router.navigate('/', { replace: true });
+      showRoute();
       return;
     }
     if (!workspace.open) {
@@ -112,7 +123,7 @@
       });
     }
     workspaces.activeId = workspace.id;
-  });
+  }
 
   const tabViews = $derived<WorkspaceView[]>(
     workspaces.tabs.map((w) => ({
