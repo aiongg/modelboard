@@ -56,5 +56,4 @@ export const fitVisualViewport: Attachment<HTMLElement> = (node) => {
 };
 
 /** Sets `data-keyboard` while the on-screen keyboard is open, e.g. to hide a bottom bar. */
-export const markKeyboard: Attachment<HTMLElement> = (node) =>
-  watchKeyboard(node, () => undefined);
+export const markKeyboard: Attachment<HTMLElement> = (node) => watchKeyboard(node, () => undefined);

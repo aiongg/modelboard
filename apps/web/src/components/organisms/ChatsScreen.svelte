@@ -121,7 +121,12 @@
     {/if}
 
     {#if recent.length > 0 || !searching}
-      <NavSection label="Recent" items={recent} limit={searching ? null : RECENT_SHOWN} row={chatRow}>
+      <NavSection
+        label="Recent"
+        items={recent}
+        limit={searching ? null : RECENT_SHOWN}
+        row={chatRow}
+      >
         {#snippet empty()}
           <p class="empty">
             {nothing ? 'No chats yet.' : 'Nothing else is going on.'}

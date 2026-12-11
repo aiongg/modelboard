@@ -27,7 +27,14 @@ describe('routes', () => {
   });
 
   it('rejects unknown paths and malformed ids', () => {
-    const paths = ['/x', '/chats/x', `/w/${workspaceId}/chats/x`, '/settings/nope', '/w/not-a-uuid', `/w/${workspaceId}/b`];
+    const paths = [
+      '/x',
+      '/chats/x',
+      `/w/${workspaceId}/chats/x`,
+      '/settings/nope',
+      '/w/not-a-uuid',
+      `/w/${workspaceId}/b`,
+    ];
     for (const path of [...paths, `/w/${workspaceId}/a/nope`, `/w/${workspaceId}/n/nope`]) {
       expect(parseRoute(path)).toEqual({ kind: 'not_found', path });
     }
