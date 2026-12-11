@@ -17,8 +17,11 @@ export type TurnResultContent = Extract<EntryContent, { kind: 'turn_result' }>;
 /** What a live session reports, already mapped from the SDK's messages. */
 export type RuntimeOutput =
   | { type: 'session'; sessionId: string }
-  /** Insert or replace the entry with this id. */
-  | { type: 'entry'; entry: EntryContent }
+  /**
+   * Insert or replace the entry with this id. `thread` is set, to the subagent's tool-use id,
+   * for output from inside a subagent: it belongs to that subagent's conversation.
+   */
+  | { type: 'entry'; entry: EntryContent; thread?: string }
   /** Live partial text of an entry that is still streaming. */
   | { type: 'delta'; entryId: EntryId; kind: 'text' | 'thinking'; text: string }
   /** The turn ended; its usage is this turn's share only. */
