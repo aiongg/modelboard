@@ -354,7 +354,12 @@ export const mergeEntries = (
   incoming: readonly AgentEntry[],
 ): AgentEntry[] => {
   const byId = new Map(list.map((e) => [e.id, e]));
-  for (const entry of incoming) byId.set(entry.id, entry);
+  for (const entry of incoming) {
+    // A worker of an earlier release republishes placed entries with provisional seqs.
+    const known = byId.get(entry.id);
+    const keep = known && !isProvisionalSeq(known.seq) && isProvisionalSeq(entry.seq);
+    byId.set(entry.id, keep ? { ...entry, seq: known.seq } : entry);
+  }
   return [...byId.values()].sort((a, b) => a.seq - b.seq);
 };
 
