@@ -77,7 +77,7 @@ export class PeerRelay {
           await local.send(
             request.agentId,
             { messageId: request.messageId, text: request.text },
-            { agentId: caller.id },
+            { agentId: caller.id, agentSend: true },
           );
           return { accepted: true };
       }

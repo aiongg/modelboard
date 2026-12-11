@@ -31,7 +31,14 @@ export type PeerMessageSource = z.infer<typeof PeerMessageSource>;
 export const MessageSource = z.union([
   z.literal('user'),
   PeerMessageSource,
-  z.object({ agentId: AgentId }),
+  z.object({
+    agentId: AgentId,
+    /**
+     * Sent with the `agent_send` tool, rather than as the first prompt of an agent it opened.
+     * Releases without it read the message as any other agent's.
+     */
+    agentSend: z.literal(true).optional(),
+  }),
 ]);
 export type MessageSource = z.infer<typeof MessageSource>;
 

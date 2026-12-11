@@ -576,7 +576,7 @@ describe('peer messages', () => {
     // Local messages go as from another agent here.
     const second = await addAgent(hub, hubSession, 'Reviewer');
     await peerApi(hub, { ...toMachine, machine: undefined, agentId: second }).expect(202);
-    expect(hubSent.at(-1)?.input.source).toEqual({ agentId: onHub });
+    expect(hubSent.at(-1)?.input.source).toEqual({ agentId: onHub, agentSend: true });
   });
 
   it('keeps the peer api and routes to their callers', async () => {

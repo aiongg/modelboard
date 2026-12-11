@@ -261,9 +261,12 @@ export class SessionManager {
     state.looping ??= this.#loop(agent.id, state);
   }
 
-  /** The header ahead of a message from another agent; null for the user's. */
+  /**
+   * The header ahead of a message another agent sent with `agent_send`; null for the user's,
+   * and for the first prompt of an agent another agent opened for the user.
+   */
   async #senderHeader(source: MessageSource): Promise<string | null> {
-    if (source === 'user') return null;
+    if (source === 'user' || !('peer' in source || source.agentSend === true)) return null;
     const local =
       'peer' in source ? undefined : await this.#d.repos.agents.findById(source.agentId);
     return senderHeader(source, local?.title ?? null);
