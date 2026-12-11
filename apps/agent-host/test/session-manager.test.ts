@@ -19,13 +19,18 @@ import {
   runMigrations,
   systemClock,
 } from '@modelboard/core';
-import { newAgentId, newItemId, newMessageId, newWorkspaceId } from '@modelboard/shared';
+import {
+  isProvisionalSeq,
+  newAgentId,
+  newItemId,
+  newMessageId,
+  newWorkspaceId,
+} from '@modelboard/shared';
 import type {
   Agent,
   AgentId,
   EntryId,
   HostEvent,
-  MessageId,
   PermissionRequestId,
   Timestamp,
 } from '@modelboard/shared';
@@ -184,6 +189,16 @@ const setup = async (maxRunning = 6) => {
     statusIs,
   };
 };
+
+const call = (id: string) => ({
+  id: id as EntryId,
+  kind: 'tool_call' as const,
+  toolUseId: id,
+  name: 'Bash',
+  input: { command: 'ls' },
+  parentToolUseId: null,
+  result: null,
+});
 
 const ask = (
   toolName: string,
@@ -397,6 +412,141 @@ describe('SessionManager', () => {
     expect(existsSync(transcriptPath(join(home, 'acct-b'), join(home, 'proj'), 'sess-1'))).toBe(
       true,
     );
+  });
+
+  it('shows everything streamed mid-turn, then moves it to its file positions', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    const messageId = newMessageId();
+    await t.send(agent.id, 'hi', messageId);
+    const session = await t.turnSent(0);
+    session.emit(
+      { type: 'session', sessionId: 'sess-1' },
+      { type: 'entry', entry: { id: 'msg_1:0' as EntryId, kind: 'assistant_text', text: 'Look' } },
+      { type: 'entry', entry: call('tu_1') },
+      { type: 'entry', entry: { ...call('tu_1'), result: { text: 'a.txt', isError: false } } },
+      { type: 'entry', entry: { id: 'msg_2:0' as EntryId, kind: 'assistant_text', text: 'Done' } },
+    );
+    // Claude Code has written the prompt and the call so far, not the result or the reply.
+    const file = t.sessionFile('sess-1');
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(
+      file,
+      jsonl([
+        userLine('hi', {}, messageId),
+        assistantLine('msg_1', text('Look')),
+        assistantLine('msg_1', toolUse('tu_1')),
+      ]),
+    );
+    await vi.waitFor(() => {
+      expect(t.records.liveEntries(agent.id)).toHaveLength(4);
+    });
+
+    // A reload now reads the file and the worker's live tail.
+    const midTurn = await t.entriesOf(agent.id);
+    expect(midTurn.map((e) => e.id)).toEqual([messageId, 'msg_1:0', 'tu_1', 'msg_2:0']);
+    expect(midTurn[2]).toMatchObject({ result: { text: 'a.txt' } });
+
+    appendFileSync(
+      file,
+      jsonl([toolResultLine('tu_1', 'a.txt'), assistantLine('msg_2', text('Done'))]),
+    );
+    session.endTurn();
+    await t.statusIs(agent.id, 'idle');
+    await vi.waitFor(() => {
+      expect(t.records.liveEntries(agent.id)).toEqual([]);
+    });
+    const final = await t.entriesOf(agent.id);
+    expect(final.map((e) => e.kind)).toEqual([
+      'user_message',
+      'assistant_text',
+      'tool_call',
+      'assistant_text',
+      'turn_result',
+    ]);
+    expect(final[0]).toMatchObject({ text: 'hi' });
+    expect(final.some((e) => isProvisionalSeq(e.seq))).toBe(false);
+    // The browser was told each final position.
+    const rekeyed = new Map(
+      t.events.flatMap((e) =>
+        e.event.type === 'agent.rekeyed' ? e.event.seqs.map((k) => [k.id, k.seq] as const) : [],
+      ),
+    );
+    for (const e of final) expect(rekeyed.get(e.id)).toBe(e.seq);
+    // The file holds the prompt now, so its stored copy is gone; no content was ever stored.
+    const mark = await t.repos.marks.findById(messageId as string as EntryId);
+    expect(mark?.data).not.toHaveProperty('text');
+    expect(await t.storedContent(agent.id)).toEqual([]);
+  });
+
+  it('shows a permission request after its tool call, or after the last entry for a subagent', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    const messageId = newMessageId();
+    await t.send(agent.id, 'run ls', messageId);
+    const session = await t.turnSent(0);
+    session.emit(
+      { type: 'session', sessionId: 'sess-1' },
+      { type: 'entry', entry: call('tu_1') },
+      { type: 'entry', entry: { id: 'msg_1:1' as EntryId, kind: 'assistant_text', text: 'Also' } },
+    );
+    void session.spec.canUseTool(ask('Bash', 'tu_1'));
+    void session.spec.canUseTool(ask('Read', 'tu_sub', 'subagent-1'));
+    const requests = async () =>
+      (await t.repos.marks.listByAgent(agent.id)).filter((m) => m.kind === 'permission_request');
+    await vi.waitFor(async () => {
+      expect(await requests()).toHaveLength(2);
+    });
+    const [main, sub] = await requests();
+    expect(main).toMatchObject({ afterEntryId: 'tu_1', sessionOrdinal: 1 });
+    expect(sub).toMatchObject({ afterEntryId: 'msg_1:1', sessionOrdinal: 1 });
+
+    const file = t.sessionFile('sess-1');
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(
+      file,
+      jsonl([
+        userLine('run ls', {}, messageId),
+        assistantLine('msg_1', toolUse('tu_1')),
+        assistantLine('msg_1', text('Also')),
+      ]),
+    );
+    const ids = (await t.entriesOf(agent.id)).map((e) => e.id as string);
+    expect(ids).toEqual([messageId, 'tu_1', main?.id, 'msg_1:1', sub?.id]);
+  });
+
+  it('resumes from the newest copy after switching accounts and back', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    await t.send(agent.id, 'first');
+    const first = await t.turnSent(0);
+    first.emit({ type: 'session', sessionId: 'sess-1' });
+    first.endTurn();
+    await t.statusIs(agent.id, 'idle');
+    const inDefault = t.sessionFile('sess-1');
+    mkdirSync(dirname(inDefault), { recursive: true });
+    writeFileSync(inDefault, jsonl([userLine('first')]));
+
+    const now = new Date().toISOString() as Timestamp;
+    await t.repos.agents.updateConfig(agent.id, { ...agent, account: 'b' }, now);
+    await t.manager.reloadConfig(agent.id);
+    await t.send(agent.id, 'second');
+    const second = await t.turnSent(1);
+    expect(second.spec).toMatchObject({ resume: 'sess-1', configDir: join(home, 'acct-b') });
+    const inB = t.sessionFile('sess-1', join(home, 'acct-b'));
+    appendFileSync(inB, jsonl([userLine('second')]));
+    second.endTurn();
+    await t.statusIs(agent.id, 'idle');
+    expect(await t.repos.sessions.listByAgent(agent.id)).toMatchObject([
+      { claudeSessionId: 'sess-1', configDir: join(home, 'acct-b') },
+    ]);
+
+    // Back to the default account, whose copy lacks the turn run under b.
+    await t.repos.agents.updateConfig(agent.id, { ...agent, account: null }, now);
+    await t.manager.reloadConfig(agent.id);
+    await t.send(agent.id, 'third');
+    expect((await t.turnSent(2)).spec).toMatchObject({ resume: 'sess-1', configDir: null });
+    expect(readFileSync(inDefault, 'utf8')).toBe(readFileSync(inB, 'utf8'));
   });
 
   it('resets agents a stopped host left mid-turn', async () => {
