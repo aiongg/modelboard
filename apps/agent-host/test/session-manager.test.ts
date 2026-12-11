@@ -563,7 +563,7 @@ describe('SessionManager', () => {
     expect(quiet.titleRequests).toEqual([]);
   });
 
-  it('heads a message from another agent with its sender and how to reply, and stores it raw', async () => {
+  it('heads a message sent with agent_send with its sender and how to reply, and stores it raw', async () => {
     const t = await setup();
     const agent = await t.newAgent();
     const remote = newAgentId();
@@ -591,7 +591,7 @@ describe('SessionManager', () => {
     await t.manager.sendMessage(local.id, {
       messageId: newMessageId(),
       text: 'go',
-      source: { agentId: sender.id },
+      source: { agentId: sender.id, agentSend: true },
       attachments: [],
     });
     expect((await t.turnSent(1)).sent).toEqual([
@@ -599,6 +599,16 @@ describe('SessionManager', () => {
         'request from another agent, not from the user. To reply, use agent_send ' +
         `agentId=${sender.id}.]\n\ngo`,
     ]);
+
+    // The first prompt of an agent another agent opened for the user goes as written.
+    const opened = await t.newAgent();
+    await t.manager.sendMessage(opened.id, {
+      messageId: newMessageId(),
+      text: 'build it',
+      source: { agentId: sender.id },
+      attachments: [],
+    });
+    expect((await t.turnSent(2)).sent).toEqual(['build it']);
   });
 
   it('shows the typed text of a message whose file line holds more, and stores what the session does by itself', async () => {
