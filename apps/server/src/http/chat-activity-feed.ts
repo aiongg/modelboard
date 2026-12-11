@@ -5,6 +5,9 @@ import type { RealtimeHub } from './realtime-hub.ts';
 /** How long after a change the feed reads again, so a burst of events costs one query. */
 export const CHAT_ACTIVITY_DELAY_MS = 1_000;
 
+/** A failed read is tried again after this many delays, while anyone listens. */
+const RETRY_DELAYS = 5;
+
 interface Subscriber {
   send: (snapshot: ChatActivitySnapshot) => void;
   end: () => void;
@@ -21,7 +24,8 @@ const touchesActivity = (event: WorkspaceEvent): boolean =>
 /**
  * Chat activity across every workspace, for the navigation. Each subscriber gets the whole
  * snapshot on connect and again whenever it changed. Reads run one at a time and only while
- * someone listens; a change during a read reads again after it, so the last one sent is current.
+ * someone listens; a change during a read reads again after it, so the last one sent is current,
+ * and a failed read is retried.
  */
 export class ChatActivityFeed {
   readonly #hub: RealtimeHub;
@@ -31,6 +35,7 @@ export class ChatActivityFeed {
   readonly #subscribers = new Set<Subscriber>();
   #unwatch: (() => void) | null = null;
   #timer: ReturnType<typeof setTimeout> | null = null;
+  #retryTimer: ReturnType<typeof setTimeout> | null = null;
   #reading = false;
   #readAgain = false;
 
@@ -67,6 +72,8 @@ export class ChatActivityFeed {
       this.#unwatch = null;
       if (this.#timer) clearTimeout(this.#timer);
       this.#timer = null;
+      if (this.#retryTimer) clearTimeout(this.#retryTimer);
+      this.#retryTimer = null;
     };
   }
 
@@ -98,6 +105,10 @@ export class ChatActivityFeed {
       }
     } catch (err) {
       this.#logger.error({ err }, 'reading chat activity failed');
+      this.#retryTimer ??= setTimeout(() => {
+        this.#retryTimer = null;
+        this.#schedule(0);
+      }, this.#delayMs * RETRY_DELAYS);
     } finally {
       this.#reading = false;
       if (this.#readAgain) {

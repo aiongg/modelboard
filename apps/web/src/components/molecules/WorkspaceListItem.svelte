@@ -76,23 +76,15 @@
     color: var(--color-ink-muted);
   }
 
+  /* A halo of the surface colour keeps the dot apart from the icon, also on the current row. */
   .dot {
     position: absolute;
     top: -3px;
     right: -4px;
     width: 9px;
     height: 9px;
-    border: 2px solid var(--color-surface);
     border-radius: 50%;
-  }
-
-  .row:hover .dot {
-    border-color: var(--color-surface-hover);
-  }
-
-  .current .dot,
-  .current:hover .dot {
-    border-color: var(--color-accent-soft);
+    box-shadow: 0 0 0 2px var(--color-surface);
   }
 
   .waiting {
@@ -107,8 +99,11 @@
     background: var(--color-success);
   }
 
+  /* A ring: in progress, nothing to do yet; and unlike a filled dot it stays apart from the
+     accent-coloured icon of the current row. */
   .working {
-    background: var(--color-busy);
+    border: 2px solid var(--color-busy);
+    background: var(--color-surface);
   }
 
   .text {

@@ -17,6 +17,11 @@ export interface EventSourceStreamOptions {
   readonly createSource?: (url: string) => EventSourceLike;
   readonly schedule?: (fn: () => void, ms: number) => () => void;
   readonly onWake?: OnWake;
+  /**
+   * A connection failed before it opened. `EventSource` hides the HTTP status, so this is where
+   * the app can make a request that tells a 401 apart.
+   */
+  readonly onConnectFailed?: () => void;
 }
 
 const defaultSchedule = (fn: () => void, ms: number) => {
@@ -48,7 +53,9 @@ const openEventSource = <T>(
     cancelRetry = null;
     const next = createSource(url);
     source = next;
+    let opened = false;
     next.onopen = () => {
+      opened = true;
       failures = 0;
       handlers.onOpen();
     };
@@ -67,6 +74,7 @@ const openEventSource = <T>(
       next.close();
       if (closed || source !== next) return;
       source = null;
+      if (!opened) options.onConnectFailed?.();
       failures += 1;
       cancelRetry = schedule(connect, reconnectDelay(failures));
     };

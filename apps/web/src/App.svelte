@@ -89,8 +89,14 @@
     agents: agentsStore,
   });
   const chatActivityStore = new ChatActivityStore();
-  const connectChatActivity = createChatActivityStream();
-  const workspacesStore = new WorkspacesStore(createHttpWorkspaceGateway(http));
+  const workspaceGateway = createHttpWorkspaceGateway(http);
+  const connectChatActivity = createChatActivityStream({
+    // A 401 from any request returns the app to the login page.
+    onConnectFailed: () => {
+      workspaceGateway.getMeta().catch(() => undefined);
+    },
+  });
+  const workspacesStore = new WorkspacesStore(workspaceGateway);
   const settingsStore = new SettingsStore(createHttpSettingsGateway(http));
   const commandsStore = new CommandsStore(createHttpCommandGateway(http));
   const githubStore = new GithubStore(createHttpGithubGateway(http));

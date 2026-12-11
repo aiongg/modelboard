@@ -21,6 +21,7 @@
   import WorkspaceTabs from '../components/organisms/WorkspaceTabs.svelte';
   import AppShell from '../components/templates/AppShell.svelte';
   import type { ChatView, NeedsYouView, WorkspaceView } from '../components/types.ts';
+  import { agentActivity, newsEndedAt, type AgentActivity } from '../lib/core/agentStatus.ts';
   import { needsYou, workspaceActivity, type ChatAttention } from '../lib/core/attention.ts';
   import { baseName, byRecent, filterByPath, tabAfterClose } from '../lib/core/tabs.ts';
   import { formatElapsed } from '../lib/core/usage.ts';
@@ -133,8 +134,9 @@
 
   /**
    * Every workspace's chats as this device judges them: the shown workspace's from its live
-   * stores once its board has loaded, so a read reply or an answered request counts at once;
-   * the others from the server's feed.
+   * stores once its stream is open and its board loaded, so a read reply or an answered request
+   * counts at once; the others from the server's feed, by status alone, since their cached
+   * transcripts no longer update.
    */
   const chatAttention = $derived.by<ChatAttention[]>(() => {
     const attention = (
@@ -150,21 +152,35 @@
         | 'createdAt'
       >,
       closed: boolean,
+      activity: AgentActivity,
     ): ChatAttention => ({
       id: chat.id,
       workspaceId: chat.workspaceId,
       title: chat.title,
-      activity: agents.activity(chat),
+      activity,
       status: chat.status,
       turnStartedAt: chat.turnStartedAt,
       activityAt: chatActivityAt(chat),
       closed,
     });
-    const live = activeBoard?.board ? activeBoard : null;
-    const shown = live ? live.chats.map(({ agent, closed }) => attention(agent, closed)) : [];
+    const live = activeBoard?.live ? activeBoard : null;
+    const shown = live
+      ? live.chats.map(({ agent, closed }) => attention(agent, closed, agents.activity(agent)))
+      : [];
     const others = chatActivity.chats
       .filter((c) => c.workspaceId !== live?.workspaceId)
-      .map((c) => attention(c, c.closed));
+      .map((c) =>
+        attention(
+          c,
+          c.closed,
+          agentActivity({
+            status: c.status,
+            lastActivityAt: newsEndedAt(c),
+            seenAt: agents.seenAt(c.id),
+            pendingPermission: false,
+          }),
+        ),
+      );
     return [...shown, ...others];
   });
   const activityByWorkspace = $derived(workspaceActivity(chatAttention));

@@ -76,6 +76,11 @@ export class BoardStore {
   board = $state<Board | null>(null);
   readonly items = new SvelteMap<ItemId, BoardItem>();
   loadState = $state<LoadState>({ kind: 'loading' });
+  /**
+   * Its event stream is open and a snapshot fetched since then has arrived, so its agents are
+   * current. A board cached from an earlier visit is not live until then.
+   */
+  live = $state(false);
   readonly maxZ = $derived(
     this.items.size === 0 ? 0 : Math.max(...[...this.items.values()].map((i) => i.z)),
   );
@@ -94,6 +99,9 @@ export class BoardStore {
   readonly #dirty = new ChangedFields<ItemId, FrameField>();
   #loading: Promise<void> | null = null;
   #reloadQueued = false;
+  /** Counts stream openings; a snapshot makes the board live if fetched after the last one. */
+  #streamGeneration = 0;
+  #streaming = false;
 
   constructor(workspaceId: WorkspaceId, deps: BoardDeps) {
     this.workspaceId = workspaceId;
@@ -118,6 +126,19 @@ export class BoardStore {
     });
     this.#loading = run;
     return run;
+  }
+
+  /** Its event stream (re)opened: fetches the snapshot, after which the board is live. */
+  streamOpened(): void {
+    this.#streamGeneration += 1;
+    this.#streaming = true;
+    void this.load();
+  }
+
+  /** Its event stream was closed: what it shows may fall behind. */
+  streamClosed(): void {
+    this.#streaming = false;
+    this.live = false;
   }
 
   /** Loads the board the first time it is shown; later visits show the cached copy. */
@@ -536,9 +557,11 @@ export class BoardStore {
 
   async #fetch(): Promise<void> {
     if (!this.board) this.loadState = { kind: 'loading' };
+    const generation = this.#streamGeneration;
     try {
       this.#applySnapshot(await this.#deps.gateway.getSnapshot(this.workspaceId));
       this.loadState = { kind: 'ready' };
+      if (this.#streaming && generation === this.#streamGeneration) this.live = true;
     } catch (error) {
       // A cached board stays usable; only a board never loaded shows the failure.
       if (!this.board) this.loadState = { kind: 'failed', message: errorMessage(error) };
