@@ -2,6 +2,7 @@ import type { BoardItem, ItemId, WorkspaceId } from '@modelboard/shared';
 import type { Router } from '../lib/routing/router.svelte.ts';
 import {
   agentPath,
+  chatsPath,
   diffPath,
   filePath,
   githubPath,
@@ -53,4 +54,13 @@ export const routedItem = (
 export const backToBoard = (router: Router, workspaceId: WorkspaceId): void => {
   if (router.from === workspacePath(workspaceId)) router.back();
   else router.navigate(workspacePath(workspaceId), { replace: true });
+};
+
+/**
+ * From a chat on the Chat tab: back to the page it was opened from (Chats, the board, another
+ * item), or to Chats after a deep link.
+ */
+export const backFromChat = (router: Router, workspaceId: WorkspaceId): void => {
+  if (router.from !== null) router.back();
+  else router.navigate(chatsPath(workspaceId), { replace: true });
 };
