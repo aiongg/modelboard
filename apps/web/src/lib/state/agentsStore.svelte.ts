@@ -28,7 +28,7 @@ import {
 } from '../core/transcript.ts';
 import type { AgentGateway } from '../ports/agentGateway.ts';
 import type { KeyedStorage } from '../ports/keyedStorage.ts';
-import { errorMessage } from '../ports/errors.ts';
+import { errorMessage, isRetryable } from '../ports/errors.ts';
 
 export type { LiveDelta } from '../core/transcript.ts';
 
@@ -90,6 +90,8 @@ export class AgentsStore {
   readonly #optimistic = new SvelteSet<AgentId>();
   readonly #createdHere = new SvelteSet<AgentId>();
   readonly #loading = new SvelteMap<AgentId, Promise<void>>();
+  /** Failed messages that may go through later, e.g. once their machine is back. */
+  readonly #unsent = new SvelteSet<MessageId>();
   /** A stream dropped mid-entry: its remaining chunks would show a fragment, so skip them. */
   readonly #brokenDeltas = new SvelteMap<AgentId, EntryId>();
 
@@ -343,6 +345,18 @@ export class AgentsStore {
     void this.#deliver(agentId, message);
   }
 
+  /** Sends again the messages of matching agents that failed for a reason that may have passed. */
+  retryUnsent(matches: (agentId: AgentId) => boolean): void {
+    for (const [agentId, messages] of this.outbox) {
+      if (!matches(agentId)) continue;
+      for (const message of messages) {
+        if (message.state === 'failed' && this.#unsent.has(message.id)) {
+          void this.#deliver(agentId, message);
+        }
+      }
+    }
+  }
+
   async interrupt(agentId: AgentId): Promise<void> {
     try {
       await this.#gateway.interrupt(agentId);
@@ -387,6 +401,7 @@ export class AgentsStore {
 
   async #deliver(agentId: AgentId, message: OutgoingMessage): Promise<void> {
     this.#setOutgoing(agentId, message.id, 'sending');
+    this.#unsent.delete(message.id);
     try {
       await this.#gateway.sendMessage(agentId, {
         messageId: message.id,
@@ -397,6 +412,7 @@ export class AgentsStore {
       this.#storage.outbox.remove(message.id);
     } catch (error) {
       this.#setOutgoing(agentId, message.id, 'failed');
+      if (isRetryable(error)) this.#unsent.add(message.id);
       this.#store(agentId, { ...message, state: 'failed' });
       this.errors.set(agentId, `Couldn't send the message: ${errorMessage(error)}`);
     }

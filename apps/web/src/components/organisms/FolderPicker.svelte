@@ -20,9 +20,15 @@
   import IconButton from '../atoms/IconButton.svelte';
   import Spinner from '../atoms/Spinner.svelte';
   import TextInput from '../atoms/TextInput.svelte';
+  import type { MachineChoice } from '../types.ts';
 
   interface Props {
     open: boolean;
+    /** The computers a folder can be opened on; the choice shows only when there are several. */
+    machines?: readonly MachineChoice[];
+    /** Id of the chosen one; `listDirs`, `createDir` and `homeDir` are about it. */
+    machine?: string;
+    onMachine?: (id: string) => void;
     homeDir: string;
     /** Lists the folders in `path` (absolute or `~…`); rejects when it can't be listed. */
     listDirs: (path?: string) => Promise<ListDirsResponse>;
@@ -33,7 +39,17 @@
     onClose: () => void;
   }
 
-  let { open, homeDir, listDirs, createDir, onOpen, onClose }: Props = $props();
+  let {
+    open,
+    machines = [],
+    machine = '',
+    onMachine,
+    homeDir,
+    listDirs,
+    createDir,
+    onOpen,
+    onClose,
+  }: Props = $props();
 
   const TYPE_AHEAD_MS = 150;
 
@@ -64,8 +80,10 @@
   );
   const crumbs = $derived(listing && homeDir ? breadcrumbs(listing.path, homeDir) : []);
 
+  // Starts at the home folder, again when another machine is chosen.
+  const start = $derived({ machine, homeDir });
   $effect(() => {
-    if (open) void browse(homeDir || undefined);
+    if (open) void browse(start.homeDir || undefined);
     else reset();
   });
 
@@ -173,6 +191,23 @@
     <h2 class="title">Open folder</h2>
     <IconButton icon={X} label="Close" size="sm" onclick={onClose} />
   </header>
+
+  {#if machines.length > 1}
+    <div class="machines" role="radiogroup" aria-label="Computer">
+      {#each machines as choice (choice.id)}
+        <button
+          type="button"
+          role="radio"
+          class="machine"
+          aria-checked={choice.id === machine}
+          disabled={!choice.online}
+          onclick={() => onMachine?.(choice.id)}
+        >
+          {choice.name}{choice.online ? '' : ' (offline)'}
+        </button>
+      {/each}
+    </div>
+  {/if}
 
   <div class="path">
     <TextInput
@@ -290,6 +325,35 @@
 </Dialog>
 
 <style>
+  .machines {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-4) 0;
+  }
+
+  .machine {
+    min-height: max(28px, var(--touch-min, 0px));
+    padding: 0 var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--color-ink-muted);
+    font-size: var(--text-sm);
+    cursor: pointer;
+  }
+
+  .machine[aria-checked='true'] {
+    border-color: var(--color-accent);
+    background: var(--color-accent-soft);
+    color: var(--color-accent);
+  }
+
+  .machine:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
   .header {
     display: flex;
     align-items: center;

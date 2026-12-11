@@ -1,6 +1,45 @@
-import { tildify, type Workspace, type WorkspaceId } from '@modelboard/shared';
+import {
+  moveTab,
+  openTabs,
+  tildify,
+  type MachineId,
+  type Workspace,
+  type WorkspaceId,
+} from '@modelboard/shared';
 
 export { openTabs } from '@modelboard/shared';
+
+/**
+ * Open tabs: this instance's first, then each machine's in `machines` order, each group in its
+ * own tab order (every instance numbers its own tabs). Workspaces of machines not listed are
+ * left out.
+ */
+export const machineTabs = (
+  workspaces: Iterable<Workspace>,
+  machineOf: (id: WorkspaceId) => MachineId | null,
+  machines: readonly MachineId[],
+): Workspace[] => {
+  const tabs = openTabs(workspaces);
+  return [null, ...machines].flatMap((machine) => tabs.filter((w) => machineOf(w.id) === machine));
+};
+
+/**
+ * Moves tab `id` to position `index` of `tabs` (from `machineTabs`), kept inside its machine's
+ * group. Returns the group's renumbered tabs and the index within the group, which is what its
+ * machine stores.
+ */
+export const moveMachineTab = (
+  tabs: readonly Workspace[],
+  id: WorkspaceId,
+  index: number,
+  machineOf: (id: WorkspaceId) => MachineId | null,
+): { moved: Workspace[]; groupIndex: number } => {
+  const machine = machineOf(id);
+  const start = tabs.findIndex((w) => machineOf(w.id) === machine);
+  const group = tabs.filter((w) => machineOf(w.id) === machine);
+  const groupIndex = Math.min(Math.max(index - start, 0), group.length - 1);
+  return { moved: moveTab(group, id, groupIndex), groupIndex };
+};
 
 /** Every workspace, most recently opened first. */
 export const byRecent = (workspaces: Iterable<Workspace>): Workspace[] =>

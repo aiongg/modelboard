@@ -5,6 +5,7 @@ import {
   type AgentEntry,
   type AgentId,
   type ItemId,
+  type MachineId,
   type MessageAttachment,
   type WorkspaceId,
 } from '@modelboard/shared';
@@ -14,7 +15,7 @@ import type { OutgoingMessage } from '../lib/core/transcript.ts';
 import type { AgentsStore } from '../lib/state/agentsStore.svelte.ts';
 import type { BoardStore } from '../lib/state/boardStore.svelte.ts';
 import type { CommandsStore } from '../lib/state/commandsStore.svelte.ts';
-import type { SettingsStore } from '../lib/state/settingsStore.svelte.ts';
+import type { MachineSettings, SettingsStore } from '../lib/state/settingsStore.svelte.ts';
 import type { UploadsStore } from '../lib/state/uploadsStore.svelte.ts';
 import type { AgentUploadActions } from './fileUploads.ts';
 import { draftChipView, sentChipView, writtenChipView } from './itemChips.ts';
@@ -27,7 +28,7 @@ const NO_ATTACHMENTS: readonly MessageAttachment[] = [];
 const placeholderAgent = (
   id: AgentId,
   workspaceId: WorkspaceId,
-  settings: SettingsStore,
+  settings: MachineSettings,
 ): Agent => {
   const now = nowTimestamp();
   return {
@@ -50,7 +51,10 @@ const placeholderAgent = (
   };
 };
 
-/** A live view of one agent's chat over the stores: every field reads them when used. */
+/**
+ * A live view of one agent's chat over the stores: every field reads them when used. Models and
+ * accounts are those of `machine`, the instance the workspace lives on (`null`: this one).
+ */
 export const agentChatData = (
   agents: AgentsStore,
   settings: SettingsStore,
@@ -59,8 +63,9 @@ export const agentChatData = (
   id: AgentId,
   workspaceId: WorkspaceId,
   uploads: UploadsStore,
+  machine: () => MachineId | null = () => null,
 ): AgentChatData => {
-  const placeholder = placeholderAgent(id, workspaceId, settings);
+  const placeholder = placeholderAgent(id, workspaceId, settings.of(machine()));
   return {
     get agent() {
       return agents.get(id) ?? placeholder;
@@ -98,10 +103,10 @@ export const agentChatData = (
       return agents.activity(agents.get(id) ?? placeholder);
     },
     get models() {
-      return settings.models;
+      return settings.of(machine()).models;
     },
     get accounts() {
-      return settings.accounts;
+      return settings.of(machine()).accounts;
     },
     agentTitle: (other) => agents.get(other)?.title ?? null,
     get coldLimits() {
