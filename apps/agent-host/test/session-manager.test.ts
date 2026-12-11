@@ -15,6 +15,7 @@ import {
   KyselyTransactionRunner,
   makeUseCases,
   NO_CHAT_SEARCH,
+  NO_QUOTA,
   NO_TEXT_SEARCH,
   NO_GITHUB,
   NO_TRANSCRIPTS,
@@ -90,7 +91,8 @@ const setup = async (maxRunning = 6) => {
   const events: HostEvent[] = [];
   bus.subscribe((e) => events.push(e));
   const accounts = {
-    list: () => Promise.resolve([{ name: 'b', label: 'b', identity: null, active: false }]),
+    list: () =>
+      Promise.resolve([{ name: 'b', label: 'b', identity: null, signedIn: null, active: false }]),
     configDir: () => Promise.resolve(join(home, 'acct-b')),
   };
   const useCases = makeUseCases({
@@ -101,6 +103,7 @@ const setup = async (maxRunning = 6) => {
     fs: new NodeFileSystem(home),
     accounts,
     chatSearch: NO_CHAT_SEARCH,
+    quota: NO_QUOTA,
     textSearch: NO_TEXT_SEARCH,
     github: NO_GITHUB,
     transcripts: NO_TRANSCRIPTS,

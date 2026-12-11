@@ -11,13 +11,14 @@
     getBoardStores,
     getCommandsStore,
     getDevicePrefsStore,
+    getMachinesStore,
     getUploadsStore,
     getRouter,
     getSettingsStore,
     getViewportStore,
     getWorkspacesStore,
   } from '../lib/state/context.ts';
-  import { agentChatActions, agentChatData } from './agentChat.ts';
+  import { agentChatActions, agentChatData, quotaSources } from './agentChat.ts';
   import { chatFileLinks } from './fileLinks.ts';
   import { agentUploadActions } from './fileUploads.ts';
   import { backFromChat, itemPath } from './itemRoutes.ts';
@@ -33,6 +34,7 @@
 
   const agents = getAgentsStore();
   const settings = getSettingsStore();
+  const quotaFrom = quotaSources(getMachinesStore());
   const commands = getCommandsStore();
   const boards = getBoardStores();
   const uploads = getUploadsStore();
@@ -41,8 +43,16 @@
 
   const board = $derived(boards.get(workspaceId));
   const chat = $derived(
-    agentChatData(agents, settings, board, commands, agentId, workspaceId, uploads, () =>
-      workspaces.machineOf(workspaceId),
+    agentChatData(
+      agents,
+      settings,
+      board,
+      commands,
+      agentId,
+      workspaceId,
+      uploads,
+      () => workspaces.machineOf(workspaceId),
+      quotaFrom.name,
     ),
   );
   const workspaces = getWorkspacesStore();
@@ -67,6 +77,9 @@
           if (item) router.navigate(itemPath(workspaceId, item));
         },
       ),
+      () => {
+        settings.loadQuotaFrom(quotaFrom.online());
+      },
     ),
   );
 

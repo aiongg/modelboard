@@ -1,7 +1,9 @@
 <script lang="ts">
   import Clock from '@lucide/svelte/icons/clock-alert';
+  import Gauge from '@lucide/svelte/icons/gauge';
   import NotebookPen from '@lucide/svelte/icons/notebook-pen';
   import type { AgentContext, AgentUsage } from '@modelboard/shared';
+  import { quotaView } from '../../lib/core/quota.ts';
   import {
     CACHE_TTL_MS,
     formatCost,
@@ -14,11 +16,16 @@
   import ChipButton from '../atoms/ChipButton.svelte';
   import Icon from '../atoms/Icon.svelte';
   import Popover from '../atoms/Popover.svelte';
+  import type { PlanUsage } from '../types.ts';
+  import QuotaDetails from './QuotaDetails.svelte';
 
   interface Props {
     lastActivityAt: string | null;
     usage: AgentUsage;
     context: AgentContext | null;
+    /** Plan usage of the agent's account, when there is a reading. */
+    quota?: PlanUsage | null;
+    accountLabel?: string;
     /** False on previews: the badge is shown but does not open the breakdown. */
     interactive?: boolean;
     /** Asks the agent for a handoff now; without it the panel offers none. */
@@ -31,6 +38,8 @@
     lastActivityAt,
     usage,
     context,
+    quota = null,
+    accountLabel = '',
     interactive = true,
     onHandOff,
     handOffBlocked = null,
@@ -52,15 +61,21 @@
   });
 
   const expired = $derived(isCacheExpired(lastActivityAt, now));
+  const quotaWarn = $derived(quota !== null && quotaView(quota.reading, now).warn);
   const text = $derived(
     lastActivityAt === null
       ? '—'
       : `${formatElapsed(now - Date.parse(lastActivityAt))} · ${formatTokens(context?.usedTokens ?? 0)}`,
   );
   const tooltip = $derived(
-    expired
-      ? `Cache expired: the prompt cache lasts ${CACHE_TTL_MS / 3_600_000} hour, so the next message rereads the whole chat at full price.`
-      : 'Last activity · context used',
+    [
+      expired
+        ? `Cache expired: the prompt cache lasts ${String(CACHE_TTL_MS / 3_600_000)} hour, so the next message rereads the whole chat at full price.`
+        : 'Last activity · context used',
+      quotaWarn ? 'The account is near a plan usage limit.' : null,
+    ]
+      .filter((t) => t !== null)
+      .join(' '),
   );
 </script>
 
@@ -72,17 +87,20 @@
 >
   <span class="anchor" bind:this={anchor}>
     <ChipButton
-      tone={expired ? 'warning' : 'neutral'}
+      tone={expired || quotaWarn ? 'warning' : 'neutral'}
       pressed={open}
       disabled={!interactive}
       title={tooltip}
       aria-haspopup={interactive ? 'dialog' : undefined}
-      aria-label="Usage: {text}{expired ? ', cache expired' : ''}"
+      aria-label="Usage: {text}{expired ? ', cache expired' : ''}{quotaWarn
+        ? ', account near a usage limit'
+        : ''}"
       onclick={() => {
         open = !open;
       }}
     >
       {#if expired}<Icon icon={Clock} size={12} />{/if}
+      {#if quotaWarn}<Icon icon={Gauge} size={12} />{/if}
       {text}
     </ChipButton>
   </span>
@@ -139,6 +157,10 @@
           <dt>Cost</dt>
           <dd class="cost">{formatCost(usage.costUsd)}</dd>
         </dl>
+        {#if quota}
+          <p class="heading">Plan usage{accountLabel ? ` · ${accountLabel}` : ''}</p>
+          <QuotaDetails usage={quota} {now} />
+        {/if}
         {#if onHandOff}
           <div class="handoff">
             <Button
@@ -186,6 +208,7 @@
     flex-direction: column;
     gap: var(--space-2);
     padding: var(--space-3);
+    overflow-y: auto;
     font-size: var(--text-sm);
   }
 

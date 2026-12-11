@@ -8,6 +8,7 @@ import type { Repositories } from '@modelboard/core';
 import {
   CommandChatSearch,
   NO_GITHUB,
+  NO_QUOTA,
   NO_TRANSCRIPTS,
   NO_GIT,
   createDatabase,
@@ -73,6 +74,7 @@ export const buildTestApp = async (
     fs,
     accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve(home) },
     chatSearch: new CommandChatSearch(chatSearchCmd),
+    quota: NO_QUOTA,
     textSearch: new RipgrepTextSearch(),
     github: NO_GITHUB,
     transcripts: NO_TRANSCRIPTS,

@@ -20,21 +20,33 @@ interface Cached<T> {
 
 const IDENTITY = /\(logged in as ([^)]+)\)/;
 
+interface AccountRow {
+  active: boolean;
+  identity: string | null;
+  /** From `(logged in…)` or `(not logged in)`; null when the line says neither. */
+  signedIn: boolean | null;
+}
+
+const signedInOf = (line: string): boolean | null =>
+  line.includes('(not logged in)') ? false : line.includes('(logged in') ? true : null;
+
 /**
  * Parses the table `claude-account` prints without arguments, e.g.
  * `* b   /home/me/.claude-b (logged in as me@example.com)`; `*` marks the active account.
  * Lines that aren't a name followed by an absolute path are skipped.
  */
-export const parseAccountTable = (
-  output: string,
-): Map<string, { active: boolean; identity: string | null }> => {
-  const rows = new Map<string, { active: boolean; identity: string | null }>();
+export const parseAccountTable = (output: string): Map<string, AccountRow> => {
+  const rows = new Map<string, AccountRow>();
   for (const line of output.split('\n')) {
     const trimmed = line.trim();
     const active = trimmed.startsWith('*');
     const [name = '', dir = ''] = (active ? trimmed.slice(1) : trimmed).trim().split(/\s+/);
     if (!AccountName.safeParse(name).success || !dir.startsWith('/')) continue;
-    rows.set(name, { active, identity: IDENTITY.exec(trimmed)?.[1]?.trim() ?? null });
+    rows.set(name, {
+      active,
+      identity: IDENTITY.exec(trimmed)?.[1]?.trim() ?? null,
+      signedIn: signedInOf(trimmed),
+    });
   }
   return rows;
 };
@@ -91,6 +103,7 @@ export class ClaudeAccountDirectory implements AccountDirectory {
       name,
       label: name,
       identity: rows.get(name)?.identity ?? null,
+      signedIn: rows.get(name)?.signedIn ?? null,
       active: rows.get(name)?.active ?? false,
     }));
   }
