@@ -23,7 +23,7 @@ import { AgentRecords } from './sessions/agent-records.ts';
 import { CommandCatalog } from './sessions/command-catalog.ts';
 import { pruneLegacyAgent, pruneLegacyEntries } from './sessions/legacy-entries.ts';
 import { ModelCatalog } from './sessions/model-catalog.ts';
-import { AgentSessionFiles } from './sessions/session-files.ts';
+import { AgentSessionFiles, SessionFileIndexes } from './sessions/session-files.ts';
 import { TranscriptService } from './sessions/transcript-service.ts';
 import { readTranscriptRetention } from './runtime/claude-settings.ts';
 import { accountConfigDirs, namedConfigDirs } from './sessions/transcripts.ts';
@@ -66,12 +66,15 @@ const main = async (): Promise<void> => {
   const configDirs = (): Promise<string[]> =>
     accountConfigDirs(accounts, config.defaultClaudeConfigDir, logger);
   const tx = new KyselyTransactionRunner(db, logger);
+  const indexes = new SessionFileIndexes(logger);
   // Reads the live tail through the supervisor, which is set up below.
   const transcripts = new TranscriptService({
     repos,
+    tx,
     configDirs,
     liveTail: (agentId) => supervisor.liveTail(agentId),
     logger,
+    indexes,
   });
   const git = new GitCli();
   const useCases = makeUseCases({
@@ -100,6 +103,7 @@ const main = async (): Promise<void> => {
             socketPath,
             release: config.releaseDir,
             repos,
+            tx,
             fs,
             github,
             git,
@@ -133,7 +137,8 @@ const main = async (): Promise<void> => {
       repos,
       bus,
       systemClock,
-      new AgentSessionFiles(repos, systemClock, configDirs, logger),
+      new AgentSessionFiles(repos, systemClock, configDirs, logger, indexes),
+      logger,
     ),
     bus,
     spawnAgents: useCases.spawnAgents,
