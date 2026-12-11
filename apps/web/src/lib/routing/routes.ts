@@ -1,4 +1,4 @@
-import { AgentId, ItemId, WorkspaceId } from '@modelboard/shared';
+import { AgentId, HistoryConversationId, ItemId, MachineId, WorkspaceId } from '@modelboard/shared';
 
 export const SETTINGS_SECTIONS = ['agents', 'idle', 'board', 'machines', 'device'] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
@@ -23,7 +23,43 @@ export type Route =
       /** The section open; null for the list of sections. */
       readonly section: SettingsSection | null;
     }
+  /** Search over earlier Claude conversations, lying over the page it was opened from. */
+  | { readonly kind: 'history' }
+  /** One earlier conversation; `at` is the chunk to show first. */
+  | {
+      readonly kind: 'historyReader';
+      /** null: this instance. */
+      readonly machine: MachineId | null;
+      readonly conversationId: string;
+      readonly at: number | null;
+    }
   | { readonly kind: 'not_found'; readonly path: string };
+
+/** Routes that lie over the page they were opened from, which stays mounted beneath. */
+export type OverlayRoute = Extract<Route, { kind: 'settings' | 'history' | 'historyReader' }>;
+
+export const isOverlayRoute = (route: Route): route is OverlayRoute =>
+  route.kind === 'settings' || route.kind === 'history' || route.kind === 'historyReader';
+
+/** The machine segment of a history path that names this instance. */
+const THIS_MACHINE = '-';
+
+const historyRoute = (pathname: string, segments: readonly string[]): Route => {
+  if (segments.length === 1) return { kind: 'history' };
+  const [, machineSegment, id, at] = segments;
+  const machine = machineSegment === THIS_MACHINE ? null : MachineId.safeParse(machineSegment);
+  const conversation = HistoryConversationId.safeParse(id);
+  const seq = at === undefined ? null : /^\d{1,9}$/.test(at) ? Number(at) : -1;
+  if (segments.length > 4 || machine?.success === false || !conversation.success || seq === -1) {
+    return { kind: 'not_found', path: pathname };
+  }
+  return {
+    kind: 'historyReader',
+    machine: machine === null ? null : machine.data,
+    conversationId: conversation.data,
+    at: seq,
+  };
+};
 
 const settingsRoute = (
   pathname: string,
@@ -39,10 +75,11 @@ const settingsRoute = (
 const isTabName = (name: string | undefined): name is 'chats' | 'chat' | 'files' =>
   name === 'chats' || name === 'chat' || name === 'files';
 
-/** `/`, `/settings`, `/chats`, `/chat`, `/files`, `/w/:workspaceId`, `…/settings/:section`, `…/chats`, `…/chat` and `…/files` under either, and under a workspace `…/a/:agentId`, `…/n/:itemId`, `…/g/:itemId`, `…/f/:itemId`, `…/d/:itemId`; ids are UUIDs. */
+/** `/history`, `/history/:machine/:conversationId/:seq?` (machine `-` is this instance), `/`, `/settings`, `/chats`, `/chat`, `/files`, `/w/:workspaceId`, `…/settings/:section`, `…/chats`, `…/chat` and `…/files` under either, and under a workspace `…/a/:agentId`, `…/n/:itemId`, `…/g/:itemId`, `…/f/:itemId`, `…/d/:itemId`; ids are UUIDs. */
 export const parseRoute = (pathname: string): Route => {
   const segments = pathname.split('/').filter(Boolean).map(decodeURIComponent);
   if (segments.length === 0) return { kind: 'home' };
+  if (segments[0] === 'history') return historyRoute(pathname, segments);
   if (segments[0] === 'settings' && segments.length <= 2) {
     return settingsRoute(pathname, null, segments[1]);
   }
@@ -102,10 +139,26 @@ export const routePath = (route: Route): string => {
       const base = route.workspaceId === null ? '' : `/w/${route.workspaceId}`;
       return `${base}/settings${route.section === null ? '' : `/${route.section}`}`;
     }
+    case 'history':
+      return '/history';
+    case 'historyReader': {
+      const machine = route.machine ?? THIS_MACHINE;
+      const at = route.at === null ? '' : `/${String(route.at)}`;
+      return `/history/${machine}/${encodeURIComponent(route.conversationId)}${at}`;
+    }
     case 'not_found':
       return route.path;
   }
 };
+
+export const historyPath = (): string => routePath({ kind: 'history' });
+
+/** The reader for `conversationId` on `machine` (null: this instance), at chunk `at`. */
+export const historyReaderPath = (
+  machine: MachineId | null,
+  conversationId: string,
+  at: number | null = null,
+): string => routePath({ kind: 'historyReader', machine, conversationId, at });
 
 export const workspacePath = (workspaceId: WorkspaceId): string =>
   routePath({ kind: 'workspace', workspaceId });

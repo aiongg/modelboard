@@ -1,4 +1,5 @@
 <script lang="ts">
+  import HistoryIcon from '@lucide/svelte/icons/history';
   import LogOut from '@lucide/svelte/icons/log-out';
   import Plus from '@lucide/svelte/icons/plus';
   import Settings from '@lucide/svelte/icons/settings';
@@ -34,6 +35,8 @@
     /** Starts a chat in the shown workspace; absent when none is shown. */
     onNewChat?: (() => void) | undefined;
     onSettings: () => void;
+    /** Opens search over earlier chats. */
+    onHistory: () => void;
     /** Marks the settings button: something there needs a look. */
     settingsWarning: boolean;
     onLogOut: () => void;
@@ -53,6 +56,7 @@
     onSelectWorkspace,
     onNewChat,
     onSettings,
+    onHistory,
     settingsWarning,
     onLogOut,
   }: Props = $props();
@@ -104,6 +108,7 @@
         onclick={onNewChat}
       />
     {/if}
+    <IconButton icon={HistoryIcon} label="Search earlier chats" onclick={onHistory} />
     <IconButton icon={Settings} label="Settings" dot={settingsWarning} onclick={onSettings} />
   </header>
   <div class="search">

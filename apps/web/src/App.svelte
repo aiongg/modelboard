@@ -10,6 +10,7 @@
   import { createHttpDiffGateway } from './lib/api/httpDiffGateway.ts';
   import { createHttpFileGateway } from './lib/api/httpFileGateway.ts';
   import { createHttpGithubGateway } from './lib/api/httpGithubGateway.ts';
+  import { createHttpHistoryGateway } from './lib/api/httpHistoryGateway.ts';
   import {
     createHttpHubLinkGateway,
     createHttpMachineGateway,
@@ -47,6 +48,7 @@
     setFileGateway,
     setRouter,
     setGithubStore,
+    setHistoryStore,
     setSettingsStore,
     setUploadsStore,
     setViewportStore,
@@ -60,6 +62,7 @@
   import { MachinesStore } from './lib/state/machinesStore.svelte.ts';
   import { PairingStore } from './lib/state/pairingStore.svelte.ts';
   import { GithubStore } from './lib/state/githubStore.svelte.ts';
+  import { HistoryStore } from './lib/state/historyStore.svelte.ts';
   import { SettingsStore } from './lib/state/settingsStore.svelte.ts';
   import { UploadsStore } from './lib/state/uploadsStore.svelte.ts';
   import { ViewportStore } from './lib/state/viewportStore.svelte.ts';
@@ -68,6 +71,7 @@
   import { createLocalKeyedStorage } from './lib/storage/localKeyedStorage.ts';
   import {
     SavedAttachments,
+    SavedHistorySearch,
     SavedMachineId,
     SavedMachineWorkspaces,
     SavedMessage,
@@ -81,6 +85,8 @@
 
   const MACHINE_POLL_MS = 120_000;
   const MACHINE_POLL_OFFLINE_MS = 20_000;
+  /** A meaning search may take 20 s before it falls back to keywords. */
+  const HISTORY_TIMEOUT_MS = 45_000;
 
   // Composition root: the only place that picks concrete adapters.
   const machineRouter = new MachineRouter(createLocalKeyedStorage('machine-of', SavedMachineId));
@@ -148,6 +154,22 @@
   });
   const commandsStore = new CommandsStore(createHttpCommandGateway(http));
   const githubStore = new GithubStore(createHttpGithubGateway(http));
+  const historyStore = new HistoryStore(
+    createHttpHistoryGateway(
+      createHttpClient({
+        timeoutMs: HISTORY_TIMEOUT_MS,
+        onUnauthorized: () => {
+          authStore.markSignedOut();
+        },
+        router: machineRouter,
+      }),
+    ),
+    createLocalKeyedStorage('history', SavedHistorySearch),
+    {
+      // Offline machines are skipped, so they never hold up the others.
+      machines: () => [null, ...machinesStore.list.filter((m) => m.online).map((m) => m.id)],
+    },
+  );
   const viewportStore = new ViewportStore(createLocalViewportStorage(), animate);
   const layoutStore = new LayoutStore();
   const devicePrefsStore = new DevicePrefsStore(
@@ -199,6 +221,7 @@
   setHubLinkStore(hubLinkStore);
   setDevicePrefsStore(devicePrefsStore);
   setRouter(router);
+  setHistoryStore(historyStore);
   setUploadsStore(uploadsStore);
   setFileGateway(createHttpFileGateway(http, { routes: machineRouter }));
   setDiffGateway(createHttpDiffGateway(http));
@@ -327,6 +350,7 @@
 
   onDestroy(() => {
     stopReachable();
+    historyStore.dispose();
     realtime.dispose();
     appUpdate.dispose();
     stopWake();
