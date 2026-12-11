@@ -835,9 +835,9 @@ describe('SessionManager', () => {
       ),
     );
     for (const e of final) expect(rekeyed.get(e.id)).toBe(e.seq);
-    // The file holds the prompt now, so its stored copy is gone; no content was ever stored.
+    // The mark keeps the typed text for good, and the message still shows once.
     const mark = await t.repos.marks.findById(messageId as string as EntryId);
-    expect(mark?.data).not.toHaveProperty('text');
+    expect(mark?.data).toMatchObject({ text: 'hi' });
     expect(await t.storedContent(agent.id)).toEqual([]);
   });
 
