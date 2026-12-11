@@ -208,4 +208,18 @@ describe('SdkNormalizer', () => {
       { type: 'task', taskId: 't1', running: false },
     ]);
   });
+
+  it('reports when the session starts and stops working', () => {
+    const n = new SdkNormalizer(newId);
+    const out = run(n, [
+      sdk({ type: 'system', subtype: 'session_state_changed', state: 'running' }),
+      sdk({ type: 'system', subtype: 'session_state_changed', state: 'requires_action' }),
+      sdk({ type: 'system', subtype: 'session_state_changed', state: 'idle' }),
+    ]).filter((o) => o.type === 'busy');
+    expect(out).toEqual([
+      { type: 'busy', busy: true },
+      { type: 'busy', busy: true },
+      { type: 'busy', busy: false },
+    ]);
+  });
 });

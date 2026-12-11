@@ -11,6 +11,9 @@ import type {
 } from '@modelboard/shared';
 import type { EntryContent } from '../runtime/agent-runtime.ts';
 
+/** Statuses of a turn that has started; waiting in the queue is not part of the turn. */
+const IN_TURN: ReadonlySet<AgentStatus> = new Set(['running', 'awaiting_permission']);
+
 /**
  * The host's writes to agent rows and transcripts, each followed by its event. Writes for one
  * agent run one at a time, in call order, so entries keep the order the session produced them
@@ -70,14 +73,19 @@ export class AgentRecords {
     return this.appendEntry(id, { id: crypto.randomUUID() as EntryId, kind: 'notice', text });
   }
 
-  /** Applies `change` to the current runtime fields and publishes the updated agent. */
+  /**
+   * Applies `change` to the current runtime fields and publishes the updated agent. A status that
+   * enters a turn stamps `turnStartedAt`.
+   */
   updateRuntime(
     id: AgentId,
     change: (agent: Agent) => Partial<AgentRuntimeFields>,
   ): Promise<Agent> {
     return this.serial(id, async () => {
       const agent = await this.get(id);
-      const next = { ...agent, ...change(agent), updatedAt: this.#clock.now() };
+      const now = this.#clock.now();
+      const next = { ...agent, ...change(agent), updatedAt: now };
+      if (IN_TURN.has(next.status) && !IN_TURN.has(agent.status)) next.turnStartedAt = now;
       await this.#repos.agents.updateRuntime(id, next, next.updatedAt);
       this.#events.publish(agent.workspaceId, { type: 'agent.upserted', agent: next });
       return next;

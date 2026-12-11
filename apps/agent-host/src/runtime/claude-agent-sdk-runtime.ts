@@ -61,6 +61,8 @@ const sessionEnv = (configDir: string | null): Record<string, string | undefined
   const env: Record<string, string | undefined> = { ...process.env };
   // Started from inside a Claude Code session (dev), the child would think it is nested.
   delete env['CLAUDECODE'];
+  // Pass the CLI's session_state_changed messages on to us; by default only the SDK reads them.
+  env['CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS'] = '1';
   if (configDir !== null) env['CLAUDE_CONFIG_DIR'] = configDir;
   return env;
 };

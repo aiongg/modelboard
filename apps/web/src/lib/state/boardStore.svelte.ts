@@ -165,6 +165,7 @@ export class BoardStore {
       parentAgentId: null,
       claudeSessionId: null,
       status: 'idle',
+      turnStartedAt: null,
       lastActivityAt: null,
       usage: EMPTY_USAGE,
       context: null,

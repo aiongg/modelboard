@@ -203,6 +203,61 @@ describe('SessionManager', () => {
     }
   });
 
+  it('shows a turn the session starts by itself as running, and keeps its session open', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const t = await setup();
+      const agent = await t.newAgent();
+      await t.send(agent.id, 'start a background task');
+      const session = await t.turnSent(0);
+      session.emit({ type: 'busy', busy: true });
+      await vi.waitFor(async () => {
+        expect((await t.agentOf(agent.id)).turnStartedAt).not.toBeNull();
+      });
+      session.endTurn();
+      session.emit({ type: 'busy', busy: false });
+      await t.statusIs(agent.id, 'idle');
+      const firstTurn = await t.agentOf(agent.id);
+
+      // The task finished and the session answers it on its own.
+      session.emit({ type: 'busy', busy: true });
+      await t.statusIs(agent.id, 'running');
+      expect(t.manager.phase(agent.id)).toBe('running');
+      // The idle timer from the first turn must not close the session mid-turn.
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(session.closed).toBe(false);
+      session.endTurn();
+      await vi.waitFor(async () => {
+        const agentNow = await t.agentOf(agent.id);
+        expect(agentNow.usage.outputTokens).toBeGreaterThan(firstTurn.usage.outputTokens);
+      });
+      await t.statusIs(agent.id, 'running');
+      session.emit({ type: 'busy', busy: false });
+      await t.statusIs(agent.id, 'idle');
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(session.closed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stays running when the result comes before the session is done', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    await t.send(agent.id, 'are you still there?');
+    const session = await t.turnSent(0);
+    session.emit({ type: 'busy', busy: true });
+    session.endTurn();
+    await vi.waitFor(async () => {
+      expect((await t.entriesOf(agent.id)).some((e) => e.kind === 'turn_result')).toBe(true);
+    });
+    await t.statusIs(agent.id, 'running');
+    await t.manager.interrupt(agent.id);
+    expect(session.interrupted).toBe(1);
+    session.emit({ type: 'busy', busy: false });
+    await t.statusIs(agent.id, 'idle');
+  });
+
   it('sends messages that arrive mid-turn as the next turn and queues past the limit', async () => {
     const t = await setup(1);
     const a = await t.newAgent();
