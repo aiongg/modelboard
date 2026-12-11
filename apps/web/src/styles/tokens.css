@@ -48,6 +48,7 @@
   --note-blue: #bfdbfe;
   --note-green: #bbf7d0;
   --note-purple: #ddd6fe;
+  --note-white: #fbfaf7;
   --note-ink: #2a2516;
   --note-grip: rgb(0 0 0 / 0.06);
   --note-grip-hover: rgb(0 0 0 / 0.1);
@@ -139,6 +140,7 @@
     --note-blue: #a9c4e8;
     --note-green: #a8dcb9;
     --note-purple: #c3b9ea;
+    --note-white: #dcdad4;
 
     --shadow-panel: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.35);
     --shadow-note: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 16px rgb(0 0 0 / 0.3);

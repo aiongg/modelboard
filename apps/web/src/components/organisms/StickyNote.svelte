@@ -1,15 +1,21 @@
 <script lang="ts">
   import GripHorizontal from '@lucide/svelte/icons/grip-horizontal';
+  import Pencil from '@lucide/svelte/icons/pencil';
+  import { untrack } from 'svelte';
   import Trash from '@lucide/svelte/icons/trash-2';
   import { NOTE_TEXT_MAX, type NoteColor } from '@modelboard/shared';
   import { focusOnMount } from '../../lib/actions/focus.ts';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
+  import Markdown from '../atoms/Markdown.svelte';
   import type { WindowControls } from '../types.ts';
 
   interface Props {
     text: string;
     color: NoteColor;
+    /** Title of the agent the note came from; null when there is none or it is gone. */
+    sourceTitle?: string | null;
+    onSourceClick?: () => void;
     /** From the `BoardWindow` around the note. */
     controls: WindowControls;
     /** Focus the text as soon as the note mounts (a freshly created note). */
@@ -22,12 +28,52 @@
   let {
     text,
     color,
+    sourceTitle = null,
+    onSourceClick,
     controls,
     autoFocus = false,
     onTextChange,
     onTextCommit,
     onDelete,
   }: Props = $props();
+
+  // A note opens in the editor when it is created; otherwise it shows the rendered text.
+  let editing = $state(untrack(() => autoFocus));
+  let pressedAt = 0;
+  let activatedAt = 0;
+
+  // Records when the window became active, to tell a tap on an already-active note from the
+  // tap that activated it (the window activates on pointerdown, before the click).
+  $effect(() => {
+    if (controls.active) activatedAt = performance.now();
+  });
+
+  function onBodyPointerdown(event: PointerEvent) {
+    pressedAt = event.timeStamp;
+  }
+
+  function onBodyClick(event: MouseEvent) {
+    if (event.target instanceof Element && event.target.closest('a')) return;
+    const touchTap = controls.active && activatedAt < pressedAt && event.detail <= 1;
+    // An empty note has nothing to read: one click starts writing.
+    if (text === '' || touchTap) startEditing();
+  }
+
+  function startEditing() {
+    editing = true;
+  }
+
+  function stopEditing() {
+    editing = false;
+    onTextCommit();
+  }
+
+  function onTextKeydown(event: KeyboardEvent) {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    stopEditing();
+  }
 
   const ARROWS: Record<string, [number, number]> = {
     ArrowLeft: [-1, 0],
@@ -61,19 +107,48 @@
     >
       <Icon icon={GripHorizontal} size={16} />
     </button>
-    <span class="delete" data-drag-ignore>
+    <span class="actions" data-drag-ignore>
+      {#if !editing}
+        <IconButton icon={Pencil} label="Edit note" size="sm" onclick={startEditing} />
+      {/if}
       <IconButton icon={Trash} label="Delete note" size="sm" onclick={onDelete} />
     </span>
   </div>
-  <textarea
-    class="text"
-    aria-label="Note text"
-    placeholder="Type something…"
-    maxlength={NOTE_TEXT_MAX}
-    spellcheck="true"
-    bind:value={() => text, onTextChange}
-    onblur={onTextCommit}
-    {@attach autoFocus && focusOnMount}></textarea>
+  {#if sourceTitle !== null}
+    <button type="button" class="source" data-drag-ignore onclick={onSourceClick}>
+      from {sourceTitle}
+    </button>
+  {/if}
+  {#if editing}
+    <textarea
+      class="text"
+      aria-label="Note text"
+      placeholder="Type something…"
+      maxlength={NOTE_TEXT_MAX}
+      spellcheck="true"
+      bind:value={() => text, onTextChange}
+      onblur={stopEditing}
+      onkeydown={onTextKeydown}
+      {@attach focusOnMount}></textarea>
+  {:else}
+    <!-- Keyboard users reach the editor through the "Edit note" button. -->
+    <div
+      class="body"
+      role="presentation"
+      data-scroll-region
+      data-pan-ignore
+      data-drag-ignore
+      onpointerdown={onBodyPointerdown}
+      onclick={onBodyClick}
+      ondblclick={startEditing}
+    >
+      {#if text === ''}
+        <p class="empty">Type something…</p>
+      {:else}
+        <Markdown source={text} />
+      {/if}
+    </div>
+  {/if}
 </article>
 
 <style>
@@ -134,29 +209,29 @@
     cursor: inherit;
   }
 
-  .delete {
+  .actions {
     display: inline-flex;
     opacity: 0;
     transition: opacity var(--duration-fast) var(--ease-out);
   }
 
-  .delete :global(.icon-button) {
+  .actions :global(.icon-button) {
     width: 22px;
     height: 22px;
     color: inherit;
   }
 
-  .delete :global(.icon-button:hover) {
+  .actions :global(.icon-button:hover) {
     background: var(--note-grip-hover);
   }
 
-  .note:focus-within .delete,
-  .note:hover .delete {
+  .note:focus-within .actions,
+  .note:hover .actions {
     opacity: 0.7;
   }
 
   @media (hover: none) {
-    .delete {
+    .actions {
       opacity: 0.7;
     }
   }
@@ -173,6 +248,68 @@
     line-height: 1.4;
     resize: none;
     outline: none;
+  }
+
+  .body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--space-2) var(--space-3) var(--space-3);
+    font-size: 1rem;
+    line-height: 1.4;
+    touch-action: pan-y;
+    overscroll-behavior: contain;
+  }
+
+  .body :global(.markdown) {
+    line-height: 1.4;
+  }
+
+  .body :global(.markdown a) {
+    color: inherit;
+  }
+
+  .body :global(.markdown code),
+  .body :global(.markdown pre) {
+    background: var(--note-grip);
+    border-color: var(--note-grip-hover);
+  }
+
+  .body :global(.markdown blockquote) {
+    color: inherit;
+    border-left-color: var(--note-grip-hover);
+  }
+
+  .body :global(.markdown th),
+  .body :global(.markdown td) {
+    border-color: var(--note-grip-hover);
+  }
+
+  .empty {
+    margin: 0;
+    opacity: 0.4;
+  }
+
+  .source {
+    flex: none;
+    max-width: 100%;
+    padding: 2px var(--space-3) 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: var(--text-xs);
+    opacity: 0.6;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    overflow: hidden;
+    cursor: pointer;
+  }
+
+  .source:hover {
+    opacity: 0.9;
+    text-decoration: underline;
   }
 
   .text::placeholder {

@@ -73,6 +73,19 @@
     if (board.board) camera.showBoard(board.board.id);
   });
 
+  const agentItem = (agentId: AgentId) =>
+    [...board.items.values()].find((i) => i.kind === 'agent' && i.data.agentId === agentId);
+
+  function focusAgentWindow(agentId: AgentId): boolean {
+    const item = agentItem(agentId);
+    if (!item) return false;
+    camera.centreOn(centreOf(item));
+    board.bringToFront(item.id);
+    activeId = item.id;
+    board.commit(item.id);
+    return true;
+  }
+
   let focusedLink: string | null = null;
   $effect(() => {
     if (!focusAgentId) {
@@ -81,16 +94,9 @@
     }
     const link = `${workspaceId}/${focusAgentId}`;
     if (focusedLink === link || !board.board || camera.size.width === 0) return;
-    const item = [...board.items.values()].find(
-      (i) => i.kind === 'agent' && i.data.agentId === focusAgentId,
-    );
-    if (!item) return;
-    focusedLink = link;
+    const id = focusAgentId;
     untrack(() => {
-      camera.centreOn(centreOf(item));
-      board.bringToFront(item.id);
-      activeId = item.id;
-      board.commit(item.id);
+      if (focusAgentWindow(id)) focusedLink = link;
     });
   });
 
@@ -102,6 +108,10 @@
     agentActions: (id) => agentChatActions(agents, id),
     onOpenAgent: (id) => {
       router.navigate(agentPath(workspaceId, id));
+    },
+    sourceAgentTitle: (id) => (agentItem(id) ? (agents.get(id)?.title ?? null) : null),
+    onFocusAgent: (id) => {
+      focusAgentWindow(id);
     },
     get autoFocusId() {
       return autoFocusId;
