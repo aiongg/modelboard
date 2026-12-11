@@ -80,7 +80,6 @@ export class PeerRateLimit {
     }
     const machine = sender.machineId;
     let senders: Map<string, number> | undefined;
-    let newSender = false;
     if (machine !== null) {
       const fromMachine = this.#recent(this.#byMachine, machine, now - PEER_MACHINE_RATE.perMs);
       if (fromMachine.length >= PEER_MACHINE_RATE.messages) {
@@ -91,8 +90,7 @@ export class PeerRateLimit {
         );
       }
       senders = this.#senders(machine, now);
-      newSender = !senders.has(sender.agentId);
-      if (newSender && senders.size >= PEER_MACHINE_SENDERS.senders) {
+      if (!senders.has(sender.agentId) && senders.size >= PEER_MACHINE_SENDERS.senders) {
         throw new ApiHttpError(
           'rate_limited',
           `${String(PEER_MACHINE_SENDERS.senders)} agents on that machine sent messages here ` +
