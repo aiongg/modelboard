@@ -271,6 +271,41 @@
     github: () => undefined,
   };
 
+  const UNDO_MS = 8000;
+  const FIT_PADDING = 48;
+  /** Where the windows were before the last tidy; shown as an Undo chip for a few seconds. */
+  let undoPositions = $state<Map<ItemId, Point> | null>(null);
+  let undoTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function dismissUndo() {
+    clearTimeout(undoTimer);
+    undoPositions = null;
+  }
+
+  function tidy() {
+    const result = board.tidy();
+    if (!result) return;
+    camera.fitTo(result.bounds, FIT_PADDING);
+    clearTimeout(undoTimer);
+    undoPositions = result.previous;
+    undoTimer = setTimeout(dismissUndo, UNDO_MS);
+  }
+
+  function undoTidy() {
+    if (!undoPositions) return;
+    board.movePositions(undoPositions);
+    dismissUndo();
+  }
+
+  $effect(() => () => {
+    clearTimeout(undoTimer);
+  });
+
+  // The undo belongs to the board it was made on.
+  $effect(() => {
+    if (workspaceId) untrack(dismissUndo);
+  });
+
   function onWindowKeydown(event: KeyboardEvent) {
     if (event.key === 'Escape' && movingId !== null) {
       dragCancelled = true;
@@ -378,6 +413,7 @@
       onSelect={(id: ItemKind) => {
         toolActions[id]();
       }}
+      onTidy={tidy}
     />
   {/snippet}
 
@@ -397,6 +433,15 @@
         camera.resetZoom();
       }}
     />
+  {/snippet}
+
+  {#snippet toast()}
+    {#if undoPositions}
+      <Panel role="status">
+        <span class="notice-text">Windows arranged</span>
+        <Button onclick={undoTidy}>Undo</Button>
+      </Panel>
+    {/if}
   {/snippet}
 
   {#snippet notice()}

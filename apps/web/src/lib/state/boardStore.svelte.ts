@@ -26,6 +26,7 @@ import { SvelteMap } from 'svelte/reactivity';
 import { nowTimestamp } from '../core/clock.ts';
 import { ChangedFields, missingIds } from '../core/fieldSet.ts';
 import { KeyedCache } from '../core/keyedCache.ts';
+import { arrangedBounds, tidyLayout } from '../core/tidy.ts';
 import { findFreeSpot } from '../core/placement.ts';
 import { centredRect } from '../core/windowGeometry.ts';
 import type { BoardGateway } from '../ports/boardGateway.ts';
@@ -245,6 +246,39 @@ export class BoardStore {
     if (changed.length === 0) return;
     this.#dirty.add(id, changed);
     this.items.set(id, { ...item, ...rect, updatedAt: nowTimestamp() });
+  }
+
+  /**
+   * Moves every window into rows by agent family and saves each moved window. Returns the
+   * previous positions for `restorePositions`, plus the arranged bounds; null if nothing moved.
+   */
+  tidy(): { previous: Map<ItemId, Point>; bounds: Rect } | null {
+    const items = [...this.items.values()];
+    const positions = tidyLayout(
+      items,
+      (agentId) => this.#deps.agents.get(agentId)?.parentAgentId ?? null,
+      GRID_SIZE,
+    );
+    const bounds = arrangedBounds(items, positions);
+    const previous = new SvelteMap<ItemId, Point>();
+    for (const item of items) {
+      const to = positions.get(item.id);
+      if (to && (to.x !== item.x || to.y !== item.y))
+        previous.set(item.id, { x: item.x, y: item.y });
+    }
+    if (!bounds || previous.size === 0) return null;
+    this.movePositions(positions);
+    return { previous, bounds };
+  }
+
+  /** Moves the given windows and saves each one. */
+  movePositions(positions: ReadonlyMap<ItemId, Point>): void {
+    for (const [id, to] of positions) {
+      const item = this.items.get(id);
+      if (!item) continue;
+      this.setRect(id, { x: to.x, y: to.y, width: item.width, height: item.height });
+      this.commit(id);
+    }
   }
 
   /** Raises a window above all others locally; `commit` saves it. */

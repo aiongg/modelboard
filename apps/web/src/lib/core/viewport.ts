@@ -65,3 +65,22 @@ export const centreOf = (rect: Rect): Point => ({
 
 export const isSameViewport = (a: Viewport, b: Viewport): boolean =>
   a.x === b.x && a.y === b.y && a.zoom === b.zoom;
+
+/**
+ * The viewport that shows all of `rect` inside `screen` with `padding` around it. The zoom never
+ * exceeds `maxZoom`, so a few small windows are centred rather than enlarged.
+ */
+export const fitRect = (rect: Rect, screen: Size, padding: number, maxZoom = 1): Viewport => {
+  const zoom = clampZoom(
+    Math.min(
+      maxZoom,
+      Math.max(1, screen.width - 2 * padding) / rect.width,
+      Math.max(1, screen.height - 2 * padding) / rect.height,
+    ),
+  );
+  return {
+    x: (screen.width - rect.width * zoom) / 2 - rect.x * zoom,
+    y: (screen.height - rect.height * zoom) / 2 - rect.y * zoom,
+    zoom,
+  };
+};
