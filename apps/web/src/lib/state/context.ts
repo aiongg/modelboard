@@ -1,4 +1,5 @@
 import { createContext } from 'svelte';
+import type { FileGateway } from '../ports/fileGateway.ts';
 import type { Router } from '../routing/router.svelte.ts';
 import type { AgentsStore } from './agentsStore.svelte.ts';
 import type { AuthStore } from './authStore.svelte.ts';
@@ -22,3 +23,5 @@ export const [getViewportStore, setViewportStore] = createContext<ViewportStore>
 export const [getLayoutStore, setLayoutStore] = createContext<LayoutStore>();
 export const [getDevicePrefsStore, setDevicePrefsStore] = createContext<DevicePrefsStore>();
 export const [getRouter, setRouter] = createContext<Router>();
+/** Workspace files are read on demand, with no store: file windows hold what they show. */
+export const [getFileGateway, setFileGateway] = createContext<FileGateway>();

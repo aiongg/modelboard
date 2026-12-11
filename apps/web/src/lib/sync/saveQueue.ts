@@ -4,7 +4,6 @@ import type {
   CreateAgentInput,
   CreateBoardItemInput,
   ItemId,
-  NoteData,
   OpenAgentWindowInput,
   UpdateBoardItemPatch,
   WorkspaceId,
@@ -109,9 +108,12 @@ export const coalesce = (prev: SaveOp, next: SaveOp): SaveOp | null => {
   const fields = definedFields(rest);
   switch (prev.kind) {
     case 'createItem': {
-      // Only notes are created through this route, so `data` holds note fields.
-      const noteData = data as Partial<NoteData> | undefined;
-      const input = { ...prev.input, ...fields, data: { ...prev.input.data, ...noteData } };
+      // The patch is for the item being created, so `data` holds fields of its kind.
+      const input = {
+        ...prev.input,
+        ...fields,
+        data: { ...prev.input.data, ...data },
+      } as CreateBoardItemInput;
       return { ...prev, input };
     }
     case 'createAgent':

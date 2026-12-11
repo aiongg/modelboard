@@ -24,6 +24,8 @@ export const apiPaths = {
   workspaces: () => '/api/workspaces',
   workspace: (id: WorkspaceId) => `/api/workspaces/${id}`,
   workspaceBoard: (id: WorkspaceId) => `/api/workspaces/${id}/board`,
+  workspaceFiles: (id: WorkspaceId, op: 'stat' | 'list' | 'content' | 'raw', path: string) =>
+    `/api/workspaces/${id}/files/${op}?path=${encodeURIComponent(path)}`,
   workspaceAgents: (id: WorkspaceId) => `/api/workspaces/${id}/agents`,
   workspaceClosedChats: (id: WorkspaceId, query?: string) =>
     query === undefined || query === ''

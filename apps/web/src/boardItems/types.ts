@@ -3,6 +3,7 @@ import type { Component } from 'svelte';
 import type {
   AgentChatActions,
   AgentChatData,
+  FileSource,
   ToolDefinition,
   WindowControls,
 } from '../components/types.ts';
@@ -23,6 +24,12 @@ export interface BoardItemContext {
   readonly onFocusAgent: (id: AgentId) => void;
   readonly onNoteText: (id: ItemId, text: string) => void;
   readonly onNoteCommit: (id: ItemId) => void;
+  /** The workspace's files, for file windows. */
+  readonly files: FileSource;
+  /** The workspace folder's name. */
+  readonly workspaceName: string;
+  /** Shows another file or folder in a file window. */
+  readonly onFileNavigate: (id: ItemId, path: string) => void;
   readonly onDelete: (id: ItemId) => void;
 }
 

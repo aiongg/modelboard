@@ -4,6 +4,7 @@ import {
   DEFAULT_AGENT_TITLE,
   GRID_SIZE,
   ITEM_KIND_SPECS,
+  FILE_DEFAULT_DATA,
   NOTE_DEFAULT_DATA,
   newAgentId,
   newItemId,
@@ -15,6 +16,7 @@ import {
   type BoardSnapshotResponse,
   type ClosedChat,
   type ItemId,
+  type FileItem,
   type NoteItem,
   type Point,
   type Rect,
@@ -123,31 +125,54 @@ export class BoardStore {
 
   /** Creates a default note centred on `centre` (world coordinates) and returns its id. */
   createNote(centre: Point): ItemId | null {
+    return this.#createItem(centre, { kind: 'note', data: { ...NOTE_DEFAULT_DATA } });
+  }
+
+  /** Creates a file window on the workspace folder centred on `centre` and returns its id. */
+  createFile(centre: Point): ItemId | null {
+    return this.#createItem(centre, { kind: 'file', data: { ...FILE_DEFAULT_DATA } });
+  }
+
+  #createItem(
+    centre: Point,
+    content: Pick<NoteItem, 'kind' | 'data'> | Pick<FileItem, 'kind' | 'data'>,
+  ): ItemId | null {
     const board = this.board;
     if (!board) return null;
-    const rect = centredRect(centre, ITEM_KIND_SPECS.note.defaultSize);
+    const rect = centredRect(centre, ITEM_KIND_SPECS[content.kind].defaultSize);
     const position = findFreeSpot(rect, this.items.values(), GRID_SIZE);
     const now = nowTimestamp();
-    const item: NoteItem = {
+    const item: NoteItem | FileItem = {
       id: newItemId(),
       boardId: board.id,
-      kind: 'note',
       ...rect,
       ...position,
       z: this.maxZ + 1,
       createdAt: now,
       updatedAt: now,
-      data: { ...NOTE_DEFAULT_DATA },
+      ...content,
     };
     this.items.set(item.id, item);
-    const { id, kind, x, y, width, height, z, data } = item;
+    const { id, x, y, width, height, z } = item;
     this.#deps.queue.enqueue({
       kind: 'createItem',
       itemId: id,
       boardId: board.id,
-      input: { id, kind, x, y, width, height, z, data },
+      input: { id, x, y, width, height, z, ...content },
     });
     return id;
+  }
+
+  /** Shows another file or folder in a file window, with no line highlighted. */
+  navigateFile(id: ItemId, path: string): void {
+    const item = this.items.get(id);
+    if (item?.kind !== 'file' || item.data.path === path) return;
+    this.items.set(id, { ...item, data: { path, line: null }, updatedAt: nowTimestamp() });
+    this.#deps.queue.enqueue({
+      kind: 'updateItem',
+      itemId: id,
+      patch: { data: { path, line: null } },
+    });
   }
 
   /** Creates an agent and its window at `rect` (already snapped) and returns the window id. */

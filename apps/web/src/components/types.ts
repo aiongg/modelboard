@@ -5,6 +5,9 @@ import type {
   AgentConfigFields,
   AgentEntry,
   AgentId,
+  FileContent,
+  FileEntry,
+  FileStat,
   ItemId,
   MessageId,
   ModelOption,
@@ -129,4 +132,13 @@ export interface AgentChatActions {
   readonly onStop: () => void;
   readonly onDecide: (requestId: PermissionRequestId, decision: 'allow' | 'deny') => void;
   readonly onDismissError: () => void;
+}
+
+/** The files of the workspace a file window shows; paths are relative to its folder. */
+export interface FileSource {
+  stat(path: string): Promise<FileStat>;
+  list(path: string): Promise<FileEntry[]>;
+  read(path: string): Promise<FileContent>;
+  /** Where an image's or PDF's bytes load from. */
+  rawUrl(path: string): string;
 }

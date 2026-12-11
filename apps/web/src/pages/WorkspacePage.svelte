@@ -39,13 +39,16 @@
     getAgentsStore,
     getBoardStores,
     getDevicePrefsStore,
+    getFileGateway,
     getLayoutStore,
     getRouter,
     getSettingsStore,
     getViewportStore,
+    getWorkspacesStore,
   } from '../lib/state/context.ts';
   import { agentChatActions, agentChatData } from './agentChat.ts';
   import { boardItemActions } from './boardActions.ts';
+  import { fileSource, workspaceFolderName } from './fileSource.ts';
   import { itemPath, routedItem, type ItemRoute } from './itemRoutes.ts';
 
   interface Props {
@@ -63,6 +66,9 @@
   const layout = getLayoutStore();
   const devicePrefs = getDevicePrefsStore();
   const router = getRouter();
+  const fileGateway = getFileGateway();
+  const workspaces = getWorkspacesStore();
+  const files = $derived(fileSource(fileGateway, workspaceId));
 
   const board = $derived(boards.get(workspaceId));
   /** `attachItem` is what dropping a window onto an agent's window does. */
@@ -201,6 +207,15 @@
     onNoteCommit: (id) => {
       board.commitText(id);
     },
+    get files() {
+      return files;
+    },
+    get workspaceName() {
+      return workspaceFolderName(workspaces, workspaceId);
+    },
+    onFileNavigate: (id, path) => {
+      board.navigateFile(id, path);
+    },
     onDelete: (id) => {
       board.deleteItem(id);
     },
@@ -213,6 +228,9 @@
     if (item.kind === 'note') {
       const warning = item.data.text === '' ? null : 'Delete this note?';
       return { label: 'Delete note', icon: Trash, warning, confirmLabel: 'Delete', run };
+    }
+    if (item.kind === 'file') {
+      return { label: 'Close file window', icon: X, warning: null, confirmLabel: 'Close', run };
     }
     const busy = isBusy(itemContext.agentChat(item.data.agentId).agent.status);
     const warning = busy ? 'This agent is still working. Closing stops it.' : null;
@@ -250,6 +268,10 @@
       createAgent(camera.worldCentre);
     },
     note: createNote,
+    file: () => {
+      const id = board.createFile(camera.worldCentre);
+      if (id && layout.compact) openItem(id);
+    },
   };
 
   function onWindowKeydown(event: KeyboardEvent) {

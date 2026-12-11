@@ -1,4 +1,4 @@
-import { noteFirstLine } from '@modelboard/shared';
+import { fileName, noteFirstLine } from '@modelboard/shared';
 import type { AgentId, BoardItem, ItemId, ItemKind } from '@modelboard/shared';
 import type { AttachedItem } from './transcript.ts';
 
@@ -30,6 +30,8 @@ export const itemLabel = (
       return { kind: 'note', title: noteFirstLine(item.data.text) ?? 'Empty note' };
     case 'agent':
       return { kind: 'agent', title: agentTitle(item.data.agentId) ?? 'Agent' };
+    case 'file':
+      return { kind: 'file', title: fileName(item.data.path) || 'Workspace folder' };
   }
 };
 

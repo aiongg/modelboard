@@ -40,6 +40,7 @@
   import AgentPage from './AgentPage.svelte';
   import EmptyPage from './EmptyPage.svelte';
   import type { ItemRoute } from './itemRoutes.ts';
+  import FilePage from './FilePage.svelte';
   import NotePage from './NotePage.svelte';
   import WorkspacePage from './WorkspacePage.svelte';
 
@@ -178,7 +179,9 @@
 
   const activeTab = $derived(tabViews.find((t) => t.id === workspaces.activeId));
   const itemRoute = $derived<ItemRoute | null>(
-    router.route.kind === 'agent' || router.route.kind === 'note' ? router.route : null,
+    router.route.kind === 'agent' || router.route.kind === 'note' || router.route.kind === 'file'
+      ? router.route
+      : null,
   );
   // Large screens focus the item's window on the board; small ones open it full screen.
   const focusRoute = $derived(layout.compact ? null : itemRoute);
@@ -273,8 +276,10 @@
       {#key routePath(fullscreen)}
         {#if fullscreen.kind === 'agent'}
           <AgentPage workspaceId={fullscreen.workspaceId} agentId={fullscreen.agentId} />
-        {:else}
+        {:else if fullscreen.kind === 'note'}
           <NotePage workspaceId={fullscreen.workspaceId} itemId={fullscreen.itemId} />
+        {:else}
+          <FilePage workspaceId={fullscreen.workspaceId} itemId={fullscreen.itemId} />
         {/if}
       {/key}
     {/if}

@@ -47,6 +47,17 @@
   --color-chrome-hover: rgb(20 20 25 / 0.06);
   --color-scrim: rgb(20 20 25 / 0.3);
 
+  /* Code: syntax colours of the file viewer */
+  --syntax-keyword: #8a3fbf;
+  --syntax-string: #2f7d4a;
+  --syntax-number: #b05a12;
+  --syntax-comment: #8a8b91;
+  --syntax-type: #1e6fa8;
+  --syntax-function: #3b5bd6;
+  --syntax-property: #a3436b;
+  --syntax-tag: #b53a2e;
+  --syntax-heading: var(--color-ink);
+
   /* Sticky-note palette: one entry per NOTE_COLORS value */
   --note-yellow: #fde68a;
   --note-pink: #fbcfe8;
@@ -151,6 +162,15 @@
     --color-chrome: #0f1012;
     --color-chrome-hover: rgb(255 255 255 / 0.06);
     --color-scrim: rgb(0 0 0 / 0.5);
+
+    --syntax-keyword: #c792ea;
+    --syntax-string: #9ccc7d;
+    --syntax-number: #f0a96b;
+    --syntax-comment: #7d7f87;
+    --syntax-type: #7fc4f0;
+    --syntax-function: #8fb0ff;
+    --syntax-property: #e895b6;
+    --syntax-tag: #f0857a;
 
     --note-yellow: #3a3320;
     --note-pink: #3b2631;

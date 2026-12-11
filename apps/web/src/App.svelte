@@ -5,6 +5,7 @@
   import { createHttpAuthGateway } from './lib/api/httpAuthGateway.ts';
   import { createHttpBoardGateway } from './lib/api/httpBoardGateway.ts';
   import { createHttpClient } from './lib/api/httpClient.ts';
+  import { createHttpFileGateway } from './lib/api/httpFileGateway.ts';
   import { createHttpSettingsGateway } from './lib/api/httpSettingsGateway.ts';
   import { createHttpWorkspaceGateway } from './lib/api/httpWorkspaceGateway.ts';
   import { INPUT_DEVICE_PREFERENCES } from './lib/core/wheel.ts';
@@ -23,6 +24,7 @@
     setBoardStores,
     setDevicePrefsStore,
     setLayoutStore,
+    setFileGateway,
     setRouter,
     setSettingsStore,
     setViewportStore,
@@ -100,6 +102,7 @@
   setLayoutStore(layoutStore);
   setDevicePrefsStore(devicePrefsStore);
   setRouter(router);
+  setFileGateway(createHttpFileGateway(http));
   void authStore.check();
 
   const signedIn = $derived(authStore.state.kind === 'authenticated');
