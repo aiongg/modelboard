@@ -42,10 +42,10 @@ export interface Config {
   authMode: AuthMode;
   /** Password hash and session secret (auth.json, mode 0600). */
   authFile: string;
-  /** Bearer token other instances use to reach this one (machine-token, mode 0600). */
-  machineTokenFile: string;
-  /** Other instances this one passes requests through to (machines.json, mode 0600). */
-  machinesFile: string;
+  /** As a hub: the machines paired with this instance (paired-machines.json, mode 0600). */
+  pairedMachinesFile: string;
+  /** As a machine: the hub this instance is paired with (hub-link.json, mode 0600). */
+  hubLinkFile: string;
   /** Workspaces and folder browsing are confined to this directory. */
   homeDir: string;
   claudeAccountCmd: string;
@@ -72,8 +72,7 @@ const configFilePath = (env: NodeJS.ProcessEnv, name: string): string =>
 
 export const authFilePath = (env: NodeJS.ProcessEnv): string => configFilePath(env, 'auth.json');
 
-export const machineTokenPath = (env: NodeJS.ProcessEnv): string =>
-  configFilePath(env, 'machine-token');
+export const hubLinkPath = (env: NodeJS.ProcessEnv): string => configFilePath(env, 'hub-link.json');
 
 export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
   const parsed = EnvSchema.safeParse(env);
@@ -99,8 +98,8 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     nodeEnv: e.NODE_ENV,
     authMode: e.AUTH_MODE,
     authFile: authFilePath(env),
-    machineTokenFile: machineTokenPath(env),
-    machinesFile: configFilePath(env, 'machines.json'),
+    pairedMachinesFile: configFilePath(env, 'paired-machines.json'),
+    hubLinkFile: hubLinkPath(env),
     homeDir: home,
     claudeAccountCmd: untildify(e.CLAUDE_ACCOUNT_CMD ?? '~/.local/bin/claude-account', home),
     quotaDir: untildify(e.QUOTA_DIR ?? '~/.cache/claude-usage', home),

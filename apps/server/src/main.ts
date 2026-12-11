@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import {
   ClaudeAccountDirectory,
   ClaudeQuotaFiles,
@@ -16,14 +17,18 @@ import {
 } from '@modelboard/core';
 import packageJson from '../package.json' with { type: 'json' };
 import { AuthFile } from './auth/auth-file.ts';
-import { MachineTokenFile } from './auth/machine-token.ts';
 import { UnixSocketAgentHostClient } from './agent-host/unix-socket-client.ts';
 import { loadConfig } from './config.ts';
 import { createApp } from './http/app.ts';
 import { ChatActivityFeed, loadChatActivitySnapshot } from './http/chat-activity-feed.ts';
 import { RealtimeHub } from './http/realtime-hub.ts';
 import { createLogger } from './logger.ts';
-import { MachinesFile } from './machines/machines-file.ts';
+import { HubLink, LinkedRequests } from './machines/hub-link.ts';
+import { MachineLinks } from './machines/machine-links.ts';
+import { PairingCodes } from './machines/pairing-codes.ts';
+import { MachineRegistry } from './machines/registry.ts';
+import { SelfUpdater } from './machines/self-update.ts';
+import { currentRelease } from './release.ts';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -63,6 +68,23 @@ const main = async (): Promise<void> => {
     transcripts: host,
     git: new GitCli(),
   });
+  const release = currentRelease();
+  const linked = new LinkedRequests();
+  const machines = new MachineLinks({
+    registry: new MachineRegistry(config.pairedMachinesFile, logger),
+    release,
+    logger,
+  });
+  const updater = new SelfUpdater({ release, logger });
+  const hubLink = new HubLink({
+    path: config.hubLinkFile,
+    release: release.id,
+    linked,
+    logger,
+    onOnline: (hubRelease) => {
+      void updater.consider(hubRelease);
+    },
+  });
   const app = createApp({
     useCases,
     hub,
@@ -72,9 +94,15 @@ const main = async (): Promise<void> => {
     auth: {
       mode: config.authMode,
       authFile: new AuthFile(config.authFile),
-      tokenFile: new MachineTokenFile(config.machineTokenFile),
+      linked,
     },
-    machines: new MachinesFile(config.machinesFile, config.homeDir, logger),
+    machines,
+    pairingCodes: new PairingCodes(),
+    install: {
+      script: join(release.dir, 'scripts/install.sh'),
+      sourceArchive: release.sourceArchive,
+    },
+    hubLink,
     logger,
     staticDir: config.staticDir,
   });
@@ -82,6 +110,9 @@ const main = async (): Promise<void> => {
   const server = app.listen(config.port, config.host, () => {
     logger.info({ host: config.host, port: config.port, db: config.databasePath }, 'listening');
   });
+  server.on('upgrade', machines.handleUpgrade);
+  await hubLink.start(app);
+  updater.start(() => hubLink.hubRelease());
 
   let shuttingDown = false;
   const shutdown = (signal: string): void => {
@@ -94,6 +125,9 @@ const main = async (): Promise<void> => {
     }, SHUTDOWN_TIMEOUT_MS);
     timer.unref();
     unsubscribeHost();
+    updater.close();
+    hubLink.close();
+    machines.close();
     server.close((err) => {
       Promise.all([host.close(), db.destroy()])
         .catch((closeErr: unknown) => {
