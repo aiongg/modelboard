@@ -3,6 +3,7 @@
   import X from '@lucide/svelte/icons/x';
   import {
     centredRect,
+    codeWidthColumns,
     type AgentId,
     type BoardItem,
     type ItemId,
@@ -13,6 +14,7 @@
     type WorkspaceId,
   } from '@modelboard/shared';
   import { flushSync, untrack } from 'svelte';
+  import { cardLabel, cardTitle } from '../boardItems/cards.ts';
   import { BOARD_ITEM_KINDS, BOARD_TOOLS, itemCard, itemView } from '../boardItems/registry.ts';
   import type { BoardItemContext } from '../boardItems/types.ts';
   import Button from '../components/atoms/Button.svelte';
@@ -25,7 +27,7 @@
   import BoardLayout from '../components/templates/BoardLayout.svelte';
   import type { WindowControls, WindowRemoval } from '../components/types.ts';
   import { isBusy } from '../lib/core/agentStatus.ts';
-  import { overviewBelowZoom } from '../lib/core/overview.ts';
+  import { overviewScale as scaleForZoom } from '../lib/core/overview.ts';
   import {
     NO_DWELL,
     dwellRemaining,
@@ -63,6 +65,7 @@
   import { fileSource, workspaceFolderName } from './fileSource.ts';
   import { agentChipView } from './itemChips.ts';
   import { itemPath, routedItem, type ItemRoute } from './itemRoutes.ts';
+  import { undoMessage } from './undoMessages.ts';
 
   interface Props {
     workspaceId: WorkspaceId;
@@ -97,8 +100,8 @@
   const router = getRouter();
   const fileGateway = getFileGateway();
   const workspaces = getWorkspacesStore();
-  const files = $derived(fileSource(fileGateway, workspaceId));
   const diffGateway = getDiffGateway();
+  const files = $derived(fileSource(fileGateway, diffGateway, workspaceId));
   const diff = $derived(diffSource(diffGateway, workspaceId));
 
   const board = $derived(boards.get(workspaceId));
@@ -273,8 +276,25 @@
     onFileSidebar: (id, sidebar) => {
       board.setFileSidebar(id, sidebar);
     },
+    onFileFitWidth: (id, target, viewer) => {
+      board.fitFileWidth(id, target, viewer);
+    },
+    onFileFitDone: (id) => {
+      board.setFileFit(id, false);
+    },
+    get codeColumns() {
+      return codeWidthColumns(settings.settings.codeWidth);
+    },
     onFileOpenInNewWindow: (id, path, line) => {
       const created = board.openFileWindow(path, line, { beside: id, centre: camera.worldCentre });
+      if (created) showItem(created);
+    },
+    onFileOpenDiff: (id, path) => {
+      const anchor = board.items.get(id);
+      const created = board.openDiffWindow(path, {
+        beside: id,
+        centre: anchor ? { x: anchor.x, y: anchor.y } : camera.worldCentre,
+      });
       if (created) showItem(created);
     },
     onFileSelect: (id, selection) => {
@@ -316,9 +336,12 @@
     return px;
   }
 
-  const overviewBelow = overviewBelowZoom(chatTextPx());
-  /** Large screens zoomed out too far to read a chat: windows show overview cards. */
-  const overview = $derived(!layout.compact && camera.zoom < overviewBelow);
+  const chatPx = chatTextPx();
+  /**
+   * Large screens zoomed out too far to read a chat: above 1, windows show their previews laid
+   * out this much larger. Null: too far out for content, so windows show their titles.
+   */
+  const overviewScale = $derived(layout.compact ? 1 : scaleForZoom(camera.zoom, chatPx));
 
   function removal(item: BoardItem): WindowRemoval {
     const run = () => {
@@ -400,37 +423,44 @@
 
   const UNDO_MS = 8000;
   const FIT_PADDING = 48;
-  /** The last Tidy or Reflow and where the windows were before it; an Undo chip for a few seconds. */
-  let undo = $state<{ message: string; previous: Map<ItemId, Rect> } | null>(null);
+  /** An Undo chip for a few seconds after a step is recorded, while that step is the last one. */
+  let offered = $state<{ id: number; message: string } | null>(null);
+  const undoChip = $derived(board.undoTop?.id === offered?.id ? offered : null);
   let undoTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The newest undo step this page has seen; null until it has looked. */
+  let seenUndo: number | null = null;
 
   function dismissUndo() {
     clearTimeout(undoTimer);
-    undo = null;
+    offered = null;
   }
 
-  function offerUndo(message: string, previous: Map<ItemId, Rect>) {
-    clearTimeout(undoTimer);
-    undo = { message, previous };
-    undoTimer = setTimeout(dismissUndo, UNDO_MS);
-  }
+  $effect(() => {
+    const top = board.undoTop;
+    untrack(() => {
+      const seen = seenUndo;
+      seenUndo = Math.max(seen ?? 0, top?.id ?? 0);
+      if (top === null || seen === null || top.id <= seen) return;
+      const message = undoMessage(top, layout.compact);
+      if (message === null) return;
+      clearTimeout(undoTimer);
+      offered = { id: top.id, message };
+      undoTimer = setTimeout(dismissUndo, UNDO_MS);
+    });
+  });
 
   function tidy() {
-    const previous = board.tidy();
-    if (previous) offerUndo('Windows tidied', previous);
+    board.tidy();
   }
 
   function reflow() {
     const { width, height } = camera.size;
-    const result = board.reflow(width > 0 && height > 0 ? width / height : 1);
-    if (!result) return;
-    camera.fitTo(result.bounds, FIT_PADDING);
-    offerUndo('Windows arranged by agent', result.previous);
+    const bounds = board.reflow(width > 0 && height > 0 ? width / height : 1);
+    if (bounds) camera.fitTo(bounds, FIT_PADDING);
   }
 
-  function undoArrange() {
-    if (!undo) return;
-    board.restoreRects(undo.previous);
+  function undoLast() {
+    if (undoChip) board.undo();
     dismissUndo();
   }
 
@@ -484,6 +514,11 @@
       return true;
     },
     returnFromZoom: () => !layout.compact && camera.returnFromZoom(),
+    undo: () => {
+      if (!board.canUndo) return false;
+      board.undo();
+      return true;
+    },
   };
 
   $effect(() => {
@@ -546,6 +581,10 @@
     >
       {#each board.items.values() as item (item.id)}
         {@const View = itemView(item)}
+        {@const Card = itemCard(item)}
+        {#snippet cardContent(controls: WindowControls)}
+          <Card {item} {controls} ctx={itemContext} />
+        {/snippet}
         <BoardWindow
           rect={item}
           z={item.z}
@@ -575,7 +614,14 @@
           onZoomTo={() => {
             camera.zoomToRect(item);
           }}
-          card={overview ? itemCard(item, itemContext) : null}
+          card={overviewScale === 1
+            ? null
+            : {
+                label: cardLabel(item, itemContext),
+                scale: overviewScale ?? 1,
+                content: cardContent,
+                title: overviewScale === null ? cardTitle(item, itemContext) : null,
+              }}
           onCommit={() => {
             board.commit(item.id);
           }}
@@ -625,10 +671,10 @@
   {/snippet}
 
   {#snippet toast()}
-    {#if undo}
+    {#if undoChip}
       <Panel role="status">
-        <span class="notice-text">{undo.message}</span>
-        <Button onclick={undoArrange}>Undo</Button>
+        <span class="notice-text">{undoChip.message}</span>
+        <Button onclick={undoLast}>Undo</Button>
       </Panel>
     {/if}
   {/snippet}

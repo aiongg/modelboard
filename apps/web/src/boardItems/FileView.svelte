@@ -5,7 +5,7 @@
     type FileSelection,
     type FileSidebar,
   } from '@modelboard/shared';
-  import FilePreview from '../components/organisms/FilePreview.svelte';
+  import FileCard from './FileCard.svelte';
   import FileWindow from '../components/organisms/FileWindow.svelte';
   import type { ItemViewProps } from './types.ts';
 
@@ -13,15 +13,7 @@
 </script>
 
 {#if ctx.compact}
-  <FilePreview
-    source={ctx.files}
-    path={item.data.path}
-    rootName={ctx.workspaceName}
-    {controls}
-    onOpen={() => {
-      ctx.onOpenItem(item.id);
-    }}
-  />
+  <FileCard {item} {controls} {ctx} />
 {:else}
   <FileWindow
     source={ctx.files}
@@ -40,8 +32,19 @@
     onSidebar={(sidebar: FileSidebar) => {
       ctx.onFileSidebar(item.id, sidebar);
     }}
+    onFitWidth={(target: number, viewer: number) => {
+      ctx.onFileFitWidth(item.id, target, viewer);
+    }}
+    maxColumns={ctx.codeColumns}
+    fit={item.data.fit ?? false}
+    onFitDone={() => {
+      ctx.onFileFitDone(item.id);
+    }}
     onOpenInNewWindow={(path: string, line: number | null) => {
       ctx.onFileOpenInNewWindow(item.id, path, line);
+    }}
+    onOpenDiffWindow={(path: string) => {
+      ctx.onFileOpenDiff(item.id, path);
     }}
     onClose={() => {
       ctx.onDelete(item.id);

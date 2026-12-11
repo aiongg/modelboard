@@ -17,7 +17,6 @@ import type {
   DiffSource,
   FileSource,
   ItemChipView,
-  OverviewCardView,
   ToolDefinition,
   WindowControls,
 } from '../components/types.ts';
@@ -47,8 +46,16 @@ export interface BoardItemContext {
   readonly onFileNavigate: (id: ItemId, path: string, line: number | null) => void;
   /** Saves a file window's sidebar width and whether it shows. */
   readonly onFileSidebar: (id: ItemId, sidebar: FileSidebar) => void;
+  /** Makes a file window's viewer `target` px wide (it is `viewer` px now), keeping its left edge. */
+  readonly onFileFitWidth: (id: ItemId, target: number, viewer: number) => void;
+  /** Marks a new file window's first fit as done. */
+  readonly onFileFitDone: (id: ItemId) => void;
+  /** The most columns of code that fit width makes room for; null for no limit. */
+  readonly codeColumns: number | null;
   /** Opens `path` in a new file window beside the window `id`. */
   readonly onFileOpenInNewWindow: (id: ItemId, path: string, line: number | null) => void;
+  /** Opens a diff window on the working tree's change to `path`, beside the file window `id`. */
+  readonly onFileOpenDiff: (id: ItemId, path: string) => void;
   /** Sets or clears the lines picked in a file window. */
   readonly onFileSelect: (id: ItemId, selection: FileSelection | null) => void;
   /** The workspace's git diffs, for diff windows. */
@@ -76,8 +83,11 @@ export interface ItemViewProps<I extends BoardItem> {
 export interface ItemKindEntry<K extends ItemKind> {
   /** Renders the window content inside a `BoardWindow`. */
   readonly view: Component<ItemViewProps<ItemOfKind<K>>>;
-  /** What the window's overview card shows (large screens, zoomed out too far to read). */
-  readonly card: (item: ItemOfKind<K>, ctx: BoardItemContext) => OverviewCardView;
+  /**
+   * The item's read-only preview: small screens show it in place of the window, large screens
+   * over the window while the board is zoomed out too far to read it.
+   */
+  readonly card: Component<ItemViewProps<ItemOfKind<K>>>;
   readonly minSize: Size;
   /** The tool-rail button that creates this kind, if any. */
   readonly tool: ToolDefinition<K> | null;

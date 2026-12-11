@@ -375,15 +375,19 @@
   }
 
   .status-A {
-    color: var(--color-success);
+    color: var(--color-change-added);
+  }
+
+  .status-M {
+    color: var(--color-change-modified);
   }
 
   .status-D {
-    color: var(--color-danger);
+    color: var(--color-change-deleted);
   }
 
   .status-R {
-    color: var(--color-accent);
+    color: var(--color-change-renamed);
   }
 
   .name {

@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { AgentItem } from '@modelboard/shared';
   import ActivityOutline from '../components/molecules/ActivityOutline.svelte';
-  import AgentPreview from '../components/organisms/AgentPreview.svelte';
+  import AgentCard from './AgentCard.svelte';
   import AgentWindow from '../components/organisms/AgentWindow.svelte';
   import type { ItemViewProps } from './types.ts';
 
@@ -13,14 +13,7 @@
 
 <div class="frame">
   {#if ctx.compact}
-    <AgentPreview
-      {chat}
-      {controls}
-      onLoad={actions.onLoad}
-      onOpen={() => {
-        ctx.onOpenItem(item.id);
-      }}
-    />
+    <AgentCard {item} {controls} {ctx} />
   {:else}
     <AgentWindow
       {chat}
