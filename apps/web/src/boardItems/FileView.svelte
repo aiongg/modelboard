@@ -32,6 +32,14 @@
     onSidebar={(sidebar: FileSidebar) => {
       ctx.onFileSidebar(item.id, sidebar);
     }}
+    onFitWidth={(target: number, viewer: number) => {
+      ctx.onFileFitWidth(item.id, target, viewer);
+    }}
+    maxColumns={ctx.codeColumns}
+    fit={item.data.fit ?? false}
+    onFitDone={() => {
+      ctx.onFileFitDone(item.id);
+    }}
     onOpenInNewWindow={(path: string, line: number | null) => {
       ctx.onFileOpenInNewWindow(item.id, path, line);
     }}

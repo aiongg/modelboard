@@ -66,6 +66,11 @@ export const FileData = z.object({
   selection: FileSelection.nullable().optional(),
   /** Absent until the user resizes or toggles the sidebar: `FILE_SIDEBAR_DEFAULT`. */
   sidebar: FileSidebar.optional(),
+  /**
+   * Set on a new window: the first client that shows a text file in it fits the window's width
+   * to the code once, then clears this. Absent: false.
+   */
+  fit: z.boolean().optional(),
 });
 export type FileData = z.infer<typeof FileData>;
 

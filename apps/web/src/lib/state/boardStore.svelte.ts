@@ -5,6 +5,7 @@ import {
   boundsOf,
   defaultItemSize,
   ITEM_KIND_SPECS,
+  ITEM_MAX_SIZE,
   DIFF_DEFAULT_DATA,
   FILE_DEFAULT_DATA,
   NOTE_DEFAULT_DATA,
@@ -46,6 +47,7 @@ import { SvelteMap } from 'svelte/reactivity';
 import { nowTimestamp } from '../core/clock.ts';
 import { ChangedFields, missingIds } from '../core/fieldSet.ts';
 import { sameSelection } from '../core/fileSelection.ts';
+import { windowWidthForViewer } from '../core/fitWidth.ts';
 import { KeyedCache } from '../core/keyedCache.ts';
 import type { BoardGateway } from '../ports/boardGateway.ts';
 import { errorMessage } from '../ports/errors.ts';
@@ -223,7 +225,7 @@ export class BoardStore {
 
   /** Creates a file window on the workspace folder in the free spot nearest `centre`; returns its id. */
   createFile(centre: Point): ItemId | null {
-    return this.#createItem(centre, { kind: 'file', data: { ...FILE_DEFAULT_DATA } });
+    return this.#createItem(centre, { kind: 'file', data: { ...FILE_DEFAULT_DATA, fit: true } });
   }
 
   /** Creates a diff window on the working tree in the free spot nearest `centre`; returns its id. */
@@ -294,7 +296,7 @@ export class BoardStore {
       near.centre,
       {
         kind: 'file',
-        data: { path, ...(line !== null && { line }), ...(sidebar && { sidebar }) },
+        data: { path, ...(line !== null && { line }), ...(sidebar && { sidebar }), fit: true },
       },
       placed,
     );
@@ -366,6 +368,29 @@ export class BoardStore {
     if (current?.width === sidebar.width && current.open === sidebar.open) return;
     this.items.set(id, { ...item, data: { ...item.data, sidebar }, updatedAt: nowTimestamp() });
     this.#deps.queue.enqueue({ kind: 'updateItem', itemId: id, patch: { data: { sidebar } } });
+  }
+
+  /** Widens or narrows a file window so its viewer, now `viewer` px wide, is `target` px wide. */
+  fitFileWidth(id: ItemId, target: number, viewer: number): void {
+    const item = this.items.get(id);
+    if (item?.kind !== 'file') return;
+    const width = windowWidthForViewer(
+      item.width,
+      viewer,
+      target,
+      ITEM_KIND_SPECS.file.minSize.width,
+      ITEM_MAX_SIZE,
+    );
+    this.setRect(id, { x: item.x, y: item.y, width, height: item.height });
+    this.commit(id);
+  }
+
+  /** Marks a new file window's first fit as done (or not). */
+  setFileFit(id: ItemId, fit: boolean): void {
+    const item = this.items.get(id);
+    if (item?.kind !== 'file' || (item.data.fit ?? false) === fit) return;
+    this.items.set(id, { ...item, data: { ...item.data, fit }, updatedAt: nowTimestamp() });
+    this.#deps.queue.enqueue({ kind: 'updateItem', itemId: id, patch: { data: { fit } } });
   }
 
   /** Sets the lines picked in a file window, or clears them. */
