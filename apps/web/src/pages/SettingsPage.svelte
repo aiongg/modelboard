@@ -17,7 +17,7 @@
   import SettingsScreen from '../components/organisms/SettingsScreen.svelte';
   import ItemFullscreen from '../components/templates/ItemFullscreen.svelte';
   import type { PlanUsage, SettingsSectionView } from '../components/types.ts';
-  import { accountGroups } from '../lib/core/accounts.ts';
+  import { accountGroups } from '../lib/core/accountGroups.ts';
   import { quotaKey } from '../lib/core/quota.ts';
   import type { RetentionWarning } from '../lib/core/retention.ts';
   import type { InputDevicePreference } from '../lib/core/wheel.ts';

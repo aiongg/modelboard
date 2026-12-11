@@ -1,6 +1,6 @@
 import type { AccountLogin, MachineId, ManagedAccount } from '@modelboard/shared';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
-import type { InstanceAccounts } from '../core/accounts.ts';
+import type { InstanceAccounts } from '../core/accountGroups.ts';
 import { quotaKey } from '../core/quota.ts';
 import { errorMessage } from '../ports/errors.ts';
 import type { AccountsGateway } from '../ports/accountsGateway.ts';

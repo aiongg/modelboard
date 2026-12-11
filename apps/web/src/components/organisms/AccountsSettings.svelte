@@ -1,8 +1,8 @@
 <script lang="ts">
   import { NewAccountName } from '@modelboard/shared';
   import type { MachineId } from '@modelboard/shared';
-  import type { AccountGroup, AccountRow } from '../../lib/core/accounts.ts';
-  import { labelFor, planName } from '../../lib/core/accounts.ts';
+  import type { AccountGroup, AccountRow } from '../../lib/core/accountGroups.ts';
+  import { labelFor, planName } from '../../lib/core/accountGroups.ts';
   import Button from '../atoms/Button.svelte';
   import Dialog from '../atoms/Dialog.svelte';
   import StatusDot from '../atoms/StatusDot.svelte';

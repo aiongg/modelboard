@@ -50,7 +50,7 @@ describe('quota', () => {
     });
     const view = quotaView(burning, NOW);
     expect(view.weekly.burn).toBe('~1.3%/h over the last 1d 0h');
-    expect(view.weekly.runOut).toMatch(/^runs out \S+ \d\d:\d\d, before the reset$/);
+    expect(view.weekly.runOut).toMatch(/^runs out \S+ \d\d:\d\d$/);
     expect(quotaWarning(burning, NOW)).toMatch(/^weekly limit at 60%, runs out /);
 
     const later = quota({ weekly: limit({ runsOutAt: at(500) }) });
