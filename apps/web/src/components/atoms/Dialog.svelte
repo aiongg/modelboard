@@ -7,8 +7,9 @@
     onClose: () => void;
     /** Accessible name of the dialog. */
     label: string;
-    /** `left`: a drawer sliding in from the left edge. `confirm`: sized to a short question. */
-    placement?: 'center' | 'left' | 'confirm';
+    /** `left`: a drawer sliding in from the left edge. `confirm`: sized to a short question.
+     *  `wide`: room for two columns. */
+    placement?: 'center' | 'left' | 'confirm' | 'wide';
     children: Snippet;
   }
 
@@ -65,6 +66,12 @@
 
   .center .body {
     width: min(560px, calc(100vw - 32px));
+    height: min(640px, calc(100dvh - 64px));
+    border-radius: var(--radius-lg);
+  }
+
+  .wide .body {
+    width: min(820px, calc(100vw - 32px));
     height: min(640px, calc(100dvh - 64px));
     border-radius: var(--radius-lg);
   }

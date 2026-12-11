@@ -105,7 +105,10 @@
     if (workspaceId === null) {
       const latest = byRecent(workspaces.tabs)[0];
       if (latest) {
-        const path = route.kind === 'settings' ? settingsPath(latest.id) : workspacePath(latest.id);
+        const path =
+          route.kind === 'settings'
+            ? settingsPath(latest.id, route.section)
+            : workspacePath(latest.id);
         router.navigate(path, { replace: true });
         showRoute();
       } else workspaces.activeId = null;
@@ -244,8 +247,8 @@
   const activeTab = $derived(tabViews.find((t) => t.id === workspaces.activeId));
   // Settings lie over the page they were opened from, which stays as it was.
   const pageRoute = $derived(
-    router.route.kind === 'settings' && router.from !== null
-      ? parseRoute(router.from)
+    router.route.kind === 'settings' && router.under !== null
+      ? parseRoute(router.under)
       : router.route,
   );
   const itemRoute = $derived<ItemRoute | null>(
@@ -410,7 +413,7 @@
     {/if}
 
     {#if router.route.kind === 'settings'}
-      <SettingsPage workspaceId={router.route.workspaceId} />
+      <SettingsPage workspaceId={router.route.workspaceId} section={router.route.section} />
     {/if}
 
     {#if !navPinned}{@render sideNav(false)}{/if}

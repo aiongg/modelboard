@@ -21,8 +21,7 @@
   }));
 </script>
 
-<section class="settings" aria-labelledby="device-settings-title">
-  <h2 id="device-settings-title" class="title">This device</h2>
+<div class="settings">
   <SelectField
     id="device-input"
     label="Pointing device"
@@ -33,18 +32,12 @@
       if (known) onInputDevice(known);
     }}
   />
-</section>
+</div>
 
 <style>
   .settings {
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
-  }
-
-  .title {
-    margin: 0;
-    font-size: var(--text-md);
-    font-weight: var(--weight-medium);
   }
 </style>
