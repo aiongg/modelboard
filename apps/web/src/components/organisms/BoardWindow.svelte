@@ -18,8 +18,7 @@
   import Dialog from '../atoms/Dialog.svelte';
   import Icon from '../atoms/Icon.svelte';
   import ResizeHandle from '../atoms/ResizeHandle.svelte';
-  import OverviewCard from '../molecules/OverviewCard.svelte';
-  import type { OverviewCardView, WindowControls, WindowRemoval } from '../types.ts';
+  import type { WindowCard, WindowControls, WindowRemoval } from '../types.ts';
 
   interface Props {
     rect: Rect;
@@ -37,13 +36,16 @@
     active: boolean;
     /** A press anywhere on the window: raise it. */
     onFront: () => void;
-    /** Large screens: a double-click on the header, or a click on the card, zooms to the window. */
+    /**
+     * Large screens: a double-click on the header, or a click on the zoomed-out window, zooms
+     * to the window.
+     */
     onZoomTo: () => void;
     /**
-     * Large screens zoomed out too far to read: a card covering the window, at one size on
-     * screen. The content stays mounted underneath, inert.
+     * Large screens zoomed out too far to read: the item's preview, laid out `card.scale` times
+     * larger, covers the window, which stays mounted underneath, inert (drafts, scroll, streams).
      */
-    card: OverviewCardView | null;
+    card: WindowCard | null;
     /** A press or focus anywhere on the window: make it the active one. */
     onActivate: () => void;
     /**
@@ -188,7 +190,7 @@
     };
   };
 
-  /** Whether the last press on the card moved the window, so its click must not zoom. */
+  /** Whether the last press on the zoomed-out window moved it, so its click must not zoom. */
   let cardPressMoved = false;
   const cardDrag = drag({
     getZoom: () => zoom,
@@ -305,6 +307,7 @@
   style:height="{rect.height}px"
   style:z-index={z}
   style:--zoom={zoom}
+  style:--board-preview-zoom={covered ? card?.scale : undefined}
   {@attach frame}
   {@attach touch ? wholeWindow : undefined}
 >
@@ -312,16 +315,17 @@
     {@render children({ dragHandle, nudge, dragging: interaction === 'moving', active })}
   </div>
   {#if card && covered}
+    {@const controls = { dragHandle, nudge, dragging: interaction === 'moving', active }}
+    <div class="preview" inert>{@render card.content(controls)}</div>
+    <!-- The whole surface moves the window or zooms to it; the preview under it only shows. -->
     <button
       type="button"
-      class="card"
+      class="surface"
       class:dragging={interaction === 'moving'}
-      aria-label={card.name}
+      aria-label={card.label}
       onclick={onCardClick}
       {@attach cardDrag}
-    >
-      <OverviewCard view={card} />
-    </button>
+    ></button>
   {/if}
   {#if dropHint}
     <div class="drop" role="status" data-drop-overlay>{dropHint}</div>
@@ -431,34 +435,32 @@
     display: contents;
   }
 
-  /* Laid out in screen pixels, then scaled back by the zoom: it covers the window exactly. */
-  .card {
+  .preview,
+  .surface {
     position: absolute;
-    top: 0;
-    left: 0;
+    inset: 0;
     z-index: 1;
-    width: calc(100% * var(--zoom, 1));
-    height: calc(100% * var(--zoom, 1));
-    padding: 0;
-    border: 0;
-    border-radius: calc(var(--radius-window) * var(--zoom, 1));
-    background: none;
-    font: inherit;
-    color: inherit;
-    cursor: pointer;
-    scale: calc(1 / var(--zoom, 1));
-    transform-origin: 0 0;
-    user-select: none;
-    -webkit-user-select: none;
   }
 
-  .card.dragging {
+  .preview {
+    pointer-events: none;
+  }
+
+  .surface {
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-window);
+    background: none;
+    cursor: pointer;
+  }
+
+  .surface.dragging {
     cursor: grabbing;
   }
 
-  .card:focus-visible {
-    outline: 3px solid var(--color-focus);
-    outline-offset: 2px;
+  .surface:focus-visible {
+    outline: calc(3px / var(--zoom, 1)) solid var(--color-focus);
+    outline-offset: calc(2px / var(--zoom, 1));
   }
 
   /* Sizes are in screen pixels. Separate from the window's own border styling. */

@@ -14,7 +14,6 @@ import type {
   AgentChatData,
   FileSource,
   ItemChipView,
-  OverviewCardView,
   ToolDefinition,
   WindowControls,
 } from '../components/types.ts';
@@ -63,8 +62,11 @@ export interface ItemViewProps<I extends BoardItem> {
 export interface ItemKindEntry<K extends ItemKind> {
   /** Renders the window content inside a `BoardWindow`. */
   readonly view: Component<ItemViewProps<ItemOfKind<K>>>;
-  /** What the window's overview card shows (large screens, zoomed out too far to read). */
-  readonly card: (item: ItemOfKind<K>, ctx: BoardItemContext) => OverviewCardView;
+  /**
+   * The item's read-only preview: small screens show it in place of the window, large screens
+   * over the window while the board is zoomed out too far to read it.
+   */
+  readonly card: Component<ItemViewProps<ItemOfKind<K>>>;
   readonly defaultSize: Size;
   readonly minSize: Size;
   /** The tool-rail button that creates this kind, if any. */

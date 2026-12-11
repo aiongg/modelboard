@@ -4,13 +4,15 @@ import StickyNote from '@lucide/svelte/icons/sticky-note';
 import { ITEM_KIND_SPECS, type BoardItem, type ItemKind } from '@modelboard/shared';
 import type { Component } from 'svelte';
 import type { ToolDefinition } from '../components/types.ts';
-import type { OverviewCardView } from '../components/types.ts';
+import AgentCard from './AgentCard.svelte';
 import AgentView from './AgentView.svelte';
-import { agentCard, fileCard, githubCard, noteCard } from './cards.ts';
+import FileCard from './FileCard.svelte';
+import GithubCard from './GithubCard.svelte';
+import NoteCard from './NoteCard.svelte';
 import FileView from './FileView.svelte';
 import GithubView from './GithubView.svelte';
 import NoteView from './NoteView.svelte';
-import type { BoardItemContext, ItemKindEntry, ItemViewProps } from './types.ts';
+import type { ItemKindEntry, ItemViewProps } from './types.ts';
 
 /**
  * Kind registry: kind → view, sizes (from the shared specs) and tool. Adding a kind is one
@@ -19,26 +21,26 @@ import type { BoardItemContext, ItemKindEntry, ItemViewProps } from './types.ts'
 export const BOARD_ITEM_KINDS: { readonly [K in ItemKind]: ItemKindEntry<K> } = {
   agent: {
     view: AgentView,
-    card: agentCard,
+    card: AgentCard,
     ...ITEM_KIND_SPECS.agent,
     tool: { id: 'agent', label: 'Agent', icon: Bot, shortcut: 'A', variant: 'primary' },
   },
   github: {
     view: GithubView,
-    card: githubCard,
+    card: GithubCard,
     ...ITEM_KIND_SPECS.github,
     // Agents create these; there is no button.
     tool: null,
   },
   note: {
     view: NoteView,
-    card: noteCard,
+    card: NoteCard,
     ...ITEM_KIND_SPECS.note,
     tool: { id: 'note', label: 'Note', icon: StickyNote, shortcut: 'N' },
   },
   file: {
     view: FileView,
-    card: fileCard,
+    card: FileCard,
     ...ITEM_KIND_SPECS.file,
     tool: { id: 'file', label: 'File', icon: FileCode, shortcut: 'F' },
   },
@@ -54,7 +56,5 @@ export const itemView = (item: BoardItem): Component<ItemViewProps<BoardItem>> =
   BOARD_ITEM_KINDS[item.kind].view as Component<ItemViewProps<BoardItem>>;
 
 /** The overview card for an item. */
-export const itemCard = (item: BoardItem, ctx: BoardItemContext): OverviewCardView =>
-  (
-    BOARD_ITEM_KINDS[item.kind].card as (item: BoardItem, ctx: BoardItemContext) => OverviewCardView
-  )(item, ctx);
+export const itemCard = (item: BoardItem): Component<ItemViewProps<BoardItem>> =>
+  BOARD_ITEM_KINDS[item.kind].card as Component<ItemViewProps<BoardItem>>;

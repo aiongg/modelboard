@@ -13,6 +13,7 @@
     type WorkspaceId,
   } from '@modelboard/shared';
   import { flushSync, untrack } from 'svelte';
+  import { cardLabel } from '../boardItems/cards.ts';
   import { BOARD_ITEM_KINDS, BOARD_TOOLS, itemCard, itemView } from '../boardItems/registry.ts';
   import type { BoardItemContext } from '../boardItems/types.ts';
   import Button from '../components/atoms/Button.svelte';
@@ -26,7 +27,7 @@
   import BoardLayout from '../components/templates/BoardLayout.svelte';
   import type { WindowControls, WindowRemoval } from '../components/types.ts';
   import { isBusy } from '../lib/core/agentStatus.ts';
-  import { overviewBelowZoom } from '../lib/core/overview.ts';
+  import { overviewScale as scaleForZoom } from '../lib/core/overview.ts';
   import {
     NO_DWELL,
     dwellRemaining,
@@ -270,9 +271,12 @@
     return px;
   }
 
-  const overviewBelow = overviewBelowZoom(chatTextPx());
-  /** Large screens zoomed out too far to read a chat: windows show overview cards. */
-  const overview = $derived(!layout.compact && camera.zoom < overviewBelow);
+  const chatPx = chatTextPx();
+  /**
+   * Large screens zoomed out too far to read a chat: above 1, windows show their previews laid
+   * out this much larger.
+   */
+  const overviewScale = $derived(layout.compact ? 1 : scaleForZoom(camera.zoom, chatPx));
 
   function removal(item: BoardItem): WindowRemoval {
     const run = () => {
@@ -480,6 +484,10 @@
     >
       {#each board.items.values() as item (item.id)}
         {@const View = itemView(item)}
+        {@const Card = itemCard(item)}
+        {#snippet cardContent(controls: WindowControls)}
+          <Card {item} {controls} ctx={itemContext} />
+        {/snippet}
         <BoardWindow
           rect={item}
           z={item.z}
@@ -509,7 +517,9 @@
           onZoomTo={() => {
             camera.zoomToRect(item);
           }}
-          card={overview ? itemCard(item, itemContext) : null}
+          card={overviewScale > 1
+            ? { label: cardLabel(item, itemContext), scale: overviewScale, content: cardContent }
+            : null}
           onCommit={() => {
             board.commit(item.id);
           }}
