@@ -346,9 +346,18 @@
   const uiScaleAt = (zoom: number): number => (layout.compact ? 1 : uiScaleForZoom(zoom, chatPx));
   /** The UI scale windows show. It follows the zoom once the zoom rests. */
   let uiScale = $state(untrack(() => uiScaleAt(camera.zoom)));
+  /** The board the UI scale was set for: a board just shown takes its own scale at once. */
+  let scaledBoard: string | null = null;
   $effect(() => {
     // Every zoom change restarts the wait, also where the target stays the same.
     const target = uiScaleAt(camera.zoom);
+    // After the effect that shows the board's own viewport.
+    const shownBoard = board.board?.id ?? null;
+    if (shownBoard !== scaledBoard) {
+      scaledBoard = shownBoard;
+      uiScale = target;
+      return;
+    }
     const changedAt = performance.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const settle = () => {
