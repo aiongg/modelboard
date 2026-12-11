@@ -89,7 +89,7 @@
       href={githubRepoUrl(repo)}
       target="_blank"
       rel="noopener noreferrer"
-      data-drag-ignore
+      data-window-title
     >
       {repo}
       <Icon icon={ExternalLink} size={12} />

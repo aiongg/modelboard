@@ -4,11 +4,19 @@ import { parseRoute, type Route } from './routes.ts';
 interface EntryState {
   /** The path of the in-app page this entry was opened from. */
   readonly from: string | null;
+  /** For settings: the path of the page they lie over; null for a deep link. */
+  readonly under: string | null;
+  /** For settings: the history entries between this one and `under`. */
+  readonly depth: number;
 }
 
 const readState = (state: unknown): EntryState => {
-  const from = (state as Partial<EntryState> | null)?.from;
-  return { from: typeof from === 'string' ? from : null };
+  const { from, under, depth } = (state ?? {}) as Partial<EntryState>;
+  return {
+    from: typeof from === 'string' ? from : null,
+    under: typeof under === 'string' ? under : null,
+    depth: typeof depth === 'number' ? depth : 0,
+  };
 };
 
 /** The browser history this router drives; `window.history` and `location` in the app. */
@@ -18,7 +26,7 @@ export interface HistoryHost {
   readonly state: () => unknown;
   push(path: string, state: EntryState): void;
   replace(path: string, state: EntryState): void;
-  back(): void;
+  back(steps: number): void;
   /** Calls `listener` on back/forward; returns an unsubscribe function. */
   onPop(listener: () => void): () => void;
 }
@@ -32,8 +40,8 @@ export const browserHistory: HistoryHost = {
   replace: (path, state) => {
     window.history.replaceState(state, '', path);
   },
-  back: () => {
-    window.history.back();
+  back: (steps) => {
+    window.history.go(-steps);
   },
   onPop: (listener) => {
     window.addEventListener('popstate', listener);
@@ -51,6 +59,9 @@ export class Router {
    * back with the browser returns there.
    */
   from = $state<string | null>(null);
+  /** The path of the page settings lie over; null elsewhere and for a deep link. */
+  under = $state<string | null>(null);
+  #depth = 0;
 
   readonly #history: HistoryHost;
   readonly #stop: () => void;
@@ -58,10 +69,10 @@ export class Router {
   constructor(history: HistoryHost) {
     this.#history = history;
     this.route = parseRoute(history.pathname());
-    this.from = readState(history.state()).from;
+    this.#restore(readState(history.state()));
     this.#stop = history.onPop(() => {
       this.route = parseRoute(history.pathname());
-      this.from = readState(history.state()).from;
+      this.#restore(readState(history.state()));
     });
   }
 
@@ -69,17 +80,40 @@ export class Router {
   navigate(path: string, { replace = false }: { replace?: boolean } = {}): void {
     const current = this.#history.pathname();
     if (path !== current) {
-      const state: EntryState = { from: replace ? this.from : current };
+      const state = this.#entry(parseRoute(path), current, replace);
       if (replace) this.#history.replace(path, state);
       else this.#history.push(path, state);
-      this.from = state.from;
+      this.#restore(state);
     }
     this.route = parseRoute(path);
   }
 
   /** The browser's back button. */
   back(): void {
-    this.#history.back();
+    this.#history.back(1);
+  }
+
+  /** Leaves settings for the page they lie over, or for `fallback` after a deep link. */
+  dismiss(fallback: string): void {
+    if (this.under !== null) this.#history.back(this.#depth);
+    else this.navigate(fallback, { replace: true });
+  }
+
+  #entry(target: Route, current: string, replace: boolean): EntryState {
+    const from = replace ? this.from : current;
+    if (target.kind !== 'settings') return { from, under: null, depth: 0 };
+    const within = this.route.kind === 'settings';
+    return {
+      from,
+      under: within || replace ? this.under : current,
+      depth: replace ? this.#depth : within ? this.#depth + 1 : 1,
+    };
+  }
+
+  #restore({ from, under, depth }: EntryState): void {
+    this.from = from;
+    this.under = under;
+    this.#depth = depth;
   }
 
   dispose(): void {

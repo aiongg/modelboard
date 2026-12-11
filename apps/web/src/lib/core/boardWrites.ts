@@ -1,5 +1,6 @@
 import {
   BOARD_TOOL_NAMES,
+  diffLabel,
   fileName,
   hostToolName,
   ItemId,
@@ -69,6 +70,12 @@ const titleFrom = (kind: ItemKind | null, data: Record<string, unknown> | null):
     case 'file': {
       const path = field('path');
       return path === null ? null : fileName(path) || 'Workspace folder';
+    }
+    case 'diff': {
+      const head = field('head');
+      return head === null
+        ? 'Diff Working tree'
+        : `Diff ${diffLabel({ base: field('base'), head })}`;
     }
     case 'agent':
     case null:

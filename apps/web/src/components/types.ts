@@ -6,9 +6,13 @@ import type {
   AgentConfigFields,
   AgentEntry,
   AgentId,
+  AgentStatus,
+  DiffFileResponse,
+  DiffFilesResponse,
   FileContent,
   FileEntry,
   FileStat,
+  GitBranchesResponse,
   ItemId,
   MessageId,
   ModelOption,
@@ -21,6 +25,8 @@ import type { AgentActivity } from '../lib/core/agentStatus.ts';
 import type { WrittenItem } from '../lib/core/boardWrites.ts';
 import type { FileRef } from '../lib/core/fileRefs.ts';
 import type { ItemChip } from '../lib/core/itemChips.ts';
+import type { DiffRange } from '../lib/ports/diffGateway.ts';
+import type { CardDetail } from '../lib/core/overview.ts';
 import type { ColdLimits } from '../lib/core/pickup.ts';
 import type { AttachedItem, LiveDelta, OutgoingMessage } from '../lib/core/transcript.ts';
 
@@ -55,11 +61,15 @@ export interface WorkspaceView {
   /** `~/…` path. */
   readonly path: string;
   readonly open: boolean;
+  /** The workspace shown now. */
+  readonly current: boolean;
   /** Link to the workspace's route, for middle-click and copy link. */
   readonly href: string;
+  /** The most urgent activity among its chats. */
+  readonly activity: AgentActivity;
 }
 
-/** A closed chat as the history list shows it. */
+/** A chat as the navigation lists it. */
 export interface ChatView {
   readonly id: string;
   readonly title: string;
@@ -67,6 +77,27 @@ export interface ChatView {
   readonly elapsed: string;
   /** Message text that matched the search, when it matched there. */
   readonly snippet: string | null;
+  readonly activity: AgentActivity;
+  readonly status: AgentStatus;
+  /** Start of the running turn, for its time so far. */
+  readonly turnStartedAt: string | null;
+  /** The chat has no window on the board. */
+  readonly closed: boolean;
+}
+
+/** A chat of any workspace that needs the user, as the navigation lists it. */
+export interface NeedsYouView {
+  readonly id: string;
+  readonly workspaceId: string;
+  readonly title: string;
+  /** Name of the chat's workspace. */
+  readonly workspace: string;
+  /** Time since its last activity, e.g. "3 h ago". */
+  readonly elapsed: string;
+  readonly activity: AgentActivity;
+  readonly status: AgentStatus;
+  readonly turnStartedAt: string | null;
+  readonly closed: boolean;
 }
 
 /** The close button of a window selected on a small screen. */
@@ -91,9 +122,38 @@ export interface WindowControls {
   readonly active: boolean;
 }
 
+/** A file on its way to the server, for its chip. */
+export interface ChipUpload {
+  /** Share sent, from 0 to 1. */
+  readonly progress: number;
+  /** Why it failed; null while it uploads. */
+  readonly error: string | null;
+}
+
+/** What a window's overview card shows when the board is zoomed too far out to read it. */
+export interface OverviewCardView {
+  /** Accessible name of the card, e.g. `Agent window: Fix login, Needs you`. */
+  readonly name: string;
+  readonly icon: IconComponent;
+  readonly title: string;
+  /** A second line, e.g. a file's folder. */
+  readonly subtitle: string | null;
+  /** Agents only. */
+  readonly status: {
+    readonly activity: AgentActivity;
+    readonly status: Agent['status'];
+    readonly turnStartedAt: string | null;
+  } | null;
+  readonly detail: CardDetail | null;
+  /** Card background, e.g. a note's colour; null for the surface colour. */
+  readonly tint: string | null;
+}
+
 /** A board item as a chip shows it, with its kind's icon. */
 export interface ItemChipView extends ItemChip {
   readonly icon: IconComponent;
+  /** Present until the file the item shows has been uploaded. */
+  readonly upload?: ChipUpload | undefined;
 }
 
 /** Everything a chat shows about one agent; built by the page from the stores. */
@@ -144,6 +204,9 @@ export interface AgentChatActions {
    */
   readonly onPickUp: () => void;
   readonly onDetach: (itemId: ItemId) => void;
+  /** Uploads the files, each shown in a new file window, and attaches them to the draft. */
+  readonly onAttachFiles: (files: readonly File[]) => void;
+  readonly onRetryUpload: (itemId: ItemId) => void;
   /** Focuses the item's window on the board. */
   readonly onOpenItem: (itemId: ItemId) => void;
   /** The file a link in the transcript names, resolved against the workspace; null when the text is not a file here. */
@@ -156,6 +219,13 @@ export interface AgentChatActions {
   readonly onDismissError: () => void;
 }
 
+/** The git diffs of the workspace a diff window shows. */
+export interface DiffSource {
+  files(range: DiffRange): Promise<DiffFilesResponse>;
+  file(range: DiffRange, path: string): Promise<DiffFileResponse>;
+  branches(): Promise<GitBranchesResponse>;
+}
+
 /** The files of the workspace a file window shows; paths are relative to its folder. */
 export interface FileSource {
   stat(path: string): Promise<FileStat>;
@@ -165,4 +235,10 @@ export interface FileSource {
   all(): Promise<AllFilesResponse>;
   /** Where an image's or PDF's bytes load from. */
   rawUrl(path: string): string;
+}
+
+export interface SettingsSectionView {
+  readonly id: string;
+  readonly label: string;
+  readonly icon: Component;
 }

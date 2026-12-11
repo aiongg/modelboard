@@ -1,10 +1,11 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { MARK_KINDS, NotFoundError, snapshotAttachments } from '@modelboard/core';
+import { MARK_KINDS, NotFoundError, readAttachments } from '@modelboard/core';
 import type {
   AccountDirectory,
   Clock,
   FileSystem,
   GithubSource,
+  GitSource,
   Repositories,
   TranscriptReader,
 } from '@modelboard/core';
@@ -26,14 +27,16 @@ import type { Logger } from 'pino';
 import type {
   AgentRuntime,
   HostTool,
+  MessagePrompt,
   PermissionAsk,
   RuntimeOutput,
   RuntimeSession,
   TurnResultContent,
 } from '../runtime/agent-runtime.ts';
 import type { AgentRecords } from './agent-records.ts';
+import { messageBlockStarts } from '../runtime/agent-runtime.ts';
 import { SessionFileIndex } from '../runtime/session-file.ts';
-import { userPrompt } from './attachments.ts';
+import { promptText, userPrompt } from './attachments.ts';
 import type { PermissionBroker } from './permission-broker.ts';
 import { anchorAtEnd } from './session-files.ts';
 import type { CurrentSession, MarkAnchor, SessionFiles } from './session-files.ts';
@@ -62,6 +65,7 @@ export interface SessionManagerDeps {
   /** Reads attached file windows. */
   fs: FileSystem;
   github: GithubSource;
+  git: GitSource;
   accounts: AccountDirectory;
   slots: TurnSlotSource;
   clock: Clock;
@@ -102,8 +106,8 @@ interface TurnOutcome {
 /** A stored message waiting for its turn. */
 interface PendingMessage {
   id: EntryId;
-  /** What the model receives: attached items, then the text. */
-  prompt: string;
+  /** What the model receives: a pickup's context, attached items (with images), the text. */
+  prompt: MessagePrompt;
   /** What an untitled agent is named after. */
   titleText: string;
   /**
@@ -198,11 +202,11 @@ export class SessionManager {
 
   /** Stores the message with a snapshot of its attachments and queues it for a turn. */
   async #receive(agent: Agent, state: AgentState, input: InternalMessageInput): Promise<void> {
-    const { records, repos, transcripts, fs, github } = this.#d;
+    const { records, repos, transcripts, fs, github, git } = this.#d;
     const entryId = input.messageId as string as EntryId;
     if (this.#seenMessages.has(entryId) || (await repos.marks.findById(entryId))) return;
-    const attachments = await snapshotAttachments(
-      { repos, transcripts, fs, github },
+    const { snapshots: attachments, images } = await readAttachments(
+      { repos, transcripts, fs, github, git },
       agent.workspaceId,
       input.attachments.map((a) => a.itemId),
     );
@@ -229,7 +233,7 @@ export class SessionManager {
     const titles = attachments.flatMap(({ item }) => (item ? [item.title] : []));
     state.pending.push({
       id: entryId,
-      prompt: userPrompt(input.text, attachments, input.pickup ?? null),
+      prompt: userPrompt(input.text, attachments, input.pickup ?? null, images),
       titleText: input.text === '' ? titles.join('\n') : input.text,
     });
     state.looping ??= this.#loop(agent.id, state);
@@ -499,7 +503,7 @@ export class SessionManager {
             await records.writeMark(agentId, {
               id: request.id,
               kind: 'user_message',
-              text: request.prompt,
+              text: promptText(request.prompt),
               source: 'user',
               attachments: [],
               pickup: null,
@@ -521,9 +525,15 @@ export class SessionManager {
           // The prompt's line in the session file takes the first message's id as its uuid.
           const lineUuid = ids[0];
           if (lineUuid === undefined) throw new Error('No message to send');
-          await records.placeUserMessages(agentId, ids, lineUuid);
+          const prompts = messages.map((m) => m.prompt);
+          const starts = messageBlockStarts(prompts);
+          await records.placeUserMessages(
+            agentId,
+            ids.map((id, i) => ({ id, blockIndex: starts[i] ?? 0 })),
+            lineUuid,
+          );
           state.sentIds = ids;
-          live.session.send({ uuid: lineUuid, texts: messages.map((m) => m.prompt) });
+          live.session.send({ uuid: lineUuid, messages: prompts });
           const titleText = messages.map((m) => m.titleText).join('\n\n');
           void this.#titleIfUntitled(agentId, state, live.session, titleText);
           outcome = await done;

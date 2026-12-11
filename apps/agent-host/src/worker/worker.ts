@@ -7,6 +7,7 @@ import type {
   Clock,
   FileSystem,
   GithubSource,
+  GitSource,
   Repositories,
 } from '@modelboard/core';
 import {
@@ -56,6 +57,7 @@ export interface WorkerDeps {
   repos: Repositories;
   fs: FileSystem;
   github: GithubSource;
+  git: GitSource;
   runtime: AgentRuntime;
   accounts: AccountDirectory;
   clock: Clock;
@@ -115,6 +117,7 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
     files,
     fs: deps.fs,
     github: deps.github,
+    git: deps.git,
     accounts: deps.accounts,
     slots: channel,
     clock: deps.clock,

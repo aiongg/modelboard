@@ -68,8 +68,8 @@ const TOOL_USE_TYPES = new Set(['tool_use', 'server_tool_use', 'mcp_tool_use']);
 export type FileLineOutput =
   /** Insert, or replace in place, the entry with this id; `block` is its index in the line. */
   | { type: 'entry'; entry: EntryContent; block: number }
-  /** A prompt the user sent: one text per content block of the line. */
-  | { type: 'user_text'; uuid: string; blocks: string[]; isString: boolean }
+  /** A prompt the user sent: per text or image block of the line, its text, or null for an image. */
+  | { type: 'user_text'; uuid: string; blocks: (string | null)[]; isString: boolean }
   /** Claude Code summarised the conversation so far. */
   | { type: 'compacted'; uuid: string };
 
@@ -196,15 +196,16 @@ export class SdkNormalizer {
       return { type: 'user_text', uuid, blocks: [promptText(content)], isString: true };
     }
     if (!Array.isArray(content)) return null;
-    const blocks: string[] = [];
+    const blocks: (string | null)[] = [];
     for (const block of content) {
-      if (!isRecord(block) || block['type'] !== 'text' || typeof block['text'] !== 'string') {
-        continue;
+      if (!isRecord(block)) continue;
+      if (block['type'] === 'image') blocks.push(null);
+      else if (block['type'] === 'text' && typeof block['text'] === 'string') {
+        blocks.push(promptText(block['text']));
       }
-      blocks.push(block['text']);
     }
-    if (blocks.length === 0 || blocks.every((t) => t.startsWith(INTERRUPTED))) return null;
-    return { type: 'user_text', uuid, blocks: blocks.map(promptText), isString: false };
+    if (blocks.every((t) => t?.startsWith(INTERRUPTED) === true)) return null;
+    return { type: 'user_text', uuid, blocks, isString: false };
   }
 
   #streamEvent(

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Size } from './geometry.ts';
+import { DiffData } from './diff.ts';
 import { WorkspaceFilePath } from './fs.ts';
 import { GithubData } from './github.ts';
 import { AgentId, BoardId, ItemId } from './ids.ts';
@@ -29,16 +30,30 @@ export const noteFirstLine = (text: string): string | null =>
 export const AgentItemData = z.object({ agentId: AgentId });
 export type AgentItemData = z.infer<typeof AgentItemData>;
 
+/** Whole lines of a file, 1-based and inclusive. */
+export const FileSelection = z
+  .object({ from: z.number().int().min(1), to: z.number().int().min(1) })
+  .refine((s) => s.from <= s.to, 'from is after to');
+export type FileSelection = z.infer<typeof FileSelection>;
+
+/** `12-40`, or `12` for one line. */
+export const selectionRange = (selection: FileSelection): string =>
+  selection.from === selection.to
+    ? String(selection.from)
+    : `${String(selection.from)}-${String(selection.to)}`;
+
 /** A file window: a file (`path` to it) or a folder's listing (`path` to the folder). */
 export const FileData = z.object({
   /** Relative to the workspace folder; `''` is the folder itself. */
   path: WorkspaceFilePath,
   /** 1-based line to scroll to and highlight; null clears it. */
   line: z.number().int().min(1).nullable().optional(),
+  /** Lines the user selected to point an agent at; null or absent for none. */
+  selection: FileSelection.nullable().optional(),
 });
 export type FileData = z.infer<typeof FileData>;
 
-export const ITEM_KINDS = ['note', 'agent', 'github', 'file'] as const;
+export const ITEM_KINDS = ['note', 'agent', 'github', 'file', 'diff'] as const;
 export const ItemKind = z.enum(ITEM_KINDS);
 export type ItemKind = z.infer<typeof ItemKind>;
 
@@ -73,8 +88,17 @@ export type GithubItem = z.infer<typeof GithubItem>;
 export const FileItem = ItemBase.extend({ kind: z.literal('file'), data: FileData });
 export type FileItem = z.infer<typeof FileItem>;
 
+export const DiffItem = ItemBase.extend({ kind: z.literal('diff'), data: DiffData });
+export type DiffItem = z.infer<typeof DiffItem>;
+
 /** A window on a board. `data` is validated by its kind's schema on every read and write. */
-export const BoardItem = z.discriminatedUnion('kind', [NoteItem, AgentItem, GithubItem, FileItem]);
+export const BoardItem = z.discriminatedUnion('kind', [
+  NoteItem,
+  AgentItem,
+  GithubItem,
+  FileItem,
+  DiffItem,
+]);
 export type BoardItem = z.infer<typeof BoardItem>;
 
 export interface ItemKindSpec {
@@ -111,6 +135,12 @@ export const ITEM_KIND_SPECS = {
     minSize: { width: 240, height: 192 },
     dataEditable: true,
   },
+  diff: {
+    data: DiffData,
+    defaultSize: { width: 576, height: 720 },
+    minSize: { width: 288, height: 240 },
+    dataEditable: true,
+  },
 } as const satisfies Record<ItemKind, ItemKindSpec>;
 
 export const NOTE_DEFAULT_DATA: NoteData = { text: '', color: 'yellow' };
@@ -139,6 +169,12 @@ export const CreateBoardItemInput = z.discriminatedUnion('kind', [
     kind: z.literal('file'),
     ...Placement,
     data: FileData.partial().optional(),
+  }),
+  z.object({
+    id: ItemId,
+    kind: z.literal('diff'),
+    ...Placement,
+    data: DiffData.partial().optional(),
   }),
 ]);
 export type CreateBoardItemInput = z.infer<typeof CreateBoardItemInput>;

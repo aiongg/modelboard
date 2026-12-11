@@ -6,8 +6,11 @@ export interface DragOptions {
   readonly getZoom: () => number;
   /** `pointer` is where the press began, in client pixels. */
   readonly onStart?: (pointer: Point) => void;
-  /** Movement since the press, in world units; `pointer` is the pointer in client pixels. */
-  readonly onMove: (delta: Point, pointer: Point) => void;
+  /**
+   * Movement since the press, in world units; `pointer` is the pointer in client pixels, and
+   * `event` the move itself, for its modifier keys.
+   */
+  readonly onMove: (delta: Point, pointer: Point, event: PointerEvent) => void;
   /**
    * `moved` is false for a press that never moved past the threshold (a click or tap);
    * `held` is true when the drag began with a long press; `cancelled` when the browser
@@ -30,10 +33,10 @@ const HOLD_SLOP = 8;
 export const DRAG_IGNORE_ATTR = 'data-drag-ignore';
 
 /**
- * A press on a descendant with this attribute becomes a drag only once it moves; released
- * before that, it is the descendant's own click.
+ * A press on one of these inside a handle (a title, a path crumb) becomes a drag only once it
+ * moves; released before that, it is their own click.
  */
-const DRAG_CLICK_ATTR = 'data-drag-click';
+const CLICK_TARGETS = 'a[href], button';
 
 /** Screen pixels a press may wander before it counts as a drag. */
 const DRAG_THRESHOLD = 3;
@@ -56,8 +59,11 @@ export const drag =
     } | null = null;
     let releaseHold: (() => void) | null = null;
 
-    const begin = (pointerId: number, start: Point, held: boolean, deferred = false) => {
-      if (!deferred) node.setPointerCapture(pointerId);
+    const begin = (pointerId: number, start: Point, held: boolean, pressed?: Element) => {
+      // Captured by what was pressed, a deferred press still clicks it, and its events keep
+      // arriving here however far the first movement goes.
+      (pressed ?? node).setPointerCapture(pointerId);
+      const deferred = pressed !== undefined;
       state = { pointerId, start, zoom: options.getZoom(), moved: false, held, deferred };
       options.onStart?.(start);
     };
@@ -110,10 +116,11 @@ export const drag =
         hold(event, ms);
         return;
       }
-      const deferred =
-        event.target instanceof Element && event.target.closest(`[${DRAG_CLICK_ATTR}]`) !== null;
-      if (!deferred) event.preventDefault();
-      begin(event.pointerId, { x: event.clientX, y: event.clientY }, false, deferred);
+      const target = event.target instanceof Element ? event.target.closest(CLICK_TARGETS) : null;
+      const pressed = target && target !== node && node.contains(target) ? target : undefined;
+      // Also keeps a link from starting the browser's own drag. Clicks still happen.
+      event.preventDefault();
+      begin(event.pointerId, { x: event.clientX, y: event.clientY }, false, pressed);
     };
 
     const onPointerMove = (event: PointerEvent) => {
@@ -130,6 +137,7 @@ export const drag =
       options.onMove(
         { x: dx / state.zoom, y: dy / state.zoom },
         { x: event.clientX, y: event.clientY },
+        event,
       );
     };
 

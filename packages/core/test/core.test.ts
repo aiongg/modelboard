@@ -30,6 +30,7 @@ import {
   makeUseCases,
   NO_CHAT_SEARCH,
   NO_GITHUB,
+  NO_GIT,
   NodeFileSystem,
   parseAccountTable,
   PathNotAllowedError,
@@ -85,6 +86,7 @@ const setup = async () => {
     chatSearch: NO_CHAT_SEARCH,
     github: NO_GITHUB,
     transcripts,
+    git: NO_GIT,
   };
   return { deps, useCases: makeUseCases(deps) };
 };

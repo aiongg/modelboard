@@ -5,7 +5,7 @@ import { UserMessageEntry } from '@modelboard/shared';
 import type { AgentEntry, AgentId, EntryId } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { FileUserLine } from '../runtime/session-file.ts';
-import { userPrompt } from './attachments.ts';
+import { promptText, userPrompt } from './attachments.ts';
 import type { TranscriptService } from './transcript-service.ts';
 
 /** How messages sent together were joined into one prompt before they became text blocks. */
@@ -28,7 +28,9 @@ const sentText = (mark: AgentMark): string | null => {
   const text = markText(mark);
   if (text === null) return null;
   const parsed = UserMessageEntry.pick({ attachments: true, pickup: true }).safeParse(mark.data);
-  return parsed.success ? userPrompt(text, parsed.data.attachments, parsed.data.pickup) : text;
+  return parsed.success
+    ? promptText(userPrompt(text, parsed.data.attachments, parsed.data.pickup))
+    : text;
 };
 
 /**

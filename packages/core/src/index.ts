@@ -4,7 +4,11 @@ export type { CoreDeps } from './application/deps.ts';
 export { makeUseCases } from './application/index.ts';
 export type { UseCases } from './application/index.ts';
 export type { AgentUseCases } from './application/agents.ts';
-export { snapshotAttachments } from './application/attachments.ts';
+export { readAttachments } from './application/attachments.ts';
+export type { AttachmentsRead } from './application/attachments.ts';
+export type { AgentImage } from './application/files.ts';
+export { AGENT_IMAGE_MAX_BYTES } from './application/files.ts';
+export type { ImageMediaType } from './domain/file-content.ts';
 export { kindHandler, TextEdit, TEXT_EDITS_MAX } from './application/board-kinds.ts';
 export type { KindHandler } from './application/board-kinds.ts';
 export { makeBoardOperations } from './application/board-operations.ts';
@@ -17,6 +21,7 @@ export type {
   BoardReadResult,
   BoardUpdateInput,
 } from './application/board-operations.ts';
+export type { DiffUseCases } from './application/diff.ts';
 export type { FileUseCases } from './application/files.ts';
 export type { FsUseCases } from './application/fs.ts';
 export type { GithubUseCases } from './application/github.ts';
@@ -35,6 +40,7 @@ export {
   parseSearchOutput,
 } from './infrastructure/command-chat-search.ts';
 export { CachedGithub, NO_GITHUB } from './infrastructure/cached-github.ts';
+export { GitCli, NO_GIT } from './infrastructure/git-cli.ts';
 export { GhCliGithub } from './infrastructure/gh-cli-github.ts';
 export { mapGraphqlResponse, buildQuery } from './infrastructure/github-graphql.ts';
 export { systemClock } from './infrastructure/clock.ts';

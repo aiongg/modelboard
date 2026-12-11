@@ -17,6 +17,7 @@ import {
   NO_CHAT_SEARCH,
   NO_GITHUB,
   NO_TRANSCRIPTS,
+  NO_GIT,
   NodeFileSystem,
   runMigrations,
   systemClock,
@@ -43,7 +44,8 @@ import type {
 import { pino } from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HostEventBus } from '../src/link/event-bus.ts';
-import type { PermissionAnswer, PermissionAsk } from '../src/runtime/agent-runtime.ts';
+import { promptContent } from '../src/runtime/agent-runtime.ts';
+import type { PermissionAnswer, PermissionAsk, PromptBlock } from '../src/runtime/agent-runtime.ts';
 import { SessionFileIndex } from '../src/runtime/session-file.ts';
 import { AgentRecords } from '../src/sessions/agent-records.ts';
 import { PermissionBroker } from '../src/sessions/permission-broker.ts';
@@ -99,6 +101,7 @@ const setup = async (maxRunning = 6) => {
     chatSearch: NO_CHAT_SEARCH,
     github: NO_GITHUB,
     transcripts: NO_TRANSCRIPTS,
+    git: NO_GIT,
   });
   const runtime = new FakeRuntime();
   const logger = pino({ level: 'silent' });
@@ -119,6 +122,7 @@ const setup = async (maxRunning = 6) => {
     files,
     fs: new NodeFileSystem(home),
     github: NO_GITHUB,
+    git: NO_GIT,
     accounts,
     slots: new TurnSlots(maxRunning),
     clock: systemClock,
@@ -272,7 +276,7 @@ describe('SessionManager', () => {
       'turn_result',
     ]);
     expect(t.events.some((e) => e.event.type === 'agent.delta')).toBe(true);
-    expect(session.prompts).toEqual([{ uuid: messageId, texts: ['hi'] }]);
+    expect(session.prompts).toEqual([{ uuid: messageId, messages: ['hi'] }]);
     // Chat content stays in Claude's session file; only metadata is stored.
     expect(await t.storedContent(agent.id)).toEqual([]);
     expect((await t.repos.marks.listByAgent(agent.id)).map((m) => m.kind)).toEqual([
@@ -418,8 +422,8 @@ describe('SessionManager', () => {
     sessionB.endTurn();
     await t.turnSent(0, 2);
     await t.statusIs(a.id, 'running');
-    // Queued messages go as one prompt, one text block each, under the first one's id.
-    expect(sessionA.prompts[1]).toEqual({ uuid: two, texts: ['two', 'three'] });
+    // Queued messages go as one prompt, each message its own blocks, under the first one's id.
+    expect(sessionA.prompts[1]).toEqual({ uuid: two, messages: ['two', 'three'] });
     expect(await t.repos.marks.findById(three as string as EntryId)).toMatchObject({
       claudeUuid: two,
       blockIndex: 1,
@@ -470,6 +474,51 @@ describe('SessionManager', () => {
         { itemId: gone, item: null },
       ],
     });
+  });
+
+  it('sends an attached image as an image block, and stores only its text', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    const board = await t.repos.boards.findByWorkspace(t.workspace.id);
+    if (!board) throw new Error('no board');
+    // A JPEG named .png: the block declares what the bytes are.
+    const bytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    writeFileSync(join(home, 'proj', 'shot.png'), bytes);
+    const { item: file } = await t.useCases.items.createItem(board.id, {
+      id: newItemId(),
+      kind: 'file',
+      x: 0,
+      y: 0,
+      data: { path: 'shot.png' },
+    });
+    await t.send(agent.id, 'first');
+    const session = await t.turnSent(0);
+    const look = newMessageId();
+    const after = newMessageId();
+    await t.send(agent.id, 'Look', look, [file.id]);
+    await t.send(agent.id, 'and this', after);
+    session.endTurn();
+    await t.turnSent(0, 2);
+
+    const data = bytes.toString('base64');
+    const prompt = session.prompts[1];
+    if (!prompt) throw new Error('no prompt');
+    // Each message keeps its own blocks: the second starts after the first one's image and text.
+    const [first, image, last, next] = promptContent(prompt) as PromptBlock[];
+    expect(prompt.uuid).toBe(look);
+    expect(first?.type === 'text' && first.text).toContain(
+      `<board_item id="${file.id}" kind="file" title="shot.png">`,
+    );
+    expect(image).toEqual({ type: 'image', mediaType: 'image/jpeg', data });
+    expect(last).toEqual({ type: 'text', text: 'Look' });
+    expect(next).toEqual({ type: 'text', text: 'and this' });
+    expect(await t.repos.marks.findById(after as string as EntryId)).toMatchObject({
+      claudeUuid: look,
+      blockIndex: 3,
+    });
+    const entry = (await t.entriesOf(agent.id)).find((e) => e.id === (look as string));
+    expect(entry).toMatchObject({ kind: 'user_message', attachments: [{ itemId: file.id }] });
+    expect(JSON.stringify(entry)).not.toContain(data);
   });
 
   it('sends a pickup context ahead of the text, and stores it apart from the text', async () => {

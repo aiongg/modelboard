@@ -15,11 +15,12 @@ export interface FileEntry {
   createdAt: Timestamp;
 }
 
-/** A prompt line: one text per content block. */
+/** A prompt line. */
 export interface FileUserLine {
   uuid: string;
   lineOffset: number;
-  blocks: string[];
+  /** Per text or image block of the content, in order: its text, or null for an image. */
+  blocks: (string | null)[];
   /** The line's content is a plain string rather than an array of blocks. */
   isString: boolean;
   createdAt: Timestamp;

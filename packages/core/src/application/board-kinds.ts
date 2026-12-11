@@ -1,5 +1,7 @@
 import {
+  diffLabel,
   fileName,
+  GitRef,
   GITHUB_ITEMS_MAX,
   GRID_SIZE,
   GithubNumbers,
@@ -10,6 +12,7 @@ import {
   NOTE_TEXT_MAX,
   NoteColor,
   noteFirstLine,
+  selectionRange,
 } from '@modelboard/shared';
 import type {
   Agent,
@@ -19,6 +22,7 @@ import type {
   AgentItem,
   BoardId,
   BoardItem,
+  DiffItem,
   FileItem,
   GithubItem,
   GithubItemInfo,
@@ -32,8 +36,16 @@ import type {
 import { z } from 'zod';
 import { clampSize } from '../domain/board-item.ts';
 import { InvalidInputError } from '../domain/errors.ts';
-import type { FileSystem, GithubSource, Repositories, TranscriptReader } from '../domain/ports.ts';
-import { readFileForAgent } from './files.ts';
+import type {
+  FileSystem,
+  GithubSource,
+  GitSource,
+  Repositories,
+  TranscriptReader,
+} from '../domain/ports.ts';
+import { diffTextForAgent } from './diff.ts';
+import { readFileForAgent, readImageForAgent, readSelectionForAgent } from './files.ts';
+import type { AgentImage } from './files.ts';
 
 /** What the board looks like, loaded once per listing so summaries need no query each. */
 export interface BoardView {
@@ -45,6 +57,7 @@ export interface KindReadContext {
   transcripts: TranscriptReader;
   fs: FileSystem;
   github: GithubSource;
+  git: GitSource;
   /** Folder of the workspace the item is on. */
   workspacePath: string;
 }
@@ -129,6 +142,8 @@ export interface KindHandler<
   read(item: Item, detail: string | undefined, ctx: KindReadContext): Promise<object>;
   /** What an agent receives when the item is attached to a message. */
   attachmentText(item: Item, ctx: KindReadContext): Promise<string>;
+  /** An image the model sees next to the attachment's text, or a note on why it doesn't. */
+  attachmentImage?(item: Item, ctx: KindReadContext): Promise<AgentImage | { note: string } | null>;
   /** Null when this kind is not created through the board operations. */
   create: KindCreate<Item, CreateInput> | null;
   /** Fields an update may set, merged into the data; null when the data never changes. */
@@ -319,20 +334,38 @@ const FileUpdateInput = z.strictObject({
 
 const fileLabel = (item: FileItem): string => item.data.path || '(workspace folder)';
 
+const fileText = (item: FileItem, ctx: KindReadContext): Promise<string> =>
+  item.data.selection
+    ? readSelectionForAgent(ctx.fs, ctx.workspacePath, item.data.path, item.data.selection)
+    : readFileForAgent(ctx.fs, ctx.workspacePath, item.data.path);
+
 const file: KindHandler<FileItem, typeof FileCreateInput> = {
   kind: 'file',
-  description: 'a file window showing the user a file, screenshot or folder of the workspace',
+  description:
+    'a file window showing the user a file or folder of the workspace, such as an image, a ' +
+    'screenshot or a PDF you saved there',
   summary: (item) => {
     const line = item.data.line == null ? '' : `:${String(item.data.line)}`;
     return clip(`${fileLabel(item)}${line}`, SUMMARY_MAX);
   },
-  title: (item) => clip(fileName(item.data.path) || 'Workspace folder', SUMMARY_MAX),
+  title: (item) => {
+    const range = item.data.selection ? `:${selectionRange(item.data.selection)}` : '';
+    return clip(`${fileName(item.data.path) || 'Workspace folder'}${range}`, SUMMARY_MAX);
+  },
   readDetails: {},
-  read: async (item, _detail, ctx) => ({
-    ...item.data,
-    content: await readFileForAgent(ctx.fs, ctx.workspacePath, item.data.path),
-  }),
-  attachmentText: (item, ctx) => readFileForAgent(ctx.fs, ctx.workspacePath, item.data.path),
+  read: async (item, _detail, ctx) => {
+    const { selection, ...data } = item.data;
+    const content = await fileText(item, ctx);
+    return selection
+      ? {
+          selection: `Lines ${selectionRange(selection)} are selected; the user wants you to look at them.`,
+          ...data,
+          content,
+        }
+      : { ...data, content };
+  },
+  attachmentText: (item, ctx) => fileText(item, ctx),
+  attachmentImage: (item, ctx) => readImageForAgent(ctx.fs, ctx.workspacePath, item.data.path),
   create: {
     input: FileCreateInput,
     defaultSize: ITEM_KIND_SPECS.file.defaultSize,
@@ -432,9 +465,88 @@ const githubKind: KindHandler<GithubItem, typeof GithubCreateInput> = {
   deletable: true,
 };
 
+const DiffCreateInput = z.strictObject({
+  head: GitRef.optional().describe(
+    'Branch or commit to show against the base; leave out for the uncommitted working tree',
+  ),
+  base: GitRef.optional().describe('Branch or commit to compare with; default main (or master)'),
+  path: z
+    .string()
+    .optional()
+    .describe('A changed file relative to the workspace folder; leave out for the list of files'),
+});
+
+const normalizeDiffPath = (path: string, root: string): string => {
+  const normalized = normalizeFilePath(path, root);
+  if (normalized === null)
+    throw new InvalidInputError(`${path} is not inside the workspace folder`);
+  return normalized;
+};
+
+const diffKind: KindHandler<DiffItem, typeof DiffCreateInput> = {
+  kind: 'diff',
+  description:
+    'a window showing the user a git diff of the workspace: the uncommitted changes, or a branch ' +
+    "against the main branch, as a list of changed files and each file's changes",
+  summary: (item) =>
+    clip(
+      `${diffLabel(item.data)}${item.data.path === null ? '' : ` ${item.data.path}`}`,
+      SUMMARY_MAX,
+    ),
+  title: (item) =>
+    clip(
+      `Diff ${diffLabel(item.data)}${item.data.path === null ? '' : ` ${fileName(item.data.path)}`}`,
+      SUMMARY_MAX,
+    ),
+  readDetails: {},
+  read: async (item, _detail, ctx) => ({
+    ...item.data,
+    text: await diffTextForAgent(ctx.git, ctx.workspacePath, item.data),
+  }),
+  attachmentText: (item, ctx) => diffTextForAgent(ctx.git, ctx.workspacePath, item.data),
+  create: {
+    input: DiffCreateInput,
+    defaultSize: ITEM_KIND_SPECS.diff.defaultSize,
+    build: (input, ctx) => ({
+      id: ctx.itemId,
+      boardId: ctx.boardId,
+      kind: 'diff',
+      x: ctx.rect.x,
+      y: ctx.rect.y,
+      ...clampSize('diff', ctx.rect),
+      z: ctx.z,
+      data: {
+        base: input.base ?? null,
+        head: input.head ?? null,
+        path: input.path === undefined ? null : normalizeDiffPath(input.path, ctx.workspacePath),
+      },
+      createdAt: ctx.now,
+      updatedAt: ctx.now,
+    }),
+  },
+  updateData: DiffCreateInput.extend({
+    head: GitRef.nullable().optional(),
+    base: GitRef.nullable().optional(),
+    path: z
+      .string()
+      .nullable()
+      .transform((path, ctx) => {
+        if (path === null) return null;
+        const normalized = path.startsWith('/') ? null : normalizeFilePath(path, '/');
+        if (normalized === null) {
+          ctx.addIssue({ code: 'custom', message: 'Give a path relative to the workspace folder' });
+          return z.NEVER;
+        }
+        return normalized;
+      })
+      .optional(),
+  }),
+  deletable: true,
+};
+
 export const KIND_HANDLERS: {
   readonly [K in ItemKind]: KindHandler<Extract<BoardItem, { kind: K }>>;
-} = { note, agent, github: githubKind, file };
+} = { note, agent, github: githubKind, file, diff: diffKind };
 
 /** The handler for an item's kind, typed for code that handles every kind alike. */
 export const kindHandler = (kind: ItemKind): KindHandler<BoardItem> => KIND_HANDLERS[kind];

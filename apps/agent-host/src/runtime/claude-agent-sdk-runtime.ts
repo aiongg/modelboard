@@ -21,6 +21,7 @@ import type {
   SessionSpec,
   UserPrompt,
 } from './agent-runtime.ts';
+import { promptContent } from './agent-runtime.ts';
 import { AsyncQueue } from './async-queue.ts';
 import { SdkNormalizer } from './normalize.ts';
 
@@ -122,18 +123,29 @@ const mcpServerFor = (tools: readonly HostTool[]) =>
     ),
   });
 
-export const userMessage = (prompt: UserPrompt): SDKUserMessage => ({
-  type: 'user',
-  message: {
-    role: 'user',
-    content:
-      prompt.texts.length === 1
-        ? (prompt.texts[0] ?? '')
-        : prompt.texts.map((text) => ({ type: 'text' as const, text })),
-  },
-  parent_tool_use_id: null,
-  uuid: prompt.uuid as UUID,
-});
+/** The SDK user message for a prompt; images go as base64 content blocks. */
+export const userMessage = (prompt: UserPrompt): SDKUserMessage => {
+  const content = promptContent(prompt);
+  return {
+    type: 'user',
+    message: {
+      role: 'user',
+      content:
+        typeof content === 'string'
+          ? content
+          : content.map((block) =>
+              block.type === 'text'
+                ? { type: 'text', text: block.text }
+                : {
+                    type: 'image',
+                    source: { type: 'base64', media_type: block.mediaType, data: block.data },
+                  },
+            ),
+    },
+    parent_tool_use_id: null,
+    uuid: prompt.uuid as UUID,
+  };
+};
 
 /** Runs agents with the Claude Agent SDK; the only part of the host that knows the SDK. */
 export class ClaudeAgentSdkRuntime implements AgentRuntime {

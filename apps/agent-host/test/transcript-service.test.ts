@@ -7,6 +7,7 @@ import {
   KyselyTransactionRunner,
   makeUseCases,
   NO_CHAT_SEARCH,
+  NO_GIT,
   NO_GITHUB,
   NO_TRANSCRIPTS,
   NodeFileSystem,
@@ -70,6 +71,7 @@ beforeEach(async () => {
     chatSearch: NO_CHAT_SEARCH,
     github: NO_GITHUB,
     transcripts: NO_TRANSCRIPTS,
+    git: NO_GIT,
   });
   const { workspace } = await useCases.workspaces.openWorkspace({
     id: newWorkspaceId(),

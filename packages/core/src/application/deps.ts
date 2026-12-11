@@ -5,6 +5,7 @@ import type {
   EventPublisher,
   FileSystem,
   GithubSource,
+  GitSource,
   Repositories,
   TransactionRunner,
   TranscriptReader,
@@ -22,4 +23,5 @@ export interface CoreDeps {
   chatSearch: ChatSearch;
   github: GithubSource;
   transcripts: TranscriptReader;
+  git: GitSource;
 }

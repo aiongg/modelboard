@@ -110,6 +110,32 @@ export const toTranscriptMark = (mark: AgentMark): TranscriptMark => ({
   ownText: mark.kind === 'user_message' && typeof mark.data['text'] === 'string',
 });
 
+/** How an image the user sent shows in the transcript; the session file holds its bytes. */
+export const IMAGE_TEXT = '[image]';
+
+const blocksText = (blocks: readonly (string | null)[]): string =>
+  blocks.map((b) => b ?? IMAGE_TEXT).join('\n');
+
+/**
+ * Blocks of a line that no message claims, as messages: each text with the images just before
+ * it, and images after the last text with that text.
+ */
+const blockGroups = (blocks: readonly (string | null)[]): { block: number; end: number }[] => {
+  const groups: { block: number; end: number }[] = [];
+  let start = 0;
+  blocks.forEach((text, i) => {
+    if (text === null) return;
+    groups.push({ block: start, end: i + 1 });
+    start = i + 1;
+  });
+  const last = groups.at(-1);
+  if (start < blocks.length) {
+    if (last) last.end = blocks.length;
+    else groups.push({ block: start, end: blocks.length });
+  }
+  return groups;
+};
+
 type Base =
   | { kind: 'line'; ordinal: number; lineOffset: number }
   | { kind: 'legacy'; seq: number }
@@ -188,32 +214,34 @@ export function mergeTranscript(sources: TranscriptSources): AgentEntry[] {
     }
   }
   for (const { ordinal, line } of userLines.values()) {
-    const marks = marksByLine.get(line.uuid) ?? [];
-    const covered = new Set<number>();
-    for (const mark of marks) {
+    const marks = (marksByLine.get(line.uuid) ?? []).toSorted(
+      (a, b) => (a.blockIndex ?? 0) - (b.blockIndex ?? 0),
+    );
+    marks.forEach((mark, i) => {
+      // A message runs from its block up to the next message's: its text, then any images.
       const block = mark.blockIndex ?? 0;
-      covered.add(block);
+      const end = marks[i + 1]?.blockIndex ?? line.blocks.length;
       positions.set(mark.entry.id, { kind: 'line', ordinal, lineOffset: line.lineOffset });
       // A string line that carries several messages holds them joined: keep each mark's text.
       const fileText =
         mark.ownText === true || (line.isString && marks.length > 1)
           ? undefined
-          : line.blocks[block];
+          : blocksText(line.blocks.slice(block, Math.max(end, block + 1)));
       out.set(mark.entry.id, {
         ...mark.entry,
         ...(mark.entry.kind === 'user_message' && fileText !== undefined ? { text: fileText } : {}),
         seq: fileKey(ordinal, line.lineOffset, block),
       });
-    }
+    });
     if (line.isString && marks.length > 0) continue;
-    line.blocks.forEach((text, block) => {
-      if (covered.has(block)) return;
+    const first = marks[0]?.blockIndex ?? line.blocks.length;
+    for (const { block, end } of blockGroups(line.blocks.slice(0, first))) {
       const id = (block === 0 ? line.uuid : `${line.uuid}:${String(block)}`) as EntryId;
       out.set(id, {
         id,
         agentId,
         kind: 'user_message',
-        text,
+        text: blocksText(line.blocks.slice(block, end)),
         source: 'user',
         attachments: [],
         pickup: null,
@@ -221,7 +249,7 @@ export function mergeTranscript(sources: TranscriptSources): AgentEntry[] {
         createdAt: line.createdAt,
         seq: fileKey(ordinal, line.lineOffset, block),
       });
-    });
+    }
   }
 
   const legacy = (sources.legacy ?? []).filter((row) => !positions.has(row.id));
