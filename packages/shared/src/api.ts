@@ -1,44 +1,224 @@
 import { z } from 'zod';
+import { AccountName, Agent, AgentConfigFields, AgentTitle, Effort, ModelId } from './agent.ts';
+import { AgentEntry } from './agent-entry.ts';
 import { Board } from './board.ts';
-import type { BoardId, NoteId } from './ids.ts';
-import { Note } from './note.ts';
+import { BoardItem } from './board-item.ts';
+import { DirEntry, DirName } from './fs.ts';
+import type { BoardId, PermissionRequestId } from './ids.ts';
+import { AgentId, ItemId, MessageId, WorkspaceId } from './ids.ts';
+import { Account, ModelOption, Settings } from './settings.ts';
+import { AbsolutePath, PATH_MAX, Workspace } from './workspace.ts';
 
 /**
- * HTTP contract between web and server. Request bodies use the input schemas
- * in board.ts / note.ts; responses use the schemas below. Every endpoint is
- * safe to retry: creates are idempotent on the client-supplied id, PATCH
- * carries absolute values, DELETE of a missing note succeeds.
+ * HTTP contract between web and api. Every endpoint is safe to retry: creates are idempotent
+ * on the client-supplied id, PATCH carries absolute values, DELETE of a missing item succeeds.
  */
 export const apiPaths = {
   health: () => '/api/health',
-  boards: () => '/api/boards',
-  board: (boardId: BoardId) => `/api/boards/${boardId}`,
-  boardNotes: (boardId: BoardId) => `/api/boards/${boardId}/notes`,
-  note: (noteId: NoteId) => `/api/notes/${noteId}`,
+  authStatus: () => '/api/auth/status',
+  login: () => '/api/auth/login',
+  logout: () => '/api/auth/logout',
+  meta: () => '/api/meta',
+  fsDirs: (path?: string) =>
+    path === undefined ? '/api/fs/dirs' : `/api/fs/dirs?path=${encodeURIComponent(path)}`,
+  workspaces: () => '/api/workspaces',
+  workspace: (id: WorkspaceId) => `/api/workspaces/${id}`,
+  workspaceBoard: (id: WorkspaceId) => `/api/workspaces/${id}/board`,
+  workspaceAgents: (id: WorkspaceId) => `/api/workspaces/${id}/agents`,
+  workspaceEvents: (id: WorkspaceId) => `/api/workspaces/${id}/events`,
+  boardItems: (boardId: BoardId) => `/api/boards/${boardId}/items`,
+  item: (id: ItemId) => `/api/items/${id}`,
+  settings: () => '/api/settings',
+  accounts: () => '/api/accounts',
+  models: () => '/api/models',
+  agent: (id: AgentId) => `/api/agents/${id}`,
+  agentEntries: (id: AgentId, after?: number) =>
+    after === undefined ? `/api/agents/${id}/entries` : `/api/agents/${id}/entries?after=${after}`,
+  agentMessages: (id: AgentId) => `/api/agents/${id}/messages`,
+  agentInterrupt: (id: AgentId) => `/api/agents/${id}/interrupt`,
+  agentPermission: (id: AgentId, requestId: PermissionRequestId) =>
+    `/api/agents/${id}/permissions/${encodeURIComponent(requestId)}`,
 } as const;
+
+/** An absolute path, or one starting with `~` for the home directory. */
+export const InputPath = z
+  .string()
+  .trim()
+  .min(1)
+  .max(PATH_MAX)
+  .refine((p) => p.startsWith('/') || p === '~' || p.startsWith('~/'), {
+    error: 'Path must be absolute or start with ~',
+  });
 
 export const HealthResponse = z.object({ status: z.literal('ok') });
 export type HealthResponse = z.infer<typeof HealthResponse>;
 
-/** GET /api/boards */
-export const ListBoardsResponse = z.object({ boards: z.array(Board) });
-export type ListBoardsResponse = z.infer<typeof ListBoardsResponse>;
+/** GET /api/auth/status (public) */
+export const AuthStatusResponse = z.object({
+  /** False until the owner has set a password; every protected route then answers 503. */
+  configured: z.boolean(),
+  authenticated: z.boolean(),
+});
+export type AuthStatusResponse = z.infer<typeof AuthStatusResponse>;
 
-/** POST /api/boards → 201 (created) or 200 (same id already existed) */
-export const BoardResponse = z.object({ board: Board });
-export type BoardResponse = z.infer<typeof BoardResponse>;
+/** POST /api/auth/login (public) → 204 with the session cookie, 401 on a wrong password. */
+export const LoginInput = z.object({ password: z.string().min(1).max(1024) });
+export type LoginInput = z.infer<typeof LoginInput>;
 
-/** GET /api/boards/:boardId */
-export const BoardSnapshotResponse = z.object({ board: Board, notes: z.array(Note) });
+/** Shown when no password is set; the owner runs it in a terminal on the box. */
+export const SET_PASSWORD_COMMAND = 'pnpm --filter @modelboard/server password';
+
+/** GET /api/meta */
+export const MetaResponse = z.object({ homeDir: AbsolutePath, version: z.string() });
+export type MetaResponse = z.infer<typeof MetaResponse>;
+
+/** GET /api/fs/dirs?path= (defaults to the home directory) */
+export const ListDirsQuery = z.object({ path: InputPath.optional() });
+export type ListDirsQuery = z.infer<typeof ListDirsQuery>;
+
+export const ListDirsResponse = z.object({
+  path: AbsolutePath,
+  /** Null at the home directory: browsing never leaves it. */
+  parent: AbsolutePath.nullable(),
+  entries: z.array(DirEntry),
+});
+export type ListDirsResponse = z.infer<typeof ListDirsResponse>;
+
+/** POST /api/fs/dirs → 201 (also when the folder already exists) */
+export const CreateDirInput = z.object({ parent: InputPath, name: DirName });
+export type CreateDirInput = z.infer<typeof CreateDirInput>;
+
+export const CreateDirResponse = z.object({ path: AbsolutePath });
+export type CreateDirResponse = z.infer<typeof CreateDirResponse>;
+
+/** GET /api/workspaces: every workspace; the client splits open and recent. */
+export const ListWorkspacesResponse = z.object({ workspaces: z.array(Workspace) });
+export type ListWorkspacesResponse = z.infer<typeof ListWorkspacesResponse>;
+
+/**
+ * POST /api/workspaces → 201 (created) or 200 (the real path was already a workspace; the
+ * response carries that workspace, whose id may differ from the one sent).
+ */
+export const CreateWorkspaceInput = z.object({ id: WorkspaceId, path: InputPath });
+export type CreateWorkspaceInput = z.infer<typeof CreateWorkspaceInput>;
+
+/** PATCH /api/workspaces/:id. `open: true` bumps lastOpenedAt; `open: false` clears tabIndex. */
+export const UpdateWorkspacePatch = z
+  .strictObject({ open: z.boolean().optional(), tabIndex: z.number().int().min(0).optional() })
+  .refine((patch) => Object.keys(patch).length > 0, {
+    error: 'Patch must change at least one field',
+  });
+export type UpdateWorkspacePatch = z.infer<typeof UpdateWorkspacePatch>;
+
+export const WorkspaceResponse = z.object({ workspace: Workspace });
+export type WorkspaceResponse = z.infer<typeof WorkspaceResponse>;
+
+/** GET /api/workspaces/:id/board */
+export const BoardSnapshotResponse = z.object({
+  board: Board,
+  items: z.array(BoardItem),
+  agents: z.array(Agent),
+});
 export type BoardSnapshotResponse = z.infer<typeof BoardSnapshotResponse>;
 
-/** POST /api/boards/:boardId/notes → 201 or 200; PATCH /api/notes/:noteId → 200. DELETE → 204. */
-export const NoteResponse = z.object({ note: Note });
-export type NoteResponse = z.infer<typeof NoteResponse>;
+/** POST /api/boards/:boardId/items → 201 or 200; PATCH /api/items/:id → 200. DELETE → 204. */
+export const BoardItemResponse = z.object({ item: BoardItem });
+export type BoardItemResponse = z.infer<typeof BoardItemResponse>;
 
-export const API_ERROR_CODES = ['validation_failed', 'not_found', 'conflict', 'internal'] as const;
+/** GET and PATCH /api/settings */
+export const SettingsResponse = z.object({ settings: Settings });
+export type SettingsResponse = z.infer<typeof SettingsResponse>;
+
+/** GET /api/accounts */
+export const ListAccountsResponse = z.object({ accounts: z.array(Account) });
+export type ListAccountsResponse = z.infer<typeof ListAccountsResponse>;
+
+/** GET /api/models */
+export const ListModelsResponse = z.object({ models: z.array(ModelOption) });
+export type ListModelsResponse = z.infer<typeof ListModelsResponse>;
+
+/**
+ * POST /api/workspaces/:id/agents → 201 or 200. Omitted model, effort and account come from
+ * the settings (account: the default account, else the active one).
+ */
+export const CreateAgentInput = z.object({
+  agentId: AgentId,
+  itemId: ItemId,
+  x: z.number(),
+  y: z.number(),
+  width: z.number().positive().optional(),
+  height: z.number().positive().optional(),
+  title: AgentTitle.optional(),
+  model: ModelId.optional(),
+  effort: Effort.optional(),
+  account: AccountName.optional(),
+});
+export type CreateAgentInput = z.infer<typeof CreateAgentInput>;
+
+export const CreateAgentResponse = z.object({ agent: Agent, item: BoardItem });
+export type CreateAgentResponse = z.infer<typeof CreateAgentResponse>;
+
+/** PATCH /api/agents/:id */
+export const UpdateAgentPatch = AgentConfigFields.partial()
+  .strict()
+  .refine((patch) => Object.keys(patch).length > 0, {
+    error: 'Patch must change at least one field',
+  });
+export type UpdateAgentPatch = z.infer<typeof UpdateAgentPatch>;
+
+export const AgentResponse = z.object({ agent: Agent });
+export type AgentResponse = z.infer<typeof AgentResponse>;
+
+export const ENTRIES_PAGE_MAX = 500;
+
+/** GET /api/agents/:id/entries?after=<seq>: entries with seq > after, oldest first. */
+export const ListEntriesQuery = z.object({ after: z.coerce.number().int().min(0).default(0) });
+export type ListEntriesQuery = z.infer<typeof ListEntriesQuery>;
+
+export const ListEntriesResponse = z.object({ entries: z.array(AgentEntry) });
+export type ListEntriesResponse = z.infer<typeof ListEntriesResponse>;
+
+export const MESSAGE_TEXT_MAX = 100_000;
+
+/** POST /api/agents/:id/messages → 202 */
+export const SendMessageInput = z.object({
+  messageId: MessageId,
+  text: z.string().min(1).max(MESSAGE_TEXT_MAX),
+});
+export type SendMessageInput = z.infer<typeof SendMessageInput>;
+
+/** POST /api/agents/:id/permissions/:requestId → 202 */
+export const PermissionDecisionInput = z.object({
+  decision: z.enum(['allow', 'deny']),
+  message: z.string().max(10_000).optional(),
+});
+export type PermissionDecisionInput = z.infer<typeof PermissionDecisionInput>;
+
+export const API_ERROR_CODES = [
+  'validation_failed',
+  'unauthenticated',
+  'forbidden',
+  'not_found',
+  'conflict',
+  'too_many_attempts',
+  'internal',
+  'auth_not_configured',
+  'host_unavailable',
+] as const;
 export const ApiErrorCode = z.enum(API_ERROR_CODES);
 export type ApiErrorCode = z.infer<typeof ApiErrorCode>;
+
+export const API_ERROR_STATUS = {
+  validation_failed: 400,
+  unauthenticated: 401,
+  forbidden: 403,
+  not_found: 404,
+  conflict: 409,
+  too_many_attempts: 429,
+  internal: 500,
+  auth_not_configured: 503,
+  host_unavailable: 503,
+} as const satisfies Record<ApiErrorCode, number>;
 
 /** Body of every non-2xx response. */
 export const ApiErrorBody = z.object({

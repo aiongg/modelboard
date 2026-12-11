@@ -1,0 +1,91 @@
+import { z } from 'zod';
+import { AgentId, WorkspaceId } from './ids.ts';
+import { Timestamp } from './timestamps.ts';
+
+export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+export const Effort = z.enum(EFFORTS);
+export type Effort = z.infer<typeof Effort>;
+
+export const AGENT_STATUSES = [
+  'idle',
+  'queued',
+  'running',
+  'awaiting_permission',
+  'error',
+] as const;
+export const AgentStatus = z.enum(AGENT_STATUSES);
+export type AgentStatus = z.infer<typeof AgentStatus>;
+
+/** A model alias or full model id as the Agent SDK accepts it, e.g. `sonnet`. */
+export const ModelId = z.string().min(1).max(200);
+export type ModelId = z.infer<typeof ModelId>;
+
+/** Name of a `claude-account` account; passed to a subprocess as an argument. */
+export const AccountName = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[A-Za-z0-9._-]+$/);
+export type AccountName = z.infer<typeof AccountName>;
+
+export const AGENT_TITLE_MAX = 200;
+export const AgentTitle = z.string().trim().min(1).max(AGENT_TITLE_MAX);
+export const DEFAULT_AGENT_TITLE = 'New agent';
+
+const TokenCount = z.number().int().min(0);
+
+export const TokenUsage = z.object({
+  inputTokens: TokenCount,
+  outputTokens: TokenCount,
+  cacheReadTokens: TokenCount,
+  cacheWriteTokens: TokenCount,
+});
+export type TokenUsage = z.infer<typeof TokenUsage>;
+
+export const AgentUsage = TokenUsage.extend({ costUsd: z.number().min(0) });
+export type AgentUsage = z.infer<typeof AgentUsage>;
+
+export const EMPTY_USAGE: AgentUsage = {
+  inputTokens: 0,
+  outputTokens: 0,
+  cacheReadTokens: 0,
+  cacheWriteTokens: 0,
+  costUsd: 0,
+};
+
+export const AgentContext = z.object({ usedTokens: TokenCount, maxTokens: TokenCount });
+export type AgentContext = z.infer<typeof AgentContext>;
+
+export const Agent = z.object({
+  id: AgentId,
+  workspaceId: WorkspaceId,
+  title: AgentTitle,
+  model: ModelId,
+  effort: Effort,
+  /** Null: no account override, the agent uses the default Claude config directory. */
+  account: AccountName.nullable(),
+  parentAgentId: AgentId.nullable(),
+  claudeSessionId: z.string().min(1).nullable(),
+  status: AgentStatus,
+  lastActivityAt: Timestamp.nullable(),
+  usage: AgentUsage,
+  context: AgentContext.nullable(),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+});
+export type Agent = z.infer<typeof Agent>;
+
+/** The agent fields the browser may change; the agent host owns the rest. */
+export const AgentConfigFields = z.object({
+  title: AgentTitle,
+  model: ModelId,
+  effort: Effort,
+  account: AccountName.nullable(),
+});
+export type AgentConfigFields = z.infer<typeof AgentConfigFields>;
+
+/** The agent fields only the agent host writes. */
+export type AgentRuntimeFields = Pick<
+  Agent,
+  'claudeSessionId' | 'status' | 'lastActivityAt' | 'usage' | 'context'
+>;

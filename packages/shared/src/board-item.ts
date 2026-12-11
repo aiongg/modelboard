@@ -1,0 +1,112 @@
+import { z } from 'zod';
+import type { Size } from './geometry.ts';
+import { AgentId, BoardId, ItemId } from './ids.ts';
+import { Timestamp } from './timestamps.ts';
+
+export const NOTE_COLORS = ['yellow', 'pink', 'blue', 'green', 'purple'] as const;
+export const NoteColor = z.enum(NOTE_COLORS);
+export type NoteColor = z.infer<typeof NoteColor>;
+
+export const NOTE_TEXT_MAX = 10_000;
+
+export const NoteData = z.object({ text: z.string().max(NOTE_TEXT_MAX), color: NoteColor });
+export type NoteData = z.infer<typeof NoteData>;
+
+export const AgentItemData = z.object({ agentId: AgentId });
+export type AgentItemData = z.infer<typeof AgentItemData>;
+
+export const ITEM_KINDS = ['note', 'agent'] as const;
+export const ItemKind = z.enum(ITEM_KINDS);
+export type ItemKind = z.infer<typeof ItemKind>;
+
+export const ITEM_MAX_SIZE = 10_000;
+
+/** World coordinates are unbounded; zod 4 numbers already reject NaN and Infinity. */
+const Coordinate = z.number();
+const Dimension = z.number().positive().max(ITEM_MAX_SIZE);
+
+const ItemBase = z.object({
+  id: ItemId,
+  boardId: BoardId,
+  x: Coordinate,
+  y: Coordinate,
+  width: Dimension,
+  height: Dimension,
+  /** Stacking order; higher is in front. */
+  z: z.number().int(),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+});
+
+export const NoteItem = ItemBase.extend({ kind: z.literal('note'), data: NoteData });
+export type NoteItem = z.infer<typeof NoteItem>;
+
+export const AgentItem = ItemBase.extend({ kind: z.literal('agent'), data: AgentItemData });
+export type AgentItem = z.infer<typeof AgentItem>;
+
+/** A window on a board. `data` is validated by its kind's schema on every read and write. */
+export const BoardItem = z.discriminatedUnion('kind', [NoteItem, AgentItem]);
+export type BoardItem = z.infer<typeof BoardItem>;
+
+export interface ItemKindSpec {
+  readonly data: z.ZodType;
+  readonly defaultSize: Size;
+  readonly minSize: Size;
+  /** Whether a PATCH may change `data`; agent items always point at the same agent. */
+  readonly dataEditable: boolean;
+}
+
+/** Kind registry. Adding a kind: one entry here, one member in `BoardItem`, one component. */
+export const ITEM_KIND_SPECS = {
+  note: {
+    data: NoteData,
+    defaultSize: { width: 192, height: 192 },
+    minSize: { width: 96, height: 96 },
+    dataEditable: true,
+  },
+  agent: {
+    data: AgentItemData,
+    defaultSize: { width: 480, height: 600 },
+    minSize: { width: 288, height: 240 },
+    dataEditable: false,
+  },
+} as const satisfies Record<ItemKind, ItemKindSpec>;
+
+export const NOTE_DEFAULT_DATA: NoteData = { text: '', color: 'yellow' };
+
+const Placement = {
+  x: Coordinate,
+  y: Coordinate,
+  width: Dimension.optional(),
+  height: Dimension.optional(),
+  z: z.number().int().optional(),
+};
+
+/** POST /api/boards/:boardId/items. Only notes; agent items come with their agent. */
+export const CreateBoardItemInput = z.discriminatedUnion('kind', [
+  z.object({
+    id: ItemId,
+    kind: z.literal('note'),
+    ...Placement,
+    data: NoteData.partial().optional(),
+  }),
+]);
+export type CreateBoardItemInput = z.infer<typeof CreateBoardItemInput>;
+
+/**
+ * PATCH /api/items/:id. Absolute values; `data` is merged into the item's data field by field
+ * and the result must satisfy the kind's schema.
+ */
+export const UpdateBoardItemPatch = z
+  .strictObject({
+    x: Coordinate.optional(),
+    y: Coordinate.optional(),
+    width: Dimension.optional(),
+    height: Dimension.optional(),
+    z: z.number().int().optional(),
+    data: z.record(z.string(), z.unknown()).optional(),
+  })
+  .refine((patch) => Object.keys(patch).length > 0, {
+    error: 'Patch must change at least one field',
+  });
+export type UpdateBoardItemPatch = z.infer<typeof UpdateBoardItemPatch>;

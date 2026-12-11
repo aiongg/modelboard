@@ -5,11 +5,33 @@ import { z } from 'zod';
  * client), so a create can be shown immediately and retried safely: the server
  * treats a repeated create with the same id as the same request.
  */
+export const WorkspaceId = z.uuid().brand<'WorkspaceId'>();
+export type WorkspaceId = z.infer<typeof WorkspaceId>;
+
 export const BoardId = z.uuid().brand<'BoardId'>();
 export type BoardId = z.infer<typeof BoardId>;
 
-export const NoteId = z.uuid().brand<'NoteId'>();
-export type NoteId = z.infer<typeof NoteId>;
+export const ItemId = z.uuid().brand<'ItemId'>();
+export type ItemId = z.infer<typeof ItemId>;
 
+export const AgentId = z.uuid().brand<'AgentId'>();
+export type AgentId = z.infer<typeof AgentId>;
+
+export const MessageId = z.uuid().brand<'MessageId'>();
+export type MessageId = z.infer<typeof MessageId>;
+
+/**
+ * Transcript entry ids are chosen by the agent host and may derive from SDK ids
+ * (message uuids, tool-use ids), so they are opaque strings rather than UUIDs.
+ */
+export const EntryId = z.string().min(1).max(200).brand<'EntryId'>();
+export type EntryId = z.infer<typeof EntryId>;
+
+export const PermissionRequestId = z.string().min(1).max(200).brand<'PermissionRequestId'>();
+export type PermissionRequestId = z.infer<typeof PermissionRequestId>;
+
+export const newWorkspaceId = (): WorkspaceId => crypto.randomUUID() as WorkspaceId;
 export const newBoardId = (): BoardId => crypto.randomUUID() as BoardId;
-export const newNoteId = (): NoteId => crypto.randomUUID() as NoteId;
+export const newItemId = (): ItemId => crypto.randomUUID() as ItemId;
+export const newAgentId = (): AgentId => crypto.randomUUID() as AgentId;
+export const newMessageId = (): MessageId => crypto.randomUUID() as MessageId;

@@ -1,0 +1,29 @@
+import { z } from 'zod';
+import { Agent } from './agent.ts';
+import { AgentEntry } from './agent-entry.ts';
+import { BoardItem } from './board-item.ts';
+import { AgentId, EntryId, ItemId } from './ids.ts';
+
+/**
+ * Realtime events for one workspace, sent over SSE as unnamed messages whose `data` is the
+ * event JSON. Deltas are live partial text and are never persisted or replayed; on reconnect a
+ * client refetches the board snapshot and agent entries.
+ */
+export const WorkspaceEvent = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('board.item_upserted'), item: BoardItem }),
+  z.object({ type: z.literal('board.item_deleted'), itemId: ItemId }),
+  z.object({ type: z.literal('agent.upserted'), agent: Agent }),
+  z.object({ type: z.literal('agent.entry'), entry: AgentEntry }),
+  z.object({
+    type: z.literal('agent.delta'),
+    agentId: AgentId,
+    entryId: EntryId,
+    kind: z.enum(['text', 'thinking']),
+    text: z.string(),
+  }),
+]);
+export type WorkspaceEvent = z.infer<typeof WorkspaceEvent>;
+export type WorkspaceEventType = WorkspaceEvent['type'];
+
+/** Heartbeat interval of the SSE stream; a comment line keeps proxies from closing it. */
+export const SSE_HEARTBEAT_MS = 20_000;
