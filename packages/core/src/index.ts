@@ -56,7 +56,7 @@ export { ClaudeAccountUuids } from './infrastructure/claude-account-uuids.ts';
 export { ClaudeAuth, parseAuthStatus } from './infrastructure/claude-auth.ts';
 export { ClaudeLogins, loginError, loginUrl } from './infrastructure/claude-logins.ts';
 export { EmbedHelper } from './infrastructure/history/embed-helper.ts';
-export type { EmbedHelperOptions } from './infrastructure/history/embed-helper.ts';
+export type { EmbedHelperOptions, HitSource } from './infrastructure/history/embed-helper.ts';
 export { GitProjectFolder } from './infrastructure/history/git-project-folder.ts';
 export { SqliteTranscriptIndex } from './infrastructure/history/sqlite-transcript-index.ts';
 export { CachedGithub, NO_GITHUB } from './infrastructure/cached-github.ts';

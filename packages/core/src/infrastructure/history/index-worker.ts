@@ -15,6 +15,12 @@ const run = (req: IndexRequest): unknown => {
       return queries.hasEmbeddings();
     case 'keywordSearch':
       return queries.keywordSearch(...req.args);
+    case 'ftsCandidates':
+      return queries.ftsCandidates(...req.args);
+    case 'rankedHits':
+      return queries.rankedHits(...req.args);
+    case 'chunkOfRef':
+      return queries.chunkOfRef(...req.args);
     case 'conversationRefs':
       return queries.conversationRefs(...req.args);
     case 'mainCwds':

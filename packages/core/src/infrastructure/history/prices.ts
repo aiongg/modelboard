@@ -4,7 +4,7 @@
 // PRICES_AS_OF. A model with no row has no price: tokens only, no dollars.
 //
 // Haiku 5.5 is priced by each call's prompt size (input + cache read + cache writes). The
-// history index (history/index.py, TIERS) stores calls over 100,000 tokens under the model id
+// history index (index-writer.ts, TIERS) stores calls over 100,000 tokens under the model id
 // plus ' (>100k)', which has its own row.
 //
 // Runs in the index worker, so it stays erasable TypeScript.

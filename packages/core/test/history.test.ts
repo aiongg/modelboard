@@ -1,7 +1,6 @@
-import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   EmbedHelper,
@@ -13,13 +12,13 @@ import {
   SqliteTranscriptIndex,
   UnavailableError,
 } from '../src/index.ts';
-import type { HistoryDeps, SemanticSearch, TranscriptIndex } from '../src/index.ts';
+import type { HistoryDeps, HitSource, SemanticSearch, TranscriptIndex } from '../src/index.ts';
+import { main as historyMain } from '../src/infrastructure/history/history-cli.ts';
 import { HistorySearchQuery, HistoryUsageQuery } from '@modelboard/shared';
 import type { HistorySearchParams, HistoryUsageParams } from '@modelboard/shared';
 
-// A tiny index that history/index.py builds from invented transcripts.
+// A tiny index that the history indexer builds from invented transcripts.
 
-const INDEX_PY = resolve(import.meta.dirname, '../../../history/index.py');
 const SID_A = '11111111-2222-3333-4444-555555555555';
 const SID_B = '66666666-7777-8888-9999-000000000000';
 const SID_C = '12121212-3434-5656-7878-909090909090';
@@ -88,10 +87,22 @@ const write = (path: string, records: Record<string, unknown>[]): void => {
   writeFileSync(path, records.map((r) => `${JSON.stringify(r)}\n`).join(''));
 };
 
-const python = (args: string[]): string =>
-  execFileSync('python3', [INDEX_PY, ...args], { env, encoding: 'utf8', timeout: 60_000 });
+// `modelboard-history <args>`, run in this process; returns what it prints.
+const cli = (args: string[]): string => {
+  let out = '';
+  const status = historyMain(args, {
+    env,
+    out: (s) => {
+      out += s;
+    },
+    err: () => undefined,
+  });
+  expect(status).toBe(0);
+  return out;
+};
 
 beforeAll(() => {
+  process.env['TZ'] = 'UTC'; // usage_daily days are local dates
   tmp = mkdtempSync(join(tmpdir(), 'modelboard-history-'));
   env = {
     PATH: process.env['PATH'],
@@ -163,7 +174,7 @@ beforeAll(() => {
   write(join(projects, '-work-alpha', `${SID_C}.jsonl`), [
     rec(SID_C, 'user', 'An early walrus note', '2026-10-01T08:00:00Z'),
   ]);
-  python(['update']);
+  cli(['update']);
   index = new SqliteTranscriptIndex(join(tmp, 'history', 'index.db'));
 });
 
@@ -201,15 +212,15 @@ const search = (params: HistorySearchParams, over: Partial<HistoryDeps> = {}) =>
   makeHistoryUseCases(deps(over)).search(HistorySearchQuery.parse(params));
 
 describe('history search', () => {
-  it('finds keyword hits like index.py, grouped by conversation with marked words', async () => {
+  it('finds keyword hits like the command line, grouped by conversation with marked words', async () => {
     const res = await search({ q: 'walrus', limit: 30 });
     expect(res.mode).toBe('fts');
     expect(res.note).toBeNull();
     expect(res.indexedAt).not.toBeNull();
 
-    // Same hits, order, scores and snippets as index.py's own keyword search.
+    // Same hits, order, scores and snippets as `modelboard-history search`.
     const py = JSON.parse(
-      python(['search', '--mode', 'fts', '--json', '--limit', '30', 'walrus']),
+      cli(['search', '--mode', 'fts', '--json', '--limit', '30', 'walrus']),
     ) as {
       hits: { ref: string; score: number; snippet: string }[];
     };
@@ -445,38 +456,66 @@ rl.on('line', (line) => { const { id, op } = JSON.parse(line); ${reply} });
     perSession: 3,
     filters,
   };
-  const helper = (command: string, timeoutMs = 5_000) =>
+  const result = { hits: [], note: null };
+  const fakeHits = (): HitSource & { ranked: (readonly [number, number])[] } => {
+    const h = {
+      ranked: [] as (readonly [number, number])[],
+      ftsCandidates: () => Promise.resolve([5, 7]),
+      rankedHits: (_q: string, ranked: readonly (readonly [number, number])[]) => {
+        h.ranked = [...ranked];
+        return Promise.resolve(result);
+      },
+      chunkOfRef: (ref: string) =>
+        ref === 'abc:0'
+          ? Promise.resolve({ sessionId: 's', chunkId: 3 })
+          : Promise.resolve({ sessionId: 's', chunkId: null }),
+    };
+    return h;
+  };
+  const helper = (command: string, timeoutMs = 5_000, hits: HitSource = fakeHits()) =>
     new EmbedHelper({
       script: 'embed.py',
       command,
+      hits,
       timeoutMs,
       memAvailableGb: () => 64,
       log: () => undefined,
     });
 
-  it('returns the hits the helper sends', async () => {
+  it('fuses the helper vector ranking with keyword candidates', async () => {
+    const hits = fakeHits();
     const h = helper(
-      stub(
-        'ok',
-        `console.log(JSON.stringify({ id, mode: 'hybrid', note: null, hits: [{ ref: 'a0123456:4', session_id: 's', agent_id: 'a0123456', agent_type: 'Explore', ts: null, score: 0.03, snippet: '«walrus»' }] }));`,
-      ),
+      stub('ok', `console.log(JSON.stringify({ id, hits: [[3, 0.9], [5, 0.8]] }));`),
+      5_000,
+      hits,
     );
     try {
-      expect(await h.search(request)).toEqual({
-        note: null,
-        hits: [
-          {
-            ref: 'a0123456:4',
-            sessionId: 's',
-            agentId: 'a0123456',
-            agentType: 'Explore',
-            seq: 4,
-            ts: null,
-            score: 0.03,
-            snippet: '«walrus»',
-          },
-        ],
-      });
+      expect(await h.search(request)).toBe(result);
+      expect(hits.ranked.map(([id]) => id)).toEqual([5, 3, 7]);
+      await h.search({ ...request, mode: 'vec' });
+      expect(hits.ranked).toEqual([
+        [3, 0.9],
+        [5, 0.8],
+      ]);
+    } finally {
+      h.stop();
+    }
+  });
+
+  it('asks the helper for chunks near a stored chunk, outside its own session', async () => {
+    const hits = fakeHits();
+    const h = helper(
+      stub(
+        'similar',
+        `console.log(JSON.stringify(op === 'similar' ? { id, hits: [[9, 0.5]] } : { id, error: 'op' }));`,
+      ),
+      5_000,
+      hits,
+    );
+    try {
+      await h.similar('abc:0', filters, 5);
+      expect(hits.ranked).toEqual([[9, 0.5]]);
+      await expect(h.similar('abc', filters, 5)).rejects.toBeInstanceOf(SemanticUnavailableError);
     } finally {
       h.stop();
     }
