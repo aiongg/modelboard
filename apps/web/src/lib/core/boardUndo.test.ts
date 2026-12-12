@@ -44,7 +44,7 @@ describe('undo stack', () => {
     expect(stack[0]?.id).toBe(3);
     expect(undoTopOf(stack)).toEqual({ id: UNDO_MAX + 2, kind: 'tidy', itemKind: null });
 
-    stack = pushUndo(stack, { id: 99, kind: 'close', item: note });
+    stack = pushUndo(stack, { id: 99, kind: 'close', item: note, rects: null });
     expect(undoTopOf(stack)).toEqual({ id: 99, kind: 'close', itemKind: 'note' });
     expect(undoTopOf([])).toBeNull();
   });

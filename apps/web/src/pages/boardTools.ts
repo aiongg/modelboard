@@ -1,6 +1,15 @@
-import { centredRect, type ItemId, type ItemKind, type Point } from '@modelboard/shared';
+import {
+  cellAt,
+  centredRect,
+  type ItemId,
+  type ItemKind,
+  type Point,
+  type Rect,
+} from '@modelboard/shared';
 import { flushSync } from 'svelte';
 import { focusActiveField } from '../lib/actions/keyboard.ts';
+import { rectOf } from '../lib/core/boardUndo.ts';
+import { cellHoles } from '../lib/core/slotLayout.ts';
 import { stepWindow } from '../lib/core/windowOrder.ts';
 import type { AgentsStore } from '../lib/state/agentsStore.svelte.ts';
 import type { AgentDefaults } from '../lib/state/boardStore.svelte.ts';
@@ -37,7 +46,15 @@ export const boardTools = (
   autoFocus: (id: ItemId | null) => void,
 ) => {
   function createNote() {
-    const id = scope.board.createNote(camera.worldCentre);
+    focusNote(scope.board.createNote(camera.worldCentre));
+  }
+
+  /** Large screens: a new note filling the empty slot at `rect`. */
+  function createNoteIn(rect: Rect) {
+    focusNote(scope.board.createNoteAt(rect));
+  }
+
+  function focusNote(id: ItemId | null) {
     if (!id) return;
     if (layout.compact) {
       nav.openItem(id);
@@ -49,21 +66,45 @@ export const boardTools = (
     autoFocus(null);
   }
 
-  /** Opens an agent window centred on `centre` (world coordinates), snapped to the grid. */
+  /**
+   * Opens an agent window at `centre` (world coordinates): on small screens centred there in the
+   * `windowSize` setting's size; on large screens in the empty slot there, or the first free one.
+   */
   function createAgentAt(centre: Point) {
-    scope.board.createAgent(
-      centredRect(centre, scope.board.newWindowSize('agent')),
-      scope.agentDefaults,
+    const { board } = scope;
+    if (layout.compact) {
+      board.createAgent(centredRect(centre, board.newWindowSize('agent')), scope.agentDefaults);
+      return;
+    }
+    const windows = [...board.items.values()].map((i) => ({ id: i.id, rect: rectOf(i), z: i.z }));
+    const hole = cellHoles(cellAt(centre), windows).find(
+      (h) =>
+        centre.x >= h.x &&
+        centre.x <= h.x + h.width &&
+        centre.y >= h.y &&
+        centre.y <= h.y + h.height,
     );
+    createAgentIn(hole ?? board.freeRectNear(centre));
+  }
+
+  /** Large screens: a new chat filling the empty slot at `rect`, its composer focused. */
+  function createAgentIn(rect: Rect) {
+    const id = scope.board.createAgent(rect, scope.agentDefaults);
+    const item = id === null ? undefined : scope.board.items.get(id);
+    if (!item) return;
+    nav.focusWindow(item);
+    flushSync();
+    // Inside the click's input event, so mobile browsers open the keyboard.
+    focusActiveField();
+  }
+
+  function arrangeIntoScreens() {
+    scope.board.arrangeIntoScreens();
   }
 
   const toolActions: Record<ItemKind, () => void> = {
     agent: () => {
-      const size = scope.board.newWindowSize('agent');
-      scope.board.createAgent(
-        scope.board.freeRectNear(camera.worldCentre, size),
-        scope.agentDefaults,
-      );
+      scope.board.createAgent(scope.board.freeRectNear(camera.worldCentre), scope.agentDefaults);
     },
     note: createNote,
     // No tool: agents open these.
@@ -95,8 +136,7 @@ export const boardTools = (
 
   function newChat(text: string, files: readonly File[] = []) {
     const { board } = scope;
-    const size = board.newWindowSize('agent');
-    const id = board.createAgent(board.freeRectNear(camera.worldCentre, size), scope.agentDefaults);
+    const id = board.createAgent(board.freeRectNear(camera.worldCentre), scope.agentDefaults);
     const item = id === null ? undefined : board.items.get(id);
     if (item?.kind !== 'agent') return;
     agents.setDraft(item.data.agentId, text);
@@ -122,6 +162,7 @@ export const boardTools = (
     newDiff: toolActions.diff,
     tidy,
     reflow,
+    arrangeIntoScreens,
     openFile,
     showItem: nav.showItem,
     newChat,
@@ -136,6 +177,12 @@ export const boardTools = (
       return true;
     },
     returnFromZoom: () => !layout.compact && camera.returnFromZoom(),
+    setLevel: (level) => {
+      if (layout.compact) return false;
+      camera.setLevel(level);
+      return true;
+    },
+    moveCell: (cols, rows) => !layout.compact && camera.moveCell(cols, rows),
     undo: () => {
       if (!scope.board.canUndo) return false;
       scope.board.undo();
@@ -143,5 +190,14 @@ export const boardTools = (
     },
   };
 
-  return { toolActions, createAgentAt, tidy, reflow, commands };
+  return {
+    toolActions,
+    createAgentAt,
+    createAgentIn,
+    createNoteIn,
+    tidy,
+    reflow,
+    arrangeIntoScreens,
+    commands,
+  };
 };
