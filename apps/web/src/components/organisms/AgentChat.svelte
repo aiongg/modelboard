@@ -5,6 +5,7 @@
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { whenVisible } from '../../lib/actions/visible.ts';
+  import { accountLabel as labelOf } from '../../lib/core/accounts.ts';
   import { quotaWarning } from '../../lib/core/quota.ts';
   import { groupTranscript, hasTurns } from '../../lib/core/transcript.ts';
   import Icon from '../atoms/Icon.svelte';
@@ -86,10 +87,7 @@
   });
 
   const quota = $derived(chat.planUsage(agent.account));
-  const accountLabel = $derived.by(() => {
-    const name = agent.account ?? chat.accounts.find((a) => a.active)?.name;
-    return chat.accounts.find((a) => a.name === name)?.label ?? name ?? '';
-  });
+  const accountLabel = $derived(labelOf(chat.accounts, agent.account));
   /** Before the first message: whether the account is near a limit. Never blocks a send. */
   const quotaNote = $derived(
     quota !== null && !hasTurns(chat.entries) && chat.outbox.length === 0
@@ -164,6 +162,7 @@
     onNeedQuota={actions.onNeedQuota}
     activity={chat.activity}
     {variant}
+    sheet={compact}
     attach={headerAttach}
     {leading}
     {trailing}

@@ -41,6 +41,20 @@ export type IconComponent = Component<LucideProps>;
 
 export type StatusTone = 'idle' | 'ok' | 'busy' | 'warning' | 'danger';
 
+/** A row of an `OverflowMenu`: it either runs an action or opens a second step. */
+export interface MenuRow {
+  /** Unique within the menu. */
+  id: string;
+  label: string;
+  icon: IconComponent;
+  /** Secondary text at the row's end, e.g. the current choice. */
+  detail?: string | undefined;
+  /** Replaces the rows, under a Back row; `close` shuts the menu after a pick. */
+  submenu?: Snippet<[close: () => void]> | undefined;
+  /** Runs after the menu has closed. */
+  onSelect?: (() => void) | undefined;
+}
+
 /** A tool is data: the rail renders one button per definition. */
 export interface ToolDefinition<Id extends string> {
   readonly id: Id;
