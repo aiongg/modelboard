@@ -6,6 +6,7 @@
   import { quotaView } from '../../lib/core/quota.ts';
   import {
     CACHE_TTL_MS,
+    contextTone,
     formatCost,
     formatAge,
     formatElapsed,
@@ -62,6 +63,7 @@
   });
 
   const expired = $derived(isCacheExpired(lastActivityAt, now));
+  const tone = $derived(contextTone(lastActivityAt, context?.usedTokens ?? null, now));
   const quotaWarn = $derived(quota !== null && quotaView(quota.reading, now).warn);
   const text = $derived(
     lastActivityAt === null
@@ -93,7 +95,7 @@
 >
   <span class="anchor" bind:this={anchor}>
     <ChipButton
-      tone={expired || quotaWarn ? 'warning' : 'neutral'}
+      {tone}
       pressed={open}
       disabled={!interactive}
       title={tooltip}
@@ -115,7 +117,6 @@
       {open}
       {anchor}
       above
-      align="end"
       width="260px"
       label="Usage"
       onClose={() => {

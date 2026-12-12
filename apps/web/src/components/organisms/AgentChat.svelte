@@ -19,7 +19,6 @@
     isClearCommand,
     sentSinceLastTurn,
   } from '../../lib/core/pickup.ts';
-  import AccountPicker from '../molecules/AccountPicker.svelte';
   import Composer from '../molecules/Composer.svelte';
   import PickupOffer from '../molecules/PickupOffer.svelte';
   import PickupWaiting from '../molecules/PickupWaiting.svelte';
@@ -249,40 +248,30 @@
       onRetryUpload={actions.onRetryUpload}
       commands={chat.commands}
       onNeedCommands={actions.onNeedCommands}
+      {toolbar}
     />
-    <div class="meta">
-      <ModelEffortPicker
-        model={agent.model}
-        effort={agent.effort}
-        models={chat.models}
-        onChange={(patch: Partial<AgentConfigFields>) => {
-          actions.onConfigure(patch);
-        }}
-      />
-      <UsageBadge
-        lastActivityAt={agent.lastActivityAt}
-        usage={agent.usage}
-        context={agent.context}
-        {quota}
-        {accountLabel}
-        handOffBlocked={handoffBlocked(agent, chat.outbox)}
-        onHandOff={actions.onHandOff}
-      />
-      {#if variant === 'fullscreen'}
-        <AccountPicker
-          account={agent.account}
-          accounts={chat.accounts}
-          planUsage={chat.planUsage}
-          onOpen={actions.onNeedQuota}
-          short
-          onChange={(account: string | null) => {
-            actions.onConfigure({ account });
-          }}
-        />
-      {/if}
-    </div>
   </div>
 </div>
+
+{#snippet toolbar()}
+  <ModelEffortPicker
+    model={agent.model}
+    effort={agent.effort}
+    models={chat.models}
+    onChange={(patch: Partial<AgentConfigFields>) => {
+      actions.onConfigure(patch);
+    }}
+  />
+  <UsageBadge
+    lastActivityAt={agent.lastActivityAt}
+    usage={agent.usage}
+    context={agent.context}
+    {quota}
+    {accountLabel}
+    handOffBlocked={handoffBlocked(agent, chat.outbox)}
+    onHandOff={actions.onHandOff}
+  />
+{/snippet}
 
 <style>
   .chat {
@@ -304,12 +293,11 @@
   }
 
   .fullscreen .footer {
-    padding: var(--space-2) var(--space-3) var(--keyboard-safe-bottom, 0px);
+    padding: var(--space-2) var(--space-3) calc(var(--space-2) + var(--keyboard-safe-bottom, 0px));
     border-top: 1px solid var(--color-border);
     background: var(--color-surface);
   }
 
-  /* The pickers' menus line up with this row on small screens. */
   .quota-note {
     display: flex;
     align-items: flex-start;
@@ -326,24 +314,6 @@
   .quota-note :global(svg) {
     flex: none;
     margin-top: 1px;
-  }
-
-  .meta {
-    position: relative;
-    display: flex;
-    min-width: 0;
-    justify-content: space-between;
-    gap: var(--space-2);
-    margin-top: calc(-1 * var(--space-1));
-  }
-
-  .fullscreen .meta {
-    --touch-min: 48px;
-    justify-content: flex-start;
-    align-items: center;
-    min-height: var(--touch-min);
-    /* The row's own height spaces the chips from the composer. */
-    margin-top: calc(-1 * var(--space-2));
   }
 
   .error {

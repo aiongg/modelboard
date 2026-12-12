@@ -3,7 +3,7 @@
   import CircleStop from '@lucide/svelte/icons/circle-stop';
   import Paperclip from '@lucide/svelte/icons/paperclip';
   import { MESSAGE_TEXT_MAX, type ItemId, type SlashCommand } from '@modelboard/shared';
-  import { tick, untrack } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import {
     completeCommand,
@@ -20,7 +20,7 @@
   interface Props {
     /** A turn is running: offers Stop; new messages run after it. */
     running: boolean;
-    /** Compact layout: Enter adds a line and a button sends, as on phones. */
+    /** Compact layout, as on phones: Enter adds a line, a button sends, controls are touch-sized. */
     compact: boolean;
     /** The unsent text; the owner keeps it, so it survives reloads. */
     draft: string;
@@ -42,6 +42,8 @@
     commands: readonly SlashCommand[];
     /** A command is being typed: fetch the list. */
     onNeedCommands: () => void;
+    /** Controls in the row under the field, after the paperclip, e.g. the model picker. */
+    toolbar?: Snippet | undefined;
   }
 
   let {
@@ -58,6 +60,7 @@
     onRetryUpload,
     commands,
     onNeedCommands,
+    toolbar,
   }: Props = $props();
 
   const coarse = new MediaQuery('(pointer: coarse)', false);
@@ -67,9 +70,6 @@
   let picker = $state<HTMLInputElement>();
   let dropping = $state(false);
 
-  const buttons = $derived(
-    Number(running) + Number(!enterSends) + Number(onAttachFiles !== undefined),
-  );
   /** A message goes only once the files it shows are on the server. */
   const uploading = $derived(attachments.some((chip) => chip.upload !== undefined));
   const canSend = $derived((draft.trim() !== '' || attachments.length > 0) && !uploading);
@@ -194,7 +194,6 @@
 <form
   class="composer"
   class:dropping
-  style:--buttons={buttons}
   data-pan-ignore
   onsubmit={(event) => {
     event.preventDefault();
@@ -283,7 +282,7 @@
   >
     <CommandList id={listId} commands={matches} {selected} onPick={pick} />
   </Popover>
-  <div class="actions">
+  <div class="bar" class:touch={compact}>
     {#if onAttachFiles}
       <input
         bind:this={picker}
@@ -304,35 +303,36 @@
         }}
       />
     {/if}
-    {#if running}
-      <IconButton icon={CircleStop} label="Stop" size="sm" onclick={onStop} />
-    {/if}
-    {#if !enterSends}
-      <IconButton
-        icon={ArrowUp}
-        label={uploading ? 'Waiting for uploads' : running ? 'Queue message' : 'Send'}
-        size="sm"
-        variant="primary"
-        type="submit"
-        disabled={!canSend}
-        onpointerdown={(event: PointerEvent) => {
-          // Keep the keyboard open on phones: the tap must not blur the text field.
-          event.preventDefault();
-        }}
-      />
-    {/if}
+    {@render toolbar?.()}
+    <span class="end">
+      {#if running}
+        <IconButton icon={CircleStop} label="Stop" size="sm" onclick={onStop} />
+      {/if}
+      {#if !enterSends}
+        <IconButton
+          icon={ArrowUp}
+          label={uploading ? 'Waiting for uploads' : running ? 'Queue message' : 'Send'}
+          size="sm"
+          variant="primary"
+          type="submit"
+          disabled={!canSend}
+          onpointerdown={(event: PointerEvent) => {
+            // Keep the keyboard open on phones: the tap must not blur the text field.
+            event.preventDefault();
+          }}
+        />
+      {/if}
+    </span>
   </div>
 </form>
 
 <style>
   .composer {
-    /* The buttons lie over the field, so its scrollbar runs along the box's edge, outside them. */
-    --scrollbar-gutter: var(--space-2);
     position: relative;
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
     margin: 0;
-    padding: var(--space-1) 2px var(--space-1) var(--space-1);
+    padding: var(--space-1);
     border: 1px solid var(--color-border-strong);
     border-radius: var(--radius-lg);
     background: var(--color-surface);
@@ -347,7 +347,6 @@
   .attachments {
     display: flex;
     flex-wrap: wrap;
-    flex-basis: 100%;
     gap: var(--space-1);
     min-width: 0;
     margin: 0;
@@ -361,40 +360,50 @@
   }
 
   .field {
-    flex: 1;
     min-width: 0;
     /* About eight lines, then the field scrolls. */
-    max-height: calc(8lh + 2 * var(--pad-y));
-    min-height: calc(var(--control-size-sm) + var(--space-1));
-    /* Pads one line to the buttons' height, so the line and the buttons share a centre at any font size. */
-    --pad-y: max(var(--space-1), calc((var(--control-size-sm) + var(--space-1) - 1lh) / 2));
-    padding: var(--pad-y) var(--space-2);
-    padding-right: calc(
-      var(--buttons) * (var(--control-size-sm) + var(--space-1)) + var(--scrollbar-gutter)
-    );
+    max-height: calc(8lh + var(--space-2) + var(--space-1));
+    padding: var(--space-2) var(--space-2) var(--space-1);
     border: 0;
     background: transparent;
     line-height: 1.45;
     resize: none;
     outline: none;
     overflow-y: auto;
+    scrollbar-width: none;
     user-select: text;
     -webkit-user-select: text;
   }
 
-  .actions {
-    position: absolute;
-    right: var(--scrollbar-gutter);
-    bottom: calc(var(--space-1) + 2px);
-    display: flex;
-    gap: var(--space-1);
+  .field::-webkit-scrollbar {
+    display: none;
   }
 
-  .actions :global(.icon-button.primary) {
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-width: 0;
+    min-height: var(--control-size-sm);
+  }
+
+  .bar.touch {
+    --touch-min: 48px;
+    min-height: var(--touch-min);
+  }
+
+  .end {
+    display: flex;
+    flex: none;
+    gap: var(--space-1);
+    margin-left: auto;
+  }
+
+  .end :global(.icon-button.primary) {
     border-radius: var(--radius-pill);
   }
 
-  .actions :global(.icon-button.primary:disabled) {
+  .end :global(.icon-button.primary:disabled) {
     background: var(--color-accent);
     opacity: 0.35;
   }
