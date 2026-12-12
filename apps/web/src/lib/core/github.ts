@@ -264,3 +264,13 @@ export const windowRows = (
   const after = heights.slice(end).reduce((sum, h) => sum + h, 0);
   return { start, end, before, after };
 };
+
+/**
+ * The first sentence of an AI summary, which a row shows under its title: up to the first
+ * sentence end or line break.
+ */
+export const summaryGist = (text: string): string => {
+  const trimmed = text.trim();
+  const end = /[.!?](?=\s)|\n/.exec(trimmed);
+  return end ? trimmed.slice(0, end.index + (end[0] === '\n' ? 0 : 1)).trim() : trimmed;
+};

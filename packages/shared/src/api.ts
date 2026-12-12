@@ -61,6 +61,9 @@ export const apiPaths = {
       base: base ?? undefined,
       path,
     }),
+  githubSummaries: (workspaceId: WorkspaceId, repo: string, numbers: readonly number[]) =>
+    `/api/workspaces/${workspaceId}/github/summaries?repo=${encodeURIComponent(repo)}&numbers=${numbers.join(',')}`,
+  githubSummary: (workspaceId: WorkspaceId) => `/api/workspaces/${workspaceId}/github/summary`,
   workspaces: () => '/api/workspaces',
   workspace: (id: WorkspaceId) => `/api/workspaces/${id}`,
   workspaceBoard: (id: WorkspaceId) => `/api/workspaces/${id}/board`,

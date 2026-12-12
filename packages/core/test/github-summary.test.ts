@@ -74,14 +74,11 @@ const setup = () => {
   const useCases = makeGithubSummaryUseCases({
     repos: {
       workspaces: {
-        findById: (id: string) =>
-          Promise.resolve(id === 'w' ? { id, path: '/proj' } : undefined),
+        findById: (id: string) => Promise.resolve(id === 'w' ? { id, path: '/proj' } : undefined),
       },
       githubSummaries: {
         list: (repo: string, numbers: readonly number[]) =>
-          Promise.resolve(
-            numbers.flatMap((n) => stored.get(`${repo}#${String(n)}`) ?? []),
-          ),
+          Promise.resolve(numbers.flatMap((n) => stored.get(`${repo}#${String(n)}`) ?? [])),
         save: (s: StoredGithubSummary) => {
           stored.set(`${s.repo}#${String(s.number)}`, s);
           return Promise.resolve();

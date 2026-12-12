@@ -5,6 +5,7 @@
   import GitPullRequest from '@lucide/svelte/icons/git-pull-request';
   import GitPullRequestDraft from '@lucide/svelte/icons/git-pull-request-draft';
   import MessageSquare from '@lucide/svelte/icons/message-square';
+  import Sparkles from '@lucide/svelte/icons/sparkles';
   import type { GithubItemInfo } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
   import {
@@ -16,11 +17,12 @@
     rowTabs,
     sizeText,
     stateLabel,
+    summaryGist,
     detailTimeline,
     type RowTab,
   } from '../../lib/core/github.ts';
   import { formatElapsed } from '../../lib/core/usage.ts';
-  import type { GithubDetailView } from '../../lib/state/githubStore.svelte.ts';
+  import type { GithubDetailView, GithubSummaryState } from '../../lib/state/githubStore.svelte.ts';
   import Icon from '../atoms/Icon.svelte';
 
   interface Props {
@@ -32,13 +34,28 @@
     detail: GithubDetailView | null;
     /** Asks for `detail`; `updatedAt` is the row's from the list. */
     onDetailLoad: (updatedAt: string | null) => void;
+    /** The item's AI summary, stored or being written. */
+    summary: GithubSummaryState;
+    /** Writes one when there is none or it is out of date; `refresh` always. */
+    onSummarize: (refresh: boolean) => void;
     onToggle: () => void;
     onRemove: () => void;
     /** A pull request's Files tab. */
     files?: Snippet | undefined;
   }
 
-  let { number, info, expanded, detail, onDetailLoad, onToggle, onRemove, files }: Props = $props();
+  let {
+    number,
+    info,
+    expanded,
+    detail,
+    onDetailLoad,
+    summary,
+    onSummarize,
+    onToggle,
+    onRemove,
+    files,
+  }: Props = $props();
 
   let picked = $state<RowTab>('summary');
   const tabs = $derived(rowTabs(files ? (info?.type ?? null) : null));
@@ -78,12 +95,16 @@
   });
 
   const ago = (at: string): string => formatElapsed(Date.now() - Date.parse(at));
+
+  /** Shut rows show a stored summary's first sentence; the Summary tab shows all of it. */
+  const gist = $derived(!expanded && summary.summary ? summaryGist(summary.summary.text) : null);
 </script>
 
 <div class="row" data-tone={chip?.tone ?? 'none'}>
   <button
     type="button"
     class="line"
+    class:with-gist={gist !== null}
     aria-expanded={expanded}
     aria-controls={expanded ? panelId : undefined}
     onclick={onToggle}
@@ -123,6 +144,9 @@
         ></span>
       {/if}
     </span>
+    {#if gist !== null}
+      <span class="gist">{gist}</span>
+    {/if}
   </button>
 
   {#if expanded}
@@ -175,6 +199,50 @@
             {#if pr && pr.ci.failing.length > 0}
               <p class="failing">Failing: {pr.ci.failing.join(', ')}</p>
             {/if}
+            <div class="ai" aria-live="polite">
+              {#if summary.summary}
+                <p class="ai-text">{summary.summary.text}</p>
+              {/if}
+              <div class="ai-meta">
+                {#if summary.writing}
+                  <span class="ai-status">
+                    <span class="pulsing"><Icon icon={Sparkles} size={12} /></span>
+                    Summarizing…
+                  </span>
+                {:else if summary.summary}
+                  <Icon icon={Sparkles} size={12} />
+                  <time datetime={summary.summary.createdAt} title={summary.summary.createdAt}>
+                    Summarized {ago(summary.summary.createdAt)}
+                  </time>
+                  {#if summary.summary.stale}
+                    <span class="stale">Out of date</span> ·
+                    <button
+                      type="button"
+                      class="link"
+                      onclick={() => {
+                        onSummarize(true);
+                      }}
+                    >
+                      Refresh
+                    </button>
+                  {/if}
+                {:else}
+                  <button
+                    type="button"
+                    class="action"
+                    title="Generate summary"
+                    onclick={() => {
+                      onSummarize(false);
+                    }}
+                  >
+                    <Icon icon={Sparkles} size={12} /> Summarize
+                  </button>
+                {/if}
+              </div>
+              {#if summary.error !== null && !summary.writing}
+                <p class="problem" role="alert">{summary.error}</p>
+              {/if}
+            </div>
             {#if summaryBody.trim() !== ''}
               <p class="body">{summaryBody}</p>
             {/if}
@@ -295,6 +363,29 @@
     font-size: var(--text-sm);
     text-align: left;
     cursor: pointer;
+  }
+
+  /* With the summary's first line under the title: `ROW_GIST_PX` in the window. */
+  .line.with-gist {
+    flex-wrap: wrap;
+    align-content: center;
+    row-gap: 2px;
+    height: 59px;
+  }
+
+  .with-gist .title {
+    flex-basis: 0;
+  }
+
+  .gist {
+    flex-basis: 100%;
+    min-width: 0;
+    padding-left: calc(16px + var(--space-2));
+    overflow: hidden;
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .line:hover,
@@ -500,6 +591,63 @@
     font-size: var(--text-sm);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+
+  .ai {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--color-surface-active);
+  }
+
+  .ai-text {
+    margin: 0;
+    font-size: var(--text-sm);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .ai-meta,
+  .ai-status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+  }
+
+  .stale {
+    color: var(--color-warning);
+  }
+
+  .link {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--color-accent);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  .pulsing {
+    display: inline-flex;
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    50% {
+      opacity: 0.3;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pulsing {
+      animation: none;
+    }
   }
 
   .actions {

@@ -6,6 +6,7 @@ import type {
   GithubDiffFileResponse,
   GithubDiffResponse,
   GithubItemsResponse,
+  GithubSummary,
   WorkspaceId,
 } from '@modelboard/shared';
 import type { GithubGateway } from '../ports/githubGateway.ts';
@@ -44,6 +45,25 @@ export interface GithubDiffAccess {
   /** Loads again once `headSha` from the list changes. */
   loadDiff(number: number, base: string | null, headSha: string | null): void;
   loadFile(number: number, path: string, base: string | null, headSha: string | null): void;
+}
+
+/** One item's AI summary as the window shows it. */
+export interface GithubSummaryState {
+  /** The stored one, or the one just written; null when there is none. */
+  readonly summary: GithubSummary | null;
+  /** A summary is being written. */
+  readonly writing: boolean;
+  /** Why the last attempt to write one failed. */
+  readonly error: string | null;
+}
+
+const NO_SUMMARY: GithubSummaryState = { summary: null, writing: false, error: null };
+
+/** The AI summaries of one window's items. */
+export interface GithubSummaryAccess {
+  state(number: number): GithubSummaryState;
+  /** Writes one when there is none or it is out of date; `refresh` always writes one. */
+  summarize(number: number, refresh: boolean): void;
 }
 
 interface LoadEntry<R> {
@@ -119,6 +139,8 @@ export class GithubStore {
   readonly #details = new Loads<GithubDetailResponse>(KEPT);
   readonly #diffs = new Loads<GithubDiffResponse>(KEPT);
   readonly #diffFiles = new Loads<GithubDiffFileResponse>(KEPT);
+  /** Per item (`keyOf` one number); a window holds at most `GITHUB_ITEMS_MAX`. */
+  readonly #summaries = new SvelteMap<string, GithubSummaryState>();
 
   constructor(gateway: GithubGateway) {
     this.#gateway = gateway;
@@ -141,6 +163,7 @@ export class GithubStore {
     try {
       const response = await this.#gateway.items(workspaceId, repo, numbers);
       this.#views[key] = { response, loading: false, networkError: null };
+      if (response.ok) void this.#loadSummaries(workspaceId, repo, numbers);
     } catch (error) {
       this.#views[key] = { ...before, loading: false, networkError: errorMessage(error) };
     } finally {
@@ -162,6 +185,69 @@ export class GithubStore {
     await this.#details.load(keyOf(workspaceId, repo, [number]), updatedAt, () =>
       this.#gateway.detail(workspaceId, repo, number),
     );
+  }
+
+  /** Stored summaries only, with each list refresh: rows show them; no model runs. */
+  async #loadSummaries(
+    workspaceId: WorkspaceId,
+    repo: string,
+    numbers: readonly number[],
+  ): Promise<void> {
+    let response;
+    try {
+      response = await this.#gateway.summaries(workspaceId, repo, numbers);
+    } catch {
+      return;
+    }
+    if (!response.ok) return;
+    for (const { number, summary } of response.summaries) {
+      const key = keyOf(workspaceId, repo, [number]);
+      const before = this.#summaries.get(key) ?? NO_SUMMARY;
+      // A summary written while this read ran is newer than what it read.
+      if (before.summary && before.summary.createdAt > summary.createdAt) continue;
+      this.#summaries.set(key, { ...before, summary });
+    }
+  }
+
+  summaryAccess(workspaceId: WorkspaceId, repo: string): GithubSummaryAccess {
+    return {
+      state: (number) => this.#summaries.get(keyOf(workspaceId, repo, [number])) ?? NO_SUMMARY,
+      summarize: (number, refresh) => {
+        void this.#summarize(workspaceId, repo, number, refresh);
+      },
+    };
+  }
+
+  async #summarize(
+    workspaceId: WorkspaceId,
+    repo: string,
+    number: number,
+    refresh: boolean,
+  ): Promise<void> {
+    const key = keyOf(workspaceId, repo, [number]);
+    const before = this.#summaries.get(key) ?? NO_SUMMARY;
+    if (before.writing) return;
+    this.#summaries.set(key, { ...before, writing: true, error: null });
+    let outcome: Pick<GithubSummaryState, 'summary' | 'error'>;
+    try {
+      const response = await this.#gateway.summarize(workspaceId, {
+        repo,
+        number,
+        ...(refresh && { refresh }),
+      });
+      outcome = response.ok
+        ? { summary: response.summary, error: null }
+        : { summary: null, error: response.message };
+    } catch (error) {
+      outcome = { summary: null, error: errorMessage(error) };
+    }
+    // A list read may have brought a stored summary meanwhile; a failure keeps it.
+    const current = this.#summaries.get(key) ?? before;
+    this.#summaries.set(key, {
+      summary: outcome.summary ?? current.summary,
+      writing: false,
+      error: outcome.error,
+    });
   }
 
   /** The Files tab's reads for the pull requests of one repository. */

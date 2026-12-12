@@ -20,10 +20,7 @@ import { Router } from 'express';
 import { parseWith } from '../validate.ts';
 
 /** Mounted at `/workspaces/:workspaceId/github`: `gh` runs in that workspace's folder. */
-export const githubRouter = (
-  github: GithubUseCases,
-  summaries: GithubSummaryUseCases,
-): Router => {
+export const githubRouter = (github: GithubUseCases, summaries: GithubSummaryUseCases): Router => {
   const router = Router({ mergeParams: true });
 
   const workspaceIdOf = (params: unknown): WorkspaceId =>

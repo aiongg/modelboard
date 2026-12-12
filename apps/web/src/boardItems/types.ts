@@ -14,6 +14,7 @@ import type { BoardLevel } from '../lib/core/boardLevels.ts';
 import type {
   GithubDetailView,
   GithubDiffAccess,
+  GithubSummaryAccess,
   GithubView,
 } from '../lib/state/githubStore.svelte.ts';
 import type {
@@ -88,6 +89,8 @@ export interface BoardItemContext {
   readonly onGithubDetailLoad: (repo: string, number: number, updatedAt: string | null) => void;
   /** Pull requests' changed files and diffs in `repo`, for the Files tab. */
   readonly githubDiff: (repo: string) => GithubDiffAccess;
+  /** AI summaries of the issues and PRs in `repo`. */
+  readonly githubSummaries: (repo: string) => GithubSummaryAccess;
   readonly onGithubItems: (id: ItemId, items: number[]) => void;
 }
 

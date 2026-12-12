@@ -60,6 +60,8 @@ export interface HttpClient {
    * sent to `machine`; `null` is this instance.
    */
   on(machine: MachineId | null): HttpClient;
+  /** The same client with another timeout, for requests known to take long. */
+  withTimeout(timeoutMs: number): HttpClient;
 }
 
 /** Whether a failed response says the hub could not reach the machine. */
@@ -154,6 +156,7 @@ export const createHttpClient = (
       await send('DELETE', path);
     },
     on: (other) => createHttpClient(options, other),
+    withTimeout: (ms) => createHttpClient({ ...options, timeoutMs: ms }, machine),
   };
 };
 

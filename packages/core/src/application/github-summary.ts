@@ -93,7 +93,12 @@ export const summaryPrompt = (
   diff: string | null,
 ): string => {
   const timeline = [
-    ...detail.comments.map((c) => ({ at: c.createdAt, who: c.author, what: 'comment', body: c.body })),
+    ...detail.comments.map((c) => ({
+      at: c.createdAt,
+      who: c.author,
+      what: 'comment',
+      body: c.body,
+    })),
     ...detail.reviews.map((r) => ({
       at: r.submittedAt ?? '',
       who: r.author,
@@ -249,7 +254,8 @@ export const makeGithubSummaryUseCases = ({
       const listed = await github.items(repo, numbers, cwd);
       if (!listed.ok) return listed;
       const keys = new Map<number, string>();
-      for (const i of listed.items) if (i.type !== 'missing') keys.set(i.number, githubContentKey(i));
+      for (const i of listed.items)
+        if (i.type !== 'missing') keys.set(i.number, githubContentKey(i));
       const order = new Map(numbers.map((n, i) => [n, i]));
       return {
         ok: true,

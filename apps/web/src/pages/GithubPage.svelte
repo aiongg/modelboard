@@ -58,6 +58,7 @@
         void github.loadDetail(workspaceId, tracked.data.repo, number, updatedAt);
       }}
       diff={github.diffAccess(workspaceId, tracked.data.repo)}
+      summaries={github.summaryAccess(workspaceId, tracked.data.repo)}
       onItemsChange={(items: number[]) => {
         board.setGithubItems(itemId, items);
       }}

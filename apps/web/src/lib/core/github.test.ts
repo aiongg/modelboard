@@ -1,6 +1,6 @@
 import type { GithubItemInfo } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
-import { NO_FILTER, groupItems, windowRows } from './github.ts';
+import { NO_FILTER, groupItems, summaryGist, windowRows } from './github.ts';
 
 const base = {
   url: '',
@@ -117,5 +117,15 @@ describe('windowRows', () => {
       before: 400,
       after: 0,
     });
+  });
+});
+
+describe('summaryGist', () => {
+  it('takes the first sentence, keeping dots inside words and numbers', () => {
+    expect(summaryGist(' Bumps v1.2 of the parser. Then more.\nBlocking: Nothing')).toBe(
+      'Bumps v1.2 of the parser.',
+    );
+    expect(summaryGist('No full stop\nBlocking: CI')).toBe('No full stop');
+    expect(summaryGist('Only one sentence.')).toBe('Only one sentence.');
   });
 });

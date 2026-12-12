@@ -27,6 +27,7 @@
       ctx.onGithubDetailLoad(item.data.repo, number, updatedAt);
     }}
     diff={ctx.githubDiff(item.data.repo)}
+    summaries={ctx.githubSummaries(item.data.repo)}
     onItemsChange={(items: number[]) => {
       ctx.onGithubItems(item.id, items);
     }}

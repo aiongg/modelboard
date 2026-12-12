@@ -3,6 +3,9 @@ import type {
   GithubDiffFileResponse,
   GithubDiffResponse,
   GithubItemsResponse,
+  GithubSummariesResponse,
+  GithubSummaryRequest,
+  GithubSummaryResponse,
   WorkspaceId,
 } from '@modelboard/shared';
 
@@ -28,4 +31,12 @@ export interface GithubGateway {
     base: string | null,
     path: string,
   ): Promise<GithubDiffFileResponse>;
+  /** The stored summaries of these items; never writes one. */
+  summaries(
+    workspaceId: WorkspaceId,
+    repo: string,
+    numbers: readonly number[],
+  ): Promise<GithubSummariesResponse>;
+  /** Writes a summary when needed (a model run of up to a minute or so). Safe to retry. */
+  summarize(workspaceId: WorkspaceId, input: GithubSummaryRequest): Promise<GithubSummaryResponse>;
 }

@@ -24,6 +24,7 @@
   import type {
     GithubDetailView,
     GithubDiffAccess,
+    GithubSummaryAccess,
     GithubView,
   } from '../../lib/state/githubStore.svelte.ts';
   import ChipButton from '../atoms/ChipButton.svelte';
@@ -48,6 +49,8 @@
     onDetailLoad: (number: number, updatedAt: string | null) => void;
     /** Pull requests' changed files and diffs, for the Files tab. */
     diff: GithubDiffAccess;
+    /** AI summaries: rows show a stored one's first sentence, the Summary tab all of it. */
+    summaries: GithubSummaryAccess;
     onItemsChange: (items: number[]) => void;
     /** Full screen only. */
     onBack?: (() => void) | undefined;
@@ -63,6 +66,7 @@
     detail,
     onDetailLoad,
     diff,
+    summaries,
     onItemsChange,
     onBack,
     onClose,
@@ -72,9 +76,11 @@
 
   let typed = $state('');
 
-  // Heights in px the styles below and in `GithubItemRow` give a group header and a row.
+  // Heights in px the styles below and in `GithubItemRow` give a group header and a row,
+  // without and with a summary's first line.
   const HEADER_PX = 32;
   const ROW_PX = 44;
+  const ROW_GIST_PX = 60;
   const OVERSCAN_PX = 400;
 
   /** Local to this window and this visit: not saved. */
@@ -109,7 +115,11 @@
     collapsed[id] ?? (id === 'done' && !filtering);
 
   const heightOf = (entry: GithubEntry): number =>
-    entry.number === expanded ? expandedHeight : ROW_PX;
+    entry.number === expanded
+      ? expandedHeight
+      : summaries.state(entry.number).summary
+        ? ROW_GIST_PX
+        : ROW_PX;
 
   const shownRows = $derived(
     groups.reduce((sum, g) => sum + (isCollapsed(g.id) ? 0 : g.entries.length), 0),
@@ -271,6 +281,10 @@
       info={entry.info}
       expanded={entry.number === expanded}
       detail={entry.number === expanded ? detail(entry.number) : null}
+      summary={summaries.state(entry.number)}
+      onSummarize={(refresh: boolean) => {
+        summaries.summarize(entry.number, refresh);
+      }}
       onDetailLoad={(updatedAt: string | null) => {
         onDetailLoad(entry.number, updatedAt);
       }}

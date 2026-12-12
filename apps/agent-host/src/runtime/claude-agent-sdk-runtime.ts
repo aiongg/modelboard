@@ -310,7 +310,8 @@ export class ClaudeAgentSdkRuntime implements AgentRuntime {
       }
       throw new Error('The model ended without an answer');
     } catch (err) {
-      if (abortController.signal.aborted) throw new Error('The summary took too long', { cause: err });
+      if (abortController.signal.aborted)
+        throw new Error('The summary took too long', { cause: err });
       throw err;
     } finally {
       clearTimeout(timer);
