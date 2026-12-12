@@ -1,32 +1,68 @@
 import type { LucideProps } from '@lucide/svelte';
+import type { TextRun } from '../lib/core/history.ts';
 import type {
   Account,
+  QuotaReading,
+  AllFilesResponse,
+  SearchFilesResponse,
   Agent,
   AgentConfigFields,
   AgentEntry,
   AgentId,
+  AgentStatus,
+  DiffFileResponse,
+  DiffFilesResponse,
+  FileEntry,
+  GitBranch,
+  HistoryRole,
+  ItemId,
   MessageId,
   ModelOption,
   PermissionRequestId,
+  SlashCommand,
 } from '@modelboard/shared';
-import type { Component } from 'svelte';
+import type { Component, Snippet } from 'svelte';
 import type { Attachment } from 'svelte/attachments';
-import type { LiveDelta, OutgoingMessage } from '../lib/core/transcript.ts';
+import type { AgentActivity } from '../lib/core/agentStatus.ts';
+import type { WrittenItem } from '../lib/core/boardWrites.ts';
+import type { FileRef } from '../lib/core/fileRefs.ts';
+import type { ItemChip } from '../lib/core/itemChips.ts';
+import type { Loadable } from '../lib/core/loadable.ts';
+import type { FileShown } from '../lib/state/filesStore.svelte.ts';
+import type { ColdLimits } from '../lib/core/pickup.ts';
+import type { ShortcutId } from '../lib/core/shortcuts.ts';
+import type { AttachedItem, LiveDelta, OutgoingMessage } from '../lib/core/transcript.ts';
 
 // Shared prop types live in .ts files: typed linting cannot see types exported from .svelte.
+
+export type { FileShown };
 
 /** Any lucide icon component, e.g. `import StickyNote from '@lucide/svelte/icons/sticky-note'`. */
 export type IconComponent = Component<LucideProps>;
 
 export type StatusTone = 'idle' | 'ok' | 'busy' | 'warning' | 'danger';
 
+/** A row of an `OverflowMenu`: it either runs an action or opens a second step. */
+export interface MenuRow {
+  /** Unique within the menu. */
+  id: string;
+  label: string;
+  icon: IconComponent;
+  /** Secondary text at the row's end, e.g. the current choice. */
+  detail?: string | undefined;
+  /** Replaces the rows, under a Back row; `close` shuts the menu after a pick. */
+  submenu?: Snippet<[close: () => void]> | undefined;
+  /** Runs after the menu has closed. */
+  onSelect?: (() => void) | undefined;
+}
+
 /** A tool is data: the rail renders one button per definition. */
 export interface ToolDefinition<Id extends string> {
   readonly id: Id;
   readonly label: string;
   readonly icon: IconComponent;
-  /** Single key that activates the tool, e.g. 'N'. */
-  readonly shortcut: string;
+  /** The global shortcut that does what the tool does. */
+  readonly shortcut: ShortcutId | null;
   /** `primary` tools are filled with the accent colour and set apart from the rest. */
   readonly variant?: 'primary';
 }
@@ -44,8 +80,76 @@ export interface WorkspaceView {
   /** `~/…` path. */
   readonly path: string;
   readonly open: boolean;
+  /** The workspace shown now. */
+  readonly current: boolean;
   /** Link to the workspace's route, for middle-click and copy link. */
   readonly href: string;
+  /** The most urgent activity among its chats. */
+  readonly activity: AgentActivity;
+  /** Name of the other machine it lives on; null on this instance. */
+  readonly machine: string | null;
+  /** Its machine can't be reached now. */
+  readonly offline: boolean;
+}
+
+/** A computer a folder can be opened on: this instance or another machine. */
+export interface MachineChoice {
+  readonly id: string;
+  readonly name: string;
+  readonly online: boolean;
+}
+
+/** A chat as the navigation lists it. */
+export interface ChatView {
+  readonly id: string;
+  readonly title: string;
+  /** Time since its last activity, e.g. "3 h ago". */
+  readonly elapsed: string;
+  /** Message text that matched the search, when it matched there. */
+  readonly snippet: string | null;
+  readonly activity: AgentActivity;
+  readonly status: AgentStatus;
+  /** Start of the running turn, for its time so far. */
+  readonly turnStartedAt: string | null;
+  /** The chat has no window on the board. */
+  readonly closed: boolean;
+}
+
+/** A chat of any workspace, as the navigation lists it among other workspaces' chats. */
+export interface WorkspaceChatView {
+  readonly id: string;
+  readonly workspaceId: string;
+  readonly title: string;
+  /** Name of the chat's workspace. */
+  readonly workspace: string;
+  /** Time since its last activity, e.g. "3 h ago". */
+  readonly elapsed: string;
+  readonly activity: AgentActivity;
+  readonly status: AgentStatus;
+  readonly turnStartedAt: string | null;
+  readonly closed: boolean;
+}
+
+/** A tab of small screens' tab bar. */
+export interface TabView {
+  readonly id: string;
+  readonly label: string;
+  readonly icon: IconComponent;
+  readonly current: boolean;
+  /** A count on the icon, e.g. the chats that need the user; none at 0. */
+  readonly badge: number;
+  /** What the count counts, read after it by screen readers: "need you". */
+  readonly badgeLabel: string;
+}
+
+/** The close button of a window selected on a small screen. */
+export interface WindowRemoval {
+  readonly label: string;
+  readonly icon: IconComponent;
+  /** What would be lost, asked before removing; null removes at once. */
+  readonly warning: string | null;
+  readonly confirmLabel: string;
+  readonly run: () => void;
 }
 
 /** What a board window hands to its content. */
@@ -56,6 +160,60 @@ export interface WindowControls {
   readonly nudge: (cellsX: number, cellsY: number) => void;
   /** True while the window is being moved. */
   readonly dragging: boolean;
+  /** The window last clicked or focused; its scrollable content takes the wheel. */
+  readonly active: boolean;
+  /** Large screens in Work: the header's maximize button. Null hides it. */
+  readonly maximize: WindowMaximize | null;
+}
+
+export interface WindowMaximize {
+  /** The window covers its cell. */
+  readonly on: boolean;
+  readonly toggle: () => void;
+}
+
+/** One tab of a slot's tab strip. */
+export interface SlotTab {
+  readonly id: string;
+  readonly icon: IconComponent;
+  readonly title: string;
+  readonly active: boolean;
+}
+
+/** A file on its way to the server, for its chip. */
+export interface ChipUpload {
+  /** Share sent, from 0 to 1. */
+  readonly progress: number;
+  /** Why it failed; null while it uploads. */
+  readonly error: string | null;
+}
+
+/**
+ * A large screen's window in Scan or Overview: its read-only card, laid out larger, or its title
+ * covers the window, and the whole surface moves it or goes to it in Work.
+ */
+export interface WindowCard {
+  /** Accessible name of the surface. */
+  readonly label: string;
+  /** How much larger the card lays out its content (`cardScale`). */
+  readonly scale: number;
+  readonly content: Snippet<[WindowControls]>;
+  /** Replaces the card in Overview. */
+  readonly title: WindowTitle | null;
+}
+
+export interface WindowTitle {
+  readonly icon: IconComponent;
+  readonly title: string;
+  /** A note's colour; null for the surface colour. */
+  readonly background: string | null;
+}
+
+/** A board item as a chip shows it, with its kind's icon. */
+export interface ItemChipView extends ItemChip {
+  readonly icon: IconComponent;
+  /** Present until the file the item shows has been uploaded. */
+  readonly upload?: ChipUpload | undefined;
 }
 
 /** Everything a chat shows about one agent; built by the page from the stores. */
@@ -66,16 +224,37 @@ export interface AgentChatData {
   readonly delta: LiveDelta | null;
   /** Composer text not sent yet. */
   readonly draft: string;
+  /** Board items attached to the draft. */
+  readonly attachments: readonly ItemChipView[];
+  /** The chip for an item attached to a message in the transcript. */
+  readonly sentChip: (attached: AttachedItem) => ItemChipView;
+  /** The chip for an item a turn created or changed with the board tools. */
+  readonly writtenChip: (written: WrittenItem) => ItemChipView;
   /** Messages sent from this device that the server has not echoed yet. */
   readonly outbox: readonly OutgoingMessage[];
   /** The transcript has been fetched. */
   readonly loaded: boolean;
   /** Last failed command, until dismissed. */
   readonly error: string | null;
+  /** What the agent is doing, as the user should see it at a glance. */
+  readonly activity: AgentActivity;
   readonly models: readonly ModelOption[];
   readonly accounts: readonly Account[];
+  /** Plan usage of an account here (`null`: the active one); null without a reading. */
+  readonly planUsage: (account: string | null) => PlanUsage | null;
   /** Title of another agent, for "from <title>" on the messages it sent. */
   readonly agentTitle: (id: AgentId) => string | null;
+  /** When an idle chat counts as cold and offers to pick up in a new chat. */
+  readonly coldLimits: ColdLimits;
+  /** Slash commands and skills the composer completes; empty until fetched. */
+  readonly commands: readonly SlashCommand[];
+}
+
+/** An account's latest plan usage reading, from any machine where the account is. */
+export interface PlanUsage {
+  reading: QuotaReading;
+  /** The machine that took it, when not the agent's own. */
+  from: string | null;
 }
 
 /** What a chat can ask for; the page turns each into a store action. */
@@ -84,9 +263,215 @@ export interface AgentChatActions {
   readonly onLoad: () => void;
   readonly onConfigure: (patch: Partial<AgentConfigFields>) => void;
   readonly onDraft: (text: string) => void;
+  /** A slash command is being typed: fetch the list. */
+  readonly onNeedCommands: () => void;
+  /** Plan usage is shown: read it if it is old. */
+  readonly onNeedQuota: () => void;
+  /** Sends the text with the draft's attachments. */
   readonly onSend: (text: string) => void;
+  /**
+   * Opens a new chat beside this one and sends it the draft (text and attachments) with a digest
+   * of this chat.
+   */
+  readonly onPickUp: () => void;
+  /** Asks the agent for a handoff turn now, whatever its context size. */
+  readonly onHandOff: () => void;
+  readonly onDetach: (itemId: ItemId) => void;
+  /** Uploads the files, each shown in a new file window, and attaches them to the draft. */
+  readonly onAttachFiles: (files: readonly File[]) => void;
+  readonly onRetryUpload: (itemId: ItemId) => void;
+  /** Focuses the item's window on the board. */
+  readonly onOpenItem: (itemId: ItemId) => void;
+  /** The file a link in the transcript names, resolved against the workspace; null when the text is not a file here. */
+  readonly linkFile: (text: string) => FileRef | null;
+  /** Shows the file in a file window (full screen on small screens). */
+  readonly onOpenFile: (ref: FileRef) => void;
   readonly onRetry: (messageId: MessageId) => void;
   readonly onStop: () => void;
   readonly onDecide: (requestId: PermissionRequestId, decision: 'allow' | 'deny') => void;
   readonly onDismissError: () => void;
+}
+
+/**
+ * A workspace's files as its file windows and the Files tab show them; built by the page over
+ * the stores, so every read is live.
+ */
+export interface WorkspaceFilesData {
+  /** What `path` is: a folder, or a file with its content. */
+  file(path: string): Loadable<FileShown>;
+  /** Folder listings read so far: folders first, then files. */
+  readonly listings: ReadonlyMap<string, readonly FileEntry[]>;
+  /** Folders whose last listing failed, with why. */
+  readonly listErrors: ReadonlyMap<string, string>;
+  /** Every file path of the workspace, for quick open; null until read. */
+  readonly allFiles: AllFilesResponse | null;
+  /** Lines of the workspace's files holding `query` as typed, once `onSearch` asked for them. */
+  textSearch(query: string, caseSensitive: boolean): Loadable<SearchFilesResponse>;
+  /** Where an image's or PDF's bytes load from. */
+  rawUrl(path: string): string;
+  /** The working tree's git changes against `HEAD`; null until read. */
+  readonly changes: DiffFilesResponse | null;
+  /** One file's working-tree diff against `HEAD`. */
+  changeDiff(path: string): Loadable<DiffFileResponse>;
+}
+
+/** What file windows and the Files tab can ask for; the page turns each into a store action. */
+export interface WorkspaceFilesActions {
+  /** Reads `path` (again). */
+  readonly onLoad: (path: string) => void;
+  /** Reads `path` again if it changed on disk, and then the git changes. */
+  readonly onCheck: (path: string) => void;
+  /** Lists a folder (again). */
+  readonly onList: (folder: string) => void;
+  /** The file names are needed: read them unless the last answer is recent. */
+  readonly onNeedAllFiles: () => void;
+  /** Searches the workspace's text; call the returned function once the results are not shown. */
+  readonly onSearch: (query: string, caseSensitive: boolean) => () => void;
+  /** Reads the git changes, at most every few seconds. */
+  readonly onNeedChanges: () => void;
+  /** Reads a file's working-tree diff (again). */
+  readonly onLoadChangeDiff: (path: string) => void;
+}
+
+/** What a diff window shows for its comparison and file; built by the page over the store. */
+export interface DiffWindowView {
+  /** The changed files. */
+  readonly list: Loadable<DiffFilesResponse>;
+  /** The open file's diff; null when no file is open. */
+  readonly detail: Loadable<DiffFileResponse> | null;
+  /** Local branches, most recent first; empty until read. */
+  readonly branches: readonly GitBranch[];
+}
+
+export interface SettingsSectionView {
+  readonly id: string;
+  readonly label: string;
+  readonly icon: Component;
+}
+
+/** A hit inside a history search result. */
+export interface HistoryHitView {
+  /** The hit's chunk reference. */
+  readonly key: string;
+  /** `Explore subagent` when the hit is in a subagent's transcript; null in the main one. */
+  readonly agent: string | null;
+  readonly runs: readonly TextRun[];
+}
+
+/** One conversation among history search results, with its hits. */
+export interface HistoryGroupView {
+  readonly key: string;
+  readonly title: string;
+  /** Project name, account, date and (with several machines) the machine, as short facts. */
+  readonly facts: readonly string[];
+  readonly hits: readonly HistoryHitView[];
+}
+
+/** A conversation in the history's recent list. */
+export interface HistoryConversationView {
+  readonly key: string;
+  readonly title: string;
+  readonly facts: readonly string[];
+}
+
+/** One message in the reader. */
+export interface HistoryMessageView {
+  /** null: the start of a message cut at the chunk before, whose writer is unknown. */
+  readonly role: HistoryRole | null;
+  readonly label: string;
+  /** Continues the message before it, which may be in the chunk before. */
+  readonly cont: boolean;
+  readonly text: string;
+}
+
+/** One chunk in the reader. */
+export interface HistoryChunkView {
+  readonly seq: number;
+  readonly time: string;
+  readonly messages: readonly HistoryMessageView[];
+  /** Tool calls made from this chunk, as `Bash ×3`. */
+  readonly tools: readonly string[];
+  /** The chunk the reader was opened at. */
+  readonly hit: boolean;
+  readonly selected: boolean;
+}
+
+/** A link from the reader's header to another conversation. */
+export interface HistoryLinkView {
+  readonly key: string;
+  readonly label: string;
+  readonly detail: string;
+  /** Absent when the index lacks it, so it cannot be opened. */
+  readonly onOpen?: (() => void) | undefined;
+}
+
+/** The reader's header. */
+export interface HistoryHeaderView {
+  readonly title: string;
+  /** Project, account(s), machine, branch, as short facts. */
+  readonly facts: readonly string[];
+  /** Label and value pairs: dates, turns, tokens, models, compactions. */
+  readonly stats: readonly { readonly label: string; readonly value: string }[];
+  readonly earlier: readonly HistoryLinkView[];
+  readonly later: readonly HistoryLinkView[];
+  readonly subagents: readonly HistoryLinkView[];
+  /** For a subagent: its main conversation. */
+  readonly parent: HistoryLinkView | null;
+  /** The transcript file is gone; the index keeps its text. */
+  readonly missing: boolean;
+}
+
+/** A row of a usage breakdown. */
+export interface UsageRowView {
+  readonly key: string;
+  readonly name: string;
+  /** A second line: a subagent type's models, a conversation's project and date. */
+  readonly detail: string | null;
+  readonly tokens: string;
+  readonly cost: string;
+  /** Of the largest row in its list, 0 to 1, by the measure shown. */
+  readonly share: number;
+  /** Set when the row opens something, such as a conversation in the reader. */
+  readonly onOpen?: (() => void) | undefined;
+}
+
+/** A list of usage rows under a heading. */
+export interface UsageSectionView {
+  readonly key: string;
+  readonly title: string;
+  /** Names the first column, e.g. `model`. */
+  readonly column: string;
+  /** Beside the title, such as the subagents' total. */
+  readonly summary: string | null;
+  readonly rows: readonly UsageRowView[];
+}
+
+/** A headline number. */
+export interface UsageTileView {
+  readonly label: string;
+  readonly value: string;
+  readonly detail: string;
+}
+
+/** One bar of the usage chart. */
+export interface UsageBarView {
+  readonly key: string;
+  /** The day or week, as the axis and the readout name it. */
+  readonly label: string;
+  /** One value per series, bottom first. */
+  readonly parts: readonly number[];
+  readonly total: number;
+  /** The bar's numbers in words, for the readout and screen readers. */
+  readonly readout: string;
+}
+
+export interface UsageChartView {
+  readonly series: readonly string[];
+  readonly bars: readonly UsageBarView[];
+  /** The top of the scale, formatted. */
+  readonly max: string;
+  /** Its heading, e.g. `API-equiv. per day`. */
+  readonly title: string;
+  /** What it shows, for screen readers: the heading, the stacking and the span. */
+  readonly label: string;
 }

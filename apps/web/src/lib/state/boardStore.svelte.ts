@@ -1,264 +1,237 @@
-import {
-  EMPTY_USAGE,
-  DEFAULT_AGENT_TITLE,
-  GRID_SIZE,
-  ITEM_KIND_SPECS,
-  NOTE_DEFAULT_DATA,
-  newAgentId,
-  newItemId,
-  type Agent,
-  type AgentItem,
-  type Board,
-  type BoardItem,
-  type BoardSnapshotResponse,
-  type ItemId,
-  type NoteItem,
-  type Point,
-  type Rect,
-  type Settings,
-  type UpdateBoardItemPatch,
-  type WorkspaceId,
+import type {
+  Agent,
+  AgentId,
+  Board,
+  BoardItem,
+  ClosedChat,
+  DiffData,
+  FileSelection,
+  FileSidebar,
+  ItemId,
+  ItemKind,
+  NoteColor,
+  Point,
+  Rect,
+  Size,
+  WindowSize,
+  WorkspaceId,
 } from '@modelboard/shared';
-import { SvelteMap } from 'svelte/reactivity';
-import { nowTimestamp } from '../core/clock.ts';
-import { ChangedFields, missingIds } from '../core/fieldSet.ts';
+import type { SvelteMap } from 'svelte/reactivity';
+import type { UndoTop } from '../core/boardUndo.ts';
 import { KeyedCache } from '../core/keyedCache.ts';
-import { findFreeSpot } from '../core/placement.ts';
-import { centredRect } from '../core/windowGeometry.ts';
 import type { BoardGateway } from '../ports/boardGateway.ts';
-import { errorMessage } from '../ports/errors.ts';
-import { TEXT_DEBOUNCE_MS, type SaveQueue, type SyncStatus } from '../sync/saveQueue.ts';
+import type { SaveQueue, SyncStatus } from '../sync/saveQueue.ts';
+import { AgentWindows, type AgentDefaults } from './agentWindows.svelte.ts';
 import type { AgentsStore } from './agentsStore.svelte.ts';
+import { BoardItems } from './boardItems.svelte.ts';
+import { BoardSync, type LoadState } from './boardSync.svelte.ts';
+import { ItemWindows, type NearWindow } from './itemWindows.svelte.ts';
+import { WindowLayout } from './windowLayout.svelte.ts';
 
-export type LoadState =
-  | { readonly kind: 'loading' }
-  | { readonly kind: 'ready' }
-  | { readonly kind: 'failed'; readonly message: string };
-
-type FrameField = 'x' | 'y' | 'width' | 'height' | 'z';
+export type { UndoKind, UndoTop } from '../core/boardUndo.ts';
+export type { AgentDefaults } from './agentWindows.svelte.ts';
+export type { LoadState } from './boardSync.svelte.ts';
 
 interface BoardDeps {
   readonly gateway: BoardGateway;
   readonly queue: SaveQueue;
   readonly agents: AgentsStore;
+  /** The `windowSize` setting, read when a window opens. */
+  readonly windowSize: () => WindowSize;
 }
-
-/** Defaults a new agent starts with; the server fills in what is missing. */
-export type AgentDefaults = Pick<Settings, 'defaultModel' | 'defaultEffort' | 'defaultAccount'>;
 
 /**
  * One workspace's board and its windows. Every mutation updates local state first and then
  * queues the write, so the UI never waits for the server. Server versions (snapshots, realtime
  * events) replace local items only when the item has no local change waiting to be sent: such
  * an echo is older than what the user sees.
+ *
+ * The methods are documented in the parts that do the work: `BoardItems` (the items and their
+ * unsaved frames), `BoardSync` (snapshots, liveness), `ItemWindows` (note, file, diff and GitHub
+ * windows), `AgentWindows` (chats and their windows) and `WindowLayout` (moves, slot layouts,
+ * Tidy, Arrange, closing, undo).
  */
 export class BoardStore {
   readonly workspaceId: WorkspaceId;
-  board = $state<Board | null>(null);
-  readonly items = new SvelteMap<ItemId, BoardItem>();
-  loadState = $state<LoadState>({ kind: 'loading' });
-  readonly maxZ = $derived(
-    this.items.size === 0 ? 0 : Math.max(...[...this.items.values()].map((i) => i.z)),
-  );
+  readonly items: SvelteMap<ItemId, BoardItem>;
 
-  readonly #deps: BoardDeps;
-  /** Frame fields changed locally (drag, resize, raise) and not yet handed to the queue. */
-  readonly #dirty = new ChangedFields<ItemId, FrameField>();
-  #loading: Promise<void> | null = null;
-  #reloadQueued = false;
+  readonly #items: BoardItems;
+  readonly #sync: BoardSync;
+  readonly #windows: ItemWindows;
+  readonly #agentWindows: AgentWindows;
+  readonly #layout: WindowLayout;
 
   constructor(workspaceId: WorkspaceId, deps: BoardDeps) {
+    const { gateway, queue, agents } = deps;
+    const items = new BoardItems(queue, deps.windowSize);
+    const agentWindows = new AgentWindows({ workspaceId, gateway, queue, agents, items });
     this.workspaceId = workspaceId;
-    this.#deps = deps;
-  }
-
-  /**
-   * Fetches the snapshot. A call while a fetch runs fetches once more after it, because the
-   * running one may have read the server before the change that prompted the call.
-   */
-  load(): Promise<void> {
-    if (this.#loading) {
-      this.#reloadQueued = true;
-      return this.#loading;
-    }
-    const run = this.#fetch().finally(() => {
-      this.#loading = null;
-      if (this.#reloadQueued) {
-        this.#reloadQueued = false;
-        void this.load();
-      }
-    });
-    this.#loading = run;
-    return run;
-  }
-
-  /** Loads the board the first time it is shown; later visits show the cached copy. */
-  ensureLoaded(): void {
-    if (!this.board && !this.#loading) void this.load();
-  }
-
-  applyRemoteItem(item: BoardItem): void {
-    if (this.#hasLocalChanges(item.id)) return;
-    this.items.set(item.id, item);
-  }
-
-  applyRemoteDelete(id: ItemId): void {
-    if (this.#hasLocalChanges(id)) return;
-    this.items.delete(id);
-  }
-
-  /** Creates a default note centred on `centre` (world coordinates) and returns its id. */
-  createNote(centre: Point): ItemId | null {
-    const board = this.board;
-    if (!board) return null;
-    const rect = centredRect(centre, ITEM_KIND_SPECS.note.defaultSize);
-    const position = findFreeSpot(rect, this.items.values(), GRID_SIZE);
-    const now = nowTimestamp();
-    const item: NoteItem = {
-      id: newItemId(),
-      boardId: board.id,
-      kind: 'note',
-      ...rect,
-      ...position,
-      z: this.maxZ + 1,
-      createdAt: now,
-      updatedAt: now,
-      data: { ...NOTE_DEFAULT_DATA },
-    };
-    this.items.set(item.id, item);
-    const { id, kind, x, y, width, height, z, data } = item;
-    this.#deps.queue.enqueue({
-      kind: 'createItem',
-      itemId: id,
-      boardId: board.id,
-      input: { id, kind, x, y, width, height, z, data },
-    });
-    return id;
-  }
-
-  /** Creates an agent and its window at `rect` (already snapped) and returns the window id. */
-  createAgent(rect: Rect, defaults: AgentDefaults): ItemId | null {
-    const board = this.board;
-    if (!board) return null;
-    const now = nowTimestamp();
-    const agent: Agent = {
-      id: newAgentId(),
-      workspaceId: this.workspaceId,
-      title: DEFAULT_AGENT_TITLE,
-      model: defaults.defaultModel,
-      effort: defaults.defaultEffort,
-      account: defaults.defaultAccount,
-      parentAgentId: null,
-      claudeSessionId: null,
-      status: 'idle',
-      lastActivityAt: null,
-      usage: EMPTY_USAGE,
-      context: null,
-      createdAt: now,
-      updatedAt: now,
-    };
-    const item: AgentItem = {
-      id: newItemId(),
-      boardId: board.id,
-      kind: 'agent',
-      ...rect,
-      z: this.maxZ + 1,
-      createdAt: now,
-      updatedAt: now,
-      data: { agentId: agent.id },
-    };
-    this.#deps.agents.addLocal(agent);
-    this.items.set(item.id, item);
-    this.#deps.queue.enqueue({
-      kind: 'createAgent',
-      itemId: item.id,
-      workspaceId: this.workspaceId,
-      input: {
-        agentId: agent.id,
-        itemId: item.id,
-        ...rect,
-        model: agent.model,
-        effort: agent.effort,
-        ...(agent.account !== null && { account: agent.account }),
+    this.items = items.items;
+    this.#items = items;
+    this.#agentWindows = agentWindows;
+    this.#sync = new BoardSync({
+      workspaceId,
+      gateway,
+      agents,
+      items,
+      restorePickups: (board) => {
+        agentWindows.restorePickups(board);
       },
     });
-    return item.id;
+    this.#windows = new ItemWindows(queue, items);
+    this.#layout = new WindowLayout({ queue, agents, items, agentWindows });
   }
 
-  /** Moves or resizes a window locally; `commit` saves it. */
-  setRect(id: ItemId, rect: Rect): void {
-    const item = this.items.get(id);
-    if (!item) return;
-    const changed = (['x', 'y', 'width', 'height'] as const).filter((k) => item[k] !== rect[k]);
-    if (changed.length === 0) return;
-    this.#dirty.add(id, changed);
-    this.items.set(id, { ...item, ...rect, updatedAt: nowTimestamp() });
+  get board(): Board | null {
+    return this.#items.board;
+  }
+  get loadState(): LoadState {
+    return this.#sync.loadState;
+  }
+  /** Its stream is open and a snapshot fetched since then has arrived (`BoardSync.live`). */
+  get live(): boolean {
+    return this.#sync.live;
+  }
+  get maxZ(): number {
+    return this.#items.maxZ;
+  }
+  /** This workspace's chats, newest activity first; a closed one has no window. */
+  get chats(): { readonly agent: Agent; readonly closed: boolean }[] {
+    return this.#agentWindows.chats;
+  }
+  get canUndo(): boolean {
+    return this.#layout.canUndo;
+  }
+  get undoTop(): UndoTop | null {
+    return this.#layout.undoTop;
   }
 
-  /** Raises a window above all others locally; `commit` saves it. */
-  bringToFront(id: ItemId): void {
-    const item = this.items.get(id);
-    if (!item) return;
-    const max = this.maxZ;
-    const alone = [...this.items.values()].every((i) => i.id === id || i.z < max);
-    if (item.z === max && alone) return;
-    this.#dirty.add(id, ['z']);
-    this.items.set(id, { ...item, z: max + 1, updatedAt: nowTimestamp() });
+  // Snapshots and realtime events
+  load(): Promise<void> {
+    return this.#sync.load();
+  }
+  streamOpened(): void {
+    this.#sync.streamOpened();
+  }
+  streamClosed(): void {
+    this.#sync.streamClosed();
+  }
+  ensureLoaded(): void {
+    this.#sync.ensureLoaded();
+  }
+  applyRemoteItem(item: BoardItem): void {
+    this.#items.applyRemoteItem(item);
+  }
+  applyRemoteDelete(id: ItemId): void {
+    this.#items.applyRemoteDelete(id);
   }
 
-  /** Saves the window's moved, resized or raised frame in one request. */
-  commit(id: ItemId): void {
-    const fields = this.#dirty.take(id);
-    const item = this.items.get(id);
-    if (fields.length === 0 || !item) return;
-    const patch: UpdateBoardItemPatch = {};
-    for (const field of fields) patch[field] = item[field];
-    this.#deps.queue.enqueue({ kind: 'updateItem', itemId: id, patch });
+  // Note, file, diff and GitHub windows
+  newWindowSize(kind: ItemKind): Size {
+    return this.#items.newWindowSize(kind);
   }
-
-  /** Text is saved after a short pause in typing, or at once by `commitText`. */
+  freeRectNear(centre: Point): Rect {
+    return this.#items.freeRectNear(centre);
+  }
+  createNote(centre: Point): ItemId | null {
+    return this.#windows.createNote(centre);
+  }
+  createNoteAt(rect: Rect): ItemId | null {
+    return this.#windows.createNoteAt(rect);
+  }
+  createFile(centre: Point): ItemId | null {
+    return this.#windows.createFile(centre);
+  }
+  createDiff(centre: Point): ItemId | null {
+    return this.#windows.createDiff(centre);
+  }
+  openDiffWindow(path: string, near: NearWindow): ItemId | null {
+    return this.#windows.openDiffWindow(path, near);
+  }
+  setDiffData(id: ItemId, change: Partial<DiffData>): void {
+    this.#windows.setDiffData(id, change);
+  }
+  createFileAt(rect: Rect, path: string): ItemId | null {
+    return this.#windows.createFileAt(rect, path);
+  }
+  openFile(path: string, line: number | null, near: NearWindow): ItemId | null {
+    return this.#windows.openFile(path, line, near);
+  }
+  openFileWindow(path: string, line: number | null, near: NearWindow): ItemId | null {
+    return this.#windows.openFileWindow(path, line, near);
+  }
+  navigateFile(id: ItemId, path: string, line: number | null = null): void {
+    this.#windows.navigateFile(id, path, line);
+  }
+  setFileSidebar(id: ItemId, sidebar: FileSidebar): void {
+    this.#windows.setFileSidebar(id, sidebar);
+  }
+  setFileFit(id: ItemId, fit: boolean): void {
+    this.#windows.setFileFit(id, fit);
+  }
+  setFileSelection(id: ItemId, selection: FileSelection | null): void {
+    this.#windows.setFileSelection(id, selection);
+  }
   editNoteText(id: ItemId, text: string): void {
-    const item = this.items.get(id);
-    if (item?.kind !== 'note') return;
-    this.items.set(id, { ...item, data: { ...item.data, text }, updatedAt: nowTimestamp() });
-    this.#deps.queue.enqueue(
-      { kind: 'updateItem', itemId: id, patch: { data: { text } } },
-      { debounceMs: TEXT_DEBOUNCE_MS },
-    );
+    this.#windows.editNoteText(id, text);
   }
-
+  setNoteColor(id: ItemId, color: NoteColor): void {
+    this.#windows.setNoteColor(id, color);
+  }
+  setGithubItems(id: ItemId, items: number[]): void {
+    this.#windows.setGithubItems(id, items);
+  }
   commitText(id: ItemId): void {
-    this.#deps.queue.flush(id);
+    this.#windows.commitText(id);
   }
 
-  /** Removes the window; for an agent, the server stops the agent and keeps its record. */
-  deleteItem(id: ItemId): void {
-    if (!this.items.delete(id)) return;
-    this.#dirty.delete(id);
-    this.#deps.queue.enqueue({ kind: 'deleteItem', itemId: id });
+  // Chats
+  createAgent(rect: Rect, defaults: AgentDefaults): ItemId | null {
+    return this.#agentWindows.createAgent(rect, defaults);
+  }
+  pickUp(fromAgentId: AgentId): ItemId | null {
+    return this.#agentWindows.pickUp(fromAgentId);
+  }
+  reopenAgent(agentId: AgentId, rect: Rect, itemId?: ItemId): ItemId | null {
+    return this.#agentWindows.reopenAgent(agentId, rect, itemId);
+  }
+  searchClosedChats(query: string): Promise<ClosedChat[]> {
+    return this.#agentWindows.searchClosedChats(query);
   }
 
-  async #fetch(): Promise<void> {
-    if (!this.board) this.loadState = { kind: 'loading' };
-    try {
-      this.#applySnapshot(await this.#deps.gateway.getSnapshot(this.workspaceId));
-      this.loadState = { kind: 'ready' };
-    } catch (error) {
-      // A cached board stays usable; only a board never loaded shows the failure.
-      if (!this.board) this.loadState = { kind: 'failed', message: errorMessage(error) };
-      else console.warn('Board refresh failed', error);
-    }
+  // Window geometry, closing and undo
+  setRect(id: ItemId, rect: Rect): void {
+    this.#layout.setRect(id, rect);
   }
-
-  #applySnapshot(snapshot: BoardSnapshotResponse): void {
-    this.board = snapshot.board;
-    for (const id of missingIds(this.items.keys(), snapshot.items)) this.applyRemoteDelete(id);
-    for (const item of snapshot.items) this.applyRemoteItem(item);
-    for (const agent of snapshot.agents) this.#deps.agents.upsert(agent);
+  tidy(): void {
+    this.#layout.tidy();
   }
-
-  #hasLocalChanges(id: ItemId): boolean {
-    return this.#dirty.has(id) || this.#deps.queue.isPending(id);
+  arrangeIntoScreens(): void {
+    this.#layout.arrangeIntoScreens();
+  }
+  applyLayout(
+    changes: ReadonlyMap<ItemId, Rect & { readonly z?: number }>,
+    kind: 'move' | 'resize' | 'layout',
+  ): void {
+    this.#layout.applyLayout(changes, kind);
+  }
+  reflow(aspect: number): Rect | null {
+    return this.#layout.reflow(aspect);
+  }
+  bringToFront(id: ItemId): void {
+    this.#layout.bringToFront(id);
+  }
+  commit(id: ItemId): void {
+    this.#layout.commit(id);
+  }
+  fitFileWidth(id: ItemId, target: number, viewer: number): void {
+    this.#layout.fitFileWidth(id, target, viewer);
+  }
+  deleteItem(id: ItemId, options?: { undoable?: boolean; fill?: boolean }): void {
+    this.#layout.deleteItem(id, options);
+  }
+  undo(): void {
+    this.#layout.undo();
   }
 }
 
@@ -289,6 +262,13 @@ export class BoardStores {
 
   get(workspaceId: WorkspaceId): BoardStore {
     return this.#stores.get(workspaceId);
+  }
+
+  /** Fetches every loaded board again, e.g. after the server refused a write. */
+  reloadAll(): void {
+    for (const store of this.#stores.values()) {
+      if (store.board) void store.load();
+    }
   }
 
   /** Sends debounced edits now, e.g. before the page is hidden. */

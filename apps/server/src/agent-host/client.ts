@@ -1,10 +1,14 @@
+import type { TranscriptReader } from '@modelboard/core';
 import type {
+  AgentEntry,
   AgentId,
   HostEvent,
   InternalMessageInput,
   InternalPermissionInput,
   ModelOption,
   PermissionRequestId,
+  SlashCommand,
+  TranscriptRetention,
 } from '@modelboard/shared';
 
 /** The agent host is down or unreachable; the api answers 503 host_unavailable. */
@@ -17,10 +21,10 @@ export class HostUnavailableError extends Error {
 }
 
 /**
- * The api's view of the agent host (the internal link over a unix socket). Commands reject
- * with HostUnavailableError when the host cannot be reached.
+ * The api's view of the agent host (the internal link over a unix socket). Commands and
+ * transcript reads reject with HostUnavailableError when the host cannot be reached.
  */
-export interface AgentHostClient {
+export interface AgentHostClient extends TranscriptReader {
   sendMessage(agentId: AgentId, input: InternalMessageInput): Promise<void>;
   interrupt(agentId: AgentId): Promise<void>;
   decidePermission(
@@ -32,7 +36,13 @@ export interface AgentHostClient {
   reloadConfig(agentId: AgentId): Promise<void>;
   /** The agent's window was closed. */
   stop(agentId: AgentId): Promise<void>;
+  /** The agent's transcript entries with seq above `after`, one page. */
+  listEntries(agentId: AgentId, after: number): Promise<AgentEntry[]>;
+  /** Claude's session-file retention per account; fails when the host cannot be asked. */
+  transcriptRetention(): Promise<TranscriptRetention[]>;
   listModels(): Promise<ModelOption[]>;
+  /** Empty when the host cannot be asked. */
+  listCommands(cwd: string, account: string | null): Promise<SlashCommand[]>;
   health(): Promise<boolean>;
   /** Host events, across reconnects of the underlying stream. Returns an unsubscribe function. */
   subscribe(listener: (event: HostEvent) => void): () => void;

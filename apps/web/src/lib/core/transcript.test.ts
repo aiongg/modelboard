@@ -8,7 +8,16 @@ import type {
 } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
 import { formatCost, formatElapsed, formatTokens, isCacheExpired } from './usage.ts';
-import { groupTranscript, type TranscriptGroup } from './transcript.ts';
+import { PROVISIONAL_SEQ_MIN } from '@modelboard/shared';
+import {
+  chatExcerpt,
+  groupTranscript,
+  mergeEntries,
+  messageSender,
+  rekeyEntries,
+  resyncCursor,
+  type TranscriptGroup,
+} from './transcript.ts';
 
 const agentId = '00000000-0000-4000-8000-000000000001' as AgentId;
 const createdAt = '2026-01-01T00:00:00.000Z' as Timestamp;
@@ -20,6 +29,10 @@ const user = (id: string, text = id): AgentEntry => ({
   kind: 'user_message',
   text,
   source: 'user',
+  attachments: [],
+  pickup: null,
+  handoff: false,
+  manualHandoff: false,
 });
 const text = (id: string, body = id): AgentEntry => ({
   ...base(id),
@@ -163,8 +176,8 @@ describe('groupTranscript', () => {
       entries,
       delta: { entryId: 'live' as EntryId, kind: 'text', text: 'Partial' },
       outbox: [
-        { id: 'm1' as MessageId, text: 'm1', createdAt, state: 'sent' },
-        { id: 'm2' as MessageId, text: 'm2', createdAt, state: 'failed' },
+        { id: 'm1' as MessageId, text: 'm1', createdAt, attachments: [], state: 'sent' },
+        { id: 'm2' as MessageId, text: 'm2', createdAt, attachments: [], state: 'failed' },
       ],
     });
     expect(shape(groups)).toEqual([
@@ -176,17 +189,133 @@ describe('groupTranscript', () => {
     ]);
     expect(groups[2]).toMatchObject({ streaming: true, text: 'Partial' });
   });
+
+  it('marks handoff requests by who asked, sent or still on its way', () => {
+    const automatic = { ...user('h1', 'write a handoff'), handoff: true };
+    const asked = { ...user('h2', 'write a handoff'), handoff: true, manualHandoff: true };
+    const groups = groupTranscript({
+      entries: [automatic, text('t1'), asked, text('t2')],
+      outbox: [
+        {
+          id: 'h3' as MessageId,
+          text: '',
+          createdAt,
+          attachments: [],
+          state: 'sending',
+          handoff: true,
+        },
+      ],
+    });
+    const users = groups.flatMap((g) => (g.kind === 'user' ? [g] : []));
+    expect(users.map((g) => g.handoff)).toEqual(['automatic', 'manual', 'manual']);
+    expect(users.at(-1)?.delivery).toBe('sending');
+  });
+});
+
+describe('chatExcerpt', () => {
+  it('shows the last message to the agent and the reply that follows it', () => {
+    const groups = groupTranscript({
+      entries: [
+        user('u1', 'First'),
+        text('a1', 'Old reply'),
+        done('d1'),
+        user('u2', 'Fix the login\nwith details'),
+        tool('r1', 'Read'),
+        text('a2', 'Looking.'),
+        tool('r2', 'Read'),
+        text('a3', 'Found it.'),
+      ],
+    });
+    expect(chatExcerpt(groups)).toEqual({ ask: 'Fix the login', reply: 'Looking.\n\nFound it.' });
+    expect(chatExcerpt(groupTranscript({ entries: [user('u3', 'Hi')] }))).toEqual({
+      ask: 'Hi',
+      reply: null,
+    });
+    expect(chatExcerpt([])).toEqual({ ask: null, reply: null });
+  });
+});
+
+describe('board items a turn wrote', () => {
+  const itemId = (n: number) => `00000000-0000-4000-8000-00000000010${n}`;
+  const board = (
+    id: string,
+    tool: 'create' | 'update' | 'delete',
+    input: object,
+    result: { kind?: string; itemId?: string; error?: boolean } = {},
+  ): AgentEntry => ({
+    ...base(id),
+    kind: 'tool_call',
+    toolUseId: `use-${id}`,
+    name: `mcp__modelboard__board_${tool}`,
+    input,
+    parentToolUseId: null,
+    result: result.error
+      ? { text: 'Not written', isError: true }
+      : { text: JSON.stringify({ itemId: result.itemId, kind: result.kind }), isError: false },
+  });
+  const written = (groups: TranscriptGroup[]) =>
+    groups.flatMap((g) => (g.kind === 'written' ? [g.items] : []));
+
+  it('lists each created or changed item once after the turn, named by its latest content', () => {
+    const groups = groupTranscript({
+      entries: [
+        user('u1'),
+        board(
+          'c1',
+          'create',
+          { kind: 'note', data: { text: '# Plan\n- one' } },
+          {
+            itemId: itemId(1),
+            kind: 'note',
+          },
+        ),
+        board('m1', 'update', { itemId: itemId(1), rect: { x: 4 } }, { kind: 'note' }),
+        board('e1', 'update', { itemId: itemId(1), edits: [] }, { kind: 'note' }),
+        board('w2', 'update', { itemId: itemId(2), data: { text: 'Shopping' } }, { kind: 'note' }),
+        board(
+          'c3',
+          'create',
+          { kind: 'note', data: { text: 'Scratch' } },
+          {
+            itemId: itemId(3),
+            kind: 'note',
+          },
+        ),
+        board('d3', 'delete', { itemId: itemId(3) }),
+        board('c4', 'create', { kind: 'note', data: { text: 'Bad' } }, { error: true }),
+        board('m5', 'update', { itemId: itemId(5), rect: { x: 1 } }, { kind: 'note' }),
+        text('t1'),
+        done('d1'),
+        user('u3'),
+        board('c1b', 'update', { itemId: itemId(1), data: { text: 'Plan v2' } }, { kind: 'note' }),
+        text('t2'),
+      ],
+    });
+    expect(shape(groups)).toEqual([
+      'user:u1:delivered',
+      'steps:8 steps',
+      'text:t1',
+      'written:c1:written',
+      'user:u3:delivered',
+      'steps:1 step',
+      'text:t2',
+      'written:c1b:written',
+    ]);
+    expect(written(groups)).toEqual([
+      [
+        { itemId: itemId(1), kind: 'note', title: 'Plan' },
+        { itemId: itemId(2), kind: 'note', title: 'Shopping' },
+      ],
+      [{ itemId: itemId(1), kind: 'note', title: 'Plan v2' }],
+    ]);
+  });
 });
 
 describe('usage formatting', () => {
   it('formats tokens, elapsed time, cost and cache expiry', () => {
-    expect([950, 1234, 250_000, 999_999, 1_200_000].map(formatTokens)).toEqual([
-      '950',
-      '1.2k',
-      '250k',
-      '1M',
-      '1.2M',
-    ]);
+    expect(
+      [950, 1234, 250_000, 999_999, 1_200_000, 999_999_999, 112_810_000_000].map(formatTokens),
+    ).toEqual(['950', '1.2k', '250k', '1M', '1.2M', '1B', '113B']);
     expect([5_000, 10 * 60_000, 3 * 3_600_000].map((ms) => formatElapsed(ms))).toEqual([
       'just now',
       '10 min ago',
@@ -197,5 +326,76 @@ describe('usage formatting', () => {
     expect(isCacheExpired(createdAt, at + 59 * 60_000)).toBe(false);
     expect(isCacheExpired(createdAt, at + 61 * 60_000)).toBe(true);
     expect(isCacheExpired(null, at)).toBe(false);
+  });
+});
+
+const at = (e: AgentEntry, n: number): AgentEntry => ({ ...e, seq: n });
+
+describe('resyncCursor', () => {
+  it('is the last seq when nothing is open or provisional', () => {
+    expect(resyncCursor([at(user('c1'), 4), at(text('c2'), 7)])).toBe(7);
+    expect(resyncCursor([])).toBe(0);
+  });
+
+  it('is the last final seq before the first open entry', () => {
+    const open = at(tool('c3', 'Bash', { result: null }), 5);
+    expect(resyncCursor([at(user('c5'), 4), open, at(text('c6'), 6)])).toBe(4);
+    expect(resyncCursor([open])).toBe(0);
+  });
+
+  it('never exceeds a final seq when the first stale entry is provisional', () => {
+    const provisional = at(text('c4'), PROVISIONAL_SEQ_MIN + 1);
+    expect(resyncCursor([at(user('c7'), 4), at(text('c8'), 6), provisional])).toBe(6);
+    expect(resyncCursor([provisional])).toBe(0);
+  });
+
+  it('fetches entries confirmed while a rekey was missed and replaces the provisional copies', () => {
+    const p1 = at(text('m1'), PROVISIONAL_SEQ_MIN);
+    const p2 = at(text('m2'), PROVISIONAL_SEQ_MIN + 1);
+    const local = [at(user('m0'), 4), p1, p2];
+    const cursor = resyncCursor(local);
+    const server = [at(user('m0'), 4), at(text('m1'), 5), at(text('m2'), 6), at(text('m3'), 7)];
+    const page = server.filter((e) => e.seq > cursor);
+    expect(page.map((e) => e.id)).toEqual(['m1', 'm2', 'm3']);
+    expect(mergeEntries(local, page).map((e) => [e.id, e.seq])).toEqual([
+      ['m0', 4],
+      ['m1', 5],
+      ['m2', 6],
+      ['m3', 7],
+    ]);
+  });
+});
+
+describe('rekeyEntries', () => {
+  it('moves entries to their final seq, re-sorts and ignores unknown ids', () => {
+    const a = at(user('r1'), 3);
+    const b = at(text('r2'), PROVISIONAL_SEQ_MIN);
+    const c = at(text('r3'), PROVISIONAL_SEQ_MIN + 1);
+    const result = rekeyEntries(
+      [a, b, c],
+      [
+        { id: 'r3', seq: 2 },
+        { id: 'r2', seq: 9 },
+        { id: 'nope', seq: 1 },
+      ],
+    );
+    expect(result.map((e) => [e.id, e.seq])).toEqual([
+      ['r3', 2],
+      ['r1', 3],
+      ['r2', 9],
+    ]);
+  });
+});
+
+describe('messageSender', () => {
+  it('names an agent here by title and one on another machine with its machine', () => {
+    const title = (id: AgentId) => (id === agentId ? 'Planner' : null);
+    expect(messageSender('user', title)).toBeNull();
+    expect(messageSender({ agentId }, title)).toBe('Planner');
+    const remote = {
+      agentId,
+      peer: { machineId: 'hub', machineName: 'Studio', title: 'Builder' },
+    };
+    expect(messageSender(remote, title)).toBe('Builder on Studio');
   });
 });

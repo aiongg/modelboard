@@ -2,17 +2,32 @@ import { unlinkSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { NotFoundError } from '@modelboard/core';
-import type { AccountDirectory, Clock, Repositories } from '@modelboard/core';
+import type {
+  AccountDirectory,
+  Clock,
+  FileSystem,
+  GithubSource,
+  GitSource,
+  Repositories,
+  TransactionRunner,
+} from '@modelboard/core';
 import {
   InternalMessageInput,
   InternalPermissionInput,
   PermissionRequestId,
   WORKER_PROTOCOL_VERSION,
+  WorkerHandoffInput,
   workerPaths,
   WorkerSlotInput,
   WorkerToolResult,
 } from '@modelboard/shared';
-import type { AgentId, WorkerHello, WorkerStreamMessage } from '@modelboard/shared';
+import type {
+  AgentId,
+  WorkerHandoffReply,
+  WorkerHello,
+  WorkerLiveResponse,
+  WorkerStreamMessage,
+} from '@modelboard/shared';
 import type { Logger } from 'pino';
 import {
   accepted,
@@ -26,15 +41,16 @@ import {
 import type { AgentRuntime } from '../runtime/agent-runtime.ts';
 import { AgentRecords } from '../sessions/agent-records.ts';
 import { PermissionBroker } from '../sessions/permission-broker.ts';
+import { AgentSessionFiles, SessionFileIndexes } from '../sessions/session-files.ts';
 import { SessionManager } from '../sessions/session-manager.ts';
-import {
-  forwardedOpenAgentsTool,
-  MODELBOARD_PROMPT_NOTE,
-  OPEN_AGENTS_TOOL,
-} from '../tools/open-agents.ts';
+import { TranscriptService } from '../sessions/transcript-service.ts';
+import { accountConfigDirs } from '../sessions/transcripts.ts';
+import { forwardedHostTools, MODELBOARD_PROMPT_NOTE } from '../tools/index.ts';
 import { HostChannel } from './host-channel.ts';
 
 const QUIET_CHECK_MS = 1_000;
+/** A worker reads its own agent's files and the few it attaches; the host caches the rest. */
+const WORKER_MAX_CACHED_BYTES = 32 * 1024 * 1024;
 
 export interface WorkerDeps {
   agentId: AgentId;
@@ -42,6 +58,10 @@ export interface WorkerDeps {
   /** Real path of the release this worker runs from, reported in the hello. */
   release: string;
   repos: Repositories;
+  tx: TransactionRunner;
+  fs: FileSystem;
+  github: GithubSource;
+  git: GitSource;
   runtime: AgentRuntime;
   accounts: AccountDirectory;
   clock: Clock;
@@ -78,12 +98,30 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
     logger,
     ...(deps.slotAnswerMs !== undefined && { slotAnswerMs: deps.slotAnswerMs }),
   });
-  const records = new AgentRecords(deps.repos, channel, deps.clock);
-  const manager = new SessionManager({
+  const configDirs = (): Promise<string[]> =>
+    accountConfigDirs(deps.accounts, deps.defaultConfigDir, logger);
+  const indexes = new SessionFileIndexes(logger, WORKER_MAX_CACHED_BYTES);
+  const files = new AgentSessionFiles(deps.repos, deps.clock, configDirs, logger, indexes);
+  const records = new AgentRecords(deps.repos, channel, deps.clock, files, logger);
+  // Only this worker's own agent has a live tail; attached agent windows are read from files.
+  const transcripts = new TranscriptService({
+    repos: deps.repos,
+    tx: deps.tx,
+    configDirs,
+    liveTail: (id) => Promise.resolve(id === agentId ? records.liveEntries(id) : null),
+    logger,
+    indexes,
+  });
+  const manager: SessionManager = new SessionManager({
     runtime: deps.runtime,
     records,
     broker: new PermissionBroker(records, logger),
     repos: deps.repos,
+    transcripts,
+    files,
+    fs: deps.fs,
+    github: deps.github,
+    git: deps.git,
     accounts: deps.accounts,
     slots: channel,
     clock: deps.clock,
@@ -91,7 +129,8 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
     idleTimeoutMs: deps.idleTimeoutMs,
     defaultConfigDir: deps.defaultConfigDir,
     systemPromptAppend: MODELBOARD_PROMPT_NOTE,
-    toolsFor: () => [forwardedOpenAgentsTool((args) => channel.callTool(OPEN_AGENTS_TOOL, args))],
+    toolsFor: (id) =>
+      forwardedHostTools((name, args) => channel.callTool(name, args, manager.turnHops(id))),
   });
   await records.get(agentId);
 
@@ -133,6 +172,11 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
       openEvents(req, res);
       return;
     }
+    if (method === 'GET' && path === workerPaths.live()) {
+      const live: WorkerLiveResponse = { entries: records.liveEntries(agentId) };
+      sendJson(res, 200, live);
+      return;
+    }
     if (method !== 'POST') throw new LinkError('not_found', `No route for ${method} ${path}`);
     if (path === workerPaths.slot()) {
       channel.answerSlot(parse(WorkerSlotInput, await readJson(req)).granted);
@@ -164,6 +208,12 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
         if (exiting) throw new LinkError('host_unavailable', 'The agent worker is exiting');
         await manager.sendMessage(agentId, input);
         break;
+      }
+      case workerPaths.handoff(): {
+        const input = parse(WorkerHandoffInput, await readJson(req));
+        const queued = !exiting && (await manager.handoff(agentId, input));
+        sendJson(res, 200, { queued } satisfies WorkerHandoffReply);
+        return;
       }
       case workerPaths.interrupt():
         await manager.interrupt(agentId);

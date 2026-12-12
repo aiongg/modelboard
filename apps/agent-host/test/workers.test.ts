@@ -1,4 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { createServer, request } from 'node:http';
+import type { ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -6,17 +8,38 @@ import {
   createRepositories,
   KyselyTransactionRunner,
   makeUseCases,
+  NO_CHAT_SEARCH,
+  NO_QUOTA,
+  NO_TEXT_SEARCH,
+  NO_GITHUB,
+  NO_TRANSCRIPTS,
+  NO_GIT,
   NodeFileSystem,
   runMigrations,
   systemClock,
 } from '@modelboard/core';
-import { newAgentId, newItemId, newMessageId, newWorkspaceId } from '@modelboard/shared';
-import type { AgentId, EntryId, HostEvent } from '@modelboard/shared';
+import {
+  DEFAULT_HANDOFF_INSTRUCTION,
+  handoffWritten,
+  isHandoffTurn,
+  newAgentId,
+  newItemId,
+  newMessageId,
+  newWorkspaceId,
+  PEER_HOPS_MAX,
+  PEER_TOOL_NAMES,
+  toTimestamp,
+  WorkerLiveResponse,
+  workerPaths,
+} from '@modelboard/shared';
+import type { AgentId, EntryId, HostEvent, MessageSource } from '@modelboard/shared';
 import { pino } from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HostEventBus } from '../src/link/event-bus.ts';
 import { AgentRecords } from '../src/sessions/agent-records.ts';
+import { AgentSessionFiles } from '../src/sessions/session-files.ts';
 import { InProcessWorkerLauncher } from '../src/supervisor/launcher.ts';
+import { HandoffScheduler } from '../src/supervisor/handoff-scheduler.ts';
 import { SlotScheduler } from '../src/supervisor/slot-scheduler.ts';
 import { WorkerSupervisor } from '../src/supervisor/supervisor.ts';
 import { startWorker } from '../src/worker/worker.ts';
@@ -24,12 +47,12 @@ import { FakeRuntime } from './fakes.ts';
 
 const logger = pino({ level: 'silent' });
 let dir: string;
-let db: ReturnType<typeof createDatabase>;
+let db: ReturnType<typeof createDatabase>['db'];
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'mb-workers-'));
   mkdirSync(join(dir, 'proj'));
-  db = createDatabase(':memory:');
+  db = createDatabase({ dialect: 'sqlite', path: ':memory:' }).db;
 });
 
 afterEach(async () => {
@@ -37,13 +60,29 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+const getJson = (socketPath: string, path: string): Promise<unknown> =>
+  new Promise((resolve, reject) => {
+    const req = request({ socketPath, path, method: 'GET' }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk: string) => {
+        body += chunk;
+      });
+      res.on('end', () => {
+        resolve(JSON.parse(body));
+      });
+    });
+    req.on('error', reject);
+    req.end();
+  });
+
 const accounts = {
   list: () => Promise.resolve([]),
   configDir: () => Promise.resolve(join(dir, '.claude')),
 };
 
 const setup = async () => {
-  await runMigrations(db);
+  await runMigrations({ db, dialect: 'sqlite' });
   const repos = createRepositories(db);
   const runtime = new FakeRuntime();
   const socketsDir = join(dir, 'agents');
@@ -53,6 +92,10 @@ const setup = async () => {
       socketPath,
       release: dir,
       repos,
+      tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
+      fs: new NodeFileSystem(dir),
+      github: NO_GITHUB,
+      git: NO_GIT,
       runtime,
       accounts,
       clock: systemClock,
@@ -65,15 +108,21 @@ const setup = async () => {
   const useCasesFor = (bus: HostEventBus) =>
     makeUseCases({
       repos,
-      tx: new KyselyTransactionRunner(db),
+      tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
       clock: systemClock,
       events: bus,
       fs: new NodeFileSystem(dir),
       accounts,
+      chatSearch: NO_CHAT_SEARCH,
+      quota: NO_QUOTA,
+      textSearch: NO_TEXT_SEARCH,
+      github: NO_GITHUB,
+      transcripts: NO_TRANSCRIPTS,
+      git: NO_GIT,
     });
 
   /** One agent host process: its own event bus, scheduler and supervisor. */
-  const startHost = async () => {
+  const startHost = async (beforeStart?: (agentId: AgentId) => Promise<void>) => {
     const bus = new HostEventBus();
     const events: HostEvent[] = [];
     bus.subscribe((e) => events.push(e));
@@ -81,9 +130,21 @@ const setup = async () => {
       launcher,
       socketsDir,
       repos,
-      records: new AgentRecords(repos, bus, systemClock),
+      records: new AgentRecords(
+        repos,
+        bus,
+        systemClock,
+        new AgentSessionFiles(
+          repos,
+          systemClock,
+          () => Promise.resolve([join(dir, '.claude')]),
+          logger,
+        ),
+      ),
       bus,
       spawnAgents: useCasesFor(bus).spawnAgents,
+      board: useCasesFor(bus).board,
+      peer: () => Promise.reject(new Error('no peer api in this test')),
       scheduler: new SlotScheduler({
         maxRunning: 6,
         minFreeBytes: 0,
@@ -91,6 +152,7 @@ const setup = async () => {
         logger,
       }),
       logger,
+      ...(beforeStart && { beforeStart }),
     });
     const started = await supervisor.start();
     return { supervisor, events, started };
@@ -109,7 +171,7 @@ const setup = async () => {
     account: undefined,
   });
   const statusOf = async (id: AgentId) => (await repos.agents.findById(id))?.status;
-  return { runtime, launcher, startHost, agent, statusOf };
+  return { runtime, launcher, startHost, agent, statusOf, repos, useCases: useCasesFor(setupBus) };
 };
 
 describe('agent workers', () => {
@@ -120,6 +182,7 @@ describe('agent workers', () => {
       messageId: newMessageId(),
       text: 'run sleep 20',
       source: 'user',
+      attachments: [],
     });
     await vi.waitFor(() => {
       expect(t.runtime.sessions[0]?.sent).toEqual(['run sleep 20']);
@@ -156,7 +219,221 @@ describe('agent workers', () => {
         ({ event }) => event.type === 'agent.entry' && event.entry.kind === 'turn_result',
       ),
     ).toBe(false);
+    // The worker serves what it published, for reads before the session file has it.
+    const live = WorkerLiveResponse.parse(
+      await getJson(join(dir, 'agents', `${t.agent.id}.sock`), workerPaths.live()),
+    );
+    expect(live.entries.map((e) => e.kind)).toEqual([
+      'user_message',
+      'assistant_text',
+      'turn_result',
+    ]);
     expect(t.launcher.workers.size).toBe(1);
+
+    second.supervisor.close();
+    await t.launcher.shutdown('test over');
+  });
+});
+
+/**
+ * A worker on `socketPath` that says hello with `protocolVersion` and takes every command,
+ * keeping what it was sent.
+ */
+const fakeWorker = async (socketPath: string, agentId: AgentId, protocolVersion: number) => {
+  const posts: { path: string; body: unknown }[] = [];
+  let stream: ServerResponse | null = null;
+  const server = createServer((req, res) => {
+    if (req.method === 'GET' && req.url === workerPaths.events()) {
+      res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+      const hello = {
+        protocolVersion,
+        release: '/old',
+        agentId,
+        pid: 1,
+        status: 'idle',
+        slot: 'none',
+      };
+      res.write(`${JSON.stringify({ type: 'hello', hello })}\n`);
+      stream = res;
+      return;
+    }
+    let body = '';
+    req.on('data', (chunk: Buffer) => {
+      body += chunk.toString('utf8');
+    });
+    req.on('end', () => {
+      posts.push({ path: req.url ?? '', body: body === '' ? null : (JSON.parse(body) as unknown) });
+      res.writeHead(202).end();
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+  return {
+    posts,
+    emit: (message: object) => stream?.write(`${JSON.stringify(message)}\n`),
+    close: () => {
+      stream?.end();
+      server.close();
+    },
+  };
+};
+
+describe('agent messages', () => {
+  it('are refused to a worker on an earlier release, and a turn’s hops reach the tools', async () => {
+    const t = await setup();
+    const socketsDir = join(dir, 'agents');
+    mkdirSync(socketsDir, { recursive: true });
+    const worker = await fakeWorker(join(socketsDir, `${t.agent.id}.sock`), t.agent.id, 2);
+    const host = await t.startHost();
+    const message = (source: MessageSource) => ({
+      messageId: newMessageId(),
+      text: 'hi',
+      source,
+      attachments: [],
+    });
+    const peer = { machineId: 'hub', machineName: 'Studio', title: 'Planner' };
+    for (const source of [
+      { agentId: newAgentId(), agentSend: true as const },
+      { agentId: newAgentId(), peer },
+    ]) {
+      await expect(host.supervisor.sendMessage(t.agent.id, message(source))).rejects.toMatchObject({
+        code: 'unavailable',
+        message: expect.stringMatching(/older version/) as unknown,
+      });
+    }
+    // The user's messages and the first prompt of an agent another agent opened still go.
+    await host.supervisor.sendMessage(t.agent.id, message('user'));
+    await host.supervisor.sendMessage(t.agent.id, message({ agentId: newAgentId() }));
+    expect(worker.posts.map((p) => p.path)).toEqual([
+      workerPaths.messages(),
+      workerPaths.messages(),
+    ]);
+
+    // A turn at the end of a chain: agent_send refuses and tells the agent to stop.
+    worker.emit({
+      type: 'tool_call',
+      callId: 'c1',
+      name: PEER_TOOL_NAMES.send,
+      args: { agentId: newAgentId(), text: 'more' },
+      hops: PEER_HOPS_MAX,
+    });
+    await vi.waitFor(() => {
+      expect(worker.posts.at(-1)?.path).toBe(workerPaths.toolResult('c1'));
+    });
+    expect(worker.posts.at(-1)?.body).toMatchObject({
+      isError: true,
+      text: expect.stringMatching(/report to the user/) as unknown,
+    });
+    host.supervisor.close();
+    worker.close();
+  });
+});
+
+describe('worker start', () => {
+  it('runs the before-start step for the agent ahead of launching its worker', async () => {
+    const t = await setup();
+    const seen: [AgentId, number][] = [];
+    const host = await t.startHost((agentId) => {
+      seen.push([agentId, t.launcher.workers.size]);
+      return Promise.resolve();
+    });
+    await host.supervisor.sendMessage(t.agent.id, {
+      messageId: newMessageId(),
+      text: 'hello',
+      source: 'user',
+      attachments: [],
+    });
+    expect(seen).toEqual([[t.agent.id, 0]]);
+    expect(t.launcher.workers.size).toBe(1);
+    host.supervisor.close();
+    await t.launcher.shutdown('test over');
+  });
+});
+
+describe('HandoffScheduler', () => {
+  it('asks a large, idle chat for one handoff per idle period, before its cache expires', async () => {
+    const t = await setup();
+    await t.useCases.settings.updateSettings({ coldContextTokens: 1_000 });
+    const agentNow = async () => {
+      const agent = await t.repos.agents.findById(t.agent.id);
+      if (!agent) throw new Error('missing agent');
+      return agent;
+    };
+    const minutes = (from: string | null, n: number) =>
+      toTimestamp(new Date(Date.parse(from ?? '') + n * 60_000));
+    let now = toTimestamp(new Date());
+    const schedulerOf = (host: Awaited<ReturnType<typeof t.startHost>>) =>
+      new HandoffScheduler({
+        repos: t.repos,
+        clock: { now: () => now },
+        handoff: (id, input) => host.supervisor.handoff(id, input),
+        slotFree: () => true,
+        logger,
+      });
+    const turnDone = async (sends: number, reply: string) => {
+      await vi.waitFor(() => {
+        expect(t.runtime.sessions[0]?.sent).toHaveLength(sends);
+      });
+      const session = t.runtime.sessions[0];
+      session?.emit(
+        { type: 'session', sessionId: 'sess-1' },
+        {
+          type: 'entry',
+          entry: { id: `a:${String(sends)}` as EntryId, kind: 'assistant_text', text: reply },
+        },
+      );
+      session?.endTurn();
+      await vi.waitFor(async () => {
+        expect((await agentNow()).status).toBe('idle');
+        expect((await agentNow()).lastActivityAt).not.toBeNull();
+      });
+      return agentNow();
+    };
+
+    const first = await t.startHost();
+    await first.supervisor.sendMessage(t.agent.id, {
+      messageId: newMessageId(),
+      text: 'fix the parser',
+      source: 'user',
+      attachments: [],
+    });
+    const worked = await turnDone(1, 'fixed');
+    now = minutes(worked.lastActivityAt, 49);
+    expect(await schedulerOf(first).sweep()).toBe(false);
+
+    // A restarted host finds the chat due from the database.
+    first.supervisor.close();
+    const second = await t.startHost();
+    const scheduler = schedulerOf(second);
+    now = minutes(worked.lastActivityAt, 51);
+    expect(await scheduler.sweep()).toBe(true);
+    const handedOff = await turnDone(2, 'HANDOFF');
+    expect(t.runtime.sessions[0]?.sent[1]).toBe(DEFAULT_HANDOFF_INSTRUCTION);
+    expect(handoffWritten(handedOff)).toBe(true);
+    expect(handedOff.handoff?.afterActivityAt).toBe(worked.lastActivityAt);
+    const marks = await t.repos.marks.listByAgent(t.agent.id);
+    const messages = marks.filter((m) => m.kind === 'user_message');
+    expect(messages.map((m) => m.data['handoff'])).toEqual([false, true]);
+
+    // The handoff turn itself does not re-arm it.
+    now = minutes(handedOff.lastActivityAt, 51);
+    expect(await scheduler.sweep()).toBe(false);
+
+    // A message from the user does, but never once the cache has expired.
+    await second.supervisor.sendMessage(t.agent.id, {
+      messageId: newMessageId(),
+      text: 'one more thing',
+      source: 'user',
+      attachments: [],
+    });
+    const again = await turnDone(3, 'done');
+    expect(isHandoffTurn(again)).toBe(false);
+    now = minutes(again.lastActivityAt, 56);
+    expect(await scheduler.sweep()).toBe(false);
+    now = minutes(again.lastActivityAt, 51);
+    await t.useCases.settings.updateSettings({ autoHandoff: false });
+    expect(await scheduler.sweep()).toBe(false);
+    await t.useCases.settings.updateSettings({ autoHandoff: true });
+    expect(await scheduler.sweep()).toBe(true);
 
     second.supervisor.close();
     await t.launcher.shutdown('test over');

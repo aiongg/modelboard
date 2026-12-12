@@ -1,5 +1,7 @@
 import { z } from 'zod';
-import { AgentId } from './ids.ts';
+import { AgentEntry } from './agent-entry.ts';
+import { AgentId, MessageId } from './ids.ts';
+import { Timestamp } from './timestamps.ts';
 import type { PermissionRequestId } from './ids.ts';
 import { HostEvent } from './internal.ts';
 
@@ -9,7 +11,14 @@ import { HostEvent } from './internal.ts';
  * field or message type never changes the meaning of an existing one, and both sides ignore
  * what they do not know.
  */
-export const WORKER_PROTOCOL_VERSION = 1;
+export const WORKER_PROTOCOL_VERSION = 3;
+
+/**
+ * The first protocol version whose workers take messages agents send with `agent_send`
+ * (`MessageSource` with `peer` or `agentSend`): they quote them with their sender and report a
+ * turn's `hops` with its tool calls. Earlier workers would show such a message as the user's.
+ */
+export const AGENT_MESSAGES_PROTOCOL = 3;
 
 export const workerPaths = {
   hello: () => '/worker/hello',
@@ -21,6 +30,8 @@ export const workerPaths = {
   /** Body: InternalPermissionInput. */
   permission: (requestId: PermissionRequestId) =>
     `/worker/permissions/${encodeURIComponent(requestId)}`,
+  /** GET: the worker's live tail, as WorkerLiveResponse. Version 1 workers answer 404. */
+  live: () => '/worker/live',
   /** The agent row changed (model, effort, account). */
   config: () => '/worker/config',
   /** The agent's window was closed: end the turn and the session. */
@@ -29,7 +40,16 @@ export const workerPaths = {
   slot: () => '/worker/slot',
   /** Body: WorkerToolResult, the outcome of a tool call the host ran for the worker. */
   toolResult: (callId: string) => `/worker/tool-calls/${encodeURIComponent(callId)}/result`,
+  /**
+   * Body: WorkerHandoffInput; answer: WorkerHandoffReply. Workers on releases before it answer
+   * 404, and the host leaves their agents alone.
+   */
+  handoff: () => '/worker/handoff',
 } as const;
+
+/** Entries the worker published that the host may not find in the session file yet. */
+export const WorkerLiveResponse = z.object({ entries: z.array(AgentEntry) });
+export type WorkerLiveResponse = z.infer<typeof WorkerLiveResponse>;
 
 /** Whether the worker waits for, or holds, one of the host's turn slots (MAX_RUNNING_AGENTS). */
 export const WorkerSlotState = z.enum(['none', 'waiting', 'held']);
@@ -61,6 +81,11 @@ export const WorkerStreamMessage = z.discriminatedUnion('type', [
     callId: z.string().min(1),
     name: z.string().min(1),
     args: z.unknown(),
+    /**
+     * The turn making the call: the largest `hops` of the agent messages that started it, 0 for
+     * a turn the user or anything else started.
+     */
+    hops: z.number().int().min(0).default(0),
   }),
 ]);
 export type WorkerStreamMessage = z.infer<typeof WorkerStreamMessage>;
@@ -70,3 +95,19 @@ export type WorkerSlotInput = z.infer<typeof WorkerSlotInput>;
 
 export const WorkerToolResult = z.object({ text: z.string(), isError: z.boolean().optional() });
 export type WorkerToolResult = z.infer<typeof WorkerToolResult>;
+
+/**
+ * The host asks for an automatic handoff turn. The worker runs it only if the agent is still as
+ * the host saw it: idle with nothing open, its last turn ended at `afterActivityAt`, no handoff
+ * since, and the turn can start before `notAfter` (when the prompt cache expires).
+ */
+export const WorkerHandoffInput = z.object({
+  messageId: MessageId,
+  text: z.string().trim().min(1),
+  afterActivityAt: Timestamp,
+  notAfter: Timestamp,
+});
+export type WorkerHandoffInput = z.infer<typeof WorkerHandoffInput>;
+
+export const WorkerHandoffReply = z.object({ queued: z.boolean() });
+export type WorkerHandoffReply = z.infer<typeof WorkerHandoffReply>;

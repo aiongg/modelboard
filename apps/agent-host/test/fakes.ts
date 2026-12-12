@@ -7,22 +7,30 @@ import type {
   SessionHooks,
   SessionSpec,
   TurnResultContent,
+  UserPrompt,
 } from '../src/runtime/agent-runtime.ts';
+import { promptText } from '../src/sessions/attachments.ts';
 
 /** Fake Agent SDK sessions: tests drive their output by hand. */
 export class FakeSession implements RuntimeSession {
-  readonly sent: string[] = [];
+  readonly prompts: UserPrompt[] = [];
   closed = false;
   interrupted = 0;
   models: string[] = [];
+  /** Title requests; the test answers each with `resolve`. */
+  readonly titleRequests: { text: string; resolve: (title: string | null) => void }[] = [];
 
   constructor(
     readonly spec: SessionSpec,
     readonly hooks: SessionHooks,
   ) {}
 
-  send(text: string): void {
-    this.sent.push(text);
+  send(prompt: UserPrompt): void {
+    this.prompts.push(prompt);
+  }
+  /** Each prompt's text, its messages joined. */
+  get sent(): string[] {
+    return this.prompts.map((p) => p.messages.map(promptText).join('\n\n'));
   }
   emit(...outputs: RuntimeOutput[]): void {
     for (const o of outputs) this.hooks.onOutput(o);
@@ -42,6 +50,11 @@ export class FakeSession implements RuntimeSession {
   contextUsage() {
     return Promise.resolve({ usedTokens: 1234, maxTokens: 200_000 });
   }
+  generateTitle(text: string): Promise<string | null> {
+    return new Promise((resolve) => {
+      this.titleRequests.push({ text, resolve });
+    });
+  }
   close(): void {
     this.closed = true;
     this.hooks.onEnd(null);
@@ -57,6 +70,9 @@ export class FakeRuntime implements AgentRuntime {
   }
   listModels() {
     return Promise.resolve([...FALLBACK_MODELS]);
+  }
+  listCommands() {
+    return Promise.resolve([]);
   }
 }
 

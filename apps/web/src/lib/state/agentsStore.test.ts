@@ -1,6 +1,8 @@
-import { newAgentId } from '@modelboard/shared';
-import { expect, it, vi } from 'vitest';
+import { MESSAGE_ATTACHMENTS_MAX, newAgentId, newItemId } from '@modelboard/shared';
+import type { MessageAttachment, Timestamp } from '@modelboard/shared';
+import { afterEach, expect, it, vi } from 'vitest';
 import type { AgentGateway } from '../ports/agentGateway.ts';
+import { GatewayError } from '../ports/errors.ts';
 import type { KeyedStorage } from '../ports/keyedStorage.ts';
 import { AgentsStore, type StoredMessage } from './agentsStore.svelte.ts';
 
@@ -14,7 +16,12 @@ const memory = <T>(): KeyedStorage<T> => {
 };
 
 it('keeps drafts and unsent messages across a reload, and sends with the same id', async () => {
-  const storage = { drafts: memory<string>(), outbox: memory<StoredMessage>() };
+  const storage = {
+    drafts: memory<string>(),
+    draftAttachments: memory<readonly MessageAttachment[]>(),
+    outbox: memory<StoredMessage>(),
+    seen: memory<Timestamp>(),
+  };
   const agentId = newAgentId();
   const sendMessage = vi.fn<AgentGateway['sendMessage']>(() => new Promise(() => undefined));
   const before = new AgentsStore({ sendMessage } as unknown as AgentGateway, storage);
@@ -28,4 +35,124 @@ it('keeps drafts and unsent messages across a reload, and sends with the same id
 
   expect(sendMessage.mock.calls[1]).toEqual(sendMessage.mock.calls[0]);
   expect(storage.outbox.loadAll()).toEqual([]);
+});
+
+afterEach(() => vi.useRealTimers());
+
+it('retries loading the transcript while the host is unavailable', async () => {
+  vi.useFakeTimers();
+  const agentId = newAgentId();
+  const listEntries = vi
+    .fn<AgentGateway['listEntries']>()
+    .mockRejectedValueOnce(new GatewayError('down', true, { code: 'host_unavailable' }))
+    .mockResolvedValue([]);
+  const store = new AgentsStore({ listEntries } as unknown as AgentGateway, {
+    drafts: memory<string>(),
+    draftAttachments: memory<readonly MessageAttachment[]>(),
+    outbox: memory<StoredMessage>(),
+    seen: memory<Timestamp>(),
+  });
+  const load = store.ensureEntries(agentId);
+  await vi.advanceTimersByTimeAsync(30_000);
+  await load;
+  expect(listEntries).toHaveBeenCalledTimes(2);
+  expect(store.loaded.has(agentId)).toBe(true);
+  expect(store.errors.has(agentId)).toBe(false);
+});
+
+it('shows other load errors without retrying', async () => {
+  const agentId = newAgentId();
+  const listEntries = vi
+    .fn<AgentGateway['listEntries']>()
+    .mockRejectedValue(new GatewayError('boom', true));
+  const store = new AgentsStore({ listEntries } as unknown as AgentGateway, {
+    drafts: memory<string>(),
+    draftAttachments: memory<readonly MessageAttachment[]>(),
+    outbox: memory<StoredMessage>(),
+    seen: memory<Timestamp>(),
+  });
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  await store.ensureEntries(agentId);
+  expect(listEntries).toHaveBeenCalledTimes(1);
+  expect(store.errors.has(agentId)).toBe(true);
+});
+
+it('keeps attached items in the draft across a reload and sends them with the message', async () => {
+  const storage = {
+    drafts: memory<string>(),
+    draftAttachments: memory<readonly MessageAttachment[]>(),
+    outbox: memory<StoredMessage>(),
+    seen: memory<Timestamp>(),
+  };
+  const agentId = newAgentId();
+  const [note, other] = [newItemId(), newItemId()];
+  const sendMessage = vi.fn<AgentGateway['sendMessage']>(() => new Promise(() => undefined));
+  const before = new AgentsStore({ sendMessage } as unknown as AgentGateway, storage);
+  expect(before.attachItem(agentId, note)).toBe(true);
+  expect(before.attachItem(agentId, note)).toBe(false);
+  expect(before.attachItem(agentId, other)).toBe(true);
+  before.detachItem(agentId, other);
+
+  const reloaded = new AgentsStore({ sendMessage } as unknown as AgentGateway, storage);
+  expect(reloaded.draftAttachments.get(agentId)).toEqual([{ itemId: note }]);
+  reloaded.send(agentId, '');
+  expect(reloaded.draftAttachments.has(agentId)).toBe(false);
+  expect(storage.draftAttachments.loadAll()).toEqual([]);
+
+  // Unsent, the message keeps its attachments through another reload.
+  sendMessage.mockResolvedValue(undefined);
+  const again = new AgentsStore({ sendMessage } as unknown as AgentGateway, storage);
+  await again.resume();
+  expect(sendMessage.mock.calls[1]?.[1]).toMatchObject({
+    text: '',
+    attachments: [{ itemId: note }],
+  });
+  expect(sendMessage.mock.calls[1]).toEqual(sendMessage.mock.calls[0]);
+
+  for (let i = 0; i < MESSAGE_ATTACHMENTS_MAX; i += 1) again.attachItem(agentId, newItemId());
+  expect(again.attachItem(agentId, newItemId())).toBe(false);
+  expect(again.draftAttachments.get(agentId)).toHaveLength(MESSAGE_ATTACHMENTS_MAX);
+});
+
+it('clears a failed load once the chat loads', async () => {
+  const storage = {
+    drafts: memory<string>(),
+    draftAttachments: memory<readonly MessageAttachment[]>(),
+    outbox: memory<StoredMessage>(),
+    seen: memory<Timestamp>(),
+  };
+  const agentId = newAgentId();
+  const listEntries = vi
+    .fn<AgentGateway['listEntries']>()
+    .mockRejectedValueOnce(new Error('timed out'))
+    .mockResolvedValue([]);
+  const store = new AgentsStore({ listEntries } as unknown as AgentGateway, storage);
+  await store.ensureEntries(agentId);
+  expect(store.errors.get(agentId)).toMatch(/Couldn't load the chat/);
+  await store.ensureEntries(agentId);
+  expect(store.errors.has(agentId)).toBe(false);
+});
+
+it('sends a message again after a reload when it failed for a passing reason', async () => {
+  const storage = {
+    drafts: memory<string>(),
+    draftAttachments: memory<readonly MessageAttachment[]>(),
+    outbox: memory<StoredMessage>(),
+    seen: memory<Timestamp>(),
+  };
+  const sendMessage = vi
+    .fn<AgentGateway['sendMessage']>()
+    .mockRejectedValueOnce(new GatewayError('offline', true))
+    .mockResolvedValue(undefined);
+  const gateway = { sendMessage } as unknown as AgentGateway;
+  new AgentsStore(gateway, storage).send(newAgentId(), 'first');
+  await vi.waitFor(() => {
+    expect(storage.outbox.loadAll()[0]?.[1].failed).toBe(true);
+  });
+
+  new AgentsStore(gateway, storage).retryUnsent(() => true);
+
+  await vi.waitFor(() => {
+    expect(storage.outbox.loadAll()).toEqual([]);
+  });
 });

@@ -8,15 +8,6 @@ import type { HostTool, ToolOutcome } from '../runtime/agent-runtime.ts';
 
 export const OPEN_AGENTS_TOOL = 'open_agents';
 
-/** Appended to every agent's system prompt. */
-export const MODELBOARD_PROMPT_NOTE = [
-  'You run inside Modelboard, a board where the user works with several Claude agents, each in',
-  'its own window. When the user asks you to open, start or hand work to separate agents they can',
-  `talk to themselves, use the \`${OPEN_AGENTS_TOOL}\` tool: each new agent gets its own window`,
-  'and starts on the prompt you write, so make each prompt self-contained. For work you do on',
-  'your own behalf, keep using subagents as usual.',
-].join(' ');
-
 const inputShape = {
   agents: z
     .array(
@@ -76,6 +67,7 @@ export const openAgentsTool = (deps: OpenAgentsDeps, parentAgentId: AgentId): Ho
               messageId: newMessageId(),
               text: agents[i]?.prompt ?? '',
               source: { agentId: parentAgentId },
+              attachments: [],
             }),
           ),
         );

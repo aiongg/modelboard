@@ -1,28 +1,33 @@
-import { GRID_SIZE, rectsOverlap, snapToGrid } from '@modelboard/shared';
-import type { Rect, Size } from '@modelboard/shared';
+import { cellOf, planPlacement } from '@modelboard/shared';
+import type { BoardItem, ItemId, Rect, Timestamp } from '@modelboard/shared';
+import { applyItemPatch } from './board-item.ts';
 
-/**
- * Lays windows out in a row starting one grid cell right of `anchor`, top-aligned with it,
- * snapped to the grid. A window that would overlap an obstacle or an earlier window moves
- * right past it.
- */
-export const placeInRowRightOf = (
-  anchor: Rect,
-  sizes: readonly Size[],
-  obstacles: readonly Rect[],
-): Rect[] => {
-  const placed: Rect[] = [];
-  let x = anchor.x + anchor.width + GRID_SIZE;
-  for (const size of sizes) {
-    let rect = snapToGrid({ x, y: anchor.y, ...size });
-    for (;;) {
-      const hit = [...obstacles, ...placed].find((other) => rectsOverlap(rect, other));
-      if (!hit) break;
-      // Snapping moves at most half a cell, less than the one-cell gap, so x always advances.
-      rect = snapToGrid({ ...rect, x: hit.x + hit.width + GRID_SIZE });
-    }
-    placed.push(rect);
-    x = rect.x + rect.width + GRID_SIZE;
-  }
-  return placed;
+export interface ItemPlacement {
+  /** One rect per new window, in order. */
+  rects: Rect[];
+  /** Existing items whose slot was split, already shrunk; the caller saves and publishes them. */
+  resized: BoardItem[];
+}
+
+const rectOf = (i: BoardItem): Rect => ({ x: i.x, y: i.y, width: i.width, height: i.height });
+
+/** Places `count` new windows in the screens layout, beside `anchor` when there is one. */
+export const planItemPlacement = (
+  items: readonly BoardItem[],
+  anchor: BoardItem | undefined,
+  count: number,
+  now: Timestamp,
+): ItemPlacement => {
+  const anchorRect = anchor ? rectOf(anchor) : null;
+  const plan = planPlacement<ItemId>({
+    anchor: anchorRect,
+    windows: items.map((i) => ({ id: i.id, rect: rectOf(i), z: i.z })),
+    preferredCell: anchorRect ? cellOf(anchorRect) : { col: 0, row: 0 },
+    count,
+  });
+  const resized = items.flatMap((i) => {
+    const rect = plan.resized.get(i.id);
+    return rect ? [applyItemPatch(i, rect, now)] : [];
+  });
+  return { rects: plan.rects, resized };
 };

@@ -8,11 +8,10 @@ export const reopenWorkspace = (
   workspace: Workspace,
   maxTabIndex: number | null,
   now: Timestamp,
-  tabIndex?: number,
 ): Workspace => ({
   ...workspace,
   open: true,
-  tabIndex: tabIndex ?? (workspace.open ? workspace.tabIndex : null) ?? nextTabIndex(maxTabIndex),
+  tabIndex: (workspace.open ? workspace.tabIndex : null) ?? nextTabIndex(maxTabIndex),
   lastOpenedAt: now,
 });
 

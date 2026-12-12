@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
   import { dismiss } from '../../lib/actions/dismiss.ts';
+  import BottomSheet from './BottomSheet.svelte';
 
   interface Props {
     open: boolean;
@@ -11,8 +13,16 @@
     anchor?: HTMLElement | undefined;
     /** Which edge of the parent the popover lines up with. */
     align?: 'start' | 'end';
+    /** Opens upward, for toggles at the bottom of their surroundings. */
+    above?: boolean;
     /** Preferred width, e.g. `280px`; never wider than the screen. */
     width?: string;
+    /** Lets side menus extend past the popover on large screens. */
+    flyouts?: boolean;
+    /** Shows as a `BottomSheet` instead: the caller passes whether the layout is compact. */
+    sheet?: boolean;
+    /** The sheet's title; a popover shows none. */
+    title?: string | undefined;
     children: Snippet;
   }
 
@@ -22,26 +32,48 @@
     label,
     anchor,
     align = 'start',
+    above = false,
     width = '380px',
+    flyouts = false,
+    sheet = false,
+    title,
     children,
   }: Props = $props();
+
+  /** An upward popover scrolls rather than leave the top of the screen. */
+  const fitAbove: Attachment<HTMLElement> = (node) => {
+    const parent = node.offsetParent;
+    if (!above || !(parent instanceof HTMLElement)) return;
+    if (getComputedStyle(node).overflowY === 'visible') return;
+    const rect = parent.getBoundingClientRect();
+    // The board may be zoomed.
+    const room = (rect.top - 12) / (rect.width / parent.offsetWidth);
+    node.style.maxHeight = `${String(Math.min(520, room))}px`;
+  };
 </script>
 
-{#if open}
+{#if sheet}
+  <BottomSheet {open} {onClose} {label} {title}>
+    {@render children()}
+  </BottomSheet>
+{:else if open}
   <div
     class="popover"
     class:end={align === 'end'}
+    class:above
+    class:flyouts
     role="dialog"
     aria-label={label}
     style:--popover-width={width}
     {@attach dismiss(onClose, () => anchor)}
+    {@attach fitAbove}
   >
     {@render children()}
   </div>
 {/if}
 
 <style>
-  /* Placed below its positioned parent, aligned to the parent's left edge. */
+  /* Placed below (or above) its positioned parent, aligned to the parent's left edge. */
   .popover {
     position: absolute;
     top: calc(100% + var(--space-2));
@@ -65,14 +97,35 @@
     right: 0;
   }
 
+  .popover.above {
+    top: auto;
+    bottom: calc(100% + var(--space-2));
+  }
+
+  @media (min-width: 601px) {
+    .popover.flyouts {
+      max-height: none;
+      overflow: visible;
+    }
+  }
+
   /* Small screens: full width under the top bar instead of hanging off the anchor. */
   @media (max-width: 600px) {
-    .popover {
+    .popover,
+    .popover.end {
       position: fixed;
       top: calc(var(--topbar-height) + var(--safe-top) + var(--space-1));
       left: var(--space-2);
       right: var(--space-2);
       width: auto;
+    }
+
+    /* Against the parent, so it follows the on-screen keyboard. */
+    .popover.above {
+      position: absolute;
+      top: auto;
+      left: 0;
+      right: 0;
     }
   }
 

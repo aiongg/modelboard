@@ -1,27 +1,40 @@
 import { request } from 'node:http';
 import type { ClientRequest, IncomingMessage } from 'node:http';
-import { ConflictError, InvalidInputError, NotFoundError } from '@modelboard/core';
+import {
+  ConflictError,
+  InvalidInputError,
+  NotFoundError,
+  UnavailableError,
+} from '@modelboard/core';
 import {
   ApiErrorBody,
   HostEvent,
   internalPaths,
+  ListCommandsResponse,
+  ListEntriesResponse,
   ListModelsResponse,
   SSE_HEARTBEAT_MS,
+  TranscriptRetentionResponse,
 } from '@modelboard/shared';
 import type {
+  AgentEntry,
+  AgentEntryKind,
   AgentId,
   InternalMessageInput,
   InternalPermissionInput,
   ModelOption,
   PermissionRequestId,
+  SlashCommand,
+  TranscriptEnd,
+  TranscriptRetention,
 } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { AgentHostClient } from './client.ts';
 import { HostUnavailableError } from './client.ts';
 
 const COMMAND_TIMEOUT_MS = 10_000;
-/** The host asks Claude Code for its models on first use, which can take a while. */
-const MODELS_TIMEOUT_MS = 70_000;
+/** The host asks Claude Code for its models and commands, which can take a while. */
+const LISTING_TIMEOUT_MS = 70_000;
 const RECONNECT_MIN_MS = 500;
 const RECONNECT_MAX_MS = 10_000;
 /** No byte (not even a heartbeat) for this long means the stream is dead. */
@@ -72,6 +85,8 @@ const replyError = (path: string, reply: Reply): Error => {
       return new InvalidInputError(message);
     case 'host_unavailable':
       return new HostUnavailableError(message);
+    case 'unavailable':
+      return new UnavailableError(message);
     default:
       return new Error(`Agent host: ${message}`);
   }
@@ -121,13 +136,58 @@ export class UnixSocketAgentHostClient implements AgentHostClient {
     return this.#command(internalPaths.agentStop(agentId));
   }
 
+  async listEntries(agentId: AgentId, after: number): Promise<AgentEntry[]> {
+    const path = internalPaths.agentEntries(agentId, after);
+    const reply = await this.#request('GET', path);
+    if (reply.status !== 200) throw replyError(path, reply);
+    return ListEntriesResponse.parse(reply.body).entries;
+  }
+
+  listFirst(
+    agentId: AgentId,
+    limit: number,
+    kinds?: readonly AgentEntryKind[],
+  ): Promise<AgentEntry[]> {
+    return this.#transcriptEnd(agentId, 'first', limit, kinds);
+  }
+
+  listRecent(
+    agentId: AgentId,
+    limit: number,
+    kinds?: readonly AgentEntryKind[],
+  ): Promise<AgentEntry[]> {
+    return this.#transcriptEnd(agentId, 'last', limit, kinds);
+  }
+
+  async #transcriptEnd(
+    agentId: AgentId,
+    end: TranscriptEnd,
+    limit: number,
+    kinds: readonly AgentEntryKind[] | undefined,
+  ): Promise<AgentEntry[]> {
+    const path = internalPaths.agentTranscriptEnd(agentId, end, {
+      limit,
+      ...(kinds !== undefined && { kinds: [...kinds] }),
+    });
+    const reply = await this.#request('GET', path);
+    if (reply.status !== 200) throw replyError(path, reply);
+    return ListEntriesResponse.parse(reply.body).entries;
+  }
+
+  async transcriptRetention(): Promise<TranscriptRetention[]> {
+    const path = internalPaths.transcriptRetention();
+    const reply = await this.#request('GET', path, undefined, LISTING_TIMEOUT_MS);
+    if (reply.status !== 200) throw replyError(path, reply);
+    return TranscriptRetentionResponse.parse(reply.body);
+  }
+
   async listModels(): Promise<ModelOption[]> {
     try {
       const reply = await this.#request(
         'GET',
         internalPaths.models(),
         undefined,
-        MODELS_TIMEOUT_MS,
+        LISTING_TIMEOUT_MS,
       );
       if (reply.status === 200) return ListModelsResponse.parse(reply.body).models;
       this.#o.logger.warn({ status: reply.status }, 'agent host refused the model list');
@@ -137,6 +197,24 @@ export class UnixSocketAgentHostClient implements AgentHostClient {
       }
     }
     return [...this.#o.fallbackModels];
+  }
+
+  async listCommands(cwd: string, account: string | null): Promise<SlashCommand[]> {
+    try {
+      const reply = await this.#request(
+        'GET',
+        internalPaths.commands(cwd, account),
+        undefined,
+        LISTING_TIMEOUT_MS,
+      );
+      if (reply.status === 200) return ListCommandsResponse.parse(reply.body).commands;
+      this.#o.logger.warn({ status: reply.status }, 'agent host refused the command list');
+    } catch (err) {
+      if (!(err instanceof HostUnavailableError)) {
+        this.#o.logger.warn({ err }, 'agent host command list unreadable');
+      }
+    }
+    return [];
   }
 
   async health(): Promise<boolean> {

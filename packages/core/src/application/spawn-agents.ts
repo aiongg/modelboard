@@ -1,25 +1,18 @@
-import {
-  GRID_SIZE,
-  ITEM_KIND_SPECS,
-  newAgentId,
-  newItemId,
-  newWorkspaceId,
-  untildify,
-} from '@modelboard/shared';
+import { newAgentId, newItemId, newWorkspaceId, untildify } from '@modelboard/shared';
 import type {
   Agent,
   AgentId,
   BoardItem,
   Effort,
   ModelId,
-  Rect,
+  Workspace,
   WorkspaceEvent,
   WorkspaceId,
 } from '@modelboard/shared';
 import { buildAgent } from '../domain/agent.ts';
 import { buildAgentItem, nextZ } from '../domain/board-item.ts';
+import { planItemPlacement } from '../domain/placement.ts';
 import { InvalidInputError, NotFoundError } from '../domain/errors.ts';
-import { placeInRowRightOf } from '../domain/placement.ts';
 import type { CoreDeps } from './deps.ts';
 import { ensureOpenWorkspace } from './workspaces.ts';
 
@@ -38,12 +31,9 @@ export interface SpawnedAgent {
   item: BoardItem;
 }
 
-/** Where windows go on a board that has no window of the parent: right of the origin. */
-const ORIGIN_ANCHOR: Rect = { x: -GRID_SIZE, y: 0, width: 0, height: 0 };
-
 /**
  * Creates agents opened by another agent, with their windows. Windows on the parent's board go
- * in a row right of the parent's window; a spec with another folder opens (or creates) that
+ * in slots split off the parent's window (the parent's window shrinks); a spec with another folder opens (or creates) that
  * workspace. Model, effort and account default to the parent's. Results follow the specs'
  * order. Starting the agents is the caller's job.
  */
@@ -63,22 +53,28 @@ export const makeSpawnAgents =
       ),
     );
 
-    const published: { workspaceId: WorkspaceId; event: WorkspaceEvent }[] = [];
-    const spawned = await tx.run(async (r) => {
+    const { spawned, published } = await tx.run(async (r) => {
+      const toPublish: { workspaceId: WorkspaceId; event: WorkspaceEvent }[] = [];
       const now = clock.now();
       const parentWorkspace = await r.workspaces.findById(parent.workspaceId);
       if (!parentWorkspace) throw new NotFoundError('workspace', parent.workspaceId);
 
       // Group specs by target workspace so each board is laid out once.
       const groups = new Map<WorkspaceId, number[]>();
+      const touched = new Map<WorkspaceId, Workspace>();
       for (const [index, realPath] of realPaths.entries()) {
-        const workspaceId =
-          realPath === undefined || realPath === parentWorkspace.path
-            ? parentWorkspace.id
-            : (await ensureOpenWorkspace(r, newWorkspaceId(), realPath, now)).workspace.id;
+        let workspaceId = parentWorkspace.id;
+        if (realPath !== undefined && realPath !== parentWorkspace.path) {
+          const { workspace } = await ensureOpenWorkspace(r, newWorkspaceId(), realPath, now);
+          workspaceId = workspace.id;
+          touched.set(workspace.id, workspace);
+        }
         groups.set(workspaceId, [...(groups.get(workspaceId) ?? []), index]);
       }
 
+      for (const [workspaceId, workspace] of touched) {
+        toPublish.push({ workspaceId, event: { type: 'workspace.upserted', workspace } });
+      }
       const results: SpawnedAgent[] = [];
       for (const [workspaceId, indexes] of groups) {
         const [board, items] = await Promise.all([
@@ -87,12 +83,11 @@ export const makeSpawnAgents =
         ]);
         if (!board) throw new NotFoundError('workspace', workspaceId);
         const parentWindow = items.find((i) => i.kind === 'agent' && i.data.agentId === parent.id);
-        const size = ITEM_KIND_SPECS.agent.defaultSize;
-        const rects = placeInRowRightOf(
-          parentWindow ?? ORIGIN_ANCHOR,
-          indexes.map(() => size),
-          items,
-        );
+        const { rects, resized } = planItemPlacement(items, parentWindow, indexes.length, now);
+        for (const item of resized) {
+          await r.items.update(item);
+          toPublish.push({ workspaceId, event: { type: 'board.item_upserted', item } });
+        }
         let z = nextZ(items.reduce<number | null>((max, i) => Math.max(max ?? i.z, i.z), null));
         for (const [n, index] of indexes.entries()) {
           const spec = specs[index];
@@ -114,13 +109,13 @@ export const makeSpawnAgents =
           await r.agents.insert(agent);
           await r.items.insert(item);
           results[index] = { agent, item };
-          published.push(
+          toPublish.push(
             { workspaceId, event: { type: 'agent.upserted', agent } },
             { workspaceId, event: { type: 'board.item_upserted', item } },
           );
         }
       }
-      return results;
+      return { spawned: results, published: toPublish };
     });
     for (const { workspaceId, event } of published) events.publish(workspaceId, event);
     return spawned;

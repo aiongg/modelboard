@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { PermissionDecisionInput, SendMessageInput } from './api.ts';
-import { MessageSource } from './agent-entry.ts';
+import { MessageFields, messageHasContent, PermissionDecisionInput } from './api.ts';
+import { AgentEntryKind, MessageSource, PickupSnapshot } from './agent-entry.ts';
 import { WorkspaceEvent } from './events.ts';
 import type { AgentId, PermissionRequestId } from './ids.ts';
 import { WorkspaceId } from './ids.ts';
@@ -16,15 +16,55 @@ export const internalPaths = {
     `/internal/agents/${id}/permissions/${encodeURIComponent(requestId)}`,
   /** The agent row changed (model, effort, account); the host reloads it. */
   agentConfig: (id: AgentId) => `/internal/agents/${id}/config`,
+  /** GET: entries with seq > `after`, as ListEntriesResponse. */
+  agentEntries: (id: AgentId, after?: number) =>
+    after === undefined
+      ? `/internal/agents/${id}/entries`
+      : `/internal/agents/${id}/entries?after=${after}`,
+  /** GET: the transcript's first or last entries, as ListEntriesResponse. */
+  agentTranscriptEnd: (id: AgentId, end: TranscriptEnd, query: TranscriptEndQuery) =>
+    `/internal/agents/${id}/entries/${end}?limit=${String(query.limit)}` +
+    (query.kinds === undefined ? '' : `&kinds=${query.kinds.join(',')}`),
   /** The agent's window was closed. */
   agentStop: (id: AgentId) => `/internal/agents/${id}/stop`,
   models: () => '/internal/models',
+  transcriptRetention: () => '/internal/transcript-retention',
+  /** `account` null: the default Claude config directory. */
+  commands: (cwd: string, account: string | null) =>
+    `/internal/commands?cwd=${encodeURIComponent(cwd)}` +
+    (account === null ? '' : `&account=${encodeURIComponent(account)}`),
   events: () => '/internal/events',
   health: () => '/internal/health',
 } as const;
 
-/** POST /internal/agents/:id/messages */
-export const InternalMessageInput = SendMessageInput.extend({ source: MessageSource });
+export const TranscriptEnd = z.enum(['first', 'last']);
+export type TranscriptEnd = z.infer<typeof TranscriptEnd>;
+
+export const TRANSCRIPT_END_MAX = 1_000;
+
+/** GET /internal/agents/:id/entries/:end. `kinds`: comma-separated; all kinds when absent. */
+export const TranscriptEndQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(TRANSCRIPT_END_MAX),
+  kinds: z
+    .string()
+    .transform((list) => list.split(','))
+    .pipe(z.array(AgentEntryKind))
+    .optional(),
+});
+export type TranscriptEndQuery = z.infer<typeof TranscriptEndQuery>;
+
+/**
+ * POST /internal/agents/:id/messages. A pickup's first message may be empty. `handoff`: a
+ * handoff request the user asked for, `text` its instruction; it runs as a turn of its own.
+ * Workers on earlier releases ignore the field and run the instruction as a plain message.
+ */
+export const InternalMessageInput = MessageFields.extend({
+  source: MessageSource,
+  pickup: PickupSnapshot.optional(),
+  handoff: z.boolean().optional(),
+}).refine((input) => messageHasContent(input) || input.pickup !== undefined, {
+  error: 'A message needs text or an attachment',
+});
 export type InternalMessageInput = z.infer<typeof InternalMessageInput>;
 
 /** POST /internal/agents/:id/permissions/:requestId */

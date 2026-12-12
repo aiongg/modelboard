@@ -1,14 +1,26 @@
 import { chmodSync, mkdirSync, readdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { NotFoundError } from '@modelboard/core';
-import type { Repositories, SpawnAgents } from '@modelboard/core';
-import { AgentId, WORKER_PROTOCOL_VERSION, workerPaths } from '@modelboard/shared';
+import type { BoardOperations, Repositories, SpawnAgents } from '@modelboard/core';
+import {
+  AGENT_MESSAGES_PROTOCOL,
+  AgentId,
+  WORKER_PROTOCOL_VERSION,
+  WorkerHandoffReply,
+  WorkerLiveResponse,
+  workerPaths,
+} from '@modelboard/shared';
+import { nextProvisionalSeq } from '../sessions/transcript-merge.ts';
 import type {
+  AgentEntry,
   InternalMessageInput,
+  MessageSource,
   PermissionRequestId,
+  WorkerHandoffInput,
   WorkerHello,
   WorkerSlotState,
   WorkerStreamMessage,
+  WorkspaceEvent,
 } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { HostEventBus } from '../link/event-bus.ts';
@@ -17,7 +29,8 @@ import type { LinkCommands } from '../link/server.ts';
 import type { ToolOutcome } from '../runtime/agent-runtime.ts';
 import type { AgentRecords } from '../sessions/agent-records.ts';
 import { recoverAgents } from '../sessions/recovery.ts';
-import { OPEN_AGENTS_TOOL, openAgentsTool } from '../tools/open-agents.ts';
+import { hostTools } from '../tools/index.ts';
+import type { PeerApi } from '../tools/peer.ts';
 import type { WorkerLauncher } from './launcher.ts';
 import type { SlotScheduler } from './slot-scheduler.ts';
 import { openWorkerStream, WorkerGoneError, workerRequest } from './worker-client.ts';
@@ -26,6 +39,28 @@ import type { WorkerReply } from './worker-client.ts';
 const SOCKET_FILE = /^([0-9a-f-]{36})\.sock$/;
 /** Pause before checking whether a worker whose stream ended is still there. */
 const LOST_CHECK_MS = 300;
+/** A transcript read waits this long for a worker's live tail, then goes without it. */
+const LIVE_TAIL_TIMEOUT_MS = 2_000;
+/** A message an agent sent with `agent_send`, here or on another machine. */
+const isAgentSend = (source: MessageSource): boolean =>
+  source !== 'user' && ('peer' in source || source.agentSend === true);
+
+/** The first protocol version whose workers keep a live tail. */
+const LIVE_TAIL_PROTOCOL = 2;
+
+/** No worker that reads session files publishes a seq this low. */
+const ROW_SEQ_LIMIT = 2 ** 32;
+
+/**
+ * A worker of an earlier release numbers its entries by database row, which would sort them
+ * above the whole transcript: give them a provisional seq, from the creation time so that an
+ * update keeps its place.
+ */
+const placeEntry = (event: WorkspaceEvent): WorkspaceEvent => {
+  if (event.type !== 'agent.entry' || event.entry.seq >= ROW_SEQ_LIMIT) return event;
+  const seq = nextProvisionalSeq(0, Date.parse(event.entry.createdAt));
+  return { ...event, entry: { ...event.entry, seq } };
+};
 
 export interface SupervisorDeps {
   launcher: WorkerLauncher;
@@ -36,8 +71,13 @@ export interface SupervisorDeps {
   records: AgentRecords;
   bus: HostEventBus;
   spawnAgents: SpawnAgents;
+  board: BoardOperations;
+  /** This computer's peer api, for the agent tools that reach other agents. */
+  peer: PeerApi;
   scheduler: SlotScheduler;
   logger: Logger;
+  /** Runs before a new worker is started for the agent; a failure is logged and ignored. */
+  beforeStart?: (agentId: AgentId) => Promise<void>;
   /** How long a new worker may take to answer on its socket. */
   startTimeoutMs?: number;
   helloTimeoutMs?: number;
@@ -51,13 +91,26 @@ interface WorkerLink {
   close: () => void;
 }
 
+/** The agent's worker could not be started. */
+export class WorkerStartError extends LinkError {
+  constructor(message: string) {
+    super('host_unavailable', message);
+  }
+}
+
+/**
+ * What a worker answered to a handoff request: `unavailable` when it could not be started or
+ * runs a release without handoffs.
+ */
+export type HandoffAnswer = 'queued' | 'declined' | 'unavailable';
+
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * The agent host's side of the workers (design §11): starts a worker when an agent gets a message,
  * forwards the link's commands to it, passes its events on to the api, hands out turn slots, and
- * runs `open_agents` for it. Closing the supervisor leaves the workers running; the next host
- * adopts them from their sockets.
+ * runs its board tools (`open_agents`, `board_*`). Closing the supervisor leaves the workers
+ * running; the next host adopts them from their sockets.
  */
 export class WorkerSupervisor implements LinkCommands {
   readonly #d: SupervisorDeps;
@@ -118,6 +171,13 @@ export class WorkerSupervisor implements LinkCommands {
     await this.#requireAgent(agentId);
     for (let attempt = 1; ; attempt++) {
       const link = await this.#ensureWorker(agentId);
+      if (isAgentSend(input.source) && link.hello.protocolVersion < AGENT_MESSAGES_PROTOCOL) {
+        throw new LinkError(
+          'unavailable',
+          'that agent is still running an older version of Modelboard, which cannot take ' +
+            'messages from other agents; try again after it has been idle for a while',
+        );
+      }
       try {
         await this.#command(link, workerPaths.messages(), input);
         return;
@@ -128,6 +188,24 @@ export class WorkerSupervisor implements LinkCommands {
         await delay(200 * attempt);
       }
     }
+  }
+
+  /**
+   * Asks the agent's worker, started if need be, for an automatic handoff turn. A worker that
+   * will not start leaves no notice: the user did not ask for anything.
+   */
+  async handoff(agentId: AgentId, input: WorkerHandoffInput): Promise<HandoffAnswer> {
+    let link: WorkerLink;
+    try {
+      link = await this.#ensureWorker(agentId, false);
+    } catch (err) {
+      if (err instanceof WorkerStartError) return 'unavailable';
+      throw err;
+    }
+    const reply = await workerRequest(link.socketPath, 'POST', workerPaths.handoff(), input);
+    if (reply.status === 404) return 'unavailable';
+    if (reply.status !== 200) throw this.#replyError(link, workerPaths.handoff(), reply);
+    return WorkerHandoffReply.parse(reply.body).queued ? 'queued' : 'declined';
   }
 
   async interrupt(agentId: AgentId): Promise<void> {
@@ -160,6 +238,33 @@ export class WorkerSupervisor implements LinkCommands {
     } catch (err) {
       if (err instanceof NotFoundError || err instanceof WorkerGoneError) return false;
       throw err;
+    }
+  }
+
+  /**
+   * The entries the agent's worker published that may not be in its session file yet; null when
+   * the agent has no worker. A worker that cannot answer counts as having an empty tail.
+   */
+  async liveTail(agentId: AgentId): Promise<AgentEntry[] | null> {
+    const link = this.#links.get(agentId);
+    if (!link) return null;
+    if (link.hello.protocolVersion < LIVE_TAIL_PROTOCOL) return [];
+    try {
+      const reply = await workerRequest(
+        link.socketPath,
+        'GET',
+        workerPaths.live(),
+        undefined,
+        LIVE_TAIL_TIMEOUT_MS,
+      );
+      if (reply.status === 404) return [];
+      if (reply.status !== 200) throw this.#replyError(link, workerPaths.live(), reply);
+      return WorkerLiveResponse.parse(reply.body).entries;
+    } catch (err) {
+      if (!(err instanceof WorkerGoneError)) {
+        this.#d.logger.warn({ err, agentId }, 'reading the worker live tail failed');
+      }
+      return [];
     }
   }
 
@@ -209,12 +314,13 @@ export class WorkerSupervisor implements LinkCommands {
     return join(this.#d.socketsDir, `${agentId}.sock`);
   }
 
-  #ensureWorker(agentId: AgentId): Promise<WorkerLink> {
+  /** `notify`: a worker that will not start leaves a notice in the transcript. */
+  #ensureWorker(agentId: AgentId, notify = true): Promise<WorkerLink> {
     const existing = this.#links.get(agentId);
     if (existing) return Promise.resolve(existing);
     let starting = this.#starting.get(agentId);
     if (!starting) {
-      starting = this.#startWorker(agentId).finally(() => {
+      starting = this.#startWorker(agentId, notify).finally(() => {
         this.#starting.delete(agentId);
       });
       this.#starting.set(agentId, starting);
@@ -222,7 +328,7 @@ export class WorkerSupervisor implements LinkCommands {
     return starting;
   }
 
-  async #startWorker(agentId: AgentId): Promise<WorkerLink> {
+  async #startWorker(agentId: AgentId, notify: boolean): Promise<WorkerLink> {
     const { launcher, logger, records } = this.#d;
     try {
       return await this.#connect(agentId);
@@ -231,12 +337,21 @@ export class WorkerSupervisor implements LinkCommands {
     }
     const socketPath = this.#socketFor(agentId);
     try {
+      await this.#d.beforeStart?.(agentId);
+    } catch (err) {
+      logger.warn({ err, agentId }, 'preparing the agent before its worker starts failed');
+    }
+    try {
       await launcher.launch(agentId, socketPath);
     } catch (err) {
       logger.error({ err, agentId }, 'starting the agent worker failed');
-      const reason = err instanceof Error ? err.message : String(err);
-      await records.notice(agentId, `Could not start the agent: ${reason}`).catch(() => undefined);
-      throw new LinkError('host_unavailable', 'The agent could not be started');
+      if (notify) {
+        const reason = err instanceof Error ? err.message : String(err);
+        await records
+          .notice(agentId, `Could not start the agent: ${reason}`)
+          .catch(() => undefined);
+      }
+      throw new WorkerStartError('The agent could not be started');
     }
     const deadline = Date.now() + (this.#d.startTimeoutMs ?? 30_000);
     for (;;) {
@@ -245,7 +360,7 @@ export class WorkerSupervisor implements LinkCommands {
       } catch (err) {
         if (Date.now() > deadline) {
           logger.error({ err, agentId }, 'the agent worker did not answer');
-          throw new LinkError('host_unavailable', 'The agent did not start in time');
+          throw new WorkerStartError('The agent did not start in time');
         }
         await delay(100);
       }
@@ -303,13 +418,13 @@ export class WorkerSupervisor implements LinkCommands {
   #onMessage(link: WorkerLink, message: WorkerStreamMessage): void {
     switch (message.type) {
       case 'event':
-        this.#d.bus.publish(message.event.workspaceId, message.event.event);
+        this.#d.bus.publish(message.event.workspaceId, placeEntry(message.event.event));
         return;
       case 'slot':
         this.#onSlot(link, message.state);
         return;
       case 'tool_call':
-        void this.#runTool(link, message.callId, message.name, message.args);
+        void this.#runTool(link, message.callId, message.name, message.args, message.hops);
         return;
       case 'hello':
         return;
@@ -344,21 +459,25 @@ export class WorkerSupervisor implements LinkCommands {
     }
   }
 
-  async #runTool(link: WorkerLink, callId: string, name: string, args: unknown): Promise<void> {
-    const { logger, spawnAgents } = this.#d;
-    let outcome: ToolOutcome;
-    if (name === OPEN_AGENTS_TOOL) {
-      const tool = openAgentsTool(
-        { spawnAgents, sendMessage: (id, input) => this.sendMessage(id, input) },
-        link.agentId,
-      );
-      outcome = await tool.handler(args).catch((err: unknown) => {
-        logger.error({ err, agentId: link.agentId }, 'open_agents failed');
-        return { text: `Opening agents failed: ${String(err)}`, isError: true };
-      });
-    } else {
-      outcome = { text: `This agent host has no tool named ${name}.`, isError: true };
-    }
+  async #runTool(
+    link: WorkerLink,
+    callId: string,
+    name: string,
+    args: unknown,
+    hops: number,
+  ): Promise<void> {
+    const { logger, spawnAgents, board, peer } = this.#d;
+    const tool = hostTools(
+      { spawnAgents, board, peer, sendMessage: (id, input) => this.sendMessage(id, input) },
+      link.agentId,
+      hops,
+    ).find((t) => t.name === name);
+    const outcome: ToolOutcome = tool
+      ? await tool.handler(args).catch((err: unknown) => {
+          logger.error({ err, agentId: link.agentId, tool: name }, 'host tool failed');
+          return { text: `${name} failed: ${String(err)}`, isError: true };
+        })
+      : { text: `This agent host has no tool named ${name}.`, isError: true };
     try {
       await this.#command(link, workerPaths.toolResult(callId), outcome);
     } catch (err) {

@@ -1,0 +1,118 @@
+<script lang="ts">
+  import Check from '@lucide/svelte/icons/check';
+  import type { Account } from '@modelboard/shared';
+  import { accountChoices } from '../../lib/core/accounts.ts';
+  import Icon from '../atoms/Icon.svelte';
+  import type { PlanUsage } from '../types.ts';
+  import QuotaDetails from './QuotaDetails.svelte';
+
+  interface Props {
+    /** Null: the agent uses whichever account is active. */
+    account: string | null;
+    accounts: readonly Account[];
+    /** Plan usage of an account (`null`: the active one), from any machine. */
+    planUsage?: ((account: string | null) => PlanUsage | null) | undefined;
+    /** An account was picked, the current one included. */
+    onPick: (account: string | null) => void;
+  }
+
+  let { account, accounts, planUsage = () => null, onPick }: Props = $props();
+
+  /** The list shows inside menus, so it mounts as it opens: reset times count from then. */
+  const now = Date.now();
+  const headingId = $props.id();
+  const choices = $derived(accountChoices(accounts));
+</script>
+
+<div class="accounts">
+  <p class="heading" id={headingId}>Claude account</p>
+  <ul class="list" aria-labelledby={headingId}>
+    {#each choices as choice (choice.value ?? '')}
+      {@const usage = planUsage(choice.value)}
+      <li>
+        <button
+          type="button"
+          class="option"
+          aria-pressed={choice.value === account}
+          onclick={() => {
+            onPick(choice.value);
+          }}
+        >
+          <span class="labels">
+            <span>{choice.label}</span>
+            {#if choice.detail}<span class="detail">{choice.detail}</span>{/if}
+            {#if choice.signedOut}<span class="signed-out">Not signed in here</span>{/if}
+            {#if usage && choice.showUsage}<QuotaDetails {usage} {now} compact />{/if}
+          </span>
+          {#if choice.value === account}<Icon icon={Check} size={14} />{/if}
+        </button>
+      </li>
+    {/each}
+  </ul>
+</div>
+
+<style>
+  .accounts {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+
+  .heading {
+    margin: 0;
+    padding: var(--space-1) var(--space-2) 0;
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+  }
+
+  .list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    width: 100%;
+    min-height: max(var(--control-size-sm), var(--touch-min, 0px));
+    padding: var(--space-1) var(--space-2);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    font-size: var(--text-sm);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .option:hover {
+    background: var(--color-surface-hover);
+  }
+
+  .option[aria-pressed='true'] {
+    color: var(--color-accent);
+  }
+
+  .labels {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .detail {
+    overflow: hidden;
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+    text-overflow: ellipsis;
+  }
+
+  .signed-out {
+    color: var(--color-warning);
+    font-size: var(--text-xs);
+  }
+</style>

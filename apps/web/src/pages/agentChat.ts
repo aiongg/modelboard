@@ -4,22 +4,32 @@ import {
   type Agent,
   type AgentEntry,
   type AgentId,
+  type ItemId,
+  type MachineId,
+  type MessageAttachment,
   type WorkspaceId,
 } from '@modelboard/shared';
 import type { AgentChatActions, AgentChatData } from '../components/types.ts';
 import { nowTimestamp } from '../lib/core/clock.ts';
 import type { OutgoingMessage } from '../lib/core/transcript.ts';
 import type { AgentsStore } from '../lib/state/agentsStore.svelte.ts';
-import type { SettingsStore } from '../lib/state/settingsStore.svelte.ts';
+import type { BoardStore } from '../lib/state/boardStore.svelte.ts';
+import type { CommandsStore } from '../lib/state/commandsStore.svelte.ts';
+import type { MachinesStore } from '../lib/state/machinesStore.svelte.ts';
+import type { MachineSettings, SettingsStore } from '../lib/state/settingsStore.svelte.ts';
+import type { UploadsStore } from '../lib/state/uploadsStore.svelte.ts';
+import type { AgentUploadActions } from './fileUploads.ts';
+import { draftChipView, sentChipView, writtenChipView } from './itemChips.ts';
 
 const NO_ENTRIES: readonly AgentEntry[] = [];
 const NO_MESSAGES: readonly OutgoingMessage[] = [];
+const NO_ATTACHMENTS: readonly MessageAttachment[] = [];
 
 /** Shown until the agent's record arrives (its window can come first). */
 const placeholderAgent = (
   id: AgentId,
   workspaceId: WorkspaceId,
-  settings: SettingsStore,
+  settings: MachineSettings,
 ): Agent => {
   const now = nowTimestamp();
   return {
@@ -32,22 +42,33 @@ const placeholderAgent = (
     parentAgentId: null,
     claudeSessionId: null,
     status: 'idle',
+    turnStartedAt: null,
     lastActivityAt: null,
     usage: EMPTY_USAGE,
     context: null,
+    handoff: null,
+    pendingPickup: null,
     createdAt: now,
     updatedAt: now,
   };
 };
 
-/** A live view of one agent's chat over the stores: every field reads them when used. */
+/**
+ * A live view of one agent's chat over the stores: every field reads them when used. Models and
+ * accounts are those of `machine`, the instance the workspace lives on (`null`: this one).
+ */
 export const agentChatData = (
   agents: AgentsStore,
   settings: SettingsStore,
+  board: BoardStore,
+  commands: CommandsStore,
   id: AgentId,
   workspaceId: WorkspaceId,
+  uploads: UploadsStore,
+  machine: () => MachineId | null = () => null,
+  machineName: (machine: MachineId | null) => string = () => 'another machine',
 ): AgentChatData => {
-  const placeholder = placeholderAgent(id, workspaceId, settings);
+  const placeholder = placeholderAgent(id, workspaceId, settings.of(machine()));
   return {
     get agent() {
       return agents.get(id) ?? placeholder;
@@ -61,6 +82,17 @@ export const agentChatData = (
     get draft() {
       return agents.drafts.get(id) ?? '';
     },
+    get attachments() {
+      return (agents.draftAttachments.get(id) ?? NO_ATTACHMENTS).map(({ itemId }) => {
+        const upload = uploads.states.get(itemId);
+        const chip = draftChipView(board, agents, itemId);
+        return upload
+          ? { ...chip, upload: { progress: upload.progress, error: upload.error } }
+          : chip;
+      });
+    },
+    sentChip: (attached) => sentChipView(board, agents, attached),
+    writtenChip: (written) => writtenChipView(board, agents, written),
     get outbox() {
       return agents.outbox.get(id) ?? NO_MESSAGES;
     },
@@ -70,17 +102,62 @@ export const agentChatData = (
     get error() {
       return agents.errors.get(id) ?? null;
     },
+    get activity() {
+      return agents.activity(agents.get(id) ?? placeholder);
+    },
     get models() {
-      return settings.models;
+      return settings.of(machine()).models;
     },
     get accounts() {
-      return settings.accounts;
+      return settings.of(machine()).accounts;
+    },
+    planUsage: (account) => {
+      const here = machine();
+      const name = account ?? settings.of(here).accounts.find((a) => a.active)?.name;
+      const shared = name === undefined ? null : settings.quota(here, name);
+      if (shared === null) return null;
+      return {
+        reading: shared.reading,
+        from: shared.machine === here ? null : machineName(shared.machine),
+      };
     },
     agentTitle: (other) => agents.get(other)?.title ?? null,
+    get coldLimits() {
+      return settings.settings;
+    },
+    get commands() {
+      return commands.get(workspaceId, (agents.get(id) ?? placeholder).account);
+    },
   };
 };
 
-export const agentChatActions = (agents: AgentsStore, id: AgentId): AgentChatActions => ({
+/**
+ * Where plan usage comes from: every instance that answers (a plan belongs to the person, so any
+ * machine's reading counts), and their names for "read on …".
+ */
+export const quotaSources = (machines: MachinesStore) => ({
+  name: (id: MachineId | null): string =>
+    id === null ? 'this machine' : (machines.get(id)?.name ?? 'another machine'),
+  online: (): (MachineId | null)[] => [
+    null,
+    ...machines.list.filter((m) => m.online).map((m) => m.id),
+  ],
+});
+
+/** `onOpenItem` also shows the new chat after a pickup. */
+export const agentChatActions = (
+  agents: AgentsStore,
+  board: BoardStore,
+  commands: CommandsStore,
+  id: AgentId,
+  workspaceId: WorkspaceId,
+  onOpenItem: (itemId: ItemId) => void,
+  uploadActions: AgentUploadActions,
+  links: Pick<AgentChatActions, 'linkFile' | 'onOpenFile'>,
+  onNeedQuota: () => void,
+): AgentChatActions => ({
+  ...links,
+  onNeedQuota,
   onLoad: () => {
     void agents.ensureEntries(id);
   },
@@ -90,9 +167,30 @@ export const agentChatActions = (agents: AgentsStore, id: AgentId): AgentChatAct
   onDraft: (text) => {
     agents.setDraft(id, text);
   },
+  onNeedCommands: () => {
+    const agent = agents.get(id);
+    if (agent) void commands.load(workspaceId, agent.account);
+  },
   onSend: (text) => {
     agents.send(id, text);
   },
+  onPickUp: () => {
+    const itemId = board.pickUp(id);
+    if (itemId) onOpenItem(itemId);
+  },
+  onHandOff: () => {
+    agents.handOff(id);
+  },
+  onDetach: (itemId) => {
+    uploadActions.detach(itemId);
+  },
+  onAttachFiles: (list) => {
+    uploadActions.attach(list);
+  },
+  onRetryUpload: (itemId) => {
+    uploadActions.retry(itemId);
+  },
+  onOpenItem,
   onRetry: (messageId) => {
     agents.retry(id, messageId);
   },

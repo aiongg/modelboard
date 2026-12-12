@@ -5,7 +5,9 @@ import type {
   Effort,
   EntryId,
   ModelOption,
+  SlashCommand,
 } from '@modelboard/shared';
+import type { ImageMediaType } from '@modelboard/core';
 import { z } from 'zod';
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -17,12 +19,22 @@ export type TurnResultContent = Extract<EntryContent, { kind: 'turn_result' }>;
 /** What a live session reports, already mapped from the SDK's messages. */
 export type RuntimeOutput =
   | { type: 'session'; sessionId: string }
-  /** Insert or replace the entry with this id. */
-  | { type: 'entry'; entry: EntryContent }
+  /**
+   * Insert or replace the entry with this id. `thread` is set, to the subagent's tool-use id,
+   * for output from inside a subagent: it belongs to that subagent's conversation.
+   */
+  | { type: 'entry'; entry: EntryContent; thread?: string }
   /** Live partial text of an entry that is still streaming. */
   | { type: 'delta'; entryId: EntryId; kind: 'text' | 'thinking'; text: string }
   /** The turn ended; its usage is this turn's share only. */
-  | { type: 'turn_end'; entry: TurnResultContent };
+  | { type: 'turn_end'; entry: TurnResultContent }
+  /** A background task (subagent, shell command, monitor) started or ended. */
+  | { type: 'task'; taskId: string; running: boolean }
+  /**
+   * The session started or finished working. Authoritative for when a turn is over, and the only
+   * sign of a turn the session starts by itself (after a background task finished).
+   */
+  | { type: 'busy'; busy: boolean };
 
 export interface PermissionAsk {
   toolName: string;
@@ -30,6 +42,10 @@ export interface PermissionAsk {
   /** The prompt sentence Claude Code renders, e.g. "Claude wants to read foo.txt". */
   title: string | null;
   reason: string | null;
+  /** The tool call asking; its entry id when it runs in the main conversation. */
+  toolUseId: string | null;
+  /** Set when the call comes from inside a subagent. */
+  subagentId: string | null;
   /** Aborted when the turn is interrupted or the session closes. */
   signal: AbortSignal;
 }
@@ -95,12 +111,56 @@ export interface SessionHooks {
   onEnd: (error: Error | null) => void;
 }
 
+export type PromptBlock =
+  | { type: 'text'; text: string }
+  | { type: 'image'; mediaType: ImageMediaType; /** Base64. */ data: string };
+
+/** One user message as the model receives it: plain text, or text and images in order. */
+export type MessagePrompt = string | readonly PromptBlock[];
+
+/**
+ * What the user sent, as one prompt. `uuid` becomes the uuid of the prompt's line in the
+ * session file.
+ */
+export interface UserPrompt {
+  uuid: string;
+  messages: readonly MessagePrompt[];
+}
+
+const messageBlocks = (message: MessagePrompt): readonly PromptBlock[] =>
+  typeof message === 'string' ? [{ type: 'text', text: message }] : message;
+
+/**
+ * A prompt's content: a single plain-text message goes as plain text (slash commands keep
+ * working); otherwise each message's blocks, in order, so no block holds two messages.
+ */
+export const promptContent = (prompt: UserPrompt): string | readonly PromptBlock[] => {
+  const [only] = prompt.messages;
+  if (prompt.messages.length === 1 && typeof only === 'string') return only;
+  return prompt.messages.flatMap(messageBlocks);
+};
+
+/** Where each message starts among `promptContent`'s blocks. */
+export const messageBlockStarts = (messages: readonly MessagePrompt[]): number[] => {
+  let next = 0;
+  return messages.map((message) => {
+    const start = next;
+    next += messageBlocks(message).length;
+    return start;
+  });
+};
+
 /** One open conversation with Claude; each `send` starts a turn. */
 export interface RuntimeSession {
-  send: (text: string) => void;
+  send: (prompt: UserPrompt) => void;
   interrupt: () => Promise<void>;
   setModel: (model: string) => Promise<void>;
   contextUsage: () => Promise<AgentContext | null>;
+  /**
+   * A short title for a conversation that starts with `description`, or null when there is none.
+   * Settles when the session closes.
+   */
+  generateTitle: (description: string) => Promise<string | null>;
   close: () => void;
 }
 
@@ -108,4 +168,6 @@ export interface AgentRuntime {
   openSession: (spec: SessionSpec, hooks: SessionHooks) => RuntimeSession;
   /** Models the installed Claude Code offers. */
   listModels: () => Promise<ModelOption[]>;
+  /** Slash commands and skills of sessions in `cwd`; `configDir` selects the Claude account. */
+  listCommands: (cwd: string, configDir: string | null) => Promise<SlashCommand[]>;
 }

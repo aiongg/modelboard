@@ -1,18 +1,28 @@
 import type {
+  AccountLogin,
   Account,
+  AccountQuota,
   Agent,
   AgentConfigFields,
   AgentEntry,
-  AgentEntryDraft,
+  AgentEntryKind,
   AgentId,
   AgentRuntimeFields,
   AgentStatus,
   Board,
   BoardId,
   BoardItem,
+  DiffFile,
+  DiffSide,
+  GitBranch,
+  ChatActivity,
+  GithubItemsResponse,
   DirEntry,
   EntryId,
+  FileEntry,
+  FileStat,
   ItemId,
+  PickupSnapshot,
   Settings,
   Timestamp,
   Workspace,
@@ -46,6 +56,8 @@ export interface BoardItemRepository {
   /** Items on the workspace's board, back to front (z, then createdAt). */
   listByWorkspace(workspaceId: WorkspaceId): Promise<BoardItem[]>;
   findById(id: ItemId): Promise<LocatedItem | undefined>;
+  /** The agent's window, if it has one (at most one: the storage enforces it). */
+  findByAgent(agentId: AgentId): Promise<LocatedItem | undefined>;
   /** Highest z on the board, or null when it is empty. */
   maxZ(boardId: BoardId): Promise<number | null>;
   insert(item: BoardItem): Promise<void>;
@@ -54,30 +66,118 @@ export interface BoardItemRepository {
   delete(id: ItemId): Promise<void>;
 }
 
+export interface HandoffDue {
+  readonly endedBefore: Timestamp;
+  readonly endedAfter: Timestamp;
+  readonly minContextTokens: number;
+}
+
 export interface AgentRepository {
   /** Oldest first. */
   listByWorkspace(workspaceId: WorkspaceId): Promise<Agent[]>;
   findById(id: AgentId): Promise<Agent | undefined>;
+  /** The workspace's agents without a window on its board, newest activity first. */
+  listClosedByWorkspace(workspaceId: WorkspaceId): Promise<Agent[]>;
+  /**
+   * In every workspace: chats with a window that are in a turn or have finished one, and closed
+   * chats waiting for a permission decision.
+   */
+  listActivity(): Promise<ChatActivity[]>;
+  /** Agents with a window, in every workspace, oldest first. */
+  listWithWindow(): Promise<Agent[]>;
   /** Agents in any workspace whose status is one of `statuses`. */
   listByStatus(statuses: readonly AgentStatus[]): Promise<Agent[]>;
-  insert(agent: Agent): Promise<void>;
+  /**
+   * Idle agents with a window whose last turn ended in (`endedAfter`, `endedBefore`], with at
+   * least `minContextTokens` of context, and whose last turn was not an automatic handoff.
+   */
+  listHandoffDue(due: HandoffDue): Promise<Agent[]>;
+  /** `pendingPickup`: the pickup the new agent waits on (`Agent.pendingPickup` is its summary). */
+  insert(agent: Agent, pendingPickup?: PickupSnapshot | null): Promise<void>;
+  /** The pickup the agent waits on, with the old chat's context as at pickup. */
+  findPendingPickup(id: AgentId): Promise<PickupSnapshot | null>;
+  /** Written by the api only: at pickup, and when the first message takes it. */
+  setPendingPickup(id: AgentId, pickup: PickupSnapshot | null, updatedAt: Timestamp): Promise<void>;
   /** Writes only the browser-owned fields; the api is their one writer. */
   updateConfig(id: AgentId, fields: AgentConfigFields, updatedAt: Timestamp): Promise<void>;
   /** Writes only the host-owned fields; the agent host is their one writer. */
   updateRuntime(id: AgentId, fields: AgentRuntimeFields, updatedAt: Timestamp): Promise<void>;
+  /**
+   * Titles an agent that still has the default title and returns it; otherwise writes nothing.
+   * The one browser-owned field the host writes too: conditional, so a rename always wins.
+   */
+  setTitleIfDefault(id: AgentId, title: string, updatedAt: Timestamp): Promise<Agent | undefined>;
 }
 
-export interface AgentEntryRepository {
-  /** Entries with seq > afterSeq, oldest first, at most `limit`. */
-  listAfter(agentId: AgentId, afterSeq: number, limit: number): Promise<AgentEntry[]>;
-  findById(id: EntryId): Promise<AgentEntry | undefined>;
-  /** The agent's permission requests still waiting for a decision, oldest first. */
-  listPendingPermissions(agentId: AgentId): Promise<AgentEntry[]>;
-  /**
-   * Inserts the entry with the agent's next seq, or replaces the content of the entry with the
-   * same id (keeping its seq and createdAt). Returns the stored entry.
-   */
-  upsert(entry: AgentEntryDraft): Promise<AgentEntry>;
+export const MARK_KINDS = ['user_message', 'permission_request', 'turn_result', 'notice'] as const;
+export type MarkKind = (typeof MARK_KINDS)[number];
+
+/** A chat entry the session files lack, anchored after the entry it follows. */
+export interface AgentMark {
+  /** The entry id. */
+  id: EntryId;
+  agentId: AgentId;
+  /** Write order, from 1. */
+  seq: number;
+  kind: MarkKind;
+  sessionOrdinal: number | null;
+  afterEntryId: EntryId | null;
+  /** user_message: the session-file line and block carrying the text. */
+  claudeUuid: string | null;
+  blockIndex: number | null;
+  /** The kind-specific fields (user_message text is kept only until the file confirms it). */
+  data: Record<string, unknown>;
+  createdAt: Timestamp;
+}
+
+export type AgentMarkDraft = Omit<AgentMark, 'seq'>;
+
+export interface AgentMarkRepository {
+  /** Stores the mark with the agent's next seq. */
+  insert(mark: AgentMarkDraft): Promise<AgentMark>;
+  /** Replaces the given fields; undefined fields stay. Returns the mark, or undefined if absent. */
+  update(
+    id: EntryId,
+    patch: Partial<Pick<AgentMark, 'sessionOrdinal' | 'afterEntryId' | 'data'>>,
+  ): Promise<AgentMark | undefined>;
+  findById(id: EntryId): Promise<AgentMark | undefined>;
+  /** Oldest (lowest seq) first. */
+  listByAgent(agentId: AgentId): Promise<AgentMark[]>;
+  /** One query for all agents, ordered by agent then seq. */
+  listByAgents(agentIds: readonly AgentId[]): Promise<Map<AgentId, AgentMark[]>>;
+  /** Records the session-file line and block that carry a user message. */
+  setClaudeRef(id: EntryId, claudeUuid: string, blockIndex: number): Promise<void>;
+}
+
+export interface AgentSession {
+  agentId: AgentId;
+  /** 1-based, in the order the agent's sessions began. */
+  ordinal: number;
+  claudeSessionId: string;
+  configDir: string | null;
+  createdAt: Timestamp;
+}
+
+export interface AgentSessionRepository {
+  /** Returns the agent's session with this id; a new one gets the next ordinal. */
+  upsert(
+    agentId: AgentId,
+    claudeSessionId: string,
+    createdAt: Timestamp,
+    configDir?: string | null,
+  ): Promise<AgentSession>;
+  /** Ordered by ordinal. */
+  listByAgent(agentId: AgentId): Promise<AgentSession[]>;
+  setConfigDir(agentId: AgentId, ordinal: number, configDir: string): Promise<void>;
+}
+
+/** Chat content rows from before transcripts moved to session files, until pruned. */
+export interface LegacyEntryRepository {
+  /** Oldest (lowest seq) first. */
+  listByAgent(agentId: AgentId): Promise<AgentEntry[]>;
+  deleteByIds(ids: readonly EntryId[]): Promise<void>;
+  /** Agents that still have rows. */
+  agentIdsWithEntries(): Promise<AgentId[]>;
 }
 
 export interface SettingsRepository {
@@ -91,11 +191,18 @@ export interface Repositories {
   boards: BoardRepository;
   items: BoardItemRepository;
   agents: AgentRepository;
-  entries: AgentEntryRepository;
+  marks: AgentMarkRepository;
+  sessions: AgentSessionRepository;
+  legacyEntries: LegacyEntryRepository;
   settings: SettingsRepository;
 }
 
 export interface TransactionRunner {
+  /**
+   * Runs `work` in one transaction, which sees one snapshot of the database. `work` may run
+   * again when the transaction conflicts with a concurrent one: it does only database and clock
+   * work and keeps its effects in its result.
+   */
   run<T>(work: (repos: Repositories) => Promise<T>): Promise<T>;
 }
 
@@ -122,6 +229,100 @@ export interface FileSystem {
   /** Creates `name` inside `parent` (fine if it exists) and returns its real path. */
   mkdir(parent: string, name: string): Promise<string>;
   isGitRepo(path: string): Promise<boolean>;
+
+  // Inside a workspace folder `root`, for file windows. `path` is relative to `root` in canonical
+  // form (`WorkspaceFilePath`); PathNotAllowedError when it resolves outside `root`, NotFoundError
+  // when it is missing.
+
+  /** The file or folder at `path`, with its real path for reading. */
+  statInside(root: string, path: string): Promise<FileStat & { realPath: string }>;
+  /**
+   * The folder's entries. Left out: `.git`, `node_modules`, `target`, entries git ignores, and
+   * symlinks that are broken or lead outside `root`.
+   */
+  listInside(root: string, path: string): Promise<FileEntry[]>;
+  /**
+   * Paths of the files under `root`, relative to it, at most `max`. In a git repository: tracked
+   * and untracked files git does not ignore. Elsewhere a walk that skips `.git`,
+   * `node_modules` and `target`. `truncated` when there were more.
+   */
+  listAll(root: string, max: number): Promise<{ paths: string[]; truncated: boolean }>;
+  /** Up to `maxBytes` from the start of the file at a real path from `statInside`. */
+  readHead(realPath: string, maxBytes: number): Promise<Uint8Array>;
+  /**
+   * Creates the file at `path` with `data`, and its missing parent folders, all inside `root`.
+   * Never replaces anything: false when the file exists already. The file appears whole or not
+   * at all.
+   */
+  writeNewInside(root: string, path: string, data: Uint8Array): Promise<boolean>;
+}
+
+/** One line holding matches; `ranges` are `[start, end)` offsets into `text` (UTF-16 units). */
+export interface TextSearchHit {
+  /** As the search reports it: relative to the searched folder. */
+  path: string;
+  /** 1-based. */
+  line: number;
+  /** The whole line, without its line break. */
+  text: string;
+  ranges: [number, number][];
+}
+
+export interface TextSearchOptions {
+  caseSensitive: boolean;
+  /** Stop after this many matching lines in all; `truncated` when there were more. */
+  maxLines: number;
+  /** Matching lines taken from one file at most. */
+  maxPerFile: number;
+  /** Abandons the search (the request that asked for it went away). */
+  signal?: AbortSignal;
+}
+
+/**
+ * Plain-text search (the query as typed, not a pattern) over the files under a folder, skipping
+ * what git ignores and the folders `FileSystem.listInside` leaves out. Never follows symlinks.
+ * UnavailableError when the search tool is missing.
+ */
+export interface TextSearch {
+  search(
+    root: string,
+    query: string,
+    options: TextSearchOptions,
+  ): Promise<{ hits: TextSearchHit[]; truncated: boolean }>;
+}
+
+export interface ChatSearchHit {
+  claudeSessionId: string;
+  /** Plain text around the match. */
+  snippet: string;
+}
+
+/** Full-text search over Claude Code transcripts, kept by a tool outside this app. */
+export interface ChatSearch {
+  /**
+   * Best hits first, for sessions run in `projectPath` (and possibly others). Resolves to no
+   * hits when the search is unavailable; the index may lag behind recent messages.
+   */
+  search(projectPath: string, query: string): Promise<ChatSearchHit[]>;
+}
+
+/**
+ * Agents' transcripts as the chat shows them: Claude Code's session files merged with the marks.
+ * The agent host reads them; the api asks the host.
+ */
+export interface TranscriptReader {
+  /** The agent's first `limit` entries (of the given kinds, when set), oldest first. */
+  listFirst(
+    agentId: AgentId,
+    limit: number,
+    kinds?: readonly AgentEntryKind[],
+  ): Promise<AgentEntry[]>;
+  /** The agent's last `limit` entries (of the given kinds, when set), oldest first. */
+  listRecent(
+    agentId: AgentId,
+    limit: number,
+    kinds?: readonly AgentEntryKind[],
+  ): Promise<AgentEntry[]>;
 }
 
 /** Claude logins available on the box (the `claude-account` tool). */
@@ -129,4 +330,116 @@ export interface AccountDirectory {
   list(): Promise<Account[]>;
   /** The account's CLAUDE_CONFIG_DIR; NotFoundError for an unknown name. */
   configDir(name: string): Promise<string>;
+}
+
+/** Adds accounts to the `claude-account` tool. */
+export interface AccountAdmin {
+  /** Creates the account; nothing happens when it exists. */
+  add(name: string): Promise<void>;
+  /** Drops cached listings, after a change they would not show yet. */
+  refresh(): void;
+}
+
+/** What `claude auth status` says about one config dir; nothing else of its answer is kept. */
+export interface AuthStatus {
+  loggedIn: boolean;
+  email: string | null;
+  /** `subscriptionType`, e.g. `max`. */
+  plan: string | null;
+}
+
+/** Claude Code's login state per CLAUDE_CONFIG_DIR, on this machine. */
+export interface AccountAuth {
+  /** Cached for about a minute; null when the CLI gave no answer that could be read. */
+  status(configDir: string): Promise<AuthStatus | null>;
+  /** Drops the cached status, after a sign-in or sign-out. */
+  forget(configDir: string): void;
+  logout(configDir: string): Promise<void>;
+}
+
+/**
+ * Interactive sign-ins (`claude auth login`), at most one per account. A finished one keeps its
+ * result for a short while, so a repeated request reads it.
+ */
+export interface AccountLogins {
+  current(name: string): AccountLogin | null;
+  /** Starts a sign-in, or returns the one running; resolves once the sign-in URL is known. */
+  start(name: string, configDir: string): Promise<AccountLogin>;
+  /** Sends the code to the running sign-in and resolves with its outcome; NotFoundError: none. */
+  submit(name: string, code: string): Promise<AccountLogin>;
+  /** Stops the sign-in and forgets it. */
+  cancel(name: string): void;
+}
+
+/** An account, its login email and its CLAUDE_CONFIG_DIR (null: not found), which readings name. */
+export interface AccountDir {
+  name: string;
+  identity: string | null;
+  configDir: string | null;
+}
+
+/**
+ * Plan usage readings that an outside tool writes per Claude account, one entry per account given.
+ * Reading may start a refresh in the background when the readings are old; `refreshing` says one
+ * is under way.
+ */
+export interface QuotaSource {
+  read(accounts: readonly AccountDir[]): Promise<{ quota: AccountQuota[]; refreshing: boolean }>;
+}
+
+/**
+ * Issues and pull requests of a GitHub repository. Failures that the user can act on (no `gh`,
+ * not signed in, unknown repository) resolve to `{ ok: false }` with a readable message.
+ */
+export interface GithubSource {
+  /** `cwd` is the workspace folder: the machine's `gh` may pick the account from it. */
+  items(repo: string, numbers: readonly number[], cwd: string): Promise<GithubItemsResponse>;
+}
+
+/** What a diff compares: both null is the working tree against `HEAD`. */
+export interface GitRange {
+  base: string | null;
+  head: string | null;
+}
+
+export type GitResult<T> =
+  { ok: true; value: T } | { ok: false; reason: 'not_git' | 'bad_ref' | 'failed'; message: string };
+
+export interface GitDiffFiles {
+  /** The base as resolved (the default branch's name when none was given); null for the working tree. */
+  base: string | null;
+  head: string | null;
+  /** Whether the new side is what the workspace folder holds. */
+  openable: boolean;
+  files: DiffFile[];
+  truncated: boolean;
+}
+
+/**
+ * Read-only git access for diff windows, run in the workspace folder. Every ref is checked to be
+ * a commit before use; paths are relative to the folder.
+ */
+export interface GitSource {
+  /** Local branches, most recently committed first. */
+  branches(cwd: string): Promise<GitResult<GitBranch[]>>;
+  /** Changed files, with untracked ones (not ignored) for the working tree. */
+  files(cwd: string, range: GitRange): Promise<GitResult<GitDiffFiles>>;
+  /** The unified diff of one file, or null when it is over `maxBytes`. */
+  patch(
+    cwd: string,
+    range: GitRange,
+    file: DiffFile,
+    maxBytes: number,
+  ): Promise<GitResult<string | null>>;
+  /**
+   * A file as committed on one side: the merge base for `old`, the head for `new`. Never the
+   * working tree; read that through the file system.
+   */
+  blob(
+    cwd: string,
+    range: GitRange,
+    side: 'old' | 'new',
+    path: string,
+    maxBytes: number,
+  ): Promise<GitResult<DiffSide>>;
 }

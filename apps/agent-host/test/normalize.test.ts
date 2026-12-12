@@ -130,7 +130,7 @@ describe('SdkNormalizer', () => {
     ]);
   });
 
-  it('keeps subagent tool calls under their parent and leaves out subagent text', () => {
+  it('tags subagent output with its thread and streams no subagent deltas', () => {
     const out = run(new SdkNormalizer(newId), [
       assistant('msg_1', [{ type: 'tool_use', id: 'toolu_task', name: 'Agent', input: {} }]),
       stream(
@@ -145,14 +145,15 @@ describe('SdkNormalizer', () => {
       ),
       toolResult('toolu_sub', 'boom', true),
     ]);
-    const entries = out.flatMap((o) => (o.type === 'entry' ? [o.entry] : []));
     expect(out.some((o) => o.type === 'delta')).toBe(false);
-    expect(entries.map((e) => [e.id, e.kind])).toEqual([
-      ['toolu_task', 'tool_call'],
-      ['toolu_sub', 'tool_call'],
-      ['toolu_sub', 'tool_call'],
+    const entries = out.flatMap((o) => (o.type === 'entry' ? [o] : []));
+    expect(entries.map((o) => [o.entry.id, o.entry.kind, o.thread])).toEqual([
+      ['toolu_task', 'tool_call', undefined],
+      ['msg_sub:0', 'assistant_text', 'toolu_task'],
+      ['toolu_sub', 'tool_call', 'toolu_task'],
+      ['toolu_sub', 'tool_call', 'toolu_task'],
     ]);
-    expect(entries[2]).toMatchObject({
+    expect(entries[3]?.entry).toMatchObject({
       parentToolUseId: 'toolu_task',
       result: { text: 'boom', isError: true },
     });
@@ -193,5 +194,45 @@ describe('SdkNormalizer', () => {
       type: 'turn_end',
       entry: { isError: true, error: 'API overloaded' },
     });
+  });
+
+  it('reports background tasks starting and ending, ignoring ambient ones', () => {
+    const n = new SdkNormalizer(newId);
+    const out = run(n, [
+      sdk({ type: 'system', subtype: 'task_started', task_id: 't1', description: 'x' }),
+      sdk({ type: 'system', subtype: 'task_started', task_id: 't2', ambient: true }),
+      sdk({ type: 'system', subtype: 'task_started', task_id: 't3', skip_transcript: true }),
+      sdk({ type: 'system', subtype: 'task_notification', task_id: 't1', status: 'failed' }),
+    ]).filter((o) => o.type === 'task');
+    expect(out).toEqual([
+      { type: 'task', taskId: 't1', running: true },
+      { type: 'task', taskId: 't1', running: false },
+    ]);
+  });
+
+  it('reports when the session starts and stops working', () => {
+    const n = new SdkNormalizer(newId);
+    const out = run(n, [
+      sdk({ type: 'system', subtype: 'session_state_changed', state: 'running' }),
+      sdk({ type: 'system', subtype: 'session_state_changed', state: 'requires_action' }),
+      sdk({ type: 'system', subtype: 'session_state_changed', state: 'idle' }),
+    ]).filter((o) => o.type === 'busy');
+    expect(out).toEqual([
+      { type: 'busy', busy: true },
+      { type: 'busy', busy: true },
+      { type: 'busy', busy: false },
+    ]);
+  });
+
+  it('shows informational messages above info level, such as a hook blocking a prompt', () => {
+    const informational = (level: string, content: string) =>
+      sdk({ type: 'system', subtype: 'informational', level, content });
+    const out = run(new SdkNormalizer(newId), [
+      informational('info', 'transcript-only detail'),
+      informational('warning', 'UserPromptSubmit operation blocked by hook:\nx'),
+    ]).filter((o) => o.type === 'entry');
+    expect(out.map((o) => o.entry)).toMatchObject([
+      { kind: 'notice', text: 'UserPromptSubmit operation blocked by hook:\nx' },
+    ]);
   });
 });

@@ -1,6 +1,8 @@
 import type { Repositories } from '@modelboard/core';
 import type { AgentId } from '@modelboard/shared';
-import type { AgentRecords } from './agent-records.ts';
+import type { AgentRecords, MarkContent } from './agent-records.ts';
+
+type PermissionMark = Extract<MarkContent, { kind: 'permission_request' }>;
 
 /** Statuses that mean a turn was under way. */
 const MID_TURN = ['running', 'queued', 'awaiting_permission'] as const;
@@ -25,17 +27,14 @@ export const recoverAgents = async (
   const stuck = (await repos.agents.listByStatus(MID_TURN)).filter(
     (a) => !scope.skip?.has(a.id) && (scope.only === undefined || a.id === scope.only),
   );
+  const marks = await repos.marks.listByAgents(stuck.map((a) => a.id));
   for (const agent of stuck) {
-    for (const entry of await repos.entries.listPendingPermissions(agent.id)) {
-      if (entry.kind !== 'permission_request') continue;
-      await records.appendEntry(agent.id, {
-        id: entry.id,
-        kind: entry.kind,
-        requestId: entry.requestId,
-        toolName: entry.toolName,
-        input: entry.input,
-        title: entry.title,
-        reason: entry.reason,
+    for (const mark of marks.get(agent.id) ?? []) {
+      if (mark.kind !== 'permission_request' || mark.data['decision'] !== 'pending') continue;
+      await records.updateMark(agent.id, {
+        ...(mark.data as Omit<PermissionMark, 'id' | 'kind'>),
+        id: mark.id,
+        kind: 'permission_request',
         decision: 'denied',
       });
     }

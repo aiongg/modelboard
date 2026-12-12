@@ -1,4 +1,4 @@
-import type { UseCases } from '@modelboard/core';
+import type { AccountUseCases, HistoryUseCases, UseCases } from '@modelboard/core';
 import { NotFoundError } from '@modelboard/core';
 import type { MetaResponse } from '@modelboard/shared';
 import compression from 'compression';
@@ -8,33 +8,72 @@ import helmet from 'helmet';
 import type { Logger } from 'pino';
 import { pinoHttp } from 'pino-http';
 import type { AgentHostClient } from '../agent-host/client.ts';
+import type { HubLink } from '../machines/hub-link.ts';
+import type { MachineLinks } from '../machines/machine-links.ts';
+import type { PairingCodes } from '../machines/pairing-codes.ts';
+import type { LocalPeer } from '../peer/local-peer.ts';
 import type { AuthOptions } from './auth.ts';
 import { createAuth, requireJsonForMutations } from './auth.ts';
+import type { ChatActivityFeed } from './chat-activity-feed.ts';
 import { errorHandler } from './errors.ts';
+import { machinesHandler } from './machines.ts';
+import type { InstallFiles } from './pairing.ts';
+import { hubLinkRouter, pairingCodesRouter, pairRouter } from './pairing.ts';
+import { peerFromHubRouter, peerFromMachineRouter } from './peer.ts';
 import type { RealtimeHub } from './realtime-hub.ts';
 import { agentsRouter } from './routes/agents.ts';
+import { chatsRouter } from './routes/chats.ts';
+import { commandsRouter } from './routes/commands.ts';
+import { filesRouter } from './routes/files.ts';
+import { uploadsRouter } from './routes/uploads.ts';
 import { fsRouter } from './routes/fs.ts';
 import { itemsRouter } from './routes/items.ts';
+import { diffRouter } from './routes/diff.ts';
+import { githubRouter } from './routes/github.ts';
+import { historyRouter } from './routes/history.ts';
 import { healthHandler, metaRouter } from './routes/meta.ts';
+import { claudeAccountsRouter } from './routes/claude-accounts.ts';
 import { settingsRouter } from './routes/settings.ts';
 import { workspacesRouter } from './routes/workspaces.ts';
 
 export interface AppDeps {
   useCases: UseCases;
+  /** Search and reader over this machine's transcript index. */
+  history: HistoryUseCases;
+  /** This machine's Claude accounts and their sign-in here. */
+  accounts: AccountUseCases;
   hub: RealtimeHub;
+  chatActivity: ChatActivityFeed;
   host: AgentHostClient;
   meta: MetaResponse;
   auth: AuthOptions;
+  /** As a hub: the machines paired with this instance, reached under `/api/machines/<id>/`. */
+  machines: MachineLinks;
+  pairingCodes: PairingCodes;
+  /** As a hub: the installer and the running release's source, for machines. */
+  install: InstallFiles;
+  /** As a machine: this instance's link to its hub. */
+  hubLink: HubLink;
+  /** This instance's agents, as agents on the hub or on paired machines reach them. */
+  peer: LocalPeer;
   logger: Logger;
   staticDir?: string | undefined;
 }
 
 export const createApp = ({
   useCases,
+  history,
+  accounts,
   hub,
+  chatActivity,
   host,
   meta,
   auth,
+  machines,
+  pairingCodes,
+  install,
+  hubLink,
+  peer,
   logger,
   staticDir,
 }: AppDeps): Express => {
@@ -43,22 +82,40 @@ export const createApp = ({
   // The reverse proxy connects from loopback; its X-Forwarded-Proto decides the cookie's Secure flag.
   app.set('trust proxy', 'loopback');
   app.use(helmet());
-  app.use(compression());
   app.use(pinoHttp({ logger }));
+
+  const { routes: authRoutes, guard, sessionGuard, notFromHub } = createAuth(auth);
+  // Ahead of compression and the body parser: bodies and responses pass through as they are,
+  // and the machine applies its own content-type rule and limits.
+  app.use('/api/machines', sessionGuard, machinesHandler(machines));
+
+  app.use(compression());
   app.use(express.json({ limit: '256kb' }));
 
-  const { routes: authRoutes, guard } = createAuth(auth);
   const api = express.Router();
   api.use(requireJsonForMutations);
   api.get('/health', healthHandler);
   api.use(authRoutes);
+  api.use('/link/peer', notFromHub, peerFromMachineRouter(peer, machines.registry));
+  api.use('/link', notFromHub, pairRouter(pairingCodes, machines.registry, install));
+  api.use('/peer', peerFromHubRouter(peer, auth.linked, hubLink));
+  api.use('/pairing-codes', sessionGuard, pairingCodesRouter(pairingCodes));
+  api.use('/hub', sessionGuard, hubLinkRouter(hubLink));
   api.use(guard);
   api.use(metaRouter(meta));
   api.use('/fs', fsRouter(useCases.fs));
+  api.use('/workspaces/:workspaceId/commands', commandsRouter(useCases.workspaces, host));
+  api.use('/workspaces/:workspaceId/files', filesRouter(useCases.files));
+  api.use('/workspaces/:workspaceId/uploads', uploadsRouter(useCases.files));
+  api.use('/workspaces/:workspaceId/diff', diffRouter(useCases.diff));
+  api.use('/workspaces/:workspaceId/github', githubRouter(useCases.github));
   api.use('/workspaces', workspacesRouter(useCases.workspaces, useCases.agents, hub));
-  api.use('/agents', agentsRouter(useCases.agents, host));
+  api.use('/chats', chatsRouter(chatActivity));
+  api.use('/history', historyRouter(history));
+  api.use('/agents', agentsRouter(useCases.agents, useCases.items, host, useCases.settings));
   api.use(itemsRouter(useCases.items, host));
   api.use(settingsRouter(useCases.settings, host));
+  api.use('/claude-accounts', claudeAccountsRouter(accounts));
   api.use((req, _res, next) => {
     next(new NotFoundError('route', req.path));
   });

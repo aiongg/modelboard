@@ -1,17 +1,20 @@
 <script lang="ts">
+  import type { FileRef } from '../../lib/core/fileRefs.ts';
   import Markdown from '../atoms/Markdown.svelte';
 
   interface Props {
     text: string;
     /** Still arriving: shows a caret after the text. */
     streaming?: boolean;
+    linkFile?: ((text: string) => FileRef | null) | undefined;
+    onOpenFile?: ((ref: FileRef) => void) | undefined;
   }
 
-  let { text, streaming = false }: Props = $props();
+  let { text, streaming = false, linkFile, onOpenFile }: Props = $props();
 </script>
 
 <div class="assistant" class:streaming>
-  <Markdown source={text} />
+  <Markdown source={text} {linkFile} {onOpenFile} />
 </div>
 
 <style>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { AgentItem } from '@modelboard/shared';
-  import AgentPreview from '../components/organisms/AgentPreview.svelte';
+  import ActivityOutline from '../components/molecules/ActivityOutline.svelte';
+  import AgentCard from './AgentCard.svelte';
   import AgentWindow from '../components/organisms/AgentWindow.svelte';
   import type { ItemViewProps } from './types.ts';
 
@@ -10,22 +11,26 @@
   const actions = $derived(ctx.agentActions(item.data.agentId));
 </script>
 
-{#if ctx.compact}
-  <AgentPreview
-    {chat}
-    {controls}
-    onLoad={actions.onLoad}
-    onOpen={() => {
-      ctx.onOpenAgent(item.data.agentId);
-    }}
-  />
-{:else}
-  <AgentWindow
-    {chat}
-    {actions}
-    {controls}
-    onClose={() => {
-      ctx.onDelete(item.id);
-    }}
-  />
-{/if}
+<div class="frame">
+  {#if ctx.compact}
+    <AgentCard {item} {controls} {ctx} />
+  {:else}
+    <AgentWindow
+      {chat}
+      {actions}
+      {controls}
+      onClose={() => {
+        ctx.onDelete(item.id);
+      }}
+    />
+  {/if}
+  <ActivityOutline activity={chat.activity} />
+</div>
+
+<style>
+  .frame {
+    position: relative;
+    width: 100%;
+    height: 100%;
+  }
+</style>

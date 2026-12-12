@@ -29,10 +29,40 @@ export class InvalidInputError extends DomainError {
   }
 }
 
-/** A filesystem path outside the home directory, after resolving symlinks. */
+/** A tool the feature needs is missing or broken on this machine (e.g. `rg` for text search). */
+export class UnavailableError extends DomainError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UnavailableError';
+  }
+}
+
+/** A filesystem path outside the home directory or workspace folder, after resolving symlinks. */
 export class PathNotAllowedError extends DomainError {
-  constructor(readonly path: string) {
-    super(`${path} is outside the home directory`);
+  constructor(
+    readonly path: string,
+    within = 'the home directory',
+  ) {
+    super(`${path} is outside ${within}`);
     this.name = 'PathNotAllowedError';
+  }
+}
+
+/** A write based on an older version of the item than the stored one. */
+export class StaleVersionError extends DomainError {
+  constructor(
+    readonly id: string,
+    readonly version: string,
+  ) {
+    super(`item ${id} changed since version ${version}`);
+    this.name = 'StaleVersionError';
+  }
+}
+
+/** Meaning-based search can't answer now (no model, no memory, too slow); keywords still work. */
+export class SemanticUnavailableError extends DomainError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SemanticUnavailableError';
   }
 }

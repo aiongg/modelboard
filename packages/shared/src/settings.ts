@@ -1,11 +1,90 @@
 import { z } from 'zod';
+import { AccountLabel } from './accounts.ts';
 import { AccountName, Effort, EFFORTS, ModelId } from './agent.ts';
+import { WindowSize } from './board-item.ts';
 
-export const Settings = z.object({
+export const HANDOFF_INSTRUCTION_MAX = 4_000;
+
+const HANDOFF_REPLY =
+  'Reply with a handoff for that session, as your reply itself: self-contained, covering the ' +
+  'goal, decisions made and instructions from the user that still apply, the state of the work ' +
+  '(what is done, what is in progress, which files), and the next steps. Do not write files or ' +
+  'change anything.';
+
+/** What an automatic handoff turn asks for when the user has set no instruction of their own. */
+export const DEFAULT_HANDOFF_INSTRUCTION =
+  'Automatic request, not from the user: this chat has been idle and its context is large, so ' +
+  `the user may continue in a new session. ${HANDOFF_REPLY}`;
+
+/** What a handoff the user asked for sends when they have set no instruction of their own. */
+export const DEFAULT_MANUAL_HANDOFF_INSTRUCTION = `The user asks for a handoff: they will continue this work in a new session. ${HANDOFF_REPLY}`;
+
+/**
+ * The text a handoff turn sends: the user's own instruction for both kinds, else the built-in
+ * one for an automatic or a `manual` (user-requested) handoff.
+ */
+export const handoffInstruction = (
+  settings: Pick<Settings, 'handoffInstruction'>,
+  manual = false,
+): string =>
+  settings.handoffInstruction.trim() ||
+  (manual ? DEFAULT_MANUAL_HANDOFF_INSTRUCTION : DEFAULT_HANDOFF_INSTRUCTION);
+
+export const CODE_WIDTHS = ['80', '100', '120', 'none'] as const;
+/** How many columns "fit width" gives a file window's code; `none` fits the longest line. */
+export const CodeWidth = z.enum(CODE_WIDTHS);
+export type CodeWidth = z.infer<typeof CodeWidth>;
+
+/** The column limit of a `CodeWidth`; null for no limit. */
+export const codeWidthColumns = (width: CodeWidth): number | null =>
+  width === 'none' ? null : Number(width);
+
+const SettingsFields = z.object({
   defaultModel: ModelId,
   defaultEffort: Effort,
   /** Null: use whichever account `claude-account` reports as active. */
   defaultAccount: AccountName.nullable(),
+  /**
+   * A chat counts as cold this long after its last turn ended: its prompt cache has expired,
+   * so the next message writes the whole context to the cache again.
+   */
+  coldAfterMinutes: z
+    .number()
+    .int()
+    .min(1)
+    .max(7 * 24 * 60),
+  /** A cold chat with at least this much context offers to pick up in a new chat. */
+  coldContextTokens: z.number().int().min(0),
+  /**
+   * A chat with at least `coldContextTokens` of context that has been idle `handoffAfterMinutes`
+   * gets one turn asking for a handoff, while its prompt cache is still warm.
+   */
+  autoHandoff: z.boolean(),
+  handoffAfterMinutes: z
+    .number()
+    .int()
+    .min(1)
+    .max(7 * 24 * 60),
+  /**
+   * What a handoff turn sends, automatic or asked for, e.g. a slash command; empty: the built-in
+   * instruction (`handoffInstruction`).
+   */
+  handoffInstruction: z.string().max(HANDOFF_INSTRUCTION_MAX),
+  /** The size of new agent, GitHub and file windows, whoever opens them. */
+  windowSize: WindowSize,
+  /** The most columns of code "fit width" makes room for. */
+  codeWidth: CodeWidth,
+  /** Display names of this machine's Claude accounts, by account name. */
+  accountLabels: z.record(AccountName, AccountLabel),
+});
+
+/**
+ * As stored and sent by other releases: a settings object without `codeWidth` gets 100, one
+ * without `accountLabels` none.
+ */
+export const Settings = SettingsFields.extend({
+  codeWidth: CodeWidth.default('100'),
+  accountLabels: z.record(AccountName, AccountLabel).default({}),
 });
 export type Settings = z.infer<typeof Settings>;
 
@@ -13,14 +92,40 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultModel: 'sonnet',
   defaultEffort: 'medium',
   defaultAccount: null,
+  coldAfterMinutes: 55,
+  coldContextTokens: 150_000,
+  autoHandoff: true,
+  handoffAfterMinutes: 50,
+  handoffInstruction: '',
+  windowSize: 'medium',
+  codeWidth: '100',
+  accountLabels: {},
 };
 
-export const UpdateSettingsPatch = Settings.partial()
+/**
+ * Changes the fields it names. `accountLabels` changes only the accounts it names: a label sets
+ * one, null removes it.
+ */
+export const UpdateSettingsPatch = SettingsFields.partial()
+  .extend({ accountLabels: z.record(AccountName, AccountLabel.nullable()).optional() })
   .strict()
   .refine((patch) => Object.keys(patch).length > 0, {
     error: 'Patch must change at least one field',
   });
 export type UpdateSettingsPatch = z.infer<typeof UpdateSettingsPatch>;
+
+export const applySettingsPatch = (current: Settings, patch: UpdateSettingsPatch): Settings => {
+  const { accountLabels, ...fields } = patch;
+  const next: Record<string, unknown> = { ...current };
+  for (const [key, value] of Object.entries(fields)) if (value !== undefined) next[key] = value;
+  if (accountLabels !== undefined) {
+    const merged = { ...current.accountLabels, ...accountLabels };
+    next['accountLabels'] = Object.fromEntries(
+      Object.entries(merged).filter(([, label]) => label !== null),
+    );
+  }
+  return next as Settings;
+};
 
 /** A Claude login known to `claude-account`. */
 export const Account = z.object({
@@ -28,6 +133,8 @@ export const Account = z.object({
   label: z.string().min(1),
   /** Login email, when known. */
   identity: z.string().nullable(),
+  /** Whether it is signed in on this machine; null when unknown. */
+  signedIn: z.boolean().nullable().default(null),
   active: z.boolean(),
 });
 export type Account = z.infer<typeof Account>;

@@ -1,0 +1,73 @@
+#!/usr/bin/env node
+// modelboard-history search|update|stats|embed|bench|slim. search, update and stats run the
+// TypeScript indexer (the server bundle's history-cli.js in a release, the source in a
+// checkout); embed, bench and slim run the Python in history/.
+import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+
+const HISTORY = fileURLToPath(new URL('../history/', import.meta.url));
+const BUNDLED = fileURLToPath(new URL('../apps/server/dist/history-cli.js', import.meta.url));
+const SOURCE = fileURLToPath(
+  new URL('../packages/core/src/infrastructure/history/history-cli.ts', import.meta.url),
+);
+
+const USAGE = `modelboard-history: search the Claude Code conversation history
+
+  modelboard-history search QUERY [--project S] [--since D] [--until D] [--main-only]
+  modelboard-history search --show REF [--context N]
+  modelboard-history update [--reindex] [-v]
+  modelboard-history stats
+  modelboard-history embed [--limit N]
+  modelboard-history bench N
+  modelboard-history slim [--days N] [--dry-run] [--verbose] [--limit N] [FILE...]
+
+update indexes new transcript lines, stats shows what the index holds, embed
+computes the vectors hybrid search needs (slow), bench times embedding N chunks,
+and slim shrinks transcripts untouched for --days days (default 30), keeping a
+zstd copy of each original. search, update and stats need node 24; slim needs
+python3 and zstd; embed, bench and hybrid search need uv.`;
+
+// Runs one of the history scripts in the foreground and exits with its status.
+function run(script, args) {
+  const embed = script === 'embed.py';
+  const [bin, argv] = embed
+    ? ['uv', ['run', '--quiet', '--script', join(HISTORY, script), ...args]]
+    : ['python3', [join(HISTORY, script), ...args]];
+  const r = spawnSync(bin, argv, { stdio: 'inherit' });
+  if (r.error?.code === 'ENOENT') {
+    throw new Error(
+      `${bin} not found on PATH; ${embed ? 'embedding needs uv (https://docs.astral.sh/uv/)' : 'slim needs Python 3'}`,
+    );
+  }
+  if (r.error) throw r.error;
+  if (r.signal) process.kill(process.pid, r.signal);
+  process.exitCode = r.status ?? 1;
+}
+
+// Runs the indexer's command line in the foreground and exits with its status.
+function runIndexer(args) {
+  const script = existsSync(BUNDLED) ? BUNDLED : SOURCE;
+  const r = spawnSync(process.execPath, [script, ...args], {
+    stdio: 'inherit',
+    env: { MODELBOARD_HISTORY_EMBED_SCRIPT: join(HISTORY, 'embed.py'), ...process.env },
+  });
+  if (r.error) throw r.error;
+  if (r.signal) process.kill(process.pid, r.signal);
+  process.exitCode = r.status ?? 1;
+}
+
+const [sub, ...args] = process.argv.slice(2);
+try {
+  if (sub === 'search' || sub === 'update' || sub === 'stats') runIndexer([sub, ...args]);
+  else if (sub === 'embed' || sub === 'bench') run('embed.py', [sub, ...args]);
+  else if (sub === 'slim') run('slim.py', args);
+  else {
+    console.log(USAGE);
+    process.exitCode = sub && sub !== 'help' && sub !== '--help' ? 2 : 0;
+  }
+} catch (err) {
+  console.error(err.message);
+  process.exitCode = 1;
+}

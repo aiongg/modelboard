@@ -11,9 +11,12 @@ export const buildAgent = (input: NewAgent, now: Timestamp): Agent => ({
   ...input,
   claudeSessionId: null,
   status: 'idle',
+  turnStartedAt: null,
   lastActivityAt: null,
   usage: EMPTY_USAGE,
   context: null,
+  handoff: null,
+  pendingPickup: null,
   createdAt: now,
   updatedAt: now,
 });

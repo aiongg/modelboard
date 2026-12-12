@@ -1,10 +1,16 @@
 <script lang="ts">
   import ArrowDown from '@lucide/svelte/icons/arrow-down';
-  import type { AgentId, MessageId, PermissionRequestId } from '@modelboard/shared';
-  import type { TranscriptGroup } from '../../lib/core/transcript.ts';
+  import type { AgentId, ItemId, MessageId, PermissionRequestId } from '@modelboard/shared';
+  import type { Snippet } from 'svelte';
+  import type { FileRef } from '../../lib/core/fileRefs.ts';
+  import type { WrittenItem } from '../../lib/core/boardWrites.ts';
+  import { messageSender } from '../../lib/core/transcript.ts';
+  import type { AttachedItem, TranscriptGroup } from '../../lib/core/transcript.ts';
+  import type { ItemChipView } from '../types.ts';
   import Icon from '../atoms/Icon.svelte';
   import Spinner from '../atoms/Spinner.svelte';
   import AssistantText from '../molecules/AssistantText.svelte';
+  import ItemChip from '../molecules/ItemChip.svelte';
   import LiveStatus from '../molecules/LiveStatus.svelte';
   import MessageBubble from '../molecules/MessageBubble.svelte';
   import PermissionCard from '../molecules/PermissionCard.svelte';
@@ -21,11 +27,37 @@
     /** `preview`: the last few groups, bottom-aligned, no scrolling or controls. */
     variant: 'chat' | 'preview';
     agentTitle: (id: AgentId) => string | null;
+    sentChip: (attached: AttachedItem) => ItemChipView;
+    writtenChip: (written: WrittenItem) => ItemChipView;
+    onOpenItem?: (itemId: ItemId) => void;
+    /** Makes file names in the assistant's text links. */
+    linkFile?: (text: string) => FileRef | null;
+    onOpenFile?: (ref: FileRef) => void;
     onRetry?: (messageId: MessageId) => void;
     onDecide?: (requestId: PermissionRequestId, decision: 'allow' | 'deny') => void;
+    /** Shown after the last message in a chat, e.g. an offer to pick up in a new chat. */
+    footer?: Snippet | undefined;
+    /** Shown while the chat has nothing to show, also before it loads: the pickup it waits on. */
+    empty?: Snippet | undefined;
   }
 
-  let { groups, running, live, loading, variant, agentTitle, onRetry, onDecide }: Props = $props();
+  let {
+    groups,
+    running,
+    live,
+    loading,
+    variant,
+    agentTitle,
+    sentChip,
+    writtenChip,
+    onOpenItem,
+    linkFile,
+    onOpenFile,
+    onRetry,
+    onDecide,
+    footer,
+    empty,
+  }: Props = $props();
 
   /** Groups a preview shows. */
   const PREVIEW_GROUPS = 6;
@@ -57,20 +89,56 @@
     scroller.scrollTop = scroller.scrollHeight;
   }
 
+  /** Scrolled up: the first entry in view and how far below the top of the view it starts. */
+  let reading: { readonly entry: HTMLElement; readonly offset: number } | null = null;
+
+  function findReading() {
+    reading = null;
+    if (!scroller || !content || stuck) return;
+    const top = scroller.scrollTop;
+    const entries = [...content.children].filter((child) => child instanceof HTMLElement);
+    // Entries are stacked in order: the first one whose bottom is below the top of the view.
+    let low = 0;
+    let high = entries.length - 1;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      const entry = entries[mid];
+      if (entry && entry.offsetTop + entry.offsetHeight <= top) low = mid + 1;
+      else high = mid;
+    }
+    const entry = entries[low];
+    if (entry) reading = { entry, offset: entry.offsetTop - top };
+  }
+
+  /** The size of the view the last time the content was positioned in it. */
+  let laidOut = '';
+  const viewSize = (view: HTMLElement) => `${view.clientWidth}x${view.clientHeight}`;
+
   function onScroll() {
     if (!scroller) return;
+    // The view changed size and the observer has yet to put the content back: this scroll comes
+    // from the rewrap, not the user.
+    if (laidOut !== '' && laidOut !== viewSize(scroller)) return;
     const gap = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
     stuck = gap <= STICK_SLOP;
     if (stuck) unseen = false;
+    findReading();
   }
 
   // Content grows as text streams, folds open and markdown lays out: keep the bottom in view.
+  // When the text rewraps (a resized window, a new UI scale), a pinned chat stays at the bottom
+  // and a scrolled one keeps the entry being read where it was.
   $effect(() => {
-    if (variant !== 'chat' || !content) return;
+    if (variant !== 'chat' || !content || !scroller) return;
     const observer = new ResizeObserver(() => {
+      if (scroller) laidOut = viewSize(scroller);
       if (stuck) toBottom();
+      else if (scroller && reading?.entry.isConnected) {
+        scroller.scrollTop = reading.entry.offsetTop - reading.offset;
+      }
     });
     observer.observe(content);
+    observer.observe(scroller);
     return () => {
       observer.disconnect();
     };
@@ -98,14 +166,59 @@
   }
 
   const fromAgent = (group: TranscriptGroup & { kind: 'user' }): string | null =>
-    group.source === 'user' ? null : (agentTitle(group.source.agentId) ?? 'another agent');
+    messageSender(group.source, agentTitle);
 </script>
 
 {#snippet item(group: TranscriptGroup)}
-  {#if group.kind === 'user'}
+  {#if group.kind === 'user' && group.handoff}
+    {@const label = group.handoff === 'manual' ? 'Handoff request' : 'Automatic handoff request'}
+    <div class="notice handoff">
+      {#if group.text === ''}
+        <span>{label}</span>
+      {:else}
+        <details>
+          <summary>{label}</summary>
+          <p class="instruction">{group.text}</p>
+        </details>
+      {/if}
+      {#if group.delivery === 'queued'}
+        <span>Queued · runs after this turn</span>
+      {:else if group.delivery === 'sending'}
+        <span>Sending…</span>
+      {:else if group.delivery === 'failed'}
+        <span class="failed">
+          Not sent
+          {#if onRetry && variant === 'chat'}
+            · <button
+              type="button"
+              class="retry"
+              onclick={() => {
+                onRetry(group.id as MessageId);
+              }}
+            >
+              Retry
+            </button>
+          {/if}
+        </span>
+      {/if}
+    </div>
+  {:else if group.kind === 'user'}
     <MessageBubble
       text={group.text}
+      attachments={group.attachments.map(sentChip)}
+      onOpenItem={onOpenItem && variant === 'chat'
+        ? (chip: ItemChipView) => {
+            onOpenItem(chip.itemId);
+          }
+        : undefined}
       fromAgent={fromAgent(group)}
+      pickedUpFrom={group.pickedUpFrom?.title ?? null}
+      onOpenPickedUp={onOpenItem && variant === 'chat' && group.pickedUpFrom?.itemId
+        ? () => {
+            const from = group.pickedUpFrom?.itemId;
+            if (from) onOpenItem(from);
+          }
+        : undefined}
       delivery={group.delivery}
       onRetry={onRetry && variant === 'chat'
         ? () => {
@@ -114,7 +227,7 @@
         : undefined}
     />
   {:else if group.kind === 'text'}
-    <AssistantText text={group.text} streaming={group.streaming} />
+    <AssistantText text={group.text} streaming={group.streaming} {linkFile} {onOpenFile} />
   {:else if group.kind === 'steps'}
     <StepsFold
       label={group.label}
@@ -123,6 +236,21 @@
       failed={group.failed}
       {running}
     />
+  {:else if group.kind === 'written'}
+    <ul class="written" aria-label="Board items this turn wrote">
+      {#each group.items.map(writtenChip) as chip (chip.itemId)}
+        <li>
+          <ItemChip
+            {chip}
+            onOpen={onOpenItem && variant === 'chat'
+              ? () => {
+                  onOpenItem(chip.itemId);
+                }
+              : undefined}
+          />
+        </li>
+      {/each}
+    </ul>
   {:else if group.kind === 'permission'}
     <PermissionCard
       toolName={group.request.toolName}
@@ -148,7 +276,9 @@
     data-pan-ignore={variant === 'chat' ? '' : undefined}
   >
     <div class="content" bind:this={content}>
-      {#if loading && groups.length === 0}
+      {#if empty && groups.length === 0 && !live}
+        {@render empty()}
+      {:else if loading && groups.length === 0}
         <div class="placeholder"><Spinner size={16} label="Loading the chat" /></div>
       {:else if groups.length === 0 && !live}
         <p class="placeholder empty">Send a message to start.</p>
@@ -162,6 +292,9 @@
       {#each shown.slice(waitingFrom) as group (group.id)}
         {@render item(group)}
       {/each}
+      {#if footer && variant === 'chat'}
+        {@render footer()}
+      {/if}
     </div>
   </div>
   {#if unseen && variant === 'chat'}
@@ -181,7 +314,9 @@
     min-height: 0;
   }
 
+  /* Positioned, so entries' offsets are measured within it. */
   .scroller {
+    position: relative;
     flex: 1;
     min-height: 0;
     overflow-y: auto;
@@ -206,11 +341,7 @@
     flex-direction: column;
     gap: var(--space-3);
     padding: var(--space-3) var(--space-3) var(--space-4);
-    font-size: var(--text-md);
-  }
-
-  .preview .content {
-    font-size: var(--text-sm);
+    font-size: var(--text-chat);
   }
 
   .placeholder {
@@ -226,18 +357,67 @@
   }
 
   .notice {
-    margin: 0;
+    /* Short notices sit centred; long ones wrap as a left-aligned block. */
+    width: fit-content;
+    max-width: 100%;
+    margin: 0 auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
-    text-align: center;
+  }
+
+  .written {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    max-width: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .written li {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .handoff {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .handoff summary {
+    cursor: pointer;
+  }
+
+  .handoff .failed {
+    color: var(--color-danger);
+  }
+
+  .retry {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  .instruction {
+    margin: var(--space-1) 0 0;
   }
 
   .notice.error {
+    width: auto;
+    margin: 0;
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-sm);
     background: var(--color-danger-soft);
     color: var(--color-danger);
-    text-align: left;
   }
 
   .pill {

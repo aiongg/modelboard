@@ -1,11 +1,17 @@
 import type {
   AgentEntry,
+  AgentId,
   EntryId,
+  ItemId,
+  ItemKind,
+  MessageAttachment,
   MessageId,
   MessageSource,
   Timestamp,
   ToolResult,
 } from '@modelboard/shared';
+import { isProvisionalSeq } from '@modelboard/shared';
+import { boardWrite, type WrittenItem } from './boardWrites.ts';
 import { summariseTools } from './toolSummary.ts';
 
 type EntryOf<K extends AgentEntry['kind']> = Extract<AgentEntry, { kind: K }>;
@@ -24,8 +30,19 @@ export interface OutgoingMessage {
   readonly id: MessageId;
   readonly text: string;
   readonly createdAt: Timestamp;
+  readonly attachments: readonly MessageAttachment[];
   /** `sent`: the api accepted it; the entry is on its way. */
   readonly state: 'sending' | 'sent' | 'failed';
+  /** The chat this message picks up from, when it opens a new chat. */
+  readonly pickedUpFrom?: PickedUpFrom;
+  /** A handoff request: no text of its own, the server sends the handoff instruction. */
+  readonly handoff?: boolean;
+}
+
+/** The chat a message picked up from: its window, if it has one, and its title. */
+export interface PickedUpFrom {
+  readonly itemId: ItemId | null;
+  readonly title: string;
 }
 
 export interface ToolStep {
@@ -52,13 +69,31 @@ export type Step = ToolStep | ThinkingStep;
  */
 export type Delivery = 'delivered' | 'queued' | OutgoingMessage['state'];
 
+/**
+ * A board item attached to a user message. Kind and title come from the host's snapshot; they
+ * are null while the message is still on this device, and when the item was gone at send time.
+ */
+export interface AttachedItem {
+  readonly itemId: ItemId;
+  readonly kind: ItemKind | null;
+  readonly title: string | null;
+}
+
 export type TranscriptGroup =
   | {
       readonly kind: 'user';
       readonly id: string;
       readonly text: string;
+      readonly attachments: readonly AttachedItem[];
       readonly source: MessageSource;
       readonly delivery: Delivery;
+      /** Shown as a marker; the context the agent got with the message is not shown. */
+      readonly pickedUpFrom: PickedUpFrom | null;
+      /**
+       * A handoff request, shown as a marker; the reply follows. `automatic`: the agent host
+       * sent it by itself; `manual`: the user asked for it.
+       */
+      readonly handoff: 'automatic' | 'manual' | null;
     }
   | {
       readonly kind: 'text';
@@ -79,6 +114,12 @@ export type TranscriptGroup =
       readonly failed: boolean;
     }
   | { readonly kind: 'permission'; readonly id: string; readonly request: PermissionRequestEntry }
+  | {
+      /** Board items the turn created or changed, once each, after its reply. */
+      readonly kind: 'written';
+      readonly id: string;
+      readonly items: readonly WrittenItem[];
+    }
   | {
       readonly kind: 'notice';
       readonly id: string;
@@ -120,6 +161,7 @@ const someTool = (steps: readonly MutableToolStep[], test: (s: MutableToolStep) 
  * Turns a transcript into what the chat shows: user bubbles, assistant text, and one fold per
  * run of steps (thinking, tool calls with their subagent calls nested) between two texts.
  * Permission requests, notices and failed turns stand alone; finished turns show nothing.
+ * The board items a turn wrote with the board tools follow its reply, minus those it deleted.
  *
  * The host stores a message sent during a turn right away, but runs it after that turn. Such a
  * message is shown after the turn's output, marked queued until the turn ends.
@@ -136,6 +178,7 @@ export const groupTranscript = ({
   let held: EntryOf<'user_message'>[] = [];
 
   const folds: { index: number; id: string; steps: MutableStep[] }[] = [];
+  let written: { id: string; items: Map<ItemId, WrittenItem> } | null = null;
 
   // Folds are finished after the loop: subagent calls may still join one after it closes.
   const closeFold = () => {
@@ -145,19 +188,50 @@ export const groupTranscript = ({
     fold = null;
   };
 
+  const flushWritten = () => {
+    if (written && written.items.size > 0) {
+      closeFold();
+      groups.push({ kind: 'written', id: written.id, items: [...written.items.values()] });
+    }
+    written = null;
+  };
+
+  const noteWrite = (entry: ToolCallEntry) => {
+    const write = boardWrite(entry);
+    if (write?.type === 'deleted') {
+      written?.items.delete(write.itemId);
+    } else if (write) {
+      written ??= { id: `${entry.id}:written`, items: new Map() };
+      const before = written.items.get(write.item.itemId);
+      written.items.set(write.item.itemId, {
+        itemId: write.item.itemId,
+        kind: write.item.kind ?? before?.kind ?? null,
+        title: write.item.title ?? before?.title ?? null,
+      });
+    }
+  };
+
   const addStep = (id: string, step: MutableStep) => {
     fold ??= { id, steps: [] };
     fold.steps.push(step);
   };
 
   const pushUser = (entry: EntryOf<'user_message'>, delivery: Delivery) => {
+    flushWritten();
     closeFold();
     groups.push({
       kind: 'user',
       id: entry.id,
       text: entry.text,
+      attachments: entry.attachments.map(({ itemId, item }) => ({
+        itemId,
+        kind: item?.kind ?? null,
+        title: item?.title ?? null,
+      })),
       source: entry.source,
       delivery,
+      pickedUpFrom: entry.pickup && { itemId: entry.pickup.itemId, title: entry.pickup.title },
+      handoff: entry.handoff ? (entry.manualHandoff ? 'manual' : 'automatic') : null,
     });
   };
 
@@ -200,6 +274,7 @@ export const groupTranscript = ({
           children: [],
         };
         toolsById.set(entry.toolUseId, step);
+        noteWrite(entry);
         const parent = entry.parentToolUseId ? toolsById.get(entry.parentToolUseId) : undefined;
         if (parent) parent.children.push(step);
         else addStep(entry.id, step);
@@ -210,6 +285,7 @@ export const groupTranscript = ({
         groups.push({ kind: 'permission', id: entry.id, request: entry });
         break;
       case 'turn_result':
+        flushWritten();
         if (entry.isError) {
           closeFold();
           groups.push({
@@ -222,6 +298,7 @@ export const groupTranscript = ({
         endTurn();
         break;
       case 'notice':
+        flushWritten();
         closeFold();
         groups.push({ kind: 'notice', id: entry.id, text: entry.text, tone: 'info' });
         endTurn();
@@ -234,6 +311,7 @@ export const groupTranscript = ({
     closeFold();
     groups.push({ kind: 'text', id: delta.entryId, text: delta.text, streaming: true });
   }
+  flushWritten();
   closeFold();
   for (const { index, id, steps } of folds) {
     const tools = steps.filter((s) => s.kind === 'tool');
@@ -253,14 +331,57 @@ export const groupTranscript = ({
       kind: 'user',
       id: message.id,
       text: message.text,
+      attachments: message.attachments.map(({ itemId }) => ({ itemId, kind: null, title: null })),
       source: 'user',
       delivery: message.state,
+      pickedUpFrom: message.pickedUpFrom ?? null,
+      handoff: message.handoff === true ? 'manual' : null,
     });
   }
   return groups;
 };
 
+/** What a chat's card shows: the last message to the agent and the start of its reply. */
+export interface ChatExcerpt {
+  /** The last message's first line. */
+  readonly ask: string | null;
+  /** The reply's text so far, cut short: the card shows its first lines. */
+  readonly reply: string | null;
+}
+
+const EXCERPT_REPLY_CHARS = 600;
+
+export const chatExcerpt = (groups: readonly TranscriptGroup[]): ChatExcerpt => {
+  let last = -1;
+  groups.forEach((g, i) => {
+    if (g.kind === 'user') last = i;
+  });
+  const user = groups[last];
+  const ask = user?.kind === 'user' ? (user.text.trim().split('\n', 1)[0] ?? '') : '';
+  const reply = groups
+    .slice(last + 1)
+    .flatMap((g) => (g.kind === 'text' ? [g.text.trim()] : []))
+    .filter((text) => text !== '')
+    .join('\n\n')
+    .slice(0, EXCERPT_REPLY_CHARS);
+  return { ask: ask === '' ? null : ask, reply: reply === '' ? null : reply };
+};
+
 /** True while the agent waits on a permission request the user has not answered. */
+/**
+ * Who sent a message, as its bubble names them after "from": another agent here by its title,
+ * one on another machine as "<title> on <machine>"; null for the user's own.
+ */
+export const messageSender = (
+  source: MessageSource,
+  agentTitle: (id: AgentId) => string | null,
+): string | null => {
+  if (source === 'user') return null;
+  if (!('peer' in source)) return agentTitle(source.agentId) ?? 'another agent';
+  const { title, machineName } = source.peer;
+  return `${title === '' ? 'an agent' : title} on ${machineName === '' ? 'another computer' : machineName}`;
+};
+
 export const hasPendingPermission = (entries: readonly AgentEntry[]): boolean =>
   entries.some((e) => e.kind === 'permission_request' && e.decision === 'pending');
 
@@ -279,6 +400,36 @@ export const mergeEntries = (
   incoming: readonly AgentEntry[],
 ): AgentEntry[] => {
   const byId = new Map(list.map((e) => [e.id, e]));
-  for (const entry of incoming) byId.set(entry.id, entry);
+  for (const entry of incoming) {
+    // A worker of an earlier release republishes placed entries with provisional seqs.
+    const known = byId.get(entry.id);
+    const keep = known && !isProvisionalSeq(known.seq) && isProvisionalSeq(entry.seq);
+    byId.set(entry.id, keep ? { ...entry, seq: known.seq } : entry);
+  }
   return [...byId.values()].sort((a, b) => a.seq - b.seq);
+};
+
+/**
+ * The `after` cursor for a resync: the seq of the last final entry before the first entry that
+ * may still change (open) or has a provisional seq, so no final entry that changed or was added
+ * meanwhile lies above it; 0 when no final entry precedes it, the last seq when none is open or
+ * provisional. Provisional seqs are above every final seq, so they are never the cursor.
+ */
+export const resyncCursor = (list: readonly AgentEntry[]): number => {
+  let cursor = 0;
+  for (const e of list) {
+    if (isProvisionalSeq(e.seq)) return cursor;
+    if (isOpenEntry(e)) return Math.min(cursor, e.seq - 1);
+    cursor = e.seq;
+  }
+  return cursor;
+};
+
+/** `list` with the listed entries moved to their final seq, in `seq` order; unknown ids are ignored. */
+export const rekeyEntries = (
+  list: readonly AgentEntry[],
+  seqs: readonly { id: string; seq: number }[],
+): AgentEntry[] => {
+  const byId = new Map(seqs.map((s) => [s.id, s.seq]));
+  return list.map((e) => ({ ...e, seq: byId.get(e.id) ?? e.seq })).sort((a, b) => a.seq - b.seq);
 };

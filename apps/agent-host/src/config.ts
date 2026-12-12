@@ -1,6 +1,8 @@
 import { accessSync, constants, mkdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
+import { defaultSocketPath, isPostgresUrl } from '@modelboard/core';
+import type { DatabaseConfig } from '@modelboard/core';
 import { untildify } from '@modelboard/shared';
 import { z } from 'zod';
 
@@ -26,10 +28,20 @@ const optionalString = z.preprocess((v) => (v === '' ? undefined : v), z.string(
 
 const EnvSchema = z.object({
   DATABASE_PATH: optionalString,
+  /** Not echoed in errors: it holds the password. */
+  DATABASE_URL: optionalString.refine(
+    (v) => v === undefined || isPostgresUrl(v),
+    'expected a postgres:// or postgresql:// URL',
+  ),
+  DATABASE_POOL_SIZE: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.coerce.number().int().min(1).optional(),
+  ),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   CLAUDE_ACCOUNT_CMD: optionalString,
   CLAUDE_BIN: optionalString,
+  GH_BIN: optionalString,
   CLAUDE_CONFIG_DIR: optionalString,
   AGENT_HOST_SOCKET: optionalString,
   XDG_RUNTIME_DIR: optionalString,
@@ -42,8 +54,13 @@ const EnvSchema = z.object({
   MAX_RUNNING_AGENTS: z.coerce.number().int().min(1).default(20),
   /** Turns wait in `queued` while MemAvailable is below this. */
   MIN_FREE_MEMORY: Size.default('4G'),
-  /** `systemd`: each agent runs in its own user unit; `inprocess`: inside the host (development). */
-  WORKER_MODE: z.enum(['systemd', 'inprocess']).default('systemd'),
+  /**
+   * `systemd`: each agent runs in its own user unit (the default except on macOS); `detached`: in
+   * its own process group (the default on macOS); `inprocess`: inside the host (development).
+   */
+  WORKER_MODE: z.enum(['systemd', 'detached', 'inprocess']).optional(),
+  /** Login shell workers start through: `/bin/zsh` on macOS, else `/usr/bin/zsh`. */
+  WORKER_SHELL: optionalString,
   /** MemoryMax of each worker unit. */
   WORKER_MEMORY_MAX: Size.default('4G'),
   /** Release folder new workers run from, resolved at each start (e.g. the `current` link). */
@@ -54,13 +71,18 @@ const EnvSchema = z.object({
 });
 
 export interface Config {
+  /** The SQLite file; its folder also holds the worker logs. */
   databasePath: string;
+  /** `DATABASE_URL` when set, else the SQLite file. */
+  database: DatabaseConfig;
   logLevel: string;
   nodeEnv: 'development' | 'production' | 'test';
   homeDir: string;
   claudeAccountCmd: string;
   /** The system `claude` executable the Agent SDK runs. */
   claudeBin: string;
+  /** The `gh` executable for GitHub windows: `GH_BIN`, else the first on PATH, else `gh`. */
+  ghBin: string;
   /** Config directory of agents without an account: the inherited one, else `~/.claude`. */
   defaultClaudeConfigDir: string;
   socketPath: string;
@@ -69,7 +91,10 @@ export interface Config {
   idleTimeoutMs: number;
   maxRunningAgents: number;
   minFreeMemoryBytes: number;
-  workerMode: 'systemd' | 'inprocess';
+  workerMode: 'systemd' | 'detached' | 'inprocess';
+  workerShell: string;
+  /** Output of detached workers, beside the database. */
+  workerLogDir: string;
   workerMemoryMax: string;
   /** Possibly a symlink; resolve it when a worker starts. */
   workerReleaseDir: string;
@@ -110,18 +135,20 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
   if (claudeBin === undefined) {
     throw new Error('Invalid configuration:\n  CLAUDE_BIN: no `claude` on PATH; set CLAUDE_BIN');
   }
-  const runtimeDir = e.XDG_RUNTIME_DIR ?? `/run/user/${String(process.getuid?.() ?? 0)}`;
-  const socketPath = untildify(
-    e.AGENT_HOST_SOCKET ?? join(runtimeDir, 'modelboard', 'agent-host.sock'),
-    home,
-  );
+  const socketPath = untildify(e.AGENT_HOST_SOCKET ?? defaultSocketPath(e.XDG_RUNTIME_DIR), home);
+  const mac = process.platform === 'darwin';
+  const database: DatabaseConfig = e.DATABASE_URL
+    ? { dialect: 'postgres', url: e.DATABASE_URL, poolSize: e.DATABASE_POOL_SIZE }
+    : { dialect: 'sqlite', path: databasePath };
   return {
     databasePath,
+    database,
     logLevel: e.LOG_LEVEL,
     nodeEnv: e.NODE_ENV,
     homeDir: home,
     claudeAccountCmd: untildify(e.CLAUDE_ACCOUNT_CMD ?? '~/.local/bin/claude-account', home),
     claudeBin,
+    ghBin: e.GH_BIN ? untildify(e.GH_BIN, home) : (findOnPath('gh', e.PATH) ?? 'gh'),
     defaultClaudeConfigDir: e.CLAUDE_CONFIG_DIR
       ? untildify(e.CLAUDE_CONFIG_DIR, home)
       : join(home, '.claude'),
@@ -132,7 +159,13 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     idleTimeoutMs: e.AGENT_IDLE_TIMEOUT * 1000,
     maxRunningAgents: e.MAX_RUNNING_AGENTS,
     minFreeMemoryBytes: parseSize(e.MIN_FREE_MEMORY) ?? 0,
-    workerMode: e.WORKER_MODE,
+    workerMode: e.WORKER_MODE ?? (mac ? 'detached' : 'systemd'),
+    workerShell: e.WORKER_SHELL
+      ? untildify(e.WORKER_SHELL, home)
+      : mac
+        ? '/bin/zsh'
+        : '/usr/bin/zsh',
+    workerLogDir: join(dirname(databasePath), 'worker-logs'),
     workerMemoryMax: e.WORKER_MEMORY_MAX.trim().toUpperCase(),
     workerReleaseDir: e.WORKER_RELEASE_DIR ? untildify(e.WORKER_RELEASE_DIR, home) : repoRoot,
     releaseDir: realpathSync(repoRoot),

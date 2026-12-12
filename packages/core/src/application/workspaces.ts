@@ -1,4 +1,4 @@
-import { newBoardId, untildify } from '@modelboard/shared';
+import { moveTab, newBoardId, untildify } from '@modelboard/shared';
 import type {
   Agent,
   Board,
@@ -50,7 +50,7 @@ export const ensureOpenWorkspace = async (
   return { workspace, created: true };
 };
 
-export const makeWorkspaceUseCases = ({ repos, tx, clock, fs }: CoreDeps) => ({
+export const makeWorkspaceUseCases = ({ repos, tx, clock, fs, events }: CoreDeps) => ({
   listWorkspaces: (): Promise<Workspace[]> => repos.workspaces.list(),
 
   getWorkspace: async (id: WorkspaceId): Promise<Workspace> => {
@@ -64,7 +64,12 @@ export const makeWorkspaceUseCases = ({ repos, tx, clock, fs }: CoreDeps) => ({
     input: CreateWorkspaceInput,
   ): Promise<{ workspace: Workspace; created: boolean }> => {
     const realPath = await fs.realDir(untildify(input.path, fs.homeDir));
-    return tx.run((r) => ensureOpenWorkspace(r, input.id, realPath, clock.now()));
+    const result = await tx.run((r) => ensureOpenWorkspace(r, input.id, realPath, clock.now()));
+    events.publish(result.workspace.id, {
+      type: 'workspace.upserted',
+      workspace: result.workspace,
+    });
+    return result;
   },
 
   updateWorkspace: (id: WorkspaceId, patch: UpdateWorkspacePatch): Promise<Workspace> =>
@@ -76,13 +81,26 @@ export const makeWorkspaceUseCases = ({ repos, tx, clock, fs }: CoreDeps) => ({
       if (!existing) throw new NotFoundError('workspace', id);
       let workspace: Workspace;
       if (patch.open === true) {
-        workspace = reopenWorkspace(existing, maxTab, clock.now(), patch.tabIndex);
+        workspace = reopenWorkspace(existing, maxTab, clock.now());
       } else if (patch.open === false) {
         workspace = closeWorkspace(existing);
       } else {
-        workspace = { ...existing, tabIndex: patch.tabIndex ?? existing.tabIndex };
+        workspace = existing;
       }
-      await r.workspaces.update(workspace);
+      const writes: Workspace[] = [];
+      if (patch.tabIndex !== undefined && workspace.open) {
+        const others = (await r.workspaces.list()).filter((w) => w.id !== id);
+        for (const tab of moveTab([...others, workspace], id, patch.tabIndex)) {
+          if (tab.id === id) workspace = tab;
+          else if (others.find((w) => w.id === tab.id)?.tabIndex !== tab.tabIndex) {
+            writes.push(tab);
+          }
+        }
+      }
+      writes.push(workspace);
+      // In id order, so concurrent moves lock rows in the same order and do not deadlock.
+      writes.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      for (const tab of writes) await r.workspaces.update(tab);
       return workspace;
     }),
 

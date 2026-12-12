@@ -16,11 +16,17 @@ export const dispatchWorkspaceEvent = (
     case 'board.item_deleted':
       board.applyRemoteDelete(event.itemId);
       return;
+    case 'workspace.upserted':
+      // Tabs come from the chat-activity feed, which hears of every workspace.
+      return;
     case 'agent.upserted':
       agents.upsert(event.agent);
       return;
     case 'agent.entry':
       agents.applyEntry(event.entry);
+      return;
+    case 'agent.rekeyed':
+      agents.applyRekeyed(event.agentId, event.seqs);
       return;
     case 'agent.delta':
       agents.applyDelta(event.agentId, {
@@ -62,12 +68,13 @@ export class RealtimeSync {
     if (workspaceId === this.#workspaceId) return;
     this.#stream?.close();
     this.#stream = null;
+    if (this.#workspaceId) this.#boards.get(this.#workspaceId).streamClosed();
     this.#workspaceId = workspaceId;
     if (!workspaceId) return;
     const board = this.#boards.get(workspaceId);
     this.#stream = this.#connect(workspaceId, {
       onOpen: () => {
-        void board.load();
+        board.streamOpened();
         this.#agents.resync(workspaceId);
         this.#onConnect();
       },

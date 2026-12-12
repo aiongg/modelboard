@@ -6,7 +6,7 @@ export default defineConfig({
   platform: 'node',
   target: 'node24',
   noExternal: ['@modelboard/shared', '@modelboard/core'],
-  external: ['@anthropic-ai/claude-agent-sdk', 'better-sqlite3'],
+  external: ['@anthropic-ai/claude-agent-sdk', 'better-sqlite3', 'pg'],
   sourcemap: true,
   clean: true,
 });

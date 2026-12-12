@@ -37,6 +37,10 @@ const startHost = async (): Promise<void> => {
       res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"status":"ok"}');
       return;
     }
+    if (req.url?.includes('/entries')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"entries":[]}');
+      return;
+    }
     if (req.url?.includes('/permissions/')) {
       res.writeHead(404, { 'Content-Type': 'application/json' }).end(
         JSON.stringify({
@@ -88,6 +92,7 @@ describe('UnixSocketAgentHostClient', () => {
   it('reports a missing host as unavailable', async () => {
     expect(await client.health()).toBe(false);
     await expect(client.interrupt(newAgentId())).rejects.toBeInstanceOf(HostUnavailableError);
+    await expect(client.listEntries(newAgentId(), 0)).rejects.toBeInstanceOf(HostUnavailableError);
     expect(await client.listModels()).toEqual(FALLBACK_MODELS);
   });
 
@@ -98,10 +103,12 @@ describe('UnixSocketAgentHostClient', () => {
       messageId: newMessageId(),
       text: 'hi',
       source: 'user',
+      attachments: [],
     });
     await expect(
       client.decidePermission(newAgentId(), 'r' as PermissionRequestId, { decision: 'allow' }),
     ).rejects.toBeInstanceOf(NotFoundError);
+    expect(await client.listEntries(newAgentId(), 5)).toEqual([]);
   });
 
   it('forwards events and reconnects after the host restarts', async () => {

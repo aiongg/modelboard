@@ -1,29 +1,51 @@
 <script lang="ts">
   import Clock from '@lucide/svelte/icons/clock-alert';
+  import Gauge from '@lucide/svelte/icons/gauge';
+  import NotebookPen from '@lucide/svelte/icons/notebook-pen';
   import type { AgentContext, AgentUsage } from '@modelboard/shared';
+  import { quotaView } from '../../lib/core/quota.ts';
   import {
     CACHE_TTL_MS,
+    contextTone,
     formatCost,
+    formatAge,
     formatElapsed,
     formatPercent,
     formatTokens,
     isCacheExpired,
   } from '../../lib/core/usage.ts';
+  import Button from '../atoms/Button.svelte';
   import ChipButton from '../atoms/ChipButton.svelte';
   import Icon from '../atoms/Icon.svelte';
   import Popover from '../atoms/Popover.svelte';
+  import type { PlanUsage } from '../types.ts';
+  import QuotaDetails from './QuotaDetails.svelte';
 
   interface Props {
     lastActivityAt: string | null;
     usage: AgentUsage;
     context: AgentContext | null;
+    /** Plan usage of the agent's account, when there is a reading. */
+    quota?: PlanUsage | null;
+    accountLabel?: string;
     /** False on previews: the badge is shown but does not open the breakdown. */
     interactive?: boolean;
-    /** "10m · 250k" instead of "10 min ago · 250k", for narrow headers. */
-    short?: boolean;
+    /** Asks the agent for a handoff now; without it the panel offers none. */
+    onHandOff?: () => void;
+    /** Why a handoff cannot be asked for now; null when it can. */
+    handOffBlocked?: string | null;
   }
 
-  let { lastActivityAt, usage, context, interactive = true, short = false }: Props = $props();
+  let {
+    lastActivityAt,
+    usage,
+    context,
+    quota = null,
+    accountLabel = '',
+    interactive = true,
+    onHandOff,
+    handOffBlocked = null,
+  }: Props = $props();
 
   const TICK_MS = 30_000;
 
@@ -41,32 +63,52 @@
   });
 
   const expired = $derived(isCacheExpired(lastActivityAt, now));
+  const tone = $derived(contextTone(lastActivityAt, context?.usedTokens ?? null, now));
+  const quotaWarn = $derived(quota !== null && quotaView(quota.reading, now).warn);
   const text = $derived(
     lastActivityAt === null
       ? '—'
-      : `${formatElapsed(now - Date.parse(lastActivityAt), short)} · ${formatTokens(context?.usedTokens ?? 0)}`,
+      : `${formatAge(now - Date.parse(lastActivityAt))} · ${formatTokens(context?.usedTokens ?? 0)}`,
+  );
+  const spoken = $derived(
+    lastActivityAt === null
+      ? '—'
+      : `${formatElapsed(now - Date.parse(lastActivityAt))} · ${formatTokens(context?.usedTokens ?? 0)}`,
   );
   const tooltip = $derived(
-    expired
-      ? `Cache expired: the prompt cache lasts ${CACHE_TTL_MS / 3_600_000} hour, so the next message rereads the whole chat at full price.`
-      : 'Last activity · context used',
+    [
+      expired
+        ? `Cache expired: the prompt cache lasts ${String(CACHE_TTL_MS / 3_600_000)} hour, so the next message rereads the whole chat at full price.`
+        : 'Last activity · context used',
+      quotaWarn ? 'The account is near a plan usage limit.' : null,
+    ]
+      .filter((t) => t !== null)
+      .join(' '),
   );
 </script>
 
-<span class="badge" data-drag-ignore data-pan-ignore>
+<!-- A badge that doesn't open is part of its window: presses on it tap, pan or select. -->
+<span
+  class="badge"
+  data-drag-ignore={interactive ? '' : undefined}
+  data-pan-ignore={interactive ? '' : undefined}
+>
   <span class="anchor" bind:this={anchor}>
     <ChipButton
-      tone={expired ? 'warning' : 'neutral'}
+      {tone}
       pressed={open}
       disabled={!interactive}
       title={tooltip}
       aria-haspopup={interactive ? 'dialog' : undefined}
-      aria-label="Usage: {text}{expired ? ', cache expired' : ''}"
+      aria-label="Usage: {spoken}{expired ? ', cache expired' : ''}{quotaWarn
+        ? ', account near a usage limit'
+        : ''}"
       onclick={() => {
         open = !open;
       }}
     >
       {#if expired}<Icon icon={Clock} size={12} />{/if}
+      {#if quotaWarn}<Icon icon={Gauge} size={12} />{/if}
       {text}
     </ChipButton>
   </span>
@@ -74,7 +116,7 @@
     <Popover
       {open}
       {anchor}
-      align="end"
+      above
       width="260px"
       label="Usage"
       onClose={() => {
@@ -122,6 +164,26 @@
           <dt>Cost</dt>
           <dd class="cost">{formatCost(usage.costUsd)}</dd>
         </dl>
+        {#if quota}
+          <p class="heading">Plan usage{accountLabel ? ` · ${accountLabel}` : ''}</p>
+          <QuotaDetails usage={quota} {now} />
+        {/if}
+        {#if onHandOff}
+          <div class="handoff">
+            <Button
+              variant="outline"
+              disabled={handOffBlocked !== null}
+              title={handOffBlocked}
+              onclick={() => {
+                open = false;
+                onHandOff();
+              }}
+            >
+              <Icon icon={NotebookPen} size={14} />
+              Hand off
+            </Button>
+          </div>
+        {/if}
       </div>
     </Popover>
   {/if}
@@ -134,12 +196,18 @@
     flex: none;
   }
 
+  @media (max-width: 600px) {
+    .badge {
+      position: static;
+    }
+  }
+
   .anchor {
     display: inline-flex;
   }
 
   .badge :global(button:disabled) {
-    cursor: inherit;
+    pointer-events: none;
   }
 
   .body {
@@ -147,6 +215,7 @@
     flex-direction: column;
     gap: var(--space-2);
     padding: var(--space-3);
+    overflow-y: auto;
     font-size: var(--text-sm);
   }
 
@@ -194,6 +263,15 @@
     display: block;
     height: 100%;
     background: var(--color-accent);
+  }
+
+  .handoff {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--color-border);
   }
 
   .expired {

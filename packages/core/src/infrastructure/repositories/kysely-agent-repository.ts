@@ -1,4 +1,4 @@
-import { Agent } from '@modelboard/shared';
+import { Agent, ChatActivity, DEFAULT_AGENT_TITLE, PickupSnapshot } from '@modelboard/shared';
 import type {
   AgentConfigFields,
   AgentId,
@@ -8,11 +8,30 @@ import type {
   WorkspaceId,
 } from '@modelboard/shared';
 import type { Kysely, Selectable } from 'kysely';
-import type { AgentRepository } from '../../domain/ports.ts';
+import type { AgentRepository, HandoffDue } from '../../domain/ports.ts';
 import type { AgentsTable, Database } from '../db/schema.ts';
 
-const toEntity = (row: Selectable<AgentsTable>): Agent =>
-  Agent.parse({
+/** The handoff columns, for `Agent.parse`. */
+const toHandoff = (
+  row: Pick<
+    Selectable<AgentsTable>,
+    'handoff_turn_started_at' | 'handoff_after_activity_at' | 'handoff_manual_turn_started_at'
+  >,
+) =>
+  row.handoff_turn_started_at === null
+    ? null
+    : {
+        turnStartedAt: row.handoff_turn_started_at,
+        afterActivityAt: row.handoff_after_activity_at,
+        manual: row.handoff_manual_turn_started_at === row.handoff_turn_started_at,
+      };
+
+const toPickup = (json: string | null): PickupSnapshot | null =>
+  json === null ? null : PickupSnapshot.parse(JSON.parse(json));
+
+const toEntity = (row: Selectable<AgentsTable>): Agent => {
+  const pickup = toPickup(row.pending_pickup);
+  return Agent.parse({
     id: row.id,
     workspaceId: row.workspace_id,
     title: row.title,
@@ -22,6 +41,7 @@ const toEntity = (row: Selectable<AgentsTable>): Agent =>
     parentAgentId: row.parent_agent_id,
     claudeSessionId: row.claude_session_id,
     status: row.status,
+    turnStartedAt: row.turn_started_at,
     lastActivityAt: row.last_activity_at,
     usage: {
       inputTokens: row.input_tokens,
@@ -34,13 +54,21 @@ const toEntity = (row: Selectable<AgentsTable>): Agent =>
       row.context_used_tokens === null || row.context_max_tokens === null
         ? null
         : { usedTokens: row.context_used_tokens, maxTokens: row.context_max_tokens },
+    handoff: toHandoff(row),
+    pendingPickup: pickup && {
+      agentId: pickup.agentId,
+      itemId: pickup.itemId,
+      title: pickup.title,
+    },
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   });
+};
 
 const runtimeColumns = (f: AgentRuntimeFields) => ({
   claude_session_id: f.claudeSessionId,
   status: f.status,
+  turn_started_at: f.turnStartedAt,
   last_activity_at: f.lastActivityAt,
   input_tokens: f.usage.inputTokens,
   output_tokens: f.usage.outputTokens,
@@ -49,6 +77,9 @@ const runtimeColumns = (f: AgentRuntimeFields) => ({
   cost_usd: f.usage.costUsd,
   context_used_tokens: f.context?.usedTokens ?? null,
   context_max_tokens: f.context?.maxTokens ?? null,
+  handoff_turn_started_at: f.handoff?.turnStartedAt ?? null,
+  handoff_after_activity_at: f.handoff?.afterActivityAt ?? null,
+  handoff_manual_turn_started_at: f.handoff?.manual ? f.handoff.turnStartedAt : null,
 });
 
 const configColumns = (f: AgentConfigFields) => ({
@@ -81,6 +112,84 @@ export class KyselyAgentRepository implements AgentRepository {
     return row && toEntity(row);
   }
 
+  async listClosedByWorkspace(workspaceId: WorkspaceId): Promise<Agent[]> {
+    const rows = await this.db
+      .selectFrom('agents')
+      .leftJoin('board_items', 'board_items.agent_id', 'agents.id')
+      .selectAll('agents')
+      .where('agents.workspace_id', '=', workspaceId)
+      .where('board_items.id', 'is', null)
+      .orderBy((eb) => eb.fn.coalesce('agents.last_activity_at', 'agents.created_at'), 'desc')
+      .orderBy('agents.id')
+      .execute();
+    return rows.map(toEntity);
+  }
+
+  async listActivity(): Promise<ChatActivity[]> {
+    const rows = await this.db
+      .selectFrom('agents')
+      .leftJoin('board_items', 'board_items.agent_id', 'agents.id')
+      .select([
+        'agents.id',
+        'agents.workspace_id',
+        'agents.title',
+        'agents.status',
+        'agents.turn_started_at',
+        'agents.last_activity_at',
+        'agents.handoff_turn_started_at',
+        'agents.handoff_after_activity_at',
+        'agents.handoff_manual_turn_started_at',
+        'agents.created_at',
+        'board_items.id as item_id',
+      ])
+      .where((eb) =>
+        eb.or([
+          eb.and([
+            eb('board_items.id', 'is not', null),
+            eb.or([
+              eb('agents.status', '!=', 'idle'),
+              eb('agents.last_activity_at', 'is not', null),
+            ]),
+          ]),
+          eb('agents.status', '=', 'awaiting_permission'),
+        ]),
+      )
+      .orderBy('agents.created_at')
+      .orderBy('agents.id')
+      .execute();
+    return rows.map((row) =>
+      ChatActivity.parse({
+        id: row.id,
+        workspaceId: row.workspace_id,
+        title: row.title,
+        status: row.status,
+        turnStartedAt: row.turn_started_at,
+        lastActivityAt: row.last_activity_at,
+        handoff: toHandoff(row),
+        createdAt: row.created_at,
+        closed: row.item_id === null,
+      }),
+    );
+  }
+
+  async listWithWindow(): Promise<Agent[]> {
+    const rows = await this.db
+      .selectFrom('agents')
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom('board_items')
+            .select('board_items.id')
+            .whereRef('board_items.agent_id', '=', 'agents.id'),
+        ),
+      )
+      .selectAll('agents')
+      .orderBy('agents.created_at')
+      .orderBy('agents.id')
+      .execute();
+    return rows.map(toEntity);
+  }
+
   async listByStatus(statuses: readonly AgentStatus[]): Promise<Agent[]> {
     if (statuses.length === 0) return [];
     const rows = await this.db
@@ -93,7 +202,28 @@ export class KyselyAgentRepository implements AgentRepository {
     return rows.map(toEntity);
   }
 
-  async insert(agent: Agent): Promise<void> {
+  async listHandoffDue(due: HandoffDue): Promise<Agent[]> {
+    const rows = await this.db
+      .selectFrom('agents')
+      .innerJoin('board_items', 'board_items.agent_id', 'agents.id')
+      .selectAll('agents')
+      .where('agents.status', '=', 'idle')
+      .where('agents.context_used_tokens', '>=', due.minContextTokens)
+      .where('agents.last_activity_at', '<=', due.endedBefore)
+      .where('agents.last_activity_at', '>', due.endedAfter)
+      .where((eb) =>
+        eb.or([
+          eb('agents.handoff_turn_started_at', 'is', null),
+          eb('agents.turn_started_at', 'is', null),
+          eb('agents.handoff_turn_started_at', '!=', eb.ref('agents.turn_started_at')),
+        ]),
+      )
+      .orderBy('agents.last_activity_at')
+      .execute();
+    return rows.map(toEntity);
+  }
+
+  async insert(agent: Agent, pendingPickup: PickupSnapshot | null = null): Promise<void> {
     await this.db
       .insertInto('agents')
       .values({
@@ -102,9 +232,31 @@ export class KyselyAgentRepository implements AgentRepository {
         parent_agent_id: agent.parentAgentId,
         created_at: agent.createdAt,
         updated_at: agent.updatedAt,
+        pending_pickup: pendingPickup && JSON.stringify(pendingPickup),
         ...configColumns(agent),
         ...runtimeColumns(agent),
       })
+      .execute();
+  }
+
+  async findPendingPickup(id: AgentId): Promise<PickupSnapshot | null> {
+    const row = await this.db
+      .selectFrom('agents')
+      .select('pending_pickup')
+      .where('id', '=', id)
+      .executeTakeFirst();
+    return toPickup(row?.pending_pickup ?? null);
+  }
+
+  async setPendingPickup(
+    id: AgentId,
+    pickup: PickupSnapshot | null,
+    updatedAt: Timestamp,
+  ): Promise<void> {
+    await this.db
+      .updateTable('agents')
+      .set({ pending_pickup: pickup && JSON.stringify(pickup), updated_at: updatedAt })
+      .where('id', '=', id)
       .execute();
   }
 
@@ -114,6 +266,21 @@ export class KyselyAgentRepository implements AgentRepository {
       .set({ ...configColumns(fields), updated_at: updatedAt })
       .where('id', '=', id)
       .execute();
+  }
+
+  async setTitleIfDefault(
+    id: AgentId,
+    title: string,
+    updatedAt: Timestamp,
+  ): Promise<Agent | undefined> {
+    const row = await this.db
+      .updateTable('agents')
+      .set({ title, updated_at: updatedAt })
+      .where('id', '=', id)
+      .where('title', '=', DEFAULT_AGENT_TITLE)
+      .returningAll()
+      .executeTakeFirst();
+    return row && toEntity(row);
   }
 
   async updateRuntime(

@@ -12,6 +12,8 @@ import {
   sessionCookie,
   verifySession,
 } from '../auth/session.ts';
+import { FailureThrottle } from '../auth/throttle.ts';
+import type { LinkedRequests } from '../machines/hub-link.ts';
 import { ApiHttpError } from './errors.ts';
 import { parseWith } from './validate.ts';
 
@@ -22,62 +24,37 @@ export type AuthMode = (typeof AUTH_MODES)[number];
 export interface AuthOptions {
   mode: AuthMode;
   authFile: AuthFile;
+  /** Requests from this instance's hub, which get in without a session. */
+  linked: LinkedRequests;
   now?: () => number;
-}
-
-const FREE_FAILURES = 3;
-const MAX_LOCK_MS = 60_000;
-
-/** Guessing is throttled process-wide: there is one password. */
-class LoginThrottle {
-  #failures = 0;
-  #lockedUntil = 0;
-
-  constructor(private readonly now: () => number) {}
-
-  check(): void {
-    const wait = this.#lockedUntil - this.now();
-    if (wait > 0) {
-      throw new ApiHttpError(
-        'too_many_attempts',
-        `Too many attempts; wait ${Math.ceil(wait / 1000)} s`,
-      );
-    }
-  }
-
-  fail(): void {
-    this.#failures++;
-    if (this.#failures >= FREE_FAILURES) {
-      this.#lockedUntil =
-        this.now() + Math.min(MAX_LOCK_MS, 250 * 2 ** (this.#failures - FREE_FAILURES));
-    }
-  }
-
-  succeed(): void {
-    this.#failures = 0;
-    this.#lockedUntil = 0;
-  }
 }
 
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 /**
  * With SameSite=Strict cookies, requiring a JSON content type keeps other sites from posting
- * forms or simple requests to the api.
+ * forms or simple requests to the api. Uploads may PUT raw bytes: another site can't send a PUT
+ * without a CORS preflight, which the api never grants.
  */
 export const requireJsonForMutations: RequestHandler = (req, _res, next) => {
   // Read the header itself: req.is() answers null for bodyless requests such as DELETE.
   const type = (req.headers['content-type'] ?? '').split(';')[0]?.trim().toLowerCase();
-  if (MUTATING.has(req.method) && type !== 'application/json') {
+  const rawPut = req.method === 'PUT' && type === 'application/octet-stream';
+  if (MUTATING.has(req.method) && type !== 'application/json' && !rawPut) {
     next(new ApiHttpError('validation_failed', 'Content-Type must be application/json'));
     return;
   }
   next();
 };
 
-/** `/auth/status|login|logout` (public) and the guard every other route sits behind. */
-export const createAuth = ({ mode, authFile, now = Date.now }: AuthOptions) => {
-  const throttle = new LoginThrottle(now);
+/**
+ * `/auth/status|login|logout` (public); `guard`, which every other route sits behind and which
+ * takes a browser session or a request from this instance's hub; and `sessionGuard`, which
+ * takes a browser session only, for the routes that pair and reach machines.
+ */
+export const createAuth = ({ mode, authFile, linked, now = Date.now }: AuthOptions) => {
+  // One password: guessing is throttled process-wide.
+  const throttle = new FailureThrottle(now);
   // req.secure honours X-Forwarded-Proto from the loopback reverse proxy (trust proxy).
   const secure = (req: Request): boolean => req.secure;
 
@@ -125,7 +102,7 @@ export const createAuth = ({ mode, authFile, now = Date.now }: AuthOptions) => {
     res.status(204).end();
   });
 
-  const guard: RequestHandler = (req, _res, next) => {
+  const checkSession = (req: Request, next: (err?: unknown) => void): void => {
     if (mode === 'disabled') {
       next();
       return;
@@ -144,5 +121,32 @@ export const createAuth = ({ mode, authFile, now = Date.now }: AuthOptions) => {
       .catch(next);
   };
 
-  return { routes, guard };
+  /** A machine with no password set still serves its hub. */
+  const guard: RequestHandler = (req, _res, next) => {
+    if (linked.has(req)) next();
+    else checkSession(req, next);
+  };
+
+  /**
+   * Requests from a hub never reach these routes: a hub cannot pass requests on to this
+   * instance's own machines, nor pair or unpair it.
+   */
+  const sessionGuard: RequestHandler = (req, _res, next) => {
+    if (linked.has(req)) {
+      next(new ApiHttpError('forbidden', 'Not open to requests from a hub'));
+      return;
+    }
+    checkSession(req, next);
+  };
+
+  /** The public pairing route: open to anyone but this instance's hub. */
+  const notFromHub: RequestHandler = (req, _res, next) => {
+    next(
+      linked.has(req)
+        ? new ApiHttpError('forbidden', 'Not open to requests from a hub')
+        : undefined,
+    );
+  };
+
+  return { routes, guard, sessionGuard, notFromHub };
 };

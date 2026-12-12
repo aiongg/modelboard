@@ -1,11 +1,35 @@
 export * from './domain/errors.ts';
 export type * from './domain/ports.ts';
-export { placeInRowRightOf } from './domain/placement.ts';
+export type * from './domain/transcript-index.ts';
 export type { CoreDeps } from './application/deps.ts';
 export { makeUseCases } from './application/index.ts';
 export type { UseCases } from './application/index.ts';
 export type { AgentUseCases } from './application/agents.ts';
+export { makeAccountUseCases } from './application/accounts.ts';
+export type { AccountDeps, AccountUseCases } from './application/accounts.ts';
+export { readAttachments } from './application/attachments.ts';
+export type { AttachmentsRead } from './application/attachments.ts';
+export type { AgentImage } from './application/files.ts';
+export { AGENT_IMAGE_MAX_BYTES } from './application/files.ts';
+export type { ImageMediaType } from './domain/file-content.ts';
+export { kindHandler, TextEdit, TEXT_EDITS_MAX } from './application/board-kinds.ts';
+export type { KindHandler } from './application/board-kinds.ts';
+export { makeBoardOperations } from './application/board-operations.ts';
+export type {
+  BoardCreateInput,
+  BoardItemRef,
+  BoardListing,
+  BoardOperations,
+  BoardOperationsOptions,
+  BoardReadResult,
+  BoardUpdateInput,
+} from './application/board-operations.ts';
+export type { DiffUseCases } from './application/diff.ts';
+export type { FileUseCases } from './application/files.ts';
 export type { FsUseCases } from './application/fs.ts';
+export type { GithubUseCases } from './application/github.ts';
+export { highlighted, makeHistoryUseCases } from './application/history.ts';
+export type { HistoryDeps, HistoryUseCases } from './application/history.ts';
 export type { ItemUseCases } from './application/items.ts';
 export type { SettingsUseCases } from './application/settings.ts';
 export { SPAWN_MAX } from './application/spawn-agents.ts';
@@ -15,9 +39,50 @@ export {
   ClaudeAccountDirectory,
   parseAccountTable,
 } from './infrastructure/claude-account-directory.ts';
+export {
+  ClaudeQuotaFiles,
+  NO_QUOTA,
+  parseHistory,
+  parseQuotaReading,
+  quotaWindow,
+  readHistoryTail,
+} from './infrastructure/claude-quota-files.ts';
+export {
+  CommandChatSearch,
+  NO_CHAT_SEARCH,
+  parseSearchOutput,
+} from './infrastructure/command-chat-search.ts';
+export { ClaudeAccountUuids } from './infrastructure/claude-account-uuids.ts';
+export { ClaudeAuth, parseAuthStatus } from './infrastructure/claude-auth.ts';
+export { ClaudeLogins, loginError, loginUrl } from './infrastructure/claude-logins.ts';
+export { EmbedHelper } from './infrastructure/history/embed-helper.ts';
+export type { EmbedHelperOptions, HitSource } from './infrastructure/history/embed-helper.ts';
+export { GitProjectFolder } from './infrastructure/history/git-project-folder.ts';
+export { SqliteTranscriptIndex } from './infrastructure/history/sqlite-transcript-index.ts';
+export { CachedGithub, NO_GITHUB } from './infrastructure/cached-github.ts';
+export { GitCli, NO_GIT } from './infrastructure/git-cli.ts';
+export { GhCliGithub } from './infrastructure/gh-cli-github.ts';
+export { mapGraphqlResponse, buildQuery } from './infrastructure/github-graphql.ts';
 export { systemClock } from './infrastructure/clock.ts';
-export { createDatabase } from './infrastructure/db/database.ts';
+export { createDatabase, databaseLabel, isPostgresUrl } from './infrastructure/db/database.ts';
+export type {
+  AppDatabase,
+  DatabaseConfig,
+  DatabaseDialect,
+  DatabaseOptions,
+} from './infrastructure/db/database.ts';
 export { runMigrations } from './infrastructure/db/migrate.ts';
 export type { Database } from './infrastructure/db/schema.ts';
 export { NodeFileSystem } from './infrastructure/node-file-system.ts';
+export {
+  defaultSocketPath,
+  listenOnSocket,
+  peerApiFiles,
+  socketInUse,
+} from './infrastructure/socket-path.ts';
+export { NO_TRANSCRIPTS } from './infrastructure/no-transcripts.ts';
+export { NO_TEXT_SEARCH, RipgrepTextSearch } from './infrastructure/ripgrep-text-search.ts';
+export { FILE_SEARCH_MAX_LINES } from './application/files.ts';
 export { createRepositories, KyselyTransactionRunner } from './infrastructure/transaction.ts';
+export { MARK_KINDS } from './domain/ports.ts';
+export type { RepositoryLogger } from './infrastructure/repositories/kysely-board-item-repository.ts';

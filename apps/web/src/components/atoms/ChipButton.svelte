@@ -3,8 +3,8 @@
   import type { HTMLButtonAttributes } from 'svelte/elements';
 
   interface Props extends Omit<HTMLButtonAttributes, 'children'> {
-    /** `warning`: something needs a look (an expired cache). */
-    tone?: 'neutral' | 'warning';
+    /** `success`, `warning`, `danger`: a state at a glance, e.g. what the next message costs. */
+    tone?: 'neutral' | 'success' | 'warning' | 'danger';
     /** Shows the button pressed while its popover is open. */
     pressed?: boolean;
     children: Snippet;
@@ -17,7 +17,9 @@
   {...rest}
   {type}
   class="chip"
+  class:success={tone === 'success'}
   class:warning={tone === 'warning'}
+  class:danger={tone === 'danger'}
   class:pressed
   aria-expanded={pressed}
 >
@@ -26,6 +28,7 @@
 
 <style>
   .chip {
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
@@ -45,15 +48,32 @@
     transition: background-color var(--duration-fast) var(--ease-out);
   }
 
+  /* The tap area grows to `--touch-min` where a surface sets it; the pill keeps its size. */
+  .chip::after {
+    content: '';
+    position: absolute;
+    inset: min(0px, (100% - var(--touch-min, 0px)) / 2);
+  }
+
   .chip:hover,
   .chip.pressed {
     background: var(--color-surface-active);
     color: var(--color-ink);
   }
 
+  .chip.success {
+    background: var(--color-success-soft);
+    color: var(--color-success);
+  }
+
   .chip.warning {
     background: var(--color-warning-soft);
     color: var(--color-warning);
+  }
+
+  .chip.danger {
+    background: var(--color-danger-soft);
+    color: var(--color-danger);
   }
 
   .chip:disabled {

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { TokenUsage } from './agent.ts';
-import { AgentId, EntryId, PermissionRequestId } from './ids.ts';
+import { ItemKind } from './board-item.ts';
+import { AgentId, EntryId, ItemId, PermissionRequestId } from './ids.ts';
 import { Timestamp } from './timestamps.ts';
 
 const EntryBase = z.object({
@@ -11,13 +12,84 @@ const EntryBase = z.object({
   createdAt: Timestamp,
 });
 
-export const MessageSource = z.union([z.literal('user'), z.object({ agentId: AgentId })]);
+/**
+ * An agent on another machine (`peer.ts`). `agentId` is that agent's id on its own machine. It
+ * sits beside `peer` rather than inside it so that releases without this variant, whose agent
+ * source strips unknown keys, read a peer message as one from another agent.
+ */
+export const PeerMessageSource = z.object({
+  agentId: AgentId,
+  peer: z.object({
+    machineId: z.string().max(40),
+    machineName: z.string().max(200),
+    title: z.string().max(200),
+  }),
+  /** Its place in a chain of agent messages (`PEER_HOPS_MAX`); absent counts as 1. */
+  hops: z.number().int().min(1).optional(),
+});
+export type PeerMessageSource = z.infer<typeof PeerMessageSource>;
+
+/** The peer variant comes first: the agent variant would take a peer source and drop `peer`. */
+export const MessageSource = z.union([
+  z.literal('user'),
+  PeerMessageSource,
+  z.object({
+    agentId: AgentId,
+    /**
+     * Sent with the `agent_send` tool, rather than as the first prompt of an agent it opened.
+     * Releases without it read the message as any other agent's.
+     */
+    agentSend: z.literal(true).optional(),
+    /** With `agentSend`: its place in a chain of agent messages; absent counts as 1. */
+    hops: z.number().int().min(1).optional(),
+  }),
+]);
 export type MessageSource = z.infer<typeof MessageSource>;
+
+/** A board item attached to a message, as it was when the message was sent. */
+export const AttachmentSnapshot = z.object({
+  itemId: ItemId,
+  /** Null when the item no longer existed on the agent's board. */
+  item: z
+    .object({
+      kind: ItemKind,
+      /** A note's first line, an agent's title. */
+      title: z.string(),
+      /** What the agent received as the item's content. */
+      content: z.string(),
+    })
+    .nullable(),
+});
+export type AttachmentSnapshot = z.infer<typeof AttachmentSnapshot>;
+
+/**
+ * The chat a message picks up from: the user moved on to a new chat rather than have a large,
+ * idle one reread. `context` is what the agent received about the old chat, before the text.
+ */
+export const PickupSnapshot = z.object({
+  agentId: AgentId,
+  /** The old chat's window when the message was sent; null when it had none. */
+  itemId: ItemId.nullable(),
+  title: z.string(),
+  context: z.string(),
+  /** The request that started the chain of chats, carried to the next pickup. */
+  firstRequest: z.string().nullable().default(null),
+});
+export type PickupSnapshot = z.infer<typeof PickupSnapshot>;
 
 export const UserMessageEntry = EntryBase.extend({
   kind: z.literal('user_message'),
   text: z.string(),
   source: MessageSource,
+  attachments: z.array(AttachmentSnapshot).default([]),
+  pickup: PickupSnapshot.nullable().default(null),
+  /**
+   * A handoff request; the reply to it is the handoff. Its source is `user`. Sent by the agent
+   * host by itself while the chat's prompt cache was still warm, unless `manualHandoff`.
+   */
+  handoff: z.boolean().default(false),
+  /** The user asked for this handoff request. */
+  manualHandoff: z.boolean().default(false),
 });
 
 export const AssistantTextEntry = EntryBase.extend({
@@ -79,6 +151,9 @@ export const AgentEntry = z.discriminatedUnion('kind', [
 ]);
 export type AgentEntry = z.infer<typeof AgentEntry>;
 export type AgentEntryKind = AgentEntry['kind'];
+export const AgentEntryKind = z.enum(
+  AgentEntry.options.map((o) => o.shape.kind.value) as [AgentEntryKind, ...AgentEntryKind[]],
+);
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 

@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { AccountName } from '@modelboard/shared';
+import { AccountName, NewAccountName } from '@modelboard/shared';
 import type { Account } from '@modelboard/shared';
-import { NotFoundError } from '../domain/errors.ts';
-import type { AccountDirectory } from '../domain/ports.ts';
+import { InvalidInputError, NotFoundError, UnavailableError } from '../domain/errors.ts';
+import type { AccountAdmin, AccountDirectory } from '../domain/ports.ts';
 
 const run = promisify(execFile);
 
@@ -20,21 +20,33 @@ interface Cached<T> {
 
 const IDENTITY = /\(logged in as ([^)]+)\)/;
 
+interface AccountRow {
+  active: boolean;
+  identity: string | null;
+  /** From `(logged in…)` or `(not logged in)`; null when the line says neither. */
+  signedIn: boolean | null;
+}
+
+const signedInOf = (line: string): boolean | null =>
+  line.includes('(not logged in)') ? false : line.includes('(logged in') ? true : null;
+
 /**
  * Parses the table `claude-account` prints without arguments, e.g.
  * `* b   /home/me/.claude-b (logged in as me@example.com)`; `*` marks the active account.
  * Lines that aren't a name followed by an absolute path are skipped.
  */
-export const parseAccountTable = (
-  output: string,
-): Map<string, { active: boolean; identity: string | null }> => {
-  const rows = new Map<string, { active: boolean; identity: string | null }>();
+export const parseAccountTable = (output: string): Map<string, AccountRow> => {
+  const rows = new Map<string, AccountRow>();
   for (const line of output.split('\n')) {
     const trimmed = line.trim();
     const active = trimmed.startsWith('*');
     const [name = '', dir = ''] = (active ? trimmed.slice(1) : trimmed).trim().split(/\s+/);
     if (!AccountName.safeParse(name).success || !dir.startsWith('/')) continue;
-    rows.set(name, { active, identity: IDENTITY.exec(trimmed)?.[1]?.trim() ?? null });
+    rows.set(name, {
+      active,
+      identity: IDENTITY.exec(trimmed)?.[1]?.trim() ?? null,
+      signedIn: signedInOf(trimmed),
+    });
   }
   return rows;
 };
@@ -43,7 +55,7 @@ export const parseAccountTable = (
  * Accounts from the `claude-account` command (run without a shell). Results are cached; a
  * failing command yields no accounts rather than an error.
  */
-export class ClaudeAccountDirectory implements AccountDirectory {
+export class ClaudeAccountDirectory implements AccountDirectory, AccountAdmin {
   readonly #command: string;
   readonly #ttlMs: number;
   readonly #timeoutMs: number;
@@ -62,9 +74,9 @@ export class ClaudeAccountDirectory implements AccountDirectory {
     return cached !== undefined && this.#now() - cached.at < this.#ttlMs;
   }
 
-  async #run(args: string[]): Promise<string> {
+  async #run(args: string[], timeoutMs = this.#timeoutMs): Promise<string> {
     const { stdout } = await run(this.#command, args, {
-      timeout: this.#timeoutMs,
+      timeout: timeoutMs,
       encoding: 'utf8',
     });
     return stdout;
@@ -91,8 +103,31 @@ export class ClaudeAccountDirectory implements AccountDirectory {
       name,
       label: name,
       identity: rows.get(name)?.identity ?? null,
+      signedIn: rows.get(name)?.signedIn ?? null,
       active: rows.get(name)?.active ?? false,
     }));
+  }
+
+  /** `claude-account add` creates the account's folder; it does nothing more when it exists. */
+  async add(name: string): Promise<void> {
+    if (!NewAccountName.safeParse(name).success) {
+      throw new InvalidInputError('Account names are lowercase letters, digits, - and _');
+    }
+    try {
+      await this.#run(['add', name], 30_000);
+    } catch (error) {
+      const code = (error as { code?: unknown }).code;
+      throw new UnavailableError(
+        `claude-account add failed (${typeof code === 'number' || typeof code === 'string' ? `exit ${String(code)}` : 'no exit code'})`,
+      );
+    } finally {
+      this.refresh();
+    }
+  }
+
+  refresh(): void {
+    this.#accounts = undefined;
+    this.#dirs.clear();
   }
 
   configDir(name: string): Promise<string> {

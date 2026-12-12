@@ -8,7 +8,7 @@ export interface MemoryProbe {
   availableBytes: () => number | null;
 }
 
-/** `MemAvailable` from /proc/meminfo. */
+/** `MemAvailable` from /proc/meminfo; unknown where there is none (macOS), so nothing waits. */
 export class ProcMeminfoProbe implements MemoryProbe {
   availableBytes(): number | null {
     try {
@@ -54,6 +54,11 @@ export class SlotScheduler {
 
   get running(): number {
     return this.#held.size;
+  }
+
+  /** No turn waits and a slot is free (memory aside). */
+  get free(): boolean {
+    return this.#queue.length === 0 && this.#held.size < this.#o.maxRunning;
   }
 
   get queued(): AgentId[] {

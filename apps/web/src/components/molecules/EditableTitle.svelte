@@ -12,8 +12,11 @@
 
   let editing = $state(false);
   let draft = $state('');
+  /** The title when editing began; it can change meanwhile, which is not a rename. */
+  let original = '';
 
   function start() {
+    original = title;
     draft = title;
     editing = true;
   }
@@ -22,7 +25,7 @@
     if (!editing) return;
     editing = false;
     const next = draft.trim();
-    if (save && next !== '' && next !== title) onRename(next);
+    if (save && next !== '' && next !== original) onRename(next);
   }
 
   function onKeydown(event: KeyboardEvent) {
@@ -39,6 +42,8 @@
 {#if editing}
   <input
     class="input"
+    data-drag-ignore
+    data-title-editor
     type="text"
     aria-label="Agent title"
     maxlength={AGENT_TITLE_MAX}
@@ -47,13 +52,18 @@
     onblur={() => {
       finish(true);
     }}
+    oncancel={() => {
+      finish(false);
+    }}
     {@attach focusOnMount}
     {@attach (node: HTMLInputElement) => {
       node.select();
     }}
   />
 {:else}
-  <button type="button" class="title" title="Rename" onclick={start}>{title}</button>
+  <button type="button" class="title" title="Rename" data-window-title onclick={start}>
+    {title}
+  </button>
 {/if}
 
 <style>
@@ -62,6 +72,7 @@
     min-width: 0;
     max-width: 100%;
     height: 28px;
+    min-height: var(--touch-min, 0px);
     padding: 0 var(--space-1);
     border-radius: var(--radius-sm);
     font-size: var(--text-sm);

@@ -91,42 +91,6 @@ export const reduceGesture = (
   }
 };
 
-export interface WheelInput {
-  readonly deltaX: number;
-  readonly deltaY: number;
-  /** WheelEvent.deltaMode: 0 pixels, 1 lines, 2 pages. */
-  readonly deltaMode: number;
-  readonly ctrlKey: boolean;
-  readonly metaKey: boolean;
-  readonly shiftKey: boolean;
-  /** Pointer position relative to the canvas. */
-  readonly point: Point;
-}
-
-const LINE_HEIGHT_PX = 16;
-const PAGE_HEIGHT_PX = 800;
-/** Mouse wheels report ~100 per notch with ctrl; trackpad pinches report small deltas. */
-const MAX_ZOOM_DELTA = 25;
-const ZOOM_SENSITIVITY = 0.01;
-
-/**
- * Wheel and trackpad input. Plain scroll pans (shift turns a vertical wheel horizontal);
- * ctrl/meta + wheel, which is also what browsers report for a trackpad pinch, zooms about the
- * pointer.
- */
-export const applyWheel = (viewport: Viewport, input: WheelInput): Viewport => {
-  const scale = input.deltaMode === 1 ? LINE_HEIGHT_PX : input.deltaMode === 2 ? PAGE_HEIGHT_PX : 1;
-  const dx = input.deltaX * scale;
-  const dy = input.deltaY * scale;
-
-  if (input.ctrlKey || input.metaKey) {
-    const clamped = Math.max(-MAX_ZOOM_DELTA, Math.min(MAX_ZOOM_DELTA, dy));
-    return zoomAt(viewport, input.point, Math.exp(-clamped * ZOOM_SENSITIVITY));
-  }
-  if (input.shiftKey && dx === 0) return panBy(viewport, -dy, 0);
-  return panBy(viewport, -dx, -dy);
-};
-
 /** Keyboard zoom: + / = zooms in, - / _ zooms out, 0 resets to 100 %, all about `centre`. */
 export const applyZoomKey = (viewport: Viewport, key: string, centre: Point): Viewport | null => {
   switch (key) {

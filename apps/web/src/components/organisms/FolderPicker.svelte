@@ -13,39 +13,62 @@
     matchEntries,
     splitPathInput,
   } from '../../lib/core/folderPath.ts';
-  import { errorMessage } from '../../lib/ports/errors.ts';
   import Button from '../atoms/Button.svelte';
   import Dialog from '../atoms/Dialog.svelte';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
   import Spinner from '../atoms/Spinner.svelte';
   import TextInput from '../atoms/TextInput.svelte';
+  import type { MachineChoice } from '../types.ts';
 
   interface Props {
     open: boolean;
+    /** The computers a folder can be opened on; the choice shows only when there are several. */
+    machines?: readonly MachineChoice[];
+    /** Id of the chosen one; the listing and `homeDir` are about it. */
+    machine?: string;
+    onMachine?: (id: string) => void;
     homeDir: string;
-    /** Lists the folders in `path` (absolute or `~…`); rejects when it can't be listed. */
-    listDirs: (path?: string) => Promise<ListDirsResponse>;
-    /** Creates folder `name` in `parent` and resolves to its path. */
-    createDir: (parent: string, name: string) => Promise<string>;
-    /** Opens the folder as a workspace; the picker closes once it resolves. */
-    onOpen: (path: string) => Promise<void>;
+    /** The folder shown; null before the first answer. */
+    listing: ListDirsResponse | null;
+    loading: boolean;
+    error: string | null;
+    /** A folder is being opened as a workspace. */
+    opening: boolean;
+    /**
+     * Lists the folders in `path` (absolute or `~…`; home when absent). Resolves to whether its
+     * answer shows: false when it failed or a later listing superseded it.
+     */
+    onList: (path?: string) => Promise<boolean>;
+    /** Creates folder `name` in the listed one; resolves to its path, null when it failed. */
+    onCreateDir: (name: string) => Promise<string | null>;
+    /** Opens the folder as a workspace; the picker closes once it is open. */
+    onOpen: (path: string) => void;
     onClose: () => void;
   }
 
-  let { open, homeDir, listDirs, createDir, onOpen, onClose }: Props = $props();
+  let {
+    open,
+    machines = [],
+    machine = '',
+    onMachine,
+    homeDir,
+    listing,
+    loading,
+    error,
+    opening,
+    onList,
+    onCreateDir,
+    onOpen,
+    onClose,
+  }: Props = $props();
 
   const TYPE_AHEAD_MS = 150;
 
-  let listing = $state<ListDirsResponse | null>(null);
   let input = $state('');
   let highlight = $state(0);
-  let error = $state<string | null>(null);
-  let loading = $state(false);
-  let opening = $state(false);
   let newFolder = $state<string | null>(null);
   let inputElement = $state<HTMLInputElement>();
-  let request = 0;
 
   const typed = $derived(splitPathInput(input, homeDir));
   /** The typed folder is the one listed, so the partial name filters its entries. */
@@ -64,9 +87,16 @@
   );
   const crumbs = $derived(listing && homeDir ? breadcrumbs(listing.path, homeDir) : []);
 
+  // Starts at the home folder, again when another machine is chosen.
+  const start = $derived({ machine, homeDir });
   $effect(() => {
-    if (open) void browse(homeDir || undefined);
+    if (open) void browse(start.homeDir || undefined);
     else reset();
+  });
+
+  // A new listing starts with its first entry highlighted.
+  $effect.pre(() => {
+    if (listing) highlight = 0;
   });
 
   // Type-ahead: list the folder the input points at, without touching what was typed.
@@ -74,7 +104,7 @@
     const dir = typed.dir;
     if (!open || dir === null || dir === listing?.path) return;
     const timer = setTimeout(() => {
-      void load(dir);
+      void onList(dir);
     }, TYPE_AHEAD_MS);
     return () => {
       clearTimeout(timer);
@@ -82,61 +112,29 @@
   });
 
   function reset() {
-    listing = null;
     input = '';
-    error = null;
     newFolder = null;
-    opening = false;
-  }
-
-  async function load(path: string | undefined): Promise<boolean> {
-    const id = ++request;
-    loading = true;
-    try {
-      const result = await listDirs(path);
-      if (id !== request) return false;
-      listing = result;
-      highlight = 0;
-      error = null;
-      return true;
-    } catch (e) {
-      if (id === request) error = errorMessage(e);
-      return false;
-    } finally {
-      if (id === request) loading = false;
-    }
   }
 
   /** Shows `path` and puts it in the input, ready for a sub-folder name. */
   async function browse(path: string | undefined) {
-    if ((await load(path)) && listing) {
+    if ((await onList(path)) && listing) {
       input = folderInputText(listing.path, homeDir);
       inputElement?.focus();
     }
   }
 
-  async function openTarget(path: string | null) {
-    if (!path || opening) return;
-    opening = true;
-    try {
-      await onOpen(path);
-    } catch (e) {
-      error = errorMessage(e);
-    } finally {
-      opening = false;
-    }
+  function openTarget(path: string | null) {
+    if (path && !opening) onOpen(path);
   }
 
   async function submitNewFolder() {
     const name = newFolder?.trim();
     if (!name || !listing) return;
-    try {
-      const path = await createDir(listing.path, name);
-      newFolder = null;
-      await browse(path);
-    } catch (e) {
-      error = errorMessage(e);
-    }
+    const path = await onCreateDir(name);
+    if (path === null) return;
+    newFolder = null;
+    await browse(path);
   }
 
   function onInputKeydown(event: KeyboardEvent) {
@@ -151,7 +149,7 @@
       void browse(entry.path);
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      if (event.metaKey || event.ctrlKey || typed.partial === '') void openTarget(target);
+      if (event.metaKey || event.ctrlKey || typed.partial === '') openTarget(target);
       else if (entry) void browse(entry.path);
     }
   }
@@ -173,6 +171,23 @@
     <h2 class="title">Open folder</h2>
     <IconButton icon={X} label="Close" size="sm" onclick={onClose} />
   </header>
+
+  {#if machines.length > 1}
+    <div class="machines" role="radiogroup" aria-label="Computer">
+      {#each machines as choice (choice.id)}
+        <button
+          type="button"
+          role="radio"
+          class="machine"
+          aria-checked={choice.id === machine}
+          disabled={!choice.online}
+          onclick={() => onMachine?.(choice.id)}
+        >
+          {choice.name}{choice.online ? '' : ' (offline)'}
+        </button>
+      {/each}
+    </div>
+  {/if}
 
   <div class="path">
     <TextInput
@@ -283,13 +298,48 @@
     <span class="target" title={target ?? undefined}>
       {target ? tildify(target, homeDir) : ''}
     </span>
-    <Button variant="primary" disabled={!target || opening} onclick={() => void openTarget(target)}>
+    <Button
+      variant="primary"
+      disabled={!target || opening}
+      onclick={() => {
+        openTarget(target);
+      }}
+    >
       {opening ? 'Opening…' : 'Open'}
     </Button>
   </footer>
 </Dialog>
 
 <style>
+  .machines {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-4) 0;
+  }
+
+  .machine {
+    min-height: max(28px, var(--touch-min, 0px));
+    padding: 0 var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--color-ink-muted);
+    font-size: var(--text-sm);
+    cursor: pointer;
+  }
+
+  .machine[aria-checked='true'] {
+    border-color: var(--color-accent);
+    background: var(--color-accent-soft);
+    color: var(--color-accent);
+  }
+
+  .machine:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
   .header {
     display: flex;
     align-items: center;

@@ -1,12 +1,30 @@
 <script lang="ts">
+  import Gauge from '@lucide/svelte/icons/gauge';
   import X from '@lucide/svelte/icons/x';
-  import type { MessageId, PermissionRequestId } from '@modelboard/shared';
+  import type { AgentConfigFields, MessageId, PermissionRequestId } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { whenVisible } from '../../lib/actions/visible.ts';
-  import { groupTranscript, hasPendingPermission, hasTurns } from '../../lib/core/transcript.ts';
+  import { accountLabel as labelOf } from '../../lib/core/accounts.ts';
+  import { quotaWarning } from '../../lib/core/quota.ts';
+  import { groupTranscript, hasTurns } from '../../lib/core/transcript.ts';
+  import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
+  import { escape } from '../../lib/actions/escape.ts';
+  import { isBusy } from '../../lib/core/agentStatus.ts';
+  import {
+    coldOffer,
+    describeOffer,
+    handoffBlocked,
+    handoffOffer,
+    isClearCommand,
+    sentSinceLastTurn,
+  } from '../../lib/core/pickup.ts';
   import Composer from '../molecules/Composer.svelte';
+  import PickupOffer from '../molecules/PickupOffer.svelte';
+  import PickupWaiting from '../molecules/PickupWaiting.svelte';
+  import ModelEffortPicker from '../molecules/ModelEffortPicker.svelte';
+  import UsageBadge from '../molecules/UsageBadge.svelte';
   import type { AgentChatActions, AgentChatData } from '../types.ts';
   import ChatHeader from './ChatHeader.svelte';
   import Transcript from './Transcript.svelte';
@@ -30,14 +48,7 @@
   const groups = $derived(
     groupTranscript({ entries: chat.entries, delta: chat.delta, outbox: chat.outbox }),
   );
-  const attention = $derived(
-    agent.status === 'awaiting_permission' || hasPendingPermission(chat.entries),
-  );
-  const busy = $derived(
-    agent.status === 'running' ||
-      agent.status === 'queued' ||
-      agent.status === 'awaiting_permission',
-  );
+  const busy = $derived(isBusy(agent.status));
   const live = $derived.by(() => {
     if (agent.status === 'queued') return { text: 'Queued', busy: true };
     if (agent.status === 'awaiting_permission') {
@@ -48,16 +59,110 @@
     }
     return null;
   });
+
+  /** How often a chat checks whether it has gone cold. */
+  const COLD_CHECK_MS = 30_000;
+  let now = $state(Date.now());
+  $effect(() => {
+    const timer = setInterval(() => {
+      now = Date.now();
+    }, COLD_CHECK_MS);
+    return () => {
+      clearInterval(timer);
+    };
+  });
+
+  /** How often a shown chat asks for plan usage; the store asks the server less often. */
+  const QUOTA_POLL_MS = 60_000;
+  $effect(() => {
+    const ask = actions.onNeedQuota;
+    const askIfShown = () => {
+      if (document.visibilityState === 'visible') ask();
+    };
+    askIfShown();
+    const timer = setInterval(askIfShown, QUOTA_POLL_MS);
+    return () => {
+      clearInterval(timer);
+    };
+  });
+
+  const quota = $derived(chat.planUsage(agent.account));
+  const accountLabel = $derived(labelOf(chat.accounts, agent.account));
+  /** Before the first message: whether the account is near a limit. Never blocks a send. */
+  const quotaNote = $derived(
+    quota !== null && !hasTurns(chat.entries) && chat.outbox.length === 0
+      ? quotaWarning(quota.reading, now)
+      : null,
+  );
+
+  /**
+   * What a send asks about: a cold chat. Null once the user sent a message since the last turn,
+   * e.g. with "Send anyway".
+   */
+  const sendOffer = (at: number) =>
+    sentSinceLastTurn(agent.lastActivityAt, chat.entries, chat.outbox)
+      ? null
+      : coldOffer(agent, chat.coldLimits, at);
+  const askOffer = $derived(sendOffer(now));
+  /** The row after the transcript also offers a handoff the chat wrote, cold or not. */
+  const rowOffer = $derived(
+    sentSinceLastTurn(agent.lastActivityAt, chat.entries, chat.outbox)
+      ? null
+      : (handoffOffer(agent, now) ?? askOffer),
+  );
+  /** A send waits for the user to choose: a new chat, or this one anyway. */
+  let asking = $state(false);
+  const askingNow = $derived(asking && askOffer !== null);
+
+  function send(text: string): boolean {
+    now = Date.now();
+    if (sendOffer(now) !== null && !isClearCommand(text)) {
+      asking = true;
+      return false;
+    }
+    asking = false;
+    actions.onSend(text);
+    return true;
+  }
+
+  function sendAnyway() {
+    asking = false;
+    const text = chat.draft.trim();
+    if (text === '' && chat.attachments.length === 0) return;
+    actions.onSend(text);
+    actions.onDraft('');
+  }
+
+  function pickUp() {
+    asking = false;
+    actions.onPickUp();
+  }
+
+  /** A chat that waits on a pickup starts with the old chat's context and the composer's text. */
+  function continuePickup() {
+    actions.onSend(chat.draft.trim());
+    actions.onDraft('');
+  }
+  const uploading = $derived(chat.attachments.some((chip) => chip.upload !== undefined));
 </script>
 
-<div class="chat {variant}" {@attach whenVisible(actions.onLoad)}>
+<div
+  class="chat {variant}"
+  {@attach whenVisible(actions.onLoad)}
+  tabindex="-1"
+  {@attach escape(() => {
+    if (busy) actions.onStop();
+    return busy;
+  }, variant === 'fullscreen')}
+>
   <ChatHeader
     {agent}
-    models={chat.models}
     accounts={chat.accounts}
-    warnReread={hasTurns(chat.entries)}
-    {attention}
+    planUsage={chat.planUsage}
+    onNeedQuota={actions.onNeedQuota}
+    activity={chat.activity}
     {variant}
+    sheet={compact}
     attach={headerAttach}
     {leading}
     {trailing}
@@ -70,13 +175,40 @@
     loading={!chat.loaded}
     variant="chat"
     agentTitle={chat.agentTitle}
+    sentChip={chat.sentChip}
+    writtenChip={chat.writtenChip}
+    onOpenItem={actions.onOpenItem}
+    linkFile={actions.linkFile}
+    onOpenFile={actions.onOpenFile}
     onRetry={(id: MessageId) => {
       actions.onRetry(id);
     }}
     onDecide={(requestId: PermissionRequestId, decision: 'allow' | 'deny') => {
       actions.onDecide(requestId, decision);
     }}
+    footer={rowOffer && !askingNow ? offerRow : undefined}
+    empty={agent.pendingPickup ? waiting : undefined}
   />
+  {#snippet waiting()}
+    {#if agent.pendingPickup}
+      {@const from = agent.pendingPickup.itemId}
+      <PickupWaiting
+        title={agent.pendingPickup.title}
+        onOpenFrom={from
+          ? () => {
+              actions.onOpenItem(from);
+            }
+          : undefined}
+        onContinue={continuePickup}
+        disabled={uploading}
+      />
+    {/if}
+  {/snippet}
+  {#snippet offerRow()}
+    {#if rowOffer}
+      <PickupOffer reason={rowOffer.reason} detail={describeOffer(rowOffer)} onPickUp={pickUp} />
+    {/if}
+  {/snippet}
   <div class="footer" data-pan-ignore>
     {#if chat.error}
       <div class="error" role="alert">
@@ -84,16 +216,61 @@
         <IconButton icon={X} label="Dismiss" size="sm" onclick={actions.onDismissError} />
       </div>
     {/if}
+    {#if quotaNote}
+      <p class="quota-note" role="status">
+        <Icon icon={Gauge} size={14} />
+        <span>{accountLabel ? `Account ${accountLabel}: ` : ''}{quotaNote}</span>
+      </p>
+    {/if}
+    {#if askingNow && askOffer}
+      <PickupOffer
+        reason={askOffer.reason}
+        detail={describeOffer(askOffer)}
+        onPickUp={pickUp}
+        onSendAnyway={sendAnyway}
+        onDismiss={() => {
+          asking = false;
+        }}
+      />
+    {/if}
     <Composer
       running={busy}
       {compact}
       draft={chat.draft}
+      attachments={chat.attachments}
       onDraft={actions.onDraft}
-      onSend={actions.onSend}
+      onSend={send}
       onStop={actions.onStop}
+      onDetach={actions.onDetach}
+      onOpenItem={actions.onOpenItem}
+      onAttachFiles={actions.onAttachFiles}
+      onRetryUpload={actions.onRetryUpload}
+      commands={chat.commands}
+      onNeedCommands={actions.onNeedCommands}
+      {toolbar}
     />
   </div>
 </div>
+
+{#snippet toolbar()}
+  <ModelEffortPicker
+    model={agent.model}
+    effort={agent.effort}
+    models={chat.models}
+    onChange={(patch: Partial<AgentConfigFields>) => {
+      actions.onConfigure(patch);
+    }}
+  />
+  <UsageBadge
+    lastActivityAt={agent.lastActivityAt}
+    usage={agent.usage}
+    context={agent.context}
+    {quota}
+    {accountLabel}
+    handOffBlocked={handoffBlocked(agent, chat.outbox)}
+    onHandOff={actions.onHandOff}
+  />
+{/snippet}
 
 <style>
   .chat {
@@ -102,6 +279,8 @@
     width: 100%;
     height: 100%;
     min-height: 0;
+    /* Focusable only so Escape reaches the chat after a click anywhere in it. */
+    outline: none;
   }
 
   .footer {
@@ -109,13 +288,31 @@
     flex-direction: column;
     gap: var(--space-2);
     flex: none;
-    padding: 0 var(--space-3) var(--space-3);
+    padding: 0 var(--space-3) var(--space-2);
   }
 
   .fullscreen .footer {
-    padding: var(--space-2) var(--space-3) calc(var(--space-2) + var(--keyboard-safe-bottom, 0px));
+    padding: var(--space-2) var(--space-3) var(--keyboard-safe-bottom, 0px);
     border-top: 1px solid var(--color-border);
     background: var(--color-surface);
+  }
+
+  .quota-note {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    margin: 0;
+    padding: var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--color-warning-soft);
+    color: var(--color-warning);
+    font-size: var(--text-xs);
+    line-height: 1.4;
+  }
+
+  .quota-note :global(svg) {
+    flex: none;
+    margin-top: 1px;
   }
 
   .error {

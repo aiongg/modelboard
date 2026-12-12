@@ -10,8 +10,12 @@
     size?: 'sm' | 'md';
     /** Shows the button as the active choice (e.g. the current tool). */
     active?: boolean;
+    /** Draws the icon filled in. */
+    filled?: boolean;
     /** `primary`: filled with the accent colour, for the main action of a group. */
     variant?: 'ghost' | 'primary';
+    /** Marks the button with a small warning dot. */
+    dot?: boolean;
   }
 
   let {
@@ -19,7 +23,9 @@
     label,
     size = 'md',
     active = false,
+    filled = false,
     variant = 'ghost',
+    dot = false,
     type = 'button',
     ...rest
   }: Props = $props();
@@ -32,9 +38,10 @@
   class:sm={size === 'sm'}
   class:active
   class:primary={variant === 'primary'}
+  class:dot
   aria-label={label}
 >
-  <Icon {icon} size={size === 'sm' ? 16 : 20} />
+  <Icon {icon} {filled} size={size === 'sm' ? 16 : 20} />
 </button>
 
 <style>
@@ -54,10 +61,30 @@
       color var(--duration-fast) var(--ease-out);
   }
 
+  .icon-button.dot {
+    position: relative;
+  }
+
+  .icon-button.dot::after {
+    content: '';
+    position: absolute;
+    top: 20%;
+    right: 20%;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--color-warning);
+  }
+
   .icon-button.sm {
     width: var(--control-size-sm);
     height: var(--control-size-sm);
     border-radius: var(--radius-sm);
+  }
+
+  .icon-button {
+    min-width: var(--touch-min, 0px);
+    min-height: var(--touch-min, 0px);
   }
 
   .icon-button:hover {
