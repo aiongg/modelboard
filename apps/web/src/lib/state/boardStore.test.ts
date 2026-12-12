@@ -6,6 +6,7 @@ import {
   newItemId,
   newMessageId,
   newWorkspaceId,
+  presetSlots,
   type Agent,
   type AgentItem,
   type BoardId,
@@ -13,6 +14,7 @@ import {
   type BoardSnapshotResponse,
   type MessageAttachment,
   type NoteItem,
+  type Rect,
   type Timestamp,
 } from '@modelboard/shared';
 import { expect, it, vi } from 'vitest';
@@ -325,6 +327,25 @@ it('undoes a drag as one step, and a raise not at all', async () => {
   expect(board.items.get(id)).toMatchObject({ x: 0, y: 0, width: 192, height: 192 });
   expect(board.canUndo).toBe(false);
   expect(calls.map((c) => c.name)).toEqual(['updateItem']);
+});
+
+it('closing a window in a slot grows its neighbour over the slot, and Undo restores both', async () => {
+  const [left, right] = presetSlots('halves', { col: 0, row: 0 }) as [Rect, Rect];
+  let a: NoteItem | undefined;
+  let b: NoteItem | undefined;
+  const { page } = undoFixture((boardId) => [
+    (a = { ...noteOn(boardId), ...left }),
+    (b = { ...noteOn(boardId), ...right }),
+  ]);
+  const board = await page();
+  if (!a || !b) throw new Error('no notes');
+
+  board.deleteItem(a.id, { fill: true });
+  expect(board.items.get(b.id)).toMatchObject(cellContentRect({ col: 0, row: 0 }));
+  board.undo();
+  expect(board.items.get(b.id)).toMatchObject(right);
+  expect(board.items.get(a.id)).toMatchObject(left);
+  expect(board.canUndo).toBe(false);
 });
 
 it('brings a deleted note back with its unsaved text, created after the delete, also after a reload', async () => {
