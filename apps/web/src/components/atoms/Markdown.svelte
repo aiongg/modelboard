@@ -145,7 +145,7 @@
   .markdown {
     min-width: 0;
     overflow-wrap: anywhere;
-    line-height: 1.55;
+    line-height: 1.4;
   }
 
   .markdown :global(> :first-child) {
