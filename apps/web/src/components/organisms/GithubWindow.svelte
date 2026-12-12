@@ -20,7 +20,7 @@
     type GithubFilter,
     type GithubGroupId,
   } from '../../lib/core/github.ts';
-  import type { GithubView } from '../../lib/state/githubStore.svelte.ts';
+  import type { GithubDetailView, GithubView } from '../../lib/state/githubStore.svelte.ts';
   import ChipButton from '../atoms/ChipButton.svelte';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
@@ -35,13 +35,28 @@
     /** From the `BoardWindow` around the window; null full screen. */
     controls: WindowControls | null;
     onRefresh: () => void;
+    /** The loaded comments, reviews and checks of one row. */
+    detail: (number: number) => GithubDetailView;
+    /** Loads them for a row; `updatedAt` is the row's from the list. */
+    onDetailLoad: (number: number, updatedAt: string | null) => void;
     onItemsChange: (items: number[]) => void;
     /** Full screen only. */
     onBack?: (() => void) | undefined;
     onClose: () => void;
   }
 
-  let { repo, items, view, controls, onRefresh, onItemsChange, onBack, onClose }: Props = $props();
+  let {
+    repo,
+    items,
+    view,
+    controls,
+    onRefresh,
+    detail,
+    onDetailLoad,
+    onItemsChange,
+    onBack,
+    onClose,
+  }: Props = $props();
 
   const POLL_MS = 60_000;
 
@@ -228,6 +243,10 @@
       number={entry.number}
       info={entry.info}
       expanded={entry.number === expanded}
+      detail={entry.number === expanded ? detail(entry.number) : null}
+      onDetailLoad={(updatedAt: string | null) => {
+        onDetailLoad(entry.number, updatedAt);
+      }}
       onToggle={() => {
         expanded = expanded === entry.number ? null : entry.number;
       }}

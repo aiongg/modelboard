@@ -1,9 +1,9 @@
-import { GithubItemInfo, GithubItemsResponse } from '@modelboard/shared';
+import { GithubDetailResponse, GithubItemInfo, GithubItemsResponse } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
 import { makeGithubUseCases } from '../src/application/github.ts';
 import { CachedGithub } from '../src/infrastructure/cached-github.ts';
 import { GhCliGithub } from '../src/infrastructure/gh-cli-github.ts';
-import { mapGraphqlResponse } from '../src/infrastructure/github-graphql.ts';
+import { mapGraphqlDetail, mapGraphqlResponse } from '../src/infrastructure/github-graphql.ts';
 
 const label = { name: 'bug', color: 'd73a4a' };
 
@@ -144,6 +144,135 @@ describe('mapGraphqlResponse', () => {
   });
 });
 
+describe('mapGraphqlDetail', () => {
+  const author = (login: string) => ({ login });
+  const pr = {
+    data: {
+      repository: {
+        issueOrPullRequest: {
+          __typename: 'PullRequest',
+          number: 2,
+          body: 'y'.repeat(25_000),
+          updatedAt: '2026-03-05T00:00:00Z',
+          comments: {
+            totalCount: 40,
+            nodes: [
+              { author: author('ann'), createdAt: '2026-03-01T00:00:00Z', body: 'z'.repeat(3_000) },
+              null,
+              { author: null, createdAt: '2026-03-03T00:00:00Z', body: 'Bump' },
+            ],
+          },
+          reviews: {
+            nodes: [
+              {
+                author: author('bob'),
+                state: 'CHANGES_REQUESTED',
+                body: 'Please rename',
+                submittedAt: '2026-03-02T00:00:00Z',
+              },
+              { author: author('cy'), state: 'SOMETHING_NEW', body: '', submittedAt: null },
+            ],
+          },
+          commits: {
+            nodes: [
+              {
+                commit: {
+                  statusCheckRollup: {
+                    contexts: {
+                      nodes: [
+                        {
+                          __typename: 'CheckRun',
+                          name: 'test',
+                          status: 'COMPLETED',
+                          conclusion: 'FAILURE',
+                          detailsUrl: 'https://ci.example/1',
+                        },
+                        {
+                          __typename: 'CheckRun',
+                          name: 'lint',
+                          status: 'IN_PROGRESS',
+                          conclusion: null,
+                          detailsUrl: null,
+                        },
+                        {
+                          __typename: 'CheckRun',
+                          name: 'docs',
+                          status: 'COMPLETED',
+                          conclusion: 'SKIPPED',
+                          detailsUrl: null,
+                        },
+                        {
+                          __typename: 'StatusContext',
+                          context: 'deploy',
+                          state: 'SUCCESS',
+                          targetUrl: 'https://ci.example/2',
+                        },
+                      ],
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        },
+      },
+    },
+  };
+
+  it('maps a pull request with capped bodies, reviews and checks', () => {
+    const detail = mapGraphqlDetail(pr, 2);
+    expect(detail.type).toBe('pull_request');
+    expect(detail.body).toHaveLength(20_000);
+    expect(detail.commentCount).toBe(40);
+    expect(detail.comments.map((c) => [c.author, c.body.length])).toEqual([
+      ['ann', 2_000],
+      [null, 4],
+    ]);
+    expect(detail.reviews).toEqual([
+      {
+        author: 'bob',
+        state: 'changes_requested',
+        body: 'Please rename',
+        submittedAt: '2026-03-02T00:00:00Z',
+      },
+      { author: 'cy', state: 'commented', body: '', submittedAt: null },
+    ]);
+    expect(detail.checks).toEqual([
+      { name: 'test', state: 'failing', url: 'https://ci.example/1' },
+      { name: 'lint', state: 'pending', url: null },
+      { name: 'docs', state: 'skipped', url: null },
+      { name: 'deploy', state: 'passing', url: 'https://ci.example/2' },
+    ]);
+    expect(GithubDetailResponse.parse({ ok: true, detail, fetchedAt: detail.updatedAt })).toEqual({
+      ok: true,
+      detail,
+      fetchedAt: detail.updatedAt,
+    });
+  });
+
+  it('maps an issue without reviews or checks, and reports an unknown number', () => {
+    const issue = {
+      data: {
+        repository: {
+          issueOrPullRequest: {
+            __typename: 'Issue',
+            number: 1,
+            body: 'Steps',
+            updatedAt: '2026-03-04T05:06:07Z',
+            comments: { totalCount: 0, nodes: [] },
+          },
+        },
+      },
+    };
+    expect(mapGraphqlDetail(issue, 1)).toMatchObject({ type: 'issue', reviews: [], checks: [] });
+    const unknown = {
+      data: { repository: { issueOrPullRequest: null } },
+      errors: [{ message: 'Could not resolve to an issue or pull request with the number of 9.' }],
+    };
+    expect(() => mapGraphqlDetail(unknown, 9)).toThrow(/number of 9/);
+  });
+});
+
 describe('GhCliGithub', () => {
   it('refuses a bad repo before running anything', async () => {
     const gh = new GhCliGithub('/nonexistent/gh');
@@ -174,6 +303,7 @@ describe('CachedGithub', () => {
           calls.push([repo, numbers, cwd]);
           return Promise.resolve(reply(numbers));
         },
+        detail: () => Promise.resolve({ ok: false, message: 'unused' }),
       },
       30_000,
       () => now,

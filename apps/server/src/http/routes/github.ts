@@ -1,6 +1,6 @@
 import type { GithubUseCases } from '@modelboard/core';
-import { GithubItemsQuery, WorkspaceId } from '@modelboard/shared';
-import type { GithubItemsResponse } from '@modelboard/shared';
+import { GithubDetailQuery, GithubItemsQuery, WorkspaceId } from '@modelboard/shared';
+import type { GithubDetailResponse, GithubItemsResponse } from '@modelboard/shared';
 import { Router } from 'express';
 import { parseWith } from '../validate.ts';
 
@@ -8,17 +8,28 @@ import { parseWith } from '../validate.ts';
 export const githubRouter = (github: GithubUseCases): Router => {
   const router = Router({ mergeParams: true });
 
+  const workspaceIdOf = (params: unknown): WorkspaceId =>
+    parseWith(WorkspaceId, (params as Record<string, unknown>)['workspaceId']);
+
   // GitHub failures come back as `{ ok: false, message }` with status 200; the window shows them.
   router.get('/items', async (req, res) => {
-    const workspaceId = parseWith(
-      WorkspaceId,
-      (req.params as Record<string, unknown>)['workspaceId'],
-    );
+    const workspaceId = workspaceIdOf(req.params);
     const query = parseWith(GithubItemsQuery, req.query);
     const response: GithubItemsResponse = await github.items(
       workspaceId,
       query.repo,
       query.numbers,
+    );
+    res.json(response);
+  });
+
+  router.get('/detail', async (req, res) => {
+    const workspaceId = workspaceIdOf(req.params);
+    const query = parseWith(GithubDetailQuery, req.query);
+    const response: GithubDetailResponse = await github.detail(
+      workspaceId,
+      query.repo,
+      query.number,
     );
     res.json(response);
   });

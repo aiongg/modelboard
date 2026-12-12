@@ -22,6 +22,10 @@
     {view}
     {controls}
     onRefresh={refresh}
+    detail={(number: number) => ctx.githubDetail(item.data.repo, number)}
+    onDetailLoad={(number: number, updatedAt: string | null) => {
+      ctx.onGithubDetailLoad(item.data.repo, number, updatedAt);
+    }}
     onItemsChange={(items: number[]) => {
       ctx.onGithubItems(item.id, items);
     }}

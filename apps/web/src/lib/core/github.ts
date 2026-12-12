@@ -1,5 +1,10 @@
 import { GITHUB_ITEMS_MAX } from '@modelboard/shared';
-import type { GithubItemInfo } from '@modelboard/shared';
+import type {
+  GithubCheckState,
+  GithubDetail,
+  GithubItemInfo,
+  GithubReviewState,
+} from '@modelboard/shared';
 
 /** Numbers typed as `12, #15 20`: positive integers in order, without repeats. */
 export const parseItemNumbers = (text: string): number[] => {
@@ -152,7 +157,51 @@ export const ROW_TAB_LABELS: Record<RowTab, string> = {
 };
 
 /** The tabs an expanded row offers, in order; the strip shows once there is more than one. */
-export const ROW_TABS: readonly RowTab[] = ['summary'];
+export const ROW_TABS: readonly RowTab[] = ['summary', 'comments'];
+
+export const REVIEW_STATE_TEXT: Record<GithubReviewState, string> = {
+  approved: 'Approved',
+  changes_requested: 'Changes requested',
+  commented: 'Reviewed',
+  dismissed: 'Dismissed',
+  pending: 'Pending',
+};
+
+export const CHECK_TEXT: Record<GithubCheckState, string> = {
+  passing: 'Passed',
+  failing: 'Failed',
+  pending: 'Running',
+  skipped: 'Skipped',
+};
+
+/** A comment or a review in the Comments tab. */
+export interface TimelineEntry {
+  author: string | null;
+  /** ISO time it was posted. */
+  at: string;
+  body: string;
+  /** Set for reviews. */
+  review: GithubReviewState | null;
+}
+
+/**
+ * Comments and reviews, oldest first. Left out: reviews not submitted yet, and reviews with
+ * neither text nor a verdict (their content is comments on lines of code).
+ */
+export const detailTimeline = (detail: GithubDetail): TimelineEntry[] => {
+  const entries: TimelineEntry[] = detail.comments.map((c) => ({
+    author: c.author,
+    at: c.createdAt,
+    body: c.body,
+    review: null,
+  }));
+  for (const r of detail.reviews) {
+    if (r.submittedAt === null) continue;
+    if (r.state === 'commented' && r.body.trim() === '') continue;
+    entries.push({ author: r.author, at: r.submittedAt, body: r.body, review: r.state });
+  }
+  return entries.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+};
 
 /** Lists longer than this render only the rows near the visible part. */
 export const WINDOWING_MIN_ROWS = 30;

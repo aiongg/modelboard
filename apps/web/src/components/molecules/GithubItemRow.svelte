@@ -7,14 +7,19 @@
   import MessageSquare from '@lucide/svelte/icons/message-square';
   import type { GithubItemInfo } from '@modelboard/shared';
   import {
+    CHECK_TEXT,
     CI_TEXT,
+    REVIEW_STATE_TEXT,
     REVIEW_TEXT,
     ROW_TAB_LABELS,
     ROW_TABS,
     sizeText,
     stateLabel,
+    detailTimeline,
     type RowTab,
   } from '../../lib/core/github.ts';
+  import { formatElapsed } from '../../lib/core/usage.ts';
+  import type { GithubDetailView } from '../../lib/state/githubStore.svelte.ts';
   import Icon from '../atoms/Icon.svelte';
 
   interface Props {
@@ -22,11 +27,15 @@
     /** Null until the first answer arrives. */
     info: GithubItemInfo | null;
     expanded: boolean;
+    /** The row's comments, reviews and checks; null while the row is shut. */
+    detail: GithubDetailView | null;
+    /** Asks for `detail`; `updatedAt` is the row's from the list. */
+    onDetailLoad: (updatedAt: string | null) => void;
     onToggle: () => void;
     onRemove: () => void;
   }
 
-  let { number, info, expanded, onToggle, onRemove }: Props = $props();
+  let { number, info, expanded, detail, onDetailLoad, onToggle, onRemove }: Props = $props();
 
   let tab = $state<RowTab>('summary');
 
@@ -45,6 +54,25 @@
   const ciLabel = $derived(pr && pr.ci.state !== 'none' ? CI_TEXT[pr.ci.state] : null);
   const reviewLabel = $derived(pr ? REVIEW_TEXT[pr.reviewDecision] : null);
   const panelId = $derived(`github-row-${String(number)}-panel`);
+
+  const loaded = $derived(detail?.response?.ok ? detail.response.detail : null);
+  const detailProblem = $derived(
+    detail?.response?.ok === false ? detail.response.message : (detail?.networkError ?? null),
+  );
+  /** The list holds the start of the body; the detail holds all of it. */
+  const summaryBody = $derived(loaded?.body ?? known?.body ?? '');
+  const timeline = $derived(loaded ? detailTimeline(loaded) : []);
+  const earlier = $derived(loaded ? loaded.commentCount - loaded.comments.length : 0);
+  const updatedAt = $derived(known?.updatedAt ?? null);
+  const isKnown = $derived(known !== null);
+  const hasDetail = $derived(detail?.response != null);
+
+  // The first visit to Comments loads the detail; from then on the open row keeps it current.
+  $effect(() => {
+    if (expanded && isKnown && (tab === 'comments' || hasDetail)) onDetailLoad(updatedAt);
+  });
+
+  const ago = (at: string): string => formatElapsed(Date.now() - Date.parse(at));
 </script>
 
 <div class="row" data-tone={chip?.tone ?? 'none'}>
@@ -94,7 +122,6 @@
 
   {#if expanded}
     <div class="panel" id={panelId}>
-      <!-- Tab strip: shows once Comments and Files join Summary in `ROW_TABS`. -->
       {#if ROW_TABS.length > 1}
         <div class="tabs" role="tablist">
           {#each ROW_TABS as id (id)}
@@ -143,8 +170,8 @@
             {#if pr && pr.ci.failing.length > 0}
               <p class="failing">Failing: {pr.ci.failing.join(', ')}</p>
             {/if}
-            {#if known.body.trim() !== ''}
-              <p class="body">{known.body}</p>
+            {#if summaryBody.trim() !== ''}
+              <p class="body">{summaryBody}</p>
             {/if}
           {/if}
           <div class="actions">
@@ -157,6 +184,83 @@
               Remove from list
             </button>
           </div>
+        </div>
+      {:else if tab === 'comments'}
+        <div class="comments">
+          {#if detailProblem !== null}
+            <p class="problem" role="alert">
+              {detailProblem}
+              <button
+                type="button"
+                class="action"
+                onclick={() => {
+                  onDetailLoad(updatedAt);
+                }}
+              >
+                Try again
+              </button>
+            </p>
+          {/if}
+          {#if loaded}
+            {#if loaded.checks.length > 0}
+              <ul class="checks" aria-label="Checks">
+                {#each loaded.checks as check, i (i)}
+                  <li class="check">
+                    <span
+                      class="dot check-dot"
+                      data-check={check.state}
+                      role="img"
+                      aria-label={CHECK_TEXT[check.state]}
+                      title={CHECK_TEXT[check.state]}
+                    ></span>
+                    {#if check.url}
+                      <a
+                        class="check-name"
+                        href={check.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {check.name}
+                      </a>
+                    {:else}
+                      <span class="check-name">{check.name}</span>
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+            {#if earlier > 0 && known}
+              <a class="earlier" href={known.url} target="_blank" rel="noopener noreferrer">
+                {earlier} earlier {earlier === 1 ? 'comment' : 'comments'} on GitHub
+              </a>
+            {/if}
+            {#if timeline.length === 0}
+              <p class="quiet">No comments yet.</p>
+            {:else}
+              <ol class="timeline">
+                {#each timeline as entry, i (i)}
+                  <li class="entry">
+                    <div class="entry-head">
+                      <span class="entry-author">{entry.author ?? 'ghost'}</span>
+                      {#if entry.review}
+                        <span class="chip review" data-review={entry.review}>
+                          {REVIEW_STATE_TEXT[entry.review]}
+                        </span>
+                      {/if}
+                      <time class="entry-time" datetime={entry.at} title={entry.at}>
+                        {ago(entry.at)}
+                      </time>
+                    </div>
+                    {#if entry.body.trim() !== ''}
+                      <p class="body">{entry.body}</p>
+                    {/if}
+                  </li>
+                {/each}
+              </ol>
+            {/if}
+          {:else if detailProblem === null}
+            <p class="quiet">Loading comments…</p>
+          {/if}
         </div>
       {/if}
     </div>
@@ -418,6 +522,116 @@
   }
 
   .remove {
+    color: var(--color-danger);
+  }
+
+  .comments {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .problem {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0;
+    color: var(--color-danger);
+    font-size: var(--text-xs);
+  }
+
+  .quiet {
+    margin: 0;
+    color: var(--color-ink-muted);
+    font-size: var(--text-sm);
+  }
+
+  .checks {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--text-xs);
+  }
+
+  .check {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .check-dot {
+    flex: none;
+    background: var(--color-ink-muted);
+  }
+
+  .check-dot[data-check='passing'] {
+    background: var(--color-success);
+  }
+
+  .check-dot[data-check='failing'] {
+    background: var(--color-danger);
+  }
+
+  .check-dot[data-check='pending'] {
+    background: var(--color-warning);
+  }
+
+  .check-name {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--color-ink);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .earlier {
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+  }
+
+  .timeline {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .entry {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+
+  .entry-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--text-xs);
+  }
+
+  .entry-author {
+    font-weight: var(--weight-medium);
+  }
+
+  .entry-time {
+    color: var(--color-ink-muted);
+  }
+
+  .review[data-review='approved'] {
+    background: var(--color-success-soft);
+    color: var(--color-success);
+  }
+
+  .review[data-review='changes_requested'] {
+    background: var(--color-danger-soft);
     color: var(--color-danger);
   }
 </style>

@@ -53,6 +53,10 @@
       onRefresh={() => {
         void github.refresh(workspaceId, tracked.data.repo, tracked.data.items);
       }}
+      detail={(number: number) => github.detail(workspaceId, tracked.data.repo, number)}
+      onDetailLoad={(number: number, updatedAt: string | null) => {
+        void github.loadDetail(workspaceId, tracked.data.repo, number, updatedAt);
+      }}
       onItemsChange={(items: number[]) => {
         board.setGithubItems(itemId, items);
       }}

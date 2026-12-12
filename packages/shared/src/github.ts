@@ -108,4 +108,78 @@ export const GithubItemsResponse = z.discriminatedUnion('ok', [
 ]);
 export type GithubItemsResponse = z.infer<typeof GithubItemsResponse>;
 
+export const GITHUB_DETAIL_BODY_MAX = 20_000;
+export const GITHUB_COMMENT_BODY_MAX = 2_000;
+/** Comments and reviews a detail holds: the most recent ones. */
+export const GITHUB_DETAIL_COMMENTS = 30;
+
+export const GithubDetailQuery = z.object({
+  repo: GithubRepo,
+  number: z
+    .string()
+    .regex(/^[1-9]\d{0,8}$/, { error: 'Expected an issue or pull request number' })
+    .transform(Number),
+});
+export type GithubDetailQuery = z.infer<typeof GithubDetailQuery>;
+
+export const GithubComment = z.object({
+  author: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+  /** At most `GITHUB_COMMENT_BODY_MAX` characters. */
+  body: z.string(),
+});
+export type GithubComment = z.infer<typeof GithubComment>;
+
+/** States GitHub may add later read as `commented`. */
+export const GithubReviewState = z
+  .enum(['approved', 'changes_requested', 'commented', 'dismissed', 'pending'])
+  .catch('commented');
+export type GithubReviewState = z.infer<typeof GithubReviewState>;
+
+export const GithubReview = z.object({
+  author: z.string().nullable(),
+  state: GithubReviewState,
+  /** At most `GITHUB_COMMENT_BODY_MAX` characters. */
+  body: z.string(),
+  /** Null while the review is pending. */
+  submittedAt: z.iso.datetime().nullable(),
+});
+export type GithubReview = z.infer<typeof GithubReview>;
+
+export const GithubCheckState = z
+  .enum(['passing', 'failing', 'pending', 'skipped'])
+  .catch('pending');
+export type GithubCheckState = z.infer<typeof GithubCheckState>;
+
+/** A check run or a commit status on the PR's head commit. */
+export const GithubCheck = z.object({
+  name: z.string(),
+  state: GithubCheckState,
+  url: z.string().nullable().default(null),
+});
+export type GithubCheck = z.infer<typeof GithubCheck>;
+
+/** What an expanded row loads on demand: the parts too heavy for the list. */
+export const GithubDetail = z.object({
+  number: z.number().int().positive(),
+  type: z.enum(['issue', 'pull_request']),
+  /** At most `GITHUB_DETAIL_BODY_MAX` characters. */
+  body: z.string(),
+  updatedAt: z.iso.datetime().nullable().default(null),
+  /** All comments on GitHub; `comments` holds the last `GITHUB_DETAIL_COMMENTS`, oldest first. */
+  commentCount: z.number().int().nonnegative().default(0),
+  comments: z.array(GithubComment).default([]),
+  /** Pull requests only; the last `GITHUB_DETAIL_COMMENTS`, oldest first. */
+  reviews: z.array(GithubReview).default([]),
+  /** Pull requests only. */
+  checks: z.array(GithubCheck).default([]),
+});
+export type GithubDetail = z.infer<typeof GithubDetail>;
+
+export const GithubDetailResponse = z.discriminatedUnion('ok', [
+  z.object({ ok: z.literal(true), detail: GithubDetail, fetchedAt: z.iso.datetime() }),
+  z.object({ ok: z.literal(false), message: z.string() }),
+]);
+export type GithubDetailResponse = z.infer<typeof GithubDetailResponse>;
+
 export const githubRepoUrl = (repo: string): string => `https://github.com/${repo}`;

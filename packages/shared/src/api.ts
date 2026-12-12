@@ -40,6 +40,8 @@ export const apiPaths = {
     path === undefined ? '/api/fs/dirs' : `/api/fs/dirs?path=${encodeURIComponent(path)}`,
   githubItems: (workspaceId: WorkspaceId, repo: string, numbers: readonly number[]) =>
     `/api/workspaces/${workspaceId}/github/items?repo=${encodeURIComponent(repo)}&numbers=${numbers.join(',')}`,
+  githubDetail: (workspaceId: WorkspaceId, repo: string, number: number) =>
+    `/api/workspaces/${workspaceId}/github/detail?repo=${encodeURIComponent(repo)}&number=${String(number)}`,
   workspaces: () => '/api/workspaces',
   workspace: (id: WorkspaceId) => `/api/workspaces/${id}`,
   workspaceBoard: (id: WorkspaceId) => `/api/workspaces/${id}/board`,

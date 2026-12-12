@@ -1,5 +1,17 @@
-import { GITHUB_BODY_MAX } from '@modelboard/shared';
-import type { GithubItemInfo, GithubReviewDecision } from '@modelboard/shared';
+import {
+  GITHUB_BODY_MAX,
+  GITHUB_COMMENT_BODY_MAX,
+  GITHUB_DETAIL_BODY_MAX,
+  GITHUB_DETAIL_COMMENTS,
+} from '@modelboard/shared';
+import type {
+  GithubCheck,
+  GithubCheckState,
+  GithubDetail,
+  GithubItemInfo,
+  GithubReviewDecision,
+  GithubReviewState,
+} from '@modelboard/shared';
 import { z } from 'zod';
 
 const alias = (n: number): string => `i${String(n)}`;
@@ -222,4 +234,167 @@ export const mapGraphqlResponse = (json: unknown, numbers: readonly number[]): G
     if (raw === null || raw === undefined) return { type: 'missing', number: n };
     return mapItem(Item.parse(raw));
   });
+};
+
+const LAST = String(GITHUB_DETAIL_COMMENTS);
+const DETAIL_COMMON = `number body updatedAt comments(last: ${LAST}) { totalCount nodes { author { login } createdAt body } }`;
+
+/** One issue or pull request with its comments and, for a PR, reviews and checks. */
+export const DETAIL_QUERY = `
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    issueOrPullRequest(number: $number) {
+      __typename
+      ... on Issue { ${DETAIL_COMMON} }
+      ... on PullRequest {
+        ${DETAIL_COMMON}
+        reviews(last: ${LAST}) { nodes { author { login } state body submittedAt } }
+        commits(last: 1) {
+          nodes {
+            commit {
+              statusCheckRollup {
+                contexts(first: 100) {
+                  nodes {
+                    __typename
+                    ... on CheckRun { name status conclusion detailsUrl }
+                    ... on StatusContext { context state targetUrl }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}`;
+
+const Author = z.object({ login: z.string() }).nullable();
+
+const DetailComments = z.object({
+  totalCount: z.number(),
+  nodes: z.array(
+    z.object({ author: Author, createdAt: z.iso.datetime(), body: z.string() }).nullable(),
+  ),
+});
+
+const DetailContext = z.union([
+  z.object({
+    __typename: z.literal('CheckRun'),
+    name: z.string(),
+    status: z.string(),
+    conclusion: z.string().nullable(),
+    detailsUrl: z.string().nullable(),
+  }),
+  z.object({
+    __typename: z.literal('StatusContext'),
+    context: z.string(),
+    state: z.string(),
+    targetUrl: z.string().nullable(),
+  }),
+  z.object({ __typename: z.string() }),
+]);
+
+const DetailCommon = {
+  number: z.number(),
+  body: z.string(),
+  updatedAt: z.iso.datetime(),
+  comments: DetailComments,
+};
+
+const DetailItem = z.discriminatedUnion('__typename', [
+  z.object({ __typename: z.literal('Issue'), ...DetailCommon }),
+  z.object({
+    __typename: z.literal('PullRequest'),
+    ...DetailCommon,
+    reviews: Nodes(
+      z.object({
+        author: Author,
+        state: z.string(),
+        body: z.string(),
+        submittedAt: z.iso.datetime().nullable(),
+      }),
+    ),
+    commits: Nodes(
+      z.object({
+        commit: z.object({
+          statusCheckRollup: z.object({ contexts: Nodes(DetailContext) }).nullable(),
+        }),
+      }),
+    ),
+  }),
+]);
+
+const SKIPPED_CONCLUSIONS = new Set(['NEUTRAL', 'SKIPPED', 'STALE']);
+
+const checkRunState = (status: string, conclusion: string | null): GithubCheckState => {
+  if (status !== 'COMPLETED' || conclusion === null) return 'pending';
+  if (conclusion === 'SUCCESS') return 'passing';
+  if (SKIPPED_CONCLUSIONS.has(conclusion)) return 'skipped';
+  return FAILED_CONCLUSIONS.has(conclusion) ? 'failing' : 'pending';
+};
+
+const statusState = (state: string): GithubCheckState =>
+  state === 'SUCCESS'
+    ? 'passing'
+    : state === 'FAILURE' || state === 'ERROR'
+      ? 'failing'
+      : 'pending';
+
+const checkOf = (c: z.output<typeof DetailContext>): GithubCheck | null => {
+  if ('status' in c) {
+    return { name: c.name, state: checkRunState(c.status, c.conclusion), url: c.detailsUrl };
+  }
+  if ('context' in c) return { name: c.context, state: statusState(c.state), url: c.targetUrl };
+  return null;
+};
+
+const REVIEW_STATE: Readonly<Record<string, GithubReviewState | undefined>> = {
+  APPROVED: 'approved',
+  CHANGES_REQUESTED: 'changes_requested',
+  COMMENTED: 'commented',
+  DISMISSED: 'dismissed',
+  PENDING: 'pending',
+};
+
+const capped = (body: string): string => body.slice(0, GITHUB_COMMENT_BODY_MAX);
+
+/**
+ * Maps the response to `DETAIL_QUERY`. A missing repository or number, or an unreadable
+ * response, throws; `GithubQueryError` carries a message for the user.
+ */
+export const mapGraphqlDetail = (json: unknown, number: number): GithubDetail => {
+  const response = GraphqlResponse.parse(json);
+  const repository = response.data?.repository;
+  const raw = repository?.['issueOrPullRequest'];
+  if (raw === null || raw === undefined) {
+    throw new GithubQueryError(
+      response.errors?.[0]?.message ?? `No issue or pull request #${String(number)}`,
+    );
+  }
+  const item = DetailItem.parse(raw);
+  const base = {
+    number: item.number,
+    body: item.body.slice(0, GITHUB_DETAIL_BODY_MAX),
+    updatedAt: item.updatedAt,
+    commentCount: item.comments.totalCount,
+    comments: present(item.comments.nodes).map((c) => ({
+      author: c.author?.login ?? null,
+      createdAt: c.createdAt,
+      body: capped(c.body),
+    })),
+  };
+  if (item.__typename === 'Issue') return { ...base, type: 'issue', reviews: [], checks: [] };
+  const rollup = item.commits.nodes[0]?.commit.statusCheckRollup;
+  return {
+    ...base,
+    type: 'pull_request',
+    reviews: present(item.reviews.nodes).map((r) => ({
+      author: r.author?.login ?? null,
+      state: REVIEW_STATE[r.state] ?? 'commented',
+      body: capped(r.body),
+      submittedAt: r.submittedAt,
+    })),
+    checks: present(rollup?.contexts.nodes ?? []).flatMap((c) => checkOf(c) ?? []),
+  };
 };

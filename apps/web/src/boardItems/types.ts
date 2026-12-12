@@ -11,7 +11,7 @@ import type {
 } from '@modelboard/shared';
 import type { Component } from 'svelte';
 import type { BoardLevel } from '../lib/core/boardLevels.ts';
-import type { GithubView } from '../lib/state/githubStore.svelte.ts';
+import type { GithubDetailView, GithubView } from '../lib/state/githubStore.svelte.ts';
 import type {
   AgentChatActions,
   AgentChatData,
@@ -78,6 +78,10 @@ export interface BoardItemContext {
   /** What GitHub last said about these issues and PRs. */
   readonly github: (repo: string, items: readonly number[]) => GithubView;
   readonly onGithubRefresh: (repo: string, items: readonly number[]) => void;
+  /** The comments, reviews and checks of one issue or PR, once loaded. */
+  readonly githubDetail: (repo: string, number: number) => GithubDetailView;
+  /** Loads them, again once `updatedAt` from the list changes. */
+  readonly onGithubDetailLoad: (repo: string, number: number, updatedAt: string | null) => void;
   readonly onGithubItems: (id: ItemId, items: number[]) => void;
 }
 

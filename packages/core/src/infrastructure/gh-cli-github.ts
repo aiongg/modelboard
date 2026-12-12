@@ -1,9 +1,18 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { GithubNumbers, GithubRepo, toTimestamp } from '@modelboard/shared';
-import type { GithubItemsResponse } from '@modelboard/shared';
+import type { GithubDetailResponse, GithubItemsResponse } from '@modelboard/shared';
+import { z } from 'zod';
 import type { GithubSource } from '../domain/ports.ts';
-import { buildQuery, GithubQueryError, mapGraphqlResponse } from './github-graphql.ts';
+import {
+  buildQuery,
+  DETAIL_QUERY,
+  GithubQueryError,
+  mapGraphqlDetail,
+  mapGraphqlResponse,
+} from './github-graphql.ts';
+
+const GithubDetailNumber = z.number().int().positive();
 
 const run = promisify(execFile);
 
@@ -36,19 +45,52 @@ export class GhCliGithub implements GithubSource {
   }
 
   async items(repo: string, numbers: readonly number[], cwd: string): Promise<GithubItemsResponse> {
-    const [owner, name] = GithubRepo.parse(repo).split('/');
+    GithubRepo.parse(repo);
     GithubNumbers.parse(numbers);
     const fetchedAt = (): string => toTimestamp(new Date());
     if (numbers.length === 0) return { ok: true, items: [], fetchedAt: fetchedAt() };
+    return this.#graphql<GithubItemsResponse>(repo, buildQuery(numbers), [], cwd, (json) => ({
+      ok: true,
+      items: mapGraphqlResponse(json, numbers),
+      fetchedAt: fetchedAt(),
+    }));
+  }
+
+  async detail(repo: string, number: number, cwd: string): Promise<GithubDetailResponse> {
+    GithubRepo.parse(repo);
+    GithubDetailNumber.parse(number);
+    return this.#graphql<GithubDetailResponse>(
+      repo,
+      DETAIL_QUERY,
+      ['-F', `number=${String(number)}`],
+      cwd,
+      (json) => ({
+        ok: true,
+        detail: mapGraphqlDetail(json, number),
+        fetchedAt: toTimestamp(new Date()),
+      }),
+    );
+  }
+
+  /** Runs one query against `repo`; failures become `{ ok: false }` with a readable message. */
+  async #graphql<R>(
+    repo: string,
+    query: string,
+    variables: readonly string[],
+    cwd: string,
+    map: (json: unknown) => R,
+  ): Promise<R | { ok: false; message: string }> {
+    const [owner, name] = GithubRepo.parse(repo).split('/');
     const args = [
       'api',
       'graphql',
       '-f',
-      `query=${buildQuery(numbers)}`,
+      `query=${query}`,
       '-f',
       `owner=${owner ?? ''}`,
       '-f',
       `name=${name ?? ''}`,
+      ...variables,
     ];
     let stdout: string | undefined;
     try {
@@ -66,11 +108,7 @@ export class GhCliGithub implements GithubSource {
       stdout = failed.stdout;
     }
     try {
-      return {
-        ok: true,
-        items: mapGraphqlResponse(parseJson(stdout), numbers),
-        fetchedAt: fetchedAt(),
-      };
+      return map(parseJson(stdout));
     } catch (error) {
       if (error instanceof GithubQueryError) return { ok: false, message: error.message };
       return { ok: false, message: 'GitHub sent a response this app cannot read' };

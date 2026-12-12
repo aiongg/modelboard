@@ -16,6 +16,7 @@ import type {
   DiffSide,
   GitBranch,
   ChatActivity,
+  GithubDetailResponse,
   GithubItemsResponse,
   DirEntry,
   EntryId,
@@ -394,6 +395,8 @@ export interface QuotaSource {
 export interface GithubSource {
   /** `cwd` is the workspace folder: the machine's `gh` may pick the account from it. */
   items(repo: string, numbers: readonly number[], cwd: string): Promise<GithubItemsResponse>;
+  /** One issue or PR with its comments, reviews and checks; `cwd` as for `items`. */
+  detail(repo: string, number: number, cwd: string): Promise<GithubDetailResponse>;
 }
 
 /** What a diff compares: both null is the working tree against `HEAD`. */

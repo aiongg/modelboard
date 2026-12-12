@@ -189,6 +189,10 @@ export const boardItemContext = (
     onGithubRefresh: (repo, items) => {
       void github.refresh(scope.workspaceId, repo, items);
     },
+    githubDetail: (repo, number) => github.detail(scope.workspaceId, repo, number),
+    onGithubDetailLoad: (repo, number, updatedAt) => {
+      void github.loadDetail(scope.workspaceId, repo, number, updatedAt);
+    },
     onGithubItems: (id, items) => {
       scope.board.setGithubItems(id, items);
     },
