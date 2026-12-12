@@ -79,7 +79,7 @@ export interface Config {
   /** The ripgrep executable for text search: `RG_BIN`, else `rg` found on PATH. */
   rgBin: string;
   agentHostSocket: string;
-  /** The transcript index history/index.py keeps (read only here). */
+  /** The transcript index the history indexer keeps (read only here). */
   historyIndexPath: string;
   /** Folders project names are shown relative to (`MODELBOARD_HISTORY_ROOTS`, colon-separated). */
   historyRoots: string[];
