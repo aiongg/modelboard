@@ -162,6 +162,22 @@ export interface WindowControls {
   readonly dragging: boolean;
   /** The window last clicked or focused; its scrollable content takes the wheel. */
   readonly active: boolean;
+  /** Large screens in Work: the header's maximize button. Null hides it. */
+  readonly maximize: WindowMaximize | null;
+}
+
+export interface WindowMaximize {
+  /** The window covers its cell. */
+  readonly on: boolean;
+  readonly toggle: () => void;
+}
+
+/** One tab of a slot's tab strip. */
+export interface SlotTab {
+  readonly id: string;
+  readonly icon: IconComponent;
+  readonly title: string;
+  readonly active: boolean;
 }
 
 /** A file on its way to the server, for its chip. */

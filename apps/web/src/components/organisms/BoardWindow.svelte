@@ -20,7 +20,7 @@
   import Dialog from '../atoms/Dialog.svelte';
   import Icon from '../atoms/Icon.svelte';
   import ResizeHandle from '../atoms/ResizeHandle.svelte';
-  import type { WindowCard, WindowControls, WindowRemoval } from '../types.ts';
+  import type { WindowCard, WindowControls, WindowMaximize, WindowRemoval } from '../types.ts';
 
   interface Props {
     rect: Rect;
@@ -48,11 +48,21 @@
     active: boolean;
     /** A press anywhere on the window: raise it. */
     onFront: () => void;
-    /**
-     * Large screens: a double-click on the header, or a click on the window's card, goes to the
-     * window's cell in Work.
-     */
+    /** Large screens: a click on the window's card goes to the window's cell in Work. */
     onZoomTo: () => void;
+    /** Large screens: a double-click on the header. */
+    onHeaderDoubleClick: () => void;
+    /**
+     * Large screens: a header or card drag only reports the pointer (`onMovePointer`) and the
+     * page places the window where it is dropped; nothing snaps, and the edges do not resize.
+     */
+    slots: boolean;
+    /** Being dragged into a slot: drawn see-through, following `rect`, without gliding. */
+    lifted: boolean;
+    /** A tab behind its slot's active tab: kept mounted, not shown. */
+    hidden: boolean;
+    /** The header's maximize button; null hides it. A maximized window does not move. */
+    maximize: WindowMaximize | null;
     /**
      * Large screens in Scan and Overview: the item's card, laid out `card.scale` times larger,
      * or its title covers the window, which stays mounted underneath, inert (drafts, scroll,
@@ -74,8 +84,11 @@
     removal: WindowRemoval;
     /** The press ended: save whatever changed. */
     onCommit: () => void;
-    /** While this window is moved: the pointer's position in world coordinates. */
-    onMovePointer: (world: Point) => void;
+    /**
+     * While this window is moved: the pointer's position in world coordinates, and how far it
+     * moved since the press, in world units.
+     */
+    onMovePointer: (world: Point, delta: Point) => void;
     /**
      * A move ended. `drop` is true for a deliberate release; the answer is whether the window
      * was dropped on something, in which case it returns to where the move began, unsaved.
@@ -104,6 +117,11 @@
     neighbours,
     onFront,
     onZoomTo,
+    onHeaderDoubleClick,
+    slots,
+    lifted,
+    hidden,
+    maximize,
     card,
     onActivate,
     onCommit,
@@ -176,14 +194,26 @@
   }
 
   function moveBy(delta: Point, _pointer: Point, event: PointerEvent) {
+    if (maximize?.on) return;
     interaction = 'moving';
+    const world = { x: start.x + grab.x + delta.x, y: start.y + grab.y + delta.y };
+    if (slots) {
+      onMovePointer(world, delta);
+      return;
+    }
     free = event.altKey;
     update({ ...start, x: start.x + delta.x, y: start.y + delta.y });
     guides = landMove(current, minSize, landing()).guides;
-    onMovePointer({ x: start.x + grab.x + delta.x, y: start.y + grab.y + delta.y });
+    onMovePointer(world, delta);
   }
 
   function endMove(moved: boolean, _held: boolean, cancelled: boolean) {
+    if (slots) {
+      if (interaction === 'moving') onMoveEnd(moved && !cancelled);
+      interaction = 'idle';
+      onCommit();
+      return;
+    }
     const dropped = onMoveEnd(moved && !cancelled);
     if (dropped) {
       guides = [];
@@ -202,7 +232,7 @@
     onEnd: endMove,
   });
   const headerZoom = doubleClick(() => {
-    if (!touch) onZoomTo();
+    if (!touch) onHeaderDoubleClick();
   });
 
   /** What the content attaches to its header. */
@@ -324,7 +354,10 @@
   class="window"
   class:touch
   class:selected={picked}
-  class:settled={interaction === 'idle'}
+  class:settled={interaction === 'idle' && !lifted}
+  class:lifted
+  class:hidden
+  inert={hidden}
   role="group"
   aria-label={label}
   data-board-item
@@ -341,10 +374,22 @@
   {@attach touch ? wholeWindow : undefined}
 >
   <div class="content" class:covered inert={covered} style:--ui-scale={contentScale}>
-    {@render children({ dragHandle, nudge, dragging: interaction === 'moving', active })}
+    {@render children({
+      dragHandle,
+      nudge,
+      dragging: interaction === 'moving' || lifted,
+      active,
+      maximize,
+    })}
   </div>
   {#if card && covered}
-    {@const controls = { dragHandle, nudge, dragging: interaction === 'moving', active }}
+    {@const controls = {
+      dragHandle,
+      nudge,
+      dragging: interaction === 'moving' || lifted,
+      active,
+      maximize: null,
+    }}
     {#if card.title}
       <div class="preview" inert>
         <div class="titled" style:background={card.title.background}>
@@ -368,7 +413,7 @@
   {#if dropHint}
     <div class="drop" role="status" data-drop-overlay>{dropHint}</div>
   {/if}
-  {#if !touch}
+  {#if !touch && !slots}
     {#each RESIZE_EDGES as edge (edge)}
       <ResizeHandle {edge} attach={resizers[edge]} />
     {/each}
@@ -461,6 +506,15 @@
       translate var(--duration-fast) var(--ease-out),
       width var(--duration-fast) var(--ease-out),
       height var(--duration-fast) var(--ease-out);
+  }
+
+  /* Follows the pointer while dragged into a slot, over the drop zones' targets. */
+  .window.lifted {
+    opacity: 0.6;
+  }
+
+  .window.hidden {
+    visibility: hidden;
   }
 
   /* A long press selects the window, never its text. */

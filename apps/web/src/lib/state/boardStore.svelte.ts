@@ -48,8 +48,8 @@ interface BoardDeps {
  *
  * The methods are documented in the parts that do the work: `BoardItems` (the items and their
  * unsaved frames), `BoardSync` (snapshots, liveness), `ItemWindows` (note, file, diff and GitHub
- * windows), `AgentWindows` (chats and their windows) and `WindowLayout` (moves, Tidy, Arrange,
- * closing, undo).
+ * windows), `AgentWindows` (chats and their windows) and `WindowLayout` (moves, slot layouts,
+ * Tidy, Arrange, closing, undo).
  */
 export class BoardStore {
   readonly workspaceId: WorkspaceId;
@@ -136,6 +136,9 @@ export class BoardStore {
   createNote(centre: Point): ItemId | null {
     return this.#windows.createNote(centre);
   }
+  createNoteAt(rect: Rect): ItemId | null {
+    return this.#windows.createNoteAt(rect);
+  }
   createFile(centre: Point): ItemId | null {
     return this.#windows.createFile(centre);
   }
@@ -206,6 +209,12 @@ export class BoardStore {
   arrangeIntoScreens(): void {
     this.#layout.arrangeIntoScreens();
   }
+  applyLayout(
+    changes: ReadonlyMap<ItemId, Rect & { readonly z?: number }>,
+    kind: 'move' | 'resize' | 'layout',
+  ): void {
+    this.#layout.applyLayout(changes, kind);
+  }
   reflow(aspect: number): Rect | null {
     return this.#layout.reflow(aspect);
   }
@@ -218,7 +227,7 @@ export class BoardStore {
   fitFileWidth(id: ItemId, target: number, viewer: number): void {
     this.#layout.fitFileWidth(id, target, viewer);
   }
-  deleteItem(id: ItemId, options?: { undoable?: boolean }): void {
+  deleteItem(id: ItemId, options?: { undoable?: boolean; fill?: boolean }): void {
     this.#layout.deleteItem(id, options);
   }
   undo(): void {

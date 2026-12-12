@@ -12,6 +12,7 @@
   import IconButton from '../atoms/IconButton.svelte';
   import GithubItemRow from '../molecules/GithubItemRow.svelte';
   import type { WindowControls } from '../types.ts';
+  import MaximizeButton from '../molecules/MaximizeButton.svelte';
 
   interface Props {
     repo: string;
@@ -98,6 +99,7 @@
       <span class:spinning={view.loading}>
         <IconButton icon={RefreshCw} label="Refresh" size="sm" onclick={onRefresh} />
       </span>
+      <MaximizeButton maximize={controls?.maximize ?? null} />
       <IconButton icon={X} label="Close window" size="sm" onclick={onClose} />
     </span>
   </header>
