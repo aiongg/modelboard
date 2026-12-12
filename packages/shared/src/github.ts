@@ -232,3 +232,43 @@ export const GithubDiffFileResponse = z.discriminatedUnion('ok', [
   z.object({ ok: z.literal(false), message: z.string() }),
 ]);
 export type GithubDiffFileResponse = z.infer<typeof GithubDiffFileResponse>;
+
+/** A model's short account of one issue or PR, kept until the user asks for a new one. */
+export const GithubSummary = z.object({
+  text: z.string(),
+  createdAt: z.iso.datetime(),
+  /** The item changed on GitHub (updated, or a PR's head moved) since the summary was written. */
+  stale: z.boolean(),
+});
+export type GithubSummary = z.infer<typeof GithubSummary>;
+
+/**
+ * POST …/github/summary: writes a summary when there is none or it is stale, or always with
+ * `refresh`. Safe to retry: a fresh summary is returned as it is.
+ */
+export const GithubSummaryRequest = z.object({
+  repo: GithubRepo,
+  number: z.number().int().positive(),
+  refresh: z.boolean().optional(),
+});
+export type GithubSummaryRequest = z.infer<typeof GithubSummaryRequest>;
+
+export const GithubSummaryResponse = z.discriminatedUnion('ok', [
+  z.object({ ok: z.literal(true), summary: GithubSummary }),
+  z.object({ ok: z.literal(false), message: z.string() }),
+]);
+export type GithubSummaryResponse = z.infer<typeof GithubSummaryResponse>;
+
+/** GET …/github/summaries: the stored summaries of a window's items; never writes one. */
+export const GithubSummariesQuery = GithubItemsQuery;
+export type GithubSummariesQuery = z.infer<typeof GithubSummariesQuery>;
+
+/** Items without a stored summary are left out. */
+export const GithubSummariesResponse = z.discriminatedUnion('ok', [
+  z.object({
+    ok: z.literal(true),
+    summaries: z.array(z.object({ number: z.number().int().positive(), summary: GithubSummary })),
+  }),
+  z.object({ ok: z.literal(false), message: z.string() }),
+]);
+export type GithubSummariesResponse = z.infer<typeof GithubSummariesResponse>;

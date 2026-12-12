@@ -74,6 +74,9 @@ export class FakeRuntime implements AgentRuntime {
   listCommands() {
     return Promise.resolve([]);
   }
+  summarize() {
+    return Promise.reject(new Error('No model in tests'));
+  }
 }
 
 let turnIds = 0;

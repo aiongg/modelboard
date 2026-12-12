@@ -5,6 +5,8 @@ import type {
   HostEvent,
   InternalMessageInput,
   InternalPermissionInput,
+  InternalSummarizeInput,
+  InternalSummarizeResponse,
   ModelOption,
   PermissionRequestId,
   SlashCommand,
@@ -43,6 +45,8 @@ export interface AgentHostClient extends TranscriptReader {
   listModels(): Promise<ModelOption[]>;
   /** Empty when the host cannot be asked. */
   listCommands(cwd: string, account: string | null): Promise<SlashCommand[]>;
+  /** One short model call with no tools and no saved session (GitHub summaries). */
+  summarize(input: InternalSummarizeInput): Promise<InternalSummarizeResponse>;
   health(): Promise<boolean>;
   /** Host events, across reconnects of the underlying stream. Returns an unsubscribe function. */
   subscribe(listener: (event: HostEvent) => void): () => void;

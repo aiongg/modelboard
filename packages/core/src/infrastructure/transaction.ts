@@ -11,6 +11,7 @@ import {
   type RepositoryLogger,
 } from './repositories/kysely-board-item-repository.ts';
 import { KyselyBoardRepository } from './repositories/kysely-board-repository.ts';
+import { KyselyGithubSummaryRepository } from './repositories/kysely-github-summary-repository.ts';
 import { KyselyLegacyEntryRepository } from './repositories/kysely-legacy-entry-repository.ts';
 import { KyselySettingsRepository } from './repositories/kysely-settings-repository.ts';
 import { KyselyWorkspaceRepository } from './repositories/kysely-workspace-repository.ts';
@@ -28,6 +29,7 @@ export const createRepositories = (
   sessions: new KyselyAgentSessionRepository(db),
   legacyEntries: new KyselyLegacyEntryRepository(db),
   settings: new KyselySettingsRepository(db),
+  githubSummaries: new KyselyGithubSummaryRepository(db),
 });
 
 /** Attempts of a PostgreSQL transaction that keeps conflicting with concurrent ones. */

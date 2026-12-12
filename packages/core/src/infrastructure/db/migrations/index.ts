@@ -8,6 +8,7 @@ import * as transcriptMarks from './0006_transcript_marks.ts';
 import * as agentHandoffManual from './0007_agent_handoff_manual.ts';
 import * as agentPendingPickup from './0008_agent_pending_pickup.ts';
 import * as agentsParentAgentId from './0009_agents_parent_agent_id.ts';
+import * as githubSummaries from './0010_github_summaries.ts';
 
 /**
  * SQLite's migrations. Static record: the production build is bundled, so migrations cannot be read
@@ -24,4 +25,5 @@ export const migrations: Record<string, Migration> = {
   '0007_agent_handoff_manual': agentHandoffManual,
   '0008_agent_pending_pickup': agentPendingPickup,
   '0009_agents_parent_agent_id': agentsParentAgentId,
+  '0010_github_summaries': githubSummaries,
 };

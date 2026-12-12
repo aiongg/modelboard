@@ -7,6 +7,7 @@ import {
   AgentId,
   InternalMessageInput,
   InternalPermissionInput,
+  InternalSummarizeInput,
   ListEntriesQuery,
   PermissionRequestId,
   SSE_HEARTBEAT_MS,
@@ -16,6 +17,7 @@ import {
 import type {
   AgentEntry,
   InternalHealthResponse,
+  InternalSummarizeResponse,
   ListCommandsResponse,
   ListEntriesResponse,
   ListModelsResponse,
@@ -48,6 +50,8 @@ export interface LinkServerDeps {
   models: () => Promise<ModelOption[]>;
   transcriptRetention: () => Promise<TranscriptRetention[]>;
   slashCommands: (cwd: string, account: string | null) => Promise<SlashCommand[]>;
+  /** One short model turn with no tools and no saved session. */
+  summarize: (input: InternalSummarizeInput) => Promise<InternalSummarizeResponse>;
   /** The agent's transcript entries with seq above `after`, one page. */
   entries: (agentId: AgentId, after: number) => Promise<AgentEntry[]>;
   /** The transcript's first and last entries. */
@@ -126,6 +130,11 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
           account === null ? null : parse(AccountName, account),
         ),
       };
+      sendJson(res, 200, body);
+      return;
+    }
+    if (method === 'POST' && path === '/internal/summarize') {
+      const body = await deps.summarize(parse(InternalSummarizeInput, await readJson(req)));
       sendJson(res, 200, body);
       return;
     }

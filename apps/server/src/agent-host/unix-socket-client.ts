@@ -10,6 +10,7 @@ import {
   ApiErrorBody,
   HostEvent,
   internalPaths,
+  InternalSummarizeResponse,
   ListCommandsResponse,
   ListEntriesResponse,
   ListModelsResponse,
@@ -22,6 +23,7 @@ import type {
   AgentId,
   InternalMessageInput,
   InternalPermissionInput,
+  InternalSummarizeInput,
   ModelOption,
   PermissionRequestId,
   SlashCommand,
@@ -35,6 +37,8 @@ import { HostUnavailableError } from './client.ts';
 const COMMAND_TIMEOUT_MS = 10_000;
 /** The host asks Claude Code for its models and commands, which can take a while. */
 const LISTING_TIMEOUT_MS = 70_000;
+/** A summary is one short model turn; the host gives up on it after 90 s. */
+const SUMMARIZE_TIMEOUT_MS = 100_000;
 const RECONNECT_MIN_MS = 500;
 const RECONNECT_MAX_MS = 10_000;
 /** No byte (not even a heartbeat) for this long means the stream is dead. */
@@ -215,6 +219,13 @@ export class UnixSocketAgentHostClient implements AgentHostClient {
       }
     }
     return [];
+  }
+
+  async summarize(input: InternalSummarizeInput): Promise<InternalSummarizeResponse> {
+    const path = internalPaths.summarize();
+    const reply = await this.#request('POST', path, input, SUMMARIZE_TIMEOUT_MS);
+    if (reply.status !== 200) throw replyError(path, reply);
+    return InternalSummarizeResponse.parse(reply.body);
   }
 
   async health(): Promise<boolean> {

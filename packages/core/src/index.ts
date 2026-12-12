@@ -28,6 +28,12 @@ export type { DiffUseCases } from './application/diff.ts';
 export type { FileUseCases } from './application/files.ts';
 export type { FsUseCases } from './application/fs.ts';
 export type { GithubUseCases } from './application/github.ts';
+export {
+  githubContentKey,
+  makeGithubSummaryUseCases,
+  SUMMARY_MODEL,
+} from './application/github-summary.ts';
+export type { GithubSummaryDeps, GithubSummaryUseCases } from './application/github-summary.ts';
 export { highlighted, makeHistoryUseCases } from './application/history.ts';
 export type { HistoryDeps, HistoryUseCases } from './application/history.ts';
 export type { ItemUseCases } from './application/items.ts';

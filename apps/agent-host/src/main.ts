@@ -207,6 +207,7 @@ const main = async (): Promise<void> => {
     entries: (agentId, after) => transcripts.listEntries(agentId, after),
     transcripts,
     slashCommands: (cwd, account) => slashCommands.list(cwd, account),
+    summarize: (input) => runtime.summarize(input),
     bus,
     logger,
   });
