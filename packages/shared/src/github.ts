@@ -40,6 +40,9 @@ const ItemBase = {
   labels: z.array(GithubLabel),
   /** At most `GITHUB_BODY_MAX` characters. */
   body: z.string(),
+  commentCount: z.number().int().nonnegative().default(0),
+  /** Null from servers that predate the field. */
+  updatedAt: z.iso.datetime().nullable().default(null),
 };
 
 export const GithubCiState = z.enum(['passing', 'failing', 'pending', 'none']);
@@ -73,6 +76,11 @@ export const GithubPullRequestInfo = z.object({
   type: z.literal('pull_request'),
   isDraft: z.boolean(),
   headRefName: z.string(),
+  /** Commit the branch points at; null from servers that predate the field. */
+  headSha: z.string().nullable().default(null),
+  additions: z.number().int().nonnegative().default(0),
+  deletions: z.number().int().nonnegative().default(0),
+  changedFiles: z.number().int().nonnegative().default(0),
   reviewDecision: GithubReviewDecision,
   mergeable: z.enum(['mergeable', 'conflicting', 'unknown']),
   ci: z.object({ state: GithubCiState, failing: z.array(z.string()) }),

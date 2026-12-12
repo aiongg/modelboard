@@ -3,9 +3,10 @@
   import GitMerge from '@lucide/svelte/icons/git-merge';
   import GitPullRequest from '@lucide/svelte/icons/git-pull-request';
   import GitPullRequestDraft from '@lucide/svelte/icons/git-pull-request-draft';
+  import MessageSquare from '@lucide/svelte/icons/message-square';
   import X from '@lucide/svelte/icons/x';
   import type { GithubItemInfo } from '@modelboard/shared';
-  import { CI_TEXT, REVIEW_TEXT, stateLabel } from '../../lib/core/github.ts';
+  import { CI_TEXT, REVIEW_TEXT, sizeText, stateLabel } from '../../lib/core/github.ts';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
 
@@ -46,10 +47,18 @@
       </a>
       <div class="meta">
         {#if state}<span class="chip state" data-tone={state.tone}>{state.text}</span>{/if}
-        {#if ci && ci.state !== 'none'}
-          <span class="chip ci" data-ci={ci.state}>{CI_TEXT[ci.state]}</span>
-        {/if}
+        {#if ci}<span class="chip ci" data-ci={ci.state}>{CI_TEXT[ci.state]}</span>{/if}
         {#if review}<span class="chip review">{review}</span>{/if}
+        {#if info.type === 'pull_request'}
+          <span class="chip size" title="Lines added and removed, files changed">
+            {sizeText(info)}
+          </span>
+        {/if}
+        {#if info.commentCount > 0}
+          <span class="chip comments" title="{String(info.commentCount)} comments">
+            <Icon icon={MessageSquare} size={12} />{info.commentCount}
+          </span>
+        {/if}
         {#each info.labels as label (label.name)}
           <span class="chip label" style:--label="#{label.color}">{label.name}</span>
         {/each}
@@ -168,6 +177,14 @@
   .ci[data-ci='pending'] {
     background: var(--color-warning-soft);
     color: var(--color-warning);
+  }
+
+  .size {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .comments {
+    gap: var(--space-1);
   }
 
   .label {

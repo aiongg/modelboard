@@ -1,4 +1,4 @@
-import type { GithubItemsResponse } from '@modelboard/shared';
+import { GithubItemInfo, GithubItemsResponse } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
 import { makeGithubUseCases } from '../src/application/github.ts';
 import { CachedGithub } from '../src/infrastructure/cached-github.ts';
@@ -17,8 +17,10 @@ const fixture = {
         title: 'Crash on start',
         url: 'https://github.com/o/r/issues/1',
         body: 'x'.repeat(2_500),
+        updatedAt: '2026-03-04T05:06:07Z',
         author: { login: 'ann' },
         labels: { nodes: [label] },
+        comments: { totalCount: 4 },
         state: 'CLOSED',
         stateReason: 'COMPLETED',
         assignees: { nodes: [{ login: 'bob' }] },
@@ -34,12 +36,18 @@ const fixture = {
         title: 'Fix crash',
         url: 'https://github.com/o/r/pull/2',
         body: '',
+        updatedAt: '2026-03-05T00:00:00Z',
         author: null,
         labels: { nodes: [] },
+        comments: { totalCount: 0 },
         state: 'OPEN',
         isDraft: true,
         reviewDecision: 'CHANGES_REQUESTED',
         headRefName: 'fix-crash',
+        headRefOid: 'abc123',
+        additions: 12,
+        deletions: 3,
+        changedFiles: 2,
         mergeable: 'CONFLICTING',
         commits: {
           nodes: [
@@ -88,6 +96,12 @@ describe('mapGraphqlResponse', () => {
       reviewDecision: 'changes_requested',
       mergeable: 'conflicting',
       headRefName: 'fix-crash',
+      headSha: 'abc123',
+      additions: 12,
+      deletions: 3,
+      changedFiles: 2,
+      commentCount: 0,
+      updatedAt: '2026-03-05T00:00:00Z',
       ci: { state: 'failing', failing: ['test', 'ci/deploy'] },
     });
     expect(items[1]).toEqual({ type: 'missing', number: 3 });
@@ -98,8 +112,27 @@ describe('mapGraphqlResponse', () => {
       assignees: ['bob'],
       labels: [label],
       closingPullRequests: [{ number: 2, state: 'merged' }],
+      commentCount: 4,
+      updatedAt: '2026-03-04T05:06:07Z',
     });
     expect(items[2] && 'body' in items[2] ? items[2].body : '').toHaveLength(2_000);
+  });
+
+  it('produces items the client accepts, and fills fields older servers do not send', () => {
+    const items = mapGraphqlResponse(fixture, [1, 2, 3]);
+    const parsed = GithubItemsResponse.parse({
+      ok: true,
+      items,
+      fetchedAt: '2026-01-01T00:00:00Z',
+    });
+    expect(parsed.ok && parsed.items).toEqual(items);
+
+    const old = { ...items[1], headSha: undefined, additions: undefined, updatedAt: undefined };
+    expect(GithubItemInfo.parse(old)).toMatchObject({
+      headSha: null,
+      additions: 0,
+      updatedAt: null,
+    });
   });
 
   it('reports a missing repository with the message GitHub gave', () => {

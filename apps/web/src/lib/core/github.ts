@@ -38,5 +38,11 @@ export const CI_TEXT = {
   passing: 'Checks passing',
   failing: 'Checks failing',
   pending: 'Checks running',
-  none: null,
+  none: 'No checks',
 } as const;
+
+const count = (n: number, one: string): string => `${String(n)} ${one}${n === 1 ? '' : 's'}`;
+
+/** `+12 −3 · 2 files` */
+export const sizeText = (pr: { additions: number; deletions: number; changedFiles: number }) =>
+  `+${String(pr.additions)} \u2212${String(pr.deletions)} \u00b7 ${count(pr.changedFiles, 'file')}`;

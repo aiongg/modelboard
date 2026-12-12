@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 const alias = (n: number): string => `i${String(n)}`;
 
-const COMMON = `number title url body author { login } labels(first: 20) { nodes { name color } }`;
+const COMMON = `number title url body updatedAt author { login } labels(first: 20) { nodes { name color } } comments { totalCount }`;
 
 /** One query for all numbers: `issueOrPullRequest` per number, sharing one fragment. */
 export const buildQuery = (numbers: readonly number[]): string => `
@@ -28,6 +28,10 @@ fragment Item on IssueOrPullRequest {
     isDraft
     reviewDecision
     headRefName
+    headRefOid
+    additions
+    deletions
+    changedFiles
     mergeable
     commits(last: 1) {
       nodes {
@@ -55,8 +59,10 @@ const Common = {
   title: z.string(),
   url: z.string(),
   body: z.string(),
+  updatedAt: z.iso.datetime(),
   author: z.object({ login: z.string() }).nullable(),
   labels: Nodes(z.object({ name: z.string(), color: z.string() })),
+  comments: z.object({ totalCount: z.number() }),
 };
 
 const Issue = z.object({
@@ -88,6 +94,10 @@ const PullRequest = z.object({
   isDraft: z.boolean(),
   reviewDecision: z.string().nullable(),
   headRefName: z.string(),
+  headRefOid: z.string(),
+  additions: z.number(),
+  deletions: z.number(),
+  changedFiles: z.number(),
   mergeable: z.string(),
   commits: Nodes(
     z.object({
@@ -163,6 +173,8 @@ const mapItem = (raw: z.output<typeof Item>): GithubItemInfo => {
     author: raw.author?.login ?? null,
     labels: present(raw.labels.nodes),
     body: raw.body.slice(0, GITHUB_BODY_MAX),
+    commentCount: raw.comments.totalCount,
+    updatedAt: raw.updatedAt,
   };
   if (raw.__typename === 'PullRequest') {
     return {
@@ -170,6 +182,10 @@ const mapItem = (raw: z.output<typeof Item>): GithubItemInfo => {
       type: 'pull_request',
       isDraft: raw.isDraft,
       headRefName: raw.headRefName,
+      headSha: raw.headRefOid,
+      additions: raw.additions,
+      deletions: raw.deletions,
+      changedFiles: raw.changedFiles,
       reviewDecision: REVIEW[raw.reviewDecision ?? ''] ?? 'none',
       mergeable: MERGEABLE[raw.mergeable] ?? 'unknown',
       ci: ciOf(raw),
