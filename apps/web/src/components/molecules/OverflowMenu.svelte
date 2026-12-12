@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Ellipsis from '@lucide/svelte/icons/ellipsis';
+  import EllipsisVertical from '@lucide/svelte/icons/ellipsis-vertical';
   import type { Snippet } from 'svelte';
   import IconButton from '../atoms/IconButton.svelte';
   import Popover from '../atoms/Popover.svelte';
@@ -26,7 +26,7 @@
 
 <span class="overflow" bind:this={anchor} data-drag-ignore data-pan-ignore>
   <IconButton
-    icon={Ellipsis}
+    icon={EllipsisVertical}
     {label}
     size="sm"
     active={open}
