@@ -28,7 +28,6 @@ import type {
   ItemKind,
   NoteItem,
   Rect,
-  Size,
   Timestamp,
 } from '@modelboard/shared';
 import { z } from 'zod';
