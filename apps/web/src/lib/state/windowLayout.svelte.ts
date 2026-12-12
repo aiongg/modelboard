@@ -1,4 +1,5 @@
 import {
+  arrangeIntoScreens,
   boundsOf,
   ITEM_KIND_SPECS,
   ITEM_MAX_SIZE,
@@ -94,6 +95,18 @@ export class WindowLayout {
     if (!previous) return null;
     this.#record({ kind: 'arrange', rects: previous });
     return bounds;
+  }
+
+  /**
+   * Lays the windows out in screens (see `arrangeIntoScreens`) and saves each changed one, as
+   * one undo step.
+   */
+  arrangeIntoScreens(): void {
+    const rects = arrangeIntoScreens(
+      this.#deps.items.list().map((item) => ({ id: item.id, rect: rectOf(item), z: item.z })),
+    );
+    const previous = this.#applyRects(rects);
+    if (previous) this.#record({ kind: 'arrange', rects: previous });
   }
 
   /** Raises a window above all others locally; `commit` saves it. */

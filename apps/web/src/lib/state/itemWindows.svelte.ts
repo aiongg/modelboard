@@ -3,7 +3,6 @@ import {
   FILE_DEFAULT_DATA,
   NOTE_DEFAULT_DATA,
   newItemId,
-  placeRightOf,
   type DiffData,
   type DiffItem,
   type FileItem,
@@ -55,7 +54,7 @@ export class ItemWindows {
   openDiffWindow(path: string, near: NearWindow): ItemId | null {
     const items = this.#items;
     const anchor = near.beside === null ? undefined : items.items.get(near.beside);
-    const placed = anchor && placeRightOf(anchor, items.newWindowSize('diff'), items.list());
+    const placed = anchor && items.placeBeside(anchor);
     return this.#createItem(
       near.centre,
       { kind: 'diff', data: { ...DIFF_DEFAULT_DATA, path } },
@@ -69,7 +68,7 @@ export class ItemWindows {
     return this.#createItem(
       centre,
       { kind: 'file', data: { path } },
-      this.#items.freeRectNear(centre, rect),
+      this.#items.freeRectNear(centre),
     );
   }
 
@@ -92,12 +91,7 @@ export class ItemWindows {
   openFileWindow(path: string, line: number | null, near: NearWindow): ItemId | null {
     const items = this.#items;
     const anchor = near.beside === null ? undefined : items.items.get(near.beside);
-    // A window popped out of a file window takes its size.
-    const size =
-      anchor?.kind === 'file'
-        ? { width: anchor.width, height: anchor.height }
-        : items.newWindowSize('file');
-    const placed = anchor && placeRightOf(anchor, size, items.list());
+    const placed = anchor && items.placeBeside(anchor);
     const sidebar = anchor?.kind === 'file' ? anchor.data.sidebar : undefined;
     return this.#createItem(
       near.centre,
@@ -201,7 +195,7 @@ export class ItemWindows {
     const items = this.#items;
     const board = items.board;
     if (!board) return null;
-    const rect = placed ?? items.freeRectNear(centre, items.newWindowSize(content.kind));
+    const rect = placed ?? items.freeRectNear(centre);
     const now = nowTimestamp();
     const item: NoteItem | FileItem | DiffItem = {
       id: newItemId(),

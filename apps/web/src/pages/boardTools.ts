@@ -59,11 +59,7 @@ export const boardTools = (
 
   const toolActions: Record<ItemKind, () => void> = {
     agent: () => {
-      const size = scope.board.newWindowSize('agent');
-      scope.board.createAgent(
-        scope.board.freeRectNear(camera.worldCentre, size),
-        scope.agentDefaults,
-      );
+      scope.board.createAgent(scope.board.freeRectNear(camera.worldCentre), scope.agentDefaults);
     },
     note: createNote,
     // No tool: agents open these.
@@ -95,8 +91,7 @@ export const boardTools = (
 
   function newChat(text: string, files: readonly File[] = []) {
     const { board } = scope;
-    const size = board.newWindowSize('agent');
-    const id = board.createAgent(board.freeRectNear(camera.worldCentre, size), scope.agentDefaults);
+    const id = board.createAgent(board.freeRectNear(camera.worldCentre), scope.agentDefaults);
     const item = id === null ? undefined : board.items.get(id);
     if (item?.kind !== 'agent') return;
     agents.setDraft(item.data.agentId, text);
