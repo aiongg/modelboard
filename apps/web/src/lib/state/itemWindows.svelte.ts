@@ -40,6 +40,15 @@ export class ItemWindows {
     return this.#createItem(centre, { kind: 'note', data: { ...NOTE_DEFAULT_DATA } });
   }
 
+  /** Creates a default note filling `rect`; returns its id. */
+  createNoteAt(rect: Rect): ItemId | null {
+    return this.#createItem(
+      { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 },
+      { kind: 'note', data: { ...NOTE_DEFAULT_DATA } },
+      rect,
+    );
+  }
+
   /** Creates a file window on the workspace folder in the free spot nearest `centre`; returns its id. */
   createFile(centre: Point): ItemId | null {
     return this.#createItem(centre, { kind: 'file', data: { ...FILE_DEFAULT_DATA, fit: true } });

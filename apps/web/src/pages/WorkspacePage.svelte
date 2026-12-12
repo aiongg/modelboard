@@ -1,13 +1,19 @@
 <script lang="ts">
   import {
     cellAt,
+    cellContentRect,
     cellKey,
+    cellOf,
     rectsOverlap,
+    SLOT_GAP,
+    type BoardItem,
+    type Divider,
     type ItemId,
     type ItemKind,
     type Point,
     type Rect,
     type ScreenCell,
+    type ScreenPreset,
     type Size,
     type WorkspaceId,
   } from '@modelboard/shared';
@@ -15,6 +21,11 @@
   import { cardLabel, cardTitle } from '../boardItems/cards.ts';
   import { BOARD_ITEM_KINDS, BOARD_TOOLS, itemCard, itemView } from '../boardItems/registry.ts';
   import CellMap from '../components/molecules/CellMap.svelte';
+  import EmptySlot from '../components/molecules/EmptySlot.svelte';
+  import LayoutMenu from '../components/molecules/LayoutMenu.svelte';
+  import SlotDivider from '../components/molecules/SlotDivider.svelte';
+  import SlotDropZone from '../components/molecules/SlotDropZone.svelte';
+  import SlotTabs from '../components/molecules/SlotTabs.svelte';
   import LevelSwitch from '../components/molecules/LevelSwitch.svelte';
   import Notice from '../components/molecules/Notice.svelte';
   import SyncStatus from '../components/molecules/SyncStatus.svelte';
@@ -23,7 +34,19 @@
   import BoardWindow from '../components/organisms/BoardWindow.svelte';
   import ToolRail from '../components/organisms/ToolRail.svelte';
   import BoardLayout from '../components/templates/BoardLayout.svelte';
-  import type { WindowControls } from '../components/types.ts';
+  import type { WindowControls, WindowMaximize } from '../components/types.ts';
+  import { rectOf } from '../lib/core/boardUndo.ts';
+  import {
+    belowTabStrip,
+    cellHoles,
+    cellSlots,
+    dividerLayout,
+    dividerLabel,
+    presetLayout,
+    rectKey,
+    TAB_STRIP_PX,
+    tabGroups,
+  } from '../lib/core/slotLayout.ts';
   import {
     cellActivities,
     minimapRows,
@@ -40,6 +63,7 @@
     MIN_ZOOM,
     screenToWorld,
     visibleWorldRect,
+    worldToScreen,
     type Viewport,
   } from '../lib/core/viewport.ts';
   import { routePath } from '../lib/routing/routes.ts';
@@ -67,6 +91,7 @@
   import { boardTools } from './boardTools.ts';
   import { workspaceFilesActions, workspaceFilesData } from './workspaceFiles.ts';
   import { routedItem, type ItemRoute } from './itemRoutes.ts';
+  import { SlotDrag } from './slotDrag.svelte.ts';
   import { UndoOffer } from './undoOffer.svelte.ts';
   import { WindowDrop } from './windowDrop.svelte.ts';
 
@@ -178,11 +203,18 @@
     (agentId, itemId) => itemActions.attachItem(agentId, itemId),
     activate,
   );
+  const slotDrag = new SlotDrag(() => board, {
+    edgeMoves: () => level === 'work',
+    toCanvas: (world) => worldToScreen(camera.viewport, world),
+    canvasSize: () => camera.size,
+    moveCell: (cols, rows) => camera.moveCell(cols, rows),
+  });
   const undo = new UndoOffer();
   const undoChip = $derived(undo.chip(board.undoTop));
 
   $effect(() => () => {
     drop.dispose();
+    slotDrag.dispose();
   });
 
   $effect(() => {
@@ -279,8 +311,20 @@
       });
   });
 
+  /** Escape restores a maximized window before it steps out a level. */
+  const boardCommands: BoardCommands = {
+    ...tools.commands,
+    returnFromZoom: () => {
+      if (maximized) {
+        maximizedId = null;
+        return true;
+      }
+      return tools.commands.returnFromZoom();
+    },
+  };
+
   $effect(() => {
-    onCommands(tools.commands);
+    onCommands(boardCommands);
     return () => {
       onCommands(null);
     };
@@ -294,9 +338,131 @@
 
   /** Escape while a window is dragged cancels the drag, before anything else sees the key. */
   function onWindowKeydown(event: KeyboardEvent) {
-    if (event.key !== 'Escape' || !drop.moving) return;
+    if (event.key !== 'Escape' || !(drop.moving || slotDrag.id !== null)) return;
     event.preventDefault();
     drop.cancel();
+    slotDrag.cancel();
+  }
+
+  // ---- Slots (large screens) ------------------------------------------------------------
+
+  const slotWindows = $derived(
+    [...board.items.values()].map((i) => ({ id: i.id, rect: rectOf(i), z: i.z })),
+  );
+
+  /** Work: the window covering its cell, above the others. View state of this device only. */
+  let maximizedId = $state<ItemId | null>(null);
+  const maximized = $derived.by(() => {
+    const item = maximizedId === null ? undefined : board.items.get(maximizedId);
+    if (level !== 'work' || !item || cellKey(cellOf(item)) !== cellKey(camera.cell)) return null;
+    return item;
+  });
+
+  function maximizeOf(item: BoardItem): WindowMaximize | null {
+    if (level !== 'work') return null;
+    const on = maximized?.id === item.id;
+    return {
+      on,
+      toggle: () => {
+        maximizedId = on ? null : item.id;
+      },
+    };
+  }
+
+  /** Slots holding several windows: a tab strip on top, only the front tab shown. */
+  const groups = $derived(
+    levels
+      ? tabGroups(
+          [...board.items.values()].map((i) => ({
+            id: i.id,
+            rect: rectOf(i),
+            z: i.z,
+            created: i.createdAt,
+          })),
+        )
+      : [],
+  );
+  const behindTabs = $derived(
+    new Set(groups.flatMap((g) => g.ids.filter((id) => id !== g.active))),
+  );
+  const tabbed = $derived(new Set(groups.flatMap((g) => g.ids)));
+  /** The tab strips' UI scale: Work's like the windows, Scan's like the cards. */
+  const stripScale = $derived(level === 'scan' ? cardContentScale : uiScale);
+  /** World height of a tab strip; Overview shows none. */
+  const stripHeight = $derived(
+    level === 'work' || level === 'scan' ? TAB_STRIP_PX * stripScale : 0,
+  );
+
+  /** Work: the current cell's slots and their dividers, while no window covers it. */
+  const workSlots = $derived(
+    level === 'work' && !maximized ? cellSlots(slotWindows, camera.cell) : null,
+  );
+  /** A divider being dragged: where it is and every window's rect, not saved until released. */
+  let dividerDrag = $state.raw<{
+    index: number;
+    position: number;
+    rects: Map<ItemId, Rect>;
+    label: string;
+  } | null>(null);
+
+  function moveDivider(index: number, divider: Divider, position: number) {
+    if (!workSlots) return;
+    const rects = dividerLayout(workSlots, divider, position);
+    const slots = workSlots.slots.map((s, i) => {
+      const id = s.ids[0];
+      return (id === undefined ? undefined : rects.get(id)) ?? workSlots.slots[i]?.rect ?? s.rect;
+    });
+    const before = slots[divider.before[0] ?? -1];
+    const at = before
+      ? (divider.axis === 'vertical' ? before.x + before.width : before.y + before.height) +
+        SLOT_GAP / 2
+      : divider.position;
+    dividerDrag = { index, position: at, rects, label: dividerLabel(slots, divider) };
+  }
+
+  function endDivider(release: boolean) {
+    const done = dividerDrag;
+    dividerDrag = null;
+    if (release && done) board.applyLayout(done.rects, 'resize');
+  }
+
+  /** Work: the current cell's empty slots, with buttons for a new chat or note. */
+  const emptySlots = $derived(
+    level === 'work' && !maximized && slotDrag.id === null && board.board
+      ? cellHoles(camera.cell, slotWindows)
+      : [],
+  );
+
+  function applyPreset(preset: ScreenPreset) {
+    maximizedId = null;
+    board.applyLayout(presetLayout(slotWindows, camera.cell, preset), 'layout');
+  }
+
+  /** Where a window is drawn: lifted by a drag, maximized, mid divider drag, below its tabs. */
+  function shownRect(item: BoardItem): Rect {
+    if (maximized?.id === item.id) return cellContentRect(cellOf(item));
+    const rect = dividerDrag?.rects.get(item.id) ?? rectOf(item);
+    const placed = tabbed.has(item.id) && stripHeight > 0 ? belowTabStrip(rect, stripHeight) : rect;
+    return slotDrag.liftedRect(item.id, placed) ?? placed;
+  }
+
+  function raiseTab(id: ItemId) {
+    board.bringToFront(id);
+    board.commit(id);
+    activeId = id;
+  }
+
+  /** A window or tab drag moved: report it to the attach drop and, on large screens, the slots. */
+  function dragMoved(id: ItemId, world: Point, delta: Point) {
+    drop.move(id, world);
+    if (levels) slotDrag.move(id, world, delta);
+  }
+
+  /** A window or tab drag ended: attach it to an agent, or place it in a slot. True if either. */
+  function dragEnded(id: ItemId, release: boolean): boolean {
+    const attached = drop.end(id, release);
+    if (!levels) return attached;
+    return slotDrag.end(id, release && !attached) || attached;
   }
 
   let pageVisible = $state(document.visibilityState === 'visible');
@@ -320,6 +486,9 @@
 
 {#snippet topBar()}
   <div class="levels">
+    {#if camera.level === 'work'}
+      <LayoutMenu onPick={applyPreset} />
+    {/if}
     <CellMap
       rows={minimap}
       activity={(cell: ScreenCell) => cellActivity.get(cellKey(cell)) ?? 'idle'}
@@ -381,8 +550,8 @@
           <Card {item} {controls} ctx={itemContext} />
         {/snippet}
         <BoardWindow
-          rect={item}
-          z={item.z}
+          rect={levels ? shownRect(item) : item}
+          z={maximized?.id === item.id ? board.maxZ + 1 : item.z}
           minSize={BOARD_ITEM_KINDS[item.kind].minSize}
           zoom={camera.zoom}
           {uiScale}
@@ -411,6 +580,14 @@
           onZoomTo={() => {
             camera.zoomToRect(item);
           }}
+          onHeaderDoubleClick={() => {
+            if (level === 'work') maximizeOf(item)?.toggle();
+            else camera.zoomToRect(item);
+          }}
+          slots={levels}
+          lifted={slotDrag.id === item.id}
+          hidden={behindTabs.has(item.id)}
+          maximize={maximizeOf(item)}
           card={face === 'live'
             ? null
             : {
@@ -422,10 +599,10 @@
           onCommit={() => {
             board.commit(item.id);
           }}
-          onMovePointer={(world: Point) => {
-            drop.move(item.id, world);
+          onMovePointer={(world: Point, delta: Point) => {
+            dragMoved(item.id, world, delta);
           }}
-          onMoveEnd={(release: boolean) => drop.end(item.id, release)}
+          onMoveEnd={(release: boolean) => dragEnded(item.id, release)}
           dropHint={drop.hint(item)}
         >
           {#snippet children(controls: WindowControls)}
@@ -433,6 +610,72 @@
           {/snippet}
         </BoardWindow>
       {/each}
+      {#if stripHeight > 0}
+        {#each groups as group (rectKey(group.rect))}
+          {@const front = board.items.get(group.active)}
+          {#if front && maximized === null}
+            <SlotTabs
+              rect={{
+                ...(dividerDrag?.rects.get(group.active) ?? group.rect),
+                height: stripHeight,
+              }}
+              scale={stripScale}
+              zoom={camera.zoom}
+              z={front.z}
+              tabs={group.ids.flatMap((id) => {
+                const tab = board.items.get(id);
+                if (!tab) return [];
+                const { icon, title } = cardTitle(tab, itemContext);
+                return [{ id, icon, title, active: id === group.active }];
+              })}
+              onPick={raiseTab}
+              onDrag={dragMoved}
+              onDragEnd={(id: ItemId, release: boolean) => {
+                dragEnded(id, release);
+                board.commit(id);
+              }}
+            />
+          {/if}
+        {/each}
+      {/if}
+      {#each emptySlots as rect (rectKey(rect))}
+        <EmptySlot
+          {rect}
+          scale={uiScale}
+          z={0}
+          onNewChat={() => {
+            tools.createAgentIn(rect);
+          }}
+          onNewNote={() => {
+            tools.createNoteIn(rect);
+          }}
+        />
+      {/each}
+      {#if workSlots}
+        {#each workSlots.dividers as divider, i (i)}
+          <SlotDivider
+            divider={dividerDrag?.index === i
+              ? { ...divider, position: dividerDrag.position }
+              : divider}
+            zoom={camera.zoom}
+            z={board.maxZ + 1}
+            label={dividerDrag?.index === i ? dividerDrag.label : null}
+            onMove={(position: number) => {
+              moveDivider(i, divider, position);
+            }}
+            onEnd={endDivider}
+          />
+        {/each}
+      {/if}
+      {#if slotDrag.drop && !drop.armed}
+        <SlotDropZone
+          area={slotDrag.drop.area}
+          landing={slotDrag.drop.landing}
+          action={slotDrag.drop.action}
+          zoom={camera.zoom}
+          z={board.maxZ + 2}
+        />
+      {/if}
     </BoardCanvas>
   {/snippet}
 
@@ -443,8 +686,9 @@
       onSelect={(id: ItemKind) => {
         tools.toolActions[id]();
       }}
-      onTidy={tools.tidy}
-      onReflow={tools.reflow}
+      onTidy={levels ? undefined : tools.tidy}
+      onReflow={levels ? undefined : tools.reflow}
+      onArrangeScreens={levels ? tools.arrangeIntoScreens : undefined}
       onSearch={onSearchFiles}
     />
   {/snippet}

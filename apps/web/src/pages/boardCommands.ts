@@ -12,6 +12,8 @@ export interface BoardCommands {
   newDiff(): void;
   tidy(): void;
   reflow(): void;
+  /** Large screens: lays every window out in screens (`arrangeIntoScreens`). */
+  arrangeIntoScreens(): void;
   /** Opens a workspace file in a new window near the viewport centre. */
   openFile(path: string): void;
   /** Large screens pan to the window and make it active; small screens open it full screen. */
