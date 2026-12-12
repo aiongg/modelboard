@@ -205,7 +205,7 @@ export const makeGithubSummaryUseCases = ({
     }
     const contentKey = githubContentKey(item);
     const [stored] = await repos.githubSummaries.list(repo, [request.number]);
-    if (stored && stored.contentKey === contentKey && request.refresh !== true) {
+    if (stored?.contentKey === contentKey && request.refresh !== true) {
       return { ok: true, summary: view(stored, contentKey) };
     }
     if (!mayStart(key)) {
