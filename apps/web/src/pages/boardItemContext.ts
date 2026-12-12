@@ -65,6 +65,9 @@ export const boardItemContext = (
     get compact() {
       return layout.compact;
     },
+    get level() {
+      return layout.compact ? null : camera.level;
+    },
     agentChat: (id) =>
       agentChatData(
         agents,

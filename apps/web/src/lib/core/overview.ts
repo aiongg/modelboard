@@ -1,24 +1,30 @@
+import type { BoardLevel } from './boardLevels.ts';
+
 /**
- * The least zoom at which a board shows working windows. Their UI is laid out 1 / zoom times as
- * large, so text keeps its CSS size on screen. Further out the board shows previews.
+ * What a large screen's window shows at each level: its working UI in Work, a compact card of
+ * its kind in Scan, its icon and title in Overview.
  */
+export type WindowFace = 'live' | 'card' | 'title';
+
+export const LEVEL_FACE: Readonly<Record<BoardLevel, WindowFace>> = {
+  work: 'live',
+  scan: 'card',
+  overview: 'title',
+};
+
+/** The least zoom whose UI scale a window takes: on smaller canvases text shrinks instead. */
 export const MIN_LIVE_ZOOM = 0.5;
 
-/** The least zoom at which a window has room for enough words to show a preview. */
-export const MIN_PREVIEW_ZOOM = 1 / 3;
-
 /**
- * How much larger a working window lays out its UI at board zoom `zoom`. Under a preview a
- * window keeps the scale of `MIN_LIVE_ZOOM`.
+ * How much larger a working window lays out its UI at board zoom `zoom` (Work's), so text keeps
+ * its CSS size on screen.
  */
 export const uiScale = (zoom: number): number => 1 / Math.max(zoom, MIN_LIVE_ZOOM);
 
-/**
- * How much larger a window lays out its preview at board zoom `zoom`: 1 while the window itself
- * is shown, above 1 in overview. Null below `MIN_PREVIEW_ZOOM`, where a window shows only its
- * icon and title.
- */
-export const overviewScale = (zoom: number): number | null => {
-  if (zoom >= MIN_LIVE_ZOOM - 1e-9) return 1;
-  return zoom >= MIN_PREVIEW_ZOOM - 1e-9 ? 1 / zoom : null;
-};
+/** Screen pixels of a Scan card's body text. */
+export const CARD_TEXT_PX = 12;
+/** CSS pixels of the body text cards lay out (`--text-md`). */
+const CARD_BODY_CSS_PX = 16;
+
+/** How much larger a card lays out its content at board zoom `zoom` (Scan's). */
+export const cardScale = (zoom: number): number => CARD_TEXT_PX / CARD_BODY_CSS_PX / zoom;

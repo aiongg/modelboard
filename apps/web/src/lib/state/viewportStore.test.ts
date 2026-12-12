@@ -1,6 +1,8 @@
-import type { BoardId } from '@modelboard/shared';
+import { cellRect, type BoardId, type ScreenCell } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
+import { cellCentre, levelCamera, workCamera } from '../core/boardLevels.ts';
 import { focusViewport, panBy } from '../core/viewport.ts';
+import type { SavedView } from '../ports/viewportStorage.ts';
 import { ViewportStore } from './viewportStore.svelte.ts';
 
 const screen = { width: 1000, height: 800 };
@@ -63,5 +65,72 @@ describe('zoom to window', () => {
     camera.zoomToRect(large);
     camera.showBoard('b' as BoardId);
     expect(camera.returnFromZoom()).toBe(false);
+  });
+});
+
+describe('levels', () => {
+  const levelsSetup = (saved: SavedView | null) => {
+    const stored: SavedView[] = [];
+    let step: (progress: number) => void = () => undefined;
+    const camera = new ViewportStore(
+      {
+        load: () => saved,
+        save: (_board, view) => {
+          stored.push(view);
+        },
+      },
+      (_ms, onProgress) => {
+        step = onProgress;
+        return () => undefined;
+      },
+    );
+    const occupied: ScreenCell[] = [{ col: 0, row: 0 }];
+    camera.setSize(screen);
+    camera.useLevels(() => occupied);
+    camera.showBoard('a' as BoardId);
+    return {
+      camera,
+      stored,
+      arrive: () => {
+        step(1);
+      },
+    };
+  };
+
+  it('opens a board saved without levels in Work on the cell that was in the middle', () => {
+    const centre = cellCentre({ col: 1, row: 0 });
+    const { camera } = levelsSetup({
+      viewport: { x: screen.width / 2 - centre.x, y: screen.height / 2 - centre.y, zoom: 1 },
+      levels: null,
+    });
+    expect(camera.view).toEqual({ level: 'work', cell: { col: 1, row: 0 }, scanCentre: null });
+    expect(camera.viewport).toEqual(workCamera({ col: 1, row: 0 }, screen));
+  });
+
+  it('glides between levels, pans only outside Work, and goes up a level on Escape', () => {
+    const { camera, arrive } = levelsSetup(null);
+    const work = camera.viewport;
+    camera.set(panBy(work, 50, 0));
+    expect(camera.viewport).toEqual(work);
+
+    camera.stepLevel(1);
+    arrive();
+    expect(camera.level).toBe('scan');
+    expect(camera.viewport).toEqual(levelCamera(camera.view, [], screen));
+    const scan = camera.viewport;
+    const far = { ...scan, x: scan.x - 2016 * scan.zoom, zoom: 3 };
+    camera.set(far);
+    expect(camera.viewport).toEqual({ ...far, zoom: scan.zoom });
+    expect(camera.cell).toEqual({ col: 1, row: 0 });
+
+    expect(camera.returnFromZoom()).toBe(true);
+    arrive();
+    expect(camera.level).toBe('overview');
+    expect(camera.returnFromZoom()).toBe(false);
+
+    camera.zoomToRect({ ...cellRect({ col: 0, row: 1 }), width: 300, height: 200 });
+    arrive();
+    expect(camera.view.level).toBe('work');
+    expect(camera.viewport).toEqual(workCamera({ col: 0, row: 1 }, screen));
   });
 });
