@@ -33,6 +33,8 @@ export const internalPaths = {
   commands: (cwd: string, account: string | null) =>
     `/internal/commands?cwd=${encodeURIComponent(cwd)}` +
     (account === null ? '' : `&account=${encodeURIComponent(account)}`),
+  /** POST InternalSummarizeInput: one short model call, answered with InternalSummarizeResponse. */
+  summarize: () => '/internal/summarize',
   events: () => '/internal/events',
   health: () => '/internal/health',
 } as const;
@@ -80,3 +82,20 @@ export type HostEvent = z.infer<typeof HostEvent>;
 
 export const InternalHealthResponse = z.object({ status: z.literal('ok') });
 export type InternalHealthResponse = z.infer<typeof InternalHealthResponse>;
+
+/** Largest prompt the host passes to a summarizing model, in characters. */
+export const SUMMARIZE_PROMPT_MAX = 100_000;
+
+/**
+ * POST /internal/summarize: one turn of `model`, with no tools, no permission prompts and no
+ * saved session; no agent, window or transcript comes of it.
+ */
+export const InternalSummarizeInput = z.object({
+  model: z.string().min(1).max(100),
+  system: z.string().max(10_000),
+  prompt: z.string().min(1).max(SUMMARIZE_PROMPT_MAX),
+});
+export type InternalSummarizeInput = z.infer<typeof InternalSummarizeInput>;
+
+export const InternalSummarizeResponse = z.object({ text: z.string(), model: z.string() });
+export type InternalSummarizeResponse = z.infer<typeof InternalSummarizeResponse>;

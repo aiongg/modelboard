@@ -12,6 +12,7 @@ import {
   CommandChatSearch,
   GitProjectFolder,
   makeAccountUseCases,
+  makeGithubSummaryUseCases,
   makeHistoryUseCases,
   SqliteTranscriptIndex,
   NO_GITHUB,
@@ -142,6 +143,14 @@ export const buildTestApp = async (
   });
   const app = createApp({
     useCases,
+    githubSummaries: makeGithubSummaryUseCases({
+      repos,
+      github: NO_GITHUB,
+      clock: systemClock,
+      summarizer: {
+        summarize: () => Promise.resolve({ ok: false, message: 'No model in tests' }),
+      },
+    }),
     history,
     accounts,
     hub,

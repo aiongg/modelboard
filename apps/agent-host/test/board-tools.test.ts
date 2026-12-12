@@ -82,5 +82,35 @@ describe('board tools', () => {
     expect(stale.isError).toBe(true);
     expect(stale.text).toContain('"text":"two"');
     expect((await call('board_update', { itemId, data: { text: 'x' } })).text).toContain('version');
+
+    expect(create?.description).toContain('itemNotes (optional)');
+    expect(update?.description).toContain('replaces the whole record');
+    const gh = await call('board_create', {
+      kind: 'github',
+      data: {
+        repo: 'a/b',
+        items: [1, 2],
+        title: 'Release',
+        note: '**ship**',
+        itemNotes: { '2': 'blocked' },
+      },
+    });
+    const made = JSON.parse(gh.text) as { itemId: string; version: string };
+    const changed = await call('board_update', {
+      itemId: made.itemId,
+      version: made.version,
+      data: { items: [1, 2, 3] },
+    });
+    expect(changed.isError).toBeUndefined();
+    const read = await call('board_read', { itemId: made.itemId });
+    expect(read.text).toContain('"title":"Release"');
+    expect(read.text).toContain('"note":"**ship**"');
+    expect(read.text).toContain('"itemNotes":{"2":"blocked"}');
+    expect(read.text).toContain('"items":[1,2,3]');
+    const bad = await call('board_create', {
+      kind: 'github',
+      data: { repo: 'a/b', items: [], itemNotes: { x: 'no' } },
+    });
+    expect(bad.isError).toBe(true);
   });
 });

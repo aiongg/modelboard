@@ -4,6 +4,8 @@ import type {
   AgentUsage,
   Effort,
   EntryId,
+  InternalSummarizeInput,
+  InternalSummarizeResponse,
   ModelOption,
   SlashCommand,
 } from '@modelboard/shared';
@@ -170,4 +172,9 @@ export interface AgentRuntime {
   listModels: () => Promise<ModelOption[]>;
   /** Slash commands and skills of sessions in `cwd`; `configDir` selects the Claude account. */
   listCommands: (cwd: string, configDir: string | null) => Promise<SlashCommand[]>;
+  /**
+   * One turn of `model` on `prompt`, with no tools and no saved session: its answer and the
+   * model that gave it.
+   */
+  summarize: (input: InternalSummarizeInput) => Promise<InternalSummarizeResponse>;
 }

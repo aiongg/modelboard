@@ -48,6 +48,7 @@ export const diffFile = async (
   cwd: string,
   range: GitRange,
   path: string,
+  maxBytes = DIFF_TEXT_MAX_BYTES,
 ): Promise<DiffFileResponse> => {
   const listed = await git.files(cwd, range);
   if (!listed.ok) return listed;
@@ -59,12 +60,12 @@ export const diffFile = async (
   const [original, modified] = await Promise.all([
     file.status === 'A'
       ? Promise.resolve({ ok: true as const, value: absent })
-      : git.blob(cwd, range, 'old', file.oldPath ?? file.path, DIFF_TEXT_MAX_BYTES),
+      : git.blob(cwd, range, 'old', file.oldPath ?? file.path, maxBytes),
     file.status === 'D'
       ? Promise.resolve({ ok: true as const, value: absent })
       : workingTree
         ? workingTreeSide(fs, cwd, file.path).then((value) => ({ ok: true as const, value }))
-        : git.blob(cwd, range, 'new', file.path, DIFF_TEXT_MAX_BYTES),
+        : git.blob(cwd, range, 'new', file.path, maxBytes),
   ]);
   if (!original.ok) return original;
   if (!modified.ok) return modified;

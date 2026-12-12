@@ -109,16 +109,17 @@ export const DiffSide = z.object({
 });
 export type DiffSide = z.infer<typeof DiffSide>;
 
-export const DiffFileResponse = z.discriminatedUnion('ok', [
-  z.object({
-    ok: z.literal(true),
-    file: DiffFile,
-    original: DiffSide,
-    modified: DiffSide,
-    language: z.enum(FILE_LANGUAGES).nullable(),
-  }),
-  GitFailure,
-]);
+/** One file's diff: both sides in full, for a unified view of the changes. */
+export const DiffFileContent = z.object({
+  ok: z.literal(true),
+  file: DiffFile,
+  original: DiffSide,
+  modified: DiffSide,
+  language: z.enum(FILE_LANGUAGES).nullable(),
+});
+export type DiffFileContent = z.infer<typeof DiffFileContent>;
+
+export const DiffFileResponse = z.discriminatedUnion('ok', [DiffFileContent, GitFailure]);
 export type DiffFileResponse = z.infer<typeof DiffFileResponse>;
 
 export const GitBranch = z.object({

@@ -1,8 +1,7 @@
 <script lang="ts">
   import { fileName } from '@modelboard/shared';
   import type { DiffPane } from '../../lib/core/fileViewer.ts';
-  import DiffCodeView from '../atoms/DiffCodeView.svelte';
-  import Spinner from '../atoms/Spinner.svelte';
+  import DiffFileBody from './DiffFileBody.svelte';
 
   interface Props {
     /** The changed file, relative to the workspace folder. */
@@ -27,19 +26,7 @@
     <button type="button" onclick={onOpenDiffWindow}>Open diff window</button>
   {/if}
 </div>
-{#if view.kind === 'diff'}
-  <div class="code">
-    <DiffCodeView original={view.original} modified={view.modified} language={view.language} />
-  </div>
-{:else if view.kind === 'binary'}
-  <p class="notice">Binary file, no text diff</p>
-{:else if view.kind === 'tooLarge'}
-  <p class="notice">This file is too large to show its diff</p>
-{:else if view.kind === 'failed'}
-  <p class="notice">{view.message}</p>
-{:else}
-  <span class="notice"><Spinner /></span>
-{/if}
+<DiffFileBody {view} />
 
 <style>
   .diff-bar {
@@ -72,21 +59,5 @@
     font: inherit;
     font-size: var(--text-xs);
     cursor: pointer;
-  }
-
-  .code {
-    flex: 1;
-    min-height: 0;
-  }
-
-  .notice {
-    display: grid;
-    flex: 1;
-    place-items: center;
-    margin: 0;
-    padding: var(--space-4);
-    color: var(--color-ink-muted);
-    font-size: var(--text-sm);
-    text-align: center;
   }
 </style>

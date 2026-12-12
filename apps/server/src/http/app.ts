@@ -1,4 +1,9 @@
-import type { AccountUseCases, HistoryUseCases, UseCases } from '@modelboard/core';
+import type {
+  AccountUseCases,
+  GithubSummaryUseCases,
+  HistoryUseCases,
+  UseCases,
+} from '@modelboard/core';
 import { NotFoundError } from '@modelboard/core';
 import type { MetaResponse } from '@modelboard/shared';
 import compression from 'compression';
@@ -38,6 +43,7 @@ import { workspacesRouter } from './routes/workspaces.ts';
 
 export interface AppDeps {
   useCases: UseCases;
+  githubSummaries: GithubSummaryUseCases;
   /** Search and reader over this machine's transcript index. */
   history: HistoryUseCases;
   /** This machine's Claude accounts and their sign-in here. */
@@ -62,6 +68,7 @@ export interface AppDeps {
 
 export const createApp = ({
   useCases,
+  githubSummaries,
   history,
   accounts,
   hub,
@@ -108,7 +115,7 @@ export const createApp = ({
   api.use('/workspaces/:workspaceId/files', filesRouter(useCases.files));
   api.use('/workspaces/:workspaceId/uploads', uploadsRouter(useCases.files));
   api.use('/workspaces/:workspaceId/diff', diffRouter(useCases.diff));
-  api.use('/workspaces/:workspaceId/github', githubRouter(useCases.github));
+  api.use('/workspaces/:workspaceId/github', githubRouter(useCases.github, githubSummaries));
   api.use('/workspaces', workspacesRouter(useCases.workspaces, useCases.agents, hub));
   api.use('/chats', chatsRouter(chatActivity));
   api.use('/history', historyRouter(history));

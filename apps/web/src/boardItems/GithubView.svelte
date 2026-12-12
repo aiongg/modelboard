@@ -19,11 +19,23 @@
   <GithubWindow
     repo={item.data.repo}
     items={item.data.items}
+    title={item.data.title}
+    note={item.data.note}
+    itemNotes={item.data.itemNotes}
     {view}
     {controls}
     onRefresh={refresh}
+    detail={(number: number) => ctx.githubDetail(item.data.repo, number)}
+    onDetailLoad={(number: number, updatedAt: string | null) => {
+      ctx.onGithubDetailLoad(item.data.repo, number, updatedAt);
+    }}
+    diff={ctx.githubDiff(item.data.repo)}
+    summaries={ctx.githubSummaries(item.data.repo)}
     onItemsChange={(items: number[]) => {
       ctx.onGithubItems(item.id, items);
+    }}
+    onTitleChange={(title: string) => {
+      ctx.onGithubTitle(item.id, title);
     }}
     onClose={() => {
       ctx.onDelete(item.id);

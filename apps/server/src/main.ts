@@ -8,6 +8,7 @@ import {
   EmbedHelper,
   GitProjectFolder,
   makeAccountUseCases,
+  makeGithubSummaryUseCases,
   makeHistoryUseCases,
   SqliteTranscriptIndex,
   ClaudeQuotaFiles,
@@ -30,6 +31,7 @@ import {
 import packageJson from '../package.json' with { type: 'json' };
 import { AuthFile } from './auth/auth-file.ts';
 import { UnixSocketAgentHostClient } from './agent-host/unix-socket-client.ts';
+import { HostSummarizer } from './agent-host/host-summarizer.ts';
 import { loadConfig } from './config.ts';
 import { createApp } from './http/app.ts';
 import { ChatActivityFeed, loadChatActivitySnapshot } from './http/chat-activity-feed.ts';
@@ -115,8 +117,10 @@ const main = async (): Promise<void> => {
     homeDir: config.homeDir,
     roots: config.historyRoots,
   });
+  const repos = createRepositories(db, logger);
+  const github = new CachedGithub(new GhCliGithub(config.ghBin));
   const useCases = makeUseCases({
-    repos: createRepositories(db, logger),
+    repos,
     tx: new KyselyTransactionRunner(database, logger),
     clock: systemClock,
     events: hub,
@@ -125,9 +129,15 @@ const main = async (): Promise<void> => {
     chatSearch: new CommandChatSearch(config.chatSearchCmd),
     quota: new ClaudeQuotaFiles(config.quotaDir, { refreshCommand: config.quotaRefreshCmd }),
     textSearch: new RipgrepTextSearch(config.rgBin),
-    github: new CachedGithub(new GhCliGithub(config.ghBin)),
+    github,
     transcripts: host,
     git: new GitCli(),
+  });
+  const githubSummaries = makeGithubSummaryUseCases({
+    repos,
+    github,
+    clock: systemClock,
+    summarizer: new HostSummarizer(host, logger),
   });
   const release = currentRelease();
   const linked = new LinkedRequests();
@@ -150,6 +160,7 @@ const main = async (): Promise<void> => {
   const app = createApp({
     accounts: accountUseCases,
     useCases,
+    githubSummaries,
     history,
     hub,
     chatActivity: new ChatActivityFeed(hub, loadChatActivitySnapshot(useCases), logger),

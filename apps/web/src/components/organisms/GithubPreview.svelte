@@ -10,6 +10,8 @@
 
   interface Props {
     repo: string;
+    /** The saved title; the repository shows when absent. */
+    title?: string | undefined;
     items: readonly number[];
     view: GithubView;
     controls: WindowControls;
@@ -18,7 +20,7 @@
     onOpen: () => void;
   }
 
-  let { repo, items, view, controls, onRefresh, onOpen }: Props = $props();
+  let { repo, title, items, view, controls, onRefresh, onOpen }: Props = $props();
 
   // Loads on mount and when the repository or the numbers change: `onRefresh` reads them.
   $effect(() => {
@@ -38,14 +40,14 @@
 <article
   class="preview"
   class:dragging={controls.dragging}
-  aria-label="GitHub: {repo}"
+  aria-label="GitHub: {title ?? repo}"
   {@attach tap(onOpen)}
   {@attach poll(onRefresh, 60_000)}
 >
   <div class="content">
     <header class="header">
       <span class="handle"><Icon icon={GitPullRequest} size={16} /></span>
-      <span class="title">{repo}</span>
+      <span class="title">{title ?? repo}</span>
     </header>
     {#if problem !== null}
       <p class="problem">{problem}</p>

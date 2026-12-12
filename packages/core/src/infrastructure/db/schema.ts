@@ -108,6 +108,16 @@ export interface SettingsTable {
   value: string;
 }
 
+export interface GithubSummariesTable {
+  /** Lowercase `owner/name`. */
+  repo: string;
+  number: number;
+  content_key: string;
+  text: string;
+  model: string;
+  created_at: string;
+}
+
 export interface Database {
   workspaces: WorkspacesTable;
   boards: BoardsTable;
@@ -117,4 +127,5 @@ export interface Database {
   agent_sessions: AgentSessionsTable;
   agent_marks: AgentMarksTable;
   settings: SettingsTable;
+  github_summaries: GithubSummariesTable;
 }

@@ -520,6 +520,26 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
     expect((await repos.settings.get()).coldAfterMinutes).toBe(DEFAULT_SETTINGS.coldAfterMinutes);
   });
 
+  it('github summaries: one per item, replaced on save, listed for the numbers asked', async () => {
+    const { repos } = await setup(dialect);
+    const summary = (number: number, text: string, n: number) => ({
+      repo: 'o/r',
+      number,
+      contentKey: `k${String(n)}`,
+      text,
+      model: 'm',
+      createdAt: time(n),
+    });
+    expect(await repos.githubSummaries.list('o/r', [])).toEqual([]);
+    await repos.githubSummaries.save(summary(1, 'first', 1));
+    await repos.githubSummaries.save(summary(2, 'other', 2));
+    await repos.githubSummaries.save({ ...summary(1, 'other repo', 3), repo: 'o/s' });
+    await repos.githubSummaries.save(summary(1, 'again', 4));
+    expect(await repos.githubSummaries.list('o/r', [1, 3])).toEqual([summary(1, 'again', 4)]);
+    const both = await repos.githubSummaries.list('o/r', [1, 2]);
+    expect(both.map((s) => s.text).sort()).toEqual(['again', 'other']);
+  });
+
   it('transactions: commit together, roll back on error, read their own writes', async () => {
     const { repos, tx, database } = await setup(dialect);
     const board = await seedBoard(repos);

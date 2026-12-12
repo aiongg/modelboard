@@ -182,6 +182,13 @@ export class ItemWindows {
     this.#items.patchData(item, { items });
   }
 
+  /** Saves the title a GitHub window shows instead of its repository. */
+  setGithubTitle(id: ItemId, title: string): void {
+    const item = this.#items.items.get(id);
+    if (item?.kind !== 'github') return;
+    this.#items.patchData(item, { title });
+  }
+
   commitText(id: ItemId): void {
     this.#queue.flush(id);
   }

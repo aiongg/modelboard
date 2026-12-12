@@ -16,6 +16,7 @@ import type {
   DiffSide,
   GitBranch,
   ChatActivity,
+  GithubDetailResponse,
   GithubItemsResponse,
   DirEntry,
   EntryId,
@@ -186,6 +187,24 @@ export interface SettingsRepository {
   save(settings: Settings): Promise<void>;
 }
 
+/** A stored model-written summary of one issue or PR. `repo` is lowercase. */
+export interface StoredGithubSummary {
+  repo: string;
+  number: number;
+  /** What the item looked like when the summary was written; see `githubContentKey`. */
+  contentKey: string;
+  text: string;
+  model: string;
+  createdAt: Timestamp;
+}
+
+export interface GithubSummaryRepository {
+  /** The stored summaries of `numbers` in `repo` (lowercase), in no particular order. */
+  list(repo: string, numbers: readonly number[]): Promise<StoredGithubSummary[]>;
+  /** Stores the item's summary, replacing the one it had. */
+  save(summary: StoredGithubSummary): Promise<void>;
+}
+
 export interface Repositories {
   workspaces: WorkspaceRepository;
   boards: BoardRepository;
@@ -195,6 +214,7 @@ export interface Repositories {
   sessions: AgentSessionRepository;
   legacyEntries: LegacyEntryRepository;
   settings: SettingsRepository;
+  githubSummaries: GithubSummaryRepository;
 }
 
 export interface TransactionRunner {
@@ -394,6 +414,27 @@ export interface QuotaSource {
 export interface GithubSource {
   /** `cwd` is the workspace folder: the machine's `gh` may pick the account from it. */
   items(repo: string, numbers: readonly number[], cwd: string): Promise<GithubItemsResponse>;
+  /** One issue or PR with its comments, reviews and checks; `cwd` as for `items`. */
+  detail(repo: string, number: number, cwd: string): Promise<GithubDetailResponse>;
+  /** A pull request's unified diff as `gh pr diff` prints it; `cwd` as for `items`. */
+  pullRequestDiff(
+    repo: string,
+    number: number,
+    cwd: string,
+  ): Promise<{ ok: true; text: string } | { ok: false; message: string }>;
+}
+
+/**
+ * Writes short summaries with a model, in a run of its own: no tools, no saved session, nothing
+ * the user sees as an agent. Failures resolve to `{ ok: false }` with a readable message.
+ */
+export interface Summarizer {
+  summarize(input: {
+    model: string;
+    /** Instructions; `prompt` carries the material. */
+    system: string;
+    prompt: string;
+  }): Promise<{ ok: true; text: string; model: string } | { ok: false; message: string }>;
 }
 
 /** What a diff compares: both null is the working tree against `HEAD`. */
@@ -442,4 +483,20 @@ export interface GitSource {
     path: string,
     maxBytes: number,
   ): Promise<GitResult<DiffSide>>;
+  /**
+   * Whether the head is already part of the base (their merge base is the head), so the range
+   * shows no changes: a pull request merged with a merge commit, for one.
+   */
+  headInBase(cwd: string, range: GitRange): Promise<GitResult<boolean>>;
+  /** The URL a remote fetches from, or null when there is no such remote. */
+  remoteUrl(cwd: string, remote: string): Promise<string | null>;
+  /**
+   * Fetches each `source` ref of `remote` into the local ref `target`, replacing what it held.
+   * Writes only those refs: never the working tree, `HEAD`, the index or `FETCH_HEAD`.
+   */
+  fetchRefs(
+    cwd: string,
+    remote: string,
+    refs: readonly { source: string; target: string }[],
+  ): Promise<GitResult<void>>;
 }

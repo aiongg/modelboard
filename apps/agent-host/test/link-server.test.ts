@@ -67,6 +67,7 @@ beforeEach(async () => {
     transcripts,
     slashCommands: (cwd, account) =>
       Promise.resolve([{ name: cwd, description: account ?? '', argumentHint: '', aliases: [] }]),
+    summarize: () => Promise.reject(new Error('No model in tests')),
     bus,
     logger: pino({ level: 'silent' }),
     heartbeatMs: 50,
@@ -102,6 +103,7 @@ describe('link server', () => {
       entries,
       transcripts,
       slashCommands: () => Promise.resolve([]),
+      summarize: () => Promise.reject(new Error('No model in tests')),
       bus,
       logger: pino({ level: 'silent' }),
     });

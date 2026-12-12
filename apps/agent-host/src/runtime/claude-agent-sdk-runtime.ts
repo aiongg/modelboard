@@ -11,7 +11,13 @@ import type {
   SlashCommand as SdkSlashCommand,
 } from '@anthropic-ai/claude-agent-sdk';
 import { EFFORTS, HOST_MCP_SERVER } from '@modelboard/shared';
-import type { Effort, ModelOption, SlashCommand } from '@modelboard/shared';
+import type {
+  Effort,
+  InternalSummarizeInput,
+  InternalSummarizeResponse,
+  ModelOption,
+  SlashCommand,
+} from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type {
   AgentRuntime,
@@ -26,6 +32,9 @@ import { AsyncQueue } from './async-queue.ts';
 import { SdkNormalizer } from './normalize.ts';
 
 const LISTING_TIMEOUT_MS = 60_000;
+const SUMMARIZE_TIMEOUT_MS = 90_000;
+/** A summary is a few sentences; this caps what one run can cost. */
+const SUMMARIZE_MAX_OUTPUT_TOKENS = 600;
 /** Rows show one line of a description; some run to over a thousand characters. */
 const DESCRIPTION_MAX = 300;
 
@@ -258,6 +267,56 @@ export class ClaudeAgentSdkRuntime implements AgentRuntime {
     return toSlashCommands(
       await this.#ask(cwd, configDir, 'commands', (q) => q.supportedCommands()),
     );
+  }
+
+  async summarize(input: InternalSummarizeInput): Promise<InternalSummarizeResponse> {
+    const abortController = new AbortController();
+    const timer = setTimeout(() => {
+      abortController.abort();
+    }, SUMMARIZE_TIMEOUT_MS);
+    const q = query({
+      prompt: input.prompt,
+      options: {
+        cwd: this.#options.homeDir,
+        env: {
+          ...sessionEnv(null),
+          CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(SUMMARIZE_MAX_OUTPUT_TOKENS),
+        },
+        pathToClaudeCodeExecutable: this.#options.claudeBin,
+        model: input.model,
+        systemPrompt: input.system,
+        // No tools, MCP servers, settings (hooks, CLAUDE.md, plugins) or saved session: one
+        // answer from the prompt alone, which nothing on the board shows as an agent.
+        tools: [],
+        mcpServers: {},
+        strictMcpConfig: true,
+        settingSources: [],
+        permissionMode: 'dontAsk',
+        persistSession: false,
+        maxTurns: 1,
+        thinking: { type: 'disabled' },
+        abortController,
+      },
+    });
+    let model = input.model;
+    try {
+      for await (const message of q) {
+        if (message.type === 'system' && message.subtype === 'init') model = message.model;
+        if (message.type !== 'result') continue;
+        if (message.subtype !== 'success' || message.is_error) {
+          throw new Error('The model could not write a summary');
+        }
+        return { text: message.result, model };
+      }
+      throw new Error('The model ended without an answer');
+    } catch (err) {
+      if (abortController.signal.aborted)
+        throw new Error('The summary took too long', { cause: err });
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      q.close();
+    }
   }
 
   /**

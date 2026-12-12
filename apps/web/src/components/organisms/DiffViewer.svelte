@@ -7,10 +7,12 @@
   import { untrack, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { onVisibility } from '../../lib/actions/visible.ts';
-  import DiffCodeView from '../atoms/DiffCodeView.svelte';
+  import { diffPane } from '../../lib/core/fileViewer.ts';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
   import Spinner from '../atoms/Spinner.svelte';
+  import DiffFileBody from '../molecules/DiffFileBody.svelte';
+  import DiffFileList from '../molecules/DiffFileList.svelte';
   import type { DiffWindowView } from '../types.ts';
 
   interface Props {
@@ -83,8 +85,6 @@
 
   const counts = (file: DiffFile): string =>
     file.binary ? 'binary' : `+${String(file.additions ?? '?')} −${String(file.deletions ?? '?')}`;
-
-  const STATUS_NAMES = { A: 'Added', M: 'Modified', D: 'Deleted', R: 'Renamed' } as const;
 </script>
 
 <section class="viewer" {@attach onVisibility(visibility)}>
@@ -138,22 +138,8 @@
       {/if}
     </div>
     <div class="body">
-      {#if detail?.ok === true}
-        {#if detail.original.binary || detail.modified.binary}
-          <p class="notice">Binary file, no text diff</p>
-        {:else if detail.original.tooLarge || detail.modified.tooLarge}
-          <p class="notice">This file is too large to show its diff</p>
-        {:else}
-          <DiffCodeView
-            original={detail.original.text ?? ''}
-            modified={detail.modified.text ?? ''}
-            language={detail.language}
-          />
-        {/if}
-      {:else if detail?.ok === false}
-        <p class="notice">{detail.message}</p>
-      {:else if failure === null}
-        <span class="notice"><Spinner /></span>
+      {#if detail !== null || failure === null}
+        <DiffFileBody view={diffPane(detail, null)} />
       {/if}
     </div>
   {:else}
@@ -164,27 +150,12 @@
         {#if files.length === 0}
           <p class="notice">No changes</p>
         {:else}
-          <ul class="files">
-            {#each files as file (file.path)}
-              <li>
-                <button
-                  type="button"
-                  class="row"
-                  onclick={() => {
-                    onChange({ path: file.path });
-                  }}
-                >
-                  <span class="status status-{file.status}" title={STATUS_NAMES[file.status]}>
-                    {file.status}
-                  </span>
-                  <span class="name">
-                    {file.oldPath === null ? file.path : `${file.oldPath} → ${file.path}`}
-                  </span>
-                  <span class="counts">{counts(file)}</span>
-                </button>
-              </li>
-            {/each}
-          </ul>
+          <DiffFileList
+            {files}
+            onOpen={(path: string) => {
+              onChange({ path });
+            }}
+          />
           {#if list.truncated}
             <p class="notice">Only the first {files.length} files are listed</p>
           {/if}
@@ -314,67 +285,6 @@
     color: var(--color-ink-muted);
     font-size: var(--text-sm);
     text-align: center;
-  }
-
-  .files {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    width: 100%;
-    padding: var(--space-2) var(--space-3);
-    border: 0;
-    border-bottom: 1px solid var(--color-border);
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    font-size: var(--text-sm);
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .row:hover {
-    background: var(--color-surface-hover);
-  }
-
-  .status {
-    flex: none;
-    width: 1.5em;
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
-    font-weight: var(--weight-medium);
-    text-align: center;
-  }
-
-  .status-A {
-    color: var(--color-change-added);
-  }
-
-  .status-M {
-    color: var(--color-change-modified);
-  }
-
-  .status-D {
-    color: var(--color-change-deleted);
-  }
-
-  .status-R {
-    color: var(--color-change-renamed);
-  }
-
-  .name {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    direction: rtl;
-    text-align: left;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .counts {

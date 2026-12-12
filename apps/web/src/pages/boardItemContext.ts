@@ -189,8 +189,17 @@ export const boardItemContext = (
     onGithubRefresh: (repo, items) => {
       void github.refresh(scope.workspaceId, repo, items);
     },
+    githubDetail: (repo, number) => github.detail(scope.workspaceId, repo, number),
+    onGithubDetailLoad: (repo, number, updatedAt) => {
+      void github.loadDetail(scope.workspaceId, repo, number, updatedAt);
+    },
+    githubDiff: (repo) => github.diffAccess(scope.workspaceId, repo),
+    githubSummaries: (repo) => github.summaryAccess(scope.workspaceId, repo),
     onGithubItems: (id, items) => {
       scope.board.setGithubItems(id, items);
+    },
+    onGithubTitle: (id, title) => {
+      scope.board.setGithubTitle(id, title);
     },
   };
 };

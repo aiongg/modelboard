@@ -1,9 +1,9 @@
-import type { GithubItemsResponse } from '@modelboard/shared';
+import type { GithubDetailResponse, GithubItemsResponse } from '@modelboard/shared';
 import type { GithubSource } from '../domain/ports.ts';
 
 interface Entry {
   readonly at: number;
-  readonly result: Promise<GithubItemsResponse>;
+  readonly result: Promise<{ ok: boolean }>;
 }
 
 /**
@@ -24,12 +24,34 @@ export class CachedGithub implements GithubSource {
 
   items(repo: string, numbers: readonly number[], cwd: string): Promise<GithubItemsResponse> {
     const sorted = [...new Set(numbers)].sort((a, b) => a - b);
-    const key = `${cwd}\0${repo.toLowerCase()}#${sorted.join(',')}`;
+    const key = `items\0${cwd}\0${repo.toLowerCase()}#${sorted.join(',')}`;
+    return reorder(
+      this.#share(key, () => this.#inner.items(repo, sorted, cwd)),
+      numbers,
+    );
+  }
+
+  detail(repo: string, number: number, cwd: string): Promise<GithubDetailResponse> {
+    const key = `detail\0${cwd}\0${repo.toLowerCase()}#${String(number)}`;
+    return this.#share(key, () => this.#inner.detail(repo, number, cwd));
+  }
+
+  pullRequestDiff(
+    repo: string,
+    number: number,
+    cwd: string,
+  ): Promise<{ ok: true; text: string } | { ok: false; message: string }> {
+    const key = `diff\0${cwd}\0${repo.toLowerCase()}#${String(number)}`;
+    return this.#share(key, () => this.#inner.pullRequestDiff(repo, number, cwd));
+  }
+
+  /** Each key always holds the same kind of response, so the cast below holds. */
+  #share<R extends { ok: boolean }>(key: string, load: () => Promise<R>): Promise<R> {
     const now = this.#now();
     for (const [k, e] of this.#entries) if (now - e.at >= this.#ttlMs) this.#entries.delete(k);
     const hit = this.#entries.get(key);
-    if (hit) return reorder(hit.result, numbers);
-    const result = this.#inner.items(repo, sorted, cwd);
+    if (hit) return hit.result as Promise<R>;
+    const result = load();
     this.#entries.set(key, { at: now, result });
     const forget = () => {
       if (this.#entries.get(key)?.result === result) this.#entries.delete(key);
@@ -37,7 +59,7 @@ export class CachedGithub implements GithubSource {
     result.then((r) => {
       if (!r.ok) forget();
     }, forget);
-    return reorder(result, numbers);
+    return result;
   }
 }
 
@@ -56,4 +78,6 @@ const reorder = async (
 /** For processes and tests that never read GitHub. */
 export const NO_GITHUB: GithubSource = {
   items: () => Promise.resolve({ ok: false, message: 'GitHub is not available here' }),
+  detail: () => Promise.resolve({ ok: false, message: 'GitHub is not available here' }),
+  pullRequestDiff: () => Promise.resolve({ ok: false, message: 'GitHub is not available here' }),
 };

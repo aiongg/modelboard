@@ -17,6 +17,7 @@ export class UnavailableAgentHostClient implements AgentHostClient {
   transcriptRetention = unavailable;
   listFirst = unavailable;
   listRecent = unavailable;
+  summarize = unavailable;
 
   listModels(): Promise<ModelOption[]> {
     return Promise.resolve([...this.fallbackModels]);

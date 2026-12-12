@@ -1,6 +1,7 @@
 import type { Migration } from 'kysely/migration';
 import * as agentsParentAgentId from '../migrations/0009_agents_parent_agent_id.ts';
 import * as baseline from './0008_baseline.ts';
+import * as githubSummaries from './0010_github_summaries.ts';
 
 /**
  * PostgreSQL's migrations. The baseline creates what SQLite's 0001-0008 end in; later migrations
@@ -9,4 +10,5 @@ import * as baseline from './0008_baseline.ts';
 export const postgresMigrations: Record<string, Migration> = {
   '0008_baseline': baseline,
   '0009_agents_parent_agent_id': agentsParentAgentId,
+  '0010_github_summaries': githubSummaries,
 };

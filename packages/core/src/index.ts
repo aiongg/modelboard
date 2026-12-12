@@ -28,6 +28,12 @@ export type { DiffUseCases } from './application/diff.ts';
 export type { FileUseCases } from './application/files.ts';
 export type { FsUseCases } from './application/fs.ts';
 export type { GithubUseCases } from './application/github.ts';
+export {
+  githubContentKey,
+  makeGithubSummaryUseCases,
+  SUMMARY_MODEL,
+} from './application/github-summary.ts';
+export type { GithubSummaryDeps, GithubSummaryUseCases } from './application/github-summary.ts';
 export { highlighted, makeHistoryUseCases } from './application/history.ts';
 export type { HistoryDeps, HistoryUseCases } from './application/history.ts';
 export type { ItemUseCases } from './application/items.ts';
@@ -62,7 +68,11 @@ export { SqliteTranscriptIndex } from './infrastructure/history/sqlite-transcrip
 export { CachedGithub, NO_GITHUB } from './infrastructure/cached-github.ts';
 export { GitCli, NO_GIT } from './infrastructure/git-cli.ts';
 export { GhCliGithub } from './infrastructure/gh-cli-github.ts';
-export { mapGraphqlResponse, buildQuery } from './infrastructure/github-graphql.ts';
+export {
+  buildQuery,
+  mapGraphqlDetail,
+  mapGraphqlResponse,
+} from './infrastructure/github-graphql.ts';
 export { systemClock } from './infrastructure/clock.ts';
 export { createDatabase, databaseLabel, isPostgresUrl } from './infrastructure/db/database.ts';
 export type {

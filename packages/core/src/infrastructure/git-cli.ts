@@ -8,6 +8,9 @@ const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbfaf3e';
 /** Untracked files are counted one by one, so only this many are. */
 const UNTRACKED_COUNTED_MAX = 100;
 const LIST_MAX_BYTES = 16 * 1024 * 1024;
+/** A fetch of a pull request's commits may take a while on a slow link. */
+const FETCH_TIMEOUT_MS = 60_000;
+const REMOTE_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 
 interface RunResult {
   code: number | string | null;
@@ -15,6 +18,8 @@ interface RunResult {
   stderr: string;
   /** Output went over `maxBuffer`. */
   overflow: boolean;
+  /** Stopped at the timeout. */
+  killed: boolean;
 }
 
 /** Fixed options of every call: no pager, no colour, no external diff or textconv programs. */
@@ -31,19 +36,29 @@ export class GitCli implements GitSource {
   readonly #command: string;
   readonly #timeoutMs: number;
 
-  constructor(command = 'git', timeoutMs = 10_000) {
+  readonly #fetchTimeoutMs: number;
+  /** Fetches running now, by folder and refs: the same fetch asked twice runs once. */
+  readonly #fetching = new Map<string, Promise<GitResult<void>>>();
+
+  constructor(command = 'git', timeoutMs = 10_000, fetchTimeoutMs = FETCH_TIMEOUT_MS) {
     this.#command = command;
     this.#timeoutMs = timeoutMs;
+    this.#fetchTimeoutMs = fetchTimeoutMs;
   }
 
-  #run(cwd: string, args: readonly string[], maxBuffer = LIST_MAX_BYTES): Promise<RunResult> {
+  #run(
+    cwd: string,
+    args: readonly string[],
+    maxBuffer = LIST_MAX_BYTES,
+    timeout = this.#timeoutMs,
+  ): Promise<RunResult> {
     return new Promise((resolve) => {
       execFile(
         this.#command,
         [...GIT_OPTIONS, ...args],
         {
           cwd,
-          timeout: this.#timeoutMs,
+          timeout,
           maxBuffer,
           encoding: 'utf8',
           env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' },
@@ -55,6 +70,7 @@ export class GitCli implements GitSource {
             stdout,
             stderr,
             overflow: err?.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER',
+            killed: err?.killed === true,
           });
         },
       );
@@ -332,6 +348,75 @@ export class GitCli implements GitSource {
     if (result.code !== 0) return failed(result.stderr.trim() || 'git show failed');
     return { ok: true, value: sideOf(result.stdout) };
   }
+
+  async headInBase(cwd: string, range: GitRange): Promise<GitResult<boolean>> {
+    const resolved = await this.#resolve(cwd, range);
+    if (!resolved.ok) return resolved;
+    const { headSha, mergeBase } = resolved.value;
+    return { ok: true, value: headSha !== null && headSha === mergeBase };
+  }
+
+  async remoteUrl(cwd: string, remote: string): Promise<string | null> {
+    if (!REMOTE_NAME.test(remote)) return null;
+    const result = await this.#run(cwd, ['config', '--get', `remote.${remote}.url`]);
+    const url = result.stdout.trim();
+    return result.code === 0 && url !== '' ? url : null;
+  }
+
+  fetchRefs(
+    cwd: string,
+    remote: string,
+    refs: readonly { source: string; target: string }[],
+  ): Promise<GitResult<void>> {
+    const valid = (ref: string): boolean => GitRef.safeParse(ref).success && !ref.includes(':');
+    if (!REMOTE_NAME.test(remote) || !refs.every((r) => valid(r.source))) {
+      return Promise.resolve(failed('Not a valid remote or branch name'));
+    }
+    if (!refs.every((r) => r.target.startsWith('refs/') && valid(r.target))) {
+      return Promise.resolve(failed('Not a valid local ref'));
+    }
+    const refspecs = refs.map((r) => `+${r.source}:${r.target}`);
+    const key = [cwd, remote, ...refspecs].join('\0');
+    const running = this.#fetching.get(key);
+    if (running) return running;
+    const result = this.#fetch(cwd, remote, refspecs).finally(() => {
+      this.#fetching.delete(key);
+    });
+    this.#fetching.set(key, result);
+    return result;
+  }
+
+  async #fetch(cwd: string, remote: string, refspecs: readonly string[]): Promise<GitResult<void>> {
+    const repo = await this.#isRepo(cwd);
+    if (!repo.ok) return repo;
+    const result = await this.#run(
+      cwd,
+      [
+        // No background maintenance or gc started by this fetch.
+        '-c',
+        'maintenance.auto=false',
+        '-c',
+        'gc.auto=0',
+        'fetch',
+        '--quiet',
+        '--no-tags',
+        '--no-write-fetch-head',
+        '--recurse-submodules=no',
+        '--end-of-options',
+        remote,
+        ...refspecs,
+      ],
+      LIST_MAX_BYTES,
+      this.#fetchTimeoutMs,
+    );
+    if (result.code === 0) return { ok: true, value: undefined };
+    if (result.killed) return failed('git fetch did not finish in time');
+    const text = result.stderr.trim();
+    if (/couldn't find remote ref/i.test(text)) {
+      return { ok: false, reason: 'bad_ref', message: text.split('\n')[0] ?? text };
+    }
+    return failed(text === '' ? 'git fetch failed' : (text.split('\n')[0] ?? text));
+  }
 }
 
 const missing: DiffSide = { text: null, binary: false, tooLarge: false };
@@ -405,5 +490,10 @@ export const NO_GIT: GitSource = {
   patch: () =>
     Promise.resolve({ ok: false, reason: 'failed', message: 'git is not available here' }),
   blob: () =>
+    Promise.resolve({ ok: false, reason: 'failed', message: 'git is not available here' }),
+  headInBase: () =>
+    Promise.resolve({ ok: false, reason: 'failed', message: 'git is not available here' }),
+  remoteUrl: () => Promise.resolve(null),
+  fetchRefs: () =>
     Promise.resolve({ ok: false, reason: 'failed', message: 'git is not available here' }),
 };

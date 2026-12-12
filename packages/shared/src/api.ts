@@ -40,6 +40,30 @@ export const apiPaths = {
     path === undefined ? '/api/fs/dirs' : `/api/fs/dirs?path=${encodeURIComponent(path)}`,
   githubItems: (workspaceId: WorkspaceId, repo: string, numbers: readonly number[]) =>
     `/api/workspaces/${workspaceId}/github/items?repo=${encodeURIComponent(repo)}&numbers=${numbers.join(',')}`,
+  githubDetail: (workspaceId: WorkspaceId, repo: string, number: number) =>
+    `/api/workspaces/${workspaceId}/github/detail?repo=${encodeURIComponent(repo)}&number=${String(number)}`,
+  githubDiff: (workspaceId: WorkspaceId, repo: string, number: number, base: string | null) =>
+    withQuery(`/api/workspaces/${workspaceId}/github/diff`, {
+      repo,
+      number,
+      base: base ?? undefined,
+    }),
+  githubDiffFile: (
+    workspaceId: WorkspaceId,
+    repo: string,
+    number: number,
+    base: string | null,
+    path: string,
+  ) =>
+    withQuery(`/api/workspaces/${workspaceId}/github/diff/file`, {
+      repo,
+      number,
+      base: base ?? undefined,
+      path,
+    }),
+  githubSummaries: (workspaceId: WorkspaceId, repo: string, numbers: readonly number[]) =>
+    `/api/workspaces/${workspaceId}/github/summaries?repo=${encodeURIComponent(repo)}&numbers=${numbers.join(',')}`,
+  githubSummary: (workspaceId: WorkspaceId) => `/api/workspaces/${workspaceId}/github/summary`,
   workspaces: () => '/api/workspaces',
   workspace: (id: WorkspaceId) => `/api/workspaces/${id}`,
   workspaceBoard: (id: WorkspaceId) => `/api/workspaces/${id}/board`,

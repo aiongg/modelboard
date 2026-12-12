@@ -11,7 +11,12 @@ import type {
 } from '@modelboard/shared';
 import type { Component } from 'svelte';
 import type { BoardLevel } from '../lib/core/boardLevels.ts';
-import type { GithubView } from '../lib/state/githubStore.svelte.ts';
+import type {
+  GithubDetailView,
+  GithubDiffAccess,
+  GithubSummaryAccess,
+  GithubView,
+} from '../lib/state/githubStore.svelte.ts';
 import type {
   AgentChatActions,
   AgentChatData,
@@ -78,7 +83,16 @@ export interface BoardItemContext {
   /** What GitHub last said about these issues and PRs. */
   readonly github: (repo: string, items: readonly number[]) => GithubView;
   readonly onGithubRefresh: (repo: string, items: readonly number[]) => void;
+  /** The comments, reviews and checks of one issue or PR, once loaded. */
+  readonly githubDetail: (repo: string, number: number) => GithubDetailView;
+  /** Loads them, again once `updatedAt` from the list changes. */
+  readonly onGithubDetailLoad: (repo: string, number: number, updatedAt: string | null) => void;
+  /** Pull requests' changed files and diffs in `repo`, for the Files tab. */
+  readonly githubDiff: (repo: string) => GithubDiffAccess;
+  /** AI summaries of the issues and PRs in `repo`. */
+  readonly githubSummaries: (repo: string) => GithubSummaryAccess;
   readonly onGithubItems: (id: ItemId, items: number[]) => void;
+  readonly onGithubTitle: (id: ItemId, title: string) => void;
 }
 
 export type ItemOfKind<K extends ItemKind> = Extract<BoardItem, { kind: K }>;
