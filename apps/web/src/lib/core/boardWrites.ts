@@ -66,7 +66,7 @@ const titleFrom = (kind: ItemKind | null, data: Record<string, unknown> | null):
       return text === null ? null : (noteFirstLine(text) ?? 'Empty note');
     }
     case 'github':
-      return field('repo');
+      return field('title') ?? field('repo');
     case 'file': {
       const path = field('path');
       return path === null ? null : fileName(path) || 'Workspace folder';

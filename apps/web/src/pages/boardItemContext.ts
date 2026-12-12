@@ -198,6 +198,9 @@ export const boardItemContext = (
     onGithubItems: (id, items) => {
       scope.board.setGithubItems(id, items);
     },
+    onGithubTitle: (id, title) => {
+      scope.board.setGithubTitle(id, title);
+    },
   };
 };
 

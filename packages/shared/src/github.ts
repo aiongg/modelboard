@@ -15,8 +15,32 @@ export const GithubNumbers = z
   .array(z.number().int().positive())
   .max(GITHUB_ITEMS_MAX, { error: `At most ${String(GITHUB_ITEMS_MAX)} issues and PRs` });
 
-/** Data of a `github` board item. */
-export const GithubData = z.object({ repo: GithubRepo, items: GithubNumbers });
+export const GITHUB_TITLE_MAX = 80;
+export const GITHUB_NOTE_MAX = 2_000;
+export const GITHUB_ITEM_NOTE_MAX = 500;
+
+export const GithubTitle = z.string().trim().min(1).max(GITHUB_TITLE_MAX);
+/** Markdown shown under the window's header. */
+export const GithubNote = z.string().max(GITHUB_NOTE_MAX);
+/** Plain text per issue or PR number (digits, as a string); numbers not in `items` are kept. */
+export const GithubItemNotes = z
+  .record(
+    z.string().regex(/^[1-9]\d{0,8}$/, { error: 'Expected an issue or PR number' }),
+    z.string().max(GITHUB_ITEM_NOTE_MAX),
+  )
+  .refine((r) => Object.keys(r).length <= GITHUB_ITEMS_MAX, {
+    error: `At most ${String(GITHUB_ITEMS_MAX)} item notes`,
+  });
+
+/** Data of a `github` board item. The last three are optional: older releases never write them. */
+export const GithubData = z.object({
+  repo: GithubRepo,
+  items: GithubNumbers,
+  /** The window's title; the repository when absent. */
+  title: GithubTitle.optional(),
+  note: GithubNote.optional(),
+  itemNotes: GithubItemNotes.optional(),
+});
 export type GithubData = z.infer<typeof GithubData>;
 
 /** `numbers` is a comma-separated list, as it travels in a query string. */

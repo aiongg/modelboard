@@ -64,3 +64,29 @@ describe('GithubDetailResponse', () => {
     }
   });
 });
+
+describe('GithubData window texts', () => {
+  const parse = (extra: object) => GithubData.safeParse({ repo: 'a/b', items: [1], ...extra });
+
+  it('keeps title, note and itemNotes optional and trims the title', () => {
+    expect(parse({}).success).toBe(true);
+    expect(parse({ title: '  Release  ' }).data?.title).toBe('Release');
+    expect(parse({ title: 'x'.repeat(80) }).success).toBe(true);
+    expect(parse({ title: 'x'.repeat(81) }).success).toBe(false);
+    expect(parse({ title: '   ' }).success).toBe(false);
+    expect(parse({ note: 'n'.repeat(2000) }).success).toBe(true);
+    expect(parse({ note: 'n'.repeat(2001) }).success).toBe(false);
+  });
+
+  it('limits itemNotes keys, their format and their length', () => {
+    expect(parse({ itemNotes: { '12': 'ok', '99': 'n'.repeat(500) } }).success).toBe(true);
+    expect(parse({ itemNotes: { '1': 'n'.repeat(501) } }).success).toBe(false);
+    for (const key of ['x', '#1', '0', '1.5', '']) {
+      expect(parse({ itemNotes: { [key]: 'a' } }).success).toBe(false);
+    }
+    const keys = (n: number) =>
+      Object.fromEntries(Array.from({ length: n }, (_, i) => [String(i + 1), 'a']));
+    expect(parse({ itemNotes: keys(30) }).success).toBe(true);
+    expect(parse({ itemNotes: keys(31) }).success).toBe(false);
+  });
+});

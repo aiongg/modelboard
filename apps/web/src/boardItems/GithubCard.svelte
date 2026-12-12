@@ -11,6 +11,7 @@
 <GithubPreview
   repo={item.data.repo}
   items={item.data.items}
+  title={item.data.title}
   {view}
   {controls}
   onRefresh={() => {

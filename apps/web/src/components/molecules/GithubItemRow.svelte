@@ -36,6 +36,8 @@
     onDetailLoad: (updatedAt: string | null) => void;
     /** The item's AI summary, stored or being written. */
     summary: GithubSummaryState;
+    /** The window's own note on this item (`itemNotes`); empty when there is none. */
+    note?: string | undefined;
     /** Writes one when there is none or it is out of date; `refresh` always. */
     onSummarize: (refresh: boolean) => void;
     onToggle: () => void;
@@ -51,6 +53,7 @@
     detail,
     onDetailLoad,
     summary,
+    note = '',
     onSummarize,
     onToggle,
     onRemove,
@@ -96,8 +99,16 @@
 
   const ago = (at: string): string => formatElapsed(Date.now() - Date.parse(at));
 
-  /** Shut rows show a stored summary's first sentence; the Summary tab shows all of it. */
-  const gist = $derived(!expanded && summary.summary ? summaryGist(summary.summary.text) : null);
+  /**
+   * Shut rows show the item's note, else a stored summary's first sentence, as a second line;
+   * the Summary tab shows both in full.
+   */
+  const gist = $derived.by(() => {
+    if (expanded) return null;
+    const text = note.replace(/\s+/g, ' ').trim();
+    if (text !== '') return text;
+    return summary.summary ? summaryGist(summary.summary.text) : null;
+  });
 </script>
 
 <div class="row" data-tone={chip?.tone ?? 'none'}>
@@ -171,6 +182,9 @@
 
       {#if tab === 'summary'}
         <div class="summary">
+          {#if note.trim() !== ''}
+            <p class="item-note">{note}</p>
+          {/if}
           {#if known}
             <div class="chips">
               {#if chip}<span class="chip state" data-tone={chip.tone}>{chip.text}</span>{/if}
@@ -520,6 +534,14 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
+  }
+
+  .item-note {
+    margin: 0;
+    color: var(--color-ink-muted);
+    font-size: var(--text-sm);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 
   .chips {

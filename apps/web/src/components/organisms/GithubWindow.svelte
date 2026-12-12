@@ -3,10 +3,11 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import GitPullRequest from '@lucide/svelte/icons/git-pull-request';
+  import Pencil from '@lucide/svelte/icons/pencil';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import Search from '@lucide/svelte/icons/search';
   import X from '@lucide/svelte/icons/x';
-  import { githubRepoUrl } from '@modelboard/shared';
+  import { GITHUB_TITLE_MAX, githubRepoUrl } from '@modelboard/shared';
   import { poll } from '../../lib/actions/poll.ts';
   import {
     GROUP_TITLES,
@@ -34,11 +35,18 @@
   import GithubItemRow from '../molecules/GithubItemRow.svelte';
   import GithubPrFiles from '../molecules/GithubPrFiles.svelte';
   import type { WindowControls } from '../types.ts';
+  import NoteMarkdown from '../molecules/NoteMarkdown.svelte';
   import MaximizeButton from '../molecules/MaximizeButton.svelte';
 
   interface Props {
     repo: string;
     items: readonly number[];
+    /** The saved title; the repository shows when absent. */
+    title?: string | undefined;
+    /** Markdown shown under the header. */
+    note?: string | undefined;
+    /** Plain-text notes by item number. */
+    itemNotes?: Readonly<Record<string, string>> | undefined;
     view: GithubView;
     /** From the `BoardWindow` around the window; null full screen. */
     controls: WindowControls | null;
@@ -52,6 +60,8 @@
     /** AI summaries: rows show a stored one's first sentence, the Summary tab all of it. */
     summaries: GithubSummaryAccess;
     onItemsChange: (items: number[]) => void;
+    /** Saves a new title the user typed. */
+    onTitleChange?: ((title: string) => void) | undefined;
     /** Full screen only. */
     onBack?: (() => void) | undefined;
     onClose: () => void;
@@ -60,6 +70,9 @@
   let {
     repo,
     items,
+    title,
+    note,
+    itemNotes,
     view,
     controls,
     onRefresh,
@@ -68,6 +81,7 @@
     diff,
     summaries,
     onItemsChange,
+    onTitleChange,
     onBack,
     onClose,
   }: Props = $props();
@@ -117,7 +131,8 @@
   const heightOf = (entry: GithubEntry): number =>
     entry.number === expanded
       ? expandedHeight
-      : summaries.state(entry.number).summary
+      : (itemNotes?.[String(entry.number)] ?? '').trim() !== '' ||
+          summaries.state(entry.number).summary
         ? ROW_GIST_PX
         : ROW_PX;
 
@@ -140,6 +155,37 @@
       return { group, open, ...range, rows: group.entries.slice(range.start, range.end) };
     });
   });
+
+  let editingTitle = $state(false);
+  let titleDraft = $state('');
+  let noteOpen = $state(false);
+  let noteOverflows = $state(false);
+
+  function startTitleEdit() {
+    titleDraft = title ?? repo;
+    editingTitle = true;
+  }
+
+  function commitTitle() {
+    if (!editingTitle) return;
+    editingTitle = false;
+    const next = titleDraft.trim().slice(0, GITHUB_TITLE_MAX);
+    if (next !== '' && next !== (title ?? repo)) onTitleChange?.(next);
+  }
+
+  // Past about three lines the note shows collapsed with a toggle.
+  const NOTE_LINES_PX = 66;
+  function measureNote(node: HTMLElement) {
+    const measure = () => {
+      noteOverflows = node.scrollHeight > NOTE_LINES_PX + 2;
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+    };
+  }
 
   function toggleGroup(id: GithubGroupId) {
     collapsed[id] = !isCollapsed(id);
@@ -209,16 +255,40 @@
         <Icon icon={GitPullRequest} size={16} />
       </button>
     {/if}
-    <a
-      class="repo"
-      href={githubRepoUrl(repo)}
-      target="_blank"
-      rel="noopener noreferrer"
-      data-window-title
-    >
-      {repo}
-      <Icon icon={ExternalLink} size={12} />
-    </a>
+    {#if editingTitle}
+      <!-- svelte-ignore a11y_autofocus -->
+      <input
+        class="title-input"
+        aria-label="Window title"
+        maxlength={GITHUB_TITLE_MAX}
+        bind:value={titleDraft}
+        data-drag-ignore
+        autofocus
+        onblur={commitTitle}
+        onkeydown={(e) => {
+          e.stopPropagation();
+          if (e.key === 'Enter') commitTitle();
+          if (e.key === 'Escape') editingTitle = false;
+        }}
+      />
+    {:else}
+      <a
+        class="repo"
+        href={githubRepoUrl(repo)}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={title === undefined ? undefined : repo}
+        data-window-title
+      >
+        {title ?? repo}
+        <Icon icon={ExternalLink} size={12} />
+      </a>
+    {/if}
+    {#if onTitleChange && !editingTitle}
+      <span data-drag-ignore>
+        <IconButton icon={Pencil} label="Edit title" size="sm" onclick={startTitleEdit} />
+      </span>
+    {/if}
     <span class="actions" data-drag-ignore>
       <span class:spinning={view.loading}>
         <IconButton icon={RefreshCw} label="Refresh" size="sm" onclick={onRefresh} />
@@ -230,6 +300,26 @@
 
   {#if problem !== null}
     <p class="problem" role="alert">{problem}</p>
+  {/if}
+
+  {#if note !== undefined && note.trim() !== ''}
+    <div class="note" data-drag-ignore>
+      <div class="note-text" class:clamped={!noteOpen} {@attach measureNote}>
+        <NoteMarkdown source={note} empty={false} />
+      </div>
+      {#if noteOverflows || noteOpen}
+        <button
+          type="button"
+          class="note-toggle"
+          aria-expanded={noteOpen}
+          onclick={() => {
+            noteOpen = !noteOpen;
+          }}
+        >
+          {noteOpen ? 'Show less' : 'Show more'}
+        </button>
+      {/if}
+    </div>
   {/if}
 
   {#if items.length > 0}
@@ -282,6 +372,7 @@
       expanded={entry.number === expanded}
       detail={entry.number === expanded ? detail(entry.number) : null}
       summary={summaries.state(entry.number)}
+      note={itemNotes?.[String(entry.number)]}
       onSummarize={(refresh: boolean) => {
         summaries.summarize(entry.number, refresh);
       }}
@@ -465,6 +556,45 @@
     text-decoration: none;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .title-input {
+    flex: 1;
+    min-width: 0;
+    height: 28px;
+    padding: 0 var(--space-1);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: var(--color-surface);
+    color: inherit;
+    font: inherit;
+    font-size: var(--text-sm);
+  }
+
+  .note {
+    flex: none;
+    padding: var(--space-1) var(--space-3);
+    border-bottom: 1px solid var(--color-border);
+    font-size: var(--text-sm);
+  }
+
+  .note-text.clamped {
+    max-height: 66px;
+    overflow: hidden;
+  }
+
+  .note-text :global(.markdown > :last-child) {
+    margin-bottom: 0;
+  }
+
+  .note-toggle {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-ink-muted);
+    font: inherit;
+    font-size: var(--text-xs);
+    cursor: pointer;
   }
 
   .repo:hover {

@@ -30,7 +30,7 @@ export const itemLabel = (
     case 'note':
       return { kind: 'note', title: noteFirstLine(item.data.text) ?? 'Empty note' };
     case 'github':
-      return { kind: 'github', title: item.data.repo };
+      return { kind: 'github', title: item.data.title ?? item.data.repo };
     case 'agent':
       return { kind: 'agent', title: agentTitle(item.data.agentId) ?? 'Agent' };
     case 'diff':

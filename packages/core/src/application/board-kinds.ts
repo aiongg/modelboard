@@ -3,8 +3,14 @@ import {
   fileName,
   GitRef,
   GITHUB_ITEMS_MAX,
+  GITHUB_ITEM_NOTE_MAX,
+  GITHUB_NOTE_MAX,
+  GITHUB_TITLE_MAX,
+  GithubItemNotes,
+  GithubNote,
   GithubNumbers,
   GithubRepo,
+  GithubTitle,
   normalizeFilePath,
   NOTE_COLORS,
   NOTE_TEXT_MAX,
@@ -400,6 +406,15 @@ const GithubCreateInput = z.strictObject({
   items: GithubNumbers.describe(
     `Issue and pull request numbers, up to ${String(GITHUB_ITEMS_MAX)}`,
   ),
+  title: GithubTitle.optional().describe(
+    `Window title, 1 to ${String(GITHUB_TITLE_MAX)} characters; the repository name when left out`,
+  ),
+  note: GithubNote.optional().describe(
+    `Markdown shown under the title, up to ${String(GITHUB_NOTE_MAX)} characters`,
+  ),
+  itemNotes: GithubItemNotes.optional().describe(
+    `Plain-text note per issue or PR, keyed by its number as a string (for example {"12": "waiting on review"}), up to ${String(GITHUB_ITEM_NOTE_MAX)} characters each and ${String(GITHUB_ITEMS_MAX)} keys. board_update replaces the whole record, so send every note you want to keep`,
+  ),
 });
 
 const githubSummary = (data: GithubItem['data']): string =>
@@ -444,7 +459,7 @@ const githubKind: KindHandler<GithubItem, typeof GithubCreateInput> = {
   description:
     'a window that tracks GitHub issues and PRs the user asked you to work on; shows state and CI live',
   summary: (item) => githubSummary(item.data),
-  title: (item) => item.data.repo,
+  title: (item) => item.data.title ?? item.data.repo,
   readDetails: {},
   read: async (item, _detail, ctx) => ({ ...item.data, text: await githubText(item, ctx) }),
   attachmentText: (item, ctx) => githubText(item, ctx),
@@ -458,7 +473,13 @@ const githubKind: KindHandler<GithubItem, typeof GithubCreateInput> = {
       y: ctx.rect.y,
       ...clampSize('github', ctx.rect),
       z: ctx.z,
-      data: { repo: input.repo, items: input.items },
+      data: {
+        repo: input.repo,
+        items: input.items,
+        ...(input.title !== undefined && { title: input.title }),
+        ...(input.note !== undefined && { note: input.note }),
+        ...(input.itemNotes !== undefined && { itemNotes: input.itemNotes }),
+      },
       createdAt: ctx.now,
       updatedAt: ctx.now,
     }),

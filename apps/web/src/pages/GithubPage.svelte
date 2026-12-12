@@ -40,7 +40,7 @@
 </script>
 
 <svelte:head>
-  <title>{tracked?.data.repo ?? 'GitHub'} · Modelboard</title>
+  <title>{tracked?.data.title ?? tracked?.data.repo ?? 'GitHub'} · Modelboard</title>
 </svelte:head>
 
 <ItemFullscreen>
@@ -48,6 +48,9 @@
     <GithubWindow
       repo={tracked.data.repo}
       items={tracked.data.items}
+      title={tracked.data.title}
+      note={tracked.data.note}
+      itemNotes={tracked.data.itemNotes}
       view={github.view(workspaceId, tracked.data.repo, tracked.data.items)}
       controls={null}
       onRefresh={() => {
@@ -61,6 +64,9 @@
       summaries={github.summaryAccess(workspaceId, tracked.data.repo)}
       onItemsChange={(items: number[]) => {
         board.setGithubItems(itemId, items);
+      }}
+      onTitleChange={(title: string) => {
+        board.setGithubTitle(itemId, title);
       }}
       onBack={() => {
         backToBoard(router, workspaceId);

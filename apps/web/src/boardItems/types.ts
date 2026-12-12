@@ -92,6 +92,7 @@ export interface BoardItemContext {
   /** AI summaries of the issues and PRs in `repo`. */
   readonly githubSummaries: (repo: string) => GithubSummaryAccess;
   readonly onGithubItems: (id: ItemId, items: number[]) => void;
+  readonly onGithubTitle: (id: ItemId, title: string) => void;
 }
 
 export type ItemOfKind<K extends ItemKind> = Extract<BoardItem, { kind: K }>;

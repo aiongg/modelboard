@@ -178,6 +178,10 @@ export class BoardStore {
   setNoteColor(id: ItemId, color: NoteColor): void {
     this.#windows.setNoteColor(id, color);
   }
+  setGithubTitle(id: ItemId, title: string): void {
+    this.#windows.setGithubTitle(id, title);
+  }
+
   setGithubItems(id: ItemId, items: number[]): void {
     this.#windows.setGithubItems(id, items);
   }
