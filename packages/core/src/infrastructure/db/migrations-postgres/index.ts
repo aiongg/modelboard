@@ -1,0 +1,12 @@
+import type { Migration } from 'kysely/migration';
+import * as agentsParentAgentId from '../migrations/0009_agents_parent_agent_id.ts';
+import * as baseline from './0008_baseline.ts';
+
+/**
+ * PostgreSQL's migrations. The baseline creates what SQLite's 0001-0008 end in; later migrations
+ * take the same name on both engines, and one Kysely writes the same for both is shared.
+ */
+export const postgresMigrations: Record<string, Migration> = {
+  '0008_baseline': baseline,
+  '0009_agents_parent_agent_id': agentsParentAgentId,
+};

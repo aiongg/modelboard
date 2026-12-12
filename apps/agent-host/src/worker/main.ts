@@ -19,6 +19,9 @@ import { startWorker } from './worker.ts';
 /** Below the unit's TimeoutStopSec, so a stuck shutdown still exits on its own. */
 const SHUTDOWN_TIMEOUT_MS = 25_000;
 
+/** Connections of one worker's PostgreSQL pool: every running agent has a worker. */
+const WORKER_POOL_SIZE = 2;
+
 const agentArg = (argv: readonly string[]): AgentId => {
   const index = argv.indexOf('--agent');
   const parsed = AgentId.safeParse(index >= 0 ? argv[index + 1] : undefined);
@@ -32,7 +35,16 @@ const main = async (): Promise<void> => {
   const config = loadConfig();
   const logger = createLogger(config).child({ agentId });
   // The host runs the migrations before it starts any worker.
-  const db = createDatabase(config.databasePath);
+  const { db } = createDatabase(
+    config.database.dialect === 'postgres'
+      ? { ...config.database, poolSize: WORKER_POOL_SIZE }
+      : config.database,
+    {
+      onPoolError: (err) => {
+        logger.error({ err }, 'database connection error');
+      },
+    },
+  );
   const worker = await startWorker({
     agentId,
     socketPath: join(config.agentSocketsDir, `${agentId}.sock`),
