@@ -25,6 +25,7 @@
     getBoardStores,
     getChatActivityStore,
     getDevicePrefsStore,
+    getFoldersStore,
     getHistoryStore,
     getLayoutStore,
     getMachinesStore,
@@ -53,6 +54,7 @@
   const auth = getAuthStore();
   const workspaces = getWorkspacesStore();
   const machines = getMachinesStore();
+  const folders = getFoldersStore();
   const settings = getSettingsStore();
   const retentionWarnings = $derived([
     ...retentionWarningsFor(settings.retention, settings.accounts),
@@ -130,7 +132,14 @@
 
   /** The shown board's commands, while its page is mounted. */
   let boardCommands = $state.raw<BoardCommands | null>(null);
-  const picker = new FolderPicking(workspaces, machines, boards, router, () => boardCommands);
+  const picker = new FolderPicking(
+    workspaces,
+    machines,
+    folders,
+    boards,
+    router,
+    () => boardCommands,
+  );
 
   /** Starts a chat in the shown workspace, opened full screen with the composer focused. */
   const newChat = $derived(
@@ -415,9 +424,12 @@
       machine={picker.machine}
       onMachine={picker.setMachine}
       homeDir={workspaces.homeDirOf(picker.machineId)}
-      listDirs={(path?: string) => workspaces.listDirs(path, picker.machineId)}
-      createDir={(parent: string, name: string) =>
-        workspaces.createDir(parent, name, picker.machineId)}
+      listing={folders.listing}
+      loading={folders.loading}
+      error={folders.error}
+      opening={folders.opening}
+      onList={picker.list}
+      onCreateDir={picker.createDir}
       onOpen={picker.openFolder}
       onClose={picker.close}
     />

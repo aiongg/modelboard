@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { HubLinkStatus } from '@modelboard/shared';
+  import type { ConnectHubInput, HubLinkStatus } from '@modelboard/shared';
   import Button from '../atoms/Button.svelte';
   import Dialog from '../atoms/Dialog.svelte';
   import TextInput from '../atoms/TextInput.svelte';
@@ -9,8 +9,9 @@
     status: HubLinkStatus | null;
     busy: boolean;
     error: string | null;
-    onConnect: (input: { url: string; code: string; name?: string }) => Promise<boolean>;
-    onDisconnect: () => Promise<boolean>;
+    /** Resolves to whether this computer is now linked; the form clears when it is. */
+    onConnect: (input: ConnectHubInput) => Promise<boolean>;
+    onDisconnect: () => void;
   }
 
   let { status, busy, error, onConnect, onDisconnect }: Props = $props();
@@ -151,9 +152,9 @@
       <Button
         size="lg"
         variant="primary"
-        onclick={async () => {
+        onclick={() => {
           confirming = false;
-          await onDisconnect();
+          onDisconnect();
         }}
       >
         Disconnect

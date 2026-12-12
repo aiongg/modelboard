@@ -1,12 +1,15 @@
 import {
   HISTORY_CHUNKS_PAGE,
   HISTORY_CHUNKS_PAGE_MAX,
+  UPLOAD_MAX_BYTES,
   type HistoryChunk,
   type HistoryConversation,
   type HistorySearchResponse,
   type MachineId,
 } from '@modelboard/shared';
 import {
+  conversationFileName,
+  conversationMarkdown,
   EMPTY_HISTORY_SEARCH,
   firstChunkFor,
   historySearchParams,
@@ -14,6 +17,7 @@ import {
   mergeConversations,
   mergeHitGroups,
   mergeProjects,
+  type ChunkRange,
   type HistorySearchInput,
   type MergedConversation,
   type MergedHitGroup,
@@ -203,11 +207,13 @@ export class HistoryStore {
     this.accounts = mergeAccounts(answered(accounts).map((r) => r.accounts.map((a) => a.name)));
   }
 
-  /** Conversations near chunk `ref` in meaning, on the machine that has it. */
-  async similar(machine: MachineId | null, ref: string): Promise<MergedHitGroup[]> {
-    const scope = this.input.mainOnly ? 'main' : 'all';
-    const response = await this.#gateway.similar(machine, { ref, scope });
-    return mergeHitGroups([{ machine, conversations: response.conversations }]);
+  /** The Similar sheet of one screen. */
+  similarSearch(): SimilarSearch {
+    return new SimilarSearch(async (machine, ref) => {
+      const scope = this.input.mainOnly ? 'main' : 'all';
+      const response = await this.#gateway.similar(machine, { ref, scope });
+      return mergeHitGroups([{ machine, conversations: response.conversations }]);
+    });
   }
 
   /** A reader for conversation `id` on `machine`, starting near chunk `at`. */
@@ -219,6 +225,39 @@ export class HistoryStore {
     clearTimeout(this.#timer);
     this.#search?.abort();
     this.#recent?.abort();
+  }
+}
+
+/** Conversations near one chunk in meaning, shown in a sheet; only the last request asked counts. */
+export class SimilarSearch {
+  open = $state(false);
+  /** Null while the answer is on its way. */
+  groups = $state.raw<MergedHitGroup[] | null>(null);
+  error = $state<string | null>(null);
+
+  readonly #find: (machine: MachineId | null, ref: string) => Promise<MergedHitGroup[]>;
+  #run = 0;
+
+  constructor(find: (machine: MachineId | null, ref: string) => Promise<MergedHitGroup[]>) {
+    this.#find = find;
+  }
+
+  /** Opens the sheet on the conversations near chunk `ref`, on the machine that has it. */
+  async show(machine: MachineId | null, ref: string): Promise<void> {
+    const run = ++this.#run;
+    this.open = true;
+    this.groups = null;
+    this.error = null;
+    try {
+      const groups = await this.#find(machine, ref);
+      if (run === this.#run) this.groups = groups;
+    } catch (error) {
+      if (run === this.#run) this.error = errorMessage(error);
+    }
+  }
+
+  close(): void {
+    this.open = false;
   }
 }
 
@@ -237,6 +276,10 @@ export class HistoryReader {
   loadingLater = $state(false);
   /** Why loading more chunks failed. */
   pageError = $state<string | null>(null);
+  /** The conversation is being handed to a new chat. */
+  continuing = $state(false);
+  /** Why it could not be. */
+  continueError = $state<string | null>(null);
 
   readonly machine: MachineId | null;
   readonly id: string;
@@ -336,6 +379,37 @@ export class HistoryReader {
       from = page.next;
     }
     return chunks;
+  }
+
+  /**
+   * Hands the conversation, or its chunks in `range`, as a Markdown file to `start`, which
+   * opens a new chat with it.
+   */
+  async continueWith(
+    range: ChunkRange | null,
+    start: (text: string, file: File) => Promise<void>,
+  ): Promise<void> {
+    const c = this.header;
+    if (c === null || this.continuing) return;
+    this.continuing = true;
+    this.continueError = null;
+    try {
+      const text = conversationMarkdown(c, range ? this.chunks : await this.all(), range);
+      const file = new File([text], conversationFileName(c.title, range), {
+        type: 'text/markdown',
+      });
+      if (file.size > UPLOAD_MAX_BYTES) {
+        this.continueError =
+          'This conversation is too long to attach; select the part to continue from.';
+        return;
+      }
+      const part = range ? 'Part of an earlier conversation' : 'An earlier conversation';
+      await start(`${part}, "${c.title}", is attached as context.\n\n`, file);
+    } catch (error) {
+      this.continueError = `Couldn't continue: ${errorMessage(error)}`;
+    } finally {
+      this.continuing = false;
+    }
   }
 
   dispose(): void {

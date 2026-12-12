@@ -21,13 +21,16 @@
     connected: MachineSummary | null;
     preparing: boolean;
     pairingError: string | null;
+    /** Ids of machines with a removal or change on its way to the hub. */
+    busy: ReadonlySet<string>;
     onAdd: () => void;
     onCloseAdd: () => void;
     /** Resolves to whether the hub took the new name. */
-    onRename: (machine: MachineSummary, name: string) => Promise<boolean> | boolean;
+    onRename: (machine: MachineSummary, name: string) => Promise<boolean>;
     /** Lets the machine's agents reach agents on this board, or stops them. */
-    onAllowAgents: (machine: MachineSummary, allow: boolean) => Promise<boolean> | boolean;
-    onRemove: (machine: MachineSummary) => Promise<void> | void;
+    onAllowAgents: (machine: MachineSummary, allow: boolean) => void;
+    /** Resolves once the hub has answered. */
+    onRemove: (machine: MachineSummary) => Promise<unknown>;
   }
 
   let {
@@ -40,23 +43,13 @@
     connected,
     preparing,
     pairingError,
+    busy,
     onAdd,
     onCloseAdd,
     onRename,
     onAllowAgents,
     onRemove,
   }: Props = $props();
-
-  /** Machines whose setting is being changed: the box waits for the hub's answer. */
-  let allowing = $state<ReadonlySet<string>>(new Set());
-  async function setAllowAgents(machine: MachineSummary, allow: boolean) {
-    allowing = new Set([...allowing, machine.id]);
-    try {
-      await onAllowAgents(machine, allow);
-    } finally {
-      allowing = new Set([...allowing].filter((id) => id !== machine.id));
-    }
-  }
 
   let now = $state(Date.now());
   $effect(() => {
@@ -92,25 +85,19 @@
 
   let editing = $state<string | null>(null);
   let draft = $state('');
-  let saving = false;
   function startEdit(machine: MachineSummary) {
     editing = machine.id;
     draft = machine.name;
   }
   async function commitEdit(machine: MachineSummary) {
-    if (editing !== machine.id || saving) return;
+    if (editing !== machine.id || busy.has(machine.id)) return;
     const name = draft.trim();
     if (name === '' || name === machine.name) {
       editing = null;
       return;
     }
-    saving = true;
-    try {
-      // Keeps the field open with the typed name when the hub refuses it.
-      if (await onRename(machine, name)) editing = null;
-    } finally {
-      saving = false;
-    }
+    // Keeps the field open with the typed name when the hub refuses it.
+    if (await onRename(machine, name)) editing = null;
   }
   function onEditKey(event: KeyboardEvent, machine: MachineSummary) {
     if (event.key === 'Enter') {
@@ -127,16 +114,11 @@
   }
 
   let removing = $state<MachineSummary | null>(null);
-  let removeBusy = $state(false);
+  const removeBusy = $derived(removing !== null && busy.has(removing.id));
   async function confirmRemove() {
-    if (removing === null) return;
-    removeBusy = true;
-    try {
-      await onRemove(removing);
-    } finally {
-      removeBusy = false;
-      removing = null;
-    }
+    if (removing === null || removeBusy) return;
+    await onRemove(removing);
+    removing = null;
   }
 </script>
 
@@ -202,13 +184,13 @@
               <input
                 type="checkbox"
                 checked={machine.allowAgents}
-                disabled={allowing.has(machine.id)}
+                disabled={busy.has(machine.id)}
                 onchange={(event) => {
                   const box = event.currentTarget;
                   const allow = box.checked;
                   // The box shows what the hub has until it answers.
                   box.checked = machine.allowAgents;
-                  void setAllowAgents(machine, allow);
+                  onAllowAgents(machine, allow);
                 }}
               />
               Let agents on {machine.name} message and read agents on this board

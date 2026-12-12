@@ -5,7 +5,6 @@
   import ItemFullscreen from '../components/templates/ItemFullscreen.svelte';
   import type { HistoryGroupView } from '../components/types.ts';
   import type { HistorySearchInput, MergedHitGroup } from '../lib/core/history.ts';
-  import { errorMessage } from '../lib/ports/errors.ts';
   import { historyReaderPath } from '../lib/routing/routes.ts';
   import { getHistoryStore, getMachinesStore, getRouter } from '../lib/state/context.ts';
   import { conversationView, hitGroupView, hitTarget, machineName } from './historyViews.ts';
@@ -75,7 +74,7 @@
     const group = groups.find((g) => g.key === key);
     if (!group) return;
     const { machine, id, at } = hitTarget(group, hit);
-    similarOpen = false;
+    similar.close();
     router.navigate(historyReaderPath(machine, id, at));
   }
 
@@ -84,27 +83,14 @@
     if (conversation) router.navigate(historyReaderPath(conversation.machine, conversation.id));
   }
 
-  let similarOpen = $state(false);
-  let similarGroups = $state.raw<MergedHitGroup[] | null>(null);
-  let similarError = $state<string | null>(null);
-  let similarRun = 0;
+  const similar = history.similarSearch();
   const similarViews = $derived<HistoryGroupView[] | null>(
-    similarGroups?.map((g) => hitGroupView(g, null)) ?? null,
+    similar.groups?.map((g) => hitGroupView(g, null)) ?? null,
   );
 
-  async function showSimilar(key: string, hit: string) {
+  function showSimilar(key: string, hit: string) {
     const group = history.results.find((g) => g.key === key);
-    if (!group) return;
-    const run = ++similarRun;
-    similarOpen = true;
-    similarGroups = null;
-    similarError = null;
-    try {
-      const groups = await history.similar(group.machine, hit);
-      if (run === similarRun) similarGroups = groups;
-    } catch (error) {
-      if (run === similarRun) similarError = errorMessage(error);
-    }
+    if (group) void similar.show(group.machine, hit);
   }
 </script>
 
@@ -126,7 +112,7 @@
       else openConversation(key);
     }}
     onSimilar={(key: string, hit: string) => {
-      void showSimilar(key, hit);
+      showSimilar(key, hit);
     }}
     onRefresh={() => {
       if (hasQuery) history.search(true);
@@ -137,13 +123,13 @@
 </ItemFullscreen>
 
 <HistorySimilarSheet
-  open={similarOpen}
+  open={similar.open}
   groups={similarViews}
-  error={similarError}
+  error={similar.error}
   onOpen={(key: string, hit: string | null) => {
-    if (similarGroups) open(similarGroups, key, hit);
+    if (similar.groups) open(similar.groups, key, hit);
   }}
   onClose={() => {
-    similarOpen = false;
+    similar.close();
   }}
 />

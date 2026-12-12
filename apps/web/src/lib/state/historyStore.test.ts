@@ -113,3 +113,24 @@ describe('HistoryStore', () => {
     store.dispose();
   });
 });
+
+it('shows only the last Similar request asked', async () => {
+  const pending: ((r: HistorySearchResponse) => void)[] = [];
+  const gateway = {
+    similar: () =>
+      new Promise<HistorySearchResponse>((resolve) => {
+        pending.push(resolve);
+      }),
+  } as unknown as HistoryGateway;
+  const store = new HistoryStore(gateway, memoryStorage(), { machines: () => [null] });
+  const similar = store.similarSearch();
+
+  const first = similar.show(null, 'a:1');
+  const second = similar.show(null, 'b:2');
+  expect(similar.open).toBe(true);
+  pending[1]?.(answer('', 'newer'));
+  pending[0]?.(answer('', 'older'));
+  await Promise.all([first, second]);
+  expect(similar.groups?.map((g) => g.key)).toEqual(['/newer']);
+  expect(similar.error).toBeNull();
+});
