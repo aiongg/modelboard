@@ -23,6 +23,10 @@ const URGENCY: Record<AgentActivity, number> = {
   idle: 0,
 };
 
+/** The more urgent of two activities (waiting, failed, unread, working, idle). */
+export const moreUrgent = (a: AgentActivity, b: AgentActivity): AgentActivity =>
+  URGENCY[b] > URGENCY[a] ? b : a;
+
 /**
  * What the chat asks of the user outside its window. Closing a window ends the chat's turn, so
  * a closed chat's failure or finished turn is old news; only a request still waiting counts.
