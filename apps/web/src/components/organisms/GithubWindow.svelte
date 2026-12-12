@@ -1,13 +1,27 @@
 <script lang="ts">
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import GitPullRequest from '@lucide/svelte/icons/git-pull-request';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+  import Search from '@lucide/svelte/icons/search';
   import X from '@lucide/svelte/icons/x';
   import { githubRepoUrl } from '@modelboard/shared';
   import { poll } from '../../lib/actions/poll.ts';
-  import { addItemNumbers } from '../../lib/core/github.ts';
+  import {
+    GROUP_TITLES,
+    NO_FILTER,
+    WINDOWING_MIN_ROWS,
+    addItemNumbers,
+    groupItems,
+    isFiltering,
+    windowRows,
+    type GithubEntry,
+    type GithubFilter,
+    type GithubGroupId,
+  } from '../../lib/core/github.ts';
   import type { GithubView } from '../../lib/state/githubStore.svelte.ts';
+  import ChipButton from '../atoms/ChipButton.svelte';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
   import GithubItemRow from '../molecules/GithubItemRow.svelte';
@@ -33,6 +47,21 @@
 
   let typed = $state('');
 
+  // Heights in px the styles below and in `GithubItemRow` give a group header and a row.
+  const HEADER_PX = 32;
+  const ROW_PX = 44;
+  const OVERSCAN_PX = 400;
+
+  /** Local to this window and this visit: not saved. */
+  let filter = $state<GithubFilter>({ ...NO_FILTER });
+  /** Groups the user opened or closed; the rest follow `collapsedByDefault`. */
+  let collapsed = $state<Partial<Record<GithubGroupId, boolean>>>({});
+  /** The one row open in place. */
+  let expanded = $state<number | null>(null);
+  let expandedHeight = $state(ROW_PX);
+  let scrollTop = $state(0);
+  let viewHeight = $state(0);
+
   // Loads on mount and when the repository or the numbers change: `onRefresh` reads them.
   $effect(() => {
     onRefresh();
@@ -42,6 +71,49 @@
     new Map(view.response?.ok ? view.response.items.map((i) => [i.number, i]) : []),
   );
   const problem = $derived(view.response?.ok === false ? view.response.message : view.networkError);
+
+  const filtering = $derived(isFiltering(filter));
+  const groups = $derived(groupItems(items, infoByNumber, filter));
+
+  // Done stays shut until opened, except while filtering, so matches in it show.
+  const isCollapsed = (id: GithubGroupId): boolean =>
+    collapsed[id] ?? (id === 'done' && !filtering);
+
+  const heightOf = (entry: GithubEntry): number =>
+    entry.number === expanded ? expandedHeight : ROW_PX;
+
+  const shownRows = $derived(
+    groups.reduce((sum, g) => sum + (isCollapsed(g.id) ? 0 : g.entries.length), 0),
+  );
+  const windowing = $derived(shownRows > WINDOWING_MIN_ROWS);
+
+  /** Each group with the rows to render; long lists render only those near the visible part. */
+  const sections = $derived.by(() => {
+    let top = 0;
+    return groups.map((group) => {
+      const open = !isCollapsed(group.id);
+      const heights = open ? group.entries.map(heightOf) : [];
+      const listTop = top + HEADER_PX;
+      top = listTop + heights.reduce((sum, h) => sum + h, 0);
+      const range = windowing
+        ? windowRows(heights, listTop, scrollTop, viewHeight, OVERSCAN_PX)
+        : { start: 0, end: heights.length, before: 0, after: 0 };
+      return { group, open, ...range, rows: group.entries.slice(range.start, range.end) };
+    });
+  });
+
+  function toggleGroup(id: GithubGroupId) {
+    collapsed[id] = !isCollapsed(id);
+  }
+
+  function toggleKind(kind: GithubFilter['kind']) {
+    filter.kind = filter.kind === kind ? 'all' : kind;
+  }
+
+  function remove(number: number) {
+    if (expanded === number) expanded = null;
+    onItemsChange(items.filter((n) => n !== number));
+  }
 
   function add(event: SubmitEvent) {
     event.preventDefault();
@@ -108,21 +180,114 @@
     <p class="problem" role="alert">{problem}</p>
   {/if}
 
-  <div class="body" data-scroll-region data-pan-ignore data-drag-ignore>
+  {#if items.length > 0}
+    <div class="filters" data-drag-ignore>
+      <label class="search">
+        <Icon icon={Search} size={14} />
+        <input
+          class="search-input"
+          type="search"
+          autocomplete="off"
+          placeholder="Title, #number or label"
+          aria-label="Filter by title, number or label"
+          bind:value={filter.text}
+        />
+      </label>
+      <div class="kinds" role="group" aria-label="Show only">
+        <ChipButton
+          on={filter.kind === 'pull_request'}
+          onclick={() => {
+            toggleKind('pull_request');
+          }}
+        >
+          PRs
+        </ChipButton>
+        <ChipButton
+          on={filter.kind === 'issue'}
+          onclick={() => {
+            toggleKind('issue');
+          }}
+        >
+          Issues
+        </ChipButton>
+        <ChipButton
+          on={filter.ciFailing}
+          tone={filter.ciFailing ? 'danger' : 'neutral'}
+          onclick={() => {
+            filter.ciFailing = !filter.ciFailing;
+          }}
+        >
+          CI failing
+        </ChipButton>
+      </div>
+    </div>
+  {/if}
+
+  {#snippet row(entry: GithubEntry)}
+    <GithubItemRow
+      number={entry.number}
+      info={entry.info}
+      expanded={entry.number === expanded}
+      onToggle={() => {
+        expanded = expanded === entry.number ? null : entry.number;
+      }}
+      onRemove={() => {
+        remove(entry.number);
+      }}
+    />
+  {/snippet}
+
+  <div
+    class="body"
+    data-scroll-region
+    data-pan-ignore
+    data-drag-ignore
+    bind:clientHeight={viewHeight}
+    onscroll={(event) => {
+      scrollTop = event.currentTarget.scrollTop;
+    }}
+  >
     {#if items.length === 0}
       <p class="empty">No issues or pull requests yet. Type their numbers below.</p>
+    {:else if groups.length === 0}
+      <p class="empty">Nothing matches the filter.</p>
     {:else}
-      <ul class="list">
-        {#each items as number (number)}
-          <GithubItemRow
-            {number}
-            info={infoByNumber.get(number) ?? null}
-            onRemove={() => {
-              onItemsChange(items.filter((n) => n !== number));
-            }}
-          />
-        {/each}
-      </ul>
+      {#each sections as section (section.group.id)}
+        <section class="group" aria-label={GROUP_TITLES[section.group.id]}>
+          <h3 class="group-head" style:height="{HEADER_PX}px">
+            <button
+              type="button"
+              class="group-toggle"
+              data-group={section.group.id}
+              aria-expanded={section.open}
+              onclick={() => {
+                toggleGroup(section.group.id);
+              }}
+            >
+              <span class="chevron" class:open={section.open}>
+                <Icon icon={ChevronRight} size={14} />
+              </span>
+              {GROUP_TITLES[section.group.id]}
+              <span class="count">{section.group.entries.length}</span>
+            </button>
+          </h3>
+          {#if section.open}
+            <ul
+              class="list"
+              style:padding-top="{section.before}px"
+              style:padding-bottom="{section.after}px"
+            >
+              {#each section.rows as entry (entry.number)}
+                {#if entry.number === expanded}
+                  <li bind:offsetHeight={expandedHeight}>{@render row(entry)}</li>
+                {:else}
+                  <li>{@render row(entry)}</li>
+                {/if}
+              {/each}
+            </ul>
+          {/if}
+        </section>
+      {/each}
     {/if}
   </div>
 
@@ -250,6 +415,98 @@
     overflow-y: auto;
     touch-action: pan-y;
     overscroll-behavior: contain;
+  }
+
+  .filters {
+    --touch-min: 40px;
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .search {
+    display: flex;
+    flex: 1 1 10rem;
+    align-items: center;
+    gap: var(--space-1);
+    min-width: 0;
+    height: 32px;
+    padding: 0 var(--space-2);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-sm);
+    color: var(--color-ink-muted);
+  }
+
+  .search-input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--color-ink);
+    font: inherit;
+    font-size: var(--text-sm);
+  }
+
+  .search:focus-within {
+    border-color: var(--color-accent);
+  }
+
+  .kinds {
+    display: flex;
+    flex: none;
+    gap: var(--space-1);
+  }
+
+  .group-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    box-sizing: border-box;
+    margin: 0;
+    border-bottom: 1px solid var(--color-border);
+    background: var(--color-surface);
+  }
+
+  .group-toggle {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    width: 100%;
+    height: 100%;
+    padding: 0 var(--space-3) 0 var(--space-2);
+    border: 0;
+    background: transparent;
+    color: var(--color-ink-muted);
+    font: inherit;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .group-toggle[data-group='attention'] {
+    color: var(--color-danger);
+  }
+
+  .chevron {
+    display: inline-grid;
+    transition: transform var(--duration-fast) var(--ease-out);
+  }
+
+  .chevron.open {
+    transform: rotate(90deg);
+  }
+
+  .count {
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
   }
 
   .list {

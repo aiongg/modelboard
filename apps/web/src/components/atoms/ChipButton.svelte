@@ -7,10 +7,19 @@
     tone?: 'neutral' | 'success' | 'warning' | 'danger';
     /** Shows the button pressed while its popover is open. */
     pressed?: boolean;
+    /** Makes the chip an on/off toggle (a filter), shown pressed while on. */
+    on?: boolean | undefined;
     children: Snippet;
   }
 
-  let { tone = 'neutral', pressed = false, type = 'button', children, ...rest }: Props = $props();
+  let {
+    tone = 'neutral',
+    pressed = false,
+    on,
+    type = 'button',
+    children,
+    ...rest
+  }: Props = $props();
 </script>
 
 <button
@@ -20,8 +29,9 @@
   class:success={tone === 'success'}
   class:warning={tone === 'warning'}
   class:danger={tone === 'danger'}
-  class:pressed
-  aria-expanded={pressed}
+  class:pressed={pressed || on === true}
+  aria-expanded={on === undefined ? pressed : undefined}
+  aria-pressed={on}
 >
   {@render children()}
 </button>
