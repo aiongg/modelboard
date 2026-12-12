@@ -1,26 +1,93 @@
 <script lang="ts">
+  import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import EllipsisVertical from '@lucide/svelte/icons/ellipsis-vertical';
-  import type { Snippet } from 'svelte';
+  import { tick } from 'svelte';
+  import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
   import Popover from '../atoms/Popover.svelte';
+  import type { MenuRow } from '../types.ts';
 
   interface Props {
-    /** Accessible name of the button and the panel. */
+    /** Accessible name of the button and the menu. */
     label?: string;
+    rows: readonly MenuRow[];
+    /** Opens as a bottom sheet instead of a popover: the compact layout. */
+    sheet?: boolean;
+    /** Popover width, the same for every step. */
     width?: string;
-    /** The panel opened, e.g. to refresh what it shows. */
+    /** The menu opened, e.g. to refresh what it shows. */
     onOpen?: (() => void) | undefined;
-    /** The panel's content; `close` shuts it after a pick. */
-    children: Snippet<[close: () => void]>;
   }
 
-  let { label = 'More', width = '300px', onOpen, children }: Props = $props();
+  let { label = 'More', rows, sheet = false, width = '300px', onOpen }: Props = $props();
 
   let open = $state(false);
+  /** The row whose submenu shows in place of the rows. */
+  let step = $state<MenuRow | null>(null);
   let anchor = $state<HTMLElement>();
+  let body = $state<HTMLElement>();
+
+  const iconSize = $derived(sheet ? 20 : 16);
+
+  const buttons = (): HTMLButtonElement[] => [
+    ...(body?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []),
+  ];
+
+  async function focusFirst() {
+    await tick();
+    buttons()[0]?.focus({ preventScroll: true });
+  }
+
+  function show() {
+    open = true;
+    step = null;
+    onOpen?.();
+    void focusFirst();
+  }
 
   function close() {
+    // A sheet hands the focus back itself; a popover only takes it back from inside.
+    const inside = body?.contains(document.activeElement) ?? false;
     open = false;
+    step = null;
+    if (inside && !sheet) anchor?.querySelector('button')?.focus();
+  }
+
+  function choose(row: MenuRow) {
+    if (row.submenu) {
+      step = row;
+      void focusFirst();
+      return;
+    }
+    close();
+    row.onSelect?.();
+  }
+
+  async function back() {
+    const from = step?.id ?? '';
+    step = null;
+    await tick();
+    body?.querySelector<HTMLButtonElement>(`[data-row="${from}"]`)?.focus();
+  }
+
+  // Menu pattern: arrows and Home/End move between the buttons of the step; Tab works as usual.
+  function onKeydown(event: KeyboardEvent) {
+    const items = buttons();
+    const current = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next =
+      event.key === 'ArrowDown'
+        ? current + 1
+        : event.key === 'ArrowUp'
+          ? current - 1
+          : event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? items.length - 1
+              : null;
+    if (next === null || items.length === 0) return;
+    event.preventDefault();
+    items[(next + items.length) % items.length]?.focus();
   }
 </script>
 
@@ -30,16 +97,42 @@
     {label}
     size="sm"
     active={open}
-    aria-haspopup="dialog"
+    aria-haspopup="menu"
     aria-expanded={open}
     onclick={() => {
-      open = !open;
-      if (open) onOpen?.();
+      if (open) close();
+      else show();
     }}
   />
-  <Popover {open} {anchor} align="end" {width} {label} onClose={close}>
-    <div class="body">
-      {@render children(close)}
+  <Popover {open} {anchor} align="end" {width} {label} {sheet} onClose={close}>
+    <div class="body" class:sheet bind:this={body} role="presentation" onkeydown={onKeydown}>
+      {#if step?.submenu}
+        <button type="button" class="row" onclick={back}>
+          <Icon icon={ChevronLeft} size={iconSize} />
+          <span class="label">Back</span>
+        </button>
+        {@render step.submenu(close)}
+      {:else}
+        <div class="rows" role="menu" aria-label={label}>
+          {#each rows as row (row.id)}
+            <button
+              type="button"
+              class="row"
+              role="menuitem"
+              data-row={row.id}
+              aria-haspopup={row.submenu ? 'true' : undefined}
+              onclick={() => {
+                choose(row);
+              }}
+            >
+              <Icon icon={row.icon} size={iconSize} />
+              <span class="label">{row.label}</span>
+              {#if row.detail}<span class="detail">{row.detail}</span>{/if}
+              {#if row.submenu}<Icon icon={ChevronRight} size={iconSize} />{/if}
+            </button>
+          {/each}
+        </div>
+      {/if}
     </div>
   </Popover>
 </span>
@@ -57,5 +150,56 @@
     gap: var(--space-1);
     padding: var(--space-2);
     overflow-y: auto;
+  }
+
+  /* The sheet pads and scrolls its content itself. */
+  .body.sheet {
+    padding: 0;
+    overflow: visible;
+  }
+
+  .rows {
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* 34px on large screens; a sheet sets `--touch-min`. */
+  .row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    min-height: max(34px, var(--touch-min, 0px));
+    margin: 0;
+    padding: 0 var(--space-2);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--color-ink);
+    font: inherit;
+    font-size: var(--text-sm);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .row:hover {
+    background: var(--color-surface-hover);
+  }
+
+  .label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .detail {
+    max-width: 50%;
+    overflow: hidden;
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 </style>

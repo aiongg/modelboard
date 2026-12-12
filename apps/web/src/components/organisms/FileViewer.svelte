@@ -15,13 +15,10 @@
     fileLanguage,
     fileName,
     selectionRange,
-    type DiffFileResponse,
-    type DiffFilesResponse,
-    type FileContent,
     type FileSelection,
     type FileSidebar,
   } from '@modelboard/shared';
-  import { onDestroy, tick, untrack, type Snippet } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { onVisibility } from '../../lib/actions/visible.ts';
   import { formatBytes, pathCrumbs } from '../../lib/core/files.ts';
@@ -35,12 +32,13 @@
   import Markdown from '../atoms/Markdown.svelte';
   import Popover from '../atoms/Popover.svelte';
   import Spinner from '../atoms/Spinner.svelte';
-  import type { FileSource } from '../types.ts';
+  import type { WorkspaceFilesActions, WorkspaceFilesData } from '../types.ts';
   import FileChanges from './FileChanges.svelte';
   import FileSidebarView from './FileSidebar.svelte';
 
   interface Props {
-    source: FileSource;
+    files: WorkspaceFilesData;
+    actions: WorkspaceFilesActions;
     /** Relative to the workspace folder; `''` is the folder itself. */
     path: string;
     /** 1-based line to highlight. */
@@ -83,7 +81,8 @@
   }
 
   let {
-    source,
+    files,
+    actions,
     path,
     line,
     selection,
@@ -107,22 +106,13 @@
 
   /** How often an open file is checked for changes. */
   const POLL_MS = 3_000;
-  /** The git status is fetched at most this often. */
-  const CHANGES_MIN_GAP_MS = 2_000;
   /** Narrower viewers show the sidebar as a drawer over the code. */
   const DOCK_MIN_WIDTH = 640;
   /** The code keeps at least this much room beside a docked sidebar. */
   const CODE_MIN_WIDTH = 240;
 
-  type Shown =
-    | { kind: 'dir'; path: string; mtime: number }
-    | { kind: 'file'; path: string; mtime: number; content: FileContent };
-
-  let shown = $state<Shown | null>(null);
-  let error = $state<string | null>(null);
   let markdownSource = $state(false);
   let onScreen = $state(true);
-  let request = 0;
   let codeView = $state<{
     clearSelection: () => void;
     revealLine: (line: number) => void;
@@ -145,138 +135,85 @@
   let menuAnchor = $state<HTMLElement>();
   let aside = $state<HTMLElement>();
 
-  /** The working tree's git changes; null until fetched. */
-  let changes = $state<DiffFilesResponse | null>(null);
   let changesCollapsed = $state(false);
-  let changesAt = 0;
-  let changesTimer: ReturnType<typeof setTimeout> | undefined;
   /** The path whose diff shows in the pane instead of the file. */
   let diffPath = $state<string | null>(null);
-  let diffDetail = $state<{ path: string; response: DiffFileResponse } | null>(null);
-  let diffFailure = $state<string | null>(null);
-  let diffRequest = 0;
 
-  const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-
-  async function load(target: string): Promise<void> {
-    const ticket = ++request;
-    try {
-      const stat = await source.stat(target);
-      const next: Shown =
-        stat.kind === 'dir'
-          ? { kind: 'dir', path: target, mtime: stat.mtime }
-          : {
-              kind: 'file',
-              path: target,
-              mtime: stat.mtime,
-              content: await source.read(target),
-            };
-      if (ticket !== request) return;
-      shown = next;
-      error = null;
-    } catch (err) {
-      if (ticket === request) error = message(err);
-    }
-  }
-
-  /** Asks for the git status now, or once the last ask is `CHANGES_MIN_GAP_MS` old. */
-  function requestChanges(): void {
-    if (changesTimer !== undefined) return;
-    const wait = changesAt + CHANGES_MIN_GAP_MS - Date.now();
-    if (wait > 0) {
-      changesTimer = setTimeout(() => {
-        changesTimer = undefined;
-        if (onScreen) requestChanges();
-      }, wait);
-      return;
-    }
-    changesAt = Date.now();
-    source.changes().then(
-      (loaded) => {
-        changes = loaded;
-        if (diffPath !== null && diffPath === path) void loadDiff(path);
-      },
-      () => undefined,
-    );
-  }
-
-  async function loadDiff(target: string): Promise<void> {
-    const ticket = ++diffRequest;
-    try {
-      const response = await source.changeDiff(target);
-      if (ticket !== diffRequest) return;
-      diffDetail = { path: target, response };
-      diffFailure = null;
-    } catch (err) {
-      if (ticket === diffRequest) diffFailure = message(err);
-    }
-  }
-
-  onDestroy(() => {
-    clearTimeout(changesTimer);
-  });
+  const file = $derived(files.file(path));
+  const current = $derived(file.data);
+  const error = $derived(file.error);
+  const changes = $derived(files.changes);
+  const diffActive = $derived(diffPath !== null && diffPath === path);
+  const diffShown = $derived(diffActive ? files.changeDiff(path) : null);
+  const diffDetail = $derived(diffShown?.data ?? null);
+  const diffFailure = $derived(diffShown?.error ?? null);
 
   // The status is read when the window comes on screen and when the sidebar opens.
   $effect(() => {
-    if (onScreen) untrack(requestChanges);
+    if (onScreen) untrack(actions.onNeedChanges);
   });
   $effect(() => {
-    if (sidebarShows && onScreen) untrack(requestChanges);
+    if (sidebarShows && onScreen) untrack(actions.onNeedChanges);
   });
 
-  // A diff view reads its file's diff; a new path or leaving the diff view drops the old one.
+  // A diff view reads its file's diff, and again each time the status is read.
   $effect(() => {
-    const target = diffPath !== null && diffPath === path ? path : null;
-    diffFailure = null;
-    if (target === null) {
-      diffRequest++;
-      diffDetail = null;
-    } else untrack(() => void loadDiff(target));
+    if (!diffActive) return;
+    const target = path;
+    untrack(() => {
+      actions.onLoadChangeDiff(target);
+    });
+  });
+  $effect(() => {
+    if (changes === null || !diffActive) return;
+    const target = path;
+    untrack(() => {
+      actions.onLoadChangeDiff(target);
+    });
   });
 
-  // A new path starts over; the old view stays until the new one is there.
+  // A new path is read afresh; what was read of it before shows meanwhile.
   $effect(() => {
     const target = path;
     markdownSource = false;
-    error = null;
-    void load(target);
+    untrack(() => {
+      actions.onLoad(target);
+    });
   });
 
-  // While on screen, reloads when the file changes on disk.
+  // A read dropped from memory is made again, once per path; after that the poll below does it.
+  let reloaded: string | null = null;
+  $effect(() => {
+    if (file.data !== null || file.loading || file.error !== null || reloaded === path) return;
+    const target = path;
+    reloaded = target;
+    untrack(() => {
+      actions.onLoad(target);
+    });
+  });
+
+  // While on screen, reads the file again when it changes on disk.
   $effect(() => {
     if (!onScreen) return;
     const timer = setInterval(() => {
-      const current = shown;
-      if (document.visibilityState !== 'visible' || current?.path !== path) return;
-      if (current.kind !== 'file') return;
-      const ticket = request;
-      source.stat(current.path).then(
-        (stat) => {
-          if (ticket === request && stat.mtime !== current.mtime) {
-            void load(current.path);
-            requestChanges();
-          }
-        },
-        () => undefined,
-      );
+      if (document.visibilityState !== 'visible' || current?.kind === 'dir') return;
+      actions.onCheck(path);
     }, POLL_MS);
     return () => {
       clearInterval(timer);
     };
   });
 
-  const current = $derived(shown?.path === path ? shown : null);
   const content = $derived(current?.kind === 'file' ? current.content : null);
   const language = $derived(fileLanguage(path));
   const isMarkdown = $derived(content?.kind === 'text' && language === 'markdown');
   const rendersMarkdown = $derived(isMarkdown && !markdownSource);
   const changeFiles = $derived(changes?.ok ? changes.files : []);
   const marks = $derived(changes?.ok ? changeMarks(changes.files) : NO_MARKS);
-  const diffActive = $derived(diffPath !== null && diffPath === path);
   /** The shown diff's file is gone from the working tree, so there is no plain file to go back to. */
   const diffDeleted = $derived(
-    diffDetail?.path === path && diffDetail.response.ok
-      ? diffDetail.response.file.status === 'D'
+    diffDetail?.ok
+      ? diffDetail.file.status === 'D'
       : changeFiles.find((f) => f.path === path)?.status === 'D',
   );
   const crumbs = $derived(pathCrumbs(path, rootName));
@@ -683,7 +620,8 @@
         bind:this={sidebarView}
         bind:query
         bind:caseSensitive
-        {source}
+        {files}
+        {actions}
         {path}
         isFolder={current?.kind === 'dir'}
         text={content?.kind === 'text' ? (content.text ?? '') : null}
@@ -742,8 +680,8 @@
             </button>
           {/if}
         </div>
-        {#if diffDetail?.response.ok === true}
-          {@const detail = diffDetail.response}
+        {#if diffDetail?.ok === true}
+          {@const detail = diffDetail}
           {#if detail.original.binary || detail.modified.binary}
             <p class="notice">Binary file, no text diff</p>
           {:else if detail.original.tooLarge || detail.modified.tooLarge}
@@ -757,8 +695,8 @@
               />
             </div>
           {/if}
-        {:else if diffDetail?.response.ok === false}
-          <p class="notice">{diffDetail.response.message}</p>
+        {:else if diffDetail?.ok === false}
+          <p class="notice">{diffDetail.message}</p>
         {:else if diffFailure !== null}
           <p class="notice">{diffFailure}</p>
         {:else}
@@ -805,17 +743,17 @@
           {/if}
         {:else if content.kind === 'image'}
           <div class="media" data-scroll-region data-pan-ignore data-drag-ignore>
-            <img src={versioned(source.rawUrl(path), content.mtime)} alt={path} />
+            <img src={versioned(files.rawUrl(path), content.mtime)} alt={path} />
           </div>
         {:else if content.kind === 'pdf'}
           <iframe
             class="pdf"
             title={path}
-            src={versioned(source.rawUrl(path), content.mtime)}
+            src={versioned(files.rawUrl(path), content.mtime)}
             data-pan-ignore
             data-drag-ignore
           ></iframe>
-          <a class="banner" href={source.rawUrl(path)} target="_blank" rel="noopener">
+          <a class="banner" href={files.rawUrl(path)} target="_blank" rel="noopener">
             Open the PDF in a new tab
           </a>
         {:else}
