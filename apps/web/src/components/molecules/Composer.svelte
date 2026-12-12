@@ -217,72 +217,72 @@
   }}
 >
   <div class="box">
-  {#if attachments.length > 0}
-    <ul class="attachments" aria-label="Attached items">
-      {#each attachments as chip (chip.itemId)}
-        <li>
-          <ItemChip
-            {chip}
-            onOpen={() => {
-              onOpenItem(chip.itemId);
-            }}
-            onRemove={() => {
-              onDetach(chip.itemId);
-            }}
-            onRetry={onRetryUpload &&
-              (() => {
-                onRetryUpload(chip.itemId);
-              })}
-          />
-        </li>
-      {/each}
-    </ul>
-  {/if}
-  <textarea
-    bind:this={field}
-    class="field"
-    data-primary-field
-    rows="1"
-    maxlength={MESSAGE_TEXT_MAX}
-    placeholder={running ? 'Queue a message' : 'Message the agent'}
-    aria-label="Message"
-    enterkeyhint={enterSends ? 'send' : 'enter'}
-    aria-autocomplete="list"
-    aria-controls={listed ? listId : undefined}
-    aria-activedescendant={listed ? `${listId}-${selected}` : undefined}
-    onkeydown={onKeydown}
-    onpaste={(event) => {
-      // A screenshot pastes as a file alone; rich text may carry an image beside its text.
-      const data = event.clipboardData;
-      if (!data || data.files.length === 0 || data.types.includes('text/plain')) return;
-      if (!onAttachFiles) return;
-      event.preventDefault();
-      attach(data.files);
-    }}
-    onfocus={() => {
-      focused = true;
-      readCaret();
-    }}
-    onblur={() => {
-      focused = false;
-    }}
-    oninput={(event) => {
-      dismissed = false;
-      readCaret();
-      onDraft(event.currentTarget.value);
-    }}></textarea>
-  <Popover
-    open={listed}
-    onClose={() => {
-      dismissed = true;
-    }}
-    label="Commands"
-    anchor={field}
-    above
-    width="100%"
-  >
-    <CommandList id={listId} commands={matches} {selected} onPick={pick} />
-  </Popover>
+    {#if attachments.length > 0}
+      <ul class="attachments" aria-label="Attached items">
+        {#each attachments as chip (chip.itemId)}
+          <li>
+            <ItemChip
+              {chip}
+              onOpen={() => {
+                onOpenItem(chip.itemId);
+              }}
+              onRemove={() => {
+                onDetach(chip.itemId);
+              }}
+              onRetry={onRetryUpload &&
+                (() => {
+                  onRetryUpload(chip.itemId);
+                })}
+            />
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    <textarea
+      bind:this={field}
+      class="field"
+      data-primary-field
+      rows="1"
+      maxlength={MESSAGE_TEXT_MAX}
+      placeholder={running ? 'Queue a message' : 'Message the agent'}
+      aria-label="Message"
+      enterkeyhint={enterSends ? 'send' : 'enter'}
+      aria-autocomplete="list"
+      aria-controls={listed ? listId : undefined}
+      aria-activedescendant={listed ? `${listId}-${selected}` : undefined}
+      onkeydown={onKeydown}
+      onpaste={(event) => {
+        // A screenshot pastes as a file alone; rich text may carry an image beside its text.
+        const data = event.clipboardData;
+        if (!data || data.files.length === 0 || data.types.includes('text/plain')) return;
+        if (!onAttachFiles) return;
+        event.preventDefault();
+        attach(data.files);
+      }}
+      onfocus={() => {
+        focused = true;
+        readCaret();
+      }}
+      onblur={() => {
+        focused = false;
+      }}
+      oninput={(event) => {
+        dismissed = false;
+        readCaret();
+        onDraft(event.currentTarget.value);
+      }}></textarea>
+    <Popover
+      open={listed}
+      onClose={() => {
+        dismissed = true;
+      }}
+      label="Commands"
+      anchor={field}
+      above
+      width="100%"
+    >
+      <CommandList id={listId} commands={matches} {selected} onPick={pick} />
+    </Popover>
   </div>
   <div class="bar" class:touch={compact}>
     {#if onAttachFiles}
