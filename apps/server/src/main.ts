@@ -103,6 +103,7 @@ const main = async (): Promise<void> => {
         ? null
         : new EmbedHelper({
             script: config.searchHelperScript,
+            hits: historyIndex,
             wrapper: searchHelperScope(config.searchHelperMemoryMax),
             log: (message) => {
               logger.warn(message);
@@ -116,7 +117,7 @@ const main = async (): Promise<void> => {
   });
   const useCases = makeUseCases({
     repos: createRepositories(db, logger),
-    tx: new KyselyTransactionRunner(db, logger),
+    tx: new KyselyTransactionRunner(database, logger),
     clock: systemClock,
     events: hub,
     fs,

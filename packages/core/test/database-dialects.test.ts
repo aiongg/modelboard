@@ -85,14 +85,15 @@ describe.skipIf(!testDialects.includes('postgres'))('migrations', () => {
 
 describe.each(testDialects)('repositories on %s', (dialect) => {
   it('store and read back numbers, flags, upserts and sequences', async () => {
-    const { db } = await database(dialect);
+    const opened = await database(dialect);
+    const { db } = opened;
     const home = mkdtempSync(join(tmpdir(), 'modelboard-dialect-'));
     homes.push(home);
     mkdirSync(join(home, 'proj'));
     const repos = createRepositories(db);
     const useCases = makeUseCases({
       repos,
-      tx: new KyselyTransactionRunner(db),
+      tx: new KyselyTransactionRunner(opened),
       clock: systemClock,
       events: { publish: () => undefined },
       fs: new NodeFileSystem(home),
