@@ -29,7 +29,7 @@ describe('board tools', () => {
     await runMigrations({ db, dialect: 'sqlite' });
     const deps = {
       repos: createRepositories(db),
-      tx: new KyselyTransactionRunner(db),
+      tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
       clock: systemClock,
       events: { publish: () => undefined },
       fs: new NodeFileSystem('/'),

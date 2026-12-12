@@ -60,8 +60,8 @@ export const makeSpawnAgents =
       ),
     );
 
-    const published: { workspaceId: WorkspaceId; event: WorkspaceEvent }[] = [];
-    const spawned = await tx.run(async (r) => {
+    const { spawned, published } = await tx.run(async (r) => {
+      const toPublish: { workspaceId: WorkspaceId; event: WorkspaceEvent }[] = [];
       const now = clock.now();
       const parentWorkspace = await r.workspaces.findById(parent.workspaceId);
       if (!parentWorkspace) throw new NotFoundError('workspace', parent.workspaceId);
@@ -80,7 +80,7 @@ export const makeSpawnAgents =
       }
 
       for (const [workspaceId, workspace] of touched) {
-        published.push({ workspaceId, event: { type: 'workspace.upserted', workspace } });
+        toPublish.push({ workspaceId, event: { type: 'workspace.upserted', workspace } });
       }
       const settings = await r.settings.get();
       const results: SpawnedAgent[] = [];
@@ -118,13 +118,13 @@ export const makeSpawnAgents =
           await r.agents.insert(agent);
           await r.items.insert(item);
           results[index] = { agent, item };
-          published.push(
+          toPublish.push(
             { workspaceId, event: { type: 'agent.upserted', agent } },
             { workspaceId, event: { type: 'board.item_upserted', item } },
           );
         }
       }
-      return results;
+      return { spawned: results, published: toPublish };
     });
     for (const { workspaceId, event } of published) events.publish(workspaceId, event);
     return spawned;

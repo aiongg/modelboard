@@ -78,7 +78,7 @@ const setup = async () => {
   };
   const deps = {
     repos,
-    tx: new KyselyTransactionRunner(db),
+    tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
     clock: systemClock,
     events: {
       publish: (workspaceId: string, event: WorkspaceEvent) => {
