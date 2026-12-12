@@ -87,16 +87,20 @@ export const makeWorkspaceUseCases = ({ repos, tx, clock, fs, events }: CoreDeps
       } else {
         workspace = existing;
       }
+      const writes: Workspace[] = [];
       if (patch.tabIndex !== undefined && workspace.open) {
         const others = (await r.workspaces.list()).filter((w) => w.id !== id);
         for (const tab of moveTab([...others, workspace], id, patch.tabIndex)) {
           if (tab.id === id) workspace = tab;
           else if (others.find((w) => w.id === tab.id)?.tabIndex !== tab.tabIndex) {
-            await r.workspaces.update(tab);
+            writes.push(tab);
           }
         }
       }
-      await r.workspaces.update(workspace);
+      writes.push(workspace);
+      // In id order, so concurrent moves lock rows in the same order and do not deadlock.
+      writes.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      for (const tab of writes) await r.workspaces.update(tab);
       return workspace;
     }),
 

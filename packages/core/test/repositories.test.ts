@@ -1,0 +1,562 @@
+import {
+  DEFAULT_AGENT_TITLE,
+  DEFAULT_SETTINGS,
+  newAgentId,
+  newBoardId,
+  newItemId,
+  newWorkspaceId,
+} from '@modelboard/shared';
+import type {
+  AgentId,
+  Board,
+  BoardItem,
+  EntryId,
+  PickupSnapshot,
+  Timestamp,
+  Workspace,
+} from '@modelboard/shared';
+import { sql } from 'kysely';
+import { afterEach, describe, expect, it } from 'vitest';
+import { buildAgent } from '../src/domain/agent.ts';
+import { buildAgentItem } from '../src/domain/board-item.ts';
+import { createRepositories, KyselyTransactionRunner } from '../src/index.ts';
+import type { AgentMarkDraft, DatabaseDialect, Repositories } from '../src/index.ts';
+import { openTestDatabase, testDialects } from './database.ts';
+import type { TestDatabase } from './database.ts';
+
+// The same assertions on every engine: what one stores, the other stores alike.
+
+const open: TestDatabase[] = [];
+
+afterEach(async () => {
+  await Promise.all(open.splice(0).map((d) => d.close()));
+});
+
+const setup = async (dialect: DatabaseDialect) => {
+  const database = await openTestDatabase(dialect);
+  open.push(database);
+  return {
+    database,
+    repos: createRepositories(database.db),
+    tx: new KyselyTransactionRunner(database),
+  };
+};
+
+const time = (n: number): Timestamp =>
+  new Date(Date.UTC(2026, 0, 1, 0, 0, n)).toISOString() as Timestamp;
+
+const workspace = (path: string, fields: Partial<Workspace> = {}): Workspace => ({
+  id: newWorkspaceId(),
+  path,
+  open: true,
+  tabIndex: 0,
+  createdAt: time(0),
+  lastOpenedAt: time(0),
+  ...fields,
+});
+
+/** A workspace with its board. */
+const seedBoard = async (repos: Repositories, path = '/w'): Promise<Board> => {
+  const w = workspace(path);
+  const board: Board = {
+    id: newBoardId(),
+    workspaceId: w.id,
+    createdAt: time(0),
+    updatedAt: time(0),
+  };
+  await repos.workspaces.insert(w);
+  await repos.boards.insert(board);
+  return board;
+};
+
+const note = (board: Board, fields: Partial<BoardItem> = {}): BoardItem =>
+  ({
+    id: newItemId(),
+    boardId: board.id,
+    kind: 'note',
+    x: 1.5,
+    y: -2.25,
+    width: 200,
+    height: 150,
+    z: 1,
+    data: { text: 'hi', color: 'yellow' },
+    createdAt: time(0),
+    updatedAt: time(0),
+    ...fields,
+  }) as BoardItem;
+
+const agentOn = (board: Board, n = 0) =>
+  buildAgent(
+    {
+      id: newAgentId(),
+      workspaceId: board.workspaceId,
+      title: DEFAULT_AGENT_TITLE,
+      model: 'sonnet',
+      effort: 'medium',
+      account: null,
+      parentAgentId: null,
+    },
+    time(n),
+  );
+
+const windowOf = (board: Board, agentId: AgentId, z = 1): BoardItem =>
+  buildAgentItem(
+    board.id,
+    newItemId(),
+    agentId,
+    { x: 0, y: 0, width: 400, height: 300 },
+    z,
+    time(0),
+  );
+
+const mark = (
+  agentId: AgentId,
+  id: string,
+  fields: Partial<AgentMarkDraft> = {},
+): AgentMarkDraft => ({
+  id: id as EntryId,
+  agentId,
+  kind: 'notice',
+  sessionOrdinal: 1,
+  afterEntryId: null,
+  claudeUuid: null,
+  blockIndex: null,
+  data: { text: id },
+  createdAt: time(0),
+  ...fields,
+});
+
+const rejects = async (promise: Promise<unknown>): Promise<void> => {
+  await expect(promise).rejects.toThrow();
+};
+
+describe.each(testDialects)('repositories on %s', (dialect) => {
+  it('workspaces: store, find, order and the highest open tab', async () => {
+    const { repos } = await setup(dialect);
+    expect(await repos.workspaces.list()).toEqual([]);
+    expect(await repos.workspaces.maxTabIndex()).toBeNull();
+
+    const a = workspace('/a', { tabIndex: 3, lastOpenedAt: time(1) });
+    const b = workspace('/b', { tabIndex: 7, open: false, lastOpenedAt: time(2) });
+    const c = workspace('/c', { tabIndex: 1, lastOpenedAt: time(2) });
+    for (const w of [a, b, c]) await repos.workspaces.insert(w);
+
+    expect(await repos.workspaces.findById(a.id)).toEqual(a);
+    expect(await repos.workspaces.findByPath('/b')).toEqual(b);
+    expect(await repos.workspaces.findByPath('/nope')).toBeUndefined();
+    const sameTime = [b, c].sort((x, y) => (x.id < y.id ? -1 : 1));
+    expect(await repos.workspaces.list()).toEqual([...sameTime, a]);
+    expect(await repos.workspaces.maxTabIndex()).toBe(3);
+
+    await repos.workspaces.update({ ...b, open: true, tabIndex: 9 });
+    expect(await repos.workspaces.findById(b.id)).toMatchObject({ open: true, tabIndex: 9 });
+    expect(await repos.workspaces.maxTabIndex()).toBe(9);
+
+    await rejects(repos.workspaces.insert(workspace('/a')));
+    await rejects(repos.workspaces.insert({ ...a, path: '/other' }));
+  });
+
+  it('boards: one per workspace', async () => {
+    const { repos } = await setup(dialect);
+    const board = await seedBoard(repos);
+    expect(await repos.boards.findById(board.id)).toEqual(board);
+    expect(await repos.boards.findByWorkspace(board.workspaceId)).toEqual(board);
+    expect(await repos.boards.findById(newBoardId())).toBeUndefined();
+    await rejects(repos.boards.insert({ ...board, id: newBoardId() }));
+  });
+
+  it('items: store, order back to front, update and delete', async () => {
+    const { repos, database } = await setup(dialect);
+    const board = await seedBoard(repos);
+    expect(await repos.items.maxZ(board.id)).toBeNull();
+    expect(await repos.items.listByWorkspace(board.workspaceId)).toEqual([]);
+
+    const top = note(board, { z: 5 });
+    const early = note(board, { z: 2, createdAt: time(1) });
+    const late = note(board, { z: 2, createdAt: time(2) });
+    const agent = agentOn(board);
+    await repos.agents.insert(agent);
+    const window = windowOf(board, agent.id, -3);
+    for (const item of [top, late, early, window]) await repos.items.insert(item);
+
+    expect(await repos.items.listByWorkspace(board.workspaceId)).toEqual([
+      window,
+      early,
+      late,
+      top,
+    ]);
+    expect(await repos.items.findById(top.id)).toEqual({
+      item: top,
+      workspaceId: board.workspaceId,
+    });
+    expect(await repos.items.findByAgent(agent.id)).toEqual({
+      item: window,
+      workspaceId: board.workspaceId,
+    });
+    expect(await repos.items.findByAgent(newAgentId())).toBeUndefined();
+    expect(await repos.items.maxZ(board.id)).toBe(5);
+
+    const moved = {
+      ...top,
+      x: -0.125,
+      width: 321,
+      data: { text: 'there', color: 'blue' },
+      updatedAt: time(9),
+    } as BoardItem;
+    await repos.items.update(moved);
+    expect((await repos.items.findById(top.id))?.item).toEqual(moved);
+
+    await rejects(repos.items.insert(top));
+    await rejects(repos.items.insert(windowOf(board, agent.id)));
+
+    await repos.items.delete(top.id);
+    await repos.items.delete(top.id);
+    expect(await repos.items.findById(top.id)).toBeUndefined();
+
+    // A kind this release does not know is left out of listings, and not found.
+    const unknownId = newItemId();
+    await database.db
+      .insertInto('board_items')
+      .values({
+        id: unknownId,
+        board_id: board.id,
+        kind: 'hologram',
+        x: 0,
+        y: 0,
+        width: 10,
+        height: 10,
+        z: 9,
+        data: '{}',
+        agent_id: null,
+        created_at: time(0),
+        updated_at: time(0),
+      })
+      .execute();
+    const warnings: object[] = [];
+    const logged = createRepositories(database.db, { warn: (d) => warnings.push(d) });
+    expect((await logged.items.listByWorkspace(board.workspaceId)).map((i) => i.id)).toEqual([
+      window.id,
+      early.id,
+      late.id,
+    ]);
+    expect(await logged.items.findById(unknownId)).toBeUndefined();
+    expect(await logged.items.maxZ(board.id)).toBe(9);
+  });
+
+  it('agents: store, list by workspace, window, status and activity', async () => {
+    const { repos } = await setup(dialect);
+    const board = await seedBoard(repos);
+    const other = await seedBoard(repos, '/other');
+    const first = agentOn(board, 1);
+    const second = { ...agentOn(board, 2), parentAgentId: first.id };
+    const elsewhere = agentOn(other, 0);
+    const closed = agentOn(board, 3);
+    for (const a of [first, second, elsewhere, closed]) await repos.agents.insert(a);
+    await repos.items.insert(windowOf(board, first.id));
+    await repos.items.insert(windowOf(board, second.id));
+    await repos.items.insert(windowOf(other, elsewhere.id));
+
+    expect(await repos.agents.findById(second.id)).toEqual(second);
+    expect(await repos.agents.findById(newAgentId())).toBeUndefined();
+    expect(await repos.agents.listByWorkspace(board.workspaceId)).toEqual([first, second, closed]);
+    expect(await repos.agents.listClosedByWorkspace(board.workspaceId)).toEqual([closed]);
+    expect((await repos.agents.listWithWindow()).map((a) => a.id)).toEqual([
+      elsewhere.id,
+      first.id,
+      second.id,
+    ]);
+    expect(await repos.agents.listByStatus([])).toEqual([]);
+    expect(await repos.agents.listActivity()).toEqual([]);
+
+    const usage = {
+      inputTokens: 3_000_000_000,
+      outputTokens: 7,
+      cacheReadTokens: 2 ** 40,
+      cacheWriteTokens: 0,
+      costUsd: 12.345678,
+    };
+    const runtime = {
+      ...first,
+      claudeSessionId: 's-1',
+      status: 'running' as const,
+      turnStartedAt: time(5),
+      lastActivityAt: time(6),
+      usage,
+      context: { usedTokens: 150_000, maxTokens: 200_000 },
+      handoff: { turnStartedAt: time(5), afterActivityAt: time(4), manual: true },
+    };
+    await repos.agents.updateRuntime(first.id, runtime, time(7));
+    const stored = await repos.agents.findById(first.id);
+    expect(stored).toEqual({ ...runtime, updatedAt: time(7) });
+    expect(typeof stored?.usage.inputTokens).toBe('number');
+    await repos.agents.updateRuntime(
+      closed.id,
+      { ...closed, status: 'awaiting_permission' },
+      time(7),
+    );
+
+    expect(
+      (await repos.agents.listByStatus(['running', 'awaiting_permission'])).map((a) => a.id),
+    ).toEqual([first.id, closed.id]);
+    expect(await repos.agents.listActivity()).toEqual([
+      expect.objectContaining({
+        id: first.id,
+        status: 'running',
+        closed: false,
+        handoff: runtime.handoff,
+      }),
+      expect.objectContaining({ id: closed.id, status: 'awaiting_permission', closed: true }),
+    ]);
+
+    await repos.agents.updateConfig(
+      second.id,
+      { title: 'T', model: 'opus', effort: 'high', account: 'acc' },
+      time(8),
+    );
+    expect(await repos.agents.findById(second.id)).toMatchObject({
+      title: 'T',
+      model: 'opus',
+      effort: 'high',
+      account: 'acc',
+      status: 'idle',
+      updatedAt: time(8),
+    });
+    expect(await repos.agents.setTitleIfDefault(second.id, 'Ignored', time(9))).toBeUndefined();
+    expect(await repos.agents.setTitleIfDefault(closed.id, 'Named', time(9))).toMatchObject({
+      title: 'Named',
+    });
+
+    await rejects(repos.agents.insert(first));
+  });
+
+  it('agents: handoff due and pending pickups', async () => {
+    const { repos } = await setup(dialect);
+    const board = await seedBoard(repos);
+    const due = agentOn(board);
+    const notDue = agentOn(board);
+    for (const a of [due, notDue]) {
+      await repos.agents.insert(a);
+      await repos.items.insert(windowOf(board, a.id));
+    }
+    const idle = (lastActivityAt: Timestamp, usedTokens: number) => ({
+      ...due,
+      status: 'idle' as const,
+      turnStartedAt: time(1),
+      lastActivityAt,
+      context: { usedTokens, maxTokens: 200_000 },
+    });
+    await repos.agents.updateRuntime(due.id, idle(time(10), 160_000), time(10));
+    await repos.agents.updateRuntime(notDue.id, idle(time(10), 10), time(10));
+    expect(
+      (
+        await repos.agents.listHandoffDue({
+          endedBefore: time(20),
+          endedAfter: time(5),
+          minContextTokens: 150_000,
+        })
+      ).map((a) => a.id),
+    ).toEqual([due.id]);
+
+    const pickup: PickupSnapshot = {
+      agentId: notDue.id,
+      itemId: null,
+      title: 'Old',
+      context: 'ctx',
+      firstRequest: null,
+    };
+    const waiting = agentOn(board);
+    await repos.agents.insert(waiting, pickup);
+    expect(await repos.agents.findPendingPickup(waiting.id)).toEqual(pickup);
+    expect((await repos.agents.findById(waiting.id))?.pendingPickup).toEqual({
+      agentId: notDue.id,
+      itemId: null,
+      title: 'Old',
+    });
+    await repos.agents.setPendingPickup(waiting.id, null, time(11));
+    expect(await repos.agents.findPendingPickup(waiting.id)).toBeNull();
+    expect(await repos.agents.findPendingPickup(newAgentId())).toBeNull();
+  });
+
+  it('marks: number per agent, patch, and list by agents', async () => {
+    const { repos } = await setup(dialect);
+    const board = await seedBoard(repos);
+    const a = agentOn(board);
+    const b = agentOn(board);
+    for (const x of [a, b]) await repos.agents.insert(x);
+
+    expect((await repos.marks.insert(mark(a.id, 'a1'))).seq).toBe(1);
+    expect((await repos.marks.insert(mark(b.id, 'b1'))).seq).toBe(1);
+    const a2 = await repos.marks.insert(
+      mark(a.id, 'a2', { kind: 'user_message', sessionOrdinal: null }),
+    );
+    expect(a2).toEqual({
+      ...mark(a.id, 'a2', { kind: 'user_message', sessionOrdinal: null }),
+      seq: 2,
+    });
+    await rejects(repos.marks.insert(mark(a.id, 'a1')));
+
+    expect(await repos.marks.update('a2' as EntryId, {})).toEqual(a2);
+    const patched = await repos.marks.update('a2' as EntryId, {
+      sessionOrdinal: 3,
+      afterEntryId: 'a1' as EntryId,
+      data: { text: 'x', n: 1.5 },
+    });
+    expect(patched).toEqual({
+      ...a2,
+      sessionOrdinal: 3,
+      afterEntryId: 'a1',
+      data: { text: 'x', n: 1.5 },
+    });
+    expect(await repos.marks.update('nope' as EntryId, { sessionOrdinal: 1 })).toBeUndefined();
+
+    await repos.marks.setClaudeRef('a2' as EntryId, 'uuid-1', 0);
+    expect(await repos.marks.findById('a2' as EntryId)).toMatchObject({
+      claudeUuid: 'uuid-1',
+      blockIndex: 0,
+    });
+    expect(await repos.marks.findById('nope' as EntryId)).toBeUndefined();
+
+    expect((await repos.marks.listByAgent(a.id)).map((m) => m.id)).toEqual(['a1', 'a2']);
+    const missing = newAgentId();
+    const byAgent = await repos.marks.listByAgents([a.id, b.id, missing]);
+    expect([...byAgent.keys()]).toEqual([a.id, b.id, missing]);
+    expect(byAgent.get(a.id)?.map((m) => m.seq)).toEqual([1, 2]);
+    expect(byAgent.get(b.id)?.map((m) => m.id)).toEqual(['b1']);
+    expect(byAgent.get(missing)).toEqual([]);
+    expect((await repos.marks.listByAgents([])).size).toBe(0);
+  });
+
+  it('sessions: upsert numbers new sessions and returns known ones', async () => {
+    const { repos } = await setup(dialect);
+    const board = await seedBoard(repos);
+    const a = agentOn(board);
+    const b = agentOn(board);
+    for (const x of [a, b]) await repos.agents.insert(x);
+
+    const first = await repos.sessions.upsert(a.id, 's-1', time(1));
+    expect(first).toEqual({
+      agentId: a.id,
+      ordinal: 1,
+      claudeSessionId: 's-1',
+      configDir: null,
+      createdAt: time(1),
+    });
+    expect(await repos.sessions.upsert(a.id, 's-1', time(5), '/ignored')).toEqual(first);
+    expect(await repos.sessions.upsert(a.id, 's-2', time(2), '/cfg')).toMatchObject({
+      ordinal: 2,
+      configDir: '/cfg',
+    });
+    expect((await repos.sessions.upsert(b.id, 's-1', time(3))).ordinal).toBe(1);
+
+    await repos.sessions.setConfigDir(a.id, 1, '/set');
+    expect(await repos.sessions.listByAgent(a.id)).toEqual([
+      { ...first, configDir: '/set' },
+      expect.objectContaining({ ordinal: 2, claudeSessionId: 's-2' }),
+    ]);
+    expect(await repos.sessions.listByAgent(newAgentId())).toEqual([]);
+  });
+
+  it('legacy entries: list in order, delete in chunks, and name agents with rows', async () => {
+    const { repos, database } = await setup(dialect);
+    const board = await seedBoard(repos);
+    const a = agentOn(board);
+    const b = agentOn(board);
+    for (const x of [a, b]) await repos.agents.insert(x);
+    const rows = [
+      ...Array.from({ length: 1200 }, (_, n) => ({ agent: a.id, seq: 1200 - n })),
+      { agent: b.id, seq: 1 },
+    ];
+    await database.db
+      .insertInto('agent_entries')
+      .values(
+        rows.map(({ agent, seq }) => ({
+          id: `${agent}-${String(seq)}`,
+          agent_id: agent,
+          seq,
+          kind: 'notice',
+          data: JSON.stringify({ text: String(seq) }),
+          created_at: time(0),
+        })),
+      )
+      .execute();
+
+    const listed = await repos.legacyEntries.listByAgent(a.id);
+    expect(listed).toHaveLength(1200);
+    expect(listed[0]).toEqual({
+      id: `${a.id}-1`,
+      agentId: a.id,
+      seq: 1,
+      kind: 'notice',
+      text: '1',
+      createdAt: time(0),
+    });
+    expect(listed.map((e) => e.seq)).toEqual(listed.map((_, n) => n + 1));
+    expect((await repos.legacyEntries.agentIdsWithEntries()).sort()).toEqual([a.id, b.id].sort());
+
+    await repos.legacyEntries.deleteByIds(listed.slice(0, 1199).map((e) => e.id));
+    await repos.legacyEntries.deleteByIds([]);
+    expect((await repos.legacyEntries.listByAgent(a.id)).map((e) => e.seq)).toEqual([1200]);
+  });
+
+  it('settings: defaults, round trip, and a stored value that no longer fits', async () => {
+    const { repos, database } = await setup(dialect);
+    expect(await repos.settings.get()).toEqual(DEFAULT_SETTINGS);
+    const changed = {
+      ...DEFAULT_SETTINGS,
+      coldAfterMinutes: 12,
+      coldContextTokens: 123_456,
+      autoHandoff: false,
+      accountLabels: { work: 'Work' },
+    };
+    await repos.settings.save(changed);
+    await repos.settings.save(changed);
+    expect(await repos.settings.get()).toEqual(changed);
+
+    await database.db
+      .updateTable('settings')
+      .set({ value: JSON.stringify('not a number') })
+      .where('key', '=', 'coldAfterMinutes')
+      .execute();
+    expect((await repos.settings.get()).coldAfterMinutes).toBe(DEFAULT_SETTINGS.coldAfterMinutes);
+  });
+
+  it('transactions: commit together, roll back on error, read their own writes', async () => {
+    const { repos, tx, database } = await setup(dialect);
+    const board = await seedBoard(repos);
+    const kept = note(board);
+    const result = await tx.run(async (r) => {
+      await r.items.insert(kept);
+      return (await r.items.findById(kept.id))?.item;
+    });
+    expect(result).toEqual(kept);
+
+    const lost = note(board);
+    const agent = agentOn(board);
+    await expect(
+      tx.run(async (r) => {
+        await r.agents.insert(agent);
+        await r.items.insert(lost);
+        await r.marks.insert(mark(agent.id, 'm'));
+        throw new Error('boom');
+      }),
+    ).rejects.toThrow('boom');
+    expect(await repos.items.findById(lost.id)).toBeUndefined();
+    expect(await repos.agents.findById(agent.id)).toBeUndefined();
+    expect(await repos.marks.findById('m' as EntryId)).toBeUndefined();
+
+    // A failing statement rolls back what the transaction wrote before it.
+    const before = note(board);
+    await rejects(
+      tx.run(async (r) => {
+        await r.items.insert(before);
+        await r.items.insert(kept);
+      }),
+    );
+    expect(await repos.items.findById(before.id)).toBeUndefined();
+
+    const { rows } = await sql<{ n: number }>`select count(*) as n from board_items`.execute(
+      database.db,
+    );
+    expect(rows[0]?.n).toBe(1);
+  });
+});
