@@ -7,8 +7,11 @@
 </script>
 
 <DiffPreview
-  source={ctx.diff}
+  list={ctx.diffView(item.data).list}
   data={item.data}
+  onLoad={() => {
+    ctx.onDiffLoad(item.data, false);
+  }}
   {controls}
   onOpen={() => {
     ctx.onOpenItem(item.id);
