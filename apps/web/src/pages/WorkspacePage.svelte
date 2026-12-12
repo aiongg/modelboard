@@ -56,11 +56,11 @@
     getCommandsStore,
     getUploadsStore,
     getDevicePrefsStore,
-    getFileGateway,
+    getFilesStores,
     getLayoutStore,
     getMachinesStore,
     getRouter,
-    getDiffGateway,
+    getDiffStores,
     getGithubStore,
     getSettingsStore,
     getViewportStore,
@@ -71,8 +71,13 @@
   import { agentUploadActions } from './fileUploads.ts';
   import { boardItemActions } from './boardActions.ts';
   import { chatFileLinks } from './fileLinks.ts';
-  import { diffSource } from './diffSource.ts';
-  import { fileSource, workspaceFolderName } from './fileSource.ts';
+  import {
+    diffWindowView,
+    loadDiffWindow,
+    workspaceFilesActions,
+    workspaceFilesData,
+    workspaceFolderName,
+  } from './workspaceFiles.ts';
   import { agentChipView } from './itemChips.ts';
   import { itemPath, routedItem, type ItemRoute } from './itemRoutes.ts';
   import { undoMessage } from './undoMessages.ts';
@@ -108,11 +113,13 @@
   const layout = getLayoutStore();
   const devicePrefs = getDevicePrefsStore();
   const router = getRouter();
-  const fileGateway = getFileGateway();
+  const filesStores = getFilesStores();
   const workspaces = getWorkspacesStore();
-  const diffGateway = getDiffGateway();
-  const files = $derived(fileSource(fileGateway, diffGateway, workspaceId));
-  const diff = $derived(diffSource(diffGateway, workspaceId));
+  const diffStores = getDiffStores();
+  const fileStore = $derived(filesStores.get(workspaceId));
+  const diffStore = $derived(diffStores.get(workspaceId));
+  const files = $derived(workspaceFilesData(fileStore, diffStore));
+  const fileActions = $derived(workspaceFilesActions(fileStore, diffStore));
 
   const board = $derived(boards.get(workspaceId));
   /** The instance the workspace lives on (`null`: this one); new agents take its defaults. */
@@ -291,6 +298,9 @@
     get files() {
       return files;
     },
+    get fileActions() {
+      return fileActions;
+    },
     get workspaceName() {
       return workspaceFolderName(workspaces, workspaceId);
     },
@@ -324,8 +334,9 @@
     onFileSelect: (id, selection) => {
       board.setFileSelection(id, selection);
     },
-    get diff() {
-      return diff;
+    diffView: (data) => diffWindowView(diffStore, data),
+    onDiffLoad: (data, detail) => {
+      loadDiffWindow(diffStore, data, detail);
     },
     onDiffChange: (id, change) => {
       board.setDiffData(id, change);

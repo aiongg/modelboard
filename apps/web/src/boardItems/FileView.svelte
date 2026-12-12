@@ -16,7 +16,8 @@
   <FileCard {item} {controls} {ctx} />
 {:else}
   <FileWindow
-    source={ctx.files}
+    files={ctx.files}
+    actions={ctx.fileActions}
     path={item.data.path}
     line={item.data.line ?? null}
     selection={item.data.selection ?? null}

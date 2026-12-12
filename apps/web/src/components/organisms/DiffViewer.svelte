@@ -3,27 +3,22 @@
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import GitBranch from '@lucide/svelte/icons/git-branch';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
-  import {
-    diffLabel,
-    type DiffData,
-    type DiffFile,
-    type DiffFileResponse,
-    type DiffFilesResponse,
-    type GitBranch as Branch,
-  } from '@modelboard/shared';
-  import type { Snippet } from 'svelte';
+  import { diffLabel, type DiffData, type DiffFile } from '@modelboard/shared';
+  import { untrack, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { onVisibility } from '../../lib/actions/visible.ts';
   import DiffCodeView from '../atoms/DiffCodeView.svelte';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
   import Spinner from '../atoms/Spinner.svelte';
-  import type { DiffRange } from '../../lib/ports/diffGateway.ts';
-  import type { DiffSource } from '../types.ts';
+  import type { DiffWindowView } from '../types.ts';
 
   interface Props {
-    source: DiffSource;
+    /** What the window shows for `data`. */
+    view: DiffWindowView;
     data: DiffData;
+    /** Reads the changed files, the open file and the branches of `data` (again). */
+    onLoad: (data: DiffData) => void;
     /** What the window compares or shows changed (a branch picked, a file opened or left). */
     onChange: (change: Partial<DiffData>) => void;
     /** Opens a file window on `path`. */
@@ -36,53 +31,34 @@
     dragHandle?: Attachment<HTMLElement>;
   }
 
-  let { source, data, onChange, onOpenFile, leading, trailing, dragHandle }: Props = $props();
+  let { view, data, onLoad, onChange, onOpenFile, leading, trailing, dragHandle }: Props = $props();
 
-  let list = $state<DiffFilesResponse | null>(null);
-  let detail = $state<DiffFileResponse | null>(null);
-  let branches = $state<Branch[]>([]);
-  let loading = $state(false);
-  let networkError = $state<string | null>(null);
   let wasHidden = false;
-  let request = 0;
 
-  const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+  const list = $derived(view.list.data);
+  const detail = $derived(view.detail?.data ?? null);
+  const loading = $derived(view.list.loading || view.detail?.loading === true);
+  const networkError = $derived(view.list.error ?? view.detail?.error ?? null);
 
-  /** Reads the file list (and the open file) again; the old answer stays until the new one is here. */
-  async function load(range: DiffRange, path: string | null): Promise<void> {
-    const ticket = ++request;
-    loading = true;
-    try {
-      const [files, one, branchList] = await Promise.all([
-        source.files(range),
-        path === null ? Promise.resolve(null) : source.file(range, path),
-        source.branches(),
-      ]);
-      if (ticket !== request) return;
-      list = files;
-      detail = one;
-      if (branchList.ok) branches = branchList.branches;
-      networkError = null;
-    } catch (err) {
-      if (ticket === request) networkError = message(err);
-    } finally {
-      if (ticket === request) loading = false;
-    }
-  }
-
-  // Loads on mount and when the comparison or the shown file changes.
+  // Reads on mount and when the comparison or the shown file changes; what was read of them
+  // before shows meanwhile.
   $effect(() => {
-    void load({ base: data.base, head: data.head }, data.path);
+    const shown: DiffData = { base: data.base, head: data.head, path: data.path };
+    untrack(() => {
+      onLoad(shown);
+    });
   });
 
-  const reload = () => load({ base: data.base, head: data.head }, data.path);
+  const reload = () => {
+    onLoad(data);
+  };
 
   // Hidden windows stay as they were; coming back on screen reads the repository again.
   function visibility(visible: boolean): void {
     if (!visible) wasHidden = true;
     else if (wasHidden) {
       wasHidden = false;
-      void reload();
+      reload();
     }
   }
 
@@ -93,6 +69,7 @@
   const shownFile = $derived(
     data.path === null ? null : (files.find((f) => f.path === data.path) ?? null),
   );
+  const branches = $derived(view.branches);
   const branchNames = $derived(
     data.head === null || branches.some((b) => b.name === data.head)
       ? branches.map((b) => b.name)
@@ -116,7 +93,7 @@
     <span class="label">{label}</span>
     <span class="actions" data-drag-ignore>
       <span class:spinning={loading}>
-        <IconButton icon={RefreshCw} label="Refresh" size="sm" onclick={() => void reload()} />
+        <IconButton icon={RefreshCw} label="Refresh" size="sm" onclick={reload} />
       </span>
       {@render trailing?.()}
     </span>

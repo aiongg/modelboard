@@ -25,7 +25,7 @@
   import {
     getAgentsStore,
     getBoardStores,
-    getFileGateway,
+    getFilesStores,
     getLayoutStore,
     getMachinesStore,
     getRouter,
@@ -67,7 +67,7 @@
   const machines = getMachinesStore();
   const boards = getBoardStores();
   const agents = getAgentsStore();
-  const fileGateway = getFileGateway();
+  const filesStores = getFilesStores();
   const router = getRouter();
   const layout = getLayoutStore();
 
@@ -90,13 +90,13 @@
 
   let query = $state('');
   let error = $state<string | null>(null);
-  /** The shown workspace's file paths, fetched at most once each time the box opens. */
-  let files = $state<{ workspaceId: string; paths: readonly string[] } | null>(null);
-  let filesLoading = $state(false);
+  /** The workspace whose file paths were read since the box opened; they are read once per open. */
+  let filesReadFor = $state<string | null>(null);
   /** Folder listings while the box is open; null for one that failed. */
   const listings = new SvelteMap<string, ListDirsResponse | null | 'loading'>();
 
   const workspaceId = $derived(workspaces.activeId);
+  const fileStore = $derived(workspaceId === null ? null : filesStores.get(workspaceId));
   const parsed = $derived(parseOmniQuery(query));
   // Files and folders only show for a query, so an open box with no text asks for nothing.
   const searching = $derived(open && (parsed.text !== '' || parsed.scope === 'files'));
@@ -118,32 +118,15 @@
     if (open) return;
     query = '';
     error = null;
-    files = null;
+    filesReadFor = null;
     listings.clear();
   });
 
   $effect(() => {
-    const id = workspaceId;
-    if (!searching || id === null || untrack(() => files?.workspaceId === id)) return;
-    let current = true;
-    filesLoading = true;
-    fileGateway
-      .all(id)
-      .then(
-        ({ paths }) => {
-          if (current) files = { workspaceId: id, paths };
-        },
-        (e: unknown) => {
-          console.warn('Listing workspace files failed', e);
-        },
-      )
-      .finally(() => {
-        if (current) filesLoading = false;
-      });
-    return () => {
-      current = false;
-      filesLoading = false;
-    };
+    const store = fileStore;
+    if (!searching || store === null || untrack(() => filesReadFor === store.workspaceId)) return;
+    filesReadFor = store.workspaceId;
+    store.loadAllFiles(0);
   });
 
   // Each folder is listed once while the box is open.
@@ -246,8 +229,8 @@
       recentAt: null,
     });
 
-    if (files?.workspaceId === workspaceId) {
-      for (const path of files.paths) {
+    if (fileStore !== null && filesReadFor === fileStore.workspaceId) {
+      for (const path of fileStore.allFiles.data?.paths ?? []) {
         list.push({
           key: `file:${path}`,
           target: { kind: 'file', path },
@@ -276,7 +259,8 @@
   });
 
   const loading = $derived(
-    filesLoading || [...listings.values()].some((listing) => listing === 'loading'),
+    fileStore?.allFiles.loading === true ||
+      [...listings.values()].some((listing) => listing === 'loading'),
   );
 
   function runAction(action: OmniAction) {
