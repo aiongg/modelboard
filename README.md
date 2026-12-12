@@ -94,11 +94,15 @@ The server, the agent host and the agents' workers share one database: by defaul
 
 TLS and other connection settings go in the URL's query, as node-postgres reads them: `?sslmode=require`, or `?sslmode=verify-full&sslrootcert=/path/to/ca.pem`. The URL holds the password, so keep it in a file only you can read, for example a systemd drop-in (`systemctl --user edit modelboard.service`, and the same for `modelboard-agent-host.service`) with `EnvironmentFile=` naming a mode-0600 file. The agent host hands it to each worker unit by name, so it never appears on a command line, and agents' sessions do not get it. The worker logs still go beside `DATABASE_PATH`.
 
-Both services migrate the database when they start. PostgreSQL has its own migrations (`packages/core/src/infrastructure/db/migrations-postgres`), which end in the same tables and columns as SQLite's; data is not copied from one to the other. Both engines store the same values: flags are 0/1 integers, timestamps ISO 8601 text, JSON text; text compares and sorts byte by byte (collation `C` on PostgreSQL); 64-bit integers come back as numbers. Tests also run on PostgreSQL when `TEST_DATABASE_URL` names a server they may create schemas on.
+Both services migrate the database when they start. PostgreSQL has its own migrations (`packages/core/src/infrastructure/db/migrations-postgres`), which end in the same tables and columns as SQLite's; data is not copied from one to the other. Both engines store the same values: flags are 0/1 integers, timestamps ISO 8601 text, JSON text; text compares and sorts byte by byte (collation `C` on PostgreSQL); 64-bit integers come back as numbers.
+
+On PostgreSQL, transactions run at `SERIALIZABLE` isolation. A transaction that conflicts with a concurrent one (SQLSTATE `40001` or `40P01`) runs again, up to 10 attempts with a short random wait before each, so concurrent writes to the same rows neither lose an update nor fail the request. SQLite runs one write transaction at a time.
+
+Tests also run on PostgreSQL when `TEST_DATABASE_URL` names a server they may create schemas on.
 
 ## Conversation history search
 
-`history/` (Python, independent of the server) indexes the Claude Code transcripts under `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR/projects`) into SQLite with keyword and, once embedded, semantic search. `bin/modelboard-history` runs it:
+The indexer in `packages/core/src/infrastructure/history` (TypeScript; `bin/modelboard-history` runs it, independent of the server process) indexes the Claude Code transcripts under `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR/projects`) into SQLite with keyword and, once embedded, semantic search. The vectors come from `history/embed.py`, a Python helper that reads and writes the same file:
 
 ```
 modelboard-history search QUERY [--project S] [--since D] [--until D] [--main-only]
@@ -106,9 +110,9 @@ modelboard-history search --show REF [--context N]
 modelboard-history update | stats | embed | bench N | slim
 ```
 
-`update`, `stats`, `search` and `slim` need python3; `embed` and hybrid search need [uv](https://docs.astral.sh/uv/) (the first `embed` pass over a large history takes many CPU hours). The index lives in `$XDG_DATA_HOME/modelboard/history` (`MODELBOARD_HISTORY_DIR` overrides it). Globs of project folders to leave out go in `$XDG_CONFIG_HOME/modelboard/history-exclude`, one per line. `MODELBOARD_HISTORY_ROOTS` (colon-separated folders) are stripped from project names in results.
+`update`, `stats` and `search` need only Node 24; `slim` needs python3 and zstd; `embed` and hybrid search need [uv](https://docs.astral.sh/uv/) (the first `embed` pass over a large history takes many CPU hours). The index lives in `$XDG_DATA_HOME/modelboard/history` (`MODELBOARD_HISTORY_DIR` overrides it). Globs of project folders to leave out go in `$XDG_CONFIG_HOME/modelboard/history-exclude`, one per line. `MODELBOARD_HISTORY_ROOTS` (colon-separated folders) are stripped from project names in results.
 
-To keep the index current on Linux, copy `deploy/modelboard-history-{update,embed,slim}.{service,timer}` to `~/.config/systemd/user/` and enable the timers. The units run `~/.local/share/modelboard/current/bin/modelboard-history`, so they follow each deploy. `pnpm test:history` runs the indexer's test.
+To keep the index current on Linux, copy `deploy/modelboard-history-{update,embed,slim}.{service,timer}` to `~/.config/systemd/user/` and enable the timers. The units run `~/.local/share/modelboard/current/bin/modelboard-history`, so they follow each deploy. The indexer's tests run with `pnpm test`; `pnpm test:history` runs the Python helper's test.
 
 The web app's History screen searches and reads this index, and its Usage screen shows token use and what the same tokens would cost at API list prices, by day, model, account, project and conversation.
 

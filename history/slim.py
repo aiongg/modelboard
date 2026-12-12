@@ -13,7 +13,8 @@ Per line of each *.jsonl transcript it:
     tool_result block, with a short text block.
 Unparseable and unchanged lines are copied byte for byte.
 
-Without FILE arguments it scans the transcripts folder (see index.py)
+Without FILE arguments it scans the transcripts folder
+($CLAUDE_CONFIG_DIR/projects, else ~/.claude/projects, resolved through symlinks)
 recursively for transcripts whose mtime is older than --days days, skipping
 projects whose directory name matches a glob in the history exclude file. FILE
 arguments replace discovery and ignore --days.
@@ -38,8 +39,13 @@ import subprocess
 import sys
 import time
 
-sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-from index import EXCLUDE_FILE, PROJECTS, SLIM_BACKUP_DIR  # noqa: E402
+_DATA_HOME = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local/share")
+PROJECTS = os.path.realpath(os.path.join(
+    os.path.expanduser(os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude"), "projects"))
+SLIM_BACKUP_DIR = os.path.join(_DATA_HOME, "modelboard", "slim-backup")
+EXCLUDE_FILE = os.path.join(
+    os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config"),
+    "modelboard", "history-exclude")
 
 DROP_TYPES = {"api-request", "api-request-blob", "api-request-shape"}
 PLACEHOLDER = {"type": "text", "text": "[image removed by muxboard history slim]"}

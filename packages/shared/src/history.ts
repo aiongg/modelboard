@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { AccountName } from './agent.ts';
 import { Timestamp } from './timestamps.ts';
 
-// Chat history: search and a reader over the transcript index that `history/index.py` keeps
+// Chat history: search and a reader over the transcript index that the history indexer keeps
 // (every Claude Code conversation on the machine, main sessions and subagents). Nothing here has
 // an owned id, so the client calls these endpoints on an explicit machine
 // (`machineApiPath`) and adds that machine's id to what it shows.

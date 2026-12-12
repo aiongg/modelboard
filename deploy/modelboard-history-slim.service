@@ -1,7 +1,7 @@
 # Weekly: shrink transcripts untouched for 30 days. Originals go to
 # ~/.local/share/modelboard/slim-backup as .zst, which nothing prunes.
-# ExecStart runs the current release, so it stays valid across deploys. node and
-# python3 must be in PATH; embed also needs uv (%h/.local/bin).
+# ExecStart runs the current release, so it stays valid across deploys.
+# node, python3 and zstd must be in PATH.
 [Unit]
 Description=Slim old Claude Code transcripts
 
