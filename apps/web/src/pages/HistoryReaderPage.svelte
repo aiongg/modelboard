@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { UPLOAD_MAX_BYTES, type MachineId } from '@modelboard/shared';
+  import type { MachineId } from '@modelboard/shared';
   import { onDestroy, onMount } from 'svelte';
   import HistoryReader from '../components/organisms/HistoryReader.svelte';
   import HistorySimilarSheet from '../components/organisms/HistorySimilarSheet.svelte';
@@ -12,8 +12,6 @@
   } from '../components/types.ts';
   import {
     chunkRef,
-    conversationFileName,
-    conversationMarkdown,
     extendRange,
     formatHistoryDate,
     formatTokens,
@@ -21,9 +19,7 @@
     projectFolder,
     ROLE_LABELS,
     type ChunkRange,
-    type MergedHitGroup,
   } from '../lib/core/history.ts';
-  import { errorMessage } from '../lib/ports/errors.ts';
   import { historyPath, historyReaderPath } from '../lib/routing/routes.ts';
   import {
     getHistoryStore,
@@ -51,6 +47,7 @@
   // The shell remounts this page for each route, so these never change.
   // svelte-ignore state_referenced_locally
   const reader = history.reader(machine, conversationId, at);
+  const similar = history.similarSearch();
 
   onMount(() => {
     void reader.load();
@@ -176,65 +173,24 @@
     const key = reader.header?.project?.key;
     return key === undefined ? null : projectFolder(key, workspaces.homeDirOf(machine));
   });
-  let continuing = $state(false);
-  let continueError = $state<string | null>(null);
   const continueNote = $derived(
-    continueError ??
+    reader.continueError ??
       (reader.header !== null && folder === null
         ? 'This conversation has no project folder to continue in.'
         : null),
   );
 
-  async function continueChat() {
-    const c = reader.header;
-    if (c === null || folder === null) return;
-    continuing = true;
-    continueError = null;
-    try {
-      const range = selection;
-      const text = conversationMarkdown(c, range ? reader.chunks : await reader.all(), range);
-      const file = new File([text], conversationFileName(c.title, range), {
-        type: 'text/markdown',
-      });
-      if (file.size > UPLOAD_MAX_BYTES) {
-        continueError =
-          'This conversation is too long to attach; select the part to continue from.';
-        return;
-      }
-      const part = range ? 'Part of an earlier conversation' : 'An earlier conversation';
-      await onContinue({
-        machine,
-        folder,
-        text: `${part}, "${c.title}", is attached as context.\n\n`,
-        file,
-      });
-    } catch (error) {
-      continueError = `Couldn't continue: ${errorMessage(error)}`;
-    } finally {
-      continuing = false;
-    }
+  function continueChat() {
+    const dir = folder;
+    if (dir === null) return;
+    void reader.continueWith(selection, (text, file) =>
+      onContinue({ machine, folder: dir, text, file }),
+    );
   }
 
-  let similarOpen = $state(false);
-  let similarGroups = $state.raw<MergedHitGroup[] | null>(null);
-  let similarError = $state<string | null>(null);
-  let similarRun = 0;
   const similarViews = $derived<HistoryGroupView[] | null>(
-    similarGroups?.map((g) => hitGroupView(g, null)) ?? null,
+    similar.groups?.map((g) => hitGroupView(g, null)) ?? null,
   );
-
-  async function showSimilar(seq: number) {
-    const run = ++similarRun;
-    similarOpen = true;
-    similarGroups = null;
-    similarError = null;
-    try {
-      const groups = await history.similar(machine, chunkRef(conversationId, seq));
-      if (run === similarRun) similarGroups = groups;
-    } catch (error) {
-      if (run === similarRun) similarError = errorMessage(error);
-    }
-  }
 </script>
 
 <ItemFullscreen>
@@ -247,10 +203,14 @@
     loadingEarlier={reader.loadingEarlier}
     loadingLater={reader.loadingLater}
     pageError={reader.pageError}
-    onEarlier={() => reader.earlier()}
-    onLater={() => reader.later()}
+    onEarlier={() => {
+      void reader.earlier();
+    }}
+    onLater={() => {
+      void reader.later();
+    }}
     onSimilar={(seq: number) => {
-      void showSimilar(seq);
+      void similar.show(machine, chunkRef(conversationId, seq));
     }}
     onSelect={(seq: number) => {
       selection =
@@ -264,13 +224,9 @@
     onClearSelection={() => {
       selection = null;
     }}
-    onContinue={folder === null
-      ? undefined
-      : () => {
-          void continueChat();
-        }}
+    onContinue={folder === null ? undefined : continueChat}
     {continueNote}
-    {continuing}
+    continuing={reader.continuing}
     onBack={back}
     onRetry={() => {
       void reader.load();
@@ -279,17 +235,17 @@
 </ItemFullscreen>
 
 <HistorySimilarSheet
-  open={similarOpen}
+  open={similar.open}
   groups={similarViews}
-  error={similarError}
+  error={similar.error}
   onOpen={(key: string, hit: string | null) => {
-    const group = similarGroups?.find((g) => g.key === key);
+    const group = similar.groups?.find((g) => g.key === key);
     if (!group) return;
     const target = hitTarget(group, hit);
-    similarOpen = false;
+    similar.close();
     router.navigate(historyReaderPath(target.machine, target.id, target.at));
   }}
   onClose={() => {
-    similarOpen = false;
+    similar.close();
   }}
 />

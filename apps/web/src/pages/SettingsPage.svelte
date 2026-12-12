@@ -1,5 +1,6 @@
 <script lang="ts">
   import type {
+    ConnectHubInput,
     MachineId,
     MachineSummary,
     UpdateSettingsPatch,
@@ -95,10 +96,6 @@
     pairing.stop();
   }
 
-  async function connectHub(input: { url: string; code: string; name?: string }) {
-    return hubLink.connect(input);
-  }
-
   const quotaFrom = quotaSources(machines);
   const groups = $derived(
     accountGroups({
@@ -133,11 +130,6 @@
     };
   }
 
-  /** The accounts new chats pick from, after one was added, signed in or signed out. */
-  function reloadPickable(machine: Machine) {
-    void (machine === null ? settings.load() : settings.loadMachine(machine));
-  }
-
   const accountActions = {
     onRename: (machine: Machine, name: string, label: string | null) => {
       void settings.update({ accountLabels: { [name]: label } }, machine);
@@ -145,25 +137,17 @@
     onMakeDefault: (machine: Machine, name: string | null) => {
       void settings.update({ defaultAccount: name }, machine);
     },
-    onAdd: async (machine: Machine, name: string) => {
-      const added = await accounts.add(machine, name);
-      if (added) reloadPickable(machine);
-      return added;
-    },
+    onAdd: (machine: Machine, name: string) => accounts.add(machine, name),
     onSignIn: (machine: Machine, name: string) => {
       void accounts.startLogin(machine, name);
     },
     onSubmitCode: (machine: Machine, name: string, code: string) => {
-      void accounts.submitCode(machine, name, code).then((signedIn) => {
-        if (signedIn) reloadPickable(machine);
-      });
+      void accounts.submitCode(machine, name, code);
     },
     onCloseSignIn: (machine: Machine, name: string) => {
       void accounts.cancelLogin(machine, name);
     },
-    onSignOut: async (machine: Machine, name: string) => {
-      if (await accounts.logout(machine, name)) reloadPickable(machine);
-    },
+    onSignOut: (machine: Machine, name: string) => accounts.logout(machine, name),
   };
 
   /** A small screen stacks the section on the list; a large one swaps it in place. */
@@ -229,21 +213,23 @@
         connected={pairing.connected}
         preparing={pairing.busy}
         pairingError={pairing.error}
+        busy={machines.busy}
         onAdd={startAdding}
         onCloseAdd={stopAdding}
         onRename={(machine: MachineSummary, name: string) => machines.rename(machine.id, name)}
-        onAllowAgents={(machine: MachineSummary, allow: boolean) =>
-          machines.setAllowAgents(machine.id, allow)}
-        onRemove={async (machine: MachineSummary) => {
-          await machines.remove(machine.id);
+        onAllowAgents={(machine: MachineSummary, allow: boolean) => {
+          void machines.setAllowAgents(machine.id, allow);
         }}
+        onRemove={(machine: MachineSummary) => machines.remove(machine.id)}
       />
       <HubLinkSettings
         status={hubLink.status}
         busy={hubLink.busy}
         error={hubLink.error}
-        onConnect={connectHub}
-        onDisconnect={() => hubLink.disconnect()}
+        onConnect={(input: ConnectHubInput) => hubLink.connect(input)}
+        onDisconnect={() => {
+          void hubLink.disconnect();
+        }}
       />
     {:else}
       <DeviceSettings

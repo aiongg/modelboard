@@ -49,6 +49,7 @@
     setPairingStore,
     setDiffStores,
     setFilesStores,
+    setFoldersStore,
     setRouter,
     setGithubStore,
     setHistoryStore,
@@ -71,6 +72,7 @@
   import { SettingsStore } from './lib/state/settingsStore.svelte.ts';
   import { DiffStores } from './lib/state/diffStore.svelte.ts';
   import { FilesStores } from './lib/state/filesStore.svelte.ts';
+  import { FoldersStore } from './lib/state/foldersStore.svelte.ts';
   import { UploadsStore } from './lib/state/uploadsStore.svelte.ts';
   import { ViewportStore } from './lib/state/viewportStore.svelte.ts';
   import { WorkspacesStore } from './lib/state/workspacesStore.svelte.ts';
@@ -174,7 +176,11 @@
     router: machineRouter,
   });
   const historyGateway = createHttpHistoryGateway(slowHttp);
-  const accountsStore = new AccountsStore(createHttpAccountsGateway(slowHttp));
+  const accountsStore = new AccountsStore(createHttpAccountsGateway(slowHttp), {
+    // New chats pick from the accounts an instance's settings list.
+    onChanged: (machine) =>
+      void (machine === null ? settingsStore.load() : settingsStore.loadMachine(machine)),
+  });
   // Offline machines are skipped, so they never hold up the others.
   const onlineMachines = () => [
     null,
@@ -247,6 +253,7 @@
   setUploadsStore(uploadsStore);
   setFilesStores(new FilesStores(createHttpFileGateway(http, { routes: machineRouter })));
   setDiffStores(new DiffStores(createHttpDiffGateway(http)));
+  setFoldersStore(new FoldersStore(workspaceGateway, workspacesStore));
   void authStore.check();
 
   const signedIn = $derived(authStore.state.kind === 'authenticated');
