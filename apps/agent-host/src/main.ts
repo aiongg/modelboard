@@ -2,6 +2,7 @@ import { unlinkSync } from 'node:fs';
 import {
   ClaudeAccountDirectory,
   createDatabase,
+  databaseLabel,
   createRepositories,
   KyselyTransactionRunner,
   makeUseCases,
@@ -67,8 +68,13 @@ const main = async (): Promise<void> => {
   const config = loadConfig();
   const logger = createLogger(config);
 
-  const db = createDatabase(config.databasePath);
-  await runMigrations(db);
+  const database = createDatabase(config.database, {
+    onPoolError: (err) => {
+      logger.error({ err }, 'database connection error');
+    },
+  });
+  await runMigrations(database);
+  const { db } = database;
 
   const repos = createRepositories(db, logger);
   const bus = new HostEventBus();
@@ -146,7 +152,12 @@ const main = async (): Promise<void> => {
       inProcess ??
       (config.workerMode === 'detached'
         ? new DetachedWorkerLauncher({ ...workerOptions, logDir: config.workerLogDir })
-        : new SystemdWorkerLauncher({ ...workerOptions, memoryMax: config.workerMemoryMax })),
+        : new SystemdWorkerLauncher({
+            ...workerOptions,
+            memoryMax: config.workerMemoryMax,
+            // The URL holds the password; detached and in-process workers inherit it.
+            passEnv: config.database.dialect === 'postgres' ? ['DATABASE_URL'] : [],
+          })),
     socketsDir: config.agentSocketsDir,
     repos,
     records: new AgentRecords(
@@ -205,7 +216,7 @@ const main = async (): Promise<void> => {
       socket: config.socketPath,
       workers: config.agentSocketsDir,
       workerMode: config.workerMode,
-      db: config.databasePath,
+      db: databaseLabel(config.database),
       claude: config.claudeBin,
     },
     'agent host listening',

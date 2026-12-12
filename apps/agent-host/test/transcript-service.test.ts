@@ -48,7 +48,7 @@ const S3 = 'aaaaaaaa-0000-4000-8000-000000000003';
 const NOW = '2026-01-02T03:04:05.000Z' as Timestamp;
 
 let home: string;
-let db: ReturnType<typeof createDatabase>;
+let db: ReturnType<typeof createDatabase>['db'];
 let repos: Repositories;
 let agentId: AgentId;
 let cwd: string;
@@ -61,8 +61,8 @@ beforeEach(async () => {
   home = mkdtempSync(join(tmpdir(), 'modelboard-transcripts-'));
   cwd = join(home, 'proj');
   mkdirSync(cwd);
-  db = createDatabase(':memory:');
-  await runMigrations(db);
+  db = createDatabase({ dialect: 'sqlite', path: ':memory:' }).db;
+  await runMigrations({ db, dialect: 'sqlite' });
   repos = createRepositories(db);
   const useCases = makeUseCases({
     repos,

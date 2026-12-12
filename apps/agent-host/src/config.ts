@@ -1,7 +1,8 @@
 import { accessSync, constants, mkdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
-import { defaultSocketPath } from '@modelboard/core';
+import { defaultSocketPath, isPostgresUrl } from '@modelboard/core';
+import type { DatabaseConfig } from '@modelboard/core';
 import { untildify } from '@modelboard/shared';
 import { z } from 'zod';
 
@@ -27,6 +28,15 @@ const optionalString = z.preprocess((v) => (v === '' ? undefined : v), z.string(
 
 const EnvSchema = z.object({
   DATABASE_PATH: optionalString,
+  /** Not echoed in errors: it holds the password. */
+  DATABASE_URL: optionalString.refine(
+    (v) => v === undefined || isPostgresUrl(v),
+    'expected a postgres:// or postgresql:// URL',
+  ),
+  DATABASE_POOL_SIZE: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.coerce.number().int().min(1).optional(),
+  ),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   CLAUDE_ACCOUNT_CMD: optionalString,
@@ -61,7 +71,10 @@ const EnvSchema = z.object({
 });
 
 export interface Config {
+  /** The SQLite file; its folder also holds the worker logs. */
   databasePath: string;
+  /** `DATABASE_URL` when set, else the SQLite file. */
+  database: DatabaseConfig;
   logLevel: string;
   nodeEnv: 'development' | 'production' | 'test';
   homeDir: string;
@@ -124,8 +137,12 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
   }
   const socketPath = untildify(e.AGENT_HOST_SOCKET ?? defaultSocketPath(e.XDG_RUNTIME_DIR), home);
   const mac = process.platform === 'darwin';
+  const database: DatabaseConfig = e.DATABASE_URL
+    ? { dialect: 'postgres', url: e.DATABASE_URL, poolSize: e.DATABASE_POOL_SIZE }
+    : { dialect: 'sqlite', path: databasePath };
   return {
     databasePath,
+    database,
     logLevel: e.LOG_LEVEL,
     nodeEnv: e.NODE_ENV,
     homeDir: home,
