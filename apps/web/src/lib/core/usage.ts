@@ -43,6 +43,30 @@ export const formatAge = (ms: number): string =>
 export const isCacheExpired = (lastActivityAt: string | null, now: number): boolean =>
   lastActivityAt !== null && now - Date.parse(lastActivityAt) > CACHE_TTL_MS;
 
+/** Idle time up to which the cache counts as warm: short of its lifetime, so a send still finds it. */
+export const CACHE_WARM_MS = 55 * MINUTE;
+/** A warm chat this large costs a lot per turn even with the cache. */
+const LARGE_CONTEXT_TOKENS = 300_000;
+/** An expired chat this large rewrites a costly cache on its next turn. */
+const COSTLY_REWRITE_TOKENS = 150_000;
+
+export type ContextTone = 'neutral' | 'success' | 'warning' | 'danger';
+
+/**
+ * The colour of a chat's context chip: what its next message costs, from how long it has been idle
+ * and how much context it holds. Neutral until both are known.
+ */
+export const contextTone = (
+  lastActivityAt: string | null,
+  contextTokens: number | null,
+  now: number,
+): ContextTone => {
+  if (lastActivityAt === null || contextTokens === null) return 'neutral';
+  const warm = now - Date.parse(lastActivityAt) < CACHE_WARM_MS;
+  if (warm) return contextTokens >= LARGE_CONTEXT_TOKENS ? 'warning' : 'success';
+  return contextTokens >= COSTLY_REWRITE_TOKENS ? 'danger' : 'warning';
+};
+
 /** US dollars: two decimals from $1, up to four below it so small turns still show. */
 export const formatCost = (usd: number): string =>
   `$${usd.toLocaleString('en-US', {

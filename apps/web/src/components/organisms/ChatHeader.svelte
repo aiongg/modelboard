@@ -4,14 +4,15 @@
   import type { Attachment } from 'svelte/attachments';
   import type { AgentActivity } from '../../lib/core/agentStatus.ts';
   import type { PlanUsage } from '../types.ts';
-  import AccountPicker from '../molecules/AccountPicker.svelte';
+  import AccountList from '../molecules/AccountList.svelte';
   import AgentStatusBadge from '../molecules/AgentStatusBadge.svelte';
   import EditableTitle from '../molecules/EditableTitle.svelte';
+  import OverflowMenu from '../molecules/OverflowMenu.svelte';
 
   interface Props {
     agent: Agent;
     accounts: readonly Account[];
-    /** Plan usage of an account, shown in the account list. */
+    /** Plan usage of an account, shown in the menu's account list. */
     planUsage?: ((account: string | null) => PlanUsage | null) | undefined;
     onNeedQuota?: (() => void) | undefined;
     /** What the agent is doing, as the user should see it at a glance. */
@@ -22,7 +23,7 @@
     attach?: Attachment<HTMLElement> | undefined;
     /** Before the title: a grip or a back button. */
     leading?: Snippet | undefined;
-    /** At the end: a close button. */
+    /** After the menu, at the end: a close button. */
     trailing?: Snippet | undefined;
     onConfigure?: (patch: Partial<AgentConfigFields>) => void;
   }
@@ -66,19 +67,21 @@
     turnStartedAt={agent.turnStartedAt}
     showLabel={width >= NARROW || variant === 'preview' || activity === 'waiting'}
   />
-  <!-- Full screen, the account picker sits with the model under the composer. -->
-  {#if variant === 'window'}
-    <span class="account">
-      <AccountPicker
-        account={agent.account}
-        {accounts}
-        {planUsage}
-        onOpen={onNeedQuota}
-        compact={width < NARROW}
-        onChange={(account: string | null) => {
-          onConfigure?.({ account });
-        }}
-      />
+  {#if variant !== 'preview'}
+    <span class="menu">
+      <OverflowMenu label="Chat options" onOpen={onNeedQuota}>
+        {#snippet children(close: () => void)}
+          <AccountList
+            account={agent.account}
+            {accounts}
+            {planUsage}
+            onPick={(account: string | null) => {
+              close();
+              if (account !== agent.account) onConfigure?.({ account });
+            }}
+          />
+        {/snippet}
+      </OverflowMenu>
     </span>
   {/if}
   {@render trailing?.()}
@@ -163,7 +166,7 @@
     white-space: nowrap;
   }
 
-  .account {
+  .menu {
     display: inline-flex;
     flex: none;
     margin-left: auto;
