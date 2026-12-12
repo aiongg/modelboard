@@ -158,8 +158,14 @@
 
   // A diff view reads its file's diff, and again each time the status is read.
   $effect(() => {
-    void changes;
     if (!diffActive) return;
+    const target = path;
+    untrack(() => {
+      actions.onLoadChangeDiff(target);
+    });
+  });
+  $effect(() => {
+    if (changes === null || !diffActive) return;
     const target = path;
     untrack(() => {
       actions.onLoadChangeDiff(target);

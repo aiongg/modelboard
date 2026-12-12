@@ -17,8 +17,8 @@
     /** What the window shows for `data`. */
     view: DiffWindowView;
     data: DiffData;
-    /** Reads the changed files, the open file and the branches again. */
-    onLoad: () => void;
+    /** Reads the changed files, the open file and the branches of `data` (again). */
+    onLoad: (data: DiffData) => void;
     /** What the window compares or shows changed (a branch picked, a file opened or left). */
     onChange: (change: Partial<DiffData>) => void;
     /** Opens a file window on `path`. */
@@ -43,12 +43,14 @@
   // Reads on mount and when the comparison or the shown file changes; what was read of them
   // before shows meanwhile.
   $effect(() => {
-    void [data.base, data.head, data.path];
-    untrack(onLoad);
+    const shown: DiffData = { base: data.base, head: data.head, path: data.path };
+    untrack(() => {
+      onLoad(shown);
+    });
   });
 
   const reload = () => {
-    onLoad();
+    onLoad(data);
   };
 
   // Hidden windows stay as they were; coming back on screen reads the repository again.

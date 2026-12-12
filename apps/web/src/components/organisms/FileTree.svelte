@@ -62,8 +62,7 @@
   // Scrolls to the target once its row is laid out.
   $effect(() => {
     const target = scrollTarget;
-    void rows;
-    if (target === null) return;
+    if (target === null || rows.length === 0) return;
     if (scrollTo(target)) untrack(() => (scrollTarget = null));
   });
 

@@ -13,8 +13,8 @@
   <DiffWindow
     view={ctx.diffView(item.data)}
     data={item.data}
-    onLoad={() => {
-      ctx.onDiffLoad(item.data, true);
+    onLoad={(data: DiffData) => {
+      ctx.onDiffLoad(data, true);
     }}
     {controls}
     onChange={(change: Partial<DiffData>) => {

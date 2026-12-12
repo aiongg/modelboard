@@ -11,13 +11,16 @@ const fakeGateway = () => {
   let text = 'one';
   let failing = false;
   const searches: { query: string; signal: AbortSignal | undefined }[] = [];
+  const read = vi.fn(() =>
+    Promise.resolve({ kind: 'text' as const, size: text.length, mtime, text }),
+  );
   const gateway: FileGateway = {
     stat: vi.fn(() =>
       failing
         ? Promise.reject(new GatewayError('offline', true))
         : Promise.resolve<FileStat>({ kind: 'file', size: text.length, mtime }),
     ),
-    read: vi.fn(() => Promise.resolve({ kind: 'text' as const, size: text.length, mtime, text })),
+    read,
     list: vi.fn(() => Promise.resolve([])),
     all: vi.fn(() => Promise.resolve({ paths: ['a.ts'], truncated: false })),
     search: (_workspaceId, query, _caseSensitive, signal) => {
@@ -28,6 +31,7 @@ const fakeGateway = () => {
   };
   return {
     gateway,
+    read,
     searches,
     edit: (next: string) => {
       text = next;
@@ -48,7 +52,7 @@ describe('FilesStore', () => {
     void store.load('a.ts');
     expect(store.file('a.ts').loading).toBe(true);
     await settle();
-    expect(fake.gateway.read).toHaveBeenCalledTimes(1);
+    expect(fake.read).toHaveBeenCalledTimes(1);
     const first = store.file('a.ts').data;
     expect(first?.kind === 'file' && first.content.text).toBe('one');
 
