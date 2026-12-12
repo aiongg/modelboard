@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import type { Attachment } from 'svelte/attachments';
+  import { modal } from '../../lib/actions/modal.ts';
   import { fitVisualViewport } from '../../lib/actions/visualViewport.ts';
 
   interface Props {
@@ -20,48 +20,16 @@
 
   let { open, onClose, label, placement = 'center', children }: Props = $props();
 
-  /**
-   * The content stays until a frame after the dialog closed. Chromium hands the focus back as
-   * the dialog closes, but until the next frame has rendered, removing the element that had the
-   * focus leaves the field it went back to unable to take typed text.
-   */
+  /** The content stays until a frame after the dialog closed (see `modal`). */
   let shown = $state(false);
-
-  /** Modal while open: focus stays inside, Escape and a backdrop press close it. */
-  const modal: Attachment<HTMLDialogElement> = (dialog) => {
-    if (open && !dialog.open) dialog.showModal();
-    else if (!open && dialog.open) dialog.close();
-    if (open) shown = true;
-    const onClosed = () => {
-      requestAnimationFrame(() => {
-        setTimeout(() => {
-          if (!dialog.open) shown = false;
-        });
-      });
-    };
-    const onCancel = (event: Event) => {
-      event.preventDefault();
-      onClose();
-    };
-    // The dialog has no padding, so a press on the dialog element itself is on the backdrop.
-    const onPointerDown = (event: PointerEvent) => {
-      if (event.target === dialog) onClose();
-    };
-    dialog.addEventListener('cancel', onCancel);
-    dialog.addEventListener('close', onClosed);
-    dialog.addEventListener('pointerdown', onPointerDown);
-    return () => {
-      dialog.removeEventListener('cancel', onCancel);
-      dialog.removeEventListener('close', onClosed);
-      dialog.removeEventListener('pointerdown', onPointerDown);
-    };
-  };
 </script>
 
 <dialog
   class="dialog {placement}"
   aria-label={label}
-  {@attach modal}
+  {@attach modal(open, onClose, (value) => {
+    shown = value;
+  })}
   {@attach placement === 'palette' ? fitVisualViewport : undefined}
 >
   {#if open || shown}
