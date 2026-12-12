@@ -1,8 +1,8 @@
-// The transcript index `history/index.py` keeps: a separate SQLite file it owns and alone writes.
+// The transcript index the history indexer (infrastructure/history/index-writer.ts) keeps: a separate SQLite file it owns and alone writes.
 // Readers open it read-only. Ids here are the index's: Claude session ids and subagent ids.
 // Account UUIDs and working directories are left for the caller to turn into names and projects.
 
-/** Search filters, as index.py's filter_sql takes them. */
+/** Search filters. */
 export interface IndexFilters {
   /** Exact working directories; an empty list matches nothing. null: any. */
   cwds: readonly string[] | null;

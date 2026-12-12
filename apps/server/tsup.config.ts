@@ -5,6 +5,8 @@ export default defineConfig({
     main: 'src/main.ts',
     // SqliteTranscriptIndex starts this worker from next to the bundle.
     'history-index-worker': '../../packages/core/src/infrastructure/history/index-worker.ts',
+    // bin/modelboard-history runs this: update, stats and search of the history index.
+    'history-cli': '../../packages/core/src/infrastructure/history/history-cli.ts',
   },
   format: 'esm',
   platform: 'node',
