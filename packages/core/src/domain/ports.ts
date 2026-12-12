@@ -451,6 +451,11 @@ export interface GitSource {
     path: string,
     maxBytes: number,
   ): Promise<GitResult<DiffSide>>;
+  /**
+   * Whether the head is already part of the base (their merge base is the head), so the range
+   * shows no changes: a pull request merged with a merge commit, for one.
+   */
+  headInBase(cwd: string, range: GitRange): Promise<GitResult<boolean>>;
   /** The URL a remote fetches from, or null when there is no such remote. */
   remoteUrl(cwd: string, remote: string): Promise<string | null>;
   /**

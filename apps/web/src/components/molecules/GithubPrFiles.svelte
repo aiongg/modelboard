@@ -46,7 +46,7 @@
       {:else}
         {#if listed.source === 'gh'}
           <p class="quiet">
-            This folder is not a clone of the repository, so diffs show the changed lines only.
+            These diffs come from GitHub, so they show the changed lines with little context.
           </p>
         {/if}
         <DiffFileList files={listed.files} shown={openPath} {onOpen} />

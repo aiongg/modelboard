@@ -164,4 +164,30 @@ describe('pull request diff from the workspace clone', () => {
     expect(other).toMatchObject({ ok: true, source: 'gh' });
     expect(ghCalls).toEqual([7]);
   });
+
+  it('reads a merged PR, whose head the base already holds, from gh', async () => {
+    const author = join(root, 'author');
+    git(author, 'merge', '-q', '--no-ff', '-m', 'merge pr', 'pr');
+    git(author, 'push', '-q', join(root, 'remotes', 'Owner', 'Name.git'), 'main');
+    const ghCalls: number[] = [];
+    const useCases = makeGithubUseCases({
+      repos: { workspaces: { findById: () => Promise.resolve({ path: work }) } },
+      git: new GitCli(),
+      fs: new NodeFileSystem(work),
+      github: {
+        pullRequestDiff: (_repo: string, number: number) => {
+          ghCalls.push(number);
+          return Promise.resolve({ ok: true, text: GH_DIFF });
+        },
+      },
+    } as never);
+    expect(await useCases.diff('w' as never, 'owner/name', 7, 'main')).toMatchObject({
+      ok: true,
+      source: 'gh',
+    });
+    const path = parseUnifiedDiff(GH_DIFF)[0]?.file.path ?? '';
+    const file = await useCases.diffFile('w' as never, 'owner/name', 7, 'main', path);
+    expect(file.ok).toBe(true);
+    expect(ghCalls).toEqual([7, 7]);
+  });
 });

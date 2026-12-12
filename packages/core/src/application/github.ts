@@ -66,7 +66,8 @@ export const makeGithubUseCases = ({ github, repos, git, fs }: CoreDeps) => {
 
     /**
      * A pull request's changed files: from the workspace's clone when its origin is `repo`
-     * (fetched again each time), else from `gh pr diff`.
+     * (fetched again each time), else from `gh pr diff`. A merged PR whose head the base already
+     * holds has no changes in `base...head`, so it reads `gh pr diff` too.
      */
     diff: async (
       workspaceId: WorkspaceId,
@@ -78,14 +79,18 @@ export const makeGithubUseCases = ({ github, repos, git, fs }: CoreDeps) => {
       if (await isCloneOf(cwd, repo)) {
         const fetched = await fetchPullRequest(cwd, number, base);
         if (!fetched.ok) return { ok: false, message: fetched.message };
-        const listed = await git.files(cwd, pullRequestRange(number));
-        if (!listed.ok) return { ok: false, message: listed.message };
-        return {
-          ok: true,
-          source: 'git',
-          files: listed.value.files,
-          truncated: listed.value.truncated,
-        };
+        const merged = await git.headInBase(cwd, pullRequestRange(number));
+        if (!merged.ok) return { ok: false, message: merged.message };
+        if (!merged.value) {
+          const listed = await git.files(cwd, pullRequestRange(number));
+          if (!listed.ok) return { ok: false, message: listed.message };
+          return {
+            ok: true,
+            source: 'git',
+            files: listed.value.files,
+            truncated: listed.value.truncated,
+          };
+        }
       }
       const diff = await github.pullRequestDiff(repo, number, cwd);
       if (!diff.ok) return diff;
@@ -108,16 +113,19 @@ export const makeGithubUseCases = ({ github, repos, git, fs }: CoreDeps) => {
     ): Promise<GithubDiffFileResponse> => {
       const cwd = await folderOf(workspaceId);
       if (await isCloneOf(cwd, repo)) {
-        const read = () =>
-          diffFile(git, fs, cwd, pullRequestRange(number), path, GITHUB_DIFF_FILE_MAX_BYTES);
-        let result = await read();
+        const range = pullRequestRange(number);
+        let merged = await git.headInBase(cwd, range);
         // The list fetches the refs; without them (another clone, refs removed) fetch once here.
-        if (!result.ok && result.reason === 'bad_ref') {
+        if (!merged.ok && merged.reason === 'bad_ref') {
           const fetched = await fetchPullRequest(cwd, number, base);
           if (!fetched.ok) return { ok: false, message: fetched.message };
-          result = await read();
+          merged = await git.headInBase(cwd, range);
         }
-        return result.ok ? result : { ok: false, message: result.message };
+        if (!merged.ok) return { ok: false, message: merged.message };
+        if (!merged.value) {
+          const result = await diffFile(git, fs, cwd, range, path, GITHUB_DIFF_FILE_MAX_BYTES);
+          return result.ok ? result : { ok: false, message: result.message };
+        }
       }
       const diff = await github.pullRequestDiff(repo, number, cwd);
       if (!diff.ok) return diff;

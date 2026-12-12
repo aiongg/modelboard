@@ -349,6 +349,13 @@ export class GitCli implements GitSource {
     return { ok: true, value: sideOf(result.stdout) };
   }
 
+  async headInBase(cwd: string, range: GitRange): Promise<GitResult<boolean>> {
+    const resolved = await this.#resolve(cwd, range);
+    if (!resolved.ok) return resolved;
+    const { headSha, mergeBase } = resolved.value;
+    return { ok: true, value: headSha !== null && headSha === mergeBase };
+  }
+
   async remoteUrl(cwd: string, remote: string): Promise<string | null> {
     if (!REMOTE_NAME.test(remote)) return null;
     const result = await this.#run(cwd, ['config', '--get', `remote.${remote}.url`]);
@@ -483,6 +490,8 @@ export const NO_GIT: GitSource = {
   patch: () =>
     Promise.resolve({ ok: false, reason: 'failed', message: 'git is not available here' }),
   blob: () =>
+    Promise.resolve({ ok: false, reason: 'failed', message: 'git is not available here' }),
+  headInBase: () =>
     Promise.resolve({ ok: false, reason: 'failed', message: 'git is not available here' }),
   remoteUrl: () => Promise.resolve(null),
   fetchRefs: () =>
