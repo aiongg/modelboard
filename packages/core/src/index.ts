@@ -64,7 +64,13 @@ export { GitCli, NO_GIT } from './infrastructure/git-cli.ts';
 export { GhCliGithub } from './infrastructure/gh-cli-github.ts';
 export { mapGraphqlResponse, buildQuery } from './infrastructure/github-graphql.ts';
 export { systemClock } from './infrastructure/clock.ts';
-export { createDatabase } from './infrastructure/db/database.ts';
+export { createDatabase, databaseLabel, isPostgresUrl } from './infrastructure/db/database.ts';
+export type {
+  AppDatabase,
+  DatabaseConfig,
+  DatabaseDialect,
+  DatabaseOptions,
+} from './infrastructure/db/database.ts';
 export { runMigrations } from './infrastructure/db/migrate.ts';
 export type { Database } from './infrastructure/db/schema.ts';
 export { NodeFileSystem } from './infrastructure/node-file-system.ts';

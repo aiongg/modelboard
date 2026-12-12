@@ -1,12 +1,18 @@
 import type { FileEntry } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
-import { ancestorFolders, treeRows } from './fileTree.ts';
+import { ancestorFolders, foldersShowing, treeRows } from './fileTree.ts';
 
 describe('file tree', () => {
   it('lists the folders holding a path', () => {
     expect(ancestorFolders('')).toEqual(['']);
     expect(ancestorFolders('a.ts')).toEqual(['']);
     expect(ancestorFolders('src/lib/a.ts')).toEqual(['', 'src', 'src/lib']);
+  });
+
+  it('opens the folders holding a path, and the path itself when it is an open folder', () => {
+    expect(foldersShowing('src/lib/a.ts', false)).toEqual(['', 'src', 'src/lib']);
+    expect(foldersShowing('src/lib', true)).toEqual(['', 'src', 'src/lib']);
+    expect(foldersShowing('', true)).toEqual(['']);
   });
 
   it('shows expanded folders depth first, loading until listed', () => {

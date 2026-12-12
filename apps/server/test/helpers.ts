@@ -85,15 +85,15 @@ export const buildTestApp = async (
   const authFile = join(home, '.config', 'modelboard', 'auth.json');
   const hubLinkFile = join(home, '.config', 'modelboard', 'hub-link.json');
   mkdirSync(join(home, 'proj'));
-  const db = createDatabase(':memory:');
-  await runMigrations(db);
+  const db = createDatabase({ dialect: 'sqlite', path: ':memory:' }).db;
+  await runMigrations({ db, dialect: 'sqlite' });
   const hub = new RealtimeHub();
   const fs = new NodeFileSystem(home);
   const chatSearchCmd = join(home, 'chat-search');
   const repos = createRepositories(db);
   const useCases = makeUseCases({
     repos,
-    tx: new KyselyTransactionRunner(db),
+    tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
     clock: systemClock,
     events: hub,
     fs,

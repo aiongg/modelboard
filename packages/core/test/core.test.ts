@@ -51,7 +51,7 @@ const ACCOUNTS: Account[] = [
 
 let home: string;
 let outside: string;
-let db: ReturnType<typeof createDatabase>;
+let db: ReturnType<typeof createDatabase>['db'];
 let events: { workspaceId: string; event: WorkspaceEvent }[];
 
 /** Stores a legacy chat row (the pickup tests read rows as their transcript). */
@@ -64,7 +64,7 @@ const seedLegacyRow = async (entry: AgentEntryDraft): Promise<void> => {
 };
 
 const setup = async () => {
-  await runMigrations(db);
+  await runMigrations({ db, dialect: 'sqlite' });
   const fs = new NodeFileSystem(home);
   const repos = createRepositories(db);
   /** Reads the stored rows as the transcript. */
@@ -78,7 +78,7 @@ const setup = async () => {
   };
   const deps = {
     repos,
-    tx: new KyselyTransactionRunner(db),
+    tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
     clock: systemClock,
     events: {
       publish: (workspaceId: string, event: WorkspaceEvent) => {
@@ -104,7 +104,7 @@ beforeEach(() => {
   mkdirSync(join(home, 'other'));
   symlinkSync(join(home, 'proj'), join(home, 'proj-link'));
   symlinkSync(outside, join(home, 'escape'));
-  db = createDatabase(':memory:');
+  db = createDatabase({ dialect: 'sqlite', path: ':memory:' }).db;
   events = [];
 });
 
@@ -116,7 +116,7 @@ afterEach(async () => {
 
 describe('migrations', () => {
   it('migrates a 0001 database with a note, dropping the workspace-less board', async () => {
-    await runMigrations(db, '0001_initial');
+    await runMigrations({ db, dialect: 'sqlite' }, '0001_initial');
     const now = new Date().toISOString();
     await sql`insert into boards (id, name, created_at, updated_at) values ('b1', 'Old', ${now}, ${now})`.execute(
       db,

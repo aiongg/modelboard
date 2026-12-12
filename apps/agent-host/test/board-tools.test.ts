@@ -18,7 +18,7 @@ import { newAgentId, newItemId, newWorkspaceId } from '@modelboard/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { forwardedHostTools, hostTools } from '../src/tools/index.ts';
 
-const db = createDatabase(':memory:');
+const db = createDatabase({ dialect: 'sqlite', path: ':memory:' }).db;
 
 afterEach(async () => {
   await db.destroy();
@@ -26,10 +26,10 @@ afterEach(async () => {
 
 describe('board tools', () => {
   it('match what workers offer and hand a stale writer the current note', async () => {
-    await runMigrations(db);
+    await runMigrations({ db, dialect: 'sqlite' });
     const deps = {
       repos: createRepositories(db),
-      tx: new KyselyTransactionRunner(db),
+      tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
       clock: systemClock,
       events: { publish: () => undefined },
       fs: new NodeFileSystem('/'),

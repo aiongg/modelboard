@@ -1,29 +1,28 @@
 <script lang="ts">
-  import type { DiffFilesResponse } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
   import { changeMarks, NO_MARKS } from '../../lib/core/changeMarks.ts';
-  import type { FileSource } from '../types.ts';
+  import type { WorkspaceFilesActions, WorkspaceFilesData } from '../types.ts';
   import FileChanges from './FileChanges.svelte';
   import FileSidebar from './FileSidebar.svelte';
 
   interface Props {
     /** The top bar: the workspace switcher. */
     header: Snippet;
-    source: FileSource;
-    /** The working tree's git changes; null until fetched. */
-    changes: DiffFilesResponse | null;
+    files: WorkspaceFilesData;
+    actions: WorkspaceFilesActions;
     /** Opens a file, at a line or not, full screen. */
     onOpenFile: (path: string, line: number | null) => void;
     /** Opens a changed file's diff full screen. */
     onOpenChange: (path: string) => void;
   }
 
-  let { header, source, changes, onOpenFile, onOpenChange }: Props = $props();
+  let { header, files, actions, onOpenFile, onOpenChange }: Props = $props();
 
   let query = $state('');
   let caseSensitive = $state(false);
   let collapsed = $state(false);
 
+  const changes = $derived(files.changes);
   const changeFiles = $derived(changes?.ok ? changes.files : []);
   const marks = $derived(changes?.ok ? changeMarks(changes.files) : NO_MARKS);
 </script>
@@ -45,7 +44,8 @@
   <header class="header">{@render header()}</header>
   <div class="body">
     <FileSidebar
-      {source}
+      {files}
+      {actions}
       path=""
       isFolder={true}
       text={null}

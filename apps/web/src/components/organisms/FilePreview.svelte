@@ -1,14 +1,15 @@
 <script lang="ts">
   import FileCode from '@lucide/svelte/icons/file-code';
-  import { fileMedia, type FileContent, type FileEntry } from '@modelboard/shared';
+  import { untrack } from 'svelte';
   import { tap } from '../../lib/actions/tap.ts';
   import { whenVisible } from '../../lib/actions/visible.ts';
   import { fileTitle, firstLines, formatBytes } from '../../lib/core/files.ts';
   import Icon from '../atoms/Icon.svelte';
-  import type { FileSource, WindowControls } from '../types.ts';
+  import type { WindowControls, WorkspaceFilesActions, WorkspaceFilesData } from '../types.ts';
 
   interface Props {
-    source: FileSource;
+    files: WorkspaceFilesData;
+    actions: WorkspaceFilesActions;
     path: string;
     rootName: string;
     /** From the `BoardWindow` around the file. */
@@ -17,43 +18,46 @@
     onOpen: () => void;
   }
 
-  let { source, path, rootName, controls, onOpen }: Props = $props();
+  let { files, actions, path, rootName, controls, onOpen }: Props = $props();
 
   const PREVIEW_LINES = 60;
 
-  let content = $state<FileContent | null>(null);
-  let entries = $state<FileEntry[] | null>(null);
-  let failed = $state<string | null>(null);
   let seen = $state(false);
 
-  // Loads once the preview is on screen, and again when the window shows another path.
+  const file = $derived(files.file(path));
+  const isDir = $derived(file.data?.kind === 'dir');
+  const content = $derived(file.data?.kind === 'file' ? file.data.content : null);
+  const entries = $derived(isDir ? (files.listings.get(path) ?? null) : null);
+  const failed = $derived(file.error ?? (isDir ? (files.listErrors.get(path) ?? null) : null));
+
+  // Reads once the preview is on screen, and again when the window shows another path.
   $effect(() => {
     if (!seen) return;
     const target = path;
-    const media = fileMedia(target);
-    let stale = false;
-    content = null;
-    entries = null;
-    failed = null;
-    source
-      .stat(target)
-      .then(async (stat) => {
-        if (stat.kind === 'dir') {
-          const listed = await source.list(target);
-          if (!stale) entries = listed;
-        } else if (media) {
-          if (!stale) content = { kind: media.kind, size: stat.size, mtime: stat.mtime };
-        } else {
-          const read = await source.read(target);
-          if (!stale) content = read;
-        }
-      })
-      .catch((err: unknown) => {
-        if (!stale) failed = err instanceof Error ? err.message : String(err);
-      });
-    return () => {
-      stale = true;
-    };
+    untrack(() => {
+      actions.onLoad(target);
+    });
+  });
+
+  // A read dropped from memory is made again, once per path.
+  let reloaded: string | null = null;
+  $effect(() => {
+    if (!seen || file.data !== null || file.loading || file.error !== null) return;
+    if (reloaded === path) return;
+    const target = path;
+    reloaded = target;
+    untrack(() => {
+      actions.onLoad(target);
+    });
+  });
+
+  // A folder shows its entries.
+  $effect(() => {
+    if (!seen || !isDir) return;
+    const target = path;
+    untrack(() => {
+      actions.onList(target);
+    });
   });
 </script>
 
@@ -85,7 +89,7 @@
       {:else if content?.kind === 'text'}
         <pre class="code">{firstLines(content.text ?? '', PREVIEW_LINES)}</pre>
       {:else if content?.kind === 'image'}
-        <img class="image" src={source.rawUrl(path)} alt={path} />
+        <img class="image" src={files.rawUrl(path)} alt={path} />
       {:else if content}
         <p class="muted">
           {content.kind === 'pdf' ? 'PDF' : 'Binary file'}, {formatBytes(content.size)}
