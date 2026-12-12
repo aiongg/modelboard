@@ -7,10 +7,10 @@ const NOW = '2026-01-01T00:00:00.000Z' as Timestamp;
 const A = '00000000-0000-4000-8000-00000000000a' as AgentId;
 const B = '00000000-0000-4000-8000-00000000000b' as AgentId;
 
-let db: ReturnType<typeof createDatabase>;
+let db: ReturnType<typeof createDatabase>['db'];
 
 beforeEach(() => {
-  db = createDatabase(':memory:');
+  db = createDatabase({ dialect: 'sqlite', path: ':memory:' }).db;
 });
 afterEach(async () => {
   await db.destroy();
@@ -34,7 +34,7 @@ const entry = async (agent: string, id: string, seq: number, kind: string, data:
 
 describe('migration 0006', () => {
   it('moves metadata to marks with anchors and keeps content rows', async () => {
-    await runMigrations(db, '0003_window_agent_id');
+    await runMigrations({ db, dialect: 'sqlite' }, '0003_window_agent_id');
     await seedAgent(A, 'sess-a');
     await seedAgent(B, null);
     await entry(A, 'u1', 1, 'user_message', { text: 'hi', source: 'user' });
@@ -45,7 +45,7 @@ describe('migration 0006', () => {
     await entry(A, 'r1', 6, 'turn_result', {});
     await entry(B, 'n1', 1, 'notice', { text: 'n' });
 
-    await runMigrations(db);
+    await runMigrations({ db, dialect: 'sqlite' });
 
     const marks = await db.selectFrom('agent_marks').selectAll().orderBy('id').execute();
     expect(
@@ -87,7 +87,7 @@ describe('transcript repositories', () => {
   });
 
   it('numbers marks per agent, and lists without N+1', async () => {
-    await runMigrations(db);
+    await runMigrations({ db, dialect: 'sqlite' });
     await seedAgent(A, null);
     await seedAgent(B, null);
     const { marks } = createRepositories(db);
@@ -111,7 +111,7 @@ describe('transcript repositories', () => {
   });
 
   it('assigns session ordinals once per session id', async () => {
-    await runMigrations(db);
+    await runMigrations({ db, dialect: 'sqlite' });
     await seedAgent(A, null);
     const { sessions } = createRepositories(db);
     expect((await sessions.upsert(A, 's1', NOW)).ordinal).toBe(1);
@@ -125,7 +125,7 @@ describe('transcript repositories', () => {
   });
 
   it('lists, deletes and finds agents of legacy entries', async () => {
-    await runMigrations(db);
+    await runMigrations({ db, dialect: 'sqlite' });
     await seedAgent(A, null);
     await entry(A, 'e1', 1, 'assistant_text', { text: 'x' });
     await entry(A, 'e2', 2, 'assistant_text', { text: 'y' });
