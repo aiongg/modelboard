@@ -8,6 +8,13 @@ export const ancestorFolders = (path: string): string[] => {
   return folders;
 };
 
+/** The folders a tree opens to show `path`: those holding it, and `path` itself if `open`. */
+export const foldersShowing = (path: string, open: boolean): string[] => {
+  const folders = ancestorFolders(path);
+  if (open && path !== '') folders.push(path);
+  return folders;
+};
+
 export interface TreeRow {
   path: string;
   name: string;

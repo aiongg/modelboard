@@ -11,8 +11,11 @@
   <DiffCard {item} {controls} {ctx} />
 {:else}
   <DiffWindow
-    source={ctx.diff}
+    view={ctx.diffView(item.data)}
     data={item.data}
+    onLoad={(data: DiffData) => {
+      ctx.onDiffLoad(data, true);
+    }}
     {controls}
     onChange={(change: Partial<DiffData>) => {
       ctx.onDiffChange(item.id, change);

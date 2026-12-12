@@ -1,7 +1,8 @@
 import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { defaultSocketPath } from '@modelboard/core';
+import { defaultSocketPath, isPostgresUrl } from '@modelboard/core';
+import type { DatabaseConfig } from '@modelboard/core';
 import { FALLBACK_MODELS, untildify } from '@modelboard/shared';
 import type { ModelOption } from '@modelboard/shared';
 import { z } from 'zod';
@@ -17,6 +18,15 @@ const EnvSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(8521),
   HOST: z.string().min(1).default('127.0.0.1'),
   DATABASE_PATH: optionalString,
+  /** Not echoed in errors: it holds the password. */
+  DATABASE_URL: optionalString.refine(
+    (v) => v === undefined || isPostgresUrl(v),
+    'expected a postgres:// or postgresql:// URL',
+  ),
+  DATABASE_POOL_SIZE: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.coerce.number().int().min(1).optional(),
+  ),
   STATIC_DIR: optionalString,
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
@@ -41,7 +51,8 @@ const EnvSchema = z.object({
 export interface Config {
   port: number;
   host: string;
-  databasePath: string;
+  /** `DATABASE_URL` when set, else the SQLite file `DATABASE_PATH`. */
+  database: DatabaseConfig;
   staticDir: string | undefined;
   logLevel: string;
   nodeEnv: 'development' | 'production' | 'test';
@@ -104,14 +115,20 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     throw new Error('Invalid configuration:\n  AUTH_MODE: disabled is refused in production');
   }
   const home = homedir();
-  const databasePath = e.DATABASE_PATH
-    ? resolve(e.DATABASE_PATH)
-    : resolve(repoRoot, 'data/modelboard.sqlite');
-  mkdirSync(dirname(databasePath), { recursive: true });
+  let database: DatabaseConfig;
+  if (e.DATABASE_URL) {
+    database = { dialect: 'postgres', url: e.DATABASE_URL, poolSize: e.DATABASE_POOL_SIZE };
+  } else {
+    const path = e.DATABASE_PATH
+      ? resolve(e.DATABASE_PATH)
+      : resolve(repoRoot, 'data/modelboard.sqlite');
+    mkdirSync(dirname(path), { recursive: true });
+    database = { dialect: 'sqlite', path };
+  }
   return {
     port: e.PORT,
     host: e.HOST,
-    databasePath,
+    database,
     staticDir: e.STATIC_DIR ? resolve(e.STATIC_DIR) : undefined,
     logLevel: e.LOG_LEVEL,
     nodeEnv: e.NODE_ENV,

@@ -7,7 +7,8 @@
 </script>
 
 <FilePreview
-  source={ctx.files}
+  files={ctx.files}
+  actions={ctx.fileActions}
   path={item.data.path}
   rootName={ctx.workspaceName}
   {controls}

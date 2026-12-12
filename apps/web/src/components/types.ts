@@ -12,10 +12,8 @@ import type {
   AgentStatus,
   DiffFileResponse,
   DiffFilesResponse,
-  FileContent,
   FileEntry,
-  FileStat,
-  GitBranchesResponse,
+  GitBranch,
   HistoryRole,
   ItemId,
   MessageId,
@@ -29,7 +27,8 @@ import type { AgentActivity } from '../lib/core/agentStatus.ts';
 import type { WrittenItem } from '../lib/core/boardWrites.ts';
 import type { FileRef } from '../lib/core/fileRefs.ts';
 import type { ItemChip } from '../lib/core/itemChips.ts';
-import type { DiffRange } from '../lib/ports/diffGateway.ts';
+import type { Loadable } from '../lib/core/loadable.ts';
+import type { FileShown } from '../lib/state/filesStore.svelte.ts';
 import type { ColdLimits } from '../lib/core/pickup.ts';
 import type { ShortcutId } from '../lib/core/shortcuts.ts';
 import type { AttachedItem, LiveDelta, OutgoingMessage } from '../lib/core/transcript.ts';
@@ -40,6 +39,20 @@ import type { AttachedItem, LiveDelta, OutgoingMessage } from '../lib/core/trans
 export type IconComponent = Component<LucideProps>;
 
 export type StatusTone = 'idle' | 'ok' | 'busy' | 'warning' | 'danger';
+
+/** A row of an `OverflowMenu`: it either runs an action or opens a second step. */
+export interface MenuRow {
+  /** Unique within the menu. */
+  id: string;
+  label: string;
+  icon: IconComponent;
+  /** Secondary text at the row's end, e.g. the current choice. */
+  detail?: string | undefined;
+  /** Replaces the rows, under a Back row; `close` shuts the menu after a pick. */
+  submenu?: Snippet<[close: () => void]> | undefined;
+  /** Runs after the menu has closed. */
+  onSelect?: (() => void) | undefined;
+}
 
 /** A tool is data: the rail renders one button per definition. */
 export interface ToolDefinition<Id extends string> {
@@ -261,28 +274,55 @@ export interface AgentChatActions {
   readonly onDismissError: () => void;
 }
 
-/** The git diffs of the workspace a diff window shows. */
-export interface DiffSource {
-  files(range: DiffRange): Promise<DiffFilesResponse>;
-  file(range: DiffRange, path: string): Promise<DiffFileResponse>;
-  branches(): Promise<GitBranchesResponse>;
-}
-
-/** The files of the workspace a file window shows; paths are relative to its folder. */
-export interface FileSource {
-  stat(path: string): Promise<FileStat>;
-  list(path: string): Promise<FileEntry[]>;
-  read(path: string): Promise<FileContent>;
-  /** Every file path of the workspace, for quick open. */
-  all(): Promise<AllFilesResponse>;
-  /** Lines of the workspace's files holding `query` as typed; `signal` cancels the search. */
-  search(query: string, caseSensitive: boolean, signal?: AbortSignal): Promise<SearchFilesResponse>;
+/**
+ * A workspace's files as its file windows and the Files tab show them; built by the page over
+ * the stores, so every read is live.
+ */
+export interface WorkspaceFilesData {
+  /** What `path` is: a folder, or a file with its content. */
+  file(path: string): Loadable<FileShown>;
+  /** Folder listings read so far: folders first, then files. */
+  readonly listings: ReadonlyMap<string, readonly FileEntry[]>;
+  /** Folders whose last listing failed, with why. */
+  readonly listErrors: ReadonlyMap<string, string>;
+  /** Every file path of the workspace, for quick open; null until read. */
+  readonly allFiles: AllFilesResponse | null;
+  /** Lines of the workspace's files holding `query` as typed, once `onSearch` asked for them. */
+  textSearch(query: string, caseSensitive: boolean): Loadable<SearchFilesResponse>;
   /** Where an image's or PDF's bytes load from. */
   rawUrl(path: string): string;
-  /** The working tree's git changes against `HEAD`; `{ ok: false }` when the folder is no repository. */
-  changes(): Promise<DiffFilesResponse>;
+  /** The working tree's git changes against `HEAD`; null until read. */
+  readonly changes: DiffFilesResponse | null;
   /** One file's working-tree diff against `HEAD`. */
-  changeDiff(path: string): Promise<DiffFileResponse>;
+  changeDiff(path: string): Loadable<DiffFileResponse>;
+}
+
+/** What file windows and the Files tab can ask for; the page turns each into a store action. */
+export interface WorkspaceFilesActions {
+  /** Reads `path` (again). */
+  readonly onLoad: (path: string) => void;
+  /** Reads `path` again if it changed on disk, and then the git changes. */
+  readonly onCheck: (path: string) => void;
+  /** Lists a folder (again). */
+  readonly onList: (folder: string) => void;
+  /** The file names are needed: read them unless the last answer is recent. */
+  readonly onNeedAllFiles: () => void;
+  /** Searches the workspace's text; call the returned function once the results are not shown. */
+  readonly onSearch: (query: string, caseSensitive: boolean) => () => void;
+  /** Reads the git changes, at most every few seconds. */
+  readonly onNeedChanges: () => void;
+  /** Reads a file's working-tree diff (again). */
+  readonly onLoadChangeDiff: (path: string) => void;
+}
+
+/** What a diff window shows for its comparison and file; built by the page over the store. */
+export interface DiffWindowView {
+  /** The changed files. */
+  readonly list: Loadable<DiffFilesResponse>;
+  /** The open file's diff; null when no file is open. */
+  readonly detail: Loadable<DiffFileResponse> | null;
+  /** Local branches, most recent first; empty until read. */
+  readonly branches: readonly GitBranch[];
 }
 
 export interface SettingsSectionView {

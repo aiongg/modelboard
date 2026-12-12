@@ -31,11 +31,11 @@ import {
 
 let home: string;
 let outside: string;
-let db: ReturnType<typeof createDatabase>;
+let db: ReturnType<typeof createDatabase>['db'];
 
 const deps = () => ({
   repos: createRepositories(db),
-  tx: new KyselyTransactionRunner(db),
+  tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
   clock: systemClock,
   events: { publish: () => undefined },
   fs: new NodeFileSystem(home),
@@ -70,7 +70,7 @@ beforeEach(() => {
   symlinkSync(join(home, 'secret.txt'), join(proj, 'secret-link'));
   symlinkSync(outside, join(proj, 'outside-link'));
   symlinkSync(join(proj, 'src'), join(proj, 'src-link'));
-  db = createDatabase(':memory:');
+  db = createDatabase({ dialect: 'sqlite', path: ':memory:' }).db;
 });
 
 afterEach(async () => {
@@ -85,7 +85,7 @@ const openProj = async (
   id: WorkspaceId;
   useCases: ReturnType<typeof makeUseCases>;
 }> => {
-  await runMigrations(db);
+  await runMigrations({ db, dialect: 'sqlite' });
   const useCases = makeUseCases({ ...deps(), textSearch });
   const { workspace } = await useCases.workspaces.openWorkspace({
     id: newWorkspaceId(),

@@ -16,6 +16,7 @@ import {
   GhCliGithub,
   GitCli,
   createDatabase,
+  databaseLabel,
   listenOnSocket,
   peerApiFiles,
   createRepositories,
@@ -65,8 +66,13 @@ const main = async (): Promise<void> => {
   const logger = createLogger(config);
   if (config.authMode === 'disabled') logger.warn('AUTH_MODE=disabled: the api is open to anyone');
 
-  const db = createDatabase(config.databasePath);
-  await runMigrations(db);
+  const database = createDatabase(config.database, {
+    onPoolError: (err) => {
+      logger.error({ err }, 'database connection error');
+    },
+  });
+  await runMigrations(database);
+  const { db } = database;
 
   const hub = new RealtimeHub();
   const host = new UnixSocketAgentHostClient({
@@ -111,7 +117,7 @@ const main = async (): Promise<void> => {
   });
   const useCases = makeUseCases({
     repos: createRepositories(db, logger),
-    tx: new KyselyTransactionRunner(db, logger),
+    tx: new KyselyTransactionRunner(database, logger),
     clock: systemClock,
     events: hub,
     fs,
@@ -167,7 +173,10 @@ const main = async (): Promise<void> => {
   });
 
   const server = app.listen(config.port, config.host, () => {
-    logger.info({ host: config.host, port: config.port, db: config.databasePath }, 'listening');
+    logger.info(
+      { host: config.host, port: config.port, db: databaseLabel(config.database) },
+      'listening',
+    );
   });
   server.on('upgrade', machines.handleUpgrade);
   await hubLink.start(app);

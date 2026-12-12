@@ -47,12 +47,12 @@ import { FakeRuntime } from './fakes.ts';
 
 const logger = pino({ level: 'silent' });
 let dir: string;
-let db: ReturnType<typeof createDatabase>;
+let db: ReturnType<typeof createDatabase>['db'];
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'mb-workers-'));
   mkdirSync(join(dir, 'proj'));
-  db = createDatabase(':memory:');
+  db = createDatabase({ dialect: 'sqlite', path: ':memory:' }).db;
 });
 
 afterEach(async () => {
@@ -82,7 +82,7 @@ const accounts = {
 };
 
 const setup = async () => {
-  await runMigrations(db);
+  await runMigrations({ db, dialect: 'sqlite' });
   const repos = createRepositories(db);
   const runtime = new FakeRuntime();
   const socketsDir = join(dir, 'agents');
@@ -92,7 +92,7 @@ const setup = async () => {
       socketPath,
       release: dir,
       repos,
-      tx: new KyselyTransactionRunner(db),
+      tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
       fs: new NodeFileSystem(dir),
       github: NO_GITHUB,
       git: NO_GIT,
@@ -108,7 +108,7 @@ const setup = async () => {
   const useCasesFor = (bus: HostEventBus) =>
     makeUseCases({
       repos,
-      tx: new KyselyTransactionRunner(db),
+      tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
       clock: systemClock,
       events: bus,
       fs: new NodeFileSystem(dir),

@@ -1,6 +1,4 @@
 import { createContext } from 'svelte';
-import type { DiffGateway } from '../ports/diffGateway.ts';
-import type { FileGateway } from '../ports/fileGateway.ts';
 import type { Router } from '../routing/router.svelte.ts';
 import type { AccountsStore } from './accountsStore.svelte.ts';
 import type { AgentsStore } from './agentsStore.svelte.ts';
@@ -8,6 +6,8 @@ import type { AuthStore } from './authStore.svelte.ts';
 import type { BoardStores } from './boardStore.svelte.ts';
 import type { ChatActivityStore } from './chatActivityStore.svelte.ts';
 import type { DevicePrefsStore } from './devicePrefsStore.svelte.ts';
+import type { DiffStores } from './diffStore.svelte.ts';
+import type { FilesStores } from './filesStore.svelte.ts';
 import type { CommandsStore } from './commandsStore.svelte.ts';
 import type { GithubStore } from './githubStore.svelte.ts';
 import type { HistoryStore } from './historyStore.svelte.ts';
@@ -44,6 +44,5 @@ export const [getRouter, setRouter] = createContext<Router>();
 export const [getHistoryStore, setHistoryStore] = createContext<HistoryStore>();
 export const [getUsageStore, setUsageStore] = createContext<UsageStore>();
 export const [getUploadsStore, setUploadsStore] = createContext<UploadsStore>();
-/** Workspace files are read on demand, with no store: file windows hold what they show. */
-export const [getFileGateway, setFileGateway] = createContext<FileGateway>();
-export const [getDiffGateway, setDiffGateway] = createContext<DiffGateway>();
+export const [getFilesStores, setFilesStores] = createContext<FilesStores>();
+export const [getDiffStores, setDiffStores] = createContext<DiffStores>();
