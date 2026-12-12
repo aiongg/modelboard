@@ -1,10 +1,10 @@
+/* eslint-disable @typescript-eslint/no-non-null-assertion, @typescript-eslint/prefer-nullish-coalescing -- the port keeps Python's `or` (empty strings fall through) and indexes regex groups and arrays it has just checked */
 // Queries on the transcript index, run in a worker thread (index-worker.ts) because a common
-// search word takes a few hundred milliseconds. index.py owns the schema and is its only
+// search word takes a few hundred milliseconds. index-writer.ts owns the schema and is its only
 // writer; this opens it read-only. Node runs this file and index-worker.ts without a build in
 // development, so both stay erasable TypeScript: no parameter properties, no enums, type-only
-// imports from the domain.
-//
-// Keyword search is index.py's fts_query, filter_sql and fts_search; keep them in step.
+// imports from the domain. The `modelboard-history` command (history-cli.ts) searches through
+// the same code.
 
 import { existsSync } from 'node:fs';
 import Database from 'better-sqlite3';
@@ -21,6 +21,8 @@ import type {
   IndexUsageFilters,
   IndexUsageReport,
 } from '../../domain/transcript-index.ts';
+import { SCHEMA_VERSION } from './index-schema.ts';
+import { WORD, collapseSpace, cpLen, cpSlice, pySplit, pyStrip } from './text-compat.ts';
 import { usageReport, type SessionFacts, type UsageReportRow } from './usage-report.ts';
 
 export type IndexErrorKind = 'unavailable' | 'invalid' | 'not_found';
@@ -35,24 +37,21 @@ export class IndexQueryError extends Error {
   }
 }
 
-const SCHEMA_VERSION = 2;
 /** Usage reports kept at once: a few ranges per project and account filter. */
 const USAGE_MEMO_MAX = 16;
 export const CONVERSATION_ID = /^[0-9a-f][0-9a-f-]{34}[0-9a-f]$/;
 export const AGENT_ID = /^a[0-9a-f]{6,40}$/;
-// index.py's MUXBOARD_TITLE: a session-manager name like host:session says less than the AI title.
-const MANAGER_TITLE = /^[\w.-]+:[\w./-]+$/;
+// A session-manager name like host:session says less than the AI title.
+export const MANAGER_TITLE = new RegExp(`^[${WORD}.-]+:[${WORD}./-]+$`, 'u');
 
-const WORD = '\\p{L}\\p{N}_';
 const FTS_SYNTAX = new RegExp(`["*^]|(?<![${WORD}])(?:AND|OR|NOT|NEAR)(?![${WORD}])`, 'u');
 const HAS_WORD = new RegExp(`[${WORD}]`, 'u');
 
-/** index.py's fts_query: FTS5 syntax passes through; else each term is quoted and joined by op. */
+/** FTS5 syntax passes through; else each term is quoted and joined by op. */
 export const ftsQuery = (q: string, op: 'AND' | 'OR' = 'AND'): string => {
   if (FTS_SYNTAX.test(q)) return q;
-  return q
-    .split(/\s+/)
-    .filter((t) => t !== '' && HAS_WORD.test(t))
+  return pySplit(q)
+    .filter((t) => HAS_WORD.test(t))
     .map((t) => `"${t.replaceAll('"', '""')}"`)
     .join(` ${op} `);
 };
@@ -64,7 +63,7 @@ const HITS_SQL = (where: string): string => `
     WHERE chunks_fts MATCH ?${where}),
   ranked AS (
     SELECT *, row_number() OVER (PARTITION BY session_id ORDER BY score) AS rn FROM hits)
-  SELECT r.chunk_id, r.seq, r.ts, r.score, f.session_id, f.agent_id, f.agent_type FROM ranked r
+  SELECT r.chunk_id, r.seq, r.ts, r.score, f.* FROM ranked r
   JOIN files f ON f.id = r.fid WHERE r.rn <= ? ORDER BY r.score LIMIT ?`;
 
 // Snippets of the hit chunks in one statement. `+rowid` keeps the id list away from FTS5: given a
@@ -83,13 +82,29 @@ const marks = (n: number): string => Array<string>(n).fill('?').join(',');
 const nextDay = (day: string): string =>
   new Date(Date.parse(day) + 864e5).toISOString().slice(0, 10);
 
+/** Filters with their dates resolved: `since` is an inclusive lower bound on c.ts, `until` an exclusive upper bound. */
+export interface ResolvedFilters {
+  /** Substring of the project directory name or the working directory. */
+  project?: string | null;
+  cwds: readonly string[] | null;
+  accountUuids: readonly string[] | null;
+  since: string | null;
+  until: string | null;
+  mainOnly: boolean;
+}
+
 /**
- * index.py's filter_sql: a WHERE fragment over chunks c and files f, each part led by ' AND ',
- * and its parameters.
+ * A WHERE fragment over chunks c and files f, each part led by ' AND ', and its parameters.
+ * cwds: exact working directories (an empty list matches nothing). accountUuids: sessions any of
+ * them ran, by a session-owner record or a call (an empty list matches nothing).
  */
-export const filterSql = (f: IndexFilters): { where: string; params: unknown[] } => {
+export const whereOf = (f: ResolvedFilters): { where: string; params: unknown[] } => {
   const parts: string[] = [];
   const params: unknown[] = [];
+  if (f.project) {
+    parts.push('(f.project LIKE ? OR f.cwd LIKE ?)');
+    params.push(`%${f.project}%`, `%${f.project}%`);
+  }
   if (f.cwds) {
     parts.push(`f.cwd IN (${marks(f.cwds.length)})`);
     params.push(...f.cwds);
@@ -100,7 +115,7 @@ export const filterSql = (f: IndexFilters): { where: string; params: unknown[] }
   }
   if (f.until) {
     parts.push('c.ts < ?');
-    params.push(nextDay(f.until));
+    params.push(f.until);
   }
   if (f.mainOnly) parts.push('f.agent_id IS NULL');
   if (f.accountUuids) {
@@ -114,7 +129,11 @@ export const filterSql = (f: IndexFilters): { where: string; params: unknown[] }
   return { where: parts.map((p) => ` AND ${p}`).join(''), params };
 };
 
-interface FileRow {
+/** whereOf for the domain's filters: `until` is a date, inclusive. */
+export const filterSql = (f: IndexFilters): { where: string; params: unknown[] } =>
+  whereOf({ ...f, until: f.until ? nextDay(f.until) : null });
+
+export interface FileRow {
   id: number;
   session_id: string;
   agent_id: string | null;
@@ -136,20 +155,29 @@ interface FileRow {
   missing: number;
 }
 
+/** A files row as search results need it, with the chunk it was found by. */
+export interface HitRow extends FileRow {
+  path: string;
+  project: string;
+  chunk_id: number;
+  seq: number;
+  ts: string | null;
+  score: number;
+}
+
 type TitleFields = Pick<
   FileRow,
   'agent_id' | 'agent_type' | 'agent_desc' | 'custom_title' | 'ai_title' | 'first_prompt'
 >;
 
-/** index.py's display_title. */
+/** A conversation's title: a subagent's task, else the AI title, a custom name, or the first prompt. */
 export const titleOf = (r: TitleFields): string => {
   if (r.agent_id) {
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- an empty string falls through, as with Python's `or`
-    return `subagent ${r.agent_type || '?'}: ${r.agent_desc || r.first_prompt || ''}`.trim();
+    return pyStrip(`subagent ${r.agent_type || '?'}: ${r.agent_desc || r.first_prompt || ''}`);
   }
   const custom = r.custom_title && !MANAGER_TITLE.test(r.custom_title) ? r.custom_title : null;
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- an empty string falls through, as with Python's `or`
-  return r.ai_title || custom || (r.first_prompt ?? '').slice(0, 80);
+
+  return r.ai_title || custom || cpSlice(r.first_prompt ?? '', 0, 80);
 };
 
 const LABEL = /(?:^|\n\n)(Owner|Claude|Brief|Agent)( \(continued\))?: /g;
@@ -157,7 +185,7 @@ const LABEL = /(?:^|\n\n)(Owner|Claude|Brief|Agent)( \(continued\))?: /g;
 type Message = IndexChunks['chunks'][number]['messages'][number];
 
 /**
- * Splits a chunk's text into messages at the role labels index.py's render() writes at the start
+ * Splits a chunk's text into messages at the role labels the chunk renderer writes at the start
  * of a chunk and after a blank line. Consecutive pieces of one role carry no label, so they come
  * back as one message.
  */
@@ -313,6 +341,53 @@ const summarize = (r: FileRow, usage: readonly TaggedUsage[]): IndexSummary => {
   };
 };
 
+/** A search hit in the domain's shape. */
+const indexHit = (r: HitRow, score: number, snippet: string): IndexHits['hits'][number] => ({
+  ref: `${r.agent_id ?? r.session_id}:${r.seq}`,
+  sessionId: r.session_id,
+  agentId: r.agent_id,
+  agentType: r.agent_type,
+  seq: r.seq,
+  ts: r.ts,
+  score,
+  snippet,
+});
+
+/** `SESSION[:CHUNK]` or `AGENT_ID[:CHUNK]`, as hits print them, to the files row and chunk number. */
+export const resolveRef = (
+  db: Database.Database,
+  ref: string,
+): { file: FileRow & { path: string; project: string }; seq: number | null } => {
+  const m = /^([0-9A-Za-z-]+?)(?::([0-9]+))?$/.exec(pyStrip(ref));
+  if (!m)
+    throw new IndexQueryError(
+      'invalid',
+      `bad ref '${ref}': use SESSION[:CHUNK] or AGENT_ID[:CHUNK]`,
+    );
+  const key = m[1]!;
+  if (key.length < 6) {
+    throw new IndexQueryError('invalid', 'give at least 6 characters of the session or agent id');
+  }
+  type Row = FileRow & { path: string; project: string };
+  let rows = db
+    .prepare<[string], Row>('SELECT * FROM files WHERE agent_id IS NULL AND session_id LIKE ?')
+    .all(`${key}%`);
+  if (rows.length === 0) {
+    rows = db.prepare<[string], Row>('SELECT * FROM files WHERE agent_id LIKE ?').all(`${key}%`);
+  }
+  if (rows.length === 0) {
+    throw new IndexQueryError('not_found', `no indexed session or subagent matches '${key}'`);
+  }
+  if (rows.length > 1) {
+    const ids = rows
+      .slice(0, 5)
+      .map((r) => r.agent_id || r.session_id)
+      .join(', ');
+    throw new IndexQueryError('invalid', `'${key}' matches several: ${ids}`);
+  }
+  return { file: rows[0]!, seq: m[2] === undefined ? null : Number(m[2]) };
+};
+
 /** The read-only index and the queries on it. Opens on first use. */
 export class IndexQueries {
   readonly #path: string;
@@ -392,25 +467,20 @@ export class IndexQueries {
     }
   }
 
-  keywordSearch(
+  /**
+   * Chunks with all the query's terms by bm25, best first and at most perSession per session;
+   * when none has them all, chunks with any. The rows carry the whole files row of each hit.
+   */
+  searchRows(
     q: string,
-    filters: IndexFilters,
+    where: string,
+    params: readonly unknown[],
     { limit, perSession }: { limit: number; perSession: number },
-  ): IndexHits {
+  ): { rows: HitRow[]; snippets: Map<number, string>; note: string | null } {
     const db = this.#open();
-    const { where, params } = filterSql(filters);
     const sql = HITS_SQL(where);
     let fq = ftsQuery(q, 'AND');
-    if (!fq) return { hits: [], note: null };
-    interface HitRow {
-      chunk_id: number;
-      seq: number;
-      ts: string | null;
-      score: number;
-      session_id: string;
-      agent_id: string | null;
-      agent_type: string | null;
-    }
+    if (!fq) return { rows: [], snippets: new Map(), note: null };
     try {
       let rows = db.prepare<unknown[], HitRow>(sql).all(fq, ...params, perSession, limit);
       let note: string | null = null;
@@ -420,28 +490,168 @@ export class IndexQueries {
         rows = db.prepare<unknown[], HitRow>(sql).all(fq, ...params, perSession, limit);
         note = 'no chunk has all the terms; showing chunks with any of them';
       }
-      const snippets = new Map(
-        db
-          .prepare<[string, string], { id: number; s: string }>(SNIPPETS_SQL)
-          .all(fq, JSON.stringify(rows.map((r) => r.chunk_id)))
-          .map((x) => [x.id, x.s]),
-      );
-      const hits = rows.map((r) => ({
-        ref: `${r.agent_id ?? r.session_id}:${r.seq}`,
-        sessionId: r.session_id,
-        agentId: r.agent_id,
-        agentType: r.agent_type,
-        seq: r.seq,
-        ts: r.ts,
-        score: Math.round(-r.score * 1000) / 1000,
-        snippet: (snippets.get(r.chunk_id) ?? '').split(/\s+/).filter(Boolean).join(' '),
-      }));
-      return { hits, note };
+      return {
+        rows,
+        snippets: this.#snippets(
+          fq,
+          rows.map((r) => r.chunk_id),
+        ),
+        note,
+      };
     } catch (err) {
       const message = (err as Error).message;
       if (BAD_QUERY.test(message)) throw new IndexQueryError('invalid', `bad query: ${message}`);
       throw err;
     }
+  }
+
+  /** The marked snippet of each chunk for the FTS query fq; chunks that do not match have none. */
+  #snippets(fq: string, ids: readonly number[]): Map<number, string> {
+    return new Map(
+      this.#open()
+        .prepare<[string, string], { id: number; s: string }>(SNIPPETS_SQL)
+        .all(fq, JSON.stringify(ids))
+        .map((x) => [x.id, x.s]),
+    );
+  }
+
+  keywordSearch(
+    q: string,
+    filters: IndexFilters,
+    options: { limit: number; perSession: number },
+  ): IndexHits {
+    const { where, params } = filterSql(filters);
+    const { rows, snippets, note } = this.searchRows(q, where, params, options);
+    const hits = rows.map((r) =>
+      indexHit(
+        r,
+        Math.round(-r.score * 1000) / 1000,
+        collapseSpace(snippets.get(r.chunk_id) ?? ''),
+      ),
+    );
+    return { hits, note };
+  }
+
+  /** Chunk ids by bm25: chunks with all the terms first, then chunks with any. */
+  ftsCandidates(q: string, filters: IndexFilters, n: number): number[] {
+    const { where, params } = filterSql(filters);
+    return this.ftsCandidatesWhere(q, where, params, n);
+  }
+
+  ftsCandidatesWhere(q: string, where: string, params: readonly unknown[], n: number): number[] {
+    const db = this.#open();
+    const sql =
+      'SELECT c.id FROM chunks_fts JOIN chunks c ON c.id = chunks_fts.rowid' +
+      ` JOIN files f ON f.id = c.file_id WHERE chunks_fts MATCH ?${where}` +
+      ' ORDER BY bm25(chunks_fts) LIMIT ?';
+    const out: number[] = [];
+    const seen = new Set<number>();
+    for (const fq of new Set([ftsQuery(q, 'AND'), ftsQuery(q, 'OR')])) {
+      if (!fq || out.length >= n) break;
+      let rows: { id: number }[];
+      try {
+        rows = db.prepare<unknown[], { id: number }>(sql).all(fq, ...params, n);
+      } catch (err) {
+        const message = (err as Error).message;
+        if (BAD_QUERY.test(message)) throw new IndexQueryError('invalid', `bad query: ${message}`);
+        throw err;
+      }
+      for (const { id } of rows) {
+        if (!seen.has(id)) {
+          seen.add(id);
+          out.push(id);
+        }
+      }
+    }
+    return out.slice(0, n);
+  }
+
+  /**
+   * Hits for [chunk id, score] pairs, best first, at most perSession per session. The snippet
+   * marks the query's words (any of them); a chunk that does not contain them shows its first
+   * 300 characters.
+   */
+  rankedRows(
+    q: string,
+    ranked: readonly (readonly [number, number])[],
+    limit: number,
+    perSession: number,
+  ): { row: HitRow; score: number; snippet: string }[] {
+    const db = this.#open();
+    const ids = ranked.map(([id]) => id);
+    const rows = new Map<number, HitRow & { text: string }>();
+    for (let i = 0; i < ids.length; i += 500) {
+      const part = ids.slice(i, i + 500);
+      const found = db
+        .prepare<unknown[], HitRow & { text: string }>(
+          'SELECT c.id AS chunk_id, c.seq, c.ts, c.text, f.* FROM chunks c' +
+            ` JOIN files f ON f.id = c.file_id WHERE c.id IN (${marks(part.length)})`,
+        )
+        .all(...part);
+      for (const r of found) rows.set(r.chunk_id, r);
+    }
+    const taken = new Map<string, number>();
+    const chosen: { row: HitRow & { text: string }; score: number }[] = [];
+    for (const [cid, score] of ranked) {
+      const r = rows.get(cid);
+      if (!r || (taken.get(r.session_id) ?? 0) >= perSession) continue;
+      taken.set(r.session_id, (taken.get(r.session_id) ?? 0) + 1);
+      chosen.push({ row: r, score });
+      if (chosen.length >= limit) break;
+    }
+    const fq = ftsQuery(q, 'OR');
+    let snippets = new Map<number, string>();
+    if (fq && chosen.length) {
+      try {
+        snippets = this.#snippets(
+          fq,
+          chosen.map((c) => c.row.chunk_id),
+        );
+      } catch {
+        // a query FTS5 cannot parse: every hit shows the start of its text
+      }
+    }
+    return chosen.map(({ row, score }) => ({
+      row,
+      score: Math.round(score * 1e4) / 1e4,
+      snippet:
+        snippets.get(row.chunk_id) ??
+        cpSlice(row.text, 0, 300) + (cpLen(row.text) > 300 ? '…' : ''),
+    }));
+  }
+
+  rankedHits(
+    q: string,
+    ranked: readonly (readonly [number, number])[],
+    limit: number,
+    perSession: number,
+  ): IndexHits {
+    return {
+      hits: this.rankedRows(q, ranked, limit, perSession).map((h) =>
+        indexHit(h.row, h.score, collapseSpace(h.snippet)),
+      ),
+      note: null,
+    };
+  }
+
+  /** The session or subagent a ref names, and the id of its chunk when the ref has a chunk number. */
+  chunkOfRef(ref: string): { sessionId: string; chunkId: number | null } {
+    const db = this.#open();
+    const { file, seq } = resolveRef(db, ref);
+    const c =
+      seq === null
+        ? undefined
+        : db
+            .prepare<[number, number], { id: number }>(
+              'SELECT id FROM chunks WHERE file_id = ? AND seq = ?',
+            )
+            .get(file.id, seq);
+    return { sessionId: file.session_id, chunkId: c ? c.id : null };
+  }
+
+  /** A read-only connection, for the command-line reports. */
+  database(): Database.Database {
+    return this.#open();
   }
 
   conversationRefs(sessionIds: readonly string[]): IndexConversationRef[] {
@@ -680,7 +890,7 @@ export class IndexQueries {
       subagents = subs.map((s) => ({
         id: s.agent_id ?? '',
         type: s.agent_type,
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- an empty string falls through, as with Python's `or`
+
         description: s.agent_desc || s.first_prompt || '',
         model: s.model,
         start: s.first_ts,

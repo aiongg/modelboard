@@ -1,7 +1,7 @@
 # Hourly: index new transcript lines. Holds update.lock, so a run that finds
 # the last one still going exits at once.
-# ExecStart runs the current release, so it stays valid across deploys. node and
-# python3 must be in PATH; embed also needs uv (%h/.local/bin).
+# ExecStart runs the current release, so it stays valid across deploys.
+# node must be in PATH.
 [Unit]
 Description=Update the Modelboard session history index
 

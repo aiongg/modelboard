@@ -113,6 +113,25 @@ export class SqliteTranscriptIndex implements TranscriptIndex {
     return this.#call('keywordSearch', query, filters, options);
   }
 
+  /** Chunk ids by bm25, chunks with all the terms first (for fusing with a vector ranking). */
+  ftsCandidates(query: string, filters: IndexFilters, n: number): Promise<number[]> {
+    return this.#call('ftsCandidates', query, filters, n);
+  }
+
+  /** Hits for [chunk id, score] pairs, best first, at most perSession per conversation. */
+  rankedHits(
+    query: string,
+    ranked: readonly (readonly [number, number])[],
+    limit: number,
+    perSession: number,
+  ): Promise<IndexHits> {
+    return this.#call('rankedHits', query, ranked, limit, perSession);
+  }
+
+  chunkOfRef(ref: string): Promise<{ sessionId: string; chunkId: number | null }> {
+    return this.#call('chunkOfRef', ref);
+  }
+
   conversationRefs(sessionIds: readonly string[]): Promise<IndexConversationRef[]> {
     return this.#call('conversationRefs', sessionIds);
   }
