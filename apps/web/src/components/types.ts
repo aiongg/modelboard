@@ -35,6 +35,8 @@ import type { AttachedItem, LiveDelta, OutgoingMessage } from '../lib/core/trans
 
 // Shared prop types live in .ts files: typed linting cannot see types exported from .svelte.
 
+export type { FileShown };
+
 /** Any lucide icon component, e.g. `import StickyNote from '@lucide/svelte/icons/sticky-note'`. */
 export type IconComponent = Component<LucideProps>;
 
