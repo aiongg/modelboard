@@ -12,6 +12,9 @@ const toSession = (row: Selectable<AgentSessionsTable>): AgentSession => ({
   createdAt: row.created_at as Timestamp,
 });
 
+/** Upserts that lost their ordinal to concurrent ones before giving up. */
+const MAX_ATTEMPTS = 20;
+
 export class KyselyAgentSessionRepository implements AgentSessionRepository {
   constructor(private readonly db: Kysely<Database>) {}
 
@@ -21,27 +24,33 @@ export class KyselyAgentSessionRepository implements AgentSessionRepository {
     createdAt: Timestamp,
     configDir: string | null = null,
   ): Promise<AgentSession> {
-    await this.db
-      .insertInto('agent_sessions')
-      .values((eb) => ({
-        agent_id: agentId,
-        ordinal: eb
-          .selectFrom('agent_sessions')
-          .select(sql<number>`coalesce(max(ordinal), 0) + 1`.as('next'))
-          .where('agent_id', '=', agentId),
-        claude_session_id: claudeSessionId,
-        config_dir: configDir,
-        created_at: createdAt,
-      }))
-      .onConflict((oc) => oc.columns(['agent_id', 'claude_session_id']).doNothing())
-      .execute();
-    const row = await this.db
-      .selectFrom('agent_sessions')
-      .selectAll()
-      .where('agent_id', '=', agentId)
-      .where('claude_session_id', '=', claudeSessionId)
-      .executeTakeFirstOrThrow();
-    return toSession(row);
+    // A concurrent upsert can take the same ordinal first; this one then stores nothing and
+    // tries the next. Inside a PostgreSQL transaction the conflict fails the transaction instead,
+    // which the transaction runner runs again.
+    for (let attempt = 1; ; attempt++) {
+      await this.db
+        .insertInto('agent_sessions')
+        .values((eb) => ({
+          agent_id: agentId,
+          ordinal: eb
+            .selectFrom('agent_sessions')
+            .select(sql<number>`coalesce(max(ordinal), 0) + 1`.as('next'))
+            .where('agent_id', '=', agentId),
+          claude_session_id: claudeSessionId,
+          config_dir: configDir,
+          created_at: createdAt,
+        }))
+        .onConflict((oc) => oc.doNothing())
+        .execute();
+      const row = await this.db
+        .selectFrom('agent_sessions')
+        .selectAll()
+        .where('agent_id', '=', agentId)
+        .where('claude_session_id', '=', claudeSessionId)
+        .executeTakeFirst();
+      if (row) return toSession(row);
+      if (attempt >= MAX_ATTEMPTS) throw new Error(`No free ordinal for a session of ${agentId}`);
+    }
   }
 
   async listByAgent(agentId: AgentId): Promise<AgentSession[]> {
