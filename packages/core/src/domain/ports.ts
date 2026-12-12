@@ -198,6 +198,11 @@ export interface Repositories {
 }
 
 export interface TransactionRunner {
+  /**
+   * Runs `work` in one transaction, which sees one snapshot of the database. `work` may run
+   * again when the transaction conflicts with a concurrent one: it does only database and clock
+   * work and keeps its effects in its result.
+   */
   run<T>(work: (repos: Repositories) => Promise<T>): Promise<T>;
 }
 

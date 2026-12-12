@@ -22,30 +22,40 @@ const toMark = (row: Selectable<AgentMarksTable>): AgentMark => ({
   createdAt: row.created_at as Timestamp,
 });
 
+/** Inserts that lost their seq to concurrent ones before giving up. */
+const MAX_ATTEMPTS = 20;
+
 export class KyselyAgentMarkRepository implements AgentMarkRepository {
   constructor(private readonly db: Kysely<Database>) {}
 
   async insert(mark: AgentMarkDraft): Promise<AgentMark> {
-    const row = await this.db
-      .insertInto('agent_marks')
-      .values((eb) => ({
-        id: mark.id,
-        agent_id: mark.agentId,
-        seq: eb
-          .selectFrom('agent_marks')
-          .select(sql<number>`coalesce(max(seq), 0) + 1`.as('next'))
-          .where('agent_id', '=', mark.agentId),
-        kind: mark.kind,
-        session_ordinal: mark.sessionOrdinal,
-        after_entry_id: mark.afterEntryId,
-        claude_uuid: mark.claudeUuid,
-        block_index: mark.blockIndex,
-        data: JSON.stringify(mark.data),
-        created_at: mark.createdAt,
-      }))
-      .returningAll()
-      .executeTakeFirstOrThrow();
-    return toMark(row);
+    // A concurrent insert can take the same seq first; this one then stores nothing and tries
+    // the next. Inside a PostgreSQL transaction the conflict fails the transaction instead,
+    // which the transaction runner runs again.
+    for (let attempt = 1; ; attempt++) {
+      const row = await this.db
+        .insertInto('agent_marks')
+        .values((eb) => ({
+          id: mark.id,
+          agent_id: mark.agentId,
+          seq: eb
+            .selectFrom('agent_marks')
+            .select(sql<number>`coalesce(max(seq), 0) + 1`.as('next'))
+            .where('agent_id', '=', mark.agentId),
+          kind: mark.kind,
+          session_ordinal: mark.sessionOrdinal,
+          after_entry_id: mark.afterEntryId,
+          claude_uuid: mark.claudeUuid,
+          block_index: mark.blockIndex,
+          data: JSON.stringify(mark.data),
+          created_at: mark.createdAt,
+        }))
+        .onConflict((oc) => oc.columns(['agent_id', 'seq']).doNothing())
+        .returningAll()
+        .executeTakeFirst();
+      if (row) return toMark(row);
+      if (attempt >= MAX_ATTEMPTS) throw new Error(`No free seq for a mark of ${mark.agentId}`);
+    }
   }
 
   async update(

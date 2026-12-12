@@ -76,6 +76,15 @@ const postgres = (
   return new Kysely<Database>({ dialect: new PostgresDialect({ pool }) });
 };
 
+/**
+ * Whether the engine rolled the transaction back because it conflicted with a concurrent one
+ * (PostgreSQL's serialization failure or deadlock), so running it again can succeed.
+ */
+export const isTransactionConflict = (err: unknown): boolean => {
+  const code = err instanceof Error && 'code' in err ? err.code : undefined;
+  return code === '40001' || code === '40P01';
+};
+
 /** Only this module knows the SQL engines' drivers. */
 export const createDatabase = (
   config: DatabaseConfig,

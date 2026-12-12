@@ -66,7 +66,7 @@ beforeEach(async () => {
   repos = createRepositories(db);
   const useCases = makeUseCases({
     repos,
-    tx: new KyselyTransactionRunner(db),
+    tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
     clock: systemClock,
     events: { publish: () => undefined },
     fs: new NodeFileSystem(home),
@@ -93,7 +93,7 @@ beforeEach(async () => {
   live = null;
   service = new TranscriptService({
     repos,
-    tx: new KyselyTransactionRunner(db),
+    tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
     configDirs: () => Promise.resolve([dirA(), dirB()]),
     liveTail: () => Promise.resolve(live),
     logger: pino({ level: 'silent' }),
@@ -142,7 +142,7 @@ const pruneDeps = (
   extra: { tx?: TransactionRunner; logger?: { info: () => void; warn: () => void } } = {},
 ) => ({
   repos,
-  tx: new KyselyTransactionRunner(db),
+  tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
   transcripts: service,
   logger: pino({ level: 'silent' }),
   retention: (dirs: readonly { account: string | null; dir: string }[]) =>
@@ -613,7 +613,7 @@ describe('pruneLegacyEntries guards', () => {
   it('moves a metadata row and deletes its legacy row together', async () => {
     await repos.sessions.upsert(agentId, S1, NOW, null);
     await legacyRow({ id: 'late-notice', kind: 'notice', text: 'Stopped' });
-    const real = new KyselyTransactionRunner(db);
+    const real = new KyselyTransactionRunner({ db, dialect: 'sqlite' });
     const failing: TransactionRunner = {
       run: (work) =>
         real.run((r) =>
