@@ -110,6 +110,9 @@ export class AgentsStore {
   /** Failed messages that may go through later, e.g. once their machine is back. */
   readonly #unsent = new SvelteSet<MessageId>();
   /** A stream dropped mid-entry: its remaining chunks would show a fragment, so skip them. */
+  /** Text chunks received since the last frame, per agent. */
+  readonly #pending = new SvelteMap<AgentId, LiveDelta>();
+  #flushScheduled = false;
   readonly #brokenDeltas = new SvelteMap<AgentId, EntryId>();
 
   constructor(gateway: AgentGateway, storage: AgentsStorage) {
@@ -256,13 +259,50 @@ export class AgentsStore {
     this.entries.set(agentId, rekeyEntries(list, seqs));
   }
 
-  /** Appends a streamed chunk; a chunk for another entry starts over. */
+  /**
+   * Appends a streamed chunk; a chunk for another entry starts over. Thinking text is never
+   * shown, so only its start is kept. Text chunks are applied once per frame: every change
+   * regroups the transcript and parses the live text again.
+   */
   applyDelta(agentId: AgentId, delta: LiveDelta): void {
     if (this.#brokenDeltas.get(agentId) === delta.entryId) return;
     this.#brokenDeltas.delete(agentId);
+    if (delta.kind === 'thinking') {
+      this.#pending.delete(agentId);
+      const current = this.deltas.get(agentId);
+      if (current?.entryId !== delta.entryId || current.kind !== 'thinking') {
+        this.deltas.set(agentId, { ...delta, text: '' });
+      }
+      return;
+    }
+    const queued = this.#pending.get(agentId);
+    if (queued?.entryId === delta.entryId) {
+      this.#pending.set(agentId, { ...queued, text: queued.text + delta.text });
+      return;
+    }
+    this.#flushDelta(agentId);
+    this.#pending.set(agentId, { ...delta });
+    this.#scheduleFlush();
+  }
+
+  #scheduleFlush(): void {
+    if (this.#flushScheduled) return;
+    this.#flushScheduled = true;
+    const run = () => {
+      this.#flushScheduled = false;
+      for (const agentId of [...this.#pending.keys()]) this.#flushDelta(agentId);
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+    else setTimeout(run, 16);
+  }
+
+  #flushDelta(agentId: AgentId): void {
+    const queued = this.#pending.get(agentId);
+    if (!queued) return;
+    this.#pending.delete(agentId);
     const current = this.deltas.get(agentId);
-    const text = current?.entryId === delta.entryId ? current.text + delta.text : delta.text;
-    this.deltas.set(agentId, { ...delta, text });
+    const text = current?.entryId === queued.entryId ? current.text + queued.text : queued.text;
+    this.deltas.set(agentId, { ...queued, text });
   }
 
   /** Highest stored `seq` for the agent, 0 when none is loaded. */
@@ -289,6 +329,7 @@ export class AgentsStore {
   resync(workspaceId: WorkspaceId): void {
     for (const agentId of this.loaded) {
       if (this.agents.get(agentId)?.workspaceId !== workspaceId) continue;
+      this.#flushDelta(agentId);
       const delta = this.deltas.get(agentId);
       if (delta) {
         this.#brokenDeltas.set(agentId, delta.entryId);
@@ -572,6 +613,7 @@ export class AgentsStore {
   #merge(agentId: AgentId, incoming: readonly AgentEntry[]): void {
     if (incoming.length === 0) return;
     this.entries.set(agentId, mergeEntries(this.entries.get(agentId) ?? [], incoming));
+    this.#flushDelta(agentId);
     const delta = this.deltas.get(agentId);
     if (delta && incoming.some((e) => e.id === delta.entryId)) this.deltas.delete(agentId);
     const echoed: string[] = incoming.filter((e) => e.kind === 'user_message').map((e) => e.id);
