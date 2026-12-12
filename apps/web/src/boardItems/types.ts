@@ -51,8 +51,11 @@ export interface BoardItemContext {
   readonly onFileNavigate: (id: ItemId, path: string, line: number | null) => void;
   /** Saves a file window's sidebar width and whether it shows. */
   readonly onFileSidebar: (id: ItemId, sidebar: FileSidebar) => void;
-  /** Makes a file window's viewer `target` px wide (it is `viewer` px now), keeping its left edge. */
-  readonly onFileFitWidth: (id: ItemId, target: number, viewer: number) => void;
+  /**
+   * Makes a file window's viewer `target` px wide (it is `viewer` px now), keeping its left edge.
+   * Null on large screens, where slots decide window sizes.
+   */
+  readonly onFileFitWidth: ((id: ItemId, target: number, viewer: number) => void) | null;
   /** Marks a new file window's first fit as done. */
   readonly onFileFitDone: (id: ItemId) => void;
   /** The most columns of code that fit width makes room for; null for no limit. */

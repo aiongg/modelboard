@@ -66,20 +66,22 @@
   const router = getRouter();
   const layout = getLayoutStore();
 
-  /** `large`: only large screens have it. */
+  /** `large`: only large screens have it; `small`: only small screens. */
   const ACTIONS: readonly {
     action: OmniAction;
     title: string;
     board: boolean;
     large?: boolean;
+    small?: boolean;
   }[] = [
     { action: 'newAgent', title: 'New agent', board: true },
     { action: 'newNote', title: 'New note', board: true },
     { action: 'newFile', title: 'New file window', board: true },
     { action: 'newDiff', title: 'New diff window', board: true },
     { action: 'zoomToWindow', title: "Go to the active window's screen", board: true, large: true },
-    { action: 'tidy', title: 'Tidy windows', board: true },
-    { action: 'reflow', title: 'Arrange windows by agent', board: true },
+    { action: 'tidy', title: 'Tidy windows', board: true, small: true },
+    { action: 'reflow', title: 'Arrange windows by agent', board: true, small: true },
+    { action: 'arrangeScreens', title: 'Arrange into screens', board: true, large: true },
     { action: 'openFolder', title: 'Open folder', board: false },
   ];
 
@@ -177,8 +179,9 @@
       }
     }
 
-    for (const { action, title, board: needsBoard, large } of ACTIONS) {
-      if ((needsBoard && commands === null) || (large && layout.compact)) continue;
+    for (const { action, title, board: needsBoard, large, small } of ACTIONS) {
+      if (needsBoard && commands === null) continue;
+      if ((large && layout.compact) || (small && !layout.compact)) continue;
       list.push({
         key: `action:${action}`,
         target: { kind: 'action', action },
@@ -265,6 +268,9 @@
         return;
       case 'reflow':
         commands?.reflow();
+        return;
+      case 'arrangeScreens':
+        commands?.arrangeIntoScreens();
         return;
       case 'openFolder':
         onOpenFolder();

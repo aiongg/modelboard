@@ -53,7 +53,7 @@
      * Makes the window wide enough for a viewer `target` px wide (it is now `viewer` px wide).
      * Absent where the viewer's width is not a window's, such as full screen: no button.
      */
-    onFitWidth?: (target: number, viewer: number) => void;
+    onFitWidth?: ((target: number, viewer: number) => void) | undefined;
     /** The most columns of code that fit width makes room for; null for no limit. */
     maxColumns?: number | null;
     /** Fit the width once, when the first text file has loaded (other content: skip). */
