@@ -341,6 +341,32 @@ export const groupTranscript = ({
   return groups;
 };
 
+/** What a chat's card shows: the last message to the agent and the start of its reply. */
+export interface ChatExcerpt {
+  /** The last message's first line. */
+  readonly ask: string | null;
+  /** The reply's text so far, cut short: the card shows its first lines. */
+  readonly reply: string | null;
+}
+
+const EXCERPT_REPLY_CHARS = 600;
+
+export const chatExcerpt = (groups: readonly TranscriptGroup[]): ChatExcerpt => {
+  let last = -1;
+  groups.forEach((g, i) => {
+    if (g.kind === 'user') last = i;
+  });
+  const user = groups[last];
+  const ask = user?.kind === 'user' ? (user.text.trim().split('\n', 1)[0] ?? '') : '';
+  const reply = groups
+    .slice(last + 1)
+    .flatMap((g) => (g.kind === 'text' ? [g.text.trim()] : []))
+    .filter((text) => text !== '')
+    .join('\n\n')
+    .slice(0, EXCERPT_REPLY_CHARS);
+  return { ask: ask === '' ? null : ask, reply: reply === '' ? null : reply };
+};
+
 /** True while the agent waits on a permission request the user has not answered. */
 /**
  * Who sent a message, as its bubble names them after "from": another agent here by its title,
