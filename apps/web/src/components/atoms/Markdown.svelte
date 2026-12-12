@@ -1,25 +1,8 @@
 <script module lang="ts">
   import DOMPurify from 'dompurify';
-  import { Marked, Renderer, type Tokens } from 'marked';
+  import { Marked } from 'marked';
+  import { codeBlock, escapeHtml, marked } from './markdownParser.ts';
   import { findFileRefs, type FileRef } from '../../lib/core/fileRefs.ts';
-
-  const escapeHtml = (text: string): string =>
-    text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-
-  const plain = new Renderer();
-
-  /** A code block with its copy button. */
-  const codeBlock = (token: Tokens.Code): string =>
-    `<div class="code-block">${plain.code(token)}<button type="button" data-copy-code aria-label="Copy code" title="Copy code"></button></div>`;
-
-  // Raw HTML in the source is shown as text, never rendered.
-  const marked = new Marked({
-    gfm: true,
-    renderer: {
-      html: ({ text }) => escapeHtml(text),
-      code: codeBlock,
-    },
-  });
 
   const escapeAttr = (text: string): string => escapeHtml(text).replace(/"/g, '&quot;');
 

@@ -24,6 +24,7 @@
   import { formatElapsed } from '../../lib/core/usage.ts';
   import type { GithubDetailView, GithubSummaryState } from '../../lib/state/githubStore.svelte.ts';
   import Icon from '../atoms/Icon.svelte';
+  import GithubMarkdown from './GithubMarkdown.svelte';
 
   interface Props {
     number: number;
@@ -258,7 +259,7 @@
               {/if}
             </div>
             {#if summaryBody.trim() !== ''}
-              <p class="body">{summaryBody}</p>
+              <GithubMarkdown source={summaryBody} />
             {/if}
           {/if}
           <div class="actions">
@@ -339,7 +340,7 @@
                       </time>
                     </div>
                     {#if entry.body.trim() !== ''}
-                      <p class="body">{entry.body}</p>
+                      <GithubMarkdown source={entry.body} />
                     {/if}
                   </li>
                 {/each}
@@ -605,13 +606,6 @@
     margin: 0;
     color: var(--color-danger);
     font-size: var(--text-xs);
-    overflow-wrap: anywhere;
-  }
-
-  .body {
-    margin: 0;
-    font-size: var(--text-sm);
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
 
