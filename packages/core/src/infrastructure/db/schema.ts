@@ -1,4 +1,7 @@
-/** SQLite has no boolean or JSON types: booleans are 0/1, JSON columns are TEXT. */
+/**
+ * The same on SQLite and PostgreSQL: booleans are 0/1 integers, timestamps ISO text, JSON columns
+ * text. Numbers come back as numbers on both (see `database.ts`).
+ */
 export interface WorkspacesTable {
   id: string;
   path: string;
