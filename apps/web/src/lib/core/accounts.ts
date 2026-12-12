@@ -33,3 +33,9 @@ export const accountChoices = (accounts: readonly Account[]): AccountChoice[] =>
     })),
   ];
 };
+
+/** The label of the account an agent uses (the active one's when it follows it); '' if unknown. */
+export const accountLabel = (accounts: readonly Account[], account: string | null): string => {
+  const name = account ?? accounts.find((a) => a.active)?.name;
+  return accounts.find((a) => a.name === name)?.label ?? name ?? '';
+};
