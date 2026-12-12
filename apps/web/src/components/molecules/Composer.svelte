@@ -216,6 +216,7 @@
     attach(event.dataTransfer?.files);
   }}
 >
+  <div class="box">
   {#if attachments.length > 0}
     <ul class="attachments" aria-label="Attached items">
       {#each attachments as chip (chip.itemId)}
@@ -282,6 +283,7 @@
   >
     <CommandList id={listId} commands={matches} {selected} onPick={pick} />
   </Popover>
+  </div>
   <div class="bar" class:touch={compact}>
     {#if onAttachFiles}
       <input
@@ -332,6 +334,11 @@
     display: flex;
     flex-direction: column;
     margin: 0;
+  }
+
+  .box {
+    display: flex;
+    flex-direction: column;
     padding: var(--space-1);
     border: 1px solid var(--color-border-strong);
     border-radius: var(--radius-lg);
@@ -339,8 +346,8 @@
     transition: border-color var(--duration-fast) var(--ease-out);
   }
 
-  .composer:focus-within,
-  .composer.dropping {
+  .box:focus-within,
+  .composer.dropping .box {
     border-color: var(--color-focus);
   }
 
