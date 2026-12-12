@@ -397,6 +397,8 @@
   .bar.touch {
     --touch-min: 48px;
     min-height: var(--touch-min);
+    /* The row sits between the box and the footer's edge with equal space on both sides. */
+    margin-block: var(--space-1);
   }
 
   .end {
@@ -407,7 +409,22 @@
   }
 
   .end :global(.icon-button.primary) {
+    position: relative;
     border-radius: var(--radius-pill);
+  }
+
+  /* Send keeps the same visible size as the controls beside it; only its tap area is 48px. */
+  .bar.touch .end :global(.icon-button.primary) {
+    width: 40px;
+    height: 40px;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .bar.touch .end :global(.icon-button.primary)::after {
+    content: '';
+    position: absolute;
+    inset: -4px;
   }
 
   .end :global(.icon-button.primary:disabled) {
