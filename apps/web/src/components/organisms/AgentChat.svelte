@@ -292,7 +292,7 @@
   }
 
   .fullscreen .footer {
-    padding: var(--space-2) var(--space-3) calc(var(--space-2) + var(--keyboard-safe-bottom, 0px));
+    padding: var(--space-2) var(--space-3) var(--keyboard-safe-bottom, 0px);
     border-top: 1px solid var(--color-border);
     background: var(--color-surface);
   }
