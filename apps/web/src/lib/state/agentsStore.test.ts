@@ -156,3 +156,23 @@ it('sends a message again after a reload when it failed for a passing reason', a
     expect(storage.outbox.loadAll()).toEqual([]);
   });
 });
+
+it('applies streamed text once per frame and keeps no thinking text', async () => {
+  vi.useFakeTimers();
+  const agentId = newAgentId();
+  const store = new AgentsStore({} as unknown as AgentGateway, {
+    drafts: memory<string>(),
+    draftAttachments: memory<readonly MessageAttachment[]>(),
+    outbox: memory<StoredMessage>(),
+    seen: memory<Timestamp>(),
+  });
+  const entryId = 'm:0' as never;
+  store.applyDelta(agentId, { entryId, kind: 'thinking', text: 'hmm' });
+  expect(store.deltas.get(agentId)).toEqual({ entryId, kind: 'thinking', text: '' });
+
+  store.applyDelta(agentId, { entryId: 'm:1' as never, kind: 'text', text: 'Hel' });
+  store.applyDelta(agentId, { entryId: 'm:1' as never, kind: 'text', text: 'lo' });
+  expect(store.deltas.get(agentId)?.kind).toBe('thinking');
+  await vi.advanceTimersByTimeAsync(20);
+  expect(store.deltas.get(agentId)).toMatchObject({ kind: 'text', text: 'Hello' });
+});
