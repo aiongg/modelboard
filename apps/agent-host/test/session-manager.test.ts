@@ -70,13 +70,13 @@ import {
 } from './session-fixtures.ts';
 
 let home: string;
-let db: ReturnType<typeof createDatabase>;
+let db: ReturnType<typeof createDatabase>['db'];
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'modelboard-host-'));
   mkdirSync(join(home, 'proj'));
   mkdirSync(join(home, 'acct-b'));
-  db = createDatabase(':memory:');
+  db = createDatabase({ dialect: 'sqlite', path: ':memory:' }).db;
 });
 
 afterEach(async () => {
@@ -85,7 +85,7 @@ afterEach(async () => {
 });
 
 const setup = async (maxRunning = 6) => {
-  await runMigrations(db);
+  await runMigrations({ db, dialect: 'sqlite' });
   const repos = createRepositories(db);
   const bus = new HostEventBus();
   const events: HostEvent[] = [];

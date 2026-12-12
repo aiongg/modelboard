@@ -43,6 +43,8 @@ export interface SystemdRunSpec {
   release: string;
   memoryMax: string;
   env: Readonly<Record<string, string>>;
+  /** Variables the unit takes from systemd-run's environment, so no value is on its command line. */
+  passEnv?: readonly string[];
   shell: string;
 }
 
@@ -61,6 +63,7 @@ export const systemdRunArgs = (spec: SystemdRunSpec): string[] => [
   '--property=TimeoutStopSec=30',
   `--working-directory=${spec.release}`,
   ...Object.entries(spec.env).map(([name, value]) => `--setenv=${name}=${value}`),
+  ...(spec.passEnv ?? []).map((name) => `--setenv=${name}`),
   spec.shell,
   ...loginShellArgs(spec.release, spec.agentId),
 ];
@@ -73,6 +76,8 @@ export interface SystemdWorkerLauncherOptions {
   memoryMax: string;
   /** Environment the worker needs that a login shell does not give it. */
   env: Readonly<Record<string, string>>;
+  /** Secrets the worker takes from this process's environment (see `SystemdRunSpec`). */
+  passEnv?: readonly string[];
   logger: Logger;
   shell: string;
   exec?: ExecFile;
@@ -104,6 +109,7 @@ export class SystemdWorkerLauncher implements WorkerLauncher {
       release,
       memoryMax: this.#o.memoryMax,
       env: this.#o.env,
+      ...(this.#o.passEnv && { passEnv: this.#o.passEnv }),
       shell: this.#o.shell,
     });
     for (let attempt = 1; ; attempt++) {
