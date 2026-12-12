@@ -47,8 +47,8 @@
     setHubLinkStore,
     setMachinesStore,
     setPairingStore,
-    setDiffGateway,
-    setFileGateway,
+    setDiffStores,
+    setFilesStores,
     setRouter,
     setGithubStore,
     setHistoryStore,
@@ -69,6 +69,8 @@
   import { HistoryStore } from './lib/state/historyStore.svelte.ts';
   import { UsageStore } from './lib/state/usageStore.svelte.ts';
   import { SettingsStore } from './lib/state/settingsStore.svelte.ts';
+  import { DiffStores } from './lib/state/diffStore.svelte.ts';
+  import { FilesStores } from './lib/state/filesStore.svelte.ts';
   import { UploadsStore } from './lib/state/uploadsStore.svelte.ts';
   import { ViewportStore } from './lib/state/viewportStore.svelte.ts';
   import { WorkspacesStore } from './lib/state/workspacesStore.svelte.ts';
@@ -243,8 +245,8 @@
   setHistoryStore(historyStore);
   setUsageStore(usageStore);
   setUploadsStore(uploadsStore);
-  setFileGateway(createHttpFileGateway(http, { routes: machineRouter }));
-  setDiffGateway(createHttpDiffGateway(http));
+  setFilesStores(new FilesStores(createHttpFileGateway(http, { routes: machineRouter })));
+  setDiffStores(new DiffStores(createHttpDiffGateway(http)));
   void authStore.check();
 
   const signedIn = $derived(authStore.state.kind === 'authenticated');
