@@ -216,72 +216,74 @@
     attach(event.dataTransfer?.files);
   }}
 >
-  {#if attachments.length > 0}
-    <ul class="attachments" aria-label="Attached items">
-      {#each attachments as chip (chip.itemId)}
-        <li>
-          <ItemChip
-            {chip}
-            onOpen={() => {
-              onOpenItem(chip.itemId);
-            }}
-            onRemove={() => {
-              onDetach(chip.itemId);
-            }}
-            onRetry={onRetryUpload &&
-              (() => {
-                onRetryUpload(chip.itemId);
-              })}
-          />
-        </li>
-      {/each}
-    </ul>
-  {/if}
-  <textarea
-    bind:this={field}
-    class="field"
-    data-primary-field
-    rows="1"
-    maxlength={MESSAGE_TEXT_MAX}
-    placeholder={running ? 'Queue a message' : 'Message the agent'}
-    aria-label="Message"
-    enterkeyhint={enterSends ? 'send' : 'enter'}
-    aria-autocomplete="list"
-    aria-controls={listed ? listId : undefined}
-    aria-activedescendant={listed ? `${listId}-${selected}` : undefined}
-    onkeydown={onKeydown}
-    onpaste={(event) => {
-      // A screenshot pastes as a file alone; rich text may carry an image beside its text.
-      const data = event.clipboardData;
-      if (!data || data.files.length === 0 || data.types.includes('text/plain')) return;
-      if (!onAttachFiles) return;
-      event.preventDefault();
-      attach(data.files);
-    }}
-    onfocus={() => {
-      focused = true;
-      readCaret();
-    }}
-    onblur={() => {
-      focused = false;
-    }}
-    oninput={(event) => {
-      dismissed = false;
-      readCaret();
-      onDraft(event.currentTarget.value);
-    }}></textarea>
-  <Popover
-    open={listed}
-    onClose={() => {
-      dismissed = true;
-    }}
-    label="Commands"
-    anchor={field}
-    above
-    width="100%"
-  >
-    <CommandList id={listId} commands={matches} {selected} onPick={pick} />
-  </Popover>
+  <div class="box">
+    {#if attachments.length > 0}
+      <ul class="attachments" aria-label="Attached items">
+        {#each attachments as chip (chip.itemId)}
+          <li>
+            <ItemChip
+              {chip}
+              onOpen={() => {
+                onOpenItem(chip.itemId);
+              }}
+              onRemove={() => {
+                onDetach(chip.itemId);
+              }}
+              onRetry={onRetryUpload &&
+                (() => {
+                  onRetryUpload(chip.itemId);
+                })}
+            />
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    <textarea
+      bind:this={field}
+      class="field"
+      data-primary-field
+      rows="1"
+      maxlength={MESSAGE_TEXT_MAX}
+      placeholder={running ? 'Queue a message' : 'Message the agent'}
+      aria-label="Message"
+      enterkeyhint={enterSends ? 'send' : 'enter'}
+      aria-autocomplete="list"
+      aria-controls={listed ? listId : undefined}
+      aria-activedescendant={listed ? `${listId}-${selected}` : undefined}
+      onkeydown={onKeydown}
+      onpaste={(event) => {
+        // A screenshot pastes as a file alone; rich text may carry an image beside its text.
+        const data = event.clipboardData;
+        if (!data || data.files.length === 0 || data.types.includes('text/plain')) return;
+        if (!onAttachFiles) return;
+        event.preventDefault();
+        attach(data.files);
+      }}
+      onfocus={() => {
+        focused = true;
+        readCaret();
+      }}
+      onblur={() => {
+        focused = false;
+      }}
+      oninput={(event) => {
+        dismissed = false;
+        readCaret();
+        onDraft(event.currentTarget.value);
+      }}></textarea>
+    <Popover
+      open={listed}
+      onClose={() => {
+        dismissed = true;
+      }}
+      label="Commands"
+      anchor={field}
+      above
+      width="100%"
+    >
+      <CommandList id={listId} commands={matches} {selected} onPick={pick} />
+    </Popover>
+  </div>
   <div class="bar" class:touch={compact}>
     {#if onAttachFiles}
       <input
@@ -332,6 +334,11 @@
     display: flex;
     flex-direction: column;
     margin: 0;
+  }
+
+  .box {
+    display: flex;
+    flex-direction: column;
     padding: var(--space-1);
     border: 1px solid var(--color-border-strong);
     border-radius: var(--radius-lg);
@@ -339,8 +346,8 @@
     transition: border-color var(--duration-fast) var(--ease-out);
   }
 
-  .composer:focus-within,
-  .composer.dropping {
+  .box:focus-within,
+  .composer.dropping .box {
     border-color: var(--color-focus);
   }
 
@@ -390,6 +397,8 @@
   .bar.touch {
     --touch-min: 48px;
     min-height: var(--touch-min);
+    /* The row sits between the box and the footer's edge with equal space on both sides. */
+    margin-block: var(--space-1);
   }
 
   .end {
@@ -400,7 +409,22 @@
   }
 
   .end :global(.icon-button.primary) {
+    position: relative;
     border-radius: var(--radius-pill);
+  }
+
+  /* Send keeps the same visible size as the controls beside it; only its tap area is 48px. */
+  .bar.touch .end :global(.icon-button.primary) {
+    width: 40px;
+    height: 40px;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .bar.touch .end :global(.icon-button.primary)::after {
+    content: '';
+    position: absolute;
+    inset: -4px;
   }
 
   .end :global(.icon-button.primary:disabled) {
