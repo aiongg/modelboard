@@ -10,6 +10,7 @@ import type {
   Size,
 } from '@modelboard/shared';
 import type { Component } from 'svelte';
+import type { BoardLevel } from '../lib/core/boardLevels.ts';
 import type { GithubView } from '../lib/state/githubStore.svelte.ts';
 import type {
   AgentChatActions,
@@ -26,6 +27,8 @@ import type {
 export interface BoardItemContext {
   /** Small screens: windows are read-only previews that open full screen. */
   readonly compact: boolean;
+  /** Large screens' level, which decides what cards show; null on small screens. */
+  readonly level: BoardLevel | null;
   readonly agentChat: (id: AgentId) => AgentChatData;
   readonly agentActions: (id: AgentId) => AgentChatActions;
   /** Opens the item full screen (compact layout). */
@@ -48,8 +51,11 @@ export interface BoardItemContext {
   readonly onFileNavigate: (id: ItemId, path: string, line: number | null) => void;
   /** Saves a file window's sidebar width and whether it shows. */
   readonly onFileSidebar: (id: ItemId, sidebar: FileSidebar) => void;
-  /** Makes a file window's viewer `target` px wide (it is `viewer` px now), keeping its left edge. */
-  readonly onFileFitWidth: (id: ItemId, target: number, viewer: number) => void;
+  /**
+   * Makes a file window's viewer `target` px wide (it is `viewer` px now), keeping its left edge.
+   * Null on large screens, where slots decide window sizes.
+   */
+  readonly onFileFitWidth: ((id: ItemId, target: number, viewer: number) => void) | null;
   /** Marks a new file window's first fit as done. */
   readonly onFileFitDone: (id: ItemId) => void;
   /** The most columns of code that fit width makes room for; null for no limit. */
@@ -89,7 +95,7 @@ export interface ItemKindEntry<K extends ItemKind> {
   readonly view: Component<ItemViewProps<ItemOfKind<K>>>;
   /**
    * The item's read-only preview: small screens show it in place of the window, large screens
-   * over the window while the board is zoomed out too far to read it.
+   * over the window at the Scan level.
    */
   readonly card: Component<ItemViewProps<ItemOfKind<K>>>;
   readonly minSize: Size;

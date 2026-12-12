@@ -7,6 +7,7 @@ import {
   newMessageId,
   newWorkspaceId,
   openTabs,
+  cellContentRect,
   rectsOverlap,
 } from '@modelboard/shared';
 import type {
@@ -225,7 +226,7 @@ describe('use cases', () => {
     ]);
   });
 
-  it('spawns agents in a snapped row right of the parent, opening other folders', async () => {
+  it('spawns agents by splitting the parent slot, opening other folders', async () => {
     const { useCases } = await setup();
     const { workspace } = await useCases.workspaces.openWorkspace({
       id: newWorkspaceId(),
@@ -238,10 +239,6 @@ describe('use cases', () => {
       y: 0,
       model: 'opus',
     });
-    const { board } = await useCases.workspaces.getBoardSnapshot(workspace.id);
-    // An obstacle where the second window would go.
-    await useCases.items.createItem(board.id, { id: newItemId(), kind: 'note', x: 1500, y: 10 });
-
     events.length = 0;
     const spawned = await useCases.spawnAgents(parent.agent.id, [
       { title: 'One' },
@@ -249,8 +246,14 @@ describe('use cases', () => {
       { title: 'Elsewhere', workspacePath: '~/other' },
     ]);
     const [one, two, elsewhere] = spawned;
-    expect(one?.item).toMatchObject({ x: 600, y: 0, width: 576, height: 768 });
-    expect(two?.item.x).toBeGreaterThanOrEqual(1500 + 192);
+    // The parent's slot is split: the parent keeps the top half, the first agent takes the bottom.
+    expect(one?.item).toMatchObject({ x: 0, y: 390, width: 576, height: 378 });
+    const resized = events.find(
+      (e) => e.event.type === 'board.item_upserted' && e.event.item.id === parent.item.id,
+    );
+    expect(resized?.event).toMatchObject({ item: { x: 0, y: 0, width: 576, height: 378 } });
+    // The slot is too small to split again, so the second goes to the next empty cell.
+    expect(two?.item.x).toBeGreaterThanOrEqual(1920);
     expect(two && one && rectsOverlap(one.item, two.item)).toBe(false);
     expect(one?.agent).toMatchObject({ model: 'opus', parentAgentId: parent.agent.id });
     expect(elsewhere?.agent.workspaceId).not.toBe(workspace.id);
@@ -261,6 +264,36 @@ describe('use cases', () => {
     expect(event?.type === 'workspace.upserted' && event.workspace.path).toBe(join(home, 'other'));
     const workspaces = await useCases.workspaces.listWorkspaces();
     expect(workspaces.map((w) => w.path).sort()).toEqual([join(home, 'other'), join(home, 'proj')]);
+  });
+
+  it('splits the parent slot for two sub-agents and shrinks the parent', async () => {
+    const { useCases } = await setup();
+    const { workspace } = await useCases.workspaces.openWorkspace({
+      id: newWorkspaceId(),
+      path: '~/proj',
+    });
+    const parent = await useCases.agents.createAgent(workspace.id, {
+      agentId: newAgentId(),
+      itemId: newItemId(),
+      x: 0,
+      y: 0,
+    });
+    const full = cellContentRect({ col: 0, row: 0 });
+    await useCases.items.updateItem(parent.item.id, full);
+
+    events.length = 0;
+    const spawned = await useCases.spawnAgents(parent.agent.id, [{ title: 'A' }, { title: 'B' }]);
+    const [a, b] = spawned.map((s) => s.item);
+    const shrunk = events
+      .map((e) => e.event)
+      .find((e) => e.type === 'board.item_upserted' && e.item.id === parent.item.id);
+    expect(shrunk?.type === 'board.item_upserted' && shrunk.item.width).toBeLessThan(full.width);
+    const { items } = await useCases.workspaces.getBoardSnapshot(workspace.id);
+    expect(items).toHaveLength(3);
+    for (const [i, x] of items.entries()) {
+      for (const y of items.slice(i + 1)) expect(rectsOverlap(x, y)).toBe(false);
+    }
+    expect(a && b && a.z).toBeGreaterThan(parent.item.z);
   });
 
   it('applies find-and-replace edits to a note on top of the current text', async () => {
@@ -355,7 +388,7 @@ describe('use cases', () => {
     events.length = 0;
 
     const note = await board.create(agent.id, { kind: 'note', data: { text: '# Plan\n- a' } });
-    expect(note.rect).toEqual({ x: 600, y: 0, width: 480, height: 624 });
+    expect(note.rect).toEqual({ x: 0, y: 390, width: 576, height: 378 });
     const listing = await board.list(agent.id);
     expect(listing.items.map((i) => [i.kind, i.summary, i.self])).toEqual([
       ['agent', 'New agent (idle)', true],
@@ -396,6 +429,7 @@ describe('use cases', () => {
     await expect(board.read(newAgentId(), note.itemId)).rejects.toThrow('not found');
     expect(await board.delete(agent.id, note.itemId)).toBe(true);
     expect(events.map((e) => e.event.type)).toEqual([
+      'board.item_upserted',
       'board.item_upserted',
       'board.item_upserted',
       'board.item_upserted',

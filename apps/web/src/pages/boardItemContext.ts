@@ -65,6 +65,9 @@ export const boardItemContext = (
     get compact() {
       return layout.compact;
     },
+    get level() {
+      return layout.compact ? null : camera.level;
+    },
     agentChat: (id) =>
       agentChatData(
         agents,
@@ -132,8 +135,12 @@ export const boardItemContext = (
     onFileSidebar: (id, sidebar) => {
       scope.board.setFileSidebar(id, sidebar);
     },
-    onFileFitWidth: (id, target, viewer) => {
-      scope.board.fitFileWidth(id, target, viewer);
+    get onFileFitWidth() {
+      return layout.compact
+        ? (id: ItemId, target: number, viewer: number) => {
+            scope.board.fitFileWidth(id, target, viewer);
+          }
+        : null;
     },
     onFileFitDone: (id) => {
       scope.board.setFileFit(id, false);
@@ -175,7 +182,8 @@ export const boardItemContext = (
       if (opened !== null) nav.showItem(opened);
     },
     onDelete: (id) => {
-      scope.board.deleteItem(id);
+      // Large screens: the neighbours take over the slot the window leaves.
+      scope.board.deleteItem(id, { fill: !layout.compact });
     },
     github: (repo, items) => github.view(scope.workspaceId, repo, items),
     onGithubRefresh: (repo, items) => {

@@ -10,6 +10,8 @@
   import type { ItemViewProps } from './types.ts';
 
   let { item, controls, ctx }: ItemViewProps<FileItem> = $props();
+
+  const fitWidth = $derived(ctx.onFileFitWidth);
 </script>
 
 {#if ctx.compact}
@@ -33,9 +35,11 @@
     onSidebar={(sidebar: FileSidebar) => {
       ctx.onFileSidebar(item.id, sidebar);
     }}
-    onFitWidth={(target: number, viewer: number) => {
-      ctx.onFileFitWidth(item.id, target, viewer);
-    }}
+    onFitWidth={fitWidth === null
+      ? undefined
+      : (target: number, viewer: number) => {
+          fitWidth(item.id, target, viewer);
+        }}
     maxColumns={ctx.codeColumns}
     fit={item.data.fit ?? false}
     onFitDone={() => {

@@ -1,4 +1,5 @@
 import {
+  arrangeIntoScreens,
   boundsOf,
   ITEM_KIND_SPECS,
   ITEM_MAX_SIZE,
@@ -22,6 +23,7 @@ import {
   type UndoTop,
 } from '../core/boardUndo.ts';
 import { windowWidthForViewer } from '../core/fitWidth.ts';
+import { closeFill } from '../core/slotLayout.ts';
 import type { SaveQueue } from '../sync/saveQueue.ts';
 import type { AgentsStore } from './agentsStore.svelte.ts';
 import type { AgentWindows } from './agentWindows.svelte.ts';
@@ -96,6 +98,32 @@ export class WindowLayout {
     return bounds;
   }
 
+  /**
+   * Lays the windows out in screens (see `arrangeIntoScreens`) and saves each changed one, as
+   * one undo step.
+   */
+  arrangeIntoScreens(): void {
+    const rects = arrangeIntoScreens(
+      this.#deps.items.list().map((item) => ({ id: item.id, rect: rectOf(item), z: item.z })),
+    );
+    const previous = this.#applyRects(rects);
+    if (previous) this.#record({ kind: 'screens', rects: previous });
+  }
+
+  /**
+   * Moves and resizes several windows as one undo step of `kind`, saving each changed one; a
+   * change with a `z` also raises that window in front.
+   */
+  applyLayout(
+    changes: ReadonlyMap<ItemId, Rect & { readonly z?: number }>,
+    kind: 'move' | 'resize' | 'layout',
+  ): void {
+    for (const [id, change] of changes) if (change.z !== undefined) this.#deps.items.raise(id);
+    const previous = this.#applyRects(changes);
+    for (const id of changes.keys()) this.#deps.items.save(id);
+    if (previous) this.#record({ kind, rects: previous });
+  }
+
   /** Raises a window above all others locally; `commit` saves it. */
   bringToFront(id: ItemId): void {
     this.#deps.items.raise(id);
@@ -134,27 +162,44 @@ export class WindowLayout {
   /**
    * Removes the window; for an agent, the server stops the agent and keeps its record. `undoable:
    * false` keeps it out of the undo stack, for a window that only stood for unfinished work.
+   * `fill`: the neighbours grow into the slot it leaves (`closeFill`), in the same undo step.
    */
-  deleteItem(id: ItemId, { undoable = true }: { undoable?: boolean } = {}): void {
-    const item = this.#deps.items.items.get(id);
+  deleteItem(
+    id: ItemId,
+    { undoable = true, fill = false }: { undoable?: boolean; fill?: boolean } = {},
+  ): void {
+    const { items } = this.#deps;
+    const item = items.items.get(id);
     if (!item) return;
-    this.#deps.items.remove(id);
+    const grown = fill
+      ? closeFill(
+          items.list().map((i) => ({ id: i.id, rect: rectOf(i), z: i.z })),
+          id,
+        )
+      : null;
+    items.remove(id);
     this.#gestures.delete(id);
     this.#deps.queue.enqueue({ kind: 'deleteItem', itemId: id });
-    if (undoable) this.#record({ kind: 'close', item });
+    const rects = grown && grown.size > 0 ? this.#applyRects(grown) : null;
+    if (undoable) this.#record({ kind: 'close', item, rects });
   }
 
   /**
    * Reverts the user's last recorded window action on this board: windows moved, resized, tidied
    * or arranged go back where they were (those since closed are skipped), and a closed window
-   * comes back where it was. An undo is not itself recorded.
+   * comes back where it was, its neighbours shrinking back out of its slot. An undo is not itself
+   * recorded.
    */
   undo(): void {
     const entry = this.#undoStack.at(-1);
     if (!entry) return;
     this.#undoStack = this.#undoStack.slice(0, -1);
-    if (entry.kind === 'close') this.#reopen(entry.item);
-    else this.#applyRects(entry.rects);
+    if (entry.kind !== 'close') {
+      this.#applyRects(entry.rects);
+      return;
+    }
+    if (entry.rects) this.#applyRects(entry.rects);
+    this.#reopen(entry.item);
   }
 
   /** Moves and resizes the given windows, saving each one; returns the rects of those that changed. */
