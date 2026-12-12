@@ -97,6 +97,7 @@ const main = async (): Promise<void> => {
         ? null
         : new EmbedHelper({
             script: config.searchHelperScript,
+            hits: historyIndex,
             wrapper: searchHelperScope(config.searchHelperMemoryMax),
             log: (message) => {
               logger.warn(message);
