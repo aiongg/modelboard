@@ -1,12 +1,4 @@
-import {
-  defaultItemSize,
-  newAgentId,
-  newItemId,
-  newWorkspaceId,
-  ORIGIN_ANCHOR,
-  placeInRowRightOf,
-  untildify,
-} from '@modelboard/shared';
+import { newAgentId, newItemId, newWorkspaceId, untildify } from '@modelboard/shared';
 import type {
   Agent,
   AgentId,
@@ -19,6 +11,7 @@ import type {
 } from '@modelboard/shared';
 import { buildAgent } from '../domain/agent.ts';
 import { buildAgentItem, nextZ } from '../domain/board-item.ts';
+import { planItemPlacement } from '../domain/placement.ts';
 import { InvalidInputError, NotFoundError } from '../domain/errors.ts';
 import type { CoreDeps } from './deps.ts';
 import { ensureOpenWorkspace } from './workspaces.ts';
@@ -40,7 +33,7 @@ export interface SpawnedAgent {
 
 /**
  * Creates agents opened by another agent, with their windows. Windows on the parent's board go
- * in a row right of the parent's window; a spec with another folder opens (or creates) that
+ * in slots split off the parent's window (the parent's window shrinks); a spec with another folder opens (or creates) that
  * workspace. Model, effort and account default to the parent's. Results follow the specs'
  * order. Starting the agents is the caller's job.
  */
@@ -82,7 +75,6 @@ export const makeSpawnAgents =
       for (const [workspaceId, workspace] of touched) {
         toPublish.push({ workspaceId, event: { type: 'workspace.upserted', workspace } });
       }
-      const settings = await r.settings.get();
       const results: SpawnedAgent[] = [];
       for (const [workspaceId, indexes] of groups) {
         const [board, items] = await Promise.all([
@@ -91,12 +83,11 @@ export const makeSpawnAgents =
         ]);
         if (!board) throw new NotFoundError('workspace', workspaceId);
         const parentWindow = items.find((i) => i.kind === 'agent' && i.data.agentId === parent.id);
-        const size = defaultItemSize('agent', settings.windowSize);
-        const rects = placeInRowRightOf(
-          parentWindow ?? ORIGIN_ANCHOR,
-          indexes.map(() => size),
-          items,
-        );
+        const { rects, resized } = planItemPlacement(items, parentWindow, indexes.length, now);
+        for (const item of resized) {
+          await r.items.update(item);
+          toPublish.push({ workspaceId, event: { type: 'board.item_upserted', item } });
+        }
         let z = nextZ(items.reduce<number | null>((max, i) => Math.max(max ?? i.z, i.z), null));
         for (const [n, index] of indexes.entries()) {
           const spec = specs[index];
