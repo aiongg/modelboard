@@ -97,7 +97,7 @@ const setup = async (maxRunning = 6) => {
   };
   const useCases = makeUseCases({
     repos,
-    tx: new KyselyTransactionRunner(db),
+    tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
     clock: systemClock,
     events: bus,
     fs: new NodeFileSystem(home),

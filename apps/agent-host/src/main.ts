@@ -82,7 +82,7 @@ const main = async (): Promise<void> => {
   const fs = new NodeFileSystem(config.homeDir);
   const configDirs = (): Promise<string[]> =>
     accountConfigDirs(accounts, config.defaultClaudeConfigDir, logger);
-  const tx = new KyselyTransactionRunner(db, logger);
+  const tx = new KyselyTransactionRunner(database, logger);
   const indexes = new SessionFileIndexes(logger);
   // Reads the live tail through the supervisor, which is set up below.
   const transcripts = new TranscriptService({

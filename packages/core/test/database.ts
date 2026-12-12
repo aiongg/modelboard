@@ -11,6 +11,28 @@ export const testDialects: readonly DatabaseDialect[] = POSTGRES_URL
   ? ['sqlite', 'postgres']
   : ['sqlite'];
 
+const withAdmin = async <T>(work: (client: pg.Client) => Promise<T>): Promise<T> => {
+  const client = new pg.Client({ connectionString: POSTGRES_URL });
+  await client.connect();
+  try {
+    return await work(client);
+  } finally {
+    await client.end();
+  }
+};
+
+/**
+ * Migrating reads the catalog of every schema on the server, which fails while a test file
+ * running beside it drops its schema. Migrations hold this advisory lock shared, drops alone.
+ */
+const SCHEMA_DROP_LOCK = 72_401_318;
+
+const whileNoSchemaDrops = <T>(work: () => Promise<T>): Promise<T> =>
+  withAdmin(async (client) => {
+    await client.query('select pg_advisory_lock_shared($1)', [SCHEMA_DROP_LOCK]);
+    return work();
+  });
+
 export interface TestDatabase extends AppDatabase {
   /** Closes the connections and, on PostgreSQL, drops the database's schema. */
   close(): Promise<void>;
@@ -31,28 +53,19 @@ export const openTestDatabase = async (
   }
   if (!POSTGRES_URL) throw new Error('PostgreSQL tests need TEST_DATABASE_URL');
   const schema = `test_${randomUUID().replaceAll('-', '')}`;
-  const admin = new pg.Client({ connectionString: POSTGRES_URL });
-  await admin.connect();
-  try {
-    await admin.query(`create schema ${schema}`);
-  } finally {
-    await admin.end();
-  }
+  await withAdmin((client) => client.query(`create schema ${schema}`));
   const url = new URL(POSTGRES_URL);
   url.searchParams.set('options', `-c search_path=${schema}`);
   const database = createDatabase({ dialect: 'postgres', url: url.toString(), poolSize: 4 });
-  if (migrate) await runMigrations(database);
+  if (migrate) await whileNoSchemaDrops(() => runMigrations(database));
   return {
     ...database,
     close: async () => {
       await database.db.destroy();
-      const cleanup = new pg.Client({ connectionString: POSTGRES_URL });
-      await cleanup.connect();
-      try {
-        await cleanup.query(`drop schema ${schema} cascade`);
-      } finally {
-        await cleanup.end();
-      }
+      await withAdmin(async (client) => {
+        await client.query('select pg_advisory_lock($1)', [SCHEMA_DROP_LOCK]);
+        await client.query(`drop schema ${schema} cascade`);
+      });
     },
   };
 };
