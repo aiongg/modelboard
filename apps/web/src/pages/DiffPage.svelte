@@ -6,8 +6,8 @@
   import DiffViewer from '../components/organisms/DiffViewer.svelte';
   import ItemFullscreen from '../components/templates/ItemFullscreen.svelte';
   import { filePath, workspacePath } from '../lib/routing/routes.ts';
-  import { getBoardStores, getDiffGateway, getRouter } from '../lib/state/context.ts';
-  import { diffSource } from './diffSource.ts';
+  import { getBoardStores, getDiffStores, getRouter } from '../lib/state/context.ts';
+  import { diffWindowView, loadDiffWindow } from './workspaceFiles.ts';
   import { backToBoard } from './itemRoutes.ts';
 
   interface Props {
@@ -19,14 +19,14 @@
 
   const boards = getBoardStores();
   const router = getRouter();
-  const gateway = getDiffGateway();
+  const diffStores = getDiffStores();
 
   const board = $derived(boards.get(workspaceId));
   const diff = $derived.by(() => {
     const item = board.items.get(itemId);
     return item?.kind === 'diff' ? item : null;
   });
-  const source = $derived(diffSource(gateway, workspaceId));
+  const diffStore = $derived(diffStores.get(workspaceId));
 
   // Set while this page closes its window and leaves, so the redirect below stays out of the way.
   let closing = false;
@@ -56,8 +56,11 @@
 <ItemFullscreen>
   {#if diff}
     <DiffViewer
-      {source}
+      view={diffWindowView(diffStore, diff.data)}
       data={diff.data}
+      onLoad={() => {
+        loadDiffWindow(diffStore, diff.data, true);
+      }}
       onChange={(change: Partial<DiffData>) => {
         board.setDiffData(itemId, change);
       }}

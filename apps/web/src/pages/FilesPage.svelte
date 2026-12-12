@@ -1,15 +1,15 @@
 <script lang="ts">
-  import type { DiffFilesResponse, ItemId, WorkspaceId } from '@modelboard/shared';
+  import type { ItemId, WorkspaceId } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
   import FilesScreen from '../components/organisms/FilesScreen.svelte';
   import {
     getBoardStores,
-    getDiffGateway,
-    getFileGateway,
+    getDiffStores,
+    getFilesStores,
     getRouter,
     getViewportStore,
   } from '../lib/state/context.ts';
-  import { fileSource } from './fileSource.ts';
+  import { workspaceFilesActions, workspaceFilesData } from './workspaceFiles.ts';
   import { itemPath } from './itemRoutes.ts';
 
   interface Props {
@@ -26,29 +26,23 @@
   const boards = getBoardStores();
   const router = getRouter();
   const camera = getViewportStore();
-  const fileGateway = getFileGateway();
-  const diffGateway = getDiffGateway();
+  const filesStores = getFilesStores();
+  const diffStores = getDiffStores();
 
   const board = $derived(boards.get(workspaceId));
-  const source = $derived(fileSource(fileGateway, diffGateway, workspaceId));
-  let changes = $state<DiffFilesResponse | null>(null);
+  const fileStore = $derived(filesStores.get(workspaceId));
+  const diffStore = $derived(diffStores.get(workspaceId));
+  const files = $derived(workspaceFilesData(fileStore, diffStore));
+  const actions = $derived(workspaceFilesActions(fileStore, diffStore));
 
   $effect(() => {
-    const current = source;
-    let live = true;
-    changes = null;
+    const store = diffStore;
     const load = () => {
-      current.changes().then(
-        (loaded) => {
-          if (live) changes = loaded;
-        },
-        () => undefined,
-      );
+      store.refreshChanges();
     };
     load();
     const timer = setInterval(load, CHANGES_POLL_MS);
     return () => {
-      live = false;
       clearInterval(timer);
     };
   });
@@ -68,4 +62,4 @@
   }
 </script>
 
-<FilesScreen {header} {source} {changes} onOpenFile={openFile} onOpenChange={openChange} />
+<FilesScreen {header} {files} {actions} onOpenFile={openFile} onOpenChange={openChange} />

@@ -14,11 +14,12 @@ import type { GithubView } from '../lib/state/githubStore.svelte.ts';
 import type {
   AgentChatActions,
   AgentChatData,
-  DiffSource,
-  FileSource,
+  DiffWindowView,
   ItemChipView,
   ToolDefinition,
   WindowControls,
+  WorkspaceFilesActions,
+  WorkspaceFilesData,
 } from '../components/types.ts';
 
 /** Board-wide data and actions every item view may use; supplied by the workspace page. */
@@ -39,7 +40,8 @@ export interface BoardItemContext {
   readonly onNoteCommit: (id: ItemId) => void;
   readonly onNoteColor: (id: ItemId, color: NoteColor) => void;
   /** The workspace's files, for file windows. */
-  readonly files: FileSource;
+  readonly files: WorkspaceFilesData;
+  readonly fileActions: WorkspaceFilesActions;
   /** The workspace folder's name. */
   readonly workspaceName: string;
   /** Shows another file (at a line, or none) or folder in a file window. */
@@ -58,8 +60,10 @@ export interface BoardItemContext {
   readonly onFileOpenDiff: (id: ItemId, path: string) => void;
   /** Sets or clears the lines picked in a file window. */
   readonly onFileSelect: (id: ItemId, selection: FileSelection | null) => void;
-  /** The workspace's git diffs, for diff windows. */
-  readonly diff: DiffSource;
+  /** What a diff window on `data` shows. */
+  readonly diffView: (data: DiffData) => DiffWindowView;
+  /** Reads a diff window's changed files and, with `detail`, its open file and the branches. */
+  readonly onDiffLoad: (data: DiffData, detail: boolean) => void;
   /** Changes what a diff window compares or which file it shows. */
   readonly onDiffChange: (id: ItemId, change: Partial<DiffData>) => void;
   /** Shows a file of the diff window's workspace in a file window beside it. */

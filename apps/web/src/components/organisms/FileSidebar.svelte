@@ -1,7 +1,7 @@
 <script lang="ts">
   import CaseSensitive from '@lucide/svelte/icons/case-sensitive';
   import Search from '@lucide/svelte/icons/search';
-  import type { AllFilesResponse, SearchFilesResponse } from '@modelboard/shared';
+  import type { SearchFilesResponse } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
   import { untrack } from 'svelte';
   import { NO_MARKS, type ChangeMarks } from '../../lib/core/changeMarks.ts';
@@ -9,11 +9,12 @@
   import { findLineMatches, rangeRuns, type LineMatch } from '../../lib/core/textSearch.ts';
   import Icon from '../atoms/Icon.svelte';
   import Spinner from '../atoms/Spinner.svelte';
-  import type { FileSource } from '../types.ts';
+  import type { WorkspaceFilesActions, WorkspaceFilesData } from '../types.ts';
   import FileTree from './FileTree.svelte';
 
   interface Props {
-    source: FileSource;
+    files: WorkspaceFilesData;
+    actions: WorkspaceFilesActions;
     /** The path open in the window. */
     path: string;
     /** Whether `path` is a folder. */
@@ -34,7 +35,8 @@
   }
 
   let {
-    source,
+    files: workspace,
+    actions,
     path,
     isFolder,
     text,
@@ -49,7 +51,6 @@
   const IN_FILE_MAX = 100;
   const FILES_MAX = 20;
   const TEXT_DELAY_MS = 250;
-  const ALL_FILES_FRESH_MS = 10_000;
 
   type Result =
     | ({ kind: 'line' } & LineMatch)
@@ -59,9 +60,6 @@
   let input = $state<HTMLInputElement>();
   let list = $state<HTMLElement>();
   let tree = $state<{ reveal: (path: string) => void }>();
-  let allFiles = $state<{ at: number; files: AllFilesResponse } | null>(null);
-  let textFound = $state<SearchFilesResponse | null>(null);
-  let textError = $state<string | null>(null);
   let selected = $state(0);
   /** The section the keyboard starts in: Mod+F the open file, Mod+P file names. */
   let prefer = $state<'line' | 'file'>('line');
@@ -75,27 +73,25 @@
         }))
       : [],
   );
+  const allFiles = $derived(workspace.allFiles);
   const files = $derived<Result[]>(
     searching && allFiles
-      ? rankPaths(query, allFiles.files.paths, FILES_MAX).map((m) => ({ kind: 'file', ...m }))
+      ? rankPaths(query, allFiles.paths, FILES_MAX).map((m) => ({ kind: 'file', ...m }))
       : [],
   );
+  const textSearch = $derived(searching ? workspace.textSearch(query, caseSensitive) : null);
+  const textFound = $derived(textSearch?.data ?? null);
+  const textError = $derived(textSearch?.error ?? null);
   const textHits = $derived<Result[]>(
     (textFound?.matches ?? []).map((m) => ({ kind: 'text', ...m })),
   );
   const results = $derived([...inFile, ...files, ...textHits]);
 
-  const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-
-  // File names: the workspace's list, fetched again once it is a few seconds old.
+  // File names: the workspace's list, read again once it is a few seconds old.
   $effect(() => {
     if (!searching) return;
     untrack(() => {
-      if (allFiles && Date.now() - allFiles.at < ALL_FILES_FRESH_MS) return;
-      source.all().then(
-        (loaded) => (allFiles = { at: Date.now(), files: loaded }),
-        () => undefined,
-      );
+      actions.onNeedAllFiles();
     });
   });
 
@@ -103,23 +99,14 @@
   $effect(() => {
     const q = query;
     const exact = caseSensitive;
-    textFound = null;
-    textError = null;
     if (q === '') return;
-    const abort = new AbortController();
+    let release: (() => void) | null = null;
     const timer = setTimeout(() => {
-      source.search(q, exact, abort.signal).then(
-        (found) => {
-          if (!abort.signal.aborted) textFound = found;
-        },
-        (err: unknown) => {
-          if (!abort.signal.aborted) textError = message(err);
-        },
-      );
+      release = actions.onSearch(q, exact);
     }, TEXT_DELAY_MS);
     return () => {
       clearTimeout(timer);
-      abort.abort();
+      release?.();
     };
   });
 
@@ -292,7 +279,9 @@
   <div class="tree" class:hidden={searching}>
     <FileTree
       bind:this={tree}
-      list={(folder: string) => source.list(folder)}
+      listings={workspace.listings}
+      listErrors={workspace.listErrors}
+      onList={actions.onList}
       current={path}
       currentIsFolder={isFolder}
       {marks}

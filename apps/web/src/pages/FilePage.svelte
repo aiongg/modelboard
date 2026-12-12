@@ -15,13 +15,17 @@
   import { workspacePath } from '../lib/routing/routes.ts';
   import {
     getBoardStores,
-    getDiffGateway,
-    getFileGateway,
+    getDiffStores,
+    getFilesStores,
     getRouter,
     getViewportStore,
     getWorkspacesStore,
   } from '../lib/state/context.ts';
-  import { fileSource, workspaceFolderName } from './fileSource.ts';
+  import {
+    workspaceFilesActions,
+    workspaceFilesData,
+    workspaceFolderName,
+  } from './workspaceFiles.ts';
   import { backToBoard, itemPath } from './itemRoutes.ts';
 
   interface Props {
@@ -34,8 +38,8 @@
   const boards = getBoardStores();
   const router = getRouter();
   const workspaces = getWorkspacesStore();
-  const gateway = getFileGateway();
-  const diffGateway = getDiffGateway();
+  const filesStores = getFilesStores();
+  const diffStores = getDiffStores();
   const camera = getViewportStore();
 
   const board = $derived(boards.get(workspaceId));
@@ -43,7 +47,10 @@
     const item = board.items.get(itemId);
     return item?.kind === 'file' ? item : null;
   });
-  const source = $derived(fileSource(gateway, diffGateway, workspaceId));
+  const fileStore = $derived(filesStores.get(workspaceId));
+  const diffStore = $derived(diffStores.get(workspaceId));
+  const files = $derived(workspaceFilesData(fileStore, diffStore));
+  const actions = $derived(workspaceFilesActions(fileStore, diffStore));
   const rootName = $derived(workspaceFolderName(workspaces, workspaceId));
 
   // Set while this page closes its window and leaves, so the redirect below stays out of the way.
@@ -89,7 +96,8 @@
 <ItemFullscreen>
   {#if file}
     <FileViewer
-      {source}
+      {files}
+      {actions}
       path={file.data.path}
       line={file.data.line ?? null}
       selection={file.data.selection ?? null}

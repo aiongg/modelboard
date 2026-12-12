@@ -4,12 +4,13 @@
   import type { DiffData } from '@modelboard/shared';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
-  import type { DiffSource, WindowControls } from '../types.ts';
+  import type { DiffWindowView, WindowControls } from '../types.ts';
   import DiffViewer from './DiffViewer.svelte';
 
   interface Props {
-    source: DiffSource;
+    view: DiffWindowView;
     data: DiffData;
+    onLoad: () => void;
     /** From the `BoardWindow` around the diff. */
     controls: WindowControls;
     onChange: (change: Partial<DiffData>) => void;
@@ -17,7 +18,7 @@
     onClose: () => void;
   }
 
-  let { source, data, controls, onChange, onOpenFile, onClose }: Props = $props();
+  let { view, data, onLoad, controls, onChange, onOpenFile, onClose }: Props = $props();
 
   const ARROWS: Record<string, [number, number]> = {
     ArrowLeft: [-1, 0],
@@ -41,7 +42,7 @@
   class:active={controls.active}
   aria-label="Diff"
 >
-  <DiffViewer {source} {data} {onChange} {onOpenFile} dragHandle={controls.dragHandle}>
+  <DiffViewer {view} {data} {onLoad} {onChange} {onOpenFile} dragHandle={controls.dragHandle}>
     {#snippet leading()}
       <button
         type="button"

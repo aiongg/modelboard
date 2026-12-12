@@ -4,11 +4,12 @@
   import X from '@lucide/svelte/icons/x';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
-  import type { FileSource, WindowControls } from '../types.ts';
+  import type { WindowControls, WorkspaceFilesActions, WorkspaceFilesData } from '../types.ts';
   import FileViewer from './FileViewer.svelte';
 
   interface Props {
-    source: FileSource;
+    files: WorkspaceFilesData;
+    actions: WorkspaceFilesActions;
     path: string;
     line: number | null;
     selection: FileSelection | null;
@@ -29,7 +30,8 @@
   }
 
   let {
-    source,
+    files,
+    actions,
     path,
     line,
     selection,
@@ -71,7 +73,8 @@
   aria-label="File: {path || rootName}"
 >
   <FileViewer
-    {source}
+    {files}
+    {actions}
     {path}
     {line}
     {selection}
