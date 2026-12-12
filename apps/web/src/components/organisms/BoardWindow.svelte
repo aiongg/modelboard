@@ -29,8 +29,8 @@
     /** Current board zoom, to turn pointer movement into world movement. */
     zoom: number;
     /**
-     * How much larger the content lays out its UI (CSS `zoom`), so its text stays readable at
-     * any board zoom. The window's geometry, frame controls and resize handles keep board size.
+     * How much larger the content lays out its UI (CSS `zoom`), so its text keeps its size on
+     * screen in Work. The window's geometry, frame controls and resize handles keep board size.
      */
     uiScale: number;
     /**
@@ -49,13 +49,14 @@
     /** A press anywhere on the window: raise it. */
     onFront: () => void;
     /**
-     * Large screens: a double-click on the header, or a click on the zoomed-out window, zooms
-     * to the window.
+     * Large screens: a double-click on the header, or a click on the window's card, goes to the
+     * window's cell in Work.
      */
     onZoomTo: () => void;
     /**
-     * Large screens zoomed out too far to read: the item's preview, laid out `card.scale` times
-     * larger, covers the window, which stays mounted underneath, inert (drafts, scroll, streams).
+     * Large screens in Scan and Overview: the item's card, laid out `card.scale` times larger,
+     * or its title covers the window, which stays mounted underneath, inert (drafts, scroll,
+     * streams).
      */
     card: WindowCard | null;
     /** A press or focus anywhere on the window: make it the active one. */
@@ -214,7 +215,7 @@
     };
   };
 
-  /** Whether the last press on the zoomed-out window moved it, so its click must not zoom. */
+  /** Whether the last press on the card moved it, so its click must not go to the window. */
   let cardPressMoved = false;
   const cardDrag = drag({
     getZoom: () => zoom,
@@ -354,7 +355,7 @@
     {:else}
       <div class="preview" inert>{@render card.content(controls)}</div>
     {/if}
-    <!-- The whole surface moves the window or zooms to it; the preview under it only shows. -->
+    <!-- The whole surface moves the window or goes to it; the card under it only shows. -->
     <button
       type="button"
       class="surface"

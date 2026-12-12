@@ -1,16 +1,21 @@
 <script lang="ts">
   import {
+    cellAt,
+    cellKey,
     rectsOverlap,
     type ItemId,
     type ItemKind,
     type Point,
     type Rect,
+    type ScreenCell,
     type Size,
     type WorkspaceId,
   } from '@modelboard/shared';
-  import { untrack } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import { cardLabel, cardTitle } from '../boardItems/cards.ts';
   import { BOARD_ITEM_KINDS, BOARD_TOOLS, itemCard, itemView } from '../boardItems/registry.ts';
+  import CellMap from '../components/molecules/CellMap.svelte';
+  import LevelSwitch from '../components/molecules/LevelSwitch.svelte';
   import Notice from '../components/molecules/Notice.svelte';
   import SyncStatus from '../components/molecules/SyncStatus.svelte';
   import ZoomControl from '../components/molecules/ZoomControl.svelte';
@@ -20,9 +25,15 @@
   import BoardLayout from '../components/templates/BoardLayout.svelte';
   import type { WindowControls } from '../components/types.ts';
   import {
-    overviewScale as scaleForZoom,
-    uiScale as uiScaleForZoom,
-  } from '../lib/core/overview.ts';
+    cellActivities,
+    minimapRows,
+    occupiedCells,
+    scanZoom,
+    workZoom,
+    type BoardLevel,
+    type LevelStep,
+  } from '../lib/core/boardLevels.ts';
+  import { cardScale, LEVEL_FACE, uiScale as uiScaleForZoom } from '../lib/core/overview.ts';
   import { shortcutLabel, type Bindings, type ShortcutId } from '../lib/core/shortcuts.ts';
   import {
     MAX_ZOOM,
@@ -69,9 +80,12 @@
     onCommands: (commands: BoardCommands | null) => void;
     /** The tool rail's Go to file button. */
     onSearchFiles: () => void;
+    /** Called with the board's controls for the top bar (large screens), and null when none. */
+    onTopBar: (bar: Snippet | null) => void;
   }
 
-  let { workspaceId, focusRoute, bindings, mac, onCommands, onSearchFiles }: Props = $props();
+  let { workspaceId, focusRoute, bindings, mac, onCommands, onSearchFiles, onTopBar }: Props =
+    $props();
 
   const boards = getBoardStores();
   const uploads = getUploadsStore();
@@ -193,14 +207,43 @@
     });
   });
 
-  /**
-   * Large screens zoomed out too far to read a chat: above 1, windows show their previews laid
-   * out this much larger. Null: too far out for content, so windows show their titles.
-   */
-  const overviewScale = $derived(layout.compact ? 1 : scaleForZoom(camera.zoom));
+  /** Large screens show the board at levels; small screens pan and zoom freely. */
+  const levels = $derived(!layout.compact);
+  const level = $derived<BoardLevel | null>(levels ? camera.level : null);
 
-  /** Large screens: how much larger windows lay out their UI, so text keeps its size. */
-  const uiScale = $derived(layout.compact ? 1 : uiScaleForZoom(camera.zoom));
+  $effect(() => {
+    camera.useLevels(levels ? () => occupiedCells(board.items.values()) : null);
+  });
+
+  /** What windows show: their UI in Work and on small screens, cards in Scan, titles in Overview. */
+  const face = $derived(level === null ? 'live' : LEVEL_FACE[level]);
+  /**
+   * Large screens: how much larger windows lay out their UI, so text keeps its size in Work.
+   * From the level's zoom, not the camera's, so nothing reflows while the camera glides.
+   */
+  const uiScale = $derived(levels ? uiScaleForZoom(workZoom(camera.size)) : 1);
+  /** How much larger Scan's cards lay out their content, for text of `CARD_TEXT_PX`. */
+  const cardContentScale = $derived(cardScale(scanZoom(camera.size)));
+
+  /** The cells holding windows, and the most urgent agent activity in each. */
+  const occupied = $derived(occupiedCells(board.items.values()));
+  const cellActivity = $derived(
+    cellActivities(
+      [...board.items.values()].flatMap((item) => {
+        const agent = item.kind === 'agent' ? agents.get(item.data.agentId) : undefined;
+        return agent ? [{ rect: item, activity: agents.activity(agent) }] : [];
+      }),
+    ),
+  );
+  const minimap = $derived(minimapRows(occupied, camera.cell));
+
+  $effect(() => {
+    onTopBar(levels ? topBar : null);
+    return () => {
+      onTopBar(null);
+    };
+  });
+
   /** What is on screen and half a screen around it: windows there take a new UI scale. */
   const nearView = $derived.by(() => {
     const seen = visibleWorldRect(camera.viewport, camera.size);
@@ -243,6 +286,12 @@
     };
   });
 
+  const LEVEL_SHORTCUTS: Readonly<Record<BoardLevel, ShortcutId>> = {
+    work: 'levelWork',
+    scan: 'levelScan',
+    overview: 'levelOverview',
+  };
+
   /** Escape while a window is dragged cancels the drag, before anything else sees the key. */
   function onWindowKeydown(event: KeyboardEvent) {
     if (event.key !== 'Escape' || !drop.moving) return;
@@ -269,6 +318,25 @@
   });
 </script>
 
+{#snippet topBar()}
+  <div class="levels">
+    <CellMap
+      rows={minimap}
+      activity={(cell: ScreenCell) => cellActivity.get(cellKey(cell)) ?? 'idle'}
+      onPick={(cell: ScreenCell) => {
+        camera.workOn(cell);
+      }}
+    />
+    <LevelSwitch
+      level={camera.level}
+      keys={(option: BoardLevel) => shortcutLabel(bindings, LEVEL_SHORTCUTS[option], mac)}
+      onPick={(option: BoardLevel) => {
+        camera.setLevel(option);
+      }}
+    />
+  </div>
+{/snippet}
+
 <svelte:window onkeydowncapture={onWindowKeydown} />
 <svelte:document onvisibilitychange={onVisibilityChange} />
 
@@ -283,14 +351,27 @@
         camera.setSize(size);
       }}
       inputDevice={devicePrefs.inputDevice}
+      {level}
+      onLevelStep={(step: LevelStep, point: Point | null) => {
+        camera.stepLevel(step, point);
+      }}
+      onMoveCell={(cols: number, rows: number) => {
+        camera.moveCell(cols, rows);
+      }}
       onEmptyPress={() => {
         activeId = null;
       }}
-      onEmptyTap={() => {
+      onEmptyTap={(point: Point) => {
         selectedId = null;
+        // Scan and Overview: a click on a cell's empty area works on that cell.
+        if (level === 'scan' || level === 'overview') {
+          camera.workOn(cellAt(screenToWorld(camera.viewport, point)));
+        }
       }}
       onDoubleClick={(point: Point) => {
-        tools.createAgentAt(screenToWorld(camera.viewport, point));
+        if (level === null || level === 'work') {
+          tools.createAgentAt(screenToWorld(camera.viewport, point));
+        }
       }}
     >
       {#each board.items.values() as item (item.id)}
@@ -330,13 +411,13 @@
           onZoomTo={() => {
             camera.zoomToRect(item);
           }}
-          card={overviewScale === 1
+          card={face === 'live'
             ? null
             : {
                 label: cardLabel(item, itemContext),
-                scale: overviewScale ?? 1,
+                scale: cardContentScale,
                 content: cardContent,
-                title: overviewScale === null ? cardTitle(item, itemContext) : null,
+                title: face === 'title' ? cardTitle(item, itemContext) : null,
               }}
           onCommit={() => {
             board.commit(item.id);
@@ -370,20 +451,22 @@
 
   {#snippet status()}
     <SyncStatus status={boards.syncStatus} />
-    <ZoomControl
-      zoom={camera.zoom}
-      minZoom={MIN_ZOOM}
-      maxZoom={MAX_ZOOM}
-      onZoomIn={() => {
-        camera.zoomIn();
-      }}
-      onZoomOut={() => {
-        camera.zoomOut();
-      }}
-      onReset={() => {
-        camera.resetZoom();
-      }}
-    />
+    {#if !levels}
+      <ZoomControl
+        zoom={camera.zoom}
+        minZoom={MIN_ZOOM}
+        maxZoom={MAX_ZOOM}
+        onZoomIn={() => {
+          camera.zoomIn();
+        }}
+        onZoomOut={() => {
+          camera.zoomOut();
+        }}
+        onReset={() => {
+          camera.resetZoom();
+        }}
+      />
+    {/if}
   {/snippet}
 
   {#snippet toast()}
@@ -425,3 +508,12 @@
     {/if}
   {/snippet}
 </BoardLayout>
+
+<style>
+  .levels {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding-left: var(--space-2);
+  }
+</style>

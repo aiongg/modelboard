@@ -136,6 +136,12 @@ export const boardTools = (
       return true;
     },
     returnFromZoom: () => !layout.compact && camera.returnFromZoom(),
+    setLevel: (level) => {
+      if (layout.compact) return false;
+      camera.setLevel(level);
+      return true;
+    },
+    moveCell: (cols, rows) => !layout.compact && camera.moveCell(cols, rows),
     undo: () => {
       if (!scope.board.canUndo) return false;
       scope.board.undo();
