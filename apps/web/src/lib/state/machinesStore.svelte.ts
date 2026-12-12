@@ -1,4 +1,5 @@
 import type { MachineId, MachineSummary, UpdateMachineInput } from '@modelboard/shared';
+import { SvelteSet } from 'svelte/reactivity';
 import { errorMessage } from '../ports/errors.ts';
 import type { MachineGateway } from '../ports/machines.ts';
 
@@ -15,6 +16,8 @@ export class MachinesStore {
 
   /** Why the last removal or change failed. */
   error = $state<string | null>(null);
+  /** Machines with a removal or change on its way to the hub. */
+  readonly busy = new SvelteSet<MachineId>();
 
   readonly #gateway: MachineGateway;
 
@@ -36,11 +39,14 @@ export class MachinesStore {
   /** Forgets machine `id` on the hub; it leaves the list only once the hub has done so. */
   async remove(id: MachineId): Promise<boolean> {
     this.error = null;
+    this.busy.add(id);
     try {
       await this.#gateway.remove(id);
     } catch (error) {
       this.error = errorMessage(error);
       return false;
+    } finally {
+      this.busy.delete(id);
     }
     this.list = this.list.filter((m) => m.id !== id);
     return true;
@@ -61,12 +67,15 @@ export class MachinesStore {
 
   async #update(id: MachineId, input: UpdateMachineInput): Promise<boolean> {
     this.error = null;
+    this.busy.add(id);
     try {
       const { name, allowAgents } = await this.#gateway.update(id, input);
       this.list = this.list.map((m) => (m.id === id ? { ...m, name, allowAgents } : m));
     } catch (error) {
       this.error = errorMessage(error);
       return false;
+    } finally {
+      this.busy.delete(id);
     }
     return true;
   }

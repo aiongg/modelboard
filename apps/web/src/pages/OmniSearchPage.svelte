@@ -1,12 +1,6 @@
 <script lang="ts">
-  import {
-    chatActivityAt,
-    type AgentId,
-    type ListDirsResponse,
-    type Workspace,
-  } from '@modelboard/shared';
+  import { chatActivityAt, type AgentId, type Workspace } from '@modelboard/shared';
   import { flushSync, untrack } from 'svelte';
-  import { SvelteMap } from 'svelte/reactivity';
   import OmniSearch from '../components/organisms/OmniSearch.svelte';
   import { releaseFocus } from '../lib/actions/keyboard.ts';
   import { itemLabel } from '../lib/core/itemChips.ts';
@@ -20,12 +14,12 @@
     type OmniTarget,
   } from '../lib/core/omniSearch.ts';
   import { baseName } from '../lib/core/tabs.ts';
-  import { errorMessage } from '../lib/ports/errors.ts';
   import { workspacePath, type SettingsSection } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
     getBoardStores,
     getFilesStores,
+    getFoldersStore,
     getLayoutStore,
     getMachinesStore,
     getRouter,
@@ -68,6 +62,7 @@
   const boards = getBoardStores();
   const agents = getAgentsStore();
   const filesStores = getFilesStores();
+  const folderStore = getFoldersStore();
   const router = getRouter();
   const layout = getLayoutStore();
 
@@ -89,11 +84,8 @@
   ];
 
   let query = $state('');
-  let error = $state<string | null>(null);
   /** The workspace whose file paths were read since the box opened; they are read once per open. */
   let filesReadFor = $state<string | null>(null);
-  /** Folder listings while the box is open; null for one that failed. */
-  const listings = new SvelteMap<string, ListDirsResponse | null | 'loading'>();
 
   const workspaceId = $derived(workspaces.activeId);
   const fileStore = $derived(workspaceId === null ? null : filesStores.get(workspaceId));
@@ -117,9 +109,8 @@
   $effect(() => {
     if (open) return;
     query = '';
-    error = null;
     filesReadFor = null;
-    listings.clear();
+    folderStore.endSearch();
   });
 
   $effect(() => {
@@ -133,18 +124,7 @@
   $effect(() => {
     const wanted = sources;
     untrack(() => {
-      for (const path of wanted) {
-        if (listings.has(path)) continue;
-        listings.set(path, 'loading');
-        workspaces.listDirs(path).then(
-          (listing) => {
-            if (listings.has(path)) listings.set(path, listing);
-          },
-          () => {
-            if (listings.has(path)) listings.set(path, null);
-          },
-        );
-      }
+      folderStore.listOnce(wanted);
     });
   });
 
@@ -244,7 +224,7 @@
 
     const typed = typedFolder(parsed, workspaces.homeDir);
     const folders: { name: string; path: string }[] = [];
-    for (const [path, listing] of listings) {
+    for (const [path, listing] of folderStore.listed) {
       if (listing === null || listing === 'loading') continue;
       if (path === typed) folders.push({ name: baseName(listing.path), path: listing.path });
       folders.push(...listing.entries);
@@ -260,7 +240,7 @@
 
   const loading = $derived(
     fileStore?.allFiles.loading === true ||
-      [...listings.values()].some((listing) => listing === 'loading'),
+      [...folderStore.listed.values()].some((listing) => listing === 'loading'),
   );
 
   function runAction(action: OmniAction) {
@@ -293,14 +273,10 @@
   }
 
   async function openFolder(path: string) {
-    error = null;
-    try {
-      const workspace = await workspaces.openPath(path);
-      onClose();
-      router.navigate(workspacePath(workspace.id));
-    } catch (e) {
-      error = errorMessage(e);
-    }
+    const workspace = await folderStore.openFromSearch(path);
+    if (workspace === null) return;
+    onClose();
+    router.navigate(workspacePath(workspace.id));
   }
 
   function pick(target: OmniTarget) {
@@ -351,7 +327,7 @@
   {candidates}
   canCreateChat={commands !== null}
   {loading}
-  {error}
+  error={folderStore.searchError}
   onQuery={(text: string) => {
     query = text;
   }}
