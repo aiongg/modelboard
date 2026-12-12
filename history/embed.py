@@ -26,13 +26,23 @@
     embed.py bench N             embed N indexed chunks without writing; print speed and memory
     embed.py rank                JSON on stdin {query, where, params, k}; prints the k
                                  chunks nearest the query (used by `modelboard-history search`)
-    embed.py serve               search helper of the Modelboard server: JSON lines on stdin
+    embed.py serve               vector helper of the Modelboard server: JSON lines on stdin
                                  and stdout; see cmd_serve
 
 `modelboard-history embed|bench` runs this file with `uv run --script`.
 
-Vectors go to the `embeddings` table of the index.py database (keyed by chunk
-hash). `embed` holds embed.lock, so two runs never overlap; it commits every
+Vectors go to the `embeddings` table of the history index database (keyed by
+chunk hash). The TypeScript indexer in packages/core/src/infrastructure/history
+owns the schema and is the only writer of everything else; this file reads and
+writes only:
+
+  chunks      id, file_id, ts, open, text, hash        (read)
+  files       id, agent_id, agent_desc, custom_title, ai_title, mtime, session_id (read)
+  meta        key/value; reindex_in_progress           (read)
+  embeddings  hash, model, dim, vec                    (read, write, delete)
+
+Keyword ranking, rank fusion and hit building live in the TypeScript side; this
+file only ranks by vector. `embed` holds embed.lock, so two runs never overlap; it commits every
 COMMIT_EVERY batches, so a killed run resumes where it stopped, and waits while
 MemAvailable is under MIN_AVAILABLE_GB. Run it under a memory cap: the
 contrib/systemd unit, or
@@ -43,7 +53,9 @@ import argparse
 import fcntl
 import json
 import os
+import re
 import resource
+import sqlite3
 import sys
 import threading
 import time
@@ -51,8 +63,95 @@ import time
 os.environ.setdefault("RAYON_NUM_THREADS", "6")  # tokenizers
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "true")
 
-sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import index as ti  # noqa: E402
+
+EMBED_MODEL = "google/embeddinggemma-2"
+EMBED_DIM = 256         # the model's 768-d output cut to its first 256 (Matryoshka), renormalised, float32
+OPEN_EMBED_AGE = 3600   # embed a session's growing last chunk once its file is this quiet (s)
+CANDIDATES = 200
+# Muxboard names sessions host:repo; that says less than the AI title.
+MUXBOARD_TITLE = re.compile(r"[\w.-]+:[\w./-]+")
+
+_DATA_HOME = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local/share")
+DATA_DIR = os.path.expanduser(os.environ.get("MODELBOARD_HISTORY_DIR")
+                              or os.path.join(_DATA_HOME, "modelboard", "history"))
+DB_PATH = os.path.join(DATA_DIR, "index.db")
+
+
+def connect(readonly=False):
+    """The index database; the TypeScript indexer creates and migrates it."""
+    if not os.path.exists(DB_PATH):
+        sys.exit(f"no index at {DB_PATH}; run `modelboard-history update` first")
+    if readonly:
+        db = sqlite3.connect(f"file:{DB_PATH}?mode=rw", uri=True, timeout=30)
+    else:
+        os.makedirs(DATA_DIR, mode=0o700, exist_ok=True)
+        db = sqlite3.connect(DB_PATH, timeout=60)
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("PRAGMA synchronous=NORMAL")
+    db.row_factory = sqlite3.Row
+    return db
+
+
+def meta_get(db, key, default=None):
+    row = db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+    return row[0] if row else default
+
+
+def has_embeddings(db):
+    try:
+        return db.execute("SELECT 1 FROM embeddings WHERE model=? AND dim=? LIMIT 1",
+                          (EMBED_MODEL, EMBED_DIM)).fetchone() is not None
+    except sqlite3.OperationalError:
+        return False
+
+
+def embed_todo(db, now=None):
+    """(chunk_id, hash) of chunks without an embedding, main sessions before
+    subagents and newest first within each, one per distinct text. A session's open last chunk is rewritten whenever the session
+    grows, so it waits until its file has been quiet for OPEN_EMBED_AGE."""
+    now = time.time() if now is None else now
+    rows = db.execute(
+        "SELECT c.id, c.hash FROM chunks c JOIN files f ON f.id = c.file_id"
+        " LEFT JOIN embeddings e ON e.hash = c.hash AND e.model = ? AND e.dim = ?"
+        " WHERE e.hash IS NULL AND (c.open = 0 OR f.mtime < ?) ORDER BY f.agent_id IS NOT NULL, c.ts DESC, c.id DESC",
+        (EMBED_MODEL, EMBED_DIM, now - OPEN_EMBED_AGE))
+    seen, out = set(), []
+    for cid, h in rows:
+        if h not in seen:
+            seen.add(h)
+            out.append((cid, h))
+    return out
+
+
+def embed_title(row):
+    """Title for the model's document prompt: the subagent's task, or the
+    session's custom title (unless it is a Muxboard host:repo name), else its
+    AI title, else 'none'."""
+    if row["agent_id"]:
+        t = row["agent_desc"]
+    else:
+        t = row["custom_title"]
+        if t and MUXBOARD_TITLE.fullmatch(t):
+            t = None
+        t = t or row["ai_title"]
+    return " ".join((t or "").split()) or "none"
+
+
+def update_running():
+    """True while an indexer holds update.lock, an SQLite exclusive lock the kernel drops on a crash."""
+    path = os.path.join(DATA_DIR, "update.lock")
+    if not os.path.exists(path):
+        return False
+    probe = sqlite3.connect(path, timeout=0)
+    try:
+        probe.execute("BEGIN EXCLUSIVE")
+        probe.rollback()
+        return False
+    except sqlite3.OperationalError:
+        return True
+    finally:
+        probe.close()
+
 
 THREADS = 6
 MAX_SEQ = 512
@@ -102,7 +201,7 @@ def load_model():
     torch.set_num_threads(THREADS)
     # Text-only (vision and audio encoders left out) and float32: the model
     # card warns float16 gives NaN or degraded vectors.
-    model = SentenceTransformer(ti.EMBED_MODEL, device="cpu",
+    model = SentenceTransformer(EMBED_MODEL, device="cpu",
                                 model_kwargs={"dtype": torch.float32},
                                 config_kwargs={"vision_config": None, "audio_config": None})
     model.max_seq_length = MAX_SEQ
@@ -112,7 +211,7 @@ def load_model():
 def encode(model, texts, batch=BATCH):
     import numpy as np
     v = model.encode(texts, batch_size=batch, convert_to_numpy=True, show_progress_bar=False)
-    v = np.ascontiguousarray(v[:, :ti.EMBED_DIM], dtype=np.float32)
+    v = np.ascontiguousarray(v[:, :EMBED_DIM], dtype=np.float32)
     v /= np.linalg.norm(v, axis=1, keepdims=True)
     return v
 
@@ -121,7 +220,7 @@ def doc_texts(db, ids):
     rows = db.execute(
         "SELECT c.id, c.hash, c.text, f.agent_id, f.agent_desc, f.custom_title, f.ai_title"
         f" FROM chunks c JOIN files f ON f.id = c.file_id WHERE c.id IN ({','.join('?' * len(ids))})", ids)
-    return [(r["hash"], f"title: {ti.embed_title(r)} | text: {r['text']}") for r in rows]
+    return [(r["hash"], f"title: {embed_title(r)} | text: {r['text']}") for r in rows]
 
 
 def batches(db, todo):
@@ -135,32 +234,26 @@ def batches(db, todo):
 
 
 def open_db():
-    db = ti.connect()  # creates the embeddings table on an older index
+    db = connect()
     db.execute("PRAGMA busy_timeout=60000")
     return db
 
 
 def delete_orphans(db):
-    # A full `index.py update` (--reindex or a new PARSER_VERSION) empties the
-    # chunks of files on disk and refills them file by file; deleting orphans meanwhile, or
+    # A full `update` (--reindex or a new parser version) empties the chunks of
+    # files on disk and refills them file by file; deleting orphans meanwhile, or
     # after such a run was interrupted, would drop vectors it is about to reuse.
-    lock = open(os.path.join(ti.DATA_DIR, "update.lock"), "w")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
+    if update_running():
         log("index update running; orphan vectors left for the next run")
         return
-    try:
-        if ti.meta_get(db, "reindex_in_progress") is not None:
-            log("index re-read not finished; orphan vectors left for the next run")
-            return
-        n = db.execute("DELETE FROM embeddings WHERE hash NOT IN (SELECT hash FROM chunks)"
-                       " OR model != ? OR dim != ?", (ti.EMBED_MODEL, ti.EMBED_DIM)).rowcount
-        db.commit()
-        if n:
-            log(f"deleted {n} vectors of chunks no longer in the index")
-    finally:
-        lock.close()
+    if meta_get(db, "reindex_in_progress") is not None:
+        log("index re-read not finished; orphan vectors left for the next run")
+        return
+    n = db.execute("DELETE FROM embeddings WHERE hash NOT IN (SELECT hash FROM chunks)"
+                   " OR model != ? OR dim != ?", (EMBED_MODEL, EMBED_DIM)).rowcount
+    db.commit()
+    if n:
+        log(f"deleted {n} vectors of chunks no longer in the index")
 
 
 def fmt_secs(s):
@@ -170,15 +263,15 @@ def fmt_secs(s):
 
 def cmd_embed(args):
     os.umask(0o077)
-    os.makedirs(ti.DATA_DIR, mode=0o700, exist_ok=True)
-    lock = open(os.path.join(ti.DATA_DIR, "embed.lock"), "w")
+    os.makedirs(DATA_DIR, mode=0o700, exist_ok=True)
+    lock = open(os.path.join(DATA_DIR, "embed.lock"), "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         print("modelboard-history embed: another embed run is in progress", file=sys.stderr)
         return 0
     db = open_db()
-    todo = ti.embed_todo(db)
+    todo = embed_todo(db)
     if args.limit:
         todo = todo[:args.limit]
     total = len(todo)
@@ -186,7 +279,7 @@ def cmd_embed(args):
         delete_orphans(db)
         log("nothing to embed")
         return 0
-    log(f"{total} chunks to embed; loading {ti.EMBED_MODEL}")
+    log(f"{total} chunks to embed; loading {EMBED_MODEL}")
     wait_for_memory()
     t_load = time.time()
     model = load_model()
@@ -198,7 +291,7 @@ def cmd_embed(args):
 
     def flush():
         # Rows are buffered and written in one short transaction: a write
-        # transaction left open across batches locks out `index.py update`.
+        # transaction left open across batches locks out `modelboard-history update`.
         db.executemany("INSERT OR REPLACE INTO embeddings(hash, model, dim, vec) VALUES (?,?,?,?)", pending)
         db.commit()
         pending.clear()
@@ -206,7 +299,7 @@ def cmd_embed(args):
     for hashes, texts in batches(db, todo):
         wait_for_memory()
         vecs = encode(model, texts)
-        pending.extend((h, ti.EMBED_MODEL, ti.EMBED_DIM, v.tobytes()) for h, v in zip(hashes, vecs))
+        pending.extend((h, EMBED_MODEL, EMBED_DIM, v.tobytes()) for h, v in zip(hashes, vecs))
         done += len(hashes)
         since_commit += 1
         if since_commit >= COMMIT_EVERY:
@@ -264,19 +357,19 @@ def cmd_rank(_args):
     """Brute-force cosine over the stored vectors that pass the search filters."""
     import numpy as np
     req = json.load(sys.stdin)
-    db = ti.connect(readonly=True)
+    db = connect(readonly=True)
     rows = db.execute(
         "SELECT c.id, e.vec FROM chunks c JOIN files f ON f.id = c.file_id"
         f" JOIN embeddings e ON e.hash = c.hash AND e.model = ? AND e.dim = ? WHERE 1{req['where']}",
-        [ti.EMBED_MODEL, ti.EMBED_DIM, *req["params"]]).fetchall()
+        [EMBED_MODEL, EMBED_DIM, *req["params"]]).fetchall()
     if not rows:
         print(json.dumps({"hits": []}))
         return 0
     ids = np.fromiter((r[0] for r in rows), dtype=np.int64, count=len(rows))
-    mat = np.frombuffer(b"".join(r[1] for r in rows), dtype=np.float32).reshape(len(rows), ti.EMBED_DIM)
+    mat = np.frombuffer(b"".join(r[1] for r in rows), dtype=np.float32).reshape(len(rows), EMBED_DIM)
     del rows
     # Every query loads the model (~2 GB); one at a time, and none while memory is short.
-    lock = open(os.path.join(ti.DATA_DIR, "query.lock"), "w")
+    lock = open(os.path.join(DATA_DIR, "query.lock"), "w")
     if not lock_within(lock, RANK_LOCK_WAIT):
         print("another search holds the model (the Modelboard server's helper, or another query)", file=sys.stderr)
         return 1
@@ -305,7 +398,7 @@ class Searcher:
     loaded under query.lock and the lock is held until the process exits."""
 
     def __init__(self, load=None, encode_fn=None):
-        self.db = ti.connect(readonly=True)
+        self.db = connect(readonly=True)
         self.load, self.encode_fn = load or load_model, encode_fn or encode
         self.model = None
         self.lock = None
@@ -318,9 +411,9 @@ class Searcher:
         if self.key != key or self.mat is None:
             rows = self.db.execute(
                 "SELECT c.id, e.vec FROM chunks c JOIN embeddings e ON e.hash = c.hash"
-                " AND e.model = ? AND e.dim = ?", (ti.EMBED_MODEL, ti.EMBED_DIM)).fetchall()
+                " AND e.model = ? AND e.dim = ?", (EMBED_MODEL, EMBED_DIM)).fetchall()
             self.ids = np.fromiter((r[0] for r in rows), dtype=np.int64, count=len(rows))
-            self.mat = np.frombuffer(b"".join(r[1] for r in rows), dtype=np.float32).reshape(len(rows), ti.EMBED_DIM)
+            self.mat = np.frombuffer(b"".join(r[1] for r in rows), dtype=np.float32).reshape(len(rows), EMBED_DIM)
             self.key = key
         if not len(self.ids):
             raise Unavailable("no embeddings yet")
@@ -341,7 +434,7 @@ class Searcher:
             avail = mem_available_gb()
             if avail < MIN_AVAILABLE_GB:
                 raise Unavailable(f"MemAvailable {avail:.1f} GB is under {MIN_AVAILABLE_GB:.0f} GB")
-            lock = open(os.path.join(ti.DATA_DIR, "query.lock"), "w")
+            lock = open(os.path.join(DATA_DIR, "query.lock"), "w")
             if not lock_within(lock, SERVE_LOCK_WAIT):
                 lock.close()
                 raise Unavailable("another search holds the model lock")
@@ -364,47 +457,35 @@ class Searcher:
         mask = self.allowed(where, params)
         return self.top(mat @ self.query_vector(query), mask, k)
 
-    def search(self, req):
-        if not ti.has_embeddings(self.db):
-            raise Unavailable("no embeddings yet")
-        mode = req.get("mode", "hybrid")
-        hits, note = ti.search(
-            self.db, req["query"], req.get("project"), req.get("since"), req.get("until"),
-            bool(req.get("main_only")), int(req.get("limit", 10)), int(req.get("per_session", 3)),
-            mode=mode, rank_vec=self.rank_vec, cwds=req.get("cwds"), accounts=req.get("accounts"))
-        return {"mode": mode, "note": note, "hits": hits}
+    def rank(self, req):
+        hits = self.rank_vec(req["query"], req.get("where", ""), req.get("params", []), int(req["k"]))
+        return {"hits": [[cid, round(sim, 4)] for cid, sim in hits]}
 
     def similar(self, req):
-        """Chunks nearest a stored chunk vector, best chunk of each other conversation. No model."""
+        """Chunks nearest a stored chunk vector, among those passing where/params. No model."""
         import numpy as np
         ids, mat = self.matrix()
-        row, seq = ti.resolve_ref(self.db, req["ref"])
-        if seq is None:
-            raise Unavailable("ref needs a chunk number")
-        c = self.db.execute("SELECT id FROM chunks WHERE file_id = ? AND seq = ?", (row["id"], seq)).fetchone()
-        at = np.flatnonzero(ids == c[0]) if c else []
+        at = np.flatnonzero(ids == int(req["chunk_id"]))
         if not len(at):
             raise Unavailable("that chunk has no vector yet")
-        where, params = ti.filter_sql(req.get("project"), main_only=bool(req.get("main_only")), cwds=req.get("cwds"),
-                                      accounts=req.get("accounts"))
-        mask = self.allowed(where, params)
-        own = [r[0] for r in self.db.execute(
-            "SELECT c.id FROM chunks c JOIN files f ON f.id = c.file_id WHERE f.session_id = ?", (row["session_id"],))]
-        mask &= ~np.isin(ids, own)
-        ranked = self.top(mat @ mat[at[0]], mask, ti.CANDIDATES)
-        return {"hits": ti.ranked_hits(self.db, "", ranked, int(req.get("limit", 10)), 1)}
+        mask = self.allowed(req.get("where", ""), req.get("params", []))
+        mask &= ids != ids[at[0]]
+        hits = self.top(mat @ mat[at[0]], mask, int(req["k"]))
+        return {"hits": [[cid, round(sim, 4)] for cid, sim in hits]}
 
 
 def cmd_serve(_args, searcher=None, idle=None, stdin=None, stdout=None):
-    """Search helper for the Modelboard server. One JSON request per line on stdin,
-    one JSON reply per line on stdout, in order:
+    """Vector helper for the Modelboard server. One JSON request per line on stdin,
+    one JSON reply per line on stdout, in order. `where` is a SQL fragment over
+    chunks c and files f (each part led by " AND "), `params` its parameters;
+    hits are [chunk_id, cosine], best first:
 
-      {"id", "op": "search", "query", "mode": "hybrid"|"vec", "project", "since", "until",
-       "main_only", "limit", "per_session", "cwds", "accounts"}   ->  {"id", "mode", "note", "hits"}
-      {"id", "op": "similar", "ref": "SESSION|AGENT:SEQ", "limit", ...}  ->  {"id", "hits"}
-      {"id", "op": "ping"}                                                ->  {"id", "pid", "loaded"}
+      {"id", "op": "rank", "query", "where", "params", "k"}        ->  {"id", "hits"}
+      {"id", "op": "similar", "chunk_id", "where", "params", "k"}  ->  {"id", "hits"}
+      {"id", "op": "ping"}                                         ->  {"id", "pid", "loaded"}
 
-    A failed request gets {"id", "error"} and the server falls back to keyword
+    Keyword ranking, rank fusion and hit building are the server's. A failed
+    request gets {"id", "error"} and the server falls back to keyword
     search. The model loads on the first search, holding query.lock until the
     process exits. The helper exits after MODELBOARD_SEARCH_IDLE seconds (default
     600) without a request, when stdin closes, or when its parent process is gone:
@@ -455,8 +536,8 @@ def cmd_serve(_args, searcher=None, idle=None, stdin=None, stdout=None):
             req = json.loads(line)
             rid = req.get("id")
             op = req.get("op")
-            if op == "search":
-                reply = searcher.search(req)
+            if op == "rank":
+                reply = searcher.rank(req)
             elif op == "similar":
                 reply = searcher.similar(req)
             elif op == "ping":
@@ -466,7 +547,7 @@ def cmd_serve(_args, searcher=None, idle=None, stdin=None, stdout=None):
             reply["id"] = rid
         except Unavailable as e:
             reply = {"id": rid, "error": str(e)}
-        except SystemExit as e:  # index.py exits on a bad query or ref
+        except SystemExit as e:  # a helper function exited
             reply = {"id": rid, "error": str(e.code)}
         except Exception as e:
             reply = {"id": rid, "error": f"{type(e).__name__}: {e}"}

@@ -4,11 +4,12 @@ import { readFileSync } from 'node:fs';
 import { SemanticUnavailableError } from '../../domain/errors.ts';
 import type {
   IndexFilters,
-  IndexHit,
   IndexHits,
   SemanticSearch,
   SemanticSearchRequest,
 } from '../../domain/transcript-index.ts';
+import { filterSql } from './index-queries.ts';
+import { CANDIDATES, rrf } from './rank-fusion.ts';
 
 const memAvailableGb = (): number => {
   try {
@@ -20,6 +21,8 @@ const memAvailableGb = (): number => {
 };
 
 export interface EmbedHelperOptions {
+  /** The index the helper's vector hits are turned into results from. */
+  hits: HitSource;
   /** history/embed.py. */
   script: string;
   /** Runs the script: `<command> run --quiet --script <script> serve`. */
@@ -49,40 +52,32 @@ interface Waiting {
 const unavailable = (message: string): SemanticUnavailableError =>
   new SemanticUnavailableError(message);
 
-/** A hit as index.py's make_hit writes it. */
-const hitOf = (x: unknown): IndexHit | null => {
-  if (typeof x !== 'object' || x === null) return null;
-  const h = x as Record<string, unknown>;
-  const ref = typeof h['ref'] === 'string' ? h['ref'] : null;
-  const sessionId = typeof h['session_id'] === 'string' ? h['session_id'] : null;
-  if (ref === null || sessionId === null) return null;
-  const seq = Number(ref.slice(ref.lastIndexOf(':') + 1));
-  return {
-    ref,
-    sessionId,
-    agentId: typeof h['agent_id'] === 'string' ? h['agent_id'] : null,
-    agentType: typeof h['agent_type'] === 'string' ? h['agent_type'] : null,
-    seq: Number.isInteger(seq) ? seq : 0,
-    ts: typeof h['ts'] === 'string' ? h['ts'] : null,
-    score: typeof h['score'] === 'number' ? h['score'] : 0,
-    snippet: typeof h['snippet'] === 'string' ? h['snippet'] : '',
-  };
-};
+export { CANDIDATES, rrf };
 
-const hitsOf = (msg: Record<string, unknown>): IndexHits => ({
-  hits: (Array.isArray(msg['hits']) ? msg['hits'] : []).flatMap((x) => hitOf(x) ?? []),
-  note: typeof msg['note'] === 'string' ? msg['note'] : null,
-});
+/** What the helper needs from the index: keyword candidates, hit building and ref lookup. */
+export interface HitSource {
+  ftsCandidates(query: string, filters: IndexFilters, n: number): Promise<number[]>;
+  rankedHits(
+    query: string,
+    ranked: readonly (readonly [number, number])[],
+    limit: number,
+    perSession: number,
+  ): Promise<IndexHits>;
+  /** Throws on a bad, unknown or ambiguous ref; chunkId is null when the ref has no chunk number or no such chunk. */
+  chunkOfRef(ref: string): Promise<{ sessionId: string; chunkId: number | null }>;
+}
 
-const filterFields = (f: IndexFilters) => ({
-  main_only: f.mainOnly,
-  cwds: f.cwds,
-  accounts: f.accountUuids,
-});
+const rankOf = (msg: Record<string, unknown>): [number, number][] =>
+  (Array.isArray(msg['hits']) ? msg['hits'] : []).flatMap((x: unknown) =>
+    Array.isArray(x) && typeof x[0] === 'number' && typeof x[1] === 'number'
+      ? [[x[0], x[1]] as [number, number]]
+      : [],
+  );
 
 /**
- * Meaning-based ranking from `embed.py serve`, a long-lived Python helper that loads the model
- * (1-2 GB) on its first query. Started on demand, one request at a time. A request that outlasts
+ * Meaning-based ranking: `embed.py serve`, a long-lived Python helper that loads the model
+ * (1-2 GB) on its first query, ranks chunks by vector; keyword candidates, rank fusion and hits
+ * come from the index (HitSource). Started on demand, one request at a time. A request that outlasts
  * timeoutMs fails at once and the helper is left to finish (a first query spends its time loading
  * the model); requests during that wait fail without queueing. The helper exits by itself after
  * MODELBOARD_SEARCH_IDLE seconds without a request, when its stdin closes, or when this process
@@ -126,21 +121,30 @@ export class EmbedHelper implements SemanticSearch {
   }
 
   async search(request: SemanticSearchRequest): Promise<IndexHits> {
-    const f = request.filters;
-    const msg = await this.#request('search', {
-      query: request.query,
-      mode: request.mode,
-      limit: request.limit,
-      per_session: request.perSession,
-      since: f.since,
-      until: f.until,
-      ...filterFields(f),
-    });
-    return hitsOf(msg);
+    const { where, params } = filterSql(request.filters);
+    const msg = await this.#request('rank', { query: request.query, where, params, k: CANDIDATES });
+    const vec = rankOf(msg);
+    const ranked =
+      request.mode === 'vec'
+        ? vec
+        : rrf(
+            await this.#o.hits.ftsCandidates(request.query, request.filters, CANDIDATES),
+            vec.map(([cid]) => cid),
+          );
+    return this.#o.hits.rankedHits(request.query, ranked, request.limit, request.perSession);
   }
 
   async similar(ref: string, filters: IndexFilters, limit: number): Promise<IndexHits> {
-    return hitsOf(await this.#request('similar', { ref, limit, ...filterFields(filters) }));
+    const chunk = await this.#o.hits.chunkOfRef(ref);
+    if (chunk.chunkId === null) throw unavailable('ref needs a chunk number');
+    const f = filterSql(filters);
+    const msg = await this.#request('similar', {
+      chunk_id: chunk.chunkId,
+      where: `${f.where} AND f.session_id <> ?`,
+      params: [...f.params, chunk.sessionId],
+      k: CANDIDATES,
+    });
+    return this.#o.hits.rankedHits('', rankOf(msg), limit, 1);
   }
 
   stop(): void {

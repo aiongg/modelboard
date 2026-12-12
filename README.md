@@ -102,7 +102,7 @@ Tests also run on PostgreSQL when `TEST_DATABASE_URL` names a server they may cr
 
 ## Conversation history search
 
-`history/` (Python, independent of the server) indexes the Claude Code transcripts under `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR/projects`) into SQLite with keyword and, once embedded, semantic search. `bin/modelboard-history` runs it:
+The indexer in `packages/core/src/infrastructure/history` (TypeScript; `bin/modelboard-history` runs it, independent of the server process) indexes the Claude Code transcripts under `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR/projects`) into SQLite with keyword and, once embedded, semantic search. The vectors come from `history/embed.py`, a Python helper that reads and writes the same file:
 
 ```
 modelboard-history search QUERY [--project S] [--since D] [--until D] [--main-only]
@@ -110,9 +110,9 @@ modelboard-history search --show REF [--context N]
 modelboard-history update | stats | embed | bench N | slim
 ```
 
-`update`, `stats`, `search` and `slim` need python3; `embed` and hybrid search need [uv](https://docs.astral.sh/uv/) (the first `embed` pass over a large history takes many CPU hours). The index lives in `$XDG_DATA_HOME/modelboard/history` (`MODELBOARD_HISTORY_DIR` overrides it). Globs of project folders to leave out go in `$XDG_CONFIG_HOME/modelboard/history-exclude`, one per line. `MODELBOARD_HISTORY_ROOTS` (colon-separated folders) are stripped from project names in results.
+`update`, `stats` and `search` need only Node 24; `slim` needs python3 and zstd; `embed` and hybrid search need [uv](https://docs.astral.sh/uv/) (the first `embed` pass over a large history takes many CPU hours). The index lives in `$XDG_DATA_HOME/modelboard/history` (`MODELBOARD_HISTORY_DIR` overrides it). Globs of project folders to leave out go in `$XDG_CONFIG_HOME/modelboard/history-exclude`, one per line. `MODELBOARD_HISTORY_ROOTS` (colon-separated folders) are stripped from project names in results.
 
-To keep the index current on Linux, copy `deploy/modelboard-history-{update,embed,slim}.{service,timer}` to `~/.config/systemd/user/` and enable the timers. The units run `~/.local/share/modelboard/current/bin/modelboard-history`, so they follow each deploy. `pnpm test:history` runs the indexer's test.
+To keep the index current on Linux, copy `deploy/modelboard-history-{update,embed,slim}.{service,timer}` to `~/.config/systemd/user/` and enable the timers. The units run `~/.local/share/modelboard/current/bin/modelboard-history`, so they follow each deploy. The indexer's tests run with `pnpm test`; `pnpm test:history` runs the Python helper's test.
 
 The web app's History screen searches and reads this index, and its Usage screen shows token use and what the same tokens would cost at API list prices, by day, model, account, project and conversation.
 
