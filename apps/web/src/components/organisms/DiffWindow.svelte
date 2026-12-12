@@ -10,7 +10,7 @@
   interface Props {
     view: DiffWindowView;
     data: DiffData;
-    onLoad: () => void;
+    onLoad: (data: DiffData) => void;
     /** From the `BoardWindow` around the diff. */
     controls: WindowControls;
     onChange: (change: Partial<DiffData>) => void;

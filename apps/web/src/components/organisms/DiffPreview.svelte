@@ -6,14 +6,15 @@
   import { whenVisible } from '../../lib/actions/visible.ts';
   import Icon from '../atoms/Icon.svelte';
   import type { Loadable } from '../../lib/core/loadable.ts';
+  import type { DiffRange } from '../../lib/ports/diffGateway.ts';
   import type { WindowControls } from '../types.ts';
 
   interface Props {
     /** The changed files of `data`'s comparison. */
     list: Loadable<DiffFilesResponse>;
     data: DiffData;
-    /** Reads the changed files again. */
-    onLoad: () => void;
+    /** Reads the changed files of a comparison (again). */
+    onLoad: (range: DiffRange) => void;
     /** From the `BoardWindow` around the diff. */
     controls: WindowControls;
     /** A tap (not a drag): open the diff full screen. */
@@ -30,8 +31,10 @@
   // Reads once the preview is on screen, and again when the comparison changes.
   $effect(() => {
     if (!seen) return;
-    void [data.base, data.head];
-    untrack(onLoad);
+    const range: DiffRange = { base: data.base, head: data.head };
+    untrack(() => {
+      onLoad(range);
+    });
   });
 
   const label = $derived(diffLabel(data, list?.ok ? (list.base ?? undefined) : undefined));

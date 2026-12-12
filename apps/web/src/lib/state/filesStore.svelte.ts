@@ -41,13 +41,16 @@ export class FilesStore {
   readonly workspaceId: WorkspaceId;
   readonly #gateway: FileGateway;
   readonly #files = new LoadableMap<FileShown>(FILES_KEPT);
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- request bookkeeping, not state
   readonly #checking = new Set<string>();
   readonly #listings = new SvelteMap<string, readonly FileEntry[]>();
   readonly #listErrors = new SvelteMap<string, string>();
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- request bookkeeping, not state
   readonly #listing = new Set<string>();
   readonly #allFiles = new LoadableMap<AllFilesResponse>();
   #allFilesAt = 0;
   readonly #searches = new LoadableMap<SearchFilesResponse>();
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- request bookkeeping, not state
   readonly #searchRuns = new Map<string, SearchRun>();
 
   constructor(workspaceId: WorkspaceId, gateway: FileGateway) {

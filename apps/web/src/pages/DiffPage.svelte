@@ -58,8 +58,8 @@
     <DiffViewer
       view={diffWindowView(diffStore, diff.data)}
       data={diff.data}
-      onLoad={() => {
-        loadDiffWindow(diffStore, diff.data, true);
+      onLoad={(data: DiffData) => {
+        loadDiffWindow(diffStore, data, true);
       }}
       onChange={(change: Partial<DiffData>) => {
         board.setDiffData(itemId, change);

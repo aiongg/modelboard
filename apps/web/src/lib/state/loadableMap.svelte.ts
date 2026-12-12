@@ -10,6 +10,7 @@ import { errorMessage } from '../ports/errors.ts';
 export class LoadableMap<T> {
   readonly #entries = new SvelteMap<string, Loadable<T>>();
   /** The request running per key; an answer counts only while its request is still this one. */
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- request bookkeeping, not state
   readonly #inFlight = new Map<string, object>();
   readonly #max: number;
 
