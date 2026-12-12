@@ -364,9 +364,11 @@
     flex: 1;
     min-width: 0;
     /* About eight lines, then the field scrolls. */
-    max-height: calc(8lh + 2 * var(--space-2));
+    max-height: calc(8lh + 2 * var(--pad-y));
     min-height: calc(var(--control-size-sm) + var(--space-1));
-    padding: var(--space-2);
+    /* Pads one line to the buttons' height, so the line and the buttons share a centre at any font size. */
+    --pad-y: max(var(--space-1), calc((var(--control-size-sm) + var(--space-1) - 1lh) / 2));
+    padding: var(--pad-y) var(--space-2);
     padding-right: calc(
       var(--buttons) * (var(--control-size-sm) + var(--space-1)) + var(--scrollbar-gutter)
     );
