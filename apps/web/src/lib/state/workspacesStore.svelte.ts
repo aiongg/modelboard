@@ -2,7 +2,6 @@ import {
   newWorkspaceId,
   tildify,
   workspaceTabLabels,
-  type ListDirsResponse,
   type MachineId,
   type Workspace,
   type WorkspaceId,
@@ -210,14 +209,6 @@ export class WorkspacesStore {
         await this.#reload(id);
       }
     });
-  }
-
-  listDirs(path?: string, machine: MachineId | null = null): Promise<ListDirsResponse> {
-    return this.#gateway.listDirs(path, machine);
-  }
-
-  createDir(parent: string, name: string, machine: MachineId | null = null): Promise<string> {
-    return this.#gateway.createDir(parent, name, machine);
   }
 
   #write(id: WorkspaceId, request: Promise<Workspace>): void {

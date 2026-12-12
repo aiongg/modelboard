@@ -7,6 +7,11 @@ import type { AccountsGateway } from '../ports/accountsGateway.ts';
 
 const NONE: InstanceAccounts = { accounts: null, loading: false, error: null };
 
+export interface AccountsStoreOptions {
+  /** An account on `machine` was added, signed in or signed out. */
+  readonly onChanged?: (machine: MachineId | null) => void;
+}
+
 /**
  * The Claude accounts of this instance and of every machine, each read from its own instance
  * (an offline one keeps its last answer and holds up none of the others), and their sign-ins.
@@ -19,9 +24,11 @@ export class AccountsStore {
   /** The last failed request per account (`quotaKey`). */
   readonly errors = new SvelteMap<string, string>();
   readonly #gateway: AccountsGateway;
+  readonly #onChanged: (machine: MachineId | null) => void;
 
-  constructor(gateway: AccountsGateway) {
+  constructor(gateway: AccountsGateway, options: AccountsStoreOptions = {}) {
     this.#gateway = gateway;
+    this.#onChanged = options.onChanged ?? (() => undefined);
   }
 
   /** Asks each instance on its own. */
@@ -50,6 +57,7 @@ export class AccountsStore {
     const account = await this.#run(machine, name, () => this.#gateway.add(machine, name));
     if (account === undefined) return false;
     this.#put(machine, account);
+    this.#onChanged(machine);
     await this.startLogin(machine, name);
     return true;
   }
@@ -68,6 +76,7 @@ export class AccountsStore {
     this.#setLogin(machine, name, login);
     if (login.state !== 'succeeded') return false;
     void this.#load(machine);
+    this.#onChanged(machine);
     return true;
   }
 
@@ -81,6 +90,7 @@ export class AccountsStore {
     const account = await this.#run(machine, name, () => this.#gateway.logout(machine, name));
     if (account === undefined) return false;
     this.#put(machine, account);
+    this.#onChanged(machine);
     return true;
   }
 

@@ -30,7 +30,8 @@
     onSignIn: (machine: Machine, name: string) => void;
     onSubmitCode: (machine: Machine, name: string, code: string) => void;
     onCloseSignIn: (machine: Machine, name: string) => void;
-    onSignOut: (machine: Machine, name: string) => Promise<void>;
+    /** Resolves once the machine has answered. */
+    onSignOut: (machine: Machine, name: string) => Promise<unknown>;
   }
 
   let {
@@ -88,8 +89,10 @@
   /** The instance whose add form is open. */
   let adding = $state<{ machine: Machine } | null>(null);
   let newName = $state('');
-  let addBusy = $state(false);
   const nameCheck = $derived(NewAccountName.safeParse(newName.trim()));
+  const addBusy = $derived(
+    adding !== null && nameCheck.success && busy(adding.machine, nameCheck.data),
+  );
   const nameProblem = $derived(
     newName.trim() === '' || nameCheck.success
       ? null
@@ -98,28 +101,20 @@
   async function add(event: SubmitEvent) {
     event.preventDefault();
     if (adding === null || !nameCheck.success || addBusy) return;
-    addBusy = true;
-    try {
-      if (await onAdd(adding.machine, nameCheck.data)) {
-        adding = null;
-        newName = '';
-      }
-    } finally {
-      addBusy = false;
+    if (await onAdd(adding.machine, nameCheck.data)) {
+      adding = null;
+      newName = '';
     }
   }
 
   let signingOut = $state<{ machine: Machine; row: AccountRow; place: string } | null>(null);
-  let signOutBusy = $state(false);
+  const signOutBusy = $derived(
+    signingOut !== null && busy(signingOut.machine, signingOut.row.name),
+  );
   async function confirmSignOut() {
-    if (signingOut === null) return;
-    signOutBusy = true;
-    try {
-      await onSignOut(signingOut.machine, signingOut.row.name);
-    } finally {
-      signOutBusy = false;
-      signingOut = null;
-    }
+    if (signingOut === null || signOutBusy) return;
+    await onSignOut(signingOut.machine, signingOut.row.name);
+    signingOut = null;
   }
 
   const statusTone = (row: AccountRow) =>

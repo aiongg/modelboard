@@ -2,7 +2,6 @@
   import { isOverlayOpen } from '../../lib/actions/keyboard.ts';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import MessageSquarePlus from '@lucide/svelte/icons/message-square-plus';
-  import { tick } from 'svelte';
   import Button from '../atoms/Button.svelte';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
@@ -22,8 +21,8 @@
     loadingEarlier: boolean;
     loadingLater: boolean;
     pageError: string | null;
-    onEarlier: () => Promise<void>;
-    onLater: () => Promise<void>;
+    onEarlier: () => void;
+    onLater: () => void;
     onSimilar: (seq: number) => void;
     onSelect: (seq: number) => void;
     /** The selected chunks, as `3–7`; null when none. */
@@ -62,13 +61,20 @@
 
   let scroller = $state<HTMLElement>();
 
-  /** Keeps what is on screen in place while chunks are added above it. */
-  async function showEarlier() {
-    const fromBottom = scroller ? scroller.scrollHeight - scroller.scrollTop : 0;
-    await onEarlier();
-    await tick();
-    if (scroller) scroller.scrollTop = scroller.scrollHeight - fromBottom;
+  /** The distance from the bottom to keep while earlier chunks load above what is on screen. */
+  let anchor: number | null = null;
+
+  function showEarlier() {
+    anchor = scroller ? scroller.scrollHeight - scroller.scrollTop : 0;
+    onEarlier();
   }
+
+  // Runs once the earlier chunks are in the DOM.
+  $effect(() => {
+    if (loadingEarlier || anchor === null) return;
+    if (scroller) scroller.scrollTop = scroller.scrollHeight - anchor;
+    anchor = null;
+  });
 
   function onKeydown(event: KeyboardEvent) {
     // A dialog over the screen (similar conversations) takes its own Escape.
