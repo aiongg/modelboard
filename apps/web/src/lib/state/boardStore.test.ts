@@ -1,4 +1,5 @@
 import {
+  cellContentRect,
   EMPTY_USAGE,
   newAgentId,
   newBoardId,
@@ -91,6 +92,23 @@ const pickupFixture = () => {
   };
   return { at, old, oldItem, pickUpAgent, sendMessage, journal, page };
 };
+
+it('opens a pickup in the slot split off the old window, which shrinks', async () => {
+  const { oldItem, page } = pickupFixture();
+  const { board } = page();
+  await board.load();
+  const full = cellContentRect({ col: 0, row: 0 });
+  board.setRect(oldItem.id, full);
+  board.commit(oldItem.id);
+  const id = board.pickUp(oldItem.data.agentId);
+  const added = id === null ? undefined : board.items.get(id);
+  const shrunk = board.items.get(oldItem.id);
+  if (!added || !shrunk) throw new Error('windows are missing');
+  expect(shrunk.width).toBeLessThan(full.width);
+  expect(shrunk.x + shrunk.width).toBeLessThanOrEqual(added.x);
+  expect(added.x + added.width).toBeLessThanOrEqual(full.x + full.width);
+  expect(added.height).toBe(full.height);
+});
 
 it('opens a pickup that sends nothing until the user continues, also across a reload', async () => {
   const { old, oldItem, pickUpAgent, sendMessage, page } = pickupFixture();
