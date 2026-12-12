@@ -2,6 +2,7 @@
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { dismiss } from '../../lib/actions/dismiss.ts';
+  import BottomSheet from './BottomSheet.svelte';
 
   interface Props {
     open: boolean;
@@ -18,6 +19,10 @@
     width?: string;
     /** Lets side menus extend past the popover on large screens. */
     flyouts?: boolean;
+    /** Shows as a `BottomSheet` instead: the caller passes whether the layout is compact. */
+    sheet?: boolean;
+    /** The sheet's title; a popover shows none. */
+    title?: string | undefined;
     children: Snippet;
   }
 
@@ -30,6 +35,8 @@
     above = false,
     width = '380px',
     flyouts = false,
+    sheet = false,
+    title,
     children,
   }: Props = $props();
 
@@ -45,7 +52,11 @@
   };
 </script>
 
-{#if open}
+{#if sheet}
+  <BottomSheet {open} {onClose} {label} {title}>
+    {@render children()}
+  </BottomSheet>
+{:else if open}
   <div
     class="popover"
     class:end={align === 'end'}

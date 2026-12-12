@@ -4,16 +4,20 @@
   import FolderIcon from '@lucide/svelte/icons/folder';
   import FolderOpen from '@lucide/svelte/icons/folder-open';
   import type { FileEntry } from '@modelboard/shared';
-  import { tick, untrack } from 'svelte';
-  import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+  import { untrack } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import { CHANGE_NAMES, NO_MARKS, type ChangeMarks } from '../../lib/core/changeMarks.ts';
-  import { ancestorFolders, treeRows } from '../../lib/core/fileTree.ts';
+  import { foldersShowing, treeRows } from '../../lib/core/fileTree.ts';
   import Icon from '../atoms/Icon.svelte';
   import Spinner from '../atoms/Spinner.svelte';
 
   interface Props {
-    /** A folder's entries: folders first, then files. */
-    list: (path: string) => Promise<FileEntry[]>;
+    /** Folder listings read so far: folders first, then files. */
+    listings: ReadonlyMap<string, readonly FileEntry[]>;
+    /** Folders whose last listing failed, with why. */
+    listErrors: ReadonlyMap<string, string>;
+    /** Lists a folder (again). */
+    onList: (folder: string) => void;
     /** The path open in the window; shown expanded to and marked. */
     current: string;
     /** Whether `current` is a folder, which is then expanded too. */
@@ -23,61 +27,71 @@
     marks?: ChangeMarks;
   }
 
-  let { list, current, currentIsFolder, onOpenFile, marks = NO_MARKS }: Props = $props();
+  let {
+    listings,
+    listErrors,
+    onList,
+    current,
+    currentIsFolder,
+    onOpenFile,
+    marks = NO_MARKS,
+  }: Props = $props();
 
-  const listings = new SvelteMap<string, FileEntry[]>();
-  const failed = new SvelteMap<string, string>();
   const expanded = new SvelteSet<string>();
   /** A folder the user asked to see from the path crumbs; marked until the next one. */
   let revealed = $state<string | null>(null);
+  /** The path to scroll into view once its row is there. */
+  let scrollTarget = $state<string | null>(null);
+  /** The tree lists every folder it shows anew when it first shows; after that, what's missing. */
+  let fresh = true;
   let scroller = $state<HTMLElement>();
 
   const rows = $derived(treeRows(listings, expanded));
 
-  async function load(folder: string): Promise<void> {
-    try {
-      const entries = await list(folder);
-      listings.set(folder, entries);
-      failed.delete(folder);
-    } catch (err) {
-      failed.set(folder, err instanceof Error ? err.message : String(err));
-      if (!listings.has(folder)) listings.set(folder, []);
+  /** Expands the folders down to `path` (and `path` itself if `open`), listing what's missing. */
+  function expandTo(path: string, open: boolean): void {
+    const folders = foldersShowing(path, open);
+    for (const folder of folders) {
+      if (folder !== '') expanded.add(folder);
+      if (fresh || !listings.has(folder)) onList(folder);
     }
+    fresh = false;
+    scrollTarget = path;
   }
 
-  /** Expands the folders down to `path` (and `path` itself if `open`), loading what's missing. */
-  async function expandTo(path: string, open: boolean): Promise<void> {
-    const folders = ancestorFolders(path);
-    if (open && path !== '') folders.push(path);
-    for (const folder of folders) if (folder !== '') expanded.add(folder);
-    await Promise.all(folders.filter((f) => !listings.has(f)).map(load));
-    await tick();
-    scrollTo(path);
-  }
+  // Scrolls to the target once its row is laid out.
+  $effect(() => {
+    const target = scrollTarget;
+    if (target === null || rows.length === 0) return;
+    if (scrollTo(target)) untrack(() => (scrollTarget = null));
+  });
 
-  /** Scrolls the tree, not the page or the board, so `path`'s row is in view. */
-  function scrollTo(path: string): void {
+  /** Scrolls the tree, not the page or the board, so `path`'s row is in view, if it has one. */
+  function scrollTo(path: string): boolean {
     const row = scroller?.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`);
-    if (!scroller || !row) return;
+    if (!scroller || !row) return false;
     const top = row.offsetTop;
     const bottom = top + row.offsetHeight;
     if (top < scroller.scrollTop) scroller.scrollTop = top;
     else if (bottom > scroller.scrollTop + scroller.clientHeight) {
       scroller.scrollTop = bottom - scroller.clientHeight;
     }
+    return true;
   }
 
   // Follows the open file.
   $effect(() => {
     const path = current;
     const open = currentIsFolder;
-    untrack(() => void expandTo(path, open));
+    untrack(() => {
+      expandTo(path, open);
+    });
   });
 
   /** Opens the folders down to `path` and marks it. */
   export function reveal(path: string): void {
     revealed = path;
-    void expandTo(path, true);
+    expandTo(path, true);
   }
 
   function toggle(path: string): void {
@@ -87,7 +101,7 @@
     }
     expanded.add(path);
     // Shows what it last listed while it lists again.
-    void load(path);
+    onList(path);
   }
 </script>
 
@@ -95,8 +109,8 @@
   {#if !listings.has('')}
     <span class="notice"><Spinner /></span>
   {/if}
-  {#if failed.has('')}
-    <p class="notice">{failed.get('')}</p>
+  {#if listErrors.has('')}
+    <p class="notice">{listErrors.get('')}</p>
   {/if}
   <ul role="tree" aria-label="Files">
     {#each rows as row (row.path)}
@@ -146,8 +160,8 @@
             {/if}
           {/if}
         </button>
-        {#if row.expanded && failed.has(row.path)}
-          <p class="failed" style:--depth={row.depth + 1}>{failed.get(row.path)}</p>
+        {#if row.expanded && listErrors.has(row.path)}
+          <p class="failed" style:--depth={row.depth + 1}>{listErrors.get(row.path)}</p>
         {:else if row.expanded && listings.get(row.path)?.length === 0}
           <p class="failed" style:--depth={row.depth + 1}>Empty folder</p>
         {/if}

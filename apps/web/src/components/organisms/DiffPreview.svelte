@@ -1,43 +1,40 @@
 <script lang="ts">
   import FileDiff from '@lucide/svelte/icons/file-diff';
   import { diffLabel, type DiffData, type DiffFilesResponse } from '@modelboard/shared';
+  import { untrack } from 'svelte';
   import { tap } from '../../lib/actions/tap.ts';
   import { whenVisible } from '../../lib/actions/visible.ts';
   import Icon from '../atoms/Icon.svelte';
-  import type { DiffSource, WindowControls } from '../types.ts';
+  import type { Loadable } from '../../lib/core/loadable.ts';
+  import type { DiffRange } from '../../lib/ports/diffGateway.ts';
+  import type { WindowControls } from '../types.ts';
 
   interface Props {
-    source: DiffSource;
+    /** The changed files of `data`'s comparison. */
+    list: Loadable<DiffFilesResponse>;
     data: DiffData;
+    /** Reads the changed files of a comparison (again). */
+    onLoad: (range: DiffRange) => void;
     /** From the `BoardWindow` around the diff. */
     controls: WindowControls;
     /** A tap (not a drag): open the diff full screen. */
     onOpen: () => void;
   }
 
-  let { source, data, controls, onOpen }: Props = $props();
+  let { list: changed, data, onLoad, controls, onOpen }: Props = $props();
 
-  let list = $state<DiffFilesResponse | null>(null);
-  let failed = $state<string | null>(null);
   let seen = $state(false);
 
-  // Loads once the preview is on screen, and again when the comparison changes.
+  const list = $derived(changed.data);
+  const failed = $derived(changed.error);
+
+  // Reads once the preview is on screen, and again when the comparison changes.
   $effect(() => {
     if (!seen) return;
-    const range = { base: data.base, head: data.head };
-    let stale = false;
-    failed = null;
-    source.files(range).then(
-      (response) => {
-        if (!stale) list = response;
-      },
-      (err: unknown) => {
-        if (!stale) failed = err instanceof Error ? err.message : String(err);
-      },
-    );
-    return () => {
-      stale = true;
-    };
+    const range: DiffRange = { base: data.base, head: data.head };
+    untrack(() => {
+      onLoad(range);
+    });
   });
 
   const label = $derived(diffLabel(data, list?.ok ? (list.base ?? undefined) : undefined));

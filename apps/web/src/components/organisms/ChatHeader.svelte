@@ -1,7 +1,9 @@
 <script lang="ts">
+  import CircleUserRound from '@lucide/svelte/icons/circle-user-round';
   import type { Account, Agent, AgentConfigFields } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
+  import { accountLabel } from '../../lib/core/accounts.ts';
   import type { AgentActivity } from '../../lib/core/agentStatus.ts';
   import type { PlanUsage } from '../types.ts';
   import AccountList from '../molecules/AccountList.svelte';
@@ -19,6 +21,8 @@
     activity: AgentActivity;
     /** `preview`: read-only, for board previews on small screens. */
     variant: 'window' | 'fullscreen' | 'preview';
+    /** The menu opens as a bottom sheet: the compact layout. */
+    sheet?: boolean;
     /** Attached to the header element, e.g. the window's drag handle. */
     attach?: Attachment<HTMLElement> | undefined;
     /** Before the title: a grip or a back button. */
@@ -35,6 +39,7 @@
     onNeedQuota,
     activity,
     variant,
+    sheet = false,
     attach,
     leading,
     trailing,
@@ -46,6 +51,18 @@
 
   let width = $state(NARROW);
 </script>
+
+{#snippet accountStep(close: () => void)}
+  <AccountList
+    account={agent.account}
+    {accounts}
+    {planUsage}
+    onPick={(account: string | null) => {
+      close();
+      if (account !== agent.account) onConfigure?.({ account });
+    }}
+  />
+{/snippet}
 
 <header class="header {variant} {activity}" bind:clientWidth={width} {@attach attach}>
   {@render leading?.()}
@@ -69,19 +86,20 @@
   />
   {#if variant !== 'preview'}
     <span class="menu">
-      <OverflowMenu label="Chat options" onOpen={onNeedQuota}>
-        {#snippet children(close: () => void)}
-          <AccountList
-            account={agent.account}
-            {accounts}
-            {planUsage}
-            onPick={(account: string | null) => {
-              close();
-              if (account !== agent.account) onConfigure?.({ account });
-            }}
-          />
-        {/snippet}
-      </OverflowMenu>
+      <OverflowMenu
+        label="Chat options"
+        {sheet}
+        onOpen={onNeedQuota}
+        rows={[
+          {
+            id: 'accounts',
+            label: 'Accounts',
+            icon: CircleUserRound,
+            detail: accountLabel(accounts, agent.account),
+            submenu: accountStep,
+          },
+        ]}
+      />
     </span>
   {/if}
   {@render trailing?.()}
