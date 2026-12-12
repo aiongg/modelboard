@@ -6,13 +6,14 @@
   import GitPullRequestDraft from '@lucide/svelte/icons/git-pull-request-draft';
   import MessageSquare from '@lucide/svelte/icons/message-square';
   import type { GithubItemInfo } from '@modelboard/shared';
+  import type { Snippet } from 'svelte';
   import {
     CHECK_TEXT,
     CI_TEXT,
     REVIEW_STATE_TEXT,
     REVIEW_TEXT,
     ROW_TAB_LABELS,
-    ROW_TABS,
+    rowTabs,
     sizeText,
     stateLabel,
     detailTimeline,
@@ -33,11 +34,15 @@
     onDetailLoad: (updatedAt: string | null) => void;
     onToggle: () => void;
     onRemove: () => void;
+    /** A pull request's Files tab. */
+    files?: Snippet | undefined;
   }
 
-  let { number, info, expanded, detail, onDetailLoad, onToggle, onRemove }: Props = $props();
+  let { number, info, expanded, detail, onDetailLoad, onToggle, onRemove, files }: Props = $props();
 
-  let tab = $state<RowTab>('summary');
+  let picked = $state<RowTab>('summary');
+  const tabs = $derived(rowTabs(files ? (info?.type ?? null) : null));
+  const tab = $derived(tabs.includes(picked) ? picked : 'summary');
 
   const chip = $derived(info ? stateLabel(info) : null);
   const icon = $derived(
@@ -122,16 +127,16 @@
 
   {#if expanded}
     <div class="panel" id={panelId}>
-      {#if ROW_TABS.length > 1}
+      {#if tabs.length > 1}
         <div class="tabs" role="tablist">
-          {#each ROW_TABS as id (id)}
+          {#each tabs as id (id)}
             <button
               type="button"
               role="tab"
               class="tab"
               aria-selected={tab === id}
               onclick={() => {
-                tab = id;
+                picked = id;
               }}
             >
               {ROW_TAB_LABELS[id]}
@@ -262,6 +267,8 @@
             <p class="quiet">Loading comments…</p>
           {/if}
         </div>
+      {:else}
+        {@render files?.()}
       {/if}
     </div>
   {/if}

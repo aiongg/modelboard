@@ -16,6 +16,9 @@ const GithubDetailNumber = z.number().int().positive();
 
 const run = promisify(execFile);
 
+/** Largest `gh pr diff` output read; a larger pull request shows a message instead. */
+const DIFF_MAX_BYTES = 32 * 1024 * 1024;
+
 interface ExecError {
   code?: string | number;
   stdout?: string;
@@ -39,9 +42,12 @@ export class GhCliGithub implements GithubSource {
   readonly #command: string;
   readonly #timeoutMs: number;
 
-  constructor(command = 'gh', timeoutMs = 8_000) {
+  readonly #diffTimeoutMs: number;
+
+  constructor(command = 'gh', timeoutMs = 8_000, diffTimeoutMs = 30_000) {
     this.#command = command;
     this.#timeoutMs = timeoutMs;
+    this.#diffTimeoutMs = diffTimeoutMs;
   }
 
   async items(repo: string, numbers: readonly number[], cwd: string): Promise<GithubItemsResponse> {
@@ -70,6 +76,35 @@ export class GhCliGithub implements GithubSource {
         fetchedAt: toTimestamp(new Date()),
       }),
     );
+  }
+
+  async pullRequestDiff(
+    repo: string,
+    number: number,
+    cwd: string,
+  ): Promise<{ ok: true; text: string } | { ok: false; message: string }> {
+    GithubRepo.parse(repo);
+    GithubDetailNumber.parse(number);
+    try {
+      const { stdout } = await run(
+        this.#command,
+        ['pr', 'diff', String(number), '--repo', repo, '--color', 'never'],
+        {
+          cwd,
+          timeout: this.#diffTimeoutMs,
+          encoding: 'utf8',
+          maxBuffer: DIFF_MAX_BYTES,
+          env: { ...process.env, GH_PAGER: '', NO_COLOR: '1' },
+        },
+      );
+      return { ok: true, text: stdout };
+    } catch (error) {
+      const failed = asExecError(error);
+      if (failed.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
+        return { ok: false, message: 'This pull request is too large to show here' };
+      }
+      return { ok: false, message: this.#explain(failed) };
+    }
   }
 
   /** Runs one query against `repo`; failures become `{ ok: false }` with a readable message. */

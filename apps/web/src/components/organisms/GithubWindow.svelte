@@ -13,6 +13,7 @@
     NO_FILTER,
     WINDOWING_MIN_ROWS,
     addItemNumbers,
+    filesLayout,
     groupItems,
     isFiltering,
     windowRows,
@@ -20,11 +21,17 @@
     type GithubFilter,
     type GithubGroupId,
   } from '../../lib/core/github.ts';
-  import type { GithubDetailView, GithubView } from '../../lib/state/githubStore.svelte.ts';
+  import type {
+    GithubDetailView,
+    GithubDiffAccess,
+    GithubView,
+  } from '../../lib/state/githubStore.svelte.ts';
   import ChipButton from '../atoms/ChipButton.svelte';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
+  import GithubFileDiff from '../molecules/GithubFileDiff.svelte';
   import GithubItemRow from '../molecules/GithubItemRow.svelte';
+  import GithubPrFiles from '../molecules/GithubPrFiles.svelte';
   import type { WindowControls } from '../types.ts';
   import MaximizeButton from '../molecules/MaximizeButton.svelte';
 
@@ -39,6 +46,8 @@
     detail: (number: number) => GithubDetailView;
     /** Loads them for a row; `updatedAt` is the row's from the list. */
     onDetailLoad: (number: number, updatedAt: string | null) => void;
+    /** Pull requests' changed files and diffs, for the Files tab. */
+    diff: GithubDiffAccess;
     onItemsChange: (items: number[]) => void;
     /** Full screen only. */
     onBack?: (() => void) | undefined;
@@ -53,6 +62,7 @@
     onRefresh,
     detail,
     onDetailLoad,
+    diff,
     onItemsChange,
     onBack,
     onClose,
@@ -74,6 +84,10 @@
   /** The one row open in place. */
   let expanded = $state<number | null>(null);
   let expandedHeight = $state(ROW_PX);
+  /** The file of the open row's PR whose diff shows; not saved. */
+  let openPath = $state<string | null>(null);
+  let width = $state(0);
+  const layout = $derived(filesLayout(width));
   let scrollTop = $state(0);
   let viewHeight = $state(0);
 
@@ -125,8 +139,20 @@
     filter.kind = filter.kind === kind ? 'all' : kind;
   }
 
+  /** The PR whose opened file's diff takes the whole window, on narrow windows. */
+  const fullDiff = $derived.by(() => {
+    if (layout !== 'full' || openPath === null || expanded === null) return null;
+    const info = infoByNumber.get(expanded);
+    return info?.type === 'pull_request' ? { pr: info, path: openPath } : null;
+  });
+
+  function expand(number: number | null) {
+    expanded = number;
+    openPath = null;
+  }
+
   function remove(number: number) {
-    if (expanded === number) expanded = null;
+    if (expanded === number) expand(null);
     onItemsChange(items.filter((n) => n !== number));
   }
 
@@ -154,6 +180,7 @@
 
 <section
   class="github"
+  bind:clientWidth={width}
   class:dragging={controls?.dragging}
   class:active={controls?.active}
   aria-label="GitHub: {repo}"
@@ -248,12 +275,26 @@
         onDetailLoad(entry.number, updatedAt);
       }}
       onToggle={() => {
-        expanded = expanded === entry.number ? null : entry.number;
+        expand(expanded === entry.number ? null : entry.number);
       }}
       onRemove={() => {
         remove(entry.number);
       }}
+      files={entry.info?.type === 'pull_request' ? prFiles : undefined}
     />
+    {#snippet prFiles()}
+      {#if entry.info?.type === 'pull_request'}
+        <GithubPrFiles
+          pr={entry.info}
+          access={diff}
+          {openPath}
+          {layout}
+          onOpen={(path: string | null) => {
+            openPath = path;
+          }}
+        />
+      {/if}
+    {/snippet}
   {/snippet}
 
   <div
@@ -322,6 +363,19 @@
     />
     <button type="submit" class="submit" disabled={typed.trim() === ''}>Add</button>
   </form>
+
+  {#if fullDiff}
+    <div class="full-diff">
+      <GithubFileDiff
+        pr={fullDiff.pr}
+        access={diff}
+        path={fullDiff.path}
+        onBack={() => {
+          openPath = null;
+        }}
+      />
+    </div>
+  {/if}
 </section>
 
 <style>
@@ -337,6 +391,14 @@
     color: var(--color-ink);
     box-shadow: var(--shadow-window, var(--shadow-note));
     overflow: hidden;
+    position: relative;
+  }
+
+  /* Over the list, which stays as it was scrolled for Back. */
+  .full-diff {
+    position: absolute;
+    inset: var(--window-header-height) 0 0;
+    z-index: 1;
   }
 
   .github.active {

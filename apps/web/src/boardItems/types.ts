@@ -11,7 +11,11 @@ import type {
 } from '@modelboard/shared';
 import type { Component } from 'svelte';
 import type { BoardLevel } from '../lib/core/boardLevels.ts';
-import type { GithubDetailView, GithubView } from '../lib/state/githubStore.svelte.ts';
+import type {
+  GithubDetailView,
+  GithubDiffAccess,
+  GithubView,
+} from '../lib/state/githubStore.svelte.ts';
 import type {
   AgentChatActions,
   AgentChatData,
@@ -82,6 +86,8 @@ export interface BoardItemContext {
   readonly githubDetail: (repo: string, number: number) => GithubDetailView;
   /** Loads them, again once `updatedAt` from the list changes. */
   readonly onGithubDetailLoad: (repo: string, number: number, updatedAt: string | null) => void;
+  /** Pull requests' changed files and diffs in `repo`, for the Files tab. */
+  readonly githubDiff: (repo: string) => GithubDiffAccess;
   readonly onGithubItems: (id: ItemId, items: number[]) => void;
 }
 

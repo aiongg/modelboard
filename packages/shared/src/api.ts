@@ -42,6 +42,25 @@ export const apiPaths = {
     `/api/workspaces/${workspaceId}/github/items?repo=${encodeURIComponent(repo)}&numbers=${numbers.join(',')}`,
   githubDetail: (workspaceId: WorkspaceId, repo: string, number: number) =>
     `/api/workspaces/${workspaceId}/github/detail?repo=${encodeURIComponent(repo)}&number=${String(number)}`,
+  githubDiff: (workspaceId: WorkspaceId, repo: string, number: number, base: string | null) =>
+    withQuery(`/api/workspaces/${workspaceId}/github/diff`, {
+      repo,
+      number,
+      base: base ?? undefined,
+    }),
+  githubDiffFile: (
+    workspaceId: WorkspaceId,
+    repo: string,
+    number: number,
+    base: string | null,
+    path: string,
+  ) =>
+    withQuery(`/api/workspaces/${workspaceId}/github/diff/file`, {
+      repo,
+      number,
+      base: base ?? undefined,
+      path,
+    }),
   workspaces: () => '/api/workspaces',
   workspace: (id: WorkspaceId) => `/api/workspaces/${id}`,
   workspaceBoard: (id: WorkspaceId) => `/api/workspaces/${id}/board`,

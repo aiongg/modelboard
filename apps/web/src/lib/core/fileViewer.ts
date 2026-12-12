@@ -4,6 +4,7 @@ import {
   type DiffFilesResponse,
   type FileLanguage,
   type FileSidebar,
+  type GithubDiffFileResponse,
 } from '@modelboard/shared';
 
 /** Narrower viewers show the sidebar as a drawer over the code. */
@@ -65,7 +66,10 @@ export type DiffPane =
     };
 
 /** `detail` is the last answer for the file's diff, `failure` why the last read failed. */
-export const diffPane = (detail: DiffFileResponse | null, failure: string | null): DiffPane => {
+export const diffPane = (
+  detail: DiffFileResponse | GithubDiffFileResponse | null,
+  failure: string | null,
+): DiffPane => {
   if (detail?.ok === true) {
     if (detail.original.binary || detail.modified.binary) return { kind: 'binary' };
     if (detail.original.tooLarge || detail.modified.tooLarge) return { kind: 'tooLarge' };

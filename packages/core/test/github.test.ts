@@ -45,6 +45,7 @@ const fixture = {
         reviewDecision: 'CHANGES_REQUESTED',
         headRefName: 'fix-crash',
         headRefOid: 'abc123',
+        baseRefName: 'main',
         additions: 12,
         deletions: 3,
         changedFiles: 2,
@@ -97,6 +98,7 @@ describe('mapGraphqlResponse', () => {
       mergeable: 'conflicting',
       headRefName: 'fix-crash',
       headSha: 'abc123',
+      baseRefName: 'main',
       additions: 12,
       deletions: 3,
       changedFiles: 2,
@@ -127,9 +129,16 @@ describe('mapGraphqlResponse', () => {
     });
     expect(parsed.ok && parsed.items).toEqual(items);
 
-    const old = { ...items[1], headSha: undefined, additions: undefined, updatedAt: undefined };
+    const old = {
+      ...items[1],
+      headSha: undefined,
+      baseRefName: undefined,
+      additions: undefined,
+      updatedAt: undefined,
+    };
     expect(GithubItemInfo.parse(old)).toMatchObject({
       headSha: null,
+      baseRefName: null,
       additions: 0,
       updatedAt: null,
     });
@@ -304,6 +313,7 @@ describe('CachedGithub', () => {
           return Promise.resolve(reply(numbers));
         },
         detail: () => Promise.resolve({ ok: false, message: 'unused' }),
+        pullRequestDiff: () => Promise.resolve({ ok: false, message: 'unused' }),
       },
       30_000,
       () => now,

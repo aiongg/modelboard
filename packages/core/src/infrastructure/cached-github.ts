@@ -36,6 +36,15 @@ export class CachedGithub implements GithubSource {
     return this.#share(key, () => this.#inner.detail(repo, number, cwd));
   }
 
+  pullRequestDiff(
+    repo: string,
+    number: number,
+    cwd: string,
+  ): Promise<{ ok: true; text: string } | { ok: false; message: string }> {
+    const key = `diff\0${cwd}\0${repo.toLowerCase()}#${String(number)}`;
+    return this.#share(key, () => this.#inner.pullRequestDiff(repo, number, cwd));
+  }
+
   /** Each key always holds the same kind of response, so the cast below holds. */
   #share<R extends { ok: boolean }>(key: string, load: () => Promise<R>): Promise<R> {
     const now = this.#now();
@@ -70,4 +79,5 @@ const reorder = async (
 export const NO_GITHUB: GithubSource = {
   items: () => Promise.resolve({ ok: false, message: 'GitHub is not available here' }),
   detail: () => Promise.resolve({ ok: false, message: 'GitHub is not available here' }),
+  pullRequestDiff: () => Promise.resolve({ ok: false, message: 'GitHub is not available here' }),
 };

@@ -41,6 +41,7 @@ fragment Item on IssueOrPullRequest {
     reviewDecision
     headRefName
     headRefOid
+    baseRefName
     additions
     deletions
     changedFiles
@@ -107,6 +108,7 @@ const PullRequest = z.object({
   reviewDecision: z.string().nullable(),
   headRefName: z.string(),
   headRefOid: z.string(),
+  baseRefName: z.string(),
   additions: z.number(),
   deletions: z.number(),
   changedFiles: z.number(),
@@ -195,6 +197,7 @@ const mapItem = (raw: z.output<typeof Item>): GithubItemInfo => {
       isDraft: raw.isDraft,
       headRefName: raw.headRefName,
       headSha: raw.headRefOid,
+      baseRefName: raw.baseRefName,
       additions: raw.additions,
       deletions: raw.deletions,
       changedFiles: raw.changedFiles,

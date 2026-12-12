@@ -1,6 +1,17 @@
 import type { GithubUseCases } from '@modelboard/core';
-import { GithubDetailQuery, GithubItemsQuery, WorkspaceId } from '@modelboard/shared';
-import type { GithubDetailResponse, GithubItemsResponse } from '@modelboard/shared';
+import {
+  GithubDetailQuery,
+  GithubDiffFileQuery,
+  GithubDiffQuery,
+  GithubItemsQuery,
+  WorkspaceId,
+} from '@modelboard/shared';
+import type {
+  GithubDetailResponse,
+  GithubDiffFileResponse,
+  GithubDiffResponse,
+  GithubItemsResponse,
+} from '@modelboard/shared';
 import { Router } from 'express';
 import { parseWith } from '../validate.ts';
 
@@ -32,6 +43,31 @@ export const githubRouter = (github: GithubUseCases): Router => {
       query.number,
     );
     res.json(response);
+  });
+
+  router.get('/diff', async (req, res) => {
+    const workspaceId = workspaceIdOf(req.params);
+    const query = parseWith(GithubDiffQuery, req.query);
+    const response: GithubDiffResponse = await github.diff(
+      workspaceId,
+      query.repo,
+      query.number,
+      query.base ?? null,
+    );
+    res.set('Cache-Control', 'no-store').json(response);
+  });
+
+  router.get('/diff/file', async (req, res) => {
+    const workspaceId = workspaceIdOf(req.params);
+    const query = parseWith(GithubDiffFileQuery, req.query);
+    const response: GithubDiffFileResponse = await github.diffFile(
+      workspaceId,
+      query.repo,
+      query.number,
+      query.base ?? null,
+      query.path,
+    );
+    res.set('Cache-Control', 'no-store').json(response);
   });
 
   return router;

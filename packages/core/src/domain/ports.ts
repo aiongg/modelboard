@@ -397,6 +397,12 @@ export interface GithubSource {
   items(repo: string, numbers: readonly number[], cwd: string): Promise<GithubItemsResponse>;
   /** One issue or PR with its comments, reviews and checks; `cwd` as for `items`. */
   detail(repo: string, number: number, cwd: string): Promise<GithubDetailResponse>;
+  /** A pull request's unified diff as `gh pr diff` prints it; `cwd` as for `items`. */
+  pullRequestDiff(
+    repo: string,
+    number: number,
+    cwd: string,
+  ): Promise<{ ok: true; text: string } | { ok: false; message: string }>;
 }
 
 /** What a diff compares: both null is the working tree against `HEAD`. */
@@ -445,4 +451,15 @@ export interface GitSource {
     path: string,
     maxBytes: number,
   ): Promise<GitResult<DiffSide>>;
+  /** The URL a remote fetches from, or null when there is no such remote. */
+  remoteUrl(cwd: string, remote: string): Promise<string | null>;
+  /**
+   * Fetches each `source` ref of `remote` into the local ref `target`, replacing what it held.
+   * Writes only those refs: never the working tree, `HEAD`, the index or `FETCH_HEAD`.
+   */
+  fetchRefs(
+    cwd: string,
+    remote: string,
+    refs: readonly { source: string; target: string }[],
+  ): Promise<GitResult<void>>;
 }

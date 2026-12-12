@@ -157,7 +157,20 @@ export const ROW_TAB_LABELS: Record<RowTab, string> = {
 };
 
 /** The tabs an expanded row offers, in order; the strip shows once there is more than one. */
-export const ROW_TABS: readonly RowTab[] = ['summary', 'comments'];
+export const ROW_TABS: readonly RowTab[] = ['summary', 'comments', 'files'];
+
+/** Files is for pull requests only. */
+export const rowTabs = (type: GithubItemInfo['type'] | null): readonly RowTab[] =>
+  ROW_TABS.filter((tab) => tab !== 'files' || type === 'pull_request');
+
+/** Below this window width an opened file's diff takes the whole window. */
+export const FILES_FULL_BELOW_PX = 560;
+/** From this window width the file list and the opened diff sit side by side. */
+export const FILES_SIDE_BY_SIDE_PX = 900;
+
+/** How a PR's Files tab shows an opened file's diff, by the window's width. */
+export const filesLayout = (width: number): 'full' | 'stacked' | 'side' =>
+  width < FILES_FULL_BELOW_PX ? 'full' : width < FILES_SIDE_BY_SIDE_PX ? 'stacked' : 'side';
 
 export const REVIEW_STATE_TEXT: Record<GithubReviewState, string> = {
   approved: 'Approved',

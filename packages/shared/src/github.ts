@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { DiffFile, DiffFileContent } from './diff.ts';
+import { WorkspaceFilePath } from './fs.ts';
 
 export const GITHUB_ITEMS_MAX = 30;
 export const GITHUB_BODY_MAX = 2_000;
@@ -76,6 +78,8 @@ export const GithubPullRequestInfo = z.object({
   type: z.literal('pull_request'),
   isDraft: z.boolean(),
   headRefName: z.string(),
+  /** The branch the PR merges into; null from servers that predate the field. */
+  baseRefName: z.string().nullable().default(null),
   /** Commit the branch points at; null from servers that predate the field. */
   headSha: z.string().nullable().default(null),
   additions: z.number().int().nonnegative().default(0),
@@ -183,3 +187,48 @@ export const GithubDetailResponse = z.discriminatedUnion('ok', [
 export type GithubDetailResponse = z.infer<typeof GithubDetailResponse>;
 
 export const githubRepoUrl = (repo: string): string => `https://github.com/${repo}`;
+
+/**
+ * A branch name as it travels to `git fetch` in a refspec: no leading `-` or `/`, no `..`, `:`,
+ * spaces or other characters git refuses in branch names.
+ */
+export const GithubBranchName = z
+  .string()
+  .max(200)
+  .regex(/^(?![-/])(?!.*\.\.)(?!.*\/\/)(?!.*[/.]$)[A-Za-z0-9._/-]+$/, {
+    error: 'Not a valid branch name',
+  });
+
+/** GET …/github/diff: `base` is the PR's base branch, when the list knows it. */
+export const GithubDiffQuery = GithubDetailQuery.extend({ base: GithubBranchName.optional() });
+export type GithubDiffQuery = z.infer<typeof GithubDiffQuery>;
+
+/** GET …/github/diff/file */
+export const GithubDiffFileQuery = GithubDiffQuery.extend({
+  path: WorkspaceFilePath.refine((p) => p !== '', { error: 'Expected a file path' }),
+});
+export type GithubDiffFileQuery = z.infer<typeof GithubDiffFileQuery>;
+
+/** Largest diff of one file a PR's Files tab shows, in bytes of either side or of its patch. */
+export const GITHUB_DIFF_FILE_MAX_BYTES = 200 * 1024;
+
+/**
+ * A PR's changed files. `git`: read from the workspace's clone, so each file's diff has both
+ * sides in full. `gh`: from `gh pr diff`, so a file's sides hold only the lines its hunks show.
+ */
+export const GithubDiffResponse = z.discriminatedUnion('ok', [
+  z.object({
+    ok: z.literal(true),
+    source: z.enum(['git', 'gh']),
+    files: z.array(DiffFile),
+    truncated: z.boolean(),
+  }),
+  z.object({ ok: z.literal(false), message: z.string() }),
+]);
+export type GithubDiffResponse = z.infer<typeof GithubDiffResponse>;
+
+export const GithubDiffFileResponse = z.discriminatedUnion('ok', [
+  DiffFileContent,
+  z.object({ ok: z.literal(false), message: z.string() }),
+]);
+export type GithubDiffFileResponse = z.infer<typeof GithubDiffFileResponse>;
