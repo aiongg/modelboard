@@ -130,8 +130,8 @@ export class BoardStore {
   newWindowSize(kind: ItemKind): Size {
     return this.#items.newWindowSize(kind);
   }
-  freeRectNear(centre: Point, size: Size): Rect {
-    return this.#items.freeRectNear(centre, size);
+  freeRectNear(centre: Point): Rect {
+    return this.#items.freeRectNear(centre);
   }
   createNote(centre: Point): ItemId | null {
     return this.#windows.createNote(centre);
@@ -202,6 +202,9 @@ export class BoardStore {
   }
   tidy(): void {
     this.#layout.tidy();
+  }
+  arrangeIntoScreens(): void {
+    this.#layout.arrangeIntoScreens();
   }
   reflow(aspect: number): Rect | null {
     return this.#layout.reflow(aspect);
