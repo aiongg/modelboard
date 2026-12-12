@@ -94,7 +94,11 @@ The server, the agent host and the agents' workers share one database: by defaul
 
 TLS and other connection settings go in the URL's query, as node-postgres reads them: `?sslmode=require`, or `?sslmode=verify-full&sslrootcert=/path/to/ca.pem`. The URL holds the password, so keep it in a file only you can read, for example a systemd drop-in (`systemctl --user edit modelboard.service`, and the same for `modelboard-agent-host.service`) with `EnvironmentFile=` naming a mode-0600 file. The agent host hands it to each worker unit by name, so it never appears on a command line, and agents' sessions do not get it. The worker logs still go beside `DATABASE_PATH`.
 
-Both services migrate the database when they start. PostgreSQL has its own migrations (`packages/core/src/infrastructure/db/migrations-postgres`), which end in the same tables and columns as SQLite's; data is not copied from one to the other. Both engines store the same values: flags are 0/1 integers, timestamps ISO 8601 text, JSON text; text compares and sorts byte by byte (collation `C` on PostgreSQL); 64-bit integers come back as numbers. Tests also run on PostgreSQL when `TEST_DATABASE_URL` names a server they may create schemas on.
+Both services migrate the database when they start. PostgreSQL has its own migrations (`packages/core/src/infrastructure/db/migrations-postgres`), which end in the same tables and columns as SQLite's; data is not copied from one to the other. Both engines store the same values: flags are 0/1 integers, timestamps ISO 8601 text, JSON text; text compares and sorts byte by byte (collation `C` on PostgreSQL); 64-bit integers come back as numbers.
+
+On PostgreSQL, transactions run at `SERIALIZABLE` isolation. A transaction that conflicts with a concurrent one (SQLSTATE `40001` or `40P01`) runs again, up to 10 attempts with a short random wait before each, so concurrent writes to the same rows neither lose an update nor fail the request. SQLite runs one write transaction at a time.
+
+Tests also run on PostgreSQL when `TEST_DATABASE_URL` names a server they may create schemas on.
 
 ## Conversation history search
 

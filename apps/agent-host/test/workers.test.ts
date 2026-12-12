@@ -92,7 +92,7 @@ const setup = async () => {
       socketPath,
       release: dir,
       repos,
-      tx: new KyselyTransactionRunner(db),
+      tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
       fs: new NodeFileSystem(dir),
       github: NO_GITHUB,
       git: NO_GIT,
@@ -108,7 +108,7 @@ const setup = async () => {
   const useCasesFor = (bus: HostEventBus) =>
     makeUseCases({
       repos,
-      tx: new KyselyTransactionRunner(db),
+      tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
       clock: systemClock,
       events: bus,
       fs: new NodeFileSystem(dir),

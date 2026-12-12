@@ -1,5 +1,7 @@
 import type { Kysely } from 'kysely';
 import type { Repositories, TransactionRunner } from '../domain/ports.ts';
+import { isTransactionConflict } from './db/database.ts';
+import type { AppDatabase } from './db/database.ts';
 import type { Database } from './db/schema.ts';
 import { KyselyAgentMarkRepository } from './repositories/kysely-agent-mark-repository.ts';
 import { KyselyAgentRepository } from './repositories/kysely-agent-repository.ts';
@@ -28,13 +30,33 @@ export const createRepositories = (
   settings: new KyselySettingsRepository(db),
 });
 
+/** Attempts of a PostgreSQL transaction that keeps conflicting with concurrent ones. */
+const MAX_ATTEMPTS = 10;
+/** Upper bound of the random wait before the next attempt, by attempt, in ms. */
+const backoffMs = (attempt: number): number => Math.random() * Math.min(200, 4 * 2 ** attempt);
+
+/**
+ * On PostgreSQL, transactions run SERIALIZABLE and run again when they conflict with a concurrent
+ * one, so `work` may run more than once: it must do nothing but database and clock work, and
+ * keep no state outside its result. SQLite runs one write transaction at a time.
+ */
 export class KyselyTransactionRunner implements TransactionRunner {
   constructor(
-    private readonly db: Kysely<Database>,
+    private readonly database: AppDatabase,
     private readonly logger?: RepositoryLogger,
   ) {}
 
-  run<T>(work: (repos: Repositories) => Promise<T>): Promise<T> {
-    return this.db.transaction().execute((trx) => work(createRepositories(trx, this.logger)));
+  async run<T>(work: (repos: Repositories) => Promise<T>): Promise<T> {
+    const { db, dialect } = this.database;
+    const inTransaction = (trx: Kysely<Database>) => work(createRepositories(trx, this.logger));
+    if (dialect === 'sqlite') return db.transaction().execute(inTransaction);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await db.transaction().setIsolationLevel('serializable').execute(inTransaction);
+      } catch (err) {
+        if (attempt >= MAX_ATTEMPTS || !isTransactionConflict(err)) throw err;
+        await new Promise((resolve) => setTimeout(resolve, backoffMs(attempt)));
+      }
+    }
   }
 }

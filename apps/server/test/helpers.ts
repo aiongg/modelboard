@@ -93,7 +93,7 @@ export const buildTestApp = async (
   const repos = createRepositories(db);
   const useCases = makeUseCases({
     repos,
-    tx: new KyselyTransactionRunner(db),
+    tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
     clock: systemClock,
     events: hub,
     fs,
