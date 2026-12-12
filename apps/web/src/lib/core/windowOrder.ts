@@ -36,3 +36,16 @@ export const stepWindow = <W extends Rect & { readonly id: string }>(
   const next = at === -1 ? (step === 1 ? 0 : ordered.length - 1) : at + step;
   return ordered[(next + ordered.length) % ordered.length] ?? null;
 };
+
+/** The highest z among `windows`; 0 when there are none. */
+export const topZ = (windows: readonly { readonly z: number }[]): number =>
+  windows.length === 0 ? 0 : Math.max(...windows.map((w) => w.z));
+
+/** Whether window `id` is in front of every other window, none sharing its z. */
+export const aloneInFront = (
+  windows: readonly { readonly id: string; readonly z: number }[],
+  id: string,
+): boolean => {
+  const top = topZ(windows);
+  return windows.every((w) => (w.id === id ? w.z === top : w.z < top));
+};
