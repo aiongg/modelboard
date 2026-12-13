@@ -43,7 +43,7 @@ export const readAttachments = async (
   if (unique.length === 0) return { snapshots: [], images };
   const [project, items, agents] = await Promise.all([
     repos.projects.findById(projectId),
-    repos.items.listByProject(projectId),
+    repos.items.listByProject(projectId, true),
     repos.agents.listByProject(projectId),
   ]);
   const byId = new Map(items.map((item) => [item.id, item]));

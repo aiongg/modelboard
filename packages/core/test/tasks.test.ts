@@ -9,11 +9,13 @@ import {
 import type {
   Agent,
   AgentId,
+  BoardEvent,
   ProjectEvent,
   ProjectId,
   TaskId,
   Timestamp,
 } from '@modelboard/shared';
+import { mkdirSync } from 'node:fs';
 import { sql } from 'kysely';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { makeBoardSlotUseCases, makeUseCases, runMigrations } from '../src/index.ts';
@@ -27,15 +29,18 @@ let database: TestDatabase;
 let t: TestUseCases;
 let useCases: UseCases;
 let published: ProjectEvent[];
+let boardPublished: BoardEvent[];
 let projectId: ProjectId;
 
 beforeEach(async () => {
   database = await openTestDatabase();
   t = testUseCases(database);
   published = [];
+  boardPublished = [];
   useCases = makeUseCases({
     ...t.deps,
     events: { publish: (_projectId, event) => published.push(event) },
+    boardEvents: { publishBoard: (event) => boardPublished.push(event) },
   });
   ({
     project: { id: projectId },
@@ -129,7 +134,7 @@ describe('creating tasks', () => {
     );
     expect(brief).toMatchObject({ kind: 'note', taskId: task.id, data: { text: 'Do the thing' } });
     expect(published.map((e) => e.type)).toEqual(
-      expect.arrayContaining(['task.upserted', 'board.item_upserted', 'task.event']),
+      expect.arrayContaining(['task.upserted', 'card.upserted', 'task.event']),
     );
     const detail = await useCases.tasks.getTask(task.id);
     expect(detail.cards.map((c) => c.id)).toEqual([brief?.id]);
@@ -148,15 +153,22 @@ describe('creating tasks', () => {
 });
 
 describe('closing rules', () => {
-  it('lets the owner close anything, once', async () => {
+  it('lets the owner close anything, once, closing open sub-tasks with it', async () => {
     const parent = await create('Parent');
-    await create('Child', { parentId: parent.id });
+    const child = await create('Child', { parentId: parent.id });
     const closed = await useCases.tasks.closeTask(
       parent.id,
       { outcome: 'done', summary: '', evidence: [] },
       'owner',
     );
     expect(closed).toMatchObject({ lifecycle: 'done', closedBy: 'owner' });
+    const { task: below, journal } = await useCases.tasks.getTask(child.id);
+    expect(below).toMatchObject({
+      lifecycle: 'done',
+      closedBy: 'owner',
+      closeSummary: `Closed with PR-${String(parent.number)}`,
+    });
+    expect(journal.map((e) => e.type)).toEqual(['created', 'lifecycle_changed']);
     const events = published.length;
     await useCases.tasks.closeTask(
       parent.id,
@@ -229,6 +241,7 @@ describe('closing rules', () => {
       'owner',
     );
     expect(await board.listSlots()).toEqual([]);
+    expect(boardPublished).toEqual([{ type: 'board.slots', slots: [] }]);
     await expect(board.place(ref, 0)).rejects.toThrow(/closed/);
   });
 });
@@ -291,5 +304,110 @@ describe('asks', () => {
       audience: 'owner',
       escalation: { note: 'Owner should decide' },
     });
+  });
+});
+
+describe('the review fixes', () => {
+  it('lists the dependency targets, closed and in other projects, for Waiting', async () => {
+    mkdirSync(`${t.home}/other`);
+    const other = await useCases.projects.openProject({
+      id: newProjectId(),
+      path: `${t.home}/other`,
+    });
+    const elsewhere = (
+      await useCases.tasks.createTask(other.project.id, { id: newTaskId(), title: 'X' }, 'owner')
+    ).task;
+    const done = await create('Done');
+    await useCases.tasks.closeTask(
+      done.id,
+      { outcome: 'done', summary: '', evidence: [] },
+      'owner',
+    );
+    const waiting = await create('Waiting');
+    await useCases.tasks.setDependencies(waiting.id, [done.id, elsewhere.id], 'owner');
+
+    const listed = await useCases.tasks.listTasks(projectId, 'open');
+    expect(listed.dependsOn).toEqual(
+      expect.arrayContaining([
+        { id: done.id, projectId, lifecycle: 'done' },
+        { id: elsewhere.id, projectId: other.project.id, lifecycle: 'open' },
+      ]),
+    );
+    const open = new Set(listed.dependsOn.filter((d) => d.lifecycle === 'open').map((d) => d.id));
+    const openDependencies = listed.dependencies.filter(
+      (d) => d.taskId === waiting.id && open.has(d.dependsOnId),
+    ).length;
+    expect(openDependencies).toBe(1);
+  });
+
+  it('keeps cards off the canvas and returns the brief on a retried create', async () => {
+    const input = { id: newTaskId(), title: 'T', brief: 'Brief' };
+    const first = await useCases.tasks.createTask(projectId, input, 'owner');
+    const again = await useCases.tasks.createTask(projectId, input, 'owner');
+    expect(again.brief?.id).toBe(first.brief?.id);
+    const { items } = await useCases.projects.getBoardSnapshot(projectId);
+    expect(items).toEqual([]);
+    expect(published.some((e) => e.type === 'board.item_upserted')).toBe(false);
+    expect(published.some((e) => e.type === 'card.upserted')).toBe(true);
+  });
+
+  it('checks an ask’s options and session, and a chat slot', async () => {
+    const task = await create('Task');
+    const stranger = await session((await create('Other')).id);
+    const ask = (over: object) =>
+      useCases.tasks.openAsk(
+        {
+          id: newAskId(),
+          taskId: task.id,
+          sessionId: null,
+          kind: 'question',
+          text: '?',
+          options: [],
+          defaultOptionId: null,
+          blocking: true,
+          whileWaiting: null,
+          ...over,
+        },
+        'system',
+      );
+    const option = { id: 'a', label: 'A', consequence: null };
+    await expect(ask({ options: [option, option] })).rejects.toThrow(/unique/);
+    await expect(ask({ sessionId: stranger })).rejects.toThrow(/not a session/);
+
+    const board = makeBoardSlotUseCases({
+      repos: t.deps.repos,
+      tx: t.deps.tx,
+      events: { publishBoard: () => undefined },
+    });
+    await expect(board.place({ kind: 'chat', id: stranger, machine: null }, 0)).rejects.toThrow(
+      /session of a task/,
+    );
+  });
+
+  it('clears a stall when a turn ends, leaving fields not given alone', async () => {
+    const task = await create('Task');
+    const at = new Date().toISOString() as Timestamp;
+    await useCases.tasks.recordTurn(task.id, {
+      stall: { reason: 'error', at, detail: null },
+    });
+    const after = await useCases.tasks.recordTurn(task.id, {
+      lastTurn: { kind: 'report', at, waitsOnChildren: false },
+      stall: undefined,
+    });
+    expect(after).toMatchObject({ stall: null, lastTurn: { kind: 'report' } });
+  });
+
+  it('gives a project written without a key a free one', async () => {
+    const key = (await useCases.projects.getProject(projectId)).key;
+    const id = newProjectId();
+    const now = new Date().toISOString();
+    await sql`
+      insert into projects (id, path, open, tab_index, created_at, last_opened_at)
+      values (${id}, ${`/srv/${key.toLowerCase()}x`}, 0, null, ${now}, ${now})
+    `.execute(database.db);
+    const [fixed] = await useCases.projects.assignMissingKeys();
+    expect(fixed?.id).toBe(id);
+    expect(fixed?.key).not.toBe(key);
+    expect(await useCases.projects.assignMissingKeys()).toEqual([]);
   });
 });

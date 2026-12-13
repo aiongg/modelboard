@@ -418,7 +418,8 @@ export class WorkerSupervisor implements LinkCommands {
   #onMessage(link: WorkerLink, message: WorkerStreamMessage): void {
     switch (message.type) {
       case 'event':
-        this.#d.bus.publish(message.event.projectId, placeEntry(message.event.event));
+        if ('board' in message.event) this.#d.bus.publishBoard(message.event.board);
+        else this.#d.bus.publish(message.event.projectId, placeEntry(message.event.event));
         return;
       case 'slot':
         this.#onSlot(link, message.state);

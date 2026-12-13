@@ -31,6 +31,7 @@ import {
   TaskDependency,
   TaskEvent,
   TaskPriority,
+  TaskRef,
   TaskTitle,
 } from './task.ts';
 
@@ -714,6 +715,8 @@ export type ListTasksQuery = z.infer<typeof ListTasksQuery>;
 export const ListTasksResponse = z.object({
   tasks: z.array(Task),
   dependencies: z.array(TaskDependency),
+  /** The tasks the listed ones depend on, from any project: a dependency is open while its target is. */
+  dependsOn: z.array(TaskRef),
   /** Unanswered asks of the tasks listed. */
   asks: z.array(Ask),
   sessions: z.array(Agent),

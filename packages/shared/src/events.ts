@@ -13,7 +13,10 @@ import { Ask, Task, TaskEvent } from './task.ts';
  * client refetches the board snapshot and agent entries.
  */
 export const ProjectEvent = z.discriminatedUnion('type', [
+  /** An item on the project's canvas; never a task's card. */
   z.object({ type: z.literal('board.item_upserted'), item: BoardItem }),
+  /** A task's card was created or changed (an item with `taskId`). Deletes are `board.item_deleted`. */
+  z.object({ type: z.literal('card.upserted'), item: BoardItem }),
   z.object({ type: z.literal('board.item_deleted'), itemId: ItemId }),
   /**
    * A project was created or (re)opened as a tab. Published on the project's own id, so

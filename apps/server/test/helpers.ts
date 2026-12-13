@@ -99,6 +99,7 @@ export const buildTestApp = async (
     tx,
     clock: systemClock,
     events: hub,
+    boardEvents: hub,
     fs,
     accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve(home) },
     chatSearch: new CommandChatSearch(chatSearchCmd),

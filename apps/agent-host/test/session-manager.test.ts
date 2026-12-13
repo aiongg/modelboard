@@ -88,8 +88,10 @@ const setup = async (maxRunning = 6) => {
   await runMigrations({ db, dialect: 'sqlite' });
   const repos = createRepositories(db);
   const bus = new HostEventBus();
-  const events: HostEvent[] = [];
-  bus.subscribe((e) => events.push(e));
+  const events: Extract<HostEvent, { event: unknown }>[] = [];
+  bus.subscribe((e) => {
+    if ('event' in e) events.push(e);
+  });
   const accounts = {
     list: () =>
       Promise.resolve([{ name: 'b', label: 'b', identity: null, signedIn: null, active: false }]),
@@ -100,6 +102,7 @@ const setup = async (maxRunning = 6) => {
     tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
     clock: systemClock,
     events: bus,
+    boardEvents: bus,
     fs: new NodeFileSystem(home),
     accounts,
     chatSearch: NO_CHAT_SEARCH,

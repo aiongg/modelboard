@@ -38,6 +38,7 @@ const deps = () => ({
   tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
   clock: systemClock,
   events: { publish: () => undefined },
+  boardEvents: { publishBoard: () => undefined },
   fs: new NodeFileSystem(home),
   accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve('/x') },
   chatSearch: NO_CHAT_SEARCH,

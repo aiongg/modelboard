@@ -13,6 +13,7 @@ import type {
   CreateBoardItemInput,
   ItemId,
   ItemKind,
+  ProjectEvent,
   Rect,
   Size,
   Timestamp,
@@ -141,4 +142,16 @@ export const applyItemPatch = (
   const parsed = BoardItem.safeParse(next);
   if (!parsed.success) throw new InvalidInputError(z.prettifyError(parsed.error));
   return parsed.data;
+};
+
+/**
+ * The events that tell clients an item was written: a task's card goes out as `card.upserted`
+ * and never onto the canvas, so an item that became a card leaves the canvas.
+ */
+export const itemUpserted = (item: BoardItem, before?: BoardItem): ProjectEvent[] => {
+  if (item.taskId === null) return [{ type: 'board.item_upserted', item }];
+  const card: ProjectEvent = { type: 'card.upserted', item };
+  return before && before.taskId === null
+    ? [{ type: 'board.item_deleted', itemId: item.id }, card]
+    : [card];
 };
