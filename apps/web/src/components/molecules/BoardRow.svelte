@@ -24,7 +24,7 @@
     if (tile.body !== '') return { text: tile.body, warning: false };
     if (tile.stall !== null) return { text: `Stalled: ${tile.stall}`, warning: true };
     if (tile.ref.kind === 'chat') {
-      return { text: tile.age === null ? 'Chat' : `Chat · ${tile.age}`, warning: false };
+      return { text: 'Chat', warning: false };
     }
     return null;
   });

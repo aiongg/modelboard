@@ -57,6 +57,9 @@ export class TaskNavViews {
     if (!project) return undefined;
     const ref = this.refOfTask(task);
     const id = navKey('task', task.id);
+    const activity = this.#tasks
+      .sessionsOf(task.id)
+      .reduce<string>((latest, s) => later(s.lastActivityAt, latest), task.updatedAt);
     const at = later(this.#tasks.openedAt(id), task.updatedAt);
     return {
       view: {
@@ -70,7 +73,7 @@ export class TaskNavViews {
         status: this.#tasks.status(task),
         unread: isTaskUnread(task),
         pinned: this.#slots.isPinned(ref),
-        activityAt: at,
+        activityAt: activity,
       },
       at,
     };
@@ -81,7 +84,8 @@ export class TaskNavViews {
     if (!project) return undefined;
     const ref = this.refOfChat(agent);
     const id = navKey('chat', agent.id);
-    const at = later(this.#tasks.openedAt(id), chatActivityAt(agent));
+    const activity = chatActivityAt(agent);
+    const at = later(this.#tasks.openedAt(id), activity);
     return {
       view: {
         id,
@@ -94,7 +98,7 @@ export class TaskNavViews {
         status: this.#tasks.chatStatus(agent),
         unread: false,
         pinned: this.#slots.isPinned(ref),
-        activityAt: at,
+        activityAt: activity,
       },
       at,
     };
