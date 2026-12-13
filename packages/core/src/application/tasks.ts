@@ -555,7 +555,8 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
      * sessions, cards, asks, journal, sub-tasks and dependencies move to the target, its key
      * becomes one of the target's aliases, and it closes as dropped, `mergedInto` the target. A
      * target below the source first takes the source's place in the tree. A session merges
-     * only a task it may close (`closeTask`), and only the owner one the owner reviews.
+     * only a task it may close (`closeTask`) or a task above its own into its own, and only the
+     * owner one the owner reviews.
      *
      * The live session is the calling session when it is on either task, else the target's,
      * else the source's; sessions newer than it are closed, so it stays the newest open one
@@ -580,10 +581,13 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
             own !== null &&
             (source.id === own ||
               source.requesterId === own ||
-              (await r.tasks.ancestorIds(source.id)).includes(own));
+              (await r.tasks.ancestorIds(source.id)).includes(own) ||
+              // A handoff chain the conversion made into parent and child: the parent merges
+              // into the session's own task.
+              (target.id === own && (await r.tasks.ancestorIds(own)).includes(source.id)));
           if (!allowed) {
             throw new InvalidInputError(
-              'A session merges only its own task, one its task requested, or one below it',
+              'A session merges only its own task, one its task requested, one below it, or one above it into its own',
             );
           }
         }

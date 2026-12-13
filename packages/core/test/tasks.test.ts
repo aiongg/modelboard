@@ -404,6 +404,18 @@ describe('merging tasks', () => {
     expect(latestSession(sessions)?.id).toBe(caller);
   });
 
+  it('lets a session merge the task above its own into its own', async () => {
+    const parent = await create('Plan');
+    const child = await create('Lead', { parentId: parent.id });
+    const caller = await session(child.id, { status: 'running', createdAt: at(1) });
+    const sibling = await create('Sibling', { parentId: parent.id });
+    await expect(useCases.tasks.mergeTask(parent.id, sibling.id, caller)).rejects.toThrow(
+      /only its own task/,
+    );
+    const { task } = await useCases.tasks.mergeTask(parent.id, child.id, caller);
+    expect(task.parentId).toBeNull();
+  });
+
   it('refuses a merge whose dependencies would form a loop', async () => {
     const [source, target, middle] = [await create('S'), await create('T'), await create('M')];
     await useCases.tasks.setDependencies(source.id, [middle.id], 'owner');
