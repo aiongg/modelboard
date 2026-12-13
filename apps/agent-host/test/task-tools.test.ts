@@ -344,7 +344,7 @@ describe('task tools', () => {
     const results = (await Promise.all([
       ...Array.from({ length: 4 }, () => json(agent.id, 'task_create', { tasks: batch(12) })),
       json(agent.id, 'task_create', { tasks: batch(12, null) }),
-    ])) as Created[];
+    ])) as unknown as Created[];
     const all = results.flatMap((r) => r.created);
     expect(all.filter((c) => c.session !== null)).toHaveLength(50);
     const todo = all.find((c) => c.session === null);
@@ -359,7 +359,7 @@ describe('task tools', () => {
     const helper = await chat();
     const fromChat = (await Promise.all(
       Array.from({ length: 5 }, () => json(helper.id, 'task_create', { tasks: batch(12) })),
-    )) as Created[];
+    )) as unknown as Created[];
     expect(fromChat.flatMap((r) => r.created).filter((c) => c.session !== null)).toHaveLength(50);
   });
 
