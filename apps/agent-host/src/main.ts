@@ -29,6 +29,7 @@ import { ModelCatalog } from './sessions/model-catalog.ts';
 import { AgentSessionFiles, SessionFileIndexes } from './sessions/session-files.ts';
 import { TranscriptService } from './sessions/transcript-service.ts';
 import { TaskRouter } from './tasks/task-router.ts';
+import { backfillTaskStates } from './tasks/state-backfill.ts';
 import { peerApiClient } from './tools/peer.ts';
 import { readTranscriptRetention } from './runtime/claude-settings.ts';
 import { accountConfigDirs, namedConfigDirs } from './sessions/transcripts.ts';
@@ -271,6 +272,16 @@ const main = async (): Promise<void> => {
       logger.error({ err }, 'pruning archived transcript rows failed');
     },
   );
+
+  void backfillTaskStates({
+    repos,
+    tasks: useCases.tasks,
+    configDirs,
+    clock: systemClock,
+    logger,
+  }).catch((err: unknown) => {
+    logger.error({ err }, 'filling empty task states failed');
+  });
 
   let shuttingDown = false;
   const shutdown = (signal: string): void => {

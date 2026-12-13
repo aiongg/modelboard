@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { isTaskUnread, type ItemId, type TaskId } from '@modelboard/shared';
+  import { isTaskUnread, taskKey, type ItemId, type TaskId } from '@modelboard/shared';
   import { untrack, type Snippet } from 'svelte';
   import TaskHeader from '../components/organisms/TaskHeader.svelte';
   import TodoStart from '../components/organisms/TodoStart.svelte';
@@ -100,6 +100,21 @@
     }
   });
 
+  /** The task this one was merged into, and its key when known. */
+  const mergedInto = $derived.by(() => {
+    const id = task?.mergedInto ?? null;
+    if (id === null) return null;
+    const target = tasks.task(id);
+    const key = target && project ? taskKey(project.key, target.number) : null;
+    return { id, key };
+  });
+
+  const mergeError = $derived(
+    tasks.mergeError?.taskId === taskId || tasks.mergeError?.into === taskId
+      ? tasks.mergeError
+      : null,
+  );
+
   // Opening the task reads its report.
   $effect(() => {
     if (task && isTaskUnread(task)) {
@@ -174,31 +189,63 @@
 {/snippet}
 
 {#snippet rail()}
-  <TaskRail {taskId} nav={railNav} />
+  <TaskRail {taskId} nav={railNav} {compact} />
 {/snippet}
 
 <svelte:head>
   <title>{task ? `${task.title} · Modelboard` : 'Modelboard'}</title>
 </svelte:head>
 
-{#if !task}
-  <p class="center muted">{tasks.loaded() ? 'This task is not open here.' : 'Loading…'}</p>
-{:else if sessionId !== null}
-  {#key sessionId}
-    <SessionChat projectId={task.projectId} agentId={sessionId} task={chatTask} {compact} />
-  {/key}
-{:else if task.lifecycle !== 'open'}
-  <p class="center muted">{tasks.detail(taskId) ? 'No session.' : 'Loading…'}</p>
-{:else}
-  <TodoStart
-    brief={brief?.text ?? null}
-    draft={drafts.get(draftKey)}
-    onDraft={(text: string) => {
-      drafts.set(draftKey, text);
-    }}
-    onStart={startSession}
-  />
-{/if}
+<div class="page">
+  {#if mergedInto}
+    {@const path = taskPath(mergedInto.id)}
+    <p class="merge-line">
+      Merged into <a
+        href={path}
+        onclick={(event) => {
+          event.preventDefault();
+          router.navigate(path);
+        }}
+      >
+        {mergedInto.key ?? 'another task'}
+      </a>
+    </p>
+  {/if}
+  {#if mergeError}
+    <p class="merge-line error" role="alert">
+      The merge did not go through: {mergeError.message}
+      <button
+        type="button"
+        class="dismiss"
+        onclick={() => {
+          tasks.dismissMergeError();
+        }}
+      >
+        Dismiss
+      </button>
+    </p>
+  {/if}
+  <div class="content">
+    {#if !task}
+      <p class="center muted">{tasks.loaded() ? 'This task is not open here.' : 'Loading…'}</p>
+    {:else if sessionId !== null}
+      {#key sessionId}
+        <SessionChat projectId={task.projectId} agentId={sessionId} task={chatTask} {compact} />
+      {/key}
+    {:else if task.lifecycle !== 'open'}
+      <p class="center muted">{tasks.detail(taskId) ? 'No session.' : 'Loading…'}</p>
+    {:else}
+      <TodoStart
+        brief={brief?.text ?? null}
+        draft={drafts.get(draftKey)}
+        onDraft={(text: string) => {
+          drafts.set(draftKey, text);
+        }}
+        onStart={startSession}
+      />
+    {/if}
+  </div>
+</div>
 
 <style>
   .line-placeholder {
@@ -207,6 +254,44 @@
 
   .muted {
     color: var(--color-ink-muted);
+  }
+
+  .page {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+  }
+
+  .content {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .merge-line {
+    flex: none;
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--color-border);
+    font-size: var(--text-sm);
+  }
+
+  .merge-line.error {
+    color: var(--color-danger);
+  }
+
+  .dismiss {
+    margin-left: var(--space-2);
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
   }
 
   .center {

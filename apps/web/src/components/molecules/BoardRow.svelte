@@ -1,6 +1,7 @@
 <script lang="ts">
   import Star from '@lucide/svelte/icons/star';
   import type { Attachment } from 'svelte/attachments';
+  import ActivityTime from '../atoms/ActivityTime.svelte';
   import Icon from '../atoms/Icon.svelte';
   import ProjectKey from '../atoms/ProjectKey.svelte';
   import TaskStatusIcon from '../atoms/TaskStatusIcon.svelte';
@@ -23,7 +24,7 @@
     if (tile.body !== '') return { text: tile.body, warning: false };
     if (tile.stall !== null) return { text: `Stalled: ${tile.stall}`, warning: true };
     if (tile.ref.kind === 'chat') {
-      return { text: tile.age === null ? 'Chat' : `Chat · ${tile.age}`, warning: false };
+      return { text: 'Chat', warning: false };
     }
     return null;
   });
@@ -42,6 +43,7 @@
     {#if tile.starred}
       <span class="star" title="Starred"><Icon icon={Star} size={14} filled /></span>
     {/if}
+    <ActivityTime at={tile.activityAt} />
     <TaskStatusIcon status={tile.status} unread={tile.unread} size={15} />
   </span>
   {#if line}

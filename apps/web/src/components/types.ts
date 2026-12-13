@@ -40,6 +40,7 @@ import type { FileShown } from '../lib/state/filesStore.svelte.ts';
 import type { ColdLimits } from '../lib/core/pickup.ts';
 import type { AskLineOption, ReportedCard } from '../lib/core/protocolLines.ts';
 import type { OpenInRail, RailTarget } from '../lib/core/railStack.ts';
+import type { MergeCandidate } from '../lib/core/taskMerge.ts';
 import type { AttachedItem, LiveDelta, OutgoingMessage } from '../lib/core/transcript.ts';
 
 // Shared prop types live in .ts files: typed linting cannot see types exported from .svelte.
@@ -431,6 +432,8 @@ export interface NavItemView {
   readonly unread: boolean;
   /** On the board. */
   readonly pinned: boolean;
+  /** ISO time of the last activity, as Recent orders by. */
+  readonly activityAt: string;
 }
 
 /** A match of the side nav's search: a task or chat as a row, or a card of a task. */
@@ -529,6 +532,10 @@ export interface RailNoteView {
   readonly who: string;
   /** "3 h ago". */
   readonly when: string;
+  /** Shown in full rather than as a short preview. */
+  readonly full: boolean;
+  /** Folded to its header line. */
+  readonly folded: boolean;
 }
 
 /** A sub-task or dependency row in the context rail. */
@@ -596,6 +603,10 @@ export interface ContextRailView {
   readonly ownerReview: boolean;
   /** A live session that can be asked for a handoff now. */
   readonly canHandOff: boolean;
+  /** The task's key, `MD-39`. */
+  readonly key: string;
+  /** Open tasks of the project this one can merge into. */
+  readonly mergeCandidates: readonly MergeCandidate[];
   readonly subTasks: readonly RailTaskRow[];
   readonly agentSubTasks: readonly RailTaskRow[];
   readonly cards: readonly RailCardRow[];
@@ -610,11 +621,15 @@ export interface ContextRailView {
 export interface ContextRailActions {
   readonly onNoteText: (id: ItemId, text: string) => void;
   readonly onNoteCommit: (id: ItemId) => void;
+  readonly onNoteFull: (id: ItemId, full: boolean) => void;
+  readonly onNoteFolded: (id: ItemId, folded: boolean) => void;
   readonly onAddNote: () => void;
   readonly onStart: () => void;
   readonly onClose: (outcome: 'done' | 'dropped', summary: string) => void;
   readonly onStar: (starred: boolean) => void;
   readonly onOwnerReview: (ownerReview: boolean) => void;
   readonly onHandOff: () => void;
+  /** Merges the task into `into`: its chats, cards and sub-tasks move there. */
+  readonly onMerge: (into: TaskId) => void;
   readonly onOpen: OpenInRail;
 }

@@ -3,6 +3,7 @@
   import Pin from '@lucide/svelte/icons/pin';
   import Star from '@lucide/svelte/icons/star';
   import type { Attachment } from 'svelte/attachments';
+  import ActivityTime from '../atoms/ActivityTime.svelte';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
   import ProjectKey from '../atoms/ProjectKey.svelte';
@@ -36,7 +37,6 @@
     if (tile.subtasks > 0) {
       parts.push({ text: `${String(tile.subtasks)} sub-task${tile.subtasks === 1 ? '' : 's'}` });
     }
-    if (tile.age !== null) parts.push({ text: tile.age });
     return parts;
   });
 </script>
@@ -56,6 +56,7 @@
           <span class="kind"><Icon icon={MessageSquare} size={12} />Chat</span>
         {/if}
         <span class="marks">
+          <ActivityTime at={tile.activityAt} />
           {#if tile.starred}
             <span class="star" title="Starred"><Icon icon={Star} size={14} filled /></span>
           {/if}

@@ -333,6 +333,38 @@ export class TasksStore {
     if (closed) this.closed = { ...this.closed, data: closed.filter((t) => t.id !== id) };
   }
 
+  /**
+   * Merges task `id` into `into`, of the same project: its sessions, cards and sub-tasks move
+   * there, and it closes.
+   */
+  merge(id: TaskId, into: TaskId): void {
+    this.#deps.writes.push({ kind: 'merge', taskId: id, into, at: nowTimestamp() });
+  }
+
+  /** The owner's last merge the server refused, shown on both tasks until dismissed. */
+  mergeError = $state.raw<{
+    readonly taskId: TaskId;
+    readonly into: TaskId;
+    readonly message: string;
+  } | null>(null);
+
+  mergeRefused(id: TaskId, into: TaskId, error: unknown): void {
+    this.mergeError = { taskId: id, into, message: errorMessage(error) };
+  }
+
+  dismissMergeError(): void {
+    this.mergeError = null;
+  }
+
+  /** A merge went through: both tasks, and their views read again. */
+  applyMerge(task: Task, merged: Task): void {
+    this.applyTask(merged);
+    this.applyTask(task);
+    for (const id of [task.id, merged.id]) {
+      if (this.#details.has(id)) void this.loadDetail(id).catch(() => undefined);
+    }
+  }
+
   /** The owner opened the task: its report is read. */
   markSeen(id: TaskId): void {
     const task = this.task(id);
@@ -366,10 +398,17 @@ export class TasksStore {
     this.#feeds.set(machine, withAgent(this.#feeds.get(machine) ?? EMPTY_FEED, agent));
   }
 
-  /** A journal line; the open task view's journal grows by it. */
+  /**
+   * A journal line; the open task view's journal grows by it. A task merged into the one shown
+   * brought sessions and journal lines with it: the view is read again.
+   */
   applyJournal(event: TaskEvent): void {
     const detail = this.#details.get(event.taskId);
     if (!detail || detail.journal.some((e) => e.id === event.id)) return;
+    if (event.type === 'merged') {
+      void this.loadDetail(event.taskId).catch(() => undefined);
+      return;
+    }
     this.#details.set(event.taskId, { ...detail, journal: [...detail.journal, event] });
   }
 

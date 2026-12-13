@@ -63,6 +63,7 @@ const setup = async () => {
   const sent: { agentId: AgentId; input: InternalMessageInput }[] = [];
   const peerSends: PeerRequest[] = [];
   const handoffs: unknown[] = [];
+  const stopped: AgentId[] = [];
   /** Sends that fail before any goes through, as when a worker will not start. */
   const failing = { sends: 0 };
   const sendMessage = (agentId: AgentId, input: InternalMessageInput) => {
@@ -81,6 +82,10 @@ const setup = async () => {
     taskSessions: useCases.taskSessions,
     clock: systemClock,
     sendMessage,
+    stop: (agentId: AgentId) => {
+      stopped.push(agentId);
+      return Promise.resolve();
+    },
     peer: (request) => {
       peerSends.push(request);
       return Promise.resolve({ status: 202, body: null });
@@ -130,6 +135,7 @@ const setup = async () => {
     toolDeps,
     repos: deps.repos,
     failing,
+    stopped,
   };
 };
 
@@ -159,9 +165,12 @@ describe('task tools', () => {
     expect(detail.task.lastTurn?.kind).toBe('report');
     expect(detail.journal.map((e) => e.type)).toContain('card_posted');
 
+    await json(agent.id, 'card_create', { kind: 'note', data: { text: '# Plan\n- [ ] Fix' } });
     const packet = await call(agent.id, 'task_get', {});
     expect(packet.text).toContain('The login form loses the password');
-    expect(packet.text).toContain('The form resets');
+    // The task's standing notes come before its other cards.
+    expect(packet.text.indexOf('note: Plan')).toBeGreaterThan(-1);
+    expect(packet.text.indexOf('note: Plan')).toBeLessThan(packet.text.indexOf('The form resets'));
 
     await json(agent.id, 'handoff', { summary: 'Halfway', nextStep: 'Write the fix' });
     expect(handoffs).toEqual([expect.objectContaining({ sessionId: agent.id, taskId })]);
@@ -181,6 +190,34 @@ describe('task tools', () => {
     expect(detail.task.lifecycle).toBe('done');
     expect(protocolCallOf('mcp__modelboard__close')).toBe('close');
     expect(protocolCallOf('task_get')).toBeNull();
+  });
+
+  it('merge a duplicate task this session requested into its own, stopping the duplicate', async () => {
+    const { json, call, useCases, taskWithSession, repos, stopped } = await setup();
+    const mine = await taskWithSession('Mine');
+    const other = await taskWithSession('Other');
+    const { created } = (await json(mine.agent.id, 'task_create', {
+      tasks: [{ title: 'Duplicate', brief: 'Same work', start: 'now' }],
+    })) as { created: { taskId: TaskId; session: AgentId }[] };
+    const dup = created[0];
+    if (!dup) throw new Error('no task');
+    const agent = await repos.agents.findById(dup.session);
+    if (!agent) throw new Error('no session');
+    await repos.agents.updateRuntime(agent.id, { ...agent, status: 'running' }, agent.updatedAt);
+
+    const refused = await call(mine.agent.id, 'task_merge', {
+      from: other.task.id,
+      into: mine.task.id,
+    });
+    expect(refused.isError).toBe(true);
+    const result = await json(mine.agent.id, 'task_merge', {
+      from: dup.taskId,
+      into: mine.task.id,
+    });
+    expect(result).toMatchObject({ taskId: mine.task.id, merged: dup.taskId });
+    expect(stopped).toEqual([dup.session]);
+    const detail = await useCases.tasks.getTask(mine.task.id);
+    expect(detail.sessions.map((s) => s.id)).toContain(dup.session);
   });
 
   it('start sub-tasks with the task packet, up to 50 per tree', async () => {

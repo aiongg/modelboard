@@ -15,6 +15,12 @@
     onTextCommit={() => {
       ctx.onNoteCommit(card.id);
     }}
+    onFull={(full: boolean) => {
+      ctx.onNoteFull(card.id, full);
+    }}
+    onFolded={(folded: boolean) => {
+      ctx.onNoteFolded(card.id, folded);
+    }}
   />
 </div>
 

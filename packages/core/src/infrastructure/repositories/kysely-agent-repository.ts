@@ -228,12 +228,15 @@ export class KyselyAgentRepository implements AgentRepository {
                 .whereRef('tasks.id', '=', 'agents.task_id')
                 .where('tasks.lifecycle', '=', 'open'),
             ),
+            // The live session: a merge closes the ones it brought in after it.
+            eb('agents.closed_at', 'is', null),
             eb.not(
               eb.exists(
                 eb
                   .selectFrom('agents as later')
                   .select('later.id')
                   .whereRef('later.task_id', '=', 'agents.task_id')
+                  .where('later.closed_at', 'is', null)
                   .whereRef('later.created_at', '>', 'agents.created_at'),
               ),
             ),
@@ -342,6 +345,15 @@ export class KyselyAgentRepository implements AgentRepository {
       .where('id', '=', id)
       .execute();
     await this.search?.reindexAgent(id);
+  }
+
+  async moveToTask(from: TaskId, to: TaskId, updatedAt: Timestamp): Promise<void> {
+    // Sessions have no search document of their own: their task's holds them.
+    await this.db
+      .updateTable('agents')
+      .set({ task_id: to, updated_at: updatedAt })
+      .where('task_id', '=', from)
+      .execute();
   }
 
   async updateRuntime(

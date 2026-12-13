@@ -509,6 +509,12 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
       .where('key', '=', 'coldAfterMinutes')
       .execute();
     expect((await repos.settings.get()).coldAfterMinutes).toBe(DEFAULT_SETTINGS.coldAfterMinutes);
+
+    expect(await repos.settings.jobDone('backfill')).toBe(false);
+    await repos.settings.markJobDone('backfill', time(1));
+    await repos.settings.markJobDone('backfill', time(2));
+    expect(await repos.settings.jobDone('backfill')).toBe(true);
+    expect((await repos.settings.get()).coldAfterMinutes).toBe(DEFAULT_SETTINGS.coldAfterMinutes);
   });
 
   it('github summaries: one per item, replaced on save, listed for the numbers asked', async () => {

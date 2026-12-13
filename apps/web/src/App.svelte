@@ -233,6 +233,18 @@
         task: (task) => {
           tasksStore.applyTask(task);
         },
+        merged: (task, merged) => {
+          tasksStore.applyMerge(task, merged);
+          // The server hands the slot over on its own board; a task of another machine sits
+          // on this instance's.
+          const machine = projectsStore.machineOf(task.projectId);
+          if (machine !== null) {
+            boardSlotsStore.handOver(
+              { kind: 'task', id: merged.id, machine },
+              { kind: 'task', id: task.id, machine },
+            );
+          }
+        },
         agent: (agent) => {
           tasksStore.applyAgent(agent);
         },
@@ -247,6 +259,7 @@
     (write, error) => {
       console.error(`Dropped the ${write.kind} write`, error);
       if (write.kind === 'place' || write.kind === 'remove') void boardSlotsStore.load();
+      if (write.kind === 'merge') tasksStore.mergeRefused(write.taskId, write.into, error);
     },
   );
   const asksStore = new AsksStore(pendingWrites);

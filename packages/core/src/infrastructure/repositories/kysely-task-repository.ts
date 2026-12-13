@@ -36,6 +36,7 @@ const rowFields = (row: Selectable<TasksTable>) => ({
   lastTurn: json(row.last_turn),
   stall: json(row.stall),
   seenAt: row.seen_at,
+  mergedInto: row.merged_into,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 });
@@ -66,6 +67,7 @@ const updatable = (task: Task) => ({
   last_turn: toJson(task.lastTurn),
   stall: toJson(task.stall),
   seen_at: task.seenAt,
+  merged_into: task.mergedInto,
   updated_at: task.updatedAt,
 });
 
@@ -179,6 +181,18 @@ export class KyselyTaskRepository implements TaskRepository {
       .orderBy('parent_id')
       .orderBy('rank')
       .orderBy('number')
+      .execute();
+    return rows.flatMap((row) => this.#readable(row) ?? []);
+  }
+
+  async listRequestedBy(requesterIds: readonly TaskId[]): Promise<Task[]> {
+    if (requesterIds.length === 0) return [];
+    const rows = await this.db
+      .selectFrom('tasks')
+      .selectAll()
+      .where('requester_id', 'in', requesterIds)
+      .orderBy('created_at')
+      .orderBy('id')
       .execute();
     return rows.flatMap((row) => this.#readable(row) ?? []);
   }

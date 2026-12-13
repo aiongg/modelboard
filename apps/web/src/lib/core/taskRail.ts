@@ -95,9 +95,31 @@ export const withCard = (
   return [...others, card].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 };
 
-/** The task's notes, oldest first: the brief, then the others. */
-export const railNotes = (cards: readonly BoardItem[]): NoteItem[] =>
-  cards.filter((c): c is NoteItem => c.kind === 'note');
+/** The headings of the notes agents keep on every task, in the order the rail shows them. */
+const KEPT_NOTES = ['brief', 'plan', 'open questions'];
+
+/** Where a note's first line puts it among `KEPT_NOTES`; -1 for any other note. */
+const keptRank = (note: NoteItem): number => {
+  const first = note.data.text.trimStart().split('\n', 1)[0] ?? '';
+  const heading = /^#{1,6}\s+(.*?)\s*#*\s*$/.exec(first)?.[1]?.toLowerCase() ?? '';
+  return KEPT_NOTES.indexOf(heading);
+};
+
+/**
+ * The task's notes: the brief (its first note), then the Brief, Plan and Open questions notes
+ * agents keep, then the others, oldest first.
+ */
+export const railNotes = (cards: readonly BoardItem[]): NoteItem[] => {
+  const notes = cards.filter((c): c is NoteItem => c.kind === 'note');
+  const [brief, ...rest] = notes;
+  if (brief === undefined) return [];
+  const rank = (n: NoteItem) => {
+    const r = keptRank(n);
+    return r === -1 ? KEPT_NOTES.length : r;
+  };
+  // Array.prototype.sort is stable, so notes of one rank stay oldest first.
+  return [brief, ...rest.sort((a, b) => rank(a) - rank(b))];
+};
 
 /** A card as the rail lists it. */
 export interface RailCardRow {
@@ -204,6 +226,7 @@ const JOURNAL_PHRASES: Readonly<Record<TaskEventType, string>> = {
   review_requested: 'asked for review',
   lifecycle_changed: 'changed the lifecycle',
   compacted_without_handoff: 'compacted without a handoff',
+  merged: 'merged a task into this one',
 };
 
 const JOURNAL_DETAIL_MAX = 80;
@@ -211,7 +234,8 @@ const JOURNAL_DETAIL_MAX = 80;
 /** What a journal line says after its actor: "closed it: done", "asked: Which port?". */
 export const journalText = (event: Pick<TaskEvent, 'type' | 'payload'>): string => {
   const phrase = JOURNAL_PHRASES[event.type];
-  const { to, outcome, text } = event.payload;
+  const { to, outcome, text, key } = event.payload;
+  if (event.type === 'merged' && typeof key === 'string') return `merged ${key} into this task`;
   const detail = [to, outcome, text].find((v): v is string => typeof v === 'string' && v !== '');
   if (detail === undefined) return phrase;
   const short =

@@ -2,6 +2,7 @@ import {
   AGENT_TITLE_MAX,
   AgentId,
   HandoffData,
+  liveSessionOf,
   newTaskEventId,
   TASK_JOURNAL_PAGE,
   taskKey,
@@ -103,12 +104,9 @@ const checkStart = (
   return undefined;
 };
 
-/** The newest of the task's sessions: the one messages to the task go to. */
+/** The task's live session (`liveSessionOf`): the one messages to the task go to. */
 export const latestSession = (sessions: readonly Agent[]): Agent | undefined =>
-  sessions.reduce<Agent | undefined>(
-    (last, s) => (last === undefined || s.createdAt > last.createdAt ? s : last),
-    undefined,
-  );
+  liveSessionOf(sessions);
 
 /** Who the first message of a session comes from: the owner's start, or the starting session. */
 const sourceOf = (actor: Actor): MessageSource => (isSession(actor) ? { agentId: actor } : 'user');

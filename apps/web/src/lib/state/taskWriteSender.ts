@@ -5,6 +5,8 @@ import type { BoardSlotGateway, TaskGateway } from '../ports/taskGateway.ts';
 /** Where the server's answers to writes go. */
 export interface WriteAnswers {
   task(task: Task): void;
+  /** A merge went through: the task merged into, and the one that closed. */
+  merged(task: Task, merged: Task): void;
   /** A session a start made. */
   agent(agent: Agent): void;
   ask(ask: Ask, machine: MachineId | null): void;
@@ -33,6 +35,11 @@ export const taskWriteSender =
       case 'seen':
         answers.task(await tasks.markSeen(write.taskId));
         return;
+      case 'merge': {
+        const { task, merged } = await tasks.mergeTask(write.taskId, write.into);
+        answers.merged(task, merged);
+        return;
+      }
       case 'start':
         answers.agent((await tasks.startSession(write.taskId, write.input)).agent);
         return;

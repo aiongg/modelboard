@@ -1,5 +1,6 @@
 import {
   deriveTaskStatus,
+  liveSessionOf,
   type AgentId,
   type Ask,
   type FeedAgent,
@@ -25,14 +26,12 @@ export interface FeedState {
   readonly briefs: ReadonlyMap<TaskId, TaskBriefExcerpt>;
 }
 
-/** The newest of a task's sessions. */
-export const newestSession = <T extends { readonly createdAt: string }>(
+/** A task's live session (shared `liveSessionOf`). */
+export const newestSession = <
+  T extends { readonly createdAt: string; readonly closedAt?: string | null },
+>(
   sessions: readonly T[],
-): T | undefined =>
-  sessions.reduce<T | undefined>(
-    (latest, s) => (latest === undefined || s.createdAt > latest.createdAt ? s : latest),
-    undefined,
-  );
+): T | undefined => liveSessionOf(sessions);
 
 export const EMPTY_FEED: FeedState = {
   tasks: new Map(),

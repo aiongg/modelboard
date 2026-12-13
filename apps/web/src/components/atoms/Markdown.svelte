@@ -1,7 +1,7 @@
 <script module lang="ts">
   import DOMPurify from 'dompurify';
   import { Marked } from 'marked';
-  import { codeBlock, escapeHtml, marked } from './markdownParser.ts';
+  import { codeBlock, escapeHtml, labelledTable, marked } from './markdownParser.ts';
   import { findFileRefs, type FileRef } from '../../lib/core/fileRefs.ts';
 
   const escapeAttr = (text: string): string => escapeHtml(text).replace(/"/g, '&quot;');
@@ -21,6 +21,9 @@
       renderer: {
         html: ({ text }) => escapeHtml(text),
         code: codeBlock,
+        table(token) {
+          return labelledTable(this.parser, token);
+        },
         link(token) {
           const url = escapeAttr(token.href);
           const title = token.title ? ` title="${escapeAttr(token.title)}"` : '';
@@ -126,6 +129,7 @@
 
 <style>
   .markdown {
+    container-type: inline-size;
     min-width: 0;
     overflow-wrap: anywhere;
     line-height: 1.4;
@@ -259,6 +263,7 @@
 
   .markdown :global(table) {
     display: block;
+    max-width: 100%;
     overflow-x: auto;
     border-collapse: collapse;
     font-size: var(--text-sm);
@@ -266,9 +271,52 @@
 
   .markdown :global(th),
   .markdown :global(td) {
+    /* The container's `overflow-wrap: anywhere` would squeeze a column to single letters;
+       the table scrolls sideways instead. */
+    min-width: 7em;
     padding: var(--space-1) var(--space-2);
     border: 1px solid var(--color-border);
+    overflow-wrap: normal;
     text-align: left;
+    word-break: normal;
+  }
+
+  /* On narrow containers each row stacks: first cell bold, the others as "Header: value". */
+  @container (max-width: 600px) {
+    .markdown :global(table),
+    .markdown :global(tbody),
+    .markdown :global(tr),
+    .markdown :global(td) {
+      display: block;
+    }
+
+    .markdown :global(thead) {
+      display: none;
+    }
+
+    .markdown :global(tr) {
+      padding: var(--space-2) 0;
+      border-top: 1px solid var(--color-border);
+    }
+
+    .markdown :global(tbody tr:first-child) {
+      border-top: 0;
+    }
+
+    .markdown :global(td) {
+      min-width: 0;
+      padding: 1px 0;
+      border: 0;
+    }
+
+    .markdown :global(td:first-child) {
+      font-weight: var(--weight-medium);
+    }
+
+    .markdown :global(td:not(:first-child)[data-label]:not([data-label=''])::before) {
+      content: attr(data-label) ': ';
+      color: var(--color-ink-muted);
+    }
   }
 
   .markdown :global(hr) {

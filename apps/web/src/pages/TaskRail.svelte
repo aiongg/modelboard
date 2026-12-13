@@ -2,6 +2,7 @@
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import {
     isTaskUnread,
+    taskKey,
     type AgentEntry,
     type AgentId,
     type BoardItem,
@@ -36,11 +37,13 @@
   } from '../lib/core/taskRail.ts';
   import type { WrittenItem } from '../lib/core/boardWrites.ts';
   import { groupTranscript, type AttachedItem } from '../lib/core/transcript.ts';
+  import type { MergeCandidate } from '../lib/core/taskMerge.ts';
   import { formatAge, formatElapsed } from '../lib/core/usage.ts';
   import { taskPath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
     getBoardStores,
+    getDevicePrefsStore,
     getDiffStores,
     getFilesStores,
     getGithubStore,
@@ -64,9 +67,11 @@
   interface Props {
     taskId: TaskId;
     nav: RailNavigation;
+    /** Small screens: pickers show as bottom sheets. */
+    compact?: boolean;
   }
 
-  let { taskId, nav }: Props = $props();
+  let { taskId, nav, compact = false }: Props = $props();
 
   const tasks = getTasksStore();
   const projects = getProjectsStore();
@@ -76,6 +81,7 @@
   const diffStores = getDiffStores();
   const github = getGithubStore();
   const router = getRouter();
+  const devicePrefs = getDevicePrefsStore();
 
   const task = $derived(tasks.task(taskId));
   const projectId = $derived(task?.projectId);
@@ -123,6 +129,8 @@
       brief,
       who: author === null ? 'You' : sessionName(author),
       when: ago(card.updatedAt),
+      full: devicePrefs.noteFull.includes(card.id),
+      folded: devicePrefs.noteFolded.includes(card.id),
     };
   }
 
@@ -147,6 +155,21 @@
     subTaskRows(taskId, [...(detail?.children ?? []), ...tasks.open.filter((t) => t.parentId)]),
   );
 
+  const projectKey = $derived(projectId ? (projects.all.get(projectId)?.key ?? '?') : '?');
+
+  /** The project's other open tasks, latest changed first. */
+  const mergeCandidates: readonly MergeCandidate[] = $derived(
+    tasks.open
+      .filter((t) => t.projectId === projectId && t.id !== taskId && t.number > 0)
+      .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
+      .map((t) => ({
+        id: t.id,
+        key: taskKey(projectKey, t.number),
+        title: t.title,
+        aliases: t.aliases,
+      })),
+  );
+
   const view: ContextRailView = $derived.by(() => {
     const notes = railNotes(cards);
     const shown = task;
@@ -163,6 +186,8 @@
       starred: shown?.starred ?? false,
       ownerReview: shown?.ownerReview ?? false,
       canHandOff: live !== undefined && shown?.lifecycle === 'open',
+      key: shown ? taskKey(projectKey, shown.number) : '',
+      mergeCandidates,
       subTasks: subTasks.mine.map(taskRow),
       agentSubTasks: subTasks.byAgents.map(taskRow),
       cards: railCards(cards).map(({ card, version }) => ({
@@ -208,6 +233,12 @@
       tasks.commitNote(id);
       if (newNoteId === id) newNoteId = null;
     },
+    onNoteFull: (id, full) => {
+      devicePrefs.setNoteFull(id, full);
+    },
+    onNoteFolded: (id, folded) => {
+      devicePrefs.setNoteFolded(id, folded);
+    },
     onAddNote: () => {
       const boardId = projectId ? boards.get(projectId).board?.id : undefined;
       const boardOfCards = cards[0]?.boardId;
@@ -228,6 +259,10 @@
     },
     onHandOff: () => {
       if (live) agents.handOff(live.id);
+    },
+    onMerge: (into) => {
+      tasks.merge(taskId, into);
+      router.navigate(taskPath(into), { replace: true });
     },
     onOpen: (target) => {
       nav.open(target);
@@ -263,6 +298,8 @@
       note: (card) => noteView(card, railNotes(cards)[0]?.id === card.id),
       onNoteText: actions.onNoteText,
       onNoteCommit: actions.onNoteCommit,
+      onNoteFull: actions.onNoteFull,
+      onNoteFolded: actions.onNoteFolded,
       onOpen: actions.onOpen,
     };
   });
@@ -445,6 +482,7 @@
   contentTitle={current ? targetTitle(current) : ''}
   contentAction={current?.kind === 'task' ? openTask : undefined}
   onBack={nav.back}
+  {compact}
 />
 
 <style>

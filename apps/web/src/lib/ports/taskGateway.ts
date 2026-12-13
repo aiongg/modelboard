@@ -13,6 +13,7 @@ import type {
   Timestamp,
   ListTasksResponse,
   MachineId,
+  MergeTaskResponse,
   ProjectId,
   StartTaskSessionInput,
   StartTaskSessionResponse,
@@ -37,6 +38,8 @@ export interface TaskGateway {
   updateTask(id: TaskId, patch: UpdateTaskPatch): Promise<Task>;
   closeTask(id: TaskId, input: CloseTaskInput): Promise<Task>;
   reopenTask(id: TaskId, comment: string): Promise<Task>;
+  /** Merges the task into `into`, of its project; merging again into the same task changes nothing. */
+  mergeTask(id: TaskId, into: TaskId): Promise<MergeTaskResponse>;
   markSeen(id: TaskId): Promise<Task>;
   /** Starts a session on the task; the same `sessionId` again starts nothing more. */
   startSession(id: TaskId, input: StartTaskSessionInput): Promise<StartTaskSessionResponse>;

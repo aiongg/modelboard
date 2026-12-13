@@ -170,6 +170,8 @@ export interface TasksTable {
   last_turn: string | null;
   stall: string | null;
   seen_at: string | null;
+  /** See migration 0017. */
+  merged_into: string | null;
   created_at: string;
   updated_at: string;
 }

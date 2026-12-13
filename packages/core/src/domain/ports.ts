@@ -82,6 +82,10 @@ export interface BoardItemRepository {
   maxZ(boardId: BoardId): Promise<number | null>;
   insert(item: BoardItem): Promise<void>;
   update(item: BoardItem): Promise<void>;
+  /** Sets the items' creation times (a merge orders moved notes after the target's brief). */
+  setCreatedAt(createdAt: ReadonlyMap<ItemId, Timestamp>): Promise<void>;
+  /** Moves every card of task `from` to task `to` (a merge). */
+  moveToTask(from: TaskId, to: TaskId, updatedAt: Timestamp): Promise<void>;
   /** Succeeds when the item does not exist. */
   delete(id: ItemId): Promise<void>;
 }
@@ -129,10 +133,15 @@ export interface AgentRepository {
    * The one browser-owned field the host writes too: conditional, so a rename always wins.
    */
   setTitleIfDefault(id: AgentId, title: string, updatedAt: Timestamp): Promise<Agent | undefined>;
-  /** Closes (a time) or reopens (null) a chat; the api is its one writer. */
+  /**
+   * Closes (a time) or reopens (null) a chat; the api is its one writer. A merge closes task
+   * sessions that are not live.
+   */
   setClosed(id: AgentId, closedAt: Timestamp | null, updatedAt: Timestamp): Promise<void>;
   /** Makes a chat a session of `taskId`; written only by task use cases. */
   setTask(id: AgentId, taskId: TaskId, role: string | null, updatedAt: Timestamp): Promise<void>;
+  /** Moves every session of task `from` to task `to` (a merge); written only by task use cases. */
+  moveToTask(from: TaskId, to: TaskId, updatedAt: Timestamp): Promise<void>;
 }
 
 export const MARK_KINDS = ['user_message', 'permission_request', 'turn_result', 'notice'] as const;
@@ -210,6 +219,10 @@ export interface SettingsRepository {
   /** Stored settings, with defaults for anything never set. */
   get(): Promise<Settings>;
   save(settings: Settings): Promise<void>;
+  /** Whether the one-time job `name` has run on this database. */
+  jobDone(name: string): Promise<boolean>;
+  /** Records that the one-time job `name` has run. */
+  markJobDone(name: string, at: Timestamp): Promise<void>;
 }
 
 /** A stored model-written summary of one issue or PR. `repo` is lowercase. */
@@ -267,6 +280,8 @@ export interface TaskRepository {
   listStalledSince(since: Timestamp): Promise<Task[]>;
   /** The tasks' direct sub-tasks, by rank. */
   listChildren(parentIds: readonly TaskId[]): Promise<Task[]>;
+  /** The tasks that sessions of the tasks given created (their requester). */
+  listRequestedBy(requesterIds: readonly TaskId[]): Promise<Task[]>;
   /** Every task below `id`, at any depth. */
   descendantIds(id: TaskId): Promise<TaskId[]>;
   /** The tasks above `id`, nearest first. */
@@ -292,6 +307,8 @@ export interface AskRepository {
   listByTasks(taskIds: readonly TaskId[], openOnly: boolean): Promise<Ask[]>;
   insert(ask: Ask): Promise<void>;
   update(ask: Ask): Promise<void>;
+  /** Moves every ask of task `from` to task `to` (a merge). */
+  moveToTask(from: TaskId, to: TaskId, updatedAt: Timestamp): Promise<void>;
 }
 
 export interface TaskEventRepository {
@@ -300,6 +317,8 @@ export interface TaskEventRepository {
   listByTask(taskId: TaskId, limit: number): Promise<TaskEvent[]>;
   /** Events of the types given, of any task, at or after `since`, oldest first. */
   listSince(types: readonly TaskEventType[], since: Timestamp): Promise<TaskEvent[]>;
+  /** Moves task `from`'s journal to task `to` (a merge). */
+  moveToTask(from: TaskId, to: TaskId): Promise<void>;
 }
 
 export interface BoardSlotRepository {

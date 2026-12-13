@@ -43,8 +43,11 @@ export const CARD_SPECS = {
     name: CARD_TOOL_NAMES.create,
     description:
       'Post a card on your task: a result the owner keeps (note, finding, test result, diff, ' +
-      'image, mockup, link, file…). Notes hold plans, findings, lists and decisions; a file ' +
-      'you wrote goes on the task as a file card so it is found from there. `supersedes` ' +
+      'image, mockup, link, file…). A task keeps three short notes, `# Brief`, `# Plan` (a ' +
+      '`- [ ]` checklist) and `# Open questions`, each under about 30 lines: create each once, ' +
+      `then change it with ${CARD_TOOL_NAMES.update}. A long document (report, research, spec) ` +
+      "goes in a file in the project's `.thoughts/` folder, posted as a file card, not as a " +
+      'note; so does any other file you wrote that the owner should see. `supersedes` ' +
       'replaces an older card of the same task with this newer version. ' +
       `Data by kind: ${createDocsFor(postable)}. Returns the cardId and version.`,
     inputShape: {
@@ -58,7 +61,9 @@ export const CARD_SPECS = {
   update: {
     name: CARD_TOOL_NAMES.update,
     description:
-      'Change a card. `data` fields replace the card’s fields and need the `version` from ' +
+      'Change a card, such as ticking a step in your task’s Plan note (`- [ ]` to `- [x]`) or ' +
+      'removing an answered question from its Open questions note. `data` fields replace the ' +
+      'card’s fields and need the `version` from ' +
       'your last read, create or update; a note also takes find-and-replace `edits`. If ' +
       'someone changed it since, nothing is written and you get the current content and ' +
       `version. Editable data by kind: ${updateDocs}.`,

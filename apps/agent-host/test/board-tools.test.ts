@@ -59,6 +59,7 @@ describe('board tools', () => {
         clock: systemClock,
         onHandoff: () => Promise.resolve(),
         sendMessage: () => Promise.resolve(),
+        stop: () => Promise.resolve(),
         peer: () => Promise.reject(new Error('no peer api in this test')),
       },
       agent.id,
