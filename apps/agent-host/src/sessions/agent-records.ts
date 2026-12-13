@@ -204,6 +204,16 @@ export class AgentRecords {
   }
 
   /**
+   * The message went to a running turn under its own id, which the session file's line for it
+   * carries. Marks keep their anchor: the line comes wherever the turn takes the message in.
+   */
+  placeMidTurnMessage(id: AgentId, messageId: EntryId): Promise<void> {
+    return this.serial(id, async () => {
+      await this.#repos.marks.setClaudeRef(messageId, messageId, 0);
+    });
+  }
+
+  /**
    * Moves live entries to their final seqs (`keys`, from merging the session file), drops the
    * ones the file now holds, and publishes the seqs that changed.
    */

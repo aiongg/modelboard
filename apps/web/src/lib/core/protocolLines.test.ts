@@ -115,6 +115,7 @@ describe('groupTranscript with task protocol', () => {
     pickup: null,
     handoff: false,
     manualHandoff: false,
+    midTurn: false,
   });
   const call = (id: string, name: string, input: unknown = {}): AgentEntry => ({
     ...base(id),

@@ -49,6 +49,12 @@ export const toolResultLine = (toolUseId: string, content: unknown, isError = fa
     sourceToolAssistantUUID: 'x',
   });
 
+/** The line where a running turn took in a prompt sent during it. */
+export const queuedCommandLine = (sourceUuid: string, prompt: unknown, uuid = nextUuid()): Line =>
+  envelope('attachment', uuid, {
+    attachment: { type: 'queued_command', prompt, source_uuid: sourceUuid, commandMode: 'prompt' },
+  });
+
 export const text = (t: string) => ({ type: 'text', text: t });
 export const thinking = (t: string) => ({ type: 'thinking', thinking: t, signature: 'sig' });
 export const toolUse = (id: string, name = 'Bash', input: unknown = { command: 'ls' }) => ({

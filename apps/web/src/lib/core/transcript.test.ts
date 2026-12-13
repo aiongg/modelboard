@@ -23,7 +23,7 @@ const createdAt = '2026-01-01T00:00:00.000Z' as Timestamp;
 let seq = 0;
 const base = (id: string) => ({ id: id as EntryId, agentId, seq: ++seq, createdAt });
 
-const user = (id: string, text = id): AgentEntry => ({
+const user = (id: string, text = id, midTurn = false): AgentEntry => ({
   ...base(id),
   kind: 'user_message',
   text,
@@ -32,6 +32,7 @@ const user = (id: string, text = id): AgentEntry => ({
   pickup: null,
   handoff: false,
   manualHandoff: false,
+  midTurn,
 });
 const text = (id: string, body = id): AgentEntry => ({
   ...base(id),
@@ -167,6 +168,16 @@ describe('groupTranscript', () => {
       'text:a1',
       'user:u2:delivered',
       'text:a2',
+    ]);
+  });
+
+  it('shows a message sent into the running turn where it stands, delivered', () => {
+    const entries = [user('u1'), tool('r1', 'Read'), user('u2', 'u2', true), text('a1')];
+    expect(shape(groupTranscript({ entries }))).toEqual([
+      'user:u1:delivered',
+      'steps:Read 1 file',
+      'user:u2:delivered',
+      'text:a1',
     ]);
   });
 

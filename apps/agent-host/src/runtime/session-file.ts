@@ -15,7 +15,10 @@ export interface FileEntry {
   createdAt: Timestamp;
 }
 
-/** A prompt line. */
+/**
+ * A prompt line, or the line where a running turn took in a message sent during it (keyed by
+ * the message's uuid, as a prompt line is).
+ */
 export interface FileUserLine {
   uuid: string;
   lineOffset: number;
@@ -23,6 +26,8 @@ export interface FileUserLine {
   blocks: (string | null)[];
   /** The line's content is a plain string rather than an array of blocks. */
   isString: boolean;
+  /** The message reached the model during a running turn rather than starting one. */
+  midTurn?: boolean;
   createdAt: Timestamp;
 }
 
@@ -239,6 +244,7 @@ export class SessionFileIndex implements SessionFileView {
               lineOffset: offset,
               blocks: out.blocks,
               isString: out.isString,
+              midTurn: out.midTurn,
               createdAt,
             });
             this.#lastEntryId = out.uuid as EntryId;

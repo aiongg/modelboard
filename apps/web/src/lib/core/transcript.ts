@@ -76,7 +76,8 @@ export type Step = ToolStep | ThinkingStep;
 
 /**
  * How a user message stands: `delivered` and `queued` are stored entries (queued: sent while a
- * turn was running, so it runs next); the rest are still on this device.
+ * turn was running and waiting for it to end, so it runs next); the rest are still on this
+ * device.
  */
 export type Delivery = 'delivered' | 'queued' | OutgoingMessage['state'];
 
@@ -188,8 +189,9 @@ const someTool = (steps: readonly MutableToolStep[], test: (s: MutableToolStep) 
  * Permission requests, notices and failed turns stand alone; finished turns show nothing.
  * The board items a turn wrote with the board tools follow its reply, minus those it deleted.
  *
- * The host stores a message sent during a turn right away, but runs it after that turn. Such a
- * message is shown after the turn's output, marked queued until the turn ends.
+ * The host stores a message sent during a turn right away. One it sent into the turn
+ * (`midTurn`) shows where it stands, delivered. Any other waits for the turn to end: it shows
+ * after the turn's output, marked queued until then.
  */
 export const groupTranscript = ({
   entries,
@@ -280,7 +282,7 @@ export const groupTranscript = ({
           groups.push({ kind: 'protocol', id: entry.id, line, pending: false });
           break;
         }
-        if (turnOpen) {
+        if (turnOpen && !entry.midTurn) {
           held.push(entry);
         } else {
           pushUser(entry, 'delivered');

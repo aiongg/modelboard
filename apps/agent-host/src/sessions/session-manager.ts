@@ -38,7 +38,7 @@ import type {
   RuntimeSession,
   TurnResultContent,
 } from '../runtime/agent-runtime.ts';
-import type { AgentRecords } from './agent-records.ts';
+import type { AgentRecords, MarkContent } from './agent-records.ts';
 import { messageBlockStarts } from '../runtime/agent-runtime.ts';
 import { SessionFileIndex } from '../runtime/session-file.ts';
 import { promptText, userPrompt } from './attachments.ts';
@@ -122,6 +122,8 @@ interface TurnOutcome {
   result: TurnResultContent | null;
 }
 
+type UserMessageMark = Extract<MarkContent, { kind: 'user_message' }>;
+
 /** A stored message waiting for its turn. */
 interface PendingMessage {
   id: EntryId;
@@ -195,6 +197,23 @@ class AgentState {
   unprompted = false;
   /** The live session's protocol bookkeeping when the agent is a session on a task. */
   protocol: TurnProtocol | null = null;
+  /**
+   * The loop's running turn takes the user's messages as they arrive (`UserPrompt.midTurn`): it
+   * was sent, is no handoff, and has no result yet.
+   */
+  takesMessages = false;
+  /** Messages sent into the loop's current turn, with their marks. */
+  midTurn = new Map<EntryId, { message: PendingMessage; mark: UserMessageMark }>();
+  /**
+   * The loop's turn took messages mid-turn and has a result, but the session is still busy: it
+   * runs the messages it had not taken in as a turn of its own, which the loop's turn includes.
+   * The next output starts that turn.
+   */
+  afterResult = false;
+  /** The latest result of such a turn, held until the session is idle. */
+  heldResult: TurnResultContent | null = null;
+  /** Results of the loop's turn on their way to the records; it ends after they land. */
+  landing = 0;
 }
 
 /** The file holds the entry as the worker last published it. */
@@ -208,6 +227,9 @@ const inFile = (index: SessionFileIndex, entry: AgentEntry): boolean => {
     found.result === null
   );
 };
+
+/** The loop's turn ends without a new result: it ends with the one it holds. */
+const NO_OUTCOME: TurnOutcome = { error: null, result: null };
 
 const toError = (err: unknown): Error => (err instanceof Error ? err : new Error(String(err)));
 
@@ -223,9 +245,10 @@ const plural = (n: number, word: string): string => `${String(n)} ${word}${n ===
 
 /**
  * Runs agents: one live session per active agent, kept open between turns until it has been
- * idle for `idleTimeoutMs`, then resumed by Claude session id. Messages that arrive while a
- * turn runs wait and go together as the next turn. At most `slots` turns run at once; the
- * rest are `queued`.
+ * idle for `idleTimeoutMs`, then resumed by Claude session id. A message the user sends while a
+ * turn runs goes to that turn, which takes it in at its next step. Other messages that arrive
+ * while the agent is busy wait and go together as the next turn. At most `slots` turns run at
+ * once; the rest are `queued`.
  */
 export class SessionManager {
   readonly #d: SessionManagerDeps;
@@ -257,18 +280,20 @@ export class SessionManager {
     );
     const quoted = await this.#quotedAgentMessage(entryId, input.text, input.source);
     this.#seenMessages.add(entryId);
+    const mark: UserMessageMark = {
+      id: entryId,
+      kind: 'user_message',
+      text: input.text,
+      source: input.source,
+      attachments,
+      pickup: input.pickup ?? null,
+      handoff: input.handoff === true,
+      manualHandoff: input.handoff === true,
+      midTurn: false,
+    };
     try {
       await this.#ready(agent.id, state);
-      await records.writeMark(agent.id, {
-        id: entryId,
-        kind: 'user_message',
-        text: input.text,
-        source: input.source,
-        attachments,
-        pickup: input.pickup ?? null,
-        handoff: input.handoff === true,
-        manualHandoff: input.handoff === true,
-      });
+      await records.writeMark(agent.id, mark);
     } catch (err) {
       // Not stored: a retry must go through.
       this.#seenMessages.delete(entryId);
@@ -278,7 +303,7 @@ export class SessionManager {
     // The chat goes on: an automatic handoff waiting for its turn is moot.
     state.pending = state.pending.filter((m) => !isAutomaticHandoff(m));
     const titles = attachments.flatMap(({ item }) => (item ? [item.title] : []));
-    state.pending.push(
+    const message: PendingMessage =
       input.handoff === true
         ? { id: entryId, prompt: input.text, titleText: '', handoff: { manual: true } }
         : {
@@ -291,9 +316,80 @@ export class SessionManager {
             ),
             titleText: input.text === '' ? titles.join('\n') : input.text,
             ...(quoted && { hops: quoted.hops }),
-          },
-    );
+          };
+    if (input.source === 'user' && (await this.#sendMidTurn(agent.id, state, message, mark))) {
+      return;
+    }
+    state.pending.push(message);
     state.looping ??= this.#loop(agent.id, state);
+  }
+
+  /**
+   * Sends the user's message to the loop's running turn, which takes it in at its next step.
+   * Returns false when the turn cannot take it: the message then waits for the next turn.
+   */
+  async #sendMidTurn(
+    agentId: AgentId,
+    state: AgentState,
+    message: PendingMessage,
+    mark: UserMessageMark,
+  ): Promise<boolean> {
+    const live = state.live;
+    const takes = (): boolean =>
+      state.takesMessages && state.live === live && state.pending.length === 0;
+    // Messages waiting for the next turn keep their order ahead of this one.
+    if (live === null || message.handoff || !takes()) return false;
+    const { records, logger } = this.#d;
+    // Recorded before it goes, so the transcript never shows it twice or as queued.
+    try {
+      await records.placeMidTurnMessage(agentId, message.id);
+      await records.updateMark(agentId, { ...mark, midTurn: true });
+    } catch (err) {
+      logger.warn({ err, agentId }, 'recording a message for the running turn failed');
+      return false;
+    }
+    if (!takes()) {
+      await records.updateMark(agentId, mark);
+      return false;
+    }
+    state.midTurn.set(message.id, { message, mark });
+    state.sentIds.push(message.id);
+    live.session.send({ uuid: message.id, messages: [message.prompt], midTurn: true });
+    return true;
+  }
+
+  /** Forgets the messages sent mid-turn that the session file shows a turn took in. */
+  async #dropTaken(agentId: AgentId, state: AgentState): Promise<void> {
+    const index = state.session.index;
+    if (state.midTurn.size === 0 || index === null) return;
+    await index.update().catch((err: unknown) => {
+      this.#d.logger.warn({ err, agentId }, 'reading the session file failed');
+    });
+    for (const id of state.midTurn.keys()) {
+      if (index.userLine(id)?.midTurn === true) state.midTurn.delete(id);
+    }
+  }
+
+  /**
+   * The session ended: messages sent mid-turn that it never took in or ran go out as the next
+   * turn, ahead of the messages waiting.
+   */
+  #requeueUntaken(agentId: AgentId, state: AgentState): void {
+    if (state.midTurn.size === 0) return;
+    const sent = [...state.midTurn.values()];
+    state.midTurn.clear();
+    const index = state.session.index;
+    const requeue = async (): Promise<void> => {
+      await index?.update();
+      const untaken = sent.filter(({ message }) => index?.userLine(message.id) === undefined);
+      if (untaken.length === 0) return;
+      for (const { mark } of untaken) await this.#d.records.updateMark(agentId, mark);
+      state.pending.unshift(...untaken.map(({ message }) => message));
+      if (!this.#closing) state.looping ??= this.#loop(agentId, state);
+    };
+    requeue().catch((err: unknown) => {
+      this.#d.logger.error({ err, agentId }, 'requeueing messages sent mid-turn failed');
+    });
   }
 
   /**
@@ -393,6 +489,7 @@ export class SessionManager {
     const state = this.#states.get(agentId);
     if (!state) return;
     state.pending = [];
+    state.midTurn.clear();
     const wasActive = state.phase !== 'idle' || state.unprompted;
     state.cancelWait?.();
     if (state.phase === 'running' || state.unprompted) {
@@ -602,6 +699,7 @@ export class SessionManager {
                 pickup: null,
                 handoff: true,
                 manualHandoff: false,
+                midTurn: false,
               });
             }
             const manual = handoff.manual;
@@ -633,6 +731,7 @@ export class SessionManager {
           );
           state.sentIds = ids;
           live.session.send({ uuid: lineUuid, messages: prompts });
+          state.takesMessages = handoff === undefined;
           const titleText = messages.map((m) => m.titleText).join('\n\n');
           void this.#titleIfUntitled(agentId, state, live.session, titleText);
           outcome = await done;
@@ -642,6 +741,8 @@ export class SessionManager {
         } finally {
           slots.release();
           state.phase = 'idle';
+          state.takesMessages = false;
+          state.afterResult = false;
         }
         await this.#afterTurn(agentId, state, outcome, handoff).catch((err: unknown) => {
           logger.error({ err, agentId }, 'recording the end of a turn failed');
@@ -1071,6 +1172,18 @@ export class SessionManager {
       case 'turn_end': {
         // Without a turn of the loop waiting, the session ran this one by itself.
         const sent = state.finishTurn !== null;
+        // A busy session goes on with the messages sent mid-turn that it has not taken in.
+        const goesOn =
+          sent && state.midTurn.size > 0 && state.busy && state.live?.marker === marker;
+        if (sent) {
+          state.takesMessages = false;
+          state.afterResult = goesOn;
+          state.landing++;
+        }
+        if (goesOn) {
+          // This turn is over: a timer of it must not cut off the turn that runs what it left.
+          state.turns++;
+        }
         if (state.live?.marker === marker) {
           const { isError, error } = output.entry;
           this.#endTaskTurn(agentId, state, {
@@ -1082,14 +1195,29 @@ export class SessionManager {
           .writeMark(agentId, output.entry)
           .catch(fail)
           .finally(() => {
-            if (sent) this.#finish(state, { error: null, result: output.entry });
-            else this.#unpromptedResult(agentId, output.entry).catch(fail);
+            if (!sent) this.#unpromptedResult(agentId, output.entry).catch(fail);
+            else if (goesOn) this.#holdResult(agentId, state, output.entry).catch(fail);
+            else {
+              state.landing--;
+              this.#finish(agentId, state, { error: null, result: output.entry });
+            }
           });
         return;
       }
+      case 'answering':
+        // The session runs a message sent mid-turn that the loop's turn did not take in.
+        if (state.live?.marker !== marker || !state.midTurn.delete(output.uuid as EntryId)) {
+          return;
+        }
+        if (state.afterResult) this.#runUntaken(agentId, state);
+        return;
       case 'busy':
         if (state.live?.marker !== marker) return;
         state.busy = output.busy;
+        // The session took in or ran every message sent mid-turn.
+        if (!output.busy && state.heldResult !== null && state.landing === 0) {
+          this.#finish(agentId, state, NO_OUTCOME);
+        }
         // During the loop's turns and waits the loop owns the status.
         if (state.phase !== 'idle') return;
         if (output.busy) this.#beginUnprompted(agentId, state);
@@ -1116,6 +1244,7 @@ export class SessionManager {
       state.tasks.clear();
       state.busy = false;
       this.#clearIdle(state);
+      this.#requeueUntaken(agentId, state);
       if (state.unprompted) {
         const reason = error ? `: ${error.message}` : '.';
         this.#d.records.notice(agentId, `The session ended${reason}`).catch(() => undefined);
@@ -1127,14 +1256,64 @@ export class SessionManager {
     void this.#d.records
       .serial(agentId, () => Promise.resolve())
       .finally(() => {
-        this.#finish(state, { error, result: null });
+        this.#finish(agentId, state, { error, result: null });
       });
   }
 
-  #finish(state: AgentState, outcome: TurnOutcome): void {
+  /**
+   * Ends the loop's turn with its last result; a result it held before that one counts its usage
+   * on its own.
+   */
+  #finish(agentId: AgentId, state: AgentState, outcome: TurnOutcome): void {
     const finish = state.finishTurn;
+    const held = state.heldResult;
     state.finishTurn = null;
-    finish?.(outcome);
+    state.heldResult = null;
+    if (held && outcome.result) this.#countResult(agentId, held);
+    finish?.({ ...outcome, result: outcome.result ?? held });
+  }
+
+  #countResult(agentId: AgentId, result: TurnResultContent): void {
+    this.#unpromptedResult(agentId, result).catch((err: unknown) => {
+      this.#d.logger.error({ err, agentId }, 'recording the end of a turn failed');
+    });
+  }
+
+  /**
+   * A result of a loop turn that took messages mid-turn, while the session was busy. The turn
+   * ends with it at once when the session file shows it took them all in; otherwise once the
+   * session is idle, or with the result of the turn the session runs on what it left.
+   */
+  async #holdResult(agentId: AgentId, state: AgentState, result: TurnResultContent): Promise<void> {
+    try {
+      await this.#dropTaken(agentId, state);
+    } finally {
+      state.landing--;
+    }
+    if (state.finishTurn === null) {
+      // The turn ended already (its session did): the result only counts.
+      this.#countResult(agentId, result);
+      return;
+    }
+    if (state.heldResult) this.#countResult(agentId, state.heldResult);
+    state.heldResult = result;
+    const nothingLeft = state.afterResult && state.midTurn.size === 0;
+    if (state.landing === 0 && (!state.busy || nothingLeft)) {
+      this.#finish(agentId, state, NO_OUTCOME);
+    }
+  }
+
+  /**
+   * After the loop's turn had its result, the session runs a message sent mid-turn that it had
+   * not taken in: a turn of its own, still part of the loop's.
+   */
+  #runUntaken(agentId: AgentId, state: AgentState): void {
+    state.afterResult = false;
+    // Stop ended the turn before; the message it left runs.
+    state.interrupted = false;
+    state.turnHops = 0;
+    state.takesMessages = true;
+    this.#startTaskTurn(agentId, state, true);
   }
 
   async #interruptTurn(agentId: AgentId, state: AgentState, reason: string): Promise<void> {
@@ -1170,6 +1349,7 @@ export class SessionManager {
     state.busy = false;
     live.session.close();
     this.#endUnprompted(agentId, state);
+    this.#requeueUntaken(agentId, state);
   }
 
   #armIdle(agentId: AgentId, state: AgentState): void {
