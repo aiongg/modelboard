@@ -35,6 +35,7 @@ import {
   newProjectId,
   newTaskId,
   permissionDecisionOf,
+  TASK_SIGNALS_PROTOCOL,
   toTimestamp,
 } from '@modelboard/shared';
 import type {
@@ -1098,6 +1099,8 @@ describe('sessions on a task', () => {
       tasks: t.useCases.tasks,
       items: t.useCases.items,
       startTaskSession: start,
+      decidePermission: (agentId, requestId, { decision, message }) =>
+        Promise.resolve(t.manager.decidePermission(agentId, requestId, decision, message, 'ask')),
       clock: systemClock,
       logger: pino({ level: 'silent' }),
       quietMs: 20,
@@ -1371,6 +1374,59 @@ describe('sessions on a task', () => {
       answer: { optionId: 'allow' },
     });
     expect(start).toHaveBeenCalledWith(task.id, expect.objectContaining({ handoffFrom: agent.id }));
+  });
+
+  it('settles a pending request whose ask was answered while the host was away', async () => {
+    const t = await setup();
+    const { task, agent } = await onTask(t);
+    await t.send(agent.id, 'go');
+    const session = await t.turnSent(0);
+    const tasks = host(t);
+    const approval = session.spec.canUseTool(ask('Bash'));
+    await t.statusIs(agent.id, 'awaiting_permission');
+    await deliver(t, tasks);
+    const [opened] = await t.repos.asks.listByTasks([task.id], true);
+    if (!opened) throw new Error('no ask');
+    // The api recorded the answer but could not reach the host.
+    await t.useCases.tasks.answerAsk(opened.id, { optionId: 'allow', text: '' }, 'owner');
+
+    await tasks.reconcile();
+    await expect(approval).resolves.toMatchObject({ behavior: 'allow' });
+  });
+
+  it('a chat that becomes a task takes the task protocol from its next turn', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    await t.send(agent.id, 'hi');
+    const first = await t.turnSent(0);
+    expect(first.spec.onStop).toBeNull();
+    // Adopted during the turn, as task_create({ adopt: true }) does.
+    const { task } = await t.useCases.tasks.createTask(
+      t.project.id,
+      { id: newTaskId(), title: 'Adopted' },
+      'owner',
+    );
+    await t.db.updateTable('agents').set({ task_id: task.id }).where('id', '=', agent.id).execute();
+    // Its handoff in this turn starts the next session once the turn is over.
+    const start = vi.fn<StartTaskSession>(() => Promise.resolve());
+    const tasks = host(t, start);
+    await deliver(t, tasks);
+    await tasks.handoffRecorded(agent.id, TASK_SIGNALS_PROTOCOL);
+    first.endTurn();
+    await t.statusIs(agent.id, 'idle');
+    tasks.agentChanged(await t.agentOf(agent.id));
+    await vi.waitFor(() => {
+      expect(start).toHaveBeenCalledWith(
+        task.id,
+        expect.objectContaining({ handoffFrom: agent.id }),
+      );
+    });
+
+    await t.send(agent.id, 'go on');
+    const second = await t.turnSent(1);
+    expect(first.closed).toBe(true);
+    expect(second.spec.onStop).not.toBeNull();
+    expect(t.signals.map((s) => s.signal.kind)).toContain('turn_started');
   });
 
   it('a next session that does not start stalls the task', async () => {
