@@ -75,7 +75,10 @@ export const InternalMessageInput = MessageFields.extend({
 export type InternalMessageInput = z.infer<typeof InternalMessageInput>;
 
 /** POST /internal/agents/:id/permissions/:requestId */
-export const InternalPermissionInput = PermissionDecisionInput;
+export const InternalPermissionInput = PermissionDecisionInput.extend({
+  /** The owner answered the request's ask (same id); its answer is stored with the ask. */
+  fromAsk: z.boolean().optional(),
+});
 export type InternalPermissionInput = z.infer<typeof InternalPermissionInput>;
 
 /**

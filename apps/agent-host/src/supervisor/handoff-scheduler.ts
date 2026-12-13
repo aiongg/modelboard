@@ -3,6 +3,7 @@ import { handoffInstruction, isHandoffTurn, newMessageId, toTimestamp } from '@m
 import type { AgentId, WorkerHandoffInput } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { HandoffAnswer } from './supervisor.ts';
+import { reportedTasks } from './task-sessions.ts';
 
 const MINUTE = 60_000;
 /** Often enough that chats due together get their turn, one after another, within the window. */
@@ -75,11 +76,16 @@ export class HandoffScheduler {
         endedAfter: toTimestamp(new Date(now - ttl)),
         minContextTokens: settings.coldContextTokens,
       });
+      // A task hands off only when it is the owner's turn and nothing else is going on.
+      const reported = await reportedTasks(
+        repos,
+        due.flatMap((a) => (a.taskId === null ? [] : [a.taskId])),
+      );
       const unavailable = new Set<string>();
       let queued = false;
       for (const agent of due) {
         const endedAt = agent.lastActivityAt;
-        if (endedAt === null) continue;
+        if (endedAt === null || (agent.taskId !== null && !reported.has(agent.taskId))) continue;
         const key = `${agent.id}@${endedAt}`;
         if (this.#unavailable.has(key)) {
           unavailable.add(key);

@@ -43,7 +43,7 @@ import { messageBlockStarts } from '../runtime/agent-runtime.ts';
 import { SessionFileIndex } from '../runtime/session-file.ts';
 import { promptText, userPrompt } from './attachments.ts';
 import { quotedAgentMessage } from '../tools/peer-text.ts';
-import type { PermissionBroker } from './permission-broker.ts';
+import type { PermissionBroker, SettledBy } from './permission-broker.ts';
 import { anchorAtEnd } from './session-files.ts';
 import { readLocalSettings } from '../runtime/local-settings.ts';
 import {
@@ -440,8 +440,9 @@ export class SessionManager {
     requestId: PermissionRequestId,
     decision: 'allow' | 'deny',
     message?: string,
+    via: 'owner' | 'ask' = 'owner',
   ): boolean {
-    return this.#d.broker.decide(agentId, requestId, decision, message);
+    return this.#d.broker.decide(agentId, requestId, decision, message, via);
   }
 
   /** True while the agent has a turn, queued messages or an open session. */
@@ -602,7 +603,7 @@ export class SessionManager {
           }
           // A handoff never starts a new conversation: its request is about the earlier one.
           const live = await this.#ensureLive(agentId, state, handoff !== undefined);
-          this.#startTaskTurn(agentId, state);
+          this.#startTaskTurn(agentId, state, true);
           const done = new Promise<TurnOutcome>((resolve) => {
             state.finishTurn = resolve;
           });
@@ -734,7 +735,9 @@ export class SessionManager {
     if (state.unprompted) return;
     state.unprompted = true;
     this.#clearIdle(state);
-    this.#startTaskTurn(agentId, state);
+    // An interrupt of an earlier turn says nothing about this one.
+    state.interrupted = false;
+    this.#startTaskTurn(agentId, state, false);
     this.#d.records.setStatus(agentId, 'running').catch((err: unknown) => {
       this.#d.logger.error({ err, agentId }, 'recording a turn of the session failed');
     });
@@ -854,7 +857,11 @@ export class SessionManager {
           protocol === null
             ? broker.request(agentId, ask, { anchor: this.#permissionAnchor(ask) })
             : this.#taskPermission(agentId, protocol, ask),
-        onStop: protocol === null ? null : (check) => protocol.checkStop(check),
+        // An interrupted turn ends as the user asked.
+        onStop:
+          protocol === null
+            ? null
+            : (check) => (state.interrupted ? { block: false } : protocol.checkStop(check)),
         localSettings,
       },
       {
@@ -924,24 +931,29 @@ export class SessionManager {
     const questions = ask.toolName === 'AskUserQuestion' ? userQuestions(ask.input) : null;
     const content: AskContent = questions === null ? approvalAsk(ask) : questionAsk(questions);
     this.#signal(agentId, { kind: 'ask_opened', askId, ...content });
+    const settled: { by: SettledBy } = { by: 'system' };
     const answer = await this.#d.broker.request(agentId, ask, {
       anchor: this.#permissionAnchor(ask),
       requestId,
-      onSettle: (settled, by) => {
-        if (content.askKind === 'approval' && settled.behavior === 'deny' && by === 'owner') {
+      onSettle: (result, by) => {
+        settled.by = by;
+        if (content.askKind === 'approval' && result.behavior === 'deny' && by !== 'system') {
           protocol.noteDenied();
         }
+        // Answered through the ask, the ask holds the answer already.
+        if (by === 'ask') return;
         this.#signal(agentId, {
           kind: 'ask_settled',
           askId,
-          answer: settledAnswer(content.askKind, settled),
+          answer: settledAnswer(content.askKind, result),
           by,
         });
       },
     });
-    if (questions === null || answer.behavior === 'deny') return answer;
+    // A question settled in the permission prompt keeps the prompt's own result.
+    if (questions === null || answer.behavior === 'deny' || settled.by !== 'ask') return answer;
     const stored = await this.#d.repos.asks.findById(askId);
-    if (!stored?.answer || stored.answeredBy === 'system') {
+    if (!stored?.answer) {
       return { behavior: 'deny', message: 'The owner closed the question without answering it.' };
     }
     return {
@@ -958,10 +970,10 @@ export class SessionManager {
     }
   }
 
-  /** A turn of a session on a task starts. */
-  #startTaskTurn(agentId: AgentId, state: AgentState): void {
+  /** A turn of a session on a task starts; `prompted`: the loop sent it. */
+  #startTaskTurn(agentId: AgentId, state: AgentState, prompted: boolean): void {
     if (!state.protocol) return;
-    state.protocol.start(this.#d.clock.now());
+    state.protocol.start(this.#d.clock.now(), prompted);
     this.#signal(agentId, { kind: 'turn_started' });
   }
 

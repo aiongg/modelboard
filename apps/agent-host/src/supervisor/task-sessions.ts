@@ -1,8 +1,16 @@
 import type { Clock, ItemUseCases, Repositories, TaskUseCases } from '@modelboard/core';
-import { NOTE_TEXT_MAX, newItemId } from '@modelboard/shared';
+import {
+  APPROVAL_OPTION_IDS,
+  deriveTaskStatus,
+  isHandoffTurn,
+  NOTE_TEXT_MAX,
+  newItemId,
+  TASK_SIGNALS_PROTOCOL,
+} from '@modelboard/shared';
 import type {
   Agent,
   AgentId,
+  AskAnswer,
   AskId,
   Effort,
   ModelId,
@@ -21,6 +29,8 @@ export interface NextTaskSession {
   model: ModelId;
   effort: Effort;
   handoffFrom: AgentId;
+  /** Added to the new session's first message. */
+  note?: string;
 }
 
 /** Starts a session on the task (a new agent row with its `taskId`). */
@@ -42,7 +52,59 @@ const MINUTE = 60_000;
 const QUIET_MS = 15 * MINUTE;
 const SWEEP_MS = MINUTE;
 
+/** Statuses of a session that is still on its turn. */
+const MID_TURN: readonly Agent['status'][] = ['running', 'queued', 'awaiting_permission'];
+
+/** What a session started by an automatic handoff is told: nobody asked for new work. */
+export const SCHEDULED_HANDOFF_NOTE =
+  'This session continues from an automatic handoff, made because the last session was idle ' +
+  'with a large context. Rewrite the state with report() from the handoff card, then wait for ' +
+  'new input; do not start new work.';
+
 type TurnEnded = Extract<WorkerTaskSignal, { kind: 'turn_ended' }>;
+
+const latestOf = (sessions: readonly Agent[]): Agent | undefined =>
+  sessions.reduce<Agent | undefined>(
+    (last, s) => (last === undefined || s.createdAt > last.createdAt ? s : last),
+    undefined,
+  );
+
+/**
+ * Which of the tasks are Reported (design §3): the owner's turn, with nothing asking, in review,
+ * stalled, running or waiting.
+ */
+export const reportedTasks = async (
+  repos: Pick<Repositories, 'tasks' | 'agents' | 'asks' | 'taskDependencies'>,
+  taskIds: readonly TaskId[],
+): Promise<Set<TaskId>> => {
+  if (taskIds.length === 0) return new Set();
+  const [tasks, sessions, asks, dependencies, children] = await Promise.all([
+    repos.tasks.findByIds(taskIds),
+    repos.agents.listByTasks(taskIds),
+    repos.asks.listByTasks(taskIds, true),
+    repos.taskDependencies.listByTasks(taskIds),
+    repos.tasks.listChildren(taskIds),
+  ]);
+  const targets = await repos.tasks.findByIds([...new Set(dependencies.map((d) => d.dependsOnId))]);
+  const closed = new Set(targets.filter((t) => t.lifecycle !== 'open').map((t) => t.id));
+  return new Set(
+    tasks
+      .filter(
+        (task) =>
+          deriveTaskStatus({
+            task,
+            sessions: sessions.filter((s) => s.taskId === task.id),
+            openAsks: asks.filter((a) => a.taskId === task.id),
+            openDependencies: dependencies.filter(
+              (d) => d.taskId === task.id && !closed.has(d.dependsOnId),
+            ).length,
+            openChildren: children.filter((c) => c.parentId === task.id && c.lifecycle === 'open')
+              .length,
+          }) === 'reported',
+      )
+      .map((task) => task.id),
+  );
+};
 
 /**
  * Records on tasks what the host learns about their sessions (design §3 Stalled, §4.2, §4.4):
@@ -53,11 +115,14 @@ export class TaskSessions {
   readonly #d: TaskSessionsDeps;
   /** Per agent, when the host last saw output from it. */
   readonly #lastOutput = new Map<AgentId, number>();
-  /** Agents whose task this host marked stalled for showing no output. */
-  readonly #quiet = new Set<AgentId>();
-  /** Sessions whose `handoff` call was recorded; the next session starts as their turn ends. */
+  /** Agents whose output this host has seen; the first output clears a stored quiet stall. */
+  readonly #heard = new Set<AgentId>();
+  /**
+   * Sessions on workers that send no task signals whose `handoff` call was recorded: the next
+   * session starts once their turn is over.
+   */
   readonly #handoffs = new Set<AgentId>();
-  /** One agent's signals are handled in the order they came. */
+  /** One agent's work is done in the order it came. */
   readonly #queues = new Map<AgentId, Promise<void>>();
   #timer: NodeJS.Timeout | null = null;
 
@@ -83,18 +148,31 @@ export class TaskSessions {
   }
 
   /**
-   * The session's `handoff` tool recorded its handoff card. The session ends with its turn,
-   * which its worker reports; then the next session on the task starts.
+   * The session's `handoff` tool recorded its handoff card. A worker that sends task signals
+   * reports the end of the turn, which starts the next session; for an earlier worker the next
+   * session starts once the agent is no longer on its turn (`agentChanged`).
    */
-  handoffRecorded(agentId: AgentId): Promise<void> {
-    this.#handoffs.add(agentId);
+  handoffRecorded(agentId: AgentId, workerProtocol: number | null): Promise<void> {
+    if (workerProtocol === null || workerProtocol < TASK_SIGNALS_PROTOCOL) {
+      this.#handoffs.add(agentId);
+    }
     return Promise.resolve();
+  }
+
+  /** An agent row changed, as its worker published it. */
+  agentChanged(agent: Agent): void {
+    if (MID_TURN.includes(agent.status) || !this.#handoffs.delete(agent.id)) return;
+    void this.#serial(agent.id, async () => {
+      const found = await this.#taskOf(agent.id);
+      if (found?.task.lifecycle === 'open') await this.#startNext(found.agent, found.task);
+    });
   }
 
   /** The agent's worker sent output (an entry or streamed text). */
   output(agentId: AgentId): void {
     this.#lastOutput.set(agentId, Date.parse(this.#d.clock.now()));
-    if (!this.#quiet.delete(agentId)) return;
+    if (this.#heard.has(agentId)) return;
+    this.#heard.add(agentId);
     void this.#serial(agentId, async () => {
       const found = await this.#taskOf(agentId);
       if (found?.task.stall?.reason === 'no_output') {
@@ -117,36 +195,90 @@ export class TaskSessions {
         resetsAt: null,
       });
       for (const id of deniedRequests) {
-        await this.#settleAsk(id as AskId, {
-          optionId: null,
-          text: 'Withdrawn: the agent process stopped.',
-        });
+        await this.#settleAsk(
+          id as AskId,
+          { optionId: null, text: 'Withdrawn: the agent process stopped.' },
+          'system',
+          agentId,
+        );
       }
     });
   }
 
-  /** Marks the tasks of sessions that have been working without output for too long. */
+  /**
+   * Catches up after the host was away, when signals may have been lost: closes the asks of
+   * permission requests that are no longer pending, and starts the next session of tasks whose
+   * latest session handed off and is done.
+   */
+  async reconcile(): Promise<void> {
+    const { repos, logger } = this.#d;
+    try {
+      const projects = await repos.projects.list();
+      const tasks = (
+        await Promise.all(projects.map((p) => repos.tasks.listByProject(p.id, 'open')))
+      ).flat();
+      const ids = tasks.map((t) => t.id);
+      const [asks, sessions] = await Promise.all([
+        repos.asks.listByTasks(ids, true),
+        repos.agents.listByTasks(ids),
+      ]);
+      const asking = asks.filter((a) => a.kind === 'approval' || a.kind === 'question');
+      const marks = await repos.marks.listByAgents([
+        ...new Set(asking.flatMap((a) => (a.sessionId === null ? [] : [a.sessionId]))),
+      ]);
+      for (const ask of asking) {
+        const sessionId = ask.sessionId;
+        if (sessionId === null) continue;
+        const mark = marks.get(sessionId)?.find((m) => m.id === (ask.id as string));
+        const decision = mark?.kind === 'permission_request' ? mark.data['decision'] : undefined;
+        if (decision !== 'allowed' && decision !== 'denied') continue;
+        const { allow, deny } = APPROVAL_OPTION_IDS;
+        const answer: AskAnswer =
+          ask.kind === 'approval'
+            ? { optionId: decision === 'allowed' ? allow : deny, text: '' }
+            : { optionId: null, text: 'Settled in the permission prompt.' };
+        await this.#serial(sessionId, () => this.#settleAsk(ask.id, answer, 'system', sessionId));
+      }
+      for (const task of tasks) {
+        const lastTurn = task.lastTurn;
+        if (lastTurn?.kind !== 'handoff') continue;
+        const latest = latestOf(sessions.filter((s) => s.taskId === task.id));
+        if (latest?.status !== 'idle' || latest.createdAt > lastTurn.at) continue;
+        await this.#serial(latest.id, () => this.#startNext(latest, task));
+      }
+    } catch (err) {
+      logger.error({ err }, 'catching up on task sessions failed');
+    }
+  }
+
+  /** Marks the tasks whose latest session has been working without output for too long. */
   async sweep(): Promise<void> {
     const { repos, clock, logger } = this.#d;
     try {
       const now = Date.parse(clock.now());
-      const working = (await repos.agents.listByStatus(['running'])).filter(
+      const running = (await repos.agents.listByStatus(['running'])).filter(
         (a) => a.taskId !== null,
+      );
+      const taskIds = [...new Set(running.flatMap((a) => (a.taskId === null ? [] : [a.taskId])))];
+      const sessions = await repos.agents.listByTasks(taskIds);
+      const working = running.filter(
+        (a) => latestOf(sessions.filter((s) => s.taskId === a.taskId))?.id === a.id,
       );
       const ids = new Set(working.map((a) => a.id));
       for (const id of this.#lastOutput.keys()) if (!ids.has(id)) this.#lastOutput.delete(id);
-      for (const id of this.#quiet) if (!ids.has(id)) this.#quiet.delete(id);
       for (const agent of working) {
         const last = this.#lastOutput.get(agent.id);
         if (last === undefined) {
           this.#lastOutput.set(agent.id, now);
           continue;
         }
-        if (now - last < (this.#d.quietMs ?? QUIET_MS) || this.#quiet.has(agent.id)) continue;
-        this.#quiet.add(agent.id);
+        if (now - last < (this.#d.quietMs ?? QUIET_MS)) continue;
+        // The next output clears the stall; another comes only after another quiet stretch.
+        this.#lastOutput.set(agent.id, now);
+        this.#heard.delete(agent.id);
         await this.#serial(agent.id, async () => {
           const found = await this.#taskOf(agent.id);
-          if (!found) return;
+          if (!found || found.task.stall) return;
           const minutes = Math.round((now - last) / MINUTE);
           await this.#stall(found.task, agent.id, {
             reason: 'no_output',
@@ -183,7 +315,7 @@ export class TaskSessions {
 
   async #handle(agentId: AgentId, signal: WorkerTaskSignal): Promise<void> {
     if (signal.kind === 'ask_settled') {
-      await this.#settleAsk(signal.askId, signal.answer, signal.by);
+      await this.#settleAsk(signal.askId, signal.answer, signal.by, agentId);
       return;
     }
     const found = await this.#taskOf(agentId);
@@ -192,7 +324,6 @@ export class TaskSessions {
     switch (signal.kind) {
       case 'turn_started':
         this.#lastOutput.set(agentId, Date.parse(this.#d.clock.now()));
-        this.#quiet.delete(agentId);
         if (task.stall) await this.#d.tasks.recordTurn(task.id, { stall: null });
         return;
       case 'turn_ended':
@@ -227,7 +358,12 @@ export class TaskSessions {
   }
 
   async #turnEnded(agent: Agent, task: Task, signal: TurnEnded): Promise<void> {
-    const { tasks, clock, logger } = this.#d;
+    const { tasks, clock } = this.#d;
+    // The user stopped the turn: it leaves the task where it was, unread state included.
+    if (signal.interrupted) {
+      if (task.stall) await tasks.recordTurn(task.id, { stall: null });
+      return;
+    }
     const now = clock.now();
     // A protocol tool may have recorded this turn's end already, with more to say about it.
     const recorded = task.lastTurn !== null && task.lastTurn.at >= signal.startedAt;
@@ -253,15 +389,28 @@ export class TaskSessions {
     if (signal.stall && signal.ended === 'none' && signal.lastText !== null) {
       await this.#keepAsNote(task, agent.id, signal.lastText);
     }
-    const handedOff = this.#handoffs.delete(agent.id) || signal.ended === 'handoff';
-    if (!handedOff || signal.stall !== null || task.lifecycle !== 'open') return;
+    if (signal.ended === 'handoff' && signal.stall === null && task.lifecycle === 'open') {
+      await this.#startNext(agent, task);
+    }
+  }
+
+  /**
+   * Starts the session after `agent` on its task, once: only while `agent` is still the task's
+   * latest session.
+   */
+  async #startNext(agent: Agent, task: Task): Promise<void> {
+    const { repos, tasks, logger } = this.#d;
+    const latest = latestOf(await repos.agents.listByTasks([task.id]));
+    if (latest?.id !== agent.id) return;
     await tasks.appendJournal(task.id, agent.id, 'session_ended', { reason: 'handoff' });
+    const scheduled = isHandoffTurn(latest) && latest.handoff?.manual === false;
     try {
       await this.#d.startTaskSession(task.id, {
-        role: agent.role,
-        model: agent.model,
-        effort: agent.effort,
-        handoffFrom: agent.id,
+        role: latest.role,
+        model: latest.model,
+        effort: latest.effort,
+        handoffFrom: latest.id,
+        ...(scheduled && { note: SCHEDULED_HANDOFF_NOTE }),
       });
     } catch (err) {
       logger.error({ err, agentId: agent.id, taskId: task.id }, 'starting the next session failed');
@@ -298,14 +447,15 @@ export class TaskSessions {
     });
   }
 
-  /** Answers an ask still open; one answered meanwhile stays as it is. */
+  /** Answers an ask of `sessionId` still open; one answered meanwhile stays as it is. */
   async #settleAsk(
     askId: AskId,
-    answer: { optionId: string | null; text: string },
-    by: 'owner' | 'system' = 'system',
+    answer: AskAnswer,
+    by: 'owner' | 'system',
+    sessionId: AgentId,
   ): Promise<void> {
     const ask = await this.#d.repos.asks.findById(askId);
-    if (!ask || ask.answer) return;
+    if (!ask || ask.answer || ask.sessionId !== sessionId) return;
     await this.#d.tasks.answerAsk(askId, answer, by);
   }
 }
