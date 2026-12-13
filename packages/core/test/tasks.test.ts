@@ -338,12 +338,9 @@ describe('merging tasks', () => {
     expect(detail.asks.map((a) => a.id)).toEqual([ask.id]);
     expect(detail.children.map((c) => c.id)).toEqual([other.id]);
     expect(detail.dependsOn.map((d) => d.id)).toEqual([sourceWaitsOn.id]);
-    expect(detail.journal).toContainEqual(
-      expect.objectContaining({
-        type: 'merged',
-        payload: expect.objectContaining({ from: source.id }),
-      }),
-    );
+    expect(detail.journal.find((e) => e.type === 'merged')?.payload).toMatchObject({
+      from: source.id,
+    });
     const { dependencies } = await useCases.tasks.listTasks(projectId, 'all');
     expect(dependencies.map((d) => [d.taskId, d.dependsOnId]).sort()).toEqual(
       [
@@ -355,12 +352,8 @@ describe('merging tasks', () => {
       { index: 2, ref: { kind: 'task', id: target.id, machine: null } },
     ]);
     expect(published).toContainEqual({ type: 'task.upserted', task: merged });
-    expect(published).toContainEqual(
-      expect.objectContaining({
-        type: 'agent.upserted',
-        agent: expect.objectContaining({ id: old, taskId: target.id }),
-      }),
-    );
+    const movedSession = published.find((e) => e.type === 'agent.upserted' && e.agent.id === old);
+    expect(movedSession).toMatchObject({ agent: { taskId: target.id } });
 
     // A retry changes nothing; merging again elsewhere, or across projects, is refused.
     published.length = 0;
