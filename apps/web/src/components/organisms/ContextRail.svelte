@@ -149,6 +149,12 @@
             onTextCommit={() => {
               actions.onNoteCommit(note.id);
             }}
+            onFull={(full: boolean) => {
+              actions.onNoteFull(note.id, full);
+            }}
+            onFolded={(folded: boolean) => {
+              actions.onNoteFolded(note.id, folded);
+            }}
           />
         {/each}
         <button type="button" class="add-note" onclick={actions.onAddNote}>

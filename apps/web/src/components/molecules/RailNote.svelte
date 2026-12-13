@@ -2,6 +2,7 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Pencil from '@lucide/svelte/icons/pencil';
   import { flushSync, untrack } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
   import { opensField } from '../../lib/actions/keyboard.ts';
   import { sourceOffsetAtPoint } from '../../lib/actions/noteCaret.ts';
   import { splitNoteTitle } from '../../lib/core/noteTitle.ts';
@@ -24,23 +25,39 @@
     onTextChange: (text: string) => void;
     /** The editor closed: what was typed goes now. */
     onTextCommit: () => void;
+    /** Shows the whole note (true) or its short preview (false). */
+    onFull: (full: boolean) => void;
+    /** Folds the note to its header line (true) or opens it (false). */
+    onFolded: (folded: boolean) => void;
   }
 
-  let { note, editing: startEditing = false, onTextChange, onTextCommit }: Props = $props();
+  let {
+    note,
+    editing: startEditing = false,
+    onTextChange,
+    onTextCommit,
+    onFull,
+    onFolded,
+  }: Props = $props();
 
   let editing = $state(untrack(() => startEditing));
-  let open = $state(true);
+  const open = $derived(!note.folded);
+  /** The rendered note is taller than its preview. */
+  let tall = $state(false);
   let caret = $state<NoteCaret>('end');
   let body = $state<HTMLElement>();
 
   const parts = $derived(splitNoteTitle(note.text));
   const title = $derived(parts.title ?? (note.brief ? 'Brief' : 'Note'));
 
+  /** Height of the preview, in rem; the style's `max-height` says the same. */
+  const PREVIEW_REM = 12;
+
   preloadNoteEditor();
 
   function edit(at: NoteCaret) {
     caret = at;
-    open = true;
+    if (!open) onFolded(false);
     editing = true;
     // Focus inside this input event, or mobile browsers won't open the keyboard.
     flushSync();
@@ -50,6 +67,22 @@
     editing = false;
     onTextCommit();
   }
+
+  /** Whether the content is taller than the preview, as it grows or the width changes. */
+  const measure: Attachment<HTMLElement> = (clip) => {
+    const check = () => {
+      const content = clip.firstElementChild;
+      if (!content) return;
+      const limit = PREVIEW_REM * parseFloat(getComputedStyle(document.documentElement).fontSize);
+      tall = content.getBoundingClientRect().height > limit + 1;
+    };
+    const observer = new ResizeObserver(check);
+    if (clip.firstElementChild) observer.observe(clip.firstElementChild);
+    check();
+    return () => {
+      observer.disconnect();
+    };
+  };
 
   function onBodyClick(event: MouseEvent) {
     if (event.target instanceof Element && event.target.closest('a, button')) return;
@@ -81,7 +114,7 @@
       class="fold"
       aria-expanded={open}
       onclick={() => {
-        open = !open;
+        onFolded(open);
       }}
     >
       <span class="chevron" class:open><Icon icon={ChevronRight} size={14} /></span>
@@ -123,8 +156,26 @@
           edit('end');
         })}
       >
-        <NoteMarkdown source={parts.body} empty={note.text === ''} />
+        <div
+          class="clip"
+          class:clamped={!note.full}
+          class:fade={!note.full && tall}
+          {@attach measure}
+        >
+          <NoteMarkdown source={parts.body} empty={note.text === ''} />
+        </div>
       </div>
+      {#if tall}
+        <button
+          type="button"
+          class="more"
+          onclick={() => {
+            onFull(!note.full);
+          }}
+        >
+          {note.full ? 'Show less' : 'Show all'}
+        </button>
+      {/if}
     {/if}
   {/if}
 </section>
@@ -196,6 +247,27 @@
     padding: 0 var(--space-3) var(--space-2) calc(var(--space-3) + 6px);
     font-size: var(--text-sm);
     cursor: text;
+  }
+
+  .clamped {
+    max-height: 12rem;
+    overflow: hidden;
+  }
+
+  .clamped.fade {
+    mask-image: linear-gradient(to bottom, black calc(100% - 3rem), transparent);
+  }
+
+  .more {
+    display: block;
+    margin: 0 var(--space-3) var(--space-2) calc(var(--space-3) + 6px);
+    padding: var(--space-1) 0;
+    border: 0;
+    background: transparent;
+    color: var(--color-accent);
+    font: inherit;
+    font-size: var(--text-xs);
+    cursor: pointer;
   }
 
   .body:focus-visible {

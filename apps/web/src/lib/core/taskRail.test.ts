@@ -16,6 +16,7 @@ import {
   earlierVersions,
   journalText,
   railCards,
+  railNotes,
   subTaskRows,
   withCard,
 } from './taskRail.ts';
@@ -152,5 +153,17 @@ describe('journalText', () => {
     expect(journalText({ type: 'lifecycle_changed', payload: { from: 'open', to: 'done' } })).toBe(
       'changed the lifecycle: done',
     );
+  });
+});
+
+describe('railNotes', () => {
+  it('lists the brief, then Brief, Plan and Open questions, then other notes oldest first', () => {
+    const brief = note('Do the thing', 1);
+    const report = note('# Report\nlong text', 2);
+    const questions = note('# Open questions\n- one', 3);
+    const plan = note('## Plan\n- [ ] step', 4);
+    const later = note('Another note', 5);
+    const order = railNotes([brief, report, questions, plan, later]).map((n) => n.id);
+    expect(order).toEqual([brief.id, plan.id, questions.id, report.id, later.id]);
   });
 });
