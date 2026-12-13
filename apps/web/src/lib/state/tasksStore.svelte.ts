@@ -381,10 +381,17 @@ export class TasksStore {
     this.#feeds.set(machine, withAgent(this.#feeds.get(machine) ?? EMPTY_FEED, agent));
   }
 
-  /** A journal line; the open task view's journal grows by it. */
+  /**
+   * A journal line; the open task view's journal grows by it. A task merged into the one shown
+   * brought sessions and journal lines with it: the view is read again.
+   */
   applyJournal(event: TaskEvent): void {
     const detail = this.#details.get(event.taskId);
     if (!detail || detail.journal.some((e) => e.id === event.id)) return;
+    if (event.type === 'merged') {
+      void this.loadDetail(event.taskId).catch(() => undefined);
+      return;
+    }
     this.#details.set(event.taskId, { ...detail, journal: [...detail.journal, event] });
   }
 
