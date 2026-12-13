@@ -1,5 +1,13 @@
 import { z } from 'zod';
-import { AccountName, Agent, AgentConfigFields, AgentTitle, Effort, ModelId } from './agent.ts';
+import {
+  AccountName,
+  Agent,
+  AgentConfigFields,
+  AgentTitle,
+  Effort,
+  ModelId,
+  SessionRole,
+} from './agent.ts';
 import { AgentEntry } from './agent-entry.ts';
 import { Board } from './board.ts';
 import { BoardItem, NOTE_TEXT_MAX } from './board-item.ts';
@@ -155,6 +163,7 @@ export const apiPaths = {
   taskClose: (id: TaskId) => `/api/tasks/${id}/close`,
   taskReopen: (id: TaskId) => `/api/tasks/${id}/reopen`,
   taskSeen: (id: TaskId) => `/api/tasks/${id}/seen`,
+  taskSessions: (id: TaskId) => `/api/tasks/${id}/sessions`,
   askAnswer: (id: AskId) => `/api/asks/${id}/answer`,
   boardSlots: () => '/api/board/slots',
   boardSlotsPlace: () => '/api/board/slots/place',
@@ -827,6 +836,31 @@ export const TaskDetailResponse = z.object({
 export type TaskDetailResponse = z.infer<typeof TaskDetailResponse>;
 
 export const TASK_JOURNAL_PAGE = 500;
+
+/**
+ * POST /api/tasks/:id/sessions: starts a session on the task, its first message the task
+ * packet. Idempotent on `sessionId`. A task has one live session: starting another needs
+ * `handoffFrom`, its latest session. Model, effort and account default to that session's, else
+ * to the settings.
+ */
+export const StartTaskSessionInput = z.object({
+  sessionId: AgentId,
+  /** Of the first message; a retry sends the same id, so the packet goes once. */
+  messageId: MessageId,
+  /** The new session's window on the canvas. */
+  itemId: ItemId,
+  role: SessionRole.nullable().optional(),
+  model: ModelId.optional(),
+  effort: Effort.optional(),
+  account: AccountName.optional(),
+  handoffFrom: AgentId.optional(),
+  /** Added to the packet, e.g. why the owner started it now. */
+  note: z.string().max(MESSAGE_TEXT_MAX).optional(),
+});
+export type StartTaskSessionInput = z.infer<typeof StartTaskSessionInput>;
+
+export const StartTaskSessionResponse = z.object({ agent: Agent, item: BoardItem });
+export type StartTaskSessionResponse = z.infer<typeof StartTaskSessionResponse>;
 
 /** POST /api/asks/:id/answer (the owner). The same answer again changes nothing. */
 export const AnswerAskInput = AskAnswer;

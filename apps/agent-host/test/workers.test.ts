@@ -147,6 +147,9 @@ const setup = async () => {
       bus,
       spawnAgents: useCasesFor(bus).spawnAgents,
       board: useCasesFor(bus).board,
+      tasks: useCasesFor(bus).tasks,
+      taskSessions: useCasesFor(bus).taskSessions,
+      clock: systemClock,
       peer: () => Promise.reject(new Error('no peer api in this test')),
       scheduler: new SlotScheduler({
         maxRunning: 6,

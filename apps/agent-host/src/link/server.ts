@@ -5,6 +5,8 @@ import type { TranscriptReader } from '@modelboard/core';
 import {
   AccountName,
   AgentId,
+  HostEvent,
+  internalPaths,
   InternalMessageInput,
   InternalPermissionInput,
   InternalSummarizeInput,
@@ -58,6 +60,8 @@ export interface LinkServerDeps {
   stepEntries: (agentId: AgentId, toolUseId: string) => Promise<AgentEntry[]>;
   /** The transcript's first and last entries. */
   transcripts: TranscriptReader;
+  /** A task event the api's own writes produced (`internalPaths.taskEvents`). */
+  taskEvent?: (event: HostEvent) => void;
   bus: HostEventBus;
   logger: Logger;
   heartbeatMs?: number;
@@ -139,6 +143,11 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
     if (method === 'POST' && path === '/internal/summarize') {
       const body = await deps.summarize(parse(InternalSummarizeInput, await readJson(req)));
       sendJson(res, 200, body);
+      return;
+    }
+    if (method === 'POST' && path === internalPaths.taskEvents()) {
+      deps.taskEvent?.(parse(HostEvent, await readJson(req)));
+      accepted(res);
       return;
     }
     if (method === 'GET' && path === '/internal/events') {

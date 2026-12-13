@@ -970,9 +970,10 @@ export class SessionManager {
    * ends the session; the host starts the next one on the task.
    */
   #endTaskTurn(agentId: AgentId, state: AgentState, end: TurnEnd): void {
-    const summary = state.protocol?.finish(end);
-    if (!summary) return;
-    if (summary.ended === 'handoff' && end.error === null && !end.interrupted) {
+    const protocol = state.protocol;
+    const summary = protocol?.finish(end);
+    if (!protocol || !summary) return;
+    if (protocol.calledHandoff && end.error === null && !end.interrupted) {
       state.restartAfterTurn = true;
     }
     this.#signal(agentId, summary);

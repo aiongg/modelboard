@@ -55,6 +55,8 @@ export class TaskSessions {
   readonly #lastOutput = new Map<AgentId, number>();
   /** Agents whose task this host marked stalled for showing no output. */
   readonly #quiet = new Set<AgentId>();
+  /** Sessions whose `handoff` call was recorded; the next session starts as their turn ends. */
+  readonly #handoffs = new Set<AgentId>();
   /** One agent's signals are handled in the order they came. */
   readonly #queues = new Map<AgentId, Promise<void>>();
   #timer: NodeJS.Timeout | null = null;
@@ -78,6 +80,15 @@ export class TaskSessions {
   /** Resolves once the signal is recorded; failures are logged. */
   signal(agentId: AgentId, signal: WorkerTaskSignal): Promise<void> {
     return this.#serial(agentId, () => this.#handle(agentId, signal));
+  }
+
+  /**
+   * The session's `handoff` tool recorded its handoff card. The session ends with its turn,
+   * which its worker reports; then the next session on the task starts.
+   */
+  handoffRecorded(agentId: AgentId): Promise<void> {
+    this.#handoffs.add(agentId);
+    return Promise.resolve();
   }
 
   /** The agent's worker sent output (an entry or streamed text). */
@@ -242,7 +253,8 @@ export class TaskSessions {
     if (signal.stall && signal.ended === 'none' && signal.lastText !== null) {
       await this.#keepAsNote(task, agent.id, signal.lastText);
     }
-    if (signal.ended !== 'handoff' || signal.stall !== null || task.lifecycle !== 'open') return;
+    const handedOff = this.#handoffs.delete(agent.id) || signal.ended === 'handoff';
+    if (!handedOff || signal.stall !== null || task.lifecycle !== 'open') return;
     await tasks.appendJournal(task.id, agent.id, 'session_ended', { reason: 'handoff' });
     try {
       await this.#d.startTaskSession(task.id, {

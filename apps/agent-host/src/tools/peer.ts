@@ -177,7 +177,7 @@ const agentLine = (agent: PeerAgent, self: AgentId | null): string =>
 const failed = (text: string): ToolOutcome => ({ text, isError: true });
 
 /** A refusal from the peer api as a short error the agent can act on. */
-const refusal = (answer: PeerAnswer, request: PeerRequest): ToolOutcome => {
+export const refusal = (answer: PeerAnswer, request: PeerRequest): ToolOutcome => {
   const parsed = ApiErrorBody.safeParse(answer.body);
   if (!parsed.success) return failed(`The Modelboard server answered ${String(answer.status)}.`);
   const { code, message } = parsed.data.error;

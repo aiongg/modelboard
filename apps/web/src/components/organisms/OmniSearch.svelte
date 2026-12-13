@@ -150,6 +150,8 @@
             return { icon: GitPullRequest, kind: 'GitHub' };
           case 'diff':
             return { icon: FileDiff, kind: 'Diff window' };
+          default:
+            return { icon: File, kind: 'Card' };
         }
     }
   };

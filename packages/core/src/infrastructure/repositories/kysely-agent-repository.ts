@@ -327,6 +327,19 @@ export class KyselyAgentRepository implements AgentRepository {
     return row && toEntity(row);
   }
 
+  async setTask(
+    id: AgentId,
+    taskId: TaskId,
+    role: string | null,
+    updatedAt: Timestamp,
+  ): Promise<void> {
+    await this.db
+      .updateTable('agents')
+      .set({ task_id: taskId, role, updated_at: updatedAt })
+      .where('id', '=', id)
+      .execute();
+  }
+
   async updateRuntime(
     id: AgentId,
     fields: AgentRuntimeFields,

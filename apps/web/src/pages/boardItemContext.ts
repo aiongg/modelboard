@@ -2,9 +2,9 @@ import Trash from '@lucide/svelte/icons/trash-2';
 import X from '@lucide/svelte/icons/x';
 import {
   codeWidthColumns,
-  type BoardItem,
+  type CanvasItem,
+  type CanvasKind,
   type ItemId,
-  type ItemKind,
   type MachineId,
 } from '@modelboard/shared';
 import type { BoardItemContext } from '../boardItems/types.ts';
@@ -193,7 +193,7 @@ export const boardItemContext = (
 };
 
 /** Each kind's window, as assistive technology names it. */
-export const ITEM_LABELS: Record<ItemKind, string> = {
+export const ITEM_LABELS: Record<CanvasKind, string> = {
   agent: 'Agent window',
   note: 'Note',
   github: 'GitHub window',
@@ -203,7 +203,7 @@ export const ITEM_LABELS: Record<ItemKind, string> = {
 
 /** What closing the window does and asks first. */
 export function windowRemoval(
-  item: BoardItem,
+  item: CanvasItem,
   ctx: Pick<BoardItemContext, 'agentChat' | 'onDelete'>,
 ): WindowRemoval {
   const run = () => {

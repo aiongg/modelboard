@@ -77,8 +77,7 @@ const titleFrom = (kind: ItemKind | null, data: Record<string, unknown> | null):
         ? 'Diff Working tree'
         : `Diff ${diffLabel({ base: field('base'), head })}`;
     }
-    case 'agent':
-    case null:
+    default:
       return null;
   }
 };

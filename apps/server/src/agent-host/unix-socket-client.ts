@@ -140,6 +140,10 @@ export class UnixSocketAgentHostClient implements AgentHostClient {
     return this.#command(internalPaths.agentStop(agentId));
   }
 
+  taskEvent(event: HostEvent): Promise<void> {
+    return this.#command(internalPaths.taskEvents(), event);
+  }
+
   async listEntries(agentId: AgentId, after: number): Promise<AgentEntry[]> {
     const path = internalPaths.agentEntries(agentId, after);
     const reply = await this.#request('GET', path);

@@ -1,10 +1,11 @@
 import { NotFoundError } from '@modelboard/core';
-import type { TaskUseCases } from '@modelboard/core';
+import type { TaskSessionUseCases, TaskUseCases } from '@modelboard/core';
 import type {
   AskResponse,
   PermissionRequestId,
   CreateTaskResponse,
   ListTasksResponse,
+  StartTaskSessionResponse,
   TaskDependenciesResponse,
   TaskDetailResponse,
   TaskResponse,
@@ -19,6 +20,7 @@ import {
   ProjectId,
   ReopenTaskInput,
   SetTaskDependenciesInput,
+  StartTaskSessionInput,
   TaskId,
   UpdateTaskPatch,
 } from '@modelboard/shared';
@@ -55,7 +57,12 @@ export const projectTasksRouter = (tasks: TaskUseCases): Router => {
  * Mounted at /api: serves /tasks/:id… and /asks/:id…. An answered ask that stands for a session's
  * tool permission request or `AskUserQuestion` call (same id) settles that request.
  */
-export const tasksRouter = (tasks: TaskUseCases, host: AgentHostClient, logger: Logger): Router => {
+export const tasksRouter = (
+  tasks: TaskUseCases,
+  sessions: TaskSessionUseCases,
+  host: Pick<AgentHostClient, 'sendMessage' | 'decidePermission'>,
+  logger: Logger,
+): Router => {
   const router = Router();
 
   const taskOf = (params: { id?: unknown }): TaskId => parseWith(TaskId, params.id);
@@ -100,6 +107,22 @@ export const tasksRouter = (tasks: TaskUseCases, host: AgentHostClient, logger: 
   router.post('/tasks/:id/seen', async (req, res) => {
     const response: TaskResponse = { task: await tasks.markSeen(taskOf(req.params)) };
     res.json(response);
+  });
+
+  /**
+   * Starts a session on the task with the task packet as its first message. A retry (same
+   * session and message ids) sends the packet again, which the host takes once.
+   */
+  router.post('/tasks/:id/sessions', async (req, res) => {
+    const input = parseWith(StartTaskSessionInput, req.body);
+    const { agent, item, created, message } = await sessions.startSession(
+      taskOf(req.params),
+      input,
+      'owner',
+    );
+    await host.sendMessage(agent.id, { ...message, attachments: [] });
+    const response: StartTaskSessionResponse = { agent, item };
+    res.status(created ? 201 : 200).json(response);
   });
 
   router.post('/asks/:id/answer', async (req, res) => {

@@ -3,6 +3,8 @@ import {
   placeNear,
   type Board,
   type BoardItem,
+  type CanvasItem,
+  isCanvasItem,
   type ItemId,
   type ItemKind,
   type Point,
@@ -26,7 +28,7 @@ type FrameField = 'x' | 'y' | 'width' | 'height' | 'z';
  */
 export class BoardItems {
   board = $state<Board | null>(null);
-  readonly items = new SvelteMap<ItemId, BoardItem>();
+  readonly items = new SvelteMap<ItemId, CanvasItem>();
   readonly maxZ = $derived(topZ([...this.items.values()]));
 
   readonly #queue: SaveQueue;
@@ -39,12 +41,13 @@ export class BoardItems {
     this.#windowSize = windowSize;
   }
 
-  list(): BoardItem[] {
+  list(): CanvasItem[] {
     return [...this.items.values()];
   }
 
+  /** Card-only kinds are skipped: the canvas does not show them. */
   applyRemoteItem(item: BoardItem): void {
-    if (this.hasLocalChanges(item.id)) return;
+    if (!isCanvasItem(item) || this.hasLocalChanges(item.id)) return;
     this.items.set(item.id, item);
   }
 
@@ -68,7 +71,7 @@ export class BoardItems {
   }
 
   /** Moves or resizes the window locally; `save` sends what changed. */
-  setFrame(item: BoardItem, rect: Rect): void {
+  setFrame(item: CanvasItem, rect: Rect): void {
     const id = item.id;
     const changed = (['x', 'y', 'width', 'height'] as const).filter((k) => item[k] !== rect[k]);
     if (changed.length === 0) return;
@@ -103,7 +106,7 @@ export class BoardItems {
   }
 
   /** Merges `change` into the item's data locally and queues it. */
-  patchData<T extends BoardItem>(
+  patchData<T extends CanvasItem>(
     item: T,
     change: Partial<T['data']>,
     options?: EnqueueOptions,

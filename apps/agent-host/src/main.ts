@@ -29,6 +29,7 @@ import { pruneLegacyAgent, pruneLegacyEntries } from './sessions/legacy-entries.
 import { ModelCatalog } from './sessions/model-catalog.ts';
 import { AgentSessionFiles, SessionFileIndexes } from './sessions/session-files.ts';
 import { TranscriptService } from './sessions/transcript-service.ts';
+import { TaskRouter } from './tasks/task-router.ts';
 import { peerApiClient } from './tools/peer.ts';
 import { readTranscriptRetention } from './runtime/claude-settings.ts';
 import { accountConfigDirs, namedConfigDirs } from './sessions/transcripts.ts';
@@ -149,13 +150,13 @@ const main = async (): Promise<void> => {
     shell: config.workerShell,
     logger,
   };
-  const taskSessions = new TaskSessions({
+  // Starts sessions through the supervisor, which is set up below.
+  const taskRuntime = new TaskSessions({
     repos,
     tasks: useCases.tasks,
     items: useCases.items,
-    startTaskSession: (taskId, next) => {
-      logger.warn({ taskId, ...next }, 'no task session starter: the next session waits');
-      return Promise.resolve();
+    startTaskSession: async (taskId, { handoffFrom, ...next }) => {
+      await supervisor.startTaskSession(taskId, { ...next, handoffFrom }, handoffFrom);
     },
     clock: systemClock,
     logger,
@@ -183,9 +184,13 @@ const main = async (): Promise<void> => {
     bus,
     spawnAgents: useCases.spawnAgents,
     board: useCases.board,
+    tasks: useCases.tasks,
+    taskSessions: useCases.taskSessions,
+    clock: systemClock,
     peer: peerApiClient(peerApiFiles(config.socketPath)),
     scheduler: slots,
-    tasks: taskSessions,
+    taskRuntime,
+    onHandoff: (request) => taskRuntime.handoffRecorded(request.sessionId),
     logger,
     // Workers of the previous release may have written rows since the last prune.
     beforeStart: async (agentId) => {
@@ -210,7 +215,18 @@ const main = async (): Promise<void> => {
     logger,
   });
   handoffs.start();
-  taskSessions.start();
+  taskRuntime.start();
+  const router = new TaskRouter({
+    repos,
+    tasks: useCases.tasks,
+    sendMessage: (agentId, input) => supervisor.sendMessage(agentId, input),
+    startTaskSession: (taskId, options, actor) =>
+      supervisor.startTaskSession(taskId, options, actor),
+    logger,
+  });
+  const stopRouting = bus.subscribe((hostEvent) => {
+    if ('event' in hostEvent) router.handle(hostEvent.event);
+  });
 
   const link = createLinkServer({
     commands: supervisor,
@@ -224,6 +240,9 @@ const main = async (): Promise<void> => {
     transcripts,
     slashCommands: (cwd, account) => slashCommands.list(cwd, account),
     summarize: (input) => runtime.summarize(input),
+    taskEvent: (hostEvent) => {
+      if ('event' in hostEvent) router.handle(hostEvent.event);
+    },
     bus,
     logger,
   });
@@ -267,7 +286,9 @@ const main = async (): Promise<void> => {
     link.endStreams();
     link.server.closeIdleConnections();
     handoffs.close();
-    taskSessions.close();
+    taskRuntime.close();
+    stopRouting();
+    router.close();
     supervisor.close();
     void (inProcess?.shutdown('Interrupted: agent host stopped.') ?? Promise.resolve())
       .then(() => closed)

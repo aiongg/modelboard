@@ -12,7 +12,7 @@ import { AskAnswer, AskOption, StallReason, TurnEndKind } from './task.ts';
  * field or message type never changes the meaning of an existing one, and both sides ignore
  * what they do not know.
  */
-export const WORKER_PROTOCOL_VERSION = 3;
+export const WORKER_PROTOCOL_VERSION = 4;
 
 /**
  * The first protocol version whose workers take messages agents send with `agent_send`
@@ -20,6 +20,12 @@ export const WORKER_PROTOCOL_VERSION = 3;
  * turn's `hops` with its tool calls. Earlier workers would show such a message as the user's.
  */
 export const AGENT_MESSAGES_PROTOCOL = 3;
+
+/**
+ * The first protocol version whose workers know an agent's `taskId` and `role`. Earlier
+ * workers publish agents without them; the host fills them in from the database.
+ */
+export const TASK_SESSIONS_PROTOCOL = 4;
 
 export const workerPaths = {
   hello: () => '/worker/hello',

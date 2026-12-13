@@ -8,6 +8,7 @@ import type {
   ItemKind,
   Rect,
   ProjectId,
+  TaskId,
 } from '@modelboard/shared';
 import { z } from 'zod';
 import { applyItemPatch, nextZ, itemUpserted } from '../domain/board-item.ts';
@@ -39,6 +40,28 @@ export interface BoardCreateInput {
   data: unknown;
   /** Item to place the new one next to; defaults to the caller's window. */
   near?: ItemId | undefined;
+  /** Makes the item a card of a task of the caller's project, posted by the caller. */
+  card?: CardFields | undefined;
+}
+
+export interface CardFields {
+  taskId: TaskId;
+  pinned?: boolean | undefined;
+  /** A card of the same task that the new one replaces as a newer version. */
+  supersedesId?: ItemId | undefined;
+}
+
+/** A card as the card operations list it. */
+export interface CardListing extends BoardItemRef {
+  taskId: TaskId;
+  summary: string;
+  pinned: boolean;
+  supersedesId: ItemId | null;
+}
+
+/** Limits read, update and delete to a task's cards. */
+export interface ItemScope {
+  cardsOnly?: boolean;
 }
 
 export interface BoardUpdateInput {
@@ -110,11 +133,31 @@ export const makeBoardOperations = (
     return caller;
   };
 
-  /** The item, if it is on the caller's board. */
-  const itemFor = async (r: Repositories, caller: Agent, itemId: ItemId): Promise<BoardItem> => {
+  /** The item, if it is on the caller's board (and a card, when the scope says so). */
+  const itemFor = async (
+    r: Repositories,
+    caller: Agent,
+    itemId: ItemId,
+    scope: ItemScope = {},
+  ): Promise<BoardItem> => {
     const located = await r.items.findById(itemId);
     if (located?.projectId !== caller.projectId) throw new NotFoundError('item', itemId);
+    if (scope.cardsOnly === true && located.item.taskId === null) {
+      throw new NotFoundError('card', itemId);
+    }
     return located.item;
+  };
+
+  /** The card's task is of the caller's project; a superseded card is of the same task. */
+  const checkCard = async (r: Repositories, caller: Agent, card: CardFields): Promise<void> => {
+    const [task, old] = await Promise.all([
+      r.tasks.findById(card.taskId),
+      card.supersedesId === undefined ? undefined : r.items.findById(card.supersedesId),
+    ]);
+    if (task?.projectId !== caller.projectId) throw new NotFoundError('task', card.taskId);
+    if (card.supersedesId !== undefined && old?.item.taskId !== card.taskId) {
+      throw new InvalidInputError(`Card ${card.supersedesId} is not a card of this task`);
+    }
   };
 
   return {
@@ -142,9 +185,39 @@ export const makeBoardOperations = (
       };
     },
 
-    read: async (callerId: AgentId, itemId: ItemId, detail?: string): Promise<BoardReadResult> => {
+    /** The cards of the tasks given, of the caller's project, oldest first. */
+    listCards: async (callerId: AgentId, taskIds: readonly TaskId[]): Promise<CardListing[]> => {
       const caller = await callerOf(repos, callerId);
-      const item = await itemFor(repos, caller, itemId);
+      const [tasks, items] = await Promise.all([
+        repos.tasks.findByIds(taskIds),
+        repos.items.listByTasks(taskIds),
+      ]);
+      const own = new Set(tasks.filter((t) => t.projectId === caller.projectId).map((t) => t.id));
+      const agents = await repos.agents.listByProject(caller.projectId);
+      const view = { agents: new Map(agents.map((a) => [a.id, a])) };
+      return items.flatMap((item) =>
+        item.taskId !== null && own.has(item.taskId)
+          ? [
+              {
+                ...refOf(item),
+                taskId: item.taskId,
+                summary: kindHandler(item.kind).summary(item, view),
+                pinned: item.pinned,
+                supersedesId: item.supersedesId,
+              },
+            ]
+          : [],
+      );
+    },
+
+    read: async (
+      callerId: AgentId,
+      itemId: ItemId,
+      detail?: string,
+      scope: ItemScope = {},
+    ): Promise<BoardReadResult> => {
+      const caller = await callerOf(repos, callerId);
+      const item = await itemFor(repos, caller, itemId, scope);
       const handler = kindHandler(item.kind);
       if (detail !== undefined && !(detail in handler.readDetails)) {
         throw new InvalidInputError(`A ${item.kind} has no detail "${detail}"`);
@@ -178,15 +251,20 @@ export const makeBoardOperations = (
           r.settings.get(),
         ]);
         if (!project || !board) throw new NotFoundError('project', caller.projectId);
+        const card = input.card;
+        if (card) await checkCard(r, caller, card);
         const anchor =
           input.near === undefined
             ? items.find((i) => i.kind === 'agent' && i.data.agentId === callerId)
             : await itemFor(r, caller, input.near);
         const size = create.defaultSize ?? defaultItemSize(input.kind, settings.windowSize);
-        const [rect] = placeInRowRightOf(anchor ?? ORIGIN_ANCHOR, [size], items);
+        // A card has no place on the canvas.
+        const [rect] = card
+          ? [{ x: 0, y: 0, ...size }]
+          : placeInRowRightOf(anchor ?? ORIGIN_ANCHOR, [size], items);
         if (!rect) throw new Error('placement returned no rect');
         const maxZ = items.reduce<number | null>((max, i) => Math.max(max ?? i.z, i.z), null);
-        const created = create.build(data, {
+        const built = create.build(data, {
           boardId: board.id,
           itemId: newItemId(),
           rect,
@@ -195,10 +273,19 @@ export const makeBoardOperations = (
           projectPath: project.path,
           callerAgentId: callerId,
         });
+        const created: BoardItem = card
+          ? {
+              ...built,
+              taskId: card.taskId,
+              pinned: card.pinned ?? false,
+              sourceSessionId: callerId,
+              supersedesId: card.supersedesId ?? null,
+            }
+          : built;
         await r.items.insert(created);
         return { item: created, projectId: caller.projectId };
       });
-      events.publish(projectId, { type: 'board.item_upserted', item });
+      for (const event of itemUpserted(item)) events.publish(projectId, event);
       return refOf(item);
     },
 
@@ -210,6 +297,7 @@ export const makeBoardOperations = (
       callerId: AgentId,
       itemId: ItemId,
       input: BoardUpdateInput,
+      scope: ItemScope = {},
     ): Promise<BoardItemRef & { textLength?: number }> => {
       const changesData = input.data !== undefined && Object.keys(input.data).length > 0;
       const edits = input.edits;
@@ -228,7 +316,7 @@ export const makeBoardOperations = (
       for (let round = 0; ; round++) {
         const outcome = await tx.run(async (r) => {
           const caller = await callerOf(r, callerId);
-          const item = await itemFor(r, caller, itemId);
+          const item = await itemFor(r, caller, itemId, scope);
           let patchData: Record<string, unknown> | undefined;
           if (edits !== undefined) {
             const handler = kindHandler(item.kind);
@@ -276,12 +364,15 @@ export const makeBoardOperations = (
     },
 
     /** Returns false when the item was already gone. */
-    delete: async (callerId: AgentId, itemId: ItemId): Promise<boolean> => {
+    delete: async (callerId: AgentId, itemId: ItemId, scope: ItemScope = {}): Promise<boolean> => {
       const deleted = await tx.run(async (r) => {
         const caller = await callerOf(r, callerId);
         const located = await r.items.findById(itemId);
         if (!located) return null;
         if (located.projectId !== caller.projectId) throw new NotFoundError('item', itemId);
+        if (scope.cardsOnly === true && located.item.taskId === null) {
+          throw new NotFoundError('card', itemId);
+        }
         if (!kindHandler(located.item.kind).deletable) {
           throw new InvalidInputError(`A ${located.item.kind} cannot be deleted here`);
         }

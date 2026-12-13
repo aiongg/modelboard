@@ -489,11 +489,16 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
 
     /**
      * The agent host records how a turn ended and whether the task stalled; a turn end given
-     * without a stall clears the task's stall. Undefined fields stay as they are.
+     * without a stall clears the task's stall; a report also rewrites the state. Undefined
+     * fields stay as they are.
      */
     recordTurn: (
       id: TaskId,
-      fields: { lastTurn?: TaskTurn | null | undefined; stall?: TaskStall | null | undefined },
+      fields: {
+        lastTurn?: TaskTurn | null | undefined;
+        stall?: TaskStall | null | undefined;
+        state?: string | undefined;
+      },
     ): Promise<Task> =>
       commit(async (r, out) => {
         const existing = await mustFind(r, id);

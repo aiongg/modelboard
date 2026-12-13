@@ -18,16 +18,54 @@ export const PEER_TOOL_NAMES = {
   send: 'agent_send',
 } as const;
 
-/** A host tool's name as Claude Code reports it in transcripts, e.g. `mcp__modelboard__board_read`. */
-export const hostToolName = (name: string): string => `mcp__${HOST_MCP_SERVER}__${name}`;
+/** The tools of a session's task (design §4.1), bound to the calling session's task. */
+export const TASK_TOOL_NAMES = {
+  get: 'task_get',
+  report: 'report',
+  ask: 'ask',
+  show: 'show',
+  close: 'close',
+  handoff: 'handoff',
+  create: 'task_create',
+  list: 'task_list',
+  read: 'task_read',
+  message: 'task_message',
+  askAnswer: 'ask_answer',
+  askEscalate: 'ask_escalate',
+} as const;
+
+/** The board tools scoped to a task's cards. */
+export const CARD_TOOL_NAMES = {
+  list: 'card_list',
+  read: 'card_read',
+  create: 'card_create',
+  update: 'card_update',
+  delete: 'card_delete',
+} as const;
 
 /**
- * The tools that end a task session's turn legitimately (design §4.2). A turn on a task that
- * calls none of them is held once by the Stop hook.
+ * The calls that end a turn on a task legitimately (design §4.2). A worker sees every host tool
+ * it forwards, so it tracks per turn whether one of these was made.
  */
-export const PROTOCOL_TOOL_NAMES = ['report', 'ask', 'close', 'handoff'] as const;
+export const PROTOCOL_TOOL_NAMES = [
+  TASK_TOOL_NAMES.report,
+  TASK_TOOL_NAMES.ask,
+  TASK_TOOL_NAMES.close,
+  TASK_TOOL_NAMES.handoff,
+] as const;
 export type ProtocolToolName = (typeof PROTOCOL_TOOL_NAMES)[number];
 
-/** The protocol tool a transcript tool name refers to, or null. */
-export const protocolToolOf = (transcriptName: string): ProtocolToolName | null =>
-  PROTOCOL_TOOL_NAMES.find((name) => hostToolName(name) === transcriptName) ?? null;
+const PROTOCOL_SET: ReadonlySet<string> = new Set(PROTOCOL_TOOL_NAMES);
+
+/**
+ * The protocol call a host tool name stands for, by its bare name (`report`) or as Claude Code
+ * reports it (`mcp__modelboard__report`); null for any other tool.
+ */
+export const protocolCallOf = (toolName: string): ProtocolToolName | null => {
+  const prefix = `mcp__${HOST_MCP_SERVER}__`;
+  const bare = toolName.startsWith(prefix) ? toolName.slice(prefix.length) : toolName;
+  return PROTOCOL_SET.has(bare) ? (bare as ProtocolToolName) : null;
+};
+
+/** A host tool's name as Claude Code reports it in transcripts, e.g. `mcp__modelboard__board_read`. */
+export const hostToolName = (name: string): string => `mcp__${HOST_MCP_SERVER}__${name}`;

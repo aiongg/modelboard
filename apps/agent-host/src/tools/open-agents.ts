@@ -46,12 +46,26 @@ const spec = {
   inputShape,
 };
 
-/** The `open_agents` tool for one agent's sessions, run where the agent host's use cases are. */
-export const openAgentsTool = (deps: OpenAgentsDeps, parentAgentId: AgentId): HostTool =>
+/** One agent `open_agents` asked for. */
+export type OpenAgentSpec = z.output<typeof inputShape.agents>[number];
+
+/**
+ * The `open_agents` tool for one agent's sessions, run where the agent host's use cases are.
+ * `asSubTasks` handles a call from a session on a task (workers of earlier releases still
+ * offer the tool); it returns null for a chat, which opens agents as before.
+ */
+export const openAgentsTool = (
+  deps: OpenAgentsDeps,
+  parentAgentId: AgentId,
+  asSubTasks: (agents: readonly OpenAgentSpec[]) => Promise<ToolOutcome | null> = () =>
+    Promise.resolve(null),
+): HostTool =>
   defineHostTool({
     ...spec,
     handler: async ({ agents }) => {
       try {
+        const handled = await asSubTasks(agents);
+        if (handled) return handled;
         const spawned = await deps.spawnAgents(
           parentAgentId,
           agents.map((a) => ({

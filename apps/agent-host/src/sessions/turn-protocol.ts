@@ -1,4 +1,4 @@
-import { protocolToolOf } from '@modelboard/shared';
+import { protocolCallOf } from '@modelboard/shared';
 import type {
   ProtocolToolName,
   Timestamp,
@@ -88,7 +88,7 @@ export class TurnProtocol {
 
   /** A main-conversation tool call finished; a failed protocol call does not count. */
   noteToolCall(transcriptName: string, failed: boolean): void {
-    const name = protocolToolOf(transcriptName);
+    const name = protocolCallOf(transcriptName);
     if (name !== null && !failed) this.#calls.push(name);
   }
 
