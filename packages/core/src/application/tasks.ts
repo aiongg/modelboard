@@ -566,12 +566,14 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
         const dependents = unique(sourceIn.map((d) => d.taskId)).filter(
           (id) => id !== source.id && id !== target.id,
         );
-        const [sessions, cards, asks, slots, dependentsOut] = await Promise.all([
+        const [sessions, cards, asks, slots, dependentsOut, dependentTasks] = await Promise.all([
           r.agents.listByTasks([source.id, target.id]),
           r.items.listByTasks([source.id]),
           r.asks.listByTasks([source.id], false),
           r.boardSlots.list(),
           r.taskDependencies.listByTasks(dependents),
+          // Dependents may be in other projects.
+          r.tasks.findByIds(dependents),
         ]);
         const now = clock.now();
         const sourceKey = taskKey(project?.key ?? '', source.number);
@@ -581,6 +583,8 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
         await r.taskEvents.moveToTask(source.id, target.id);
 
         // The target: a target below the source takes the source's place in the tree.
+        const requesterId =
+          target.requesterId === source.id ? source.requesterId : target.requesterId;
         let next: Task = {
           ...target,
           aliases: unique([...target.aliases, sourceKey, ...source.aliases])
@@ -589,7 +593,7 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
           labels: unique([...target.labels, ...source.labels]).slice(0, TASK_LABELS_MAX),
           starred: target.starred || source.starred,
           ownerReview: target.ownerReview || source.ownerReview,
-          requesterId: target.requesterId === source.id ? source.requesterId : target.requesterId,
+          requesterId: requesterId === target.id ? null : requesterId,
           state: target.state === '' ? source.state : target.state,
           lastTurn: target.lastTurn ?? source.lastTurn,
           updatedAt: now,
@@ -693,7 +697,10 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
             id,
             had || !was ? kept : [...kept, { ...was, dependsOnId: target.id }],
           );
-          const dependent = { id, projectId: source.projectId };
+          const dependent = {
+            id,
+            projectId: dependentTasks.find((t) => t.id === id)?.projectId ?? source.projectId,
+          };
           await journal(
             r,
             out,
@@ -811,6 +818,8 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
           closeEvidence: [],
           review: null,
           stall: null,
+          // Open again, it is a task of its own: its links lead to it.
+          mergedInto: null,
           updatedAt: now,
         };
         await r.tasks.update(next);

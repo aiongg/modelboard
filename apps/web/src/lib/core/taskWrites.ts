@@ -143,6 +143,7 @@ export const withTaskWrites = (
           closedAt: null,
           closeSummary: null,
           closeEvidence: [],
+          mergedInto: null,
         };
         break;
       case 'seen':
