@@ -82,12 +82,14 @@ export class KyselyBoardItemRepository implements BoardItemRepository {
     return undefined;
   }
 
-  async listByProject(projectId: ProjectId): Promise<BoardItem[]> {
-    const rows = await this.db
+  async listByProject(projectId: ProjectId, withCards = false): Promise<BoardItem[]> {
+    let query = this.db
       .selectFrom('board_items')
       .innerJoin('boards', 'boards.id', 'board_items.board_id')
       .selectAll('board_items')
-      .where('boards.project_id', '=', projectId)
+      .where('boards.project_id', '=', projectId);
+    if (!withCards) query = query.where('board_items.task_id', 'is', null);
+    const rows = await query
       .orderBy('board_items.z')
       .orderBy('board_items.created_at')
       .orderBy('board_items.id')

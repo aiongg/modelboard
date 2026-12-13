@@ -48,6 +48,17 @@ describe('placeOnBoard', () => {
     expect(placeOnBoard(once ?? [], ref(9), 0)).toEqual(once);
   });
 
+  it('shifts tiles past reserved slots and never onto them', () => {
+    const slots = board([0, 1], [1, 2], [3, 3]);
+    expect(layout(placeOnBoard(slots, ref(9), 0, new Set([2])))).toEqual([
+      [0, 9],
+      [1, 1],
+      [3, 2],
+      [4, 3],
+    ]);
+    expect(placeOnBoard(slots, ref(9), 2, new Set([2]))).toBeUndefined();
+  });
+
   it('refuses a shift past the last slot', () => {
     const full = Array.from({ length: BOARD_SLOTS_MAX }, (_, i): [number, number] => [i, i + 1]);
     expect(placeOnBoard(board(...full), ref(9999), 0)).toBeUndefined();

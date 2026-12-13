@@ -8,7 +8,7 @@ import type {
   TaskId,
   UpdateBoardItemPatch,
 } from '@modelboard/shared';
-import { applyItemPatch, buildCreatedItem, nextZ } from '../domain/board-item.ts';
+import { applyItemPatch, buildCreatedItem, itemUpserted, nextZ } from '../domain/board-item.ts';
 import { ConflictError, InvalidInputError, NotFoundError } from '../domain/errors.ts';
 import type { Repositories } from '../domain/ports.ts';
 import type { CoreDeps } from './deps.ts';
@@ -53,21 +53,21 @@ export const makeItemUseCases = ({ tx, clock, events }: CoreDeps) => ({
       return { item, created: true, projectId: board.projectId };
     });
     if (result.created) {
-      events.publish(result.projectId, { type: 'board.item_upserted', item: result.item });
+      for (const event of itemUpserted(result.item)) events.publish(result.projectId, event);
     }
     return { item: result.item, created: result.created };
   },
 
   updateItem: async (id: ItemId, patch: UpdateBoardItemPatch): Promise<BoardItem> => {
-    const { item, projectId } = await tx.run(async (r) => {
+    const { item, before, projectId } = await tx.run(async (r) => {
       const existing = await r.items.findById(id);
       if (!existing) throw new NotFoundError('item', id);
       await checkCardTask(r, patch.taskId, existing.projectId);
       const updated = applyItemPatch(existing.item, patch, clock.now());
       await r.items.update(updated);
-      return { item: updated, projectId: existing.projectId };
+      return { item: updated, before: existing.item, projectId: existing.projectId };
     });
-    events.publish(projectId, { type: 'board.item_upserted', item });
+    for (const event of itemUpserted(item, before)) events.publish(projectId, event);
     return item;
   },
 

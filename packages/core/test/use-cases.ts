@@ -36,6 +36,7 @@ export const testUseCases = (database: AppDatabase): TestUseCases => {
     tx: new KyselyTransactionRunner(database),
     clock: systemClock,
     events: { publish: () => undefined },
+    boardEvents: { publishBoard: () => undefined },
     fs: new NodeFileSystem(home),
     accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve('/x') },
     chatSearch: NO_CHAT_SEARCH,

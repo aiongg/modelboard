@@ -87,8 +87,9 @@ const main = async (): Promise<void> => {
       hub.close();
     },
   });
-  const unsubscribeHost = host.subscribe(({ projectId, event }) => {
-    hub.publish(projectId, event);
+  const unsubscribeHost = host.subscribe((hostEvent) => {
+    if ('board' in hostEvent) hub.publishBoard(hostEvent.board);
+    else hub.publish(hostEvent.projectId, hostEvent.event);
   });
   const fs = new NodeFileSystem(config.homeDir);
   const accounts = new ClaudeAccountDirectory(config.claudeAccountCmd);
@@ -126,6 +127,7 @@ const main = async (): Promise<void> => {
     tx,
     clock: systemClock,
     events: hub,
+    boardEvents: hub,
     fs,
     accounts,
     chatSearch: new CommandChatSearch(config.chatSearchCmd),
@@ -136,6 +138,7 @@ const main = async (): Promise<void> => {
     git: new GitCli(),
   });
   const boardSlots = makeBoardSlotUseCases({ repos, tx, events: hub });
+  await useCases.projects.assignMissingKeys();
   const githubSummaries = makeGithubSummaryUseCases({
     repos,
     github,

@@ -28,6 +28,7 @@ const snapshot = (sessions: FeedAgent[]): TaskFeedMessage => ({
   type: 'snapshot',
   tasks: [],
   dependencies: [],
+  dependsOn: [],
   asks: [],
   sessions,
   chats: [],

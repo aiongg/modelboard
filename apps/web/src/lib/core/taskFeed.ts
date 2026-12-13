@@ -8,6 +8,7 @@ import {
   type TaskDependency,
   type TaskFeedMessage,
   type TaskId,
+  type TaskRef,
   type TaskStatus,
 } from '@modelboard/shared';
 import { mergeFeedAgent } from './taskWrites.ts';
@@ -17,6 +18,8 @@ export interface FeedState {
   /** Open tasks, and tasks closed since the snapshot. */
   readonly tasks: ReadonlyMap<TaskId, Task>;
   readonly dependencies: readonly TaskDependency[];
+  /** Tasks depended on, from any project, as the snapshot found them. */
+  readonly targets: ReadonlyMap<TaskId, TaskRef>;
   /** Sessions of the tasks, and chats (agents without a task). */
   readonly agents: ReadonlyMap<AgentId, FeedAgent>;
   readonly briefs: ReadonlyMap<TaskId, TaskBriefExcerpt>;
@@ -25,6 +28,7 @@ export interface FeedState {
 export const EMPTY_FEED: FeedState = {
   tasks: new Map(),
   dependencies: [],
+  targets: new Map(),
   agents: new Map(),
   briefs: new Map(),
 };
@@ -60,6 +64,7 @@ export const reduceFeed = (state: FeedState, message: TaskFeedMessage): FeedStat
       return {
         tasks: new Map(message.tasks.map((t) => [t.id, t])),
         dependencies: message.dependencies,
+        targets: new Map(message.dependsOn.map((t) => [t.id, t])),
         agents: new Map([...message.sessions, ...message.chats].map((a) => [a.id, a])),
         briefs: new Map(message.briefs.map((b) => [b.taskId, b])),
       };
@@ -164,12 +169,14 @@ export const mergeFeeds = (
   agents: ReadonlyMap<AgentId, FeedAgent>;
   briefs: ReadonlyMap<TaskId, TaskBriefExcerpt>;
   dependsOn: ReadonlyMap<TaskId, TaskId[]>;
+  targets: ReadonlyMap<TaskId, TaskRef>;
 } => {
   const all = [...feeds];
   return {
     tasks: new Map(all.flatMap((f) => [...f.tasks])),
     agents: new Map(all.flatMap((f) => [...f.agents])),
     briefs: new Map(all.flatMap((f) => [...f.briefs])),
+    targets: new Map(all.flatMap((f) => [...f.targets])),
     dependsOn: new Map(
       [
         ...groupBy(

@@ -36,23 +36,36 @@ export const removeFromBoard = (slots: readonly BoardSlot[], ref: BoardSlotRef):
 /**
  * The slots with `ref` at `index`, like an app icon dropped on a phone's home screen: an item
  * already on the board moves (its old slot empties), and when `index` is taken, it and the
- * tiles after it up to the next empty slot shift along by one. Placing an item where it already
- * is changes nothing. Undefined when the shift would run past the last slot.
+ * tiles after it up to the next empty slot shift along by one. `reserved` slots hold what this
+ * release cannot read: they count as taken and never move, so tiles shift past them. Placing an
+ * item where it already is changes nothing. Undefined when `index` is reserved or the shift
+ * would run past the last slot.
  */
 export const placeOnBoard = (
   slots: readonly BoardSlot[],
   ref: BoardSlotRef,
   index: number,
+  reserved: ReadonlySet<number> = new Set(),
 ): BoardSlot[] | undefined => {
   const current = slots.find((s) => sameSlotRef(s.ref, ref));
   if (current?.index === index) return [...slots].sort(byIndex);
+  if (reserved.has(index)) return undefined;
   const others = removeFromBoard(slots, ref);
-  const taken = new Set(others.map((s) => s.index));
-  let gap = index;
-  while (taken.has(gap)) gap++;
+  const taken = new Map(others.map((s) => [s.index, s]));
+  // The run of free-to-move positions from `index` up to the first gap, skipping reserved ones.
+  const run = [index];
+  for (let p = index; taken.has(p);) {
+    do {
+      p++;
+    } while (reserved.has(p));
+    run.push(p);
+  }
+  const gap = run[run.length - 1] ?? index;
   if (gap >= BOARD_SLOTS_MAX) return undefined;
-  const shifted = others.map((s) =>
-    s.index >= index && s.index < gap ? { ...s, index: s.index + 1 } : s,
-  );
+  const moved = new Map<number, number>(run.slice(0, -1).map((p, i) => [p, run[i + 1] ?? p]));
+  const shifted = others.map((s) => {
+    const to = moved.get(s.index);
+    return to === undefined ? s : { ...s, index: to };
+  });
   return [...shifted, { index, ref }].sort(byIndex);
 };

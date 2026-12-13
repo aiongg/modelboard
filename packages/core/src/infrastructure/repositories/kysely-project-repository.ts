@@ -67,6 +67,17 @@ export class KyselyProjectRepository implements ProjectRepository {
     await this.db.updateTable('projects').set(fields).where('id', '=', id).execute();
   }
 
+  async listMissingKeys(): Promise<{ id: ProjectId; path: string }[]> {
+    const rows = await this.db
+      .selectFrom('projects')
+      .select(['id', 'path'])
+      .where((eb) => eb.or([eb('key', 'is', null), eb('color', 'is', null)]))
+      .orderBy('created_at')
+      .orderBy('id')
+      .execute();
+    return rows.map((r) => ({ id: r.id as ProjectId, path: r.path }));
+  }
+
   async takeTaskNumber(id: ProjectId): Promise<number | undefined> {
     // One statement, so it takes the write lock at once and two writers never read the same number.
     const row = await this.db

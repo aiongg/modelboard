@@ -21,6 +21,33 @@ import { closeProject, nextTabIndex, reopenProject } from '../domain/project.ts'
 import type { CoreDeps } from './deps.ts';
 
 /**
+ * Gives a free key and a colour to projects written without them (by the api of a release
+ * before tasks, still running while this one starts). Runs inside the caller's transaction;
+ * returns the projects it changed.
+ */
+export const assignMissingKeys = async (repos: Repositories): Promise<Project[]> => {
+  const missing = await repos.projects.listMissingKeys();
+  if (missing.length === 0) return [];
+  const all = await repos.projects.list();
+  const fixing = new Set<string>(missing.map((m) => m.id));
+  const keys = all.filter((p) => !fixing.has(p.id)).map((p) => p.key);
+  const colors = all.filter((p) => !fixing.has(p.id)).map((p) => p.color);
+  const changed: Project[] = [];
+  for (const project of all.filter((p) => fixing.has(p.id))) {
+    const fixed = {
+      ...project,
+      key: deriveProjectKey(project.path, keys),
+      color: pickProjectColor(colors),
+    };
+    keys.push(fixed.key);
+    colors.push(fixed.color);
+    await repos.projects.update(fixed);
+    changed.push(fixed);
+  }
+  return changed;
+};
+
+/**
  * Opens the project at `realPath`, creating it and its board when the path is new. Runs
  * inside the caller's transaction.
  */
@@ -30,6 +57,7 @@ export const ensureOpenProject = async (
   realPath: string,
   now: Timestamp,
 ): Promise<{ project: Project; created: boolean }> => {
+  await assignMissingKeys(repos);
   const [byPath, maxTab, all] = await Promise.all([
     repos.projects.findByPath(realPath),
     repos.projects.maxTabIndex(),
@@ -64,6 +92,15 @@ export const ensureOpenProject = async (
 
 export const makeProjectUseCases = ({ repos, tx, clock, fs, events }: CoreDeps) => ({
   listProjects: (): Promise<Project[]> => repos.projects.list(),
+
+  /** See `assignMissingKeys`; the server runs it as it starts. */
+  assignMissingKeys: async (): Promise<Project[]> => {
+    const changed = await tx.run(assignMissingKeys);
+    for (const project of changed) {
+      events.publish(project.id, { type: 'project.upserted', project });
+    }
+    return changed;
+  },
 
   getProject: async (id: ProjectId): Promise<Project> => {
     const project = await repos.projects.findById(id);

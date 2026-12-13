@@ -50,6 +50,8 @@ export interface ProjectRepository {
   update(project: Project): Promise<void>;
   /** Highest tabIndex among open projects, or null when none is open. */
   maxTabIndex(): Promise<number | null>;
+  /** Projects written without a key or colour (by a release before tasks). */
+  listMissingKeys(): Promise<{ id: ProjectId; path: string }[]>;
   /** The project's next task number, counted up so it is never given out again. */
   takeTaskNumber(id: ProjectId): Promise<number | undefined>;
 }
@@ -66,8 +68,11 @@ export interface LocatedItem {
 }
 
 export interface BoardItemRepository {
-  /** Items on the project's board, back to front (z, then createdAt). */
-  listByProject(projectId: ProjectId): Promise<BoardItem[]>;
+  /**
+   * Items on the project's canvas, back to front (z, then createdAt). Tasks' cards only when
+   * `withCards`.
+   */
+  listByProject(projectId: ProjectId, withCards?: boolean): Promise<BoardItem[]>;
   /** The tasks' cards, oldest first; only those of `kinds` when given. */
   listByTasks(taskIds: readonly TaskId[], kinds?: readonly ItemKind[]): Promise<BoardItem[]>;
   findById(id: ItemId): Promise<LocatedItem | undefined>;
@@ -268,10 +273,12 @@ export interface TaskEventRepository {
 export interface BoardSlotRepository {
   /** Filled slots by index. */
   list(): Promise<BoardSlot[]>;
-  /** Makes the board hold exactly `slots`. */
+  /** Makes the board hold exactly `slots`, besides the reserved slots. */
   replaceAll(slots: readonly BoardSlot[]): Promise<void>;
-  /** Empties the slots holding any of `refs`. */
-  remove(refs: readonly BoardSlotRef[]): Promise<void>;
+  /** Slots holding what this release cannot read; they stay as they are. */
+  reservedIndexes(): Promise<Set<number>>;
+  /** Empties the slots holding any of `refs`; returns how many it emptied. */
+  remove(refs: readonly BoardSlotRef[]): Promise<number>;
 }
 
 export interface Repositories {

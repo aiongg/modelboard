@@ -95,7 +95,7 @@ export class TasksStore {
     openAsksOf: (id) => this.#deps.asks.openFor(id),
     dependsOn: (id) => this.#merged.dependsOn.get(id) ?? [],
     isClosed: (id) => {
-      const task = this.#shown.get(id);
+      const task = this.#shown.get(id) ?? this.#merged.targets.get(id);
       return task !== undefined && task.lifecycle !== 'open';
     },
     openChildren: (id) => this.#openChildren.get(id)?.length ?? 0,
