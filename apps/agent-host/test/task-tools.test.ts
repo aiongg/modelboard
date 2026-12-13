@@ -503,4 +503,36 @@ describe('task tools', () => {
     });
     expect(toParent()).toHaveLength(1);
   });
+  it('delivers an answer recorded while the host was down once, after it starts', async () => {
+    const { json, taskWithSession, toolDeps, useCases, repos, sent } = await setup();
+    const routerFor = () =>
+      new TaskRouter({
+        repos,
+        tasks: useCases.tasks,
+        sendMessage: toolDeps.sendMessage,
+        startTaskSession: (taskId, options, actor) =>
+          startTaskSession(toolDeps, taskId, options, actor),
+        logger: { warn: () => undefined, error: () => undefined },
+        setTimer: () => undefined,
+      });
+    const { agent: parent } = await taskWithSession('Parent');
+    const { created } = (await json(parent.id, 'task_create', {
+      tasks: [{ title: 'Child', brief: 'c', start: 'now' }],
+    })) as { created: [{ session: AgentId }] };
+    const child = created[0].session;
+    // No router runs: the host is down while the ask is made and the owner answers.
+    const { askId } = (await json(child, 'ask', {
+      kind: 'question',
+      text: 'Which?',
+      blocking: true,
+    })) as { askId: AskId };
+    await useCases.tasks.answerAsk(askId, { optionId: null, text: 'This one' }, 'owner');
+    const answers = () =>
+      sent.filter((m) => m.agentId === child && m.input.text.includes('was answered'));
+    await routerFor().recover();
+    expect(answers()).toHaveLength(1);
+    expect(answers()[0]?.input.text).toContain('This one');
+    await routerFor().recover();
+    expect(answers()).toHaveLength(1);
+  });
 });

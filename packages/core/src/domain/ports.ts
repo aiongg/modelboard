@@ -33,6 +33,7 @@ import type {
   Task,
   TaskDependency,
   TaskEvent,
+  TaskEventType,
   TaskId,
   Timestamp,
   Project,
@@ -232,6 +233,8 @@ export interface TaskRepository {
   findByIds(ids: readonly TaskId[]): Promise<Task[]>;
   /** By parent, then rank; leaves out rows this release cannot read. */
   listByProject(projectId: ProjectId, lifecycle: 'open' | 'closed' | 'all'): Promise<Task[]>;
+  /** Open tasks, of any project, that are stalled and changed at or after `since`. */
+  listStalledSince(since: Timestamp): Promise<Task[]>;
   /** The tasks' direct sub-tasks, by rank. */
   listChildren(parentIds: readonly TaskId[]): Promise<Task[]>;
   /** Every task below `id`, at any depth. */
@@ -265,6 +268,8 @@ export interface TaskEventRepository {
   insert(event: TaskEvent): Promise<void>;
   /** The task's latest `limit` events, oldest first. */
   listByTask(taskId: TaskId, limit: number): Promise<TaskEvent[]>;
+  /** Events of the types given, of any task, at or after `since`, oldest first. */
+  listSince(types: readonly TaskEventType[], since: Timestamp): Promise<TaskEvent[]>;
 }
 
 export interface BoardSlotRepository {

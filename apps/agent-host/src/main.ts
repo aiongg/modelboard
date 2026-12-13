@@ -209,6 +209,9 @@ const main = async (): Promise<void> => {
       supervisor.startTaskSession(taskId, options, actor),
     logger,
   });
+  void router.recover().catch((err: unknown) => {
+    logger.error({ err }, 'routing missed task events failed');
+  });
   const stopRouting = bus.subscribe((hostEvent) => {
     if ('event' in hostEvent) router.handle(hostEvent.event);
   });

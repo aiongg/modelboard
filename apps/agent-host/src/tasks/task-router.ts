@@ -17,7 +17,9 @@ import type {
   ProjectEvent,
   Task,
   TaskEvent,
+  TaskEventType,
   TaskId,
+  Timestamp,
 } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { SessionOptions } from '../tools/task-binding.ts';
@@ -25,7 +27,10 @@ import { addChildEvent, NO_BATCHES, takeDueBatches } from './child-batch.ts';
 import type { BatchState, ChildEvent } from './child-batch.ts';
 
 export interface TaskRouterDeps {
-  repos: Pick<Repositories, 'tasks' | 'asks' | 'agents' | 'projects' | 'taskDependencies'>;
+  repos: Pick<
+    Repositories,
+    'tasks' | 'asks' | 'agents' | 'projects' | 'taskDependencies' | 'taskEvents'
+  >;
   tasks: Pick<TaskUseCases, 'escalateAsk' | 'appendJournal'>;
   sendMessage: (agentId: AgentId, input: InternalMessageInput) => Promise<void>;
   startTaskSession: (
@@ -39,6 +44,17 @@ export interface TaskRouterDeps {
 }
 
 const isSession = (actor: string): actor is AgentId => AgentId.safeParse(actor).success;
+
+/** Journal lines the router acts on. */
+const ROUTED: readonly TaskEventType[] = [
+  'ask_opened',
+  'ask_answered',
+  'ask_escalated',
+  'lifecycle_changed',
+];
+
+/** How far back a starting host looks for what it missed. */
+export const RECOVER_MS = 24 * 60 * 60 * 1_000;
 
 const firstLine = (text: string): string =>
   text.split('\n').find((line) => line.trim() !== '') ?? '';
@@ -68,7 +84,8 @@ export class TaskRouter {
   readonly #d: TaskRouterDeps;
   #batches: BatchState = NO_BATCHES;
   /** The stall each task was last seen with, so each stall is reported once. */
-  readonly #stalls = new Map<TaskId, string>();
+  /** Sources routed already, from the journal's delivery marks and in this process. */
+  readonly #seen = new Set<string>();
   /** Recent routed messages per sender and receiver, for `PEER_RATE`. */
   readonly #sent = new Map<string, number[]>();
   #closed = false;
@@ -89,6 +106,34 @@ export class TaskRouter {
     });
   }
 
+  /**
+   * Routes what the host missed while it was down: lines of the last `RECOVER_MS` and stalls
+   * since then that no delivery mark names. Call once at start.
+   */
+  async recover(): Promise<void> {
+    const since = new Date((this.#d.now ?? Date.now)() - RECOVER_MS).toISOString() as Timestamp;
+    const [lines, stalled] = await Promise.all([
+      this.#d.repos.taskEvents.listSince([...ROUTED, 'message_sent'], since),
+      this.#d.repos.tasks.listStalledSince(since),
+    ]);
+    for (const line of lines) {
+      if (line.type !== 'message_sent' || line.actor !== 'system') continue;
+      const ids = line.payload['delivered'];
+      if (Array.isArray(ids)) for (const id of ids) if (typeof id === 'string') this.#seen.add(id);
+    }
+    for (const line of lines) {
+      if (ROUTED.includes(line.type)) await this.#route({ type: 'task.event', event: line });
+    }
+    for (const task of stalled) await this.#onTask(task);
+  }
+
+  /** Marks `sourceIds` delivered to `taskId`'s session, so a restart does not route them again. */
+  async #delivered(taskId: TaskId, sourceIds: readonly string[]): Promise<void> {
+    await this.#d.tasks.appendJournal(taskId, 'system', 'message_sent', {
+      delivered: sourceIds,
+    });
+  }
+
   async #route(event: ProjectEvent): Promise<void> {
     if (event.type === 'task.upserted') {
       await this.#onTask(event.task);
@@ -96,6 +141,8 @@ export class TaskRouter {
     }
     if (event.type !== 'task.event') return;
     const line = event.event;
+    if (!ROUTED.includes(line.type) || this.#seen.has(line.id)) return;
+    this.#seen.add(line.id);
     switch (line.type) {
       case 'ask_opened':
         if (line.payload['audience'] === 'requester') await this.#toRequester(line);
@@ -109,7 +156,6 @@ export class TaskRouter {
       case 'lifecycle_changed': {
         const to = line.payload['to'];
         if (to !== 'done' && to !== 'dropped') return;
-        this.#stalls.delete(line.taskId);
         await this.#childEvent(line.taskId, 'closed', line);
         if (to === 'done') await this.#dependencyDone(line.taskId);
         return;
@@ -146,13 +192,11 @@ export class TaskRouter {
   }
 
   async #onTask(task: Task): Promise<void> {
-    if (task.stall === null) {
-      this.#stalls.delete(task.id);
-      return;
-    }
-    if (this.#stalls.get(task.id) === task.stall.at) return;
-    this.#stalls.set(task.id, task.stall.at);
-    await this.#childEvent(task.id, 'stalled', null, task);
+    if (task.stall === null) return;
+    const key = `stall:${task.id}:${task.stall.at}`;
+    if (this.#seen.has(key)) return;
+    this.#seen.add(key);
+    await this.#childEvent(task.id, 'stalled', key, task);
   }
 
   async #keyOf(task: Task): Promise<string> {
@@ -208,6 +252,7 @@ export class TaskRouter {
     if (!live) {
       try {
         await this.#d.startTaskSession(requester.id, { note: text }, ask.sessionId);
+        await this.#delivered(requester.id, [line.id]);
         return;
       } catch (err) {
         if (err instanceof SessionLimitError) {
@@ -225,6 +270,7 @@ export class TaskRouter {
       return;
     }
     await this.#d.sendMessage(target.id, fromAgent(ask.sessionId, text, hops));
+    await this.#delivered(requester.id, [line.id]);
   }
 
   /** Counts a routed message from `from` to `to`; false past `PEER_RATE`. */
@@ -264,14 +310,17 @@ export class TaskRouter {
       attachments: [],
       source,
     });
+    await this.#delivered(ask.taskId, [line.id]);
   }
 
   async #childEvent(
     childId: TaskId,
     kind: ChildEvent['kind'],
-    line: TaskEvent | null,
+    source: TaskEvent | string,
     known?: Task,
   ): Promise<void> {
+    const line = typeof source === 'string' ? null : source;
+    const sourceId = typeof source === 'string' ? source : source.id;
     const child = known ?? (await this.#d.repos.tasks.findById(childId));
     const target = child?.requesterId ?? child?.parentId ?? null;
     if (!child || target === null) return;
@@ -291,7 +340,7 @@ export class TaskRouter {
     const { state, opened } = addChildEvent(
       this.#batches,
       target,
-      { childId, kind, text: `${key} "${child.title}": ${detail}` },
+      { childId, kind, text: `${key} "${child.title}": ${detail}`, sourceIds: [sourceId] },
       now,
     );
     this.#batches = state;
@@ -326,6 +375,10 @@ export class TaskRouter {
       ].join('\n');
       try {
         await this.#d.sendMessage(live.id, fromAgent(childSession?.id ?? live.id, text));
+        await this.#delivered(
+          target,
+          events.flatMap((e) => e.sourceIds),
+        );
       } catch (err) {
         this.#d.logger.warn({ err, taskId: target }, 'waking a parent task failed');
       }
