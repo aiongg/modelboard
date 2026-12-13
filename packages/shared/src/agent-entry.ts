@@ -103,6 +103,27 @@ export const ThinkingEntry = EntryBase.extend({ kind: z.literal('thinking'), tex
 export const ToolResult = z.object({ text: z.string(), isError: z.boolean() });
 export type ToolResult = z.infer<typeof ToolResult>;
 
+export const SUBAGENT_STATUSES = ['running', 'done', 'failed'] as const;
+
+/**
+ * What the chat shows of a sub-agent run, on the Agent tool call that started it. The run's own
+ * steps are not in the transcript: `apiPaths.agentStepEntries` serves them on demand.
+ */
+export const SubagentStep = z.object({
+  /** The `subagent_type` the call asked for; null when it named none. */
+  agentType: z.string().nullable(),
+  description: z.string().nullable(),
+  model: z.string().nullable(),
+  status: z.enum(SUBAGENT_STATUSES),
+  startedAt: Timestamp.nullable(),
+  /** Null while running, or when the end is unknown. */
+  endedAt: Timestamp.nullable(),
+  /** Tool calls the sub-agent has made so far. */
+  toolCount: z.number().int().min(0),
+  tokens: z.number().int().min(0).nullable(),
+});
+export type SubagentStep = z.infer<typeof SubagentStep>;
+
 export const ToolCallEntry = EntryBase.extend({
   kind: z.literal('tool_call'),
   toolUseId: z.string().min(1),
@@ -111,6 +132,8 @@ export const ToolCallEntry = EntryBase.extend({
   /** Set for calls made inside a subagent. */
   parentToolUseId: z.string().min(1).nullable(),
   result: ToolResult.nullable(),
+  /** Set on Agent/Task calls. Workers of earlier releases send none. */
+  subagent: SubagentStep.nullable().default(null),
 });
 
 export const PERMISSION_DECISIONS = ['pending', 'allowed', 'denied'] as const;

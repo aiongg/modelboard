@@ -250,6 +250,48 @@ describe('TranscriptService', () => {
     expect(await service.listRecent(agentId, 2)).toEqual(all.slice(-2));
   });
 
+  it('refines an Agent call from its subagent files and serves the run on demand', async () => {
+    const session = [
+      userLine('go'),
+      assistantLine(
+        'msg_1',
+        toolUse('toolu_ag', 'Agent', { subagent_type: 'Explore', description: 'Find it' }),
+      ),
+      toolResultLine('toolu_ag', 'The report'),
+    ];
+    writeSession(dirA(), S1, session);
+    await repos.sessions.upsert(agentId, S1, NOW, dirA());
+    const dir = join(dirname(transcriptPath(dirA(), cwd, S1)), S1, 'subagents');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, 'agent-a1.meta.json'),
+      JSON.stringify({
+        toolUseId: 'toolu_ag',
+        agentType: 'Explore',
+        description: 'Find it',
+        finished: true,
+      }),
+    );
+    writeFileSync(
+      join(dir, 'agent-a1.jsonl'),
+      jsonl([
+        assistantLine('msg_s1', toolUse('toolu_in', 'Read', {})),
+        toolResultLine('toolu_in', 'file'),
+        assistantLine('msg_s2', text('Sub report')),
+      ]),
+    );
+
+    const call = (await service.listEntries(agentId, 0)).find((e) => e.kind === 'tool_call');
+    expect(call).toMatchObject({
+      toolUseId: 'toolu_ag',
+      subagent: { agentType: 'Explore', status: 'done', toolCount: 1 },
+    });
+    const run = await service.stepEntries(agentId, 'toolu_ag');
+    expect(summary(run)).toEqual(['tool_call:toolu_in', 'assistant_text:Sub report']);
+    expect(run.map((e) => e.seq)).toEqual([1, 2]);
+    expect(await service.stepEntries(agentId, 'toolu_unknown')).toEqual([]);
+  });
+
   it('shows a notice for a session file nobody has, unless its worker is still writing it', async () => {
     writeSession(dirA(), S1, [userLine('hello'), assistantLine('msg_1', text('Hi'))]);
     await repos.sessions.upsert(agentId, S1, NOW, dirA());

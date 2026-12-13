@@ -40,6 +40,8 @@ export interface AgentHostClient extends TranscriptReader {
   stop(agentId: AgentId): Promise<void>;
   /** The agent's transcript entries with seq above `after`, one page. */
   listEntries(agentId: AgentId, after: number): Promise<AgentEntry[]>;
+  /** The entries of the subagent run that tool call `toolUseId` started. */
+  listStepEntries(agentId: AgentId, toolUseId: string): Promise<AgentEntry[]>;
   /** Claude's session-file retention per account; fails when the host cannot be asked. */
   transcriptRetention(): Promise<TranscriptRetention[]>;
   listModels(): Promise<ModelOption[]>;

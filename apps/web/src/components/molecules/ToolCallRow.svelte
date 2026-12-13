@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { AgentEntry } from '@modelboard/shared';
   import Brain from '@lucide/svelte/icons/brain';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
@@ -7,15 +8,17 @@
   import type { Step } from '../../lib/core/transcript.ts';
   import Icon from '../atoms/Icon.svelte';
   import Spinner from '../atoms/Spinner.svelte';
+  import SubagentRow from './SubagentRow.svelte';
   import ToolCallRow from './ToolCallRow.svelte';
 
   interface Props {
     step: Step;
     /** The agent's turn is still running, so a call without a result is in progress. */
     running: boolean;
+    loadStepEntries?: ((toolUseId: string) => Promise<readonly AgentEntry[]>) | undefined;
   }
 
-  let { step, running }: Props = $props();
+  let { step, running, loadStepEntries }: Props = $props();
 
   /** Longest result shown; the rest is cut so huge outputs don't stall the page. */
   const MAX_RESULT = 6000;
@@ -37,49 +40,53 @@
   });
 </script>
 
-<li class="step" class:failed>
-  <button
-    type="button"
-    class="row"
-    aria-expanded={expanded}
-    onclick={() => {
-      expanded = !expanded;
-    }}
-  >
-    <span class="chevron" class:open={expanded}><Icon icon={ChevronRight} size={12} /></span>
-    <span class="kind"><Icon icon={step.kind === 'tool' ? Wrench : Brain} size={13} /></span>
-    <span class="name">{step.kind === 'tool' ? step.name : 'Thinking'}</span>
-    <span class="summary">{step.kind === 'tool' ? summary : step.text}</span>
-    {#if inProgress}
-      <Spinner size={11} label="Running" />
-    {:else if failed}
-      <span class="error-icon" title="Failed"><Icon icon={CircleAlert} size={13} /></span>
-    {/if}
-  </button>
-  {#if expanded}
-    <div class="details">
-      {#if step.kind === 'thinking'}
-        <p class="thinking">{step.text}</p>
-      {:else}
-        <p class="label">Input</p>
-        <pre class="code">{inputText}</pre>
-        <p class="label">{failed ? 'Error' : 'Result'}</p>
-        {#if resultText !== null}
-          <pre class="code" class:error={failed}>{resultText || '(empty)'}</pre>
-        {:else}
-          <p class="none">{running ? 'Running…' : 'No result'}</p>
-        {/if}
+{#if step.kind === 'tool' && step.subagent && loadStepEntries}
+  <SubagentRow {step} subagent={step.subagent} {running} {loadStepEntries} />
+{:else}
+  <li class="step" class:failed>
+    <button
+      type="button"
+      class="row"
+      aria-expanded={expanded}
+      onclick={() => {
+        expanded = !expanded;
+      }}
+    >
+      <span class="chevron" class:open={expanded}><Icon icon={ChevronRight} size={12} /></span>
+      <span class="kind"><Icon icon={step.kind === 'tool' ? Wrench : Brain} size={13} /></span>
+      <span class="name">{step.kind === 'tool' ? step.name : 'Thinking'}</span>
+      <span class="summary">{step.kind === 'tool' ? summary : step.text}</span>
+      {#if inProgress}
+        <Spinner size={11} label="Running" />
+      {:else if failed}
+        <span class="error-icon" title="Failed"><Icon icon={CircleAlert} size={13} /></span>
       {/if}
-    </div>
-  {/if}
-  {#if step.kind === 'tool' && step.children.length > 0}
-    <ul class="children">
-      {#each step.children as child (child.id)}
-        <ToolCallRow step={child} {running} />
-      {/each}
-    </ul>
-  {/if}
-</li>
+    </button>
+    {#if expanded}
+      <div class="details">
+        {#if step.kind === 'thinking'}
+          <p class="thinking">{step.text}</p>
+        {:else}
+          <p class="label">Input</p>
+          <pre class="code">{inputText}</pre>
+          <p class="label">{failed ? 'Error' : 'Result'}</p>
+          {#if resultText !== null}
+            <pre class="code" class:error={failed}>{resultText || '(empty)'}</pre>
+          {:else}
+            <p class="none">{running ? 'Running…' : 'No result'}</p>
+          {/if}
+        {/if}
+      </div>
+    {/if}
+    {#if step.kind === 'tool' && step.children.length > 0}
+      <ul class="children">
+        {#each step.children as child (child.id)}
+          <ToolCallRow step={child} {running} {loadStepEntries} />
+        {/each}
+      </ul>
+    {/if}
+  </li>
+{/if}
 
 <style>
   .step {

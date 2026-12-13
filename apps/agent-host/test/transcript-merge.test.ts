@@ -172,6 +172,7 @@ describe('mergeTranscript', () => {
           name: 'Bash',
           input: {},
           parentToolUseId: null,
+          subagent: null,
           result: { text: 'live result', isError: false },
         }),
         liveEntry('msg_4:0', p + 3),

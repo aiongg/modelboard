@@ -7,6 +7,7 @@ import type {
   MessageAttachment,
   MessageId,
   MessageSource,
+  SubagentStep,
   Timestamp,
   ToolResult,
 } from '@modelboard/shared';
@@ -51,6 +52,10 @@ export interface ToolStep {
   readonly name: string;
   readonly input: unknown;
   readonly result: ToolResult | null;
+  /** The tool call's id, which names its sub-agent run. */
+  readonly toolUseId: string;
+  /** Set on Agent calls: the sub-agent run's step line. */
+  readonly subagent: SubagentStep | null;
   /** Calls a subagent made inside this call. */
   readonly children: readonly ToolStep[];
 }
@@ -139,6 +144,8 @@ interface MutableToolStep {
   name: string;
   input: unknown;
   result: ToolResult | null;
+  toolUseId: string;
+  subagent: SubagentStep | null;
   children: MutableToolStep[];
 }
 
@@ -271,6 +278,8 @@ export const groupTranscript = ({
           name: entry.name,
           input: entry.input,
           result: entry.result,
+          toolUseId: entry.toolUseId,
+          subagent: entry.subagent,
           children: [],
         };
         toolsById.set(entry.toolUseId, step);

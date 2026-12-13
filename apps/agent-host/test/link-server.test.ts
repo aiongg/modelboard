@@ -64,6 +64,7 @@ beforeEach(async () => {
     models: () => Promise.resolve([...FALLBACK_MODELS]),
     transcriptRetention: () => Promise.resolve([]),
     entries,
+    stepEntries: () => Promise.resolve([]),
     transcripts,
     slashCommands: (cwd, account) =>
       Promise.resolve([{ name: cwd, description: account ?? '', argumentHint: '', aliases: [] }]),
@@ -101,6 +102,7 @@ describe('link server', () => {
       models: () => Promise.resolve([]),
       transcriptRetention: () => Promise.resolve([]),
       entries,
+      stepEntries: () => Promise.resolve([]),
       transcripts,
       slashCommands: () => Promise.resolve([]),
       summarize: () => Promise.reject(new Error('No model in tests')),

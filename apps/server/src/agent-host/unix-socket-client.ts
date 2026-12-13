@@ -147,6 +147,13 @@ export class UnixSocketAgentHostClient implements AgentHostClient {
     return ListEntriesResponse.parse(reply.body).entries;
   }
 
+  async listStepEntries(agentId: AgentId, toolUseId: string): Promise<AgentEntry[]> {
+    const path = internalPaths.agentStepEntries(agentId, toolUseId);
+    const reply = await this.#request('GET', path);
+    if (reply.status !== 200) throw replyError(path, reply);
+    return ListEntriesResponse.parse(reply.body).entries;
+  }
+
   listFirst(
     agentId: AgentId,
     limit: number,

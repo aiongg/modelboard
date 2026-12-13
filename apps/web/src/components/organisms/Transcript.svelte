@@ -1,6 +1,12 @@
 <script lang="ts">
   import ArrowDown from '@lucide/svelte/icons/arrow-down';
-  import type { AgentId, ItemId, MessageId, PermissionRequestId } from '@modelboard/shared';
+  import type {
+    AgentEntry,
+    AgentId,
+    ItemId,
+    MessageId,
+    PermissionRequestId,
+  } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
   import type { FileRef } from '../../lib/core/fileRefs.ts';
   import type { WrittenItem } from '../../lib/core/boardWrites.ts';
@@ -34,6 +40,8 @@
     linkFile?: (text: string) => FileRef | null;
     onOpenFile?: (ref: FileRef) => void;
     onRetry?: (messageId: MessageId) => void;
+    /** Loads a sub-agent run's entries; without it a sub-agent call has no expansion. */
+    loadStepEntries?: (toolUseId: string) => Promise<readonly AgentEntry[]>;
     onDecide?: (requestId: PermissionRequestId, decision: 'allow' | 'deny') => void;
     /** Shown after the last message in a chat, e.g. an offer to pick up in a new chat. */
     footer?: Snippet | undefined;
@@ -54,6 +62,7 @@
     linkFile,
     onOpenFile,
     onRetry,
+    loadStepEntries,
     onDecide,
     footer,
     empty,
@@ -235,6 +244,7 @@
       pending={group.pending}
       failed={group.failed}
       {running}
+      {loadStepEntries}
     />
   {:else if group.kind === 'written'}
     <ul class="written" aria-label="Board items this turn wrote">
