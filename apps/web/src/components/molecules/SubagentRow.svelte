@@ -28,26 +28,37 @@
   /** What the call's result says, when the run's own entries have no closing text. */
   const report = $derived(groups.some((g) => g.kind === 'text') ? null : step.result?.text);
 
-  // Loads when opened, and again while open as the run grows (its step line changes).
+  // Loads when opened, and again as the run grows (its step line changes). One request runs at
+  // a time; if the run moved meanwhile, one more follows when it returns.
+  const progress = $derived(`${subagent.toolCount}:${subagent.status}`);
+  let inFlight = false;
+  let loadedAt: string | null = null;
+  let alive = true;
+
+  const refresh = async (): Promise<void> => {
+    if (inFlight) return;
+    inFlight = true;
+    try {
+      while (alive && expanded && loadedAt !== progress) {
+        const wanted = progress;
+        try {
+          entries = await loadStepEntries(step.toolUseId);
+          failedToLoad = false;
+        } catch {
+          failedToLoad = true;
+        }
+        loadedAt = wanted;
+      }
+    } finally {
+      inFlight = false;
+    }
+  };
+
   $effect(() => {
-    if (!expanded) return;
-    // Read, so the effect runs again as the run grows.
-    const progress = `${subagent.toolCount}:${subagent.status}`;
-    if (progress === '') return;
-    let current = true;
-    loadStepEntries(step.toolUseId).then(
-      (list) => {
-        if (!current) return;
-        entries = list;
-        failedToLoad = false;
-      },
-      () => {
-        if (current) failedToLoad = true;
-      },
-    );
-    return () => {
-      current = false;
-    };
+    if (expanded) void refresh();
+  });
+  $effect(() => () => {
+    alive = false;
   });
 </script>
 

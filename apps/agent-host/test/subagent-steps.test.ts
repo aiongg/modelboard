@@ -1,7 +1,12 @@
 import type { AgentId, SubagentStep, Timestamp } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
 import type { FileEntry } from '../src/runtime/session-file.ts';
-import { parseSubagentMeta, runEntries, stepFromRun } from '../src/sessions/subagent-steps.ts';
+import {
+  parseSubagentMeta,
+  runEntries,
+  stepFromRun,
+  summariseRun,
+} from '../src/sessions/subagent-steps.ts';
 
 const at = (s: number) => `2026-01-01T00:00:${String(s).padStart(2, '0')}.000Z` as Timestamp;
 
@@ -43,6 +48,7 @@ const meta = (over: object = {}) => {
       description: 'Review it',
       toolUseId: 'toolu_1',
       pickedEffortModel: 'claude-opus-5-5',
+      model: 'claude-opus-5-5',
       finished: true,
       ...over,
     }),
@@ -53,24 +59,26 @@ const meta = (over: object = {}) => {
 
 describe('subagent step metadata', () => {
   it('reads Claude Code meta files and rejects others', () => {
-    expect(meta()).toEqual({
+    expect(meta({ model: 'sonnet', stoppedByUser: true })).toEqual({
       toolUseId: 'toolu_1',
       agentType: 'reviewer',
       description: 'Review it',
-      model: 'claude-opus-5-5',
+      // The model the run used, not the one picked for the effort level.
+      model: 'sonnet',
       finished: true,
+      stoppedByUser: true,
     });
     expect(parseSubagentMeta('{"agentType":"x"}')).toBeNull();
     expect(parseSubagentMeta('not json')).toBeNull();
   });
 
   it('derives a finished run from its file: times, tool count, meta overrides', () => {
-    const entries = [
+    const run = summariseRun([
       fileEntry('t1', 'tool_call', 2),
       fileEntry('t2', 'tool_call', 5),
       fileEntry('m1', 'assistant_text', 9),
-    ];
-    expect(stepFromRun(base, meta(), entries)).toEqual({
+    ]);
+    expect(stepFromRun(base, meta(), run, true)).toEqual({
       agentType: 'reviewer',
       description: 'Review it',
       model: 'claude-opus-5-5',
@@ -82,12 +90,27 @@ describe('subagent step metadata', () => {
     });
   });
 
-  it('keeps the call status for an unfinished run, and a failure for a finished one', () => {
-    const entries = [fileEntry('t1', 'tool_call', 2)];
-    const running = stepFromRun(base, meta({ finished: false }), entries);
-    expect(running).toMatchObject({ status: 'running', endedAt: null, toolCount: 1 });
-    const failed = stepFromRun({ ...base, status: 'failed' }, meta(), entries);
-    expect(failed.status).toBe('failed');
+  it('keeps a failure for a finished run, unless the user stopped it', () => {
+    const run = summariseRun([fileEntry('t1', 'tool_call', 2)]);
+    const failed = { ...base, status: 'failed' as const };
+    expect(stepFromRun(failed, meta(), run, true).status).toBe('failed');
+    expect(stepFromRun(failed, meta({ stoppedByUser: true }), run, true).status).toBe('done');
+  });
+
+  it('runs only while a worker can finish it', () => {
+    const run = summariseRun([
+      fileEntry('t1', 'tool_call', 2),
+      fileEntry('m1', 'assistant_text', 7),
+    ]);
+    const unfinished = meta({ finished: false });
+    expect(stepFromRun(base, unfinished, run, true)).toMatchObject({
+      status: 'running',
+      endedAt: null,
+    });
+    expect(stepFromRun(base, unfinished, run, false)).toMatchObject({
+      status: 'done',
+      endedAt: at(7),
+    });
   });
 
   it('numbers a run entries from 1 under the agent', () => {

@@ -33,6 +33,7 @@ const commands = {
   reloadConfig: vi.fn(() => Promise.resolve()),
   stop: vi.fn(() => Promise.resolve()),
 };
+const stepEntries = vi.fn((_id: AgentId, _toolUseId: string) => Promise.resolve([]));
 const entries = vi.fn((id: AgentId, _after: number) =>
   id === known ? Promise.resolve([]) : Promise.reject(new NotFoundError('agent', id)),
 );
@@ -64,7 +65,7 @@ beforeEach(async () => {
     models: () => Promise.resolve([...FALLBACK_MODELS]),
     transcriptRetention: () => Promise.resolve([]),
     entries,
-    stepEntries: () => Promise.resolve([]),
+    stepEntries,
     transcripts,
     slashCommands: (cwd, account) =>
       Promise.resolve([{ name: cwd, description: account ?? '', argumentHint: '', aliases: [] }]),
@@ -102,7 +103,7 @@ describe('link server', () => {
       models: () => Promise.resolve([]),
       transcriptRetention: () => Promise.resolve([]),
       entries,
-      stepEntries: () => Promise.resolve([]),
+      stepEntries,
       transcripts,
       slashCommands: () => Promise.resolve([]),
       summarize: () => Promise.reject(new Error('No model in tests')),
@@ -117,6 +118,15 @@ describe('link server', () => {
       body: { status: 'ok' },
     });
     expect(await call('GET', internalPaths.models())).toMatchObject({ status: 200 });
+  });
+
+  it('serves a subagent run by the tool call that started it', async () => {
+    stepEntries.mockClear();
+    expect(await call('GET', internalPaths.agentStepEntries(known, 'toolu_a/b'))).toEqual({
+      status: 200,
+      body: { entries: [] },
+    });
+    expect(stepEntries).toHaveBeenCalledWith(known, 'toolu_a/b');
   });
 
   it('validates commands and maps errors to api error bodies', async () => {

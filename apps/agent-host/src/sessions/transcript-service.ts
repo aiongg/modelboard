@@ -14,13 +14,13 @@ import type {
   EntryId,
   SubagentStep,
 } from '@modelboard/shared';
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import type { Logger } from 'pino';
 import { matchUserMarks, metadataMarks } from './legacy-entries.ts';
 import type { SessionFileIndex } from '../runtime/session-file.ts';
 import { SessionFileIndexes } from './session-files.ts';
-import { parseSubagentMeta, runEntries, stepFromRun } from './subagent-steps.ts';
-import type { SubagentMeta } from './subagent-steps.ts';
+import { parseSubagentMeta, runEntries, stepFromRun, summariseRun } from './subagent-steps.ts';
+import type { RunSummary, SubagentMeta } from './subagent-steps.ts';
 import { entriesAfter, mergeTranscript, toTranscriptMark } from './transcript-merge.ts';
 import type { TranscriptBand, TranscriptMark } from './transcript-merge.ts';
 import { findSessionFile } from './transcripts.ts';
@@ -108,6 +108,8 @@ export class TranscriptService implements TranscriptReader {
   readonly #indexes: SessionFileIndexes;
   /** Meta files of finished subagent runs, which no longer change. */
   readonly #metas = new Map<string, SubagentMeta>();
+  /** Derived run summaries by file path, valid while the file's size and mtime match. */
+  readonly #summaries = new Map<string, { key: string; summary: RunSummary }>();
 
   constructor(deps: TranscriptServiceDeps) {
     this.#d = deps;
@@ -185,27 +187,51 @@ export class TranscriptService implements TranscriptReader {
     return runs;
   }
 
+  /** The run's summary, recomputed only when its file changed. */
+  async #runSummary(path: string): Promise<RunSummary | null> {
+    let key: string;
+    try {
+      const { size, mtimeMs } = await stat(path);
+      key = `${String(size)}:${String(mtimeMs)}`;
+    } catch {
+      return null;
+    }
+    const cached = this.#summaries.get(path);
+    if (cached?.key === key) return cached.summary;
+    const index = await this.#indexes.get(path);
+    if (index === null) return null;
+    const summary = summariseRun(index.entries());
+    this.#summaries.set(path, { key, summary });
+    return summary;
+  }
+
   /** Refines the step line of each Agent call with what the subagent's file says. */
   async #withSubagentSteps(
     entries: AgentEntry[],
     files: readonly SessionFile[],
+    workerLive: boolean,
   ): Promise<AgentEntry[]> {
-    const wanted = new Set(
-      entries.flatMap((e) => (e.kind === 'tool_call' && e.subagent !== null ? [e.toolUseId] : [])),
+    const calls = entries.filter(
+      (e): e is Extract<AgentEntry, { kind: 'tool_call' }> =>
+        e.kind === 'tool_call' && e.subagent !== null,
     );
-    if (wanted.size === 0) return entries;
+    if (calls.length === 0) return entries;
     const steps = new Map<string, SubagentStep>();
-    for (const { file } of files) {
-      if (file === null) continue;
-      const runs = await this.#subagentRuns(file);
-      for (const entry of entries) {
-        if (entry.kind !== 'tool_call' || entry.subagent === null) continue;
-        const run = runs.get(entry.toolUseId);
-        const index = run === undefined ? null : await this.#indexes.get(run.path);
-        if (run === undefined || index === null) continue;
-        steps.set(entry.toolUseId, stepFromRun(entry.subagent, run.meta, [...index.entries()]));
-      }
-    }
+    await Promise.all(
+      files.map(async ({ file }) => {
+        if (file === null) return;
+        const runs = await this.#subagentRuns(file);
+        await Promise.all(
+          calls.map(async (call) => {
+            const run = runs.get(call.toolUseId);
+            if (run === undefined || call.subagent === null) return;
+            const summary = await this.#runSummary(run.path);
+            if (summary === null) return;
+            steps.set(call.toolUseId, stepFromRun(call.subagent, run.meta, summary, workerLive));
+          }),
+        );
+      }),
+    );
     return entries.map((e) => {
       const step = e.kind === 'tool_call' ? steps.get(e.toolUseId) : undefined;
       return e.kind === 'tool_call' && step ? { ...e, subagent: step } : e;
@@ -263,7 +289,7 @@ export class TranscriptService implements TranscriptReader {
       lateLegacy: late.filter((row) => !placedIds.has(row.id)),
       live: live ?? [],
     });
-    return this.#withSubagentSteps(merged, files);
+    return this.#withSubagentSteps(merged, files, live !== null);
   }
 
   /** The agent's sessions in order, each with its file's index brought up to date. */

@@ -49,6 +49,15 @@ const minus = (a: AgentUsage, b: AgentUsage): AgentUsage => {
 /** Tool names under which Claude Code starts a sub-agent. */
 export const SUBAGENT_TOOLS: ReadonlySet<string> = new Set(['Agent', 'Task']);
 
+const NOTIFICATION = /<tool-use-id>([^<]+)<\/tool-use-id>[\s\S]*?<status>([^<]+)<\/status>/;
+
+/** The run a task-notification prompt line closes, with its status. */
+const parseTaskNotification = (content: string): { toolUseId: string; status: string } | null => {
+  if (!content.startsWith('<task-notification>')) return null;
+  const match = NOTIFICATION.exec(content);
+  return match?.[1] && match[2] ? { toolUseId: match[1], status: match[2] } : null;
+};
+
 const stringOr = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
 
 /**
@@ -142,6 +151,11 @@ export class SdkNormalizer {
   #lastTotals: AgentUsage | null = null;
   /** Agent calls seen, latest state, so later updates (a background run ending) can reach them. */
   readonly #agentCalls = new Map<string, ToolCallContent>();
+  /** Runs a notification closed before their call was seen. */
+  readonly #endedRuns = new Map<
+    string,
+    { status: string; usage: { total_tokens: number; tool_uses: number } | null | undefined }
+  >();
   readonly #now: () => Timestamp | null;
 
   constructor(
@@ -156,11 +170,14 @@ export class SdkNormalizer {
 
   push(msg: SDKMessage): RuntimeOutput[] {
     const out: RuntimeOutput[] = [];
+    const emitMain = (entry: EntryContent) => {
+      out.push({ type: 'entry', entry });
+    };
     const sink: EntrySink = (entry, _block, thread) => {
       if (thread === null) {
-        out.push({ type: 'entry', entry });
+        emitMain(entry);
       } else if (entry.kind === 'tool_call' && entry.result === null) {
-        this.#updateStep(thread, out, (step) => ({ ...step, toolCount: step.toolCount + 1 }));
+        this.#updateStep(thread, emitMain, (step) => ({ ...step, toolCount: step.toolCount + 1 }));
       }
     };
     if (msg.session_id && msg.session_id !== this.#sessionId) {
@@ -187,7 +204,7 @@ export class SdkNormalizer {
         if (msg.subtype === 'task_started' && !msg.skip_transcript && !msg.ambient) {
           out.push({ type: 'task', taskId: msg.task_id, running: true });
           if (msg.tool_use_id !== undefined) {
-            this.#updateStep(msg.tool_use_id, out, (step) => ({
+            this.#updateStep(msg.tool_use_id, emitMain, (step) => ({
               ...step,
               agentType: msg.subagent_type ?? step.agentType,
               description: stringOr(msg.description) ?? step.description,
@@ -196,14 +213,7 @@ export class SdkNormalizer {
         } else if (msg.subtype === 'task_notification') {
           out.push({ type: 'task', taskId: msg.task_id, running: false });
           if (msg.tool_use_id !== undefined) {
-            const { status, usage } = msg;
-            this.#updateStep(msg.tool_use_id, out, (step) => ({
-              ...step,
-              status: status === 'completed' ? 'done' : 'failed',
-              endedAt: this.#now(),
-              toolCount: Math.max(step.toolCount, usage?.tool_uses ?? 0),
-              tokens: usage?.total_tokens ?? step.tokens,
-            }));
+            this.#endRun(msg.tool_use_id, emitMain, msg.status, msg.usage);
           }
         } else if (msg.subtype === 'session_state_changed') {
           // `requires_action` (a permission prompt) is part of a running turn.
@@ -240,6 +250,17 @@ export class SdkNormalizer {
     } else if (line['type'] === 'user') {
       const content = message['content'];
       this.#toolResults(content, sink, line['toolUseResult']);
+      const notified = typeof content === 'string' ? parseTaskNotification(content) : null;
+      if (notified) {
+        this.#endRun(
+          notified.toolUseId,
+          (entry) => {
+            sink(entry, 0, null);
+          },
+          notified.status,
+          null,
+        );
+      }
       const user = this.#userLine(line, content);
       if (user) out.push(user);
     }
@@ -319,8 +340,13 @@ export class SdkNormalizer {
           subagent: SUBAGENT_TOOLS.has(name) ? subagentStepOf(input, null, this.#now()) : null,
         };
         this.#toolCalls.set(call.toolUseId, call);
-        if (call.subagent) this.#agentCalls.set(call.toolUseId, call);
-        emit(call, block, parentToolUseId);
+        if (call.subagent) {
+          this.#agentCalls.set(call.toolUseId, call);
+          // A run closed by a notification that came before its call was seen (a resumed session).
+          const ended = this.#endedRuns.get(call.toolUseId);
+          if (ended) this.#endRun(call.toolUseId, () => undefined, ended.status, ended.usage);
+        }
+        emit(this.#agentCalls.get(call.toolUseId) ?? call, block, parentToolUseId);
       } else if (type.endsWith('_tool_result') && typeof value['tool_use_id'] === 'string') {
         // Server tools (web search, code execution) answer inside the assistant message.
         this.#fillResult(value['tool_use_id'], toolResultText(value['content']), false, emit);
@@ -329,17 +355,38 @@ export class SdkNormalizer {
     this.#blockCount.set(key, index);
   }
 
-  /** Changes the step of the Agent call `toolUseId`, if known, and emits the call again. */
+  /**
+   * Changes the step of the Agent call `toolUseId`, if known, and emits the call again, unless
+   * a subagent made it: it is not an entry of this conversation.
+   */
   #updateStep(
     toolUseId: string,
-    out: RuntimeOutput[],
+    emit: (entry: EntryContent) => void,
     change: (step: SubagentStep) => SubagentStep,
   ) {
     const call = this.#agentCalls.get(toolUseId);
     if (!call?.subagent) return;
     const updated = { ...call, subagent: change(call.subagent) };
     this.#agentCalls.set(toolUseId, updated);
-    out.push({ type: 'entry', entry: updated });
+    if (call.parentToolUseId === null) emit(updated);
+  }
+
+  /** A run ended: by its notification, or at a resume that found it unfinished. */
+  #endRun(
+    toolUseId: string,
+    emit: (entry: EntryContent) => void,
+    status: string,
+    usage: { total_tokens: number; tool_uses: number } | null | undefined,
+  ) {
+    if (!this.#agentCalls.has(toolUseId)) this.#endedRuns.set(toolUseId, { status, usage });
+    this.#updateStep(toolUseId, emit, (step) => ({
+      ...step,
+      // A stopped run ended as asked; only a failure is one.
+      status: status === 'failed' ? 'failed' : 'done',
+      endedAt: step.endedAt ?? this.#now(),
+      toolCount: Math.max(step.toolCount, usage?.tool_uses ?? 0),
+      tokens: usage?.total_tokens ?? step.tokens,
+    }));
   }
 
   #toolResults(content: unknown, emit: EntrySink, toolUseResult: unknown) {
@@ -348,13 +395,16 @@ export class SdkNormalizer {
       if (!isRecord(block) || block['type'] !== 'tool_result') continue;
       const toolUseId = block['tool_use_id'];
       if (typeof toolUseId !== 'string') continue;
-      const launched = isRecord(toolUseResult) && toolUseResult['status'] === 'async_launched';
+      const info = isRecord(toolUseResult) ? toolUseResult : {};
+      const status = info['status'];
+      const num = (v: unknown) => (typeof v === 'number' && v >= 0 ? Math.round(v) : null);
       this.#fillResult(
         toolUseId,
         toolResultText(block['content']),
         block['is_error'] === true,
         emit,
-        launched,
+        status === 'async_launched' || status === 'remote_launched',
+        { tokens: num(info['totalTokens']), tools: num(info['totalToolUseCount']) },
       );
     }
   }
@@ -365,6 +415,7 @@ export class SdkNormalizer {
     isError: boolean,
     emit: EntrySink,
     launched = false,
+    totals: { tokens: number | null; tools: number | null } = { tokens: null, tools: null },
   ) {
     const call = this.#toolCalls.get(toolUseId);
     if (!call) return;
@@ -373,7 +424,13 @@ export class SdkNormalizer {
     const tracked = this.#agentCalls.get(toolUseId);
     let step = tracked?.subagent ?? null;
     if (step !== null && !launched) {
-      step = { ...step, status: isError ? 'failed' : 'done', endedAt: this.#now() };
+      step = {
+        ...step,
+        status: isError ? 'failed' : 'done',
+        endedAt: this.#now(),
+        toolCount: Math.max(step.toolCount, totals.tools ?? 0),
+        tokens: totals.tokens ?? step.tokens,
+      };
     }
     const filled = { ...call, result, subagent: step };
     if (tracked) this.#agentCalls.set(toolUseId, filled);

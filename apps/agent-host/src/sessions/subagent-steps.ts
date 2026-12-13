@@ -1,4 +1,4 @@
-import type { AgentEntry, AgentId, SubagentStep } from '@modelboard/shared';
+import type { AgentEntry, AgentId, SubagentStep, Timestamp } from '@modelboard/shared';
 import type { FileEntry } from '../runtime/session-file.ts';
 
 /** What Claude Code writes next to a subagent's file (`agent-<id>.meta.json`). */
@@ -8,6 +8,8 @@ export interface SubagentMeta {
   description: string | null;
   model: string | null;
   finished: boolean;
+  /** The user stopped the run. */
+  stoppedByUser: boolean;
 }
 
 const text = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
@@ -28,32 +30,55 @@ export const parseSubagentMeta = (raw: string): SubagentMeta | null => {
     toolUseId,
     agentType: text(meta['agentType']),
     description: text(meta['description']),
-    model: text(meta['pickedEffortModel']) ?? text(meta['resolvedModel']),
+    model: text(meta['model']) ?? text(meta['pickedEffortModel']),
     finished: meta['finished'] === true,
+    stoppedByUser: meta['stoppedByUser'] === true,
   };
+};
+
+/** What the step line needs of a subagent's file. */
+export interface RunSummary {
+  toolCount: number;
+  firstAt: Timestamp | null;
+  lastAt: Timestamp | null;
+}
+
+export const summariseRun = (entries: Iterable<FileEntry>): RunSummary => {
+  let toolCount = 0;
+  let firstAt: Timestamp | null = null;
+  let lastAt: Timestamp | null = null;
+  for (const { entry, createdAt } of entries) {
+    if (entry.kind === 'tool_call') toolCount++;
+    firstAt ??= createdAt;
+    lastAt = createdAt;
+  }
+  return { toolCount, firstAt, lastAt };
 };
 
 /**
  * The step line from the subagent's own file: what the Agent call alone says (`base`) refined
- * with the subagent's meta, tool count and times. A finished run is done, or failed if the call
- * failed; an unfinished one keeps the call's status.
+ * with the meta and the file's summary. A finished run is done (failed if the call failed,
+ * unless the user stopped it). An unfinished run is running only while a worker is; without
+ * one, nothing will finish it, so it shows as ended at its last entry.
  */
 export const stepFromRun = (
   base: SubagentStep,
   meta: SubagentMeta,
-  entries: readonly FileEntry[],
+  run: RunSummary,
+  workerLive: boolean,
 ): SubagentStep => {
-  const first = entries.at(0);
-  const last = entries.at(-1);
-  const finished = meta.finished;
+  const ended = meta.finished || (base.status === 'running' && !workerLive);
+  let status = base.status;
+  if (meta.finished) status = base.status === 'failed' && !meta.stoppedByUser ? 'failed' : 'done';
+  else if (ended) status = 'done';
   return {
     agentType: meta.agentType ?? base.agentType,
     description: meta.description ?? base.description,
     model: meta.model ?? base.model,
-    status: finished ? (base.status === 'failed' ? 'failed' : 'done') : base.status,
-    startedAt: first?.createdAt ?? base.startedAt,
-    endedAt: base.endedAt ?? (finished ? (last?.createdAt ?? null) : null),
-    toolCount: entries.filter((e) => e.entry.kind === 'tool_call').length,
+    status,
+    startedAt: run.firstAt ?? base.startedAt,
+    endedAt: base.endedAt ?? (ended ? run.lastAt : null),
+    toolCount: run.toolCount,
     tokens: base.tokens,
   };
 };
