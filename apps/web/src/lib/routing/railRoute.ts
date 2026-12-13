@@ -88,3 +88,6 @@ export const railOfSearch = (search: string): RailRoute | null => {
   const params = new URLSearchParams(search);
   return params.has('rail') ? { target: targetOf(params) } : null;
 };
+
+/** The query names a card to show, as a search hit's link (`/t/:id?card=…`) does. */
+export const searchHasCard = (search: string): boolean => new URLSearchParams(search).has('card');

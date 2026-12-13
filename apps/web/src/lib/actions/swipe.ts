@@ -7,7 +7,11 @@ const EDGE_PX = 24;
 
 /** `target` or an ancestor up to `root` scrolls sideways, e.g. a code block. */
 const scrollsSideways = (target: EventTarget | null, root: HTMLElement): boolean => {
-  for (let el = target instanceof Element ? target : null; el && el !== root; el = el.parentElement) {
+  for (
+    let el = target instanceof Element ? target : null;
+    el && el !== root;
+    el = el.parentElement
+  ) {
     if (el.scrollWidth > el.clientWidth + 1) {
       const { overflowX } = getComputedStyle(el);
       if (overflowX === 'auto' || overflowX === 'scroll') return true;
@@ -45,7 +49,11 @@ export const swipe =
       start = null;
       if (!from || !touch || event.touches.length > 0) return;
       if (window.getSelection()?.isCollapsed === false) return;
-      const step = swipeStep(touch.clientX - from.x, touch.clientY - from.y, event.timeStamp - from.at);
+      const step = swipeStep(
+        touch.clientX - from.x,
+        touch.clientY - from.y,
+        event.timeStamp - from.at,
+      );
       if (step) onSwipe(step);
     };
     const onTouchCancel = () => {

@@ -1,5 +1,5 @@
 import { popRail, pushRail, type RailStack, type RailTarget } from '../lib/core/railStack.ts';
-import { railOfSearch, railSearch } from '../lib/routing/railRoute.ts';
+import { railOfSearch, railSearch, searchHasCard } from '../lib/routing/railRoute.ts';
 import type { Router } from '../lib/routing/router.svelte.ts';
 
 /** What the task view's context rail shows, and how the chat and the rail open targets in it. */
@@ -68,7 +68,7 @@ export class RouteRailNav implements RailNavigation {
   readonly open = (target: RailTarget): void => {
     const path = this.#path();
     // A search hit's `?card=` gives way to the task, so back from the card leads there.
-    if (new URLSearchParams(this.#router.search).has('card')) {
+    if (searchHasCard(this.#router.search)) {
       this.#router.navigate(path, { replace: true });
     }
     this.#router.navigate(`${path}?${railSearch(target)}`);

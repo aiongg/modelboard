@@ -61,7 +61,8 @@ export const longPress =
       timer = setTimeout(() => {
         press = null;
         swallowNextClick();
-        navigator.vibrate?.(10);
+        // Safari has no vibration.
+        if ('vibrate' in navigator) navigator.vibrate(10);
         onHold();
       }, HOLD_MS);
     };

@@ -113,4 +113,3 @@ export const pageRouteOf = (router: Router): Route =>
   isOverlayRoute(router.route) && router.under !== null
     ? parseRoute(router.under.split('?', 1)[0] ?? '')
     : router.route;
-

@@ -24,15 +24,7 @@
     overlays?: Snippet | undefined;
   }
 
-  let {
-    home,
-    view,
-    header,
-    rail,
-    railShown = false,
-    gesture,
-    overlays,
-  }: Props = $props();
+  let { home, view, header, rail, railShown = false, gesture, overlays }: Props = $props();
 
   const covered = $derived(rail !== undefined && railShown);
 </script>
