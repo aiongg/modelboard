@@ -47,8 +47,6 @@
     onClosed: () => void;
     /** Makes each row draggable, e.g. onto the board. */
     dragRow?: ((item: NavItemView) => Attachment<HTMLElement>) | undefined;
-    /** A long press on a row, e.g. to pin or unpin it on a phone. */
-    holdRow?: ((item: NavItemView) => Attachment<HTMLElement>) | undefined;
     /**
      * Small screens' home: the top row titles the screen, the whole list scrolls as one, rows
      * are finger-sized, and `board` shows above the search.
@@ -84,7 +82,6 @@
     onNew,
     onClosed,
     dragRow,
-    holdRow,
     compact = false,
     board,
     footer,
@@ -119,7 +116,7 @@
         onSelect={() => {
           onSelect(item);
         }}
-        drag={dragRow?.(item) ?? holdRow?.(item)}
+        drag={dragRow?.(item)}
         touch={compact}
       />
     {/each}
@@ -235,7 +232,7 @@
                   onSelect={() => {
                     onSelectResult(result);
                   }}
-                  drag={dragRow?.(result.item) ?? holdRow?.(result.item)}
+                  drag={dragRow?.(result.item)}
                   touch={compact}
                 />
               {/if}

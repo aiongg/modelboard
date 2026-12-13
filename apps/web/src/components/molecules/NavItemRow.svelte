@@ -12,7 +12,7 @@
     /** The task or chat on screen. */
     current?: boolean;
     onSelect: () => void;
-    /** A gesture on the row: dragging it out onto the board, or a long press. */
+    /** A gesture on the row: dragging it out onto the board. */
     drag?: Attachment<HTMLElement> | undefined;
     /** Where a search matched, on a line of its own under the title. */
     snippet?: string | undefined;
