@@ -172,6 +172,19 @@ export interface TasksTable {
   updated_at: string;
 }
 
+/** What search matches; written by the repositories with the rows it mirrors (migration 0013). */
+export interface SearchDocsTable {
+  kind: string;
+  id: string;
+  project_id: string;
+  /** The task a hit opens; null for chats. */
+  task_id: string | null;
+  title: string;
+  body: Generated<string>;
+  /** Text around a card, such as the message that posted it; kept when the card is rewritten. */
+  context: Generated<string>;
+}
+
 export interface TaskDependenciesTable {
   task_id: string;
   depends_on_id: string;
@@ -235,4 +248,5 @@ export interface Database {
   asks: AsksTable;
   task_events: TaskEventsTable;
   board_slots: BoardSlotsTable;
+  search_docs: SearchDocsTable;
 }

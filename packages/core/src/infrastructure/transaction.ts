@@ -18,6 +18,7 @@ import { KyselyGithubSummaryRepository } from './repositories/kysely-github-summ
 import { KyselyLegacyEntryRepository } from './repositories/kysely-legacy-entry-repository.ts';
 import { KyselySettingsRepository } from './repositories/kysely-settings-repository.ts';
 import { KyselyProjectRepository } from './repositories/kysely-project-repository.ts';
+import { KyselySearchRepository } from './repositories/kysely-search-repository.ts';
 import { KyselyTaskDependencyRepository } from './repositories/kysely-task-dependency-repository.ts';
 import { KyselyTaskEventRepository } from './repositories/kysely-task-event-repository.ts';
 import { KyselyTaskRepository } from './repositories/kysely-task-repository.ts';
@@ -26,23 +27,27 @@ import { KyselyTaskRepository } from './repositories/kysely-task-repository.ts';
 export const createRepositories = (
   db: Kysely<Database>,
   logger?: RepositoryLogger,
-): Repositories => ({
-  projects: new KyselyProjectRepository(db),
-  boards: new KyselyBoardRepository(db),
-  items: new KyselyBoardItemRepository(db, logger),
-  agents: new KyselyAgentRepository(db),
-  marks: new KyselyAgentMarkRepository(db),
-  sessions: new KyselyAgentSessionRepository(db),
-  legacyEntries: new KyselyLegacyEntryRepository(db),
-  settings: new KyselySettingsRepository(db),
-  githubSummaries: new KyselyGithubSummaryRepository(db),
-  push: new KyselyPushRepository(db),
-  tasks: new KyselyTaskRepository(db, logger),
-  taskDependencies: new KyselyTaskDependencyRepository(db),
-  asks: new KyselyAskRepository(db, logger),
-  taskEvents: new KyselyTaskEventRepository(db),
-  boardSlots: new KyselyBoardSlotRepository(db),
-});
+): Repositories => {
+  const search = new KyselySearchRepository(db);
+  return {
+    projects: new KyselyProjectRepository(db),
+    boards: new KyselyBoardRepository(db),
+    items: new KyselyBoardItemRepository(db, logger, search),
+    agents: new KyselyAgentRepository(db, search),
+    marks: new KyselyAgentMarkRepository(db),
+    sessions: new KyselyAgentSessionRepository(db),
+    legacyEntries: new KyselyLegacyEntryRepository(db),
+    settings: new KyselySettingsRepository(db),
+    githubSummaries: new KyselyGithubSummaryRepository(db),
+    push: new KyselyPushRepository(db),
+    tasks: new KyselyTaskRepository(db, logger, search),
+    taskDependencies: new KyselyTaskDependencyRepository(db),
+    asks: new KyselyAskRepository(db, logger),
+    taskEvents: new KyselyTaskEventRepository(db),
+    boardSlots: new KyselyBoardSlotRepository(db),
+    search,
+  };
+};
 
 /** Attempts of a PostgreSQL transaction that keeps conflicting with concurrent ones. */
 const MAX_ATTEMPTS = 10;

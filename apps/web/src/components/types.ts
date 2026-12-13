@@ -485,6 +485,30 @@ export interface NavItemView {
   readonly pinned: boolean;
 }
 
+/** A match of the side nav's search: a task or chat as a row, or a card of a task. */
+export type SearchResultView =
+  | {
+      readonly kind: 'row';
+      /** `navKey` of the task or chat. */
+      readonly id: string;
+      readonly item: NavItemView;
+      /** Where the text matched, from the server; empty for a match of the key or title. */
+      readonly snippet: string;
+    }
+  | {
+      readonly kind: 'card';
+      /** `card:` and the card's id. */
+      readonly id: string;
+      readonly cardId: ItemId;
+      readonly taskId: TaskId;
+      readonly projectKey: string;
+      readonly color: ProjectColor;
+      /** The task's number. */
+      readonly number: number | null;
+      readonly title: string;
+      readonly snippet: string;
+    };
+
 /** A project as a filter chip. */
 export interface ProjectChipView {
   readonly id: ProjectId;

@@ -1,3 +1,4 @@
+import type { KyselySearchRepository } from './kysely-search-repository.ts';
 import { Agent, ChatActivity, DEFAULT_AGENT_TITLE, PickupSnapshot } from '@modelboard/shared';
 import type {
   AgentConfigFields,
@@ -93,7 +94,10 @@ const configColumns = (f: AgentConfigFields) => ({
 });
 
 export class KyselyAgentRepository implements AgentRepository {
-  constructor(private readonly db: Kysely<Database>) {}
+  constructor(
+    private readonly db: Kysely<Database>,
+    private readonly search?: KyselySearchRepository,
+  ) {}
 
   async listByProject(projectId: ProjectId): Promise<Agent[]> {
     const rows = await this.db
@@ -293,6 +297,7 @@ export class KyselyAgentRepository implements AgentRepository {
         ...runtimeColumns(agent),
       })
       .execute();
+    await this.search?.reindexAgent(agent.id);
   }
 
   async findPendingPickup(id: AgentId): Promise<PickupSnapshot | null> {
@@ -322,6 +327,7 @@ export class KyselyAgentRepository implements AgentRepository {
       .set({ ...configColumns(fields), updated_at: updatedAt })
       .where('id', '=', id)
       .execute();
+    await this.search?.reindexAgent(id);
   }
 
   async setTitleIfDefault(
@@ -336,6 +342,7 @@ export class KyselyAgentRepository implements AgentRepository {
       .where('title', '=', DEFAULT_AGENT_TITLE)
       .returningAll()
       .executeTakeFirst();
+    if (row) await this.search?.reindexAgent(id);
     return row && toEntity(row);
   }
 
@@ -350,6 +357,7 @@ export class KyselyAgentRepository implements AgentRepository {
       .set({ task_id: taskId, role, updated_at: updatedAt })
       .where('id', '=', id)
       .execute();
+    await this.search?.reindexAgent(id);
   }
 
   async updateRuntime(

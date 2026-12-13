@@ -13,9 +13,11 @@
     onSelect: () => void;
     /** Lets the row be dragged out, e.g. onto the board. */
     drag?: Attachment<HTMLElement> | undefined;
+    /** Where a search matched, on a line of its own under the title. */
+    snippet?: string | undefined;
   }
 
-  let { item, current = false, onSelect, drag }: Props = $props();
+  let { item, current = false, onSelect, drag, snippet = '' }: Props = $props();
 </script>
 
 <button
@@ -33,11 +35,13 @@
     <span class="pin" title="On the board"><Icon icon={Pin} size={12} /></span>
   {/if}
   <TaskStatusIcon status={item.status} unread={item.unread} size={15} />
+  {#if snippet !== ''}<span class="snippet">{snippet}</span>{/if}
 </button>
 
 <style>
   .row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
     width: 100%;
@@ -74,6 +78,16 @@
 
   .unread {
     font-weight: var(--weight-medium);
+  }
+
+  .snippet {
+    flex: 1 0 100%;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .pin {

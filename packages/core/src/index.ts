@@ -38,6 +38,7 @@ export { highlighted, makeHistoryUseCases } from './application/history.ts';
 export type { HistoryDeps, HistoryUseCases } from './application/history.ts';
 export type { ItemUseCases } from './application/items.ts';
 export type { PushUseCases } from './application/push.ts';
+export type { SearchUseCases } from './application/search.ts';
 export type { SettingsUseCases } from './application/settings.ts';
 export { SPAWN_MAX } from './application/spawn-agents.ts';
 export type { SpawnAgents, SpawnAgentSpec, SpawnedAgent } from './application/spawn-agents.ts';

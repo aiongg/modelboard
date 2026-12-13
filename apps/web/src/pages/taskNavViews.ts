@@ -2,11 +2,14 @@ import {
   chatActivityAt,
   isTaskUnread,
   type Actor,
+  type AgentId,
   type BoardSlotRef,
   type FeedAgent,
   type ProjectId,
   type Task,
+  type TaskId,
 } from '@modelboard/shared';
+import type { HitResolver } from '../lib/core/searchResults.ts';
 import type {
   ClosedBy,
   ClosedTaskView,
@@ -124,6 +127,27 @@ export class TaskNavViews {
         const text = `${key} ${v.title}`.toLowerCase();
         return words.every((w) => text.includes(w));
       });
+  }
+
+  /** Places server search hits among the stores' tasks and chats. */
+  hitResolver(): HitResolver {
+    return {
+      row: (hit) => {
+        if (hit.kind === 'task') {
+          const task = this.#tasks.task(hit.id as TaskId);
+          return task && this.taskRow(task)?.view;
+        }
+        const agent = this.#tasks.agent(hit.id as AgentId);
+        return agent && this.chatRow(agent)?.view;
+      },
+      task: (hit) => {
+        const task = hit.taskId === undefined ? undefined : this.#tasks.task(hit.taskId);
+        const project = task && this.#projects.all.get(task.projectId);
+        return (
+          task && project && { projectKey: project.key, color: project.color, number: task.number }
+        );
+      },
+    };
   }
 
   /** Projects with open tasks or chats, then the other open tabs, as filter chips. */

@@ -31,6 +31,7 @@ import type { RealtimeHub } from './realtime-hub.ts';
 import { agentsRouter } from './routes/agents.ts';
 import { boardRouter } from './routes/board.ts';
 import { chatsRouter } from './routes/chats.ts';
+import { searchRouter } from './routes/search.ts';
 import { commandsRouter } from './routes/commands.ts';
 import { filesRouter } from './routes/files.ts';
 import { uploadsRouter } from './routes/uploads.ts';
@@ -135,6 +136,7 @@ export const createApp = ({
   api.use('/projects/:projectId/tasks', projectTasksRouter(useCases.tasks));
   api.use('/projects', projectsRouter(useCases.projects, useCases.agents, hub));
   api.use('/chats', chatsRouter(chatActivity));
+  api.use('/search', searchRouter(useCases.search));
   api.use('/history', historyRouter(history));
   api.use('/agents', agentsRouter(useCases.agents, useCases.items, host, useCases.settings));
   api.use(itemsRouter(useCases.items, host));
