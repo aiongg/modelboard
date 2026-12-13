@@ -136,6 +136,10 @@ export class UnixSocketAgentHostClient implements AgentHostClient {
     return this.#command(internalPaths.agentConfig(agentId));
   }
 
+  stop(agentId: AgentId): Promise<void> {
+    return this.#command(internalPaths.agentStop(agentId));
+  }
+
   taskEvent(event: HostEvent): Promise<void> {
     return this.#command(internalPaths.taskEvents(), event);
   }

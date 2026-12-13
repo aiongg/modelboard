@@ -2,7 +2,7 @@ import type { ProjectId } from '@modelboard/shared';
 import { untrack } from 'svelte';
 import type { MachineChoice } from '../components/types.ts';
 import type { Router } from '../lib/routing/router.svelte.ts';
-import { boardPath } from '../lib/routing/routes.ts';
+import { projectPath } from '../lib/routing/routes.ts';
 import type { BoardStores } from '../lib/state/boardStore.svelte.ts';
 import type { FoldersStore } from '../lib/state/foldersStore.svelte.ts';
 import type { MachinesStore } from '../lib/state/machinesStore.svelte.ts';
@@ -91,7 +91,7 @@ export class FolderPicking {
     void this.#folders.open(path, this.machineId).then((project) => {
       if (project === null) return;
       this.close();
-      this.#router.navigate(boardPath());
+      this.#router.navigate(projectPath(project.id));
     });
   };
 
