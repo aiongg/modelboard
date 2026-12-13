@@ -36,7 +36,7 @@ describe('Router settings', () => {
     expect(router.under).toBe('/');
     router.back();
     expect(history.path()).toBe('/settings');
-    router.navigate('/settings/device');
+    router.navigate('/settings/board');
     router.navigate('/settings/agents', { replace: true });
     router.dismiss('/elsewhere');
     expect(history.path()).toBe('/');

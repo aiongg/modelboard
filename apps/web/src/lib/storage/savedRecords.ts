@@ -13,7 +13,6 @@ import type { QueuedWrite } from '../sync/writeQueue.ts';
 import type { TaskWrite } from '../core/taskWrites.ts';
 import type { HistorySearchInput } from '../core/history.ts';
 import { USAGE_RANGES, type UsageInput } from '../core/usageReport.ts';
-import { INPUT_DEVICE_PREFERENCES } from '../core/wheel.ts';
 
 // This app wrote these records, so the checks only guard against corrupt or foreign data.
 // Records saved before workspaces were called projects pass through `withProjectNames`.
@@ -79,8 +78,8 @@ export const SavedMachineProjects = z.preprocess(
   z.object({ homeDir: z.string(), projects: z.array(Project) }),
 ) as unknown as z.ZodType<MachineProjects>;
 
-/** A device preference: the input device, a flag or a width. */
-export const SavedDevicePref = z.union([z.enum(INPUT_DEVICE_PREFERENCES), z.boolean(), z.number()]);
+/** A device preference: a flag or a width. */
+export const SavedDevicePref = z.union([z.boolean(), z.number()]);
 
 /** The history search screen's query and filters; a field that doesn't parse falls back. */
 export const SavedHistorySearch = z.object({

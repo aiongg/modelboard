@@ -6,7 +6,6 @@ import { LanguageSupport } from '@codemirror/language';
 import { EditorSelection, EditorState, Prec, Transaction } from '@codemirror/state';
 import { EditorView, keymap, placeholder } from '@codemirror/view';
 import { NOTE_TEXT_MAX } from '@modelboard/shared';
-import { SCROLL_REGION_ATTR } from '../../lib/actions/panZoom.ts';
 import { changedRange } from '../../lib/core/textChange.ts';
 import { livePreview } from './liveMarkdown.ts';
 
@@ -210,7 +209,6 @@ export const createNoteEditor = (parent: HTMLElement, options: NoteEditorOptions
       ],
     }),
   });
-  view.scrollDOM.setAttribute(SCROLL_REGION_ATTR, '');
   view.focus();
 
   // Keep the clicked line where it was on screen.
