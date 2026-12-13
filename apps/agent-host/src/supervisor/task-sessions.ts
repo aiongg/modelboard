@@ -164,7 +164,7 @@ export class TaskSessions {
     if (MID_TURN.includes(agent.status) || !this.#handoffs.delete(agent.id)) return;
     void this.#serial(agent.id, async () => {
       const found = await this.#taskOf(agent.id);
-      if (found && found.task.lifecycle === 'open') await this.#startNext(found.agent, found.task);
+      if (found?.task.lifecycle === 'open') await this.#startNext(found.agent, found.task);
     });
   }
 
@@ -278,7 +278,7 @@ export class TaskSessions {
         this.#heard.delete(agent.id);
         await this.#serial(agent.id, async () => {
           const found = await this.#taskOf(agent.id);
-          if (!found || found.task.stall !== null) return;
+          if (!found || found.task.stall) return;
           const minutes = Math.round((now - last) / MINUTE);
           await this.#stall(found.task, agent.id, {
             reason: 'no_output',
