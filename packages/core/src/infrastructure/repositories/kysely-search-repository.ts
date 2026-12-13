@@ -79,9 +79,13 @@ export class KyselySearchRepository implements SearchRepository {
       .where('kind', '=', 'note')
       .orderBy('created_at')
       .execute();
-    const noteText = notes.flatMap(({ data }) => dataTexts(JSON.parse(data) as unknown, 'text'));
+    const noteText = notes.flatMap(({ data }) => {
+      const { text } = JSON.parse(data) as { text?: unknown };
+      return typeof text === 'string' ? [text] : [];
+    });
     const key = task.key === null ? '' : `${task.key}-${String(task.number)} `;
-    const body = `${key}${task.state.replaceAll('_', ' ')}\n${noteText.join('\n')}`;
+    // Notes first, so a snippet starts with prose, not the key.
+    const body = `${noteText.join('\n')}\n${key}${task.state.replaceAll('_', ' ')}`;
     await this.#upsert('task', id, task.project_id, id, task.title, clip(body, BODY_MAX));
   }
 
@@ -187,7 +191,7 @@ export class KyselySearchRepository implements SearchRepository {
       ...(row.task_id !== null && { taskId: TaskId.parse(row.task_id) }),
       projectId: ProjectId.parse(row.project_id),
       title: row.title,
-      snippet: row.snippet.trim(),
+      snippet: row.snippet.replace(/\s+/g, ' ').trim(),
     }));
   }
 

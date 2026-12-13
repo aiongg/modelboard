@@ -37,7 +37,7 @@ export const mergeSearchResults = (
         color: task.color,
         number: task.number,
         title: hit.title,
-        snippet: hit.snippet,
+        snippet: hit.snippet === hit.title ? '' : hit.snippet,
       });
       continue;
     }
