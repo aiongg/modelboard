@@ -7,6 +7,8 @@ import {
   type ItemId,
   type NoteItem,
   type Task,
+  type TaskEvent,
+  type TaskEventType,
   type TaskId,
   type Timestamp,
   type UpdateBoardItemPatch,
@@ -181,4 +183,38 @@ export const subTaskRows = (taskId: TaskId, tasks: readonly Task[]): SubTaskRows
     (task.createdBy === 'owner' ? mine : byAgents).push(...rows);
   }
   return { mine, byAgents };
+};
+
+const JOURNAL_PHRASES: Readonly<Record<TaskEventType, string>> = {
+  created: 'created the task',
+  status_changed: 'changed the status',
+  session_started: 'started a session',
+  session_ended: 'ended a session',
+  card_posted: 'posted a card',
+  card_superseded: 'replaced a card',
+  ask_opened: 'asked',
+  ask_answered: 'answered',
+  ask_escalated: 'passed a question on',
+  message_sent: 'sent a message',
+  message_received: 'got a message',
+  dependency_added: 'added a dependency',
+  dependency_removed: 'removed a dependency',
+  dependency_closed: 'a dependency closed',
+  parent_changed: 'moved the task',
+  review_requested: 'asked for review',
+  lifecycle_changed: 'changed the lifecycle',
+  compacted_without_handoff: 'compacted without a handoff',
+};
+
+const JOURNAL_DETAIL_MAX = 80;
+
+/** What a journal line says after its actor: "closed it: done", "asked: Which port?". */
+export const journalText = (event: Pick<TaskEvent, 'type' | 'payload'>): string => {
+  const phrase = JOURNAL_PHRASES[event.type];
+  const { to, outcome, text } = event.payload;
+  const detail = [to, outcome, text].find((v): v is string => typeof v === 'string' && v !== '');
+  if (detail === undefined) return phrase;
+  const short =
+    detail.length > JOURNAL_DETAIL_MAX ? `${detail.slice(0, JOURNAL_DETAIL_MAX)}…` : detail;
+  return `${phrase}: ${short}`;
 };

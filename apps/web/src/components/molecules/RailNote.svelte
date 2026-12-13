@@ -1,0 +1,213 @@
+<script lang="ts">
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import Pencil from '@lucide/svelte/icons/pencil';
+  import { flushSync, untrack } from 'svelte';
+  import { opensField } from '../../lib/actions/keyboard.ts';
+  import { sourceOffsetAtPoint } from '../../lib/actions/noteCaret.ts';
+  import { splitNoteTitle } from '../../lib/core/noteTitle.ts';
+  import Icon from '../atoms/Icon.svelte';
+  import IconButton from '../atoms/IconButton.svelte';
+  import type { NoteCaret } from '../atoms/noteEditor.ts';
+  import type { RailNoteView } from '../types.ts';
+  import NoteEditor from './NoteEditor.svelte';
+  import NoteMarkdown from './NoteMarkdown.svelte';
+  import { preloadNoteEditor } from './noteEditorLoader.ts';
+
+  /**
+   * One of a task's notes in the context rail: its title as a fold, who changed it last and
+   * when, and its Markdown, edited in place with the note editor.
+   */
+  interface Props {
+    note: RailNoteView;
+    /** Opens in the editor, e.g. a note just added. */
+    editing?: boolean;
+    onTextChange: (text: string) => void;
+    /** The editor closed: what was typed goes now. */
+    onTextCommit: () => void;
+  }
+
+  let { note, editing: startEditing = false, onTextChange, onTextCommit }: Props = $props();
+
+  let editing = $state(untrack(() => startEditing));
+  let open = $state(true);
+  let caret = $state<NoteCaret>('end');
+  let body = $state<HTMLElement>();
+
+  const parts = $derived(splitNoteTitle(note.text));
+  const title = $derived(parts.title ?? (note.brief ? 'Brief' : 'Note'));
+
+  preloadNoteEditor();
+
+  function edit(at: NoteCaret) {
+    caret = at;
+    open = true;
+    editing = true;
+    // Focus inside this input event, or mobile browsers won't open the keyboard.
+    flushSync();
+  }
+
+  function stopEditing() {
+    editing = false;
+    onTextCommit();
+  }
+
+  function onBodyClick(event: MouseEvent) {
+    if (event.target instanceof Element && event.target.closest('a, button')) return;
+    // Selecting text to copy it is not a request to edit.
+    if (window.getSelection()?.isCollapsed === false) return;
+    const offset = body
+      ? sourceOffsetAtPoint(
+          body,
+          event.clientX,
+          event.clientY,
+          note.text,
+          note.text.length - parts.body.length,
+        )
+      : null;
+    edit(offset === null ? 'end' : { offset, clientY: event.clientY });
+  }
+
+  function onBodyKeydown(event: KeyboardEvent) {
+    if (event.key !== 'Enter' || event.target !== event.currentTarget) return;
+    event.preventDefault();
+    edit('end');
+  }
+</script>
+
+<section class="note" class:editing>
+  <div class="head">
+    <button
+      type="button"
+      class="fold"
+      aria-expanded={open}
+      onclick={() => {
+        open = !open;
+      }}
+    >
+      <span class="chevron" class:open><Icon icon={ChevronRight} size={14} /></span>
+      <span class="title">{title}</span>
+    </button>
+    <span class="by">{note.who} · {note.when}</span>
+    {#if !editing}
+      <IconButton
+        icon={Pencil}
+        label="Edit note"
+        size="sm"
+        onclick={() => {
+          edit('end');
+        }}
+      />
+    {/if}
+  </div>
+  {#if open}
+    {#if editing}
+      <div class="editor">
+        <NoteEditor
+          text={note.text}
+          {caret}
+          {onTextChange}
+          onBlur={stopEditing}
+          onEscape={stopEditing}
+        />
+      </div>
+    {:else}
+      <div
+        bind:this={body}
+        class="body"
+        role="button"
+        tabindex="0"
+        aria-label="Edit {title}"
+        onclick={onBodyClick}
+        onkeydown={onBodyKeydown}
+        {@attach opensField(() => {
+          edit('end');
+        })}
+      >
+        <NoteMarkdown source={parts.body} empty={note.text === ''} />
+      </div>
+    {/if}
+  {/if}
+</section>
+
+<style>
+  .note {
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+  }
+
+  .note.editing {
+    border-color: var(--color-accent);
+  }
+
+  .head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 36px;
+    padding: 0 var(--space-1) 0 var(--space-1);
+  }
+
+  .fold {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--space-1);
+    min-width: 0;
+    height: 32px;
+    padding: 0 var(--space-1);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--color-ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .fold:hover {
+    background: var(--color-surface-hover);
+  }
+
+  .chevron {
+    display: flex;
+    color: var(--color-ink-muted);
+    transition: transform var(--duration-fast) var(--ease-out);
+  }
+
+  .chevron.open {
+    transform: rotate(90deg);
+  }
+
+  .title {
+    overflow: hidden;
+    font-weight: var(--weight-medium);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .by {
+    flex: none;
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+  }
+
+  .body {
+    padding: 0 var(--space-3) var(--space-2) calc(var(--space-3) + 6px);
+    font-size: var(--text-sm);
+    cursor: text;
+  }
+
+  .body:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
+  }
+
+  .editor {
+    display: flex;
+    flex-direction: column;
+    min-height: 120px;
+    font-size: var(--text-sm);
+    --note-editor-padding: 0 var(--space-3) var(--space-2) calc(var(--space-3) + 6px);
+  }
+</style>

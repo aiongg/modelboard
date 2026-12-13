@@ -5,7 +5,6 @@
   import IconButton from '../components/atoms/IconButton.svelte';
   import Markdown from '../components/atoms/Markdown.svelte';
   import TaskTitleLine from '../components/molecules/TaskTitleLine.svelte';
-  import { TASK_STATUS_LABEL } from '../lib/core/taskFeed.ts';
   import { toggleSide } from '../lib/core/shellLayout.ts';
   import {
     getBoardSlotsStore,
@@ -17,6 +16,7 @@
   import type { SetPageChrome } from './pageChrome.ts';
   import { RailNav } from './railNav.svelte.ts';
   import SessionChat from './SessionChat.svelte';
+  import TaskRail from './TaskRail.svelte';
   import { TaskNavViews } from './taskNavViews.ts';
 
   /**
@@ -105,26 +105,7 @@
 {/snippet}
 
 {#snippet rail()}
-  {#if task}
-    <div class="rail">
-      <section>
-        <h2 class="heading">Brief</h2>
-        {#if brief}
-          <Markdown source={brief.text} />
-        {:else}
-          <p class="muted">No brief.</p>
-        {/if}
-      </section>
-      <section>
-        <h2 class="heading">{TASK_STATUS_LABEL[tasks.status(task)]}</h2>
-        {#if task.state}
-          <Markdown source={task.state} />
-        {:else}
-          <p class="muted">No report yet.</p>
-        {/if}
-      </section>
-    </div>
-  {/if}
+  <TaskRail {taskId} nav={railNav} />
 {/snippet}
 
 <svelte:head>
@@ -155,22 +136,6 @@
 
   .line-placeholder {
     flex: 1;
-  }
-
-  .rail {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
-    padding: var(--space-4);
-  }
-
-  .heading {
-    margin: 0 0 var(--space-2);
-    color: var(--color-ink-muted);
-    font-size: var(--text-xs);
-    font-weight: var(--weight-medium);
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
   }
 
   .todo {

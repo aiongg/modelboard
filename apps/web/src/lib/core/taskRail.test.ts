@@ -11,7 +11,14 @@ import {
   type Timestamp,
 } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
-import { cardsWithWrites, earlierVersions, railCards, subTaskRows, withCard } from './taskRail.ts';
+import {
+  cardsWithWrites,
+  earlierVersions,
+  journalText,
+  railCards,
+  subTaskRows,
+  withCard,
+} from './taskRail.ts';
 
 const at = (minute: number) =>
   `2026-12-13T10:${String(minute).padStart(2, '0')}:00.000Z` as Timestamp;
@@ -136,5 +143,14 @@ describe('subTaskRows', () => {
       [grandchild.id, 1],
     ]);
     expect(rows.byAgents.map((r) => r.task.id)).toEqual([byAgent.id]);
+  });
+});
+
+describe('journalText', () => {
+  it('names what happened, with the detail its payload carries', () => {
+    expect(journalText({ type: 'created', payload: { title: 'X' } })).toBe('created the task');
+    expect(journalText({ type: 'lifecycle_changed', payload: { from: 'open', to: 'done' } })).toBe(
+      'changed the lifecycle: done',
+    );
   });
 });

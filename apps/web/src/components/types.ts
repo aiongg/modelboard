@@ -26,6 +26,7 @@ import type {
   BoardSlotRef,
   ProjectColor,
   ProjectId,
+  ItemKind,
   TaskId,
   TaskStatus,
 } from '@modelboard/shared';
@@ -557,5 +558,104 @@ export interface ClosedTaskView {
   readonly evidence: number;
 }
 
-
 export type { OpenInRail, RailTarget };
+
+/** A task's note as the context rail shows it. */
+export interface RailNoteView {
+  readonly id: ItemId;
+  readonly text: string;
+  /** The task's first note. */
+  readonly brief: boolean;
+  /** Who changed it last: "You", "Session 2". */
+  readonly who: string;
+  /** "3 h ago". */
+  readonly when: string;
+}
+
+/** A sub-task or dependency row in the context rail. */
+export interface RailTaskRow {
+  readonly id: TaskId;
+  readonly projectKey: string;
+  readonly color: ProjectColor;
+  readonly number: number;
+  readonly title: string;
+  readonly status: TaskStatus;
+  readonly unread: boolean;
+  /** How deep it sits under the shown task; 0 for a direct sub-task. */
+  readonly depth: number;
+}
+
+/** A card in the context rail's list. */
+export interface RailCardRow {
+  readonly id: ItemId;
+  readonly kind: ItemKind;
+  readonly title: string;
+  /** "3h". */
+  readonly age: string;
+  /** 1 for a card that replaces none. */
+  readonly version: number;
+}
+
+/** A session of the task in the rail's Chats list. */
+export interface RailSessionRow {
+  readonly id: AgentId;
+  /** "Session 2 · Opus · implementer". */
+  readonly label: string;
+  /** "this conversation", "ended 3 h ago". */
+  readonly detail: string;
+  /** The session the chat column shows. */
+  readonly live: boolean;
+}
+
+/** A line of the task's journal. */
+export interface RailJournalLine {
+  readonly id: string;
+  /** "10:42", "Mon 10:42". */
+  readonly at: string;
+  readonly who: string;
+  readonly text: string;
+}
+
+/** Everything the context rail's overview shows; built by the page over the stores. */
+export interface ContextRailView {
+  readonly notes: readonly RailNoteView[];
+  /** The note the owner just added, which opens in the editor. */
+  readonly newNoteId: ItemId | null;
+  readonly status: TaskStatus;
+  /** Why it stalled, when it did. */
+  readonly stall: string | null;
+  /** "updated 3 h ago". */
+  readonly updated: string;
+  /** The agent's last report. */
+  readonly state: string;
+  readonly open: boolean;
+  /** No session yet. */
+  readonly todo: boolean;
+  /** Its first session is on its way to the server. */
+  readonly starting: boolean;
+  readonly starred: boolean;
+  readonly ownerReview: boolean;
+  /** A live session that can be asked for a handoff now. */
+  readonly canHandOff: boolean;
+  readonly subTasks: readonly RailTaskRow[];
+  readonly agentSubTasks: readonly RailTaskRow[];
+  readonly cards: readonly RailCardRow[];
+  readonly dependencies: readonly RailTaskRow[];
+  readonly sessions: readonly RailSessionRow[];
+  /** Newest first. */
+  readonly journal: readonly RailJournalLine[];
+  /** The task's cards, sessions and journal have not been read yet. */
+  readonly loading: boolean;
+}
+
+export interface ContextRailActions {
+  readonly onNoteText: (id: ItemId, text: string) => void;
+  readonly onNoteCommit: (id: ItemId) => void;
+  readonly onAddNote: () => void;
+  readonly onStart: () => void;
+  readonly onClose: (outcome: 'done' | 'dropped', summary: string) => void;
+  readonly onStar: (starred: boolean) => void;
+  readonly onOwnerReview: (ownerReview: boolean) => void;
+  readonly onHandOff: () => void;
+  readonly onOpen: OpenInRail;
+}
