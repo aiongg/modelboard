@@ -16,7 +16,6 @@
     SearchResultView,
   } from '../components/types.ts';
   import { isMacPlatform } from '../lib/actions/keyboard.ts';
-  import { longPress } from '../lib/actions/longPress.ts';
   import { swipe } from '../lib/actions/swipe.ts';
   import { retentionWarnings as retentionWarningsFor } from '../lib/core/retention.ts';
   import { mergeSearchResults } from '../lib/core/searchResults.ts';
@@ -153,17 +152,6 @@
     router.navigate(historyPath());
   }
 
-  /** A long press on a row pins it to the board, or unpins it. */
-  const holdRow = (item: NavItemView) =>
-    longPress(() => {
-      if (slots.isPinned(item.ref)) slots.remove(item.ref);
-      else slots.pin(item.ref);
-    });
-  const holdSlot = (slot: BoardTileSlot) =>
-    longPress(() => {
-      slots.remove(slot.ref);
-    });
-
   const uploads = getUploadsStore();
   const picker = new FolderPicking(projects, machines, folders, boards, (id, text, files) => {
     startChatWith({ ...chatDeps, agents, uploads }, id, text, files);
@@ -249,7 +237,6 @@
     onOpen={(slot: BoardTileSlot) => {
       router.navigate(pathOf(slot.ref));
     }}
-    holdRow={holdSlot}
   />
 {/snippet}
 
@@ -284,7 +271,6 @@
     onClosed={() => {
       router.navigate(closedPath());
     }}
-    {holdRow}
     {board}
   >
     {#snippet footer()}

@@ -1,6 +1,5 @@
 <script lang="ts">
   import Star from '@lucide/svelte/icons/star';
-  import type { Attachment } from 'svelte/attachments';
   import ActivityTime from '../atoms/ActivityTime.svelte';
   import Icon from '../atoms/Icon.svelte';
   import ProjectKey from '../atoms/ProjectKey.svelte';
@@ -14,11 +13,9 @@
   interface Props {
     tile: TaskTileView;
     onOpen: () => void;
-    /** A gesture on the row, e.g. a long press that unpins it. */
-    gesture?: Attachment<HTMLElement> | undefined;
   }
 
-  let { tile, onOpen, gesture }: Props = $props();
+  let { tile, onOpen }: Props = $props();
 
   const line = $derived.by((): { text: string; warning: boolean } | null => {
     if (tile.body !== '') return { text: tile.body, warning: false };
@@ -30,13 +27,7 @@
   });
 </script>
 
-<button
-  type="button"
-  class="row"
-  class:chat={tile.ref.kind === 'chat'}
-  onclick={onOpen}
-  {@attach gesture}
->
+<button type="button" class="row" class:chat={tile.ref.kind === 'chat'} onclick={onOpen}>
   <span class="head">
     <ProjectKey projectKey={tile.projectKey} color={tile.color} number={tile.number} />
     <span class="title" class:unread={tile.unread}>{tile.title}</span>

@@ -1,5 +1,4 @@
 <script lang="ts">
-  import type { Attachment } from 'svelte/attachments';
   import BoardRow from '../molecules/BoardRow.svelte';
   import type { BoardTileSlot, LoadedTileSlot } from '../types.ts';
 
@@ -8,11 +7,9 @@
     /** Filled slots in reading order; those not known here are left out. */
     slots: readonly LoadedTileSlot[];
     onOpen: (slot: BoardTileSlot) => void;
-    /** A long press on a row, e.g. to unpin it. */
-    holdRow?: ((slot: BoardTileSlot) => Attachment<HTMLElement>) | undefined;
   }
 
-  let { slots, onOpen, holdRow }: Props = $props();
+  let { slots, onOpen }: Props = $props();
 </script>
 
 <section class="board" aria-label="Board">
@@ -22,10 +19,9 @@
       onOpen={() => {
         onOpen(slot);
       }}
-      gesture={holdRow?.(slot)}
     />
   {:else}
-    <p class="empty">Nothing pinned yet. Press and hold a task or chat below to pin it here.</p>
+    <p class="empty">Nothing pinned yet. Open a task or chat and tap its pin to keep it here.</p>
   {/each}
 </section>
 
