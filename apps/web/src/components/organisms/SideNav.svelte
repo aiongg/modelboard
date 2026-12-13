@@ -1,5 +1,6 @@
 <script lang="ts">
   import Archive from '@lucide/svelte/icons/archive';
+  import TextSearch from '@lucide/svelte/icons/text-search';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import LayoutGrid from '@lucide/svelte/icons/layout-grid';
   import Plus from '@lucide/svelte/icons/plus';
@@ -10,7 +11,8 @@
   import IconButton from '../atoms/IconButton.svelte';
   import TextInput from '../atoms/TextInput.svelte';
   import NavItemRow from '../molecules/NavItemRow.svelte';
-  import type { NavItemView, ProjectChipView } from '../types.ts';
+  import CardHitRow from '../molecules/CardHitRow.svelte';
+  import type { NavItemView, ProjectChipView, SearchResultView } from '../types.ts';
 
   interface Props {
     /** The board is on screen. */
@@ -32,8 +34,14 @@
     /** Every open task and chat. */
     all: readonly NavItemView[];
     /** Matches of a search, shown instead of the lists while the query is not empty. */
-    results: readonly NavItemView[];
+    results: readonly SearchResultView[];
+    /** The server has not answered the search yet. */
+    searchPending?: boolean;
     onSelect: (item: NavItemView) => void;
+    /** A search result was picked: a row opens its task or chat, a card its task. */
+    onSelectResult: (result: SearchResultView) => void;
+    /** Searches the text of earlier chats for the query. */
+    onSearchChatText: (query: string) => void;
     onBoard: () => void;
     onNew: () => void;
     onClosed: () => void;
@@ -59,7 +67,10 @@
     todos,
     all,
     results,
+    searchPending = false,
     onSelect,
+    onSelectResult,
+    onSearchChatText,
     onBoard,
     onNew,
     onClosed,
@@ -83,7 +94,7 @@
     const first = results[0];
     if (!first) return;
     event.preventDefault();
-    onSelect(first);
+    onSelectResult(first);
   }
 </script>
 
@@ -182,10 +193,45 @@
       <section class="section">
         <h2 class="heading label">Results</h2>
         {#if results.length > 0}
-          {@render rows(results)}
+          <div class="rows">
+            {#each results as result (result.id)}
+              {#if result.kind === 'card'}
+                <CardHitRow
+                  projectKey={result.projectKey}
+                  color={result.color}
+                  number={result.number}
+                  title={result.title}
+                  snippet={result.snippet}
+                  onSelect={() => {
+                    onSelectResult(result);
+                  }}
+                />
+              {:else}
+                <NavItemRow
+                  item={result.item}
+                  snippet={result.snippet}
+                  current={result.item.id === currentId}
+                  onSelect={() => {
+                    onSelectResult(result);
+                  }}
+                  drag={dragRow?.(result.item)}
+                />
+              {/if}
+            {/each}
+          </div>
         {:else}
-          <p class="empty">Nothing matches.</p>
+          <p class="empty">{searchPending ? 'Searching…' : 'Nothing matches.'}</p>
         {/if}
+        <button
+          type="button"
+          class="chat-text"
+          onclick={() => {
+            onSearchChatText(query.trim());
+          }}
+        >
+          <Icon icon={TextSearch} size={14} />
+          <span class="chat-text-label">Search chat text for “{query.trim()}”</span>
+        </button>
       </section>
     {:else}
       <section class="section">
@@ -271,6 +317,34 @@
   .board-link.current,
   .link.current {
     background: var(--color-surface-active);
+  }
+
+  .chat-text {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    min-height: 32px;
+    padding: var(--space-1) var(--space-2);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--color-ink-muted);
+    font-size: var(--text-sm);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .chat-text:hover {
+    background: var(--color-surface-hover);
+    color: var(--color-ink);
+  }
+
+  .chat-text-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .search {

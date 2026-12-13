@@ -22,6 +22,8 @@ const readState = (state: unknown): EntryState => {
 /** The browser history this router drives; `window.history` and `location` in the app. */
 export interface HistoryHost {
   readonly pathname: () => string;
+  /** The query string with its `?`, or empty; a host without one has no queries. */
+  readonly search?: () => string;
   /** The current entry's state object. */
   readonly state: () => unknown;
   push(path: string, state: EntryState): void;
@@ -33,6 +35,7 @@ export interface HistoryHost {
 
 export const browserHistory: HistoryHost = {
   pathname: () => window.location.pathname,
+  search: () => window.location.search,
   state: () => window.history.state as unknown,
   push: (path, state) => {
     window.history.pushState(state, '', path);
@@ -54,6 +57,11 @@ export const browserHistory: HistoryHost = {
 /** The current route, kept in step with the address bar. */
 export class Router {
   route = $state<Route>({ kind: 'home' });
+  /**
+   * The query string of the current entry, without the `?`. Routes are paths; a page reads
+   * hints that do not change which page shows from here (a task's `card`).
+   */
+  search = $state('');
   /**
    * The in-app path the current entry was opened from; null for a deep link. When set, going
    * back with the browser returns there.
@@ -81,19 +89,22 @@ export class Router {
     const path = currentPath(pathname);
     if (path !== pathname) this.#history.replace(path, state);
     this.route = parseRoute(path);
+    this.search = (this.#history.search?.() ?? '').replace(/^\?/, '');
     this.#restore(state);
   }
 
   /** Shows `path`; `replace` swaps the current history entry instead of adding one. */
   navigate(path: string, { replace = false }: { replace?: boolean } = {}): void {
-    const current = this.#history.pathname();
+    const [pathname = '', query = ''] = path.split('?', 2);
+    const current = this.#history.pathname() + (this.#history.search?.() ?? '');
     if (path !== current) {
-      const state = this.#entry(parseRoute(path), current, replace);
+      const state = this.#entry(parseRoute(pathname), current, replace);
       if (replace) this.#history.replace(path, state);
       else this.#history.push(path, state);
       this.#restore(state);
     }
-    this.route = parseRoute(path);
+    this.route = parseRoute(pathname);
+    this.search = query;
   }
 
   /** The browser's back button. */

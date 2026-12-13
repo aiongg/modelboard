@@ -6,7 +6,12 @@
   import Markdown from '../components/atoms/Markdown.svelte';
   import TaskTitleLine from '../components/molecules/TaskTitleLine.svelte';
   import { TASK_STATUS_LABEL } from '../lib/core/taskFeed.ts';
-  import { getBoardSlotsStore, getProjectsStore, getTasksStore } from '../lib/state/context.ts';
+  import {
+    getBoardSlotsStore,
+    getProjectsStore,
+    getRouter,
+    getTasksStore,
+  } from '../lib/state/context.ts';
   import { navKey } from '../lib/state/tasksStore.svelte.ts';
   import type { SetPageChrome } from './pageChrome.ts';
   import SessionChat from './SessionChat.svelte';
@@ -26,9 +31,16 @@
   let { taskId, railToggle, onChrome }: Props = $props();
 
   const tasks = getTasksStore();
+  const router = getRouter();
   const projects = getProjectsStore();
   const slots = getBoardSlotsStore();
   const views = new TaskNavViews(tasks, projects, slots);
+
+  /**
+   * The card the owner came for (a search hit opens `/t/:id?card=<id>`): the rail shows it. The
+   * context rail takes it from here as its target.
+   */
+  const railCardId = $derived(new URLSearchParams(router.search).get('card'));
 
   const task = $derived(tasks.task(taskId));
   const project = $derived(task ? projects.all.get(task.projectId) : undefined);
@@ -94,7 +106,7 @@
 
 {#snippet rail()}
   {#if task}
-    <div class="rail">
+    <div class="rail" data-card-target={railCardId}>
       <section>
         <h2 class="heading">Brief</h2>
         {#if brief}

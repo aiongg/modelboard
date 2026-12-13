@@ -9,7 +9,8 @@
   import FolderPicker from '../components/organisms/FolderPicker.svelte';
   import SideNav from '../components/organisms/SideNav.svelte';
   import AppShell from '../components/templates/AppShell.svelte';
-  import type { NavItemView } from '../components/types.ts';
+  import type { NavItemView, SearchResultView } from '../components/types.ts';
+  import { mergeSearchResults } from '../lib/core/searchResults.ts';
   import { boardDrag, slotAt, type BoardDragPayload } from '../lib/actions/boardDrag.ts';
   import { isMacPlatform } from '../lib/actions/keyboard.ts';
   import { resizeEdge } from '../lib/actions/resizeEdge.ts';
@@ -43,6 +44,8 @@
     getMachinesStore,
     getProjectsStore,
     getRouter,
+    getSearchStore,
+    getHistoryStore,
     getSettingsStore,
     getTasksStore,
   } from '../lib/state/context.ts';
@@ -72,6 +75,7 @@
   const agents = getAgentsStore();
   const layout = getLayoutStore();
   const folders = getFoldersStore();
+  const history = getHistoryStore();
   const views = new TaskNavViews(tasks, projects, slots);
 
   $effect(() => {
@@ -137,7 +141,18 @@
     listed.filter((r) => r.view.ref.kind === 'task' && r.view.status === 'todo').map((r) => r.view),
   );
   const all = $derived(listed.map((r) => r.view));
-  const results = $derived(query.trim() === '' ? [] : views.search(listed, query));
+  const search = getSearchStore();
+  $effect(() => {
+    search.set(query, projectFilter);
+  });
+  const results = $derived.by(() => {
+    if (query.trim() === '') return [];
+    return mergeSearchResults(
+      views.search(listed, query),
+      search.hits,
+      views.hitResolver(),
+    );
+  });
   const chips = $derived(views.chips(views.listed(null)));
   const currentId = $derived(
     page.kind === 'task'
@@ -146,6 +161,18 @@
         ? `chat:${page.agentId}`
         : null,
   );
+
+  /** A task opens with the card in its context rail, a chat and a task row as they are. */
+  function openResult(result: SearchResultView) {
+    if (result.kind === 'row') open(result.item);
+    else router.navigate(`${taskPath(result.taskId)}?card=${result.cardId}`);
+  }
+
+  /** The history screen, searching the text of earlier chats. */
+  function searchChatText(text: string) {
+    history.set({ query: text });
+    router.navigate(historyPath());
+  }
 
   function open(item: NavItemView) {
     router.navigate(item.ref.kind === 'task' ? taskPath(item.ref.id) : chatViewPath(item.ref.id));
@@ -262,7 +289,10 @@
     {todos}
     {all}
     {results}
+    searchPending={search.pending}
     onSelect={open}
+    onSelectResult={openResult}
+    onSearchChatText={searchChatText}
     onBoard={() => {
       router.navigate(boardPath());
     }}

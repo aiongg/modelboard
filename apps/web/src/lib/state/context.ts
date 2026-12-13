@@ -12,6 +12,7 @@ import type { FoldersStore } from './foldersStore.svelte.ts';
 import type { CommandsStore } from './commandsStore.svelte.ts';
 import type { GithubStore } from './githubStore.svelte.ts';
 import type { HistoryStore } from './historyStore.svelte.ts';
+import type { SearchStore } from './searchStore.svelte.ts';
 import type { UsageStore } from './usageStore.svelte.ts';
 import type { LayoutStore } from './layoutStore.svelte.ts';
 import type { HubLinkStore } from './hubLinkStore.svelte.ts';
@@ -46,6 +47,7 @@ export const [getDevicePrefsStore, setDevicePrefsStore] = createContext<DevicePr
 export const [getGithubStore, setGithubStore] = createContext<GithubStore>();
 export const [getRouter, setRouter] = createContext<Router>();
 export const [getHistoryStore, setHistoryStore] = createContext<HistoryStore>();
+export const [getSearchStore, setSearchStore] = createContext<SearchStore>();
 export const [getUsageStore, setUsageStore] = createContext<UsageStore>();
 export const [getUploadsStore, setUploadsStore] = createContext<UploadsStore>();
 export const [getFilesStores, setFilesStores] = createContext<FilesStores>();
