@@ -4,7 +4,6 @@
     isTaskUnread,
     taskKey,
     type AgentEntry,
-    type BoardSlotRef,
     type AgentId,
     type BoardItem,
     type DiffData,
@@ -43,7 +42,6 @@
   import { taskPath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
-    getBoardSlotsStore,
     getBoardStores,
     getDiffStores,
     getFilesStores,
@@ -82,7 +80,6 @@
   const diffStores = getDiffStores();
   const github = getGithubStore();
   const router = getRouter();
-  const slots = getBoardSlotsStore();
 
   const task = $derived(tasks.task(taskId));
   const projectId = $derived(task?.projectId);
@@ -254,21 +251,7 @@
       if (live) agents.handOff(live.id);
     },
     onMerge: (into) => {
-      if (!projectId) return;
-      // The target takes the merged task's board slot, unless it has one: done here, since a
-      // task on another machine is on this instance's board.
-      const ref: BoardSlotRef = {
-        kind: 'task',
-        id: taskId,
-        machine: projects.machineOf(projectId),
-      };
-      const index = slots.slotOf(ref);
       tasks.merge(taskId, into);
-      if (index !== null) {
-        const target: BoardSlotRef = { ...ref, id: into };
-        slots.remove(ref);
-        if (!slots.isPinned(target)) slots.place(target, index);
-      }
       router.navigate(taskPath(into), { replace: true });
     },
     onOpen: (target) => {
