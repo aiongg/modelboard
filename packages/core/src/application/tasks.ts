@@ -493,7 +493,7 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
      */
     recordTurn: (
       id: TaskId,
-      fields: { lastTurn?: TaskTurn | null; stall?: TaskStall | null },
+      fields: { lastTurn?: TaskTurn | null | undefined; stall?: TaskStall | null | undefined },
     ): Promise<Task> =>
       commit(async (r, out) => {
         const existing = await mustFind(r, id);
