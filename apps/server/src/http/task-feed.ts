@@ -15,7 +15,8 @@ export const toFeedMessage = (event: ProjectEvent): TaskFeedMessage | undefined 
         : undefined;
     case 'agent.upserted':
       return { type: 'agent.upserted', agent: feedAgent(event.agent) };
-    case 'board.item_upserted': {
+    case 'board.item_upserted':
+    case 'card.upserted': {
       const brief = briefExcerpt(event.item);
       return brief && { type: 'brief.upserted', brief };
     }

@@ -18,6 +18,8 @@ export interface WriteQueueOptions<Op> {
   readonly journal: KeyedStorage<QueuedWrite<Op>>;
   /** The op will never succeed; it has left the queue. */
   readonly onFailed?: (op: Op, error: unknown) => void;
+  /** Whether a failed op stays queued; `failures` counts this one. Defaults to `isRetryable`. */
+  readonly shouldRetry?: (op: Op, error: unknown, failures: number) => boolean;
   readonly schedule?: Schedule;
 }
 
@@ -119,8 +121,9 @@ export class WriteQueue<Op> {
       },
       (error: unknown) => {
         this.#busy.delete(lane);
-        if (isRetryable(error)) {
-          const failures = (this.#failures.get(lane) ?? 0) + 1;
+        const failures = (this.#failures.get(lane) ?? 0) + 1;
+        const retry = this.#options.shouldRetry ?? ((_op, e) => isRetryable(e));
+        if (retry(write.op, error, failures)) {
           this.#failures.set(lane, failures);
           this.#timers.set(
             lane,
