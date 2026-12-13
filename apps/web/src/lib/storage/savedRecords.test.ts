@@ -12,6 +12,17 @@ const project = {
 };
 
 describe('saved records', () => {
+  it('drops item ops saved after an agent was created, which targeted its old window', () => {
+    const ops = SavedOps.parse([
+      { kind: 'createAgent', itemId: 'i', projectId: id, input: { agentId: id } },
+      { kind: 'updateItem', itemId: 'i', input: { x: 1 } },
+      { kind: 'deleteItem', itemId: 'i' },
+    ]);
+    expect(ops.map((op) => op.kind)).toEqual(['createAgent']);
+    const plain = SavedOps.parse([{ kind: 'updateItem', itemId: 'i', input: { x: 1 } }]);
+    expect(plain).toHaveLength(1);
+  });
+
   it('read what was saved before workspaces were called projects', () => {
     const ops = SavedOps.parse([
       { kind: 'createAgent', itemId: 'i', workspaceId: id, input: { agentId: id, x: 0 } },
