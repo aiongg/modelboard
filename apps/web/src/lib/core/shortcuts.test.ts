@@ -50,6 +50,15 @@ describe('matchShortcut', () => {
     expect(matchShortcut(press('a', { repeat: true }), pc, defaults)).toBeNull();
   });
 
+  it('moves between pinned tasks with Alt+arrows, never while typing', () => {
+    expect(matchShortcut(press('ArrowRight', { altKey: true }), mac, defaults)).toBe('tileRight');
+    expect(matchShortcut(press('ArrowUp', { altKey: true }), pc, defaults)).toBe('tileUp');
+    expect(matchShortcut(press('ArrowLeft'), pc, defaults)).toBeNull();
+    expect(
+      matchShortcut(press('ArrowLeft', { altKey: true }), { typing: true, mac: false }, defaults),
+    ).toBeNull();
+  });
+
   it('zooms with Shift+2 by key position, whatever character the layout types', () => {
     const shift2 = (key: string) => press(key, { code: 'Digit2', shiftKey: true });
     expect(matchShortcut(shift2('@'), pc, defaults)).toBe('zoomToWindow');

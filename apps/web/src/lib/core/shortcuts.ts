@@ -14,6 +14,10 @@ export type ShortcutId =
   | 'zoomToWindow'
   | 'undo'
   | 'focusField'
+  | 'tileLeft'
+  | 'tileRight'
+  | 'tileUp'
+  | 'tileDown'
   | 'escape';
 
 export interface ShortcutSpec {
@@ -77,6 +81,20 @@ export const SHORTCUTS: readonly ShortcutSpec[] = [
     whileTyping: false,
     repeats: false,
   },
+  ...(
+    [
+      ['tileLeft', 'Previous pinned task', 'Alt+ArrowLeft'],
+      ['tileRight', 'Next pinned task', 'Alt+ArrowRight'],
+      ['tileUp', 'Pinned task above', 'Alt+ArrowUp'],
+      ['tileDown', 'Pinned task below', 'Alt+ArrowDown'],
+    ] as const
+  ).map(([id, label, binding]): ShortcutSpec => ({
+    id,
+    label,
+    binding,
+    whileTyping: false,
+    repeats: false,
+  })),
   {
     id: 'escape',
     label: 'Leave the text field, or close',

@@ -36,6 +36,9 @@ export const taskWriteSender =
       case 'start':
         answers.agent((await tasks.startSession(write.taskId, write.input)).agent);
         return;
+      case 'adopt':
+        answers.agent(await tasks.adopt(write.taskId, write.agentId));
+        return;
       case 'answer': {
         const ask = await tasks.answerAsk(write.askId, write.answer);
         answers.ask(ask, answers.machineOfAsk(ask));

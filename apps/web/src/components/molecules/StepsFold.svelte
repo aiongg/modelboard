@@ -15,9 +15,11 @@
     /** The agent's turn is still running. */
     running: boolean;
     loadStepEntries?: ((toolUseId: string) => Promise<readonly AgentEntry[]>) | undefined;
+    /** Opens a sub-agent run elsewhere (the context rail) instead of in place. */
+    onOpenStep?: ((toolUseId: string) => void) | undefined;
   }
 
-  let { label, steps, pending, failed, running, loadStepEntries }: Props = $props();
+  let { label, steps, pending, failed, running, loadStepEntries, onOpenStep }: Props = $props();
 
   let expanded = $state(false);
 </script>
@@ -42,7 +44,7 @@
   {#if expanded}
     <ul class="steps">
       {#each steps as step (step.id)}
-        <ToolCallRow {step} {running} {loadStepEntries} />
+        <ToolCallRow {step} {running} {loadStepEntries} {onOpenStep} />
       {/each}
     </ul>
   {/if}

@@ -2,6 +2,7 @@ import {
   placeOnBoard,
   removeFromBoard,
   type Ask,
+  type AgentId,
   type AskAnswer,
   type AskId,
   type BoardSlot,
@@ -37,6 +38,8 @@ export type TaskWrite =
   | { readonly kind: 'seen'; readonly taskId: TaskId; readonly at: Timestamp }
   /** Starts a session; `input.sessionId` makes a repeat start nothing more. */
   | { readonly kind: 'start'; readonly taskId: TaskId; readonly input: StartTaskSessionInput }
+  /** A chat becomes the task's first session ("Make a task"). */
+  | { readonly kind: 'adopt'; readonly taskId: TaskId; readonly agentId: AgentId }
   | {
       readonly kind: 'answer';
       readonly askId: AskId;
@@ -178,6 +181,21 @@ export const mergeFeedAgent = <T extends Pick<FeedAgent, 'taskId' | 'role'>>(
         taskId: incoming.taskId ?? known.taskId,
         role: incoming.role ?? known.role,
       };
+
+/** Agents with the pending adoptions applied: a chat being made a task shows as its session. */
+export const agentsWithWrites = <T extends Pick<FeedAgent, 'id' | 'taskId'>>(
+  agents: ReadonlyMap<AgentId, T>,
+  writes: readonly TaskWrite[],
+): ReadonlyMap<AgentId, T> => {
+  const adopts = writes.filter((w) => w.kind === 'adopt');
+  if (adopts.length === 0) return agents;
+  const shown = new Map(agents);
+  for (const write of adopts) {
+    const agent = shown.get(write.agentId);
+    if (agent?.taskId === null) shown.set(write.agentId, { ...agent, taskId: write.taskId });
+  }
+  return shown;
+};
 
 /** Every task with the pending writes applied, tasks only created so far included. */
 export const tasksWithWrites = (

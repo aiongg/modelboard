@@ -361,10 +361,15 @@ export const makeTaskSessionUseCases = ({ repos, tx, clock, events, accounts }: 
     },
 
     /**
-     * Makes a chat the first session of `taskId` (`task_create` with `adopt`). The task must
-     * have no session yet; adopting again changes nothing.
+     * Makes a chat the first session of `taskId` (`task_create` with `adopt`, or the owner's
+     * "Make a task"). The task must have no session yet; adopting again changes nothing.
      */
-    adopt: async (agentId: AgentId, id: TaskId, role: string | null): Promise<Agent> => {
+    adopt: async (
+      agentId: AgentId,
+      id: TaskId,
+      role: string | null,
+      actor: Actor = agentId,
+    ): Promise<Agent> => {
       const { agent, out } = await tx.run(async (r: Repositories) => {
         const [agent, task, sessions] = await Promise.all([
           r.agents.findById(agentId),
@@ -388,7 +393,7 @@ export const makeTaskSessionUseCases = ({ repos, tx, clock, events, accounts }: 
           id: newTaskEventId(),
           taskId: id,
           at: now,
-          actor: agentId,
+          actor,
           type: 'session_started',
           payload: { sessionId: agentId, role, adopted: true },
         };

@@ -1,6 +1,7 @@
 import { NotFoundError } from '@modelboard/core';
 import type { TaskSessionUseCases, TaskUseCases } from '@modelboard/core';
 import type {
+  AgentResponse,
   AskResponse,
   ClosedTasksResponse,
   PermissionRequestId,
@@ -12,6 +13,7 @@ import type {
   TaskResponse,
 } from '@modelboard/shared';
 import {
+  AdoptChatInput,
   AnswerAskInput,
   AskId,
   permissionDecisionOf,
@@ -137,8 +139,25 @@ export const tasksRouter = (
       'owner',
     );
     await host.sendMessage(agent.id, { ...message, attachments: [] });
+    if (input.message) {
+      await host.sendMessage(agent.id, {
+        messageId: input.message.id,
+        text: input.message.text,
+        attachments: [],
+        source: 'user',
+      });
+    }
     const response: StartTaskSessionResponse = { agent, item };
     res.status(created ? 201 : 200).json(response);
+  });
+
+  /** The owner makes a chat the task's first session. */
+  router.post('/tasks/:id/adopt', async (req, res) => {
+    const { agentId } = parseWith(AdoptChatInput, req.body);
+    const response: AgentResponse = {
+      agent: await sessions.adopt(agentId, taskOf(req.params), null, 'owner'),
+    };
+    res.json(response);
   });
 
   router.post('/asks/:id/answer', async (req, res) => {

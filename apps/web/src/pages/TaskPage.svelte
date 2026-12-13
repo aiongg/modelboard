@@ -1,29 +1,33 @@
 <script lang="ts">
-  import Pin from '@lucide/svelte/icons/pin';
-  import { isTaskUnread, type TaskId } from '@modelboard/shared';
+  import { isTaskUnread, type ItemId, type TaskId } from '@modelboard/shared';
   import { untrack, type Snippet } from 'svelte';
-  import IconButton from '../components/atoms/IconButton.svelte';
-  import Markdown from '../components/atoms/Markdown.svelte';
-  import TaskTitleLine from '../components/molecules/TaskTitleLine.svelte';
+  import TaskHeader from '../components/organisms/TaskHeader.svelte';
+  import TodoStart from '../components/organisms/TodoStart.svelte';
+  import { isMacPlatform } from '../lib/actions/keyboard.ts';
+  import { nowTimestamp } from '../lib/core/clock.ts';
   import { toggleSide } from '../lib/core/shellLayout.ts';
+  import { resolveBindings } from '../lib/core/shortcuts.ts';
   import {
+    getAgentsStore,
+    getAsksStore,
     getBoardSlotsStore,
     getDevicePrefsStore,
     getProjectsStore,
     getRouter,
     getTasksStore,
+    getTextDrafts,
   } from '../lib/state/context.ts';
   import { navKey } from '../lib/state/tasksStore.svelte.ts';
+  import { todoDraftKey } from '../lib/state/textDrafts.svelte.ts';
   import type { SetPageChrome } from './pageChrome.ts';
+  import { PinnedNav } from './pinnedNav.ts';
   import { RailNav } from './railNav.svelte.ts';
   import SessionChat from './SessionChat.svelte';
+  import { transcriptTaskView } from './taskChat.ts';
   import TaskRail from './TaskRail.svelte';
   import { TaskNavViews } from './taskNavViews.ts';
 
-  /**
-   * A task's view: header, its live session's chat, the context rail. A first version the task
-   * view and context rail tracks build on.
-   */
+  /** A task's view: header, its live session's chat (or the to-do's start), the context rail. */
   interface Props {
     taskId: TaskId;
     /** The context rail's toggle, for the header's end. */
@@ -34,34 +38,62 @@
   let { taskId, railToggle, onChrome }: Props = $props();
 
   const tasks = getTasksStore();
-  const router = getRouter();
+  const asks = getAsksStore();
+  const agents = getAgentsStore();
   const projects = getProjectsStore();
   const slots = getBoardSlotsStore();
   const devicePrefs = getDevicePrefsStore();
+  const drafts = getTextDrafts();
+  const router = getRouter();
   const views = new TaskNavViews(tasks, projects, slots);
+  const pinnedNav = new PinnedNav(slots, tasks, router);
   /** What the context rail shows; the chat opens cards, files, steps and sessions with `railNav.open`. */
   const railNav = new RailNav(() => {
     devicePrefs.setShell(toggleSide(devicePrefs.shell, 'rail', false));
   });
 
-  /**
-   * The card the owner came for (a search hit opens `/t/:id?card=<id>`): the rail shows it. The
-   * context rail takes it from here as its target.
-   */
-  const railCardId = $derived(new URLSearchParams(router.search).get('card'));
+  /** The card the owner came for (a search hit opens `/t/:id?card=<id>`): the rail shows it. */
+  const railCardId = $derived(new URLSearchParams(router.search).get('card') as ItemId | null);
 
   const task = $derived(tasks.task(taskId));
   const project = $derived(task ? projects.all.get(task.projectId) : undefined);
-  const session = $derived(tasks.liveSession(taskId));
+  const live = $derived(tasks.liveSession(taskId));
+  const starting = $derived(tasks.pendingStart(taskId));
+  /** The session the chat shows: the live one, or the one a send is starting. */
+  const sessionId = $derived(live?.id ?? starting?.sessionId ?? null);
   const brief = $derived(tasks.brief(taskId));
   const ref = $derived(task ? views.refOfTask(task) : null);
   const pinned = $derived(ref !== null && slots.isPinned(ref));
+  const dots = $derived(pinnedNav.dots(ref));
+  const draftKey = $derived(todoDraftKey(taskId));
+
+  const chatTask = $derived(
+    sessionId === null
+      ? undefined
+      : transcriptTaskView(
+          { tasks, asks, projects, agents, drafts },
+          taskId,
+          sessionId,
+          railNav.open,
+        ),
+  );
 
   $effect(() => {
     const id = taskId;
     untrack(() => {
       tasks.markOpened(navKey('task', id));
+      // Handoff lines and card chips read the task's cards, with the rail shut too.
+      if (!tasks.detail(id)) void tasks.loadDetail(id).catch(() => undefined);
     });
+  });
+
+  $effect(() => {
+    const cardId = railCardId;
+    if (cardId !== null) {
+      untrack(() => {
+        railNav.open({ kind: 'card', cardId });
+      });
+    }
   });
 
   // Opening the task reads its report.
@@ -73,6 +105,29 @@
     }
   });
 
+  // The first message shows in the new chat while its start is on the way, also after a reload.
+  $effect(() => {
+    const start = starting;
+    if (!start?.message) return;
+    const { id, text } = start.message;
+    untrack(() => {
+      agents.showOutgoing(start.sessionId, {
+        id,
+        text,
+        createdAt: nowTimestamp(),
+        attachments: [],
+        state: 'sending',
+      });
+    });
+  });
+
+  function startSession(text: string) {
+    tasks.start(taskId, undefined, text);
+    drafts.set(draftKey, '');
+  }
+
+  const onKeydown = pinnedNav.keydown(() => ref, resolveBindings(), isMacPlatform());
+
   $effect(() => {
     onChrome({ header, rail });
     return () => {
@@ -81,41 +136,40 @@
   });
 </script>
 
+<svelte:window onkeydown={onKeydown} />
+
 {#snippet header()}
   {#if task && project}
-    <TaskTitleLine
+    <TaskHeader
       projectKey={project.key}
       color={project.color}
       number={task.number}
       title={task.title}
       status={tasks.status(task)}
+      onRename={(title: string) => {
+        tasks.update(taskId, { title });
+      }}
+      {dots}
+      dotLabel={pinnedNav.labelOf}
+      onDot={(index: number) => {
+        pinnedNav.go(ref, index);
+      }}
+      pinned={ref === null ? null : pinned}
+      onPin={() => {
+        if (ref === null) return;
+        if (pinned) slots.remove(ref);
+        else slots.pin(ref);
+      }}
+      {railToggle}
     />
   {:else}
     <span class="line-placeholder"></span>
-  {/if}
-  <div class="end">
-    {#if ref}
-      <IconButton
-        icon={Pin}
-        label={pinned ? 'Unpin from the board' : 'Pin to the board'}
-        size="sm"
-        filled={pinned}
-        active={pinned}
-        aria-pressed={pinned}
-        onclick={() => {
-          if (pinned) slots.remove(ref);
-          else slots.pin(ref);
-        }}
-      />
-    {/if}
     {@render railToggle()}
-  </div>
+  {/if}
 {/snippet}
 
 {#snippet rail()}
-  <div class="rail-target" data-card-target={railCardId}>
-    <TaskRail {taskId} nav={railNav} />
-  </div>
+  <TaskRail {taskId} nav={railNav} />
 {/snippet}
 
 <svelte:head>
@@ -124,38 +178,24 @@
 
 {#if !task}
   <p class="center muted">{tasks.loaded() ? 'This task is not open here.' : 'Loading…'}</p>
-{:else if session}
-  {#key session.id}
-    <SessionChat projectId={session.projectId} agentId={session.id} />
+{:else if sessionId !== null}
+  {#key sessionId}
+    <SessionChat projectId={task.projectId} agentId={sessionId} task={chatTask} />
   {/key}
 {:else}
-  <div class="todo">
-    {#if brief}<Markdown source={brief.text} />{/if}
-    <p class="muted">No session yet.</p>
-  </div>
+  <TodoStart
+    brief={brief?.text ?? null}
+    draft={drafts.get(draftKey)}
+    onDraft={(text: string) => {
+      drafts.set(draftKey, text);
+    }}
+    onStart={startSession}
+  />
 {/if}
 
 <style>
-  .rail-target {
-    display: contents;
-  }
-
-  .end {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    margin-left: auto;
-    padding-right: var(--space-2);
-  }
-
   .line-placeholder {
     flex: 1;
-  }
-
-  .todo {
-    max-width: 720px;
-    margin: 0 auto;
-    padding: var(--space-5) var(--space-4);
   }
 
   .muted {

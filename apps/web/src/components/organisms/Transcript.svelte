@@ -1,25 +1,31 @@
 <script lang="ts">
   import ArrowDown from '@lucide/svelte/icons/arrow-down';
+  import MessageCircleQuestion from '@lucide/svelte/icons/message-circle-question-mark';
   import type {
     AgentEntry,
     AgentId,
+    AskAnswer,
+    AskId,
     ItemId,
     MessageId,
     PermissionRequestId,
   } from '@modelboard/shared';
+  import { firstLine } from '../../lib/core/protocolLines.ts';
   import type { Snippet } from 'svelte';
   import type { FileRef } from '../../lib/core/fileRefs.ts';
   import type { WrittenItem } from '../../lib/core/boardWrites.ts';
   import { messageSender } from '../../lib/core/transcript.ts';
   import type { AttachedItem, TranscriptGroup } from '../../lib/core/transcript.ts';
-  import type { ItemChipView } from '../types.ts';
+  import type { ItemChipView, TranscriptTaskView } from '../types.ts';
   import Icon from '../atoms/Icon.svelte';
   import Spinner from '../atoms/Spinner.svelte';
+  import AskCard from '../molecules/AskCard.svelte';
   import AssistantText from '../molecules/AssistantText.svelte';
   import ItemChip from '../molecules/ItemChip.svelte';
   import LiveStatus from '../molecules/LiveStatus.svelte';
   import MessageBubble from '../molecules/MessageBubble.svelte';
   import PermissionCard from '../molecules/PermissionCard.svelte';
+  import ProtocolNotice from '../molecules/ProtocolNotice.svelte';
   import StepsFold from '../molecules/StepsFold.svelte';
 
   interface Props {
@@ -47,6 +53,8 @@
     footer?: Snippet | undefined;
     /** Shown while the chat has nothing to show, also before it loads: the pickup it waits on. */
     empty?: Snippet | undefined;
+    /** A task session's chat: asks to answer inline, protocol lines, the context rail. */
+    task?: TranscriptTaskView | undefined;
   }
 
   let {
@@ -66,6 +74,7 @@
     onDecide,
     footer,
     empty,
+    task,
   }: Props = $props();
 
   /** Groups a preview shows. */
@@ -176,10 +185,77 @@
 
   const fromAgent = (group: TranscriptGroup & { kind: 'user' }): string | null =>
     messageSender(group.source, agentTitle);
+
+  const ASK_SEEN_PX = 64;
+
+  /** Open asks in the transcript, none of which is in view: the bar above the composer offers them. */
+  let hiddenAsks = $state<readonly HTMLElement[]>([]);
+
+  function findHiddenAsks() {
+    if (!scroller || !content || variant !== 'chat') return;
+    const view = scroller.getBoundingClientRect();
+    const open = [...content.querySelectorAll<HTMLElement>('[data-open-ask]')];
+    const seen = open.some((el) => {
+      const box = el.getBoundingClientRect();
+      // Seen once enough of it shows to read the question.
+      const shown = Math.min(box.bottom, view.bottom) - Math.max(box.top, view.top);
+      return shown >= Math.min(ASK_SEEN_PX, box.height);
+    });
+    const next = seen ? [] : open;
+    if (next.length !== hiddenAsks.length || next.some((el, i) => el !== hiddenAsks[i])) {
+      hiddenAsks = next;
+    }
+  }
+
+  $effect(() => {
+    if (!task || groups.length === 0) return;
+    // After the groups render.
+    const frame = requestAnimationFrame(findHiddenAsks);
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  });
+
+  function showAsk() {
+    hiddenAsks[0]?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+
+  const answer = (id: AskId) => (value: AskAnswer) => {
+    task?.onAnswer(id, value);
+  };
 </script>
 
 {#snippet item(group: TranscriptGroup)}
-  {#if group.kind === 'user' && group.handoff}
+  {#if group.kind === 'user' && group.packet}
+    <details class="notice packet">
+      <summary>{task?.packetLine ?? 'Task packet'}</summary>
+      <p class="instruction">{group.text}</p>
+    </details>
+  {:else if group.kind === 'user' && group.line && group.line.kind !== 'ask'}
+    <ProtocolNotice line={group.line} pending={false} {task} onOpenInRail={task?.onOpenInRail} />
+  {:else if group.kind === 'protocol'}
+    {#if group.line.kind === 'ask'}
+      {@const ask = group.line.askId && task ? task.ask(group.line.askId) : null}
+      {#if ask && task}
+        <AskCard
+          {ask}
+          onDraft={(text: string) => {
+            task.onAskDraft(ask.id, text);
+          }}
+          onAnswer={answer(ask.id)}
+        />
+      {:else}
+        <p class="notice">Asked · {firstLine(group.line.text)}</p>
+      {/if}
+    {:else}
+      <ProtocolNotice
+        line={group.line}
+        pending={group.pending}
+        {task}
+        onOpenInRail={task?.onOpenInRail}
+      />
+    {/if}
+  {:else if group.kind === 'user' && group.handoff}
     {@const label = group.handoff === 'manual' ? 'Handoff request' : 'Automatic handoff request'}
     <div class="notice handoff">
       {#if group.text === ''}
@@ -245,6 +321,7 @@
       failed={group.failed}
       {running}
       {loadStepEntries}
+      onOpenStep={task?.onOpenStep}
     />
   {:else if group.kind === 'written'}
     <ul class="written" aria-label="Board items this turn wrote">
@@ -261,6 +338,20 @@
         </li>
       {/each}
     </ul>
+  {:else if group.kind === 'permission' && task?.asksFor(group.request.requestId)}
+    {@const id = group.request.requestId as string as AskId}
+    <div data-open-ask>
+      <PermissionCard
+        toolName={group.request.toolName}
+        input={group.request.input}
+        title={group.request.title}
+        reason={group.request.reason}
+        decision={group.request.decision}
+        onDecide={(decision: 'allow' | 'deny') => {
+          task.onAnswer(id, { optionId: decision, text: '' });
+        }}
+      />
+    </div>
   {:else if group.kind === 'permission'}
     <PermissionCard
       toolName={group.request.toolName}
@@ -281,7 +372,10 @@
   <div
     class="scroller"
     bind:this={scroller}
-    onscroll={onScroll}
+    onscroll={() => {
+      onScroll();
+      if (task) findHiddenAsks();
+    }}
     data-scroll-region={variant === 'chat' ? '' : undefined}
     data-pan-ignore={variant === 'chat' ? '' : undefined}
   >
@@ -308,9 +402,15 @@
     </div>
   </div>
   {#if unseen && variant === 'chat'}
-    <button type="button" class="pill" onclick={jump}>
+    <button type="button" class="pill" class:raised={hiddenAsks.length > 0} onclick={jump}>
       <Icon icon={ArrowDown} size={14} />
       New messages
+    </button>
+  {/if}
+  {#if hiddenAsks.length > 0 && variant === 'chat'}
+    <button type="button" class="asks" onclick={showAsk}>
+      <Icon icon={MessageCircleQuestion} size={14} />
+      {hiddenAsks.length === 1 ? '1 question for you' : `${hiddenAsks.length} questions for you`}
     </button>
   {/if}
 </div>
@@ -449,6 +549,40 @@
     translate: -50% 0;
     cursor: pointer;
     animation: rise var(--duration-medium) var(--ease-out);
+  }
+
+  .pill.raised {
+    bottom: calc(var(--space-2) + 40px);
+  }
+
+  .asks {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0 var(--space-3) var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid color-mix(in srgb, var(--color-accent) 45%, transparent);
+    border-radius: var(--radius-md);
+    background: var(--color-accent-soft);
+    color: var(--color-ink);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .asks :global(svg) {
+    color: var(--color-accent);
+  }
+
+  .packet summary {
+    cursor: pointer;
+  }
+
+  .packet .instruction {
+    max-height: 320px;
+    overflow: auto;
   }
 
   @keyframes rise {

@@ -1,4 +1,5 @@
 import {
+  AgentResponse,
   apiPaths,
   AskResponse,
   BoardSlotsResponse,
@@ -61,6 +62,9 @@ export const createHttpTaskGateway = (http: HttpClient, routes?: MachineRoutes):
   async startSession(id, input) {
     routes?.follow(id, [input.sessionId, input.itemId]);
     return http.post(apiPaths.taskSessions(id), input, StartTaskSessionResponse);
+  },
+  async adopt(id, agentId) {
+    return (await http.post(apiPaths.taskAdopt(id), { agentId }, AgentResponse)).agent;
   },
   async setDependencies(id, dependsOn) {
     await http.put(apiPaths.taskDependencies(id), { dependsOn }, TaskDependenciesResponse);

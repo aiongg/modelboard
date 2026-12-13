@@ -26,6 +26,7 @@ import type { UploadsStore } from './uploadsStore.svelte.ts';
 import type { AsksStore } from './asksStore.svelte.ts';
 import type { BoardSlotsStore } from './boardSlotsStore.svelte.ts';
 import type { TasksStore } from './tasksStore.svelte.ts';
+import type { TextDrafts } from './textDrafts.svelte.ts';
 
 /**
  * Stores reach components only through context, set once by the composition root (App.svelte)
@@ -57,4 +58,5 @@ export const [getDiffStores, setDiffStores] = createContext<DiffStores>();
 export const [getFoldersStore, setFoldersStore] = createContext<FoldersStore>();
 export const [getTasksStore, setTasksStore] = createContext<TasksStore>();
 export const [getAsksStore, setAsksStore] = createContext<AsksStore>();
+export const [getTextDrafts, setTextDrafts] = createContext<TextDrafts>();
 export const [getBoardSlotsStore, setBoardSlotsStore] = createContext<BoardSlotsStore>();

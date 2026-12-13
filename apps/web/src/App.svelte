@@ -66,11 +66,13 @@
     setTasksStore,
     setAsksStore,
     setBoardSlotsStore,
+    setTextDrafts,
   } from './lib/state/context.ts';
   import { AsksStore } from './lib/state/asksStore.svelte.ts';
   import { BoardSlotsStore } from './lib/state/boardSlotsStore.svelte.ts';
   import { PendingWrites } from './lib/state/pendingWrites.svelte.ts';
   import { TasksStore } from './lib/state/tasksStore.svelte.ts';
+  import { TextDrafts } from './lib/state/textDrafts.svelte.ts';
   import { taskWriteSender } from './lib/state/taskWriteSender.ts';
   import { animate } from './lib/actions/animate.ts';
   import { CommandsStore } from './lib/state/commandsStore.svelte.ts';
@@ -254,6 +256,7 @@
     cards: saveQueue,
   });
   const boardSlotsStore = new BoardSlotsStore(boardSlotGateway, pendingWrites);
+  const textDrafts = new TextDrafts(createLocalKeyedStorage('task-draft', z.string()));
   const connectTaskFeed = createTaskFeedStream(streamOptions);
   const connectBoardEvents = createBoardEventStream(streamOptions);
   const viewportStore = new ViewportStore(createLocalViewportStorage(), animate);
@@ -298,6 +301,7 @@
   setTasksStore(tasksStore);
   setAsksStore(asksStore);
   setBoardSlotsStore(boardSlotsStore);
+  setTextDrafts(textDrafts);
   setSettingsStore(settingsStore);
   setAccountsStore(accountsStore);
   setCommandsStore(commandsStore);

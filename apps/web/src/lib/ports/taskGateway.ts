@@ -1,4 +1,6 @@
 import type {
+  Agent,
+  AgentId,
   Ask,
   AskAnswer,
   AskId,
@@ -37,6 +39,8 @@ export interface TaskGateway {
   markSeen(id: TaskId): Promise<Task>;
   /** Starts a session on the task; the same `sessionId` again starts nothing more. */
   startSession(id: TaskId, input: StartTaskSessionInput): Promise<StartTaskSessionResponse>;
+  /** Makes the chat `agentId` the task's first session; adopting again changes nothing. */
+  adopt(id: TaskId, agentId: AgentId): Promise<Agent>;
   setDependencies(id: TaskId, dependsOn: readonly TaskId[]): Promise<void>;
   answerAsk(id: AskId, answer: AskAnswer): Promise<Ask>;
 }

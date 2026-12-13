@@ -5,6 +5,7 @@ import {
   newItemId,
   newMessageId,
   newTaskId,
+  TASK_TITLE_MAX,
   type AgentId,
   type BoardId,
   type BoardItem,
@@ -13,6 +14,7 @@ import {
   type ItemId,
   type MachineId,
   type ProjectId,
+  type StartTaskSessionInput,
   type Task,
   type TaskBriefExcerpt,
   type TaskDetailResponse,
@@ -40,7 +42,7 @@ import {
   type StatusSources,
 } from '../core/taskFeed.ts';
 import { cardsWithWrites, withCard } from '../core/taskRail.ts';
-import { tasksWithWrites } from '../core/taskWrites.ts';
+import { agentsWithWrites, tasksWithWrites } from '../core/taskWrites.ts';
 import { errorMessage } from '../ports/errors.ts';
 import type { KeyedStorage } from '../ports/keyedStorage.ts';
 import type { TaskGateway } from '../ports/taskGateway.ts';
@@ -91,13 +93,18 @@ export class TasksStore {
   /** Open tasks of every project. */
   readonly open = $derived([...this.#shown.values()].filter((t) => t.lifecycle === 'open'));
 
-  readonly #sessions = $derived(groupBy(this.#merged.agents.values(), (a) => a.taskId));
+  /** Every known agent, chats being made tasks already in theirs. */
+  readonly #agents = $derived.by(() =>
+    agentsWithWrites(this.#merged.agents, this.#deps.writes.pending),
+  );
+
+  readonly #sessions = $derived(groupBy(this.#agents.values(), (a) => a.taskId));
 
   readonly #openChildren = $derived(groupBy(this.open, (t) => t.parentId));
 
   /** Chats (agents without a task), newest activity first. */
   readonly chats = $derived(
-    byRecentActivity([...this.#merged.agents.values()].filter((a) => a.taskId === null)),
+    byRecentActivity([...this.#agents.values()].filter((a) => a.taskId === null)),
   );
 
   readonly #sources: StatusSources = {
@@ -126,7 +133,7 @@ export class TasksStore {
   }
 
   agent(id: AgentId): FeedAgent | undefined {
-    return this.#merged.agents.get(id);
+    return this.#agents.get(id);
   }
 
   sessionsOf(id: TaskId): readonly FeedAgent[] {
@@ -242,16 +249,37 @@ export class TasksStore {
    * Starts the to-do's first session, `note` added to its packet. Returns the session's id; it
    * shows once the server has it.
    */
-  start(id: TaskId, note?: string): AgentId {
+  start(id: TaskId, note?: string, message?: string): AgentId {
     const sessionId = newAgentId();
+    const first = message?.trim() ?? '';
     const input = {
       sessionId,
       messageId: newMessageId(),
       itemId: newItemId(),
       ...(note !== undefined && note.trim() !== '' && { note }),
+      ...(first !== '' && { message: { id: newMessageId(), text: first } }),
     };
     this.#deps.writes.push({ kind: 'start', taskId: id, input });
     return sessionId;
+  }
+
+  /** The start of the task's session that is on its way to the server, if any. */
+  pendingStart(id: TaskId): StartTaskSessionInput | null {
+    for (const w of this.#deps.writes.pending) {
+      if (w.kind === 'start' && w.taskId === id) return w.input;
+    }
+    return null;
+  }
+
+  /**
+   * Makes the chat a task of its project, titled like it, with the chat as its first session.
+   * Returns the task's id; the task and the move show at once.
+   */
+  makeTask(agent: Pick<FeedAgent, 'id' | 'projectId' | 'title'>): TaskId {
+    const title = agent.title.trim().slice(0, TASK_TITLE_MAX) || 'Untitled';
+    const taskId = this.create(agent.projectId, title);
+    this.#deps.writes.push({ kind: 'adopt', taskId, agentId: agent.id });
+    return taskId;
   }
 
   /** A start of the task's session is on its way to the server. */
