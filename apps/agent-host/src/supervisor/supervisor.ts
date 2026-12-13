@@ -592,6 +592,7 @@ export class WorkerSupervisor implements LinkCommands {
         clock,
         onHandoff,
         sendMessage: (id, input) => this.sendMessage(id, input),
+        stop: (id) => this.stop(id),
       },
       link.agentId,
       hops,

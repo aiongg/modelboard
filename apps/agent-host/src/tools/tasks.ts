@@ -169,6 +169,13 @@ export const TASK_SPECS = {
       'It does not end your turn.',
     inputShape: { ...CLOSE_INPUT, taskId: TaskId },
   },
+  merge: {
+    name: TASK_TOOL_NAMES.merge,
+    description:
+      'Merge a duplicate task into another: its sessions, cards and sub-tasks move to `into`; ' +
+      '`from` closes as merged.',
+    inputShape: { from: TaskId, into: TaskId },
+  },
   handoff: {
     name: TASK_TOOL_NAMES.handoff,
     description:
@@ -532,6 +539,17 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
                 review: 'The owner reviews this task; it waits in Review for them.',
               }),
           });
+        }),
+    }),
+    defineHostTool({
+      ...TASK_SPECS.merge,
+      handler: ({ from, into }) =>
+        answering(async () => {
+          await Promise.all([projectTask(from), projectTask(into)]);
+          const { task, merged, stop } = await deps.tasks.mergeTask(from, into, agentId);
+          // The calling session is in the middle of this call: its turn ends on its own.
+          for (const id of stop) if (id !== agentId) await deps.stop(id);
+          return ok({ taskId: task.id, key: await keyOf(task), merged: merged.id });
         }),
     }),
     defineHostTool({
