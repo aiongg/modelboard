@@ -131,6 +131,19 @@ export class KyselyTaskRepository implements TaskRepository {
     return rows.flatMap((row) => this.#readable(row) ?? []);
   }
 
+  async listOpen(): Promise<Task[]> {
+    const rows = await this.db
+      .selectFrom('tasks')
+      .selectAll()
+      .where('lifecycle', '=', 'open')
+      .orderBy('project_id')
+      .orderBy('parent_id')
+      .orderBy('rank')
+      .orderBy('number')
+      .execute();
+    return rows.flatMap((row) => this.#readable(row) ?? []);
+  }
+
   async listChildren(parentIds: readonly TaskId[]): Promise<Task[]> {
     if (parentIds.length === 0) return [];
     const rows = await this.db

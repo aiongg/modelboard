@@ -134,7 +134,7 @@ export const createApp = ({
   api.use('/history', historyRouter(history));
   api.use('/agents', agentsRouter(useCases.agents, useCases.items, host, useCases.settings));
   api.use(itemsRouter(useCases.items, host));
-  api.use(tasksRouter(useCases.tasks));
+  api.use(tasksRouter(useCases.tasks, hub, logger));
   api.use('/board', boardRouter(boardSlots, hub));
   api.use(settingsRouter(useCases.settings, host));
   api.use('/claude-accounts', claudeAccountsRouter(accounts));

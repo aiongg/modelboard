@@ -1,5 +1,5 @@
 import { BoardItem, ProjectId } from '@modelboard/shared';
-import type { AgentId, BoardId, ItemId, TaskId } from '@modelboard/shared';
+import type { AgentId, BoardId, ItemId, ItemKind, TaskId } from '@modelboard/shared';
 import type { Insertable, Kysely, Selectable } from 'kysely';
 import type { BoardItemRepository, LocatedItem } from '../../domain/ports.ts';
 import type { BoardItemsTable, Database } from '../db/schema.ts';
@@ -95,15 +95,11 @@ export class KyselyBoardItemRepository implements BoardItemRepository {
     return rows.flatMap((row) => this.#readable(row) ?? []);
   }
 
-  async listByTasks(taskIds: readonly TaskId[]): Promise<BoardItem[]> {
-    if (taskIds.length === 0) return [];
-    const rows = await this.db
-      .selectFrom('board_items')
-      .selectAll()
-      .where('task_id', 'in', taskIds)
-      .orderBy('created_at')
-      .orderBy('id')
-      .execute();
+  async listByTasks(taskIds: readonly TaskId[], kinds?: readonly ItemKind[]): Promise<BoardItem[]> {
+    if (taskIds.length === 0 || kinds?.length === 0) return [];
+    let query = this.db.selectFrom('board_items').selectAll().where('task_id', 'in', taskIds);
+    if (kinds) query = query.where('kind', 'in', kinds);
+    const rows = await query.orderBy('created_at').orderBy('id').execute();
     return rows.flatMap((row) => this.#readable(row) ?? []);
   }
 

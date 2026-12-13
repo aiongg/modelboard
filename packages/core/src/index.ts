@@ -42,6 +42,7 @@ export { SPAWN_MAX } from './application/spawn-agents.ts';
 export type { SpawnAgents, SpawnAgentSpec, SpawnedAgent } from './application/spawn-agents.ts';
 export type { ProjectUseCases } from './application/projects.ts';
 export type { TaskUseCases } from './application/tasks.ts';
+export { briefExcerpt, feedAgent } from './application/tasks.ts';
 export { makeBoardSlotUseCases } from './application/board-slots.ts';
 export type { BoardSlotDeps, BoardSlotUseCases } from './application/board-slots.ts';
 export { decideClose } from './domain/task.ts';

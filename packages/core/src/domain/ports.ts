@@ -28,6 +28,7 @@ import type {
   FileEntry,
   FileStat,
   ItemId,
+  ItemKind,
   PickupSnapshot,
   Settings,
   Task,
@@ -67,8 +68,8 @@ export interface LocatedItem {
 export interface BoardItemRepository {
   /** Items on the project's board, back to front (z, then createdAt). */
   listByProject(projectId: ProjectId): Promise<BoardItem[]>;
-  /** The tasks' cards, oldest first. */
-  listByTasks(taskIds: readonly TaskId[]): Promise<BoardItem[]>;
+  /** The tasks' cards, oldest first; only those of `kinds` when given. */
+  listByTasks(taskIds: readonly TaskId[], kinds?: readonly ItemKind[]): Promise<BoardItem[]>;
   findById(id: ItemId): Promise<LocatedItem | undefined>;
   /** The agent's window, if it has one (at most one: the storage enforces it). */
   findByAgent(agentId: AgentId): Promise<LocatedItem | undefined>;
@@ -92,6 +93,8 @@ export interface AgentRepository {
   findById(id: AgentId): Promise<Agent | undefined>;
   /** The tasks' sessions, oldest first. */
   listByTasks(taskIds: readonly TaskId[]): Promise<Agent[]>;
+  /** Agents without a task in every project, newest activity first, at most `limit`. */
+  listChats(limit: number): Promise<Agent[]>;
   /** The project's agents without a window on its board, newest activity first. */
   listClosedByProject(projectId: ProjectId): Promise<Agent[]>;
   /**
@@ -225,6 +228,8 @@ export interface TaskRepository {
   findByIds(ids: readonly TaskId[]): Promise<Task[]>;
   /** By parent, then rank; leaves out rows this release cannot read. */
   listByProject(projectId: ProjectId, lifecycle: 'open' | 'closed' | 'all'): Promise<Task[]>;
+  /** Open tasks of every project, by project, parent, then rank. */
+  listOpen(): Promise<Task[]>;
   /** The tasks' direct sub-tasks, by rank. */
   listChildren(parentIds: readonly TaskId[]): Promise<Task[]>;
   /** Every task below `id`, at any depth. */

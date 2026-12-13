@@ -20,6 +20,10 @@ import {
   UpdateTaskPatch,
 } from '@modelboard/shared';
 import { Router } from 'express';
+import type { Logger } from 'pino';
+import type { RealtimeHub } from '../realtime-hub.ts';
+import { openEventStream } from '../sse.ts';
+import { subscribeTaskFeed } from '../task-feed.ts';
 import { parseWith } from '../validate.ts';
 
 /** A project's tasks, mounted at `/projects/:projectId/tasks`. The browser acts as the owner. */
@@ -45,11 +49,17 @@ export const projectTasksRouter = (tasks: TaskUseCases): Router => {
   return router;
 };
 
-/** Mounted at /api: serves /tasks/:id… and /asks/:id…. */
-export const tasksRouter = (tasks: TaskUseCases): Router => {
+/** Mounted at /api: serves /tasks/feed, /tasks/:id… and /asks/:id…. */
+export const tasksRouter = (tasks: TaskUseCases, hub: RealtimeHub, logger: Logger): Router => {
   const router = Router();
 
   const taskOf = (params: { id?: unknown }): TaskId => parseWith(TaskId, params.id);
+
+  router.get('/tasks/feed', (req, res) => {
+    openEventStream(req, res, (send, end) =>
+      subscribeTaskFeed(hub, () => tasks.readFeed(), logger, send, end),
+    );
+  });
 
   router.get('/tasks/:id', async (req, res) => {
     const response: TaskDetailResponse = await tasks.getTask(taskOf(req.params));

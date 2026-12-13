@@ -1,4 +1,4 @@
-import { newItemId, newProjectId, newTaskId } from '@modelboard/shared';
+import { newItemId, newProjectId, newTaskId, TaskFeedMessage } from '@modelboard/shared';
 import type {
   BoardSlotsResponse,
   CreateTaskResponse,
@@ -11,7 +11,7 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { TestApp } from './helpers.ts';
 import { upstreamPath } from '../src/http/machines.ts';
-import { buildTestApp } from './helpers.ts';
+import { buildTestApp, readEvents, waitFor } from './helpers.ts';
 
 let t: TestApp;
 
@@ -128,8 +128,48 @@ describe('tasks api', () => {
       .expect(200);
   });
 
+  it('streams the tasks of every project as a snapshot, then their changes', async () => {
+    const project = await openProject();
+    const created = await request(t.app)
+      .post(`/api/projects/${project.id}/tasks`)
+      .send({ id: newTaskId(), title: 'Fix the login', brief: 'It fails.' })
+      .expect(201);
+    const { task } = created.body as CreateTaskResponse;
+
+    const server = t.app.listen(0, '127.0.0.1');
+    await new Promise((resolve) => server.once('listening', resolve));
+    try {
+      const stream = readEvents(server, '/api/tasks/feed');
+      const stop = await stream.ready;
+      await waitFor(() => stream.events.length >= 1);
+      const snapshot = TaskFeedMessage.parse(stream.events[0]);
+      expect(snapshot).toMatchObject({
+        type: 'snapshot',
+        tasks: [{ id: task.id }],
+        briefs: [{ taskId: task.id, text: 'It fails.' }],
+        chats: [],
+      });
+
+      await request(server).patch(`/api/tasks/${task.id}`).send({ title: 'Renamed' }).expect(200);
+      await waitFor(() => stream.events.length >= 2);
+      expect(TaskFeedMessage.parse(stream.events[1])).toMatchObject({
+        type: 'task.upserted',
+        task: { id: task.id, title: 'Renamed' },
+      });
+      stop();
+    } finally {
+      server.close();
+    }
+  });
+
   it('passes task and ask routes through to machines', () => {
-    for (const path of ['/projects/p/tasks', '/tasks/t/close', '/asks/a/answer', '/board/slots']) {
+    for (const path of [
+      '/tasks/feed',
+      '/projects/p/tasks',
+      '/tasks/t/close',
+      '/asks/a/answer',
+      '/board/slots',
+    ]) {
       expect(upstreamPath(path)).toBe(`/api${path}`);
     }
   });

@@ -147,6 +147,33 @@ describe('creating tasks', () => {
   });
 });
 
+describe('task feed', () => {
+  it('lists open tasks with their sessions and briefs, and chats apart from sessions', async () => {
+    const open = (
+      await useCases.tasks.createTask(
+        projectId,
+        { id: newTaskId(), title: 'Open', brief: 'The brief' },
+        'owner',
+      )
+    ).task;
+    const closed = await create('Closed');
+    await useCases.tasks.closeTask(
+      closed.id,
+      { outcome: 'dropped', summary: '', evidence: [] },
+      'owner',
+    );
+    const sessionId = await session(open.id);
+    const chatId = await session(null);
+
+    const feed = await useCases.tasks.readFeed();
+    expect(feed.tasks.map((x) => x.id)).toEqual([open.id]);
+    expect(feed.sessions.map((x) => x.id)).toEqual([sessionId]);
+    expect(feed.chats.map((x) => x.id)).toEqual([chatId]);
+    expect(feed.briefs).toMatchObject([{ taskId: open.id, text: 'The brief' }]);
+    expect(Object.keys(feed.chats[0] ?? {})).not.toContain('usage');
+  });
+});
+
 describe('closing rules', () => {
   it('lets the owner close anything, once', async () => {
     const parent = await create('Parent');

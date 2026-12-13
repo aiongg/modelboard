@@ -127,6 +127,18 @@ export class KyselyAgentRepository implements AgentRepository {
     return row && toEntity(row);
   }
 
+  async listChats(limit: number): Promise<Agent[]> {
+    const rows = await this.db
+      .selectFrom('agents')
+      .selectAll()
+      .where('task_id', 'is', null)
+      .orderBy((eb) => eb.fn.coalesce('last_activity_at', 'created_at'), 'desc')
+      .orderBy('id')
+      .limit(limit)
+      .execute();
+    return rows.map(toEntity);
+  }
+
   async listClosedByProject(projectId: ProjectId): Promise<Agent[]> {
     const rows = await this.db
       .selectFrom('agents')

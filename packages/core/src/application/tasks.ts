@@ -5,6 +5,8 @@ import {
   NOTE_DEFAULT_DATA,
   newItemId,
   newTaskEventId,
+  TASK_BRIEF_EXCERPT_MAX,
+  TASK_FEED_CHATS_MAX,
   TASK_JOURNAL_PAGE,
 } from '@modelboard/shared';
 import type {
@@ -31,6 +33,10 @@ import type {
   UpdateTaskPatch,
   AskId,
   ListTasksResponse,
+  BoardItem,
+  FeedAgent,
+  TaskBriefExcerpt,
+  TaskFeedSnapshot,
 } from '@modelboard/shared';
 import { nextZ } from '../domain/board-item.ts';
 import { ConflictError, InvalidInputError, NotFoundError } from '../domain/errors.ts';
@@ -76,6 +82,30 @@ const sessionOf = async (r: Repositories, actor: Actor): Promise<Agent | undefin
 const sameAnswer = (a: AskAnswer, b: AskAnswer): boolean =>
   a.optionId === b.optionId && a.text === b.text;
 
+/** The agent as the task feed carries it. */
+export const feedAgent = (agent: Agent): FeedAgent => ({
+  id: agent.id,
+  projectId: agent.projectId,
+  taskId: agent.taskId,
+  role: agent.role,
+  title: agent.title,
+  status: agent.status,
+  turnStartedAt: agent.turnStartedAt,
+  lastActivityAt: agent.lastActivityAt,
+  createdAt: agent.createdAt,
+});
+
+/** The start of a task's note card, as the task feed carries it; undefined for other items. */
+export const briefExcerpt = (item: BoardItem): TaskBriefExcerpt | undefined =>
+  item.kind === 'note' && item.taskId !== null
+    ? {
+        taskId: item.taskId,
+        itemId: item.id,
+        text: item.data.text.slice(0, TASK_BRIEF_EXCERPT_MAX),
+        createdAt: item.createdAt,
+      }
+    : undefined;
+
 export const makeTaskUseCases = ({ repos, tx, clock, events }: CoreDeps) => {
   /** Runs `work` in a transaction, then publishes what it produced. */
   const commit = async <T>(work: (r: Repositories, out: Published) => Promise<T>): Promise<T> => {
@@ -88,6 +118,37 @@ export const makeTaskUseCases = ({ repos, tx, clock, events }: CoreDeps) => {
   };
 
   return {
+    /**
+     * Every project's open tasks with what their statuses derive from, the latest chats, and
+     * the start of each task's brief: what the side nav and the board list.
+     */
+    readFeed: async (): Promise<TaskFeedSnapshot> => {
+      const [tasks, chats] = await Promise.all([
+        repos.tasks.listOpen(),
+        repos.agents.listChats(TASK_FEED_CHATS_MAX),
+      ]);
+      const ids = tasks.map((t) => t.id);
+      const [dependencies, asks, sessions, notes] = await Promise.all([
+        repos.taskDependencies.listByTasks(ids),
+        repos.asks.listByTasks(ids, true),
+        repos.agents.listByTasks(ids),
+        repos.items.listByTasks(ids, ['note']),
+      ]);
+      const briefs = new Map<TaskId, TaskBriefExcerpt>();
+      for (const note of notes) {
+        const brief = briefExcerpt(note);
+        if (brief && !briefs.has(brief.taskId)) briefs.set(brief.taskId, brief);
+      }
+      return {
+        tasks,
+        dependencies,
+        asks,
+        sessions: sessions.map(feedAgent),
+        chats: chats.map(feedAgent),
+        briefs: [...briefs.values()],
+      };
+    },
+
     /** The project's tasks and what their statuses derive from. */
     listTasks: async (
       projectId: ProjectId,

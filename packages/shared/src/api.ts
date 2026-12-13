@@ -16,6 +16,7 @@ import type {
 import type { AskId, BoardId, PermissionRequestId } from './ids.ts';
 import { AgentId, ItemId, MachineId, MessageId, ProjectId, TaskId } from './ids.ts';
 import { AccountQuota } from './quota.ts';
+import { Timestamp } from './timestamps.ts';
 import { Account, ModelOption, Settings } from './settings.ts';
 import type { UploadId } from './uploads.ts';
 import { AbsolutePath, PATH_MAX, Project, ProjectColor, ProjectKey } from './project.ts';
@@ -159,6 +160,7 @@ export const apiPaths = {
   boardSlotsPlace: () => '/api/board/slots/place',
   boardSlotsRemove: () => '/api/board/slots/remove',
   boardEvents: () => '/api/board/events',
+  taskFeed: () => '/api/tasks/feed',
 } as const;
 
 /**
@@ -824,6 +826,63 @@ export type PlaceOnBoardInput = z.infer<typeof PlaceOnBoardInput>;
 /** POST /api/board/slots/remove; succeeds when the item is not on the board. */
 export const RemoveFromBoardInput = z.object({ ref: BoardSlotRef });
 export type RemoveFromBoardInput = z.infer<typeof RemoveFromBoardInput>;
+
+/** An agent as the task feed carries it: what its status and listing need, no usage or transcript. */
+export const FeedAgent = Agent.pick({
+  id: true,
+  projectId: true,
+  taskId: true,
+  role: true,
+  title: true,
+  status: true,
+  turnStartedAt: true,
+  lastActivityAt: true,
+  createdAt: true,
+});
+export type FeedAgent = z.infer<typeof FeedAgent>;
+
+/** The start of a task's brief (its first note card), for tiles and to-do rows. */
+export const TaskBriefExcerpt = z.object({
+  taskId: TaskId,
+  itemId: ItemId,
+  text: z.string(),
+  createdAt: Timestamp,
+});
+export type TaskBriefExcerpt = z.infer<typeof TaskBriefExcerpt>;
+
+/** How much of a brief the feed sends. */
+export const TASK_BRIEF_EXCERPT_MAX = 800;
+/** The most chats a feed snapshot lists. */
+export const TASK_FEED_CHATS_MAX = 100;
+
+/** Every project's open tasks and recent chats, as the side nav and the board list them. */
+export const TaskFeedSnapshot = z.object({
+  tasks: z.array(Task),
+  dependencies: z.array(TaskDependency),
+  /** Unanswered asks of the tasks listed. */
+  asks: z.array(Ask),
+  /** Sessions of the tasks listed. */
+  sessions: z.array(FeedAgent),
+  /** Agents without a task, newest activity first, at most `TASK_FEED_CHATS_MAX`. */
+  chats: z.array(FeedAgent),
+  briefs: z.array(TaskBriefExcerpt),
+});
+export type TaskFeedSnapshot = z.infer<typeof TaskFeedSnapshot>;
+
+/**
+ * GET /api/tasks/feed: an SSE stream across every project. The first message is a snapshot;
+ * then changes follow as they happen. `task.event` carries only dependency lines.
+ */
+export const TaskFeedMessage = z.discriminatedUnion('type', [
+  TaskFeedSnapshot.extend({ type: z.literal('snapshot') }),
+  z.object({ type: z.literal('task.upserted'), task: Task }),
+  z.object({ type: z.literal('ask.upserted'), ask: Ask }),
+  z.object({ type: z.literal('task.event'), event: TaskEvent }),
+  z.object({ type: z.literal('agent.upserted'), agent: FeedAgent }),
+  /** A note card of a task changed; the client keeps the earliest as the brief. */
+  z.object({ type: z.literal('brief.upserted'), brief: TaskBriefExcerpt }),
+]);
+export type TaskFeedMessage = z.infer<typeof TaskFeedMessage>;
 
 /** Body of every non-2xx response. */
 export const ApiErrorBody = z.object({
