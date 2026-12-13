@@ -203,6 +203,3 @@ export const settingsPath = (
   projectId: ProjectId | null,
   section: SettingsSection | null = null,
 ): string => routePath({ kind: 'settings', projectId, section });
-
-/** The path of the removed per-project board; it leads to the board. */
-export const projectPath = (projectId: ProjectId): string => `/p/${projectId}`;
