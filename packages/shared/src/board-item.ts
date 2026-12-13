@@ -110,6 +110,14 @@ const ItemBase = z.object({
   updatedAt: Timestamp,
 });
 
+/** The card fields of an item that belongs to no task. */
+export const NOT_A_CARD = {
+  taskId: null,
+  pinned: false,
+  sourceSessionId: null,
+  supersedesId: null,
+} as const;
+
 export const NoteItem = ItemBase.extend({ kind: z.literal('note'), data: NoteData });
 export type NoteItem = z.infer<typeof NoteItem>;
 

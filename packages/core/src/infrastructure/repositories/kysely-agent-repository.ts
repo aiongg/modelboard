@@ -4,6 +4,7 @@ import type {
   AgentId,
   AgentRuntimeFields,
   AgentStatus,
+  TaskId,
   Timestamp,
   ProjectId,
 } from '@modelboard/shared';
@@ -34,6 +35,8 @@ const toEntity = (row: Selectable<AgentsTable>): Agent => {
   return Agent.parse({
     id: row.id,
     projectId: row.project_id,
+    taskId: row.task_id,
+    role: row.role,
     title: row.title,
     model: row.model,
     effort: row.effort,
@@ -97,6 +100,18 @@ export class KyselyAgentRepository implements AgentRepository {
       .selectFrom('agents')
       .selectAll()
       .where('project_id', '=', projectId)
+      .orderBy('created_at')
+      .orderBy('id')
+      .execute();
+    return rows.map(toEntity);
+  }
+
+  async listByTasks(taskIds: readonly TaskId[]): Promise<Agent[]> {
+    if (taskIds.length === 0) return [];
+    const rows = await this.db
+      .selectFrom('agents')
+      .selectAll()
+      .where('task_id', 'in', taskIds)
       .orderBy('created_at')
       .orderBy('id')
       .execute();
@@ -229,6 +244,8 @@ export class KyselyAgentRepository implements AgentRepository {
       .values({
         id: agent.id,
         project_id: agent.projectId,
+        task_id: agent.taskId,
+        role: agent.role,
         parent_agent_id: agent.parentAgentId,
         created_at: agent.createdAt,
         updated_at: agent.updatedAt,

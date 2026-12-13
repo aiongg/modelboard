@@ -1,6 +1,6 @@
 import { BoardItem, ProjectId } from '@modelboard/shared';
-import type { AgentId, BoardId, ItemId } from '@modelboard/shared';
-import type { Kysely, Selectable } from 'kysely';
+import type { AgentId, BoardId, ItemId, TaskId } from '@modelboard/shared';
+import type { Insertable, Kysely, Selectable } from 'kysely';
 import type { BoardItemRepository, LocatedItem } from '../../domain/ports.ts';
 import type { BoardItemsTable, Database } from '../db/schema.ts';
 
@@ -9,7 +9,7 @@ export interface RepositoryLogger {
   warn(details: object, message: string): void;
 }
 
-const consoleLogger: RepositoryLogger = {
+export const consoleLogger: RepositoryLogger = {
   warn: (details, message) => {
     console.warn(message, details);
   },
@@ -25,6 +25,10 @@ const rowFields = (row: Selectable<BoardItemsTable>) => ({
   height: row.height,
   z: row.z,
   data: JSON.parse(row.data) as unknown,
+  taskId: row.task_id,
+  pinned: row.pinned === 1,
+  sourceSessionId: row.source_session_id,
+  supersedesId: row.supersedes_id,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 });
@@ -35,7 +39,7 @@ const toEntity = (row: Selectable<BoardItemsTable>): BoardItem => BoardItem.pars
 /** Items already reported as unreadable in this process, so each is logged once. */
 const reported = new Set<string>();
 
-const toRow = (item: BoardItem): BoardItemsTable => ({
+const toRow = (item: BoardItem): Insertable<BoardItemsTable> => ({
   id: item.id,
   board_id: item.boardId,
   kind: item.kind,
@@ -46,6 +50,10 @@ const toRow = (item: BoardItem): BoardItemsTable => ({
   z: item.z,
   data: JSON.stringify(BoardItem.parse(item).data),
   agent_id: item.kind === 'agent' ? item.data.agentId : null,
+  task_id: item.taskId,
+  pinned: item.pinned ? 1 : 0,
+  source_session_id: item.sourceSessionId,
+  supersedes_id: item.supersedesId,
   created_at: item.createdAt,
   updated_at: item.updatedAt,
 });
@@ -83,6 +91,18 @@ export class KyselyBoardItemRepository implements BoardItemRepository {
       .orderBy('board_items.z')
       .orderBy('board_items.created_at')
       .orderBy('board_items.id')
+      .execute();
+    return rows.flatMap((row) => this.#readable(row) ?? []);
+  }
+
+  async listByTasks(taskIds: readonly TaskId[]): Promise<BoardItem[]> {
+    if (taskIds.length === 0) return [];
+    const rows = await this.db
+      .selectFrom('board_items')
+      .selectAll()
+      .where('task_id', 'in', taskIds)
+      .orderBy('created_at')
+      .orderBy('id')
       .execute();
     return rows.flatMap((row) => this.#readable(row) ?? []);
   }
@@ -135,6 +155,10 @@ export class KyselyBoardItemRepository implements BoardItemRepository {
         height: row.height,
         z: row.z,
         data: row.data,
+        task_id: row.task_id,
+        pinned: row.pinned,
+        source_session_id: row.source_session_id,
+        supersedes_id: row.supersedes_id,
         updated_at: row.updated_at,
       })
       .where('id', '=', row.id)

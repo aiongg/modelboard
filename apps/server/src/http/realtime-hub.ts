@@ -1,5 +1,5 @@
-import type { EventPublisher } from '@modelboard/core';
-import type { ProjectEvent, ProjectId } from '@modelboard/shared';
+import type { BoardEventPublisher, EventPublisher } from '@modelboard/core';
+import type { BoardEvent, ProjectEvent, ProjectId } from '@modelboard/shared';
 
 export type ProjectListener = (event: ProjectEvent) => void;
 export type AnyProjectListener = (projectId: ProjectId, event: ProjectEvent) => void;
@@ -10,10 +10,23 @@ interface Subscriber {
   end: () => void;
 }
 
-/** Fans events out to the browsers watching each project. */
-export class RealtimeHub implements EventPublisher {
+/** Fans events out to the browsers watching each project, and the board's to those watching it. */
+export class RealtimeHub implements EventPublisher, BoardEventPublisher {
   readonly #subscribers = new Map<ProjectId, Set<Subscriber>>();
   readonly #watchers = new Set<{ listener: AnyProjectListener; end: () => void }>();
+  readonly #boardWatchers = new Set<{ listener: (event: BoardEvent) => void; end: () => void }>();
+
+  publishBoard(event: BoardEvent): void {
+    for (const w of this.#boardWatchers) w.listener(event);
+  }
+
+  subscribeBoard(listener: (event: BoardEvent) => void, end: () => void): () => void {
+    const watcher = { listener, end };
+    this.#boardWatchers.add(watcher);
+    return () => {
+      this.#boardWatchers.delete(watcher);
+    };
+  }
 
   publish(projectId: ProjectId, event: ProjectEvent): void {
     for (const s of this.#subscribers.get(projectId) ?? []) s.listener(event);
@@ -51,5 +64,6 @@ export class RealtimeHub implements EventPublisher {
   close(): void {
     for (const set of this.#subscribers.values()) for (const s of set) s.end();
     for (const w of [...this.#watchers]) w.end();
+    for (const w of [...this.#boardWatchers]) w.end();
   }
 }

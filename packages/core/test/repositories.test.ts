@@ -45,9 +45,18 @@ const setup = async (dialect: DatabaseDialect) => {
 const time = (n: number): Timestamp =>
   new Date(Date.UTC(2026, 0, 1, 0, 0, n)).toISOString() as Timestamp;
 
+let keys = 0;
+/** A unique project key: AA, AB, … */
+const nextKey = (): string => {
+  const n = keys++;
+  return String.fromCharCode(65 + (Math.floor(n / 26) % 26), 65 + (n % 26));
+};
+
 const project = (path: string, fields: Partial<Project> = {}): Project => ({
   id: newProjectId(),
   path,
+  key: nextKey(),
+  color: 'blue',
   open: true,
   tabIndex: 0,
   createdAt: time(0),

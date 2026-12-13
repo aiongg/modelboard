@@ -1,0 +1,571 @@
+import {
+  AgentId,
+  dependencyCycle,
+  ITEM_KIND_SPECS,
+  NOTE_DEFAULT_DATA,
+  newItemId,
+  newTaskEventId,
+  TASK_JOURNAL_PAGE,
+} from '@modelboard/shared';
+import type {
+  Actor,
+  Agent,
+  Ask,
+  AskAnswer,
+  CloseTaskInput,
+  CreateTaskInput,
+  NoteItem,
+  OpenAskInput,
+  ProjectEvent,
+  ProjectId,
+  Task,
+  TaskDependency,
+  TaskDetailResponse,
+  TaskEvent,
+  TaskEventType,
+  TaskId,
+  TaskListFilter,
+  TaskStall,
+  TaskTurn,
+  Timestamp,
+  UpdateTaskPatch,
+  AskId,
+  ListTasksResponse,
+} from '@modelboard/shared';
+import { nextZ } from '../domain/board-item.ts';
+import { ConflictError, InvalidInputError, NotFoundError } from '../domain/errors.ts';
+import type { Repositories } from '../domain/ports.ts';
+import { decideClose } from '../domain/task.ts';
+import type { CoreDeps } from './deps.ts';
+
+/** Project events a transaction produced, published once it committed. */
+type Published = [ProjectId, ProjectEvent][];
+
+const isSession = (actor: Actor): actor is AgentId => AgentId.safeParse(actor).success;
+
+/** A journal line, stored in the caller's transaction and added to `out` for publishing. */
+const journal = async (
+  r: Repositories,
+  out: Published,
+  task: Pick<Task, 'id' | 'projectId'>,
+  actor: Actor,
+  type: TaskEventType,
+  payload: Record<string, unknown>,
+  at: Timestamp,
+): Promise<TaskEvent> => {
+  const event: TaskEvent = { id: newTaskEventId(), taskId: task.id, at, actor, type, payload };
+  await r.taskEvents.insert(event);
+  out.push([task.projectId, { type: 'task.event', event }]);
+  return event;
+};
+
+const upserted = (out: Published, task: Task): void => {
+  out.push([task.projectId, { type: 'task.upserted', task }]);
+};
+
+const mustFind = async (r: Repositories, id: TaskId): Promise<Task> => {
+  const task = await r.tasks.findById(id);
+  if (!task) throw new NotFoundError('task', id);
+  return task;
+};
+
+/** The session `actor` names, when it is one; the owner, the system and plugins have none. */
+const sessionOf = async (r: Repositories, actor: Actor): Promise<Agent | undefined> =>
+  isSession(actor) ? r.agents.findById(actor) : undefined;
+
+const sameAnswer = (a: AskAnswer, b: AskAnswer): boolean =>
+  a.optionId === b.optionId && a.text === b.text;
+
+export const makeTaskUseCases = ({ repos, tx, clock, events }: CoreDeps) => {
+  /** Runs `work` in a transaction, then publishes what it produced. */
+  const commit = async <T>(work: (r: Repositories, out: Published) => Promise<T>): Promise<T> => {
+    const { result, out } = await tx.run(async (r) => {
+      const out: Published = [];
+      return { result: await work(r, out), out };
+    });
+    for (const [projectId, event] of out) events.publish(projectId, event);
+    return result;
+  };
+
+  return {
+    /** The project's tasks and what their statuses derive from. */
+    listTasks: async (projectId: ProjectId, lifecycle: TaskListFilter): Promise<ListTasksResponse> => {
+      const [project, tasks] = await Promise.all([
+        repos.projects.findById(projectId),
+        repos.tasks.listByProject(projectId, lifecycle),
+      ]);
+      if (!project) throw new NotFoundError('project', projectId);
+      const ids = tasks.map((t) => t.id);
+      const [dependencies, asks, sessions] = await Promise.all([
+        repos.taskDependencies.listByTasks(ids),
+        repos.asks.listByTasks(ids, true),
+        repos.agents.listByTasks(ids),
+      ]);
+      return { tasks, dependencies, asks, sessions };
+    },
+
+    getTask: async (id: TaskId): Promise<TaskDetailResponse> => {
+      const [task, cards, asks, children, dependencies, sessions, journalLines] =
+        await Promise.all([
+          repos.tasks.findById(id),
+          repos.items.listByTasks([id]),
+          repos.asks.listByTasks([id], false),
+          repos.tasks.listChildren([id]),
+          repos.taskDependencies.listByTasks([id]),
+          repos.agents.listByTasks([id]),
+          repos.taskEvents.listByTask(id, TASK_JOURNAL_PAGE),
+        ]);
+      if (!task) throw new NotFoundError('task', id);
+      const dependsOn = await repos.tasks.findByIds(dependencies.map((d) => d.dependsOnId));
+      return { task, cards, asks, children, dependsOn, sessions, journal: journalLines };
+    },
+
+    /**
+     * Idempotent on the task id. Takes the project's next number; with a brief, also creates
+     * the task's first note card. A task created by a session gets that session's task as
+     * requester.
+     */
+    createTask: (
+      projectId: ProjectId,
+      input: CreateTaskInput,
+      actor: Actor,
+    ): Promise<{ task: Task; brief: NoteItem | null; created: boolean }> =>
+      commit(async (r, out) => {
+        const existing = await r.tasks.findById(input.id);
+        if (existing) {
+          if (existing.projectId !== projectId) {
+            throw new ConflictError('task', input.id, 'id already used in another project');
+          }
+          return { task: existing, brief: null, created: false };
+        }
+        const now = clock.now();
+        const parentId = input.parentId ?? null;
+        const dependsOn = [...new Set(input.dependsOn ?? [])];
+        const board = await r.boards.findByProject(projectId);
+        if (!board) throw new NotFoundError('project', projectId);
+        const [parent, targets, maxRank, session, briefTaken, maxZ] = await Promise.all([
+          parentId === null ? undefined : r.tasks.findById(parentId),
+          r.tasks.findByIds(dependsOn),
+          input.rank === undefined ? r.tasks.maxRank(projectId, parentId) : null,
+          sessionOf(r, actor),
+          input.briefItemId === undefined ? undefined : r.items.findById(input.briefItemId),
+          input.brief === undefined ? null : r.items.maxZ(board.id),
+        ]);
+        if (parentId !== null && parent?.projectId !== projectId) {
+          throw new InvalidInputError(`Parent ${parentId} is not a task of this project`);
+        }
+        if (targets.length !== dependsOn.length) {
+          throw new InvalidInputError('A dependency is not a task');
+        }
+        if (briefTaken) throw new ConflictError('item', briefTaken.item.id, 'id already used');
+        const number = await r.projects.takeTaskNumber(projectId);
+        if (number === undefined) throw new NotFoundError('project', projectId);
+        const task: Task = {
+          id: input.id,
+          projectId,
+          number,
+          parentId,
+          requesterId: session?.taskId ?? null,
+          rank: input.rank ?? (maxRank ?? 0) + 1,
+          title: input.title,
+          state: '',
+          lifecycle: 'open',
+          startWhenReady: input.startWhenReady ?? false,
+          ownerReview: input.ownerReview ?? false,
+          priority: input.priority ?? null,
+          starred: input.starred ?? false,
+          createdBy: actor,
+          aliases: input.aliases ?? [],
+          labels: input.labels ?? [],
+          pluginData: {},
+          closedBy: null,
+          closedAt: null,
+          closeSummary: null,
+          closeEvidence: [],
+          review: null,
+          lastTurn: null,
+          stall: null,
+          seenAt: null,
+          createdAt: now,
+          updatedAt: now,
+        };
+        await r.tasks.insert(task);
+        upserted(out, task);
+        await r.taskDependencies.replace(
+          task.id,
+          dependsOn.map((dependsOnId) => ({ taskId: task.id, dependsOnId, createdAt: now })),
+        );
+        let brief: NoteItem | null = null;
+        if (input.brief !== undefined) {
+          const size = ITEM_KIND_SPECS.note.defaultSize;
+          brief = {
+            id: input.briefItemId ?? newItemId(),
+            boardId: board.id,
+            kind: 'note',
+            x: 0,
+            y: 0,
+            ...size,
+            z: nextZ(maxZ ?? null),
+            data: { text: input.brief, color: NOTE_DEFAULT_DATA.color },
+            taskId: task.id,
+            pinned: false,
+            sourceSessionId: session?.id ?? null,
+            supersedesId: null,
+            createdAt: now,
+            updatedAt: now,
+          };
+          await r.items.insert(brief);
+          out.push([projectId, { type: 'board.item_upserted', item: brief }]);
+        }
+        await journal(r, out, task, actor, 'created', { title: task.title, dependsOn }, now);
+        return { task, brief, created: true };
+      }),
+
+    /** Absolute values. A new parent must be in the task's project and not below the task. */
+    updateTask: (id: TaskId, patch: UpdateTaskPatch, actor: Actor): Promise<Task> =>
+      commit(async (r, out) => {
+        const existing = await mustFind(r, id);
+        const now = clock.now();
+        const { parentId, rank, ...fields } = patch;
+        const changed = Object.fromEntries(
+          Object.entries(fields).filter(([, value]) => value !== undefined),
+        ) as Partial<Task>;
+        let task: Task = { ...existing, ...changed, updatedAt: now };
+        if (parentId !== undefined && parentId !== existing.parentId) {
+          if (parentId !== null) {
+            const [parent, above] = await Promise.all([
+              r.tasks.findById(parentId),
+              r.tasks.ancestorIds(parentId),
+            ]);
+            if (parent?.projectId !== existing.projectId) {
+              throw new InvalidInputError(`Parent ${parentId} is not a task of this project`);
+            }
+            if (parentId === id || above.includes(id)) {
+              throw new ConflictError('task', id, 'a task cannot go under itself');
+            }
+          }
+          const maxRank =
+            rank === undefined ? await r.tasks.maxRank(existing.projectId, parentId) : null;
+          task = { ...task, parentId, rank: rank ?? (maxRank ?? 0) + 1 };
+          await journal(
+            r,
+            out,
+            task,
+            actor,
+            'parent_changed',
+            { from: existing.parentId, to: parentId },
+            now,
+          );
+        } else if (rank !== undefined) {
+          task = { ...task, rank };
+        }
+        await r.tasks.update(task);
+        upserted(out, task);
+        return task;
+      }),
+
+    /**
+     * Replaces the task's dependencies (absolute). One that would close a loop is a conflict.
+     * Each added or removed dependency is a journal line, which clients apply.
+     */
+    setDependencies: (
+      id: TaskId,
+      dependsOn: readonly TaskId[],
+      actor: Actor,
+    ): Promise<TaskDependency[]> =>
+      commit(async (r, out) => {
+        const wanted = [...new Set(dependsOn)];
+        const [task, targets, current] = await Promise.all([
+          mustFind(r, id),
+          r.tasks.findByIds(wanted),
+          r.taskDependencies.listByTasks([id]),
+        ]);
+        if (targets.length !== wanted.length) {
+          throw new InvalidInputError('A dependency is not a task');
+        }
+        const before = new Map(current.map((d) => [d.dependsOnId, d]));
+        const added = wanted.filter((d) => !before.has(d));
+        const removed = current.filter((d) => !wanted.includes(d.dependsOnId));
+        if (added.length === 0 && removed.length === 0) return current;
+        if (await dependencyCycle(id, added, (ids) => r.taskDependencies.listByTasks(ids))) {
+          throw new ConflictError('task', id, 'the dependencies would form a loop');
+        }
+        const now = clock.now();
+        const next = wanted.map(
+          (dependsOnId) => before.get(dependsOnId) ?? { taskId: id, dependsOnId, createdAt: now },
+        );
+        await r.taskDependencies.replace(id, next);
+        for (const dependsOnId of added) {
+          await journal(r, out, task, actor, 'dependency_added', { dependsOnId }, now);
+        }
+        for (const d of removed) {
+          await journal(r, out, task, actor, 'dependency_removed', { dependsOnId: d.dependsOnId }, now);
+        }
+        return next;
+      }),
+
+    /**
+     * Closes the task, or puts it to the owner for Review (see `decideClose`). The owner closes
+     * any task; a session closes its own task, or one its task requested. A closed task leaves
+     * the owner's board.
+     */
+    closeTask: (id: TaskId, input: CloseTaskInput, actor: Actor): Promise<Task> =>
+      commit(async (r, out) => {
+        const [task, session, descendants] = await Promise.all([
+          mustFind(r, id),
+          sessionOf(r, actor),
+          r.tasks.descendantIds(id),
+        ]);
+        if (isSession(actor)) {
+          const own = session !== undefined && session.taskId !== null;
+          if (!own || (session.taskId !== task.id && session.taskId !== task.requesterId)) {
+            throw new InvalidInputError('A session closes only its own task or one it requested');
+          }
+        }
+        const [below, cards] = await Promise.all([
+          r.tasks.findByIds(descendants),
+          r.items.listByTasks([id, ...descendants]),
+        ]);
+        const decision = decideClose({
+          task,
+          outcome: input.outcome,
+          summary: input.summary,
+          evidence: input.evidence,
+          byOwner: actor === 'owner',
+          openDescendants: below.filter((t) => t.lifecycle === 'open').length,
+          cardKinds: new Map(cards.map((c) => [c.id, c.kind])),
+        });
+        if (decision === 'unchanged') return task;
+        const now = clock.now();
+        let next: Task;
+        if (decision === 'review') {
+          next = {
+            ...task,
+            review: {
+              outcome: input.outcome,
+              summary: input.summary,
+              evidence: input.evidence,
+              requestedBy: actor,
+              requestedAt: now,
+            },
+            updatedAt: now,
+          };
+          await journal(r, out, next, actor, 'review_requested', { outcome: input.outcome }, now);
+        } else {
+          next = {
+            ...task,
+            lifecycle: input.outcome,
+            closedBy: actor,
+            closedAt: now,
+            closeSummary: input.summary,
+            closeEvidence: input.evidence,
+            review: null,
+            updatedAt: now,
+          };
+          await r.boardSlots.remove([{ kind: 'task', id, machine: null }]);
+          await journal(
+            r,
+            out,
+            next,
+            actor,
+            'lifecycle_changed',
+            { from: task.lifecycle, to: input.outcome, summary: input.summary },
+            now,
+          );
+        }
+        await r.tasks.update(next);
+        upserted(out, next);
+        return next;
+      }),
+
+    /** Opens a closed task again, or takes a task out of Review; the comment is journalled. */
+    reopenTask: (id: TaskId, comment: string, actor: Actor): Promise<Task> =>
+      commit(async (r, out) => {
+        const task = await mustFind(r, id);
+        if (task.lifecycle === 'open' && task.review === null) return task;
+        const now = clock.now();
+        const next: Task = {
+          ...task,
+          lifecycle: 'open',
+          closedBy: null,
+          closedAt: null,
+          closeSummary: null,
+          closeEvidence: [],
+          review: null,
+          stall: null,
+          updatedAt: now,
+        };
+        await r.tasks.update(next);
+        upserted(out, next);
+        await journal(
+          r,
+          out,
+          next,
+          actor,
+          'lifecycle_changed',
+          { from: task.lifecycle, to: 'open', comment },
+          now,
+        );
+        return next;
+      }),
+
+    /** The owner opened the task now. */
+    markSeen: (id: TaskId): Promise<Task> =>
+      commit(async (r, out) => {
+        const now = clock.now();
+        const task: Task = { ...(await mustFind(r, id)), seenAt: now, updatedAt: now };
+        await r.tasks.update(task);
+        upserted(out, task);
+        return task;
+      }),
+
+    /** The agent host records how a turn ended and whether the task stalled. */
+    recordTurn: (
+      id: TaskId,
+      fields: { lastTurn?: TaskTurn | null; stall?: TaskStall | null },
+    ): Promise<Task> =>
+      commit(async (r, out) => {
+        const existing = await mustFind(r, id);
+        const task: Task = { ...existing, ...fields, updatedAt: clock.now() };
+        await r.tasks.update(task);
+        upserted(out, task);
+        return task;
+      }),
+
+    /** Adds a line to the task's journal. */
+    appendJournal: (
+      id: TaskId,
+      actor: Actor,
+      type: TaskEventType,
+      payload: Record<string, unknown>,
+    ): Promise<TaskEvent> =>
+      commit(async (r, out) =>
+        journal(r, out, await mustFind(r, id), actor, type, payload, clock.now()),
+      ),
+
+    /** Idempotent on the ask id. Permission approvals always go to the owner. */
+    openAsk: (input: OpenAskInput, actor: Actor): Promise<{ ask: Ask; created: boolean }> =>
+      commit(async (r, out) => {
+        const [existing, task] = await Promise.all([
+          r.asks.findById(input.id),
+          r.tasks.findById(input.taskId),
+        ]);
+        if (existing) {
+          if (existing.taskId !== input.taskId) {
+            throw new ConflictError('ask', input.id, 'id already used on another task');
+          }
+          return { ask: existing, created: false };
+        }
+        if (!task) throw new NotFoundError('task', input.taskId);
+        if (task.lifecycle !== 'open') {
+          throw new InvalidInputError(`Task ${task.id} is closed`);
+        }
+        if (
+          input.defaultOptionId !== null &&
+          !input.options.some((o) => o.id === input.defaultOptionId)
+        ) {
+          throw new InvalidInputError('The default is not one of the options');
+        }
+        const audience =
+          task.requesterId === null || input.kind === 'approval'
+            ? 'owner'
+            : (input.audience ?? 'requester');
+        const now = clock.now();
+        const ask: Ask = {
+          id: input.id,
+          taskId: input.taskId,
+          sessionId: input.sessionId,
+          kind: input.kind,
+          text: input.text,
+          options: input.options,
+          defaultOptionId: input.defaultOptionId,
+          blocking: input.blocking,
+          whileWaiting: input.whileWaiting,
+          audience,
+          answer: null,
+          answeredBy: null,
+          answeredAt: null,
+          escalation: null,
+          createdAt: now,
+          updatedAt: now,
+        };
+        await r.asks.insert(ask);
+        out.push([task.projectId, { type: 'ask.upserted', ask }]);
+        await journal(
+          r,
+          out,
+          task,
+          actor,
+          'ask_opened',
+          { askId: ask.id, kind: ask.kind, blocking: ask.blocking, audience },
+          now,
+        );
+        return { ask, created: true };
+      }),
+
+    /**
+     * The owner answers any ask; a session answers asks to its task from the tasks it
+     * requested. The same answer again changes nothing; a different one is a conflict.
+     */
+    answerAsk: (id: AskId, answer: AskAnswer, actor: Actor): Promise<Ask> =>
+      commit(async (r, out) => {
+        const existing = await r.asks.findById(id);
+        if (!existing) throw new NotFoundError('ask', id);
+        if (existing.answer) {
+          if (sameAnswer(existing.answer, answer)) return existing;
+          throw new ConflictError('ask', id, 'already answered');
+        }
+        const [task, session] = await Promise.all([
+          mustFind(r, existing.taskId),
+          sessionOf(r, actor),
+        ]);
+        if (isSession(actor)) {
+          if (
+            existing.audience !== 'requester' ||
+            task.requesterId === null ||
+            session?.taskId !== task.requesterId
+          ) {
+            throw new InvalidInputError('Only the requesting task answers this ask');
+          }
+        }
+        if (answer.optionId !== null && !existing.options.some((o) => o.id === answer.optionId)) {
+          throw new InvalidInputError(`Ask ${id} has no option ${answer.optionId}`);
+        }
+        const now = clock.now();
+        const ask: Ask = { ...existing, answer, answeredBy: actor, answeredAt: now, updatedAt: now };
+        await r.asks.update(ask);
+        out.push([task.projectId, { type: 'ask.upserted', ask }]);
+        await journal(r, out, task, actor, 'ask_answered', { askId: id, ...answer }, now);
+        return ask;
+      }),
+
+    /** The requester passes an ask up to the owner. Escalating again changes nothing. */
+    escalateAsk: (id: AskId, note: string, actor: Actor): Promise<Ask> =>
+      commit(async (r, out) => {
+        const existing = await r.asks.findById(id);
+        if (!existing) throw new NotFoundError('ask', id);
+        if (existing.audience === 'owner') return existing;
+        if (existing.answer) throw new ConflictError('ask', id, 'already answered');
+        const [task, session] = await Promise.all([
+          mustFind(r, existing.taskId),
+          sessionOf(r, actor),
+        ]);
+        if (isSession(actor) && session?.taskId !== task.requesterId) {
+          throw new InvalidInputError('Only the requesting task escalates this ask');
+        }
+        const now = clock.now();
+        const ask: Ask = {
+          ...existing,
+          audience: 'owner',
+          escalation: { note, by: actor, at: now },
+          updatedAt: now,
+        };
+        await r.asks.update(ask);
+        out.push([task.projectId, { type: 'ask.upserted', ask }]);
+        await journal(r, out, task, actor, 'ask_escalated', { askId: id, note }, now);
+        return ask;
+      }),
+  };
+};
+
+export type TaskUseCases = ReturnType<typeof makeTaskUseCases>;

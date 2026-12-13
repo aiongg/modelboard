@@ -190,6 +190,21 @@ export const Ask = z.object({
 });
 export type Ask = z.infer<typeof Ask>;
 
+/** Opens an ask; idempotent on `id`. Without `audience`: the requester when the task has one. */
+export const OpenAskInput = z.object({
+  id: AskId,
+  taskId: TaskId,
+  sessionId: AgentId.nullable().default(null),
+  kind: AskKind,
+  text: z.string().min(1).max(ASK_TEXT_MAX),
+  options: z.array(AskOption).max(ASK_OPTIONS_MAX).default([]),
+  defaultOptionId: AskOptionId.nullable().default(null),
+  blocking: z.boolean(),
+  whileWaiting: z.string().max(ASK_TEXT_MAX).nullable().default(null),
+  audience: AskAudience.optional(),
+});
+export type OpenAskInput = z.infer<typeof OpenAskInput>;
+
 export const TASK_EVENT_TYPES = [
   'created',
   'status_changed',

@@ -1,4 +1,10 @@
-import { moveTab, newBoardId, untildify } from '@modelboard/shared';
+import {
+  deriveProjectKey,
+  moveTab,
+  newBoardId,
+  pickProjectColor,
+  untildify,
+} from '@modelboard/shared';
 import type {
   Agent,
   Board,
@@ -24,9 +30,10 @@ export const ensureOpenProject = async (
   realPath: string,
   now: Timestamp,
 ): Promise<{ project: Project; created: boolean }> => {
-  const [byPath, maxTab] = await Promise.all([
+  const [byPath, maxTab, all] = await Promise.all([
     repos.projects.findByPath(realPath),
     repos.projects.maxTabIndex(),
+    repos.projects.list(),
   ]);
   if (byPath) {
     const project = reopenProject(byPath, maxTab, now);
@@ -39,6 +46,11 @@ export const ensureOpenProject = async (
   const project: Project = {
     id,
     path: realPath,
+    key: deriveProjectKey(
+      realPath,
+      all.map((p) => p.key),
+    ),
+    color: pickProjectColor(all.map((p) => p.color)),
     open: true,
     tabIndex: nextTabIndex(maxTab),
     createdAt: now,
@@ -72,8 +84,9 @@ export const makeProjectUseCases = ({ repos, tx, clock, fs, events }: CoreDeps) 
     return result;
   },
 
-  updateProject: (id: ProjectId, patch: UpdateProjectPatch): Promise<Project> =>
-    tx.run(async (r) => {
+  /** Publishes the project when its key or colour changed, which every client shows. */
+  updateProject: async (id: ProjectId, patch: UpdateProjectPatch): Promise<Project> => {
+    const updated = await tx.run(async (r) => {
       const [existing, maxTab] = await Promise.all([
         r.projects.findById(id),
         r.projects.maxTabIndex(),
@@ -87,6 +100,14 @@ export const makeProjectUseCases = ({ repos, tx, clock, fs, events }: CoreDeps) 
       } else {
         project = existing;
       }
+      if (patch.key !== undefined && patch.key !== project.key) {
+        const others = await r.projects.list();
+        if (others.some((p) => p.id !== id && p.key === patch.key)) {
+          throw new ConflictError('project', id, `key ${patch.key} is taken`);
+        }
+        project = { ...project, key: patch.key };
+      }
+      if (patch.color !== undefined) project = { ...project, color: patch.color };
       const writes: Project[] = [];
       if (patch.tabIndex !== undefined && project.open) {
         const others = (await r.projects.list()).filter((w) => w.id !== id);
@@ -102,7 +123,12 @@ export const makeProjectUseCases = ({ repos, tx, clock, fs, events }: CoreDeps) 
       writes.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
       for (const tab of writes) await r.projects.update(tab);
       return project;
-    }),
+    });
+    if (patch.key !== undefined || patch.color !== undefined) {
+      events.publish(id, { type: 'project.upserted', project: updated });
+    }
+    return updated;
+  },
 
   getBoardSnapshot: async (
     projectId: ProjectId,

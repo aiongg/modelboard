@@ -9,9 +9,14 @@ import type {
   AgentId,
   AgentRuntimeFields,
   AgentStatus,
+  Ask,
+  AskId,
   Board,
+  BoardEvent,
   BoardId,
   BoardItem,
+  BoardSlot,
+  BoardSlotRef,
   DiffFile,
   DiffSide,
   GitBranch,
@@ -25,6 +30,10 @@ import type {
   ItemId,
   PickupSnapshot,
   Settings,
+  Task,
+  TaskDependency,
+  TaskEvent,
+  TaskId,
   Timestamp,
   Project,
   ProjectEvent,
@@ -40,6 +49,8 @@ export interface ProjectRepository {
   update(project: Project): Promise<void>;
   /** Highest tabIndex among open projects, or null when none is open. */
   maxTabIndex(): Promise<number | null>;
+  /** The project's next task number, counted up so it is never given out again. */
+  takeTaskNumber(id: ProjectId): Promise<number | undefined>;
 }
 
 export interface BoardRepository {
@@ -56,6 +67,8 @@ export interface LocatedItem {
 export interface BoardItemRepository {
   /** Items on the project's board, back to front (z, then createdAt). */
   listByProject(projectId: ProjectId): Promise<BoardItem[]>;
+  /** The tasks' cards, oldest first. */
+  listByTasks(taskIds: readonly TaskId[]): Promise<BoardItem[]>;
   findById(id: ItemId): Promise<LocatedItem | undefined>;
   /** The agent's window, if it has one (at most one: the storage enforces it). */
   findByAgent(agentId: AgentId): Promise<LocatedItem | undefined>;
@@ -77,6 +90,8 @@ export interface AgentRepository {
   /** Oldest first. */
   listByProject(projectId: ProjectId): Promise<Agent[]>;
   findById(id: AgentId): Promise<Agent | undefined>;
+  /** The tasks' sessions, oldest first. */
+  listByTasks(taskIds: readonly TaskId[]): Promise<Agent[]>;
   /** The project's agents without a window on its board, newest activity first. */
   listClosedByProject(projectId: ProjectId): Promise<Agent[]>;
   /**
@@ -205,6 +220,53 @@ export interface GithubSummaryRepository {
   save(summary: StoredGithubSummary): Promise<void>;
 }
 
+export interface TaskRepository {
+  findById(id: TaskId): Promise<Task | undefined>;
+  findByIds(ids: readonly TaskId[]): Promise<Task[]>;
+  /** By parent, then rank; leaves out rows this release cannot read. */
+  listByProject(projectId: ProjectId, lifecycle: 'open' | 'closed' | 'all'): Promise<Task[]>;
+  /** The tasks' direct sub-tasks, by rank. */
+  listChildren(parentIds: readonly TaskId[]): Promise<Task[]>;
+  /** Every task below `id`, at any depth. */
+  descendantIds(id: TaskId): Promise<TaskId[]>;
+  /** The tasks above `id`, nearest first. */
+  ancestorIds(id: TaskId): Promise<TaskId[]>;
+  /** Highest rank among the project's tasks under `parentId` (null: top level). */
+  maxRank(projectId: ProjectId, parentId: TaskId | null): Promise<number | null>;
+  insert(task: Task): Promise<void>;
+  update(task: Task): Promise<void>;
+}
+
+export interface TaskDependencyRepository {
+  /** The dependencies of the tasks given (edges out of them). */
+  listByTasks(taskIds: readonly TaskId[]): Promise<TaskDependency[]>;
+  /** Replaces the task's dependencies with `dependencies`. */
+  replace(taskId: TaskId, dependencies: readonly TaskDependency[]): Promise<void>;
+}
+
+export interface AskRepository {
+  findById(id: AskId): Promise<Ask | undefined>;
+  /** The tasks' asks, oldest first; only unanswered ones when `openOnly`. */
+  listByTasks(taskIds: readonly TaskId[], openOnly: boolean): Promise<Ask[]>;
+  insert(ask: Ask): Promise<void>;
+  update(ask: Ask): Promise<void>;
+}
+
+export interface TaskEventRepository {
+  insert(event: TaskEvent): Promise<void>;
+  /** The task's latest `limit` events, oldest first. */
+  listByTask(taskId: TaskId, limit: number): Promise<TaskEvent[]>;
+}
+
+export interface BoardSlotRepository {
+  /** Filled slots by index. */
+  list(): Promise<BoardSlot[]>;
+  /** Makes the board hold exactly `slots`. */
+  replaceAll(slots: readonly BoardSlot[]): Promise<void>;
+  /** Empties the slots holding any of `refs`. */
+  remove(refs: readonly BoardSlotRef[]): Promise<void>;
+}
+
 export interface Repositories {
   projects: ProjectRepository;
   boards: BoardRepository;
@@ -215,6 +277,11 @@ export interface Repositories {
   legacyEntries: LegacyEntryRepository;
   settings: SettingsRepository;
   githubSummaries: GithubSummaryRepository;
+  tasks: TaskRepository;
+  taskDependencies: TaskDependencyRepository;
+  asks: AskRepository;
+  taskEvents: TaskEventRepository;
+  boardSlots: BoardSlotRepository;
 }
 
 export interface TransactionRunner {
@@ -233,6 +300,11 @@ export interface Clock {
 /** Fans project events out to whoever watches that project. */
 export interface EventPublisher {
   publish(projectId: ProjectId, event: ProjectEvent): void;
+}
+
+/** Fans the owner's board's events out to whoever watches it. */
+export interface BoardEventPublisher {
+  publishBoard(event: BoardEvent): void;
 }
 
 /**

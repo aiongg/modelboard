@@ -4,11 +4,27 @@ import type {
   BoardItem,
   CreateBoardItemInput,
   ItemId,
+  ProjectId,
+  TaskId,
   UpdateBoardItemPatch,
 } from '@modelboard/shared';
 import { applyItemPatch, buildCreatedItem, nextZ } from '../domain/board-item.ts';
-import { ConflictError, NotFoundError } from '../domain/errors.ts';
+import { ConflictError, InvalidInputError, NotFoundError } from '../domain/errors.ts';
+import type { Repositories } from '../domain/ports.ts';
 import type { CoreDeps } from './deps.ts';
+
+/** A card's task must be a task of the item's project. */
+const checkCardTask = async (
+  r: Repositories,
+  taskId: TaskId | null | undefined,
+  projectId: ProjectId,
+): Promise<void> => {
+  if (taskId === null || taskId === undefined) return;
+  const task = await r.tasks.findById(taskId);
+  if (task?.projectId !== projectId) {
+    throw new InvalidInputError(`Task ${taskId} is not a task of this project`);
+  }
+};
 
 export const makeItemUseCases = ({ tx, clock, events }: CoreDeps) => ({
   /** Idempotent on id within a board; the same id on another board is a conflict. */
@@ -30,6 +46,7 @@ export const makeItemUseCases = ({ tx, clock, events }: CoreDeps) => ({
         return { item: existing.item, created: false, projectId: existing.projectId };
       }
       if (!board) throw new NotFoundError('board', boardId);
+      await checkCardTask(r, input.taskId, board.projectId);
       const size = defaultItemSize(input.kind, settings.windowSize);
       const item = buildCreatedItem(boardId, input, size, nextZ(maxZ), clock.now());
       await r.items.insert(item);
@@ -45,6 +62,7 @@ export const makeItemUseCases = ({ tx, clock, events }: CoreDeps) => ({
     const { item, projectId } = await tx.run(async (r) => {
       const existing = await r.items.findById(id);
       if (!existing) throw new NotFoundError('item', id);
+      await checkCardTask(r, patch.taskId, existing.projectId);
       const updated = applyItemPatch(existing.item, patch, clock.now());
       await r.items.update(updated);
       return { item: updated, projectId: existing.projectId };

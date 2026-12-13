@@ -4,6 +4,7 @@ import {
   FILE_DEFAULT_DATA,
   ITEM_KIND_SPECS,
   NOTE_DEFAULT_DATA,
+  NOT_A_CARD,
 } from '@modelboard/shared';
 import type {
   AgentId,
@@ -42,13 +43,17 @@ export const buildCreatedItem = (
   const base = {
     id: input.id,
     boardId,
-    x: input.x,
-    y: input.y,
+    x: input.x ?? 0,
+    y: input.y ?? 0,
     ...clampSize(input.kind, {
       width: input.width ?? defaults.width,
       height: input.height ?? defaults.height,
     }),
     z: input.z ?? z,
+    taskId: input.taskId ?? null,
+    pinned: input.pinned ?? false,
+    sourceSessionId: input.sourceSessionId ?? null,
+    supersedesId: input.supersedesId ?? null,
     createdAt: now,
     updatedAt: now,
   };
@@ -105,6 +110,7 @@ export const buildAgentItem = (
   ...clampSize('agent', rect),
   z,
   data: { agentId },
+  ...NOT_A_CARD,
   createdAt: now,
   updatedAt: now,
 });
@@ -127,6 +133,8 @@ export const applyItemPatch = (
       height: patch.height ?? item.height,
     }),
     z: patch.z ?? item.z,
+    taskId: patch.taskId === undefined ? item.taskId : patch.taskId,
+    pinned: patch.pinned ?? item.pinned,
     data: { ...item.data, ...patch.data },
     updatedAt: now,
   };

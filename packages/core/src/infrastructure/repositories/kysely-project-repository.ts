@@ -1,6 +1,6 @@
 import { Project } from '@modelboard/shared';
 import type { ProjectId } from '@modelboard/shared';
-import type { Kysely, Selectable } from 'kysely';
+import type { Insertable, Kysely, Selectable } from 'kysely';
 import type { ProjectRepository } from '../../domain/ports.ts';
 import type { Database, ProjectsTable } from '../db/schema.ts';
 
@@ -10,15 +10,19 @@ const toEntity = (row: Selectable<ProjectsTable>): Project =>
     path: row.path,
     open: row.open === 1,
     tabIndex: row.tab_index,
+    key: row.key,
+    color: row.color,
     createdAt: row.created_at,
     lastOpenedAt: row.last_opened_at,
   });
 
-const toRow = (w: Project): ProjectsTable => ({
+const toRow = (w: Project): Insertable<ProjectsTable> => ({
   id: w.id,
   path: w.path,
   open: w.open ? 1 : 0,
   tab_index: w.tabIndex,
+  key: w.key,
+  color: w.color,
   created_at: w.createdAt,
   last_opened_at: w.lastOpenedAt,
 });
@@ -61,6 +65,17 @@ export class KyselyProjectRepository implements ProjectRepository {
   async update(project: Project): Promise<void> {
     const { id, ...fields } = toRow(project);
     await this.db.updateTable('projects').set(fields).where('id', '=', id).execute();
+  }
+
+  async takeTaskNumber(id: ProjectId): Promise<number | undefined> {
+    // One statement, so it takes the write lock at once and two writers never read the same number.
+    const row = await this.db
+      .updateTable('projects')
+      .set((eb) => ({ next_task_number: eb('next_task_number', '+', 1) }))
+      .where('id', '=', id)
+      .returning('next_task_number')
+      .executeTakeFirst();
+    return row && row.next_task_number - 1;
   }
 
   async maxTabIndex(): Promise<number | null> {

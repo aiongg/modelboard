@@ -1,13 +1,25 @@
 import { EMPTY_USAGE } from '@modelboard/shared';
-import type { Agent, AgentConfigFields, AgentId, Timestamp, ProjectId } from '@modelboard/shared';
+import type {
+  Agent,
+  AgentConfigFields,
+  AgentId,
+  ProjectId,
+  TaskId,
+  Timestamp,
+} from '@modelboard/shared';
 
 export interface NewAgent extends AgentConfigFields {
   id: AgentId;
   projectId: ProjectId;
   parentAgentId: AgentId | null;
+  /** The task it is a session of; none: a chat. */
+  taskId?: TaskId | null;
+  role?: string | null;
 }
 
 export const buildAgent = (input: NewAgent, now: Timestamp): Agent => ({
+  taskId: null,
+  role: null,
   ...input,
   claudeSessionId: null,
   status: 'idle',

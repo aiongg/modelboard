@@ -1,5 +1,6 @@
 import type {
   AccountUseCases,
+  BoardSlotUseCases,
   GithubSummaryUseCases,
   HistoryUseCases,
   UseCases,
@@ -27,6 +28,7 @@ import { hubLinkRouter, pairingCodesRouter, pairRouter } from './pairing.ts';
 import { peerFromHubRouter, peerFromMachineRouter } from './peer.ts';
 import type { RealtimeHub } from './realtime-hub.ts';
 import { agentsRouter } from './routes/agents.ts';
+import { boardRouter } from './routes/board.ts';
 import { chatsRouter } from './routes/chats.ts';
 import { commandsRouter } from './routes/commands.ts';
 import { filesRouter } from './routes/files.ts';
@@ -40,9 +42,12 @@ import { healthHandler, metaRouter } from './routes/meta.ts';
 import { claudeAccountsRouter } from './routes/claude-accounts.ts';
 import { settingsRouter } from './routes/settings.ts';
 import { projectsRouter } from './routes/projects.ts';
+import { projectTasksRouter, tasksRouter } from './routes/tasks.ts';
 
 export interface AppDeps {
   useCases: UseCases;
+  /** The owner's board of this instance. */
+  boardSlots: BoardSlotUseCases;
   githubSummaries: GithubSummaryUseCases;
   /** Search and reader over this machine's transcript index. */
   history: HistoryUseCases;
@@ -68,6 +73,7 @@ export interface AppDeps {
 
 export const createApp = ({
   useCases,
+  boardSlots,
   githubSummaries,
   history,
   accounts,
@@ -122,11 +128,14 @@ export const createApp = ({
   api.use('/projects/:projectId/uploads', uploadsRouter(useCases.files));
   api.use('/projects/:projectId/diff', diffRouter(useCases.diff));
   api.use('/projects/:projectId/github', githubRouter(useCases.github, githubSummaries));
+  api.use('/projects/:projectId/tasks', projectTasksRouter(useCases.tasks));
   api.use('/projects', projectsRouter(useCases.projects, useCases.agents, hub));
   api.use('/chats', chatsRouter(chatActivity));
   api.use('/history', historyRouter(history));
   api.use('/agents', agentsRouter(useCases.agents, useCases.items, host, useCases.settings));
   api.use(itemsRouter(useCases.items, host));
+  api.use(tasksRouter(useCases.tasks));
+  api.use('/board', boardRouter(boardSlots, hub));
   api.use(settingsRouter(useCases.settings, host));
   api.use('/claude-accounts', claudeAccountsRouter(accounts));
   api.use((req, _res, next) => {
