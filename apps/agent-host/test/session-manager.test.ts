@@ -858,18 +858,41 @@ describe('SessionManager', () => {
     });
   });
 
-  it('interrupts a running turn and drops queued messages', async () => {
+  it('interrupts a running turn and sends the queued messages as the next turn', async () => {
     const t = await setup();
     const agent = await t.newAgent();
     await t.send(agent.id, 'long task');
-    await t.turnSent(0);
+    const session = await t.turnSent(0);
     await t.send(agent.id, 'later');
+    await t.send(agent.id, 'and this');
     await t.manager.interrupt(agent.id);
-    await t.statusIs(agent.id, 'idle');
-    expect(t.runtime.sessions[0]?.interrupted).toBe(1);
-    expect(t.runtime.sessions[0]?.sent).toEqual(['long task']);
+    await t.turnSent(0, 2);
+    expect(session.interrupted).toBe(1);
+    expect(session.sent).toEqual(['long task', 'later\n\nand this']);
+    await t.statusIs(agent.id, 'running');
     const notices = (await t.entriesOf(agent.id)).filter((e) => e.kind === 'notice');
-    expect(notices).toMatchObject([{ text: 'Interrupted. 1 queued message not sent.' }]);
+    expect(notices).toMatchObject([{ text: 'Interrupted.' }]);
+  });
+
+  it('keeps the next turn running after an interrupt', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const t = await setup();
+      const agent = await t.newAgent();
+      await t.send(agent.id, 'long task');
+      const session = await t.turnSent(0);
+      await t.manager.interrupt(agent.id);
+      await t.statusIs(agent.id, 'idle');
+      await t.send(agent.id, 'next');
+      await t.turnSent(0, 2);
+      await t.statusIs(agent.id, 'running');
+      // Past the interrupt's grace period, which must not close the new turn's session.
+      await vi.advanceTimersByTimeAsync(11_000);
+      expect(session.closed).toBe(false);
+      await t.statusIs(agent.id, 'running');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('switches model live and resumes in the new account after an account change', async () => {

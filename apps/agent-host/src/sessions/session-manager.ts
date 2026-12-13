@@ -166,6 +166,8 @@ class AgentState {
   cancelWait: (() => void) | null = null;
   finishTurn: ((outcome: TurnOutcome) => void) | null = null;
   interrupted = false;
+  /** Counts the turns begun, the loop's and the session's own, so a late timer can tell its turn. */
+  turns = 0;
   /** A title request is in flight. */
   titling = false;
   restartAfterTurn = false;
@@ -373,14 +375,15 @@ export class SessionManager {
     await this.#d.records.get(agentId);
     const state = this.#states.get(agentId);
     if (!state) return;
-    const dropped = state.pending.splice(0).length;
-    const unsent = dropped > 0 ? ` ${plural(dropped, 'queued message')} not sent.` : '';
     if (state.phase === 'waiting') {
+      const dropped = state.pending.splice(0).length;
+      const unsent = dropped > 0 ? ` ${plural(dropped, 'queued message')} not sent.` : '';
       state.cancelWait?.();
       await this.#notice(agentId, state, `Stopped before it started.${unsent}`);
     } else if (state.phase === 'running' || state.unprompted) {
+      // Messages queued behind the turn stay: they go out together as the next turn.
       await this.#interruptTurn(agentId, state, 'The user interrupted the turn.');
-      await this.#notice(agentId, state, `Interrupted.${unsent}`);
+      await this.#notice(agentId, state, 'Interrupted.');
     }
   }
 
@@ -559,6 +562,7 @@ export class SessionManager {
           continue;
         }
         state.phase = 'running';
+        state.turns++;
         state.unprompted = false;
         // A chat that became a task since its session opened reopens it on the task protocol.
         if (
@@ -741,6 +745,7 @@ export class SessionManager {
   #beginUnprompted(agentId: AgentId, state: AgentState): void {
     if (state.unprompted) return;
     state.unprompted = true;
+    state.turns++;
     this.#clearIdle(state);
     // An interrupt of an earlier turn says nothing about this one.
     state.interrupted = false;
@@ -1137,8 +1142,15 @@ export class SessionManager {
     this.#d.broker.denyAll(agentId, reason);
     const live = state.live;
     if (!live) return;
+    const turn = state.turns;
+    // Closes the session only if the interrupted turn itself is still going: a turn the next
+    // message started in the same session must not be cut off.
     const timer = setTimeout(() => {
-      if (state.live === live && (state.phase === 'running' || state.unprompted)) {
+      if (
+        state.live === live &&
+        state.turns === turn &&
+        (state.phase === 'running' || state.unprompted)
+      ) {
         this.#closeLive(agentId, state);
       }
     }, INTERRUPT_GRACE_MS);
