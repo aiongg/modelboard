@@ -244,7 +244,7 @@ const fileText = (item: FileItem, ctx: KindReadContext): Promise<string> =>
 const file: KindHandler<FileItem, typeof FileCreateInput> = {
   kind: 'file',
   description:
-    'a file window showing the user a file or folder of the project, such as an image, a ' +
+    'a card showing the user a file or folder of the project, such as an image, a ' +
     'screenshot or a PDF you saved there',
   summary: (item) => {
     const line = item.data.line == null ? '' : `:${String(item.data.line)}`;
@@ -301,7 +301,7 @@ const GithubCreateInput = z.strictObject({
     `Issue and pull request numbers, up to ${String(GITHUB_ITEMS_MAX)}`,
   ),
   title: GithubTitle.optional().describe(
-    `Window title, 1 to ${String(GITHUB_TITLE_MAX)} characters; the repository name when left out`,
+    `Card title, 1 to ${String(GITHUB_TITLE_MAX)} characters; the repository name when left out`,
   ),
   note: GithubNote.optional().describe(
     `Markdown shown under the title, up to ${String(GITHUB_NOTE_MAX)} characters`,
@@ -351,7 +351,7 @@ const githubText = async (
 const githubKind: KindHandler<GithubItem, typeof GithubCreateInput> = {
   kind: 'github',
   description:
-    'a window that tracks GitHub issues and PRs the user asked you to work on; shows state and CI live',
+    'a card that tracks GitHub issues and PRs the user asked you to work on; shows state and CI live',
   summary: (item) => githubSummary(item.data),
   title: (item) => item.data.title ?? item.data.repo,
   readDetails: {},
@@ -403,7 +403,7 @@ const normalizeDiffPath = (path: string, root: string): string => {
 const diffKind: KindHandler<DiffItem, typeof DiffCreateInput> = {
   kind: 'diff',
   description:
-    'a window showing the user a git diff of the project: the uncommitted changes, or a branch ' +
+    'a card showing the user a git diff of the project: the uncommitted changes, or a branch ' +
     "against the main branch, as a list of changed files and each file's changes",
   summary: (item) =>
     clip(

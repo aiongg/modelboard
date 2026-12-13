@@ -64,6 +64,7 @@ const toEntity = (row: Selectable<AgentsTable>): Agent => {
       itemId: pickup.itemId,
       title: pickup.title,
     },
+    closedAt: row.closed_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   });
@@ -261,6 +262,7 @@ export class KyselyAgentRepository implements AgentRepository {
         task_id: agent.taskId,
         role: agent.role,
         parent_agent_id: agent.parentAgentId,
+        closed_at: agent.closedAt,
         created_at: agent.createdAt,
         updated_at: agent.updatedAt,
         pending_pickup: pendingPickup && JSON.stringify(pendingPickup),

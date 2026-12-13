@@ -73,6 +73,8 @@ export interface AgentsTable {
   pending_pickup: string | null;
   task_id: string | null;
   role: string | null;
+  /** See migration 0016. */
+  closed_at: string | null;
   created_at: string;
   updated_at: string;
 }

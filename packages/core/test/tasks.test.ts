@@ -76,6 +76,7 @@ const session = async (taskId: TaskId | null): Promise<AgentId> => {
     context: null,
     handoff: null,
     pendingPickup: null,
+    closedAt: null,
     createdAt: now,
     updatedAt: now,
   };

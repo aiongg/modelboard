@@ -123,6 +123,12 @@ export const Agent = z.object({
   handoff: AgentHandoff.nullable().default(null),
   /** Defaults to null because workers on an earlier release send agents without it. */
   pendingPickup: AgentPendingPickup.nullable().default(null),
+  /**
+   * When the owner closed this chat: it leaves the lists, peers and automatic handoffs until a
+   * message reopens it. Defaults to null because workers on an earlier release send agents
+   * without it.
+   */
+  closedAt: Timestamp.nullable().default(null),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });

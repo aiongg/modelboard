@@ -383,7 +383,7 @@ export class SessionManager {
     }
   }
 
-  /** The agent's window was closed: end its turn and its session. */
+  /** The agent was stopped (its chat closed): end its turn and its session. */
   async stop(agentId: AgentId): Promise<void> {
     await this.#d.records.get(agentId);
     const state = this.#states.get(agentId);
@@ -396,7 +396,7 @@ export class SessionManager {
       this.#d.broker.denyAll(agentId, 'The agent was stopped.');
     }
     this.#closeLive(agentId, state);
-    if (wasActive) await this.#notice(agentId, state, 'Stopped: the window was closed.');
+    if (wasActive) await this.#notice(agentId, state, 'Stopped: the chat was closed.');
   }
 
   /** The agent row's model, effort or account changed. */

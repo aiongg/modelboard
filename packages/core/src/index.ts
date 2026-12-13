@@ -56,6 +56,7 @@ export { composeTaskPacket } from './domain/task-packet.ts';
 export type { TaskPacketInput, TaskRef } from './domain/task-packet.ts';
 export { makeBoardSlotUseCases } from './application/board-slots.ts';
 export type { BoardSlotDeps, BoardSlotUseCases } from './application/board-slots.ts';
+export { NOTES_TASK_TITLE, notesTaskId } from './domain/notes-task.ts';
 export { decideClose } from './domain/task.ts';
 export type { CloseRequest } from './domain/task.ts';
 export {

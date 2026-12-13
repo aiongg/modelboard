@@ -89,7 +89,7 @@ const TOOL_RESULT_ROUTE = /^\/worker\/tool-calls\/([^/]+)\/result$/;
  * Runs one agent (design §11): its session manager with the agent's live SDK session, writing
  * entries and runtime fields itself, behind a unix socket the agent host connects to. Turn slots
  * and `open_agents` come from the host. Exits once the agent has been quiet for `quietExitMs`
- * (its session closed after the idle timeout, or the window was closed).
+ * (its session closed after the idle timeout, or the agent was stopped).
  */
 export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
   const { agentId, logger } = deps;

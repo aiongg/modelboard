@@ -83,7 +83,8 @@ export type PeerAgentDetail = z.infer<typeof PeerAgentDetail>;
 
 /**
  * Hub → machine and machine → hub:
- * - GET `<base>/agents` → `PeerAgentsResponse`: agents with a window, in every project.
+ * - GET `<base>/agents` → `PeerAgentsResponse`: the sessions of open tasks and the
+ *   open chats, in every project.
  * - GET `<base>/agents/<id>` → `PeerAgentResponse`; 404 for an unknown agent.
  * - POST `<base>/agents/<id>/messages` `PeerSendInput` → 202. Safe to retry with the same
  *   `messageId`. 403 when `sender.machineId` is not the machine the request came from, 429

@@ -13,7 +13,8 @@ import {
   runMigrations,
   systemClock,
 } from '@modelboard/core';
-import { newAgentId, newProjectId } from '@modelboard/shared';
+import { newAgentId, newProjectId, newTaskId } from '@modelboard/shared';
+import type { Timestamp } from '@modelboard/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { forwardedHostTools, hostTools } from '../src/tools/index.ts';
 
@@ -113,5 +114,25 @@ describe('board tools', () => {
       data: { repo: 'a/b', items: [], itemNotes: { x: 'no' } },
     });
     expect(bad.isError).toBe(true);
+
+    // Arguments of earlier releases for canvas positions are ignored.
+    const moved = await call('board_update', { itemId, rect: { x: 600 } });
+    expect(moved.isError).toBeUndefined();
+    const near = await call('board_create', { kind: 'note', data: { text: 'n' }, near: itemId });
+    expect(near.isError).toBeUndefined();
+
+    // A session's card goes on its task, journalled.
+    const { task } = await useCases.tasks.createTask(
+      project.id,
+      { id: newTaskId(), title: 'Work' },
+      'owner',
+    );
+    await deps.repos.agents.setTask(agent.id, task.id, null, new Date().toISOString() as Timestamp);
+    const posted = await call('board_create', { kind: 'note', data: { text: 'on the task' } });
+    const card = JSON.parse(posted.text) as { itemId: string; taskId: string };
+    expect(card.taskId).toBe(task.id);
+    const detail = await useCases.tasks.getTask(task.id);
+    expect(detail.cards.map((c) => c.id)).toEqual([card.itemId]);
+    expect(detail.journal.map((e) => e.type)).toContain('card_posted');
   });
 });

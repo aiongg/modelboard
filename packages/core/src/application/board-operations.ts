@@ -1,40 +1,26 @@
 import { createHash } from 'node:crypto';
-import {
-  defaultItemSize,
-  isCanvasKind,
-  newItemId,
-  ORIGIN_ANCHOR,
-  placeInRowRightOf,
-} from '@modelboard/shared';
-import type {
-  Agent,
-  AgentId,
-  BoardItem,
-  ItemId,
-  ItemKind,
-  Rect,
-  ProjectId,
-  TaskId,
-} from '@modelboard/shared';
+import { defaultItemSize, newItemId } from '@modelboard/shared';
+import type { Agent, AgentId, BoardItem, ItemId, ItemKind, ProjectId, TaskId } from '@modelboard/shared';
 import { z } from 'zod';
 import { applyItemPatch, nextZ, itemUpserted } from '../domain/board-item.ts';
 import { InvalidInputError, NotFoundError, StaleVersionError } from '../domain/errors.ts';
+import { NOTES_TASK_TITLE, notesTaskId } from '../domain/notes-task.ts';
 import type { Repositories } from '../domain/ports.ts';
 import { kindHandler, TEXT_EDITS_MAX } from './board-kinds.ts';
 import type { TextEdit } from './board-kinds.ts';
 import type { CoreDeps } from './deps.ts';
+import { makeTaskUseCases } from './tasks.ts';
 
 /** An item as the board operations report it. `version` changes on every write. */
 export interface BoardItemRef {
   itemId: ItemId;
   kind: ItemKind;
   version: string;
-  rect: Rect;
 }
 
 export interface BoardListing {
   project: { id: ProjectId; path: string };
-  items: (BoardItemRef & { summary: string })[];
+  items: (BoardItemRef & { taskId: TaskId | null; summary: string })[];
 }
 
 export interface BoardReadResult extends BoardItemRef {
@@ -44,9 +30,10 @@ export interface BoardReadResult extends BoardItemRef {
 export interface BoardCreateInput {
   kind: ItemKind;
   data: unknown;
-  /** Item to place the new one next to; defaults to the caller's window. */
-  near?: ItemId | undefined;
-  /** Makes the item a card of a task of the caller's project, posted by the caller. */
+  /**
+   * The task of the caller's project the card goes on, and how. Defaults to the caller's task,
+   * or for a chat the project's Notes to-do.
+   */
   card?: CardFields | undefined;
 }
 
@@ -76,7 +63,6 @@ export interface BoardUpdateInput {
   data?: Record<string, unknown> | undefined;
   /** Find-and-replace edits for kinds that support them; applied to the current text. */
   edits?: readonly TextEdit[] | undefined;
-  rect?: { [K in keyof Rect]?: number | undefined } | undefined;
 }
 
 export interface BoardOperationsOptions {
@@ -112,7 +98,6 @@ const refOf = (item: BoardItem): BoardItemRef => ({
   itemId: item.id,
   kind: item.kind,
   version: versionOf(item),
-  rect: { x: item.x, y: item.y, width: item.width, height: item.height },
 });
 
 const parseWith = <T>(schema: z.ZodType<T>, value: unknown, what: string): T => {
@@ -126,10 +111,9 @@ const parseWith = <T>(schema: z.ZodType<T>, value: unknown, what: string): T => 
  * handlers. An agent works on its own project's board; items elsewhere are not found. Writes
  * publish the same events as the browser's, so open boards update live.
  */
-export const makeBoardOperations = (
-  { repos, tx, clock, events, fs, github, git, transcripts }: CoreDeps,
-  options: BoardOperationsOptions = {},
-) => {
+export const makeBoardOperations = (deps: CoreDeps, options: BoardOperationsOptions = {}) => {
+  const { repos, tx, clock, events, fs, github, git, transcripts } = deps;
+  const tasks = makeTaskUseCases(deps);
   const quietMs = options.quietMs ?? QUIET_MS;
   const sleep = options.sleep ?? defaultSleep;
 
@@ -166,7 +150,18 @@ export const makeBoardOperations = (
     }
   };
 
+  /** The caller's task, or for a chat its project's Notes to-do, created when missing. */
+  const defaultCardTask = async (callerId: AgentId): Promise<TaskId> => {
+    const caller = await callerOf(repos, callerId);
+    if (caller.taskId !== null) return caller.taskId;
+    const { projectId } = caller;
+    const input = { id: notesTaskId(projectId), title: NOTES_TASK_TITLE };
+    return (await tasks.createTask(projectId, input, 'system')).task.id;
+  };
+
   return {
+    defaultCardTask,
+
     list: async (
       callerId: AgentId,
       filter: { kinds?: readonly ItemKind[] | undefined } = {},
@@ -174,7 +169,7 @@ export const makeBoardOperations = (
       const caller = await callerOf(repos, callerId);
       const [project, items] = await Promise.all([
         repos.projects.findById(caller.projectId),
-        repos.items.listByProject(caller.projectId),
+        repos.items.listByProject(caller.projectId, true),
       ]);
       if (!project) throw new NotFoundError('project', caller.projectId);
       return {
@@ -183,6 +178,7 @@ export const makeBoardOperations = (
           .filter((item) => filter.kinds?.includes(item.kind) ?? true)
           .map((item) => ({
             ...refOf(item),
+            taskId: item.taskId,
             summary: kindHandler(item.kind).summary(item),
           })),
       };
@@ -239,50 +235,38 @@ export const makeBoardOperations = (
       };
     },
 
+    /** Posts a card, by default on the caller's task or, for a chat, the project's Notes. */
     create: async (callerId: AgentId, input: BoardCreateInput): Promise<BoardItemRef> => {
       const create = kindHandler(input.kind).create;
       if (!create) throw new InvalidInputError(`A ${input.kind} cannot be created here`);
-      if (!isCanvasKind(input.kind) && input.card === undefined) {
-        throw new InvalidInputError(`A ${input.kind} is a task's card; post it on a task`);
-      }
       const data = parseWith(create.input, input.data, `${input.kind} data`);
+      const card = input.card ?? { taskId: await defaultCardTask(callerId) };
       const { item, projectId } = await tx.run(async (r) => {
         const caller = await callerOf(r, callerId);
-        const [project, board, items, settings] = await Promise.all([
+        const [project, board, settings] = await Promise.all([
           r.projects.findById(caller.projectId),
           r.boards.findByProject(caller.projectId),
-          r.items.listByProject(caller.projectId),
           r.settings.get(),
         ]);
         if (!project || !board) throw new NotFoundError('project', caller.projectId);
-        const card = input.card;
-        if (card) await checkCard(r, caller, card);
-        const anchor = input.near === undefined ? undefined : await itemFor(r, caller, input.near);
+        await checkCard(r, caller, card);
         const size = create.defaultSize ?? defaultItemSize(input.kind, settings.windowSize);
-        // A card has no place on the canvas.
-        const [rect] = card
-          ? [{ x: 0, y: 0, ...size }]
-          : placeInRowRightOf(anchor ?? ORIGIN_ANCHOR, [size], items);
-        if (!rect) throw new Error('placement returned no rect');
-        const maxZ = items.reduce<number | null>((max, i) => Math.max(max ?? i.z, i.z), null);
         const built = create.build(data, {
           boardId: board.id,
           itemId: newItemId(),
-          rect,
-          z: nextZ(maxZ),
+          rect: { x: 0, y: 0, ...size },
+          z: nextZ(await r.items.maxZ(board.id)),
           now: clock.now(),
           projectPath: project.path,
           callerAgentId: callerId,
         });
-        const created: BoardItem = card
-          ? {
-              ...built,
-              taskId: card.taskId,
-              pinned: card.pinned ?? false,
-              sourceSessionId: callerId,
-              supersedesId: card.supersedesId ?? null,
-            }
-          : built;
+        const created: BoardItem = {
+          ...built,
+          taskId: card.taskId,
+          pinned: card.pinned ?? false,
+          sourceSessionId: callerId,
+          supersedesId: card.supersedesId ?? null,
+        };
         await r.items.insert(created);
         return { item: created, projectId: caller.projectId };
       });
@@ -291,7 +275,7 @@ export const makeBoardOperations = (
     },
 
     /**
-     * Moves or resizes the item and merges `data` into its data. A data change needs the version
+     * Merges `data` into the item's data. A data change needs the version
      * it is based on; StaleVersionError when the item has changed since.
      */
     update: async (
@@ -308,8 +292,8 @@ export const makeBoardOperations = (
           throw new InvalidInputError(`Give 1 to ${String(TEXT_EDITS_MAX)} edits`);
         }
       }
-      if (!changesData && edits === undefined && input.rect === undefined) {
-        throw new InvalidInputError('Give data, edits or rect to change');
+      if (!changesData && edits === undefined) {
+        throw new InvalidInputError('Give data or edits to change');
       }
       if (changesData && input.version === undefined) {
         throw new InvalidInputError('Changing data needs the version you last read');
@@ -343,11 +327,7 @@ export const makeBoardOperations = (
             const quietFor = now - Date.parse(item.updatedAt);
             if (quietFor < quietMs && round < QUIET_ROUNDS) return { waitMs: quietMs - quietFor };
           }
-          const updated = applyItemPatch(
-            item,
-            { ...input.rect, ...(patchData && { data: patchData }) },
-            clock.now(),
-          );
+          const updated = applyItemPatch(item, { ...(patchData && { data: patchData }) }, clock.now());
           await r.items.update(updated);
           return { item: updated, projectId: caller.projectId };
         });

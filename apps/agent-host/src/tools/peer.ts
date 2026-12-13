@@ -133,8 +133,8 @@ const specs = {
   list: {
     name: PEER_TOOL_NAMES.list,
     description:
-      'List the agents with a window on this computer or another machine: id, title, status, ' +
-      'folder and last activity.',
+      'List the agents on this computer or another machine (the sessions of open tasks and the ' +
+      'open chats): id, title, status, folder and last activity.',
     inputShape: { machine: machineInput },
   },
   read: {

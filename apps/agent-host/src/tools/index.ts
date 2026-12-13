@@ -30,8 +30,8 @@ export const MODELBOARD_PROMPT_NOTE = [
     'In a chat, make a task once the work will produce something worth keeping (a code change, a',
     'decision, a finding, a document) or takes more than a short exchange:',
     '`task_create({tasks: [...], adopt: true})` turns this chat into that task’s session. A chat',
-    'has no cards: until then, `open_agents` opens agents the owner can talk to, and the `board_*`',
-    'tools put notes on the canvas.',
+    'has no cards of its own: until then, `open_agents` opens agents the owner can talk to, and',
+    '`board_create` posts notes and files on the project’s "Notes" to-do.',
   ].join(' '),
   [
     'Sub-task or sub-agent: make it a sub-task (`task_create`) if the owner would want its result',
@@ -68,13 +68,16 @@ export interface HostToolDeps extends OpenAgentsDeps, TaskToolDeps {
  * Every tool the agent host runs for an agent, in a turn at `turnHops` (the worker's
  * `tool_call`).
  */
-export const hostTools = (deps: HostToolDeps, agentId: AgentId, turnHops = 0): HostTool[] => [
-  openAgentsTool(deps, agentId, openAgentsAsSubTasks(deps, agentId, turnHops)),
-  ...boardTools(deps.board, agentId),
-  ...peerTools(deps.peer, agentId, turnHops),
-  ...taskTools(deps, agentId, turnHops),
-  ...cardTools(deps.board, bindTask(deps, agentId)),
-];
+export const hostTools = (deps: HostToolDeps, agentId: AgentId, turnHops = 0): HostTool[] => {
+  const binding = bindTask(deps, agentId);
+  return [
+    openAgentsTool(deps, agentId, openAgentsAsSubTasks(deps, agentId, turnHops)),
+    ...boardTools(deps.board, binding),
+    ...peerTools(deps.peer, agentId, turnHops),
+    ...taskTools(deps, agentId, turnHops),
+    ...cardTools(deps.board, binding),
+  ];
+};
 
 /** The same tools as a worker offers them: `run` asks the agent host to run one by name. */
 export const forwardedHostTools = (

@@ -47,7 +47,7 @@ export const workerPaths = {
   live: () => '/worker/live',
   /** The agent row changed (model, effort, account). */
   config: () => '/worker/config',
-  /** The agent's window was closed: end the turn and the session. */
+  /** The agent was stopped (its chat closed): end the turn and the session. */
   stop: () => '/worker/stop',
   /** Body: WorkerSlotInput, the host's answer to a slot request. */
   slot: () => '/worker/slot',

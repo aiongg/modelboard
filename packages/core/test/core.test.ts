@@ -26,6 +26,8 @@ import {
   NO_TEXT_SEARCH,
   NO_GITHUB,
   NO_GIT,
+  NOTES_TASK_TITLE,
+  notesTaskId,
   NodeFileSystem,
   parseAccountTable,
   PathNotAllowedError,
@@ -307,7 +309,7 @@ describe('use cases', () => {
     expect(await text()).toBe('user\nc 2\nc three');
   });
 
-  it('lets an agent keep a note on its board without overwriting newer edits', async () => {
+  it('lets an agent keep a note without overwriting newer edits', async () => {
     const { deps, useCases } = await setup();
     const { project } = await useCases.projects.openProject({
       id: newProjectId(),
@@ -326,8 +328,17 @@ describe('use cases', () => {
     });
     events.length = 0;
 
+    // A chat's note goes on the project's Notes to-do, made for it.
     const note = await board.create(agent.id, { kind: 'note', data: { text: '# Plan\n- a' } });
-    expect(note.rect).toEqual({ x: 0, y: 0, width: 480, height: 624 });
+    const notesTask = await useCases.tasks.getTask(notesTaskId(project.id));
+    expect(notesTask.task).toMatchObject({ title: NOTES_TASK_TITLE, lifecycle: 'open' });
+    expect(notesTask.cards.map((c) => c.id)).toEqual([note.itemId]);
+    expect(events.map((e) => e.event.type)).toEqual(['task.upserted', 'task.event', 'card.upserted']);
+    events.length = 0;
+    const second = await board.create(agent.id, { kind: 'note', data: { text: 'more' } });
+    expect((await useCases.tasks.getTask(notesTaskId(project.id))).cards).toHaveLength(2);
+    expect(await board.delete(agent.id, second.itemId)).toBe(true);
+    events.length = 0;
     const listing = await board.list(agent.id);
     expect(listing.items.map((i) => [i.kind, i.summary])).toEqual([['note', 'Plan (10 chars)']]);
 
@@ -346,9 +357,7 @@ describe('use cases', () => {
     const updated = await board.update(agent.id, note.itemId, {
       version: current.version,
       data: { text: 'user text\n- b' },
-      rect: { x: 600 },
     });
-    expect(updated.rect.x).toBe(600);
     await expect(
       board.update(agent.id, note.itemId, { version: updated.version, data: { source: null } }),
     ).rejects.toThrow('note data');
@@ -359,9 +368,8 @@ describe('use cases', () => {
     await expect(board.read(newAgentId(), note.itemId)).rejects.toThrow('not found');
     expect(await board.delete(agent.id, note.itemId)).toBe(true);
     expect(events.map((e) => e.event.type)).toEqual([
-      'board.item_upserted',
-      'board.item_upserted',
-      'board.item_upserted',
+      'card.upserted',
+      'card.upserted',
       'board.item_deleted',
     ]);
   });
