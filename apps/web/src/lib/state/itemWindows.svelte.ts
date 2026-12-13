@@ -14,6 +14,7 @@ import {
   type NoteItem,
   type Point,
   type Rect,
+  NOT_A_CARD,
 } from '@modelboard/shared';
 import { nowTimestamp } from '../core/clock.ts';
 import { sameSelection } from '../core/fileSelection.ts';
@@ -217,6 +218,7 @@ export class ItemWindows {
       z: items.maxZ + 1,
       createdAt: now,
       updatedAt: now,
+      ...NOT_A_CARD,
       ...content,
     };
     items.items.set(item.id, item);
