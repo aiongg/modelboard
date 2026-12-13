@@ -25,19 +25,40 @@ export const PROJECT_COLORS = [
 export const ProjectColor = z.enum(PROJECT_COLORS);
 export type ProjectColor = z.infer<typeof ProjectColor>;
 
+/**
+ * A project from an earlier release (a machine not yet updated, a record saved in the browser)
+ * has no key or colour; it reads with ones derived from its path.
+ */
+const withKeyAndColor = (value: unknown): unknown => {
+  if (typeof value !== 'object' || value === null) return value;
+  const project = value as Record<string, unknown>;
+  if (typeof project['path'] !== 'string') return value;
+  const path = project['path'];
+  let hash = 0;
+  for (let i = 0; i < path.length; i++) hash = (hash * 31 + path.charCodeAt(i)) >>> 0;
+  return {
+    ...project,
+    key: project['key'] ?? deriveProjectKey(path, []),
+    color: project['color'] ?? PROJECT_COLORS[hash % PROJECT_COLORS.length],
+  };
+};
+
 /** A folder on the box with exactly one board. Projects persist; `open` only controls the tab. */
-export const Project = z.object({
-  id: ProjectId,
-  /** Absolute real path (symlinks resolved); the project's identity. */
-  path: AbsolutePath,
-  key: ProjectKey,
-  color: ProjectColor,
-  open: z.boolean(),
-  /** Tab position among open projects; null when closed. */
-  tabIndex: z.number().int().min(0).nullable(),
-  createdAt: Timestamp,
-  lastOpenedAt: Timestamp,
-});
+export const Project = z.preprocess(
+  withKeyAndColor,
+  z.object({
+    id: ProjectId,
+    /** Absolute real path (symlinks resolved); the project's identity. */
+    path: AbsolutePath,
+    key: ProjectKey,
+    color: ProjectColor,
+    open: z.boolean(),
+    /** Tab position among open projects; null when closed. */
+    tabIndex: z.number().int().min(0).nullable(),
+    createdAt: Timestamp,
+    lastOpenedAt: Timestamp,
+  }),
+);
 export type Project = z.infer<typeof Project>;
 
 /** Open projects in tab order. */

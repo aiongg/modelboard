@@ -5,6 +5,7 @@ import {
   newBoardId,
   newItemId,
   newProjectId,
+  NOT_A_CARD,
 } from '@modelboard/shared';
 import type {
   AgentId,
@@ -83,6 +84,7 @@ const note = (board: Board, fields: Partial<BoardItem> = {}): BoardItem =>
     id: newItemId(),
     boardId: board.id,
     kind: 'note',
+    ...NOT_A_CARD,
     x: 1.5,
     y: -2.25,
     width: 200,

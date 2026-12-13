@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deriveProjectKey, pickProjectColor } from './project.ts';
+import { deriveProjectKey, pickProjectColor, Project, PROJECT_COLORS } from './project.ts';
 
 describe('deriveProjectKey', () => {
   it('takes the initials of a name of several words', () => {
@@ -29,5 +29,20 @@ describe('pickProjectColor', () => {
   it('picks the colour fewest projects have', () => {
     expect(pickProjectColor([])).toBe('red');
     expect(pickProjectColor(['red', 'orange'])).toBe('yellow');
+  });
+});
+
+describe('Project', () => {
+  it('reads a project from an earlier release, without key or colour', () => {
+    const project = Project.parse({
+      id: '1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f',
+      path: '/srv/sushi-stt',
+      open: true,
+      tabIndex: 0,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      lastOpenedAt: '2026-01-01T00:00:00.000Z',
+    });
+    expect(project.key).toBe('SS');
+    expect(PROJECT_COLORS).toContain(project.color);
   });
 });
