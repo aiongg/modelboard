@@ -11,6 +11,7 @@
   import { createHttpFileGateway } from './lib/api/httpFileGateway.ts';
   import { createHttpGithubGateway } from './lib/api/httpGithubGateway.ts';
   import { createHttpHistoryGateway } from './lib/api/httpHistoryGateway.ts';
+  import { createHttpSearchGateway } from './lib/api/httpSearchGateway.ts';
   import { createHttpAccountsGateway } from './lib/api/httpAccountsGateway.ts';
   import {
     createHttpHubLinkGateway,
@@ -47,6 +48,7 @@
     setDevicePrefsStore,
     setLayoutStore,
     setHubLinkStore,
+    setPushStore,
     setMachinesStore,
     setPairingStore,
     setDiffStores,
@@ -55,6 +57,7 @@
     setRouter,
     setGithubStore,
     setHistoryStore,
+    setSearchStore,
     setUsageStore,
     setSettingsStore,
     setUploadsStore,
@@ -75,11 +78,15 @@
   import { CommandsStore } from './lib/state/commandsStore.svelte.ts';
   import { DevicePrefsStore } from './lib/state/devicePrefsStore.svelte.ts';
   import { LayoutStore } from './lib/state/layoutStore.svelte.ts';
+  import { createHttpPushGateway } from './lib/api/httpPushGateway.ts';
+  import { createBrowserPushDevice } from './lib/realtime/browserPushDevice.ts';
+  import { PushStore } from './lib/state/pushStore.svelte.ts';
   import { HubLinkStore } from './lib/state/hubLinkStore.svelte.ts';
   import { MachinesStore } from './lib/state/machinesStore.svelte.ts';
   import { PairingStore } from './lib/state/pairingStore.svelte.ts';
   import { GithubStore } from './lib/state/githubStore.svelte.ts';
   import { HistoryStore } from './lib/state/historyStore.svelte.ts';
+  import { SearchStore } from './lib/state/searchStore.svelte.ts';
   import { UsageStore } from './lib/state/usageStore.svelte.ts';
   import { SettingsStore } from './lib/state/settingsStore.svelte.ts';
   import { DiffStores } from './lib/state/diffStore.svelte.ts';
@@ -177,6 +184,7 @@
   const machinesStore = new MachinesStore(machineGateway);
   const pairingStore = new PairingStore(machineGateway, machinesStore);
   const hubLinkStore = new HubLinkStore(createHttpHubLinkGateway(http));
+  const pushStore = new PushStore(createHttpPushGateway(http), createBrowserPushDevice());
   const stopReachable = machineRouter.onReachable((machine, reachable) => {
     machinesStore.setOnline(machine, reachable);
   });
@@ -206,6 +214,7 @@
     createLocalKeyedStorage('history', SavedHistorySearch),
     { machines: onlineMachines },
   );
+  const searchStore = new SearchStore(createHttpSearchGateway(http), { machines: onlineMachines });
   const usageStore = new UsageStore(
     historyGateway,
     createLocalKeyedStorage('usage', SavedUsageInput),
@@ -302,9 +311,11 @@
   setMachinesStore(machinesStore);
   setPairingStore(pairingStore);
   setHubLinkStore(hubLinkStore);
+  setPushStore(pushStore);
   setDevicePrefsStore(devicePrefsStore);
   setRouter(router);
   setHistoryStore(historyStore);
+  setSearchStore(searchStore);
   setUsageStore(usageStore);
   setUploadsStore(uploadsStore);
   setFilesStores(new FilesStores(createHttpFileGateway(http, { routes: machineRouter })));

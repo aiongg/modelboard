@@ -6,7 +6,14 @@ import {
   TextEdit,
 } from '@modelboard/core';
 import type { BoardOperations } from '@modelboard/core';
-import { BOARD_TOOL_NAMES, ITEM_KINDS, ITEM_MAX_SIZE, ItemId, ItemKind } from '@modelboard/shared';
+import {
+  BOARD_TOOL_NAMES,
+  isCanvasKind,
+  ITEM_KINDS,
+  ITEM_MAX_SIZE,
+  ItemId,
+  ItemKind,
+} from '@modelboard/shared';
 import type { AgentId } from '@modelboard/shared';
 import { z } from 'zod';
 import { defineHostTool } from '../runtime/agent-runtime.ts';
@@ -28,6 +35,16 @@ const fieldDocs = (schema: z.ZodObject): string =>
 export const kindDocs = handlers.map((h) => `${h.kind}: ${h.description}`).join('; ');
 
 export const creatable = handlers.flatMap((h) => (h.create ? [h.kind] : []));
+/** What `board_create` makes: canvas windows; card-only kinds go on a task with `card_create`. */
+const canvasCreatable = creatable.filter(isCanvasKind);
+/** Create fields of the kinds `keep` accepts, for tool descriptions. */
+export const createDocsFor = (keep: (kind: ItemKind) => boolean): string =>
+  handlers
+    .flatMap((h) =>
+      h.create && keep(h.kind) ? [`${h.kind} { ${fieldDocs(h.create.input)} }`] : [],
+    )
+    .join('; ');
+const canvasCreateDocs = createDocsFor(isCanvasKind);
 export const createDocs = handlers
   .flatMap((h) => (h.create ? [`${h.kind} { ${fieldDocs(h.create.input)} }`] : []))
   .join('; ');
@@ -70,10 +87,10 @@ const createSpec = {
     'it. Use a note for output the user should keep in view, such as a long list, plan or ' +
     `report, and keep it up to date with ${BOARD_TOOL_NAMES.update}. Use a file window to show the ` +
     'user a file you made, such as a screenshot or image you saved in the project folder. ' +
-    `Data by kind: ${createDocs}. ` +
+    `Data by kind: ${canvasCreateDocs}. ` +
     'Returns the itemId and version.',
   inputShape: {
-    kind: z.enum(creatable as [ItemKind, ...ItemKind[]]),
+    kind: z.enum(canvasCreatable as [ItemKind, ...ItemKind[]]),
     data: z.record(z.string(), z.unknown()).describe('Fields for the kind, as listed above'),
     near: ItemId.optional().describe('Place it right of this item instead of your window'),
   },

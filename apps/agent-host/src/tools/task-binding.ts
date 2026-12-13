@@ -31,7 +31,7 @@ export type HandoffHook = (request: {
 }) => Promise<void>;
 
 export interface TaskToolDeps {
-  repos: Pick<Repositories, 'agents' | 'tasks' | 'projects'>;
+  repos: Pick<Repositories, 'agents' | 'tasks' | 'projects' | 'items'>;
   tasks: TaskUseCases;
   taskSessions: TaskSessionUseCases;
   board: BoardOperations;
@@ -39,7 +39,8 @@ export interface TaskToolDeps {
   sendMessage: (agentId: AgentId, input: InternalMessageInput) => Promise<void>;
   peer: PeerApi;
   clock: Clock;
-  onHandoff: HandoffHook;
+  /** Absent until the runtime switches sessions on handoff (B2b). */
+  onHandoff?: HandoffHook | undefined;
 }
 
 export interface SessionOptions {
@@ -62,24 +63,33 @@ export const startTaskSession = async (
   actor: AgentId | 'owner' | 'system',
   defaults: Partial<Pick<Agent, 'model' | 'effort' | 'account'>> = {},
 ): Promise<Agent> => {
-  const started = await deps.taskSessions.startSession(
-    taskId,
-    {
-      sessionId: newAgentId(),
-      itemId: newItemId(),
-      messageId: newMessageId(),
-      ...(options.role !== undefined && { role: options.role }),
-      ...(options.model !== undefined && { model: options.model }),
-      ...(options.effort !== undefined && { effort: options.effort }),
-      ...(options.handoffFrom !== undefined && { handoffFrom: options.handoffFrom }),
-      ...(options.note !== undefined && { note: options.note }),
-    },
-    actor,
-    defaults,
-  );
-  await deps.sendMessage(started.agent.id, { ...started.message, attachments: [] });
-  return started.agent;
+  const input = {
+    sessionId: newAgentId(),
+    itemId: newItemId(),
+    messageId: newMessageId(),
+    ...(options.role !== undefined && { role: options.role }),
+    ...(options.model !== undefined && { model: options.model }),
+    ...(options.effort !== undefined && { effort: options.effort }),
+    ...(options.handoffFrom !== undefined && { handoffFrom: options.handoffFrom }),
+    ...(options.note !== undefined && { note: options.note }),
+  };
+  // A packet that did not go is sent again with the same ids: the session exists by then, and
+  // the worker takes each message id once.
+  for (let attempt = 0; ; attempt++) {
+    const started = await deps.taskSessions.startSession(taskId, input, actor, defaults);
+    try {
+      await deps.sendMessage(started.agent.id, { ...started.message, attachments: [] });
+      return started.agent;
+    } catch (err) {
+      const wait = START_RETRY_MS[attempt];
+      if (wait === undefined) throw err;
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
 };
+
+/** Waits before sending a new session's packet again. */
+const START_RETRY_MS = [200, 1_000, 5_000] as const;
 
 export interface CardPost {
   kind: ItemKind;
@@ -96,6 +106,13 @@ export interface TaskBinding {
   ownTask(): Promise<TaskId>;
   /** Posts a card on the task as the caller and journals it. */
   postCard(taskId: TaskId, post: CardPost): Promise<BoardItemRef>;
+  /**
+   * Throws unless the caller may change the task's cards: its own task, the tasks below it,
+   * and the tasks it requested.
+   */
+  mayWrite(taskId: TaskId): Promise<void>;
+  /** The same for the task a card is on; a card that is gone passes (deleting it again). */
+  mayWriteCard(cardId: ItemId): Promise<void>;
 }
 
 export const bindTask = (deps: TaskToolDeps, agentId: AgentId): TaskBinding => {
@@ -107,9 +124,33 @@ export const bindTask = (deps: TaskToolDeps, agentId: AgentId): TaskBinding => {
     });
     return found;
   };
+  const mayWrite = async (taskId: TaskId): Promise<void> => {
+    const { taskId: own, projectId } = await caller();
+    if (own !== null && taskId === own) return;
+    if (own !== null) {
+      const [target, below] = await Promise.all([
+        deps.repos.tasks.findById(taskId),
+        deps.repos.tasks.descendantIds(own),
+      ]);
+      if (
+        target?.projectId === projectId &&
+        (below.includes(taskId) || target.requesterId === own)
+      ) {
+        return;
+      }
+    }
+    throw new InvalidInputError(
+      'You change cards only on your own task, the tasks below it and the tasks it requested',
+    );
+  };
   return {
     agentId,
     caller,
+    mayWrite,
+    mayWriteCard: async (cardId) => {
+      const located = await deps.repos.items.findById(cardId);
+      if (located?.item.taskId) await mayWrite(located.item.taskId);
+    },
     ownTask: async () => {
       const { taskId } = await caller();
       if (taskId === null) {

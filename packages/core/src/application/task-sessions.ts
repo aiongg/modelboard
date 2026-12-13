@@ -34,6 +34,79 @@ import type { CoreDeps } from './deps.ts';
 
 const isSession = (actor: Actor): actor is AgentId => AgentId.safeParse(actor).success;
 
+/** Sub-tasks agents may start in one tree without the owner (design §4.5). */
+export const STARTED_PER_TREE_MAX = 50;
+
+/** An agent's start would pass `STARTED_PER_TREE_MAX`. */
+export class SessionLimitError extends InvalidInputError {
+  constructor() {
+    super(
+      `${String(STARTED_PER_TREE_MAX)} tasks of this tree have started already; ask the owner ` +
+        '(kind approval) to start more',
+    );
+    this.name = 'SessionLimitError';
+  }
+}
+
+/** A session that is doing something; a new one must not start beside it, only supersede an idle or failed one. */
+const BUSY: ReadonlySet<string> = new Set(['running', 'queued', 'awaiting_permission']);
+
+/**
+ * The tree a task counts in for the start budget: the top of its requester-or-parent chain;
+ * a tree a chat made counts as that chat's, so a chat's top-level tasks share one budget.
+ */
+const budgetKey = (byId: ReadonlyMap<TaskId, Task>, id: TaskId): string => {
+  let task = byId.get(id);
+  for (let depth = 0; task && depth < 1_000; depth++) {
+    const up = task.requesterId ?? task.parentId;
+    const next = up === null ? undefined : byId.get(up);
+    if (!next) break;
+    task = next;
+  }
+  if (!task) return id;
+  return task.requesterId === null && isSession(task.createdBy)
+    ? `chat:${task.createdBy}`
+    : task.id;
+};
+
+/** Throws when an agent's start of a task's first session would pass the tree's budget. */
+const checkBudget = async (r: Repositories, task: Task, actor: Actor): Promise<void> => {
+  if (!isSession(actor)) return;
+  const tasks = await r.tasks.listByProject(task.projectId, 'all');
+  const sessions = await r.agents.listByTasks(tasks.map((t) => t.id));
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  const key = budgetKey(byId, task.id);
+  const started = new Set(sessions.flatMap((s) => (s.taskId ? [s.taskId] : [])));
+  let count = 0;
+  // The top of the tree is not one of its sub-tasks.
+  for (const id of started) if (id !== key && budgetKey(byId, id) === key) count++;
+  if (count >= STARTED_PER_TREE_MAX) throw new SessionLimitError();
+};
+
+/**
+ * Whether a session may start beside the task's sessions: as a handoff from the latest, or
+ * when the latest is idle or failed (the new one supersedes it). Throws otherwise.
+ */
+const checkStart = (
+  id: TaskId,
+  sessions: readonly Agent[],
+  handoffFrom: AgentId | undefined,
+): Agent | undefined => {
+  const latest = latestSession(sessions);
+  if (handoffFrom !== undefined) {
+    if (latest?.id !== handoffFrom) {
+      throw new InvalidInputError('A handoff comes from the task’s latest session');
+    }
+    return latest;
+  }
+  // One that has not had a turn yet is starting: its first message is on the way.
+  const starting = latest?.turnStartedAt === null && latest.lastActivityAt === null;
+  if (latest && (BUSY.has(latest.status) || starting)) {
+    throw new ConflictError('task', id, 'its session is working; send it a message');
+  }
+  return undefined;
+};
+
 /** The newest of the task's sessions: the one messages to the task go to. */
 export const latestSession = (sessions: readonly Agent[]): Agent | undefined =>
   sessions.reduce<Agent | undefined>(
@@ -76,6 +149,8 @@ export const makeTaskSessionUseCases = ({ repos, tx, clock, events, accounts }: 
     id: TaskId,
     forNewSession: boolean,
     note: string | null = null,
+    /** The session the packet is for, when it exists already. */
+    forSession?: AgentId,
   ): Promise<string> => {
     const [task, cards, asks, children, dependencies, sessions, journal] = await Promise.all([
       repos.tasks.findById(id),
@@ -112,7 +187,7 @@ export const makeTaskSessionUseCases = ({ repos, tx, clock, events, accounts }: 
           superseded: superseded.has(c.id),
         };
       });
-    const previous = latestSession(sessions);
+    const previous = latestSession(sessions.filter((s) => s.id !== forSession));
     const after = (at: Timestamp | null): boolean =>
       at !== null && (previous === undefined || at > previous.createdAt);
     const handoffCard = [...cards].reverse().find((c) => c.kind === 'handoff');
@@ -130,6 +205,7 @@ export const makeTaskSessionUseCases = ({ repos, tx, clock, events, accounts }: 
         task,
         key: taskKey(keys.get(task.projectId) ?? '?', task.number),
         brief: brief?.kind === 'note' ? brief.data.text : null,
+        briefAuthor: brief?.sourceSessionId ?? null,
         parent: parent ? refOf(keys, parent) : null,
         requester: requester ? refOf(keys, requester) : null,
         cards: packetCards,
@@ -140,7 +216,14 @@ export const makeTaskSessionUseCases = ({ repos, tx, clock, events, accounts }: 
           return t ? [refOf(keys, t)] : [];
         }),
         since: previous ? { answers: asks.filter((a) => after(a.answeredAt)), messages } : null,
-        handoff: handoffCard?.kind === 'handoff' ? HandoffData.parse(handoffCard.data) : null,
+        handoff:
+          handoffCard?.kind === 'handoff'
+            ? {
+                ...HandoffData.parse(handoffCard.data),
+                author: handoffCard.sourceSessionId,
+                cardId: handoffCard.id,
+              }
+            : null,
         note,
       },
       forNewSession,
@@ -189,23 +272,13 @@ export const makeTaskSessionUseCases = ({ repos, tx, clock, events, accounts }: 
           created: false,
           message: {
             messageId: input.messageId,
-            text: await packet(id, true, note),
+            text: await packet(id, true, note, existing.id),
             source: sourceOf(actor),
           },
         };
       }
       if (task.lifecycle !== 'open') throw new InvalidInputError(`Task ${id} is closed`);
-      const latest = latestSession(sessions);
-      const from =
-        input.handoffFrom === undefined
-          ? undefined
-          : sessions.find((s) => s.id === input.handoffFrom);
-      if (input.handoffFrom !== undefined && from?.id !== latest?.id) {
-        throw new InvalidInputError('A handoff comes from the task’s latest session');
-      }
-      if (latest && !from) {
-        throw new ConflictError('task', id, 'it has a session already; send it a message');
-      }
+      const from = checkStart(id, sessions, input.handoffFrom);
       // Composed before anything is stored, so it reads what came before this session.
       const text = await packet(id, true, note);
       const model = input.model ?? defaults.model ?? from?.model ?? settings.defaultModel;
@@ -227,6 +300,10 @@ export const makeTaskSessionUseCases = ({ repos, tx, clock, events, accounts }: 
         ]);
         if (!project || !board) throw new NotFoundError('project', task.projectId);
         if (taken) throw new ConflictError('item', input.itemId, 'id already used');
+        // Again inside the transaction: a concurrent start may have won.
+        const current = await r.agents.listByTasks([id]);
+        checkStart(id, current, input.handoffFrom);
+        if (current.length === 0) await checkBudget(r, task, actor);
         const now = clock.now();
         const key = taskKey(project.key, task.number);
         const agent = buildAgent(
@@ -329,19 +406,6 @@ export const makeTaskSessionUseCases = ({ repos, tx, clock, events, accounts }: 
       });
       for (const [projectId, event] of out) events.publish(projectId, event);
       return agent;
-    },
-
-    /** Sub-tasks below `rootId` (any depth) that a session has started on. */
-    startedBelow: async (rootId: TaskId): Promise<number> => {
-      const below = await repos.tasks.descendantIds(rootId);
-      const sessions = await repos.agents.listByTasks(below);
-      return new Set(sessions.map((s) => s.taskId)).size;
-    },
-
-    /** The task at the top of `id`'s tree. */
-    rootOf: async (id: TaskId): Promise<TaskId> => {
-      const above = await repos.tasks.ancestorIds(id);
-      return above.at(-1) ?? id;
     },
   };
 };

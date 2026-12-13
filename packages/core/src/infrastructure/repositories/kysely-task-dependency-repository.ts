@@ -25,6 +25,24 @@ export class KyselyTaskDependencyRepository implements TaskDependencyRepository 
       }),
     );
   }
+  async listDependents(taskIds: readonly TaskId[]): Promise<TaskDependency[]> {
+    if (taskIds.length === 0) return [];
+    const rows = await this.db
+      .selectFrom('task_dependencies')
+      .selectAll()
+      .where('depends_on_id', 'in', taskIds)
+      .orderBy('task_id')
+      .orderBy('created_at')
+      .orderBy('depends_on_id')
+      .execute();
+    return rows.map((row) =>
+      TaskDependency.parse({
+        taskId: row.task_id,
+        dependsOnId: row.depends_on_id,
+        createdAt: row.created_at,
+      }),
+    );
+  }
 
   async replace(taskId: TaskId, dependencies: readonly TaskDependency[]): Promise<void> {
     await this.db.deleteFrom('task_dependencies').where('task_id', '=', taskId).execute();

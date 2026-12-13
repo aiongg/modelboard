@@ -33,11 +33,9 @@
     /** The context rail's toggle, for the header's end. */
     railToggle: Snippet;
     onChrome: SetPageChrome;
-    /** A card to show in the rail on opening, e.g. a search hit. */
-    railCardId?: ItemId | null;
   }
 
-  let { taskId, railToggle, onChrome, railCardId = null }: Props = $props();
+  let { taskId, railToggle, onChrome }: Props = $props();
 
   const tasks = getTasksStore();
   const asks = getAsksStore();
@@ -53,6 +51,9 @@
   const railNav = new RailNav(() => {
     devicePrefs.setShell(toggleSide(devicePrefs.shell, 'rail', false));
   });
+
+  /** The card the owner came for (a search hit opens `/t/:id?card=<id>`): the rail shows it. */
+  const railCardId = $derived(new URLSearchParams(router.search).get('card') as ItemId | null);
 
   const task = $derived(tasks.task(taskId));
   const project = $derived(task ? projects.all.get(task.projectId) : undefined);

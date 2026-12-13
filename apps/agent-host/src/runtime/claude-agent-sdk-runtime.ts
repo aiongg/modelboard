@@ -192,7 +192,9 @@ export class ClaudeAgentSdkRuntime implements AgentRuntime {
       if (hookInput.hook_event_name !== 'Stop' || onStop === null) return Promise.resolve({});
       const verdict = onStop({
         lastAssistantMessage: hookInput.last_assistant_message ?? null,
-        backgroundWork: (hookInput.background_tasks?.length ?? 0) > 0,
+        wakingWork:
+          (hookInput.background_tasks ?? []).some((task) => task.type !== 'shell') ||
+          (hookInput.session_crons?.length ?? 0) > 0,
       });
       return Promise.resolve(verdict.block ? { decision: 'block', reason: verdict.reason } : {});
     };

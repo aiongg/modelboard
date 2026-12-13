@@ -9,6 +9,7 @@ import type {
   AgentId,
   AgentRuntimeFields,
   AgentStatus,
+  SearchHit,
   Ask,
   AskId,
   Board,
@@ -34,6 +35,7 @@ import type {
   Task,
   TaskDependency,
   TaskEvent,
+  TaskEventType,
   TaskId,
   Timestamp,
   Project,
@@ -231,6 +233,30 @@ export interface GithubSummaryRepository {
   save(summary: StoredGithubSummary): Promise<void>;
 }
 
+export interface StoredPushSubscription {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  createdAt: Timestamp;
+}
+
+/** The server's VAPID key pair, base64url: the raw public point and the private scalar. */
+export interface VapidKeys {
+  publicKey: string;
+  privateKey: string;
+}
+
+export interface PushRepository {
+  list(): Promise<StoredPushSubscription[]>;
+  /** Stores the subscription, replacing the one with the same endpoint. */
+  save(subscription: StoredPushSubscription): Promise<void>;
+  remove(endpoint: string): Promise<void>;
+  findByEndpoint(endpoint: string): Promise<StoredPushSubscription | undefined>;
+  getVapid(): Promise<VapidKeys | undefined>;
+  /** Stores the keys unless some exist; returns the ones stored either way. */
+  saveVapidIfAbsent(keys: VapidKeys): Promise<VapidKeys>;
+}
+
 export interface TaskRepository {
   findById(id: TaskId): Promise<Task | undefined>;
   findByIds(ids: readonly TaskId[]): Promise<Task[]>;
@@ -240,6 +266,8 @@ export interface TaskRepository {
   listOpen(): Promise<Task[]>;
   /** Closed tasks of every project, newest closure first, at most `limit`. */
   listClosed(limit: number): Promise<Task[]>;
+  /** Open tasks, of any project, that are stalled and changed at or after `since`. */
+  listStalledSince(since: Timestamp): Promise<Task[]>;
   /** The tasks' direct sub-tasks, by rank. */
   listChildren(parentIds: readonly TaskId[]): Promise<Task[]>;
   /** Every task below `id`, at any depth. */
@@ -255,6 +283,8 @@ export interface TaskRepository {
 export interface TaskDependencyRepository {
   /** The dependencies of the tasks given (edges out of them). */
   listByTasks(taskIds: readonly TaskId[]): Promise<TaskDependency[]>;
+  /** The dependencies on the tasks given (edges into them). */
+  listDependents(taskIds: readonly TaskId[]): Promise<TaskDependency[]>;
   /** Replaces the task's dependencies with `dependencies`. */
   replace(taskId: TaskId, dependencies: readonly TaskDependency[]): Promise<void>;
 }
@@ -271,6 +301,8 @@ export interface TaskEventRepository {
   insert(event: TaskEvent): Promise<void>;
   /** The task's latest `limit` events, oldest first. */
   listByTask(taskId: TaskId, limit: number): Promise<TaskEvent[]>;
+  /** Events of the types given, of any task, at or after `since`, oldest first. */
+  listSince(types: readonly TaskEventType[], since: Timestamp): Promise<TaskEvent[]>;
 }
 
 export interface BoardSlotRepository {
@@ -284,6 +316,16 @@ export interface BoardSlotRepository {
   remove(refs: readonly BoardSlotRef[]): Promise<number>;
 }
 
+export interface SearchRepository {
+  /** Tasks, cards and chats matching every word of `query` (the last as a prefix), best first. */
+  search(query: string, projectId: ProjectId | undefined, limit: number): Promise<SearchHit[]>;
+  /**
+   * The assistant text around the message that posted the card, searched with the card. No
+   * writer calls it yet: transcripts are not in the database.
+   */
+  setCardContext(itemId: ItemId, text: string): Promise<void>;
+}
+
 export interface Repositories {
   projects: ProjectRepository;
   boards: BoardRepository;
@@ -294,11 +336,13 @@ export interface Repositories {
   legacyEntries: LegacyEntryRepository;
   settings: SettingsRepository;
   githubSummaries: GithubSummaryRepository;
+  push: PushRepository;
   tasks: TaskRepository;
   taskDependencies: TaskDependencyRepository;
   asks: AskRepository;
   taskEvents: TaskEventRepository;
   boardSlots: BoardSlotRepository;
+  search: SearchRepository;
 }
 
 export interface TransactionRunner {

@@ -1,5 +1,11 @@
 import { createHash } from 'node:crypto';
-import { defaultItemSize, newItemId, ORIGIN_ANCHOR, placeInRowRightOf } from '@modelboard/shared';
+import {
+  defaultItemSize,
+  isCanvasKind,
+  newItemId,
+  ORIGIN_ANCHOR,
+  placeInRowRightOf,
+} from '@modelboard/shared';
 import type {
   Agent,
   AgentId,
@@ -241,6 +247,9 @@ export const makeBoardOperations = (
     create: async (callerId: AgentId, input: BoardCreateInput): Promise<BoardItemRef> => {
       const create = kindHandler(input.kind).create;
       if (!create) throw new InvalidInputError(`A ${input.kind} cannot be created here`);
+      if (!isCanvasKind(input.kind) && input.card === undefined) {
+        throw new InvalidInputError(`A ${input.kind} is a task's card; post it on a task`);
+      }
       const data = parseWith(create.input, input.data, `${input.kind} data`);
       const { item, projectId } = await tx.run(async (r) => {
         const caller = await callerOf(r, callerId);

@@ -2,6 +2,7 @@
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import ResizeHandle from '../atoms/ResizeHandle.svelte';
+  import { ZOOM_STAGE_ATTR } from '../../lib/actions/zoom.ts';
 
   interface Props {
     /** The side nav toggle, fixed at the window's top-left whether the nav shows or not. */
@@ -50,7 +51,7 @@
       <ResizeHandle edge="e" attach={navResize} />
     </aside>
   {/if}
-  <div class="stage">
+  <div class="stage" {...{ [ZOOM_STAGE_ATTR]: '' }}>
     {#if header}
       <header class="header" data-shell-header>{@render header()}</header>
     {/if}

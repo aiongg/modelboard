@@ -145,6 +145,11 @@ export class WorkerSupervisor implements LinkCommands {
     this.#d = deps;
   }
 
+  /** The protocol version of the agent's connected worker; null when it has none. */
+  workerProtocol(agentId: AgentId): number | null {
+    return this.#links.get(agentId)?.hello.protocolVersion ?? null;
+  }
+
   /** Agents with a connected worker. */
   get live(): AgentId[] {
     return [...this.#links.keys()];
@@ -182,6 +187,8 @@ export class WorkerSupervisor implements LinkCommands {
     for (const { agent, deniedRequests } of recovered) {
       void this.#d.taskRuntime?.processDied(agent.id, deniedRequests);
     }
+    // Workers replay what they could not send while no host listened; this catches up on the rest.
+    void this.#d.taskRuntime?.reconcile();
     return { adopted: this.#links.size, recovered: recovered.length };
   }
 
@@ -274,6 +281,7 @@ export class WorkerSupervisor implements LinkCommands {
     requestId: PermissionRequestId,
     decision: 'allow' | 'deny',
     message?: string,
+    fromAsk = false,
   ): Promise<boolean> {
     const link = await this.#liveLink(agentId);
     if (!link) return false;
@@ -281,6 +289,7 @@ export class WorkerSupervisor implements LinkCommands {
       await this.#command(link, workerPaths.permission(requestId), {
         decision,
         ...(message !== undefined && { message }),
+        ...(fromAsk && { fromAsk }),
       });
       return true;
     } catch (err) {
@@ -476,6 +485,9 @@ export class WorkerSupervisor implements LinkCommands {
         ) {
           this.#d.taskRuntime?.output(link.agentId);
         }
+        if (message.event.event.type === 'agent.upserted') {
+          this.#d.taskRuntime?.agentChanged(message.event.event.agent);
+        }
         if (
           message.event.event.type === 'agent.upserted' &&
           link.hello.protocolVersion < TASK_SESSIONS_PROTOCOL
@@ -558,12 +570,7 @@ export class WorkerSupervisor implements LinkCommands {
     hops: number,
   ): Promise<void> {
     const { logger, spawnAgents, board, peer, repos, tasks, taskSessions, clock } = this.#d;
-    const onHandoff: HandoffHook =
-      this.#d.onHandoff ??
-      ((request) => {
-        logger.info(request, 'handoff recorded; no session switch is wired');
-        return Promise.resolve();
-      });
+    const { onHandoff } = this.#d;
     const tool = hostTools(
       {
         spawnAgents,

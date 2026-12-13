@@ -1,6 +1,14 @@
-import { latestSession } from '@modelboard/core';
+import { ConflictError, latestSession, SessionLimitError } from '@modelboard/core';
 import type { Repositories, TaskUseCases } from '@modelboard/core';
-import { AgentId, AskId, newMessageId, TASK_TOOL_NAMES, taskKey } from '@modelboard/shared';
+import {
+  AgentId,
+  AskId,
+  newMessageId,
+  PEER_HOPS_MAX,
+  PEER_RATE,
+  TASK_TOOL_NAMES,
+  taskKey,
+} from '@modelboard/shared';
 import type {
   Agent,
   Ask,
@@ -9,7 +17,9 @@ import type {
   ProjectEvent,
   Task,
   TaskEvent,
+  TaskEventType,
   TaskId,
+  Timestamp,
 } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { SessionOptions } from '../tools/task-binding.ts';
@@ -17,10 +27,17 @@ import { addChildEvent, NO_BATCHES, takeDueBatches } from './child-batch.ts';
 import type { BatchState, ChildEvent } from './child-batch.ts';
 
 export interface TaskRouterDeps {
-  repos: Pick<Repositories, 'tasks' | 'asks' | 'agents' | 'projects'>;
-  tasks: Pick<TaskUseCases, 'escalateAsk'>;
+  repos: Pick<
+    Repositories,
+    'tasks' | 'asks' | 'agents' | 'projects' | 'taskDependencies' | 'taskEvents'
+  >;
+  tasks: Pick<TaskUseCases, 'escalateAsk' | 'appendJournal'>;
   sendMessage: (agentId: AgentId, input: InternalMessageInput) => Promise<void>;
-  startTaskSession: (taskId: TaskId, options: SessionOptions, actor: AgentId) => Promise<Agent>;
+  startTaskSession: (
+    taskId: TaskId,
+    options: SessionOptions,
+    actor: AgentId | 'system',
+  ) => Promise<Agent>;
   logger: Pick<Logger, 'warn' | 'error'>;
   now?: () => number;
   setTimer?: (run: () => void, ms: number) => void;
@@ -28,16 +45,33 @@ export interface TaskRouterDeps {
 
 const isSession = (actor: string): actor is AgentId => AgentId.safeParse(actor).success;
 
+/** Journal lines the router acts on. */
+const ROUTED: readonly TaskEventType[] = [
+  'ask_opened',
+  'ask_answered',
+  'ask_escalated',
+  'lifecycle_changed',
+];
+
+/** How far back a starting host looks for what it missed. */
+export const RECOVER_MS = 24 * 60 * 60 * 1_000;
+
 const firstLine = (text: string): string =>
   text.split('\n').find((line) => line.trim() !== '') ?? '';
 
 /** A message the host composed from what agents wrote, quoted as coming from `from`. */
-const fromAgent = (from: AgentId, text: string): InternalMessageInput => ({
+const fromAgent = (from: AgentId, text: string, hops = 1): InternalMessageInput => ({
   messageId: newMessageId(),
   text,
   attachments: [],
-  source: { agentId: from, agentSend: true, hops: 1 },
+  source: { agentId: from, agentSend: true, hops },
 });
+
+/** The hops of the turn a journal line came from; 0 for none recorded. */
+const hopsOf = (line: TaskEvent): number => {
+  const hops = line.payload['hops'];
+  return typeof hops === 'number' && Number.isInteger(hops) && hops >= 0 ? hops : 0;
+};
 
 /**
  * Routes task events to the sessions that act on them (design §4.5): an ask for the requester
@@ -50,7 +84,10 @@ export class TaskRouter {
   readonly #d: TaskRouterDeps;
   #batches: BatchState = NO_BATCHES;
   /** The stall each task was last seen with, so each stall is reported once. */
-  readonly #stalls = new Map<TaskId, string>();
+  /** Sources routed already, from the journal's delivery marks and in this process. */
+  readonly #seen = new Set<string>();
+  /** Recent routed messages per sender and receiver, for `PEER_RATE`. */
+  readonly #sent = new Map<string, number[]>();
   #closed = false;
 
   constructor(deps: TaskRouterDeps) {
@@ -69,6 +106,34 @@ export class TaskRouter {
     });
   }
 
+  /**
+   * Routes what the host missed while it was down: lines of the last `RECOVER_MS` and stalls
+   * since then that no delivery mark names. Call once at start.
+   */
+  async recover(): Promise<void> {
+    const since = new Date((this.#d.now ?? Date.now)() - RECOVER_MS).toISOString() as Timestamp;
+    const [lines, stalled] = await Promise.all([
+      this.#d.repos.taskEvents.listSince([...ROUTED, 'message_sent'], since),
+      this.#d.repos.tasks.listStalledSince(since),
+    ]);
+    for (const line of lines) {
+      if (line.type !== 'message_sent' || line.actor !== 'system') continue;
+      const ids = line.payload['delivered'];
+      if (Array.isArray(ids)) for (const id of ids) if (typeof id === 'string') this.#seen.add(id);
+    }
+    for (const line of lines) {
+      if (ROUTED.includes(line.type)) await this.#route({ type: 'task.event', event: line });
+    }
+    for (const task of stalled) await this.#onTask(task);
+  }
+
+  /** Marks `sourceIds` delivered to `taskId`'s session, so a restart does not route them again. */
+  async #delivered(taskId: TaskId, sourceIds: readonly string[]): Promise<void> {
+    await this.#d.tasks.appendJournal(taskId, 'system', 'message_sent', {
+      delivered: sourceIds,
+    });
+  }
+
   async #route(event: ProjectEvent): Promise<void> {
     if (event.type === 'task.upserted') {
       await this.#onTask(event.task);
@@ -76,6 +141,8 @@ export class TaskRouter {
     }
     if (event.type !== 'task.event') return;
     const line = event.event;
+    if (!ROUTED.includes(line.type) || this.#seen.has(line.id)) return;
+    this.#seen.add(line.id);
     switch (line.type) {
       case 'ask_opened':
         if (line.payload['audience'] === 'requester') await this.#toRequester(line);
@@ -88,7 +155,9 @@ export class TaskRouter {
         return;
       case 'lifecycle_changed': {
         const to = line.payload['to'];
-        if (to === 'done' || to === 'dropped') await this.#childEvent(line.taskId, 'closed', line);
+        if (to !== 'done' && to !== 'dropped') return;
+        await this.#childEvent(line.taskId, 'closed', line);
+        if (to === 'done') await this.#dependencyDone(line.taskId);
         return;
       }
       default:
@@ -96,14 +165,38 @@ export class TaskRouter {
     }
   }
 
-  async #onTask(task: Task): Promise<void> {
-    if (task.stall === null) {
-      this.#stalls.delete(task.id);
-      return;
+  /**
+   * A task closed as done: its dependents journal it, and each that starts when ready and has
+   * no open dependency left gets a session, as its creator (so within the creator's budget).
+   */
+  async #dependencyDone(doneId: TaskId): Promise<void> {
+    const edges = await this.#d.repos.taskDependencies.listDependents([doneId]);
+    for (const { taskId } of edges) {
+      await this.#d.tasks.appendJournal(taskId, 'system', 'dependency_closed', {
+        dependsOnId: doneId,
+      });
+      const task = await this.#d.repos.tasks.findById(taskId);
+      if (!task?.startWhenReady || task.lifecycle !== 'open') continue;
+      const deps = await this.#d.repos.taskDependencies.listByTasks([taskId]);
+      const targets = await this.#d.repos.tasks.findByIds(deps.map((d) => d.dependsOnId));
+      if (targets.some((t) => t.lifecycle !== 'done')) continue;
+      if ((await this.#d.repos.agents.listByTasks([taskId])).length > 0) continue;
+      const actor = isSession(task.createdBy) ? task.createdBy : 'system';
+      try {
+        await this.#d.startTaskSession(taskId, {}, actor);
+      } catch (err) {
+        if (!(err instanceof ConflictError || err instanceof SessionLimitError)) throw err;
+        this.#d.logger.warn({ err, taskId }, 'a task ready to start did not start');
+      }
     }
-    if (this.#stalls.get(task.id) === task.stall.at) return;
-    this.#stalls.set(task.id, task.stall.at);
-    await this.#childEvent(task.id, 'stalled', null, task);
+  }
+
+  async #onTask(task: Task): Promise<void> {
+    if (task.stall === null) return;
+    const key = `stall:${task.id}:${task.stall.at}`;
+    if (this.#seen.has(key)) return;
+    this.#seen.add(key);
+    await this.#childEvent(task.id, 'stalled', key, task);
   }
 
   async #keyOf(task: Task): Promise<string> {
@@ -146,12 +239,48 @@ export class TaskRouter {
       `Answer with ${TASK_TOOL_NAMES.askAnswer}, or pass it to the owner with ` +
         `${TASK_TOOL_NAMES.askEscalate} when the owner should decide.`,
     ].join('\n');
-    const live = await this.#live(requester.id);
-    if (live) {
-      await this.#d.sendMessage(live.id, fromAgent(ask.sessionId, text));
-    } else {
-      await this.#d.startTaskSession(requester.id, { note: text }, ask.sessionId);
+    const hops = hopsOf(line) + 1;
+    if (hops > PEER_HOPS_MAX) {
+      await this.#d.tasks.escalateAsk(
+        ask.id,
+        `It came at the end of a chain of ${String(PEER_HOPS_MAX)} messages between agents.`,
+        'system',
+      );
+      return;
     }
+    const live = await this.#live(requester.id);
+    if (!live) {
+      try {
+        await this.#d.startTaskSession(requester.id, { note: text }, ask.sessionId);
+        await this.#delivered(requester.id, [line.id]);
+        return;
+      } catch (err) {
+        if (err instanceof SessionLimitError) {
+          await this.#d.tasks.escalateAsk(ask.id, err.message, 'system');
+          return;
+        }
+        // A concurrent start won: message its session.
+        if (!(err instanceof ConflictError)) throw err;
+      }
+    }
+    const target = live ?? (await this.#live(requester.id));
+    if (!target) return;
+    if (!this.#allow(ask.sessionId, target.id)) {
+      await this.#d.tasks.escalateAsk(ask.id, 'The requester gets too many messages.', 'system');
+      return;
+    }
+    await this.#d.sendMessage(target.id, fromAgent(ask.sessionId, text, hops));
+    await this.#delivered(requester.id, [line.id]);
+  }
+
+  /** Counts a routed message from `from` to `to`; false past `PEER_RATE`. */
+  #allow(from: AgentId, to: AgentId): boolean {
+    const now = (this.#d.now ?? Date.now)();
+    const key = `${from}>${to}`;
+    const recent = (this.#sent.get(key) ?? []).filter((at) => at > now - PEER_RATE.perMs);
+    if (recent.length >= PEER_RATE.messages) return false;
+    this.#sent.set(key, [...recent, now]);
+    return true;
   }
 
   async #answerToAsker(line: TaskEvent): Promise<void> {
@@ -166,29 +295,37 @@ export class TaskRouter {
       ...(chosen ? [`Option ${chosen.id}: ${chosen.label}`] : []),
       ...(ask.answer.text === '' ? [] : [ask.answer.text]),
     ].join('\n');
-    const source: MessageSource =
-      ask.answeredBy !== null && isSession(ask.answeredBy)
-        ? { agentId: ask.answeredBy, agentSend: true, hops: 1 }
-        : 'user';
+    let source: MessageSource = 'user';
+    if (ask.answeredBy !== null && isSession(ask.answeredBy)) {
+      const hops = hopsOf(line) + 1;
+      if (hops > PEER_HOPS_MAX || !this.#allow(ask.answeredBy, live.id)) {
+        this.#d.logger.warn({ askId: ask.id }, 'answer not delivered: chain or rate limit');
+        return;
+      }
+      source = { agentId: ask.answeredBy, agentSend: true, hops };
+    }
     await this.#d.sendMessage(live.id, {
       messageId: newMessageId(),
       text,
       attachments: [],
       source,
     });
+    await this.#delivered(ask.taskId, [line.id]);
   }
 
   async #childEvent(
     childId: TaskId,
     kind: ChildEvent['kind'],
-    line: TaskEvent | null,
+    source: TaskEvent | string,
     known?: Task,
   ): Promise<void> {
+    const line = typeof source === 'string' ? null : source;
+    const sourceId = typeof source === 'string' ? source : source.id;
     const child = known ?? (await this.#d.repos.tasks.findById(childId));
     const target = child?.requesterId ?? child?.parentId ?? null;
     if (!child || target === null) return;
-    // The requester's own escalation needs no word back.
-    if (kind === 'escalated' && line && isSession(line.actor)) {
+    // The requester's own close or escalation needs no word back.
+    if (kind !== 'stalled' && line && isSession(line.actor)) {
       const actor = await this.#d.repos.agents.findById(line.actor);
       if (actor?.taskId === target) return;
     }
@@ -203,7 +340,7 @@ export class TaskRouter {
     const { state, opened } = addChildEvent(
       this.#batches,
       target,
-      { childId, kind, text: `${key} "${child.title}": ${detail}` },
+      { childId, kind, text: `${key} "${child.title}": ${detail}`, sourceIds: [sourceId] },
       now,
     );
     this.#batches = state;
@@ -238,6 +375,10 @@ export class TaskRouter {
       ].join('\n');
       try {
         await this.#d.sendMessage(live.id, fromAgent(childSession?.id ?? live.id, text));
+        await this.#delivered(
+          target,
+          events.flatMap((e) => e.sourceIds),
+        );
       } catch (err) {
         this.#d.logger.warn({ err, taskId: target }, 'waking a parent task failed');
       }

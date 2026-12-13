@@ -16,8 +16,11 @@ interface PermissionEntry {
   decision: 'pending' | 'allowed' | 'denied';
 }
 
-/** Who settled a request: the owner deciding, or the system (interrupt, stop, shutdown). */
-export type SettledBy = 'owner' | 'system';
+/**
+ * Who settled a request: the owner in the permission prompt, the owner answering its ask, or the
+ * system (interrupt, stop, shutdown).
+ */
+export type SettledBy = 'owner' | 'ask' | 'system';
 
 export interface RequestOptions {
   /** Where the request shows; by default after the agent's last entry. */
@@ -88,6 +91,7 @@ export class PermissionBroker {
     requestId: PermissionRequestId,
     decision: 'allow' | 'deny',
     message?: string,
+    via: 'owner' | 'ask' = 'owner',
   ): boolean {
     if (this.#pending.get(requestId)?.agentId !== agentId) return false;
     this.#settle(
@@ -95,7 +99,7 @@ export class PermissionBroker {
       decision === 'allow'
         ? { behavior: 'allow' }
         : { behavior: 'deny', message: message ?? DENIED_BY_USER },
-      'owner',
+      via,
     );
     return true;
   }

@@ -125,6 +125,9 @@ export const apiPaths = {
   boardItems: (boardId: BoardId) => `/api/boards/${boardId}/items`,
   item: (id: ItemId) => `/api/items/${id}`,
   settings: () => '/api/settings',
+  pushKey: () => '/api/push/key',
+  pushSubscriptions: () => '/api/push/subscriptions',
+  pushTest: () => '/api/push/test',
   accounts: () => '/api/accounts',
   quota: () => '/api/quota',
   models: () => '/api/models',
@@ -167,6 +170,7 @@ export const apiPaths = {
   taskSessions: (id: TaskId) => `/api/tasks/${id}/sessions`,
   taskAdopt: (id: TaskId) => `/api/tasks/${id}/adopt`,
   askAnswer: (id: AskId) => `/api/asks/${id}/answer`,
+  search: (query: SearchQuery) => withQuery('/api/search', query),
   boardSlots: () => '/api/board/slots',
   boardSlotsPlace: () => '/api/board/slots/place',
   boardSlotsRemove: () => '/api/board/slots/remove',
@@ -961,6 +965,35 @@ export const TaskFeedMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('brief.upserted'), brief: TaskBriefExcerpt }),
 ]);
 export type TaskFeedMessage = z.infer<typeof TaskFeedMessage>;
+
+/** GET /api/search?q=&project= */
+export const SEARCH_QUERY_MAX = 200;
+export const SearchQuery = z.object({
+  q: z.string().trim().min(1).max(SEARCH_QUERY_MAX),
+  project: ProjectId.optional(),
+});
+export type SearchQuery = z.infer<typeof SearchQuery>;
+
+export const SEARCH_HIT_KINDS = ['task', 'card', 'chat'] as const;
+export const SearchHitKind = z.enum(SEARCH_HIT_KINDS);
+export type SearchHitKind = z.infer<typeof SearchHitKind>;
+
+/**
+ * One match, best first. A task's `id` is its `taskId`; a card's `taskId` is the task whose rail
+ * shows it; a chat has none. `snippet` is plain text around the match.
+ */
+export const SearchHit = z.object({
+  kind: SearchHitKind,
+  id: z.string(),
+  taskId: TaskId.optional(),
+  projectId: ProjectId,
+  title: z.string(),
+  snippet: z.string(),
+});
+export type SearchHit = z.infer<typeof SearchHit>;
+
+export const SearchResponse = z.object({ hits: z.array(SearchHit) });
+export type SearchResponse = z.infer<typeof SearchResponse>;
 
 /** Body of every non-2xx response. */
 export const ApiErrorBody = z.object({

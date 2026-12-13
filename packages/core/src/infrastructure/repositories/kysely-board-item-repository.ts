@@ -1,3 +1,4 @@
+import type { KyselySearchRepository } from './kysely-search-repository.ts';
 import { BoardItem, ProjectId } from '@modelboard/shared';
 import type { AgentId, BoardId, ItemId, ItemKind, TaskId } from '@modelboard/shared';
 import type { Insertable, Kysely, Selectable } from 'kysely';
@@ -62,6 +63,7 @@ export class KyselyBoardItemRepository implements BoardItemRepository {
   constructor(
     private readonly db: Kysely<Database>,
     private readonly logger: RepositoryLogger = consoleLogger,
+    private readonly search?: KyselySearchRepository,
   ) {}
 
   /**
@@ -140,6 +142,7 @@ export class KyselyBoardItemRepository implements BoardItemRepository {
 
   async insert(item: BoardItem): Promise<void> {
     await this.db.insertInto('board_items').values(toRow(item)).execute();
+    await this.#reindex(item.id, item.taskId);
   }
 
   async update(item: BoardItem): Promise<void> {
@@ -161,9 +164,27 @@ export class KyselyBoardItemRepository implements BoardItemRepository {
       })
       .where('id', '=', row.id)
       .execute();
+    await this.#reindex(item.id, item.taskId);
   }
 
   async delete(id: ItemId): Promise<void> {
+    const taskId = await this.db
+      .selectFrom('board_items')
+      .select('task_id')
+      .where('id', '=', id)
+      .executeTakeFirst();
     await this.db.deleteFrom('board_items').where('id', '=', id).execute();
+    await this.#reindex(id, taskId?.task_id ?? null);
+  }
+
+  /** A card's own document, and its task's (which holds the notes' text). */
+  async #reindex(id: ItemId, taskId: TaskId | string | null): Promise<void> {
+    if (!this.search) return;
+    if (taskId === null) {
+      await this.search.removeItem(id);
+      return;
+    }
+    await this.search.reindexItem(id);
+    await this.search.reindexTask(taskId);
   }
 }
