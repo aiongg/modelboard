@@ -41,10 +41,8 @@ const rowFields = (row: Selectable<TasksTable>) => ({
 
 const toJson = (value: unknown): string | null => (value === null ? null : JSON.stringify(value));
 
-const toRow = (task: Task): TasksTable => ({
-  id: task.id,
-  project_id: task.projectId,
-  number: task.number,
+/** The columns an update writes: all but the task's identity and creation. */
+const updatable = (task: Task) => ({
   parent_id: task.parentId,
   requester_id: task.requesterId,
   rank: task.rank,
@@ -67,8 +65,15 @@ const toRow = (task: Task): TasksTable => ({
   last_turn: toJson(task.lastTurn),
   stall: toJson(task.stall),
   seen_at: task.seenAt,
-  created_at: task.createdAt,
   updated_at: task.updatedAt,
+});
+
+const toRow = (task: Task): TasksTable => ({
+  id: task.id,
+  project_id: task.projectId,
+  number: task.number,
+  created_at: task.createdAt,
+  ...updatable(task),
 });
 
 /** Tasks already reported as unreadable in this process, so each is logged once. */
@@ -180,13 +185,6 @@ export class KyselyTaskRepository implements TaskRepository {
   }
 
   async update(task: Task): Promise<void> {
-    const {
-      id,
-      project_id: _projectId,
-      number: _number,
-      created_at: _created,
-      ...fields
-    } = toRow(task);
-    await this.db.updateTable('tasks').set(fields).where('id', '=', id).execute();
+    await this.db.updateTable('tasks').set(updatable(task)).where('id', '=', task.id).execute();
   }
 }

@@ -28,9 +28,8 @@ const rowFields = (row: Selectable<AsksTable>) => ({
   updatedAt: row.updated_at,
 });
 
-const toRow = (ask: Ask): AsksTable => ({
-  id: ask.id,
-  task_id: ask.taskId,
+/** The columns an update writes: all but the ask's identity and creation. */
+const updatable = (ask: Ask) => ({
   session_id: ask.sessionId,
   kind: ask.kind,
   text: ask.text,
@@ -43,8 +42,14 @@ const toRow = (ask: Ask): AsksTable => ({
   answered_by: ask.answeredBy,
   answered_at: ask.answeredAt,
   escalation: toJson(ask.escalation),
-  created_at: ask.createdAt,
   updated_at: ask.updatedAt,
+});
+
+const toRow = (ask: Ask): AsksTable => ({
+  id: ask.id,
+  task_id: ask.taskId,
+  created_at: ask.createdAt,
+  ...updatable(ask),
 });
 
 const reported = new Set<string>();
@@ -91,7 +96,6 @@ export class KyselyAskRepository implements AskRepository {
   }
 
   async update(ask: Ask): Promise<void> {
-    const { id, task_id: _taskId, created_at: _created, ...fields } = toRow(ask);
-    await this.db.updateTable('asks').set(fields).where('id', '=', id).execute();
+    await this.db.updateTable('asks').set(updatable(ask)).where('id', '=', ask.id).execute();
   }
 }

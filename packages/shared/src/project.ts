@@ -86,9 +86,9 @@ function* keyCandidates(name: string): Generator<string> {
   if (letters.length >= 2) {
     const first = letters[0] ?? '';
     const rest = letters.slice(1);
-    const consonants = [...rest].filter((c) => !VOWELS.has(c));
+    const consonants = rest.split('').filter((c) => !VOWELS.has(c));
     // First letter and the next consonant (`learn` → LR), then any later letter.
-    for (const c of [...consonants, ...rest]) yield first + c;
+    for (const c of [...consonants, ...rest.split('')]) yield first + c;
     for (let i = 0; i < rest.length; i++) {
       for (let j = i + 1; j < rest.length; j++) yield first + (rest[i] ?? '') + (rest[j] ?? '');
     }
