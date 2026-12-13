@@ -2,6 +2,7 @@
   import type { AgentId, ItemId, ProjectId } from '@modelboard/shared';
   import { untrack } from 'svelte';
   import AgentChat from '../components/organisms/AgentChat.svelte';
+  import type { TranscriptTaskView } from '../components/types.ts';
   import {
     getAgentsStore,
     getBoardStores,
@@ -19,15 +20,17 @@
   import { itemPath } from './itemRoutes.ts';
 
   /**
-   * One session's chat in the main column of a task or chat view, over today's stores. The task
-   * view track replaces the chat's own header with the task header.
+   * One session's chat in the main column of a task or chat view, over today's stores, under
+   * the page's own header.
    */
   interface Props {
     projectId: ProjectId;
     agentId: AgentId;
+    /** A task session: asks inline, protocol lines, the context rail. */
+    task?: TranscriptTaskView | undefined;
   }
 
-  let { projectId, agentId }: Props = $props();
+  let { projectId, agentId, task }: Props = $props();
 
   const agents = getAgentsStore();
   const settings = getSettingsStore();
@@ -98,7 +101,7 @@
 />
 
 <div class="chat">
-  <AgentChat {chat} {actions} variant="fullscreen" compact={false} />
+  <AgentChat {chat} {actions} variant="fullscreen" compact={false} header={false} {task} />
 </div>
 
 <style>

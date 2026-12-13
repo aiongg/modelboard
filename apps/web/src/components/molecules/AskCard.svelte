@@ -2,6 +2,7 @@
   import Check from '@lucide/svelte/icons/check';
   import MessageCircleQuestion from '@lucide/svelte/icons/message-circle-question-mark';
   import type { AskAnswer } from '@modelboard/shared';
+  import { untrack } from 'svelte';
   import { focusOnMount } from '../../lib/actions/focus.ts';
   import Button from '../atoms/Button.svelte';
   import Icon from '../atoms/Icon.svelte';
@@ -26,7 +27,7 @@
   /** The option tapped, whose consequence shows before it is sent; null: none. */
   let chosen = $state<string | null>(null);
   /** The free answer's field is open; it opens by itself when a draft was kept. */
-  let other = $state(ask.draft !== '');
+  let other = $state(untrack(() => ask.draft !== ''));
 
   const picked = $derived(ask.options.find((o) => o.id === chosen) ?? null);
   /** Approvals answer with one tap. */

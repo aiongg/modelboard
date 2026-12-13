@@ -1,21 +1,24 @@
 <script lang="ts">
-  import Pin from '@lucide/svelte/icons/pin';
   import type { AgentId } from '@modelboard/shared';
   import { untrack } from 'svelte';
-  import IconButton from '../components/atoms/IconButton.svelte';
-  import TaskTitleLine from '../components/molecules/TaskTitleLine.svelte';
+  import TaskHeader from '../components/organisms/TaskHeader.svelte';
+  import { isMacPlatform } from '../lib/actions/keyboard.ts';
+  import { resolveBindings } from '../lib/core/shortcuts.ts';
+  import { taskPath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
     getBoardSlotsStore,
     getProjectsStore,
+    getRouter,
     getTasksStore,
   } from '../lib/state/context.ts';
   import { navKey } from '../lib/state/tasksStore.svelte.ts';
   import type { SetPageChrome } from './pageChrome.ts';
+  import { PinnedNav } from './pinnedNav.ts';
   import SessionChat from './SessionChat.svelte';
   import { TaskNavViews } from './taskNavViews.ts';
 
-  /** A chat (a session with no task): its header and its transcript. */
+  /** A chat (a session with no task): the task view's header and chat, with "Make a task". */
   interface Props {
     agentId: AgentId;
     onChrome: SetPageChrome;
@@ -27,7 +30,9 @@
   const agents = getAgentsStore();
   const projects = getProjectsStore();
   const slots = getBoardSlotsStore();
+  const router = getRouter();
   const views = new TaskNavViews(tasks, projects, slots);
+  const pinnedNav = new PinnedNav(slots, tasks, router);
 
   const agent = $derived(tasks.agent(agentId) ?? agents.get(agentId));
   const project = $derived(agent ? projects.all.get(agent.projectId) : undefined);
@@ -41,6 +46,14 @@
     });
   });
 
+  function makeTask() {
+    if (!agent) return;
+    const taskId = tasks.makeTask(agent);
+    router.navigate(taskPath(taskId));
+  }
+
+  const onKeydown = pinnedNav.keydown(() => ref, resolveBindings(), isMacPlatform());
+
   $effect(() => {
     onChrome({ header });
     return () => {
@@ -49,33 +62,29 @@
   });
 </script>
 
+<svelte:window onkeydown={onKeydown} />
+
 {#snippet header()}
   {#if agent && project}
-    <TaskTitleLine
+    <TaskHeader
       projectKey={project.key}
       color={project.color}
       number={null}
       title={agent.title}
       status={tasks.chatStatus(agent)}
+      onRename={(title: string) => {
+        void agents.configure(agentId, { title });
+      }}
+      pinned={ref === null ? null : pinned}
+      onPin={() => {
+        if (ref === null) return;
+        if (pinned) slots.remove(ref);
+        else slots.pin(ref);
+      }}
+      onMakeTask={agent.taskId === null ? makeTask : undefined}
     />
   {:else}
     <span class="line-placeholder"></span>
-  {/if}
-  {#if ref}
-    <div class="end">
-      <IconButton
-        icon={Pin}
-        label={pinned ? 'Unpin from the board' : 'Pin to the board'}
-        size="sm"
-        filled={pinned}
-        active={pinned}
-        aria-pressed={pinned}
-        onclick={() => {
-          if (pinned) slots.remove(ref);
-          else slots.pin(ref);
-        }}
-      />
-    </div>
   {/if}
 {/snippet}
 
@@ -90,13 +99,6 @@
 {/if}
 
 <style>
-  .end {
-    display: flex;
-    align-items: center;
-    margin-left: auto;
-    padding-right: var(--space-2);
-  }
-
   .line-placeholder {
     flex: 1;
   }

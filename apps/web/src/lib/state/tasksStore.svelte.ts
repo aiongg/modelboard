@@ -94,7 +94,9 @@ export class TasksStore {
   readonly open = $derived([...this.#shown.values()].filter((t) => t.lifecycle === 'open'));
 
   /** Every known agent, chats being made tasks already in theirs. */
-  readonly #agents = $derived(agentsWithWrites(this.#merged.agents, this.#deps.writes.pending));
+  readonly #agents = $derived.by(() =>
+    agentsWithWrites(this.#merged.agents, this.#deps.writes.pending),
+  );
 
   readonly #sessions = $derived(groupBy(this.#agents.values(), (a) => a.taskId));
 
