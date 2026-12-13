@@ -11,6 +11,8 @@ import { ProjectId } from './ids.ts';
  */
 export const internalPaths = {
   agentMessages: (id: AgentId) => `/internal/agents/${id}/messages`,
+  /** Task events the api's own writes produced, for the host's task routing. */
+  taskEvents: () => '/internal/task-events',
   agentInterrupt: (id: AgentId) => `/internal/agents/${id}/interrupt`,
   agentPermission: (id: AgentId, requestId: PermissionRequestId) =>
     `/internal/agents/${id}/permissions/${encodeURIComponent(requestId)}`,

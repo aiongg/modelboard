@@ -36,6 +36,7 @@ import { HostSummarizer } from './agent-host/host-summarizer.ts';
 import { loadConfig } from './config.ts';
 import { createApp } from './http/app.ts';
 import { ChatActivityFeed, loadChatActivitySnapshot } from './http/chat-activity-feed.ts';
+import { forwardingTaskEvents } from './agent-host/task-events.ts';
 import { RealtimeHub } from './http/realtime-hub.ts';
 import { createLogger } from './logger.ts';
 import { HubLink, LinkedRequests } from './machines/hub-link.ts';
@@ -125,7 +126,7 @@ const main = async (): Promise<void> => {
     repos,
     tx,
     clock: systemClock,
-    events: hub,
+    events: forwardingTaskEvents(hub, host, logger),
     fs,
     accounts,
     chatSearch: new CommandChatSearch(config.chatSearchCmd),

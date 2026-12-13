@@ -1,8 +1,9 @@
-import type { TaskUseCases } from '@modelboard/core';
+import type { TaskSessionUseCases, TaskUseCases } from '@modelboard/core';
 import type {
   AskResponse,
   CreateTaskResponse,
   ListTasksResponse,
+  StartTaskSessionResponse,
   TaskDependenciesResponse,
   TaskDetailResponse,
   TaskResponse,
@@ -16,10 +17,12 @@ import {
   ProjectId,
   ReopenTaskInput,
   SetTaskDependenciesInput,
+  StartTaskSessionInput,
   TaskId,
   UpdateTaskPatch,
 } from '@modelboard/shared';
 import { Router } from 'express';
+import type { AgentHostClient } from '../../agent-host/client.ts';
 import { parseWith } from '../validate.ts';
 
 /** A project's tasks, mounted at `/projects/:projectId/tasks`. The browser acts as the owner. */
@@ -46,7 +49,11 @@ export const projectTasksRouter = (tasks: TaskUseCases): Router => {
 };
 
 /** Mounted at /api: serves /tasks/:id… and /asks/:id…. */
-export const tasksRouter = (tasks: TaskUseCases): Router => {
+export const tasksRouter = (
+  tasks: TaskUseCases,
+  sessions: TaskSessionUseCases,
+  host: Pick<AgentHostClient, 'sendMessage'>,
+): Router => {
   const router = Router();
 
   const taskOf = (params: { id?: unknown }): TaskId => parseWith(TaskId, params.id);
@@ -91,6 +98,22 @@ export const tasksRouter = (tasks: TaskUseCases): Router => {
   router.post('/tasks/:id/seen', async (req, res) => {
     const response: TaskResponse = { task: await tasks.markSeen(taskOf(req.params)) };
     res.json(response);
+  });
+
+  /**
+   * Starts a session on the task with the task packet as its first message. A retry (same
+   * session and message ids) sends the packet again, which the host takes once.
+   */
+  router.post('/tasks/:id/sessions', async (req, res) => {
+    const input = parseWith(StartTaskSessionInput, req.body);
+    const { agent, item, created, message } = await sessions.startSession(
+      taskOf(req.params),
+      input,
+      'owner',
+    );
+    await host.sendMessage(agent.id, { ...message, attachments: [] });
+    const response: StartTaskSessionResponse = { agent, item };
+    res.status(created ? 201 : 200).json(response);
   });
 
   router.post('/asks/:id/answer', async (req, res) => {

@@ -29,6 +29,7 @@ import { pruneLegacyAgent, pruneLegacyEntries } from './sessions/legacy-entries.
 import { ModelCatalog } from './sessions/model-catalog.ts';
 import { AgentSessionFiles, SessionFileIndexes } from './sessions/session-files.ts';
 import { TranscriptService } from './sessions/transcript-service.ts';
+import { TaskRouter } from './tasks/task-router.ts';
 import { peerApiClient } from './tools/peer.ts';
 import { readTranscriptRetention } from './runtime/claude-settings.ts';
 import { accountConfigDirs, namedConfigDirs } from './sessions/transcripts.ts';
@@ -170,6 +171,9 @@ const main = async (): Promise<void> => {
     bus,
     spawnAgents: useCases.spawnAgents,
     board: useCases.board,
+    tasks: useCases.tasks,
+    taskSessions: useCases.taskSessions,
+    clock: systemClock,
     peer: peerApiClient(peerApiFiles(config.socketPath)),
     scheduler: slots,
     logger,
@@ -196,6 +200,17 @@ const main = async (): Promise<void> => {
     logger,
   });
   handoffs.start();
+  const router = new TaskRouter({
+    repos,
+    tasks: useCases.tasks,
+    sendMessage: (agentId, input) => supervisor.sendMessage(agentId, input),
+    startTaskSession: (taskId, options, actor) =>
+      supervisor.startTaskSession(taskId, options, actor),
+    logger,
+  });
+  const stopRouting = bus.subscribe(({ event }) => {
+    router.handle(event);
+  });
 
   const link = createLinkServer({
     commands: supervisor,
@@ -209,6 +224,9 @@ const main = async (): Promise<void> => {
     transcripts,
     slashCommands: (cwd, account) => slashCommands.list(cwd, account),
     summarize: (input) => runtime.summarize(input),
+    taskEvent: ({ event }) => {
+      router.handle(event);
+    },
     bus,
     logger,
   });
@@ -252,6 +270,8 @@ const main = async (): Promise<void> => {
     link.endStreams();
     link.server.closeIdleConnections();
     handoffs.close();
+    stopRouting();
+    router.close();
     supervisor.close();
     void (inProcess?.shutdown('Interrupted: agent host stopped.') ?? Promise.resolve())
       .then(() => closed)
