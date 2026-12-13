@@ -36,8 +36,8 @@ const base: SubagentStep = {
   tokens: null,
 };
 
-const meta = (over: object = {}) =>
-  parseSubagentMeta(
+const meta = (over: object = {}) => {
+  const parsed = parseSubagentMeta(
     JSON.stringify({
       agentType: 'reviewer',
       description: 'Review it',
@@ -47,6 +47,9 @@ const meta = (over: object = {}) =>
       ...over,
     }),
   );
+  if (parsed === null) throw new Error('meta fixture is invalid');
+  return parsed;
+};
 
 describe('subagent step metadata', () => {
   it('reads Claude Code meta files and rejects others', () => {
@@ -67,9 +70,7 @@ describe('subagent step metadata', () => {
       fileEntry('t2', 'tool_call', 5),
       fileEntry('m1', 'assistant_text', 9),
     ];
-    const m = meta();
-    expect(m).not.toBeNull();
-    expect(stepFromRun(base, m!, entries)).toEqual({
+    expect(stepFromRun(base, meta(), entries)).toEqual({
       agentType: 'reviewer',
       description: 'Review it',
       model: 'claude-opus-5-5',
@@ -83,9 +84,9 @@ describe('subagent step metadata', () => {
 
   it('keeps the call status for an unfinished run, and a failure for a finished one', () => {
     const entries = [fileEntry('t1', 'tool_call', 2)];
-    const running = stepFromRun(base, meta({ finished: false })!, entries);
+    const running = stepFromRun(base, meta({ finished: false }), entries);
     expect(running).toMatchObject({ status: 'running', endedAt: null, toolCount: 1 });
-    const failed = stepFromRun({ ...base, status: 'failed' }, meta()!, entries);
+    const failed = stepFromRun({ ...base, status: 'failed' }, meta(), entries);
     expect(failed.status).toBe('failed');
   });
 

@@ -1,4 +1,4 @@
-import type { AgentEntry, AgentId, SubagentStep, Timestamp } from '@modelboard/shared';
+import type { AgentEntry, AgentId, SubagentStep } from '@modelboard/shared';
 import type { FileEntry } from '../runtime/session-file.ts';
 
 /** What Claude Code writes next to a subagent's file (`agent-<id>.meta.json`). */
@@ -62,7 +62,7 @@ export const stepFromRun = (
 export const runEntries = (agentId: AgentId, entries: Iterable<FileEntry>): AgentEntry[] => {
   const out: AgentEntry[] = [];
   for (const { entry, createdAt } of entries) {
-    out.push({ ...entry, agentId, createdAt: createdAt as Timestamp, seq: out.length + 1 });
+    out.push({ ...entry, agentId, createdAt, seq: out.length + 1 });
   }
   return out;
 };

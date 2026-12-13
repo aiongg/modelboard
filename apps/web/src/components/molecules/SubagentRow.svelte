@@ -31,8 +31,9 @@
   // Loads when opened, and again while open as the run grows (its step line changes).
   $effect(() => {
     if (!expanded) return;
-    void subagent.toolCount;
-    void subagent.status;
+    // Read, so the effect runs again as the run grows.
+    const progress = `${subagent.toolCount}:${subagent.status}`;
+    if (progress === '') return;
     let current = true;
     loadStepEntries(step.toolUseId).then(
       (list) => {
