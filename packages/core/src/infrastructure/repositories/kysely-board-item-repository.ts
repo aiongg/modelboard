@@ -1,6 +1,6 @@
 import type { KyselySearchRepository } from './kysely-search-repository.ts';
 import { BoardItem, ProjectId } from '@modelboard/shared';
-import type { AgentId, BoardId, ItemId, ItemKind, TaskId } from '@modelboard/shared';
+import type { BoardId, ItemId, ItemKind, TaskId } from '@modelboard/shared';
 import type { Insertable, Kysely, Selectable } from 'kysely';
 import type { BoardItemRepository, LocatedItem } from '../../domain/ports.ts';
 import type { BoardItemsTable, Database } from '../db/schema.ts';
@@ -35,7 +35,6 @@ const rowFields = (row: Selectable<BoardItemsTable>) => ({
 });
 
 /** Parsing validates `data` against the kind's schema. */
-const toEntity = (row: Selectable<BoardItemsTable>): BoardItem => BoardItem.parse(rowFields(row));
 
 /** Items already reported as unreadable in this process, so each is logged once. */
 const reported = new Set<string>();
@@ -50,7 +49,6 @@ const toRow = (item: BoardItem): Insertable<BoardItemsTable> => ({
   height: item.height,
   z: item.z,
   data: JSON.stringify(BoardItem.parse(item).data),
-  agent_id: item.kind === 'agent' ? item.data.agentId : null,
   task_id: item.taskId,
   pinned: item.pinned ? 1 : 0,
   source_session_id: item.sourceSessionId,
@@ -118,17 +116,6 @@ export class KyselyBoardItemRepository implements BoardItemRepository {
     // An item this release cannot read is not found.
     const item = row && this.#readable(row);
     return item && { item, projectId: ProjectId.parse(row.project_id) };
-  }
-
-  async findByAgent(agentId: AgentId): Promise<LocatedItem | undefined> {
-    const row = await this.db
-      .selectFrom('board_items')
-      .innerJoin('boards', 'boards.id', 'board_items.board_id')
-      .selectAll('board_items')
-      .select('boards.project_id')
-      .where('board_items.agent_id', '=', agentId)
-      .executeTakeFirst();
-    return row && { item: toEntity(row), projectId: ProjectId.parse(row.project_id) };
   }
 
   async maxZ(boardId: BoardId): Promise<number | null> {

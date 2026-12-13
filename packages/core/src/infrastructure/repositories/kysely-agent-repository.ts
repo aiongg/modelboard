@@ -143,23 +143,9 @@ export class KyselyAgentRepository implements AgentRepository {
     return rows.map(toEntity);
   }
 
-  async listClosedByProject(projectId: ProjectId): Promise<Agent[]> {
+  async listActivity(chatLimit: number): Promise<ChatActivity[]> {
     const rows = await this.db
       .selectFrom('agents')
-      .leftJoin('board_items', 'board_items.agent_id', 'agents.id')
-      .selectAll('agents')
-      .where('agents.project_id', '=', projectId)
-      .where('board_items.id', 'is', null)
-      .orderBy((eb) => eb.fn.coalesce('agents.last_activity_at', 'agents.created_at'), 'desc')
-      .orderBy('agents.id')
-      .execute();
-    return rows.map(toEntity);
-  }
-
-  async listActivity(): Promise<ChatActivity[]> {
-    const rows = await this.db
-      .selectFrom('agents')
-      .leftJoin('board_items', 'board_items.agent_id', 'agents.id')
       .select([
         'agents.id',
         'agents.project_id',
@@ -171,12 +157,21 @@ export class KyselyAgentRepository implements AgentRepository {
         'agents.handoff_after_activity_at',
         'agents.handoff_manual_turn_started_at',
         'agents.created_at',
-        'board_items.id as item_id',
       ])
       .where((eb) =>
         eb.or([
           eb.and([
-            eb('board_items.id', 'is not', null),
+            eb(
+              'agents.id',
+              'in',
+              eb
+                .selectFrom('agents as chat')
+                .select('chat.id')
+                .where('chat.task_id', 'is', null)
+                .orderBy((o) => o.fn.coalesce('chat.last_activity_at', 'chat.created_at'), 'desc')
+                .orderBy('chat.id')
+                .limit(chatLimit),
+            ),
             eb.or([
               eb('agents.status', '!=', 'idle'),
               eb('agents.last_activity_at', 'is not', null),
@@ -198,27 +193,8 @@ export class KyselyAgentRepository implements AgentRepository {
         lastActivityAt: row.last_activity_at,
         handoff: toHandoff(row),
         createdAt: row.created_at,
-        closed: row.item_id === null,
       }),
     );
-  }
-
-  async listWithWindow(): Promise<Agent[]> {
-    const rows = await this.db
-      .selectFrom('agents')
-      .where((eb) =>
-        eb.exists(
-          eb
-            .selectFrom('board_items')
-            .select('board_items.id')
-            .whereRef('board_items.agent_id', '=', 'agents.id'),
-        ),
-      )
-      .selectAll('agents')
-      .orderBy('agents.created_at')
-      .orderBy('agents.id')
-      .execute();
-    return rows.map(toEntity);
   }
 
   async listByStatus(statuses: readonly AgentStatus[]): Promise<Agent[]> {
@@ -239,12 +215,7 @@ export class KyselyAgentRepository implements AgentRepository {
       .selectAll('agents')
       .where((eb) =>
         eb.or([
-          eb.exists(
-            eb
-              .selectFrom('board_items')
-              .select('board_items.id')
-              .whereRef('board_items.agent_id', '=', 'agents.id'),
-          ),
+          eb('agents.task_id', 'is', null),
           eb.and([
             eb.exists(
               eb

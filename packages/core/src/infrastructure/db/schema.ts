@@ -36,8 +36,8 @@ export interface BoardItemsTable {
   z: number;
   /** JSON, validated by the kind's schema. */
   data: string;
-  /** The agent of an agent window, unique; null for other kinds. */
-  agent_id: string | null;
+  /** Left from agent windows, a kind no longer kept; nothing writes it. */
+  agent_id: Generated<string | null>;
   task_id: string | null;
   pinned: Generated<number>;
   source_session_id: string | null;

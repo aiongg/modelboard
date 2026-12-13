@@ -4,17 +4,12 @@ import {
   FILE_DEFAULT_DATA,
   ITEM_KIND_SPECS,
   NOTE_DEFAULT_DATA,
-  NOT_A_CARD,
 } from '@modelboard/shared';
 import type {
-  AgentId,
-  AgentItem,
   BoardId,
   CreateBoardItemInput,
-  ItemId,
   ItemKind,
   ProjectEvent,
-  Rect,
   Size,
   Timestamp,
   UpdateBoardItemPatch,
@@ -95,36 +90,12 @@ export const buildCreatedItem = (
   }
 };
 
-export const buildAgentItem = (
-  boardId: BoardId,
-  id: ItemId,
-  agentId: AgentId,
-  rect: Rect,
-  z: number,
-  now: Timestamp,
-): AgentItem => ({
-  id,
-  boardId,
-  kind: 'agent',
-  x: rect.x,
-  y: rect.y,
-  ...clampSize('agent', rect),
-  z,
-  data: { agentId },
-  ...NOT_A_CARD,
-  createdAt: now,
-  updatedAt: now,
-});
-
 /** Applies absolute values; `data` merges field by field and must satisfy the kind's schema. */
 export const applyItemPatch = (
   item: BoardItem,
   patch: UpdateBoardItemPatch,
   now: Timestamp,
 ): BoardItem => {
-  if (patch.data !== undefined && !ITEM_KIND_SPECS[item.kind].dataEditable) {
-    throw new InvalidInputError(`The data of a ${item.kind} item cannot be changed`);
-  }
   const next = {
     ...item,
     x: patch.x ?? item.x,

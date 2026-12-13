@@ -19,7 +19,6 @@ import type {
 import { sql } from 'kysely';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildAgent } from '../src/domain/agent.ts';
-import { buildAgentItem } from '../src/domain/board-item.ts';
 import { createRepositories, KyselyTransactionRunner } from '../src/index.ts';
 import type { AgentMarkDraft, DatabaseDialect, Repositories } from '../src/index.ts';
 import { openTestDatabase, testDialects } from './database.ts';
@@ -110,16 +109,6 @@ const agentOn = (board: Board, n = 0) =>
     time(n),
   );
 
-const windowOf = (board: Board, agentId: AgentId, z = 1): BoardItem =>
-  buildAgentItem(
-    board.id,
-    newItemId(),
-    agentId,
-    { x: 0, y: 0, width: 400, height: 300 },
-    z,
-    time(0),
-  );
-
 const mark = (
   agentId: AgentId,
   id: string,
@@ -185,21 +174,14 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
     const top = note(board, { z: 5 });
     const early = note(board, { z: 2, createdAt: time(1) });
     const late = note(board, { z: 2, createdAt: time(2) });
-    const agent = agentOn(board);
-    await repos.agents.insert(agent);
-    const window = windowOf(board, agent.id, -3);
-    for (const item of [top, late, early, window]) await repos.items.insert(item);
+    const back = note(board, { z: -3 });
+    for (const item of [top, late, early, back]) await repos.items.insert(item);
 
-    expect(await repos.items.listByProject(board.projectId)).toEqual([window, early, late, top]);
+    expect(await repos.items.listByProject(board.projectId)).toEqual([back, early, late, top]);
     expect(await repos.items.findById(top.id)).toEqual({
       item: top,
       projectId: board.projectId,
     });
-    expect(await repos.items.findByAgent(agent.id)).toEqual({
-      item: window,
-      projectId: board.projectId,
-    });
-    expect(await repos.items.findByAgent(newAgentId())).toBeUndefined();
     expect(await repos.items.maxZ(board.id)).toBe(5);
 
     const moved = {
@@ -213,7 +195,6 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
     expect((await repos.items.findById(top.id))?.item).toEqual(moved);
 
     await rejects(repos.items.insert(top));
-    await rejects(repos.items.insert(windowOf(board, agent.id)));
 
     await repos.items.delete(top.id);
     await repos.items.delete(top.id);
@@ -241,7 +222,7 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
     const warnings: object[] = [];
     const logged = createRepositories(database.db, { warn: (d) => warnings.push(d) });
     expect((await logged.items.listByProject(board.projectId)).map((i) => i.id)).toEqual([
-      window.id,
+      back.id,
       early.id,
       late.id,
     ]);
@@ -249,7 +230,7 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
     expect(await logged.items.maxZ(board.id)).toBe(9);
   });
 
-  it('agents: store, list by project, window, status and activity', async () => {
+  it('agents: store, list by project, status and activity', async () => {
     const { repos } = await setup(dialect);
     const board = await seedBoard(repos);
     const other = await seedBoard(repos, '/other');
@@ -258,21 +239,12 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
     const elsewhere = agentOn(other, 0);
     const closed = agentOn(board, 3);
     for (const a of [first, second, elsewhere, closed]) await repos.agents.insert(a);
-    await repos.items.insert(windowOf(board, first.id));
-    await repos.items.insert(windowOf(board, second.id));
-    await repos.items.insert(windowOf(other, elsewhere.id));
 
     expect(await repos.agents.findById(second.id)).toEqual(second);
     expect(await repos.agents.findById(newAgentId())).toBeUndefined();
     expect(await repos.agents.listByProject(board.projectId)).toEqual([first, second, closed]);
-    expect(await repos.agents.listClosedByProject(board.projectId)).toEqual([closed]);
-    expect((await repos.agents.listWithWindow()).map((a) => a.id)).toEqual([
-      elsewhere.id,
-      first.id,
-      second.id,
-    ]);
     expect(await repos.agents.listByStatus([])).toEqual([]);
-    expect(await repos.agents.listActivity()).toEqual([]);
+    expect(await repos.agents.listActivity(100)).toEqual([]);
 
     const usage = {
       inputTokens: 3_000_000_000,
@@ -304,15 +276,19 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
     expect(
       (await repos.agents.listByStatus(['running', 'awaiting_permission'])).map((a) => a.id),
     ).toEqual([first.id, closed.id]);
-    expect(await repos.agents.listActivity()).toEqual([
-      expect.objectContaining({
-        id: first.id,
-        status: 'running',
-        closed: false,
-        handoff: runtime.handoff,
-      }),
-      expect.objectContaining({ id: closed.id, status: 'awaiting_permission', closed: true }),
+    expect(await repos.agents.listActivity(100)).toEqual([
+      expect.objectContaining({ id: first.id, status: 'running', handoff: runtime.handoff }),
+      expect.objectContaining({ id: closed.id, status: 'awaiting_permission' }),
     ]);
+    // Only the newest chats count; an agent waiting for a permission decision always does.
+    expect((await repos.agents.listActivity(1)).map((a) => a.id)).toEqual([first.id, closed.id]);
+    await repos.agents.updateRuntime(closed.id, { ...closed, status: 'idle' }, time(7));
+    expect((await repos.agents.listActivity(1)).map((a) => a.id)).toEqual([first.id]);
+    await repos.agents.updateRuntime(
+      closed.id,
+      { ...closed, status: 'awaiting_permission' },
+      time(7),
+    );
 
     await repos.agents.updateConfig(
       second.id,
@@ -342,7 +318,6 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
     const notDue = agentOn(board);
     for (const a of [due, notDue]) {
       await repos.agents.insert(a);
-      await repos.items.insert(windowOf(board, a.id));
     }
     const idle = (lastActivityAt: Timestamp, usedTokens: number) => ({
       ...due,

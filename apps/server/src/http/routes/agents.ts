@@ -1,18 +1,11 @@
 import { z } from 'zod';
-import { DomainError } from '@modelboard/core';
-import type { AgentUseCases, ItemUseCases, SettingsUseCases } from '@modelboard/core';
-import type {
-  AgentResponse,
-  BoardItemResponse,
-  PickUpAgentResponse,
-  ListEntriesResponse,
-} from '@modelboard/shared';
+import type { AgentUseCases, SettingsUseCases } from '@modelboard/core';
+import type { AgentResponse, PickUpAgentResponse, ListEntriesResponse } from '@modelboard/shared';
 import {
   AgentId,
   handoffInstruction,
   ListEntriesQuery,
   messageHasContent,
-  OpenAgentWindowInput,
   PermissionDecisionInput,
   PermissionRequestId,
   PickUpAgentInput,
@@ -26,7 +19,6 @@ import { parseWith } from '../validate.ts';
 
 export const agentsRouter = (
   agents: AgentUseCases,
-  items: ItemUseCases,
   host: AgentHostClient,
   settings: SettingsUseCases,
 ): Router => {
@@ -42,32 +34,17 @@ export const agentsRouter = (
     res.json(response);
   });
 
-  router.post('/:id/window', async (req, res) => {
-    const id = parseWith(AgentId, req.params.id);
-    const input = parseWith(OpenAgentWindowInput, req.body);
-    const { item, created } = await agents.openWindow(id, input);
-    const response: BoardItemResponse = { item };
-    res.status(created ? 201 : 200).json(response);
-  });
-
   router.post('/:id/pickup', async (req, res) => {
     const id = parseWith(AgentId, req.params.id);
     const input = parseWith(PickUpAgentInput, req.body);
-    const { agent, item, created, pickup } = await agents.pickUp(id, input);
+    const { agent, created, pickup } = await agents.pickUp(id, input);
     // Only an earlier release's client sends a message with the pickup. A repeat sends again:
     // the host stores each message id once.
     const { messageId, text = '', attachments = [] } = input;
     if (messageId !== undefined && pickup) {
-      try {
-        await host.sendMessage(agent.id, { messageId, text, attachments, source: 'user', pickup });
-      } catch (err) {
-        // Refused for good: the client puts the text back in the old chat, so close the new
-        // one rather than leave an empty chat on the board. A host that is down gets a retry.
-        if (err instanceof DomainError && item) await items.deleteItem(item.id);
-        throw err;
-      }
+      await host.sendMessage(agent.id, { messageId, text, attachments, source: 'user', pickup });
     }
-    const response: PickUpAgentResponse = { agent, item };
+    const response: PickUpAgentResponse = { agent };
     res.status(created ? 201 : 200).json(response);
   });
 

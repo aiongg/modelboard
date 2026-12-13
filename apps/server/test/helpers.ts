@@ -9,7 +9,6 @@ import {
   ClaudeAccountUuids,
   ClaudeAuth,
   ClaudeLogins,
-  CommandChatSearch,
   GitHistoryProjectFolder,
   makeAccountUseCases,
   makeGithubSummaryUseCases,
@@ -69,7 +68,6 @@ export interface TestApp {
   /** Where the hub link is kept (absent until this instance pairs with a hub). */
   hubLinkFile: string;
   /** Path of the transcript search command; absent until a test writes it. */
-  chatSearchCmd: string;
   /** Where the transcript index is read from (absent until a test writes it). */
   historyIndexPath: string;
   /** For writing what only the agent host writes, e.g. an agent's Claude session id. */
@@ -94,7 +92,6 @@ export const buildTestApp = async (
   await runMigrations({ db, dialect: 'sqlite' });
   const hub = new RealtimeHub();
   const fs = new NodeFileSystem(home);
-  const chatSearchCmd = join(home, 'chat-search');
   const repos = createRepositories(db);
   const tx = new KyselyTransactionRunner({ db, dialect: 'sqlite' });
   const useCases = makeUseCases({
@@ -105,7 +102,6 @@ export const buildTestApp = async (
     boardEvents: hub,
     fs,
     accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve(home) },
-    chatSearch: new CommandChatSearch(chatSearchCmd),
     quota: NO_QUOTA,
     textSearch: new RipgrepTextSearch(),
     github: NO_GITHUB,
@@ -200,7 +196,6 @@ export const buildTestApp = async (
     machines,
     hubLink,
     hubLinkFile,
-    chatSearchCmd,
     historyIndexPath,
     repos,
     peerApi: createPeerApi(

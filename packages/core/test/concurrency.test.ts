@@ -68,9 +68,6 @@ describe.each(testDialects)('concurrent writes on %s', (dialect) => {
     const { useCases, boardOps: ops, project } = await setup(dialect);
     const { agent } = await useCases.agents.createAgent(project.id, {
       agentId: newAgentId(),
-      itemId: newItemId(),
-      x: 0,
-      y: 0,
     });
     for (let round = 0; round < ROUNDS; round++) {
       const ref = await ops.create(agent.id, { kind: 'note', data: { text: 'start' } });
@@ -130,9 +127,6 @@ describe.each(testDialects)('concurrent writes on %s', (dialect) => {
     for (let round = 0; round < ROUNDS; round++) {
       const { agent } = await useCases.agents.createAgent(project.id, {
         agentId: newAgentId(),
-        itemId: newItemId(),
-        x: 0,
-        y: 0,
       });
       await Promise.all([
         useCases.agents.updateAgent(agent.id, { title: 'Renamed' }),
@@ -151,16 +145,10 @@ describe.each(testDialects)('concurrent writes on %s', (dialect) => {
     const { useCases, project, deps } = await setup(dialect);
     const { agent: from } = await useCases.agents.createAgent(project.id, {
       agentId: newAgentId(),
-      itemId: newItemId(),
-      x: 0,
-      y: 0,
     });
     for (let round = 0; round < ROUNDS; round++) {
       const { agent } = await useCases.agents.pickUp(from.id, {
         agentId: newAgentId(),
-        itemId: newItemId(),
-        x: 0,
-        y: 0,
       });
       const taken = await Promise.all([1, 2, 3, 4].map(() => useCases.agents.takePickup(agent.id)));
       const winners = taken.filter((t) => t !== null);
@@ -176,9 +164,6 @@ describe.each(testDialects)('concurrent writes on %s', (dialect) => {
     const { useCases, project, deps } = await setup(dialect);
     const { agent } = await useCases.agents.createAgent(project.id, {
       agentId: newAgentId(),
-      itemId: newItemId(),
-      x: 0,
-      y: 0,
     });
     const mark = (agentId: AgentId, n: number) => ({
       id: `m-${String(n)}` as EntryId,
@@ -220,12 +205,12 @@ describe.each(testDialects)('concurrent writes on %s', (dialect) => {
       expect(items.filter((r) => r.created)).toHaveLength(1);
       expect(new Set(items.map((r) => r.item.createdAt)).size).toBe(1);
 
-      const input = { agentId: newAgentId(), itemId: newItemId(), x: 0, y: 0 };
+      const input = { agentId: newAgentId() };
       const agents = await Promise.all(
         [1, 2, 3].map(() => useCases.agents.createAgent(project.id, input)),
       );
       expect(agents.filter((r) => r.created)).toHaveLength(1);
-      expect(new Set(agents.map((r) => r.item.id))).toEqual(new Set([input.itemId]));
+      expect(new Set(agents.map((r) => r.agent.id))).toEqual(new Set([input.agentId]));
 
       mkdirSync(join(home, `w${String(round)}`));
       const wsInput = { id: newProjectId(), path: `~/w${String(round)}` };

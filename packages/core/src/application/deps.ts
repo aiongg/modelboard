@@ -1,7 +1,6 @@
 import type {
   AccountDirectory,
   BoardEventPublisher,
-  ChatSearch,
   Clock,
   EventPublisher,
   FileSystem,
@@ -27,7 +26,6 @@ export interface CoreDeps {
   textSearch: TextSearch;
   accounts: AccountDirectory;
   quota: QuotaSource;
-  chatSearch: ChatSearch;
   github: GithubSource;
   transcripts: TranscriptReader;
   git: GitSource;

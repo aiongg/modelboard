@@ -4,7 +4,6 @@ import {
   KyselyTransactionRunner,
   makeBoardOperations,
   makeUseCases,
-  NO_CHAT_SEARCH,
   NO_GIT,
   NO_GITHUB,
   NO_QUOTA,
@@ -15,7 +14,7 @@ import {
   systemClock,
   ConflictError,
 } from '@modelboard/core';
-import { newAgentId, newItemId, newProjectId, protocolCallOf } from '@modelboard/shared';
+import { newAgentId, newProjectId, protocolCallOf } from '@modelboard/shared';
 import type { AgentId, AskId, InternalMessageInput, PeerRequest, TaskId } from '@modelboard/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HostEventBus } from '../src/link/event-bus.ts';
@@ -46,7 +45,6 @@ const setup = async () => {
     boardEvents: bus,
     fs: new NodeFileSystem('/'),
     accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve('/x') },
-    chatSearch: NO_CHAT_SEARCH,
     quota: NO_QUOTA,
     textSearch: NO_TEXT_SEARCH,
     github: NO_GITHUB,
@@ -99,9 +97,6 @@ const setup = async () => {
     (
       await useCases.agents.createAgent(project.id, {
         agentId: newAgentId(),
-        itemId: newItemId(),
-        x: 0,
-        y: 0,
       })
     ).agent;
   /** A task with a session, as the owner would start it. */

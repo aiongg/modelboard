@@ -7,7 +7,7 @@ import type {
   TaskSessionUseCases,
   TaskUseCases,
 } from '@modelboard/core';
-import { newAgentId, newItemId, newMessageId, TASK_TOOL_NAMES } from '@modelboard/shared';
+import { newAgentId, newMessageId, TASK_TOOL_NAMES } from '@modelboard/shared';
 import type {
   Agent,
   AgentId,
@@ -65,7 +65,6 @@ export const startTaskSession = async (
 ): Promise<Agent> => {
   const input = {
     sessionId: newAgentId(),
-    itemId: newItemId(),
     messageId: newMessageId(),
     ...(options.role !== undefined && { role: options.role }),
     ...(options.model !== undefined && { model: options.model }),

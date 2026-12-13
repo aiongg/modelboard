@@ -34,7 +34,7 @@ export interface BoardItemRef {
 
 export interface BoardListing {
   project: { id: ProjectId; path: string };
-  items: (BoardItemRef & { summary: string; self?: true })[];
+  items: (BoardItemRef & { summary: string })[];
 }
 
 export interface BoardReadResult extends BoardItemRef {
@@ -172,21 +172,18 @@ export const makeBoardOperations = (
       filter: { kinds?: readonly ItemKind[] | undefined } = {},
     ): Promise<BoardListing> => {
       const caller = await callerOf(repos, callerId);
-      const [project, items, agents] = await Promise.all([
+      const [project, items] = await Promise.all([
         repos.projects.findById(caller.projectId),
         repos.items.listByProject(caller.projectId),
-        repos.agents.listByProject(caller.projectId),
       ]);
       if (!project) throw new NotFoundError('project', caller.projectId);
-      const view = { agents: new Map(agents.map((a) => [a.id, a])) };
       return {
         project: { id: project.id, path: project.path },
         items: items
           .filter((item) => filter.kinds?.includes(item.kind) ?? true)
           .map((item) => ({
             ...refOf(item),
-            summary: kindHandler(item.kind).summary(item, view),
-            ...(item.kind === 'agent' && item.data.agentId === callerId && { self: true as const }),
+            summary: kindHandler(item.kind).summary(item),
           })),
       };
     },
@@ -199,15 +196,13 @@ export const makeBoardOperations = (
         repos.items.listByTasks(taskIds),
       ]);
       const own = new Set(tasks.filter((t) => t.projectId === caller.projectId).map((t) => t.id));
-      const agents = await repos.agents.listByProject(caller.projectId);
-      const view = { agents: new Map(agents.map((a) => [a.id, a])) };
       return items.flatMap((item) =>
         item.taskId !== null && own.has(item.taskId)
           ? [
               {
                 ...refOf(item),
                 taskId: item.taskId,
-                summary: kindHandler(item.kind).summary(item, view),
+                summary: kindHandler(item.kind).summary(item),
                 pinned: item.pinned,
                 supersedesId: item.supersedesId,
               },
@@ -262,10 +257,7 @@ export const makeBoardOperations = (
         if (!project || !board) throw new NotFoundError('project', caller.projectId);
         const card = input.card;
         if (card) await checkCard(r, caller, card);
-        const anchor =
-          input.near === undefined
-            ? items.find((i) => i.kind === 'agent' && i.data.agentId === callerId)
-            : await itemFor(r, caller, input.near);
+        const anchor = input.near === undefined ? undefined : await itemFor(r, caller, input.near);
         const size = create.defaultSize ?? defaultItemSize(input.kind, settings.windowSize);
         // A card has no place on the canvas.
         const [rect] = card

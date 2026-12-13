@@ -116,10 +116,6 @@ export const apiPaths = {
       ? `/api/projects/${id}/commands`
       : `/api/projects/${id}/commands?account=${encodeURIComponent(account)}`,
   projectAgents: (id: ProjectId) => `/api/projects/${id}/agents`,
-  projectClosedChats: (id: ProjectId, query?: string) =>
-    query === undefined || query === ''
-      ? `/api/projects/${id}/closed-chats`
-      : `/api/projects/${id}/closed-chats?q=${encodeURIComponent(query)}`,
   projectEvents: (id: ProjectId) => `/api/projects/${id}/events`,
   chatActivity: () => '/api/chats/activity',
   boardItems: (boardId: BoardId) => `/api/boards/${boardId}/items`,
@@ -138,7 +134,6 @@ export const apiPaths = {
     `/api/claude-accounts/${encodeURIComponent(name)}/login/code`,
   claudeAccountLogout: (name: string) => `/api/claude-accounts/${encodeURIComponent(name)}/logout`,
   agent: (id: AgentId) => `/api/agents/${id}`,
-  agentWindow: (id: AgentId) => `/api/agents/${id}/window`,
   agentPickup: (id: AgentId) => `/api/agents/${id}/pickup`,
   agentEntries: (id: AgentId, after?: number) =>
     after === undefined ? `/api/agents/${id}/entries` : `/api/agents/${id}/entries?after=${after}`,
@@ -488,11 +483,6 @@ export type ListCommandsResponse = z.infer<typeof ListCommandsResponse>;
  */
 export const CreateAgentInput = z.object({
   agentId: AgentId,
-  itemId: ItemId,
-  x: z.number(),
-  y: z.number(),
-  width: z.number().positive().optional(),
-  height: z.number().positive().optional(),
   title: AgentTitle.optional(),
   model: ModelId.optional(),
   effort: Effort.optional(),
@@ -500,7 +490,7 @@ export const CreateAgentInput = z.object({
 });
 export type CreateAgentInput = z.infer<typeof CreateAgentInput>;
 
-export const CreateAgentResponse = z.object({ agent: Agent, item: BoardItem });
+export const CreateAgentResponse = z.object({ agent: Agent });
 export type CreateAgentResponse = z.infer<typeof CreateAgentResponse>;
 
 /** PATCH /api/agents/:id */
@@ -514,28 +504,6 @@ export type UpdateAgentPatch = z.infer<typeof UpdateAgentPatch>;
 export const AgentResponse = z.object({ agent: Agent });
 export type AgentResponse = z.infer<typeof AgentResponse>;
 
-export const CHAT_QUERY_MAX = 500;
-
-/**
- * GET /api/projects/:id/closed-chats?q=: the project's agents without a window, newest
- * activity first. `q` keeps those whose title has every word, plus those whose messages match
- * in the transcript index (when the box has one); only those carry a `snippet`.
- */
-export const ListClosedChatsQuery = z.object({
-  q: z.string().trim().max(CHAT_QUERY_MAX).optional(),
-});
-export type ListClosedChatsQuery = z.infer<typeof ListClosedChatsQuery>;
-
-export const ClosedChat = z.object({
-  agent: Agent,
-  /** Message text around the match, plain text. */
-  snippet: z.string().nullable(),
-});
-export type ClosedChat = z.infer<typeof ClosedChat>;
-
-export const ListClosedChatsResponse = z.object({ chats: z.array(ClosedChat) });
-export type ListClosedChatsResponse = z.infer<typeof ListClosedChatsResponse>;
-
 /** What a browser needs to judge a chat's activity: its status and turns, not its transcript. */
 export const ChatActivity = Agent.pick({
   id: true,
@@ -546,17 +514,14 @@ export const ChatActivity = Agent.pick({
   lastActivityAt: true,
   handoff: true,
   createdAt: true,
-}).extend({
-  /** The chat has no window on its project's board. */
-  closed: z.boolean(),
-});
+}).extend({});
 export type ChatActivity = z.infer<typeof ChatActivity>;
 
 /**
  * GET /api/chats/activity: an SSE stream across every project. Each message is a whole
- * `ChatActivitySnapshot`, sent on connect and again a moment after a change: chats with a window
- * that are in a turn or have finished one, and closed chats waiting for a permission decision.
- * `projects` lists every project, new ones included. Whether a finished turn is unread is the browser's call, since what was seen is kept per device.
+ * `ChatActivitySnapshot`, sent on connect and again a moment after a change: of the newest
+ * `TASK_FEED_CHATS_MAX` chats, those in a turn or that have finished one, and any agent waiting for
+ * a permission decision. `projects` lists every project, new ones included. Whether a finished turn is unread is the browser's call, since what was seen is kept per device.
  */
 export const ChatActivitySnapshot = z.object({
   chats: z.array(ChatActivity),
@@ -567,19 +532,6 @@ export const ChatActivitySnapshot = z.object({
   projects: z.array(Project).default([]),
 });
 export type ChatActivitySnapshot = z.infer<typeof ChatActivitySnapshot>;
-
-/**
- * POST /api/agents/:id/window → 201, or 200 when this window already exists. An agent has at
- * most one window: 409 when it has another one.
- */
-export const OpenAgentWindowInput = z.object({
-  itemId: ItemId,
-  x: z.number(),
-  y: z.number(),
-  width: z.number().positive().optional(),
-  height: z.number().positive().optional(),
-});
-export type OpenAgentWindowInput = z.infer<typeof OpenAgentWindowInput>;
 
 /**
  * GET /api/transcript-retention: per Claude account (null: the default one), how many days
@@ -654,19 +606,13 @@ export type SendMessageInput = z.infer<typeof SendMessageInput>;
  */
 export const PickUpAgentInput = z.object({
   agentId: AgentId,
-  itemId: ItemId,
-  x: z.number(),
-  y: z.number(),
-  width: z.number().positive().optional(),
-  height: z.number().positive().optional(),
   messageId: MessageId.optional(),
   text: z.string().max(MESSAGE_TEXT_MAX).optional(),
   attachments: z.array(MessageAttachment).max(MESSAGE_ATTACHMENTS_MAX).optional(),
 });
 export type PickUpAgentInput = z.infer<typeof PickUpAgentInput>;
 
-/** `item` is null when the new chat's window was closed before a repeat of the request. */
-export const PickUpAgentResponse = z.object({ agent: Agent, item: BoardItem.nullable() });
+export const PickUpAgentResponse = z.object({ agent: Agent });
 export type PickUpAgentResponse = z.infer<typeof PickUpAgentResponse>;
 
 /** POST /api/agents/:id/permissions/:requestId → 202 */
@@ -855,8 +801,6 @@ export const StartTaskSessionInput = z.object({
   sessionId: AgentId,
   /** Of the first message; a retry sends the same id, so the packet goes once. */
   messageId: MessageId,
-  /** The new session's window on the canvas. */
-  itemId: ItemId,
   role: SessionRole.nullable().optional(),
   model: ModelId.optional(),
   effort: Effort.optional(),
@@ -878,7 +822,7 @@ export type StartTaskSessionInput = z.infer<typeof StartTaskSessionInput>;
 export const AdoptChatInput = z.object({ agentId: AgentId });
 export type AdoptChatInput = z.infer<typeof AdoptChatInput>;
 
-export const StartTaskSessionResponse = z.object({ agent: Agent, item: BoardItem });
+export const StartTaskSessionResponse = z.object({ agent: Agent });
 export type StartTaskSessionResponse = z.infer<typeof StartTaskSessionResponse>;
 
 /** POST /api/asks/:id/answer (the owner). The same answer again changes nothing. */

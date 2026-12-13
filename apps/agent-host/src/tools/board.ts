@@ -35,7 +35,7 @@ const fieldDocs = (schema: z.ZodObject): string =>
 export const kindDocs = handlers.map((h) => `${h.kind}: ${h.description}`).join('; ');
 
 export const creatable = handlers.flatMap((h) => (h.create ? [h.kind] : []));
-/** What `board_create` makes: canvas windows; card-only kinds go on a task with `card_create`. */
+/** What `board_create` makes; card-only kinds go on a task with `card_create`. */
 const canvasCreatable = creatable.filter(isCanvasKind);
 /** Create fields of the kinds `keep` accepts, for tool descriptions. */
 export const createDocsFor = (keep: (kind: ItemKind) => boolean): string =>
@@ -62,7 +62,7 @@ const listSpec = {
   name: BOARD_TOOL_NAMES.list,
   description:
     'List the windows and notes on your Modelboard board (your project). Each item has an ' +
-    'itemId, kind, rect (world units) and a one-line summary; your own window has self: true. ' +
+    'itemId, kind, rect (world units) and a one-line summary. ' +
     `Kinds: ${kindDocs}.`,
   inputShape: {
     kinds: z.array(ItemKind).optional().describe('Only these kinds; default all'),
@@ -83,8 +83,7 @@ const readSpec = {
 const createSpec = {
   name: BOARD_TOOL_NAMES.create,
   description:
-    'Put a new item on your board, by default to the right of your window, where the user sees ' +
-    'it. Use a note for output the user should keep in view, such as a long list, plan or ' +
+    'Put a new item on your board, where the user sees it. Use a note for output the user should keep in view, such as a long list, plan or ' +
     `report, and keep it up to date with ${BOARD_TOOL_NAMES.update}. Use a file window to show the ` +
     'user a file you made, such as a screenshot or image you saved in the project folder. ' +
     `Data by kind: ${canvasCreateDocs}. ` +
@@ -92,7 +91,7 @@ const createSpec = {
   inputShape: {
     kind: z.enum(canvasCreatable as [ItemKind, ...ItemKind[]]),
     data: z.record(z.string(), z.unknown()).describe('Fields for the kind, as listed above'),
-    near: ItemId.optional().describe('Place it right of this item instead of your window'),
+    near: ItemId.optional().describe('Place it right of this item'),
   },
 };
 

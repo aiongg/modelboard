@@ -1,24 +1,6 @@
-import {
-  defaultItemSize,
-  newAgentId,
-  newItemId,
-  newProjectId,
-  ORIGIN_ANCHOR,
-  placeInRowRightOf,
-  untildify,
-} from '@modelboard/shared';
-import type {
-  Agent,
-  AgentId,
-  BoardItem,
-  Effort,
-  ModelId,
-  Project,
-  ProjectEvent,
-  ProjectId,
-} from '@modelboard/shared';
+import { newAgentId, newProjectId, untildify } from '@modelboard/shared';
+import type { Agent, AgentId, Effort, ModelId, ProjectEvent, ProjectId } from '@modelboard/shared';
 import { buildAgent } from '../domain/agent.ts';
-import { buildAgentItem, nextZ } from '../domain/board-item.ts';
 import { InvalidInputError, NotFoundError } from '../domain/errors.ts';
 import type { CoreDeps } from './deps.ts';
 import { ensureOpenProject } from './projects.ts';
@@ -33,20 +15,14 @@ export interface SpawnAgentSpec {
   effort?: Effort | undefined;
 }
 
-export interface SpawnedAgent {
-  agent: Agent;
-  item: BoardItem;
-}
-
 /**
- * Creates agents opened by another agent, with their windows. Windows on the parent's board go
- * in a row right of the parent's window; a spec with another folder opens (or creates) that
- * project. Model, effort and account default to the parent's. Results follow the specs'
- * order. Starting the agents is the caller's job.
+ * Creates agents opened by another agent, as chats; a spec with another folder opens (or
+ * creates) that project. Model, effort and account default to the parent's. Results follow the
+ * specs' order. Starting the agents is the caller's job.
  */
 export const makeSpawnAgents =
   ({ repos, tx, clock, events, fs }: CoreDeps) =>
-  async (parentAgentId: AgentId, specs: readonly SpawnAgentSpec[]): Promise<SpawnedAgent[]> => {
+  async (parentAgentId: AgentId, specs: readonly SpawnAgentSpec[]): Promise<Agent[]> => {
     if (specs.length < 1 || specs.length > SPAWN_MAX) {
       throw new InvalidInputError(`Open between 1 and ${SPAWN_MAX} agents at a time`);
     }
@@ -66,63 +42,34 @@ export const makeSpawnAgents =
       const parentProject = await r.projects.findById(parent.projectId);
       if (!parentProject) throw new NotFoundError('project', parent.projectId);
 
-      // Group specs by target project so each board is laid out once.
-      const groups = new Map<ProjectId, number[]>();
-      const touched = new Map<ProjectId, Project>();
-      for (const [index, realPath] of realPaths.entries()) {
+      const touched = new Set<ProjectId>();
+      const results: Agent[] = [];
+      for (const [index, spec] of specs.entries()) {
+        const realPath = realPaths[index];
         let projectId = parentProject.id;
         if (realPath !== undefined && realPath !== parentProject.path) {
           const { project } = await ensureOpenProject(r, newProjectId(), realPath, now);
           projectId = project.id;
-          touched.set(project.id, project);
+          if (!touched.has(projectId)) {
+            touched.add(projectId);
+            toPublish.push({ projectId, event: { type: 'project.upserted', project } });
+          }
         }
-        groups.set(projectId, [...(groups.get(projectId) ?? []), index]);
-      }
-
-      for (const [projectId, project] of touched) {
-        toPublish.push({ projectId, event: { type: 'project.upserted', project } });
-      }
-      const settings = await r.settings.get();
-      const results: SpawnedAgent[] = [];
-      for (const [projectId, indexes] of groups) {
-        const [board, items] = await Promise.all([
-          r.boards.findByProject(projectId),
-          r.items.listByProject(projectId),
-        ]);
-        if (!board) throw new NotFoundError('project', projectId);
-        const parentWindow = items.find((i) => i.kind === 'agent' && i.data.agentId === parent.id);
-        const size = defaultItemSize('agent', settings.windowSize);
-        const rects = placeInRowRightOf(
-          parentWindow ?? ORIGIN_ANCHOR,
-          indexes.map(() => size),
-          items,
+        const agent = buildAgent(
+          {
+            id: newAgentId(),
+            projectId,
+            title: spec.title,
+            model: spec.model ?? parent.model,
+            effort: spec.effort ?? parent.effort,
+            account: parent.account,
+            parentAgentId: parent.id,
+          },
+          now,
         );
-        let z = nextZ(items.reduce<number | null>((max, i) => Math.max(max ?? i.z, i.z), null));
-        for (const [n, index] of indexes.entries()) {
-          const spec = specs[index];
-          const rect = rects[n];
-          if (!spec || !rect) continue;
-          const agent = buildAgent(
-            {
-              id: newAgentId(),
-              projectId,
-              title: spec.title,
-              model: spec.model ?? parent.model,
-              effort: spec.effort ?? parent.effort,
-              account: parent.account,
-              parentAgentId: parent.id,
-            },
-            now,
-          );
-          const item = buildAgentItem(board.id, newItemId(), agent.id, rect, z++, now);
-          await r.agents.insert(agent);
-          await r.items.insert(item);
-          results[index] = { agent, item };
-          toPublish.push(
-            { projectId, event: { type: 'agent.upserted', agent } },
-            { projectId, event: { type: 'board.item_upserted', item } },
-          );
-        }
+        await r.agents.insert(agent);
+        results.push(agent);
+        toPublish.push({ projectId, event: { type: 'agent.upserted', agent } });
       }
       return { spawned: results, published: toPublish };
     });

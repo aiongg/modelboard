@@ -8,7 +8,6 @@ import {
   createRepositories,
   KyselyTransactionRunner,
   makeUseCases,
-  NO_CHAT_SEARCH,
   NO_QUOTA,
   NO_TEXT_SEARCH,
   NO_GITHUB,
@@ -23,7 +22,6 @@ import {
   handoffWritten,
   isHandoffTurn,
   newAgentId,
-  newItemId,
   newMessageId,
   newProjectId,
   PEER_HOPS_MAX,
@@ -114,7 +112,6 @@ const setup = async () => {
       boardEvents: bus,
       fs: new NodeFileSystem(dir),
       accounts,
-      chatSearch: NO_CHAT_SEARCH,
       quota: NO_QUOTA,
       textSearch: NO_TEXT_SEARCH,
       github: NO_GITHUB,
@@ -171,9 +168,6 @@ const setup = async () => {
   });
   const { agent } = await useCasesFor(setupBus).agents.createAgent(project.id, {
     agentId: newAgentId(),
-    itemId: newItemId(),
-    x: 0,
-    y: 0,
     account: undefined,
   });
   const statusOf = async (id: AgentId) => (await repos.agents.findById(id))?.status;

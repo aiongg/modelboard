@@ -353,8 +353,6 @@ export class SessionManager {
       agent.claudeSessionId === null ||
       agent.lastActivityAt !== input.afterActivityAt ||
       isHandoffTurn(agent) ||
-      // A chat's handoff is for its window; a session on a task hands off to the task.
-      (agent.taskId === null && (await this.#d.repos.items.findByAgent(agentId)) === undefined) ||
       // The session may have started work of its own meanwhile.
       !quiet()
     ) {

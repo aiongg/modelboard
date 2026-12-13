@@ -35,7 +35,6 @@ export class LocalPeer {
     return this.agents.listForPeers();
   }
 
-  /** Only agents with a window, as `list` shows them. */
   read(id: AgentId, reader: PeerReader): Promise<PeerAgentDetail> {
     this.#look(reader, id);
     return this.agents.readForPeer(id);

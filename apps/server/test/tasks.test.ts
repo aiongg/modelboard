@@ -370,7 +370,7 @@ describe('search api', () => {
     const agentId = newAgentId();
     await request(t.app)
       .post(`/api/projects/${project.id}/agents`)
-      .send({ agentId, itemId: newItemId(), x: 0, y: 0, title: 'Login bug' })
+      .send({ agentId, title: 'Login bug' })
       .expect(201);
     const created = await request(t.app)
       .post(`/api/projects/${project.id}/tasks`)

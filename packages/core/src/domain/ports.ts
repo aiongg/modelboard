@@ -78,8 +78,6 @@ export interface BoardItemRepository {
   /** The tasks' cards, oldest first; only those of `kinds` when given. */
   listByTasks(taskIds: readonly TaskId[], kinds?: readonly ItemKind[]): Promise<BoardItem[]>;
   findById(id: ItemId): Promise<LocatedItem | undefined>;
-  /** The agent's window, if it has one (at most one: the storage enforces it). */
-  findByAgent(agentId: AgentId): Promise<LocatedItem | undefined>;
   /** Highest z on the board, or null when it is empty. */
   maxZ(boardId: BoardId): Promise<number | null>;
   insert(item: BoardItem): Promise<void>;
@@ -102,19 +100,15 @@ export interface AgentRepository {
   listByTasks(taskIds: readonly TaskId[]): Promise<Agent[]>;
   /** Agents without a task in every project, newest activity first, at most `limit`. */
   listChats(limit: number): Promise<Agent[]>;
-  /** The project's agents without a window on its board, newest activity first. */
-  listClosedByProject(projectId: ProjectId): Promise<Agent[]>;
   /**
-   * In every project: chats with a window that are in a turn or have finished one, and closed
-   * chats waiting for a permission decision.
+   * In every project: of the newest `chatLimit` chats (as `listChats` orders them), those in a
+   * turn or that have finished one; and every agent waiting for a permission decision.
    */
-  listActivity(): Promise<ChatActivity[]>;
-  /** Agents with a window, in every project, oldest first. */
-  listWithWindow(): Promise<Agent[]>;
+  listActivity(chatLimit: number): Promise<ChatActivity[]>;
   /** Agents in any project whose status is one of `statuses`. */
   listByStatus(statuses: readonly AgentStatus[]): Promise<Agent[]>;
   /**
-   * Idle chats with a window and idle latest sessions of open tasks, whose last turn ended in
+   * Idle chats and idle latest sessions of open tasks, whose last turn ended in
    * (`endedAfter`, `endedBefore`], with at least `minContextTokens` of context, and whose last
    * turn was not a handoff.
    */
@@ -442,21 +436,6 @@ export interface TextSearch {
     query: string,
     options: TextSearchOptions,
   ): Promise<{ hits: TextSearchHit[]; truncated: boolean }>;
-}
-
-export interface ChatSearchHit {
-  claudeSessionId: string;
-  /** Plain text around the match. */
-  snippet: string;
-}
-
-/** Full-text search over Claude Code transcripts, kept by a tool outside this app. */
-export interface ChatSearch {
-  /**
-   * Best hits first, for sessions run in `projectPath` (and possibly others). Resolves to no
-   * hits when the search is unavailable; the index may lag behind recent messages.
-   */
-  search(projectPath: string, query: string): Promise<ChatSearchHit[]>;
 }
 
 /**

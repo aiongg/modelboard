@@ -14,7 +14,6 @@ import {
   createRepositories,
   KyselyTransactionRunner,
   makeUseCases,
-  NO_CHAT_SEARCH,
   NO_QUOTA,
   NO_TEXT_SEARCH,
   NO_GITHUB,
@@ -113,7 +112,6 @@ const setup = async (maxRunning = 6) => {
     boardEvents: bus,
     fs: new NodeFileSystem(home),
     accounts,
-    chatSearch: NO_CHAT_SEARCH,
     quota: NO_QUOTA,
     textSearch: NO_TEXT_SEARCH,
     github: NO_GITHUB,
@@ -161,9 +159,6 @@ const setup = async (maxRunning = 6) => {
     (
       await useCases.agents.createAgent(project.id, {
         agentId: newAgentId(),
-        itemId: newItemId(),
-        x: 0,
-        y: 0,
         account: undefined,
       })
     ).agent;

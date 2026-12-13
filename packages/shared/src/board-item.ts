@@ -37,9 +37,6 @@ export const noteFirstLine = (text: string): string | null =>
     .map((line) => line.replace(/^#+\s*/, '').trim())
     .find((line) => line.length > 0) ?? null;
 
-export const AgentItemData = z.object({ agentId: AgentId });
-export type AgentItemData = z.infer<typeof AgentItemData>;
-
 /** Whole lines of a file, 1-based and inclusive. */
 export const FileSelection = z
   .object({ from: z.number().int().min(1), to: z.number().int().min(1) })
@@ -83,8 +80,8 @@ export const FileData = z.object({
 });
 export type FileData = z.infer<typeof FileData>;
 
-/** Kinds the canvas shows as windows. */
-export const CANVAS_KINDS = ['note', 'agent', 'github', 'file', 'diff'] as const;
+/** Kinds an item may have without a task, as the board tools of earlier workers make them. */
+export const CANVAS_KINDS = ['note', 'github', 'file', 'diff'] as const;
 export type CanvasKind = (typeof CANVAS_KINDS)[number];
 
 /** Kinds that exist only as a task's cards. */
@@ -152,9 +149,6 @@ export const NOT_A_CARD = {
 export const NoteItem = ItemBase.extend({ kind: z.literal('note'), data: NoteData });
 export type NoteItem = z.infer<typeof NoteItem>;
 
-export const AgentItem = ItemBase.extend({ kind: z.literal('agent'), data: AgentItemData });
-export type AgentItem = z.infer<typeof AgentItem>;
-
 export const GithubItem = ItemBase.extend({ kind: z.literal('github'), data: GithubData });
 export type GithubItem = z.infer<typeof GithubItem>;
 
@@ -191,7 +185,6 @@ export type PointerItem = z.infer<typeof PointerItem>;
 /** A window on a board. `data` is validated by its kind's schema on every read and write. */
 export const BoardItem = z.discriminatedUnion('kind', [
   NoteItem,
-  AgentItem,
   GithubItem,
   FileItem,
   DiffItem,
@@ -220,15 +213,12 @@ export interface ItemKindSpec {
   /** Null: new windows of the kind take the size of the `windowSize` setting. */
   readonly defaultSize: Size | null;
   readonly minSize: Size;
-  /** Whether a PATCH may change `data`; agent items always point at the same agent. */
-  readonly dataEditable: boolean;
 }
 
 /** Size fields of the card-only kinds, which have no window: never used for layout. */
 const CARD_SPEC = {
   defaultSize: { width: 288, height: 240 },
   minSize: { width: 96, height: 96 },
-  dataEditable: true,
 } as const;
 
 /** Kind registry. Adding a kind: one entry here, one member in `BoardItem`, one component. */
@@ -237,31 +227,21 @@ export const ITEM_KIND_SPECS = {
     data: NoteData,
     defaultSize: { width: 192, height: 192 },
     minSize: { width: 96, height: 96 },
-    dataEditable: true,
-  },
-  agent: {
-    data: AgentItemData,
-    defaultSize: null,
-    minSize: { width: 288, height: 240 },
-    dataEditable: false,
   },
   github: {
     data: GithubData,
     defaultSize: null,
     minSize: { width: 288, height: 240 },
-    dataEditable: true,
   },
   file: {
     data: FileData,
     defaultSize: null,
     minSize: { width: 240, height: 192 },
-    dataEditable: true,
   },
   diff: {
     data: DiffData,
     defaultSize: null,
     minSize: { width: 288, height: 240 },
-    dataEditable: true,
   },
   finding: { data: FindingData, ...CARD_SPEC },
   image: { data: ImageData, ...CARD_SPEC },
@@ -273,7 +253,7 @@ export const ITEM_KIND_SPECS = {
 } as const satisfies Record<ItemKind, ItemKindSpec>;
 
 export const WINDOW_SIZES = ['small', 'medium', 'large'] as const;
-/** The size of new agent, GitHub and file windows; notes keep their own. */
+/** The size of new GitHub, file and diff windows; notes keep their own. */
 export const WindowSize = z.enum(WINDOW_SIZES);
 export type WindowSize = z.infer<typeof WindowSize>;
 
@@ -320,7 +300,7 @@ const CardFields = {
 
 /**
  * POST /api/boards/:boardId/items. Notes, files and diffs; a GitHub window only as a closed one
- * put back, so it carries all its data. Agent items come with their agent.
+ * put back, so it carries all its data.
  */
 export const CreateBoardItemInput = z.discriminatedUnion('kind', [
   z.object({

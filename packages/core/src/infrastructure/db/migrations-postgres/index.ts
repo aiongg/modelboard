@@ -7,6 +7,7 @@ import * as projects from './0011_projects.ts';
 import * as tasks from './0012_tasks.ts';
 import * as pushSubscriptions from './0014_push_subscriptions.ts';
 import * as search from './0015_search.ts';
+import * as dropAgentWindows from '../migrations/0016_drop_agent_windows.ts';
 
 /**
  * PostgreSQL's migrations. The baseline creates what SQLite's 0001-0008 end in; later migrations
@@ -21,4 +22,5 @@ export const postgresMigrations: Record<string, Migration> = {
   '0013_import_tasks': importTasks,
   '0014_push_subscriptions': pushSubscriptions,
   '0015_search': search,
+  '0016_drop_agent_windows': dropAgentWindows,
 };

@@ -41,7 +41,7 @@ export type { PushUseCases } from './application/push.ts';
 export type { SearchUseCases } from './application/search.ts';
 export type { SettingsUseCases } from './application/settings.ts';
 export { SPAWN_MAX } from './application/spawn-agents.ts';
-export type { SpawnAgents, SpawnAgentSpec, SpawnedAgent } from './application/spawn-agents.ts';
+export type { SpawnAgents, SpawnAgentSpec } from './application/spawn-agents.ts';
 export type { ProjectUseCases } from './application/projects.ts';
 export type { TaskUseCases } from './application/tasks.ts';
 export { briefExcerpt, feedAgent } from './application/tasks.ts';
@@ -70,11 +70,6 @@ export {
   quotaWindow,
   readHistoryTail,
 } from './infrastructure/claude-quota-files.ts';
-export {
-  CommandChatSearch,
-  NO_CHAT_SEARCH,
-  parseSearchOutput,
-} from './infrastructure/command-chat-search.ts';
 export { ClaudeAccountUuids } from './infrastructure/claude-account-uuids.ts';
 export { ClaudeAuth, parseAuthStatus } from './infrastructure/claude-auth.ts';
 export { ClaudeLogins, loginError, loginUrl } from './infrastructure/claude-logins.ts';

@@ -2,14 +2,12 @@ import type { AgentUseCases, ProjectUseCases } from '@modelboard/core';
 import type {
   BoardSnapshotResponse,
   CreateAgentResponse,
-  ListClosedChatsResponse,
   ListProjectsResponse,
   ProjectResponse,
 } from '@modelboard/shared';
 import {
   CreateAgentInput,
   CreateProjectInput,
-  ListClosedChatsQuery,
   UpdateProjectPatch,
   ProjectId,
 } from '@modelboard/shared';
@@ -53,16 +51,9 @@ export const projectsRouter = (
   router.post('/:id/agents', async (req, res) => {
     const id = parseWith(ProjectId, req.params.id);
     const input = parseWith(CreateAgentInput, req.body);
-    const { agent, item, created } = await agents.createAgent(id, input);
-    const response: CreateAgentResponse = { agent, item };
+    const { agent, created } = await agents.createAgent(id, input);
+    const response: CreateAgentResponse = { agent };
     res.status(created ? 201 : 200).json(response);
-  });
-
-  router.get('/:id/closed-chats', async (req, res) => {
-    const id = parseWith(ProjectId, req.params.id);
-    const { q } = parseWith(ListClosedChatsQuery, req.query);
-    const response: ListClosedChatsResponse = { chats: await agents.listClosedChats(id, q) };
-    res.json(response);
   });
 
   router.get('/:id/events', async (req, res) => {

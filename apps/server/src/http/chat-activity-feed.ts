@@ -29,12 +29,9 @@ export const loadChatActivitySnapshot =
     return { chats, projects };
   };
 
-/** Events that can change a chat's status, turns, title, whether it has a window, or the tabs. */
+/** Events that can change a chat's status, turns or title, or the tabs. */
 const touchesActivity = (event: ProjectEvent): boolean =>
-  event.type === 'agent.upserted' ||
-  event.type === 'project.upserted' ||
-  event.type === 'board.item_deleted' ||
-  (event.type === 'board.item_upserted' && event.item.kind === 'agent');
+  event.type === 'agent.upserted' || event.type === 'project.upserted';
 
 /**
  * Chat activity across every project, for the navigation. Each subscriber gets the whole

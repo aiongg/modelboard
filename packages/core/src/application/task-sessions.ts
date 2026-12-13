@@ -1,18 +1,14 @@
 import {
   AGENT_TITLE_MAX,
   AgentId,
-  defaultItemSize,
   HandoffData,
   newTaskEventId,
-  ORIGIN_ANCHOR,
-  placeInRowRightOf,
   TASK_JOURNAL_PAGE,
   taskKey,
 } from '@modelboard/shared';
 import type {
   Actor,
   Agent,
-  BoardItem,
   MessageSource,
   ProjectEvent,
   ProjectId,
@@ -23,7 +19,6 @@ import type {
   Timestamp,
 } from '@modelboard/shared';
 import { buildAgent } from '../domain/agent.ts';
-import { buildAgentItem, nextZ } from '../domain/board-item.ts';
 import { ConflictError, InvalidInputError, NotFoundError } from '../domain/errors.ts';
 import type { Repositories } from '../domain/ports.ts';
 import { composeTaskPacket } from '../domain/task-packet.ts';
@@ -119,7 +114,6 @@ const sourceOf = (actor: Actor): MessageSource => (isSession(actor) ? { agentId:
 
 export interface StartedSession {
   agent: Agent;
-  item: BoardItem;
   created: boolean;
   /** The first message, for the caller to send to the agent host. */
   message: { messageId: StartTaskSessionInput['messageId']; text: string; source: MessageSource };
@@ -173,7 +167,6 @@ export const makeTaskSessionUseCases = ({ repos, tx, clock, events, accounts }: 
     const byId = new Map(related.map((t) => [t.id, t]));
     const brief = cards.find((c) => c.kind === 'note');
     const superseded = new Set(cards.flatMap((c) => (c.supersedesId ? [c.supersedesId] : [])));
-    const view = { agents: new Map<AgentId, Agent>() };
     const packetCards: PacketCard[] = cards
       .filter((c) => c !== brief)
       .map((c) => {
@@ -181,8 +174,8 @@ export const makeTaskSessionUseCases = ({ repos, tx, clock, events, accounts }: 
         return {
           id: c.id,
           kind: c.kind,
-          title: handler.title(c, view),
-          summary: handler.summary(c, view),
+          title: handler.title(c),
+          summary: handler.summary(c),
           pinned: c.pinned,
           superseded: superseded.has(c.id),
         };
@@ -240,7 +233,7 @@ export const makeTaskSessionUseCases = ({ repos, tx, clock, events, accounts }: 
       ),
 
     /**
-     * Starts a session on the task: the agent (with `taskId` and `role`) and its window, and the
+     * Starts a session on the task: the agent (with `taskId` and `role`) and the
      * first message, which the caller sends. A task has one live session, so a task with
      * sessions takes a new one only as a handoff from its latest. Idempotent on `sessionId`.
      * `defaults` are used where the input leaves model, effort or account out, before the
@@ -264,11 +257,8 @@ export const makeTaskSessionUseCases = ({ repos, tx, clock, events, accounts }: 
         if (existing.taskId !== id) {
           throw new ConflictError('agent', input.sessionId, 'id already used');
         }
-        const window = await repos.items.findByAgent(existing.id);
-        if (!window) throw new NotFoundError('item', input.itemId);
         return {
           agent: existing,
-          item: window.item,
           created: false,
           message: {
             messageId: input.messageId,
@@ -288,18 +278,11 @@ export const makeTaskSessionUseCases = ({ repos, tx, clock, events, accounts }: 
         defaults.account ??
         from?.account ??
         (await resolveDefaultAccount(settings, accounts));
-      const anchorAgent = from?.id ?? (isSession(actor) ? actor : undefined);
 
-      const { agent, item, out } = await tx.run(async (r) => {
+      const { agent, out } = await tx.run(async (r) => {
         const out: [ProjectId, ProjectEvent][] = [];
-        const [project, board, items, taken] = await Promise.all([
-          r.projects.findById(task.projectId),
-          r.boards.findByProject(task.projectId),
-          r.items.listByProject(task.projectId),
-          r.items.findById(input.itemId),
-        ]);
-        if (!project || !board) throw new NotFoundError('project', task.projectId);
-        if (taken) throw new ConflictError('item', input.itemId, 'id already used');
+        const project = await r.projects.findById(task.projectId);
+        if (!project) throw new NotFoundError('project', task.projectId);
         // Again inside the transaction: a concurrent start may have won.
         const current = await r.agents.listByTasks([id]);
         checkStart(id, current, input.handoffFrom);
@@ -320,17 +303,7 @@ export const makeTaskSessionUseCases = ({ repos, tx, clock, events, accounts }: 
           },
           now,
         );
-        const anchor = items.find((i) => i.kind === 'agent' && i.data.agentId === anchorAgent);
-        const [rect] = placeInRowRightOf(
-          anchor ?? ORIGIN_ANCHOR,
-          [defaultItemSize('agent', settings.windowSize)],
-          items,
-        );
-        if (!rect) throw new Error('placement returned no rect');
-        const maxZ = items.reduce<number | null>((max, i) => Math.max(max ?? i.z, i.z), null);
-        const item = buildAgentItem(board.id, input.itemId, agent.id, rect, nextZ(maxZ), now);
         await r.agents.insert(agent);
-        await r.items.insert(item);
         const event: TaskEvent = {
           id: newTaskEventId(),
           taskId: id,
@@ -346,15 +319,13 @@ export const makeTaskSessionUseCases = ({ repos, tx, clock, events, accounts }: 
         await r.taskEvents.insert(event);
         out.push(
           [task.projectId, { type: 'agent.upserted', agent }],
-          [task.projectId, { type: 'board.item_upserted', item }],
           [task.projectId, { type: 'task.event', event }],
         );
-        return { agent, item, out };
+        return { agent, out };
       });
       for (const [projectId, event] of out) events.publish(projectId, event);
       return {
         agent,
-        item,
         created: true,
         message: { messageId: input.messageId, text, source: sourceOf(actor) },
       };

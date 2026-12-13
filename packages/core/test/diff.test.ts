@@ -166,7 +166,7 @@ describe('diff attachment text', () => {
     expect(await handler.attachmentText(item('a.ts'), ctx(fake))).toBe(
       'main...feature: M a.ts (+3 -1)\n\n@@ -1 +1 @@\n-a\n+b\n',
     );
-    expect(handler.title(item('a.ts'), { agents: new Map() })).toBe('Diff default...feature a.ts');
+    expect(handler.title(item('a.ts'))).toBe('Diff default...feature a.ts');
   });
 
   it('reports git failures as text', async () => {

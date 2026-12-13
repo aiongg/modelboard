@@ -34,7 +34,6 @@ const EnvSchema = z.object({
   XDG_CONFIG_HOME: optionalString,
   CLAUDE_ACCOUNT_CMD: optionalString,
   CLAUDE_BIN: optionalString,
-  CHAT_SEARCH_CMD: optionalString,
   QUOTA_DIR: optionalString,
   QUOTA_REFRESH_CMD: optionalString,
   GH_BIN: optionalString,
@@ -70,8 +69,6 @@ export interface Config {
   claudeAccountCmd: string;
   /** The `claude` executable, for account sign-in: `CLAUDE_BIN`, else `claude` found on PATH. */
   claudeBin: string;
-  /** Searches Claude Code transcripts for closed chats; title search only without it. */
-  chatSearchCmd: string;
   /** Plan usage readings per Claude account (`<name>.json`, `<name>.history.jsonl`). */
   quotaDir: string;
   /** Run as `<cmd> refresh` to update old readings; off when the file is missing. */
@@ -147,7 +144,6 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     pushSubject: e.PUSH_SUBJECT ?? 'mailto:push@modelboard.invalid',
     ghBin: e.GH_BIN ? untildify(e.GH_BIN, home) : 'gh',
     rgBin: e.RG_BIN ? untildify(e.RG_BIN, home) : 'rg',
-    chatSearchCmd: untildify(e.CHAT_SEARCH_CMD ?? '~/.local/bin/muxboard', home),
     agentHostSocket: untildify(e.AGENT_HOST_SOCKET ?? defaultSocketPath(e.XDG_RUNTIME_DIR), home),
     historyIndexPath: join(
       untildify(

@@ -133,7 +133,7 @@ export const tasksRouter = (
    */
   router.post('/tasks/:id/sessions', async (req, res) => {
     const input = parseWith(StartTaskSessionInput, req.body);
-    const { agent, item, created, message } = await sessions.startSession(
+    const { agent, created, message } = await sessions.startSession(
       taskOf(req.params),
       input,
       'owner',
@@ -147,7 +147,7 @@ export const tasksRouter = (
         source: 'user',
       });
     }
-    const response: StartTaskSessionResponse = { agent, item };
+    const response: StartTaskSessionResponse = { agent };
     res.status(created ? 201 : 200).json(response);
   });
 
