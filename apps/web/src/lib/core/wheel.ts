@@ -76,12 +76,6 @@ export const classifyWheel = (input: WheelInput): InputDevice => {
   return legacy % LEGACY_NOTCH === 0 && !derivedFromPixels ? 'mouse' : 'trackpad';
 };
 
-/** This event belongs to `stream`: it came soon enough after the stream's last one. */
-export const continuesStream = (stream: WheelStream, input: WheelInput): boolean => {
-  const gap = input.timeStamp - stream.lastAt;
-  return gap >= 0 && gap <= WHEEL_STREAM_GAP_MS;
-};
-
 /** Continues `stream` if this event belongs to it, or starts a new one. */
 export const nextWheelStream = (
   stream: WheelStream | null,
@@ -89,7 +83,8 @@ export const nextWheelStream = (
   overContent: boolean,
   preference: InputDevicePreference,
 ): WheelStream => {
-  if (stream && continuesStream(stream, input)) {
+  const gap = stream ? input.timeStamp - stream.lastAt : Infinity;
+  if (stream && gap >= 0 && gap <= WHEEL_STREAM_GAP_MS) {
     return { ...stream, lastAt: input.timeStamp };
   }
   return {

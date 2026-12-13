@@ -10,11 +10,8 @@ import type {
   Rect,
 } from '@modelboard/shared';
 
-/**
- * What an undo puts back: one gesture (a move, a drop into a slot, a resize, a divider drag), a
- * Tidy, an Arrange, an Arrange into screens, a cell's layout preset, or a closed window.
- */
-export type UndoKind = 'move' | 'resize' | 'tidy' | 'arrange' | 'screens' | 'layout' | 'close';
+/** What an undo puts back: one gesture, a Tidy or an Arrange, or a closed window. */
+export type UndoKind = 'move' | 'resize' | 'tidy' | 'arrange' | 'close';
 
 /** The action the next `undo` reverts. `id`s grow with every action recorded on any board. */
 export interface UndoTop {
@@ -26,12 +23,7 @@ export interface UndoTop {
 
 export type UndoAction =
   | { readonly kind: Exclude<UndoKind, 'close'>; readonly rects: ReadonlyMap<ItemId, Rect> }
-  | {
-      readonly kind: 'close';
-      readonly item: BoardItem;
-      /** Where the neighbours that grew into its slot were, or null. */
-      readonly rects: ReadonlyMap<ItemId, Rect> | null;
-    };
+  | { readonly kind: 'close'; readonly item: BoardItem };
 
 export type UndoEntry = UndoAction & { readonly id: number };
 

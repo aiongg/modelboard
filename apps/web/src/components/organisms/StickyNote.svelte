@@ -15,7 +15,6 @@
   import NoteMarkdown from '../molecules/NoteMarkdown.svelte';
   import { preloadNoteEditor } from '../molecules/noteEditorLoader.ts';
   import type { ItemChipView, WindowControls } from '../types.ts';
-  import MaximizeButton from '../molecules/MaximizeButton.svelte';
 
   interface Props {
     text: string;
@@ -152,7 +151,6 @@
       {#if controls.active}
         <NoteColorPicker {color} onPick={onColorChange} />
       {/if}
-      <MaximizeButton maximize={controls.maximize} />
       <IconButton icon={Trash} label="Delete note" size="sm" onclick={onDelete} />
     </span>
   </header>

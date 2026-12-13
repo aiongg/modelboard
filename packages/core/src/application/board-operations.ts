@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { newItemId } from '@modelboard/shared';
+import { defaultItemSize, newItemId, ORIGIN_ANCHOR, placeInRowRightOf } from '@modelboard/shared';
 import type {
   Agent,
   AgentId,
@@ -12,7 +12,6 @@ import type {
 import { z } from 'zod';
 import { applyItemPatch, nextZ } from '../domain/board-item.ts';
 import { InvalidInputError, NotFoundError, StaleVersionError } from '../domain/errors.ts';
-import { planItemPlacement } from '../domain/placement.ts';
 import type { Repositories } from '../domain/ports.ts';
 import { kindHandler, TEXT_EDITS_MAX } from './board-kinds.ts';
 import type { TextEdit } from './board-kinds.ts';
@@ -170,38 +169,35 @@ export const makeBoardOperations = (
       const create = kindHandler(input.kind).create;
       if (!create) throw new InvalidInputError(`A ${input.kind} cannot be created here`);
       const data = parseWith(create.input, input.data, `${input.kind} data`);
-      const { item, resized, workspaceId } = await tx.run(async (r) => {
+      const { item, workspaceId } = await tx.run(async (r) => {
         const caller = await callerOf(r, callerId);
-        const [workspace, board, items] = await Promise.all([
+        const [workspace, board, items, settings] = await Promise.all([
           r.workspaces.findById(caller.workspaceId),
           r.boards.findByWorkspace(caller.workspaceId),
           r.items.listByWorkspace(caller.workspaceId),
+          r.settings.get(),
         ]);
         if (!workspace || !board) throw new NotFoundError('workspace', caller.workspaceId);
         const anchor =
           input.near === undefined
             ? items.find((i) => i.kind === 'agent' && i.data.agentId === callerId)
             : await itemFor(r, caller, input.near);
-        const now = clock.now();
-        const placement = planItemPlacement(items, anchor, 1, now);
-        const [rect] = placement.rects;
+        const size = create.defaultSize ?? defaultItemSize(input.kind, settings.windowSize);
+        const [rect] = placeInRowRightOf(anchor ?? ORIGIN_ANCHOR, [size], items);
         if (!rect) throw new Error('placement returned no rect');
-        for (const moved of placement.resized) await r.items.update(moved);
         const maxZ = items.reduce<number | null>((max, i) => Math.max(max ?? i.z, i.z), null);
         const created = create.build(data, {
           boardId: board.id,
           itemId: newItemId(),
           rect,
           z: nextZ(maxZ),
-          now,
+          now: clock.now(),
           workspacePath: workspace.path,
           callerAgentId: callerId,
         });
         await r.items.insert(created);
-        return { item: created, resized: placement.resized, workspaceId: caller.workspaceId };
+        return { item: created, workspaceId: caller.workspaceId };
       });
-      for (const moved of resized)
-        events.publish(workspaceId, { type: 'board.item_upserted', item: moved });
       events.publish(workspaceId, { type: 'board.item_upserted', item });
       return refOf(item);
     },

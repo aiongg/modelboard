@@ -6,7 +6,6 @@
   import IconButton from '../atoms/IconButton.svelte';
   import type { WindowControls, WorkspaceFilesActions, WorkspaceFilesData } from '../types.ts';
   import FileViewer from './FileViewer.svelte';
-  import MaximizeButton from '../molecules/MaximizeButton.svelte';
 
   interface Props {
     files: WorkspaceFilesData;
@@ -21,8 +20,7 @@
     onNavigate: (path: string, line: number | null) => void;
     sidebar: FileSidebar;
     onSidebar: (sidebar: FileSidebar) => void;
-    /** Absent where window sizes are fixed (slots on large screens): no fit width. */
-    onFitWidth?: ((target: number, viewer: number) => void) | undefined;
+    onFitWidth: (target: number, viewer: number) => void;
     maxColumns: number | null;
     fit: boolean;
     onFitDone: () => void;
@@ -105,7 +103,6 @@
       </button>
     {/snippet}
     {#snippet trailing()}
-      <MaximizeButton maximize={controls.maximize} />
       <IconButton icon={X} label="Close file window" size="sm" onclick={onClose} />
     {/snippet}
   </FileViewer>

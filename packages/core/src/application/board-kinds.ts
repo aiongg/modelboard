@@ -6,6 +6,7 @@ import {
   GITHUB_ITEM_NOTE_MAX,
   GITHUB_NOTE_MAX,
   GITHUB_TITLE_MAX,
+  GRID_SIZE,
   GithubItemNotes,
   GithubNote,
   GithubNumbers,
@@ -34,6 +35,7 @@ import type {
   ItemKind,
   NoteItem,
   Rect,
+  Size,
   Timestamp,
 } from '@modelboard/shared';
 import { z } from 'zod';
@@ -120,6 +122,8 @@ export const applyTextEdits = (
 export interface KindCreate<Item extends BoardItem, Input extends z.ZodObject> {
   /** Fields carry `.describe()` texts; tool descriptions are built from them. */
   input: Input;
+  /** A size of its own for items created here; else the kind's size for new windows. */
+  defaultSize?: Size;
   build(input: z.output<Input>, ctx: KindCreateContext): Item;
 }
 
@@ -182,6 +186,8 @@ const note: KindHandler<NoteItem, typeof NoteCreateInput> = {
   attachmentText: (item) => Promise.resolve(item.data.text),
   create: {
     input: NoteCreateInput,
+    // A document rather than a sticky note.
+    defaultSize: { width: 20 * GRID_SIZE, height: 26 * GRID_SIZE },
     build: (input, ctx) => ({
       id: ctx.itemId,
       boardId: ctx.boardId,

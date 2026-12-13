@@ -12,13 +12,6 @@ export type ShortcutId =
   | 'previousWindow'
   | 'nextWindow'
   | 'zoomToWindow'
-  | 'levelWork'
-  | 'levelScan'
-  | 'levelOverview'
-  | 'screenLeft'
-  | 'screenRight'
-  | 'screenUp'
-  | 'screenDown'
   | 'undo'
   | 'focusField'
   | 'escape';
@@ -65,28 +58,11 @@ export const SHORTCUTS: readonly ShortcutSpec[] = [
   { id: 'nextWindow', label: 'Next window', binding: ']', whileTyping: false, repeats: true },
   {
     id: 'zoomToWindow',
-    label: "Go to the active window's screen",
+    label: 'Zoom to the active window',
     binding: 'Shift+2',
     whileTyping: false,
     repeats: false,
   },
-  ...(
-    [
-      ['levelWork', 'Work level (large screens)', 'Alt+1'],
-      ['levelScan', 'Scan level (large screens)', 'Alt+2'],
-      ['levelOverview', 'Overview level (large screens)', 'Alt+3'],
-      ['screenLeft', 'Screen to the left (Work)', 'Alt+ArrowLeft'],
-      ['screenRight', 'Screen to the right (Work)', 'Alt+ArrowRight'],
-      ['screenUp', 'Screen above (Work)', 'Alt+ArrowUp'],
-      ['screenDown', 'Screen below (Work)', 'Alt+ArrowDown'],
-    ] as const
-  ).map(([id, label, binding]): ShortcutSpec => ({
-    id,
-    label,
-    binding,
-    whileTyping: false,
-    repeats: false,
-  })),
   {
     id: 'undo',
     label: 'Undo the last window change',

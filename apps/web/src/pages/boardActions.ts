@@ -1,4 +1,5 @@
 import type { AgentId, ItemId } from '@modelboard/shared';
+import { centreOf } from '../lib/core/viewport.ts';
 import type { AgentsStore } from '../lib/state/agentsStore.svelte.ts';
 import type { BoardStore } from '../lib/state/boardStore.svelte.ts';
 import type { ViewportStore } from '../lib/state/viewportStore.svelte.ts';
@@ -10,16 +11,13 @@ export type Agents = Pick<AgentsStore, 'get' | 'attachItem'>;
 export const boardItemActions = (
   board: Board,
   agents: Agents,
-  camera: Pick<ViewportStore, 'reveal'>,
+  camera: Pick<ViewportStore, 'centreOn'>,
 ) => ({
-  /**
-   * Brings the item's window into view (large screens: Work on its cell) and raises it. False
-   * when it is not on the board.
-   */
+  /** Pans to the item's window and raises it. False when it is not on the board. */
   focusItem(itemId: ItemId): boolean {
     const item = board.items.get(itemId);
     if (!item) return false;
-    camera.reveal(item);
+    camera.centreOn(centreOf(item));
     board.bringToFront(item.id);
     board.commit(item.id);
     return true;

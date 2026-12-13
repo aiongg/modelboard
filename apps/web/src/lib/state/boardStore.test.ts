@@ -1,12 +1,10 @@
 import {
-  cellContentRect,
   EMPTY_USAGE,
   newAgentId,
   newBoardId,
   newItemId,
   newMessageId,
   newWorkspaceId,
-  presetSlots,
   type Agent,
   type AgentItem,
   type BoardId,
@@ -14,7 +12,6 @@ import {
   type BoardSnapshotResponse,
   type MessageAttachment,
   type NoteItem,
-  type Rect,
   type Timestamp,
 } from '@modelboard/shared';
 import { expect, it, vi } from 'vitest';
@@ -94,23 +91,6 @@ const pickupFixture = () => {
   };
   return { at, old, oldItem, pickUpAgent, sendMessage, journal, page };
 };
-
-it('opens a pickup in the slot split off the old window, which shrinks', async () => {
-  const { oldItem, page } = pickupFixture();
-  const { board } = page();
-  await board.load();
-  const full = cellContentRect({ col: 0, row: 0 });
-  board.setRect(oldItem.id, full);
-  board.commit(oldItem.id);
-  const id = board.pickUp(oldItem.data.agentId);
-  const added = id === null ? undefined : board.items.get(id);
-  const shrunk = board.items.get(oldItem.id);
-  if (!added || !shrunk) throw new Error('windows are missing');
-  expect(shrunk.width).toBeLessThan(full.width);
-  expect(shrunk.x + shrunk.width).toBeLessThanOrEqual(added.x);
-  expect(added.x + added.width).toBeLessThanOrEqual(full.x + full.width);
-  expect(added.height).toBe(full.height);
-});
 
 it('opens a pickup that sends nothing until the user continues, also across a reload', async () => {
   const { old, oldItem, pickUpAgent, sendMessage, page } = pickupFixture();
@@ -327,25 +307,6 @@ it('undoes a drag as one step, and a raise not at all', async () => {
   expect(board.items.get(id)).toMatchObject({ x: 0, y: 0, width: 192, height: 192 });
   expect(board.canUndo).toBe(false);
   expect(calls.map((c) => c.name)).toEqual(['updateItem']);
-});
-
-it('closing a window in a slot grows its neighbour over the slot, and Undo restores both', async () => {
-  const [left, right] = presetSlots('halves', { col: 0, row: 0 }) as [Rect, Rect];
-  let a: NoteItem | undefined;
-  let b: NoteItem | undefined;
-  const { page } = undoFixture((boardId) => [
-    (a = { ...noteOn(boardId), ...left }),
-    (b = { ...noteOn(boardId), ...right }),
-  ]);
-  const board = await page();
-  if (!a || !b) throw new Error('no notes');
-
-  board.deleteItem(a.id, { fill: true });
-  expect(board.items.get(b.id)).toMatchObject(cellContentRect({ col: 0, row: 0 }));
-  board.undo();
-  expect(board.items.get(b.id)).toMatchObject(right);
-  expect(board.items.get(a.id)).toMatchObject(left);
-  expect(board.canUndo).toBe(false);
 });
 
 it('brings a deleted note back with its unsaved text, created after the delete, also after a reload', async () => {

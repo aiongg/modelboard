@@ -18,25 +18,14 @@
     activeToolId?: Id | null;
     onSelect: (id: Id) => void;
     /** Shows the Tidy button, set apart below the item tools. */
-    onTidy?: (() => void) | undefined;
+    onTidy?: () => void;
     /** Adds Reflow to a menu beside the Tidy button. */
-    onReflow?: (() => void) | undefined;
-    /** Shows the Arrange into screens button in the Tidy button's place, without the menu. */
-    onArrangeScreens?: (() => void) | undefined;
+    onReflow?: () => void;
     /** Shows the Go to file button, right after the item tools. */
     onSearch?: () => void;
   }
 
-  let {
-    tools,
-    keys,
-    activeToolId = null,
-    onSelect,
-    onTidy,
-    onReflow,
-    onArrangeScreens,
-    onSearch,
-  }: Props = $props();
+  let { tools, keys, activeToolId = null, onSelect, onTidy, onReflow, onSearch }: Props = $props();
 
   const TIDY: ToolDefinition<'tidy'> = {
     id: 'tidy',
@@ -44,18 +33,6 @@
     icon: LayoutGrid,
     shortcut: null,
   };
-  const SCREENS: ToolDefinition<'tidy'> = {
-    id: 'tidy',
-    label: 'Arrange into screens',
-    icon: LayoutGrid,
-    shortcut: null,
-  };
-  /** The Tidy button's place: Arrange into screens, or Tidy with its menu. */
-  const arrange = $derived(
-    onArrangeScreens
-      ? { tool: SCREENS, run: onArrangeScreens }
-      : onTidy && { tool: TIDY, run: onTidy },
-  );
   const SEARCH: ToolDefinition<'search'> = {
     id: 'search',
     label: 'Go to file',
@@ -64,8 +41,8 @@
   };
   const searchIndex = $derived(tools.length);
   const tidyIndex = $derived(tools.length + (onSearch ? 1 : 0));
-  const menuIndex = $derived(tidyIndex + (arrange ? 1 : 0));
-  const buttonCount = $derived(menuIndex + (arrange?.tool === TIDY && onReflow ? 1 : 0));
+  const menuIndex = $derived(tidyIndex + (onTidy ? 1 : 0));
+  const buttonCount = $derived(menuIndex + (onTidy && onReflow ? 1 : 0));
 
   let menuOpen = $state(false);
   let menuAnchor = $state<HTMLElement>();
@@ -163,17 +140,17 @@
         }}
       />
     {/if}
-    {#if arrange}
+    {#if onTidy}
       <span class="divider" role="separator"></span>
       <ToolButton
-        tool={arrange.tool}
+        tool={TIDY}
         tabindex={focusIndex === tidyIndex ? 0 : -1}
         onActivate={() => {
           focusIndex = tidyIndex;
-          arrange.run();
+          onTidy();
         }}
       />
-      {#if onTidy && onReflow && arrange.tool === TIDY}
+      {#if onReflow}
         <span class="menu-anchor" bind:this={menuAnchor}>
           <Tooltip text="More ways to arrange">
             <IconButton

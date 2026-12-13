@@ -2,7 +2,7 @@
   import Bot from '@lucide/svelte/icons/bot';
   import { tap } from '../../lib/actions/tap.ts';
   import { whenVisible } from '../../lib/actions/visible.ts';
-  import { chatExcerpt, groupTranscript } from '../../lib/core/transcript.ts';
+  import { groupTranscript } from '../../lib/core/transcript.ts';
   import Icon from '../atoms/Icon.svelte';
   import PickupWaiting from '../molecules/PickupWaiting.svelte';
   import UsageBadge from '../molecules/UsageBadge.svelte';
@@ -14,22 +14,19 @@
     chat: AgentChatData;
     /** From the `BoardWindow` around the agent. */
     controls: WindowControls;
-    /** Show the model and usage row (small screens; a card in Scan is too small to read it). */
+    /** Show the model and usage row (small screens; a zoomed-out window is too far to read it). */
     meta: boolean;
-    /** A card at the Scan level: the last message and the start of the reply, no transcript. */
-    excerpt?: boolean;
     /** The chat should be fetched: the preview is on screen. */
     onLoad: () => void;
     /** A tap (not a drag): open the agent full screen. */
     onOpen: () => void;
   }
 
-  let { chat, controls, meta, excerpt = false, onLoad, onOpen }: Props = $props();
+  let { chat, controls, meta, onLoad, onOpen }: Props = $props();
 
   const groups = $derived(
     groupTranscript({ entries: chat.entries, delta: chat.delta, outbox: chat.outbox }),
   );
-  const short = $derived(excerpt ? chatExcerpt(groups) : null);
   const modelName = $derived(
     chat.models.find((m) => m.id === chat.agent.model)?.displayName ?? chat.agent.model,
   );
@@ -66,30 +63,17 @@
         <span class="handle"><Icon icon={Bot} size={16} /></span>
       {/snippet}
     </ChatHeader>
-    {#if short}
-      <div class="excerpt">
-        {#if short.ask}<p class="ask">{short.ask}</p>{/if}
-        {#if short.reply}
-          <p class="reply">{short.reply}</p>
-        {:else if live}
-          <p class="reply status">{live.text}</p>
-        {:else if !short.ask}
-          <p class="reply status">{chat.loaded ? 'No messages yet' : 'Loading…'}</p>
-        {/if}
-      </div>
-    {:else}
-      <Transcript
-        {groups}
-        running={chat.agent.status !== 'idle' && chat.agent.status !== 'error'}
-        {live}
-        loading={!chat.loaded}
-        variant="preview"
-        agentTitle={chat.agentTitle}
-        sentChip={chat.sentChip}
-        writtenChip={chat.writtenChip}
-        empty={chat.agent.pendingPickup ? waiting : undefined}
-      />
-    {/if}
+    <Transcript
+      {groups}
+      running={chat.agent.status !== 'idle' && chat.agent.status !== 'error'}
+      {live}
+      loading={!chat.loaded}
+      variant="preview"
+      agentTitle={chat.agentTitle}
+      sentChip={chat.sentChip}
+      writtenChip={chat.writtenChip}
+      empty={chat.agent.pendingPickup ? waiting : undefined}
+    />
     {#snippet waiting()}
       {#if chat.agent.pendingPickup}
         <PickupWaiting title={chat.agent.pendingPickup.title} />
@@ -137,46 +121,6 @@
     flex-direction: column;
     min-height: 0;
     zoom: var(--board-preview-zoom);
-  }
-
-  .excerpt {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: var(--space-1);
-    min-height: 0;
-    padding: var(--space-1) var(--space-2) var(--space-2);
-    overflow: hidden;
-    font-size: var(--text-md);
-    line-height: 1.35;
-  }
-
-  .excerpt p {
-    margin: 0;
-    overflow: hidden;
-    overflow-wrap: anywhere;
-  }
-
-  .ask {
-    flex: none;
-    padding: 2px var(--space-2);
-    border-radius: var(--radius-sm);
-    background: var(--color-accent-soft);
-    font-weight: var(--weight-medium);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .reply {
-    flex: 1;
-    min-height: 0;
-    color: var(--color-ink);
-    white-space: pre-line;
-    mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5em), transparent);
-  }
-
-  .status {
-    color: var(--color-ink-muted);
   }
 
   .handle {
