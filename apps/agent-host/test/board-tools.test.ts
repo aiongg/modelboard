@@ -14,7 +14,7 @@ import {
   runMigrations,
   systemClock,
 } from '@modelboard/core';
-import { newAgentId, newItemId, newWorkspaceId } from '@modelboard/shared';
+import { newAgentId, newItemId, newProjectId } from '@modelboard/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { forwardedHostTools, hostTools } from '../src/tools/index.ts';
 
@@ -42,11 +42,11 @@ describe('board tools', () => {
       git: NO_GIT,
     };
     const useCases = makeUseCases(deps);
-    const { workspace } = await useCases.workspaces.openWorkspace({
-      id: newWorkspaceId(),
+    const { project } = await useCases.projects.openProject({
+      id: newProjectId(),
       path: '/',
     });
-    const { agent } = await useCases.agents.createAgent(workspace.id, {
+    const { agent } = await useCases.agents.createAgent(project.id, {
       agentId: newAgentId(),
       itemId: newItemId(),
       x: 0,

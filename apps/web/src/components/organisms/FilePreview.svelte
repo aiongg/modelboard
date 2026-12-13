@@ -5,11 +5,11 @@
   import { whenVisible } from '../../lib/actions/visible.ts';
   import { fileTitle, firstLines, formatBytes } from '../../lib/core/files.ts';
   import Icon from '../atoms/Icon.svelte';
-  import type { WindowControls, WorkspaceFilesActions, WorkspaceFilesData } from '../types.ts';
+  import type { WindowControls, ProjectFilesActions, ProjectFilesData } from '../types.ts';
 
   interface Props {
-    files: WorkspaceFilesData;
-    actions: WorkspaceFilesActions;
+    files: ProjectFilesData;
+    actions: ProjectFilesActions;
     path: string;
     rootName: string;
     /** From the `BoardWindow` around the file. */

@@ -4,7 +4,7 @@ import {
   newAgentId,
   newBoardId,
   newItemId,
-  newWorkspaceId,
+  newProjectId,
 } from '@modelboard/shared';
 import type {
   AgentId,
@@ -13,7 +13,7 @@ import type {
   EntryId,
   PickupSnapshot,
   Timestamp,
-  Workspace,
+  Project,
 } from '@modelboard/shared';
 import { sql } from 'kysely';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -45,8 +45,8 @@ const setup = async (dialect: DatabaseDialect) => {
 const time = (n: number): Timestamp =>
   new Date(Date.UTC(2026, 0, 1, 0, 0, n)).toISOString() as Timestamp;
 
-const workspace = (path: string, fields: Partial<Workspace> = {}): Workspace => ({
-  id: newWorkspaceId(),
+const project = (path: string, fields: Partial<Project> = {}): Project => ({
+  id: newProjectId(),
   path,
   open: true,
   tabIndex: 0,
@@ -55,16 +55,16 @@ const workspace = (path: string, fields: Partial<Workspace> = {}): Workspace => 
   ...fields,
 });
 
-/** A workspace with its board. */
+/** A project with its board. */
 const seedBoard = async (repos: Repositories, path = '/w'): Promise<Board> => {
-  const w = workspace(path);
+  const w = project(path);
   const board: Board = {
     id: newBoardId(),
-    workspaceId: w.id,
+    projectId: w.id,
     createdAt: time(0),
     updatedAt: time(0),
   };
-  await repos.workspaces.insert(w);
+  await repos.projects.insert(w);
   await repos.boards.insert(board);
   return board;
 };
@@ -89,7 +89,7 @@ const agentOn = (board: Board, n = 0) =>
   buildAgent(
     {
       id: newAgentId(),
-      workspaceId: board.workspaceId,
+      projectId: board.projectId,
       title: DEFAULT_AGENT_TITLE,
       model: 'sonnet',
       effort: 'medium',
@@ -131,36 +131,36 @@ const rejects = async (promise: Promise<unknown>): Promise<void> => {
 };
 
 describe.each(testDialects)('repositories on %s', (dialect) => {
-  it('workspaces: store, find, order and the highest open tab', async () => {
+  it('projects: store, find, order and the highest open tab', async () => {
     const { repos } = await setup(dialect);
-    expect(await repos.workspaces.list()).toEqual([]);
-    expect(await repos.workspaces.maxTabIndex()).toBeNull();
+    expect(await repos.projects.list()).toEqual([]);
+    expect(await repos.projects.maxTabIndex()).toBeNull();
 
-    const a = workspace('/a', { tabIndex: 3, lastOpenedAt: time(1) });
-    const b = workspace('/b', { tabIndex: 7, open: false, lastOpenedAt: time(2) });
-    const c = workspace('/c', { tabIndex: 1, lastOpenedAt: time(2) });
-    for (const w of [a, b, c]) await repos.workspaces.insert(w);
+    const a = project('/a', { tabIndex: 3, lastOpenedAt: time(1) });
+    const b = project('/b', { tabIndex: 7, open: false, lastOpenedAt: time(2) });
+    const c = project('/c', { tabIndex: 1, lastOpenedAt: time(2) });
+    for (const w of [a, b, c]) await repos.projects.insert(w);
 
-    expect(await repos.workspaces.findById(a.id)).toEqual(a);
-    expect(await repos.workspaces.findByPath('/b')).toEqual(b);
-    expect(await repos.workspaces.findByPath('/nope')).toBeUndefined();
+    expect(await repos.projects.findById(a.id)).toEqual(a);
+    expect(await repos.projects.findByPath('/b')).toEqual(b);
+    expect(await repos.projects.findByPath('/nope')).toBeUndefined();
     const sameTime = [b, c].sort((x, y) => (x.id < y.id ? -1 : 1));
-    expect(await repos.workspaces.list()).toEqual([...sameTime, a]);
-    expect(await repos.workspaces.maxTabIndex()).toBe(3);
+    expect(await repos.projects.list()).toEqual([...sameTime, a]);
+    expect(await repos.projects.maxTabIndex()).toBe(3);
 
-    await repos.workspaces.update({ ...b, open: true, tabIndex: 9 });
-    expect(await repos.workspaces.findById(b.id)).toMatchObject({ open: true, tabIndex: 9 });
-    expect(await repos.workspaces.maxTabIndex()).toBe(9);
+    await repos.projects.update({ ...b, open: true, tabIndex: 9 });
+    expect(await repos.projects.findById(b.id)).toMatchObject({ open: true, tabIndex: 9 });
+    expect(await repos.projects.maxTabIndex()).toBe(9);
 
-    await rejects(repos.workspaces.insert(workspace('/a')));
-    await rejects(repos.workspaces.insert({ ...a, path: '/other' }));
+    await rejects(repos.projects.insert(project('/a')));
+    await rejects(repos.projects.insert({ ...a, path: '/other' }));
   });
 
-  it('boards: one per workspace', async () => {
+  it('boards: one per project', async () => {
     const { repos } = await setup(dialect);
     const board = await seedBoard(repos);
     expect(await repos.boards.findById(board.id)).toEqual(board);
-    expect(await repos.boards.findByWorkspace(board.workspaceId)).toEqual(board);
+    expect(await repos.boards.findByProject(board.projectId)).toEqual(board);
     expect(await repos.boards.findById(newBoardId())).toBeUndefined();
     await rejects(repos.boards.insert({ ...board, id: newBoardId() }));
   });
@@ -169,7 +169,7 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
     const { repos, database } = await setup(dialect);
     const board = await seedBoard(repos);
     expect(await repos.items.maxZ(board.id)).toBeNull();
-    expect(await repos.items.listByWorkspace(board.workspaceId)).toEqual([]);
+    expect(await repos.items.listByProject(board.projectId)).toEqual([]);
 
     const top = note(board, { z: 5 });
     const early = note(board, { z: 2, createdAt: time(1) });
@@ -179,19 +179,14 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
     const window = windowOf(board, agent.id, -3);
     for (const item of [top, late, early, window]) await repos.items.insert(item);
 
-    expect(await repos.items.listByWorkspace(board.workspaceId)).toEqual([
-      window,
-      early,
-      late,
-      top,
-    ]);
+    expect(await repos.items.listByProject(board.projectId)).toEqual([window, early, late, top]);
     expect(await repos.items.findById(top.id)).toEqual({
       item: top,
-      workspaceId: board.workspaceId,
+      projectId: board.projectId,
     });
     expect(await repos.items.findByAgent(agent.id)).toEqual({
       item: window,
-      workspaceId: board.workspaceId,
+      projectId: board.projectId,
     });
     expect(await repos.items.findByAgent(newAgentId())).toBeUndefined();
     expect(await repos.items.maxZ(board.id)).toBe(5);
@@ -234,7 +229,7 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
       .execute();
     const warnings: object[] = [];
     const logged = createRepositories(database.db, { warn: (d) => warnings.push(d) });
-    expect((await logged.items.listByWorkspace(board.workspaceId)).map((i) => i.id)).toEqual([
+    expect((await logged.items.listByProject(board.projectId)).map((i) => i.id)).toEqual([
       window.id,
       early.id,
       late.id,
@@ -243,7 +238,7 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
     expect(await logged.items.maxZ(board.id)).toBe(9);
   });
 
-  it('agents: store, list by workspace, window, status and activity', async () => {
+  it('agents: store, list by project, window, status and activity', async () => {
     const { repos } = await setup(dialect);
     const board = await seedBoard(repos);
     const other = await seedBoard(repos, '/other');
@@ -258,8 +253,8 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
 
     expect(await repos.agents.findById(second.id)).toEqual(second);
     expect(await repos.agents.findById(newAgentId())).toBeUndefined();
-    expect(await repos.agents.listByWorkspace(board.workspaceId)).toEqual([first, second, closed]);
-    expect(await repos.agents.listClosedByWorkspace(board.workspaceId)).toEqual([closed]);
+    expect(await repos.agents.listByProject(board.projectId)).toEqual([first, second, closed]);
+    expect(await repos.agents.listClosedByProject(board.projectId)).toEqual([closed]);
     expect((await repos.agents.listWithWindow()).map((a) => a.id)).toEqual([
       elsewhere.id,
       first.id,

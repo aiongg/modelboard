@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { AgentStatus, AgentTitle } from './agent.ts';
 import { MachineId, MachineName, MESSAGE_TEXT_MAX } from './api.ts';
-import { AgentId, MessageId, WorkspaceId } from './ids.ts';
+import { AgentId, MessageId, ProjectId } from './ids.ts';
 import { Timestamp } from './timestamps.ts';
 
 /**
@@ -68,8 +68,8 @@ export const PeerAgent = z.object({
   id: AgentId,
   title: AgentTitle,
   status: AgentStatus,
-  workspaceId: WorkspaceId,
-  /** The workspace's folder on its machine. */
+  projectId: ProjectId,
+  /** The project's folder on its machine. */
   folder: z.string(),
   lastActivityAt: Timestamp.nullable(),
 });
@@ -83,7 +83,7 @@ export type PeerAgentDetail = z.infer<typeof PeerAgentDetail>;
 
 /**
  * Hub → machine and machine → hub:
- * - GET `<base>/agents` → `PeerAgentsResponse`: agents with a window, in every workspace.
+ * - GET `<base>/agents` → `PeerAgentsResponse`: agents with a window, in every project.
  * - GET `<base>/agents/<id>` → `PeerAgentResponse`; 404 for an unknown agent.
  * - POST `<base>/agents/<id>/messages` `PeerSendInput` → 202. Safe to retry with the same
  *   `messageId`. 403 when `sender.machineId` is not the machine the request came from, 429

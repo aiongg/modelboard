@@ -12,9 +12,9 @@ import type { HttpClient } from './httpClient.ts';
 
 /** Ids the client makes are learned before the request leaves, so a retry after a reload finds them. */
 export const createHttpBoardGateway = (http: HttpClient, routes?: MachineRoutes): BoardGateway => ({
-  async getSnapshot(workspaceId) {
-    const snapshot = await http.get(apiPaths.workspaceBoard(workspaceId), BoardSnapshotResponse);
-    routes?.follow(workspaceId, [
+  async getSnapshot(projectId) {
+    const snapshot = await http.get(apiPaths.projectBoard(projectId), BoardSnapshotResponse);
+    routes?.follow(projectId, [
       snapshot.board.id,
       ...snapshot.items.map((i) => i.id),
       ...snapshot.agents.map((a) => a.id),
@@ -25,9 +25,9 @@ export const createHttpBoardGateway = (http: HttpClient, routes?: MachineRoutes)
     routes?.follow(boardId, [input.id]);
     return (await http.post(apiPaths.boardItems(boardId), input, BoardItemResponse)).item;
   },
-  createAgent(workspaceId, input) {
-    routes?.follow(workspaceId, [input.agentId, input.itemId]);
-    return http.post(apiPaths.workspaceAgents(workspaceId), input, CreateAgentResponse);
+  createAgent(projectId, input) {
+    routes?.follow(projectId, [input.agentId, input.itemId]);
+    return http.post(apiPaths.projectAgents(projectId), input, CreateAgentResponse);
   },
   async openAgentWindow(agentId, input) {
     routes?.follow(agentId, [input.itemId]);
@@ -37,11 +37,11 @@ export const createHttpBoardGateway = (http: HttpClient, routes?: MachineRoutes)
     routes?.follow(fromAgentId, [input.agentId, input.itemId]);
     return http.post(apiPaths.agentPickup(fromAgentId), input, PickUpAgentResponse);
   },
-  async listClosedChats(workspaceId, query) {
-    const path = apiPaths.workspaceClosedChats(workspaceId, query);
+  async listClosedChats(projectId, query) {
+    const path = apiPaths.projectClosedChats(projectId, query);
     const { chats } = await http.get(path, ListClosedChatsResponse);
     routes?.follow(
-      workspaceId,
+      projectId,
       chats.map((c) => c.agent.id),
     );
     return chats;

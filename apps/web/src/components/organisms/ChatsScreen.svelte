@@ -12,31 +12,31 @@
   import TextInput from '../atoms/TextInput.svelte';
   import ChatListItem from '../molecules/ChatListItem.svelte';
   import NavSection from '../molecules/NavSection.svelte';
-  import WorkspaceListItem from '../molecules/WorkspaceListItem.svelte';
-  import type { ChatView, WorkspaceChatView, WorkspaceView } from '../types.ts';
+  import ProjectListItem from '../molecules/ProjectListItem.svelte';
+  import type { ChatView, ProjectChatView, ProjectView } from '../types.ts';
 
   interface Props {
-    /** Search text over chats and workspaces. */
+    /** Search text over chats and projects. */
     query: string;
     onQuery: (query: string) => void;
-    /** Chats of every workspace that need the user (matching the query), most urgent first. */
-    needsYou: readonly WorkspaceChatView[];
-    /** The other chats with a window, of every workspace (matching the query), newest first. */
-    recent: readonly WorkspaceChatView[];
-    onSelectChat: (chat: WorkspaceChatView) => void;
-    /** Label of the shown workspace, whose closed chats a search covers; null when none. */
-    closedWorkspace: string | null;
-    /** While searching: the shown workspace's closed chats that match. */
+    /** Chats of every project that need the user (matching the query), most urgent first. */
+    needsYou: readonly ProjectChatView[];
+    /** The other chats with a window, of every project (matching the query), newest first. */
+    recent: readonly ProjectChatView[];
+    onSelectChat: (chat: ProjectChatView) => void;
+    /** Label of the shown project, whose closed chats a search covers; null when none. */
+    closedProject: string | null;
+    /** While searching: the shown project's closed chats that match. */
     closed: readonly ChatView[];
     onSelectClosed: (id: string) => void;
     /** Message search for the query is still running. */
     searchingChats: boolean;
-    /** While searching: workspaces that match. */
-    workspaces: readonly WorkspaceView[];
-    onSelectWorkspace: (id: string) => void;
-    /** Names the shown workspace and switches it; replaces the title when given. */
+    /** While searching: projects that match. */
+    projects: readonly ProjectView[];
+    onSelectProject: (id: string) => void;
+    /** Names the shown project and switches it; replaces the title when given. */
     switcher?: Snippet | undefined;
-    /** Starts a chat in the shown workspace; absent when none is shown. */
+    /** Starts a chat in the shown project; absent when none is shown. */
     onNewChat?: (() => void) | undefined;
     onSettings: () => void;
     /** Opens search over earlier chats. */
@@ -54,12 +54,12 @@
     needsYou,
     recent,
     onSelectChat,
-    closedWorkspace,
+    closedProject,
     closed,
     onSelectClosed,
     searchingChats,
-    workspaces,
-    onSelectWorkspace,
+    projects,
+    onSelectProject,
     switcher,
     onNewChat,
     onSettings,
@@ -79,16 +79,16 @@
     if (event.key !== 'Enter') return;
     const chat = needsYou[0] ?? recent[0];
     const other = closed[0];
-    const workspace = workspaces[0];
-    if (!chat && !other && !workspace) return;
+    const project = projects[0];
+    if (!chat && !other && !project) return;
     event.preventDefault();
     if (chat) onSelectChat(chat);
     else if (other) onSelectClosed(other.id);
-    else if (workspace) onSelectWorkspace(workspace.id);
+    else if (project) onSelectProject(project.id);
   }
 </script>
 
-{#snippet chatRow(chat: WorkspaceChatView)}
+{#snippet chatRow(chat: ProjectChatView)}
   <ChatListItem
     large
     title={chat.title}
@@ -98,7 +98,7 @@
     status={chat.status}
     turnStartedAt={chat.turnStartedAt}
     closed={chat.closed}
-    workspace={chat.workspace}
+    project={chat.project}
     onSelect={() => {
       onSelectChat(chat);
     }}
@@ -115,8 +115,8 @@
     {#if onNewChat}
       <IconButton
         icon={Plus}
-        label={closedWorkspace ? `New chat in ${closedWorkspace}` : 'New chat'}
-        title={closedWorkspace ? `New chat in ${closedWorkspace}` : 'New chat'}
+        label={closedProject ? `New chat in ${closedProject}` : 'New chat'}
+        title={closedProject ? `New chat in ${closedProject}` : 'New chat'}
         onclick={onNewChat}
       />
     {/if}
@@ -154,8 +154,8 @@
       </NavSection>
     {/if}
 
-    {#if searching && closedWorkspace !== null && (closed.length > 0 || searchingChats)}
-      <NavSection label="Closed" detail={closedWorkspace} items={closed} limit={null}>
+    {#if searching && closedProject !== null && (closed.length > 0 || searchingChats)}
+      <NavSection label="Closed" detail={closedProject} items={closed} limit={null}>
         {#snippet row(chat: ChatView)}
           <ChatListItem
             large
@@ -177,19 +177,19 @@
       </NavSection>
     {/if}
 
-    {#if searching && workspaces.length > 0}
-      <NavSection label="Workspaces" items={workspaces} limit={null}>
-        {#snippet row(workspace: WorkspaceView)}
-          <WorkspaceListItem
-            name={baseName(workspace.path)}
-            path={workspace.path}
-            open={workspace.open}
-            current={workspace.current}
-            activity={workspace.activity}
-            machine={workspace.machine}
-            offline={workspace.offline}
+    {#if searching && projects.length > 0}
+      <NavSection label="Projects" items={projects} limit={null}>
+        {#snippet row(project: ProjectView)}
+          <ProjectListItem
+            name={baseName(project.path)}
+            path={project.path}
+            open={project.open}
+            current={project.current}
+            activity={project.activity}
+            machine={project.machine}
+            offline={project.offline}
             onSelect={() => {
-              onSelectWorkspace(workspace.id);
+              onSelectProject(project.id);
             }}
           />
         {/snippet}

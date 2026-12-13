@@ -8,7 +8,7 @@ import type {
 } from '@modelboard/shared';
 
 /**
- * Which instance each workspace, board, item and agent lives on. `null` is this instance, which
+ * Which instance each project, board, item and agent lives on. `null` is this instance, which
  * is also where an id not seen yet goes. What it learns outlives the page, so writes saved for
  * later reach the right machine after a reload, also while that machine is offline.
  */

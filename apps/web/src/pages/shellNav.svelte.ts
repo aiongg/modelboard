@@ -1,5 +1,5 @@
-import type { WorkspaceId } from '@modelboard/shared';
-import { needsYou, recentChats, workspaceActivity } from '../lib/core/attention.ts';
+import type { ProjectId } from '@modelboard/shared';
+import { needsYou, recentChats, projectActivity } from '../lib/core/attention.ts';
 import { filterByPath } from '../lib/core/tabs.ts';
 import type { Tab } from '../lib/routing/tabs.ts';
 import type { AgentsStore } from '../lib/state/agentsStore.svelte.ts';
@@ -8,15 +8,9 @@ import type { ChatActivityStore } from '../lib/state/chatActivityStore.svelte.ts
 import type { DevicePrefsStore } from '../lib/state/devicePrefsStore.svelte.ts';
 import type { LayoutStore } from '../lib/state/layoutStore.svelte.ts';
 import type { MachinesStore } from '../lib/state/machinesStore.svelte.ts';
-import type { WorkspacesStore } from '../lib/state/workspacesStore.svelte.ts';
+import type { ProjectsStore } from '../lib/state/projectsStore.svelte.ts';
 import { chatAttention } from './chatAttention.ts';
-import {
-  chatSnippets,
-  chatViews,
-  tabViews,
-  workspaceChatViews,
-  workspaceViews,
-} from './navViews.ts';
+import { chatSnippets, chatViews, tabViews, projectChatViews, projectViews } from './navViews.ts';
 
 /** Waits for a pause in typing before searching message text on the server. */
 const CHAT_SEARCH_DELAY_MS = 250;
@@ -25,13 +19,13 @@ const CHAT_SEARCH_DELAY_MS = 250;
 const NAV_CLOCK_MS = 30_000;
 
 export interface ShellNavDeps {
-  readonly workspaces: WorkspacesStore;
+  readonly projects: ProjectsStore;
   readonly machines: MachinesStore;
   readonly agents: AgentsStore;
   readonly chatActivity: ChatActivityStore;
   readonly layout: LayoutStore;
   readonly devicePrefs: DevicePrefsStore;
-  /** The shown workspace's board. */
+  /** The shown project's board. */
   readonly board: () => BoardStore | null;
   /** Small screens' tab; null on large screens. */
   readonly tab: () => Tab | null;
@@ -39,16 +33,16 @@ export interface ShellNavDeps {
 
 /**
  * The navigation's state and what it lists: the drawer or pinned column, its search, and the
- * views of workspaces and chats that the side navigation, the workspace tabs and the Chats tab
+ * views of projects and chats that the side navigation, the project tabs and the Chats tab
  * show. Construct it while a component initialises: it runs effects.
  */
 export class ShellNav {
   drawerOpen = $state(false);
   query = $state('');
   #now = $state(Date.now());
-  /** Snippets of the chats whose messages match, by agent id, for one workspace and query. */
+  /** Snippets of the chats whose messages match, by agent id, for one project and query. */
   #chatHits = $state<{
-    workspaceId: WorkspaceId;
+    projectId: ProjectId;
     query: string;
     snippets: ReadonlyMap<string, string | null>;
   } | null>(null);
@@ -63,22 +57,22 @@ export class ShellNav {
   readonly attention = $derived.by(() =>
     chatAttention(this.#deps.board(), this.#deps.chatActivity, this.#deps.agents),
   );
-  readonly #activity = $derived(workspaceActivity(this.attention));
+  readonly #activity = $derived(projectActivity(this.attention));
 
   readonly tabs = $derived.by(() =>
-    tabViews(this.#deps.workspaces, this.#deps.machines, this.#activity),
+    tabViews(this.#deps.projects, this.#deps.machines, this.#activity),
   );
   readonly activeTab = $derived.by(() =>
-    this.tabs.find((t) => t.id === this.#deps.workspaces.activeId),
+    this.tabs.find((t) => t.id === this.#deps.projects.activeId),
   );
-  readonly workspaces = $derived.by(() =>
-    workspaceViews(this.#deps.workspaces, this.#deps.machines, this.#activity),
+  readonly projects = $derived.by(() =>
+    projectViews(this.#deps.projects, this.#deps.machines, this.#activity),
   );
-  readonly filteredWorkspaces = $derived(filterByPath(this.workspaces, this.query));
+  readonly filteredProjects = $derived(filterByPath(this.projects, this.query));
 
   readonly chatQuery = $derived(this.query.trim());
   readonly #currentHits = $derived.by(() =>
-    this.#chatHits?.workspaceId === this.#deps.board()?.workspaceId &&
+    this.#chatHits?.projectId === this.#deps.board()?.projectId &&
     this.#chatHits?.query === this.chatQuery
       ? this.#chatHits.snippets
       : null,
@@ -90,19 +84,19 @@ export class ShellNav {
     chatViews(this.#deps.board(), this.chatQuery, this.#currentHits, this.#deps.agents, this.#now),
   );
   readonly needingYou = $derived(needsYou(this.attention));
-  /** Chats of every workspace that need the user and match the query, most urgent first. */
+  /** Chats of every project that need the user and match the query, most urgent first. */
   readonly needsYouViews = $derived.by(() =>
-    workspaceChatViews(this.needingYou, this.chatQuery, this.#deps.workspaces, this.#now),
+    projectChatViews(this.needingYou, this.chatQuery, this.#deps.projects, this.#now),
   );
-  /** While searching on the Chats tab: the shown workspace's closed chats that match. */
+  /** While searching on the Chats tab: the shown project's closed chats that match. */
   readonly closed = $derived(this.chats.filter((c) => c.closed));
-  /** Small screens' Chats tab: the other chats of every workspace, newest first. */
+  /** Small screens' Chats tab: the other chats of every project, newest first. */
   readonly recent = $derived.by(() =>
     this.#deps.tab() === 'chats'
-      ? workspaceChatViews(
+      ? projectChatViews(
           recentChats(this.attention),
           this.chatQuery,
-          this.#deps.workspaces,
+          this.#deps.projects,
           this.#now,
         )
       : [],
@@ -133,7 +127,7 @@ export class ShellNav {
           (chats) => {
             if (!current) return;
             this.#chatHits = {
-              workspaceId: board.workspaceId,
+              projectId: board.projectId,
               query,
               snippets: chatSnippets(chats),
             };
@@ -143,7 +137,7 @@ export class ShellNav {
             // Title matches still show; stop waiting for message matches.
             if (current) {
               this.#chatHits = {
-                workspaceId: board.workspaceId,
+                projectId: board.projectId,
                 query,
                 snippets: chatSnippets([]),
               };

@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { newAgentId, newItemId, newWorkspaceId } from '@modelboard/shared';
+import { newAgentId, newItemId, newProjectId } from '@modelboard/shared';
 import type { EntryId, Timestamp } from '@modelboard/shared';
 import { sql } from 'kysely';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -47,8 +47,9 @@ const shapeOf = async ({ db, dialect }: TestDatabase): Promise<Shape> => {
       where type = 'table' and name not like 'sqlite_%' and name not like 'kysely_%'
     `.execute(db);
     for (const { name } of tables) {
+      // `xinfo` lists generated columns too, as information_schema does on PostgreSQL.
       const { rows } = await sql<{ name: string; notnull: number; pk: number }>`
-        select name, "notnull", pk from pragma_table_info(${name})
+        select name, "notnull", pk from pragma_table_xinfo(${name})
       `.execute(db);
       // SQLite lets a text primary key hold null unless declared NOT NULL; PostgreSQL never does.
       shape[name] = Object.fromEntries(rows.map((c) => [c.name, c.notnull === 0 && c.pk === 0]));
@@ -106,16 +107,16 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
       git: NO_GIT,
     });
 
-    const { workspace } = await useCases.workspaces.openWorkspace({
-      id: newWorkspaceId(),
+    const { project } = await useCases.projects.openProject({
+      id: newProjectId(),
       path: '~/proj',
     });
-    expect(await repos.workspaces.findById(workspace.id)).toMatchObject({
+    expect(await repos.projects.findById(project.id)).toMatchObject({
       open: true,
       tabIndex: 0,
     });
 
-    const { board } = await useCases.workspaces.getBoardSnapshot(workspace.id);
+    const { board } = await useCases.projects.getBoardSnapshot(project.id);
     const noteId = newItemId();
     await useCases.items.createItem(board.id, { id: noteId, kind: 'note', x: 5.25, y: -3.5 });
     await useCases.items.updateItem(noteId, { data: { text: 'hi' } });
@@ -131,7 +132,7 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
     await useCases.settings.updateSettings({ windowSize: 'large' });
     expect((await useCases.settings.getSettings()).windowSize).toBe('large');
 
-    const { agent } = await useCases.agents.createAgent(workspace.id, {
+    const { agent } = await useCases.agents.createAgent(project.id, {
       agentId: newAgentId(),
       itemId: newItemId(),
       x: 0,
@@ -175,5 +176,29 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
 
     const { rows } = await sql<{ n: number }>`select count(*) as n from agent_marks`.execute(db);
     expect(rows[0]?.n).toBe(2);
+  });
+});
+
+describe.each(testDialects)('migration 0011 on %s', (dialect) => {
+  it('keeps the names workers on earlier releases read', async () => {
+    const { db } = await database(dialect);
+    const id = newProjectId();
+    const now = '2026-01-01T00:00:00.000Z';
+    await sql`
+      insert into projects (id, path, open, tab_index, created_at, last_opened_at)
+      values (${id}, '/srv/app', 1, 0, ${now}, ${now})
+    `.execute(db);
+    await sql`
+      insert into boards (id, project_id, created_at, updated_at)
+      values (${newItemId()}, ${id}, ${now}, ${now})
+    `.execute(db);
+
+    const boards = await sql<{ workspace_id: string }>`
+      select workspace_id from boards where workspace_id = ${id}
+    `.execute(db);
+    expect(boards.rows).toEqual([{ workspace_id: id }]);
+    const listed = await sql<{ path: string }>`select path from workspaces`.execute(db);
+    expect(listed.rows).toEqual([{ path: '/srv/app' }]);
+    await sql`select workspace_id from agents`.execute(db);
   });
 });

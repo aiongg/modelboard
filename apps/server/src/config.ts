@@ -63,7 +63,7 @@ export interface Config {
   pairedMachinesFile: string;
   /** As a machine: the hub this instance is paired with (hub-link.json, mode 0600). */
   hubLinkFile: string;
-  /** Workspaces and folder browsing are confined to this directory. */
+  /** Projects and folder browsing are confined to this directory. */
   homeDir: string;
   claudeAccountCmd: string;
   /** The `claude` executable, for account sign-in: `CLAUDE_BIN`, else `claude` found on PATH. */

@@ -1,7 +1,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import type { Stats } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import type { ProjectFolder } from '../../domain/transcript-index.ts';
+import type { HistoryProjectFolder } from '../../domain/transcript-index.ts';
 
 const WORKTREES = '/.claude/worktrees/';
 
@@ -30,7 +30,7 @@ const mainWorktree = async (dotgit: string): Promise<string | null> => {
  * 2. a cwd in a linked git worktree belongs to the repository's main work tree;
  * 3. anything else is its own project.
  */
-export class GitProjectFolder implements ProjectFolder {
+export class GitHistoryProjectFolder implements HistoryProjectFolder {
   readonly #folds = new Map<string, Promise<string>>();
 
   fold(cwd: string): Promise<string> {

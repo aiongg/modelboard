@@ -17,6 +17,7 @@ import {
   PeerAgentResponse as PeerAgentResponseSchema,
   PeerAgentsResponse as PeerAgentsResponseSchema,
   peerRoutePaths,
+  withProjectNames,
 } from '@modelboard/shared';
 import type { z } from 'zod';
 import { ApiHttpError } from '../http/errors.ts';
@@ -257,7 +258,7 @@ const failure = ({ status, body }: Answer, name: string): ApiHttpError => {
 
 const expect = <T>(answer: Answer, schema: z.ZodType<T>, name: string): T => {
   if (answer.status !== 200) throw failure(answer, name);
-  const parsed = schema.safeParse(answer.body);
+  const parsed = schema.safeParse(withProjectNames(answer.body));
   if (!parsed.success) throw unavailable(name, 'sent an unexpected answer');
   return parsed.data;
 };

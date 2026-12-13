@@ -49,4 +49,12 @@ describe('Router settings', () => {
     router.dismiss('/');
     expect(history.path()).toBe('/');
   });
+
+  it('moves a link from before projects were called projects to its current path', () => {
+    const id = '6f1c2a4e-1b2c-4d5e-8f90-123456789abc';
+    const history = memoryHistory(`/w/${id}/settings`);
+    const router = new Router(history);
+    expect(history.path()).toBe(`/p/${id}/settings`);
+    expect(router.route).toEqual({ kind: 'settings', projectId: id, section: null });
+  });
 });

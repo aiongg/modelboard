@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { clipMatchLine, fileLanguage, fileMedia, normalizeFilePath, parentPath } from './files.ts';
 
 describe('file paths', () => {
-  it('normalizes typed paths to workspace form, refusing ones outside', () => {
+  it('normalizes typed paths to project form, refusing ones outside', () => {
     expect(normalizeFilePath('./src//app.ts', '/w')).toBe('src/app.ts');
     expect(normalizeFilePath('/w/src/', '/w/')).toBe('src');
     expect(normalizeFilePath('/w', '/w')).toBe('');

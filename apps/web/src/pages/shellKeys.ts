@@ -9,13 +9,13 @@ import { matchShortcut, tabNumber, type Bindings, type ShortcutId } from '../lib
 import type { Router } from '../lib/routing/router.svelte.ts';
 import { isOverlayRoute } from '../lib/routing/routes.ts';
 import type { Tab } from '../lib/routing/tabs.ts';
-import type { WorkspacesStore } from '../lib/state/workspacesStore.svelte.ts';
+import type { ProjectsStore } from '../lib/state/projectsStore.svelte.ts';
 import type { BoardCommands } from './boardCommands.ts';
 import { backFromChat, backToBoard, type ItemRoute } from './itemRoutes.ts';
 
 export interface ShellKeyDeps {
   readonly router: Router;
-  readonly workspaces: WorkspacesStore;
+  readonly projects: ProjectsStore;
   readonly bindings: Bindings;
   readonly mac: boolean;
   /** The shown board's commands, while its page is mounted. */
@@ -25,12 +25,12 @@ export interface ShellKeyDeps {
   /** Small screens' tab; null on large screens. */
   readonly tab: () => Tab | null;
   readonly openOmni: (initialQuery: string) => void;
-  readonly selectWorkspace: (id: string) => void;
+  readonly selectProject: (id: string) => void;
 }
 
 /** The shell's window `keydown` listener: every global shortcut. */
 export const shellKeydown = (deps: ShellKeyDeps): ((event: KeyboardEvent) => void) => {
-  const { router, workspaces, bindings, mac } = deps;
+  const { router, projects, bindings, mac } = deps;
 
   /** Runs a board command; false when no board is on screen or the command did nothing. */
   const onBoard = (run: (commands: BoardCommands) => boolean): boolean => {
@@ -52,8 +52,8 @@ export const shellKeydown = (deps: ShellKeyDeps): ((event: KeyboardEvent) => voi
     }
     const fullscreen = deps.fullscreen();
     if (fullscreen) {
-      if (fullscreen.kind === 'agent') backFromChat(router, fullscreen.workspaceId);
-      else backToBoard(router, fullscreen.workspaceId);
+      if (fullscreen.kind === 'agent') backFromChat(router, fullscreen.projectId);
+      else backToBoard(router, fullscreen.projectId);
       return true;
     }
     return onBoard((board) => board.returnFromZoom());
@@ -63,9 +63,9 @@ export const shellKeydown = (deps: ShellKeyDeps): ((event: KeyboardEvent) => voi
   const runShortcut = (id: ShortcutId, target: EventTarget | null): boolean => {
     const tab = tabNumber(id);
     if (tab !== null) {
-      const workspace = workspaces.tabs[tab - 1];
-      if (workspace) deps.selectWorkspace(workspace.id);
-      return workspace !== undefined;
+      const project = projects.tabs[tab - 1];
+      if (project) deps.selectProject(project.id);
+      return project !== undefined;
     }
     switch (id) {
       case 'omniSearch':

@@ -1,4 +1,4 @@
-import type { WorkspaceEvent, WorkspaceId } from '@modelboard/shared';
+import type { ProjectEvent, ProjectId } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
 import { createEventSourceStreams, type EventSourceLike } from './eventSourceStream.ts';
 
@@ -22,7 +22,7 @@ class FakeSource implements EventSourceLike {
   }
 }
 
-const workspaceId = '6f1c2a4e-1b2c-4d5e-8f90-123456789abc' as WorkspaceId;
+const projectId = '6f1c2a4e-1b2c-4d5e-8f90-123456789abc' as ProjectId;
 
 describe('event source streams', () => {
   it('reconnects with backoff after errors, reporting every open, until closed', () => {
@@ -45,16 +45,16 @@ describe('event source streams', () => {
       },
     });
     let opens = 0;
-    const events: WorkspaceEvent[] = [];
-    const stream = connect(workspaceId, {
+    const events: ProjectEvent[] = [];
+    const stream = connect(projectId, {
       onOpen: () => opens++,
       onEvent: (e) => events.push(e),
     });
 
     sources[0]?.open();
     sources[0]?.send('not json');
-    sources[0]?.send(JSON.stringify({ type: 'board.item_deleted', itemId: workspaceId }));
-    expect(events).toEqual([{ type: 'board.item_deleted', itemId: workspaceId }]);
+    sources[0]?.send(JSON.stringify({ type: 'board.item_deleted', itemId: projectId }));
+    expect(events).toEqual([{ type: 'board.item_deleted', itemId: projectId }]);
 
     sources[0]?.fail();
     sources[0]?.fail();
@@ -91,7 +91,7 @@ describe('event source streams', () => {
         return () => undefined;
       },
     });
-    connect(workspaceId, { onOpen: () => undefined, onEvent: () => undefined });
+    connect(projectId, { onOpen: () => undefined, onEvent: () => undefined });
 
     wake();
     expect(sources).toHaveLength(1);

@@ -12,7 +12,7 @@
   import FileViewerMenu from '../molecules/FileViewerMenu.svelte';
 
   interface Props {
-    /** The path's crumbs, the workspace folder first. */
+    /** The path's crumbs, the project folder first. */
     crumbs: readonly PathCrumb[];
     /** Full screen on a phone: 48 px targets, back and forward in the menu. */
     touch: boolean;

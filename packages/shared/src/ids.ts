@@ -5,8 +5,8 @@ import { z } from 'zod';
  * client), so a create can be shown immediately and retried safely: the server
  * treats a repeated create with the same id as the same request.
  */
-export const WorkspaceId = z.uuid().brand<'WorkspaceId'>();
-export type WorkspaceId = z.infer<typeof WorkspaceId>;
+export const ProjectId = z.uuid().brand<'ProjectId'>();
+export type ProjectId = z.infer<typeof ProjectId>;
 
 export const BoardId = z.uuid().brand<'BoardId'>();
 export type BoardId = z.infer<typeof BoardId>;
@@ -30,7 +30,7 @@ export type EntryId = z.infer<typeof EntryId>;
 export const PermissionRequestId = z.string().min(1).max(200).brand<'PermissionRequestId'>();
 export type PermissionRequestId = z.infer<typeof PermissionRequestId>;
 
-export const newWorkspaceId = (): WorkspaceId => crypto.randomUUID() as WorkspaceId;
+export const newProjectId = (): ProjectId => crypto.randomUUID() as ProjectId;
 export const newBoardId = (): BoardId => crypto.randomUUID() as BoardId;
 export const newItemId = (): ItemId => crypto.randomUUID() as ItemId;
 export const newAgentId = (): AgentId => crypto.randomUUID() as AgentId;

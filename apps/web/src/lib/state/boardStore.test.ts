@@ -4,7 +4,7 @@ import {
   newBoardId,
   newItemId,
   newMessageId,
-  newWorkspaceId,
+  newProjectId,
   type Agent,
   type AgentItem,
   type BoardId,
@@ -33,10 +33,10 @@ const memory = <T>(): KeyedStorage<T> => {
 
 const pickupFixture = () => {
   const at = '2026-01-01T00:00:00.000Z' as Timestamp;
-  const workspaceId = newWorkspaceId();
+  const projectId = newProjectId();
   const old: Agent = {
     id: newAgentId(),
-    workspaceId,
+    projectId,
     title: 'Parser',
     model: 'opus',
     effort: 'high',
@@ -53,7 +53,7 @@ const pickupFixture = () => {
     createdAt: at,
     updatedAt: at,
   };
-  const board = { id: newBoardId(), workspaceId, createdAt: at, updatedAt: at };
+  const board = { id: newBoardId(), projectId, createdAt: at, updatedAt: at };
   const oldItem: AgentItem = {
     id: newItemId(),
     boardId: board.id,
@@ -86,7 +86,7 @@ const pickupFixture = () => {
     const queue = new SaveQueue({ gateway, journal });
     return {
       agents,
-      board: new BoardStore(workspaceId, { gateway, queue, agents, windowSize: () => 'medium' }),
+      board: new BoardStore(projectId, { gateway, queue, agents, windowSize: () => 'medium' }),
     };
   };
   return { at, old, oldItem, pickUpAgent, sendMessage, journal, page };
@@ -153,7 +153,7 @@ it('shows the message of a pickup an earlier release saved, and sends it with th
     {
       kind: 'pickUpAgent',
       itemId,
-      workspaceId: old.workspaceId,
+      projectId: old.projectId,
       fromAgentId: old.id,
       input,
       agent: { ...savedAgent, parentAgentId: old.id, createdAt: at } as Agent,
@@ -171,10 +171,10 @@ it('shows the message of a pickup an earlier release saved, and sends it with th
 });
 
 it('is live only after a snapshot fetched since its stream last opened', async () => {
-  const workspaceId = newWorkspaceId();
+  const projectId = newProjectId();
   const at = '2026-01-01T00:00:00.000Z' as Timestamp;
   const snapshot: BoardSnapshotResponse = {
-    board: { id: newBoardId(), workspaceId, createdAt: at, updatedAt: at },
+    board: { id: newBoardId(), projectId, createdAt: at, updatedAt: at },
     items: [],
     agents: [],
   };
@@ -194,7 +194,7 @@ it('is live only after a snapshot fetched since its stream last opened', async (
     seen: memory<Timestamp>(),
   });
   const queue = new SaveQueue({ gateway, journal: memory<SaveOp[]>() });
-  const board = new BoardStore(workspaceId, { gateway, queue, agents, windowSize: () => 'medium' });
+  const board = new BoardStore(projectId, { gateway, queue, agents, windowSize: () => 'medium' });
   const settle = async () => {
     pending.shift()?.();
     await new Promise((r) => setTimeout(r, 0));
@@ -226,8 +226,8 @@ const at = '2026-01-01T00:00:00.000Z' as Timestamp;
 
 /** A board with `items` on the server, whose writes wait until the test settles them. */
 const undoFixture = (items: (boardId: BoardId) => BoardItem[], agents: Agent[] = []) => {
-  const workspaceId = agents[0]?.workspaceId ?? newWorkspaceId();
-  const board = { id: newBoardId(), workspaceId, createdAt: at, updatedAt: at };
+  const projectId = agents[0]?.projectId ?? newProjectId();
+  const board = { id: newBoardId(), projectId, createdAt: at, updatedAt: at };
   const snapshot: BoardSnapshotResponse = { board, items: items(board.id), agents };
   const calls: { name: string; args: unknown[]; settled: boolean; settle: () => void }[] = [];
   const write =
@@ -253,7 +253,7 @@ const undoFixture = (items: (boardId: BoardId) => BoardItem[], agents: Agent[] =
   const page = async () => {
     const agentsStore = new AgentsStore({} as AgentGateway, storage);
     const queue = new SaveQueue({ gateway, journal });
-    const store = new BoardStore(workspaceId, {
+    const store = new BoardStore(projectId, {
       gateway,
       queue,
       agents: agentsStore,
@@ -353,10 +353,10 @@ it('brings a deleted note back with its unsaved text, created after the delete, 
 });
 
 it('reopens a closed chat in its old window once the close is through', async () => {
-  const workspaceId = newWorkspaceId();
+  const projectId = newProjectId();
   const agent: Agent = {
     id: newAgentId(),
-    workspaceId,
+    projectId,
     title: 'Parser',
     model: 'opus',
     effort: 'high',

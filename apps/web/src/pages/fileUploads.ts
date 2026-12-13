@@ -8,7 +8,7 @@ import {
   type AgentId,
   type ItemId,
   type Size,
-  type WorkspaceId,
+  type ProjectId,
 } from '@modelboard/shared';
 import type { AgentsStore } from '../lib/state/agentsStore.svelte.ts';
 import type { BoardStore } from '../lib/state/boardStore.svelte.ts';
@@ -29,7 +29,7 @@ export const agentUploadActions = (
   board: BoardStore,
   agents: AgentsStore,
   uploads: UploadsStore,
-  workspaceId: WorkspaceId,
+  projectId: ProjectId,
   agentId: AgentId,
 ): AgentUploadActions => ({
   attach(files) {
@@ -61,7 +61,7 @@ export const agentUploadActions = (
       x += size.width + GRID_SIZE;
       room -= 1;
       agents.attachItem(agentId, itemId);
-      uploads.start({ itemId, uploadId, workspaceId, name, file });
+      uploads.start({ itemId, uploadId, projectId, name, file });
     }
     if (problems.length > 0) agents.showError(agentId, `Couldn't attach ${problems.join('; ')}`);
   },

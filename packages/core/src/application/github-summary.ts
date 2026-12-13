@@ -7,7 +7,7 @@ import type {
   GithubSummary,
   GithubSummaryRequest,
   GithubSummaryResponse,
-  WorkspaceId,
+  ProjectId,
 } from '@modelboard/shared';
 import type {
   Clock,
@@ -149,7 +149,7 @@ export const summaryPrompt = (
 };
 
 export interface GithubSummaryDeps {
-  repos: Pick<Repositories, 'workspaces' | 'githubSummaries'>;
+  repos: Pick<Repositories, 'projects' | 'githubSummaries'>;
   github: GithubSource;
   clock: Clock;
   summarizer: Summarizer;
@@ -167,10 +167,10 @@ export const makeGithubSummaryUseCases = ({
   /** When each item's last run started, in ms. */
   const started = new Map<string, number>();
 
-  const folderOf = async (workspaceId: WorkspaceId): Promise<string> => {
-    const workspace = await repos.workspaces.findById(workspaceId);
-    if (!workspace) throw new NotFoundError('workspace', workspaceId);
-    return workspace.path;
+  const folderOf = async (projectId: ProjectId): Promise<string> => {
+    const project = await repos.projects.findById(projectId);
+    if (!project) throw new NotFoundError('project', projectId);
+    return project.path;
   };
 
   const view = (s: StoredGithubSummary, currentKey: string | null): GithubSummary => ({
@@ -243,11 +243,11 @@ export const makeGithubSummaryUseCases = ({
   return {
     /** The stored summaries of a window's items, marked stale against GitHub now. */
     list: async (
-      workspaceId: WorkspaceId,
+      projectId: ProjectId,
       repo: string,
       numbers: readonly number[],
     ): Promise<GithubSummariesResponse> => {
-      const cwd = await folderOf(workspaceId);
+      const cwd = await folderOf(projectId);
       const stored = await repos.githubSummaries.list(repo.toLowerCase(), numbers);
       if (stored.length === 0) return { ok: true, summaries: [] };
       // The same numbers as the window's list, so this shares its cached call.
@@ -270,10 +270,10 @@ export const makeGithubSummaryUseCases = ({
      * requests for one item share a run; failures are not stored.
      */
     summarize: async (
-      workspaceId: WorkspaceId,
+      projectId: ProjectId,
       request: GithubSummaryRequest,
     ): Promise<GithubSummaryResponse> => {
-      const cwd = await folderOf(workspaceId);
+      const cwd = await folderOf(projectId);
       const key = `${request.repo.toLowerCase()}#${String(request.number)}`;
       const shared = running.get(key);
       if (shared) return shared;

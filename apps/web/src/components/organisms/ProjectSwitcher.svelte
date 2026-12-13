@@ -8,30 +8,30 @@
   import Dialog from '../atoms/Dialog.svelte';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
-  import WorkspaceListItem from '../molecules/WorkspaceListItem.svelte';
-  import type { WorkspaceView } from '../types.ts';
+  import ProjectListItem from '../molecules/ProjectListItem.svelte';
+  import type { ProjectView } from '../types.ts';
 
   interface Props {
-    /** The workspace shown; null when none is open. */
-    current: WorkspaceView | null;
-    /** Open workspaces first, then the rest; each by recent use. */
-    workspaces: readonly WorkspaceView[];
+    /** The project shown; null when none is open. */
+    current: ProjectView | null;
+    /** Open projects first, then the rest; each by recent use. */
+    projects: readonly ProjectView[];
     onSelect: (id: string) => void;
-    /** Closes an open workspace. */
+    /** Closes an open project. */
     onClose: (id: string) => void;
     onOpenFolder: () => void;
   }
 
-  let { current, workspaces, onSelect, onClose, onOpenFolder }: Props = $props();
+  let { current, projects, onSelect, onClose, onOpenFolder }: Props = $props();
 
   const URGENCY: readonly AgentActivity[] = ['waiting', 'error', 'unread', 'working'];
 
   let open = $state(false);
-  const opened = $derived(workspaces.filter((w) => w.open));
-  const others = $derived(workspaces.filter((w) => !w.open));
-  /** The most urgent activity in the workspaces not shown, as a dot on the button. */
+  const opened = $derived(projects.filter((w) => w.open));
+  const others = $derived(projects.filter((w) => !w.open));
+  /** The most urgent activity in the projects not shown, as a dot on the button. */
   const elsewhere = $derived(
-    URGENCY.find((a) => workspaces.some((w) => !w.current && w.activity === a)) ?? 'idle',
+    URGENCY.find((a) => projects.some((w) => !w.current && w.activity === a)) ?? 'idle',
   );
 
   function pick(run: () => void) {
@@ -40,28 +40,28 @@
   }
 </script>
 
-{#snippet item(workspace: WorkspaceView)}
+{#snippet item(project: ProjectView)}
   <div class="item">
-    <WorkspaceListItem
-      name={baseName(workspace.path)}
-      path={workspace.path}
+    <ProjectListItem
+      name={baseName(project.path)}
+      path={project.path}
       open={false}
-      current={workspace.current}
-      activity={workspace.activity}
-      machine={workspace.machine}
-      offline={workspace.offline}
+      current={project.current}
+      activity={project.activity}
+      machine={project.machine}
+      offline={project.offline}
       onSelect={() => {
         pick(() => {
-          onSelect(workspace.id);
+          onSelect(project.id);
         });
       }}
     />
-    {#if workspace.open}
+    {#if project.open}
       <IconButton
         icon={X}
-        label="Close {workspace.label}"
+        label="Close {project.label}"
         onclick={() => {
-          onClose(workspace.id);
+          onClose(project.id);
         }}
       />
     {/if}
@@ -76,10 +76,10 @@
     open = true;
   }}
 >
-  <span class="name">{current?.label ?? 'No workspace'}</span>
+  <span class="name">{current?.label ?? 'No project'}</span>
   <Icon icon={ChevronDown} size={18} />
   {#if elsewhere !== 'idle'}
-    <span class="dot {elsewhere}" title="Another workspace: {activityLabel(elsewhere, 'running')}"
+    <span class="dot {elsewhere}" title="Another project: {activityLabel(elsewhere, 'running')}"
     ></span>
   {/if}
 </button>
@@ -89,20 +89,20 @@
   onClose={() => {
     open = false;
   }}
-  label="Workspaces"
+  label="Projects"
   placement="sheet"
 >
   <div class="sheet">
     <h2 class="heading">Open</h2>
-    {#each opened as workspace (workspace.id)}
-      {@render item(workspace)}
+    {#each opened as project (project.id)}
+      {@render item(project)}
     {:else}
-      <p class="empty">No open workspaces.</p>
+      <p class="empty">No open projects.</p>
     {/each}
     {#if others.length > 0}
       <h2 class="heading">Others</h2>
-      {#each others as workspace (workspace.id)}
-        {@render item(workspace)}
+      {#each others as project (project.id)}
+        {@render item(project)}
       {/each}
     {/if}
     <div class="action">

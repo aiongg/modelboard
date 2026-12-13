@@ -71,7 +71,7 @@ export type WorkerHello = z.infer<typeof WorkerHello>;
 
 export const WorkerStreamMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('hello'), hello: WorkerHello }),
-  /** A workspace event for the host to pass on to the api. */
+  /** A project event for the host to pass on to the api. */
   z.object({ type: z.literal('event'), event: HostEvent }),
   /** The worker asks for a slot (`waiting`) or gives its slot back (`none`). */
   z.object({ type: z.literal('slot'), state: WorkerSlotState }),

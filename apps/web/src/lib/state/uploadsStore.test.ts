@@ -1,4 +1,4 @@
-import { newItemId, newUploadId, newWorkspaceId } from '@modelboard/shared';
+import { newItemId, newUploadId, newProjectId } from '@modelboard/shared';
 import type { ItemId } from '@modelboard/shared';
 import { expect, it, vi } from 'vitest';
 import { GatewayError } from '../ports/errors.ts';
@@ -20,7 +20,7 @@ it('resumes an upload after a reload with the same id, and retries a failed one'
   const upload: PendingUpload = {
     itemId: newItemId(),
     uploadId: newUploadId(),
-    workspaceId: newWorkspaceId(),
+    projectId: newProjectId(),
     name: 'shot.png',
     file: new Blob(['png']),
   };

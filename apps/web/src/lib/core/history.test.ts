@@ -7,7 +7,7 @@ import {
   highlightedRuns,
   historySearchParams,
   mergeHitGroups,
-  projectFolder,
+  historyProjectFolder,
 } from './history.ts';
 
 const group = (id: string, ...scores: number[]): HistoryHitGroup => ({
@@ -97,10 +97,10 @@ describe('historySearchParams', () => {
 
 describe('continuing from a conversation', () => {
   it('expands home-relative project keys', () => {
-    expect(projectFolder('~/code/api', '/home/u')).toBe('/home/u/code/api');
-    expect(projectFolder('~', '/home/u')).toBe('/home/u');
-    expect(projectFolder('/srv/app', '')).toBe('/srv/app');
-    expect(projectFolder('~/code', '')).toBeNull();
+    expect(historyProjectFolder('~/code/api', '/home/u')).toBe('/home/u/code/api');
+    expect(historyProjectFolder('~', '/home/u')).toBe('/home/u');
+    expect(historyProjectFolder('/srv/app', '')).toBe('/srv/app');
+    expect(historyProjectFolder('~/code', '')).toBeNull();
   });
 
   it('stretches a selection to the chunks picked', () => {

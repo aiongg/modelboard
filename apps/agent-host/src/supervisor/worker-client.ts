@@ -1,5 +1,5 @@
 import { request } from 'node:http';
-import { WorkerStreamMessage } from '@modelboard/shared';
+import { WorkerStreamMessage, withProjectNames } from '@modelboard/shared';
 import type { WorkerHello } from '@modelboard/shared';
 import type { Logger } from 'pino';
 
@@ -102,7 +102,7 @@ export const openWorkerStream = (
       if (text.trim() === '') return;
       let parsed;
       try {
-        parsed = WorkerStreamMessage.safeParse(JSON.parse(text));
+        parsed = WorkerStreamMessage.safeParse(withProjectNames(JSON.parse(text)));
       } catch {
         parsed = undefined;
       }

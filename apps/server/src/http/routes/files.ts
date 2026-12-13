@@ -6,19 +6,19 @@ import type {
   ListFilesResponse,
   SearchFilesResponse,
 } from '@modelboard/shared';
-import { FilePathQuery, SearchFilesQuery, WorkspaceId } from '@modelboard/shared';
+import { FilePathQuery, SearchFilesQuery, ProjectId } from '@modelboard/shared';
 import { Router } from 'express';
 import { parseWith } from '../validate.ts';
 
 /**
- * Read-only access to the files of a workspace folder, mounted at
- * `/workspaces/:workspaceId/files`. Every path stays inside the folder after resolving symlinks.
+ * Read-only access to the files of a project folder, mounted at
+ * `/projects/:projectId/files`. Every path stays inside the folder after resolving symlinks.
  */
 export const filesRouter = (files: FileUseCases): Router => {
   const router = Router({ mergeParams: true });
 
-  const target = (params: unknown, query: unknown): [WorkspaceId, string] => [
-    parseWith(WorkspaceId, (params as { workspaceId?: unknown }).workspaceId),
+  const target = (params: unknown, query: unknown): [ProjectId, string] => [
+    parseWith(ProjectId, (params as { projectId?: unknown }).projectId),
     parseWith(FilePathQuery, query).path,
   ];
 
@@ -34,20 +34,17 @@ export const filesRouter = (files: FileUseCases): Router => {
     res.set('Cache-Control', 'no-store').json(response);
   });
 
-  /** Every file path of the workspace, for quick open. */
+  /** Every file path of the project, for quick open. */
   router.get('/all', async (req, res) => {
     const response: AllFilesResponse = await files.all(
-      parseWith(WorkspaceId, (req.params as { workspaceId?: unknown }).workspaceId),
+      parseWith(ProjectId, (req.params as { projectId?: unknown }).projectId),
     );
     res.set('Cache-Control', 'no-store').json(response);
   });
 
-  /** Lines of the workspace's files holding a text; the search stops when the client leaves. */
+  /** Lines of the project's files holding a text; the search stops when the client leaves. */
   router.get('/search', async (req, res) => {
-    const workspaceId = parseWith(
-      WorkspaceId,
-      (req.params as { workspaceId?: unknown }).workspaceId,
-    );
+    const projectId = parseWith(ProjectId, (req.params as { projectId?: unknown }).projectId);
     const query = parseWith(SearchFilesQuery, req.query);
     const abort = new AbortController();
     const onClose = (): void => {
@@ -56,7 +53,7 @@ export const filesRouter = (files: FileUseCases): Router => {
     res.on('close', onClose);
     try {
       const response: SearchFilesResponse = await files.search(
-        workspaceId,
+        projectId,
         query.q,
         query.case,
         abort.signal,
@@ -87,7 +84,7 @@ export const filesRouter = (files: FileUseCases): Router => {
     } else {
       res.removeHeader('Content-Security-Policy');
     }
-    // Workspace folders and their files may sit under dot folders.
+    // Project folders and their files may sit under dot folders.
     res.sendFile(
       realPath,
       { dotfiles: 'allow', cacheControl: false, lastModified: true },

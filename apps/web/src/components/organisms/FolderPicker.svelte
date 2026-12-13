@@ -33,7 +33,7 @@
     listing: ListDirsResponse | null;
     loading: boolean;
     error: string | null;
-    /** A folder is being opened as a workspace. */
+    /** A folder is being opened as a project. */
     opening: boolean;
     /**
      * Lists the folders in `path` (absolute or `~…`; home when absent). Resolves to whether its
@@ -42,7 +42,7 @@
     onList: (path?: string) => Promise<boolean>;
     /** Creates folder `name` in the listed one; resolves to its path, null when it failed. */
     onCreateDir: (name: string) => Promise<string | null>;
-    /** Opens the folder as a workspace; the picker closes once it is open. */
+    /** Opens the folder as a project; the picker closes once it is open. */
     onOpen: (path: string) => void;
     onClose: () => void;
   }

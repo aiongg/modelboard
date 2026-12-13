@@ -87,7 +87,7 @@ describe('parseUnifiedDiff', () => {
   });
 });
 
-describe('pull request diff from the workspace clone', () => {
+describe('pull request diff from the project clone', () => {
   let root: string;
   let work: string;
   const git = (cwd: string, ...args: string[]): string =>
@@ -128,7 +128,7 @@ describe('pull request diff from the workspace clone', () => {
   it('fetches the PR into its own refs and diffs it against its base, leaving the checkout alone', async () => {
     const ghCalls: number[] = [];
     const useCases = makeGithubUseCases({
-      repos: { workspaces: { findById: () => Promise.resolve({ path: work }) } },
+      repos: { projects: { findById: () => Promise.resolve({ path: work }) } },
       git: new GitCli(),
       fs: new NodeFileSystem(work),
       github: {
@@ -171,7 +171,7 @@ describe('pull request diff from the workspace clone', () => {
     git(author, 'push', '-q', join(root, 'remotes', 'Owner', 'Name.git'), 'main');
     const ghCalls: number[] = [];
     const useCases = makeGithubUseCases({
-      repos: { workspaces: { findById: () => Promise.resolve({ path: work }) } },
+      repos: { projects: { findById: () => Promise.resolve({ path: work }) } },
       git: new GitCli(),
       fs: new NodeFileSystem(work),
       github: {

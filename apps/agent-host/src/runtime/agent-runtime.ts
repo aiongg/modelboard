@@ -89,7 +89,7 @@ export const defineHostTool = <Shape extends z.ZodRawShape>(tool: {
 };
 
 export interface SessionSpec {
-  /** The workspace folder. */
+  /** The project folder. */
   cwd: string;
   model: string;
   effort: Effort;

@@ -8,7 +8,7 @@ import {
   internalPaths,
   newAgentId,
   newMessageId,
-  newWorkspaceId,
+  newProjectId,
 } from '@modelboard/shared';
 import type { AgentId, PermissionRequestId } from '@modelboard/shared';
 import { pino } from 'pino';
@@ -161,7 +161,7 @@ describe('link server', () => {
   });
 
   it('streams host events with heartbeats', async () => {
-    const workspaceId = newWorkspaceId();
+    const projectId = newProjectId();
     const received = await new Promise<string>((resolve, reject) => {
       const req = request({ socketPath, path: internalPaths.events() }, (res) => {
         let text = '';
@@ -174,7 +174,7 @@ describe('link server', () => {
           }
         });
         setTimeout(() => {
-          bus.publish(workspaceId, {
+          bus.publish(projectId, {
             type: 'board.item_deleted',
             itemId: crypto.randomUUID() as never,
           });
@@ -185,7 +185,7 @@ describe('link server', () => {
     });
     const line = received.split('\n').find((l) => l.startsWith('data: '));
     expect(JSON.parse(line?.slice(6) ?? '')).toMatchObject({
-      workspaceId,
+      projectId,
       event: { type: 'board.item_deleted' },
     });
   });

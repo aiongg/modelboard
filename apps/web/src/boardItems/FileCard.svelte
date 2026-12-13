@@ -10,7 +10,7 @@
   files={ctx.files}
   actions={ctx.fileActions}
   path={item.data.path}
-  rootName={ctx.workspaceName}
+  rootName={ctx.projectName}
   {controls}
   onOpen={() => {
     ctx.onOpenItem(item.id);

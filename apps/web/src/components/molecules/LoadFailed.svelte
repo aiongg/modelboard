@@ -3,7 +3,7 @@
   import Panel from '../atoms/Panel.svelte';
 
   interface Props {
-    /** What failed and why, e.g. "Couldn't load workspaces: offline". */
+    /** What failed and why, e.g. "Couldn't load projects: offline". */
     message: string;
     onRetry: () => void;
   }

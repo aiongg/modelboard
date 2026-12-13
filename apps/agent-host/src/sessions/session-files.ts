@@ -98,15 +98,15 @@ export class AgentSessionFiles implements SessionFiles {
   async current(agentId: AgentId): Promise<CurrentSession> {
     const agent = await this.#repos.agents.findById(agentId);
     if (!agent?.claudeSessionId) return { ordinal: null, index: null };
-    const [workspace, session, dirs] = await Promise.all([
-      this.#repos.workspaces.findById(agent.workspaceId),
+    const [project, session, dirs] = await Promise.all([
+      this.#repos.projects.findById(agent.projectId),
       this.#repos.sessions.upsert(agentId, agent.claudeSessionId, this.#clock.now()),
       this.#configDirs(),
     ]);
-    if (!workspace) return { ordinal: session.ordinal, index: null };
+    if (!project) return { ordinal: session.ordinal, index: null };
     const path = await findSessionFile(
       session.claudeSessionId,
-      workspace.path,
+      project.path,
       session.configDir,
       dirs,
     );

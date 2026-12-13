@@ -37,7 +37,7 @@
     initialQuery: string;
     /** Everything the box can find; ranked here as the query changes. */
     candidates: readonly OmniCandidate[];
-    /** A workspace is shown, so the list ends with a "New chat" row. */
+    /** A project is shown, so the list ends with a "New chat" row. */
     canCreateChat: boolean;
     /** Files or folders are still loading. */
     loading: boolean;
@@ -63,7 +63,7 @@
   const SCOPE_LABELS: Record<Exclude<OmniScope, 'all'>, string> = {
     actions: 'Actions',
     chats: 'Chats',
-    workspaces: 'Workspaces',
+    projects: 'Projects',
     files: 'Files',
     history: 'Chat text',
   };
@@ -120,8 +120,8 @@
 
   const row = (target: OmniTarget): { icon: IconComponent; kind: string } => {
     switch (target.kind) {
-      case 'workspace':
-        return { icon: Folder, kind: 'Workspace' };
+      case 'project':
+        return { icon: Folder, kind: 'Project' };
       case 'folder':
         return { icon: FolderPlus, kind: 'Folder' };
       case 'chat':
@@ -164,7 +164,7 @@
       <TextInput
         bind:element={input}
         bind:value={() => query, setQuery}
-        placeholder="Search chats, windows, files, workspaces"
+        placeholder="Search chats, windows, files, projects"
         aria-label="Search"
         autocomplete="off"
         autocapitalize="off"

@@ -1,6 +1,6 @@
 import type { Agent } from './agent.ts';
 
-// A closed chat is an agent of the workspace without a window on the board. Its record and
+// A closed chat is an agent of the project without a window on the board. Its record and
 // transcript stay, so it can be reopened.
 
 /** When the chat last did something: its last turn, else when it was created. */

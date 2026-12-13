@@ -1,18 +1,18 @@
-import type { WorkspaceUseCases } from '@modelboard/core';
+import type { ProjectUseCases } from '@modelboard/core';
 import type { ListCommandsResponse } from '@modelboard/shared';
-import { AccountName, WorkspaceId } from '@modelboard/shared';
+import { AccountName, ProjectId } from '@modelboard/shared';
 import { Router } from 'express';
 import type { AgentHostClient } from '../../agent-host/client.ts';
 import { parseWith } from '../validate.ts';
 
-/** Mounted at `/workspaces/:workspaceId/commands`: the folder's slash commands and skills. */
-export const commandsRouter = (workspaces: WorkspaceUseCases, host: AgentHostClient): Router => {
+/** Mounted at `/projects/:projectId/commands`: the folder's slash commands and skills. */
+export const commandsRouter = (projects: ProjectUseCases, host: AgentHostClient): Router => {
   const router = Router({ mergeParams: true });
 
   router.get('/', async (req, res) => {
-    const id = parseWith(WorkspaceId, (req.params as { workspaceId?: unknown }).workspaceId);
+    const id = parseWith(ProjectId, (req.params as { projectId?: unknown }).projectId);
     const { account } = req.query;
-    const { path } = await workspaces.getWorkspace(id);
+    const { path } = await projects.getProject(id);
     const response: ListCommandsResponse = {
       commands: await host.listCommands(
         path,

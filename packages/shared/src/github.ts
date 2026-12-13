@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { DiffFile, DiffFileContent } from './diff.ts';
-import { WorkspaceFilePath } from './fs.ts';
+import { ProjectFilePath } from './fs.ts';
 
 export const GITHUB_ITEMS_MAX = 30;
 export const GITHUB_BODY_MAX = 2_000;
@@ -229,7 +229,7 @@ export type GithubDiffQuery = z.infer<typeof GithubDiffQuery>;
 
 /** GET …/github/diff/file */
 export const GithubDiffFileQuery = GithubDiffQuery.extend({
-  path: WorkspaceFilePath.refine((p) => p !== '', { error: 'Expected a file path' }),
+  path: ProjectFilePath.refine((p) => p !== '', { error: 'Expected a file path' }),
 });
 export type GithubDiffFileQuery = z.infer<typeof GithubDiffFileQuery>;
 
@@ -237,7 +237,7 @@ export type GithubDiffFileQuery = z.infer<typeof GithubDiffFileQuery>;
 export const GITHUB_DIFF_FILE_MAX_BYTES = 200 * 1024;
 
 /**
- * A PR's changed files. `git`: read from the workspace's clone, so each file's diff has both
+ * A PR's changed files. `git`: read from the project's clone, so each file's diff has both
  * sides in full. `gh`: from `gh pr diff`, so a file's sides hold only the lines its hunks show.
  */
 export const GithubDiffResponse = z.discriminatedUnion('ok', [

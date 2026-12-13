@@ -12,7 +12,7 @@ import {
   type MessageId,
   type PermissionRequestId,
   type PickUpAgentInput,
-  type WorkspaceId,
+  type ProjectId,
   type Timestamp,
 } from '@modelboard/shared';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
@@ -70,7 +70,7 @@ const SEEN_SINCE = 'since';
 const LOAD_ERROR = "Couldn't load the chat: ";
 
 /**
- * Agents of every loaded workspace, their transcript entries, live partial text, and the
+ * Agents of every loaded project, their transcript entries, live partial text, and the
  * messages typed here that the server has not echoed yet. The server owns agents (the host
  * writes their runtime state), so server versions always win over optimistic copies.
  */
@@ -323,12 +323,12 @@ export class AgentsStore {
 
   /**
    * After the event stream reconnects: fetch what was missed for every transcript on screen in
-   * the workspace. Starts before the oldest entry that may have changed in place, and drops
+   * the project. Starts before the oldest entry that may have changed in place, and drops
    * any half-streamed text, since deltas are never replayed.
    */
-  resync(workspaceId: WorkspaceId): void {
+  resync(projectId: ProjectId): void {
     for (const agentId of this.loaded) {
-      if (this.agents.get(agentId)?.workspaceId !== workspaceId) continue;
+      if (this.agents.get(agentId)?.projectId !== projectId) continue;
       this.#flushDelta(agentId);
       const delta = this.deltas.get(agentId);
       if (delta) {

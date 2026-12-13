@@ -8,11 +8,7 @@ import {
   type MachineId,
 } from '@modelboard/shared';
 import type { BoardItemContext } from '../boardItems/types.ts';
-import type {
-  WindowRemoval,
-  WorkspaceFilesActions,
-  WorkspaceFilesData,
-} from '../components/types.ts';
+import type { WindowRemoval, ProjectFilesActions, ProjectFilesData } from '../components/types.ts';
 import { isBusy } from '../lib/core/agentStatus.ts';
 import type { AgentsStore } from '../lib/state/agentsStore.svelte.ts';
 import type { CommandsStore } from '../lib/state/commandsStore.svelte.ts';
@@ -22,20 +18,20 @@ import type { LayoutStore } from '../lib/state/layoutStore.svelte.ts';
 import type { SettingsStore } from '../lib/state/settingsStore.svelte.ts';
 import type { UploadsStore } from '../lib/state/uploadsStore.svelte.ts';
 import type { ViewportStore } from '../lib/state/viewportStore.svelte.ts';
-import type { WorkspacesStore } from '../lib/state/workspacesStore.svelte.ts';
+import type { ProjectsStore } from '../lib/state/projectsStore.svelte.ts';
 import { agentChatActions, agentChatData, type quotaSources } from './agentChat.ts';
 import type { BoardNavigation, BoardScope } from './boardNavigation.ts';
 import { agentUploadActions } from './fileUploads.ts';
 import { chatFileLinks } from './fileLinks.ts';
 import { agentChipView } from './itemChips.ts';
-import { diffWindowView, loadDiffWindow, workspaceFolderName } from './workspaceFiles.ts';
+import { diffWindowView, loadDiffWindow, projectFolderName } from './projectFiles.ts';
 
 /** What the item views read from the page, each read on use. */
 export interface ItemContextScope extends BoardScope {
-  /** The instance the workspace lives on (`null`: this one). */
+  /** The instance the project lives on (`null`: this one). */
   readonly machine: MachineId | null;
-  readonly files: WorkspaceFilesData;
-  readonly fileActions: WorkspaceFilesActions;
+  readonly files: ProjectFilesData;
+  readonly fileActions: ProjectFilesActions;
   readonly diffStore: DiffStore;
   /** The note whose text should take focus when it mounts. */
   readonly autoFocusId: ItemId | null;
@@ -46,20 +42,20 @@ export interface ItemContextStores {
   readonly settings: SettingsStore;
   readonly commands: CommandsStore;
   readonly uploads: UploadsStore;
-  readonly workspaces: WorkspacesStore;
+  readonly projects: ProjectsStore;
   readonly github: GithubStore;
   readonly layout: LayoutStore;
   readonly camera: ViewportStore;
   readonly quotaFrom: ReturnType<typeof quotaSources>;
 }
 
-/** The board-wide data and actions every item view on the workspace's board gets. */
+/** The board-wide data and actions every item view on the project's board gets. */
 export const boardItemContext = (
   scope: ItemContextScope,
   stores: ItemContextStores,
   nav: BoardNavigation,
 ): BoardItemContext => {
-  const { agents, settings, commands, uploads, workspaces, github, layout, camera, quotaFrom } =
+  const { agents, settings, commands, uploads, projects, github, layout, camera, quotaFrom } =
     stores;
   return {
     get compact() {
@@ -72,7 +68,7 @@ export const boardItemContext = (
         scope.board,
         commands,
         id,
-        scope.workspaceId,
+        scope.projectId,
         uploads,
         () => scope.machine,
         quotaFrom.name,
@@ -83,15 +79,15 @@ export const boardItemContext = (
         scope.board,
         commands,
         id,
-        scope.workspaceId,
+        scope.projectId,
         (itemId) => {
           nav.focusWindow(scope.board.items.get(itemId));
         },
-        agentUploadActions(scope.board, agents, uploads, scope.workspaceId, id),
+        agentUploadActions(scope.board, agents, uploads, scope.projectId, id),
         chatFileLinks(
           scope.board,
-          workspaces,
-          scope.workspaceId,
+          projects,
+          scope.projectId,
           id,
           () => camera.worldCentre,
           nav.showItem,
@@ -123,8 +119,8 @@ export const boardItemContext = (
     get fileActions() {
       return scope.fileActions;
     },
-    get workspaceName() {
-      return workspaceFolderName(workspaces, scope.workspaceId);
+    get projectName() {
+      return projectFolderName(projects, scope.projectId);
     },
     onFileNavigate: (id, path, line) => {
       scope.board.navigateFile(id, path, line);
@@ -177,16 +173,16 @@ export const boardItemContext = (
     onDelete: (id) => {
       scope.board.deleteItem(id);
     },
-    github: (repo, items) => github.view(scope.workspaceId, repo, items),
+    github: (repo, items) => github.view(scope.projectId, repo, items),
     onGithubRefresh: (repo, items) => {
-      void github.refresh(scope.workspaceId, repo, items);
+      void github.refresh(scope.projectId, repo, items);
     },
-    githubDetail: (repo, number) => github.detail(scope.workspaceId, repo, number),
+    githubDetail: (repo, number) => github.detail(scope.projectId, repo, number),
     onGithubDetailLoad: (repo, number, updatedAt) => {
-      void github.loadDetail(scope.workspaceId, repo, number, updatedAt);
+      void github.loadDetail(scope.projectId, repo, number, updatedAt);
     },
-    githubDiff: (repo) => github.diffAccess(scope.workspaceId, repo),
-    githubSummaries: (repo) => github.summaryAccess(scope.workspaceId, repo),
+    githubDiff: (repo) => github.diffAccess(scope.projectId, repo),
+    githubSummaries: (repo) => github.summaryAccess(scope.projectId, repo),
     onGithubItems: (id, items) => {
       scope.board.setGithubItems(id, items);
     },

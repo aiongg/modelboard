@@ -154,7 +154,7 @@ describe('diff attachment text', () => {
       Promise.resolve({ ok: true, value: f.path === 'a.ts' ? '@@ -1 +1 @@\n-a\n+b\n' : null }),
   };
   const ctx = (git: GitSource) =>
-    ({ repos: {}, fs: {}, github: NO_GITHUB, git, workspacePath: '/w' }) as never;
+    ({ repos: {}, fs: {}, github: NO_GITHUB, git, projectPath: '/w' }) as never;
   const item = (path: string | null) =>
     ({ id: 'i', kind: 'diff', data: { base: null, head: 'feature', path } }) as never;
 

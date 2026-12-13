@@ -8,7 +8,7 @@ import type {
   OpenAgentWindowInput,
   PickUpAgentInput,
   UpdateBoardItemPatch,
-  WorkspaceId,
+  ProjectId,
 } from '@modelboard/shared';
 import { definedFields } from '../core/objects.ts';
 import type { PickedUpFrom } from '../core/transcript.ts';
@@ -31,7 +31,7 @@ export type SaveOp =
   | {
       readonly kind: 'createAgent';
       readonly itemId: ItemId;
-      readonly workspaceId: WorkspaceId;
+      readonly projectId: ProjectId;
       readonly input: CreateAgentInput;
     }
   | {
@@ -47,7 +47,7 @@ export type SaveOp =
        */
       readonly kind: 'pickUpAgent';
       readonly itemId: ItemId;
-      readonly workspaceId: WorkspaceId;
+      readonly projectId: ProjectId;
       readonly fromAgentId: AgentId;
       readonly input: PickUpAgentInput;
       /** The new agent as shown until the server has it, also after a reload. */
@@ -390,7 +390,7 @@ export class SaveQueue {
         await this.#gateway.createItem(op.boardId, op.input);
         return;
       case 'createAgent':
-        await this.#gateway.createAgent(op.workspaceId, op.input);
+        await this.#gateway.createAgent(op.projectId, op.input);
         return;
       case 'openAgentWindow':
         await this.#gateway.openAgentWindow(op.agentId, op.input);

@@ -1,9 +1,9 @@
 import { EMPTY_USAGE } from '@modelboard/shared';
-import type { Agent, AgentConfigFields, AgentId, Timestamp, WorkspaceId } from '@modelboard/shared';
+import type { Agent, AgentConfigFields, AgentId, Timestamp, ProjectId } from '@modelboard/shared';
 
 export interface NewAgent extends AgentConfigFields {
   id: AgentId;
-  workspaceId: WorkspaceId;
+  projectId: ProjectId;
   parentAgentId: AgentId | null;
 }
 

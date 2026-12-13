@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AbsolutePath, PATH_MAX } from './workspace.ts';
+import { AbsolutePath, PATH_MAX } from './project.ts';
 
 export const DirEntry = z.object({
   name: z.string().min(1),
@@ -18,20 +18,20 @@ export const DirName = z
     error: 'Not a valid folder name',
   });
 
-// Files inside a workspace folder, for file windows.
+// Files inside a project folder, for file windows.
 
 /**
- * A path relative to a workspace folder, in canonical form: `''` for the folder itself, else
+ * A path relative to a project folder, in canonical form: `''` for the folder itself, else
  * segments joined by `/` with no leading or trailing slash and no `.` or `..`.
  */
-export const WorkspaceFilePath = z
+export const ProjectFilePath = z
   .string()
   .max(PATH_MAX)
   .refine(
     (path) =>
       path === '' ||
       (!path.includes('\0') && path.split('/').every((s) => s !== '' && s !== '.' && s !== '..')),
-    { error: 'Not a path inside the workspace folder' },
+    { error: 'Not a path inside the project folder' },
   );
 
 export const FILE_ENTRY_KINDS = ['dir', 'file'] as const;

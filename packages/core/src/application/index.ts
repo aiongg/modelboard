@@ -8,10 +8,10 @@ import { makeGithubUseCases } from './github.ts';
 import { makeItemUseCases } from './items.ts';
 import { makeSettingsUseCases } from './settings.ts';
 import { makeSpawnAgents } from './spawn-agents.ts';
-import { makeWorkspaceUseCases } from './workspaces.ts';
+import { makeProjectUseCases } from './projects.ts';
 
 export const makeUseCases = (deps: CoreDeps) => ({
-  workspaces: makeWorkspaceUseCases(deps),
+  projects: makeProjectUseCases(deps),
   items: makeItemUseCases(deps),
   agents: makeAgentUseCases(deps),
   settings: makeSettingsUseCases(deps),

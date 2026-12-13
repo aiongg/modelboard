@@ -24,8 +24,8 @@ import type {
   Settings,
   Timestamp,
   UpdateAgentPatch,
-  Workspace,
-  WorkspaceId,
+  Project,
+  ProjectId,
 } from '@modelboard/shared';
 import { buildAgent, changesRuntimeConfig } from '../domain/agent.ts';
 import { buildAgentItem, nextZ } from '../domain/board-item.ts';
@@ -45,12 +45,12 @@ const summary = ({ agentId, itemId, title }: PickupSnapshot): AgentPendingPickup
   title,
 });
 
-const peerAgent = (agent: Agent, workspace: Workspace | undefined): PeerAgent => ({
+const peerAgent = (agent: Agent, project: Project | undefined): PeerAgent => ({
   id: agent.id,
   title: agent.title,
   status: agent.status,
-  workspaceId: agent.workspaceId,
-  folder: workspace?.path ?? '',
+  projectId: agent.projectId,
+  folder: project?.path ?? '',
   lastActivityAt: agent.lastActivityAt,
 });
 
@@ -75,7 +75,7 @@ export const makeAgentUseCases = ({
 }: CoreDeps) => {
   /** Inserts the agent and its window unless the agent exists; publishes what it inserted. */
   const createWithWindow = async (
-    workspaceId: WorkspaceId,
+    projectId: ProjectId,
     input: WindowInput,
     fields: NewAgentFields,
     pendingPickup: PickupSnapshot | null = null,
@@ -84,13 +84,13 @@ export const makeAgentUseCases = ({
       const [existingAgent, existingItem, board, settings] = await Promise.all([
         r.agents.findById(input.agentId),
         r.items.findById(input.itemId),
-        r.boards.findByWorkspace(workspaceId),
+        r.boards.findByProject(projectId),
         r.settings.get(),
       ]);
       if (existingAgent) {
         const item = existingItem?.item;
         if (
-          existingAgent.workspaceId !== workspaceId ||
+          existingAgent.projectId !== projectId ||
           item?.kind !== 'agent' ||
           item.data.agentId !== existingAgent.id
         ) {
@@ -99,10 +99,10 @@ export const makeAgentUseCases = ({
         return { agent: existingAgent, item, created: false };
       }
       if (existingItem) throw new ConflictError('item', input.itemId, 'id already used');
-      if (!board) throw new NotFoundError('workspace', workspaceId);
+      if (!board) throw new NotFoundError('project', projectId);
       const now = clock.now();
       const agent: Agent = {
-        ...buildAgent({ id: input.agentId, workspaceId, ...fields }, now),
+        ...buildAgent({ id: input.agentId, projectId, ...fields }, now),
         pendingPickup: pendingPickup && summary(pendingPickup),
       };
       const size = defaultItemSize('agent', settings.windowSize);
@@ -124,8 +124,8 @@ export const makeAgentUseCases = ({
       return { agent, item, created: true };
     });
     if (result.created) {
-      events.publish(workspaceId, { type: 'agent.upserted', agent: result.agent });
-      events.publish(workspaceId, { type: 'board.item_upserted', item: result.item });
+      events.publish(projectId, { type: 'agent.upserted', agent: result.agent });
+      events.publish(projectId, { type: 'board.item_upserted', item: result.item });
     }
     return result;
   };
@@ -173,7 +173,7 @@ export const makeAgentUseCases = ({
       return { agent: updated, previous };
     });
     if (result) {
-      events.publish(result.agent.workspaceId, { type: 'agent.upserted', agent: result.agent });
+      events.publish(result.agent.projectId, { type: 'agent.upserted', agent: result.agent });
     }
     return result;
   };
@@ -190,11 +190,11 @@ export const makeAgentUseCases = ({
      * and item.
      */
     createAgent: async (
-      workspaceId: WorkspaceId,
+      projectId: ProjectId,
       input: CreateAgentInput,
     ): Promise<{ agent: Agent; item: BoardItem; created: boolean }> => {
       const settings = await repos.settings.get();
-      return createWithWindow(workspaceId, input, {
+      return createWithWindow(projectId, input, {
         title: input.title ?? DEFAULT_AGENT_TITLE,
         model: input.model ?? settings.defaultModel,
         effort: input.effort ?? settings.defaultEffort,
@@ -229,7 +229,7 @@ export const makeAgentUseCases = ({
       if (!from) throw new NotFoundError('agent', fromId);
       const fromItemId = fromItem?.item.id ?? null;
       const sendsNow = input.messageId !== undefined;
-      if (existing?.parentAgentId === from.id && existing.workspaceId === from.workspaceId) {
+      if (existing?.parentAgentId === from.id && existing.projectId === from.projectId) {
         const window = await repos.items.findByAgent(existing.id);
         const pickup = sendsNow ? await snapshotOf(from, fromItemId) : null;
         return { agent: existing, item: window?.item ?? null, created: false, pickup };
@@ -237,7 +237,7 @@ export const makeAgentUseCases = ({
       // Built before anything is stored, so a failure here leaves no empty chat behind.
       const pickup = await snapshotOf(from, fromItemId);
       const created = await createWithWindow(
-        from.workspaceId,
+        from.projectId,
         input,
         {
           title: pickupTitle(from.title),
@@ -296,18 +296,18 @@ export const makeAgentUseCases = ({
           runtimeConfigChanged: changesRuntimeConfig(existing, fields),
         };
       });
-      events.publish(result.agent.workspaceId, { type: 'agent.upserted', agent: result.agent });
+      events.publish(result.agent.projectId, { type: 'agent.upserted', agent: result.agent });
       return result;
     },
 
     /** Agents with a window, as agents on other machines see them. */
     listForPeers: async (): Promise<PeerAgent[]> => {
-      const [agents, workspaces] = await Promise.all([
+      const [agents, projects] = await Promise.all([
         repos.agents.listWithWindow(),
-        repos.workspaces.list(),
+        repos.projects.list(),
       ]);
-      const byId = new Map(workspaces.map((w) => [w.id, w]));
-      return agents.map((agent) => peerAgent(agent, byId.get(agent.workspaceId)));
+      const byId = new Map(projects.map((w) => [w.id, w]));
+      return agents.map((agent) => peerAgent(agent, byId.get(agent.projectId)));
     },
 
     /**
@@ -320,31 +320,31 @@ export const makeAgentUseCases = ({
         repos.items.findByAgent(id),
       ]);
       if (!agent || !window) throw new NotFoundError('agent', id);
-      const [workspace, replies] = await Promise.all([
-        repos.workspaces.findById(agent.workspaceId),
+      const [project, replies] = await Promise.all([
+        repos.projects.findById(agent.projectId),
         transcripts.listRecent(id, 1, ['assistant_text']),
       ]);
       const reply = replies[0];
       return {
-        ...peerAgent(agent, workspace),
+        ...peerAgent(agent, project),
         lastReply: reply?.kind === 'assistant_text' ? reply.text.slice(0, PEER_REPLY_MAX) : null,
       };
     },
 
-    /** The chats of every workspace whose activity the browser shows: see `listActivity`. */
+    /** The chats of every project whose activity the browser shows: see `listActivity`. */
     listChatActivity: (): Promise<ChatActivity[]> => repos.agents.listActivity(),
 
     /**
-     * The workspace's agents without a window, newest activity first. A query keeps those whose
+     * The project's agents without a window, newest activity first. A query keeps those whose
      * title has every word or whose transcript matches in the chat search.
      */
-    listClosedChats: async (workspaceId: WorkspaceId, query = ''): Promise<ClosedChat[]> => {
-      const workspace = await repos.workspaces.findById(workspaceId);
-      if (!workspace) throw new NotFoundError('workspace', workspaceId);
+    listClosedChats: async (projectId: ProjectId, query = ''): Promise<ClosedChat[]> => {
+      const project = await repos.projects.findById(projectId);
+      if (!project) throw new NotFoundError('project', projectId);
       const q = query.trim();
       const [closed, hits] = await Promise.all([
-        repos.agents.listClosedByWorkspace(workspaceId),
-        q === '' ? Promise.resolve([]) : chatSearch.search(workspace.path, q),
+        repos.agents.listClosedByProject(projectId),
+        q === '' ? Promise.resolve([]) : chatSearch.search(project.path, q),
       ]);
       const snippets = new Map<string, string>();
       for (const hit of hits) {
@@ -359,7 +359,7 @@ export const makeAgentUseCases = ({
     },
 
     /**
-     * Puts a closed chat's window back on its workspace's board. Idempotent on itemId; an agent
+     * Puts a closed chat's window back on its project's board. Idempotent on itemId; an agent
      * that has another window is a conflict, so it never gets two.
      */
     openWindow: async (
@@ -379,11 +379,11 @@ export const makeAgentUseCases = ({
           if (item.kind !== 'agent' || item.data.agentId !== agentId) {
             throw new ConflictError('item', input.itemId, 'id already used');
           }
-          return { item, created: false, workspaceId: agent.workspaceId };
+          return { item, created: false, projectId: agent.projectId };
         }
         if (window) throw new ConflictError('agent', agentId, 'the agent already has a window');
-        const board = await r.boards.findByWorkspace(agent.workspaceId);
-        if (!board) throw new NotFoundError('workspace', agent.workspaceId);
+        const board = await r.boards.findByProject(agent.projectId);
+        if (!board) throw new NotFoundError('project', agent.projectId);
         const size = defaultItemSize('agent', settings.windowSize);
         const item = buildAgentItem(
           board.id,
@@ -399,10 +399,10 @@ export const makeAgentUseCases = ({
           clock.now(),
         );
         await r.items.insert(item);
-        return { item, created: true, workspaceId: agent.workspaceId };
+        return { item, created: true, projectId: agent.projectId };
       });
       if (result.created) {
-        events.publish(result.workspaceId, { type: 'board.item_upserted', item: result.item });
+        events.publish(result.projectId, { type: 'board.item_upserted', item: result.item });
       }
       return { item: result.item, created: result.created };
     },

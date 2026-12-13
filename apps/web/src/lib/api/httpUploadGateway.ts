@@ -20,9 +20,9 @@ const parse = (text: string): unknown => {
 export const createHttpUploadGateway = (
   options: { baseUrl?: string; onUnauthorized?: () => void; router?: MachineRouter } = {},
 ): UploadGateway => ({
-  upload: (workspaceId, uploadId, name, file, { onProgress, signal } = {}) =>
+  upload: (projectId, uploadId, name, file, { onProgress, signal } = {}) =>
     new Promise<string>((resolve, reject) => {
-      const path = apiPaths.workspaceUpload(workspaceId, uploadId, name);
+      const path = apiPaths.projectUpload(projectId, uploadId, name);
       const machine = options.router?.target(path) ?? null;
       const xhr = new XMLHttpRequest();
       xhr.open('PUT', `${options.baseUrl ?? ''}${options.router?.path(path) ?? path}`);

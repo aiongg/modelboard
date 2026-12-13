@@ -9,7 +9,7 @@ import {
   newItemId,
   newMessageId,
   newUploadId,
-  newWorkspaceId,
+  newProjectId,
   Timestamp,
   UPLOAD_MAX_BYTES,
 } from '@modelboard/shared';
@@ -20,7 +20,7 @@ import type {
   CreateAgentResponse,
   InternalMessageInput,
   ListClosedChatsResponse,
-  WorkspaceResponse,
+  ProjectResponse,
 } from '@modelboard/shared';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -39,32 +39,40 @@ afterEach(async () => {
   await t.close();
 });
 
-const openWorkspace = async (path = '~/proj') => {
+const openProject = async (path = '~/proj') => {
   const res = await request(t.app)
-    .post('/api/workspaces')
-    .send({ id: newWorkspaceId(), path })
+    .post('/api/projects')
+    .send({ id: newProjectId(), path })
     .expect(201);
-  const { workspace } = res.body as WorkspaceResponse;
-  const board = await request(t.app).get(`/api/workspaces/${workspace.id}/board`).expect(200);
-  return { workspace, snapshot: board.body as BoardSnapshotResponse };
+  const { project } = res.body as ProjectResponse;
+  const board = await request(t.app).get(`/api/projects/${project.id}/board`).expect(200);
+  return { project, snapshot: board.body as BoardSnapshotResponse };
 };
 
 describe('api', () => {
-  it('opens a workspace, edits a note and streams the change', async () => {
-    const { workspace, snapshot } = await openWorkspace();
-    expect(snapshot).toMatchObject({ board: { workspaceId: workspace.id }, items: [], agents: [] });
+  it('answers on the routes projects had before they were called projects', async () => {
+    const { project } = await openProject();
+    const listed = await request(t.app).get('/api/workspaces').expect(200);
+    expect(listed.body).toMatchObject({ projects: [{ id: project.id }] });
+    await request(t.app).get(`/api/workspaces/${project.id}/board`).expect(200);
+    await request(t.app).get('/api/workspacesx').expect(404);
+  });
+
+  it('opens a project, edits a note and streams the change', async () => {
+    const { project, snapshot } = await openProject();
+    expect(snapshot).toMatchObject({ board: { projectId: project.id }, items: [], agents: [] });
     const again = await request(t.app)
-      .post('/api/workspaces')
-      .send({ id: newWorkspaceId(), path: `${t.home}/proj/` })
+      .post('/api/projects')
+      .send({ id: newProjectId(), path: `${t.home}/proj/` })
       .expect(200);
-    expect(again.body).toMatchObject({ workspace: { id: workspace.id } });
+    expect(again.body).toMatchObject({ project: { id: project.id } });
 
     const server = t.app.listen(0, '127.0.0.1');
     await new Promise((resolve) => server.once('listening', resolve));
     try {
-      const stream = readEvents(server, `/api/workspaces/${workspace.id}/events`);
+      const stream = readEvents(server, `/api/projects/${project.id}/events`);
       const stop = await stream.ready;
-      await waitFor(() => t.hub.subscriberCount(workspace.id) === 1);
+      await waitFor(() => t.hub.subscriberCount(project.id) === 1);
       expect(stream.headers()).toMatchObject({
         'content-type': 'text/event-stream; charset=utf-8',
         'x-accel-buffering': 'no',
@@ -88,26 +96,26 @@ describe('api', () => {
         { type: 'board.item_upserted', item: { id: itemId, data: { text: 'hello' } } },
       ]);
       stop();
-      await waitFor(() => t.hub.subscriberCount(workspace.id) === 0);
-      expect(t.hub.subscriberCount(workspace.id)).toBe(0);
+      await waitFor(() => t.hub.subscriberCount(project.id) === 0);
+      expect(t.hub.subscriberCount(project.id)).toBe(0);
     } finally {
       server.close();
     }
   });
 
   it('creates an agent with its window; runtime commands need the host', async () => {
-    const { workspace } = await openWorkspace();
+    const { project } = await openProject();
     const agentId = newAgentId();
     const body = { agentId, itemId: newItemId(), x: 0, y: 0, title: 'Helper' };
     const created = await request(t.app)
-      .post(`/api/workspaces/${workspace.id}/agents`)
+      .post(`/api/projects/${project.id}/agents`)
       .send(body)
       .expect(201);
     expect(created.body).toMatchObject({
       agent: { id: agentId, title: 'Helper', model: 'sonnet', account: null },
       item: { kind: 'agent', data: { agentId } },
     });
-    await request(t.app).post(`/api/workspaces/${workspace.id}/agents`).send(body).expect(200);
+    await request(t.app).post(`/api/projects/${project.id}/agents`).send(body).expect(200);
 
     const res = await request(t.app)
       .post(`/api/agents/${agentId}/messages`)
@@ -134,7 +142,7 @@ describe('api', () => {
       .delete(`/api/items/${body.itemId}`)
       .set('Content-Type', 'application/json')
       .expect(204);
-    const after = await request(t.app).get(`/api/workspaces/${workspace.id}/board`).expect(200);
+    const after = await request(t.app).get(`/api/projects/${project.id}/board`).expect(200);
     expect(after.body).toMatchObject({ items: [], agents: [{ id: agentId }] });
   });
 
@@ -150,14 +158,14 @@ describe('api', () => {
     });
     await t.close();
     t = await buildTestApp('disabled', undefined, host);
-    const { workspace } = await openWorkspace();
+    const { project } = await openProject();
     const from = { agentId: newAgentId(), itemId: newItemId(), x: 0, y: 0, title: 'Helper' };
-    await request(t.app).post(`/api/workspaces/${workspace.id}/agents`).send(from).expect(201);
+    await request(t.app).post(`/api/projects/${project.id}/agents`).send(from).expect(201);
     const pickup = { agentId: newAgentId(), itemId: newItemId(), x: 1000, y: 0 };
     await request(t.app).post(`/api/agents/${from.agentId}/pickup`).send(pickup).expect(201);
     await request(t.app).post(`/api/agents/${from.agentId}/pickup`).send(pickup).expect(200);
     const waiting = async () => {
-      const res = await request(t.app).get(`/api/workspaces/${workspace.id}/board`).expect(200);
+      const res = await request(t.app).get(`/api/projects/${project.id}/board`).expect(200);
       const snapshot = BoardSnapshotResponse.parse(res.body);
       return snapshot.agents.find((a) => a.id === pickup.agentId)?.pendingPickup;
     };
@@ -191,9 +199,9 @@ describe('api', () => {
   });
 
   it('opens a pickup chat once, however often the request is retried', async () => {
-    const { workspace } = await openWorkspace();
+    const { project } = await openProject();
     const from = { agentId: newAgentId(), itemId: newItemId(), x: 0, y: 0, title: 'Helper' };
-    await request(t.app).post(`/api/workspaces/${workspace.id}/agents`).send(from).expect(201);
+    await request(t.app).post(`/api/projects/${project.id}/agents`).send(from).expect(201);
     // A pickup saved by an earlier release's client sends its message at once.
     const pickup = {
       agentId: newAgentId(),
@@ -207,7 +215,7 @@ describe('api', () => {
     for (let i = 0; i < 2; i++) {
       await request(t.app).post(`/api/agents/${from.agentId}/pickup`).send(pickup).expect(503);
     }
-    const board = await request(t.app).get(`/api/workspaces/${workspace.id}/board`).expect(200);
+    const board = await request(t.app).get(`/api/projects/${project.id}/board`).expect(200);
     const snapshot = BoardSnapshotResponse.parse(board.body);
     expect(snapshot.items).toHaveLength(2);
     expect(snapshot.agents.map((a) => [a.id, a.title, a.parentAgentId])).toEqual(
@@ -217,11 +225,11 @@ describe('api', () => {
   });
 
   it('lists, searches and reopens closed chats', async () => {
-    const { workspace } = await openWorkspace();
+    const { project } = await openProject();
     const addAgent = async (title: string, session: string, at: string) => {
       const lastActivityAt = Timestamp.parse(at);
       const body = { agentId: newAgentId(), itemId: newItemId(), x: 0, y: 0, title };
-      await request(t.app).post(`/api/workspaces/${workspace.id}/agents`).send(body).expect(201);
+      await request(t.app).post(`/api/projects/${project.id}/agents`).send(body).expect(201);
       const runtime = {
         claudeSessionId: session,
         status: 'idle',
@@ -245,7 +253,7 @@ describe('api', () => {
     }
     const closedChats = async (q?: string) => {
       const res = await request(t.app)
-        .get(`/api/workspaces/${workspace.id}/closed-chats`)
+        .get(`/api/projects/${project.id}/closed-chats`)
         .query(q === undefined ? {} : { q })
         .expect(200);
       return (res.body as ListClosedChatsResponse).chats.map((c) => [c.agent.id, c.snippet]);
@@ -280,7 +288,7 @@ describe('api', () => {
       '--limit',
       '50',
       '--project',
-      workspace.path,
+      project.path,
       '--',
       'deploy',
       'steps',
@@ -318,28 +326,28 @@ describe('api', () => {
     await request(t.app).post(`/api/agents/${newAgentId()}/window`).send(reopen).expect(404);
 
     expect(await closedChats()).toEqual([[release.agentId, null]]);
-    const board = await request(t.app).get(`/api/workspaces/${workspace.id}/board`).expect(200);
+    const board = await request(t.app).get(`/api/projects/${project.id}/board`).expect(200);
     const items = (board.body as BoardSnapshotResponse).items.map((i) => i.id);
     expect(items.sort()).toEqual([open.itemId, reopen.itemId].sort());
   });
 
-  it('streams chat activity across workspaces, without idle or closed chats', async () => {
-    const { workspace: first } = await openWorkspace();
+  it('streams chat activity across projects, without idle or closed chats', async () => {
+    const { project: first } = await openProject();
     mkdirSync(join(t.home, 'other'));
     const res = await request(t.app)
-      .post('/api/workspaces')
-      .send({ id: newWorkspaceId(), path: '~/other' })
+      .post('/api/projects')
+      .send({ id: newProjectId(), path: '~/other' })
       .expect(201);
-    const second = (res.body as WorkspaceResponse).workspace;
+    const second = (res.body as ProjectResponse).project;
     const addAgent = async (
-      workspaceId: string,
+      projectId: string,
       title: string,
       status: AgentStatus,
       lastActivityAt: string | null,
     ) => {
       const body = { agentId: newAgentId(), itemId: newItemId(), x: 0, y: 0, title };
       const created = await request(t.app)
-        .post(`/api/workspaces/${workspaceId}/agents`)
+        .post(`/api/projects/${projectId}/agents`)
         .send(body)
         .expect(201);
       const runtime = {
@@ -384,7 +392,7 @@ describe('api', () => {
       await waitFor(() => stream.events.length >= 1);
       const chats = (n: number) =>
         ChatActivitySnapshot.parse(stream.events[n])
-          .chats.map((c) => [c.title, c.workspaceId, c.status, c.closed])
+          .chats.map((c) => [c.title, c.projectId, c.status, c.closed])
           .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
       expect(chats(0)).toEqual([
         ['Asking', second.id, 'awaiting_permission', true],
@@ -419,12 +427,12 @@ describe('api', () => {
   });
 
   it('validates GitHub queries and returns GitHub failures as a message', async () => {
-    const workspace = await openWorkspace();
-    const base = `/api/workspaces/${workspace.workspace.id}/github/items`;
+    const project = await openProject();
+    const base = `/api/projects/${project.project.id}/github/items`;
     await request(t.app).get(`${base}?repo=nope&numbers=1`).expect(400);
     await request(t.app).get(`${base}?repo=a/b&numbers=0`).expect(400);
     await request(t.app)
-      .get(`/api/workspaces/${newWorkspaceId()}/github/items?repo=a/b&numbers=1`)
+      .get(`/api/projects/${newProjectId()}/github/items?repo=a/b&numbers=1`)
       .expect(404);
     const res = await request(t.app).get(`${base}?repo=a/b&numbers=1,2`).expect(200);
     expect(res.body).toEqual({ ok: false, message: 'GitHub is not available here' });
@@ -438,13 +446,13 @@ describe('api', () => {
     await request(t.app).get('/api/fs/dirs').query({ path: 'relative' }).expect(400);
   });
 
-  it('serves workspace files read-only, inside the workspace folder', async () => {
-    const { workspace } = await openWorkspace();
+  it('serves project files read-only, inside the project folder', async () => {
+    const { project } = await openProject();
     writeFileSync(join(t.home, 'proj', 'a.ts'), 'const a = 1;\n');
     writeFileSync(join(t.home, 'proj', 'shot.png'), 'png bytes');
     symlinkSync(join(t.home, 'proj'), join(t.home, 'proj', 'loop'));
     symlinkSync(t.home, join(t.home, 'proj', 'up'));
-    const files = `/api/workspaces/${workspace.id}/files`;
+    const files = `/api/projects/${project.id}/files`;
     const list = await request(t.app).get(`${files}/list`).expect(200);
     expect(list.body).toEqual({
       entries: [
@@ -468,8 +476,8 @@ describe('api', () => {
   });
 
   it('validates text search queries', async () => {
-    const { workspace } = await openWorkspace();
-    const search = `/api/workspaces/${workspace.id}/files/search`;
+    const { project } = await openProject();
+    const search = `/api/projects/${project.id}/files/search`;
     await request(t.app).get(search).expect(400);
     await request(t.app).get(search).query({ q: '' }).expect(400);
     await request(t.app)
@@ -477,19 +485,16 @@ describe('api', () => {
       .query({ q: 'x'.repeat(501) })
       .expect(400);
     await request(t.app).get(search).query({ q: 'a', case: 'maybe' }).expect(400);
-    await request(t.app)
-      .get(`/api/workspaces/not-a-uuid/files/search`)
-      .query({ q: 'a' })
-      .expect(400);
+    await request(t.app).get(`/api/projects/not-a-uuid/files/search`).query({ q: 'a' }).expect(400);
   });
 
-  it('stores uploads once each, git-ignored, inside the workspace folder', async () => {
-    const { workspace } = await openWorkspace();
+  it('stores uploads once each, git-ignored, inside the project folder', async () => {
+    const { project } = await openProject();
     const proj = join(t.home, 'proj');
     const id = newUploadId();
-    const put = (uploadId: string, name: string, body: Buffer, ws = workspace.id) =>
+    const put = (uploadId: string, name: string, body: Buffer, ws = project.id) =>
       request(t.app)
-        .put(`/api/workspaces/${ws}/uploads/${uploadId}`)
+        .put(`/api/projects/${ws}/uploads/${uploadId}`)
         .query({ name })
         .set('Content-Type', 'application/octet-stream')
         .send(body);
@@ -508,29 +513,29 @@ describe('api', () => {
     await put(newUploadId(), 'big.bin', Buffer.alloc(UPLOAD_MAX_BYTES + 1)).expect(413);
     await put('not-a-uuid', 'a.txt', Buffer.from('x')).expect(400);
     await request(t.app)
-      .put(`/api/workspaces/${workspace.id}/uploads/${newUploadId()}`)
+      .put(`/api/projects/${project.id}/uploads/${newUploadId()}`)
       .query({ name: 'a.txt' })
       .set('Content-Type', 'text/plain')
       .send('x')
       .expect(400);
 
-    // A workspace whose uploads folder leads outside it gets nothing written there.
+    // A project whose uploads folder leads outside it gets nothing written there.
     const other = join(t.home, 'other');
     mkdirSync(join(other, '.modelboard'), { recursive: true });
     symlinkSync(t.home, join(other, '.modelboard', 'uploads'));
-    const { workspace: linked } = await openWorkspace('~/other');
+    const { project: linked } = await openProject('~/other');
     await put(newUploadId(), 'x.txt', Buffer.from('x'), linked.id).expect(403);
   });
 
   it('guards the api with the password session', async () => {
     const guarded = await buildTestApp('password');
     try {
-      const unset = await request(guarded.app).get('/api/workspaces').expect(503);
+      const unset = await request(guarded.app).get('/api/projects').expect(503);
       expect(unset.body).toMatchObject({ error: { code: 'auth_not_configured' } });
 
       await writeAuthFile(guarded.authFile, await createAuthRecord('correct horse'));
       await request(guarded.app).get('/api/health').expect(200);
-      const denied = await request(guarded.app).get('/api/workspaces').expect(401);
+      const denied = await request(guarded.app).get('/api/projects').expect(401);
       expect(denied.body).toMatchObject({ error: { code: 'unauthenticated' } });
       await request(guarded.app)
         .post('/api/auth/login')
@@ -552,7 +557,7 @@ describe('api', () => {
         /^mb_session=[^;]+; Path=\/; Max-Age=2592000; HttpOnly; SameSite=Strict$/,
       );
       const session = cookie.split(';')[0] ?? '';
-      await request(guarded.app).get('/api/workspaces').set('Cookie', session).expect(200);
+      await request(guarded.app).get('/api/projects').set('Cookie', session).expect(200);
       const status = await request(guarded.app).get('/api/auth/status').set('Cookie', session);
       expect(status.body).toEqual({ configured: true, authenticated: true });
     } finally {
@@ -567,7 +572,7 @@ it('serves the app on deep links when it is installed under a dot folder', async
   writeFileSync(join(dir, 'index.html'), '<title>app</title>');
   const served = await buildTestApp('disabled', dir);
 
-  const res = await request(served.app).get('/w/abc/a/def').expect(200);
+  const res = await request(served.app).get('/p/abc/a/def').expect(200);
 
   expect(res.text).toBe('<title>app</title>');
   await served.close();

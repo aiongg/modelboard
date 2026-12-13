@@ -7,7 +7,7 @@ import type {
   GithubDiffResponse,
   GithubItemsResponse,
   GithubSummary,
-  WorkspaceId,
+  ProjectId,
 } from '@modelboard/shared';
 import type { GithubGateway } from '../ports/githubGateway.ts';
 import { errorMessage } from '../ports/errors.ts';
@@ -128,8 +128,8 @@ class Loads<R extends { ok: boolean }> {
 /** Details, file lists and file diffs kept at once; the least recently asked go first. */
 const KEPT = 20;
 
-const keyOf = (workspaceId: WorkspaceId, repo: string, numbers: readonly number[]): string =>
-  `${workspaceId}/${repo.toLowerCase()}#${numbers.join(',')}`;
+const keyOf = (projectId: ProjectId, repo: string, numbers: readonly number[]): string =>
+  `${projectId}/${repo.toLowerCase()}#${numbers.join(',')}`;
 
 /** Latest GitHub answers per repo and numbers, shared by every window that shows them. */
 export class GithubStore {
@@ -146,12 +146,12 @@ export class GithubStore {
     this.#gateway = gateway;
   }
 
-  view(workspaceId: WorkspaceId, repo: string, numbers: readonly number[]): GithubView {
-    return this.#views[keyOf(workspaceId, repo, numbers)] ?? EMPTY;
+  view(projectId: ProjectId, repo: string, numbers: readonly number[]): GithubView {
+    return this.#views[keyOf(projectId, repo, numbers)] ?? EMPTY;
   }
 
-  async refresh(workspaceId: WorkspaceId, repo: string, numbers: readonly number[]): Promise<void> {
-    const key = keyOf(workspaceId, repo, numbers);
+  async refresh(projectId: ProjectId, repo: string, numbers: readonly number[]): Promise<void> {
+    const key = keyOf(projectId, repo, numbers);
     // Callers run this inside effects: reading state here must not make them depend on it.
     const before = untrack(() => {
       if (this.#inFlight.has(key)) return null;
@@ -161,9 +161,9 @@ export class GithubStore {
     if (before === null) return;
     this.#views[key] = { ...before, loading: true };
     try {
-      const response = await this.#gateway.items(workspaceId, repo, numbers);
+      const response = await this.#gateway.items(projectId, repo, numbers);
       this.#views[key] = { response, loading: false, networkError: null };
-      if (response.ok) void this.#loadSummaries(workspaceId, repo, numbers);
+      if (response.ok) void this.#loadSummaries(projectId, repo, numbers);
     } catch (error) {
       this.#views[key] = { ...before, loading: false, networkError: errorMessage(error) };
     } finally {
@@ -171,37 +171,37 @@ export class GithubStore {
     }
   }
 
-  detail(workspaceId: WorkspaceId, repo: string, number: number): GithubDetailView {
-    return this.#details.view(keyOf(workspaceId, repo, [number]));
+  detail(projectId: ProjectId, repo: string, number: number): GithubDetailView {
+    return this.#details.view(keyOf(projectId, repo, [number]));
   }
 
   /** Loads the detail, again once the item's `updatedAt` in the list changes. */
   async loadDetail(
-    workspaceId: WorkspaceId,
+    projectId: ProjectId,
     repo: string,
     number: number,
     updatedAt: string | null,
   ): Promise<void> {
-    await this.#details.load(keyOf(workspaceId, repo, [number]), updatedAt, () =>
-      this.#gateway.detail(workspaceId, repo, number),
+    await this.#details.load(keyOf(projectId, repo, [number]), updatedAt, () =>
+      this.#gateway.detail(projectId, repo, number),
     );
   }
 
   /** Stored summaries only, with each list refresh: rows show them; no model runs. */
   async #loadSummaries(
-    workspaceId: WorkspaceId,
+    projectId: ProjectId,
     repo: string,
     numbers: readonly number[],
   ): Promise<void> {
     let response;
     try {
-      response = await this.#gateway.summaries(workspaceId, repo, numbers);
+      response = await this.#gateway.summaries(projectId, repo, numbers);
     } catch {
       return;
     }
     if (!response.ok) return;
     for (const { number, summary } of response.summaries) {
-      const key = keyOf(workspaceId, repo, [number]);
+      const key = keyOf(projectId, repo, [number]);
       const before = this.#summaries.get(key) ?? NO_SUMMARY;
       // A summary written while this read ran is newer than what it read.
       if (before.summary && before.summary.createdAt > summary.createdAt) continue;
@@ -209,28 +209,28 @@ export class GithubStore {
     }
   }
 
-  summaryAccess(workspaceId: WorkspaceId, repo: string): GithubSummaryAccess {
+  summaryAccess(projectId: ProjectId, repo: string): GithubSummaryAccess {
     return {
-      state: (number) => this.#summaries.get(keyOf(workspaceId, repo, [number])) ?? NO_SUMMARY,
+      state: (number) => this.#summaries.get(keyOf(projectId, repo, [number])) ?? NO_SUMMARY,
       summarize: (number, refresh) => {
-        void this.#summarize(workspaceId, repo, number, refresh);
+        void this.#summarize(projectId, repo, number, refresh);
       },
     };
   }
 
   async #summarize(
-    workspaceId: WorkspaceId,
+    projectId: ProjectId,
     repo: string,
     number: number,
     refresh: boolean,
   ): Promise<void> {
-    const key = keyOf(workspaceId, repo, [number]);
+    const key = keyOf(projectId, repo, [number]);
     const before = this.#summaries.get(key) ?? NO_SUMMARY;
     if (before.writing) return;
     this.#summaries.set(key, { ...before, writing: true, error: null });
     let outcome: Pick<GithubSummaryState, 'summary' | 'error'>;
     try {
-      const response = await this.#gateway.summarize(workspaceId, {
+      const response = await this.#gateway.summarize(projectId, {
         repo,
         number,
         ...(refresh && { refresh }),
@@ -251,23 +251,23 @@ export class GithubStore {
   }
 
   /** The Files tab's reads for the pull requests of one repository. */
-  diffAccess(workspaceId: WorkspaceId, repo: string): GithubDiffAccess {
+  diffAccess(projectId: ProjectId, repo: string): GithubDiffAccess {
     const fileKey = (number: number, path: string) =>
-      `${keyOf(workspaceId, repo, [number])}\0${path}`;
+      `${keyOf(projectId, repo, [number])}\0${path}`;
     // A base the server would refuse goes as none: the server then uses the default branch.
     const baseOf = (base: string | null) =>
       base !== null && GithubBranchName.safeParse(base).success ? base : null;
     return {
-      diff: (number) => this.#diffs.view(keyOf(workspaceId, repo, [number])),
+      diff: (number) => this.#diffs.view(keyOf(projectId, repo, [number])),
       file: (number, path) => this.#diffFiles.view(fileKey(number, path)),
       loadDiff: (number, base, headSha) => {
-        void this.#diffs.load(keyOf(workspaceId, repo, [number]), headSha, () =>
-          this.#gateway.diff(workspaceId, repo, number, baseOf(base)),
+        void this.#diffs.load(keyOf(projectId, repo, [number]), headSha, () =>
+          this.#gateway.diff(projectId, repo, number, baseOf(base)),
         );
       },
       loadFile: (number, path, base, headSha) => {
         void this.#diffFiles.load(fileKey(number, path), headSha, () =>
-          this.#gateway.diffFile(workspaceId, repo, number, baseOf(base), path),
+          this.#gateway.diffFile(projectId, repo, number, baseOf(base), path),
         );
       },
     };

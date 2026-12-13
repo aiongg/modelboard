@@ -1,3 +1,4 @@
+import { withProjectNames } from '@modelboard/shared';
 import type { PendingUpload, PendingUploadStorage } from '../ports/uploadGateway.ts';
 
 const DB_NAME = 'modelboard-uploads';
@@ -18,7 +19,7 @@ const isPending = (value: unknown): value is PendingUpload =>
   value !== null &&
   'itemId' in value &&
   'uploadId' in value &&
-  'workspaceId' in value &&
+  'projectId' in value &&
   'name' in value &&
   'file' in value &&
   value.file instanceof Blob;
@@ -51,7 +52,7 @@ export const createIndexedDbUploadStorage = (): PendingUploadStorage => {
     async loadAll() {
       try {
         const all = await request((await store('readonly')).getAll());
-        return all.filter(isPending);
+        return all.map(withProjectNames).filter(isPending);
       } catch {
         return [];
       }

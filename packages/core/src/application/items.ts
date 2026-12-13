@@ -27,29 +27,29 @@ export const makeItemUseCases = ({ tx, clock, events }: CoreDeps) => ({
         if (existing.item.boardId !== boardId) {
           throw new ConflictError('item', input.id, 'id already used on another board');
         }
-        return { item: existing.item, created: false, workspaceId: existing.workspaceId };
+        return { item: existing.item, created: false, projectId: existing.projectId };
       }
       if (!board) throw new NotFoundError('board', boardId);
       const size = defaultItemSize(input.kind, settings.windowSize);
       const item = buildCreatedItem(boardId, input, size, nextZ(maxZ), clock.now());
       await r.items.insert(item);
-      return { item, created: true, workspaceId: board.workspaceId };
+      return { item, created: true, projectId: board.projectId };
     });
     if (result.created) {
-      events.publish(result.workspaceId, { type: 'board.item_upserted', item: result.item });
+      events.publish(result.projectId, { type: 'board.item_upserted', item: result.item });
     }
     return { item: result.item, created: result.created };
   },
 
   updateItem: async (id: ItemId, patch: UpdateBoardItemPatch): Promise<BoardItem> => {
-    const { item, workspaceId } = await tx.run(async (r) => {
+    const { item, projectId } = await tx.run(async (r) => {
       const existing = await r.items.findById(id);
       if (!existing) throw new NotFoundError('item', id);
       const updated = applyItemPatch(existing.item, patch, clock.now());
       await r.items.update(updated);
-      return { item: updated, workspaceId: existing.workspaceId };
+      return { item: updated, projectId: existing.projectId };
     });
-    events.publish(workspaceId, { type: 'board.item_upserted', item });
+    events.publish(projectId, { type: 'board.item_upserted', item });
     return item;
   },
 
@@ -61,7 +61,7 @@ export const makeItemUseCases = ({ tx, clock, events }: CoreDeps) => ({
       await r.items.delete(id);
       return existing;
     });
-    if (deleted) events.publish(deleted.workspaceId, { type: 'board.item_deleted', itemId: id });
+    if (deleted) events.publish(deleted.projectId, { type: 'board.item_deleted', itemId: id });
     return deleted?.item;
   },
 });

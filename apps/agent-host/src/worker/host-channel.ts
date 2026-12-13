@@ -4,8 +4,8 @@ import type {
   WorkerSlotState,
   WorkerStreamMessage,
   WorkerToolResult,
-  WorkspaceEvent,
-  WorkspaceId,
+  ProjectEvent,
+  ProjectId,
 } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { ToolOutcome } from '../runtime/agent-runtime.ts';
@@ -36,7 +36,7 @@ const HOST_LOST =
   'opened; check the board before trying again.';
 
 /**
- * Everything a worker sends the agent host over its event stream: workspace events, requests for
+ * Everything a worker sends the agent host over its event stream: project events, requests for
  * a turn slot, and tool calls the host runs. With no host connected, events are dropped (the api
  * refetches when the host comes back), slot requests wait for the next host, and tool calls fail
  * with a message the model can read.
@@ -76,8 +76,8 @@ export class HostChannel implements EventPublisher, TurnSlotSource {
     };
   }
 
-  publish(workspaceId: WorkspaceId, event: WorkspaceEvent): void {
-    this.#broadcast({ type: 'event', event: { workspaceId, event } });
+  publish(projectId: ProjectId, event: ProjectEvent): void {
+    this.#broadcast({ type: 'event', event: { projectId, event } });
   }
 
   acquire(): Promise<SlotRequest> {

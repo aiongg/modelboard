@@ -1,4 +1,4 @@
-/** A file named in running text: a path relative to the workspace folder, and a 1-based line. */
+/** A file named in running text: a path relative to the project folder, and a 1-based line. */
 export interface FileRef {
   path: string;
   line?: number;
@@ -120,7 +120,7 @@ const shapeOf = (text: string): Shape | null => {
 };
 
 /**
- * The file `text` names, as a path relative to the workspace folder `root`: `src/a.ts`,
+ * The file `text` names, as a path relative to the project folder `root`: `src/a.ts`,
  * `src/a.ts:42`, `src/a.ts:42-60`, `./a.ts`, or an absolute path inside `root`. Needs an
  * extension or a known name such as `Makefile`, so prose like `e.g.`, `1.2.3` and `and/or`
  * is not a file; a name with no folder needs a common source or document extension.

@@ -14,23 +14,22 @@ export const createHttpFileGateway = (
   http: HttpClient,
   options: { baseUrl?: string; routes?: MachineRoutes } = {},
 ): FileGateway => ({
-  stat: (workspaceId, path) =>
-    http.get(apiPaths.workspaceFiles(workspaceId, 'stat', path), FileStat),
-  async list(workspaceId, path) {
-    return (await http.get(apiPaths.workspaceFiles(workspaceId, 'list', path), ListFilesResponse))
+  stat: (projectId, path) => http.get(apiPaths.projectFiles(projectId, 'stat', path), FileStat),
+  async list(projectId, path) {
+    return (await http.get(apiPaths.projectFiles(projectId, 'list', path), ListFilesResponse))
       .entries;
   },
-  read: (workspaceId, path) =>
-    http.get(apiPaths.workspaceFiles(workspaceId, 'content', path), FileContent),
-  all: (workspaceId) => http.get(apiPaths.workspaceAllFiles(workspaceId), AllFilesResponse),
-  search: (workspaceId, query, caseSensitive, signal) =>
+  read: (projectId, path) =>
+    http.get(apiPaths.projectFiles(projectId, 'content', path), FileContent),
+  all: (projectId) => http.get(apiPaths.projectAllFiles(projectId), AllFilesResponse),
+  search: (projectId, query, caseSensitive, signal) =>
     http.get(
-      apiPaths.workspaceSearchFiles(workspaceId, query, caseSensitive),
+      apiPaths.projectSearchFiles(projectId, query, caseSensitive),
       SearchFilesResponse,
       signal,
     ),
-  rawUrl: (workspaceId, path) => {
-    const url = apiPaths.workspaceFiles(workspaceId, 'raw', path);
+  rawUrl: (projectId, path) => {
+    const url = apiPaths.projectFiles(projectId, 'raw', path);
     return `${options.baseUrl ?? ''}${options.routes?.path(url) ?? url}`;
   },
 });

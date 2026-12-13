@@ -1,27 +1,27 @@
 import type { EventPublisher } from '@modelboard/core';
-import type { WorkspaceEvent, WorkspaceId } from '@modelboard/shared';
+import type { ProjectEvent, ProjectId } from '@modelboard/shared';
 
-export type WorkspaceListener = (event: WorkspaceEvent) => void;
-export type AnyWorkspaceListener = (workspaceId: WorkspaceId, event: WorkspaceEvent) => void;
+export type ProjectListener = (event: ProjectEvent) => void;
+export type AnyProjectListener = (projectId: ProjectId, event: ProjectEvent) => void;
 
 interface Subscriber {
-  listener: WorkspaceListener;
+  listener: ProjectListener;
   /** Ends the subscriber's stream when the hub closes. */
   end: () => void;
 }
 
-/** Fans events out to the browsers watching each workspace. */
+/** Fans events out to the browsers watching each project. */
 export class RealtimeHub implements EventPublisher {
-  readonly #subscribers = new Map<WorkspaceId, Set<Subscriber>>();
-  readonly #watchers = new Set<{ listener: AnyWorkspaceListener; end: () => void }>();
+  readonly #subscribers = new Map<ProjectId, Set<Subscriber>>();
+  readonly #watchers = new Set<{ listener: AnyProjectListener; end: () => void }>();
 
-  publish(workspaceId: WorkspaceId, event: WorkspaceEvent): void {
-    for (const s of this.#subscribers.get(workspaceId) ?? []) s.listener(event);
-    for (const w of this.#watchers) w.listener(workspaceId, event);
+  publish(projectId: ProjectId, event: ProjectEvent): void {
+    for (const s of this.#subscribers.get(projectId) ?? []) s.listener(event);
+    for (const w of this.#watchers) w.listener(projectId, event);
   }
 
-  /** Receives every workspace's events; `end` runs when the hub closes. */
-  watchAll(listener: AnyWorkspaceListener, end: () => void): () => void {
+  /** Receives every project's events; `end` runs when the hub closes. */
+  watchAll(listener: AnyProjectListener, end: () => void): () => void {
     const watcher = { listener, end };
     this.#watchers.add(watcher);
     return () => {
@@ -29,22 +29,22 @@ export class RealtimeHub implements EventPublisher {
     };
   }
 
-  subscribe(workspaceId: WorkspaceId, listener: WorkspaceListener, end: () => void): () => void {
-    let set = this.#subscribers.get(workspaceId);
+  subscribe(projectId: ProjectId, listener: ProjectListener, end: () => void): () => void {
+    let set = this.#subscribers.get(projectId);
     if (!set) {
       set = new Set();
-      this.#subscribers.set(workspaceId, set);
+      this.#subscribers.set(projectId, set);
     }
     const subscriber = { listener, end };
     set.add(subscriber);
     return () => {
       set.delete(subscriber);
-      if (set.size === 0) this.#subscribers.delete(workspaceId);
+      if (set.size === 0) this.#subscribers.delete(projectId);
     };
   }
 
-  subscriberCount(workspaceId: WorkspaceId): number {
-    return this.#subscribers.get(workspaceId)?.size ?? 0;
+  subscriberCount(projectId: ProjectId): number {
+    return this.#subscribers.get(projectId)?.size ?? 0;
   }
 
   /** Ends every stream, so the server can close without waiting on them. */

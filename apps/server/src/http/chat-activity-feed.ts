@@ -1,4 +1,4 @@
-import type { ChatActivitySnapshot, WorkspaceEvent } from '@modelboard/shared';
+import type { ChatActivitySnapshot, ProjectEvent } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { RealtimeHub } from './realtime-hub.ts';
 
@@ -19,25 +19,25 @@ interface Subscriber {
 export const loadChatActivitySnapshot =
   (useCases: {
     agents: { listChatActivity: () => Promise<ChatActivitySnapshot['chats']> };
-    workspaces: { listWorkspaces: () => Promise<ChatActivitySnapshot['workspaces']> };
+    projects: { listProjects: () => Promise<ChatActivitySnapshot['projects']> };
   }) =>
   async (): Promise<ChatActivitySnapshot> => {
-    const [chats, workspaces] = await Promise.all([
+    const [chats, projects] = await Promise.all([
       useCases.agents.listChatActivity(),
-      useCases.workspaces.listWorkspaces(),
+      useCases.projects.listProjects(),
     ]);
-    return { chats, workspaces };
+    return { chats, projects };
   };
 
 /** Events that can change a chat's status, turns, title, whether it has a window, or the tabs. */
-const touchesActivity = (event: WorkspaceEvent): boolean =>
+const touchesActivity = (event: ProjectEvent): boolean =>
   event.type === 'agent.upserted' ||
-  event.type === 'workspace.upserted' ||
+  event.type === 'project.upserted' ||
   event.type === 'board.item_deleted' ||
   (event.type === 'board.item_upserted' && event.item.kind === 'agent');
 
 /**
- * Chat activity across every workspace, for the navigation. Each subscriber gets the whole
+ * Chat activity across every project, for the navigation. Each subscriber gets the whole
  * snapshot on connect and again whenever it changed. Reads run one at a time and only while
  * someone listens; a change during a read reads again after it, so the last one sent is current,
  * and a failed read is retried.
@@ -70,7 +70,7 @@ export class ChatActivityFeed {
     const subscriber: Subscriber = { send, end, sent: null };
     this.#subscribers.add(subscriber);
     this.#unwatch ??= this.#hub.watchAll(
-      (_workspaceId, event) => {
+      (_projectId, event) => {
         if (touchesActivity(event)) this.#schedule(this.#delayMs);
       },
       () => {

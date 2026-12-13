@@ -1,11 +1,11 @@
-import type { WorkspaceEvent, WorkspaceId } from '@modelboard/shared';
-import type { ConnectWorkspaceEvents, WorkspaceEventStream } from '../ports/workspaceEvents.ts';
+import type { ProjectEvent, ProjectId } from '@modelboard/shared';
+import type { ConnectProjectEvents, ProjectEventStream } from '../ports/projectEvents.ts';
 import type { AgentsStore } from '../state/agentsStore.svelte.ts';
 import type { BoardStore, BoardStores } from '../state/boardStore.svelte.ts';
 
-/** Routes one workspace event into the stores. */
-export const dispatchWorkspaceEvent = (
-  event: WorkspaceEvent,
+/** Routes one project event into the stores. */
+export const dispatchProjectEvent = (
+  event: ProjectEvent,
   board: BoardStore,
   agents: AgentsStore,
 ): void => {
@@ -16,8 +16,8 @@ export const dispatchWorkspaceEvent = (
     case 'board.item_deleted':
       board.applyRemoteDelete(event.itemId);
       return;
-    case 'workspace.upserted':
-      // Tabs come from the chat-activity feed, which hears of every workspace.
+    case 'project.upserted':
+      // Tabs come from the chat-activity feed, which hears of every project.
       return;
     case 'agent.upserted':
       agents.upsert(event.agent);
@@ -39,7 +39,7 @@ export const dispatchWorkspaceEvent = (
 };
 
 /**
- * Keeps the shown workspace live. Only one stream is open: switching tabs closes the old one,
+ * Keeps the shown project live. Only one stream is open: switching tabs closes the old one,
  * and the cached board of a background tab is refreshed when it is shown again. Every
  * (re)connect refetches the snapshot and the loaded transcripts, since events sent while
  * disconnected are lost.
@@ -47,15 +47,15 @@ export const dispatchWorkspaceEvent = (
 export class RealtimeSync {
   readonly #boards: BoardStores;
   readonly #agents: AgentsStore;
-  readonly #connect: ConnectWorkspaceEvents;
+  readonly #connect: ConnectProjectEvents;
   readonly #onConnect: () => void;
-  #workspaceId: WorkspaceId | null = null;
-  #stream: WorkspaceEventStream | null = null;
+  #projectId: ProjectId | null = null;
+  #stream: ProjectEventStream | null = null;
 
   constructor(
     boards: BoardStores,
     agents: AgentsStore,
-    connect: ConnectWorkspaceEvents,
+    connect: ConnectProjectEvents,
     onConnect: () => void,
   ) {
     this.#boards = boards;
@@ -64,22 +64,22 @@ export class RealtimeSync {
     this.#onConnect = onConnect;
   }
 
-  follow(workspaceId: WorkspaceId | null): void {
-    if (workspaceId === this.#workspaceId) return;
+  follow(projectId: ProjectId | null): void {
+    if (projectId === this.#projectId) return;
     this.#stream?.close();
     this.#stream = null;
-    if (this.#workspaceId) this.#boards.get(this.#workspaceId).streamClosed();
-    this.#workspaceId = workspaceId;
-    if (!workspaceId) return;
-    const board = this.#boards.get(workspaceId);
-    this.#stream = this.#connect(workspaceId, {
+    if (this.#projectId) this.#boards.get(this.#projectId).streamClosed();
+    this.#projectId = projectId;
+    if (!projectId) return;
+    const board = this.#boards.get(projectId);
+    this.#stream = this.#connect(projectId, {
       onOpen: () => {
         board.streamOpened();
-        this.#agents.resync(workspaceId);
+        this.#agents.resync(projectId);
         this.#onConnect();
       },
       onEvent: (event) => {
-        dispatchWorkspaceEvent(event, board, this.#agents);
+        dispatchProjectEvent(event, board, this.#agents);
       },
     });
   }

@@ -1,4 +1,4 @@
-import type { Timestamp, Workspace, WorkspaceId } from '@modelboard/shared';
+import type { Timestamp, Project, ProjectId } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
 import {
   byRecent,
@@ -9,13 +9,8 @@ import {
   tabAfterClose,
 } from './tabs.ts';
 
-const ws = (
-  id: string,
-  path: string,
-  tabIndex: number | null,
-  lastOpenedAt: string,
-): Workspace => ({
-  id: id as WorkspaceId,
+const ws = (id: string, path: string, tabIndex: number | null, lastOpenedAt: string): Project => ({
+  id: id as ProjectId,
   path,
   open: tabIndex !== null,
   tabIndex,

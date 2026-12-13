@@ -14,7 +14,7 @@ import {
   type ItemId,
   type Rect,
   type Settings,
-  type WorkspaceId,
+  type ProjectId,
 } from '@modelboard/shared';
 import { nowTimestamp } from '../core/clock.ts';
 import type { BoardGateway } from '../ports/boardGateway.ts';
@@ -26,7 +26,7 @@ import type { BoardItems } from './boardItems.svelte.ts';
 export type AgentDefaults = Pick<Settings, 'defaultModel' | 'defaultEffort' | 'defaultAccount'>;
 
 interface AgentWindowsDeps {
-  readonly workspaceId: WorkspaceId;
+  readonly projectId: ProjectId;
   readonly gateway: BoardGateway;
   readonly queue: SaveQueue;
   readonly agents: AgentsStore;
@@ -35,15 +35,13 @@ interface AgentWindowsDeps {
 
 /** A board's chats and their windows: new agents, pickups, closed chats opened again. */
 export class AgentWindows {
-  /** This workspace's chats, newest activity first; a closed one has no window. */
+  /** This project's chats, newest activity first; a closed one has no window. */
   readonly chats: { readonly agent: Agent; readonly closed: boolean }[] = $derived.by(() => {
     const windowed: AgentId[] = this.#deps.items
       .list()
       .flatMap((item) => (item.kind === 'agent' ? [item.data.agentId] : []));
     return byRecentActivity(
-      [...this.#deps.agents.agents.values()].filter(
-        (a) => a.workspaceId === this.#deps.workspaceId,
-      ),
+      [...this.#deps.agents.agents.values()].filter((a) => a.projectId === this.#deps.projectId),
     ).map((agent) => ({ agent, closed: !windowed.includes(agent.id) }));
   });
 
@@ -67,7 +65,7 @@ export class AgentWindows {
     this.#deps.queue.enqueue({
       kind: 'createAgent',
       itemId: item.id,
-      workspaceId: this.#deps.workspaceId,
+      projectId: this.#deps.projectId,
       input: {
         agentId: agent.id,
         itemId: item.id,
@@ -105,7 +103,7 @@ export class AgentWindows {
     this.#deps.queue.enqueue({
       kind: 'pickUpAgent',
       itemId: item.id,
-      workspaceId: this.#deps.workspaceId,
+      projectId: this.#deps.projectId,
       fromAgentId,
       input: { agentId: agent.id, itemId: item.id, ...rect },
       agent,
@@ -122,7 +120,7 @@ export class AgentWindows {
     const ops = this.#deps.queue.pendingOps();
     const closing = ops.flatMap((o) => (o.kind === 'deleteItem' ? [o.itemId] : []));
     for (const op of ops) {
-      if (op.kind !== 'pickUpAgent' || op.workspaceId !== this.#deps.workspaceId) continue;
+      if (op.kind !== 'pickUpAgent' || op.projectId !== this.#deps.projectId) continue;
       if (!agents.get(op.agent.id)) {
         // An earlier release saved the agent without `pendingPickup`.
         agents.addLocal({ ...op.agent, pendingPickup: op.agent.pendingPickup ?? null });
@@ -192,7 +190,7 @@ export class AgentWindows {
 
   /** Closed chats whose title or messages match `query`, from the server. */
   searchClosedChats(query: string): Promise<ClosedChat[]> {
-    return this.#deps.gateway.listClosedChats(this.#deps.workspaceId, query);
+    return this.#deps.gateway.listClosedChats(this.#deps.projectId, query);
   }
 
   #addLocalAgent(
@@ -204,7 +202,7 @@ export class AgentWindows {
     const now = nowTimestamp();
     const agent: Agent = {
       id: newAgentId(),
-      workspaceId: this.#deps.workspaceId,
+      projectId: this.#deps.projectId,
       pendingPickup: null,
       ...fields,
       claudeSessionId: null,

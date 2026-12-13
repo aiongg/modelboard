@@ -1,15 +1,15 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { changeMarks, NO_MARKS } from '../../lib/core/changeMarks.ts';
-  import type { WorkspaceFilesActions, WorkspaceFilesData } from '../types.ts';
+  import type { ProjectFilesActions, ProjectFilesData } from '../types.ts';
   import FileChanges from './FileChanges.svelte';
   import FileSidebar from './FileSidebar.svelte';
 
   interface Props {
-    /** The top bar: the workspace switcher. */
+    /** The top bar: the project switcher. */
     header: Snippet;
-    files: WorkspaceFilesData;
-    actions: WorkspaceFilesActions;
+    files: ProjectFilesData;
+    actions: ProjectFilesActions;
     /** Opens a file, at a line or not, full screen. */
     onOpenFile: (path: string, line: number | null) => void;
     /** Opens a changed file's diff full screen. */

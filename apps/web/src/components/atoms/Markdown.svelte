@@ -74,7 +74,7 @@
 <script lang="ts">
   interface Props {
     source: string;
-    /** Resolves a file name in the text to a workspace path; null when it is not a file here. */
+    /** Resolves a file name in the text to a project path; null when it is not a file here. */
     linkFile?: ((text: string) => FileRef | null) | undefined;
     /** A file link was activated. */
     onOpenFile?: ((ref: FileRef) => void) | undefined;

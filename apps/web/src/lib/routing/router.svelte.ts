@@ -1,4 +1,4 @@
-import { isOverlayRoute, parseRoute, type Route } from './routes.ts';
+import { currentPath, isOverlayRoute, parseRoute, type Route } from './routes.ts';
 
 /** What the router keeps in each history entry. */
 interface EntryState {
@@ -13,8 +13,8 @@ interface EntryState {
 const readState = (state: unknown): EntryState => {
   const { from, under, depth } = (state ?? {}) as Partial<EntryState>;
   return {
-    from: typeof from === 'string' ? from : null,
-    under: typeof under === 'string' ? under : null,
+    from: typeof from === 'string' ? currentPath(from) : null,
+    under: typeof under === 'string' ? currentPath(under) : null,
     depth: typeof depth === 'number' ? depth : 0,
   };
 };
@@ -68,12 +68,20 @@ export class Router {
 
   constructor(history: HistoryHost) {
     this.#history = history;
-    this.route = parseRoute(history.pathname());
-    this.#restore(readState(history.state()));
+    this.#show();
     this.#stop = history.onPop(() => {
-      this.route = parseRoute(history.pathname());
-      this.#restore(readState(history.state()));
+      this.#show();
     });
+  }
+
+  /** Shows the browser's current entry, moved to its current path if it has an old one. */
+  #show(): void {
+    const pathname = this.#history.pathname();
+    const state = readState(this.#history.state());
+    const path = currentPath(pathname);
+    if (path !== pathname) this.#history.replace(path, state);
+    this.route = parseRoute(path);
+    this.#restore(state);
   }
 
   /** Shows `path`; `replace` swaps the current history entry instead of adding one. */

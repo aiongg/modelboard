@@ -4,7 +4,7 @@
   import DiffFileBody from './DiffFileBody.svelte';
 
   interface Props {
-    /** The changed file, relative to the workspace folder. */
+    /** The changed file, relative to the project folder. */
     path: string;
     view: DiffPane;
     /** The file is gone from the working tree: no Show file. */

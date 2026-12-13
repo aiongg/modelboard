@@ -1,9 +1,9 @@
-import { WorkspaceFilePath } from './fs.ts';
+import { ProjectFilePath } from './fs.ts';
 
-/** The last segment of a workspace path; `''` for the workspace folder. */
+/** The last segment of a project path; `''` for the project folder. */
 export const fileName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
-/** The folder holding `path`; `''` for top-level entries and the workspace folder itself. */
+/** The folder holding `path`; `''` for top-level entries and the project folder itself. */
 export const parentPath = (path: string): string => {
   const slash = path.lastIndexOf('/');
   return slash === -1 ? '' : path.slice(0, slash);
@@ -15,7 +15,7 @@ export const joinPath = (dir: string, child: string): string =>
 
 /**
  * A path as someone typed it (`./src/x.ts`, `src/`, or absolute inside `root`) in canonical
- * workspace form, or null when it points outside the workspace folder.
+ * project form, or null when it points outside the project folder.
  */
 export const normalizeFilePath = (raw: string, root: string): string | null => {
   let path = raw.trim();
@@ -27,7 +27,7 @@ export const normalizeFilePath = (raw: string, root: string): string | null => {
   }
   const segments = path.split('/').filter((s) => s !== '' && s !== '.');
   const normalized = segments.join('/');
-  return WorkspaceFilePath.safeParse(normalized).success ? normalized : null;
+  return ProjectFilePath.safeParse(normalized).success ? normalized : null;
 };
 
 const extensionOf = (name: string): string => {

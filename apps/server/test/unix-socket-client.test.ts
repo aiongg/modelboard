@@ -9,7 +9,7 @@ import {
   internalPaths,
   newAgentId,
   newMessageId,
-  newWorkspaceId,
+  newProjectId,
 } from '@modelboard/shared';
 import type { HostEvent, ItemId, PermissionRequestId } from '@modelboard/shared';
 import { pino } from 'pino';
@@ -64,7 +64,7 @@ const stopHost = async (): Promise<void> => {
 };
 
 const event = (): HostEvent => ({
-  workspaceId: newWorkspaceId(),
+  projectId: newProjectId(),
   event: { type: 'board.item_deleted', itemId: crypto.randomUUID() as ItemId },
 });
 

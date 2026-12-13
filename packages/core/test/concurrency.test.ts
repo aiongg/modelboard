@@ -1,4 +1,4 @@
-import { newAgentId, newItemId, newWorkspaceId } from '@modelboard/shared';
+import { newAgentId, newItemId, newProjectId } from '@modelboard/shared';
 import type { AgentId, EntryId, Timestamp } from '@modelboard/shared';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -29,12 +29,12 @@ const setup = async (dialect: DatabaseDialect) => {
   const uc = testUseCases(database);
   open.push({ database, uc });
   const { useCases } = uc;
-  const { workspace } = await useCases.workspaces.openWorkspace({
-    id: newWorkspaceId(),
+  const { project } = await useCases.projects.openProject({
+    id: newProjectId(),
     path: '~/proj',
   });
-  const { board } = await useCases.workspaces.getBoardSnapshot(workspace.id);
-  return { ...uc, database, workspace, board };
+  const { board } = await useCases.projects.getBoardSnapshot(project.id);
+  return { ...uc, database, project, board };
 };
 
 const at = (): Timestamp => new Date().toISOString() as Timestamp;
@@ -54,7 +54,7 @@ describe.each(testDialects)('concurrent writes on %s', (dialect) => {
       expect((await useCases.items.updateItem(id, { height: 444 })).data).toMatchObject({
         text: 'kept',
       });
-      const { items } = await useCases.workspaces.getBoardSnapshot(board.workspaceId);
+      const { items } = await useCases.projects.getBoardSnapshot(board.projectId);
       expect(items.find((i) => i.id === id)).toMatchObject({
         x: 11,
         y: 22,
@@ -65,8 +65,8 @@ describe.each(testDialects)('concurrent writes on %s', (dialect) => {
   });
 
   it('let one of two writes based on the same version through', async () => {
-    const { useCases, boardOps: ops, workspace } = await setup(dialect);
-    const { agent } = await useCases.agents.createAgent(workspace.id, {
+    const { useCases, boardOps: ops, project } = await setup(dialect);
+    const { agent } = await useCases.agents.createAgent(project.id, {
       agentId: newAgentId(),
       itemId: newItemId(),
       x: 0,
@@ -110,25 +110,25 @@ describe.each(testDialects)('concurrent writes on %s', (dialect) => {
     const ids = [];
     for (const name of ['a', 'b', 'c', 'd']) {
       mkdirSync(join(home, name));
-      const { workspace } = await useCases.workspaces.openWorkspace({
-        id: newWorkspaceId(),
+      const { project } = await useCases.projects.openProject({
+        id: newProjectId(),
         path: `~/${name}`,
       });
-      ids.push(workspace.id);
+      ids.push(project.id);
     }
     for (let round = 0; round < ROUNDS; round++) {
       await Promise.all(
-        ids.map((id, n) => useCases.workspaces.updateWorkspace(id, { tabIndex: (n + round) % 5 })),
+        ids.map((id, n) => useCases.projects.updateProject(id, { tabIndex: (n + round) % 5 })),
       );
-      const tabs = (await useCases.workspaces.listWorkspaces()).map((w) => w.tabIndex).sort();
+      const tabs = (await useCases.projects.listProjects()).map((w) => w.tabIndex).sort();
       expect(tabs).toEqual([0, 1, 2, 3, 4]);
     }
   });
 
   it('keep every field of concurrent agent patches', async () => {
-    const { useCases, workspace } = await setup(dialect);
+    const { useCases, project } = await setup(dialect);
     for (let round = 0; round < ROUNDS; round++) {
-      const { agent } = await useCases.agents.createAgent(workspace.id, {
+      const { agent } = await useCases.agents.createAgent(project.id, {
         agentId: newAgentId(),
         itemId: newItemId(),
         x: 0,
@@ -148,8 +148,8 @@ describe.each(testDialects)('concurrent writes on %s', (dialect) => {
   });
 
   it('give a pickup to exactly one of several messages', async () => {
-    const { useCases, workspace, deps } = await setup(dialect);
-    const { agent: from } = await useCases.agents.createAgent(workspace.id, {
+    const { useCases, project, deps } = await setup(dialect);
+    const { agent: from } = await useCases.agents.createAgent(project.id, {
       agentId: newAgentId(),
       itemId: newItemId(),
       x: 0,
@@ -173,8 +173,8 @@ describe.each(testDialects)('concurrent writes on %s', (dialect) => {
   });
 
   it('number marks and sessions written at once', async () => {
-    const { useCases, workspace, deps } = await setup(dialect);
-    const { agent } = await useCases.agents.createAgent(workspace.id, {
+    const { useCases, project, deps } = await setup(dialect);
+    const { agent } = await useCases.agents.createAgent(project.id, {
       agentId: newAgentId(),
       itemId: newItemId(),
       x: 0,
@@ -211,7 +211,7 @@ describe.each(testDialects)('concurrent writes on %s', (dialect) => {
   });
 
   it('return the stored row to concurrent retries of a create', async () => {
-    const { useCases, board, workspace, home } = await setup(dialect);
+    const { useCases, board, project, home } = await setup(dialect);
     for (let round = 0; round < ROUNDS; round++) {
       const id = newItemId();
       const items = await Promise.all(
@@ -222,18 +222,18 @@ describe.each(testDialects)('concurrent writes on %s', (dialect) => {
 
       const input = { agentId: newAgentId(), itemId: newItemId(), x: 0, y: 0 };
       const agents = await Promise.all(
-        [1, 2, 3].map(() => useCases.agents.createAgent(workspace.id, input)),
+        [1, 2, 3].map(() => useCases.agents.createAgent(project.id, input)),
       );
       expect(agents.filter((r) => r.created)).toHaveLength(1);
       expect(new Set(agents.map((r) => r.item.id))).toEqual(new Set([input.itemId]));
 
       mkdirSync(join(home, `w${String(round)}`));
-      const wsInput = { id: newWorkspaceId(), path: `~/w${String(round)}` };
-      const workspaces = await Promise.all(
-        [1, 2, 3].map(() => useCases.workspaces.openWorkspace(wsInput)),
+      const wsInput = { id: newProjectId(), path: `~/w${String(round)}` };
+      const projects = await Promise.all(
+        [1, 2, 3].map(() => useCases.projects.openProject(wsInput)),
       );
-      expect(workspaces.filter((r) => r.created)).toHaveLength(1);
-      expect(new Set(workspaces.map((r) => r.workspace.id))).toEqual(new Set([wsInput.id]));
+      expect(projects.filter((r) => r.created)).toHaveLength(1);
+      expect(new Set(projects.map((r) => r.project.id))).toEqual(new Set([wsInput.id]));
     }
   });
 });

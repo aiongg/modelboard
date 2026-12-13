@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { CreateBoardItemInput, UpdateBoardItemPatch } from './board-item.ts';
 import { snapToGrid } from './layout/grid.ts';
-import { tildify, untildify, workspaceTabLabels } from './paths.ts';
+import { tildify, untildify, projectTabLabels } from './paths.ts';
 
-describe('workspaceTabLabels', () => {
+describe('projectTabLabels', () => {
   it('uses the last segment, and more of the path only where tails collide', () => {
-    const labels = workspaceTabLabels([
+    const labels = projectTabLabels([
       '/home/me/aiongg/modelboard',
       '/home/me/old/modelboard',
       '/home/me/notes',
@@ -20,7 +20,7 @@ describe('workspaceTabLabels', () => {
   });
 
   it('keeps a path that is a tail of another at its own name', () => {
-    expect(Object.fromEntries(workspaceTabLabels(['/m', '/a/m', '/']))).toEqual({
+    expect(Object.fromEntries(projectTabLabels(['/m', '/a/m', '/']))).toEqual({
       '/m': 'm',
       '/a/m': 'a/m',
       '/': '/',

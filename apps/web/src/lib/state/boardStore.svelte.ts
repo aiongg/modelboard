@@ -14,7 +14,7 @@ import type {
   Rect,
   Size,
   WindowSize,
-  WorkspaceId,
+  ProjectId,
 } from '@modelboard/shared';
 import type { SvelteMap } from 'svelte/reactivity';
 import type { UndoTop } from '../core/boardUndo.ts';
@@ -41,7 +41,7 @@ interface BoardDeps {
 }
 
 /**
- * One workspace's board and its windows. Every mutation updates local state first and then
+ * One project's board and its windows. Every mutation updates local state first and then
  * queues the write, so the UI never waits for the server. Server versions (snapshots, realtime
  * events) replace local items only when the item has no local change waiting to be sent: such
  * an echo is older than what the user sees.
@@ -52,7 +52,7 @@ interface BoardDeps {
  * closing, undo).
  */
 export class BoardStore {
-  readonly workspaceId: WorkspaceId;
+  readonly projectId: ProjectId;
   readonly items: SvelteMap<ItemId, BoardItem>;
 
   readonly #items: BoardItems;
@@ -61,16 +61,16 @@ export class BoardStore {
   readonly #agentWindows: AgentWindows;
   readonly #layout: WindowLayout;
 
-  constructor(workspaceId: WorkspaceId, deps: BoardDeps) {
+  constructor(projectId: ProjectId, deps: BoardDeps) {
     const { gateway, queue, agents } = deps;
     const items = new BoardItems(queue, deps.windowSize);
-    const agentWindows = new AgentWindows({ workspaceId, gateway, queue, agents, items });
-    this.workspaceId = workspaceId;
+    const agentWindows = new AgentWindows({ projectId, gateway, queue, agents, items });
+    this.projectId = projectId;
     this.items = items.items;
     this.#items = items;
     this.#agentWindows = agentWindows;
     this.#sync = new BoardSync({
-      workspaceId,
+      projectId,
       gateway,
       agents,
       items,
@@ -95,7 +95,7 @@ export class BoardStore {
   get maxZ(): number {
     return this.#items.maxZ;
   }
-  /** This workspace's chats, newest activity first; a closed one has no window. */
+  /** This project's chats, newest activity first; a closed one has no window. */
   get chats(): { readonly agent: Agent; readonly closed: boolean }[] {
     return this.#agentWindows.chats;
   }
@@ -227,14 +227,14 @@ export class BoardStore {
   }
 }
 
-/** One cached `BoardStore` per workspace, so switching tabs shows a board at once. */
+/** One cached `BoardStore` per project, so switching tabs shows a board at once. */
 export class BoardStores {
   syncStatus = $state<SyncStatus>({ state: 'idle', pending: 0, lastError: null });
 
   readonly #deps: BoardDeps;
   // Not reactive: pages look stores up while rendering, where creating one must not count as
   // a state change.
-  readonly #stores: KeyedCache<WorkspaceId, BoardStore>;
+  readonly #stores: KeyedCache<ProjectId, BoardStore>;
   readonly #unsubscribe: () => void;
 
   constructor(deps: BoardDeps) {
@@ -252,8 +252,8 @@ export class BoardStores {
     });
   }
 
-  get(workspaceId: WorkspaceId): BoardStore {
-    return this.#stores.get(workspaceId);
+  get(projectId: ProjectId): BoardStore {
+    return this.#stores.get(projectId);
   }
 
   /** Fetches every loaded board again, e.g. after the server refused a write. */

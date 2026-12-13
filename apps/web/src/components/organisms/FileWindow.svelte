@@ -4,12 +4,12 @@
   import X from '@lucide/svelte/icons/x';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
-  import type { WindowControls, WorkspaceFilesActions, WorkspaceFilesData } from '../types.ts';
+  import type { WindowControls, ProjectFilesActions, ProjectFilesData } from '../types.ts';
   import FileViewer from './FileViewer.svelte';
 
   interface Props {
-    files: WorkspaceFilesData;
-    actions: WorkspaceFilesActions;
+    files: ProjectFilesData;
+    actions: ProjectFilesActions;
     path: string;
     line: number | null;
     selection: FileSelection | null;

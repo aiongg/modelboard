@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { WorkspaceFilePath } from './fs.ts';
+import { ProjectFilePath } from './fs.ts';
 
 /** A file the user gave an agent, named by the client so the upload is safe to retry. */
 export const UploadId = z.uuid().brand<'UploadId'>();
@@ -9,7 +9,7 @@ export const newUploadId = (): UploadId => crypto.randomUUID() as UploadId;
 
 export const UPLOAD_MAX_BYTES = 25 * 1024 * 1024;
 
-/** Folder of a workspace that holds uploads; its own `.gitignore` keeps git out of it. */
+/** Folder of a project that holds uploads; its own `.gitignore` keeps git out of it. */
 export const UPLOADS_DIR = '.modelboard/uploads';
 
 /** Most file systems allow 255 bytes per name; this leaves room for temporary suffixes. */
@@ -39,12 +39,12 @@ export const uploadFileName = (name: string): string => {
   return stem === '' ? `${FALLBACK_NAME}${ext}` : `${stem}${ext}`;
 };
 
-/** Where an upload is stored, relative to the workspace folder. */
+/** Where an upload is stored, relative to the project folder. */
 export const uploadPath = (uploadId: UploadId, name: string): string =>
   `${UPLOADS_DIR}/${uploadId}/${uploadFileName(name)}`;
 
 export const UploadQuery = z.object({ name: z.string().min(1).max(1024) });
 export type UploadQuery = z.infer<typeof UploadQuery>;
 
-export const UploadResponse = z.object({ path: WorkspaceFilePath });
+export const UploadResponse = z.object({ path: ProjectFilePath });
 export type UploadResponse = z.infer<typeof UploadResponse>;

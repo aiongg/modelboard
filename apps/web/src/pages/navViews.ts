@@ -1,54 +1,52 @@
-import { chatActivityAt, titleMatches, type Workspace, type WorkspaceId } from '@modelboard/shared';
-import type { ChatView, WorkspaceChatView, WorkspaceView } from '../components/types.ts';
+import { chatActivityAt, titleMatches, type Project, type ProjectId } from '@modelboard/shared';
+import type { ChatView, ProjectChatView, ProjectView } from '../components/types.ts';
 import type { AgentActivity } from '../lib/core/agentStatus.ts';
 import type { ChatAttention } from '../lib/core/attention.ts';
 import { baseName } from '../lib/core/tabs.ts';
 import { formatElapsed } from '../lib/core/usage.ts';
-import { workspacePath } from '../lib/routing/routes.ts';
+import { projectPath } from '../lib/routing/routes.ts';
 import type { AgentsStore } from '../lib/state/agentsStore.svelte.ts';
 import type { BoardStore } from '../lib/state/boardStore.svelte.ts';
 import type { MachinesStore } from '../lib/state/machinesStore.svelte.ts';
-import type { WorkspacesStore } from '../lib/state/workspacesStore.svelte.ts';
-import { workspaceMachine } from './workspaceMachine.ts';
+import type { ProjectsStore } from '../lib/state/projectsStore.svelte.ts';
+import { projectMachine } from './projectMachine.ts';
 
-const workspaceView = (
-  workspaces: WorkspacesStore,
+const projectView = (
+  projects: ProjectsStore,
   machines: MachinesStore,
-  activity: ReadonlyMap<WorkspaceId, AgentActivity>,
-  workspace: Workspace,
+  activity: ReadonlyMap<ProjectId, AgentActivity>,
+  project: Project,
   label: string,
   open: boolean,
-): WorkspaceView => ({
-  id: workspace.id,
+): ProjectView => ({
+  id: project.id,
   label,
-  path: workspaces.pathOf(workspace),
+  path: projects.pathOf(project),
   open,
-  current: workspace.id === workspaces.activeId,
-  href: workspacePath(workspace.id),
-  activity: activity.get(workspace.id) ?? 'idle',
-  ...workspaceMachine(workspaces, machines, workspace),
+  current: project.id === projects.activeId,
+  href: projectPath(project.id),
+  activity: activity.get(project.id) ?? 'idle',
+  ...projectMachine(projects, machines, project),
 });
 
-/** The open workspaces, as the workspace tabs show them. */
+/** The open projects, as the project tabs show them. */
 export const tabViews = (
-  workspaces: WorkspacesStore,
+  projects: ProjectsStore,
   machines: MachinesStore,
-  activity: ReadonlyMap<WorkspaceId, AgentActivity>,
-): WorkspaceView[] =>
-  workspaces.tabs.map((w) =>
-    workspaceView(workspaces, machines, activity, w, workspaces.label(w), true),
-  );
+  activity: ReadonlyMap<ProjectId, AgentActivity>,
+): ProjectView[] =>
+  projects.tabs.map((w) => projectView(projects, machines, activity, w, projects.label(w), true));
 
-/** Open workspaces first, then the rest; each by recent use. */
-export const workspaceViews = (
-  workspaces: WorkspacesStore,
+/** Open projects first, then the rest; each by recent use. */
+export const projectViews = (
+  projects: ProjectsStore,
   machines: MachinesStore,
-  activity: ReadonlyMap<WorkspaceId, AgentActivity>,
-): WorkspaceView[] =>
-  workspaces.recent
+  activity: ReadonlyMap<ProjectId, AgentActivity>,
+): ProjectView[] =>
+  projects.recent
     .filter((w) => w.open)
-    .concat(workspaces.recent.filter((w) => !w.open))
-    .map((w) => workspaceView(workspaces, machines, activity, w, baseName(w.path), w.open));
+    .concat(projects.recent.filter((w) => !w.open))
+    .map((w) => projectView(projects, machines, activity, w, baseName(w.path), w.open));
 
 /** Snippets of the chats whose messages match a search, by agent id. */
 export const chatSnippets = (
@@ -56,7 +54,7 @@ export const chatSnippets = (
 ): ReadonlyMap<string, string | null> => new Map(chats.map((c) => [c.agent.id, c.snippet]));
 
 /**
- * The shown workspace's open chats, or while searching every chat that matches, newest
+ * The shown project's open chats, or while searching every chat that matches, newest
  * activity first. `hits` holds the snippets of the chats whose messages match, by agent id.
  */
 export const chatViews = (
@@ -88,21 +86,21 @@ export const chatViews = (
 };
 
 /** The chats among `chats` whose titles match the query, as the navigation lists them. */
-export const workspaceChatViews = (
+export const projectChatViews = (
   chats: readonly ChatAttention[],
   query: string,
-  workspaces: WorkspacesStore,
+  projects: ProjectsStore,
   now: number,
-): WorkspaceChatView[] =>
+): ProjectChatView[] =>
   chats.flatMap((chat) => {
     if (!titleMatches(chat.title, query)) return [];
-    const workspace = workspaces.all.get(chat.workspaceId);
+    const project = projects.all.get(chat.projectId);
     return [
       {
         id: chat.id,
-        workspaceId: chat.workspaceId,
+        projectId: chat.projectId,
         title: chat.title,
-        workspace: workspace ? baseName(workspace.path) : '',
+        project: project ? baseName(project.path) : '',
         elapsed: formatElapsed(now - Date.parse(chat.activityAt)),
         activity: chat.activity,
         status: chat.status,

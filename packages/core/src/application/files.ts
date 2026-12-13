@@ -7,7 +7,7 @@ import {
   UPLOAD_MAX_BYTES,
   UPLOADS_DIR,
   uploadPath,
-  WorkspaceFilePath,
+  ProjectFilePath,
 } from '@modelboard/shared';
 import type {
   FileContent,
@@ -16,7 +16,7 @@ import type {
   FileStat,
   SearchFilesResponse,
   UploadId,
-  WorkspaceId,
+  ProjectId,
 } from '@modelboard/shared';
 import {
   BINARY_SNIFF_BYTES,
@@ -40,10 +40,10 @@ interface AllFiles {
   truncated: boolean;
 }
 
-const workspaceRoot = async (repos: Repositories, workspaceId: WorkspaceId): Promise<string> => {
-  const workspace = await repos.workspaces.findById(workspaceId);
-  if (!workspace) throw new NotFoundError('workspace', workspaceId);
-  return workspace.path;
+const projectRoot = async (repos: Repositories, projectId: ProjectId): Promise<string> => {
+  const project = await repos.projects.findById(projectId);
+  if (!project) throw new NotFoundError('project', projectId);
+  return project.path;
 };
 
 const readContent = async (
@@ -55,7 +55,7 @@ const readContent = async (
 ): Promise<FileContent> => {
   const file = await fs.statInside(root, path);
   if (file.kind === 'dir')
-    throw new InvalidInputError(`${path || 'The workspace folder'} is a folder`);
+    throw new InvalidInputError(`${path || 'The project folder'} is a folder`);
   const media = fileMedia(path);
   const head = await fs.readHead(
     file.realPath,
@@ -82,7 +82,7 @@ export const readFileForAgent = async (
   root: string,
   path: string,
 ): Promise<string> => {
-  const shown = path === '' ? '(workspace folder)' : path;
+  const shown = path === '' ? '(project folder)' : path;
   try {
     const file = await fs.statInside(root, path);
     if (file.kind === 'dir') {
@@ -195,32 +195,29 @@ const ALL_FILES_CACHE_MS = 10_000;
 export const FILE_SEARCH_MAX_LINES = 200;
 const FILE_SEARCH_MAX_PER_FILE = 20;
 
-/** Files inside a workspace folder, for file windows; written only by uploads. */
+/** Files inside a project folder, for file windows; written only by uploads. */
 export const makeFileUseCases = ({ repos, fs, textSearch }: CoreDeps) => {
-  const allCache = new Map<WorkspaceId, { at: number; result: Promise<AllFiles> }>();
+  const allCache = new Map<ProjectId, { at: number; result: Promise<AllFiles> }>();
   return {
-    stat: async (workspaceId: WorkspaceId, path: string): Promise<FileStat> => {
-      const { kind, size, mtime } = await fs.statInside(
-        await workspaceRoot(repos, workspaceId),
-        path,
-      );
+    stat: async (projectId: ProjectId, path: string): Promise<FileStat> => {
+      const { kind, size, mtime } = await fs.statInside(await projectRoot(repos, projectId), path);
       return { kind, size, mtime };
     },
 
-    list: async (workspaceId: WorkspaceId, path: string): Promise<FileEntry[]> =>
-      fs.listInside(await workspaceRoot(repos, workspaceId), path),
+    list: async (projectId: ProjectId, path: string): Promise<FileEntry[]> =>
+      fs.listInside(await projectRoot(repos, projectId), path),
 
-    read: async (workspaceId: WorkspaceId, path: string): Promise<FileContent> =>
-      readContent(fs, await workspaceRoot(repos, workspaceId), path, FILE_TEXT_MAX_BYTES),
+    read: async (projectId: ProjectId, path: string): Promise<FileContent> =>
+      readContent(fs, await projectRoot(repos, projectId), path, FILE_TEXT_MAX_BYTES),
 
     /** The real path and media type of an image or PDF, for sending its bytes. */
     raw: async (
-      workspaceId: WorkspaceId,
+      projectId: ProjectId,
       path: string,
     ): Promise<{ realPath: string; type: string }> => {
       const media = fileMedia(path);
       if (!media) throw new InvalidInputError(`${path} is not an image or PDF`);
-      const file = await fs.statInside(await workspaceRoot(repos, workspaceId), path);
+      const file = await fs.statInside(await projectRoot(repos, projectId), path);
       if (file.kind === 'dir') throw new InvalidInputError(`${path} is a folder`);
       return { realPath: file.realPath, type: media.type };
     },
@@ -230,7 +227,7 @@ export const makeFileUseCases = ({ repos, fs, textSearch }: CoreDeps) => {
      * upload again stores nothing new. The uploads folder ignores itself in git.
      */
     upload: async (
-      workspaceId: WorkspaceId,
+      projectId: ProjectId,
       uploadId: UploadId,
       name: string,
       data: Uint8Array,
@@ -238,7 +235,7 @@ export const makeFileUseCases = ({ repos, fs, textSearch }: CoreDeps) => {
       if (data.length > UPLOAD_MAX_BYTES) {
         throw new InvalidInputError(`Uploads are limited to ${formatSize(UPLOAD_MAX_BYTES)}`);
       }
-      const root = await workspaceRoot(repos, workspaceId);
+      const root = await projectRoot(repos, projectId);
       const uploadsParent = UPLOADS_DIR.slice(0, UPLOADS_DIR.lastIndexOf('/'));
       await fs.writeNewInside(root, `${uploadsParent}/.gitignore`, GITIGNORE_ALL);
       const path = uploadPath(uploadId, name);
@@ -246,33 +243,31 @@ export const makeFileUseCases = ({ repos, fs, textSearch }: CoreDeps) => {
       return path;
     },
 
-    /** Every file path of the workspace, relative to its folder; cached for a few seconds. */
-    all: (workspaceId: WorkspaceId): Promise<AllFiles> => {
+    /** Every file path of the project, relative to its folder; cached for a few seconds. */
+    all: (projectId: ProjectId): Promise<AllFiles> => {
       const now = Date.now();
-      const cached = allCache.get(workspaceId);
+      const cached = allCache.get(projectId);
       if (cached && now - cached.at < ALL_FILES_CACHE_MS) return cached.result;
-      const result = workspaceRoot(repos, workspaceId).then((root) =>
-        fs.listAll(root, ALL_FILES_MAX),
-      );
-      allCache.set(workspaceId, { at: now, result });
+      const result = projectRoot(repos, projectId).then((root) => fs.listAll(root, ALL_FILES_MAX));
+      allCache.set(projectId, { at: now, result });
       // A failed listing is not kept.
       result.catch(() => {
-        if (allCache.get(workspaceId)?.result === result) allCache.delete(workspaceId);
+        if (allCache.get(projectId)?.result === result) allCache.delete(projectId);
       });
       return result;
     },
 
     /**
      * Lines holding `query` as typed, at most `FILE_SEARCH_MAX_LINES`. Results whose path is
-     * not inside the workspace folder are dropped.
+     * not inside the project folder are dropped.
      */
     search: async (
-      workspaceId: WorkspaceId,
+      projectId: ProjectId,
       query: string,
       caseSensitive: boolean,
       signal?: AbortSignal,
     ): Promise<SearchFilesResponse> => {
-      const root = await workspaceRoot(repos, workspaceId);
+      const root = await projectRoot(repos, projectId);
       const { hits, truncated } = await textSearch.search(root, query, {
         caseSensitive,
         maxLines: FILE_SEARCH_MAX_LINES,
@@ -280,7 +275,7 @@ export const makeFileUseCases = ({ repos, fs, textSearch }: CoreDeps) => {
         ...(signal && { signal }),
       });
       const inside = hits.filter(
-        (hit) => hit.path !== '' && WorkspaceFilePath.safeParse(hit.path).success,
+        (hit) => hit.path !== '' && ProjectFilePath.safeParse(hit.path).success,
       );
       const matches = inside.slice(0, FILE_SEARCH_MAX_LINES).map((hit) => ({
         path: hit.path,

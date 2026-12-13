@@ -6,7 +6,7 @@ import type {
   DiffFilesResponse,
   DiffSide,
   GitBranchesResponse,
-  WorkspaceId,
+  ProjectId,
 } from '@modelboard/shared';
 import { DomainError, NotFoundError } from '../domain/errors.ts';
 import type { FileSystem, GitRange, GitSource } from '../domain/ports.ts';
@@ -27,7 +27,7 @@ export const diffFiles = async (
   return result.ok ? { ok: true, ...result.value } : result;
 };
 
-/** The working-tree side of a file: what the workspace folder holds now. */
+/** The working-tree side of a file: what the project folder holds now. */
 const workingTreeSide = async (fs: FileSystem, root: string, path: string): Promise<DiffSide> => {
   try {
     const stat = await fs.statInside(root, path);
@@ -119,29 +119,22 @@ export const diffTextForAgent = async (
   return `${label}: ${fileLine(file)}\n\n${patch.value}`;
 };
 
-const workspaceRoot = async (
-  repos: CoreDeps['repos'],
-  workspaceId: WorkspaceId,
-): Promise<string> => {
-  const workspace = await repos.workspaces.findById(workspaceId);
-  if (!workspace) throw new NotFoundError('workspace', workspaceId);
-  return workspace.path;
+const projectRoot = async (repos: CoreDeps['repos'], projectId: ProjectId): Promise<string> => {
+  const project = await repos.projects.findById(projectId);
+  if (!project) throw new NotFoundError('project', projectId);
+  return project.path;
 };
 
-/** Git diffs of a workspace's folder, for diff windows. */
+/** Git diffs of a project's folder, for diff windows. */
 export const makeDiffUseCases = ({ repos, fs, git }: CoreDeps) => ({
-  branches: async (workspaceId: WorkspaceId): Promise<GitBranchesResponse> => {
-    const result = await git.branches(await workspaceRoot(repos, workspaceId));
+  branches: async (projectId: ProjectId): Promise<GitBranchesResponse> => {
+    const result = await git.branches(await projectRoot(repos, projectId));
     return result.ok ? { ok: true, branches: result.value } : result;
   },
-  files: async (workspaceId: WorkspaceId, range: GitRange): Promise<DiffFilesResponse> =>
-    diffFiles(git, await workspaceRoot(repos, workspaceId), range),
-  file: async (
-    workspaceId: WorkspaceId,
-    range: GitRange,
-    path: string,
-  ): Promise<DiffFileResponse> =>
-    diffFile(git, fs, await workspaceRoot(repos, workspaceId), range, path),
+  files: async (projectId: ProjectId, range: GitRange): Promise<DiffFilesResponse> =>
+    diffFiles(git, await projectRoot(repos, projectId), range),
+  file: async (projectId: ProjectId, range: GitRange, path: string): Promise<DiffFileResponse> =>
+    diffFile(git, fs, await projectRoot(repos, projectId), range, path),
 });
 
 export type DiffUseCases = ReturnType<typeof makeDiffUseCases>;

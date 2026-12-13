@@ -1,4 +1,4 @@
-import { newWorkspaceId, type FileStat, type SearchFilesResponse } from '@modelboard/shared';
+import { newProjectId, type FileStat, type SearchFilesResponse } from '@modelboard/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { GatewayError } from '../ports/errors.ts';
 import type { FileGateway } from '../ports/fileGateway.ts';
@@ -23,11 +23,11 @@ const fakeGateway = () => {
     read,
     list: vi.fn(() => Promise.resolve([])),
     all: vi.fn(() => Promise.resolve({ paths: ['a.ts'], truncated: false })),
-    search: (_workspaceId, query, _caseSensitive, signal) => {
+    search: (_projectId, query, _caseSensitive, signal) => {
       searches.push({ query, signal });
       return new Promise<SearchFilesResponse>(() => undefined);
     },
-    rawUrl: (_workspaceId, path) => `/raw?path=${path}`,
+    rawUrl: (_projectId, path) => `/raw?path=${path}`,
   };
   return {
     gateway,
@@ -46,7 +46,7 @@ const fakeGateway = () => {
 describe('FilesStore', () => {
   it('reads a file once for any number of asks, keeps it when a read fails, and reads it again when it changed on disk', async () => {
     const fake = fakeGateway();
-    const store = new FilesStore(newWorkspaceId(), fake.gateway);
+    const store = new FilesStore(newProjectId(), fake.gateway);
 
     void store.load('a.ts');
     void store.load('a.ts');
@@ -72,7 +72,7 @@ describe('FilesStore', () => {
 
   it('runs one text search for every view showing it, and cancels it when the last one stops', () => {
     const fake = fakeGateway();
-    const store = new FilesStore(newWorkspaceId(), fake.gateway);
+    const store = new FilesStore(newProjectId(), fake.gateway);
 
     const releaseA = store.search('needle', false);
     const releaseB = store.search('needle', false);

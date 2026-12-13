@@ -1,11 +1,11 @@
 <script lang="ts">
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
-  import type { AgentId, ItemId, WorkspaceId } from '@modelboard/shared';
+  import type { AgentId, ItemId, ProjectId } from '@modelboard/shared';
   import { untrack, type Snippet } from 'svelte';
   import IconButton from '../components/atoms/IconButton.svelte';
   import AgentChat from '../components/organisms/AgentChat.svelte';
   import ItemFullscreen from '../components/templates/ItemFullscreen.svelte';
-  import { workspacePath } from '../lib/routing/routes.ts';
+  import { projectPath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
     getBoardStores,
@@ -16,7 +16,7 @@
     getRouter,
     getSettingsStore,
     getViewportStore,
-    getWorkspacesStore,
+    getProjectsStore,
   } from '../lib/state/context.ts';
   import { agentChatActions, agentChatData, quotaSources } from './agentChat.ts';
   import { chatFileLinks } from './fileLinks.ts';
@@ -24,13 +24,13 @@
   import { backFromChat, itemPath } from './itemRoutes.ts';
 
   interface Props {
-    workspaceId: WorkspaceId;
+    projectId: ProjectId;
     agentId: AgentId;
     /** Under the chat: the tab bar. */
     footer?: Snippet | undefined;
   }
 
-  let { workspaceId, agentId, footer }: Props = $props();
+  let { projectId, agentId, footer }: Props = $props();
 
   const agents = getAgentsStore();
   const settings = getSettingsStore();
@@ -41,7 +41,7 @@
   const router = getRouter();
   const devicePrefs = getDevicePrefsStore();
 
-  const board = $derived(boards.get(workspaceId));
+  const board = $derived(boards.get(projectId));
   const chat = $derived(
     agentChatData(
       agents,
@@ -49,13 +49,13 @@
       board,
       commands,
       agentId,
-      workspaceId,
+      projectId,
       uploads,
-      () => workspaces.machineOf(workspaceId),
+      () => projects.machineOf(projectId),
       quotaFrom.name,
     ),
   );
-  const workspaces = getWorkspacesStore();
+  const projects = getProjectsStore();
   const camera = getViewportStore();
   const actions = $derived(
     agentChatActions(
@@ -63,18 +63,18 @@
       board,
       commands,
       agentId,
-      workspaceId,
+      projectId,
       openItem,
-      agentUploadActions(board, agents, uploads, workspaceId, agentId),
+      agentUploadActions(board, agents, uploads, projectId, agentId),
       chatFileLinks(
         board,
-        workspaces,
-        workspaceId,
+        projects,
+        projectId,
         agentId,
         () => camera.worldCentre,
         (itemId) => {
           const item = board.items.get(itemId);
-          if (item) router.navigate(itemPath(workspaceId, item));
+          if (item) router.navigate(itemPath(projectId, item));
         },
       ),
       () => {
@@ -86,7 +86,7 @@
   /** An attached item opens full screen: a note's editor, or another agent's chat. */
   function openItem(itemId: ItemId) {
     const item = board.items.get(itemId);
-    if (item) router.navigate(itemPath(workspaceId, item));
+    if (item) router.navigate(itemPath(projectId, item));
   }
 
   let pageVisible = $state(document.visibilityState === 'visible');
@@ -100,7 +100,7 @@
   });
 
   function back() {
-    backFromChat(router, workspaceId);
+    backFromChat(router, projectId);
   }
 
   // A link to an agent this board doesn't have goes to the board, and the Chat tab forgets it.
@@ -113,7 +113,7 @@
     untrack(() => {
       if (devicePrefs.lastChat?.agentId === agentId) devicePrefs.setLastChat(null);
     });
-    router.navigate(workspacePath(workspaceId), { replace: true });
+    router.navigate(projectPath(projectId), { replace: true });
   });
 </script>
 

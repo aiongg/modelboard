@@ -13,7 +13,7 @@
   import type { FileShown } from '../types.ts';
 
   interface Props {
-    /** Relative to the workspace folder. */
+    /** Relative to the project folder. */
     path: string;
     /** What the path is; null until read. */
     shown: FileShown | null;

@@ -7,7 +7,7 @@ import {
   type ItemId,
   type MachineId,
   type MessageAttachment,
-  type WorkspaceId,
+  type ProjectId,
 } from '@modelboard/shared';
 import type { AgentChatActions, AgentChatData } from '../components/types.ts';
 import { nowTimestamp } from '../lib/core/clock.ts';
@@ -26,15 +26,11 @@ const NO_MESSAGES: readonly OutgoingMessage[] = [];
 const NO_ATTACHMENTS: readonly MessageAttachment[] = [];
 
 /** Shown until the agent's record arrives (its window can come first). */
-const placeholderAgent = (
-  id: AgentId,
-  workspaceId: WorkspaceId,
-  settings: MachineSettings,
-): Agent => {
+const placeholderAgent = (id: AgentId, projectId: ProjectId, settings: MachineSettings): Agent => {
   const now = nowTimestamp();
   return {
     id,
-    workspaceId,
+    projectId,
     title: DEFAULT_AGENT_TITLE,
     model: settings.settings.defaultModel,
     effort: settings.settings.defaultEffort,
@@ -55,7 +51,7 @@ const placeholderAgent = (
 
 /**
  * A live view of one agent's chat over the stores: every field reads them when used. Models and
- * accounts are those of `machine`, the instance the workspace lives on (`null`: this one).
+ * accounts are those of `machine`, the instance the project lives on (`null`: this one).
  */
 export const agentChatData = (
   agents: AgentsStore,
@@ -63,12 +59,12 @@ export const agentChatData = (
   board: BoardStore,
   commands: CommandsStore,
   id: AgentId,
-  workspaceId: WorkspaceId,
+  projectId: ProjectId,
   uploads: UploadsStore,
   machine: () => MachineId | null = () => null,
   machineName: (machine: MachineId | null) => string = () => 'another machine',
 ): AgentChatData => {
-  const placeholder = placeholderAgent(id, workspaceId, settings.of(machine()));
+  const placeholder = placeholderAgent(id, projectId, settings.of(machine()));
   return {
     get agent() {
       return agents.get(id) ?? placeholder;
@@ -126,7 +122,7 @@ export const agentChatData = (
       return settings.settings;
     },
     get commands() {
-      return commands.get(workspaceId, (agents.get(id) ?? placeholder).account);
+      return commands.get(projectId, (agents.get(id) ?? placeholder).account);
     },
   };
 };
@@ -150,7 +146,7 @@ export const agentChatActions = (
   board: BoardStore,
   commands: CommandsStore,
   id: AgentId,
-  workspaceId: WorkspaceId,
+  projectId: ProjectId,
   onOpenItem: (itemId: ItemId) => void,
   uploadActions: AgentUploadActions,
   links: Pick<AgentChatActions, 'linkFile' | 'onOpenFile'>,
@@ -169,7 +165,7 @@ export const agentChatActions = (
   },
   onNeedCommands: () => {
     const agent = agents.get(id);
-    if (agent) void commands.load(workspaceId, agent.account);
+    if (agent) void commands.load(projectId, agent.account);
   },
   onSend: (text) => {
     agents.send(id, text);

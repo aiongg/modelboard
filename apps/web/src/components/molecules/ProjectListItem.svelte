@@ -8,11 +8,11 @@
     /** `~/…` path. */
     path: string;
     open: boolean;
-    /** The workspace shown now. */
+    /** The project shown now. */
     current?: boolean;
     /** The most urgent activity among its chats, shown as a dot. */
     activity?: AgentActivity;
-    /** Name of the other machine the workspace lives on. */
+    /** Name of the other machine the project lives on. */
     machine?: string | null;
     offline?: boolean;
     onSelect: () => void;

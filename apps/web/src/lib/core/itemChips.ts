@@ -38,7 +38,7 @@ export const itemLabel = (
     case 'file':
       return {
         kind: 'file',
-        title: `${fileName(item.data.path) || 'Workspace folder'}${
+        title: `${fileName(item.data.path) || 'Project folder'}${
           item.data.selection ? `:${selectionRange(item.data.selection)}` : ''
         }`,
       };

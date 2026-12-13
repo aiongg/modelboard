@@ -3,8 +3,8 @@ import {
   type BoardId,
   type ItemId,
   type MachineId,
-  type Workspace,
-  type WorkspaceId,
+  type Project,
+  type ProjectId,
 } from '@modelboard/shared';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { KeyedStorage } from '../ports/keyedStorage.ts';
@@ -12,7 +12,7 @@ import { SaveQueue, type SaveOp } from '../sync/saveQueue.ts';
 import { createHttpBoardGateway } from './httpBoardGateway.ts';
 import { createHttpClient } from './httpClient.ts';
 import { createHttpFileGateway } from './httpFileGateway.ts';
-import { createHttpWorkspaceGateway } from './httpWorkspaceGateway.ts';
+import { createHttpProjectGateway } from './httpProjectGateway.ts';
 import { MachineRouter } from './machineRouter.ts';
 
 const memory = <T>(): KeyedStorage<T> => {
@@ -26,17 +26,17 @@ const memory = <T>(): KeyedStorage<T> => {
 
 const mac = 'mac' as MachineId;
 const now = '2026-12-11T10:00:00.000Z';
-const workspaceId = crypto.randomUUID() as WorkspaceId;
+const projectId = crypto.randomUUID() as ProjectId;
 const boardId = crypto.randomUUID() as BoardId;
 const itemId = crypto.randomUUID() as ItemId;
-const workspace = {
-  id: workspaceId,
+const project = {
+  id: projectId,
   path: '/Users/me/code',
   open: true,
   tabIndex: 0,
   createdAt: now,
   lastOpenedAt: now,
-} as Workspace;
+} as Project;
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -52,9 +52,9 @@ const server = () => {
       );
     }
     const rest = path.replace(/^\/api\/machines\/mac/, '/api');
-    if (rest === '/api/workspaces') return Promise.resolve(json(200, { workspaces: [workspace] }));
-    if (rest === `/api/workspaces/${workspaceId}/board`) {
-      const board = { id: boardId, workspaceId, createdAt: now, updatedAt: now };
+    if (rest === '/api/projects') return Promise.resolve(json(200, { projects: [project] }));
+    if (rest === `/api/projects/${projectId}/board`) {
+      const board = { id: boardId, projectId, createdAt: now, updatedAt: now };
       return Promise.resolve(json(200, { board, items: [], agents: [] }));
     }
     const item = {
@@ -82,7 +82,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it('sends requests about a machine’s workspace there, also after a reload while it is offline', async () => {
+it('sends requests about a machine’s project there, also after a reload while it is offline', async () => {
   const { state, fetch } = server();
   const ids = memory<MachineId>();
   const journal = memory<SaveOp[]>();
@@ -92,17 +92,17 @@ it('sends requests about a machine’s workspace there, also after a reload whil
   const http = createHttpClient({ fetch, router });
 
   // Without a machine every path stays as it was.
-  await createHttpWorkspaceGateway(http, router).listWorkspaces();
-  expect(state.requests).toEqual(['GET /api/workspaces']);
+  await createHttpProjectGateway(http, router).listProjects();
+  expect(state.requests).toEqual(['GET /api/projects']);
 
-  await createHttpWorkspaceGateway(http, router).listWorkspaces(mac);
-  await createHttpBoardGateway(http, router).getSnapshot(workspaceId);
+  await createHttpProjectGateway(http, router).listProjects(mac);
+  await createHttpBoardGateway(http, router).getSnapshot(projectId);
   expect(state.requests.slice(1)).toEqual([
-    'GET /api/machines/mac/workspaces',
-    `GET /api/machines/mac/workspaces/${workspaceId}/board`,
+    'GET /api/machines/mac/projects',
+    `GET /api/machines/mac/projects/${projectId}/board`,
   ]);
-  expect(createHttpFileGateway(http, { routes: router }).rawUrl(workspaceId, 'a.png')).toBe(
-    `/api/machines/mac/workspaces/${workspaceId}/files/raw?path=a.png`,
+  expect(createHttpFileGateway(http, { routes: router }).rawUrl(projectId, 'a.png')).toBe(
+    `/api/machines/mac/projects/${projectId}/files/raw?path=a.png`,
   );
 
   // A note is saved; then the machine goes offline, and its edit and a second note wait.

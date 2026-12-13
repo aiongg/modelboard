@@ -3,7 +3,7 @@ import { AccountName, Agent, AgentConfigFields, AgentTitle, Effort, ModelId } fr
 import { AgentEntry } from './agent-entry.ts';
 import { Board } from './board.ts';
 import { BoardItem } from './board-item.ts';
-import { DirEntry, DirName, FileEntry, WorkspaceFilePath } from './fs.ts';
+import { DirEntry, DirName, FileEntry, ProjectFilePath } from './fs.ts';
 import { withQuery } from './history.ts';
 import type {
   HistoryChunksParams,
@@ -13,11 +13,11 @@ import type {
   HistoryUsageParams,
 } from './history.ts';
 import type { BoardId, PermissionRequestId } from './ids.ts';
-import { AgentId, ItemId, MessageId, WorkspaceId } from './ids.ts';
+import { AgentId, ItemId, MessageId, ProjectId } from './ids.ts';
 import { AccountQuota } from './quota.ts';
 import { Account, ModelOption, Settings } from './settings.ts';
 import type { UploadId } from './uploads.ts';
-import { AbsolutePath, PATH_MAX, Workspace } from './workspace.ts';
+import { AbsolutePath, PATH_MAX, Project } from './project.ts';
 
 /**
  * HTTP contract between web and api. Every endpoint is safe to retry: creates are idempotent
@@ -38,41 +38,41 @@ export const apiPaths = {
   hubLink: () => '/api/hub',
   fsDirs: (path?: string) =>
     path === undefined ? '/api/fs/dirs' : `/api/fs/dirs?path=${encodeURIComponent(path)}`,
-  githubItems: (workspaceId: WorkspaceId, repo: string, numbers: readonly number[]) =>
-    `/api/workspaces/${workspaceId}/github/items?repo=${encodeURIComponent(repo)}&numbers=${numbers.join(',')}`,
-  githubDetail: (workspaceId: WorkspaceId, repo: string, number: number) =>
-    `/api/workspaces/${workspaceId}/github/detail?repo=${encodeURIComponent(repo)}&number=${String(number)}`,
-  githubDiff: (workspaceId: WorkspaceId, repo: string, number: number, base: string | null) =>
-    withQuery(`/api/workspaces/${workspaceId}/github/diff`, {
+  githubItems: (projectId: ProjectId, repo: string, numbers: readonly number[]) =>
+    `/api/projects/${projectId}/github/items?repo=${encodeURIComponent(repo)}&numbers=${numbers.join(',')}`,
+  githubDetail: (projectId: ProjectId, repo: string, number: number) =>
+    `/api/projects/${projectId}/github/detail?repo=${encodeURIComponent(repo)}&number=${String(number)}`,
+  githubDiff: (projectId: ProjectId, repo: string, number: number, base: string | null) =>
+    withQuery(`/api/projects/${projectId}/github/diff`, {
       repo,
       number,
       base: base ?? undefined,
     }),
   githubDiffFile: (
-    workspaceId: WorkspaceId,
+    projectId: ProjectId,
     repo: string,
     number: number,
     base: string | null,
     path: string,
   ) =>
-    withQuery(`/api/workspaces/${workspaceId}/github/diff/file`, {
+    withQuery(`/api/projects/${projectId}/github/diff/file`, {
       repo,
       number,
       base: base ?? undefined,
       path,
     }),
-  githubSummaries: (workspaceId: WorkspaceId, repo: string, numbers: readonly number[]) =>
-    `/api/workspaces/${workspaceId}/github/summaries?repo=${encodeURIComponent(repo)}&numbers=${numbers.join(',')}`,
-  githubSummary: (workspaceId: WorkspaceId) => `/api/workspaces/${workspaceId}/github/summary`,
-  workspaces: () => '/api/workspaces',
-  workspace: (id: WorkspaceId) => `/api/workspaces/${id}`,
-  workspaceBoard: (id: WorkspaceId) => `/api/workspaces/${id}/board`,
-  workspaceFiles: (id: WorkspaceId, op: 'stat' | 'list' | 'content' | 'raw', path: string) =>
-    `/api/workspaces/${id}/files/${op}?path=${encodeURIComponent(path)}`,
-  workspaceUpload: (id: WorkspaceId, uploadId: UploadId, name: string) =>
-    `/api/workspaces/${id}/uploads/${uploadId}?name=${encodeURIComponent(name)}`,
-  workspaceDiff: (
-    id: WorkspaceId,
+  githubSummaries: (projectId: ProjectId, repo: string, numbers: readonly number[]) =>
+    `/api/projects/${projectId}/github/summaries?repo=${encodeURIComponent(repo)}&numbers=${numbers.join(',')}`,
+  githubSummary: (projectId: ProjectId) => `/api/projects/${projectId}/github/summary`,
+  projects: () => '/api/projects',
+  project: (id: ProjectId) => `/api/projects/${id}`,
+  projectBoard: (id: ProjectId) => `/api/projects/${id}/board`,
+  projectFiles: (id: ProjectId, op: 'stat' | 'list' | 'content' | 'raw', path: string) =>
+    `/api/projects/${id}/files/${op}?path=${encodeURIComponent(path)}`,
+  projectUpload: (id: ProjectId, uploadId: UploadId, name: string) =>
+    `/api/projects/${id}/uploads/${uploadId}?name=${encodeURIComponent(name)}`,
+  projectDiff: (
+    id: ProjectId,
     op: 'files' | 'file' | 'branches',
     query: { base?: string | null; head?: string | null; path?: string | null } = {},
   ) => {
@@ -81,21 +81,21 @@ export const apiPaths = {
     if (query.head) params.set('head', query.head);
     if (query.path != null) params.set('path', query.path);
     const text = params.toString();
-    return `/api/workspaces/${id}/diff/${op}${text === '' ? '' : `?${text}`}`;
+    return `/api/projects/${id}/diff/${op}${text === '' ? '' : `?${text}`}`;
   },
-  workspaceAllFiles: (id: WorkspaceId) => `/api/workspaces/${id}/files/all`,
-  workspaceSearchFiles: (id: WorkspaceId, q: string, caseSensitive: boolean) =>
-    `/api/workspaces/${id}/files/search?q=${encodeURIComponent(q)}&case=${String(caseSensitive)}`,
-  workspaceCommands: (id: WorkspaceId, account: string | null) =>
+  projectAllFiles: (id: ProjectId) => `/api/projects/${id}/files/all`,
+  projectSearchFiles: (id: ProjectId, q: string, caseSensitive: boolean) =>
+    `/api/projects/${id}/files/search?q=${encodeURIComponent(q)}&case=${String(caseSensitive)}`,
+  projectCommands: (id: ProjectId, account: string | null) =>
     account === null
-      ? `/api/workspaces/${id}/commands`
-      : `/api/workspaces/${id}/commands?account=${encodeURIComponent(account)}`,
-  workspaceAgents: (id: WorkspaceId) => `/api/workspaces/${id}/agents`,
-  workspaceClosedChats: (id: WorkspaceId, query?: string) =>
+      ? `/api/projects/${id}/commands`
+      : `/api/projects/${id}/commands?account=${encodeURIComponent(account)}`,
+  projectAgents: (id: ProjectId) => `/api/projects/${id}/agents`,
+  projectClosedChats: (id: ProjectId, query?: string) =>
     query === undefined || query === ''
-      ? `/api/workspaces/${id}/closed-chats`
-      : `/api/workspaces/${id}/closed-chats?q=${encodeURIComponent(query)}`,
-  workspaceEvents: (id: WorkspaceId) => `/api/workspaces/${id}/events`,
+      ? `/api/projects/${id}/closed-chats`
+      : `/api/projects/${id}/closed-chats?q=${encodeURIComponent(query)}`,
+  projectEvents: (id: ProjectId) => `/api/projects/${id}/events`,
   chatActivity: () => '/api/chats/activity',
   boardItems: (boardId: BoardId) => `/api/boards/${boardId}/items`,
   item: (id: ItemId) => `/api/items/${id}`,
@@ -319,24 +319,24 @@ export const CreateDirResponse = z.object({ path: AbsolutePath });
 export type CreateDirResponse = z.infer<typeof CreateDirResponse>;
 
 /**
- * Query of GET /api/workspaces/:workspaceId/files/{stat,list,content,raw}: a path inside the
- * workspace folder, `''` (the default) for the folder itself.
+ * Query of GET /api/projects/:projectId/files/{stat,list,content,raw}: a path inside the
+ * project folder, `''` (the default) for the folder itself.
  */
-export const FilePathQuery = z.object({ path: WorkspaceFilePath.default('') });
+export const FilePathQuery = z.object({ path: ProjectFilePath.default('') });
 export type FilePathQuery = z.infer<typeof FilePathQuery>;
 
 /** GET …/files/list: dirs first, then files, each by name. */
 export const ListFilesResponse = z.object({ entries: z.array(FileEntry) });
 export type ListFilesResponse = z.infer<typeof ListFilesResponse>;
 
-/** GET …/files/all: workspace-relative paths of the workspace's files. */
+/** GET …/files/all: project-relative paths of the project's files. */
 export const AllFilesResponse = z.object({ paths: z.array(z.string()), truncated: z.boolean() });
 export type AllFilesResponse = z.infer<typeof AllFilesResponse>;
 
 export const FILE_SEARCH_QUERY_MAX = 500;
 
 /**
- * GET …/files/search?q=&case=: lines of the workspace's files that hold `q` as typed (not a
+ * GET …/files/search?q=&case=: lines of the project's files that hold `q` as typed (not a
  * pattern), ignoring case unless `case` is true. Files git ignores are skipped.
  */
 export const SearchFilesQuery = z.object({
@@ -347,7 +347,7 @@ export type SearchFilesQuery = z.infer<typeof SearchFilesQuery>;
 
 /** A line holding a match: `ranges` are `[start, end)` offsets into `text` (UTF-16 units). */
 export const TextMatch = z.object({
-  /** Relative to the workspace folder. */
+  /** Relative to the project folder. */
   path: z.string(),
   /** 1-based. */
   line: z.number().int().min(1),
@@ -364,32 +364,32 @@ export const SearchFilesResponse = z.object({
 });
 export type SearchFilesResponse = z.infer<typeof SearchFilesResponse>;
 
-/** GET /api/workspaces: every workspace; the client splits open and recent. */
-export const ListWorkspacesResponse = z.object({ workspaces: z.array(Workspace) });
-export type ListWorkspacesResponse = z.infer<typeof ListWorkspacesResponse>;
+/** GET /api/projects: every project; the client splits open and recent. */
+export const ListProjectsResponse = z.object({ projects: z.array(Project) });
+export type ListProjectsResponse = z.infer<typeof ListProjectsResponse>;
 
 /**
- * POST /api/workspaces → 201 (created) or 200 (the real path was already a workspace; the
- * response carries that workspace, whose id may differ from the one sent).
+ * POST /api/projects → 201 (created) or 200 (the real path was already a project; the
+ * response carries that project, whose id may differ from the one sent).
  */
-export const CreateWorkspaceInput = z.object({ id: WorkspaceId, path: InputPath });
-export type CreateWorkspaceInput = z.infer<typeof CreateWorkspaceInput>;
+export const CreateProjectInput = z.object({ id: ProjectId, path: InputPath });
+export type CreateProjectInput = z.infer<typeof CreateProjectInput>;
 
 /**
- * PATCH /api/workspaces/:id. `open: true` bumps lastOpenedAt; `open: false` clears tabIndex.
+ * PATCH /api/projects/:id. `open: true` bumps lastOpenedAt; `open: false` clears tabIndex.
  * `tabIndex` moves an open tab to that position and renumbers the others.
  */
-export const UpdateWorkspacePatch = z
+export const UpdateProjectPatch = z
   .strictObject({ open: z.boolean().optional(), tabIndex: z.number().int().min(0).optional() })
   .refine((patch) => Object.keys(patch).length > 0, {
     error: 'Patch must change at least one field',
   });
-export type UpdateWorkspacePatch = z.infer<typeof UpdateWorkspacePatch>;
+export type UpdateProjectPatch = z.infer<typeof UpdateProjectPatch>;
 
-export const WorkspaceResponse = z.object({ workspace: Workspace });
-export type WorkspaceResponse = z.infer<typeof WorkspaceResponse>;
+export const ProjectResponse = z.object({ project: Project });
+export type ProjectResponse = z.infer<typeof ProjectResponse>;
 
-/** GET /api/workspaces/:id/board */
+/** GET /api/projects/:id/board */
 export const BoardSnapshotResponse = z.object({
   board: Board,
   items: z.array(BoardItem),
@@ -430,12 +430,12 @@ export const SlashCommand = z.object({
 });
 export type SlashCommand = z.infer<typeof SlashCommand>;
 
-/** GET /api/workspaces/:workspaceId/commands[?account=]: empty when they cannot be listed. */
+/** GET /api/projects/:projectId/commands[?account=]: empty when they cannot be listed. */
 export const ListCommandsResponse = z.object({ commands: z.array(SlashCommand) });
 export type ListCommandsResponse = z.infer<typeof ListCommandsResponse>;
 
 /**
- * POST /api/workspaces/:id/agents → 201 or 200. Omitted model, effort and account come from
+ * POST /api/projects/:id/agents → 201 or 200. Omitted model, effort and account come from
  * the settings (account: the default account, else the active one).
  */
 export const CreateAgentInput = z.object({
@@ -469,7 +469,7 @@ export type AgentResponse = z.infer<typeof AgentResponse>;
 export const CHAT_QUERY_MAX = 500;
 
 /**
- * GET /api/workspaces/:id/closed-chats?q=: the workspace's agents without a window, newest
+ * GET /api/projects/:id/closed-chats?q=: the project's agents without a window, newest
  * activity first. `q` keeps those whose title has every word, plus those whose messages match
  * in the transcript index (when the box has one); only those carry a `snippet`.
  */
@@ -491,7 +491,7 @@ export type ListClosedChatsResponse = z.infer<typeof ListClosedChatsResponse>;
 /** What a browser needs to judge a chat's activity: its status and turns, not its transcript. */
 export const ChatActivity = Agent.pick({
   id: true,
-  workspaceId: true,
+  projectId: true,
   title: true,
   status: true,
   turnStartedAt: true,
@@ -499,24 +499,24 @@ export const ChatActivity = Agent.pick({
   handoff: true,
   createdAt: true,
 }).extend({
-  /** The chat has no window on its workspace's board. */
+  /** The chat has no window on its project's board. */
   closed: z.boolean(),
 });
 export type ChatActivity = z.infer<typeof ChatActivity>;
 
 /**
- * GET /api/chats/activity: an SSE stream across every workspace. Each message is a whole
+ * GET /api/chats/activity: an SSE stream across every project. Each message is a whole
  * `ChatActivitySnapshot`, sent on connect and again a moment after a change: chats with a window
  * that are in a turn or have finished one, and closed chats waiting for a permission decision.
- * `workspaces` lists every workspace, new ones included. Whether a finished turn is unread is the browser's call, since what was seen is kept per device.
+ * `projects` lists every project, new ones included. Whether a finished turn is unread is the browser's call, since what was seen is kept per device.
  */
 export const ChatActivitySnapshot = z.object({
   chats: z.array(ChatActivity),
   /**
-   * Every workspace, so a browser learns of tabs created behind its back (an agent's
+   * Every project, so a browser learns of tabs created behind its back (an agent's
    * `open_agents`, another device). Absent from servers of earlier releases.
    */
-  workspaces: z.array(Workspace).default([]),
+  projects: z.array(Project).default([]),
 });
 export type ChatActivitySnapshot = z.infer<typeof ChatActivitySnapshot>;
 

@@ -1,4 +1,4 @@
-import type { BoardItem, ItemId, WorkspaceId } from '@modelboard/shared';
+import type { BoardItem, ItemId, ProjectId } from '@modelboard/shared';
 import type { Router } from '../lib/routing/router.svelte.ts';
 import {
   agentPath,
@@ -7,7 +7,7 @@ import {
   filePath,
   githubPath,
   notePath,
-  workspacePath,
+  projectPath,
   type Route,
 } from '../lib/routing/routes.ts';
 
@@ -17,18 +17,18 @@ export type ItemRoute = Extract<
   { readonly kind: 'agent' | 'note' | 'github' | 'file' | 'diff' }
 >;
 
-export const itemPath = (workspaceId: WorkspaceId, item: BoardItem): string => {
+export const itemPath = (projectId: ProjectId, item: BoardItem): string => {
   switch (item.kind) {
     case 'agent':
-      return agentPath(workspaceId, item.data.agentId);
+      return agentPath(projectId, item.data.agentId);
     case 'note':
-      return notePath(workspaceId, item.id);
+      return notePath(projectId, item.id);
     case 'github':
-      return githubPath(workspaceId, item.id);
+      return githubPath(projectId, item.id);
     case 'file':
-      return filePath(workspaceId, item.id);
+      return filePath(projectId, item.id);
     case 'diff':
-      return diffPath(workspaceId, item.id);
+      return diffPath(projectId, item.id);
   }
 };
 
@@ -51,16 +51,16 @@ export const routedItem = (
 };
 
 /** From a full-screen item: the browser's back when we came from the board, so history stays tidy. */
-export const backToBoard = (router: Router, workspaceId: WorkspaceId): void => {
-  if (router.from === workspacePath(workspaceId)) router.back();
-  else router.navigate(workspacePath(workspaceId), { replace: true });
+export const backToBoard = (router: Router, projectId: ProjectId): void => {
+  if (router.from === projectPath(projectId)) router.back();
+  else router.navigate(projectPath(projectId), { replace: true });
 };
 
 /**
  * From a chat on the Chat tab: back to the page it was opened from (Chats, the board, another
  * item), or to Chats after a deep link.
  */
-export const backFromChat = (router: Router, workspaceId: WorkspaceId): void => {
+export const backFromChat = (router: Router, projectId: ProjectId): void => {
   if (router.from !== null) router.back();
-  else router.navigate(chatsPath(workspaceId), { replace: true });
+  else router.navigate(chatsPath(projectId), { replace: true });
 };

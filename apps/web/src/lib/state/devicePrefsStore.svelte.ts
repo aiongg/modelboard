@@ -1,4 +1,4 @@
-import type { AgentId, WorkspaceId } from '@modelboard/shared';
+import type { AgentId, ProjectId } from '@modelboard/shared';
 import type { InputDevicePreference } from '../core/wheel.ts';
 import type { KeyedStorage } from '../ports/keyedStorage.ts';
 
@@ -8,7 +8,7 @@ const LAST_CHAT_KEY = 'lastChat';
 
 /** The chat last opened full screen. */
 export interface LastChat {
-  readonly workspaceId: WorkspaceId;
+  readonly projectId: ProjectId;
   readonly agentId: AgentId;
 }
 

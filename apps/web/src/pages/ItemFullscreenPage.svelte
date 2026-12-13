@@ -20,14 +20,14 @@
 
 {#key routePath(route)}
   {#if route.kind === 'agent'}
-    <AgentPage workspaceId={route.workspaceId} agentId={route.agentId} footer={chatFooter} />
+    <AgentPage projectId={route.projectId} agentId={route.agentId} footer={chatFooter} />
   {:else if route.kind === 'github'}
-    <GithubPage workspaceId={route.workspaceId} itemId={route.itemId} />
+    <GithubPage projectId={route.projectId} itemId={route.itemId} />
   {:else if route.kind === 'note'}
-    <NotePage workspaceId={route.workspaceId} itemId={route.itemId} />
+    <NotePage projectId={route.projectId} itemId={route.itemId} />
   {:else if route.kind === 'diff'}
-    <DiffPage workspaceId={route.workspaceId} itemId={route.itemId} />
+    <DiffPage projectId={route.projectId} itemId={route.itemId} />
   {:else}
-    <FilePage workspaceId={route.workspaceId} itemId={route.itemId} />
+    <FilePage projectId={route.projectId} itemId={route.itemId} />
   {/if}
 {/key}

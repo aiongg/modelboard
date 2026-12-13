@@ -6,7 +6,7 @@ import type {
   ItemId,
   MessageId,
   PickUpAgentResponse,
-  WorkspaceId,
+  ProjectId,
 } from '@modelboard/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BoardGateway } from '../ports/boardGateway.ts';
@@ -166,7 +166,7 @@ describe('SaveQueue', () => {
     const op: SaveOp = {
       kind: 'pickUpAgent',
       itemId,
-      workspaceId: crypto.randomUUID() as WorkspaceId,
+      projectId: crypto.randomUUID() as ProjectId,
       fromAgentId,
       input,
       agent: {} as Agent,
@@ -187,7 +187,7 @@ describe('SaveQueue', () => {
     const create: SaveOp = {
       kind: 'createAgent',
       itemId,
-      workspaceId: crypto.randomUUID() as WorkspaceId,
+      projectId: crypto.randomUUID() as ProjectId,
       input: { agentId: crypto.randomUUID() as AgentId, itemId, x: 0, y: 0 },
     };
     expect(coalesce(create, { kind: 'updateItem', itemId, patch: { x: 24, width: 480 } })).toEqual({

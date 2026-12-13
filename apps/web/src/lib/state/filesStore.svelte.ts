@@ -5,7 +5,7 @@ import type {
   FileContent,
   FileEntry,
   SearchFilesResponse,
-  WorkspaceId,
+  ProjectId,
 } from '@modelboard/shared';
 import { KeyedCache } from '../core/keyedCache.ts';
 import type { Loadable } from '../core/loadable.ts';
@@ -13,14 +13,14 @@ import type { FileGateway } from '../ports/fileGateway.ts';
 import { errorMessage } from '../ports/errors.ts';
 import { LoadableMap } from './loadableMap.svelte.ts';
 
-/** What a path of the workspace is: a folder, or a file with its content. */
+/** What a path of the project is: a folder, or a file with its content. */
 export type FileShown =
   | { readonly kind: 'dir'; readonly mtime: number }
   | { readonly kind: 'file'; readonly mtime: number; readonly content: FileContent };
 
-/** File reads kept per workspace; a window reads again what it shows once it is dropped. */
+/** File reads kept per project; a window reads again what it shows once it is dropped. */
 const FILES_KEPT = 50;
-/** The workspace's file names are read again once they are this old. */
+/** The project's file names are read again once they are this old. */
 export const ALL_FILES_FRESH_MS = 10_000;
 
 const ALL = 'all';
@@ -34,11 +34,11 @@ interface SearchRun {
 }
 
 /**
- * The files of one workspace as its file windows, the Files tab and search show them: file
+ * The files of one project as its file windows, the Files tab and search show them: file
  * reads, folder listings, file names and text search. Read-only.
  */
 export class FilesStore {
-  readonly workspaceId: WorkspaceId;
+  readonly projectId: ProjectId;
   readonly #gateway: FileGateway;
   readonly #files = new LoadableMap<FileShown>(FILES_KEPT);
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- request bookkeeping, not state
@@ -53,8 +53,8 @@ export class FilesStore {
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- request bookkeeping, not state
   readonly #searchRuns = new Map<string, SearchRun>();
 
-  constructor(workspaceId: WorkspaceId, gateway: FileGateway) {
-    this.workspaceId = workspaceId;
+  constructor(projectId: ProjectId, gateway: FileGateway) {
+    this.projectId = projectId;
     this.#gateway = gateway;
   }
 
@@ -65,9 +65,9 @@ export class FilesStore {
   /** Reads what `path` is and, for a file, its content. */
   load(path: string): Promise<void> {
     return this.#files.load(path, async () => {
-      const stat = await this.#gateway.stat(this.workspaceId, path);
+      const stat = await this.#gateway.stat(this.projectId, path);
       if (stat.kind === 'dir') return { kind: 'dir', mtime: stat.mtime };
-      const content = await this.#gateway.read(this.workspaceId, path);
+      const content = await this.#gateway.read(this.projectId, path);
       return { kind: 'file', mtime: stat.mtime, content };
     });
   }
@@ -84,7 +84,7 @@ export class FilesStore {
         return Promise.resolve(false);
       }
       this.#checking.add(path);
-      return this.#gateway.stat(this.workspaceId, path).then(
+      return this.#gateway.stat(this.projectId, path).then(
         (stat) => {
           this.#checking.delete(path);
           if (stat.mtime === shown.mtime || this.#files.busy(path)) return false;
@@ -113,7 +113,7 @@ export class FilesStore {
   list(folder: string): void {
     if (this.#listing.has(folder)) return;
     this.#listing.add(folder);
-    this.#gateway.list(this.workspaceId, folder).then(
+    this.#gateway.list(this.projectId, folder).then(
       (entries) => {
         this.#listing.delete(folder);
         this.#listings.set(folder, entries);
@@ -127,7 +127,7 @@ export class FilesStore {
     );
   }
 
-  /** Every file path of the workspace. */
+  /** Every file path of the project. */
   get allFiles(): Loadable<AllFilesResponse> {
     return this.#allFiles.get(ALL);
   }
@@ -137,7 +137,7 @@ export class FilesStore {
     const fresh = untrack(() => this.#allFiles.get(ALL).data !== null);
     if (fresh && Date.now() - this.#allFilesAt < maxAgeMs) return;
     void this.#allFiles.load(ALL, async () => {
-      const files = await this.#gateway.all(this.workspaceId);
+      const files = await this.#gateway.all(this.projectId);
       this.#allFilesAt = Date.now();
       return files;
     });
@@ -149,7 +149,7 @@ export class FilesStore {
   }
 
   /**
-   * Searches the workspace's text, once for any number of views showing the same search. Each
+   * Searches the project's text, once for any number of views showing the same search. Each
    * calls the returned function when it no longer shows it; the last one cancels the search and
    * drops its answer.
    */
@@ -162,7 +162,7 @@ export class FilesStore {
       run = started;
       this.#searchRuns.set(key, started);
       void this.#searches.load(key, () =>
-        this.#gateway.search(this.workspaceId, query, caseSensitive, started.abort.signal),
+        this.#gateway.search(this.projectId, query, caseSensitive, started.abort.signal),
       );
     }
     const mine = run;
@@ -180,21 +180,21 @@ export class FilesStore {
 
   /** Where the browser loads an image's or PDF's bytes from. */
   rawUrl(path: string): string {
-    return this.#gateway.rawUrl(this.workspaceId, path);
+    return this.#gateway.rawUrl(this.projectId, path);
   }
 }
 
-/** One `FilesStore` per workspace, made on first use. */
+/** One `FilesStore` per project, made on first use. */
 export class FilesStores {
   // Not reactive: pages look stores up while rendering, where creating one must not count as
   // a state change.
-  readonly #stores: KeyedCache<WorkspaceId, FilesStore>;
+  readonly #stores: KeyedCache<ProjectId, FilesStore>;
 
   constructor(gateway: FileGateway) {
     this.#stores = new KeyedCache((id) => new FilesStore(id, gateway));
   }
 
-  get(workspaceId: WorkspaceId): FilesStore {
-    return this.#stores.get(workspaceId);
+  get(projectId: ProjectId): FilesStore {
+    return this.#stores.get(projectId);
   }
 }

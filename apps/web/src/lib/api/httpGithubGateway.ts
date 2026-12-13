@@ -14,21 +14,18 @@ import type { HttpClient } from './httpClient.ts';
 const SUMMARIZE_TIMEOUT_MS = 110_000;
 
 export const createHttpGithubGateway = (http: HttpClient): GithubGateway => ({
-  items: (workspaceId, repo, numbers) =>
-    http.get(apiPaths.githubItems(workspaceId, repo, numbers), GithubItemsResponse),
-  detail: (workspaceId, repo, number) =>
-    http.get(apiPaths.githubDetail(workspaceId, repo, number), GithubDetailResponse),
-  diff: (workspaceId, repo, number, base) =>
-    http.get(apiPaths.githubDiff(workspaceId, repo, number, base), GithubDiffResponse),
-  diffFile: (workspaceId, repo, number, base, path) =>
-    http.get(
-      apiPaths.githubDiffFile(workspaceId, repo, number, base, path),
-      GithubDiffFileResponse,
-    ),
-  summaries: (workspaceId, repo, numbers) =>
-    http.get(apiPaths.githubSummaries(workspaceId, repo, numbers), GithubSummariesResponse),
-  summarize: (workspaceId, input) =>
+  items: (projectId, repo, numbers) =>
+    http.get(apiPaths.githubItems(projectId, repo, numbers), GithubItemsResponse),
+  detail: (projectId, repo, number) =>
+    http.get(apiPaths.githubDetail(projectId, repo, number), GithubDetailResponse),
+  diff: (projectId, repo, number, base) =>
+    http.get(apiPaths.githubDiff(projectId, repo, number, base), GithubDiffResponse),
+  diffFile: (projectId, repo, number, base, path) =>
+    http.get(apiPaths.githubDiffFile(projectId, repo, number, base, path), GithubDiffFileResponse),
+  summaries: (projectId, repo, numbers) =>
+    http.get(apiPaths.githubSummaries(projectId, repo, numbers), GithubSummariesResponse),
+  summarize: (projectId, input) =>
     http
       .withTimeout(SUMMARIZE_TIMEOUT_MS)
-      .post(apiPaths.githubSummary(workspaceId), input, GithubSummaryResponse),
+      .post(apiPaths.githubSummary(projectId), input, GithubSummaryResponse),
 });

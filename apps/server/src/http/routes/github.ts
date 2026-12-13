@@ -6,7 +6,7 @@ import {
   GithubItemsQuery,
   GithubSummariesQuery,
   GithubSummaryRequest,
-  WorkspaceId,
+  ProjectId,
 } from '@modelboard/shared';
 import type {
   GithubDetailResponse,
@@ -19,41 +19,33 @@ import type {
 import { Router } from 'express';
 import { parseWith } from '../validate.ts';
 
-/** Mounted at `/workspaces/:workspaceId/github`: `gh` runs in that workspace's folder. */
+/** Mounted at `/projects/:projectId/github`: `gh` runs in that project's folder. */
 export const githubRouter = (github: GithubUseCases, summaries: GithubSummaryUseCases): Router => {
   const router = Router({ mergeParams: true });
 
-  const workspaceIdOf = (params: unknown): WorkspaceId =>
-    parseWith(WorkspaceId, (params as Record<string, unknown>)['workspaceId']);
+  const projectIdOf = (params: unknown): ProjectId =>
+    parseWith(ProjectId, (params as Record<string, unknown>)['projectId']);
 
   // GitHub failures come back as `{ ok: false, message }` with status 200; the window shows them.
   router.get('/items', async (req, res) => {
-    const workspaceId = workspaceIdOf(req.params);
+    const projectId = projectIdOf(req.params);
     const query = parseWith(GithubItemsQuery, req.query);
-    const response: GithubItemsResponse = await github.items(
-      workspaceId,
-      query.repo,
-      query.numbers,
-    );
+    const response: GithubItemsResponse = await github.items(projectId, query.repo, query.numbers);
     res.json(response);
   });
 
   router.get('/detail', async (req, res) => {
-    const workspaceId = workspaceIdOf(req.params);
+    const projectId = projectIdOf(req.params);
     const query = parseWith(GithubDetailQuery, req.query);
-    const response: GithubDetailResponse = await github.detail(
-      workspaceId,
-      query.repo,
-      query.number,
-    );
+    const response: GithubDetailResponse = await github.detail(projectId, query.repo, query.number);
     res.json(response);
   });
 
   router.get('/diff', async (req, res) => {
-    const workspaceId = workspaceIdOf(req.params);
+    const projectId = projectIdOf(req.params);
     const query = parseWith(GithubDiffQuery, req.query);
     const response: GithubDiffResponse = await github.diff(
-      workspaceId,
+      projectId,
       query.repo,
       query.number,
       query.base ?? null,
@@ -62,10 +54,10 @@ export const githubRouter = (github: GithubUseCases, summaries: GithubSummaryUse
   });
 
   router.get('/diff/file', async (req, res) => {
-    const workspaceId = workspaceIdOf(req.params);
+    const projectId = projectIdOf(req.params);
     const query = parseWith(GithubDiffFileQuery, req.query);
     const response: GithubDiffFileResponse = await github.diffFile(
-      workspaceId,
+      projectId,
       query.repo,
       query.number,
       query.base ?? null,
@@ -76,10 +68,10 @@ export const githubRouter = (github: GithubUseCases, summaries: GithubSummaryUse
 
   // Reads stored summaries only: never starts a model run.
   router.get('/summaries', async (req, res) => {
-    const workspaceId = workspaceIdOf(req.params);
+    const projectId = projectIdOf(req.params);
     const query = parseWith(GithubSummariesQuery, req.query);
     const response: GithubSummariesResponse = await summaries.list(
-      workspaceId,
+      projectId,
       query.repo,
       query.numbers,
     );
@@ -87,9 +79,9 @@ export const githubRouter = (github: GithubUseCases, summaries: GithubSummaryUse
   });
 
   router.post('/summary', async (req, res) => {
-    const workspaceId = workspaceIdOf(req.params);
+    const projectId = projectIdOf(req.params);
     const input = parseWith(GithubSummaryRequest, req.body);
-    const response: GithubSummaryResponse = await summaries.summarize(workspaceId, input);
+    const response: GithubSummaryResponse = await summaries.summarize(projectId, input);
     res.json(response);
   });
 

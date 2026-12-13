@@ -1,23 +1,23 @@
 <script lang="ts">
-  import type { ItemId, WorkspaceId } from '@modelboard/shared';
+  import type { ItemId, ProjectId } from '@modelboard/shared';
   import GithubWindow from '../components/organisms/GithubWindow.svelte';
   import ItemFullscreen from '../components/templates/ItemFullscreen.svelte';
-  import { workspacePath } from '../lib/routing/routes.ts';
+  import { projectPath } from '../lib/routing/routes.ts';
   import { getBoardStores, getGithubStore, getRouter } from '../lib/state/context.ts';
   import { backToBoard } from './itemRoutes.ts';
 
   interface Props {
-    workspaceId: WorkspaceId;
+    projectId: ProjectId;
     itemId: ItemId;
   }
 
-  let { workspaceId, itemId }: Props = $props();
+  let { projectId, itemId }: Props = $props();
 
   const boards = getBoardStores();
   const github = getGithubStore();
   const router = getRouter();
 
-  const board = $derived(boards.get(workspaceId));
+  const board = $derived(boards.get(projectId));
   const tracked = $derived.by(() => {
     const item = board.items.get(itemId);
     return item?.kind === 'github' ? item : null;
@@ -28,14 +28,14 @@
 
   function remove() {
     deleting = true;
-    backToBoard(router, workspaceId);
+    backToBoard(router, projectId);
     board.deleteItem(itemId);
   }
 
   // A link to a window this board doesn't have goes to the board.
   $effect(() => {
     if (board.loadState.kind !== 'ready' || tracked || deleting) return;
-    router.navigate(workspacePath(workspaceId), { replace: true });
+    router.navigate(projectPath(projectId), { replace: true });
   });
 </script>
 
@@ -51,17 +51,17 @@
       title={tracked.data.title}
       note={tracked.data.note}
       itemNotes={tracked.data.itemNotes}
-      view={github.view(workspaceId, tracked.data.repo, tracked.data.items)}
+      view={github.view(projectId, tracked.data.repo, tracked.data.items)}
       controls={null}
       onRefresh={() => {
-        void github.refresh(workspaceId, tracked.data.repo, tracked.data.items);
+        void github.refresh(projectId, tracked.data.repo, tracked.data.items);
       }}
-      detail={(number: number) => github.detail(workspaceId, tracked.data.repo, number)}
+      detail={(number: number) => github.detail(projectId, tracked.data.repo, number)}
       onDetailLoad={(number: number, updatedAt: string | null) => {
-        void github.loadDetail(workspaceId, tracked.data.repo, number, updatedAt);
+        void github.loadDetail(projectId, tracked.data.repo, number, updatedAt);
       }}
-      diff={github.diffAccess(workspaceId, tracked.data.repo)}
-      summaries={github.summaryAccess(workspaceId, tracked.data.repo)}
+      diff={github.diffAccess(projectId, tracked.data.repo)}
+      summaries={github.summaryAccess(projectId, tracked.data.repo)}
       onItemsChange={(items: number[]) => {
         board.setGithubItems(itemId, items);
       }}
@@ -69,7 +69,7 @@
         board.setGithubTitle(itemId, title);
       }}
       onBack={() => {
-        backToBoard(router, workspaceId);
+        backToBoard(router, projectId);
       }}
       onClose={remove}
     />

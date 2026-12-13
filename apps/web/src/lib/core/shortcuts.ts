@@ -43,7 +43,7 @@ export const SHORTCUTS: readonly ShortcutSpec[] = [
   { id: 'newDiff', label: 'New diff window', binding: 'D', whileTyping: false, repeats: false },
   ...TAB_NUMBERS.map((n): ShortcutSpec => ({
     id: `tab${n}`,
-    label: `Workspace tab ${String(n)}`,
+    label: `Project tab ${String(n)}`,
     binding: String(n),
     whileTyping: false,
     repeats: false,
@@ -101,7 +101,7 @@ export const resolveBindings = (
   return bindings;
 };
 
-/** The workspace tab (1-9) a shortcut switches to, or null. */
+/** The project tab (1-9) a shortcut switches to, or null. */
 export const tabNumber = (id: ShortcutId): number | null =>
   id.startsWith('tab') ? Number(id.slice(3)) : null;
 

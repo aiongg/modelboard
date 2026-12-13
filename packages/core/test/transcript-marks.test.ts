@@ -16,11 +16,14 @@ afterEach(async () => {
   await db.destroy();
 });
 
-const seedAgent = async (id: string, session: string | null) => {
-  await sql`insert into workspaces (id, path, open, tab_index, created_at, last_opened_at)
+/** `legacy`: the schema before 0011, when projects were called workspaces. */
+const seedAgent = async (id: string, session: string | null, legacy = false) => {
+  const projects = sql.table(legacy ? 'workspaces' : 'projects');
+  const projectId = sql.ref(legacy ? 'workspace_id' : 'project_id');
+  await sql`insert into ${projects} (id, path, open, tab_index, created_at, last_opened_at)
     select ${'w-' + id}, ${'/p/' + id}, 0, null, ${NOW}, ${NOW}
-    where not exists (select 1 from workspaces where id = ${'w-' + id})`.execute(db);
-  await sql`insert into agents (id, workspace_id, title, model, effort, claude_session_id, status,
+    where not exists (select 1 from ${projects} where id = ${'w-' + id})`.execute(db);
+  await sql`insert into agents (id, ${projectId}, title, model, effort, claude_session_id, status,
       input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, created_at, updated_at)
     values (${id}, ${'w-' + id}, 't', 'm', 'e', ${session}, 'idle', 0, 0, 0, 0, 0, ${NOW}, ${NOW})`.execute(
     db,
@@ -35,8 +38,8 @@ const entry = async (agent: string, id: string, seq: number, kind: string, data:
 describe('migration 0006', () => {
   it('moves metadata to marks with anchors and keeps content rows', async () => {
     await runMigrations({ db, dialect: 'sqlite' }, '0003_window_agent_id');
-    await seedAgent(A, 'sess-a');
-    await seedAgent(B, null);
+    await seedAgent(A, 'sess-a', true);
+    await seedAgent(B, null, true);
     await entry(A, 'u1', 1, 'user_message', { text: 'hi', source: 'user' });
     await entry(A, 't1', 2, 'assistant_text', { text: 'x' });
     await entry(A, 'c1', 3, 'tool_call', { parentToolUseId: null });

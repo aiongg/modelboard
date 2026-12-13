@@ -25,7 +25,7 @@ import {
   newAgentId,
   newItemId,
   newMessageId,
-  newWorkspaceId,
+  newProjectId,
   PEER_HOPS_MAX,
   PEER_TOOL_NAMES,
   toTimestamp,
@@ -159,11 +159,11 @@ const setup = async () => {
   };
 
   const setupBus = new HostEventBus();
-  const { workspace } = await useCasesFor(setupBus).workspaces.openWorkspace({
-    id: newWorkspaceId(),
+  const { project } = await useCasesFor(setupBus).projects.openProject({
+    id: newProjectId(),
     path: join(dir, 'proj'),
   });
-  const { agent } = await useCasesFor(setupBus).agents.createAgent(workspace.id, {
+  const { agent } = await useCasesFor(setupBus).agents.createAgent(project.id, {
     agentId: newAgentId(),
     itemId: newItemId(),
     x: 0,

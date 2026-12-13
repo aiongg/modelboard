@@ -1,15 +1,15 @@
-import type { AgentId, DirEntry, ItemId, ItemKind, WorkspaceId } from '@modelboard/shared';
+import type { AgentId, DirEntry, ItemId, ItemKind, ProjectId } from '@modelboard/shared';
 import { splitPathInput } from './folderPath.ts';
 import { fuzzyMatch } from './fuzzy.ts';
 
 /** What a query searches: everything, or one kind narrowed by a prefix. */
-export type OmniScope = 'all' | 'actions' | 'chats' | 'workspaces' | 'files' | 'history';
+export type OmniScope = 'all' | 'actions' | 'chats' | 'projects' | 'files' | 'history';
 
-/** `>` actions, `@` chats, `#` workspaces and folders, `/` files, `!` text of earlier chats. */
+/** `>` actions, `@` chats, `#` projects and folders, `/` files, `!` text of earlier chats. */
 export const OMNI_PREFIXES: Readonly<Record<string, OmniScope>> = {
   '>': 'actions',
   '@': 'chats',
-  '#': 'workspaces',
+  '#': 'projects',
   '/': 'files',
   '!': 'history',
 };
@@ -38,14 +38,14 @@ export type OmniAction =
 
 /** What picking a result does. */
 export type OmniTarget =
-  | { readonly kind: 'workspace'; readonly workspaceId: WorkspaceId }
-  /** A folder with no workspace yet: open it as one. */
+  | { readonly kind: 'project'; readonly projectId: ProjectId }
+  /** A folder with no project yet: open it as one. */
   | { readonly kind: 'folder'; readonly path: string }
   /** A window on the shown board. */
   | { readonly kind: 'window'; readonly itemId: ItemId; readonly itemKind: ItemKind }
-  /** A chat of the shown workspace without a window. */
+  /** A chat of the shown project without a window. */
   | { readonly kind: 'chat'; readonly agentId: AgentId }
-  /** A path relative to the shown workspace's folder. */
+  /** A path relative to the shown project's folder. */
   | { readonly kind: 'file'; readonly path: string }
   | { readonly kind: 'action'; readonly action: OmniAction }
   /** The settings screen, at one of its sections or at the list of them (null). */
@@ -64,7 +64,7 @@ export interface OmniCandidate {
   readonly title: string;
   /** A second line such as a path; matched too, with less weight. */
   readonly detail: string | null;
-  /** Belongs to the shown workspace (or is it). */
+  /** Belongs to the shown project (or is it). */
   readonly current: boolean;
   /** Last activity in ms since the epoch, for the recent list; null keeps it out of that list. */
   readonly recentAt: number | null;
@@ -85,16 +85,16 @@ export interface OmniResult {
 
 export interface OmniOptions {
   readonly limit: number;
-  /** A workspace is shown, so a "New chat" row can end the list. */
+  /** A project is shown, so a "New chat" row can end the list. */
   readonly canCreateChat: boolean;
 }
 
 const RECENT_CHATS = 6;
-const RECENT_WORKSPACES = 6;
+const RECENT_PROJECTS = 6;
 const CURRENT_BONUS = 4;
 const DETAIL_PENALTY = 3;
 const KIND_WEIGHT: Readonly<Record<OmniTarget['kind'], number>> = {
-  workspace: 2,
+  project: 2,
   window: 2,
   chat: 1,
   action: 1,
@@ -117,8 +117,8 @@ const inScope = (target: OmniTarget, scope: OmniScope): boolean => {
       return target.kind === 'action' || target.kind === 'settings' || target.kind === 'usage';
     case 'chats':
       return isChat(target);
-    case 'workspaces':
-      return target.kind === 'workspace' || target.kind === 'folder';
+    case 'projects':
+      return target.kind === 'project' || target.kind === 'folder';
     case 'files':
       return target.kind === 'file';
     case 'history':
@@ -136,7 +136,7 @@ const unmatched = (candidate: OmniCandidate): OmniResult => ({
 const byRecent = (a: OmniCandidate, b: OmniCandidate): number =>
   (b.recentAt ?? 0) - (a.recentAt ?? 0);
 
-/** What an empty query lists: recent chats and workspaces, or everything of the scope. */
+/** What an empty query lists: recent chats and projects, or everything of the scope. */
 const emptyResults = (
   scope: OmniScope,
   candidates: readonly OmniCandidate[],
@@ -144,13 +144,11 @@ const emptyResults = (
   if (scope === 'all') {
     const recent = candidates.filter((c) => c.recentAt !== null);
     const chats = recent.filter((c) => c.current && isChat(c.target)).sort(byRecent);
-    const workspaces = recent
-      .filter((c) => !c.current && c.target.kind === 'workspace')
-      .sort(byRecent);
-    return [...chats.slice(0, RECENT_CHATS), ...workspaces.slice(0, RECENT_WORKSPACES)];
+    const projects = recent.filter((c) => !c.current && c.target.kind === 'project').sort(byRecent);
+    return [...chats.slice(0, RECENT_CHATS), ...projects.slice(0, RECENT_PROJECTS)];
   }
   const listed = candidates.filter((c) => inScope(c.target, scope) && c.target.kind !== 'folder');
-  return scope === 'chats' || scope === 'workspaces' ? listed.sort(byRecent) : listed;
+  return scope === 'chats' || scope === 'projects' ? listed.sort(byRecent) : listed;
 };
 
 const score = (text: string, candidate: OmniCandidate): OmniResult | null => {
@@ -174,7 +172,7 @@ const score = (text: string, candidate: OmniCandidate): OmniResult | null => {
 
 /**
  * One ranked list for the query: the best fuzzy matches of title or detail, the shown
- * workspace's things ahead of comparable matches elsewhere, then "New chat" with the text and
+ * project's things ahead of comparable matches elsewhere, then "New chat" with the text and
  * "Search chat text" for it.
  * Candidates from slower sources (the server) can be appended and ranked again.
  */
@@ -234,25 +232,25 @@ const parentFolder = (path: string): string | null => {
 
 /** A typed `~/…` path (or `/…` after `#`): the folder it points into. */
 export const typedFolder = (query: OmniQuery, homeDir: string): string | null => {
-  if (homeDir === '' || (query.scope !== 'all' && query.scope !== 'workspaces')) return null;
+  if (homeDir === '' || (query.scope !== 'all' && query.scope !== 'projects')) return null;
   const pathLike =
-    query.text.startsWith('~') || (query.scope === 'workspaces' && query.text.startsWith('/'));
+    query.text.startsWith('~') || (query.scope === 'projects' && query.text.startsWith('/'));
   return pathLike ? splitPathInput(query.text, homeDir).dir : null;
 };
 
 /**
- * The folders whose sub-folders may be opened as workspaces: the home folder, the folders
- * holding the most recent workspaces, and a typed folder. The same while the typed path stays
+ * The folders whose sub-folders may be opened as projects: the home folder, the folders
+ * holding the most recent projects, and a typed folder. The same while the typed path stays
  * in one folder, so the box asks the server only a few times.
  */
 export const folderSources = (
-  workspacePaths: readonly string[],
+  projectPaths: readonly string[],
   homeDir: string,
   query: OmniQuery,
 ): string[] => {
   const sources = new Set<string>();
   if (homeDir !== '') sources.add(homeDir);
-  for (const path of workspacePaths) {
+  for (const path of projectPaths) {
     if (sources.size > MAX_SIBLING_SOURCES) break;
     const parent = parentFolder(path);
     if (parent !== null) sources.add(parent);
@@ -262,13 +260,13 @@ export const folderSources = (
   return [...sources];
 };
 
-/** Listed folders that no workspace has yet, once each. */
+/** Listed folders that no project has yet, once each. */
 export const folderCandidates = (
   folders: Iterable<Pick<DirEntry, 'name' | 'path'>>,
-  workspacePaths: ReadonlySet<string>,
+  projectPaths: ReadonlySet<string>,
   displayPath: (path: string) => string,
 ): OmniCandidate[] => {
-  const seen = new Set(workspacePaths);
+  const seen = new Set(projectPaths);
   const candidates: OmniCandidate[] = [];
   for (const folder of folders) {
     if (seen.has(folder.path)) continue;

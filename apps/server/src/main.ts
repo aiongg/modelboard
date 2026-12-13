@@ -6,7 +6,7 @@ import {
   ClaudeAuth,
   ClaudeLogins,
   EmbedHelper,
-  GitProjectFolder,
+  GitHistoryProjectFolder,
   makeAccountUseCases,
   makeGithubSummaryUseCases,
   makeHistoryUseCases,
@@ -86,8 +86,8 @@ const main = async (): Promise<void> => {
       hub.close();
     },
   });
-  const unsubscribeHost = host.subscribe(({ workspaceId, event }) => {
-    hub.publish(workspaceId, event);
+  const unsubscribeHost = host.subscribe(({ projectId, event }) => {
+    hub.publish(projectId, event);
   });
   const fs = new NodeFileSystem(config.homeDir);
   const accounts = new ClaudeAccountDirectory(config.claudeAccountCmd);
@@ -111,7 +111,7 @@ const main = async (): Promise<void> => {
               logger.warn(message);
             },
           }),
-    projects: new GitProjectFolder(),
+    projectFolders: new GitHistoryProjectFolder(),
     accounts,
     accountUuids: new ClaudeAccountUuids(),
     homeDir: config.homeDir,

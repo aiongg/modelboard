@@ -7,7 +7,7 @@ import type {
   ItemId,
   ItemKind,
   Rect,
-  WorkspaceId,
+  ProjectId,
 } from '@modelboard/shared';
 import { z } from 'zod';
 import { applyItemPatch, nextZ } from '../domain/board-item.ts';
@@ -26,7 +26,7 @@ export interface BoardItemRef {
 }
 
 export interface BoardListing {
-  workspace: { id: WorkspaceId; path: string };
+  project: { id: ProjectId; path: string };
   items: (BoardItemRef & { summary: string; self?: true })[];
 }
 
@@ -94,7 +94,7 @@ const parseWith = <T>(schema: z.ZodType<T>, value: unknown, what: string): T => 
 
 /**
  * What agents (and later the CLI) do on a board, for every item kind alike through the kind
- * handlers. An agent works on its own workspace's board; items elsewhere are not found. Writes
+ * handlers. An agent works on its own project's board; items elsewhere are not found. Writes
  * publish the same events as the browser's, so open boards update live.
  */
 export const makeBoardOperations = (
@@ -113,7 +113,7 @@ export const makeBoardOperations = (
   /** The item, if it is on the caller's board. */
   const itemFor = async (r: Repositories, caller: Agent, itemId: ItemId): Promise<BoardItem> => {
     const located = await r.items.findById(itemId);
-    if (located?.workspaceId !== caller.workspaceId) throw new NotFoundError('item', itemId);
+    if (located?.projectId !== caller.projectId) throw new NotFoundError('item', itemId);
     return located.item;
   };
 
@@ -123,15 +123,15 @@ export const makeBoardOperations = (
       filter: { kinds?: readonly ItemKind[] | undefined } = {},
     ): Promise<BoardListing> => {
       const caller = await callerOf(repos, callerId);
-      const [workspace, items, agents] = await Promise.all([
-        repos.workspaces.findById(caller.workspaceId),
-        repos.items.listByWorkspace(caller.workspaceId),
-        repos.agents.listByWorkspace(caller.workspaceId),
+      const [project, items, agents] = await Promise.all([
+        repos.projects.findById(caller.projectId),
+        repos.items.listByProject(caller.projectId),
+        repos.agents.listByProject(caller.projectId),
       ]);
-      if (!workspace) throw new NotFoundError('workspace', caller.workspaceId);
+      if (!project) throw new NotFoundError('project', caller.projectId);
       const view = { agents: new Map(agents.map((a) => [a.id, a])) };
       return {
-        workspace: { id: workspace.id, path: workspace.path },
+        project: { id: project.id, path: project.path },
         items: items
           .filter((item) => filter.kinds?.includes(item.kind) ?? true)
           .map((item) => ({
@@ -149,9 +149,9 @@ export const makeBoardOperations = (
       if (detail !== undefined && !(detail in handler.readDetails)) {
         throw new InvalidInputError(`A ${item.kind} has no detail "${detail}"`);
       }
-      const workspace = await repos.workspaces.findById(caller.workspaceId);
-      if (!workspace) throw new NotFoundError('workspace', caller.workspaceId);
-      const workspacePath = workspace.path;
+      const project = await repos.projects.findById(caller.projectId);
+      if (!project) throw new NotFoundError('project', caller.projectId);
+      const projectPath = project.path;
       return {
         ...refOf(item),
         content: await handler.read(item, detail, {
@@ -160,7 +160,7 @@ export const makeBoardOperations = (
           fs,
           github,
           git,
-          workspacePath,
+          projectPath,
         }),
       };
     },
@@ -169,15 +169,15 @@ export const makeBoardOperations = (
       const create = kindHandler(input.kind).create;
       if (!create) throw new InvalidInputError(`A ${input.kind} cannot be created here`);
       const data = parseWith(create.input, input.data, `${input.kind} data`);
-      const { item, workspaceId } = await tx.run(async (r) => {
+      const { item, projectId } = await tx.run(async (r) => {
         const caller = await callerOf(r, callerId);
-        const [workspace, board, items, settings] = await Promise.all([
-          r.workspaces.findById(caller.workspaceId),
-          r.boards.findByWorkspace(caller.workspaceId),
-          r.items.listByWorkspace(caller.workspaceId),
+        const [project, board, items, settings] = await Promise.all([
+          r.projects.findById(caller.projectId),
+          r.boards.findByProject(caller.projectId),
+          r.items.listByProject(caller.projectId),
           r.settings.get(),
         ]);
-        if (!workspace || !board) throw new NotFoundError('workspace', caller.workspaceId);
+        if (!project || !board) throw new NotFoundError('project', caller.projectId);
         const anchor =
           input.near === undefined
             ? items.find((i) => i.kind === 'agent' && i.data.agentId === callerId)
@@ -192,13 +192,13 @@ export const makeBoardOperations = (
           rect,
           z: nextZ(maxZ),
           now: clock.now(),
-          workspacePath: workspace.path,
+          projectPath: project.path,
           callerAgentId: callerId,
         });
         await r.items.insert(created);
-        return { item: created, workspaceId: caller.workspaceId };
+        return { item: created, projectId: caller.projectId };
       });
-      events.publish(workspaceId, { type: 'board.item_upserted', item });
+      events.publish(projectId, { type: 'board.item_upserted', item });
       return refOf(item);
     },
 
@@ -260,13 +260,13 @@ export const makeBoardOperations = (
             clock.now(),
           );
           await r.items.update(updated);
-          return { item: updated, workspaceId: caller.workspaceId };
+          return { item: updated, projectId: caller.projectId };
         });
         if ('waitMs' in outcome) {
           await sleep(outcome.waitMs);
           continue;
         }
-        events.publish(outcome.workspaceId, { type: 'board.item_upserted', item: outcome.item });
+        events.publish(outcome.projectId, { type: 'board.item_upserted', item: outcome.item });
         return {
           ...refOf(outcome.item),
           ...(edits !== undefined &&
@@ -281,12 +281,12 @@ export const makeBoardOperations = (
         const caller = await callerOf(r, callerId);
         const located = await r.items.findById(itemId);
         if (!located) return null;
-        if (located.workspaceId !== caller.workspaceId) throw new NotFoundError('item', itemId);
+        if (located.projectId !== caller.projectId) throw new NotFoundError('item', itemId);
         if (!kindHandler(located.item.kind).deletable) {
           throw new InvalidInputError(`A ${located.item.kind} cannot be deleted here`);
         }
         await r.items.delete(itemId);
-        return located.workspaceId;
+        return located.projectId;
       });
       if (deleted === null) return false;
       events.publish(deleted, { type: 'board.item_deleted', itemId });

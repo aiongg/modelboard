@@ -1,4 +1,4 @@
-import type { Board, BoardSnapshotResponse, WorkspaceId } from '@modelboard/shared';
+import type { Board, BoardSnapshotResponse, ProjectId } from '@modelboard/shared';
 import { missingIds } from '../core/fieldSet.ts';
 import type { BoardGateway } from '../ports/boardGateway.ts';
 import { errorMessage } from '../ports/errors.ts';
@@ -11,7 +11,7 @@ export type LoadState =
   | { readonly kind: 'failed'; readonly message: string };
 
 interface BoardSyncDeps {
-  readonly workspaceId: WorkspaceId;
+  readonly projectId: ProjectId;
   readonly gateway: BoardGateway;
   readonly agents: AgentsStore;
   readonly items: BoardItems;
@@ -82,7 +82,7 @@ export class BoardSync {
     if (!items.board) this.loadState = { kind: 'loading' };
     const generation = this.#streamGeneration;
     try {
-      this.#applySnapshot(await this.#deps.gateway.getSnapshot(this.#deps.workspaceId));
+      this.#applySnapshot(await this.#deps.gateway.getSnapshot(this.#deps.projectId));
       this.loadState = { kind: 'ready' };
       if (this.#streaming && generation === this.#streamGeneration) this.live = true;
     } catch (error) {

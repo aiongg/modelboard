@@ -31,7 +31,7 @@ import {
   newAgentId,
   newItemId,
   newMessageId,
-  newWorkspaceId,
+  newProjectId,
   toTimestamp,
 } from '@modelboard/shared';
 import type {
@@ -138,13 +138,13 @@ const setup = async (maxRunning = 6) => {
     systemPromptAppend: 'note',
     toolsFor: () => [],
   });
-  const { workspace } = await useCases.workspaces.openWorkspace({
-    id: newWorkspaceId(),
+  const { project } = await useCases.projects.openProject({
+    id: newProjectId(),
     path: join(home, 'proj'),
   });
   const newAgent = async (): Promise<Agent> =>
     (
-      await useCases.agents.createAgent(workspace.id, {
+      await useCases.agents.createAgent(project.id, {
         agentId: newAgentId(),
         itemId: newItemId(),
         x: 0,
@@ -215,7 +215,7 @@ const setup = async (maxRunning = 6) => {
     runtime,
     manager,
     events,
-    workspace,
+    project,
     newAgent,
     agentOf,
     entriesOf,
@@ -440,7 +440,7 @@ describe('SessionManager', () => {
   it('sends attached board items as they were, and a line for a removed one', async () => {
     const t = await setup();
     const agent = await t.newAgent();
-    const board = await t.repos.boards.findByWorkspace(t.workspace.id);
+    const board = await t.repos.boards.findByProject(t.project.id);
     if (!board) throw new Error('no board');
     const { item: note } = await t.useCases.items.createItem(board.id, {
       id: newItemId(),
@@ -485,7 +485,7 @@ describe('SessionManager', () => {
   it('sends an attached image as an image block, and stores only its text', async () => {
     const t = await setup();
     const agent = await t.newAgent();
-    const board = await t.repos.boards.findByWorkspace(t.workspace.id);
+    const board = await t.repos.boards.findByProject(t.project.id);
     if (!board) throw new Error('no board');
     // A JPEG named .png: the block declares what the bytes are.
     const bytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5, 6, 7, 8]);

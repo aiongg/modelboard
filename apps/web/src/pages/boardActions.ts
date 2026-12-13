@@ -7,7 +7,7 @@ import type { ViewportStore } from '../lib/state/viewportStore.svelte.ts';
 export type Board = Pick<BoardStore, 'items' | 'bringToFront' | 'commit'>;
 export type Agents = Pick<AgentsStore, 'get' | 'attachItem'>;
 
-/** Page actions on one workspace's board items, for the board and the full-screen chat. */
+/** Page actions on one project's board items, for the board and the full-screen chat. */
 export const boardItemActions = (
   board: Board,
   agents: Agents,

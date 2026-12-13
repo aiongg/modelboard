@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { AgentId, WorkspaceId, type MachineId } from '@modelboard/shared';
+  import type { MachineId } from '@modelboard/shared';
   import { onDestroy, untrack } from 'svelte';
   import { z } from 'zod';
   import { createHttpAgentGateway } from './lib/api/httpAgentGateway.ts';
@@ -19,8 +19,7 @@
   import { MachineRouter } from './lib/api/machineRouter.ts';
   import { createHttpSettingsGateway } from './lib/api/httpSettingsGateway.ts';
   import { createHttpUploadGateway } from './lib/api/httpUploadGateway.ts';
-  import { createHttpWorkspaceGateway } from './lib/api/httpWorkspaceGateway.ts';
-  import { INPUT_DEVICE_PREFERENCES } from './lib/core/wheel.ts';
+  import { createHttpProjectGateway } from './lib/api/httpProjectGateway.ts';
   import { watchAppUpdate } from './lib/realtime/appUpdate.ts';
   import {
     createChatActivityStream,
@@ -57,7 +56,7 @@
     setSettingsStore,
     setUploadsStore,
     setViewportStore,
-    setWorkspacesStore,
+    setProjectsStore,
   } from './lib/state/context.ts';
   import { animate } from './lib/actions/animate.ts';
   import { CommandsStore } from './lib/state/commandsStore.svelte.ts';
@@ -75,7 +74,7 @@
   import { FoldersStore } from './lib/state/foldersStore.svelte.ts';
   import { UploadsStore } from './lib/state/uploadsStore.svelte.ts';
   import { ViewportStore } from './lib/state/viewportStore.svelte.ts';
-  import { WorkspacesStore } from './lib/state/workspacesStore.svelte.ts';
+  import { ProjectsStore } from './lib/state/projectsStore.svelte.ts';
   import { createIndexedDbUploadStorage } from './lib/storage/indexedDbUploads.ts';
   import { createLocalKeyedStorage } from './lib/storage/localKeyedStorage.ts';
   import {
@@ -83,7 +82,8 @@
     SavedHistorySearch,
     SavedUsageInput,
     SavedMachineId,
-    SavedMachineWorkspaces,
+    SavedDevicePref,
+    SavedMachineProjects,
     SavedMessage,
     SavedOps,
     SavedTimestamp,
@@ -144,19 +144,19 @@
     createIndexedDbUploadStorage(),
   );
   const chatActivityStore = new ChatActivityStore();
-  const workspaceGateway = createHttpWorkspaceGateway(http, machineRouter);
+  const projectGateway = createHttpProjectGateway(http, machineRouter);
   const streamOptions = {
     // A 401 from any request returns the app to the login page, and a machine that can't be
     // reached shows as offline.
     onConnectFailed: (machine: MachineId | null) => {
-      workspaceGateway.getMeta(machine).catch(() => undefined);
+      projectGateway.getMeta(machine).catch(() => undefined);
     },
     routes: machineRouter,
   };
   const connectChatActivity = createChatActivityStream(streamOptions);
-  const workspacesStore = new WorkspacesStore(
-    workspaceGateway,
-    createLocalKeyedStorage('machine-workspaces', SavedMachineWorkspaces),
+  const projectsStore = new ProjectsStore(
+    projectGateway,
+    createLocalKeyedStorage('machine-projects', SavedMachineProjects, 'machine-workspaces'),
   );
   const machineGateway = createHttpMachineGateway(http);
   const machinesStore = new MachinesStore(machineGateway);
@@ -198,23 +198,14 @@
   );
   const viewportStore = new ViewportStore(createLocalViewportStorage(), animate);
   const layoutStore = new LayoutStore();
-  const devicePrefsStore = new DevicePrefsStore(
-    createLocalKeyedStorage(
-      'device',
-      z.union([
-        z.enum(INPUT_DEVICE_PREFERENCES),
-        z.boolean(),
-        z.object({ workspaceId: WorkspaceId, agentId: AgentId }),
-      ]),
-    ),
-  );
+  const devicePrefsStore = new DevicePrefsStore(createLocalKeyedStorage('device', SavedDevicePref));
   const router = new Router(browserHistory);
   // A deploy restarts the server, so a reconnect is when a new build can appear.
   const appUpdate = watchAppUpdate();
   const realtime = new RealtimeSync(
     boardStores,
     agentsStore,
-    // Of the workspace streams, only a machine's is checked.
+    // Of the project streams, only a machine's is checked.
     createEventSourceStreams({
       ...streamOptions,
       onConnectFailed: (machine) => {
@@ -236,7 +227,7 @@
   setBoardStores(boardStores);
   setAgentsStore(agentsStore);
   setChatActivityStore(chatActivityStore);
-  setWorkspacesStore(workspacesStore);
+  setProjectsStore(projectsStore);
   setSettingsStore(settingsStore);
   setAccountsStore(accountsStore);
   setCommandsStore(commandsStore);
@@ -253,7 +244,7 @@
   setUploadsStore(uploadsStore);
   setFilesStores(new FilesStores(createHttpFileGateway(http, { routes: machineRouter })));
   setDiffStores(new DiffStores(createHttpDiffGateway(http)));
-  setFoldersStore(new FoldersStore(workspaceGateway, workspacesStore));
+  setFoldersStore(new FoldersStore(projectGateway, projectsStore));
   void authStore.check();
 
   const signedIn = $derived(authStore.state.kind === 'authenticated');
@@ -261,7 +252,7 @@
   $effect(() => {
     if (!signedIn) return;
     untrack(() => {
-      void workspacesStore.load();
+      void projectsStore.load();
       void settingsStore.load();
       void machinesStore.load();
       void agentsStore.resume();
@@ -273,40 +264,40 @@
   let failedStarts = 0;
   $effect(() => {
     const noSession = authStore.state.kind === 'failed';
-    const noWorkspaces = signedIn && workspacesStore.loadState.kind === 'failed';
-    if (signedIn && workspacesStore.loadState.kind === 'ready') failedStarts = 0;
-    if (!noSession && !noWorkspaces) return;
+    const noProjects = signedIn && projectsStore.loadState.kind === 'failed';
+    if (signedIn && projectsStore.loadState.kind === 'ready') failedStarts = 0;
+    if (!noSession && !noProjects) return;
     failedStarts += 1;
     return retryLater(() => {
       if (noSession) void authStore.check();
       else {
-        void workspacesStore.load();
+        void projectsStore.load();
         void settingsStore.load();
       }
     }, failedStarts);
   });
 
-  // Only the workspace on screen streams events; the others refresh when shown again.
+  // Only the project on screen streams events; the others refresh when shown again.
   $effect(() => {
-    const id = signedIn ? workspacesStore.activeId : null;
+    const id = signedIn ? projectsStore.activeId : null;
     untrack(() => {
       realtime.follow(id);
     });
   });
 
-  // Every workspace's chat activity, for the navigation; each (re)connect sends all of it.
+  // Every project's chat activity, for the navigation; each (re)connect sends all of it.
   $effect(() => {
     if (!signedIn) return;
-    const feed = connectChatActivity((chats, workspaces) => {
+    const feed = connectChatActivity((chats, projects) => {
       chatActivityStore.replace(chats);
-      workspacesStore.applyListed(null, workspaces);
+      projectsStore.applyListed(null, projects);
     });
     return () => {
       feed.close();
     };
   });
 
-  // Other machines: their workspaces, settings and chat activity. Each loads on its own, so a
+  // Other machines: their projects, settings and chat activity. Each loads on its own, so a
   // slow or offline machine never holds up this instance's.
   const machineIds = $derived(machinesStore.list.map((m) => m.id).join(' '));
   let wasOnline = new Map<MachineId, boolean>();
@@ -315,10 +306,10 @@
     if (!signedIn || !machinesStore.attempted) return;
     untrack(() => {
       if (!machinesStore.loaded) {
-        workspacesStore.machinesSettled();
+        projectsStore.machinesSettled();
         return;
       }
-      workspacesStore.setMachines(list.map((m) => m.id));
+      projectsStore.setMachines(list.map((m) => m.id));
       for (const id of wasOnline.keys()) {
         if (!list.some((m) => m.id === id)) chatActivityStore.drop(id);
       }
@@ -327,7 +318,7 @@
         const before = wasOnline.get(machine.id);
         const back = before === false && machine.online;
         if (before === undefined || back) {
-          listings.push(workspacesStore.loadMachine(machine.id));
+          listings.push(projectsStore.loadMachine(machine.id));
           void settingsStore.loadMachine(machine.id);
         }
         if (back) {
@@ -337,9 +328,9 @@
         }
       }
       wasOnline = new Map(list.map((m) => [m.id, m.online]));
-      if (!workspacesStore.settled) {
+      if (!projectsStore.settled) {
         void Promise.all(listings).then(() => {
-          workspacesStore.machinesSettled();
+          projectsStore.machinesSettled();
         });
       }
     });
@@ -351,9 +342,9 @@
       .split(' ')
       .filter((id) => id !== '')
       .map((id) =>
-        connectChatActivity((chats, workspaces) => {
+        connectChatActivity((chats, projects) => {
           chatActivityStore.replace(chats, id);
-          workspacesStore.applyListed(id, workspaces);
+          projectsStore.applyListed(id, projects);
         }, id),
       );
     return () => {

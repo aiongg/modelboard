@@ -1,6 +1,6 @@
 # Modelboard
 
-An infinite canvas for working with several Claude agents at once. Each agent has its own window next to sticky notes, grouped into one workspace per project folder. It works on phones, and agents keep running through server restarts and deploys.
+An infinite canvas for working with several Claude agents at once. Each agent has its own window next to sticky notes, grouped into one project per folder. It works on phones, and agents keep running through server restarts and deploys.
 
 It is a single-user app that runs agents on your own machine, with your own Claude login and file access. Keep it on a private network.
 
