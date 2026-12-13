@@ -159,9 +159,12 @@ describe('task tools', () => {
     expect(detail.task.lastTurn?.kind).toBe('report');
     expect(detail.journal.map((e) => e.type)).toContain('card_posted');
 
+    await json(agent.id, 'card_create', { kind: 'note', data: { text: '# Plan\n- [ ] Fix' } });
     const packet = await call(agent.id, 'task_get', {});
     expect(packet.text).toContain('The login form loses the password');
-    expect(packet.text).toContain('The form resets');
+    // The task's standing notes come before its other cards.
+    expect(packet.text.indexOf('note: Plan')).toBeGreaterThan(-1);
+    expect(packet.text.indexOf('note: Plan')).toBeLessThan(packet.text.indexOf('The form resets'));
 
     await json(agent.id, 'handoff', { summary: 'Halfway', nextStep: 'Write the fix' });
     expect(handoffs).toEqual([expect.objectContaining({ sessionId: agent.id, taskId })]);

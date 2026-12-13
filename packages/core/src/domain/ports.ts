@@ -210,6 +210,10 @@ export interface SettingsRepository {
   /** Stored settings, with defaults for anything never set. */
   get(): Promise<Settings>;
   save(settings: Settings): Promise<void>;
+  /** Whether the one-time job `name` has run on this database. */
+  jobDone(name: string): Promise<boolean>;
+  /** Records that the one-time job `name` has run. */
+  markJobDone(name: string, at: Timestamp): Promise<void>;
 }
 
 /** A stored model-written summary of one issue or PR. `repo` is lowercase. */

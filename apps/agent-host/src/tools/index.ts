@@ -43,9 +43,14 @@ export const MODELBOARD_PROMPT_NOTE = [
     '`agent_send`.',
   ].join(' '),
   [
-    'Keep plans, findings, lists and decisions the owner should find again in the task’s notes',
-    '(`card_create` with kind note, `card_update` to keep them current), not in loose files.',
-    'When you write a file the owner should see, attach it as a `file` card.',
+    'Keep three short notes on your task and update them as you work: `# Brief` (what is',
+    'wanted, a few lines; the owner’s brief if there is one), `# Plan` (a Markdown checklist,',
+    '`- [ ]` / `- [x]`, of your steps) and `# Open questions` (bullets; remove answered ones).',
+    'Create each once with `card_create` (kind note) and update it with `card_update`; don’t',
+    'post new versions. Keep each under about 30 lines. Put long documents (reports, research,',
+    'specs) in a file in the project’s `.thoughts/` folder and attach it as a `file` card, not',
+    'as a note. Attach any other file you write that the owner should see as a `file` card too.',
+    'The owner reads on a phone: in notes and reports, use short lines and lists, not tables.',
   ].join(' '),
   [
     `With \`${PEER_TOOL_NAMES.list}\`, \`${PEER_TOOL_NAMES.read}\` and \`${PEER_TOOL_NAMES.send}\` you`,
