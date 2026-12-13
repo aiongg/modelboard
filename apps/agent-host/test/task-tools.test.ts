@@ -42,6 +42,7 @@ const setup = async () => {
     tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
     clock: systemClock,
     events: bus,
+    boardEvents: bus,
     fs: new NodeFileSystem('/'),
     accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve('/x') },
     chatSearch: NO_CHAT_SEARCH,
@@ -252,8 +253,8 @@ describe('task tools', () => {
         timer = run;
       },
     });
-    bus.subscribe(({ event }) => {
-      router.handle(event);
+    bus.subscribe((hostEvent) => {
+      if ('event' in hostEvent) router.handle(hostEvent.event);
     });
     const { task, agent: parent } = await taskWithSession('Parent');
     const { created } = (await json(parent.id, 'task_create', {

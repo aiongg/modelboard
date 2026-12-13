@@ -4,6 +4,9 @@ import type { Kysely } from 'kysely';
 import type { BoardSlotRepository } from '../../domain/ports.ts';
 import type { Database } from '../db/schema.ts';
 
+/** The kinds this release reads; rows of others are kept as they are. */
+const KINDS = ['task', 'chat'];
+
 export class KyselyBoardSlotRepository implements BoardSlotRepository {
   constructor(private readonly db: Kysely<Database>) {}
 
@@ -23,8 +26,14 @@ export class KyselyBoardSlotRepository implements BoardSlotRepository {
     });
   }
 
+  async reservedIndexes(): Promise<Set<number>> {
+    const rows = await this.db.selectFrom('board_slots').selectAll().execute();
+    const readable = new Set((await this.list()).map((s) => s.index));
+    return new Set(rows.map((r) => r.slot_index).filter((i) => !readable.has(i)));
+  }
+
   async replaceAll(slots: readonly BoardSlot[]): Promise<void> {
-    await this.db.deleteFrom('board_slots').execute();
+    await this.db.deleteFrom('board_slots').where('kind', 'in', KINDS).execute();
     if (slots.length === 0) return;
     await this.db
       .insertInto('board_slots')
@@ -39,9 +48,9 @@ export class KyselyBoardSlotRepository implements BoardSlotRepository {
       .execute();
   }
 
-  async remove(refs: readonly BoardSlotRef[]): Promise<void> {
-    if (refs.length === 0) return;
-    await this.db
+  async remove(refs: readonly BoardSlotRef[]): Promise<number> {
+    if (refs.length === 0) return 0;
+    const [result] = await this.db
       .deleteFrom('board_slots')
       .where((eb) =>
         eb.or(
@@ -55,5 +64,6 @@ export class KyselyBoardSlotRepository implements BoardSlotRepository {
         ),
       )
       .execute();
+    return Number(result?.numDeletedRows ?? 0);
   }
 }

@@ -97,6 +97,7 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
       tx: new KyselyTransactionRunner(opened),
       clock: systemClock,
       events: { publish: () => undefined },
+      boardEvents: { publishBoard: () => undefined },
       fs: new NodeFileSystem(home),
       accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve('/x') },
       chatSearch: NO_CHAT_SEARCH,

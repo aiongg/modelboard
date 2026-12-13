@@ -69,6 +69,7 @@ beforeEach(async () => {
     tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
     clock: systemClock,
     events: { publish: () => undefined },
+    boardEvents: { publishBoard: () => undefined },
     fs: new NodeFileSystem(home),
     textSearch: NO_TEXT_SEARCH,
     accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve(home) },

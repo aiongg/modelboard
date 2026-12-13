@@ -111,6 +111,7 @@ const setup = async () => {
       tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
       clock: systemClock,
       events: bus,
+      boardEvents: bus,
       fs: new NodeFileSystem(dir),
       accounts,
       chatSearch: NO_CHAT_SEARCH,
@@ -124,8 +125,10 @@ const setup = async () => {
   /** One agent host process: its own event bus, scheduler and supervisor. */
   const startHost = async (beforeStart?: (agentId: AgentId) => Promise<void>) => {
     const bus = new HostEventBus();
-    const events: HostEvent[] = [];
-    bus.subscribe((e) => events.push(e));
+    const events: Extract<HostEvent, { event: unknown }>[] = [];
+    bus.subscribe((e) => {
+      if ('event' in e) events.push(e);
+    });
     const supervisor = new WorkerSupervisor({
       launcher,
       socketsDir,

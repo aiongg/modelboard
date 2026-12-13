@@ -46,14 +46,17 @@ describe('deriveTaskStatus', () => {
     expect(deriveTaskStatus(input({ sessions: [session('queued'), session('running', 1)] }))).toBe(
       'working',
     );
-    expect(
-      deriveTaskStatus(
-        input({
-          task: task({ stall: { reason: 'no_report', at: at(2), detail: null } }),
-          sessions: [session('running')],
-        }),
-      ),
-    ).toBe('stalled');
+    const stall = { reason: 'no_report' as const, at: at(2), detail: null };
+    expect(deriveTaskStatus(input({ task: task({ stall }), sessions: [session('idle')] }))).toBe(
+      'stalled',
+    );
+    // A recorded stall is over once a session runs or waits for a slot again.
+    expect(deriveTaskStatus(input({ task: task({ stall }), sessions: [session('running')] }))).toBe(
+      'working',
+    );
+    expect(deriveTaskStatus(input({ task: task({ stall }), sessions: [session('queued')] }))).toBe(
+      'queued',
+    );
     const review = {
       outcome: 'done' as const,
       summary: '',

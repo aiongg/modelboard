@@ -4,6 +4,7 @@ import {
   ITEM_KIND_SPECS,
   NOTE_DEFAULT_DATA,
   newItemId,
+  taskKey,
   newTaskEventId,
   TASK_JOURNAL_PAGE,
 } from '@modelboard/shared';
@@ -12,6 +13,7 @@ import type {
   Agent,
   Ask,
   AskAnswer,
+  BoardEvent,
   CloseTaskInput,
   CreateTaskInput,
   NoteItem,
@@ -39,7 +41,7 @@ import { decideClose } from '../domain/task.ts';
 import type { CoreDeps } from './deps.ts';
 
 /** Project events a transaction produced, published once it committed. */
-type Published = [ProjectId, ProjectEvent][];
+type Published = ({ projectId: ProjectId; event: ProjectEvent } | { board: BoardEvent })[];
 
 const isSession = (actor: Actor): actor is AgentId => AgentId.safeParse(actor).success;
 
@@ -55,12 +57,12 @@ const journal = async (
 ): Promise<TaskEvent> => {
   const event: TaskEvent = { id: newTaskEventId(), taskId: task.id, at, actor, type, payload };
   await r.taskEvents.insert(event);
-  out.push([task.projectId, { type: 'task.event', event }]);
+  out.push({ projectId: task.projectId, event: { type: 'task.event', event } });
   return event;
 };
 
 const upserted = (out: Published, task: Task): void => {
-  out.push([task.projectId, { type: 'task.upserted', task }]);
+  out.push({ projectId: task.projectId, event: { type: 'task.upserted', task } });
 };
 
 const mustFind = async (r: Repositories, id: TaskId): Promise<Task> => {
@@ -76,14 +78,31 @@ const sessionOf = async (r: Repositories, actor: Actor): Promise<Agent | undefin
 const sameAnswer = (a: AskAnswer, b: AskAnswer): boolean =>
   a.optionId === b.optionId && a.text === b.text;
 
-export const makeTaskUseCases = ({ repos, tx, clock, events }: CoreDeps) => {
+/** Empties the board slots of these tasks; the board's event goes out when one was there. */
+const leaveBoard = async (
+  r: Repositories,
+  out: Published,
+  ids: readonly TaskId[],
+): Promise<void> => {
+  const removed = await r.boardSlots.remove(ids.map((id) => ({ kind: 'task', id, machine: null })));
+  if (removed > 0) out.push({ board: { type: 'board.slots', slots: await r.boardSlots.list() } });
+};
+
+/** The task's brief: its first note card. */
+const briefOf = async (r: Repositories, id: TaskId): Promise<NoteItem | null> =>
+  (await r.items.listByTasks([id])).find((item): item is NoteItem => item.kind === 'note') ?? null;
+
+export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: CoreDeps) => {
   /** Runs `work` in a transaction, then publishes what it produced. */
   const commit = async <T>(work: (r: Repositories, out: Published) => Promise<T>): Promise<T> => {
     const { result, out } = await tx.run(async (r) => {
       const out: Published = [];
       return { result: await work(r, out), out };
     });
-    for (const [projectId, event] of out) events.publish(projectId, event);
+    for (const p of out) {
+      if ('board' in p) boardEvents.publishBoard(p.board);
+      else events.publish(p.projectId, p.event);
+    }
     return result;
   };
 
@@ -104,7 +123,15 @@ export const makeTaskUseCases = ({ repos, tx, clock, events }: CoreDeps) => {
         repos.asks.listByTasks(ids, true),
         repos.agents.listByTasks(ids),
       ]);
-      return { tasks, dependencies, asks, sessions };
+      const targets = await repos.tasks.findByIds([
+        ...new Set(dependencies.map((d) => d.dependsOnId)),
+      ]);
+      const dependsOn = targets.map(({ id, projectId: p, lifecycle: l }) => ({
+        id,
+        projectId: p,
+        lifecycle: l,
+      }));
+      return { tasks, dependencies, dependsOn, asks, sessions };
     },
 
     getTask: async (id: TaskId): Promise<TaskDetailResponse> => {
@@ -140,7 +167,7 @@ export const makeTaskUseCases = ({ repos, tx, clock, events }: CoreDeps) => {
           if (existing.projectId !== projectId) {
             throw new ConflictError('task', input.id, 'id already used in another project');
           }
-          return { task: existing, brief: null, created: false };
+          return { task: existing, brief: await briefOf(r, existing.id), created: false };
         }
         const now = clock.now();
         const parentId = input.parentId ?? null;
@@ -219,7 +246,7 @@ export const makeTaskUseCases = ({ repos, tx, clock, events }: CoreDeps) => {
             updatedAt: now,
           };
           await r.items.insert(brief);
-          out.push([projectId, { type: 'board.item_upserted', item: brief }]);
+          out.push({ projectId, event: { type: 'card.upserted', item: brief } });
         }
         await journal(r, out, task, actor, 'created', { title: task.title, dependsOn }, now);
         return { task, brief, created: true };
@@ -374,7 +401,6 @@ export const makeTaskUseCases = ({ repos, tx, clock, events }: CoreDeps) => {
             review: null,
             updatedAt: now,
           };
-          await r.boardSlots.remove([{ kind: 'task', id, machine: null }]);
           await journal(
             r,
             out,
@@ -384,6 +410,36 @@ export const makeTaskUseCases = ({ repos, tx, clock, events }: CoreDeps) => {
             { from: task.lifecycle, to: input.outcome, summary: input.summary },
             now,
           );
+          // Only the owner gets here with open sub-tasks: they close with the task.
+          const open = below.filter((t) => t.lifecycle === 'open');
+          if (open.length > 0) {
+            const project = await r.projects.findById(task.projectId);
+            const summary = `Closed with ${taskKey(project?.key ?? '', task.number)}`;
+            for (const child of open) {
+              const closed: Task = {
+                ...child,
+                lifecycle: input.outcome,
+                closedBy: actor,
+                closedAt: now,
+                closeSummary: summary,
+                closeEvidence: [],
+                review: null,
+                updatedAt: now,
+              };
+              await r.tasks.update(closed);
+              upserted(out, closed);
+              await journal(
+                r,
+                out,
+                closed,
+                actor,
+                'lifecycle_changed',
+                { from: 'open', to: input.outcome, summary, closedWith: id },
+                now,
+              );
+            }
+          }
+          await leaveBoard(r, out, [id, ...open.map((t) => t.id)]);
         }
         await r.tasks.update(next);
         upserted(out, next);
@@ -432,16 +488,27 @@ export const makeTaskUseCases = ({ repos, tx, clock, events }: CoreDeps) => {
       }),
 
     /**
-     * The agent host records how a turn ended and whether the task stalled; a report also
-     * rewrites the state.
+     * The agent host records how a turn ended and whether the task stalled; a turn end given
+     * without a stall clears the task's stall; a report also rewrites the state. Undefined
+     * fields stay as they are.
      */
     recordTurn: (
       id: TaskId,
-      fields: { lastTurn?: TaskTurn | null; stall?: TaskStall | null; state?: string },
+      fields: {
+        lastTurn?: TaskTurn | null | undefined;
+        stall?: TaskStall | null | undefined;
+        state?: string | undefined;
+      },
     ): Promise<Task> =>
       commit(async (r, out) => {
         const existing = await mustFind(r, id);
-        const task: Task = { ...existing, ...fields, updatedAt: clock.now() };
+        const changed = Object.fromEntries(
+          Object.entries(fields).filter(([, value]) => value !== undefined),
+        ) as Partial<Task>;
+        // A turn that ended (with no stall given) means the task is no longer stalled.
+        const stall =
+          fields.lastTurn !== undefined && fields.stall === undefined ? null : existing.stall;
+        const task: Task = { ...existing, stall, ...changed, updatedAt: clock.now() };
         await r.tasks.update(task);
         upserted(out, task);
         return task;
@@ -475,6 +542,15 @@ export const makeTaskUseCases = ({ repos, tx, clock, events }: CoreDeps) => {
         if (task.lifecycle !== 'open') {
           throw new InvalidInputError(`Task ${task.id} is closed`);
         }
+        if (new Set(input.options.map((o) => o.id)).size !== input.options.length) {
+          throw new InvalidInputError('Option ids must be unique');
+        }
+        if (input.sessionId !== null) {
+          const asker = await r.agents.findById(input.sessionId);
+          if (asker?.taskId !== task.id) {
+            throw new InvalidInputError(`Agent ${input.sessionId} is not a session of this task`);
+          }
+        }
         if (
           input.defaultOptionId !== null &&
           !input.options.some((o) => o.id === input.defaultOptionId)
@@ -505,7 +581,7 @@ export const makeTaskUseCases = ({ repos, tx, clock, events }: CoreDeps) => {
           updatedAt: now,
         };
         await r.asks.insert(ask);
-        out.push([task.projectId, { type: 'ask.upserted', ask }]);
+        out.push({ projectId: task.projectId, event: { type: 'ask.upserted', ask } });
         await journal(
           r,
           out,
@@ -555,7 +631,7 @@ export const makeTaskUseCases = ({ repos, tx, clock, events }: CoreDeps) => {
           updatedAt: now,
         };
         await r.asks.update(ask);
-        out.push([task.projectId, { type: 'ask.upserted', ask }]);
+        out.push({ projectId: task.projectId, event: { type: 'ask.upserted', ask } });
         await journal(r, out, task, actor, 'ask_answered', { askId: id, ...answer }, now);
         return ask;
       }),
@@ -582,7 +658,7 @@ export const makeTaskUseCases = ({ repos, tx, clock, events }: CoreDeps) => {
           updatedAt: now,
         };
         await r.asks.update(ask);
-        out.push([task.projectId, { type: 'ask.upserted', ask }]);
+        out.push({ projectId: task.projectId, event: { type: 'ask.upserted', ask } });
         await journal(r, out, task, actor, 'ask_escalated', { askId: id, note }, now);
         return ask;
       }),

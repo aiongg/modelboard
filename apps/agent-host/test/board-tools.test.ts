@@ -32,6 +32,7 @@ describe('board tools', () => {
       tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
       clock: systemClock,
       events: { publish: () => undefined },
+      boardEvents: { publishBoard: () => undefined },
       fs: new NodeFileSystem('/'),
       accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve('/x') },
       chatSearch: NO_CHAT_SEARCH,

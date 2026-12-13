@@ -100,6 +100,7 @@ const main = async (): Promise<void> => {
     tx,
     clock: systemClock,
     events: bus,
+    boardEvents: bus,
     fs,
     accounts,
     chatSearch: NO_CHAT_SEARCH,
@@ -208,8 +209,8 @@ const main = async (): Promise<void> => {
       supervisor.startTaskSession(taskId, options, actor),
     logger,
   });
-  const stopRouting = bus.subscribe(({ event }) => {
-    router.handle(event);
+  const stopRouting = bus.subscribe((hostEvent) => {
+    if ('event' in hostEvent) router.handle(hostEvent.event);
   });
 
   const link = createLinkServer({
@@ -224,8 +225,8 @@ const main = async (): Promise<void> => {
     transcripts,
     slashCommands: (cwd, account) => slashCommands.list(cwd, account),
     summarize: (input) => runtime.summarize(input),
-    taskEvent: ({ event }) => {
-      router.handle(event);
+    taskEvent: (hostEvent) => {
+      if ('event' in hostEvent) router.handle(hostEvent.event);
     },
     bus,
     logger,
