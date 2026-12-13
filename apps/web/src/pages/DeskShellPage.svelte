@@ -128,7 +128,9 @@
   $effect(() => {
     const ids = recent.map((r) => r.id);
     untrack(() => {
-      shownRecent = ids;
+      if (ids.length !== shownRecent.length || ids.some((id, i) => id !== shownRecent[i])) {
+        shownRecent = ids;
+      }
     });
   });
   const todos = $derived(listed.filter((r) => r.view.status === 'todo').map((r) => r.view));
