@@ -343,12 +343,21 @@ export const groupTranscript = ({
         }
         endTurn();
         break;
-      case 'notice':
+      case 'notice': {
+        // The host stores the Stop hook's feedback as a notice; it continues the turn it held.
+        const line = protocolMessageLine(entry.text, 'user');
+        if (line?.kind === 'sentBack') {
+          flushWritten();
+          closeFold();
+          groups.push({ kind: 'protocol', id: entry.id, line, pending: false });
+          break;
+        }
         flushWritten();
         closeFold();
         groups.push({ kind: 'notice', id: entry.id, text: entry.text, tone: 'info' });
         endTurn();
         break;
+      }
     }
   }
 

@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest';
+import type { RuntimeOutput } from './agent-runtime.ts';
+import { isHostTool, makeStopHook } from './claude-agent-sdk-runtime.ts';
+
+const stopInput = { hook_event_name: 'Stop' } as never;
+const run = async (block: boolean) => {
+  const outputs: RuntimeOutput[] = [];
+  const hook = makeStopHook(
+    () => (block ? { block: true, reason: 'End the turn with report()' } : { block: false }),
+    (o) => outputs.push(o),
+    () => 'entry-1',
+  );
+  const result = await hook(stopInput, undefined, { signal: new AbortController().signal });
+  return { outputs, result };
+};
+
+describe('makeStopHook', () => {
+  it('stores exactly one notice with the reason when it blocks', async () => {
+    const { outputs, result } = await run(true);
+    expect(result).toEqual({ decision: 'block', reason: 'End the turn with report()' });
+    expect(outputs).toEqual([
+      {
+        type: 'entry',
+        entry: {
+          id: 'entry-1',
+          kind: 'notice',
+          text: 'Stop hook feedback:\nEnd the turn with report()',
+        },
+      },
+    ]);
+  });
+
+  it('stores nothing when it lets the turn end', async () => {
+    const { outputs, result } = await run(false);
+    expect(result).toEqual({});
+    expect(outputs).toEqual([]);
+  });
+});
+
+describe('isHostTool', () => {
+  it('matches only the host MCP server tools', () => {
+    expect(isHostTool('mcp__modelboard__report')).toBe(true);
+    expect(isHostTool('mcp__other__report')).toBe(false);
+    expect(isHostTool('Bash')).toBe(false);
+  });
+});
