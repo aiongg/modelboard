@@ -45,8 +45,7 @@ export const RAIL_CARD_KINDS: { readonly [K in ItemKind]?: RailCardEntry<K> } = 
   pointer: { icon: MapPin, view: PointerCard },
 };
 
-export const cardIcon = (kind: ItemKind): IconComponent =>
-  RAIL_CARD_KINDS[kind]?.icon ?? Paperclip;
+export const cardIcon = (kind: ItemKind): IconComponent => RAIL_CARD_KINDS[kind]?.icon ?? Paperclip;
 
 /** The view for a card; each view takes only its own kind, which `card.kind` guarantees. */
 export const railCardView = (card: BoardItem): Component<RailCardProps> | null =>

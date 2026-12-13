@@ -214,6 +214,7 @@ export const journalText = (event: Pick<TaskEvent, 'type' | 'payload'>): string 
   const { to, outcome, text } = event.payload;
   const detail = [to, outcome, text].find((v): v is string => typeof v === 'string' && v !== '');
   if (detail === undefined) return phrase;
-  const short = detail.length > JOURNAL_DETAIL_MAX ? `${detail.slice(0, JOURNAL_DETAIL_MAX)}…` : detail;
+  const short =
+    detail.length > JOURNAL_DETAIL_MAX ? `${detail.slice(0, JOURNAL_DETAIL_MAX)}…` : detail;
   return `${phrase}: ${short}`;
 };

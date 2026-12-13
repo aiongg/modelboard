@@ -328,7 +328,11 @@
   const board = $derived(projectId ? boards.get(projectId) : null);
 </script>
 
-{#snippet transcript(entries: readonly AgentEntry[] | undefined, loading: boolean, agentId: AgentId)}
+{#snippet transcript(
+  entries: readonly AgentEntry[] | undefined,
+  loading: boolean,
+  agentId: AgentId,
+)}
   {#if board}
     <Transcript
       groups={groupTranscript({ entries: entries ?? [] })}
@@ -352,6 +356,7 @@
       {#if earlier.length > 0}
         <div class="versions">
           <span>v{earlier.length + 1}</span>
+          Earlier:
           {#each earlier as old, index (old.id)}
             <button
               type="button"

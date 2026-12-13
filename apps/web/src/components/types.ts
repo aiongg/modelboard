@@ -515,7 +515,6 @@ export interface ClosedTaskView {
   readonly evidence: number;
 }
 
-
 export type { OpenInRail, RailTarget };
 
 /** A task's note as the context rail shows it. */

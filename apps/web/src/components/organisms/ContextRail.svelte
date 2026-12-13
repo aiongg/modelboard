@@ -112,8 +112,7 @@
             event.preventDefault();
             confirmClose();
           }
-        }}
-      ></textarea>
+        }}></textarea>
       <div class="close-choices">
         <Button
           type="button"
@@ -132,7 +131,7 @@
 <div class="rail" data-scroll-region>
   {#if content}
     <div class="back-row">
-      <IconButton icon={ArrowLeft} label="Back" size="sm" onclick={onBack} />
+      <IconButton icon={ArrowLeft} label="Back in the rail" size="sm" onclick={onBack} />
       <span class="back-title">{contentTitle}</span>
       {#if contentAction}{@render contentAction()}{/if}
     </div>
@@ -245,9 +244,9 @@
                 <span class="chevron" class:open={agentsOpen}>
                   <Icon icon={ChevronRight} size={14} />
                 </span>
-                <span class="row-title"
-                  >{view.agentSubTasks.filter((r) => r.depth === 0).length} made by agents</span
-                >
+                <span class="row-title">
+                  {view.agentSubTasks.filter((r) => r.depth === 0).length} made by agents
+                </span>
                 {#if !agentsOpen}
                   <span class="dots">
                     {#each view.agentSubTasks.filter((r) => r.depth === 0) as row (row.id)}
