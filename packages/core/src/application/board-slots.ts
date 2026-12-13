@@ -16,8 +16,12 @@ const checkPlaceable = async (r: Repositories, ref: BoardSlotRef): Promise<void>
     const task = await r.tasks.findById(ref.id);
     if (!task) throw new NotFoundError('task', ref.id);
     if (task.lifecycle !== 'open') throw new InvalidInputError(`Task ${ref.id} is closed`);
-  } else if (!(await r.agents.findById(ref.id))) {
-    throw new NotFoundError('agent', ref.id);
+  } else {
+    const agent = await r.agents.findById(ref.id);
+    if (!agent) throw new NotFoundError('agent', ref.id);
+    if (agent.taskId !== null) {
+      throw new InvalidInputError(`Agent ${ref.id} is a session of a task; place the task`);
+    }
   }
 };
 
@@ -43,8 +47,8 @@ export const makeBoardSlotUseCases = ({ repos, tx, events }: BoardSlotDeps) => {
     /** See `placeOnBoard`; placing an item where it is already changes nothing. */
     place: (ref: BoardSlotRef, index: number): Promise<BoardSlot[]> =>
       write(async (r, slots) => {
-        const next = placeOnBoard(slots, ref, index);
-        if (!next) throw new ConflictError('board', String(index), 'the board is full');
+        const next = placeOnBoard(slots, ref, index, await r.boardSlots.reservedIndexes());
+        if (!next) throw new ConflictError('board', String(index), 'no free slot from there');
         if (
           slots.some((s) => s.index === index && s.ref.kind === ref.kind && s.ref.id === ref.id)
         ) {

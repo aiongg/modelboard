@@ -424,6 +424,10 @@ export class WorkerSupervisor implements LinkCommands {
   #onMessage(link: WorkerLink, message: WorkerStreamMessage): void {
     switch (message.type) {
       case 'event': {
+        if ('board' in message.event) {
+          this.#d.bus.publishBoard(message.event.board);
+          return;
+        }
         const { event } = message.event;
         if (event.type === 'agent.entry' || event.type === 'agent.delta') {
           this.#d.tasks?.output(link.agentId);

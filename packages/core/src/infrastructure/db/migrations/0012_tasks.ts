@@ -1,7 +1,82 @@
-import { deriveProjectKey, pickProjectColor } from '@modelboard/shared';
-import type { ProjectColor } from '@modelboard/shared';
 import type { Kysely, RawBuilder } from 'kysely';
 import { sql } from 'kysely';
+
+// Frozen copies of the key and colour rules as this migration shipped; shared's may change.
+
+const PROJECT_COLORS = [
+  'red',
+  'orange',
+  'yellow',
+  'green',
+  'teal',
+  'blue',
+  'purple',
+  'pink',
+] as const;
+
+const VOWELS = new Set(['A', 'E', 'I', 'O', 'U', 'Y']);
+
+/** The folder name's words, upper case and letters only: `sushi-stt` → SUSHI, STT; `fooBar` → FOO, BAR. */
+const nameWords = (name: string): string[] =>
+  name
+    .normalize('NFKD')
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .split(/[^A-Za-z]+/)
+    .filter((word) => word.length > 0)
+    .map((word) => word.toUpperCase());
+
+/** Keys to try for a folder name, best first; may repeat. */
+function* keyCandidates(name: string): Generator<string> {
+  const words = nameWords(name);
+  const letters = words.join('');
+  if (words.length >= 2)
+    yield words
+      .slice(0, 4)
+      .map((w) => w[0])
+      .join('');
+  if (letters.length >= 2) {
+    const first = letters[0] ?? '';
+    const rest = letters.slice(1);
+    const consonants = rest.split('').filter((c) => !VOWELS.has(c));
+    // First letter and the next consonant (`learn` → LR), then any later letter.
+    for (const c of [...consonants, ...rest.split('')]) yield first + c;
+    for (let i = 0; i < rest.length; i++) {
+      for (let j = i + 1; j < rest.length; j++) yield first + (rest[i] ?? '') + (rest[j] ?? '');
+    }
+  }
+  // Every 2–4 letter key in order, so a key is always found.
+  const head = letters[0] ?? 'P';
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  for (const a of alphabet) yield head + a;
+  for (const a of alphabet) for (const b of alphabet) yield head + a + b;
+  for (const a of alphabet)
+    for (const b of alphabet) for (const c of alphabet) yield head + a + b + c;
+}
+
+/**
+ * A key for a project in folder `path` that none of `taken` has: the initials of a name of
+ * several words (`sushi-stt` → SS), else its first letter and next consonant (`learn` → LR),
+ * else the first free 2–4 letter key.
+ */
+const deriveProjectKey = (path: string, taken: Iterable<string>): string => {
+  const used = new Set(taken);
+  const name = path.replace(/\/+$/, '').split('/').pop() ?? '';
+  for (const key of keyCandidates(name)) {
+    if (key.length >= 2 && key.length <= 4 && !used.has(key)) return key;
+  }
+  throw new Error('No free project key');
+};
+
+/** The palette colour fewest of `used` have, earliest in the palette on a tie. */
+const pickProjectColor = (used: Iterable<string>): string => {
+  const counts = new Map<string, number>(PROJECT_COLORS.map((c) => [c, 0]));
+  for (const color of used) counts.set(color, (counts.get(color) ?? 0) + 1);
+  let best: string = PROJECT_COLORS[0];
+  for (const color of PROJECT_COLORS) {
+    if ((counts.get(color) ?? 0) < (counts.get(best) ?? 0)) best = color;
+  }
+  return best;
+};
 
 /**
  * Tasks, their dependencies, asks and journal, and the owner's board of slots; projects get a
@@ -27,7 +102,7 @@ export const addTasks = async (
     select id, path from projects order by created_at, id
   `.execute(db);
   const keys: string[] = [];
-  const colors: ProjectColor[] = [];
+  const colors: string[] = [];
   for (const { id, path } of projects.rows) {
     const key = deriveProjectKey(path, keys);
     const color = pickProjectColor(colors);

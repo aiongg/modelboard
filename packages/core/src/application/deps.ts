@@ -1,5 +1,6 @@
 import type {
   AccountDirectory,
+  BoardEventPublisher,
   ChatSearch,
   Clock,
   EventPublisher,
@@ -20,6 +21,8 @@ export interface CoreDeps {
   tx: TransactionRunner;
   clock: Clock;
   events: EventPublisher;
+  /** The owner's board: closing a task takes it off. */
+  boardEvents: BoardEventPublisher;
   fs: FileSystem;
   textSearch: TextSearch;
   accounts: AccountDirectory;

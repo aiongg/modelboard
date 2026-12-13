@@ -121,6 +121,10 @@ export const Task = z.object({
 });
 export type Task = z.infer<typeof Task>;
 
+/** What a dependent needs of a task it waits for, which may be in another project. */
+export const TaskRef = Task.pick({ id: true, projectId: true, lifecycle: true });
+export type TaskRef = z.infer<typeof TaskRef>;
+
 /** `MB-142`. */
 export const taskKey = (projectKey: string, number: number): string =>
   `${projectKey}-${String(number)}`;
@@ -273,7 +277,9 @@ export interface TaskStatusInput {
 
 /**
  * The task's status; the first rule that matches wins: closed, an ask for the owner (a session
- * waiting on a tool permission counts), Review, Stalled, Working, Queued, Waiting (an open
+ * waiting on a tool permission counts), Review, Stalled (nothing runs or waits for a slot, or a
+ * running session went quiet),
+ * Working, Queued, Waiting (an open
  * dependency, or the last report waits on open sub-tasks), Reported, To do (no session has
  * started a turn).
  */
@@ -298,7 +304,13 @@ export const deriveTaskStatus = ({
     (last, s) => (last === undefined || s.createdAt > last.createdAt ? s : last),
     undefined,
   );
-  if (task.stall || (!running && !queued && latest?.status === 'error')) return 'stalled';
+  // A recorded stall is over once a session runs again, except a running one that went quiet.
+  if (
+    task.stall?.reason === 'no_output' ||
+    (!running && !queued && (task.stall !== null || latest?.status === 'error'))
+  ) {
+    return 'stalled';
+  }
   if (running) return 'working';
   if (queued) return 'queued';
   if (openDependencies > 0 || (task.lastTurn?.waitsOnChildren === true && openChildren > 0)) {

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { MessageFields, messageHasContent, PermissionDecisionInput } from './api.ts';
 import { AgentEntryKind, MessageSource, PickupSnapshot } from './agent-entry.ts';
-import { ProjectEvent } from './events.ts';
+import { BoardEvent, ProjectEvent } from './events.ts';
 import type { AgentId, PermissionRequestId } from './ids.ts';
 import { ProjectId } from './ids.ts';
 
@@ -80,7 +80,11 @@ export type InternalPermissionInput = z.infer<typeof InternalPermissionInput>;
  * GET /internal/events: SSE of host events. Each carries the project it belongs to so the
  * api can fan it out to that project's browsers.
  */
-export const HostEvent = z.object({ projectId: ProjectId, event: ProjectEvent });
+/** An event from the agent host: a project's, or one of the owner's board. */
+export const HostEvent = z.union([
+  z.object({ projectId: ProjectId, event: ProjectEvent }),
+  z.object({ board: BoardEvent }),
+]);
 export type HostEvent = z.infer<typeof HostEvent>;
 
 export const InternalHealthResponse = z.object({ status: z.literal('ok') });
