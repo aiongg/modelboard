@@ -32,7 +32,7 @@ export const openEventStream = (
     },
   );
   const heartbeat = setInterval(() => {
-    res.write(': heartbeat\n\n');
+    res.write('event: heartbeat\ndata: 1\n\n');
   }, heartbeatMs);
 
   req.on('close', () => {
