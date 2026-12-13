@@ -21,6 +21,9 @@ export const internalPaths = {
     after === undefined
       ? `/internal/agents/${id}/entries`
       : `/internal/agents/${id}/entries?after=${after}`,
+  /** GET: the entries of the sub-agent run started by tool call `toolUseId`, as ListEntriesResponse. */
+  agentStepEntries: (id: AgentId, toolUseId: string) =>
+    `/internal/agents/${id}/steps/${encodeURIComponent(toolUseId)}`,
   /** GET: the transcript's first or last entries, as ListEntriesResponse. */
   agentTranscriptEnd: (id: AgentId, end: TranscriptEnd, query: TranscriptEndQuery) =>
     `/internal/agents/${id}/entries/${end}?limit=${String(query.limit)}` +

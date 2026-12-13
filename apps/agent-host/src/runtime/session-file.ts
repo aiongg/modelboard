@@ -130,7 +130,8 @@ export class SessionFileIndex implements SessionFileView {
 
   static #newNormalizer(): SdkNormalizer {
     // File lines never produce turn results, the only entries that need a fresh id.
-    return new SdkNormalizer(randomUUID);
+    // The file lines carry no clock for sub-agent start and end: the reader fills them in.
+    return new SdkNormalizer(randomUUID, null, () => null);
   }
 
   async #update(): Promise<FileUpdate> {

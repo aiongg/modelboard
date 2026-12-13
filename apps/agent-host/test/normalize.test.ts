@@ -1,5 +1,6 @@
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { describe, expect, it } from 'vitest';
+import type { Timestamp } from '@modelboard/shared';
 import type { RuntimeOutput } from '../src/runtime/agent-runtime.ts';
 import { SdkNormalizer } from '../src/runtime/normalize.ts';
 
@@ -104,6 +105,7 @@ describe('SdkNormalizer', () => {
           name: 'Bash',
           input: { command: 'ls' },
           parentToolUseId: null,
+          subagent: null,
           result: null,
         },
       },
@@ -130,9 +132,21 @@ describe('SdkNormalizer', () => {
     ]);
   });
 
-  it('tags subagent output with its thread and streams no subagent deltas', () => {
-    const out = run(new SdkNormalizer(newId), [
-      assistant('msg_1', [{ type: 'tool_use', id: 'toolu_task', name: 'Agent', input: {} }]),
+  it('keeps subagent output out of the transcript and counts it on the Agent call', () => {
+    const normalizer = new SdkNormalizer(
+      newId,
+      null,
+      () => '2026-01-01T00:00:10.000Z' as Timestamp,
+    );
+    const out = run(normalizer, [
+      assistant('msg_1', [
+        {
+          type: 'tool_use',
+          id: 'toolu_task',
+          name: 'Agent',
+          input: { subagent_type: 'Explore', description: 'Find routes', model: 'haiku' },
+        },
+      ]),
       stream(
         { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'x' } },
         'toolu_task',
@@ -146,17 +160,198 @@ describe('SdkNormalizer', () => {
       toolResult('toolu_sub', 'boom', true),
     ]);
     expect(out.some((o) => o.type === 'delta')).toBe(false);
-    const entries = out.flatMap((o) => (o.type === 'entry' ? [o] : []));
-    expect(entries.map((o) => [o.entry.id, o.entry.kind, o.thread])).toEqual([
-      ['toolu_task', 'tool_call', undefined],
-      ['msg_sub:0', 'assistant_text', 'toolu_task'],
-      ['toolu_sub', 'tool_call', 'toolu_task'],
-      ['toolu_sub', 'tool_call', 'toolu_task'],
+    const entries = out.flatMap((o) => (o.type === 'entry' ? [o.entry] : []));
+    // The call, then the call again with its tool count; nothing from inside the subagent.
+    expect(entries.map((e) => [e.id, e.kind])).toEqual([
+      ['toolu_task', 'tool_call'],
+      ['toolu_task', 'tool_call'],
     ]);
-    expect(entries[3]?.entry).toMatchObject({
-      parentToolUseId: 'toolu_task',
-      result: { text: 'boom', isError: true },
+    expect(entries[1]).toMatchObject({
+      subagent: {
+        agentType: 'Explore',
+        description: 'Find routes',
+        model: 'haiku',
+        status: 'running',
+        toolCount: 1,
+        startedAt: '2026-01-01T00:00:10.000Z',
+      },
     });
+  });
+
+  it('ends the step with the call result, or with the notification of a background run', () => {
+    const call = assistant('msg_1', [
+      { type: 'tool_use', id: 'toolu_a', name: 'Task', input: { description: 'Sync run' } },
+      { type: 'tool_use', id: 'toolu_b', name: 'Agent', input: { description: 'Background run' } },
+    ]);
+    const normalizer = new SdkNormalizer(
+      newId,
+      null,
+      () => '2026-01-01T00:01:00.000Z' as Timestamp,
+    );
+    const stepOf = (outs: RuntimeOutput[], id: string) =>
+      outs.flatMap((o) => (o.type === 'entry' && o.entry.id === id ? [o.entry] : [])).at(-1);
+    run(normalizer, [call]);
+    const synced = run(normalizer, [toolResult('toolu_a', 'report', false)]);
+    expect(stepOf(synced, 'toolu_a')).toMatchObject({
+      result: { text: 'report' },
+      subagent: { status: 'done', endedAt: '2026-01-01T00:01:00.000Z' },
+    });
+    const launched = run(normalizer, [
+      sdk({
+        type: 'user',
+        message: {
+          role: 'user',
+          content: [{ type: 'tool_result', tool_use_id: 'toolu_b', content: 'Launched' }],
+        },
+        tool_use_result: { status: 'async_launched' },
+      }),
+    ]);
+    expect(stepOf(launched, 'toolu_b')).toMatchObject({ subagent: { status: 'running' } });
+    const ended = run(normalizer, [
+      sdk({
+        type: 'system',
+        subtype: 'task_notification',
+        task_id: 't1',
+        tool_use_id: 'toolu_b',
+        status: 'failed',
+        usage: { total_tokens: 900, tool_uses: 4, duration_ms: 5000 },
+      }),
+    ]);
+    expect(stepOf(ended, 'toolu_b')).toMatchObject({
+      result: { text: 'Launched' },
+      subagent: { status: 'failed', toolCount: 4, tokens: 900 },
+    });
+  });
+
+  it('keeps a nested Agent call inside a subagent out of the transcript', () => {
+    const out = run(new SdkNormalizer(newId), [
+      assistant('msg_1', [{ type: 'tool_use', id: 'toolu_outer', name: 'Agent', input: {} }]),
+      assistant(
+        'msg_in',
+        [{ type: 'tool_use', id: 'toolu_inner', name: 'Agent', input: {} }],
+        'toolu_outer',
+      ),
+      assistant(
+        'msg_in2',
+        [{ type: 'tool_use', id: 'toolu_read', name: 'Read', input: {} }],
+        'toolu_inner',
+      ),
+      toolResult('toolu_inner', 'inner report'),
+      sdk({
+        type: 'system',
+        subtype: 'task_notification',
+        task_id: 't',
+        tool_use_id: 'toolu_inner',
+        status: 'completed',
+      }),
+    ]);
+    const ids = out.flatMap((o) => (o.type === 'entry' ? [o.entry.id] : []));
+    expect(ids.every((id) => id === 'toolu_outer')).toBe(true);
+  });
+
+  it('closes a run whose notification came before its call, and shows stopped as done', () => {
+    const normalizer = new SdkNormalizer(
+      newId,
+      null,
+      () => '2026-01-01T00:00:00.000Z' as Timestamp,
+    );
+    const early = run(normalizer, [
+      sdk({
+        type: 'system',
+        subtype: 'task_notification',
+        task_id: 't',
+        tool_use_id: 'toolu_late',
+        status: 'stopped',
+        reason: 'unfinished_at_resume',
+      }),
+    ]);
+    expect(early.some((o) => o.type === 'entry')).toBe(false);
+    const later = run(normalizer, [
+      assistant('msg_1', [{ type: 'tool_use', id: 'toolu_late', name: 'Agent', input: {} }]),
+    ]);
+    expect(later.find((o) => o.type === 'entry')).toMatchObject({
+      entry: { subagent: { status: 'done', endedAt: '2026-01-01T00:00:00.000Z' } },
+    });
+  });
+
+  it('takes a background failure from the notification line of a session file', () => {
+    const normalizer = new SdkNormalizer(newId, null, () => null);
+    normalizer.pushFileLine({
+      uuid: 'u1',
+      type: 'assistant',
+      message: {
+        id: 'msg_9',
+        content: [{ type: 'tool_use', id: 'toolu_bg', name: 'Agent', input: {} }],
+      },
+    });
+    const out = normalizer.pushFileLine({
+      uuid: 'u2',
+      type: 'user',
+      origin: { kind: 'task-notification' },
+      message: {
+        role: 'user',
+        content:
+          '<task-notification>\n<task-id>a1</task-id>\n<tool-use-id>toolu_bg</tool-use-id>\n<status>failed</status>\n</task-notification>',
+      },
+    });
+    expect(out[0]).toMatchObject({ entry: { id: 'toolu_bg', subagent: { status: 'failed' } } });
+  });
+
+  it('uses the totals of a foreground result, and does not end a remote launch', () => {
+    const normalizer = new SdkNormalizer(newId);
+    run(normalizer, [
+      assistant('msg_1', [
+        { type: 'tool_use', id: 'toolu_fg', name: 'Agent', input: {} },
+        { type: 'tool_use', id: 'toolu_rm', name: 'Agent', input: {} },
+      ]),
+    ]);
+    const reply = (id: string, toolUseResult: unknown) =>
+      sdk({
+        type: 'user',
+        message: {
+          role: 'user',
+          content: [{ type: 'tool_result', tool_use_id: id, content: 'x' }],
+        },
+        tool_use_result: toolUseResult,
+      });
+    const fg = run(normalizer, [reply('toolu_fg', { totalTokens: 1234, totalToolUseCount: 7 })]);
+    expect(fg[0]).toMatchObject({
+      entry: { subagent: { status: 'done', tokens: 1234, toolCount: 7 } },
+    });
+    const rm = run(normalizer, [reply('toolu_rm', { status: 'remote_launched' })]);
+    expect(rm[0]).toMatchObject({ entry: { subagent: { status: 'running' } } });
+  });
+
+  it('gives Agent calls read from a session file a step line from the call alone', () => {
+    const normalizer = new SdkNormalizer(newId, null, () => null);
+    const out = normalizer.pushFileLine({
+      uuid: 'u1',
+      type: 'assistant',
+      message: {
+        id: 'msg_9',
+        content: [
+          {
+            type: 'tool_use',
+            id: 'toolu_f',
+            name: 'Agent',
+            input: { subagent_type: 'reviewer', description: 'Review it' },
+          },
+        ],
+      },
+    });
+    expect(out[0]).toMatchObject({
+      entry: { subagent: { agentType: 'reviewer', status: 'running', startedAt: null } },
+    });
+    const done = normalizer.pushFileLine({
+      uuid: 'u2',
+      type: 'user',
+      toolUseResult: { status: 'completed' },
+      message: {
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: 'toolu_f', content: 'ok' }],
+      },
+    });
+    expect(done[0]).toMatchObject({ entry: { subagent: { status: 'done' } } });
   });
 
   it('reports each turn its share of the running totals, counting from a resumed baseline', () => {

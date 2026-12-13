@@ -205,6 +205,7 @@ const main = async (): Promise<void> => {
         await namedConfigDirs(accounts, config.defaultClaudeConfigDir, logger),
       ),
     entries: (agentId, after) => transcripts.listEntries(agentId, after),
+    stepEntries: (agentId, toolUseId) => transcripts.stepEntries(agentId, toolUseId),
     transcripts,
     slashCommands: (cwd, account) => slashCommands.list(cwd, account),
     summarize: (input) => runtime.summarize(input),

@@ -918,8 +918,6 @@ export class SessionManager {
           .catch(fail);
         return;
       case 'entry':
-        // Subagent steps belong in the subagent's own conversation, not in this transcript.
-        if (output.thread !== undefined) return;
         // A hook's message: the session file has no line the transcript reader shows for it.
         if (output.entry.kind === 'notice') records.writeMark(agentId, output.entry).catch(fail);
         else records.publishEntry(agentId, output.entry).catch(fail);

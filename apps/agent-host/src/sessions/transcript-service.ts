@@ -7,14 +7,25 @@ import type {
   TransactionRunner,
 } from '@modelboard/core';
 import { ENTRIES_PAGE_MAX } from '@modelboard/shared';
-import type { AgentEntry, AgentEntryKind, AgentId, EntryId } from '@modelboard/shared';
+import type {
+  AgentEntry,
+  AgentEntryKind,
+  AgentId,
+  EntryId,
+  SubagentStep,
+} from '@modelboard/shared';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import type { Logger } from 'pino';
 import { matchUserMarks, metadataMarks } from './legacy-entries.ts';
 import type { SessionFileIndex } from '../runtime/session-file.ts';
 import { SessionFileIndexes } from './session-files.ts';
+import { parseSubagentMeta, runEntries, stepFromRun, summariseRun } from './subagent-steps.ts';
+import type { RunSummary, SubagentMeta } from './subagent-steps.ts';
 import { entriesAfter, mergeTranscript, toTranscriptMark } from './transcript-merge.ts';
 import type { TranscriptBand, TranscriptMark } from './transcript-merge.ts';
 import { findSessionFile } from './transcripts.ts';
+
+const META_SUFFIX = '.meta.json';
 
 const MISSING_TEXT = 'Claude Code removed this part of the conversation.';
 
@@ -95,6 +106,10 @@ const ofKinds = (
 export class TranscriptService implements TranscriptReader {
   readonly #d: TranscriptServiceDeps;
   readonly #indexes: SessionFileIndexes;
+  /** Meta files of finished subagent runs, which no longer change. */
+  readonly #metas = new Map<string, SubagentMeta>();
+  /** Derived run summaries by file path, valid while the file's size and mtime match. */
+  readonly #summaries = new Map<string, { key: string; summary: RunSummary }>();
 
   constructor(deps: TranscriptServiceDeps) {
     this.#d = deps;
@@ -120,6 +135,107 @@ export class TranscriptService implements TranscriptReader {
     kinds?: readonly AgentEntryKind[],
   ): Promise<AgentEntry[]> {
     return ofKinds(await this.#merged(agentId), kinds).slice(-limit);
+  }
+
+  /**
+   * The entries of the subagent run that tool call `toolUseId` started, in file order; empty
+   * when no session file of the agent holds that run.
+   */
+  async stepEntries(agentId: AgentId, toolUseId: string): Promise<AgentEntry[]> {
+    for (const { file } of await this.sessionFiles(agentId)) {
+      if (file === null) continue;
+      const run = (await this.#subagentRuns(file)).get(toolUseId);
+      if (run === undefined) continue;
+      const index = await this.#indexes.get(run.path);
+      return index === null ? [] : runEntries(agentId, index.entries());
+    }
+    return [];
+  }
+
+  /** The session file's subagent runs by the id of the tool call that started each. */
+  async #subagentRuns(
+    file: SessionFileIndex,
+  ): Promise<Map<string, { meta: SubagentMeta; path: string }>> {
+    const dir = `${file.path.replace(/\.jsonl$/, '')}/subagents`;
+    let names: string[];
+    try {
+      names = await readdir(dir);
+    } catch {
+      return new Map();
+    }
+    const runs = new Map<string, { meta: SubagentMeta; path: string }>();
+    await Promise.all(
+      names
+        .filter((n) => n.endsWith(META_SUFFIX))
+        .map(async (name) => {
+          const metaPath = `${dir}/${name}`;
+          let meta = this.#metas.get(metaPath) ?? null;
+          if (meta === null) {
+            try {
+              meta = parseSubagentMeta(await readFile(metaPath, 'utf8'));
+            } catch {
+              return;
+            }
+            if (meta === null) return;
+            // Only a finished run's meta stays as it is.
+            if (meta.finished) this.#metas.set(metaPath, meta);
+          }
+          const path = `${metaPath.slice(0, -META_SUFFIX.length)}.jsonl`;
+          runs.set(meta.toolUseId, { meta, path });
+        }),
+    );
+    return runs;
+  }
+
+  /** The run's summary, recomputed only when its file changed. */
+  async #runSummary(path: string): Promise<RunSummary | null> {
+    let key: string;
+    try {
+      const { size, mtimeMs } = await stat(path);
+      key = `${String(size)}:${String(mtimeMs)}`;
+    } catch {
+      return null;
+    }
+    const cached = this.#summaries.get(path);
+    if (cached?.key === key) return cached.summary;
+    const index = await this.#indexes.get(path);
+    if (index === null) return null;
+    const summary = summariseRun(index.entries());
+    this.#summaries.set(path, { key, summary });
+    return summary;
+  }
+
+  /** Refines the step line of each Agent call with what the subagent's file says. */
+  async #withSubagentSteps(
+    entries: AgentEntry[],
+    files: readonly SessionFile[],
+    workerLive: boolean,
+  ): Promise<AgentEntry[]> {
+    const calls = entries.filter(
+      (e): e is Extract<AgentEntry, { kind: 'tool_call' }> =>
+        e.kind === 'tool_call' && e.subagent !== null,
+    );
+    if (calls.length === 0) return entries;
+    const steps = new Map<string, SubagentStep>();
+    await Promise.all(
+      files.map(async ({ file }) => {
+        if (file === null) return;
+        const runs = await this.#subagentRuns(file);
+        await Promise.all(
+          calls.map(async (call) => {
+            const run = runs.get(call.toolUseId);
+            if (run === undefined || call.subagent === null) return;
+            const summary = await this.#runSummary(run.path);
+            if (summary === null) return;
+            steps.set(call.toolUseId, stepFromRun(call.subagent, run.meta, summary, workerLive));
+          }),
+        );
+      }),
+    );
+    return entries.map((e) => {
+      const step = e.kind === 'tool_call' ? steps.get(e.toolUseId) : undefined;
+      return e.kind === 'tool_call' && step ? { ...e, subagent: step } : e;
+    });
   }
 
   /** The agent's whole transcript, oldest first. */
@@ -165,7 +281,7 @@ export class TranscriptService implements TranscriptReader {
         transcriptMarks.push(missingNotice(agentId, session));
       }
     }
-    return mergeTranscript({
+    const merged = mergeTranscript({
       agentId,
       bands,
       marks: transcriptMarks,
@@ -173,6 +289,7 @@ export class TranscriptService implements TranscriptReader {
       lateLegacy: late.filter((row) => !placedIds.has(row.id)),
       live: live ?? [],
     });
+    return this.#withSubagentSteps(merged, files, live !== null);
   }
 
   /** The agent's sessions in order, each with its file's index brought up to date. */

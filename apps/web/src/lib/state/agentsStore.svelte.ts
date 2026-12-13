@@ -480,6 +480,11 @@ export class AgentsStore {
     }
   }
 
+  /** The entries of the sub-agent run that tool call `toolUseId` started; not kept in the store. */
+  listStepEntries(agentId: AgentId, toolUseId: string): Promise<AgentEntry[]> {
+    return this.#gateway.listStepEntries(agentId, toolUseId);
+  }
+
   async interrupt(agentId: AgentId): Promise<void> {
     try {
       await this.#gateway.interrupt(agentId);

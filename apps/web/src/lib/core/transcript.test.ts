@@ -54,6 +54,7 @@ const tool = (
   name,
   input: {},
   parentToolUseId: opts.parent ? `use-${opts.parent}` : null,
+  subagent: null,
   result: opts.result === undefined ? { text: 'ok', isError: false } : opts.result,
 });
 const done = (id: string, error: string | null = null): AgentEntry => ({
@@ -225,6 +226,7 @@ describe('board items a turn wrote', () => {
     name: `mcp__modelboard__board_${tool}`,
     input,
     parentToolUseId: null,
+    subagent: null,
     result: result.error
       ? { text: 'Not written', isError: true }
       : { text: JSON.stringify({ itemId: result.itemId, kind: result.kind }), isError: false },
