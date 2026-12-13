@@ -40,6 +40,8 @@ export type TaskWrite =
   | { readonly kind: 'start'; readonly taskId: TaskId; readonly input: StartTaskSessionInput }
   /** A chat becomes the task's first session ("Make a task"). */
   | { readonly kind: 'adopt'; readonly taskId: TaskId; readonly agentId: AgentId }
+  /** The owner is done with a chat: it leaves the lists and the board, and its agent stops. */
+  | { readonly kind: 'closeChat'; readonly agentId: AgentId }
   | {
       readonly kind: 'answer';
       readonly askId: AskId;
@@ -59,6 +61,8 @@ export const writeLane = (write: TaskWrite): string => {
     case 'place':
     case 'remove':
       return 'board';
+    case 'closeChat':
+      return `chat:${write.agentId}`;
     default:
       return `task:${write.taskId}`;
   }
@@ -175,6 +179,9 @@ export const withSlotWrites = (
     if (write.kind === 'place') shown = placeOnBoard(shown, write.ref, write.index) ?? shown;
     else if (write.kind === 'remove') shown = removeFromBoard(shown, write.ref);
     else if (write.kind === 'adopt') shown = adoptOnBoard(shown, write.agentId, write.taskId);
+    else if (write.kind === 'closeChat') {
+      shown = removeFromBoard(shown, { kind: 'chat', id: write.agentId, machine: null });
+    }
   }
   return shown;
 };
@@ -196,17 +203,22 @@ export const mergeFeedAgent = <T extends Pick<FeedAgent, 'taskId' | 'role'>>(
         role: incoming.role ?? known.role,
       };
 
-/** Agents with the pending adoptions applied: a chat being made a task shows as its session. */
+/**
+ * Agents with the pending adoptions and closes applied: a chat being made a task shows as its
+ * session, a chat being closed is gone.
+ */
 export const agentsWithWrites = <T extends Pick<FeedAgent, 'id' | 'taskId'>>(
   agents: ReadonlyMap<AgentId, T>,
   writes: readonly TaskWrite[],
 ): ReadonlyMap<AgentId, T> => {
-  const adopts = writes.filter((w) => w.kind === 'adopt');
-  if (adopts.length === 0) return agents;
+  const changes = writes.filter((w) => w.kind === 'adopt' || w.kind === 'closeChat');
+  if (changes.length === 0) return agents;
   const shown = new Map(agents);
-  for (const write of adopts) {
+  for (const write of changes) {
     const agent = shown.get(write.agentId);
-    if (agent?.taskId === null) shown.set(write.agentId, { ...agent, taskId: write.taskId });
+    if (agent?.taskId !== null) continue;
+    if (write.kind === 'closeChat') shown.delete(write.agentId);
+    else if (write.kind === 'adopt') shown.set(write.agentId, { ...agent, taskId: write.taskId });
   }
   return shown;
 };

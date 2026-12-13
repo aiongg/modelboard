@@ -7,7 +7,13 @@ import {
   type Timestamp,
 } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
-import { mergeFeedAgent, withSlotWrites, withTaskWrites, type TaskWrite } from './taskWrites.ts';
+import {
+  agentsWithWrites,
+  mergeFeedAgent,
+  withSlotWrites,
+  withTaskWrites,
+  type TaskWrite,
+} from './taskWrites.ts';
 
 const at = '2026-12-13T10:00:00.000Z' as Timestamp;
 const projectId = newProjectId();
@@ -68,6 +74,25 @@ describe('withSlotWrites', () => {
       [{ kind: 'adopt', taskId, agentId }],
     );
     expect(slots).toEqual([{ index: 2, ref: { kind: 'task', id: taskId, machine: null } }]);
+  });
+
+  it('takes a chat off the board and out of the agents while its close is on the way', () => {
+    const agentId = newAgentId();
+    const other = newAgentId();
+    const write: TaskWrite = { kind: 'closeChat', agentId };
+    const slots = withSlotWrites(
+      [
+        { index: 0, ref: { kind: 'chat', id: agentId, machine: null } },
+        { index: 1, ref: { kind: 'chat', id: other, machine: null } },
+      ],
+      [write],
+    );
+    expect(slots).toEqual([{ index: 1, ref: { kind: 'chat', id: other, machine: null } }]);
+    const agents = new Map([
+      [agentId, { id: agentId, taskId: null }],
+      [other, { id: other, taskId: null }],
+    ]);
+    expect([...agentsWithWrites(agents, [write]).keys()]).toEqual([other]);
   });
 });
 

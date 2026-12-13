@@ -41,6 +41,8 @@ export interface TaskGateway {
   startSession(id: TaskId, input: StartTaskSessionInput): Promise<StartTaskSessionResponse>;
   /** Makes the chat `agentId` the task's first session; adopting again changes nothing. */
   adopt(id: TaskId, agentId: AgentId): Promise<Agent>;
+  /** Closes the chat and stops its agent; closing again changes nothing. */
+  closeChat(agentId: AgentId): Promise<Agent>;
   setDependencies(id: TaskId, dependsOn: readonly TaskId[]): Promise<void>;
   answerAsk(id: AskId, answer: AskAnswer): Promise<Ask>;
 }

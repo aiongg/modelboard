@@ -52,9 +52,14 @@ export const withTask = (state: FeedState, task: Task): FeedState => {
 };
 
 /** An agent from an event; see `mergeFeedAgent` for agents of earlier releases' workers. */
+/** The state with the agent upserted; a closed chat leaves it. */
 export const withAgent = (state: FeedState, agent: FeedAgent): FeedState => ({
   ...state,
-  agents: withEntry(state.agents, agent.id, mergeFeedAgent(state.agents.get(agent.id), agent)),
+  agents: withEntry(
+    state.agents,
+    agent.id,
+    agent.closedAt === null ? mergeFeedAgent(state.agents.get(agent.id), agent) : undefined,
+  ),
 });
 
 /** The state after one feed message; a snapshot replaces everything. */

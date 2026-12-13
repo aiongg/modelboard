@@ -282,6 +282,11 @@ export class TasksStore {
     return taskId;
   }
 
+  /** Closes the chat: it leaves the lists and the board at once, and its agent stops. */
+  closeChat(id: AgentId): void {
+    this.#deps.writes.push({ kind: 'closeChat', agentId: id });
+  }
+
   /** A start of the task's session is on its way to the server. */
   starting(id: TaskId): boolean {
     return this.#deps.writes.pending.some((w) => w.kind === 'start' && w.taskId === id);

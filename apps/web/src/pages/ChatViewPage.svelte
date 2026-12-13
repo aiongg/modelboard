@@ -4,7 +4,7 @@
   import TaskHeader from '../components/organisms/TaskHeader.svelte';
   import { isMacPlatform } from '../lib/actions/keyboard.ts';
   import { resolveBindings } from '../lib/core/shortcuts.ts';
-  import { taskPath } from '../lib/routing/routes.ts';
+  import { boardPath, taskPath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
     getBoardSlotsStore,
@@ -15,10 +15,14 @@
   import { navKey } from '../lib/state/tasksStore.svelte.ts';
   import type { SetPageChrome } from './pageChrome.ts';
   import { PinnedNav } from './pinnedNav.ts';
+  import { goBack } from './railNav.svelte.ts';
   import SessionChat from './SessionChat.svelte';
   import { TaskNavViews } from './taskNavViews.ts';
 
-  /** A chat (a session with no task): the task view's header and chat, with "Make a task". */
+  /**
+   * A chat (a session with no task): the task view's header and chat, with "Make a task" and
+   * "Close chat".
+   */
   interface Props {
     agentId: AgentId;
     onChrome: SetPageChrome;
@@ -54,6 +58,13 @@
     router.navigate(taskPath(taskId));
   }
 
+  /** The chat leaves the lists and the board, and its agent stops; a message brings it back. */
+  function closeChat() {
+    tasks.closeChat(agentId);
+    if (compact) goBack(router, boardPath());
+    else router.navigate(boardPath());
+  }
+
   const onKeydown = pinnedNav.keydown(() => ref, resolveBindings(), isMacPlatform());
 
   $effect(() => {
@@ -84,6 +95,7 @@
         else slots.pin(ref);
       }}
       onMakeTask={agent.taskId === null ? makeTask : undefined}
+      onCloseChat={agent.taskId === null ? closeChat : undefined}
       {compact}
     />
   {:else}

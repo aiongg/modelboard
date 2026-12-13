@@ -21,6 +21,7 @@ const session: FeedAgent = {
   status: 'idle',
   turnStartedAt: null,
   lastActivityAt: null,
+  closedAt: null,
   createdAt: at,
 };
 
@@ -50,6 +51,13 @@ describe('reduceFeed', () => {
     // Only a snapshot may say it has no task.
     feed = reduceFeed(feed, snapshot([{ ...session, taskId: null, role: null }]));
     expect(feed.agents.get(session.id)).toMatchObject({ taskId: null, role: null });
+  });
+
+  it('drops a chat once it is closed', () => {
+    const chat: FeedAgent = { ...session, id: newAgentId(), taskId: null, role: null };
+    let feed = reduceFeed(EMPTY_FEED, snapshot([session, chat]));
+    feed = reduceFeed(feed, { type: 'agent.upserted', agent: { ...chat, closedAt: at } });
+    expect([...feed.agents.keys()]).toEqual([session.id]);
   });
 
   it('follows dependency lines of the journal', () => {

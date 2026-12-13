@@ -95,6 +95,7 @@ export const feedAgent = (agent: Agent): FeedAgent => ({
   status: agent.status,
   turnStartedAt: agent.turnStartedAt,
   lastActivityAt: agent.lastActivityAt,
+  closedAt: agent.closedAt,
   createdAt: agent.createdAt,
 });
 

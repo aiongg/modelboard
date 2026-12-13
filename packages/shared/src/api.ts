@@ -135,6 +135,8 @@ export const apiPaths = {
   claudeAccountLogout: (name: string) => `/api/claude-accounts/${encodeURIComponent(name)}/logout`,
   agent: (id: AgentId) => `/api/agents/${id}`,
   agentPickup: (id: AgentId) => `/api/agents/${id}/pickup`,
+  /** POST: closes the chat and stops its agent (`AgentResponse`); a message reopens it. */
+  agentClose: (id: AgentId) => `/api/agents/${id}/close`,
   agentEntries: (id: AgentId, after?: number) =>
     after === undefined ? `/api/agents/${id}/entries` : `/api/agents/${id}/entries?after=${after}`,
   /** GET: the entries of the sub-agent run started by tool call `toolUseId`. */
@@ -861,6 +863,7 @@ export const FeedAgent = Agent.pick({
   status: true,
   turnStartedAt: true,
   lastActivityAt: true,
+  closedAt: true,
   createdAt: true,
 });
 export type FeedAgent = z.infer<typeof FeedAgent>;

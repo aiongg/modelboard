@@ -48,6 +48,7 @@ const pickupFixture = () => {
     context: { usedTokens: 200_000, maxTokens: 1_000_000 },
     handoff: null,
     pendingPickup: null,
+    closedAt: null,
     createdAt: at,
     updatedAt: at,
   };

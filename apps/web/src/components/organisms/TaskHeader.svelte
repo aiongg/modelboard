@@ -1,5 +1,6 @@
 <script lang="ts">
   import ListPlus from '@lucide/svelte/icons/list-plus';
+  import MessageSquareX from '@lucide/svelte/icons/message-square-x';
   import Pin from '@lucide/svelte/icons/pin';
   import { TASK_TITLE_MAX, type ProjectColor, type TaskStatus } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
@@ -14,8 +15,8 @@
 
   /**
    * The task view's header, one line across the chat and the context rail: key, title (click to
-   * rename), status; at the end, fixed in place, the board's dot map (or "Make a task" on a
-   * chat), the pin and the rail toggle.
+   * rename), status; at the end, fixed in place, the board's dot map (or "Make a task" and
+   * "Close chat" on a chat), the pin and the rail toggle.
    */
   interface Props {
     projectKey: string;
@@ -34,6 +35,8 @@
     onPin: () => void;
     /** A chat: makes it a task. */
     onMakeTask?: (() => void) | undefined;
+    /** A chat: closes it. */
+    onCloseChat?: (() => void) | undefined;
     railToggle?: Snippet | undefined;
     /** Small screens: "Make a task" as an icon. */
     compact?: boolean;
@@ -52,6 +55,7 @@
     pinned,
     onPin,
     onMakeTask,
+    onCloseChat,
     railToggle,
     compact = false,
   }: Props = $props();
@@ -81,6 +85,9 @@
       </Button>
     {:else if dots}
       <DotMap rows={dots} labelOf={dotLabel} onGo={onDot} />
+    {/if}
+    {#if onCloseChat}
+      <IconButton icon={MessageSquareX} label="Close chat" size="sm" onclick={onCloseChat} />
     {/if}
     {#if pinned !== null}
       <IconButton

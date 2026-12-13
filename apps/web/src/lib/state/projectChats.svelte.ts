@@ -116,6 +116,7 @@ export class ProjectChats {
       taskId: null,
       role: null,
       pendingPickup: null,
+      closedAt: null,
       ...fields,
       claudeSessionId: null,
       status: 'idle',
