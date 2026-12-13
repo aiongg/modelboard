@@ -49,8 +49,23 @@ export interface TaskPacketInput {
 const PROTOCOL_REMINDER =
   'You work on this task as its session. End every turn with exactly one of report() (where ' +
   'things stand), ask() (you need an answer), close() (done, with evidence cards) or ' +
-  'handoff() (your context is running out). Keep findings, plans and decisions in this ' +
-  "task's notes and cards (card_create, card_update), not in loose files.";
+  'handoff() (your context is running out). Keep three short notes on the task and update ' +
+  "them as you work: `# Brief` (what is wanted, a few lines; the owner's brief if there is " +
+  'one), `# Plan` (a Markdown checklist, `- [ ]` / `- [x]`, of your steps) and `# Open ' +
+  "questions` (bullets; remove answered ones). Update them with card_update; don't post new " +
+  'versions. Keep each under about 30 lines. Put long documents (reports, research, specs) ' +
+  "in a file in the project's `.thoughts/` folder and attach it as a file card, not as a note. " +
+  'The owner reads on a phone: in notes and reports, use short lines and lists, not tables.';
+
+/** The notes every task keeps (Brief, Plan, Open questions), by their first line. */
+const STANDING_NOTES = ['brief', 'plan', 'open questions'];
+
+/** A standing note's place among the cards; other cards come after them. */
+const standingRank = (card: PacketCard): number => {
+  if (card.kind !== 'note') return STANDING_NOTES.length;
+  const rank = STANDING_NOTES.indexOf(card.title.trim().replace(/:$/, '').toLowerCase());
+  return rank === -1 ? STANDING_NOTES.length : rank;
+};
 
 const firstLine = (text: string): string =>
   text.split('\n').find((line) => line.trim() !== '') ?? '';
@@ -90,7 +105,10 @@ export const composeTaskPacket = (input: TaskPacketInput, forNewSession: boolean
   const { task } = input;
   const open = input.asks.filter((a) => a.answer === null);
   const answered = input.asks.filter((a) => a.answer !== null);
-  const cards = input.cards.filter((c) => !c.superseded);
+  // Stable: the standing notes first, then the rest oldest first.
+  const cards = input.cards
+    .filter((c) => !c.superseded)
+    .sort((a, b) => standingRank(a) - standingRank(b));
   const brief = input.brief?.trim() ?? '';
   const lines = [
     `# ${input.key} ${task.title}`,

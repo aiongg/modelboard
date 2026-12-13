@@ -102,8 +102,9 @@ export const TASK_SPECS = {
     name: TASK_TOOL_NAMES.report,
     description:
       'End the turn by reporting where your task stands. `state` replaces the task’s state ' +
-      'paragraph: short Markdown the owner reads first. `cards` posts results on the task. Set ' +
-      '`waitsOnChildren` when the task waits for its running sub-tasks.',
+      'paragraph: short Markdown the owner reads first. `cards` posts new results on the task; ' +
+      `update your Plan and Open questions notes with ${CARD_TOOL_NAMES.update} instead of ` +
+      'posting new versions. Set `waitsOnChildren` when the task waits for its running sub-tasks.',
     inputShape: {
       state: z.string().max(TASK_STATE_MAX).describe('Where things stand, a short paragraph'),
       cards: z.array(CardInput).max(20).optional(),
@@ -173,7 +174,8 @@ export const TASK_SPECS = {
     name: TASK_TOOL_NAMES.handoff,
     description:
       'Hand your task to a fresh session when your context runs low: records a handoff card; ' +
-      'the next session starts with the task packet and it. End your turn after it.',
+      'the next session starts with the task packet and it. Bring your Plan and Open questions ' +
+      'notes up to date first. End your turn after it.',
     inputShape: {
       summary: z.string().min(1).max(NOTE_TEXT_MAX).describe('What was done, where things stand'),
       nextStep: z.string().min(1).max(NOTE_TEXT_MAX).describe('What to do first'),
