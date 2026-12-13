@@ -1,0 +1,126 @@
+import {
+  deriveTaskStatus,
+  type AgentId,
+  type Ask,
+  type FeedAgent,
+  type Task,
+  type TaskBriefExcerpt,
+  type TaskDependency,
+  type TaskFeedMessage,
+  type TaskId,
+  type TaskStatus,
+} from '@modelboard/shared';
+import { mergeFeedAgent } from './taskWrites.ts';
+
+/** What one instance's task feed has said so far, asks aside (`AsksStore` keeps those). */
+export interface FeedState {
+  /** Open tasks, and tasks closed since the snapshot. */
+  readonly tasks: ReadonlyMap<TaskId, Task>;
+  readonly dependencies: readonly TaskDependency[];
+  /** Sessions of the tasks, and chats (agents without a task). */
+  readonly agents: ReadonlyMap<AgentId, FeedAgent>;
+  readonly briefs: ReadonlyMap<TaskId, TaskBriefExcerpt>;
+}
+
+export const EMPTY_FEED: FeedState = {
+  tasks: new Map(),
+  dependencies: [],
+  agents: new Map(),
+  briefs: new Map(),
+};
+
+const withEntry = <K, V>(map: ReadonlyMap<K, V>, key: K, value: V | undefined): Map<K, V> => {
+  const next = new Map(map);
+  if (value === undefined) next.delete(key);
+  else next.set(key, value);
+  return next;
+};
+
+/** A task from an event or a write's answer; an older copy than the one known is ignored. */
+export const withTask = (state: FeedState, task: Task): FeedState => {
+  const known = state.tasks.get(task.id);
+  if (known && known.updatedAt > task.updatedAt) return state;
+  return { ...state, tasks: withEntry(state.tasks, task.id, task) };
+};
+
+/** An agent from an event; see `mergeFeedAgent` for agents of earlier releases' workers. */
+export const withAgent = (state: FeedState, agent: FeedAgent): FeedState => ({
+  ...state,
+  agents: withEntry(state.agents, agent.id, mergeFeedAgent(state.agents.get(agent.id), agent)),
+});
+
+/** The state after one feed message; a snapshot replaces everything. */
+export const reduceFeed = (state: FeedState, message: TaskFeedMessage): FeedState => {
+  switch (message.type) {
+    case 'snapshot':
+      return {
+        tasks: new Map(message.tasks.map((t) => [t.id, t])),
+        dependencies: message.dependencies,
+        agents: new Map([...message.sessions, ...message.chats].map((a) => [a.id, a])),
+        briefs: new Map(message.briefs.map((b) => [b.taskId, b])),
+      };
+    case 'task.upserted':
+      return withTask(state, message.task);
+    case 'ask.upserted':
+      return state;
+    case 'agent.upserted':
+      return withAgent(state, message.agent);
+    case 'brief.upserted': {
+      const { brief } = message;
+      const known = state.briefs.get(brief.taskId);
+      if (known && known.itemId !== brief.itemId && known.createdAt <= brief.createdAt)
+        return state;
+      return { ...state, briefs: withEntry(state.briefs, brief.taskId, brief) };
+    }
+    case 'task.event': {
+      const { event } = message;
+      const dependsOnId = event.payload['dependsOnId'];
+      if (typeof dependsOnId !== 'string') return state;
+      const others = state.dependencies.filter(
+        (d) => !(d.taskId === event.taskId && d.dependsOnId === dependsOnId),
+      );
+      return {
+        ...state,
+        dependencies:
+          event.type === 'dependency_added'
+            ? [
+                ...others,
+                { taskId: event.taskId, dependsOnId: dependsOnId as TaskId, createdAt: event.at },
+              ]
+            : others,
+      };
+    }
+  }
+};
+
+/** What a task's status derives from, gathered across feeds. */
+export interface StatusSources {
+  sessionsOf(taskId: TaskId): readonly FeedAgent[];
+  openAsksOf(taskId: TaskId): readonly Ask[];
+  /** Ids the task waits on. */
+  dependsOn(taskId: TaskId): readonly TaskId[];
+  /** Whether a task is closed; unknown tasks count as open. */
+  isClosed(taskId: TaskId): boolean;
+  openChildren(taskId: TaskId): number;
+}
+
+export const taskStatus = (task: Task, sources: StatusSources): TaskStatus =>
+  deriveTaskStatus({
+    task,
+    sessions: sources.sessionsOf(task.id),
+    openAsks: sources.openAsksOf(task.id),
+    openDependencies: sources.dependsOn(task.id).filter((id) => !sources.isClosed(id)).length,
+    openChildren: sources.openChildren(task.id),
+  });
+
+const CHAT_TASK = { lifecycle: 'open', review: null, stall: null, lastTurn: null } as const;
+
+/** A chat's status in the same terms as a task's: its one session decides it. */
+export const chatStatus = (agent: FeedAgent): TaskStatus =>
+  deriveTaskStatus({
+    task: CHAT_TASK,
+    sessions: [agent],
+    openAsks: [],
+    openDependencies: 0,
+    openChildren: 0,
+  });

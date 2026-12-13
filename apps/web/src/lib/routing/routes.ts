@@ -1,4 +1,11 @@
-import { AgentId, HistoryConversationId, ItemId, MachineId, ProjectId } from '@modelboard/shared';
+import {
+  AgentId,
+  HistoryConversationId,
+  ItemId,
+  MachineId,
+  ProjectId,
+  TaskId,
+} from '@modelboard/shared';
 
 export const SETTINGS_SECTIONS = [
   'agents',
@@ -11,7 +18,14 @@ export const SETTINGS_SECTIONS = [
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 export type Route =
+  /** Large screens: the board. Small screens: the Chats tab of the latest project. */
   | { readonly kind: 'home' }
+  /** A task's view: its live chat and context rail. */
+  | { readonly kind: 'task'; readonly taskId: TaskId }
+  /** A chat (a session with no task). */
+  | { readonly kind: 'chatView'; readonly agentId: AgentId }
+  /** Closed tasks of every project. */
+  | { readonly kind: 'closed' }
   | { readonly kind: 'project'; readonly projectId: ProjectId }
   /** Small screens' Chats tab; the project is the one whose board lies beneath. */
   | { readonly kind: 'chats'; readonly projectId: ProjectId | null }
@@ -97,12 +111,25 @@ const isTabName = (name: string | undefined): name is 'chats' | 'chat' | 'files'
 export const currentPath = (pathname: string): string =>
   pathname.startsWith('/w/') ? `/p/${pathname.slice('/w/'.length)}` : pathname;
 
-/** `/history`, `/history/:machine/:conversationId/:seq?` (machine `-` is this instance), `/usage`, `/`, `/settings`, `/chats`, `/chat`, `/files`, `/p/:projectId`, `…/settings/:section`, `…/chats`, `…/chat` and `…/files` under either, and under a project `…/a/:agentId`, `…/n/:itemId`, `…/g/:itemId`, `…/f/:itemId`, `…/d/:itemId`; ids are UUIDs. */
+/** `/t/:taskId`, `/c/:agentId`, `/closed`, `/history`, `/history/:machine/:conversationId/:seq?` (machine `-` is this instance), `/usage`, `/`, `/settings`, `/chats`, `/chat`, `/files`, `/p/:projectId`, `…/settings/:section`, `…/chats`, `…/chat` and `…/files` under either, and under a project `…/a/:agentId`, `…/n/:itemId`, `…/g/:itemId`, `…/f/:itemId`, `…/d/:itemId`; ids are UUIDs. */
 export const parseRoute = (pathname: string): Route => {
   const segments = pathname.split('/').filter(Boolean).map(decodeURIComponent);
   if (segments.length === 0) return { kind: 'home' };
   if (segments[0] === 'history') return historyRoute(pathname, segments);
   if (segments[0] === 'usage' && segments.length === 1) return { kind: 'usage' };
+  if (segments[0] === 'closed' && segments.length === 1) return { kind: 'closed' };
+  if (segments.length === 2 && segments[0] === 't') {
+    const taskId = TaskId.safeParse(segments[1]);
+    return taskId.success
+      ? { kind: 'task', taskId: taskId.data }
+      : { kind: 'not_found', path: pathname };
+  }
+  if (segments.length === 2 && segments[0] === 'c') {
+    const agentId = AgentId.safeParse(segments[1]);
+    return agentId.success
+      ? { kind: 'chatView', agentId: agentId.data }
+      : { kind: 'not_found', path: pathname };
+  }
   if (segments[0] === 'settings' && segments.length <= 2) {
     return settingsRoute(pathname, null, segments[1]);
   }
@@ -142,6 +169,12 @@ export const routePath = (route: Route): string => {
   switch (route.kind) {
     case 'home':
       return '/';
+    case 'task':
+      return `/t/${route.taskId}`;
+    case 'chatView':
+      return `/c/${route.agentId}`;
+    case 'closed':
+      return '/closed';
     case 'project':
       return `/p/${route.projectId}`;
     case 'agent':
@@ -177,6 +210,14 @@ export const routePath = (route: Route): string => {
 };
 
 export const historyPath = (): string => routePath({ kind: 'history' });
+
+export const boardPath = (): string => routePath({ kind: 'home' });
+
+export const taskPath = (taskId: TaskId): string => routePath({ kind: 'task', taskId });
+
+export const chatViewPath = (agentId: AgentId): string => routePath({ kind: 'chatView', agentId });
+
+export const closedPath = (): string => routePath({ kind: 'closed' });
 
 export const usagePath = (): string => routePath({ kind: 'usage' });
 

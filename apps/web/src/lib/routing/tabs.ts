@@ -21,10 +21,13 @@ export const routeTab = (route: Route): Tab => {
       return 'chats';
     case 'chat':
     case 'agent':
+    case 'task':
+    case 'chatView':
       return 'chat';
     case 'files':
       return 'files';
     case 'home':
+    case 'closed':
     case 'project':
     case 'note':
     case 'github':

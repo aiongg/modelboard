@@ -11,6 +11,8 @@ import { z } from 'zod';
 import type { StoredMessage } from '../state/agentsStore.svelte.ts';
 import type { MachineProjects } from '../state/projectsStore.svelte.ts';
 import type { SaveOp } from '../sync/saveQueue.ts';
+import type { QueuedWrite } from '../sync/writeQueue.ts';
+import type { TaskWrite } from '../core/taskWrites.ts';
 import type { HistorySearchInput } from '../core/history.ts';
 import { USAGE_RANGES, type UsageInput } from '../core/usageReport.ts';
 import { INPUT_DEVICE_PREFERENCES } from '../core/wheel.ts';
@@ -69,6 +71,7 @@ export const SavedDevicePref = z.preprocess(
   z.union([
     z.enum(INPUT_DEVICE_PREFERENCES),
     z.boolean(),
+    z.number(),
     z.object({ projectId: ProjectId, agentId: AgentId }),
   ]),
 );
@@ -92,3 +95,9 @@ export const SavedUsageInput = z.object({
   project: z.string().catch(''),
   account: z.string().catch(''),
 }) as unknown as z.ZodType<UsageInput>;
+
+/** A task, ask or board write not yet taken by the server; it was checked when queued. */
+export const SavedTaskWrite = z.object({
+  seq: z.number(),
+  op: z.looseObject({ kind: z.string() }),
+}) as unknown as z.ZodType<QueuedWrite<TaskWrite>>;

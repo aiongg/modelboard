@@ -1,0 +1,177 @@
+import {
+  placeOnBoard,
+  removeFromBoard,
+  type Ask,
+  type AskAnswer,
+  type AskId,
+  type BoardSlot,
+  type BoardSlotRef,
+  type CloseTaskInput,
+  type CreateTaskInput,
+  type FeedAgent,
+  type ProjectId,
+  type Task,
+  type TaskId,
+  type Timestamp,
+  type UpdateTaskPatch,
+} from '@modelboard/shared';
+import { definedFields } from './objects.ts';
+
+/** A write the owner made that the server may not have yet. Every one is safe to repeat. */
+export type TaskWrite =
+  | {
+      readonly kind: 'create';
+      readonly projectId: ProjectId;
+      readonly input: CreateTaskInput;
+      readonly at: Timestamp;
+    }
+  | { readonly kind: 'update'; readonly taskId: TaskId; readonly patch: UpdateTaskPatch }
+  | {
+      readonly kind: 'close';
+      readonly taskId: TaskId;
+      readonly input: CloseTaskInput;
+      readonly at: Timestamp;
+    }
+  | { readonly kind: 'reopen'; readonly taskId: TaskId; readonly comment: string }
+  | { readonly kind: 'seen'; readonly taskId: TaskId; readonly at: Timestamp }
+  | {
+      readonly kind: 'answer';
+      readonly askId: AskId;
+      readonly answer: AskAnswer;
+      readonly at: Timestamp;
+    }
+  | { readonly kind: 'place'; readonly ref: BoardSlotRef; readonly index: number }
+  | { readonly kind: 'remove'; readonly ref: BoardSlotRef };
+
+/** Writes of one task, one ask, or the board run in order; others run independently. */
+export const writeLane = (write: TaskWrite): string => {
+  switch (write.kind) {
+    case 'create':
+      return `task:${write.input.id}`;
+    case 'answer':
+      return `ask:${write.askId}`;
+    case 'place':
+    case 'remove':
+      return 'board';
+    default:
+      return `task:${write.taskId}`;
+  }
+};
+
+/** A task as shown before the server answers its create; `number` 0 means not numbered yet. */
+const draftTask = (write: Extract<TaskWrite, { kind: 'create' }>): Task => ({
+  id: write.input.id,
+  projectId: write.projectId,
+  number: 0,
+  parentId: write.input.parentId ?? null,
+  requesterId: null,
+  rank: write.input.rank ?? 0,
+  title: write.input.title,
+  state: '',
+  lifecycle: 'open',
+  startWhenReady: write.input.startWhenReady ?? false,
+  ownerReview: write.input.ownerReview ?? false,
+  priority: write.input.priority ?? null,
+  starred: write.input.starred ?? false,
+  createdBy: 'owner',
+  aliases: write.input.aliases ?? [],
+  labels: write.input.labels ?? [],
+  pluginData: {},
+  closedBy: null,
+  closedAt: null,
+  closeSummary: null,
+  closeEvidence: [],
+  review: null,
+  lastTurn: null,
+  stall: null,
+  seenAt: write.at,
+  createdAt: write.at,
+  updatedAt: write.at,
+});
+
+/** `task` (undefined: not known yet) with the pending `writes` applied, oldest first. */
+export const withTaskWrites = (
+  task: Task | undefined,
+  taskId: TaskId,
+  writes: readonly TaskWrite[],
+): Task | undefined => {
+  let shown = task;
+  for (const write of writes) {
+    if (write.kind === 'create') {
+      if (write.input.id === taskId) shown ??= draftTask(write);
+      continue;
+    }
+    if (!shown || !('taskId' in write) || write.taskId !== taskId) continue;
+    switch (write.kind) {
+      case 'update':
+        shown = { ...shown, ...definedFields(write.patch) };
+        break;
+      case 'close':
+        shown = {
+          ...shown,
+          lifecycle: write.input.outcome,
+          closedBy: 'owner',
+          closedAt: write.at,
+          closeSummary: write.input.summary,
+          closeEvidence: write.input.evidence,
+          review: null,
+        };
+        break;
+      case 'reopen':
+        shown = {
+          ...shown,
+          lifecycle: 'open',
+          closedBy: null,
+          closedAt: null,
+          closeSummary: null,
+          closeEvidence: [],
+        };
+        break;
+      case 'seen':
+        if (shown.seenAt === null || shown.seenAt < write.at)
+          shown = { ...shown, seenAt: write.at };
+        break;
+    }
+  }
+  return shown;
+};
+
+/** `ask` with a pending answer applied. */
+export const withAskWrites = (ask: Ask, writes: readonly TaskWrite[]): Ask => {
+  let shown = ask;
+  for (const write of writes) {
+    if (write.kind !== 'answer' || write.askId !== ask.id || shown.answer !== null) continue;
+    shown = { ...shown, answer: write.answer, answeredBy: 'owner', answeredAt: write.at };
+  }
+  return shown;
+};
+
+/** The board's slots with the pending places and removes applied; a place that overflows is skipped. */
+export const withSlotWrites = (
+  slots: readonly BoardSlot[],
+  writes: readonly TaskWrite[],
+): BoardSlot[] => {
+  let shown = [...slots];
+  for (const write of writes) {
+    if (write.kind === 'place') shown = placeOnBoard(shown, write.ref, write.index) ?? shown;
+    else if (write.kind === 'remove') shown = removeFromBoard(shown, write.ref);
+  }
+  return shown;
+};
+
+/**
+ * An agent as an event reports it, merged with what was known. Workers on earlier releases
+ * send agents without `taskId` and `role`, which read as null; such an event keeps the known
+ * values. Only a snapshot may clear them.
+ */
+export const mergeFeedAgent = <T extends Pick<FeedAgent, 'taskId' | 'role'>>(
+  known: T | undefined,
+  incoming: T,
+): T =>
+  known === undefined
+    ? incoming
+    : {
+        ...incoming,
+        taskId: incoming.taskId ?? known.taskId,
+        role: incoming.role ?? known.role,
+      };

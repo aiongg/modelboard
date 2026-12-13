@@ -1,0 +1,46 @@
+import type { Ask, BoardSlot, MachineId, Task } from '@modelboard/shared';
+import type { TaskWrite } from '../core/taskWrites.ts';
+import type { BoardSlotGateway, TaskGateway } from '../ports/taskGateway.ts';
+
+/** Where the server's answers to writes go. */
+export interface WriteAnswers {
+  task(task: Task): void;
+  ask(ask: Ask, machine: MachineId | null): void;
+  slots(slots: readonly BoardSlot[]): void;
+  /** The machine an ask lives on. */
+  machineOfAsk(ask: Ask): MachineId | null;
+}
+
+/** Sends one pending write and hands the answer to the stores before it leaves the queue. */
+export const taskWriteSender =
+  (tasks: TaskGateway, board: BoardSlotGateway, answers: WriteAnswers) =>
+  async (write: TaskWrite): Promise<void> => {
+    switch (write.kind) {
+      case 'create':
+        answers.task((await tasks.createTask(write.projectId, write.input)).task);
+        return;
+      case 'update':
+        answers.task(await tasks.updateTask(write.taskId, write.patch));
+        return;
+      case 'close':
+        answers.task(await tasks.closeTask(write.taskId, write.input));
+        return;
+      case 'reopen':
+        answers.task(await tasks.reopenTask(write.taskId, write.comment));
+        return;
+      case 'seen':
+        answers.task(await tasks.markSeen(write.taskId));
+        return;
+      case 'answer': {
+        const ask = await tasks.answerAsk(write.askId, write.answer);
+        answers.ask(ask, answers.machineOfAsk(ask));
+        return;
+      }
+      case 'place':
+        answers.slots(await board.place(write.ref, write.index));
+        return;
+      case 'remove':
+        answers.slots(await board.remove(write.ref));
+        return;
+    }
+  };
