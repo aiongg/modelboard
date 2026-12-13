@@ -82,6 +82,8 @@ export interface BoardItemRepository {
   maxZ(boardId: BoardId): Promise<number | null>;
   insert(item: BoardItem): Promise<void>;
   update(item: BoardItem): Promise<void>;
+  /** Sets the items' creation times (a merge orders moved notes after the target's brief). */
+  setCreatedAt(createdAt: ReadonlyMap<ItemId, Timestamp>): Promise<void>;
   /** Moves every card of task `from` to task `to` (a merge). */
   moveToTask(from: TaskId, to: TaskId, updatedAt: Timestamp): Promise<void>;
   /** Succeeds when the item does not exist. */
@@ -131,7 +133,10 @@ export interface AgentRepository {
    * The one browser-owned field the host writes too: conditional, so a rename always wins.
    */
   setTitleIfDefault(id: AgentId, title: string, updatedAt: Timestamp): Promise<Agent | undefined>;
-  /** Closes (a time) or reopens (null) a chat; the api is its one writer. */
+  /**
+   * Closes (a time) or reopens (null) a chat; the api is its one writer. A merge closes task
+   * sessions that are not live.
+   */
   setClosed(id: AgentId, closedAt: Timestamp | null, updatedAt: Timestamp): Promise<void>;
   /** Makes a chat a session of `taskId`; written only by task use cases. */
   setTask(id: AgentId, taskId: TaskId, role: string | null, updatedAt: Timestamp): Promise<void>;

@@ -266,10 +266,28 @@ export const TASK_STATUSES = [
 export const TaskStatus = z.enum(TASK_STATUSES);
 export type TaskStatus = z.infer<typeof TaskStatus>;
 
+/**
+ * The task's live session, the one messages and handoffs go to: the newest one not closed (a
+ * merge closes the sessions it brought in after the live one), else the newest.
+ */
+export const liveSessionOf = <
+  T extends { readonly createdAt: string; readonly closedAt?: string | null },
+>(
+  sessions: readonly T[],
+): T | undefined => {
+  const newest = (list: readonly T[]): T | undefined =>
+    list.reduce<T | undefined>(
+      (last, s) => (last === undefined || s.createdAt > last.createdAt ? s : last),
+      undefined,
+    );
+  return newest(sessions.filter((s) => (s.closedAt ?? null) === null)) ?? newest(sessions);
+};
+
 export interface TaskStatusInput {
   task: Pick<Task, 'lifecycle' | 'review' | 'stall' | 'lastTurn'>;
   /** The task's sessions, in any order. */
-  sessions: readonly Pick<Agent, 'status' | 'turnStartedAt' | 'createdAt'>[];
+  sessions: readonly (Pick<Agent, 'status' | 'turnStartedAt' | 'createdAt'> &
+    Partial<Pick<Agent, 'closedAt'>>)[];
   /** The task's unanswered asks. */
   openAsks: readonly Pick<Ask, 'audience'>[];
   /** Dependencies not closed yet. */
@@ -301,10 +319,7 @@ export const deriveTaskStatus = ({
   if (task.review) return 'review';
   const running = sessions.some((s) => s.status === 'running');
   const queued = sessions.some((s) => s.status === 'queued');
-  const latest = sessions.reduce<TaskStatusInput['sessions'][number] | undefined>(
-    (last, s) => (last === undefined || s.createdAt > last.createdAt ? s : last),
-    undefined,
-  );
+  const latest = liveSessionOf(sessions);
   // A recorded stall is over once a session runs again, except a running one that went quiet.
   if (
     task.stall?.reason === 'no_output' ||

@@ -160,6 +160,16 @@ export class KyselyBoardItemRepository implements BoardItemRepository {
       await this.search?.reindexTask(before.task_id);
   }
 
+  async setCreatedAt(createdAt: ReadonlyMap<ItemId, Timestamp>): Promise<void> {
+    for (const [id, at] of createdAt) {
+      await this.db
+        .updateTable('board_items')
+        .set({ created_at: at })
+        .where('id', '=', id)
+        .execute();
+    }
+  }
+
   async moveToTask(from: TaskId, to: TaskId, updatedAt: Timestamp): Promise<void> {
     await this.db
       .updateTable('board_items')

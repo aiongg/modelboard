@@ -228,12 +228,15 @@ export class KyselyAgentRepository implements AgentRepository {
                 .whereRef('tasks.id', '=', 'agents.task_id')
                 .where('tasks.lifecycle', '=', 'open'),
             ),
+            // The live session: a merge closes the ones it brought in after it.
+            eb('agents.closed_at', 'is', null),
             eb.not(
               eb.exists(
                 eb
                   .selectFrom('agents as later')
                   .select('later.id')
                   .whereRef('later.task_id', '=', 'agents.task_id')
+                  .where('later.closed_at', 'is', null)
                   .whereRef('later.created_at', '>', 'agents.created_at'),
               ),
             ),

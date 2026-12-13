@@ -341,11 +341,28 @@ export class TasksStore {
     this.#deps.writes.push({ kind: 'merge', taskId: id, into, at: nowTimestamp() });
   }
 
-  /** A merge went through: both tasks, and the merged-into task's view read again. */
+  /** The owner's last merge the server refused, shown on both tasks until dismissed. */
+  mergeError = $state.raw<{
+    readonly taskId: TaskId;
+    readonly into: TaskId;
+    readonly message: string;
+  } | null>(null);
+
+  mergeRefused(id: TaskId, into: TaskId, error: unknown): void {
+    this.mergeError = { taskId: id, into, message: errorMessage(error) };
+  }
+
+  dismissMergeError(): void {
+    this.mergeError = null;
+  }
+
+  /** A merge went through: both tasks, and their views read again. */
   applyMerge(task: Task, merged: Task): void {
     this.applyTask(merged);
     this.applyTask(task);
-    if (this.#details.has(task.id)) void this.loadDetail(task.id).catch(() => undefined);
+    for (const id of [task.id, merged.id]) {
+      if (this.#details.has(id)) void this.loadDetail(id).catch(() => undefined);
+    }
   }
 
   /** The owner opened the task: its report is read. */
