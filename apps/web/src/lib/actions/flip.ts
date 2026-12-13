@@ -7,8 +7,7 @@ export const FLIP_KEY_ATTR = 'data-flip-key';
 /** How long a moved element takes to reach its new place. */
 export const FLIP_MS = 220;
 
-const reducedMotion = (): boolean =>
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const reducedMotion = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const running = new WeakMap<Element, Animation>();
 
@@ -24,7 +23,12 @@ export const measureFlip = (container: HTMLElement): Map<string, Rect> => {
     const key = el.getAttribute(FLIP_KEY_ATTR);
     if (key === null) continue;
     const r = el.getBoundingClientRect();
-    boxes.set(key, { x: r.left - origin.left, y: r.top - origin.top, width: r.width, height: r.height });
+    boxes.set(key, {
+      x: r.left - origin.left,
+      y: r.top - origin.top,
+      width: r.width,
+      height: r.height,
+    });
   }
   return boxes;
 };

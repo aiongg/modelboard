@@ -124,7 +124,7 @@
     }}
     onDragEnd={(ref: BoardSlotRef, slot: number | null) => {
       moving = null;
-      if (slot !== null) slots.place(ref, slot);
+      if (slot !== null && slots.slotOf(ref) !== slot) slots.place(ref, slot);
     }}
   />
 </div>

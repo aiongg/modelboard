@@ -122,7 +122,10 @@ describe('ZoomHandoff', () => {
 describe('clipInsets', () => {
   it('clips a container down to a rect inside it', () => {
     expect(
-      clipInsets({ x: 100, y: 50, width: 800, height: 600 }, { x: 150, y: 100, width: 200, height: 250 }),
+      clipInsets(
+        { x: 100, y: 50, width: 800, height: 600 },
+        { x: 150, y: 100, width: 200, height: 250 },
+      ),
     ).toEqual({ top: 50, right: 550, bottom: 300, left: 50 });
   });
 });

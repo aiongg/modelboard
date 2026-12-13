@@ -9,13 +9,11 @@ import { FLIP_KEY_ATTR } from './flip.ts';
  */
 export const ZOOM_STAGE_ATTR = 'data-zoom-stage';
 
-const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
+const EASE = 'cubic-bezier(0.33, 1, 0.68, 1)';
 
-const reducedMotion = (): boolean =>
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const reducedMotion = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const stage = (): HTMLElement | null =>
-  document.querySelector<HTMLElement>(`[${ZOOM_STAGE_ATTR}]`);
+const stage = (): HTMLElement | null => document.querySelector<HTMLElement>(`[${ZOOM_STAGE_ATTR}]`);
 
 /** An element's place on screen, as a plain box. */
 export const rectOf = (el: Element): Rect => {
@@ -68,7 +66,7 @@ export const zoomOut = (tile: HTMLElement): void => {
       borderRadius: `${String(radius)}px`,
       opacity,
     });
-    const animation = surface.animate([frame(from, 0, 1), frame(to, 12, 0.2)], {
+    const animation = surface.animate([frame(from, 0, 1), frame(to, 12, 0.4)], {
       duration: ZOOM_MS,
       easing: EASE,
       fill: 'forwards',
@@ -80,10 +78,7 @@ export const zoomOut = (tile: HTMLElement): void => {
     animation.oncancel = remove;
   }
   tile.animate(
-    [
-      { boxShadow: '0 0 0 3px var(--color-accent)' },
-      { boxShadow: '0 0 0 3px transparent' },
-    ],
+    [{ boxShadow: '0 0 0 3px var(--color-accent)' }, { boxShadow: '0 0 0 3px transparent' }],
     { duration: 900, delay: ZOOM_MS, easing: 'ease-out' },
   );
 };

@@ -62,7 +62,7 @@
           <TaskStatusIcon status={tile.status} unread={tile.unread} />
         </span>
       </span>
-      <span class="title" class:unread={tile.unread}>{tile.title}</span>
+      <span class="title">{tile.title}</span>
       {#if tile.body !== ''}
         <span class="body">{tile.body}</span>
       {/if}
@@ -191,10 +191,6 @@
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     line-clamp: 2;
-  }
-
-  .title.unread {
-    font-weight: 650;
   }
 
   .body {

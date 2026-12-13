@@ -32,12 +32,11 @@
     onDragEnd: (ref: BoardSlotRef, slot: number | null) => void;
   }
 
-  let { slots, count, dragged, onOpen, onUnpin, onNewAt, onDragMove, onDragEnd }: Props =
-    $props();
+  let { slots, count, dragged, onOpen, onUnpin, onNewAt, onDragMove, onDragEnd }: Props = $props();
 
-  const empty = $derived.by(() => {
+  const positions = $derived.by(() => {
     const filled = new Set(slots.map((s) => s.index));
-    return Array.from({ length: count }, (_, i) => i).filter((i) => !filled.has(i));
+    return Array.from({ length: count }, (_, index) => ({ index, filled: filled.has(index) }));
   });
 
   const area = (index: number) =>
@@ -85,27 +84,31 @@
 </script>
 
 <div class="grid" class:dragging={dragged !== null} bind:this={grid}>
-  {#each empty as index (index)}
-    <button
-      type="button"
-      class="slot"
-      style={area(index)}
-      aria-label="Start a chat here"
-      title="Start a chat here"
-      {...{ [BOARD_SLOT_ATTR]: String(index) }}
-      onclick={(event) => {
-        onNewAt(index, rectOf(event.currentTarget));
-      }}
-    >
-      <Icon icon={Plus} size={18} />
-    </button>
+  <!--
+    Drops land on these fixed positions, never on the tiles above them: tiles slide while a drag
+    goes on, and let the pointer through to the positions meanwhile.
+  -->
+  {#each positions as { index, filled } (index)}
+    {#if filled}
+      <div class="target" style={area(index)} {...{ [BOARD_SLOT_ATTR]: String(index) }}></div>
+    {:else}
+      <button
+        type="button"
+        class="slot"
+        style={area(index)}
+        aria-label="Start a chat here"
+        title="Start a chat here"
+        {...{ [BOARD_SLOT_ATTR]: String(index) }}
+        onclick={(event) => {
+          onNewAt(index, rectOf(event.currentTarget));
+        }}
+      >
+        <Icon icon={Plus} size={18} />
+      </button>
+    {/if}
   {/each}
   {#each slots as slot (slot.id)}
-    <div
-      class="cell"
-      style={area(slot.index)}
-      {...{ [BOARD_SLOT_ATTR]: String(slot.index), [FLIP_KEY_ATTR]: slot.id }}
-    >
+    <div class="cell" style={area(slot.index)} {...{ [FLIP_KEY_ATTR]: slot.id }}>
       <TaskTile
         tile={slot.tile}
         placeholder={slot.id === dragged}
@@ -133,6 +136,7 @@
   }
 
   .slot,
+  .target,
   .cell {
     aspect-ratio: 4 / 5;
     min-width: 0;
@@ -165,7 +169,7 @@
     outline-offset: 2px;
   }
 
-  .grid.dragging .cell :global(.pin) {
-    display: none;
+  .grid.dragging .cell {
+    pointer-events: none;
   }
 </style>
