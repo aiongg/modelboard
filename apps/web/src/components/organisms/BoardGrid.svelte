@@ -43,6 +43,7 @@
     `grid-row: ${String(Math.floor(index / BOARD_COLUMNS) + 1)}; grid-column: ${String((index % BOARD_COLUMNS) + 1)}`;
 
   // One attachment per tile for its life, so a drag outlives the re-renders it causes.
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- attachment cache, not state
   const drags = new Map<string, Attachment<HTMLElement>>();
   const dragOf = (slot: BoardTileSlot): Attachment<HTMLElement> => {
     let drag = drags.get(slot.id);
@@ -66,16 +67,13 @@
   // Moves animate: measure before the DOM changes, play after.
   let grid = $state<HTMLElement | undefined>();
   let before: ReturnType<typeof measureFlip> | null = null;
+  /** What the layout depends on; the effects below run when it changes. */
+  const layout = $derived({ slots, count, dragged });
   $effect.pre(() => {
-    void slots;
-    void count;
-    void dragged;
-    if (grid) before = measureFlip(grid);
+    if (grid && layout.count > 0) before = measureFlip(grid);
   });
   $effect(() => {
-    void slots;
-    void count;
-    void dragged;
+    if (layout.count < 0) return;
     untrack(() => {
       if (grid && before) playFlip(grid, before);
       before = null;
