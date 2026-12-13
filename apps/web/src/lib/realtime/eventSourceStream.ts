@@ -2,14 +2,14 @@ import {
   apiPaths,
   ChatActivitySnapshot,
   machineApiPath,
-  WorkspaceEvent,
+  ProjectEvent,
   type MachineId,
 } from '@modelboard/shared';
 import type { z } from 'zod';
 import { reconnectDelay } from '../core/backoff.ts';
 import type { ConnectChatActivity } from '../ports/chatActivity.ts';
 import type { MachineRoutes } from '../ports/machines.ts';
-import type { ConnectWorkspaceEvents } from '../ports/workspaceEvents.ts';
+import type { ConnectProjectEvents } from '../ports/projectEvents.ts';
 import { onWake, type OnWake } from './wake.ts';
 
 /** The parts of the browser's `EventSource` the stream uses. */
@@ -111,7 +111,7 @@ const openEventSource = <T>(
 };
 
 /** Ids an event brings that later requests are about. */
-const eventIds = (event: WorkspaceEvent): string[] => {
+const eventIds = (event: ProjectEvent): string[] => {
   switch (event.type) {
     case 'board.item_upserted':
       return [event.item.id];
@@ -122,19 +122,19 @@ const eventIds = (event: WorkspaceEvent): string[] => {
   }
 };
 
-/** Workspace events over SSE, reconnecting until closed. */
+/** Project events over SSE, reconnecting until closed. */
 export const createEventSourceStreams =
-  (options: EventSourceStreamOptions = {}): ConnectWorkspaceEvents =>
-  (workspaceId, handlers) => {
-    const path = apiPaths.workspaceEvents(workspaceId);
+  (options: EventSourceStreamOptions = {}): ConnectProjectEvents =>
+  (projectId, handlers) => {
+    const path = apiPaths.projectEvents(projectId);
     return openEventSource(
       () => options.routes?.path(path) ?? path,
-      () => options.routes?.machineOf(workspaceId) ?? null,
-      WorkspaceEvent,
+      () => options.routes?.machineOf(projectId) ?? null,
+      ProjectEvent,
       {
         onOpen: handlers.onOpen,
         onEvent: (event) => {
-          options.routes?.follow(workspaceId, eventIds(event));
+          options.routes?.follow(projectId, eventIds(event));
           handlers.onEvent(event);
         },
       },
@@ -143,7 +143,7 @@ export const createEventSourceStreams =
   };
 
 /**
- * Chat activity of every workspace on one machine (`null`: this instance) over SSE; every
+ * Chat activity of every project on one machine (`null`: this instance) over SSE; every
  * (re)connect starts with a whole snapshot.
  */
 export const createChatActivityStream =
@@ -160,9 +160,9 @@ export const createChatActivityStream =
         onEvent: (snapshot) => {
           options.routes?.assign(
             machine,
-            snapshot.chats.flatMap((c) => [c.id, c.workspaceId]),
+            snapshot.chats.flatMap((c) => [c.id, c.projectId]),
           );
-          onSnapshot(snapshot.chats, snapshot.workspaces);
+          onSnapshot(snapshot.chats, snapshot.projects);
         },
       },
       options,

@@ -29,7 +29,7 @@ export const repoOfRemoteUrl = (url: string): string | null => {
 export const remoteIsRepo = (url: string, repo: string): boolean =>
   repoOfRemoteUrl(url)?.toLowerCase() === repo.toLowerCase();
 
-/** Where a pull request's head and base are fetched to in the workspace's clone. */
+/** Where a pull request's head and base are fetched to in the project's clone. */
 export const pullRequestRange = (number: number): GitRange & { base: string; head: string } => ({
   base: `refs/modelboard/pr-base/${String(number)}`,
   head: `refs/modelboard/pr/${String(number)}`,

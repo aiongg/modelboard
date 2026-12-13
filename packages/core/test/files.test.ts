@@ -2,8 +2,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { newAgentId, newItemId, newWorkspaceId } from '@modelboard/shared';
-import type { WorkspaceId } from '@modelboard/shared';
+import { newAgentId, newItemId, newProjectId } from '@modelboard/shared';
+import type { ProjectId } from '@modelboard/shared';
 import type { TextSearch, TextSearchHit, TextSearchOptions } from '../src/index.ts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { textHead } from '../src/domain/file-content.ts';
@@ -82,19 +82,19 @@ afterEach(async () => {
 const openProj = async (
   textSearch: TextSearch = NO_TEXT_SEARCH,
 ): Promise<{
-  id: WorkspaceId;
+  id: ProjectId;
   useCases: ReturnType<typeof makeUseCases>;
 }> => {
   await runMigrations({ db, dialect: 'sqlite' });
   const useCases = makeUseCases({ ...deps(), textSearch });
-  const { workspace } = await useCases.workspaces.openWorkspace({
-    id: newWorkspaceId(),
+  const { project } = await useCases.projects.openProject({
+    id: newProjectId(),
     path: '~/proj',
   });
-  return { id: workspace.id, useCases };
+  return { id: project.id, useCases };
 };
 
-describe('workspace files', () => {
+describe('project files', () => {
   it('lists folders first, without .git, dependency folders, ignored or escaping entries', async () => {
     const { id, useCases } = await openProj();
     const entries = await useCases.files.list(id, '');
@@ -141,7 +141,7 @@ describe('workspace files', () => {
     expect(proj.truncated).toBe(true);
   });
 
-  it('keeps every path inside the workspace folder', async () => {
+  it('keeps every path inside the project folder', async () => {
     const { id, useCases } = await openProj();
     for (const path of ['../secret.txt', '/etc/passwd', 'secret-link', 'outside-link/far.txt']) {
       await expect(useCases.files.read(id, path)).rejects.toBeInstanceOf(PathNotAllowedError);
@@ -203,7 +203,7 @@ describe('workspace files', () => {
     });
     await expect(
       board.create(agent.id, { kind: 'file', data: { path: '/etc/passwd' } }),
-    ).rejects.toThrow('not inside the workspace folder');
+    ).rejects.toThrow('not inside the project folder');
     const updated = await board.update(agent.id, created.itemId, {
       version: read.version,
       data: { path: './src/', line: null },
@@ -224,7 +224,7 @@ describe('text search', () => {
     ranges: [[10, 16]],
   });
 
-  it('keeps results inside the workspace folder, capped, with clipped lines', async () => {
+  it('keeps results inside the project folder, capped, with clipped lines', async () => {
     let asked: TextSearchOptions | undefined;
     const fake: TextSearch = {
       search: (_root, _query, options) => {
@@ -286,7 +286,7 @@ describe('file selection', () => {
     fs: new NodeFileSystem(home),
     github: NO_GITHUB,
     git: NO_GIT,
-    workspacePath: join(home, 'proj'),
+    projectPath: join(home, 'proj'),
   });
   const item = (data: object) =>
     ({ id: newItemId(), kind: 'file', data }) as unknown as Parameters<

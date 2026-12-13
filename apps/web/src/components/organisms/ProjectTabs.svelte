@@ -4,11 +4,11 @@
   import { drag } from '../../lib/actions/drag.ts';
   import { dropIndex, type TabSlot } from '../../lib/core/tabs.ts';
   import IconButton from '../atoms/IconButton.svelte';
-  import WorkspaceTab from '../molecules/WorkspaceTab.svelte';
-  import type { WorkspaceView } from '../types.ts';
+  import ProjectTab from '../molecules/ProjectTab.svelte';
+  import type { ProjectView } from '../types.ts';
 
   interface Props {
-    tabs: readonly WorkspaceView[];
+    tabs: readonly ProjectView[];
     activeId: string | null;
     onSelect: (id: string) => void;
     onClose: (id: string) => void;
@@ -150,12 +150,12 @@
   <div
     class="scroller"
     role="tablist"
-    aria-label="Open workspaces"
+    aria-label="Open projects"
     bind:this={scroller}
     {@attach holdStill}
   >
     {#each tabs as tab, index (tab.id)}
-      <WorkspaceTab
+      <ProjectTab
         label={tab.label}
         path={tab.path}
         machine={tab.machine}

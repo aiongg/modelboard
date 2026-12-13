@@ -44,7 +44,7 @@ const detailDocs = details.map((d) => `"${d.name}" (${d.kind}) ${d.doc}`).join('
 const listSpec = {
   name: BOARD_TOOL_NAMES.list,
   description:
-    'List the windows and notes on your Modelboard board (your workspace). Each item has an ' +
+    'List the windows and notes on your Modelboard board (your project). Each item has an ' +
     'itemId, kind, rect (world units) and a one-line summary; your own window has self: true. ' +
     `Kinds: ${kindDocs}.`,
   inputShape: {
@@ -69,7 +69,7 @@ const createSpec = {
     'Put a new item on your board, by default to the right of your window, where the user sees ' +
     'it. Use a note for output the user should keep in view, such as a long list, plan or ' +
     `report, and keep it up to date with ${BOARD_TOOL_NAMES.update}. Use a file window to show the ` +
-    'user a file you made, such as a screenshot or image you saved in the workspace folder. ' +
+    'user a file you made, such as a screenshot or image you saved in the project folder. ' +
     `Data by kind: ${createDocs}. ` +
     'Returns the itemId and version.',
   inputShape: {

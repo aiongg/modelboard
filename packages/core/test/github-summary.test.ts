@@ -73,7 +73,7 @@ const setup = () => {
   };
   const useCases = makeGithubSummaryUseCases({
     repos: {
-      workspaces: {
+      projects: {
         findById: (id: string) => Promise.resolve(id === 'w' ? { id, path: '/proj' } : undefined),
       },
       githubSummaries: {

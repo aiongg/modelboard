@@ -20,7 +20,7 @@ import type {
   WorkerHello,
   WorkerSlotState,
   WorkerStreamMessage,
-  WorkspaceEvent,
+  ProjectEvent,
 } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { HostEventBus } from '../link/event-bus.ts';
@@ -56,7 +56,7 @@ const ROW_SEQ_LIMIT = 2 ** 32;
  * above the whole transcript: give them a provisional seq, from the creation time so that an
  * update keeps its place.
  */
-const placeEntry = (event: WorkspaceEvent): WorkspaceEvent => {
+const placeEntry = (event: ProjectEvent): ProjectEvent => {
   if (event.type !== 'agent.entry' || event.entry.seq >= ROW_SEQ_LIMIT) return event;
   const seq = nextProvisionalSeq(0, Date.parse(event.entry.createdAt));
   return { ...event, entry: { ...event.entry, seq } };
@@ -418,7 +418,7 @@ export class WorkerSupervisor implements LinkCommands {
   #onMessage(link: WorkerLink, message: WorkerStreamMessage): void {
     switch (message.type) {
       case 'event':
-        this.#d.bus.publish(message.event.workspaceId, placeEntry(message.event.event));
+        this.#d.bus.publish(message.event.projectId, placeEntry(message.event.event));
         return;
       case 'slot':
         this.#onSlot(link, message.state);

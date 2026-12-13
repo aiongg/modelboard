@@ -1,5 +1,5 @@
 import { Board } from '@modelboard/shared';
-import type { BoardId, WorkspaceId } from '@modelboard/shared';
+import type { BoardId, ProjectId } from '@modelboard/shared';
 import type { Kysely, Selectable } from 'kysely';
 import type { BoardRepository } from '../../domain/ports.ts';
 import type { BoardsTable, Database } from '../db/schema.ts';
@@ -7,7 +7,7 @@ import type { BoardsTable, Database } from '../db/schema.ts';
 const toEntity = (row: Selectable<BoardsTable>): Board =>
   Board.parse({
     id: row.id,
-    workspaceId: row.workspace_id,
+    projectId: row.project_id,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   });
@@ -24,11 +24,11 @@ export class KyselyBoardRepository implements BoardRepository {
     return row && toEntity(row);
   }
 
-  async findByWorkspace(workspaceId: WorkspaceId): Promise<Board | undefined> {
+  async findByProject(projectId: ProjectId): Promise<Board | undefined> {
     const row = await this.db
       .selectFrom('boards')
       .selectAll()
-      .where('workspace_id', '=', workspaceId)
+      .where('project_id', '=', projectId)
       .executeTakeFirst();
     return row && toEntity(row);
   }
@@ -38,7 +38,7 @@ export class KyselyBoardRepository implements BoardRepository {
       .insertInto('boards')
       .values({
         id: board.id,
-        workspace_id: board.workspaceId,
+        project_id: board.projectId,
         created_at: board.createdAt,
         updated_at: board.updatedAt,
       })

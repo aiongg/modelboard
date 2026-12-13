@@ -9,7 +9,7 @@ import type {
   AgentStatus,
   EntryId,
   Timestamp,
-  WorkspaceId,
+  ProjectId,
 } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { EntryContent } from '../runtime/agent-runtime.ts';
@@ -47,7 +47,7 @@ export class AgentRecords {
   readonly #events: EventPublisher;
   readonly #clock: Clock;
   readonly #chains = new Map<AgentId, Promise<unknown>>();
-  readonly #workspaces = new Map<AgentId, WorkspaceId>();
+  readonly #projects = new Map<AgentId, ProjectId>();
   readonly #files: SessionFiles;
   readonly #tails = new Map<AgentId, LiveTail>();
   readonly #anchors = new Map<AgentId, MarkAnchor>();
@@ -70,7 +70,7 @@ export class AgentRecords {
   async get(id: AgentId): Promise<Agent> {
     const agent = await this.#repos.agents.findById(id);
     if (!agent) throw new NotFoundError('agent', id);
-    this.#workspaces.set(id, agent.workspaceId);
+    this.#projects.set(id, agent.projectId);
     return agent;
   }
 
@@ -121,11 +121,11 @@ export class AgentRecords {
    */
   publishEntry(id: AgentId, content: EntryContent): Promise<AgentEntry> {
     return this.serial(id, async () => {
-      const workspaceId = await this.#workspaceOf(id);
+      const projectId = await this.#projectOf(id);
       const tail = this.#tail(id);
       const { entry, isNew } = tail.put({ ...content, agentId: id, createdAt: this.#clock.now() });
       if (isNew) this.setAnchor(id, { afterEntryId: entry.id });
-      this.#events.publish(workspaceId, { type: 'agent.entry', entry });
+      this.#events.publish(projectId, { type: 'agent.entry', entry });
       return entry;
     });
   }
@@ -137,7 +137,7 @@ export class AgentRecords {
    */
   writeMark(id: AgentId, mark: MarkContent, anchor?: Partial<MarkAnchor>): Promise<AgentEntry> {
     return this.serial(id, async () => {
-      const workspaceId = await this.#workspaceOf(id);
+      const projectId = await this.#projectOf(id);
       const tail = this.#tails.get(id);
       const session = tail ? null : await this.#files.current(id);
       const at: MarkAnchor = {
@@ -161,7 +161,7 @@ export class AgentRecords {
       const entry = tail
         ? tail.put(draft).entry
         : { ...draft, seq: await this.#finalSeq(id, entryId, session) };
-      this.#events.publish(workspaceId, { type: 'agent.entry', entry });
+      this.#events.publish(projectId, { type: 'agent.entry', entry });
       return entry;
     });
   }
@@ -169,7 +169,7 @@ export class AgentRecords {
   /** Replaces a mark's fields (a permission decision) and publishes it in its place. */
   updateMark(id: AgentId, mark: MarkContent): Promise<AgentEntry | undefined> {
     return this.serial(id, async () => {
-      const workspaceId = await this.#workspaceOf(id);
+      const projectId = await this.#projectOf(id);
       const stored = await this.#repos.marks.update(mark.id, { data: markData(mark) });
       if (!stored) return undefined;
       const draft: AgentEntryDraft = { ...mark, agentId: id, createdAt: stored.createdAt };
@@ -177,7 +177,7 @@ export class AgentRecords {
       const entry = tail
         ? tail.put(draft).entry
         : { ...draft, seq: await this.#finalSeq(id, mark.id, null) };
-      this.#events.publish(workspaceId, { type: 'agent.entry', entry });
+      this.#events.publish(projectId, { type: 'agent.entry', entry });
       return entry;
     });
   }
@@ -217,8 +217,8 @@ export class AgentRecords {
       if (!tail) return;
       const seqs = tail.settle(keys, confirmed);
       if (seqs.length === 0) return;
-      const workspaceId = await this.#workspaceOf(id);
-      this.#events.publish(workspaceId, { type: 'agent.rekeyed', agentId: id, seqs });
+      const projectId = await this.#projectOf(id);
+      this.#events.publish(projectId, { type: 'agent.rekeyed', agentId: id, seqs });
     });
   }
 
@@ -236,7 +236,7 @@ export class AgentRecords {
       const next = { ...agent, ...change(agent, now), updatedAt: now };
       if (IN_TURN.has(next.status) && !IN_TURN.has(agent.status)) next.turnStartedAt = now;
       await this.#repos.agents.updateRuntime(id, next, next.updatedAt);
-      this.#events.publish(agent.workspaceId, { type: 'agent.upserted', agent: next });
+      this.#events.publish(agent.projectId, { type: 'agent.upserted', agent: next });
       return next;
     });
   }
@@ -249,15 +249,15 @@ export class AgentRecords {
   setTitleIfDefault(id: AgentId, title: string): Promise<void> {
     return this.serial(id, async () => {
       const agent = await this.#repos.agents.setTitleIfDefault(id, title, this.#clock.now());
-      if (agent) this.#events.publish(agent.workspaceId, { type: 'agent.upserted', agent });
+      if (agent) this.#events.publish(agent.projectId, { type: 'agent.upserted', agent });
     });
   }
 
   /** Publishes live partial text; never stored. */
   delta(id: AgentId, entryId: EntryId, kind: 'text' | 'thinking', text: string): void {
-    const workspaceId = this.#workspaces.get(id);
-    if (workspaceId === undefined) return;
-    this.#events.publish(workspaceId, { type: 'agent.delta', agentId: id, entryId, kind, text });
+    const projectId = this.#projects.get(id);
+    if (projectId === undefined) return;
+    this.#events.publish(projectId, { type: 'agent.delta', agentId: id, entryId, kind, text });
   }
 
   /** Where the mark sits in the merged transcript, for a process that keeps no live tail. */
@@ -289,7 +289,7 @@ export class AgentRecords {
     return tail;
   }
 
-  async #workspaceOf(id: AgentId): Promise<WorkspaceId> {
-    return this.#workspaces.get(id) ?? (await this.get(id)).workspaceId;
+  async #projectOf(id: AgentId): Promise<ProjectId> {
+    return this.#projects.get(id) ?? (await this.get(id)).projectId;
   }
 }

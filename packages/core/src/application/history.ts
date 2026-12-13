@@ -31,7 +31,7 @@ import type {
   IndexHit,
   IndexHits,
   IndexSummary,
-  ProjectFolder,
+  HistoryProjectFolder,
   SemanticSearch,
   TranscriptIndex,
 } from '../domain/transcript-index.ts';
@@ -40,7 +40,7 @@ export interface HistoryDeps {
   index: TranscriptIndex;
   /** Null: meaning-based search is turned off. */
   semantic: SemanticSearch | null;
-  projects: ProjectFolder;
+  projectFolders: HistoryProjectFolder;
   accounts: AccountDirectory;
   accountUuids: AccountUuidReader;
   homeDir: string;
@@ -92,7 +92,7 @@ const addCost = (a: HistoryUsageCost | undefined, b: HistoryUsageCost): HistoryU
       };
 
 export const makeHistoryUseCases = (deps: HistoryDeps) => {
-  const { index, semantic, projects, accounts, accountUuids, homeDir } = deps;
+  const { index, semantic, projectFolders, accounts, accountUuids, homeDir } = deps;
   const home = resolve(homeDir);
   const keyOf = (path: string): string => tildify(path, home);
   const rootPrefixes = [...new Set(deps.roots.map((r) => resolve(untildify(r, home))))]
@@ -115,7 +115,7 @@ export const makeHistoryUseCases = (deps: HistoryDeps) => {
     cwd: string | null,
   ): Promise<{ project: HistoryProject | null; worktree: string | null }> => {
     if (!cwd) return { project: null, worktree: null };
-    const path = await projects.fold(cwd);
+    const path = await projectFolders.fold(cwd);
     return { project: projectOf(path), worktree: cwd === path ? null : keyOf(cwd) };
   };
 
@@ -142,7 +142,7 @@ export const makeHistoryUseCases = (deps: HistoryDeps) => {
   const cwdsOfProject = async (key: string): Promise<string[]> => {
     const path = untildify(key, home);
     const cwds = (await index.mainCwds()).map((c) => c.cwd);
-    const folded = await Promise.all(cwds.map((c) => projects.fold(c)));
+    const folded = await Promise.all(cwds.map((c) => projectFolders.fold(c)));
     return cwds.filter((_, i) => folded[i] === path);
   };
 
@@ -320,7 +320,7 @@ export const makeHistoryUseCases = (deps: HistoryDeps) => {
     projects: async (): Promise<HistoryProjectsResponse> => {
       const indexedAt = ts(await index.indexedAt());
       const cwds = await index.mainCwds();
-      const folded = await Promise.all(cwds.map((c) => projects.fold(c.cwd)));
+      const folded = await Promise.all(cwds.map((c) => projectFolders.fold(c.cwd)));
       const by = new Map<string, { last: string | null; conversations: number }>();
       cwds.forEach((c, i) => {
         const path = folded[i] ?? c.cwd;

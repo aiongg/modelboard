@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ItemId, WorkspaceId } from '@modelboard/shared';
+  import type { ItemId, ProjectId } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
   import FilesScreen from '../components/organisms/FilesScreen.svelte';
   import {
@@ -9,16 +9,16 @@
     getRouter,
     getViewportStore,
   } from '../lib/state/context.ts';
-  import { workspaceFilesActions, workspaceFilesData } from './workspaceFiles.ts';
+  import { projectFilesActions, projectFilesData } from './projectFiles.ts';
   import { itemPath } from './itemRoutes.ts';
 
   interface Props {
-    workspaceId: WorkspaceId;
-    /** The top bar: the workspace switcher. */
+    projectId: ProjectId;
+    /** The top bar: the project switcher. */
     header: Snippet;
   }
 
-  let { workspaceId, header }: Props = $props();
+  let { projectId, header }: Props = $props();
 
   /** How often the changes are fetched again while the tab shows. */
   const CHANGES_POLL_MS = 5000;
@@ -29,11 +29,11 @@
   const filesStores = getFilesStores();
   const diffStores = getDiffStores();
 
-  const board = $derived(boards.get(workspaceId));
-  const fileStore = $derived(filesStores.get(workspaceId));
-  const diffStore = $derived(diffStores.get(workspaceId));
-  const files = $derived(workspaceFilesData(fileStore, diffStore));
-  const actions = $derived(workspaceFilesActions(fileStore, diffStore));
+  const board = $derived(boards.get(projectId));
+  const fileStore = $derived(filesStores.get(projectId));
+  const diffStore = $derived(diffStores.get(projectId));
+  const files = $derived(projectFilesData(fileStore, diffStore));
+  const actions = $derived(projectFilesActions(fileStore, diffStore));
 
   $effect(() => {
     const store = diffStore;
@@ -50,7 +50,7 @@
   /** Shows the item full screen; Back returns to the Files tab. */
   function show(id: ItemId | null) {
     const item = id === null ? undefined : board.items.get(id);
-    if (item) router.navigate(itemPath(workspaceId, item));
+    if (item) router.navigate(itemPath(projectId, item));
   }
 
   function openFile(path: string, line: number | null) {

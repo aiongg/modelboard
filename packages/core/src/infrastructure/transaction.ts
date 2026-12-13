@@ -14,14 +14,14 @@ import { KyselyBoardRepository } from './repositories/kysely-board-repository.ts
 import { KyselyGithubSummaryRepository } from './repositories/kysely-github-summary-repository.ts';
 import { KyselyLegacyEntryRepository } from './repositories/kysely-legacy-entry-repository.ts';
 import { KyselySettingsRepository } from './repositories/kysely-settings-repository.ts';
-import { KyselyWorkspaceRepository } from './repositories/kysely-workspace-repository.ts';
+import { KyselyProjectRepository } from './repositories/kysely-project-repository.ts';
 
 /** `logger` hears about rows this release cannot read, which listings leave out. */
 export const createRepositories = (
   db: Kysely<Database>,
   logger?: RepositoryLogger,
 ): Repositories => ({
-  workspaces: new KyselyWorkspaceRepository(db),
+  projects: new KyselyProjectRepository(db),
   boards: new KyselyBoardRepository(db),
   items: new KyselyBoardItemRepository(db, logger),
   agents: new KyselyAgentRepository(db),

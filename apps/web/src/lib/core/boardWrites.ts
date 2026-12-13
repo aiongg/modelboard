@@ -69,7 +69,7 @@ const titleFrom = (kind: ItemKind | null, data: Record<string, unknown> | null):
       return field('title') ?? field('repo');
     case 'file': {
       const path = field('path');
-      return path === null ? null : fileName(path) || 'Workspace folder';
+      return path === null ? null : fileName(path) || 'Project folder';
     }
     case 'diff': {
       const head = field('head');

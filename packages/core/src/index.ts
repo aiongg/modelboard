@@ -40,7 +40,7 @@ export type { ItemUseCases } from './application/items.ts';
 export type { SettingsUseCases } from './application/settings.ts';
 export { SPAWN_MAX } from './application/spawn-agents.ts';
 export type { SpawnAgents, SpawnAgentSpec, SpawnedAgent } from './application/spawn-agents.ts';
-export type { WorkspaceUseCases } from './application/workspaces.ts';
+export type { ProjectUseCases } from './application/projects.ts';
 export {
   ClaudeAccountDirectory,
   parseAccountTable,
@@ -63,7 +63,7 @@ export { ClaudeAuth, parseAuthStatus } from './infrastructure/claude-auth.ts';
 export { ClaudeLogins, loginError, loginUrl } from './infrastructure/claude-logins.ts';
 export { EmbedHelper } from './infrastructure/history/embed-helper.ts';
 export type { EmbedHelperOptions, HitSource } from './infrastructure/history/embed-helper.ts';
-export { GitProjectFolder } from './infrastructure/history/git-project-folder.ts';
+export { GitHistoryProjectFolder } from './infrastructure/history/git-project-folder.ts';
 export { SqliteTranscriptIndex } from './infrastructure/history/sqlite-transcript-index.ts';
 export { CachedGithub, NO_GITHUB } from './infrastructure/cached-github.ts';
 export { GitCli, NO_GIT } from './infrastructure/git-cli.ts';

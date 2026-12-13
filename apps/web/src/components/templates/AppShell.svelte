@@ -6,7 +6,7 @@
     nav?: Snippet | undefined;
     /** Left end of the top bar: the menu and search buttons. */
     start?: Snippet | undefined;
-    /** The workspace tabs or switcher, filling the rest of the top bar. */
+    /** The project tabs or switcher, filling the rest of the top bar. */
     tabs: Snippet;
     /** Right end of the top bar. */
     end?: Snippet | undefined;

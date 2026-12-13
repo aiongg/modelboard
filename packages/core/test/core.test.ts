@@ -5,7 +5,7 @@ import {
   newAgentId,
   newItemId,
   newMessageId,
-  newWorkspaceId,
+  newProjectId,
   openTabs,
   rectsOverlap,
 } from '@modelboard/shared';
@@ -18,8 +18,8 @@ import type {
   EntryId,
   PickupSnapshot,
   Timestamp,
-  WorkspaceEvent,
-  WorkspaceId,
+  ProjectEvent,
+  ProjectId,
 } from '@modelboard/shared';
 import { sql } from 'kysely';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -52,7 +52,7 @@ const ACCOUNTS: Account[] = [
 let home: string;
 let outside: string;
 let db: ReturnType<typeof createDatabase>['db'];
-let events: { workspaceId: string; event: WorkspaceEvent }[];
+let events: { projectId: string; event: ProjectEvent }[];
 
 /** Stores a legacy chat row (the pickup tests read rows as their transcript). */
 const seedLegacyRow = async (entry: AgentEntryDraft): Promise<void> => {
@@ -81,8 +81,8 @@ const setup = async () => {
     tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
     clock: systemClock,
     events: {
-      publish: (workspaceId: string, event: WorkspaceEvent) => {
-        events.push({ workspaceId, event });
+      publish: (projectId: string, event: ProjectEvent) => {
+        events.push({ projectId, event });
       },
     },
     fs,
@@ -115,7 +115,7 @@ afterEach(async () => {
 });
 
 describe('migrations', () => {
-  it('migrates a 0001 database with a note, dropping the workspace-less board', async () => {
+  it('migrates a 0001 database with a note, dropping the project-less board', async () => {
     await runMigrations({ db, dialect: 'sqlite' }, '0001_initial');
     const now = new Date().toISOString();
     await sql`insert into boards (id, name, created_at, updated_at) values ('b1', 'Old', ${now}, ${now})`.execute(
@@ -127,35 +127,35 @@ describe('migrations', () => {
     const { useCases } = await setup();
     expect(await db.selectFrom('board_items').selectAll().execute()).toEqual([]);
     expect(await db.selectFrom('boards').selectAll().execute()).toEqual([]);
-    const { workspace } = await useCases.workspaces.openWorkspace({
-      id: newWorkspaceId(),
+    const { project } = await useCases.projects.openProject({
+      id: newProjectId(),
       path: '~/proj',
     });
-    const snapshot = await useCases.workspaces.getBoardSnapshot(workspace.id);
-    expect(snapshot.board.workspaceId).toBe(workspace.id);
+    const snapshot = await useCases.projects.getBoardSnapshot(project.id);
+    expect(snapshot.board.projectId).toBe(project.id);
   });
 });
 
 describe('use cases', () => {
-  it('opens a workspace once per real path and keeps board items valid', async () => {
+  it('opens a project once per real path and keeps board items valid', async () => {
     const { useCases } = await setup();
-    const first = await useCases.workspaces.openWorkspace({ id: newWorkspaceId(), path: '~/proj' });
-    const again = await useCases.workspaces.openWorkspace({
-      id: newWorkspaceId(),
+    const first = await useCases.projects.openProject({ id: newProjectId(), path: '~/proj' });
+    const again = await useCases.projects.openProject({
+      id: newProjectId(),
       path: join(home, 'proj-link'),
     });
     expect(first.created).toBe(true);
     expect(again).toMatchObject({
       created: false,
-      workspace: { id: first.workspace.id, tabIndex: 0 },
+      project: { id: first.project.id, tabIndex: 0 },
     });
-    const second = await useCases.workspaces.openWorkspace({
-      id: newWorkspaceId(),
+    const second = await useCases.projects.openProject({
+      id: newProjectId(),
       path: '~/other',
     });
-    expect(second.workspace.tabIndex).toBe(1);
+    expect(second.project.tabIndex).toBe(1);
 
-    const { board } = await useCases.workspaces.getBoardSnapshot(first.workspace.id);
+    const { board } = await useCases.projects.getBoardSnapshot(first.project.id);
     const id = newItemId();
     const created = await useCases.items.createItem(board.id, { id, kind: 'note', x: 5, y: 5 });
     expect(created.item).toMatchObject({ width: 192, z: 1, data: { text: '', color: 'yellow' } });
@@ -170,7 +170,7 @@ describe('use cases', () => {
     );
 
     await useCases.settings.updateSettings({ windowSize: 'small' });
-    const { agent, item } = await useCases.agents.createAgent(first.workspace.id, {
+    const { agent, item } = await useCases.agents.createAgent(first.project.id, {
       agentId: newAgentId(),
       itemId: newItemId(),
       x: 0,
@@ -188,13 +188,13 @@ describe('use cases', () => {
     ).rejects.toBeInstanceOf(InvalidInputError);
 
     await useCases.items.deleteItem(id);
-    const snapshot = await useCases.workspaces.getBoardSnapshot(first.workspace.id);
+    const snapshot = await useCases.projects.getBoardSnapshot(first.project.id);
     expect(snapshot.items.map((i) => i.kind)).toEqual(['agent']);
     expect(snapshot.agents.map((a) => a.id)).toEqual([agent.id]);
     expect(events.map((e) => e.event.type)).toEqual([
-      'workspace.upserted',
-      'workspace.upserted',
-      'workspace.upserted',
+      'project.upserted',
+      'project.upserted',
+      'project.upserted',
       'board.item_upserted',
       'board.item_upserted',
       'agent.upserted',
@@ -205,19 +205,19 @@ describe('use cases', () => {
 
   it('moves a tab and renumbers the others, any number of times', async () => {
     const { useCases } = await setup();
-    const { workspaces } = useCases;
+    const { projects } = useCases;
     const ids = [];
     for (const name of ['a', 'b', 'c']) {
       mkdirSync(join(home, name));
-      const input = { id: newWorkspaceId(), path: join(home, name) };
-      ids.push((await workspaces.openWorkspace(input)).workspace.id);
+      const input = { id: newProjectId(), path: join(home, name) };
+      ids.push((await projects.openProject(input)).project.id);
     }
-    const [a, b, c] = ids as [WorkspaceId, WorkspaceId, WorkspaceId];
+    const [a, b, c] = ids as [ProjectId, ProjectId, ProjectId];
 
-    await workspaces.updateWorkspace(c, { tabIndex: 0 });
-    await workspaces.updateWorkspace(c, { tabIndex: 0 });
+    await projects.updateProject(c, { tabIndex: 0 });
+    await projects.updateProject(c, { tabIndex: 0 });
 
-    const order = openTabs(await workspaces.listWorkspaces()).map((w) => [w.id, w.tabIndex]);
+    const order = openTabs(await projects.listProjects()).map((w) => [w.id, w.tabIndex]);
     expect(order).toEqual([
       [c, 0],
       [a, 1],
@@ -227,18 +227,18 @@ describe('use cases', () => {
 
   it('spawns agents in a snapped row right of the parent, opening other folders', async () => {
     const { useCases } = await setup();
-    const { workspace } = await useCases.workspaces.openWorkspace({
-      id: newWorkspaceId(),
+    const { project } = await useCases.projects.openProject({
+      id: newProjectId(),
       path: '~/proj',
     });
-    const parent = await useCases.agents.createAgent(workspace.id, {
+    const parent = await useCases.agents.createAgent(project.id, {
       agentId: newAgentId(),
       itemId: newItemId(),
       x: 0,
       y: 0,
       model: 'opus',
     });
-    const { board } = await useCases.workspaces.getBoardSnapshot(workspace.id);
+    const { board } = await useCases.projects.getBoardSnapshot(project.id);
     // An obstacle where the second window would go.
     await useCases.items.createItem(board.id, { id: newItemId(), kind: 'note', x: 1500, y: 10 });
 
@@ -246,30 +246,30 @@ describe('use cases', () => {
     const spawned = await useCases.spawnAgents(parent.agent.id, [
       { title: 'One' },
       { title: 'Two' },
-      { title: 'Elsewhere', workspacePath: '~/other' },
+      { title: 'Elsewhere', projectPath: '~/other' },
     ]);
     const [one, two, elsewhere] = spawned;
     expect(one?.item).toMatchObject({ x: 600, y: 0, width: 576, height: 768 });
     expect(two?.item.x).toBeGreaterThanOrEqual(1500 + 192);
     expect(two && one && rectsOverlap(one.item, two.item)).toBe(false);
     expect(one?.agent).toMatchObject({ model: 'opus', parentAgentId: parent.agent.id });
-    expect(elsewhere?.agent.workspaceId).not.toBe(workspace.id);
-    // A browser that never streamed the new workspace hears of it through its own event.
-    const opened = events.filter((e) => e.event.type === 'workspace.upserted');
-    expect(opened.map((e) => e.workspaceId)).toEqual([elsewhere?.agent.workspaceId]);
+    expect(elsewhere?.agent.projectId).not.toBe(project.id);
+    // A browser that never streamed the new project hears of it through its own event.
+    const opened = events.filter((e) => e.event.type === 'project.upserted');
+    expect(opened.map((e) => e.projectId)).toEqual([elsewhere?.agent.projectId]);
     const event = opened[0]?.event;
-    expect(event?.type === 'workspace.upserted' && event.workspace.path).toBe(join(home, 'other'));
-    const workspaces = await useCases.workspaces.listWorkspaces();
-    expect(workspaces.map((w) => w.path).sort()).toEqual([join(home, 'other'), join(home, 'proj')]);
+    expect(event?.type === 'project.upserted' && event.project.path).toBe(join(home, 'other'));
+    const projects = await useCases.projects.listProjects();
+    expect(projects.map((w) => w.path).sort()).toEqual([join(home, 'other'), join(home, 'proj')]);
   });
 
   it('applies find-and-replace edits to a note on top of the current text', async () => {
     const { deps, useCases } = await setup();
-    const { workspace } = await useCases.workspaces.openWorkspace({
-      id: newWorkspaceId(),
+    const { project } = await useCases.projects.openProject({
+      id: newProjectId(),
       path: '~/proj',
     });
-    const { agent } = await useCases.agents.createAgent(workspace.id, {
+    const { agent } = await useCases.agents.createAgent(project.id, {
       agentId: newAgentId(),
       itemId: newItemId(),
       x: 0,
@@ -334,11 +334,11 @@ describe('use cases', () => {
 
   it('lets an agent keep a note next to its window without overwriting newer edits', async () => {
     const { deps, useCases } = await setup();
-    const { workspace } = await useCases.workspaces.openWorkspace({
-      id: newWorkspaceId(),
+    const { project } = await useCases.projects.openProject({
+      id: newProjectId(),
       path: '~/proj',
     });
-    const { agent } = await useCases.agents.createAgent(workspace.id, {
+    const { agent } = await useCases.agents.createAgent(project.id, {
       agentId: newAgentId(),
       itemId: newItemId(),
       x: 0,
@@ -405,11 +405,11 @@ describe('use cases', () => {
 
   it('lists agents by status', async () => {
     const { deps, useCases } = await setup();
-    const { workspace } = await useCases.workspaces.openWorkspace({
-      id: newWorkspaceId(),
+    const { project } = await useCases.projects.openProject({
+      id: newProjectId(),
       path: '~',
     });
-    const { agent } = await useCases.agents.createAgent(workspace.id, {
+    const { agent } = await useCases.agents.createAgent(project.id, {
       agentId: newAgentId(),
       itemId: newItemId(),
       x: 0,
@@ -429,11 +429,11 @@ describe('use cases', () => {
 
   it('keeps a manual handoff apart from a later one an earlier release wrote', async () => {
     const { deps, useCases } = await setup();
-    const { workspace } = await useCases.workspaces.openWorkspace({
-      id: newWorkspaceId(),
+    const { project } = await useCases.projects.openProject({
+      id: newProjectId(),
       path: '~',
     });
-    const { agent } = await useCases.agents.createAgent(workspace.id, {
+    const { agent } = await useCases.agents.createAgent(project.id, {
       agentId: newAgentId(),
       itemId: newItemId(),
       x: 0,
@@ -454,11 +454,11 @@ describe('use cases', () => {
 
   it('reads an agent window through the transcript reader', async () => {
     const { deps, useCases } = await setup();
-    const { workspace } = await useCases.workspaces.openWorkspace({
-      id: newWorkspaceId(),
+    const { project } = await useCases.projects.openProject({
+      id: newProjectId(),
       path: '~',
     });
-    const { agent, item } = await useCases.agents.createAgent(workspace.id, {
+    const { agent, item } = await useCases.agents.createAgent(project.id, {
       agentId: newAgentId(),
       itemId: newItemId(),
       x: 0,
@@ -505,11 +505,11 @@ describe('use cases', () => {
 
   it('picks up a long chat in a new window that waits, with a bounded digest, once per id', async () => {
     const { deps, useCases } = await setup();
-    const { workspace } = await useCases.workspaces.openWorkspace({
-      id: newWorkspaceId(),
+    const { project } = await useCases.projects.openProject({
+      id: newProjectId(),
       path: '~',
     });
-    const { agent: from, item: fromItem } = await useCases.agents.createAgent(workspace.id, {
+    const { agent: from, item: fromItem } = await useCases.agents.createAgent(project.id, {
       agentId: newAgentId(),
       itemId: newItemId(),
       x: 0,
@@ -581,7 +581,7 @@ describe('use cases', () => {
       effort: 'high',
       account: 'a',
       parentAgentId: from.id,
-      workspaceId: workspace.id,
+      projectId: project.id,
       pendingPickup: { agentId: from.id, itemId: fromItem.id, title: 'Parser rewrite' },
     });
     expect(picked.item).toMatchObject({ kind: 'agent', x: 1000, data: { agentId: input.agentId } });
@@ -707,11 +707,11 @@ describe('parseAccountTable', () => {
 describe('board items from a later release', () => {
   it('leaves items of an unknown kind out of listings and reports each once', async () => {
     const { deps, useCases } = await setup();
-    const { workspace } = await useCases.workspaces.openWorkspace({
-      id: newWorkspaceId(),
+    const { project } = await useCases.projects.openProject({
+      id: newProjectId(),
       path: '~/proj',
     });
-    const board = await deps.repos.boards.findByWorkspace(workspace.id);
+    const board = await deps.repos.boards.findByProject(project.id);
     if (!board) throw new Error('no board');
     const note = await useCases.items.createItem(board.id, {
       id: newItemId(),
@@ -741,7 +741,7 @@ describe('board items from a later release', () => {
     const warnings: object[] = [];
     const repos = createRepositories(db, { warn: (details) => warnings.push(details) });
     for (let i = 0; i < 2; i++) {
-      const items = await repos.items.listByWorkspace(workspace.id);
+      const items = await repos.items.listByProject(project.id);
       expect(items.map((item) => item.id)).toEqual([note.item.id]);
     }
     expect(await repos.items.findById(futureId)).toBeUndefined();

@@ -63,8 +63,8 @@ export interface KindReadContext {
   fs: FileSystem;
   github: GithubSource;
   git: GitSource;
-  /** Folder of the workspace the item is on. */
-  workspacePath: string;
+  /** Folder of the project the item is on. */
+  projectPath: string;
 }
 
 export interface KindCreateContext {
@@ -73,8 +73,8 @@ export interface KindCreateContext {
   rect: Rect;
   z: number;
   now: Timestamp;
-  /** Real path of the workspace folder. */
-  workspacePath: string;
+  /** Real path of the project folder. */
+  projectPath: string;
   /** The agent creating the item. */
   callerAgentId: AgentId;
 }
@@ -326,7 +326,7 @@ const FileCreateInput = z.strictObject({
   path: z
     .string()
     .describe(
-      "A file or folder in the workspace folder, relative to it or absolute; '' for the folder itself",
+      "A file or folder in the project folder, relative to it or absolute; '' for the folder itself",
     ),
   line: FileLine.optional(),
 });
@@ -337,27 +337,27 @@ const FileUpdateInput = z.strictObject({
     .transform((path, ctx) => {
       const normalized = path.startsWith('/') ? null : normalizeFilePath(path, '/');
       if (normalized === null) {
-        ctx.addIssue({ code: 'custom', message: 'Give a path relative to the workspace folder' });
+        ctx.addIssue({ code: 'custom', message: 'Give a path relative to the project folder' });
         return z.NEVER;
       }
       return normalized;
     })
-    .describe('A file or folder relative to the workspace folder')
+    .describe('A file or folder relative to the project folder')
     .optional(),
   line: FileLine.nullable().optional().describe('1-based line to highlight; null for none'),
 });
 
-const fileLabel = (item: FileItem): string => item.data.path || '(workspace folder)';
+const fileLabel = (item: FileItem): string => item.data.path || '(project folder)';
 
 const fileText = (item: FileItem, ctx: KindReadContext): Promise<string> =>
   item.data.selection
-    ? readSelectionForAgent(ctx.fs, ctx.workspacePath, item.data.path, item.data.selection)
-    : readFileForAgent(ctx.fs, ctx.workspacePath, item.data.path);
+    ? readSelectionForAgent(ctx.fs, ctx.projectPath, item.data.path, item.data.selection)
+    : readFileForAgent(ctx.fs, ctx.projectPath, item.data.path);
 
 const file: KindHandler<FileItem, typeof FileCreateInput> = {
   kind: 'file',
   description:
-    'a file window showing the user a file or folder of the workspace, such as an image, a ' +
+    'a file window showing the user a file or folder of the project, such as an image, a ' +
     'screenshot or a PDF you saved there',
   summary: (item) => {
     const line = item.data.line == null ? '' : `:${String(item.data.line)}`;
@@ -365,7 +365,7 @@ const file: KindHandler<FileItem, typeof FileCreateInput> = {
   },
   title: (item) => {
     const range = item.data.selection ? `:${selectionRange(item.data.selection)}` : '';
-    return clip(`${fileName(item.data.path) || 'Workspace folder'}${range}`, SUMMARY_MAX);
+    return clip(`${fileName(item.data.path) || 'Project folder'}${range}`, SUMMARY_MAX);
   },
   readDetails: {},
   read: async (item, _detail, ctx) => {
@@ -381,13 +381,13 @@ const file: KindHandler<FileItem, typeof FileCreateInput> = {
       : { ...data, content };
   },
   attachmentText: (item, ctx) => fileText(item, ctx),
-  attachmentImage: (item, ctx) => readImageForAgent(ctx.fs, ctx.workspacePath, item.data.path),
+  attachmentImage: (item, ctx) => readImageForAgent(ctx.fs, ctx.projectPath, item.data.path),
   create: {
     input: FileCreateInput,
     build: (input, ctx) => {
-      const path = normalizeFilePath(input.path, ctx.workspacePath);
+      const path = normalizeFilePath(input.path, ctx.projectPath);
       if (path === null) {
-        throw new InvalidInputError(`${input.path} is not inside the workspace folder`);
+        throw new InvalidInputError(`${input.path} is not inside the project folder`);
       }
       return {
         id: ctx.itemId,
@@ -452,10 +452,10 @@ const githubBlock = (info: GithubItemInfo): string => {
 /** The tracked items as text for an agent, or why they could not be read. */
 const githubText = async (
   item: GithubItem,
-  { github, workspacePath }: KindReadContext,
+  { github, projectPath }: KindReadContext,
 ): Promise<string> => {
   if (item.data.items.length === 0) return `${item.data.repo}: no issues or pull requests tracked`;
-  const result = await github.items(item.data.repo, item.data.items, workspacePath);
+  const result = await github.items(item.data.repo, item.data.items, projectPath);
   if (!result.ok) return `${item.data.repo}: could not read GitHub: ${result.message}`;
   return result.items.map(githubBlock).join('\n\n---\n\n');
 };
@@ -502,20 +502,19 @@ const DiffCreateInput = z.strictObject({
   path: z
     .string()
     .optional()
-    .describe('A changed file relative to the workspace folder; leave out for the list of files'),
+    .describe('A changed file relative to the project folder; leave out for the list of files'),
 });
 
 const normalizeDiffPath = (path: string, root: string): string => {
   const normalized = normalizeFilePath(path, root);
-  if (normalized === null)
-    throw new InvalidInputError(`${path} is not inside the workspace folder`);
+  if (normalized === null) throw new InvalidInputError(`${path} is not inside the project folder`);
   return normalized;
 };
 
 const diffKind: KindHandler<DiffItem, typeof DiffCreateInput> = {
   kind: 'diff',
   description:
-    'a window showing the user a git diff of the workspace: the uncommitted changes, or a branch ' +
+    'a window showing the user a git diff of the project: the uncommitted changes, or a branch ' +
     "against the main branch, as a list of changed files and each file's changes",
   summary: (item) =>
     clip(
@@ -530,9 +529,9 @@ const diffKind: KindHandler<DiffItem, typeof DiffCreateInput> = {
   readDetails: {},
   read: async (item, _detail, ctx) => ({
     ...item.data,
-    text: await diffTextForAgent(ctx.git, ctx.workspacePath, item.data),
+    text: await diffTextForAgent(ctx.git, ctx.projectPath, item.data),
   }),
-  attachmentText: (item, ctx) => diffTextForAgent(ctx.git, ctx.workspacePath, item.data),
+  attachmentText: (item, ctx) => diffTextForAgent(ctx.git, ctx.projectPath, item.data),
   create: {
     input: DiffCreateInput,
     build: (input, ctx) => ({
@@ -546,7 +545,7 @@ const diffKind: KindHandler<DiffItem, typeof DiffCreateInput> = {
       data: {
         base: input.base ?? null,
         head: input.head ?? null,
-        path: input.path === undefined ? null : normalizeDiffPath(input.path, ctx.workspacePath),
+        path: input.path === undefined ? null : normalizeDiffPath(input.path, ctx.projectPath),
       },
       createdAt: ctx.now,
       updatedAt: ctx.now,
@@ -562,7 +561,7 @@ const diffKind: KindHandler<DiffItem, typeof DiffCreateInput> = {
         if (path === null) return null;
         const normalized = path.startsWith('/') ? null : normalizeFilePath(path, '/');
         if (normalized === null) {
-          ctx.addIssue({ code: 'custom', message: 'Give a path relative to the workspace folder' });
+          ctx.addIssue({ code: 'custom', message: 'Give a path relative to the project folder' });
           return z.NEVER;
         }
         return normalized;

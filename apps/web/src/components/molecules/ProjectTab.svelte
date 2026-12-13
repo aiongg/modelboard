@@ -19,7 +19,7 @@
     sorting: boolean;
     /** Pixels the tab is drawn away from its place. */
     shift: number;
-    /** Name of the other machine the workspace lives on. */
+    /** Name of the other machine the project lives on. */
     machine?: string | null;
     offline?: boolean;
   }

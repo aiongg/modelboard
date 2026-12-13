@@ -21,7 +21,7 @@ import {
   isProvisionalSeq,
   newAgentId,
   newItemId,
-  newWorkspaceId,
+  newProjectId,
   PROVISIONAL_SEQ_MIN,
 } from '@modelboard/shared';
 import type { AgentEntry, AgentId, EntryId, Timestamp } from '@modelboard/shared';
@@ -78,12 +78,12 @@ beforeEach(async () => {
     transcripts: NO_TRANSCRIPTS,
     git: NO_GIT,
   });
-  const { workspace } = await useCases.workspaces.openWorkspace({
-    id: newWorkspaceId(),
+  const { project } = await useCases.projects.openProject({
+    id: newProjectId(),
     path: cwd,
   });
   agentId = (
-    await useCases.agents.createAgent(workspace.id, {
+    await useCases.agents.createAgent(project.id, {
       agentId: newAgentId(),
       itemId: newItemId(),
       x: 0,

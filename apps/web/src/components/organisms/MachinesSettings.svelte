@@ -175,9 +175,7 @@
               </span>
             {/if}
             <span class="meta">
-              {machine.online
-                ? 'Online'
-                : 'Offline: its workspaces are unavailable until it returns'}
+              {machine.online ? 'Online' : 'Offline: its projects are unavailable until it returns'}
               {#if machine.release}· release {machine.release}{/if}
             </span>
             <label class="check">
@@ -277,7 +275,7 @@
     }}
   >
     <p class="confirm">
-      Remove {removing.name}? Its workspaces and agents leave this board and it can no longer be
+      Remove {removing.name}? Its projects and agents leave this board and it can no longer be
       controlled from here. They keep running on that computer. You can connect it again with a new
       code.
     </p>

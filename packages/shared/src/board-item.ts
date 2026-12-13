@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { Size } from './geometry.ts';
 import { DiffData } from './diff.ts';
-import { WorkspaceFilePath } from './fs.ts';
+import { ProjectFilePath } from './fs.ts';
 import { GithubData } from './github.ts';
 import { AgentId, BoardId, ItemId } from './ids.ts';
 import { GRID_SIZE } from './layout/grid.ts';
@@ -58,8 +58,8 @@ export const FILE_SIDEBAR_DEFAULT: FileSidebar = { width: 240, open: true };
 
 /** A file window: a file (`path` to it), or a folder (`path` to it) revealed in its sidebar. */
 export const FileData = z.object({
-  /** Relative to the workspace folder; `''` is the folder itself. */
-  path: WorkspaceFilePath,
+  /** Relative to the project folder; `''` is the folder itself. */
+  path: ProjectFilePath,
   /** 1-based line to scroll to and highlight; null clears it. */
   line: z.number().int().min(1).nullable().optional(),
   /** Lines the user selected to point an agent at; null or absent for none. */
@@ -191,7 +191,7 @@ export const defaultItemSize = (kind: ItemKind, windowSize: WindowSize): Size =>
 
 export const NOTE_DEFAULT_DATA: NoteData = { text: '', color: 'yellow' };
 
-/** A new file window shows the workspace folder. */
+/** A new file window shows the project folder. */
 export const FILE_DEFAULT_DATA: FileData = { path: '' };
 
 const Placement = {

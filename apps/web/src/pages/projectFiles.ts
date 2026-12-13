@@ -1,17 +1,13 @@
-import { fileName, type DiffData, type GitBranch, type WorkspaceId } from '@modelboard/shared';
-import type {
-  DiffWindowView,
-  WorkspaceFilesActions,
-  WorkspaceFilesData,
-} from '../components/types.ts';
+import { fileName, type DiffData, type GitBranch, type ProjectId } from '@modelboard/shared';
+import type { DiffWindowView, ProjectFilesActions, ProjectFilesData } from '../components/types.ts';
 import type { DiffStore } from '../lib/state/diffStore.svelte.ts';
 import type { FilesStore } from '../lib/state/filesStore.svelte.ts';
-import type { WorkspacesStore } from '../lib/state/workspacesStore.svelte.ts';
+import type { ProjectsStore } from '../lib/state/projectsStore.svelte.ts';
 
 const NO_BRANCHES: readonly GitBranch[] = [];
 
-/** A live view of one workspace's files over the stores: every field reads them when used. */
-export const workspaceFilesData = (files: FilesStore, diff: DiffStore): WorkspaceFilesData => ({
+/** A live view of one project's files over the stores: every field reads them when used. */
+export const projectFilesData = (files: FilesStore, diff: DiffStore): ProjectFilesData => ({
   file: (path) => files.file(path),
   get listings() {
     return files.listings;
@@ -30,10 +26,7 @@ export const workspaceFilesData = (files: FilesStore, diff: DiffStore): Workspac
   changeDiff: (path) => diff.changeDiff(path),
 });
 
-export const workspaceFilesActions = (
-  files: FilesStore,
-  diff: DiffStore,
-): WorkspaceFilesActions => ({
+export const projectFilesActions = (files: FilesStore, diff: DiffStore): ProjectFilesActions => ({
   onLoad: (path) => void files.load(path),
   onCheck: (path) => {
     void files.check(path).then((changed) => {
@@ -75,8 +68,8 @@ export const loadDiffWindow = (diff: DiffStore, data: DiffData, detail: boolean)
   void diff.loadBranches();
 };
 
-/** The name of the workspace's folder, the first crumb of its file windows. */
-export const workspaceFolderName = (workspaces: WorkspacesStore, id: WorkspaceId): string => {
-  const path = workspaces.all.get(id)?.path;
-  return path ? fileName(path) || path : 'Workspace';
+/** The name of the project's folder, the first crumb of its file windows. */
+export const projectFolderName = (projects: ProjectsStore, id: ProjectId): string => {
+  const path = projects.all.get(id)?.path;
+  return path ? fileName(path) || path : 'Project';
 };

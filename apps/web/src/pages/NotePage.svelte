@@ -1,25 +1,25 @@
 <script lang="ts">
-  import type { ItemId, NoteColor, WorkspaceId } from '@modelboard/shared';
+  import type { ItemId, NoteColor, ProjectId } from '@modelboard/shared';
   import NoteScreen from '../components/organisms/NoteScreen.svelte';
   import ItemFullscreen from '../components/templates/ItemFullscreen.svelte';
   import { splitNoteTitle } from '../lib/core/noteTitle.ts';
-  import { agentPath, workspacePath } from '../lib/routing/routes.ts';
+  import { agentPath, projectPath } from '../lib/routing/routes.ts';
   import { getAgentsStore, getBoardStores, getRouter } from '../lib/state/context.ts';
   import { agentChipView } from './itemChips.ts';
   import { backToBoard } from './itemRoutes.ts';
 
   interface Props {
-    workspaceId: WorkspaceId;
+    projectId: ProjectId;
     itemId: ItemId;
   }
 
-  let { workspaceId, itemId }: Props = $props();
+  let { projectId, itemId }: Props = $props();
 
   const agents = getAgentsStore();
   const boards = getBoardStores();
   const router = getRouter();
 
-  const board = $derived(boards.get(workspaceId));
+  const board = $derived(boards.get(projectId));
   const note = $derived.by(() => {
     const item = board.items.get(itemId);
     return item?.kind === 'note' ? item : null;
@@ -34,14 +34,14 @@
 
   function remove() {
     deleting = true;
-    backToBoard(router, workspaceId);
+    backToBoard(router, projectId);
     board.deleteItem(itemId);
   }
 
   // A link to a note this board doesn't have goes to the board.
   $effect(() => {
     if (board.loadState.kind !== 'ready' || note || deleting) return;
-    router.navigate(workspacePath(workspaceId), { replace: true });
+    router.navigate(projectPath(projectId), { replace: true });
   });
 </script>
 
@@ -56,7 +56,7 @@
       color={note.data.color}
       {source}
       onOpenSource={() => {
-        if (sourceId !== null) router.navigate(agentPath(workspaceId, sourceId));
+        if (sourceId !== null) router.navigate(agentPath(projectId, sourceId));
       }}
       onTextChange={(text: string) => {
         board.editNoteText(itemId, text);
@@ -68,7 +68,7 @@
         board.setNoteColor(itemId, color);
       }}
       onBack={() => {
-        backToBoard(router, workspaceId);
+        backToBoard(router, projectId);
       }}
       onDelete={remove}
     />

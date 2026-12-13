@@ -4,27 +4,27 @@ import type {
   FileEntry,
   FileStat,
   SearchFilesResponse,
-  WorkspaceId,
+  ProjectId,
 } from '@modelboard/shared';
 
 /**
- * Read-only files of a workspace folder; `path` is relative to it, `''` for the folder itself.
+ * Read-only files of a project folder; `path` is relative to it, `''` for the folder itself.
  * Rejects with `GatewayError`.
  */
 export interface FileGateway {
-  stat(workspaceId: WorkspaceId, path: string): Promise<FileStat>;
+  stat(projectId: ProjectId, path: string): Promise<FileStat>;
   /** Folders first, then files, each by name. */
-  list(workspaceId: WorkspaceId, path: string): Promise<FileEntry[]>;
-  read(workspaceId: WorkspaceId, path: string): Promise<FileContent>;
-  /** Every file path of the workspace, relative to its folder. */
-  all(workspaceId: WorkspaceId): Promise<AllFilesResponse>;
-  /** Lines of the workspace's files holding `query` as typed; `signal` cancels the search. */
+  list(projectId: ProjectId, path: string): Promise<FileEntry[]>;
+  read(projectId: ProjectId, path: string): Promise<FileContent>;
+  /** Every file path of the project, relative to its folder. */
+  all(projectId: ProjectId): Promise<AllFilesResponse>;
+  /** Lines of the project's files holding `query` as typed; `signal` cancels the search. */
   search(
-    workspaceId: WorkspaceId,
+    projectId: ProjectId,
     query: string,
     caseSensitive: boolean,
     signal?: AbortSignal,
   ): Promise<SearchFilesResponse>;
   /** Where the browser loads an image's or PDF's bytes from. */
-  rawUrl(workspaceId: WorkspaceId, path: string): string;
+  rawUrl(projectId: ProjectId, path: string): string;
 }

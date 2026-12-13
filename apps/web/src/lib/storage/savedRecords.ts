@@ -1,12 +1,22 @@
-import { MachineId, Workspace, type MessageAttachment, type Timestamp } from '@modelboard/shared';
+import {
+  AgentId,
+  MachineId,
+  Project,
+  ProjectId,
+  withProjectNames,
+  type MessageAttachment,
+  type Timestamp,
+} from '@modelboard/shared';
 import { z } from 'zod';
 import type { StoredMessage } from '../state/agentsStore.svelte.ts';
-import type { MachineWorkspaces } from '../state/workspacesStore.svelte.ts';
+import type { MachineProjects } from '../state/projectsStore.svelte.ts';
 import type { SaveOp } from '../sync/saveQueue.ts';
 import type { HistorySearchInput } from '../core/history.ts';
 import { USAGE_RANGES, type UsageInput } from '../core/usageReport.ts';
+import { INPUT_DEVICE_PREFERENCES } from '../core/wheel.ts';
 
 // This app wrote these records, so the checks only guard against corrupt or foreign data.
+// Records saved before workspaces were called projects pass through `withProjectNames`.
 
 export const SavedAttachments = z
   .array(z.object({ itemId: z.string() }))
@@ -24,28 +34,44 @@ export const SavedMessage = z.object({
   pickedUpFrom: z.object({ itemId: z.string().nullable(), title: z.string() }).optional(),
 }) as unknown as z.ZodType<StoredMessage>;
 
-export const SavedOps = z.array(
-  z.looseObject({
-    kind: z.enum([
-      'createItem',
-      'createAgent',
-      'openAgentWindow',
-      'pickUpAgent',
-      'updateItem',
-      'deleteItem',
-    ]),
-    itemId: z.string(),
-  }),
+export const SavedOps = z.preprocess(
+  withProjectNames,
+  z.array(
+    z.looseObject({
+      kind: z.enum([
+        'createItem',
+        'createAgent',
+        'openAgentWindow',
+        'pickUpAgent',
+        'updateItem',
+        'deleteItem',
+      ]),
+      itemId: z.string(),
+    }),
+  ),
 ) as unknown as z.ZodType<SaveOp[]>;
 
 export const SavedTimestamp = z.iso.datetime() as unknown as z.ZodType<Timestamp>;
 
 export const SavedMachineId = MachineId;
 
-export const SavedMachineWorkspaces = z.object({
-  homeDir: z.string(),
-  workspaces: z.array(Workspace),
-}) as unknown as z.ZodType<MachineWorkspaces>;
+export const SavedMachineProjects = z.preprocess(
+  (value) =>
+    typeof value === 'object' && value !== null && 'workspaces' in value
+      ? { ...value, projects: value.workspaces }
+      : value,
+  z.object({ homeDir: z.string(), projects: z.array(Project) }),
+) as unknown as z.ZodType<MachineProjects>;
+
+/** A device preference: the input device, a flag, or the last chat. */
+export const SavedDevicePref = z.preprocess(
+  withProjectNames,
+  z.union([
+    z.enum(INPUT_DEVICE_PREFERENCES),
+    z.boolean(),
+    z.object({ projectId: ProjectId, agentId: AgentId }),
+  ]),
+);
 
 /** The history search screen's query and filters; a field that doesn't parse falls back. */
 export const SavedHistorySearch = z.object({

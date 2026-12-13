@@ -1,14 +1,14 @@
 import type { EventPublisher } from '@modelboard/core';
-import type { HostEvent, WorkspaceEvent, WorkspaceId } from '@modelboard/shared';
+import type { HostEvent, ProjectEvent, ProjectId } from '@modelboard/shared';
 
 export type HostEventListener = (event: HostEvent) => void;
 
-/** Workspace events from the host, for the api's event stream. */
+/** Project events from the host, for the api's event stream. */
 export class HostEventBus implements EventPublisher {
   readonly #listeners = new Set<HostEventListener>();
 
-  publish(workspaceId: WorkspaceId, event: WorkspaceEvent): void {
-    for (const listener of this.#listeners) listener({ workspaceId, event });
+  publish(projectId: ProjectId, event: ProjectEvent): void {
+    for (const listener of this.#listeners) listener({ projectId, event });
   }
 
   subscribe(listener: HostEventListener): () => void {

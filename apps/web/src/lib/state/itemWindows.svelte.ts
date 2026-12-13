@@ -41,7 +41,7 @@ export class ItemWindows {
     return this.#createItem(centre, { kind: 'note', data: { ...NOTE_DEFAULT_DATA } });
   }
 
-  /** Creates a file window on the workspace folder in the free spot nearest `centre`; returns its id. */
+  /** Creates a file window on the project folder in the free spot nearest `centre`; returns its id. */
   createFile(centre: Point): ItemId | null {
     return this.#createItem(centre, { kind: 'file', data: { ...FILE_DEFAULT_DATA, fit: true } });
   }

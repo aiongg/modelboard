@@ -25,7 +25,7 @@ const tail = (segments: readonly string[], count: number): string =>
  * Tab label per path: the shortest run of trailing path segments that no other path in the
  * list shares, e.g. `modelboard`, or `aiongg/modelboard` and `old/modelboard` when two collide.
  */
-export const workspaceTabLabels = (paths: readonly string[]): Map<string, string> => {
+export const projectTabLabels = (paths: readonly string[]): Map<string, string> => {
   const unique = [...new Set(paths)];
   const segments = new Map(unique.map((p) => [p, segmentsOf(p)]));
   const labels = new Map<string, string>();

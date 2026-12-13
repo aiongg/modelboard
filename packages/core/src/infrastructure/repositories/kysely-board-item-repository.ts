@@ -1,4 +1,4 @@
-import { BoardItem, WorkspaceId } from '@modelboard/shared';
+import { BoardItem, ProjectId } from '@modelboard/shared';
 import type { AgentId, BoardId, ItemId } from '@modelboard/shared';
 import type { Kysely, Selectable } from 'kysely';
 import type { BoardItemRepository, LocatedItem } from '../../domain/ports.ts';
@@ -74,12 +74,12 @@ export class KyselyBoardItemRepository implements BoardItemRepository {
     return undefined;
   }
 
-  async listByWorkspace(workspaceId: WorkspaceId): Promise<BoardItem[]> {
+  async listByProject(projectId: ProjectId): Promise<BoardItem[]> {
     const rows = await this.db
       .selectFrom('board_items')
       .innerJoin('boards', 'boards.id', 'board_items.board_id')
       .selectAll('board_items')
-      .where('boards.workspace_id', '=', workspaceId)
+      .where('boards.project_id', '=', projectId)
       .orderBy('board_items.z')
       .orderBy('board_items.created_at')
       .orderBy('board_items.id')
@@ -92,12 +92,12 @@ export class KyselyBoardItemRepository implements BoardItemRepository {
       .selectFrom('board_items')
       .innerJoin('boards', 'boards.id', 'board_items.board_id')
       .selectAll('board_items')
-      .select('boards.workspace_id')
+      .select('boards.project_id')
       .where('board_items.id', '=', id)
       .executeTakeFirst();
     // An item this release cannot read is not found.
     const item = row && this.#readable(row);
-    return item && { item, workspaceId: WorkspaceId.parse(row.workspace_id) };
+    return item && { item, projectId: ProjectId.parse(row.project_id) };
   }
 
   async findByAgent(agentId: AgentId): Promise<LocatedItem | undefined> {
@@ -105,10 +105,10 @@ export class KyselyBoardItemRepository implements BoardItemRepository {
       .selectFrom('board_items')
       .innerJoin('boards', 'boards.id', 'board_items.board_id')
       .selectAll('board_items')
-      .select('boards.workspace_id')
+      .select('boards.project_id')
       .where('board_items.agent_id', '=', agentId)
       .executeTakeFirst();
-    return row && { item: toEntity(row), workspaceId: WorkspaceId.parse(row.workspace_id) };
+    return row && { item: toEntity(row), projectId: ProjectId.parse(row.project_id) };
   }
 
   async maxZ(boardId: BoardId): Promise<number | null> {

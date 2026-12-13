@@ -1,6 +1,6 @@
 import { joinPath, type FileEntry } from '@modelboard/shared';
 
-/** The folders holding `path`, outermost first, starting with the workspace folder `''`. */
+/** The folders holding `path`, outermost first, starting with the project folder `''`. */
 export const ancestorFolders = (path: string): string[] => {
   const folders = [''];
   const segments = path === '' ? [] : path.split('/');
@@ -19,7 +19,7 @@ export interface TreeRow {
   path: string;
   name: string;
   kind: FileEntry['kind'];
-  /** 0 for entries of the workspace folder. */
+  /** 0 for entries of the project folder. */
   depth: number;
   /** Folders: shown open. */
   expanded: boolean;
@@ -28,7 +28,7 @@ export interface TreeRow {
 }
 
 /**
- * The visible rows of a folder tree: the workspace folder's entries, and inside each expanded
+ * The visible rows of a folder tree: the project folder's entries, and inside each expanded
  * folder its entries, depth first. `listings` holds the folders loaded so far.
  */
 export const treeRows = (

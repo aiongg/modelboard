@@ -5,7 +5,7 @@ import type {
   AgentRuntimeFields,
   AgentStatus,
   Timestamp,
-  WorkspaceId,
+  ProjectId,
 } from '@modelboard/shared';
 import type { Kysely, Selectable } from 'kysely';
 import type { AgentRepository, HandoffDue } from '../../domain/ports.ts';
@@ -33,7 +33,7 @@ const toEntity = (row: Selectable<AgentsTable>): Agent => {
   const pickup = toPickup(row.pending_pickup);
   return Agent.parse({
     id: row.id,
-    workspaceId: row.workspace_id,
+    projectId: row.project_id,
     title: row.title,
     model: row.model,
     effort: row.effort,
@@ -92,11 +92,11 @@ const configColumns = (f: AgentConfigFields) => ({
 export class KyselyAgentRepository implements AgentRepository {
   constructor(private readonly db: Kysely<Database>) {}
 
-  async listByWorkspace(workspaceId: WorkspaceId): Promise<Agent[]> {
+  async listByProject(projectId: ProjectId): Promise<Agent[]> {
     const rows = await this.db
       .selectFrom('agents')
       .selectAll()
-      .where('workspace_id', '=', workspaceId)
+      .where('project_id', '=', projectId)
       .orderBy('created_at')
       .orderBy('id')
       .execute();
@@ -112,12 +112,12 @@ export class KyselyAgentRepository implements AgentRepository {
     return row && toEntity(row);
   }
 
-  async listClosedByWorkspace(workspaceId: WorkspaceId): Promise<Agent[]> {
+  async listClosedByProject(projectId: ProjectId): Promise<Agent[]> {
     const rows = await this.db
       .selectFrom('agents')
       .leftJoin('board_items', 'board_items.agent_id', 'agents.id')
       .selectAll('agents')
-      .where('agents.workspace_id', '=', workspaceId)
+      .where('agents.project_id', '=', projectId)
       .where('board_items.id', 'is', null)
       .orderBy((eb) => eb.fn.coalesce('agents.last_activity_at', 'agents.created_at'), 'desc')
       .orderBy('agents.id')
@@ -131,7 +131,7 @@ export class KyselyAgentRepository implements AgentRepository {
       .leftJoin('board_items', 'board_items.agent_id', 'agents.id')
       .select([
         'agents.id',
-        'agents.workspace_id',
+        'agents.project_id',
         'agents.title',
         'agents.status',
         'agents.turn_started_at',
@@ -160,7 +160,7 @@ export class KyselyAgentRepository implements AgentRepository {
     return rows.map((row) =>
       ChatActivity.parse({
         id: row.id,
-        workspaceId: row.workspace_id,
+        projectId: row.project_id,
         title: row.title,
         status: row.status,
         turnStartedAt: row.turn_started_at,
@@ -228,7 +228,7 @@ export class KyselyAgentRepository implements AgentRepository {
       .insertInto('agents')
       .values({
         id: agent.id,
-        workspace_id: agent.workspaceId,
+        project_id: agent.projectId,
         parent_agent_id: agent.parentAgentId,
         created_at: agent.createdAt,
         updated_at: agent.updatedAt,

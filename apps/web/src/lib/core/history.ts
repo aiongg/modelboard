@@ -189,7 +189,7 @@ export const messageRoles = (
 };
 
 /** `~/…` expanded with `homeDir`; other paths as they are; null without a home folder. */
-export const projectFolder = (key: string, homeDir: string): string | null => {
+export const historyProjectFolder = (key: string, homeDir: string): string | null => {
   if (key === '~') return homeDir === '' ? null : homeDir;
   if (key.startsWith('~/'))
     return homeDir === '' ? null : `${homeDir.replace(/\/$/, '')}${key.slice(1)}`;

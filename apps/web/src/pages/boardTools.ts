@@ -15,7 +15,7 @@ import { agentUploadActions } from './fileUploads.ts';
 const FIT_PADDING = 48;
 
 export interface ToolsScope extends BoardScope {
-  /** New agents' model, effort and account, from the workspace machine's settings. */
+  /** New agents' model, effort and account, from the project machine's settings. */
   readonly agentDefaults: AgentDefaults;
   /** The window last clicked or focused. */
   readonly activeId: ItemId | null;
@@ -28,7 +28,7 @@ export interface ToolsStores {
   readonly layout: LayoutStore;
 }
 
-/** The workspace page's actions that add or arrange windows: the tool rail and `BoardCommands`. */
+/** The project page's actions that add or arrange windows: the tool rail and `BoardCommands`. */
 export const boardTools = (
   scope: ToolsScope,
   { agents, uploads, camera, layout }: ToolsStores,
@@ -101,9 +101,7 @@ export const boardTools = (
     if (item?.kind !== 'agent') return;
     agents.setDraft(item.data.agentId, text);
     if (files.length > 0) {
-      agentUploadActions(board, agents, uploads, scope.workspaceId, item.data.agentId).attach(
-        files,
-      );
+      agentUploadActions(board, agents, uploads, scope.projectId, item.data.agentId).attach(files);
     }
     if (layout.compact) {
       nav.openItem(item.id);

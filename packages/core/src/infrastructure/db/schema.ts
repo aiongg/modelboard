@@ -2,7 +2,7 @@
  * The same on SQLite and PostgreSQL: booleans are 0/1 integers, timestamps ISO text, JSON columns
  * text. Numbers come back as numbers on both (see `database.ts`).
  */
-export interface WorkspacesTable {
+export interface ProjectsTable {
   id: string;
   path: string;
   open: number;
@@ -13,7 +13,7 @@ export interface WorkspacesTable {
 
 export interface BoardsTable {
   id: string;
-  workspace_id: string;
+  project_id: string;
   created_at: string;
   updated_at: string;
 }
@@ -37,7 +37,7 @@ export interface BoardItemsTable {
 
 export interface AgentsTable {
   id: string;
-  workspace_id: string;
+  project_id: string;
   title: string;
   model: string;
   effort: string;
@@ -119,7 +119,7 @@ export interface GithubSummariesTable {
 }
 
 export interface Database {
-  workspaces: WorkspacesTable;
+  projects: ProjectsTable;
   boards: BoardsTable;
   board_items: BoardItemsTable;
   agents: AgentsTable;

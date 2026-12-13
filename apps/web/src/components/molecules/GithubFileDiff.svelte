@@ -9,7 +9,7 @@
   interface Props {
     pr: GithubPullRequestInfo;
     access: GithubDiffAccess;
-    /** The changed file, relative to the workspace folder. */
+    /** The changed file, relative to the project folder. */
     path: string;
     /** Back to the list of changed files. */
     onBack: () => void;

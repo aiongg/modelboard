@@ -8,7 +8,7 @@ import type { ChatActivityStore } from '../lib/state/chatActivityStore.svelte.ts
 type AttentionSource = Pick<
   Agent,
   | 'id'
-  | 'workspaceId'
+  | 'projectId'
   | 'title'
   | 'status'
   | 'turnStartedAt'
@@ -23,7 +23,7 @@ const attention = (
   activity: AgentActivity,
 ): ChatAttention => ({
   id: chat.id,
-  workspaceId: chat.workspaceId,
+  projectId: chat.projectId,
   title: chat.title,
   activity,
   status: chat.status,
@@ -33,7 +33,7 @@ const attention = (
 });
 
 /**
- * Every workspace's chats as this device judges them: the shown workspace's from its live
+ * Every project's chats as this device judges them: the shown project's from its live
  * stores once its stream is open and its board loaded, so a read reply or an answered request
  * counts at once; the others from the server's feed, by status alone, since their cached
  * transcripts no longer update.
@@ -48,7 +48,7 @@ export const chatAttention = (
     ? live.chats.map(({ agent, closed }) => attention(agent, closed, agents.activity(agent)))
     : [];
   const others = chatActivity.chats
-    .filter((c) => c.workspaceId !== live?.workspaceId)
+    .filter((c) => c.projectId !== live?.projectId)
     .map((c) =>
       attention(
         c,

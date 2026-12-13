@@ -1,7 +1,7 @@
 <script lang="ts">
   import Menu from '@lucide/svelte/icons/menu';
   import Search from '@lucide/svelte/icons/search';
-  import type { WorkspaceId } from '@modelboard/shared';
+  import type { ProjectId } from '@modelboard/shared';
   import { flushSync, untrack } from 'svelte';
   import IconButton from '../components/atoms/IconButton.svelte';
   import LoadFailed from '../components/molecules/LoadFailed.svelte';
@@ -11,13 +11,13 @@
   import NoChatScreen from '../components/organisms/NoChatScreen.svelte';
   import SideNav from '../components/organisms/SideNav.svelte';
   import TabBar from '../components/organisms/TabBar.svelte';
-  import WorkspaceSwitcher from '../components/organisms/WorkspaceSwitcher.svelte';
-  import WorkspaceTabs from '../components/organisms/WorkspaceTabs.svelte';
+  import ProjectSwitcher from '../components/organisms/ProjectSwitcher.svelte';
+  import ProjectTabs from '../components/organisms/ProjectTabs.svelte';
   import AppShell from '../components/templates/AppShell.svelte';
   import { isMacPlatform } from '../lib/actions/keyboard.ts';
   import { retentionWarnings as retentionWarningsFor } from '../lib/core/retention.ts';
   import { resolveBindings, shortcutLabel } from '../lib/core/shortcuts.ts';
-  import { routePath, routeWorkspaceId } from '../lib/routing/routes.ts';
+  import { routePath, routeProjectId } from '../lib/routing/routes.ts';
   import { routeTab, type Tab } from '../lib/routing/tabs.ts';
   import {
     getAuthStore,
@@ -32,7 +32,7 @@
     getRouter,
     getSettingsStore,
     getViewportStore,
-    getWorkspacesStore,
+    getProjectsStore,
   } from '../lib/state/context.ts';
   import type { BoardCommands } from './boardCommands.ts';
   import EmptyPage from './EmptyPage.svelte';
@@ -49,10 +49,10 @@
   import { itemRouteOf, pageRouteOf, showRoute } from './shellRoute.ts';
   import { barTabs } from './shellTabs.ts';
   import UsagePage from './UsagePage.svelte';
-  import WorkspacePage from './WorkspacePage.svelte';
+  import ProjectPage from './ProjectPage.svelte';
 
   const auth = getAuthStore();
-  const workspaces = getWorkspacesStore();
+  const projects = getProjectsStore();
   const machines = getMachinesStore();
   const folders = getFoldersStore();
   const settings = getSettingsStore();
@@ -69,23 +69,23 @@
   const devicePrefs = getDevicePrefsStore();
 
   $effect(() => {
-    if (workspaces.loadState.kind !== 'ready') return;
-    showRoute(router, workspaces, layout, devicePrefs);
+    if (projects.loadState.kind !== 'ready') return;
+    showRoute(router, projects, layout, devicePrefs);
   });
 
-  const activeBoard = $derived(workspaces.activeId ? boards.get(workspaces.activeId) : null);
+  const activeBoard = $derived(projects.activeId ? boards.get(projects.activeId) : null);
   const pageRoute = $derived(pageRouteOf(router));
   const itemRoute = $derived(itemRouteOf(pageRoute));
   // Large screens focus the item's window on the board; small ones open it full screen.
   const focusRoute = $derived(layout.compact ? null : itemRoute);
   const fullscreen = $derived(
-    layout.compact && itemRoute?.workspaceId === workspaces.activeId ? itemRoute : null,
+    layout.compact && itemRoute?.projectId === projects.activeId ? itemRoute : null,
   );
   /** Small screens' tab; null on large screens, which have none. */
   const tab = $derived<Tab | null>(layout.compact ? routeTab(pageRoute) : null);
 
   const nav = new ShellNav({
-    workspaces,
+    projects,
     machines,
     agents: getAgentsStore(),
     chatActivity: getChatActivityStore(),
@@ -95,10 +95,10 @@
     tab: () => tab,
   });
   const {
-    selectWorkspace,
+    selectProject,
     openChat,
-    openWorkspaceChat,
-    pickWorkspace,
+    openProjectChat,
+    pickProject,
     selectTab,
     closeTab,
     openSettings,
@@ -107,7 +107,7 @@
     closeOverlay,
   } = shellActions({
     router,
-    workspaces,
+    projects,
     devicePrefs,
     camera: getViewportStore(),
     history: getHistoryStore(),
@@ -120,7 +120,7 @@
     const shown = fullscreen;
     if (shown?.kind !== 'agent') return;
     untrack(() => {
-      devicePrefs.setLastChat({ workspaceId: shown.workspaceId, agentId: shown.agentId });
+      devicePrefs.setLastChat({ projectId: shown.projectId, agentId: shown.agentId });
     });
   });
 
@@ -133,7 +133,7 @@
   /** The shown board's commands, while its page is mounted. */
   let boardCommands = $state.raw<BoardCommands | null>(null);
   const picker = new FolderPicking(
-    workspaces,
+    projects,
     machines,
     folders,
     boards,
@@ -141,7 +141,7 @@
     () => boardCommands,
   );
 
-  /** Starts a chat in the shown workspace, opened full screen with the composer focused. */
+  /** Starts a chat in the shown project, opened full screen with the composer focused. */
   const newChat = $derived(
     boardCommands
       ? () => {
@@ -163,14 +163,14 @@
 
   const onKeydown = shellKeydown({
     router,
-    workspaces,
+    projects,
     bindings,
     mac,
     boardCommands: () => boardCommands,
     fullscreen: () => fullscreen,
     tab: () => tab,
     openOmni,
-    selectWorkspace,
+    selectProject,
   });
 
   function logOut() {
@@ -194,13 +194,13 @@
     query={nav.query}
     onQuery={nav.setQuery}
     needsYou={nav.needsYouViews}
-    onSelectNeedsYou={openWorkspaceChat}
-    chatsWorkspace={nav.activeTab?.label ?? null}
+    onSelectNeedsYou={openProjectChat}
+    chatsProject={nav.activeTab?.label ?? null}
     chats={nav.chats}
     searchingChats={nav.searchingChats}
-    workspaces={nav.filteredWorkspaces}
+    projects={nav.filteredProjects}
     onSelectChat={openChat}
-    onSelectWorkspace={pickWorkspace}
+    onSelectProject={pickProject}
     onOpenFolder={() => {
       nav.leave();
       picker.show();
@@ -264,13 +264,13 @@
     onQuery={nav.setQuery}
     needsYou={nav.needsYouViews}
     recent={nav.recent}
-    onSelectChat={openWorkspaceChat}
-    closedWorkspace={nav.activeTab?.label ?? null}
+    onSelectChat={openProjectChat}
+    closedProject={nav.activeTab?.label ?? null}
     closed={nav.closed}
     onSelectClosed={openChat}
     searchingChats={nav.searchingChats}
-    workspaces={nav.filteredWorkspaces}
-    onSelectWorkspace={pickWorkspace}
+    projects={nav.filteredProjects}
+    onSelectProject={pickProject}
     {switcher}
     onNewChat={newChat}
     onSettings={() => {
@@ -294,19 +294,19 @@
 {/snippet}
 
 {#snippet switcher()}
-  <WorkspaceSwitcher
+  <ProjectSwitcher
     current={nav.activeTab ?? null}
-    workspaces={nav.workspaces}
-    onSelect={selectWorkspace}
+    projects={nav.projects}
+    onSelect={selectProject}
     onClose={closeTab}
     onOpenFolder={picker.show}
   />
 {/snippet}
 
 {#snippet filesScreen()}
-  {#if workspaces.activeId}
-    {#key workspaces.activeId}
-      <FilesPage workspaceId={workspaces.activeId} header={switcher} />
+  {#if projects.activeId}
+    {#key projects.activeId}
+      <FilesPage projectId={projects.activeId} header={switcher} />
     {/key}
   {/if}
 {/snippet}
@@ -336,30 +336,30 @@
     {#if layout.compact}
       {@render switcher()}
     {:else}
-      <WorkspaceTabs
+      <ProjectTabs
         tabs={nav.tabs}
-        activeId={workspaces.activeId}
-        onSelect={selectWorkspace}
+        activeId={projects.activeId}
+        onSelect={selectProject}
         onClose={closeTab}
         onOpenFolder={picker.show}
         onMove={(id: string, index: number) => {
-          workspaces.move(id as WorkspaceId, index);
+          projects.move(id as ProjectId, index);
         }}
       />
     {/if}
   {/snippet}
-  {#if workspaces.loadState.kind === 'failed'}
+  {#if projects.loadState.kind === 'failed'}
     <div class="notice">
       <LoadFailed
-        message={`Couldn't load workspaces: ${workspaces.loadState.message}`}
+        message={`Couldn't load projects: ${projects.loadState.message}`}
         onRetry={() => {
-          void workspaces.load();
+          void projects.load();
         }}
       />
     </div>
-  {:else if workspaces.activeId}
-    <WorkspacePage
-      workspaceId={workspaces.activeId}
+  {:else if projects.activeId}
+    <ProjectPage
+      projectId={projects.activeId}
       {focusRoute}
       {bindings}
       {mac}
@@ -370,8 +370,8 @@
         openOmni('/');
       }}
     />
-  {:else if workspaces.loadState.kind === 'ready' && routeWorkspaceId(router.route) === null}
-    <EmptyPage onOpenFolder={picker.show} onSelectWorkspace={selectWorkspace} />
+  {:else if projects.loadState.kind === 'ready' && routeProjectId(router.route) === null}
+    <EmptyPage onOpenFolder={picker.show} onSelectProject={selectProject} />
   {/if}
 
   {#snippet overlays()}
@@ -396,7 +396,7 @@
 
     {#if router.route.kind === 'settings'}
       <SettingsPage
-        workspaceId={router.route.workspaceId}
+        projectId={router.route.projectId}
         section={router.route.section}
         {retentionWarnings}
       />
@@ -423,7 +423,7 @@
       machines={picker.choices}
       machine={picker.machine}
       onMachine={picker.setMachine}
-      homeDir={workspaces.homeDirOf(picker.machineId)}
+      homeDir={projects.homeDirOf(picker.machineId)}
       listing={folders.listing}
       loading={folders.loading}
       error={folders.error}

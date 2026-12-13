@@ -39,7 +39,7 @@ import { historyRouter } from './routes/history.ts';
 import { healthHandler, metaRouter } from './routes/meta.ts';
 import { claudeAccountsRouter } from './routes/claude-accounts.ts';
 import { settingsRouter } from './routes/settings.ts';
-import { workspacesRouter } from './routes/workspaces.ts';
+import { projectsRouter } from './routes/projects.ts';
 
 export interface AppDeps {
   useCases: UseCases;
@@ -110,13 +110,19 @@ export const createApp = ({
   api.use('/hub', sessionGuard, hubLinkRouter(hubLink));
   api.use(guard);
   api.use(metaRouter(meta));
+  // `/workspaces…` is what projects' routes were called before, for browsers and hubs still on
+  // that release. Remove after the next release.
+  api.use((req, _res, next) => {
+    req.url = req.url.replace(/^\/workspaces(?=[/?]|$)/, '/projects');
+    next();
+  });
   api.use('/fs', fsRouter(useCases.fs));
-  api.use('/workspaces/:workspaceId/commands', commandsRouter(useCases.workspaces, host));
-  api.use('/workspaces/:workspaceId/files', filesRouter(useCases.files));
-  api.use('/workspaces/:workspaceId/uploads', uploadsRouter(useCases.files));
-  api.use('/workspaces/:workspaceId/diff', diffRouter(useCases.diff));
-  api.use('/workspaces/:workspaceId/github', githubRouter(useCases.github, githubSummaries));
-  api.use('/workspaces', workspacesRouter(useCases.workspaces, useCases.agents, hub));
+  api.use('/projects/:projectId/commands', commandsRouter(useCases.projects, host));
+  api.use('/projects/:projectId/files', filesRouter(useCases.files));
+  api.use('/projects/:projectId/uploads', uploadsRouter(useCases.files));
+  api.use('/projects/:projectId/diff', diffRouter(useCases.diff));
+  api.use('/projects/:projectId/github', githubRouter(useCases.github, githubSummaries));
+  api.use('/projects', projectsRouter(useCases.projects, useCases.agents, hub));
   api.use('/chats', chatsRouter(chatActivity));
   api.use('/history', historyRouter(history));
   api.use('/agents', agentsRouter(useCases.agents, useCases.items, host, useCases.settings));

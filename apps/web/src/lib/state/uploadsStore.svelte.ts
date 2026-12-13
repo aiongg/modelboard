@@ -73,7 +73,7 @@ export class UploadsStore {
     this.#aborts.set(itemId, abort);
     this.states.set(itemId, { progress: 0, error: null, retryable: false });
     try {
-      await this.#gateway.upload(upload.workspaceId, upload.uploadId, upload.name, upload.file, {
+      await this.#gateway.upload(upload.projectId, upload.uploadId, upload.name, upload.file, {
         signal: abort.signal,
         onProgress: (progress) => {
           if (!abort.signal.aborted)

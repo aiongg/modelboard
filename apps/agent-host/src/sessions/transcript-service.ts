@@ -19,7 +19,7 @@ import { findSessionFile } from './transcripts.ts';
 const MISSING_TEXT = 'Claude Code removed this part of the conversation.';
 
 export interface TranscriptServiceDeps {
-  repos: Pick<Repositories, 'agents' | 'workspaces' | 'sessions' | 'marks' | 'legacyEntries'>;
+  repos: Pick<Repositories, 'agents' | 'projects' | 'sessions' | 'marks' | 'legacyEntries'>;
   /** Reads marks and legacy rows together, so a prune moving rows between them is seen whole. */
   tx: TransactionRunner;
   /** Every Claude config directory a session file may be in. */
@@ -185,12 +185,12 @@ export class TranscriptService implements TranscriptReader {
     ]);
     if (!agent) throw new NotFoundError('agent', agentId);
     if (sessions.length === 0) return [];
-    const workspace = await repos.workspaces.findById(agent.workspaceId);
-    if (!workspace) throw new NotFoundError('workspace', agent.workspaceId);
+    const project = await repos.projects.findById(agent.projectId);
+    if (!project) throw new NotFoundError('project', agent.projectId);
     const files = await Promise.all(
       sessions.map(async (session) => ({
         session,
-        file: await this.#locate(session, workspace.path, dirs),
+        file: await this.#locate(session, project.path, dirs),
       })),
     );
     this.#indexes.evict(new Set(files.flatMap((f) => (f.file ? [f.file] : []))));

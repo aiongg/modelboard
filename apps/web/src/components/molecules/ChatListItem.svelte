@@ -17,11 +17,11 @@
     turnStartedAt: string | null;
     /** The chat has no window on the board. */
     closed: boolean;
-    /** Name of the chat's workspace, when the list mixes workspaces. */
-    workspace?: string | undefined;
+    /** Name of the chat's project, when the list mixes projects. */
+    project?: string | undefined;
     /** Name the activity next to its icon. */
     showStatus?: boolean;
-    /** Finger-sized two-line row: the title and time, then the activity and workspace. */
+    /** Finger-sized two-line row: the title and time, then the activity and project. */
     large?: boolean;
     onSelect: () => void;
   }
@@ -34,14 +34,14 @@
     status,
     turnStartedAt,
     closed,
-    workspace,
+    project,
     showStatus = false,
     large = false,
     onSelect,
   }: Props = $props();
 
   const meta = $derived(
-    [workspace, closed ? 'Closed' : undefined, large ? undefined : elapsed]
+    [project, closed ? 'Closed' : undefined, large ? undefined : elapsed]
       .filter((s) => s !== undefined && s !== '')
       .join(' · '),
   );

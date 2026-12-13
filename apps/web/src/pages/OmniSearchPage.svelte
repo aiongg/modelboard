@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { chatActivityAt, type AgentId, type Workspace } from '@modelboard/shared';
+  import { chatActivityAt, type AgentId, type Project } from '@modelboard/shared';
   import { flushSync, untrack } from 'svelte';
   import OmniSearch from '../components/organisms/OmniSearch.svelte';
   import { releaseFocus } from '../lib/actions/keyboard.ts';
@@ -14,7 +14,7 @@
     type OmniTarget,
   } from '../lib/core/omniSearch.ts';
   import { baseName } from '../lib/core/tabs.ts';
-  import { workspacePath, type SettingsSection } from '../lib/routing/routes.ts';
+  import { projectPath, type SettingsSection } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
     getBoardStores,
@@ -23,16 +23,16 @@
     getLayoutStore,
     getMachinesStore,
     getRouter,
-    getWorkspacesStore,
+    getProjectsStore,
   } from '../lib/state/context.ts';
   import type { BoardCommands } from './boardCommands.ts';
   import { SETTINGS_SECTION_VIEWS } from './settingsSections.ts';
-  import { workspaceMachine } from './workspaceMachine.ts';
+  import { projectMachine } from './projectMachine.ts';
 
   interface Props {
     open: boolean;
     initialQuery: string;
-    /** The shown board's commands; null when no workspace is shown. */
+    /** The shown board's commands; null when no project is shown. */
     commands: BoardCommands | null;
     onClose: () => void;
     onReopenChat: (agentId: AgentId) => void;
@@ -57,7 +57,7 @@
     onUsage,
   }: Props = $props();
 
-  const workspaces = getWorkspacesStore();
+  const projects = getProjectsStore();
   const machines = getMachinesStore();
   const boards = getBoardStores();
   const agents = getAgentsStore();
@@ -84,23 +84,23 @@
   ];
 
   let query = $state('');
-  /** The workspace whose file paths were read since the box opened; they are read once per open. */
+  /** The project whose file paths were read since the box opened; they are read once per open. */
   let filesReadFor = $state<string | null>(null);
 
-  const workspaceId = $derived(workspaces.activeId);
-  const fileStore = $derived(workspaceId === null ? null : filesStores.get(workspaceId));
+  const projectId = $derived(projects.activeId);
+  const fileStore = $derived(projectId === null ? null : filesStores.get(projectId));
   const parsed = $derived(parseOmniQuery(query));
   // Files and folders only show for a query, so an open box with no text asks for nothing.
   const searching = $derived(open && (parsed.text !== '' || parsed.scope === 'files'));
   const searchingFolders = $derived(
-    open && parsed.text !== '' && (parsed.scope === 'all' || parsed.scope === 'workspaces'),
+    open && parsed.text !== '' && (parsed.scope === 'all' || parsed.scope === 'projects'),
   );
   const sources = $derived(
     searchingFolders
       ? folderSources(
           // Folders are listed and opened on this instance.
-          workspaces.recent.filter((w) => workspaces.machineOf(w.id) === null).map((w) => w.path),
-          workspaces.homeDir,
+          projects.recent.filter((w) => projects.machineOf(w.id) === null).map((w) => w.path),
+          projects.homeDir,
           parsed,
         )
       : [],
@@ -115,8 +115,8 @@
 
   $effect(() => {
     const store = fileStore;
-    if (!searching || store === null || untrack(() => filesReadFor === store.workspaceId)) return;
-    filesReadFor = store.workspaceId;
+    if (!searching || store === null || untrack(() => filesReadFor === store.projectId)) return;
+    filesReadFor = store.projectId;
     store.loadAllFiles(0);
   });
 
@@ -130,27 +130,27 @@
 
   const recentAt = (timestamp: string): number => Date.parse(timestamp);
 
-  /** The workspace's path, after the name of the machine it lives on. */
-  const machineDetail = (w: Workspace): string => {
-    const { machine } = workspaceMachine(workspaces, machines, w);
-    return machine === null ? workspaces.pathOf(w) : `${machine}: ${workspaces.pathOf(w)}`;
+  /** The project's path, after the name of the machine it lives on. */
+  const machineDetail = (w: Project): string => {
+    const { machine } = projectMachine(projects, machines, w);
+    return machine === null ? projects.pathOf(w) : `${machine}: ${projects.pathOf(w)}`;
   };
 
   const candidates = $derived.by((): OmniCandidate[] => {
     if (!open) return [];
     const list: OmniCandidate[] = [];
-    for (const w of workspaces.recent) {
+    for (const w of projects.recent) {
       list.push({
-        key: `workspace:${w.id}`,
-        target: { kind: 'workspace', workspaceId: w.id },
+        key: `project:${w.id}`,
+        target: { kind: 'project', projectId: w.id },
         title: baseName(w.path),
         detail: machineDetail(w),
-        current: w.id === workspaceId,
+        current: w.id === projectId,
         recentAt: recentAt(w.lastOpenedAt),
       });
     }
 
-    const board = workspaceId === null ? null : boards.get(workspaceId);
+    const board = projectId === null ? null : boards.get(projectId);
     if (board) {
       for (const item of board.items.values()) {
         const label = itemLabel(item, (id) => agents.get(id)?.title ?? null);
@@ -209,7 +209,7 @@
       recentAt: null,
     });
 
-    if (fileStore !== null && filesReadFor === fileStore.workspaceId) {
+    if (fileStore !== null && filesReadFor === fileStore.projectId) {
       for (const path of fileStore.allFiles.data?.paths ?? []) {
         list.push({
           key: `file:${path}`,
@@ -222,7 +222,7 @@
       }
     }
 
-    const typed = typedFolder(parsed, workspaces.homeDir);
+    const typed = typedFolder(parsed, projects.homeDir);
     const folders: { name: string; path: string }[] = [];
     for (const [path, listing] of folderStore.listed) {
       if (listing === null || listing === 'loading') continue;
@@ -230,11 +230,11 @@
       folders.push(...listing.entries);
     }
     const known = new Set(
-      [...workspaces.all.values()]
-        .filter((w) => workspaces.machineOf(w.id) === null)
+      [...projects.all.values()]
+        .filter((w) => projects.machineOf(w.id) === null)
         .map((w) => w.path),
     );
-    list.push(...folderCandidates(folders, known, (path) => workspaces.displayPath(path)));
+    list.push(...folderCandidates(folders, known, (path) => projects.displayPath(path)));
     return list;
   });
 
@@ -273,10 +273,10 @@
   }
 
   async function openFolder(path: string) {
-    const workspace = await folderStore.openFromSearch(path);
-    if (workspace === null) return;
+    const project = await folderStore.openFromSearch(path);
+    if (project === null) return;
     onClose();
-    router.navigate(workspacePath(workspace.id));
+    router.navigate(projectPath(project.id));
   }
 
   function pick(target: OmniTarget) {
@@ -290,8 +290,8 @@
     flushSync();
     releaseFocus();
     switch (target.kind) {
-      case 'workspace':
-        router.navigate(workspacePath(target.workspaceId));
+      case 'project':
+        router.navigate(projectPath(target.projectId));
         return;
       case 'window':
         commands?.showItem(target.itemId);

@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   EmbedHelper,
-  GitProjectFolder,
+  GitHistoryProjectFolder,
   InvalidInputError,
   makeHistoryUseCases,
   NotFoundError,
@@ -188,7 +188,7 @@ const uuids: Record<string, string> = { '/cfg/alice': 'acct-a', '/cfg/bob': 'acc
 const deps = (over: Partial<HistoryDeps> = {}): HistoryDeps => ({
   index,
   semantic: null,
-  projects: new GitProjectFolder(),
+  projectFolders: new GitHistoryProjectFolder(),
   accounts: {
     list: () =>
       Promise.resolve(

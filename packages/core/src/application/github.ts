@@ -6,14 +6,14 @@ import type {
   GithubDiffFileResponse,
   GithubDiffResponse,
   GithubItemsResponse,
-  WorkspaceId,
+  ProjectId,
 } from '@modelboard/shared';
 import type { GitResult } from '../domain/ports.ts';
 import type { CoreDeps } from './deps.ts';
 import { diffFile } from './diff.ts';
 import { parseUnifiedDiff, patchSides, pullRequestRange, remoteIsRepo } from './github-diff.ts';
 
-/** The remote a workspace's clone fetches pull requests from. */
+/** The remote a project's clone fetches pull requests from. */
 const REMOTE = 'origin';
 
 const sideOfText = (text: string | null, binary: boolean, tooLarge: boolean): DiffSide => ({
@@ -23,11 +23,11 @@ const sideOfText = (text: string | null, binary: boolean, tooLarge: boolean): Di
 });
 
 export const makeGithubUseCases = ({ github, repos, git, fs }: CoreDeps) => {
-  /** `gh` runs in the workspace's folder. */
-  const folderOf = async (workspaceId: WorkspaceId): Promise<string> => {
-    const workspace = await repos.workspaces.findById(workspaceId);
-    if (!workspace) throw new NotFoundError('workspace', workspaceId);
-    return workspace.path;
+  /** `gh` runs in the project's folder. */
+  const folderOf = async (projectId: ProjectId): Promise<string> => {
+    const project = await repos.projects.findById(projectId);
+    if (!project) throw new NotFoundError('project', projectId);
+    return project.path;
   };
 
   /** The folder is a clone of `repo`, so its git can read the pull request. */
@@ -52,30 +52,30 @@ export const makeGithubUseCases = ({ github, repos, git, fs }: CoreDeps) => {
   return {
     /** The issues and pull requests as GitHub shows them now (or a few seconds ago). */
     items: async (
-      workspaceId: WorkspaceId,
+      projectId: ProjectId,
       repo: string,
       numbers: readonly number[],
-    ): Promise<GithubItemsResponse> => github.items(repo, numbers, await folderOf(workspaceId)),
+    ): Promise<GithubItemsResponse> => github.items(repo, numbers, await folderOf(projectId)),
 
     /** One issue or pull request with its full body, comments, reviews and checks. */
     detail: async (
-      workspaceId: WorkspaceId,
+      projectId: ProjectId,
       repo: string,
       number: number,
-    ): Promise<GithubDetailResponse> => github.detail(repo, number, await folderOf(workspaceId)),
+    ): Promise<GithubDetailResponse> => github.detail(repo, number, await folderOf(projectId)),
 
     /**
-     * A pull request's changed files: from the workspace's clone when its origin is `repo`
+     * A pull request's changed files: from the project's clone when its origin is `repo`
      * (fetched again each time), else from `gh pr diff`. A merged PR whose head the base already
      * holds has no changes in `base...head`, so it reads `gh pr diff` too.
      */
     diff: async (
-      workspaceId: WorkspaceId,
+      projectId: ProjectId,
       repo: string,
       number: number,
       base: string | null,
     ): Promise<GithubDiffResponse> => {
-      const cwd = await folderOf(workspaceId);
+      const cwd = await folderOf(projectId);
       if (await isCloneOf(cwd, repo)) {
         const fetched = await fetchPullRequest(cwd, number, base);
         if (!fetched.ok) return { ok: false, message: fetched.message };
@@ -105,13 +105,13 @@ export const makeGithubUseCases = ({ github, repos, git, fs }: CoreDeps) => {
 
     /** One changed file of a pull request, read the way `diff` reads the list. */
     diffFile: async (
-      workspaceId: WorkspaceId,
+      projectId: ProjectId,
       repo: string,
       number: number,
       base: string | null,
       path: string,
     ): Promise<GithubDiffFileResponse> => {
-      const cwd = await folderOf(workspaceId);
+      const cwd = await folderOf(projectId);
       if (await isCloneOf(cwd, repo)) {
         const range = pullRequestRange(number);
         let merged = await git.headInBase(cwd, range);

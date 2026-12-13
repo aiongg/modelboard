@@ -3,7 +3,7 @@
 
   interface Props {
     label: string;
-    /** Follows the label, e.g. the workspace the chats belong to. */
+    /** Follows the label, e.g. the project the chats belong to. */
     detail?: string | undefined;
     items: readonly T[];
     /** Rows shown until "Show all"; every row shows when null. */

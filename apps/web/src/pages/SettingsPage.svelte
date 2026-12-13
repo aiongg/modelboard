@@ -4,7 +4,7 @@
     MachineId,
     MachineSummary,
     UpdateSettingsPatch,
-    WorkspaceId,
+    ProjectId,
   } from '@modelboard/shared';
   import { untrack } from 'svelte';
   import Dialog from '../components/atoms/Dialog.svelte';
@@ -26,7 +26,7 @@
     parseRoute,
     SETTINGS_SECTIONS,
     settingsPath,
-    workspacePath,
+    projectPath,
     type SettingsSection,
   } from '../lib/routing/routes.ts';
   import {
@@ -43,14 +43,14 @@
   import { SETTINGS_SECTION_VIEWS } from './settingsSections.ts';
 
   interface Props {
-    /** The workspace underneath; null when none is open. */
-    workspaceId: WorkspaceId | null;
+    /** The project underneath; null when none is open. */
+    projectId: ProjectId | null;
     section: SettingsSection | null;
     /** Accounts, here and on every machine, where Claude Code deletes chat history early. */
     retentionWarnings: readonly RetentionWarning[];
   }
 
-  let { workspaceId, section, retentionWarnings }: Props = $props();
+  let { projectId, section, retentionWarnings }: Props = $props();
 
   const settings = getSettingsStore();
   const layout = getLayoutStore();
@@ -153,17 +153,17 @@
   /** A small screen stacks the section on the list; a large one swaps it in place. */
   function select(id: string) {
     const next = SETTINGS_SECTIONS.find((s) => s === id);
-    if (next) router.navigate(settingsPath(workspaceId, next), { replace: !layout.compact });
+    if (next) router.navigate(settingsPath(projectId, next), { replace: !layout.compact });
   }
 
   /** The browser's back when the list is behind, so history stays tidy. */
   function backToList() {
     if (router.from !== null && parseRoute(router.from).kind === 'settings') router.back();
-    else router.navigate(settingsPath(workspaceId), { replace: true });
+    else router.navigate(settingsPath(projectId), { replace: true });
   }
 
   function close() {
-    router.dismiss(workspaceId ? workspacePath(workspaceId) : '/');
+    router.dismiss(projectId ? projectPath(projectId) : '/');
   }
 
   function update(patch: UpdateSettingsPatch) {

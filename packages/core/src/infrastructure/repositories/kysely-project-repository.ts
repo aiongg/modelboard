@@ -1,11 +1,11 @@
-import { Workspace } from '@modelboard/shared';
-import type { WorkspaceId } from '@modelboard/shared';
+import { Project } from '@modelboard/shared';
+import type { ProjectId } from '@modelboard/shared';
 import type { Kysely, Selectable } from 'kysely';
-import type { WorkspaceRepository } from '../../domain/ports.ts';
-import type { Database, WorkspacesTable } from '../db/schema.ts';
+import type { ProjectRepository } from '../../domain/ports.ts';
+import type { Database, ProjectsTable } from '../db/schema.ts';
 
-const toEntity = (row: Selectable<WorkspacesTable>): Workspace =>
-  Workspace.parse({
+const toEntity = (row: Selectable<ProjectsTable>): Project =>
+  Project.parse({
     id: row.id,
     path: row.path,
     open: row.open === 1,
@@ -14,7 +14,7 @@ const toEntity = (row: Selectable<WorkspacesTable>): Workspace =>
     lastOpenedAt: row.last_opened_at,
   });
 
-const toRow = (w: Workspace): WorkspacesTable => ({
+const toRow = (w: Project): ProjectsTable => ({
   id: w.id,
   path: w.path,
   open: w.open ? 1 : 0,
@@ -23,12 +23,12 @@ const toRow = (w: Workspace): WorkspacesTable => ({
   last_opened_at: w.lastOpenedAt,
 });
 
-export class KyselyWorkspaceRepository implements WorkspaceRepository {
+export class KyselyProjectRepository implements ProjectRepository {
   constructor(private readonly db: Kysely<Database>) {}
 
-  async list(): Promise<Workspace[]> {
+  async list(): Promise<Project[]> {
     const rows = await this.db
-      .selectFrom('workspaces')
+      .selectFrom('projects')
       .selectAll()
       .orderBy('last_opened_at', 'desc')
       .orderBy('id')
@@ -36,36 +36,36 @@ export class KyselyWorkspaceRepository implements WorkspaceRepository {
     return rows.map(toEntity);
   }
 
-  async findById(id: WorkspaceId): Promise<Workspace | undefined> {
+  async findById(id: ProjectId): Promise<Project | undefined> {
     const row = await this.db
-      .selectFrom('workspaces')
+      .selectFrom('projects')
       .selectAll()
       .where('id', '=', id)
       .executeTakeFirst();
     return row && toEntity(row);
   }
 
-  async findByPath(path: string): Promise<Workspace | undefined> {
+  async findByPath(path: string): Promise<Project | undefined> {
     const row = await this.db
-      .selectFrom('workspaces')
+      .selectFrom('projects')
       .selectAll()
       .where('path', '=', path)
       .executeTakeFirst();
     return row && toEntity(row);
   }
 
-  async insert(workspace: Workspace): Promise<void> {
-    await this.db.insertInto('workspaces').values(toRow(workspace)).execute();
+  async insert(project: Project): Promise<void> {
+    await this.db.insertInto('projects').values(toRow(project)).execute();
   }
 
-  async update(workspace: Workspace): Promise<void> {
-    const { id, ...fields } = toRow(workspace);
-    await this.db.updateTable('workspaces').set(fields).where('id', '=', id).execute();
+  async update(project: Project): Promise<void> {
+    const { id, ...fields } = toRow(project);
+    await this.db.updateTable('projects').set(fields).where('id', '=', id).execute();
   }
 
   async maxTabIndex(): Promise<number | null> {
     const row = await this.db
-      .selectFrom('workspaces')
+      .selectFrom('projects')
       .select((eb) => eb.fn.max('tab_index').as('max'))
       .where('open', '=', 1)
       .executeTakeFirst();

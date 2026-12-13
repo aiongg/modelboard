@@ -26,36 +26,36 @@ import type {
   PickupSnapshot,
   Settings,
   Timestamp,
-  Workspace,
-  WorkspaceEvent,
-  WorkspaceId,
+  Project,
+  ProjectEvent,
+  ProjectId,
 } from '@modelboard/shared';
 
-export interface WorkspaceRepository {
+export interface ProjectRepository {
   /** Newest lastOpenedAt first. */
-  list(): Promise<Workspace[]>;
-  findById(id: WorkspaceId): Promise<Workspace | undefined>;
-  findByPath(path: string): Promise<Workspace | undefined>;
-  insert(workspace: Workspace): Promise<void>;
-  update(workspace: Workspace): Promise<void>;
-  /** Highest tabIndex among open workspaces, or null when none is open. */
+  list(): Promise<Project[]>;
+  findById(id: ProjectId): Promise<Project | undefined>;
+  findByPath(path: string): Promise<Project | undefined>;
+  insert(project: Project): Promise<void>;
+  update(project: Project): Promise<void>;
+  /** Highest tabIndex among open projects, or null when none is open. */
   maxTabIndex(): Promise<number | null>;
 }
 
 export interface BoardRepository {
   findById(id: BoardId): Promise<Board | undefined>;
-  findByWorkspace(workspaceId: WorkspaceId): Promise<Board | undefined>;
+  findByProject(projectId: ProjectId): Promise<Board | undefined>;
   insert(board: Board): Promise<void>;
 }
 
 export interface LocatedItem {
   item: BoardItem;
-  workspaceId: WorkspaceId;
+  projectId: ProjectId;
 }
 
 export interface BoardItemRepository {
-  /** Items on the workspace's board, back to front (z, then createdAt). */
-  listByWorkspace(workspaceId: WorkspaceId): Promise<BoardItem[]>;
+  /** Items on the project's board, back to front (z, then createdAt). */
+  listByProject(projectId: ProjectId): Promise<BoardItem[]>;
   findById(id: ItemId): Promise<LocatedItem | undefined>;
   /** The agent's window, if it has one (at most one: the storage enforces it). */
   findByAgent(agentId: AgentId): Promise<LocatedItem | undefined>;
@@ -75,18 +75,18 @@ export interface HandoffDue {
 
 export interface AgentRepository {
   /** Oldest first. */
-  listByWorkspace(workspaceId: WorkspaceId): Promise<Agent[]>;
+  listByProject(projectId: ProjectId): Promise<Agent[]>;
   findById(id: AgentId): Promise<Agent | undefined>;
-  /** The workspace's agents without a window on its board, newest activity first. */
-  listClosedByWorkspace(workspaceId: WorkspaceId): Promise<Agent[]>;
+  /** The project's agents without a window on its board, newest activity first. */
+  listClosedByProject(projectId: ProjectId): Promise<Agent[]>;
   /**
-   * In every workspace: chats with a window that are in a turn or have finished one, and closed
+   * In every project: chats with a window that are in a turn or have finished one, and closed
    * chats waiting for a permission decision.
    */
   listActivity(): Promise<ChatActivity[]>;
-  /** Agents with a window, in every workspace, oldest first. */
+  /** Agents with a window, in every project, oldest first. */
   listWithWindow(): Promise<Agent[]>;
-  /** Agents in any workspace whose status is one of `statuses`. */
+  /** Agents in any project whose status is one of `statuses`. */
   listByStatus(statuses: readonly AgentStatus[]): Promise<Agent[]>;
   /**
    * Idle agents with a window whose last turn ended in (`endedAfter`, `endedBefore`], with at
@@ -206,7 +206,7 @@ export interface GithubSummaryRepository {
 }
 
 export interface Repositories {
-  workspaces: WorkspaceRepository;
+  projects: ProjectRepository;
   boards: BoardRepository;
   items: BoardItemRepository;
   agents: AgentRepository;
@@ -230,9 +230,9 @@ export interface Clock {
   now(): Timestamp;
 }
 
-/** Fans workspace events out to whoever watches that workspace. */
+/** Fans project events out to whoever watches that project. */
 export interface EventPublisher {
-  publish(workspaceId: WorkspaceId, event: WorkspaceEvent): void;
+  publish(projectId: ProjectId, event: ProjectEvent): void;
 }
 
 /**
@@ -250,8 +250,8 @@ export interface FileSystem {
   mkdir(parent: string, name: string): Promise<string>;
   isGitRepo(path: string): Promise<boolean>;
 
-  // Inside a workspace folder `root`, for file windows. `path` is relative to `root` in canonical
-  // form (`WorkspaceFilePath`); PathNotAllowedError when it resolves outside `root`, NotFoundError
+  // Inside a project folder `root`, for file windows. `path` is relative to `root` in canonical
+  // form (`ProjectFilePath`); PathNotAllowedError when it resolves outside `root`, NotFoundError
   // when it is missing.
 
   /** The file or folder at `path`, with its real path for reading. */
@@ -412,7 +412,7 @@ export interface QuotaSource {
  * not signed in, unknown repository) resolve to `{ ok: false }` with a readable message.
  */
 export interface GithubSource {
-  /** `cwd` is the workspace folder: the machine's `gh` may pick the account from it. */
+  /** `cwd` is the project folder: the machine's `gh` may pick the account from it. */
   items(repo: string, numbers: readonly number[], cwd: string): Promise<GithubItemsResponse>;
   /** One issue or PR with its comments, reviews and checks; `cwd` as for `items`. */
   detail(repo: string, number: number, cwd: string): Promise<GithubDetailResponse>;
@@ -450,14 +450,14 @@ export interface GitDiffFiles {
   /** The base as resolved (the default branch's name when none was given); null for the working tree. */
   base: string | null;
   head: string | null;
-  /** Whether the new side is what the workspace folder holds. */
+  /** Whether the new side is what the project folder holds. */
   openable: boolean;
   files: DiffFile[];
   truncated: boolean;
 }
 
 /**
- * Read-only git access for diff windows, run in the workspace folder. Every ref is checked to be
+ * Read-only git access for diff windows, run in the project folder. Every ref is checked to be
  * a commit before use; paths are relative to the folder.
  */
 export interface GitSource {

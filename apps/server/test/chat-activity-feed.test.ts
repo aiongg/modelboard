@@ -10,7 +10,7 @@ it('retries a failed read while someone listens', async () => {
     reads += 1;
     return reads === 1
       ? Promise.reject(new Error('database busy'))
-      : Promise.resolve({ chats: [], workspaces: [] });
+      : Promise.resolve({ chats: [], projects: [] });
   };
   const feed = new ChatActivityFeed(new RealtimeHub(), load, pino({ level: 'silent' }), 2);
   const sent: ChatActivitySnapshot[] = [];
@@ -19,7 +19,7 @@ it('retries a failed read while someone listens', async () => {
     () => undefined,
   );
   for (let i = 0; i < 100 && sent.length === 0; i++) await new Promise((r) => setTimeout(r, 5));
-  expect(sent).toEqual([{ chats: [], workspaces: [] }]);
+  expect(sent).toEqual([{ chats: [], projects: [] }]);
   expect(reads).toBe(2);
   unsubscribe();
 });

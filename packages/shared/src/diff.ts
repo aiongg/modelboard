@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { FILE_LANGUAGES } from './files.ts';
-import { WorkspaceFilePath } from './fs.ts';
+import { ProjectFilePath } from './fs.ts';
 
 const hasControlOrSpace = (text: string): boolean => {
   for (let i = 0; i < text.length; i++) {
@@ -31,7 +31,7 @@ export type GitRef = z.infer<typeof GitRef>;
 export const DiffData = z.object({
   base: GitRef.nullable().default(null),
   head: GitRef.nullable().default(null),
-  path: WorkspaceFilePath.nullable().default(null),
+  path: ProjectFilePath.nullable().default(null),
 });
 export type DiffData = z.infer<typeof DiffData>;
 
@@ -82,7 +82,7 @@ export type GitFailure = z.infer<typeof GitFailure>;
 export const DiffQuery = z.object({ base: GitRef.optional(), head: GitRef.optional() });
 export type DiffQuery = z.infer<typeof DiffQuery>;
 
-export const DiffFileQuery = DiffQuery.extend({ path: WorkspaceFilePath });
+export const DiffFileQuery = DiffQuery.extend({ path: ProjectFilePath });
 export type DiffFileQuery = z.infer<typeof DiffFileQuery>;
 
 export const DiffFilesResponse = z.discriminatedUnion('ok', [
@@ -91,7 +91,7 @@ export const DiffFilesResponse = z.discriminatedUnion('ok', [
     /** The base as resolved: the default branch's name when none was given; null for the working tree. */
     base: z.string().nullable(),
     head: z.string().nullable(),
-    /** Whether the new side is what the workspace folder holds, so a file window shows it. */
+    /** Whether the new side is what the project folder holds, so a file window shows it. */
     openable: z.boolean(),
     files: z.array(DiffFile),
     truncated: z.boolean(),

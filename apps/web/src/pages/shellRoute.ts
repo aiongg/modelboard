@@ -1,4 +1,4 @@
-import type { WorkspaceId } from '@modelboard/shared';
+import type { ProjectId } from '@modelboard/shared';
 import { untrack } from 'svelte';
 import { byRecent } from '../lib/core/tabs.ts';
 import type { Router } from '../lib/routing/router.svelte.ts';
@@ -8,37 +8,37 @@ import {
   isOverlayRoute,
   parseRoute,
   routePath,
-  routeWorkspaceId,
-  workspacePath,
+  routeProjectId,
+  projectPath,
   type Route,
 } from '../lib/routing/routes.ts';
 import type { LastChat } from '../lib/routing/tabs.ts';
 import type { DevicePrefsStore } from '../lib/state/devicePrefsStore.svelte.ts';
 import type { LayoutStore } from '../lib/state/layoutStore.svelte.ts';
-import type { WorkspacesStore } from '../lib/state/workspacesStore.svelte.ts';
+import type { ProjectsStore } from '../lib/state/projectsStore.svelte.ts';
 import type { ItemRoute } from './itemRoutes.ts';
 
 /**
- * What the shell knows when it maps a route to the shown workspace. Each field is read only
+ * What the shell knows when it maps a route to the shown project. Each field is read only
  * when the route needs it, so an effect tracks no more than that.
  */
 export interface ShellRouteContext {
   readonly compact: boolean;
   readonly lastChat: LastChat | null;
-  /** Every machine has listed its workspaces. */
+  /** Every machine has listed its projects. */
   readonly settled: boolean;
-  /** A workspace is shown and it is open. */
+  /** A project is shown and it is open. */
   shownOpen(): boolean;
-  /** The most recently used open workspace. */
-  latestTab(): WorkspaceId | undefined;
-  /** A known workspace, open or not. */
-  workspace(id: WorkspaceId): { readonly open: boolean } | undefined;
+  /** The most recently used open project. */
+  latestTab(): ProjectId | undefined;
+  /** A known project, open or not. */
+  project(id: ProjectId): { readonly open: boolean } | undefined;
 }
 
-/** One step from a route towards the workspace to show. */
+/** One step from a route towards the project to show. */
 export type RouteStep =
   | { readonly kind: 'redirect'; readonly path: string; readonly forgetLastChat: boolean }
-  | { readonly kind: 'show'; readonly workspaceId: WorkspaceId | null; readonly reopen: boolean }
+  | { readonly kind: 'show'; readonly projectId: ProjectId | null; readonly reopen: boolean }
   | { readonly kind: 'stay' };
 
 const redirect = (path: string, forgetLastChat = false): RouteStep => ({
@@ -48,9 +48,9 @@ const redirect = (path: string, forgetLastChat = false): RouteStep => ({
 });
 
 /**
- * The route decides the shown workspace: a closed workspace in the URL reopens, an unknown one
- * goes home once every machine has listed its workspaces, and a route naming none (home,
- * settings) takes the most recent open workspace when any is open.
+ * The route decides the shown project: a closed project in the URL reopens, an unknown one
+ * goes home once every machine has listed its projects, and a route naming none (home,
+ * settings) takes the most recent open project when any is open.
  */
 export const routeStep = (route: Route, context: ShellRouteContext): RouteStep => {
   if (route.kind === 'not_found') return redirect('/');
@@ -59,39 +59,39 @@ export const routeStep = (route: Route, context: ShellRouteContext): RouteStep =
     (route.kind === 'chats' || route.kind === 'chat' || route.kind === 'files') &&
     !context.compact
   ) {
-    const shown = route.workspaceId;
-    return redirect(shown ? workspacePath(shown) : '/');
+    const shown = route.projectId;
+    return redirect(shown ? projectPath(shown) : '/');
   }
-  // History and usage name no workspace; the board beneath stays, or the most recent one shows.
+  // History and usage name no project; the board beneath stays, or the most recent one shows.
   if (route.kind === 'history' || route.kind === 'historyReader' || route.kind === 'usage') {
     if (context.shownOpen()) return { kind: 'stay' };
-    return { kind: 'show', workspaceId: context.latestTab() ?? null, reopen: false };
+    return { kind: 'show', projectId: context.latestTab() ?? null, reopen: false };
   }
   const last = context.lastChat;
-  if (route.kind === 'chat' && last) return redirect(agentPath(last.workspaceId, last.agentId));
-  const workspaceId = routeWorkspaceId(route);
-  if (workspaceId === null) {
+  if (route.kind === 'chat' && last) return redirect(agentPath(last.projectId, last.agentId));
+  const projectId = routeProjectId(route);
+  if (projectId === null) {
     const latest = context.latestTab();
-    if (latest === undefined) return { kind: 'show', workspaceId: null, reopen: false };
+    if (latest === undefined) return { kind: 'show', projectId: null, reopen: false };
     // Phones open on Chats: what needs the user comes first there.
     return redirect(
       route.kind === 'settings' ||
         route.kind === 'chats' ||
         route.kind === 'chat' ||
         route.kind === 'files'
-        ? routePath({ ...route, workspaceId: latest })
+        ? routePath({ ...route, projectId: latest })
         : context.compact && route.kind === 'home'
           ? chatsPath(latest)
-          : workspacePath(latest),
+          : projectPath(latest),
     );
   }
-  const workspace = context.workspace(workspaceId);
-  if (!workspace) {
-    // It may be on a machine that has not listed its workspaces yet.
+  const project = context.project(projectId);
+  if (!project) {
+    // It may be on a machine that has not listed its projects yet.
     if (!context.settled) return { kind: 'stay' };
-    return redirect('/', last?.workspaceId === workspaceId);
+    return redirect('/', last?.projectId === projectId);
   }
-  return { kind: 'show', workspaceId, reopen: !workspace.open };
+  return { kind: 'show', projectId, reopen: !project.open };
 };
 
 /**
@@ -100,7 +100,7 @@ export const routeStep = (route: Route, context: ShellRouteContext): RouteStep =
  */
 export const showRoute = (
   router: Router,
-  workspaces: WorkspacesStore,
+  projects: ProjectsStore,
   layout: LayoutStore,
   devicePrefs: DevicePrefsStore,
 ): void => {
@@ -112,15 +112,14 @@ export const showRoute = (
       return devicePrefs.lastChat;
     },
     get settled() {
-      return workspaces.settled;
+      return projects.settled;
     },
     shownOpen: () => {
-      const shown =
-        workspaces.activeId === null ? undefined : workspaces.all.get(workspaces.activeId);
+      const shown = projects.activeId === null ? undefined : projects.all.get(projects.activeId);
       return shown?.open === true;
     },
-    latestTab: () => byRecent(workspaces.tabs)[0]?.id,
-    workspace: (id) => workspaces.all.get(id),
+    latestTab: () => byRecent(projects.tabs)[0]?.id,
+    project: (id) => projects.all.get(id),
   };
   for (;;) {
     const step = routeStep(router.route, context);
@@ -134,13 +133,13 @@ export const showRoute = (
       continue;
     }
     if (step.kind === 'show') {
-      const { workspaceId, reopen } = step;
-      if (workspaceId !== null && reopen) {
+      const { projectId, reopen } = step;
+      if (projectId !== null && reopen) {
         untrack(() => {
-          workspaces.reopen(workspaceId);
+          projects.reopen(projectId);
         });
       }
-      workspaces.activeId = workspaceId;
+      projects.activeId = projectId;
     }
     return;
   }

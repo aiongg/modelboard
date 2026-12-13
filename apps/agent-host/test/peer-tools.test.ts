@@ -66,7 +66,7 @@ const agent = (id: string, title: string): PeerAgent => ({
   id: id as PeerAgent['id'],
   title,
   status: 'idle',
-  workspaceId: newAgentId() as unknown as PeerAgent['workspaceId'],
+  projectId: newAgentId() as unknown as PeerAgent['projectId'],
   folder: '/work/proj',
   lastActivityAt: null,
 });

@@ -231,7 +231,7 @@ export class SessionManager {
     if (this.#seenMessages.has(entryId) || (await repos.marks.findById(entryId))) return;
     const { snapshots: attachments, images } = await readAttachments(
       { repos, transcripts, fs, github, git },
-      agent.workspaceId,
+      agent.projectId,
       input.attachments.map((a) => a.itemId),
     );
     const quoted = await this.#quotedAgentMessage(entryId, input.text, input.source);
@@ -788,8 +788,8 @@ export class SessionManager {
     if (state.live) return state.live;
     const { records, repos, accounts, runtime, broker, defaultConfigDir } = this.#d;
     const agent = await records.get(agentId);
-    const workspace = await repos.workspaces.findById(agent.workspaceId);
-    if (!workspace) throw new NotFoundError('workspace', agent.workspaceId);
+    const project = await repos.projects.findById(agent.projectId);
+    if (!project) throw new NotFoundError('project', agent.projectId);
     const configDir = agent.account === null ? null : await accounts.configDir(agent.account);
     const targetDir = configDir ?? defaultConfigDir;
     let resume = agent.claudeSessionId;
@@ -798,13 +798,13 @@ export class SessionManager {
       const sessions = await repos.sessions.listByAgent(agentId);
       const found = await ensureTranscript(
         resume,
-        workspace.path,
+        project.path,
         targetDir,
         await accountConfigDirs(accounts, defaultConfigDir, this.#d.logger),
         sessions.find((s) => s.claudeSessionId === resume)?.configDir ?? null,
       );
       if (found) {
-        await this.#enterSession(agentId, state, resume, targetDir, workspace.path);
+        await this.#enterSession(agentId, state, resume, targetDir, project.path);
       } else {
         if (forHandoff) throw new Error('The earlier conversation was not found');
         await records.notice(agentId, 'The earlier conversation was not found; starting anew.');
@@ -812,10 +812,10 @@ export class SessionManager {
       }
     }
     state.known = { model: agent.model, effort: agent.effort, account: agent.account };
-    const marker: SessionMarker = { sessionId: resume, configDir: targetDir, cwd: workspace.path };
+    const marker: SessionMarker = { sessionId: resume, configDir: targetDir, cwd: project.path };
     const session = runtime.openSession(
       {
-        cwd: workspace.path,
+        cwd: project.path,
         model: agent.model,
         effort: agent.effort,
         resume,

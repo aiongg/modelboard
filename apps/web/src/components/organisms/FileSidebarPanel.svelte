@@ -1,13 +1,13 @@
 <script lang="ts">
   import { resizeEdge } from '../../lib/actions/resizeEdge.ts';
   import { changeMarks, NO_MARKS } from '../../lib/core/changeMarks.ts';
-  import type { WorkspaceFilesActions, WorkspaceFilesData } from '../types.ts';
+  import type { ProjectFilesActions, ProjectFilesData } from '../types.ts';
   import FileChanges from './FileChanges.svelte';
   import FileSidebarView from './FileSidebar.svelte';
 
   interface Props {
-    files: WorkspaceFilesData;
-    actions: WorkspaceFilesActions;
+    files: ProjectFilesData;
+    actions: ProjectFilesActions;
     /** The viewer's path. */
     path: string;
     /** The path is a folder. */

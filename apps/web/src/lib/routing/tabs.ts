@@ -1,12 +1,5 @@
-import type { AgentId, WorkspaceId } from '@modelboard/shared';
-import {
-  agentPath,
-  chatsPath,
-  filesPath,
-  noChatPath,
-  workspacePath,
-  type Route,
-} from './routes.ts';
+import type { AgentId, ProjectId } from '@modelboard/shared';
+import { agentPath, chatsPath, filesPath, noChatPath, projectPath, type Route } from './routes.ts';
 
 /** Small screens' tabs, in the order the tab bar shows them. */
 export const TABS = ['chats', 'chat', 'files', 'board'] as const;
@@ -14,7 +7,7 @@ export type Tab = (typeof TABS)[number];
 
 /** The chat the Chat tab returns to. */
 export interface LastChat {
-  readonly workspaceId: WorkspaceId;
+  readonly projectId: ProjectId;
   readonly agentId: AgentId;
 }
 
@@ -32,7 +25,7 @@ export const routeTab = (route: Route): Tab => {
     case 'files':
       return 'files';
     case 'home':
-    case 'workspace':
+    case 'project':
     case 'note':
     case 'github':
     case 'file':
@@ -46,20 +39,20 @@ export const routeTab = (route: Route): Tab => {
   }
 };
 
-/** Where a tap on `tab` goes, with `workspaceId` the workspace shown now. */
+/** Where a tap on `tab` goes, with `projectId` the project shown now. */
 export const tabPath = (
   tab: Tab,
-  workspaceId: WorkspaceId | null,
+  projectId: ProjectId | null,
   lastChat: LastChat | null,
 ): string => {
   switch (tab) {
     case 'chats':
-      return chatsPath(workspaceId);
+      return chatsPath(projectId);
     case 'chat':
-      return lastChat ? agentPath(lastChat.workspaceId, lastChat.agentId) : noChatPath(workspaceId);
+      return lastChat ? agentPath(lastChat.projectId, lastChat.agentId) : noChatPath(projectId);
     case 'files':
-      return filesPath(workspaceId);
+      return filesPath(projectId);
     case 'board':
-      return workspaceId ? workspacePath(workspaceId) : '/';
+      return projectId ? projectPath(projectId) : '/';
   }
 };

@@ -1,9 +1,9 @@
 import type { ListDirsResponse } from '@modelboard/shared';
 import { expect, it } from 'vitest';
 import { GatewayError } from '../ports/errors.ts';
-import type { WorkspaceGateway } from '../ports/workspaceGateway.ts';
+import type { ProjectGateway } from '../ports/projectGateway.ts';
 import { FoldersStore } from './foldersStore.svelte.ts';
-import { WorkspacesStore } from './workspacesStore.svelte.ts';
+import { ProjectsStore } from './projectsStore.svelte.ts';
 
 const dir = (path: string) => ({ path, parent: null, entries: [] }) as ListDirsResponse;
 
@@ -20,8 +20,8 @@ const setup = () => {
         });
       }),
     createDir: () => Promise.reject(new GatewayError('Folder exists', false)),
-  } as unknown as WorkspaceGateway;
-  return { pending, folders: new FoldersStore(gateway, new WorkspacesStore(gateway)) };
+  } as unknown as ProjectGateway;
+  return { pending, folders: new FoldersStore(gateway, new ProjectsStore(gateway)) };
 };
 
 it('shows only the picker’s latest listing, and why a new folder failed', async () => {

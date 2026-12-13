@@ -28,21 +28,21 @@
   } from '../../lib/core/fileVisits.ts';
   import FileContentPane from '../molecules/FileContentPane.svelte';
   import FileDiffPane from '../molecules/FileDiffPane.svelte';
-  import type { WorkspaceFilesActions, WorkspaceFilesData } from '../types.ts';
+  import type { ProjectFilesActions, ProjectFilesData } from '../types.ts';
   import FileSidebarPanel from './FileSidebarPanel.svelte';
   import FileViewerHeader from './FileViewerHeader.svelte';
 
   interface Props {
-    files: WorkspaceFilesData;
-    actions: WorkspaceFilesActions;
-    /** Relative to the workspace folder; `''` is the folder itself. */
+    files: ProjectFilesData;
+    actions: ProjectFilesActions;
+    /** Relative to the project folder; `''` is the folder itself. */
     path: string;
     /** 1-based line to highlight. */
     line: number | null;
     /** Lines picked for an agent. */
     selection: FileSelection | null;
     onSelect: (selection: FileSelection | null) => void;
-    /** The workspace folder's name, the first crumb. */
+    /** The project folder's name, the first crumb. */
     rootName: string;
     /** Opens another file (at a line, or none) or folder in this viewer. */
     onNavigate: (path: string, line: number | null) => void;

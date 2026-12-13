@@ -2,23 +2,23 @@
   import FolderOpen from '@lucide/svelte/icons/folder-open';
   import Button from '../components/atoms/Button.svelte';
   import Icon from '../components/atoms/Icon.svelte';
-  import WorkspaceListItem from '../components/molecules/WorkspaceListItem.svelte';
+  import ProjectListItem from '../components/molecules/ProjectListItem.svelte';
   import { baseName } from '../lib/core/tabs.ts';
-  import { getMachinesStore, getWorkspacesStore } from '../lib/state/context.ts';
-  import { workspaceMachine } from './workspaceMachine.ts';
+  import { getMachinesStore, getProjectsStore } from '../lib/state/context.ts';
+  import { projectMachine } from './projectMachine.ts';
 
   interface Props {
     onOpenFolder: () => void;
-    onSelectWorkspace: (id: string) => void;
+    onSelectProject: (id: string) => void;
   }
 
-  let { onOpenFolder, onSelectWorkspace }: Props = $props();
+  let { onOpenFolder, onSelectProject }: Props = $props();
 
-  const workspaces = getWorkspacesStore();
+  const projects = getProjectsStore();
   const machines = getMachinesStore();
 
   const RECENT_LIMIT = 8;
-  const recent = $derived(workspaces.recent.slice(0, RECENT_LIMIT));
+  const recent = $derived(projects.recent.slice(0, RECENT_LIMIT));
 </script>
 
 <div class="page">
@@ -32,14 +32,14 @@
     {#if recent.length > 0}
       <h2 class="recent-title">Recent</h2>
       <div class="recent">
-        {#each recent as workspace (workspace.id)}
-          <WorkspaceListItem
-            name={baseName(workspace.path)}
-            path={workspaces.pathOf(workspace)}
-            open={workspace.open}
-            {...workspaceMachine(workspaces, machines, workspace)}
+        {#each recent as project (project.id)}
+          <ProjectListItem
+            name={baseName(project.path)}
+            path={projects.pathOf(project)}
+            open={project.open}
+            {...projectMachine(projects, machines, project)}
             onSelect={() => {
-              onSelectWorkspace(workspace.id);
+              onSelectProject(project.id);
             }}
           />
         {/each}

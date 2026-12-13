@@ -16,7 +16,7 @@
     formatHistoryDate,
     formatTokens,
     messageRoles,
-    projectFolder,
+    historyProjectFolder,
     ROLE_LABELS,
     type ChunkRange,
   } from '../lib/core/history.ts';
@@ -25,7 +25,7 @@
     getHistoryStore,
     getMachinesStore,
     getRouter,
-    getWorkspacesStore,
+    getProjectsStore,
   } from '../lib/state/context.ts';
   import { hitGroupView, hitTarget, machineName, type ContinueRequest } from './historyViews.ts';
 
@@ -41,7 +41,7 @@
 
   const history = getHistoryStore();
   const machines = getMachinesStore();
-  const workspaces = getWorkspacesStore();
+  const projects = getProjectsStore();
   const router = getRouter();
 
   // The shell remounts this page for each route, so these never change.
@@ -171,7 +171,7 @@
   // Continue: a new chat in the project folder, the conversation attached as a file.
   const folder = $derived.by(() => {
     const key = reader.header?.project?.key;
-    return key === undefined ? null : projectFolder(key, workspaces.homeDirOf(machine));
+    return key === undefined ? null : historyProjectFolder(key, projects.homeDirOf(machine));
   });
   const continueNote = $derived(
     reader.continueError ??

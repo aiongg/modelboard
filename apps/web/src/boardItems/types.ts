@@ -23,11 +23,11 @@ import type {
   ItemChipView,
   ToolDefinition,
   WindowControls,
-  WorkspaceFilesActions,
-  WorkspaceFilesData,
+  ProjectFilesActions,
+  ProjectFilesData,
 } from '../components/types.ts';
 
-/** Board-wide data and actions every item view may use; supplied by the workspace page. */
+/** Board-wide data and actions every item view may use; supplied by the project page. */
 export interface BoardItemContext {
   /** Small screens: windows are read-only previews that open full screen. */
   readonly compact: boolean;
@@ -44,11 +44,11 @@ export interface BoardItemContext {
   readonly onNoteText: (id: ItemId, text: string) => void;
   readonly onNoteCommit: (id: ItemId) => void;
   readonly onNoteColor: (id: ItemId, color: NoteColor) => void;
-  /** The workspace's files, for file windows. */
-  readonly files: WorkspaceFilesData;
-  readonly fileActions: WorkspaceFilesActions;
-  /** The workspace folder's name. */
-  readonly workspaceName: string;
+  /** The project's files, for file windows. */
+  readonly files: ProjectFilesData;
+  readonly fileActions: ProjectFilesActions;
+  /** The project folder's name. */
+  readonly projectName: string;
   /** Shows another file (at a line, or none) or folder in a file window. */
   readonly onFileNavigate: (id: ItemId, path: string, line: number | null) => void;
   /** Saves a file window's sidebar width and whether it shows. */
@@ -71,7 +71,7 @@ export interface BoardItemContext {
   readonly onDiffLoad: (data: DiffData, detail: boolean) => void;
   /** Changes what a diff window compares or which file it shows. */
   readonly onDiffChange: (id: ItemId, change: Partial<DiffData>) => void;
-  /** Shows a file of the diff window's workspace in a file window beside it. */
+  /** Shows a file of the diff window's project in a file window beside it. */
   readonly onDiffOpenFile: (id: ItemId, path: string) => void;
   readonly onDelete: (id: ItemId) => void;
   /** What GitHub last said about these issues and PRs. */

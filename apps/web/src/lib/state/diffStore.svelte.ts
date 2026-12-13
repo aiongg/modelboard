@@ -2,7 +2,7 @@ import type {
   DiffFileResponse,
   DiffFilesResponse,
   GitBranchesResponse,
-  WorkspaceId,
+  ProjectId,
 } from '@modelboard/shared';
 import { KeyedCache } from '../core/keyedCache.ts';
 import type { Loadable } from '../core/loadable.ts';
@@ -12,7 +12,7 @@ import { LoadableMap } from './loadableMap.svelte.ts';
 const WORKING_TREE: DiffRange = { base: null, head: null };
 /** The working tree's changes are read at most this often. */
 export const CHANGES_MIN_GAP_MS = 2_000;
-/** File diffs kept per workspace; a window reads again what it shows once it is dropped. */
+/** File diffs kept per project; a window reads again what it shows once it is dropped. */
 const DIFFS_KEPT = 50;
 
 const BRANCHES = 'branches';
@@ -20,9 +20,9 @@ const rangeKey = (range: DiffRange): string => JSON.stringify([range.base, range
 const fileKey = (range: DiffRange, path: string): string =>
   JSON.stringify([range.base, range.head, path]);
 
-/** The git diffs of one workspace, shared by its diff windows, file windows and Files tab. */
+/** The git diffs of one project, shared by its diff windows, file windows and Files tab. */
 export class DiffStore {
-  readonly workspaceId: WorkspaceId;
+  readonly projectId: ProjectId;
   readonly #gateway: DiffGateway;
   readonly #lists = new LoadableMap<DiffFilesResponse>();
   readonly #files = new LoadableMap<DiffFileResponse>(DIFFS_KEPT);
@@ -30,8 +30,8 @@ export class DiffStore {
   #changesAt = Number.NEGATIVE_INFINITY;
   #changesTimer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(workspaceId: WorkspaceId, gateway: DiffGateway) {
-    this.workspaceId = workspaceId;
+  constructor(projectId: ProjectId, gateway: DiffGateway) {
+    this.projectId = projectId;
     this.#gateway = gateway;
   }
 
@@ -63,19 +63,19 @@ export class DiffStore {
   loadList(range: DiffRange): Promise<void> {
     const { base, head } = range;
     return this.#lists.load(rangeKey(range), () =>
-      this.#gateway.files(this.workspaceId, { base, head }),
+      this.#gateway.files(this.projectId, { base, head }),
     );
   }
 
   loadFile(range: DiffRange, path: string): Promise<void> {
     const { base, head } = range;
     return this.#files.load(fileKey(range, path), () =>
-      this.#gateway.file(this.workspaceId, { base, head }, path),
+      this.#gateway.file(this.projectId, { base, head }, path),
     );
   }
 
   loadBranches(): Promise<void> {
-    return this.#branches.load(BRANCHES, () => this.#gateway.branches(this.workspaceId));
+    return this.#branches.load(BRANCHES, () => this.#gateway.branches(this.projectId));
   }
 
   loadChangeDiff(path: string): Promise<void> {
@@ -98,17 +98,17 @@ export class DiffStore {
   }
 }
 
-/** One `DiffStore` per workspace, made on first use. */
+/** One `DiffStore` per project, made on first use. */
 export class DiffStores {
   // Not reactive: pages look stores up while rendering, where creating one must not count as
   // a state change.
-  readonly #stores: KeyedCache<WorkspaceId, DiffStore>;
+  readonly #stores: KeyedCache<ProjectId, DiffStore>;
 
   constructor(gateway: DiffGateway) {
     this.#stores = new KeyedCache((id) => new DiffStore(id, gateway));
   }
 
-  get(workspaceId: WorkspaceId): DiffStore {
-    return this.#stores.get(workspaceId);
+  get(projectId: ProjectId): DiffStore {
+    return this.#stores.get(projectId);
   }
 }

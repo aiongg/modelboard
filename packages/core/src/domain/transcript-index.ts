@@ -236,7 +236,7 @@ export interface SemanticSearch {
 }
 
 /** The folder a working directory's project lives in (worktrees fold into their repository). */
-export interface ProjectFolder {
+export interface HistoryProjectFolder {
   fold(cwd: string): Promise<string>;
 }
 

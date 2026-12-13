@@ -6,52 +6,48 @@
     type FileSelection,
     type FileSidebar,
     type ItemId,
-    type WorkspaceId,
+    type ProjectId,
   } from '@modelboard/shared';
   import IconButton from '../components/atoms/IconButton.svelte';
   import FileViewer from '../components/organisms/FileViewer.svelte';
   import ItemFullscreen from '../components/templates/ItemFullscreen.svelte';
   import { fileTitle } from '../lib/core/files.ts';
-  import { workspacePath } from '../lib/routing/routes.ts';
+  import { projectPath } from '../lib/routing/routes.ts';
   import {
     getBoardStores,
     getDiffStores,
     getFilesStores,
     getRouter,
     getViewportStore,
-    getWorkspacesStore,
+    getProjectsStore,
   } from '../lib/state/context.ts';
-  import {
-    workspaceFilesActions,
-    workspaceFilesData,
-    workspaceFolderName,
-  } from './workspaceFiles.ts';
+  import { projectFilesActions, projectFilesData, projectFolderName } from './projectFiles.ts';
   import { backToBoard, itemPath } from './itemRoutes.ts';
 
   interface Props {
-    workspaceId: WorkspaceId;
+    projectId: ProjectId;
     itemId: ItemId;
   }
 
-  let { workspaceId, itemId }: Props = $props();
+  let { projectId, itemId }: Props = $props();
 
   const boards = getBoardStores();
   const router = getRouter();
-  const workspaces = getWorkspacesStore();
+  const projects = getProjectsStore();
   const filesStores = getFilesStores();
   const diffStores = getDiffStores();
   const camera = getViewportStore();
 
-  const board = $derived(boards.get(workspaceId));
+  const board = $derived(boards.get(projectId));
   const file = $derived.by(() => {
     const item = board.items.get(itemId);
     return item?.kind === 'file' ? item : null;
   });
-  const fileStore = $derived(filesStores.get(workspaceId));
-  const diffStore = $derived(diffStores.get(workspaceId));
-  const files = $derived(workspaceFilesData(fileStore, diffStore));
-  const actions = $derived(workspaceFilesActions(fileStore, diffStore));
-  const rootName = $derived(workspaceFolderName(workspaces, workspaceId));
+  const fileStore = $derived(filesStores.get(projectId));
+  const diffStore = $derived(diffStores.get(projectId));
+  const files = $derived(projectFilesData(fileStore, diffStore));
+  const actions = $derived(projectFilesActions(fileStore, diffStore));
+  const rootName = $derived(projectFolderName(projects, projectId));
 
   // Set while this page closes its window and leaves, so the redirect below stays out of the way.
   let closing = false;
@@ -59,21 +55,21 @@
   /** Back to where the file was opened from (a chat, the board), or the board on a deep link. */
   function back() {
     if (router.from !== null) router.back();
-    else backToBoard(router, workspaceId);
+    else backToBoard(router, projectId);
   }
 
   /** Pops the file out into a window beside this one and shows that one; Back returns here. */
   function openInNewWindow(path: string, line: number | null) {
     const id = board.openFileWindow(path, line, { beside: itemId, centre: camera.worldCentre });
     const item = id === null ? undefined : board.items.get(id);
-    if (item) router.navigate(itemPath(workspaceId, item));
+    if (item) router.navigate(itemPath(projectId, item));
   }
 
   /** Shows the file's diff in a new diff window beside this one; Back returns here. */
   function openDiffWindow(path: string) {
     const id = board.openDiffWindow(path, { beside: itemId, centre: camera.worldCentre });
     const item = id === null ? undefined : board.items.get(id);
-    if (item) router.navigate(itemPath(workspaceId, item));
+    if (item) router.navigate(itemPath(projectId, item));
   }
 
   function close() {
@@ -85,7 +81,7 @@
   // A link to a file window this board doesn't have goes to the board.
   $effect(() => {
     if (board.loadState.kind !== 'ready' || file || closing) return;
-    router.navigate(workspacePath(workspaceId), { replace: true });
+    router.navigate(projectPath(projectId), { replace: true });
   });
 </script>
 

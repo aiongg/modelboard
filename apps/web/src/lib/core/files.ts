@@ -1,7 +1,7 @@
 import { fileName } from '@modelboard/shared';
 
 export interface PathCrumb {
-  /** Shown text: the workspace folder's name for the root. */
+  /** Shown text: the project folder's name for the root. */
   name: string;
   path: string;
 }
@@ -18,7 +18,7 @@ export const pathCrumbs = (path: string, rootName: string): PathCrumb[] => {
   return crumbs;
 };
 
-/** What a window titles a path with: its last segment, or the workspace folder's name. */
+/** What a window titles a path with: its last segment, or the project folder's name. */
 export const fileTitle = (path: string, rootName: string): string => fileName(path) || rootName;
 
 /** The first `count` lines of a text, for a preview. */

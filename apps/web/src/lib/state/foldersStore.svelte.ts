@@ -1,14 +1,14 @@
-import type { ListDirsResponse, MachineId, Workspace } from '@modelboard/shared';
+import type { ListDirsResponse, MachineId, Project } from '@modelboard/shared';
 import { SvelteMap } from 'svelte/reactivity';
 import { errorMessage } from '../ports/errors.ts';
-import type { WorkspaceGateway } from '../ports/workspaceGateway.ts';
-import type { WorkspacesStore } from './workspacesStore.svelte.ts';
+import type { ProjectGateway } from '../ports/projectGateway.ts';
+import type { ProjectsStore } from './projectsStore.svelte.ts';
 
 /** A listing omni-search asked for: null when it failed. */
 export type FolderListing = ListDirsResponse | null | 'loading';
 
 /**
- * Folders to open as workspaces: the folder picker's listing, and the folders omni-search
+ * Folders to open as projects: the folder picker's listing, and the folders omni-search
  * lists while it is open.
  */
 export class FoldersStore {
@@ -17,23 +17,23 @@ export class FoldersStore {
   loading = $state(false);
   /** Why the picker's last listing, new folder or open failed. */
   error = $state<string | null>(null);
-  /** The picker is opening a folder as a workspace. */
+  /** The picker is opening a folder as a project. */
   opening = $state(false);
   /** Omni-search's listings, per path, while it is open; each path is asked once. */
   readonly listed = new SvelteMap<string, FolderListing>();
   /** Why omni-search could not open a folder. */
   searchError = $state<string | null>(null);
 
-  readonly #gateway: WorkspaceGateway;
-  readonly #workspaces: WorkspacesStore;
+  readonly #gateway: ProjectGateway;
+  readonly #projects: ProjectsStore;
   /** The picker's latest listing request; an older one's answer is dropped. */
   #request = 0;
   /** Omni-search's current opening; answers from an earlier one are dropped. */
   #search = 0;
 
-  constructor(gateway: WorkspaceGateway, workspaces: WorkspacesStore) {
+  constructor(gateway: ProjectGateway, projects: ProjectsStore) {
     this.#gateway = gateway;
-    this.#workspaces = workspaces;
+    this.#projects = projects;
   }
 
   /** Empties the picker, for its next opening; a listing still on its way is dropped. */
@@ -77,12 +77,12 @@ export class FoldersStore {
     }
   }
 
-  /** Opens `path` as a workspace from the picker; null when it failed or one is opening. */
-  async open(path: string, machine: MachineId | null): Promise<Workspace | null> {
+  /** Opens `path` as a project from the picker; null when it failed or one is opening. */
+  async open(path: string, machine: MachineId | null): Promise<Project | null> {
     if (this.opening) return null;
     this.opening = true;
     try {
-      return await this.#workspaces.openPath(path, machine);
+      return await this.#projects.openPath(path, machine);
     } catch (e) {
       this.error = errorMessage(e);
       return null;
@@ -108,11 +108,11 @@ export class FoldersStore {
     }
   }
 
-  /** Opens `path` on this instance as a workspace from omni-search; null when it failed. */
-  async openFromSearch(path: string): Promise<Workspace | null> {
+  /** Opens `path` on this instance as a project from omni-search; null when it failed. */
+  async openFromSearch(path: string): Promise<Project | null> {
     this.searchError = null;
     try {
-      return await this.#workspaces.openPath(path);
+      return await this.#projects.openPath(path);
     } catch (e) {
       this.searchError = errorMessage(e);
       return null;

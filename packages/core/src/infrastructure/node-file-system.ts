@@ -219,7 +219,7 @@ export class NodeFileSystem implements FileSystem {
   /** `path` inside `realRoot` resolved through symlinks, confined to `realRoot`. */
   async #resolveInside(realRoot: string, path: string): Promise<string> {
     const joined = resolve(realRoot, path);
-    if (!isWithin(realRoot, joined)) throw new PathNotAllowedError(path, 'the workspace folder');
+    if (!isWithin(realRoot, joined)) throw new PathNotAllowedError(path, 'the project folder');
     let real: string;
     try {
       real = await realpath(joined);
@@ -227,7 +227,7 @@ export class NodeFileSystem implements FileSystem {
       if (MISSING.has(errorCode(err) ?? '')) throw new NotFoundError('file', path);
       throw err;
     }
-    if (!isWithin(realRoot, real)) throw new PathNotAllowedError(path, 'the workspace folder');
+    if (!isWithin(realRoot, real)) throw new PathNotAllowedError(path, 'the project folder');
     return real;
   }
 
@@ -244,7 +244,7 @@ export class NodeFileSystem implements FileSystem {
   }
 
   async listInside(root: string, path: string): Promise<FileEntry[]> {
-    // The workspace folder itself must be inside home.
+    // The project folder itself must be inside home.
     const realRoot = await this.realDir(root);
     const dir = await this.#resolveInside(realRoot, path);
     let dirents;
@@ -288,7 +288,7 @@ export class NodeFileSystem implements FileSystem {
     const segments = path.split('/');
     const name = segments.pop();
     if (name === undefined || name === '' || !isWithin(realRoot, resolve(realRoot, path))) {
-      throw new PathNotAllowedError(path, 'the workspace folder');
+      throw new PathNotAllowedError(path, 'the project folder');
     }
     // Each folder is checked after creating it, so a symlink can't lead the write outside.
     let dir = realRoot;
@@ -300,7 +300,7 @@ export class NodeFileSystem implements FileSystem {
         if (errorCode(err) !== 'EEXIST') throw err;
       }
       dir = await realpath(next);
-      if (!isWithin(realRoot, dir)) throw new PathNotAllowedError(path, 'the workspace folder');
+      if (!isWithin(realRoot, dir)) throw new PathNotAllowedError(path, 'the project folder');
       if (!(await stat(dir)).isDirectory()) throw new InvalidInputError(`${path} is not a folder`);
     }
     // Written aside, then linked into place: never half a file under the name, never a

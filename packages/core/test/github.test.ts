@@ -360,11 +360,11 @@ describe('CachedGithub', () => {
 });
 
 describe('github use case', () => {
-  it('runs gh in the workspace folder', async () => {
+  it('runs gh in the project folder', async () => {
     const seen: string[] = [];
     const useCases = makeGithubUseCases({
       repos: {
-        workspaces: {
+        projects: {
           findById: (id: string) =>
             Promise.resolve(id === 'w1' ? { id, path: '/home/x/proj' } : undefined),
         },

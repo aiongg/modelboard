@@ -9,7 +9,7 @@ import {
   newItemId,
   newMessageId,
   newUploadId,
-  newWorkspaceId,
+  newProjectId,
   PEER_HOPS_MAX,
   PEER_RATE,
 } from '@modelboard/shared';
@@ -24,7 +24,7 @@ import type {
   PeerAgentResponse,
   PeerAgentsResponse,
   PeerMachinesResponse,
-  WorkspaceResponse,
+  ProjectResponse,
 } from '@modelboard/shared';
 import type { Express } from 'express';
 import pino from 'pino';
@@ -147,16 +147,16 @@ describe('machines', () => {
 
     const via = (path: string) => `/api/machines/${id}/${path}`;
     const created = await request(hubServer)
-      .post(via('workspaces'))
+      .post(via('projects'))
       .set('Cookie', hubSession)
-      .send({ id: newWorkspaceId(), path: '~/proj' })
+      .send({ id: newProjectId(), path: '~/proj' })
       .expect(201);
-    const { workspace } = created.body as WorkspaceResponse;
-    expect(await machine.repos.workspaces.findById(workspace.id)).toBeDefined();
-    expect(await hub.repos.workspaces.findById(workspace.id)).toBeUndefined();
+    const { project } = created.body as ProjectResponse;
+    expect(await machine.repos.projects.findById(project.id)).toBeDefined();
+    expect(await hub.repos.projects.findById(project.id)).toBeUndefined();
     // The machine applies its own content-type rule.
     await request(hubServer)
-      .post(via('workspaces'))
+      .post(via('projects'))
       .set('Cookie', hubSession)
       .type('form')
       .send('path=x')
@@ -165,14 +165,14 @@ describe('machines', () => {
     // Raw bytes beyond the hub's JSON limit go up and come back unchanged.
     const bytes = Buffer.alloc(3_000_000, 7);
     const put = await request(hubServer)
-      .put(via(`workspaces/${workspace.id}/uploads/${newUploadId()}?name=a.png`))
+      .put(via(`projects/${project.id}/uploads/${newUploadId()}?name=a.png`))
       .set('Cookie', hubSession)
       .set('Content-Type', 'application/octet-stream')
       .send(bytes)
       .expect(200);
     const { path } = put.body as { path: string };
     const raw = await request(hubServer)
-      .get(via(`workspaces/${workspace.id}/files/raw?path=${encodeURIComponent(path)}`))
+      .get(via(`projects/${project.id}/files/raw?path=${encodeURIComponent(path)}`))
       .set('Cookie', hubSession)
       .buffer(true)
       .parse((res, done) => {
@@ -190,15 +190,15 @@ describe('machines', () => {
     expect(raw.headers['content-security-policy']).not.toContain('sandbox');
 
     const board = await request(hubServer)
-      .get(via(`workspaces/${workspace.id}/board`))
+      .get(via(`projects/${project.id}/board`))
       .set('Cookie', hubSession)
       .expect(200);
     const { board: b } = board.body as BoardSnapshotResponse;
-    const stream = readEvents(hubServer, via(`workspaces/${workspace.id}/events`), {
+    const stream = readEvents(hubServer, via(`projects/${project.id}/events`), {
       Cookie: hubSession,
     });
     const stop = await stream.ready;
-    await waitFor(() => machine.hub.subscriberCount(workspace.id) === 1);
+    await waitFor(() => machine.hub.subscriberCount(project.id) === 1);
     expect(stream.headers()).toMatchObject({ 'content-type': 'text/event-stream; charset=utf-8' });
     expect(stream.headers()['content-encoding']).toBeUndefined();
     // Requests made while the stream is open do not wait behind it.
@@ -212,8 +212,8 @@ describe('machines', () => {
     expect(stream.events).toMatchObject([{ type: 'board.item_upserted', item: { id: itemId } }]);
     // Closing the browser's stream closes the machine's.
     stop();
-    await waitFor(() => machine.hub.subscriberCount(workspace.id) === 0);
-    expect(machine.hub.subscriberCount(workspace.id)).toBe(0);
+    await waitFor(() => machine.hub.subscriberCount(project.id) === 0);
+    expect(machine.hub.subscriberCount(project.id)).toBe(0);
   });
 
   it('uses each code once', async () => {
@@ -244,14 +244,14 @@ describe('machines', () => {
     };
 
     // From the network, the machine wants its own session, whatever else comes along.
-    await request(machine.app).get('/api/workspaces').expect(401);
+    await request(machine.app).get('/api/projects').expect(401);
     await request(machine.app)
-      .get('/api/workspaces')
+      .get('/api/projects')
       .set('Authorization', `Bearer ${credential}`)
       .expect(401);
     // The credential opens a link on the hub, not its api.
     await request(hub.app)
-      .get('/api/workspaces')
+      .get('/api/projects')
       .set('Authorization', `Bearer ${credential}`)
       .expect(401);
 
@@ -271,7 +271,7 @@ describe('machines', () => {
         }),
       );
     };
-    expect(await statusOf('GET', '/api/workspaces')).toBe(200);
+    expect(await statusOf('GET', '/api/projects')).toBe(200);
     expect(await statusOf('GET', '/api/machines')).toBe(403);
     expect(await statusOf('GET', '/api/hub')).toBe(403);
     expect(await statusOf('DELETE', '/api/hub')).toBe(403);
@@ -320,7 +320,7 @@ describe('machines', () => {
       allowAgents: false,
     });
     const offline = await request(hub.app)
-      .get(`/api/machines/${id}/workspaces`)
+      .get(`/api/machines/${id}/projects`)
       .set('Cookie', hubSession)
       .expect(503);
     expect(offline.body).toMatchObject({ error: { code: 'machine_unavailable' } });
@@ -329,7 +329,7 @@ describe('machines', () => {
     await waitFor(() => machine.hubLink.status().state === 'online');
     expect(machine.hubLink.status().state).toBe('online');
     await request(hubServer)
-      .get(`/api/machines/${id}/workspaces`)
+      .get(`/api/machines/${id}/projects`)
       .set('Cookie', hubSession)
       .expect(200);
   });
@@ -476,7 +476,7 @@ describe('renaming', () => {
 });
 
 describe('peer messages', () => {
-  /** A workspace with one agent, made through `t`'s own api. */
+  /** A project with one agent, made through `t`'s own api. */
   const addAgent = async (
     t: TestApp,
     session: string,
@@ -484,15 +484,15 @@ describe('peer messages', () => {
     itemId = newItemId(),
   ): Promise<AgentId> => {
     const created = await request(t.app)
-      .post('/api/workspaces')
+      .post('/api/projects')
       .set('Cookie', session)
-      .send({ id: newWorkspaceId(), path: '~/proj' });
+      .send({ id: newProjectId(), path: '~/proj' });
     // 200 when the folder is open already.
     expect(created.ok).toBe(true);
-    const { workspace } = created.body as WorkspaceResponse;
+    const { project } = created.body as ProjectResponse;
     const agentId = newAgentId();
     await request(t.app)
-      .post(`/api/workspaces/${workspace.id}/agents`)
+      .post(`/api/projects/${project.id}/agents`)
       .set('Cookie', session)
       .send({ agentId, itemId, x: 0, y: 0, title })
       .expect(201);

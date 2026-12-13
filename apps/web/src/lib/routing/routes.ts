@@ -1,4 +1,4 @@
-import { AgentId, HistoryConversationId, ItemId, MachineId, WorkspaceId } from '@modelboard/shared';
+import { AgentId, HistoryConversationId, ItemId, MachineId, ProjectId } from '@modelboard/shared';
 
 export const SETTINGS_SECTIONS = [
   'agents',
@@ -12,21 +12,21 @@ export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 export type Route =
   | { readonly kind: 'home' }
-  | { readonly kind: 'workspace'; readonly workspaceId: WorkspaceId }
-  /** Small screens' Chats tab; the workspace is the one whose board lies beneath. */
-  | { readonly kind: 'chats'; readonly workspaceId: WorkspaceId | null }
+  | { readonly kind: 'project'; readonly projectId: ProjectId }
+  /** Small screens' Chats tab; the project is the one whose board lies beneath. */
+  | { readonly kind: 'chats'; readonly projectId: ProjectId | null }
   /** Small screens' Chat tab with no chat to show yet. */
-  | { readonly kind: 'chat'; readonly workspaceId: WorkspaceId | null }
-  /** Small screens' Files tab: the workspace's file tree and changes. */
-  | { readonly kind: 'files'; readonly workspaceId: WorkspaceId | null }
-  | { readonly kind: 'agent'; readonly workspaceId: WorkspaceId; readonly agentId: AgentId }
-  | { readonly kind: 'note'; readonly workspaceId: WorkspaceId; readonly itemId: ItemId }
-  | { readonly kind: 'github'; readonly workspaceId: WorkspaceId; readonly itemId: ItemId }
-  | { readonly kind: 'file'; readonly workspaceId: WorkspaceId; readonly itemId: ItemId }
-  | { readonly kind: 'diff'; readonly workspaceId: WorkspaceId; readonly itemId: ItemId }
+  | { readonly kind: 'chat'; readonly projectId: ProjectId | null }
+  /** Small screens' Files tab: the project's file tree and changes. */
+  | { readonly kind: 'files'; readonly projectId: ProjectId | null }
+  | { readonly kind: 'agent'; readonly projectId: ProjectId; readonly agentId: AgentId }
+  | { readonly kind: 'note'; readonly projectId: ProjectId; readonly itemId: ItemId }
+  | { readonly kind: 'github'; readonly projectId: ProjectId; readonly itemId: ItemId }
+  | { readonly kind: 'file'; readonly projectId: ProjectId; readonly itemId: ItemId }
+  | { readonly kind: 'diff'; readonly projectId: ProjectId; readonly itemId: ItemId }
   | {
       readonly kind: 'settings';
-      readonly workspaceId: WorkspaceId | null;
+      readonly projectId: ProjectId | null;
       /** The section open; null for the list of sections. */
       readonly section: SettingsSection | null;
     }
@@ -78,19 +78,26 @@ const historyRoute = (pathname: string, segments: readonly string[]): Route => {
 
 const settingsRoute = (
   pathname: string,
-  workspaceId: WorkspaceId | null,
+  projectId: ProjectId | null,
   name: string | undefined,
 ): Route => {
   const section = SETTINGS_SECTIONS.find((s) => s === name) ?? null;
   return name !== undefined && section === null
     ? { kind: 'not_found', path: pathname }
-    : { kind: 'settings', workspaceId, section };
+    : { kind: 'settings', projectId, section };
 };
 
 const isTabName = (name: string | undefined): name is 'chats' | 'chat' | 'files' =>
   name === 'chats' || name === 'chat' || name === 'files';
 
-/** `/history`, `/history/:machine/:conversationId/:seq?` (machine `-` is this instance), `/usage`, `/`, `/settings`, `/chats`, `/chat`, `/files`, `/w/:workspaceId`, `…/settings/:section`, `…/chats`, `…/chat` and `…/files` under either, and under a workspace `…/a/:agentId`, `…/n/:itemId`, `…/g/:itemId`, `…/f/:itemId`, `…/d/:itemId`; ids are UUIDs. */
+/**
+ * The path to show for `pathname`: project routes were under `/w/` before projects were called
+ * projects, and links and bookmarks to them still open. Remove the alias after the next release.
+ */
+export const currentPath = (pathname: string): string =>
+  pathname.startsWith('/w/') ? `/p/${pathname.slice('/w/'.length)}` : pathname;
+
+/** `/history`, `/history/:machine/:conversationId/:seq?` (machine `-` is this instance), `/usage`, `/`, `/settings`, `/chats`, `/chat`, `/files`, `/p/:projectId`, `…/settings/:section`, `…/chats`, `…/chat` and `…/files` under either, and under a project `…/a/:agentId`, `…/n/:itemId`, `…/g/:itemId`, `…/f/:itemId`, `…/d/:itemId`; ids are UUIDs. */
 export const parseRoute = (pathname: string): Route => {
   const segments = pathname.split('/').filter(Boolean).map(decodeURIComponent);
   if (segments.length === 0) return { kind: 'home' };
@@ -99,34 +106,34 @@ export const parseRoute = (pathname: string): Route => {
   if (segments[0] === 'settings' && segments.length <= 2) {
     return settingsRoute(pathname, null, segments[1]);
   }
-  const [w, workspace, type, id] = segments;
-  if (segments.length === 1 && isTabName(w)) return { kind: w, workspaceId: null };
-  const workspaceId = WorkspaceId.safeParse(workspace);
-  if (w !== 'w' || !workspaceId.success) return { kind: 'not_found', path: pathname };
-  if (segments.length === 2) return { kind: 'workspace', workspaceId: workspaceId.data };
+  const [p, project, type, id] = segments;
+  if (segments.length === 1 && isTabName(p)) return { kind: p, projectId: null };
+  const projectId = ProjectId.safeParse(project);
+  if (p !== 'p' || !projectId.success) return { kind: 'not_found', path: pathname };
+  if (segments.length === 2) return { kind: 'project', projectId: projectId.data };
   if (type === 'settings' && segments.length <= 4) {
-    return settingsRoute(pathname, workspaceId.data, id);
+    return settingsRoute(pathname, projectId.data, id);
   }
   if (segments.length === 3 && isTabName(type)) {
-    return { kind: type, workspaceId: workspaceId.data };
+    return { kind: type, projectId: projectId.data };
   }
   if (segments.length !== 4) return { kind: 'not_found', path: pathname };
   const agentId = AgentId.safeParse(id);
   if (type === 'a' && agentId.success) {
-    return { kind: 'agent', workspaceId: workspaceId.data, agentId: agentId.data };
+    return { kind: 'agent', projectId: projectId.data, agentId: agentId.data };
   }
   const itemId = ItemId.safeParse(id);
   if (type === 'n' && itemId.success) {
-    return { kind: 'note', workspaceId: workspaceId.data, itemId: itemId.data };
+    return { kind: 'note', projectId: projectId.data, itemId: itemId.data };
   }
   if (type === 'g' && itemId.success) {
-    return { kind: 'github', workspaceId: workspaceId.data, itemId: itemId.data };
+    return { kind: 'github', projectId: projectId.data, itemId: itemId.data };
   }
   if (type === 'f' && itemId.success) {
-    return { kind: 'file', workspaceId: workspaceId.data, itemId: itemId.data };
+    return { kind: 'file', projectId: projectId.data, itemId: itemId.data };
   }
   if (type === 'd' && itemId.success) {
-    return { kind: 'diff', workspaceId: workspaceId.data, itemId: itemId.data };
+    return { kind: 'diff', projectId: projectId.data, itemId: itemId.data };
   }
   return { kind: 'not_found', path: pathname };
 };
@@ -135,24 +142,24 @@ export const routePath = (route: Route): string => {
   switch (route.kind) {
     case 'home':
       return '/';
-    case 'workspace':
-      return `/w/${route.workspaceId}`;
+    case 'project':
+      return `/p/${route.projectId}`;
     case 'agent':
-      return `/w/${route.workspaceId}/a/${route.agentId}`;
+      return `/p/${route.projectId}/a/${route.agentId}`;
     case 'note':
-      return `/w/${route.workspaceId}/n/${route.itemId}`;
+      return `/p/${route.projectId}/n/${route.itemId}`;
     case 'github':
-      return `/w/${route.workspaceId}/g/${route.itemId}`;
+      return `/p/${route.projectId}/g/${route.itemId}`;
     case 'file':
-      return `/w/${route.workspaceId}/f/${route.itemId}`;
+      return `/p/${route.projectId}/f/${route.itemId}`;
     case 'diff':
-      return `/w/${route.workspaceId}/d/${route.itemId}`;
+      return `/p/${route.projectId}/d/${route.itemId}`;
     case 'chats':
     case 'chat':
     case 'files':
-      return `${route.workspaceId === null ? '' : `/w/${route.workspaceId}`}/${route.kind}`;
+      return `${route.projectId === null ? '' : `/p/${route.projectId}`}/${route.kind}`;
     case 'settings': {
-      const base = route.workspaceId === null ? '' : `/w/${route.workspaceId}`;
+      const base = route.projectId === null ? '' : `/p/${route.projectId}`;
       return `${base}/settings${route.section === null ? '' : `/${route.section}`}`;
     }
     case 'history':
@@ -180,42 +187,42 @@ export const historyReaderPath = (
   at: number | null = null,
 ): string => routePath({ kind: 'historyReader', machine, conversationId, at });
 
-export const workspacePath = (workspaceId: WorkspaceId): string =>
-  routePath({ kind: 'workspace', workspaceId });
+export const projectPath = (projectId: ProjectId): string =>
+  routePath({ kind: 'project', projectId });
 
-/** Settings, over the board of `workspaceId`; null when no workspace is open. */
+/** Settings, over the board of `projectId`; null when no project is open. */
 export const settingsPath = (
-  workspaceId: WorkspaceId | null,
+  projectId: ProjectId | null,
   section: SettingsSection | null = null,
-): string => routePath({ kind: 'settings', workspaceId, section });
+): string => routePath({ kind: 'settings', projectId, section });
 
-/** The Chats tab, over the board of `workspaceId`; null when no workspace is open. */
-export const chatsPath = (workspaceId: WorkspaceId | null): string =>
-  routePath({ kind: 'chats', workspaceId });
+/** The Chats tab, over the board of `projectId`; null when no project is open. */
+export const chatsPath = (projectId: ProjectId | null): string =>
+  routePath({ kind: 'chats', projectId });
 
-/** The Chat tab with no chat open, over the board of `workspaceId`. */
-export const noChatPath = (workspaceId: WorkspaceId | null): string =>
-  routePath({ kind: 'chat', workspaceId });
+/** The Chat tab with no chat open, over the board of `projectId`. */
+export const noChatPath = (projectId: ProjectId | null): string =>
+  routePath({ kind: 'chat', projectId });
 
-/** The Files tab, over the board of `workspaceId`; null when no workspace is open. */
-export const filesPath = (workspaceId: WorkspaceId | null): string =>
-  routePath({ kind: 'files', workspaceId });
+/** The Files tab, over the board of `projectId`; null when no project is open. */
+export const filesPath = (projectId: ProjectId | null): string =>
+  routePath({ kind: 'files', projectId });
 
-/** The workspace a route shows, if any. */
-export const routeWorkspaceId = (route: Route): WorkspaceId | null =>
-  'workspaceId' in route ? route.workspaceId : null;
+/** The project a route shows, if any. */
+export const routeProjectId = (route: Route): ProjectId | null =>
+  'projectId' in route ? route.projectId : null;
 
-export const agentPath = (workspaceId: WorkspaceId, agentId: AgentId): string =>
-  routePath({ kind: 'agent', workspaceId, agentId });
+export const agentPath = (projectId: ProjectId, agentId: AgentId): string =>
+  routePath({ kind: 'agent', projectId, agentId });
 
-export const githubPath = (workspaceId: WorkspaceId, itemId: ItemId): string =>
-  routePath({ kind: 'github', workspaceId, itemId });
+export const githubPath = (projectId: ProjectId, itemId: ItemId): string =>
+  routePath({ kind: 'github', projectId, itemId });
 
-export const notePath = (workspaceId: WorkspaceId, itemId: ItemId): string =>
-  routePath({ kind: 'note', workspaceId, itemId });
+export const notePath = (projectId: ProjectId, itemId: ItemId): string =>
+  routePath({ kind: 'note', projectId, itemId });
 
-export const filePath = (workspaceId: WorkspaceId, itemId: ItemId): string =>
-  routePath({ kind: 'file', workspaceId, itemId });
+export const filePath = (projectId: ProjectId, itemId: ItemId): string =>
+  routePath({ kind: 'file', projectId, itemId });
 
-export const diffPath = (workspaceId: WorkspaceId, itemId: ItemId): string =>
-  routePath({ kind: 'diff', workspaceId, itemId });
+export const diffPath = (projectId: ProjectId, itemId: ItemId): string =>
+  routePath({ kind: 'diff', projectId, itemId });

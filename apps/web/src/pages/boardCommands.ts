@@ -1,7 +1,7 @@
 import type { ItemId } from '@modelboard/shared';
 
 /**
- * What the shown board does for shortcuts and the omni-search. `WorkspacePage` hands it to the
+ * What the shown board does for shortcuts and the omni-search. `ProjectPage` hands it to the
  * shell page while it is mounted.
  */
 export interface BoardCommands {
@@ -11,7 +11,7 @@ export interface BoardCommands {
   newDiff(): void;
   tidy(): void;
   reflow(): void;
-  /** Opens a workspace file in a new window near the viewport centre. */
+  /** Opens a project file in a new window near the viewport centre. */
   openFile(path: string): void;
   /** Large screens pan to the window and make it active; small screens open it full screen. */
   showItem(itemId: ItemId): void;

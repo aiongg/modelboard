@@ -18,11 +18,11 @@ const inputShape = {
           .min(1)
           .max(MESSAGE_TEXT_MAX)
           .describe('First message to the new agent; it sees nothing else from this chat'),
-        workspacePath: z
+        projectPath: z
           .string()
           .min(1)
           .optional()
-          .describe('Folder to work in (absolute or ~/…); defaults to this workspace'),
+          .describe('Folder to work in (absolute or ~/…); defaults to this project'),
         model: ModelId.optional().describe('Model alias such as sonnet or opus; defaults to yours'),
         effort: Effort.optional().describe('Effort level; defaults to yours'),
       }),
@@ -56,7 +56,7 @@ export const openAgentsTool = (deps: OpenAgentsDeps, parentAgentId: AgentId): Ho
           parentAgentId,
           agents.map((a) => ({
             title: a.title,
-            workspacePath: a.workspacePath,
+            projectPath: a.projectPath,
             model: a.model,
             effort: a.effort,
           })),

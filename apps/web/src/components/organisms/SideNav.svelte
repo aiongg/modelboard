@@ -11,8 +11,8 @@
   import TextInput from '../atoms/TextInput.svelte';
   import ChatListItem from '../molecules/ChatListItem.svelte';
   import NavSection from '../molecules/NavSection.svelte';
-  import WorkspaceListItem from '../molecules/WorkspaceListItem.svelte';
-  import type { ChatView, WorkspaceChatView, WorkspaceView } from '../types.ts';
+  import ProjectListItem from '../molecules/ProjectListItem.svelte';
+  import type { ChatView, ProjectChatView, ProjectView } from '../types.ts';
 
   interface Props {
     /** A column beside the page; otherwise a drawer over it. */
@@ -22,22 +22,22 @@
     onClose: () => void;
     /** Pins or unpins the navigation; without it there is no pin button. */
     onPinnedChange?: ((pinned: boolean) => void) | undefined;
-    /** Search text over chats and workspaces. */
+    /** Search text over chats and projects. */
     query: string;
     onQuery: (query: string) => void;
-    /** Chats of every workspace that need the user (matching the query), most urgent first. */
-    needsYou: readonly WorkspaceChatView[];
-    onSelectNeedsYou: (chat: WorkspaceChatView) => void;
-    /** Label of the workspace whose chats are listed; null when none is shown. */
-    chatsWorkspace: string | null;
-    /** The shown workspace's chats matching the query, newest activity first. */
+    /** Chats of every project that need the user (matching the query), most urgent first. */
+    needsYou: readonly ProjectChatView[];
+    onSelectNeedsYou: (chat: ProjectChatView) => void;
+    /** Label of the project whose chats are listed; null when none is shown. */
+    chatsProject: string | null;
+    /** The shown project's chats matching the query, newest activity first. */
     chats: readonly ChatView[];
     /** Message search for the query is still running. */
     searchingChats: boolean;
-    /** Workspaces matching the query: open ones first, then by recent use. */
-    workspaces: readonly WorkspaceView[];
+    /** Projects matching the query: open ones first, then by recent use. */
+    projects: readonly ProjectView[];
     onSelectChat: (id: string) => void;
-    onSelectWorkspace: (id: string) => void;
+    onSelectProject: (id: string) => void;
     onOpenFolder: () => void;
     /** Pinned to the bottom (settings, log out). */
     footer?: Snippet;
@@ -52,12 +52,12 @@
     onQuery,
     needsYou,
     onSelectNeedsYou,
-    chatsWorkspace,
+    chatsProject,
     chats,
     searchingChats,
-    workspaces,
+    projects,
     onSelectChat,
-    onSelectWorkspace,
+    onSelectProject,
     onOpenFolder,
     footer,
   }: Props = $props();
@@ -65,18 +65,18 @@
   /** Rows a section shows before "Show all"; a search shows every match. */
   const NEEDS_YOU_SHOWN = 5;
   const CHATS_SHOWN = 5;
-  const WORKSPACES_SHOWN = 5;
+  const PROJECTS_SHOWN = 5;
 
   const searching = $derived(query.trim() !== '');
 
   function onSearchKeydown(event: KeyboardEvent) {
     if (event.key !== 'Enter') return;
     const chat = chats[0];
-    const workspace = workspaces[0];
-    if (!chat && !workspace) return;
+    const project = projects[0];
+    if (!chat && !project) return;
     event.preventDefault();
     if (chat) onSelectChat(chat.id);
-    else if (workspace) onSelectWorkspace(workspace.id);
+    else if (project) onSelectProject(project.id);
   }
 </script>
 
@@ -112,7 +112,7 @@
   <div class="sections">
     {#if needsYou.length > 0}
       <NavSection label="Needs you" items={needsYou} limit={searching ? null : NEEDS_YOU_SHOWN}>
-        {#snippet row(chat: WorkspaceChatView)}
+        {#snippet row(chat: ProjectChatView)}
           <ChatListItem
             title={chat.title}
             elapsed={chat.elapsed}
@@ -121,7 +121,7 @@
             status={chat.status}
             turnStartedAt={chat.turnStartedAt}
             closed={chat.closed}
-            workspace={chat.workspace}
+            project={chat.project}
             showStatus
             onSelect={() => {
               onSelectNeedsYou(chat);
@@ -133,7 +133,7 @@
 
     <NavSection
       label="Chats"
-      detail={chatsWorkspace ?? undefined}
+      detail={chatsProject ?? undefined}
       items={chats}
       limit={searching ? null : CHATS_SHOWN}
     >
@@ -153,10 +153,10 @@
       {/snippet}
       {#snippet empty()}
         <p class="empty">
-          {#if chatsWorkspace === null}
-            Open a workspace to see its chats.
+          {#if chatsProject === null}
+            Open a project to see its chats.
           {:else if !searching}
-            No open chats in this workspace.
+            No open chats in this project.
           {:else if searchingChats}
             Searching messages…
           {:else}
@@ -171,23 +171,23 @@
       {/snippet}
     </NavSection>
 
-    <NavSection label="Workspaces" items={workspaces} limit={searching ? null : WORKSPACES_SHOWN}>
-      {#snippet row(workspace: WorkspaceView)}
-        <WorkspaceListItem
-          name={baseName(workspace.path)}
-          path={workspace.path}
-          open={workspace.open}
-          current={workspace.current}
-          activity={workspace.activity}
-          machine={workspace.machine}
-          offline={workspace.offline}
+    <NavSection label="Projects" items={projects} limit={searching ? null : PROJECTS_SHOWN}>
+      {#snippet row(project: ProjectView)}
+        <ProjectListItem
+          name={baseName(project.path)}
+          path={project.path}
+          open={project.open}
+          current={project.current}
+          activity={project.activity}
+          machine={project.machine}
+          offline={project.offline}
           onSelect={() => {
-            onSelectWorkspace(workspace.id);
+            onSelectProject(project.id);
           }}
         />
       {/snippet}
       {#snippet empty()}
-        <p class="empty">{searching ? 'No folder matches.' : 'No workspaces yet.'}</p>
+        <p class="empty">{searching ? 'No folder matches.' : 'No projects yet.'}</p>
       {/snippet}
       {#snippet footer()}
         <div class="action">

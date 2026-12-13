@@ -48,7 +48,7 @@
   --color-accent-hover: #2f5fe0;
   --color-tooltip-bg: #1f2024;
   --color-tooltip-ink: #f6f5f2;
-  /* App chrome: the top bar behind the workspace tabs */
+  /* App chrome: the top bar behind the project tabs */
   --color-chrome: #e7e5e0;
   --color-chrome-hover: rgb(20 20 25 / 0.06);
   --color-scrim: rgb(20 20 25 / 0.3);

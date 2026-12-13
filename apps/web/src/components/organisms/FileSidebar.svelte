@@ -9,12 +9,12 @@
   import { findLineMatches, rangeRuns, type LineMatch } from '../../lib/core/textSearch.ts';
   import Icon from '../atoms/Icon.svelte';
   import Spinner from '../atoms/Spinner.svelte';
-  import type { WorkspaceFilesActions, WorkspaceFilesData } from '../types.ts';
+  import type { ProjectFilesActions, ProjectFilesData } from '../types.ts';
   import FileTree from './FileTree.svelte';
 
   interface Props {
-    files: WorkspaceFilesData;
-    actions: WorkspaceFilesActions;
+    files: ProjectFilesData;
+    actions: ProjectFilesActions;
     /** The path open in the window. */
     path: string;
     /** Whether `path` is a folder. */
@@ -24,7 +24,7 @@
     /** The search box's text; the code pane marks it. */
     query: string;
     caseSensitive: boolean;
-    /** Opens a file of the workspace, at a line or not. */
+    /** Opens a file of the project, at a line or not. */
     onOpen: (path: string, line: number | null) => void;
     /** Goes to a line of the open file. */
     onLine: (line: number) => void;
@@ -35,7 +35,7 @@
   }
 
   let {
-    files: workspace,
+    files: project,
     actions,
     path,
     isFolder,
@@ -73,13 +73,13 @@
         }))
       : [],
   );
-  const allFiles = $derived(workspace.allFiles);
+  const allFiles = $derived(project.allFiles);
   const files = $derived<Result[]>(
     searching && allFiles
       ? rankPaths(query, allFiles.paths, FILES_MAX).map((m) => ({ kind: 'file', ...m }))
       : [],
   );
-  const textSearch = $derived(searching ? workspace.textSearch(query, caseSensitive) : null);
+  const textSearch = $derived(searching ? project.textSearch(query, caseSensitive) : null);
   const textFound = $derived(textSearch?.data ?? null);
   const textError = $derived(textSearch?.error ?? null);
   const textHits = $derived<Result[]>(
@@ -87,7 +87,7 @@
   );
   const results = $derived([...inFile, ...files, ...textHits]);
 
-  // File names: the workspace's list, read again once it is a few seconds old.
+  // File names: the project's list, read again once it is a few seconds old.
   $effect(() => {
     if (!searching) return;
     untrack(() => {
@@ -95,7 +95,7 @@
     });
   });
 
-  // Workspace text: asked after a pause in typing; a newer query cancels the older one.
+  // Project text: asked after a pause in typing; a newer query cancels the older one.
   $effect(() => {
     const q = query;
     const exact = caseSensitive;
@@ -279,8 +279,8 @@
   <div class="tree" class:hidden={searching}>
     <FileTree
       bind:this={tree}
-      listings={workspace.listings}
-      listErrors={workspace.listErrors}
+      listings={project.listings}
+      listErrors={project.listErrors}
       onList={actions.onList}
       current={path}
       currentIsFolder={isFolder}

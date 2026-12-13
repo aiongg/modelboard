@@ -3,23 +3,23 @@ import {
   openTabs,
   tildify,
   type MachineId,
-  type Workspace,
-  type WorkspaceId,
+  type Project,
+  type ProjectId,
 } from '@modelboard/shared';
 
 export { openTabs } from '@modelboard/shared';
 
 /**
  * Open tabs: this instance's first, then each machine's in `machines` order, each group in its
- * own tab order (every instance numbers its own tabs). Workspaces of machines not listed are
+ * own tab order (every instance numbers its own tabs). Projects of machines not listed are
  * left out.
  */
 export const machineTabs = (
-  workspaces: Iterable<Workspace>,
-  machineOf: (id: WorkspaceId) => MachineId | null,
+  projects: Iterable<Project>,
+  machineOf: (id: ProjectId) => MachineId | null,
   machines: readonly MachineId[],
-): Workspace[] => {
-  const tabs = openTabs(workspaces);
+): Project[] => {
+  const tabs = openTabs(projects);
   return [null, ...machines].flatMap((machine) => tabs.filter((w) => machineOf(w.id) === machine));
 };
 
@@ -29,11 +29,11 @@ export const machineTabs = (
  * machine stores.
  */
 export const moveMachineTab = (
-  tabs: readonly Workspace[],
-  id: WorkspaceId,
+  tabs: readonly Project[],
+  id: ProjectId,
   index: number,
-  machineOf: (id: WorkspaceId) => MachineId | null,
-): { moved: Workspace[]; groupIndex: number } => {
+  machineOf: (id: ProjectId) => MachineId | null,
+): { moved: Project[]; groupIndex: number } => {
   const machine = machineOf(id);
   const start = tabs.findIndex((w) => machineOf(w.id) === machine);
   const group = tabs.filter((w) => machineOf(w.id) === machine);
@@ -41,22 +41,22 @@ export const moveMachineTab = (
   return { moved: moveTab(group, id, groupIndex), groupIndex };
 };
 
-/** Every workspace, most recently opened first. */
-export const byRecent = (workspaces: Iterable<Workspace>): Workspace[] =>
-  [...workspaces].sort((a, b) => b.lastOpenedAt.localeCompare(a.lastOpenedAt));
+/** Every project, most recently opened first. */
+export const byRecent = (projects: Iterable<Project>): Project[] =>
+  [...projects].sort((a, b) => b.lastOpenedAt.localeCompare(a.lastOpenedAt));
 
 /**
  * Items whose path (in `~` form when `homeDir` is given) contains every space-separated word of
  * `query`, ignoring case. An empty query keeps them all.
  */
-export const filterByPath = <W extends Pick<Workspace, 'path'>>(
-  workspaces: readonly W[],
+export const filterByPath = <W extends Pick<Project, 'path'>>(
+  projects: readonly W[],
   query: string,
   homeDir = '',
 ): W[] => {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return [...workspaces];
-  return workspaces.filter((w) => {
+  if (words.length === 0) return [...projects];
+  return projects.filter((w) => {
     const path = (homeDir ? tildify(w.path, homeDir) : w.path).toLowerCase();
     return words.every((word) => path.includes(word));
   });
@@ -64,15 +64,15 @@ export const filterByPath = <W extends Pick<Workspace, 'path'>>(
 
 /** The tab to show after closing `closing`: the one to its right, else to its left. */
 export const tabAfterClose = (
-  tabs: readonly Pick<Workspace, 'id'>[],
-  closing: WorkspaceId,
-): WorkspaceId | null => {
+  tabs: readonly Pick<Project, 'id'>[],
+  closing: ProjectId,
+): ProjectId | null => {
   const index = tabs.findIndex((t) => t.id === closing);
   if (index === -1) return null;
   return tabs[index + 1]?.id ?? tabs[index - 1]?.id ?? null;
 };
 
-export const nextTabIndex = (tabs: readonly Pick<Workspace, 'tabIndex'>[]): number =>
+export const nextTabIndex = (tabs: readonly Pick<Project, 'tabIndex'>[]): number =>
   tabs.reduce((max, t) => Math.max(max, (t.tabIndex ?? -1) + 1), 0);
 
 /** Last path segment, e.g. `modelboard` for `/home/me/modelboard`. */

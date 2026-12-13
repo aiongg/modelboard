@@ -1,10 +1,10 @@
-import type { AgentStatus, WorkspaceId } from '@modelboard/shared';
+import type { AgentStatus, ProjectId } from '@modelboard/shared';
 import type { AgentActivity } from './agentStatus.ts';
 
-/** A chat of any workspace with its activity as this device judges it. */
+/** A chat of any project with its activity as this device judges it. */
 export interface ChatAttention {
   readonly id: string;
-  readonly workspaceId: WorkspaceId;
+  readonly projectId: ProjectId;
   readonly title: string;
   readonly activity: AgentActivity;
   readonly status: AgentStatus;
@@ -40,24 +40,24 @@ export const needsYou = (chats: Iterable<ChatAttention>): ChatAttention[] =>
         b.activityAt.localeCompare(a.activityAt),
     );
 
-/** Per workspace, the most urgent activity among its chats; absent when they are all idle. */
-export const workspaceActivity = (
+/** Per project, the most urgent activity among its chats; absent when they are all idle. */
+export const projectActivity = (
   chats: Iterable<ChatAttention>,
-): ReadonlyMap<WorkspaceId, AgentActivity> => {
-  const result = new Map<WorkspaceId, AgentActivity>();
+): ReadonlyMap<ProjectId, AgentActivity> => {
+  const result = new Map<ProjectId, AgentActivity>();
   for (const chat of chats) {
     const activity = attentionOf(chat);
     if (activity === 'idle') continue;
-    const current = result.get(chat.workspaceId);
+    const current = result.get(chat.projectId);
     if (current === undefined || URGENCY[activity] > URGENCY[current]) {
-      result.set(chat.workspaceId, activity);
+      result.set(chat.projectId, activity);
     }
   }
   return result;
 };
 
 /**
- * The chats with a window, of every workspace, that `needsYou` leaves out: newest activity
+ * The chats with a window, of every project, that `needsYou` leaves out: newest activity
  * first.
  */
 export const recentChats = (chats: Iterable<ChatAttention>): ChatAttention[] =>

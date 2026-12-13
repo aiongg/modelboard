@@ -1,4 +1,4 @@
-import type { ItemId, UploadId, WorkspaceId } from '@modelboard/shared';
+import type { ItemId, UploadId, ProjectId } from '@modelboard/shared';
 
 export interface UploadOptions {
   /** Share of the bytes sent so far, from 0 to 1. */
@@ -9,11 +9,11 @@ export interface UploadOptions {
 /** Files the user gives agents. Rejects with `GatewayError`. */
 export interface UploadGateway {
   /**
-   * Stores `file` in the workspace folder and resolves to its path there. Sending the same
+   * Stores `file` in the project folder and resolves to its path there. Sending the same
    * `uploadId` again stores nothing new.
    */
   upload(
-    workspaceId: WorkspaceId,
+    projectId: ProjectId,
     uploadId: UploadId,
     name: string,
     file: Blob,
@@ -25,7 +25,7 @@ export interface UploadGateway {
 export interface PendingUpload {
   readonly itemId: ItemId;
   readonly uploadId: UploadId;
-  readonly workspaceId: WorkspaceId;
+  readonly projectId: ProjectId;
   readonly name: string;
   readonly file: Blob;
 }

@@ -1,4 +1,4 @@
-import type { AttachmentSnapshot, ItemId, WorkspaceId } from '@modelboard/shared';
+import type { AttachmentSnapshot, ItemId, ProjectId } from '@modelboard/shared';
 import type {
   FileSystem,
   GithubSource,
@@ -17,7 +17,7 @@ export interface AttachmentsRead {
 }
 
 /**
- * Board items attached to a message, read as they are now. Only items on the given workspace's
+ * Board items attached to a message, read as they are now. Only items on the given project's
  * board are found; any other id snapshots as removed. Ids are read once each, in order. When an
  * image can't go to the model, its snapshot says why.
  */
@@ -35,20 +35,20 @@ export const readAttachments = async (
     github: GithubSource;
     git: GitSource;
   },
-  workspaceId: WorkspaceId,
+  projectId: ProjectId,
   itemIds: readonly ItemId[],
 ): Promise<AttachmentsRead> => {
   const unique = [...new Set(itemIds)];
   const images = new Map<ItemId, AgentImage>();
   if (unique.length === 0) return { snapshots: [], images };
-  const [workspace, items, agents] = await Promise.all([
-    repos.workspaces.findById(workspaceId),
-    repos.items.listByWorkspace(workspaceId),
-    repos.agents.listByWorkspace(workspaceId),
+  const [project, items, agents] = await Promise.all([
+    repos.projects.findById(projectId),
+    repos.items.listByProject(projectId),
+    repos.agents.listByProject(projectId),
   ]);
   const byId = new Map(items.map((item) => [item.id, item]));
   const view = { agents: new Map(agents.map((a) => [a.id, a])) };
-  const ctx = { repos, transcripts, fs, github, git, workspacePath: workspace?.path ?? '/' };
+  const ctx = { repos, transcripts, fs, github, git, projectPath: project?.path ?? '/' };
   const snapshots = await Promise.all(
     unique.map(async (itemId): Promise<AttachmentSnapshot> => {
       const item = byId.get(itemId);

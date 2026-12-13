@@ -72,17 +72,17 @@ export interface SelectOption {
   readonly label: string;
 }
 
-/** A workspace as lists and tabs show it. */
-export interface WorkspaceView {
+/** A project as lists and tabs show it. */
+export interface ProjectView {
   readonly id: string;
   /** Tab label or folder name. */
   readonly label: string;
   /** `~/…` path. */
   readonly path: string;
   readonly open: boolean;
-  /** The workspace shown now. */
+  /** The project shown now. */
   readonly current: boolean;
-  /** Link to the workspace's route, for middle-click and copy link. */
+  /** Link to the project's route, for middle-click and copy link. */
   readonly href: string;
   /** The most urgent activity among its chats. */
   readonly activity: AgentActivity;
@@ -115,13 +115,13 @@ export interface ChatView {
   readonly closed: boolean;
 }
 
-/** A chat of any workspace, as the navigation lists it among other workspaces' chats. */
-export interface WorkspaceChatView {
+/** A chat of any project, as the navigation lists it among other projects' chats. */
+export interface ProjectChatView {
   readonly id: string;
-  readonly workspaceId: string;
+  readonly projectId: string;
   readonly title: string;
-  /** Name of the chat's workspace. */
-  readonly workspace: string;
+  /** Name of the chat's project. */
+  readonly project: string;
   /** Time since its last activity, e.g. "3 h ago". */
   readonly elapsed: string;
   readonly activity: AgentActivity;
@@ -266,7 +266,7 @@ export interface AgentChatActions {
   readonly onRetryUpload: (itemId: ItemId) => void;
   /** Focuses the item's window on the board. */
   readonly onOpenItem: (itemId: ItemId) => void;
-  /** The file a link in the transcript names, resolved against the workspace; null when the text is not a file here. */
+  /** The file a link in the transcript names, resolved against the project; null when the text is not a file here. */
   readonly linkFile: (text: string) => FileRef | null;
   /** Shows the file in a file window (full screen on small screens). */
   readonly onOpenFile: (ref: FileRef) => void;
@@ -277,19 +277,19 @@ export interface AgentChatActions {
 }
 
 /**
- * A workspace's files as its file windows and the Files tab show them; built by the page over
+ * A project's files as its file windows and the Files tab show them; built by the page over
  * the stores, so every read is live.
  */
-export interface WorkspaceFilesData {
+export interface ProjectFilesData {
   /** What `path` is: a folder, or a file with its content. */
   file(path: string): Loadable<FileShown>;
   /** Folder listings read so far: folders first, then files. */
   readonly listings: ReadonlyMap<string, readonly FileEntry[]>;
   /** Folders whose last listing failed, with why. */
   readonly listErrors: ReadonlyMap<string, string>;
-  /** Every file path of the workspace, for quick open; null until read. */
+  /** Every file path of the project, for quick open; null until read. */
   readonly allFiles: AllFilesResponse | null;
-  /** Lines of the workspace's files holding `query` as typed, once `onSearch` asked for them. */
+  /** Lines of the project's files holding `query` as typed, once `onSearch` asked for them. */
   textSearch(query: string, caseSensitive: boolean): Loadable<SearchFilesResponse>;
   /** Where an image's or PDF's bytes load from. */
   rawUrl(path: string): string;
@@ -300,7 +300,7 @@ export interface WorkspaceFilesData {
 }
 
 /** What file windows and the Files tab can ask for; the page turns each into a store action. */
-export interface WorkspaceFilesActions {
+export interface ProjectFilesActions {
   /** Reads `path` (again). */
   readonly onLoad: (path: string) => void;
   /** Reads `path` again if it changed on disk, and then the git changes. */
@@ -309,7 +309,7 @@ export interface WorkspaceFilesActions {
   readonly onList: (folder: string) => void;
   /** The file names are needed: read them unless the last answer is recent. */
   readonly onNeedAllFiles: () => void;
-  /** Searches the workspace's text; call the returned function once the results are not shown. */
+  /** Searches the project's text; call the returned function once the results are not shown. */
   readonly onSearch: (query: string, caseSensitive: boolean) => () => void;
   /** Reads the git changes, at most every few seconds. */
   readonly onNeedChanges: () => void;

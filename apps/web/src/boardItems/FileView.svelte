@@ -24,7 +24,7 @@
     onSelect={(selection: FileSelection | null) => {
       ctx.onFileSelect(item.id, selection);
     }}
-    rootName={ctx.workspaceName}
+    rootName={ctx.projectName}
     {controls}
     onNavigate={(path: string, line: number | null) => {
       ctx.onFileNavigate(item.id, path, line);

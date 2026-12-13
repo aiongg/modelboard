@@ -1,26 +1,26 @@
 import type { DiffUseCases } from '@modelboard/core';
-import { DiffFileQuery, DiffQuery, WorkspaceId } from '@modelboard/shared';
+import { DiffFileQuery, DiffQuery, ProjectId } from '@modelboard/shared';
 import { Router } from 'express';
 import { parseWith } from '../validate.ts';
 
 /**
- * Git diffs of a workspace folder, mounted at `/workspaces/:workspaceId/diff`. Git failures
+ * Git diffs of a project folder, mounted at `/projects/:projectId/diff`. Git failures
  * the user can act on come back as `{ ok: false }` with status 200; the window shows them.
  */
 export const diffRouter = (diff: DiffUseCases): Router => {
   const router = Router({ mergeParams: true });
 
-  const workspaceOf = (params: unknown): WorkspaceId =>
-    parseWith(WorkspaceId, (params as { workspaceId?: unknown }).workspaceId);
+  const projectOf = (params: unknown): ProjectId =>
+    parseWith(ProjectId, (params as { projectId?: unknown }).projectId);
 
   router.get('/branches', async (req, res) => {
-    res.set('Cache-Control', 'no-store').json(await diff.branches(workspaceOf(req.params)));
+    res.set('Cache-Control', 'no-store').json(await diff.branches(projectOf(req.params)));
   });
 
   router.get('/files', async (req, res) => {
     const query = parseWith(DiffQuery, req.query);
     const range = { base: query.base ?? null, head: query.head ?? null };
-    res.set('Cache-Control', 'no-store').json(await diff.files(workspaceOf(req.params), range));
+    res.set('Cache-Control', 'no-store').json(await diff.files(projectOf(req.params), range));
   });
 
   router.get('/file', async (req, res) => {
@@ -28,7 +28,7 @@ export const diffRouter = (diff: DiffUseCases): Router => {
     const range = { base: query.base ?? null, head: query.head ?? null };
     res
       .set('Cache-Control', 'no-store')
-      .json(await diff.file(workspaceOf(req.params), range, query.path));
+      .json(await diff.file(projectOf(req.params), range, query.path));
   });
 
   return router;

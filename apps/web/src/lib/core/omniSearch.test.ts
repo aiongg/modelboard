@@ -1,4 +1,4 @@
-import type { AgentId, ItemId, WorkspaceId } from '@modelboard/shared';
+import type { AgentId, ItemId, ProjectId } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
 import {
   folderCandidates,
@@ -24,8 +24,8 @@ const candidate = (
   ...extra,
 });
 
-const workspace = (name: string, recentAt: number, current = false) =>
-  candidate(`ws:${name}`, { kind: 'workspace', workspaceId: name as WorkspaceId }, name, {
+const project = (name: string, recentAt: number, current = false) =>
+  candidate(`ws:${name}`, { kind: 'project', projectId: name as ProjectId }, name, {
     detail: `~/src/${name}`,
     recentAt,
     current,
@@ -50,9 +50,9 @@ const titles = (input: string, candidates: OmniCandidate[], opts = options) =>
 
 describe('rankOmni', () => {
   const candidates = [
-    workspace('modelboard', 3, true),
-    workspace('website', 2),
-    workspace('notes', 1),
+    project('modelboard', 3, true),
+    project('website', 2),
+    project('notes', 1),
     chat('Deploy notes', 20),
     chat('Fix login', 30),
     note('Release notes'),
@@ -60,7 +60,7 @@ describe('rankOmni', () => {
     file('docs/notes.md'),
   ];
 
-  it('lists recent chats, then other workspaces, for an empty query', () => {
+  it('lists recent chats, then other projects, for an empty query', () => {
     expect(titles('', candidates)).toEqual(['Fix login', 'Deploy notes', 'website', 'notes']);
   });
 
@@ -87,12 +87,12 @@ describe('rankOmni', () => {
     ]);
   });
 
-  it("puts the shown workspace's things ahead of equal matches elsewhere", () => {
-    const both = [workspace('website', 2), note('website')];
+  it("puts the shown project's things ahead of equal matches elsewhere", () => {
+    const both = [project('website', 2), note('website')];
     const kinds = rankOmni(parseOmniQuery('website'), both, options).map(
       (r) => r.candidate.target.kind,
     );
-    expect(kinds).toEqual(['window', 'workspace', 'newChat', 'history']);
+    expect(kinds).toEqual(['window', 'project', 'newChat', 'history']);
   });
 
   it('narrows to one kind with a prefix', () => {
@@ -109,7 +109,7 @@ describe('rankOmni', () => {
     expect(first?.detailHits.length).toBe(7);
   });
 
-  it('keeps a candidate that matched elsewhere, and offers no New chat without a workspace', () => {
+  it('keeps a candidate that matched elsewhere, and offers no New chat without a project', () => {
     const hit = candidate('server', { kind: 'chat', agentId: 'x' as AgentId }, 'Old chat', {
       matchedScore: 1,
     });
@@ -121,7 +121,7 @@ describe('rankOmni', () => {
 });
 
 describe('folders', () => {
-  it('lists the home folder, the folders holding workspaces, and a typed folder', () => {
+  it('lists the home folder, the folders holding projects, and a typed folder', () => {
     const sources = folderSources(['/h/src/app', '/h/work/site', '/h/src/lib'], '/h', {
       scope: 'all',
       text: '~/play/x',
@@ -129,7 +129,7 @@ describe('folders', () => {
     expect(sources).toEqual(['/h', '/h/src', '/h/work', '/h/play']);
   });
 
-  it('offers only folders that are not workspaces yet, once each', () => {
+  it('offers only folders that are not projects yet, once each', () => {
     const entries = [
       { name: 'app', path: '/h/src/app' },
       { name: 'new', path: '/h/src/new' },

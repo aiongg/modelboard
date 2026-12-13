@@ -10,7 +10,7 @@ import {
   ClaudeAuth,
   ClaudeLogins,
   CommandChatSearch,
-  GitProjectFolder,
+  GitHistoryProjectFolder,
   makeAccountUseCases,
   makeGithubSummaryUseCases,
   makeHistoryUseCases,
@@ -111,7 +111,7 @@ export const buildTestApp = async (
   const history = makeHistoryUseCases({
     index: historyIndex,
     semantic: null,
-    projects: new GitProjectFolder(),
+    projectFolders: new GitHistoryProjectFolder(),
     accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve(home) },
     accountUuids: new ClaudeAccountUuids(),
     homeDir: home,

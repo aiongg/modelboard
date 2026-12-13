@@ -6,7 +6,7 @@
     type Point,
     type Rect,
     type Size,
-    type WorkspaceId,
+    type ProjectId,
   } from '@modelboard/shared';
   import { untrack } from 'svelte';
   import { cardLabel, cardTitle } from '../boardItems/cards.ts';
@@ -46,7 +46,7 @@
     getGithubStore,
     getSettingsStore,
     getViewportStore,
-    getWorkspacesStore,
+    getProjectsStore,
   } from '../lib/state/context.ts';
   import { quotaSources } from './agentChat.ts';
   import type { BoardCommands } from './boardCommands.ts';
@@ -54,13 +54,13 @@
   import { ITEM_LABELS, boardItemContext, windowRemoval } from './boardItemContext.ts';
   import { boardNavigation } from './boardNavigation.ts';
   import { boardTools } from './boardTools.ts';
-  import { workspaceFilesActions, workspaceFilesData } from './workspaceFiles.ts';
+  import { projectFilesActions, projectFilesData } from './projectFiles.ts';
   import { routedItem, type ItemRoute } from './itemRoutes.ts';
   import { UndoOffer } from './undoOffer.svelte.ts';
   import { WindowDrop } from './windowDrop.svelte.ts';
 
   interface Props {
-    workspaceId: WorkspaceId;
+    projectId: ProjectId;
     /** Deep link to an item on a large screen: pan to its window and raise it. */
     focusRoute: ItemRoute | null;
     bindings: Bindings;
@@ -71,7 +71,7 @@
     onSearchFiles: () => void;
   }
 
-  let { workspaceId, focusRoute, bindings, mac, onCommands, onSearchFiles }: Props = $props();
+  let { projectId, focusRoute, bindings, mac, onCommands, onSearchFiles }: Props = $props();
 
   const boards = getBoardStores();
   const uploads = getUploadsStore();
@@ -84,20 +84,20 @@
   const devicePrefs = getDevicePrefsStore();
   const router = getRouter();
   const filesStores = getFilesStores();
-  const workspaces = getWorkspacesStore();
+  const projects = getProjectsStore();
   const diffStores = getDiffStores();
-  const fileStore = $derived(filesStores.get(workspaceId));
-  const diffStore = $derived(diffStores.get(workspaceId));
-  const files = $derived(workspaceFilesData(fileStore, diffStore));
-  const fileActions = $derived(workspaceFilesActions(fileStore, diffStore));
+  const fileStore = $derived(filesStores.get(projectId));
+  const diffStore = $derived(diffStores.get(projectId));
+  const files = $derived(projectFilesData(fileStore, diffStore));
+  const fileActions = $derived(projectFilesActions(fileStore, diffStore));
 
-  const board = $derived(boards.get(workspaceId));
-  /** The instance the workspace lives on (`null`: this one); new agents take its defaults. */
-  const machine = $derived(workspaces.machineOf(workspaceId));
+  const board = $derived(boards.get(projectId));
+  /** The instance the project lives on (`null`: this one); new agents take its defaults. */
+  const machine = $derived(projects.machineOf(projectId));
   const agentDefaults = $derived(settings.of(machine).settings);
   const machines = getMachinesStore();
   const quotaFrom = quotaSources(machines);
-  /** Name of the workspace's machine while it can't be reached. */
+  /** Name of the project's machine while it can't be reached. */
   const offlineMachine = $derived.by(() => {
     if (machine === null || !machines.loaded) return null;
     const summary = machines.get(machine);
@@ -117,8 +117,8 @@
 
   /** What the page's helpers read, each on use. */
   const scope = {
-    get workspaceId() {
-      return workspaceId;
+    get projectId() {
+      return projectId;
     },
     get board() {
       return board;
@@ -152,7 +152,7 @@
   const nav = boardNavigation(scope, layout, router, () => itemActions, activate);
   const itemContext = boardItemContext(
     scope,
-    { agents, settings, commands, uploads, workspaces, github, layout, camera, quotaFrom },
+    { agents, settings, commands, uploads, projects, github, layout, camera, quotaFrom },
     nav,
   );
   const tools = boardTools(scope, { agents, uploads, camera, layout }, nav, (id) => {
@@ -230,7 +230,7 @@
 
   // The undo belongs to the board it was made on.
   $effect(() => {
-    if (workspaceId)
+    if (projectId)
       untrack(() => {
         undo.dismiss();
       });

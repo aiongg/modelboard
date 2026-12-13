@@ -15,7 +15,7 @@ describe('parseFileRef', () => {
     expect(parseFileRef('app/.env.example')).toEqual({ path: 'app/.env.example' });
   });
 
-  it('links absolute paths only inside the workspace folder', () => {
+  it('links absolute paths only inside the project folder', () => {
     expect(parseFileRef('/w/proj/src/a.ts:5', '/w/proj/')).toEqual({ path: 'src/a.ts', line: 5 });
     expect(parseFileRef('/w/proj-other/src/a.ts', '/w/proj')).toBeNull();
     expect(parseFileRef('/etc/hosts.conf', '/w/proj')).toBeNull();

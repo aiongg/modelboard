@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AgentId, ItemId, WorkspaceId } from './ids.ts';
+import { AgentId, ItemId, ProjectId } from './ids.ts';
 import { Timestamp } from './timestamps.ts';
 
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
@@ -92,7 +92,7 @@ export type AgentPendingPickup = z.infer<typeof AgentPendingPickup>;
 
 export const Agent = z.object({
   id: AgentId,
-  workspaceId: WorkspaceId,
+  projectId: ProjectId,
   title: AgentTitle,
   model: ModelId,
   effort: Effort,

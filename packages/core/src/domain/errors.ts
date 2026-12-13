@@ -37,7 +37,7 @@ export class UnavailableError extends DomainError {
   }
 }
 
-/** A filesystem path outside the home directory or workspace folder, after resolving symlinks. */
+/** A filesystem path outside the home directory or project folder, after resolving symlinks. */
 export class PathNotAllowedError extends DomainError {
   constructor(
     readonly path: string,
