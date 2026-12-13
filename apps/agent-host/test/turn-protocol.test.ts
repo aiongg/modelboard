@@ -20,13 +20,13 @@ import {
 
 const at = '2026-12-13T10:00:00.000Z' as Timestamp;
 const ok = { error: null, interrupted: false };
-const stop = (text: string | null = 'Done.', backgroundWork = false) => ({
+const stop = (text: string | null = 'Done.', wakingWork = false) => ({
   lastAssistantMessage: text,
-  backgroundWork,
+  wakingWork,
 });
 const started = (): TurnProtocol => {
   const p = new TurnProtocol();
-  p.start(at);
+  p.start(at, true);
   return p;
 };
 
@@ -42,6 +42,7 @@ describe('TurnProtocol', () => {
       stall: null,
       lastText: 'Done.',
       proseQuestion: false,
+      interrupted: false,
     });
     expect(p.finish(ok)).toBeNull();
   });
@@ -82,10 +83,28 @@ describe('TurnProtocol', () => {
     const p = started();
     expect(p.checkStop(stop(null, true))).toEqual({ block: false });
     expect(p.finish(ok)).toBeNull();
-    p.start('2026-12-13T10:05:00.000Z' as Timestamp);
-    p.noteToolCall(hostToolName('handoff'), false);
+    p.start('2026-12-13T10:05:00.000Z' as Timestamp, false);
+    p.noteToolCall(hostToolName('report'), false);
     expect(p.checkStop(stop())).toEqual({ block: false });
-    expect(p.finish(ok)).toMatchObject({ startedAt: at, ended: 'handoff' });
+    expect(p.finish(ok)).toMatchObject({ startedAt: at, ended: 'report' });
+  });
+
+  it('starts afresh when a prompt follows a paused turn', () => {
+    const p = started();
+    p.noteToolCall(hostToolName('report'), false);
+    expect(p.checkStop(stop(null, true))).toEqual({ block: false });
+    const later = '2026-12-13T10:05:00.000Z' as Timestamp;
+    p.start(later, true);
+    expect(p.checkStop(stop())).toEqual({ block: true, reason: PROTOCOL_REASON });
+    expect(p.checkStop(stop())).toEqual({ block: false });
+    expect(p.finish(ok)).toMatchObject({ startedAt: later, stall: { reason: 'no_report' } });
+  });
+
+  it('ends a turn that hands off even while background work runs', () => {
+    const p = started();
+    p.noteToolCall(hostToolName('handoff'), false);
+    expect(p.checkStop(stop('Handed off.', true))).toEqual({ block: false });
+    expect(p.finish(ok)).toMatchObject({ ended: 'handoff', stall: null });
   });
 
   it('names why a turn stalled: usage limit, error, denied permission; not an interrupt', () => {

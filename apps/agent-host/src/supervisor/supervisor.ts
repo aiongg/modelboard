@@ -274,6 +274,7 @@ export class WorkerSupervisor implements LinkCommands {
     requestId: PermissionRequestId,
     decision: 'allow' | 'deny',
     message?: string,
+    fromAsk = false,
   ): Promise<boolean> {
     const link = await this.#liveLink(agentId);
     if (!link) return false;
@@ -281,6 +282,7 @@ export class WorkerSupervisor implements LinkCommands {
       await this.#command(link, workerPaths.permission(requestId), {
         decision,
         ...(message !== undefined && { message }),
+        ...(fromAsk && { fromAsk }),
       });
       return true;
     } catch (err) {

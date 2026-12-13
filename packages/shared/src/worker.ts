@@ -12,7 +12,7 @@ import { AskAnswer, AskOption, StallReason, TurnEndKind } from './task.ts';
  * field or message type never changes the meaning of an existing one, and both sides ignore
  * what they do not know.
  */
-export const WORKER_PROTOCOL_VERSION = 4;
+export const WORKER_PROTOCOL_VERSION = 5;
 
 /**
  * The first protocol version whose workers take messages agents send with `agent_send`
@@ -26,6 +26,12 @@ export const AGENT_MESSAGES_PROTOCOL = 3;
  * workers publish agents without them; the host fills them in from the database.
  */
 export const TASK_SESSIONS_PROTOCOL = 4;
+
+/**
+ * The first protocol version whose workers hold task sessions to the protocol (the Stop hook)
+ * and send `task` messages (turn ends, stalls, asks). The host expects none from earlier ones.
+ */
+export const TASK_SIGNALS_PROTOCOL = 5;
 
 export const workerPaths = {
   hello: () => '/worker/hello',
@@ -102,6 +108,8 @@ export const WorkerTaskSignal = z.discriminatedUnion('kind', [
     lastText: z.string().nullable(),
     /** The turn ended on a question in prose even after it was told to use `ask`. */
     proseQuestion: z.boolean(),
+    /** The user stopped the turn: it says nothing about where the task stands. */
+    interrupted: z.boolean().default(false),
   }),
   /** Claude Code compacted the conversation instead of the session handing off. */
   z.object({ kind: z.literal('compacted'), trigger: z.enum(['manual', 'auto']) }),

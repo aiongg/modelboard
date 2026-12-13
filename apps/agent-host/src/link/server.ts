@@ -42,6 +42,7 @@ export interface LinkCommands {
     requestId: PermissionRequestId,
     decision: 'allow' | 'deny',
     message?: string,
+    fromAsk?: boolean,
   ) => Promise<boolean>;
   reloadConfig: (agentId: AgentId) => Promise<void>;
   stop: (agentId: AgentId) => Promise<void>;
@@ -190,7 +191,14 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
       const agentId = parse(AgentId, permission[1]);
       const requestId = parse(PermissionRequestId, decodeURIComponent(permission[2] ?? ''));
       const input = parse(InternalPermissionInput, await readJson(req));
-      if (!(await commands.decidePermission(agentId, requestId, input.decision, input.message))) {
+      const decided = await commands.decidePermission(
+        agentId,
+        requestId,
+        input.decision,
+        input.message,
+        input.fromAsk,
+      );
+      if (!decided) {
         throw new NotFoundError('permission request', requestId);
       }
       accepted(res);

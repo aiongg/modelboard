@@ -1141,7 +1141,7 @@ describe('sessions on a task', () => {
     expect(session.spec.localSettings).not.toBeNull();
     session.emit({ type: 'compacted', trigger: 'auto' }, protocolCall('handoff'));
     expect(
-      session.spec.onStop?.({ lastAssistantMessage: 'Handed off.', backgroundWork: false }),
+      session.spec.onStop?.({ lastAssistantMessage: 'Handed off.', wakingWork: false }),
     ).toEqual({ block: false });
     session.endTurn();
     await t.statusIs(agent.id, 'idle');
@@ -1170,7 +1170,7 @@ describe('sessions on a task', () => {
     const { task, agent } = await onTask(t);
     await t.send(agent.id, 'fix it');
     const session = await t.turnSent(0);
-    const check = { lastAssistantMessage: 'Fixed the flag.', backgroundWork: false };
+    const check = { lastAssistantMessage: 'Fixed the flag.', wakingWork: false };
     expect(session.spec.onStop?.(check)).toEqual({ block: true, reason: PROTOCOL_REASON });
     expect(session.spec.onStop?.(check)).toEqual({ block: false });
     session.endTurn();

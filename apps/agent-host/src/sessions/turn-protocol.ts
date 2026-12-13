@@ -23,8 +23,11 @@ const STALL_DETAIL_MAX = 2_000;
 export interface StopCheck {
   /** Text of the last assistant message, as the SDK reports it. */
   lastAssistantMessage: string | null;
-  /** Background work is still running: the session goes on by itself once it finishes. */
-  backgroundWork: boolean;
+  /**
+   * Work that wakes the session later is still under way (a subagent, monitor or workflow, or a
+   * scheduled wakeup): the session goes on by itself. Long-lived shells do not count.
+   */
+  wakingWork: boolean;
 }
 
 export type StopVerdict = { block: false } | { block: true; reason: string };
@@ -66,9 +69,12 @@ export class TurnProtocol {
   /** The Stop hook let the turn end with background work running: the session goes on. */
   #paused = false;
 
-  /** A turn starts; a turn the session resumes after background work goes on from before. */
-  start(at: Timestamp): void {
-    if (this.#paused && this.#startedAt !== null) {
+  /**
+   * A turn starts. `prompted`: something was sent to the session; otherwise the session resumed
+   * by itself, and a turn it paused for background work goes on from before.
+   */
+  start(at: Timestamp, prompted: boolean): void {
+    if (!prompted && this.#paused && this.#startedAt !== null) {
       this.#paused = false;
       return;
     }
@@ -113,11 +119,10 @@ export class TurnProtocol {
   /** The Stop hook's decision; holds the turn at most once. */
   checkStop(check: StopCheck): StopVerdict {
     if (check.lastAssistantMessage !== null) this.noteText(check.lastAssistantMessage);
-    if (check.backgroundWork) {
-      this.#paused = true;
-      return { block: false };
-    }
-    this.#paused = false;
+    // A turn that hands off or closes ends here, whatever still runs.
+    const ends = this.#calls.includes('handoff') || this.#calls.includes('close');
+    this.#paused = check.wakingWork && !ends;
+    if (this.#paused) return { block: false };
     const noCall = this.#calls.length === 0;
     const question =
       !this.#calls.includes('ask') && this.#lastText !== null && endsWithQuestion(this.#lastText);
@@ -157,6 +162,7 @@ export class TurnProtocol {
       stall: this.#stall(end, ended === 'none'),
       lastText: this.#lastText,
       proseQuestion: this.#outcome === 'prose_question' && end.error === null,
+      interrupted: end.interrupted,
     };
   }
 

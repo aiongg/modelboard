@@ -26,8 +26,8 @@ import {
 } from '@modelboard/shared';
 import { Router } from 'express';
 import type { Logger } from 'pino';
+import { HostUnavailableError } from '../../agent-host/client.ts';
 import type { AgentHostClient } from '../../agent-host/client.ts';
-import { ignoreHostDown } from '../host-commands.ts';
 import { parseWith } from '../validate.ts';
 
 /** A project's tasks, mounted at `/projects/:projectId/tasks`. The browser acts as the owner. */
@@ -133,10 +133,18 @@ export const tasksRouter = (
     if (ask.sessionId !== null && decision !== null) {
       const requestId = ask.id as string as PermissionRequestId;
       try {
-        await ignoreHostDown(host.decidePermission(ask.sessionId, requestId, decision), logger);
+        await host.decidePermission(ask.sessionId, requestId, { ...decision, fromAsk: true });
       } catch (err) {
-        // No request waits with this id: the ask came from the agent itself.
-        if (!(err instanceof NotFoundError)) throw err;
+        if (err instanceof HostUnavailableError) {
+          // The host settles the request when it is back (it reconciles asks on start).
+          logger.warn({ err, askId: id }, 'agent host unavailable; the answer waits for it');
+        } else if (err instanceof NotFoundError) {
+          // No request waits with this id: the ask came from the agent itself, or the request
+          // was settled meanwhile (in the permission prompt, perhaps the other way).
+          logger.info({ askId: id }, 'no permission request waits on this ask');
+        } else {
+          throw err;
+        }
       }
     }
     const response: AskResponse = { ask };
