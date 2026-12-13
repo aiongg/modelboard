@@ -153,10 +153,12 @@ describe('event source streams', () => {
   it('replaces a stream that is silent for too long, unless heartbeats arrive', () => {
     const { sources, live } = silenceHarness();
     sources[0]?.open();
-    expect(live()).toHaveLength(1);
-    expect(live()[0]?.ms).toBe(SILENCE_MS);
+    // A server that sends no heartbeat events (an earlier release) is not watched.
+    expect(live()).toHaveLength(0);
 
     sources[0]?.heartbeat();
+    expect(live()).toHaveLength(1);
+    expect(live()[0]?.ms).toBe(SILENCE_MS);
     sources[0]?.send(JSON.stringify({ type: 'board.item_deleted', itemId: projectId }));
     // Each sign of life re-armed the watchdog; only the latest timer is live.
     expect(live()).toHaveLength(1);
@@ -172,6 +174,11 @@ describe('event source streams', () => {
   it('replaces a stream on wake when it has been silent for too long', () => {
     const { sources, wake, advance } = silenceHarness();
     sources[0]?.open();
+    advance(SILENCE_MS + 1);
+    wake();
+    expect(sources).toHaveLength(1);
+
+    sources[0]?.heartbeat();
     advance(SILENCE_MS - 1);
     wake();
     expect(sources).toHaveLength(1);

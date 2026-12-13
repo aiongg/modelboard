@@ -74,6 +74,9 @@ const openEventSource = <T>(
   let cancelRetry: (() => void) | null = null;
   let cancelWatchdog: (() => void) | null = null;
   let lastSeen = 0;
+  // A server on an earlier release sends its heartbeats as comments, which scripts can't see:
+  // its streams are watched only once one has sent a heartbeat event.
+  let heartbeats = false;
   let failures = 0;
   let closed = false;
 
@@ -85,6 +88,8 @@ const openEventSource = <T>(
     const alive = () => {
       lastSeen = now();
       cancelWatchdog?.();
+      cancelWatchdog = null;
+      if (!heartbeats) return;
       cancelWatchdog = schedule(() => {
         cancelWatchdog = null;
         if (closed || source !== next) return;
@@ -94,7 +99,10 @@ const openEventSource = <T>(
       }, SILENCE_MS);
     };
     alive();
-    next.addEventListener('heartbeat', alive);
+    next.addEventListener('heartbeat', () => {
+      heartbeats = true;
+      alive();
+    });
     next.onopen = () => {
       alive();
       opened = true;
@@ -131,7 +139,7 @@ const openEventSource = <T>(
     if (cancelRetry) {
       cancelRetry();
       connect();
-    } else if (source && now() - lastSeen > SILENCE_MS) {
+    } else if (source && heartbeats && now() - lastSeen > SILENCE_MS) {
       cancelWatchdog?.();
       cancelWatchdog = null;
       source.close();
