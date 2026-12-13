@@ -1,5 +1,5 @@
 import { diffLabel, fileName, noteFirstLine, selectionRange } from '@modelboard/shared';
-import type { AgentId, BoardItem, ItemId, ItemKind } from '@modelboard/shared';
+import type { BoardItem, ItemId, ItemKind } from '@modelboard/shared';
 import type { WrittenItem } from './boardWrites.ts';
 import type { AttachedItem } from './transcript.ts';
 
@@ -22,17 +22,12 @@ export interface ItemChip {
 
 const REMOVED_TITLE = 'Removed item';
 
-export const itemLabel = (
-  item: BoardItem,
-  agentTitle: (id: AgentId) => string | null,
-): ItemLabel => {
+export const itemLabel = (item: BoardItem): ItemLabel => {
   switch (item.kind) {
     case 'note':
       return { kind: 'note', title: noteFirstLine(item.data.text) ?? 'Empty note' };
     case 'github':
       return { kind: 'github', title: item.data.title ?? item.data.repo };
-    case 'agent':
-      return { kind: 'agent', title: agentTitle(item.data.agentId) ?? 'Agent' };
     case 'diff':
       return { kind: 'diff', title: `Diff ${diffLabel(item.data)}` };
     case 'file':
@@ -42,6 +37,26 @@ export const itemLabel = (
           item.data.selection ? `:${selectionRange(item.data.selection)}` : ''
         }`,
       };
+    case 'finding':
+      return { kind: 'finding', title: item.data.claim };
+    case 'image':
+      return { kind: 'image', title: item.data.caption || fileName(item.data.path) };
+    case 'mockup':
+      return { kind: 'mockup', title: item.data.title };
+    case 'test_result':
+      return { kind: 'test_result', title: item.data.command };
+    case 'handoff':
+      return { kind: 'handoff', title: noteFirstLine(item.data.summary) ?? 'Handoff' };
+    case 'link':
+      return { kind: 'link', title: item.data.title };
+    case 'pointer': {
+      const target = item.data.target;
+      const where =
+        target.kind === 'file'
+          ? `${fileName(target.path)}${target.range ? `:${selectionRange(target.range)}` : ''}`
+          : 'a card';
+      return { kind: 'pointer', title: noteFirstLine(item.data.note) ?? where };
+    }
   }
 };
 

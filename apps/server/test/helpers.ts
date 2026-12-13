@@ -9,7 +9,6 @@ import {
   ClaudeAccountUuids,
   ClaudeAuth,
   ClaudeLogins,
-  CommandChatSearch,
   GitHistoryProjectFolder,
   makeAccountUseCases,
   makeGithubSummaryUseCases,
@@ -33,6 +32,7 @@ import { FALLBACK_MODELS } from '@modelboard/shared';
 import type { Express } from 'express';
 import { pino } from 'pino';
 import { AuthFile } from '../src/auth/auth-file.ts';
+import { PushNotifier } from '../src/push/notifier.ts';
 import { HubLink, LinkedRequests } from '../src/machines/hub-link.ts';
 import { MachineLinks } from '../src/machines/machine-links.ts';
 import { PairingCodes } from '../src/machines/pairing-codes.ts';
@@ -55,6 +55,8 @@ export const PEER_SECRET = 'test-peer-secret';
 export interface TestApp {
   app: Express;
   hub: RealtimeHub;
+  /** Notifications the app tried to send. */
+  pushed: { endpoint: string; payload: string }[];
   /** A temporary home directory with a `proj` folder. */
   home: string;
   /** Where the password file goes in `password` auth mode (absent until a test writes it). */
@@ -66,7 +68,6 @@ export interface TestApp {
   /** Where the hub link is kept (absent until this instance pairs with a hub). */
   hubLinkFile: string;
   /** Path of the transcript search command; absent until a test writes it. */
-  chatSearchCmd: string;
   /** Where the transcript index is read from (absent until a test writes it). */
   historyIndexPath: string;
   /** For writing what only the agent host writes, e.g. an agent's Claude session id. */
@@ -91,7 +92,6 @@ export const buildTestApp = async (
   await runMigrations({ db, dialect: 'sqlite' });
   const hub = new RealtimeHub();
   const fs = new NodeFileSystem(home);
-  const chatSearchCmd = join(home, 'chat-search');
   const repos = createRepositories(db);
   const tx = new KyselyTransactionRunner({ db, dialect: 'sqlite' });
   const useCases = makeUseCases({
@@ -102,7 +102,6 @@ export const buildTestApp = async (
     boardEvents: hub,
     fs,
     accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve(home) },
-    chatSearch: new CommandChatSearch(chatSearchCmd),
     quota: NO_QUOTA,
     textSearch: new RipgrepTextSearch(),
     github: NO_GITHUB,
@@ -144,6 +143,18 @@ export const buildTestApp = async (
     auth: new ClaudeAuth(join(home, 'no-claude')),
     logins: new ClaudeLogins(join(home, 'no-claude')),
   });
+  const pushed: { endpoint: string; payload: string }[] = [];
+  const pushNotifier = new PushNotifier({
+    hub,
+    push: useCases.push,
+    tasks: useCases.tasks,
+    projects: useCases.projects,
+    send: (target, payload) => {
+      pushed.push({ endpoint: target.endpoint, payload });
+      return Promise.resolve('sent');
+    },
+    logger,
+  });
   const app = createApp({
     useCases,
     boardSlots: makeBoardSlotUseCases({ repos, tx, events: hub }),
@@ -158,6 +169,7 @@ export const buildTestApp = async (
     history,
     accounts,
     hub,
+    pushNotifier,
     chatActivity: new ChatActivityFeed(hub, loadChatActivitySnapshot(useCases), logger, 10),
     host,
     meta: { homeDir: fs.homeDir, version: 'test' },
@@ -178,12 +190,12 @@ export const buildTestApp = async (
   return {
     app,
     hub,
+    pushed,
     home: fs.homeDir,
     authFile,
     machines,
     hubLink,
     hubLinkFile,
-    chatSearchCmd,
     historyIndexPath,
     repos,
     peerApi: createPeerApi(

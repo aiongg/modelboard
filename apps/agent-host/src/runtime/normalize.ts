@@ -100,6 +100,10 @@ export const toolResultText = (content: unknown): string => {
     .join('\n');
 };
 
+/** A Unix time in seconds (or, from some producers, milliseconds) as a timestamp. */
+const epochTimestamp = (value: number): Timestamp =>
+  new Date(value > 1e12 ? value : value * 1000).toISOString() as Timestamp;
+
 const TOOL_USE_TYPES = new Set(['tool_use', 'server_tool_use', 'mcp_tool_use']);
 
 /** What one line of a Claude Code session file (`<session id>.jsonl`) contributes. */
@@ -189,8 +193,21 @@ export class SdkNormalizer {
         if (msg.parent_tool_use_id === null) this.#streamEvent(msg.event, out);
         break;
       case 'assistant':
+        if (msg.error === 'rate_limit' && msg.parent_tool_use_id === null) {
+          out.push({ type: 'limit', resetsAt: null });
+        }
         this.#assistant(msg.message.id, msg.message.content, msg.parent_tool_use_id, sink);
         break;
+      case 'rate_limit_event': {
+        const { status, resetsAt } = msg.rate_limit_info;
+        if (status === 'rejected') {
+          out.push({
+            type: 'limit',
+            resetsAt: resetsAt === undefined ? null : epochTimestamp(resetsAt),
+          });
+        }
+        break;
+      }
       case 'user':
         if (!('isReplay' in msg)) {
           this.#toolResults(msg.message.content, sink, msg.tool_use_result);
@@ -215,6 +232,8 @@ export class SdkNormalizer {
           if (msg.tool_use_id !== undefined) {
             this.#endRun(msg.tool_use_id, emitMain, msg.status, msg.usage);
           }
+        } else if (msg.subtype === 'compact_boundary') {
+          out.push({ type: 'compacted', trigger: msg.compact_metadata.trigger });
         } else if (msg.subtype === 'session_state_changed') {
           // `requires_action` (a permission prompt) is part of a running turn.
           out.push({ type: 'busy', busy: msg.state !== 'idle' });

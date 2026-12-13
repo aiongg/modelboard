@@ -1,76 +1,56 @@
-import type { AgentId, ProjectId } from '@modelboard/shared';
+import type { AgentId, ProjectId, TaskId } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
-import { agentPath, chatsPath, projectPath, type Route } from '../lib/routing/routes.ts';
+import { chatViewPath, settingsPath, taskPath, type Route } from '../lib/routing/routes.ts';
 import { routeStep, type ShellRouteContext } from './shellRoute.ts';
 
 const open = 'w-open' as ProjectId;
-const closed = 'w-closed' as ProjectId;
-const unknown = 'w-unknown' as ProjectId;
 const agentId = 'a-1' as AgentId;
+const sessionId = 'a-2' as AgentId;
+const taskId = 't-1' as TaskId;
 
 const context = (patch: Partial<ShellRouteContext> = {}): ShellRouteContext => ({
-  compact: false,
-  lastChat: null,
-  settled: true,
-  shownOpen: () => true,
-  latestTab: () => open,
-  project: (id) => (id === open ? { open: true } : id === closed ? { open: false } : undefined),
+  tasksLoaded: true,
+  agentTask: (id) => (id === sessionId ? taskId : id === agentId ? null : undefined),
+  agentProject: (id) => (id === agentId || id === sessionId ? open : undefined),
+  taskProject: (id) => (id === taskId ? open : undefined),
   ...patch,
 });
 
+const redirectTo = (path: string) => ({ kind: 'redirect', path });
+
 describe('routeStep', () => {
-  it('sends large screens from a tab route to the board', () => {
-    expect(routeStep({ kind: 'chats', projectId: open }, context())).toEqual({
-      kind: 'redirect',
-      path: projectPath(open),
-      forgetLastChat: false,
-    });
-    expect(routeStep({ kind: 'files', projectId: open }, context({ compact: true }))).toEqual({
-      kind: 'show',
-      projectId: open,
-      reopen: false,
-    });
+  it('shows the board, Closed, and a task or chat with its project streaming', () => {
+    expect(routeStep({ kind: 'home' }, context())).toEqual({ kind: 'show', projectId: null });
+    expect(routeStep({ kind: 'closed' }, context())).toEqual({ kind: 'show', projectId: null });
+    expect(routeStep({ kind: 'task', taskId }, context())).toMatchObject({ projectId: open });
+    expect(routeStep({ kind: 'chatView', agentId }, context())).toMatchObject({ projectId: open });
   });
 
-  it('opens home on the most recent project: Chats on phones, the board elsewhere', () => {
-    const home: Route = { kind: 'home' };
-    expect(routeStep(home, context({ compact: true }))).toMatchObject({ path: chatsPath(open) });
-    expect(routeStep(home, context())).toMatchObject({ path: projectPath(open) });
-    expect(routeStep(home, context({ latestTab: () => undefined }))).toEqual({
-      kind: 'show',
-      projectId: null,
-      reopen: false,
-    });
+  it('sends a session in the chat route to its task', () => {
+    expect(routeStep({ kind: 'chatView', agentId: sessionId }, context())).toEqual(
+      redirectTo(taskPath(taskId)),
+    );
   });
 
-  it('brings the Chat tab back to the last chat', () => {
-    const lastChat = { projectId: open, agentId };
-    expect(
-      routeStep({ kind: 'chat', projectId: open }, context({ compact: true, lastChat })),
-    ).toMatchObject({ kind: 'redirect', path: agentPath(open, agentId) });
+  it('sends canvas routes on: an agent to its task or chat, the rest to the board', () => {
+    expect(routeStep({ kind: 'agent', projectId: open, agentId: sessionId }, context())).toEqual(
+      redirectTo(taskPath(taskId)),
+    );
+    expect(routeStep({ kind: 'agent', projectId: open, agentId }, context())).toEqual(
+      redirectTo(chatViewPath(agentId)),
+    );
+    const unknownAgent = 'a-9' as AgentId;
+    const route: Route = { kind: 'agent', projectId: open, agentId: unknownAgent };
+    expect(routeStep(route, context({ tasksLoaded: false }))).toEqual({ kind: 'stay' });
+    expect(routeStep(route, context())).toEqual(redirectTo(chatViewPath(unknownAgent)));
+    expect(routeStep({ kind: 'legacy' }, context())).toEqual(redirectTo('/'));
+    expect(routeStep({ kind: 'settings', projectId: open, section: 'idle' }, context())).toEqual(
+      redirectTo(settingsPath(null, 'idle')),
+    );
   });
 
-  it('reopens a closed project and waits for machines before leaving an unknown one', () => {
-    expect(routeStep({ kind: 'project', projectId: closed }, context())).toEqual({
-      kind: 'show',
-      projectId: closed,
-      reopen: true,
-    });
-    const route: Route = { kind: 'project', projectId: unknown };
-    expect(routeStep(route, context({ settled: false }))).toEqual({ kind: 'stay' });
-    expect(routeStep(route, context({ lastChat: { projectId: unknown, agentId } }))).toEqual({
-      kind: 'redirect',
-      path: '/',
-      forgetLastChat: true,
-    });
-  });
-
-  it('keeps the board beneath history, or shows the most recent one', () => {
+  it('leaves history and usage over the page beneath', () => {
     expect(routeStep({ kind: 'usage' }, context())).toEqual({ kind: 'stay' });
-    expect(routeStep({ kind: 'history' }, context({ shownOpen: () => false }))).toEqual({
-      kind: 'show',
-      projectId: open,
-      reopen: false,
-    });
+    expect(routeStep({ kind: 'history' }, context())).toEqual({ kind: 'stay' });
   });
 });

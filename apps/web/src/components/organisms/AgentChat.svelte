@@ -25,7 +25,7 @@
   import PickupWaiting from '../molecules/PickupWaiting.svelte';
   import ModelEffortPicker from '../molecules/ModelEffortPicker.svelte';
   import UsageBadge from '../molecules/UsageBadge.svelte';
-  import type { AgentChatActions, AgentChatData } from '../types.ts';
+  import type { AgentChatActions, AgentChatData, TranscriptTaskView } from '../types.ts';
   import ChatHeader from './ChatHeader.svelte';
   import Transcript from './Transcript.svelte';
 
@@ -40,9 +40,23 @@
     headerAttach?: Attachment<HTMLElement> | undefined;
     leading?: Snippet;
     trailing?: Snippet;
+    /** False where the page shows its own header, as the task view does. */
+    header?: boolean;
+    /** A task session's chat: asks inline, protocol lines, the context rail. */
+    task?: TranscriptTaskView | undefined;
   }
 
-  let { chat, actions, variant, compact, headerAttach, leading, trailing }: Props = $props();
+  let {
+    chat,
+    actions,
+    variant,
+    compact,
+    headerAttach,
+    leading,
+    trailing,
+    header = true,
+    task,
+  }: Props = $props();
 
   const agent = $derived(chat.agent);
   const groups = $derived(
@@ -155,19 +169,21 @@
     return busy;
   }, variant === 'fullscreen')}
 >
-  <ChatHeader
-    {agent}
-    accounts={chat.accounts}
-    planUsage={chat.planUsage}
-    onNeedQuota={actions.onNeedQuota}
-    activity={chat.activity}
-    {variant}
-    sheet={compact}
-    attach={headerAttach}
-    {leading}
-    {trailing}
-    onConfigure={actions.onConfigure}
-  />
+  {#if header}
+    <ChatHeader
+      {agent}
+      accounts={chat.accounts}
+      planUsage={chat.planUsage}
+      onNeedQuota={actions.onNeedQuota}
+      activity={chat.activity}
+      {variant}
+      sheet={compact}
+      attach={headerAttach}
+      {leading}
+      {trailing}
+      onConfigure={actions.onConfigure}
+    />
+  {/if}
   <Transcript
     {groups}
     running={busy}
@@ -189,6 +205,7 @@
     }}
     footer={rowOffer && !askingNow ? offerRow : undefined}
     empty={agent.pendingPickup ? waiting : undefined}
+    {task}
   />
   {#snippet waiting()}
     {#if agent.pendingPickup}

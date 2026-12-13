@@ -9,7 +9,9 @@ import type {
   AgentConfigFields,
   AgentEntry,
   AgentId,
-  AgentStatus,
+  AskAnswer,
+  AskId,
+  AskKind,
   DiffFileResponse,
   DiffFilesResponse,
   FileEntry,
@@ -20,6 +22,12 @@ import type {
   ModelOption,
   PermissionRequestId,
   SlashCommand,
+  BoardSlotRef,
+  ProjectColor,
+  ProjectId,
+  ItemKind,
+  TaskId,
+  TaskStatus,
 } from '@modelboard/shared';
 import type { Component, Snippet } from 'svelte';
 import type { Attachment } from 'svelte/attachments';
@@ -30,7 +38,8 @@ import type { ItemChip } from '../lib/core/itemChips.ts';
 import type { Loadable } from '../lib/core/loadable.ts';
 import type { FileShown } from '../lib/state/filesStore.svelte.ts';
 import type { ColdLimits } from '../lib/core/pickup.ts';
-import type { ShortcutId } from '../lib/core/shortcuts.ts';
+import type { AskLineOption, ReportedCard } from '../lib/core/protocolLines.ts';
+import type { OpenInRail, RailTarget } from '../lib/core/railStack.ts';
 import type { AttachedItem, LiveDelta, OutgoingMessage } from '../lib/core/transcript.ts';
 
 // Shared prop types live in .ts files: typed linting cannot see types exported from .svelte.
@@ -56,40 +65,9 @@ export interface MenuRow {
   onSelect?: (() => void) | undefined;
 }
 
-/** A tool is data: the rail renders one button per definition. */
-export interface ToolDefinition<Id extends string> {
-  readonly id: Id;
-  readonly label: string;
-  readonly icon: IconComponent;
-  /** The global shortcut that does what the tool does. */
-  readonly shortcut: ShortcutId | null;
-  /** `primary` tools are filled with the accent colour and set apart from the rest. */
-  readonly variant?: 'primary';
-}
-
 export interface SelectOption {
   readonly value: string;
   readonly label: string;
-}
-
-/** A project as lists and tabs show it. */
-export interface ProjectView {
-  readonly id: string;
-  /** Tab label or folder name. */
-  readonly label: string;
-  /** `~/…` path. */
-  readonly path: string;
-  readonly open: boolean;
-  /** The project shown now. */
-  readonly current: boolean;
-  /** Link to the project's route, for middle-click and copy link. */
-  readonly href: string;
-  /** The most urgent activity among its chats. */
-  readonly activity: AgentActivity;
-  /** Name of the other machine it lives on; null on this instance. */
-  readonly machine: string | null;
-  /** Its machine can't be reached now. */
-  readonly offline: boolean;
 }
 
 /** A computer a folder can be opened on: this instance or another machine. */
@@ -97,49 +75,6 @@ export interface MachineChoice {
   readonly id: string;
   readonly name: string;
   readonly online: boolean;
-}
-
-/** A chat as the navigation lists it. */
-export interface ChatView {
-  readonly id: string;
-  readonly title: string;
-  /** Time since its last activity, e.g. "3 h ago". */
-  readonly elapsed: string;
-  /** Message text that matched the search, when it matched there. */
-  readonly snippet: string | null;
-  readonly activity: AgentActivity;
-  readonly status: AgentStatus;
-  /** Start of the running turn, for its time so far. */
-  readonly turnStartedAt: string | null;
-  /** The chat has no window on the board. */
-  readonly closed: boolean;
-}
-
-/** A chat of any project, as the navigation lists it among other projects' chats. */
-export interface ProjectChatView {
-  readonly id: string;
-  readonly projectId: string;
-  readonly title: string;
-  /** Name of the chat's project. */
-  readonly project: string;
-  /** Time since its last activity, e.g. "3 h ago". */
-  readonly elapsed: string;
-  readonly activity: AgentActivity;
-  readonly status: AgentStatus;
-  readonly turnStartedAt: string | null;
-  readonly closed: boolean;
-}
-
-/** A tab of small screens' tab bar. */
-export interface TabView {
-  readonly id: string;
-  readonly label: string;
-  readonly icon: IconComponent;
-  readonly current: boolean;
-  /** A count on the icon, e.g. the chats that need the user; none at 0. */
-  readonly badge: number;
-  /** What the count counts, read after it by screen readers: "need you". */
-  readonly badgeLabel: string;
 }
 
 /** The close button of a window selected on a small screen. */
@@ -170,27 +105,6 @@ export interface ChipUpload {
   readonly progress: number;
   /** Why it failed; null while it uploads. */
   readonly error: string | null;
-}
-
-/**
- * A zoomed-out window on a large screen: its read-only preview, laid out larger, covers the
- * window, and the whole surface moves it or zooms to it.
- */
-export interface WindowCard {
-  /** Accessible name of the surface. */
-  readonly label: string;
-  /** How much larger the preview lays out its content (`overviewScale`). */
-  readonly scale: number;
-  readonly content: Snippet<[WindowControls]>;
-  /** Replaces the preview when the board is too far out for any content. */
-  readonly title: WindowTitle | null;
-}
-
-export interface WindowTitle {
-  readonly icon: IconComponent;
-  readonly title: string;
-  /** A note's colour; null for the surface colour. */
-  readonly background: string | null;
 }
 
 /** A board item as a chip shows it, with its kind's icon. */
@@ -276,6 +190,45 @@ export interface AgentChatActions {
   readonly onStop: () => void;
   readonly onDecide: (requestId: PermissionRequestId, decision: 'allow' | 'deny') => void;
   readonly onDismissError: () => void;
+}
+
+/** An ask as its card in the chat shows it. */
+export interface AskView {
+  readonly id: AskId;
+  readonly kind: AskKind;
+  readonly text: string;
+  readonly options: readonly AskLineOption[];
+  readonly defaultOptionId: string | null;
+  readonly blocking: boolean;
+  /** What the agent does meanwhile, for a non-blocking ask. */
+  readonly whileWaiting: string | null;
+  /** Null while open. */
+  readonly answer: AskAnswer | null;
+  /** The text of a free answer not sent yet. */
+  readonly draft: string;
+}
+
+/**
+ * What a task session's chat adds to the transcript: asks to answer where they were asked,
+ * protocol lines that name tasks and cards, and the context rail to open things in. Built by
+ * the page over the stores.
+ */
+export interface TranscriptTaskView {
+  /** The ask a call opened, null when it is not known here. */
+  readonly ask: (id: AskId) => AskView | null;
+  /** An open approval ask stands for the permission request (same id). */
+  readonly asksFor: (requestId: PermissionRequestId) => boolean;
+  readonly onAskDraft: (id: AskId, text: string) => void;
+  readonly onAnswer: (id: AskId, answer: AskAnswer) => void;
+  /** "MB-162" for a task of this project; null when unknown. */
+  readonly taskKey: (id: TaskId) => string | null;
+  readonly cardChip: (card: ReportedCard) => ItemChipView;
+  /** The one line the task packet shows as: a handoff from the session before, or the start. */
+  readonly packetLine: string;
+  /** Opens a card, file range or sub-agent run in the context rail; absent without a rail. */
+  readonly onOpenInRail?: OpenInRail | undefined;
+  /** Opens a sub-agent run of the session in the context rail; absent without a rail. */
+  readonly onOpenStep?: ((toolUseId: string) => void) | undefined;
 }
 
 /**
@@ -460,4 +413,208 @@ export interface UsageChartView {
   readonly title: string;
   /** What it shows, for screen readers: the heading, the stacking and the span. */
   readonly label: string;
+}
+
+/** A task or chat as the side nav lists it. */
+export interface NavItemView {
+  /** `navKey`: unique across tasks and chats. */
+  readonly id: string;
+  readonly ref: BoardSlotRef;
+  readonly projectId: ProjectId;
+  readonly projectKey: string;
+  readonly color: ProjectColor;
+  /** The task's number; null for a chat. */
+  readonly number: number | null;
+  readonly title: string;
+  readonly status: TaskStatus;
+  /** A report the owner has not opened. */
+  readonly unread: boolean;
+  /** On the board. */
+  readonly pinned: boolean;
+}
+
+/** A match of the side nav's search: a task or chat as a row, or a card of a task. */
+export type SearchResultView =
+  | {
+      readonly kind: 'row';
+      /** `navKey` of the task or chat. */
+      readonly id: string;
+      readonly item: NavItemView;
+      /** Where the text matched, from the server; empty for a match of the key or title. */
+      readonly snippet: string;
+    }
+  | {
+      readonly kind: 'card';
+      /** `card:` and the card's id. */
+      readonly id: string;
+      readonly cardId: ItemId;
+      readonly taskId: TaskId;
+      readonly projectKey: string;
+      readonly color: ProjectColor;
+      /** The task's number. */
+      readonly number: number | null;
+      readonly title: string;
+      readonly snippet: string;
+    };
+
+/** A board tile: a nav row with what the tile shows besides. */
+export interface TaskTileView extends NavItemView {
+  readonly starred: boolean;
+  /** A task's state, or a to-do's note, as plain text; empty when there is none. */
+  readonly body: string;
+  /** Open sub-tasks. */
+  readonly subtasks: number;
+  /** Why the task stalled, e.g. "no report"; null unless it is stalled. */
+  readonly stall: string | null;
+  /** The task began as a chat that was made into it. */
+  readonly startedAsChat: boolean;
+  /** A chat's last activity, e.g. "5 min ago"; null for tasks. */
+  readonly age: string | null;
+}
+
+/**
+ * A filled board slot. `tile` is null while what it holds is not known here (its machine's
+ * feed has not come, or it is no longer listed).
+ */
+export interface BoardTileSlot {
+  /** `navKey` of what the slot holds. */
+  readonly id: string;
+  readonly index: number;
+  readonly ref: BoardSlotRef;
+  readonly tile: TaskTileView | null;
+}
+
+/** A filled board slot whose task or chat is known here. */
+export interface LoadedTileSlot extends BoardTileSlot {
+  readonly tile: TaskTileView;
+}
+
+/** A project as a filter chip. */
+export interface ProjectChipView {
+  readonly id: ProjectId;
+  readonly key: string;
+  readonly color: ProjectColor;
+  /** The folder name, for the chip's tooltip. */
+  readonly label: string;
+}
+
+/** Who closed a task, as the Closed filter groups them. */
+export type ClosedBy = 'owner' | 'agent' | 'plugin';
+
+/** A closed task as the Closed list shows it. */
+export interface ClosedTaskView {
+  readonly id: TaskId;
+  readonly projectKey: string;
+  readonly color: ProjectColor;
+  readonly number: number;
+  readonly title: string;
+  readonly outcome: 'done' | 'dropped';
+  readonly closedBy: ClosedBy;
+  /** E.g. "3 h ago". */
+  readonly closedAgo: string;
+  readonly summary: string;
+  /** How many cards were given as evidence. */
+  readonly evidence: number;
+}
+
+export type { OpenInRail, RailTarget };
+
+/** A task's note as the context rail shows it. */
+export interface RailNoteView {
+  readonly id: ItemId;
+  readonly text: string;
+  /** The task's first note. */
+  readonly brief: boolean;
+  /** Who changed it last: "You", "Session 2". */
+  readonly who: string;
+  /** "3 h ago". */
+  readonly when: string;
+}
+
+/** A sub-task or dependency row in the context rail. */
+export interface RailTaskRow {
+  readonly id: TaskId;
+  readonly projectKey: string;
+  readonly color: ProjectColor;
+  readonly number: number;
+  readonly title: string;
+  readonly status: TaskStatus;
+  readonly unread: boolean;
+  /** How deep it sits under the shown task; 0 for a direct sub-task. */
+  readonly depth: number;
+}
+
+/** A card in the context rail's list. */
+export interface RailCardRow {
+  readonly id: ItemId;
+  readonly kind: ItemKind;
+  readonly title: string;
+  /** "3h". */
+  readonly age: string;
+  /** 1 for a card that replaces none. */
+  readonly version: number;
+}
+
+/** A session of the task in the rail's Chats list. */
+export interface RailSessionRow {
+  readonly id: AgentId;
+  /** "Session 2 · Opus · implementer". */
+  readonly label: string;
+  /** "this conversation", "ended 3 h ago". */
+  readonly detail: string;
+  /** The session the chat column shows. */
+  readonly live: boolean;
+}
+
+/** A line of the task's journal. */
+export interface RailJournalLine {
+  readonly id: string;
+  /** "10:42", "Mon 10:42". */
+  readonly at: string;
+  readonly who: string;
+  readonly text: string;
+}
+
+/** Everything the context rail's overview shows; built by the page over the stores. */
+export interface ContextRailView {
+  readonly notes: readonly RailNoteView[];
+  /** The note the owner just added, which opens in the editor. */
+  readonly newNoteId: ItemId | null;
+  readonly status: TaskStatus;
+  /** Why it stalled, when it did. */
+  readonly stall: string | null;
+  /** "updated 3 h ago". */
+  readonly updated: string;
+  /** The agent's last report. */
+  readonly state: string;
+  readonly open: boolean;
+  /** No session yet. */
+  readonly todo: boolean;
+  /** Its first session is on its way to the server. */
+  readonly starting: boolean;
+  readonly starred: boolean;
+  readonly ownerReview: boolean;
+  /** A live session that can be asked for a handoff now. */
+  readonly canHandOff: boolean;
+  readonly subTasks: readonly RailTaskRow[];
+  readonly agentSubTasks: readonly RailTaskRow[];
+  readonly cards: readonly RailCardRow[];
+  readonly dependencies: readonly RailTaskRow[];
+  readonly sessions: readonly RailSessionRow[];
+  /** Newest first. */
+  readonly journal: readonly RailJournalLine[];
+  /** The task's cards, sessions and journal have not been read yet. */
+  readonly loading: boolean;
+}
+
+export interface ContextRailActions {
+  readonly onNoteText: (id: ItemId, text: string) => void;
+  readonly onNoteCommit: (id: ItemId) => void;
+  readonly onAddNote: () => void;
+  readonly onStart: () => void;
+  readonly onClose: (outcome: 'done' | 'dropped', summary: string) => void;
+  readonly onStar: (starred: boolean) => void;
+  readonly onOwnerReview: (ownerReview: boolean) => void;
+  readonly onHandOff: () => void;
+  readonly onOpen: OpenInRail;
 }

@@ -76,6 +76,7 @@ const session = async (taskId: TaskId | null): Promise<AgentId> => {
     context: null,
     handoff: null,
     pendingPickup: null,
+    closedAt: null,
     createdAt: now,
     updatedAt: now,
   };
@@ -149,6 +150,33 @@ describe('creating tasks', () => {
       agent,
     );
     expect(task).toMatchObject({ requesterId: parent.id, parentId: parent.id, createdBy: agent });
+  });
+});
+
+describe('task feed', () => {
+  it('lists open tasks with their sessions and briefs, and chats apart from sessions', async () => {
+    const open = (
+      await useCases.tasks.createTask(
+        projectId,
+        { id: newTaskId(), title: 'Open', brief: 'The brief' },
+        'owner',
+      )
+    ).task;
+    const closed = await create('Closed');
+    await useCases.tasks.closeTask(
+      closed.id,
+      { outcome: 'dropped', summary: '', evidence: [] },
+      'owner',
+    );
+    const sessionId = await session(open.id);
+    const chatId = await session(null);
+
+    const feed = await useCases.tasks.readFeed();
+    expect(feed.tasks.map((x) => x.id)).toEqual([open.id]);
+    expect(feed.sessions.map((x) => x.id)).toEqual([sessionId]);
+    expect(feed.chats.map((x) => x.id)).toEqual([chatId]);
+    expect(feed.briefs).toMatchObject([{ taskId: open.id, text: 'The brief' }]);
+    expect(Object.keys(feed.chats[0] ?? {})).not.toContain('usage');
   });
 });
 
@@ -384,14 +412,39 @@ describe('the review fixes', () => {
     );
   });
 
+  it('turns the adopted chat’s board tile into the task’s', async () => {
+    const task = await create('Task');
+    const chatId = await session(null);
+    const board = makeBoardSlotUseCases({
+      repos: t.deps.repos,
+      tx: t.deps.tx,
+      events: { publishBoard: () => undefined },
+    });
+    await board.place({ kind: 'chat', id: chatId, machine: null }, 3);
+    boardPublished.length = 0;
+    await useCases.taskSessions.adopt(chatId, task.id, null);
+    const slots = [{ index: 3, ref: { kind: 'task', id: task.id, machine: null } }];
+    expect(await board.listSlots()).toEqual(slots);
+    expect(boardPublished).toEqual([{ type: 'board.slots', slots }]);
+  });
+
+  it('opens a closed chat when it is adopted', async () => {
+    const task = await create('Task');
+    const chatId = await session(null);
+    await useCases.agents.closeChat(chatId);
+    const adopted = await useCases.taskSessions.adopt(chatId, task.id, null);
+    expect(adopted).toMatchObject({ taskId: task.id, closedAt: null });
+    expect(await useCases.agents.getAgent(chatId)).toMatchObject({ closedAt: null });
+  });
+
   it('clears a stall when a turn ends, leaving fields not given alone', async () => {
     const task = await create('Task');
     const at = new Date().toISOString() as Timestamp;
     await useCases.tasks.recordTurn(task.id, {
-      stall: { reason: 'error', at, detail: null },
+      stall: { reason: 'error', at, detail: null, resetsAt: null },
     });
     const after = await useCases.tasks.recordTurn(task.id, {
-      lastTurn: { kind: 'report', at, waitsOnChildren: false },
+      lastTurn: { kind: 'report', at, waitsOnChildren: false, proseQuestion: false },
       stall: undefined,
     });
     expect(after).toMatchObject({ stall: null, lastTurn: { kind: 'report' } });

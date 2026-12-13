@@ -1,9 +1,8 @@
 import {
-  defaultItemSize,
   DEFAULT_AGENT_TITLE,
   PEER_REPLY_MAX,
   pickupTitle,
-  titleMatches,
+  TASK_FEED_CHATS_MAX,
 } from '@modelboard/shared';
 import type {
   Account,
@@ -11,12 +10,9 @@ import type {
   Agent,
   AgentId,
   AgentPendingPickup,
-  BoardItem,
+  BoardSlot,
   ChatActivity,
-  ClosedChat,
   CreateAgentInput,
-  ItemId,
-  OpenAgentWindowInput,
   PeerAgent,
   PeerAgentDetail,
   PickupSnapshot,
@@ -28,14 +24,10 @@ import type {
   ProjectId,
 } from '@modelboard/shared';
 import { buildAgent, changesRuntimeConfig } from '../domain/agent.ts';
-import { buildAgentItem, nextZ } from '../domain/board-item.ts';
-import { ConflictError, NotFoundError } from '../domain/errors.ts';
+import { ConflictError, InvalidInputError, NotFoundError } from '../domain/errors.ts';
 import type { AccountDirectory } from '../domain/ports.ts';
 import type { CoreDeps } from './deps.ts';
 import { buildPickupContext } from './pickup.ts';
-
-/** Where a new agent and its window go; both ids come from the client. */
-type WindowInput = Pick<CreateAgentInput, 'agentId' | 'itemId' | 'x' | 'y' | 'width' | 'height'>;
 
 type NewAgentFields = Pick<Agent, 'title' | 'model' | 'effort' | 'account' | 'parentAgentId'>;
 
@@ -69,89 +61,103 @@ export const makeAgentUseCases = ({
   tx,
   clock,
   events,
+  boardEvents,
   accounts,
-  chatSearch,
   transcripts,
 }: CoreDeps) => {
-  /** Inserts the agent and its window unless the agent exists; publishes what it inserted. */
-  const createWithWindow = async (
+  /**
+   * Closes (a time) or reopens (null) a chat and publishes it; a closed chat also leaves the
+   * board. Writes nothing when the chat already is so. A close requested before the chat last
+   * changed (a reopen by a message) is stale and does nothing.
+   */
+  /**
+   * A close is skipped as stale only when the chat changed this long after the owner asked: the
+   * request carries the device's clock, which may run behind the server's.
+   */
+  const CLOSE_CLOCK_SKEW_MS = 60_000;
+  const setClosed = async (
+    id: AgentId,
+    closing: boolean,
+    requestedAt?: Timestamp,
+  ): Promise<Agent> => {
+    const { agent, changed, slots } = await tx.run(async (r) => {
+      const existing = await r.agents.findById(id);
+      if (!existing) throw new NotFoundError('agent', id);
+      if (existing.taskId !== null) {
+        throw new InvalidInputError(`Agent ${id} is a session of a task, not a chat`);
+      }
+      if (
+        closing &&
+        existing.closedAt === null &&
+        requestedAt !== undefined &&
+        Date.parse(existing.updatedAt) > Date.parse(requestedAt) + CLOSE_CLOCK_SKEW_MS
+      ) {
+        return { agent: existing, changed: false, slots: null };
+      }
+      let slots: BoardSlot[] | null = null;
+      if (closing) {
+        const removed = await r.boardSlots.remove([{ kind: 'chat', id, machine: null }]);
+        if (removed > 0) slots = await r.boardSlots.list();
+      }
+      if ((existing.closedAt !== null) === closing)
+        return { agent: existing, changed: false, slots };
+      const now = clock.now();
+      const closedAt = closing ? now : null;
+      await r.agents.setClosed(id, closedAt, now);
+      return { agent: { ...existing, closedAt, updatedAt: now }, changed: true, slots };
+    });
+    if (changed) events.publish(agent.projectId, { type: 'agent.upserted', agent });
+    if (slots) boardEvents.publishBoard({ type: 'board.slots', slots });
+    return agent;
+  };
+
+  /** Inserts the agent unless it exists; publishes it when inserted. */
+  const insertAgent = async (
     projectId: ProjectId,
-    input: WindowInput,
+    agentId: AgentId,
     fields: NewAgentFields,
     pendingPickup: PickupSnapshot | null = null,
-  ): Promise<{ agent: Agent; item: BoardItem; created: boolean }> => {
+  ): Promise<{ agent: Agent; created: boolean }> => {
     const result = await tx.run(async (r) => {
-      const [existingAgent, existingItem, board, settings] = await Promise.all([
-        r.agents.findById(input.agentId),
-        r.items.findById(input.itemId),
-        r.boards.findByProject(projectId),
-        r.settings.get(),
+      const [existing, project] = await Promise.all([
+        r.agents.findById(agentId),
+        r.projects.findById(projectId),
       ]);
-      if (existingAgent) {
-        const item = existingItem?.item;
-        if (
-          existingAgent.projectId !== projectId ||
-          item?.kind !== 'agent' ||
-          item.data.agentId !== existingAgent.id
-        ) {
-          throw new ConflictError('agent', input.agentId, 'id already used for another window');
+      if (existing) {
+        if (existing.projectId !== projectId) {
+          throw new ConflictError('agent', agentId, 'id already used in another project');
         }
-        return { agent: existingAgent, item, created: false };
+        return { agent: existing, created: false };
       }
-      if (existingItem) throw new ConflictError('item', input.itemId, 'id already used');
-      if (!board) throw new NotFoundError('project', projectId);
-      const now = clock.now();
+      if (!project) throw new NotFoundError('project', projectId);
       const agent: Agent = {
-        ...buildAgent({ id: input.agentId, projectId, ...fields }, now),
+        ...buildAgent({ id: agentId, projectId, ...fields }, clock.now()),
         pendingPickup: pendingPickup && summary(pendingPickup),
       };
-      const size = defaultItemSize('agent', settings.windowSize);
-      const item = buildAgentItem(
-        board.id,
-        input.itemId,
-        agent.id,
-        {
-          x: input.x,
-          y: input.y,
-          width: input.width ?? size.width,
-          height: input.height ?? size.height,
-        },
-        nextZ(await r.items.maxZ(board.id)),
-        now,
-      );
       await r.agents.insert(agent, pendingPickup);
-      await r.items.insert(item);
-      return { agent, item, created: true };
+      return { agent, created: true };
     });
     if (result.created) {
       events.publish(projectId, { type: 'agent.upserted', agent: result.agent });
-      events.publish(projectId, { type: 'board.item_upserted', item: result.item });
     }
     return result;
   };
 
   /** The old chat as it is now, with a context built from its transcript. */
-  const snapshotOf = async (from: Agent, fromItemId: ItemId | null): Promise<PickupSnapshot> => {
-    const { context, firstRequest } = await buildPickupContext(transcripts, from, fromItemId);
-    return { agentId: from.id, itemId: fromItemId, title: from.title, context, firstRequest };
+  const snapshotOf = async (from: Agent): Promise<PickupSnapshot> => {
+    const { context, firstRequest } = await buildPickupContext(transcripts, from);
+    return { agentId: from.id, itemId: null, title: from.title, context, firstRequest };
   };
 
   /**
    * What the first message of `agent` carries: the pickup stored when it was made, or one built
-   * anew when the old chat had a turn since or its window changed. An old chat that is gone
-   * leaves the stored one.
+   * anew when the old chat had a turn since. An old chat that is gone leaves the stored one.
    */
   const currentPickup = async (agent: Agent, stored: PickupSnapshot): Promise<PickupSnapshot> => {
-    const [from, fromItem] = await Promise.all([
-      repos.agents.findById(stored.agentId),
-      repos.items.findByAgent(stored.agentId),
-    ]);
+    const from = await repos.agents.findById(stored.agentId);
     if (!from) return stored;
-    const fromItemId = fromItem?.item.id ?? null;
     const since = (at: Timestamp | null) => at !== null && at > agent.createdAt;
-    const changed =
-      fromItemId !== stored.itemId || since(from.lastActivityAt) || since(from.turnStartedAt);
-    return changed ? snapshotOf(from, fromItemId) : stored;
+    return since(from.lastActivityAt) || since(from.turnStartedAt) ? snapshotOf(from) : stored;
   };
 
   /** Stores the pickup the agent waits on, or clears it, and publishes the agent. */
@@ -185,16 +191,13 @@ export const makeAgentUseCases = ({
       return agent;
     },
 
-    /**
-     * Creates an agent and its window. Idempotent on agentId: a repeat returns the stored agent
-     * and item.
-     */
+    /** Creates a chat. Idempotent on agentId: a repeat returns the stored agent. */
     createAgent: async (
       projectId: ProjectId,
       input: CreateAgentInput,
-    ): Promise<{ agent: Agent; item: BoardItem; created: boolean }> => {
+    ): Promise<{ agent: Agent; created: boolean }> => {
       const settings = await repos.settings.get();
-      return createWithWindow(projectId, input, {
+      return insertAgent(projectId, input.agentId, {
         title: input.title ?? DEFAULT_AGENT_TITLE,
         model: input.model ?? settings.defaultModel,
         effort: input.effort ?? settings.defaultEffort,
@@ -204,10 +207,10 @@ export const makeAgentUseCases = ({
     },
 
     /**
-     * Opens a new chat to pick up from `fromId`: an agent with the same model, effort and account,
-     * in a window placed by the client. The chat waits on the pickup, with the old chat's context
-     * as it is now, until `takePickup`. A repeat (same agentId) succeeds, also after the new
-     * chat's window was closed or its first message went, and changes nothing.
+     * Opens a new chat to pick up from `fromId`: an agent with the same model, effort and account.
+     * The chat waits on the pickup, with the old chat's context as it is now, until `takePickup`.
+     * A repeat (same agentId) succeeds, also after the new chat's first message went, and changes
+     * nothing.
      *
      * `pickup` is the context to send now with the message of an earlier release's client
      * (`input.messageId`), which then does not wait; built anew on a repeat.
@@ -215,30 +218,23 @@ export const makeAgentUseCases = ({
     pickUp: async (
       fromId: AgentId,
       input: PickUpAgentInput,
-    ): Promise<{
-      agent: Agent;
-      item: BoardItem | null;
-      created: boolean;
-      pickup: PickupSnapshot | null;
-    }> => {
-      const [from, fromItem, existing] = await Promise.all([
+    ): Promise<{ agent: Agent; created: boolean; pickup: PickupSnapshot | null }> => {
+      const [from, existing] = await Promise.all([
         repos.agents.findById(fromId),
-        repos.items.findByAgent(fromId),
         repos.agents.findById(input.agentId),
       ]);
       if (!from) throw new NotFoundError('agent', fromId);
-      const fromItemId = fromItem?.item.id ?? null;
       const sendsNow = input.messageId !== undefined;
       if (existing?.parentAgentId === from.id && existing.projectId === from.projectId) {
-        const window = await repos.items.findByAgent(existing.id);
-        const pickup = sendsNow ? await snapshotOf(from, fromItemId) : null;
-        return { agent: existing, item: window?.item ?? null, created: false, pickup };
+        const pickup = sendsNow ? await snapshotOf(from) : null;
+        return { agent: existing, created: false, pickup };
       }
+      if (existing) throw new ConflictError('agent', input.agentId, 'id already used');
       // Built before anything is stored, so a failure here leaves no empty chat behind.
-      const pickup = await snapshotOf(from, fromItemId);
-      const created = await createWithWindow(
+      const pickup = await snapshotOf(from);
+      const created = await insertAgent(
         from.projectId,
-        input,
+        input.agentId,
         {
           title: pickupTitle(from.title),
           model: from.model,
@@ -300,26 +296,33 @@ export const makeAgentUseCases = ({
       return result;
     },
 
-    /** Agents with a window, as agents on other machines see them. */
+    /**
+     * The owner is done with the chat: it leaves the chat lists, activity, peers, automatic
+     * handoffs and the board. Retry-safe. The caller stops its agent.
+     */
+    closeChat: (id: AgentId, requestedAt?: Timestamp): Promise<Agent> =>
+      setClosed(id, true, requestedAt),
+
+    /** Brings a closed chat back; a message to a closed chat does this first. Retry-safe. */
+    reopenChat: (id: AgentId): Promise<Agent> => setClosed(id, false),
+
+    /** The newest open chats and the sessions of open tasks, as agents on other machines see them. */
     listForPeers: async (): Promise<PeerAgent[]> => {
-      const [agents, projects] = await Promise.all([
-        repos.agents.listWithWindow(),
+      const [chats, tasks, projects] = await Promise.all([
+        repos.agents.listChats(TASK_FEED_CHATS_MAX),
+        repos.tasks.listOpen(),
         repos.projects.list(),
       ]);
+      const sessions = await repos.agents.listByTasks(tasks.map((t) => t.id));
       const byId = new Map(projects.map((w) => [w.id, w]));
-      return agents.map((agent) => peerAgent(agent, byId.get(agent.projectId)));
+      return [...sessions, ...chats].map((agent) => peerAgent(agent, byId.get(agent.projectId)));
     },
 
-    /**
-     * An agent's status and last reply, as another agent reads them. Only agents with a window,
-     * as `listForPeers` shows them: a closed chat is the user's to reopen.
-     */
+    /** An agent's status and last reply, as another agent reads them. */
     readForPeer: async (id: AgentId): Promise<PeerAgentDetail> => {
-      const [agent, window] = await Promise.all([
-        repos.agents.findById(id),
-        repos.items.findByAgent(id),
-      ]);
-      if (!agent || !window) throw new NotFoundError('agent', id);
+      const agent = await repos.agents.findById(id);
+      // A closed chat is out of other agents' reach, as if it were gone.
+      if (agent?.closedAt !== null) throw new NotFoundError('agent', id);
       const [project, replies] = await Promise.all([
         repos.projects.findById(agent.projectId),
         transcripts.listRecent(id, 1, ['assistant_text']),
@@ -332,80 +335,7 @@ export const makeAgentUseCases = ({
     },
 
     /** The chats of every project whose activity the browser shows: see `listActivity`. */
-    listChatActivity: (): Promise<ChatActivity[]> => repos.agents.listActivity(),
-
-    /**
-     * The project's agents without a window, newest activity first. A query keeps those whose
-     * title has every word or whose transcript matches in the chat search.
-     */
-    listClosedChats: async (projectId: ProjectId, query = ''): Promise<ClosedChat[]> => {
-      const project = await repos.projects.findById(projectId);
-      if (!project) throw new NotFoundError('project', projectId);
-      const q = query.trim();
-      const [closed, hits] = await Promise.all([
-        repos.agents.listClosedByProject(projectId),
-        q === '' ? Promise.resolve([]) : chatSearch.search(project.path, q),
-      ]);
-      const snippets = new Map<string, string>();
-      for (const hit of hits) {
-        if (!snippets.has(hit.claudeSessionId)) snippets.set(hit.claudeSessionId, hit.snippet);
-      }
-      return closed.flatMap((agent) => {
-        const snippet =
-          agent.claudeSessionId === null ? undefined : snippets.get(agent.claudeSessionId);
-        if (snippet === undefined && !titleMatches(agent.title, q)) return [];
-        return [{ agent, snippet: snippet ?? null }];
-      });
-    },
-
-    /**
-     * Puts a closed chat's window back on its project's board. Idempotent on itemId; an agent
-     * that has another window is a conflict, so it never gets two.
-     */
-    openWindow: async (
-      agentId: AgentId,
-      input: OpenAgentWindowInput,
-    ): Promise<{ item: BoardItem; created: boolean }> => {
-      const result = await tx.run(async (r) => {
-        const [agent, existingItem, window, settings] = await Promise.all([
-          r.agents.findById(agentId),
-          r.items.findById(input.itemId),
-          r.items.findByAgent(agentId),
-          r.settings.get(),
-        ]);
-        if (!agent) throw new NotFoundError('agent', agentId);
-        if (existingItem) {
-          const item = existingItem.item;
-          if (item.kind !== 'agent' || item.data.agentId !== agentId) {
-            throw new ConflictError('item', input.itemId, 'id already used');
-          }
-          return { item, created: false, projectId: agent.projectId };
-        }
-        if (window) throw new ConflictError('agent', agentId, 'the agent already has a window');
-        const board = await r.boards.findByProject(agent.projectId);
-        if (!board) throw new NotFoundError('project', agent.projectId);
-        const size = defaultItemSize('agent', settings.windowSize);
-        const item = buildAgentItem(
-          board.id,
-          input.itemId,
-          agentId,
-          {
-            x: input.x,
-            y: input.y,
-            width: input.width ?? size.width,
-            height: input.height ?? size.height,
-          },
-          nextZ(await r.items.maxZ(board.id)),
-          clock.now(),
-        );
-        await r.items.insert(item);
-        return { item, created: true, projectId: agent.projectId };
-      });
-      if (result.created) {
-        events.publish(result.projectId, { type: 'board.item_upserted', item: result.item });
-      }
-      return { item: result.item, created: result.created };
-    },
+    listChatActivity: (): Promise<ChatActivity[]> => repos.agents.listActivity(TASK_FEED_CHATS_MAX),
   };
 };
 

@@ -1,0 +1,103 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { sql } from 'kysely';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createDatabase, runMigrations } from '../src/index.ts';
+import type { AppDatabase } from '../src/index.ts';
+
+let dir: string;
+const opened: AppDatabase[] = [];
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'mb-migrate-'));
+});
+
+afterEach(async () => {
+  for (const database of opened.splice(0)) await database.db.destroy();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const open = (path: string): AppDatabase => {
+  const database = createDatabase({ dialect: 'sqlite', path });
+  opened.push(database);
+  return database;
+};
+
+/** A project with a recently active agent and its window, as 0012 leaves them. */
+const seed = async (database: AppDatabase): Promise<void> => {
+  const db = database.db as never;
+  const at = new Date(Date.now() - 60_000).toISOString();
+  const project = randomUUID();
+  const board = randomUUID();
+  const agent = randomUUID();
+  await sql`
+    insert into projects (id, path, open, tab_index, created_at, last_opened_at, key, color)
+    values (${project}, '/srv/al', 1, null, ${at}, ${at}, 'AL', 'blue')
+  `.execute(db);
+  await sql`
+    insert into boards (id, project_id, created_at, updated_at)
+    values (${board}, ${project}, ${at}, ${at})
+  `.execute(db);
+  await sql`
+    insert into agents (id, project_id, title, model, effort, account, parent_agent_id,
+      claude_session_id, status, last_activity_at, input_tokens, output_tokens,
+      cache_read_tokens, cache_write_tokens, cost_usd, created_at, updated_at, pending_pickup)
+    values (${agent}, ${project}, 'Build parser', 'opus', 'high', null, null, null, 'idle', ${at},
+      0, 50000, 0, 0, 0, ${at}, ${at}, null)
+  `.execute(db);
+  for (let seq = 0; seq < 6; seq++) {
+    const [kind, data] =
+      seq % 2 === 0 ? ['user_message', { text: 'more', source: 'user' }] : ['turn_result', {}];
+    await sql`
+      insert into agent_marks (id, agent_id, seq, kind, data, created_at)
+      values (${randomUUID()}, ${agent}, ${seq}, ${kind}, ${JSON.stringify(data)}, ${at})
+    `.execute(db);
+  }
+  await sql`
+    insert into board_items (id, board_id, kind, x, y, width, height, z, data, created_at,
+      updated_at, agent_id)
+    values (${randomUUID()}, ${board}, 'agent', 0, 0, 400, 300, 0,
+      ${JSON.stringify({ agentId: agent })}, ${at}, ${at}, ${agent})
+  `.execute(db);
+};
+
+describe('SQLite migrations', () => {
+  it('run once when two processes start on one file together', async () => {
+    const path = join(dir, 'board.db');
+    const first = open(path);
+    await runMigrations(first, '0012_tasks');
+    await seed(first);
+
+    const second = open(path);
+    await Promise.all([runMigrations(first), runMigrations(second)]);
+
+    const { rows: tasks } = await sql<{ n: number }>`select count(*) as n from tasks`.execute(
+      first.db,
+    );
+    expect(tasks[0]?.n).toBe(1);
+    const { rows: applied } = await sql<{ name: string }>`
+      select name from kysely_migration
+    `.execute(first.db);
+    expect(new Set(applied.map((r) => r.name)).size).toBe(applied.length);
+    const { rows: busy } = await sql<{ timeout: number }>`pragma busy_timeout`.execute(second.db);
+    expect(busy[0]?.timeout).toBe(5000);
+  });
+
+  it('leave nothing behind when a run fails', async () => {
+    const path = join(dir, 'board.db');
+    const database = open(path);
+    await runMigrations(database, '0012_tasks');
+    // 0014 creates this table; with it already there the run fails after 0013 converted.
+    await sql`create table push_subscriptions (id text)`.execute(database.db);
+    await seed(database);
+    await expect(runMigrations(database)).rejects.toThrow();
+    const { rows } = await sql<{ n: number }>`select count(*) as n from tasks`.execute(database.db);
+    expect(rows[0]?.n).toBe(0);
+    const { rows: last } = await sql<{ name: string }>`
+      select max(name) as name from kysely_migration
+    `.execute(database.db);
+    expect(last[0]?.name).toBe('0012_tasks');
+  });
+});

@@ -1,6 +1,8 @@
 import {
   apiPaths,
+  BoardEvent,
   ChatActivitySnapshot,
+  TaskFeedMessage,
   machineApiPath,
   ProjectEvent,
   type MachineId,
@@ -10,6 +12,7 @@ import { reconnectDelay } from '../core/backoff.ts';
 import type { ConnectChatActivity } from '../ports/chatActivity.ts';
 import type { MachineRoutes } from '../ports/machines.ts';
 import type { ConnectProjectEvents } from '../ports/projectEvents.ts';
+import type { ConnectBoardEvents, ConnectTaskFeed } from '../ports/taskGateway.ts';
 import { onWake, type OnWake } from './wake.ts';
 
 /** The parts of the browser's `EventSource` the stream uses. */
@@ -165,6 +168,65 @@ export const createChatActivityStream =
           onSnapshot(snapshot.chats, snapshot.projects);
         },
       },
+      options,
+    );
+  };
+
+/** Ids a task feed message brings, which later requests name. */
+const feedIds = (message: TaskFeedMessage): string[] => {
+  switch (message.type) {
+    case 'snapshot':
+      return [
+        ...message.tasks.flatMap((t) => [t.id, t.projectId]),
+        ...message.asks.map((a) => a.id),
+        ...message.sessions.map((s) => s.id),
+        ...message.chats.flatMap((c) => [c.id, c.projectId]),
+        ...message.briefs.map((b) => b.itemId),
+      ];
+    case 'task.upserted':
+      return [message.task.id];
+    case 'ask.upserted':
+      return [message.ask.id];
+    case 'agent.upserted':
+      return [message.agent.id];
+    case 'brief.upserted':
+      return [message.brief.itemId];
+    case 'task.event':
+      return [];
+  }
+};
+
+/** Every project's open tasks on one machine (`null`: this instance) over SSE. */
+export const createTaskFeedStream =
+  (options: EventSourceStreamOptions = {}): ConnectTaskFeed =>
+  (handlers, machine: MachineId | null = null) => {
+    const path = apiPaths.taskFeed();
+    const url = machine === null ? path : machineApiPath(machine, path);
+    return openEventSource(
+      () => url,
+      () => machine,
+      TaskFeedMessage,
+      {
+        onOpen: handlers.onOpen,
+        onEvent: (message) => {
+          if (machine !== null) options.routes?.assign(machine, feedIds(message));
+          handlers.onMessage(message);
+        },
+      },
+      options,
+    );
+  };
+
+/** The board's slot changes on this instance over SSE. */
+export const createBoardEventStream =
+  (options: EventSourceStreamOptions = {}): ConnectBoardEvents =>
+  (handlers) => {
+    const path = apiPaths.boardEvents();
+    return openEventSource(
+      () => path,
+      () => null,
+      BoardEvent,
+      { onOpen: handlers.onOpen, onEvent: handlers.onMessage },
       options,
     );
   };

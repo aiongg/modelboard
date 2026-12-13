@@ -35,7 +35,6 @@ export class LocalPeer {
     return this.agents.listForPeers();
   }
 
-  /** Only agents with a window, as `list` shows them. */
   read(id: AgentId, reader: PeerReader): Promise<PeerAgentDetail> {
     this.#look(reader, id);
     return this.agents.readForPeer(id);
@@ -59,6 +58,7 @@ export class LocalPeer {
       );
     }
     const target = await this.agents.getAgent(id);
+    if (target.closedAt !== null) throw new ApiHttpError('not_found', `agent ${id} not found`);
     const reservation = this.limit.reserve(
       {
         machineId: peer?.machineId ?? null,

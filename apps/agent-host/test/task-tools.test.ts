@@ -1,0 +1,617 @@
+import {
+  createDatabase,
+  createRepositories,
+  KyselyTransactionRunner,
+  makeBoardOperations,
+  makeUseCases,
+  NO_GIT,
+  NO_GITHUB,
+  NO_QUOTA,
+  NO_TEXT_SEARCH,
+  NO_TRANSCRIPTS,
+  NodeFileSystem,
+  runMigrations,
+  systemClock,
+  ConflictError,
+} from '@modelboard/core';
+import { newAgentId, newProjectId, protocolCallOf, toTimestamp } from '@modelboard/shared';
+import type {
+  AgentId,
+  AskId,
+  EntryId,
+  InternalMessageInput,
+  PeerRequest,
+  TaskId,
+} from '@modelboard/shared';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { HostEventBus } from '../src/link/event-bus.ts';
+import { TaskRouter } from '../src/tasks/task-router.ts';
+import { hostTools } from '../src/tools/index.ts';
+import type { HostToolDeps } from '../src/tools/index.ts';
+import { startTaskSession } from '../src/tools/task-binding.ts';
+
+let db: ReturnType<typeof createDatabase>['db'];
+
+beforeEach(async () => {
+  db = createDatabase({ dialect: 'sqlite', path: ':memory:' }).db;
+  await runMigrations({ db, dialect: 'sqlite' });
+});
+
+afterEach(async () => {
+  await db.destroy();
+});
+
+/** A host with real use cases over an in-memory database and a fake runtime: messages are recorded. */
+const setup = async () => {
+  const bus = new HostEventBus();
+  const deps = {
+    repos: createRepositories(db),
+    tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
+    clock: systemClock,
+    events: bus,
+    boardEvents: bus,
+    fs: new NodeFileSystem('/'),
+    accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve('/x') },
+    quota: NO_QUOTA,
+    textSearch: NO_TEXT_SEARCH,
+    github: NO_GITHUB,
+    transcripts: NO_TRANSCRIPTS,
+    git: NO_GIT,
+  };
+  const useCases = makeUseCases(deps);
+  const { project } = await useCases.projects.openProject({ id: newProjectId(), path: '/' });
+  const sent: { agentId: AgentId; input: InternalMessageInput }[] = [];
+  const peerSends: PeerRequest[] = [];
+  const handoffs: unknown[] = [];
+  /** Sends that fail before any goes through, as when a worker will not start. */
+  const failing = { sends: 0 };
+  const sendMessage = (agentId: AgentId, input: InternalMessageInput) => {
+    if (failing.sends > 0) {
+      failing.sends -= 1;
+      return Promise.reject(new Error('worker did not start'));
+    }
+    sent.push({ agentId, input });
+    return Promise.resolve();
+  };
+  const toolDeps: HostToolDeps = {
+    spawnAgents: useCases.spawnAgents,
+    board: makeBoardOperations(deps, { quietMs: 0 }),
+    repos: deps.repos,
+    tasks: useCases.tasks,
+    taskSessions: useCases.taskSessions,
+    clock: systemClock,
+    sendMessage,
+    peer: (request) => {
+      peerSends.push(request);
+      return Promise.resolve({ status: 202, body: null });
+    },
+    onHandoff: (request) => {
+      handoffs.push(request);
+      return Promise.resolve();
+    },
+  };
+  const call = async (agentId: AgentId, name: string, args: unknown, hops = 0) => {
+    const tool = hostTools(toolDeps, agentId, hops).find((t) => t.name === name);
+    if (!tool) throw new Error(`no tool ${name}`);
+    return tool.handler(args);
+  };
+  const json = async (agentId: AgentId, name: string, args: unknown, hops = 0) => {
+    const outcome = await call(agentId, name, args, hops);
+    if (outcome.isError === true) throw new Error(`${name}: ${outcome.text}`);
+    return JSON.parse(outcome.text) as Record<string, unknown>;
+  };
+  const chat = async () =>
+    (
+      await useCases.agents.createAgent(project.id, {
+        agentId: newAgentId(),
+      })
+    ).agent;
+  /** A task with a session, as the owner would start it. */
+  const taskWithSession = async (title: string) => {
+    const { task } = await useCases.tasks.createTask(
+      project.id,
+      { id: crypto.randomUUID() as TaskId, title, brief: `Brief of ${title}` },
+      'owner',
+    );
+    const agent = await startTaskSession(toolDeps, task.id, {}, 'owner');
+    return { task, agent };
+  };
+  return {
+    useCases,
+    project,
+    sent,
+    peerSends,
+    handoffs,
+    call,
+    json,
+    chat,
+    taskWithSession,
+    bus,
+    toolDeps,
+    repos: deps.repos,
+    failing,
+  };
+};
+
+describe('task tools', () => {
+  it('turn a chat into a task, report, post evidence and close', async () => {
+    const { json, call, chat, useCases, handoffs } = await setup();
+    const agent = await chat();
+    const refused = await call(agent.id, 'report', { state: 'x' });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain('adopt: true');
+
+    const { created } = (await json(agent.id, 'task_create', {
+      tasks: [{ title: 'Fix login', brief: 'The login form loses the password' }],
+      adopt: true,
+    })) as { created: { taskId: TaskId; session: string }[] };
+    const taskId = created[0]?.taskId;
+    if (!taskId) throw new Error('no task');
+    expect(created[0]?.session).toBe(agent.id);
+    expect((await useCases.agents.getAgent(agent.id)).taskId).toBe(taskId);
+
+    const { cards } = (await json(agent.id, 'report', {
+      state: 'Found the cause',
+      cards: [{ kind: 'finding', data: { claim: 'The form resets', evidence: 'form.ts:12' } }],
+    })) as { cards: { cardId: string }[] };
+    let detail = await useCases.tasks.getTask(taskId);
+    expect(detail.task.state).toBe('Found the cause');
+    expect(detail.task.lastTurn?.kind).toBe('report');
+    expect(detail.journal.map((e) => e.type)).toContain('card_posted');
+
+    const packet = await call(agent.id, 'task_get', {});
+    expect(packet.text).toContain('The login form loses the password');
+    expect(packet.text).toContain('The form resets');
+
+    await json(agent.id, 'handoff', { summary: 'Halfway', nextStep: 'Write the fix' });
+    expect(handoffs).toEqual([expect.objectContaining({ sessionId: agent.id, taskId })]);
+
+    const notEvidence = await call(agent.id, 'close', {
+      outcome: 'done',
+      summary: 'Fixed',
+      evidence: [detail.cards[0]?.id],
+    });
+    expect(notEvidence.isError).toBe(true);
+    await json(agent.id, 'close', {
+      outcome: 'done',
+      summary: 'Fixed',
+      evidence: [cards[0]?.cardId],
+    });
+    detail = await useCases.tasks.getTask(taskId);
+    expect(detail.task.lifecycle).toBe('done');
+    expect(protocolCallOf('mcp__modelboard__close')).toBe('close');
+    expect(protocolCallOf('task_get')).toBeNull();
+  });
+
+  it('start sub-tasks with the task packet, up to 50 per tree', async () => {
+    const { json, taskWithSession, sent, useCases } = await setup();
+    const { task, agent } = await taskWithSession('Parent');
+    expect(sent[0]?.agentId).toBe(agent.id);
+    expect(sent[0]?.input.source).toBe('user');
+    expect(sent[0]?.input.text).toContain('Brief of Parent');
+    expect(sent[0]?.input.text).toContain('End every turn');
+
+    const batch = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        title: `Step ${String(i)}`,
+        brief: `Do step ${String(i)}`,
+        start: 'now',
+      }));
+    const first = (await json(agent.id, 'task_create', {
+      tasks: [...batch(2), { title: 'After', dependsOn: [0, 1], start: 'when_ready' }],
+    })) as { created: { taskId: TaskId; session: AgentId | null }[] };
+    const [one] = first.created;
+    if (!one?.session) throw new Error('not started');
+    const child = await useCases.agents.getAgent(one.session);
+    expect(child.taskId).toBe(one.taskId);
+    expect(child.model).toBe(agent.model);
+    const packet = sent.find((m) => m.agentId === one.session);
+    expect(packet?.input.source).toEqual({ agentId: agent.id });
+    expect(packet?.input.text).toContain('Do step 0');
+    const detail = await useCases.tasks.getTask(task.id);
+    expect(detail.children).toHaveLength(3);
+    expect(detail.children.find((c) => c.title === 'After')?.startWhenReady).toBe(true);
+
+    const tooMany = await json(agent.id, 'task_create', { tasks: batch(13) }).catch(
+      (err: unknown) => err,
+    );
+    expect(tooMany).toBeInstanceOf(Error);
+
+    let notStarted = 0;
+    for (let i = 0; i < 4; i++) {
+      const { created } = (await json(agent.id, 'task_create', { tasks: batch(12) })) as {
+        created: { session: string | null }[];
+      };
+      notStarted += created.filter((c) => c.session === null).length;
+    }
+    // 2 started before, 48 of these 48; the next call starts none.
+    expect(notStarted).toBe(0);
+    const { created } = (await json(agent.id, 'task_create', { tasks: batch(2) })) as {
+      created: { session: string | null; note?: string }[];
+    };
+    expect(created.every((c) => c.session === null && c.note?.includes('50'))).toBe(true);
+  });
+
+  it('open_agents from a session on a task makes sub-tasks; from a chat, windows', async () => {
+    const { json, taskWithSession, chat, useCases } = await setup();
+    const { task, agent } = await taskWithSession('Parent');
+    await json(agent.id, 'open_agents', { agents: [{ title: 'Helper', prompt: 'Help out' }] });
+    expect((await useCases.tasks.getTask(task.id)).children.map((c) => c.title)).toEqual([
+      'Helper',
+    ]);
+    const plain = await chat();
+    const { opened } = (await json(plain.id, 'open_agents', {
+      agents: [{ title: 'Other', prompt: 'Hi' }],
+    })) as { opened: [{ agentId: AgentId }] };
+    expect((await useCases.agents.getAgent(opened[0].agentId)).taskId).toBeNull();
+  });
+
+  it('route a sub-task’s ask to the requester and the answer back; batch sub-task news', async () => {
+    const { json, taskWithSession, sent, bus, toolDeps, useCases, peerSends, repos } =
+      await setup();
+    let timer: (() => void) | undefined;
+    let now = 0;
+    const router = new TaskRouter({
+      repos,
+      tasks: useCases.tasks,
+      sendMessage: toolDeps.sendMessage,
+      startTaskSession: (taskId, options, actor) =>
+        startTaskSession(toolDeps, taskId, options, actor),
+      logger: { warn: () => undefined, error: () => undefined },
+      now: () => now,
+      setTimer: (run) => {
+        timer = run;
+      },
+    });
+    bus.subscribe((hostEvent) => {
+      if ('event' in hostEvent) router.handle(hostEvent.event);
+    });
+    const { task, agent: parent } = await taskWithSession('Parent');
+    const { created } = (await json(parent.id, 'task_create', {
+      tasks: [
+        { title: 'A', brief: 'a', start: 'now' },
+        { title: 'B', brief: 'b', start: 'now' },
+      ],
+    })) as { created: { taskId: TaskId; session: AgentId }[] };
+    const [a, b] = created;
+    if (!a || !b) throw new Error('not created');
+    sent.length = 0;
+
+    const { askId, audience } = (await json(a.session, 'ask', {
+      kind: 'decision',
+      text: 'Which library?',
+      options: [{ label: 'zod' }, { label: 'yup' }],
+      blocking: true,
+    })) as { askId: string; audience: string };
+    expect(audience).toBe('requester');
+    await vi.waitFor(() => {
+      expect(sent.some((m) => m.agentId === parent.id && m.input.text.includes(askId))).toBe(true);
+    });
+    const delivered = sent.find((m) => m.agentId === parent.id);
+    expect(delivered?.input.source).toEqual({ agentId: a.session, agentSend: true, hops: 1 });
+
+    await json(parent.id, 'ask_answer', { askId, optionId: 'a', text: 'zod, it is in use' });
+    await vi.waitFor(() => {
+      expect(sent.some((m) => m.agentId === a.session && m.input.text.includes('zod'))).toBe(true);
+    });
+
+    await json(parent.id, 'task_message', { taskId: b.taskId, text: 'Status?' });
+    expect(peerSends.at(-1)).toMatchObject({ op: 'send', agentId: b.session, hops: 1 });
+
+    sent.length = 0;
+    const card = (await json(a.session, 'card_create', {
+      kind: 'test_result',
+      data: { command: 'pnpm test', outcome: 'passed', passed: 3, failed: 0 },
+    })) as { cardId: string };
+    await json(a.session, 'close', {
+      outcome: 'done',
+      summary: 'Chose zod',
+      evidence: [card.cardId],
+    });
+    await json(b.session, 'close', { outcome: 'dropped', summary: 'Not needed' });
+    await vi.waitFor(() => {
+      expect(timer).toBeDefined();
+    });
+    // Let the second close reach the batch before it is sent.
+    await vi.waitFor(async () => {
+      expect(
+        (await useCases.tasks.getTask(task.id)).children.every((c) => c.lifecycle !== 'open'),
+      ).toBe(true);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(sent.filter((m) => m.agentId === parent.id)).toHaveLength(0);
+    now = 30_000;
+    timer?.();
+    await vi.waitFor(() => {
+      expect(sent.filter((m) => m.agentId === parent.id)).toHaveLength(1);
+    });
+    const news = sent.find((m) => m.agentId === parent.id)?.input.text ?? '';
+    expect(news).toContain('"A": done: Chose zod');
+    expect(news).toContain('"B": dropped: Not needed');
+  });
+  it('keeps every agent start within 50 per tree, also when calls run at once', async () => {
+    const { json, call, taskWithSession, chat, useCases } = await setup();
+    const { agent } = await taskWithSession('Parent');
+    const batch = (n: number, parentId?: null) =>
+      Array.from({ length: n }, (_, i) => ({
+        title: `Step ${String(i)}`,
+        brief: 'Go',
+        start: 'now',
+        ...(parentId === null && { parentId }),
+      }));
+    interface Created {
+      created: { taskId: TaskId; session: string | null }[];
+    }
+    // Top-level tasks made from a session still count in its tree.
+    const results = (await Promise.all([
+      ...Array.from({ length: 4 }, () => json(agent.id, 'task_create', { tasks: batch(12) })),
+      json(agent.id, 'task_create', { tasks: batch(12, null) }),
+    ])) as unknown as Created[];
+    const all = results.flatMap((r) => r.created);
+    expect(all.filter((c) => c.session !== null)).toHaveLength(50);
+    const todo = all.find((c) => c.session === null);
+    if (!todo) throw new Error('all started');
+    // A requester's message would start the to-do: refused at the limit.
+    const refused = await call(agent.id, 'task_message', { taskId: todo.taskId, text: 'Go' });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain('50');
+    expect(await useCases.taskSessions.sessionsOf(todo.taskId)).toHaveLength(0);
+
+    // A chat's top-level tasks share one budget.
+    const helper = await chat();
+    const fromChat = (await Promise.all(
+      Array.from({ length: 5 }, () => json(helper.id, 'task_create', { tasks: batch(12) })),
+    )) as unknown as Created[];
+    expect(fromChat.flatMap((r) => r.created).filter((c) => c.session !== null)).toHaveLength(50);
+  });
+
+  it('starts one session when two starts race, and resends a packet that failed', async () => {
+    const { toolDeps, useCases, project, sent, failing } = await setup();
+    const { task } = await useCases.tasks.createTask(
+      project.id,
+      { id: crypto.randomUUID() as TaskId, title: 'Race', brief: 'Run' },
+      'owner',
+    );
+    const results = await Promise.allSettled([
+      startTaskSession(toolDeps, task.id, {}, 'owner'),
+      startTaskSession(toolDeps, task.id, {}, 'owner'),
+    ]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const reasons = results.flatMap((r): unknown[] => (r.status === 'rejected' ? [r.reason] : []));
+    expect(reasons[0]).toBeInstanceOf(ConflictError);
+    expect(await useCases.taskSessions.sessionsOf(task.id)).toHaveLength(1);
+
+    const { task: other } = await useCases.tasks.createTask(
+      project.id,
+      { id: crypto.randomUUID() as TaskId, title: 'Flaky', brief: 'Run' },
+      'owner',
+    );
+    failing.sends = 1;
+    const session = await startTaskSession(toolDeps, other.id, {}, 'owner');
+    expect(await useCases.taskSessions.sessionsOf(other.id)).toHaveLength(1);
+    const packets = sent.filter((m) => m.agentId === session.id);
+    expect(packets).toHaveLength(1);
+    expect(packets[0]?.input.text).toContain('Flaky');
+  });
+
+  it('starts a when_ready task once its dependencies are done', async () => {
+    const { json, taskWithSession, bus, toolDeps, useCases, repos, sent } = await setup();
+    const router = new TaskRouter({
+      repos,
+      tasks: useCases.tasks,
+      sendMessage: toolDeps.sendMessage,
+      startTaskSession: (taskId, options, actor) =>
+        startTaskSession(toolDeps, taskId, options, actor),
+      logger: { warn: () => undefined, error: () => undefined },
+      setTimer: () => undefined,
+    });
+    bus.subscribe((hostEvent) => {
+      if ('event' in hostEvent) router.handle(hostEvent.event);
+    });
+    const { agent } = await taskWithSession('Parent');
+    const { created } = (await json(agent.id, 'task_create', {
+      tasks: [
+        { title: 'First', brief: 'one', start: 'now' },
+        { title: 'Then', brief: 'two', dependsOn: [0], start: 'when_ready' },
+      ],
+    })) as { created: [{ session: AgentId; taskId: TaskId }, { taskId: TaskId }] };
+    const [first, then] = created;
+    const card = (await json(first.session, 'card_create', {
+      kind: 'finding',
+      data: { claim: 'Works', evidence: 'ran it' },
+    })) as { cardId: string };
+    await json(first.session, 'close', { outcome: 'done', summary: 'ok', evidence: [card.cardId] });
+    await vi.waitFor(async () => {
+      expect(await useCases.taskSessions.sessionsOf(then.taskId)).toHaveLength(1);
+    });
+    const started = (await useCases.taskSessions.sessionsOf(then.taskId))[0];
+    expect(sent.find((m) => m.agentId === started?.id)?.input.text).toContain('two');
+    const journal = (await useCases.tasks.getTask(then.taskId)).journal.map((e) => e.type);
+    expect(journal).toContain('dependency_closed');
+  });
+
+  it('refuses card-only kinds in board_create and card writes outside the caller’s tasks', async () => {
+    const { call, json, taskWithSession } = await setup();
+    const { agent } = await taskWithSession('Mine');
+    const { agent: stranger, task: theirs } = await taskWithSession('Theirs');
+    const onCanvas = await call(agent.id, 'board_create', {
+      kind: 'finding',
+      data: { claim: 'x', evidence: 'y' },
+    });
+    expect(onCanvas.isError).toBe(true);
+    const foreign = await call(agent.id, 'card_create', {
+      taskId: theirs.id,
+      kind: 'note',
+      data: { text: 'mine now' },
+    });
+    expect(foreign.isError).toBe(true);
+    const own = (await json(stranger.id, 'card_create', {
+      kind: 'note',
+      data: { text: 'theirs' },
+    })) as { cardId: string };
+    expect((await call(agent.id, 'card_delete', { cardId: own.cardId })).isError).toBe(true);
+    expect((await call(agent.id, 'card_read', { cardId: own.cardId })).isError).toBeUndefined();
+    expect((await call(agent.id, 'card_create', { kind: 'pointer', data: {} })).isError).toBe(true);
+  });
+
+  it('ends a chain of asks and answers between tasks after 6 messages', async () => {
+    const { json, taskWithSession, bus, toolDeps, useCases, repos, sent } = await setup();
+    const router = new TaskRouter({
+      repos,
+      tasks: useCases.tasks,
+      sendMessage: toolDeps.sendMessage,
+      startTaskSession: (taskId, options, actor) =>
+        startTaskSession(toolDeps, taskId, options, actor),
+      logger: { warn: () => undefined, error: () => undefined },
+      setTimer: () => undefined,
+    });
+    bus.subscribe((hostEvent) => {
+      if ('event' in hostEvent) router.handle(hostEvent.event);
+    });
+    const { agent: parent } = await taskWithSession('Parent');
+    const { created } = (await json(parent.id, 'task_create', {
+      tasks: [{ title: 'Child', brief: 'c', start: 'now' }],
+    })) as { created: [{ session: AgentId; taskId: TaskId }] };
+    const child = created[0].session;
+    const toParent = () =>
+      sent.filter((m) => m.agentId === parent.id && m.input.text.includes('asks you'));
+    // Each side answers in a turn that the other's message started: hops grow by one.
+    const { askId } = (await json(
+      child,
+      'ask',
+      { kind: 'question', text: 'One?', blocking: true },
+      4,
+    )) as { askId: string };
+    await vi.waitFor(() => {
+      expect(toParent()).toHaveLength(1);
+    });
+    expect(toParent()[0]?.input.source).toMatchObject({ hops: 5 });
+    await json(parent.id, 'ask_answer', { askId, text: 'yes' }, 5);
+    await vi.waitFor(() => {
+      expect(sent.filter((m) => m.agentId === child)).toHaveLength(2);
+    });
+    expect(sent.filter((m) => m.agentId === child)[1]?.input.source).toMatchObject({ hops: 6 });
+    const second = (await json(
+      child,
+      'ask',
+      { kind: 'question', text: 'Two?', blocking: true },
+      6,
+    )) as { askId: AskId };
+    await vi.waitFor(async () => {
+      expect((await repos.asks.findById(second.askId))?.audience).toBe('owner');
+    });
+    expect(toParent()).toHaveLength(1);
+  });
+  it('delivers an answer recorded while the host was down once, after it starts', async () => {
+    const { json, taskWithSession, toolDeps, useCases, repos, sent } = await setup();
+    const routerFor = () =>
+      new TaskRouter({
+        repos,
+        tasks: useCases.tasks,
+        sendMessage: toolDeps.sendMessage,
+        startTaskSession: (taskId, options, actor) =>
+          startTaskSession(toolDeps, taskId, options, actor),
+        logger: { warn: () => undefined, error: () => undefined },
+        setTimer: () => undefined,
+      });
+    const { agent: parent } = await taskWithSession('Parent');
+    const { created } = (await json(parent.id, 'task_create', {
+      tasks: [{ title: 'Child', brief: 'c', start: 'now' }],
+    })) as { created: [{ session: AgentId }] };
+    const child = created[0].session;
+    // No router runs: the host is down while the ask is made and the owner answers.
+    const { askId } = (await json(child, 'ask', {
+      kind: 'question',
+      text: 'Which?',
+      blocking: true,
+    })) as { askId: AskId };
+    await useCases.tasks.answerAsk(askId, { optionId: null, text: 'This one' }, 'owner');
+    const answers = () =>
+      sent.filter((m) => m.agentId === child && m.input.text.includes('was answered'));
+    await routerFor().recover();
+    expect(answers()).toHaveLength(1);
+    expect(answers()[0]?.input.text).toContain('This one');
+    await routerFor().recover();
+    expect(answers()).toHaveLength(1);
+  });
+
+  it('routes no answer of a permission ask or a withdrawn one, and no quiet stall', async () => {
+    const { json, taskWithSession, toolDeps, useCases, repos, sent } = await setup();
+    let timers = 0;
+    const router = new TaskRouter({
+      repos,
+      tasks: useCases.tasks,
+      sendMessage: toolDeps.sendMessage,
+      startTaskSession: (taskId, options, actor) =>
+        startTaskSession(toolDeps, taskId, options, actor),
+      logger: { warn: () => undefined, error: () => undefined },
+      setTimer: () => {
+        timers += 1;
+      },
+    });
+    const { agent: parent } = await taskWithSession('Parent');
+    const { created } = (await json(parent.id, 'task_create', {
+      tasks: [{ title: 'Child', brief: 'c', start: 'now' }],
+    })) as { created: [{ session: AgentId; taskId: TaskId }] };
+    const { session: child, taskId } = created[0];
+    // What the host opens for the worker's permission request, with the request's mark.
+    const opened = (kind: 'approval' | 'question') =>
+      useCases.tasks.openAsk(
+        {
+          id: crypto.randomUUID() as AskId,
+          taskId,
+          sessionId: child,
+          kind,
+          text: `Run it? (${kind})`,
+          options:
+            kind === 'approval'
+              ? [
+                  { id: 'allow', label: 'Allow', consequence: null },
+                  { id: 'deny', label: 'Deny', consequence: null },
+                ]
+              : [],
+          defaultOptionId: null,
+          blocking: true,
+          whileWaiting: null,
+          audience: 'owner',
+        },
+        child,
+      );
+    const { ask: approval } = await opened('approval');
+    await repos.marks.insert({
+      id: approval.id as string as EntryId,
+      agentId: child,
+      kind: 'permission_request',
+      sessionOrdinal: null,
+      afterEntryId: null,
+      claudeUuid: null,
+      blockIndex: null,
+      data: { decision: 'pending' },
+      createdAt: toTimestamp(new Date()),
+    });
+    const { ask: withdrawn } = await opened('question');
+    const { askId } = (await json(child, 'ask', {
+      kind: 'question',
+      text: 'Which?',
+      blocking: true,
+    })) as { askId: AskId };
+    await useCases.tasks.answerAsk(approval.id, { optionId: 'allow', text: '' }, 'owner');
+    await useCases.tasks.answerAsk(withdrawn.id, { optionId: null, text: 'Withdrawn.' }, 'system');
+    await useCases.tasks.answerAsk(askId, { optionId: null, text: 'This one' }, 'owner');
+    await useCases.tasks.recordTurn(taskId, {
+      stall: {
+        reason: 'no_output',
+        at: toTimestamp(new Date()),
+        detail: 'No output for 15 minutes while working.',
+        resetsAt: null,
+      },
+    });
+    sent.length = 0;
+
+    await router.recover();
+    expect(sent.map((m) => [m.agentId, m.input.text.split('\n')[0]])).toEqual([
+      [child, `Your ask ${askId} ("Which?") was answered by the owner:`],
+    ]);
+    expect(timers).toBe(0);
+  });
+});

@@ -1,4 +1,4 @@
-import { PEER_TOOL_NAMES } from '@modelboard/shared';
+import { neutralised, PEER_TOOL_NAMES, QUOTE_CLOSE, QUOTE_OPEN } from '@modelboard/shared';
 import type { MessageSource } from '@modelboard/shared';
 
 /**
@@ -8,13 +8,10 @@ import type { MessageSource } from '@modelboard/shared';
  * from another agent (title, machine name, body) keeps the marker brackets or keyword, so it
  * cannot end its quote early, open a second one or pass itself off as the user's.
  */
-const OPEN = '⟦';
-const CLOSE = '⟧';
-const KEYWORD = /agent-(message|reply)/gi;
+const OPEN = QUOTE_OPEN;
+const CLOSE = QUOTE_CLOSE;
 
-/** Another agent's text with every marker bracket and keyword taken out. */
-export const neutralised = (text: string): string =>
-  text.replaceAll(OPEN, '[').replaceAll(CLOSE, ']').replace(KEYWORD, 'agent $1');
+export { neutralised };
 
 /** A name another agent controls, on one line, without quotes or brackets. */
 export const plainName = (name: string): string =>

@@ -1,17 +1,9 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  newAgentId,
-  newItemId,
-  newMessageId,
-  newProjectId,
-  openTabs,
-  rectsOverlap,
-} from '@modelboard/shared';
+import { newAgentId, newItemId, newMessageId, newProjectId, openTabs } from '@modelboard/shared';
 import type {
   Account,
-  AgentEntry,
   AgentEntryDraft,
   AgentEntryKind,
   AgentId,
@@ -30,11 +22,12 @@ import {
   KyselyTransactionRunner,
   makeBoardOperations,
   makeUseCases,
-  NO_CHAT_SEARCH,
   NO_QUOTA,
   NO_TEXT_SEARCH,
   NO_GITHUB,
   NO_GIT,
+  NOTES_TASK_TITLE,
+  notesTaskId,
   NodeFileSystem,
   parseAccountTable,
   PathNotAllowedError,
@@ -88,7 +81,6 @@ const setup = async () => {
     boardEvents: { publishBoard: () => undefined },
     fs,
     accounts: { list: () => Promise.resolve(ACCOUNTS), configDir: () => Promise.resolve('/x') },
-    chatSearch: NO_CHAT_SEARCH,
     quota: NO_QUOTA,
     textSearch: NO_TEXT_SEARCH,
     github: NO_GITHUB,
@@ -170,12 +162,8 @@ describe('use cases', () => {
       InvalidInputError,
     );
 
-    await useCases.settings.updateSettings({ windowSize: 'small' });
-    const { agent, item } = await useCases.agents.createAgent(first.project.id, {
+    const { agent } = await useCases.agents.createAgent(first.project.id, {
       agentId: newAgentId(),
-      itemId: newItemId(),
-      x: 0,
-      y: 300,
     });
     expect(agent).toMatchObject({
       model: 'sonnet',
@@ -183,14 +171,11 @@ describe('use cases', () => {
       account: 'b',
       status: 'idle',
     });
-    expect(item).toMatchObject({ kind: 'agent', width: 20 * 24, height: 24 * 24, z: 2 });
-    await expect(
-      useCases.items.updateItem(item.id, { data: { agentId: newAgentId() } }),
-    ).rejects.toBeInstanceOf(InvalidInputError);
 
     await useCases.items.deleteItem(id);
+    // A new agent is a chat: no board item.
     const snapshot = await useCases.projects.getBoardSnapshot(first.project.id);
-    expect(snapshot.items.map((i) => i.kind)).toEqual(['agent']);
+    expect(snapshot.items).toEqual([]);
     expect(snapshot.agents.map((a) => a.id)).toEqual([agent.id]);
     expect(events.map((e) => e.event.type)).toEqual([
       'project.upserted',
@@ -199,7 +184,6 @@ describe('use cases', () => {
       'board.item_upserted',
       'board.item_upserted',
       'agent.upserted',
-      'board.item_upserted',
       'board.item_deleted',
     ]);
   });
@@ -234,15 +218,8 @@ describe('use cases', () => {
     });
     const parent = await useCases.agents.createAgent(project.id, {
       agentId: newAgentId(),
-      itemId: newItemId(),
-      x: 0,
-      y: 0,
       model: 'opus',
     });
-    const { board } = await useCases.projects.getBoardSnapshot(project.id);
-    // An obstacle where the second window would go.
-    await useCases.items.createItem(board.id, { id: newItemId(), kind: 'note', x: 1500, y: 10 });
-
     events.length = 0;
     const spawned = await useCases.spawnAgents(parent.agent.id, [
       { title: 'One' },
@@ -250,14 +227,16 @@ describe('use cases', () => {
       { title: 'Elsewhere', projectPath: '~/other' },
     ]);
     const [one, two, elsewhere] = spawned;
-    expect(one?.item).toMatchObject({ x: 600, y: 0, width: 576, height: 768 });
-    expect(two?.item.x).toBeGreaterThanOrEqual(1500 + 192);
-    expect(two && one && rectsOverlap(one.item, two.item)).toBe(false);
-    expect(one?.agent).toMatchObject({ model: 'opus', parentAgentId: parent.agent.id });
-    expect(elsewhere?.agent.projectId).not.toBe(project.id);
+    expect(one).toMatchObject({ title: 'One', model: 'opus', parentAgentId: parent.agent.id });
+    expect(two?.projectId).toBe(project.id);
+    expect(elsewhere?.projectId).not.toBe(project.id);
+    // Agents open as chats, without a board item.
+    expect(events.some((e) => e.event.type === 'board.item_upserted')).toBe(false);
+    const { items } = await useCases.projects.getBoardSnapshot(project.id);
+    expect(items).toEqual([]);
     // A browser that never streamed the new project hears of it through its own event.
     const opened = events.filter((e) => e.event.type === 'project.upserted');
-    expect(opened.map((e) => e.projectId)).toEqual([elsewhere?.agent.projectId]);
+    expect(opened.map((e) => e.projectId)).toEqual([elsewhere?.projectId]);
     const event = opened[0]?.event;
     expect(event?.type === 'project.upserted' && event.project.path).toBe(join(home, 'other'));
     const projects = await useCases.projects.listProjects();
@@ -272,9 +251,6 @@ describe('use cases', () => {
     });
     const { agent } = await useCases.agents.createAgent(project.id, {
       agentId: newAgentId(),
-      itemId: newItemId(),
-      x: 0,
-      y: 0,
     });
     const board = makeBoardOperations(deps, { quietMs: 0, sleep: () => Promise.resolve() });
     const note = await board.create(agent.id, {
@@ -333,7 +309,29 @@ describe('use cases', () => {
     expect(await text()).toBe('user\nc 2\nc three');
   });
 
-  it('lets an agent keep a note next to its window without overwriting newer edits', async () => {
+  it('reopens the Notes to-do when a chat adds a card to it closed', async () => {
+    const { deps, useCases } = await setup();
+    const { project } = await useCases.projects.openProject({
+      id: newProjectId(),
+      path: '~/proj',
+    });
+    const { agent } = await useCases.agents.createAgent(project.id, { agentId: newAgentId() });
+    const board = makeBoardOperations(deps, { quietMs: 0, sleep: () => Promise.resolve() });
+    await board.create(agent.id, { kind: 'note', data: { text: 'one' } });
+    await useCases.tasks.closeTask(
+      notesTaskId(project.id),
+      { outcome: 'done', summary: '', evidence: [] },
+      'owner',
+    );
+    expect((await useCases.tasks.getTask(notesTaskId(project.id))).task.lifecycle).toBe('done');
+
+    events.length = 0;
+    await board.create(agent.id, { kind: 'note', data: { text: 'two' } });
+    expect((await useCases.tasks.getTask(notesTaskId(project.id))).task.lifecycle).toBe('open');
+    expect(events.map((e) => e.event.type)).toContain('task.upserted');
+  });
+
+  it('lets an agent keep a note without overwriting newer edits', async () => {
     const { deps, useCases } = await setup();
     const { project } = await useCases.projects.openProject({
       id: newProjectId(),
@@ -341,9 +339,6 @@ describe('use cases', () => {
     });
     const { agent } = await useCases.agents.createAgent(project.id, {
       agentId: newAgentId(),
-      itemId: newItemId(),
-      x: 0,
-      y: 0,
     });
     let duringWait: () => Promise<unknown> = () => Promise.resolve();
     const board = makeBoardOperations(deps, {
@@ -355,13 +350,23 @@ describe('use cases', () => {
     });
     events.length = 0;
 
+    // A chat's note goes on the project's Notes to-do, made for it.
     const note = await board.create(agent.id, { kind: 'note', data: { text: '# Plan\n- a' } });
-    expect(note.rect).toEqual({ x: 600, y: 0, width: 480, height: 624 });
-    const listing = await board.list(agent.id);
-    expect(listing.items.map((i) => [i.kind, i.summary, i.self])).toEqual([
-      ['agent', 'New agent (idle)', true],
-      ['note', 'Plan (10 chars)', undefined],
+    const notesTask = await useCases.tasks.getTask(notesTaskId(project.id));
+    expect(notesTask.task).toMatchObject({ title: NOTES_TASK_TITLE, lifecycle: 'open' });
+    expect(notesTask.cards.map((c) => c.id)).toEqual([note.itemId]);
+    expect(events.map((e) => e.event.type)).toEqual([
+      'task.upserted',
+      'task.event',
+      'card.upserted',
     ]);
+    events.length = 0;
+    const second = await board.create(agent.id, { kind: 'note', data: { text: 'more' } });
+    expect((await useCases.tasks.getTask(notesTaskId(project.id))).cards).toHaveLength(2);
+    expect(await board.delete(agent.id, second.itemId)).toBe(true);
+    events.length = 0;
+    const listing = await board.list(agent.id);
+    expect(listing.items.map((i) => [i.kind, i.summary])).toEqual([['note', 'Plan (10 chars)']]);
 
     // The user saves an edit while the agent's update waits for the note to be quiet.
     duringWait = () => useCases.items.updateItem(note.itemId, { data: { text: 'user text' } });
@@ -378,9 +383,7 @@ describe('use cases', () => {
     const updated = await board.update(agent.id, note.itemId, {
       version: current.version,
       data: { text: 'user text\n- b' },
-      rect: { x: 600 },
     });
-    expect(updated.rect.x).toBe(600);
     await expect(
       board.update(agent.id, note.itemId, { version: updated.version, data: { source: null } }),
     ).rejects.toThrow('note data');
@@ -388,18 +391,11 @@ describe('use cases', () => {
       text: 'user text\n- b',
     });
 
-    const window = listing.items.find((i) => i.self)?.itemId;
-    if (!window) throw new Error('no window');
-    expect(await board.read(agent.id, window)).toMatchObject({
-      content: { agentId: agent.id, title: 'New agent', status: 'idle', lastReply: null },
-    });
-    await expect(board.delete(agent.id, window)).rejects.toBeInstanceOf(InvalidInputError);
     await expect(board.read(newAgentId(), note.itemId)).rejects.toThrow('not found');
     expect(await board.delete(agent.id, note.itemId)).toBe(true);
     expect(events.map((e) => e.event.type)).toEqual([
-      'board.item_upserted',
-      'board.item_upserted',
-      'board.item_upserted',
+      'card.upserted',
+      'card.upserted',
       'board.item_deleted',
     ]);
   });
@@ -412,9 +408,6 @@ describe('use cases', () => {
     });
     const { agent } = await useCases.agents.createAgent(project.id, {
       agentId: newAgentId(),
-      itemId: newItemId(),
-      x: 0,
-      y: 0,
     });
     const base = { createdAt: new Date().toISOString() as Timestamp };
     await deps.repos.agents.updateRuntime(
@@ -436,9 +429,6 @@ describe('use cases', () => {
     });
     const { agent } = await useCases.agents.createAgent(project.id, {
       agentId: newAgentId(),
-      itemId: newItemId(),
-      x: 0,
-      y: 0,
     });
     const at = (minute: number) =>
       new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString() as Timestamp;
@@ -451,42 +441,6 @@ describe('use cases', () => {
       db,
     );
     expect(await handoffOf()).toMatchObject({ turnStartedAt: at(5), manual: false });
-  });
-
-  it('reads an agent window through the transcript reader', async () => {
-    const { deps, useCases } = await setup();
-    const { project } = await useCases.projects.openProject({
-      id: newProjectId(),
-      path: '~',
-    });
-    const { agent, item } = await useCases.agents.createAgent(project.id, {
-      agentId: newAgentId(),
-      itemId: newItemId(),
-      x: 0,
-      y: 0,
-    });
-    const base = { agentId: agent.id, createdAt: new Date().toISOString() as Timestamp };
-    const entries: AgentEntry[] = [
-      { ...base, id: 'f1' as EntryId, seq: 1, kind: 'assistant_text', text: 'First reply' },
-      { ...base, id: 'f2' as EntryId, seq: 2, kind: 'assistant_text', text: 'Last reply' },
-    ];
-    const asked: unknown[][] = [];
-    const transcripts: TranscriptReader = {
-      listFirst: () => Promise.resolve([]),
-      listRecent: (id, limit, kinds) => {
-        asked.push([id, limit, kinds]);
-        return Promise.resolve(
-          entries.filter((e) => kinds?.includes(e.kind) ?? true).slice(-limit),
-        );
-      },
-    };
-    const board = makeBoardOperations({ ...deps, transcripts });
-    const read = await board.read(agent.id, item.id, 'transcript');
-    expect(read.content).toMatchObject({
-      lastReply: 'Last reply',
-      transcript: [{ kind: 'assistant_text', text: 'First reply' }, { text: 'Last reply' }],
-    });
-    expect(asked[0]).toEqual([agent.id, 1, ['assistant_text']]);
   });
 
   it('confines folders to home, also through symlinks', async () => {
@@ -504,17 +458,14 @@ describe('use cases', () => {
     expect(await useCases.fs.createDir('~/other', 'new')).toBe(join(home, 'other', 'new'));
   });
 
-  it('picks up a long chat in a new window that waits, with a bounded digest, once per id', async () => {
+  it('picks up a long chat in a new chat that waits, with a bounded digest, once per id', async () => {
     const { deps, useCases } = await setup();
     const { project } = await useCases.projects.openProject({
       id: newProjectId(),
       path: '~',
     });
-    const { agent: from, item: fromItem } = await useCases.agents.createAgent(project.id, {
+    const { agent: from } = await useCases.agents.createAgent(project.id, {
       agentId: newAgentId(),
-      itemId: newItemId(),
-      x: 0,
-      y: 0,
       title: 'Parser rewrite',
       model: 'opus',
       effort: 'high',
@@ -573,7 +524,7 @@ describe('use cases', () => {
       await turn(`ask-${String(i)}-end`, `reply-${String(i)}-end ${'x'.repeat(2_000)}`);
     }
 
-    const input = { agentId: newAgentId(), itemId: newItemId(), x: 1000, y: 0 };
+    const input = { agentId: newAgentId() };
     const picked = await useCases.agents.pickUp(from.id, input);
     expect(picked.created).toBe(true);
     expect(picked.pickup).toBeNull();
@@ -584,9 +535,8 @@ describe('use cases', () => {
       account: 'a',
       parentAgentId: from.id,
       projectId: project.id,
-      pendingPickup: { agentId: from.id, itemId: fromItem.id, title: 'Parser rewrite' },
+      pendingPickup: { agentId: from.id, itemId: null, title: 'Parser rewrite' },
     });
-    expect(picked.item).toMatchObject({ kind: 'agent', x: 1000, data: { agentId: input.agentId } });
 
     const again = await useCases.agents.pickUp(from.id, input);
     expect(again).toMatchObject({ created: false, pickup: null, agent: { id: input.agentId } });
@@ -601,14 +551,14 @@ describe('use cases', () => {
     expect(await useCases.agents.takePickup(input.agentId)).toBeNull();
     expect((await useCases.agents.getAgent(input.agentId)).pendingPickup).toBeNull();
     const { context } = taken.pickup;
-    expect(taken.pickup).toMatchObject({ agentId: from.id, itemId: fromItem.id });
+    expect(taken.pickup).toMatchObject({ agentId: from.id, itemId: null });
     expect(context).toContain('FIRST-REQUEST');
     expect(context).toContain('ask-40-end');
     expect(context).toContain('reply-40-end');
     expect(context).not.toContain('ask-5-end');
     expect(context).not.toContain('Let me look.');
     expect(context).not.toContain('secret-tool-input');
-    expect(context).toContain(`itemId "${fromItem.id}"`);
+    expect(context).toContain('all you can read of the old chat');
     expect(context.length).toBeLessThan(30_000);
 
     // A message that could not be sent gives the pickup back.
@@ -618,13 +568,12 @@ describe('use cases', () => {
     });
     await useCases.agents.takePickup(input.agentId);
 
-    // A repeat after the new window was closed elsewhere still succeeds.
-    await useCases.items.deleteItem(input.itemId);
+    // A repeat after the first message went still succeeds.
     const late = await useCases.agents.pickUp(from.id, input);
-    expect(late).toMatchObject({ created: false, item: null, agent: { id: input.agentId } });
+    expect(late).toMatchObject({ created: false, agent: { id: input.agentId } });
 
     const pickUpAndContinue = async (fromId = from.id) => {
-      const next = { agentId: newAgentId(), itemId: newItemId(), x: 0, y: 0 };
+      const next = { agentId: newAgentId() };
       await useCases.agents.pickUp(fromId, next);
       const result = await useCases.agents.takePickup(next.agentId);
       if (!result) throw new Error('the new chat does not wait on its pickup');
@@ -648,7 +597,6 @@ describe('use cases', () => {
     expect(handedOff.context).toContain('HANDOFF-BODY');
     expect(handedOff.context).not.toContain('reply-40-end');
     expect(handedOff.context).not.toContain('Write a handoff.');
-    expect(handedOff.context).toContain(`itemId "${fromItem.id}"`);
     expect(handedOff.firstRequest).toBe('FIRST-REQUEST');
 
     // A handoff turn that failed is no handoff: the digest goes instead.
@@ -659,9 +607,9 @@ describe('use cases', () => {
     expect(failed.context).not.toContain('## Handoff');
     expect(failed.context).toContain('more work');
 
-    // The context is the one stored at pickup, unless the old chat had a turn since or its window
-    // changed: then it is built again.
-    const waiting = { agentId: newAgentId(), itemId: newItemId(), x: 0, y: 0 };
+    // The context is the one stored at pickup, unless the old chat had a turn since: then it is
+    // built again.
+    const waiting = { agentId: newAgentId() };
     await useCases.agents.pickUp(from.id, waiting);
     await turn('LATER-ASK', 'later reply');
     const unchanged = await useCases.agents.takePickup(waiting.agentId);
@@ -673,18 +621,10 @@ describe('use cases', () => {
     await deps.repos.agents.updateRuntime(from.id, { ...old, lastActivityAt: later }, later);
     const moved = await useCases.agents.takePickup(waiting.agentId);
     expect(moved?.pickup.context).toContain('LATER-ASK');
-    await useCases.agents.restorePickup(waiting.agentId, unchanged.stored);
-    await useCases.items.deleteItem(fromItem.id);
-    const closed = (await useCases.agents.takePickup(waiting.agentId))?.pickup;
-    expect(closed?.itemId).toBeNull();
-    expect(closed?.context).toContain('no window on the board now');
 
     // A message from an earlier release's client goes at once, with the context.
     const legacy = await useCases.agents.pickUp(from.id, {
       agentId: newAgentId(),
-      itemId: newItemId(),
-      x: 0,
-      y: 0,
       messageId: newMessageId(),
       text: 'carry on',
     });
@@ -735,7 +675,24 @@ describe('board items from a later release', () => {
         height: 480,
         z: 5,
         data: '{}',
-        agent_id: null,
+        created_at: now,
+        updated_at: now,
+      })
+      .execute();
+    // An agent window, a kind no longer kept, left by an earlier release.
+    const agentWindowId = newItemId();
+    await db
+      .insertInto('board_items')
+      .values({
+        id: agentWindowId,
+        board_id: board.id,
+        kind: 'agent',
+        x: 0,
+        y: 0,
+        width: 480,
+        height: 480,
+        z: 6,
+        data: JSON.stringify({ agentId: newAgentId() }),
         created_at: now,
         updated_at: now,
       })
@@ -747,6 +704,10 @@ describe('board items from a later release', () => {
       expect(items.map((item) => item.id)).toEqual([note.item.id]);
     }
     expect(await repos.items.findById(futureId)).toBeUndefined();
-    expect(warnings).toEqual([expect.objectContaining({ itemId: futureId, kind: 'hologram' })]);
+    expect(await repos.items.findById(agentWindowId)).toBeUndefined();
+    expect(warnings).toEqual([
+      expect.objectContaining({ itemId: futureId, kind: 'hologram' }),
+      expect.objectContaining({ itemId: agentWindowId, kind: 'agent' }),
+    ]);
   });
 });

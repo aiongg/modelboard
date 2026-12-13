@@ -133,8 +133,8 @@ const specs = {
   list: {
     name: PEER_TOOL_NAMES.list,
     description:
-      'List the agents with a window on this computer or another machine: id, title, status, ' +
-      'folder and last activity.',
+      'List the agents on this computer or another machine (the sessions of open tasks and the ' +
+      'open chats): id, title, status, folder and last activity.',
     inputShape: { machine: machineInput },
   },
   read: {
@@ -177,7 +177,7 @@ const agentLine = (agent: PeerAgent, self: AgentId | null): string =>
 const failed = (text: string): ToolOutcome => ({ text, isError: true });
 
 /** A refusal from the peer api as a short error the agent can act on. */
-const refusal = (answer: PeerAnswer, request: PeerRequest): ToolOutcome => {
+export const refusal = (answer: PeerAnswer, request: PeerRequest): ToolOutcome => {
   const parsed = ApiErrorBody.safeParse(answer.body);
   if (!parsed.success) return failed(`The Modelboard server answered ${String(answer.status)}.`);
   const { code, message } = parsed.data.error;

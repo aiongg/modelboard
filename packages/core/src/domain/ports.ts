@@ -9,6 +9,7 @@ import type {
   AgentId,
   AgentRuntimeFields,
   AgentStatus,
+  SearchHit,
   Ask,
   AskId,
   Board,
@@ -28,11 +29,13 @@ import type {
   FileEntry,
   FileStat,
   ItemId,
+  ItemKind,
   PickupSnapshot,
   Settings,
   Task,
   TaskDependency,
   TaskEvent,
+  TaskEventType,
   TaskId,
   Timestamp,
   Project,
@@ -72,11 +75,9 @@ export interface BoardItemRepository {
    * `withCards`.
    */
   listByProject(projectId: ProjectId, withCards?: boolean): Promise<BoardItem[]>;
-  /** The tasks' cards, oldest first. */
-  listByTasks(taskIds: readonly TaskId[]): Promise<BoardItem[]>;
+  /** The tasks' cards, oldest first; only those of `kinds` when given. */
+  listByTasks(taskIds: readonly TaskId[], kinds?: readonly ItemKind[]): Promise<BoardItem[]>;
   findById(id: ItemId): Promise<LocatedItem | undefined>;
-  /** The agent's window, if it has one (at most one: the storage enforces it). */
-  findByAgent(agentId: AgentId): Promise<LocatedItem | undefined>;
   /** Highest z on the board, or null when it is empty. */
   maxZ(boardId: BoardId): Promise<number | null>;
   insert(item: BoardItem): Promise<void>;
@@ -97,20 +98,20 @@ export interface AgentRepository {
   findById(id: AgentId): Promise<Agent | undefined>;
   /** The tasks' sessions, oldest first. */
   listByTasks(taskIds: readonly TaskId[]): Promise<Agent[]>;
-  /** The project's agents without a window on its board, newest activity first. */
-  listClosedByProject(projectId: ProjectId): Promise<Agent[]>;
+  /** Open chats (no task, not closed) in every project, newest activity first, at most `limit`. */
+  listChats(limit: number): Promise<Agent[]>;
   /**
-   * In every project: chats with a window that are in a turn or have finished one, and closed
-   * chats waiting for a permission decision.
+   * In every project: of the newest `chatLimit` chats (as `listChats` orders them), those in a
+   * turn or that have finished one; and every agent not in a closed chat waiting for a
+   * permission decision.
    */
-  listActivity(): Promise<ChatActivity[]>;
-  /** Agents with a window, in every project, oldest first. */
-  listWithWindow(): Promise<Agent[]>;
+  listActivity(chatLimit: number): Promise<ChatActivity[]>;
   /** Agents in any project whose status is one of `statuses`. */
   listByStatus(statuses: readonly AgentStatus[]): Promise<Agent[]>;
   /**
-   * Idle agents with a window whose last turn ended in (`endedAfter`, `endedBefore`], with at
-   * least `minContextTokens` of context, and whose last turn was not an automatic handoff.
+   * Idle open chats and idle latest sessions of open tasks, whose last turn ended in
+   * (`endedAfter`, `endedBefore`], with at least `minContextTokens` of context, and whose last
+   * turn was not a handoff.
    */
   listHandoffDue(due: HandoffDue): Promise<Agent[]>;
   /** `pendingPickup`: the pickup the new agent waits on (`Agent.pendingPickup` is its summary). */
@@ -128,6 +129,10 @@ export interface AgentRepository {
    * The one browser-owned field the host writes too: conditional, so a rename always wins.
    */
   setTitleIfDefault(id: AgentId, title: string, updatedAt: Timestamp): Promise<Agent | undefined>;
+  /** Closes (a time) or reopens (null) a chat; the api is its one writer. */
+  setClosed(id: AgentId, closedAt: Timestamp | null, updatedAt: Timestamp): Promise<void>;
+  /** Makes a chat a session of `taskId`; written only by task use cases. */
+  setTask(id: AgentId, taskId: TaskId, role: string | null, updatedAt: Timestamp): Promise<void>;
 }
 
 export const MARK_KINDS = ['user_message', 'permission_request', 'turn_result', 'notice'] as const;
@@ -225,11 +230,41 @@ export interface GithubSummaryRepository {
   save(summary: StoredGithubSummary): Promise<void>;
 }
 
+export interface StoredPushSubscription {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  createdAt: Timestamp;
+}
+
+/** The server's VAPID key pair, base64url: the raw public point and the private scalar. */
+export interface VapidKeys {
+  publicKey: string;
+  privateKey: string;
+}
+
+export interface PushRepository {
+  list(): Promise<StoredPushSubscription[]>;
+  /** Stores the subscription, replacing the one with the same endpoint. */
+  save(subscription: StoredPushSubscription): Promise<void>;
+  remove(endpoint: string): Promise<void>;
+  findByEndpoint(endpoint: string): Promise<StoredPushSubscription | undefined>;
+  getVapid(): Promise<VapidKeys | undefined>;
+  /** Stores the keys unless some exist; returns the ones stored either way. */
+  saveVapidIfAbsent(keys: VapidKeys): Promise<VapidKeys>;
+}
+
 export interface TaskRepository {
   findById(id: TaskId): Promise<Task | undefined>;
   findByIds(ids: readonly TaskId[]): Promise<Task[]>;
   /** By parent, then rank; leaves out rows this release cannot read. */
   listByProject(projectId: ProjectId, lifecycle: 'open' | 'closed' | 'all'): Promise<Task[]>;
+  /** Open tasks of every project, by project, parent, then rank. */
+  listOpen(): Promise<Task[]>;
+  /** Closed tasks of every project, newest closure first, at most `limit`. */
+  listClosed(limit: number): Promise<Task[]>;
+  /** Open tasks, of any project, that are stalled and changed at or after `since`. */
+  listStalledSince(since: Timestamp): Promise<Task[]>;
   /** The tasks' direct sub-tasks, by rank. */
   listChildren(parentIds: readonly TaskId[]): Promise<Task[]>;
   /** Every task below `id`, at any depth. */
@@ -245,6 +280,8 @@ export interface TaskRepository {
 export interface TaskDependencyRepository {
   /** The dependencies of the tasks given (edges out of them). */
   listByTasks(taskIds: readonly TaskId[]): Promise<TaskDependency[]>;
+  /** The dependencies on the tasks given (edges into them). */
+  listDependents(taskIds: readonly TaskId[]): Promise<TaskDependency[]>;
   /** Replaces the task's dependencies with `dependencies`. */
   replace(taskId: TaskId, dependencies: readonly TaskDependency[]): Promise<void>;
 }
@@ -261,6 +298,8 @@ export interface TaskEventRepository {
   insert(event: TaskEvent): Promise<void>;
   /** The task's latest `limit` events, oldest first. */
   listByTask(taskId: TaskId, limit: number): Promise<TaskEvent[]>;
+  /** Events of the types given, of any task, at or after `since`, oldest first. */
+  listSince(types: readonly TaskEventType[], since: Timestamp): Promise<TaskEvent[]>;
 }
 
 export interface BoardSlotRepository {
@@ -274,6 +313,16 @@ export interface BoardSlotRepository {
   remove(refs: readonly BoardSlotRef[]): Promise<number>;
 }
 
+export interface SearchRepository {
+  /** Tasks, cards and chats matching every word of `query` (the last as a prefix), best first. */
+  search(query: string, projectId: ProjectId | undefined, limit: number): Promise<SearchHit[]>;
+  /**
+   * The assistant text around the message that posted the card, searched with the card. No
+   * writer calls it yet: transcripts are not in the database.
+   */
+  setCardContext(itemId: ItemId, text: string): Promise<void>;
+}
+
 export interface Repositories {
   projects: ProjectRepository;
   boards: BoardRepository;
@@ -284,11 +333,13 @@ export interface Repositories {
   legacyEntries: LegacyEntryRepository;
   settings: SettingsRepository;
   githubSummaries: GithubSummaryRepository;
+  push: PushRepository;
   tasks: TaskRepository;
   taskDependencies: TaskDependencyRepository;
   asks: AskRepository;
   taskEvents: TaskEventRepository;
   boardSlots: BoardSlotRepository;
+  search: SearchRepository;
 }
 
 export interface TransactionRunner {
@@ -388,21 +439,6 @@ export interface TextSearch {
     query: string,
     options: TextSearchOptions,
   ): Promise<{ hits: TextSearchHit[]; truncated: boolean }>;
-}
-
-export interface ChatSearchHit {
-  claudeSessionId: string;
-  /** Plain text around the match. */
-  snippet: string;
-}
-
-/** Full-text search over Claude Code transcripts, kept by a tool outside this app. */
-export interface ChatSearch {
-  /**
-   * Best hits first, for sessions run in `projectPath` (and possibly others). Resolves to no
-   * hits when the search is unavailable; the index may lag behind recent messages.
-   */
-  search(projectPath: string, query: string): Promise<ChatSearchHit[]>;
 }
 
 /**

@@ -1,6 +1,7 @@
 import { sql } from 'kysely';
 import type { Kysely } from 'kysely';
 import { Migrator } from 'kysely/migration';
+import { isSqliteBusy } from './database.ts';
 import type { DatabaseDialect } from './database.ts';
 import { migrations } from './migrations/index.ts';
 import { postgresMigrations } from './migrations-postgres/index.ts';
@@ -10,6 +11,45 @@ const currentSchema = async <DB>(db: Kysely<DB>): Promise<string | undefined> =>
     db,
   );
   return rows[0]?.schema ?? undefined;
+};
+
+/** How long a process waits for another one's migrations before it gives up. */
+const SQLITE_LOCK_WAIT_MS = 10 * 60_000;
+const SQLITE_LOCK_RETRY_MS = 100;
+
+/**
+ * Runs `work` in one `begin immediate` transaction. Kysely takes no migration lock and opens no
+ * transaction on SQLite, so the API and the agent host, started together, would both run what is
+ * pending. Holding the write lock for the whole run makes the second process wait, then find
+ * nothing left to do; a run that fails leaves none of its changes. SQLite drops the lock of a
+ * process that dies. The lock is retried here rather than through the connection's busy timeout,
+ * which blocks the whole process while it waits.
+ */
+const inSqliteWriteLock = async <DB>(db: Kysely<DB>, work: () => Promise<void>): Promise<void> => {
+  const { rows } = await sql<{ timeout: number }>`pragma busy_timeout`.execute(db);
+  const busyTimeout = rows[0]?.timeout ?? 0;
+  const deadline = Date.now() + SQLITE_LOCK_WAIT_MS;
+  await sql`pragma busy_timeout = 0`.execute(db);
+  try {
+    for (;;) {
+      try {
+        await sql`begin immediate`.execute(db);
+        break;
+      } catch (err) {
+        if (!isSqliteBusy(err) || Date.now() > deadline) throw err;
+        await new Promise((resolve) => setTimeout(resolve, SQLITE_LOCK_RETRY_MS));
+      }
+    }
+  } finally {
+    await sql.raw(`pragma busy_timeout = ${String(busyTimeout)}`).execute(db);
+  }
+  try {
+    await work();
+    await sql`commit`.execute(db);
+  } catch (err) {
+    await sql`rollback`.execute(db).catch(() => undefined);
+    throw err;
+  }
 };
 
 /** Migrates to the latest schema, or to `target` (a migration name) when given. */
@@ -26,7 +66,13 @@ export const runMigrations = async <DB>(
     // schema's would pass for ours.
     ...(schema !== undefined && { migrationTableSchema: schema }),
   });
-  const { error } =
-    target === undefined ? await migrator.migrateToLatest() : await migrator.migrateTo(target);
-  if (error) throw error instanceof Error ? error : new Error('Migration failed', { cause: error });
+  const migrate = async (): Promise<void> => {
+    const { error } =
+      target === undefined ? await migrator.migrateToLatest() : await migrator.migrateTo(target);
+    if (error) {
+      throw error instanceof Error ? error : new Error('Migration failed', { cause: error });
+    }
+  };
+  if (dialect === 'sqlite') await inSqliteWriteLock(db, migrate);
+  else await migrate();
 };

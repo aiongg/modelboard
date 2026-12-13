@@ -115,7 +115,15 @@ export class AgentsStore {
   #flushScheduled = false;
   readonly #brokenDeltas = new SvelteMap<AgentId, EntryId>();
 
-  constructor(gateway: AgentGateway, storage: AgentsStorage) {
+  readonly #onMessageQueued: (agentId: AgentId) => void;
+
+  /** `onMessageQueued` hears of each message the owner writes to a chat, before it is sent. */
+  constructor(
+    gateway: AgentGateway,
+    storage: AgentsStorage,
+    onMessageQueued: (agentId: AgentId) => void = () => undefined,
+  ) {
+    this.#onMessageQueued = onMessageQueued;
     this.#gateway = gateway;
     this.#storage = storage;
     let since: Timestamp | null = null;
@@ -144,12 +152,17 @@ export class AgentsStore {
     }
   }
 
-  /** Sends the messages a previous page left in flight, in order. Needs a signed-in session. */
+  /**
+   * Sends the messages a previous page left in flight, in order; not those another write
+   * delivers (`showOutgoing`). Needs a signed-in session.
+   */
   async resume(): Promise<void> {
     await Promise.all(
       [...this.outbox].map(async ([agentId, messages]) => {
         for (const message of messages) {
-          if (message.state === 'sending') await this.#deliver(agentId, message);
+          if (message.state === 'sending' && !this.#shown.has(message.id)) {
+            await this.#deliver(agentId, message);
+          }
         }
       }),
     );
@@ -398,6 +411,7 @@ export class AgentsStore {
   }
 
   #queue(agentId: AgentId, message: OutgoingMessage): void {
+    this.#onMessageQueued(agentId);
     this.markSeen(agentId);
     this.outbox.set(agentId, [...(this.outbox.get(agentId) ?? []), message]);
     this.#store(agentId, message);

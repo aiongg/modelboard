@@ -1,6 +1,5 @@
-import type { Agent, AgentEntry, AgentEntryKind, ItemId } from '@modelboard/shared';
+import type { Agent, AgentEntry, AgentEntryKind } from '@modelboard/shared';
 import type { TranscriptReader } from '../domain/ports.ts';
-import { TRANSCRIPT_RECENT } from './board-kinds.ts';
 
 /** Characters of turns the digest keeps, newest first; the first request comes on top. */
 export const PICKUP_TURNS_MAX = 24_000;
@@ -16,8 +15,6 @@ const SCAN_KINDS: readonly AgentEntryKind[] = [
   'notice',
 ];
 
-/** The `board_read` tool of the agent host; core only names it. */
-const BOARD_READ = 'board_read';
 const TAG = 'picked_up_chat';
 
 type UserMessage = Extract<AgentEntry, { kind: 'user_message' }>;
@@ -145,7 +142,6 @@ export interface PickupContext {
 export const buildPickupContext = async (
   transcripts: TranscriptReader,
   from: Agent,
-  fromItemId: ItemId | null,
 ): Promise<PickupContext> => {
   const [firstMessages, recent] = await Promise.all([
     transcripts.listFirst(from.id, 1, ['user_message']),
@@ -180,21 +176,13 @@ export const buildPickupContext = async (
   const leftOut = kept.length < turns.length || truncated;
   const showFirst = firstRequest !== null && (carried !== null || !firstKept);
 
-  const reading =
-    fromItemId === null
-      ? 'The old chat has no window on the board now, so you cannot read more of it.'
-      : `To read more of the old chat, call ${BOARD_READ} with itemId "${fromItemId}" and ` +
-        `detail "transcript": it returns its last ${String(TRANSCRIPT_RECENT)} entries, tool ` +
-        'calls included.';
+  const reading = 'This is all you can read of the old chat.';
   const moved =
-    `The user moved to this new chat from the chat "${from.title}" on this board, which had ` +
-    'grown large. ';
+    `The user moved to this new chat from the chat "${from.title}", which had ` + 'grown large. ';
   const checkTree =
     'Before you change anything, check the working tree (git status, git diff) for work in ' +
     'progress the old chat left. The user may add a message after this block.';
-  const attrs =
-    `title="${attribute(from.title)}" agent_id="${from.id}"` +
-    (fromItemId === null ? '' : ` item_id="${fromItemId}"`);
+  const attrs = `title="${attribute(from.title)}" agent_id="${from.id}"`;
   const wrap = (parts: string[]): string =>
     [`<${TAG} ${attrs}>`, ...parts.map(body), `</${TAG}>`].join('\n\n');
 

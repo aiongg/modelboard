@@ -12,7 +12,7 @@ const inputShape = {
   agents: z
     .array(
       z.object({
-        title: AgentTitle.describe('Short window title'),
+        title: AgentTitle.describe('Short chat title'),
         prompt: z
           .string()
           .min(1)
@@ -40,18 +40,32 @@ export interface OpenAgentsDeps {
 const spec = {
   name: OPEN_AGENTS_TOOL,
   description:
-    'Open new interactive Claude agents on the Modelboard board, each in its own window next to ' +
-    `yours, and start each on its prompt. 1 to ${String(SPAWN_MAX)} agents per call. Returns ` +
+    'Open new interactive Claude agents in Modelboard, each as a chat of its own, and start each ' +
+    `on its prompt. 1 to ${String(SPAWN_MAX)} agents per call. Returns ` +
     'their ids and titles. Use only when the user wants separate agents they can talk to.',
   inputShape,
 };
 
-/** The `open_agents` tool for one agent's sessions, run where the agent host's use cases are. */
-export const openAgentsTool = (deps: OpenAgentsDeps, parentAgentId: AgentId): HostTool =>
+/** One agent `open_agents` asked for. */
+export type OpenAgentSpec = z.output<typeof inputShape.agents>[number];
+
+/**
+ * The `open_agents` tool for one agent's sessions, run where the agent host's use cases are.
+ * `asSubTasks` handles a call from a session on a task (workers of earlier releases still
+ * offer the tool); it returns null for a chat, which opens agents as before.
+ */
+export const openAgentsTool = (
+  deps: OpenAgentsDeps,
+  parentAgentId: AgentId,
+  asSubTasks: (agents: readonly OpenAgentSpec[]) => Promise<ToolOutcome | null> = () =>
+    Promise.resolve(null),
+): HostTool =>
   defineHostTool({
     ...spec,
     handler: async ({ agents }) => {
       try {
+        const handled = await asSubTasks(agents);
+        if (handled) return handled;
         const spawned = await deps.spawnAgents(
           parentAgentId,
           agents.map((a) => ({
@@ -62,7 +76,7 @@ export const openAgentsTool = (deps: OpenAgentsDeps, parentAgentId: AgentId): Ho
           })),
         );
         await Promise.all(
-          spawned.map(({ agent }, i) =>
+          spawned.map((agent, i) =>
             deps.sendMessage(agent.id, {
               messageId: newMessageId(),
               text: agents[i]?.prompt ?? '',
@@ -71,7 +85,7 @@ export const openAgentsTool = (deps: OpenAgentsDeps, parentAgentId: AgentId): Ho
             }),
           ),
         );
-        const opened = spawned.map(({ agent }) => ({ agentId: agent.id, title: agent.title }));
+        const opened = spawned.map((agent) => ({ agentId: agent.id, title: agent.title }));
         return { text: JSON.stringify({ opened }) };
       } catch (err) {
         if (err instanceof DomainError) return { text: err.message, isError: true };

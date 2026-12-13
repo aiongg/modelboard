@@ -16,10 +16,26 @@ interface PermissionEntry {
   decision: 'pending' | 'allowed' | 'denied';
 }
 
+/**
+ * Who settled a request: the owner in the permission prompt, the owner answering its ask, or the
+ * system (interrupt, stop, shutdown).
+ */
+export type SettledBy = 'owner' | 'ask' | 'system';
+
+export interface RequestOptions {
+  /** Where the request shows; by default after the agent's last entry. */
+  anchor?: Partial<MarkAnchor> | undefined;
+  /** The request's id; a new one by default. */
+  requestId?: PermissionRequestId;
+  /** Called once, as the request is settled. */
+  onSettle?: (answer: PermissionAnswer, by: SettledBy) => void;
+}
+
 interface Pending {
   agentId: AgentId;
   entry: PermissionEntry;
   resolve: (answer: PermissionAnswer) => void;
+  onSettle: RequestOptions['onSettle'];
 }
 
 const DENIED_BY_USER = 'The user denied this action.';
@@ -38,13 +54,12 @@ export class PermissionBroker {
     this.#logger = logger;
   }
 
-  /** `anchor`: where the request shows; by default after the agent's last entry. */
   async request(
     agentId: AgentId,
     ask: PermissionAsk,
-    anchor?: Partial<MarkAnchor>,
+    options: RequestOptions = {},
   ): Promise<PermissionAnswer> {
-    const requestId = randomUUID() as PermissionRequestId;
+    const requestId = options.requestId ?? (randomUUID() as PermissionRequestId);
     const entry: PermissionEntry = {
       id: requestId as string as EntryId,
       kind: 'permission_request',
@@ -56,13 +71,13 @@ export class PermissionBroker {
       decision: 'pending',
     };
     const answer = new Promise<PermissionAnswer>((resolve) => {
-      this.#pending.set(requestId, { agentId, entry, resolve });
+      this.#pending.set(requestId, { agentId, entry, resolve, onSettle: options.onSettle });
     });
     const abort = (): void => {
-      this.#settle(requestId, { behavior: 'deny', message: 'The turn was interrupted.' });
+      this.#settle(requestId, { behavior: 'deny', message: 'The turn was interrupted.' }, 'system');
     };
     ask.signal.addEventListener('abort', abort, { once: true });
-    await this.#records.writeMark(agentId, entry, anchor);
+    await this.#records.writeMark(agentId, entry, options.anchor);
     await this.#records.setStatus(agentId, 'awaiting_permission');
     if (ask.signal.aborted) abort();
     return answer.finally(() => {
@@ -76,6 +91,7 @@ export class PermissionBroker {
     requestId: PermissionRequestId,
     decision: 'allow' | 'deny',
     message?: string,
+    via: 'owner' | 'ask' = 'owner',
   ): boolean {
     if (this.#pending.get(requestId)?.agentId !== agentId) return false;
     this.#settle(
@@ -83,6 +99,7 @@ export class PermissionBroker {
       decision === 'allow'
         ? { behavior: 'allow' }
         : { behavior: 'deny', message: message ?? DENIED_BY_USER },
+      via,
     );
     return true;
   }
@@ -90,7 +107,7 @@ export class PermissionBroker {
   /** Denies every request the agent is waiting on. */
   denyAll(agentId: AgentId, message: string): void {
     for (const [requestId, p] of this.#pending) {
-      if (p.agentId === agentId) this.#settle(requestId, { behavior: 'deny', message });
+      if (p.agentId === agentId) this.#settle(requestId, { behavior: 'deny', message }, 'system');
     }
   }
 
@@ -98,7 +115,7 @@ export class PermissionBroker {
     return [...this.#pending.values()].some((p) => p.agentId === agentId);
   }
 
-  #settle(requestId: PermissionRequestId, answer: PermissionAnswer): void {
+  #settle(requestId: PermissionRequestId, answer: PermissionAnswer, by: SettledBy): void {
     const p = this.#pending.get(requestId);
     if (!p) return;
     this.#pending.delete(requestId);
@@ -114,6 +131,7 @@ export class PermissionBroker {
         )
         .catch(fail);
     }
+    p.onSettle?.(answer, by);
     p.resolve(answer);
   }
 }

@@ -1,0 +1,387 @@
+import {
+  byRecentActivity,
+  isTaskUnread,
+  newAgentId,
+  newItemId,
+  newMessageId,
+  newTaskId,
+  TASK_TITLE_MAX,
+  type AgentId,
+  type BoardId,
+  type BoardItem,
+  type CloseTaskInput,
+  type FeedAgent,
+  type ItemId,
+  type MachineId,
+  type ProjectId,
+  type StartTaskSessionInput,
+  type Task,
+  type TaskBriefExcerpt,
+  type TaskDetailResponse,
+  type TaskEvent,
+  type TaskFeedMessage,
+  type TaskId,
+  type TaskStatus,
+  type Timestamp,
+  type UpdateTaskPatch,
+} from '@modelboard/shared';
+import { SvelteMap } from 'svelte/reactivity';
+import { nowTimestamp } from '../core/clock.ts';
+import type { Loadable } from '../core/loadable.ts';
+import { NOT_LOADED } from '../core/loadable.ts';
+import {
+  chatStatus,
+  EMPTY_FEED,
+  groupBy,
+  mergeFeeds,
+  newestSession,
+  reduceFeed,
+  taskStatus,
+  withAgent,
+  withTask,
+  type FeedState,
+  type StatusSources,
+} from '../core/taskFeed.ts';
+import { cardsWithWrites, withCard } from '../core/taskRail.ts';
+import { agentsWithWrites, tasksWithWrites } from '../core/taskWrites.ts';
+import { errorMessage } from '../ports/errors.ts';
+import type { KeyedStorage } from '../ports/keyedStorage.ts';
+import type { TaskGateway } from '../ports/taskGateway.ts';
+import type { AsksStore } from './asksStore.svelte.ts';
+import type { SaveQueue } from '../sync/saveQueue.ts';
+import { TEXT_DEBOUNCE_MS } from '../sync/saveQueue.ts';
+import type { PendingWrites } from './pendingWrites.svelte.ts';
+
+/** How many "last opened here" times the device keeps. */
+const OPENED_MAX = 300;
+
+export interface TasksStoreDeps {
+  readonly gateway: TaskGateway;
+  readonly writes: PendingWrites;
+  readonly asks: AsksStore;
+  /** The machine a project lives on (null: this instance). */
+  readonly machineOf: (projectId: ProjectId) => MachineId | null;
+  /** When each task or chat was last opened on this device, by `navKey`. */
+  readonly opened: KeyedStorage<Timestamp>;
+  /** The board writes queue, which carries card writes (notes added or edited in the rail). */
+  readonly cards: Pick<SaveQueue, 'enqueue' | 'flush' | 'isPending' | 'pendingOps'>;
+}
+
+/** A task or chat, as the side nav and the board name them. */
+export const navKey = (kind: 'task' | 'chat', id: string): string => `${kind}:${id}`;
+
+/**
+ * Every project's open tasks and recent chats on this instance and each machine, from their
+ * task feeds, with the owner's writes shown before the server confirms them. Statuses derive
+ * from the tasks' sessions, asks, dependencies and sub-tasks.
+ */
+export class TasksStore {
+  readonly #feeds = new SvelteMap<MachineId | null, FeedState>();
+  readonly #details = new SvelteMap<TaskId, TaskDetailResponse>();
+  readonly #opened = new SvelteMap<string, Timestamp>();
+  readonly #deps: TasksStoreDeps;
+
+  /** Closed tasks of every instance, newest closure first, once `loadClosed` ran. */
+  closed = $state.raw<Loadable<readonly Task[]>>(NOT_LOADED);
+
+  readonly #merged = $derived(mergeFeeds(this.#feeds.values()));
+
+  /** Every known task with the owner's pending writes applied, drafts included. */
+  readonly #shown = $derived.by(() =>
+    tasksWithWrites(this.#merged.tasks, this.#deps.writes.pending),
+  );
+
+  /** Open tasks of every project. */
+  readonly open = $derived([...this.#shown.values()].filter((t) => t.lifecycle === 'open'));
+
+  /** Every known agent, chats being made tasks already in theirs. */
+  readonly #agents = $derived.by(() =>
+    agentsWithWrites(this.#merged.agents, this.#deps.writes.pending),
+  );
+
+  readonly #sessions = $derived(groupBy(this.#agents.values(), (a) => a.taskId));
+
+  readonly #openChildren = $derived(groupBy(this.open, (t) => t.parentId));
+
+  /** Chats (agents without a task), newest activity first. */
+  readonly chats = $derived(
+    byRecentActivity([...this.#agents.values()].filter((a) => a.taskId === null)),
+  );
+
+  readonly #sources: StatusSources = {
+    sessionsOf: (id) => this.#sessions.get(id) ?? [],
+    openAsksOf: (id) => this.#deps.asks.openFor(id),
+    dependsOn: (id) => this.#merged.dependsOn.get(id) ?? [],
+    isClosed: (id) => {
+      const task = this.#shown.get(id) ?? this.#merged.targets.get(id);
+      return task !== undefined && task.lifecycle !== 'open';
+    },
+    openChildren: (id) => this.#openChildren.get(id)?.length ?? 0,
+  };
+
+  constructor(deps: TasksStoreDeps) {
+    this.#deps = deps;
+    for (const [key, at] of deps.opened.loadAll()) this.#opened.set(key, at);
+  }
+
+  /** Whether `machine`'s feed (null: this instance) has sent its first snapshot. */
+  loaded(machine: MachineId | null = null): boolean {
+    return this.#feeds.has(machine);
+  }
+
+  task(id: TaskId): Task | undefined {
+    return this.#shown.get(id);
+  }
+
+  agent(id: AgentId): FeedAgent | undefined {
+    return this.#agents.get(id);
+  }
+
+  sessionsOf(id: TaskId): readonly FeedAgent[] {
+    return this.#sources.sessionsOf(id);
+  }
+
+  /**
+   * The task's newest session: the one its chat shows. The feed carries no sessions of a closed
+   * task, so those come from the task's detail.
+   */
+  liveSession(id: TaskId): FeedAgent | undefined {
+    return newestSession(this.sessionsOf(id)) ?? newestSession(this.detail(id)?.sessions ?? []);
+  }
+
+  brief(id: TaskId): TaskBriefExcerpt | undefined {
+    return this.#merged.briefs.get(id);
+  }
+
+  openChildren(id: TaskId): number {
+    return this.#sources.openChildren(id);
+  }
+
+  status(task: Task): TaskStatus {
+    return taskStatus(task, this.#sources);
+  }
+
+  chatStatus(agent: FeedAgent): TaskStatus {
+    return chatStatus(agent);
+  }
+
+  /** When the task or chat was last opened on this device. */
+  openedAt(key: string): Timestamp | null {
+    return this.#opened.get(key) ?? null;
+  }
+
+  markOpened(key: string): void {
+    const at = nowTimestamp();
+    this.#opened.delete(key);
+    this.#opened.set(key, at);
+    this.#deps.opened.save(key, at);
+    if (this.#opened.size <= OPENED_MAX) return;
+    const oldest = [...this.#opened].sort(([, a], [, b]) => a.localeCompare(b));
+    for (const [old] of oldest.slice(0, this.#opened.size - OPENED_MAX)) {
+      this.#opened.delete(old);
+      this.#deps.opened.remove(old);
+    }
+  }
+
+  /** The task view's data, once `loadDetail` answered. */
+  detail(id: TaskId): TaskDetailResponse | undefined {
+    return this.#details.get(id);
+  }
+
+  /** Reads the task view's data; the owner's card writes not sent yet show over its cards. */
+  async loadDetail(id: TaskId): Promise<void> {
+    const detail = await this.#deps.gateway.getTask(id);
+    const cards = cardsWithWrites(detail.cards, id, this.#deps.cards.pendingOps(), nowTimestamp());
+    this.#details.set(id, { ...detail, cards });
+    this.applyTask(detail.task);
+  }
+
+  /** Reads every loaded task view's data again, e.g. after the stream reconnected. */
+  reloadDetails(): void {
+    for (const id of this.#details.keys()) void this.loadDetail(id).catch(() => undefined);
+  }
+
+  /** A card from the project's stream; one with an unsent local write keeps the local copy. */
+  applyCard(card: BoardItem): void {
+    if (this.#deps.cards.isPending(card.id)) return;
+    for (const [id, detail] of this.#details) {
+      if (card.taskId !== id && !detail.cards.some((c) => c.id === card.id)) continue;
+      this.#details.set(id, { ...detail, cards: withCard(detail.cards, id, card) });
+    }
+  }
+
+  applyCardDelete(cardId: ItemId): void {
+    if (this.#deps.cards.isPending(cardId)) return;
+    for (const [id, detail] of this.#details) {
+      if (!detail.cards.some((c) => c.id === cardId)) continue;
+      this.#details.set(id, { ...detail, cards: detail.cards.filter((c) => c.id !== cardId) });
+    }
+  }
+
+  /** The owner typed in a note card; sent after a pause in typing. */
+  editNote(taskId: TaskId, cardId: ItemId, text: string): void {
+    const patch = { data: { text } };
+    this.#cardWrite(taskId, { kind: 'updateItem', itemId: cardId, patch }, TEXT_DEBOUNCE_MS);
+  }
+
+  /** The owner left the note's editor: its text goes now. */
+  commitNote(cardId: ItemId): void {
+    this.#deps.cards.flush(cardId);
+  }
+
+  /** Adds an empty note card to the task, on the project's board `boardId`. Returns its id. */
+  addNote(taskId: TaskId, boardId: BoardId): ItemId {
+    const itemId = newItemId();
+    const input = { id: itemId, kind: 'note' as const, taskId, data: { text: '' } };
+    this.#cardWrite(taskId, { kind: 'createItem', itemId, boardId, input }, 0);
+    return itemId;
+  }
+
+  #cardWrite(taskId: TaskId, op: Parameters<SaveQueue['enqueue']>[0], debounceMs: number): void {
+    const detail = this.#details.get(taskId);
+    if (detail) {
+      const cards = cardsWithWrites(detail.cards, taskId, [op], nowTimestamp());
+      this.#details.set(taskId, { ...detail, cards });
+    }
+    this.#deps.cards.enqueue(op, { debounceMs });
+  }
+
+  /**
+   * Starts the to-do's first session, `note` added to its packet. Returns the session's id; it
+   * shows once the server has it.
+   */
+  start(id: TaskId, note?: string, message?: string): AgentId {
+    const sessionId = newAgentId();
+    const first = message?.trim() ?? '';
+    const input = {
+      sessionId,
+      messageId: newMessageId(),
+      itemId: newItemId(),
+      ...(note !== undefined && note.trim() !== '' && { note }),
+      ...(first !== '' && { message: { id: newMessageId(), text: first } }),
+    };
+    this.#deps.writes.push({ kind: 'start', taskId: id, input });
+    return sessionId;
+  }
+
+  /** The start of the task's session that is on its way to the server, if any. */
+  pendingStart(id: TaskId): StartTaskSessionInput | null {
+    for (const w of this.#deps.writes.pending) {
+      if (w.kind === 'start' && w.taskId === id) return w.input;
+    }
+    return null;
+  }
+
+  /**
+   * Makes the chat a task of its project, titled like it, with the chat as its first session.
+   * Returns the task's id; the task and the move show at once.
+   */
+  makeTask(agent: Pick<FeedAgent, 'id' | 'projectId' | 'title'>): TaskId {
+    const title = agent.title.trim().slice(0, TASK_TITLE_MAX) || 'Untitled';
+    const taskId = this.create(agent.projectId, title);
+    this.#deps.writes.push({ kind: 'adopt', taskId, agentId: agent.id });
+    return taskId;
+  }
+
+  /** Closes the chat: it leaves the lists and the board at once, and its agent stops. */
+  closeChat(id: AgentId): void {
+    this.#deps.writes.push({ kind: 'closeChat', agentId: id, at: nowTimestamp() });
+  }
+
+  /** A start of the task's session is on its way to the server. */
+  starting(id: TaskId): boolean {
+    return this.#deps.writes.pending.some((w) => w.kind === 'start' && w.taskId === id);
+  }
+
+  /** Closed tasks of this instance and each of `machines`, newest closure first. */
+  async loadClosed(machines: readonly MachineId[]): Promise<void> {
+    this.closed = { ...this.closed, loading: true };
+    try {
+      const lists = await Promise.all(
+        [null, ...machines].map((m) => this.#deps.gateway.listClosed(m).catch(() => [])),
+      );
+      const tasks = lists.flat().sort((a, b) => (b.closedAt ?? '').localeCompare(a.closedAt ?? ''));
+      this.closed = { data: tasks, loading: false, error: null };
+    } catch (error) {
+      this.closed = { ...this.closed, loading: false, error: errorMessage(error) };
+    }
+  }
+
+  /**
+   * Creates a to-do in `projectId`; it shows at once. `brief` becomes its first note card.
+   * Returns its id.
+   */
+  create(projectId: ProjectId, title: string, brief = ''): TaskId {
+    const id = newTaskId();
+    const input =
+      brief.trim() === '' ? { id, title } : { id, title, brief, briefItemId: newItemId() };
+    this.#deps.writes.push({ kind: 'create', projectId, input, at: nowTimestamp() });
+    return id;
+  }
+
+  update(id: TaskId, patch: UpdateTaskPatch): void {
+    this.#deps.writes.push({ kind: 'update', taskId: id, patch });
+  }
+
+  close(id: TaskId, input: CloseTaskInput): void {
+    this.#deps.writes.push({ kind: 'close', taskId: id, input, at: nowTimestamp() });
+  }
+
+  reopen(id: TaskId, comment: string): void {
+    this.#deps.writes.push({ kind: 'reopen', taskId: id, comment });
+    const closed = this.closed.data;
+    if (closed) this.closed = { ...this.closed, data: closed.filter((t) => t.id !== id) };
+  }
+
+  /** The owner opened the task: its report is read. */
+  markSeen(id: TaskId): void {
+    const task = this.task(id);
+    if (!task || !isTaskUnread(task)) return;
+    // A clock behind the server's would leave the task unread, and the page would write again.
+    const now = nowTimestamp();
+    const at = task.lastTurn && task.lastTurn.at > now ? task.lastTurn.at : now;
+    this.#deps.writes.push({ kind: 'seen', taskId: id, at });
+  }
+
+  applyFeed(message: TaskFeedMessage, machine: MachineId | null): void {
+    this.#feeds.set(machine, reduceFeed(this.#feeds.get(machine) ?? EMPTY_FEED, message));
+    if (message.type === 'task.upserted') this.#updateDetail(message.task);
+    if (message.type === 'task.event') this.applyJournal(message.event);
+  }
+
+  /** A task from the shown project's stream or a write's answer. */
+  applyTask(task: Task): void {
+    const machine = this.#deps.machineOf(task.projectId);
+    this.#feeds.set(machine, withTask(this.#feeds.get(machine) ?? EMPTY_FEED, task));
+    this.#updateDetail(task);
+    const closed = this.closed.data;
+    if (closed && task.lifecycle !== 'open' && !closed.some((t) => t.id === task.id)) {
+      this.closed = { ...this.closed, data: [task, ...closed] };
+    }
+  }
+
+  /** An agent from the shown project's stream. */
+  applyAgent(agent: FeedAgent): void {
+    const machine = this.#deps.machineOf(agent.projectId);
+    this.#feeds.set(machine, withAgent(this.#feeds.get(machine) ?? EMPTY_FEED, agent));
+  }
+
+  /** A journal line; the open task view's journal grows by it. */
+  applyJournal(event: TaskEvent): void {
+    const detail = this.#details.get(event.taskId);
+    if (!detail || detail.journal.some((e) => e.id === event.id)) return;
+    this.#details.set(event.taskId, { ...detail, journal: [...detail.journal, event] });
+  }
+
+  /** Forgets a machine that is no longer listed. */
+  drop(machine: MachineId): void {
+    this.#feeds.delete(machine);
+  }
+
+  #updateDetail(task: Task): void {
+    const detail = this.#details.get(task.id);
+    if (detail && detail.task.updatedAt <= task.updatedAt) {
+      this.#details.set(task.id, { ...detail, task });
+    }
+  }
+}

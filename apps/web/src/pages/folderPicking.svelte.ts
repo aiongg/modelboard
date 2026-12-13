@@ -1,13 +1,10 @@
 import type { ProjectId } from '@modelboard/shared';
 import { untrack } from 'svelte';
 import type { MachineChoice } from '../components/types.ts';
-import type { Router } from '../lib/routing/router.svelte.ts';
-import { projectPath } from '../lib/routing/routes.ts';
 import type { BoardStores } from '../lib/state/boardStore.svelte.ts';
 import type { FoldersStore } from '../lib/state/foldersStore.svelte.ts';
 import type { MachinesStore } from '../lib/state/machinesStore.svelte.ts';
 import type { ProjectsStore } from '../lib/state/projectsStore.svelte.ts';
-import type { BoardCommands } from './boardCommands.ts';
 import type { ContinueRequest } from './historyViews.ts';
 
 /**
@@ -18,7 +15,7 @@ export class FolderPicking {
   readonly #projects: ProjectsStore;
   readonly #machines: MachinesStore;
   readonly #folders: FoldersStore;
-  readonly #router: Router;
+  readonly #boards: BoardStores;
   open = $state(false);
   /** The computer the folder picker opens on: '' is this instance. */
   machine = $state('');
@@ -31,7 +28,7 @@ export class FolderPicking {
           ...this.#machines.list.map((m) => ({ id: m.id, name: m.name, online: m.online })),
         ],
   );
-  /** A chat to start once its project's board shows: continuing from an earlier conversation. */
+  /** A chat to start once its project's board shows: a newly opened folder, or continuing from an earlier conversation. */
   #pendingChat = $state.raw<{
     projectId: ProjectId;
     text: string;
@@ -43,25 +40,21 @@ export class FolderPicking {
     machines: MachinesStore,
     folders: FoldersStore,
     boards: BoardStores,
-    router: Router,
-    /** The shown board's commands, while its page is mounted. */
-    boardCommands: () => BoardCommands | null,
+    /** Starts a chat in the project with `text` as its draft and `files` attached. */
+    startChat: (projectId: ProjectId, text: string, files: readonly File[]) => void,
   ) {
     this.#projects = projects;
     this.#machines = machines;
     this.#folders = folders;
-    this.#router = router;
+    this.#boards = boards;
 
     $effect(() => {
       const pending = this.#pendingChat;
-      const commands = boardCommands();
-      if (pending === null || commands === null || projects.activeId !== pending.projectId) {
-        return;
-      }
+      if (pending === null) return;
       if (boards.get(pending.projectId).loadState.kind !== 'ready') return;
       untrack(() => {
         this.#pendingChat = null;
-        commands.newChat(pending.text, pending.files);
+        startChat(pending.projectId, pending.text, pending.files);
       });
     });
   }
@@ -93,14 +86,15 @@ export class FolderPicking {
     void this.#folders.open(path, this.machineId).then((project) => {
       if (project === null) return;
       this.close();
-      this.#router.navigate(projectPath(project.id));
+      this.#boards.get(project.id).ensureLoaded();
+      this.#pendingChat = { projectId: project.id, text: '', files: [] };
     });
   };
 
-  /** Opens the conversation's project folder and starts a chat there once its board shows. */
+  /** Opens the conversation's project folder and starts a chat there once its board loads. */
   continueChat = async ({ machine, folder, text, file }: ContinueRequest): Promise<void> => {
     const project = await this.#projects.openPath(folder, machine);
+    this.#boards.get(project.id).ensureLoaded();
     this.#pendingChat = { projectId: project.id, text, files: [file] };
-    this.#router.navigate(projectPath(project.id));
   };
 }

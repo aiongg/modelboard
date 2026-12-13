@@ -13,7 +13,6 @@ import {
   SqliteTranscriptIndex,
   ClaudeQuotaFiles,
   CachedGithub,
-  CommandChatSearch,
   GhCliGithub,
   GitCli,
   createDatabase,
@@ -36,7 +35,10 @@ import { HostSummarizer } from './agent-host/host-summarizer.ts';
 import { loadConfig } from './config.ts';
 import { createApp } from './http/app.ts';
 import { ChatActivityFeed, loadChatActivitySnapshot } from './http/chat-activity-feed.ts';
+import { forwardingTaskEvents } from './agent-host/task-events.ts';
 import { RealtimeHub } from './http/realtime-hub.ts';
+import { PushNotifier } from './push/notifier.ts';
+import { makeWebPushSender } from './push/web-push.ts';
 import { createLogger } from './logger.ts';
 import { HubLink, LinkedRequests } from './machines/hub-link.ts';
 import { MachineLinks } from './machines/machine-links.ts';
@@ -126,11 +128,10 @@ const main = async (): Promise<void> => {
     repos,
     tx,
     clock: systemClock,
-    events: hub,
+    events: forwardingTaskEvents(hub, host, logger),
     boardEvents: hub,
     fs,
     accounts,
-    chatSearch: new CommandChatSearch(config.chatSearchCmd),
     quota: new ClaudeQuotaFiles(config.quotaDir, { refreshCommand: config.quotaRefreshCmd }),
     textSearch: new RipgrepTextSearch(config.rgBin),
     github,
@@ -162,6 +163,15 @@ const main = async (): Promise<void> => {
       void updater.consider(hubRelease);
     },
   });
+  const pushNotifier = new PushNotifier({
+    hub,
+    push: useCases.push,
+    tasks: useCases.tasks,
+    projects: useCases.projects,
+    send: makeWebPushSender(() => useCases.push.vapidKeys(), config.pushSubject),
+    logger,
+  });
+  pushNotifier.start();
   const peer = new LocalPeer(useCases.agents, host, logger);
   const app = createApp({
     accounts: accountUseCases,
@@ -170,6 +180,7 @@ const main = async (): Promise<void> => {
     githubSummaries,
     history,
     hub,
+    pushNotifier,
     chatActivity: new ChatActivityFeed(hub, loadChatActivitySnapshot(useCases), logger),
     host,
     meta: { homeDir: fs.homeDir, version: packageJson.version },

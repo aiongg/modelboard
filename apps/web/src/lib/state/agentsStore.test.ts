@@ -1,4 +1,4 @@
-import { MESSAGE_ATTACHMENTS_MAX, newAgentId, newItemId } from '@modelboard/shared';
+import { MESSAGE_ATTACHMENTS_MAX, newAgentId, newItemId, newMessageId } from '@modelboard/shared';
 import type { MessageAttachment, Timestamp } from '@modelboard/shared';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { AgentGateway } from '../ports/agentGateway.ts';
@@ -35,6 +35,25 @@ it('keeps drafts and unsent messages across a reload, and sends with the same id
 
   expect(sendMessage.mock.calls[1]).toEqual(sendMessage.mock.calls[0]);
   expect(storage.outbox.loadAll()).toEqual([]);
+});
+
+it('leaves a message another write delivers to that write after a reload', async () => {
+  const sendMessage = vi.fn<AgentGateway['sendMessage']>(() => Promise.resolve());
+  const store = new AgentsStore({ sendMessage } as unknown as AgentGateway, {
+    drafts: memory<string>(),
+    draftAttachments: memory<readonly MessageAttachment[]>(),
+    outbox: memory<StoredMessage>(),
+    seen: memory<Timestamp>(),
+  });
+  store.showOutgoing(newAgentId(), {
+    id: newMessageId(),
+    text: 'first after the packet',
+    createdAt: '2026-01-01T00:00:00.000Z' as Timestamp,
+    attachments: [],
+    state: 'sending',
+  });
+  await store.resume();
+  expect(sendMessage).not.toHaveBeenCalled();
 });
 
 afterEach(() => vi.useRealTimers());
@@ -175,4 +194,22 @@ it('applies streamed text once per frame and keeps no thinking text', async () =
   expect(store.deltas.get(agentId)?.kind).toBe('thinking');
   await vi.advanceTimersByTimeAsync(20);
   expect(store.deltas.get(agentId)).toMatchObject({ kind: 'text', text: 'Hello' });
+});
+
+it('tells its owner of each message written to a chat', () => {
+  const sendMessage = vi.fn<AgentGateway['sendMessage']>(() => Promise.resolve());
+  const queued: string[] = [];
+  const store = new AgentsStore(
+    { sendMessage } as unknown as AgentGateway,
+    {
+      drafts: memory<string>(),
+      draftAttachments: memory<readonly MessageAttachment[]>(),
+      outbox: memory<StoredMessage>(),
+      seen: memory<Timestamp>(),
+    },
+    (id) => queued.push(id),
+  );
+  const agentId = newAgentId();
+  store.send(agentId, 'hello');
+  expect(queued).toEqual([agentId]);
 });

@@ -50,8 +50,8 @@ const messagePrompt = (
 ): MessagePrompt => {
   if (attachments.length === 0) return text;
   const intro =
-    'The user attached these items from your board, as they were when the message was sent. ' +
-    `Call ${BOARD_TOOL_NAMES.read} with an item's id for its current content.`;
+    'The user attached these cards, as they were when the message was sent. ' +
+    `Call ${BOARD_TOOL_NAMES.read} with a card's id for its current content.`;
   return joinPrompts([
     intro,
     ...attachments.map((attachment): MessagePrompt => {

@@ -5,6 +5,8 @@ import type { TranscriptReader } from '@modelboard/core';
 import {
   AccountName,
   AgentId,
+  HostEvent,
+  internalPaths,
   InternalMessageInput,
   InternalPermissionInput,
   InternalSummarizeInput,
@@ -40,6 +42,7 @@ export interface LinkCommands {
     requestId: PermissionRequestId,
     decision: 'allow' | 'deny',
     message?: string,
+    fromAsk?: boolean,
   ) => Promise<boolean>;
   reloadConfig: (agentId: AgentId) => Promise<void>;
   stop: (agentId: AgentId) => Promise<void>;
@@ -58,6 +61,8 @@ export interface LinkServerDeps {
   stepEntries: (agentId: AgentId, toolUseId: string) => Promise<AgentEntry[]>;
   /** The transcript's first and last entries. */
   transcripts: TranscriptReader;
+  /** A task event the api's own writes produced (`internalPaths.taskEvents`). */
+  taskEvent?: (event: HostEvent) => void;
   bus: HostEventBus;
   logger: Logger;
   heartbeatMs?: number;
@@ -141,6 +146,11 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
       sendJson(res, 200, body);
       return;
     }
+    if (method === 'POST' && path === internalPaths.taskEvents()) {
+      deps.taskEvent?.(parse(HostEvent, await readJson(req)));
+      accepted(res);
+      return;
+    }
     if (method === 'GET' && path === '/internal/events') {
       openEvents(req, res);
       return;
@@ -181,7 +191,14 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
       const agentId = parse(AgentId, permission[1]);
       const requestId = parse(PermissionRequestId, decodeURIComponent(permission[2] ?? ''));
       const input = parse(InternalPermissionInput, await readJson(req));
-      if (!(await commands.decidePermission(agentId, requestId, input.decision, input.message))) {
+      const decided = await commands.decidePermission(
+        agentId,
+        requestId,
+        input.decision,
+        input.message,
+        input.fromAsk,
+      );
+      if (!decided) {
         throw new NotFoundError('permission request', requestId);
       }
       accepted(res);

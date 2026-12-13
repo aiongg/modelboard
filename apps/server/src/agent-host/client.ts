@@ -36,8 +36,10 @@ export interface AgentHostClient extends TranscriptReader {
   ): Promise<void>;
   /** The agent row's model, effort or account changed. */
   reloadConfig(agentId: AgentId): Promise<void>;
-  /** The agent's window was closed. */
+  /** Stops the agent: its turn ends and its worker exits. */
   stop(agentId: AgentId): Promise<void>;
+  /** A task event the api's own writes produced, for the host's task routing. */
+  taskEvent(event: HostEvent): Promise<void>;
   /** The agent's transcript entries with seq above `after`, one page. */
   listEntries(agentId: AgentId, after: number): Promise<AgentEntry[]>;
   /** The entries of the subagent run that tool call `toolUseId` started. */

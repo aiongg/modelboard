@@ -11,6 +11,8 @@ import { ProjectId } from './ids.ts';
  */
 export const internalPaths = {
   agentMessages: (id: AgentId) => `/internal/agents/${id}/messages`,
+  /** Task events the api's own writes produced, for the host's task routing. */
+  taskEvents: () => '/internal/task-events',
   agentInterrupt: (id: AgentId) => `/internal/agents/${id}/interrupt`,
   agentPermission: (id: AgentId, requestId: PermissionRequestId) =>
     `/internal/agents/${id}/permissions/${encodeURIComponent(requestId)}`,
@@ -73,7 +75,10 @@ export const InternalMessageInput = MessageFields.extend({
 export type InternalMessageInput = z.infer<typeof InternalMessageInput>;
 
 /** POST /internal/agents/:id/permissions/:requestId */
-export const InternalPermissionInput = PermissionDecisionInput;
+export const InternalPermissionInput = PermissionDecisionInput.extend({
+  /** The owner answered the request's ask (same id); its answer is stored with the ask. */
+  fromAsk: z.boolean().optional(),
+});
 export type InternalPermissionInput = z.infer<typeof InternalPermissionInput>;
 
 /**

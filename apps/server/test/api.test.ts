@@ -16,10 +16,8 @@ import {
 import type {
   AgentId,
   AgentStatus,
-  BoardItemResponse,
   CreateAgentResponse,
   InternalMessageInput,
-  ListClosedChatsResponse,
   ProjectResponse,
 } from '@modelboard/shared';
 import request from 'supertest';
@@ -103,18 +101,18 @@ describe('api', () => {
     }
   });
 
-  it('creates an agent with its window; runtime commands need the host', async () => {
+  it('creates an agent without a board item; runtime commands need the host', async () => {
     const { project } = await openProject();
     const agentId = newAgentId();
-    const body = { agentId, itemId: newItemId(), x: 0, y: 0, title: 'Helper' };
+    const body = { agentId, title: 'Helper' };
     const created = await request(t.app)
       .post(`/api/projects/${project.id}/agents`)
       .send(body)
       .expect(201);
     expect(created.body).toMatchObject({
       agent: { id: agentId, title: 'Helper', model: 'sonnet', account: null },
-      item: { kind: 'agent', data: { agentId } },
     });
+    expect(created.body).not.toHaveProperty('item');
     await request(t.app).post(`/api/projects/${project.id}/agents`).send(body).expect(200);
 
     const res = await request(t.app)
@@ -137,13 +135,38 @@ describe('api', () => {
       models: [{ id: 'sonnet' }, { id: 'opus' }, { id: 'haiku' }],
     });
 
-    // Closing the window works with the host down; the agent record stays.
-    await request(t.app)
-      .delete(`/api/items/${body.itemId}`)
-      .set('Content-Type', 'application/json')
-      .expect(204);
     const after = await request(t.app).get(`/api/projects/${project.id}/board`).expect(200);
     expect(after.body).toMatchObject({ items: [], agents: [{ id: agentId }] });
+  });
+
+  it('closes a chat and stops its agent, however often retried; a message reopens it', async () => {
+    const stopped: AgentId[] = [];
+    const host: AgentHostClient = Object.assign(new UnavailableAgentHostClient(FALLBACK_MODELS), {
+      stop: (agentId: AgentId) => {
+        stopped.push(agentId);
+        return Promise.resolve();
+      },
+      sendMessage: () => Promise.resolve(),
+    });
+    await t.close();
+    t = await buildTestApp('disabled', undefined, host);
+    const { project } = await openProject();
+    const agentId = newAgentId();
+    await request(t.app).post(`/api/projects/${project.id}/agents`).send({ agentId }).expect(201);
+    const close = (id: AgentId) => request(t.app).post(`/api/agents/${id}/close`).send({});
+    const first = await close(agentId).expect(200);
+    const again = await close(agentId).expect(200);
+    expect(first.body).toMatchObject({ agent: { id: agentId } });
+    expect((first.body as { agent: { closedAt: unknown } }).agent.closedAt).toBeTypeOf('string');
+    expect(again.body).toEqual(first.body);
+    expect(stopped).toEqual([agentId, agentId]);
+    await close(newAgentId()).expect(404);
+
+    await request(t.app)
+      .post(`/api/agents/${agentId}/messages`)
+      .send({ messageId: newMessageId(), text: 'back' })
+      .expect(202);
+    expect(await t.repos.agents.findById(agentId)).toMatchObject({ closedAt: null });
   });
 
   it('starts a pickup chat only when the user continues, with the old chat once', async () => {
@@ -159,9 +182,9 @@ describe('api', () => {
     await t.close();
     t = await buildTestApp('disabled', undefined, host);
     const { project } = await openProject();
-    const from = { agentId: newAgentId(), itemId: newItemId(), x: 0, y: 0, title: 'Helper' };
+    const from = { agentId: newAgentId(), title: 'Helper' };
     await request(t.app).post(`/api/projects/${project.id}/agents`).send(from).expect(201);
-    const pickup = { agentId: newAgentId(), itemId: newItemId(), x: 1000, y: 0 };
+    const pickup = { agentId: newAgentId() };
     await request(t.app).post(`/api/agents/${from.agentId}/pickup`).send(pickup).expect(201);
     await request(t.app).post(`/api/agents/${from.agentId}/pickup`).send(pickup).expect(200);
     const waiting = async () => {
@@ -171,7 +194,7 @@ describe('api', () => {
     };
     expect(await waiting()).toEqual({
       agentId: from.agentId,
-      itemId: from.itemId,
+      itemId: null,
       title: 'Helper',
     });
     expect(sent).toEqual([]);
@@ -200,14 +223,11 @@ describe('api', () => {
 
   it('opens a pickup chat once, however often the request is retried', async () => {
     const { project } = await openProject();
-    const from = { agentId: newAgentId(), itemId: newItemId(), x: 0, y: 0, title: 'Helper' };
+    const from = { agentId: newAgentId(), title: 'Helper' };
     await request(t.app).post(`/api/projects/${project.id}/agents`).send(from).expect(201);
     // A pickup saved by an earlier release's client sends its message at once.
     const pickup = {
       agentId: newAgentId(),
-      itemId: newItemId(),
-      x: 1000,
-      y: 0,
       messageId: newMessageId(),
       text: '',
     };
@@ -217,121 +237,14 @@ describe('api', () => {
     }
     const board = await request(t.app).get(`/api/projects/${project.id}/board`).expect(200);
     const snapshot = BoardSnapshotResponse.parse(board.body);
-    expect(snapshot.items).toHaveLength(2);
+    expect(snapshot.items).toHaveLength(0);
     expect(snapshot.agents.map((a) => [a.id, a.title, a.parentAgentId])).toEqual(
       expect.arrayContaining([[pickup.agentId, 'Helper (cont.)', from.agentId]]),
     );
     expect(snapshot.agents).toHaveLength(2);
   });
 
-  it('lists, searches and reopens closed chats', async () => {
-    const { project } = await openProject();
-    const addAgent = async (title: string, session: string, at: string) => {
-      const lastActivityAt = Timestamp.parse(at);
-      const body = { agentId: newAgentId(), itemId: newItemId(), x: 0, y: 0, title };
-      await request(t.app).post(`/api/projects/${project.id}/agents`).send(body).expect(201);
-      const runtime = {
-        claudeSessionId: session,
-        status: 'idle',
-        turnStartedAt: null,
-        lastActivityAt,
-        usage: EMPTY_USAGE,
-        context: null,
-        handoff: null,
-      } as const;
-      await t.repos.agents.updateRuntime(body.agentId, runtime, lastActivityAt);
-      return body;
-    };
-    const login = await addAgent('Fix the login bug', 'sess-login', '2026-01-01T00:00:00.000Z');
-    const release = await addAgent('Plan the release', 'sess-release', '2026-02-01T00:00:00.000Z');
-    const open = await addAgent('Still open', 'sess-open', '2026-03-01T00:00:00.000Z');
-    for (const { itemId } of [login, release]) {
-      await request(t.app)
-        .delete(`/api/items/${itemId}`)
-        .set('Content-Type', 'application/json')
-        .expect(204);
-    }
-    const closedChats = async (q?: string) => {
-      const res = await request(t.app)
-        .get(`/api/projects/${project.id}/closed-chats`)
-        .query(q === undefined ? {} : { q })
-        .expect(200);
-      return (res.body as ListClosedChatsResponse).chats.map((c) => [c.agent.id, c.snippet]);
-    };
-
-    expect(await closedChats()).toEqual([
-      [release.agentId, null],
-      [login.agentId, null],
-    ]);
-    // Without the search command, titles still match.
-    expect(await closedChats('LOGIN fix')).toEqual([[login.agentId, null]]);
-
-    const output = JSON.stringify({
-      hits: [
-        { session_id: 'sess-open', snippet: 'open «deploy»' },
-        { session_id: 'sess-release', snippet: '…the «deploy» «steps»…' },
-        { session_id: 'sess-elsewhere', snippet: 'other' },
-      ],
-    });
-    writeFileSync(
-      t.chatSearchCmd,
-      `#!/bin/sh\nprintf '%s\\n' "$@" > "$0.args"\ncat <<'EOF'\n${output}\nEOF\n`,
-      { mode: 0o755 },
-    );
-    expect(await closedChats(' deploy  steps ')).toEqual([[release.agentId, '…the deploy steps…']]);
-    expect(readFileSync(`${t.chatSearchCmd}.args`, 'utf8').split('\n')).toEqual([
-      'search',
-      '--mode',
-      'fts',
-      '--main-only',
-      '--json',
-      '--limit',
-      '50',
-      '--project',
-      project.path,
-      '--',
-      'deploy',
-      'steps',
-      '',
-    ]);
-    // A failing command leaves title matching.
-    writeFileSync(t.chatSearchCmd, '#!/bin/sh\nexit 3\n');
-    expect(await closedChats('release')).toEqual([[release.agentId, null]]);
-
-    const reopen = { itemId: newItemId(), x: 40, y: 80 };
-    const res = await request(t.app)
-      .post(`/api/agents/${login.agentId}/window`)
-      .send(reopen)
-      .expect(201);
-    expect((res.body as BoardItemResponse).item).toMatchObject({
-      id: reopen.itemId,
-      kind: 'agent',
-      x: 40,
-      y: 80,
-      width: 576,
-      data: { agentId: login.agentId },
-    });
-    await request(t.app).post(`/api/agents/${login.agentId}/window`).send(reopen).expect(200);
-    // One window per agent, and item ids stay unique.
-    for (const [agentId, itemId] of [
-      [login.agentId, newItemId()],
-      [open.agentId, newItemId()],
-      [release.agentId, reopen.itemId],
-    ] as const) {
-      await request(t.app)
-        .post(`/api/agents/${agentId}/window`)
-        .send({ ...reopen, itemId })
-        .expect(409);
-    }
-    await request(t.app).post(`/api/agents/${newAgentId()}/window`).send(reopen).expect(404);
-
-    expect(await closedChats()).toEqual([[release.agentId, null]]);
-    const board = await request(t.app).get(`/api/projects/${project.id}/board`).expect(200);
-    const items = (board.body as BoardSnapshotResponse).items.map((i) => i.id);
-    expect(items.sort()).toEqual([open.itemId, reopen.itemId].sort());
-  });
-
-  it('streams chat activity across projects, without idle or closed chats', async () => {
+  it('streams chat activity across projects, without chats that never had a turn', async () => {
     const { project: first } = await openProject();
     mkdirSync(join(t.home, 'other'));
     const res = await request(t.app)
@@ -345,7 +258,7 @@ describe('api', () => {
       status: AgentStatus,
       lastActivityAt: string | null,
     ) => {
-      const body = { agentId: newAgentId(), itemId: newItemId(), x: 0, y: 0, title };
+      const body = { agentId: newAgentId(), title };
       const created = await request(t.app)
         .post(`/api/projects/${projectId}/agents`)
         .send(body)
@@ -370,19 +283,7 @@ describe('api', () => {
     const done = await addAgent(first.id, 'Done', 'idle', '2026-01-01T00:00:00.000Z');
     const fresh = await addAgent(first.id, 'Fresh', 'idle', null);
     await addAgent(second.id, 'Working', 'running', '2026-01-02T00:00:00.000Z');
-    const closedDone = await addAgent(second.id, 'Closed', 'idle', '2026-01-03T00:00:00.000Z');
-    const closedAsking = await addAgent(
-      second.id,
-      'Asking',
-      'awaiting_permission',
-      '2026-01-04T00:00:00.000Z',
-    );
-    for (const { itemId } of [closedDone, closedAsking]) {
-      await request(t.app)
-        .delete(`/api/items/${itemId}`)
-        .set('Content-Type', 'application/json')
-        .expect(204);
-    }
+    await addAgent(second.id, 'Asking', 'awaiting_permission', '2026-01-04T00:00:00.000Z');
 
     const server = t.app.listen(0, '127.0.0.1');
     await new Promise((resolve) => server.once('listening', resolve));
@@ -392,12 +293,12 @@ describe('api', () => {
       await waitFor(() => stream.events.length >= 1);
       const chats = (n: number) =>
         ChatActivitySnapshot.parse(stream.events[n])
-          .chats.map((c) => [c.title, c.projectId, c.status, c.closed])
+          .chats.map((c) => [c.title, c.projectId, c.status])
           .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
       expect(chats(0)).toEqual([
-        ['Asking', second.id, 'awaiting_permission', true],
-        ['Done', first.id, 'idle', false],
-        ['Working', second.id, 'running', false],
+        ['Asking', second.id, 'awaiting_permission'],
+        ['Done', first.id, 'idle'],
+        ['Working', second.id, 'running'],
       ]);
 
       // The host writes the runtime and publishes the agent; the feed reads again.
@@ -410,10 +311,10 @@ describe('api', () => {
       t.hub.publish(first.id, { type: 'agent.upserted', agent: failed });
       await waitFor(() => stream.events.length >= 2);
       expect(chats(1)).toEqual([
-        ['Asking', second.id, 'awaiting_permission', true],
-        ['Done', first.id, 'idle', false],
-        ['Fresh', first.id, 'error', false],
-        ['Working', second.id, 'running', false],
+        ['Asking', second.id, 'awaiting_permission'],
+        ['Done', first.id, 'idle'],
+        ['Fresh', first.id, 'error'],
+        ['Working', second.id, 'running'],
       ]);
 
       // A change that leaves the snapshot as it was sends nothing.

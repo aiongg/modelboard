@@ -1,9 +1,13 @@
 import type { Migration } from 'kysely/migration';
 import * as agentsParentAgentId from '../migrations/0009_agents_parent_agent_id.ts';
+import * as importTasks from '../migrations/0013_import_tasks.ts';
 import * as baseline from './0008_baseline.ts';
 import * as githubSummaries from './0010_github_summaries.ts';
 import * as projects from './0011_projects.ts';
 import * as tasks from './0012_tasks.ts';
+import * as pushSubscriptions from './0014_push_subscriptions.ts';
+import * as search from './0015_search.ts';
+import * as closeWindowlessChats from '../migrations/0016_close_windowless_chats.ts';
 
 /**
  * PostgreSQL's migrations. The baseline creates what SQLite's 0001-0008 end in; later migrations
@@ -15,4 +19,8 @@ export const postgresMigrations: Record<string, Migration> = {
   '0010_github_summaries': githubSummaries,
   '0011_projects': projects,
   '0012_tasks': tasks,
+  '0013_import_tasks': importTasks,
+  '0014_push_subscriptions': pushSubscriptions,
+  '0015_search': search,
+  '0016_close_windowless_chats': closeWindowlessChats,
 };

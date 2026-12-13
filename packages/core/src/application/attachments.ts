@@ -41,13 +41,11 @@ export const readAttachments = async (
   const unique = [...new Set(itemIds)];
   const images = new Map<ItemId, AgentImage>();
   if (unique.length === 0) return { snapshots: [], images };
-  const [project, items, agents] = await Promise.all([
+  const [project, items] = await Promise.all([
     repos.projects.findById(projectId),
     repos.items.listByProject(projectId, true),
-    repos.agents.listByProject(projectId),
   ]);
   const byId = new Map(items.map((item) => [item.id, item]));
-  const view = { agents: new Map(agents.map((a) => [a.id, a])) };
   const ctx = { repos, transcripts, fs, github, git, projectPath: project?.path ?? '/' };
   const snapshots = await Promise.all(
     unique.map(async (itemId): Promise<AttachmentSnapshot> => {
@@ -62,7 +60,7 @@ export const readAttachments = async (
       const note = image && 'note' in image ? `\n${image.note}` : '';
       return {
         itemId,
-        item: { kind: item.kind, title: handler.title(item, view), content: `${text}${note}` },
+        item: { kind: item.kind, title: handler.title(item), content: `${text}${note}` },
       };
     }),
   );

@@ -6,7 +6,6 @@ import {
   createRepositories,
   KyselyTransactionRunner,
   makeUseCases,
-  NO_CHAT_SEARCH,
   NO_QUOTA,
   NO_GIT,
   NO_GITHUB,
@@ -20,7 +19,6 @@ import type { Repositories, TransactionRunner } from '@modelboard/core';
 import {
   isProvisionalSeq,
   newAgentId,
-  newItemId,
   newProjectId,
   PROVISIONAL_SEQ_MIN,
 } from '@modelboard/shared';
@@ -73,7 +71,6 @@ beforeEach(async () => {
     fs: new NodeFileSystem(home),
     textSearch: NO_TEXT_SEARCH,
     accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve(home) },
-    chatSearch: NO_CHAT_SEARCH,
     quota: NO_QUOTA,
     github: NO_GITHUB,
     transcripts: NO_TRANSCRIPTS,
@@ -86,9 +83,6 @@ beforeEach(async () => {
   agentId = (
     await useCases.agents.createAgent(project.id, {
       agentId: newAgentId(),
-      itemId: newItemId(),
-      x: 0,
-      y: 0,
     })
   ).agent.id;
   live = null;

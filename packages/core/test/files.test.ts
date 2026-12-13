@@ -14,7 +14,6 @@ import {
   KyselyTransactionRunner,
   makeBoardOperations,
   makeUseCases,
-  NO_CHAT_SEARCH,
   NO_QUOTA,
   NO_TEXT_SEARCH,
   NO_GITHUB,
@@ -41,7 +40,6 @@ const deps = () => ({
   boardEvents: { publishBoard: () => undefined },
   fs: new NodeFileSystem(home),
   accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve('/x') },
-  chatSearch: NO_CHAT_SEARCH,
   quota: NO_QUOTA,
   textSearch: NO_TEXT_SEARCH,
   github: NO_GITHUB,
@@ -185,17 +183,12 @@ describe('project files', () => {
     const { id, useCases } = await openProj();
     const { agent } = await useCases.agents.createAgent(id, {
       agentId: newAgentId(),
-      itemId: newItemId(),
-      x: 0,
-      y: 0,
     });
     const board = makeBoardOperations(deps(), { quietMs: 0 });
     const created = await board.create(agent.id, {
       kind: 'file',
       data: { path: join(home, 'proj', 'src', 'main.ts'), line: 1 },
     });
-    // The `windowSize` setting's default, medium, plus the sidebar.
-    expect(created.rect).toMatchObject({ width: 24 * 24 + 240, height: 32 * 24 });
     const read = await board.read(agent.id, created.itemId);
     expect(read.content).toEqual({
       path: 'src/main.ts',
@@ -302,9 +295,9 @@ describe('file selection', () => {
     expect(text).toBe(
       'sel.ts:2-4\n\n2  b\n3  c\n4  d\n\n[Selected lines only; the whole file is at sel.ts]',
     );
-    expect(handler.title(selected, { agents: new Map() })).toBe('sel.ts:2-4');
+    expect(handler.title(selected)).toBe('sel.ts:2-4');
     const plain = item({ path: 'sel.ts' });
     expect(await handler.attachmentText(plain, ctx())).toBe('sel.ts\n\na\nb\nc\nd\ne\n');
-    expect(handler.title(plain, { agents: new Map() })).toBe('sel.ts');
+    expect(handler.title(plain)).toBe('sel.ts');
   });
 });

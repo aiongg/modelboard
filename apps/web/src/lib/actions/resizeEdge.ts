@@ -7,11 +7,13 @@ export interface ResizeEdgeOptions {
   readonly onResize: (width: number) => void;
   /** The press ended; `resized` once it moved. */
   readonly onEnd: (resized: boolean) => void;
+  /** Which edge of the panel the element is; a left edge grows the panel when dragged left. */
+  readonly side?: 'right' | 'left';
 }
 
-/** Dragging the element, the right edge of a panel, resizes the panel. */
+/** Dragging the element, an edge of a panel, resizes the panel. */
 export const resizeEdge =
-  ({ width, onResize, onEnd }: ResizeEdgeOptions): Attachment<HTMLElement> =>
+  ({ width, onResize, onEnd, side = 'right' }: ResizeEdgeOptions): Attachment<HTMLElement> =>
   (node) => {
     let start: { x: number; width: number; scale: number } | null = null;
     let moved = false;
@@ -28,7 +30,8 @@ export const resizeEdge =
     const onMove = (event: PointerEvent) => {
       if (!start) return;
       moved = true;
-      onResize(start.width + (event.clientX - start.x) / start.scale);
+      const dx = (event.clientX - start.x) / start.scale;
+      onResize(start.width + (side === 'right' ? dx : -dx));
     };
     const onUp = () => {
       if (!start) return;

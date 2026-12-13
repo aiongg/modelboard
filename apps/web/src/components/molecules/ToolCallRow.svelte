@@ -16,9 +16,11 @@
     /** The agent's turn is still running, so a call without a result is in progress. */
     running: boolean;
     loadStepEntries?: ((toolUseId: string) => Promise<readonly AgentEntry[]>) | undefined;
+    /** Opens a sub-agent run elsewhere (the context rail) instead of in place. */
+    onOpenStep?: ((toolUseId: string) => void) | undefined;
   }
 
-  let { step, running, loadStepEntries }: Props = $props();
+  let { step, running, loadStepEntries, onOpenStep }: Props = $props();
 
   /** Longest result shown; the rest is cut so huge outputs don't stall the page. */
   const MAX_RESULT = 6000;
@@ -41,7 +43,7 @@
 </script>
 
 {#if step.kind === 'tool' && step.subagent && loadStepEntries}
-  <SubagentRow {step} subagent={step.subagent} {running} {loadStepEntries} />
+  <SubagentRow {step} subagent={step.subagent} {running} {loadStepEntries} onOpen={onOpenStep} />
 {:else}
   <li class="step" class:failed>
     <button
@@ -81,7 +83,7 @@
     {#if step.kind === 'tool' && step.children.length > 0}
       <ul class="children">
         {#each step.children as child (child.id)}
-          <ToolCallRow step={child} {running} {loadStepEntries} />
+          <ToolCallRow step={child} {running} {loadStepEntries} {onOpenStep} />
         {/each}
       </ul>
     {/if}

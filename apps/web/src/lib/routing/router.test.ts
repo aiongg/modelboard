@@ -36,7 +36,7 @@ describe('Router settings', () => {
     expect(router.under).toBe('/');
     router.back();
     expect(history.path()).toBe('/settings');
-    router.navigate('/settings/device');
+    router.navigate('/settings/board');
     router.navigate('/settings/agents', { replace: true });
     router.dismiss('/elsewhere');
     expect(history.path()).toBe('/');
@@ -56,5 +56,30 @@ describe('Router settings', () => {
     const router = new Router(history);
     expect(history.path()).toBe(`/p/${id}/settings`);
     expect(router.route).toEqual({ kind: 'settings', projectId: id, section: null });
+  });
+});
+
+describe('Router query', () => {
+  it('keeps the query out of the route and shows it as search', () => {
+    const entries = [{ path: '/', state: null as unknown }];
+    const host: HistoryHost = {
+      pathname: () => (entries.at(-1)?.path ?? '').split('?')[0] ?? '',
+      search: () => {
+        const query = (entries.at(-1)?.path ?? '').split('?')[1];
+        return query === undefined ? '' : `?${query}`;
+      },
+      state: () => entries.at(-1)?.state,
+      push: (path, state) => entries.push({ path, state }),
+      replace: (path, state) => entries.splice(-1, 1, { path, state }),
+      back: () => undefined,
+      onPop: () => () => undefined,
+    };
+    const router = new Router(host);
+    const taskId = '8f0a1c3e-5b7d-4e2f-9a6b-1c2d3e4f5a6b';
+    router.navigate(`/t/${taskId}?card=abc`);
+    expect(router.route).toEqual({ kind: 'task', taskId });
+    expect(router.search).toBe('card=abc');
+    router.navigate(`/t/${taskId}`);
+    expect(router.search).toBe('');
   });
 });

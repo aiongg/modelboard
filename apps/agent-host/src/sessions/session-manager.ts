@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { MARK_KINDS, NotFoundError, readAttachments } from '@modelboard/core';
 import type {
@@ -17,18 +18,21 @@ import type {
   AgentEntry,
   AgentId,
   AgentUsage,
+  AskId,
   Effort,
   EntryId,
   InternalMessageInput,
   MessageSource,
   PermissionRequestId,
   WorkerHandoffInput,
+  WorkerTaskSignal,
 } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type {
   AgentRuntime,
   HostTool,
   MessagePrompt,
+  PermissionAnswer,
   PermissionAsk,
   RuntimeOutput,
   RuntimeSession,
@@ -39,8 +43,19 @@ import { messageBlockStarts } from '../runtime/agent-runtime.ts';
 import { SessionFileIndex } from '../runtime/session-file.ts';
 import { promptText, userPrompt } from './attachments.ts';
 import { quotedAgentMessage } from '../tools/peer-text.ts';
-import type { PermissionBroker } from './permission-broker.ts';
+import type { PermissionBroker, SettledBy } from './permission-broker.ts';
 import { anchorAtEnd } from './session-files.ts';
+import { readLocalSettings } from '../runtime/local-settings.ts';
+import {
+  approvalAsk,
+  questionAnswers,
+  questionAsk,
+  settledAnswer,
+  userQuestions,
+} from './task-asks.ts';
+import type { AskContent } from './task-asks.ts';
+import { TurnProtocol } from './turn-protocol.ts';
+import type { TurnEnd } from './turn-protocol.ts';
 import type { CurrentSession, MarkAnchor, SessionFiles } from './session-files.ts';
 import { mergeTranscript, toTranscriptMark } from './transcript-merge.ts';
 import { accountConfigDirs, ensureTranscript, transcriptPath } from './transcripts.ts';
@@ -78,6 +93,8 @@ export interface SessionManagerDeps {
   systemPromptAppend: string;
   /** In-process tools for an agent's sessions, bound to that agent. */
   toolsFor: (agentId: AgentId) => HostTool[];
+  /** Tells the agent host about a session on a task (turns, stalls, asks). */
+  taskSignal?: (agentId: AgentId, signal: WorkerTaskSignal) => void;
 }
 
 interface RunConfig {
@@ -174,6 +191,8 @@ class AgentState {
    * Outside the loop's turns, this turn owns the agent's status.
    */
   unprompted = false;
+  /** The live session's protocol bookkeeping when the agent is a session on a task. */
+  protocol: TurnProtocol | null = null;
 }
 
 /** The file holds the entry as the worker last published it. */
@@ -331,10 +350,10 @@ export class SessionManager {
     const agent = await records.get(agentId);
     if (
       agent.status !== 'idle' ||
+      agent.closedAt !== null ||
       agent.claudeSessionId === null ||
       agent.lastActivityAt !== input.afterActivityAt ||
       isHandoffTurn(agent) ||
-      (await this.#d.repos.items.findByAgent(agentId)) === undefined ||
       // The session may have started work of its own meanwhile.
       !quiet()
     ) {
@@ -365,7 +384,7 @@ export class SessionManager {
     }
   }
 
-  /** The agent's window was closed: end its turn and its session. */
+  /** The agent was stopped (its chat closed): end its turn and its session. */
   async stop(agentId: AgentId): Promise<void> {
     await this.#d.records.get(agentId);
     const state = this.#states.get(agentId);
@@ -378,7 +397,7 @@ export class SessionManager {
       this.#d.broker.denyAll(agentId, 'The agent was stopped.');
     }
     this.#closeLive(agentId, state);
-    if (wasActive) await this.#notice(agentId, state, 'Stopped: the window was closed.');
+    if (wasActive) await this.#notice(agentId, state, 'Stopped: the chat was closed.');
   }
 
   /** The agent row's model, effort or account changed. */
@@ -420,8 +439,9 @@ export class SessionManager {
     requestId: PermissionRequestId,
     decision: 'allow' | 'deny',
     message?: string,
+    via: 'owner' | 'ask' = 'owner',
   ): boolean {
-    return this.#d.broker.decide(agentId, requestId, decision, message);
+    return this.#d.broker.decide(agentId, requestId, decision, message, via);
   }
 
   /** True while the agent has a turn, queued messages or an open session. */
@@ -540,6 +560,14 @@ export class SessionManager {
         }
         state.phase = 'running';
         state.unprompted = false;
+        // A chat that became a task since its session opened reopens it on the task protocol.
+        if (
+          state.live &&
+          state.protocol === null &&
+          ((await this.#d.repos.agents.findById(agentId))?.taskId ?? null) !== null
+        ) {
+          state.restartAfterTurn = true;
+        }
         if (state.restartAfterTurn) {
           state.restartAfterTurn = false;
           this.#closeLive(agentId, state);
@@ -582,6 +610,7 @@ export class SessionManager {
           }
           // A handoff never starts a new conversation: its request is about the earlier one.
           const live = await this.#ensureLive(agentId, state, handoff !== undefined);
+          this.#startTaskTurn(agentId, state, true);
           const done = new Promise<TurnOutcome>((resolve) => {
             state.finishTurn = resolve;
           });
@@ -713,6 +742,9 @@ export class SessionManager {
     if (state.unprompted) return;
     state.unprompted = true;
     this.#clearIdle(state);
+    // An interrupt of an earlier turn says nothing about this one.
+    state.interrupted = false;
+    this.#startTaskTurn(agentId, state, false);
     this.#d.records.setStatus(agentId, 'running').catch((err: unknown) => {
       this.#d.logger.error({ err, agentId }, 'recording a turn of the session failed');
     });
@@ -813,6 +845,11 @@ export class SessionManager {
     }
     state.known = { model: agent.model, effort: agent.effort, account: agent.account };
     const marker: SessionMarker = { sessionId: resume, configDir: targetDir, cwd: project.path };
+    // A session on a task ends its turns through the protocol tools, and the project's local
+    // hooks (an issue tracker's prompts and stop checks) stay out of it.
+    const protocol = agent.taskId === null ? null : new TurnProtocol();
+    state.protocol = protocol;
+    const localSettings = protocol === null ? null : await readLocalSettings(project.path);
     const session = runtime.openSession(
       {
         cwd: project.path,
@@ -823,7 +860,16 @@ export class SessionManager {
         systemPromptAppend: this.#d.systemPromptAppend,
         tools: this.#d.toolsFor(agentId),
         usageBaseline: resume === null ? null : agent.usage,
-        canUseTool: (ask) => broker.request(agentId, ask, this.#permissionAnchor(ask)),
+        canUseTool: (ask) =>
+          protocol === null
+            ? broker.request(agentId, ask, { anchor: this.#permissionAnchor(ask) })
+            : this.#taskPermission(agentId, protocol, ask),
+        // An interrupted turn ends as the user asked.
+        onStop:
+          protocol === null
+            ? null
+            : (check) => (state.interrupted ? { block: false } : protocol.checkStop(check)),
+        localSettings,
       },
       {
         onOutput: (output) => {
@@ -877,6 +923,81 @@ export class SessionManager {
     return { afterEntryId: ask.toolUseId as EntryId };
   }
 
+  /**
+   * A permission request or `AskUserQuestion` call of a session on a task: shown as before, and
+   * also as an ask on the task, whose answer settles it (by the same id). A question's answer
+   * goes to the model as the tool's answers.
+   */
+  async #taskPermission(
+    agentId: AgentId,
+    protocol: TurnProtocol,
+    ask: PermissionAsk,
+  ): Promise<PermissionAnswer> {
+    const requestId = randomUUID() as PermissionRequestId;
+    const askId = requestId as string as AskId;
+    const questions = ask.toolName === 'AskUserQuestion' ? userQuestions(ask.input) : null;
+    const content: AskContent = questions === null ? approvalAsk(ask) : questionAsk(questions);
+    this.#signal(agentId, { kind: 'ask_opened', askId, ...content });
+    const settled: { by: SettledBy } = { by: 'system' };
+    const answer = await this.#d.broker.request(agentId, ask, {
+      anchor: this.#permissionAnchor(ask),
+      requestId,
+      onSettle: (result, by) => {
+        settled.by = by;
+        if (content.askKind === 'approval' && result.behavior === 'deny' && by !== 'system') {
+          protocol.noteDenied();
+        }
+        // Answered through the ask, the ask holds the answer already.
+        if (by === 'ask') return;
+        this.#signal(agentId, {
+          kind: 'ask_settled',
+          askId,
+          answer: settledAnswer(content.askKind, result),
+          by,
+        });
+      },
+    });
+    // A question settled in the permission prompt keeps the prompt's own result.
+    if (questions === null || answer.behavior === 'deny' || settled.by !== 'ask') return answer;
+    const stored = await this.#d.repos.asks.findById(askId);
+    if (!stored?.answer) {
+      return { behavior: 'deny', message: 'The owner closed the question without answering it.' };
+    }
+    return {
+      behavior: 'allow',
+      updatedInput: { ...ask.input, answers: questionAnswers(questions, stored.answer) },
+    };
+  }
+
+  #signal(agentId: AgentId, signal: WorkerTaskSignal): void {
+    try {
+      this.#d.taskSignal?.(agentId, signal);
+    } catch (err) {
+      this.#d.logger.warn({ err, agentId }, 'telling the host about the task failed');
+    }
+  }
+
+  /** A turn of a session on a task starts; `prompted`: the loop sent it. */
+  #startTaskTurn(agentId: AgentId, state: AgentState, prompted: boolean): void {
+    if (!state.protocol) return;
+    state.protocol.start(this.#d.clock.now(), prompted);
+    this.#signal(agentId, { kind: 'turn_started' });
+  }
+
+  /**
+   * A turn of a session on a task ended: the host records how. A turn that called `handoff`
+   * ends the session; the host starts the next one on the task.
+   */
+  #endTaskTurn(agentId: AgentId, state: AgentState, end: TurnEnd): void {
+    const protocol = state.protocol;
+    const summary = protocol?.finish(end);
+    if (!protocol || !summary) return;
+    if (protocol.calledHandoff && end.error === null && !end.interrupted) {
+      state.restartAfterTurn = true;
+    }
+    this.#signal(agentId, summary);
+  }
+
   #onOutput(
     agentId: AgentId,
     state: AgentState,
@@ -917,10 +1038,27 @@ export class SessionManager {
           })
           .catch(fail);
         return;
-      case 'entry':
+      case 'entry': {
+        const { entry } = output;
+        if (state.protocol && state.live?.marker === marker) {
+          if (entry.kind === 'tool_call' && entry.parentToolUseId === null && entry.result) {
+            state.protocol.noteToolCall(entry.name, entry.result.isError);
+          } else if (entry.kind === 'assistant_text') {
+            state.protocol.noteText(entry.text);
+          }
+        }
         // A hook's message: the session file has no line the transcript reader shows for it.
-        if (output.entry.kind === 'notice') records.writeMark(agentId, output.entry).catch(fail);
-        else records.publishEntry(agentId, output.entry).catch(fail);
+        if (entry.kind === 'notice') records.writeMark(agentId, entry).catch(fail);
+        else records.publishEntry(agentId, entry).catch(fail);
+        return;
+      }
+      case 'limit':
+        if (state.live?.marker === marker) state.protocol?.noteLimit(output.resetsAt);
+        return;
+      case 'compacted':
+        if (state.live?.marker === marker && state.protocol) {
+          this.#signal(agentId, { kind: 'compacted', trigger: output.trigger });
+        }
         return;
       case 'delta':
         records.delta(agentId, output.entryId, output.kind, output.text);
@@ -928,6 +1066,13 @@ export class SessionManager {
       case 'turn_end': {
         // Without a turn of the loop waiting, the session ran this one by itself.
         const sent = state.finishTurn !== null;
+        if (state.live?.marker === marker) {
+          const { isError, error } = output.entry;
+          this.#endTaskTurn(agentId, state, {
+            error: isError && !state.interrupted ? (error ?? 'The turn failed') : null,
+            interrupted: state.interrupted,
+          });
+        }
         void records
           .writeMark(agentId, output.entry)
           .catch(fail)
@@ -958,6 +1103,10 @@ export class SessionManager {
 
   #onEnd(agentId: AgentId, state: AgentState, marker: SessionMarker, error: Error | null): void {
     if (state.live?.marker === marker) {
+      this.#endTaskTurn(agentId, state, {
+        error: error?.message ?? null,
+        interrupted: error === null,
+      });
       state.live = null;
       state.tasks.clear();
       state.busy = false;

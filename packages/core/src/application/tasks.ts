@@ -6,6 +6,9 @@ import {
   newItemId,
   taskKey,
   newTaskEventId,
+  CLOSED_TASKS_MAX,
+  TASK_BRIEF_EXCERPT_MAX,
+  TASK_FEED_CHATS_MAX,
   TASK_JOURNAL_PAGE,
 } from '@modelboard/shared';
 import type {
@@ -33,6 +36,10 @@ import type {
   UpdateTaskPatch,
   AskId,
   ListTasksResponse,
+  BoardItem,
+  FeedAgent,
+  TaskBriefExcerpt,
+  TaskFeedSnapshot,
 } from '@modelboard/shared';
 import { nextZ } from '../domain/board-item.ts';
 import { ConflictError, InvalidInputError, NotFoundError } from '../domain/errors.ts';
@@ -78,6 +85,31 @@ const sessionOf = async (r: Repositories, actor: Actor): Promise<Agent | undefin
 const sameAnswer = (a: AskAnswer, b: AskAnswer): boolean =>
   a.optionId === b.optionId && a.text === b.text;
 
+/** The agent as the task feed carries it. */
+export const feedAgent = (agent: Agent): FeedAgent => ({
+  id: agent.id,
+  projectId: agent.projectId,
+  taskId: agent.taskId,
+  role: agent.role,
+  title: agent.title,
+  status: agent.status,
+  turnStartedAt: agent.turnStartedAt,
+  lastActivityAt: agent.lastActivityAt,
+  closedAt: agent.closedAt,
+  createdAt: agent.createdAt,
+});
+
+/** The start of a task's note card, as the task feed carries it; undefined for other items. */
+export const briefExcerpt = (item: BoardItem): TaskBriefExcerpt | undefined =>
+  item.kind === 'note' && item.taskId !== null
+    ? {
+        taskId: item.taskId,
+        itemId: item.id,
+        text: item.data.text.slice(0, TASK_BRIEF_EXCERPT_MAX),
+        createdAt: item.createdAt,
+      }
+    : undefined;
+
 /** Empties the board slots of these tasks; the board's event goes out when one was there. */
 const leaveBoard = async (
   r: Repositories,
@@ -107,6 +139,44 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
   };
 
   return {
+    /**
+     * Every project's open tasks with what their statuses derive from, the latest chats, and
+     * the start of each task's brief: what the side nav and the board list.
+     */
+    readFeed: async (): Promise<TaskFeedSnapshot> => {
+      const [tasks, chats] = await Promise.all([
+        repos.tasks.listOpen(),
+        repos.agents.listChats(TASK_FEED_CHATS_MAX),
+      ]);
+      const ids = tasks.map((t) => t.id);
+      const [dependencies, asks, sessions, notes] = await Promise.all([
+        repos.taskDependencies.listByTasks(ids),
+        repos.asks.listByTasks(ids, true),
+        repos.agents.listByTasks(ids),
+        repos.items.listByTasks(ids, ['note']),
+      ]);
+      const targets = await repos.tasks.findByIds([
+        ...new Set(dependencies.map((d) => d.dependsOnId)),
+      ]);
+      const briefs = new Map<TaskId, TaskBriefExcerpt>();
+      for (const note of notes) {
+        const brief = briefExcerpt(note);
+        if (brief && !briefs.has(brief.taskId)) briefs.set(brief.taskId, brief);
+      }
+      return {
+        tasks,
+        dependencies,
+        dependsOn: targets.map(({ id, projectId, lifecycle }) => ({ id, projectId, lifecycle })),
+        asks,
+        sessions: sessions.map(feedAgent),
+        chats: chats.map(feedAgent),
+        briefs: [...briefs.values()],
+      };
+    },
+
+    /** Closed tasks of every project, newest closure first. */
+    listClosed: (): Promise<Task[]> => repos.tasks.listClosed(CLOSED_TASKS_MAX),
+
     /** The project's tasks and what their statuses derive from. */
     listTasks: async (
       projectId: ProjectId,
@@ -489,11 +559,16 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
 
     /**
      * The agent host records how a turn ended and whether the task stalled; a turn end given
-     * without a stall clears the task's stall. Undefined fields stay as they are.
+     * without a stall clears the task's stall; a report also rewrites the state. Undefined
+     * fields stay as they are.
      */
     recordTurn: (
       id: TaskId,
-      fields: { lastTurn?: TaskTurn | null | undefined; stall?: TaskStall | null | undefined },
+      fields: {
+        lastTurn?: TaskTurn | null | undefined;
+        stall?: TaskStall | null | undefined;
+        state?: string | undefined;
+      },
     ): Promise<Task> =>
       commit(async (r, out) => {
         const existing = await mustFind(r, id);
@@ -521,7 +596,12 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
       ),
 
     /** Idempotent on the ask id. Permission approvals always go to the owner. */
-    openAsk: (input: OpenAskInput, actor: Actor): Promise<{ ask: Ask; created: boolean }> =>
+    /** `context` goes into the journal line, e.g. the asking turn's message hops. */
+    openAsk: (
+      input: OpenAskInput,
+      actor: Actor,
+      context: Record<string, unknown> = {},
+    ): Promise<{ ask: Ask; created: boolean }> =>
       commit(async (r, out) => {
         const [existing, task] = await Promise.all([
           r.asks.findById(input.id),
@@ -583,7 +663,7 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
           task,
           actor,
           'ask_opened',
-          { askId: ask.id, kind: ask.kind, blocking: ask.blocking, audience },
+          { ...context, askId: ask.id, kind: ask.kind, blocking: ask.blocking, audience },
           now,
         );
         return { ask, created: true };
@@ -593,7 +673,12 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
      * The owner answers any ask; a session answers asks to its task from the tasks it
      * requested. The same answer again changes nothing; a different one is a conflict.
      */
-    answerAsk: (id: AskId, answer: AskAnswer, actor: Actor): Promise<Ask> =>
+    answerAsk: (
+      id: AskId,
+      answer: AskAnswer,
+      actor: Actor,
+      context: Record<string, unknown> = {},
+    ): Promise<Ask> =>
       commit(async (r, out) => {
         const existing = await r.asks.findById(id);
         if (!existing) throw new NotFoundError('ask', id);
@@ -627,7 +712,15 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
         };
         await r.asks.update(ask);
         out.push({ projectId: task.projectId, event: { type: 'ask.upserted', ask } });
-        await journal(r, out, task, actor, 'ask_answered', { askId: id, ...answer }, now);
+        await journal(
+          r,
+          out,
+          task,
+          actor,
+          'ask_answered',
+          { ...context, askId: id, ...answer },
+          now,
+        );
         return ask;
       }),
 

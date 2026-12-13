@@ -11,6 +11,7 @@
   import { createHttpFileGateway } from './lib/api/httpFileGateway.ts';
   import { createHttpGithubGateway } from './lib/api/httpGithubGateway.ts';
   import { createHttpHistoryGateway } from './lib/api/httpHistoryGateway.ts';
+  import { createHttpSearchGateway } from './lib/api/httpSearchGateway.ts';
   import { createHttpAccountsGateway } from './lib/api/httpAccountsGateway.ts';
   import {
     createHttpHubLinkGateway,
@@ -20,10 +21,13 @@
   import { createHttpSettingsGateway } from './lib/api/httpSettingsGateway.ts';
   import { createHttpUploadGateway } from './lib/api/httpUploadGateway.ts';
   import { createHttpProjectGateway } from './lib/api/httpProjectGateway.ts';
+  import { createHttpBoardSlotGateway, createHttpTaskGateway } from './lib/api/httpTaskGateway.ts';
   import { watchAppUpdate } from './lib/realtime/appUpdate.ts';
   import {
+    createBoardEventStream,
     createChatActivityStream,
     createEventSourceStreams,
+    createTaskFeedStream,
   } from './lib/realtime/eventSourceStream.ts';
   import { RealtimeSync } from './lib/realtime/realtimeSync.ts';
   import { retryLater } from './lib/realtime/retryLater.ts';
@@ -44,6 +48,7 @@
     setDevicePrefsStore,
     setLayoutStore,
     setHubLinkStore,
+    setPushStore,
     setMachinesStore,
     setPairingStore,
     setDiffStores,
@@ -52,28 +57,40 @@
     setRouter,
     setGithubStore,
     setHistoryStore,
+    setSearchStore,
     setUsageStore,
     setSettingsStore,
     setUploadsStore,
-    setViewportStore,
     setProjectsStore,
+    setTasksStore,
+    setAsksStore,
+    setBoardSlotsStore,
+    setTextDrafts,
   } from './lib/state/context.ts';
-  import { animate } from './lib/actions/animate.ts';
+  import { AsksStore } from './lib/state/asksStore.svelte.ts';
+  import { BoardSlotsStore } from './lib/state/boardSlotsStore.svelte.ts';
+  import { PendingWrites } from './lib/state/pendingWrites.svelte.ts';
+  import { TasksStore } from './lib/state/tasksStore.svelte.ts';
+  import { TextDrafts } from './lib/state/textDrafts.svelte.ts';
+  import { taskWriteSender } from './lib/state/taskWriteSender.ts';
   import { CommandsStore } from './lib/state/commandsStore.svelte.ts';
   import { DevicePrefsStore } from './lib/state/devicePrefsStore.svelte.ts';
   import { LayoutStore } from './lib/state/layoutStore.svelte.ts';
+  import { createHttpPushGateway } from './lib/api/httpPushGateway.ts';
+  import { createBrowserPushDevice } from './lib/realtime/browserPushDevice.ts';
+  import { PushStore } from './lib/state/pushStore.svelte.ts';
   import { HubLinkStore } from './lib/state/hubLinkStore.svelte.ts';
   import { MachinesStore } from './lib/state/machinesStore.svelte.ts';
   import { PairingStore } from './lib/state/pairingStore.svelte.ts';
   import { GithubStore } from './lib/state/githubStore.svelte.ts';
   import { HistoryStore } from './lib/state/historyStore.svelte.ts';
+  import { SearchStore } from './lib/state/searchStore.svelte.ts';
   import { UsageStore } from './lib/state/usageStore.svelte.ts';
   import { SettingsStore } from './lib/state/settingsStore.svelte.ts';
   import { DiffStores } from './lib/state/diffStore.svelte.ts';
   import { FilesStores } from './lib/state/filesStore.svelte.ts';
   import { FoldersStore } from './lib/state/foldersStore.svelte.ts';
   import { UploadsStore } from './lib/state/uploadsStore.svelte.ts';
-  import { ViewportStore } from './lib/state/viewportStore.svelte.ts';
   import { ProjectsStore } from './lib/state/projectsStore.svelte.ts';
   import { createIndexedDbUploadStorage } from './lib/storage/indexedDbUploads.ts';
   import { createLocalKeyedStorage } from './lib/storage/localKeyedStorage.ts';
@@ -86,10 +103,10 @@
     SavedMachineProjects,
     SavedMessage,
     SavedOps,
+    SavedTaskWrite,
     SavedTimestamp,
   } from './lib/storage/savedRecords.ts';
-  import { createLocalViewportStorage } from './lib/storage/localViewportStorage.ts';
-  import { SaveQueue } from './lib/sync/saveQueue.ts';
+  import { laneOf, SaveQueue } from './lib/sync/saveQueue.ts';
   import LoginPage from './pages/LoginPage.svelte';
   import ShellPage from './pages/ShellPage.svelte';
 
@@ -115,18 +132,26 @@
     gateway: boardGateway,
     journal: createLocalKeyedStorage('save', SavedOps),
     onPermanentFailure: (op, error) => {
-      console.error(`Dropped ${op.kind} for ${op.itemId}`, error);
+      console.error(`Dropped ${op.kind} for ${laneOf(op)}`, error);
       if (op.kind === 'pickUpAgent') agentsStore.pickUpFailed(op.fromAgentId, op.input, error);
-      // Show what the server has, e.g. the window another device reopened for the same chat.
+      // Show what the server has, e.g. an item another device changed meanwhile.
       boardStores.reloadAll();
+      tasksStore.reloadDetails();
     },
   });
-  const agentsStore = new AgentsStore(createHttpAgentGateway(http), {
-    drafts: createLocalKeyedStorage('draft', z.string()),
-    draftAttachments: createLocalKeyedStorage('draft-attachments', SavedAttachments),
-    outbox: createLocalKeyedStorage('outbox', SavedMessage),
-    seen: createLocalKeyedStorage('seen', SavedTimestamp),
-  });
+  const agentsStore = new AgentsStore(
+    createHttpAgentGateway(http),
+    {
+      drafts: createLocalKeyedStorage('draft', z.string()),
+      draftAttachments: createLocalKeyedStorage('draft-attachments', SavedAttachments),
+      outbox: createLocalKeyedStorage('outbox', SavedMessage),
+      seen: createLocalKeyedStorage('seen', SavedTimestamp),
+    },
+    // A message reopens a closed chat; a close still queued would undo that.
+    (agentId) => {
+      pendingWrites.dropCloseChat(agentId);
+    },
+  );
   const settingsStore = new SettingsStore(createHttpSettingsGateway(http));
   const boardStores = new BoardStores({
     gateway: boardGateway,
@@ -162,6 +187,7 @@
   const machinesStore = new MachinesStore(machineGateway);
   const pairingStore = new PairingStore(machineGateway, machinesStore);
   const hubLinkStore = new HubLinkStore(createHttpHubLinkGateway(http));
+  const pushStore = new PushStore(createHttpPushGateway(http), createBrowserPushDevice());
   const stopReachable = machineRouter.onReachable((machine, reachable) => {
     machinesStore.setOnline(machine, reachable);
   });
@@ -191,12 +217,51 @@
     createLocalKeyedStorage('history', SavedHistorySearch),
     { machines: onlineMachines },
   );
+  const searchStore = new SearchStore(createHttpSearchGateway(http), { machines: onlineMachines });
   const usageStore = new UsageStore(
     historyGateway,
     createLocalKeyedStorage('usage', SavedUsageInput),
     { machines: onlineMachines },
   );
-  const viewportStore = new ViewportStore(createLocalViewportStorage(), animate);
+  const taskGateway = createHttpTaskGateway(http, machineRouter);
+  const boardSlotGateway = createHttpBoardSlotGateway(http);
+  const pendingWrites = new PendingWrites(
+    createLocalKeyedStorage('task-write', SavedTaskWrite),
+    // The stores exist by the time `start` sends anything.
+    (write) =>
+      taskWriteSender(taskGateway, boardSlotGateway, {
+        task: (task) => {
+          tasksStore.applyTask(task);
+        },
+        agent: (agent) => {
+          tasksStore.applyAgent(agent);
+        },
+        ask: (ask, machine) => {
+          asksStore.upsert(ask, machine);
+        },
+        slots: (slots) => {
+          boardSlotsStore.replace(slots);
+        },
+        machineOfAsk: (ask) => machineRouter.machineOf(ask.id),
+      })(write),
+    (write, error) => {
+      console.error(`Dropped the ${write.kind} write`, error);
+      if (write.kind === 'place' || write.kind === 'remove') void boardSlotsStore.load();
+    },
+  );
+  const asksStore = new AsksStore(pendingWrites);
+  const tasksStore = new TasksStore({
+    gateway: taskGateway,
+    writes: pendingWrites,
+    asks: asksStore,
+    machineOf: (projectId) => projectsStore.machineOf(projectId),
+    opened: createLocalKeyedStorage('opened', SavedTimestamp),
+    cards: saveQueue,
+  });
+  const boardSlotsStore = new BoardSlotsStore(boardSlotGateway, pendingWrites);
+  const textDrafts = new TextDrafts(createLocalKeyedStorage('task-draft', z.string()));
+  const connectTaskFeed = createTaskFeedStream(streamOptions);
+  const connectBoardEvents = createBoardEventStream(streamOptions);
   const layoutStore = new LayoutStore();
   const devicePrefsStore = new DevicePrefsStore(createLocalKeyedStorage('device', SavedDevicePref));
   const router = new Router(browserHistory);
@@ -214,11 +279,18 @@
     }),
     () => {
       saveQueue.retryNow();
+      tasksStore.reloadDetails();
       void appUpdate.check();
+    },
+    {
+      tasks: tasksStore,
+      asks: asksStore,
+      machineOf: (projectId) => projectsStore.machineOf(projectId),
     },
   );
   const stopWake = onWake(() => {
     saveQueue.retryNow();
+    pendingWrites.retryNow();
     uploadsStore.retryFailed();
     if (authStore.state.kind === 'authenticated') void machinesStore.load();
   });
@@ -228,18 +300,23 @@
   setAgentsStore(agentsStore);
   setChatActivityStore(chatActivityStore);
   setProjectsStore(projectsStore);
+  setTasksStore(tasksStore);
+  setAsksStore(asksStore);
+  setBoardSlotsStore(boardSlotsStore);
+  setTextDrafts(textDrafts);
   setSettingsStore(settingsStore);
   setAccountsStore(accountsStore);
   setCommandsStore(commandsStore);
   setGithubStore(githubStore);
-  setViewportStore(viewportStore);
   setLayoutStore(layoutStore);
   setMachinesStore(machinesStore);
   setPairingStore(pairingStore);
   setHubLinkStore(hubLinkStore);
+  setPushStore(pushStore);
   setDevicePrefsStore(devicePrefsStore);
   setRouter(router);
   setHistoryStore(historyStore);
+  setSearchStore(searchStore);
   setUsageStore(usageStore);
   setUploadsStore(uploadsStore);
   setFilesStores(new FilesStores(createHttpFileGateway(http, { routes: machineRouter })));
@@ -257,6 +334,7 @@
       void machinesStore.load();
       void agentsStore.resume();
       void uploadsStore.resume();
+      pendingWrites.start();
     });
   });
 
@@ -297,6 +375,32 @@
     };
   });
 
+  // Every project's tasks and chats on this instance, and the board, for the side nav and board.
+  $effect(() => {
+    if (!signedIn) return;
+    const feed = connectTaskFeed({
+      onOpen: () => {
+        pendingWrites.retryNow();
+      },
+      onMessage: (message) => {
+        tasksStore.applyFeed(message, null);
+        asksStore.applyFeed(message, null);
+      },
+    });
+    const board = connectBoardEvents({
+      onOpen: () => {
+        void boardSlotsStore.load();
+      },
+      onMessage: (event) => {
+        boardSlotsStore.replace(event.slots);
+      },
+    });
+    return () => {
+      feed.close();
+      board.close();
+    };
+  });
+
   // Other machines: their projects, settings and chat activity. Each loads on its own, so a
   // slow or offline machine never holds up this instance's.
   const machineIds = $derived(machinesStore.list.map((m) => m.id).join(' '));
@@ -311,7 +415,11 @@
       }
       projectsStore.setMachines(list.map((m) => m.id));
       for (const id of wasOnline.keys()) {
-        if (!list.some((m) => m.id === id)) chatActivityStore.drop(id);
+        if (!list.some((m) => m.id === id)) {
+          chatActivityStore.drop(id);
+          tasksStore.drop(id);
+          asksStore.drop(id);
+        }
       }
       const listings: Promise<void>[] = [];
       for (const machine of list) {
@@ -347,8 +455,23 @@
           projectsStore.applyListed(id, projects);
         }, id),
       );
+    const taskFeeds = machineIds
+      .split(' ')
+      .filter((id) => id !== '')
+      .map((id) =>
+        connectTaskFeed(
+          {
+            onOpen: () => undefined,
+            onMessage: (message) => {
+              tasksStore.applyFeed(message, id);
+              asksStore.applyFeed(message, id);
+            },
+          },
+          id,
+        ),
+      );
     return () => {
-      for (const feed of feeds) feed.close();
+      for (const feed of [...feeds, ...taskFeeds]) feed.close();
     };
   });
 
@@ -377,6 +500,7 @@
     stopWake();
     boardStores.dispose();
     saveQueue.dispose();
+    pendingWrites.dispose();
     router.dispose();
   });
 </script>

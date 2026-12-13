@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { AgentEntry } from './agent-entry.ts';
-import { AgentId, MessageId } from './ids.ts';
+import { AgentId, AskId, MessageId } from './ids.ts';
 import { Timestamp } from './timestamps.ts';
 import type { PermissionRequestId } from './ids.ts';
 import { HostEvent } from './internal.ts';
+import { AskAnswer, AskOption, StallReason, TurnEndKind } from './task.ts';
 
 /**
  * Agent worker protocol (design §11): HTTP over the worker's unix socket
@@ -11,7 +12,7 @@ import { HostEvent } from './internal.ts';
  * field or message type never changes the meaning of an existing one, and both sides ignore
  * what they do not know.
  */
-export const WORKER_PROTOCOL_VERSION = 3;
+export const WORKER_PROTOCOL_VERSION = 5;
 
 /**
  * The first protocol version whose workers take messages agents send with `agent_send`
@@ -19,6 +20,18 @@ export const WORKER_PROTOCOL_VERSION = 3;
  * turn's `hops` with its tool calls. Earlier workers would show such a message as the user's.
  */
 export const AGENT_MESSAGES_PROTOCOL = 3;
+
+/**
+ * The first protocol version whose workers know an agent's `taskId` and `role`. Earlier
+ * workers publish agents without them; the host fills them in from the database.
+ */
+export const TASK_SESSIONS_PROTOCOL = 4;
+
+/**
+ * The first protocol version whose workers hold task sessions to the protocol (the Stop hook)
+ * and send `task` messages (turn ends, stalls, asks). The host expects none from earlier ones.
+ */
+export const TASK_SIGNALS_PROTOCOL = 5;
 
 export const workerPaths = {
   hello: () => '/worker/hello',
@@ -34,7 +47,7 @@ export const workerPaths = {
   live: () => '/worker/live',
   /** The agent row changed (model, effort, account). */
   config: () => '/worker/config',
-  /** The agent's window was closed: end the turn and the session. */
+  /** The agent was stopped (its chat closed): end the turn and the session. */
   stop: () => '/worker/stop',
   /** Body: WorkerSlotInput, the host's answer to a slot request. */
   slot: () => '/worker/slot',
@@ -69,6 +82,55 @@ export const WorkerHello = z.looseObject({
 });
 export type WorkerHello = z.infer<typeof WorkerHello>;
 
+/** Why a task session's turn ended badly, as the worker saw it. */
+export const WorkerTurnStall = z.object({
+  reason: StallReason,
+  detail: z.string().max(2_000).nullable(),
+  /** For `usage_limit`: when the limit resets, if known. */
+  resetsAt: Timestamp.nullable(),
+});
+export type WorkerTurnStall = z.infer<typeof WorkerTurnStall>;
+
+/**
+ * What a worker tells the host about its agent's session on a task (design §4.2, §4.4); the host
+ * records it on the task. Workers send these only for agents with a task.
+ */
+export const WorkerTaskSignal = z.discriminatedUnion('kind', [
+  /** A turn started: an earlier stall no longer holds. */
+  z.object({ kind: z.literal('turn_started') }),
+  z.object({
+    kind: z.literal('turn_ended'),
+    startedAt: Timestamp,
+    /** The last protocol tool the turn called; `none` when it called none. */
+    ended: TurnEndKind,
+    stall: WorkerTurnStall.nullable(),
+    /** The turn's last assistant text, kept as a note when the turn ends without a report. */
+    lastText: z.string().nullable(),
+    /** The turn ended on a question in prose even after it was told to use `ask`. */
+    proseQuestion: z.boolean(),
+    /** The user stopped the turn: it says nothing about where the task stands. */
+    interrupted: z.boolean().default(false),
+  }),
+  /** Claude Code compacted the conversation instead of the session handing off. */
+  z.object({ kind: z.literal('compacted'), trigger: z.enum(['manual', 'auto']) }),
+  /** A tool permission request or an `AskUserQuestion` call waits; its ask has this id. */
+  z.object({
+    kind: z.literal('ask_opened'),
+    askId: AskId,
+    askKind: z.enum(['approval', 'question']),
+    text: z.string().min(1),
+    options: z.array(AskOption),
+  }),
+  /** The request was settled outside the ask: in the permission prompt, or it was withdrawn. */
+  z.object({
+    kind: z.literal('ask_settled'),
+    askId: AskId,
+    answer: AskAnswer,
+    by: z.enum(['owner', 'system']),
+  }),
+]);
+export type WorkerTaskSignal = z.infer<typeof WorkerTaskSignal>;
+
 export const WorkerStreamMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('hello'), hello: WorkerHello }),
   /** A project event for the host to pass on to the api. */
@@ -87,6 +149,8 @@ export const WorkerStreamMessage = z.discriminatedUnion('type', [
      */
     hops: z.number().int().min(0).default(0),
   }),
+  /** Something the host records on the agent's task. Hosts before it skip the line. */
+  z.object({ type: z.literal('task'), signal: WorkerTaskSignal }),
 ]);
 export type WorkerStreamMessage = z.infer<typeof WorkerStreamMessage>;
 

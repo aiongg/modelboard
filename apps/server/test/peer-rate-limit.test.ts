@@ -22,6 +22,7 @@ const agent = (fields: Partial<Agent> = {}): Agent =>
     title: 'Builder',
     turnStartedAt: null,
     lastActivityAt: null,
+    closedAt: null,
     ...fields,
   }) as Agent;
 

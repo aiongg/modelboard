@@ -1,6 +1,8 @@
+import FileCode from '@lucide/svelte/icons/file-code';
+import FileDiff from '@lucide/svelte/icons/file-diff';
 import Paperclip from '@lucide/svelte/icons/paperclip';
-import type { AgentId, ItemId, ItemKind } from '@modelboard/shared';
-import { BOARD_ITEM_KINDS } from '../boardItems/registry.ts';
+import StickyNote from '@lucide/svelte/icons/sticky-note';
+import type { ItemId, ItemKind } from '@modelboard/shared';
 import type { IconComponent, ItemChipView } from '../components/types.ts';
 import type { WrittenItem } from '../lib/core/boardWrites.ts';
 import {
@@ -12,42 +14,32 @@ import {
   type ItemLabel,
 } from '../lib/core/itemChips.ts';
 import type { AttachedItem } from '../lib/core/transcript.ts';
-import type { AgentsStore } from '../lib/state/agentsStore.svelte.ts';
 import type { BoardStore } from '../lib/state/boardStore.svelte.ts';
 
 type Items = Pick<BoardStore, 'items'>;
-type Titles = Pick<AgentsStore, 'get'>;
+
+const KIND_ICONS: Partial<Record<ItemKind, IconComponent>> = {
+  note: StickyNote,
+  file: FileCode,
+  diff: FileDiff,
+};
 
 const kindIcon = (kind: ItemKind | null): IconComponent =>
-  (kind && BOARD_ITEM_KINDS[kind].tool?.icon) ?? Paperclip;
+  (kind === null ? undefined : KIND_ICONS[kind]) ?? Paperclip;
 
 const withIcon = (chip: ItemChip): ItemChipView => ({ ...chip, icon: kindIcon(chip.kind) });
 
 /** Kind and title of an item on the board now, or null when it is not there. */
-export const boardItemLabel = (board: Items, agents: Titles, itemId: ItemId): ItemLabel | null => {
+export const boardItemLabel = (board: Items, itemId: ItemId): ItemLabel | null => {
   const item = board.items.get(itemId);
-  return item ? itemLabel(item, (id) => agents.get(id)?.title ?? null) : null;
+  return item ? itemLabel(item) : null;
 };
 
-export const draftChipView = (board: Items, agents: Titles, itemId: ItemId): ItemChipView =>
-  withIcon(draftChip(itemId, boardItemLabel(board, agents, itemId)));
+export const draftChipView = (board: Items, itemId: ItemId): ItemChipView =>
+  withIcon(draftChip(itemId, boardItemLabel(board, itemId)));
 
-export const sentChipView = (board: Items, agents: Titles, attached: AttachedItem): ItemChipView =>
-  withIcon(sentChip(attached, boardItemLabel(board, agents, attached.itemId)));
+export const sentChipView = (board: Items, attached: AttachedItem): ItemChipView =>
+  withIcon(sentChip(attached, boardItemLabel(board, attached.itemId)));
 
-export const writtenChipView = (board: Items, agents: Titles, written: WrittenItem): ItemChipView =>
-  withIcon(writtenChip(written, boardItemLabel(board, agents, written.itemId)));
-
-/** A chip for the agent's window, e.g. on a note it wrote; null when it has no window here. */
-export const agentChipView = (
-  board: Items,
-  agents: Titles,
-  agentId: AgentId,
-): ItemChipView | null => {
-  for (const item of board.items.values()) {
-    if (item.kind === 'agent' && item.data.agentId === agentId) {
-      return withIcon(draftChip(item.id, boardItemLabel(board, agents, item.id)));
-    }
-  }
-  return null;
-};
+export const writtenChipView = (board: Items, written: WrittenItem): ItemChipView =>
+  withIcon(writtenChip(written, boardItemLabel(board, written.itemId)));

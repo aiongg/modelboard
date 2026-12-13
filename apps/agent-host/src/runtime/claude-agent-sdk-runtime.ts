@@ -3,6 +3,7 @@ import type { UUID } from 'node:crypto';
 import { createSdkMcpServer, query, tool } from '@anthropic-ai/claude-agent-sdk';
 import type {
   CanUseTool,
+  HookCallback,
   ModelInfo,
   Options,
   PermissionResult,
@@ -13,6 +14,7 @@ import type {
 import { EFFORTS, HOST_MCP_SERVER } from '@modelboard/shared';
 import type {
   Effort,
+  EntryId,
   InternalSummarizeInput,
   InternalSummarizeResponse,
   ModelOption,
@@ -22,6 +24,7 @@ import type { Logger } from 'pino';
 import type {
   AgentRuntime,
   HostTool,
+  RuntimeOutput,
   RuntimeSession,
   SessionHooks,
   SessionSpec,
@@ -126,6 +129,45 @@ export const sessionEnv = (configDir: string | null): Record<string, string | un
   return env;
 };
 
+/** The permission-rule prefix of every tool the host's own MCP server offers. */
+const HOST_TOOL_PREFIX = `mcp__${HOST_MCP_SERVER}__`;
+
+/** The board's own tools never ask: the owner already trusts the host that offers them. */
+export const isHostTool = (toolName: string): boolean => toolName.startsWith(HOST_TOOL_PREFIX);
+
+/** The Stop hook's feedback as the notice the transcript stores and the web shows as a line. */
+export const STOP_FEEDBACK_PREFIX = 'Stop hook feedback:';
+
+/**
+ * The Stop hook's callback. When it blocks, it also emits a notice entry carrying the reason
+ * (Claude Code's own copy of the feedback is a meta line the transcript reader hides).
+ */
+export const makeStopHook =
+  (
+    onStop: NonNullable<SessionSpec['onStop']>,
+    emit: (output: RuntimeOutput) => void,
+    newId: () => string,
+  ): HookCallback =>
+  (hookInput) => {
+    if (hookInput.hook_event_name !== 'Stop') return Promise.resolve({});
+    const verdict = onStop({
+      lastAssistantMessage: hookInput.last_assistant_message ?? null,
+      wakingWork:
+        (hookInput.background_tasks ?? []).some((task) => task.type !== 'shell') ||
+        (hookInput.session_crons?.length ?? 0) > 0,
+    });
+    if (!verdict.block) return Promise.resolve({});
+    emit({
+      type: 'entry',
+      entry: {
+        id: newId() as EntryId,
+        kind: 'notice',
+        text: `${STOP_FEEDBACK_PREFIX}\n${verdict.reason}`,
+      },
+    });
+    return Promise.resolve({ decision: 'block', reason: verdict.reason });
+  };
+
 const mcpServerFor = (tools: readonly HostTool[]) =>
   createSdkMcpServer({
     name: HOST_MCP_SERVER,
@@ -177,23 +219,38 @@ export class ClaudeAgentSdkRuntime implements AgentRuntime {
     const input = new AsyncQueue<SDKUserMessage>();
     const abortController = new AbortController();
     const canUseTool: CanUseTool = async (toolName, toolInput, opts): Promise<PermissionResult> =>
-      spec.canUseTool({
-        toolName,
-        input: toolInput,
-        title: opts.title ?? null,
-        reason: opts.decisionReason ?? null,
-        toolUseId: opts.toolUseID,
-        subagentId: opts.agentID ?? null,
-        signal: opts.signal,
-      });
+      isHostTool(toolName)
+        ? { behavior: 'allow', updatedInput: toolInput }
+        : spec.canUseTool({
+            toolName,
+            input: toolInput,
+            title: opts.title ?? null,
+            reason: opts.decisionReason ?? null,
+            toolUseId: opts.toolUseID,
+            subagentId: opts.agentID ?? null,
+            signal: opts.signal,
+          });
+    const { onStop, localSettings } = spec;
+    const stop = onStop === null ? null : makeStopHook(onStop, hooks.onOutput, randomUUID);
+    const instructions = localSettings?.instructions ?? null;
+    const append =
+      instructions === null
+        ? spec.systemPromptAppend
+        : `${spec.systemPromptAppend}\n\n${instructions}`;
     const options: Options = {
       cwd: spec.cwd,
       model: spec.model,
       effort: spec.effort,
       permissionMode: 'auto',
       canUseTool,
+      allowedTools: [`${HOST_TOOL_PREFIX}*`],
       askWhenAutoModeCannotCheck: true,
-      systemPrompt: { type: 'preset', preset: 'claude_code', append: spec.systemPromptAppend },
+      systemPrompt: { type: 'preset', preset: 'claude_code', append },
+      ...(stop !== null && { hooks: { Stop: [{ hooks: [stop] }] } }),
+      ...(localSettings !== null && {
+        settingSources: ['user', 'project'],
+        ...(localSettings.settings !== null && { settings: localSettings.settings }),
+      }),
       includePartialMessages: true,
       env: sessionEnv(spec.configDir),
       pathToClaudeCodeExecutable: this.#options.claudeBin,

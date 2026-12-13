@@ -85,6 +85,10 @@ export const isTransactionConflict = (err: unknown): boolean => {
   return code === '40001' || code === '40P01';
 };
 
+/** Whether SQLite refused a lock because another connection holds it. */
+export const isSqliteBusy = (err: unknown): boolean =>
+  err instanceof Error && 'code' in err && err.code === 'SQLITE_BUSY';
+
 /** Only this module knows the SQL engines' drivers. */
 export const createDatabase = (
   config: DatabaseConfig,

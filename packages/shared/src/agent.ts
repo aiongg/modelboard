@@ -32,7 +32,7 @@ export const AGENT_TITLE_MAX = 200;
 export const AgentTitle = z.string().trim().min(1).max(AGENT_TITLE_MAX);
 export const DEFAULT_AGENT_TITLE = 'New agent';
 
-const PICKUP_SUFFIX = ' (cont.)';
+export const PICKUP_SUFFIX = ' (cont.)';
 
 /** Title of the chat that picks up from one titled `title`; an untitled chat stays untitled. */
 export const pickupTitle = (title: string): string => {
@@ -123,6 +123,12 @@ export const Agent = z.object({
   handoff: AgentHandoff.nullable().default(null),
   /** Defaults to null because workers on an earlier release send agents without it. */
   pendingPickup: AgentPendingPickup.nullable().default(null),
+  /**
+   * When the owner closed this chat: it leaves the lists, peers and automatic handoffs until a
+   * message reopens it. Defaults to null because workers on an earlier release send agents
+   * without it.
+   */
+  closedAt: Timestamp.nullable().default(null),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });

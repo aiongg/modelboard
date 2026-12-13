@@ -6,14 +6,9 @@ import {
   newMessageId,
   newProjectId,
   type Agent,
-  type AgentItem,
-  type BoardId,
-  type BoardItem,
   type BoardSnapshotResponse,
   type MessageAttachment,
-  type NoteItem,
   type Timestamp,
-  NOT_A_CARD,
 } from '@modelboard/shared';
 import { expect, it, vi } from 'vitest';
 import type { AgentGateway } from '../ports/agentGateway.ts';
@@ -53,30 +48,19 @@ const pickupFixture = () => {
     context: { usedTokens: 200_000, maxTokens: 1_000_000 },
     handoff: null,
     pendingPickup: null,
+    closedAt: null,
     createdAt: at,
     updatedAt: at,
   };
   const board = { id: newBoardId(), projectId, createdAt: at, updatedAt: at };
-  const oldItem: AgentItem = {
-    id: newItemId(),
-    boardId: board.id,
-    kind: 'agent',
-    ...NOT_A_CARD,
-    x: 0,
-    y: 0,
-    width: 400,
-    height: 600,
-    z: 1,
-    createdAt: at,
-    updatedAt: at,
-    data: { agentId: old.id },
-  };
-  const snapshot: BoardSnapshotResponse = { board, items: [oldItem], agents: [old] };
+  const snapshot: BoardSnapshotResponse = { board, items: [], agents: [old] };
   const pickUpAgent = vi.fn<BoardGateway['pickUpAgent']>(() => new Promise(() => undefined));
+  const createAgent = vi.fn<BoardGateway['createAgent']>(() => new Promise(() => undefined));
   const sendMessage = vi.fn<AgentGateway['sendMessage']>(() => Promise.resolve());
   const gateway = {
     getSnapshot: () => Promise.resolve(snapshot),
     pickUpAgent,
+    createAgent,
   } as unknown as BoardGateway;
   const storage = {
     drafts: memory<string>(),
@@ -93,34 +77,33 @@ const pickupFixture = () => {
       board: new BoardStore(projectId, { gateway, queue, agents, windowSize: () => 'medium' }),
     };
   };
-  return { at, old, oldItem, pickUpAgent, sendMessage, journal, page };
+  return { at, old, pickUpAgent, createAgent, sendMessage, journal, page };
 };
 
 it('opens a pickup that sends nothing until the user continues, also across a reload', async () => {
-  const { old, oldItem, pickUpAgent, sendMessage, page } = pickupFixture();
+  const { old, pickUpAgent, sendMessage, page } = pickupFixture();
   const before = page();
   await before.board.load();
   before.agents.setDraft(old.id, 'carry on');
-  const itemId = before.board.pickUp(old.id);
+  const id = before.board.pickUp(old.id);
+  if (id === null) throw new Error('no pickup');
   expect(before.agents.drafts.get(old.id)).toBeUndefined();
+  expect(before.board.items.size).toBe(0);
 
   const after = page();
   await after.board.load();
-  const item = itemId === null ? undefined : after.board.items.get(itemId);
-  if (item?.kind !== 'agent') throw new Error('the pickup window is missing');
-  const id = item.data.agentId;
   const agent = after.agents.get(id);
   expect(agent).toMatchObject({
     title: 'Parser (cont.)',
     model: 'opus',
     parentAgentId: old.id,
-    pendingPickup: { agentId: old.id, itemId: oldItem.id, title: 'Parser' },
+    pendingPickup: { agentId: old.id, itemId: null, title: 'Parser' },
   });
   expect(after.agents.drafts.get(id)).toBe('carry on');
   expect(after.agents.outbox.get(id)).toBeUndefined();
   expect(pickUpAgent).toHaveBeenCalledTimes(2);
   expect(pickUpAgent.mock.calls[1]).toEqual(pickUpAgent.mock.calls[0]);
-  expect(pickUpAgent.mock.calls[0]?.[1]).not.toHaveProperty('messageId');
+  expect(pickUpAgent.mock.calls[0]?.[1]).toEqual({ agentId: id });
 
   // Continue waits until the server has the new chat, then sends once, carrying the old chat.
   after.agents.send(id, 'carry on');
@@ -133,14 +116,33 @@ it('opens a pickup that sends nothing until the user continues, also across a re
   });
   expect(sendMessage.mock.calls[0]?.[1]).toMatchObject({ text: 'carry on', continuePickup: true });
   expect(after.agents.outbox.get(id)).toMatchObject([
-    { pickedUpFrom: { itemId: oldItem.id, title: 'Parser' } },
+    { pickedUpFrom: { itemId: null, title: 'Parser' } },
   ]);
 });
 
+it('starts a chat without a board item', async () => {
+  const { old, createAgent, page } = pickupFixture();
+  const { agents, board } = page();
+  await board.load();
+  const id = board.createChat({
+    defaultModel: 'sonnet',
+    defaultEffort: 'low',
+    defaultAccount: null,
+  });
+  expect(agents.get(id)).toMatchObject({ projectId: old.projectId, taskId: null, model: 'sonnet' });
+  expect(board.items.size).toBe(0);
+  expect(createAgent).toHaveBeenCalledWith(old.projectId, {
+    agentId: id,
+    model: 'sonnet',
+    effort: 'low',
+  });
+});
+
 it('shows the message of a pickup an earlier release saved, and sends it with the same ids', async () => {
-  const { at, old, oldItem, pickUpAgent, journal, page } = pickupFixture();
+  const { at, old, pickUpAgent, journal, page } = pickupFixture();
   const agentId = newAgentId();
   const itemId = newItemId();
+  const oldItemId = newItemId();
   // An earlier release saved the agent without `pendingPickup`.
   const savedAgent: Partial<Agent> = { ...old, id: agentId, title: 'Parser (cont.)' };
   delete savedAgent.pendingPickup;
@@ -161,15 +163,15 @@ it('shows the message of a pickup an earlier release saved, and sends it with th
       fromAgentId: old.id,
       input,
       agent: { ...savedAgent, parentAgentId: old.id, createdAt: at } as Agent,
-      pickedUpFrom: { itemId: oldItem.id, title: 'Parser' },
-    },
+      pickedUpFrom: { itemId: oldItemId, title: 'Parser' },
+    } as SaveOp,
   ]);
   const { agents, board } = page();
   await board.load();
-  expect(board.items.get(itemId)).toMatchObject({ kind: 'agent', x: 500 });
+  expect(board.items.size).toBe(0);
   expect(agents.get(agentId)?.pendingPickup).toBeNull();
   expect(agents.outbox.get(agentId)).toMatchObject([
-    { text: 'carry on', state: 'sending', pickedUpFrom: { itemId: oldItem.id, title: 'Parser' } },
+    { text: 'carry on', state: 'sending', pickedUpFrom: { itemId: oldItemId, title: 'Parser' } },
   ]);
   expect(pickUpAgent).toHaveBeenCalledWith(old.id, input);
 });
@@ -224,199 +226,4 @@ it('is live only after a snapshot fetched since its stream last opened', async (
   expect(board.live).toBe(false);
   await settle();
   expect(board.live).toBe(true);
-});
-
-const at = '2026-01-01T00:00:00.000Z' as Timestamp;
-
-/** A board with `items` on the server, whose writes wait until the test settles them. */
-const undoFixture = (items: (boardId: BoardId) => BoardItem[], agents: Agent[] = []) => {
-  const projectId = agents[0]?.projectId ?? newProjectId();
-  const board = { id: newBoardId(), projectId, createdAt: at, updatedAt: at };
-  const snapshot: BoardSnapshotResponse = { board, items: items(board.id), agents };
-  const calls: { name: string; args: unknown[]; settled: boolean; settle: () => void }[] = [];
-  const write =
-    (name: string) =>
-    (...args: unknown[]) =>
-      new Promise<void>((resolve) => {
-        calls.push({ name, args, settled: false, settle: resolve });
-      });
-  const gateway = {
-    getSnapshot: () => Promise.resolve(snapshot),
-    createItem: write('createItem'),
-    updateItem: write('updateItem'),
-    deleteItem: write('deleteItem'),
-    openAgentWindow: write('openAgentWindow'),
-  } as unknown as BoardGateway;
-  const storage = {
-    drafts: memory<string>(),
-    draftAttachments: memory<readonly MessageAttachment[]>(),
-    outbox: memory<StoredMessage>(),
-    seen: memory<Timestamp>(),
-  };
-  const journal = memory<SaveOp[]>();
-  const page = async () => {
-    const agentsStore = new AgentsStore({} as AgentGateway, storage);
-    const queue = new SaveQueue({ gateway, journal });
-    const store = new BoardStore(projectId, {
-      gateway,
-      queue,
-      agents: agentsStore,
-      windowSize: () => 'medium',
-    });
-    await store.load();
-    return store;
-  };
-  /** Settles the oldest unsettled write and lets the queue send the next one. */
-  const settle = async () => {
-    const call = calls.find((c) => !c.settled);
-    if (!call) throw new Error('no write to settle');
-    call.settled = true;
-    call.settle();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  };
-  return { board, calls, page, settle };
-};
-
-const noteOn = (boardId: BoardId): NoteItem => ({
-  id: newItemId(),
-  boardId,
-  kind: 'note',
-  ...NOT_A_CARD,
-  x: 0,
-  y: 0,
-  width: 192,
-  height: 192,
-  z: 1,
-  createdAt: at,
-  updatedAt: at,
-  data: { text: 'saved', color: 'pink' },
-});
-
-it('undoes a drag as one step, and a raise not at all', async () => {
-  let note: NoteItem | undefined;
-  const { calls, page } = undoFixture((boardId) => [(note = noteOn(boardId))]);
-  const board = await page();
-  if (!note) throw new Error('no note');
-  const { id } = note;
-
-  board.bringToFront(id);
-  board.commit(id);
-  expect(board.canUndo).toBe(false);
-
-  board.setRect(id, { x: 24, y: 0, width: 192, height: 192 });
-  board.setRect(id, { x: 48, y: 24, width: 192, height: 192 });
-  board.commit(id);
-  expect(board.undoTop).toMatchObject({ kind: 'move' });
-
-  board.undo();
-  expect(board.items.get(id)).toMatchObject({ x: 0, y: 0, width: 192, height: 192 });
-  expect(board.canUndo).toBe(false);
-  expect(calls.map((c) => c.name)).toEqual(['updateItem']);
-});
-
-it('brings a deleted note back with its unsaved text, created after the delete, also after a reload', async () => {
-  let note: NoteItem | undefined;
-  const {
-    board: shown,
-    calls,
-    page,
-    settle,
-  } = undoFixture((boardId) => [(note = noteOn(boardId))]);
-  const board = await page();
-  if (!note) throw new Error('no note');
-  const { id } = note;
-
-  board.editNoteText(id, 'typed, not yet saved');
-  board.deleteItem(id);
-  expect(board.undoTop).toMatchObject({ kind: 'close', itemKind: 'note' });
-  board.undo();
-  expect(board.items.get(id)).toMatchObject({ x: 0, y: 0, data: { text: 'typed, not yet saved' } });
-  // The delete is in flight: the create waits behind it, here and on the next page.
-  expect(calls.map((c) => c.name)).toEqual(['deleteItem']);
-
-  const reloaded = await page();
-  expect(calls.map((c) => c.name)).toEqual(['deleteItem', 'deleteItem']);
-  await settle();
-  await settle();
-  const creates = calls.filter((c) => c.name === 'createItem');
-  expect(creates).toHaveLength(2);
-  for (const create of creates) {
-    expect(create.args).toEqual([
-      shown.id,
-      expect.objectContaining({
-        id,
-        kind: 'note',
-        x: 0,
-        y: 0,
-        width: 192,
-        height: 192,
-        data: { text: 'typed, not yet saved', color: 'pink' },
-      }),
-    ]);
-  }
-  expect(reloaded.canUndo).toBe(false);
-});
-
-it('reopens a closed chat in its old window once the close is through', async () => {
-  const projectId = newProjectId();
-  const agent: Agent = {
-    id: newAgentId(),
-    projectId,
-    taskId: null,
-    role: null,
-    title: 'Parser',
-    model: 'opus',
-    effort: 'high',
-    account: null,
-    parentAgentId: null,
-    claudeSessionId: null,
-    status: 'running',
-    turnStartedAt: at,
-    lastActivityAt: at,
-    usage: EMPTY_USAGE,
-    context: null,
-    handoff: null,
-    pendingPickup: null,
-    createdAt: at,
-    updatedAt: at,
-  };
-  let window: AgentItem | undefined;
-  const { calls, page, settle } = undoFixture(
-    (boardId) => [
-      (window = {
-        id: newItemId(),
-        boardId,
-        kind: 'agent',
-        ...NOT_A_CARD,
-        x: 96,
-        y: 48,
-        width: 480,
-        height: 600,
-        z: 1,
-        createdAt: at,
-        updatedAt: at,
-        data: { agentId: agent.id },
-      }),
-    ],
-    [agent],
-  );
-  const board = await page();
-  if (!window) throw new Error('no window');
-  const { id } = window;
-
-  board.deleteItem(id);
-  expect(board.chats[0]?.closed).toBe(true);
-  board.undo();
-  expect(board.items.get(id)).toMatchObject({
-    kind: 'agent',
-    x: 96,
-    y: 48,
-    data: { agentId: agent.id },
-  });
-  expect(board.chats[0]?.closed).toBe(false);
-  expect(calls.map((c) => c.name)).toEqual(['deleteItem']);
-
-  await settle();
-  expect(calls.map((c) => c.name)).toEqual(['deleteItem', 'openAgentWindow']);
-  expect(calls[1]?.args).toEqual([agent.id, { itemId: id, x: 96, y: 48, width: 480, height: 600 }]);
 });

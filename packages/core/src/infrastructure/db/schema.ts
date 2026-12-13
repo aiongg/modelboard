@@ -36,8 +36,8 @@ export interface BoardItemsTable {
   z: number;
   /** JSON, validated by the kind's schema. */
   data: string;
-  /** The agent of an agent window, unique; null for other kinds. */
-  agent_id: string | null;
+  /** Left from agent windows, a kind no longer kept; nothing writes it. */
+  agent_id: Generated<string | null>;
   task_id: string | null;
   pinned: Generated<number>;
   source_session_id: string | null;
@@ -73,6 +73,8 @@ export interface AgentsTable {
   pending_pickup: string | null;
   task_id: string | null;
   role: string | null;
+  /** See migration 0016. */
+  closed_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -131,6 +133,13 @@ export interface GithubSummariesTable {
   created_at: string;
 }
 
+export interface PushSubscriptionsTable {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  created_at: string;
+}
+
 export interface TasksTable {
   id: string;
   project_id: string;
@@ -163,6 +172,19 @@ export interface TasksTable {
   seen_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/** What search matches; written by the repositories with the rows it mirrors (migration 0013). */
+export interface SearchDocsTable {
+  kind: string;
+  id: string;
+  project_id: string;
+  /** The task a hit opens; null for chats. */
+  task_id: string | null;
+  title: string;
+  body: Generated<string>;
+  /** Text around a card, such as the message that posted it; kept when the card is rewritten. */
+  context: Generated<string>;
 }
 
 export interface TaskDependenciesTable {
@@ -222,9 +244,11 @@ export interface Database {
   agent_marks: AgentMarksTable;
   settings: SettingsTable;
   github_summaries: GithubSummariesTable;
+  push_subscriptions: PushSubscriptionsTable;
   tasks: TasksTable;
   task_dependencies: TaskDependenciesTable;
   asks: AsksTable;
   task_events: TaskEventsTable;
   board_slots: BoardSlotsTable;
+  search_docs: SearchDocsTable;
 }

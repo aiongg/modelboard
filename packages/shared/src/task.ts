@@ -53,6 +53,8 @@ export const TaskTurn = z.object({
   at: Timestamp,
   /** The report says the task waits on its running sub-tasks. */
   waitsOnChildren: z.boolean().default(false),
+  /** The turn ended on a question in prose after being told to use `ask`. */
+  proseQuestion: z.boolean().default(false),
 });
 export type TaskTurn = z.infer<typeof TaskTurn>;
 
@@ -72,6 +74,8 @@ export const TaskStall = z.object({
   reason: StallReason,
   at: Timestamp,
   detail: z.string().max(2_000).nullable().default(null),
+  /** For `usage_limit`: when the limit resets, if known. */
+  resetsAt: Timestamp.nullable().default(null),
 });
 export type TaskStall = z.infer<typeof TaskStall>;
 
@@ -273,10 +277,9 @@ export interface TaskStatusInput {
 
 /**
  * The task's status; the first rule that matches wins: closed, an ask for the owner (a session
- * waiting on a tool permission counts), Review, Stalled (nothing runs or waits for a slot),
- * Working, Queued, Waiting (an open
- * dependency, or the last report waits on open sub-tasks), Reported, To do (no session has
- * started a turn).
+ * waiting on a tool permission counts), Review, Stalled (nothing runs or waits for a slot, or a
+ * running session went quiet), Working, Queued, Waiting (an open dependency, or the last report
+ * waits on open sub-tasks), Reported, To do (no session has started a turn).
  */
 export const deriveTaskStatus = ({
   task,
@@ -299,7 +302,13 @@ export const deriveTaskStatus = ({
     (last, s) => (last === undefined || s.createdAt > last.createdAt ? s : last),
     undefined,
   );
-  if (!running && !queued && (task.stall !== null || latest?.status === 'error')) return 'stalled';
+  // A recorded stall is over once a session runs again, except a running one that went quiet.
+  if (
+    task.stall?.reason === 'no_output' ||
+    (!running && !queued && (task.stall !== null || latest?.status === 'error'))
+  ) {
+    return 'stalled';
+  }
   if (running) return 'working';
   if (queued) return 'queued';
   if (openDependencies > 0 || (task.lastTurn?.waitsOnChildren === true && openChildren > 0)) {

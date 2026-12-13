@@ -1,9 +1,8 @@
 import type {
-  Agent,
   AgentId,
   Board,
   BoardItem,
-  ClosedChat,
+  CanvasItem,
   DiffData,
   FileSelection,
   FileSidebar,
@@ -17,69 +16,65 @@ import type {
   ProjectId,
 } from '@modelboard/shared';
 import type { SvelteMap } from 'svelte/reactivity';
-import type { UndoTop } from '../core/boardUndo.ts';
 import { KeyedCache } from '../core/keyedCache.ts';
 import type { BoardGateway } from '../ports/boardGateway.ts';
 import type { SaveQueue, SyncStatus } from '../sync/saveQueue.ts';
-import { AgentWindows, type AgentDefaults } from './agentWindows.svelte.ts';
 import type { AgentsStore } from './agentsStore.svelte.ts';
 import { BoardItems } from './boardItems.svelte.ts';
 import { BoardSync, type LoadState } from './boardSync.svelte.ts';
 import { ItemWindows, type NearWindow } from './itemWindows.svelte.ts';
-import { WindowLayout } from './windowLayout.svelte.ts';
+import { ProjectChats, type AgentDefaults } from './projectChats.svelte.ts';
 
-export type { UndoKind, UndoTop } from '../core/boardUndo.ts';
-export type { AgentDefaults } from './agentWindows.svelte.ts';
+export type { AgentDefaults } from './projectChats.svelte.ts';
 export type { LoadState } from './boardSync.svelte.ts';
 
 interface BoardDeps {
   readonly gateway: BoardGateway;
   readonly queue: SaveQueue;
   readonly agents: AgentsStore;
-  /** The `windowSize` setting, read when a window opens. */
+  /** The `windowSize` setting, read when an item is made. */
   readonly windowSize: () => WindowSize;
 }
 
 /**
- * One project's board and its windows. Every mutation updates local state first and then
+ * One project's board items and new chats. Every mutation updates local state first and then
  * queues the write, so the UI never waits for the server. Server versions (snapshots, realtime
  * events) replace local items only when the item has no local change waiting to be sent: such
  * an echo is older than what the user sees.
  *
- * The methods are documented in the parts that do the work: `BoardItems` (the items and their
- * unsaved frames), `BoardSync` (snapshots, liveness), `ItemWindows` (note, file, diff and GitHub
- * windows), `AgentWindows` (chats and their windows) and `WindowLayout` (moves, Tidy, Arrange,
- * closing, undo).
+ * The methods are documented in the parts that do the work: `BoardItems` (the items),
+ * `BoardSync` (snapshots, liveness), `ItemWindows` (notes, files, diffs and GitHub items) and
+ * `ProjectChats` (new chats and pickups).
  */
 export class BoardStore {
   readonly projectId: ProjectId;
-  readonly items: SvelteMap<ItemId, BoardItem>;
+  readonly items: SvelteMap<ItemId, CanvasItem>;
 
   readonly #items: BoardItems;
   readonly #sync: BoardSync;
   readonly #windows: ItemWindows;
-  readonly #agentWindows: AgentWindows;
-  readonly #layout: WindowLayout;
+  readonly #chats: ProjectChats;
+  readonly #queue: SaveQueue;
 
   constructor(projectId: ProjectId, deps: BoardDeps) {
     const { gateway, queue, agents } = deps;
     const items = new BoardItems(queue, deps.windowSize);
-    const agentWindows = new AgentWindows({ projectId, gateway, queue, agents, items });
+    const chats = new ProjectChats({ projectId, queue, agents });
     this.projectId = projectId;
     this.items = items.items;
     this.#items = items;
-    this.#agentWindows = agentWindows;
+    this.#chats = chats;
+    this.#queue = queue;
     this.#sync = new BoardSync({
       projectId,
       gateway,
       agents,
       items,
-      restorePickups: (board) => {
-        agentWindows.restorePickups(board);
+      restorePickups: () => {
+        chats.restorePickups();
       },
     });
     this.#windows = new ItemWindows(queue, items);
-    this.#layout = new WindowLayout({ queue, agents, items, agentWindows });
   }
 
   get board(): Board | null {
@@ -91,19 +86,6 @@ export class BoardStore {
   /** Its stream is open and a snapshot fetched since then has arrived (`BoardSync.live`). */
   get live(): boolean {
     return this.#sync.live;
-  }
-  get maxZ(): number {
-    return this.#items.maxZ;
-  }
-  /** This project's chats, newest activity first; a closed one has no window. */
-  get chats(): { readonly agent: Agent; readonly closed: boolean }[] {
-    return this.#agentWindows.chats;
-  }
-  get canUndo(): boolean {
-    return this.#layout.canUndo;
-  }
-  get undoTop(): UndoTop | null {
-    return this.#layout.undoTop;
   }
 
   // Snapshots and realtime events
@@ -126,7 +108,7 @@ export class BoardStore {
     this.#items.applyRemoteDelete(id);
   }
 
-  // Note, file, diff and GitHub windows
+  // Notes, files, diffs and GitHub items
   newWindowSize(kind: ItemKind): Size {
     return this.#items.newWindowSize(kind);
   }
@@ -178,52 +160,24 @@ export class BoardStore {
   setGithubTitle(id: ItemId, title: string): void {
     this.#windows.setGithubTitle(id, title);
   }
-
   setGithubItems(id: ItemId, items: number[]): void {
     this.#windows.setGithubItems(id, items);
   }
   commitText(id: ItemId): void {
     this.#windows.commitText(id);
   }
+  deleteItem(id: ItemId): void {
+    if (!this.#items.items.has(id)) return;
+    this.#items.remove(id);
+    this.#queue.enqueue({ kind: 'deleteItem', itemId: id });
+  }
 
   // Chats
-  createAgent(rect: Rect, defaults: AgentDefaults): ItemId | null {
-    return this.#agentWindows.createAgent(rect, defaults);
+  createChat(defaults: AgentDefaults): AgentId {
+    return this.#chats.createChat(defaults);
   }
-  pickUp(fromAgentId: AgentId): ItemId | null {
-    return this.#agentWindows.pickUp(fromAgentId);
-  }
-  reopenAgent(agentId: AgentId, rect: Rect, itemId?: ItemId): ItemId | null {
-    return this.#agentWindows.reopenAgent(agentId, rect, itemId);
-  }
-  searchClosedChats(query: string): Promise<ClosedChat[]> {
-    return this.#agentWindows.searchClosedChats(query);
-  }
-
-  // Window geometry, closing and undo
-  setRect(id: ItemId, rect: Rect): void {
-    this.#layout.setRect(id, rect);
-  }
-  tidy(): void {
-    this.#layout.tidy();
-  }
-  reflow(aspect: number): Rect | null {
-    return this.#layout.reflow(aspect);
-  }
-  bringToFront(id: ItemId): void {
-    this.#layout.bringToFront(id);
-  }
-  commit(id: ItemId): void {
-    this.#layout.commit(id);
-  }
-  fitFileWidth(id: ItemId, target: number, viewer: number): void {
-    this.#layout.fitFileWidth(id, target, viewer);
-  }
-  deleteItem(id: ItemId, options?: { undoable?: boolean }): void {
-    this.#layout.deleteItem(id, options);
-  }
-  undo(): void {
-    this.#layout.undo();
+  pickUp(fromAgentId: AgentId): AgentId | null {
+    return this.#chats.pickUp(fromAgentId);
   }
 }
 

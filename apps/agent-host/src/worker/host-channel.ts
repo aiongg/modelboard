@@ -3,6 +3,7 @@ import type { EventPublisher } from '@modelboard/core';
 import type {
   WorkerSlotState,
   WorkerStreamMessage,
+  WorkerTaskSignal,
   WorkerToolResult,
   ProjectEvent,
   ProjectId,
@@ -28,6 +29,9 @@ export interface HostChannelOptions {
   toolCallTimeoutMs?: number;
 }
 
+/** Task signals kept for the next host; the oldest go first beyond this. */
+const UNSENT_MAX = 500;
+
 const HOST_UNAVAILABLE =
   'The Modelboard agent host is not available right now (it may be restarting). Try again in a ' +
   'minute.';
@@ -47,6 +51,7 @@ export class HostChannel implements EventPublisher, TurnSlotSource {
   readonly #subscribers: HostSubscriber[] = [];
   readonly #calls = new Map<string, PendingCall>();
   #slot: WorkerSlotState = 'none';
+  readonly #unsent: WorkerTaskSignal[] = [];
   #firstAnswer: ((granted: boolean) => void) | null = null;
   #grant: ((granted: boolean) => void) | null = null;
 
@@ -62,9 +67,10 @@ export class HostChannel implements EventPublisher, TurnSlotSource {
     return this.#calls.size;
   }
 
-  /** Adds a host; returns its removal. */
+  /** Adds a host and sends it the task signals no host heard; returns its removal. */
   subscribe(subscriber: HostSubscriber): () => void {
     this.#subscribers.push(subscriber);
+    for (const signal of this.#unsent.splice(0)) this.#broadcast({ type: 'task', signal });
     return () => {
       const index = this.#subscribers.indexOf(subscriber);
       if (index >= 0) this.#subscribers.splice(index, 1);
@@ -78,6 +84,16 @@ export class HostChannel implements EventPublisher, TurnSlotSource {
 
   publish(projectId: ProjectId, event: ProjectEvent): void {
     this.#broadcast({ type: 'event', event: { projectId, event } });
+  }
+
+  /**
+   * Something for the host to record on the agent's task. Kept, in order, while no host is
+   * connected (the host restarts on deploys while workers go on) and sent to the next one.
+   */
+  sendTask(signal: WorkerTaskSignal): void {
+    if (this.#broadcast({ type: 'task', signal })) return;
+    if (this.#unsent.length >= UNSENT_MAX) this.#unsent.shift();
+    this.#unsent.push(signal);
   }
 
   acquire(): Promise<SlotRequest> {

@@ -1,25 +1,39 @@
-import type { TaskUseCases } from '@modelboard/core';
+import { NotFoundError } from '@modelboard/core';
+import type { TaskSessionUseCases, TaskUseCases } from '@modelboard/core';
 import type {
+  AgentResponse,
   AskResponse,
+  ClosedTasksResponse,
+  PermissionRequestId,
   CreateTaskResponse,
   ListTasksResponse,
+  StartTaskSessionResponse,
   TaskDependenciesResponse,
   TaskDetailResponse,
   TaskResponse,
 } from '@modelboard/shared';
 import {
+  AdoptChatInput,
   AnswerAskInput,
   AskId,
+  permissionDecisionOf,
   CloseTaskInput,
   CreateTaskInput,
   ListTasksQuery,
   ProjectId,
   ReopenTaskInput,
   SetTaskDependenciesInput,
+  StartTaskSessionInput,
   TaskId,
   UpdateTaskPatch,
 } from '@modelboard/shared';
 import { Router } from 'express';
+import type { Logger } from 'pino';
+import type { RealtimeHub } from '../realtime-hub.ts';
+import { openEventStream } from '../sse.ts';
+import { subscribeTaskFeed } from '../task-feed.ts';
+import { HostUnavailableError } from '../../agent-host/client.ts';
+import type { AgentHostClient } from '../../agent-host/client.ts';
 import { parseWith } from '../validate.ts';
 
 /** A project's tasks, mounted at `/projects/:projectId/tasks`. The browser acts as the owner. */
@@ -45,11 +59,31 @@ export const projectTasksRouter = (tasks: TaskUseCases): Router => {
   return router;
 };
 
-/** Mounted at /api: serves /tasks/:id… and /asks/:id…. */
-export const tasksRouter = (tasks: TaskUseCases): Router => {
+/**
+ * Mounted at /api: serves /tasks/feed, /tasks/:id… and /asks/:id…. An answered ask that stands for a session's
+ * tool permission request or `AskUserQuestion` call (same id) settles that request.
+ */
+export const tasksRouter = (
+  tasks: TaskUseCases,
+  sessions: TaskSessionUseCases,
+  host: Pick<AgentHostClient, 'sendMessage' | 'decidePermission'>,
+  hub: RealtimeHub,
+  logger: Logger,
+): Router => {
   const router = Router();
 
   const taskOf = (params: { id?: unknown }): TaskId => parseWith(TaskId, params.id);
+
+  router.get('/tasks/feed', (req, res) => {
+    openEventStream(req, res, (send, end) =>
+      subscribeTaskFeed(hub, () => tasks.readFeed(), logger, send, end),
+    );
+  });
+
+  router.get('/tasks/closed', async (_req, res) => {
+    const response: ClosedTasksResponse = { tasks: await tasks.listClosed() };
+    res.json(response);
+  });
 
   router.get('/tasks/:id', async (req, res) => {
     const response: TaskDetailResponse = await tasks.getTask(taskOf(req.params));
@@ -93,10 +127,62 @@ export const tasksRouter = (tasks: TaskUseCases): Router => {
     res.json(response);
   });
 
+  /**
+   * Starts a session on the task with the task packet as its first message. A retry (same
+   * session and message ids) sends the packet again, which the host takes once.
+   */
+  router.post('/tasks/:id/sessions', async (req, res) => {
+    const input = parseWith(StartTaskSessionInput, req.body);
+    const { agent, created, message } = await sessions.startSession(
+      taskOf(req.params),
+      input,
+      'owner',
+    );
+    await host.sendMessage(agent.id, { ...message, attachments: [] });
+    if (input.message) {
+      await host.sendMessage(agent.id, {
+        messageId: input.message.id,
+        text: input.message.text,
+        attachments: [],
+        source: 'user',
+      });
+    }
+    const response: StartTaskSessionResponse = { agent };
+    res.status(created ? 201 : 200).json(response);
+  });
+
+  /** The owner makes a chat the task's first session. */
+  router.post('/tasks/:id/adopt', async (req, res) => {
+    const { agentId } = parseWith(AdoptChatInput, req.body);
+    const response: AgentResponse = {
+      agent: await sessions.adopt(agentId, taskOf(req.params), null, 'owner'),
+    };
+    res.json(response);
+  });
+
   router.post('/asks/:id/answer', async (req, res) => {
     const id = parseWith(AskId, req.params.id);
     const answer = parseWith(AnswerAskInput, req.body);
-    const response: AskResponse = { ask: await tasks.answerAsk(id, answer, 'owner') };
+    const ask = await tasks.answerAsk(id, answer, 'owner');
+    const decision = permissionDecisionOf(ask);
+    if (ask.sessionId !== null && decision !== null) {
+      const requestId = ask.id as string as PermissionRequestId;
+      try {
+        await host.decidePermission(ask.sessionId, requestId, { ...decision, fromAsk: true });
+      } catch (err) {
+        if (err instanceof HostUnavailableError) {
+          // The host settles the request when it is back (it reconciles asks on start).
+          logger.warn({ err, askId: id }, 'agent host unavailable; the answer waits for it');
+        } else if (err instanceof NotFoundError) {
+          // No request waits with this id: the ask came from the agent itself, or the request
+          // was settled meanwhile (in the permission prompt, perhaps the other way).
+          logger.info({ askId: id }, 'no permission request waits on this ask');
+        } else {
+          throw err;
+        }
+      }
+    }
+    const response: AskResponse = { ask };
     res.json(response);
   });
 

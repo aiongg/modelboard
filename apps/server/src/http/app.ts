@@ -26,10 +26,12 @@ import { machinesHandler } from './machines.ts';
 import type { InstallFiles } from './pairing.ts';
 import { hubLinkRouter, pairingCodesRouter, pairRouter } from './pairing.ts';
 import { peerFromHubRouter, peerFromMachineRouter } from './peer.ts';
+import type { PushNotifier } from '../push/notifier.ts';
 import type { RealtimeHub } from './realtime-hub.ts';
 import { agentsRouter } from './routes/agents.ts';
 import { boardRouter } from './routes/board.ts';
 import { chatsRouter } from './routes/chats.ts';
+import { searchRouter } from './routes/search.ts';
 import { commandsRouter } from './routes/commands.ts';
 import { filesRouter } from './routes/files.ts';
 import { uploadsRouter } from './routes/uploads.ts';
@@ -40,6 +42,7 @@ import { githubRouter } from './routes/github.ts';
 import { historyRouter } from './routes/history.ts';
 import { healthHandler, metaRouter } from './routes/meta.ts';
 import { claudeAccountsRouter } from './routes/claude-accounts.ts';
+import { pushRouter } from './routes/push.ts';
 import { settingsRouter } from './routes/settings.ts';
 import { projectsRouter } from './routes/projects.ts';
 import { projectTasksRouter, tasksRouter } from './routes/tasks.ts';
@@ -54,6 +57,7 @@ export interface AppDeps {
   /** This machine's Claude accounts and their sign-in here. */
   accounts: AccountUseCases;
   hub: RealtimeHub;
+  pushNotifier: PushNotifier;
   chatActivity: ChatActivityFeed;
   host: AgentHostClient;
   meta: MetaResponse;
@@ -78,6 +82,7 @@ export const createApp = ({
   history,
   accounts,
   hub,
+  pushNotifier,
   chatActivity,
   host,
   meta,
@@ -131,11 +136,13 @@ export const createApp = ({
   api.use('/projects/:projectId/tasks', projectTasksRouter(useCases.tasks));
   api.use('/projects', projectsRouter(useCases.projects, useCases.agents, hub));
   api.use('/chats', chatsRouter(chatActivity));
+  api.use('/search', searchRouter(useCases.search));
   api.use('/history', historyRouter(history));
-  api.use('/agents', agentsRouter(useCases.agents, useCases.items, host, useCases.settings));
-  api.use(itemsRouter(useCases.items, host));
-  api.use(tasksRouter(useCases.tasks));
+  api.use('/agents', agentsRouter(useCases.agents, host, useCases.settings));
+  api.use(itemsRouter(useCases.items));
+  api.use(tasksRouter(useCases.tasks, useCases.taskSessions, host, hub, logger));
   api.use('/board', boardRouter(boardSlots, hub));
+  api.use('/push', pushRouter(useCases.push, pushNotifier));
   api.use(settingsRouter(useCases.settings, host));
   api.use('/claude-accounts', claudeAccountsRouter(accounts));
   api.use((req, _res, next) => {

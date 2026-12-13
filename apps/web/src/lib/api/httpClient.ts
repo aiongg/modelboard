@@ -54,7 +54,7 @@ export interface HttpClient {
   put<T>(path: string, body: unknown, schema: z.ZodType<T>): Promise<T>;
   /** POST for endpoints that answer with no body (204). */
   postEmpty(path: string, body?: unknown): Promise<void>;
-  delete(path: string): Promise<void>;
+  delete(path: string, body?: unknown): Promise<void>;
   /**
    * The same client for paths that name nothing on a machine (listings, settings, folders),
    * sent to `machine`; `null` is this instance.
@@ -152,8 +152,8 @@ export const createHttpClient = (
     postEmpty: async (path, body) => {
       await send('POST', path, body);
     },
-    delete: async (path) => {
-      await send('DELETE', path);
+    delete: async (path, body) => {
+      await send('DELETE', path, body);
     },
     on: (other) => createHttpClient(options, other),
     withTimeout: (ms) => createHttpClient({ ...options, timeoutMs: ms }, machine),

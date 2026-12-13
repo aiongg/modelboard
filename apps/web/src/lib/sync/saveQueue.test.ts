@@ -11,7 +11,7 @@ import type {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BoardGateway } from '../ports/boardGateway.ts';
 import { GatewayError } from '../ports/errors.ts';
-import { coalesce, SaveQueue, type SaveOp } from './saveQueue.ts';
+import { laneOf, SaveQueue, type SaveOp } from './saveQueue.ts';
 
 interface Call {
   readonly method: 'createItem' | 'pickUpAgent' | 'updateItem' | 'deleteItem';
@@ -38,9 +38,7 @@ const fakeGateway = () => {
   const gateway: BoardGateway = {
     getSnapshot: () => Promise.reject(new Error('unused')),
     createAgent: () => Promise.reject(new Error('unused')),
-    openAgentWindow: () => Promise.reject(new Error('unused')),
     pickUpAgent: (...args) => record('pickUpAgent', args, {} as PickUpAgentResponse),
-    listClosedChats: () => Promise.reject(new Error('unused')),
     createItem: (...args) => record('createItem', args, item),
     updateItem: (...args) => record('updateItem', args, item),
     deleteItem: (...args) => record('deleteItem', args, undefined),
@@ -150,50 +148,45 @@ describe('SaveQueue', () => {
     expect(calls).toHaveLength(1);
   });
 
-  it('still sends a pickup, with its typed message, when its window is closed first', async () => {
+  it('sends a pickup in the lane of its new agent, beside the board items', async () => {
     const { gateway, calls } = fakeGateway();
     const queue = new SaveQueue({ gateway });
     const fromAgentId = crypto.randomUUID() as AgentId;
     const input = {
       agentId: crypto.randomUUID() as AgentId,
-      itemId,
-      x: 0,
-      y: 0,
       messageId: crypto.randomUUID() as MessageId,
       text: 'carry on',
       attachments: [],
     };
     const op: SaveOp = {
       kind: 'pickUpAgent',
-      itemId,
       projectId: crypto.randomUUID() as ProjectId,
       fromAgentId,
       input,
       agent: {} as Agent,
       pickedUpFrom: { itemId: null, title: 'Old' },
     };
-    queue.enqueue(op, { debounceMs: 400 });
-    queue.enqueue({ kind: 'updateItem', itemId, patch: { x: 80 } }, { debounceMs: 400 });
-    queue.enqueue({ kind: 'deleteItem', itemId });
+    expect(laneOf(op)).toBe(input.agentId);
+    queue.enqueue(op);
+    queue.enqueue({ kind: 'updateItem', itemId, patch: { x: 80 } });
     await settle();
-    expect(calls.map((c) => c.method)).toEqual(['pickUpAgent']);
-    expect(calls[0]?.args).toEqual([fromAgentId, { ...input, x: 80 }]);
-    calls[0]?.resolve();
-    await settle();
-    expect(calls.map((c) => c.method)).toEqual(['pickUpAgent', 'deleteItem']);
+    expect(calls.map((c) => c.method)).toEqual(['pickUpAgent', 'updateItem']);
+    expect(calls[0]?.args).toEqual([fromAgentId, input]);
   });
 
-  it('folds geometry into an unsent agent create but sends z separately', () => {
-    const create: SaveOp = {
-      kind: 'createAgent',
-      itemId,
-      projectId: crypto.randomUUID() as ProjectId,
-      input: { agentId: crypto.randomUUID() as AgentId, itemId, x: 0, y: 0 },
-    };
-    expect(coalesce(create, { kind: 'updateItem', itemId, patch: { x: 24, width: 480 } })).toEqual({
-      ...create,
-      input: { ...create.input, x: 24, width: 480 },
+  it('removes the journal entry of a lane that loads empty', () => {
+    const { gateway } = fakeGateway();
+    const removed: string[] = [];
+    new SaveQueue({
+      gateway,
+      journal: {
+        loadAll: () => [['lane-1', []]],
+        save: () => undefined,
+        remove: (key) => {
+          removed.push(key);
+        },
+      },
     });
-    expect(coalesce(create, { kind: 'updateItem', itemId, patch: { x: 24, z: 3 } })).toBeNull();
+    expect(removed).toEqual(['lane-1']);
   });
 });

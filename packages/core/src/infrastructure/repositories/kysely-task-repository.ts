@@ -1,5 +1,6 @@
+import type { KyselySearchRepository } from './kysely-search-repository.ts';
 import { Task, TaskId } from '@modelboard/shared';
-import type { ProjectId } from '@modelboard/shared';
+import type { ProjectId, Timestamp } from '@modelboard/shared';
 import { sql } from 'kysely';
 import type { Kysely, Selectable } from 'kysely';
 import type { TaskRepository } from '../../domain/ports.ts';
@@ -86,6 +87,7 @@ export class KyselyTaskRepository implements TaskRepository {
   constructor(
     private readonly db: Kysely<Database>,
     private readonly logger: RepositoryLogger = consoleLogger,
+    private readonly search?: KyselySearchRepository,
   ) {}
 
   /** A process on an earlier release leaves out tasks with values it does not know. */
@@ -111,6 +113,18 @@ export class KyselyTaskRepository implements TaskRepository {
     return row && this.#readable(row);
   }
 
+  async listStalledSince(since: Timestamp): Promise<Task[]> {
+    const rows = await this.db
+      .selectFrom('tasks')
+      .selectAll()
+      .where('lifecycle', '=', 'open')
+      .where('stall', 'is not', null)
+      .where('updated_at', '>=', since)
+      .orderBy('updated_at')
+      .execute();
+    return rows.flatMap((row) => this.#readable(row) ?? []);
+  }
+
   async findByIds(ids: readonly TaskId[]): Promise<Task[]> {
     if (ids.length === 0) return [];
     const rows = await this.db
@@ -128,6 +142,31 @@ export class KyselyTaskRepository implements TaskRepository {
     if (lifecycle === 'open') query = query.where('lifecycle', '=', 'open');
     if (lifecycle === 'closed') query = query.where('lifecycle', '!=', 'open');
     const rows = await query.orderBy('parent_id').orderBy('rank').orderBy('number').execute();
+    return rows.flatMap((row) => this.#readable(row) ?? []);
+  }
+
+  async listOpen(): Promise<Task[]> {
+    const rows = await this.db
+      .selectFrom('tasks')
+      .selectAll()
+      .where('lifecycle', '=', 'open')
+      .orderBy('project_id')
+      .orderBy('parent_id')
+      .orderBy('rank')
+      .orderBy('number')
+      .execute();
+    return rows.flatMap((row) => this.#readable(row) ?? []);
+  }
+
+  async listClosed(limit: number): Promise<Task[]> {
+    const rows = await this.db
+      .selectFrom('tasks')
+      .selectAll()
+      .where('lifecycle', '!=', 'open')
+      .orderBy('closed_at', 'desc')
+      .orderBy('id')
+      .limit(limit)
+      .execute();
     return rows.flatMap((row) => this.#readable(row) ?? []);
   }
 
@@ -182,9 +221,11 @@ export class KyselyTaskRepository implements TaskRepository {
 
   async insert(task: Task): Promise<void> {
     await this.db.insertInto('tasks').values(toRow(task)).execute();
+    await this.search?.reindexTask(task.id);
   }
 
   async update(task: Task): Promise<void> {
     await this.db.updateTable('tasks').set(updatable(task)).where('id', '=', task.id).execute();
+    await this.search?.reindexTask(task.id);
   }
 }

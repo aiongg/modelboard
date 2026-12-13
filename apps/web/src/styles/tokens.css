@@ -75,6 +75,16 @@
   --note-grip: rgb(0 0 0 / 0.06);
   --note-grip-hover: rgb(0 0 0 / 0.1);
 
+  /* Project palette: one entry per shared PROJECT_COLORS value; used for task keys and chips */
+  --project-red: #c2413a;
+  --project-orange: #c2620f;
+  --project-yellow: #9a7408;
+  --project-green: #2e8a55;
+  --project-teal: #138085;
+  --project-blue: #3461d6;
+  --project-purple: #7a4fc9;
+  --project-pink: #b8437f;
+
   /* Radii */
   --radius-sm: 6px;
   --radius-md: 10px;
@@ -107,6 +117,8 @@
   --icon-size: 20px;
   --icon-size-sm: 16px;
   --topbar-height: 44px;
+  /* Task header, board top bar and the side nav's top row */
+  --header-height: 52px;
   --nav-width: 300px;
   --tab-height: 34px;
   /* Width of the angled cut on a tab's right edge */
@@ -188,6 +200,15 @@
     --note-ink: var(--color-ink);
     --note-grip: rgb(255 255 255 / 0.05);
     --note-grip-hover: rgb(255 255 255 / 0.1);
+
+    --project-red: #f0857a;
+    --project-orange: #f0a35e;
+    --project-yellow: #e3c35a;
+    --project-green: #6fcf97;
+    --project-teal: #5cc8c8;
+    --project-blue: #8fa9ff;
+    --project-purple: #b99cf0;
+    --project-pink: #ec94c0;
 
     --shadow-panel: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.35);
     --shadow-note: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 16px rgb(0 0 0 / 0.3);

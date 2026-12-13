@@ -29,6 +29,7 @@ export const buildAgent = (input: NewAgent, now: Timestamp): Agent => ({
   context: null,
   handoff: null,
   pendingPickup: null,
+  closedAt: null,
   createdAt: now,
   updatedAt: now,
 });

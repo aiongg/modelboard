@@ -1,5 +1,6 @@
+import type { KyselySearchRepository } from './kysely-search-repository.ts';
 import { BoardItem, ProjectId } from '@modelboard/shared';
-import type { AgentId, BoardId, ItemId, TaskId } from '@modelboard/shared';
+import type { BoardId, ItemId, ItemKind, TaskId } from '@modelboard/shared';
 import type { Insertable, Kysely, Selectable } from 'kysely';
 import type { BoardItemRepository, LocatedItem } from '../../domain/ports.ts';
 import type { BoardItemsTable, Database } from '../db/schema.ts';
@@ -33,9 +34,6 @@ const rowFields = (row: Selectable<BoardItemsTable>) => ({
   updatedAt: row.updated_at,
 });
 
-/** Parsing validates `data` against the kind's schema. */
-const toEntity = (row: Selectable<BoardItemsTable>): BoardItem => BoardItem.parse(rowFields(row));
-
 /** Items already reported as unreadable in this process, so each is logged once. */
 const reported = new Set<string>();
 
@@ -49,7 +47,6 @@ const toRow = (item: BoardItem): Insertable<BoardItemsTable> => ({
   height: item.height,
   z: item.z,
   data: JSON.stringify(BoardItem.parse(item).data),
-  agent_id: item.kind === 'agent' ? item.data.agentId : null,
   task_id: item.taskId,
   pinned: item.pinned ? 1 : 0,
   source_session_id: item.sourceSessionId,
@@ -62,6 +59,7 @@ export class KyselyBoardItemRepository implements BoardItemRepository {
   constructor(
     private readonly db: Kysely<Database>,
     private readonly logger: RepositoryLogger = consoleLogger,
+    private readonly search?: KyselySearchRepository,
   ) {}
 
   /**
@@ -97,15 +95,11 @@ export class KyselyBoardItemRepository implements BoardItemRepository {
     return rows.flatMap((row) => this.#readable(row) ?? []);
   }
 
-  async listByTasks(taskIds: readonly TaskId[]): Promise<BoardItem[]> {
-    if (taskIds.length === 0) return [];
-    const rows = await this.db
-      .selectFrom('board_items')
-      .selectAll()
-      .where('task_id', 'in', taskIds)
-      .orderBy('created_at')
-      .orderBy('id')
-      .execute();
+  async listByTasks(taskIds: readonly TaskId[], kinds?: readonly ItemKind[]): Promise<BoardItem[]> {
+    if (taskIds.length === 0 || kinds?.length === 0) return [];
+    let query = this.db.selectFrom('board_items').selectAll().where('task_id', 'in', taskIds);
+    if (kinds) query = query.where('kind', 'in', kinds);
+    const rows = await query.orderBy('created_at').orderBy('id').execute();
     return rows.flatMap((row) => this.#readable(row) ?? []);
   }
 
@@ -122,17 +116,6 @@ export class KyselyBoardItemRepository implements BoardItemRepository {
     return item && { item, projectId: ProjectId.parse(row.project_id) };
   }
 
-  async findByAgent(agentId: AgentId): Promise<LocatedItem | undefined> {
-    const row = await this.db
-      .selectFrom('board_items')
-      .innerJoin('boards', 'boards.id', 'board_items.board_id')
-      .selectAll('board_items')
-      .select('boards.project_id')
-      .where('board_items.agent_id', '=', agentId)
-      .executeTakeFirst();
-    return row && { item: toEntity(row), projectId: ProjectId.parse(row.project_id) };
-  }
-
   async maxZ(boardId: BoardId): Promise<number | null> {
     const row = await this.db
       .selectFrom('board_items')
@@ -144,10 +127,16 @@ export class KyselyBoardItemRepository implements BoardItemRepository {
 
   async insert(item: BoardItem): Promise<void> {
     await this.db.insertInto('board_items').values(toRow(item)).execute();
+    await this.#reindex(item.id, item.taskId);
   }
 
   async update(item: BoardItem): Promise<void> {
     const row = toRow(item);
+    const before = await this.db
+      .selectFrom('board_items')
+      .select('task_id')
+      .where('id', '=', item.id)
+      .executeTakeFirst();
     await this.db
       .updateTable('board_items')
       .set({
@@ -165,9 +154,30 @@ export class KyselyBoardItemRepository implements BoardItemRepository {
       })
       .where('id', '=', row.id)
       .execute();
+    await this.#reindex(item.id, item.taskId);
+    // The card's text leaves the task it moved from.
+    if (before?.task_id && before.task_id !== item.taskId)
+      await this.search?.reindexTask(before.task_id);
   }
 
   async delete(id: ItemId): Promise<void> {
+    const taskId = await this.db
+      .selectFrom('board_items')
+      .select('task_id')
+      .where('id', '=', id)
+      .executeTakeFirst();
     await this.db.deleteFrom('board_items').where('id', '=', id).execute();
+    await this.#reindex(id, taskId?.task_id ?? null);
+  }
+
+  /** A card's own document, and its task's (which holds the notes' text). */
+  async #reindex(id: ItemId, taskId: TaskId | string | null): Promise<void> {
+    if (!this.search) return;
+    if (taskId === null) {
+      await this.search.removeItem(id);
+      return;
+    }
+    await this.search.reindexItem(id);
+    await this.search.reindexTask(taskId);
   }
 }

@@ -33,12 +33,8 @@ export const agentUploadActions = (
   agentId: AgentId,
 ): AgentUploadActions => ({
   attach(files) {
-    const window = [...board.items.values()].find(
-      (item) => item.kind === 'agent' && item.data.agentId === agentId,
-    );
     let room = MESSAGE_ATTACHMENTS_MAX - (agents.draftAttachments.get(agentId)?.length ?? 0);
-    let x = window ? window.x + window.width + GRID_SIZE : 0;
-    const y = window?.y ?? 0;
+    let x = 0;
     const problems: string[] = [];
     for (const file of files) {
       const name = file.name === '' ? 'file' : file.name;
@@ -53,7 +49,7 @@ export const agentUploadActions = (
       const uploadId = newUploadId();
       const path = uploadPath(uploadId, name);
       const size = fileMedia(path)?.kind === 'image' ? IMAGE_WINDOW : board.newWindowSize('file');
-      const itemId = board.createFileAt({ x, y, ...size }, path);
+      const itemId = board.createFileAt({ x, y: 0, ...size }, path);
       if (itemId === null) {
         problems.push(`${name}: the board hasn't loaded yet`);
         continue;
@@ -69,7 +65,7 @@ export const agentUploadActions = (
     uploads.retry(itemId);
   },
   detach(itemId) {
-    if (uploads.cancel(itemId)) board.deleteItem(itemId, { undoable: false });
+    if (uploads.cancel(itemId)) board.deleteItem(itemId);
     agents.detachItem(agentId, itemId);
   },
 });

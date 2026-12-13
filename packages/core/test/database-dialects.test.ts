@@ -9,7 +9,6 @@ import {
   createRepositories,
   KyselyTransactionRunner,
   makeUseCases,
-  NO_CHAT_SEARCH,
   NO_GIT,
   NO_GITHUB,
   NO_QUOTA,
@@ -100,7 +99,6 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
       boardEvents: { publishBoard: () => undefined },
       fs: new NodeFileSystem(home),
       accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve('/x') },
-      chatSearch: NO_CHAT_SEARCH,
       quota: NO_QUOTA,
       textSearch: NO_TEXT_SEARCH,
       github: NO_GITHUB,
@@ -135,9 +133,6 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
 
     const { agent } = await useCases.agents.createAgent(project.id, {
       agentId: newAgentId(),
-      itemId: newItemId(),
-      x: 0,
-      y: 0,
     });
     const usage = {
       inputTokens: 3_000_000_000,
