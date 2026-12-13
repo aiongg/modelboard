@@ -477,11 +477,7 @@ describe('renaming', () => {
 
 describe('peer messages', () => {
   /** A project with one agent, made through `t`'s own api. */
-  const addAgent = async (
-    t: TestApp,
-    session: string,
-    title: string,
-  ): Promise<AgentId> => {
+  const addAgent = async (t: TestApp, session: string, title: string): Promise<AgentId> => {
     const created = await request(t.app)
       .post('/api/projects')
       .set('Cookie', session)
