@@ -1,5 +1,5 @@
 import { Ask } from '@modelboard/shared';
-import type { AskId, TaskId } from '@modelboard/shared';
+import type { AskId, TaskId, Timestamp } from '@modelboard/shared';
 import type { Kysely, Selectable } from 'kysely';
 import type { AskRepository } from '../../domain/ports.ts';
 import type { AsksTable, Database } from '../db/schema.ts';
@@ -97,5 +97,13 @@ export class KyselyAskRepository implements AskRepository {
 
   async update(ask: Ask): Promise<void> {
     await this.db.updateTable('asks').set(updatable(ask)).where('id', '=', ask.id).execute();
+  }
+
+  async moveToTask(from: TaskId, to: TaskId, updatedAt: Timestamp): Promise<void> {
+    await this.db
+      .updateTable('asks')
+      .set({ task_id: to, updated_at: updatedAt })
+      .where('task_id', '=', from)
+      .execute();
   }
 }

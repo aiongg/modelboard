@@ -1,6 +1,6 @@
 import type { KyselySearchRepository } from './kysely-search-repository.ts';
 import { BoardItem, ProjectId } from '@modelboard/shared';
-import type { BoardId, ItemId, ItemKind, TaskId } from '@modelboard/shared';
+import type { BoardId, ItemId, ItemKind, TaskId, Timestamp } from '@modelboard/shared';
 import type { Insertable, Kysely, Selectable } from 'kysely';
 import type { BoardItemRepository, LocatedItem } from '../../domain/ports.ts';
 import type { BoardItemsTable, Database } from '../db/schema.ts';
@@ -158,6 +158,18 @@ export class KyselyBoardItemRepository implements BoardItemRepository {
     // The card's text leaves the task it moved from.
     if (before?.task_id && before.task_id !== item.taskId)
       await this.search?.reindexTask(before.task_id);
+  }
+
+  async moveToTask(from: TaskId, to: TaskId, updatedAt: Timestamp): Promise<void> {
+    await this.db
+      .updateTable('board_items')
+      .set({ task_id: to, updated_at: updatedAt })
+      .where('task_id', '=', from)
+      .execute();
+    if (!this.search) return;
+    await this.search.moveCards(from, to);
+    await this.search.reindexTask(from);
+    await this.search.reindexTask(to);
   }
 
   async delete(id: ItemId): Promise<void> {

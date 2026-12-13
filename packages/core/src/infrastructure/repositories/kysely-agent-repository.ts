@@ -344,6 +344,15 @@ export class KyselyAgentRepository implements AgentRepository {
     await this.search?.reindexAgent(id);
   }
 
+  async moveToTask(from: TaskId, to: TaskId, updatedAt: Timestamp): Promise<void> {
+    // Sessions have no search document of their own: their task's holds them.
+    await this.db
+      .updateTable('agents')
+      .set({ task_id: to, updated_at: updatedAt })
+      .where('task_id', '=', from)
+      .execute();
+  }
+
   async updateRuntime(
     id: AgentId,
     fields: AgentRuntimeFields,

@@ -82,6 +82,8 @@ export interface BoardItemRepository {
   maxZ(boardId: BoardId): Promise<number | null>;
   insert(item: BoardItem): Promise<void>;
   update(item: BoardItem): Promise<void>;
+  /** Moves every card of task `from` to task `to` (a merge). */
+  moveToTask(from: TaskId, to: TaskId, updatedAt: Timestamp): Promise<void>;
   /** Succeeds when the item does not exist. */
   delete(id: ItemId): Promise<void>;
 }
@@ -133,6 +135,8 @@ export interface AgentRepository {
   setClosed(id: AgentId, closedAt: Timestamp | null, updatedAt: Timestamp): Promise<void>;
   /** Makes a chat a session of `taskId`; written only by task use cases. */
   setTask(id: AgentId, taskId: TaskId, role: string | null, updatedAt: Timestamp): Promise<void>;
+  /** Moves every session of task `from` to task `to` (a merge); written only by task use cases. */
+  moveToTask(from: TaskId, to: TaskId, updatedAt: Timestamp): Promise<void>;
 }
 
 export const MARK_KINDS = ['user_message', 'permission_request', 'turn_result', 'notice'] as const;
@@ -267,6 +271,8 @@ export interface TaskRepository {
   listStalledSince(since: Timestamp): Promise<Task[]>;
   /** The tasks' direct sub-tasks, by rank. */
   listChildren(parentIds: readonly TaskId[]): Promise<Task[]>;
+  /** The tasks that sessions of the tasks given created (their requester). */
+  listRequestedBy(requesterIds: readonly TaskId[]): Promise<Task[]>;
   /** Every task below `id`, at any depth. */
   descendantIds(id: TaskId): Promise<TaskId[]>;
   /** The tasks above `id`, nearest first. */
@@ -292,6 +298,8 @@ export interface AskRepository {
   listByTasks(taskIds: readonly TaskId[], openOnly: boolean): Promise<Ask[]>;
   insert(ask: Ask): Promise<void>;
   update(ask: Ask): Promise<void>;
+  /** Moves every ask of task `from` to task `to` (a merge). */
+  moveToTask(from: TaskId, to: TaskId, updatedAt: Timestamp): Promise<void>;
 }
 
 export interface TaskEventRepository {
@@ -300,6 +308,8 @@ export interface TaskEventRepository {
   listByTask(taskId: TaskId, limit: number): Promise<TaskEvent[]>;
   /** Events of the types given, of any task, at or after `since`, oldest first. */
   listSince(types: readonly TaskEventType[], since: Timestamp): Promise<TaskEvent[]>;
+  /** Moves task `from`'s journal to task `to` (a merge). */
+  moveToTask(from: TaskId, to: TaskId): Promise<void>;
 }
 
 export interface BoardSlotRepository {
