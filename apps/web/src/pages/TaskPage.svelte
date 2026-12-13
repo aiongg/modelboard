@@ -100,6 +100,16 @@
     }
   });
 
+  // A merged task's links lead to the task it went into.
+  $effect(() => {
+    const into = task?.mergedInto ?? null;
+    if (into !== null) {
+      untrack(() => {
+        router.navigate(taskPath(into), { replace: true });
+      });
+    }
+  });
+
   // Opening the task reads its report.
   $effect(() => {
     if (task && isTaskUnread(task)) {
@@ -174,7 +184,7 @@
 {/snippet}
 
 {#snippet rail()}
-  <TaskRail {taskId} nav={railNav} />
+  <TaskRail {taskId} nav={railNav} {compact} />
 {/snippet}
 
 <svelte:head>

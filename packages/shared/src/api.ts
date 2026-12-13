@@ -166,6 +166,7 @@ export const apiPaths = {
   taskSeen: (id: TaskId) => `/api/tasks/${id}/seen`,
   taskSessions: (id: TaskId) => `/api/tasks/${id}/sessions`,
   taskAdopt: (id: TaskId) => `/api/tasks/${id}/adopt`,
+  taskMerge: (id: TaskId) => `/api/tasks/${id}/merge`,
   askAnswer: (id: AskId) => `/api/asks/${id}/answer`,
   search: (query: SearchQuery) => withQuery('/api/search', query),
   boardSlots: () => '/api/board/slots',
@@ -780,6 +781,18 @@ export type CloseTaskInput = z.infer<typeof CloseTaskInput>;
 /** POST /api/tasks/:id/reopen (the owner); the comment goes to the journal. */
 export const ReopenTaskInput = z.object({ comment: z.string().max(TASK_SUMMARY_MAX).default('') });
 export type ReopenTaskInput = z.infer<typeof ReopenTaskInput>;
+
+/**
+ * POST /api/tasks/:id/merge (the owner): the task's sessions, cards, asks, journal, sub-tasks
+ * and dependencies move to `into`, of the same project; the task closes as merged. Merging again
+ * into the same task changes nothing.
+ */
+export const MergeTaskInput = z.object({ into: TaskId });
+export type MergeTaskInput = z.infer<typeof MergeTaskInput>;
+
+/** `task` is the one merged into, `merged` the one that closed. */
+export const MergeTaskResponse = z.object({ task: Task, merged: Task });
+export type MergeTaskResponse = z.infer<typeof MergeTaskResponse>;
 
 /** GET /api/tasks/:id: the task and everything the task view shows. */
 export const TaskDetailResponse = z.object({

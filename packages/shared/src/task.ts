@@ -116,6 +116,8 @@ export const Task = z.object({
   stall: TaskStall.nullable(),
   /** When the owner last opened the task. */
   seenAt: Timestamp.nullable(),
+  /** The task this one was merged into; it was closed then, and its links lead there. */
+  mergedInto: TaskId.nullable().default(null),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -232,6 +234,7 @@ export const TASK_EVENT_TYPES = [
   'review_requested',
   'lifecycle_changed',
   'compacted_without_handoff',
+  'merged',
 ] as const;
 export const TaskEventType = z.enum(TASK_EVENT_TYPES);
 export type TaskEventType = z.infer<typeof TaskEventType>;

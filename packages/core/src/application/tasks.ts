@@ -10,13 +10,16 @@ import {
   TASK_BRIEF_EXCERPT_MAX,
   TASK_FEED_CHATS_MAX,
   TASK_JOURNAL_PAGE,
+  TASK_LABELS_MAX,
 } from '@modelboard/shared';
 import type {
   Actor,
   Agent,
+  AgentStatus,
   Ask,
   AskAnswer,
   BoardEvent,
+  BoardSlot,
   CloseTaskInput,
   CreateTaskInput,
   NoteItem,
@@ -46,6 +49,7 @@ import { ConflictError, InvalidInputError, NotFoundError } from '../domain/error
 import type { Repositories } from '../domain/ports.ts';
 import { decideClose } from '../domain/task.ts';
 import type { CoreDeps } from './deps.ts';
+import { latestSession } from './task-sessions.ts';
 
 /** Project events a transaction produced, published once it committed. */
 type Published = ({ projectId: ProjectId; event: ProjectEvent } | { board: BoardEvent })[];
@@ -81,6 +85,12 @@ const mustFind = async (r: Repositories, id: TaskId): Promise<Task> => {
 /** The session `actor` names, when it is one; the owner, the system and plugins have none. */
 const sessionOf = async (r: Repositories, actor: Actor): Promise<Agent | undefined> =>
   isSession(actor) ? r.agents.findById(actor) : undefined;
+
+/** Statuses of a session that is doing something: after a merge, only the newest may. */
+const BUSY: ReadonlySet<AgentStatus> = new Set(['running', 'queued', 'awaiting_permission']);
+
+/** Unique values, first occurrence first. */
+const unique = <T>(values: readonly T[]): T[] => [...new Set(values)];
 
 const sameAnswer = (a: AskAnswer, b: AskAnswer): boolean =>
   a.optionId === b.optionId && a.text === b.text;
@@ -287,6 +297,7 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
           lastTurn: null,
           stall: null,
           seenAt: null,
+          mergedInto: null,
           createdAt: now,
           updatedAt: now,
         };
@@ -516,6 +527,282 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
         return next;
       }),
 
+    /**
+     * Merges task `sourceId` into `targetId`, of the same project, both open: the source's
+     * sessions, cards, asks, journal, sub-tasks and dependencies move to the target, its key
+     * becomes one of the target's aliases, and it closes as dropped, `mergedInto` the target. A
+     * target below the source first takes the source's place in the tree. The newest session
+     * stays live; `stop` lists the other sessions still busy, which the caller stops. Merging
+     * again into the same target changes nothing.
+     */
+    mergeTask: (
+      sourceId: TaskId,
+      targetId: TaskId,
+      actor: Actor,
+    ): Promise<{ task: Task; merged: Task; stop: AgentId[] }> =>
+      commit(async (r, out) => {
+        if (sourceId === targetId) throw new InvalidInputError('A task cannot merge into itself');
+        const [source, target] = await Promise.all([mustFind(r, sourceId), mustFind(r, targetId)]);
+        if (source.mergedInto === target.id) return { task: target, merged: source, stop: [] };
+        if (source.mergedInto !== null) {
+          throw new ConflictError('task', source.id, 'it was merged into another task');
+        }
+        if (source.projectId !== target.projectId) {
+          throw new InvalidInputError('Tasks merge only within one project');
+        }
+        for (const task of [source, target]) {
+          if (task.lifecycle !== 'open') throw new InvalidInputError(`Task ${task.id} is closed`);
+        }
+        const [project, aboveTarget, children, requested, sourceOut, targetOut, sourceIn] =
+          await Promise.all([
+            r.projects.findById(source.projectId),
+            r.tasks.ancestorIds(target.id),
+            r.tasks.listChildren([source.id]),
+            r.tasks.listRequestedBy([source.id]),
+            r.taskDependencies.listByTasks([source.id]),
+            r.taskDependencies.listByTasks([target.id]),
+            r.taskDependencies.listDependents([source.id]),
+          ]);
+        const dependents = unique(sourceIn.map((d) => d.taskId)).filter(
+          (id) => id !== source.id && id !== target.id,
+        );
+        const [sessions, cards, asks, slots, dependentsOut, dependentTasks] = await Promise.all([
+          r.agents.listByTasks([source.id, target.id]),
+          r.items.listByTasks([source.id]),
+          r.asks.listByTasks([source.id], false),
+          r.boardSlots.list(),
+          r.taskDependencies.listByTasks(dependents),
+          // Dependents may be in other projects.
+          r.tasks.findByIds(dependents),
+        ]);
+        const now = clock.now();
+        const sourceKey = taskKey(project?.key ?? '', source.number);
+        const targetKey = taskKey(project?.key ?? '', target.number);
+
+        // The journal moves first: the lines written below belong where they are written.
+        await r.taskEvents.moveToTask(source.id, target.id);
+
+        // The target: a target below the source takes the source's place in the tree.
+        const requesterId =
+          target.requesterId === source.id ? source.requesterId : target.requesterId;
+        let next: Task = {
+          ...target,
+          aliases: unique([...target.aliases, sourceKey, ...source.aliases])
+            .filter((alias) => alias !== targetKey)
+            .slice(0, TASK_LABELS_MAX),
+          labels: unique([...target.labels, ...source.labels]).slice(0, TASK_LABELS_MAX),
+          starred: target.starred || source.starred,
+          ownerReview: target.ownerReview || source.ownerReview,
+          requesterId: requesterId === target.id ? null : requesterId,
+          state: target.state === '' ? source.state : target.state,
+          lastTurn: target.lastTurn ?? source.lastTurn,
+          updatedAt: now,
+        };
+        if (aboveTarget.includes(source.id)) {
+          next = { ...next, parentId: source.parentId, rank: source.rank };
+          await journal(
+            r,
+            out,
+            next,
+            actor,
+            'parent_changed',
+            { from: target.parentId, to: source.parentId },
+            now,
+          );
+        }
+
+        // Sub-tasks and the tasks the source's sessions created follow it to the target.
+        const moved = new Map<TaskId, Task>();
+        for (const task of [...children, ...requested]) {
+          if (task.id === target.id) continue;
+          const known = moved.get(task.id) ?? task;
+          moved.set(task.id, {
+            ...known,
+            parentId: known.parentId === source.id ? target.id : known.parentId,
+            requesterId: known.requesterId === source.id ? target.id : known.requesterId,
+            updatedAt: now,
+          });
+        }
+        for (const task of moved.values()) {
+          await r.tasks.update(task);
+          upserted(out, task);
+          if (task.parentId === target.id) {
+            await journal(
+              r,
+              out,
+              task,
+              actor,
+              'parent_changed',
+              { from: source.id, to: target.id },
+              now,
+            );
+          }
+        }
+
+        // Dependencies: the target waits for what either waited for; who waited for the source
+        // waits for the target. A task never waits for itself.
+        const outIds = unique([
+          ...targetOut.map((d) => d.dependsOnId),
+          ...sourceOut.map((d) => d.dependsOnId),
+        ]).filter((id) => id !== source.id && id !== target.id);
+        const outEdges = outIds.map(
+          (dependsOnId) =>
+            targetOut.find((d) => d.dependsOnId === dependsOnId) ??
+            sourceOut.find((d) => d.dependsOnId === dependsOnId) ?? {
+              taskId: target.id,
+              dependsOnId,
+              createdAt: now,
+            },
+        );
+        await r.taskDependencies.replace(
+          target.id,
+          outEdges.map((d) => ({ ...d, taskId: target.id })),
+        );
+        await r.taskDependencies.replace(source.id, []);
+        for (const d of targetOut) {
+          if (!outIds.includes(d.dependsOnId)) {
+            await journal(
+              r,
+              out,
+              target,
+              actor,
+              'dependency_removed',
+              { dependsOnId: d.dependsOnId },
+              now,
+            );
+          }
+        }
+        for (const dependsOnId of outIds) {
+          if (!targetOut.some((d) => d.dependsOnId === dependsOnId)) {
+            await journal(r, out, target, actor, 'dependency_added', { dependsOnId }, now);
+          }
+        }
+        for (const d of sourceOut) {
+          await journal(
+            r,
+            out,
+            source,
+            actor,
+            'dependency_removed',
+            { dependsOnId: d.dependsOnId },
+            now,
+          );
+        }
+        for (const id of dependents) {
+          const current = dependentsOut.filter((d) => d.taskId === id);
+          const kept = current.filter((d) => d.dependsOnId !== source.id);
+          const had = kept.some((d) => d.dependsOnId === target.id);
+          const was = current.find((d) => d.dependsOnId === source.id);
+          await r.taskDependencies.replace(
+            id,
+            had || !was ? kept : [...kept, { ...was, dependsOnId: target.id }],
+          );
+          const dependent = {
+            id,
+            projectId: dependentTasks.find((t) => t.id === id)?.projectId ?? source.projectId,
+          };
+          await journal(
+            r,
+            out,
+            dependent,
+            actor,
+            'dependency_removed',
+            { dependsOnId: source.id },
+            now,
+          );
+          if (!had) {
+            await journal(
+              r,
+              out,
+              dependent,
+              actor,
+              'dependency_added',
+              { dependsOnId: target.id },
+              now,
+            );
+          }
+        }
+        if (
+          await dependencyCycle(target.id, outIds, (ids) => r.taskDependencies.listByTasks(ids))
+        ) {
+          throw new ConflictError('task', target.id, 'the merged dependencies would form a loop');
+        }
+
+        // Sessions, cards and asks.
+        await r.agents.moveToTask(source.id, target.id, now);
+        const after = sessions.map((s): Agent => {
+          if (s.taskId !== source.id) return s;
+          const agent: Agent = { ...s, taskId: target.id, updatedAt: now };
+          out.push({ projectId: source.projectId, event: { type: 'agent.upserted', agent } });
+          return agent;
+        });
+        const live = latestSession(after);
+        const stop = after.filter((s) => s.id !== live?.id && BUSY.has(s.status)).map((s) => s.id);
+        await r.items.moveToTask(source.id, target.id, now);
+        for (const card of cards) {
+          const item = { ...card, taskId: target.id, updatedAt: now };
+          out.push({ projectId: source.projectId, event: { type: 'card.upserted', item } });
+        }
+        await r.asks.moveToTask(source.id, target.id, now);
+        for (const ask of asks) {
+          out.push({
+            projectId: source.projectId,
+            event: { type: 'ask.upserted', ask: { ...ask, taskId: target.id, updatedAt: now } },
+          });
+        }
+
+        // The board: the target takes the source's slot, unless it has one of its own.
+        const isTask = (s: BoardSlot, id: TaskId): boolean =>
+          s.ref.kind === 'task' && s.ref.id === id && s.ref.machine === null;
+        if (slots.some((s) => isTask(s, source.id))) {
+          const pinned = slots.some((s) => isTask(s, target.id));
+          const board = slots.flatMap((s): BoardSlot[] => {
+            if (!isTask(s, source.id)) return [s];
+            return pinned
+              ? []
+              : [{ index: s.index, ref: { kind: 'task', id: target.id, machine: null } }];
+          });
+          await r.boardSlots.replaceAll(board);
+          out.push({ board: { type: 'board.slots', slots: board } });
+        }
+
+        const summary = `Merged into ${targetKey}`;
+        const merged: Task = {
+          ...source,
+          lifecycle: 'dropped',
+          closedBy: actor,
+          closedAt: now,
+          closeSummary: summary,
+          closeEvidence: [],
+          review: null,
+          mergedInto: target.id,
+          updatedAt: now,
+        };
+        await r.tasks.update(merged);
+        upserted(out, merged);
+        await journal(
+          r,
+          out,
+          merged,
+          actor,
+          'lifecycle_changed',
+          { from: source.lifecycle, to: 'dropped', summary, mergedInto: target.id },
+          now,
+        );
+        await r.tasks.update(next);
+        upserted(out, next);
+        await journal(
+          r,
+          out,
+          next,
+          actor,
+          'merged',
+          { from: source.id, key: sourceKey, title: source.title },
+          now,
+        );
+        return { task: next, merged, stop };
+      }),
+
     /** Opens a closed task again, or takes a task out of Review; the comment is journalled. */
     reopenTask: (id: TaskId, comment: string, actor: Actor): Promise<Task> =>
       commit(async (r, out) => {
@@ -531,6 +818,8 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
           closeEvidence: [],
           review: null,
           stall: null,
+          // Open again, it is a task of its own: its links lead to it.
+          mergedInto: null,
           updatedAt: now,
         };
         await r.tasks.update(next);

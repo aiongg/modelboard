@@ -233,6 +233,9 @@
         task: (task) => {
           tasksStore.applyTask(task);
         },
+        merged: (task, merged) => {
+          tasksStore.applyMerge(task, merged);
+        },
         agent: (agent) => {
           tasksStore.applyAgent(agent);
         },

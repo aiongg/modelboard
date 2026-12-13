@@ -26,6 +26,7 @@ export const TASK_TOOL_NAMES = {
   show: 'show',
   close: 'close',
   closeOther: 'task_close',
+  merge: 'task_merge',
   handoff: 'handoff',
   create: 'task_create',
   list: 'task_list',

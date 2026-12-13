@@ -8,6 +8,7 @@ import * as tasks from './0012_tasks.ts';
 import * as pushSubscriptions from './0014_push_subscriptions.ts';
 import * as search from './0015_search.ts';
 import * as closeWindowlessChats from '../migrations/0016_close_windowless_chats.ts';
+import * as taskMergedInto from '../migrations/0017_task_merged_into.ts';
 
 /**
  * PostgreSQL's migrations. The baseline creates what SQLite's 0001-0008 end in; later migrations
@@ -23,4 +24,5 @@ export const postgresMigrations: Record<string, Migration> = {
   '0014_push_subscriptions': pushSubscriptions,
   '0015_search': search,
   '0016_close_windowless_chats': closeWindowlessChats,
+  '0017_task_merged_into': taskMergedInto,
 };

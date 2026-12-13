@@ -40,6 +40,7 @@ import type { FileShown } from '../lib/state/filesStore.svelte.ts';
 import type { ColdLimits } from '../lib/core/pickup.ts';
 import type { AskLineOption, ReportedCard } from '../lib/core/protocolLines.ts';
 import type { OpenInRail, RailTarget } from '../lib/core/railStack.ts';
+import type { MergeCandidate } from '../lib/core/taskMerge.ts';
 import type { AttachedItem, LiveDelta, OutgoingMessage } from '../lib/core/transcript.ts';
 
 // Shared prop types live in .ts files: typed linting cannot see types exported from .svelte.
@@ -602,6 +603,10 @@ export interface ContextRailView {
   readonly ownerReview: boolean;
   /** A live session that can be asked for a handoff now. */
   readonly canHandOff: boolean;
+  /** The task's key, `MD-39`. */
+  readonly key: string;
+  /** Open tasks of the project this one can merge into. */
+  readonly mergeCandidates: readonly MergeCandidate[];
   readonly subTasks: readonly RailTaskRow[];
   readonly agentSubTasks: readonly RailTaskRow[];
   readonly cards: readonly RailCardRow[];
@@ -624,5 +629,7 @@ export interface ContextRailActions {
   readonly onStar: (starred: boolean) => void;
   readonly onOwnerReview: (ownerReview: boolean) => void;
   readonly onHandOff: () => void;
+  /** Merges the task into `into`: its chats, cards and sub-tasks move there. */
+  readonly onMerge: (into: TaskId) => void;
   readonly onOpen: OpenInRail;
 }

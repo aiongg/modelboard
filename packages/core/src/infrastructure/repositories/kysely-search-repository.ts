@@ -67,6 +67,7 @@ export class KyselySearchRepository implements SearchRepository {
         'tasks.title',
         'tasks.state',
         'tasks.number',
+        'tasks.aliases',
         'projects.key',
       ])
       .where('tasks.id', '=', id)
@@ -84,8 +85,13 @@ export class KyselySearchRepository implements SearchRepository {
       return typeof text === 'string' ? [text] : [];
     });
     const key = task.key === null ? '' : `${task.key}-${String(task.number)} `;
+    // Earlier keys, such as those of tasks merged into this one, find it too.
+    const aliases = (JSON.parse(task.aliases) as unknown[]).filter(
+      (a): a is string => typeof a === 'string',
+    );
+    const keys = `${key}${aliases.map((a) => `${a} `).join('')}`;
     // Notes first, so a snippet starts with prose, not the key.
-    const body = `${noteText.join('\n')}\n${key}${task.state.replaceAll('_', ' ')}`;
+    const body = `${noteText.join('\n')}\n${keys}${task.state.replaceAll('_', ' ')}`;
     await this.#upsert('task', id, task.project_id, id, task.title, clip(body, BODY_MAX));
   }
 
@@ -115,6 +121,16 @@ export class KyselySearchRepository implements SearchRepository {
       cardTitle(row.kind, data),
       clip(dataTexts(data).join('\n'), BODY_MAX),
     );
+  }
+
+  /** The cards of task `from` moved to task `to`. */
+  async moveCards(from: string, to: string): Promise<void> {
+    await this.db
+      .updateTable('search_docs')
+      .set({ task_id: to })
+      .where('kind', '=', 'card')
+      .where('task_id', '=', from)
+      .execute();
   }
 
   async removeItem(id: string): Promise<void> {

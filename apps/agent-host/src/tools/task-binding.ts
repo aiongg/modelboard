@@ -37,6 +37,8 @@ export interface TaskToolDeps {
   board: BoardOperations;
   /** Sends an agent a message, starting its worker if need be. */
   sendMessage: (agentId: AgentId, input: InternalMessageInput) => Promise<void>;
+  /** Stops an agent's worker; nothing when none runs. */
+  stop: (agentId: AgentId) => Promise<void>;
   peer: PeerApi;
   clock: Clock;
   /** Absent until the runtime switches sessions on handoff (B2b). */

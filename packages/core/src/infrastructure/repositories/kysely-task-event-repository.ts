@@ -58,4 +58,12 @@ export class KyselyTaskEventRepository implements TaskEventRepository {
       .execute();
     return rows.flatMap(readable);
   }
+
+  async moveToTask(from: TaskId, to: TaskId): Promise<void> {
+    await this.db
+      .updateTable('task_events')
+      .set({ task_id: to })
+      .where('task_id', '=', from)
+      .execute();
+  }
 }

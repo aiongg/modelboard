@@ -226,6 +226,7 @@ const JOURNAL_PHRASES: Readonly<Record<TaskEventType, string>> = {
   review_requested: 'asked for review',
   lifecycle_changed: 'changed the lifecycle',
   compacted_without_handoff: 'compacted without a handoff',
+  merged: 'merged a task into this one',
 };
 
 const JOURNAL_DETAIL_MAX = 80;
@@ -233,7 +234,8 @@ const JOURNAL_DETAIL_MAX = 80;
 /** What a journal line says after its actor: "closed it: done", "asked: Which port?". */
 export const journalText = (event: Pick<TaskEvent, 'type' | 'payload'>): string => {
   const phrase = JOURNAL_PHRASES[event.type];
-  const { to, outcome, text } = event.payload;
+  const { to, outcome, text, key } = event.payload;
+  if (event.type === 'merged' && typeof key === 'string') return `merged ${key} into this task`;
   const detail = [to, outcome, text].find((v): v is string => typeof v === 'string' && v !== '');
   if (detail === undefined) return phrase;
   const short =

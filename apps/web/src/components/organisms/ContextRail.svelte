@@ -4,11 +4,13 @@
   import Check from '@lucide/svelte/icons/check';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import CircleSlash from '@lucide/svelte/icons/circle-slash';
+  import Merge from '@lucide/svelte/icons/merge';
   import MessageSquare from '@lucide/svelte/icons/message-square';
   import Play from '@lucide/svelte/icons/play';
   import Plus from '@lucide/svelte/icons/plus';
   import Star from '@lucide/svelte/icons/star';
   import UserCheck from '@lucide/svelte/icons/user-check';
+  import type { TaskId } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
   import { TASK_STATUS_LABEL } from '../../lib/core/taskFeed.ts';
   import { cardIcon } from '../../railCards/registry.ts';
@@ -20,6 +22,7 @@
   import ProjectKey from '../atoms/ProjectKey.svelte';
   import TaskStatusIcon from '../atoms/TaskStatusIcon.svelte';
   import RailNote from '../molecules/RailNote.svelte';
+  import TaskMergePicker from './TaskMergePicker.svelte';
   import type { ContextRailActions, ContextRailView, RailTaskRow } from '../types.ts';
 
   /**
@@ -37,9 +40,19 @@
     /** At the back row's end, e.g. "Open" for a sub-task. */
     contentAction?: Snippet | undefined;
     onBack: () => void;
+    /** Small screens: pickers show as bottom sheets. */
+    compact?: boolean;
   }
 
-  let { view, actions, content, contentTitle = '', contentAction, onBack }: Props = $props();
+  let {
+    view,
+    actions,
+    content,
+    contentTitle = '',
+    contentAction,
+    onBack,
+    compact = false,
+  }: Props = $props();
 
   const JOURNAL_SHOWN = 6;
 
@@ -49,6 +62,8 @@
   let summary = $state('');
   let doneAnchor = $state<HTMLElement>();
   let dropAnchor = $state<HTMLElement>();
+  let merging = $state(false);
+  let mergeAnchor = $state<HTMLElement>();
 
   const journal = $derived(allJournal ? view.journal : view.journal.slice(0, JOURNAL_SHOWN));
 
@@ -228,6 +243,41 @@
           <Button variant="outline" onclick={actions.onHandOff}>
             <Icon icon={ArrowRightLeft} size={14} />Hand off
           </Button>
+        {/if}
+        {#if view.open && view.mergeCandidates.length > 0}
+          <span class="anchor" bind:this={mergeAnchor}>
+            <Button
+              variant="outline"
+              onclick={() => {
+                merging = !merging;
+              }}
+            >
+              <Icon icon={Merge} size={14} />Merge into…
+            </Button>
+          </span>
+          <Popover
+            open={merging}
+            onClose={() => {
+              merging = false;
+            }}
+            label="Merge into another task"
+            title="Merge into…"
+            anchor={mergeAnchor}
+            width="340px"
+            sheet={compact}
+          >
+            <TaskMergePicker
+              sourceKey={view.key}
+              candidates={view.mergeCandidates}
+              onMerge={(into: TaskId) => {
+                merging = false;
+                actions.onMerge(into);
+              }}
+              onCancel={() => {
+                merging = false;
+              }}
+            />
+          </Popover>
         {/if}
       </div>
 

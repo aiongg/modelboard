@@ -63,6 +63,7 @@ const setup = async () => {
   const sent: { agentId: AgentId; input: InternalMessageInput }[] = [];
   const peerSends: PeerRequest[] = [];
   const handoffs: unknown[] = [];
+  const stopped: AgentId[] = [];
   /** Sends that fail before any goes through, as when a worker will not start. */
   const failing = { sends: 0 };
   const sendMessage = (agentId: AgentId, input: InternalMessageInput) => {
@@ -81,6 +82,10 @@ const setup = async () => {
     taskSessions: useCases.taskSessions,
     clock: systemClock,
     sendMessage,
+    stop: (agentId: AgentId) => {
+      stopped.push(agentId);
+      return Promise.resolve();
+    },
     peer: (request) => {
       peerSends.push(request);
       return Promise.resolve({ status: 202, body: null });
@@ -130,6 +135,7 @@ const setup = async () => {
     toolDeps,
     repos: deps.repos,
     failing,
+    stopped,
   };
 };
 
@@ -184,6 +190,27 @@ describe('task tools', () => {
     expect(detail.task.lifecycle).toBe('done');
     expect(protocolCallOf('mcp__modelboard__close')).toBe('close');
     expect(protocolCallOf('task_get')).toBeNull();
+  });
+
+  it('merge a duplicate task of the project into another, stopping a busy older session', async () => {
+    const { json, call, useCases, taskWithSession, repos, stopped } = await setup();
+    const older = await taskWithSession('Older');
+    const newer = await taskWithSession('Newer');
+    const { agent } = older;
+    await repos.agents.updateRuntime(agent.id, { ...agent, status: 'running' }, agent.updatedAt);
+    const result = await json(newer.agent.id, 'task_merge', {
+      from: older.task.id,
+      into: newer.task.id,
+    });
+    expect(result).toMatchObject({ taskId: newer.task.id, merged: older.task.id });
+    expect(stopped).toEqual([older.agent.id]);
+    const detail = await useCases.tasks.getTask(newer.task.id);
+    expect(detail.sessions.map((s) => s.id)).toEqual([older.agent.id, newer.agent.id]);
+    const again = await call(newer.agent.id, 'task_merge', {
+      from: newer.task.id,
+      into: newer.task.id,
+    });
+    expect(again.isError).toBe(true);
   });
 
   it('start sub-tasks with the task packet, up to 50 per tree', async () => {

@@ -6,6 +6,7 @@ import {
   ClosedTasksResponse,
   CreateTaskResponse,
   ListTasksResponse,
+  MergeTaskResponse,
   StartTaskSessionResponse,
   TaskDependenciesResponse,
   TaskDetailResponse,
@@ -55,6 +56,9 @@ export const createHttpTaskGateway = (http: HttpClient, routes?: MachineRoutes):
   },
   async reopenTask(id, comment) {
     return (await http.post(apiPaths.taskReopen(id), { comment }, TaskResponse)).task;
+  },
+  async mergeTask(id, into) {
+    return http.post(apiPaths.taskMerge(id), { into }, MergeTaskResponse);
   },
   async markSeen(id) {
     return (await http.post(apiPaths.taskSeen(id), {}, TaskResponse)).task;
