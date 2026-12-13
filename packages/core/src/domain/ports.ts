@@ -9,6 +9,7 @@ import type {
   AgentId,
   AgentRuntimeFields,
   AgentStatus,
+  SearchHit,
   Ask,
   AskId,
   Board,
@@ -284,6 +285,16 @@ export interface BoardSlotRepository {
   remove(refs: readonly BoardSlotRef[]): Promise<number>;
 }
 
+export interface SearchRepository {
+  /** Tasks, cards and chats matching every word of `query` (the last as a prefix), best first. */
+  search(query: string, projectId: ProjectId | undefined, limit: number): Promise<SearchHit[]>;
+  /**
+   * The assistant text around the message that posted the card, searched with the card. No
+   * writer calls it yet: transcripts are not in the database.
+   */
+  setCardContext(itemId: ItemId, text: string): Promise<void>;
+}
+
 export interface Repositories {
   projects: ProjectRepository;
   boards: BoardRepository;
@@ -299,6 +310,7 @@ export interface Repositories {
   asks: AskRepository;
   taskEvents: TaskEventRepository;
   boardSlots: BoardSlotRepository;
+  search: SearchRepository;
 }
 
 export interface TransactionRunner {

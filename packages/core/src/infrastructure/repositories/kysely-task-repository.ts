@@ -1,3 +1,4 @@
+import type { KyselySearchRepository } from './kysely-search-repository.ts';
 import { Task, TaskId } from '@modelboard/shared';
 import type { ProjectId } from '@modelboard/shared';
 import { sql } from 'kysely';
@@ -86,6 +87,7 @@ export class KyselyTaskRepository implements TaskRepository {
   constructor(
     private readonly db: Kysely<Database>,
     private readonly logger: RepositoryLogger = consoleLogger,
+    private readonly search?: KyselySearchRepository,
   ) {}
 
   /** A process on an earlier release leaves out tasks with values it does not know. */
@@ -207,9 +209,11 @@ export class KyselyTaskRepository implements TaskRepository {
 
   async insert(task: Task): Promise<void> {
     await this.db.insertInto('tasks').values(toRow(task)).execute();
+    await this.search?.reindexTask(task.id);
   }
 
   async update(task: Task): Promise<void> {
     await this.db.updateTable('tasks').set(updatable(task)).where('id', '=', task.id).execute();
+    await this.search?.reindexTask(task.id);
   }
 }
