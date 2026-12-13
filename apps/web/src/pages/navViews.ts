@@ -65,9 +65,8 @@ export const chatViews = (
   now: number,
 ): ChatView[] => {
   if (!board) return [];
-  const searching = query.trim() !== '';
-  return board.chats.flatMap(({ agent, closed }) => {
-    if (closed && !searching) return [];
+  const chats = [...agents.agents.values()].filter((a) => a.projectId === board.projectId);
+  return chats.flatMap((agent) => {
     const hit = hits?.has(agent.id) === true;
     if (!hit && !titleMatches(agent.title, query)) return [];
     return [

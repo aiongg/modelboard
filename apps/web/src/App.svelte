@@ -110,7 +110,7 @@
     SavedTimestamp,
   } from './lib/storage/savedRecords.ts';
   import { createLocalViewportStorage } from './lib/storage/localViewportStorage.ts';
-  import { SaveQueue } from './lib/sync/saveQueue.ts';
+  import { laneOf, SaveQueue } from './lib/sync/saveQueue.ts';
   import LoginPage from './pages/LoginPage.svelte';
   import ShellPage from './pages/ShellPage.svelte';
 
@@ -136,9 +136,9 @@
     gateway: boardGateway,
     journal: createLocalKeyedStorage('save', SavedOps),
     onPermanentFailure: (op, error) => {
-      console.error(`Dropped ${op.kind} for ${op.itemId}`, error);
+      console.error(`Dropped ${op.kind} for ${laneOf(op)}`, error);
       if (op.kind === 'pickUpAgent') agentsStore.pickUpFailed(op.fromAgentId, op.input, error);
-      // Show what the server has, e.g. the window another device reopened for the same chat.
+      // Show what the server has, e.g. an item another device changed meanwhile.
       boardStores.reloadAll();
       tasksStore.reloadDetails();
     },

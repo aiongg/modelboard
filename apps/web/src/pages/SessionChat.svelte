@@ -3,6 +3,7 @@
   import { untrack } from 'svelte';
   import AgentChat from '../components/organisms/AgentChat.svelte';
   import type { TranscriptTaskView } from '../components/types.ts';
+  import { chatViewPath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
     getBoardStores,
@@ -75,8 +76,11 @@
       agentId,
       projectId,
       openItem,
+      (next: AgentId) => {
+        router.navigate(chatViewPath(next));
+      },
       agentUploadActions(board, agents, uploads, projectId, agentId),
-      chatFileLinks(board, projects, projectId, agentId, () => camera.worldCentre, openItem),
+      chatFileLinks(board, projects, projectId, () => camera.worldCentre, openItem),
       () => {
         settings.loadQuotaFrom(quotaFrom.online());
       },

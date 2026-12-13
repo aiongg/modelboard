@@ -60,7 +60,7 @@ export const createHttpTaskGateway = (http: HttpClient, routes?: MachineRoutes):
     return (await http.post(apiPaths.taskSeen(id), {}, TaskResponse)).task;
   },
   async startSession(id, input) {
-    routes?.follow(id, [input.sessionId, input.itemId]);
+    routes?.follow(id, [input.sessionId]);
     return http.post(apiPaths.taskSessions(id), input, StartTaskSessionResponse);
   },
   async adopt(id, agentId) {

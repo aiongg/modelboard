@@ -1,0 +1,133 @@
+import {
+  DEFAULT_AGENT_TITLE,
+  EMPTY_USAGE,
+  newAgentId,
+  pickupTitle,
+  type Agent,
+  type AgentId,
+  type Settings,
+  type ProjectId,
+} from '@modelboard/shared';
+import { nowTimestamp } from '../core/clock.ts';
+import type { SaveQueue } from '../sync/saveQueue.ts';
+import type { AgentsStore } from './agentsStore.svelte.ts';
+
+/** Defaults a new agent starts with; the server fills in what is missing. */
+export type AgentDefaults = Pick<Settings, 'defaultModel' | 'defaultEffort' | 'defaultAccount'>;
+
+interface ProjectChatsDeps {
+  readonly projectId: ProjectId;
+  readonly queue: SaveQueue;
+  readonly agents: AgentsStore;
+}
+
+/** New chats of one project: started by the user, or picking up from another chat. */
+export class ProjectChats {
+  readonly #deps: ProjectChatsDeps;
+
+  constructor(deps: ProjectChatsDeps) {
+    this.#deps = deps;
+  }
+
+  /** Starts a chat with the defaults and returns its id. */
+  createChat(defaults: AgentDefaults): AgentId {
+    const agent = this.#addLocalAgent({
+      title: DEFAULT_AGENT_TITLE,
+      model: defaults.defaultModel,
+      effort: defaults.defaultEffort,
+      account: defaults.defaultAccount,
+      parentAgentId: null,
+    });
+    this.#deps.queue.enqueue({
+      kind: 'createAgent',
+      projectId: this.#deps.projectId,
+      input: {
+        agentId: agent.id,
+        model: agent.model,
+        effort: agent.effort,
+        ...(agent.account !== null && { account: agent.account }),
+      },
+    });
+    return agent.id;
+  }
+
+  /**
+   * Opens a new chat with `fromAgentId`'s model, effort and account, waiting on the pickup until
+   * the user continues, and moves the old chat's composer text and attachments into its
+   * composer. Returns the new chat's id.
+   */
+  pickUp(fromAgentId: AgentId): AgentId | null {
+    const { agents } = this.#deps;
+    const from = agents.get(fromAgentId);
+    if (!from) return null;
+    const agent = this.#addLocalAgent({
+      title: pickupTitle(from.title),
+      model: from.model,
+      effort: from.effort,
+      account: from.account,
+      parentAgentId: from.id,
+      pendingPickup: { agentId: from.id, itemId: null, title: from.title },
+    });
+    agents.addToDraft(agent.id, agents.takeDraft(fromAgentId));
+    this.#deps.queue.enqueue({
+      kind: 'pickUpAgent',
+      projectId: this.#deps.projectId,
+      fromAgentId,
+      input: { agentId: agent.id },
+      agent,
+    });
+    return agent.id;
+  }
+
+  /**
+   * Pickups of this project the server has not confirmed, e.g. queued before a reload: shows
+   * their chat, and the message of one an earlier release saved.
+   */
+  restorePickups(): void {
+    const { agents } = this.#deps;
+    for (const op of this.#deps.queue.pendingOps()) {
+      if (op.kind !== 'pickUpAgent' || op.projectId !== this.#deps.projectId) continue;
+      if (!agents.get(op.agent.id)) {
+        // An earlier release saved the agent without `pendingPickup`.
+        agents.addLocal({ ...op.agent, pendingPickup: op.agent.pendingPickup ?? null });
+      }
+      const { messageId, text = '', attachments = [] } = op.input;
+      if (messageId !== undefined) {
+        agents.showOutgoing(op.agent.id, {
+          id: messageId,
+          text,
+          createdAt: op.agent.createdAt,
+          attachments,
+          state: 'sending',
+          ...(op.pickedUpFrom && { pickedUpFrom: op.pickedUpFrom }),
+        });
+      }
+    }
+  }
+
+  #addLocalAgent(
+    fields: Pick<Agent, 'title' | 'model' | 'effort' | 'account' | 'parentAgentId'> &
+      Partial<Pick<Agent, 'pendingPickup'>>,
+  ): Agent {
+    const now = nowTimestamp();
+    const agent: Agent = {
+      id: newAgentId(),
+      projectId: this.#deps.projectId,
+      taskId: null,
+      role: null,
+      pendingPickup: null,
+      ...fields,
+      claudeSessionId: null,
+      status: 'idle',
+      turnStartedAt: null,
+      lastActivityAt: null,
+      usage: EMPTY_USAGE,
+      context: null,
+      handoff: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.#deps.agents.addLocal(agent);
+    return agent;
+  }
+}

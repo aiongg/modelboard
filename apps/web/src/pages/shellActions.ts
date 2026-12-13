@@ -1,4 +1,4 @@
-import { centredRect, type AgentId, type ProjectId } from '@modelboard/shared';
+import type { AgentId, ProjectId } from '@modelboard/shared';
 import type { ProjectChatView } from '../components/types.ts';
 import { tabAfterClose } from '../lib/core/tabs.ts';
 import type { Router } from '../lib/routing/router.svelte.ts';
@@ -34,7 +34,6 @@ export const shellActions = ({
   router,
   projects,
   devicePrefs,
-  camera,
   history,
   board: shownBoard,
   leaveNav,
@@ -52,7 +51,6 @@ export const shellActions = ({
     if (!board) return;
     leaveNav();
     const agentId = id as AgentId;
-    board.reopenAgent(agentId, centredRect(camera.worldCentre, board.newWindowSize('agent')));
     router.navigate(agentPath(board.projectId, agentId));
   };
 

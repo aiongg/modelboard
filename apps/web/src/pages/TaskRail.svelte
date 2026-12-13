@@ -168,7 +168,7 @@
       cards: railCards(cards).map(({ card, version }) => ({
         id: card.id,
         kind: card.kind,
-        title: itemLabel(card, sessionName).title,
+        title: itemLabel(card).title,
         age: formatAge(now - Date.parse(card.createdAt)),
         version,
       })),
@@ -306,7 +306,7 @@
     switch (target.kind) {
       case 'card': {
         const card = cardOf(target.cardId);
-        return card ? itemLabel(card, sessionName).title : 'Card';
+        return card ? itemLabel(card).title : 'Card';
       }
       case 'file': {
         const range =
@@ -341,8 +341,8 @@
       {loading}
       variant="chat"
       {agentTitle}
-      sentChip={(attached: AttachedItem) => sentChipView(board, agents, attached)}
-      writtenChip={(written: WrittenItem) => writtenChipView(board, agents, written)}
+      sentChip={(attached: AttachedItem) => sentChipView(board, attached)}
+      writtenChip={(written: WrittenItem) => writtenChipView(board, written)}
       loadStepEntries={(toolUseId: string) => agents.listStepEntries(agentId, toolUseId)}
     />
   {/if}

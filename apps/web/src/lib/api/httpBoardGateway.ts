@@ -3,7 +3,6 @@ import {
   BoardItemResponse,
   BoardSnapshotResponse,
   CreateAgentResponse,
-  ListClosedChatsResponse,
   PickUpAgentResponse,
 } from '@modelboard/shared';
 import type { BoardGateway } from '../ports/boardGateway.ts';
@@ -26,25 +25,12 @@ export const createHttpBoardGateway = (http: HttpClient, routes?: MachineRoutes)
     return (await http.post(apiPaths.boardItems(boardId), input, BoardItemResponse)).item;
   },
   createAgent(projectId, input) {
-    routes?.follow(projectId, [input.agentId, input.itemId]);
+    routes?.follow(projectId, [input.agentId]);
     return http.post(apiPaths.projectAgents(projectId), input, CreateAgentResponse);
   },
-  async openAgentWindow(agentId, input) {
-    routes?.follow(agentId, [input.itemId]);
-    return (await http.post(apiPaths.agentWindow(agentId), input, BoardItemResponse)).item;
-  },
   pickUpAgent(fromAgentId, input) {
-    routes?.follow(fromAgentId, [input.agentId, input.itemId]);
+    routes?.follow(fromAgentId, [input.agentId]);
     return http.post(apiPaths.agentPickup(fromAgentId), input, PickUpAgentResponse);
-  },
-  async listClosedChats(projectId, query) {
-    const path = apiPaths.projectClosedChats(projectId, query);
-    const { chats } = await http.get(path, ListClosedChatsResponse);
-    routes?.follow(
-      projectId,
-      chats.map((c) => c.agent.id),
-    );
-    return chats;
   },
   async updateItem(itemId, patch) {
     return (await http.patch(apiPaths.item(itemId), patch, BoardItemResponse)).item;

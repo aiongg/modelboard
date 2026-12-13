@@ -50,7 +50,6 @@
   import { itemRouteOf, pageRouteOf, showRoute } from './shellRoute.ts';
   import { barTabs } from './shellTabs.ts';
   import UsagePage from './UsagePage.svelte';
-  import ProjectPage from './ProjectPage.svelte';
 
   const auth = getAuthStore();
   const projects = getProjectsStore();
@@ -77,8 +76,6 @@
   const activeBoard = $derived(projects.activeId ? boards.get(projects.activeId) : null);
   const pageRoute = $derived(pageRouteOf(router));
   const itemRoute = $derived(itemRouteOf(pageRoute));
-  // Large screens focus the item's window on the board; small ones open it full screen.
-  const focusRoute = $derived(layout.compact ? null : itemRoute);
   const fullscreen = $derived(
     layout.compact && itemRoute?.projectId === projects.activeId ? itemRoute : null,
   );
@@ -147,7 +144,7 @@
     boardCommands
       ? () => {
           nav.leave();
-          boardCommands?.newChat('');
+          boardCommands.newChat('');
         }
       : undefined,
   );
@@ -358,19 +355,6 @@
         }}
       />
     </div>
-  {:else if projects.activeId}
-    <ProjectPage
-      projectId={projects.activeId}
-      {focusRoute}
-      {bindings}
-      {mac}
-      onCommands={(commands: BoardCommands | null) => {
-        boardCommands = commands;
-      }}
-      onSearchFiles={() => {
-        openOmni('/');
-      }}
-    />
   {:else if projects.loadState.kind === 'ready' && routeProjectId(router.route) === null}
     <EmptyPage onOpenFolder={picker.show} onSelectProject={selectProject} />
   {/if}

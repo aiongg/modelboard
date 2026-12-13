@@ -5,7 +5,6 @@ import type {
   CreateAgentInput,
   CreateBoardItemInput,
   ItemId,
-  OpenAgentWindowInput,
   PickUpAgentInput,
   UpdateBoardItemPatch,
   ProjectId,
@@ -17,8 +16,8 @@ import type { KeyedStorage } from '../ports/keyedStorage.ts';
 import { errorMessage, isRetryable } from '../ports/errors.ts';
 
 /**
- * A write waiting to reach the server. Each op belongs to one board item (an agent travels with
- * its window); ops for the same item run strictly in order, ops for different items run
+ * A write waiting to reach the server. Each op belongs to one board item or one new agent (its
+ * lane, `laneOf`); ops in the same lane run strictly in order, ops in different lanes run
  * independently.
  */
 export type SaveOp =
@@ -30,23 +29,15 @@ export type SaveOp =
     }
   | {
       readonly kind: 'createAgent';
-      readonly itemId: ItemId;
       readonly projectId: ProjectId;
       readonly input: CreateAgentInput;
     }
   | {
-      readonly kind: 'openAgentWindow';
-      readonly itemId: ItemId;
-      readonly agentId: AgentId;
-      readonly input: OpenAgentWindowInput;
-    }
-  | {
       /**
-       * Creates the agent and its window, waiting on the pickup. An earlier release saved ops
-       * that also send a first message (`input.messageId`), shown with `pickedUpFrom`.
+       * Creates the agent, waiting on the pickup. An earlier release saved ops that also send a
+       * first message (`input.messageId`), shown with `pickedUpFrom`.
        */
       readonly kind: 'pickUpAgent';
-      readonly itemId: ItemId;
       readonly projectId: ProjectId;
       readonly fromAgentId: AgentId;
       readonly input: PickUpAgentInput;
@@ -109,19 +100,9 @@ const defaultSchedule: Schedule = (fn, ms) => {
   };
 };
 
-const CREATES = new Set<SaveOp['kind']>([
-  'createItem',
-  'createAgent',
-  'openAgentWindow',
-  'pickUpAgent',
-]);
-
-const GEOMETRY_KEYS = new Set(['x', 'y', 'width', 'height']);
-
-const withGeometry = <T extends { readonly input: object }>(op: T, fields: object): T => ({
-  ...op,
-  input: { ...op.input, ...fields },
-});
+/** The lane of the op: the item it writes, or the agent it creates. */
+export const laneOf = (op: SaveOp): string =>
+  op.kind === 'createAgent' || op.kind === 'pickUpAgent' ? op.input.agentId : op.itemId;
 
 /** Folds `next` into `prev` when one request can carry both; PATCH carries absolute values. */
 export const coalesce = (prev: SaveOp, next: SaveOp): SaveOp | null => {
@@ -138,12 +119,6 @@ export const coalesce = (prev: SaveOp, next: SaveOp): SaveOp | null => {
       } as CreateBoardItemInput;
       return { ...prev, input };
     }
-    case 'createAgent':
-    case 'openAgentWindow':
-    case 'pickUpAgent':
-      // The create carries geometry but not z; anything else waits for its own PATCH.
-      if (data !== undefined || Object.keys(fields).some((k) => !GEOMETRY_KEYS.has(k))) return null;
-      return withGeometry(prev, fields);
     case 'updateItem': {
       const mergedData = prev.patch.data || data ? { ...prev.patch.data, ...data } : undefined;
       return {
@@ -151,6 +126,8 @@ export const coalesce = (prev: SaveOp, next: SaveOp): SaveOp | null => {
         patch: { ...prev.patch, ...fields, ...(mergedData && { data: mergedData }) },
       };
     }
+    case 'createAgent':
+    case 'pickUpAgent':
     case 'deleteItem':
       return null;
   }
@@ -196,16 +173,12 @@ export class SaveQueue {
   }
 
   enqueue(op: SaveOp, options: EnqueueOptions = {}): void {
-    const key = op.itemId;
+    const key = laneOf(op);
     const lane = this.#lane(key);
 
     if (op.kind === 'deleteItem') {
-      // A pickup still goes, and the chat ends up closed: the text moved into its composer, or
-      // the message an earlier release's op carries, stays with it.
-      const pickups = lane.pending.filter((p) => p.kind === 'pickUpAgent');
-      const neverSent =
-        pickups.length === 0 && !lane.sent && lane.pending.some((p) => CREATES.has(p.kind));
-      lane.pending = neverSent ? [] : [...pickups, op];
+      const neverSent = !lane.sent && lane.pending.some((p) => p.kind === 'createItem');
+      lane.pending = neverSent ? [] : [op];
     } else {
       const last = lane.pending.at(-1);
       const merged = last ? coalesce(last, op) : null;
@@ -391,9 +364,6 @@ export class SaveQueue {
         return;
       case 'createAgent':
         await this.#gateway.createAgent(op.projectId, op.input);
-        return;
-      case 'openAgentWindow':
-        await this.#gateway.openAgentWindow(op.agentId, op.input);
         return;
       case 'pickUpAgent':
         await this.#gateway.pickUpAgent(op.fromAgentId, op.input);

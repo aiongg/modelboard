@@ -41,7 +41,6 @@ import type { FileShown } from '../lib/state/filesStore.svelte.ts';
 import type { ColdLimits } from '../lib/core/pickup.ts';
 import type { AskLineOption, ReportedCard } from '../lib/core/protocolLines.ts';
 import type { OpenInRail, RailTarget } from '../lib/core/railStack.ts';
-import type { ShortcutId } from '../lib/core/shortcuts.ts';
 import type { AttachedItem, LiveDelta, OutgoingMessage } from '../lib/core/transcript.ts';
 
 // Shared prop types live in .ts files: typed linting cannot see types exported from .svelte.
@@ -65,17 +64,6 @@ export interface MenuRow {
   submenu?: Snippet<[close: () => void]> | undefined;
   /** Runs after the menu has closed. */
   onSelect?: (() => void) | undefined;
-}
-
-/** A tool is data: the rail renders one button per definition. */
-export interface ToolDefinition<Id extends string> {
-  readonly id: Id;
-  readonly label: string;
-  readonly icon: IconComponent;
-  /** The global shortcut that does what the tool does. */
-  readonly shortcut: ShortcutId | null;
-  /** `primary` tools are filled with the accent colour and set apart from the rest. */
-  readonly variant?: 'primary';
 }
 
 export interface SelectOption {
@@ -153,16 +141,6 @@ export interface TabView {
   readonly badgeLabel: string;
 }
 
-/** The close button of a window selected on a small screen. */
-export interface WindowRemoval {
-  readonly label: string;
-  readonly icon: IconComponent;
-  /** What would be lost, asked before removing; null removes at once. */
-  readonly warning: string | null;
-  readonly confirmLabel: string;
-  readonly run: () => void;
-}
-
 /** What a board window hands to its content. */
 export interface WindowControls {
   /** Attach to the title bar or grip: dragging it moves the window. */
@@ -181,27 +159,6 @@ export interface ChipUpload {
   readonly progress: number;
   /** Why it failed; null while it uploads. */
   readonly error: string | null;
-}
-
-/**
- * A zoomed-out window on a large screen: its read-only preview, laid out larger, covers the
- * window, and the whole surface moves it or zooms to it.
- */
-export interface WindowCard {
-  /** Accessible name of the surface. */
-  readonly label: string;
-  /** How much larger the preview lays out its content (`overviewScale`). */
-  readonly scale: number;
-  readonly content: Snippet<[WindowControls]>;
-  /** Replaces the preview when the board is too far out for any content. */
-  readonly title: WindowTitle | null;
-}
-
-export interface WindowTitle {
-  readonly icon: IconComponent;
-  readonly title: string;
-  /** A note's colour; null for the surface colour. */
-  readonly background: string | null;
 }
 
 /** A board item as a chip shows it, with its kind's icon. */

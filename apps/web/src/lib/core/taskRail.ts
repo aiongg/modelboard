@@ -129,7 +129,7 @@ export const earlierVersions = (cards: readonly BoardItem[], id: ItemId): BoardI
 export const railCards = (cards: readonly BoardItem[]): RailCardRow[] => {
   const replaced = new Set(cards.flatMap((c) => (c.supersedesId ? [c.supersedesId] : [])));
   return cards
-    .filter((c) => c.kind !== 'note' && c.kind !== 'agent' && !replaced.has(c.id))
+    .filter((c) => c.kind !== 'note' && !replaced.has(c.id))
     .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt))
     .map((card) => ({ card, version: earlierVersions(cards, card.id).length + 1 }));
 };

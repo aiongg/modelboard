@@ -36,21 +36,27 @@ export const SavedMessage = z.object({
   pickedUpFrom: z.object({ itemId: z.string().nullable(), title: z.string() }).optional(),
 }) as unknown as z.ZodType<StoredMessage>;
 
+const SavedItemOp = z.looseObject({
+  kind: z.enum(['createItem', 'updateItem', 'deleteItem']),
+  itemId: z.string(),
+});
+const SavedAgentOp = z.looseObject({
+  kind: z.enum(['createAgent', 'pickUpAgent']),
+  input: z.looseObject({ agentId: z.string() }),
+});
+
+/** An earlier release also saved ops that put a chat's window back; they are dropped. */
+const withoutWindowOps = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.filter(
+        (op: unknown) =>
+          typeof op !== 'object' || op === null || !('kind' in op) || op.kind !== 'openAgentWindow',
+      )
+    : value;
+
 export const SavedOps = z.preprocess(
-  withProjectNames,
-  z.array(
-    z.looseObject({
-      kind: z.enum([
-        'createItem',
-        'createAgent',
-        'openAgentWindow',
-        'pickUpAgent',
-        'updateItem',
-        'deleteItem',
-      ]),
-      itemId: z.string(),
-    }),
-  ),
+  (value) => withoutWindowOps(withProjectNames(value)),
+  z.array(z.union([SavedItemOp, SavedAgentOp])),
 ) as unknown as z.ZodType<SaveOp[]>;
 
 export const SavedTimestamp = z.iso.datetime() as unknown as z.ZodType<Timestamp>;

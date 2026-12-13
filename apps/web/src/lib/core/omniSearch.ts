@@ -106,8 +106,7 @@ const KIND_WEIGHT: Readonly<Record<OmniTarget['kind'], number>> = {
   folder: -4,
 };
 
-const isChat = (target: OmniTarget): boolean =>
-  target.kind === 'chat' || (target.kind === 'window' && target.itemKind === 'agent');
+const isChat = (target: OmniTarget): boolean => target.kind === 'chat';
 
 const inScope = (target: OmniTarget, scope: OmniScope): boolean => {
   switch (scope) {

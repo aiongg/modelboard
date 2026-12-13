@@ -1,4 +1,4 @@
-import type { Board, BoardSnapshotResponse, ProjectId } from '@modelboard/shared';
+import type { BoardSnapshotResponse, ProjectId } from '@modelboard/shared';
 import { missingIds } from '../core/fieldSet.ts';
 import type { BoardGateway } from '../ports/boardGateway.ts';
 import { errorMessage } from '../ports/errors.ts';
@@ -15,8 +15,8 @@ interface BoardSyncDeps {
   readonly gateway: BoardGateway;
   readonly agents: AgentsStore;
   readonly items: BoardItems;
-  /** Shows the pickups of `board` the server has not confirmed yet. */
-  readonly restorePickups: (board: Board) => void;
+  /** Shows the pickups of the project the server has not confirmed yet. */
+  readonly restorePickups: () => void;
 }
 
 /** Fetches a board's snapshot and merges it into the local items, and tracks whether it is live. */
@@ -98,6 +98,6 @@ export class BoardSync {
     for (const id of missingIds(items.items.keys(), snapshot.items)) items.applyRemoteDelete(id);
     for (const item of snapshot.items) items.applyRemoteItem(item);
     for (const agent of snapshot.agents) agents.upsert(agent);
-    this.#deps.restorePickups(snapshot.board);
+    this.#deps.restorePickups();
   }
 }

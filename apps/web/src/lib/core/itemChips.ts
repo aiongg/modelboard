@@ -1,5 +1,5 @@
 import { diffLabel, fileName, noteFirstLine, selectionRange } from '@modelboard/shared';
-import type { AgentId, BoardItem, ItemId, ItemKind } from '@modelboard/shared';
+import type { BoardItem, ItemId, ItemKind } from '@modelboard/shared';
 import type { WrittenItem } from './boardWrites.ts';
 import type { AttachedItem } from './transcript.ts';
 
@@ -22,17 +22,12 @@ export interface ItemChip {
 
 const REMOVED_TITLE = 'Removed item';
 
-export const itemLabel = (
-  item: BoardItem,
-  agentTitle: (id: AgentId) => string | null,
-): ItemLabel => {
+export const itemLabel = (item: BoardItem): ItemLabel => {
   switch (item.kind) {
     case 'note':
       return { kind: 'note', title: noteFirstLine(item.data.text) ?? 'Empty note' };
     case 'github':
       return { kind: 'github', title: item.data.title ?? item.data.repo };
-    case 'agent':
-      return { kind: 'agent', title: agentTitle(item.data.agentId) ?? 'Agent' };
     case 'diff':
       return { kind: 'diff', title: `Diff ${diffLabel(item.data)}` };
     case 'file':

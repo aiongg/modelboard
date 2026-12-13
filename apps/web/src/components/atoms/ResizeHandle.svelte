@@ -1,9 +1,8 @@
 <script lang="ts">
   import type { Attachment } from 'svelte/attachments';
-  import type { ResizeEdge } from '../../lib/core/windowGeometry.ts';
 
   interface Props {
-    edge: ResizeEdge;
+    edge: 'e' | 'w';
     /** Drag behaviour, attached to the handle. */
     attach: Attachment<HTMLElement>;
   }

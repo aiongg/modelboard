@@ -2,7 +2,6 @@
   import ChartColumn from '@lucide/svelte/icons/chart-column';
   import HistoryIcon from '@lucide/svelte/icons/history';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
-  import Bot from '@lucide/svelte/icons/bot';
   import Command from '@lucide/svelte/icons/command';
   import File from '@lucide/svelte/icons/file';
   import FileCode from '@lucide/svelte/icons/file-code';
@@ -140,8 +139,6 @@
         return { icon: ChartColumn, kind: 'Screen' };
       case 'window':
         switch (target.itemKind) {
-          case 'agent':
-            return { icon: Bot, kind: 'Chat' };
           case 'note':
             return { icon: StickyNote, kind: 'Note' };
           case 'file':

@@ -45,14 +45,16 @@ export const chatAttention = (
 ): ChatAttention[] => {
   const live = board?.live ? board : null;
   const shown = live
-    ? live.chats.map(({ agent, closed }) => attention(agent, closed, agents.activity(agent)))
+    ? [...agents.agents.values()]
+        .filter((agent) => agent.projectId === live.projectId)
+        .map((agent) => attention(agent, false, agents.activity(agent)))
     : [];
   const others = chatActivity.chats
     .filter((c) => c.projectId !== live?.projectId)
     .map((c) =>
       attention(
         c,
-        c.closed,
+        false,
         agentActivity({
           status: c.status,
           lastActivityAt: newsEndedAt(c),

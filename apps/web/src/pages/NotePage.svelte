@@ -4,8 +4,7 @@
   import ItemFullscreen from '../components/templates/ItemFullscreen.svelte';
   import { splitNoteTitle } from '../lib/core/noteTitle.ts';
   import { agentPath, projectPath } from '../lib/routing/routes.ts';
-  import { getAgentsStore, getBoardStores, getRouter } from '../lib/state/context.ts';
-  import { agentChipView } from './itemChips.ts';
+  import { getBoardStores, getRouter } from '../lib/state/context.ts';
   import { backToBoard } from './itemRoutes.ts';
 
   interface Props {
@@ -15,7 +14,6 @@
 
   let { projectId, itemId }: Props = $props();
 
-  const agents = getAgentsStore();
   const boards = getBoardStores();
   const router = getRouter();
 
@@ -25,7 +23,6 @@
     return item?.kind === 'note' ? item : null;
   });
   const sourceId = $derived(note?.data.source?.agentId ?? null);
-  const source = $derived(sourceId === null ? null : agentChipView(board, agents, sourceId));
 
   const title = $derived((note && splitNoteTitle(note.data.text).title) ?? 'Note');
 
@@ -54,7 +51,7 @@
     <NoteScreen
       text={note.data.text}
       color={note.data.color}
-      {source}
+      source={null}
       onOpenSource={() => {
         if (sourceId !== null) router.navigate(agentPath(projectId, sourceId));
       }}

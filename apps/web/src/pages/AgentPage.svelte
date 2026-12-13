@@ -5,7 +5,7 @@
   import IconButton from '../components/atoms/IconButton.svelte';
   import AgentChat from '../components/organisms/AgentChat.svelte';
   import ItemFullscreen from '../components/templates/ItemFullscreen.svelte';
-  import { projectPath } from '../lib/routing/routes.ts';
+  import { agentPath, projectPath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
     getBoardStores,
@@ -65,12 +65,14 @@
       agentId,
       projectId,
       openItem,
+      (next: AgentId) => {
+        router.navigate(agentPath(projectId, next));
+      },
       agentUploadActions(board, agents, uploads, projectId, agentId),
       chatFileLinks(
         board,
         projects,
         projectId,
-        agentId,
         () => camera.worldCentre,
         (itemId) => {
           const item = board.items.get(itemId);
@@ -106,10 +108,6 @@
   // A link to an agent this board doesn't have goes to the board, and the Chat tab forgets it.
   $effect(() => {
     if (board.loadState.kind !== 'ready' || agents.get(agentId)) return;
-    const onBoard = [...board.items.values()].some(
-      (i) => i.kind === 'agent' && i.data.agentId === agentId,
-    );
-    if (onBoard) return;
     untrack(() => {
       if (devicePrefs.lastChat?.agentId === agentId) devicePrefs.setLastChat(null);
     });

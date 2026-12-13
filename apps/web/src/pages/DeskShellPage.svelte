@@ -226,23 +226,13 @@
       picker.show();
       return;
     }
-    const board = boards.get(projectId);
-    board.ensureLoaded();
-    const start = () => {
-      const size = board.newWindowSize('agent');
-      const defaults = settings.of(projects.machineOf(projectId)).settings;
-      const itemId = board.createAgent(board.freeRectNear({ x: 0, y: 0 }, size), defaults);
-      const item = itemId === null ? undefined : board.items.get(itemId);
-      if (item?.kind !== 'agent') return;
-      const agentId = item.data.agentId;
-      if (at) {
-        slots.place({ kind: 'chat', id: agentId, machine: projects.machineOf(projectId) }, at.slot);
-        zoomHandoff.open(navKey('chat', agentId), at.from);
-      }
-      router.navigate(chatViewPath(agentId));
-    };
-    if (board.loadState.kind === 'ready') start();
-    else void board.load().then(start);
+    const defaults = settings.of(projects.machineOf(projectId)).settings;
+    const agentId = boards.get(projectId).createChat(defaults);
+    if (at) {
+      slots.place({ kind: 'chat', id: agentId, machine: projects.machineOf(projectId) }, at.slot);
+      zoomHandoff.open(navKey('chat', agentId), at.from);
+    }
+    router.navigate(chatViewPath(agentId));
   }
 
   let searchElement = $state<HTMLInputElement | undefined>();

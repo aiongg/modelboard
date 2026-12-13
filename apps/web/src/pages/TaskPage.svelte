@@ -70,12 +70,7 @@
   const chatTask = $derived(
     sessionId === null
       ? undefined
-      : transcriptTaskView(
-          { tasks, asks, projects, agents, drafts },
-          taskId,
-          sessionId,
-          railNav.open,
-        ),
+      : transcriptTaskView({ tasks, asks, projects, drafts }, taskId, sessionId, railNav.open),
   );
 
   $effect(() => {

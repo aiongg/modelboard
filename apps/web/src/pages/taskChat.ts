@@ -14,7 +14,6 @@ import {
 import type { AskView, OpenInRail, TranscriptTaskView } from '../components/types.ts';
 import { itemLabel } from '../lib/core/itemChips.ts';
 import type { ReportedCard } from '../lib/core/protocolLines.ts';
-import type { AgentsStore } from '../lib/state/agentsStore.svelte.ts';
 import type { AsksStore } from '../lib/state/asksStore.svelte.ts';
 import type { ProjectsStore } from '../lib/state/projectsStore.svelte.ts';
 import type { TasksStore } from '../lib/state/tasksStore.svelte.ts';
@@ -25,7 +24,6 @@ export interface TaskChatDeps {
   readonly tasks: TasksStore;
   readonly asks: AsksStore;
   readonly projects: ProjectsStore;
-  readonly agents: Pick<AgentsStore, 'get'>;
   readonly drafts: TextDrafts;
 }
 
@@ -58,9 +56,8 @@ export const transcriptTaskView = (
   sessionId: AgentId,
   openInRail: OpenInRail | undefined,
 ): TranscriptTaskView => {
-  const { tasks, asks, projects, agents, drafts } = deps;
+  const { tasks, asks, projects, drafts } = deps;
   const cards = () => tasks.detail(taskId)?.cards ?? [];
-  const agentTitle = (id: AgentId) => agents.get(id)?.title ?? null;
   return {
     ask: (id: AskId): AskView | null => {
       const ask = asks.get(id);
@@ -92,7 +89,7 @@ export const transcriptTaskView = (
     },
     cardChip: (card: ReportedCard) => {
       const known = card.cardId === null ? undefined : cards().find((c) => c.id === card.cardId);
-      const label = known ? itemLabel(known, agentTitle) : null;
+      const label = known ? itemLabel(known) : null;
       const kind = label?.kind ?? ItemKind.safeParse(card.kind).data ?? null;
       return {
         itemId: card.cardId ?? (`${card.kind}:${card.title ?? ''}` as BoardItem['id']),

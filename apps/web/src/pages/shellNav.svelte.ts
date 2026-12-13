@@ -123,7 +123,7 @@ export class ShellNav {
       if (!board || query === '') return;
       let current = true;
       const timer = setTimeout(() => {
-        board.searchClosedChats(query).then(
+        Promise.resolve([]).then(
           (chats) => {
             if (!current) return;
             this.#chatHits = {

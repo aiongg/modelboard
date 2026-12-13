@@ -83,14 +83,14 @@ export const agentChatData = (
     get attachments() {
       return (agents.draftAttachments.get(id) ?? NO_ATTACHMENTS).map(({ itemId }) => {
         const upload = uploads.states.get(itemId);
-        const chip = draftChipView(board, agents, itemId);
+        const chip = draftChipView(board, itemId);
         return upload
           ? { ...chip, upload: { progress: upload.progress, error: upload.error } }
           : chip;
       });
     },
-    sentChip: (attached) => sentChipView(board, agents, attached),
-    writtenChip: (written) => writtenChipView(board, agents, written),
+    sentChip: (attached) => sentChipView(board, attached),
+    writtenChip: (written) => writtenChipView(board, written),
     get outbox() {
       return agents.outbox.get(id) ?? NO_MESSAGES;
     },
@@ -142,7 +142,7 @@ export const quotaSources = (machines: MachinesStore) => ({
   ],
 });
 
-/** `onOpenItem` also shows the new chat after a pickup. */
+/** `onOpenChat` shows the new chat after a pickup. */
 export const agentChatActions = (
   agents: AgentsStore,
   board: BoardStore,
@@ -150,6 +150,7 @@ export const agentChatActions = (
   id: AgentId,
   projectId: ProjectId,
   onOpenItem: (itemId: ItemId) => void,
+  onOpenChat: (agentId: AgentId) => void,
   uploadActions: AgentUploadActions,
   links: Pick<AgentChatActions, 'linkFile' | 'onOpenFile'>,
   onNeedQuota: () => void,
@@ -173,8 +174,8 @@ export const agentChatActions = (
     agents.send(id, text);
   },
   onPickUp: () => {
-    const itemId = board.pickUp(id);
-    if (itemId) onOpenItem(itemId);
+    const next = board.pickUp(id);
+    if (next) onOpenChat(next);
   },
   onHandOff: () => {
     agents.handOff(id);

@@ -153,19 +153,18 @@
     const board = projectId === null ? null : boards.get(projectId);
     if (board) {
       for (const item of board.items.values()) {
-        const label = itemLabel(item, (id) => agents.get(id)?.title ?? null);
-        const agent = item.kind === 'agent' ? agents.get(item.data.agentId) : undefined;
+        const label = itemLabel(item);
         list.push({
           key: `window:${item.id}`,
           target: { kind: 'window', itemId: item.id, itemKind: item.kind },
           title: label.title,
           detail: item.kind === 'file' && item.data.path !== '' ? item.data.path : null,
           current: true,
-          recentAt: agent ? recentAt(chatActivityAt(agent)) : null,
+          recentAt: null,
         });
       }
-      for (const { agent, closed } of board.chats) {
-        if (!closed) continue;
+      for (const agent of agents.agents.values()) {
+        if (agent.projectId !== projectId) continue;
         list.push({
           key: `chat:${agent.id}`,
           target: { kind: 'chat', agentId: agent.id },
