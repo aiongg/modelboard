@@ -1,214 +1,224 @@
 <script lang="ts">
-  import FolderOpen from '@lucide/svelte/icons/folder-open';
-  import Pin from '@lucide/svelte/icons/pin';
-  import X from '@lucide/svelte/icons/x';
+  import Archive from '@lucide/svelte/icons/archive';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import LayoutGrid from '@lucide/svelte/icons/layout-grid';
+  import Plus from '@lucide/svelte/icons/plus';
+  import type { ProjectId } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
-  import { baseName } from '../../lib/core/tabs.ts';
-  import Button from '../atoms/Button.svelte';
-  import Dialog from '../atoms/Dialog.svelte';
+  import type { Attachment } from 'svelte/attachments';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
   import TextInput from '../atoms/TextInput.svelte';
-  import ChatListItem from '../molecules/ChatListItem.svelte';
-  import NavSection from '../molecules/NavSection.svelte';
-  import ProjectListItem from '../molecules/ProjectListItem.svelte';
-  import type { ChatView, ProjectChatView, ProjectView } from '../types.ts';
+  import NavItemRow from '../molecules/NavItemRow.svelte';
+  import type { NavItemView, ProjectChipView } from '../types.ts';
 
   interface Props {
-    /** A column beside the page; otherwise a drawer over it. */
-    pinned: boolean;
-    /** The drawer is open; unused while pinned. */
-    open: boolean;
-    onClose: () => void;
-    /** Pins or unpins the navigation; without it there is no pin button. */
-    onPinnedChange?: ((pinned: boolean) => void) | undefined;
-    /** Search text over chats and projects. */
+    /** The board is on screen. */
+    onBoardPage: boolean;
+    /** `navKey` of the task or chat on screen. */
+    currentId: string | null;
+    /** The Closed list is on screen. */
+    onClosedPage: boolean;
     query: string;
     onQuery: (query: string) => void;
-    /** Chats of every project that need the user (matching the query), most urgent first. */
-    needsYou: readonly ProjectChatView[];
-    onSelectNeedsYou: (chat: ProjectChatView) => void;
-    /** Label of the project whose chats are listed; null when none is shown. */
-    chatsProject: string | null;
-    /** The shown project's chats matching the query, newest activity first. */
-    chats: readonly ChatView[];
-    /** Message search for the query is still running. */
-    searchingChats: boolean;
-    /** Projects matching the query: open ones first, then by recent use. */
-    projects: readonly ProjectView[];
-    onSelectChat: (id: string) => void;
-    onSelectProject: (id: string) => void;
-    onOpenFolder: () => void;
-    /** Pinned to the bottom (settings, log out). */
-    footer?: Snippet;
+    /** Text of the search field's shortcut, e.g. "/". */
+    searchHint?: string | undefined;
+    projects: readonly ProjectChipView[];
+    /** The project the lists are narrowed to; null for all. */
+    projectFilter: ProjectId | null;
+    onProjectFilter: (id: ProjectId | null) => void;
+    recent: readonly NavItemView[];
+    todos: readonly NavItemView[];
+    /** Every open task and chat. */
+    all: readonly NavItemView[];
+    /** Matches of a search, shown instead of the lists while the query is not empty. */
+    results: readonly NavItemView[];
+    onSelect: (item: NavItemView) => void;
+    onBoard: () => void;
+    onNew: () => void;
+    onClosed: () => void;
+    /** Makes each row draggable, e.g. onto the board. */
+    dragRow?: ((item: NavItemView) => Attachment<HTMLElement>) | undefined;
+    /** Below Closed: settings and the other pages. */
+    footer: Snippet;
+    /** The search field, for focusing it with `/` or Mod+K. */
+    searchElement?: HTMLInputElement | undefined;
   }
 
   let {
-    pinned,
-    open,
-    onClose,
-    onPinnedChange,
+    onBoardPage,
+    currentId,
+    onClosedPage,
     query,
     onQuery,
-    needsYou,
-    onSelectNeedsYou,
-    chatsProject,
-    chats,
-    searchingChats,
+    searchHint,
     projects,
-    onSelectChat,
-    onSelectProject,
-    onOpenFolder,
+    projectFilter,
+    onProjectFilter,
+    recent,
+    todos,
+    all,
+    results,
+    onSelect,
+    onBoard,
+    onNew,
+    onClosed,
+    dragRow,
     footer,
+    searchElement = $bindable(),
   }: Props = $props();
 
-  /** Rows a section shows before "Show all"; a search shows every match. */
-  const NEEDS_YOU_SHOWN = 5;
-  const CHATS_SHOWN = 5;
-  const PROJECTS_SHOWN = 5;
+  let todosOpen = $state(false);
+  let allOpen = $state(false);
 
   const searching = $derived(query.trim() !== '');
 
   function onSearchKeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape' && query !== '') {
+      event.preventDefault();
+      onQuery('');
+      return;
+    }
     if (event.key !== 'Enter') return;
-    const chat = chats[0];
-    const project = projects[0];
-    if (!chat && !project) return;
+    const first = results[0];
+    if (!first) return;
     event.preventDefault();
-    if (chat) onSelectChat(chat.id);
-    else if (project) onSelectProject(project.id);
+    onSelect(first);
   }
 </script>
 
-{#snippet content()}
-  <header class="header">
-    <span class="brand">Modelboard</span>
-    {#if onPinnedChange}
-      <IconButton
-        icon={Pin}
-        filled={pinned}
-        label={pinned ? 'Unpin menu' : 'Pin menu'}
-        size="sm"
-        active={pinned}
-        aria-pressed={pinned}
-        onclick={() => {
-          onPinnedChange(!pinned);
+{#snippet rows(items: readonly NavItemView[])}
+  <div class="rows">
+    {#each items as item (item.id)}
+      <NavItemRow
+        {item}
+        current={item.id === currentId}
+        onSelect={() => {
+          onSelect(item);
         }}
+        drag={dragRow?.(item)}
       />
+    {/each}
+  </div>
+{/snippet}
+
+{#snippet fold(label: string, items: readonly NavItemView[], open: boolean, toggle: () => void)}
+  <section class="section">
+    <button type="button" class="fold" aria-expanded={open} onclick={toggle}>
+      <span class="chevron" class:open><Icon icon={ChevronRight} size={14} /></span>
+      <span class="heading">{label}</span>
+      <span class="count">{items.length}</span>
+    </button>
+    {#if open}
+      {#if items.length > 0}
+        {@render rows(items)}
+      {:else}
+        <p class="empty">None.</p>
+      {/if}
     {/if}
-    {#if !pinned}
-      <IconButton icon={X} label="Close menu" size="sm" onclick={onClose} />
-    {/if}
-  </header>
+  </section>
+{/snippet}
+
+<nav class="nav" aria-label="Tasks and chats">
+  <div class="top">
+    <!-- The shell's side nav toggle sits in this space. -->
+    <span class="toggle-space"></span>
+    <button
+      type="button"
+      class="board-link"
+      class:current={onBoardPage}
+      aria-current={onBoardPage ? 'page' : undefined}
+      onclick={onBoard}
+    >
+      <Icon icon={LayoutGrid} size={16} />
+      Board
+    </button>
+    <IconButton icon={Plus} label="New" size="sm" onclick={onNew} />
+  </div>
+
   <div class="search">
     <TextInput
       type="search"
-      placeholder="Search chats and folders"
-      aria-label="Search chats by title or message, and folders by path"
+      placeholder={searchHint ? `Search  ${searchHint}` : 'Search'}
+      aria-label="Search tasks and chats"
+      bind:element={searchElement}
       bind:value={() => query, onQuery}
       onkeydown={onSearchKeydown}
     />
   </div>
-  <div class="sections">
-    {#if needsYou.length > 0}
-      <NavSection label="Needs you" items={needsYou} limit={searching ? null : NEEDS_YOU_SHOWN}>
-        {#snippet row(chat: ProjectChatView)}
-          <ChatListItem
-            title={chat.title}
-            elapsed={chat.elapsed}
-            snippet={null}
-            activity={chat.activity}
-            status={chat.status}
-            turnStartedAt={chat.turnStartedAt}
-            closed={chat.closed}
-            project={chat.project}
-            showStatus
-            onSelect={() => {
-              onSelectNeedsYou(chat);
-            }}
-          />
-        {/snippet}
-      </NavSection>
-    {/if}
 
-    <NavSection
-      label="Chats"
-      detail={chatsProject ?? undefined}
-      items={chats}
-      limit={searching ? null : CHATS_SHOWN}
-    >
-      {#snippet row(chat: ChatView)}
-        <ChatListItem
-          title={chat.title}
-          elapsed={chat.elapsed}
-          snippet={chat.snippet}
-          activity={chat.activity}
-          status={chat.status}
-          turnStartedAt={chat.turnStartedAt}
-          closed={chat.closed}
-          onSelect={() => {
-            onSelectChat(chat.id);
+  {#if projects.length > 1}
+    <div class="chips" role="group" aria-label="Project">
+      <button
+        type="button"
+        class="chip"
+        aria-pressed={projectFilter === null}
+        onclick={() => {
+          onProjectFilter(null);
+        }}
+      >
+        All
+      </button>
+      {#each projects as project (project.id)}
+        <button
+          type="button"
+          class="chip"
+          style:--project="var(--project-{project.color})"
+          title={project.label}
+          aria-pressed={projectFilter === project.id}
+          onclick={() => {
+            onProjectFilter(projectFilter === project.id ? null : project.id);
           }}
-        />
-      {/snippet}
-      {#snippet empty()}
-        <p class="empty">
-          {#if chatsProject === null}
-            Open a project to see its chats.
-          {:else if !searching}
-            No open chats in this project.
-          {:else if searchingChats}
-            Searching messages…
-          {:else}
-            No chat matches.
-          {/if}
-        </p>
-      {/snippet}
-      {#snippet footer()}
-        {#if chats.length > 0 && searchingChats}
-          <p class="note">Searching messages…</p>
+        >
+          <span class="swatch"></span>
+          {project.key}
+        </button>
+      {/each}
+    </div>
+  {/if}
+
+  <div class="lists">
+    {#if searching}
+      <section class="section">
+        <h2 class="heading label">Results</h2>
+        {#if results.length > 0}
+          {@render rows(results)}
+        {:else}
+          <p class="empty">Nothing matches.</p>
         {/if}
-      {/snippet}
-    </NavSection>
-
-    <NavSection label="Projects" items={projects} limit={searching ? null : PROJECTS_SHOWN}>
-      {#snippet row(project: ProjectView)}
-        <ProjectListItem
-          name={baseName(project.path)}
-          path={project.path}
-          open={project.open}
-          current={project.current}
-          activity={project.activity}
-          machine={project.machine}
-          offline={project.offline}
-          onSelect={() => {
-            onSelectProject(project.id);
-          }}
-        />
-      {/snippet}
-      {#snippet empty()}
-        <p class="empty">{searching ? 'No folder matches.' : 'No projects yet.'}</p>
-      {/snippet}
-      {#snippet footer()}
-        <div class="action">
-          <Button onclick={onOpenFolder}>
-            <Icon icon={FolderOpen} size={16} />
-            Open folder…
-          </Button>
-        </div>
-      {/snippet}
-    </NavSection>
+      </section>
+    {:else}
+      <section class="section">
+        <h2 class="heading label">Recent</h2>
+        {#if recent.length > 0}
+          {@render rows(recent)}
+        {:else}
+          <p class="empty">Tasks and chats you open show here.</p>
+        {/if}
+      </section>
+      {@render fold('To-dos', todos, todosOpen, () => {
+        todosOpen = !todosOpen;
+      })}
+      {@render fold('Show all', all, allOpen, () => {
+        allOpen = !allOpen;
+      })}
+    {/if}
   </div>
-  {#if footer}<footer class="footer">{@render footer()}</footer>{/if}
-{/snippet}
 
-{#if pinned}
-  <nav class="nav pinned" aria-label="Menu">{@render content()}</nav>
-{:else}
-  <Dialog {open} {onClose} label="Menu" placement="left">
-    <div class="nav">{@render content()}</div>
-  </Dialog>
-{/if}
+  <footer class="footer">
+    <button
+      type="button"
+      class="link"
+      class:current={onClosedPage}
+      aria-current={onClosedPage ? 'page' : undefined}
+      onclick={onClosed}
+    >
+      <Icon icon={Archive} size={16} />
+      Closed
+    </button>
+    {@render footer()}
+  </footer>
+</nav>
 
 <style>
   .nav {
@@ -218,29 +228,49 @@
     min-height: 0;
   }
 
-  .pinned {
-    flex: none;
-    width: var(--nav-width);
-    height: 100%;
-    padding-top: var(--safe-top);
-    padding-left: var(--safe-left);
-    border-right: 1px solid var(--color-border);
-    background: var(--color-surface);
-  }
-
-  .header {
+  .top {
     display: flex;
     flex: none;
     align-items: center;
     gap: var(--space-1);
-    height: var(--topbar-height);
-    padding: 0 var(--space-2) 0 var(--space-4);
+    height: var(--header-height);
+    padding: 0 var(--space-2);
     border-bottom: 1px solid var(--color-border);
   }
 
-  .brand {
+  .toggle-space {
+    flex: none;
+    width: var(--control-size-sm);
+  }
+
+  .board-link,
+  .link {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--control-size-sm);
+    padding: 0 var(--space-2);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--color-ink);
+    font-size: var(--text-sm);
+    cursor: pointer;
+  }
+
+  .board-link {
     flex: 1;
     font-weight: var(--weight-medium);
+  }
+
+  .board-link:hover,
+  .link:hover {
+    background: var(--color-surface-hover);
+  }
+
+  .board-link.current,
+  .link.current {
+    background: var(--color-surface-active);
   }
 
   .search {
@@ -248,37 +278,125 @@
     padding: var(--space-3) var(--space-3) var(--space-2);
   }
 
-  .sections {
+  .chips {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    padding: 0 var(--space-3) var(--space-2);
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    padding: 0 var(--space-2);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+    cursor: pointer;
+  }
+
+  .chip:hover {
+    background: var(--color-surface-hover);
+  }
+
+  .chip[aria-pressed='true'] {
+    border-color: var(--color-border-strong);
+    background: var(--color-surface-active);
+    color: var(--color-ink);
+  }
+
+  .swatch {
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-pill);
+    background: var(--project);
+  }
+
+  .lists {
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
     flex: 1;
     min-height: 0;
-    padding: var(--space-2) var(--space-2) var(--space-4);
     overflow-y: auto;
+    padding: var(--space-2) var(--space-2) var(--space-4);
   }
 
-  .empty,
-  .note {
+  .section {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .heading {
     margin: 0;
-    padding: var(--space-2) var(--space-3);
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .label {
+    padding: 0 var(--space-2) var(--space-1);
+  }
+
+  .fold {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-height: 28px;
+    padding: 0 var(--space-2) 0 var(--space-1);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .fold:hover {
+    background: var(--color-surface-hover);
+  }
+
+  .chevron {
+    display: inline-flex;
+    color: var(--color-ink-muted);
+    transition: transform var(--duration-fast) var(--ease-out);
+  }
+
+  .chevron.open {
+    transform: rotate(90deg);
+  }
+
+  .count {
+    margin-left: auto;
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .rows {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .empty {
+    margin: 0;
+    padding: var(--space-1) var(--space-2);
     color: var(--color-ink-muted);
     font-size: var(--text-sm);
-  }
-
-  .note {
-    font-size: var(--text-xs);
-  }
-
-  .action {
-    display: flex;
-    padding: 0 var(--space-1);
   }
 
   .footer {
     display: flex;
     flex: none;
-    justify-content: space-between;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
     padding: var(--space-2) var(--space-2) calc(var(--space-2) + var(--safe-bottom));
     border-top: 1px solid var(--color-border);
   }

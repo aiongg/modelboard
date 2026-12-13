@@ -1,119 +1,148 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
+  import ResizeHandle from '../atoms/ResizeHandle.svelte';
 
   interface Props {
-    /** Left of everything, full height: the navigation while pinned. */
-    nav?: Snippet | undefined;
-    /** Left end of the top bar: the menu and search buttons. */
-    start?: Snippet | undefined;
-    /** The project tabs or switcher, filling the rest of the top bar. */
-    tabs: Snippet;
-    /** Right end of the top bar. */
-    end?: Snippet | undefined;
-    /** The page below the top bar. */
+    /** The side nav toggle, fixed at the window's top-left whether the nav shows or not. */
+    navToggle: Snippet;
+    /** The side nav; its top row leaves room for the toggle at its start. */
+    nav: Snippet;
+    navShown: boolean;
+    navWidth: number;
+    /** Drag behaviour of the side nav's right edge. */
+    navResize: Attachment<HTMLElement>;
+    /** One line across the main column and the context rail (task header, board top bar). */
+    header?: Snippet | undefined;
+    /** The context rail, right of the main column and under the header. */
+    rail?: Snippet | undefined;
+    railShown?: boolean;
+    railWidth?: number;
+    /** Drag behaviour of the context rail's left edge. */
+    railResize?: Attachment<HTMLElement> | undefined;
+    /** The main column. */
     children: Snippet;
-    /** Covers the top bar and page, which stay mounted beneath: a tab other than the board. */
-    screen?: Snippet | undefined;
-    /** Under everything: small screens' tab bar. */
-    bottom?: Snippet | undefined;
-    /** Drawers and dialogs. */
-    overlays?: Snippet;
+    /** Dialogs and overlay routes. */
+    overlays?: Snippet | undefined;
   }
 
-  let { nav, start, tabs, end, children, screen, bottom, overlays }: Props = $props();
+  let {
+    navToggle,
+    nav,
+    navShown,
+    navWidth,
+    navResize,
+    header,
+    rail,
+    railShown = false,
+    railWidth = 0,
+    railResize,
+    children,
+    overlays,
+  }: Props = $props();
 </script>
 
-<div class="shell">
-  {@render nav?.()}
-  <div class="column">
-    <div class="stage" class:above-bar={bottom !== undefined}>
-      <header class="topbar" class:beside-nav={nav !== undefined}>
-        {#if start}<div class="start">{@render start()}</div>{/if}
-        {@render tabs()}
-        {#if end}<div class="end">{@render end()}</div>{/if}
-      </header>
-      <main class="content">{@render children()}</main>
-      {#if screen}<div class="screen">{@render screen()}</div>{/if}
+<div class="shell" class:nav-hidden={!navShown}>
+  <div class="toggle">{@render navToggle()}</div>
+  {#if navShown}
+    <aside class="nav" style:width="{navWidth}px" aria-label="Navigation">
+      {@render nav()}
+      <ResizeHandle edge="e" attach={navResize} />
+    </aside>
+  {/if}
+  <div class="stage">
+    {#if header}
+      <header class="header">{@render header()}</header>
+    {/if}
+    <div class="body">
+      <main class="main">{@render children()}</main>
+      {#if rail && railShown}
+        <aside class="rail" style:width="{railWidth}px" aria-label="Context">
+          {@render rail()}
+          {#if railResize}<ResizeHandle edge="w" attach={railResize} />{/if}
+        </aside>
+      {/if}
     </div>
-    {@render bottom?.()}
   </div>
-  {#if overlays}{@render overlays()}{/if}
+  {@render overlays?.()}
 </div>
 
 <style>
+  /*
+   * Pages read --shell-start-inset to keep the start of their header clear of the toggle while
+   * the side nav is hidden; --shell-header-height is the height of every header row, the side
+   * nav's top row included, so they line up.
+   */
   .shell {
+    --shell-header-height: var(--header-height);
+    --shell-start-inset: 0px;
+    position: relative;
     display: flex;
     height: 100%;
+    background: var(--color-surface);
   }
 
-  .column {
+  .shell.nav-hidden {
+    --shell-start-inset: calc(var(--control-size-sm) + var(--space-2) * 2);
+  }
+
+  .toggle {
+    position: absolute;
+    top: calc(var(--safe-top) + (var(--header-height) - var(--control-size-sm)) / 2);
+    left: calc(var(--safe-left) + var(--space-2));
+    z-index: calc(var(--z-topbar) + 1);
+  }
+
+  .nav {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex: none;
+    min-width: 0;
+    padding-top: var(--safe-top);
+    padding-left: var(--safe-left);
+    border-right: 1px solid var(--color-border);
+    background: var(--color-surface);
+  }
+
+  .stage {
     display: flex;
     flex-direction: column;
     flex: 1;
     min-width: 0;
+    padding-top: var(--safe-top);
   }
 
-  .stage {
-    position: relative;
+  .header {
     display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-height: 0;
-  }
-
-  /* The bar below takes the bottom safe area. */
-  .above-bar {
-    --safe-bottom: 0px;
-  }
-
-  .screen {
-    position: absolute;
-    inset: 0;
-    z-index: calc(var(--z-topbar) + 1);
-  }
-
-  /* The active tab takes the board colour and covers this bar's bottom line. */
-  .topbar {
-    position: relative;
-    z-index: var(--z-topbar);
-    display: flex;
-    align-items: stretch;
-    gap: var(--space-1);
+    align-items: center;
     flex: none;
-    height: calc(var(--topbar-height) + var(--safe-top));
-    padding: var(--safe-top) calc(var(--space-2) + var(--safe-right)) 0
-      calc(var(--space-2) + var(--safe-left));
-    background: var(--color-chrome);
+    height: var(--header-height);
+    padding-left: var(--shell-start-inset);
     box-shadow: inset 0 -1px var(--color-border);
   }
 
-  .topbar.beside-nav {
-    padding-left: var(--space-2);
-  }
-
-  .start {
+  .body {
     display: flex;
-    align-items: center;
-    gap: 2px;
-    flex: none;
-  }
-
-  .start:empty {
-    display: none;
-  }
-
-  .end {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    flex: none;
-    margin-left: auto;
-  }
-
-  .content {
-    position: relative;
     flex: 1;
     min-height: 0;
+  }
+
+  .main {
+    position: relative;
+    flex: 1;
+    min-width: 0;
     overflow: hidden;
+  }
+
+  .rail {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex: none;
+    min-width: 0;
+    overflow: auto;
+    padding-right: var(--safe-right);
+    box-shadow: inset 1px 0 var(--color-border);
   }
 </style>

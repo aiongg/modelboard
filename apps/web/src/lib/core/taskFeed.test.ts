@@ -1,0 +1,65 @@
+import {
+  newAgentId,
+  newProjectId,
+  newTaskEventId,
+  newTaskId,
+  type FeedAgent,
+  type TaskFeedMessage,
+  type Timestamp,
+} from '@modelboard/shared';
+import { describe, expect, it } from 'vitest';
+import { EMPTY_FEED, reduceFeed } from './taskFeed.ts';
+
+const at = '2026-12-13T10:00:00.000Z' as Timestamp;
+const taskId = newTaskId();
+const session: FeedAgent = {
+  id: newAgentId(),
+  projectId: newProjectId(),
+  taskId,
+  role: 'implementer',
+  title: 'Session',
+  status: 'idle',
+  turnStartedAt: null,
+  lastActivityAt: null,
+  createdAt: at,
+};
+
+const snapshot = (sessions: FeedAgent[]): TaskFeedMessage => ({
+  type: 'snapshot',
+  tasks: [],
+  dependencies: [],
+  asks: [],
+  sessions,
+  chats: [],
+  briefs: [],
+});
+
+describe('reduceFeed', () => {
+  it('keeps a session on its task when a worker of an earlier release reports it without one', () => {
+    let feed = reduceFeed(EMPTY_FEED, snapshot([session]));
+    feed = reduceFeed(feed, {
+      type: 'agent.upserted',
+      agent: { ...session, taskId: null, role: null, status: 'running' },
+    });
+    expect(feed.agents.get(session.id)).toMatchObject({
+      taskId,
+      role: 'implementer',
+      status: 'running',
+    });
+    // Only a snapshot may say it has no task.
+    feed = reduceFeed(feed, snapshot([{ ...session, taskId: null, role: null }]));
+    expect(feed.agents.get(session.id)).toMatchObject({ taskId: null, role: null });
+  });
+
+  it('follows dependency lines of the journal', () => {
+    const dependsOnId = newTaskId();
+    const line = (type: 'dependency_added' | 'dependency_removed'): TaskFeedMessage => ({
+      type: 'task.event',
+      event: { id: newTaskEventId(), taskId, at, actor: 'owner', type, payload: { dependsOnId } },
+    });
+    let feed = reduceFeed(EMPTY_FEED, line('dependency_added'));
+    expect(feed.dependencies).toEqual([{ taskId, dependsOnId, createdAt: at }]);
+    feed = reduceFeed(feed, line('dependency_removed'));
+    expect(feed.dependencies).toEqual([]);
+  });
+});

@@ -5,7 +5,7 @@ import {
   type BoardSlot,
   type BoardSlotRef,
 } from '@modelboard/shared';
-import { withSlotWrites } from '../core/taskWrites.ts';
+import { firstEmptySlot, withSlotWrites } from '../core/taskWrites.ts';
 import { errorMessage } from '../ports/errors.ts';
 import type { BoardSlotGateway } from '../ports/taskGateway.ts';
 import type { PendingWrites } from './pendingWrites.svelte.ts';
@@ -67,10 +67,7 @@ export class BoardSlotsStore {
 
   /** Puts `ref` in the first empty slot. */
   pin(ref: BoardSlotRef): boolean {
-    const taken = new Set(this.slots.map((s) => s.index));
-    let index = 0;
-    while (taken.has(index)) index++;
-    return this.place(ref, index);
+    return this.place(ref, firstEmptySlot(this.slots));
   }
 
   remove(ref: BoardSlotRef): void {

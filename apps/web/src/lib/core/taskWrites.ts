@@ -175,3 +175,26 @@ export const mergeFeedAgent = <T extends Pick<FeedAgent, 'taskId' | 'role'>>(
         taskId: incoming.taskId ?? known.taskId,
         role: incoming.role ?? known.role,
       };
+
+/** Every task with the pending writes applied, tasks only created so far included. */
+export const tasksWithWrites = (
+  tasks: ReadonlyMap<TaskId, Task>,
+  writes: readonly TaskWrite[],
+): Map<TaskId, Task> => {
+  const ids = new Set(tasks.keys());
+  for (const w of writes) if (w.kind === 'create') ids.add(w.input.id);
+  return new Map(
+    [...ids].flatMap((id) => {
+      const task = withTaskWrites(tasks.get(id), id, writes);
+      return task ? [[id, task] as const] : [];
+    }),
+  );
+};
+
+/** The first slot no item fills. */
+export const firstEmptySlot = (slots: readonly BoardSlot[]): number => {
+  const taken = new Set(slots.map((s) => s.index));
+  let index = 0;
+  while (taken.has(index)) index++;
+  return index;
+};

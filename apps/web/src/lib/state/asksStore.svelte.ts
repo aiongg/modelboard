@@ -1,6 +1,7 @@
 import type { Ask, AskAnswer, AskId, MachineId, TaskFeedMessage, TaskId } from '@modelboard/shared';
 import { SvelteMap } from 'svelte/reactivity';
 import { nowTimestamp } from '../core/clock.ts';
+import { byId, groupBy, withEntry } from '../core/taskFeed.ts';
 import { withAskWrites } from '../core/taskWrites.ts';
 import type { PendingWrites } from './pendingWrites.svelte.ts';
 
@@ -12,24 +13,17 @@ export class AsksStore {
   /** Every known ask, answers not yet through applied. */
   readonly #all = $derived.by(() => {
     const writes = this.#writes.pending;
-    const all = new Map<AskId, Ask>();
-    for (const asks of this.#byMachine.values()) {
-      for (const ask of asks.values()) all.set(ask.id, withAskWrites(ask, writes));
-    }
-    return all;
+    return byId(
+      [...this.#byMachine.values()].flatMap((asks) =>
+        [...asks.values()].map((ask) => withAskWrites(ask, writes)),
+      ),
+    );
   });
 
   /** Open asks by task. */
-  readonly #openByTask = $derived.by(() => {
-    const byTask = new Map<TaskId, Ask[]>();
-    for (const ask of this.#all.values()) {
-      if (ask.answer !== null) continue;
-      const list = byTask.get(ask.taskId);
-      if (list) list.push(ask);
-      else byTask.set(ask.taskId, [ask]);
-    }
-    return byTask;
-  });
+  readonly #openByTask = $derived(
+    groupBy(this.#all.values(), (ask) => (ask.answer === null ? ask.taskId : null)),
+  );
 
   constructor(writes: PendingWrites) {
     this.#writes = writes;
@@ -51,10 +45,7 @@ export class AsksStore {
 
   applyFeed(message: TaskFeedMessage, machine: MachineId | null): void {
     if (message.type === 'snapshot') {
-      this.#byMachine.set(
-        machine,
-        new Map(message.asks.filter((a) => a.answer === null).map((a) => [a.id, a])),
-      );
+      this.#byMachine.set(machine, byId(message.asks.filter((a) => a.answer === null)));
     } else if (message.type === 'ask.upserted') {
       this.upsert(message.ask, machine);
     }
@@ -62,11 +53,10 @@ export class AsksStore {
 
   /** An ask from an event or an answer the server returned. */
   upsert(ask: Ask, machine: MachineId | null): void {
-    const asks = new Map(this.#byMachine.get(machine));
-    const known = asks.get(ask.id);
+    const asks = this.#byMachine.get(machine);
+    const known = asks?.get(ask.id);
     if (known && known.updatedAt > ask.updatedAt) return;
-    asks.set(ask.id, ask);
-    this.#byMachine.set(machine, asks);
+    this.#byMachine.set(machine, withEntry(asks ?? byId<AskId, Ask>([]), ask.id, ask));
   }
 
   /** Forgets a machine that is no longer listed. */

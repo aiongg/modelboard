@@ -35,9 +35,10 @@ describe('withTaskWrites', () => {
     const task = withTaskWrites(undefined, id, [
       { kind: 'create', projectId, input: { id, title: 'T' }, at },
     ]);
+    if (!task) throw new Error('no draft');
     const later = '2026-12-14T00:00:00.000Z' as Timestamp;
     expect(
-      withTaskWrites({ ...task!, seenAt: later }, id, [
+      withTaskWrites({ ...task, seenAt: later }, id, [
         { kind: 'seen', taskId: id, at },
         { kind: 'update', taskId: newTaskId(), patch: { title: 'Other' } },
       ]),

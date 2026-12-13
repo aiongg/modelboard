@@ -29,7 +29,11 @@ export const EMPTY_FEED: FeedState = {
   briefs: new Map(),
 };
 
-const withEntry = <K, V>(map: ReadonlyMap<K, V>, key: K, value: V | undefined): Map<K, V> => {
+export const withEntry = <K, V>(
+  map: ReadonlyMap<K, V>,
+  key: K,
+  value: V | undefined,
+): Map<K, V> => {
   const next = new Map(map);
   if (value === undefined) next.delete(key);
   else next.set(key, value);
@@ -124,3 +128,59 @@ export const chatStatus = (agent: FeedAgent): TaskStatus =>
     openDependencies: 0,
     openChildren: 0,
   });
+
+/** How each status reads. */
+export const TASK_STATUS_LABEL: Readonly<Record<TaskStatus, string>> = {
+  done: 'Done',
+  dropped: 'Dropped',
+  asks_you: 'Asks you',
+  review: 'Review',
+  stalled: 'Stalled',
+  working: 'Working',
+  queued: 'Queued',
+  waiting: 'Waiting',
+  reported: 'Reported',
+  todo: 'To do',
+};
+
+/** Items grouped by `key`, in their order. */
+export const groupBy = <K, V>(items: Iterable<V>, key: (item: V) => K | null): Map<K, V[]> => {
+  const groups = new Map<K, V[]>();
+  for (const item of items) {
+    const k = key(item);
+    if (k === null) continue;
+    const list = groups.get(k);
+    if (list) list.push(item);
+    else groups.set(k, [item]);
+  }
+  return groups;
+};
+
+/** Every machine's feed as one: tasks, agents and briefs by id, and what each task waits on. */
+export const mergeFeeds = (
+  feeds: Iterable<FeedState>,
+): {
+  tasks: ReadonlyMap<TaskId, Task>;
+  agents: ReadonlyMap<AgentId, FeedAgent>;
+  briefs: ReadonlyMap<TaskId, TaskBriefExcerpt>;
+  dependsOn: ReadonlyMap<TaskId, TaskId[]>;
+} => {
+  const all = [...feeds];
+  return {
+    tasks: new Map(all.flatMap((f) => [...f.tasks])),
+    agents: new Map(all.flatMap((f) => [...f.agents])),
+    briefs: new Map(all.flatMap((f) => [...f.briefs])),
+    dependsOn: new Map(
+      [
+        ...groupBy(
+          all.flatMap((f) => f.dependencies),
+          (d) => d.taskId,
+        ),
+      ].map(([id, deps]) => [id, deps.map((d) => d.dependsOnId)]),
+    ),
+  };
+};
+
+/** Items by their id. */
+export const byId = <K, T extends { readonly id: K }>(items: Iterable<T>): Map<K, T> =>
+  new Map([...items].map((item) => [item.id, item]));

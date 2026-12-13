@@ -20,10 +20,13 @@
   import { createHttpSettingsGateway } from './lib/api/httpSettingsGateway.ts';
   import { createHttpUploadGateway } from './lib/api/httpUploadGateway.ts';
   import { createHttpProjectGateway } from './lib/api/httpProjectGateway.ts';
+  import { createHttpBoardSlotGateway, createHttpTaskGateway } from './lib/api/httpTaskGateway.ts';
   import { watchAppUpdate } from './lib/realtime/appUpdate.ts';
   import {
+    createBoardEventStream,
     createChatActivityStream,
     createEventSourceStreams,
+    createTaskFeedStream,
   } from './lib/realtime/eventSourceStream.ts';
   import { RealtimeSync } from './lib/realtime/realtimeSync.ts';
   import { retryLater } from './lib/realtime/retryLater.ts';
@@ -57,7 +60,15 @@
     setUploadsStore,
     setViewportStore,
     setProjectsStore,
+    setTasksStore,
+    setAsksStore,
+    setBoardSlotsStore,
   } from './lib/state/context.ts';
+  import { AsksStore } from './lib/state/asksStore.svelte.ts';
+  import { BoardSlotsStore } from './lib/state/boardSlotsStore.svelte.ts';
+  import { PendingWrites } from './lib/state/pendingWrites.svelte.ts';
+  import { TasksStore } from './lib/state/tasksStore.svelte.ts';
+  import { taskWriteSender } from './lib/state/taskWriteSender.ts';
   import { animate } from './lib/actions/animate.ts';
   import { CommandsStore } from './lib/state/commandsStore.svelte.ts';
   import { DevicePrefsStore } from './lib/state/devicePrefsStore.svelte.ts';
@@ -86,6 +97,7 @@
     SavedMachineProjects,
     SavedMessage,
     SavedOps,
+    SavedTaskWrite,
     SavedTimestamp,
   } from './lib/storage/savedRecords.ts';
   import { createLocalViewportStorage } from './lib/storage/localViewportStorage.ts';
@@ -196,6 +208,40 @@
     createLocalKeyedStorage('usage', SavedUsageInput),
     { machines: onlineMachines },
   );
+  const taskGateway = createHttpTaskGateway(http, machineRouter);
+  const boardSlotGateway = createHttpBoardSlotGateway(http);
+  const pendingWrites = new PendingWrites(
+    createLocalKeyedStorage('task-write', SavedTaskWrite),
+    // The stores exist by the time `start` sends anything.
+    (write) =>
+      taskWriteSender(taskGateway, boardSlotGateway, {
+        task: (task) => {
+          tasksStore.applyTask(task);
+        },
+        ask: (ask, machine) => {
+          asksStore.upsert(ask, machine);
+        },
+        slots: (slots) => {
+          boardSlotsStore.replace(slots);
+        },
+        machineOfAsk: (ask) => machineRouter.machineOf(ask.id),
+      })(write),
+    (write, error) => {
+      console.error(`Dropped the ${write.kind} write`, error);
+      if (write.kind === 'place' || write.kind === 'remove') void boardSlotsStore.load();
+    },
+  );
+  const asksStore = new AsksStore(pendingWrites);
+  const tasksStore = new TasksStore({
+    gateway: taskGateway,
+    writes: pendingWrites,
+    asks: asksStore,
+    machineOf: (projectId) => projectsStore.machineOf(projectId),
+    opened: createLocalKeyedStorage('opened', SavedTimestamp),
+  });
+  const boardSlotsStore = new BoardSlotsStore(boardSlotGateway, pendingWrites);
+  const connectTaskFeed = createTaskFeedStream(streamOptions);
+  const connectBoardEvents = createBoardEventStream(streamOptions);
   const viewportStore = new ViewportStore(createLocalViewportStorage(), animate);
   const layoutStore = new LayoutStore();
   const devicePrefsStore = new DevicePrefsStore(createLocalKeyedStorage('device', SavedDevicePref));
@@ -216,9 +262,15 @@
       saveQueue.retryNow();
       void appUpdate.check();
     },
+    {
+      tasks: tasksStore,
+      asks: asksStore,
+      machineOf: (projectId) => projectsStore.machineOf(projectId),
+    },
   );
   const stopWake = onWake(() => {
     saveQueue.retryNow();
+    pendingWrites.retryNow();
     uploadsStore.retryFailed();
     if (authStore.state.kind === 'authenticated') void machinesStore.load();
   });
@@ -228,6 +280,9 @@
   setAgentsStore(agentsStore);
   setChatActivityStore(chatActivityStore);
   setProjectsStore(projectsStore);
+  setTasksStore(tasksStore);
+  setAsksStore(asksStore);
+  setBoardSlotsStore(boardSlotsStore);
   setSettingsStore(settingsStore);
   setAccountsStore(accountsStore);
   setCommandsStore(commandsStore);
@@ -257,6 +312,7 @@
       void machinesStore.load();
       void agentsStore.resume();
       void uploadsStore.resume();
+      pendingWrites.start();
     });
   });
 
@@ -297,6 +353,32 @@
     };
   });
 
+  // Every project's tasks and chats on this instance, and the board, for the side nav and board.
+  $effect(() => {
+    if (!signedIn) return;
+    const feed = connectTaskFeed({
+      onOpen: () => {
+        pendingWrites.retryNow();
+      },
+      onMessage: (message) => {
+        tasksStore.applyFeed(message, null);
+        asksStore.applyFeed(message, null);
+      },
+    });
+    const board = connectBoardEvents({
+      onOpen: () => {
+        void boardSlotsStore.load();
+      },
+      onMessage: (event) => {
+        boardSlotsStore.replace(event.slots);
+      },
+    });
+    return () => {
+      feed.close();
+      board.close();
+    };
+  });
+
   // Other machines: their projects, settings and chat activity. Each loads on its own, so a
   // slow or offline machine never holds up this instance's.
   const machineIds = $derived(machinesStore.list.map((m) => m.id).join(' '));
@@ -311,7 +393,11 @@
       }
       projectsStore.setMachines(list.map((m) => m.id));
       for (const id of wasOnline.keys()) {
-        if (!list.some((m) => m.id === id)) chatActivityStore.drop(id);
+        if (!list.some((m) => m.id === id)) {
+          chatActivityStore.drop(id);
+          tasksStore.drop(id);
+          asksStore.drop(id);
+        }
       }
       const listings: Promise<void>[] = [];
       for (const machine of list) {
@@ -347,8 +433,23 @@
           projectsStore.applyListed(id, projects);
         }, id),
       );
+    const taskFeeds = machineIds
+      .split(' ')
+      .filter((id) => id !== '')
+      .map((id) =>
+        connectTaskFeed(
+          {
+            onOpen: () => undefined,
+            onMessage: (message) => {
+              tasksStore.applyFeed(message, id);
+              asksStore.applyFeed(message, id);
+            },
+          },
+          id,
+        ),
+      );
     return () => {
-      for (const feed of feeds) feed.close();
+      for (const feed of [...feeds, ...taskFeeds]) feed.close();
     };
   });
 
@@ -377,6 +478,7 @@
     stopWake();
     boardStores.dispose();
     saveQueue.dispose();
+    pendingWrites.dispose();
     router.dispose();
   });
 </script>

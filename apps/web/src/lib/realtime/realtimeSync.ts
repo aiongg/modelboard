@@ -1,15 +1,35 @@
-import type { ProjectEvent, ProjectId } from '@modelboard/shared';
+import type { MachineId, ProjectEvent, ProjectId } from '@modelboard/shared';
 import type { ConnectProjectEvents, ProjectEventStream } from '../ports/projectEvents.ts';
 import type { AgentsStore } from '../state/agentsStore.svelte.ts';
+import type { AsksStore } from '../state/asksStore.svelte.ts';
 import type { BoardStore, BoardStores } from '../state/boardStore.svelte.ts';
+import type { TasksStore } from '../state/tasksStore.svelte.ts';
+
+/** The task stores a project's events also reach; the task feed carries the same changes. */
+export interface TaskSinks {
+  readonly tasks: TasksStore;
+  readonly asks: AsksStore;
+  /** The machine the shown project lives on. */
+  readonly machineOf: (projectId: ProjectId) => MachineId | null;
+}
 
 /** Routes one project event into the stores. */
 export const dispatchProjectEvent = (
   event: ProjectEvent,
   board: BoardStore,
   agents: AgentsStore,
+  sinks: TaskSinks,
 ): void => {
   switch (event.type) {
+    case 'task.upserted':
+      sinks.tasks.applyTask(event.task);
+      return;
+    case 'ask.upserted':
+      sinks.asks.upsert(event.ask, sinks.machineOf(board.projectId));
+      return;
+    case 'task.event':
+      sinks.tasks.applyJournal(event.event);
+      return;
     case 'board.item_upserted':
       board.applyRemoteItem(event.item);
       return;
@@ -21,6 +41,7 @@ export const dispatchProjectEvent = (
       return;
     case 'agent.upserted':
       agents.upsert(event.agent);
+      sinks.tasks.applyAgent(event.agent);
       return;
     case 'agent.entry':
       agents.applyEntry(event.entry);
@@ -49,6 +70,7 @@ export class RealtimeSync {
   readonly #agents: AgentsStore;
   readonly #connect: ConnectProjectEvents;
   readonly #onConnect: () => void;
+  readonly #sinks: TaskSinks;
   #projectId: ProjectId | null = null;
   #stream: ProjectEventStream | null = null;
 
@@ -57,7 +79,9 @@ export class RealtimeSync {
     agents: AgentsStore,
     connect: ConnectProjectEvents,
     onConnect: () => void,
+    sinks: TaskSinks,
   ) {
+    this.#sinks = sinks;
     this.#boards = boards;
     this.#agents = agents;
     this.#connect = connect;
@@ -79,7 +103,7 @@ export class RealtimeSync {
         this.#onConnect();
       },
       onEvent: (event) => {
-        dispatchProjectEvent(event, board, this.#agents);
+        dispatchProjectEvent(event, board, this.#agents, this.#sinks);
       },
     });
   }

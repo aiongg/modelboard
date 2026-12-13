@@ -25,6 +25,8 @@ import { NOT_LOADED } from '../core/loadable.ts';
 import {
   chatStatus,
   EMPTY_FEED,
+  groupBy,
+  mergeFeeds,
   reduceFeed,
   taskStatus,
   withAgent,
@@ -32,7 +34,7 @@ import {
   type FeedState,
   type StatusSources,
 } from '../core/taskFeed.ts';
-import { withTaskWrites } from '../core/taskWrites.ts';
+import { tasksWithWrites } from '../core/taskWrites.ts';
 import { errorMessage } from '../ports/errors.ts';
 import type { KeyedStorage } from '../ports/keyedStorage.ts';
 import type { TaskGateway } from '../ports/taskGateway.ts';
@@ -69,58 +71,19 @@ export class TasksStore {
   /** Closed tasks of every instance, newest closure first, once `loadClosed` ran. */
   closed = $state.raw<Loadable<readonly Task[]>>(NOT_LOADED);
 
-  readonly #merged = $derived.by(() => {
-    const tasks = new Map<TaskId, Task>();
-    const agents = new Map<AgentId, FeedAgent>();
-    const briefs = new Map<TaskId, TaskBriefExcerpt>();
-    const dependsOn = new Map<TaskId, TaskId[]>();
-    for (const feed of this.#feeds.values()) {
-      for (const [id, task] of feed.tasks) tasks.set(id, task);
-      for (const [id, agent] of feed.agents) agents.set(id, agent);
-      for (const [id, brief] of feed.briefs) briefs.set(id, brief);
-      for (const d of feed.dependencies) {
-        const list = dependsOn.get(d.taskId);
-        if (list) list.push(d.dependsOnId);
-        else dependsOn.set(d.taskId, [d.dependsOnId]);
-      }
-    }
-    return { tasks, agents, briefs, dependsOn };
-  });
+  readonly #merged = $derived(mergeFeeds(this.#feeds.values()));
 
   /** Every known task with the owner's pending writes applied, drafts included. */
-  readonly #shown = $derived.by(() => {
-    const writes = this.#deps.writes.pending;
-    const ids = new Set<TaskId>(this.#merged.tasks.keys());
-    for (const w of writes) if (w.kind === 'create') ids.add(w.input.id);
-    const shown = new Map<TaskId, Task>();
-    for (const id of ids) {
-      const task = withTaskWrites(this.#merged.tasks.get(id), id, writes);
-      if (task) shown.set(id, task);
-    }
-    return shown;
-  });
+  readonly #shown = $derived.by(() =>
+    tasksWithWrites(this.#merged.tasks, this.#deps.writes.pending),
+  );
 
   /** Open tasks of every project. */
   readonly open = $derived([...this.#shown.values()].filter((t) => t.lifecycle === 'open'));
 
-  readonly #sessions = $derived.by(() => {
-    const byTask = new Map<TaskId, FeedAgent[]>();
-    for (const agent of this.#merged.agents.values()) {
-      if (agent.taskId === null) continue;
-      const list = byTask.get(agent.taskId);
-      if (list) list.push(agent);
-      else byTask.set(agent.taskId, [agent]);
-    }
-    return byTask;
-  });
+  readonly #sessions = $derived(groupBy(this.#merged.agents.values(), (a) => a.taskId));
 
-  readonly #openChildren = $derived.by(() => {
-    const counts = new Map<TaskId, number>();
-    for (const task of this.open) {
-      if (task.parentId !== null) counts.set(task.parentId, (counts.get(task.parentId) ?? 0) + 1);
-    }
-    return counts;
-  });
+  readonly #openChildren = $derived(groupBy(this.open, (t) => t.parentId));
 
   /** Chats (agents without a task), newest activity first. */
   readonly chats = $derived(
@@ -135,7 +98,7 @@ export class TasksStore {
       const task = this.#shown.get(id);
       return task !== undefined && task.lifecycle !== 'open';
     },
-    openChildren: (id) => this.#openChildren.get(id) ?? 0,
+    openChildren: (id) => this.#openChildren.get(id)?.length ?? 0,
   };
 
   constructor(deps: TasksStoreDeps) {

@@ -1,0 +1,159 @@
+import {
+  chatActivityAt,
+  isTaskUnread,
+  type Actor,
+  type BoardSlotRef,
+  type FeedAgent,
+  type ProjectId,
+  type Task,
+} from '@modelboard/shared';
+import type {
+  ClosedBy,
+  ClosedTaskView,
+  NavItemView,
+  ProjectChipView,
+} from '../components/types.ts';
+import { recentOrder } from '../lib/core/recent.ts';
+import { baseName } from '../lib/core/tabs.ts';
+import { formatElapsed } from '../lib/core/usage.ts';
+import type { BoardSlotsStore } from '../lib/state/boardSlotsStore.svelte.ts';
+import type { ProjectsStore } from '../lib/state/projectsStore.svelte.ts';
+import { navKey, type TasksStore } from '../lib/state/tasksStore.svelte.ts';
+
+/** A nav row with what Recent orders it by. */
+interface Listed {
+  readonly view: NavItemView;
+  /** Last opened here or changed, whichever is later. */
+  readonly at: string;
+}
+
+const later = (a: string | null, b: string): string => (a !== null && a > b ? a : b);
+
+/** Rows for the side nav and what the board names, over the stores. */
+export class TaskNavViews {
+  readonly #tasks: TasksStore;
+  readonly #projects: ProjectsStore;
+  readonly #slots: BoardSlotsStore;
+
+  constructor(tasks: TasksStore, projects: ProjectsStore, slots: BoardSlotsStore) {
+    this.#tasks = tasks;
+    this.#projects = projects;
+    this.#slots = slots;
+  }
+
+  refOfTask(task: Pick<Task, 'id' | 'projectId'>): BoardSlotRef {
+    return { kind: 'task', id: task.id, machine: this.#projects.machineOf(task.projectId) };
+  }
+
+  refOfChat(agent: Pick<FeedAgent, 'id' | 'projectId'>): BoardSlotRef {
+    return { kind: 'chat', id: agent.id, machine: this.#projects.machineOf(agent.projectId) };
+  }
+
+  taskRow(task: Task): Listed | undefined {
+    const project = this.#projects.all.get(task.projectId);
+    if (!project) return undefined;
+    const ref = this.refOfTask(task);
+    const id = navKey('task', task.id);
+    return {
+      view: {
+        id,
+        ref,
+        projectId: task.projectId,
+        projectKey: project.key,
+        color: project.color,
+        number: task.number,
+        title: task.title,
+        status: this.#tasks.status(task),
+        unread: isTaskUnread(task),
+        pinned: this.#slots.isPinned(ref),
+      },
+      at: later(this.#tasks.openedAt(id), task.updatedAt),
+    };
+  }
+
+  chatRow(agent: FeedAgent): Listed | undefined {
+    const project = this.#projects.all.get(agent.projectId);
+    if (!project) return undefined;
+    const ref = this.refOfChat(agent);
+    const id = navKey('chat', agent.id);
+    return {
+      view: {
+        id,
+        ref,
+        projectId: agent.projectId,
+        projectKey: project.key,
+        color: project.color,
+        number: null,
+        title: agent.title,
+        status: this.#tasks.chatStatus(agent),
+        unread: false,
+        pinned: this.#slots.isPinned(ref),
+      },
+      at: later(this.#tasks.openedAt(id), chatActivityAt(agent)),
+    };
+  }
+
+  /** Every open task and chat, optionally of one project, most recent first. */
+  listed(projectId: ProjectId | null): Listed[] {
+    const rows = [
+      ...this.#tasks.open.map((t) => this.taskRow(t)),
+      ...this.#tasks.chats.map((c) => this.chatRow(c)),
+    ].filter((r): r is Listed => r !== undefined);
+    return rows
+      .filter((r) => projectId === null || r.view.projectId === projectId)
+      .sort((a, b) => b.at.localeCompare(a.at));
+  }
+
+  /** Recent, ordered by `recentOrder` against the rows shown before. */
+  recent(listed: readonly Listed[], previous: readonly string[]): NavItemView[] {
+    const byId = new Map(listed.map((r) => [r.view.id, r.view]));
+    // To-dos have their own section.
+    const candidates = listed
+      .filter((r) => r.view.status !== 'todo')
+      .map((r) => ({ key: r.view.id, at: r.at, asks: r.view.status === 'asks_you' }));
+    return recentOrder(candidates, previous).flatMap((key) => byId.get(key) ?? []);
+  }
+
+  /** Rows whose key or title holds every word of `query`. */
+  search(listed: readonly Listed[], query: string): NavItemView[] {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    return listed
+      .map((r) => r.view)
+      .filter((v) => {
+        const key = v.number === null ? v.projectKey : `${v.projectKey}-${String(v.number)}`;
+        const text = `${key} ${v.title}`.toLowerCase();
+        return words.every((w) => text.includes(w));
+      });
+  }
+
+  /** Projects with open tasks or chats, then the other open tabs, as filter chips. */
+  chips(listed: readonly Listed[]): ProjectChipView[] {
+    const ids = new Set<ProjectId>(listed.map((r) => r.view.projectId));
+    for (const tab of this.#projects.tabs) ids.add(tab.id);
+    return [...ids]
+      .flatMap((id) => this.#projects.all.get(id) ?? [])
+      .sort((a, b) => a.key.localeCompare(b.key))
+      .map((p) => ({ id: p.id, key: p.key, color: p.color, label: baseName(p.path) }));
+  }
+
+  closedRow(task: Task, now: number): ClosedTaskView | undefined {
+    const project = this.#projects.all.get(task.projectId);
+    if (!project || task.lifecycle === 'open') return undefined;
+    return {
+      id: task.id,
+      projectKey: project.key,
+      color: project.color,
+      number: task.number,
+      title: task.title,
+      outcome: task.lifecycle,
+      closedBy: closedBy(task.closedBy),
+      closedAgo: task.closedAt ? formatElapsed(now - Date.parse(task.closedAt)) : '',
+      summary: task.closeSummary ?? '',
+      evidence: task.closeEvidence.length,
+    };
+  }
+}
+
+/** The owner, a plugin, or else an agent (a session or the system). */
+export const closedBy = (actor: Actor | null): ClosedBy =>
+  actor === 'owner' ? 'owner' : actor?.startsWith('plugin:') === true ? 'plugin' : 'agent';

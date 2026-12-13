@@ -20,6 +20,11 @@ import type {
   ModelOption,
   PermissionRequestId,
   SlashCommand,
+  BoardSlotRef,
+  ProjectColor,
+  ProjectId,
+  TaskId,
+  TaskStatus,
 } from '@modelboard/shared';
 import type { Component, Snippet } from 'svelte';
 import type { Attachment } from 'svelte/attachments';
@@ -460,4 +465,50 @@ export interface UsageChartView {
   readonly title: string;
   /** What it shows, for screen readers: the heading, the stacking and the span. */
   readonly label: string;
+}
+
+/** A task or chat as the side nav lists it. */
+export interface NavItemView {
+  /** `navKey`: unique across tasks and chats. */
+  readonly id: string;
+  readonly ref: BoardSlotRef;
+  readonly projectId: ProjectId;
+  readonly projectKey: string;
+  readonly color: ProjectColor;
+  /** The task's number; null for a chat. */
+  readonly number: number | null;
+  readonly title: string;
+  readonly status: TaskStatus;
+  /** A report the owner has not opened. */
+  readonly unread: boolean;
+  /** On the board. */
+  readonly pinned: boolean;
+}
+
+/** A project as a filter chip. */
+export interface ProjectChipView {
+  readonly id: ProjectId;
+  readonly key: string;
+  readonly color: ProjectColor;
+  /** The folder name, for the chip's tooltip. */
+  readonly label: string;
+}
+
+/** Who closed a task, as the Closed filter groups them. */
+export type ClosedBy = 'owner' | 'agent' | 'plugin';
+
+/** A closed task as the Closed list shows it. */
+export interface ClosedTaskView {
+  readonly id: TaskId;
+  readonly projectKey: string;
+  readonly color: ProjectColor;
+  readonly number: number;
+  readonly title: string;
+  readonly outcome: 'done' | 'dropped';
+  readonly closedBy: ClosedBy;
+  /** E.g. "3 h ago". */
+  readonly closedAgo: string;
+  readonly summary: string;
+  /** How many cards were given as evidence. */
+  readonly evidence: number;
 }

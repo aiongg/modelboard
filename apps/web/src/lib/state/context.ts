@@ -21,6 +21,9 @@ import type { SettingsStore } from './settingsStore.svelte.ts';
 import type { ViewportStore } from './viewportStore.svelte.ts';
 import type { ProjectsStore } from './projectsStore.svelte.ts';
 import type { UploadsStore } from './uploadsStore.svelte.ts';
+import type { AsksStore } from './asksStore.svelte.ts';
+import type { BoardSlotsStore } from './boardSlotsStore.svelte.ts';
+import type { TasksStore } from './tasksStore.svelte.ts';
 
 /**
  * Stores reach components only through context, set once by the composition root (App.svelte)
@@ -48,3 +51,6 @@ export const [getUploadsStore, setUploadsStore] = createContext<UploadsStore>();
 export const [getFilesStores, setFilesStores] = createContext<FilesStores>();
 export const [getDiffStores, setDiffStores] = createContext<DiffStores>();
 export const [getFoldersStore, setFoldersStore] = createContext<FoldersStore>();
+export const [getTasksStore, setTasksStore] = createContext<TasksStore>();
+export const [getAsksStore, setAsksStore] = createContext<AsksStore>();
+export const [getBoardSlotsStore, setBoardSlotsStore] = createContext<BoardSlotsStore>();

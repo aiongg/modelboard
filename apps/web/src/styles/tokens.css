@@ -117,6 +117,8 @@
   --icon-size: 20px;
   --icon-size-sm: 16px;
   --topbar-height: 44px;
+  /* Task header, board top bar and the side nav's top row */
+  --header-height: 52px;
   --nav-width: 300px;
   --tab-height: 34px;
   /* Width of the angled cut on a tab's right edge */
