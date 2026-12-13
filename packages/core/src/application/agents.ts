@@ -70,6 +70,11 @@ export const makeAgentUseCases = ({
    * board. Writes nothing when the chat already is so. A close requested before the chat last
    * changed (a reopen by a message) is stale and does nothing.
    */
+  /**
+   * A close is skipped as stale only when the chat changed this long after the owner asked: the
+   * request carries the device's clock, which may run behind the server's.
+   */
+  const CLOSE_CLOCK_SKEW_MS = 60_000;
   const setClosed = async (
     id: AgentId,
     closing: boolean,
@@ -85,7 +90,7 @@ export const makeAgentUseCases = ({
         closing &&
         existing.closedAt === null &&
         requestedAt !== undefined &&
-        existing.updatedAt > requestedAt
+        Date.parse(existing.updatedAt) > Date.parse(requestedAt) + CLOSE_CLOCK_SKEW_MS
       ) {
         return { agent: existing, changed: false, slots: null };
       }

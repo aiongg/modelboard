@@ -142,8 +142,7 @@ describe.each(testDialects)('closed chats (%s)', (dialect) => {
     const useCases = makeUseCases(t.deps);
     const { project } = await useCases.projects.openProject({ id: newProjectId(), path: '~/proj' });
     const id = (await useCases.agents.createAgent(project.id, { agentId: newAgentId() })).agent.id;
-    const requestedAt = new Date().toISOString() as Timestamp;
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    const requestedAt = new Date(Date.now() - 120_000).toISOString() as Timestamp;
     await useCases.agents.closeChat(id);
     const reopened = await useCases.agents.reopenChat(id);
 
@@ -151,7 +150,8 @@ describe.each(testDialects)('closed chats (%s)', (dialect) => {
     expect(await useCases.agents.closeChat(id, requestedAt)).toEqual(reopened);
     expect((await useCases.agents.getAgent(id)).closedAt).toBeNull();
 
-    const later = new Date(Date.now() + 60_000).toISOString() as Timestamp;
-    expect((await useCases.agents.closeChat(id, later)).closedAt).not.toBeNull();
+    // A device clock a little behind the server's still closes it.
+    const behind = new Date(Date.now() - 30_000).toISOString() as Timestamp;
+    expect((await useCases.agents.closeChat(id, behind)).closedAt).not.toBeNull();
   });
 });
