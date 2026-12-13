@@ -7,6 +7,7 @@ import type {
   PermissionRequestId,
   CreateTaskResponse,
   ListTasksResponse,
+  MergeTaskResponse,
   StartTaskSessionResponse,
   TaskDependenciesResponse,
   TaskDetailResponse,
@@ -20,6 +21,7 @@ import {
   CloseTaskInput,
   CreateTaskInput,
   ListTasksQuery,
+  MergeTaskInput,
   ProjectId,
   ReopenTaskInput,
   SetTaskDependenciesInput,
@@ -33,6 +35,7 @@ import type { RealtimeHub } from '../realtime-hub.ts';
 import { openEventStream } from '../sse.ts';
 import { subscribeTaskFeed } from '../task-feed.ts';
 import { HostUnavailableError } from '../../agent-host/client.ts';
+import { ignoreHostDown } from '../host-commands.ts';
 import type { AgentHostClient } from '../../agent-host/client.ts';
 import { parseWith } from '../validate.ts';
 
@@ -66,7 +69,7 @@ export const projectTasksRouter = (tasks: TaskUseCases): Router => {
 export const tasksRouter = (
   tasks: TaskUseCases,
   sessions: TaskSessionUseCases,
-  host: Pick<AgentHostClient, 'sendMessage' | 'decidePermission'>,
+  host: Pick<AgentHostClient, 'sendMessage' | 'decidePermission' | 'stop'>,
   hub: RealtimeHub,
   logger: Logger,
 ): Router => {
@@ -119,6 +122,18 @@ export const tasksRouter = (
     const response: TaskResponse = {
       task: await tasks.reopenTask(taskOf(req.params), comment, 'owner'),
     };
+    res.json(response);
+  });
+
+  /**
+   * Merges the task into another of its project and stops the sessions that are no longer the
+   * live one. A retry changes nothing.
+   */
+  router.post('/tasks/:id/merge', async (req, res) => {
+    const { into } = parseWith(MergeTaskInput, req.body);
+    const { task, merged, stop } = await tasks.mergeTask(taskOf(req.params), into, 'owner');
+    for (const id of stop) await ignoreHostDown(host.stop(id), req.log);
+    const response: MergeTaskResponse = { task, merged };
     res.json(response);
   });
 
