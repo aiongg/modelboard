@@ -37,7 +37,6 @@
     if (tile.subtasks > 0) {
       parts.push({ text: `${String(tile.subtasks)} sub-task${tile.subtasks === 1 ? '' : 's'}` });
     }
-    if (tile.age !== null) parts.push({ text: tile.age });
     return parts;
   });
 </script>

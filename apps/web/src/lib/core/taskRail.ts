@@ -95,9 +95,31 @@ export const withCard = (
   return [...others, card].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 };
 
-/** The task's notes, oldest first: the brief, then the others. */
-export const railNotes = (cards: readonly BoardItem[]): NoteItem[] =>
-  cards.filter((c): c is NoteItem => c.kind === 'note');
+/** The headings of the notes agents keep on every task, in the order the rail shows them. */
+const KEPT_NOTES = ['brief', 'plan', 'open questions'];
+
+/** Where a note's first line puts it among `KEPT_NOTES`; -1 for any other note. */
+const keptRank = (note: NoteItem): number => {
+  const first = note.data.text.trimStart().split('\n', 1)[0] ?? '';
+  const heading = /^#{1,6}\s+(.*?)\s*#*\s*$/.exec(first)?.[1]?.toLowerCase() ?? '';
+  return KEPT_NOTES.indexOf(heading);
+};
+
+/**
+ * The task's notes: the brief (its first note), then the Brief, Plan and Open questions notes
+ * agents keep, then the others, oldest first.
+ */
+export const railNotes = (cards: readonly BoardItem[]): NoteItem[] => {
+  const notes = cards.filter((c): c is NoteItem => c.kind === 'note');
+  const [brief, ...rest] = notes;
+  if (brief === undefined) return [];
+  const rank = (n: NoteItem) => {
+    const r = keptRank(n);
+    return r === -1 ? KEPT_NOTES.length : r;
+  };
+  // Array.prototype.sort is stable, so notes of one rank stay oldest first.
+  return [brief, ...rest.sort((a, b) => rank(a) - rank(b))];
+};
 
 /** A card as the rail lists it. */
 export interface RailCardRow {
