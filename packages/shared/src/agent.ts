@@ -32,7 +32,7 @@ export const AGENT_TITLE_MAX = 200;
 export const AgentTitle = z.string().trim().min(1).max(AGENT_TITLE_MAX);
 export const DEFAULT_AGENT_TITLE = 'New agent';
 
-const PICKUP_SUFFIX = ' (cont.)';
+export const PICKUP_SUFFIX = ' (cont.)';
 
 /** Title of the chat that picks up from one titled `title`; an untitled chat stays untitled. */
 export const pickupTitle = (title: string): string => {

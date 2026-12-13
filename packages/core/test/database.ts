@@ -69,3 +69,9 @@ export const openTestDatabase = async (
     },
   };
 };
+
+/** Migrates to `target`, or the latest schema, as `openTestDatabase` does. */
+export const migrateTestDatabase = (database: AppDatabase, target?: string): Promise<void> =>
+  database.dialect === 'postgres'
+    ? whileNoSchemaDrops(() => runMigrations(database, target))
+    : runMigrations(database, target);
