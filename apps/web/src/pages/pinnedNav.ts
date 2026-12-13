@@ -9,6 +9,7 @@ import {
   type BoardDot,
 } from '../lib/core/boardNav.ts';
 import { matchShortcut, type Bindings, type ShortcutId } from '../lib/core/shortcuts.ts';
+import type { SwipeStep } from '../lib/core/swipe.ts';
 import type { Router } from '../lib/routing/router.svelte.ts';
 import { chatViewPath, isOverlayRoute, taskPath } from '../lib/routing/routes.ts';
 import type { BoardSlotsStore } from '../lib/state/boardSlotsStore.svelte.ts';
@@ -75,6 +76,21 @@ export class PinnedNav {
     }
     stripTransition(stripMove(from, index), () => {
       this.#router.navigate(path);
+    });
+  }
+
+  /**
+   * Small screens' swipe: to the next or previous pinned item in board order, sliding
+   * sideways. It takes the place of the current history entry, so back still leads home.
+   */
+  step(ref: BoardSlotRef | null, step: SwipeStep): void {
+    const from = ref === null ? null : this.#slots.slotOf(ref);
+    if (from === null) return;
+    const to = neighbourSlot(this.#filled(), from, step === 'next' ? 'right' : 'left');
+    const target = to === null ? undefined : this.#slot(to);
+    if (!target) return;
+    stripTransition(step, () => {
+      this.#router.navigate(pathOf(target.ref), { replace: true });
     });
   }
 

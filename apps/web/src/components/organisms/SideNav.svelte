@@ -47,6 +47,15 @@
     onClosed: () => void;
     /** Makes each row draggable, e.g. onto the board. */
     dragRow?: ((item: NavItemView) => Attachment<HTMLElement>) | undefined;
+    /** A long press on a row, e.g. to pin or unpin it on a phone. */
+    holdRow?: ((item: NavItemView) => Attachment<HTMLElement>) | undefined;
+    /**
+     * Small screens' home: the top row titles the screen, the whole list scrolls as one, rows
+     * are finger-sized, and `board` shows above the search.
+     */
+    compact?: boolean;
+    /** Above the search while no search is typed: a phone's board rows. */
+    board?: Snippet | undefined;
     /** Below Closed: settings and the other pages. */
     footer: Snippet;
     /** The search field, for focusing it with `/` or Mod+K. */
@@ -75,6 +84,9 @@
     onNew,
     onClosed,
     dragRow,
+    holdRow,
+    compact = false,
+    board,
     footer,
     searchElement = $bindable(),
   }: Props = $props();
@@ -107,7 +119,8 @@
         onSelect={() => {
           onSelect(item);
         }}
-        drag={dragRow?.(item)}
+        drag={dragRow?.(item) ?? holdRow?.(item)}
+        touch={compact}
       />
     {/each}
   </div>
@@ -130,22 +143,30 @@
   </section>
 {/snippet}
 
-<nav class="nav" aria-label="Tasks and chats">
+<nav class="nav" class:compact aria-label="Tasks and chats">
   <div class="top">
-    <!-- The shell's side nav toggle sits in this space. -->
-    <span class="toggle-space"></span>
-    <button
-      type="button"
-      class="board-link"
-      class:current={onBoardPage}
-      aria-current={onBoardPage ? 'page' : undefined}
-      onclick={onBoard}
-    >
-      <Icon icon={LayoutGrid} size={16} />
-      Board
-    </button>
-    <IconButton icon={Plus} label="New" size="sm" onclick={onNew} />
+    {#if compact}
+      <h1 class="screen-title">Board</h1>
+    {:else}
+      <!-- The shell's side nav toggle sits in this space. -->
+      <span class="toggle-space"></span>
+      <button
+        type="button"
+        class="board-link"
+        class:current={onBoardPage}
+        aria-current={onBoardPage ? 'page' : undefined}
+        onclick={onBoard}
+      >
+        <Icon icon={LayoutGrid} size={16} />
+        Board
+      </button>
+    {/if}
+    <IconButton icon={Plus} label="New" size={compact ? 'md' : 'sm'} onclick={onNew} />
   </div>
+
+  {#if board && !searching}
+    <div class="board">{@render board()}</div>
+  {/if}
 
   <div class="search">
     <TextInput
@@ -214,7 +235,8 @@
                   onSelect={() => {
                     onSelectResult(result);
                   }}
-                  drag={dragRow?.(result.item)}
+                  drag={dragRow?.(result.item) ?? holdRow?.(result.item)}
+                  touch={compact}
                 />
               {/if}
             {/each}
@@ -272,6 +294,36 @@
     flex-direction: column;
     flex: 1;
     min-height: 0;
+  }
+
+  /* A phone's home: one scroll, the top row stays. */
+  .nav.compact {
+    overflow-y: auto;
+  }
+
+  .nav.compact .top {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 0 var(--space-2) 0 var(--space-4);
+    background: var(--color-surface);
+  }
+
+  .nav.compact .lists {
+    flex: none;
+    overflow: visible;
+  }
+
+  .screen-title {
+    flex: 1;
+    margin: 0;
+    font-size: var(--text-md);
+    font-weight: var(--weight-medium);
+  }
+
+  .board {
+    flex: none;
+    padding: var(--space-2) var(--space-2) 0;
   }
 
   .top {

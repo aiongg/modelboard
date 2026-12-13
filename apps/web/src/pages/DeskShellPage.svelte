@@ -1,7 +1,7 @@
 <script lang="ts">
   import PanelLeft from '@lucide/svelte/icons/panel-left';
   import PanelRight from '@lucide/svelte/icons/panel-right';
-  import type { ProjectId, Rect } from '@modelboard/shared';
+  import type { ProjectId } from '@modelboard/shared';
   import { untrack } from 'svelte';
   import { innerWidth } from 'svelte/reactivity/window';
   import IconButton from '../components/atoms/IconButton.svelte';
@@ -24,7 +24,6 @@
     toggleSide,
   } from '../lib/core/shellLayout.ts';
   import { resolveBindings, shortcutLabel } from '../lib/core/shortcuts.ts';
-  import { byRecent } from '../lib/core/tabs.ts';
   import {
     boardPath,
     chatViewPath,
@@ -42,7 +41,6 @@
     getBoardStores,
     getDevicePrefsStore,
     getFoldersStore,
-    getLayoutStore,
     getMachinesStore,
     getProjectsStore,
     getRouter,
@@ -58,6 +56,7 @@
   import ClosedPage from './ClosedPage.svelte';
   import { deskKeydown } from './deskKeys.ts';
   import { FolderPicking } from './folderPicking.svelte.ts';
+  import { startChat, type NewChatSlot } from './newChat.ts';
   import HistoryReaderPage from './HistoryReaderPage.svelte';
   import HistorySearchPage from './HistorySearchPage.svelte';
   import type { PageChrome } from './pageChrome.ts';
@@ -77,14 +76,13 @@
   const slots = getBoardSlotsStore();
   const boards = getBoardStores();
   const agents = getAgentsStore();
-  const layout = getLayoutStore();
   const folders = getFoldersStore();
   const history = getHistoryStore();
   const views = new TaskNavViews(tasks, projects, slots);
 
   $effect(() => {
     if (projects.loadState.kind !== 'ready') return;
-    showRoute(router, projects, layout, devicePrefs, tasks, agents);
+    showRoute(router, projects, tasks, agents);
   });
 
   const page = $derived(pageRouteOf(router));
@@ -216,33 +214,11 @@
 
   const picker = new FolderPicking(projects, machines, folders, boards, router, () => null);
 
-  /**
-   * Starts a chat in the filtered project, else the most recent one, and opens it; given a
-   * board slot, pins it there and zooms in from the slot.
-   */
-  function newChat(at?: { readonly slot: number; readonly from: Rect }) {
-    const projectId = projectFilter ?? byRecent(projects.tabs)[0]?.id ?? null;
-    if (projectId === null) {
-      picker.show();
-      return;
-    }
-    const board = boards.get(projectId);
-    board.ensureLoaded();
-    const start = () => {
-      const size = board.newWindowSize('agent');
-      const defaults = settings.of(projects.machineOf(projectId)).settings;
-      const itemId = board.createAgent(board.freeRectNear({ x: 0, y: 0 }, size), defaults);
-      const item = itemId === null ? undefined : board.items.get(itemId);
-      if (item?.kind !== 'agent') return;
-      const agentId = item.data.agentId;
-      if (at) {
-        slots.place({ kind: 'chat', id: agentId, machine: projects.machineOf(projectId) }, at.slot);
-        zoomHandoff.open(navKey('chat', agentId), at.from);
-      }
-      router.navigate(chatViewPath(agentId));
-    };
-    if (board.loadState.kind === 'ready') start();
-    else void board.load().then(start);
+  const chatDeps = { projects, boards, settings, slots, router, pickFolder: picker.show };
+
+  /** Starts a chat in the filtered project (`startChat`), pinned to a slot if given. */
+  function newChat(at?: NewChatSlot) {
+    startChat(chatDeps, projectFilter, at);
   }
 
   let searchElement = $state<HTMLInputElement | undefined>();

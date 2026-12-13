@@ -22,9 +22,11 @@
   interface Props {
     agentId: AgentId;
     onChrome: SetPageChrome;
+    /** Small screens: the chat as on a phone. */
+    compact?: boolean;
   }
 
-  let { agentId, onChrome }: Props = $props();
+  let { agentId, onChrome, compact = false }: Props = $props();
 
   const tasks = getTasksStore();
   const agents = getAgentsStore();
@@ -82,6 +84,7 @@
         else slots.pin(ref);
       }}
       onMakeTask={agent.taskId === null ? makeTask : undefined}
+      {compact}
     />
   {:else}
     <span class="line-placeholder"></span>
@@ -93,7 +96,7 @@
 </svelte:head>
 
 {#if agent}
-  <SessionChat projectId={agent.projectId} {agentId} />
+  <SessionChat projectId={agent.projectId} {agentId} {compact} />
 {:else}
   <p class="center">{tasks.loaded() ? 'This chat is not known here.' : 'Loading…'}</p>
 {/if}

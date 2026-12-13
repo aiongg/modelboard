@@ -35,6 +35,8 @@
     /** A chat: makes it a task. */
     onMakeTask?: (() => void) | undefined;
     railToggle?: Snippet | undefined;
+    /** Small screens: "Make a task" as an icon. */
+    compact?: boolean;
   }
 
   let {
@@ -51,11 +53,12 @@
     onPin,
     onMakeTask,
     railToggle,
+    compact = false,
   }: Props = $props();
 </script>
 
 <div class="header">
-  <div class="start">
+  <div class="start" class:compact>
     <ProjectKey {projectKey} {color} {number} />
     <h1 class="title">
       <EditableTitle
@@ -69,7 +72,9 @@
     <TaskStatusIcon {status} />
   </div>
   <div class="end">
-    {#if onMakeTask}
+    {#if onMakeTask && compact}
+      <IconButton icon={ListPlus} label="Make a task" size="sm" onclick={onMakeTask} />
+    {:else if onMakeTask}
       <Button variant="outline" onclick={onMakeTask}>
         <Icon icon={ListPlus} size={14} />
         Make a task
@@ -109,6 +114,11 @@
     gap: var(--space-2);
     min-width: 0;
     padding: 0 var(--space-3);
+  }
+
+  /* A phone's back button comes first. */
+  .start.compact {
+    padding-left: var(--space-1);
   }
 
   .title {
