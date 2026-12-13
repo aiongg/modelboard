@@ -40,7 +40,7 @@ export const taskWriteSender =
         answers.agent(await tasks.adopt(write.taskId, write.agentId));
         return;
       case 'closeChat':
-        answers.agent(await tasks.closeChat(write.agentId));
+        answers.agent(await tasks.closeChat(write.agentId, write.at));
         return;
       case 'answer': {
         const ask = await tasks.answerAsk(write.askId, write.answer);

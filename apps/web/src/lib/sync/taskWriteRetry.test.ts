@@ -1,4 +1,4 @@
-import { newAgentId } from '@modelboard/shared';
+import { newAgentId, type Timestamp } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
 import type { TaskWrite } from '../core/taskWrites.ts';
 import { GatewayError } from '../ports/errors.ts';
@@ -9,6 +9,7 @@ const place: TaskWrite = {
   ref: { kind: 'chat', id: newAgentId(), machine: null },
   index: 0,
 };
+const now = '2026-12-13T10:00:00.000Z' as Timestamp;
 const notFound = new GatewayError('missing', false, { code: 'not_found' });
 
 describe('createTaskWriteRetry', () => {
@@ -20,6 +21,14 @@ describe('createTaskWriteRetry', () => {
 
   it('retries a place that finds nothing yet, a bounded number of times', () => {
     expect(attemptsUntilDropped(createTaskWriteRetry())).toBe(PLACE_NOT_FOUND_ATTEMPTS);
+  });
+
+  it('retries a chat close that finds nothing yet like a place', () => {
+    const close: TaskWrite = { kind: 'closeChat', agentId: newAgentId(), at: now };
+    const retry = createTaskWriteRetry();
+    let n = 1;
+    while (retry(close, notFound)) n += 1;
+    expect(n).toBe(PLACE_NOT_FOUND_ATTEMPTS);
   });
 
   it('does not count network failures toward the not-found cap', () => {

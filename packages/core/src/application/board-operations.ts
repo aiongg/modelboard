@@ -164,7 +164,12 @@ export const makeBoardOperations = (deps: CoreDeps, options: BoardOperationsOpti
     if (caller.taskId !== null) return caller.taskId;
     const { projectId } = caller;
     const input = { id: notesTaskId(projectId), title: NOTES_TASK_TITLE };
-    return (await tasks.createTask(projectId, input, 'system')).task.id;
+    const { task } = await tasks.createTask(projectId, input, 'system');
+    // A card on a closed task would be one the owner never sees.
+    if (task.lifecycle !== 'open') {
+      await tasks.reopenTask(task.id, 'A chat added a card.', 'system');
+    }
+    return task.id;
   };
 
   return {

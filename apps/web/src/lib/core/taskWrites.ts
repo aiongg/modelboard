@@ -41,7 +41,7 @@ export type TaskWrite =
   /** A chat becomes the task's first session ("Make a task"). */
   | { readonly kind: 'adopt'; readonly taskId: TaskId; readonly agentId: AgentId }
   /** The owner is done with a chat: it leaves the lists and the board, and its agent stops. */
-  | { readonly kind: 'closeChat'; readonly agentId: AgentId }
+  | { readonly kind: 'closeChat'; readonly agentId: AgentId; readonly at: Timestamp }
   | {
       readonly kind: 'answer';
       readonly askId: AskId;

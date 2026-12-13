@@ -67,14 +67,27 @@ export const makeAgentUseCases = ({
 }: CoreDeps) => {
   /**
    * Closes (a time) or reopens (null) a chat and publishes it; a closed chat also leaves the
-   * board. Writes nothing when the chat already is so.
+   * board. Writes nothing when the chat already is so. A close requested before the chat last
+   * changed (a reopen by a message) is stale and does nothing.
    */
-  const setClosed = async (id: AgentId, closing: boolean): Promise<Agent> => {
+  const setClosed = async (
+    id: AgentId,
+    closing: boolean,
+    requestedAt?: Timestamp,
+  ): Promise<Agent> => {
     const { agent, changed, slots } = await tx.run(async (r) => {
       const existing = await r.agents.findById(id);
       if (!existing) throw new NotFoundError('agent', id);
       if (existing.taskId !== null) {
         throw new InvalidInputError(`Agent ${id} is a session of a task, not a chat`);
+      }
+      if (
+        closing &&
+        existing.closedAt === null &&
+        requestedAt !== undefined &&
+        existing.updatedAt > requestedAt
+      ) {
+        return { agent: existing, changed: false, slots: null };
       }
       let slots: BoardSlot[] | null = null;
       if (closing) {
@@ -282,7 +295,8 @@ export const makeAgentUseCases = ({
      * The owner is done with the chat: it leaves the chat lists, activity, peers, automatic
      * handoffs and the board. Retry-safe. The caller stops its agent.
      */
-    closeChat: (id: AgentId): Promise<Agent> => setClosed(id, true),
+    closeChat: (id: AgentId, requestedAt?: Timestamp): Promise<Agent> =>
+      setClosed(id, true, requestedAt),
 
     /** Brings a closed chat back; a message to a closed chat does this first. Retry-safe. */
     reopenChat: (id: AgentId): Promise<Agent> => setClosed(id, false),

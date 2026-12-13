@@ -34,6 +34,7 @@ import {
   EMPTY_FEED,
   groupBy,
   mergeFeeds,
+  newestSession,
   reduceFeed,
   taskStatus,
   withAgent,
@@ -140,12 +141,12 @@ export class TasksStore {
     return this.#sources.sessionsOf(id);
   }
 
-  /** The task's newest session: the one its chat shows. */
+  /**
+   * The task's newest session: the one its chat shows. The feed carries no sessions of a closed
+   * task, so those come from the task's detail.
+   */
   liveSession(id: TaskId): FeedAgent | undefined {
-    return this.sessionsOf(id).reduce<FeedAgent | undefined>(
-      (latest, s) => (latest === undefined || s.createdAt > latest.createdAt ? s : latest),
-      undefined,
-    );
+    return newestSession(this.sessionsOf(id)) ?? newestSession(this.detail(id)?.sessions ?? []);
   }
 
   brief(id: TaskId): TaskBriefExcerpt | undefined {
@@ -284,7 +285,7 @@ export class TasksStore {
 
   /** Closes the chat: it leaves the lists and the board at once, and its agent stops. */
   closeChat(id: AgentId): void {
-    this.#deps.writes.push({ kind: 'closeChat', agentId: id });
+    this.#deps.writes.push({ kind: 'closeChat', agentId: id, at: nowTimestamp() });
   }
 
   /** A start of the task's session is on its way to the server. */

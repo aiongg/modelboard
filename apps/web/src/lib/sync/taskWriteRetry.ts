@@ -1,12 +1,12 @@
 import type { TaskWrite } from '../core/taskWrites.ts';
 import { GatewayError, isRetryable } from '../ports/errors.ts';
 
-/** Attempts a place gets while the chat or task it names may not have reached the server. */
+/** Attempts a place or chat close gets while the chat or task it names may not have reached the server. */
 export const PLACE_NOT_FOUND_ATTEMPTS = 6;
 
 /**
- * Builds the retry rule for failed writes. A place can reach the server before the write that
- * creates what it places (they travel in different queues), so its "not found" is retried a
+ * Builds the retry rule for failed writes. A place or chat close can reach the server before the write that
+ * creates what it names (they travel in different queues), so its "not found" is retried a
  * bounded number of times. Only consecutive "not found" answers to the same write count;
  * network errors retry indefinitely and reset the count.
  */
@@ -17,7 +17,11 @@ export const createTaskWriteRetry = (): ((write: TaskWrite, error: unknown) => b
       notFoundAttempts.delete(write);
       return true;
     }
-    if (write.kind !== 'place' || !(error instanceof GatewayError) || error.code !== 'not_found') {
+    if (
+      (write.kind !== 'place' && write.kind !== 'closeChat') ||
+      !(error instanceof GatewayError) ||
+      error.code !== 'not_found'
+    ) {
       return false;
     }
     const attempts = (notFoundAttempts.get(write) ?? 0) + 1;

@@ -1,3 +1,4 @@
+import type { AgentId } from '@modelboard/shared';
 import type { TaskWrite } from '../core/taskWrites.ts';
 import { writeLane } from '../core/taskWrites.ts';
 import type { KeyedStorage } from '../ports/keyedStorage.ts';
@@ -32,6 +33,14 @@ export class PendingWrites {
 
   push(write: TaskWrite): void {
     this.#queue.push(write);
+  }
+
+  /**
+   * Forgets a chat's close that has not gone out: the owner has written to the chat since, which
+   * reopens it, and a close arriving after the message would undo that.
+   */
+  dropCloseChat(agentId: AgentId): void {
+    this.#queue.drop((w) => w.kind === 'closeChat' && w.agentId === agentId);
   }
 
   /** Sends what an earlier page left; call once the stores that take the answers exist. */

@@ -139,12 +139,19 @@
       tasksStore.reloadDetails();
     },
   });
-  const agentsStore = new AgentsStore(createHttpAgentGateway(http), {
-    drafts: createLocalKeyedStorage('draft', z.string()),
-    draftAttachments: createLocalKeyedStorage('draft-attachments', SavedAttachments),
-    outbox: createLocalKeyedStorage('outbox', SavedMessage),
-    seen: createLocalKeyedStorage('seen', SavedTimestamp),
-  });
+  const agentsStore = new AgentsStore(
+    createHttpAgentGateway(http),
+    {
+      drafts: createLocalKeyedStorage('draft', z.string()),
+      draftAttachments: createLocalKeyedStorage('draft-attachments', SavedAttachments),
+      outbox: createLocalKeyedStorage('outbox', SavedMessage),
+      seen: createLocalKeyedStorage('seen', SavedTimestamp),
+    },
+    // A message reopens a closed chat; a close still queued would undo that.
+    (agentId) => {
+      pendingWrites.dropCloseChat(agentId);
+    },
+  );
   const settingsStore = new SettingsStore(createHttpSettingsGateway(http));
   const boardStores = new BoardStores({
     gateway: boardGateway,

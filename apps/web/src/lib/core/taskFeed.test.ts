@@ -8,7 +8,7 @@ import {
   type Timestamp,
 } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
-import { EMPTY_FEED, reduceFeed } from './taskFeed.ts';
+import { EMPTY_FEED, newestSession, reduceFeed } from './taskFeed.ts';
 
 const at = '2026-12-13T10:00:00.000Z' as Timestamp;
 const taskId = newTaskId();
@@ -70,5 +70,22 @@ describe('reduceFeed', () => {
     expect(feed.dependencies).toEqual([{ taskId, dependsOnId, createdAt: at }]);
     feed = reduceFeed(feed, line('dependency_removed'));
     expect(feed.dependencies).toEqual([]);
+  });
+});
+
+describe('newestSession', () => {
+  it('picks the latest session, and none for no sessions', () => {
+    const older = {
+      ...session,
+      id: newAgentId(),
+      createdAt: '2026-01-01T00:00:00.000Z' as Timestamp,
+    };
+    const newer = {
+      ...session,
+      id: newAgentId(),
+      createdAt: '2026-02-01T00:00:00.000Z' as Timestamp,
+    };
+    expect(newestSession([newer, older])).toBe(newer);
+    expect(newestSession<FeedAgent>([])).toBeUndefined();
   });
 });
