@@ -156,6 +156,8 @@ const main = async (): Promise<void> => {
     startTaskSession: async (taskId, { handoffFrom, ...next }) => {
       await supervisor.startTaskSession(taskId, { ...next, handoffFrom }, handoffFrom);
     },
+    decidePermission: (agentId, requestId, { decision, message }) =>
+      supervisor.decidePermission(agentId, requestId, decision, message, true),
     clock: systemClock,
     logger,
   });

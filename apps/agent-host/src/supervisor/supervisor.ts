@@ -429,7 +429,12 @@ export class WorkerSupervisor implements LinkCommands {
     const { logger } = this.#d;
     const socketPath = this.#socketFor(agentId);
     let link: WorkerLink | null = null;
-    const early = { ended: false };
+    // A worker writes its hello and replays the signals it buffered while no host listened in
+    // one go, so lines can arrive before `link` is set; they are delivered once it is.
+    const early: { ended: boolean; messages: WorkerStreamMessage[] } = {
+      ended: false,
+      messages: [],
+    };
     const stream = await openWorkerStream(
       socketPath,
       workerPaths.events(),
@@ -437,6 +442,7 @@ export class WorkerSupervisor implements LinkCommands {
         logger,
         onMessage: (message) => {
           if (link) this.#onMessage(link, message);
+          else early.messages.push(message);
         },
         onClose: () => {
           if (link) this.#lost(link);
@@ -468,6 +474,7 @@ export class WorkerSupervisor implements LinkCommands {
       'connected to agent worker',
     );
     this.#onSlot(link, hello.slot);
+    for (const message of early.messages.splice(0)) this.#onMessage(link, message);
     if (early.ended) this.#lost(link);
     return link;
   }

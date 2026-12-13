@@ -481,7 +481,6 @@ describe('peer messages', () => {
     t: TestApp,
     session: string,
     title: string,
-    itemId = newItemId(),
   ): Promise<AgentId> => {
     const created = await request(t.app)
       .post('/api/projects')
@@ -494,7 +493,7 @@ describe('peer messages', () => {
     await request(t.app)
       .post(`/api/projects/${project.id}/agents`)
       .set('Cookie', session)
-      .send({ agentId, itemId, x: 0, y: 0, title })
+      .send({ agentId, title })
       .expect(201);
     return agentId;
   };
@@ -594,16 +593,8 @@ describe('peer messages', () => {
       error: { code: 'rate_limited', message: expect.stringMatching(/chain/) as unknown },
     });
 
-    // Reads serve only agents with a window, as lists show them.
-    const closedItem = newItemId();
-    const closed = await addAgent(hub, hubSession, 'Closed', closedItem);
-    await peerApi(hub, { from: onHub, op: 'read', agentId: closed }).expect(200);
-    await request(hub.app)
-      .delete(`/api/items/${closedItem}`)
-      .set('Cookie', hubSession)
-      .set('Content-Type', 'application/json')
-      .expect(204);
-    await peerApi(hub, { from: onHub, op: 'read', agentId: closed }).expect(404);
+    // An agent this instance does not have is not found.
+    await peerApi(hub, { from: onHub, op: 'read', agentId: newAgentId() }).expect(404);
   });
 
   it('keeps the peer api and routes to their callers', async () => {

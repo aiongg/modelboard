@@ -27,10 +27,17 @@ import {
   PEER_HOPS_MAX,
   PEER_TOOL_NAMES,
   toTimestamp,
+  WORKER_PROTOCOL_VERSION,
   WorkerLiveResponse,
   workerPaths,
 } from '@modelboard/shared';
-import type { AgentId, EntryId, HostEvent, MessageSource } from '@modelboard/shared';
+import type {
+  AgentId,
+  EntryId,
+  HostEvent,
+  MessageSource,
+  WorkerTaskSignal,
+} from '@modelboard/shared';
 import { pino } from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HostEventBus } from '../src/link/event-bus.ts';
@@ -39,6 +46,7 @@ import { AgentSessionFiles } from '../src/sessions/session-files.ts';
 import { InProcessWorkerLauncher } from '../src/supervisor/launcher.ts';
 import { HandoffScheduler } from '../src/supervisor/handoff-scheduler.ts';
 import { SlotScheduler } from '../src/supervisor/slot-scheduler.ts';
+import type { TaskSessions } from '../src/supervisor/task-sessions.ts';
 import { WorkerSupervisor } from '../src/supervisor/supervisor.ts';
 import { startWorker } from '../src/worker/worker.ts';
 import { FakeRuntime } from './fakes.ts';
@@ -120,7 +128,10 @@ const setup = async () => {
     });
 
   /** One agent host process: its own event bus, scheduler and supervisor. */
-  const startHost = async (beforeStart?: (agentId: AgentId) => Promise<void>) => {
+  const startHost = async (
+    beforeStart?: (agentId: AgentId) => Promise<void>,
+    taskRuntime?: TaskSessions,
+  ) => {
     const bus = new HostEventBus();
     const events: Extract<HostEvent, { event: unknown }>[] = [];
     bus.subscribe((e) => {
@@ -156,6 +167,7 @@ const setup = async () => {
       }),
       logger,
       ...(beforeStart && { beforeStart }),
+      ...(taskRuntime && { taskRuntime }),
     });
     const started = await supervisor.start();
     return { supervisor, events, started };
@@ -236,10 +248,15 @@ describe('agent workers', () => {
 });
 
 /**
- * A worker on `socketPath` that says hello with `protocolVersion` and takes every command,
- * keeping what it was sent.
+ * A worker on `socketPath` that says hello with `protocolVersion`, followed in the same write
+ * by `afterHello`, and takes every command, keeping what it was sent.
  */
-const fakeWorker = async (socketPath: string, agentId: AgentId, protocolVersion: number) => {
+const fakeWorker = async (
+  socketPath: string,
+  agentId: AgentId,
+  protocolVersion: number,
+  afterHello: object[] = [],
+) => {
   const posts: { path: string; body: unknown }[] = [];
   let stream: ServerResponse | null = null;
   const server = createServer((req, res) => {
@@ -253,7 +270,9 @@ const fakeWorker = async (socketPath: string, agentId: AgentId, protocolVersion:
         status: 'idle',
         slot: 'none',
       };
-      res.write(`${JSON.stringify({ type: 'hello', hello })}\n`);
+      res.write(
+        [{ type: 'hello', hello }, ...afterHello].map((m) => `${JSON.stringify(m)}\n`).join(''),
+      );
       stream = res;
       return;
     }
@@ -322,6 +341,42 @@ describe('agent messages', () => {
     expect(worker.posts.at(-1)?.body).toMatchObject({
       isError: true,
       text: expect.stringMatching(/report to the user/) as unknown,
+    });
+    host.supervisor.close();
+    worker.close();
+  });
+});
+
+describe('worker stream', () => {
+  it('delivers the signals a worker replays in the same chunk as its hello', async () => {
+    const t = await setup();
+    const socketsDir = join(dir, 'agents');
+    mkdirSync(socketsDir, { recursive: true });
+    const signals: WorkerTaskSignal[] = [];
+    const taskRuntime = {
+      signal: (_agentId: AgentId, signal: WorkerTaskSignal) => {
+        signals.push(signal);
+        return Promise.resolve();
+      },
+      reconcile: () => Promise.resolve(),
+      processDied: () => Promise.resolve(),
+      output: () => undefined,
+      agentChanged: () => undefined,
+    } as unknown as TaskSessions;
+    const replayed: WorkerTaskSignal[] = [
+      { kind: 'turn_started' },
+      { kind: 'compacted', trigger: 'auto' },
+      { kind: 'compacted', trigger: 'manual' },
+    ];
+    const worker = await fakeWorker(
+      join(socketsDir, `${t.agent.id}.sock`),
+      t.agent.id,
+      WORKER_PROTOCOL_VERSION,
+      replayed.map((signal) => ({ type: 'task', signal })),
+    );
+    const host = await t.startHost(undefined, taskRuntime);
+    await vi.waitFor(() => {
+      expect(signals).toEqual(replayed);
     });
     host.supervisor.close();
     worker.close();

@@ -1,14 +1,14 @@
 <script lang="ts">
   import { getLayoutStore } from '../lib/state/context.ts';
   import DeskShellPage from './DeskShellPage.svelte';
-  import LegacyShellPage from './LegacyShellPage.svelte';
+  import PhoneShellPage from './PhoneShellPage.svelte';
 
   const layout = getLayoutStore();
 </script>
 
-<!-- Large screens: board, side nav and task views. Small screens keep the per-project layout. -->
+<!-- Large screens: side nav, board and task views side by side. Small screens: one at a time. -->
 {#if layout.compact}
-  <LegacyShellPage />
+  <PhoneShellPage />
 {:else}
   <DeskShellPage />
 {/if}

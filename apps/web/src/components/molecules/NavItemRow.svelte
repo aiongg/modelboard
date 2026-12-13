@@ -11,19 +11,22 @@
     /** The task or chat on screen. */
     current?: boolean;
     onSelect: () => void;
-    /** Lets the row be dragged out, e.g. onto the board. */
+    /** A gesture on the row: dragging it out onto the board, or a long press. */
     drag?: Attachment<HTMLElement> | undefined;
     /** Where a search matched, on a line of its own under the title. */
     snippet?: string | undefined;
+    /** Finger-sized, for touch screens. */
+    touch?: boolean;
   }
 
-  let { item, current = false, onSelect, drag, snippet = '' }: Props = $props();
+  let { item, current = false, onSelect, drag, snippet = '', touch = false }: Props = $props();
 </script>
 
 <button
   type="button"
   class="row"
   class:current
+  class:touch
   class:chat={item.ref.kind === 'chat'}
   aria-current={current ? 'page' : undefined}
   onclick={onSelect}
@@ -54,6 +57,10 @@
     font-size: var(--text-sm);
     text-align: left;
     cursor: pointer;
+  }
+
+  .row.touch {
+    min-height: 44px;
   }
 
   .row:hover {

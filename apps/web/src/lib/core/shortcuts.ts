@@ -1,18 +1,6 @@
-type TabNumber = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
-
 export type ShortcutId =
   | 'omniSearch'
   | 'omniSearchSlash'
-  | 'goToFile'
-  | 'newAgent'
-  | 'newNote'
-  | 'newFile'
-  | 'newDiff'
-  | `tab${TabNumber}`
-  | 'previousWindow'
-  | 'nextWindow'
-  | 'zoomToWindow'
-  | 'undo'
   | 'focusField'
   | 'tileLeft'
   | 'tileRight'
@@ -34,49 +22,13 @@ export interface ShortcutSpec {
   readonly repeats: boolean;
 }
 
-const TAB_NUMBERS: readonly TabNumber[] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
-
 /** Every global shortcut, in the order a match is looked for. */
 export const SHORTCUTS: readonly ShortcutSpec[] = [
   { id: 'omniSearch', label: 'Search', binding: 'Mod+K', whileTyping: true, repeats: false },
   { id: 'omniSearchSlash', label: 'Search', binding: '/', whileTyping: false, repeats: false },
-  { id: 'goToFile', label: 'Go to file', binding: 'Mod+P', whileTyping: true, repeats: false },
-  { id: 'newAgent', label: 'New agent', binding: 'A', whileTyping: false, repeats: false },
-  { id: 'newNote', label: 'New note', binding: 'N', whileTyping: false, repeats: false },
-  { id: 'newFile', label: 'New file window', binding: 'F', whileTyping: false, repeats: false },
-  { id: 'newDiff', label: 'New diff window', binding: 'D', whileTyping: false, repeats: false },
-  ...TAB_NUMBERS.map((n): ShortcutSpec => ({
-    id: `tab${n}`,
-    label: `Project tab ${String(n)}`,
-    binding: String(n),
-    whileTyping: false,
-    repeats: false,
-  })),
-  {
-    id: 'previousWindow',
-    label: 'Previous window',
-    binding: '[',
-    whileTyping: false,
-    repeats: true,
-  },
-  { id: 'nextWindow', label: 'Next window', binding: ']', whileTyping: false, repeats: true },
-  {
-    id: 'zoomToWindow',
-    label: 'Zoom to the active window',
-    binding: 'Shift+2',
-    whileTyping: false,
-    repeats: false,
-  },
-  {
-    id: 'undo',
-    label: 'Undo the last window change',
-    binding: 'Mod+Z',
-    whileTyping: false,
-    repeats: false,
-  },
   {
     id: 'focusField',
-    label: "Type in the active window's text field",
+    label: "Type in the view's text field",
     binding: 'Enter',
     whileTyping: false,
     repeats: false,
@@ -118,10 +70,6 @@ export const resolveBindings = (
   }
   return bindings;
 };
-
-/** The project tab (1-9) a shortcut switches to, or null. */
-export const tabNumber = (id: ShortcutId): number | null =>
-  id.startsWith('tab') ? Number(id.slice(3)) : null;
 
 /** What matching reads from a `KeyboardEvent`. */
 export interface KeyPress {

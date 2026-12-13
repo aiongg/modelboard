@@ -559,6 +559,14 @@ export class SessionManager {
         }
         state.phase = 'running';
         state.unprompted = false;
+        // A chat that became a task since its session opened reopens it on the task protocol.
+        if (
+          state.live &&
+          state.protocol === null &&
+          ((await this.#d.repos.agents.findById(agentId))?.taskId ?? null) !== null
+        ) {
+          state.restartAfterTurn = true;
+        }
         if (state.restartAfterTurn) {
           state.restartAfterTurn = false;
           this.#closeLive(agentId, state);

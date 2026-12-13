@@ -1,8 +1,6 @@
 import {
-  AgentId,
   MachineId,
   Project,
-  ProjectId,
   withProjectNames,
   type MessageAttachment,
   type Timestamp,
@@ -71,16 +69,8 @@ export const SavedMachineProjects = z.preprocess(
   z.object({ homeDir: z.string(), projects: z.array(Project) }),
 ) as unknown as z.ZodType<MachineProjects>;
 
-/** A device preference: the input device, a flag, or the last chat. */
-export const SavedDevicePref = z.preprocess(
-  withProjectNames,
-  z.union([
-    z.enum(INPUT_DEVICE_PREFERENCES),
-    z.boolean(),
-    z.number(),
-    z.object({ projectId: ProjectId, agentId: AgentId }),
-  ]),
-);
+/** A device preference: the input device, a flag or a width. */
+export const SavedDevicePref = z.union([z.enum(INPUT_DEVICE_PREFERENCES), z.boolean(), z.number()]);
 
 /** The history search screen's query and filters; a field that doesn't parse falls back. */
 export const SavedHistorySearch = z.object({

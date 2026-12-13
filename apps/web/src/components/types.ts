@@ -9,7 +9,6 @@ import type {
   AgentConfigFields,
   AgentEntry,
   AgentId,
-  AgentStatus,
   AskAnswer,
   AskId,
   AskKind,
@@ -71,26 +70,6 @@ export interface SelectOption {
   readonly label: string;
 }
 
-/** A project as lists and tabs show it. */
-export interface ProjectView {
-  readonly id: string;
-  /** Tab label or folder name. */
-  readonly label: string;
-  /** `~/…` path. */
-  readonly path: string;
-  readonly open: boolean;
-  /** The project shown now. */
-  readonly current: boolean;
-  /** Link to the project's route, for middle-click and copy link. */
-  readonly href: string;
-  /** The most urgent activity among its chats. */
-  readonly activity: AgentActivity;
-  /** Name of the other machine it lives on; null on this instance. */
-  readonly machine: string | null;
-  /** Its machine can't be reached now. */
-  readonly offline: boolean;
-}
-
 /** A computer a folder can be opened on: this instance or another machine. */
 export interface MachineChoice {
   readonly id: string;
@@ -98,47 +77,14 @@ export interface MachineChoice {
   readonly online: boolean;
 }
 
-/** A chat as the navigation lists it. */
-export interface ChatView {
-  readonly id: string;
-  readonly title: string;
-  /** Time since its last activity, e.g. "3 h ago". */
-  readonly elapsed: string;
-  /** Message text that matched the search, when it matched there. */
-  readonly snippet: string | null;
-  readonly activity: AgentActivity;
-  readonly status: AgentStatus;
-  /** Start of the running turn, for its time so far. */
-  readonly turnStartedAt: string | null;
-  /** The chat has no window on the board. */
-  readonly closed: boolean;
-}
-
-/** A chat of any project, as the navigation lists it among other projects' chats. */
-export interface ProjectChatView {
-  readonly id: string;
-  readonly projectId: string;
-  readonly title: string;
-  /** Name of the chat's project. */
-  readonly project: string;
-  /** Time since its last activity, e.g. "3 h ago". */
-  readonly elapsed: string;
-  readonly activity: AgentActivity;
-  readonly status: AgentStatus;
-  readonly turnStartedAt: string | null;
-  readonly closed: boolean;
-}
-
-/** A tab of small screens' tab bar. */
-export interface TabView {
-  readonly id: string;
+/** The close button of a window selected on a small screen. */
+export interface WindowRemoval {
   readonly label: string;
   readonly icon: IconComponent;
-  readonly current: boolean;
-  /** A count on the icon, e.g. the chats that need the user; none at 0. */
-  readonly badge: number;
-  /** What the count counts, read after it by screen readers: "need you". */
-  readonly badgeLabel: string;
+  /** What would be lost, asked before removing; null removes at once. */
+  readonly warning: string | null;
+  readonly confirmLabel: string;
+  readonly run: () => void;
 }
 
 /** What a board window hands to its content. */
@@ -536,6 +482,11 @@ export interface BoardTileSlot {
   readonly index: number;
   readonly ref: BoardSlotRef;
   readonly tile: TaskTileView | null;
+}
+
+/** A filled board slot whose task or chat is known here. */
+export interface LoadedTileSlot extends BoardTileSlot {
+  readonly tile: TaskTileView;
 }
 
 /** A project as a filter chip. */

@@ -9,6 +9,7 @@ import {
 import type {
   Actor,
   Agent,
+  BoardSlot,
   MessageSource,
   ProjectEvent,
   ProjectId,
@@ -119,7 +120,14 @@ export interface StartedSession {
   message: { messageId: StartTaskSessionInput['messageId']; text: string; source: MessageSource };
 }
 
-export const makeTaskSessionUseCases = ({ repos, tx, clock, events, accounts }: CoreDeps) => {
+export const makeTaskSessionUseCases = ({
+  repos,
+  tx,
+  clock,
+  events,
+  boardEvents,
+  accounts,
+}: CoreDeps) => {
   /** Project keys by id, read once for all the tasks given. */
   const keysOf = async (tasks: readonly Task[]): Promise<Map<ProjectId, string>> => {
     const ids = [...new Set(tasks.map((t) => t.projectId))];
@@ -341,7 +349,7 @@ export const makeTaskSessionUseCases = ({ repos, tx, clock, events, accounts }: 
       role: string | null,
       actor: Actor = agentId,
     ): Promise<Agent> => {
-      const { agent, out } = await tx.run(async (r: Repositories) => {
+      const { agent, out, slots } = await tx.run(async (r: Repositories) => {
         const [agent, task, sessions] = await Promise.all([
           r.agents.findById(agentId),
           r.tasks.findById(id),
@@ -349,7 +357,7 @@ export const makeTaskSessionUseCases = ({ repos, tx, clock, events, accounts }: 
         ]);
         if (!agent) throw new NotFoundError('agent', agentId);
         if (!task) throw new NotFoundError('task', id);
-        if (agent.taskId === id) return { agent, out: [] };
+        if (agent.taskId === id) return { agent, out: [], slots: null };
         if (agent.taskId !== null) {
           throw new ConflictError('agent', agentId, 'it is a session of another task');
         }
@@ -373,9 +381,27 @@ export const makeTaskSessionUseCases = ({ repos, tx, clock, events, accounts }: 
           [task.projectId, { type: 'agent.upserted', agent: updated }],
           [task.projectId, { type: 'task.event', event }],
         ];
-        return { agent: updated, out };
+        // The chat's board tile becomes the task's: the chat row is gone from the feed.
+        const current = await r.boardSlots.list();
+        let slots: BoardSlot[] | null = null;
+        if (
+          current.some(
+            (s) => s.ref.kind === 'chat' && s.ref.id === agentId && s.ref.machine === null,
+          )
+        ) {
+          const hasTask = current.some(
+            (s) => s.ref.kind === 'task' && s.ref.id === id && s.ref.machine === null,
+          );
+          slots = current.flatMap((s): BoardSlot[] => {
+            if (s.ref.kind !== 'chat' || s.ref.id !== agentId || s.ref.machine !== null) return [s];
+            return hasTask ? [] : [{ index: s.index, ref: { kind: 'task', id, machine: null } }];
+          });
+          await r.boardSlots.replaceAll(slots);
+        }
+        return { agent: updated, out, slots };
       });
       for (const [projectId, event] of out) events.publish(projectId, event);
+      if (slots) boardEvents.publishBoard({ type: 'board.slots', slots });
       return agent;
     },
   };

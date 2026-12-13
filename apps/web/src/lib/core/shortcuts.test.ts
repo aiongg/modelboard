@@ -27,8 +27,7 @@ describe('matchShortcut', () => {
 
   it('keeps single keys out of text fields but lets Mod+K and Escape through', () => {
     const typing = { typing: true, mac: false };
-    expect(matchShortcut(press('a'), pc, defaults)).toBe('newAgent');
-    expect(matchShortcut(press('a'), typing, defaults)).toBeNull();
+    expect(matchShortcut(press('/'), pc, defaults)).toBe('omniSearchSlash');
     expect(matchShortcut(press('/'), typing, defaults)).toBeNull();
     expect(matchShortcut(press('Enter'), typing, defaults)).toBeNull();
     expect(matchShortcut(press('k', { ctrlKey: true }), typing, defaults)).toBe('omniSearch');
@@ -43,11 +42,8 @@ describe('matchShortcut', () => {
     expect(matchShortcut(press('Enter', { shiftKey: true }), pc, defaults)).toBeNull();
   });
 
-  it('switches tabs with 1-9 and steps windows while a bracket is held', () => {
-    expect(matchShortcut(press('3'), pc, defaults)).toBe('tab3');
-    expect(matchShortcut(press('0'), pc, defaults)).toBeNull();
-    expect(matchShortcut(press(']', { repeat: true }), pc, defaults)).toBe('nextWindow');
-    expect(matchShortcut(press('a', { repeat: true }), pc, defaults)).toBeNull();
+  it('fires a held key once', () => {
+    expect(matchShortcut(press('/', { repeat: true }), pc, defaults)).toBeNull();
   });
 
   it('moves between pinned tasks with Alt+arrows, never while typing', () => {
@@ -59,13 +55,14 @@ describe('matchShortcut', () => {
     ).toBeNull();
   });
 
-  it('zooms with Shift+2 by key position, whatever character the layout types', () => {
+  it('matches Shift+digit by key position, whatever character the layout types', () => {
+    const bindings = resolveBindings({ tileLeft: 'Shift+2', tileRight: '2' });
     const shift2 = (key: string) => press(key, { code: 'Digit2', shiftKey: true });
-    expect(matchShortcut(shift2('@'), pc, defaults)).toBe('zoomToWindow');
-    expect(matchShortcut(shift2('"'), pc, defaults)).toBe('zoomToWindow');
-    expect(matchShortcut(press('2', { code: 'Digit2' }), pc, defaults)).toBe('tab2');
+    expect(matchShortcut(shift2('@'), pc, bindings)).toBe('tileLeft');
+    expect(matchShortcut(shift2('"'), pc, bindings)).toBe('tileLeft');
+    expect(matchShortcut(press('2', { code: 'Digit2' }), pc, bindings)).toBe('tileRight');
     // AZERTY types `é` on that key and needs Shift for the digit.
-    expect(matchShortcut(press('é', { code: 'Digit2' }), pc, defaults)).toBe('tab2');
+    expect(matchShortcut(press('é', { code: 'Digit2' }), pc, bindings)).toBe('tileRight');
   });
 
   it('falls back to the physical key on layouts without Latin letters', () => {
@@ -75,9 +72,9 @@ describe('matchShortcut', () => {
   });
 
   it('uses overrides and skips unbound shortcuts', () => {
-    const bindings = resolveBindings({ newAgent: 'Shift+G', omniSearch: null });
-    expect(matchShortcut(press('a'), pc, bindings)).toBeNull();
-    expect(matchShortcut(press('G', { shiftKey: true }), pc, bindings)).toBe('newAgent');
+    const bindings = resolveBindings({ tileLeft: 'Shift+G', omniSearch: null });
+    expect(matchShortcut(press('ArrowLeft', { altKey: true }), pc, bindings)).toBeNull();
+    expect(matchShortcut(press('G', { shiftKey: true }), pc, bindings)).toBe('tileLeft');
     expect(matchShortcut(press('k', { ctrlKey: true }), pc, bindings)).toBeNull();
   });
 

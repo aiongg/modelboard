@@ -134,6 +134,11 @@ export class KyselyBoardItemRepository implements BoardItemRepository {
 
   async update(item: BoardItem): Promise<void> {
     const row = toRow(item);
+    const before = await this.db
+      .selectFrom('board_items')
+      .select('task_id')
+      .where('id', '=', item.id)
+      .executeTakeFirst();
     await this.db
       .updateTable('board_items')
       .set({
@@ -152,6 +157,9 @@ export class KyselyBoardItemRepository implements BoardItemRepository {
       .where('id', '=', row.id)
       .execute();
     await this.#reindex(item.id, item.taskId);
+    // The card's text leaves the task it moved from.
+    if (before?.task_id && before.task_id !== item.taskId)
+      await this.search?.reindexTask(before.task_id);
   }
 
   async delete(id: ItemId): Promise<void> {

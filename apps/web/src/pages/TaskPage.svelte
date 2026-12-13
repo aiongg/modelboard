@@ -7,6 +7,7 @@
   import { nowTimestamp } from '../lib/core/clock.ts';
   import { toggleSide } from '../lib/core/shellLayout.ts';
   import { resolveBindings } from '../lib/core/shortcuts.ts';
+  import { taskPath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
     getAsksStore,
@@ -21,7 +22,7 @@
   import { todoDraftKey } from '../lib/state/textDrafts.svelte.ts';
   import type { SetPageChrome } from './pageChrome.ts';
   import { PinnedNav } from './pinnedNav.ts';
-  import { RailNav } from './railNav.svelte.ts';
+  import { RailNav, RouteRailNav, type RailNavigation } from './railNav.svelte.ts';
   import SessionChat from './SessionChat.svelte';
   import { transcriptTaskView } from './taskChat.ts';
   import TaskRail from './TaskRail.svelte';
@@ -33,9 +34,14 @@
     /** The context rail's toggle, for the header's end. */
     railToggle: Snippet;
     onChrome: SetPageChrome;
+    /**
+     * Small screens: no dot map, the chat as on a phone, and the rail and what opens in it as
+     * routes of their own.
+     */
+    compact?: boolean;
   }
 
-  let { taskId, railToggle, onChrome }: Props = $props();
+  let { taskId, railToggle, onChrome, compact = false }: Props = $props();
 
   const tasks = getTasksStore();
   const asks = getAsksStore();
@@ -48,9 +54,12 @@
   const views = new TaskNavViews(tasks, projects, slots);
   const pinnedNav = new PinnedNav(slots, tasks, router);
   /** What the context rail shows; the chat opens cards, files, steps and sessions with `railNav.open`. */
-  const railNav = new RailNav(() => {
-    devicePrefs.setShell(toggleSide(devicePrefs.shell, 'rail', false));
-  });
+  // The shell mounts the other layout's page when the layout changes, so `compact` stays.
+  const railNav: RailNavigation = untrack(() => compact)
+    ? new RouteRailNav(router, () => taskPath(taskId))
+    : new RailNav(() => {
+        devicePrefs.setShell(toggleSide(devicePrefs.shell, 'rail', false));
+      });
 
   /** The card the owner came for (a search hit opens `/t/:id?card=<id>`): the rail shows it. */
   const railCardId = $derived(new URLSearchParams(router.search).get('card') as ItemId | null);
@@ -64,7 +73,7 @@
   const brief = $derived(tasks.brief(taskId));
   const ref = $derived(task ? views.refOfTask(task) : null);
   const pinned = $derived(ref !== null && slots.isPinned(ref));
-  const dots = $derived(pinnedNav.dots(ref));
+  const dots = $derived(compact ? null : pinnedNav.dots(ref));
   const draftKey = $derived(todoDraftKey(taskId));
 
   const chatTask = $derived(
@@ -156,6 +165,7 @@
         else slots.pin(ref);
       }}
       {railToggle}
+      {compact}
     />
   {:else}
     <span class="line-placeholder"></span>
@@ -175,7 +185,7 @@
   <p class="center muted">{tasks.loaded() ? 'This task is not open here.' : 'Loading…'}</p>
 {:else if sessionId !== null}
   {#key sessionId}
-    <SessionChat projectId={task.projectId} agentId={sessionId} task={chatTask} />
+    <SessionChat projectId={task.projectId} agentId={sessionId} task={chatTask} {compact} />
   {/key}
 {:else}
   <TodoStart
