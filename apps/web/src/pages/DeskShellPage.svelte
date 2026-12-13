@@ -1,7 +1,7 @@
 <script lang="ts">
   import PanelLeft from '@lucide/svelte/icons/panel-left';
   import PanelRight from '@lucide/svelte/icons/panel-right';
-  import type { ProjectId } from '@modelboard/shared';
+  import type { ProjectId, Rect } from '@modelboard/shared';
   import { untrack } from 'svelte';
   import { innerWidth } from 'svelte/reactivity/window';
   import IconButton from '../components/atoms/IconButton.svelte';
@@ -13,6 +13,8 @@
   import { boardDrag, slotAt, type BoardDragPayload } from '../lib/actions/boardDrag.ts';
   import { isMacPlatform } from '../lib/actions/keyboard.ts';
   import { resizeEdge } from '../lib/actions/resizeEdge.ts';
+  import { zoomIn } from '../lib/actions/zoom.ts';
+  import type { BoardDragState } from '../lib/core/boardGrid.ts';
   import { retentionWarnings as retentionWarningsFor } from '../lib/core/retention.ts';
   import {
     clampNavWidth,
@@ -46,6 +48,8 @@
     getSettingsStore,
     getTasksStore,
   } from '../lib/state/context.ts';
+  import { navKey } from '../lib/state/tasksStore.svelte.ts';
+  import { zoomHandoff } from '../lib/state/zoomHandoff.ts';
   import BoardPage from './BoardPage.svelte';
   import ChatViewPage from './ChatViewPage.svelte';
   import ClosedPage from './ClosedPage.svelte';
@@ -141,18 +145,34 @@
   const chips = $derived(views.chips(views.listed(null)));
   const currentId = $derived(
     page.kind === 'task'
-      ? `task:${page.taskId}`
+      ? navKey('task', page.taskId)
       : page.kind === 'chatView'
-        ? `chat:${page.agentId}`
+        ? navKey('chat', page.agentId)
         : null,
   );
+
+  // A task or chat opened from a board tile zooms in from it; the board zooms back out to the
+  // view shown last.
+  $effect(() => {
+    const key = currentId;
+    const home = page.kind === 'home';
+    untrack(() => {
+      if (key !== null) {
+        const from = zoomHandoff.take(key);
+        if (from) zoomIn(from);
+        zoomHandoff.viewed(key);
+      } else if (!home) {
+        zoomHandoff.viewed(null);
+      }
+    });
+  });
 
   function open(item: NavItemView) {
     router.navigate(item.ref.kind === 'task' ? taskPath(item.ref.id) : chatViewPath(item.ref.id));
   }
 
   // Rows dragged onto the board.
-  let dropIndex = $state<number | null>(null);
+  let incoming = $state.raw<BoardDragState | null>(null);
   const dragRow = (item: NavItemView) =>
     boardDrag({
       payload: (): BoardDragPayload => ({
@@ -162,19 +182,22 @@
             ? `${item.projectKey} ${item.title}`
             : `${item.projectKey}-${String(item.number)} ${item.title}`,
       }),
-      onMove: (_payload, point) => {
-        dropIndex = slotAt(point);
+      onMove: (payload, point) => {
+        incoming = { ref: payload.ref, over: slotAt(point) };
       },
       onEnd: (payload, end) => {
-        dropIndex = null;
+        incoming = null;
         if (end.slot !== null) slots.place(payload.ref, end.slot);
       },
     });
 
   const picker = new FolderPicking(projects, machines, folders, boards, router, () => null);
 
-  /** Starts a chat in the filtered project, else the most recent one, and opens it. */
-  function newChat() {
+  /**
+   * Starts a chat in the filtered project, else the most recent one, and opens it; given a
+   * board slot, pins it there and zooms in from the slot.
+   */
+  function newChat(at?: { readonly slot: number; readonly from: Rect }) {
     const projectId = projectFilter ?? byRecent(projects.tabs)[0]?.id ?? null;
     if (projectId === null) {
       picker.show();
@@ -187,7 +210,13 @@
       const defaults = settings.of(projects.machineOf(projectId)).settings;
       const itemId = board.createAgent(board.freeRectNear({ x: 0, y: 0 }, size), defaults);
       const item = itemId === null ? undefined : board.items.get(itemId);
-      if (item?.kind === 'agent') router.navigate(chatViewPath(item.data.agentId));
+      if (item?.kind !== 'agent') return;
+      const agentId = item.data.agentId;
+      if (at) {
+        slots.place({ kind: 'chat', id: agentId, machine: projects.machineOf(projectId) }, at.slot);
+        zoomHandoff.open(navKey('chat', agentId), at.from);
+      }
+      router.navigate(chatViewPath(agentId));
     };
     if (board.loadState.kind === 'ready') start();
     else void board.load().then(start);
@@ -266,7 +295,9 @@
     onBoard={() => {
       router.navigate(boardPath());
     }}
-    onNew={newChat}
+    onNew={() => {
+      newChat();
+    }}
     onClosed={() => {
       router.navigate(closedPath());
     }}
@@ -331,8 +362,10 @@
     />
   {:else if page.kind === 'home'}
     <BoardPage
-      {dropIndex}
-      onOpen={open}
+      {incoming}
+      onSearch={focusSearch}
+      onNew={newChat}
+      searchHint={searchKeys?.text}
       onChrome={(next: PageChrome) => {
         chrome = next;
       }}
