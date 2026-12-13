@@ -78,7 +78,11 @@ const nameWords = (name: string): string[] =>
 function* keyCandidates(name: string): Generator<string> {
   const words = nameWords(name);
   const letters = words.join('');
-  if (words.length >= 2) yield words.slice(0, 4).map((w) => w[0]).join('');
+  if (words.length >= 2)
+    yield words
+      .slice(0, 4)
+      .map((w) => w[0])
+      .join('');
   if (letters.length >= 2) {
     const first = letters[0] ?? '';
     const rest = letters.slice(1);
@@ -94,7 +98,8 @@ function* keyCandidates(name: string): Generator<string> {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
   for (const a of alphabet) yield head + a;
   for (const a of alphabet) for (const b of alphabet) yield head + a + b;
-  for (const a of alphabet) for (const b of alphabet) for (const c of alphabet) yield head + a + b + c;
+  for (const a of alphabet)
+    for (const b of alphabet) for (const c of alphabet) yield head + a + b + c;
 }
 
 /**

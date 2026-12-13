@@ -401,7 +401,7 @@ const file: KindHandler<FileItem, typeof FileCreateInput> = {
         z: ctx.z,
         data: { path, ...(input.line !== undefined && { line: input.line }), fit: true },
         ...NOT_A_CARD,
-      createdAt: ctx.now,
+        createdAt: ctx.now,
         updatedAt: ctx.now,
       };
     },

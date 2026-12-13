@@ -89,7 +89,10 @@ export const makeTaskUseCases = ({ repos, tx, clock, events }: CoreDeps) => {
 
   return {
     /** The project's tasks and what their statuses derive from. */
-    listTasks: async (projectId: ProjectId, lifecycle: TaskListFilter): Promise<ListTasksResponse> => {
+    listTasks: async (
+      projectId: ProjectId,
+      lifecycle: TaskListFilter,
+    ): Promise<ListTasksResponse> => {
       const [project, tasks] = await Promise.all([
         repos.projects.findById(projectId),
         repos.tasks.listByProject(projectId, lifecycle),
@@ -105,8 +108,8 @@ export const makeTaskUseCases = ({ repos, tx, clock, events }: CoreDeps) => {
     },
 
     getTask: async (id: TaskId): Promise<TaskDetailResponse> => {
-      const [task, cards, asks, children, dependencies, sessions, journalLines] =
-        await Promise.all([
+      const [task, cards, asks, children, dependencies, sessions, journalLines] = await Promise.all(
+        [
           repos.tasks.findById(id),
           repos.items.listByTasks([id]),
           repos.asks.listByTasks([id], false),
@@ -114,7 +117,8 @@ export const makeTaskUseCases = ({ repos, tx, clock, events }: CoreDeps) => {
           repos.taskDependencies.listByTasks([id]),
           repos.agents.listByTasks([id]),
           repos.taskEvents.listByTask(id, TASK_JOURNAL_PAGE),
-        ]);
+        ],
+      );
       if (!task) throw new NotFoundError('task', id);
       const dependsOn = await repos.tasks.findByIds(dependencies.map((d) => d.dependsOnId));
       return { task, cards, asks, children, dependsOn, sessions, journal: journalLines };
@@ -299,7 +303,15 @@ export const makeTaskUseCases = ({ repos, tx, clock, events }: CoreDeps) => {
           await journal(r, out, task, actor, 'dependency_added', { dependsOnId }, now);
         }
         for (const d of removed) {
-          await journal(r, out, task, actor, 'dependency_removed', { dependsOnId: d.dependsOnId }, now);
+          await journal(
+            r,
+            out,
+            task,
+            actor,
+            'dependency_removed',
+            { dependsOnId: d.dependsOnId },
+            now,
+          );
         }
         return next;
       }),
@@ -532,7 +544,13 @@ export const makeTaskUseCases = ({ repos, tx, clock, events }: CoreDeps) => {
           throw new InvalidInputError(`Ask ${id} has no option ${answer.optionId}`);
         }
         const now = clock.now();
-        const ask: Ask = { ...existing, answer, answeredBy: actor, answeredAt: now, updatedAt: now };
+        const ask: Ask = {
+          ...existing,
+          answer,
+          answeredBy: actor,
+          answeredAt: now,
+          updatedAt: now,
+        };
         await r.asks.update(ask);
         out.push([task.projectId, { type: 'ask.upserted', ask }]);
         await journal(r, out, task, actor, 'ask_answered', { askId: id, ...answer }, now);

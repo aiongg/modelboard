@@ -4,7 +4,11 @@ import { AgentId, MachineId, TaskId } from './ids.ts';
 /** The board's most slots; tiles fill them in reading order, four to a row. */
 export const BOARD_SLOTS_MAX = 400;
 
-export const SlotIndex = z.number().int().min(0).max(BOARD_SLOTS_MAX - 1);
+export const SlotIndex = z
+  .number()
+  .int()
+  .min(0)
+  .max(BOARD_SLOTS_MAX - 1);
 
 /**
  * What a slot holds: a task or a chat, on this instance (`machine` null) or on a paired

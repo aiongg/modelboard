@@ -118,10 +118,7 @@ export class KyselyTaskRepository implements TaskRepository {
     return rows.flatMap((row) => this.#readable(row) ?? []);
   }
 
-  async listByProject(
-    projectId: ProjectId,
-    lifecycle: 'open' | 'closed' | 'all',
-  ): Promise<Task[]> {
+  async listByProject(projectId: ProjectId, lifecycle: 'open' | 'closed' | 'all'): Promise<Task[]> {
     let query = this.db.selectFrom('tasks').selectAll().where('project_id', '=', projectId);
     if (lifecycle === 'open') query = query.where('lifecycle', '=', 'open');
     if (lifecycle === 'closed') query = query.where('lifecycle', '!=', 'open');
@@ -183,8 +180,13 @@ export class KyselyTaskRepository implements TaskRepository {
   }
 
   async update(task: Task): Promise<void> {
-    const { id, project_id: _projectId, number: _number, created_at: _created, ...fields } =
-      toRow(task);
+    const {
+      id,
+      project_id: _projectId,
+      number: _number,
+      created_at: _created,
+      ...fields
+    } = toRow(task);
     await this.db.updateTable('tasks').set(fields).where('id', '=', id).execute();
   }
 }

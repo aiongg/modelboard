@@ -181,7 +181,6 @@ export const InputPath = z
 export const HealthResponse = z.object({ status: z.literal('ok') });
 export type HealthResponse = z.infer<typeof HealthResponse>;
 
-
 export const MachineName = z.string().trim().min(1).max(100);
 
 export const MachineSummary = z.object({

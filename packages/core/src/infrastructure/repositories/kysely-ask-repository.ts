@@ -70,7 +70,11 @@ export class KyselyAskRepository implements AskRepository {
   }
 
   async findById(id: AskId): Promise<Ask | undefined> {
-    const row = await this.db.selectFrom('asks').selectAll().where('id', '=', id).executeTakeFirst();
+    const row = await this.db
+      .selectFrom('asks')
+      .selectAll()
+      .where('id', '=', id)
+      .executeTakeFirst();
     return row && this.#readable(row);
   }
 

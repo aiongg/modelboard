@@ -16,10 +16,7 @@ export const addTasks = async (
   text: 'text' | RawBuilder<unknown>,
   real: 'real' | 'double precision',
 ): Promise<void> => {
-  await db.schema
-    .alterTable('projects')
-    .addColumn('key', text)
-    .execute();
+  await db.schema.alterTable('projects').addColumn('key', text).execute();
   await db.schema.alterTable('projects').addColumn('color', text).execute();
   await db.schema
     .alterTable('projects')
@@ -112,7 +109,11 @@ export const addTasks = async (
     .addColumn('created_at', text, (c) => c.notNull())
     .addColumn('updated_at', text, (c) => c.notNull())
     .execute();
-  await db.schema.createIndex('asks_task_id').on('asks').columns(['task_id', 'created_at']).execute();
+  await db.schema
+    .createIndex('asks_task_id')
+    .on('asks')
+    .columns(['task_id', 'created_at'])
+    .execute();
 
   await db.schema
     .createTable('task_events')
@@ -151,11 +152,7 @@ export const addTasks = async (
     .execute();
   await db.schema.alterTable('board_items').addColumn('source_session_id', text).execute();
   await db.schema.alterTable('board_items').addColumn('supersedes_id', text).execute();
-  await db.schema
-    .createIndex('board_items_task_id')
-    .on('board_items')
-    .column('task_id')
-    .execute();
+  await db.schema.createIndex('board_items_task_id').on('board_items').column('task_id').execute();
 };
 
 export const dropTasks = async (db: Kysely<unknown>): Promise<void> => {

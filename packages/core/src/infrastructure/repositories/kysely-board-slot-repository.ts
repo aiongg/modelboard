@@ -8,7 +8,11 @@ export class KyselyBoardSlotRepository implements BoardSlotRepository {
   constructor(private readonly db: Kysely<Database>) {}
 
   async list(): Promise<BoardSlot[]> {
-    const rows = await this.db.selectFrom('board_slots').selectAll().orderBy('slot_index').execute();
+    const rows = await this.db
+      .selectFrom('board_slots')
+      .selectAll()
+      .orderBy('slot_index')
+      .execute();
     // A slot of a kind a later release added reads as empty.
     return rows.flatMap((row) => {
       const parsed = BoardSlot.safeParse({

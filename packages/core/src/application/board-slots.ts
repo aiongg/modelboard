@@ -1,11 +1,7 @@
 import { placeOnBoard, removeFromBoard } from '@modelboard/shared';
 import type { BoardSlot, BoardSlotRef } from '@modelboard/shared';
 import { ConflictError, InvalidInputError, NotFoundError } from '../domain/errors.ts';
-import type {
-  BoardEventPublisher,
-  Repositories,
-  TransactionRunner,
-} from '../domain/ports.ts';
+import type { BoardEventPublisher, Repositories, TransactionRunner } from '../domain/ports.ts';
 
 export interface BoardSlotDeps {
   repos: Repositories;
@@ -49,7 +45,9 @@ export const makeBoardSlotUseCases = ({ repos, tx, events }: BoardSlotDeps) => {
       write(async (r, slots) => {
         const next = placeOnBoard(slots, ref, index);
         if (!next) throw new ConflictError('board', String(index), 'the board is full');
-        if (slots.some((s) => s.index === index && s.ref.kind === ref.kind && s.ref.id === ref.id)) {
+        if (
+          slots.some((s) => s.index === index && s.ref.kind === ref.kind && s.ref.id === ref.id)
+        ) {
           return null;
         }
         await checkPlaceable(r, ref);

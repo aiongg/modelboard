@@ -1,0 +1,136 @@
+import { newItemId, newProjectId, newTaskId } from '@modelboard/shared';
+import type {
+  BoardSlotsResponse,
+  CreateTaskResponse,
+  ListTasksResponse,
+  ProjectResponse,
+  TaskDetailResponse,
+  TaskResponse,
+} from '@modelboard/shared';
+import request from 'supertest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { TestApp } from './helpers.ts';
+import { upstreamPath } from '../src/http/machines.ts';
+import { buildTestApp } from './helpers.ts';
+
+let t: TestApp;
+
+beforeEach(async () => {
+  t = await buildTestApp();
+});
+afterEach(async () => {
+  await t.close();
+});
+
+const openProject = async () => {
+  const res = await request(t.app)
+    .post('/api/projects')
+    .send({ id: newProjectId(), path: '~/proj' })
+    .expect(201);
+  return (res.body as ProjectResponse).project;
+};
+
+describe('tasks api', () => {
+  it('creates a task with its brief, and a retry returns the same task', async () => {
+    const project = await openProject();
+    expect(project.key).toBe('PR');
+    const input = {
+      id: newTaskId(),
+      title: 'Fix the login',
+      brief: '# Login\nIt fails.',
+      briefItemId: newItemId(),
+    };
+    const created = await request(t.app)
+      .post(`/api/projects/${project.id}/tasks`)
+      .send(input)
+      .expect(201);
+    const { task, brief } = created.body as CreateTaskResponse;
+    expect(task).toMatchObject({
+      number: 1,
+      title: 'Fix the login',
+      lifecycle: 'open',
+      createdBy: 'owner',
+    });
+    expect(brief).toMatchObject({ id: input.briefItemId, kind: 'note', taskId: task.id });
+
+    const again = await request(t.app)
+      .post(`/api/projects/${project.id}/tasks`)
+      .send(input)
+      .expect(200);
+    expect((again.body as CreateTaskResponse).task).toEqual(task);
+
+    const listed = await request(t.app).get(`/api/projects/${project.id}/tasks`).expect(200);
+    expect((listed.body as ListTasksResponse).tasks.map((x) => x.id)).toEqual([task.id]);
+
+    const detail = await request(t.app).get(`/api/tasks/${task.id}`).expect(200);
+    const body = detail.body as TaskDetailResponse;
+    expect(body.cards.map((c) => c.id)).toEqual([input.briefItemId]);
+    expect(body.journal.map((e) => e.type)).toEqual(['created']);
+  });
+
+  it('closes, retries the close, reopens, and keeps the board in step', async () => {
+    const project = await openProject();
+    const id = newTaskId();
+    await request(t.app)
+      .post(`/api/projects/${project.id}/tasks`)
+      .send({ id, title: 'A' })
+      .expect(201);
+    const ref = { kind: 'task', id, machine: null };
+
+    const placed = await request(t.app)
+      .post('/api/board/slots/place')
+      .send({ ref, index: 2 })
+      .expect(200);
+    expect((placed.body as BoardSlotsResponse).slots).toEqual([{ index: 2, ref }]);
+    await request(t.app).post('/api/board/slots/place').send({ ref, index: 2 }).expect(200);
+
+    const close = { outcome: 'dropped', summary: 'Not needed' };
+    const closed = await request(t.app).post(`/api/tasks/${id}/close`).send(close).expect(200);
+    expect((closed.body as TaskResponse).task).toMatchObject({
+      lifecycle: 'dropped',
+      closedBy: 'owner',
+    });
+    await request(t.app).post(`/api/tasks/${id}/close`).send(close).expect(200);
+    await request(t.app).post(`/api/tasks/${id}/close`).send({ outcome: 'done' }).expect(409);
+
+    const slots = await request(t.app).get('/api/board/slots').expect(200);
+    expect((slots.body as BoardSlotsResponse).slots).toEqual([]);
+
+    const reopened = await request(t.app)
+      .post(`/api/tasks/${id}/reopen`)
+      .send({ comment: 'Needed after all' })
+      .expect(200);
+    expect((reopened.body as TaskResponse).task).toMatchObject({
+      lifecycle: 'open',
+      closedBy: null,
+    });
+  });
+
+  it('rejects a dependency loop', async () => {
+    const project = await openProject();
+    const a = newTaskId();
+    const b = newTaskId();
+    await request(t.app)
+      .post(`/api/projects/${project.id}/tasks`)
+      .send({ id: a, title: 'A' })
+      .expect(201);
+    await request(t.app)
+      .post(`/api/projects/${project.id}/tasks`)
+      .send({ id: b, title: 'B', dependsOn: [a] })
+      .expect(201);
+    await request(t.app)
+      .put(`/api/tasks/${a}/dependencies`)
+      .send({ dependsOn: [b] })
+      .expect(409);
+    await request(t.app)
+      .put(`/api/tasks/${b}/dependencies`)
+      .send({ dependsOn: [a] })
+      .expect(200);
+  });
+
+  it('passes task and ask routes through to machines', () => {
+    for (const path of ['/projects/p/tasks', '/tasks/t/close', '/asks/a/answer', '/board/slots']) {
+      expect(upstreamPath(path)).toBe(`/api${path}`);
+    }
+  });
+});

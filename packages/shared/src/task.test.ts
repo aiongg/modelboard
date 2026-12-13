@@ -5,7 +5,8 @@ import { dependencyCycle, deriveTaskStatus, isTaskUnread } from './task.ts';
 import type { TaskStatusInput } from './task.ts';
 import type { Timestamp } from './timestamps.ts';
 
-const at = (minute: number) => `2026-12-13T10:${String(minute).padStart(2, '0')}:00.000Z` as Timestamp;
+const at = (minute: number) =>
+  `2026-12-13T10:${String(minute).padStart(2, '0')}:00.000Z` as Timestamp;
 
 const input = (over: Partial<TaskStatusInput> = {}): TaskStatusInput => ({
   task: { lifecycle: 'open', review: null, stall: null, lastTurn: null },
@@ -82,7 +83,9 @@ describe('deriveTaskStatus', () => {
       'asks_you',
     );
     expect(
-      deriveTaskStatus(input({ sessions: [session('running')], openAsks: [{ audience: 'requester' }] })),
+      deriveTaskStatus(
+        input({ sessions: [session('running')], openAsks: [{ audience: 'requester' }] }),
+      ),
     ).toBe('working');
   });
 

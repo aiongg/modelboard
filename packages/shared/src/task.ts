@@ -316,7 +316,9 @@ export const isTaskUnread = (task: Pick<Task, 'lastTurn' | 'seenAt'>): boolean =
 export const dependencyCycle = async (
   taskId: TaskId,
   dependsOn: readonly TaskId[],
-  edgesOf: (ids: readonly TaskId[]) => Promise<readonly Pick<TaskDependency, 'taskId' | 'dependsOnId'>[]>,
+  edgesOf: (
+    ids: readonly TaskId[],
+  ) => Promise<readonly Pick<TaskDependency, 'taskId' | 'dependsOnId'>[]>,
 ): Promise<boolean> => {
   const seen = new Set<TaskId>();
   let frontier = [...new Set(dependsOn)];
