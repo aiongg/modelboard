@@ -23,24 +23,27 @@ import { KyselyTaskEventRepository } from './repositories/kysely-task-event-repo
 import { KyselyTaskRepository } from './repositories/kysely-task-repository.ts';
 
 /** `logger` hears about rows this release cannot read, which listings leave out. */
-export const createRepositories = (db: Kysely<Database>, logger?: RepositoryLogger): Repositories => {
+export const createRepositories = (
+  db: Kysely<Database>,
+  logger?: RepositoryLogger,
+): Repositories => {
   const search = new KyselySearchRepository(db);
   return {
-  projects: new KyselyProjectRepository(db),
-  boards: new KyselyBoardRepository(db),
-  items: new KyselyBoardItemRepository(db, logger, search),
-  agents: new KyselyAgentRepository(db, search),
-  marks: new KyselyAgentMarkRepository(db),
-  sessions: new KyselyAgentSessionRepository(db),
-  legacyEntries: new KyselyLegacyEntryRepository(db),
-  settings: new KyselySettingsRepository(db),
-  githubSummaries: new KyselyGithubSummaryRepository(db),
-  tasks: new KyselyTaskRepository(db, logger, search),
-  taskDependencies: new KyselyTaskDependencyRepository(db),
-  asks: new KyselyAskRepository(db, logger),
-  taskEvents: new KyselyTaskEventRepository(db),
-  boardSlots: new KyselyBoardSlotRepository(db),
-  search,
+    projects: new KyselyProjectRepository(db),
+    boards: new KyselyBoardRepository(db),
+    items: new KyselyBoardItemRepository(db, logger, search),
+    agents: new KyselyAgentRepository(db, search),
+    marks: new KyselyAgentMarkRepository(db),
+    sessions: new KyselyAgentSessionRepository(db),
+    legacyEntries: new KyselyLegacyEntryRepository(db),
+    settings: new KyselySettingsRepository(db),
+    githubSummaries: new KyselyGithubSummaryRepository(db),
+    tasks: new KyselyTaskRepository(db, logger, search),
+    taskDependencies: new KyselyTaskDependencyRepository(db),
+    asks: new KyselyAskRepository(db, logger),
+    taskEvents: new KyselyTaskEventRepository(db),
+    boardSlots: new KyselyBoardSlotRepository(db),
+    search,
   };
 };
 

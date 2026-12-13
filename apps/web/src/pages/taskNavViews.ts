@@ -143,7 +143,9 @@ export class TaskNavViews {
       task: (hit) => {
         const task = hit.taskId === undefined ? undefined : this.#tasks.task(hit.taskId);
         const project = task && this.#projects.all.get(task.projectId);
-        return task && project && { projectKey: project.key, color: project.color, number: task.number };
+        return (
+          task && project && { projectKey: project.key, color: project.color, number: task.number }
+        );
       },
     };
   }

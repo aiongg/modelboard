@@ -241,11 +241,11 @@ describe('tasks api', () => {
 describe('search api', () => {
   it('returns ranked hits, scoped by project, and rejects an empty query', async () => {
     const project = await openProject();
-    const { body } = await request(t.app)
+    const created = await request(t.app)
       .post(`/api/projects/${project.id}/tasks`)
       .send({ id: newTaskId(), title: 'Fix the login', brief: 'cookie', briefItemId: newItemId() })
       .expect(201);
-    const task = (body as CreateTaskResponse).task;
+    const { task } = created.body as CreateTaskResponse;
     const found = await request(t.app).get('/api/search').query({ q: 'logi' }).expect(200);
     expect(found.body).toEqual({
       hits: [

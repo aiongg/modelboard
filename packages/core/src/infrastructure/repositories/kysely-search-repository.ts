@@ -114,7 +114,11 @@ export class KyselySearchRepository implements SearchRepository {
   }
 
   async removeItem(id: string): Promise<void> {
-    await this.db.deleteFrom('search_docs').where('kind', '=', 'card').where('id', '=', id).execute();
+    await this.db
+      .deleteFrom('search_docs')
+      .where('kind', '=', 'card')
+      .where('id', '=', id)
+      .execute();
   }
 
   /** Chats only: an agent that is a task's session is found through its task. */
@@ -124,8 +128,12 @@ export class KyselySearchRepository implements SearchRepository {
       .select(['id', 'project_id', 'task_id', 'title'])
       .where('id', '=', id)
       .executeTakeFirst();
-    if (!agent || agent.task_id !== null) {
-      await this.db.deleteFrom('search_docs').where('kind', '=', 'chat').where('id', '=', id).execute();
+    if (agent?.task_id !== null) {
+      await this.db
+        .deleteFrom('search_docs')
+        .where('kind', '=', 'chat')
+        .where('id', '=', id)
+        .execute();
       return;
     }
     await this.#upsert('chat', id, agent.project_id, null, agent.title, '');
@@ -157,7 +165,9 @@ export class KyselySearchRepository implements SearchRepository {
       .insertInto('search_docs')
       .values({ kind, id, project_id: projectId, task_id: taskId, title, body })
       .onConflict((oc) =>
-        oc.columns(['kind', 'id']).doUpdateSet({ project_id: projectId, task_id: taskId, title, body }),
+        oc
+          .columns(['kind', 'id'])
+          .doUpdateSet({ project_id: projectId, task_id: taskId, title, body }),
       )
       .execute();
   }

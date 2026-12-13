@@ -6,7 +6,11 @@ export const createHttpSearchGateway = (http: HttpClient): SearchGateway => ({
   async search(machine, q, project, signal) {
     const { hits } = await http
       .on(machine)
-      .get(apiPaths.search({ q, ...(project !== undefined && { project }) }), SearchResponse, signal);
+      .get(
+        apiPaths.search({ q, ...(project !== undefined && { project }) }),
+        SearchResponse,
+        signal,
+      );
     return hits;
   },
 });

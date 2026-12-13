@@ -48,7 +48,11 @@ describe('mergeSearchResults', () => {
   });
 
   it('shows a row found both ways once, with the server snippet', () => {
-    const merged = mergeSearchResults([taskRow], [hit('task', taskId, 'Fix login', 'cookie')], resolver);
+    const merged = mergeSearchResults(
+      [taskRow],
+      [hit('task', taskId, 'Fix login', 'cookie')],
+      resolver,
+    );
     expect(merged).toHaveLength(1);
     expect(merged[0]).toMatchObject({ kind: 'row', snippet: 'cookie' });
   });

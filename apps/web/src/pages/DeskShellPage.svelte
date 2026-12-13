@@ -147,11 +147,7 @@
   });
   const results = $derived.by(() => {
     if (query.trim() === '') return [];
-    return mergeSearchResults(
-      views.search(listed, query),
-      search.hits,
-      views.hitResolver(),
-    );
+    return mergeSearchResults(views.search(listed, query), search.hits, views.hitResolver());
   });
   const chips = $derived(views.chips(views.listed(null)));
   const currentId = $derived(

@@ -57,7 +57,7 @@ const finding = async (taskId: TaskId, claim: string, evidence: string): Promise
     supersedesId: null,
     createdAt: now,
     updatedAt: now,
-  } as Parameters<typeof t.deps.repos.items.insert>[0]);
+  });
   return id;
 };
 

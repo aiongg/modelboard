@@ -11,7 +11,7 @@
   import { createHttpFileGateway } from './lib/api/httpFileGateway.ts';
   import { createHttpGithubGateway } from './lib/api/httpGithubGateway.ts';
   import { createHttpHistoryGateway } from './lib/api/httpHistoryGateway.ts';
-import { createHttpSearchGateway } from './lib/api/httpSearchGateway.ts';
+  import { createHttpSearchGateway } from './lib/api/httpSearchGateway.ts';
   import { createHttpAccountsGateway } from './lib/api/httpAccountsGateway.ts';
   import {
     createHttpHubLinkGateway,
