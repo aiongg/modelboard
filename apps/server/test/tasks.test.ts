@@ -9,6 +9,7 @@ import {
 } from '@modelboard/shared';
 import type {
   AgentId,
+  AgentResponse,
   InternalMessageInput,
   StartTaskSessionResponse,
   BoardSlotsResponse,
@@ -235,5 +236,56 @@ describe('tasks api', () => {
     expect((detail.body as TaskDetailResponse).journal.map((e) => e.type)).toContain(
       'session_started',
     );
+  });
+
+  it('sends the owner’s first message after the packet', async () => {
+    const sent: InternalMessageInput[] = [];
+    const host: AgentHostClient = Object.assign(new UnavailableAgentHostClient(FALLBACK_MODELS), {
+      sendMessage: (_agentId: AgentId, input: InternalMessageInput) => {
+        sent.push(input);
+        return Promise.resolve();
+      },
+    });
+    await t.close();
+    t = await buildTestApp('disabled', undefined, host);
+    const project = await openProject();
+    const created = await request(t.app)
+      .post(`/api/projects/${project.id}/tasks`)
+      .send({ id: newTaskId(), title: 'Fix the login' })
+      .expect(201);
+    const { task } = created.body as CreateTaskResponse;
+    const message = { id: newMessageId(), text: 'Start with the cookie.' };
+    await request(t.app)
+      .post(`/api/tasks/${task.id}/sessions`)
+      .send({ sessionId: newAgentId(), itemId: newItemId(), messageId: newMessageId(), message })
+      .expect(201);
+    expect(sent.map((m) => m.messageId)).toEqual([expect.any(String), message.id]);
+    expect(sent[1]).toMatchObject({ text: message.text, source: 'user' });
+  });
+
+  it('makes a chat the session of a new task; adopting again changes nothing', async () => {
+    const project = await openProject();
+    const agentId = newAgentId();
+    await request(t.app)
+      .post(`/api/projects/${project.id}/agents`)
+      .send({ agentId, itemId: newItemId(), x: 0, y: 0, title: 'Login bug' })
+      .expect(201);
+    const created = await request(t.app)
+      .post(`/api/projects/${project.id}/tasks`)
+      .send({ id: newTaskId(), title: 'Login bug' })
+      .expect(201);
+    const { task } = created.body as CreateTaskResponse;
+    const res = await request(t.app)
+      .post(`/api/tasks/${task.id}/adopt`)
+      .send({ agentId })
+      .expect(200);
+    expect((res.body as AgentResponse).agent).toMatchObject({ id: agentId, taskId: task.id });
+    await request(t.app).post(`/api/tasks/${task.id}/adopt`).send({ agentId }).expect(200);
+    const detail = await request(t.app).get(`/api/tasks/${task.id}`).expect(200);
+    const { sessions, journal } = detail.body as TaskDetailResponse;
+    expect(sessions.map((s) => s.id)).toEqual([agentId]);
+    expect(journal.filter((e) => e.type === 'session_started')).toMatchObject([
+      { actor: 'owner' },
+    ]);
   });
 });

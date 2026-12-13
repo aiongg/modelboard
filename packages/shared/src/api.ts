@@ -165,6 +165,7 @@ export const apiPaths = {
   taskReopen: (id: TaskId) => `/api/tasks/${id}/reopen`,
   taskSeen: (id: TaskId) => `/api/tasks/${id}/seen`,
   taskSessions: (id: TaskId) => `/api/tasks/${id}/sessions`,
+  taskAdopt: (id: TaskId) => `/api/tasks/${id}/adopt`,
   askAnswer: (id: AskId) => `/api/asks/${id}/answer`,
   boardSlots: () => '/api/board/slots',
   boardSlotsPlace: () => '/api/board/slots/place',
@@ -859,8 +860,19 @@ export const StartTaskSessionInput = z.object({
   handoffFrom: AgentId.optional(),
   /** Added to the packet, e.g. why the owner started it now. */
   note: z.string().max(MESSAGE_TEXT_MAX).optional(),
+  /** The owner's own first message, sent after the packet; a retry sends the same id. */
+  message: z
+    .object({ id: MessageId, text: z.string().trim().min(1).max(MESSAGE_TEXT_MAX) })
+    .optional(),
 });
 export type StartTaskSessionInput = z.infer<typeof StartTaskSessionInput>;
+
+/**
+ * POST /api/tasks/:id/adopt (the owner): the chat becomes the first session of the task, which
+ * has none yet. Adopting again changes nothing.
+ */
+export const AdoptChatInput = z.object({ agentId: AgentId });
+export type AdoptChatInput = z.infer<typeof AdoptChatInput>;
 
 export const StartTaskSessionResponse = z.object({ agent: Agent, item: BoardItem });
 export type StartTaskSessionResponse = z.infer<typeof StartTaskSessionResponse>;

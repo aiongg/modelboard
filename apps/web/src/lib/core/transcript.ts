@@ -13,6 +13,12 @@ import type {
 } from '@modelboard/shared';
 import { isProvisionalSeq } from '@modelboard/shared';
 import { boardWrite, type WrittenItem } from './boardWrites.ts';
+import {
+  isTaskPacket,
+  protocolMessageLine,
+  protocolToolLine,
+  type ProtocolLine,
+} from './protocolLines.ts';
 import { summariseTools } from './toolSummary.ts';
 
 type EntryOf<K extends AgentEntry['kind']> = Extract<AgentEntry, { kind: K }>;
@@ -99,6 +105,18 @@ export type TranscriptGroup =
        * sent it by itself; `manual`: the user asked for it.
        */
       readonly handoff: 'automatic' | 'manual' | null;
+      /** A message the host routed between tasks, shown as a compact line. */
+      readonly line: ProtocolLine | null;
+      /** The task packet a session starts with. */
+      readonly packet: boolean;
+    }
+  | {
+      /** A task tool call or the Stop hook's feedback, as one compact line. */
+      readonly kind: 'protocol';
+      readonly id: string;
+      readonly line: ProtocolLine;
+      /** A call still waiting for its result. */
+      readonly pending: boolean;
     }
   | {
       readonly kind: 'text';
@@ -239,6 +257,8 @@ export const groupTranscript = ({
       delivery,
       pickedUpFrom: entry.pickup && { itemId: entry.pickup.itemId, title: entry.pickup.title },
       handoff: entry.handoff ? (entry.manualHandoff ? 'manual' : 'automatic') : null,
+      line: protocolMessageLine(entry.text, entry.source),
+      packet: isTaskPacket(entry.text),
     });
   };
 
@@ -252,7 +272,14 @@ export const groupTranscript = ({
 
   for (const entry of entries) {
     switch (entry.kind) {
-      case 'user_message':
+      case 'user_message': {
+        // The Stop hook's feedback continues the turn it held, where it stands.
+        const line = protocolMessageLine(entry.text, entry.source);
+        if (line?.kind === 'sentBack') {
+          closeFold();
+          groups.push({ kind: 'protocol', id: entry.id, line, pending: false });
+          break;
+        }
         if (turnOpen) {
           held.push(entry);
         } else {
@@ -260,6 +287,7 @@ export const groupTranscript = ({
           turnOpen = true;
         }
         break;
+      }
       case 'assistant_text':
         closeFold();
         if (entry.text.trim() !== '') {
@@ -285,8 +313,17 @@ export const groupTranscript = ({
         toolsById.set(entry.toolUseId, step);
         noteWrite(entry);
         const parent = entry.parentToolUseId ? toolsById.get(entry.parentToolUseId) : undefined;
-        if (parent) parent.children.push(step);
-        else addStep(entry.id, step);
+        const line = entry.parentToolUseId
+          ? null
+          : protocolToolLine(entry.name, entry.input, entry.result);
+        if (parent) {
+          parent.children.push(step);
+        } else if (line) {
+          closeFold();
+          groups.push({ kind: 'protocol', id: entry.id, line, pending: entry.result === null });
+        } else {
+          addStep(entry.id, step);
+        }
         break;
       }
       case 'permission_request':
@@ -345,6 +382,8 @@ export const groupTranscript = ({
       delivery: message.state,
       pickedUpFrom: message.pickedUpFrom ?? null,
       handoff: message.handoff === true ? 'manual' : null,
+      line: null,
+      packet: false,
     });
   }
   return groups;

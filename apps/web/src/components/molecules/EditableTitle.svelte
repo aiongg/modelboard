@@ -6,9 +6,19 @@
     title: string;
     /** Called with the trimmed new title when it changed and is not empty. */
     onRename: (title: string) => void;
+    label?: string;
+    maxLength?: number;
+    /** `md`: a page header's title. */
+    size?: 'sm' | 'md';
   }
 
-  let { title, onRename }: Props = $props();
+  let {
+    title,
+    onRename,
+    label = 'Agent title',
+    maxLength = AGENT_TITLE_MAX,
+    size = 'sm',
+  }: Props = $props();
 
   let editing = $state(false);
   let draft = $state('');
@@ -42,11 +52,12 @@
 {#if editing}
   <input
     class="input"
+    class:md={size === 'md'}
     data-drag-ignore
     data-title-editor
     type="text"
-    aria-label="Agent title"
-    maxlength={AGENT_TITLE_MAX}
+    aria-label={label}
+    maxlength={maxLength}
     bind:value={draft}
     onkeydown={onKeydown}
     onblur={() => {
@@ -61,7 +72,14 @@
     }}
   />
 {:else}
-  <button type="button" class="title" title="Rename" data-window-title onclick={start}>
+  <button
+    type="button"
+    class="title"
+    class:md={size === 'md'}
+    title="Rename"
+    data-window-title
+    onclick={start}
+  >
     {title}
   </button>
 {/if}
@@ -77,6 +95,11 @@
     border-radius: var(--radius-sm);
     font-size: var(--text-sm);
     font-weight: var(--weight-medium);
+  }
+
+  .md {
+    height: 32px;
+    font-size: var(--text-md);
   }
 
   .title {

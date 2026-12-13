@@ -15,9 +15,11 @@
     subagent: SubagentStep;
     running: boolean;
     loadStepEntries: (toolUseId: string) => Promise<readonly AgentEntry[]>;
+    /** Shows the run elsewhere (the context rail) instead of expanding it here. */
+    onOpen?: ((toolUseId: string) => void) | undefined;
   }
 
-  let { step, subagent, running, loadStepEntries }: Props = $props();
+  let { step, subagent, running, loadStepEntries, onOpen }: Props = $props();
 
   let expanded = $state(false);
   let entries = $state<readonly AgentEntry[] | null>(null);
@@ -66,9 +68,10 @@
   <button
     type="button"
     class="row"
-    aria-expanded={expanded}
+    aria-expanded={onOpen ? undefined : expanded}
     onclick={() => {
-      expanded = !expanded;
+      if (onOpen) onOpen(step.toolUseId);
+      else expanded = !expanded;
     }}
   >
     <span class="chevron" class:open={expanded}><Icon icon={ChevronRight} size={12} /></span>

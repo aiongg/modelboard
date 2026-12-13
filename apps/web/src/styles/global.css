@@ -89,3 +89,122 @@ textarea {
   inherits: false;
   initial-value: 0turn;
 }
+
+/*
+ * The task view's strip move between pinned tasks (lib/actions/stripTransition.ts): the main
+ * column and rail slide as one, the header stays, its lit dot glides.
+ */
+html[data-strip] [data-shell-strip] {
+  view-transition-name: shell-strip;
+}
+
+html[data-strip] [data-shell-header] {
+  view-transition-name: shell-header;
+}
+
+html[data-strip] [data-strip-dot] {
+  view-transition-name: shell-dot;
+}
+
+html[data-strip]::view-transition-group(*) {
+  animation-duration: 240ms;
+  animation-timing-function: ease-out;
+}
+
+html[data-strip]::view-transition-old(root),
+html[data-strip]::view-transition-new(root) {
+  animation: none;
+}
+
+html[data-strip]::view-transition-group(shell-strip) {
+  overflow: clip;
+}
+
+html[data-strip]::view-transition-old(shell-strip),
+html[data-strip]::view-transition-new(shell-strip) {
+  height: 100%;
+  animation-duration: 240ms;
+  animation-timing-function: ease-out;
+  animation-fill-mode: both;
+  mix-blend-mode: normal;
+}
+
+html[data-strip='next']::view-transition-old(shell-strip) {
+  animation-name: strip-to-left;
+}
+
+html[data-strip='next']::view-transition-new(shell-strip) {
+  animation-name: strip-from-right;
+}
+
+html[data-strip='previous']::view-transition-old(shell-strip) {
+  animation-name: strip-to-right;
+}
+
+html[data-strip='previous']::view-transition-new(shell-strip) {
+  animation-name: strip-from-left;
+}
+
+html[data-strip='down']::view-transition-old(shell-strip) {
+  animation-name: strip-to-top;
+}
+
+html[data-strip='down']::view-transition-new(shell-strip) {
+  animation-name: strip-from-bottom;
+}
+
+html[data-strip='up']::view-transition-old(shell-strip) {
+  animation-name: strip-to-bottom;
+}
+
+html[data-strip='up']::view-transition-new(shell-strip) {
+  animation-name: strip-from-top;
+}
+
+@keyframes strip-to-left {
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes strip-from-right {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes strip-to-right {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes strip-from-left {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes strip-to-top {
+  to {
+    transform: translateY(-100%);
+  }
+}
+
+@keyframes strip-from-bottom {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes strip-to-bottom {
+  to {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes strip-from-top {
+  from {
+    transform: translateY(-100%);
+  }
+}

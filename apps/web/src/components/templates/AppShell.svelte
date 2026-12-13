@@ -52,9 +52,9 @@
   {/if}
   <div class="stage">
     {#if header}
-      <header class="header">{@render header()}</header>
+      <header class="header" data-shell-header>{@render header()}</header>
     {/if}
-    <div class="body">
+    <div class="body" data-shell-strip>
       <main class="main">{@render children()}</main>
       {#if rail && railShown}
         <aside class="rail" style:width="{railWidth}px" aria-label="Context">
