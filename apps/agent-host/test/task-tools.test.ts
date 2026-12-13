@@ -189,25 +189,32 @@ describe('task tools', () => {
     expect(protocolCallOf('task_get')).toBeNull();
   });
 
-  it('merge a duplicate task of the project into another, stopping a busy older session', async () => {
+  it('merge a duplicate task this session requested into its own, stopping the duplicate', async () => {
     const { json, call, useCases, taskWithSession, repos, stopped } = await setup();
-    const older = await taskWithSession('Older');
-    const newer = await taskWithSession('Newer');
-    const { agent } = older;
+    const mine = await taskWithSession('Mine');
+    const other = await taskWithSession('Other');
+    const { created } = (await json(mine.agent.id, 'task_create', {
+      tasks: [{ title: 'Duplicate', brief: 'Same work', start: 'now' }],
+    })) as { created: { taskId: TaskId; session: AgentId }[] };
+    const dup = created[0];
+    if (!dup) throw new Error('no task');
+    const agent = await repos.agents.findById(dup.session);
+    if (!agent) throw new Error('no session');
     await repos.agents.updateRuntime(agent.id, { ...agent, status: 'running' }, agent.updatedAt);
-    const result = await json(newer.agent.id, 'task_merge', {
-      from: older.task.id,
-      into: newer.task.id,
+
+    const refused = await call(mine.agent.id, 'task_merge', {
+      from: other.task.id,
+      into: mine.task.id,
     });
-    expect(result).toMatchObject({ taskId: newer.task.id, merged: older.task.id });
-    expect(stopped).toEqual([older.agent.id]);
-    const detail = await useCases.tasks.getTask(newer.task.id);
-    expect(detail.sessions.map((s) => s.id)).toEqual([older.agent.id, newer.agent.id]);
-    const again = await call(newer.agent.id, 'task_merge', {
-      from: newer.task.id,
-      into: newer.task.id,
+    expect(refused.isError).toBe(true);
+    const result = await json(mine.agent.id, 'task_merge', {
+      from: dup.taskId,
+      into: mine.task.id,
     });
-    expect(again.isError).toBe(true);
+    expect(result).toMatchObject({ taskId: mine.task.id, merged: dup.taskId });
+    expect(stopped).toEqual([dup.session]);
+    const detail = await useCases.tasks.getTask(mine.task.id);
+    expect(detail.sessions.map((s) => s.id)).toContain(dup.session);
   });
 
   it('start sub-tasks with the task packet, up to 50 per tree', async () => {

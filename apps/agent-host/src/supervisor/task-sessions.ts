@@ -2,6 +2,7 @@ import type { Clock, ItemUseCases, Repositories, TaskUseCases } from '@modelboar
 import {
   APPROVAL_OPTION_IDS,
   deriveTaskStatus,
+  liveSessionOf,
   isHandoffTurn,
   NOTE_TEXT_MAX,
   newItemId,
@@ -72,11 +73,7 @@ export const SCHEDULED_HANDOFF_NOTE =
 
 type TurnEnded = Extract<WorkerTaskSignal, { kind: 'turn_ended' }>;
 
-const latestOf = (sessions: readonly Agent[]): Agent | undefined =>
-  sessions.reduce<Agent | undefined>(
-    (last, s) => (last === undefined || s.createdAt > last.createdAt ? s : last),
-    undefined,
-  );
+const latestOf = (sessions: readonly Agent[]): Agent | undefined => liveSessionOf(sessions);
 
 /**
  * Which of the tasks are Reported (design §3): the owner's turn, with nothing asking, in review,

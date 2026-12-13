@@ -18,7 +18,7 @@ import type {
 import { mkdirSync } from 'node:fs';
 import { sql } from 'kysely';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { makeBoardSlotUseCases, makeUseCases, runMigrations } from '../src/index.ts';
+import { latestSession, makeBoardSlotUseCases, makeUseCases, runMigrations } from '../src/index.ts';
 import type { UseCases } from '../src/index.ts';
 import { openTestDatabase } from './database.ts';
 import type { TestDatabase } from './database.ts';
@@ -294,12 +294,16 @@ describe('merging tasks', () => {
     const source = await create('Source', { parentId: top.id });
     const target = await create('Target', { parentId: source.id });
     const other = await create('Other child', { parentId: source.id });
+    const own = await create('Own child', { parentId: target.id });
     const [waitsOnSource, sourceWaitsOn] = [await create('Waits'), await create('Needed')];
     await useCases.tasks.setDependencies(waitsOnSource.id, [source.id], 'owner');
     await useCases.tasks.setDependencies(source.id, [sourceWaitsOn.id, target.id], 'owner');
     const old = await session(source.id, { status: 'running', createdAt: at(1) });
     const live = await session(target.id, { status: 'running', createdAt: at(2) });
+    const newer = await session(source.id, { status: 'running', createdAt: at(3) });
+    // The source's note is older than the target's brief, which stays the brief.
     const note = await card(source.id, 'note');
+    const brief = await card(target.id, 'note');
     const { ask } = await useCases.tasks.openAsk(
       {
         id: newAskId(),
@@ -330,13 +334,16 @@ describe('merging tasks', () => {
       closeSummary: `Merged into ${key}-${String(target.number)}`,
     });
     expect(task).toMatchObject({ parentId: top.id, aliases: [`${key}-${String(source.number)}`] });
-    expect(stop).toEqual([old]);
+    // The target's session stays live; the source's busy ones stop, the newer one closes.
+    expect(stop).toEqual([old, newer]);
 
     const detail = await useCases.tasks.getTask(target.id);
-    expect(detail.sessions.map((s) => s.id)).toEqual([old, live]);
-    expect(detail.cards.map((c) => c.id)).toEqual([note]);
+    expect(detail.sessions.map((s) => s.id)).toEqual([old, live, newer]);
+    expect(latestSession(detail.sessions)?.id).toBe(live);
+    expect(detail.sessions.find((s) => s.id === newer)?.closedAt).not.toBeNull();
+    expect(detail.cards.map((c) => c.id)).toEqual([brief, note]);
     expect(detail.asks.map((a) => a.id)).toEqual([ask.id]);
-    expect(detail.children.map((c) => c.id)).toEqual([other.id]);
+    expect(detail.children.map((c) => c.id)).toEqual([own.id, other.id]);
     expect(detail.dependsOn.map((d) => d.id)).toEqual([sourceWaitsOn.id]);
     expect(detail.journal.find((e) => e.type === 'merged')?.payload).toMatchObject({
       from: source.id,
@@ -355,9 +362,12 @@ describe('merging tasks', () => {
     const movedSession = published.find((e) => e.type === 'agent.upserted' && e.agent.id === old);
     expect(movedSession).toMatchObject({ agent: { taskId: target.id } });
 
-    // A retry changes nothing; merging again elsewhere, or across projects, is refused.
+    // A retry changes nothing but lists the busy sessions to stop again; merging again
+    // elsewhere, or across projects, is refused.
     published.length = 0;
-    expect((await useCases.tasks.mergeTask(source.id, target.id, 'owner')).task).toEqual(task);
+    const retried = await useCases.tasks.mergeTask(source.id, target.id, 'owner');
+    expect(retried.task).toEqual(task);
+    expect(retried.stop).toEqual([old, newer]);
     expect(published).toEqual([]);
     await expect(useCases.tasks.mergeTask(source.id, other.id, 'owner')).rejects.toThrow(/another/);
     mkdirSync(`${t.home}/elsewhere`, { recursive: true });
@@ -371,6 +381,27 @@ describe('merging tasks', () => {
     await expect(useCases.tasks.mergeTask(stranger.id, target.id, 'owner')).rejects.toThrow(
       /one project/,
     );
+  });
+
+  it('lets a session merge only tasks it may close, and keeps it live', async () => {
+    const mine = await create('Mine');
+    const caller = await session(mine.id, { status: 'running', createdAt: at(1) });
+    const requested = (
+      await useCases.tasks.createTask(projectId, { id: newTaskId(), title: 'Dup' }, caller)
+    ).task;
+    const newer = await session(requested.id, { status: 'running', createdAt: at(2) });
+    const unrelated = await create('Unrelated');
+    await expect(useCases.tasks.mergeTask(unrelated.id, mine.id, caller)).rejects.toThrow(
+      /only its own task/,
+    );
+    const reviewed = await create('Reviewed', { parentId: mine.id, ownerReview: true });
+    await expect(useCases.tasks.mergeTask(reviewed.id, mine.id, caller)).rejects.toThrow(
+      /owner reviews/,
+    );
+    const { stop } = await useCases.tasks.mergeTask(requested.id, mine.id, caller);
+    expect(stop).toEqual([newer]);
+    const { sessions } = await useCases.tasks.getTask(mine.id);
+    expect(latestSession(sessions)?.id).toBe(caller);
   });
 
   it('refuses a merge whose dependencies would form a loop', async () => {
