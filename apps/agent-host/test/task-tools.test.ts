@@ -337,7 +337,9 @@ describe('task tools', () => {
         start: 'now',
         ...(parentId === null && { parentId }),
       }));
-    type Created = { created: { taskId: TaskId; session: string | null }[] };
+    interface Created {
+      created: { taskId: TaskId; session: string | null }[];
+    }
     // Top-level tasks made from a session still count in its tree.
     const results = (await Promise.all([
       ...Array.from({ length: 4 }, () => json(agent.id, 'task_create', { tasks: batch(12) })),
@@ -373,8 +375,8 @@ describe('task tools', () => {
       startTaskSession(toolDeps, task.id, {}, 'owner'),
     ]);
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
-    const rejected = results.find((r) => r.status === 'rejected');
-    expect((rejected as PromiseRejectedResult).reason).toBeInstanceOf(ConflictError);
+    const reasons = results.flatMap((r): unknown[] => (r.status === 'rejected' ? [r.reason] : []));
+    expect(reasons[0]).toBeInstanceOf(ConflictError);
     expect(await useCases.taskSessions.sessionsOf(task.id)).toHaveLength(1);
 
     const { task: other } = await useCases.tasks.createTask(
