@@ -16,6 +16,8 @@ export interface AgentGateway {
   update(id: AgentId, patch: UpdateAgentPatch): Promise<Agent>;
   /** Entries with `seq > after`, oldest first, at most `ENTRIES_PAGE_MAX` per call. */
   listEntries(id: AgentId, after: number): Promise<AgentEntry[]>;
+  /** The entries of the sub-agent run that tool call `toolUseId` started, oldest first. */
+  listStepEntries(id: AgentId, toolUseId: string): Promise<AgentEntry[]>;
   sendMessage(id: AgentId, input: SendMessageInput): Promise<void>;
   interrupt(id: AgentId): Promise<void>;
   decide(

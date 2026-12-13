@@ -271,6 +271,8 @@ export interface AgentChatActions {
   /** Shows the file in a file window (full screen on small screens). */
   readonly onOpenFile: (ref: FileRef) => void;
   readonly onRetry: (messageId: MessageId) => void;
+  /** Loads the entries of the sub-agent run that a tool call started. */
+  readonly loadStepEntries: (toolUseId: string) => Promise<readonly AgentEntry[]>;
   readonly onStop: () => void;
   readonly onDecide: (requestId: PermissionRequestId, decision: 'allow' | 'deny') => void;
   readonly onDismissError: () => void;

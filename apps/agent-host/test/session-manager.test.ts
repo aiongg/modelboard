@@ -233,6 +233,7 @@ const call = (id: string) => ({
   name: 'Bash',
   input: { command: 'ls' },
   parentToolUseId: null,
+  subagent: null,
   result: null,
 });
 

@@ -129,6 +129,9 @@ export const apiPaths = {
   agentPickup: (id: AgentId) => `/api/agents/${id}/pickup`,
   agentEntries: (id: AgentId, after?: number) =>
     after === undefined ? `/api/agents/${id}/entries` : `/api/agents/${id}/entries?after=${after}`,
+  /** GET: the entries of the sub-agent run started by tool call `toolUseId`. */
+  agentStepEntries: (id: AgentId, toolUseId: string) =>
+    `/api/agents/${id}/steps/${encodeURIComponent(toolUseId)}`,
   agentMessages: (id: AgentId) => `/api/agents/${id}/messages`,
   transcriptRetention: () => '/api/transcript-retention',
   agentInterrupt: (id: AgentId) => `/api/agents/${id}/interrupt`,

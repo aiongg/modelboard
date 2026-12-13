@@ -54,6 +54,8 @@ export interface LinkServerDeps {
   summarize: (input: InternalSummarizeInput) => Promise<InternalSummarizeResponse>;
   /** The agent's transcript entries with seq above `after`, one page. */
   entries: (agentId: AgentId, after: number) => Promise<AgentEntry[]>;
+  /** The entries of the subagent run that a tool call started. */
+  stepEntries: (agentId: AgentId, toolUseId: string) => Promise<AgentEntry[]>;
   /** The transcript's first and last entries. */
   transcripts: TranscriptReader;
   bus: HostEventBus;
@@ -63,6 +65,7 @@ export interface LinkServerDeps {
 
 const AGENT_ROUTE = /^\/internal\/agents\/([^/]+)\/(messages|interrupt|config|stop)$/;
 const ENTRIES_ROUTE = /^\/internal\/agents\/([^/]+)\/entries$/;
+const STEP_ROUTE = /^\/internal\/agents\/([^/]+)\/steps\/([^/]+)$/;
 const TRANSCRIPT_END_ROUTE = /^\/internal\/agents\/([^/]+)\/entries\/([^/]+)$/;
 const PERMISSION_ROUTE = /^\/internal\/agents\/([^/]+)\/permissions\/([^/]+)$/;
 
@@ -147,6 +150,14 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
       const agentId = parse(AgentId, entries[1]);
       const { after } = parse(ListEntriesQuery, Object.fromEntries(url.searchParams));
       const body: ListEntriesResponse = { entries: await deps.entries(agentId, after) };
+      sendJson(res, 200, body);
+      return;
+    }
+    const step = STEP_ROUTE.exec(path);
+    if (method === 'GET' && step) {
+      const agentId = parse(AgentId, step[1]);
+      const toolUseId = decodeURIComponent(step[2] ?? '');
+      const body: ListEntriesResponse = { entries: await deps.stepEntries(agentId, toolUseId) };
       sendJson(res, 200, body);
       return;
     }

@@ -1,6 +1,7 @@
 <script lang="ts">
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
+  import type { AgentEntry } from '@modelboard/shared';
   import type { Step } from '../../lib/core/transcript.ts';
   import Icon from '../atoms/Icon.svelte';
   import Spinner from '../atoms/Spinner.svelte';
@@ -13,9 +14,10 @@
     failed: boolean;
     /** The agent's turn is still running. */
     running: boolean;
+    loadStepEntries?: ((toolUseId: string) => Promise<readonly AgentEntry[]>) | undefined;
   }
 
-  let { label, steps, pending, failed, running }: Props = $props();
+  let { label, steps, pending, failed, running, loadStepEntries }: Props = $props();
 
   let expanded = $state(false);
 </script>
@@ -40,7 +42,7 @@
   {#if expanded}
     <ul class="steps">
       {#each steps as step (step.id)}
-        <ToolCallRow {step} {running} />
+        <ToolCallRow {step} {running} {loadStepEntries} />
       {/each}
     </ul>
   {/if}

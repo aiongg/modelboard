@@ -183,6 +183,7 @@
     onRetry={(id: MessageId) => {
       actions.onRetry(id);
     }}
+    loadStepEntries={actions.loadStepEntries}
     onDecide={(requestId: PermissionRequestId, decision: 'allow' | 'deny') => {
       actions.onDecide(requestId, decision);
     }}

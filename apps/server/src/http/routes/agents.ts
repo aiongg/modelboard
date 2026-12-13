@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { DomainError } from '@modelboard/core';
 import type { AgentUseCases, ItemUseCases, SettingsUseCases } from '@modelboard/core';
 import type {
@@ -75,6 +76,14 @@ export const agentsRouter = (
     const { after } = parseWith(ListEntriesQuery, req.query);
     await agents.getAgent(id);
     const response: ListEntriesResponse = { entries: await host.listEntries(id, after) };
+    res.json(response);
+  });
+
+  router.get('/:id/steps/:toolUseId', async (req, res) => {
+    const id = parseWith(AgentId, req.params.id);
+    const toolUseId = parseWith(z.string().min(1).max(200), req.params.toolUseId);
+    await agents.getAgent(id);
+    const response: ListEntriesResponse = { entries: await host.listStepEntries(id, toolUseId) };
     res.json(response);
   });
 
