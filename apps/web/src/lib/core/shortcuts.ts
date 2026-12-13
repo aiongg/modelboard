@@ -88,15 +88,13 @@ export const SHORTCUTS: readonly ShortcutSpec[] = [
       ['tileUp', 'Pinned task above', 'Alt+ArrowUp'],
       ['tileDown', 'Pinned task below', 'Alt+ArrowDown'],
     ] as const
-  ).map(
-    ([id, label, binding]): ShortcutSpec => ({
-      id,
-      label,
-      binding,
-      whileTyping: false,
-      repeats: false,
-    }),
-  ),
+  ).map(([id, label, binding]): ShortcutSpec => ({
+    id,
+    label,
+    binding,
+    whileTyping: false,
+    repeats: false,
+  })),
   {
     id: 'escape',
     label: 'Leave the text field, or close',

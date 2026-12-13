@@ -93,7 +93,7 @@ export const transcriptTaskView = (
     cardChip: (card: ReportedCard) => {
       const known = card.cardId === null ? undefined : cards().find((c) => c.id === card.cardId);
       const label = known ? itemLabel(known, agentTitle) : null;
-      const kind = label?.kind ?? (ItemKind.safeParse(card.kind).data ?? null);
+      const kind = label?.kind ?? ItemKind.safeParse(card.kind).data ?? null;
       return {
         itemId: card.cardId ?? (`${card.kind}:${card.title ?? ''}` as BoardItem['id']),
         kind,

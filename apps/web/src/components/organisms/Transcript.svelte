@@ -208,8 +208,7 @@
   }
 
   $effect(() => {
-    if (!task) return;
-    void groups;
+    if (!task || groups.length === 0) return;
     // After the groups render.
     const frame = requestAnimationFrame(findHiddenAsks);
     return () => {

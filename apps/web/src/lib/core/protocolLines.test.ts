@@ -78,13 +78,19 @@ describe('protocolMessageLine', () => {
   });
 
   it('shortens the messages the task router composes, and leaves other messages alone', () => {
-    const from = { agentId: '00000000-0000-4000-8000-000000000002' as AgentId, agentSend: true as const };
+    const from = {
+      agentId: '00000000-0000-4000-8000-000000000002' as AgentId,
+      agentSend: true as const,
+    };
     expect(
       protocolMessageLine(
         'Updates on sub-tasks of your task:\n- MB-162 "Fix": done: merged\n\nRead one with task_read; close what is finished, or continue.',
         from,
       ),
-    ).toEqual({ kind: 'routed', lines: ['Updates on sub-tasks of your task:', 'MB-162 "Fix": done: merged'] });
+    ).toEqual({
+      kind: 'routed',
+      lines: ['Updates on sub-tasks of your task:', 'MB-162 "Fix": done: merged'],
+    });
     expect(protocolMessageLine('Please look at the login', from)).toBeNull();
     expect(protocolMessageLine('Stop hook feedback: from an agent', from)).toBeNull();
   });
@@ -129,16 +135,21 @@ describe('groupTranscript with task protocol', () => {
         message('s', 'Stop hook feedback:\nEnd the turn with report()'),
         call('b1', 'Bash'),
         call('rep', 'mcp__modelboard__report', { state: 'Done.' }),
-        { ...base('end'), kind: 'turn_result', durationMs: 1, isError: false, stopReason: null, error: null, usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 }, costUsd: 0 },
+        {
+          ...base('end'),
+          kind: 'turn_result',
+          durationMs: 1,
+          isError: false,
+          stopReason: null,
+          error: null,
+          usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 },
+          costUsd: 0,
+        },
       ],
     });
-    expect(groups.map((g) => (g.kind === 'protocol' ? `protocol:${g.line.kind}` : g.kind))).toEqual([
-      'user',
-      'steps',
-      'protocol:sentBack',
-      'steps',
-      'protocol:report',
-    ]);
+    expect(groups.map((g) => (g.kind === 'protocol' ? `protocol:${g.line.kind}` : g.kind))).toEqual(
+      ['user', 'steps', 'protocol:sentBack', 'steps', 'protocol:report'],
+    );
     expect(groups[0]).toMatchObject({ kind: 'user', packet: true, delivery: 'delivered' });
   });
 });

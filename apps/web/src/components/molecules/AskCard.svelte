@@ -34,7 +34,7 @@
   const direct = $derived(ask.kind === 'approval');
   const answered = $derived.by(() => {
     const answer = ask.answer;
-    if (answer === null) return null;
+    if (answer === null) return '';
     const option = ask.options.find((o) => o.id === answer.optionId);
     return [option?.label, answer.text].filter((t) => t !== undefined && t !== '').join(' · ');
   });
@@ -95,15 +95,19 @@
           class="option"
           onclick={() => {
             onAnswer({ optionId: null, text: 'Denied' });
-          }}>Deny</button
+          }}
         >
+          Deny
+        </button>
         <button
           type="button"
           class="option"
           onclick={() => {
             onAnswer({ optionId: null, text: 'Approved' });
-          }}>Allow</button
+          }}
         >
+          Allow
+        </button>
       {/if}
       <button
         type="button"
@@ -148,15 +152,17 @@
               sendOther();
             }
           }}
-          {@attach focusOnMount}
-        ></textarea>
+          {@attach focusOnMount}></textarea>
         <Button variant="primary" disabled={ask.draft.trim() === ''} onclick={sendOther}>
           Answer
         </Button>
       </div>
     {/if}
   {:else}
-    <p class="answered"><Icon icon={Check} size={14} /> {answered || 'Answered'}</p>
+    <p class="answered">
+      <Icon icon={Check} size={14} />
+      {answered === '' ? 'Answered' : answered}
+    </p>
   {/if}
 </div>
 

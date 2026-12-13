@@ -101,7 +101,10 @@ const resultFields = (result: ToolResult | null): Fields => {
 };
 
 export const firstLine = (value: string): string =>
-  value.split('\n').find((line) => line.trim() !== '')?.trim() ?? '';
+  value
+    .split('\n')
+    .find((line) => line.trim() !== '')
+    ?.trim() ?? '';
 
 /** The fields of a card's data that name it, in the order they are tried. */
 const TITLE_FIELDS = ['title', 'claim', 'caption', 'command', 'summary', 'text', 'note'];

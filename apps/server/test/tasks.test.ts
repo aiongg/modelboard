@@ -386,8 +386,6 @@ describe('search api', () => {
     const detail = await request(t.app).get(`/api/tasks/${task.id}`).expect(200);
     const { sessions, journal } = detail.body as TaskDetailResponse;
     expect(sessions.map((s) => s.id)).toEqual([agentId]);
-    expect(journal.filter((e) => e.type === 'session_started')).toMatchObject([
-      { actor: 'owner' },
-    ]);
+    expect(journal.filter((e) => e.type === 'session_started')).toMatchObject([{ actor: 'owner' }]);
   });
 });

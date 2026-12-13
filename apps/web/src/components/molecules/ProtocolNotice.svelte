@@ -81,8 +81,10 @@
             class="link"
             onclick={() => {
               onOpenInRail({ kind: 'task', taskId: created.taskId });
-            }}>{created.key}</button
+            }}
           >
+            {created.key}
+          </button>
         {:else}
           <span class="key">{created.key}</span>
         {/if}
@@ -123,7 +125,7 @@
     <p class="text">{joined(['Handed off to a new session', firstLine(line.summary)])}</p>
   {:else if line.kind === 'routed'}
     <p class="text routed">{line.lines.join('\n')}</p>
-  {:else if line.kind === 'sentBack'}
+  {:else}
     <p class="text">
       {line.reason === 'prose_question'
         ? 'Turn ended with a question in prose; sent back once'
