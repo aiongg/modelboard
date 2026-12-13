@@ -13,6 +13,7 @@ import {
   type MessageAttachment,
   type NoteItem,
   type Timestamp,
+  NOT_A_CARD,
 } from '@modelboard/shared';
 import { expect, it, vi } from 'vitest';
 import type { AgentGateway } from '../ports/agentGateway.ts';
@@ -37,6 +38,8 @@ const pickupFixture = () => {
   const old: Agent = {
     id: newAgentId(),
     projectId,
+    taskId: null,
+    role: null,
     title: 'Parser',
     model: 'opus',
     effort: 'high',
@@ -58,6 +61,7 @@ const pickupFixture = () => {
     id: newItemId(),
     boardId: board.id,
     kind: 'agent',
+    ...NOT_A_CARD,
     x: 0,
     y: 0,
     width: 400,
@@ -277,6 +281,7 @@ const noteOn = (boardId: BoardId): NoteItem => ({
   id: newItemId(),
   boardId,
   kind: 'note',
+  ...NOT_A_CARD,
   x: 0,
   y: 0,
   width: 192,
@@ -357,6 +362,8 @@ it('reopens a closed chat in its old window once the close is through', async ()
   const agent: Agent = {
     id: newAgentId(),
     projectId,
+    taskId: null,
+    role: null,
     title: 'Parser',
     model: 'opus',
     effort: 'high',
@@ -380,6 +387,7 @@ it('reopens a closed chat in its old window once the close is through', async ()
         id: newItemId(),
         boardId,
         kind: 'agent',
+        ...NOT_A_CARD,
         x: 96,
         y: 48,
         width: 480,

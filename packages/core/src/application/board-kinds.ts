@@ -1,4 +1,5 @@
 import {
+  NOT_A_CARD,
   diffLabel,
   fileName,
   GitRef,
@@ -201,6 +202,7 @@ const note: KindHandler<NoteItem, typeof NoteCreateInput> = {
         color: input.color ?? 'white',
         source: { agentId: ctx.callerAgentId },
       },
+      ...NOT_A_CARD,
       createdAt: ctx.now,
       updatedAt: ctx.now,
     }),
@@ -398,6 +400,7 @@ const file: KindHandler<FileItem, typeof FileCreateInput> = {
         ...clampSize('file', ctx.rect),
         z: ctx.z,
         data: { path, ...(input.line !== undefined && { line: input.line }), fit: true },
+        ...NOT_A_CARD,
         createdAt: ctx.now,
         updatedAt: ctx.now,
       };
@@ -486,6 +489,7 @@ const githubKind: KindHandler<GithubItem, typeof GithubCreateInput> = {
         ...(input.note !== undefined && { note: input.note }),
         ...(input.itemNotes !== undefined && { itemNotes: input.itemNotes }),
       },
+      ...NOT_A_CARD,
       createdAt: ctx.now,
       updatedAt: ctx.now,
     }),
@@ -547,6 +551,7 @@ const diffKind: KindHandler<DiffItem, typeof DiffCreateInput> = {
         head: input.head ?? null,
         path: input.path === undefined ? null : normalizeDiffPath(input.path, ctx.projectPath),
       },
+      ...NOT_A_CARD,
       createdAt: ctx.now,
       updatedAt: ctx.now,
     }),

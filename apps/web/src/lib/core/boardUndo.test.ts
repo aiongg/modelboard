@@ -1,4 +1,10 @@
-import { newBoardId, newItemId, type NoteItem, type Timestamp } from '@modelboard/shared';
+import {
+  newBoardId,
+  newItemId,
+  type NoteItem,
+  type Timestamp,
+  NOT_A_CARD,
+} from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
 import {
   gestureUndoKind,
@@ -14,6 +20,7 @@ const note: NoteItem = {
   id: newItemId(),
   boardId: newBoardId(),
   kind: 'note',
+  ...NOT_A_CARD,
   x: 24,
   y: 48,
   width: 192,

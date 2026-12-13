@@ -22,6 +22,7 @@ import {
   peerApiFiles,
   createRepositories,
   KyselyTransactionRunner,
+  makeBoardSlotUseCases,
   makeUseCases,
   NodeFileSystem,
   RipgrepTextSearch,
@@ -86,8 +87,9 @@ const main = async (): Promise<void> => {
       hub.close();
     },
   });
-  const unsubscribeHost = host.subscribe(({ projectId, event }) => {
-    hub.publish(projectId, event);
+  const unsubscribeHost = host.subscribe((hostEvent) => {
+    if ('board' in hostEvent) hub.publishBoard(hostEvent.board);
+    else hub.publish(hostEvent.projectId, hostEvent.event);
   });
   const fs = new NodeFileSystem(config.homeDir);
   const accounts = new ClaudeAccountDirectory(config.claudeAccountCmd);
@@ -119,11 +121,13 @@ const main = async (): Promise<void> => {
   });
   const repos = createRepositories(db, logger);
   const github = new CachedGithub(new GhCliGithub(config.ghBin));
+  const tx = new KyselyTransactionRunner(database, logger);
   const useCases = makeUseCases({
     repos,
-    tx: new KyselyTransactionRunner(database, logger),
+    tx,
     clock: systemClock,
     events: hub,
+    boardEvents: hub,
     fs,
     accounts,
     chatSearch: new CommandChatSearch(config.chatSearchCmd),
@@ -133,6 +137,8 @@ const main = async (): Promise<void> => {
     transcripts: host,
     git: new GitCli(),
   });
+  const boardSlots = makeBoardSlotUseCases({ repos, tx, events: hub });
+  await useCases.projects.assignMissingKeys();
   const githubSummaries = makeGithubSummaryUseCases({
     repos,
     github,
@@ -160,6 +166,7 @@ const main = async (): Promise<void> => {
   const app = createApp({
     accounts: accountUseCases,
     useCases,
+    boardSlots,
     githubSummaries,
     history,
     hub,

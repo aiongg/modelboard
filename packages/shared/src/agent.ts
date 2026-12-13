@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AgentId, ItemId, ProjectId } from './ids.ts';
+import { AgentId, ItemId, ProjectId, TaskId } from './ids.ts';
 import { Timestamp } from './timestamps.ts';
 
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
@@ -90,9 +90,19 @@ export const AgentPendingPickup = z.object({
 });
 export type AgentPendingPickup = z.infer<typeof AgentPendingPickup>;
 
+/** What a session does on its task, e.g. `implementer` or `reviewer`. */
+export const SessionRole = z.string().trim().min(1).max(64);
+
 export const Agent = z.object({
   id: AgentId,
   projectId: ProjectId,
+  /**
+   * The task this agent is a session of; null for a chat. Defaults to null because workers on
+   * an earlier release send agents without it.
+   */
+  taskId: TaskId.nullable().default(null),
+  /** Defaults to null because workers on an earlier release send agents without it. */
+  role: SessionRole.nullable().default(null),
   title: AgentTitle,
   model: ModelId,
   effort: Effort,

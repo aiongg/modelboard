@@ -1,3 +1,5 @@
+import type { Generated } from 'kysely';
+
 /**
  * The same on SQLite and PostgreSQL: booleans are 0/1 integers, timestamps ISO text, JSON columns
  * text. Numbers come back as numbers on both (see `database.ts`).
@@ -9,6 +11,11 @@ export interface ProjectsTable {
   tab_index: number | null;
   created_at: string;
   last_opened_at: string;
+  /** Null only before the project is written by this release; see migration 0012. */
+  key: string | null;
+  color: string | null;
+  /** The number the project's next task takes. */
+  next_task_number: Generated<number>;
 }
 
 export interface BoardsTable {
@@ -31,6 +38,10 @@ export interface BoardItemsTable {
   data: string;
   /** The agent of an agent window, unique; null for other kinds. */
   agent_id: string | null;
+  task_id: string | null;
+  pinned: Generated<number>;
+  source_session_id: string | null;
+  supersedes_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -60,6 +71,8 @@ export interface AgentsTable {
   handoff_manual_turn_started_at: string | null;
   /** See migration 0008. */
   pending_pickup: string | null;
+  task_id: string | null;
+  role: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -118,6 +131,87 @@ export interface GithubSummariesTable {
   created_at: string;
 }
 
+export interface TasksTable {
+  id: string;
+  project_id: string;
+  number: number;
+  parent_id: string | null;
+  requester_id: string | null;
+  rank: number;
+  title: string;
+  state: string;
+  lifecycle: string;
+  start_when_ready: number;
+  owner_review: number;
+  priority: string | null;
+  starred: number;
+  created_by: string;
+  /** JSON arrays of strings. */
+  aliases: string;
+  labels: string;
+  /** JSON object. */
+  plugin_data: string;
+  closed_by: string | null;
+  closed_at: string | null;
+  close_summary: string | null;
+  /** JSON array of item ids. */
+  close_evidence: string;
+  /** JSON: `TaskReview`, `TaskTurn`, `TaskStall`. */
+  review: string | null;
+  last_turn: string | null;
+  stall: string | null;
+  seen_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TaskDependenciesTable {
+  task_id: string;
+  depends_on_id: string;
+  created_at: string;
+}
+
+export interface AsksTable {
+  id: string;
+  task_id: string;
+  session_id: string | null;
+  kind: string;
+  text: string;
+  /** JSON array of `AskOption`. */
+  options: string;
+  default_option_id: string | null;
+  blocking: number;
+  while_waiting: string | null;
+  audience: string;
+  /** JSON: `AskAnswer`, `AskEscalation`. */
+  answer: string | null;
+  answered_by: string | null;
+  answered_at: string | null;
+  escalation: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TaskEventsTable {
+  id: string;
+  task_id: string;
+  at: string;
+  actor: string;
+  type: string;
+  /** JSON object. */
+  payload: string;
+}
+
+/** The owner's board: one row per filled slot. */
+export interface BoardSlotsTable {
+  slot_index: number;
+  /** task | chat */
+  kind: string;
+  ref_id: string;
+  /** Null: this instance. */
+  machine_id: string | null;
+}
+
 export interface Database {
   projects: ProjectsTable;
   boards: BoardsTable;
@@ -128,4 +222,9 @@ export interface Database {
   agent_marks: AgentMarksTable;
   settings: SettingsTable;
   github_summaries: GithubSummariesTable;
+  tasks: TasksTable;
+  task_dependencies: TaskDependenciesTable;
+  asks: AsksTable;
+  task_events: TaskEventsTable;
+  board_slots: BoardSlotsTable;
 }

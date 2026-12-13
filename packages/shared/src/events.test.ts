@@ -27,5 +27,27 @@ describe('ProjectEvent', () => {
     };
     const parsed = ProjectEvent.safeParse({ type: 'agent.upserted', agent });
     expect(parsed.success).toBe(true);
+    expect(parsed.data).toMatchObject({ agent: { taskId: null, role: null } });
+  });
+
+  it('reads a board item sent by a worker on an earlier release', () => {
+    const item = {
+      id: '2d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f6a',
+      boardId: '3e4f5a6b-7c8d-4e9f-8a1b-2c3d4e5f6a7b',
+      kind: 'note',
+      x: 0,
+      y: 0,
+      width: 192,
+      height: 192,
+      z: 1,
+      data: { text: 'hi', color: 'yellow' },
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+    const parsed = ProjectEvent.safeParse({ type: 'board.item_upserted', item });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data).toMatchObject({
+      item: { taskId: null, pinned: false, sourceSessionId: null, supersedesId: null },
+    });
   });
 });

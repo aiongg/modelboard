@@ -1,4 +1,4 @@
-import { newAgentId, newItemId } from '@modelboard/shared';
+import { newAgentId, newItemId, NOT_A_CARD } from '@modelboard/shared';
 import type {
   AgentItem,
   BoardId,
@@ -12,7 +12,7 @@ import { boardItemActions } from './boardActions.ts';
 
 const at = '2026-01-01T00:00:00.000Z' as Timestamp;
 const frame = { boardId: 'b' as BoardId, x: 0, y: 0, width: 96, height: 96, z: 1 };
-const times = { createdAt: at, updatedAt: at };
+const times = { ...NOT_A_CARD, createdAt: at, updatedAt: at };
 
 it('attaches items on the board to an agent, never its own window', () => {
   const agentId = newAgentId();

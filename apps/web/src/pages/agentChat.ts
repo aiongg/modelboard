@@ -31,6 +31,8 @@ const placeholderAgent = (id: AgentId, projectId: ProjectId, settings: MachineSe
   return {
     id,
     projectId,
+    taskId: null,
+    role: null,
     title: DEFAULT_AGENT_TITLE,
     model: settings.settings.defaultModel,
     effort: settings.settings.defaultEffort,

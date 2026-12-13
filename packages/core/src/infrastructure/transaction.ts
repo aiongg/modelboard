@@ -10,11 +10,16 @@ import {
   KyselyBoardItemRepository,
   type RepositoryLogger,
 } from './repositories/kysely-board-item-repository.ts';
+import { KyselyAskRepository } from './repositories/kysely-ask-repository.ts';
 import { KyselyBoardRepository } from './repositories/kysely-board-repository.ts';
+import { KyselyBoardSlotRepository } from './repositories/kysely-board-slot-repository.ts';
 import { KyselyGithubSummaryRepository } from './repositories/kysely-github-summary-repository.ts';
 import { KyselyLegacyEntryRepository } from './repositories/kysely-legacy-entry-repository.ts';
 import { KyselySettingsRepository } from './repositories/kysely-settings-repository.ts';
 import { KyselyProjectRepository } from './repositories/kysely-project-repository.ts';
+import { KyselyTaskDependencyRepository } from './repositories/kysely-task-dependency-repository.ts';
+import { KyselyTaskEventRepository } from './repositories/kysely-task-event-repository.ts';
+import { KyselyTaskRepository } from './repositories/kysely-task-repository.ts';
 
 /** `logger` hears about rows this release cannot read, which listings leave out. */
 export const createRepositories = (
@@ -30,6 +35,11 @@ export const createRepositories = (
   legacyEntries: new KyselyLegacyEntryRepository(db),
   settings: new KyselySettingsRepository(db),
   githubSummaries: new KyselyGithubSummaryRepository(db),
+  tasks: new KyselyTaskRepository(db, logger),
+  taskDependencies: new KyselyTaskDependencyRepository(db),
+  asks: new KyselyAskRepository(db, logger),
+  taskEvents: new KyselyTaskEventRepository(db),
+  boardSlots: new KyselyBoardSlotRepository(db),
 });
 
 /** Attempts of a PostgreSQL transaction that keeps conflicting with concurrent ones. */

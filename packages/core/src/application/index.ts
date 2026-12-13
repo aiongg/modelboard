@@ -8,6 +8,7 @@ import { makeGithubUseCases } from './github.ts';
 import { makeItemUseCases } from './items.ts';
 import { makeSettingsUseCases } from './settings.ts';
 import { makeSpawnAgents } from './spawn-agents.ts';
+import { makeTaskUseCases } from './tasks.ts';
 import { makeProjectUseCases } from './projects.ts';
 
 export const makeUseCases = (deps: CoreDeps) => ({
@@ -21,6 +22,7 @@ export const makeUseCases = (deps: CoreDeps) => ({
   github: makeGithubUseCases(deps),
   spawnAgents: makeSpawnAgents(deps),
   board: makeBoardOperations(deps),
+  tasks: makeTaskUseCases(deps),
 });
 
 export type UseCases = ReturnType<typeof makeUseCases>;

@@ -22,6 +22,7 @@ import {
   createDatabase,
   createRepositories,
   KyselyTransactionRunner,
+  makeBoardSlotUseCases,
   makeUseCases,
   NodeFileSystem,
   RipgrepTextSearch,
@@ -92,11 +93,13 @@ export const buildTestApp = async (
   const fs = new NodeFileSystem(home);
   const chatSearchCmd = join(home, 'chat-search');
   const repos = createRepositories(db);
+  const tx = new KyselyTransactionRunner({ db, dialect: 'sqlite' });
   const useCases = makeUseCases({
     repos,
-    tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
+    tx,
     clock: systemClock,
     events: hub,
+    boardEvents: hub,
     fs,
     accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve(home) },
     chatSearch: new CommandChatSearch(chatSearchCmd),
@@ -143,6 +146,7 @@ export const buildTestApp = async (
   });
   const app = createApp({
     useCases,
+    boardSlots: makeBoardSlotUseCases({ repos, tx, events: hub }),
     githubSummaries: makeGithubSummaryUseCases({
       repos,
       github: NO_GITHUB,

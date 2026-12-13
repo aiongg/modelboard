@@ -12,6 +12,8 @@ import {
 const ws = (id: string, path: string, tabIndex: number | null, lastOpenedAt: string): Project => ({
   id: id as ProjectId,
   path,
+  key: 'WS',
+  color: 'blue',
   open: tabIndex !== null,
   tabIndex,
   createdAt: '2026-01-01T00:00:00.000Z' as Timestamp,

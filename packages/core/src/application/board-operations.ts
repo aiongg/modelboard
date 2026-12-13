@@ -10,7 +10,7 @@ import type {
   ProjectId,
 } from '@modelboard/shared';
 import { z } from 'zod';
-import { applyItemPatch, nextZ } from '../domain/board-item.ts';
+import { applyItemPatch, nextZ, itemUpserted } from '../domain/board-item.ts';
 import { InvalidInputError, NotFoundError, StaleVersionError } from '../domain/errors.ts';
 import type { Repositories } from '../domain/ports.ts';
 import { kindHandler, TEXT_EDITS_MAX } from './board-kinds.ts';
@@ -266,7 +266,7 @@ export const makeBoardOperations = (
           await sleep(outcome.waitMs);
           continue;
         }
-        events.publish(outcome.projectId, { type: 'board.item_upserted', item: outcome.item });
+        for (const event of itemUpserted(outcome.item)) events.publish(outcome.projectId, event);
         return {
           ...refOf(outcome.item),
           ...(edits !== undefined &&

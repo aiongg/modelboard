@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { AgentStatus, AgentTitle } from './agent.ts';
-import { MachineId, MachineName, MESSAGE_TEXT_MAX } from './api.ts';
-import { AgentId, MessageId, ProjectId } from './ids.ts';
+import { MachineName, MESSAGE_TEXT_MAX } from './api.ts';
+import { AgentId, MachineId, MessageId, ProjectId } from './ids.ts';
 import { Timestamp } from './timestamps.ts';
 
 /**

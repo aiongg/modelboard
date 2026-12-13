@@ -99,6 +99,7 @@ const main = async (): Promise<void> => {
     tx,
     clock: systemClock,
     events: bus,
+    boardEvents: bus,
     fs,
     accounts,
     chatSearch: NO_CHAT_SEARCH,

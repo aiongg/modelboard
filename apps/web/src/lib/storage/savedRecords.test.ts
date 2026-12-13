@@ -28,7 +28,8 @@ describe('saved records', () => {
     });
     expect(SavedMachineProjects.parse({ homeDir: '/h', workspaces: [project] })).toEqual({
       homeDir: '/h',
-      projects: [project],
+      // Saved before projects had keys: one is derived from the path.
+      projects: [{ ...project, key: 'AP', color: expect.any(String) as unknown }],
     });
   });
 });

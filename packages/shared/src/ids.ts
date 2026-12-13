@@ -20,6 +20,15 @@ export type AgentId = z.infer<typeof AgentId>;
 export const MessageId = z.uuid().brand<'MessageId'>();
 export type MessageId = z.infer<typeof MessageId>;
 
+export const TaskId = z.uuid().brand<'TaskId'>();
+export type TaskId = z.infer<typeof TaskId>;
+
+export const AskId = z.uuid().brand<'AskId'>();
+export type AskId = z.infer<typeof AskId>;
+
+export const TaskEventId = z.uuid().brand<'TaskEventId'>();
+export type TaskEventId = z.infer<typeof TaskEventId>;
+
 /**
  * Transcript entry ids are chosen by the agent host and may derive from SDK ids
  * (message uuids, tool-use ids), so they are opaque strings rather than UUIDs.
@@ -30,8 +39,17 @@ export type EntryId = z.infer<typeof EntryId>;
 export const PermissionRequestId = z.string().min(1).max(200).brand<'PermissionRequestId'>();
 export type PermissionRequestId = z.infer<typeof PermissionRequestId>;
 
+/** Names a machine paired with this instance (the hub gives it a UUID when it pairs). */
+export const MachineId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, {
+  error: 'Machine id must be lowercase letters, digits and dashes',
+});
+export type MachineId = z.infer<typeof MachineId>;
+
 export const newProjectId = (): ProjectId => crypto.randomUUID() as ProjectId;
 export const newBoardId = (): BoardId => crypto.randomUUID() as BoardId;
 export const newItemId = (): ItemId => crypto.randomUUID() as ItemId;
 export const newAgentId = (): AgentId => crypto.randomUUID() as AgentId;
 export const newMessageId = (): MessageId => crypto.randomUUID() as MessageId;
+export const newTaskId = (): TaskId => crypto.randomUUID() as TaskId;
+export const newAskId = (): AskId => crypto.randomUUID() as AskId;
+export const newTaskEventId = (): TaskEventId => crypto.randomUUID() as TaskEventId;

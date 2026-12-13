@@ -15,6 +15,7 @@ import {
   type Rect,
   type Settings,
   type ProjectId,
+  NOT_A_CARD,
 } from '@modelboard/shared';
 import { nowTimestamp } from '../core/clock.ts';
 import type { BoardGateway } from '../ports/boardGateway.ts';
@@ -132,6 +133,7 @@ export class AgentWindows {
           id: op.itemId,
           boardId: board.id,
           kind: 'agent',
+          ...NOT_A_CARD,
           x,
           y,
           width: width ?? size.width,
@@ -172,6 +174,7 @@ export class AgentWindows {
       id: itemId,
       boardId: board.id,
       kind: 'agent',
+      ...NOT_A_CARD,
       ...rect,
       z: items.maxZ + 1,
       createdAt: now,
@@ -203,6 +206,8 @@ export class AgentWindows {
     const agent: Agent = {
       id: newAgentId(),
       projectId: this.#deps.projectId,
+      taskId: null,
+      role: null,
       pendingPickup: null,
       ...fields,
       claudeSessionId: null,
@@ -219,6 +224,7 @@ export class AgentWindows {
       id: newItemId(),
       boardId: board.id,
       kind: 'agent',
+      ...NOT_A_CARD,
       ...rect,
       z: this.#deps.items.maxZ + 1,
       createdAt: now,
