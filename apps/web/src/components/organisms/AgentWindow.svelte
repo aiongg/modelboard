@@ -8,7 +8,6 @@
   import Popover from '../atoms/Popover.svelte';
   import type { AgentChatActions, AgentChatData, WindowControls } from '../types.ts';
   import AgentChat from './AgentChat.svelte';
-  import MaximizeButton from '../molecules/MaximizeButton.svelte';
 
   interface Props {
     chat: AgentChatData;
@@ -63,7 +62,6 @@
       </button>
     {/snippet}
     {#snippet trailing()}
-      <MaximizeButton maximize={controls.maximize} />
       <span class="close" data-drag-ignore bind:this={closeButton}>
         <IconButton icon={X} label="Close agent window" size="sm" onclick={requestClose} />
         <Popover

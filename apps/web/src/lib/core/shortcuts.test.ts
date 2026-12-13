@@ -35,17 +35,6 @@ describe('matchShortcut', () => {
     expect(matchShortcut(press('Escape'), typing, defaults)).toBe('escape');
   });
 
-  it('tells board levels on Alt+digit from workspace tabs on the digit, also on a Mac', () => {
-    expect(matchShortcut(press('2', { code: 'Digit2' }), pc, defaults)).toBe('tab2');
-    expect(matchShortcut(press('2', { code: 'Digit2', altKey: true }), pc, defaults)).toBe(
-      'levelScan',
-    );
-    expect(matchShortcut(press('™', { code: 'Digit2', altKey: true }), mac, defaults)).toBe(
-      'levelScan',
-    );
-    expect(matchShortcut(press('ArrowLeft', { altKey: true }), mac, defaults)).toBe('screenLeft');
-  });
-
   it('needs the exact modifiers for letters, but not Shift for typed symbols', () => {
     expect(matchShortcut(press('A', { shiftKey: true }), pc, defaults)).toBeNull();
     expect(matchShortcut(press('n', { altKey: true }), pc, defaults)).toBeNull();

@@ -6,7 +6,6 @@
   import IconButton from '../atoms/IconButton.svelte';
   import type { DiffWindowView, WindowControls } from '../types.ts';
   import DiffViewer from './DiffViewer.svelte';
-  import MaximizeButton from '../molecules/MaximizeButton.svelte';
 
   interface Props {
     view: DiffWindowView;
@@ -55,7 +54,6 @@
       </button>
     {/snippet}
     {#snippet trailing()}
-      <MaximizeButton maximize={controls.maximize} />
       <IconButton icon={X} label="Close diff window" size="sm" onclick={onClose} />
     {/snippet}
   </DiffViewer>

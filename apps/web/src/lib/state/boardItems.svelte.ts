@@ -1,10 +1,6 @@
 import {
-  cellAt,
-  cellContentRect,
-  cellOf,
   defaultItemSize,
-  planPlacement,
-  placeInScreens,
+  placeNear,
   type Board,
   type BoardItem,
   type ItemId,
@@ -66,44 +62,9 @@ export class BoardItems {
     return defaultItemSize(kind, this.#windowSize());
   }
 
-  /** The slot for a new window with no anchor: the first empty screen from the one holding `centre`. */
-  freeRectNear(centre: Point): Rect {
-    const [rect] = placeInScreens({
-      anchor: null,
-      windows: this.#slotWindows(),
-      preferredCell: cellAt(centre),
-      count: 1,
-    });
-    return rect ?? cellContentRect(cellAt(centre));
-  }
-
-  /**
-   * The slot for a new window opened by the window at `anchor`. When that slot is split, the
-   * existing windows that shrink are resized and saved like any other move.
-   */
-  placeBeside(anchor: Rect): Rect {
-    const from = { x: anchor.x, y: anchor.y, width: anchor.width, height: anchor.height };
-    const plan = planPlacement({
-      anchor: from,
-      windows: this.#slotWindows(),
-      preferredCell: cellOf(from),
-      count: 1,
-    });
-    for (const [id, rect] of plan.resized) {
-      const item = this.items.get(id);
-      if (!item) continue;
-      this.setFrame(item, rect);
-      this.save(id);
-    }
-    return plan.rects[0] ?? from;
-  }
-
-  #slotWindows(): { id: ItemId; rect: Rect; z: number }[] {
-    return this.list().map((i) => ({
-      id: i.id,
-      rect: { x: i.x, y: i.y, width: i.width, height: i.height },
-      z: i.z,
-    }));
+  /** The free spot nearest `centre` (world coordinates) for a new window of `size`. */
+  freeRectNear(centre: Point, size: Size): Rect {
+    return placeNear(centre, size, this.list());
   }
 
   /** Moves or resizes the window locally; `save` sends what changed. */

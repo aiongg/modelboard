@@ -9,7 +9,7 @@ import { activityLabel } from '../lib/core/agentStatus.ts';
 import { itemLabel } from '../lib/core/itemChips.ts';
 import type { BoardItemContext } from './types.ts';
 
-/** The accessible name of a window's card, e.g. `Agent: Fix login, Needs you`. */
+/** The accessible name of a zoomed-out window, e.g. `Agent: Fix login, Needs you`. */
 export const cardLabel = (item: BoardItem, ctx: BoardItemContext): string => {
   if (item.kind === 'agent') {
     const chat = ctx.agentChat(item.data.agentId);
@@ -28,7 +28,7 @@ const ICONS = {
   diff: FileDiff,
 };
 
-/** What a window shows in Overview. */
+/** What a window shows when the board is too far out for any of its content. */
 export const cardTitle = (item: BoardItem, ctx: BoardItemContext): WindowTitle => ({
   icon: ICONS[item.kind],
   title: itemLabel(item, (id) => ctx.agentChat(id).agent.title).title,

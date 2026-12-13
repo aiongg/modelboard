@@ -9,19 +9,8 @@ import {
   type GestureEvent,
   type GestureState,
 } from '../core/gestures.ts';
-import {
-  routeLevelWheel,
-  type BoardLevel,
-  type LevelStep,
-  type LevelWheelStream,
-} from '../core/boardLevels.ts';
 import { isSameViewport, zoomAt, type Viewport } from '../core/viewport.ts';
-import {
-  routeWheel,
-  type InputDevicePreference,
-  type WheelInput,
-  type WheelStream,
-} from '../core/wheel.ts';
+import { routeWheel, type InputDevicePreference, type WheelStream } from '../core/wheel.ts';
 import { isEditableTarget } from './keyboard.ts';
 
 /**
@@ -34,22 +23,7 @@ export interface PanZoomOptions {
   readonly onChange: (viewport: Viewport) => void;
   /** Read at the start of each wheel stream. */
   readonly getInputDevice: () => InputDevicePreference;
-  /** Large screens' levels; null (or absent) pans and zooms freely. Read per event. */
-  readonly getLevels?: () => LevelControls | null;
 }
-
-/** The board shows levels: zoom gestures step between them, and Work does not pan. */
-export interface LevelControls {
-  readonly level: BoardLevel;
-  /** One level out (1) or in (-1), about `point` (canvas coordinates) or the current cell. */
-  readonly step: (step: LevelStep, point: Point | null) => void;
-}
-
-/** With levels, + and - step a level in and out. */
-const LEVEL_KEYS: Readonly<Record<string, LevelStep>> = { '+': -1, '=': -1, '-': 1, _: 1 };
-
-/** How far a pinch spreads or closes before it steps a level; one step per pinch. */
-const PINCH_STEP_RATIO = 1.25;
 
 /** Elements (and their descendants) that never start a pan: tool buttons, note grips… */
 export const PAN_IGNORE_ATTR = 'data-pan-ignore';
@@ -121,9 +95,6 @@ const opensContextMenu = (event: MouseEvent): boolean => {
  * guess from the first event of each stream. Plain wheel streams that start over the active
  * window's scrollable content (transcript, overflowing textarea) scroll it; everywhere else the
  * wheel drives the board. A stream keeps its target until it ends.
- *
- * With levels, zooming steps between them instead (`routeLevelWheel`): a mouse wheel notch, a
- * pinch or ctrl+wheel stream, a touch pinch, + and -. Work does not pan.
  */
 export const panZoom =
   (options: PanZoomOptions): Attachment<HTMLElement> =>
@@ -132,12 +103,7 @@ export const panZoom =
     let spaceHeld = false;
     let safariScale = 1;
     let wheelStream: WheelStream | null = null;
-    let levelStream: LevelWheelStream | null = null;
     let lastPointerType = 'mouse';
-    /** A touch pinch with levels: how far it has spread, and whether it has stepped. */
-    let pinchRatio = 1;
-    let pinchStepped = false;
-    let safariStepped = false;
 
     const localPoint = (clientX: number, clientY: number): Point => {
       const rect = node.getBoundingClientRect();
@@ -148,36 +114,11 @@ export const panZoom =
       if (!isSameViewport(next, options.getViewport())) options.onChange(next);
     };
 
-    /** A touch pinch with levels steps once, when it has spread or closed far enough. */
-    const pinchLevel = (levels: LevelControls, before: Viewport, after: Viewport) => {
-      pinchRatio *= after.zoom / before.zoom;
-      if (pinchStepped || (pinchRatio < PINCH_STEP_RATIO && pinchRatio > 1 / PINCH_STEP_RATIO)) {
-        return;
-      }
-      pinchStepped = true;
-      const [a, b] = gesture.pointers;
-      const mid =
-        a && b ? { x: (a.point.x + b.point.x) / 2, y: (a.point.y + b.point.y) / 2 } : null;
-      levels.step(pinchRatio > 1 ? -1 : 1, mid);
-    };
-
     const feed = (event: GestureEvent) => {
-      const before = options.getViewport();
-      const result = reduceGesture(gesture, before, event);
-      const pinching = gesture.pointers.length === 2 && result.state.pointers.length === 2;
+      const result = reduceGesture(gesture, options.getViewport(), event);
       gesture = result.state;
       node.dataset['gesture'] = gestureMode(gesture);
-      const levels = options.getLevels?.() ?? null;
-      if (!levels) {
-        commit(result.viewport);
-        return;
-      }
-      if (gesture.pointers.length < 2) {
-        pinchRatio = 1;
-        pinchStepped = false;
-      }
-      if (pinching) pinchLevel(levels, before, result.viewport);
-      else if (levels.level !== 'work') commit(result.viewport);
+      commit(result.viewport);
     };
 
     const shouldTrack = (event: PointerEvent): boolean => {
@@ -185,8 +126,6 @@ export const panZoom =
       if (event.button === 1) return true;
       if (event.button === 2) return !opensContextMenu(event);
       if (event.button !== 0) return false;
-      // Work does not pan; touches are tracked for pinches.
-      if (options.getLevels?.()?.level === 'work' && event.pointerType !== 'touch') return false;
       if (spaceHeld && event.pointerType !== 'touch') return true;
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest(`[${PAN_IGNORE_ATTR}]`)) return false;
@@ -234,46 +173,23 @@ export const panZoom =
       if (lastPointerType !== 'touch' && !opensContextMenu(event)) event.preventDefault();
     };
 
-    const onLevelWheel = (event: WheelEvent, input: WheelInput, levels: LevelControls) => {
-      const result = routeLevelWheel(
-        levelStream,
-        options.getViewport(),
-        input,
-        isOverActiveContent(event.target),
-        options.getInputDevice(),
-        levels.level,
-      );
-      levelStream = result.stream;
-      const { action } = result;
-      if (action.kind === 'content') return;
-      event.preventDefault();
-      if (action.kind === 'pan') commit(action.viewport);
-      else if (action.kind === 'step') levels.step(action.step, action.point);
-    };
-
     const onWheel = (event: WheelEvent) => {
       const legacy = event as LegacyWheelEvent;
-      const input: WheelInput = {
-        deltaX: event.deltaX,
-        deltaY: event.deltaY,
-        deltaMode: event.deltaMode,
-        wheelDeltaX: legacy.wheelDeltaX,
-        wheelDeltaY: legacy.wheelDeltaY,
-        ctrlKey: event.ctrlKey,
-        metaKey: event.metaKey,
-        shiftKey: event.shiftKey,
-        point: localPoint(event.clientX, event.clientY),
-        timeStamp: event.timeStamp,
-      };
-      const levels = options.getLevels?.() ?? null;
-      if (levels) {
-        onLevelWheel(event, input, levels);
-        return;
-      }
       const result = routeWheel(
         wheelStream,
         options.getViewport(),
-        input,
+        {
+          deltaX: event.deltaX,
+          deltaY: event.deltaY,
+          deltaMode: event.deltaMode,
+          wheelDeltaX: legacy.wheelDeltaX,
+          wheelDeltaY: legacy.wheelDeltaY,
+          ctrlKey: event.ctrlKey,
+          metaKey: event.metaKey,
+          shiftKey: event.shiftKey,
+          point: localPoint(event.clientX, event.clientY),
+          timeStamp: event.timeStamp,
+        },
         isOverActiveContent(event.target),
         options.getInputDevice(),
       );
@@ -289,20 +205,12 @@ export const panZoom =
     const onSafariGestureStart = (event: Event) => {
       event.preventDefault();
       safariScale = 1;
-      safariStepped = false;
     };
     const onSafariGestureChange = (event: Event) => {
       event.preventDefault();
       if (gesture.pointers.length > 0) return;
       const { scale, clientX, clientY } = event as SafariGestureEvent;
       if (scale <= 0) return;
-      const levels = options.getLevels?.() ?? null;
-      if (levels) {
-        if (safariStepped || (scale < PINCH_STEP_RATIO && scale > 1 / PINCH_STEP_RATIO)) return;
-        safariStepped = true;
-        levels.step(scale > 1 ? -1 : 1, localPoint(clientX, clientY));
-        return;
-      }
       commit(zoomAt(options.getViewport(), localPoint(clientX, clientY), scale / safariScale));
       safariScale = scale;
     };
@@ -325,14 +233,6 @@ export const panZoom =
         return;
       }
       if (event.altKey) return;
-      const levels = options.getLevels?.() ?? null;
-      if (levels) {
-        const step = LEVEL_KEYS[event.key];
-        if (step === undefined) return;
-        event.preventDefault();
-        levels.step(step, null);
-        return;
-      }
       const rect = node.getBoundingClientRect();
       const next = applyZoomKey(options.getViewport(), event.key, {
         x: rect.width / 2,

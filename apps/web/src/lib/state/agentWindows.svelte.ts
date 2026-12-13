@@ -5,6 +5,7 @@ import {
   newAgentId,
   newItemId,
   pickupTitle,
+  placeRightOf,
   type Agent,
   type AgentId,
   type AgentItem,
@@ -90,7 +91,8 @@ export class AgentWindows {
     const from = agents.get(fromAgentId);
     if (!board || !from) return null;
     const fromItem = items.list().find((i) => i.kind === 'agent' && i.data.agentId === fromAgentId);
-    const rect = fromItem ? items.placeBeside(fromItem) : items.freeRectNear({ x: 0, y: 0 });
+    const anchor = fromItem ?? { x: 0, y: 0, width: 0, height: 0 };
+    const rect = placeRightOf(anchor, items.newWindowSize('agent'), items.list());
     const { agent, item } = this.#addLocalAgent(board, rect, {
       title: pickupTitle(from.title),
       model: from.model,

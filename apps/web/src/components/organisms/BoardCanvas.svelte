@@ -1,18 +1,12 @@
 <script lang="ts">
-  import ChevronDown from '@lucide/svelte/icons/chevron-down';
-  import ChevronLeft from '@lucide/svelte/icons/chevron-left';
-  import ChevronRight from '@lucide/svelte/icons/chevron-right';
-  import ChevronUp from '@lucide/svelte/icons/chevron-up';
   import type { Point, Size } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { BOARD_ITEM_ATTR, PAN_IGNORE_ATTR, panZoom } from '../../lib/actions/panZoom.ts';
   import { tap } from '../../lib/actions/tap.ts';
-  import type { BoardLevel, LevelStep } from '../../lib/core/boardLevels.ts';
   import { dotGrid } from '../../lib/core/dotGrid.ts';
   import type { Viewport } from '../../lib/core/viewport.ts';
   import type { InputDevicePreference } from '../../lib/core/wheel.ts';
-  import Icon from '../atoms/Icon.svelte';
 
   interface Props {
     viewport: Viewport;
@@ -20,16 +14,10 @@
     onResize: (size: Size) => void;
     /** What the wheel is on this device: decides whether it zooms or pans. */
     inputDevice: InputDevicePreference;
-    /** Large screens' level: zoom gestures step between levels. Null pans and zooms freely. */
-    level?: BoardLevel | null;
-    /** One level out (1) or in (-1), about a canvas point or the current cell. */
-    onLevelStep?: (step: LevelStep, point: Point | null) => void;
-    /** Work: the edge arrows move to the neighbouring cell. */
-    onMoveCell?: (cols: number, rows: number) => void;
     /** A press on empty board, with any button. */
     onEmptyPress?: () => void;
-    /** A tap or click on empty board that didn't pan it, at a canvas-relative screen point. */
-    onEmptyTap?: (point: Point) => void;
+    /** A tap or click on empty board that didn't pan it. */
+    onEmptyTap?: () => void;
     /** Double-click (double-tap on touch) on empty board, at a canvas-relative screen point. */
     onDoubleClick?: (point: Point) => void;
     /** Board items, positioned in world coordinates. */
@@ -41,9 +29,6 @@
     onViewportChange,
     onResize,
     inputDevice,
-    level = null,
-    onLevelStep,
-    onMoveCell,
     onEmptyPress,
     onEmptyTap,
     onDoubleClick,
@@ -151,13 +136,6 @@
     };
   };
 
-  const ARROWS = [
-    { side: 'left', icon: ChevronLeft, label: 'Screen to the left', cols: -1, rows: 0 },
-    { side: 'right', icon: ChevronRight, label: 'Screen to the right', cols: 1, rows: 0 },
-    { side: 'top', icon: ChevronUp, label: 'Screen above', cols: 0, rows: -1 },
-    { side: 'bottom', icon: ChevronDown, label: 'Screen below', cols: 0, rows: 1 },
-  ] as const;
-
   let width = $state(0);
   let height = $state(0);
   const grid = $derived(dotGrid(viewport));
@@ -186,22 +164,11 @@
       onViewportChange(next);
     },
     getInputDevice: () => inputDevice,
-    getLevels: () =>
-      level === null
-        ? null
-        : {
-            level,
-            step: (step, point) => {
-              onLevelStep?.(step, point);
-            },
-          },
   })}
   {@attach doubleClick}
   {@attach keepInPlace}
   {@attach tap((event) => {
-    if (!onEmptyBoard(event.target)) return;
-    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    onEmptyTap?.({ x: event.clientX - rect.left, y: event.clientY - rect.top });
+    if (onEmptyBoard(event.target)) onEmptyTap?.();
   })}
   onpointerdown={(event: PointerEvent) => {
     if (onEmptyBoard(event.target)) onEmptyPress?.();
@@ -214,21 +181,6 @@
   >
     {@render children()}
   </div>
-  {#if level === 'work' && onMoveCell}
-    {#each ARROWS as arrow (arrow.side)}
-      <button
-        type="button"
-        class="edge {arrow.side}"
-        aria-label={arrow.label}
-        data-pan-ignore
-        onclick={() => {
-          onMoveCell(arrow.cols, arrow.rows);
-        }}
-      >
-        <Icon icon={arrow.icon} size={22} />
-      </button>
-    {/each}
-  {/if}
 </div>
 
 <style>
@@ -262,66 +214,6 @@
   .canvas:global([data-gesture='panning']),
   .canvas:global([data-gesture='pinching']) {
     cursor: grabbing;
-  }
-
-  /* Faint always, clear under the pointer; small, so they cover little of the windows. */
-  .edge {
-    position: absolute;
-    z-index: var(--z-overlay);
-    display: grid;
-    place-items: center;
-    padding: 0;
-    border: 1px solid var(--color-border);
-    background: var(--color-surface);
-    box-shadow: var(--shadow-panel);
-    color: var(--color-ink-muted);
-    opacity: 0.4;
-    cursor: pointer;
-    transition: opacity var(--duration-fast) var(--ease-out);
-  }
-
-  .edge:hover,
-  .edge:focus-visible {
-    opacity: 1;
-    color: var(--color-ink);
-  }
-
-  .left,
-  .right {
-    top: calc(50% - 28px);
-    width: 28px;
-    height: 56px;
-  }
-
-  .left {
-    left: 0;
-    border-left: 0;
-    border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
-  }
-
-  .right {
-    right: 0;
-    border-right: 0;
-    border-radius: var(--radius-lg) 0 0 var(--radius-lg);
-  }
-
-  .top,
-  .bottom {
-    left: calc(50% - 28px);
-    width: 56px;
-    height: 28px;
-  }
-
-  .top {
-    top: 0;
-    border-top: 0;
-    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
-  }
-
-  .bottom {
-    bottom: 0;
-    border-bottom: 0;
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   }
 
   .world {

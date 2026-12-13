@@ -21,10 +21,6 @@ export const undoMessage = (top: UndoTop, compact: boolean): string | null => {
       return 'Windows tidied';
     case 'arrange':
       return 'Windows arranged by agent';
-    case 'screens':
-      return 'Windows arranged into screens';
-    case 'layout':
-      return 'Screen layout changed';
     case 'move':
       return compact ? 'Window moved' : null;
     case 'resize':

@@ -2,7 +2,7 @@
   import Menu from '@lucide/svelte/icons/menu';
   import Search from '@lucide/svelte/icons/search';
   import type { WorkspaceId } from '@modelboard/shared';
-  import { flushSync, untrack, type Snippet } from 'svelte';
+  import { flushSync, untrack } from 'svelte';
   import IconButton from '../components/atoms/IconButton.svelte';
   import LoadFailed from '../components/molecules/LoadFailed.svelte';
   import NavFooter from '../components/molecules/NavFooter.svelte';
@@ -132,8 +132,6 @@
 
   /** The shown board's commands, while its page is mounted. */
   let boardCommands = $state.raw<BoardCommands | null>(null);
-  /** The shown board's own controls at the end of the top bar (large screens). */
-  let boardBar = $state.raw<Snippet | null>(null);
   const picker = new FolderPicking(
     workspaces,
     machines,
@@ -324,7 +322,7 @@
 <AppShell
   nav={nav.pinned ? navColumn : undefined}
   start={layout.compact ? undefined : startButtons}
-  end={layout.compact ? compactEnd : (boardBar ?? undefined)}
+  end={layout.compact ? compactEnd : undefined}
   screen={tab === 'chats'
     ? chatsScreen
     : tab === 'chat' && pageRoute.kind === 'chat'
@@ -367,9 +365,6 @@
       {mac}
       onCommands={(commands: BoardCommands | null) => {
         boardCommands = commands;
-      }}
-      onTopBar={(bar: Snippet | null) => {
-        boardBar = bar;
       }}
       onSearchFiles={() => {
         openOmni('/');

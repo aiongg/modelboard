@@ -36,7 +36,6 @@
   import GithubPrFiles from '../molecules/GithubPrFiles.svelte';
   import type { WindowControls } from '../types.ts';
   import NoteMarkdown from '../molecules/NoteMarkdown.svelte';
-  import MaximizeButton from '../molecules/MaximizeButton.svelte';
 
   interface Props {
     repo: string;
@@ -293,7 +292,6 @@
       <span class:spinning={view.loading}>
         <IconButton icon={RefreshCw} label="Refresh" size="sm" onclick={onRefresh} />
       </span>
-      <MaximizeButton maximize={controls?.maximize ?? null} />
       <IconButton icon={X} label="Close window" size="sm" onclick={onClose} />
     </span>
   </header>

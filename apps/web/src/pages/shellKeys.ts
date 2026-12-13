@@ -42,8 +42,8 @@ export const shellKeydown = (deps: ShellKeyDeps): ((event: KeyboardEvent) => voi
   };
 
   /**
-   * Escape: out of a text field, else out of the item shown full screen, else a board level up
-   * (small screens: back from a zoom to a window).
+   * Escape: out of a text field, else out of the item shown full screen, else back from a zoom
+   * to a window.
    */
   const escapeKey = (target: EventTarget | null): boolean => {
     if (target instanceof HTMLElement && isEditableTarget(target)) {
@@ -103,20 +103,6 @@ export const shellKeydown = (deps: ShellKeyDeps): ((event: KeyboardEvent) => voi
         });
       case 'zoomToWindow':
         return onBoard((board) => board.zoomToWindow());
-      case 'levelWork':
-        return onBoard((board) => board.setLevel('work'));
-      case 'levelScan':
-        return onBoard((board) => board.setLevel('scan'));
-      case 'levelOverview':
-        return onBoard((board) => board.setLevel('overview'));
-      case 'screenLeft':
-        return onBoard((board) => board.moveCell(-1, 0));
-      case 'screenRight':
-        return onBoard((board) => board.moveCell(1, 0));
-      case 'screenUp':
-        return onBoard((board) => board.moveCell(0, -1));
-      case 'screenDown':
-        return onBoard((board) => board.moveCell(0, 1));
       case 'undo':
         return onBoard((board) => board.undo());
       case 'focusField':

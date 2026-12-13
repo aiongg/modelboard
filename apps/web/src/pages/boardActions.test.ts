@@ -32,7 +32,7 @@ it('attaches items on the board to an agent, never its own window', () => {
   const actions = boardItemActions(
     { items, bringToFront: vi.fn(), commit: vi.fn() } as never,
     { get: () => undefined, attachItem },
-    { reveal: vi.fn() },
+    { centreOn: vi.fn() },
   );
 
   expect(actions.attachItem(agentId, note.id)).toBe(true);

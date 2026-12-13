@@ -10,7 +10,6 @@ import { describe, expect, it } from 'vitest';
 import { formatCost, formatElapsed, formatTokens, isCacheExpired } from './usage.ts';
 import { PROVISIONAL_SEQ_MIN } from '@modelboard/shared';
 import {
-  chatExcerpt,
   groupTranscript,
   mergeEntries,
   messageSender,
@@ -209,29 +208,6 @@ describe('groupTranscript', () => {
     const users = groups.flatMap((g) => (g.kind === 'user' ? [g] : []));
     expect(users.map((g) => g.handoff)).toEqual(['automatic', 'manual', 'manual']);
     expect(users.at(-1)?.delivery).toBe('sending');
-  });
-});
-
-describe('chatExcerpt', () => {
-  it('shows the last message to the agent and the reply that follows it', () => {
-    const groups = groupTranscript({
-      entries: [
-        user('u1', 'First'),
-        text('a1', 'Old reply'),
-        done('d1'),
-        user('u2', 'Fix the login\nwith details'),
-        tool('r1', 'Read'),
-        text('a2', 'Looking.'),
-        tool('r2', 'Read'),
-        text('a3', 'Found it.'),
-      ],
-    });
-    expect(chatExcerpt(groups)).toEqual({ ask: 'Fix the login', reply: 'Looking.\n\nFound it.' });
-    expect(chatExcerpt(groupTranscript({ entries: [user('u3', 'Hi')] }))).toEqual({
-      ask: 'Hi',
-      reply: null,
-    });
-    expect(chatExcerpt([])).toEqual({ ask: null, reply: null });
   });
 });
 

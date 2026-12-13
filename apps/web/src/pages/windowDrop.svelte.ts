@@ -49,11 +49,6 @@ export class WindowDrop {
     return this.#movingId !== null;
   }
 
-  /** The dragged window rests on an agent window long enough to attach to it on release. */
-  get armed(): boolean {
-    return this.#dwell.armed;
-  }
-
   /** The dragged window's pointer is at `world`. */
   move(itemId: ItemId, world: Point): void {
     if (this.#movingId !== itemId) {

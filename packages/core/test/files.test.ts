@@ -194,7 +194,7 @@ describe('workspace files', () => {
       data: { path: join(home, 'proj', 'src', 'main.ts'), line: 1 },
     });
     // The `windowSize` setting's default, medium, plus the sidebar.
-    expect(created.rect).toMatchObject({ width: 576, height: 378 });
+    expect(created.rect).toMatchObject({ width: 24 * 24 + 240, height: 32 * 24 });
     const read = await board.read(agent.id, created.itemId);
     expect(read.content).toEqual({
       path: 'src/main.ts',

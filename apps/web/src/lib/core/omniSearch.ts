@@ -34,7 +34,6 @@ export type OmniAction =
   | 'zoomToWindow'
   | 'tidy'
   | 'reflow'
-  | 'arrangeScreens'
   | 'openFolder';
 
 /** What picking a result does. */

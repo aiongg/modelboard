@@ -162,22 +162,6 @@ export interface WindowControls {
   readonly dragging: boolean;
   /** The window last clicked or focused; its scrollable content takes the wheel. */
   readonly active: boolean;
-  /** Large screens in Work: the header's maximize button. Null hides it. */
-  readonly maximize: WindowMaximize | null;
-}
-
-export interface WindowMaximize {
-  /** The window covers its cell. */
-  readonly on: boolean;
-  readonly toggle: () => void;
-}
-
-/** One tab of a slot's tab strip. */
-export interface SlotTab {
-  readonly id: string;
-  readonly icon: IconComponent;
-  readonly title: string;
-  readonly active: boolean;
 }
 
 /** A file on its way to the server, for its chip. */
@@ -189,16 +173,16 @@ export interface ChipUpload {
 }
 
 /**
- * A large screen's window in Scan or Overview: its read-only card, laid out larger, or its title
- * covers the window, and the whole surface moves it or goes to it in Work.
+ * A zoomed-out window on a large screen: its read-only preview, laid out larger, covers the
+ * window, and the whole surface moves it or zooms to it.
  */
 export interface WindowCard {
   /** Accessible name of the surface. */
   readonly label: string;
-  /** How much larger the card lays out its content (`cardScale`). */
+  /** How much larger the preview lays out its content (`overviewScale`). */
   readonly scale: number;
   readonly content: Snippet<[WindowControls]>;
-  /** Replaces the card in Overview. */
+  /** Replaces the preview when the board is too far out for any content. */
   readonly title: WindowTitle | null;
 }
 

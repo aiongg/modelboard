@@ -13,7 +13,6 @@
   {chat}
   {controls}
   meta={ctx.compact}
-  excerpt={ctx.level === 'scan'}
   onLoad={actions.onLoad}
   onOpen={() => {
     ctx.onOpenItem(item.id);

@@ -52,11 +52,7 @@ export const shellActions = ({
     if (!board) return;
     leaveNav();
     const agentId = id as AgentId;
-    // Large screens open it in the first free slot; small ones in the middle of the view.
-    const rect = camera.levelsOn
-      ? board.freeRectNear(camera.worldCentre)
-      : centredRect(camera.worldCentre, board.newWindowSize('agent'));
-    board.reopenAgent(agentId, rect);
+    board.reopenAgent(agentId, centredRect(camera.worldCentre, board.newWindowSize('agent')));
     router.navigate(agentPath(board.workspaceId, agentId));
   };
 
