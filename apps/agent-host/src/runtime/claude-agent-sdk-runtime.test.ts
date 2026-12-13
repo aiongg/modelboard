@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RuntimeOutput } from './agent-runtime.ts';
-import { isHostTool, makeStopHook } from './claude-agent-sdk-runtime.ts';
+import { isHostTool, makeStopHook, userMessage } from './claude-agent-sdk-runtime.ts';
 
 const stopInput = { hook_event_name: 'Stop' } as never;
 const run = async (block: boolean) => {
@@ -42,5 +42,15 @@ describe('isHostTool', () => {
     expect(isHostTool('mcp__modelboard__report')).toBe(true);
     expect(isHostTool('mcp__other__report')).toBe(false);
     expect(isHostTool('Bash')).toBe(false);
+  });
+});
+
+describe('userMessage', () => {
+  it('asks the session to take a mid-turn message at its next step, and others as turns', () => {
+    expect(userMessage({ uuid: 'u1', messages: ['hi'], midTurn: true })).toMatchObject({
+      uuid: 'u1',
+      priority: 'next',
+    });
+    expect(userMessage({ uuid: 'u2', messages: ['hi'] })).not.toHaveProperty('priority');
   });
 });

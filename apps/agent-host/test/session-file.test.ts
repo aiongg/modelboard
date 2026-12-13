@@ -10,6 +10,7 @@ import {
   assistantLine,
   bookkeeping,
   jsonl,
+  queuedCommandLine,
   text,
   thinking,
   toolResultLine,
@@ -112,18 +113,26 @@ describe('SessionFileIndex', () => {
       ),
       userLine('Summary of the conversation so far', { isCompactSummary: true }, 'u-sum'),
       { type: 'system', subtype: 'compact_boundary', uuid: 's-1', content: 'Compacted' },
+      // Taken in by a running turn: keyed by the prompt's uuid, not the line's.
+      queuedCommandLine('u-mid', [text('while you work')], 'a-1'),
+      {
+        ...queuedCommandLine('u-note', '<task-notification/>', 'a-2'),
+        attachment: { type: 'queued_command', commandMode: 'task-notification', source_uuid: 'x' },
+      },
     ];
     await writeFile(path, jsonl(lines));
     const index = new SessionFileIndex(path);
     await index.update();
-    expect([...index.userLines()].map((l) => [l.uuid, l.blocks, l.isString])).toEqual([
-      ['u-plain', ['plain prompt'], true],
-      ['u-human', ['from the board'], true],
-      ['u-batch', ['first', 'second'], false],
-      ['u-cmd', ['/review main'], true],
+    const userLines = [...index.userLines()];
+    expect(userLines.map((l) => [l.uuid, l.blocks, l.isString, l.midTurn])).toEqual([
+      ['u-plain', ['plain prompt'], true, false],
+      ['u-human', ['from the board'], true, false],
+      ['u-batch', ['first', 'second'], false, false],
+      ['u-cmd', ['/review main'], true, false],
+      ['u-mid', ['while you work'], false, true],
     ]);
     expect([...index.compactions()].map((c) => c.uuid)).toEqual(['u-sum']);
-    expect(index.lastEntryId).toBe('u-sum');
+    expect(index.lastEntryId).toBe('u-mid');
   });
 
   it('reads only appended bytes, carries a partial line, and rereads a replaced file', async () => {

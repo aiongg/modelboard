@@ -493,6 +493,7 @@ describe('use cases', () => {
         pickup,
         handoff,
         manualHandoff: false,
+        midTurn: false,
       });
       await entries.upsert({ ...base, id: id(), kind: 'assistant_text', text: 'Let me look.' });
       await entries.upsert({

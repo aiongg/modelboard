@@ -90,6 +90,11 @@ export const UserMessageEntry = EntryBase.extend({
   handoff: z.boolean().default(false),
   /** The user asked for this handoff request. */
   manualHandoff: z.boolean().default(false),
+  /**
+   * Sent to the agent during a running turn, which takes it in at its next step; it may still
+   * run as a turn of its own when the turn ends first.
+   */
+  midTurn: z.boolean().default(false),
 });
 
 export const AssistantTextEntry = EntryBase.extend({

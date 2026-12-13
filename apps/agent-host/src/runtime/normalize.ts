@@ -110,8 +110,17 @@ const TOOL_USE_TYPES = new Set(['tool_use', 'server_tool_use', 'mcp_tool_use']);
 export type FileLineOutput =
   /** Insert, or replace in place, the entry with this id; `block` is its index in the line. */
   | { type: 'entry'; entry: EntryContent; block: number }
-  /** A prompt the user sent: per text or image block of the line, its text, or null for an image. */
-  | { type: 'user_text'; uuid: string; blocks: (string | null)[]; isString: boolean }
+  /**
+   * A prompt the user sent: per text or image block of the line, its text, or null for an image.
+   * `midTurn`: a running turn took it in at a step; `uuid` is then the message's, not the line's.
+   */
+  | {
+      type: 'user_text';
+      uuid: string;
+      blocks: (string | null)[];
+      isString: boolean;
+      midTurn: boolean;
+    }
   /** Claude Code summarised the conversation so far. */
   | { type: 'compacted'; uuid: string };
 
@@ -251,11 +260,16 @@ export class SdkNormalizer {
 
   /**
    * Maps one parsed line of a session file. Only `user` and `assistant` lines with a `uuid`
-   * count; Claude Code's bookkeeping lines are skipped. User lines that the user did not type
-   * (meta lines, task notifications, peer messages, interruption markers) are hidden.
+   * count, and the `queued_command` attachments of prompts a running turn took in. Claude
+   * Code's bookkeeping lines are skipped. User lines that the user did not type (meta lines,
+   * task notifications, peer messages, interruption markers) are hidden.
    */
   pushFileLine(line: unknown): FileLineOutput[] {
     if (!isRecord(line) || typeof line['uuid'] !== 'string') return [];
+    if (line['type'] === 'attachment') {
+      const taken = this.#takenMidTurn(line['attachment']);
+      return taken ? [taken] : [];
+    }
     const message = line['message'];
     if (!isRecord(message)) return [];
     const out: FileLineOutput[] = [];
@@ -286,15 +300,30 @@ export class SdkNormalizer {
     return out;
   }
 
+  /** A prompt sent during a running turn, which the turn took in: keyed by the prompt's uuid. */
+  #takenMidTurn(attachment: unknown): FileLineOutput | null {
+    if (!isRecord(attachment) || attachment['type'] !== 'queued_command') return null;
+    const uuid = attachment['source_uuid'];
+    const mode = attachment['commandMode'];
+    const origin = attachment['origin'];
+    if (typeof uuid !== 'string' || (mode !== undefined && mode !== 'prompt')) return null;
+    if (isRecord(origin) && origin['kind'] !== 'human') return null;
+    return this.#promptBlocks(uuid, attachment['prompt'], true);
+  }
+
   #userLine(line: Record<string, unknown>, content: unknown): FileLineOutput | null {
     const uuid = line['uuid'] as string;
     if (line['isCompactSummary'] === true) return { type: 'compacted', uuid };
     if (line['isMeta'] === true) return null;
     const origin = line['origin'];
     if (isRecord(origin) && origin['kind'] !== 'human') return null;
+    return this.#promptBlocks(uuid, content, false);
+  }
+
+  #promptBlocks(uuid: string, content: unknown, midTurn: boolean): FileLineOutput | null {
     if (typeof content === 'string') {
       if (content.startsWith(INTERRUPTED)) return null;
-      return { type: 'user_text', uuid, blocks: [promptText(content)], isString: true };
+      return { type: 'user_text', uuid, blocks: [promptText(content)], isString: true, midTurn };
     }
     if (!Array.isArray(content)) return null;
     const blocks: (string | null)[] = [];
@@ -306,7 +335,7 @@ export class SdkNormalizer {
       }
     }
     if (blocks.every((t) => t?.startsWith(INTERRUPTED) === true)) return null;
-    return { type: 'user_text', uuid, blocks, isString: false };
+    return { type: 'user_text', uuid, blocks, isString: false, midTurn };
   }
 
   #streamEvent(

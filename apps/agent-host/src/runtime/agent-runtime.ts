@@ -141,6 +141,12 @@ export type MessagePrompt = string | readonly PromptBlock[];
 export interface UserPrompt {
   uuid: string;
   messages: readonly MessagePrompt[];
+  /**
+   * Sent during a running turn: the turn takes it in at its next step, where the session file
+   * gets a `queued_command` attachment line naming `uuid`. A turn that ends before that leaves
+   * it to run as the session's next turn.
+   */
+  midTurn?: boolean;
 }
 
 const messageBlocks = (message: MessagePrompt): readonly PromptBlock[] =>
@@ -166,7 +172,7 @@ export const messageBlockStarts = (messages: readonly MessagePrompt[]): number[]
   });
 };
 
-/** One open conversation with Claude; each `send` starts a turn. */
+/** One open conversation with Claude; each `send` starts a turn, unless it is `midTurn`. */
 export interface RuntimeSession {
   send: (prompt: UserPrompt) => void;
   interrupt: () => Promise<void>;

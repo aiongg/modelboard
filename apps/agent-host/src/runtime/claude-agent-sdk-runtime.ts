@@ -203,6 +203,7 @@ export const userMessage = (prompt: UserPrompt): SDKUserMessage => {
     },
     parent_tool_use_id: null,
     uuid: prompt.uuid as UUID,
+    ...(prompt.midTurn === true && { priority: 'next' as const }),
   };
 };
 

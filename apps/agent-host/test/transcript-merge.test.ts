@@ -74,6 +74,7 @@ const userMark = (
       pickup: null,
       handoff: false,
       manualHandoff: false,
+      midTurn: false,
     },
     after,
     seq,

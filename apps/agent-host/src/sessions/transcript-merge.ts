@@ -104,6 +104,7 @@ export const toTranscriptMark = (mark: AgentMark): TranscriptMark => ({
       pickup: null,
       handoff: false,
       manualHandoff: false,
+      midTurn: false,
     }),
     ...mark.data,
     id: mark.id,
@@ -282,6 +283,7 @@ export function mergeTranscript(sources: TranscriptSources): AgentEntry[] {
         pickup: null,
         handoff: false,
         manualHandoff: false,
+        midTurn: line.midTurn === true,
         createdAt: line.createdAt,
         seq: fileKey(ordinal, line.lineOffset, block),
       });
