@@ -1,6 +1,7 @@
 import type { Clock, ItemUseCases, Repositories, TaskUseCases } from '@modelboard/core';
 import {
   APPROVAL_OPTION_IDS,
+  deriveTaskStatus,
   isHandoffTurn,
   NOTE_TEXT_MAX,
   newItemId,
@@ -67,6 +68,43 @@ const latestOf = (sessions: readonly Agent[]): Agent | undefined =>
     (last, s) => (last === undefined || s.createdAt > last.createdAt ? s : last),
     undefined,
   );
+
+/**
+ * Which of the tasks are Reported (design §3): the owner's turn, with nothing asking, in review,
+ * stalled, running or waiting.
+ */
+export const reportedTasks = async (
+  repos: Pick<Repositories, 'tasks' | 'agents' | 'asks' | 'taskDependencies'>,
+  taskIds: readonly TaskId[],
+): Promise<Set<TaskId>> => {
+  if (taskIds.length === 0) return new Set();
+  const [tasks, sessions, asks, dependencies, children] = await Promise.all([
+    repos.tasks.findByIds(taskIds),
+    repos.agents.listByTasks(taskIds),
+    repos.asks.listByTasks(taskIds, true),
+    repos.taskDependencies.listByTasks(taskIds),
+    repos.tasks.listChildren(taskIds),
+  ]);
+  const targets = await repos.tasks.findByIds([...new Set(dependencies.map((d) => d.dependsOnId))]);
+  const closed = new Set(targets.filter((t) => t.lifecycle !== 'open').map((t) => t.id));
+  return new Set(
+    tasks
+      .filter(
+        (task) =>
+          deriveTaskStatus({
+            task,
+            sessions: sessions.filter((s) => s.taskId === task.id),
+            openAsks: asks.filter((a) => a.taskId === task.id),
+            openDependencies: dependencies.filter(
+              (d) => d.taskId === task.id && !closed.has(d.dependsOnId),
+            ).length,
+            openChildren: children.filter((c) => c.parentId === task.id && c.lifecycle === 'open')
+              .length,
+          }) === 'reported',
+      )
+      .map((task) => task.id),
+  );
+};
 
 /**
  * Records on tasks what the host learns about their sessions (design §3 Stalled, §4.2, §4.4):

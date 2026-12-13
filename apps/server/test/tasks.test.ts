@@ -4,11 +4,18 @@ import {
   newItemId,
   newMessageId,
   newProjectId,
+  newAskId,
   newTaskId,
 } from '@modelboard/shared';
+import { NotFoundError } from '@modelboard/core';
 import type {
   AgentId,
+  Ask,
+  AskId,
+  AskResponse,
   InternalMessageInput,
+  InternalPermissionInput,
+  PermissionRequestId,
   StartTaskSessionResponse,
   BoardSlotsResponse,
   CreateTaskResponse,
@@ -187,5 +194,77 @@ describe('tasks api', () => {
     expect((detail.body as TaskDetailResponse).journal.map((e) => e.type)).toContain(
       'session_started',
     );
+  });
+
+  it('an answer to an ask settles the permission request it stands for', async () => {
+    const decided: { agentId: string; requestId: string; input: InternalPermissionInput }[] = [];
+    const host: AgentHostClient = Object.assign(new UnavailableAgentHostClient(FALLBACK_MODELS), {
+      sendMessage: () => Promise.resolve(),
+      decidePermission: (
+        agentId: AgentId,
+        requestId: PermissionRequestId,
+        input: InternalPermissionInput,
+      ) => {
+        decided.push({ agentId, requestId, input });
+        // The second request is no longer waiting.
+        return decided.length > 1
+          ? Promise.reject(new NotFoundError('permission request', requestId))
+          : Promise.resolve();
+      },
+    });
+    await t.close();
+    t = await buildTestApp('disabled', undefined, host);
+    const project = await openProject();
+    const created = await request(t.app)
+      .post(`/api/projects/${project.id}/tasks`)
+      .send({ id: newTaskId(), title: 'Clean up' })
+      .expect(201);
+    const { task } = created.body as CreateTaskResponse;
+    const sessionId = newAgentId();
+    await request(t.app)
+      .post(`/api/tasks/${task.id}/sessions`)
+      .send({ sessionId, itemId: newItemId(), messageId: newMessageId() })
+      .expect(201);
+    const ask = (id: AskId): Ask => ({
+      id,
+      taskId: task.id,
+      sessionId,
+      kind: 'approval',
+      text: 'Run rm?',
+      options: [
+        { id: 'allow', label: 'Allow', consequence: null },
+        { id: 'deny', label: 'Deny', consequence: null },
+      ],
+      defaultOptionId: null,
+      blocking: true,
+      whileWaiting: null,
+      audience: 'owner',
+      answer: null,
+      answeredBy: null,
+      answeredAt: null,
+      escalation: null,
+      createdAt: task.createdAt,
+      updatedAt: task.createdAt,
+    });
+    const first = newAskId();
+    const second = newAskId();
+    await t.repos.asks.insert(ask(first));
+    await t.repos.asks.insert(ask(second));
+
+    await request(t.app)
+      .post(`/api/asks/${first}/answer`)
+      .send({ optionId: 'deny', text: 'Not now' })
+      .expect(200);
+    expect(decided[0]).toEqual({
+      agentId: sessionId,
+      requestId: first,
+      input: { decision: 'deny', message: 'Not now', fromAsk: true },
+    });
+    const res = await request(t.app)
+      .post(`/api/asks/${second}/answer`)
+      .send({ optionId: 'allow', text: '' })
+      .expect(200);
+    expect((res.body as AskResponse).ask.answer).toEqual({ optionId: 'allow', text: '' });
+    expect(decided[1]?.input).toEqual({ decision: 'allow', fromAsk: true });
   });
 });

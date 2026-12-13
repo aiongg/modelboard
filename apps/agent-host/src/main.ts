@@ -161,7 +161,7 @@ const main = async (): Promise<void> => {
     clock: systemClock,
     logger,
   });
-  const supervisor = new WorkerSupervisor({
+  const supervisor: WorkerSupervisor = new WorkerSupervisor({
     launcher:
       inProcess ??
       (config.workerMode === 'detached'
@@ -190,7 +190,8 @@ const main = async (): Promise<void> => {
     peer: peerApiClient(peerApiFiles(config.socketPath)),
     scheduler: slots,
     taskRuntime,
-    onHandoff: (request) => taskRuntime.handoffRecorded(request.sessionId),
+    onHandoff: (request): Promise<void> =>
+      taskRuntime.handoffRecorded(request.sessionId, supervisor.workerProtocol(request.sessionId)),
     logger,
     // Workers of the previous release may have written rows since the last prune.
     beforeStart: async (agentId) => {

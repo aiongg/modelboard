@@ -145,6 +145,11 @@ export class WorkerSupervisor implements LinkCommands {
     this.#d = deps;
   }
 
+  /** The protocol version of the agent's connected worker; null when it has none. */
+  workerProtocol(agentId: AgentId): number | null {
+    return this.#links.get(agentId)?.hello.protocolVersion ?? null;
+  }
+
   /** Agents with a connected worker. */
   get live(): AgentId[] {
     return [...this.#links.keys()];
@@ -182,6 +187,8 @@ export class WorkerSupervisor implements LinkCommands {
     for (const { agent, deniedRequests } of recovered) {
       void this.#d.taskRuntime?.processDied(agent.id, deniedRequests);
     }
+    // Workers replay what they could not send while no host listened; this catches up on the rest.
+    void this.#d.taskRuntime?.reconcile();
     return { adopted: this.#links.size, recovered: recovered.length };
   }
 
@@ -477,6 +484,9 @@ export class WorkerSupervisor implements LinkCommands {
           message.event.event.type === 'agent.delta'
         ) {
           this.#d.taskRuntime?.output(link.agentId);
+        }
+        if (message.event.event.type === 'agent.upserted') {
+          this.#d.taskRuntime?.agentChanged(message.event.event.agent);
         }
         if (
           message.event.event.type === 'agent.upserted' &&

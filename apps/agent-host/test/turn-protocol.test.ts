@@ -2,9 +2,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { hostToolName } from '@modelboard/shared';
-import type { Timestamp } from '@modelboard/shared';
+import type { Timestamp, WorkerStreamMessage } from '@modelboard/shared';
+import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
 import { readLocalSettings, settingsWithoutHooks } from '../src/runtime/local-settings.ts';
+import { HostChannel } from '../src/worker/host-channel.ts';
 import {
   approvalAsk,
   questionAnswers,
@@ -197,15 +199,37 @@ describe('local settings without hooks', () => {
       mkdirSync(join(dir, '.claude'));
       writeFileSync(
         join(dir, '.claude', 'settings.local.json'),
-        JSON.stringify({ hooks: { Stop: [] }, sandbox: { enabled: true } }),
+        JSON.stringify({
+          hooks: { Stop: [] },
+          enabledPlugins: { 'x@y': true },
+          sandbox: { enabled: true },
+        }),
       );
-      writeFileSync(join(dir, 'CLAUDE.local.md'), 'Ports: 8000\n');
+      writeFileSync(join(dir, 'CLAUDE.local.md'), 'Ports: 8000\n@notes/deploy.md\n');
+      mkdirSync(join(dir, 'notes'));
+      writeFileSync(join(dir, 'notes', 'deploy.md'), 'Deploy with make ship.');
       const local = await readLocalSettings(dir);
       expect(local.settings).toEqual({ sandbox: { enabled: true } });
       expect(local.instructions).toContain(`Contents of ${join(dir, 'CLAUDE.local.md')}`);
-      expect(local.instructions).toContain('Ports: 8000');
+      expect(local.instructions).toContain('Ports: 8000\nDeploy with make ship.');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('HostChannel task signals', () => {
+  it('keeps signals while no host listens and sends them, in order, to the next', () => {
+    const channel = new HostChannel({ logger: pino({ level: 'silent' }) });
+    channel.sendTask({ kind: 'turn_started' });
+    channel.sendTask({ kind: 'compacted', trigger: 'auto' });
+    const got: WorkerStreamMessage[] = [];
+    channel.subscribe({ send: (m) => got.push(m) });
+    channel.sendTask({ kind: 'turn_started' });
+    expect(got).toEqual([
+      { type: 'task', signal: { kind: 'turn_started' } },
+      { type: 'task', signal: { kind: 'compacted', trigger: 'auto' } },
+      { type: 'task', signal: { kind: 'turn_started' } },
+    ]);
   });
 });
