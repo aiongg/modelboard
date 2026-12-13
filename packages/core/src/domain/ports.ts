@@ -232,6 +232,30 @@ export interface GithubSummaryRepository {
   save(summary: StoredGithubSummary): Promise<void>;
 }
 
+export interface StoredPushSubscription {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  createdAt: Timestamp;
+}
+
+/** The server's VAPID key pair, base64url: the raw public point and the private scalar. */
+export interface VapidKeys {
+  publicKey: string;
+  privateKey: string;
+}
+
+export interface PushRepository {
+  list(): Promise<StoredPushSubscription[]>;
+  /** Stores the subscription, replacing the one with the same endpoint. */
+  save(subscription: StoredPushSubscription): Promise<void>;
+  remove(endpoint: string): Promise<void>;
+  findByEndpoint(endpoint: string): Promise<StoredPushSubscription | undefined>;
+  getVapid(): Promise<VapidKeys | undefined>;
+  /** Stores the keys unless some exist; returns the ones stored either way. */
+  saveVapidIfAbsent(keys: VapidKeys): Promise<VapidKeys>;
+}
+
 export interface TaskRepository {
   findById(id: TaskId): Promise<Task | undefined>;
   findByIds(ids: readonly TaskId[]): Promise<Task[]>;
@@ -301,6 +325,7 @@ export interface Repositories {
   legacyEntries: LegacyEntryRepository;
   settings: SettingsRepository;
   githubSummaries: GithubSummaryRepository;
+  push: PushRepository;
   tasks: TaskRepository;
   taskDependencies: TaskDependencyRepository;
   asks: AskRepository;

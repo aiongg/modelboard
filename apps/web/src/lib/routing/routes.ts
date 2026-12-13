@@ -13,6 +13,7 @@ export const SETTINGS_SECTIONS = [
   'idle',
   'board',
   'machines',
+  'notifications',
   'device',
 ] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];

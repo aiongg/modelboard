@@ -131,6 +131,13 @@ export interface GithubSummariesTable {
   created_at: string;
 }
 
+export interface PushSubscriptionsTable {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  created_at: string;
+}
+
 export interface TasksTable {
   id: string;
   project_id: string;
@@ -222,6 +229,7 @@ export interface Database {
   agent_marks: AgentMarksTable;
   settings: SettingsTable;
   github_summaries: GithubSummariesTable;
+  push_subscriptions: PushSubscriptionsTable;
   tasks: TasksTable;
   task_dependencies: TaskDependenciesTable;
   asks: AsksTable;

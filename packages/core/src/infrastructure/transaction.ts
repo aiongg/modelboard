@@ -13,6 +13,7 @@ import {
 import { KyselyAskRepository } from './repositories/kysely-ask-repository.ts';
 import { KyselyBoardRepository } from './repositories/kysely-board-repository.ts';
 import { KyselyBoardSlotRepository } from './repositories/kysely-board-slot-repository.ts';
+import { KyselyPushRepository } from './repositories/kysely-push-repository.ts';
 import { KyselyGithubSummaryRepository } from './repositories/kysely-github-summary-repository.ts';
 import { KyselyLegacyEntryRepository } from './repositories/kysely-legacy-entry-repository.ts';
 import { KyselySettingsRepository } from './repositories/kysely-settings-repository.ts';
@@ -35,6 +36,7 @@ export const createRepositories = (
   legacyEntries: new KyselyLegacyEntryRepository(db),
   settings: new KyselySettingsRepository(db),
   githubSummaries: new KyselyGithubSummaryRepository(db),
+  push: new KyselyPushRepository(db),
   tasks: new KyselyTaskRepository(db, logger),
   taskDependencies: new KyselyTaskDependencyRepository(db),
   asks: new KyselyAskRepository(db, logger),
