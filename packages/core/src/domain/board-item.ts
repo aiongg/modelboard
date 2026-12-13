@@ -151,7 +151,5 @@ export const applyItemPatch = (
 export const itemUpserted = (item: BoardItem, before?: BoardItem): ProjectEvent[] => {
   if (item.taskId === null) return [{ type: 'board.item_upserted', item }];
   const card: ProjectEvent = { type: 'card.upserted', item };
-  return before && before.taskId === null
-    ? [{ type: 'board.item_deleted', itemId: item.id }, card]
-    : [card];
+  return before?.taskId === null ? [{ type: 'board.item_deleted', itemId: item.id }, card] : [card];
 };
