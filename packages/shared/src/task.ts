@@ -53,6 +53,8 @@ export const TaskTurn = z.object({
   at: Timestamp,
   /** The report says the task waits on its running sub-tasks. */
   waitsOnChildren: z.boolean().default(false),
+  /** The turn ended on a question in prose after being told to use `ask`. */
+  proseQuestion: z.boolean().default(false),
 });
 export type TaskTurn = z.infer<typeof TaskTurn>;
 
@@ -72,6 +74,8 @@ export const TaskStall = z.object({
   reason: StallReason,
   at: Timestamp,
   detail: z.string().max(2_000).nullable().default(null),
+  /** For `usage_limit`: when the limit resets, if known. */
+  resetsAt: Timestamp.nullable().default(null),
 });
 export type TaskStall = z.infer<typeof TaskStall>;
 

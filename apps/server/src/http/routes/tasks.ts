@@ -1,3 +1,4 @@
+import { NotFoundError } from '@modelboard/core';
 import type { TaskUseCases } from '@modelboard/core';
 import type {
   AskResponse,
@@ -10,6 +11,8 @@ import type {
 import {
   AnswerAskInput,
   AskId,
+  permissionDecisionOf,
+  PermissionRequestId,
   CloseTaskInput,
   CreateTaskInput,
   ListTasksQuery,
@@ -20,6 +23,9 @@ import {
   UpdateTaskPatch,
 } from '@modelboard/shared';
 import { Router } from 'express';
+import type { Logger } from 'pino';
+import type { AgentHostClient } from '../../agent-host/client.ts';
+import { ignoreHostDown } from '../host-commands.ts';
 import { parseWith } from '../validate.ts';
 
 /** A project's tasks, mounted at `/projects/:projectId/tasks`. The browser acts as the owner. */
@@ -45,8 +51,11 @@ export const projectTasksRouter = (tasks: TaskUseCases): Router => {
   return router;
 };
 
-/** Mounted at /api: serves /tasks/:id… and /asks/:id…. */
-export const tasksRouter = (tasks: TaskUseCases): Router => {
+/**
+ * Mounted at /api: serves /tasks/:id… and /asks/:id…. An answered ask that stands for a session's
+ * tool permission request or `AskUserQuestion` call (same id) settles that request.
+ */
+export const tasksRouter = (tasks: TaskUseCases, host: AgentHostClient, logger: Logger): Router => {
   const router = Router();
 
   const taskOf = (params: { id?: unknown }): TaskId => parseWith(TaskId, params.id);
@@ -96,7 +105,18 @@ export const tasksRouter = (tasks: TaskUseCases): Router => {
   router.post('/asks/:id/answer', async (req, res) => {
     const id = parseWith(AskId, req.params.id);
     const answer = parseWith(AnswerAskInput, req.body);
-    const response: AskResponse = { ask: await tasks.answerAsk(id, answer, 'owner') };
+    const ask = await tasks.answerAsk(id, answer, 'owner');
+    const decision = permissionDecisionOf(ask);
+    if (ask.sessionId !== null && decision !== null) {
+      const requestId = ask.id as string as PermissionRequestId;
+      try {
+        await ignoreHostDown(host.decidePermission(ask.sessionId, requestId, decision), logger);
+      } catch (err) {
+        // No request waits with this id: the ask came from the agent itself.
+        if (!(err instanceof NotFoundError)) throw err;
+      }
+    }
+    const response: AskResponse = { ask };
     res.json(response);
   });
 

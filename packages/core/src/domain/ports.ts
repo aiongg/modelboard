@@ -104,8 +104,9 @@ export interface AgentRepository {
   /** Agents in any project whose status is one of `statuses`. */
   listByStatus(statuses: readonly AgentStatus[]): Promise<Agent[]>;
   /**
-   * Idle agents with a window whose last turn ended in (`endedAfter`, `endedBefore`], with at
-   * least `minContextTokens` of context, and whose last turn was not an automatic handoff.
+   * Idle chats with a window and idle latest sessions of open tasks, whose last turn ended in
+   * (`endedAfter`, `endedBefore`], with at least `minContextTokens` of context, and whose last
+   * turn was not a handoff.
    */
   listHandoffDue(due: HandoffDue): Promise<Agent[]>;
   /** `pendingPickup`: the pickup the new agent waits on (`Agent.pendingPickup` is its summary). */

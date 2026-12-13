@@ -33,6 +33,7 @@ import { hostTools } from '../tools/index.ts';
 import type { PeerApi } from '../tools/peer.ts';
 import type { WorkerLauncher } from './launcher.ts';
 import type { SlotScheduler } from './slot-scheduler.ts';
+import type { TaskSessions } from './task-sessions.ts';
 import { openWorkerStream, WorkerGoneError, workerRequest } from './worker-client.ts';
 import type { WorkerReply } from './worker-client.ts';
 
@@ -75,6 +76,8 @@ export interface SupervisorDeps {
   /** This computer's peer api, for the agent tools that reach other agents. */
   peer: PeerApi;
   scheduler: SlotScheduler;
+  /** Records what workers report about sessions on tasks. */
+  tasks?: TaskSessions;
   logger: Logger;
   /** Runs before a new worker is started for the agent; a failure is logged and ignored. */
   beforeStart?: (agentId: AgentId) => Promise<void>;
@@ -156,7 +159,10 @@ export class WorkerSupervisor implements LinkCommands {
       'Interrupted: agent host restarted.',
       { skip: new Set(this.#links.keys()) },
     );
-    return { adopted: this.#links.size, recovered };
+    for (const { agent, deniedRequests } of recovered) {
+      void this.#d.tasks?.processDied(agent.id, deniedRequests);
+    }
+    return { adopted: this.#links.size, recovered: recovered.length };
   }
 
   /** Disconnects from the workers without stopping them. */
@@ -417,8 +423,16 @@ export class WorkerSupervisor implements LinkCommands {
 
   #onMessage(link: WorkerLink, message: WorkerStreamMessage): void {
     switch (message.type) {
-      case 'event':
-        this.#d.bus.publish(message.event.projectId, placeEntry(message.event.event));
+      case 'event': {
+        const { event } = message.event;
+        if (event.type === 'agent.entry' || event.type === 'agent.delta') {
+          this.#d.tasks?.output(link.agentId);
+        }
+        this.#d.bus.publish(message.event.projectId, placeEntry(event));
+        return;
+      }
+      case 'task':
+        void this.#d.tasks?.signal(link.agentId, message.signal);
         return;
       case 'slot':
         this.#onSlot(link, message.state);
@@ -518,7 +532,10 @@ export class WorkerSupervisor implements LinkCommands {
       const reset = await recoverAgents(repos, records, 'Interrupted: the agent process stopped.', {
         only: agentId,
       });
-      if (reset > 0) logger.warn({ agentId }, 'agent worker ended mid-turn');
+      for (const { deniedRequests } of reset) {
+        logger.warn({ agentId }, 'agent worker ended mid-turn');
+        await this.#d.tasks?.processDied(agentId, deniedRequests);
+      }
     } catch (err) {
       logger.error({ err, agentId }, 'resetting an agent after its worker ended failed');
     }

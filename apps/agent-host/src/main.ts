@@ -40,6 +40,7 @@ import {
 import { ProcMeminfoProbe, SlotScheduler } from './supervisor/slot-scheduler.ts';
 import { HandoffScheduler } from './supervisor/handoff-scheduler.ts';
 import { WorkerSupervisor } from './supervisor/supervisor.ts';
+import { TaskSessions } from './supervisor/task-sessions.ts';
 import { startWorker } from './worker/worker.ts';
 
 /** Below the unit's TimeoutStopSec, so a stuck shutdown still exits on its own. */
@@ -147,6 +148,17 @@ const main = async (): Promise<void> => {
     shell: config.workerShell,
     logger,
   };
+  const taskSessions = new TaskSessions({
+    repos,
+    tasks: useCases.tasks,
+    items: useCases.items,
+    startTaskSession: (taskId, next) => {
+      logger.warn({ taskId, ...next }, 'no task session starter: the next session waits');
+      return Promise.resolve();
+    },
+    clock: systemClock,
+    logger,
+  });
   const supervisor = new WorkerSupervisor({
     launcher:
       inProcess ??
@@ -172,6 +184,7 @@ const main = async (): Promise<void> => {
     board: useCases.board,
     peer: peerApiClient(peerApiFiles(config.socketPath)),
     scheduler: slots,
+    tasks: taskSessions,
     logger,
     // Workers of the previous release may have written rows since the last prune.
     beforeStart: async (agentId) => {
@@ -196,6 +209,7 @@ const main = async (): Promise<void> => {
     logger,
   });
   handoffs.start();
+  taskSessions.start();
 
   const link = createLinkServer({
     commands: supervisor,
@@ -252,6 +266,7 @@ const main = async (): Promise<void> => {
     link.endStreams();
     link.server.closeIdleConnections();
     handoffs.close();
+    taskSessions.close();
     supervisor.close();
     void (inProcess?.shutdown('Interrupted: agent host stopped.') ?? Promise.resolve())
       .then(() => closed)

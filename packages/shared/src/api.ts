@@ -658,6 +658,25 @@ export const PermissionDecisionInput = z.object({
 });
 export type PermissionDecisionInput = z.infer<typeof PermissionDecisionInput>;
 
+/** The options of an approval ask opened for a tool permission request. */
+export const APPROVAL_OPTION_IDS = { allow: 'allow', deny: 'deny' } as const;
+
+/**
+ * The decision an answered ask gives the permission request it stands for (same id): an
+ * approval allows only with its allow option, its text going with a denial; an answered question
+ * lets the `AskUserQuestion` call go on, carrying the answer. Null for other kinds.
+ */
+export const permissionDecisionOf = (
+  ask: Pick<Ask, 'kind' | 'answer'>,
+): PermissionDecisionInput | null => {
+  if (ask.answer === null) return null;
+  if (ask.kind === 'question') return { decision: 'allow' };
+  if (ask.kind !== 'approval') return null;
+  if (ask.answer.optionId === APPROVAL_OPTION_IDS.allow) return { decision: 'allow' };
+  const message = ask.answer.text.trim();
+  return { decision: 'deny', ...(message !== '' && { message }) };
+};
+
 export const API_ERROR_CODES = [
   'validation_failed',
   'unauthenticated',

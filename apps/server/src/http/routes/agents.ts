@@ -90,12 +90,12 @@ export const agentsRouter = (
   router.post('/:id/messages', async (req, res) => {
     const id = parseWith(AgentId, req.params.id);
     const input = parseWith(SendMessageInput, req.body);
-    await agents.getAgent(id);
+    const agent = await agents.getAgent(id);
     const { messageId } = input;
     if (input.handoff === true) {
       await host.sendMessage(id, {
         messageId,
-        text: handoffInstruction(await settings.getSettings(), true),
+        text: handoffInstruction(await settings.getSettings(), true, agent.taskId !== null),
         attachments: [],
         source: 'user',
         handoff: true,
