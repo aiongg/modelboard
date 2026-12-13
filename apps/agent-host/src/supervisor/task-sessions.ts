@@ -5,6 +5,7 @@ import {
   isHandoffTurn,
   NOTE_TEXT_MAX,
   newItemId,
+  permissionDecisionOf,
   TASK_SIGNALS_PROTOCOL,
 } from '@modelboard/shared';
 import type {
@@ -14,6 +15,8 @@ import type {
   AskId,
   Effort,
   ModelId,
+  PermissionDecisionInput,
+  PermissionRequestId,
   Task,
   TaskId,
   TaskStall,
@@ -41,6 +44,12 @@ export interface TaskSessionsDeps {
   tasks: Pick<TaskUseCases, 'recordTurn' | 'appendJournal' | 'openAsk' | 'answerAsk'>;
   items: Pick<ItemUseCases, 'createItem'>;
   startTaskSession: StartTaskSession;
+  /** Settles a permission request of the agent's worker as its ask was answered. */
+  decidePermission: (
+    agentId: AgentId,
+    requestId: PermissionRequestId,
+    decision: PermissionDecisionInput,
+  ) => Promise<unknown>;
   clock: Clock;
   logger: Logger;
   /** How long a working session may show no output before its task counts as stalled. */
@@ -122,6 +131,8 @@ export class TaskSessions {
    * session starts once their turn is over.
    */
   readonly #handoffs = new Set<AgentId>();
+  /** Sessions whose current turn reported its start (`turn_started`); they report its end. */
+  readonly #inTurn = new Set<AgentId>();
   /** One agent's work is done in the order it came. */
   readonly #queues = new Map<AgentId, Promise<void>>();
   #timer: NodeJS.Timeout | null = null;
@@ -144,18 +155,23 @@ export class TaskSessions {
 
   /** Resolves once the signal is recorded; failures are logged. */
   signal(agentId: AgentId, signal: WorkerTaskSignal): Promise<void> {
+    if (signal.kind === 'turn_started') this.#inTurn.add(agentId);
+    if (signal.kind === 'turn_ended') this.#inTurn.delete(agentId);
     return this.#serial(agentId, () => this.#handle(agentId, signal));
   }
 
   /**
-   * The session's `handoff` tool recorded its handoff card. A worker that sends task signals
-   * reports the end of the turn, which starts the next session; for an earlier worker the next
-   * session starts once the agent is no longer on its turn (`agentChanged`).
+   * The session's `handoff` tool recorded its handoff card. A turn that reported its start
+   * reports its end, which starts the next session. Otherwise (an earlier worker, or a chat that
+   * became a task during this turn) the next session starts once the agent is no longer on its
+   * turn (`agentChanged`).
    */
   handoffRecorded(agentId: AgentId, workerProtocol: number | null): Promise<void> {
-    if (workerProtocol === null || workerProtocol < TASK_SIGNALS_PROTOCOL) {
-      this.#handoffs.add(agentId);
-    }
+    const signalled =
+      workerProtocol !== null &&
+      workerProtocol >= TASK_SIGNALS_PROTOCOL &&
+      this.#inTurn.has(agentId);
+    if (!signalled) this.#handoffs.add(agentId);
     return Promise.resolve();
   }
 
@@ -207,8 +223,9 @@ export class TaskSessions {
 
   /**
    * Catches up after the host was away, when signals may have been lost: closes the asks of
-   * permission requests that are no longer pending, and starts the next session of tasks whose
-   * latest session handed off and is done.
+   * permission requests that are no longer pending, settles the requests still pending whose
+   * asks were answered, and starts the next session of tasks whose latest session handed off
+   * and is done.
    */
   async reconcile(): Promise<void> {
     const { repos, logger } = this.#d;
@@ -219,10 +236,17 @@ export class TaskSessions {
       ).flat();
       const ids = tasks.map((t) => t.id);
       const [asks, sessions] = await Promise.all([
-        repos.asks.listByTasks(ids, true),
+        repos.asks.listByTasks(ids, false),
         repos.agents.listByTasks(ids),
       ]);
-      const asking = asks.filter((a) => a.kind === 'approval' || a.kind === 'question');
+      // Only a session still on its turn can have a request pending.
+      const onTurn = new Set(sessions.filter((s) => MID_TURN.includes(s.status)).map((s) => s.id));
+      const asking = asks.filter(
+        (a) =>
+          (a.kind === 'approval' || a.kind === 'question') &&
+          a.sessionId !== null &&
+          (a.answer === null || onTurn.has(a.sessionId)),
+      );
       const marks = await repos.marks.listByAgents([
         ...new Set(asking.flatMap((a) => (a.sessionId === null ? [] : [a.sessionId]))),
       ]);
@@ -231,6 +255,17 @@ export class TaskSessions {
         if (sessionId === null) continue;
         const mark = marks.get(sessionId)?.find((m) => m.id === (ask.id as string));
         const decision = mark?.kind === 'permission_request' ? mark.data['decision'] : undefined;
+        const answered = permissionDecisionOf(ask);
+        if (answered !== null) {
+          if (decision !== 'pending') continue;
+          const requestId = ask.id as string as PermissionRequestId;
+          try {
+            await this.#d.decidePermission(sessionId, requestId, answered);
+          } catch (err) {
+            logger.warn({ err, askId: ask.id }, 'settling an answered permission request failed');
+          }
+          continue;
+        }
         if (decision !== 'allowed' && decision !== 'denied') continue;
         const { allow, deny } = APPROVAL_OPTION_IDS;
         const answer: AskAnswer =

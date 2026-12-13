@@ -18,6 +18,7 @@ import type {
   Task,
   TaskEvent,
   TaskEventType,
+  EntryId,
   TaskId,
   Timestamp,
 } from '@modelboard/shared';
@@ -29,7 +30,7 @@ import type { BatchState, ChildEvent } from './child-batch.ts';
 export interface TaskRouterDeps {
   repos: Pick<
     Repositories,
-    'tasks' | 'asks' | 'agents' | 'projects' | 'taskDependencies' | 'taskEvents'
+    'tasks' | 'asks' | 'agents' | 'projects' | 'taskDependencies' | 'taskEvents' | 'marks'
   >;
   tasks: Pick<TaskUseCases, 'escalateAsk' | 'appendJournal'>;
   sendMessage: (agentId: AgentId, input: InternalMessageInput) => Promise<void>;
@@ -83,7 +84,6 @@ const hopsOf = (line: TaskEvent): number => {
 export class TaskRouter {
   readonly #d: TaskRouterDeps;
   #batches: BatchState = NO_BATCHES;
-  /** The stall each task was last seen with, so each stall is reported once. */
   /** Sources routed already, from the journal's delivery marks and in this process. */
   readonly #seen = new Set<string>();
   /** Recent routed messages per sender and receiver, for `PEER_RATE`. */
@@ -191,8 +191,9 @@ export class TaskRouter {
     }
   }
 
+  /** A quiet session (`no_output`) wakes nobody: its task shows it, and the owner is notified. */
   async #onTask(task: Task): Promise<void> {
-    if (task.stall === null) return;
+    if (task.stall === null || task.stall.reason === 'no_output') return;
     const key = `stall:${task.id}:${task.stall.at}`;
     if (this.#seen.has(key)) return;
     this.#seen.add(key);
@@ -283,9 +284,16 @@ export class TaskRouter {
     return true;
   }
 
+  /**
+   * Sends an ask's answer to the asking session. Not for asks that stand for one of its
+   * permission requests (same id as the request's mark): the answer settles the request, and
+   * the session goes on with it. Nor for asks the host withdrew.
+   */
   async #answerToAsker(line: TaskEvent): Promise<void> {
     const ask = await this.#ask(line);
-    if (!ask?.answer) return;
+    if (!ask?.answer || ask.answeredBy === 'system') return;
+    const mark = await this.#d.repos.marks.findById(ask.id as string as EntryId);
+    if (mark?.kind === 'permission_request') return;
     const live = await this.#live(ask.taskId);
     if (!live) return;
     const chosen = ask.options.find((o) => o.id === ask.answer?.optionId);

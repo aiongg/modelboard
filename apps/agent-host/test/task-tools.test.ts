@@ -15,8 +15,21 @@ import {
   systemClock,
   ConflictError,
 } from '@modelboard/core';
-import { newAgentId, newItemId, newProjectId, protocolCallOf } from '@modelboard/shared';
-import type { AgentId, AskId, InternalMessageInput, PeerRequest, TaskId } from '@modelboard/shared';
+import {
+  newAgentId,
+  newItemId,
+  newProjectId,
+  protocolCallOf,
+  toTimestamp,
+} from '@modelboard/shared';
+import type {
+  AgentId,
+  AskId,
+  EntryId,
+  InternalMessageInput,
+  PeerRequest,
+  TaskId,
+} from '@modelboard/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HostEventBus } from '../src/link/event-bus.ts';
 import { TaskRouter } from '../src/tasks/task-router.ts';
@@ -534,5 +547,85 @@ describe('task tools', () => {
     expect(answers()[0]?.input.text).toContain('This one');
     await routerFor().recover();
     expect(answers()).toHaveLength(1);
+  });
+
+  it('routes no answer of a permission ask or a withdrawn one, and no quiet stall', async () => {
+    const { json, taskWithSession, toolDeps, useCases, repos, sent } = await setup();
+    let timers = 0;
+    const router = new TaskRouter({
+      repos,
+      tasks: useCases.tasks,
+      sendMessage: toolDeps.sendMessage,
+      startTaskSession: (taskId, options, actor) =>
+        startTaskSession(toolDeps, taskId, options, actor),
+      logger: { warn: () => undefined, error: () => undefined },
+      setTimer: () => {
+        timers += 1;
+      },
+    });
+    const { agent: parent } = await taskWithSession('Parent');
+    const { created } = (await json(parent.id, 'task_create', {
+      tasks: [{ title: 'Child', brief: 'c', start: 'now' }],
+    })) as { created: [{ session: AgentId; taskId: TaskId }] };
+    const { session: child, taskId } = created[0];
+    // What the host opens for the worker's permission request, with the request's mark.
+    const opened = (kind: 'approval' | 'question') =>
+      useCases.tasks.openAsk(
+        {
+          id: crypto.randomUUID() as AskId,
+          taskId,
+          sessionId: child,
+          kind,
+          text: `Run it? (${kind})`,
+          options:
+            kind === 'approval'
+              ? [
+                  { id: 'allow', label: 'Allow', consequence: null },
+                  { id: 'deny', label: 'Deny', consequence: null },
+                ]
+              : [],
+          defaultOptionId: null,
+          blocking: true,
+          whileWaiting: null,
+          audience: 'owner',
+        },
+        child,
+      );
+    const { ask: approval } = await opened('approval');
+    await repos.marks.insert({
+      id: approval.id as string as EntryId,
+      agentId: child,
+      kind: 'permission_request',
+      sessionOrdinal: null,
+      afterEntryId: null,
+      claudeUuid: null,
+      blockIndex: null,
+      data: { decision: 'pending' },
+      createdAt: toTimestamp(new Date()),
+    });
+    const { ask: withdrawn } = await opened('question');
+    const { askId } = (await json(child, 'ask', {
+      kind: 'question',
+      text: 'Which?',
+      blocking: true,
+    })) as { askId: AskId };
+    await useCases.tasks.answerAsk(approval.id, { optionId: 'allow', text: '' }, 'owner');
+    await useCases.tasks.answerAsk(withdrawn.id, { optionId: null, text: 'Withdrawn.' }, 'system');
+    await useCases.tasks.answerAsk(askId, { optionId: null, text: 'This one' }, 'owner');
+    await useCases.tasks.recordTurn(taskId, {
+      stall: {
+        reason: 'no_output',
+        at: toTimestamp(new Date()),
+        detail: 'No output for 15 minutes while working.',
+        resetsAt: null,
+      },
+    });
+    sent.length = 0;
+
+    await router.recover();
+    expect(sent.map((m) => [m.agentId, m.input.text.split('\n')[0]])).toEqual([
+      [child, `Your ask ${askId} ("Which?") was answered by the owner:`],
+    ]);
+    expect(timers).toBe(0);
   });
 });
