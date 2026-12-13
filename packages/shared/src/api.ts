@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { AccountName, Agent, AgentConfigFields, AgentTitle, Effort, ModelId } from './agent.ts';
 import { AgentEntry } from './agent-entry.ts';
 import { Board } from './board.ts';
-import { BoardItem } from './board-item.ts';
+import { BoardItem, NOTE_TEXT_MAX } from './board-item.ts';
+import { BoardSlot, BoardSlotRef, SlotIndex } from './board-slots.ts';
 import { DirEntry, DirName, FileEntry, ProjectFilePath } from './fs.ts';
 import { withQuery } from './history.ts';
 import type {
@@ -13,11 +14,25 @@ import type {
   HistoryUsageParams,
 } from './history.ts';
 import type { BoardId, PermissionRequestId } from './ids.ts';
-import { AgentId, ItemId, MessageId, ProjectId } from './ids.ts';
+import { AgentId, AskId, ItemId, MachineId, MessageId, ProjectId, TaskId } from './ids.ts';
 import { AccountQuota } from './quota.ts';
 import { Account, ModelOption, Settings } from './settings.ts';
 import type { UploadId } from './uploads.ts';
-import { AbsolutePath, PATH_MAX, Project } from './project.ts';
+import { AbsolutePath, PATH_MAX, Project, ProjectColor, ProjectKey } from './project.ts';
+import {
+  Ask,
+  AskAnswer,
+  CloseOutcome,
+  Task,
+  TASK_LABEL_MAX,
+  TASK_LABELS_MAX,
+  TASK_STATE_MAX,
+  TASK_SUMMARY_MAX,
+  TaskDependency,
+  TaskEvent,
+  TaskPriority,
+  TaskTitle,
+} from './task.ts';
 
 /**
  * HTTP contract between web and api. Every endpoint is safe to retry: creates are idempotent
@@ -129,6 +144,18 @@ export const apiPaths = {
   historyUsage: (query: HistoryUsageParams = {}) => withQuery('/api/history/usage', query),
   agentPermission: (id: AgentId, requestId: PermissionRequestId) =>
     `/api/agents/${id}/permissions/${encodeURIComponent(requestId)}`,
+  projectTasks: (id: ProjectId, lifecycle?: TaskListFilter) =>
+    withQuery(`/api/projects/${id}/tasks`, { lifecycle }),
+  task: (id: TaskId) => `/api/tasks/${id}`,
+  taskDependencies: (id: TaskId) => `/api/tasks/${id}/dependencies`,
+  taskClose: (id: TaskId) => `/api/tasks/${id}/close`,
+  taskReopen: (id: TaskId) => `/api/tasks/${id}/reopen`,
+  taskSeen: (id: TaskId) => `/api/tasks/${id}/seen`,
+  askAnswer: (id: AskId) => `/api/asks/${id}/answer`,
+  boardSlots: () => '/api/board/slots',
+  boardSlotsPlace: () => '/api/board/slots/place',
+  boardSlotsRemove: () => '/api/board/slots/remove',
+  boardEvents: () => '/api/board/events',
 } as const;
 
 /**
@@ -154,11 +181,6 @@ export const InputPath = z
 export const HealthResponse = z.object({ status: z.literal('ok') });
 export type HealthResponse = z.infer<typeof HealthResponse>;
 
-/** Names a machine paired with this instance (the hub gives it a UUID when it pairs). */
-export const MachineId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, {
-  error: 'Machine id must be lowercase letters, digits and dashes',
-});
-export type MachineId = z.infer<typeof MachineId>;
 
 export const MachineName = z.string().trim().min(1).max(100);
 
@@ -380,7 +402,13 @@ export type CreateProjectInput = z.infer<typeof CreateProjectInput>;
  * `tabIndex` moves an open tab to that position and renumbers the others.
  */
 export const UpdateProjectPatch = z
-  .strictObject({ open: z.boolean().optional(), tabIndex: z.number().int().min(0).optional() })
+  .strictObject({
+    open: z.boolean().optional(),
+    tabIndex: z.number().int().min(0).optional(),
+    /** Must be unique among projects; tasks' keys follow it. */
+    key: ProjectKey.optional(),
+    color: ProjectColor.optional(),
+  })
   .refine((patch) => Object.keys(patch).length > 0, {
     error: 'Patch must change at least one field',
   });
@@ -663,6 +691,137 @@ export const API_ERROR_STATUS = {
   rate_limited: 429,
   peer_not_allowed: 403,
 } as const satisfies Record<ApiErrorCode, number>;
+
+const TaskLabels = z.array(z.string().trim().min(1).max(TASK_LABEL_MAX)).max(TASK_LABELS_MAX);
+/** Most dependencies one task may have. */
+export const TASK_DEPENDENCIES_MAX = 50;
+const DependsOn = z.array(TaskId).max(TASK_DEPENDENCIES_MAX);
+
+/** Which tasks a listing holds: open ones (the default), closed ones, or all. */
+export const TaskListFilter = z.enum(['open', 'closed', 'all']);
+export type TaskListFilter = z.infer<typeof TaskListFilter>;
+
+/** GET /api/projects/:id/tasks[?lifecycle=] */
+export const ListTasksQuery = z.object({ lifecycle: TaskListFilter.default('open') });
+export type ListTasksQuery = z.infer<typeof ListTasksQuery>;
+
+/**
+ * The project's tasks with what their status derives from (`deriveTaskStatus`): their
+ * dependencies, unanswered asks and sessions.
+ */
+export const ListTasksResponse = z.object({
+  tasks: z.array(Task),
+  dependencies: z.array(TaskDependency),
+  /** Unanswered asks of the tasks listed. */
+  asks: z.array(Ask),
+  sessions: z.array(Agent),
+});
+export type ListTasksResponse = z.infer<typeof ListTasksResponse>;
+
+/**
+ * POST /api/projects/:id/tasks → 201, or 200 when the task exists already. `brief` becomes the
+ * task's first note card (`briefItemId` its id). A task without `rank` goes after its siblings.
+ */
+export const CreateTaskInput = z.object({
+  id: TaskId,
+  title: TaskTitle,
+  brief: z.string().max(NOTE_TEXT_MAX).optional(),
+  briefItemId: ItemId.optional(),
+  parentId: TaskId.nullable().optional(),
+  rank: z.number().optional(),
+  dependsOn: DependsOn.optional(),
+  startWhenReady: z.boolean().optional(),
+  ownerReview: z.boolean().optional(),
+  priority: TaskPriority.nullable().optional(),
+  starred: z.boolean().optional(),
+  labels: TaskLabels.optional(),
+  aliases: TaskLabels.optional(),
+});
+export type CreateTaskInput = z.infer<typeof CreateTaskInput>;
+
+/** The new task and its brief card (null when it has no brief or existed already). */
+export const CreateTaskResponse = z.object({ task: Task, brief: BoardItem.nullable() });
+export type CreateTaskResponse = z.infer<typeof CreateTaskResponse>;
+
+/** PATCH /api/tasks/:id. Absolute values; `parentId` moves the task under another of its project. */
+export const UpdateTaskPatch = z
+  .strictObject({
+    title: TaskTitle.optional(),
+    state: z.string().max(TASK_STATE_MAX).optional(),
+    parentId: TaskId.nullable().optional(),
+    rank: z.number().optional(),
+    startWhenReady: z.boolean().optional(),
+    ownerReview: z.boolean().optional(),
+    priority: TaskPriority.nullable().optional(),
+    starred: z.boolean().optional(),
+    labels: TaskLabels.optional(),
+    aliases: TaskLabels.optional(),
+  })
+  .refine((patch) => Object.keys(patch).length > 0, {
+    error: 'Patch must change at least one field',
+  });
+export type UpdateTaskPatch = z.infer<typeof UpdateTaskPatch>;
+
+export const TaskResponse = z.object({ task: Task });
+export type TaskResponse = z.infer<typeof TaskResponse>;
+
+/** PUT /api/tasks/:id/dependencies: all of them; one that would close a loop is a conflict. */
+export const SetTaskDependenciesInput = z.object({ dependsOn: DependsOn });
+export type SetTaskDependenciesInput = z.infer<typeof SetTaskDependenciesInput>;
+
+export const TaskDependenciesResponse = z.object({ dependencies: z.array(TaskDependency) });
+export type TaskDependenciesResponse = z.infer<typeof TaskDependenciesResponse>;
+
+/** POST /api/tasks/:id/close (the owner). Closing again with the same outcome changes nothing. */
+export const CloseTaskInput = z.object({
+  outcome: CloseOutcome,
+  summary: z.string().trim().max(TASK_SUMMARY_MAX).default(''),
+  evidence: z.array(ItemId).max(50).default([]),
+});
+export type CloseTaskInput = z.infer<typeof CloseTaskInput>;
+
+/** POST /api/tasks/:id/reopen (the owner); the comment goes to the journal. */
+export const ReopenTaskInput = z.object({ comment: z.string().max(TASK_SUMMARY_MAX).default('') });
+export type ReopenTaskInput = z.infer<typeof ReopenTaskInput>;
+
+/** GET /api/tasks/:id: the task and everything the task view shows. */
+export const TaskDetailResponse = z.object({
+  task: Task,
+  /** Its cards, oldest first; the first note is the brief. */
+  cards: z.array(BoardItem),
+  /** All its asks, oldest first. */
+  asks: z.array(Ask),
+  /** Its sub-tasks, by rank. */
+  children: z.array(Task),
+  /** The tasks it waits for, from any project. */
+  dependsOn: z.array(Task),
+  /** Its sessions, oldest first. */
+  sessions: z.array(Agent),
+  /** Its journal, oldest first: the latest `TASK_JOURNAL_PAGE` lines. */
+  journal: z.array(TaskEvent),
+});
+export type TaskDetailResponse = z.infer<typeof TaskDetailResponse>;
+
+export const TASK_JOURNAL_PAGE = 500;
+
+/** POST /api/asks/:id/answer (the owner). The same answer again changes nothing. */
+export const AnswerAskInput = AskAnswer;
+export type AnswerAskInput = z.infer<typeof AnswerAskInput>;
+
+export const AskResponse = z.object({ ask: Ask });
+export type AskResponse = z.infer<typeof AskResponse>;
+
+/** GET /api/board/slots, and the result of placing or removing. */
+export const BoardSlotsResponse = z.object({ slots: z.array(BoardSlot) });
+export type BoardSlotsResponse = z.infer<typeof BoardSlotsResponse>;
+
+/** POST /api/board/slots/place: see `placeOnBoard`. 409 when the board is full. */
+export const PlaceOnBoardInput = z.object({ ref: BoardSlotRef, index: SlotIndex });
+export type PlaceOnBoardInput = z.infer<typeof PlaceOnBoardInput>;
+
+/** POST /api/board/slots/remove; succeeds when the item is not on the board. */
+export const RemoveFromBoardInput = z.object({ ref: BoardSlotRef });
+export type RemoveFromBoardInput = z.infer<typeof RemoveFromBoardInput>;
 
 /** Body of every non-2xx response. */
 export const ApiErrorBody = z.object({

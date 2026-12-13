@@ -3,7 +3,7 @@ import type { Size } from './geometry.ts';
 import { DiffData } from './diff.ts';
 import { ProjectFilePath } from './fs.ts';
 import { GithubData } from './github.ts';
-import { AgentId, BoardId, ItemId } from './ids.ts';
+import { AgentId, BoardId, ItemId, TaskId } from './ids.ts';
 import { GRID_SIZE } from './layout/grid.ts';
 import { Timestamp } from './timestamps.ts';
 
@@ -78,6 +78,9 @@ export const ITEM_KINDS = ['note', 'agent', 'github', 'file', 'diff'] as const;
 export const ItemKind = z.enum(ITEM_KINDS);
 export type ItemKind = z.infer<typeof ItemKind>;
 
+/** Kinds of card that count as evidence when an agent closes a task as done. */
+export const EVIDENCE_KINDS: ReadonlySet<string> = new Set<ItemKind>(['diff', 'github']);
+
 export const ITEM_MAX_SIZE = 10_000;
 
 /** World coordinates are unbounded; zod 4 numbers already reject NaN and Infinity. */
@@ -93,6 +96,16 @@ const ItemBase = z.object({
   height: Dimension,
   /** Stacking order; higher is in front. */
   z: z.number().int(),
+  // A card: an item kept by a task. The rect is unused for cards. Each card field defaults
+  // because workers on an earlier release send items without them.
+  /** The task that keeps this item as a card; null for an item that is only on the canvas. */
+  taskId: TaskId.nullable().default(null),
+  /** Shown first among the task's cards. */
+  pinned: z.boolean().default(false),
+  /** The session (agent) that posted the card. */
+  sourceSessionId: AgentId.nullable().default(null),
+  /** The card this one replaces as a newer version; the old one stays in the task's history. */
+  supersedesId: ItemId.nullable().default(null),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -194,12 +207,21 @@ export const NOTE_DEFAULT_DATA: NoteData = { text: '', color: 'yellow' };
 /** A new file window shows the project folder. */
 export const FILE_DEFAULT_DATA: FileData = { path: '' };
 
+/** Where the item goes on the canvas; a card needs none (x and y default to 0). */
 const Placement = {
-  x: Coordinate,
-  y: Coordinate,
+  x: Coordinate.optional(),
+  y: Coordinate.optional(),
   width: Dimension.optional(),
   height: Dimension.optional(),
   z: z.number().int().optional(),
+};
+
+/** Makes the item a card of a task. */
+const CardFields = {
+  taskId: TaskId.nullable().optional(),
+  pinned: z.boolean().optional(),
+  sourceSessionId: AgentId.nullable().optional(),
+  supersedesId: ItemId.nullable().optional(),
 };
 
 /**
@@ -211,24 +233,28 @@ export const CreateBoardItemInput = z.discriminatedUnion('kind', [
     id: ItemId,
     kind: z.literal('note'),
     ...Placement,
+    ...CardFields,
     data: NoteData.partial().optional(),
   }),
   z.object({
     id: ItemId,
     kind: z.literal('file'),
     ...Placement,
+    ...CardFields,
     data: FileData.partial().optional(),
   }),
   z.object({
     id: ItemId,
     kind: z.literal('diff'),
     ...Placement,
+    ...CardFields,
     data: DiffData.partial().optional(),
   }),
   z.object({
     id: ItemId,
     kind: z.literal('github'),
     ...Placement,
+    ...CardFields,
     data: GithubData,
   }),
 ]);
@@ -236,10 +262,13 @@ export type CreateBoardItemInput = z.infer<typeof CreateBoardItemInput>;
 
 /**
  * PATCH /api/items/:id. Absolute values; `data` is merged into the item's data field by field
- * and the result must satisfy the kind's schema.
+ * and the result must satisfy the kind's schema. `taskId` moves a card to another task (or
+ * makes a chat's item a task's card).
  */
 export const UpdateBoardItemPatch = z
   .strictObject({
+    taskId: TaskId.nullable().optional(),
+    pinned: z.boolean().optional(),
     x: Coordinate.optional(),
     y: Coordinate.optional(),
     width: Dimension.optional(),
