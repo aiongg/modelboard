@@ -1,6 +1,7 @@
 <script lang="ts">
   import Pin from '@lucide/svelte/icons/pin';
   import type { Attachment } from 'svelte/attachments';
+  import ActivityTime from '../atoms/ActivityTime.svelte';
   import Icon from '../atoms/Icon.svelte';
   import ProjectKey from '../atoms/ProjectKey.svelte';
   import TaskStatusIcon from '../atoms/TaskStatusIcon.svelte';
@@ -37,6 +38,7 @@
   {#if item.pinned}
     <span class="pin" title="On the board"><Icon icon={Pin} size={12} /></span>
   {/if}
+  <ActivityTime at={item.activityAt} />
   <TaskStatusIcon status={item.status} unread={item.unread} size={15} />
   {#if snippet !== ''}<span class="snippet">{snippet}</span>{/if}
 </button>

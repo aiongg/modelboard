@@ -41,6 +41,7 @@
   import {
     getAgentsStore,
     getBoardStores,
+    getDevicePrefsStore,
     getDiffStores,
     getFilesStores,
     getGithubStore,
@@ -76,6 +77,7 @@
   const diffStores = getDiffStores();
   const github = getGithubStore();
   const router = getRouter();
+  const devicePrefs = getDevicePrefsStore();
 
   const task = $derived(tasks.task(taskId));
   const projectId = $derived(task?.projectId);
@@ -123,6 +125,8 @@
       brief,
       who: author === null ? 'You' : sessionName(author),
       when: ago(card.updatedAt),
+      full: devicePrefs.noteFull.includes(card.id),
+      folded: devicePrefs.noteFolded.includes(card.id),
     };
   }
 
@@ -208,6 +212,12 @@
       tasks.commitNote(id);
       if (newNoteId === id) newNoteId = null;
     },
+    onNoteFull: (id, full) => {
+      devicePrefs.setNoteFull(id, full);
+    },
+    onNoteFolded: (id, folded) => {
+      devicePrefs.setNoteFolded(id, folded);
+    },
     onAddNote: () => {
       const boardId = projectId ? boards.get(projectId).board?.id : undefined;
       const boardOfCards = cards[0]?.boardId;
@@ -263,6 +273,8 @@
       note: (card) => noteView(card, railNotes(cards)[0]?.id === card.id),
       onNoteText: actions.onNoteText,
       onNoteCommit: actions.onNoteCommit,
+      onNoteFull: actions.onNoteFull,
+      onNoteFolded: actions.onNoteFolded,
       onOpen: actions.onOpen,
     };
   });

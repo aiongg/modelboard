@@ -431,6 +431,8 @@ export interface NavItemView {
   readonly unread: boolean;
   /** On the board. */
   readonly pinned: boolean;
+  /** ISO time of the last activity, as Recent orders by. */
+  readonly activityAt: string;
 }
 
 /** A match of the side nav's search: a task or chat as a row, or a card of a task. */
@@ -529,6 +531,10 @@ export interface RailNoteView {
   readonly who: string;
   /** "3 h ago". */
   readonly when: string;
+  /** Shown in full rather than as a short preview. */
+  readonly full: boolean;
+  /** Folded to its header line. */
+  readonly folded: boolean;
 }
 
 /** A sub-task or dependency row in the context rail. */
@@ -610,6 +616,8 @@ export interface ContextRailView {
 export interface ContextRailActions {
   readonly onNoteText: (id: ItemId, text: string) => void;
   readonly onNoteCommit: (id: ItemId) => void;
+  readonly onNoteFull: (id: ItemId, full: boolean) => void;
+  readonly onNoteFolded: (id: ItemId, folded: boolean) => void;
   readonly onAddNote: () => void;
   readonly onStart: () => void;
   readonly onClose: (outcome: 'done' | 'dropped', summary: string) => void;

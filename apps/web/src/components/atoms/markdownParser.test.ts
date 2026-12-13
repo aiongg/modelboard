@@ -10,4 +10,11 @@ describe('marked', () => {
     expect(html).toContain('&lt;script&gt;');
     expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
   });
+
+  it('labels table cells with their column header', () => {
+    const html = marked.parse('| Name | Size |\n| --- | --- |\n| a | **1** |', { async: false });
+    expect(html).toContain('<td data-label="Name">a</td>');
+    expect(html).toContain('<td data-label="Size"><strong>1</strong></td>');
+    expect(html).toContain('<th>Name</th>');
+  });
 });

@@ -33,6 +33,8 @@ export interface RailCardContext {
   readonly note: (card: NoteItem) => RailNoteView;
   readonly onNoteText: (id: ItemId, text: string) => void;
   readonly onNoteCommit: (id: ItemId) => void;
+  readonly onNoteFull: (id: ItemId, full: boolean) => void;
+  readonly onNoteFolded: (id: ItemId, folded: boolean) => void;
   readonly onOpen: OpenInRail;
 }
 

@@ -3,6 +3,7 @@
   import Pin from '@lucide/svelte/icons/pin';
   import Star from '@lucide/svelte/icons/star';
   import type { Attachment } from 'svelte/attachments';
+  import ActivityTime from '../atoms/ActivityTime.svelte';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
   import ProjectKey from '../atoms/ProjectKey.svelte';
@@ -56,6 +57,7 @@
           <span class="kind"><Icon icon={MessageSquare} size={12} />Chat</span>
         {/if}
         <span class="marks">
+          <ActivityTime at={tile.activityAt} />
           {#if tile.starred}
             <span class="star" title="Starred"><Icon icon={Star} size={14} filled /></span>
           {/if}
