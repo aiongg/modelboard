@@ -138,6 +138,7 @@
       if (op.kind === 'pickUpAgent') agentsStore.pickUpFailed(op.fromAgentId, op.input, error);
       // Show what the server has, e.g. the window another device reopened for the same chat.
       boardStores.reloadAll();
+      tasksStore.reloadDetails();
     },
   });
   const agentsStore = new AgentsStore(createHttpAgentGateway(http), {
@@ -227,6 +228,9 @@
         task: (task) => {
           tasksStore.applyTask(task);
         },
+        agent: (agent) => {
+          tasksStore.applyAgent(agent);
+        },
         ask: (ask, machine) => {
           asksStore.upsert(ask, machine);
         },
@@ -247,6 +251,7 @@
     asks: asksStore,
     machineOf: (projectId) => projectsStore.machineOf(projectId),
     opened: createLocalKeyedStorage('opened', SavedTimestamp),
+    cards: saveQueue,
   });
   const boardSlotsStore = new BoardSlotsStore(boardSlotGateway, pendingWrites);
   const connectTaskFeed = createTaskFeedStream(streamOptions);
@@ -269,6 +274,7 @@
     }),
     () => {
       saveQueue.retryNow();
+      tasksStore.reloadDetails();
       void appUpdate.check();
     },
     {

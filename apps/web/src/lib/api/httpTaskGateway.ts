@@ -5,6 +5,7 @@ import {
   ClosedTasksResponse,
   CreateTaskResponse,
   ListTasksResponse,
+  StartTaskSessionResponse,
   TaskDependenciesResponse,
   TaskDetailResponse,
   TaskResponse,
@@ -56,6 +57,10 @@ export const createHttpTaskGateway = (http: HttpClient, routes?: MachineRoutes):
   },
   async markSeen(id) {
     return (await http.post(apiPaths.taskSeen(id), {}, TaskResponse)).task;
+  },
+  async startSession(id, input) {
+    routes?.follow(id, [input.sessionId, input.itemId]);
+    return http.post(apiPaths.taskSessions(id), input, StartTaskSessionResponse);
   },
   async setDependencies(id, dependsOn) {
     await http.put(apiPaths.taskDependencies(id), { dependsOn }, TaskDependenciesResponse);

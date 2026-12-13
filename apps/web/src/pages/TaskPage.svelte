@@ -5,16 +5,19 @@
   import IconButton from '../components/atoms/IconButton.svelte';
   import Markdown from '../components/atoms/Markdown.svelte';
   import TaskTitleLine from '../components/molecules/TaskTitleLine.svelte';
-  import { TASK_STATUS_LABEL } from '../lib/core/taskFeed.ts';
+  import { toggleSide } from '../lib/core/shellLayout.ts';
   import {
     getBoardSlotsStore,
+    getDevicePrefsStore,
     getProjectsStore,
     getRouter,
     getTasksStore,
   } from '../lib/state/context.ts';
   import { navKey } from '../lib/state/tasksStore.svelte.ts';
   import type { SetPageChrome } from './pageChrome.ts';
+  import { RailNav } from './railNav.svelte.ts';
   import SessionChat from './SessionChat.svelte';
+  import TaskRail from './TaskRail.svelte';
   import { TaskNavViews } from './taskNavViews.ts';
 
   /**
@@ -34,7 +37,12 @@
   const router = getRouter();
   const projects = getProjectsStore();
   const slots = getBoardSlotsStore();
+  const devicePrefs = getDevicePrefsStore();
   const views = new TaskNavViews(tasks, projects, slots);
+  /** What the context rail shows; the chat opens cards, files, steps and sessions with `railNav.open`. */
+  const railNav = new RailNav(() => {
+    devicePrefs.setShell(toggleSide(devicePrefs.shell, 'rail', false));
+  });
 
   /**
    * The card the owner came for (a search hit opens `/t/:id?card=<id>`): the rail shows it. The
@@ -105,26 +113,9 @@
 {/snippet}
 
 {#snippet rail()}
-  {#if task}
-    <div class="rail" data-card-target={railCardId}>
-      <section>
-        <h2 class="heading">Brief</h2>
-        {#if brief}
-          <Markdown source={brief.text} />
-        {:else}
-          <p class="muted">No brief.</p>
-        {/if}
-      </section>
-      <section>
-        <h2 class="heading">{TASK_STATUS_LABEL[tasks.status(task)]}</h2>
-        {#if task.state}
-          <Markdown source={task.state} />
-        {:else}
-          <p class="muted">No report yet.</p>
-        {/if}
-      </section>
-    </div>
-  {/if}
+  <div class="rail-target" data-card-target={railCardId}>
+    <TaskRail {taskId} nav={railNav} />
+  </div>
 {/snippet}
 
 <svelte:head>
@@ -145,6 +136,10 @@
 {/if}
 
 <style>
+  .rail-target {
+    display: contents;
+  }
+
   .end {
     display: flex;
     align-items: center;
@@ -155,22 +150,6 @@
 
   .line-placeholder {
     flex: 1;
-  }
-
-  .rail {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
-    padding: var(--space-4);
-  }
-
-  .heading {
-    margin: 0 0 var(--space-2);
-    color: var(--color-ink-muted);
-    font-size: var(--text-xs);
-    font-weight: var(--weight-medium);
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
   }
 
   .todo {

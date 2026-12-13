@@ -10,6 +10,7 @@ import {
   type CreateTaskInput,
   type FeedAgent,
   type ProjectId,
+  type StartTaskSessionInput,
   type Task,
   type TaskId,
   type Timestamp,
@@ -34,6 +35,8 @@ export type TaskWrite =
     }
   | { readonly kind: 'reopen'; readonly taskId: TaskId; readonly comment: string }
   | { readonly kind: 'seen'; readonly taskId: TaskId; readonly at: Timestamp }
+  /** Starts a session; `input.sessionId` makes a repeat start nothing more. */
+  | { readonly kind: 'start'; readonly taskId: TaskId; readonly input: StartTaskSessionInput }
   | {
       readonly kind: 'answer';
       readonly askId: AskId;

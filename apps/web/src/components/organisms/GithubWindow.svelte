@@ -63,7 +63,8 @@
     onTitleChange?: ((title: string) => void) | undefined;
     /** Full screen only. */
     onBack?: (() => void) | undefined;
-    onClose: () => void;
+    /** Absent where the list is not a window of its own, such as the context rail: no close button. */
+    onClose?: (() => void) | undefined;
   }
 
   let {
@@ -292,7 +293,9 @@
       <span class:spinning={view.loading}>
         <IconButton icon={RefreshCw} label="Refresh" size="sm" onclick={onRefresh} />
       </span>
-      <IconButton icon={X} label="Close window" size="sm" onclick={onClose} />
+      {#if onClose}
+        <IconButton icon={X} label="Close window" size="sm" onclick={onClose} />
+      {/if}
     </span>
   </header>
 
