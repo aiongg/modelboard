@@ -28,9 +28,11 @@
     agentId: AgentId;
     /** A task session: asks inline, protocol lines, the context rail. */
     task?: TranscriptTaskView | undefined;
+    /** Small screens: the composer and menus as on a phone. */
+    compact?: boolean;
   }
 
-  let { projectId, agentId, task }: Props = $props();
+  let { projectId, agentId, task, compact = false }: Props = $props();
 
   const agents = getAgentsStore();
   const settings = getSettingsStore();
@@ -101,7 +103,7 @@
 />
 
 <div class="chat">
-  <AgentChat {chat} {actions} variant="fullscreen" compact={false} header={false} {task} />
+  <AgentChat {chat} {actions} variant="fullscreen" {compact} header={false} {task} />
 </div>
 
 <style>

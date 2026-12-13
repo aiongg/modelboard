@@ -58,12 +58,12 @@
     projectFilesData,
     projectFolderName,
   } from './projectFiles.ts';
-  import type { RailNav } from './railNav.svelte.ts';
+  import type { RailNavigation } from './railNav.svelte.ts';
 
   /** The task view's context rail over the stores, and what is opened in it. */
   interface Props {
     taskId: TaskId;
-    nav: RailNav;
+    nav: RailNavigation;
   }
 
   let { taskId, nav }: Props = $props();

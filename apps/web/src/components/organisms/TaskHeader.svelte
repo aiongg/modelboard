@@ -35,6 +35,8 @@
     /** A chat: makes it a task. */
     onMakeTask?: (() => void) | undefined;
     railToggle?: Snippet | undefined;
+    /** Small screens: "Make a task" as an icon. */
+    compact?: boolean;
   }
 
   let {
@@ -51,6 +53,7 @@
     onPin,
     onMakeTask,
     railToggle,
+    compact = false,
   }: Props = $props();
 </script>
 
@@ -69,7 +72,9 @@
     <TaskStatusIcon {status} />
   </div>
   <div class="end">
-    {#if onMakeTask}
+    {#if onMakeTask && compact}
+      <IconButton icon={ListPlus} label="Make a task" size="sm" onclick={onMakeTask} />
+    {:else if onMakeTask}
       <Button variant="outline" onclick={onMakeTask}>
         <Icon icon={ListPlus} size={14} />
         Make a task
