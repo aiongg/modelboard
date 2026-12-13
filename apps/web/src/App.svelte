@@ -61,7 +61,6 @@
     setUsageStore,
     setSettingsStore,
     setUploadsStore,
-    setViewportStore,
     setProjectsStore,
     setTasksStore,
     setAsksStore,
@@ -74,7 +73,6 @@
   import { TasksStore } from './lib/state/tasksStore.svelte.ts';
   import { TextDrafts } from './lib/state/textDrafts.svelte.ts';
   import { taskWriteSender } from './lib/state/taskWriteSender.ts';
-  import { animate } from './lib/actions/animate.ts';
   import { CommandsStore } from './lib/state/commandsStore.svelte.ts';
   import { DevicePrefsStore } from './lib/state/devicePrefsStore.svelte.ts';
   import { LayoutStore } from './lib/state/layoutStore.svelte.ts';
@@ -93,7 +91,6 @@
   import { FilesStores } from './lib/state/filesStore.svelte.ts';
   import { FoldersStore } from './lib/state/foldersStore.svelte.ts';
   import { UploadsStore } from './lib/state/uploadsStore.svelte.ts';
-  import { ViewportStore } from './lib/state/viewportStore.svelte.ts';
   import { ProjectsStore } from './lib/state/projectsStore.svelte.ts';
   import { createIndexedDbUploadStorage } from './lib/storage/indexedDbUploads.ts';
   import { createLocalKeyedStorage } from './lib/storage/localKeyedStorage.ts';
@@ -109,7 +106,6 @@
     SavedTaskWrite,
     SavedTimestamp,
   } from './lib/storage/savedRecords.ts';
-  import { createLocalViewportStorage } from './lib/storage/localViewportStorage.ts';
   import { laneOf, SaveQueue } from './lib/sync/saveQueue.ts';
   import LoginPage from './pages/LoginPage.svelte';
   import ShellPage from './pages/ShellPage.svelte';
@@ -259,7 +255,6 @@
   const textDrafts = new TextDrafts(createLocalKeyedStorage('task-draft', z.string()));
   const connectTaskFeed = createTaskFeedStream(streamOptions);
   const connectBoardEvents = createBoardEventStream(streamOptions);
-  const viewportStore = new ViewportStore(createLocalViewportStorage(), animate);
   const layoutStore = new LayoutStore();
   const devicePrefsStore = new DevicePrefsStore(createLocalKeyedStorage('device', SavedDevicePref));
   const router = new Router(browserHistory);
@@ -306,7 +301,6 @@
   setAccountsStore(accountsStore);
   setCommandsStore(commandsStore);
   setGithubStore(githubStore);
-  setViewportStore(viewportStore);
   setLayoutStore(layoutStore);
   setMachinesStore(machinesStore);
   setPairingStore(pairingStore);

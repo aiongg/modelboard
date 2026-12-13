@@ -5,20 +5,23 @@ import { GatewayError, isRetryable } from '../ports/errors.ts';
 export const PLACE_NOT_FOUND_ATTEMPTS = 6;
 
 /**
- * Whether a failed write stays queued. A place can reach the server before the write that
+ * Builds the retry rule for failed writes. A place can reach the server before the write that
  * creates what it places (they travel in different queues), so its "not found" is retried a
- * bounded number of times.
+ * bounded number of times. Only consecutive "not found" answers to the same write count;
+ * network errors retry indefinitely and reset the count.
  */
-export const shouldRetryTaskWrite = (
-  write: TaskWrite,
-  error: unknown,
-  failures: number,
-): boolean => {
-  if (isRetryable(error)) return true;
-  return (
-    write.kind === 'place' &&
-    error instanceof GatewayError &&
-    error.code === 'not_found' &&
-    failures < PLACE_NOT_FOUND_ATTEMPTS
-  );
+export const createTaskWriteRetry = (): ((write: TaskWrite, error: unknown) => boolean) => {
+  const notFoundAttempts = new WeakMap<TaskWrite, number>();
+  return (write, error) => {
+    if (isRetryable(error)) {
+      notFoundAttempts.delete(write);
+      return true;
+    }
+    if (write.kind !== 'place' || !(error instanceof GatewayError) || error.code !== 'not_found') {
+      return false;
+    }
+    const attempts = (notFoundAttempts.get(write) ?? 0) + 1;
+    notFoundAttempts.set(write, attempts);
+    return attempts < PLACE_NOT_FOUND_ATTEMPTS;
+  };
 };

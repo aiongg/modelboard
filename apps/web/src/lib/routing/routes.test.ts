@@ -22,19 +22,11 @@ describe('routes', () => {
       { kind: 'task', taskId },
       { kind: 'chatView', agentId },
       { kind: 'closed' },
-      { kind: 'project', projectId },
       { kind: 'agent', projectId, agentId },
-      { kind: 'note', projectId, itemId },
       { kind: 'settings', projectId, section: null },
       { kind: 'settings', projectId, section: 'idle' },
       { kind: 'settings', projectId: null, section: null },
-      { kind: 'settings', projectId: null, section: 'device' },
-      { kind: 'chats', projectId },
-      { kind: 'chats', projectId: null },
-      { kind: 'chat', projectId },
-      { kind: 'chat', projectId: null },
-      { kind: 'files', projectId },
-      { kind: 'files', projectId: null },
+      { kind: 'settings', projectId: null, section: 'idle' },
       { kind: 'history' },
       { kind: 'usage' },
       { kind: 'historyReader', machine: null, conversationId, at: null },
@@ -42,7 +34,26 @@ describe('routes', () => {
       { kind: 'historyReader', machine: null, conversationId: 'a1b2c3d4e5', at: 0 },
     ];
     for (const route of routes) expect(parseRoute(routePath(route))).toEqual(route);
-    expect(parseRoute(`/p/${projectId}/`)).toEqual({ kind: 'project', projectId });
+  });
+
+  it('sends the routes of the removed canvas and tabs to the board', () => {
+    const paths = [
+      '/chats',
+      '/chat',
+      '/files',
+      `/p/${projectId}`,
+      `/p/${projectId}/`,
+      `/p/${projectId}/chats`,
+      `/p/${projectId}/files`,
+      `/p/${projectId}/n/${itemId}`,
+      `/p/${projectId}/g/${itemId}`,
+      `/p/${projectId}/f/${itemId}`,
+      `/p/${projectId}/d/${itemId}`,
+    ];
+    for (const path of paths) {
+      expect(parseRoute(path)).toEqual({ kind: 'legacy' });
+      expect(routePath(parseRoute(path))).toBe('/');
+    }
   });
 
   it('rejects unknown paths and malformed ids', () => {

@@ -169,6 +169,8 @@ export class SaveQueue {
       // The previous page may have sent some of these, so the server may know the item.
       lane.sent = true;
       this.#pump(key, lane);
+      // A lane that loaded empty (all its ops were dropped on load) must leave the journal.
+      this.#persist(key);
     }
   }
 

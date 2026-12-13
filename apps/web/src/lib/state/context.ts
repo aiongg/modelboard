@@ -20,7 +20,6 @@ import type { HubLinkStore } from './hubLinkStore.svelte.ts';
 import type { MachinesStore } from './machinesStore.svelte.ts';
 import type { PairingStore } from './pairingStore.svelte.ts';
 import type { SettingsStore } from './settingsStore.svelte.ts';
-import type { ViewportStore } from './viewportStore.svelte.ts';
 import type { ProjectsStore } from './projectsStore.svelte.ts';
 import type { UploadsStore } from './uploadsStore.svelte.ts';
 import type { AsksStore } from './asksStore.svelte.ts';
@@ -40,7 +39,6 @@ export const [getProjectsStore, setProjectsStore] = createContext<ProjectsStore>
 export const [getSettingsStore, setSettingsStore] = createContext<SettingsStore>();
 export const [getAccountsStore, setAccountsStore] = createContext<AccountsStore>();
 export const [getCommandsStore, setCommandsStore] = createContext<CommandsStore>();
-export const [getViewportStore, setViewportStore] = createContext<ViewportStore>();
 export const [getLayoutStore, setLayoutStore] = createContext<LayoutStore>();
 export const [getMachinesStore, setMachinesStore] = createContext<MachinesStore>();
 export const [getPairingStore, setPairingStore] = createContext<PairingStore>();

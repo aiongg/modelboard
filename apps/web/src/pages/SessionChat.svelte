@@ -13,12 +13,10 @@
     getRouter,
     getSettingsStore,
     getUploadsStore,
-    getViewportStore,
   } from '../lib/state/context.ts';
   import { agentChatActions, agentChatData, quotaSources } from './agentChat.ts';
   import { chatFileLinks } from './fileLinks.ts';
   import { agentUploadActions } from './fileUploads.ts';
-  import { itemPath } from './itemRoutes.ts';
 
   /**
    * One session's chat in the main column of a task or chat view, over today's stores, under
@@ -43,7 +41,6 @@
   const uploads = getUploadsStore();
   const router = getRouter();
   const projects = getProjectsStore();
-  const camera = getViewportStore();
 
   const board = $derived(boards.get(projectId));
 
@@ -66,8 +63,7 @@
   );
 
   function openItem(itemId: ItemId) {
-    const item = board.items.get(itemId);
-    if (item) router.navigate(itemPath(projectId, item));
+    task?.onOpenInRail?.({ kind: 'card', cardId: itemId });
   }
 
   const actions = $derived(
@@ -82,7 +78,7 @@
         router.navigate(chatViewPath(next));
       },
       agentUploadActions(board, agents, uploads, projectId, agentId),
-      chatFileLinks(board, projects, projectId, () => camera.worldCentre, openItem),
+      chatFileLinks(projects, projectId, task?.onOpenInRail),
       () => {
         settings.loadQuotaFrom(quotaFrom.online());
       },
