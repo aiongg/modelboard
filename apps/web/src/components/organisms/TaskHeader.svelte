@@ -58,7 +58,7 @@
 </script>
 
 <div class="header">
-  <div class="start">
+  <div class="start" class:compact>
     <ProjectKey {projectKey} {color} {number} />
     <h1 class="title">
       <EditableTitle
@@ -114,6 +114,11 @@
     gap: var(--space-2);
     min-width: 0;
     padding: 0 var(--space-3);
+  }
+
+  /* A phone's back button comes first. */
+  .start.compact {
+    padding-left: var(--space-1);
   }
 
   .title {
