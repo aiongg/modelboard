@@ -509,6 +509,33 @@ export type SearchResultView =
       readonly snippet: string;
     };
 
+/** A board tile: a nav row with what the tile shows besides. */
+export interface TaskTileView extends NavItemView {
+  readonly starred: boolean;
+  /** A task's state, or a to-do's note, as plain text; empty when there is none. */
+  readonly body: string;
+  /** Open sub-tasks. */
+  readonly subtasks: number;
+  /** Why the task stalled, e.g. "no report"; null unless it is stalled. */
+  readonly stall: string | null;
+  /** The task began as a chat that was made into it. */
+  readonly startedAsChat: boolean;
+  /** A chat's last activity, e.g. "5 min ago"; null for tasks. */
+  readonly age: string | null;
+}
+
+/**
+ * A filled board slot. `tile` is null while what it holds is not known here (its machine's
+ * feed has not come, or it is no longer listed).
+ */
+export interface BoardTileSlot {
+  /** `navKey` of what the slot holds. */
+  readonly id: string;
+  readonly index: number;
+  readonly ref: BoardSlotRef;
+  readonly tile: TaskTileView | null;
+}
+
 /** A project as a filter chip. */
 export interface ProjectChipView {
   readonly id: ProjectId;
