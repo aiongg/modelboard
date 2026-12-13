@@ -431,10 +431,13 @@ export const makeTaskUseCases = ({ repos, tx, clock, events }: CoreDeps) => {
         return task;
       }),
 
-    /** The agent host records how a turn ended and whether the task stalled. */
+    /**
+     * The agent host records how a turn ended and whether the task stalled; a report also
+     * rewrites the state.
+     */
     recordTurn: (
       id: TaskId,
-      fields: { lastTurn?: TaskTurn | null; stall?: TaskStall | null },
+      fields: { lastTurn?: TaskTurn | null; stall?: TaskStall | null; state?: string },
     ): Promise<Task> =>
       commit(async (r, out) => {
         const existing = await mustFind(r, id);
