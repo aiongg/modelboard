@@ -1,10 +1,18 @@
 import { chmodSync, mkdirSync, readdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { NotFoundError } from '@modelboard/core';
-import type { BoardOperations, Repositories, SpawnAgents } from '@modelboard/core';
+import type {
+  BoardOperations,
+  Clock,
+  Repositories,
+  SpawnAgents,
+  TaskSessionUseCases,
+  TaskUseCases,
+} from '@modelboard/core';
 import {
   AGENT_MESSAGES_PROTOCOL,
   AgentId,
+  TASK_SESSIONS_PROTOCOL,
   WORKER_PROTOCOL_VERSION,
   WorkerHandoffReply,
   WorkerLiveResponse,
@@ -21,6 +29,9 @@ import type {
   WorkerSlotState,
   WorkerStreamMessage,
   ProjectEvent,
+  ProjectId,
+  Agent,
+  TaskId,
 } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { HostEventBus } from '../link/event-bus.ts';
@@ -30,9 +41,12 @@ import type { ToolOutcome } from '../runtime/agent-runtime.ts';
 import type { AgentRecords } from '../sessions/agent-records.ts';
 import { recoverAgents } from '../sessions/recovery.ts';
 import { hostTools } from '../tools/index.ts';
+import { startTaskSession } from '../tools/task-binding.ts';
+import type { HandoffHook, SessionOptions } from '../tools/task-binding.ts';
 import type { PeerApi } from '../tools/peer.ts';
 import type { WorkerLauncher } from './launcher.ts';
 import type { SlotScheduler } from './slot-scheduler.ts';
+import type { TaskSessions } from './task-sessions.ts';
 import { openWorkerStream, WorkerGoneError, workerRequest } from './worker-client.ts';
 import type { WorkerReply } from './worker-client.ts';
 
@@ -72,9 +86,16 @@ export interface SupervisorDeps {
   bus: HostEventBus;
   spawnAgents: SpawnAgents;
   board: BoardOperations;
+  tasks: TaskUseCases;
+  taskSessions: TaskSessionUseCases;
+  clock: Clock;
+  /** What a session's `handoff` call starts; until it is wired, the call is only recorded. */
+  onHandoff?: HandoffHook;
   /** This computer's peer api, for the agent tools that reach other agents. */
   peer: PeerApi;
   scheduler: SlotScheduler;
+  /** Records what workers report about sessions on tasks. */
+  taskRuntime?: TaskSessions;
   logger: Logger;
   /** Runs before a new worker is started for the agent; a failure is logged and ignored. */
   beforeStart?: (agentId: AgentId) => Promise<void>;
@@ -116,6 +137,8 @@ export class WorkerSupervisor implements LinkCommands {
   readonly #d: SupervisorDeps;
   readonly #links = new Map<AgentId, WorkerLink>();
   readonly #starting = new Map<AgentId, Promise<WorkerLink>>();
+  /** Per worker of an earlier release, its agent events in order while their task fields load. */
+  readonly #filling = new Map<AgentId, Promise<void>>();
   #closed = false;
 
   constructor(deps: SupervisorDeps) {
@@ -156,7 +179,10 @@ export class WorkerSupervisor implements LinkCommands {
       'Interrupted: agent host restarted.',
       { skip: new Set(this.#links.keys()) },
     );
-    return { adopted: this.#links.size, recovered };
+    for (const { agent, deniedRequests } of recovered) {
+      void this.#d.taskRuntime?.processDied(agent.id, deniedRequests);
+    }
+    return { adopted: this.#links.size, recovered: recovered.length };
   }
 
   /** Disconnects from the workers without stopping them. */
@@ -188,6 +214,28 @@ export class WorkerSupervisor implements LinkCommands {
         await delay(200 * attempt);
       }
     }
+  }
+
+  /**
+   * Starts a session on the task and sends it the task packet (`startTaskSession`); for the
+   * host's own starts, such as handoffs (B2b) and requester routing.
+   */
+  startTaskSession(
+    taskId: TaskId,
+    options: SessionOptions,
+    actor: AgentId | 'owner' | 'system',
+    defaults: Partial<Pick<Agent, 'model' | 'effort' | 'account'>> = {},
+  ): Promise<Agent> {
+    return startTaskSession(
+      {
+        taskSessions: this.#d.taskSessions,
+        sendMessage: (id, input) => this.sendMessage(id, input),
+      },
+      taskId,
+      options,
+      actor,
+      defaults,
+    );
   }
 
   /**
@@ -418,8 +466,27 @@ export class WorkerSupervisor implements LinkCommands {
   #onMessage(link: WorkerLink, message: WorkerStreamMessage): void {
     switch (message.type) {
       case 'event':
-        if ('board' in message.event) this.#d.bus.publishBoard(message.event.board);
-        else this.#d.bus.publish(message.event.projectId, placeEntry(message.event.event));
+        if ('board' in message.event) {
+          this.#d.bus.publishBoard(message.event.board);
+          return;
+        }
+        if (
+          message.event.event.type === 'agent.entry' ||
+          message.event.event.type === 'agent.delta'
+        ) {
+          this.#d.taskRuntime?.output(link.agentId);
+        }
+        if (
+          message.event.event.type === 'agent.upserted' &&
+          link.hello.protocolVersion < TASK_SESSIONS_PROTOCOL
+        ) {
+          this.#publishFilled(link.agentId, message.event.projectId, message.event.event.agent);
+        } else {
+          this.#d.bus.publish(message.event.projectId, placeEntry(message.event.event));
+        }
+        return;
+      case 'task':
+        void this.#d.taskRuntime?.signal(link.agentId, message.signal);
         return;
       case 'slot':
         this.#onSlot(link, message.state);
@@ -430,6 +497,29 @@ export class WorkerSupervisor implements LinkCommands {
       case 'hello':
         return;
     }
+  }
+
+  /**
+   * A worker of an earlier release publishes its agent without `taskId` and `role`: take them
+   * from the database, so that clients do not see the session leave its task. Its other events
+   * are not held back; agent events stay in order among themselves.
+   */
+  #publishFilled(agentId: AgentId, projectId: ProjectId, agent: Agent): void {
+    const previous = this.#filling.get(agentId) ?? Promise.resolve();
+    const next = previous
+      .then(async () => {
+        const stored = await this.#d.repos.agents.findById(agent.id);
+        const filled = stored ? { ...agent, taskId: stored.taskId, role: stored.role } : agent;
+        this.#d.bus.publish(projectId, { type: 'agent.upserted', agent: filled });
+      })
+      .catch((err: unknown) => {
+        this.#d.logger.warn({ err, agentId }, 'reading an agent’s task failed');
+        this.#d.bus.publish(projectId, { type: 'agent.upserted', agent });
+      });
+    this.#filling.set(agentId, next);
+    void next.finally(() => {
+      if (this.#filling.get(agentId) === next) this.#filling.delete(agentId);
+    });
   }
 
   #onSlot(link: WorkerLink, state: WorkerSlotState): void {
@@ -467,9 +557,25 @@ export class WorkerSupervisor implements LinkCommands {
     args: unknown,
     hops: number,
   ): Promise<void> {
-    const { logger, spawnAgents, board, peer } = this.#d;
+    const { logger, spawnAgents, board, peer, repos, tasks, taskSessions, clock } = this.#d;
+    const onHandoff: HandoffHook =
+      this.#d.onHandoff ??
+      ((request) => {
+        logger.info(request, 'handoff recorded; no session switch is wired');
+        return Promise.resolve();
+      });
     const tool = hostTools(
-      { spawnAgents, board, peer, sendMessage: (id, input) => this.sendMessage(id, input) },
+      {
+        spawnAgents,
+        board,
+        peer,
+        repos,
+        tasks,
+        taskSessions,
+        clock,
+        onHandoff,
+        sendMessage: (id, input) => this.sendMessage(id, input),
+      },
       link.agentId,
       hops,
     ).find((t) => t.name === name);
@@ -519,7 +625,10 @@ export class WorkerSupervisor implements LinkCommands {
       const reset = await recoverAgents(repos, records, 'Interrupted: the agent process stopped.', {
         only: agentId,
       });
-      if (reset > 0) logger.warn({ agentId }, 'agent worker ended mid-turn');
+      for (const { deniedRequests } of reset) {
+        logger.warn({ agentId }, 'agent worker ended mid-turn');
+        await this.#d.taskRuntime?.processDied(agentId, deniedRequests);
+      }
     } catch (err) {
       logger.error({ err, agentId }, 'resetting an agent after its worker ended failed');
     }

@@ -3,6 +3,7 @@ import type { EventPublisher } from '@modelboard/core';
 import type {
   WorkerSlotState,
   WorkerStreamMessage,
+  WorkerTaskSignal,
   WorkerToolResult,
   ProjectEvent,
   ProjectId,
@@ -78,6 +79,13 @@ export class HostChannel implements EventPublisher, TurnSlotSource {
 
   publish(projectId: ProjectId, event: ProjectEvent): void {
     this.#broadcast({ type: 'event', event: { projectId, event } });
+  }
+
+  /** Something for the host to record on the agent's task; dropped while no host is connected. */
+  sendTask(signal: WorkerTaskSignal): void {
+    if (!this.#broadcast({ type: 'task', signal })) {
+      this.#o.logger.warn({ signal: signal.kind }, 'no agent host to tell about the task');
+    }
   }
 
   acquire(): Promise<SlotRequest> {

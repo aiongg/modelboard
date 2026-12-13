@@ -30,7 +30,12 @@ describe('deriveTaskStatus', () => {
   });
 
   it('follows the rules in order, first match wins', () => {
-    const report = { kind: 'report' as const, at: at(1), waitsOnChildren: false };
+    const report = {
+      kind: 'report' as const,
+      at: at(1),
+      waitsOnChildren: false,
+      proseQuestion: false,
+    };
     expect(deriveTaskStatus(input({ task: task({ lastTurn: report }) }))).toBe('reported');
     expect(deriveTaskStatus(input({ task: task({ lastTurn: report }), openDependencies: 1 }))).toBe(
       'waiting',
@@ -46,7 +51,7 @@ describe('deriveTaskStatus', () => {
     expect(deriveTaskStatus(input({ sessions: [session('queued'), session('running', 1)] }))).toBe(
       'working',
     );
-    const stall = { reason: 'no_report' as const, at: at(2), detail: null };
+    const stall = { reason: 'no_report' as const, at: at(2), detail: null, resetsAt: null };
     expect(deriveTaskStatus(input({ task: task({ stall }), sessions: [session('idle')] }))).toBe(
       'stalled',
     );
@@ -57,6 +62,11 @@ describe('deriveTaskStatus', () => {
     expect(deriveTaskStatus(input({ task: task({ stall }), sessions: [session('queued')] }))).toBe(
       'queued',
     );
+    // No output for a long time while working is a stall of its own.
+    const quiet = { ...stall, reason: 'no_output' as const };
+    expect(
+      deriveTaskStatus(input({ task: task({ stall: quiet }), sessions: [session('running')] })),
+    ).toBe('stalled');
     const review = {
       outcome: 'done' as const,
       summary: '',
@@ -67,7 +77,10 @@ describe('deriveTaskStatus', () => {
     expect(
       deriveTaskStatus(
         input({
-          task: task({ review, stall: { reason: 'error', at: at(2), detail: null } }),
+          task: task({
+            review,
+            stall: { reason: 'error', at: at(2), detail: null, resetsAt: null },
+          }),
         }),
       ),
     ).toBe('review');
@@ -104,7 +117,12 @@ describe('deriveTaskStatus', () => {
 
 describe('isTaskUnread', () => {
   it('is unread when the last turn ended after the owner looked', () => {
-    const lastTurn = { kind: 'report' as const, at: at(5), waitsOnChildren: false };
+    const lastTurn = {
+      kind: 'report' as const,
+      at: at(5),
+      waitsOnChildren: false,
+      proseQuestion: false,
+    };
     expect(isTaskUnread({ lastTurn, seenAt: null })).toBe(true);
     expect(isTaskUnread({ lastTurn, seenAt: at(4) })).toBe(true);
     expect(isTaskUnread({ lastTurn, seenAt: at(6) })).toBe(false);

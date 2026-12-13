@@ -1,4 +1,4 @@
-import type { AgentId, BoardItem, ItemId, ProjectId } from '@modelboard/shared';
+import type { AgentId, CanvasItem, ItemId, ProjectId } from '@modelboard/shared';
 import { flushSync } from 'svelte';
 import { releaseFocusOutsideActive } from '../lib/actions/keyboard.ts';
 import type { Router } from '../lib/routing/router.svelte.ts';
@@ -23,7 +23,7 @@ export const boardNavigation = (
   activate: (id: ItemId) => void,
 ) => {
   /** Pans to the window, raises it and makes it active. False when it is not on the board. */
-  function focusWindow(item: BoardItem | undefined): boolean {
+  function focusWindow(item: CanvasItem | undefined): boolean {
     if (!item || !itemActions().focusItem(item.id)) return false;
     activate(item.id);
     return true;

@@ -2,7 +2,7 @@
   import {
     rectsOverlap,
     type ItemId,
-    type ItemKind,
+    type CanvasKind,
     type Point,
     type Rect,
     type Size,
@@ -359,7 +359,7 @@
     <ToolRail
       tools={BOARD_TOOLS}
       keys={(id: ShortcutId) => shortcutLabel(bindings, id, mac)}
-      onSelect={(id: ItemKind) => {
+      onSelect={(id: CanvasKind) => {
         tools.toolActions[id]();
       }}
       onTidy={tools.tidy}

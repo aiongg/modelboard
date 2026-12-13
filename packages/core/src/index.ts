@@ -43,6 +43,10 @@ export type { SpawnAgents, SpawnAgentSpec, SpawnedAgent } from './application/sp
 export type { ProjectUseCases } from './application/projects.ts';
 export type { TaskUseCases } from './application/tasks.ts';
 export { briefExcerpt, feedAgent } from './application/tasks.ts';
+export { latestSession, makeTaskSessionUseCases } from './application/task-sessions.ts';
+export type { StartedSession, TaskSessionUseCases } from './application/task-sessions.ts';
+export { composeTaskPacket } from './domain/task-packet.ts';
+export type { TaskPacketInput, TaskRef } from './domain/task-packet.ts';
 export { makeBoardSlotUseCases } from './application/board-slots.ts';
 export type { BoardSlotDeps, BoardSlotUseCases } from './application/board-slots.ts';
 export { decideClose } from './domain/task.ts';

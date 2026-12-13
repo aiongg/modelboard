@@ -1,5 +1,5 @@
 import type {
-  BoardItem,
+  CanvasItem,
   CreateBoardItemInput,
   DiffItem,
   FileItem,
@@ -23,7 +23,7 @@ export interface UndoTop {
 
 export type UndoAction =
   | { readonly kind: Exclude<UndoKind, 'close'>; readonly rects: ReadonlyMap<ItemId, Rect> }
-  | { readonly kind: 'close'; readonly item: BoardItem };
+  | { readonly kind: 'close'; readonly item: CanvasItem };
 
 export type UndoEntry = UndoAction & { readonly id: number };
 

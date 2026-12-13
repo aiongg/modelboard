@@ -1,9 +1,12 @@
-import type { TaskUseCases } from '@modelboard/core';
+import { NotFoundError } from '@modelboard/core';
+import type { TaskSessionUseCases, TaskUseCases } from '@modelboard/core';
 import type {
   AskResponse,
   ClosedTasksResponse,
+  PermissionRequestId,
   CreateTaskResponse,
   ListTasksResponse,
+  StartTaskSessionResponse,
   TaskDependenciesResponse,
   TaskDetailResponse,
   TaskResponse,
@@ -11,12 +14,14 @@ import type {
 import {
   AnswerAskInput,
   AskId,
+  permissionDecisionOf,
   CloseTaskInput,
   CreateTaskInput,
   ListTasksQuery,
   ProjectId,
   ReopenTaskInput,
   SetTaskDependenciesInput,
+  StartTaskSessionInput,
   TaskId,
   UpdateTaskPatch,
 } from '@modelboard/shared';
@@ -25,6 +30,8 @@ import type { Logger } from 'pino';
 import type { RealtimeHub } from '../realtime-hub.ts';
 import { openEventStream } from '../sse.ts';
 import { subscribeTaskFeed } from '../task-feed.ts';
+import type { AgentHostClient } from '../../agent-host/client.ts';
+import { ignoreHostDown } from '../host-commands.ts';
 import { parseWith } from '../validate.ts';
 
 /** A project's tasks, mounted at `/projects/:projectId/tasks`. The browser acts as the owner. */
@@ -50,8 +57,17 @@ export const projectTasksRouter = (tasks: TaskUseCases): Router => {
   return router;
 };
 
-/** Mounted at /api: serves /tasks/feed, /tasks/:id… and /asks/:id…. */
-export const tasksRouter = (tasks: TaskUseCases, hub: RealtimeHub, logger: Logger): Router => {
+/**
+ * Mounted at /api: serves /tasks/feed, /tasks/:id… and /asks/:id…. An answered ask that stands for a session's
+ * tool permission request or `AskUserQuestion` call (same id) settles that request.
+ */
+export const tasksRouter = (
+  tasks: TaskUseCases,
+  sessions: TaskSessionUseCases,
+  host: Pick<AgentHostClient, 'sendMessage' | 'decidePermission'>,
+  hub: RealtimeHub,
+  logger: Logger,
+): Router => {
   const router = Router();
 
   const taskOf = (params: { id?: unknown }): TaskId => parseWith(TaskId, params.id);
@@ -109,10 +125,37 @@ export const tasksRouter = (tasks: TaskUseCases, hub: RealtimeHub, logger: Logge
     res.json(response);
   });
 
+  /**
+   * Starts a session on the task with the task packet as its first message. A retry (same
+   * session and message ids) sends the packet again, which the host takes once.
+   */
+  router.post('/tasks/:id/sessions', async (req, res) => {
+    const input = parseWith(StartTaskSessionInput, req.body);
+    const { agent, item, created, message } = await sessions.startSession(
+      taskOf(req.params),
+      input,
+      'owner',
+    );
+    await host.sendMessage(agent.id, { ...message, attachments: [] });
+    const response: StartTaskSessionResponse = { agent, item };
+    res.status(created ? 201 : 200).json(response);
+  });
+
   router.post('/asks/:id/answer', async (req, res) => {
     const id = parseWith(AskId, req.params.id);
     const answer = parseWith(AnswerAskInput, req.body);
-    const response: AskResponse = { ask: await tasks.answerAsk(id, answer, 'owner') };
+    const ask = await tasks.answerAsk(id, answer, 'owner');
+    const decision = permissionDecisionOf(ask);
+    if (ask.sessionId !== null && decision !== null) {
+      const requestId = ask.id as string as PermissionRequestId;
+      try {
+        await ignoreHostDown(host.decidePermission(ask.sessionId, requestId, decision), logger);
+      } catch (err) {
+        // No request waits with this id: the ask came from the agent itself.
+        if (!(err instanceof NotFoundError)) throw err;
+      }
+    }
+    const response: AskResponse = { ask };
     res.json(response);
   });
 

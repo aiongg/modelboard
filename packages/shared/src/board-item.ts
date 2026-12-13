@@ -1,5 +1,14 @@
 import { z } from 'zod';
 import type { Size } from './geometry.ts';
+import {
+  FindingData,
+  HandoffData,
+  ImageData,
+  LinkData,
+  MockupData,
+  PointerData,
+  TestResultData,
+} from './card-kinds.ts';
 import { DiffData } from './diff.ts';
 import { ProjectFilePath } from './fs.ts';
 import { GithubData } from './github.ts';
@@ -74,12 +83,34 @@ export const FileData = z.object({
 });
 export type FileData = z.infer<typeof FileData>;
 
-export const ITEM_KINDS = ['note', 'agent', 'github', 'file', 'diff'] as const;
+/** Kinds the canvas shows as windows. */
+export const CANVAS_KINDS = ['note', 'agent', 'github', 'file', 'diff'] as const;
+export type CanvasKind = (typeof CANVAS_KINDS)[number];
+
+/** Kinds that exist only as a task's cards. */
+export const CARD_KINDS = [
+  'finding',
+  'image',
+  'mockup',
+  'test_result',
+  'handoff',
+  'link',
+  'pointer',
+] as const;
+
+export const ITEM_KINDS = [...CANVAS_KINDS, ...CARD_KINDS] as const;
 export const ItemKind = z.enum(ITEM_KINDS);
 export type ItemKind = z.infer<typeof ItemKind>;
 
 /** Kinds of card that count as evidence when an agent closes a task as done. */
-export const EVIDENCE_KINDS: ReadonlySet<string> = new Set<ItemKind>(['diff', 'github']);
+export const EVIDENCE_KINDS: ReadonlySet<string> = new Set<ItemKind>([
+  'diff',
+  'github',
+  'finding',
+  'image',
+  'mockup',
+  'test_result',
+]);
 
 export const ITEM_MAX_SIZE = 10_000;
 
@@ -133,6 +164,30 @@ export type FileItem = z.infer<typeof FileItem>;
 export const DiffItem = ItemBase.extend({ kind: z.literal('diff'), data: DiffData });
 export type DiffItem = z.infer<typeof DiffItem>;
 
+export const FindingItem = ItemBase.extend({ kind: z.literal('finding'), data: FindingData });
+export type FindingItem = z.infer<typeof FindingItem>;
+
+export const ImageItem = ItemBase.extend({ kind: z.literal('image'), data: ImageData });
+export type ImageItem = z.infer<typeof ImageItem>;
+
+export const MockupItem = ItemBase.extend({ kind: z.literal('mockup'), data: MockupData });
+export type MockupItem = z.infer<typeof MockupItem>;
+
+export const TestResultItem = ItemBase.extend({
+  kind: z.literal('test_result'),
+  data: TestResultData,
+});
+export type TestResultItem = z.infer<typeof TestResultItem>;
+
+export const HandoffItem = ItemBase.extend({ kind: z.literal('handoff'), data: HandoffData });
+export type HandoffItem = z.infer<typeof HandoffItem>;
+
+export const LinkItem = ItemBase.extend({ kind: z.literal('link'), data: LinkData });
+export type LinkItem = z.infer<typeof LinkItem>;
+
+export const PointerItem = ItemBase.extend({ kind: z.literal('pointer'), data: PointerData });
+export type PointerItem = z.infer<typeof PointerItem>;
+
 /** A window on a board. `data` is validated by its kind's schema on every read and write. */
 export const BoardItem = z.discriminatedUnion('kind', [
   NoteItem,
@@ -140,8 +195,25 @@ export const BoardItem = z.discriminatedUnion('kind', [
   GithubItem,
   FileItem,
   DiffItem,
+  FindingItem,
+  ImageItem,
+  MockupItem,
+  TestResultItem,
+  HandoffItem,
+  LinkItem,
+  PointerItem,
 ]);
 export type BoardItem = z.infer<typeof BoardItem>;
+
+/** An item the canvas shows as a window. */
+export type CanvasItem = Extract<BoardItem, { kind: CanvasKind }>;
+
+const CANVAS_KIND_SET: ReadonlySet<string> = new Set(CANVAS_KINDS);
+
+export const isCanvasKind = (kind: string): kind is CanvasKind => CANVAS_KIND_SET.has(kind);
+
+/** Whether the canvas shows the item; card-only kinds are left to the task views. */
+export const isCanvasItem = (item: BoardItem): item is CanvasItem => isCanvasKind(item.kind);
 
 export interface ItemKindSpec {
   readonly data: z.ZodType;
@@ -151,6 +223,13 @@ export interface ItemKindSpec {
   /** Whether a PATCH may change `data`; agent items always point at the same agent. */
   readonly dataEditable: boolean;
 }
+
+/** Size fields of the card-only kinds, which have no window: never used for layout. */
+const CARD_SPEC = {
+  defaultSize: { width: 288, height: 240 },
+  minSize: { width: 96, height: 96 },
+  dataEditable: true,
+} as const;
 
 /** Kind registry. Adding a kind: one entry here, one member in `BoardItem`, one component. */
 export const ITEM_KIND_SPECS = {
@@ -184,6 +263,13 @@ export const ITEM_KIND_SPECS = {
     minSize: { width: 288, height: 240 },
     dataEditable: true,
   },
+  finding: { data: FindingData, ...CARD_SPEC },
+  image: { data: ImageData, ...CARD_SPEC },
+  mockup: { data: MockupData, ...CARD_SPEC },
+  test_result: { data: TestResultData, ...CARD_SPEC },
+  handoff: { data: HandoffData, ...CARD_SPEC },
+  link: { data: LinkData, ...CARD_SPEC },
+  pointer: { data: PointerData, ...CARD_SPEC },
 } as const satisfies Record<ItemKind, ItemKindSpec>;
 
 export const WINDOW_SIZES = ['small', 'medium', 'large'] as const;

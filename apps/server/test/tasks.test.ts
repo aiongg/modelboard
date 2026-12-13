@@ -1,5 +1,16 @@
-import { newItemId, newProjectId, newTaskId, TaskFeedMessage } from '@modelboard/shared';
+import {
+  FALLBACK_MODELS,
+  newAgentId,
+  newItemId,
+  newMessageId,
+  newProjectId,
+  newTaskId,
+  TaskFeedMessage,
+} from '@modelboard/shared';
 import type {
+  AgentId,
+  InternalMessageInput,
+  StartTaskSessionResponse,
   BoardSlotsResponse,
   CreateTaskResponse,
   ListTasksResponse,
@@ -9,6 +20,8 @@ import type {
 } from '@modelboard/shared';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { AgentHostClient } from '../src/agent-host/client.ts';
+import { UnavailableAgentHostClient } from '../src/agent-host/unavailable-client.ts';
 import type { TestApp } from './helpers.ts';
 import { upstreamPath } from '../src/http/machines.ts';
 import { buildTestApp, readEvents, waitFor } from './helpers.ts';
@@ -179,5 +192,48 @@ describe('tasks api', () => {
     ]) {
       expect(upstreamPath(path)).toBe(`/api${path}`);
     }
+  });
+  it('starts a session with the task packet; a retry sends it again, a second start is refused', async () => {
+    const sent: { agentId: string; input: InternalMessageInput }[] = [];
+    const host: AgentHostClient = Object.assign(new UnavailableAgentHostClient(FALLBACK_MODELS), {
+      sendMessage: (agentId: AgentId, input: InternalMessageInput) => {
+        sent.push({ agentId, input });
+        return Promise.resolve();
+      },
+    });
+    await t.close();
+    t = await buildTestApp('disabled', undefined, host);
+    const project = await openProject();
+    const created = await request(t.app)
+      .post(`/api/projects/${project.id}/tasks`)
+      .send({ id: newTaskId(), title: 'Fix the login', brief: 'It fails.' })
+      .expect(201);
+    const { task } = created.body as CreateTaskResponse;
+    const start = {
+      sessionId: newAgentId(),
+      itemId: newItemId(),
+      messageId: newMessageId(),
+      role: 'implementer',
+    };
+    const res = await request(t.app).post(`/api/tasks/${task.id}/sessions`).send(start).expect(201);
+    const { agent } = res.body as StartTaskSessionResponse;
+    expect(agent).toMatchObject({ id: start.sessionId, taskId: task.id, role: 'implementer' });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      agentId: start.sessionId,
+      input: { messageId: start.messageId, source: 'user' },
+    });
+    expect(sent[0]?.input.text).toContain('It fails.');
+
+    await request(t.app).post(`/api/tasks/${task.id}/sessions`).send(start).expect(200);
+    expect(sent[1]?.input.messageId).toBe(start.messageId);
+    await request(t.app)
+      .post(`/api/tasks/${task.id}/sessions`)
+      .send({ ...start, sessionId: newAgentId(), itemId: newItemId() })
+      .expect(409);
+    const detail = await request(t.app).get(`/api/tasks/${task.id}`).expect(200);
+    expect((detail.body as TaskDetailResponse).journal.map((e) => e.type)).toContain(
+      'session_started',
+    );
   });
 });

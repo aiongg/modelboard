@@ -1,4 +1,4 @@
-import type { BoardItem, ItemId, ProjectId } from '@modelboard/shared';
+import type { CanvasItem, ItemId, ProjectId } from '@modelboard/shared';
 import type { Router } from '../lib/routing/router.svelte.ts';
 import {
   agentPath,
@@ -17,7 +17,7 @@ export type ItemRoute = Extract<
   { readonly kind: 'agent' | 'note' | 'github' | 'file' | 'diff' }
 >;
 
-export const itemPath = (projectId: ProjectId, item: BoardItem): string => {
+export const itemPath = (projectId: ProjectId, item: CanvasItem): string => {
   switch (item.kind) {
     case 'agent':
       return agentPath(projectId, item.data.agentId);
@@ -34,9 +34,9 @@ export const itemPath = (projectId: ProjectId, item: BoardItem): string => {
 
 /** The item a route points at, if the board has it. */
 export const routedItem = (
-  items: ReadonlyMap<ItemId, BoardItem>,
+  items: ReadonlyMap<ItemId, CanvasItem>,
   route: ItemRoute,
-): BoardItem | undefined => {
+): CanvasItem | undefined => {
   switch (route.kind) {
     case 'agent':
       return [...items.values()].find(

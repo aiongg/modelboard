@@ -3,6 +3,7 @@ import type { UUID } from 'node:crypto';
 import { createSdkMcpServer, query, tool } from '@anthropic-ai/claude-agent-sdk';
 import type {
   CanUseTool,
+  HookCallback,
   ModelInfo,
   Options,
   PermissionResult,
@@ -186,6 +187,20 @@ export class ClaudeAgentSdkRuntime implements AgentRuntime {
         subagentId: opts.agentID ?? null,
         signal: opts.signal,
       });
+    const { onStop, localSettings } = spec;
+    const stop: HookCallback = (hookInput) => {
+      if (hookInput.hook_event_name !== 'Stop' || onStop === null) return Promise.resolve({});
+      const verdict = onStop({
+        lastAssistantMessage: hookInput.last_assistant_message ?? null,
+        backgroundWork: (hookInput.background_tasks?.length ?? 0) > 0,
+      });
+      return Promise.resolve(verdict.block ? { decision: 'block', reason: verdict.reason } : {});
+    };
+    const instructions = localSettings?.instructions ?? null;
+    const append =
+      instructions === null
+        ? spec.systemPromptAppend
+        : `${spec.systemPromptAppend}\n\n${instructions}`;
     const options: Options = {
       cwd: spec.cwd,
       model: spec.model,
@@ -193,7 +208,12 @@ export class ClaudeAgentSdkRuntime implements AgentRuntime {
       permissionMode: 'auto',
       canUseTool,
       askWhenAutoModeCannotCheck: true,
-      systemPrompt: { type: 'preset', preset: 'claude_code', append: spec.systemPromptAppend },
+      systemPrompt: { type: 'preset', preset: 'claude_code', append },
+      ...(onStop !== null && { hooks: { Stop: [{ hooks: [stop] }] } }),
+      ...(localSettings !== null && {
+        settingSources: ['user', 'project'],
+        ...(localSettings.settings !== null && { settings: localSettings.settings }),
+      }),
       includePartialMessages: true,
       env: sessionEnv(spec.configDir),
       pathToClaudeCodeExecutable: this.#options.claudeBin,

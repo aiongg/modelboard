@@ -8,9 +8,12 @@ import type {
   InternalSummarizeResponse,
   ModelOption,
   SlashCommand,
+  Timestamp,
 } from '@modelboard/shared';
 import type { ImageMediaType } from '@modelboard/core';
 import { z } from 'zod';
+import type { StopCheck, StopVerdict } from '../sessions/turn-protocol.ts';
+import type { LocalSettings } from './local-settings.ts';
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
@@ -33,7 +36,11 @@ export type RuntimeOutput =
    * The session started or finished working. Authoritative for when a turn is over, and the only
    * sign of a turn the session starts by itself (after a background task finished).
    */
-  | { type: 'busy'; busy: boolean };
+  | { type: 'busy'; busy: boolean }
+  /** The account's usage limit refused a request; `resetsAt` when the limit lifts, if known. */
+  | { type: 'limit'; resetsAt: Timestamp | null }
+  /** Claude Code summarised the conversation to free context. */
+  | { type: 'compacted'; trigger: 'manual' | 'auto' };
 
 export interface PermissionAsk {
   toolName: string;
@@ -49,7 +56,10 @@ export interface PermissionAsk {
   signal: AbortSignal;
 }
 
-export type PermissionAnswer = { behavior: 'allow' } | { behavior: 'deny'; message: string };
+/** `updatedInput` replaces the tool's input, e.g. to carry the answers to `AskUserQuestion`. */
+export type PermissionAnswer =
+  | { behavior: 'allow'; updatedInput?: Record<string, unknown> }
+  | { behavior: 'deny'; message: string };
 
 export interface ToolOutcome {
   text: string;
@@ -102,6 +112,13 @@ export interface SessionSpec {
    */
   usageBaseline: AgentUsage | null;
   canUseTool: (ask: PermissionAsk) => Promise<PermissionAnswer>;
+  /** Decides whether the model may end its turn (the Stop hook); null lets every turn end. */
+  onStop: ((check: StopCheck) => StopVerdict) | null;
+  /**
+   * Null: Claude Code reads the project's local settings itself, hooks included. Set: it leaves
+   * out the local setting source and the session applies these instead (no hooks).
+   */
+  localSettings: LocalSettings | null;
 }
 
 export interface SessionHooks {

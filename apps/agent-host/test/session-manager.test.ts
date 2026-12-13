@@ -26,12 +26,15 @@ import {
 } from '@modelboard/core';
 import {
   handoffWritten,
+  hostToolName,
   isHandoffTurn,
   isProvisionalSeq,
   newAgentId,
   newItemId,
   newMessageId,
   newProjectId,
+  newTaskId,
+  permissionDecisionOf,
   toTimestamp,
 } from '@modelboard/shared';
 import type {
@@ -42,7 +45,9 @@ import type {
   ItemId,
   MessageId,
   PermissionRequestId,
+  TaskId,
   Timestamp,
+  WorkerTaskSignal,
 } from '@modelboard/shared';
 import { pino } from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -58,6 +63,9 @@ import { SessionManager } from '../src/sessions/session-manager.ts';
 import { mergeTranscript, toTranscriptMark } from '../src/sessions/transcript-merge.ts';
 import { accountConfigDirs, transcriptPath } from '../src/sessions/transcripts.ts';
 import { TurnSlots } from '../src/sessions/turn-slots.ts';
+import { PROTOCOL_REASON } from '../src/sessions/turn-protocol.ts';
+import { TaskSessions } from '../src/supervisor/task-sessions.ts';
+import type { StartTaskSession } from '../src/supervisor/task-sessions.ts';
 import { FakeRuntime } from './fakes.ts';
 import type { FakeSession } from './fakes.ts';
 import {
@@ -122,6 +130,7 @@ const setup = async (maxRunning = 6) => {
     logger,
   );
   const records = new AgentRecords(repos, bus, systemClock, files);
+  const signals: { agentId: AgentId; signal: WorkerTaskSignal }[] = [];
   const manager = new SessionManager({
     runtime,
     records,
@@ -140,6 +149,9 @@ const setup = async (maxRunning = 6) => {
     defaultConfigDir,
     systemPromptAppend: 'note',
     toolsFor: () => [],
+    taskSignal: (agentId, signal) => {
+      signals.push({ agentId, signal });
+    },
   });
   const { project } = await useCases.projects.openProject({
     id: newProjectId(),
@@ -211,6 +223,8 @@ const setup = async (maxRunning = 6) => {
     return session;
   };
   return {
+    db,
+    signals,
     turnSent,
     records,
     repos,
@@ -1054,12 +1068,228 @@ describe('SessionManager', () => {
       },
       createdAt: now,
     });
-    expect(await recoverAgents(t.repos, t.records, 'Interrupted: agent host restarted.')).toBe(1);
+    expect(
+      await recoverAgents(t.repos, t.records, 'Interrupted: agent host restarted.'),
+    ).toHaveLength(1);
     expect((await t.agentOf(agent.id)).status).toBe('idle');
     const entries = await t.entriesOf(agent.id);
     expect(entries).toMatchObject([
       { kind: 'permission_request', decision: 'denied' },
       { kind: 'notice', text: 'Interrupted: agent host restarted.' },
     ]);
+  });
+});
+
+describe('sessions on a task', () => {
+  type T = Awaited<ReturnType<typeof setup>>;
+  const onTask = async (t: T) => {
+    const { task } = await t.useCases.tasks.createTask(
+      t.project.id,
+      { id: newTaskId(), title: 'Fix the build' },
+      'owner',
+    );
+    const agent = await t.newAgent();
+    await t.db.updateTable('agents').set({ task_id: task.id }).where('id', '=', agent.id).execute();
+    return { task, agent };
+  };
+  const host = (t: T, start: StartTaskSession = () => Promise.resolve()) =>
+    new TaskSessions({
+      repos: t.repos,
+      tasks: t.useCases.tasks,
+      items: t.useCases.items,
+      startTaskSession: start,
+      clock: systemClock,
+      logger: pino({ level: 'silent' }),
+      quietMs: 20,
+    });
+  /** Hands the signals the worker sent so far to the host, in order. */
+  const deliver = async (t: T, tasks: TaskSessions) => {
+    for (const { agentId, signal } of t.signals.splice(0)) await tasks.signal(agentId, signal);
+  };
+  const protocolCall = (name: string, id = `tu_${name}`) => ({
+    type: 'entry' as const,
+    entry: {
+      ...call(id),
+      name: hostToolName(name),
+      input: {},
+      result: { text: 'ok', isError: false },
+    },
+  });
+  const taskOf = async (t: T, id: TaskId) => {
+    const task = await t.repos.tasks.findById(id);
+    if (!task) throw new Error('missing task');
+    return task;
+  };
+
+  it('a chat gets no Stop hook and keeps every setting source', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    await t.send(agent.id, 'hi');
+    const session = await t.turnSent(0);
+    expect(session.spec.onStop).toBeNull();
+    expect(session.spec.localSettings).toBeNull();
+    session.endTurn();
+    await t.statusIs(agent.id, 'idle');
+    expect(t.signals).toEqual([]);
+  });
+
+  it('hands off: the session ends and the next one starts on the same task', async () => {
+    const t = await setup();
+    const { task, agent } = await onTask(t);
+    await t.send(agent.id, 'go on');
+    const session = await t.turnSent(0);
+    expect(session.spec.localSettings).not.toBeNull();
+    session.emit({ type: 'compacted', trigger: 'auto' }, protocolCall('handoff'));
+    expect(
+      session.spec.onStop?.({ lastAssistantMessage: 'Handed off.', backgroundWork: false }),
+    ).toEqual({ block: false });
+    session.endTurn();
+    await t.statusIs(agent.id, 'idle');
+    await vi.waitFor(() => {
+      expect(session.closed).toBe(true);
+    });
+
+    const start = vi.fn<StartTaskSession>(() => Promise.resolve());
+    await deliver(t, host(t, start));
+    const stored = await t.agentOf(agent.id);
+    expect(start).toHaveBeenCalledWith(task.id, {
+      role: null,
+      model: stored.model,
+      effort: stored.effort,
+      handoffFrom: agent.id,
+    });
+    expect((await taskOf(t, task.id)).lastTurn).toMatchObject({ kind: 'handoff' });
+    const journal = await t.repos.taskEvents.listByTask(task.id, 50);
+    expect(journal.map((e) => e.type)).toEqual(
+      expect.arrayContaining(['compacted_without_handoff', 'session_ended']),
+    );
+  });
+
+  it('holds a turn without a report once, then stalls the task and keeps the text', async () => {
+    const t = await setup();
+    const { task, agent } = await onTask(t);
+    await t.send(agent.id, 'fix it');
+    const session = await t.turnSent(0);
+    const check = { lastAssistantMessage: 'Fixed the flag.', backgroundWork: false };
+    expect(session.spec.onStop?.(check)).toEqual({ block: true, reason: PROTOCOL_REASON });
+    expect(session.spec.onStop?.(check)).toEqual({ block: false });
+    session.endTurn();
+    await t.statusIs(agent.id, 'idle');
+
+    await deliver(t, host(t));
+    expect((await taskOf(t, task.id)).stall).toMatchObject({ reason: 'no_report' });
+    const items = await t.repos.items.listByTasks([task.id]);
+    const note = items.find((item) => item.kind === 'note' && item.taskId === task.id);
+    expect(note?.data).toMatchObject({ text: 'Fixed the flag.' });
+
+    // The next turn clears the stall.
+    await t.send(agent.id, 'and report');
+    const next = await t.turnSent(0, 2);
+    next.emit(protocolCall('report', 'tu_r2'));
+    next.endTurn();
+    await t.statusIs(agent.id, 'idle');
+    await deliver(t, host(t));
+    expect((await taskOf(t, task.id)).stall).toBeNull();
+  });
+
+  it('opens permission requests as asks; an answer settles the request', async () => {
+    const t = await setup();
+    const { task, agent } = await onTask(t);
+    await t.send(agent.id, 'clean up');
+    const session = await t.turnSent(0);
+    const tasks = host(t);
+
+    const approval = session.spec.canUseTool(ask('Bash'));
+    await t.statusIs(agent.id, 'awaiting_permission');
+    await deliver(t, tasks);
+    const [opened] = await t.repos.asks.listByTasks([task.id], true);
+    expect(opened).toMatchObject({ kind: 'approval', audience: 'owner', sessionId: agent.id });
+    if (!opened) throw new Error('no ask');
+    // What the asks api does for the owner's answer.
+    await t.useCases.tasks.answerAsk(opened.id, { optionId: 'deny', text: 'Not now' }, 'owner');
+    const answered = await t.repos.asks.findById(opened.id);
+    expect(answered && permissionDecisionOf(answered)).toEqual({
+      decision: 'deny',
+      message: 'Not now',
+    });
+    expect(
+      t.manager.decidePermission(
+        agent.id,
+        opened.id as string as PermissionRequestId,
+        'deny',
+        'Not now',
+      ),
+    ).toBe(true);
+    await expect(approval).resolves.toEqual({ behavior: 'deny', message: 'Not now' });
+
+    const question = session.spec.canUseTool({
+      ...ask('AskUserQuestion'),
+      input: {
+        questions: [
+          {
+            question: 'Which?',
+            header: 'Pick',
+            options: [
+              { label: 'a', description: '' },
+              { label: 'b', description: '' },
+            ],
+            multiSelect: false,
+          },
+        ],
+      },
+    });
+    await deliver(t, tasks);
+    const [asked] = await t.repos.asks.listByTasks([task.id], true);
+    expect(asked).toMatchObject({ kind: 'question', text: 'Which?' });
+    if (!asked) throw new Error('no question');
+    await t.useCases.tasks.answerAsk(asked.id, { optionId: '2', text: '' }, 'owner');
+    t.manager.decidePermission(agent.id, asked.id as string as PermissionRequestId, 'allow');
+    await expect(question).resolves.toMatchObject({
+      behavior: 'allow',
+      updatedInput: { answers: { 'Which?': 'b' } },
+    });
+
+    session.endTurn();
+    await t.statusIs(agent.id, 'idle');
+    await deliver(t, tasks);
+    expect((await taskOf(t, task.id)).stall).toMatchObject({ reason: 'permission_denied' });
+    expect(await t.repos.asks.listByTasks([task.id], true)).toEqual([]);
+  });
+
+  it('stalls a task whose session works without output, until output comes', async () => {
+    const t = await setup();
+    const { task, agent } = await onTask(t);
+    await t.records.setStatus(agent.id, 'running');
+    const tasks = host(t);
+    await tasks.sweep();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    await tasks.sweep();
+    await vi.waitFor(async () => {
+      expect((await taskOf(t, task.id)).stall).toMatchObject({ reason: 'no_output' });
+    });
+    tasks.output(agent.id);
+    await vi.waitFor(async () => {
+      expect((await taskOf(t, task.id)).stall).toBeNull();
+    });
+  });
+
+  it('stalls the task of a session whose process died and withdraws its asks', async () => {
+    const t = await setup();
+    const { task, agent } = await onTask(t);
+    await t.send(agent.id, 'go');
+    const session = await t.turnSent(0);
+    const tasks = host(t);
+    void session.spec.canUseTool(ask('Bash'));
+    await t.statusIs(agent.id, 'awaiting_permission');
+    await deliver(t, tasks);
+    const [reset] = await recoverAgents(
+      t.repos,
+      t.records,
+      'Interrupted: the agent process stopped.',
+    );
+    if (!reset) throw new Error('not reset');
+    await tasks.processDied(reset.agent.id, reset.deniedRequests);
+    expect((await taskOf(t, task.id)).stall).toMatchObject({ reason: 'process_died' });
+    expect(await t.repos.asks.listByTasks([task.id], true)).toEqual([]);
   });
 });

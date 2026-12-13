@@ -19,16 +19,32 @@ export const DEFAULT_HANDOFF_INSTRUCTION =
 /** What a handoff the user asked for sends when they have set no instruction of their own. */
 export const DEFAULT_MANUAL_HANDOFF_INSTRUCTION = `The user asks for a handoff: they will continue this work in a new session. ${HANDOFF_REPLY}`;
 
+const TASK_HANDOFF_CALL =
+  'Call the handoff tool: a self-contained summary (the goal, decisions made and instructions ' +
+  'from the user that still apply, what is done and in progress, which files), the next step ' +
+  'and the open questions. The next session on this task starts from it. Do not change ' +
+  'anything else.';
+
+/** What a handoff turn of a session on a task sends: the next session starts from its handoff. */
+export const TASK_HANDOFF_INSTRUCTION = `Automatic request, not from the user: this session has been idle and its context is large, so the task continues in a new session. ${TASK_HANDOFF_CALL}`;
+export const TASK_MANUAL_HANDOFF_INSTRUCTION = `The user asks for a handoff: the task continues in a new session. ${TASK_HANDOFF_CALL}`;
+
 /**
- * The text a handoff turn sends: the user's own instruction for both kinds, else the built-in
- * one for an automatic or a `manual` (user-requested) handoff.
+ * The text a handoff turn sends. A chat's: the user's own instruction for both kinds, else the
+ * built-in one for an automatic or a `manual` (user-requested) handoff. A task session's asks
+ * for the handoff tool, which starts the next session on the task.
  */
 export const handoffInstruction = (
   settings: Pick<Settings, 'handoffInstruction'>,
   manual = false,
-): string =>
-  settings.handoffInstruction.trim() ||
-  (manual ? DEFAULT_MANUAL_HANDOFF_INSTRUCTION : DEFAULT_HANDOFF_INSTRUCTION);
+  onTask = false,
+): string => {
+  if (onTask) return manual ? TASK_MANUAL_HANDOFF_INSTRUCTION : TASK_HANDOFF_INSTRUCTION;
+  return (
+    settings.handoffInstruction.trim() ||
+    (manual ? DEFAULT_MANUAL_HANDOFF_INSTRUCTION : DEFAULT_HANDOFF_INSTRUCTION)
+  );
+};
 
 export const CODE_WIDTHS = ['80', '100', '120', 'none'] as const;
 /** How many columns "fit width" gives a file window's code; `none` fits the longest line. */

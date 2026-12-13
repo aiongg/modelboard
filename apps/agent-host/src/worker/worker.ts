@@ -131,6 +131,9 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
     systemPromptAppend: MODELBOARD_PROMPT_NOTE,
     toolsFor: (id) =>
       forwardedHostTools((name, args) => channel.callTool(name, args, manager.turnHops(id))),
+    taskSignal: (_, signal) => {
+      channel.sendTask(signal);
+    },
   });
   await records.get(agentId);
 

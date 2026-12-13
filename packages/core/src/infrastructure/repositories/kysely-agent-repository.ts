@@ -232,8 +232,35 @@ export class KyselyAgentRepository implements AgentRepository {
   async listHandoffDue(due: HandoffDue): Promise<Agent[]> {
     const rows = await this.db
       .selectFrom('agents')
-      .innerJoin('board_items', 'board_items.agent_id', 'agents.id')
       .selectAll('agents')
+      .where((eb) =>
+        eb.or([
+          eb.exists(
+            eb
+              .selectFrom('board_items')
+              .select('board_items.id')
+              .whereRef('board_items.agent_id', '=', 'agents.id'),
+          ),
+          eb.and([
+            eb.exists(
+              eb
+                .selectFrom('tasks')
+                .select('tasks.id')
+                .whereRef('tasks.id', '=', 'agents.task_id')
+                .where('tasks.lifecycle', '=', 'open'),
+            ),
+            eb.not(
+              eb.exists(
+                eb
+                  .selectFrom('agents as later')
+                  .select('later.id')
+                  .whereRef('later.task_id', '=', 'agents.task_id')
+                  .whereRef('later.created_at', '>', 'agents.created_at'),
+              ),
+            ),
+          ]),
+        ]),
+      )
       .where('agents.status', '=', 'idle')
       .where('agents.context_used_tokens', '>=', due.minContextTokens)
       .where('agents.last_activity_at', '<=', due.endedBefore)
@@ -310,6 +337,19 @@ export class KyselyAgentRepository implements AgentRepository {
       .returningAll()
       .executeTakeFirst();
     return row && toEntity(row);
+  }
+
+  async setTask(
+    id: AgentId,
+    taskId: TaskId,
+    role: string | null,
+    updatedAt: Timestamp,
+  ): Promise<void> {
+    await this.db
+      .updateTable('agents')
+      .set({ task_id: taskId, role, updated_at: updatedAt })
+      .where('id', '=', id)
+      .execute();
   }
 
   async updateRuntime(

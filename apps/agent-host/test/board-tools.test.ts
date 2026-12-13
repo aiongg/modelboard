@@ -57,6 +57,11 @@ describe('board tools', () => {
       {
         spawnAgents: useCases.spawnAgents,
         board: makeBoardOperations(deps, { quietMs: 0 }),
+        repos: deps.repos,
+        tasks: useCases.tasks,
+        taskSessions: useCases.taskSessions,
+        clock: systemClock,
+        onHandoff: () => Promise.resolve(),
         sendMessage: () => Promise.resolve(),
         peer: () => Promise.reject(new Error('no peer api in this test')),
       },

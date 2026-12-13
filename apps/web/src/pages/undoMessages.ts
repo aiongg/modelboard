@@ -1,7 +1,7 @@
-import type { ItemKind } from '@modelboard/shared';
+import { isCanvasKind, type CanvasKind } from '@modelboard/shared';
 import type { UndoTop } from '../lib/state/boardStore.svelte.ts';
 
-const CLOSED: Record<ItemKind, string> = {
+const CLOSED: Record<CanvasKind, string> = {
   agent: 'Chat closed',
   note: 'Note deleted',
   github: 'GitHub window closed',
@@ -16,7 +16,7 @@ const CLOSED: Record<ItemKind, string> = {
 export const undoMessage = (top: UndoTop, compact: boolean): string | null => {
   switch (top.kind) {
     case 'close':
-      return top.itemKind === null ? null : CLOSED[top.itemKind];
+      return top.itemKind === null || !isCanvasKind(top.itemKind) ? null : CLOSED[top.itemKind];
     case 'tidy':
       return 'Windows tidied';
     case 'arrange':

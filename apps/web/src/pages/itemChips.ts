@@ -1,5 +1,5 @@
 import Paperclip from '@lucide/svelte/icons/paperclip';
-import type { AgentId, ItemId, ItemKind } from '@modelboard/shared';
+import { isCanvasKind, type AgentId, type ItemId, type ItemKind } from '@modelboard/shared';
 import { BOARD_ITEM_KINDS } from '../boardItems/registry.ts';
 import type { IconComponent, ItemChipView } from '../components/types.ts';
 import type { WrittenItem } from '../lib/core/boardWrites.ts';
@@ -19,7 +19,7 @@ type Items = Pick<BoardStore, 'items'>;
 type Titles = Pick<AgentsStore, 'get'>;
 
 const kindIcon = (kind: ItemKind | null): IconComponent =>
-  (kind && BOARD_ITEM_KINDS[kind].tool?.icon) ?? Paperclip;
+  (kind !== null && isCanvasKind(kind) ? BOARD_ITEM_KINDS[kind].tool?.icon : null) ?? Paperclip;
 
 const withIcon = (chip: ItemChip): ItemChipView => ({ ...chip, icon: kindIcon(chip.kind) });
 

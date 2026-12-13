@@ -20,8 +20,10 @@ export interface HandoffSchedulerDeps {
 }
 
 /**
- * Starts automatic handoff turns (the `autoHandoff` settings). Every sweep it finds open, idle
- * chats with a large context whose last turn ended at least `handoffAfterMinutes` ago, but less
+ * Starts automatic handoff turns (the `autoHandoff` settings). A chat's turn writes its handoff
+ * as a reply; a session on a task calls the `handoff` tool, and the next session on the task
+ * starts from it. Every sweep it finds open, idle chats and the latest sessions of open tasks
+ * with a large context whose last turn ended at least `handoffAfterMinutes` ago, but less
  * than `coldAfterMinutes` (the prompt cache's lifetime), and was not itself a handoff, and asks
  * the worker of the one nearest to expiry for a handoff turn. Handoffs run one at a time, only
  * while a slot is free and no user turn waits; the worker drops one that cannot start at once.
@@ -87,7 +89,7 @@ export class HandoffScheduler {
         try {
           const answer = await this.#d.handoff(agent.id, {
             messageId: newMessageId(),
-            text: handoffInstruction(settings),
+            text: handoffInstruction(settings, false, agent.taskId !== null),
             afterActivityAt: endedAt,
             notAfter: toTimestamp(new Date(Date.parse(endedAt) + ttl)),
           });

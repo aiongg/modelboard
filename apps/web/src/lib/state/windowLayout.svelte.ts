@@ -4,7 +4,7 @@ import {
   ITEM_MAX_SIZE,
   reflowLayout,
   tidyLayout,
-  type BoardItem,
+  type CanvasItem,
   type ItemId,
   type Rect,
 } from '@modelboard/shared';
@@ -181,7 +181,7 @@ export class WindowLayout {
    * than chats are created again from the copy kept at closing, with any text not yet saved;
    * an agent's window opens again. Either write waits behind the close in the item's queue.
    */
-  #reopen(closed: BoardItem): void {
+  #reopen(closed: CanvasItem): void {
     const { items } = this.#deps;
     const board = items.board;
     if (!board || items.items.has(closed.id)) return;

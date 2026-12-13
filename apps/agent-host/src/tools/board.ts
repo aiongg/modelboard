@@ -25,21 +25,21 @@ const fieldDocs = (schema: z.ZodObject): string =>
     })
     .join('; ');
 
-const kindDocs = handlers.map((h) => `${h.kind}: ${h.description}`).join('; ');
+export const kindDocs = handlers.map((h) => `${h.kind}: ${h.description}`).join('; ');
 
-const creatable = handlers.flatMap((h) => (h.create ? [h.kind] : []));
-const createDocs = handlers
+export const creatable = handlers.flatMap((h) => (h.create ? [h.kind] : []));
+export const createDocs = handlers
   .flatMap((h) => (h.create ? [`${h.kind} { ${fieldDocs(h.create.input)} }`] : []))
   .join('; ');
-const updateDocs = handlers
+export const updateDocs = handlers
   .flatMap((h) => (h.updateData ? [`${h.kind} { ${fieldDocs(h.updateData)} }`] : []))
   .join('; ');
 const deletable = handlers.filter((h) => h.deletable).map((h) => h.kind);
 const details = handlers.flatMap((h) =>
   Object.entries(h.readDetails).map(([name, doc]) => ({ kind: h.kind, name, doc })),
 );
-const DetailName = z.enum(details.map((d) => d.name) as [string, ...string[]]);
-const detailDocs = details.map((d) => `"${d.name}" (${d.kind}) ${d.doc}`).join('; ');
+export const DetailName = z.enum(details.map((d) => d.name) as [string, ...string[]]);
+export const detailDocs = details.map((d) => `"${d.name}" (${d.kind}) ${d.doc}`).join('; ');
 
 const listSpec = {
   name: BOARD_TOOL_NAMES.list,
@@ -122,10 +122,10 @@ const SPECS: readonly { name: string; description: string; inputShape: z.ZodRawS
   deleteSpec,
 ];
 
-const ok = (value: unknown): ToolOutcome => ({ text: JSON.stringify(value) });
+export const ok = (value: unknown): ToolOutcome => ({ text: JSON.stringify(value) });
 
 /** Domain errors become tool errors the agent can act on; anything else is the host's fault. */
-const answering = async (work: () => Promise<ToolOutcome>): Promise<ToolOutcome> => {
+export const answering = async (work: () => Promise<ToolOutcome>): Promise<ToolOutcome> => {
   try {
     return await work();
   } catch (err) {

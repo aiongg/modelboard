@@ -415,10 +415,10 @@ describe('the review fixes', () => {
     const task = await create('Task');
     const at = new Date().toISOString() as Timestamp;
     await useCases.tasks.recordTurn(task.id, {
-      stall: { reason: 'error', at, detail: null },
+      stall: { reason: 'error', at, detail: null, resetsAt: null },
     });
     const after = await useCases.tasks.recordTurn(task.id, {
-      lastTurn: { kind: 'report', at, waitsOnChildren: false },
+      lastTurn: { kind: 'report', at, waitsOnChildren: false, proseQuestion: false },
       stall: undefined,
     });
     expect(after).toMatchObject({ stall: null, lastTurn: { kind: 'report' } });
