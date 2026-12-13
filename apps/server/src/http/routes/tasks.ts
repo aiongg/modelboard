@@ -2,6 +2,7 @@ import { NotFoundError } from '@modelboard/core';
 import type { TaskUseCases } from '@modelboard/core';
 import type {
   AskResponse,
+  PermissionRequestId,
   CreateTaskResponse,
   ListTasksResponse,
   TaskDependenciesResponse,
@@ -12,7 +13,6 @@ import {
   AnswerAskInput,
   AskId,
   permissionDecisionOf,
-  PermissionRequestId,
   CloseTaskInput,
   CreateTaskInput,
   ListTasksQuery,

@@ -164,8 +164,9 @@ export class TaskSessions {
 
   async #taskOf(agentId: AgentId): Promise<{ agent: Agent; task: Task } | null> {
     const agent = await this.#d.repos.agents.findById(agentId);
-    if (!agent || agent.taskId === null) return null;
-    const task = await this.#d.repos.tasks.findById(agent.taskId);
+    const taskId = agent?.taskId ?? null;
+    if (!agent || taskId === null) return null;
+    const task = await this.#d.repos.tasks.findById(taskId);
     return task ? { agent, task } : null;
   }
 

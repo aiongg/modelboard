@@ -1178,14 +1178,9 @@ describe('sessions on a task', () => {
 
     await deliver(t, host(t));
     expect((await taskOf(t, task.id)).stall).toMatchObject({ reason: 'no_report' });
-    const items = await t.repos.items.listByProject(t.project.id);
-    expect(items).toContainEqual(
-      expect.objectContaining({
-        kind: 'note',
-        taskId: task.id,
-        data: expect.objectContaining({ text: 'Fixed the flag.' }),
-      }),
-    );
+    const items = await t.repos.items.listByTasks([task.id]);
+    const note = items.find((item) => item.kind === 'note' && item.taskId === task.id);
+    expect(note?.data).toMatchObject({ text: 'Fixed the flag.' });
 
     // The next turn clears the stall.
     await t.send(agent.id, 'and report');

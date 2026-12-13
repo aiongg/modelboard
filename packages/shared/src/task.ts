@@ -278,10 +278,8 @@ export interface TaskStatusInput {
 /**
  * The task's status; the first rule that matches wins: closed, an ask for the owner (a session
  * waiting on a tool permission counts), Review, Stalled (nothing runs or waits for a slot, or a
- * running session went quiet),
- * Working, Queued, Waiting (an open
- * dependency, or the last report waits on open sub-tasks), Reported, To do (no session has
- * started a turn).
+ * running session went quiet), Working, Queued, Waiting (an open dependency, or the last report
+ * waits on open sub-tasks), Reported, To do (no session has started a turn).
  */
 export const deriveTaskStatus = ({
   task,
