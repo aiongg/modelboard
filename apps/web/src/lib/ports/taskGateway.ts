@@ -11,6 +11,8 @@ import type {
   ListTasksResponse,
   MachineId,
   ProjectId,
+  StartTaskSessionInput,
+  StartTaskSessionResponse,
   Task,
   TaskDetailResponse,
   TaskFeedMessage,
@@ -33,6 +35,8 @@ export interface TaskGateway {
   closeTask(id: TaskId, input: CloseTaskInput): Promise<Task>;
   reopenTask(id: TaskId, comment: string): Promise<Task>;
   markSeen(id: TaskId): Promise<Task>;
+  /** Starts a session on the task; the same `sessionId` again starts nothing more. */
+  startSession(id: TaskId, input: StartTaskSessionInput): Promise<StartTaskSessionResponse>;
   setDependencies(id: TaskId, dependsOn: readonly TaskId[]): Promise<void>;
   answerAsk(id: AskId, answer: AskAnswer): Promise<Ask>;
 }

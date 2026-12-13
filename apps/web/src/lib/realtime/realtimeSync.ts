@@ -32,9 +32,11 @@ export const dispatchProjectEvent = (
       return;
     case 'board.item_upserted':
       board.applyRemoteItem(event.item);
+      sinks.tasks.applyCard(event.item);
       return;
     case 'board.item_deleted':
       board.applyRemoteDelete(event.itemId);
+      sinks.tasks.applyCardDelete(event.itemId);
       return;
     case 'project.upserted':
       // Tabs come from the chat-activity feed, which hears of every project.

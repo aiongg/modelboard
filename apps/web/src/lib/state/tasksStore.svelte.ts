@@ -1,11 +1,16 @@
 import {
   byRecentActivity,
   isTaskUnread,
+  newAgentId,
   newItemId,
+  newMessageId,
   newTaskId,
   type AgentId,
+  type BoardId,
+  type BoardItem,
   type CloseTaskInput,
   type FeedAgent,
+  type ItemId,
   type MachineId,
   type ProjectId,
   type Task,
@@ -34,11 +39,14 @@ import {
   type FeedState,
   type StatusSources,
 } from '../core/taskFeed.ts';
+import { cardsWithWrites, withCard } from '../core/taskRail.ts';
 import { tasksWithWrites } from '../core/taskWrites.ts';
 import { errorMessage } from '../ports/errors.ts';
 import type { KeyedStorage } from '../ports/keyedStorage.ts';
 import type { TaskGateway } from '../ports/taskGateway.ts';
 import type { AsksStore } from './asksStore.svelte.ts';
+import type { SaveQueue } from '../sync/saveQueue.ts';
+import { TEXT_DEBOUNCE_MS } from '../sync/saveQueue.ts';
 import type { PendingWrites } from './pendingWrites.svelte.ts';
 
 /** How many "last opened here" times the device keeps. */
@@ -52,6 +60,8 @@ export interface TasksStoreDeps {
   readonly machineOf: (projectId: ProjectId) => MachineId | null;
   /** When each task or chat was last opened on this device, by `navKey`. */
   readonly opened: KeyedStorage<Timestamp>;
+  /** The board writes queue, which carries card writes (notes added or edited in the rail). */
+  readonly cards: Pick<SaveQueue, 'enqueue' | 'flush' | 'isPending' | 'pendingOps'>;
 }
 
 /** A task or chat, as the side nav and the board name them. */
@@ -170,10 +180,83 @@ export class TasksStore {
     return this.#details.get(id);
   }
 
+  /** Reads the task view's data; the owner's card writes not sent yet show over its cards. */
   async loadDetail(id: TaskId): Promise<void> {
     const detail = await this.#deps.gateway.getTask(id);
-    this.#details.set(id, detail);
+    const cards = cardsWithWrites(detail.cards, id, this.#deps.cards.pendingOps(), nowTimestamp());
+    this.#details.set(id, { ...detail, cards });
     this.applyTask(detail.task);
+  }
+
+  /** Reads every loaded task view's data again, e.g. after the stream reconnected. */
+  reloadDetails(): void {
+    for (const id of this.#details.keys()) void this.loadDetail(id).catch(() => undefined);
+  }
+
+  /** A card from the project's stream; one with an unsent local write keeps the local copy. */
+  applyCard(card: BoardItem): void {
+    if (this.#deps.cards.isPending(card.id)) return;
+    for (const [id, detail] of this.#details) {
+      if (card.taskId !== id && !detail.cards.some((c) => c.id === card.id)) continue;
+      this.#details.set(id, { ...detail, cards: withCard(detail.cards, id, card) });
+    }
+  }
+
+  applyCardDelete(cardId: ItemId): void {
+    if (this.#deps.cards.isPending(cardId)) return;
+    for (const [id, detail] of this.#details) {
+      if (!detail.cards.some((c) => c.id === cardId)) continue;
+      this.#details.set(id, { ...detail, cards: detail.cards.filter((c) => c.id !== cardId) });
+    }
+  }
+
+  /** The owner typed in a note card; sent after a pause in typing. */
+  editNote(taskId: TaskId, cardId: ItemId, text: string): void {
+    const patch = { data: { text } };
+    this.#cardWrite(taskId, { kind: 'updateItem', itemId: cardId, patch }, TEXT_DEBOUNCE_MS);
+  }
+
+  /** The owner left the note's editor: its text goes now. */
+  commitNote(cardId: ItemId): void {
+    this.#deps.cards.flush(cardId);
+  }
+
+  /** Adds an empty note card to the task, on the project's board `boardId`. Returns its id. */
+  addNote(taskId: TaskId, boardId: BoardId): ItemId {
+    const itemId = newItemId();
+    const input = { id: itemId, kind: 'note' as const, taskId, data: { text: '' } };
+    this.#cardWrite(taskId, { kind: 'createItem', itemId, boardId, input }, 0);
+    return itemId;
+  }
+
+  #cardWrite(taskId: TaskId, op: Parameters<SaveQueue['enqueue']>[0], debounceMs: number): void {
+    const detail = this.#details.get(taskId);
+    if (detail) {
+      const cards = cardsWithWrites(detail.cards, taskId, [op], nowTimestamp());
+      this.#details.set(taskId, { ...detail, cards });
+    }
+    this.#deps.cards.enqueue(op, { debounceMs });
+  }
+
+  /**
+   * Starts the to-do's first session, `note` added to its packet. Returns the session's id; it
+   * shows once the server has it.
+   */
+  start(id: TaskId, note?: string): AgentId {
+    const sessionId = newAgentId();
+    const input = {
+      sessionId,
+      messageId: newMessageId(),
+      itemId: newItemId(),
+      ...(note !== undefined && note.trim() !== '' && { note }),
+    };
+    this.#deps.writes.push({ kind: 'start', taskId: id, input });
+    return sessionId;
+  }
+
+  /** A start of the task's session is on its way to the server. */
+  starting(id: TaskId): boolean {
+    return this.#deps.writes.pending.some((w) => w.kind === 'start' && w.taskId === id);
   }
 
   /** Closed tasks of this instance and each of `machines`, newest closure first. */

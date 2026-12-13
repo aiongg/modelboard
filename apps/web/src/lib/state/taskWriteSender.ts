@@ -1,10 +1,12 @@
-import type { Ask, BoardSlot, MachineId, Task } from '@modelboard/shared';
+import type { Agent, Ask, BoardSlot, MachineId, Task } from '@modelboard/shared';
 import type { TaskWrite } from '../core/taskWrites.ts';
 import type { BoardSlotGateway, TaskGateway } from '../ports/taskGateway.ts';
 
 /** Where the server's answers to writes go. */
 export interface WriteAnswers {
   task(task: Task): void;
+  /** A session a start made. */
+  agent(agent: Agent): void;
   ask(ask: Ask, machine: MachineId | null): void;
   slots(slots: readonly BoardSlot[]): void;
   /** The machine an ask lives on. */
@@ -30,6 +32,9 @@ export const taskWriteSender =
         return;
       case 'seen':
         answers.task(await tasks.markSeen(write.taskId));
+        return;
+      case 'start':
+        answers.agent((await tasks.startSession(write.taskId, write.input)).agent);
         return;
       case 'answer': {
         const ask = await tasks.answerAsk(write.askId, write.answer);

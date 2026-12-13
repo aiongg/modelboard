@@ -42,8 +42,26 @@ export const itemLabel = (
           item.data.selection ? `:${selectionRange(item.data.selection)}` : ''
         }`,
       };
-    default:
-      return { kind: item.kind, title: 'Card' };
+    case 'finding':
+      return { kind: 'finding', title: item.data.claim };
+    case 'image':
+      return { kind: 'image', title: item.data.caption || fileName(item.data.path) };
+    case 'mockup':
+      return { kind: 'mockup', title: item.data.title };
+    case 'test_result':
+      return { kind: 'test_result', title: item.data.command };
+    case 'handoff':
+      return { kind: 'handoff', title: noteFirstLine(item.data.summary) ?? 'Handoff' };
+    case 'link':
+      return { kind: 'link', title: item.data.title };
+    case 'pointer': {
+      const target = item.data.target;
+      const where =
+        target.kind === 'file'
+          ? `${fileName(target.path)}${target.range ? `:${selectionRange(target.range)}` : ''}`
+          : 'a card';
+      return { kind: 'pointer', title: noteFirstLine(item.data.note) ?? where };
+    }
   }
 };
 
