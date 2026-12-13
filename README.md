@@ -1,6 +1,6 @@
 # Modelboard
 
-An infinite canvas for working with several Claude agents at once. Each agent has its own window next to sticky notes, grouped into one project per folder. It works on phones, and agents keep running through server restarts and deploys.
+A board for working with several Claude agents at once. Work is organised as tasks: each task has its chat with the agent working on it and a context rail of notes, cards and sub-tasks, and quick questions stay plain chats. Projects are folders. It works on phones, and agents keep running through server restarts and deploys.
 
 It is a single-user app that runs agents on your own machine, with your own Claude login and file access. Keep it on a private network.
 
@@ -76,7 +76,7 @@ Agents can list, read and message agents on other instances. The hub's agents re
 | `WORKER_SHELL`       | zsh     | Login shell that starts each agent                  |
 | `AGENT_IDLE_TIMEOUT` | 15 min  | How long an idle agent process stays up             |
 | `CLAUDE_BIN`         |         | Path to `claude`, if it is not on `PATH`            |
-| `GH_BIN`             |         | Path to `gh` for GitHub windows, if not on `PATH`   |
+| `GH_BIN`             |         | Path to `gh` for GitHub items, if not on `PATH`     |
 | `CLAUDE_ACCOUNT_CMD` |         | Optional command that lists several Claude accounts |
 | `DEV_ALLOWED_HOSTS`  |         | Extra hosts the dev server accepts                  |
 | `BUILD_WRAPPER`      |         | Command the deploy script runs the build under      |
