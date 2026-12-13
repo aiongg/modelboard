@@ -350,6 +350,7 @@ export class SessionManager {
     const agent = await records.get(agentId);
     if (
       agent.status !== 'idle' ||
+      agent.closedAt !== null ||
       agent.claudeSessionId === null ||
       agent.lastActivityAt !== input.afterActivityAt ||
       isHandoffTurn(agent) ||

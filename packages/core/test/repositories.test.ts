@@ -337,6 +337,16 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
         })
       ).map((a) => a.id),
     ).toEqual([due.id]);
+    // A closed chat gets no automatic handoff.
+    await repos.agents.setClosed(due.id, time(11), time(11));
+    expect(
+      await repos.agents.listHandoffDue({
+        endedBefore: time(20),
+        endedAfter: time(5),
+        minContextTokens: 150_000,
+      }),
+    ).toEqual([]);
+    await repos.agents.setClosed(due.id, null, time(12));
 
     const pickup: PickupSnapshot = {
       agentId: notDue.id,

@@ -139,6 +139,35 @@ describe('api', () => {
     expect(after.body).toMatchObject({ items: [], agents: [{ id: agentId }] });
   });
 
+  it('closes a chat and stops its agent, however often retried; a message reopens it', async () => {
+    const stopped: AgentId[] = [];
+    const host: AgentHostClient = Object.assign(new UnavailableAgentHostClient(FALLBACK_MODELS), {
+      stop: (agentId: AgentId) => {
+        stopped.push(agentId);
+        return Promise.resolve();
+      },
+      sendMessage: () => Promise.resolve(),
+    });
+    await t.close();
+    t = await buildTestApp('disabled', undefined, host);
+    const { project } = await openProject();
+    const agentId = newAgentId();
+    await request(t.app).post(`/api/projects/${project.id}/agents`).send({ agentId }).expect(201);
+    const close = (id: AgentId) => request(t.app).post(`/api/agents/${id}/close`).send({});
+    const first = await close(agentId).expect(200);
+    const again = await close(agentId).expect(200);
+    expect(first.body).toMatchObject({ agent: { id: agentId, closedAt: expect.any(String) } });
+    expect(again.body).toEqual(first.body);
+    expect(stopped).toEqual([agentId, agentId]);
+    await close(newAgentId()).expect(404);
+
+    await request(t.app)
+      .post(`/api/agents/${agentId}/messages`)
+      .send({ messageId: newMessageId(), text: 'back' })
+      .expect(202);
+    expect(await t.repos.agents.findById(agentId)).toMatchObject({ closedAt: null });
+  });
+
   it('starts a pickup chat only when the user continues, with the old chat once', async () => {
     const sent: { agentId: string; input: InternalMessageInput }[] = [];
     let hostDown = false;

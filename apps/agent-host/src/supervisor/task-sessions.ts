@@ -180,7 +180,10 @@ export class TaskSessions {
     if (MID_TURN.includes(agent.status) || !this.#handoffs.delete(agent.id)) return;
     void this.#serial(agent.id, async () => {
       const found = await this.#taskOf(agent.id);
-      if (found?.task.lifecycle === 'open') await this.#startNext(found.agent, found.task);
+      // A turn that ended stalled waits for the owner, as a signalled one does.
+      if (found?.task.lifecycle === 'open' && found.task.stall === null) {
+        await this.#startNext(found.agent, found.task);
+      }
     });
   }
 

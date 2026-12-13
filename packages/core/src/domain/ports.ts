@@ -98,17 +98,18 @@ export interface AgentRepository {
   findById(id: AgentId): Promise<Agent | undefined>;
   /** The tasks' sessions, oldest first. */
   listByTasks(taskIds: readonly TaskId[]): Promise<Agent[]>;
-  /** Agents without a task in every project, newest activity first, at most `limit`. */
+  /** Open chats (no task, not closed) in every project, newest activity first, at most `limit`. */
   listChats(limit: number): Promise<Agent[]>;
   /**
    * In every project: of the newest `chatLimit` chats (as `listChats` orders them), those in a
-   * turn or that have finished one; and every agent waiting for a permission decision.
+   * turn or that have finished one; and every agent not in a closed chat waiting for a
+   * permission decision.
    */
   listActivity(chatLimit: number): Promise<ChatActivity[]>;
   /** Agents in any project whose status is one of `statuses`. */
   listByStatus(statuses: readonly AgentStatus[]): Promise<Agent[]>;
   /**
-   * Idle chats and idle latest sessions of open tasks, whose last turn ended in
+   * Idle open chats and idle latest sessions of open tasks, whose last turn ended in
    * (`endedAfter`, `endedBefore`], with at least `minContextTokens` of context, and whose last
    * turn was not a handoff.
    */
@@ -128,6 +129,8 @@ export interface AgentRepository {
    * The one browser-owned field the host writes too: conditional, so a rename always wins.
    */
   setTitleIfDefault(id: AgentId, title: string, updatedAt: Timestamp): Promise<Agent | undefined>;
+  /** Closes (a time) or reopens (null) a chat; the api is its one writer. */
+  setClosed(id: AgentId, closedAt: Timestamp | null, updatedAt: Timestamp): Promise<void>;
   /** Makes a chat a session of `taskId`; written only by task use cases. */
   setTask(id: AgentId, taskId: TaskId, role: string | null, updatedAt: Timestamp): Promise<void>;
 }

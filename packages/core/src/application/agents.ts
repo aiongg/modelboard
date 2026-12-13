@@ -10,6 +10,7 @@ import type {
   Agent,
   AgentId,
   AgentPendingPickup,
+  BoardSlot,
   ChatActivity,
   CreateAgentInput,
   PeerAgent,
@@ -23,7 +24,7 @@ import type {
   ProjectId,
 } from '@modelboard/shared';
 import { buildAgent, changesRuntimeConfig } from '../domain/agent.ts';
-import { ConflictError, NotFoundError } from '../domain/errors.ts';
+import { ConflictError, InvalidInputError, NotFoundError } from '../domain/errors.ts';
 import type { AccountDirectory } from '../domain/ports.ts';
 import type { CoreDeps } from './deps.ts';
 import { buildPickupContext } from './pickup.ts';
@@ -60,9 +61,37 @@ export const makeAgentUseCases = ({
   tx,
   clock,
   events,
+  boardEvents,
   accounts,
   transcripts,
 }: CoreDeps) => {
+  /**
+   * Closes (a time) or reopens (null) a chat and publishes it; a closed chat also leaves the
+   * board. Writes nothing when the chat already is so.
+   */
+  const setClosed = async (id: AgentId, closing: boolean): Promise<Agent> => {
+    const { agent, changed, slots } = await tx.run(async (r) => {
+      const existing = await r.agents.findById(id);
+      if (!existing) throw new NotFoundError('agent', id);
+      if (existing.taskId !== null) {
+        throw new InvalidInputError(`Agent ${id} is a session of a task, not a chat`);
+      }
+      let slots: BoardSlot[] | null = null;
+      if (closing) {
+        const removed = await r.boardSlots.remove([{ kind: 'chat', id, machine: null }]);
+        if (removed > 0) slots = await r.boardSlots.list();
+      }
+      if ((existing.closedAt !== null) === closing) return { agent: existing, changed: false, slots };
+      const now = clock.now();
+      const closedAt = closing ? now : null;
+      await r.agents.setClosed(id, closedAt, now);
+      return { agent: { ...existing, closedAt, updatedAt: now }, changed: true, slots };
+    });
+    if (changed) events.publish(agent.projectId, { type: 'agent.upserted', agent });
+    if (slots) boardEvents.publishBoard({ type: 'board.slots', slots });
+    return agent;
+  };
+
   /** Inserts the agent unless it exists; publishes it when inserted. */
   const insertAgent = async (
     projectId: ProjectId,
@@ -248,7 +277,16 @@ export const makeAgentUseCases = ({
       return result;
     },
 
-    /** The newest chats and the sessions of open tasks, as agents on other machines see them. */
+    /**
+     * The owner is done with the chat: it leaves the chat lists, activity, peers, automatic
+     * handoffs and the board. Retry-safe. The caller stops its agent.
+     */
+    closeChat: (id: AgentId): Promise<Agent> => setClosed(id, true),
+
+    /** Brings a closed chat back; a message to a closed chat does this first. Retry-safe. */
+    reopenChat: (id: AgentId): Promise<Agent> => setClosed(id, false),
+
+    /** The newest open chats and the sessions of open tasks, as agents on other machines see them. */
     listForPeers: async (): Promise<PeerAgent[]> => {
       const [chats, tasks, projects] = await Promise.all([
         repos.agents.listChats(TASK_FEED_CHATS_MAX),
@@ -263,7 +301,8 @@ export const makeAgentUseCases = ({
     /** An agent's status and last reply, as another agent reads them. */
     readForPeer: async (id: AgentId): Promise<PeerAgentDetail> => {
       const agent = await repos.agents.findById(id);
-      if (!agent) throw new NotFoundError('agent', id);
+      // A closed chat is out of other agents' reach, as if it were gone.
+      if (!agent || agent.closedAt !== null) throw new NotFoundError('agent', id);
       const [project, replies] = await Promise.all([
         repos.projects.findById(agent.projectId),
         transcripts.listRecent(id, 1, ['assistant_text']),

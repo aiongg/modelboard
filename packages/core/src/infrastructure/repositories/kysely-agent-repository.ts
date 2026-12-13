@@ -137,6 +137,7 @@ export class KyselyAgentRepository implements AgentRepository {
       .selectFrom('agents')
       .selectAll()
       .where('task_id', 'is', null)
+      .where('closed_at', 'is', null)
       .orderBy((eb) => eb.fn.coalesce('last_activity_at', 'created_at'), 'desc')
       .orderBy('id')
       .limit(limit)
@@ -169,6 +170,7 @@ export class KyselyAgentRepository implements AgentRepository {
                 .selectFrom('agents as chat')
                 .select('chat.id')
                 .where('chat.task_id', 'is', null)
+                .where('chat.closed_at', 'is', null)
                 .orderBy((o) => o.fn.coalesce('chat.last_activity_at', 'chat.created_at'), 'desc')
                 .orderBy('chat.id')
                 .limit(chatLimit),
@@ -181,6 +183,7 @@ export class KyselyAgentRepository implements AgentRepository {
           eb('agents.status', '=', 'awaiting_permission'),
         ]),
       )
+      .where('agents.closed_at', 'is', null)
       .orderBy('agents.created_at')
       .orderBy('agents.id')
       .execute();
@@ -216,7 +219,7 @@ export class KyselyAgentRepository implements AgentRepository {
       .selectAll('agents')
       .where((eb) =>
         eb.or([
-          eb('agents.task_id', 'is', null),
+          eb.and([eb('agents.task_id', 'is', null), eb('agents.closed_at', 'is', null)]),
           eb.and([
             eb.exists(
               eb
@@ -317,6 +320,14 @@ export class KyselyAgentRepository implements AgentRepository {
       .executeTakeFirst();
     if (row) await this.search?.reindexAgent(id);
     return row && toEntity(row);
+  }
+
+  async setClosed(id: AgentId, closedAt: Timestamp | null, updatedAt: Timestamp): Promise<void> {
+    await this.db
+      .updateTable('agents')
+      .set({ closed_at: closedAt, updated_at: updatedAt })
+      .where('id', '=', id)
+      .execute();
   }
 
   async setTask(

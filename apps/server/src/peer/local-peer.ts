@@ -58,6 +58,7 @@ export class LocalPeer {
       );
     }
     const target = await this.agents.getAgent(id);
+    if (target.closedAt !== null) throw new ApiHttpError('not_found', `agent ${id} not found`);
     const reservation = this.limit.reserve(
       {
         machineId: peer?.machineId ?? null,

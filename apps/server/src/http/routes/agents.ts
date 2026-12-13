@@ -34,6 +34,16 @@ export const agentsRouter = (
     res.json(response);
   });
 
+  /** Closes a chat and stops its agent. A repeat stops it again, which changes nothing. */
+  router.post('/:id/close', async (req, res) => {
+    const id = parseWith(AgentId, req.params.id);
+    const agent = await agents.closeChat(id);
+    // A host that is down has no turn of the chat running.
+    await ignoreHostDown(host.stop(id), req.log);
+    const response: AgentResponse = { agent };
+    res.json(response);
+  });
+
   router.post('/:id/pickup', async (req, res) => {
     const id = parseWith(AgentId, req.params.id);
     const input = parseWith(PickUpAgentInput, req.body);
@@ -67,7 +77,9 @@ export const agentsRouter = (
   router.post('/:id/messages', async (req, res) => {
     const id = parseWith(AgentId, req.params.id);
     const input = parseWith(SendMessageInput, req.body);
-    const agent = await agents.getAgent(id);
+    let agent = await agents.getAgent(id);
+    // A message to a closed chat brings it back.
+    if (agent.closedAt !== null) agent = await agents.reopenChat(id);
     const { messageId } = input;
     if (input.handoff === true) {
       await host.sendMessage(id, {
