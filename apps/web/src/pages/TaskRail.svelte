@@ -2,7 +2,9 @@
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import {
     isTaskUnread,
+    taskKey,
     type AgentEntry,
+    type BoardSlotRef,
     type AgentId,
     type BoardItem,
     type DiffData,
@@ -36,10 +38,12 @@
   } from '../lib/core/taskRail.ts';
   import type { WrittenItem } from '../lib/core/boardWrites.ts';
   import { groupTranscript, type AttachedItem } from '../lib/core/transcript.ts';
+  import type { MergeCandidate } from '../lib/core/taskMerge.ts';
   import { formatAge, formatElapsed } from '../lib/core/usage.ts';
   import { taskPath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
+    getBoardSlotsStore,
     getBoardStores,
     getDiffStores,
     getFilesStores,
@@ -64,9 +68,11 @@
   interface Props {
     taskId: TaskId;
     nav: RailNavigation;
+    /** Small screens: pickers show as bottom sheets. */
+    compact?: boolean;
   }
 
-  let { taskId, nav }: Props = $props();
+  let { taskId, nav, compact = false }: Props = $props();
 
   const tasks = getTasksStore();
   const projects = getProjectsStore();
@@ -76,6 +82,7 @@
   const diffStores = getDiffStores();
   const github = getGithubStore();
   const router = getRouter();
+  const slots = getBoardSlotsStore();
 
   const task = $derived(tasks.task(taskId));
   const projectId = $derived(task?.projectId);
@@ -147,6 +154,21 @@
     subTaskRows(taskId, [...(detail?.children ?? []), ...tasks.open.filter((t) => t.parentId)]),
   );
 
+  const projectKey = $derived(projectId ? (projects.all.get(projectId)?.key ?? '?') : '?');
+
+  /** The project's other open tasks, latest changed first. */
+  const mergeCandidates: readonly MergeCandidate[] = $derived(
+    tasks.open
+      .filter((t) => t.projectId === projectId && t.id !== taskId && t.number > 0)
+      .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
+      .map((t) => ({
+        id: t.id,
+        key: taskKey(projectKey, t.number),
+        title: t.title,
+        aliases: t.aliases,
+      })),
+  );
+
   const view: ContextRailView = $derived.by(() => {
     const notes = railNotes(cards);
     const shown = task;
@@ -163,6 +185,8 @@
       starred: shown?.starred ?? false,
       ownerReview: shown?.ownerReview ?? false,
       canHandOff: live !== undefined && shown?.lifecycle === 'open',
+      key: shown ? taskKey(projectKey, shown.number) : '',
+      mergeCandidates,
       subTasks: subTasks.mine.map(taskRow),
       agentSubTasks: subTasks.byAgents.map(taskRow),
       cards: railCards(cards).map(({ card, version }) => ({
@@ -228,6 +252,24 @@
     },
     onHandOff: () => {
       if (live) agents.handOff(live.id);
+    },
+    onMerge: (into) => {
+      if (!projectId) return;
+      // The target takes the merged task's board slot, unless it has one: done here, since a
+      // task on another machine is on this instance's board.
+      const ref: BoardSlotRef = {
+        kind: 'task',
+        id: taskId,
+        machine: projects.machineOf(projectId),
+      };
+      const index = slots.slotOf(ref);
+      tasks.merge(taskId, into);
+      if (index !== null) {
+        const target: BoardSlotRef = { ...ref, id: into };
+        slots.remove(ref);
+        if (!slots.isPinned(target)) slots.place(target, index);
+      }
+      router.navigate(taskPath(into), { replace: true });
     },
     onOpen: (target) => {
       nav.open(target);
@@ -445,6 +487,7 @@
   contentTitle={current ? targetTitle(current) : ''}
   contentAction={current?.kind === 'task' ? openTask : undefined}
   onBack={nav.back}
+  {compact}
 />
 
 <style>

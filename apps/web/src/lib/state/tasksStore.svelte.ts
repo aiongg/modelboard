@@ -333,6 +333,21 @@ export class TasksStore {
     if (closed) this.closed = { ...this.closed, data: closed.filter((t) => t.id !== id) };
   }
 
+  /**
+   * Merges task `id` into `into`, of the same project: its sessions, cards and sub-tasks move
+   * there, and it closes.
+   */
+  merge(id: TaskId, into: TaskId): void {
+    this.#deps.writes.push({ kind: 'merge', taskId: id, into, at: nowTimestamp() });
+  }
+
+  /** A merge went through: both tasks, and the merged-into task's view read again. */
+  applyMerge(task: Task, merged: Task): void {
+    this.applyTask(merged);
+    this.applyTask(task);
+    if (this.#details.has(task.id)) void this.loadDetail(task.id).catch(() => undefined);
+  }
+
   /** The owner opened the task: its report is read. */
   markSeen(id: TaskId): void {
     const task = this.task(id);

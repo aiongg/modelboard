@@ -35,6 +35,13 @@ export type TaskWrite =
       readonly at: Timestamp;
     }
   | { readonly kind: 'reopen'; readonly taskId: TaskId; readonly comment: string }
+  /** Merges the task into `into`: its sessions, cards and sub-tasks move there, and it closes. */
+  | {
+      readonly kind: 'merge';
+      readonly taskId: TaskId;
+      readonly into: TaskId;
+      readonly at: Timestamp;
+    }
   | { readonly kind: 'seen'; readonly taskId: TaskId; readonly at: Timestamp }
   /** Starts a session; `input.sessionId` makes a repeat start nothing more. */
   | { readonly kind: 'start'; readonly taskId: TaskId; readonly input: StartTaskSessionInput }
@@ -95,6 +102,7 @@ const draftTask = (write: Extract<TaskWrite, { kind: 'create' }>): Task => ({
   lastTurn: null,
   stall: null,
   seenAt: write.at,
+  mergedInto: null,
   createdAt: write.at,
   updatedAt: write.at,
 });
@@ -140,6 +148,19 @@ export const withTaskWrites = (
       case 'seen':
         if (shown.seenAt === null || shown.seenAt < write.at)
           shown = { ...shown, seenAt: write.at };
+        break;
+      case 'merge':
+        if (shown.mergedInto !== null) break;
+        shown = {
+          ...shown,
+          lifecycle: 'dropped',
+          closedBy: 'owner',
+          closedAt: write.at,
+          closeSummary: null,
+          closeEvidence: [],
+          review: null,
+          mergedInto: write.into,
+        };
         break;
     }
   }
@@ -204,23 +225,53 @@ export const mergeFeedAgent = <T extends Pick<FeedAgent, 'taskId' | 'role'>>(
       };
 
 /**
- * Agents with the pending adoptions and closes applied: a chat being made a task shows as its
- * session, a chat being closed is gone.
+ * Agents with the pending adoptions, closes and merges applied: a chat being made a task shows
+ * as its session, a chat being closed is gone, a merged task's sessions are the other task's.
  */
 export const agentsWithWrites = <T extends Pick<FeedAgent, 'id' | 'taskId'>>(
   agents: ReadonlyMap<AgentId, T>,
   writes: readonly TaskWrite[],
 ): ReadonlyMap<AgentId, T> => {
-  const changes = writes.filter((w) => w.kind === 'adopt' || w.kind === 'closeChat');
+  const changes = writes.filter(
+    (w) => w.kind === 'adopt' || w.kind === 'closeChat' || w.kind === 'merge',
+  );
   if (changes.length === 0) return agents;
   const shown = new Map(agents);
   for (const write of changes) {
+    if (write.kind === 'merge') {
+      for (const [id, agent] of shown) {
+        if (agent.taskId === write.taskId) shown.set(id, { ...agent, taskId: write.into });
+      }
+      continue;
+    }
     const agent = shown.get(write.agentId);
     if (agent?.taskId !== null) continue;
     if (write.kind === 'closeChat') shown.delete(write.agentId);
     else shown.set(write.agentId, { ...agent, taskId: write.taskId });
   }
   return shown;
+};
+
+/** Deeper than any real tree: stops a walk should a loop get into the parents. */
+const DEPTH_MAX = 1_000;
+
+/**
+ * The tree after `source` merged into `into`, as the server leaves it: a target below the
+ * source takes the source's place, and the source's sub-tasks go under the target. Applying it
+ * again changes nothing.
+ */
+export const mergeInTree = (tasks: Map<TaskId, Task>, source: TaskId, into: TaskId): void => {
+  const from = tasks.get(source);
+  const target = tasks.get(into);
+  if (!from || !target) return;
+  let up = target.parentId;
+  for (let depth = 0; up !== null && up !== source && depth < DEPTH_MAX; depth++) {
+    up = tasks.get(up)?.parentId ?? null;
+  }
+  if (up === source) tasks.set(into, { ...target, parentId: from.parentId, rank: from.rank });
+  for (const [id, task] of tasks) {
+    if (id !== into && task.parentId === source) tasks.set(id, { ...task, parentId: into });
+  }
 };
 
 /** Every task with the pending writes applied, tasks only created so far included. */
@@ -230,12 +281,14 @@ export const tasksWithWrites = (
 ): Map<TaskId, Task> => {
   const ids = new Set(tasks.keys());
   for (const w of writes) if (w.kind === 'create') ids.add(w.input.id);
-  return new Map(
+  const shown = new Map(
     [...ids].flatMap((id) => {
       const task = withTaskWrites(tasks.get(id), id, writes);
       return task ? [[id, task] as const] : [];
     }),
   );
+  for (const w of writes) if (w.kind === 'merge') mergeInTree(shown, w.taskId, w.into);
+  return shown;
 };
 
 /** The first slot no item fills. */

@@ -76,6 +76,7 @@ const task = (id: TaskId, parentId: TaskId | null, rank: number, byAgent = false
   lastTurn: null,
   stall: null,
   seenAt: null,
+  mergedInto: null,
   createdAt: at(0),
   updatedAt: at(0),
 });
