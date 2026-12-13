@@ -144,12 +144,17 @@ export class AgentsStore {
     }
   }
 
-  /** Sends the messages a previous page left in flight, in order. Needs a signed-in session. */
+  /**
+   * Sends the messages a previous page left in flight, in order; not those another write
+   * delivers (`showOutgoing`). Needs a signed-in session.
+   */
   async resume(): Promise<void> {
     await Promise.all(
       [...this.outbox].map(async ([agentId, messages]) => {
         for (const message of messages) {
-          if (message.state === 'sending') await this.#deliver(agentId, message);
+          if (message.state === 'sending' && !this.#shown.has(message.id)) {
+            await this.#deliver(agentId, message);
+          }
         }
       }),
     );

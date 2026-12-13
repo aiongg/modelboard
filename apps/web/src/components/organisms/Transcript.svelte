@@ -186,6 +186,8 @@
   const fromAgent = (group: TranscriptGroup & { kind: 'user' }): string | null =>
     messageSender(group.source, agentTitle);
 
+  const ASK_SEEN_PX = 64;
+
   /** Open asks in the transcript, none of which is in view: the bar above the composer offers them. */
   let hiddenAsks = $state<readonly HTMLElement[]>([]);
 
@@ -195,7 +197,9 @@
     const open = [...content.querySelectorAll<HTMLElement>('[data-open-ask]')];
     const seen = open.some((el) => {
       const box = el.getBoundingClientRect();
-      return box.bottom > view.top && box.top < view.bottom;
+      // Seen once enough of it shows to read the question.
+      const shown = Math.min(box.bottom, view.bottom) - Math.max(box.top, view.top);
+      return shown >= Math.min(ASK_SEEN_PX, box.height);
     });
     const next = seen ? [] : open;
     if (next.length !== hiddenAsks.length || next.some((el, i) => el !== hiddenAsks[i])) {

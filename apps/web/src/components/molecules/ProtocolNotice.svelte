@@ -20,6 +20,10 @@
   const lineRange = (from: number | null, to: number | null): string =>
     from === null ? '' : to === null || to === from ? `:${from}` : `:${from}–${to}`;
 
+  /** The parts that have text, joined by middle dots. */
+  const joined = (parts: readonly string[]): string =>
+    parts.filter((part) => part.trim() !== '').join(' · ');
+
   const chipsFor = (ids: readonly ItemId[]) =>
     task ? ids.map((cardId) => task.cardChip({ cardId, kind: 'card', title: null })) : [];
 </script>
@@ -45,19 +49,19 @@
 
 <div class="line" role="note">
   {#if line.kind === 'report'}
-    <p class="text">
-      {pending ? 'Reporting…' : 'Reported'}{#if line.state.trim() !== ''}
-        · {firstLine(line.state)}{/if}
-    </p>
+    <p class="text">{joined([pending ? 'Reporting…' : 'Reported', firstLine(line.state)])}</p>
     {@render chips(
       task ? line.cards.flatMap((card) => (card.cardId === null ? [] : [task.cardChip(card)])) : [],
     )}
   {:else if line.kind === 'close'}
     {@const key = line.taskId && task ? task.taskKey(line.taskId) : null}
     <p class="text">
-      Closed{key ? ` ${key}` : ''} · {line.outcome}{#if line.summary.trim() !== ''}
-        · {firstLine(line.summary)}{/if}{#if line.evidence.length > 0}
-        · evidence:{/if}
+      {joined([
+        `Closed${key ? ` ${key}` : ''}`,
+        line.outcome,
+        firstLine(line.summary),
+        line.evidence.length > 0 ? 'evidence:' : '',
+      ])}
     </p>
     {@render chips(chipsFor(line.evidence))}
   {:else if line.kind === 'created'}
@@ -116,10 +120,7 @@
       {#if line.note.trim() !== ''}<span class="note">· {firstLine(line.note)}</span>{/if}
     </button>
   {:else if line.kind === 'handoff'}
-    <p class="text">
-      Handed off to a new session{#if line.summary.trim() !== ''}
-        · {firstLine(line.summary)}{/if}
-    </p>
+    <p class="text">{joined(['Handed off to a new session', firstLine(line.summary)])}</p>
   {:else if line.kind === 'routed'}
     <p class="text routed">{line.lines.join('\n')}</p>
   {:else if line.kind === 'sentBack'}

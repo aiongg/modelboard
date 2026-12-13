@@ -13,9 +13,12 @@
   }
 
   let { rows, labelOf, onGo }: Props = $props();
+
+  /** Rows of 8 px fit the header four at a time; a taller board gets smaller dots. */
+  const dotHeight = $derived(Math.max(3, Math.min(8, Math.floor(40 / rows.length) - 2)));
 </script>
 
-<div class="map" role="group" aria-label="Board">
+<div class="map" role="group" aria-label="Board" style:--dot-height="{dotHeight}px">
   {#each rows as row, r (r)}
     <div class="row">
       {#each row as dot (dot.index)}
@@ -61,11 +64,11 @@
     gap: 2px;
   }
 
-  /* A 10 px target around a 6 px dot. */
+  /* A dot of up to 6 px, with a little room around it to click. */
   .dot {
     position: relative;
-    width: 10px;
-    height: 8px;
+    width: calc(var(--dot-height) + 2px);
+    height: var(--dot-height);
     padding: 0;
     border: 0;
     background: none;
@@ -73,7 +76,12 @@
 
   .dot::after {
     position: absolute;
-    inset: 1px 2px;
+    top: 50%;
+    left: 50%;
+    width: min(6px, var(--dot-height));
+    aspect-ratio: 1;
+    box-sizing: border-box;
+    translate: -50% -50%;
     border: 1px solid var(--color-border-strong);
     border-radius: 50%;
     content: '';
