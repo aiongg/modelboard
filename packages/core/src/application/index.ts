@@ -1,3 +1,4 @@
+import { makePushUseCases } from './push.ts';
 import { makeAgentUseCases } from './agents.ts';
 import { makeBoardOperations } from './board-operations.ts';
 import type { CoreDeps } from './deps.ts';
@@ -23,6 +24,7 @@ export const makeUseCases = (deps: CoreDeps) => ({
   github: makeGithubUseCases(deps),
   spawnAgents: makeSpawnAgents(deps),
   board: makeBoardOperations(deps),
+  push: makePushUseCases(deps),
   tasks: makeTaskUseCases(deps),
   taskSessions: makeTaskSessionUseCases(deps),
 });

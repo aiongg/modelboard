@@ -33,6 +33,7 @@ import { FALLBACK_MODELS } from '@modelboard/shared';
 import type { Express } from 'express';
 import { pino } from 'pino';
 import { AuthFile } from '../src/auth/auth-file.ts';
+import { PushNotifier } from '../src/push/notifier.ts';
 import { HubLink, LinkedRequests } from '../src/machines/hub-link.ts';
 import { MachineLinks } from '../src/machines/machine-links.ts';
 import { PairingCodes } from '../src/machines/pairing-codes.ts';
@@ -55,6 +56,8 @@ export const PEER_SECRET = 'test-peer-secret';
 export interface TestApp {
   app: Express;
   hub: RealtimeHub;
+  /** Notifications the app tried to send. */
+  pushed: { endpoint: string; payload: string }[];
   /** A temporary home directory with a `proj` folder. */
   home: string;
   /** Where the password file goes in `password` auth mode (absent until a test writes it). */
@@ -144,6 +147,18 @@ export const buildTestApp = async (
     auth: new ClaudeAuth(join(home, 'no-claude')),
     logins: new ClaudeLogins(join(home, 'no-claude')),
   });
+  const pushed: { endpoint: string; payload: string }[] = [];
+  const pushNotifier = new PushNotifier({
+    hub,
+    push: useCases.push,
+    tasks: useCases.tasks,
+    projects: useCases.projects,
+    send: (target, payload) => {
+      pushed.push({ endpoint: target.endpoint, payload });
+      return Promise.resolve('sent');
+    },
+    logger,
+  });
   const app = createApp({
     useCases,
     boardSlots: makeBoardSlotUseCases({ repos, tx, events: hub }),
@@ -158,6 +173,7 @@ export const buildTestApp = async (
     history,
     accounts,
     hub,
+    pushNotifier,
     chatActivity: new ChatActivityFeed(hub, loadChatActivitySnapshot(useCases), logger, 10),
     host,
     meta: { homeDir: fs.homeDir, version: 'test' },
@@ -178,6 +194,7 @@ export const buildTestApp = async (
   return {
     app,
     hub,
+    pushed,
     home: fs.homeDir,
     authFile,
     machines,

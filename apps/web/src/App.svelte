@@ -47,6 +47,7 @@
     setDevicePrefsStore,
     setLayoutStore,
     setHubLinkStore,
+    setPushStore,
     setMachinesStore,
     setPairingStore,
     setDiffStores,
@@ -73,6 +74,9 @@
   import { CommandsStore } from './lib/state/commandsStore.svelte.ts';
   import { DevicePrefsStore } from './lib/state/devicePrefsStore.svelte.ts';
   import { LayoutStore } from './lib/state/layoutStore.svelte.ts';
+  import { createHttpPushGateway } from './lib/api/httpPushGateway.ts';
+  import { createBrowserPushDevice } from './lib/realtime/browserPushDevice.ts';
+  import { PushStore } from './lib/state/pushStore.svelte.ts';
   import { HubLinkStore } from './lib/state/hubLinkStore.svelte.ts';
   import { MachinesStore } from './lib/state/machinesStore.svelte.ts';
   import { PairingStore } from './lib/state/pairingStore.svelte.ts';
@@ -174,6 +178,7 @@
   const machinesStore = new MachinesStore(machineGateway);
   const pairingStore = new PairingStore(machineGateway, machinesStore);
   const hubLinkStore = new HubLinkStore(createHttpHubLinkGateway(http));
+  const pushStore = new PushStore(createHttpPushGateway(http), createBrowserPushDevice());
   const stopReachable = machineRouter.onReachable((machine, reachable) => {
     machinesStore.setOnline(machine, reachable);
   });
@@ -292,6 +297,7 @@
   setMachinesStore(machinesStore);
   setPairingStore(pairingStore);
   setHubLinkStore(hubLinkStore);
+  setPushStore(pushStore);
   setDevicePrefsStore(devicePrefsStore);
   setRouter(router);
   setHistoryStore(historyStore);

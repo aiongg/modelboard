@@ -14,6 +14,7 @@
   import DeviceSettings from '../components/organisms/DeviceSettings.svelte';
   import HubLinkSettings from '../components/organisms/HubLinkSettings.svelte';
   import IdleChatSettings from '../components/organisms/IdleChatSettings.svelte';
+  import NotificationSettings from '../components/organisms/NotificationSettings.svelte';
   import MachinesSettings from '../components/organisms/MachinesSettings.svelte';
   import SettingsScreen from '../components/organisms/SettingsScreen.svelte';
   import ItemFullscreen from '../components/templates/ItemFullscreen.svelte';
@@ -36,6 +37,7 @@
     getLayoutStore,
     getMachinesStore,
     getPairingStore,
+    getPushStore,
     getRouter,
     getSettingsStore,
   } from '../lib/state/context.ts';
@@ -60,6 +62,11 @@
   const pairing = getPairingStore();
   const hubLink = getHubLinkStore();
   const accounts = getAccountsStore();
+  const push = getPushStore();
+
+  $effect(() => {
+    if (current === 'notifications') void push.load();
+  });
 
   const sections: readonly SettingsSectionView[] = SETTINGS_SECTION_VIEWS;
 
@@ -229,6 +236,20 @@
         onConnect={(input: ConnectHubInput) => hubLink.connect(input)}
         onDisconnect={() => {
           void hubLink.disconnect();
+        }}
+      />
+    {:else if current === 'notifications'}
+      <NotificationSettings
+        blocker={push.blocker}
+        enabled={push.enabled}
+        busy={push.busy}
+        tested={push.tested}
+        error={push.error}
+        onToggle={(on: boolean) => {
+          void (on ? push.enable() : push.disable());
+        }}
+        onTest={() => {
+          void push.sendTest();
         }}
       />
     {:else}
