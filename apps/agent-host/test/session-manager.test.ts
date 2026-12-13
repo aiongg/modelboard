@@ -957,10 +957,10 @@ describe('SessionManager', () => {
       expect((await t.entriesOf(agent.id)).some((e) => e.kind === 'turn_result')).toBe(true);
     });
     await t.statusIs(agent.id, 'running');
-    session.emit({
-      type: 'entry',
-      entry: { id: 'msg_2:0' as EntryId, kind: 'assistant_text', text: 'Sure' },
-    });
+    session.emit(
+      { type: 'answering', uuid: extra },
+      { type: 'entry', entry: { id: 'msg_2:0' as EntryId, kind: 'assistant_text', text: 'Sure' } },
+    );
     // A message during that turn goes to it too.
     const third = newMessageId();
     await t.send(agent.id, 'and this', third);
@@ -1020,6 +1020,54 @@ describe('SessionManager', () => {
       claudeUuid: extra,
       data: { midTurn: false },
     });
+  });
+
+  it('keeps the session open for the turn a stopped turn left, however long it is silent', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const t = await setup();
+      const agent = await t.newAgent();
+      await t.send(agent.id, 'long task');
+      const session = await t.turnSent(0);
+      session.emit({ type: 'busy', busy: true });
+      const extra = newMessageId();
+      await t.send(agent.id, 'one more', extra);
+      await t.manager.interrupt(agent.id);
+      // The session retries its request for the message Stop left, past the grace period.
+      await vi.advanceTimersByTimeAsync(11_000);
+      expect(session.closed).toBe(false);
+      await t.statusIs(agent.id, 'running');
+      session.emit({ type: 'answering', uuid: extra });
+      session.endTurn();
+      session.emit({ type: 'busy', busy: false });
+      await t.statusIs(agent.id, 'idle');
+      expect(session.closed).toBe(false);
+      expect(session.prompts).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('sends a message the session had not taken in as the next turn when it restarts', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    await t.send(agent.id, 'long task');
+    const first = await t.turnSent(0);
+    first.emit({ type: 'session', sessionId: 'sess-1' }, { type: 'busy', busy: true });
+    const file = t.sessionFile('sess-1');
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, jsonl([userLine('long task', {}, first.prompts[0]?.uuid)]));
+    const extra = newMessageId();
+    await t.send(agent.id, 'also this', extra);
+    const now = new Date().toISOString() as Timestamp;
+    await t.repos.agents.updateConfig(agent.id, { ...agent, effort: 'low' }, now);
+    await t.manager.reloadConfig(agent.id);
+    // Idle before it read the message; the restart closes it.
+    first.endTurn();
+    first.emit({ type: 'busy', busy: false });
+    const next = await t.turnSent(1);
+    expect(first.closed).toBe(true);
+    expect(next.prompts).toEqual([{ uuid: extra, messages: ['also this'] }]);
   });
 
   it('keeps the next turn running after an interrupt', async () => {
@@ -1494,16 +1542,44 @@ describe('sessions on a task', () => {
     const check = { lastAssistantMessage: 'Stopped.', wakingWork: false };
     await t.manager.interrupt(agent.id);
     expect(session.spec.onStop?.(check)).toEqual({ block: false });
-    session.emit({
-      type: 'entry',
-      entry: { id: 'msg_2:0' as EntryId, kind: 'assistant_text', text: 'On it' },
-    });
+    // Output before the session starts on the message is no turn of its own.
+    session.emit({ type: 'entry', entry: { id: 'n1' as EntryId, kind: 'thinking', text: '' } });
+    expect(session.spec.onStop?.(check)).toEqual({ block: false });
+    const left = session.prompts[1]?.uuid ?? '';
+    session.emit({ type: 'answering', uuid: left });
     expect(session.spec.onStop?.(check)).toEqual({ block: true, reason: PROTOCOL_REASON });
     expect(t.signals.filter((s) => s.signal.kind === 'turn_started')).toHaveLength(2);
     await t.statusIs(agent.id, 'running');
     session.endTurn();
     session.emit({ type: 'busy', busy: false });
     await t.statusIs(agent.id, 'idle');
+    expect(session.prompts).toHaveLength(2);
+  });
+
+  it('a stopped turn that took its message in ends idle, and later output starts no turn', async () => {
+    const t = await setup();
+    const { agent } = await onTask(t);
+    const first = newMessageId();
+    await t.send(agent.id, 'go', first);
+    const session = await t.turnSent(0);
+    session.emit({ type: 'session', sessionId: 'sess-1' }, { type: 'busy', busy: true });
+    const extra = newMessageId();
+    await t.send(agent.id, 'and also this', extra);
+    const file = t.sessionFile('sess-1');
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(
+      file,
+      jsonl([userLine('go', {}, first), queuedCommandLine(extra, 'and also this')]),
+    );
+    await t.manager.interrupt(agent.id);
+    await vi.waitFor(() => {
+      expect(t.manager.phase(agent.id)).toBe('running');
+      expect(t.signals.some((s) => s.signal.kind === 'turn_ended')).toBe(true);
+    });
+    session.emit({ type: 'entry', entry: { id: 'n1' as EntryId, kind: 'thinking', text: '' } });
+    session.emit({ type: 'busy', busy: false });
+    await t.statusIs(agent.id, 'idle');
+    expect(t.signals.filter((s) => s.signal.kind === 'turn_started')).toHaveLength(1);
     expect(session.prompts).toHaveLength(2);
   });
 

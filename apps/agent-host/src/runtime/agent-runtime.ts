@@ -37,6 +37,8 @@ export type RuntimeOutput =
    * sign of a turn the session starts by itself (after a background task finished).
    */
   | { type: 'busy'; busy: boolean }
+  /** The running turn answers the prompt sent with this uuid: it started on it. */
+  | { type: 'answering'; uuid: string }
   /** The account's usage limit refused a request; `resetsAt` when the limit lifts, if known. */
   | { type: 'limit'; resetsAt: Timestamp | null }
   /** Claude Code summarised the conversation to free context. */

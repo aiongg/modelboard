@@ -197,6 +197,14 @@ export class SdkNormalizer {
       this.#sessionId = msg.session_id;
       out.push({ type: 'session', sessionId: msg.session_id });
     }
+    // The SDK stamps a turn's first frames with the prompt the turn answers.
+    if (
+      (msg.type === 'stream_event' || msg.type === 'assistant') &&
+      msg.parent_tool_use_id === null &&
+      msg.user_message_uuid !== undefined
+    ) {
+      out.push({ type: 'answering', uuid: msg.user_message_uuid });
+    }
     switch (msg.type) {
       case 'stream_event':
         if (msg.parent_tool_use_id === null) this.#streamEvent(msg.event, out);
