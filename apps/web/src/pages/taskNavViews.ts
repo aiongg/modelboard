@@ -57,9 +57,13 @@ export class TaskNavViews {
     if (!project) return undefined;
     const ref = this.refOfTask(task);
     const id = navKey('task', task.id);
-    const activity = this.#tasks
-      .sessionsOf(task.id)
-      .reduce<string>((latest, s) => later(s.lastActivityAt, latest), task.updatedAt);
+    // A task with sessions shows its agents' last activity: `updatedAt` also moves on edits that
+    // aren't work (a merge, a backfilled state).
+    const sessions = this.#tasks.sessionsOf(task.id);
+    const activity =
+      sessions.length === 0
+        ? task.updatedAt
+        : sessions.reduce<string>((latest, s) => later(s.lastActivityAt, latest), task.createdAt);
     const at = later(this.#tasks.openedAt(id), task.updatedAt);
     return {
       view: {

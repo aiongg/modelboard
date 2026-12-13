@@ -129,8 +129,9 @@ export class TasksStore {
     return this.#feeds.has(machine);
   }
 
+  /** An open task from the feeds, else one whose detail is loaded (a closed or merged task). */
   task(id: TaskId): Task | undefined {
-    return this.#shown.get(id);
+    return this.#shown.get(id) ?? this.detail(id)?.task;
   }
 
   agent(id: AgentId): FeedAgent | undefined {
