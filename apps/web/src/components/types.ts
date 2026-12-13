@@ -35,6 +35,7 @@ import type { ItemChip } from '../lib/core/itemChips.ts';
 import type { Loadable } from '../lib/core/loadable.ts';
 import type { FileShown } from '../lib/state/filesStore.svelte.ts';
 import type { ColdLimits } from '../lib/core/pickup.ts';
+import type { OpenInRail, RailTarget } from '../lib/core/railStack.ts';
 import type { ShortcutId } from '../lib/core/shortcuts.ts';
 import type { AttachedItem, LiveDelta, OutgoingMessage } from '../lib/core/transcript.ts';
 
@@ -512,3 +513,6 @@ export interface ClosedTaskView {
   /** How many cards were given as evidence. */
   readonly evidence: number;
 }
+
+
+export type { OpenInRail, RailTarget };

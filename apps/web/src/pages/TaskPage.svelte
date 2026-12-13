@@ -6,9 +6,16 @@
   import Markdown from '../components/atoms/Markdown.svelte';
   import TaskTitleLine from '../components/molecules/TaskTitleLine.svelte';
   import { TASK_STATUS_LABEL } from '../lib/core/taskFeed.ts';
-  import { getBoardSlotsStore, getProjectsStore, getTasksStore } from '../lib/state/context.ts';
+  import { toggleSide } from '../lib/core/shellLayout.ts';
+  import {
+    getBoardSlotsStore,
+    getDevicePrefsStore,
+    getProjectsStore,
+    getTasksStore,
+  } from '../lib/state/context.ts';
   import { navKey } from '../lib/state/tasksStore.svelte.ts';
   import type { SetPageChrome } from './pageChrome.ts';
+  import { RailNav } from './railNav.svelte.ts';
   import SessionChat from './SessionChat.svelte';
   import { TaskNavViews } from './taskNavViews.ts';
 
@@ -28,7 +35,12 @@
   const tasks = getTasksStore();
   const projects = getProjectsStore();
   const slots = getBoardSlotsStore();
+  const devicePrefs = getDevicePrefsStore();
   const views = new TaskNavViews(tasks, projects, slots);
+  /** What the context rail shows; the chat opens cards, files, steps and sessions with `railNav.open`. */
+  const railNav = new RailNav(() => {
+    devicePrefs.setShell(toggleSide(devicePrefs.shell, 'rail', false));
+  });
 
   const task = $derived(tasks.task(taskId));
   const project = $derived(task ? projects.all.get(task.projectId) : undefined);
