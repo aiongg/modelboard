@@ -43,10 +43,9 @@ describe('routeStep', () => {
     const route: Route = { kind: 'agent', projectId: open, agentId: unknownAgent };
     expect(routeStep(route, context({ tasksLoaded: false }))).toEqual({ kind: 'stay' });
     expect(routeStep(route, context())).toEqual(redirectTo(chatViewPath(unknownAgent)));
-    expect(routeStep({ kind: 'project', projectId: open }, context())).toEqual(redirectTo('/'));
-    expect(routeStep({ kind: 'chats', projectId: open }, context())).toEqual(redirectTo('/'));
-    expect(routeStep({ kind: 'settings', projectId: open, section: 'device' }, context())).toEqual(
-      redirectTo(settingsPath(null, 'device')),
+    expect(routeStep({ kind: 'legacy' }, context())).toEqual(redirectTo('/'));
+    expect(routeStep({ kind: 'settings', projectId: open, section: 'idle' }, context())).toEqual(
+      redirectTo(settingsPath(null, 'idle')),
     );
   });
 

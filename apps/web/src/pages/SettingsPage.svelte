@@ -11,7 +11,6 @@
   import AccountsSettings from '../components/organisms/AccountsSettings.svelte';
   import AgentDefaultsSettings from '../components/organisms/AgentDefaultsSettings.svelte';
   import BoardSettings from '../components/organisms/BoardSettings.svelte';
-  import DeviceSettings from '../components/organisms/DeviceSettings.svelte';
   import HubLinkSettings from '../components/organisms/HubLinkSettings.svelte';
   import IdleChatSettings from '../components/organisms/IdleChatSettings.svelte';
   import NotificationSettings from '../components/organisms/NotificationSettings.svelte';
@@ -22,17 +21,15 @@
   import { accountGroups } from '../lib/core/accountGroups.ts';
   import { quotaKey } from '../lib/core/quota.ts';
   import type { RetentionWarning } from '../lib/core/retention.ts';
-  import type { InputDevicePreference } from '../lib/core/wheel.ts';
   import {
     parseRoute,
     SETTINGS_SECTIONS,
     settingsPath,
-    projectPath,
+    boardPath,
     type SettingsSection,
   } from '../lib/routing/routes.ts';
   import {
     getAccountsStore,
-    getDevicePrefsStore,
     getHubLinkStore,
     getLayoutStore,
     getMachinesStore,
@@ -56,7 +53,6 @@
 
   const settings = getSettingsStore();
   const layout = getLayoutStore();
-  const devicePrefs = getDevicePrefsStore();
   const router = getRouter();
   const machines = getMachinesStore();
   const pairing = getPairingStore();
@@ -170,7 +166,7 @@
   }
 
   function close() {
-    router.dismiss(projectId ? projectPath(projectId) : '/');
+    router.dismiss(boardPath());
   }
 
   function update(patch: UpdateSettingsPatch) {
@@ -238,7 +234,7 @@
           void hubLink.disconnect();
         }}
       />
-    {:else if current === 'notifications'}
+    {:else}
       <NotificationSettings
         blocker={push.blocker}
         enabled={push.enabled}
@@ -250,13 +246,6 @@
         }}
         onTest={() => {
           void push.sendTest();
-        }}
-      />
-    {:else}
-      <DeviceSettings
-        inputDevice={devicePrefs.inputDevice}
-        onInputDevice={(value: InputDevicePreference) => {
-          devicePrefs.setInputDevice(value);
         }}
       />
     {/if}

@@ -15,7 +15,6 @@ const SECTION_VIEWS: Record<SettingsSection, Omit<SettingsSectionView, 'id'>> = 
   board: { label: 'Board', icon: LayoutGrid },
   machines: { label: 'Machines', icon: Laptop },
   notifications: { label: 'Notifications', icon: Bell },
-  device: { label: 'This device', icon: MonitorSmartphone },
 };
 
 /** The settings screen's sections, in order, for its list and the omni-search. */

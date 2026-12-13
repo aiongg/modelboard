@@ -12,7 +12,6 @@ import {
   lineNumbers,
 } from '@codemirror/view';
 import type { FileLanguage } from '@modelboard/shared';
-import { SCROLL_REGION_ATTR } from '../../lib/actions/panZoom.ts';
 import { highlight, loadLanguage, theme } from './codeMirror.ts';
 
 /** Changed lines take the app's colours, in light and dark. */
@@ -76,7 +75,6 @@ export const createDiffViewer = (
       ],
     }),
   });
-  view.scrollDOM.setAttribute(SCROLL_REGION_ATTR, '');
   let gone = false;
   if (language !== null) {
     void loadLanguage(language).then((extension) => {
