@@ -214,16 +214,9 @@
     });
 
   const uploads = getUploadsStore();
-  const picker = new FolderPicking(
-    projects,
-    machines,
-    folders,
-    boards,
-    router,
-    (id, text, files) => {
-      startChatWith({ ...chatDeps, agents, uploads }, id, text, files);
-    },
-  );
+  const picker = new FolderPicking(projects, machines, folders, boards, (id, text, files) => {
+    startChatWith({ ...chatDeps, agents, uploads }, id, text, files);
+  });
 
   const chatDeps = { projects, boards, settings, slots, router, pickFolder: picker.show };
 

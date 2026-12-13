@@ -173,4 +173,20 @@ describe('SaveQueue', () => {
     expect(calls.map((c) => c.method)).toEqual(['pickUpAgent', 'updateItem']);
     expect(calls[0]?.args).toEqual([fromAgentId, input]);
   });
+
+  it('removes the journal entry of a lane that loads empty', () => {
+    const { gateway } = fakeGateway();
+    const removed: string[] = [];
+    new SaveQueue({
+      gateway,
+      journal: {
+        loadAll: () => [['lane-1', []]],
+        save: () => undefined,
+        remove: (key) => {
+          removed.push(key);
+        },
+      },
+    });
+    expect(removed).toEqual(['lane-1']);
+  });
 });

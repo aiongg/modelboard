@@ -43,14 +43,24 @@ const SavedAgentOp = z.looseObject({
   input: z.looseObject({ agentId: z.string() }),
 });
 
-/** An earlier release also saved ops that put a chat's window back; they are dropped. */
-const withoutWindowOps = (value: unknown): unknown =>
-  Array.isArray(value)
-    ? value.filter(
-        (op: unknown) =>
-          typeof op !== 'object' || op === null || !('kind' in op) || op.kind !== 'openAgentWindow',
-      )
-    : value;
+const WINDOW_OWNING_KINDS = new Set(['createAgent', 'pickUpAgent', 'openAgentWindow']);
+const kindOf = (op: unknown): unknown =>
+  typeof op === 'object' && op !== null && 'kind' in op ? op.kind : undefined;
+
+/**
+ * An earlier release also saved ops that put a chat's window back; they are dropped. In a
+ * lane that created or picked up an agent, its item ops targeted that agent's old window item,
+ * which no longer exists, so they are dropped too.
+ */
+const withoutWindowOps = (value: unknown): unknown => {
+  if (!Array.isArray(value)) return value;
+  const hadWindow = value.some((op: unknown) => WINDOW_OWNING_KINDS.has(kindOf(op) as string));
+  return value.filter((op: unknown) => {
+    const kind = kindOf(op);
+    if (kind === 'openAgentWindow') return false;
+    return !(hadWindow && (kind === 'updateItem' || kind === 'deleteItem'));
+  });
+};
 
 export const SavedOps = z.preprocess(
   (value) => withoutWindowOps(withProjectNames(value)),
