@@ -1,11 +1,11 @@
 import type {
   AgentId,
-  BoardItem,
+  CanvasItem,
   DiffData,
   FileSelection,
   FileSidebar,
   ItemId,
-  ItemKind,
+  CanvasKind,
   NoteColor,
   Size,
 } from '@modelboard/shared';
@@ -89,16 +89,16 @@ export interface BoardItemContext {
   readonly onGithubTitle: (id: ItemId, title: string) => void;
 }
 
-export type ItemOfKind<K extends ItemKind> = Extract<BoardItem, { kind: K }>;
+export type ItemOfKind<K extends CanvasKind> = Extract<CanvasItem, { kind: K }>;
 
-export interface ItemViewProps<I extends BoardItem> {
+export interface ItemViewProps<I extends CanvasItem> {
   readonly item: I;
   readonly controls: WindowControls;
   readonly ctx: BoardItemContext;
 }
 
 /** Everything the web app knows about one item kind. */
-export interface ItemKindEntry<K extends ItemKind> {
+export interface ItemKindEntry<K extends CanvasKind> {
   /** Renders the window content inside a `BoardWindow`. */
   readonly view: Component<ItemViewProps<ItemOfKind<K>>>;
   /**

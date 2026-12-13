@@ -49,6 +49,7 @@ import type {
   Repositories,
   TranscriptReader,
 } from '../domain/ports.ts';
+import { CARD_KIND_HANDLERS } from './card-kinds.ts';
 import { diffTextForAgent } from './diff.ts';
 import { readFileForAgent, readImageForAgent, readSelectionForAgent } from './files.ts';
 import type { AgentImage } from './files.ts';
@@ -578,7 +579,7 @@ const diffKind: KindHandler<DiffItem, typeof DiffCreateInput> = {
 
 export const KIND_HANDLERS: {
   readonly [K in ItemKind]: KindHandler<Extract<BoardItem, { kind: K }>>;
-} = { note, agent, github: githubKind, file, diff: diffKind };
+} = { note, agent, github: githubKind, file, diff: diffKind, ...CARD_KIND_HANDLERS };
 
 /** The handler for an item's kind, typed for code that handles every kind alike. */
 export const kindHandler = (kind: ItemKind): KindHandler<BoardItem> => KIND_HANDLERS[kind];

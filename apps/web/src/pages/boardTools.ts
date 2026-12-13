@@ -1,4 +1,4 @@
-import { centredRect, type ItemId, type ItemKind, type Point } from '@modelboard/shared';
+import { centredRect, type ItemId, type CanvasKind, type Point } from '@modelboard/shared';
 import { flushSync } from 'svelte';
 import { focusActiveField } from '../lib/actions/keyboard.ts';
 import { stepWindow } from '../lib/core/windowOrder.ts';
@@ -57,7 +57,7 @@ export const boardTools = (
     );
   }
 
-  const toolActions: Record<ItemKind, () => void> = {
+  const toolActions: Record<CanvasKind, () => void> = {
     agent: () => {
       const size = scope.board.newWindowSize('agent');
       scope.board.createAgent(

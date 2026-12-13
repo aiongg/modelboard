@@ -3,6 +3,7 @@ import type {
   AgentId,
   Board,
   BoardItem,
+  CanvasItem,
   ClosedChat,
   DiffData,
   FileSelection,
@@ -53,7 +54,7 @@ interface BoardDeps {
  */
 export class BoardStore {
   readonly projectId: ProjectId;
-  readonly items: SvelteMap<ItemId, BoardItem>;
+  readonly items: SvelteMap<ItemId, CanvasItem>;
 
   readonly #items: BoardItems;
   readonly #sync: BoardSync;

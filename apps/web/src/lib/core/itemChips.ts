@@ -42,6 +42,8 @@ export const itemLabel = (
           item.data.selection ? `:${selectionRange(item.data.selection)}` : ''
         }`,
       };
+    default:
+      return { kind: item.kind, title: 'Card' };
   }
 };
 

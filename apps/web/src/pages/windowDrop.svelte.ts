@@ -1,4 +1,4 @@
-import type { AgentId, BoardItem, ItemId, Point } from '@modelboard/shared';
+import type { AgentId, CanvasItem, ItemId, Point } from '@modelboard/shared';
 import {
   NO_DWELL,
   dwellRemaining,
@@ -93,7 +93,7 @@ export class WindowDrop {
   }
 
   /** What the window says about a drop on it, or null. */
-  hint(item: BoardItem): string | null {
+  hint(item: CanvasItem): string | null {
     if (this.#refused?.itemId === item.id) return this.#refused.text;
     const dwell = this.#dwell;
     if (item.kind !== 'agent' || !dwell.armed || dwell.targetId !== item.id) return null;

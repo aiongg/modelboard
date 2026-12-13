@@ -4,6 +4,7 @@ export * from './agent-entry.ts';
 export * from './api.ts';
 export * from './board.ts';
 export * from './board-item.ts';
+export * from './card-kinds.ts';
 export * from './board-slots.ts';
 export * from './chats.ts';
 export * from './events.ts';
