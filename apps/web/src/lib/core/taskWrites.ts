@@ -152,6 +152,19 @@ export const withAskWrites = (ask: Ask, writes: readonly TaskWrite[]): Ask => {
   return shown;
 };
 
+/** A chat's tile becomes its task's, as the server's adopt does. */
+const adoptOnBoard = (slots: BoardSlot[], agentId: AgentId, taskId: TaskId): BoardSlot[] => {
+  const isChat = (s: BoardSlot): boolean =>
+    s.ref.kind === 'chat' && s.ref.id === agentId && s.ref.machine === null;
+  const hasTask = slots.some(
+    (s) => s.ref.kind === 'task' && s.ref.id === taskId && s.ref.machine === null,
+  );
+  return slots.flatMap((s): BoardSlot[] => {
+    if (!isChat(s)) return [s];
+    return hasTask ? [] : [{ index: s.index, ref: { kind: 'task', id: taskId, machine: null } }];
+  });
+};
+
 /** The board's slots with the pending places and removes applied; a place that overflows is skipped. */
 export const withSlotWrites = (
   slots: readonly BoardSlot[],
@@ -161,6 +174,7 @@ export const withSlotWrites = (
   for (const write of writes) {
     if (write.kind === 'place') shown = placeOnBoard(shown, write.ref, write.index) ?? shown;
     else if (write.kind === 'remove') shown = removeFromBoard(shown, write.ref);
+    else if (write.kind === 'adopt') shown = adoptOnBoard(shown, write.agentId, write.taskId);
   }
   return shown;
 };

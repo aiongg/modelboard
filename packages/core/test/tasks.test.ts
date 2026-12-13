@@ -411,6 +411,22 @@ describe('the review fixes', () => {
     );
   });
 
+  it('turns the adopted chat’s board tile into the task’s', async () => {
+    const task = await create('Task');
+    const chatId = await session(null);
+    const board = makeBoardSlotUseCases({
+      repos: t.deps.repos,
+      tx: t.deps.tx,
+      events: { publishBoard: () => undefined },
+    });
+    await board.place({ kind: 'chat', id: chatId, machine: null }, 3);
+    boardPublished.length = 0;
+    await useCases.taskSessions.adopt(chatId, task.id, null);
+    const slots = [{ index: 3, ref: { kind: 'task', id: task.id, machine: null } }];
+    expect(await board.listSlots()).toEqual(slots);
+    expect(boardPublished).toEqual([{ type: 'board.slots', slots }]);
+  });
+
   it('clears a stall when a turn ends, leaving fields not given alone', async () => {
     const task = await create('Task');
     const at = new Date().toISOString() as Timestamp;

@@ -1,6 +1,7 @@
 import type { TaskWrite } from '../core/taskWrites.ts';
 import { writeLane } from '../core/taskWrites.ts';
 import type { KeyedStorage } from '../ports/keyedStorage.ts';
+import { shouldRetryTaskWrite } from '../sync/taskWriteRetry.ts';
 import { WriteQueue, type QueuedWrite } from '../sync/writeQueue.ts';
 
 /**
@@ -16,7 +17,13 @@ export class PendingWrites {
     send: (write: TaskWrite) => Promise<void>,
     onFailed: (write: TaskWrite, error: unknown) => void,
   ) {
-    this.#queue = new WriteQueue({ lane: writeLane, send, journal, onFailed });
+    this.#queue = new WriteQueue({
+      lane: writeLane,
+      send,
+      journal,
+      onFailed,
+      shouldRetry: shouldRetryTaskWrite,
+    });
     this.pending = this.#queue.pending;
     this.#queue.onChange(() => {
       this.pending = this.#queue.pending;

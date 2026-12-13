@@ -331,7 +331,10 @@ export class TasksStore {
   markSeen(id: TaskId): void {
     const task = this.task(id);
     if (!task || !isTaskUnread(task)) return;
-    this.#deps.writes.push({ kind: 'seen', taskId: id, at: nowTimestamp() });
+    // A clock behind the server's would leave the task unread, and the page would write again.
+    const now = nowTimestamp();
+    const at = task.lastTurn && task.lastTurn.at > now ? task.lastTurn.at : now;
+    this.#deps.writes.push({ kind: 'seen', taskId: id, at });
   }
 
   applyFeed(message: TaskFeedMessage, machine: MachineId | null): void {

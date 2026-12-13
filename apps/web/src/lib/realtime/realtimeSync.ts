@@ -34,6 +34,9 @@ export const dispatchProjectEvent = (
       board.applyRemoteItem(event.item);
       sinks.tasks.applyCard(event.item);
       return;
+    case 'card.upserted':
+      sinks.tasks.applyCard(event.item);
+      return;
     case 'board.item_deleted':
       board.applyRemoteDelete(event.itemId);
       sinks.tasks.applyCardDelete(event.itemId);
