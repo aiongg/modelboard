@@ -195,3 +195,21 @@ it('applies streamed text once per frame and keeps no thinking text', async () =
   await vi.advanceTimersByTimeAsync(20);
   expect(store.deltas.get(agentId)).toMatchObject({ kind: 'text', text: 'Hello' });
 });
+
+it('tells its owner of each message written to a chat', () => {
+  const sendMessage = vi.fn<AgentGateway['sendMessage']>(() => Promise.resolve());
+  const queued: string[] = [];
+  const store = new AgentsStore(
+    { sendMessage } as unknown as AgentGateway,
+    {
+      drafts: memory<string>(),
+      draftAttachments: memory<readonly MessageAttachment[]>(),
+      outbox: memory<StoredMessage>(),
+      seen: memory<Timestamp>(),
+    },
+    (id) => queued.push(id),
+  );
+  const agentId = newAgentId();
+  store.send(agentId, 'hello');
+  expect(queued).toEqual([agentId]);
+});

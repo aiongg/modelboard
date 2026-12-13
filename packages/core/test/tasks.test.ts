@@ -428,6 +428,15 @@ describe('the review fixes', () => {
     expect(boardPublished).toEqual([{ type: 'board.slots', slots }]);
   });
 
+  it('opens a closed chat when it is adopted', async () => {
+    const task = await create('Task');
+    const chatId = await session(null);
+    await useCases.agents.closeChat(chatId);
+    const adopted = await useCases.taskSessions.adopt(chatId, task.id, null);
+    expect(adopted).toMatchObject({ taskId: task.id, closedAt: null });
+    expect(await useCases.agents.getAgent(chatId)).toMatchObject({ closedAt: null });
+  });
+
   it('clears a stall when a turn ends, leaving fields not given alone', async () => {
     const task = await create('Task');
     const at = new Date().toISOString() as Timestamp;

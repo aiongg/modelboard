@@ -82,6 +82,21 @@ export class WriteQueue<Op> {
     this.#run(this.#options.lane(op));
   }
 
+  /**
+   * Removes the queued ops `match` accepts that are not being sent. A send in flight cannot be
+   * taken back; its lane is left alone.
+   */
+  drop(match: (op: Op) => boolean): void {
+    let dropped = false;
+    for (const [key, write] of [...this.#writes]) {
+      if (this.#busy.has(this.#options.lane(write.op)) || !match(write.op)) continue;
+      this.#writes.delete(key);
+      this.#options.journal.remove(key);
+      dropped = true;
+    }
+    if (dropped) this.#changed();
+  }
+
   /** Sends waiting retries now, e.g. when the device is back online. */
   retryNow(): void {
     for (const [lane, cancel] of [...this.#timers]) {

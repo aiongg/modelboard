@@ -495,6 +495,14 @@ export type CreateAgentInput = z.infer<typeof CreateAgentInput>;
 export const CreateAgentResponse = z.object({ agent: Agent });
 export type CreateAgentResponse = z.infer<typeof CreateAgentResponse>;
 
+/**
+ * POST /api/agents/:id/close. `requestedAt` is when the owner closed the chat; a close older
+ * than the chat's last change (a message reopened it meanwhile) does nothing. Older clients
+ * send none.
+ */
+export const CloseAgentInput = z.object({ requestedAt: Timestamp.optional() });
+export type CloseAgentInput = z.infer<typeof CloseAgentInput>;
+
 /** PATCH /api/agents/:id */
 export const UpdateAgentPatch = AgentConfigFields.partial()
   .strict()

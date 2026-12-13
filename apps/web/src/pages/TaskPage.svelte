@@ -187,6 +187,8 @@
   {#key sessionId}
     <SessionChat projectId={task.projectId} agentId={sessionId} task={chatTask} {compact} />
   {/key}
+{:else if task.lifecycle !== 'open'}
+  <p class="center muted">{tasks.detail(taskId) ? 'No session.' : 'Loading…'}</p>
 {:else}
   <TodoStart
     brief={brief?.text ?? null}

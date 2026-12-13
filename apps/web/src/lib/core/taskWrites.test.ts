@@ -79,7 +79,7 @@ describe('withSlotWrites', () => {
   it('takes a chat off the board and out of the agents while its close is on the way', () => {
     const agentId = newAgentId();
     const other = newAgentId();
-    const write: TaskWrite = { kind: 'closeChat', agentId };
+    const write: TaskWrite = { kind: 'closeChat', agentId, at };
     const slots = withSlotWrites(
       [
         { index: 0, ref: { kind: 'chat', id: agentId, machine: null } },

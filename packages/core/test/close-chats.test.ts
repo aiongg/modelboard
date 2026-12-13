@@ -132,4 +132,26 @@ describe.each(testDialects)('closed chats (%s)', (dialect) => {
     expect(reopened.closedAt).toBeNull();
     expect(await ids()).toEqual({ chats: both, activity: both, peers: both });
   });
+
+  it('a close requested before the chat was reopened leaves it open', async () => {
+    database = await openTestDatabase(dialect);
+    const t = testUseCases(database);
+    cleanup = () => {
+      t.cleanup();
+    };
+    const useCases = makeUseCases(t.deps);
+    const { project } = await useCases.projects.openProject({ id: newProjectId(), path: '~/proj' });
+    const id = (await useCases.agents.createAgent(project.id, { agentId: newAgentId() })).agent.id;
+    const requestedAt = new Date(Date.now() - 120_000).toISOString() as Timestamp;
+    await useCases.agents.closeChat(id);
+    const reopened = await useCases.agents.reopenChat(id);
+
+    // The late close finds the chat changed since the owner closed it.
+    expect(await useCases.agents.closeChat(id, requestedAt)).toEqual(reopened);
+    expect((await useCases.agents.getAgent(id)).closedAt).toBeNull();
+
+    // A device clock a little behind the server's still closes it.
+    const behind = new Date(Date.now() - 30_000).toISOString() as Timestamp;
+    expect((await useCases.agents.closeChat(id, behind)).closedAt).not.toBeNull();
+  });
 });

@@ -10,6 +10,7 @@ import {
   PermissionRequestId,
   PickUpAgentInput,
   SendMessageInput,
+  CloseAgentInput,
   UpdateAgentPatch,
 } from '@modelboard/shared';
 import { Router } from 'express';
@@ -34,12 +35,16 @@ export const agentsRouter = (
     res.json(response);
   });
 
-  /** Closes a chat and stops its agent. A repeat stops it again, which changes nothing. */
+  /**
+   * Closes a chat and stops its agent. A repeat stops it again, which changes nothing. A close
+   * older than the chat's last change (`requestedAt`) leaves it open and running.
+   */
   router.post('/:id/close', async (req, res) => {
     const id = parseWith(AgentId, req.params.id);
-    const agent = await agents.closeChat(id);
+    const { requestedAt } = parseWith(CloseAgentInput, req.body ?? {});
+    const agent = await agents.closeChat(id, requestedAt);
     // A host that is down has no turn of the chat running.
-    await ignoreHostDown(host.stop(id), req.log);
+    if (agent.closedAt !== null) await ignoreHostDown(host.stop(id), req.log);
     const response: AgentResponse = { agent };
     res.json(response);
   });

@@ -309,6 +309,28 @@ describe('use cases', () => {
     expect(await text()).toBe('user\nc 2\nc three');
   });
 
+  it('reopens the Notes to-do when a chat adds a card to it closed', async () => {
+    const { deps, useCases } = await setup();
+    const { project } = await useCases.projects.openProject({
+      id: newProjectId(),
+      path: '~/proj',
+    });
+    const { agent } = await useCases.agents.createAgent(project.id, { agentId: newAgentId() });
+    const board = makeBoardOperations(deps, { quietMs: 0, sleep: () => Promise.resolve() });
+    await board.create(agent.id, { kind: 'note', data: { text: 'one' } });
+    await useCases.tasks.closeTask(
+      notesTaskId(project.id),
+      { outcome: 'done', summary: '', evidence: [] },
+      'owner',
+    );
+    expect((await useCases.tasks.getTask(notesTaskId(project.id))).task.lifecycle).toBe('done');
+
+    events.length = 0;
+    await board.create(agent.id, { kind: 'note', data: { text: 'two' } });
+    expect((await useCases.tasks.getTask(notesTaskId(project.id))).task.lifecycle).toBe('open');
+    expect(events.map((e) => e.event.type)).toContain('task.upserted');
+  });
+
   it('lets an agent keep a note without overwriting newer edits', async () => {
     const { deps, useCases } = await setup();
     const { project } = await useCases.projects.openProject({

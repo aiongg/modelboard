@@ -66,8 +66,8 @@ export const createHttpTaskGateway = (http: HttpClient, routes?: MachineRoutes):
   async adopt(id, agentId) {
     return (await http.post(apiPaths.taskAdopt(id), { agentId }, AgentResponse)).agent;
   },
-  async closeChat(agentId) {
-    return (await http.post(apiPaths.agentClose(agentId), {}, AgentResponse)).agent;
+  async closeChat(agentId, requestedAt) {
+    return (await http.post(apiPaths.agentClose(agentId), { requestedAt }, AgentResponse)).agent;
   },
   async setDependencies(id, dependsOn) {
     await http.put(apiPaths.taskDependencies(id), { dependsOn }, TaskDependenciesResponse);

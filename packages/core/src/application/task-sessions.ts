@@ -367,7 +367,10 @@ export const makeTaskSessionUseCases = ({
         if (sessions.length > 0) throw new ConflictError('task', id, 'it has a session already');
         const now = clock.now();
         await r.agents.setTask(agentId, id, role, now);
-        const updated: Agent = { ...agent, taskId: id, role, updatedAt: now };
+        // A closed chat adopted (an old tab, or a close racing the adoption) is open again: a
+        // session of a task is never closed.
+        if (agent.closedAt !== null) await r.agents.setClosed(agentId, null, now);
+        const updated: Agent = { ...agent, taskId: id, role, closedAt: null, updatedAt: now };
         const event: TaskEvent = {
           id: newTaskEventId(),
           taskId: id,
