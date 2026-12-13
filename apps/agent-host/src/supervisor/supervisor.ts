@@ -519,8 +519,9 @@ export class WorkerSupervisor implements LinkCommands {
   }
 
   /**
-   * A worker of an earlier release publishes its agent without `taskId` and `role`: take them
-   * from the database, so that clients do not see the session leave its task. Its other events
+   * A worker of an earlier release publishes its agent without `taskId`, `role` and `closedAt`:
+   * take them from the database, so that clients do not see the session leave its task or a
+   * closed chat come back. Its other events
    * are not held back; agent events stay in order among themselves.
    */
   #publishFilled(agentId: AgentId, projectId: ProjectId, agent: Agent): void {
@@ -528,7 +529,9 @@ export class WorkerSupervisor implements LinkCommands {
     const next = previous
       .then(async () => {
         const stored = await this.#d.repos.agents.findById(agent.id);
-        const filled = stored ? { ...agent, taskId: stored.taskId, role: stored.role } : agent;
+        const filled = stored
+          ? { ...agent, taskId: stored.taskId, role: stored.role, closedAt: stored.closedAt }
+          : agent;
         this.#d.bus.publish(projectId, { type: 'agent.upserted', agent: filled });
       })
       .catch((err: unknown) => {
