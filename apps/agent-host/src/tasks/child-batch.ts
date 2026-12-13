@@ -12,6 +12,8 @@ export interface ChildEvent {
   kind: ChildEventKind;
   /** One line for the message. */
   text: string;
+  /** What it was routed from (journal line ids, stall keys), marked delivered once sent. */
+  sourceIds: readonly string[];
 }
 
 export interface Batch {
@@ -27,7 +29,7 @@ export const NO_BATCHES: BatchState = new Map();
 /**
  * Adds an event to `target`'s batch. The first event opens the batch, due `CHILD_BATCH_MS`
  * later, and returns that time as `opened` so the caller sets a timer; later events join it.
- * A newer event of the same sub-task and kind replaces the older one.
+ * A newer event of the same sub-task and kind replaces the older one and takes on its sources.
  */
 export const addChildEvent = (
   state: BatchState,
@@ -38,10 +40,11 @@ export const addChildEvent = (
   const next = new Map(state);
   const batch = state.get(target);
   if (batch) {
-    const events = batch.events.filter(
-      (e) => !(e.childId === event.childId && e.kind === event.kind),
-    );
-    next.set(target, { dueAt: batch.dueAt, events: [...events, event] });
+    const same = (e: ChildEvent) => e.childId === event.childId && e.kind === event.kind;
+    const replaced = batch.events.filter(same).flatMap((e) => e.sourceIds);
+    const events = batch.events.filter((e) => !same(e));
+    const merged = { ...event, sourceIds: [...new Set([...replaced, ...event.sourceIds])] };
+    next.set(target, { dueAt: batch.dueAt, events: [...events, merged] });
     return { state: next, opened: null };
   }
   const dueAt = now + CHILD_BATCH_MS;

@@ -1,8 +1,21 @@
 import { TaskEvent } from '@modelboard/shared';
-import type { TaskId } from '@modelboard/shared';
-import type { Kysely } from 'kysely';
+import type { TaskEventType, TaskId, Timestamp } from '@modelboard/shared';
+import type { Kysely, Selectable } from 'kysely';
 import type { TaskEventRepository } from '../../domain/ports.ts';
-import type { Database } from '../db/schema.ts';
+import type { Database, TaskEventsTable } from '../db/schema.ts';
+
+/** Lines of types a later release added are left out. */
+const readable = (row: Selectable<TaskEventsTable>): TaskEvent[] => {
+  const parsed = TaskEvent.safeParse({
+    id: row.id,
+    taskId: row.task_id,
+    at: row.at,
+    actor: row.actor,
+    type: row.type,
+    payload: JSON.parse(row.payload) as unknown,
+  });
+  return parsed.success ? [parsed.data] : [];
+};
 
 export class KyselyTaskEventRepository implements TaskEventRepository {
   constructor(private readonly db: Kysely<Database>) {}
@@ -30,17 +43,19 @@ export class KyselyTaskEventRepository implements TaskEventRepository {
       .orderBy('id', 'desc')
       .limit(limit)
       .execute();
-    // Lines of types a later release added are left out.
-    return rows.reverse().flatMap((row) => {
-      const parsed = TaskEvent.safeParse({
-        id: row.id,
-        taskId: row.task_id,
-        at: row.at,
-        actor: row.actor,
-        type: row.type,
-        payload: JSON.parse(row.payload) as unknown,
-      });
-      return parsed.success ? [parsed.data] : [];
-    });
+    return rows.reverse().flatMap(readable);
+  }
+
+  async listSince(types: readonly TaskEventType[], since: Timestamp): Promise<TaskEvent[]> {
+    if (types.length === 0) return [];
+    const rows = await this.db
+      .selectFrom('task_events')
+      .selectAll()
+      .where('type', 'in', types)
+      .where('at', '>=', since)
+      .orderBy('at')
+      .orderBy('id')
+      .execute();
+    return rows.flatMap(readable);
   }
 }

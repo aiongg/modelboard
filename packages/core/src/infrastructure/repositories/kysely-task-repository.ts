@@ -1,5 +1,5 @@
 import { Task, TaskId } from '@modelboard/shared';
-import type { ProjectId } from '@modelboard/shared';
+import type { ProjectId, Timestamp } from '@modelboard/shared';
 import { sql } from 'kysely';
 import type { Kysely, Selectable } from 'kysely';
 import type { TaskRepository } from '../../domain/ports.ts';
@@ -109,6 +109,18 @@ export class KyselyTaskRepository implements TaskRepository {
       .where('id', '=', id)
       .executeTakeFirst();
     return row && this.#readable(row);
+  }
+
+  async listStalledSince(since: Timestamp): Promise<Task[]> {
+    const rows = await this.db
+      .selectFrom('tasks')
+      .selectAll()
+      .where('lifecycle', '=', 'open')
+      .where('stall', 'is not', null)
+      .where('updated_at', '>=', since)
+      .orderBy('updated_at')
+      .execute();
+    return rows.flatMap((row) => this.#readable(row) ?? []);
   }
 
   async findByIds(ids: readonly TaskId[]): Promise<Task[]> {
