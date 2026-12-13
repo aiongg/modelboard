@@ -232,8 +232,8 @@ describe('task tools', () => {
     const plain = await chat();
     const { opened } = (await json(plain.id, 'open_agents', {
       agents: [{ title: 'Other', prompt: 'Hi' }],
-    })) as { opened: { agentId: AgentId }[] };
-    expect((await useCases.agents.getAgent(opened[0]?.agentId as AgentId)).taskId).toBeNull();
+    })) as { opened: [{ agentId: AgentId }] };
+    expect((await useCases.agents.getAgent(opened[0].agentId)).taskId).toBeNull();
   });
 
   it('route a sub-task’s ask to the requester and the answer back; batch sub-task news', async () => {

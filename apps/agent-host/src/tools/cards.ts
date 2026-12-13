@@ -1,7 +1,7 @@
 import { StaleVersionError, TEXT_EDITS_MAX, TextEdit } from '@modelboard/core';
 import type { BoardOperations } from '@modelboard/core';
-import { CARD_TOOL_NAMES, ItemId, ItemKind, TaskId } from '@modelboard/shared';
-import type { AgentId } from '@modelboard/shared';
+import { CARD_TOOL_NAMES, ItemId, TaskId } from '@modelboard/shared';
+import type { AgentId, ItemKind } from '@modelboard/shared';
 import { z } from 'zod';
 import { defineHostTool } from '../runtime/agent-runtime.ts';
 import type { HostTool, ToolOutcome } from '../runtime/agent-runtime.ts';

@@ -188,7 +188,7 @@ const Count = z.number().int().min(0);
 
 const TestResultInput = z.strictObject({
   command: Line('The command you ran'),
-  outcome: z.enum(TEST_OUTCOMES).describe(`${TEST_OUTCOMES.join(', ')}`),
+  outcome: z.enum(TEST_OUTCOMES).describe(TEST_OUTCOMES.join(', ')),
   passed: Count.describe('Tests that passed'),
   failed: Count.describe('Tests that failed'),
   skipped: Count.optional().describe('Tests skipped; default 0'),

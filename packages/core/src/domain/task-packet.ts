@@ -82,12 +82,13 @@ export const composeTaskPacket = (input: TaskPacketInput, forNewSession: boolean
   const open = input.asks.filter((a) => a.answer === null);
   const answered = input.asks.filter((a) => a.answer !== null);
   const cards = input.cards.filter((c) => !c.superseded);
+  const brief = input.brief?.trim() ?? '';
   const lines = [
     `# ${input.key} ${task.title}`,
     `Task id: ${task.id}. Lifecycle: ${task.lifecycle}${task.ownerReview ? ' (the owner reviews closing)' : ''}${task.review ? ', waiting for the owner to review your close' : ''}.`,
     ...(input.parent ? [`Parent: ${input.parent.key} ${input.parent.title}`] : []),
     ...(input.requester ? [`Requested by: ${input.requester.key} ${input.requester.title}`] : []),
-    ...section('Brief', [input.brief?.trim() || '(no brief)']),
+    ...section('Brief', [brief === '' ? '(no brief)' : brief]),
     ...section('State', task.state.trim() === '' ? [] : [task.state]),
     ...section(
       'Cards',
