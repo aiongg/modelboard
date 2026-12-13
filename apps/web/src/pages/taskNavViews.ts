@@ -109,7 +109,7 @@ export class TaskNavViews {
     const byId = new Map(listed.map((r) => [r.view.id, r.view]));
     // To-dos have their own section.
     const candidates = listed
-      .filter((r) => r.view.status !== 'todo')
+      .filter((r) => r.view.ref.kind === 'chat' || r.view.status !== 'todo')
       .map((r) => ({ key: r.view.id, at: r.at, asks: r.view.status === 'asks_you' }));
     return recentOrder(candidates, previous).flatMap((key) => byId.get(key) ?? []);
   }

@@ -133,7 +133,9 @@
       }
     });
   });
-  const todos = $derived(listed.filter((r) => r.view.status === 'todo').map((r) => r.view));
+  const todos = $derived(
+    listed.filter((r) => r.view.ref.kind === 'task' && r.view.status === 'todo').map((r) => r.view),
+  );
   const all = $derived(listed.map((r) => r.view));
   const results = $derived(query.trim() === '' ? [] : views.search(listed, query));
   const chips = $derived(views.chips(views.listed(null)));

@@ -395,7 +395,7 @@
     display: flex;
     flex: none;
     flex-direction: column;
-    align-items: stretch;
+    align-items: flex-start;
     gap: 2px;
     padding: var(--space-2) var(--space-2) calc(var(--space-2) + var(--safe-bottom));
     border-top: 1px solid var(--color-border);
