@@ -1,4 +1,9 @@
-import { InvalidInputError, latestSession } from '@modelboard/core';
+import {
+  ConflictError,
+  InvalidInputError,
+  latestSession,
+  SessionLimitError,
+} from '@modelboard/core';
 import {
   ASK_OPTIONS_MAX,
   ASK_TEXT_MAX,
@@ -40,8 +45,6 @@ import type { TaskBinding, TaskToolDeps } from './task-binding.ts';
 
 /** Tasks one `task_create` call may make (design §4.5). */
 export const TASK_CREATE_MAX = 12;
-/** Sub-tasks under one top-level task that agents may start without the owner. */
-export const STARTED_BELOW_MAX = 50;
 
 const CardInput = z.object({
   kind: ItemKind.describe(`A card kind, as for ${CARD_TOOL_NAMES.create}`),
@@ -53,6 +56,7 @@ const CardInput = z.object({
 const START = ['now', 'when_ready', 'no'] as const;
 
 const NewTask = z.object({
+  id: TaskId.optional().describe('A new UUID of your own makes a retry of this call safe'),
   title: TaskTitle.describe('Short title'),
   brief: z
     .string()
@@ -79,6 +83,12 @@ const NewTask = z.object({
   ownerReview: z.boolean().optional().describe('The owner reviews closing it'),
 });
 type NewTask = z.infer<typeof NewTask>;
+
+const CLOSE_INPUT = {
+  outcome: CloseOutcome,
+  summary: z.string().max(TASK_SUMMARY_MAX),
+  evidence: z.array(ItemId).max(50).default([]),
+};
 
 export const TASK_SPECS = {
   get: {
@@ -147,16 +157,17 @@ export const TASK_SPECS = {
   close: {
     name: TASK_TOOL_NAMES.close,
     description:
-      'Close your task (or a sub-task your task requested). done needs evidence: card ids of ' +
-      'diffs, test results, PRs, findings, images or mockups on the task or its sub-tasks; ' +
-      'every sub-task must be closed; dropped needs the reason in `summary`. A task the owner ' +
-      'reviews goes to Review instead.',
-    inputShape: {
-      outcome: CloseOutcome,
-      summary: z.string().max(TASK_SUMMARY_MAX),
-      evidence: z.array(ItemId).max(50).default([]),
-      taskId: TaskId.optional().describe('Default your own task'),
-    },
+      'Close your task. done needs evidence: card ids of diffs, test results, PRs, findings, ' +
+      'images or mockups on the task or its sub-tasks; every sub-task must be closed; ' +
+      'dropped needs the reason in `summary`. A task the owner reviews goes to Review instead.',
+    inputShape: CLOSE_INPUT,
+  },
+  closeOther: {
+    name: TASK_TOOL_NAMES.closeOther,
+    description:
+      `Close a sub-task your task requested, with the same rules as ${TASK_TOOL_NAMES.close}. ` +
+      'It does not end your turn.',
+    inputShape: { ...CLOSE_INPUT, taskId: TaskId },
   },
   handoff: {
     name: TASK_TOOL_NAMES.handoff,
@@ -303,7 +314,7 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
       }
       if (specs.length !== 1) return failed('Adopt makes exactly one task.');
     }
-    const ids = specs.map(() => newTaskId());
+    const ids = specs.map((s) => s.id ?? newTaskId());
     const created: {
       taskId: TaskId;
       key: string;
@@ -311,7 +322,6 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
       session: string | null;
       note?: string;
     }[] = [];
-    let startedBudget: number | null = null;
     for (const [index, spec] of specs.entries()) {
       const dependsOn = (spec.dependsOn ?? []).map((d) => {
         if (typeof d !== 'number') return d;
@@ -325,7 +335,7 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
       });
       const parentId = spec.parentId === undefined ? caller.taskId : spec.parentId;
       const start = adopt ? 'no' : (spec.start ?? 'no');
-      const { task } = await deps.tasks.createTask(
+      const { task, created: isNew } = await deps.tasks.createTask(
         caller.projectId,
         {
           id: ids[index] ?? newTaskId(),
@@ -345,20 +355,18 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
         title: task.title,
         session: null,
       };
-      if (adopt) {
+      const existing = isNew
+        ? undefined
+        : latestSession(await deps.taskSessions.sessionsOf(task.id));
+      if (existing) {
+        entry.session = existing.id;
+        entry.note = 'Created by an earlier call.';
+      } else if (adopt) {
         await deps.taskSessions.adopt(agentId, task.id, spec.role ?? null);
         entry.session = agentId;
         entry.note = 'This chat is now the task’s session.';
       } else if (start === 'now') {
-        if (startedBudget === null) {
-          const root = await deps.taskSessions.rootOf(task.id);
-          startedBudget = STARTED_BELOW_MAX - (await deps.taskSessions.startedBelow(root));
-        }
-        if (startedBudget <= 0) {
-          entry.note =
-            `Not started: ${String(STARTED_BELOW_MAX)} sub-tasks of this tree have started ` +
-            'already. It waits as a to-do; ask the owner (kind approval) to start more.';
-        } else {
+        try {
           const session = await startTaskSession(
             deps,
             task.id,
@@ -366,8 +374,10 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
             agentId,
             { model: caller.model, effort: caller.effort, account: caller.account },
           );
-          startedBudget -= 1;
           entry.session = session.id;
+        } catch (err) {
+          if (!(err instanceof SessionLimitError)) throw err;
+          entry.note = `Not started, a to-do: ${err.message}.`;
         }
       }
       created.push(entry);
@@ -456,6 +466,7 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
               ...(input.audience !== undefined && { audience: input.audience }),
             },
             agentId,
+            { hops: turnHops },
           );
           await recordTurn(taskId, 'ask');
           return ok({
@@ -486,12 +497,28 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
     }),
     defineHostTool({
       ...TASK_SPECS.close,
+      handler: ({ outcome, summary, evidence }) =>
+        answering(async () => {
+          const own = await binding.ownTask();
+          const task = await deps.tasks.closeTask(own, { outcome, summary, evidence }, agentId);
+          await recordTurn(own, 'close');
+          return ok({
+            taskId: task.id,
+            lifecycle: task.lifecycle,
+            ...(task.review &&
+              task.lifecycle === 'open' && {
+                review: 'The owner reviews this task; it waits in Review for them.',
+              }),
+          });
+        }),
+    }),
+    defineHostTool({
+      ...TASK_SPECS.closeOther,
       handler: ({ outcome, summary, evidence, taskId }) =>
         answering(async () => {
           const own = await binding.ownTask();
-          const target = taskId ?? own;
-          const task = await deps.tasks.closeTask(target, { outcome, summary, evidence }, agentId);
-          if (target === own) await recordTurn(own, 'close');
+          if (taskId === own) return failed(`Close your own task with ${TASK_TOOL_NAMES.close}.`);
+          const task = await deps.tasks.closeTask(taskId, { outcome, summary, evidence }, agentId);
           return ok({
             taskId: task.id,
             lifecycle: task.lifecycle,
@@ -512,6 +539,14 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
             data: { summary, nextStep, ...(openQuestions && { openQuestions }) },
           });
           await recordTurn(taskId, 'handoff');
+          if (!deps.onHandoff) {
+            return ok({
+              handoffCardId: ref.itemId,
+              next:
+                'Recorded. The next session starts from it once the runtime supports handoffs; ' +
+                'end your turn now.',
+            });
+          }
           await deps.onHandoff({ sessionId: agentId, taskId, cardId: ref.itemId });
           return ok({
             handoffCardId: ref.itemId,
@@ -567,26 +602,33 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
       ...TASK_SPECS.message,
       handler: ({ taskId, text }) =>
         answering(async () => {
-          const [caller, target] = await Promise.all([binding.caller(), projectTask(taskId)]);
-          if (target.lifecycle !== 'open') return failed(`Task ${taskId} is closed.`);
+          const [caller, task] = await Promise.all([binding.caller(), projectTask(taskId)]);
+          if (task.lifecycle !== 'open') return failed(`Task ${taskId} is closed.`);
           const sessions = await deps.taskSessions.sessionsOf(taskId);
           const live = latestSession(sessions);
           const from = caller.taskId === null ? `chat ${agentId}` : `task session ${agentId}`;
           if (live?.id === agentId) return failed('That is your own task.');
           if (live === undefined) {
-            if (caller.taskId === null || target.requesterId !== caller.taskId) {
+            if (caller.taskId === null || task.requesterId !== caller.taskId) {
               return failed(
                 'That task has no session, and only its requester starts one with a message.',
               );
             }
-            const session = await startTaskSession(deps, taskId, { note: text }, agentId, {
-              model: caller.model,
-              effort: caller.effort,
-              account: caller.account,
-            });
-            return ok({ started: session.id });
+            try {
+              const session = await startTaskSession(deps, taskId, { note: text }, agentId, {
+                model: caller.model,
+                effort: caller.effort,
+                account: caller.account,
+              });
+              return ok({ started: session.id });
+            } catch (err) {
+              // A concurrent start won: message its session instead.
+              if (!(err instanceof ConflictError)) throw err;
+            }
           }
-          const refused = await sendToSession(live, text);
+          const target = live ?? latestSession(await deps.taskSessions.sessionsOf(taskId));
+          if (!target) return failed('That task has no session.');
+          const refused = await sendToSession(target, text);
           if (refused) return refused;
           await deps.tasks.appendJournal(taskId, agentId, 'message_received', { from, text });
           if (caller.taskId !== null) {
@@ -594,7 +636,7 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
               to: taskId,
             });
           }
-          return ok({ sentTo: live.id });
+          return ok({ sentTo: target.id });
         }),
     }),
     defineHostTool({
@@ -605,6 +647,7 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
             askId,
             { optionId: optionId ?? null, text },
             agentId,
+            { hops: turnHops },
           );
           return ok({ askId: ask.id, answered: true });
         }),

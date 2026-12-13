@@ -247,6 +247,8 @@ export interface TaskRepository {
 export interface TaskDependencyRepository {
   /** The dependencies of the tasks given (edges out of them). */
   listByTasks(taskIds: readonly TaskId[]): Promise<TaskDependency[]>;
+  /** The dependencies on the tasks given (edges into them). */
+  listDependents(taskIds: readonly TaskId[]): Promise<TaskDependency[]>;
   /** Replaces the task's dependencies with `dependencies`. */
   replace(taskId: TaskId, dependencies: readonly TaskDependency[]): Promise<void>;
 }

@@ -526,7 +526,12 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
       ),
 
     /** Idempotent on the ask id. Permission approvals always go to the owner. */
-    openAsk: (input: OpenAskInput, actor: Actor): Promise<{ ask: Ask; created: boolean }> =>
+    /** `context` goes into the journal line, e.g. the asking turn's message hops. */
+    openAsk: (
+      input: OpenAskInput,
+      actor: Actor,
+      context: Record<string, unknown> = {},
+    ): Promise<{ ask: Ask; created: boolean }> =>
       commit(async (r, out) => {
         const [existing, task] = await Promise.all([
           r.asks.findById(input.id),
@@ -588,7 +593,7 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
           task,
           actor,
           'ask_opened',
-          { askId: ask.id, kind: ask.kind, blocking: ask.blocking, audience },
+          { ...context, askId: ask.id, kind: ask.kind, blocking: ask.blocking, audience },
           now,
         );
         return { ask, created: true };
@@ -598,7 +603,12 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
      * The owner answers any ask; a session answers asks to its task from the tasks it
      * requested. The same answer again changes nothing; a different one is a conflict.
      */
-    answerAsk: (id: AskId, answer: AskAnswer, actor: Actor): Promise<Ask> =>
+    answerAsk: (
+      id: AskId,
+      answer: AskAnswer,
+      actor: Actor,
+      context: Record<string, unknown> = {},
+    ): Promise<Ask> =>
       commit(async (r, out) => {
         const existing = await r.asks.findById(id);
         if (!existing) throw new NotFoundError('ask', id);
@@ -632,7 +642,15 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
         };
         await r.asks.update(ask);
         out.push({ projectId: task.projectId, event: { type: 'ask.upserted', ask } });
-        await journal(r, out, task, actor, 'ask_answered', { askId: id, ...answer }, now);
+        await journal(
+          r,
+          out,
+          task,
+          actor,
+          'ask_answered',
+          { ...context, askId: id, ...answer },
+          now,
+        );
         return ask;
       }),
 

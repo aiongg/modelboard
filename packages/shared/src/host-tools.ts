@@ -25,6 +25,7 @@ export const TASK_TOOL_NAMES = {
   ask: 'ask',
   show: 'show',
   close: 'close',
+  closeOther: 'task_close',
   handoff: 'handoff',
   create: 'task_create',
   list: 'task_list',

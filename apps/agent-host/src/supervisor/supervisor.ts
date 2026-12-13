@@ -541,12 +541,7 @@ export class WorkerSupervisor implements LinkCommands {
     hops: number,
   ): Promise<void> {
     const { logger, spawnAgents, board, peer, repos, tasks, taskSessions, clock } = this.#d;
-    const onHandoff: HandoffHook =
-      this.#d.onHandoff ??
-      ((request) => {
-        logger.info(request, 'handoff recorded; no session switch is wired');
-        return Promise.resolve();
-      });
+    const { onHandoff } = this.#d;
     const tool = hostTools(
       {
         spawnAgents,

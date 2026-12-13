@@ -1,6 +1,7 @@
 export * from './accounts.ts';
 export * from './agent.ts';
 export * from './agent-entry.ts';
+export * from './agent-quote.ts';
 export * from './api.ts';
 export * from './board.ts';
 export * from './board-item.ts';
