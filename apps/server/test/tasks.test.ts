@@ -160,6 +160,13 @@ describe('tasks api', () => {
     } finally {
       server.close();
     }
+
+    await request(t.app)
+      .post(`/api/tasks/${task.id}/close`)
+      .send({ outcome: 'dropped' })
+      .expect(200);
+    const closed = await request(t.app).get('/api/tasks/closed').expect(200);
+    expect((closed.body as { tasks: { id: string }[] }).tasks.map((x) => x.id)).toEqual([task.id]);
   });
 
   it('passes task and ask routes through to machines', () => {

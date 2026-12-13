@@ -230,6 +230,8 @@ export interface TaskRepository {
   listByProject(projectId: ProjectId, lifecycle: 'open' | 'closed' | 'all'): Promise<Task[]>;
   /** Open tasks of every project, by project, parent, then rank. */
   listOpen(): Promise<Task[]>;
+  /** Closed tasks of every project, newest closure first, at most `limit`. */
+  listClosed(limit: number): Promise<Task[]>;
   /** The tasks' direct sub-tasks, by rank. */
   listChildren(parentIds: readonly TaskId[]): Promise<Task[]>;
   /** Every task below `id`, at any depth. */

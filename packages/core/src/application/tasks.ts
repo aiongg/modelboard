@@ -5,6 +5,7 @@ import {
   NOTE_DEFAULT_DATA,
   newItemId,
   newTaskEventId,
+  CLOSED_TASKS_MAX,
   TASK_BRIEF_EXCERPT_MAX,
   TASK_FEED_CHATS_MAX,
   TASK_JOURNAL_PAGE,
@@ -148,6 +149,9 @@ export const makeTaskUseCases = ({ repos, tx, clock, events }: CoreDeps) => {
         briefs: [...briefs.values()],
       };
     },
+
+    /** Closed tasks of every project, newest closure first. */
+    listClosed: (): Promise<Task[]> => repos.tasks.listClosed(CLOSED_TASKS_MAX),
 
     /** The project's tasks and what their statuses derive from. */
     listTasks: async (

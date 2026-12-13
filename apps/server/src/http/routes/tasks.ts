@@ -1,6 +1,7 @@
 import type { TaskUseCases } from '@modelboard/core';
 import type {
   AskResponse,
+  ClosedTasksResponse,
   CreateTaskResponse,
   ListTasksResponse,
   TaskDependenciesResponse,
@@ -59,6 +60,11 @@ export const tasksRouter = (tasks: TaskUseCases, hub: RealtimeHub, logger: Logge
     openEventStream(req, res, (send, end) =>
       subscribeTaskFeed(hub, () => tasks.readFeed(), logger, send, end),
     );
+  });
+
+  router.get('/tasks/closed', async (_req, res) => {
+    const response: ClosedTasksResponse = { tasks: await tasks.listClosed() };
+    res.json(response);
   });
 
   router.get('/tasks/:id', async (req, res) => {

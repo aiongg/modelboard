@@ -161,6 +161,7 @@ export const apiPaths = {
   boardSlotsRemove: () => '/api/board/slots/remove',
   boardEvents: () => '/api/board/events',
   taskFeed: () => '/api/tasks/feed',
+  closedTasks: () => '/api/tasks/closed',
 } as const;
 
 /**
@@ -826,6 +827,13 @@ export type PlaceOnBoardInput = z.infer<typeof PlaceOnBoardInput>;
 /** POST /api/board/slots/remove; succeeds when the item is not on the board. */
 export const RemoveFromBoardInput = z.object({ ref: BoardSlotRef });
 export type RemoveFromBoardInput = z.infer<typeof RemoveFromBoardInput>;
+
+/** The most tasks GET /api/tasks/closed returns. */
+export const CLOSED_TASKS_MAX = 500;
+
+/** GET /api/tasks/closed: closed tasks of every project, newest closure first. */
+export const ClosedTasksResponse = z.object({ tasks: z.array(Task) });
+export type ClosedTasksResponse = z.infer<typeof ClosedTasksResponse>;
 
 /** An agent as the task feed carries it: what its status and listing need, no usage or transcript. */
 export const FeedAgent = Agent.pick({
