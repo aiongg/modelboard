@@ -59,6 +59,16 @@ describe('withSlotWrites', () => {
     );
     expect(slots).toEqual([{ index: 0, ref: b }]);
   });
+
+  it('turns a chat’s tile into its task’s when the chat is adopted', () => {
+    const agentId = newAgentId();
+    const taskId = newTaskId();
+    const slots = withSlotWrites(
+      [{ index: 2, ref: { kind: 'chat', id: agentId, machine: null } }],
+      [{ kind: 'adopt', taskId, agentId }],
+    );
+    expect(slots).toEqual([{ index: 2, ref: { kind: 'task', id: taskId, machine: null } }]);
+  });
 });
 
 describe('mergeFeedAgent', () => {

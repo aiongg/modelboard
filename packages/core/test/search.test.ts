@@ -101,6 +101,17 @@ describe('search index', () => {
     expect((await find('sign'))[0]).toMatchObject({ kind: 'task', title: 'Repair sign-in' });
   });
 
+  it('moves a note card’s text to the other task’s document', async () => {
+    const from = await createTask('Source task', 'Zebra crossing flicker');
+    const to = await createTask('Target task');
+    const found = await t.deps.repos.items.listByTasks([from.id]);
+    const item = found.find((i) => i.kind === 'note');
+    if (!item) throw new Error('no brief');
+    expect((await find('zebra')).map((h) => h.id)).toEqual([from.id]);
+    await t.deps.repos.items.update({ ...item, taskId: to.id });
+    expect((await find('zebra')).map((h) => h.id)).toEqual([to.id]);
+  });
+
   it('finds cards by their text and drops them when deleted', async () => {
     const task = await createTask('Stalled row');
     const id = await finding(task.id, 'Stalled rows lose their badge', 'screenshot shows grey dot');
