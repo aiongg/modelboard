@@ -7,7 +7,7 @@ import { defineHostTool } from '../runtime/agent-runtime.ts';
 import type { HostTool, ToolOutcome } from '../runtime/agent-runtime.ts';
 import {
   answering,
-  createDocs,
+  createDocsFor,
   creatable,
   DetailName,
   detailDocs,
@@ -15,6 +15,9 @@ import {
   updateDocs,
 } from './board.ts';
 import type { TaskBinding } from './task-binding.ts';
+
+/** Kinds agents post with `card_create`; handoff and pointer cards come from their tools. */
+const postable = (kind: ItemKind): boolean => kind !== 'handoff' && kind !== 'pointer';
 
 const taskInput = TaskId.optional().describe('A task of your project; default your own task');
 
@@ -43,9 +46,9 @@ export const CARD_SPECS = {
       'image, mockup, link, file…). Notes hold plans, findings, lists and decisions; a file ' +
       'you wrote goes on the task as a file card so it is found from there. `supersedes` ' +
       'replaces an older card of the same task with this newer version. ' +
-      `Data by kind: ${createDocs}. Returns the cardId and version.`,
+      `Data by kind: ${createDocsFor(postable)}. Returns the cardId and version.`,
     inputShape: {
-      kind: z.enum(creatable as [ItemKind, ...ItemKind[]]),
+      kind: z.enum(creatable.filter(postable) as [ItemKind, ...ItemKind[]]),
       data: z.record(z.string(), z.unknown()).describe('Fields for the kind, as listed above'),
       taskId: taskInput,
       pinned: z.boolean().optional().describe('Show it first among the task’s cards'),
@@ -97,6 +100,7 @@ export const cardTools = (board: BoardOperations, binding: TaskBinding): HostToo
       handler: ({ kind, data, taskId, pinned, supersedes }) =>
         answering(async () => {
           const task = taskId ?? (await binding.ownTask());
+          await binding.mayWrite(task);
           const ref = await binding.postCard(task, { kind, data, pinned, supersedes });
           return ok({ cardId: ref.itemId, kind: ref.kind, version: ref.version });
         }),
@@ -105,6 +109,7 @@ export const cardTools = (board: BoardOperations, binding: TaskBinding): HostToo
       ...CARD_SPECS.update,
       handler: ({ cardId, version, data, edits }) =>
         answering(async () => {
+          await binding.mayWriteCard(cardId);
           try {
             return ok(await board.update(agentId, cardId, { version, data, edits }, CARDS));
           } catch (err) {
@@ -122,7 +127,10 @@ export const cardTools = (board: BoardOperations, binding: TaskBinding): HostToo
     defineHostTool({
       ...CARD_SPECS.delete,
       handler: ({ cardId }) =>
-        answering(async () => ok({ deleted: await board.delete(agentId, cardId, CARDS) })),
+        answering(async () => {
+          await binding.mayWriteCard(cardId);
+          return ok({ deleted: await board.delete(agentId, cardId, CARDS) });
+        }),
     }),
   ];
 };

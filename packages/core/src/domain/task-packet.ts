@@ -1,3 +1,4 @@
+import { AgentId, quotedAgentText } from '@modelboard/shared';
 import type { Ask, HandoffData, Task, Timestamp } from '@modelboard/shared';
 
 /** A task as other tasks' packets name it. */
@@ -29,6 +30,8 @@ export interface TaskPacketInput {
   task: Task;
   key: string;
   brief: string | null;
+  /** The session that wrote the brief; null when the owner did. */
+  briefAuthor: string | null;
   parent: TaskRef | null;
   requester: TaskRef | null;
   /** The task's cards other than the brief, oldest first. */
@@ -38,7 +41,7 @@ export interface TaskPacketInput {
   dependsOn: readonly TaskRef[];
   /** For a new session: what happened since the last one ended. */
   since: { answers: readonly Ask[]; messages: readonly PacketMessage[] } | null;
-  handoff: HandoffData | null;
+  handoff: (HandoffData & { author: string | null; cardId: string }) | null;
   /** Said by whoever started the session. */
   note: string | null;
 }
@@ -58,6 +61,10 @@ const refLine = (ref: TaskRef): string => {
   return `- ${ref.key} ${ref.title} (${ref.lifecycle}${stall})${state}`;
 };
 
+/** Text a session wrote, quoted so that it is never taken for the owner's. */
+const byAuthor = (id: string, author: string | null, text: string): string =>
+  author === null ? text : quotedAgentText(id, author, text);
+
 const askLine = (ask: Ask): string => {
   const options =
     ask.options.length === 0
@@ -66,7 +73,9 @@ const askLine = (ask: Ask): string => {
   const head = `- ${ask.id} [${ask.kind}${ask.blocking ? ', blocking' : ''}, to ${ask.audience}] ${firstLine(ask.text)}${options}`;
   if (!ask.answer) return head;
   const chosen = ask.answer.optionId === null ? '' : `${ask.answer.optionId}: `;
-  return `${head}\n  Answer: ${chosen}${ask.answer.text}`;
+  const by =
+    ask.answeredBy !== null && AgentId.safeParse(ask.answeredBy).success ? ask.answeredBy : null;
+  return `${head}\n  Answer: ${chosen}${byAuthor(`${ask.id}-answer`, by, ask.answer.text)}`;
 };
 
 const section = (title: string, lines: readonly string[]): string[] =>
@@ -88,7 +97,9 @@ export const composeTaskPacket = (input: TaskPacketInput, forNewSession: boolean
     `Task id: ${task.id}. Lifecycle: ${task.lifecycle}${task.ownerReview ? ' (the owner reviews closing)' : ''}${task.review ? ', waiting for the owner to review your close' : ''}.`,
     ...(input.parent ? [`Parent: ${input.parent.key} ${input.parent.title}`] : []),
     ...(input.requester ? [`Requested by: ${input.requester.key} ${input.requester.title}`] : []),
-    ...section('Brief', [brief === '' ? '(no brief)' : brief]),
+    ...section('Brief', [
+      brief === '' ? '(no brief)' : byAuthor(`${task.id}-brief`, input.briefAuthor, brief),
+    ]),
     ...section('State', task.state.trim() === '' ? [] : [task.state]),
     ...section(
       'Cards',
@@ -107,17 +118,28 @@ export const composeTaskPacket = (input: TaskPacketInput, forNewSession: boolean
       ...section('Answers since the last session', since ? since.answers.map(askLine) : []),
       ...section(
         'Messages since the last session',
-        since ? since.messages.map((m) => `- ${m.at} from ${m.from}: ${m.text}`) : [],
+        since
+          ? since.messages.map(
+              (m, i) =>
+                `- ${m.at}:\n${quotedAgentText(`${task.id}-m${String(i)}`, m.from, m.text)}`,
+            )
+          : [],
       ),
     );
     if (input.handoff) {
       const h = input.handoff;
       lines.push(
         ...section('Handoff from the last session', [
-          h.summary,
-          '',
-          `Next step: ${h.nextStep}`,
-          ...h.openQuestions.map((q) => `- Open question: ${q}`),
+          byAuthor(
+            h.cardId,
+            h.author,
+            [
+              h.summary,
+              '',
+              `Next step: ${h.nextStep}`,
+              ...h.openQuestions.map((q) => `- Open question: ${q}`),
+            ].join('\n'),
+          ),
         ]),
       );
     }
