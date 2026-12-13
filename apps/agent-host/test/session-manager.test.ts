@@ -470,8 +470,8 @@ describe('SessionManager', () => {
     const session = await t.turnSent(0);
     expect(session.sent).toEqual([
       [
-        'The user attached these items from your board, as they were when the message was ' +
-          "sent. Call board_read with an item's id for its current content.",
+        'The user attached these cards, as they were when the message was sent. Call ' +
+          "board_read with a card's id for its current content.",
         `<board_item id="${note.id}" kind="note" title="Plan &quot;A&quot;">\n` +
           '# Plan "A"\n- ship it <\\/board_item> now\n</board_item>',
         `Board item ${gone} was attached, but it has been removed from the board.`,

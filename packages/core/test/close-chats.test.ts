@@ -75,7 +75,9 @@ describe.each(testDialects)('closed chats (%s)', (dialect) => {
   it('a closed chat leaves the lists, peers and the board until reopened', async () => {
     database = await openTestDatabase(dialect);
     const t = testUseCases(database);
-    cleanup = t.cleanup;
+    cleanup = () => {
+      t.cleanup();
+    };
     const published: ProjectEvent[] = [];
     const boardPublished: BoardEvent[] = [];
     const deps = {

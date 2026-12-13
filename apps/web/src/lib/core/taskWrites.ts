@@ -218,7 +218,7 @@ export const agentsWithWrites = <T extends Pick<FeedAgent, 'id' | 'taskId'>>(
     const agent = shown.get(write.agentId);
     if (agent?.taskId !== null) continue;
     if (write.kind === 'closeChat') shown.delete(write.agentId);
-    else if (write.kind === 'adopt') shown.set(write.agentId, { ...agent, taskId: write.taskId });
+    else shown.set(write.agentId, { ...agent, taskId: write.taskId });
   }
   return shown;
 };

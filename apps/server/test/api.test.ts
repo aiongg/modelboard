@@ -156,7 +156,8 @@ describe('api', () => {
     const close = (id: AgentId) => request(t.app).post(`/api/agents/${id}/close`).send({});
     const first = await close(agentId).expect(200);
     const again = await close(agentId).expect(200);
-    expect(first.body).toMatchObject({ agent: { id: agentId, closedAt: expect.any(String) } });
+    expect(first.body).toMatchObject({ agent: { id: agentId } });
+    expect((first.body as { agent: { closedAt: unknown } }).agent.closedAt).toBeTypeOf('string');
     expect(again.body).toEqual(first.body);
     expect(stopped).toEqual([agentId, agentId]);
     await close(newAgentId()).expect(404);

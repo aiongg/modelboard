@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { notesTaskId } from '../src/domain/notes-task.ts';
-import { convertToTasks, IMPORTED_SLOTS } from '../src/infrastructure/db/migrations/0013_import_tasks.ts';
+import {
+  convertToTasks,
+  IMPORTED_SLOTS,
+} from '../src/infrastructure/db/migrations/0013_import_tasks.ts';
 import type { DatabaseDialect } from '../src/index.ts';
 import { migrateTestDatabase, openTestDatabase, testDialects } from './database.ts';
 import type { TestDatabase } from './database.ts';

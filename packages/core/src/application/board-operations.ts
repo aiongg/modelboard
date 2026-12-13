@@ -1,6 +1,14 @@
 import { createHash } from 'node:crypto';
 import { defaultItemSize, newItemId } from '@modelboard/shared';
-import type { Agent, AgentId, BoardItem, ItemId, ItemKind, ProjectId, TaskId } from '@modelboard/shared';
+import type {
+  Agent,
+  AgentId,
+  BoardItem,
+  ItemId,
+  ItemKind,
+  ProjectId,
+  TaskId,
+} from '@modelboard/shared';
 import { z } from 'zod';
 import { applyItemPatch, nextZ, itemUpserted } from '../domain/board-item.ts';
 import { InvalidInputError, NotFoundError, StaleVersionError } from '../domain/errors.ts';
@@ -327,7 +335,11 @@ export const makeBoardOperations = (deps: CoreDeps, options: BoardOperationsOpti
             const quietFor = now - Date.parse(item.updatedAt);
             if (quietFor < quietMs && round < QUIET_ROUNDS) return { waitMs: quietMs - quietFor };
           }
-          const updated = applyItemPatch(item, { ...(patchData && { data: patchData }) }, clock.now());
+          const updated = applyItemPatch(
+            item,
+            { ...(patchData && { data: patchData }) },
+            clock.now(),
+          );
           await r.items.update(updated);
           return { item: updated, projectId: caller.projectId };
         });

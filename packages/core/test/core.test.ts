@@ -333,7 +333,11 @@ describe('use cases', () => {
     const notesTask = await useCases.tasks.getTask(notesTaskId(project.id));
     expect(notesTask.task).toMatchObject({ title: NOTES_TASK_TITLE, lifecycle: 'open' });
     expect(notesTask.cards.map((c) => c.id)).toEqual([note.itemId]);
-    expect(events.map((e) => e.event.type)).toEqual(['task.upserted', 'task.event', 'card.upserted']);
+    expect(events.map((e) => e.event.type)).toEqual([
+      'task.upserted',
+      'task.event',
+      'card.upserted',
+    ]);
     events.length = 0;
     const second = await board.create(agent.id, { kind: 'note', data: { text: 'more' } });
     expect((await useCases.tasks.getTask(notesTaskId(project.id))).cards).toHaveLength(2);

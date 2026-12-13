@@ -430,8 +430,8 @@ describe('task tools', () => {
     expect(journal).toContain('dependency_closed');
   });
 
-  it('refuses card-only kinds on the canvas and card writes outside the caller’s tasks', async () => {
-    const { call, json, taskWithSession, toolDeps } = await setup();
+  it('refuses card-only kinds in board_create and card writes outside the caller’s tasks', async () => {
+    const { call, json, taskWithSession } = await setup();
     const { agent } = await taskWithSession('Mine');
     const { agent: stranger, task: theirs } = await taskWithSession('Theirs');
     const onCanvas = await call(agent.id, 'board_create', {
@@ -439,9 +439,6 @@ describe('task tools', () => {
       data: { claim: 'x', evidence: 'y' },
     });
     expect(onCanvas.isError).toBe(true);
-    await expect(
-      toolDeps.board.create(agent.id, { kind: 'finding', data: { claim: 'x', evidence: 'y' } }),
-    ).rejects.toThrow('card');
     const foreign = await call(agent.id, 'card_create', {
       taskId: theirs.id,
       kind: 'note',

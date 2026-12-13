@@ -81,7 +81,8 @@ export const makeAgentUseCases = ({
         const removed = await r.boardSlots.remove([{ kind: 'chat', id, machine: null }]);
         if (removed > 0) slots = await r.boardSlots.list();
       }
-      if ((existing.closedAt !== null) === closing) return { agent: existing, changed: false, slots };
+      if ((existing.closedAt !== null) === closing)
+        return { agent: existing, changed: false, slots };
       const now = clock.now();
       const closedAt = closing ? now : null;
       await r.agents.setClosed(id, closedAt, now);
@@ -302,7 +303,7 @@ export const makeAgentUseCases = ({
     readForPeer: async (id: AgentId): Promise<PeerAgentDetail> => {
       const agent = await repos.agents.findById(id);
       // A closed chat is out of other agents' reach, as if it were gone.
-      if (!agent || agent.closedAt !== null) throw new NotFoundError('agent', id);
+      if (agent?.closedAt !== null) throw new NotFoundError('agent', id);
       const [project, replies] = await Promise.all([
         repos.projects.findById(agent.projectId),
         transcripts.listRecent(id, 1, ['assistant_text']),
