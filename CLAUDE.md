@@ -1,6 +1,6 @@
 # Modelboard
 
-A board for working with several Claude agents: an infinite canvas of agent windows and sticky notes, used mostly from a phone browser. pnpm workspace, strict TypeScript.
+A board of tasks and chats for working with several Claude agents. Each task has a view with a chat and a context rail, and the app is used mostly from a phone browser. pnpm workspace, strict TypeScript.
 
 ## Where things are
 
@@ -14,7 +14,7 @@ A board for working with several Claude agents: an infinite canvas of agent wind
 | Tools agents get on the board                   | `apps/agent-host/src/tools`                                    |
 | UI (read `apps/web/src/README.md` first)        | `apps/web/src`: `components`, `pages`                          |
 | Client state, offline saving, reconnect, reload | `apps/web/src/lib`: `state`, `sync`, `realtime`, `storage`     |
-| Keyboard, gestures, window geometry             | `apps/web/src/lib/actions`, `lib/core`, `components/templates` |
+| Keyboard, gestures, shell layout                | `apps/web/src/lib/actions`, `lib/core`, `components/templates` |
 
 Browser → API (`apps/server`) → unix socket → agent host → one worker process per active agent. The API and the host share one SQLite database through `packages/core`.
 

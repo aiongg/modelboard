@@ -63,14 +63,7 @@ export const routeStep = (route: Route, context: ShellRouteContext): RouteStep =
     case 'historyReader':
     case 'usage':
       return { kind: 'stay' };
-    case 'project':
-    case 'chats':
-    case 'chat':
-    case 'files':
-    case 'note':
-    case 'github':
-    case 'file':
-    case 'diff':
+    case 'legacy':
     case 'not_found':
       return redirect('/');
   }

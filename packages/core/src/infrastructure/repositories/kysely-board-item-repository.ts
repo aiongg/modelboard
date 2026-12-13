@@ -34,8 +34,6 @@ const rowFields = (row: Selectable<BoardItemsTable>) => ({
   updatedAt: row.updated_at,
 });
 
-/** Parsing validates `data` against the kind's schema. */
-
 /** Items already reported as unreadable in this process, so each is logged once. */
 const reported = new Set<string>();
 

@@ -34,7 +34,6 @@ import { tags as t } from '@lezer/highlight';
 import type { FileLanguage, FileSelection } from '@modelboard/shared';
 import { selectedLines } from '../../lib/core/fileSelection.ts';
 import { queryPattern } from '../../lib/core/textSearch.ts';
-import { SCROLL_REGION_ATTR } from '../../lib/actions/panZoom.ts';
 import { changedRange } from '../../lib/core/textChange.ts';
 import type { CodeMeasure } from '../../lib/core/fitWidth.ts';
 
@@ -301,7 +300,6 @@ export const createCodeViewer = (
       ],
     }),
   });
-  view.scrollDOM.setAttribute(SCROLL_REGION_ATTR, '');
 
   const setLanguage = (next: FileLanguage | null): void => {
     const request = ++languageRequest;
