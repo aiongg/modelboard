@@ -60,7 +60,7 @@ export {
   latestSession,
   makeTaskSessionUseCases,
   SessionLimitError,
-  STARTED_PER_TREE_MAX,
+  STARTS_PER_TREE_PER_HOUR,
 } from './application/task-sessions.ts';
 export type { StartedSession, TaskSessionUseCases } from './application/task-sessions.ts';
 export { composeTaskPacket } from './domain/task-packet.ts';

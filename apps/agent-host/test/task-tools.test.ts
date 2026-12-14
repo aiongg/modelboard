@@ -276,7 +276,7 @@ describe('task tools', () => {
     expect(detail.sessions.map((s) => s.id)).toContain(dup.session);
   });
 
-  it('start sub-tasks with the task packet, up to 50 per tree', async () => {
+  it('start sub-tasks with the task packet, up to 20 per tree per hour', async () => {
     const { json, taskWithSession, sent, useCases } = await setup();
     const { task, agent } = await taskWithSession('Parent');
     expect(sent[0]?.agentId).toBe(agent.id);
@@ -310,19 +310,20 @@ describe('task tools', () => {
     );
     expect(tooMany).toBeInstanceOf(Error);
 
-    let notStarted = 0;
-    for (let i = 0; i < 4; i++) {
-      const { created } = (await json(agent.id, 'task_create', { tasks: batch(12) })) as {
-        created: { session: string | null }[];
-      };
-      notStarted += created.filter((c) => c.session === null).length;
-    }
-    // 2 started before, 48 of these 48; the next call starts none.
-    expect(notStarted).toBe(0);
+    // 2 started before; 12 more start, then 6 of the next 12 reach the limit of 20.
+    const filled = (await json(agent.id, 'task_create', { tasks: batch(12) })) as {
+      created: { session: string | null }[];
+    };
+    expect(filled.created.every((c) => c.session !== null)).toBe(true);
+    const over = (await json(agent.id, 'task_create', { tasks: batch(12) })) as {
+      created: { session: string | null }[];
+    };
+    expect(over.created.filter((c) => c.session === null)).toHaveLength(6);
+    // The limit is reached; the next call starts none.
     const { created } = (await json(agent.id, 'task_create', { tasks: batch(2) })) as {
       created: { session: string | null; note?: string }[];
     };
-    expect(created.every((c) => c.session === null && c.note?.includes('50'))).toBe(true);
+    expect(created.every((c) => c.session === null && c.note?.includes('20'))).toBe(true);
   });
 
   it('open_agents from a session on a task makes sub-tasks; from a chat, windows', async () => {
@@ -566,7 +567,7 @@ describe('task tools', () => {
     router.close();
   });
 
-  it('keeps every agent start within 50 per tree, also when calls run at once', async () => {
+  it('keeps every agent start within 20 per tree per hour, also when calls run at once', async () => {
     const { json, call, taskWithSession, chat, useCases } = await setup();
     const { agent } = await taskWithSession('Parent');
     const batch = (n: number, parentId?: null) =>
@@ -585,13 +586,13 @@ describe('task tools', () => {
       json(agent.id, 'task_create', { tasks: batch(12, null) }),
     ])) as unknown as Created[];
     const all = results.flatMap((r) => r.created);
-    expect(all.filter((c) => c.session !== null)).toHaveLength(50);
+    expect(all.filter((c) => c.session !== null)).toHaveLength(20);
     const todo = all.find((c) => c.session === null);
     if (!todo) throw new Error('all started');
     // A requester's message would start the to-do: refused at the limit.
     const refused = await call(agent.id, 'task_message', { taskId: todo.taskId, text: 'Go' });
     expect(refused.isError).toBe(true);
-    expect(refused.text).toContain('50');
+    expect(refused.text).toContain('20');
     expect(await useCases.taskSessions.sessionsOf(todo.taskId)).toHaveLength(0);
 
     // A chat's top-level tasks share one budget.
@@ -599,7 +600,7 @@ describe('task tools', () => {
     const fromChat = (await Promise.all(
       Array.from({ length: 5 }, () => json(helper.id, 'task_create', { tasks: batch(12) })),
     )) as unknown as Created[];
-    expect(fromChat.flatMap((r) => r.created).filter((c) => c.session !== null)).toHaveLength(50);
+    expect(fromChat.flatMap((r) => r.created).filter((c) => c.session !== null)).toHaveLength(20);
   });
 
   it('starts one session when two starts race, and resends a packet that failed', async () => {

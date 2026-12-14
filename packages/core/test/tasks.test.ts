@@ -22,7 +22,12 @@ import { mkdirSync } from 'node:fs';
 import { sql } from 'kysely';
 import type { Kysely } from 'kysely';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { makeBoardSlotUseCases, makeUseCases, runMigrations } from '../src/index.ts';
+import {
+  STARTS_PER_TREE_PER_HOUR,
+  makeBoardSlotUseCases,
+  makeUseCases,
+  runMigrations,
+} from '../src/index.ts';
 import { up as upTaskChats } from '../src/infrastructure/db/migrations/0018_task_chats.ts';
 import type { UseCases } from '../src/index.ts';
 import { openTestDatabase } from './database.ts';
@@ -680,6 +685,40 @@ describe('task chats', () => {
       [old, 'Plan', at(2)],
       [live, 'Plan', null],
     ]);
+  });
+});
+
+describe('session start rate', () => {
+  it('limits an agent to 20 starts per tree in a rolling hour; the owner is exempt', async () => {
+    const at = (minute: number) =>
+      new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString() as Timestamp;
+    let nowMinute = 59;
+    const limited = makeUseCases({ ...t.deps, clock: { now: () => at(nowMinute) } });
+    const top = await create('Lead');
+    const kids: TaskId[] = [];
+    for (let i = 0; i <= STARTS_PER_TREE_PER_HOUR + 1; i++) {
+      kids.push((await create(`Part ${String(i)}`, { parentId: top.id })).id);
+    }
+    // 20 started at minute 0 .. 19 by agents.
+    for (let i = 0; i < STARTS_PER_TREE_PER_HOUR; i++) {
+      await session(kids[i] ?? null, { createdAt: at(i) });
+    }
+    const agent = await session(null);
+    const start = (id: TaskId, actor: AgentId | 'owner') =>
+      limited.taskSessions.startSession(
+        id,
+        { sessionId: newAgentId(), messageId: newMessageId() },
+        actor,
+      );
+    const [next, other] = kids.slice(STARTS_PER_TREE_PER_HOUR) as [TaskId, TaskId];
+    await expect(start(next, agent)).rejects.toThrow(
+      /20 tasks of this tree started in the last hour/,
+    );
+    // The owner's start is exempt.
+    await start(other, 'owner');
+    // At minute 61 the oldest start (minute 0) is over an hour old.
+    nowMinute = 61;
+    await start(next, agent);
   });
 });
 
