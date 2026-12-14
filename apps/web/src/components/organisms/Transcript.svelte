@@ -188,19 +188,6 @@
     {#if group.packet.text !== ''}
       <TaskBrief text={group.packet.text} from={group.packet.from} {linkFile} {onOpenFile} />
     {/if}
-  {:else if group.kind === 'user' && group.briefChange}
-    {@const change = group.briefChange}
-    {@const by = fromAgent(group)}
-    {@const what = change.brief === null ? 'Title changed' : 'Brief changed'}
-    <TaskBrief
-      text={[change.title === null ? '' : `**${change.title}**`, change.brief ?? '']
-        .filter((part) => part !== '')
-        .join('\n\n')}
-      from={null}
-      label={by ? `${what} by ${by}` : what}
-      {linkFile}
-      {onOpenFile}
-    />
   {:else if group.kind === 'user' && group.handoff}
     {@const label = group.handoff === 'manual' ? 'Handoff request' : 'Automatic handoff request'}
     <div class="notice handoff">

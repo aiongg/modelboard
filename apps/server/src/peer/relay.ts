@@ -77,7 +77,11 @@ export class PeerRelay {
         case 'send':
           await local.send(
             request.agentId,
-            { messageId: request.messageId, text: request.text },
+            {
+              messageId: request.messageId,
+              text: request.text,
+              ...(request.midTurn === true && { midTurn: true }),
+            },
             { agentId: caller.id, agentSend: true, hops: request.hops },
           );
           return { accepted: true };

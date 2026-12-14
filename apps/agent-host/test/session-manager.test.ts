@@ -954,7 +954,7 @@ describe('SessionManager', () => {
     const changed = newMessageId();
     await t.manager.sendMessage(agent.id, {
       messageId: changed,
-      text: 'The brief changed',
+      text: 'Use a grid instead',
       source: { agentId: newAgentId(), agentSend: true, hops: 2 },
       attachments: [],
       midTurn: true,

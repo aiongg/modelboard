@@ -43,7 +43,7 @@ export class LocalPeer {
   /** Delivers once per message id; throws `rate_limited` past the limits. */
   async send(
     id: AgentId,
-    message: { messageId: MessageId; text: string },
+    message: { messageId: MessageId; text: string; midTurn?: boolean },
     source: AgentSource,
   ): Promise<void> {
     const peer = 'peer' in source ? source.peer : null;
