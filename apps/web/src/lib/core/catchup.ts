@@ -1,6 +1,6 @@
 import type { TaskCatchup } from '@modelboard/shared';
 
-/** The task view's "Since you were here": nothing, only the refresh button, or the text. */
+/** The task view's "Catch-up": nothing, only the refresh button, or the text. */
 export type CatchupShape = 'hidden' | 'header' | 'text';
 
 /** No text and no chat: nothing to catch up on, so no section. No text yet but a chat: the owner can ask. */
