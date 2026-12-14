@@ -5,7 +5,6 @@
   import { untrack } from 'svelte';
   import { innerWidth } from 'svelte/reactivity/window';
   import IconButton from '../components/atoms/IconButton.svelte';
-  import NavFooter from '../components/molecules/NavFooter.svelte';
   import FolderPicker from '../components/organisms/FolderPicker.svelte';
   import SideNav from '../components/organisms/SideNav.svelte';
   import AppShell from '../components/templates/AppShell.svelte';
@@ -280,6 +279,10 @@
     }}
     pinned={homeRows.pinned}
     rest={homeRows.rest}
+    olderOpen={devicePrefs.navOlderOpen}
+    onOlderOpen={(open: boolean) => {
+      devicePrefs.setNavOlderOpen(open);
+    }}
     {results}
     searchPending={search.pending}
     onSelect={open}
@@ -294,26 +297,18 @@
     onClosed={() => {
       router.navigate(closedPath());
     }}
+    onUsage={() => {
+      router.navigate(usagePath());
+    }}
+    onSettings={() => {
+      router.navigate(settingsPath(null));
+    }}
+    settingsWarning={retentionWarnings.length > 0}
+    onLogOut={() => {
+      void auth.logout();
+    }}
     {dragRow}
-  >
-    {#snippet footer()}
-      <NavFooter
-        onHistory={() => {
-          router.navigate(historyPath());
-        }}
-        onUsage={() => {
-          router.navigate(usagePath());
-        }}
-        onSettings={() => {
-          router.navigate(settingsPath(null));
-        }}
-        settingsWarning={retentionWarnings.length > 0}
-        onLogOut={() => {
-          void auth.logout();
-        }}
-      />
-    {/snippet}
-  </SideNav>
+  />
 {/snippet}
 
 <AppShell

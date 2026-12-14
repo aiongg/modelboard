@@ -3,7 +3,6 @@
   import PanelRight from '@lucide/svelte/icons/panel-right';
   import type { BoardSlotRef, ProjectId } from '@modelboard/shared';
   import IconButton from '../components/atoms/IconButton.svelte';
-  import NavFooter from '../components/molecules/NavFooter.svelte';
   import FolderPicker from '../components/organisms/FolderPicker.svelte';
   import SideNav from '../components/organisms/SideNav.svelte';
   import PhoneShell from '../components/templates/PhoneShell.svelte';
@@ -28,6 +27,7 @@
   } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
+    getDevicePrefsStore,
     getUploadsStore,
     getAuthStore,
     getBoardSlotsStore,
@@ -73,6 +73,7 @@
   const agents = getAgentsStore();
   const folders = getFoldersStore();
   const history = getHistoryStore();
+  const devicePrefs = getDevicePrefsStore();
   const views = new TaskNavViews(tasks, projects, slots);
   const pinnedNav = new PinnedNav(slots, tasks, router);
 
@@ -227,6 +228,10 @@
     }}
     pinned={homeRows.pinned}
     rest={homeRows.rest}
+    olderOpen={devicePrefs.navOlderOpen}
+    onOlderOpen={(open: boolean) => {
+      devicePrefs.setNavOlderOpen(open);
+    }}
     {results}
     searchPending={search.pending}
     onSelect={open}
@@ -239,25 +244,17 @@
     onClosed={() => {
       router.navigate(closedPath());
     }}
-  >
-    {#snippet footer()}
-      <NavFooter
-        onHistory={() => {
-          router.navigate(historyPath());
-        }}
-        onUsage={() => {
-          router.navigate(usagePath());
-        }}
-        onSettings={() => {
-          router.navigate(settingsPath(null));
-        }}
-        settingsWarning={retentionWarnings.length > 0}
-        onLogOut={() => {
-          void auth.logout();
-        }}
-      />
-    {/snippet}
-  </SideNav>
+    onUsage={() => {
+      router.navigate(usagePath());
+    }}
+    onSettings={() => {
+      router.navigate(settingsPath(null));
+    }}
+    settingsWarning={retentionWarnings.length > 0}
+    onLogOut={() => {
+      void auth.logout();
+    }}
+  />
 {/snippet}
 
 {#snippet railToggle()}
