@@ -1611,7 +1611,7 @@ describe('sessions on a task', () => {
     expect(session.spec.localSettings).not.toBeNull();
     session.emit({ type: 'compacted', trigger: 'auto' }, protocolCall('handoff'));
     expect(
-      session.spec.onStop?.({ lastAssistantMessage: 'Handed off.', wakingWork: false }),
+      await session.spec.onStop?.({ lastAssistantMessage: 'Handed off.', wakingWork: false }),
     ).toEqual({ block: false });
     session.endTurn();
     await t.statusIs(agent.id, 'idle');
@@ -1641,7 +1641,7 @@ describe('sessions on a task', () => {
     await t.send(agent.id, 'fix it');
     const session = await t.turnSent(0);
     const check = { lastAssistantMessage: 'Fixed the flag.', wakingWork: false };
-    expect(session.spec.onStop?.(check)).toEqual({ block: false });
+    expect(await session.spec.onStop?.(check)).toEqual({ block: false });
     session.endTurn();
     await t.statusIs(agent.id, 'idle');
 
@@ -1662,6 +1662,31 @@ describe('sessions on a task', () => {
     expect((await taskOf(t, task.id)).stall).toBeNull();
     const items = await t.repos.items.listByTasks([task.id]);
     expect(items.filter((item) => item.kind === 'note')).toEqual([]);
+  });
+
+  it('reminds a sub-task session once to close its task while it is open', async () => {
+    const t = await setup();
+    const { task: parent } = await onTask(t);
+    const { task: child } = await t.useCases.tasks.createTask(
+      t.project.id,
+      { id: newTaskId(), title: 'Fix the flag', parentId: parent.id },
+      'owner',
+    );
+    const agent = await t.newAgent();
+    await t.db
+      .updateTable('agents')
+      .set({ task_id: child.id })
+      .where('id', '=', agent.id)
+      .execute();
+    await t.send(agent.id, 'fix it');
+    const session = await t.turnSent(0);
+    const check = { lastAssistantMessage: 'Fixed the flag.', wakingWork: false };
+    const verdict = await session.spec.onStop?.(check);
+    expect(verdict).toMatchObject({ block: true });
+    expect(verdict?.block === true && verdict.reason).toContain('is still open');
+    expect(await session.spec.onStop?.({ ...check, stopHookActive: true })).toEqual({
+      block: false,
+    });
   });
 
   it('opens permission requests as asks; an answer settles the request', async () => {
@@ -1779,7 +1804,7 @@ describe('sessions on a task', () => {
     const session = await t.turnSent(0);
     const check = { lastAssistantMessage: 'Stopped.', wakingWork: false };
     await t.manager.interrupt(agent.id);
-    expect(session.spec.onStop?.(check)).toEqual({ block: false });
+    expect(await session.spec.onStop?.(check)).toEqual({ block: false });
     await t.statusIs(agent.id, 'idle');
     // The session goes on by itself (a background task finished).
     session.emit({ type: 'busy', busy: true });
@@ -1796,10 +1821,10 @@ describe('sessions on a task', () => {
     expect(session.prompts[1]?.midTurn).toBe(true);
     const check = { lastAssistantMessage: 'Stopped.', wakingWork: false };
     await t.manager.interrupt(agent.id);
-    expect(session.spec.onStop?.(check)).toEqual({ block: false });
+    expect(await session.spec.onStop?.(check)).toEqual({ block: false });
     // Output before the session starts on the message is no turn of its own.
     session.emit({ type: 'entry', entry: { id: 'n1' as EntryId, kind: 'thinking', text: '' } });
-    expect(session.spec.onStop?.(check)).toEqual({ block: false });
+    expect(await session.spec.onStop?.(check)).toEqual({ block: false });
     const left = session.prompts[1]?.uuid ?? '';
     session.emit({ type: 'answering', uuid: left });
     expect(t.signals.filter((s) => s.signal.kind === 'turn_started')).toHaveLength(2);
