@@ -90,7 +90,7 @@ AI summary: the Summary tab's Summarize button asks for a short summary of the i
 
 ## Agent activity
 
-Every task, chat and sub-agent shows its state with the one atom `StatusIcon`, at one size, with the meaning only in its label: working (a blue spinner), idle (the owner's move), to do, done. `lib/core/statusState.ts` folds the finer statuses into these: `taskState` for a task's status, `chatState` for a chat's agent status.
+Every task, chat and sub-agent shows its state with the one atom `StatusIcon`, at one size (14px), with the meaning only in its label: working (lucide `loader-circle` spinning in `--color-busy`), idle (a solid dot: the owner's move), to do (an open ring), done (a check). `lib/core/statusState.ts` folds the finer statuses into these: `taskState` for a task's status, `chatState` for a chat's agent status.
 
 `agentActivity` in `lib/core/agentStatus.ts` turns an agent's status, its last finished turn and what this device has shown into one of `waiting` (a permission request or question for the user), `error`, `working`, `unread` (a finished turn not seen here) or `idle`; `AgentChatData.activity` carries it to components. `ActivityOutline` draws it as a ring around agent windows and previews. A finished turn counts as seen when its agent is open full screen, or its window is the active one on a large screen, while the page is visible, and when the user sends the agent a message. `AgentsStore` keeps what was seen per device in localStorage; turns that ended before the device started keeping track count as seen.
 
