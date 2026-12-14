@@ -6,6 +6,8 @@ import {
   newMessageId,
   newProjectId,
   type Agent,
+  type AgentEntry,
+  type EntryId,
   type BoardSnapshotResponse,
   type MessageAttachment,
   type Timestamp,
@@ -49,6 +51,7 @@ const pickupFixture = () => {
     context: { usedTokens: 200_000, maxTokens: 1_000_000 },
     handoff: null,
     pendingPickup: null,
+    forkedFrom: null,
     closedAt: null,
     createdAt: at,
     updatedAt: at,
@@ -57,11 +60,22 @@ const pickupFixture = () => {
   const snapshot: BoardSnapshotResponse = { board, items: [], agents: [old] };
   const pickUpAgent = vi.fn<BoardGateway['pickUpAgent']>(() => new Promise(() => undefined));
   const createAgent = vi.fn<BoardGateway['createAgent']>(() => new Promise(() => undefined));
+  let finishFork = (): void => undefined;
+  const forkAgent = vi.fn<BoardGateway['forkAgent']>(
+    () =>
+      new Promise((resolve) => {
+        finishFork = () => {
+          resolve({} as Awaited<ReturnType<BoardGateway['forkAgent']>>);
+        };
+      }),
+  );
   const sendMessage = vi.fn<AgentGateway['sendMessage']>(() => Promise.resolve());
+  const listEntries = vi.fn<AgentGateway['listEntries']>(() => Promise.resolve([]));
   const gateway = {
     getSnapshot: () => Promise.resolve(snapshot),
     pickUpAgent,
     createAgent,
+    forkAgent,
   } as unknown as BoardGateway;
   const storage = {
     drafts: memory<string>(),
@@ -71,14 +85,36 @@ const pickupFixture = () => {
   };
   const journal = memory<SaveOp[]>();
   const page = () => {
-    const agents = new AgentsStore({ sendMessage } as unknown as AgentGateway, storage);
-    const queue = new SaveQueue({ gateway, journal });
+    const agents = new AgentsStore(
+      { sendMessage, listEntries } as unknown as AgentGateway,
+      storage,
+    );
+    const queue = new SaveQueue({
+      gateway,
+      journal,
+      onSaved: (op) => {
+        if (op.kind === 'forkAgent') agents.forkSaved(op.agent.id);
+      },
+    });
     return {
       agents,
       board: new BoardStore(projectId, { gateway, queue, agents, windowSize: () => 'medium' }),
     };
   };
-  return { at, old, pickUpAgent, createAgent, sendMessage, journal, page };
+  return {
+    at,
+    old,
+    pickUpAgent,
+    createAgent,
+    forkAgent,
+    finishFork: () => {
+      finishFork();
+    },
+    sendMessage,
+    listEntries,
+    journal,
+    page,
+  };
 };
 
 it('opens a pickup that sends nothing until the user continues, also across a reload', async () => {
@@ -119,6 +155,55 @@ it('opens a pickup that sends nothing until the user continues, also across a re
   expect(after.agents.outbox.get(id)).toMatchObject([
     { pickedUpFrom: { itemId: null, title: 'Parser' } },
   ]);
+});
+
+it('forks a chat before a message, sending nothing to it until the fork is in place', async () => {
+  const { at, old, forkAgent, finishFork, sendMessage, listEntries, page } = pickupFixture();
+  const { agents, board } = page();
+  await board.load();
+  const itemId = newItemId();
+  const entry: AgentEntry = {
+    id: 'u-1' as EntryId,
+    agentId: old.id,
+    seq: 1,
+    createdAt: at,
+    kind: 'user_message',
+    text: 'Try the other parser\n[image]',
+    source: 'user',
+    attachments: [{ itemId, item: { kind: 'note', title: 'Plan', content: 'Plan' } }],
+    pickup: null,
+    handoff: false,
+    manualHandoff: false,
+    midTurn: false,
+  };
+  agents.applyEntry(entry);
+
+  const id = board.fork(old.id, entry.id);
+  if (id === null) throw new Error('no fork');
+  const agent = agents.get(id);
+  expect(agent).toMatchObject({
+    title: 'Parser (fork)',
+    parentAgentId: old.id,
+    forkedFrom: { agentId: old.id, entryId: entry.id, title: 'Parser', at },
+    pendingPickup: { agentId: old.id, fork: true },
+  });
+  expect(agents.drafts.get(id)).toBe('Try the other parser');
+  expect(agents.draftAttachments.get(id)).toEqual([{ itemId }]);
+  expect(forkAgent).toHaveBeenCalledTimes(1);
+  expect(forkAgent).toHaveBeenCalledWith(old.id, { agentId: id, entryId: entry.id });
+
+  // The server has the agent before its transcript: the message still waits.
+  agents.send(id, 'Try the other parser');
+  if (!agent) throw new Error('the fork is missing');
+  agents.upsert(agent);
+  await Promise.resolve();
+  expect(sendMessage).not.toHaveBeenCalled();
+  finishFork();
+  await vi.waitFor(() => {
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+  });
+  expect(sendMessage.mock.calls[0]?.[1]).not.toHaveProperty('continuePickup');
+  expect(listEntries).toHaveBeenCalledWith(id, 0);
 });
 
 it('starts a chat without a board item', async () => {

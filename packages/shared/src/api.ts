@@ -145,6 +145,7 @@ export const apiPaths = {
   claudeAccountLogout: (name: string) => `/api/claude-accounts/${encodeURIComponent(name)}/logout`,
   agent: (id: AgentId) => `/api/agents/${id}`,
   agentPickup: (id: AgentId) => `/api/agents/${id}/pickup`,
+  agentFork: (id: AgentId) => `/api/agents/${id}/fork`,
   /** POST: closes the chat and stops its agent (`AgentResponse`); a message reopens it. */
   agentClose: (id: AgentId) => `/api/agents/${id}/close`,
   agentEntries: (id: AgentId, after?: number) =>

@@ -3,6 +3,7 @@ import {
   BoardItemResponse,
   BoardSnapshotResponse,
   CreateAgentResponse,
+  ForkAgentResponse,
   PickUpAgentResponse,
 } from '@modelboard/shared';
 import type { BoardGateway } from '../ports/boardGateway.ts';
@@ -31,6 +32,10 @@ export const createHttpBoardGateway = (http: HttpClient, routes?: MachineRoutes)
   pickUpAgent(fromAgentId, input) {
     routes?.follow(fromAgentId, [input.agentId]);
     return http.post(apiPaths.agentPickup(fromAgentId), input, PickUpAgentResponse);
+  },
+  forkAgent(fromAgentId, input) {
+    routes?.follow(fromAgentId, [input.agentId]);
+    return http.post(apiPaths.agentFork(fromAgentId), input, ForkAgentResponse);
   },
   async updateItem(itemId, patch) {
     return (await http.patch(apiPaths.item(itemId), patch, BoardItemResponse)).item;

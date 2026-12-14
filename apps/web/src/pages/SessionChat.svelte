@@ -6,7 +6,13 @@
   import type { TranscriptTaskView } from '../components/types.ts';
   import { writtenTaskIds } from '../lib/core/boardWrites.ts';
   import { itemOpening } from '../lib/core/itemChips.ts';
-  import { chatViewPath, taskPath } from '../lib/routing/routes.ts';
+  import {
+    atEntry,
+    chatViewPath,
+    entryOfSearch,
+    taskChatPath,
+    taskPath,
+  } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
     getBoardStores,
@@ -112,6 +118,32 @@
     }
   }
 
+  /** A new chat (a pickup or a fork): its task's view with it in the middle, else its chat view. */
+  function openChat(next: AgentId) {
+    const taskId = agents.get(next)?.taskId ?? null;
+    router.navigate(taskId === null ? chatViewPath(next) : taskChatPath(taskId, next));
+  }
+
+  /**
+   * The chat this one was forked from, at the message: a chat's view; in a task, the task's
+   * view when it is the live chat there, else the context rail beside this chat.
+   */
+  function openForkedFrom() {
+    const from = agents.get(agentId)?.forkedFrom;
+    if (!from) return;
+    const original = tasks.agent(from.agentId) ?? agents.get(from.agentId);
+    const here = ownTask ?? agents.get(agentId)?.taskId ?? null;
+    const taskId = original ? original.taskId : here;
+    const openInRail = task?.onOpenInRail;
+    if (taskId === null) {
+      router.navigate(atEntry(chatViewPath(from.agentId), from.entryId));
+    } else if (taskId === here && openInRail && tasks.liveSession(taskId)?.id !== from.agentId) {
+      openInRail({ kind: 'session', agentId: from.agentId, entryId: from.entryId });
+    } else {
+      router.navigate(atEntry(taskChatPath(taskId, from.agentId), from.entryId));
+    }
+  }
+
   const actions = $derived(
     agentChatActions(
       agents,
@@ -120,16 +152,18 @@
       agentId,
       projectId,
       openItem,
-      (next: AgentId) => {
-        router.navigate(chatViewPath(next));
-      },
+      openChat,
       agentUploadActions(board, agents, uploads, projectId, agentId),
       chatFileLinks(projects, projectId, task?.onOpenInRail),
       () => {
         settings.loadQuotaFrom(quotaFrom.online());
       },
+      openForkedFrom,
     ),
   );
+
+  /** The message the address asks to show (`?entry=`), e.g. from a fork's first line. */
+  const focus = $derived(entryOfSearch(router.search));
 
   let pageVisible = $state(document.visibilityState === 'visible');
 
@@ -149,7 +183,7 @@
 />
 
 <div class="chat">
-  <AgentChat {chat} {actions} variant="fullscreen" {compact} header={false} {task} />
+  <AgentChat {chat} {actions} variant="fullscreen" {compact} header={false} {task} {focus} />
 </div>
 
 <style>

@@ -4,13 +4,15 @@
     AgentEntry,
     AgentId,
     AskId,
+    EntryId,
     ItemId,
     MessageId,
     PermissionRequestId,
   } from '@modelboard/shared';
-  import type { Snippet } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import type { FileRef } from '../../lib/core/fileRefs.ts';
+  import { canFork } from '../../lib/core/fork.ts';
   import type { WrittenItem } from '../../lib/core/boardWrites.ts';
   import { messageSender } from '../../lib/core/transcript.ts';
   import type { AttachedItem, TranscriptGroup } from '../../lib/core/transcript.ts';
@@ -44,6 +46,12 @@
     linkFile?: (text: string) => FileRef | null;
     onOpenFile?: (ref: FileRef) => void;
     onRetry?: (messageId: MessageId) => void;
+    /** Opens a new chat with the conversation before one of the owner's messages. */
+    onFork?: (entryId: EntryId) => void;
+    /** An entry to scroll to and mark for a moment, once the transcript holds it. */
+    focus?: string | null;
+    /** Shown first, above the conversation, also while it is empty. */
+    header?: Snippet | undefined;
     /** Loads a sub-agent run's entries; without it a sub-agent call has no expansion. */
     loadStepEntries?: (toolUseId: string) => Promise<readonly AgentEntry[]>;
     onDecide?: (requestId: PermissionRequestId, decision: 'allow' | 'deny') => void;
@@ -68,12 +76,18 @@
     linkFile,
     onOpenFile,
     onRetry,
+    onFork,
+    focus = null,
+    header,
     loadStepEntries,
     onDecide,
     footer,
     empty,
     task,
   }: Props = $props();
+
+  /** How long an entry scrolled to stays marked. */
+  const FLASH_MS = 2000;
 
   /** Groups a preview shows. */
   const PREVIEW_GROUPS = 6;
@@ -182,6 +196,31 @@
     seenSize = size;
   });
 
+  /** The focus already scrolled to, so a growing transcript does not scroll back to it. */
+  let focused: string | null = null;
+  /** The entry marked after scrolling to it. */
+  let flash = $state<string | null>(null);
+
+  $effect(() => {
+    const id = focus;
+    if (id === null || id === focused || variant !== 'chat') return;
+    if (!groups.some((g) => g.id === id)) return;
+    focused = id;
+    flash = id;
+    void tick().then(() => {
+      const target = content?.querySelector('[data-highlighted]');
+      if (!(target instanceof HTMLElement) || !scroller) return;
+      stuck = false;
+      unseen = false;
+      scroller.scrollTop =
+        target.offsetTop - Math.max(0, (scroller.clientHeight - target.offsetHeight) / 2);
+      findReading();
+      setTimeout(() => {
+        if (flash === id) flash = null;
+      }, FLASH_MS);
+    });
+  });
+
   function jump() {
     stuck = true;
     unseen = false;
@@ -252,6 +291,12 @@
             onRetry(group.id as MessageId);
           }
         : undefined}
+      onFork={onFork && variant === 'chat' && canFork(group)
+        ? () => {
+            onFork(group.id as EntryId);
+          }
+        : undefined}
+      highlighted={flash === group.id}
     />
   {:else if group.kind === 'text'}
     <AssistantText text={group.text} streaming={group.streaming} {linkFile} {onOpenFile} />
@@ -348,6 +393,9 @@
     data-pan-ignore={variant === 'chat' ? '' : undefined}
   >
     <div class="content" bind:this={content}>
+      {#if header && variant === 'chat'}
+        {@render header()}
+      {/if}
       {#if empty && groups.length === 0 && !live}
         {@render empty()}
       {:else if loading && groups.length === 0}

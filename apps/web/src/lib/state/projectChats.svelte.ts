@@ -1,14 +1,17 @@
 import {
   DEFAULT_AGENT_TITLE,
   EMPTY_USAGE,
+  forkTitle,
   newAgentId,
   pickupTitle,
   type Agent,
   type AgentId,
+  type EntryId,
   type Settings,
   type ProjectId,
 } from '@modelboard/shared';
 import { nowTimestamp } from '../core/clock.ts';
+import { forkDraft } from '../core/fork.ts';
 import type { SaveQueue } from '../sync/saveQueue.ts';
 import type { AgentsStore } from './agentsStore.svelte.ts';
 
@@ -21,7 +24,7 @@ interface ProjectChatsDeps {
   readonly agents: AgentsStore;
 }
 
-/** New chats of one project: started by the user, or picking up from another chat. */
+/** New chats of one project: started by the user, picking up from or forking another chat. */
 export class ProjectChats {
   readonly #deps: ProjectChatsDeps;
 
@@ -66,7 +69,7 @@ export class ProjectChats {
       effort: from.effort,
       account: from.account,
       parentAgentId: from.id,
-      pendingPickup: { agentId: from.id, itemId: null, title: from.title },
+      pendingPickup: { agentId: from.id, itemId: null, title: from.title, fork: false },
     });
     agents.addToDraft(agent.id, agents.takeDraft(fromAgentId));
     this.#deps.queue.enqueue({
@@ -80,16 +83,58 @@ export class ProjectChats {
   }
 
   /**
-   * Pickups of this project the server has not confirmed, e.g. queued before a reload: shows
-   * their chat, and the message of one an earlier release saved.
+   * Opens a new chat in `fromAgentId`'s task with its model, effort and account, holding its
+   * conversation up to just before the owner's message `entryId`, and puts that message's text
+   * and attachments in its composer. Returns the new chat's id.
+   */
+  fork(fromAgentId: AgentId, entryId: EntryId): AgentId | null {
+    const { agents } = this.#deps;
+    const from = agents.get(fromAgentId);
+    const entry = agents.entries.get(fromAgentId)?.find((e) => e.id === entryId);
+    if (!from || entry?.kind !== 'user_message') return null;
+    const agent = this.#addLocalAgent({
+      title: forkTitle(from.title),
+      model: from.model,
+      effort: from.effort,
+      account: from.account,
+      parentAgentId: from.id,
+      taskId: from.taskId,
+      role: from.role,
+      forkedFrom: { agentId: from.id, entryId, title: from.title, at: entry.createdAt },
+      pendingPickup: { agentId: from.id, itemId: null, title: from.title, fork: true },
+    });
+    agents.awaitFork(agent.id);
+    agents.addToDraft(agent.id, forkDraft(entry));
+    this.#deps.queue.enqueue({
+      kind: 'forkAgent',
+      projectId: this.#deps.projectId,
+      fromAgentId,
+      input: { agentId: agent.id, entryId },
+      agent,
+    });
+    return agent.id;
+  }
+
+  /**
+   * Pickups and forks of this project the server has not confirmed, e.g. queued before a
+   * reload: shows their chat, and the message of a pickup an earlier release saved.
    */
   restorePickups(): void {
     const { agents } = this.#deps;
     for (const op of this.#deps.queue.pendingOps()) {
-      if (op.kind !== 'pickUpAgent' || op.projectId !== this.#deps.projectId) continue;
+      if (op.kind !== 'pickUpAgent' && op.kind !== 'forkAgent') continue;
+      if (op.projectId !== this.#deps.projectId) continue;
+      if (op.kind === 'forkAgent') {
+        if (!agents.get(op.agent.id)) agents.addLocal(op.agent);
+        continue;
+      }
       if (!agents.get(op.agent.id)) {
-        // An earlier release saved the agent without `pendingPickup`.
-        agents.addLocal({ ...op.agent, pendingPickup: op.agent.pendingPickup ?? null });
+        // An earlier release saved the agent without `pendingPickup` and `forkedFrom`.
+        agents.addLocal({
+          ...op.agent,
+          pendingPickup: op.agent.pendingPickup ?? null,
+          forkedFrom: op.agent.forkedFrom ?? null,
+        });
       }
       const { messageId, text = '', attachments = [] } = op.input;
       if (messageId !== undefined) {
@@ -107,7 +152,7 @@ export class ProjectChats {
 
   #addLocalAgent(
     fields: Pick<Agent, 'title' | 'model' | 'effort' | 'account' | 'parentAgentId'> &
-      Partial<Pick<Agent, 'pendingPickup'>>,
+      Partial<Pick<Agent, 'pendingPickup' | 'forkedFrom' | 'taskId' | 'role'>>,
   ): Agent {
     const now = nowTimestamp();
     const agent: Agent = {
@@ -116,6 +161,7 @@ export class ProjectChats {
       taskId: null,
       role: null,
       pendingPickup: null,
+      forkedFrom: null,
       closedAt: null,
       ...fields,
       claudeSessionId: null,

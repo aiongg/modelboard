@@ -1,4 +1,4 @@
-import type { AgentId, ItemId, TaskId } from '@modelboard/shared';
+import type { AgentId, EntryId, ItemId, TaskId } from '@modelboard/shared';
 
 /**
  * What the context rail can show in place of the task's overview. The task view opens one with
@@ -20,8 +20,12 @@ export type RailTarget =
     }
   /** The transcript of a sub-agent run, by the tool call that started it. */
   | { readonly kind: 'step'; readonly agentId: AgentId; readonly toolUseId: string }
-  /** A session's transcript, read-only. */
-  | { readonly kind: 'session'; readonly agentId: AgentId }
+  /** A session's transcript, read-only; scrolled to `entryId`, which is marked for a moment. */
+  | {
+      readonly kind: 'session';
+      readonly agentId: AgentId;
+      readonly entryId?: EntryId | undefined;
+    }
   /** A sub-task's overview, with a link to open it. */
   | { readonly kind: 'task'; readonly taskId: TaskId };
 
