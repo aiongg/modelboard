@@ -74,6 +74,8 @@ export const PickupSnapshot = z.object({
   context: z.string(),
   /** The request that started the chain of chats, carried to the next pickup. */
   firstRequest: z.string().nullable().default(null),
+  /** A fork's note (`Agent.forkedFrom`) rather than a pickup's digest; not shown as a pickup. */
+  fork: z.boolean().default(false),
 });
 export type PickupSnapshot = z.infer<typeof PickupSnapshot>;
 

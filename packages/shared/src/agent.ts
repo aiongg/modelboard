@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AgentId, ItemId, ProjectId, TaskId } from './ids.ts';
+import { AgentId, EntryId, ItemId, ProjectId, TaskId } from './ids.ts';
 import { Timestamp } from './timestamps.ts';
 
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
@@ -39,6 +39,12 @@ export const pickupTitle = (title: string): string => {
   if (title === DEFAULT_AGENT_TITLE || title.endsWith(PICKUP_SUFFIX)) return title;
   return title.slice(0, AGENT_TITLE_MAX - PICKUP_SUFFIX.length).trimEnd() + PICKUP_SUFFIX;
 };
+
+const FORK_SUFFIX = ' (fork)';
+
+/** A fork's title: the original's with ` (fork)`, cut to fit. */
+export const forkTitle = (title: string): string =>
+  title.slice(0, AGENT_TITLE_MAX - FORK_SUFFIX.length).trimEnd() + FORK_SUFFIX;
 
 const TokenCount = z.number().int().min(0);
 
@@ -87,8 +93,28 @@ export const AgentPendingPickup = z.object({
   /** The old chat's window at pickup; null when it had none. */
   itemId: ItemId.nullable(),
   title: z.string(),
+  /**
+   * The note a fork's first message carries (`Agent.forkedFrom`): the chat does not wait for a
+   * Continue. Defaults to false because workers on an earlier release send agents without it.
+   */
+  fork: z.boolean().default(false),
 });
 export type AgentPendingPickup = z.infer<typeof AgentPendingPickup>;
+
+/**
+ * The chat and message a fork was made from: it holds that chat's conversation up to just
+ * before the message.
+ */
+export const AgentForkedFrom = z.object({
+  agentId: AgentId,
+  /** The owner's message the fork was made before. */
+  entryId: EntryId,
+  /** The original chat's title at the fork. */
+  title: z.string(),
+  /** When that message was sent. */
+  at: Timestamp,
+});
+export type AgentForkedFrom = z.infer<typeof AgentForkedFrom>;
 
 /** What a session does on its task, e.g. `implementer` or `reviewer`. */
 export const SessionRole = z.string().trim().min(1).max(64);
@@ -129,6 +155,8 @@ export const Agent = z.object({
   handoff: AgentHandoff.nullable().default(null),
   /** Defaults to null because workers on an earlier release send agents without it. */
   pendingPickup: AgentPendingPickup.nullable().default(null),
+  /** Defaults to null because workers on an earlier release send agents without it. */
+  forkedFrom: AgentForkedFrom.nullable().default(null),
   /**
    * When the owner closed this chat: it leaves the lists, peers and automatic handoffs until a
    * message reopens it. Defaults to null because workers on an earlier release send agents

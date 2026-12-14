@@ -23,7 +23,16 @@ import type {
   HistoryUsageParams,
 } from './history.ts';
 import type { AskId, BoardId, PermissionRequestId } from './ids.ts';
-import { AgentId, ItemId, MachineId, MessageId, ProjectId, TaskEventId, TaskId } from './ids.ts';
+import {
+  AgentId,
+  EntryId,
+  ItemId,
+  MachineId,
+  MessageId,
+  ProjectId,
+  TaskEventId,
+  TaskId,
+} from './ids.ts';
 import { AccountQuota } from './quota.ts';
 import { Timestamp } from './timestamps.ts';
 import { Account, ModelOption, Settings } from './settings.ts';
@@ -629,6 +638,21 @@ export type PickUpAgentInput = z.infer<typeof PickUpAgentInput>;
 
 export const PickUpAgentResponse = z.object({ agent: Agent });
 export type PickUpAgentResponse = z.infer<typeof PickUpAgentResponse>;
+
+/**
+ * POST /api/agents/:id/fork → 201 (200 on a repeat). Opens chat `agentId` as a fork of chat
+ * `:id` made before the owner's message `entryId`: in the same project and task, with the same
+ * model, effort and account, holding the conversation up to just before that message. Responds
+ * once the fork's transcript is in place. Its first message carries a note on the fork.
+ */
+export const ForkAgentInput = z.object({
+  agentId: AgentId,
+  entryId: EntryId,
+});
+export type ForkAgentInput = z.infer<typeof ForkAgentInput>;
+
+export const ForkAgentResponse = z.object({ agent: Agent });
+export type ForkAgentResponse = z.infer<typeof ForkAgentResponse>;
 
 /** POST /api/agents/:id/permissions/:requestId → 202 */
 export const PermissionDecisionInput = z.object({
