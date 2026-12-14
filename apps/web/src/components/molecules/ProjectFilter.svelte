@@ -98,7 +98,15 @@
       <Icon icon={LayoutGrid} size={sheet ? 20 : 16} />
     {/if}
   </button>
-  <Popover {open} {anchor} {sheet} width="300px" label="Project" title="Show tasks from" onClose={close}>
+  <Popover
+    {open}
+    {anchor}
+    {sheet}
+    width="300px"
+    label="Project"
+    title="Show tasks from"
+    onClose={close}
+  >
     <div class="picker">
       <div class="find">
         <TextInput

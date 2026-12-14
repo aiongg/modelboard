@@ -144,7 +144,13 @@
   />
 {/snippet}
 
-{#snippet link(icon: Component, label: string, onclick: () => void, current = false, warning = false)}
+{#snippet link(
+  icon: Component,
+  label: string,
+  onclick: () => void,
+  current = false,
+  warning = false,
+)}
   <button
     type="button"
     class="link"
