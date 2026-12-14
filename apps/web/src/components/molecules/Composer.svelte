@@ -32,6 +32,11 @@
      * not sent, so the draft stays.
      */
     onSend: (text: string) => boolean;
+    /**
+     * Offers "Save as to-do" beside Send (Ctrl/Cmd+Shift+Enter): keeps the text without sending
+     * it. False: not saved, so the draft stays.
+     */
+    onSaveTodo?: ((text: string) => boolean) | undefined;
     onStop: () => void;
     onDetach: (itemId: ItemId) => void;
     onOpenItem: (itemId: ItemId) => void;
@@ -55,6 +60,7 @@
     attachments,
     onDraft,
     onSend,
+    onSaveTodo,
     onStop,
     onDetach,
     onOpenItem,
@@ -181,7 +187,26 @@
     void tick().then(fit);
   }
 
+  function saveTodo() {
+    const text = draft.trim();
+    if (!onSaveTodo || text === '' || uploading) return;
+    if (!onSaveTodo(text)) return;
+    onDraft('');
+    void tick().then(fit);
+  }
+
   function onKeydown(event: KeyboardEvent) {
+    if (
+      onSaveTodo &&
+      event.key === 'Enter' &&
+      event.shiftKey &&
+      (event.ctrlKey || event.metaKey) &&
+      !event.isComposing
+    ) {
+      event.preventDefault();
+      saveTodo();
+      return;
+    }
     if (listKey(event)) {
       event.preventDefault();
       return;
@@ -310,6 +335,20 @@
     {/if}
     {@render toolbar?.()}
     <span class="end">
+      {#if onSaveTodo}
+        <button
+          type="button"
+          class="save-todo"
+          title={enterSends ? 'Save as to-do (Ctrl+Shift+Enter)' : undefined}
+          disabled={draft.trim() === '' || uploading}
+          onpointerdown={(event: PointerEvent) => {
+            event.preventDefault();
+          }}
+          onclick={saveTodo}
+        >
+          Save as to-do
+        </button>
+      {/if}
       {#if running}
         <IconButton icon={CircleStop} label="Stop" size="sm" onclick={onStop} />
       {/if}
@@ -407,8 +446,35 @@
   .end {
     display: flex;
     flex: none;
+    align-items: center;
     gap: var(--space-1);
     margin-left: auto;
+  }
+
+  .save-todo {
+    min-height: var(--control-size-sm);
+    padding: 0 var(--space-3);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--color-ink);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .save-todo:hover:not(:disabled) {
+    background: var(--color-surface-hover);
+  }
+
+  .save-todo:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+
+  .bar.touch .save-todo {
+    min-height: 48px;
   }
 
   .end :global(.icon-button.primary) {
