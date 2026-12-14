@@ -16,18 +16,22 @@ export const makeSearchUseCases = ({ repos }: CoreDeps) => ({
       key ? repos.tasks.findByKey(key.projectKey, key.path) : [],
       repos.search.search(query, projectId, SEARCH_LIMIT),
     ]);
-    const exact: SearchHit[] = byKey
-      .filter((t) => projectId === undefined || t.projectId === projectId)
-      .map((t) => ({
-        kind: 'task',
-        id: t.id,
-        taskId: t.id,
-        projectId: t.projectId,
-        title: t.title,
-        snippet: key ? taskKey(key.projectKey, t) : '',
-      }));
-    const found = new Set(exact.map((h) => h.id));
-    return [...exact, ...hits.filter((h) => h.kind !== 'task' || !found.has(h.id))].slice(
+    const found = byKey.filter((t) => projectId === undefined || t.projectId === projectId);
+    // A task found by an alias has another key now; the snippet shows the current one.
+    const projects = await Promise.all(
+      [...new Set(found.map((t) => t.projectId))].map((id) => repos.projects.findById(id)),
+    );
+    const keys = new Map(projects.flatMap((p) => (p ? [[p.id, p.taskKey] as const] : [])));
+    const exact: SearchHit[] = found.map((t) => ({
+      kind: 'task',
+      id: t.id,
+      taskId: t.id,
+      projectId: t.projectId,
+      title: t.title,
+      snippet: taskKey(keys.get(t.projectId) ?? key?.projectKey ?? '?', t),
+    }));
+    const shown = new Set(exact.map((h) => h.id));
+    return [...exact, ...hits.filter((h) => h.kind !== 'task' || !shown.has(h.id))].slice(
       0,
       SEARCH_LIMIT,
     );

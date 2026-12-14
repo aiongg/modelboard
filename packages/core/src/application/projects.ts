@@ -78,13 +78,16 @@ export const ensureOpenProject = async (
   if (all.some((p) => p.path === realPath)) {
     throw new ConflictError('project', id, 'path already open on another computer');
   }
+  const key = deriveProjectKey(
+    realPath,
+    all.map((p) => p.key),
+  );
   const project: Project = {
     id,
     path: realPath,
-    key: deriveProjectKey(
-      realPath,
-      all.map((p) => p.key),
-    ),
+    key,
+    numberingProjectId: null,
+    taskKey: key,
     color: pickProjectColor(all.map((p) => p.color)),
     remotes: [],
     machineId,
@@ -145,7 +148,10 @@ export const makeProjectUseCases = ({ repos, tx, clock, ioOfMachine, events }: C
 
     /** Publishes the project when its key or colour changed, which every client shows. */
     updateProject: async (id: ProjectId, patch: UpdateProjectPatch): Promise<Project> => {
+      /** Projects whose task keys follow this one's key. */
+      let numbered: Project[] = [];
       const updated = await tx.run(async (r) => {
+        numbered = [];
         const [existing, maxTab] = await Promise.all([
           r.projects.findById(id),
           r.projects.maxTabIndex(),
@@ -164,7 +170,14 @@ export const makeProjectUseCases = ({ repos, tx, clock, ioOfMachine, events }: C
           if (others.some((p) => p.id !== id && p.key === patch.key)) {
             throw new ConflictError('project', id, `key ${patch.key} is taken`);
           }
-          project = { ...project, key: patch.key };
+          project = {
+            ...project,
+            key: patch.key,
+            taskKey: project.numberingProjectId === null ? patch.key : project.taskKey,
+          };
+          numbered = others
+            .filter((p) => p.numberingProjectId === id)
+            .map((p) => ({ ...p, taskKey: patch.key ?? p.taskKey }));
         }
         if (patch.color !== undefined) project = { ...project, color: patch.color };
         const writes: Project[] = [];
@@ -185,6 +198,12 @@ export const makeProjectUseCases = ({ repos, tx, clock, ioOfMachine, events }: C
       });
       if (patch.key !== undefined || patch.color !== undefined) {
         events.publish(id, { type: 'project.upserted', project: await withRemotes(updated) });
+      }
+      for (const project of numbered) {
+        events.publish(project.id, {
+          type: 'project.upserted',
+          project: await withRemotes(project),
+        });
       }
       return withRemotes(updated);
     },

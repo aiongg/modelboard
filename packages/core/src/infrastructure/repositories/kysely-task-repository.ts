@@ -1,5 +1,5 @@
 import type { KyselySearchRepository } from './kysely-search-repository.ts';
-import { Task, TaskId } from '@modelboard/shared';
+import { Task, TaskId, taskPath } from '@modelboard/shared';
 import type { ProjectId, Timestamp } from '@modelboard/shared';
 import { sql } from 'kysely';
 import type { Insertable, Kysely, Selectable } from 'kysely';
@@ -250,24 +250,33 @@ export class KyselyTaskRepository implements TaskRepository {
     const rows = await this.db
       .selectFrom('tasks')
       .innerJoin('projects', 'projects.id', 'tasks.project_id')
+      .leftJoin('projects as numbering', 'numbering.id', 'projects.numbering_project_id')
       .selectAll('tasks')
-      .where('projects.key', '=', projectKey)
+      .select((eb) => eb.fn.coalesce('numbering.key', 'projects.key').as('task_key'))
       .where((eb) =>
         eb.or([
-          eb('tasks.path', '=', path),
+          eb.and([
+            eb(eb.fn.coalesce('numbering.key', 'projects.key'), '=', projectKey),
+            eb.or([
+              eb('tasks.path', '=', path),
+              ...(/^\d+$/.test(path)
+                ? [eb.and([eb('tasks.path', 'is', null), eb('tasks.number', '=', Number(path))])]
+                : []),
+            ]),
+          ]),
           // Paths are digits and dots, keys letters too: nothing LIKE treats specially.
           eb('tasks.aliases', 'like', `%${JSON.stringify(key)}%`),
-          ...(/^\d+$/.test(path)
-            ? [eb.and([eb('tasks.path', 'is', null), eb('tasks.number', '=', Number(path))])]
-            : []),
         ]),
       )
       .orderBy('tasks.created_at')
       .execute();
-    const tasks = rows.flatMap((row) => this.#readable(row) ?? []);
+    const tasks = rows.flatMap(({ task_key, ...row }) => {
+      const task = this.#readable(row);
+      return task ? [{ task, current: task_key === projectKey && taskPath(task) === path }] : [];
+    });
     return [
-      ...tasks.filter((t) => (t.path ?? String(t.number)) === path),
-      ...tasks.filter((t) => (t.path ?? String(t.number)) !== path),
+      ...tasks.filter((t) => t.current).map((t) => t.task),
+      ...tasks.filter((t) => !t.current).map((t) => t.task),
     ];
   }
 

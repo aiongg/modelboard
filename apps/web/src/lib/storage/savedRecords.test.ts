@@ -50,6 +50,8 @@ describe('saved records', () => {
         {
           ...project,
           key: 'AP',
+          numberingProjectId: null,
+          taskKey: 'AP',
           color: expect.any(String) as unknown,
           remotes: [],
           machineId: null,

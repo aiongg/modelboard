@@ -160,6 +160,15 @@ export class ProjectsStore {
     return this.all.get(this.primaryOf(id));
   }
 
+  /**
+   * The key in task keys of `id`'s tasks: its numbering project's when it has one, else its
+   * group primary's.
+   */
+  taskKeyOf(id: ProjectId): string | undefined {
+    const own = this.all.get(id);
+    return own?.numberingProjectId ? own.taskKey : this.displayOf(id)?.taskKey;
+  }
+
   /** Every project of `id`'s group, the primary first. */
   membersOf(id: ProjectId): readonly ProjectId[] {
     return this.groups.get(id)?.members ?? [id];

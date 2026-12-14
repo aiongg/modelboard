@@ -366,7 +366,7 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
 
   const keyOf = async (task: Task): Promise<string> => {
     const project = await deps.repos.projects.findById(task.projectId);
-    return taskKey(project?.key ?? '?', task);
+    return taskKey(project?.taskKey ?? '?', task);
   };
 
   /** A task of the caller's project. */
@@ -746,7 +746,7 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
           const statuses = statusesOf(tasks, dependencies, sessions);
           return ok({
             tasks: shown.map((t) => ({
-              key: taskKey(project?.key ?? '?', t),
+              key: taskKey(project?.taskKey ?? '?', t),
               taskId: t.id,
               title: t.title,
               parentId: t.parentId,

@@ -60,19 +60,24 @@ const nextKey = (): string => {
   return String.fromCharCode(65 + (Math.floor(n / 26) % 26), 65 + (n % 26));
 };
 
-const project = (path: string, fields: Partial<Project> = {}): Project => ({
-  id: newProjectId(),
-  path,
-  key: nextKey(),
-  color: 'blue',
-  remotes: [],
-  machineId: null,
-  open: true,
-  tabIndex: 0,
-  createdAt: time(0),
-  lastOpenedAt: time(0),
-  ...fields,
-});
+const project = (path: string, fields: Partial<Project> = {}): Project => {
+  const key = fields.key ?? nextKey();
+  return {
+    id: newProjectId(),
+    path,
+    key,
+    numberingProjectId: null,
+    taskKey: key,
+    color: 'blue',
+    remotes: [],
+    machineId: null,
+    open: true,
+    tabIndex: 0,
+    createdAt: time(0),
+    lastOpenedAt: time(0),
+    ...fields,
+  };
+};
 
 /** A project with its board. */
 const seedBoard = async (repos: Repositories, path = '/w'): Promise<Board> => {

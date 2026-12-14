@@ -166,6 +166,74 @@ describe('creating tasks', () => {
   });
 });
 
+describe('one numbering per repo', () => {
+  /** Opens a project at `name` with key `key`. */
+  const open = async (name: string, key: string): Promise<ProjectId> => {
+    mkdirSync(`${t.home}/${name}`, { recursive: true });
+    const { project } = await useCases.projects.openProject({
+      id: newProjectId(),
+      path: `${t.home}/${name}`,
+    });
+    await useCases.projects.updateProject(project.id, { key });
+    return project.id;
+  };
+  const createIn = async (project: ProjectId, title: string, parentId?: TaskId) =>
+    (await useCases.tasks.createTask(project, { id: newTaskId(), title, parentId }, 'owner')).task;
+  /** Makes `project` take its task numbers and key from `numbering`. */
+  const numberBy = async (project: ProjectId, numbering: ProjectId): Promise<void> => {
+    const found = await t.deps.repos.projects.findById(project);
+    if (!found) throw new Error('no project');
+    await t.deps.repos.projects.update({ ...found, numberingProjectId: numbering });
+  };
+
+  it('a project numbered by CG creates CG-n tasks from CG’s counter, and its sub-tasks follow', async () => {
+    const cg = await open('cg', 'CG');
+    const joined = await open('joined', 'CGM');
+    await numberBy(joined, cg);
+    expect(await t.deps.repos.projects.findById(joined)).toMatchObject({
+      key: 'CGM',
+      taskKey: 'CG',
+      numberingProjectId: cg,
+    });
+    await createIn(cg, 'one');
+    const cgSub = await createIn(cg, 'one.1', (await createIn(cg, 'two')).id);
+    const three = await createIn(joined, 'three');
+    const sub = await createIn(joined, 'three.1', three.id);
+    expect(three).toMatchObject({ projectId: joined, number: 3, path: '3' });
+    expect(sub).toMatchObject({ path: '3.1', number: cgSub.number + 1 });
+    expect((await createIn(cg, 'four')).number).toBe(4);
+    const packet = await useCases.taskSessions.packet(three.id, false);
+    expect(packet).toContain('CG-3');
+
+    // Renaming CG renames the joined project's task keys.
+    published = [];
+    await useCases.projects.updateProject(cg, { key: 'CGX' });
+    expect(published).toContainEqual(
+      expect.objectContaining({
+        type: 'project.upserted',
+        project: expect.objectContaining({ id: joined, taskKey: 'CGX' }) as unknown,
+      }),
+    );
+  });
+
+  it('findByKey returns the exact CG-3 first, then a task elsewhere whose alias is CG-3', async () => {
+    const cg = await open('cg', 'CG');
+    const other = await open('other', 'OT');
+    const aliased = await createIn(other, 'was CG-3');
+    await t.deps.repos.tasks.update({ ...aliased, aliases: ['CG-3'] });
+    await createIn(cg, 'one');
+    await createIn(cg, 'two');
+    const exact = await createIn(cg, 'three');
+    const found = await t.deps.repos.tasks.findByKey('CG', '3');
+    expect(found.map((x) => x.id)).toEqual([exact.id, aliased.id]);
+    const hits = await useCases.search.search('CG-3');
+    expect(hits.slice(0, 2).map((h) => [h.id, h.snippet])).toEqual([
+      [exact.id, 'CG-3'],
+      [aliased.id, 'OT-1'],
+    ]);
+  });
+});
+
 describe('task feed', () => {
   it('lists open tasks with their sessions and briefs, and chats apart from sessions', async () => {
     const open = (

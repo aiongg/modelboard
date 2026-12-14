@@ -178,7 +178,7 @@
       ? upLink(
           tasks.task(page.taskId)?.parentId,
           (id) => tasks.task(id),
-          (id) => projects.displayOf(id)?.key,
+          (id) => projects.taskKeyOf(id),
         )
       : null,
   );
