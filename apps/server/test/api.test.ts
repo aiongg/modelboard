@@ -196,6 +196,7 @@ describe('api', () => {
       agentId: from.agentId,
       itemId: null,
       title: 'Helper',
+      fork: false,
     });
     expect(sent).toEqual([]);
 
