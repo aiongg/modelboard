@@ -20,10 +20,9 @@
   } from '../types.ts';
 
   /**
-   * The task view's context rail, top to bottom: Since you were here, Chats, Sub-tasks, Notes,
-   * files and links, and Task (pin, rename, close, merge…; a row with a form opens it in place
-   * under the row). Something opened from it (or from the chat) replaces the overview under a
-   * slim back row.
+   * The task view's context rail, top to bottom: Catch-up, Chats, Sub-tasks, Resources, and
+   * Task (pin, rename, close, merge…; a row with a form opens it in place under the row).
+   * Something opened from it (or from the chat) replaces the overview under a slim back row.
    */
   interface Props {
     view: ContextRailView;
@@ -247,7 +246,7 @@
 
       <section>
         <div class="section-head">
-          {@render heading('Notes, files and links', view.items.length)}
+          {@render heading('Resources', view.items.length)}
           {#if view.open}
             <button type="button" class="add-note" onclick={actions.onAddNote}>
               <Icon icon={Plus} size={14} /> Add
