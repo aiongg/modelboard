@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ArrowUp from '@lucide/svelte/icons/arrow-up';
   import ListPlus from '@lucide/svelte/icons/list-plus';
   import MessageSquareX from '@lucide/svelte/icons/message-square-x';
   import Pin from '@lucide/svelte/icons/pin';
@@ -9,7 +10,6 @@
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
   import ProjectKey from '../atoms/ProjectKey.svelte';
-  import TaskTree from '../molecules/TaskTree.svelte';
   import DotMap from '../molecules/DotMap.svelte';
   import EditableTitle from '../molecules/EditableTitle.svelte';
 
@@ -17,7 +17,7 @@
    * The task view's header, one line across the chat and the context rail: key and title (click
    * to rename), which takes the room left; at the end, fixed in place, the board's dot map and the
    * rail toggle. A chat, which has no rail, shows "Make a task", "Close chat" and the pin there.
-   * The task's actions are in the rail.
+   * The task's actions are in the rail. A sub-task starts with an up arrow to its parent.
    */
   interface Props {
     projectKey: string;
@@ -38,14 +38,8 @@
     /** A chat: closes it. */
     onCloseChat?: (() => void) | undefined;
     railToggle?: Snippet | undefined;
-    /** A sub-task: its direct parent, tappable, on a line above the sub-task's own. */
-    parent?: {
-      readonly projectKey: string;
-      readonly color: ProjectColor;
-      readonly path: string;
-      readonly title: string;
-      readonly onOpen: () => void;
-    } | null;
+    /** A sub-task: the arrow to its direct parent; `label` names the parent. */
+    up?: { readonly label: string; readonly onOpen: () => void } | null;
     /** Small screens: "Make a task" as an icon. */
     compact?: boolean;
   }
@@ -64,31 +58,26 @@
     onMakeTask,
     onCloseChat,
     railToggle,
-    parent = null,
+    up = null,
     compact = false,
   }: Props = $props();
 </script>
 
-{#snippet child()}
-  <ProjectKey {projectKey} {color} {path} />
-  <h1 class="title">
-    <EditableTitle
-      {title}
-      {onRename}
-      label={path === null ? 'Chat title' : 'Task title'}
-      maxLength={TASK_TITLE_MAX}
-      size="md"
-    />
-  </h1>
-{/snippet}
-
 <div class="header" class:compact>
-  <div class="start" class:compact>
-    {#if parent}
-      <TaskTree {parent} {compact} {child} />
-    {:else}
-      {@render child()}
+  <div class="start" class:compact class:up={up !== null}>
+    {#if up}
+      <IconButton icon={ArrowUp} label={up.label} title={up.label} size="sm" onclick={up.onOpen} />
     {/if}
+    <ProjectKey {projectKey} {color} {path} />
+    <h1 class="title">
+      <EditableTitle
+        {title}
+        {onRename}
+        label={path === null ? 'Chat title' : 'Task title'}
+        maxLength={TASK_TITLE_MAX}
+        size="md"
+      />
+    </h1>
   </div>
   <div class="end">
     {#if onMakeTask && compact}
@@ -145,6 +134,11 @@
   /* A phone's back button comes first; the title runs up to the rail toggle. */
   .start.compact {
     padding: 0 0 0 var(--space-1);
+  }
+
+  /* The arrow's own padding stands in for the start's. */
+  .start.up:not(.compact) {
+    padding-left: var(--space-1);
   }
 
   .header.compact {

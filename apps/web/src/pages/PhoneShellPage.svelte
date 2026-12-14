@@ -1,5 +1,6 @@
 <script lang="ts">
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+  import ArrowUp from '@lucide/svelte/icons/arrow-up';
   import PanelRight from '@lucide/svelte/icons/panel-right';
   import type { BoardSlotRef, ProjectId } from '@modelboard/shared';
   import IconButton from '../components/atoms/IconButton.svelte';
@@ -56,6 +57,7 @@
   import { pageRouteOf, showRoute } from './shellRoute.ts';
   import { TaskNavViews } from './taskNavViews.ts';
   import TaskPage from './TaskPage.svelte';
+  import { goUp, upLink } from './taskUp.ts';
   import UsagePage from './UsagePage.svelte';
 
   /**
@@ -155,9 +157,7 @@
   const parent = $derived.by(() => {
     if (page.kind !== 'task') return boardPath();
     if (mockup !== null) return `${taskPath(page.taskId)}${withoutMockup(router.search)}`;
-    // A sub-task's screen leads back to its parent task.
-    const up = tasks.task(page.taskId)?.parentId;
-    if (rail === null) return up ? taskPath(up) : boardPath();
+    if (rail === null) return boardPath();
     const path = taskPath(page.taskId);
     return rail.target === null ? path : `${path}?${railSearch(null)}`;
   });
@@ -165,6 +165,17 @@
   function back() {
     goBack(router, parent);
   }
+
+  /** A sub-task's own screen (no rail, no mockup) has an up arrow to its parent in place of back. */
+  const up = $derived(
+    page.kind === 'task' && rail === null && mockup === null
+      ? upLink(
+          tasks.task(page.taskId)?.parentId,
+          (id) => tasks.task(id),
+          (id) => projects.displayOf(id)?.key,
+        )
+      : null,
+  );
 
   function toggleRail() {
     if (page.kind !== 'task') return;
@@ -282,7 +293,20 @@
 
 {#snippet header()}
   <span class="back" style:--touch-min="48px">
-    <IconButton icon={ArrowLeft} label="Back" size="sm" onclick={back} />
+    {#if up}
+      {@const link = up}
+      <IconButton
+        icon={ArrowUp}
+        label={link.label}
+        title={link.label}
+        size="sm"
+        onclick={() => {
+          goUp(router, link);
+        }}
+      />
+    {:else}
+      <IconButton icon={ArrowLeft} label="Back" size="sm" onclick={back} />
+    {/if}
   </span>
   {@render chrome.header?.()}
 {/snippet}

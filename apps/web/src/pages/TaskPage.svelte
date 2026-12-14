@@ -45,6 +45,7 @@
   import { transcriptTaskView } from './taskChat.ts';
   import TaskRail from './TaskRail.svelte';
   import { TaskNavViews } from './taskNavViews.ts';
+  import { goUp, upLink } from './taskUp.ts';
 
   /**
    * A task's view: header, one of its chats (`?chat=<id>`, else the newest open one; `?chat=new`
@@ -149,20 +150,22 @@
     return live?.id ?? starting?.sessionId ?? null;
   });
   const brief = $derived(tasks.brief(taskId));
-  /** A sub-task's direct parent, for the header's tree. */
-  const parent = $derived.by(() => {
-    const up = task?.parentId ? tasks.task(task.parentId) : undefined;
-    const upProject = up ? projects.displayOf(up.projectId) : undefined;
-    if (!up || !upProject) return null;
-    return {
-      projectKey: upProject.key,
-      color: upProject.color,
-      path: taskPathOf(up),
-      title: up.title,
-      onOpen: () => {
-        router.navigate(taskPath(up.id));
-      },
-    };
+  /** A sub-task's arrow to its parent; on phones the shell's bar holds it in the back button's place. */
+  const up = $derived.by(() => {
+    if (compact) return null;
+    const link = upLink(
+      task?.parentId,
+      (id) => tasks.task(id),
+      (id) => projects.displayOf(id)?.key,
+    );
+    return (
+      link && {
+        label: link.label,
+        onOpen: () => {
+          goUp(router, link);
+        },
+      }
+    );
   });
   const ref = $derived(task ? views.refOfTask(task) : null);
   const dots = $derived(compact ? null : pinnedNav.dots(ref));
@@ -290,7 +293,7 @@
         pinnedNav.go(ref, index);
       }}
       {railToggle}
-      {parent}
+      {up}
       {compact}
     />
   {:else}
