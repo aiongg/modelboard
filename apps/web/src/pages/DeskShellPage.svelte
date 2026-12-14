@@ -10,7 +10,6 @@
   import AppShell from '../components/templates/AppShell.svelte';
   import type { NavItemView, SearchResultView } from '../components/types.ts';
   import { mergeSearchResults } from '../lib/core/searchResults.ts';
-  import { slotAt } from '../lib/actions/boardDrag.ts';
   import { isMacPlatform } from '../lib/actions/keyboard.ts';
   import { resizeEdge } from '../lib/actions/resizeEdge.ts';
   import { zoomIn } from '../lib/actions/zoom.ts';
@@ -183,8 +182,8 @@
   let incoming = $state.raw<BoardDragState | null>(null);
   const pinDrag = new NavPinDrag(slots, {
     pinned: () => homeRows.pinned,
-    onMove: (ref, point) => {
-      incoming = { ref, over: slotAt(point) };
+    onOver: (ref, slot) => {
+      incoming = { ref, over: slot };
     },
     onEnd: (payload, end) => {
       incoming = null;

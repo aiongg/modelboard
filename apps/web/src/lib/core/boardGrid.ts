@@ -40,6 +40,16 @@ export const draggedSlots = (
   return placeOnBoard(slots, drag.ref, drag.over) ?? slots;
 };
 
+/** What is under a drag: a board slot, the board's grid between slots, or neither (null). */
+export type DragHit = { readonly slot: number } | 'gap' | null;
+
+/**
+ * The slot a drag targets: the slot under it; in the gaps between slots the one it targeted
+ * before, so the target only changes when the pointer enters another slot; off the grid, none.
+ */
+export const dragTarget = (hit: DragHit, previous: number | null): number | null =>
+  hit === 'gap' ? previous : (hit?.slot ?? null);
+
 /** Distance from the scroller's edge, in px, within which a drag scrolls it. */
 export const EDGE_SCROLL_ZONE = 56;
 /** The most a drag scrolls per frame, in px, right at the edge. */

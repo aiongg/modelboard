@@ -2,6 +2,7 @@ import type { BoardSlot, BoardSlotRef, TaskId } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
 import {
   draggedSlots,
+  dragTarget,
   edgeScrollStep,
   EDGE_SCROLL_MAX,
   flipOffsets,
@@ -61,6 +62,15 @@ describe('edgeScrollStep', () => {
     const nearer = edgeScrollStep(999, 0, 1000);
     expect(near).toBeGreaterThan(0);
     expect(nearer).toBeGreaterThan(near);
+  });
+});
+
+describe('dragTarget', () => {
+  it('keeps the slot across the gaps between slots and drops it off the grid', () => {
+    const hits = [{ slot: 1 }, 'gap', 'gap', { slot: 2 }, 'gap', null, 'gap'] as const;
+    let target: number | null = null;
+    const targets = hits.map((hit) => (target = dragTarget(hit, target)));
+    expect(targets).toEqual([1, 1, 1, 2, 2, null, null]);
   });
 });
 
