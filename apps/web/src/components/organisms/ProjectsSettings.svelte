@@ -4,6 +4,7 @@
     ProjectKey as ProjectKeySchema,
     type ProjectColor,
     type ProjectId,
+    type ProjectKey,
   } from '@modelboard/shared';
   import { errorMessage } from '../../lib/ports/errors.ts';
 
@@ -18,22 +19,22 @@
   interface Props {
     projects: readonly ProjectRow[];
     /** Rejects with the server's reason, e.g. a key another project has. */
-    onSave: (id: ProjectId, patch: { key?: string; color?: ProjectColor }) => Promise<void>;
+    onSave: (id: ProjectId, patch: { key?: ProjectKey; color?: ProjectColor }) => Promise<void>;
   }
 
   let { projects, onSave }: Props = $props();
 
   /** Keys typed and not saved yet, by project. */
-  let drafts = $state<Record<string, string>>({});
+  let drafts = $state<Record<string, string | undefined>>({});
   let errors = $state<Record<string, string | undefined>>({});
   let busy = $state<ProjectId | null>(null);
 
-  async function save(id: ProjectId, patch: { key?: string; color?: ProjectColor }) {
+  async function save(id: ProjectId, patch: { key?: ProjectKey; color?: ProjectColor }) {
     busy = id;
     errors[id] = undefined;
     try {
       await onSave(id, patch);
-      if (patch.key !== undefined) delete drafts[id];
+      if (patch.key !== undefined) drafts[id] = undefined;
     } catch (error) {
       errors[id] = errorMessage(error);
     } finally {
@@ -44,7 +45,7 @@
   function commitKey(project: ProjectRow) {
     const draft = drafts[project.id];
     if (draft === undefined || draft === project.key) {
-      delete drafts[project.id];
+      drafts[project.id] = undefined;
       return;
     }
     const parsed = ProjectKeySchema.safeParse(draft);

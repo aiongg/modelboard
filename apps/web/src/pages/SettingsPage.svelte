@@ -4,7 +4,9 @@
     MachineId,
     MachineSummary,
     UpdateSettingsPatch,
+    ProjectColor,
     ProjectId,
+    ProjectKey,
   } from '@modelboard/shared';
   import { untrack } from 'svelte';
   import Dialog from '../components/atoms/Dialog.svelte';
@@ -217,7 +219,8 @@
           key: p.key,
           color: p.color,
         }))}
-        onSave={(id, patch) => projects.edit(id, patch)}
+        onSave={(id: ProjectId, patch: { key?: ProjectKey; color?: ProjectColor }) =>
+          projects.edit(id, patch)}
       />
     {:else if current === 'machines'}
       <MachinesSettings
