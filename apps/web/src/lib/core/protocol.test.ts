@@ -10,18 +10,17 @@ describe('the chat of a task session', () => {
   const createdAt = '2026-01-01T00:00:00.000Z' as Timestamp;
   let seq = 0;
   const base = (id: string) => ({ id: id as EntryId, agentId, seq: ++seq, createdAt });
-  const message = (id: string, text: string, source: MessageSource = 'user'): AgentEntry =>
-    ({
-      ...base(id),
-      kind: 'user_message',
-      text,
-      source,
-      attachments: [],
-      pickup: null,
-      handoff: false,
-      manualHandoff: false,
-      midTurn: false,
-    }) as AgentEntry;
+  const message = (id: string, text: string, source: MessageSource = 'user'): AgentEntry => ({
+    ...base(id),
+    kind: 'user_message',
+    text,
+    source,
+    attachments: [],
+    pickup: null,
+    handoff: false,
+    manualHandoff: false,
+    midTurn: false,
+  });
   const call = (
     id: string,
     name: string,

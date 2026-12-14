@@ -11,7 +11,6 @@ import type {
   AgentId,
   AskAnswer,
   AskId,
-  AskKind,
   DiffFileResponse,
   DiffFilesResponse,
   FileEntry,
