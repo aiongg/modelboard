@@ -339,6 +339,15 @@ describe('api', () => {
     expect(res.body).toEqual({ ok: false, message: 'GitHub is not available here' });
   });
 
+  it('serves the mockup frame with its own policy: inline scripts, no network, sandboxed', async () => {
+    const res = await request(t.app).get('/api/mockup-frame').expect(200);
+    const csp = res.headers['content-security-policy'] as string;
+    expect(csp).toContain("script-src 'unsafe-inline'");
+    expect(csp).toContain("default-src 'none'");
+    expect(csp).toContain('sandbox allow-scripts');
+    expect(res.text).toContain('mockupFrameReady');
+  });
+
   it('keeps folder browsing inside home', async () => {
     const listing = await request(t.app).get('/api/fs/dirs').expect(200);
     expect(listing.body).toMatchObject({ path: t.home, parent: null, entries: [{ name: 'proj' }] });
