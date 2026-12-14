@@ -85,6 +85,10 @@ export interface Config {
   ghBin: string;
   /** Config directory of agents without an account: the inherited one, else `~/.claude`. */
   defaultClaudeConfigDir: string;
+  /** Whether `CLAUDE_CONFIG_DIR` was set, so workers get it too. */
+  claudeConfigDirSet: boolean;
+  /** The host's PATH, which workers get too. */
+  path: string | undefined;
   socketPath: string;
   /** Directory of the worker sockets, one `<agentId>.sock` per running agent. */
   agentSocketsDir: string;
@@ -152,6 +156,8 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     defaultClaudeConfigDir: e.CLAUDE_CONFIG_DIR
       ? untildify(e.CLAUDE_CONFIG_DIR, home)
       : join(home, '.claude'),
+    claudeConfigDirSet: e.CLAUDE_CONFIG_DIR !== undefined,
+    path: e.PATH,
     socketPath,
     agentSocketsDir: e.AGENT_SOCKETS_DIR
       ? untildify(e.AGENT_SOCKETS_DIR, home)

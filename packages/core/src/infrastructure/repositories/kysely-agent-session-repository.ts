@@ -3,6 +3,8 @@ import type { Kysely, Selectable } from 'kysely';
 import { sql } from 'kysely';
 import type { AgentSession, AgentSessionRepository } from '../../domain/ports.ts';
 import type { AgentSessionsTable, Database } from '../db/schema.ts';
+import { consoleLogger } from './kysely-board-item-repository.ts';
+import type { RepositoryLogger } from './kysely-board-item-repository.ts';
 
 const toSession = (row: Selectable<AgentSessionsTable>): AgentSession => ({
   agentId: row.agent_id as AgentId,
@@ -16,7 +18,10 @@ const toSession = (row: Selectable<AgentSessionsTable>): AgentSession => ({
 const MAX_ATTEMPTS = 20;
 
 export class KyselyAgentSessionRepository implements AgentSessionRepository {
-  constructor(private readonly db: Kysely<Database>) {}
+  constructor(
+    private readonly db: Kysely<Database>,
+    private readonly logger: RepositoryLogger = consoleLogger,
+  ) {}
 
   async upsert(
     agentId: AgentId,
@@ -51,6 +56,37 @@ export class KyselyAgentSessionRepository implements AgentSessionRepository {
       if (row) return toSession(row);
       if (attempt >= MAX_ATTEMPTS) throw new Error(`No free ordinal for a session of ${agentId}`);
     }
+  }
+
+  async putReplica(session: AgentSession): Promise<void> {
+    const displaced = await this.db
+      .deleteFrom('agent_sessions')
+      .where('agent_id', '=', session.agentId)
+      .where('claude_session_id', '=', session.claudeSessionId)
+      .where('ordinal', '!=', session.ordinal)
+      .returning('ordinal')
+      .execute();
+    if (displaced.length > 0) {
+      this.logger.warn(
+        {
+          agentId: session.agentId,
+          claudeSessionId: session.claudeSessionId,
+          kept: session.ordinal,
+          deleted: displaced.map((r) => r.ordinal),
+        },
+        'A replica session took the session id of another ordinal, which was deleted',
+      );
+    }
+    const columns = {
+      claude_session_id: session.claudeSessionId,
+      config_dir: session.configDir,
+      created_at: session.createdAt,
+    };
+    await this.db
+      .insertInto('agent_sessions')
+      .values({ agent_id: session.agentId, ordinal: session.ordinal, ...columns })
+      .onConflict((oc) => oc.columns(['agent_id', 'ordinal']).doUpdateSet(columns))
+      .execute();
   }
 
   async listByAgent(agentId: AgentId): Promise<AgentSession[]> {

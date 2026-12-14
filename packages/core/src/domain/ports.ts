@@ -178,6 +178,11 @@ export type AgentMarkDraft = Omit<AgentMark, 'seq'>;
 export interface AgentMarkRepository {
   /** Stores the mark with the agent's next seq. */
   insert(mark: AgentMarkDraft): Promise<AgentMark>;
+  /**
+   * Stores a mark copied from the machine that wrote it, by id, with its seq. Another mark of the
+   * agent holding that seq is deleted and reported to the logger.
+   */
+  putReplica(mark: AgentMark): Promise<void>;
   /** Replaces the given fields; undefined fields stay. Returns the mark, or undefined if absent. */
   update(
     id: EntryId,
@@ -209,6 +214,11 @@ export interface AgentSessionRepository {
     createdAt: Timestamp,
     configDir?: string | null,
   ): Promise<AgentSession>;
+  /**
+   * Stores a session copied from the machine that wrote it, by agent and ordinal. Another ordinal
+   * of the agent holding that session id is deleted and reported to the logger.
+   */
+  putReplica(session: AgentSession): Promise<void>;
   /** Ordered by ordinal. */
   listByAgent(agentId: AgentId): Promise<AgentSession[]>;
   setConfigDir(agentId: AgentId, ordinal: number, configDir: string): Promise<void>;
