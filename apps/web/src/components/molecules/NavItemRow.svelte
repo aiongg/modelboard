@@ -1,10 +1,8 @@
 <script lang="ts">
-  import Pin from '@lucide/svelte/icons/pin';
   import type { Attachment } from 'svelte/attachments';
   import ActivityTime from '../atoms/ActivityTime.svelte';
-  import Icon from '../atoms/Icon.svelte';
+  import HomeStateIcon from '../atoms/HomeStateIcon.svelte';
   import ProjectKey from '../atoms/ProjectKey.svelte';
-  import TaskStatusIcon from '../atoms/TaskStatusIcon.svelte';
   import type { NavItemView } from '../types.ts';
 
   interface Props {
@@ -34,12 +32,9 @@
   {@attach drag}
 >
   <ProjectKey projectKey={item.projectKey} color={item.color} number={item.number} />
-  <span class="title" class:unread={item.unread}>{item.title}</span>
-  {#if item.pinned}
-    <span class="pin" title="On the board"><Icon icon={Pin} size={12} /></span>
-  {/if}
+  <span class="title">{item.title}</span>
   <ActivityTime at={item.activityAt} />
-  <TaskStatusIcon status={item.status} unread={item.unread} size={15} />
+  <HomeStateIcon status={item.status} size={15} />
   {#if snippet !== ''}<span class="snippet">{snippet}</span>{/if}
 </button>
 
@@ -62,7 +57,7 @@
   }
 
   .row.touch {
-    min-height: 44px;
+    min-height: 48px;
   }
 
   .row:hover {
@@ -85,10 +80,6 @@
     color: var(--color-ink-muted);
   }
 
-  .unread {
-    font-weight: var(--weight-medium);
-  }
-
   .snippet {
     flex: 1 0 100%;
     min-width: 0;
@@ -97,11 +88,5 @@
     font-size: var(--text-xs);
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .pin {
-    display: inline-flex;
-    flex: none;
-    color: var(--color-ink-muted);
   }
 </style>

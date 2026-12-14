@@ -2,19 +2,12 @@
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import PanelRight from '@lucide/svelte/icons/panel-right';
   import type { BoardSlotRef, ProjectId } from '@modelboard/shared';
-  import { untrack } from 'svelte';
   import IconButton from '../components/atoms/IconButton.svelte';
   import NavFooter from '../components/molecules/NavFooter.svelte';
-  import BoardRows from '../components/organisms/BoardRows.svelte';
   import FolderPicker from '../components/organisms/FolderPicker.svelte';
   import SideNav from '../components/organisms/SideNav.svelte';
   import PhoneShell from '../components/templates/PhoneShell.svelte';
-  import type {
-    BoardTileSlot,
-    LoadedTileSlot,
-    NavItemView,
-    SearchResultView,
-  } from '../components/types.ts';
+  import type { NavItemView, SearchResultView } from '../components/types.ts';
   import { isMacPlatform } from '../lib/actions/keyboard.ts';
   import { swipe } from '../lib/actions/swipe.ts';
   import { retentionWarnings as retentionWarningsFor } from '../lib/core/retention.ts';
@@ -47,7 +40,6 @@
     getSettingsStore,
     getTasksStore,
   } from '../lib/state/context.ts';
-  import { boardTileSlots } from './boardTiles.ts';
   import ChatViewPage from './ChatViewPage.svelte';
   import ClosedPage from './ClosedPage.svelte';
   import { deskKeydown } from './deskKeys.ts';
@@ -65,8 +57,8 @@
   import UsagePage from './UsagePage.svelte';
 
   /**
-   * Small screens: home lists the board as rows, then the side nav's search and lists; a task,
-   * chat or Closed shows full screen over it, and a task's context rail as routes of its own.
+   * Small screens: home is the side nav's one list; a task, chat or Closed shows full screen over
+   * it, and a task's context rail as routes of its own.
    */
   const auth = getAuthStore();
   const router = getRouter();
@@ -96,25 +88,11 @@
     }),
   ]);
 
-  // Home: the board's rows, then the side nav's lists.
+  // Home: one list, pinned first.
   let query = $state('');
   let projectFilter = $state<ProjectId | null>(null);
-  /** Recent as last shown, so rows keep their places. */
-  let shownRecent = $state.raw<readonly string[]>([]);
   const listed = $derived(views.listed(projectFilter));
-  const recent = $derived(views.recent(listed, shownRecent));
-  $effect(() => {
-    const ids = recent.map((r) => r.id);
-    untrack(() => {
-      if (ids.length !== shownRecent.length || ids.some((id, i) => id !== shownRecent[i])) {
-        shownRecent = ids;
-      }
-    });
-  });
-  const todos = $derived(
-    listed.filter((r) => r.view.ref.kind === 'task' && r.view.status === 'todo').map((r) => r.view),
-  );
-  const all = $derived(listed.map((r) => r.view));
+  const homeRows = $derived(views.home(listed));
   const search = getSearchStore();
   $effect(() => {
     search.set(query, projectFilter);
@@ -123,15 +101,7 @@
     if (query.trim() === '') return [];
     return mergeSearchResults(views.search(listed, query), search.hits, views.hitResolver());
   });
-  const everything = $derived(views.listed(null));
-  const chips = $derived(views.chips(everything));
-  const boardRows = $derived.by(() => {
-    const rows = new Map(everything.map((r) => [r.view.id, r.view]));
-    const inOrder = [...slots.slots].sort((a, b) => a.index - b.index);
-    return boardTileSlots(inOrder, rows, tasks, Date.now()).filter(
-      (slot): slot is LoadedTileSlot => slot.tile !== null,
-    );
-  });
+  const projectOptions = $derived(views.projectOptions());
 
   const pathOf = (ref: BoardSlotRef) =>
     ref.kind === 'task' ? taskPath(ref.id) : chatViewPath(ref.id);
@@ -228,17 +198,8 @@
 <svelte:window onkeydown={onKeydown} />
 
 <svelte:head>
-  {#if !viewShown}<title>Board · Modelboard</title>{/if}
+  {#if !viewShown}<title>Modelboard</title>{/if}
 </svelte:head>
-
-{#snippet board()}
-  <BoardRows
-    slots={boardRows}
-    onOpen={(slot: BoardTileSlot) => {
-      router.navigate(pathOf(slot.ref));
-    }}
-  />
-{/snippet}
 
 {#snippet home()}
   <SideNav
@@ -251,14 +212,13 @@
     onQuery={(next: string) => {
       query = next;
     }}
-    projects={chips}
+    projects={projectOptions}
     {projectFilter}
     onProjectFilter={(id: ProjectId | null) => {
       projectFilter = id;
     }}
-    {recent}
-    {todos}
-    {all}
+    pinned={homeRows.pinned}
+    rest={homeRows.rest}
     {results}
     searchPending={search.pending}
     onSelect={open}
@@ -271,7 +231,6 @@
     onClosed={() => {
       router.navigate(closedPath());
     }}
-    {board}
   >
     {#snippet footer()}
       <NavFooter
