@@ -13,7 +13,14 @@ import type {
 } from '@modelboard/shared';
 import { isProvisionalSeq } from '@modelboard/shared';
 import { boardWrite, type WrittenItem } from './boardWrites.ts';
-import { isRoutedMessage, isStopHookFeedback, isTaskPacket, isTaskToolCall } from './protocol.ts';
+import {
+  isRoutedMessage,
+  isStopHookFeedback,
+  isTaskPacket,
+  isTaskToolCall,
+  packetBrief,
+  type PacketBrief,
+} from './protocol.ts';
 import { summariseTools } from './toolSummary.ts';
 
 type EntryOf<K extends AgentEntry['kind']> = Extract<AgentEntry, { kind: K }>;
@@ -101,8 +108,8 @@ export type TranscriptGroup =
        * sent it by itself; `manual`: the user asked for it.
        */
       readonly handoff: 'automatic' | 'manual' | null;
-      /** The task packet a session starts with. */
-      readonly packet: boolean;
+      /** The task packet a session starts with, shown as its brief. */
+      readonly packet: PacketBrief | null;
     }
   | {
       readonly kind: 'text';
@@ -246,7 +253,7 @@ export const groupTranscript = ({
       delivery,
       pickedUpFrom: entry.pickup && { itemId: entry.pickup.itemId, title: entry.pickup.title },
       handoff: entry.handoff ? (entry.manualHandoff ? 'manual' : 'automatic') : null,
-      packet: isTaskPacket(entry.text),
+      packet: isTaskPacket(entry.text) ? packetBrief(entry.text) : null,
     });
   };
 
@@ -364,7 +371,7 @@ export const groupTranscript = ({
       delivery: message.state,
       pickedUpFrom: message.pickedUpFrom ?? null,
       handoff: message.handoff === true ? 'manual' : null,
-      packet: false,
+      packet: null,
     });
   }
   return groups;

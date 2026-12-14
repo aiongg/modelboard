@@ -192,15 +192,13 @@ export interface AgentChatActions {
 }
 
 /**
- * What a task session's chat adds to the transcript: the packet line, approvals answered
- * through their asks, and the context rail to open things in. Built by the page over the stores.
+ * What a task session's chat adds to the transcript: approvals answered through their asks,
+ * and the context rail to open things in. Built by the page over the stores.
  */
 export interface TranscriptTaskView {
   /** An open approval ask stands for the permission request (same id). */
   readonly asksFor: (requestId: PermissionRequestId) => boolean;
   readonly onAnswer: (id: AskId, answer: AskAnswer) => void;
-  /** The one line the task packet shows as: a handoff from the session before, or the start. */
-  readonly packetLine: string;
   /** Opens a card, file range or sub-agent run in the context rail; absent without a rail. */
   readonly onOpenInRail?: OpenInRail | undefined;
   /** Opens a sub-agent run of the session in the context rail; absent without a rail. */
