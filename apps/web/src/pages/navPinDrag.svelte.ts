@@ -9,8 +9,8 @@ import type { BoardSlotsStore } from '../lib/state/boardSlotsStore.svelte.ts';
 export interface NavPinDragOptions {
   /** The pinned rows as the side nav shows them, in board order. */
   readonly pinned: () => readonly NavItemView[];
-  /** Every move of a drag, wherever it is, e.g. to follow it over the board. */
-  readonly onMove?: (ref: BoardSlotRef, point: DragPoint) => void;
+  /** The board slot a drag targets changed (null: none), e.g. to show it on the board. */
+  readonly onOver?: (ref: BoardSlotRef, slot: number | null) => void;
   /** Every drag's end; `slot` is the board slot under it, as `boardDrag` reports. */
   readonly onEnd?: BoardDragOptions['onEnd'];
 }
@@ -67,7 +67,9 @@ export class NavPinDrag {
         },
         onMove: (payload, point) => {
           this.#over(entry.item.id, payload.ref, point);
-          this.#options.onMove?.(payload.ref, point);
+        },
+        onOver: (payload, slot) => {
+          this.#options.onOver?.(payload.ref, slot);
         },
         onEnd: (payload, end) => {
           this.view = null;

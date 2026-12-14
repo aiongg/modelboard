@@ -1,6 +1,6 @@
 import type { BoardSlotRef } from '@modelboard/shared';
 import type { Attachment } from 'svelte/attachments';
-import { edgeScrollStep } from '../core/boardGrid.ts';
+import { dragTarget, edgeScrollStep, type DragHit } from '../core/boardGrid.ts';
 
 /** What a row or tile carries while dragged towards the board. */
 export interface BoardDragPayload {
@@ -20,6 +20,9 @@ export interface DragPoint {
  * on the innermost marked element under the pointer.
  */
 export const BOARD_SLOT_ATTR = 'data-board-slot';
+
+/** Marks the board's grid of slots: between its slots a drag keeps the slot it was over. */
+export const BOARD_GRID_ATTR = 'data-board-grid';
 
 /** Marks the board's scroller: a drag near its top or bottom edge scrolls it. */
 export const BOARD_SCROLL_ATTR = 'data-board-scroll';
@@ -57,7 +60,12 @@ export interface BoardDragOptions {
   readonly onStart?: (payload: BoardDragPayload, point: DragPoint) => void;
   readonly onMove?: (payload: BoardDragPayload, point: DragPoint) => void;
   /**
-   * The drag ended: over the slot `slot` (null: not over a slot) or cancelled (`cancelled`).
+   * The board slot the drag targets changed (null: none), as `slotAt` finds it; also called
+   * once when the drag starts.
+   */
+  readonly onOver?: (payload: BoardDragPayload, slot: number | null) => void;
+  /**
+   * The drag ended: targeting the slot `slot` (null: none) or cancelled (`cancelled`).
    * Always called once per started drag.
    */
   readonly onEnd: (
@@ -66,13 +74,22 @@ export interface BoardDragOptions {
   ) => void;
 }
 
-/** The board slot under `point`, if any. */
-export const slotAt = (point: DragPoint): number | null => {
-  const target = document.elementFromPoint(point.x, point.y)?.closest(`[${BOARD_SLOT_ATTR}]`);
-  const value = target?.getAttribute(BOARD_SLOT_ATTR);
-  const index = value === undefined || value === null ? NaN : Number(value);
-  return Number.isInteger(index) && index >= 0 ? index : null;
+const hitAt = (point: DragPoint): DragHit => {
+  const hit = document.elementFromPoint(point.x, point.y);
+  const target = hit?.closest(`[${BOARD_SLOT_ATTR}]`);
+  if (target) {
+    const index = Number(target.getAttribute(BOARD_SLOT_ATTR));
+    if (Number.isInteger(index) && index >= 0) return { slot: index };
+  }
+  return hit?.closest(`[${BOARD_GRID_ATTR}]`) ? 'gap' : null;
 };
+
+/**
+ * The board slot a drag at `point` targets: the slot under it; between slots, `previous`, so the
+ * target only changes when the pointer enters another slot; off the board's grid, none.
+ */
+export const slotAt = (point: DragPoint, previous: number | null = null): number | null =>
+  dragTarget(hitAt(point), previous);
 
 const labelGhost = (label: string): HTMLElement => {
   const ghost = document.createElement('div');
@@ -166,6 +183,8 @@ export const boardDrag =
       /** Where the ghost is held, from the pointer. */
       offset: DragPoint;
       point: DragPoint;
+      /** The slot the drag targets. */
+      slot: number | null;
       frame: number;
       userSelect: string;
     } | null = null;
@@ -177,11 +196,21 @@ export const boardDrag =
       drag.ghost.style.transform = `translate(${String(x)}px, ${String(y)}px)`;
     };
 
+    const target = (drag: NonNullable<typeof active>) => {
+      const slot = slotAt(drag.point, drag.slot);
+      if (slot === drag.slot) return;
+      drag.slot = slot;
+      options.onOver?.(drag.payload, slot);
+    };
+
     const scrollFrame = () => {
       const drag = active;
       if (!drag) return;
       const scrolled = scrollers().filter((scroller) => edgeScroll(scroller, drag.point));
-      if (scrolled.length > 0) options.onMove?.(drag.payload, drag.point);
+      if (scrolled.length > 0) {
+        options.onMove?.(drag.payload, drag.point);
+        target(drag);
+      }
       drag.frame = requestAnimationFrame(scrollFrame);
     };
 
@@ -204,7 +233,7 @@ export const boardDrag =
       drag.ghost.remove();
       document.body.style.userSelect = drag.userSelect;
       options.onEnd(drag.payload, {
-        slot: cancelled ? null : slotAt(point),
+        slot: cancelled ? null : slotAt(point, drag.slot),
         point,
         cancelled,
       });
@@ -219,6 +248,7 @@ export const boardDrag =
         ghost: floating(options.lift ? liftedGhost(node, rect) : labelGhost(payload.label)),
         offset: options.lift ? { x: grab.x - rect.left, y: grab.y - rect.top } : { x: -12, y: -12 },
         point,
+        slot: slotAt(point),
         frame: 0,
         userSelect: document.body.style.userSelect,
       };
@@ -231,6 +261,7 @@ export const boardDrag =
       swallowClick = true;
       place(drag);
       options.onStart?.(payload, point);
+      options.onOver?.(payload, drag.slot);
     };
 
     const follow = (point: DragPoint) => {
@@ -238,6 +269,7 @@ export const boardDrag =
       active.point = point;
       place(active);
       options.onMove?.(active.payload, point);
+      target(active);
     };
 
     function onKey(event: KeyboardEvent) {
