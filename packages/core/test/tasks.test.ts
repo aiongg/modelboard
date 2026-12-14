@@ -82,6 +82,7 @@ const session = async (taskId: TaskId | null, more: Partial<Agent> = {}): Promis
     context: null,
     handoff: null,
     pendingPickup: null,
+    forkedFrom: null,
     closedAt: null,
     createdAt: now,
     updatedAt: now,

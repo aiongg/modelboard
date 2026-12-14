@@ -36,6 +36,7 @@ import { TaskRouter } from './tasks/task-router.ts';
 import { backfillTaskStates } from './tasks/state-backfill.ts';
 import { peerApiClient } from './tools/peer.ts';
 import { readTranscriptRetention } from './runtime/claude-settings.ts';
+import { childProcessForker, makeTranscriptFork } from './sessions/fork.ts';
 import { accountConfigDirs, namedConfigDirs } from './sessions/transcripts.ts';
 import {
   DetachedWorkerLauncher,
@@ -179,6 +180,23 @@ const main = async (): Promise<void> => {
     clock: systemClock,
     logger,
   });
+  const records = new AgentRecords(
+    repos,
+    bus,
+    systemClock,
+    new AgentSessionFiles(repos, systemClock, configDirs, logger, indexes),
+    logger,
+  );
+  const forkTranscript = makeTranscriptFork({
+    repos,
+    tx,
+    records,
+    clock: systemClock,
+    configDirs,
+    transcript: (agentId) => transcripts.listAll(agentId),
+    forker: childProcessForker,
+    logger,
+  });
   const supervisor: WorkerSupervisor = new WorkerSupervisor({
     launcher:
       inProcess ??
@@ -192,13 +210,7 @@ const main = async (): Promise<void> => {
           })),
     socketsDir: config.agentSocketsDir,
     repos,
-    records: new AgentRecords(
-      repos,
-      bus,
-      systemClock,
-      new AgentSessionFiles(repos, systemClock, configDirs, logger, indexes),
-      logger,
-    ),
+    records,
     bus,
     spawnAgents: useCases.spawnAgents,
     board: useCases.board,
@@ -275,6 +287,7 @@ const main = async (): Promise<void> => {
       if ('event' in hostEvent) onTaskEvent(hostEvent.event);
     },
     catchupRefresh: (taskId) => catchups.refresh(taskId),
+    forkTranscript,
     bus,
     logger,
   });

@@ -95,6 +95,8 @@ export interface SessionManagerDeps {
   toolsFor: (agentId: AgentId) => HostTool[];
   /** Tells the agent host about a session on a task (turns, stalls, asks). */
   taskSignal?: (agentId: AgentId, signal: WorkerTaskSignal) => void;
+  /** Puts a fork's conversation in place when the agent host has not (`makeTranscriptFork`). */
+  forkTranscript?: (agentId: AgentId) => Promise<void>;
 }
 
 interface RunConfig {
@@ -930,7 +932,11 @@ export class SessionManager {
   async #ensureLive(agentId: AgentId, state: AgentState, forHandoff = false): Promise<Live> {
     if (state.live) return state.live;
     const { records, repos, accounts, runtime, broker, defaultConfigDir } = this.#d;
-    const agent = await records.get(agentId);
+    let agent = await records.get(agentId);
+    if (agent.forkedFrom !== null && agent.claudeSessionId === null && this.#d.forkTranscript) {
+      await this.#d.forkTranscript(agentId);
+      agent = await records.get(agentId);
+    }
     const project = await repos.projects.findById(agent.projectId);
     if (!project) throw new NotFoundError('project', agent.projectId);
     const configDir = agent.account === null ? null : await accounts.configDir(agent.account);

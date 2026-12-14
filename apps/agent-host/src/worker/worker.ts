@@ -43,6 +43,7 @@ import { AgentRecords } from '../sessions/agent-records.ts';
 import { PermissionBroker } from '../sessions/permission-broker.ts';
 import { AgentSessionFiles, SessionFileIndexes } from '../sessions/session-files.ts';
 import { SessionManager } from '../sessions/session-manager.ts';
+import { childProcessForker, makeTranscriptFork } from '../sessions/fork.ts';
 import { TranscriptService } from '../sessions/transcript-service.ts';
 import { accountConfigDirs } from '../sessions/transcripts.ts';
 import { forwardedHostTools, MODELBOARD_PROMPT_NOTE } from '../tools/index.ts';
@@ -112,6 +113,16 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
     logger,
     indexes,
   });
+  const forkTranscript = makeTranscriptFork({
+    repos: deps.repos,
+    tx: deps.tx,
+    records,
+    clock: deps.clock,
+    configDirs,
+    transcript: (id) => transcripts.listAll(id),
+    forker: childProcessForker,
+    logger,
+  });
   const manager: SessionManager = new SessionManager({
     runtime: deps.runtime,
     records,
@@ -134,6 +145,7 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
     taskSignal: (_, signal) => {
       channel.sendTask(signal);
     },
+    forkTranscript,
   });
   // A count left by an earlier worker counts jobs of a session that is gone.
   if ((await records.get(agentId)).backgroundJobs > 0) {

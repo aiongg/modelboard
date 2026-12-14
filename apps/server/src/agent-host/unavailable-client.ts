@@ -14,11 +14,13 @@ export class UnavailableAgentHostClient implements AgentHostClient {
   reloadConfig = unavailable;
   stop = unavailable;
   taskEvent = unavailable;
+  forkTranscript = unavailable;
   listEntries = unavailable;
   stepEntries = unavailable;
   transcriptRetention = unavailable;
   listFirst = unavailable;
   listRecent = unavailable;
+  findEntry = unavailable;
   summarize = unavailable;
   catchupRefresh = unavailable;
 

@@ -5,6 +5,7 @@ import type { TranscriptReader } from '@modelboard/core';
 import {
   AccountName,
   AgentId,
+  EntryId,
   HostEvent,
   internalPaths,
   InternalMessageInput,
@@ -20,6 +21,7 @@ import {
 import type {
   AgentEntry,
   CatchupRefreshResponse,
+  FindEntryResponse,
   InternalHealthResponse,
   InternalSummarizeResponse,
   ListCommandsResponse,
@@ -63,6 +65,8 @@ export interface LinkServerDeps {
   transcripts: TranscriptReader;
   /** Starts a refresh of the task's catch-up (`internalPaths.catchupRefresh`). */
   catchupRefresh: (taskId: TaskId) => Promise<CatchupRefreshResponse>;
+  /** Puts a fork's conversation in place (`internalPaths.agentFork`). */
+  forkTranscript: (agentId: AgentId) => Promise<void>;
   /** A task event the api's own writes produced (`internalPaths.taskEvents`). */
   taskEvent?: (event: HostEvent) => void;
   bus: HostEventBus;
@@ -70,7 +74,8 @@ export interface LinkServerDeps {
   heartbeatMs?: number;
 }
 
-const AGENT_ROUTE = /^\/internal\/agents\/([^/]+)\/(messages|interrupt|config|stop)$/;
+const AGENT_ROUTE = /^\/internal\/agents\/([^/]+)\/(messages|interrupt|config|stop|fork)$/;
+const ENTRY_ROUTE = /^\/internal\/agents\/([^/]+)\/entry\/([^/]+)$/;
 const ENTRIES_ROUTE = /^\/internal\/agents\/([^/]+)\/entries$/;
 const STEP_ROUTE = /^\/internal\/agents\/([^/]+)\/steps\/([^/]+)$/;
 const TRANSCRIPT_END_ROUTE = /^\/internal\/agents\/([^/]+)\/entries\/([^/]+)$/;
@@ -181,6 +186,16 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
       sendJson(res, 200, body);
       return;
     }
+    const entry = ENTRY_ROUTE.exec(path);
+    if (method === 'GET' && entry) {
+      const agentId = parse(AgentId, entry[1]);
+      const entryId = parse(EntryId, decodeURIComponent(entry[2] ?? ''));
+      const body: FindEntryResponse = {
+        entry: await deps.transcripts.findEntry(agentId, entryId),
+      };
+      sendJson(res, 200, body);
+      return;
+    }
     const transcriptEnd = TRANSCRIPT_END_ROUTE.exec(path);
     if (method === 'GET' && transcriptEnd) {
       const agentId = parse(AgentId, transcriptEnd[1]);
@@ -226,6 +241,9 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
           break;
         case 'config':
           await commands.reloadConfig(agentId);
+          break;
+        case 'fork':
+          await deps.forkTranscript(agentId);
           break;
         default:
           await commands.stop(agentId);

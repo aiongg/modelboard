@@ -510,6 +510,8 @@ export interface TranscriptReader {
    * when no session file of the agent holds that run.
    */
   stepEntries(agentId: AgentId, toolUseId: string): Promise<AgentEntry[]>;
+  /** The agent's transcript entry `entryId`; null when its transcript has none. */
+  findEntry(agentId: AgentId, entryId: EntryId): Promise<AgentEntry | null>;
 }
 
 /** Claude logins available on the box (the `claude-account` tool). */
