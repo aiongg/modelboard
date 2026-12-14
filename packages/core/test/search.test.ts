@@ -2,6 +2,7 @@ import { EMPTY_USAGE, newAgentId, newItemId, newProjectId, newTaskId } from '@mo
 import type { Agent, AgentId, ItemId, ProjectId, TaskId, Timestamp } from '@modelboard/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { makeUseCases } from '../src/index.ts';
+import { NO_COVERS } from '../src/domain/catchup.ts';
 import type { UseCases } from '../src/index.ts';
 import { openTestDatabase } from './database.ts';
 import type { TestDatabase } from './database.ts';
@@ -99,7 +100,7 @@ describe('search index', () => {
       text: 'Waiting on the zebra certificate',
       updatedAt: new Date().toISOString() as Timestamp,
       updatedBy: 'owner',
-      covers: {},
+      covers: NO_COVERS,
       refreshStartedAt: null,
       refreshError: null,
     });

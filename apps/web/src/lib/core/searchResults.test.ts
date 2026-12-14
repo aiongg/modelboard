@@ -83,12 +83,10 @@ describe('passages in mergeSearchResults', () => {
   });
 
   it('alternates passages with the server hits, after the local rows', () => {
-    const merged = mergeSearchResults(
-      [taskRow],
-      [hit('chat', chatId, 'Login chat')],
-      resolver,
-      [passage(1), passage(2)],
-    );
+    const merged = mergeSearchResults([taskRow], [hit('chat', chatId, 'Login chat')], resolver, [
+      passage(1),
+      passage(2),
+    ]);
     expect(merged.map((r) => r.kind)).toEqual(['row', 'row', 'passage', 'passage']);
     expect(merged[2]).toMatchObject({
       id: 'passage:-:c1:1',
