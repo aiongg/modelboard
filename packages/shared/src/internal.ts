@@ -5,9 +5,9 @@ import {
   messageHasContent,
   PermissionDecisionInput,
 } from './api.ts';
-import { AgentEntryKind, MessageSource, PickupSnapshot } from './agent-entry.ts';
+import { AgentEntry, AgentEntryKind, MessageSource, PickupSnapshot } from './agent-entry.ts';
 import { BoardEvent, ProjectEvent } from './events.ts';
-import type { AgentId, PermissionRequestId, TaskId } from './ids.ts';
+import type { AgentId, EntryId, PermissionRequestId, TaskId } from './ids.ts';
 import { ProjectId } from './ids.ts';
 
 /**
@@ -35,6 +35,14 @@ export const internalPaths = {
   agentTranscriptEnd: (id: AgentId, end: TranscriptEnd, query: TranscriptEndQuery) =>
     `/internal/agents/${id}/entries/${end}?limit=${String(query.limit)}` +
     (query.kinds === undefined ? '' : `&kinds=${query.kinds.join(',')}`),
+  /** GET: one transcript entry, as FindEntryResponse. */
+  agentEntry: (id: AgentId, entryId: EntryId) =>
+    `/internal/agents/${id}/entry/${encodeURIComponent(entryId)}`,
+  /**
+   * POST: puts a fork's conversation in place (`Agent.forkedFrom`): its Claude session and the
+   * original's marks before the message. Answers 202 once done; a repeat does nothing.
+   */
+  agentFork: (id: AgentId) => `/internal/agents/${id}/fork`,
   /** The agent's window was closed. */
   agentStop: (id: AgentId) => `/internal/agents/${id}/stop`,
   models: () => '/internal/models',
@@ -55,6 +63,10 @@ export const TranscriptEnd = z.enum(['first', 'last']);
 export type TranscriptEnd = z.infer<typeof TranscriptEnd>;
 
 export const TRANSCRIPT_END_MAX = 1_000;
+
+/** GET /internal/agents/:id/entry/:entryId; `entry` null when the transcript has none. */
+export const FindEntryResponse = z.object({ entry: AgentEntry.nullable() });
+export type FindEntryResponse = z.infer<typeof FindEntryResponse>;
 
 /** GET /internal/agents/:id/entries/:end. `kinds`: comma-separated; all kinds when absent. */
 export const TranscriptEndQuery = z.object({

@@ -83,6 +83,7 @@ const chat = async (title: string, taskId: TaskId | null = null): Promise<AgentI
     context: null,
     handoff: null,
     pendingPickup: null,
+    forkedFrom: null,
     closedAt: null,
     createdAt: now,
     updatedAt: now,

@@ -1,8 +1,14 @@
 import { z } from 'zod';
 import type { AgentUseCases, SettingsUseCases } from '@modelboard/core';
-import type { AgentResponse, PickUpAgentResponse, ListEntriesResponse } from '@modelboard/shared';
+import type {
+  AgentResponse,
+  ForkAgentResponse,
+  PickUpAgentResponse,
+  ListEntriesResponse,
+} from '@modelboard/shared';
 import {
   AgentId,
+  ForkAgentInput,
   handoffInstruction,
   ListEntriesQuery,
   messageHasContent,
@@ -60,6 +66,20 @@ export const agentsRouter = (
       await host.sendMessage(agent.id, { messageId, text, attachments, source: 'user', pickup });
     }
     const response: PickUpAgentResponse = { agent };
+    res.status(created ? 201 : 200).json(response);
+  });
+
+  /**
+   * Opens a fork of the chat and answers once its conversation is in place. A host that is down
+   * fails the request (503) and the client retries: every step is safe to repeat.
+   */
+  router.post('/:id/fork', async (req, res) => {
+    const id = parseWith(AgentId, req.params.id);
+    const input = parseWith(ForkAgentInput, req.body);
+    const { created } = await agents.forkAgent(id, input);
+    await host.forkTranscript(input.agentId);
+    // Read again: the host has set the fork's Claude session.
+    const response: ForkAgentResponse = { agent: await agents.getAgent(input.agentId) };
     res.status(created ? 201 : 200).json(response);
   });
 

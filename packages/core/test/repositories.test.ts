@@ -355,6 +355,7 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
       title: 'Old',
       context: 'ctx',
       firstRequest: null,
+      fork: false,
     };
     const waiting = agentOn(board);
     await repos.agents.insert(waiting, pickup);
@@ -363,6 +364,7 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
       agentId: notDue.id,
       itemId: null,
       title: 'Old',
+      fork: false,
     });
     await repos.agents.setPendingPickup(waiting.id, null, time(11));
     expect(await repos.agents.findPendingPickup(waiting.id)).toBeNull();

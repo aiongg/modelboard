@@ -581,6 +581,7 @@ describe('SessionManager', () => {
       title: 'Old',
       context: 'DIGEST',
       firstRequest: null,
+      fork: false,
     };
     await t.manager.sendMessage(agent.id, {
       messageId: newMessageId(),
@@ -682,6 +683,7 @@ describe('SessionManager', () => {
       title: 'Old',
       context: 'DIGEST',
       firstRequest: null,
+      fork: false,
     };
     await t.manager.sendMessage(agent.id, {
       messageId,
