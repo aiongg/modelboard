@@ -672,10 +672,13 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
             });
           }
           const ready =
-            start === 'now' ||
-            (start === 'when_ready' && !(await hasOpenDependency(taskId)));
+            start === 'now' || (start === 'when_ready' && !(await hasOpenDependency(taskId)));
           if (!ready) {
-            return ok({ changed, session: null, next: 'Its first session starts from this brief.' });
+            return ok({
+              changed,
+              session: null,
+              next: 'Its first session starts from this brief.',
+            });
           }
           try {
             const session = await startTaskSession(deps, taskId, {}, agentId, {
@@ -690,7 +693,10 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
             }
             // A concurrent start won; that session starts from the new brief.
             if (!(err instanceof ConflictError)) throw err;
-            return ok({ changed, session: latestSession(await deps.taskSessions.sessionsOf(taskId))?.id ?? null });
+            return ok({
+              changed,
+              session: latestSession(await deps.taskSessions.sessionsOf(taskId))?.id ?? null,
+            });
           }
         }),
     }),

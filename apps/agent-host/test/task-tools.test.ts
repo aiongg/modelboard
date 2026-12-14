@@ -582,9 +582,7 @@ describe('task tools', () => {
       'owner',
     );
     await vi.waitFor(() => {
-      expect(sent.find((m) => m.input.text.endsWith('A grid of cards'))?.input.source).toBe(
-        'user',
-      );
+      expect(sent.find((m) => m.input.text.endsWith('A grid of cards'))?.input.source).toBe('user');
     });
     const later = await useCases.taskSessions.packet(sub, true);
     expect(later).toContain('A grid of cards');

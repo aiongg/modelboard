@@ -633,7 +633,10 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
             };
             await r.items.insert(brief);
           }
-          out.push({ projectId: existing.projectId, event: { type: 'card.upserted', item: brief } });
+          out.push({
+            projectId: existing.projectId,
+            event: { type: 'card.upserted', item: brief },
+          });
         }
         const changed = title !== undefined || text !== undefined;
         if (changed) {

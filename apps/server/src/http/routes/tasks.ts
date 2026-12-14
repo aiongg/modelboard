@@ -105,7 +105,11 @@ export const tasksRouter = (
 
   router.put('/tasks/:id/brief', async (req, res) => {
     const { changeId, text } = parseWith(ChangeBriefInput, req.body);
-    const { task } = await tasks.changeBrief(taskOf(req.params), { changeId, brief: text }, 'owner');
+    const { task } = await tasks.changeBrief(
+      taskOf(req.params),
+      { changeId, brief: text },
+      'owner',
+    );
     const response: TaskResponse = { task };
     res.json(response);
   });
