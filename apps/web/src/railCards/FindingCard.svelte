@@ -22,12 +22,12 @@
     gap: var(--space-2);
     padding: var(--space-3) var(--space-4);
     overflow-y: auto;
-    font-size: var(--text-sm);
+    font-size: var(--text-chat);
   }
 
   .claim {
     margin: 0;
-    font-size: var(--text-md);
+    font-size: var(--text-chat);
     font-weight: var(--weight-medium);
   }
 
@@ -36,7 +36,7 @@
     border-radius: var(--radius-pill);
     background: var(--color-surface-hover);
     color: var(--color-ink-muted);
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
   }
 
   .confidence.high {
@@ -47,5 +47,9 @@
   .confidence.low {
     background: var(--color-warning-soft);
     color: var(--color-warning);
+  }
+  /* Markdown is a size container: shrink-wrapped by the column's flex-start, it would get no width. */
+  .body :global(.markdown) {
+    align-self: stretch;
   }
 </style>

@@ -24,7 +24,7 @@
     gap: var(--space-1);
     padding: var(--space-3) var(--space-4);
     overflow-y: auto;
-    font-size: var(--text-sm);
+    font-size: var(--text-chat);
   }
 
   .link {
@@ -32,13 +32,13 @@
     align-items: center;
     gap: var(--space-1);
     color: var(--color-accent);
-    font-size: var(--text-md);
+    font-size: var(--text-chat);
     font-weight: var(--weight-medium);
   }
 
   .url {
     color: var(--color-ink-muted);
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
     overflow-wrap: anywhere;
   }
 </style>

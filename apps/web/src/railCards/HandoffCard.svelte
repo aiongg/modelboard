@@ -29,13 +29,13 @@
     gap: var(--space-2);
     padding: var(--space-3) var(--space-4);
     overflow-y: auto;
-    font-size: var(--text-sm);
+    font-size: var(--text-chat);
   }
 
   .label {
     margin: var(--space-2) 0 0;
     color: var(--color-ink-muted);
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
     font-weight: var(--weight-medium);
     letter-spacing: 0.04em;
     text-transform: uppercase;
