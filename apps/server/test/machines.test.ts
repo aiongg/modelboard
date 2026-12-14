@@ -334,6 +334,30 @@ describe('machines', () => {
       .expect(200);
   });
 
+  it('redials when the hub stops answering on a link that stays open', async () => {
+    await machine.close();
+    machine = await buildTestApp('password', undefined, recordingHost(machineSent), {
+      heartbeatMs: 50,
+      retryMs: { min: 10, max: 50 },
+      pollMs: 20,
+    });
+    machineSession = await login(machine);
+    const { machineId } = await pair();
+    const silent = [...linkSockets];
+    expect(silent).toHaveLength(1);
+    // The hub reads nothing more from the link, so the machine's pings go unanswered.
+    for (const socket of silent) socket.pause();
+
+    await waitFor(() => linkSockets.size > silent.length);
+    await waitFor(() => machine.hubLink.status().state === 'online');
+    expect(linkSockets.size).toBeGreaterThan(silent.length);
+    expect(machine.hubLink.status().state).toBe('online');
+    await request(hubServer)
+      .get(`/api/machines/${machineId ?? ''}/projects`)
+      .set('Cookie', hubSession)
+      .expect(200);
+  });
+
   it('stops a removed machine from coming back', async () => {
     const { machineId } = await pair();
     const id = machineId ?? '';

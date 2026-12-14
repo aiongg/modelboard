@@ -49,6 +49,7 @@ export class MachineLinks {
   /** Links that answered since the last ping. */
   #alive = new WeakSet<WebSocket>();
   #logger: Logger;
+  #closed = false;
 
   constructor({ registry, release, logger, heartbeatMs = HEARTBEAT_MS }: MachineLinksOptions) {
     this.registry = registry;
@@ -81,6 +82,12 @@ export class MachineLinks {
    */
   handleUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer): void => {
     socket.on('error', () => undefined);
+    // A hub that is shutting down takes no new links; the machine dials again and reaches the
+    // hub that replaces it.
+    if (this.#closed) {
+      refuse(socket, 503, 'Service Unavailable');
+      return;
+    }
     const path = (req.url ?? '').split('?')[0];
     if (path !== LINK_PATH || (req.headers.upgrade ?? '').toLowerCase() !== 'websocket') {
       refuse(socket, 404, 'Not Found');
@@ -94,6 +101,10 @@ export class MachineLinks {
     this.registry
       .findByCredential(credential)
       .then((machine) => {
+        if (this.#closed) {
+          refuse(socket, 503, 'Service Unavailable');
+          return;
+        }
         if (!machine) {
           refuse(socket, 401, 'Unauthorized');
           return;
@@ -123,6 +134,10 @@ export class MachineLinks {
     });
     session.on('connect', () => {
       session.setLocalWindowSize(CONNECTION_WINDOW_BYTES);
+    });
+    // Requests go over the session: a link whose session ended can carry none, so it ends too.
+    session.on('close', () => {
+      ws.terminate();
     });
     const link: Link = { ws, session, release };
     this.#links.set(id, link);
@@ -183,6 +198,7 @@ export class MachineLinks {
   }
 
   close(): void {
+    this.#closed = true;
     clearInterval(this.#heartbeat);
     for (const { ws } of this.#links.values()) ws.terminate();
     this.#links.clear();

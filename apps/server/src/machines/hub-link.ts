@@ -299,7 +299,7 @@ export class HubLink {
       this.#error = null;
       this.#attempt = 0;
       this.#o.logger.info({ hub: record.hubUrl }, 'hub link up');
-      this.#serve(ws);
+      this.#serve(ws, record);
       this.#settle();
       this.#o.onOnline(this.#hubRelease);
     });
@@ -345,7 +345,7 @@ export class HubLink {
       });
   }
 
-  #serve(ws: WebSocket): void {
+  #serve(ws: WebSocket, record: HubLinkRecord): void {
     const duplex = createWebSocketStream(ws);
     duplex.on('error', () => undefined);
     const session = performServerHandshake(duplex as unknown as Socket, {
@@ -357,11 +357,24 @@ export class HubLink {
     session.on('stream', (stream, headers) => {
       this.#serveStream(stream, headers);
     });
+    // A closing link says why in its close event; an open one must not outlive its session.
+    session.on('close', () => {
+      if (ws.readyState === WebSocket.OPEN) this.#drop(ws, record, 'The hub link ended');
+    });
+    // The hub opens its HTTP/2 session as soon as it takes the link. A peer that never does is
+    // not serving this link, however well it answers pings.
+    const opened = setTimeout(() => {
+      this.#drop(ws, record, 'The hub did not start the link');
+    }, HANDSHAKE_TIMEOUT_MS);
+    opened.unref();
+    session.once('remoteSettings', () => {
+      clearTimeout(opened);
+    });
 
     let alive = true;
     const heartbeat = setInterval(() => {
       if (!alive) {
-        ws.terminate();
+        this.#drop(ws, record, 'The hub stopped answering');
         return;
       }
       alive = false;
@@ -375,8 +388,22 @@ export class HubLink {
     ws.on('ping', answered);
     ws.on('close', () => {
       clearInterval(heartbeat);
+      clearTimeout(opened);
       session.destroy();
     });
+  }
+
+  /**
+   * Ends a link that stopped working and dials again at once, without waiting for its close
+   * event: a socket that is half open may take minutes to report closing.
+   */
+  #drop(ws: WebSocket, record: HubLinkRecord, reason: string): void {
+    ws.terminate();
+    if (this.#ws !== ws) return;
+    this.#ws = null;
+    this.#o.logger.warn({ hub: record.hubUrl, reason }, 'hub link dropped');
+    this.#error = reason;
+    this.#scheduleRetry(record);
   }
 
   /** One request from the hub, made to the local app on a connection marked as linked. */
