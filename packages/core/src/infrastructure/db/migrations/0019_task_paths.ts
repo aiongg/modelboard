@@ -33,9 +33,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     .execute();
   await db.schema
     .alterTable('projects')
-    .addColumn('next_subtask_number', 'integer', (c) =>
-      c.notNull().defaultTo(SUBTASK_NUMBER_BASE),
-    )
+    .addColumn('next_subtask_number', 'integer', (c) => c.notNull().defaultTo(SUBTASK_NUMBER_BASE))
     .execute();
 
   const { rows: projects } = await sql<{ id: string; key: string | null }>`

@@ -135,7 +135,7 @@ const placement = async (
   parent: Task | null,
   projectKey: string,
 ): Promise<Pick<Task, 'number' | 'path' | 'aliases'>> => {
-  let number = task.number;
+  let number: number;
   let path: string;
   if (parent === null) {
     const taken = await r.projects.takeTaskNumber(task.projectId);
@@ -181,7 +181,7 @@ const repathBelow = async (
   for (let item = queue.shift(); item; item = queue.shift()) {
     const newPath = pathOf(item.task);
     const segment = (path: string | null, prefix: string): string | undefined => {
-      if (path === null || !path.startsWith(`${prefix}.`)) return undefined;
+      if (!path?.startsWith(`${prefix}.`)) return undefined;
       const rest = path.slice(prefix.length + 1);
       return /^\d+$/.test(rest) ? rest : undefined;
     };

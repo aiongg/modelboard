@@ -129,9 +129,7 @@ describe('sub-task keys', () => {
         path: string;
         aliases: string;
         next_child_number: number;
-      }>`select number, path, aliases, next_child_number from tasks order by number`.execute(
-        db.db,
-      );
+      }>`select number, path, aliases, next_child_number from tasks order by number`.execute(db.db);
       expect(after.map((r) => [r.number, r.path, JSON.parse(r.aliases) as unknown])).toEqual([
         [1, '1', []],
         [2, '1.3', ['OLD-9', 'MD-2']],
@@ -146,7 +144,10 @@ describe('sub-task keys', () => {
         select body from search_docs where id = ${ids.get(4) ?? ''}
       `.execute(db.db);
       expect(docs[0]?.body).toContain('MD-1.1.1 MD-4');
-      const { rows: counters } = await sql<{ next_task_number: number; next_subtask_number: number }>`
+      const { rows: counters } = await sql<{
+        next_task_number: number;
+        next_subtask_number: number;
+      }>`
         select next_task_number, next_subtask_number from projects
       `.execute(db.db);
       expect(counters).toEqual([{ next_task_number: 8, next_subtask_number: SUBTASK_NUMBER_BASE }]);

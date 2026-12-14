@@ -170,7 +170,8 @@ export const childPath = (parentPath: string, n: number): TaskPath => `${parentP
 
 /** `{ projectKey, path }` of a key such as `MB-142.3`, or undefined when `text` is not one. */
 export const parseTaskKey = (text: string): { projectKey: string; path: TaskPath } | undefined => {
-  const [, projectKey, path] = /^([A-Za-z]{2,4})-([1-9]\d*(?:\.[1-9]\d*)*)$/.exec(text.trim()) ?? [];
+  const [, projectKey, path] =
+    /^([A-Za-z]{2,4})-([1-9]\d*(?:\.[1-9]\d*)*)$/.exec(text.trim()) ?? [];
   return projectKey && path ? { projectKey: projectKey.toUpperCase(), path } : undefined;
 };
 
