@@ -37,6 +37,8 @@
     /** A chat: closes it. */
     onCloseChat?: (() => void) | undefined;
     railToggle?: Snippet | undefined;
+    /** A sub-task: its parent's key, tappable, before the sub-task's own key. */
+    parent?: { readonly key: string; readonly onOpen: () => void } | null;
     /** Small screens: "Make a task" as an icon. */
     compact?: boolean;
   }
@@ -55,12 +57,23 @@
     onMakeTask,
     onCloseChat,
     railToggle,
+    parent = null,
     compact = false,
   }: Props = $props();
 </script>
 
 <div class="header" class:compact>
   <div class="start" class:compact>
+    {#if parent}
+      <button
+        type="button"
+        class="parent"
+        aria-label={`Part of ${parent.key}`}
+        onclick={parent.onOpen}
+      >
+        {parent.key} ›
+      </button>
+    {/if}
     <ProjectKey {projectKey} {color} {path} />
     <h1 class="title">
       <EditableTitle
@@ -131,6 +144,18 @@
 
   .header.compact {
     gap: var(--space-1);
+  }
+
+  .parent {
+    flex: none;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--color-accent);
+    font: inherit;
+    font-size: var(--text-sm);
+    white-space: nowrap;
+    cursor: pointer;
   }
 
   .title {

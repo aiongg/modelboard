@@ -190,3 +190,12 @@ export const splitSubTasks = (
     done: all.filter((r) => r.task.lifecycle !== 'open'),
   };
 };
+
+/** The first two non-empty lines of a task's state: the status line the rail shows for a sub-task. */
+export const statusLines = (state: string): string =>
+  state
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
+    .slice(0, 2)
+    .join('\n\n');
