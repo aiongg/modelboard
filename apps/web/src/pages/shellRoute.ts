@@ -60,7 +60,6 @@ export const routeStep = (route: Route, context: ShellRouteContext): RouteStep =
       return route.projectId === null
         ? { kind: 'stay' }
         : redirect(settingsPath(null, route.section));
-    case 'history':
     case 'historyReader':
     case 'usage':
       return { kind: 'stay' };

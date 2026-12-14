@@ -17,6 +17,7 @@ import type {
   GitBranch,
   HistoryRole,
   ItemId,
+  MachineId,
   MessageId,
   ModelOption,
   PermissionRequestId,
@@ -410,7 +411,7 @@ export interface NavItemView {
   readonly activityAt: string;
 }
 
-/** A match of the side nav's search: a task or chat as a row, or a card of a task. */
+/** A match of the side nav's search: a task or chat as a row, a card of a task, or a passage of an earlier conversation. */
 export type SearchResultView =
   | {
       readonly kind: 'row';
@@ -432,6 +433,19 @@ export type SearchResultView =
       readonly path: string | null;
       readonly title: string;
       readonly snippet: string;
+    }
+  | {
+      readonly kind: 'passage';
+      /** `passage:` and where it is. */
+      readonly id: string;
+      readonly machine: MachineId | null;
+      /** The conversation the history reader opens, at `seq`. */
+      readonly conversationId: string;
+      readonly seq: number;
+      /** The conversation's title. */
+      readonly title: string;
+      /** The passage, split at the matched words. */
+      readonly runs: readonly TextRun[];
     };
 
 /** A board tile: a nav row with what the tile shows besides. */

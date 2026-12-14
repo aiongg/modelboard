@@ -4,9 +4,13 @@ import { parseCovers } from '../../domain/catchup.ts';
 import type { StoredCatchup } from '../../domain/catchup.ts';
 import type { TaskCatchupRepository } from '../../domain/ports.ts';
 import type { Database } from '../db/schema.ts';
+import type { KyselySearchRepository } from './kysely-search-repository.ts';
 
 export class KyselyTaskCatchupRepository implements TaskCatchupRepository {
-  constructor(private readonly db: Kysely<Database>) {}
+  constructor(
+    private readonly db: Kysely<Database>,
+    private readonly search?: KyselySearchRepository,
+  ) {}
 
   async find(taskId: TaskId): Promise<StoredCatchup | undefined> {
     return (await this.findMany([taskId]))[0];
@@ -54,6 +58,7 @@ export class KyselyTaskCatchupRepository implements TaskCatchupRepository {
         }),
       )
       .execute();
+    await this.search?.reindexTask(catchup.taskId);
   }
 
   async clearRefreshes(): Promise<void> {

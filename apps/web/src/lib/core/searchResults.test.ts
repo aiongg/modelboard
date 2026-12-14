@@ -2,7 +2,12 @@ import { newAgentId, newItemId, newProjectId, newTaskId } from '@modelboard/shar
 import type { AgentId, SearchHit, TaskId } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
 import type { NavItemView } from '../../components/types.ts';
-import { interleaveHits, mergeSearchResults, type HitResolver } from './searchResults.ts';
+import {
+  interleaveHits,
+  mergeSearchResults,
+  type HitResolver,
+  type PassageHit,
+} from './searchResults.ts';
 
 const projectId = newProjectId();
 const row = (id: TaskId | AgentId, kind: 'task' | 'chat', title: string): NavItemView => ({
@@ -65,6 +70,33 @@ describe('mergeSearchResults', () => {
       resolver,
     );
     expect(merged).toEqual([{ kind: 'row', id: chatRow.id, item: chatRow, snippet: '' }]);
+  });
+});
+
+describe('passages in mergeSearchResults', () => {
+  const passage = (seq: number): PassageHit => ({
+    machine: null,
+    conversationId: 'c1',
+    seq,
+    title: 'Audio cache',
+    snippet: { text: 'keeps audio', highlights: [[6, 11]] },
+  });
+
+  it('alternates passages with the server hits, after the local rows', () => {
+    const merged = mergeSearchResults(
+      [taskRow],
+      [hit('chat', chatId, 'Login chat')],
+      resolver,
+      [passage(1), passage(2)],
+    );
+    expect(merged.map((r) => r.kind)).toEqual(['row', 'row', 'passage', 'passage']);
+    expect(merged[2]).toMatchObject({
+      id: 'passage:-:c1:1',
+      runs: [
+        { text: 'keeps ', hit: false },
+        { text: 'audio', hit: true },
+      ],
+    });
   });
 });
 

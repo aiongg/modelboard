@@ -7,7 +7,6 @@
   import Plus from '@lucide/svelte/icons/plus';
   import Search from '@lucide/svelte/icons/search';
   import Settings from '@lucide/svelte/icons/settings';
-  import TextSearch from '@lucide/svelte/icons/text-search';
   import type { ProjectId } from '@modelboard/shared';
   import type { Component } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
@@ -17,6 +16,7 @@
   import TextInput from '../atoms/TextInput.svelte';
   import NavItemRow from '../molecules/NavItemRow.svelte';
   import CardHitRow from '../molecules/CardHitRow.svelte';
+  import PassageHitRow from '../molecules/PassageHitRow.svelte';
   import ProjectFilter from '../molecules/ProjectFilter.svelte';
   import type { NavItemView, ProjectOptionView, SearchResultView } from '../types.ts';
 
@@ -50,10 +50,8 @@
     /** The server has not answered the search yet. */
     searchPending?: boolean;
     onSelect: (item: NavItemView) => void;
-    /** A search result was picked: a row opens its task or chat, a card its task. */
+    /** A search result was picked: a row opens its task or chat, a card its task, a passage its chat. */
     onSelectResult: (result: SearchResultView) => void;
-    /** Searches the text of earlier chats for the query. */
-    onSearchChatText: (query: string) => void;
     onBoard: () => void;
     onNew: () => void;
     onClosed: () => void;
@@ -91,7 +89,6 @@
     searchPending = false,
     onSelect,
     onSelectResult,
-    onSearchChatText,
     onBoard,
     onNew,
     onClosed,
@@ -193,7 +190,7 @@
       <TextInput
         type="search"
         placeholder={searchHint ? `Search  ${searchHint}` : 'Search'}
-        aria-label="Search tasks and chats"
+        aria-label="Search everything"
         bind:element={searchElement}
         bind:value={() => query, onQuery}
         onkeydown={onSearchKeydown}
@@ -224,8 +221,18 @@
                     onSelectResult(result);
                   }}
                 />
+              {:else if result.kind === 'passage'}
+                <PassageHitRow
+                  title={result.title}
+                  runs={result.runs}
+                  touch={compact}
+                  onSelect={() => {
+                    onSelectResult(result);
+                  }}
+                />
               {:else}
                 <NavItemRow
+                  showKind
                   item={result.item}
                   snippet={result.snippet}
                   current={result.item.id === currentId}
@@ -241,16 +248,6 @@
         {:else}
           <p class="empty">{searchPending ? 'Searching…' : 'Nothing matches.'}</p>
         {/if}
-        <button
-          type="button"
-          class="chat-text"
-          onclick={() => {
-            onSearchChatText(query.trim());
-          }}
-        >
-          <Icon icon={TextSearch} size={14} />
-          <span class="chat-text-label">Search chat text for “{query.trim()}”</span>
-        </button>
       </section>
     {:else}
       <div class="rows">
@@ -467,34 +464,6 @@
     height: 8px;
     border-radius: 50%;
     background: var(--color-warning);
-  }
-
-  .chat-text {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    width: 100%;
-    min-height: 32px;
-    padding: var(--space-1) var(--space-2);
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--color-ink-muted);
-    font-size: var(--text-sm);
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .chat-text:hover {
-    background: var(--color-surface-hover);
-    color: var(--color-ink);
-  }
-
-  .chat-text-label {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .lists {

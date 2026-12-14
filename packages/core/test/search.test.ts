@@ -92,6 +92,20 @@ const chat = async (title: string, taskId: TaskId | null = null): Promise<AgentI
 const find = (q: string, project?: ProjectId) => useCases.search.search(q, project);
 
 describe('search index', () => {
+  it('finds a task by its catch-up text', async () => {
+    const task = await createTask('Fix the login');
+    await t.deps.repos.taskCatchups.save({
+      taskId: task.id,
+      text: 'Waiting on the zebra certificate',
+      updatedAt: new Date().toISOString() as Timestamp,
+      updatedBy: 'owner',
+      covers: {},
+      refreshStartedAt: null,
+      refreshError: null,
+    });
+    expect((await find('zebra'))[0]).toMatchObject({ kind: 'task', id: task.id });
+  });
+
   it('finds tasks by title, key and note text, and follows their edits', async () => {
     const task = await createTask('Fix the login', 'The session cookie expires too early');
     expect((await find('login')).map((h) => [h.kind, h.id])).toEqual([['task', task.id]]);
