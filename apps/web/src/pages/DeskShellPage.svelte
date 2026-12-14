@@ -57,7 +57,7 @@
   import { deskKeydown } from './deskKeys.ts';
   import { FolderPicking } from './folderPicking.svelte.ts';
   import { NavPinDrag } from './navPinDrag.svelte.ts';
-  import { startChatWith } from './newChat.ts';
+  import { openItemProject, openItemProjects, startChatWith } from './newChat.ts';
   import NewChatPage from './NewChatPage.svelte';
   import HistoryReaderPage from './HistoryReaderPage.svelte';
   import type { PageChrome } from './pageChrome.ts';
@@ -199,9 +199,15 @@
 
   const chatDeps = { projects, boards, settings, slots, router };
 
-  /** Opens the new chat screen on the filtered project, pinning the chat to a slot if given. */
+  const openProjects = openItemProjects(tasks, agents);
+
+  /**
+   * Opens the new chat screen on the project of the task or chat on screen, else the filtered
+   * one, pinning the chat to a slot if given.
+   */
   function newChat(at?: { readonly slot: number }) {
-    router.navigate(newChatPath({ project: projectFilter, slot: at?.slot ?? null }));
+    const project = openItemProject(page, openProjects) ?? projectFilter;
+    router.navigate(newChatPath({ project, slot: at?.slot ?? null }));
   }
 
   let searchElement = $state<HTMLInputElement | undefined>();
