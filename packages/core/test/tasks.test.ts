@@ -677,12 +677,13 @@ describe('catch-ups', () => {
     const stored = await t.deps.repos.taskCatchups.find(task.id);
     await t.deps.repos.taskCatchups.save({
       ...(stored as NonNullable<typeof stored>),
-      covers: { chats: { [agent]: at }, until: at },
+      covers: { chats: { [agent]: at }, until: at, subtasks: {} },
     });
     await useCases.tasks.writeCatchup(task.id, 'new text', 'owner');
     expect((await t.deps.repos.taskCatchups.find(task.id))?.covers).toEqual({
       chats: { [agent]: at },
       until: at,
+      subtasks: {},
     });
     expect((await useCases.tasks.getTask(task.id)).catchup?.text).toBe('new text');
     await expect(useCases.tasks.writeCatchup(newTaskId(), 'x', 'owner')).rejects.toThrow();
