@@ -10,7 +10,7 @@
   import AppShell from '../components/templates/AppShell.svelte';
   import type { NavItemView, SearchResultView } from '../components/types.ts';
   import { mergeSearchResults } from '../lib/core/searchResults.ts';
-  import { boardDrag, slotAt, type BoardDragPayload } from '../lib/actions/boardDrag.ts';
+  import { slotAt } from '../lib/actions/boardDrag.ts';
   import { isMacPlatform } from '../lib/actions/keyboard.ts';
   import { resizeEdge } from '../lib/actions/resizeEdge.ts';
   import { zoomIn } from '../lib/actions/zoom.ts';
@@ -56,6 +56,7 @@
   import ClosedPage from './ClosedPage.svelte';
   import { deskKeydown } from './deskKeys.ts';
   import { FolderPicking } from './folderPicking.svelte.ts';
+  import { NavPinDrag } from './navPinDrag.svelte.ts';
   import { startChatWith } from './newChat.ts';
   import NewChatPage from './NewChatPage.svelte';
   import HistoryReaderPage from './HistoryReaderPage.svelte';
@@ -178,25 +179,18 @@
     router.navigate(item.ref.kind === 'task' ? taskPath(item.ref.id) : chatViewPath(item.ref.id));
   }
 
-  // Rows dragged onto the board.
+  // Rows dragged within the nav's pins, or onto the board.
   let incoming = $state.raw<BoardDragState | null>(null);
-  const dragRow = (item: NavItemView) =>
-    boardDrag({
-      payload: (): BoardDragPayload => ({
-        ref: item.ref,
-        label:
-          item.path === null
-            ? `${item.projectKey} ${item.title}`
-            : `${item.projectKey}-${item.path} ${item.title}`,
-      }),
-      onMove: (payload, point) => {
-        incoming = { ref: payload.ref, over: slotAt(point) };
-      },
-      onEnd: (payload, end) => {
-        incoming = null;
-        if (end.slot !== null) slots.place(payload.ref, end.slot);
-      },
-    });
+  const pinDrag = new NavPinDrag(slots, {
+    pinned: () => homeRows.pinned,
+    onMove: (ref, point) => {
+      incoming = { ref, over: slotAt(point) };
+    },
+    onEnd: (payload, end) => {
+      incoming = null;
+      if (end.slot !== null) slots.place(payload.ref, end.slot);
+    },
+  });
 
   const uploads = getUploadsStore();
   const picker = new FolderPicking(projects, machines, folders, boards, (id, text, files) => {
@@ -304,7 +298,8 @@
     onLogOut={() => {
       void auth.logout();
     }}
-    {dragRow}
+    dragRow={pinDrag.row}
+    pinDrag={pinDrag.view}
   />
 {/snippet}
 

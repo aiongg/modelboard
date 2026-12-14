@@ -1,5 +1,6 @@
 import type { LucideProps } from '@lucide/svelte';
 import type { TextRun } from '../lib/core/history.ts';
+import type { NavPinDrop } from '../lib/core/navPins.ts';
 import type {
   Account,
   QuotaReading,
@@ -409,6 +410,14 @@ export interface NavItemView {
   readonly pinned: boolean;
   /** ISO time of the last activity, as Recent orders by. */
   readonly activityAt: string;
+}
+
+/** A side nav row being dragged. */
+export interface NavPinDragView {
+  /** `navKey` of the dragged row. */
+  readonly dragged: string;
+  /** Where it would land; null where a drop changes nothing. */
+  readonly drop: NavPinDrop | null;
 }
 
 /** A match of the side nav's search: a task or chat as a row, a card of a task, or a passage of an earlier conversation. */
