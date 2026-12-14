@@ -1,15 +1,14 @@
 <script lang="ts">
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
-  import MessageSquare from '@lucide/svelte/icons/message-square';
   import Plus from '@lucide/svelte/icons/plus';
   import type { Snippet } from 'svelte';
+  import { taskState } from '../../lib/core/statusState.ts';
   import { cardIcon } from '../../railCards/registry.ts';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
   import ProjectKey from '../atoms/ProjectKey.svelte';
-  import StatusDot from '../atoms/StatusDot.svelte';
-  import TaskStatusIcon from '../atoms/TaskStatusIcon.svelte';
+  import StatusIcon from '../atoms/StatusIcon.svelte';
   import type { ContextRailActions, ContextRailView, RailChatRow, RailTaskRow } from '../types.ts';
 
   /**
@@ -63,7 +62,7 @@
       actions.onOpen({ kind: 'task', taskId: row.id });
     }}
   >
-    <TaskStatusIcon status={row.status} unread={row.unread} size={14} />
+    <StatusIcon state={taskState(row.status)} />
     <ProjectKey projectKey={row.projectKey} color={row.color} number={row.number} />
     <span class="row-title">{row.title}</span>
     <span class="age">{row.age}</span>
@@ -78,11 +77,8 @@
 
 {#snippet chatRow(chat: RailChatRow, open: () => void)}
   <button type="button" class="row" class:current={chat.current} onclick={open}>
-    <span class="kind"><Icon icon={MessageSquare} size={14} /></span>
+    <StatusIcon state={chat.state} />
     <span class="row-title">{chat.title}</span>
-    {#if chat.tone !== 'idle'}
-      <span class="chat-status"><StatusDot tone={chat.tone} />{chat.status}</span>
-    {/if}
     <span class="age">{chat.age}</span>
   </button>
 {/snippet}
@@ -313,15 +309,6 @@
   .row.current {
     background: var(--color-surface-hover);
     font-weight: var(--weight-medium);
-  }
-
-  .chat-status {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: var(--space-1);
-    color: var(--color-ink-muted);
-    font-size: var(--text-sm);
   }
 
   .count {
