@@ -10,6 +10,8 @@
   import type { ProjectId } from '@modelboard/shared';
   import type { Component } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
+  import { DRAG_SCROLL_ATTR } from '../../lib/actions/boardDrag.ts';
+  import { NAV_PIN_ATTR, NAV_PINS_ATTR, NAV_REST_ATTR } from '../../lib/actions/navPinDrop.ts';
   import { splitOlder } from '../../lib/core/homeList.ts';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
@@ -18,7 +20,12 @@
   import CardHitRow from '../molecules/CardHitRow.svelte';
   import PassageHitRow from '../molecules/PassageHitRow.svelte';
   import ProjectFilter from '../molecules/ProjectFilter.svelte';
-  import type { NavItemView, ProjectOptionView, SearchResultView } from '../types.ts';
+  import type {
+    NavItemView,
+    NavPinDragView,
+    ProjectOptionView,
+    SearchResultView,
+  } from '../types.ts';
 
   interface Props {
     /** The board is on screen. */
@@ -60,8 +67,10 @@
     /** Marks Settings: Claude Code deletes chat history early. */
     settingsWarning: boolean;
     onLogOut: () => void;
-    /** Makes each row draggable, e.g. onto the board. */
+    /** Makes each row draggable: into or out of the pinned group, or onto the board. */
     dragRow?: ((item: NavItemView) => Attachment<HTMLElement>) | undefined;
+    /** A row being dragged, and where it would land. */
+    pinDrag?: NavPinDragView | null;
     /**
      * Small screens' home: the search row stays at the top with "+" beside it, rows are
      * finger-sized, the project filter opens as a sheet, and there is no board.
@@ -97,6 +106,7 @@
     settingsWarning,
     onLogOut,
     dragRow,
+    pinDrag = null,
     compact = false,
     searchElement = $bindable(),
   }: Props = $props();
@@ -114,6 +124,9 @@
     };
   });
   const split = $derived(splitOlder(rest, now));
+
+  const dropAt = $derived(pinDrag?.drop?.kind === 'pin' ? pinDrag.drop.at : null);
+  const unpinning = $derived(pinDrag?.drop?.kind === 'unpin');
 
   function onSearchKeydown(event: KeyboardEvent) {
     if (event.key === 'Escape' && query !== '') {
@@ -163,7 +176,12 @@
   </button>
 {/snippet}
 
-<nav class="nav" class:compact aria-label="Tasks and chats">
+<nav
+  class="nav"
+  class:compact
+  aria-label="Tasks and chats"
+  {...compact ? { [DRAG_SCROLL_ATTR]: '' } : {}}
+>
   {#if !compact}
     <div class="top">
       <!-- The shell's side nav toggle sits in this space. -->
@@ -203,7 +221,7 @@
     {/if}
   </div>
 
-  <div class="lists">
+  <div class="lists" {...compact ? {} : { [DRAG_SCROLL_ATTR]: '' }}>
     {#if searching}
       <section class="section">
         <h2 class="heading label">Results</h2>
@@ -251,29 +269,49 @@
       </section>
     {:else}
       <div class="rows">
-        {#each pinned as item (item.id)}{@render row(item)}{/each}
-        {#if pinned.length > 0 && rest.length > 0}<hr class="divider" />{/if}
-        {#each split.recent as item (item.id)}{@render row(item)}{/each}
-        {#if pinned.length === 0 && rest.length === 0}
-          <p class="empty">No open tasks here.</p>
+        {#if pinned.length > 0 || pinDrag !== null}
+          <div class="pins" {...{ [NAV_PINS_ATTR]: '' }}>
+            {#each pinned as item, i (item.id)}
+              {#if dropAt === i}<span class="drop-line"></span>{/if}
+              <div class:lifted={pinDrag?.dragged === item.id} {...{ [NAV_PIN_ATTR]: '' }}>
+                {@render row(item)}
+              </div>
+            {/each}
+            {#if pinned.length === 0}
+              <p class="drop-zone" class:over={dropAt !== null}>Drop here to pin</p>
+            {:else if dropAt === pinned.length}
+              <span class="drop-line"></span>
+            {/if}
+            {#if pinned.length > 0 && rest.length > 0}<hr class="divider" />{/if}
+          </div>
         {/if}
-        {#if split.older.length > 0}
-          <button
-            type="button"
-            class="link fold"
-            class:open={olderOpen}
-            aria-expanded={olderOpen}
-            onclick={() => {
-              onOlderOpen(!olderOpen);
-            }}
-          >
-            <span class="link-icon chevron"><Icon icon={ChevronRight} size={16} /></span>
-            <span class="link-label">Older · {split.older.length}</span>
-          </button>
-          {#if olderOpen}
-            {#each split.older as item (item.id)}{@render row(item)}{/each}
+        <div class="rest" class:over={unpinning} {...{ [NAV_REST_ATTR]: '' }}>
+          {#each split.recent as item (item.id)}
+            <div class:lifted={pinDrag?.dragged === item.id}>{@render row(item)}</div>
+          {/each}
+          {#if pinned.length === 0 && rest.length === 0}
+            <p class="empty">No open tasks here.</p>
           {/if}
-        {/if}
+          {#if split.older.length > 0}
+            <button
+              type="button"
+              class="link fold"
+              class:open={olderOpen}
+              aria-expanded={olderOpen}
+              onclick={() => {
+                onOlderOpen(!olderOpen);
+              }}
+            >
+              <span class="link-icon chevron"><Icon icon={ChevronRight} size={16} /></span>
+              <span class="link-label">Older · {split.older.length}</span>
+            </button>
+            {#if olderOpen}
+              {#each split.older as item (item.id)}
+                <div class:lifted={pinDrag?.dragged === item.id}>{@render row(item)}</div>
+              {/each}
+            {/if}
+          {/if}
+        </div>
         <hr class="divider" />
         {@render link(Archive, 'Closed tasks', onClosed, onClosedPage)}
         {@render link(ChartColumn, 'Usage', onUsage)}
@@ -295,6 +333,8 @@
   /* A phone's home: one scroll, the search row stays. */
   .nav.compact {
     overflow-y: auto;
+    /* The sticky search row; a drag scrolls up from below it. */
+    scroll-padding-top: calc(48px + 2 * var(--space-1));
   }
 
   .nav.compact .find {
@@ -497,6 +537,53 @@
   .rows {
     display: flex;
     flex-direction: column;
+  }
+
+  .pins,
+  .rest {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .rest {
+    border-radius: var(--radius-sm);
+    transition: background-color 120ms var(--ease-out);
+  }
+
+  /* A pinned row dropped here unpins. */
+  .rest.over {
+    background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+  }
+
+  .lifted {
+    opacity: 0.35;
+  }
+
+  /* Takes no height, so the rows stay where the drag measured them. */
+  .drop-line {
+    position: relative;
+    z-index: 1;
+    flex: none;
+    height: 2px;
+    margin: -1px var(--space-2);
+    border-radius: 1px;
+    background: var(--color-accent);
+  }
+
+  .drop-zone {
+    margin: var(--space-1) 0;
+    padding: var(--space-3);
+    border: 1px dashed var(--color-border-strong);
+    border-radius: var(--radius-md);
+    color: var(--color-ink-muted);
+    font-size: var(--text-sm);
+    text-align: center;
+  }
+
+  .drop-zone.over {
+    border-color: var(--color-accent);
+    background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+    color: var(--color-ink);
   }
 
   .divider {

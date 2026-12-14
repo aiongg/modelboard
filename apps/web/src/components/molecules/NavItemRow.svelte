@@ -41,6 +41,7 @@
   class="row"
   class:current
   class:touch
+  class:draggable={drag !== undefined}
   class:chat={item.ref.kind === 'chat'}
   aria-current={current ? 'page' : undefined}
   onclick={onSelect}
@@ -90,6 +91,13 @@
 
   .row.touch {
     min-height: 48px;
+  }
+
+  /* A long press lifts the row: no text selection or callout. */
+  .row.draggable {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
   }
 
   .row:hover {
