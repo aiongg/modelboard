@@ -14,6 +14,7 @@
   import { mergeSearchResults } from '../lib/core/searchResults.ts';
   import { resolveBindings } from '../lib/core/shortcuts.ts';
   import type { SwipeStep } from '../lib/core/swipe.ts';
+  import { mockupOfSearch, withoutMockup } from '../lib/routing/mockupRoute.ts';
   import { railOfSearch, railSearch } from '../lib/routing/railRoute.ts';
   import {
     boardPath,
@@ -139,10 +140,12 @@
       page.kind === 'newChat',
   );
   const rail = $derived(page.kind === 'task' ? railOfSearch(router.search) : null);
+  const mockup = $derived(page.kind === 'task' ? mockupOfSearch(router.search) : null);
 
   /** What the view's top bar's back leads to when the browser has nothing to go back to. */
   const parent = $derived.by(() => {
     if (page.kind !== 'task') return boardPath();
+    if (mockup !== null) return `${taskPath(page.taskId)}${withoutMockup(router.search)}`;
     // A sub-task's screen leads back to its parent task.
     const up = tasks.task(page.taskId)?.parentId;
     if (rail === null) return up ? taskPath(up) : boardPath();
@@ -174,7 +177,7 @@
     return null;
   });
   const swipeToNeighbour = swipe((step: SwipeStep) => {
-    if (rail === null) pinnedNav.step(shownRef, step);
+    if (rail === null && mockup === null) pinnedNav.step(shownRef, step);
   });
 
   let searchElement = $state<HTMLInputElement | undefined>();
@@ -300,6 +303,7 @@
   {header}
   rail={chrome.rail}
   railShown={rail !== null}
+  cover={chrome.cover}
   gesture={swipeToNeighbour}
 >
   {#snippet overlays()}
