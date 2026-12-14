@@ -32,15 +32,17 @@ import type { CoreDeps } from './deps.ts';
 
 const isSession = (actor: Actor): actor is AgentId => AgentId.safeParse(actor).success;
 
-/** Sub-tasks agents may start in one tree without the owner (design §4.5). */
-export const STARTED_PER_TREE_MAX = 50;
+/** Sub-tasks agents may start in one tree in any rolling hour without the owner (design §4.5). */
+export const STARTS_PER_TREE_PER_HOUR = 20;
 
-/** An agent's start would pass `STARTED_PER_TREE_MAX`. */
+const HOUR_MS = 60 * 60 * 1000;
+
+/** An agent's start would pass `STARTS_PER_TREE_PER_HOUR`. */
 export class SessionLimitError extends InvalidInputError {
   constructor() {
     super(
-      `${String(STARTED_PER_TREE_MAX)} tasks of this tree have started already; ask the owner ` +
-        '(kind approval) to start more',
+      `${String(STARTS_PER_TREE_PER_HOUR)} tasks of this tree started in the last hour; wait, ` +
+        'or ask the owner (kind approval) to start more',
     );
     this.name = 'SessionLimitError';
   }
@@ -64,18 +66,33 @@ const budgetKey = (byId: ReadonlyMap<TaskId, Task>, id: TaskId): string => {
     : task.id;
 };
 
-/** Throws when an agent's start of a task's first session would pass the tree's budget. */
-const checkBudget = async (r: Repositories, task: Task, actor: Actor): Promise<void> => {
+/** Throws when an agent's start of a task's first session would pass the tree's hourly rate. */
+const checkBudget = async (
+  r: Repositories,
+  task: Task,
+  actor: Actor,
+  now: Timestamp,
+): Promise<void> => {
   if (!isSession(actor)) return;
   const tasks = await r.tasks.listByProject(task.projectId, 'all');
   const sessions = await r.agents.listByTasks(tasks.map((t) => t.id));
   const byId = new Map(tasks.map((t) => [t.id, t]));
   const key = budgetKey(byId, task.id);
-  const started = new Set(sessions.flatMap((s) => (s.taskId ? [s.taskId] : [])));
+  // A task's start is the creation of its first session.
+  const firstStart = new Map<TaskId, number>();
+  for (const s of sessions) {
+    if (!s.taskId) continue;
+    const at = Date.parse(s.createdAt);
+    const seen = firstStart.get(s.taskId);
+    if (seen === undefined || at < seen) firstStart.set(s.taskId, at);
+  }
+  const since = Date.parse(now) - HOUR_MS;
   let count = 0;
   // The top of the tree is not one of its sub-tasks.
-  for (const id of started) if (id !== key && budgetKey(byId, id) === key) count++;
-  if (count >= STARTED_PER_TREE_MAX) throw new SessionLimitError();
+  for (const [id, at] of firstStart) {
+    if (id !== key && at > since && budgetKey(byId, id) === key) count++;
+  }
+  if (count >= STARTS_PER_TREE_PER_HOUR) throw new SessionLimitError();
 };
 
 /**
@@ -442,8 +459,8 @@ export const makeTaskSessionUseCases = ({
         else if (actor !== 'owner' && current.length > 0) {
           throw new ConflictError('task', id, 'it has a session already; send it a message');
         }
-        if (current.length === 0) await checkBudget(r, task, actor);
         const now = clock.now();
+        if (current.length === 0) await checkBudget(r, task, actor, now);
         if (from) {
           await r.agents.setClosed(from.id, now, now);
           out.push([
