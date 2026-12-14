@@ -1,5 +1,8 @@
 <script lang="ts">
+  import MessageSquare from '@lucide/svelte/icons/message-square';
+  import SquareCheck from '@lucide/svelte/icons/square-check';
   import type { Attachment } from 'svelte/attachments';
+  import Icon from '../atoms/Icon.svelte';
   import ActivityTime from '../atoms/ActivityTime.svelte';
   import ProjectKey from '../atoms/ProjectKey.svelte';
   import StatusIcon from '../atoms/StatusIcon.svelte';
@@ -17,9 +20,19 @@
     snippet?: string | undefined;
     /** Finger-sized, for touch screens. */
     touch?: boolean;
+    /** Marks the row as a task or a chat, for lists that mix kinds. */
+    showKind?: boolean;
   }
 
-  let { item, current = false, onSelect, drag, snippet = '', touch = false }: Props = $props();
+  let {
+    item,
+    current = false,
+    onSelect,
+    drag,
+    snippet = '',
+    touch = false,
+    showKind = false,
+  }: Props = $props();
 </script>
 
 <button
@@ -32,6 +45,17 @@
   onclick={onSelect}
   {@attach drag}
 >
+  {#if showKind}
+    {@const chat = item.ref.kind === 'chat'}
+    <span
+      class="kind"
+      title={chat ? 'Chat' : 'Task'}
+      role="img"
+      aria-label={chat ? 'Chat' : 'Task'}
+    >
+      <Icon icon={chat ? MessageSquare : SquareCheck} size={14} />
+    </span>
+  {/if}
   <ProjectKey projectKey={item.projectKey} color={item.color} path={item.path} />
   <span class="title">{item.title}</span>
   {#if item.machineName}<span class="machine">{item.machineName}</span>{/if}
@@ -85,6 +109,12 @@
   }
 
   .chat .title {
+    color: var(--color-ink-muted);
+  }
+
+  .kind {
+    display: inline-flex;
+    flex: none;
     color: var(--color-ink-muted);
   }
 

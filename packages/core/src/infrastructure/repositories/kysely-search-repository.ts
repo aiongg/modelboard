@@ -74,6 +74,11 @@ export class KyselySearchRepository implements SearchRepository {
       .where('tasks.id', '=', id)
       .executeTakeFirst();
     if (!task) return;
+    const catchup = await this.db
+      .selectFrom('task_catchups')
+      .select('text')
+      .where('task_id', '=', id)
+      .executeTakeFirst();
     const notes = await this.db
       .selectFrom('board_items')
       .select('data')
@@ -92,7 +97,7 @@ export class KyselySearchRepository implements SearchRepository {
     );
     const keys = `${key}${aliases.map((a) => `${a} `).join('')}`;
     // Notes first, so a snippet starts with prose, not the key.
-    const body = `${noteText.join('\n')}\n${keys}${task.state.replaceAll('_', ' ')}`;
+    const body = `${[...noteText, catchup?.text ?? ''].join('\n')}\n${keys}${task.state.replaceAll('_', ' ')}`;
     await this.#upsert('task', id, task.project_id, id, task.title, clip(body, BODY_MAX));
   }
 

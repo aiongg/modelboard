@@ -217,7 +217,9 @@
     createLocalKeyedStorage('history', SavedHistorySearch),
     { machines: onlineMachines },
   );
-  const searchStore = new SearchStore(createHttpSearchGateway(http), { machines: onlineMachines });
+  const searchStore = new SearchStore(createHttpSearchGateway(http), historyGateway, {
+    machines: onlineMachines,
+  });
   const usageStore = new UsageStore(
     historyGateway,
     createLocalKeyedStorage('usage', SavedUsageInput),

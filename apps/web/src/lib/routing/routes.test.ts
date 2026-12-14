@@ -27,7 +27,6 @@ describe('routes', () => {
       { kind: 'settings', projectId, section: 'idle' },
       { kind: 'settings', projectId: null, section: null },
       { kind: 'settings', projectId: null, section: 'idle' },
-      { kind: 'history' },
       { kind: 'usage' },
       { kind: 'historyReader', machine: null, conversationId, at: null },
       { kind: 'historyReader', machine: 'laptop', conversationId, at: 12 },

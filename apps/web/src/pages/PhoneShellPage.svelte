@@ -20,11 +20,11 @@
     newChatPath,
     chatViewPath,
     closedPath,
-    historyPath,
     routePath,
     settingsPath,
     taskPath,
     usagePath,
+    historyReaderPath,
   } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
@@ -34,7 +34,6 @@
     getBoardSlotsStore,
     getBoardStores,
     getFoldersStore,
-    getHistoryStore,
     getMachinesStore,
     getProjectsStore,
     getRouter,
@@ -47,7 +46,6 @@
   import { deskKeydown } from './deskKeys.ts';
   import { FolderPicking } from './folderPicking.svelte.ts';
   import HistoryReaderPage from './HistoryReaderPage.svelte';
-  import HistorySearchPage from './HistorySearchPage.svelte';
   import { startChatWith } from './newChat.ts';
   import NewChatPage from './NewChatPage.svelte';
   import type { PageChrome } from './pageChrome.ts';
@@ -73,7 +71,6 @@
   const boards = getBoardStores();
   const agents = getAgentsStore();
   const folders = getFoldersStore();
-  const history = getHistoryStore();
   const devicePrefs = getDevicePrefsStore();
   const views = new TaskNavViews(tasks, projects, slots);
   const pinnedNav = new PinnedNav(slots, tasks, router);
@@ -103,7 +100,12 @@
   });
   const results = $derived.by(() => {
     if (query.trim() === '') return [];
-    return mergeSearchResults(views.search(listed, query), search.hits, views.hitResolver());
+    return mergeSearchResults(
+      views.search(listed, query),
+      search.hits,
+      views.hitResolver(),
+      search.passages,
+    );
   });
   const projectOptions = $derived(views.projectOptions());
 
@@ -117,13 +119,9 @@
   /** A task opens with the card in its context rail, a chat and a task row as they are. */
   function openResult(result: SearchResultView) {
     if (result.kind === 'row') open(result.item);
-    else router.navigate(`${taskPath(result.taskId)}?card=${result.cardId}`);
-  }
-
-  /** The history screen, searching the text of earlier chats. */
-  function searchChatText(text: string) {
-    history.set({ query: text });
-    router.navigate(historyPath());
+    else if (result.kind === 'passage') {
+      router.navigate(historyReaderPath(result.machine, result.conversationId, result.seq));
+    } else router.navigate(`${taskPath(result.taskId)}?card=${result.cardId}`);
   }
 
   const uploads = getUploadsStore();
@@ -239,7 +237,6 @@
     searchPending={search.pending}
     onSelect={open}
     onSelectResult={openResult}
-    onSearchChatText={searchChatText}
     onBoard={() => undefined}
     onNew={() => {
       router.navigate(newChatPath({ project: projectFilter }));
@@ -304,9 +301,7 @@
   gesture={swipeToNeighbour}
 >
   {#snippet overlays()}
-    {#if router.route.kind === 'history'}
-      <HistorySearchPage onClose={closeOverlay} />
-    {:else if router.route.kind === 'historyReader'}
+    {#if router.route.kind === 'historyReader'}
       {#key routePath(router.route)}
         <HistoryReaderPage
           machine={router.route.machine}

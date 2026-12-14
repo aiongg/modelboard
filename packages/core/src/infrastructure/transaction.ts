@@ -45,7 +45,7 @@ export const createRepositories = (
     taskDependencies: new KyselyTaskDependencyRepository(db),
     asks: new KyselyAskRepository(db, logger),
     taskEvents: new KyselyTaskEventRepository(db),
-    taskCatchups: new KyselyTaskCatchupRepository(db),
+    taskCatchups: new KyselyTaskCatchupRepository(db, search),
     boardSlots: new KyselyBoardSlotRepository(db),
     search,
   };
