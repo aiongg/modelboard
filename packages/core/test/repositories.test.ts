@@ -620,7 +620,7 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
       [1, '/c'],
       [2, '/c'],
     ]);
-    expect(once.agent?.backgroundJobs).toBe(2);
+    expect(once.agent.backgroundJobs).toBe(2);
     expect(await rowsAfter([ops, ops])).toEqual(once);
     for (const [end, start] of [
       [3, 0],
