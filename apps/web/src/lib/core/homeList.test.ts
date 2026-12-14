@@ -48,16 +48,21 @@ describe('projectChoices', () => {
     project('G', 'golf', 5),
   ];
 
-  it('lists the recently opened projects first, then the rest by name', () => {
-    const { recent, rest } = projectChoices(projects, '');
-    expect(recent.map((p) => p.key)).toEqual(['B', 'D', 'E', 'F', 'G']);
-    expect(rest.map((p) => p.key)).toEqual(['A', 'C']);
+  it('lists every project, most recently opened first', () => {
+    expect(projectChoices(projects, '').map((p) => p.key)).toEqual([
+      'B',
+      'D',
+      'E',
+      'F',
+      'G',
+      'C',
+      'A',
+    ]);
   });
 
-  it('matches a query against name and key', () => {
-    const { recent, rest } = projectChoices(projects, 'ec');
-    expect(recent).toEqual([]);
-    expect(rest.map((p) => p.key)).toEqual(['E']);
-    expect(projectChoices(projects, 'g').rest.map((p) => p.key)).toEqual(['G']);
+  it('keeps the projects matching each word of a query against name and key', () => {
+    expect(projectChoices(projects, 'ec').map((p) => p.key)).toEqual(['E']);
+    expect(projectChoices(projects, 'g').map((p) => p.key)).toEqual(['G']);
+    expect(projectChoices(projects, 'o').map((p) => p.key)).toEqual(['B', 'E', 'F', 'G']);
   });
 });

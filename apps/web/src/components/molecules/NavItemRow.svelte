@@ -1,5 +1,6 @@
 <script lang="ts">
   import MessageSquare from '@lucide/svelte/icons/message-square';
+  import Pin from '@lucide/svelte/icons/pin';
   import SquareCheck from '@lucide/svelte/icons/square-check';
   import type { Attachment } from 'svelte/attachments';
   import Icon from '../atoms/Icon.svelte';
@@ -59,6 +60,11 @@
   <ProjectKey projectKey={item.projectKey} color={item.color} path={item.path} />
   <span class="title">{item.title}</span>
   {#if item.machineName}<span class="machine">{item.machineName}</span>{/if}
+  {#if item.pinned}
+    <span class="pin" title="Pinned" role="img" aria-label="Pinned">
+      <Icon icon={Pin} size={14} />
+    </span>
+  {/if}
   <ActivityTime at={item.activityAt} />
   <StatusIcon state={taskState(item.status)} />
   {#if snippet !== ''}<span class="snippet">{snippet}</span>{/if}
@@ -112,7 +118,8 @@
     color: var(--color-ink-muted);
   }
 
-  .kind {
+  .kind,
+  .pin {
     display: inline-flex;
     flex: none;
     color: var(--color-ink-muted);

@@ -87,7 +87,7 @@
 
   function onFind(event: KeyboardEvent) {
     if (event.key !== 'Enter') return;
-    const first = choices.recent[0] ?? choices.rest[0];
+    const first = choices[0];
     if (!first) return;
     event.preventDefault();
     pickProject(first.id);
@@ -180,16 +180,10 @@
             />
           </div>
           <div class="options">
-            {#each choices.recent as p (p.id)}
+            {#each choices as p (p.id)}
               {@render projectRow(p)}
             {/each}
-            {#if choices.recent.length > 0 && choices.rest.length > 0}
-              <hr class="divider" />
-            {/if}
-            {#each choices.rest as p (p.id)}
-              {@render projectRow(p)}
-            {/each}
-            {#if choices.recent.length === 0 && choices.rest.length === 0}
+            {#if choices.length === 0}
               <p class="empty">No project matches.</p>
             {/if}
             <hr class="divider" />

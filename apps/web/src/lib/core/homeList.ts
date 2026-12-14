@@ -38,29 +38,19 @@ export interface ProjectChoice {
   readonly lastOpenedAt: string;
 }
 
-/** How many recently opened projects head the project filter. */
-export const RECENT_PROJECTS = 5;
-
 /**
- * The project filter's list: without a query, the most recently opened projects, then the rest
- * by name; with one, every project whose name or key holds each of its words, by name.
+ * The project filter's list, most recently opened first; with a query, only the projects whose
+ * name or key holds each of its words.
  */
 export const projectChoices = <P extends ProjectChoice>(
   projects: readonly P[],
   query: string,
-): { recent: P[]; rest: P[] } => {
-  const byName = (a: P, b: P) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key);
+): P[] => {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length > 0) {
-    const matches = projects.filter((p) => {
+  return projects
+    .filter((p) => {
       const text = `${p.key} ${p.name}`.toLowerCase();
       return words.every((w) => text.includes(w));
-    });
-    return { recent: [], rest: matches.sort(byName) };
-  }
-  const recent = [...projects]
-    .sort((a, b) => b.lastOpenedAt.localeCompare(a.lastOpenedAt))
-    .slice(0, RECENT_PROJECTS);
-  const chosen = new Set(recent);
-  return { recent, rest: projects.filter((p) => !chosen.has(p)).sort(byName) };
+    })
+    .sort((a, b) => b.lastOpenedAt.localeCompare(a.lastOpenedAt));
 };
