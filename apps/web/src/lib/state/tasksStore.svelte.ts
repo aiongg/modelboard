@@ -17,6 +17,7 @@ import {
   type StartTaskSessionInput,
   type Task,
   type TaskBriefExcerpt,
+  type TaskCatchup,
   type TaskDetailResponse,
   type TaskEvent,
   type TaskFeedMessage,
@@ -67,6 +68,14 @@ export interface TasksStoreDeps {
   readonly cards: Pick<SaveQueue, 'enqueue' | 'flush' | 'isPending' | 'pendingOps'>;
 }
 
+/** How long "Nothing new since the last refresh" stays up. */
+const NOTHING_NEW_MS = 5000;
+
+/** The owner's refresh request: in flight, answered `nothing_new`, or failed. */
+export interface CatchupAsk {
+  readonly state: 'sending' | 'nothing_new' | 'failed';
+}
+
 /** A task or chat, as the side nav and the board name them. */
 export const navKey = (kind: 'task' | 'chat', id: string): string => `${kind}:${id}`;
 
@@ -79,6 +88,7 @@ export class TasksStore {
   readonly #feeds = new SvelteMap<MachineId | null, FeedState>();
   readonly #details = new SvelteMap<TaskId, TaskDetailResponse>();
   readonly #opened = new SvelteMap<string, Timestamp>();
+  readonly #catchupAsks = new SvelteMap<TaskId, CatchupAsk>();
   readonly #deps: TasksStoreDeps;
 
   /** Closed tasks of every instance, newest closure first, once `loadClosed` ran. */
@@ -421,6 +431,42 @@ export class TasksStore {
       return;
     }
     this.#details.set(event.taskId, { ...detail, journal: [...detail.journal, event] });
+  }
+
+  /** A task's catch-up, written or refreshed; the open task view shows it. */
+  applyCatchup(catchup: TaskCatchup): void {
+    const detail = this.#details.get(catchup.taskId);
+    if (detail) this.#details.set(catchup.taskId, { ...detail, catchup });
+  }
+
+  /** What the owner's last refresh request for the task did, for the catch-up header. */
+  catchupAsk(id: TaskId): CatchupAsk | undefined {
+    return this.#catchupAsks.get(id);
+  }
+
+  /**
+   * Asks for a fresh catch-up. The new text arrives as a `task.catchup` event; the answer only
+   * says whether a run started. Nothing is saved across reloads: the owner can ask again.
+   */
+  refreshCatchup(id: TaskId): void {
+    if (this.#catchupAsks.get(id)?.state === 'sending') return;
+    this.#catchupAsks.set(id, { state: 'sending' });
+    this.#deps.gateway.refreshCatchup(id).then(
+      (response) => {
+        if (response.catchup) this.applyCatchup(response.catchup);
+        if (response.status !== 'nothing_new') {
+          this.#catchupAsks.delete(id);
+          return;
+        }
+        this.#catchupAsks.set(id, { state: 'nothing_new' });
+        setTimeout(() => {
+          if (this.#catchupAsks.get(id)?.state === 'nothing_new') this.#catchupAsks.delete(id);
+        }, NOTHING_NEW_MS);
+      },
+      () => {
+        this.#catchupAsks.set(id, { state: 'failed' });
+      },
+    );
   }
 
   /** Forgets a machine that is no longer listed. */

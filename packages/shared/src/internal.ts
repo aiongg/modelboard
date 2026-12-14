@@ -7,7 +7,7 @@ import {
 } from './api.ts';
 import { AgentEntryKind, MessageSource, PickupSnapshot } from './agent-entry.ts';
 import { BoardEvent, ProjectEvent } from './events.ts';
-import type { AgentId, PermissionRequestId } from './ids.ts';
+import type { AgentId, PermissionRequestId, TaskId } from './ids.ts';
 import { ProjectId } from './ids.ts';
 
 /**
@@ -45,6 +45,8 @@ export const internalPaths = {
     (account === null ? '' : `&account=${encodeURIComponent(account)}`),
   /** POST InternalSummarizeInput: one short model call, answered with InternalSummarizeResponse. */
   summarize: () => '/internal/summarize',
+  /** POST: refresh a task's catch-up (the owner asked), answered with CatchupRefreshResponse. */
+  catchupRefresh: (id: TaskId) => `/internal/tasks/${id}/catchup/refresh`,
   events: () => '/internal/events',
   health: () => '/internal/health',
 } as const;

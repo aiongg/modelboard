@@ -30,6 +30,9 @@ export const dispatchProjectEvent = (
     case 'task.event':
       sinks.tasks.applyJournal(event.event);
       return;
+    case 'task.catchup':
+      sinks.tasks.applyCatchup(event.catchup);
+      return;
     case 'board.item_upserted':
       board.applyRemoteItem(event.item);
       sinks.tasks.applyCard(event.item);

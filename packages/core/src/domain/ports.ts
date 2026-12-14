@@ -42,6 +42,7 @@ import type {
   ProjectEvent,
   ProjectId,
 } from '@modelboard/shared';
+import type { StoredCatchup } from './catchup.ts';
 
 export interface ProjectRepository {
   /** Newest lastOpenedAt first. */
@@ -330,6 +331,16 @@ export interface TaskEventRepository {
   moveToTask(from: TaskId, to: TaskId): Promise<void>;
 }
 
+export interface TaskCatchupRepository {
+  find(taskId: TaskId): Promise<StoredCatchup | undefined>;
+  /** The catch-ups that exist among `taskIds`, in one query. */
+  findMany(taskIds: readonly TaskId[]): Promise<StoredCatchup[]>;
+  /** Stores the whole row, replacing the one the task had. */
+  save(catchup: StoredCatchup): Promise<void>;
+  /** Ends every refresh in progress: the host calls it at start, when none can still run. */
+  clearRefreshes(): Promise<void>;
+}
+
 export interface BoardSlotRepository {
   /** Filled slots by index. */
   list(): Promise<BoardSlot[]>;
@@ -366,6 +377,7 @@ export interface Repositories {
   taskDependencies: TaskDependencyRepository;
   asks: AskRepository;
   taskEvents: TaskEventRepository;
+  taskCatchups: TaskCatchupRepository;
   boardSlots: BoardSlotRepository;
   search: SearchRepository;
 }
@@ -488,6 +500,11 @@ export interface TranscriptReader {
     limit: number,
     kinds?: readonly AgentEntryKind[],
   ): Promise<AgentEntry[]>;
+  /**
+   * The entries of the sub-agent run that tool call `toolUseId` started, in file order; empty
+   * when no session file of the agent holds that run.
+   */
+  stepEntries(agentId: AgentId, toolUseId: string): Promise<AgentEntry[]>;
 }
 
 /** Claude logins available on the box (the `claude-account` tool). */
@@ -579,7 +596,17 @@ export interface Summarizer {
     /** Instructions; `prompt` carries the material. */
     system: string;
     prompt: string;
+    /**
+     * Larger limits for a long answer than a short summary's. Only a summarizer that runs the
+     * model in its own process applies them; one that asks over the internal link ignores them.
+     */
+    limits?: SummarizeLimits;
   }): Promise<{ ok: true; text: string; model: string } | { ok: false; message: string }>;
+}
+
+export interface SummarizeLimits {
+  maxOutputTokens: number;
+  timeoutMs: number;
 }
 
 /** What a diff compares: both null is the working tree against `HEAD`. */

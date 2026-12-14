@@ -199,15 +199,17 @@ export const makeTaskSessionUseCases = ({
     forSession?: AgentId,
     handoffFrom?: AgentId,
   ): Promise<string> => {
-    const [task, cards, asks, children, dependencies, sessions, journal] = await Promise.all([
-      repos.tasks.findById(id),
-      repos.items.listByTasks([id]),
-      repos.asks.listByTasks([id], false),
-      repos.tasks.listChildren([id]),
-      repos.taskDependencies.listByTasks([id]),
-      repos.agents.listByTasks([id]),
-      forNewSession ? repos.taskEvents.listByTask(id, TASK_JOURNAL_PAGE) : Promise.resolve([]),
-    ]);
+    const [task, cards, asks, children, dependencies, sessions, journal, catchup] =
+      await Promise.all([
+        repos.tasks.findById(id),
+        repos.items.listByTasks([id]),
+        repos.asks.listByTasks([id], false),
+        repos.tasks.listChildren([id]),
+        repos.taskDependencies.listByTasks([id]),
+        repos.agents.listByTasks([id]),
+        forNewSession ? repos.taskEvents.listByTask(id, TASK_JOURNAL_PAGE) : Promise.resolve([]),
+        repos.taskCatchups.find(id),
+      ]);
     if (!task) throw new NotFoundError('task', id);
     const related = await repos.tasks.findByIds([
       ...new Set([
@@ -285,6 +287,7 @@ export const makeTaskSessionUseCases = ({
               }
             : null,
         note,
+        catchup: catchup?.text ?? '',
       },
       forNewSession,
     );
