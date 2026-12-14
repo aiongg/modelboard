@@ -11,7 +11,7 @@ import type {
   Timestamp,
   ToolResult,
 } from '@modelboard/shared';
-import { isProvisionalSeq } from '@modelboard/shared';
+import { isProvisionalSeq, parseBriefChanged } from '@modelboard/shared';
 import { boardWrite, type WrittenItem } from './boardWrites.ts';
 import {
   isRoutedMessage,
@@ -22,6 +22,9 @@ import {
   type PacketBrief,
 } from './protocol.ts';
 import { summariseTools } from './toolSummary.ts';
+
+/** What a `briefChangedMessage` says changed. */
+export type BriefChange = NonNullable<ReturnType<typeof parseBriefChanged>>;
 
 type EntryOf<K extends AgentEntry['kind']> = Extract<AgentEntry, { kind: K }>;
 export type ToolCallEntry = EntryOf<'tool_call'>;
@@ -110,6 +113,8 @@ export type TranscriptGroup =
       readonly handoff: 'automatic' | 'manual' | null;
       /** The task packet a session starts with, shown as its brief. */
       readonly packet: PacketBrief | null;
+      /** The task's title or brief changed while the session ran (`briefChangedMessage`). */
+      readonly briefChange: BriefChange | null;
     }
   | {
       readonly kind: 'text';
@@ -254,6 +259,7 @@ export const groupTranscript = ({
       pickedUpFrom: entry.pickup && { itemId: entry.pickup.itemId, title: entry.pickup.title },
       handoff: entry.handoff ? (entry.manualHandoff ? 'manual' : 'automatic') : null,
       packet: isTaskPacket(entry.text) ? packetBrief(entry.text) : null,
+      briefChange: parseBriefChanged(entry.text) ?? null,
     });
   };
 
@@ -372,6 +378,7 @@ export const groupTranscript = ({
       pickedUpFrom: message.pickedUpFrom ?? null,
       handoff: message.handoff === true ? 'manual' : null,
       packet: null,
+      briefChange: null,
     });
   }
   return groups;

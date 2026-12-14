@@ -279,6 +279,8 @@ export const TASK_EVENT_TYPES = [
   'lifecycle_changed',
   'compacted_without_handoff',
   'merged',
+  /** The title or brief changed; `{ title?, brief?, briefItemId }`, the new values. */
+  'brief_changed',
 ] as const;
 export const TaskEventType = z.enum(TASK_EVENT_TYPES);
 export type TaskEventType = z.infer<typeof TaskEventType>;
@@ -397,4 +399,33 @@ export const dependencyCycle = async (
     frontier = [...new Set(edges.map((e) => e.dependsOnId))].filter((id) => !seen.has(id));
   }
   return false;
+};
+
+const BRIEF_CHANGED_HEAD =
+  'The brief changed; it replaces the one you started from. Check that your work still fits it.';
+const TITLE_CHANGED_HEAD = 'The title of your task changed.';
+const TITLE_LINE = 'Title: ';
+
+/** The message that tells a task's open session its title or brief changed. */
+export const briefChangedMessage = (title: string | null, brief: string | null): string =>
+  [
+    brief === null ? TITLE_CHANGED_HEAD : BRIEF_CHANGED_HEAD,
+    ...(title === null ? [] : ['', `${TITLE_LINE}${title}`]),
+    ...(brief === null ? [] : ['', brief]),
+  ].join('\n');
+
+/** What a `briefChangedMessage` says changed; undefined for any other text. */
+export const parseBriefChanged = (
+  text: string,
+): { title: string | null; brief: string | null } | undefined => {
+  const [head, ...rest] = text.split('\n');
+  if (head !== BRIEF_CHANGED_HEAD && head !== TITLE_CHANGED_HEAD) return undefined;
+  let body = rest.join('\n').replace(/^\n/, '');
+  let title: string | null = null;
+  if (body.startsWith(TITLE_LINE)) {
+    const end = body.indexOf('\n');
+    title = body.slice(TITLE_LINE.length, end === -1 ? undefined : end);
+    body = end === -1 ? '' : body.slice(end + 1).replace(/^\n/, '');
+  }
+  return { title, brief: head === BRIEF_CHANGED_HEAD ? body : null };
 };

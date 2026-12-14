@@ -23,6 +23,7 @@ export type {
   BoardOperationsOptions,
   BoardReadResult,
   BoardUpdateInput,
+  ItemScope,
 } from './application/board-operations.ts';
 export type { DiffUseCases } from './application/diff.ts';
 export type { FileUseCases } from './application/files.ts';
@@ -43,7 +44,7 @@ export type { SettingsUseCases } from './application/settings.ts';
 export { SPAWN_MAX } from './application/spawn-agents.ts';
 export type { SpawnAgents, SpawnAgentSpec } from './application/spawn-agents.ts';
 export type { ProjectUseCases } from './application/projects.ts';
-export type { TaskUseCases } from './application/tasks.ts';
+export type { BriefChange, TaskUseCases } from './application/tasks.ts';
 export type { CatchupUseCases } from './application/catchups.ts';
 export {
   CATCHUP_INSTRUCTIONS,

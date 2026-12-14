@@ -14,7 +14,14 @@ import {
   systemClock,
   ConflictError,
 } from '@modelboard/core';
-import { newAgentId, newProjectId, protocolCallOf, toTimestamp } from '@modelboard/shared';
+import {
+  newAgentId,
+  newProjectId,
+  newTaskEventId,
+  parseBriefChanged,
+  protocolCallOf,
+  toTimestamp,
+} from '@modelboard/shared';
 import type {
   AgentId,
   AskId,
@@ -165,7 +172,7 @@ describe('task tools', () => {
     expect(detail.task.lastTurn?.kind).toBe('report');
     expect(detail.journal.map((e) => e.type)).toContain('card_posted');
 
-    await json(agent.id, 'card_create', { kind: 'note', data: { text: '# Plan\n- [ ] Fix' } });
+    await json(agent.id, 'resource_create', { kind: 'note', data: { text: '# Plan\n- [ ] Fix' } });
     const packet = await call(agent.id, 'task_get', {});
     expect(packet.text).toContain('The login form loses the password');
     // The task's standing notes come before its other cards.
@@ -343,14 +350,14 @@ describe('task tools', () => {
     expect(peerSends.at(-1)).toMatchObject({ op: 'send', agentId: b.session, hops: 1 });
 
     sent.length = 0;
-    const card = (await json(a.session, 'card_create', {
+    const card = (await json(a.session, 'resource_create', {
       kind: 'test_result',
       data: { command: 'pnpm test', outcome: 'passed', passed: 3, failed: 0 },
-    })) as { cardId: string };
+    })) as { resourceId: string };
     await json(a.session, 'close', {
       outcome: 'done',
       summary: 'Chose zod',
-      evidence: [card.cardId],
+      evidence: [card.resourceId],
     });
     await json(b.session, 'close', { outcome: 'dropped', summary: 'Not needed' });
     await vi.waitFor(() => {
@@ -511,6 +518,76 @@ describe('task tools', () => {
     expect(packets[0]?.input.text).toContain('Flaky');
   });
 
+  it('changes a sub-task’s brief: its first session starts from it, an open one hears of it', async () => {
+    const { json, call, taskWithSession, bus, toolDeps, useCases, repos, sent } = await setup();
+    const router = new TaskRouter({
+      repos,
+      tasks: useCases.tasks,
+      taskSessions: useCases.taskSessions,
+      sendMessage: toolDeps.sendMessage,
+      startTaskSession: (taskId, options, actor) =>
+        startTaskSession(toolDeps, taskId, options, actor),
+      logger: { warn: () => undefined, error: () => undefined },
+      setTimer: () => undefined,
+    });
+    bus.subscribe((hostEvent) => {
+      if ('event' in hostEvent) router.handle(hostEvent.event);
+    });
+    const lead = await taskWithSession('Lead');
+    const other = await taskWithSession('Other');
+    const { created } = (await json(lead.agent.id, 'task_create', {
+      tasks: [{ title: 'Panel', brief: 'Build the panel with tabs' }],
+    })) as { created: [{ taskId: TaskId }] };
+    const sub = created[0].taskId;
+
+    const refused = await call(other.agent.id, 'task_update', { taskId: sub, brief: 'No tabs' });
+    expect(refused.isError).toBe(true);
+    await json(lead.agent.id, 'task_update', {
+      taskId: sub,
+      title: 'Panel, no tabs',
+      brief: 'Build the panel as one list',
+    });
+    sent.length = 0;
+    const { session } = (await json(lead.agent.id, 'task_update', {
+      taskId: sub,
+      start: 'now',
+    })) as { session: AgentId };
+    const packet = sent.find((m) => m.agentId === session)?.input.text ?? '';
+    expect(packet).toContain('Panel, no tabs');
+    expect(packet).toContain('Build the panel as one list');
+    expect(packet).not.toContain('with tabs');
+
+    const changeId = crypto.randomUUID();
+    const change = { taskId: sub, brief: 'Build the panel as a grid', changeId };
+    await json(lead.agent.id, 'task_update', change, 1);
+    await json(lead.agent.id, 'task_update', change, 1);
+    await vi.waitFor(() => {
+      expect(sent.filter((m) => m.input.text.includes('as a grid'))).toHaveLength(1);
+    });
+    const told = sent.find((m) => m.input.text.includes('as a grid'));
+    expect(told?.agentId).toBe(session);
+    expect(told?.input).toMatchObject({
+      midTurn: true,
+      source: { agentId: lead.agent.id, agentSend: true, hops: 2 },
+    });
+    expect(parseBriefChanged(told?.input.text ?? '')).toEqual({
+      title: null,
+      brief: 'Build the panel as a grid',
+    });
+
+    // The owner's change comes as the owner's.
+    await useCases.tasks.changeBrief(
+      sub,
+      { changeId: newTaskEventId(), brief: 'A grid of cards' },
+      'owner',
+    );
+    await vi.waitFor(() => {
+      expect(sent.find((m) => m.input.text.endsWith('A grid of cards'))?.input.source).toBe('user');
+    });
+    const later = await useCases.taskSessions.packet(sub, true);
+    expect(later).toContain('A grid of cards');
+  });
+
   it('starts a when_ready task once its dependencies are done', async () => {
     const { json, taskWithSession, bus, toolDeps, useCases, repos, sent } = await setup();
     const router = new TaskRouter({
@@ -534,11 +611,15 @@ describe('task tools', () => {
       ],
     })) as { created: [{ session: AgentId; taskId: TaskId }, { taskId: TaskId }] };
     const [first, then] = created;
-    const card = (await json(first.session, 'card_create', {
+    const card = (await json(first.session, 'resource_create', {
       kind: 'finding',
       data: { claim: 'Works', evidence: 'ran it' },
-    })) as { cardId: string };
-    await json(first.session, 'close', { outcome: 'done', summary: 'ok', evidence: [card.cardId] });
+    })) as { resourceId: string };
+    await json(first.session, 'close', {
+      outcome: 'done',
+      summary: 'ok',
+      evidence: [card.resourceId],
+    });
     await vi.waitFor(async () => {
       expect(await useCases.taskSessions.sessionsOf(then.taskId)).toHaveLength(1);
     });
@@ -548,28 +629,25 @@ describe('task tools', () => {
     expect(journal).toContain('dependency_closed');
   });
 
-  it('refuses card-only kinds in board_create and card writes outside the caller’s tasks', async () => {
+  it('refuses resource writes outside the caller’s tasks', async () => {
     const { call, json, taskWithSession } = await setup();
     const { agent } = await taskWithSession('Mine');
     const { agent: stranger, task: theirs } = await taskWithSession('Theirs');
-    const onCanvas = await call(agent.id, 'board_create', {
-      kind: 'finding',
-      data: { claim: 'x', evidence: 'y' },
-    });
-    expect(onCanvas.isError).toBe(true);
-    const foreign = await call(agent.id, 'card_create', {
+    const foreign = await call(agent.id, 'resource_create', {
       taskId: theirs.id,
       kind: 'note',
       data: { text: 'mine now' },
     });
     expect(foreign.isError).toBe(true);
-    const own = (await json(stranger.id, 'card_create', {
+    const own = (await json(stranger.id, 'resource_create', {
       kind: 'note',
       data: { text: 'theirs' },
-    })) as { cardId: string };
-    expect((await call(agent.id, 'card_delete', { cardId: own.cardId })).isError).toBe(true);
-    expect((await call(agent.id, 'card_read', { cardId: own.cardId })).isError).toBeUndefined();
-    expect((await call(agent.id, 'card_create', { kind: 'pointer', data: {} })).isError).toBe(true);
+    })) as { resourceId: string };
+    const theirsId = { resourceId: own.resourceId };
+    expect((await call(agent.id, 'resource_delete', theirsId)).isError).toBe(true);
+    expect((await call(agent.id, 'resource_read', theirsId)).isError).toBeUndefined();
+    const pointer = await call(agent.id, 'resource_create', { kind: 'pointer', data: {} });
+    expect(pointer.isError).toBe(true);
   });
 
   it('ends a chain of asks and answers between tasks after 6 messages', async () => {

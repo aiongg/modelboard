@@ -54,7 +54,7 @@ const PROTOCOL_REMINDER =
   'there with context and your recommendation, and the owner answers in the chat. Close ' +
   'sub-tasks you created when they are done, with evidence; close a top-level task only when ' +
   'the owner asks. Use handoff() when your context runs low. Put long documents in a file in ' +
-  "the project's `.thoughts/` folder and attach it as a file card. Write concisely without " +
+  "the project's `.thoughts/` folder and add it as a file resource. Write concisely without " +
   'dropping what matters; the owner reads on a phone: short lines and lists, not tables.';
 
 /** The notes every task keeps (Brief, Plan, Open questions), by their first line. */

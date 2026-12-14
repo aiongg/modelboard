@@ -186,8 +186,8 @@ class AgentState {
   /** The live session says it is working: on a turn the loop sent, or on one of its own. */
   busy = false;
   /**
-   * The largest `hops` of the agent messages that started the latest turn, 0 when none did. A
-   * turn the session starts by itself goes on from the turn before it.
+   * The largest `hops` of the agent messages that started the latest turn or joined it, 0 when
+   * none did. A turn the session starts by itself goes on from the turn before it.
    */
   turnHops = 0;
   /**
@@ -317,7 +317,8 @@ export class SessionManager {
             titleText: input.titleText ?? (input.text === '' ? titles.join('\n') : input.text),
             ...(quoted && { hops: quoted.hops }),
           };
-    if (input.source === 'user' && (await this.#sendMidTurn(agent.id, state, message, mark))) {
+    const intoTurn = input.source === 'user' || input.midTurn === true;
+    if (intoTurn && (await this.#sendMidTurn(agent.id, state, message, mark))) {
       return;
     }
     state.pending.push(message);
@@ -354,6 +355,8 @@ export class SessionManager {
     }
     state.midTurn.set(message.id, { message, mark });
     state.sentIds.push(message.id);
+    // An agent's message joins the chain this turn answers.
+    state.turnHops = Math.max(state.turnHops, message.hops ?? 0);
     live.session.send({ uuid: message.id, messages: [message.prompt], midTurn: true });
     return true;
   }

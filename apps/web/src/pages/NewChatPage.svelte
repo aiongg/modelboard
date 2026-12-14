@@ -1,10 +1,5 @@
 <script lang="ts">
-  import {
-    TASK_TITLE_MAX,
-    taskPath as taskPathOf,
-    type ProjectId,
-    type TaskId,
-  } from '@modelboard/shared';
+  import { taskPath as taskPathOf, type ProjectId, type TaskId } from '@modelboard/shared';
   import { untrack } from 'svelte';
   import NewChatScreen from '../components/organisms/NewChatScreen.svelte';
   import type { NewChatTaskView, ProjectOptionView } from '../components/types.ts';
@@ -26,6 +21,7 @@
     getTextDrafts,
   } from '../lib/state/context.ts';
   import { NEW_CHAT_SCREEN_DRAFT_KEY } from '../lib/state/textDrafts.svelte.ts';
+  import { saveTodo, titleOf } from './newChat.ts';
   import type { SetPageChrome } from './pageChrome.ts';
   import { TaskNavViews } from './taskNavViews.ts';
 
@@ -107,12 +103,6 @@
     );
   };
 
-  /** A task's title from its first message: the first line, cut to length. */
-  const titleOf = (text: string): string =>
-    (text.split('\n').find((line) => line.trim() !== '') ?? 'New task')
-      .trim()
-      .slice(0, TASK_TITLE_MAX);
-
   function send(text: string): boolean {
     if (projectId === null || text.trim() === '') return false;
     // A combined project starts its chat or task in this instance's folder, else the latest.
@@ -136,6 +126,14 @@
     router.navigate(target, { replace: true });
     return true;
   }
+
+  function saveAsTodo(text: string): boolean {
+    if (projectId === null || task !== 'new' || text.trim() === '') return false;
+    const id = saveTodo({ projects, tasks, slots }, projectId, text, choice.slot);
+    drafts.set(NEW_CHAT_SCREEN_DRAFT_KEY, '');
+    router.navigate(taskPath(id), { replace: true });
+    return true;
+  }
 </script>
 
 {#snippet header()}
@@ -156,6 +154,7 @@
     drafts.set(NEW_CHAT_SCREEN_DRAFT_KEY, text);
   }}
   onSend={send}
+  onSaveTodo={saveAsTodo}
   onProject={(id: ProjectId) => {
     show({ project: id, task: '' });
   }}
