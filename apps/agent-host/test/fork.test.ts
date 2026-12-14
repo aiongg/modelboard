@@ -207,15 +207,10 @@ describe('forking a chat', () => {
       forkedFrom: { agentId: originalId, entryId: U2 },
       pendingPickup: { agentId: originalId, fork: true },
     });
-    expect(events).toContainEqual(
-      expect.objectContaining({
-        type: 'task.event',
-        event: expect.objectContaining({
-          type: 'session_started',
-          payload: expect.objectContaining({ sessionId: agent.id }),
-        }),
-      }),
+    const started = events.flatMap((e) =>
+      e.type === 'task.event' && e.event.type === 'session_started' ? [e.event.payload] : [],
     );
+    expect(started).toContainEqual(expect.objectContaining({ sessionId: agent.id }));
     const forked = await service.listAll(agent.id);
     expect(shown(forked)).toEqual(['user_message:first', 'assistant_text:One', 'turn_result']);
     expect(forked.every((e) => e.id !== U1 && !e.id.startsWith('turn-'))).toBe(true);

@@ -66,7 +66,7 @@ const toEntity = (row: Selectable<AgentsTable>): Agent => {
       title: pickup.title,
       fork: pickup.fork,
     },
-    forkedFrom: row.forked_from === null ? null : JSON.parse(row.forked_from),
+    forkedFrom: row.forked_from === null ? null : (JSON.parse(row.forked_from) as unknown),
     closedAt: row.closed_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
