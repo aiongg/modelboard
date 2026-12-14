@@ -46,6 +46,7 @@ import { PushNotifier } from './push/notifier.ts';
 import { makeWebPushSender } from './push/web-push.ts';
 import { createLogger } from './logger.ts';
 import { HubLink, LinkedRequests } from './machines/hub-link.ts';
+import type { HubLinkOptions } from './machines/hub-link.ts';
 import { MachineLinks } from './machines/machine-links.ts';
 import { PairingCodes } from './machines/pairing-codes.ts';
 import { MachineRegistry } from './machines/registry.ts';
@@ -82,6 +83,8 @@ export interface StartServerOptions {
    * tests turn it off.
    */
   selfUpdate?: boolean;
+  /** Timings of this instance's link to a hub, as a machine; tests shorten them. */
+  hubLink?: Pick<HubLinkOptions, 'heartbeatMs' | 'retryMs' | 'pollMs'>;
 }
 
 export interface ServerInstance {
@@ -211,6 +214,7 @@ export const startServer = async (
     release: release.id,
     linked,
     logger,
+    ...options.hubLink,
     onOnline: (hubRelease) => {
       void updater?.consider(hubRelease);
     },
