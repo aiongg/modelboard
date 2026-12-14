@@ -60,7 +60,7 @@
     align-items: center;
     flex: none;
     gap: var(--space-1);
-    height: var(--header-height);
+    min-height: var(--header-height);
     padding-left: var(--space-1);
     box-shadow: inset 0 -1px var(--color-border);
   }

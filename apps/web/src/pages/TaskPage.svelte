@@ -99,18 +99,20 @@
     return live?.id ?? starting?.sessionId ?? null;
   });
   const brief = $derived(tasks.brief(taskId));
-  /** A sub-task's parent, for the header's "MD-40 ›". */
+  /** A sub-task's direct parent, for the header's tree. */
   const parent = $derived.by(() => {
     const up = task?.parentId ? tasks.task(task.parentId) : undefined;
-    const key = up ? projects.displayOf(up.projectId)?.key : undefined;
-    return up && key
-      ? {
-          key: taskKey(key, up),
-          onOpen: () => {
-            router.navigate(taskPath(up.id));
-          },
-        }
-      : null;
+    const upProject = up ? projects.displayOf(up.projectId) : undefined;
+    if (!up || !upProject) return null;
+    return {
+      projectKey: upProject.key,
+      color: upProject.color,
+      path: taskPathOf(up),
+      title: up.title,
+      onOpen: () => {
+        router.navigate(taskPath(up.id));
+      },
+    };
   });
   const ref = $derived(task ? views.refOfTask(task) : null);
   const dots = $derived(compact ? null : pinnedNav.dots(ref));
