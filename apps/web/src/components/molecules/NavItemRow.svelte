@@ -84,7 +84,7 @@
     border-radius: var(--radius-sm);
     background: transparent;
     color: var(--color-ink);
-    font-size: var(--text-sm);
+    font-size: var(--text-chat);
     text-align: left;
     cursor: pointer;
   }
@@ -119,7 +119,7 @@
   .machine {
     flex: none;
     color: var(--color-ink-muted);
-    font-size: var(--text-xs);
+    font-size: var(--text-chat);
   }
 
   .chat .title {
@@ -138,7 +138,7 @@
     min-width: 0;
     overflow: hidden;
     color: var(--color-ink-muted);
-    font-size: var(--text-xs);
+    font-size: var(--text-chat);
     text-overflow: ellipsis;
     white-space: nowrap;
   }

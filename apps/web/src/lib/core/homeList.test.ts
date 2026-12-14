@@ -40,7 +40,7 @@ describe('projectChoices', () => {
   });
   const projects = [
     project('A', 'alpha', 1),
-    project('B', 'bravo', 9),
+    project('B', 'Bravo', 9),
     project('C', 'charlie', 2),
     project('D', 'delta', 8),
     project('E', 'echo', 7),
@@ -48,15 +48,15 @@ describe('projectChoices', () => {
     project('G', 'golf', 5),
   ];
 
-  it('lists every project, most recently opened first', () => {
+  it('lists every project alphabetically by name, ignoring case', () => {
     expect(projectChoices(projects, '').map((p) => p.key)).toEqual([
+      'A',
       'B',
+      'C',
       'D',
       'E',
       'F',
       'G',
-      'C',
-      'A',
     ]);
   });
 
