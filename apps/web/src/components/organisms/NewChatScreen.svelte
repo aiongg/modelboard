@@ -3,13 +3,14 @@
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import FolderPlus from '@lucide/svelte/icons/folder-plus';
   import Plus from '@lucide/svelte/icons/plus';
-  import type { ProjectId, TaskId } from '@modelboard/shared';
+  import type { Effort, ModelOption, ProjectId, TaskId } from '@modelboard/shared';
   import { projectChoices } from '../../lib/core/homeList.ts';
   import Icon from '../atoms/Icon.svelte';
   import Popover from '../atoms/Popover.svelte';
   import ProjectKey from '../atoms/ProjectKey.svelte';
   import TextInput from '../atoms/TextInput.svelte';
   import Composer from '../molecules/Composer.svelte';
+  import ModelEffortPicker from '../molecules/ModelEffortPicker.svelte';
   import type { NewChatTaskView, ProjectOptionView } from '../types.ts';
 
   /** An empty chat with the project and task it goes to above it, both changeable until the first message. */
@@ -22,6 +23,11 @@
     /** The project's open top-level tasks. */
     tasks: readonly NewChatTaskView[];
     draft: string;
+    /** The model and effort the agent starts with, chosen from `models`. */
+    model: string;
+    effort: Effort;
+    models: readonly ModelOption[];
+    onConfigure: (patch: { model?: string; effort?: Effort }) => void;
     onDraft: (text: string) => void;
     onSend: (text: string) => boolean;
     /** Saves the text as a new task with no chat; offered while `task` is 'new'. */
@@ -40,6 +46,10 @@
     task,
     tasks,
     draft,
+    model,
+    effort,
+    models,
+    onConfigure,
     onDraft,
     onSend,
     onSaveTodo,
@@ -272,9 +282,14 @@
       commands={[]}
       onNeedCommands={() => undefined}
       {placeholder}
+      {toolbar}
     />
   </div>
 </div>
+
+{#snippet toolbar()}
+  <ModelEffortPicker {model} {effort} {models} onChange={onConfigure} />
+{/snippet}
 
 <style>
   .screen {

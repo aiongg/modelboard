@@ -47,7 +47,7 @@
   import { FolderPicking } from './folderPicking.svelte.ts';
   import HistoryReaderPage from './HistoryReaderPage.svelte';
   import { NavPinDrag } from './navPinDrag.svelte.ts';
-  import { startChatWith } from './newChat.ts';
+  import { openItemProject, openItemProjects, startChatWith } from './newChat.ts';
   import NewChatPage from './NewChatPage.svelte';
   import type { PageChrome } from './pageChrome.ts';
   import { PinnedNav } from './pinnedNav.ts';
@@ -131,6 +131,14 @@
     startChatWith({ ...chatDeps, agents, uploads }, id, text, files);
   });
   const chatDeps = { projects, boards, settings, slots, router };
+
+  // "+" sits on home, so a new chat takes the project of the task or chat shown last.
+  const openProjects = openItemProjects(tasks, agents);
+  let lastViewedProject = $state<ProjectId | null>(null);
+  $effect(() => {
+    const project = openItemProject(page, openProjects);
+    if (project !== null) lastViewedProject = project;
+  });
 
   // The view over home: a task, a chat or Closed, with its page's header and rail.
   let chrome = $state.raw<PageChrome>({});
@@ -241,7 +249,7 @@
     onSelectResult={openResult}
     onBoard={() => undefined}
     onNew={() => {
-      router.navigate(newChatPath({ project: projectFilter }));
+      router.navigate(newChatPath({ project: projectFilter ?? lastViewedProject }));
     }}
     onClosed={() => {
       router.navigate(closedPath());

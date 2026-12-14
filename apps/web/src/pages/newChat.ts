@@ -1,5 +1,13 @@
-import { TASK_TITLE_MAX, type ProjectId, type TaskId } from '@modelboard/shared';
-import { chatViewPath } from '../lib/routing/routes.ts';
+import {
+  Effort,
+  ModelId,
+  TASK_TITLE_MAX,
+  type AgentId,
+  type ProjectId,
+  type TaskId,
+} from '@modelboard/shared';
+import { z } from 'zod';
+import { chatViewPath, taskChatPath, taskPath, type Route } from '../lib/routing/routes.ts';
 import type { Router } from '../lib/routing/router.svelte.ts';
 import type { AgentsStore } from '../lib/state/agentsStore.svelte.ts';
 import type { BoardSlotsStore } from '../lib/state/boardSlotsStore.svelte.ts';
@@ -43,6 +51,52 @@ export const titleOf = (text: string): string =>
     .slice(0, TASK_TITLE_MAX);
 
 /**
+ * Starts what the new chat screen sends `text` to, with `config`'s model and effort: a chat
+ * (`task` ''), a new task titled by its first line, or a chat on an open task. `slot` pins a new
+ * chat or task on the board. Returns the path to open.
+ */
+export const startFromScreen = (
+  deps: {
+    readonly projects: ProjectsStore;
+    readonly boards: BoardStores;
+    readonly settings: SettingsStore;
+    readonly tasks: TasksStore;
+    readonly agents: AgentsStore;
+    readonly slots: BoardSlotsStore;
+  },
+  choice: {
+    readonly projectId: ProjectId;
+    readonly task: TaskId | 'new' | '';
+    readonly slot: number | null;
+  },
+  text: string,
+  config: ChatConfig,
+): string => {
+  const { projects, tasks, slots } = deps;
+  const { task, slot } = choice;
+  // A combined project starts its chat or task in this instance's folder, else the latest.
+  const folder = projects.folderFor(choice.projectId);
+  const machine = projects.machineOf(folder);
+  if (task === '') {
+    const id = deps.boards.get(folder).createChat({
+      ...deps.settings.of(machine).settings,
+      defaultModel: config.model,
+      defaultEffort: config.effort,
+    });
+    deps.agents.send(id, text);
+    if (slot !== null) slots.place({ kind: 'chat', id, machine }, slot);
+    return chatViewPath(id);
+  }
+  if (task === 'new') {
+    const id = tasks.create(folder, titleOf(text));
+    tasks.start(id, undefined, text, config);
+    if (slot !== null) slots.place({ kind: 'task', id, machine }, slot);
+    return taskPath(id);
+  }
+  return taskChatPath(task, tasks.start(task, undefined, text, config));
+};
+
+/**
  * Saves `text` as a to-do in `projectId`: a top-level task titled by its first line with the whole
  * text as its brief, and no session. `slot` pins it on the board.
  */
@@ -63,3 +117,42 @@ export const saveTodo = (
   }
   return id;
 };
+
+/** Where the shell finds the project of the task or chat on screen. */
+export interface OpenItemProjects {
+  taskProject(id: TaskId): ProjectId | undefined;
+  agentProject(id: AgentId): ProjectId | undefined;
+}
+
+export const openItemProjects = (tasks: TasksStore, agents: AgentsStore): OpenItemProjects => ({
+  taskProject: (id) => tasks.task(id)?.projectId,
+  agentProject: (id) => (tasks.agent(id) ?? agents.get(id))?.projectId,
+});
+
+/** The project of the task or chat `route` shows (a sub-task's own); null for other routes. */
+export const openItemProject = (route: Route, open: OpenItemProjects): ProjectId | null => {
+  if (route.kind === 'task') return open.taskProject(route.taskId) ?? null;
+  if (route.kind === 'chatView') return open.agentProject(route.agentId) ?? null;
+  return null;
+};
+
+/** The model and effort the new chat screen starts its agent with. */
+export interface ChatConfig {
+  readonly model: string;
+  readonly effort: Effort;
+}
+
+const StoredConfig = z.object({ model: ModelId, effort: Effort });
+
+/** The model and effort kept with the new chat screen's draft; null when none is kept. */
+export const parseChatConfig = (text: string): ChatConfig | null => {
+  if (text === '') return null;
+  try {
+    const parsed = StoredConfig.safeParse(JSON.parse(text));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+};
+
+export const serializeChatConfig = (config: ChatConfig): string => JSON.stringify(config);

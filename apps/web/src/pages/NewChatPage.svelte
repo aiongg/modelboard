@@ -1,15 +1,14 @@
 <script lang="ts">
-  import { taskPath as taskPathOf, type ProjectId, type TaskId } from '@modelboard/shared';
+  import {
+    taskPath as taskPathOf,
+    type Effort,
+    type ProjectId,
+    type TaskId,
+  } from '@modelboard/shared';
   import { untrack } from 'svelte';
   import NewChatScreen from '../components/organisms/NewChatScreen.svelte';
   import type { NewChatTaskView, ProjectOptionView } from '../components/types.ts';
-  import {
-    chatViewPath,
-    newChatPath,
-    parseNewChatSearch,
-    taskChatPath,
-    taskPath,
-  } from '../lib/routing/routes.ts';
+  import { newChatPath, parseNewChatSearch, taskPath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
     getBoardSlotsStore,
@@ -20,8 +19,17 @@
     getTasksStore,
     getTextDrafts,
   } from '../lib/state/context.ts';
-  import { NEW_CHAT_SCREEN_DRAFT_KEY } from '../lib/state/textDrafts.svelte.ts';
-  import { saveTodo, titleOf } from './newChat.ts';
+  import {
+    NEW_CHAT_SCREEN_CONFIG_KEY,
+    NEW_CHAT_SCREEN_DRAFT_KEY,
+  } from '../lib/state/textDrafts.svelte.ts';
+  import {
+    parseChatConfig,
+    saveTodo,
+    serializeChatConfig,
+    startFromScreen,
+    type ChatConfig,
+  } from './newChat.ts';
   import type { SetPageChrome } from './pageChrome.ts';
   import { TaskNavViews } from './taskNavViews.ts';
 
@@ -82,6 +90,26 @@
     choice.task === 'new' || taskOptions.some((t) => t.id === choice.task) ? choice.task : '',
   );
 
+  // The machine's defaults until the user picks a model or effort; the pick is kept with the draft.
+  const machineSettings = $derived(
+    settings.of(projectId === null ? null : projects.machineOf(projects.folderFor(projectId))),
+  );
+  const config = $derived<ChatConfig>(
+    parseChatConfig(drafts.get(NEW_CHAT_SCREEN_CONFIG_KEY)) ?? {
+      model: machineSettings.settings.defaultModel,
+      effort: machineSettings.settings.defaultEffort,
+    },
+  );
+
+  function configure(patch: { model?: string; effort?: Effort }) {
+    drafts.set(NEW_CHAT_SCREEN_CONFIG_KEY, serializeChatConfig({ ...config, ...patch }));
+  }
+
+  function clearDraft() {
+    drafts.set(NEW_CHAT_SCREEN_DRAFT_KEY, '');
+    drafts.set(NEW_CHAT_SCREEN_CONFIG_KEY, '');
+  }
+
   // The chosen project's board is wanted by the chat that starts.
   $effect(() => {
     const id = projectId === null ? null : projects.folderFor(projectId);
@@ -105,24 +133,13 @@
 
   function send(text: string): boolean {
     if (projectId === null || text.trim() === '') return false;
-    // A combined project starts its chat or task in this instance's folder, else the latest.
-    const folder = projects.folderFor(projectId);
-    const machine = projects.machineOf(folder);
-    let target: string;
-    if (task === '') {
-      const id = boards.get(folder).createChat(settings.of(machine).settings);
-      agents.send(id, text);
-      if (choice.slot !== null) slots.place({ kind: 'chat', id, machine }, choice.slot);
-      target = chatViewPath(id);
-    } else if (task === 'new') {
-      const id = tasks.create(folder, titleOf(text));
-      tasks.start(id, undefined, text);
-      if (choice.slot !== null) slots.place({ kind: 'task', id, machine }, choice.slot);
-      target = taskPath(id);
-    } else {
-      target = taskChatPath(task, tasks.start(task, undefined, text));
-    }
-    drafts.set(NEW_CHAT_SCREEN_DRAFT_KEY, '');
+    const target = startFromScreen(
+      { projects, boards, settings, tasks, agents, slots },
+      { projectId, task, slot: choice.slot },
+      text,
+      config,
+    );
+    clearDraft();
     router.navigate(target, { replace: true });
     return true;
   }
@@ -130,7 +147,7 @@
   function saveAsTodo(text: string): boolean {
     if (projectId === null || task !== 'new' || text.trim() === '') return false;
     const id = saveTodo({ projects, tasks, slots }, projectId, text, choice.slot);
-    drafts.set(NEW_CHAT_SCREEN_DRAFT_KEY, '');
+    clearDraft();
     router.navigate(taskPath(id), { replace: true });
     return true;
   }
@@ -153,6 +170,10 @@
   onDraft={(text: string) => {
     drafts.set(NEW_CHAT_SCREEN_DRAFT_KEY, text);
   }}
+  model={config.model}
+  effort={config.effort}
+  models={machineSettings.models}
+  onConfigure={configure}
   onSend={send}
   onSaveTodo={saveAsTodo}
   onProject={(id: ProjectId) => {

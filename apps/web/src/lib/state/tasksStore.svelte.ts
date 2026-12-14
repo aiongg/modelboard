@@ -280,16 +280,23 @@ export class TasksStore {
   }
 
   /**
-   * Starts a chat on the task, `note` added to its packet. Returns the chat's id; it shows once
-   * the server has it.
+   * Starts a chat on the task, `note` added to its packet, with `config`'s model and effort
+   * (else the settings'). Returns the chat's id; it shows once the server has it.
    */
-  start(id: TaskId, note?: string, message?: string): AgentId {
+  start(
+    id: TaskId,
+    note?: string,
+    message?: string,
+    config?: Pick<StartTaskSessionInput, 'model' | 'effort'>,
+  ): AgentId {
     const sessionId = newAgentId();
     const first = message?.trim() ?? '';
     const input = {
       sessionId,
       messageId: newMessageId(),
       itemId: newItemId(),
+      ...(config?.model !== undefined && { model: config.model }),
+      ...(config?.effort !== undefined && { effort: config.effort }),
       ...(note !== undefined && note.trim() !== '' && { note }),
       ...(first !== '' && { message: { id: newMessageId(), text: first } }),
     };
