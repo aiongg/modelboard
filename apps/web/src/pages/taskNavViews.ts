@@ -127,12 +127,19 @@ export class TaskNavViews {
       .sort((a, b) => b.at.localeCompare(a.at));
   }
 
-  /** Home: open chats and top-level tasks, pinned ones (sub-tasks too) first. */
-  home(listed: readonly Listed[]): { pinned: NavItemView[]; rest: NavItemView[] } {
+  /**
+   * Home: open chats and top-level tasks, pinned ones (sub-tasks too) first. `listed` is every row,
+   * unfiltered: the project filter narrows only the unpinned ones.
+   */
+  home(
+    listed: readonly Listed[],
+    projectId: ProjectId | null,
+  ): { pinned: NavItemView[]; rest: NavItemView[] } {
     const { pinned, rest } = homeList(
       listed
         .filter((r) => r.topLevel || r.slot !== null)
         .map((r) => ({ view: r.view, activityAt: r.view.activityAt, slot: r.slot })),
+      (r) => projectId === null || r.view.projectId === projectId,
     );
     return { pinned: pinned.map((r) => r.view), rest: rest.map((r) => r.view) };
   }
