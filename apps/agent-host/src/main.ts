@@ -31,7 +31,6 @@ import { pruneLegacyAgent, pruneLegacyEntries } from './sessions/legacy-entries.
 import { ModelCatalog } from './sessions/model-catalog.ts';
 import { AgentSessionFiles, SessionFileIndexes } from './sessions/session-files.ts';
 import { TranscriptService } from './sessions/transcript-service.ts';
-import { catchupRefreshFor } from './tasks/catchup-triggers.ts';
 import { TaskRouter } from './tasks/task-router.ts';
 import { backfillTaskStates } from './tasks/state-backfill.ts';
 import { peerApiClient } from './tools/peer.ts';
@@ -261,12 +260,6 @@ const main = async (): Promise<void> => {
   });
   const onTaskEvent = (event: ProjectEvent): void => {
     router.handle(event);
-    const catchupOf = catchupRefreshFor(event);
-    if (catchupOf !== null) {
-      catchups.refresh(catchupOf).catch((err: unknown) => {
-        logger.warn({ err, taskId: catchupOf }, 'refreshing a catch-up failed');
-      });
-    }
   };
   const stopRouting = bus.subscribe((hostEvent) => {
     if ('event' in hostEvent) onTaskEvent(hostEvent.event);

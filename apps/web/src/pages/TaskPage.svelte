@@ -215,14 +215,12 @@
   let pageVisible = $state(document.visibilityState === 'visible');
   const taskKnown = $derived(task !== undefined);
 
-  // The task on screen: coming to it (opening it, or the app shown again) may refresh its
-  // catch-up after time away; leaving it records when the owner last looked. Runs before the
-  // effect below, so the visit reads `seenAt` as it was before.
+  // The task on screen: coming to it and leaving it record when the owner last looked.
   $effect(() => {
     const id = taskId;
     if (!pageVisible || !taskKnown) return;
     untrack(() => {
-      void tasks.markShown(id);
+      tasks.markShown(id);
     });
     return () => {
       untrack(() => {
