@@ -18,6 +18,18 @@ export const homeList = <R extends HomeCandidate>(
     .sort((a, b) => b.activityAt.localeCompare(a.activityAt)),
 });
 
+/** Rows with no activity for this long fold under "Older". */
+export const RECENT_MS = 24 * 60 * 60 * 1000;
+
+/** Splits rows into those active within the last day and the older ones, keeping their order. */
+export const splitOlder = <R extends { readonly activityAt: string }>(
+  rows: readonly R[],
+  now: number,
+): { recent: R[]; older: R[] } => {
+  const isOlder = (r: R) => now - Date.parse(r.activityAt) >= RECENT_MS;
+  return { recent: rows.filter((r) => !isOlder(r)), older: rows.filter(isOlder) };
+};
+
 /** A project as the project filter lists it. */
 export interface ProjectChoice {
   readonly id: ProjectId;

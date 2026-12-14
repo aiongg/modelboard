@@ -37,3 +37,14 @@ describe('DevicePrefsStore note fold state', () => {
     expect(store.noteFolded).toContain('new');
   });
 });
+
+describe('DevicePrefsStore side nav', () => {
+  it('keeps the Older fold open across a reload', () => {
+    const { storage } = memory();
+    new DevicePrefsStore(storage).setNavOlderOpen(true);
+    const again = new DevicePrefsStore(storage);
+    expect(again.navOlderOpen).toBe(true);
+    again.setNavOlderOpen(false);
+    expect(new DevicePrefsStore(storage).navOlderOpen).toBe(false);
+  });
+});

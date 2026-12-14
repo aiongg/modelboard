@@ -1,6 +1,6 @@
 import type { ProjectId } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
-import { homeList, projectChoices } from './homeList.ts';
+import { homeList, projectChoices, splitOlder } from './homeList.ts';
 
 describe('homeList', () => {
   it('puts pinned rows first in board order, then the rest by latest activity', () => {
@@ -13,6 +13,21 @@ describe('homeList', () => {
     const { pinned, rest } = homeList(rows);
     expect(pinned.map((r) => r.id)).toEqual(['pin1', 'pin2']);
     expect(rest.map((r) => r.id)).toEqual(['new', 'old']);
+  });
+});
+
+describe('splitOlder', () => {
+  it('folds rows with no activity in the last 24 hours', () => {
+    const now = Date.parse('2026-01-10T12:00:00Z');
+    const rows = [
+      { id: 'hour', activityAt: '2026-01-10T11:00:00Z' },
+      { id: 'day', activityAt: '2026-01-09T12:00:00Z' },
+      { id: 'almost', activityAt: '2026-01-09T12:00:01Z' },
+      { id: 'week', activityAt: '2026-01-03T12:00:00Z' },
+    ];
+    const { recent, older } = splitOlder(rows, now);
+    expect(recent.map((r) => r.id)).toEqual(['hour', 'almost']);
+    expect(older.map((r) => r.id)).toEqual(['day', 'week']);
   });
 });
 
