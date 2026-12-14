@@ -85,7 +85,11 @@ describe('resource tools', () => {
       if (!tool) throw new Error(name);
       return tool.handler(args);
     };
-    type Ref = { resourceId: string; version: string; taskId: string };
+    interface Ref {
+      resourceId: string;
+      version: string;
+      taskId: string;
+    }
     // A chat's resources go on the project's Notes to-do.
     const created = await call('resource_create', { kind: 'note', data: { text: 'one' } });
     const { resourceId, version, taskId: notes } = JSON.parse(created.text) as Ref;
