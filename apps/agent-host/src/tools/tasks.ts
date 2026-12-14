@@ -221,8 +221,10 @@ export const TASK_SPECS = {
   message: {
     name: TASK_TOOL_NAMES.message,
     description:
-      'Message the newest open session of another task. A task you requested gets a session started ' +
-      'if it has none. The same limits as agent_send apply; do not keep a back-and-forth going.',
+      'Message another task. It reaches the chat you last exchanged messages with there (for a ' +
+      'sub-task writing to its requester, the chat that created it), else the task’s newest ' +
+      'open chat. A task you requested gets a session started if it has none. The same limits ' +
+      'as agent_send apply; do not keep a back-and-forth going.',
     inputShape: { taskId: TaskId, text: z.string().trim().min(1).max(MESSAGE_TEXT_MAX) },
   },
   askAnswer: {
@@ -629,8 +631,8 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
         answering(async () => {
           const [caller, task] = await Promise.all([binding.caller(), projectTask(taskId)]);
           if (task.lifecycle !== 'open') return failed(`Task ${taskId} is closed.`);
-          const sessions = await deps.taskSessions.sessionsOf(taskId);
-          const live = latestSession(sessions);
+          const preferred = await deps.taskSessions.replyChat(caller, taskId);
+          const live = await deps.taskSessions.chatFor(taskId, preferred);
           const from = caller.taskId === null ? `chat ${agentId}` : `task session ${agentId}`;
           if (caller.taskId === taskId) return failed('That is your own task.');
           if (live === undefined) {
@@ -651,11 +653,15 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
               if (!(err instanceof ConflictError)) throw err;
             }
           }
-          const target = live ?? latestSession(await deps.taskSessions.sessionsOf(taskId));
+          const target = live ?? (await deps.taskSessions.chatFor(taskId, preferred));
           if (!target) return failed('That task has no session.');
           const refused = await sendToSession(target, text);
           if (refused) return refused;
-          await deps.tasks.appendJournal(taskId, agentId, 'message_received', { from, text });
+          await deps.tasks.appendJournal(taskId, agentId, 'message_received', {
+            from,
+            text,
+            to: target.id,
+          });
           if (caller.taskId !== null) {
             await deps.tasks.appendJournal(caller.taskId, agentId, 'message_sent', {
               to: taskId,

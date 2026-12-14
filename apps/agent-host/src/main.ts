@@ -221,6 +221,7 @@ const main = async (): Promise<void> => {
   const router = new TaskRouter({
     repos,
     tasks: useCases.tasks,
+    taskSessions: useCases.taskSessions,
     sendMessage: (agentId, input) => supervisor.sendMessage(agentId, input),
     startTaskSession: (taskId, options, actor) =>
       supervisor.startTaskSession(taskId, options, actor),

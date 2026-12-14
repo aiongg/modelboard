@@ -134,8 +134,8 @@ export interface AgentRepository {
    */
   setTitleIfDefault(id: AgentId, title: string, updatedAt: Timestamp): Promise<Agent | undefined>;
   /**
-   * Closes (a time) or reopens (null) a chat; the api is its one writer. A merge closes task
-   * sessions that are not live.
+   * Closes (a time) or reopens (null) a chat. The api closes and reopens chats; task use cases
+   * close a task chat that hands off and reopen a closed one a message to the task is for.
    */
   setClosed(id: AgentId, closedAt: Timestamp | null, updatedAt: Timestamp): Promise<void>;
   /** Makes a chat a session of `taskId`; written only by task use cases. */

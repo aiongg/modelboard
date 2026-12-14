@@ -1,5 +1,5 @@
 import { ConflictError, latestSession, SessionLimitError } from '@modelboard/core';
-import type { Repositories, TaskUseCases } from '@modelboard/core';
+import type { Repositories, TaskSessionUseCases, TaskUseCases } from '@modelboard/core';
 import {
   AgentId,
   AskId,
@@ -33,6 +33,7 @@ export interface TaskRouterDeps {
     'tasks' | 'asks' | 'agents' | 'projects' | 'taskDependencies' | 'taskEvents' | 'marks'
   >;
   tasks: Pick<TaskUseCases, 'escalateAsk' | 'appendJournal'>;
+  taskSessions: Pick<TaskSessionUseCases, 'chatFor'>;
   sendMessage: (agentId: AgentId, input: InternalMessageInput) => Promise<void>;
   startTaskSession: (
     taskId: TaskId,
@@ -45,6 +46,10 @@ export interface TaskRouterDeps {
 }
 
 const isSession = (actor: string): actor is AgentId => AgentId.safeParse(actor).success;
+
+/** The chat that created `task`, when a session did. */
+const creatorOf = (task: Task): AgentId | null =>
+  isSession(task.createdBy) ? task.createdBy : null;
 
 /** Journal lines the router acts on. */
 const ROUTED: readonly TaskEventType[] = [
@@ -76,10 +81,12 @@ const hopsOf = (line: TaskEvent): number => {
 
 /**
  * Routes task events to the sessions that act on them (design §4.5): an ask for the requester
- * goes to the requester's live session (one is started if it has none), an answer goes to the
- * asking task's session, and a sub-task that closed, stalled or had an ask escalated wakes its
- * requester (else its parent) with one message per 30 s batch. It hears the host's own events
- * and those the api forwards.
+ * goes to the requester's chat that created the sub-task (one is started if the requester has
+ * none), an answer goes to the chat that asked, and a sub-task that closed, stalled or had an
+ * ask escalated wakes the chat of its requester (else its parent) that created it, with one
+ * message per chat and 30 s batch. A chat that handed off is followed to the one that continued
+ * it; without a creator chat, the newest open chat hears it (`chatFor`). It hears the host's own
+ * events and those the api forwards.
  */
 export class TaskRouter {
   readonly #d: TaskRouterDeps;
@@ -209,6 +216,11 @@ export class TaskRouter {
     return latestSession(await this.#d.repos.agents.listByTasks([taskId]));
   }
 
+  /** The chat of `taskId` a message for `preferred` goes to (`chatFor`). */
+  async #chat(taskId: TaskId, preferred: AgentId | null): Promise<Agent | undefined> {
+    return this.#d.taskSessions.chatFor(taskId, preferred);
+  }
+
   async #ask(line: TaskEvent): Promise<Ask | undefined> {
     const parsed = AskId.safeParse(line.payload['askId']);
     return parsed.success ? this.#d.repos.asks.findById(parsed.data) : undefined;
@@ -249,7 +261,7 @@ export class TaskRouter {
       );
       return;
     }
-    const live = await this.#live(requester.id);
+    const live = await this.#chat(requester.id, creatorOf(task));
     if (!live) {
       try {
         await this.#d.startTaskSession(requester.id, { note: text }, ask.sessionId);
@@ -264,7 +276,7 @@ export class TaskRouter {
         if (!(err instanceof ConflictError)) throw err;
       }
     }
-    const target = live ?? (await this.#live(requester.id));
+    const target = live ?? (await this.#chat(requester.id, creatorOf(task)));
     if (!target) return;
     if (!this.#allow(ask.sessionId, target.id)) {
       await this.#d.tasks.escalateAsk(ask.id, 'The requester gets too many messages.', 'system');
@@ -294,7 +306,7 @@ export class TaskRouter {
     if (!ask?.answer || ask.answeredBy === 'system') return;
     const mark = await this.#d.repos.marks.findById(ask.id as string as EntryId);
     if (mark?.kind === 'permission_request') return;
-    const live = await this.#live(ask.taskId);
+    const live = await this.#chat(ask.taskId, ask.sessionId);
     if (!live) return;
     const chosen = ask.options.find((o) => o.id === ask.answer?.optionId);
     const by = ask.answeredBy === 'owner' ? 'the owner' : 'the requesting task';
@@ -362,33 +374,44 @@ export class TaskRouter {
     }
   }
 
-  /** Sends every batch that is due. */
+  /** Sends every batch that is due: one message to each chat that created some of its sub-tasks. */
   async flush(): Promise<void> {
     if (this.#closed) return;
     const { state, due } = takeDueBatches(this.#batches, (this.#d.now ?? Date.now)());
     this.#batches = state;
     for (const { target, events } of due) {
-      const [task, live] = await Promise.all([
-        this.#d.repos.tasks.findById(target),
-        this.#live(target),
+      const task = await this.#d.repos.tasks.findById(target);
+      if (task?.lifecycle !== 'open') continue;
+      const children = await this.#d.repos.tasks.findByIds([
+        ...new Set(events.map((e) => e.childId)),
       ]);
-      if (task?.lifecycle !== 'open' || !live) continue;
-      const first = events[0];
-      const childSession = first ? await this.#live(first.childId) : undefined;
-      const text = [
-        'Updates on sub-tasks of your task:',
-        ...events.map((e) => `- ${e.text}`),
-        '',
-        `Read one with ${TASK_TOOL_NAMES.read}; close what is finished, or continue.`,
-      ].join('\n');
-      try {
-        await this.#d.sendMessage(live.id, fromAgent(childSession?.id ?? live.id, text));
-        await this.#delivered(
-          target,
-          events.flatMap((e) => e.sourceIds),
-        );
-      } catch (err) {
-        this.#d.logger.warn({ err, taskId: target }, 'waking a parent task failed');
+      const creators = new Map(children.map((c) => [c.id, creatorOf(c)]));
+      const byChat = new Map<AgentId, { chat: Agent; events: ChildEvent[] }>();
+      for (const event of events) {
+        const chat = await this.#chat(target, creators.get(event.childId) ?? null);
+        if (!chat) continue;
+        const group = byChat.get(chat.id) ?? { chat, events: [] };
+        group.events.push(event);
+        byChat.set(chat.id, group);
+      }
+      for (const { chat, events: own } of byChat.values()) {
+        const first = own[0];
+        const childSession = first ? await this.#live(first.childId) : undefined;
+        const text = [
+          'Updates on sub-tasks of your task:',
+          ...own.map((e) => `- ${e.text}`),
+          '',
+          `Read one with ${TASK_TOOL_NAMES.read}; close what is finished, or continue.`,
+        ].join('\n');
+        try {
+          await this.#d.sendMessage(chat.id, fromAgent(childSession?.id ?? chat.id, text));
+          await this.#delivered(
+            target,
+            own.flatMap((e) => e.sourceIds),
+          );
+        } catch (err) {
+          this.#d.logger.warn({ err, taskId: target }, 'waking a parent task failed');
+        }
       }
     }
   }
