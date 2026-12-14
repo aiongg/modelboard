@@ -172,7 +172,6 @@
     if (chosen === 'new') router.navigate(taskChatPath(taskId, id), { replace: true });
   }
 
-
   const onKeydown = pinnedNav.keydown(() => ref, resolveBindings(), isMacPlatform());
 
   $effect(() => {

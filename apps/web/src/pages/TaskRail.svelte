@@ -473,7 +473,8 @@
         },
       });
     }
-    if (open) rows.push({ id: 'close', label: 'Close task', icon: CircleCheck, submenu: closeForm });
+    if (open)
+      rows.push({ id: 'close', label: 'Close task', icon: CircleCheck, submenu: closeForm });
     if (open && mergeCandidates.length > 0) {
       rows.push({ id: 'merge', label: 'Merge into…', icon: Merge, submenu: mergeForm });
     }

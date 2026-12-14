@@ -24,9 +24,7 @@
     onConfirm('done', summary.trim());
   }}
 >
-  <label class="close-label" for="task-close-summary">
-    What was done, or why drop it?
-  </label>
+  <label class="close-label" for="task-close-summary"> What was done, or why drop it? </label>
   <textarea
     id="task-close-summary"
     class="close-text"
