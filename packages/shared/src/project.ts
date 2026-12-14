@@ -208,7 +208,13 @@ export const groupProjects = (
   const parent = new Map<ProjectId, ProjectId>(projects.map((p) => [p.id, p.id]));
   const find = (id: ProjectId): ProjectId => {
     let root = id;
-    while (parent.get(root) !== root) root = parent.get(root) as ProjectId;
+    for (
+      let next = parent.get(root);
+      next !== undefined && next !== root;
+      next = parent.get(root)
+    ) {
+      root = next;
+    }
     parent.set(id, root);
     return root;
   };
@@ -255,7 +261,9 @@ export const groupProjects = (
         ra[0] - rb[0] || ra[1] - rb[1] || ra[2].localeCompare(rb[2]) || ra[3].localeCompare(rb[3])
       );
     });
-    const group: ProjectGroup = { primary: members[0] as ProjectId, members };
+    const primary = members[0];
+    if (primary === undefined) continue;
+    const group: ProjectGroup = { primary, members };
     for (const id of ids) groups.set(id, group);
   }
   return groups;

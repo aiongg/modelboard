@@ -57,7 +57,7 @@ export class ProjectsStore {
    * instance's folder when the group has one.
    */
   readonly groups = $derived.by((): ReadonlyMap<ProjectId, ProjectGroup> => {
-    const here = new Set([...this.all.keys()].filter((id) => this.machineOf(id) === null));
+    const here = new SvelteSet([...this.all.keys()].filter((id) => this.machineOf(id) === null));
     return groupProjects([...this.all.values()], this.links, here);
   });
   /** One project per group, most recently opened first. */
