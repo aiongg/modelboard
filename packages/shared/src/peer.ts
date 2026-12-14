@@ -151,11 +151,6 @@ export const PeerRequest = z.discriminatedUnion('op', [
     messageId: MessageId,
     text: PeerText,
     hops: PeerHops.default(1),
-    /**
-     * Goes into the target's running turn, as the owner's messages do: a requesting task
-     * steering its sub-task. Only on this machine.
-     */
-    midTurn: z.boolean().optional(),
   }),
 ]);
 export type PeerRequest = z.infer<typeof PeerRequest>;

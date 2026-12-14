@@ -80,8 +80,9 @@ export const InternalMessageInput = MessageFields.extend({
   handoff: z.boolean().optional(),
   titleText: z.string().max(MESSAGE_TEXT_MAX).optional(),
   /**
-   * May go into a running turn as the user's messages do, though another agent sent it (a
-   * changed brief). Workers on earlier releases ignore it: the message waits for the next turn.
+   * May go into a running turn though another agent sent it. Workers take every message into the
+   * running turn; those of earlier releases did so for an agent's message only with this flag,
+   * and the host sets it for them.
    */
   midTurn: z.boolean().optional(),
 }).refine((input) => messageHasContent(input) || input.pickup !== undefined, {

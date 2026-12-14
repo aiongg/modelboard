@@ -267,9 +267,9 @@ export const TASK_SPECS = {
     description:
       'Message another task. It reaches the chat you last exchanged messages with there (for a ' +
       'sub-task writing to its requester, the chat that created it), else the task’s newest ' +
-      'open chat. A task you requested gets a session started if it has none; once it runs, ' +
-      'your message goes into its running turn, so use it to steer that task. The same limits ' +
-      'as agent_send apply; do not keep a back-and-forth going.',
+      'open chat. A task you requested gets a session started if it has none. A running session ' +
+      'takes the message in at its next step, so use it to steer a task you requested. The ' +
+      'same limits as agent_send apply; do not keep a back-and-forth going.',
     inputShape: { taskId: TaskId, text: z.string().trim().min(1).max(MESSAGE_TEXT_MAX) },
   },
   askAnswer: {
@@ -450,11 +450,7 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
     return ok({ created });
   };
 
-  const sendToSession = async (
-    target: Agent,
-    text: string,
-    midTurn = false,
-  ): Promise<ToolOutcome | null> => {
+  const sendToSession = async (target: Agent, text: string): Promise<ToolOutcome | null> => {
     const hops = turnHops + 1;
     if (hops > PEER_HOPS_MAX) {
       return failed(
@@ -469,7 +465,6 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
       messageId: newMessageId(),
       text,
       hops,
-      ...(midTurn && { midTurn }),
     };
     try {
       const answer = await deps.peer(request);
@@ -777,9 +772,7 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
           }
           const target = live ?? (await deps.taskSessions.chatFor(taskId, preferred));
           if (!target) return failed('That task has no session.');
-          // The requesting task steers its sub-task: the message joins the running turn.
-          const steers = caller.taskId !== null && task.requesterId === caller.taskId;
-          const refused = await sendToSession(target, text, steers);
+          const refused = await sendToSession(target, text);
           if (refused) return refused;
           await deps.tasks.appendJournal(taskId, agentId, 'message_received', {
             from,

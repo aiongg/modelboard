@@ -41,7 +41,7 @@ export const MODELBOARD_PROMPT_NOTE = [
     'created when they are done, with evidence (`task_close`). Make a top-level task, or close',
     'one, only when the owner asks. You hear when sub-tasks finish or stall. When what a',
     'sub-task should do changes, change its brief with `task_update` before it starts; once',
-    'it has started, steer it with `task_message`, which goes into its running turn.',
+    'it has started, steer it with `task_message`, which its session takes in at its next step.',
     '`task_message` reaches another task’s session, with the same limits as `agent_send`.',
   ].join(' '),
   [

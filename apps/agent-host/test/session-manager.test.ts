@@ -861,12 +861,12 @@ describe('SessionManager', () => {
     });
   });
 
-  it('interrupts a running turn and sends the queued messages as the next turn', async () => {
+  it('interrupts a running turn that has agents’ messages to take in', async () => {
     const t = await setup();
     const agent = await t.newAgent();
     await t.send(agent.id, 'long task');
     const session = await t.turnSent(0);
-    // Another agent's messages wait for the next turn.
+    // Another agent's messages go into the running turn, as the user's do.
     const fromAgent = (text: string) =>
       t.manager.sendMessage(agent.id, {
         messageId: newMessageId(),
@@ -876,10 +876,9 @@ describe('SessionManager', () => {
       });
     await fromAgent('later');
     await fromAgent('and this');
+    expect(session.prompts.slice(1)).toMatchObject([{ midTurn: true }, { midTurn: true }]);
     await t.manager.interrupt(agent.id);
-    await t.turnSent(0, 2);
     expect(session.interrupted).toBe(1);
-    expect(session.prompts[1]?.messages).toHaveLength(2);
     await t.statusIs(agent.id, 'running');
     const notices = (await t.entriesOf(agent.id)).filter((e) => e.kind === 'notice');
     expect(notices).toMatchObject([{ text: 'Interrupted.' }]);
@@ -941,7 +940,7 @@ describe('SessionManager', () => {
     expect((await t.agentOf(agent.id)).usage.costUsd).toBe(0.5);
   });
 
-  it('takes an agent’s message marked mid-turn into the running turn, which joins its chain', async () => {
+  it('takes an agent’s message into the running turn, which joins its chain', async () => {
     const t = await setup();
     const agent = await t.newAgent();
     await t.send(agent.id, 'long task', newMessageId());
@@ -957,18 +956,9 @@ describe('SessionManager', () => {
       text: 'Use a grid instead',
       source: { agentId: newAgentId(), agentSend: true, hops: 2 },
       attachments: [],
-      midTurn: true,
     });
     expect(session.prompts[1]).toMatchObject({ uuid: changed, midTurn: true });
     expect(t.manager.turnHops(agent.id)).toBe(2);
-    // Any other agent's message waits for the next turn.
-    await t.manager.sendMessage(agent.id, {
-      messageId: newMessageId(),
-      text: 'later',
-      source: { agentId: newAgentId(), agentSend: true, hops: 1 },
-      attachments: [],
-    });
-    expect(session.prompts).toHaveLength(2);
   });
 
   it('keeps the turn going while the session runs a message it did not take in', async () => {

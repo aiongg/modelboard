@@ -345,14 +345,8 @@ describe('task tools', () => {
       expect(sent.some((m) => m.agentId === a.session && m.input.text.includes('zod'))).toBe(true);
     });
 
-    // The requester steers its running sub-task: the message goes into its turn.
     await json(parent.id, 'task_message', { taskId: b.taskId, text: 'Status?' });
-    expect(peerSends.at(-1)).toMatchObject({
-      op: 'send',
-      agentId: b.session,
-      hops: 1,
-      midTurn: true,
-    });
+    expect(peerSends.at(-1)).toMatchObject({ op: 'send', agentId: b.session, hops: 1 });
 
     sent.length = 0;
     const card = (await json(a.session, 'resource_create', {
@@ -421,7 +415,6 @@ describe('task tools', () => {
     // A sub-task writes to its requester: the chat that created it, not the newest.
     await json(a.session, 'task_message', { taskId: task.id, text: 'Started' });
     expect(peerSends.at(-1)).toMatchObject({ agentId: first.id });
-    expect(peerSends.at(-1)).not.toHaveProperty('midTurn');
     // The second chat writes to A; A's answer goes back to it.
     await json(second.id, 'task_message', { taskId: a.taskId, text: 'Need anything?' });
     await json(a.session, 'task_message', { taskId: task.id, text: 'No, thanks' });

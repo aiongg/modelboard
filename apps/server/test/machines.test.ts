@@ -581,11 +581,6 @@ describe('peer messages', () => {
     const second = await addAgent(hub, hubSession, 'Reviewer');
     await peerApi(hub, { ...toMachine, machine: undefined, agentId: second }).expect(202);
     expect(hubSent.at(-1)?.input.source).toEqual({ agentId: onHub, agentSend: true, hops: 1 });
-    expect(hubSent.at(-1)?.input.midTurn).toBeUndefined();
-    // A requesting task steers its sub-task's running turn.
-    const steer = { ...toMachine, machine: undefined, agentId: second, midTurn: true };
-    await peerApi(hub, { ...steer, messageId: newMessageId() }).expect(202);
-    expect(hubSent.at(-1)?.input.midTurn).toBe(true);
     // A chain of messages keeps its count across machines, and ends at its limit.
     await peerApi(hub, { ...toMachine, messageId: newMessageId(), hops: 4 }).expect(202);
     expect(machineSent.at(-1)?.input.source).toMatchObject({ hops: 4 });
