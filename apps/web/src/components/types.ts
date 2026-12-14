@@ -552,7 +552,7 @@ export interface RailChatRow {
 }
 
 /** Everything the context rail's overview shows; built by the page over the stores. */
-/** The "Since you were here" section. */
+/** The "Catch-up" section. */
 export interface RailCatchupView {
   /** Markdown; '' while nothing wrote it yet (the section then has only its header row). */
   readonly text: string;

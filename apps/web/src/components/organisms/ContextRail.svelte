@@ -14,7 +14,7 @@
   import type { ContextRailActions, ContextRailView, RailChatRow, RailTaskRow } from '../types.ts';
 
   /**
-   * The task view's context rail, top to bottom: Since you were here, Chats, Sub-tasks, and Notes,
+   * The task view's context rail, top to bottom: Catch-up, Chats, Sub-tasks, and Notes,
    * files and links. Something opened from it (or from the chat) replaces the overview under a slim back row.
    */
   interface Props {

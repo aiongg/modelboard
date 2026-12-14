@@ -7,7 +7,7 @@
   import type { RailCatchupView } from '../types.ts';
 
   /**
-   * "Since you were here": the task's catch-up text under a header with its age and a refresh
+   * "Catch-up": the task's catch-up text under a header with its age and a refresh
    * button. A refresh in progress shows a spinner and cannot be asked for again.
    */
   interface Props {
@@ -22,7 +22,7 @@
 
 <section>
   <div class="head">
-    <h3 class="heading">Since you were here</h3>
+    <h3 class="heading">Catch-up</h3>
     {#if view.updated !== null}<span class="when">{view.updated}</span>{/if}
     <button
       type="button"
