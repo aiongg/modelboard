@@ -292,6 +292,25 @@ describe('catch-up refresh', () => {
     expect(prompts).toHaveLength(1);
     const stored = await t.deps.repos.taskCatchups.find(taskId);
     expect(stored).toMatchObject({ text: 'Written by the agent', refreshStartedAt: null });
-    expect(stored?.covers).toEqual({ chats: {}, until: null });
+    expect(stored?.covers).toEqual({ chats: {}, until: null, subtasks: {} });
+  });
+  it('reads a sub-task again only when what it says changed', async () => {
+    const taskId = await newTask();
+    await chat(taskId, (id) => [owner(id, 0, 'Go'), turnEnd(id, 1)]);
+    const { task: child } = await useCases.tasks.createTask(
+      projectId,
+      { id: newTaskId(), title: 'Child', parentId: taskId },
+      'owner',
+    );
+    await refreshed(taskId);
+    expect(prompts[0]).toContain('Child');
+
+    // The owner opening it moves its update time and nothing else.
+    await useCases.tasks.markSeen(child.id);
+    expect((await refreshed(taskId)).status).toBe('nothing_new');
+
+    await useCases.tasks.updateTask(child.id, { state: 'Half way there' }, 'owner');
+    expect((await refreshed(taskId)).status).toBe('started');
+    expect(prompts[1]).toContain('Half way there');
   });
 });

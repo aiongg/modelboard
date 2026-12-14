@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { HOST_MCP_SERVER, taskKey } from '@modelboard/shared';
 import type {
   Agent,
@@ -296,12 +297,26 @@ export const gatherCatchup = async (
   ]);
   const keyOf = (t: Task): string => taskKey(project?.key ?? '', t.number);
 
-  const changed = children.filter((c) => isAfter(c.updatedAt, until));
   const childCatchups = new Map(
-    (changed.length === 0 ? [] : await repos.taskCatchups.findMany(changed.map((c) => c.id)))
-      .filter((c) => c.text !== '' && c.updatedAt !== null && isAfter(c.updatedAt, until))
+    (children.length === 0 ? [] : await repos.taskCatchups.findMany(children.map((c) => c.id)))
+      .filter((c) => c.text !== '')
       .map((c) => [c.taskId, c.text]),
   );
+  const subtasks: Record<TaskId, string> = {};
+  for (const child of children) {
+    subtasks[child.id] = createHash('sha256')
+      .update(
+        JSON.stringify([
+          child.lifecycle,
+          child.state,
+          child.closeSummary,
+          childCatchups.get(child.id) ?? '',
+        ]),
+      )
+      .digest('base64url')
+      .slice(0, 16);
+  }
+  const changed = children.filter((c) => covers.subtasks[c.id] !== subtasks[c.id]);
   const cards = items.filter((item) => isAfter(item.createdAt, until));
 
   const materials = await Promise.all(
@@ -387,6 +402,6 @@ export const gatherCatchup = async (
   return {
     prompt: `<${DATA_TAG}>\n${defang(material)}\n</${DATA_TAG}>`,
     hasNew,
-    covers: { chats: chatCovers, until: now },
+    covers: { chats: chatCovers, until: now, subtasks },
   };
 };
