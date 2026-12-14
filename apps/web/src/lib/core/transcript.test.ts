@@ -224,19 +224,14 @@ describe('groupTranscript', () => {
 });
 
 describe('the Stop hook notice', () => {
-  it('shows as a sent-back line inside the turn, not a notice or a user bubble', () => {
+  it('stays out of sight and keeps the turn it held open', () => {
     const notice: AgentEntry = {
       ...base('n1'),
       kind: 'notice',
       text: 'Stop hook feedback:\nEnd the turn with report(), ask()…',
     };
     const groups = groupTranscript({ entries: [user('u1'), text('a1'), notice, user('u2')] });
-    expect(shape(groups)).toEqual([
-      'user:u1:delivered',
-      'text:a1',
-      'protocol:n1',
-      'user:u2:queued',
-    ]);
+    expect(shape(groups)).toEqual(['user:u1:delivered', 'text:a1', 'user:u2:queued']);
   });
 });
 

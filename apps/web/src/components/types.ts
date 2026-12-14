@@ -11,7 +11,6 @@ import type {
   AgentId,
   AskAnswer,
   AskId,
-  AskKind,
   DiffFileResponse,
   DiffFilesResponse,
   FileEntry,
@@ -39,7 +38,6 @@ import type { Loadable } from '../lib/core/loadable.ts';
 import type { StatusState } from '../lib/core/statusState.ts';
 import type { FileShown } from '../lib/state/filesStore.svelte.ts';
 import type { ColdLimits } from '../lib/core/pickup.ts';
-import type { AskLineOption, ReportedCard } from '../lib/core/protocolLines.ts';
 import type { OpenInRail, RailTarget } from '../lib/core/railStack.ts';
 import type { AttachedItem, LiveDelta, OutgoingMessage } from '../lib/core/transcript.ts';
 
@@ -193,37 +191,14 @@ export interface AgentChatActions {
   readonly onDismissError: () => void;
 }
 
-/** An ask as its card in the chat shows it. */
-export interface AskView {
-  readonly id: AskId;
-  readonly kind: AskKind;
-  readonly text: string;
-  readonly options: readonly AskLineOption[];
-  readonly defaultOptionId: string | null;
-  readonly blocking: boolean;
-  /** What the agent does meanwhile, for a non-blocking ask. */
-  readonly whileWaiting: string | null;
-  /** Null while open. */
-  readonly answer: AskAnswer | null;
-  /** The text of a free answer not sent yet. */
-  readonly draft: string;
-}
-
 /**
- * What a task session's chat adds to the transcript: asks to answer where they were asked,
- * protocol lines that name tasks and cards, and the context rail to open things in. Built by
- * the page over the stores.
+ * What a task session's chat adds to the transcript: the packet line, approvals answered
+ * through their asks, and the context rail to open things in. Built by the page over the stores.
  */
 export interface TranscriptTaskView {
-  /** The ask a call opened, null when it is not known here. */
-  readonly ask: (id: AskId) => AskView | null;
   /** An open approval ask stands for the permission request (same id). */
   readonly asksFor: (requestId: PermissionRequestId) => boolean;
-  readonly onAskDraft: (id: AskId, text: string) => void;
   readonly onAnswer: (id: AskId, answer: AskAnswer) => void;
-  /** "MB-162" for a task of this project; null when unknown. */
-  readonly taskKey: (id: TaskId) => string | null;
-  readonly cardChip: (card: ReportedCard) => ItemChipView;
   /** The one line the task packet shows as: a handoff from the session before, or the start. */
   readonly packetLine: string;
   /** Opens a card, file range or sub-agent run in the context rail; absent without a rail. */

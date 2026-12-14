@@ -42,7 +42,7 @@
     trailing?: Snippet;
     /** False where the page shows its own header, as the task view does. */
     header?: boolean;
-    /** A task session's chat: asks inline, protocol lines, the context rail. */
+    /** A task session's chat: the packet line, approvals through asks, the context rail. */
     task?: TranscriptTaskView | undefined;
   }
 
