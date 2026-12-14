@@ -553,7 +553,23 @@ export interface RailChatRow {
 }
 
 /** Everything the context rail's overview shows; built by the page over the stores. */
+/** The "Since you were here" section. */
+export interface RailCatchupView {
+  /** Markdown; '' while nothing wrote it yet (the section then has only its header row). */
+  readonly text: string;
+  /** "10 min ago"; null while there is no text. */
+  readonly updated: string | null;
+  /** A refresh runs: the request is in flight, or the host is rewriting the text. */
+  readonly refreshing: boolean;
+  /** A short secondary line under the header: "Nothing new since the last refresh", or why a refresh failed. */
+  readonly note: string | null;
+  /** `note` is an error. */
+  readonly failed: boolean;
+}
+
 export interface ContextRailView {
+  /** Absent when the task has no catch-up text and no chats. */
+  readonly catchup: RailCatchupView | null;
   /** The note the owner just added, which opens in the editor. */
   readonly newNoteId: ItemId | null;
   /** The task is open: chats and sub-tasks can be added. */
@@ -573,6 +589,10 @@ export interface ContextRailView {
 }
 
 export interface ContextRailActions {
+  /** Asks for a fresh catch-up. */
+  readonly onRefreshCatchup: () => void;
+  /** Resolves a task key in the catch-up text; null when the task is not known here. */
+  readonly linkTask: (key: string) => TaskId | null;
   /** Adds an empty note to the task and opens it for typing. */
   readonly onAddNote: () => void;
   /** Adds a sub-task with this title. */

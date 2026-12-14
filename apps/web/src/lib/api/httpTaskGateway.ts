@@ -3,6 +3,7 @@ import {
   apiPaths,
   AskResponse,
   BoardSlotsResponse,
+  CatchupRefreshResponse,
   ClosedTasksResponse,
   CreateTaskResponse,
   ListTasksResponse,
@@ -78,6 +79,9 @@ export const createHttpTaskGateway = (http: HttpClient, routes?: MachineRoutes):
   },
   async answerAsk(id, answer) {
     return (await http.post(apiPaths.askAnswer(id), answer, AskResponse)).ask;
+  },
+  async refreshCatchup(id) {
+    return http.post(apiPaths.taskCatchupRefresh(id), {}, CatchupRefreshResponse);
   },
 });
 

@@ -2,6 +2,8 @@
   import DOMPurify from 'dompurify';
   import { Marked } from 'marked';
   import { codeBlock, escapeHtml, labelledTable, marked } from './markdownParser.ts';
+  import type { TaskId } from '@modelboard/shared';
+  import { TASK_KEY } from '../../lib/core/catchup.ts';
   import { findFileRefs, type FileRef } from '../../lib/core/fileRefs.ts';
 
   const escapeAttr = (text: string): string => escapeHtml(text).replace(/"/g, '&quot;');
@@ -10,12 +12,41 @@
    * A parser that turns file names in inline code and plain text into links (`data-file-path`,
    * `data-file-line`), as `linkFile` resolves them. Code blocks and existing links stay as they are.
    */
-  const fileLinkingMarked = (linkFile: (text: string) => FileRef | null): Marked => {
+  const fileLinkingMarked = (
+    linkFile: (text: string) => FileRef | null,
+    linkTask: ((key: string) => TaskId | null) | undefined,
+  ): Marked => {
     let inLink = 0;
     const anchor = (ref: FileRef, inner: string): string =>
       `<a href="#" data-file-path="${escapeAttr(ref.path)}"${
         ref.line === undefined ? '' : ` data-file-line="${String(ref.line)}"`
       }>${inner}</a>`;
+    const taskAnchor = (id: TaskId, inner: string): string =>
+      `<a href="#" data-task-id="${escapeAttr(id)}">${inner}</a>`;
+    /** Links in `text`, in order: files, and task keys the page can resolve. */
+    const linksIn = (text: string): { start: number; end: number; html: string }[] => {
+      const found: { start: number; end: number; html: string }[] = [];
+      for (const match of findFileRefs(text)) {
+        const ref = linkFile(match.text);
+        if (ref)
+          found.push({
+            start: match.start,
+            end: match.end,
+            html: anchor(ref, escapeHtml(match.text)),
+          });
+      }
+      if (linkTask) {
+        for (const match of text.matchAll(TASK_KEY)) {
+          const id = linkTask(match[0]);
+          if (id === null) continue;
+          const start = match.index;
+          const end = start + match[0].length;
+          if (found.some((f) => start < f.end && end > f.start)) continue;
+          found.push({ start, end, html: taskAnchor(id, escapeHtml(match[0])) });
+        }
+      }
+      return found.sort((a, b) => a.start - b.start);
+    };
     return new Marked({
       gfm: true,
       renderer: {
@@ -40,19 +71,18 @@
         codespan({ text }) {
           const ref = inLink === 0 ? linkFile(text) : null;
           const code = `<code>${escapeHtml(text)}</code>`;
-          return ref ? anchor(ref, code) : code;
+          if (ref) return anchor(ref, code);
+          const taskId = inLink === 0 && /^[A-Z]{2,4}-\d+$/.test(text) ? linkTask?.(text) : null;
+          return taskId ? taskAnchor(taskId, code) : code;
         },
         text(token) {
           if (inLink > 0 || 'tokens' in token) return false;
           if ('escaped' in token && token.escaped) return false;
           let html = '';
           let at = 0;
-          for (const match of findFileRefs(token.text)) {
-            const ref = linkFile(match.text);
-            if (!ref) continue;
-            html += escapeHtml(token.text.slice(at, match.start));
-            html += anchor(ref, escapeHtml(match.text));
-            at = match.end;
+          for (const link of linksIn(token.text)) {
+            html += escapeHtml(token.text.slice(at, link.start)) + link.html;
+            at = link.end;
           }
           return html + escapeHtml(token.text.slice(at));
         },
@@ -61,7 +91,10 @@
   };
 
   DOMPurify.addHook('afterSanitizeAttributes', (node) => {
-    if (node.tagName === 'A' && node.hasAttribute('data-file-path')) {
+    if (
+      node.tagName === 'A' &&
+      (node.hasAttribute('data-file-path') || node.hasAttribute('data-task-id'))
+    ) {
       node.setAttribute('href', '#');
     } else if (node.tagName === 'A') {
       node.setAttribute('target', '_blank');
@@ -81,11 +114,17 @@
     linkFile?: ((text: string) => FileRef | null) | undefined;
     /** A file link was activated. */
     onOpenFile?: ((ref: FileRef) => void) | undefined;
+    /** Resolves a task key (`MD-58`) in the text to a task; null when it is not one here. */
+    linkTask?: ((key: string) => TaskId | null) | undefined;
+    /** A task link was activated. */
+    onOpenTask?: ((id: TaskId) => void) | undefined;
   }
 
-  let { source, linkFile, onOpenFile }: Props = $props();
+  let { source, linkFile, onOpenFile, linkTask, onOpenTask }: Props = $props();
 
-  const parser = $derived(linkFile ? fileLinkingMarked(linkFile) : marked);
+  const parser = $derived(
+    linkFile || linkTask ? fileLinkingMarked(linkFile ?? (() => null), linkTask) : marked,
+  );
   const html = $derived(render(parser, source));
 
   async function copyCode(button: Element) {
@@ -113,6 +152,13 @@
     const copy = event.target.closest('button[data-copy-code]');
     if (copy) {
       void copyCode(copy);
+      return;
+    }
+    const taskLink = event.target.closest('a[data-task-id]');
+    const taskId = taskLink?.getAttribute('data-task-id');
+    if (taskId !== null && taskId !== undefined) {
+      event.preventDefault();
+      onOpenTask?.(taskId as TaskId);
       return;
     }
     const link = event.target.closest('a[data-file-path]');

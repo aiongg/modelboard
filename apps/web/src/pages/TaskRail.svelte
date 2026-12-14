@@ -1,6 +1,7 @@
 <script lang="ts">
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import {
+    catchupRefreshing,
     isTaskUnread,
     type AgentEntry,
     type AgentId,
@@ -23,12 +24,14 @@
   import type {
     ContextRailActions,
     ContextRailView,
+    RailCatchupView,
     RailChatRow,
     RailNoteView,
     RailTaskRow,
     RailTarget,
     StatusTone,
   } from '../components/types.ts';
+  import { catchupShape } from '../lib/core/catchup.ts';
   import { itemLabel } from '../lib/core/itemChips.ts';
   import {
     earlierVersions,
@@ -184,7 +187,31 @@
 
   const split = $derived(splitSubTasks(subTasks));
 
+  const catchupView = $derived.by((): RailCatchupView | null => {
+    const catchup = detail?.catchup ?? null;
+    const shape = catchupShape(catchup, sessions.length);
+    if (shape === 'hidden') return null;
+    const ask = tasks.catchupAsk(taskId);
+    const error = catchup?.refreshError ?? null;
+    const note =
+      ask?.state === 'failed'
+        ? "Couldn't ask for a refresh. Try again."
+        : error !== null
+          ? error
+          : ask?.state === 'nothing_new'
+            ? 'Nothing new since the last refresh'
+            : null;
+    return {
+      text: shape === 'text' ? (catchup?.text ?? '') : '',
+      updated: shape === 'text' && catchup?.updatedAt ? ago(catchup.updatedAt) : null,
+      refreshing: ask?.state === 'sending' || catchupRefreshing(catchup, now),
+      note,
+      failed: ask?.state === 'failed' || error !== null,
+    };
+  });
+
   const view: ContextRailView = $derived({
+    catchup: catchupView,
     newNoteId,
     open: task?.lifecycle === 'open',
     subTasks: split.open.map(taskRow),
@@ -207,7 +234,20 @@
     loading: detail === undefined,
   });
 
+  /** `MD-58` to a task the rail knows: open here, or a sub-task or dependency of this one. */
+  function linkTask(key: string): TaskId | null {
+    const [projectKey, number] = key.split('-');
+    const project = [...projects.all.values()].find((p) => p.key === projectKey);
+    if (!project) return null;
+    const known = [...tasks.open, ...(detail?.children ?? [])];
+    return known.find((t) => t.projectId === project.id && t.number === Number(number))?.id ?? null;
+  }
+
   const actions: ContextRailActions = {
+    onRefreshCatchup: () => {
+      tasks.refreshCatchup(taskId);
+    },
+    linkTask,
     onAddNote: () => {
       const boardId = projectId ? boards.get(projectId).board?.id : undefined;
       const target = boardId ?? cards[0]?.boardId;
