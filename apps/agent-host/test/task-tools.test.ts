@@ -165,7 +165,7 @@ describe('task tools', () => {
     expect(detail.task.lastTurn?.kind).toBe('report');
     expect(detail.journal.map((e) => e.type)).toContain('card_posted');
 
-    await json(agent.id, 'card_create', { kind: 'note', data: { text: '# Plan\n- [ ] Fix' } });
+    await json(agent.id, 'resource_create', { kind: 'note', data: { text: '# Plan\n- [ ] Fix' } });
     const packet = await call(agent.id, 'task_get', {});
     expect(packet.text).toContain('The login form loses the password');
     // The task's standing notes come before its other cards.
@@ -343,14 +343,14 @@ describe('task tools', () => {
     expect(peerSends.at(-1)).toMatchObject({ op: 'send', agentId: b.session, hops: 1 });
 
     sent.length = 0;
-    const card = (await json(a.session, 'card_create', {
+    const card = (await json(a.session, 'resource_create', {
       kind: 'test_result',
       data: { command: 'pnpm test', outcome: 'passed', passed: 3, failed: 0 },
-    })) as { cardId: string };
+    })) as { resourceId: string };
     await json(a.session, 'close', {
       outcome: 'done',
       summary: 'Chose zod',
-      evidence: [card.cardId],
+      evidence: [card.resourceId],
     });
     await json(b.session, 'close', { outcome: 'dropped', summary: 'Not needed' });
     await vi.waitFor(() => {
@@ -534,11 +534,15 @@ describe('task tools', () => {
       ],
     })) as { created: [{ session: AgentId; taskId: TaskId }, { taskId: TaskId }] };
     const [first, then] = created;
-    const card = (await json(first.session, 'card_create', {
+    const card = (await json(first.session, 'resource_create', {
       kind: 'finding',
       data: { claim: 'Works', evidence: 'ran it' },
-    })) as { cardId: string };
-    await json(first.session, 'close', { outcome: 'done', summary: 'ok', evidence: [card.cardId] });
+    })) as { resourceId: string };
+    await json(first.session, 'close', {
+      outcome: 'done',
+      summary: 'ok',
+      evidence: [card.resourceId],
+    });
     await vi.waitFor(async () => {
       expect(await useCases.taskSessions.sessionsOf(then.taskId)).toHaveLength(1);
     });
@@ -548,28 +552,25 @@ describe('task tools', () => {
     expect(journal).toContain('dependency_closed');
   });
 
-  it('refuses card-only kinds in board_create and card writes outside the caller’s tasks', async () => {
+  it('refuses resource writes outside the caller’s tasks', async () => {
     const { call, json, taskWithSession } = await setup();
     const { agent } = await taskWithSession('Mine');
     const { agent: stranger, task: theirs } = await taskWithSession('Theirs');
-    const onCanvas = await call(agent.id, 'board_create', {
-      kind: 'finding',
-      data: { claim: 'x', evidence: 'y' },
-    });
-    expect(onCanvas.isError).toBe(true);
-    const foreign = await call(agent.id, 'card_create', {
+    const foreign = await call(agent.id, 'resource_create', {
       taskId: theirs.id,
       kind: 'note',
       data: { text: 'mine now' },
     });
     expect(foreign.isError).toBe(true);
-    const own = (await json(stranger.id, 'card_create', {
+    const own = (await json(stranger.id, 'resource_create', {
       kind: 'note',
       data: { text: 'theirs' },
-    })) as { cardId: string };
-    expect((await call(agent.id, 'card_delete', { cardId: own.cardId })).isError).toBe(true);
-    expect((await call(agent.id, 'card_read', { cardId: own.cardId })).isError).toBeUndefined();
-    expect((await call(agent.id, 'card_create', { kind: 'pointer', data: {} })).isError).toBe(true);
+    })) as { resourceId: string };
+    const theirsId = { resourceId: own.resourceId };
+    expect((await call(agent.id, 'resource_delete', theirsId)).isError).toBe(true);
+    expect((await call(agent.id, 'resource_read', theirsId)).isError).toBeUndefined();
+    const pointer = await call(agent.id, 'resource_create', { kind: 'pointer', data: {} });
+    expect(pointer.isError).toBe(true);
   });
 
   it('ends a chain of asks and answers between tasks after 6 messages', async () => {

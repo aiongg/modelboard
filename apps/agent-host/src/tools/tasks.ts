@@ -25,19 +25,19 @@ import {
   SessionRole,
   TASK_STATE_MAX,
   TASK_SUMMARY_MAX,
+  RESOURCE_TOOL_NAMES,
   TASK_TOOL_NAMES,
   TaskId,
   TaskListFilter,
   TaskTitle,
   taskKey,
   AskId,
-  CARD_TOOL_NAMES,
 } from '@modelboard/shared';
 import type { Agent, Task, TaskStatus, TurnEndKind } from '@modelboard/shared';
 import { z } from 'zod';
 import { defineHostTool } from '../runtime/agent-runtime.ts';
 import type { HostTool, ToolOutcome } from '../runtime/agent-runtime.ts';
-import { answering, ok } from './board.ts';
+import { answering, ok } from './resources.ts';
 import type { OpenAgentSpec } from './open-agents.ts';
 import { refusal } from './peer.ts';
 import { PeerUnreachableError } from './peer.ts';
@@ -48,7 +48,7 @@ import type { TaskBinding, TaskToolDeps } from './task-binding.ts';
 export const TASK_CREATE_MAX = 12;
 
 const CardInput = z.object({
-  kind: ItemKind.describe(`A card kind, as for ${CARD_TOOL_NAMES.create}`),
+  kind: ItemKind.describe(`A resource kind, as for ${RESOURCE_TOOL_NAMES.create}`),
   data: z.record(z.string(), z.unknown()).describe('Fields for the kind'),
   pinned: z.boolean().optional(),
   supersedes: ItemId.optional().describe('A card of this task the new one replaces'),
@@ -95,7 +95,7 @@ export const TASK_SPECS = {
   get: {
     name: TASK_TOOL_NAMES.get,
     description:
-      'The task packet of your task (or another of your project): brief, state, cards, asks, ' +
+      'The task packet of your task (or another of your project): brief, state, resources, asks, ' +
       'sub-tasks, dependencies and parent.',
     inputShape: { taskId: TaskId.optional().describe('Default your own task') },
   },
@@ -173,7 +173,7 @@ export const TASK_SPECS = {
     description:
       'Close your task. On a sub-task, close it yourself when its work is done. Close a ' +
       'top-level task only when the owner asks you to in the chat; many run for a long time. ' +
-      'done needs evidence: card ids of diffs, test results, PRs, findings, images or mockups ' +
+      'done needs evidence: resource ids of diffs, test results, PRs, findings, images or mockups ' +
       'on the task or its sub-tasks; every sub-task must be closed; dropped needs the reason ' +
       'in `summary`. A task the owner reviews goes to Review instead.',
     inputShape: CLOSE_INPUT,
