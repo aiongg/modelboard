@@ -31,6 +31,7 @@ import {
 } from '@modelboard/shared';
 import { SvelteMap } from 'svelte/reactivity';
 import { nowTimestamp } from '../core/clock.ts';
+import { catchupDueOnReturn, latestTime } from '../core/catchup.ts';
 import type { Loadable } from '../core/loadable.ts';
 import { NOT_LOADED } from '../core/loadable.ts';
 import {
@@ -403,14 +404,46 @@ export class TasksStore {
     }
   }
 
-  /** The owner opened the task: its report is read. */
+  /** The owner has the task on screen: its report is read. */
   markSeen(id: TaskId): void {
     const task = this.task(id);
-    if (!task || !isTaskUnread(task)) return;
+    if (task && isTaskUnread(task)) this.#pushSeen(task);
+  }
+
+  /** The owner leaves the task: `seenAt` says when they last had it on screen. */
+  markLeft(id: TaskId): void {
+    const task = this.task(id);
+    if (task) this.#pushSeen(task);
+  }
+
+  /**
+   * The task came on screen. After time away with something new since the catch-up was
+   * written, the catch-up refreshes; the old text shows, marked as updating, until it arrives.
+   */
+  async markShown(id: TaskId): Promise<void> {
+    const task = this.task(id);
+    if (!task) return;
+    const seenAt = task.seenAt;
+    this.#pushSeen(task);
+    if (!this.#details.has(id)) await this.loadDetail(id).catch(() => undefined);
+    const detail = this.#details.get(id);
+    if (!detail) return;
+    const activityAt = latestTime([
+      this.task(id)?.lastTurn?.at,
+      ...detail.sessions.map((s) => s.lastActivityAt),
+      ...detail.children.flatMap((c) => [c.lastTurn?.at, c.closedAt]),
+    ]);
+    const now = Date.now();
+    if (catchupDueOnReturn({ seenAt, activityAt, catchup: detail.catchup, now })) {
+      this.refreshCatchup(id, { quiet: true });
+    }
+  }
+
+  #pushSeen(task: Task): void {
     // A clock behind the server's would leave the task unread, and the page would write again.
     const now = nowTimestamp();
     const at = task.lastTurn && task.lastTurn.at > now ? task.lastTurn.at : now;
-    this.#deps.writes.push({ kind: 'seen', taskId: id, at });
+    this.#deps.writes.push({ kind: 'seen', taskId: task.id, at });
   }
 
   applyFeed(message: TaskFeedMessage, machine: MachineId | null): void {
@@ -476,14 +509,15 @@ export class TasksStore {
   /**
    * Asks for a fresh catch-up. The new text arrives as a `task.catchup` event; the answer only
    * says whether a run started. Nothing is saved across reloads: the owner can ask again.
+   * `quiet`: the app asked by itself, so "nothing new" and a failed request show no note.
    */
-  refreshCatchup(id: TaskId): void {
+  refreshCatchup(id: TaskId, { quiet = false }: { quiet?: boolean } = {}): void {
     if (this.#catchupAsks.get(id)?.state === 'sending') return;
     this.#catchupAsks.set(id, { state: 'sending' });
     this.#deps.gateway.refreshCatchup(id).then(
       (response) => {
         if (response.catchup) this.applyCatchup(response.catchup);
-        if (response.status !== 'nothing_new') {
+        if (response.status !== 'nothing_new' || quiet) {
           this.#catchupAsks.delete(id);
           return;
         }
@@ -493,7 +527,8 @@ export class TasksStore {
         }, NOTHING_NEW_MS);
       },
       () => {
-        this.#catchupAsks.set(id, { state: 'failed' });
+        if (quiet) this.#catchupAsks.delete(id);
+        else this.#catchupAsks.set(id, { state: 'failed' });
       },
     );
   }

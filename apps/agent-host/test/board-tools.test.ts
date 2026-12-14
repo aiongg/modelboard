@@ -18,6 +18,7 @@ import type { Timestamp } from '@modelboard/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { forwardedHostTools, hostTools } from '../src/tools/index.ts';
 import { LEGACY_TOOL_NAMES } from '../src/tools/legacy.ts';
+import { RETIRED_TASK_TOOLS } from '../src/tools/tasks.ts';
 
 const db = createDatabase({ dialect: 'sqlite', path: ':memory:' }).db;
 
@@ -68,11 +69,11 @@ describe('resource tools', () => {
       );
     let tools = toolsFor();
     const forwarded = forwardedHostTools(() => Promise.resolve({ text: '' }));
-    // The host still runs `report` and `ask` for workers on earlier releases; workers no longer
-    // offer them.
+    // The host still runs retired tools for workers on earlier releases; workers no longer offer
+    // them.
     expect(forwarded.map((t) => [t.name, t.description])).toEqual(
       tools
-        .filter((t) => !LEGACY_TOOL_NAMES.has(t.name) && !['report', 'ask'].includes(t.name))
+        .filter((t) => !LEGACY_TOOL_NAMES.has(t.name) && !RETIRED_TASK_TOOLS.has(t.name))
         .map((t) => [t.name, t.description]),
     );
     const create = tools.find((t) => t.name === 'resource_create');

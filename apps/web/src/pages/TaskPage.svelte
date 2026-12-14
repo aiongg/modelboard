@@ -207,9 +207,28 @@
       : null,
   );
 
-  // Opening the task reads its report.
+  let pageVisible = $state(document.visibilityState === 'visible');
+  const taskKnown = $derived(task !== undefined);
+
+  // The task on screen: coming to it (opening it, or the app shown again) may refresh its
+  // catch-up after time away; leaving it records when the owner last looked. Runs before the
+  // effect below, so the visit reads `seenAt` as it was before.
   $effect(() => {
-    if (task && isTaskUnread(task)) {
+    const id = taskId;
+    if (!pageVisible || !taskKnown) return;
+    untrack(() => {
+      void tasks.markShown(id);
+    });
+    return () => {
+      untrack(() => {
+        tasks.markLeft(id);
+      });
+    };
+  });
+
+  // Turns that end while the task is on screen are read.
+  $effect(() => {
+    if (pageVisible && task && isTaskUnread(task)) {
       untrack(() => {
         tasks.markSeen(taskId);
       });
@@ -249,6 +268,11 @@
 </script>
 
 <svelte:window onkeydown={onKeydown} />
+<svelte:document
+  onvisibilitychange={() => {
+    pageVisible = document.visibilityState === 'visible';
+  }}
+/>
 
 {#snippet header()}
   {#if task && project}
