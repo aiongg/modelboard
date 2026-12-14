@@ -39,7 +39,7 @@
     align-items: flex-start;
     gap: var(--space-2);
     padding: var(--space-3) var(--space-4);
-    font-size: var(--text-sm);
+    font-size: var(--text-chat);
   }
 
   .open {
@@ -49,5 +49,9 @@
     color: var(--color-accent);
     font: inherit;
     cursor: pointer;
+  }
+  /* Markdown is a size container: shrink-wrapped by the column's flex-start, it would get no width. */
+  .body :global(.markdown) {
+    align-self: stretch;
   }
 </style>

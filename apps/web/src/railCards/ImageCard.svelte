@@ -38,12 +38,12 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    font-size: var(--text-sm);
+    font-size: var(--text-chat);
   }
 
   code {
     color: var(--color-ink-muted);
     font-family: var(--font-mono);
-    font-size: var(--text-xs);
+    font-size: 0.86em;
   }
 </style>

@@ -46,7 +46,7 @@
 <style>
   .github-markdown {
     min-width: 0;
-    font-size: var(--text-sm);
+    font-size: var(--text-chat);
   }
 
   .text {

@@ -53,7 +53,7 @@
     align-items: baseline;
     gap: var(--space-2);
     margin: 0;
-    font-size: var(--text-md);
+    font-size: var(--text-chat);
     font-weight: var(--weight-medium);
   }
 
@@ -67,13 +67,13 @@
   }
 
   .text {
-    font-size: var(--text-sm);
+    font-size: var(--text-chat);
   }
 
   .label {
     margin: var(--space-2) 0 0;
     color: var(--color-ink-muted);
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
     font-weight: var(--weight-medium);
     letter-spacing: 0.04em;
     text-transform: uppercase;

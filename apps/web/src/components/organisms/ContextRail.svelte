@@ -293,7 +293,7 @@
     gap: var(--space-2);
     margin: 0 0 var(--space-1);
     color: var(--color-ink-muted);
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
     font-weight: var(--weight-medium);
     letter-spacing: 0.04em;
     text-transform: uppercase;
@@ -321,7 +321,7 @@
     align-items: center;
     gap: var(--space-1);
     color: var(--color-ink-muted);
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
   }
 
   .count {
@@ -345,7 +345,7 @@
     background: transparent;
     color: var(--color-ink);
     font: inherit;
-    font-size: var(--text-sm);
+    font-size: var(--text-chat);
     text-align: left;
     cursor: pointer;
   }
@@ -389,13 +389,13 @@
     border-radius: var(--radius-sm);
     background: var(--color-accent-soft);
     color: var(--color-accent);
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
   }
 
   .age {
     flex: none;
     color: var(--color-ink-muted);
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
   }
 
   .add-form {
@@ -411,7 +411,7 @@
     background: var(--color-surface);
     color: var(--color-ink);
     font: inherit;
-    font-size: var(--text-sm);
+    font-size: var(--text-chat);
   }
 
   .muted {
@@ -437,7 +437,7 @@
     flex: 1;
     min-width: 0;
     overflow: hidden;
-    font-size: var(--text-sm);
+    font-size: var(--text-chat);
     font-weight: var(--weight-medium);
     text-overflow: ellipsis;
     white-space: nowrap;
