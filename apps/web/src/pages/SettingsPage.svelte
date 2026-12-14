@@ -4,7 +4,9 @@
     MachineId,
     MachineSummary,
     UpdateSettingsPatch,
+    ProjectColor,
     ProjectId,
+    ProjectKey,
   } from '@modelboard/shared';
   import { untrack } from 'svelte';
   import Dialog from '../components/atoms/Dialog.svelte';
@@ -13,6 +15,7 @@
   import BoardSettings from '../components/organisms/BoardSettings.svelte';
   import HubLinkSettings from '../components/organisms/HubLinkSettings.svelte';
   import IdleChatSettings from '../components/organisms/IdleChatSettings.svelte';
+  import ProjectsSettings from '../components/organisms/ProjectsSettings.svelte';
   import NotificationSettings from '../components/organisms/NotificationSettings.svelte';
   import MachinesSettings from '../components/organisms/MachinesSettings.svelte';
   import SettingsScreen from '../components/organisms/SettingsScreen.svelte';
@@ -34,6 +37,7 @@
     getLayoutStore,
     getMachinesStore,
     getPairingStore,
+    getProjectsStore,
     getPushStore,
     getRouter,
     getSettingsStore,
@@ -59,6 +63,7 @@
   const hubLink = getHubLinkStore();
   const accounts = getAccountsStore();
   const push = getPushStore();
+  const projects = getProjectsStore();
 
   $effect(() => {
     if (current === 'notifications') void push.load();
@@ -205,6 +210,18 @@
       <IdleChatSettings settings={settings.settings} onChange={update} />
     {:else if current === 'board'}
       <BoardSettings settings={settings.settings} onChange={update} />
+    {:else if current === 'projects'}
+      <ProjectsSettings
+        projects={projects.recent.map((p) => ({
+          id: p.id,
+          label: projects.label(p),
+          path: projects.pathOf(p),
+          key: p.key,
+          color: p.color,
+        }))}
+        onSave={(id: ProjectId, patch: { key?: ProjectKey; color?: ProjectColor }) =>
+          projects.edit(id, patch)}
+      />
     {:else if current === 'machines'}
       <MachinesSettings
         machines={machines.list}

@@ -12,6 +12,7 @@ export const SETTINGS_SECTIONS = [
   'accounts',
   'idle',
   'board',
+  'projects',
   'machines',
   'notifications',
 ] as const;
