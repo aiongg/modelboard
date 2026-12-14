@@ -49,6 +49,7 @@ import { nextZ } from '../domain/board-item.ts';
 import { ConflictError, InvalidInputError, NotFoundError } from '../domain/errors.ts';
 import type { Repositories } from '../domain/ports.ts';
 import { decideClose } from '../domain/task.ts';
+import { makeCatchupUseCases, publicCatchup } from './catchups.ts';
 import type { CoreDeps } from './deps.ts';
 
 /** Project events a transaction produced, published once it committed. */
@@ -156,7 +157,8 @@ const leaveBoard = async (
 const briefOf = async (r: Repositories, id: TaskId): Promise<NoteItem | null> =>
   (await r.items.listByTasks([id])).find((item): item is NoteItem => item.kind === 'note') ?? null;
 
-export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: CoreDeps) => {
+export const makeTaskUseCases = (deps: CoreDeps) => {
+  const { repos, tx, clock, events, boardEvents } = deps;
   /** Runs `work` in a transaction, then publishes what it produced. */
   const commit = async <T>(work: (r: Repositories, out: Published) => Promise<T>): Promise<T> => {
     const { result, out } = await tx.run(async (r) => {
@@ -171,6 +173,8 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
   };
 
   return {
+    ...makeCatchupUseCases(deps),
+
     /**
      * Every project's open tasks with what their statuses derive from, the latest chats, and
      * the start of each task's brief: what the side nav and the board list.
@@ -237,8 +241,8 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
     },
 
     getTask: async (id: TaskId): Promise<TaskDetailResponse> => {
-      const [task, cards, asks, children, dependencies, sessions, journalLines] = await Promise.all(
-        [
+      const [task, cards, asks, children, dependencies, sessions, journalLines, catchup] =
+        await Promise.all([
           repos.tasks.findById(id),
           repos.items.listByTasks([id]),
           repos.asks.listByTasks([id], false),
@@ -246,11 +250,20 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
           repos.taskDependencies.listByTasks([id]),
           repos.agents.listByTasks([id]),
           repos.taskEvents.listByTask(id, TASK_JOURNAL_PAGE),
-        ],
-      );
+          repos.taskCatchups.find(id),
+        ]);
       if (!task) throw new NotFoundError('task', id);
       const dependsOn = await repos.tasks.findByIds(dependencies.map((d) => d.dependsOnId));
-      return { task, cards, asks, children, dependsOn, sessions, journal: journalLines };
+      return {
+        task,
+        cards,
+        asks,
+        children,
+        dependsOn,
+        sessions,
+        journal: journalLines,
+        catchup: catchup ? publicCatchup(catchup) : null,
+      };
     },
 
     /**

@@ -226,6 +226,18 @@ export interface TaskEventsTable {
   payload: string;
 }
 
+/** A task's catch-up and its refresh cursor; see migration 0019. */
+export interface TaskCatchupsTable {
+  task_id: string;
+  text: string;
+  updated_at: string | null;
+  updated_by: string | null;
+  /** JSON object. */
+  covers: string;
+  refresh_started_at: string | null;
+  refresh_error: string | null;
+}
+
 /** The owner's board: one row per filled slot. */
 export interface BoardSlotsTable {
   slot_index: number;
@@ -251,6 +263,7 @@ export interface Database {
   task_dependencies: TaskDependenciesTable;
   asks: AsksTable;
   task_events: TaskEventsTable;
+  task_catchups: TaskCatchupsTable;
   board_slots: BoardSlotsTable;
   search_docs: SearchDocsTable;
 }

@@ -44,6 +44,9 @@ export { SPAWN_MAX } from './application/spawn-agents.ts';
 export type { SpawnAgents, SpawnAgentSpec } from './application/spawn-agents.ts';
 export type { ProjectUseCases } from './application/projects.ts';
 export type { TaskUseCases } from './application/tasks.ts';
+export type { CatchupUseCases } from './application/catchups.ts';
+export { NO_COVERS, parseCovers } from './domain/catchup.ts';
+export type { CatchupCovers, StoredCatchup } from './domain/catchup.ts';
 export { briefExcerpt, feedAgent } from './application/tasks.ts';
 export {
   latestSession,

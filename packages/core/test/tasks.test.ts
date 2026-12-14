@@ -661,3 +661,30 @@ describe('task chats', () => {
     ]);
   });
 });
+
+describe('catch-ups', () => {
+  it('writes the text, publishes it, and keeps the refresh cursor across writes', async () => {
+    const task = await create('Catch me up');
+    const agent = await session(task.id);
+    expect(await useCases.tasks.getCatchup(task.id)).toBeNull();
+
+    const written = await useCases.tasks.writeCatchup(task.id, '- decide X', agent);
+    expect(published.at(-1)).toEqual({ type: 'task.catchup', catchup: written });
+    expect(await useCases.tasks.getCatchup(task.id)).toEqual(written);
+    expect(written).toMatchObject({ text: '- decide X', updatedBy: agent });
+
+    const at = new Date().toISOString() as Timestamp;
+    const stored = await t.deps.repos.taskCatchups.find(task.id);
+    await t.deps.repos.taskCatchups.save({
+      ...(stored as NonNullable<typeof stored>),
+      covers: { chats: { [agent]: at }, until: at },
+    });
+    await useCases.tasks.writeCatchup(task.id, 'new text', 'owner');
+    expect((await t.deps.repos.taskCatchups.find(task.id))?.covers).toEqual({
+      chats: { [agent]: at },
+      until: at,
+    });
+    expect((await useCases.tasks.getTask(task.id)).catchup?.text).toBe('new text');
+    await expect(useCases.tasks.writeCatchup(newTaskId(), 'x', 'owner')).rejects.toThrow();
+  });
+});

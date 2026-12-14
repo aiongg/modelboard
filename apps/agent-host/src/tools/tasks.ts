@@ -9,6 +9,7 @@ import {
   ASK_TEXT_MAX,
   AskKind,
   AskOptionId,
+  CatchupText,
   CloseOutcome,
   deriveTaskStatus,
   Effort,
@@ -110,6 +111,22 @@ export const TASK_SPECS = {
       cards: z.array(CardInput).max(20).optional(),
       waitsOnChildren: z.boolean().optional(),
     },
+  },
+  catchupUpdate: {
+    name: TASK_TOOL_NAMES.catchupUpdate,
+    description:
+      'Rewrite your task’s catch-up: the text at the top of the task’s right panel that the owner ' +
+      'reads after hours away to see what they should know. Send the whole text; it replaces the ' +
+      'current one, which task_get shows. Curated, not a log: only what the owner should look at ' +
+      'or act on. Decisions first: each decision the owner should make or review, including ones ' +
+      'you made that they should check, written out with enough context to understand it and ' +
+      'your recommendation with a short reason. Don’t give them options to pick from; they ' +
+      'answer in the chat. Then, as needed: problems and blockers; sub-tasks done since the owner ' +
+      'last looked, and those still open, one line each with their key; outputs worth opening ' +
+      '(documents, screenshots, mockups) with their paths. Leave out routine progress and ' +
+      'anything superseded. Markdown, short lines, no tables, about 25 lines at most. Update it ' +
+      'when something the owner should know changes, and before you hand off or close.',
+    inputShape: { text: CatchupText },
   },
   ask: {
     name: TASK_TOOL_NAMES.ask,
@@ -456,6 +473,15 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
             ...(waitsOnChildren !== undefined && { waitsOnChildren }),
           });
           return ok({ reported: true, cards: posted });
+        }),
+    }),
+    defineHostTool({
+      ...TASK_SPECS.catchupUpdate,
+      handler: ({ text }) =>
+        answering(async () => {
+          const taskId = await binding.ownTask();
+          const catchup = await deps.tasks.writeCatchup(taskId, text, agentId);
+          return ok({ updated: true, updatedAt: catchup.updatedAt });
         }),
     }),
     defineHostTool({

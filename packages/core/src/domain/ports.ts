@@ -42,6 +42,7 @@ import type {
   ProjectEvent,
   ProjectId,
 } from '@modelboard/shared';
+import type { StoredCatchup } from './catchup.ts';
 
 export interface ProjectRepository {
   /** Newest lastOpenedAt first. */
@@ -321,6 +322,16 @@ export interface TaskEventRepository {
   moveToTask(from: TaskId, to: TaskId): Promise<void>;
 }
 
+export interface TaskCatchupRepository {
+  find(taskId: TaskId): Promise<StoredCatchup | undefined>;
+  /** The catch-ups that exist among `taskIds`, in one query. */
+  findMany(taskIds: readonly TaskId[]): Promise<StoredCatchup[]>;
+  /** Stores the whole row, replacing the one the task had. */
+  save(catchup: StoredCatchup): Promise<void>;
+  /** Ends every refresh in progress: the host calls it at start, when none can still run. */
+  clearRefreshes(): Promise<void>;
+}
+
 export interface BoardSlotRepository {
   /** Filled slots by index. */
   list(): Promise<BoardSlot[]>;
@@ -357,6 +368,7 @@ export interface Repositories {
   taskDependencies: TaskDependencyRepository;
   asks: AskRepository;
   taskEvents: TaskEventRepository;
+  taskCatchups: TaskCatchupRepository;
   boardSlots: BoardSlotRepository;
   search: SearchRepository;
 }
