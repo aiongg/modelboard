@@ -6,7 +6,7 @@
   import { groupTranscript } from '../../lib/core/transcript.ts';
   import type { ToolStep } from '../../lib/core/transcript.ts';
   import Icon from '../atoms/Icon.svelte';
-  import StatusDot from '../atoms/StatusDot.svelte';
+  import StatusIcon from '../atoms/StatusIcon.svelte';
   import AssistantText from './AssistantText.svelte';
   import ToolCallRow from './ToolCallRow.svelte';
 
@@ -78,11 +78,7 @@
     <span class="kind"><Icon icon={Bot} size={13} /></span>
     <span class="name">{subagentTitle(subagent)}</span>
     <span class="summary">{subagent.description ?? ''}</span>
-    {#if subagent.status === 'running'}
-      <StatusDot tone="busy" />
-    {:else if subagent.status === 'failed'}
-      <StatusDot tone="danger" />
-    {/if}
+    <StatusIcon state={subagent.status === 'running' ? 'working' : 'done'} />
     {#if stats}<span class="stats">{stats}</span>{/if}
   </button>
   {#if expanded}

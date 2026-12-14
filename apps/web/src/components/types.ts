@@ -35,6 +35,7 @@ import type { WrittenItem } from '../lib/core/boardWrites.ts';
 import type { FileRef } from '../lib/core/fileRefs.ts';
 import type { ItemChip } from '../lib/core/itemChips.ts';
 import type { Loadable } from '../lib/core/loadable.ts';
+import type { StatusState } from '../lib/core/statusState.ts';
 import type { FileShown } from '../lib/state/filesStore.svelte.ts';
 import type { ColdLimits } from '../lib/core/pickup.ts';
 import type { OpenInRail, RailTarget } from '../lib/core/railStack.ts';
@@ -402,8 +403,6 @@ export interface NavItemView {
   readonly path: string | null;
   readonly title: string;
   readonly status: TaskStatus;
-  /** A report the owner has not opened. */
-  readonly unread: boolean;
   /** On the board. */
   readonly pinned: boolean;
   /** ISO time of the last activity, as Recent orders by. */
@@ -521,7 +520,6 @@ export interface RailTaskRow {
   readonly path: string;
   readonly title: string;
   readonly status: TaskStatus;
-  readonly unread: boolean;
   /** How deep it sits under the shown task; 0 for a direct sub-task. */
   readonly depth: number;
   /** "3h": since it last changed. */
@@ -543,9 +541,7 @@ export interface RailCardRow {
 export interface RailChatRow {
   readonly id: AgentId;
   readonly title: string;
-  /** "working", "needs you", "failed"; idle chats show none. */
-  readonly status: string;
-  readonly tone: StatusTone;
+  readonly state: StatusState;
   /** Since its last activity: "5m". */
   readonly age: string;
   /** The chat the middle column shows. */

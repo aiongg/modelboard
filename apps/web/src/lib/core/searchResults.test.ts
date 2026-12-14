@@ -14,7 +14,6 @@ const row = (id: TaskId | AgentId, kind: 'task' | 'chat', title: string): NavIte
   path: kind === 'task' ? '7' : null,
   title,
   status: 'working',
-  unread: false,
   pinned: false,
   activityAt: '2026-01-01T00:00:00.000Z',
 });

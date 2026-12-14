@@ -1,6 +1,6 @@
 import type { ProjectId } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
-import { homeList, homeState, projectChoices } from './homeList.ts';
+import { homeList, projectChoices } from './homeList.ts';
 
 describe('homeList', () => {
   it('puts pinned rows first in board order, then the rest by latest activity', () => {
@@ -13,17 +13,6 @@ describe('homeList', () => {
     const { pinned, rest } = homeList(rows);
     expect(pinned.map((r) => r.id)).toEqual(['pin1', 'pin2']);
     expect(rest.map((r) => r.id)).toEqual(['new', 'old']);
-  });
-});
-
-describe('homeState', () => {
-  it('maps the task statuses to working, to do and idle', () => {
-    expect(homeState('working')).toBe('working');
-    expect(homeState('queued')).toBe('working');
-    expect(homeState('todo')).toBe('todo');
-    for (const status of ['asks_you', 'review', 'stalled', 'waiting', 'reported'] as const) {
-      expect(homeState(status)).toBe('idle');
-    }
   });
 });
 
