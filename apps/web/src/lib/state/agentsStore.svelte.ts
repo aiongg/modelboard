@@ -106,7 +106,7 @@ export class AgentsStore {
   readonly #unconfirmed = new SvelteSet<AgentId>();
   /** Forks whose transcript the server has not put in place: their messages wait for it. */
   readonly #forking = new SvelteSet<AgentId>();
-  readonly #stopping = new Set<AgentId>();
+  readonly #stopping = new SvelteSet<AgentId>();
   /** Messages another write delivers (`showOutgoing`). */
   readonly #shown = new SvelteSet<MessageId>();
   readonly #loading = new SvelteMap<AgentId, Promise<void>>();

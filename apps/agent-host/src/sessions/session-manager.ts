@@ -38,7 +38,7 @@ import type {
   RuntimeSession,
   TurnResultContent,
 } from '../runtime/agent-runtime.ts';
-import type { AgentRecords, MarkContent, UserMessageMark } from './agent-records.ts';
+import type { AgentRecords, UserMessageMark } from './agent-records.ts';
 import { messageBlockStarts } from '../runtime/agent-runtime.ts';
 import { SessionFileIndex } from '../runtime/session-file.ts';
 import { promptText, userPrompt } from './attachments.ts';
@@ -322,7 +322,7 @@ export class SessionManager {
       midTurn: false,
     };
     // Written as going into the turn right away, so it never shows as queued first.
-    let intoTurn = false;
+    let intoTurn: boolean;
     try {
       await this.#ready(agent.id, state);
       intoTurn = input.handoff !== true && this.#takesNow(state);

@@ -91,6 +91,7 @@ describe('SdkNormalizer', () => {
 
     expect(out).toEqual([
       { type: 'session', sessionId: 's1' },
+      { type: 'step' },
       { type: 'delta', entryId: 'msg_1:0', kind: 'thinking', text: 'Hm' },
       { type: 'entry', entry: { id: 'msg_1:0', kind: 'thinking', text: 'Hm' } },
       { type: 'delta', entryId: 'msg_1:1', kind: 'text', text: 'Look' },
