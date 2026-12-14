@@ -125,25 +125,11 @@
     onEnd: () => undefined,
   });
 
-  // Side nav lists.
+  // Side nav: one list, pinned first.
   let query = $state('');
   let projectFilter = $state<ProjectId | null>(null);
-  /** Recent as last shown, so rows keep their places. */
-  let shownRecent = $state.raw<readonly string[]>([]);
   const listed = $derived(views.listed(projectFilter));
-  const recent = $derived(views.recent(listed, shownRecent));
-  $effect(() => {
-    const ids = recent.map((r) => r.id);
-    untrack(() => {
-      if (ids.length !== shownRecent.length || ids.some((id, i) => id !== shownRecent[i])) {
-        shownRecent = ids;
-      }
-    });
-  });
-  const todos = $derived(
-    listed.filter((r) => r.view.ref.kind === 'task' && r.view.status === 'todo').map((r) => r.view),
-  );
-  const all = $derived(listed.map((r) => r.view));
+  const homeRows = $derived(views.home(listed));
   const search = getSearchStore();
   $effect(() => {
     search.set(query, projectFilter);
@@ -152,7 +138,7 @@
     if (query.trim() === '') return [];
     return mergeSearchResults(views.search(listed, query), search.hits, views.hitResolver());
   });
-  const chips = $derived(views.chips(views.listed(null)));
+  const projectOptions = $derived(views.projectOptions());
   const currentId = $derived(
     page.kind === 'task'
       ? navKey('task', page.taskId)
@@ -285,14 +271,13 @@
       query = next;
     }}
     searchHint={searchKeys?.text}
-    projects={chips}
+    projects={projectOptions}
     {projectFilter}
     onProjectFilter={(id: ProjectId | null) => {
       projectFilter = id;
     }}
-    {recent}
-    {todos}
-    {all}
+    pinned={homeRows.pinned}
+    rest={homeRows.rest}
     {results}
     searchPending={search.pending}
     onSelect={open}

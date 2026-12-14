@@ -492,13 +492,14 @@ export interface LoadedTileSlot extends BoardTileSlot {
   readonly tile: TaskTileView;
 }
 
-/** A project as a filter chip. */
-export interface ProjectChipView {
+/** A project in the project filter. */
+export interface ProjectOptionView {
   readonly id: ProjectId;
   readonly key: string;
   readonly color: ProjectColor;
-  /** The folder name, for the chip's tooltip. */
-  readonly label: string;
+  /** The folder name. */
+  readonly name: string;
+  readonly lastOpenedAt: string;
 }
 
 /** Who closed a task, as the Closed filter groups them. */

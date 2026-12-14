@@ -14,20 +14,24 @@ import type {
   ClosedBy,
   ClosedTaskView,
   NavItemView,
-  ProjectChipView,
+  ProjectOptionView,
 } from '../components/types.ts';
-import { recentOrder } from '../lib/core/recent.ts';
+import { homeList } from '../lib/core/homeList.ts';
 import { baseName } from '../lib/core/tabs.ts';
 import { formatElapsed } from '../lib/core/usage.ts';
 import type { BoardSlotsStore } from '../lib/state/boardSlotsStore.svelte.ts';
 import type { ProjectsStore } from '../lib/state/projectsStore.svelte.ts';
 import { navKey, type TasksStore } from '../lib/state/tasksStore.svelte.ts';
 
-/** A nav row with what Recent orders it by. */
+/** A nav row with what the lists order and pick it by. */
 interface Listed {
   readonly view: NavItemView;
   /** Last opened here or changed, whichever is later. */
   readonly at: string;
+  /** A chat or a task that is not a sub-task. */
+  readonly topLevel: boolean;
+  /** Its board slot; null when not pinned. */
+  readonly slot: number | null;
 }
 
 const later = (a: string | null, b: string): string => (a !== null && a > b ? a : b);
@@ -80,6 +84,8 @@ export class TaskNavViews {
         activityAt: activity,
       },
       at,
+      topLevel: task.parentId === null,
+      slot: this.#slots.slotOf(ref),
     };
   }
 
@@ -105,6 +111,8 @@ export class TaskNavViews {
         activityAt: activity,
       },
       at,
+      topLevel: true,
+      slot: this.#slots.slotOf(ref),
     };
   }
 
@@ -119,14 +127,14 @@ export class TaskNavViews {
       .sort((a, b) => b.at.localeCompare(a.at));
   }
 
-  /** Recent, ordered by `recentOrder` against the rows shown before. */
-  recent(listed: readonly Listed[], previous: readonly string[]): NavItemView[] {
-    const byId = new Map(listed.map((r) => [r.view.id, r.view]));
-    // To-dos have their own section.
-    const candidates = listed
-      .filter((r) => r.view.ref.kind === 'chat' || r.view.status !== 'todo')
-      .map((r) => ({ key: r.view.id, at: r.at, asks: r.view.status === 'asks_you' }));
-    return recentOrder(candidates, previous).flatMap((key) => byId.get(key) ?? []);
+  /** Home: open chats and top-level tasks, pinned ones (sub-tasks too) first. */
+  home(listed: readonly Listed[]): { pinned: NavItemView[]; rest: NavItemView[] } {
+    const { pinned, rest } = homeList(
+      listed
+        .filter((r) => r.topLevel || r.slot !== null)
+        .map((r) => ({ view: r.view, activityAt: r.view.activityAt, slot: r.slot })),
+    );
+    return { pinned: pinned.map((r) => r.view), rest: rest.map((r) => r.view) };
   }
 
   /** Rows whose key or title holds every word of `query`. */
@@ -162,14 +170,15 @@ export class TaskNavViews {
     };
   }
 
-  /** Projects with open tasks or chats, then the other open tabs, as filter chips. */
-  chips(listed: readonly Listed[]): ProjectChipView[] {
-    const ids = new Set<ProjectId>(listed.map((r) => r.view.projectId));
-    for (const tab of this.#projects.tabs) ids.add(tab.id);
-    return [...ids]
-      .flatMap((id) => this.#projects.all.get(id) ?? [])
-      .sort((a, b) => a.key.localeCompare(b.key))
-      .map((p) => ({ id: p.id, key: p.key, color: p.color, label: baseName(p.path) }));
+  /** Every project, for the project filter. */
+  projectOptions(): ProjectOptionView[] {
+    return [...this.#projects.all.values()].map((p) => ({
+      id: p.id,
+      key: p.key,
+      color: p.color,
+      name: baseName(p.path),
+      lastOpenedAt: p.lastOpenedAt,
+    }));
   }
 
   closedRow(task: Task, now: number): ClosedTaskView | undefined {
