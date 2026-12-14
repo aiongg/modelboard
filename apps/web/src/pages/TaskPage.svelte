@@ -115,9 +115,7 @@
   const draftKey = $derived(chosen === 'new' ? newChatDraftKey(taskId) : todoDraftKey(taskId));
 
   const chatTask = $derived(
-    sessionId === null
-      ? undefined
-      : transcriptTaskView({ tasks, asks }, taskId, sessionId, railNav.open),
+    sessionId === null ? undefined : transcriptTaskView({ asks }, sessionId, railNav.open),
   );
 
   $effect(() => {
