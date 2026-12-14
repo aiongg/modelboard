@@ -1,22 +1,26 @@
 <script lang="ts">
-  import type { AgentId, ItemId, ProjectId } from '@modelboard/shared';
+  import type { AgentId, ItemId, ProjectId, TaskId } from '@modelboard/shared';
   import { untrack } from 'svelte';
   import AgentChat from '../components/organisms/AgentChat.svelte';
   import type { TranscriptTaskView } from '../components/types.ts';
-  import { chatViewPath } from '../lib/routing/routes.ts';
+  import { writtenTaskIds } from '../lib/core/boardWrites.ts';
+  import { chatViewPath, taskPath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
     getBoardStores,
     getCommandsStore,
+    getFilesStores,
     getMachinesStore,
     getProjectsStore,
     getRouter,
     getSettingsStore,
+    getTasksStore,
     getUploadsStore,
   } from '../lib/state/context.ts';
   import { agentChatActions, agentChatData, quotaSources } from './agentChat.ts';
   import { chatFileLinks } from './fileLinks.ts';
   import { agentUploadActions } from './fileUploads.ts';
+  import type { WrittenLookup } from './itemChips.ts';
 
   /**
    * One session's chat in the main column of a task or chat view, over today's stores, under
@@ -42,7 +46,23 @@
   const router = getRouter();
   const projects = getProjectsStore();
 
+  const tasks = getTasksStore();
+  const filesStores = getFilesStores();
+
   const board = $derived(boards.get(projectId));
+  /** The session's task; null in a chat. */
+  const ownTask = $derived(tasks.agent(agentId)?.taskId ?? null);
+
+  const written: WrittenLookup = {
+    get board() {
+      return board;
+    },
+    card: (id) => tasks.card(id),
+    get ownTask() {
+      return ownTask;
+    },
+    imageUrl: (path) => filesStores.get(projectId).rawUrl(path),
+  };
 
   $effect(() => {
     board.ensureLoaded();
@@ -57,13 +77,36 @@
       agentId,
       projectId,
       uploads,
+      written,
       () => projects.machineOf(projectId),
       quotaFrom.name,
     ),
   );
 
+  // The chips of a turn's resources read their tasks' resources, also another task's.
+  const requested = new Set<TaskId>();
+  $effect(() => {
+    const ids = writtenTaskIds(chat.entries);
+    untrack(() => {
+      for (const id of ids) {
+        if (requested.has(id) || tasks.detail(id)) continue;
+        requested.add(id);
+        void tasks.loadDetail(id).catch(() => undefined);
+      }
+    });
+  });
+
+  /**
+   * Opens a resource in the rail beside the chat; one of another task (a chat's go to the Notes
+   * to-do) on that task's page.
+   */
   function openItem(itemId: ItemId) {
-    task?.onOpenInRail?.({ kind: 'card', cardId: itemId });
+    const home = tasks.card(itemId)?.taskId ?? null;
+    if (home !== null && (home !== ownTask || !task?.onOpenInRail)) {
+      router.navigate(`${taskPath(home)}?card=${itemId}`);
+    } else {
+      task?.onOpenInRail?.({ kind: 'card', cardId: itemId });
+    }
   }
 
   const actions = $derived(

@@ -210,6 +210,15 @@ export class TasksStore {
     return this.#details.get(id);
   }
 
+  /** A card of a task whose view data is loaded. */
+  card(id: ItemId): BoardItem | undefined {
+    for (const detail of this.#details.values()) {
+      const card = detail.cards.find((c) => c.id === id);
+      if (card) return card;
+    }
+    return undefined;
+  }
+
   /** Reads the task view's data; the owner's card writes not sent yet show over its cards. */
   async loadDetail(id: TaskId): Promise<void> {
     const detail = await this.#deps.gateway.getTask(id);

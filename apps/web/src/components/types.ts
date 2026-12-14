@@ -113,6 +113,8 @@ export interface ItemChipView extends ItemChip {
   readonly icon: IconComponent;
   /** Present until the file the item shows has been uploaded. */
   readonly upload?: ChipUpload | undefined;
+  /** An image resource's picture URL: the chat shows a thumbnail in place of the chip. */
+  readonly image?: string | undefined;
 }
 
 /** Everything a chat shows about one agent; built by the page from the stores. */
@@ -127,8 +129,8 @@ export interface AgentChatData {
   readonly attachments: readonly ItemChipView[];
   /** The chip for an item attached to a message in the transcript. */
   readonly sentChip: (attached: AttachedItem) => ItemChipView;
-  /** The chip for an item a turn created or changed with the board tools. */
-  readonly writtenChip: (written: WrittenItem) => ItemChipView;
+  /** The chip for a resource a turn created or changed; null leaves it out. */
+  readonly writtenChip: (written: WrittenItem) => ItemChipView | null;
   /** Messages sent from this device that the server has not echoed yet. */
   readonly outbox: readonly OutgoingMessage[];
   /** The transcript has been fetched. */

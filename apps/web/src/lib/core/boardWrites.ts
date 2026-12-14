@@ -8,6 +8,8 @@ import {
   ItemKind,
   noteFirstLine,
   RESOURCE_TOOL_NAMES,
+  TaskId,
+  type AgentEntry,
   type ToolResult,
 } from '@modelboard/shared';
 
@@ -19,6 +21,8 @@ export interface WrittenItem {
   readonly itemId: ItemId;
   readonly kind: ItemKind | null;
   readonly title: string | null;
+  /** The task a create put it in, from the call's answer; null when the answer did not say. */
+  readonly taskId: TaskId | null;
 }
 
 /** What one finished board tool call did to the board, as far as chips care. */
@@ -70,6 +74,11 @@ const itemIdOf = (value: unknown): ItemId | null => {
   return result.success ? result.data : null;
 };
 
+const taskIdOf = (value: unknown): TaskId | null => {
+  const result = TaskId.safeParse(value);
+  return result.success ? result.data : null;
+};
+
 const kindOf = (value: unknown): ItemKind | null => {
   const result = ItemKind.safeParse(value);
   return result.success ? result.data : null;
@@ -116,7 +125,12 @@ export const boardWrite = ({ name, input, result }: ToolCall): BoardWrite | null
       const kind = kindOf(answer?.['kind']) ?? kindOf(args['kind']);
       return {
         type: 'wrote',
-        item: { itemId, kind, title: titleFrom(kind, asRecord(args['data'])) },
+        item: {
+          itemId,
+          kind,
+          title: titleFrom(kind, asRecord(args['data'])),
+          taskId: taskIdOf(answer?.['taskId']),
+        },
       };
     }
     case 'update': {
@@ -127,7 +141,7 @@ export const boardWrite = ({ name, input, result }: ToolCall): BoardWrite | null
       const kind = kindOf(answer?.['kind']);
       return {
         type: 'wrote',
-        item: { itemId, kind, title: titleFrom(kind, asRecord(args['data'])) },
+        item: { itemId, kind, title: titleFrom(kind, asRecord(args['data'])), taskId: null },
       };
     }
     case 'delete': {
@@ -135,4 +149,15 @@ export const boardWrite = ({ name, input, result }: ToolCall): BoardWrite | null
       return itemId === null ? null : { type: 'deleted', itemId };
     }
   }
+};
+
+/** The tasks whose resources the transcript's resource tool calls created. */
+export const writtenTaskIds = (entries: readonly AgentEntry[]): TaskId[] => {
+  const ids = new Set<TaskId>();
+  for (const entry of entries) {
+    if (entry.kind !== 'tool_call') continue;
+    const write = boardWrite(entry);
+    if (write?.type === 'wrote' && write.item.taskId !== null) ids.add(write.item.taskId);
+  }
+  return [...ids];
 };

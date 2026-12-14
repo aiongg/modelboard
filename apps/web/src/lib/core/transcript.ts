@@ -226,6 +226,7 @@ export const groupTranscript = ({
         itemId: write.item.itemId,
         kind: write.item.kind ?? before?.kind ?? null,
         title: write.item.title ?? before?.title ?? null,
+        taskId: write.item.taskId ?? before?.taskId ?? null,
       });
     }
   };

@@ -8,6 +8,7 @@ import type {
 } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
 import { formatCost, formatElapsed, formatTokens, isCacheExpired } from './usage.ts';
+import { writtenTaskIds } from './boardWrites.ts';
 import { PROVISIONAL_SEQ_MIN } from '@modelboard/shared';
 import {
   groupTranscript,
@@ -324,11 +325,44 @@ describe('board items a turn wrote', () => {
     ]);
     expect(written(groups)).toEqual([
       [
-        { itemId: itemId(1), kind: 'note', title: 'Plan' },
-        { itemId: itemId(2), kind: 'note', title: 'Shopping' },
+        { itemId: itemId(1), kind: 'note', title: 'Plan', taskId: null },
+        { itemId: itemId(2), kind: 'note', title: 'Shopping', taskId: null },
       ],
-      [{ itemId: itemId(1), kind: 'note', title: 'Plan v2' }],
+      [{ itemId: itemId(1), kind: 'note', title: 'Plan v2', taskId: null }],
     ]);
+  });
+
+  it('keeps the task each resource went to, from the create through later updates', () => {
+    const taskId = '00000000-0000-4000-8000-000000000201';
+    const call = (id: string, name: string, input: object, answer: object): AgentEntry => ({
+      ...base(id),
+      kind: 'tool_call',
+      toolUseId: `use-${id}`,
+      name: `mcp__modelboard__${name}`,
+      input,
+      parentToolUseId: null,
+      subagent: null,
+      result: { text: JSON.stringify(answer), isError: false },
+    });
+    const image = { kind: 'image', data: { path: 'shots/a.png' } };
+    const entries = [
+      user('u1'),
+      call('c1', 'resource_create', image, { resourceId: itemId(1), kind: 'image', taskId }),
+      call('c2', 'card_create', image, { cardId: itemId(2), kind: 'image', taskId }),
+      call('c3', 'resource_create', image, { resourceId: itemId(3), kind: 'image', taskId }),
+      call('u3', 'resource_update', { resourceId: itemId(3), data: { caption: 'B' } }, {}),
+      call('d2', 'resource_delete', { resourceId: itemId(2) }, { deleted: true }),
+      call('u4', 'resource_update', { resourceId: itemId(4), data: { text: 'x' } }, {}),
+      text('t1'),
+    ];
+    expect(written(groupTranscript({ entries }))).toEqual([
+      [
+        { itemId: itemId(1), kind: 'image', title: null, taskId },
+        { itemId: itemId(3), kind: 'image', title: null, taskId },
+        { itemId: itemId(4), kind: null, title: null, taskId: null },
+      ],
+    ]);
+    expect(writtenTaskIds(entries)).toEqual([taskId]);
   });
 });
 

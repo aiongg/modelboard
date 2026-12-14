@@ -9,6 +9,7 @@
     PermissionRequestId,
   } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import type { FileRef } from '../../lib/core/fileRefs.ts';
   import type { WrittenItem } from '../../lib/core/boardWrites.ts';
   import { messageSender } from '../../lib/core/transcript.ts';
@@ -17,6 +18,7 @@
   import Icon from '../atoms/Icon.svelte';
   import Spinner from '../atoms/Spinner.svelte';
   import AssistantText from '../molecules/AssistantText.svelte';
+  import ImageLightbox from '../molecules/ImageLightbox.svelte';
   import ItemChip from '../molecules/ItemChip.svelte';
   import LiveStatus from '../molecules/LiveStatus.svelte';
   import MessageBubble from '../molecules/MessageBubble.svelte';
@@ -36,7 +38,7 @@
     variant: 'chat' | 'preview';
     agentTitle: (id: AgentId) => string | null;
     sentChip: (attached: AttachedItem) => ItemChipView;
-    writtenChip: (written: WrittenItem) => ItemChipView;
+    writtenChip: (written: WrittenItem) => ItemChipView | null;
     onOpenItem?: (itemId: ItemId) => void;
     /** Makes file names in the assistant's text links. */
     linkFile?: (text: string) => FileRef | null;
@@ -83,6 +85,13 @@
   /** Follow new content; false once the user scrolls up. */
   let stuck = $state(true);
   let unseen = $state(false);
+
+  /** The image shown over the whole screen; null: none. */
+  let enlarged = $state<{ url: string; title: string } | null>(null);
+  /** Picture URLs that failed to load: their resources show as chips. */
+  const broken = new SvelteSet<string>();
+  const showsImage = (chip: ItemChipView): chip is ItemChipView & { image: string } =>
+    chip.image !== undefined && !broken.has(chip.image);
   let seenCount = 0;
   let seenSize = 0;
 
@@ -257,20 +266,50 @@
       onOpenStep={task?.onOpenStep}
     />
   {:else if group.kind === 'written'}
-    <ul class="written" aria-label="Board items this turn wrote">
-      {#each group.items.map(writtenChip) as chip (chip.itemId)}
-        <li>
-          <ItemChip
-            {chip}
-            onOpen={onOpenItem && variant === 'chat'
-              ? () => {
-                  onOpenItem(chip.itemId);
-                }
-              : undefined}
-          />
-        </li>
-      {/each}
-    </ul>
+    {@const chips = group.items.flatMap((written) => writtenChip(written) ?? [])}
+    {@const images = chips.filter(showsImage)}
+    {@const others = chips.filter((chip) => !showsImage(chip))}
+    {#if images.length > 0}
+      <ul class="written images" aria-label="Images this turn added">
+        {#each images as chip (chip.itemId)}
+          <li>
+            <button
+              type="button"
+              class="thumb"
+              title={chip.title}
+              onclick={() => {
+                enlarged = { url: chip.image, title: chip.title };
+              }}
+            >
+              <img
+                src={chip.image}
+                alt={chip.title}
+                loading="lazy"
+                onerror={() => {
+                  broken.add(chip.image);
+                }}
+              />
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if others.length > 0}
+      <ul class="written" aria-label="Resources this turn added">
+        {#each others as chip (chip.itemId)}
+          <li>
+            <ItemChip
+              {chip}
+              onOpen={onOpenItem && variant === 'chat'
+                ? () => {
+                    onOpenItem(chip.itemId);
+                  }
+                : undefined}
+            />
+          </li>
+        {/each}
+      </ul>
+    {/if}
   {:else if group.kind === 'permission'}
     <PermissionCard
       toolName={group.request.toolName}
@@ -292,6 +331,13 @@
     <p class="notice" class:error={group.tone === 'error'}>{group.text}</p>
   {/if}
 {/snippet}
+
+<ImageLightbox
+  image={enlarged}
+  onClose={() => {
+    enlarged = null;
+  }}
+/>
 
 <div class="transcript {variant}">
   <div
@@ -406,6 +452,41 @@
   .written li {
     min-width: 0;
     max-width: 100%;
+  }
+
+  .images {
+    gap: var(--space-2);
+  }
+
+  .thumb {
+    display: block;
+    width: 72px;
+    height: 72px;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-surface-hover);
+    cursor: zoom-in;
+  }
+
+  .thumb:hover {
+    border-color: var(--color-border-strong);
+  }
+
+  .thumb img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  @media (pointer: coarse) {
+    /* Chips stay small to look at; their press area reaches 48 px. */
+    .written:not(.images) {
+      row-gap: var(--space-4);
+      --item-chip-target: 48px;
+    }
   }
 
   .handoff {
