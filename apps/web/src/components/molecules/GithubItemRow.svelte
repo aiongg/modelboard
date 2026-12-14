@@ -375,7 +375,7 @@
     background: transparent;
     color: var(--color-ink);
     font: inherit;
-    font-size: var(--text-sm);
+    font-size: var(--text-chat);
     text-align: left;
     cursor: pointer;
   }
@@ -398,7 +398,7 @@
     padding-left: calc(16px + var(--space-2));
     overflow: hidden;
     color: var(--color-ink-muted);
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -540,7 +540,7 @@
   .item-note {
     margin: 0;
     color: var(--color-ink-muted);
-    font-size: var(--text-sm);
+    font-size: var(--text-chat);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
@@ -620,7 +620,7 @@
 
   .ai-text {
     margin: 0;
-    font-size: var(--text-sm);
+    font-size: var(--text-chat);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }

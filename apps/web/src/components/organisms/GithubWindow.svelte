@@ -576,7 +576,7 @@
     flex: none;
     padding: var(--space-1) var(--space-3);
     border-bottom: 1px solid var(--color-border);
-    font-size: var(--text-sm);
+    font-size: var(--text-chat);
   }
 
   .note-text.clamped {

@@ -240,12 +240,12 @@
   .by {
     flex: none;
     color: var(--color-ink-muted);
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
   }
 
   .body {
     padding: 0 var(--space-3) var(--space-2) calc(var(--space-3) + 6px);
-    font-size: var(--text-sm);
+    font-size: var(--text-chat);
     cursor: text;
   }
 
@@ -266,7 +266,7 @@
     background: transparent;
     color: var(--color-accent);
     font: inherit;
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
     cursor: pointer;
   }
 
@@ -279,7 +279,7 @@
     display: flex;
     flex-direction: column;
     min-height: 120px;
-    font-size: var(--text-sm);
+    font-size: var(--text-chat);
     --note-editor-padding: 0 var(--space-3) var(--space-2) calc(var(--space-3) + 6px);
   }
 </style>

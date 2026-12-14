@@ -72,7 +72,7 @@
     overflow-y: auto;
     border-bottom: 1px solid var(--color-border);
     background: var(--color-accent-soft);
-    font-size: var(--text-sm);
+    font-size: var(--text-chat);
   }
 
   .viewer {
