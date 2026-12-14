@@ -13,12 +13,7 @@ import type {
 } from '@modelboard/shared';
 import { isProvisionalSeq } from '@modelboard/shared';
 import { boardWrite, type WrittenItem } from './boardWrites.ts';
-import {
-  isTaskPacket,
-  protocolMessageLine,
-  protocolToolLine,
-  type ProtocolLine,
-} from './protocolLines.ts';
+import { isRoutedMessage, isStopHookFeedback, isTaskPacket, isTaskToolCall } from './protocol.ts';
 import { summariseTools } from './toolSummary.ts';
 
 type EntryOf<K extends AgentEntry['kind']> = Extract<AgentEntry, { kind: K }>;
@@ -106,18 +101,8 @@ export type TranscriptGroup =
        * sent it by itself; `manual`: the user asked for it.
        */
       readonly handoff: 'automatic' | 'manual' | null;
-      /** A message the host routed between tasks, shown as a compact line. */
-      readonly line: ProtocolLine | null;
       /** The task packet a session starts with. */
       readonly packet: boolean;
-    }
-  | {
-      /** A task tool call or the Stop hook's feedback, as one compact line. */
-      readonly kind: 'protocol';
-      readonly id: string;
-      readonly line: ProtocolLine;
-      /** A call still waiting for its result. */
-      readonly pending: boolean;
     }
   | {
       readonly kind: 'text';
@@ -246,6 +231,8 @@ export const groupTranscript = ({
   const pushUser = (entry: EntryOf<'user_message'>, delivery: Delivery) => {
     flushWritten();
     closeFold();
+    // A routed update starts a turn but has nothing of the owner's to show.
+    if (isRoutedMessage(entry.text)) return;
     groups.push({
       kind: 'user',
       id: entry.id,
@@ -259,7 +246,6 @@ export const groupTranscript = ({
       delivery,
       pickedUpFrom: entry.pickup && { itemId: entry.pickup.itemId, title: entry.pickup.title },
       handoff: entry.handoff ? (entry.manualHandoff ? 'manual' : 'automatic') : null,
-      line: protocolMessageLine(entry.text, entry.source),
       packet: isTaskPacket(entry.text),
     });
   };
@@ -275,13 +261,8 @@ export const groupTranscript = ({
   for (const entry of entries) {
     switch (entry.kind) {
       case 'user_message': {
-        // The Stop hook's feedback continues the turn it held, where it stands.
-        const line = protocolMessageLine(entry.text, entry.source);
-        if (line?.kind === 'sentBack') {
-          closeFold();
-          groups.push({ kind: 'protocol', id: entry.id, line, pending: false });
-          break;
-        }
+        // The Stop hook's feedback continues the turn it held, out of sight.
+        if (isStopHookFeedback(entry.text, entry.source)) break;
         if (turnOpen && !entry.midTurn) {
           held.push(entry);
         } else {
@@ -315,14 +296,10 @@ export const groupTranscript = ({
         toolsById.set(entry.toolUseId, step);
         noteWrite(entry);
         const parent = entry.parentToolUseId ? toolsById.get(entry.parentToolUseId) : undefined;
-        const line = entry.parentToolUseId
-          ? null
-          : protocolToolLine(entry.name, entry.input, entry.result);
         if (parent) {
           parent.children.push(step);
-        } else if (line) {
-          closeFold();
-          groups.push({ kind: 'protocol', id: entry.id, line, pending: entry.result === null });
+        } else if (!entry.parentToolUseId && isTaskToolCall(entry.name, entry.result)) {
+          // Left out of the chat; the context rail shows what it produced.
         } else {
           addStep(entry.id, step);
         }
@@ -347,13 +324,7 @@ export const groupTranscript = ({
         break;
       case 'notice': {
         // The host stores the Stop hook's feedback as a notice; it continues the turn it held.
-        const line = protocolMessageLine(entry.text, 'user');
-        if (line?.kind === 'sentBack') {
-          flushWritten();
-          closeFold();
-          groups.push({ kind: 'protocol', id: entry.id, line, pending: false });
-          break;
-        }
+        if (isStopHookFeedback(entry.text, 'user')) break;
         flushWritten();
         closeFold();
         groups.push({ kind: 'notice', id: entry.id, text: entry.text, tone: 'info' });
@@ -393,7 +364,6 @@ export const groupTranscript = ({
       delivery: message.state,
       pickedUpFrom: message.pickedUpFrom ?? null,
       handoff: message.handoff === true ? 'manual' : null,
-      line: null,
       packet: false,
     });
   }
