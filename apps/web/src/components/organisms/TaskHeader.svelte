@@ -124,9 +124,13 @@
     padding: 0 var(--space-3);
   }
 
-  /* A phone's back button comes first. */
+  /* A phone's back button comes first; the title runs up to the rail toggle. */
   .start.compact {
-    padding-left: var(--space-1);
+    padding: 0 0 0 var(--space-1);
+  }
+
+  .header.compact {
+    gap: var(--space-1);
   }
 
   .title {
