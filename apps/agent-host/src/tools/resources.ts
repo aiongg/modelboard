@@ -124,9 +124,8 @@ export const RESOURCE_SPECS = {
     description:
       'Add a resource to your task (in a chat, to the project’s "Notes" to-do): a result the ' +
       'owner keeps (note, finding, test result, diff, image, mockup, link, file…), shown in ' +
-      'the task’s Resources. A task keeps three short notes, `# Brief`, `# Plan` (a `- [ ]` ' +
-      'checklist) and `# Open questions`, each under about 30 lines: create each once, then ' +
-      `change it with ${RESOURCE_TOOL_NAMES.update}. A long document (report, research, spec) ` +
+      'the task’s Resources. Change a note you keep with ' +
+      `${RESOURCE_TOOL_NAMES.update} rather than adding a new one. A long document (report, research, spec) ` +
       "goes in a file in the project's `.thoughts/` folder, added as a file resource, not as a " +
       'note; so does any other file you wrote that the owner should see. `supersedes` ' +
       'replaces an older resource of the same task with this newer version. ' +
@@ -142,8 +141,8 @@ export const RESOURCE_SPECS = {
   update: {
     name: RESOURCE_TOOL_NAMES.update,
     description:
-      'Change a resource of your project, such as ticking a step in your task’s Plan note ' +
-      '(`- [ ]` to `- [x]`) or removing an answered question from its Open questions note. ' +
+      'Change a resource of your project, such as ticking a step in a checklist note ' +
+      '(`- [ ]` to `- [x]`). ' +
       '`data` fields replace the resource’s fields (a note’s text is replaced whole) and need ' +
       'the `version` from your last read, create or update; a note also takes find-and-replace ' +
       '`edits`. If the owner or another agent changed it since, nothing is written and you get ' +

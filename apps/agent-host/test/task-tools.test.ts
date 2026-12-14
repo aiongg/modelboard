@@ -174,6 +174,12 @@ describe('task tools', () => {
 
     await json(agent.id, 'handoff', { summary: 'Halfway', nextStep: 'Write the fix' });
     expect(handoffs).toEqual([expect.objectContaining({ sessionId: agent.id, taskId })]);
+    // The handoff posts no card; the next chat's packet carries it.
+    const after = await useCases.tasks.getTask(taskId);
+    expect(after.cards.some((c) => c.kind === 'handoff')).toBe(false);
+    const next = await useCases.taskSessions.packet(taskId, true, null, undefined, agent.id);
+    expect(next).toContain('## Handoff from the last session');
+    expect(next).toContain('Next step: Write the fix');
 
     const notEvidence = await call(agent.id, 'close', {
       outcome: 'done',
@@ -226,7 +232,7 @@ describe('task tools', () => {
     expect(sent[0]?.agentId).toBe(agent.id);
     expect(sent[0]?.input.source).toBe('user');
     expect(sent[0]?.input.text).toContain('Brief of Parent');
-    expect(sent[0]?.input.text).toContain('End every turn');
+    expect(sent[0]?.input.text).toContain('catchup_update');
 
     const batch = (n: number) =>
       Array.from({ length: n }, (_, i) => ({
@@ -588,7 +594,10 @@ describe('task tools', () => {
     })) as { created: [{ session: AgentId; taskId: TaskId }] };
     const child = created[0].session;
     const toParent = () =>
-      sent.filter((m) => m.agentId === parent.id && m.input.text.includes('asks you'));
+      sent.filter(
+        (m) =>
+          m.agentId === parent.id && m.input.source !== 'user' && m.input.text.includes('asks you'),
+      );
     // Each side answers in a turn that the other's message started: hops grow by one.
     const { askId } = (await json(
       child,

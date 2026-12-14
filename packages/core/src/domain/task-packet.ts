@@ -49,15 +49,13 @@ export interface TaskPacketInput {
 }
 
 const PROTOCOL_REMINDER =
-  'You work on this task as one of its sessions. End every turn with exactly one of report() (where ' +
-  'things stand), ask() (you need an answer), close() (done, with evidence cards) or ' +
-  'handoff() (your context is running out). Keep three short notes on the task and update ' +
-  "them as you work: `# Brief` (what is wanted, a few lines; the owner's brief if there is " +
-  'one), `# Plan` (a Markdown checklist, `- [ ]` / `- [x]`, of your steps) and `# Open ' +
-  "questions` (bullets; remove answered ones). Update them with resource_update; don't post new " +
-  'versions. Keep each under about 30 lines. Put long documents (reports, research, specs) ' +
-  "in a file in the project's `.thoughts/` folder and add it as a file resource, not as a note. " +
-  'The owner reads on a phone: in notes and reports, use short lines and lists, not tables.';
+  'You work on this task as one of its sessions. Keep its catch-up (catchup_update) current ' +
+  'with what the owner should see or decide, curated rather than everything; put decisions ' +
+  'there with context and your recommendation, and the owner answers in the chat. Close ' +
+  'sub-tasks you created when they are done, with evidence; close a top-level task only when ' +
+  'the owner asks. Use handoff() when your context runs low. Put long documents in a file in ' +
+  "the project's `.thoughts/` folder and add it as a file resource. Write concisely without " +
+  'dropping what matters; the owner reads on a phone: short lines and lists, not tables.';
 
 /** The notes every task keeps (Brief, Plan, Open questions), by their first line. */
 const STANDING_NOTES = ['brief', 'plan', 'open questions'];

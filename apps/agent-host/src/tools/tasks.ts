@@ -95,17 +95,15 @@ export const TASK_SPECS = {
   get: {
     name: TASK_TOOL_NAMES.get,
     description:
-      'The task packet of your task (or another of your project): brief, state, cards, asks, ' +
+      'The task packet of your task (or another of your project): brief, state, resources, asks, ' +
       'sub-tasks, dependencies and parent.',
     inputShape: { taskId: TaskId.optional().describe('Default your own task') },
   },
   report: {
     name: TASK_TOOL_NAMES.report,
     description:
-      'End the turn by reporting where your task stands. `state` replaces the task’s state ' +
-      'paragraph: short Markdown the owner reads first. `cards` posts new results on the task; ' +
-      `update your Plan and Open questions notes with ${RESOURCE_TOOL_NAMES.update} instead of ` +
-      'posting new versions. Set `waitsOnChildren` when the task waits for its running sub-tasks.',
+      'Record where your task stands: `state` replaces the task’s state paragraph; `cards` ' +
+      'posts results on the task.',
     inputShape: {
       state: z.string().max(TASK_STATE_MAX).describe('Where things stand, a short paragraph'),
       cards: z.array(CardInput).max(20).optional(),
@@ -131,10 +129,8 @@ export const TASK_SPECS = {
   ask: {
     name: TASK_TOOL_NAMES.ask,
     description:
-      'Ask a question, a decision, an approval or a review. A blocking ask stops the task until ' +
-      'answered: end your turn after it. A non-blocking ask records that you go ahead with ' +
-      '`default` and what you do meanwhile; the answer comes later as a message. On a ' +
-      'sub-task, asks go to the requesting task first.',
+      'Record a question, decision, approval or review on your task. On a sub-task it goes to ' +
+      'the requesting task first.',
     inputShape: {
       kind: AskKind,
       text: z.string().min(1).max(ASK_TEXT_MAX),
@@ -175,16 +171,18 @@ export const TASK_SPECS = {
   close: {
     name: TASK_TOOL_NAMES.close,
     description:
-      'Close your task. done needs evidence: card ids of diffs, test results, PRs, findings, ' +
-      'images or mockups on the task or its sub-tasks; every sub-task must be closed; ' +
-      'dropped needs the reason in `summary`. A task the owner reviews goes to Review instead.',
+      'Close your task. On a sub-task, close it yourself when its work is done. Close a ' +
+      'top-level task only when the owner asks you to in the chat; many run for a long time. ' +
+      'done needs evidence: resource ids of diffs, test results, PRs, findings, images or mockups ' +
+      'on the task or its sub-tasks; every sub-task must be closed; dropped needs the reason ' +
+      'in `summary`. A task the owner reviews goes to Review instead.',
     inputShape: CLOSE_INPUT,
   },
   closeOther: {
     name: TASK_TOOL_NAMES.closeOther,
     description:
-      `Close a sub-task your task requested, with the same rules as ${TASK_TOOL_NAMES.close}. ` +
-      'It does not end your turn.',
+      `Close a sub-task you created once its work is done, with evidence, as for ` +
+      `${TASK_TOOL_NAMES.close}.`,
     inputShape: { ...CLOSE_INPUT, taskId: TaskId },
   },
   merge: {
@@ -197,9 +195,10 @@ export const TASK_SPECS = {
   handoff: {
     name: TASK_TOOL_NAMES.handoff,
     description:
-      'Hand your task to a fresh session when your context runs low: records a handoff card; ' +
-      'the next session starts with the task packet and it. Bring your Plan and Open questions ' +
-      'notes up to date first. End your turn after it.',
+      'Hand your task to a fresh chat when your context runs low. The new chat starts from the ' +
+      'task packet and your handoff, which is all it knows of this chat: write what was done, ' +
+      'where things stand and what to do next, without dropping what matters. The catch-up is ' +
+      'refreshed afterwards. End your turn after it.',
     inputShape: {
       summary: z.string().min(1).max(NOTE_TEXT_MAX).describe('What was done, where things stand'),
       nextStep: z.string().min(1).max(NOTE_TEXT_MAX).describe('What to do first'),
@@ -210,11 +209,12 @@ export const TASK_SPECS = {
     name: TASK_TOOL_NAMES.create,
     description:
       `Create 1 to ${String(TASK_CREATE_MAX)} tasks, by default sub-tasks of yours, and ` +
-      'optionally start a session on each. Make it a task if the owner would want its result ' +
-      'as its own card, if it needs its own branch or worktree, if it takes more than one ' +
-      'turn, or if it may need a decision; otherwise use a sub-agent. From a chat, `adopt: ' +
-      'true` makes one task and moves this chat into it as its session. Returns their ids ' +
-      'and keys.',
+      'optionally start a session on each. A sub-task is part of your task, related to it, ' +
+      'or needed to finish it, and is a unit of work worth tracking on its own. A one-off job ' +
+      '(exploring code, running a build, a small fix, one implementation step) is a sub-agent, ' +
+      'not a sub-task. Make a top-level task (`parentId: null`) only when the owner asks for ' +
+      'a separate task. From a chat, `adopt: true` makes one task and moves this chat into it ' +
+      'as its session. Returns their ids and keys.',
     inputShape: {
       tasks: z.array(NewTask).min(1).max(TASK_CREATE_MAX),
       adopt: z.boolean().optional().describe('Chats only: this chat becomes the task’s session'),
@@ -267,7 +267,6 @@ const failed = (text: string): ToolOutcome => ({ text, isError: true });
 const statusesOf = (
   tasks: readonly Task[],
   dependencies: readonly { taskId: TaskId; dependsOnId: TaskId }[],
-  asks: readonly { taskId: string; audience: 'owner' | 'requester' }[],
   sessions: readonly Agent[],
 ): Map<string, TaskStatus> => {
   const open = new Set(tasks.filter((t) => t.lifecycle === 'open').map((t) => t.id));
@@ -278,7 +277,6 @@ const statusesOf = (
       deriveTaskStatus({
         task,
         sessions: sessions.filter((s) => s.taskId === task.id),
-        openAsks: asks.filter((a) => a.taskId === task.id),
         openDependencies: dependencies.filter(
           (d) => d.taskId === task.id && (open.has(d.dependsOnId) || !known.has(d.dependsOnId)),
         ).length,
@@ -587,24 +585,23 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
       handler: ({ summary, nextStep, openQuestions }) =>
         answering(async () => {
           const taskId = await binding.ownTask();
-          const ref = await binding.postCard(taskId, {
-            kind: 'handoff',
-            data: { summary, nextStep, ...(openQuestions && { openQuestions }) },
+          // The journal line carries the handoff to the next chat and starts a catch-up refresh.
+          await deps.tasks.appendJournal(taskId, agentId, 'session_ended', {
+            reason: 'handoff',
+            summary,
+            nextStep,
+            openQuestions: openQuestions ?? [],
           });
           await recordTurn(taskId, 'handoff');
           if (!deps.onHandoff) {
             return ok({
-              handoffCardId: ref.itemId,
               next:
                 'Recorded. The next session starts from it once the runtime supports handoffs; ' +
                 'end your turn now.',
             });
           }
-          await deps.onHandoff({ sessionId: agentId, taskId, cardId: ref.itemId });
-          return ok({
-            handoffCardId: ref.itemId,
-            next: 'End your turn now. A new session continues from your handoff.',
-          });
+          await deps.onHandoff({ sessionId: agentId, taskId });
+          return ok({ next: 'End your turn now. A new session continues from your handoff.' });
         }),
     }),
     defineHostTool({
@@ -616,7 +613,7 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
       handler: ({ scope, lifecycle }) =>
         answering(async () => {
           const caller = await binding.caller();
-          const { tasks, dependencies, asks, sessions } = await deps.tasks.listTasks(
+          const { tasks, dependencies, sessions } = await deps.tasks.listTasks(
             caller.projectId,
             lifecycle,
           );
@@ -630,7 +627,7 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
                 : subtreeOf(tasks, own);
             shown = tasks.filter((t) => wanted.has(t.id));
           }
-          const statuses = statusesOf(tasks, dependencies, asks, sessions);
+          const statuses = statusesOf(tasks, dependencies, sessions);
           return ok({
             tasks: shown.map((t) => ({
               key: taskKey(project?.key ?? '?', t),
@@ -751,10 +748,16 @@ interface ForwardedSpec {
   inputShape: z.ZodRawShape;
 }
 
+/**
+ * Tools the host still runs for workers on earlier releases, which offer them, but no longer
+ * offers: decisions go in the catch-up, and status no longer waits on reports or asks.
+ */
+const RETIRED: ReadonlySet<string> = new Set([TASK_TOOL_NAMES.report, TASK_TOOL_NAMES.ask]);
+
 /** The task tools as a worker offers them. */
 export const forwardedTaskTools = (
   run: (name: string, args: unknown) => Promise<ToolOutcome>,
 ): HostTool[] =>
-  (Object.values(TASK_SPECS) as readonly ForwardedSpec[]).map((spec) =>
-    defineHostTool({ ...spec, handler: (args) => run(spec.name, args) }),
-  );
+  (Object.values(TASK_SPECS) as readonly ForwardedSpec[])
+    .filter((spec) => !RETIRED.has(spec.name))
+    .map((spec) => defineHostTool({ ...spec, handler: (args) => run(spec.name, args) }));

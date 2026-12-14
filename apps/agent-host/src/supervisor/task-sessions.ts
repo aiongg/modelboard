@@ -19,6 +19,7 @@ import type {
   PermissionRequestId,
   Task,
   TaskId,
+  StallReason,
   TaskStall,
   TaskTurn,
   WorkerTaskSignal,
@@ -67,10 +68,12 @@ const MID_TURN: readonly Agent['status'][] = ['running', 'queued', 'awaiting_per
 /** What a session started by an automatic handoff is told: nobody asked for new work. */
 export const SCHEDULED_HANDOFF_NOTE =
   'This session continues from an automatic handoff, made because the last session was idle ' +
-  'with a large context. Rewrite the state with report() from the handoff card, then wait for ' +
-  'new input; do not start new work.';
+  'with a large context. Read the handoff below, then wait for new input; do not start new work.';
 
 type TurnEnded = Extract<WorkerTaskSignal, { kind: 'turn_ended' }>;
+
+/** Stall reasons earlier workers give a turn that ended without a protocol call. */
+const ENDED_WITHOUT_CALL: readonly StallReason[] = ['no_report', 'permission_denied'];
 
 /** Of a task's open chats, the one whose last turn ended last. */
 const lastActiveOf = (sessions: readonly Agent[]): Agent | undefined =>
@@ -82,18 +85,17 @@ const lastActiveOf = (sessions: readonly Agent[]): Agent | undefined =>
     }, undefined);
 
 /**
- * Which of the tasks are Reported (design §3): the owner's turn, with nothing asking, in review,
- * stalled, running or waiting.
+ * Which of the tasks are Reported (design §3): the owner's turn, with no permission waiting, not
+ * in review, stalled, running or waiting.
  */
 export const reportedTasks = async (
-  repos: Pick<Repositories, 'tasks' | 'agents' | 'asks' | 'taskDependencies'>,
+  repos: Pick<Repositories, 'tasks' | 'agents' | 'taskDependencies'>,
   taskIds: readonly TaskId[],
 ): Promise<Set<TaskId>> => {
   if (taskIds.length === 0) return new Set();
-  const [tasks, sessions, asks, dependencies, children] = await Promise.all([
+  const [tasks, sessions, dependencies, children] = await Promise.all([
     repos.tasks.findByIds(taskIds),
     repos.agents.listByTasks(taskIds),
-    repos.asks.listByTasks(taskIds, true),
     repos.taskDependencies.listByTasks(taskIds),
     repos.tasks.listChildren(taskIds),
   ]);
@@ -106,7 +108,6 @@ export const reportedTasks = async (
           deriveTaskStatus({
             task,
             sessions: sessions.filter((s) => s.taskId === task.id),
-            openAsks: asks.filter((a) => a.taskId === task.id),
             openDependencies: dependencies.filter(
               (d) => d.taskId === task.id && !closed.has(d.dependsOnId),
             ).length,
@@ -405,27 +406,23 @@ export class TaskSessions {
     const recorded = task.lastTurn !== null && task.lastTurn.at >= signal.startedAt;
     const lastTurn: TaskTurn =
       recorded && task.lastTurn
-        ? { ...task.lastTurn, proseQuestion: task.lastTurn.proseQuestion || signal.proseQuestion }
-        : {
-            kind: signal.ended,
-            at: now,
-            waitsOnChildren: false,
-            proseQuestion: signal.proseQuestion,
-          };
-    await tasks.recordTurn(task.id, {
-      lastTurn,
-      stall: signal.stall && this.#stallAt(signal.stall),
-    });
-    if (signal.stall) {
+        ? task.lastTurn
+        : { kind: signal.ended, at: now, waitsOnChildren: false, proseQuestion: false };
+    // Workers on earlier releases stall a turn that ended without a protocol call; turns end
+    // that way now.
+    const stall =
+      signal.stall && !ENDED_WITHOUT_CALL.includes(signal.stall.reason) ? signal.stall : null;
+    await tasks.recordTurn(task.id, { lastTurn, stall: stall && this.#stallAt(stall) });
+    if (stall) {
       await tasks.appendJournal(task.id, agent.id, 'status_changed', {
         status: 'stalled',
-        reason: signal.stall.reason,
+        reason: stall.reason,
       });
     }
-    if (signal.stall && signal.ended === 'none' && signal.lastText !== null) {
+    if (stall && signal.ended === 'none' && signal.lastText !== null) {
       await this.#keepAsNote(task, agent.id, signal.lastText);
     }
-    if (signal.ended === 'handoff' && signal.stall === null && task.lifecycle === 'open') {
+    if (signal.ended === 'handoff' && stall === null && task.lifecycle === 'open') {
       await this.#startNext(agent, task);
     }
   }
@@ -434,10 +431,9 @@ export class TaskSessions {
    * Starts the chat that continues `agent` on its task, once: its handoff closes `agent`.
    */
   async #startNext(agent: Agent, task: Task): Promise<void> {
-    const { repos, tasks, logger } = this.#d;
+    const { repos, logger } = this.#d;
     const latest = await repos.agents.findById(agent.id);
     if (latest?.closedAt !== null || latest.taskId !== task.id) return;
-    await tasks.appendJournal(task.id, agent.id, 'session_ended', { reason: 'handoff' });
     const scheduled = isHandoffTurn(latest) && latest.handoff?.manual === false;
     try {
       await this.#d.startTaskSession(task.id, {

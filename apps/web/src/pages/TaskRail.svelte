@@ -2,7 +2,6 @@
   import ArrowRightLeft from '@lucide/svelte/icons/arrow-right-left';
   import ArrowUpFromLine from '@lucide/svelte/icons/arrow-up-from-line';
   import CircleCheck from '@lucide/svelte/icons/circle-check';
-  import ExternalLink from '@lucide/svelte/icons/external-link';
   import Merge from '@lucide/svelte/icons/merge';
   import Pencil from '@lucide/svelte/icons/pencil';
   import Pin from '@lucide/svelte/icons/pin';
@@ -27,13 +26,13 @@
   } from '@modelboard/shared';
   import { untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
-  import Icon from '../components/atoms/Icon.svelte';
   import ContextRail from '../components/organisms/ContextRail.svelte';
   import RailFile from '../components/organisms/RailFile.svelte';
   import TaskCloseForm from '../components/organisms/TaskCloseForm.svelte';
   import TaskMergePicker from '../components/organisms/TaskMergePicker.svelte';
   import TaskRenameForm from '../components/organisms/TaskRenameForm.svelte';
-  import TaskPreview from '../components/organisms/TaskPreview.svelte';
+  import ProjectKey from '../components/atoms/ProjectKey.svelte';
+  import StatusIcon from '../components/atoms/StatusIcon.svelte';
   import Transcript from '../components/organisms/Transcript.svelte';
   import type {
     ContextRailActions,
@@ -57,7 +56,7 @@
   import type { WrittenItem } from '../lib/core/boardWrites.ts';
   import { groupTranscript, type AttachedItem } from '../lib/core/transcript.ts';
   import type { MergeCandidate } from '../lib/core/taskMerge.ts';
-  import { chatState } from '../lib/core/statusState.ts';
+  import { chatState, taskState } from '../lib/core/statusState.ts';
   import { formatAge, formatElapsed } from '../lib/core/usage.ts';
   import { taskChatPath, taskPath } from '../lib/routing/routes.ts';
   import {
@@ -73,6 +72,7 @@
     getTasksStore,
   } from '../lib/state/context.ts';
   import RailCard from '../railCards/RailCard.svelte';
+  import SubTaskPanel from './SubTaskPanel.svelte';
   import type { RailCardContext } from '../railCards/types.ts';
   import { sentChipView, writtenChipView } from './itemChips.ts';
   import {
@@ -220,7 +220,16 @@
     };
   });
 
+  const parent = $derived.by((): ContextRailView['parent'] => {
+    const parentTask = task?.parentId ? tasks.task(task.parentId) : undefined;
+    const key = parentTask ? projects.displayOf(parentTask.projectId)?.key : undefined;
+    return parentTask && key
+      ? { id: parentTask.id, key: taskKey(key, parentTask), title: parentTask.title }
+      : null;
+  });
+
   const view: ContextRailView = $derived({
+    parent,
     catchup: catchupView,
     newNoteId,
     open: task?.lifecycle === 'open',
@@ -281,6 +290,9 @@
     },
     onNewChat: () => {
       router.navigate(taskChatPath(taskId, 'new'));
+    },
+    onOpenTask: (id) => {
+      router.navigate(taskPath(id));
     },
     onOpen: (target) => {
       nav.open(target);
@@ -572,17 +584,10 @@
     {/if}
   {:else if current?.kind === 'task'}
     {@const other = otherTask(current.taskId)}
-    {@const project = other ? projects.displayOf(other.projectId) : undefined}
     {#if other}
-      <TaskPreview
-        projectKey={project?.key ?? '?'}
-        color={project?.color ?? 'blue'}
-        path={taskPathOf(other)}
-        title={other.title}
-        status={tasks.status(other)}
-        state={other.state}
-        brief={tasks.brief(other.id)?.text ?? null}
-      />
+      {#key other.id}
+        <SubTaskPanel taskId={other.id} {compact} />
+      {/key}
     {:else}
       <p class="notice">This task is not open here.</p>
     {/if}
@@ -623,19 +628,19 @@
   />
 {/snippet}
 
-{#snippet openTask()}
+{#snippet taskHead()}
   {#if current?.kind === 'task'}
-    {@const id = current.taskId}
-    <a
-      class="open-link"
-      href={taskPath(id)}
-      onclick={(event) => {
-        event.preventDefault();
-        router.navigate(taskPath(id));
-      }}
-    >
-      Open <Icon icon={ExternalLink} size={14} />
-    </a>
+    {@const other = otherTask(current.taskId)}
+    {@const project = other ? projects.displayOf(other.projectId) : undefined}
+    {#if other}
+      <ProjectKey
+        projectKey={project?.key ?? '?'}
+        color={project?.color ?? 'blue'}
+        path={taskPathOf(other)}
+      />
+      <span class="head-title">{other.title}</span>
+      <StatusIcon state={taskState(tasks.status(other))} />
+    {/if}
   {/if}
 {/snippet}
 
@@ -645,7 +650,7 @@
   {taskRows}
   content={current ? content : undefined}
   contentTitle={current ? targetTitle(current) : ''}
-  contentAction={current?.kind === 'task' ? openTask : undefined}
+  contentHead={current?.kind === 'task' ? taskHead : undefined}
   onBack={nav.back}
   {compact}
 />
@@ -676,14 +681,11 @@
     cursor: pointer;
   }
 
-  .open-link {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    padding: 0 var(--space-2);
-    color: var(--color-accent);
-    font-size: var(--text-sm);
-    text-decoration: none;
+  .head-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .notice {
