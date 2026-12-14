@@ -201,7 +201,7 @@ describe('tasks api', () => {
       expect(upstreamPath(path)).toBe(`/api${path}`);
     }
   });
-  it('starts a session with the task packet; a retry sends it again, a second start is refused', async () => {
+  it('starts a chat with the task packet; a retry sends it again, a second chat starts beside it', async () => {
     const sent: { agentId: string; input: InternalMessageInput }[] = [];
     const host: AgentHostClient = Object.assign(new UnavailableAgentHostClient(FALLBACK_MODELS), {
       sendMessage: (agentId: AgentId, input: InternalMessageInput) => {
@@ -235,14 +235,15 @@ describe('tasks api', () => {
 
     await request(t.app).post(`/api/tasks/${task.id}/sessions`).send(start).expect(200);
     expect(sent[1]?.input.messageId).toBe(start.messageId);
+    // The owner starts another chat beside the first.
     await request(t.app)
       .post(`/api/tasks/${task.id}/sessions`)
-      .send({ ...start, sessionId: newAgentId(), itemId: newItemId() })
-      .expect(409);
-    const detail = await request(t.app).get(`/api/tasks/${task.id}`).expect(200);
-    expect((detail.body as TaskDetailResponse).journal.map((e) => e.type)).toContain(
-      'session_started',
-    );
+      .send({ ...start, sessionId: newAgentId(), messageId: newMessageId(), itemId: newItemId() })
+      .expect(201);
+    const detail = (await request(t.app).get(`/api/tasks/${task.id}`).expect(200))
+      .body as TaskDetailResponse;
+    expect(detail.sessions).toHaveLength(2);
+    expect(detail.journal.map((e) => e.type)).toContain('session_started');
   });
 
   it('an answer to an ask settles the permission request it stands for', async () => {

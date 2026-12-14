@@ -272,8 +272,9 @@ export const makeTaskSessionUseCases = ({
 
     /**
      * Starts a chat on the task: the agent (with `taskId` and `role`) and the first message,
-     * which the caller sends. A task has any number of open chats; a handoff continues one of
-     * them and closes it. Idempotent on `sessionId`.
+     * which the caller sends. A task has any number of open chats: the owner starts one at any
+     * time, others only its first; a handoff continues one and closes it. Idempotent on
+     * `sessionId`.
      * `defaults` are used where the input leaves model, effort or account out, before the
      * handoff source's and the settings'.
      */
@@ -326,6 +327,10 @@ export const makeTaskSessionUseCases = ({
         // Again inside the transaction: a concurrent start may have won.
         const current = await r.agents.listByTasks([id]);
         if (input.handoffFrom !== undefined) checkHandoff(current, input.handoffFrom);
+        // Agents and the host start a task's first chat (two may race); the owner starts any.
+        else if (actor !== 'owner' && current.length > 0) {
+          throw new ConflictError('task', id, 'it has a session already; send it a message');
+        }
         if (current.length === 0) await checkBudget(r, task, actor);
         const now = clock.now();
         if (from) {
