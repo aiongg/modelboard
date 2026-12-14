@@ -35,3 +35,5 @@ export const todoDraftKey = (taskId: string): string => `todo:${taskId}`;
 export const newChatDraftKey = (taskId: string): string => `newchat:${taskId}`;
 /** The draft of a free answer to an ask. */
 export const askDraftKey = (askId: string): string => `ask:${askId}`;
+/** The first message of the new chat screen. */
+export const NEW_CHAT_SCREEN_DRAFT_KEY = 'newchat-screen';

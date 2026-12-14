@@ -27,6 +27,8 @@ export type Route =
   | { readonly kind: 'chatView'; readonly agentId: AgentId }
   /** Closed tasks of every project. */
   | { readonly kind: 'closed' }
+  /** A new chat: pick its project and task, write its first message. */
+  | { readonly kind: 'newChat' }
   /** A route of the per-project canvas that no longer renders anything: the shell sends it to the board. */
   | { readonly kind: 'legacy' }
   | { readonly kind: 'agent'; readonly projectId: ProjectId; readonly agentId: AgentId }
@@ -106,13 +108,14 @@ const ITEM_SEGMENTS = new Set(['n', 'g', 'f', 'd']);
 export const currentPath = (pathname: string): string =>
   pathname.startsWith('/w/') ? `/p/${pathname.slice('/w/'.length)}` : pathname;
 
-/** `/t/:taskId`, `/c/:agentId`, `/closed`, `/history`, `/history/:machine/:conversationId/:seq?` (machine `-` is this instance), `/usage`, `/`, `/settings/:section?`, `/p/:projectId/settings/:section?` and `/p/:projectId/a/:agentId`; ids are UUIDs. The old tabs and item routes (`/chats`, `/chat`, `/files`, `/p/:projectId`, its tabs and `…/n|g|f|d/:itemId`) parse as `legacy`. */
+/** `/t/:taskId`, `/c/:agentId`, `/new`, `/closed`, `/history`, `/history/:machine/:conversationId/:seq?` (machine `-` is this instance), `/usage`, `/`, `/settings/:section?`, `/p/:projectId/settings/:section?` and `/p/:projectId/a/:agentId`; ids are UUIDs. The old tabs and item routes (`/chats`, `/chat`, `/files`, `/p/:projectId`, its tabs and `…/n|g|f|d/:itemId`) parse as `legacy`. */
 export const parseRoute = (pathname: string): Route => {
   const segments = pathname.split('/').filter(Boolean).map(decodeURIComponent);
   if (segments.length === 0) return { kind: 'home' };
   if (segments[0] === 'history') return historyRoute(pathname, segments);
   if (segments[0] === 'usage' && segments.length === 1) return { kind: 'usage' };
   if (segments[0] === 'closed' && segments.length === 1) return { kind: 'closed' };
+  if (segments[0] === 'new' && segments.length === 1) return { kind: 'newChat' };
   if (segments.length === 2 && segments[0] === 't') {
     const taskId = TaskId.safeParse(segments[1]);
     return taskId.success
@@ -158,6 +161,8 @@ export const routePath = (route: Route): string => {
       return `/c/${route.agentId}`;
     case 'closed':
       return '/closed';
+    case 'newChat':
+      return '/new';
     case 'legacy':
       return '/';
     case 'agent':
@@ -191,6 +196,38 @@ export const taskChatPath = (taskId: TaskId, chat: AgentId | 'new'): string =>
   `${taskPath(taskId)}?chat=${chat}`;
 
 export const chatViewPath = (agentId: AgentId): string => routePath({ kind: 'chatView', agentId });
+
+/** What the new chat screen shows chosen; the query keeps it across a reload. */
+export interface NewChatChoice {
+  /** Null: the default project (the home filter, else the last used). */
+  readonly project: ProjectId | null;
+  /** '' no task, 'new' a task made from the first message, else an open task of the project. */
+  readonly task: TaskId | 'new' | '';
+  /** The board slot the chat is pinned to once started. */
+  readonly slot: number | null;
+}
+
+export const newChatPath = ({ project, task, slot }: Partial<NewChatChoice> = {}): string => {
+  const params = new URLSearchParams();
+  if (project) params.set('project', project);
+  if (task) params.set('task', task);
+  if (slot !== null && slot !== undefined) params.set('slot', String(slot));
+  const query = params.toString();
+  return query === '' ? '/new' : `/new?${query}`;
+};
+
+export const parseNewChatSearch = (search: string): NewChatChoice => {
+  const params = new URLSearchParams(search);
+  const project = ProjectId.safeParse(params.get('project'));
+  const rawTask = params.get('task');
+  const task = rawTask === 'new' ? 'new' : TaskId.safeParse(rawTask);
+  const slot = Number(params.get('slot') ?? '');
+  return {
+    project: project.success ? project.data : null,
+    task: task === 'new' ? 'new' : task.success ? task.data : '',
+    slot: Number.isInteger(slot) && params.get('slot') !== null && slot >= 0 ? slot : null,
+  };
+};
 
 export const closedPath = (): string => routePath({ kind: 'closed' });
 

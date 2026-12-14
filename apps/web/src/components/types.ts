@@ -40,7 +40,6 @@ import type { FileShown } from '../lib/state/filesStore.svelte.ts';
 import type { ColdLimits } from '../lib/core/pickup.ts';
 import type { AskLineOption, ReportedCard } from '../lib/core/protocolLines.ts';
 import type { OpenInRail, RailTarget } from '../lib/core/railStack.ts';
-import type { MergeCandidate } from '../lib/core/taskMerge.ts';
 import type { AttachedItem, LiveDelta, OutgoingMessage } from '../lib/core/transcript.ts';
 
 // Shared prop types live in .ts files: typed linting cannot see types exported from .svelte.
@@ -539,7 +538,7 @@ export interface RailNoteView {
   readonly folded: boolean;
 }
 
-/** A sub-task or dependency row in the context rail. */
+/** A sub-task row in the context rail. */
 export interface RailTaskRow {
   readonly id: TaskId;
   readonly projectKey: string;
@@ -550,9 +549,11 @@ export interface RailTaskRow {
   readonly unread: boolean;
   /** How deep it sits under the shown task; 0 for a direct sub-task. */
   readonly depth: number;
+  /** "3h": since it last changed. */
+  readonly age: string;
 }
 
-/** A card in the context rail's list. */
+/** A note, file, link or other card in the rail's "Notes, files and links". */
 export interface RailCardRow {
   readonly id: ItemId;
   readonly kind: ItemKind;
@@ -576,70 +577,43 @@ export interface RailChatRow {
   readonly current: boolean;
 }
 
-/** A line of the task's journal. */
-export interface RailJournalLine {
-  readonly id: string;
-  /** "10:42", "Mon 10:42". */
-  readonly at: string;
-  readonly who: string;
-  readonly text: string;
-}
-
 /** Everything the context rail's overview shows; built by the page over the stores. */
 export interface ContextRailView {
-  readonly notes: readonly RailNoteView[];
   /** The note the owner just added, which opens in the editor. */
   readonly newNoteId: ItemId | null;
-  readonly status: TaskStatus;
-  /** Why it stalled, when it did. */
-  readonly stall: string | null;
-  /** "updated 3 h ago". */
-  readonly updated: string;
-  /** The agent's last report. */
-  readonly state: string;
+  /** The task is open: chats and sub-tasks can be added. */
   readonly open: boolean;
-  /** No session yet. */
-  readonly todo: boolean;
-  /** Its first session is on its way to the server. */
-  readonly starting: boolean;
-  readonly starred: boolean;
-  readonly ownerReview: boolean;
-  /** The chat shown is open and can be asked for a handoff now. */
-  readonly canHandOff: boolean;
-  /** The task's key, `MD-39`. */
-  readonly key: string;
-  /** Open tasks of the project this one can merge into. */
-  readonly mergeCandidates: readonly MergeCandidate[];
+  /** Open sub-tasks, in order. */
   readonly subTasks: readonly RailTaskRow[];
-  readonly agentSubTasks: readonly RailTaskRow[];
-  readonly cards: readonly RailCardRow[];
-  readonly dependencies: readonly RailTaskRow[];
+  /** Finished sub-tasks, folded under "N done". */
+  readonly doneSubTasks: readonly RailTaskRow[];
   /** Open chats, latest activity first. */
   readonly chats: readonly RailChatRow[];
   /** Chats that handed off or were closed, latest first. */
   readonly closedChats: readonly RailChatRow[];
-  /** Newest first. */
-  readonly journal: readonly RailJournalLine[];
-  /** The task's cards, sessions and journal have not been read yet. */
+  /** Every note and card of the task, titles only. */
+  readonly items: readonly RailCardRow[];
+  /** The task's cards and sessions have not been read yet. */
   readonly loading: boolean;
 }
 
 export interface ContextRailActions {
-  readonly onNoteText: (id: ItemId, text: string) => void;
-  readonly onNoteCommit: (id: ItemId) => void;
-  readonly onNoteFull: (id: ItemId, full: boolean) => void;
-  readonly onNoteFolded: (id: ItemId, folded: boolean) => void;
+  /** Adds an empty note to the task and opens it for typing. */
   readonly onAddNote: () => void;
-  readonly onStart: () => void;
-  readonly onClose: (outcome: 'done' | 'dropped', summary: string) => void;
-  readonly onStar: (starred: boolean) => void;
-  readonly onOwnerReview: (ownerReview: boolean) => void;
-  readonly onHandOff: () => void;
+  /** Adds a sub-task with this title. */
+  readonly onAddSubTask: (title: string) => void;
   /** Shows the chat in the middle column. */
   readonly onOpenChat: (id: AgentId) => void;
   /** Shows the composer that starts a new chat on the task. */
   readonly onNewChat: () => void;
-  /** Merges the task into `into`: its chats, cards and sub-tasks move there. */
-  readonly onMerge: (into: TaskId) => void;
   readonly onOpen: OpenInRail;
+}
+
+/** An open task a new chat can go on. */
+export interface NewChatTaskView {
+  readonly id: TaskId;
+  readonly projectKey: string;
+  readonly color: ProjectColor;
+  readonly number: number;
+  readonly title: string;
 }

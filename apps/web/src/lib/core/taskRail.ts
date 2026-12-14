@@ -7,8 +7,6 @@ import {
   type ItemId,
   type NoteItem,
   type Task,
-  type TaskEvent,
-  type TaskEventType,
   type TaskId,
   type Timestamp,
   type UpdateBoardItemPatch,
@@ -95,32 +93,6 @@ export const withCard = (
   return [...others, card].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 };
 
-/** The headings of the notes agents keep on every task, in the order the rail shows them. */
-const KEPT_NOTES = ['brief', 'plan', 'open questions'];
-
-/** Where a note's first line puts it among `KEPT_NOTES`; -1 for any other note. */
-const keptRank = (note: NoteItem): number => {
-  const first = note.data.text.trimStart().split('\n', 1)[0] ?? '';
-  const heading = /^#{1,6}\s+(.*?)\s*#*\s*$/.exec(first)?.[1]?.toLowerCase() ?? '';
-  return KEPT_NOTES.indexOf(heading);
-};
-
-/**
- * The task's notes: the brief (its first note), then the Brief, Plan and Open questions notes
- * agents keep, then the others, oldest first.
- */
-export const railNotes = (cards: readonly BoardItem[]): NoteItem[] => {
-  const notes = cards.filter((c): c is NoteItem => c.kind === 'note');
-  const [brief, ...rest] = notes;
-  if (brief === undefined) return [];
-  const rank = (n: NoteItem) => {
-    const r = keptRank(n);
-    return r === -1 ? KEPT_NOTES.length : r;
-  };
-  // Array.prototype.sort is stable, so notes of one rank stay oldest first.
-  return [brief, ...rest.sort((a, b) => rank(a) - rank(b))];
-};
-
 /** A card as the rail lists it. */
 export interface RailCardRow {
   readonly card: BoardItem;
@@ -145,13 +117,14 @@ export const earlierVersions = (cards: readonly BoardItem[], id: ItemId): BoardI
 };
 
 /**
- * The task's cards other than notes, newest first, pinned ones ahead: only the latest version
- * of each, numbered. Earlier versions are reached from their successor (`earlierVersions`).
+ * Everything the task keeps, notes included and handoff cards left out, newest first, pinned
+ * ones ahead: only the latest version of each, numbered. Earlier versions are reached from
+ * their successor (`earlierVersions`).
  */
-export const railCards = (cards: readonly BoardItem[]): RailCardRow[] => {
+export const railItems = (cards: readonly BoardItem[]): RailCardRow[] => {
   const replaced = new Set(cards.flatMap((c) => (c.supersedesId ? [c.supersedesId] : [])));
   return cards
-    .filter((c) => c.kind !== 'note' && !replaced.has(c.id))
+    .filter((c) => c.kind !== 'handoff' && !replaced.has(c.id))
     .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt))
     .map((card) => ({ card, version: earlierVersions(cards, card.id).length + 1 }));
 };
@@ -207,38 +180,13 @@ export const subTaskRows = (taskId: TaskId, tasks: readonly Task[]): SubTaskRows
   return { mine, byAgents };
 };
 
-const JOURNAL_PHRASES: Readonly<Record<TaskEventType, string>> = {
-  created: 'created the task',
-  status_changed: 'changed the status',
-  session_started: 'started a session',
-  session_ended: 'ended a session',
-  card_posted: 'posted a card',
-  card_superseded: 'replaced a card',
-  ask_opened: 'asked',
-  ask_answered: 'answered',
-  ask_escalated: 'passed a question on',
-  message_sent: 'sent a message',
-  message_received: 'got a message',
-  dependency_added: 'added a dependency',
-  dependency_removed: 'removed a dependency',
-  dependency_closed: 'a dependency closed',
-  parent_changed: 'moved the task',
-  review_requested: 'asked for review',
-  lifecycle_changed: 'changed the lifecycle',
-  compacted_without_handoff: 'compacted without a handoff',
-  merged: 'merged a task into this one',
-};
-
-const JOURNAL_DETAIL_MAX = 80;
-
-/** What a journal line says after its actor: "closed it: done", "asked: Which port?". */
-export const journalText = (event: Pick<TaskEvent, 'type' | 'payload'>): string => {
-  const phrase = JOURNAL_PHRASES[event.type];
-  const { to, outcome, text, key } = event.payload;
-  if (event.type === 'merged' && typeof key === 'string') return `merged ${key} into this task`;
-  const detail = [to, outcome, text].find((v): v is string => typeof v === 'string' && v !== '');
-  if (detail === undefined) return phrase;
-  const short =
-    detail.length > JOURNAL_DETAIL_MAX ? `${detail.slice(0, JOURNAL_DETAIL_MAX)}…` : detail;
-  return `${phrase}: ${short}`;
+/** The sub-tasks to show: open ones, and the rest (done, dropped, merged) to fold away. */
+export const splitSubTasks = (
+  rows: SubTaskRows,
+): { readonly open: readonly SubTaskRow[]; readonly done: readonly SubTaskRow[] } => {
+  const all = [...rows.mine, ...rows.byAgents];
+  return {
+    open: all.filter((r) => r.task.lifecycle === 'open'),
+    done: all.filter((r) => r.task.lifecycle !== 'open'),
+  };
 };

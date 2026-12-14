@@ -1,0 +1,457 @@
+<script lang="ts">
+  import Check from '@lucide/svelte/icons/check';
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
+  import FolderPlus from '@lucide/svelte/icons/folder-plus';
+  import Plus from '@lucide/svelte/icons/plus';
+  import type { ProjectId, TaskId } from '@modelboard/shared';
+  import { projectChoices } from '../../lib/core/homeList.ts';
+  import Icon from '../atoms/Icon.svelte';
+  import Popover from '../atoms/Popover.svelte';
+  import ProjectKey from '../atoms/ProjectKey.svelte';
+  import TextInput from '../atoms/TextInput.svelte';
+  import Composer from '../molecules/Composer.svelte';
+  import type { NewChatTaskView, ProjectOptionView } from '../types.ts';
+
+  /** An empty chat with the project and task it goes to above it, both changeable until the first message. */
+  interface Props {
+    /** Null when no project is open yet. */
+    project: ProjectOptionView | null;
+    projects: readonly ProjectOptionView[];
+    /** '' none, 'new' a task made from the message, else the chosen task. */
+    task: TaskId | 'new' | '';
+    /** The project's open top-level tasks. */
+    tasks: readonly NewChatTaskView[];
+    draft: string;
+    onDraft: (text: string) => void;
+    onSend: (text: string) => boolean;
+    onProject: (id: ProjectId) => void;
+    onTask: (task: TaskId | 'new' | '') => void;
+    /** Opens the folder browser to open a folder as a project. */
+    onOpenFolder: () => void;
+    /** Sheets with finger-sized rows. */
+    compact: boolean;
+  }
+
+  let {
+    project,
+    projects,
+    task,
+    tasks,
+    draft,
+    onDraft,
+    onSend,
+    onProject,
+    onTask,
+    onOpenFolder,
+    compact,
+  }: Props = $props();
+
+  let projectOpen = $state(false);
+  let taskOpen = $state(false);
+  let query = $state('');
+  let projectAnchor = $state<HTMLElement>();
+  let taskAnchor = $state<HTMLElement>();
+  let input = $state<HTMLInputElement>();
+
+  const chosen = $derived(tasks.find((t) => t.id === task) ?? null);
+  const choices = $derived(projectChoices(projects, query));
+  const placeholder = $derived(
+    chosen
+      ? `Message in ${chosen.projectKey}-${String(chosen.number)}`
+      : project
+        ? `Message in ${project.name}`
+        : 'Choose a project first',
+  );
+
+  $effect(() => {
+    if (projectOpen && !compact) input?.focus();
+  });
+
+  function closeProject() {
+    projectOpen = false;
+    query = '';
+  }
+
+  function pickProject(id: ProjectId) {
+    onProject(id);
+    closeProject();
+  }
+
+  function pickTask(next: TaskId | 'new' | '') {
+    onTask(next);
+    taskOpen = false;
+  }
+
+  function onFind(event: KeyboardEvent) {
+    if (event.key !== 'Enter') return;
+    const first = choices.recent[0] ?? choices.rest[0];
+    if (!first) return;
+    event.preventDefault();
+    pickProject(first.id);
+  }
+</script>
+
+{#snippet projectRow(p: ProjectOptionView)}
+  <button
+    type="button"
+    class="option"
+    class:touch={compact}
+    aria-pressed={project?.id === p.id}
+    onclick={() => {
+      pickProject(p.id);
+    }}
+  >
+    <span class="swatch" style:--project="var(--project-{p.color})"></span>
+    <span class="name">{p.name}</span>
+    <span class="key">{p.key}</span>
+    <span class="check">
+      {#if project?.id === p.id}<Icon icon={Check} size={16} />{/if}
+    </span>
+  </button>
+{/snippet}
+
+{#snippet taskRow(value: TaskId | 'new' | '', t: NewChatTaskView | null, label: string)}
+  <button
+    type="button"
+    class="option"
+    class:touch={compact}
+    aria-pressed={task === value}
+    onclick={() => {
+      pickTask(value);
+    }}
+  >
+    {#if t}
+      <ProjectKey projectKey={t.projectKey} color={t.color} number={t.number} />
+    {:else if value === 'new'}
+      <Icon icon={Plus} size={16} />
+    {/if}
+    <span class="name" class:muted={value === 'new'}>{label}</span>
+    <span class="check">
+      {#if task === value}<Icon icon={Check} size={16} />{/if}
+    </span>
+  </button>
+{/snippet}
+
+<div class="screen">
+  <div class="where">
+    <span class="slot" bind:this={projectAnchor}>
+      <button
+        type="button"
+        class="where-row"
+        class:touch={compact}
+        aria-haspopup="dialog"
+        aria-expanded={projectOpen}
+        onclick={() => {
+          projectOpen = !projectOpen;
+        }}
+      >
+        <span class="label">Project</span>
+        <span class="value">
+          {#if project}
+            <span class="swatch" style:--project="var(--project-{project.color})"></span>
+            <span class="text">{project.name}</span>
+          {:else}
+            <span class="text muted">Choose a project</span>
+          {/if}
+        </span>
+        <Icon icon={ChevronDown} size={16} />
+      </button>
+      <Popover
+        open={projectOpen}
+        anchor={projectAnchor}
+        sheet={compact}
+        width="320px"
+        label="Project"
+        title="Project"
+        onClose={closeProject}
+      >
+        <div class="picker">
+          <div class="find">
+            <TextInput
+              type="search"
+              placeholder="Find a project"
+              aria-label="Find a project"
+              bind:element={input}
+              bind:value={query}
+              onkeydown={onFind}
+            />
+          </div>
+          <div class="options">
+            {#each choices.recent as p (p.id)}
+              {@render projectRow(p)}
+            {/each}
+            {#if choices.recent.length > 0 && choices.rest.length > 0}
+              <hr class="divider" />
+            {/if}
+            {#each choices.rest as p (p.id)}
+              {@render projectRow(p)}
+            {/each}
+            {#if choices.recent.length === 0 && choices.rest.length === 0}
+              <p class="empty">No project matches.</p>
+            {/if}
+            <hr class="divider" />
+            <button
+              type="button"
+              class="option"
+              class:touch={compact}
+              onclick={() => {
+                closeProject();
+                onOpenFolder();
+              }}
+            >
+              <Icon icon={FolderPlus} size={16} />
+              <span class="name muted">Open a folder as a project</span>
+            </button>
+          </div>
+        </div>
+      </Popover>
+    </span>
+
+    <span class="slot" bind:this={taskAnchor}>
+      <button
+        type="button"
+        class="where-row"
+        class:touch={compact}
+        disabled={project === null}
+        aria-haspopup="dialog"
+        aria-expanded={taskOpen}
+        onclick={() => {
+          taskOpen = !taskOpen;
+        }}
+      >
+        <span class="label">Task</span>
+        <span class="value">
+          {#if chosen}
+            <ProjectKey
+              projectKey={chosen.projectKey}
+              color={chosen.color}
+              number={chosen.number}
+            />
+            <span class="text">{chosen.title}</span>
+          {:else if task === 'new'}
+            <span class="text">New task</span>
+          {:else}
+            <span class="text muted">No task</span>
+          {/if}
+        </span>
+        <Icon icon={ChevronDown} size={16} />
+      </button>
+      <Popover
+        open={taskOpen}
+        anchor={taskAnchor}
+        sheet={compact}
+        width="360px"
+        label="Task"
+        title={project ? `Task in ${project.name}` : 'Task'}
+        onClose={() => {
+          taskOpen = false;
+        }}
+      >
+        <div class="options">
+          {@render taskRow('', null, 'No task')}
+          <hr class="divider" />
+          {#each tasks as t (t.id)}
+            {@render taskRow(t.id, t, t.title)}
+          {:else}
+            <p class="empty">No open tasks in this project.</p>
+          {/each}
+          <hr class="divider" />
+          {@render taskRow('new', null, 'New task')}
+        </div>
+      </Popover>
+    </span>
+  </div>
+
+  <div class="fill"></div>
+
+  <div class="footer">
+    <Composer
+      running={false}
+      {compact}
+      {draft}
+      attachments={[]}
+      {onDraft}
+      {onSend}
+      onStop={() => undefined}
+      onDetach={() => undefined}
+      onOpenItem={() => undefined}
+      commands={[]}
+      onNeedCommands={() => undefined}
+      {placeholder}
+    />
+  </div>
+</div>
+
+<style>
+  .screen {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    max-width: 720px;
+    margin: 0 auto;
+  }
+
+  .where {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .slot {
+    position: relative;
+    display: block;
+  }
+
+  .where-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    width: 100%;
+    min-height: 40px;
+    padding: 0 var(--space-3);
+    border: 0;
+    background: transparent;
+    color: var(--color-ink);
+    font-size: var(--text-sm);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .where-row.touch {
+    min-height: 48px;
+    font-size: var(--text-md);
+  }
+
+  .where-row:hover:not(:disabled) {
+    background: var(--color-surface-hover);
+  }
+
+  .where-row:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+
+  .label {
+    flex: none;
+    width: 64px;
+    color: var(--color-ink-muted);
+  }
+
+  .value {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .text,
+  .name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .muted {
+    color: var(--color-ink-muted);
+  }
+
+  .swatch {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-pill);
+    background: var(--project);
+  }
+
+  .fill {
+    flex: 1;
+  }
+
+  .footer {
+    flex: none;
+    padding: var(--space-2) var(--space-3) var(--keyboard-safe-bottom, 0px);
+    border-top: 1px solid var(--color-border);
+    background: var(--color-surface);
+  }
+
+  .picker {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .find {
+    flex: none;
+    padding: var(--space-2);
+  }
+
+  .options {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--space-2);
+  }
+
+  .option {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    min-height: 32px;
+    padding: var(--space-1) var(--space-2);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--color-ink);
+    font-size: var(--text-sm);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .option.touch {
+    min-height: 48px;
+  }
+
+  .option:hover {
+    background: var(--color-surface-hover);
+  }
+
+  .name {
+    flex: 1;
+  }
+
+  .key {
+    flex: none;
+    color: var(--color-ink-muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+  }
+
+  .check {
+    display: inline-flex;
+    flex: none;
+    width: 16px;
+    color: var(--color-accent);
+  }
+
+  .divider {
+    flex: none;
+    width: 100%;
+    margin: var(--space-1) 0;
+    border: 0;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .empty {
+    margin: 0;
+    padding: var(--space-2);
+    color: var(--color-ink-muted);
+    font-size: var(--text-sm);
+  }
+</style>

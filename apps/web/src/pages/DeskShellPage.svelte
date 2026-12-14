@@ -26,6 +26,7 @@
   import { resolveBindings, shortcutLabel } from '../lib/core/shortcuts.ts';
   import {
     boardPath,
+    newChatPath,
     chatViewPath,
     closedPath,
     historyPath,
@@ -57,7 +58,8 @@
   import ClosedPage from './ClosedPage.svelte';
   import { deskKeydown } from './deskKeys.ts';
   import { FolderPicking } from './folderPicking.svelte.ts';
-  import { startChat, startChatWith, type NewChatSlot } from './newChat.ts';
+  import { startChatWith } from './newChat.ts';
+  import NewChatPage from './NewChatPage.svelte';
   import HistoryReaderPage from './HistoryReaderPage.svelte';
   import HistorySearchPage from './HistorySearchPage.svelte';
   import type { PageChrome } from './pageChrome.ts';
@@ -204,11 +206,11 @@
     startChatWith({ ...chatDeps, agents, uploads }, id, text, files);
   });
 
-  const chatDeps = { projects, boards, settings, slots, router, pickFolder: picker.show };
+  const chatDeps = { projects, boards, settings, slots, router };
 
-  /** Starts a chat in the filtered project (`startChat`), pinned to a slot if given. */
-  function newChat(at?: NewChatSlot) {
-    startChat(chatDeps, projectFilter, at);
+  /** Opens the new chat screen on the filtered project, pinning the chat to a slot if given. */
+  function newChat(at?: { readonly slot: number }) {
+    router.navigate(newChatPath({ project: projectFilter, slot: at?.slot ?? null }));
   }
 
   let searchElement = $state<HTMLInputElement | undefined>();
@@ -345,6 +347,13 @@
         }}
       />
     {/key}
+  {:else if page.kind === 'newChat'}
+    <NewChatPage
+      onOpenFolder={picker.pickFor}
+      onChrome={(next: PageChrome) => {
+        chrome = next;
+      }}
+    />
   {:else if page.kind === 'closed'}
     <ClosedPage
       onChrome={(next: PageChrome) => {

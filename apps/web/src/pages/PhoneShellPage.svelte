@@ -17,6 +17,7 @@
   import { railOfSearch, railSearch } from '../lib/routing/railRoute.ts';
   import {
     boardPath,
+    newChatPath,
     chatViewPath,
     closedPath,
     historyPath,
@@ -46,7 +47,8 @@
   import { FolderPicking } from './folderPicking.svelte.ts';
   import HistoryReaderPage from './HistoryReaderPage.svelte';
   import HistorySearchPage from './HistorySearchPage.svelte';
-  import { startChat, startChatWith } from './newChat.ts';
+  import { startChatWith } from './newChat.ts';
+  import NewChatPage from './NewChatPage.svelte';
   import type { PageChrome } from './pageChrome.ts';
   import { PinnedNav } from './pinnedNav.ts';
   import { goBack } from './railNav.svelte.ts';
@@ -126,12 +128,15 @@
   const picker = new FolderPicking(projects, machines, folders, boards, (id, text, files) => {
     startChatWith({ ...chatDeps, agents, uploads }, id, text, files);
   });
-  const chatDeps = { projects, boards, settings, slots, router, pickFolder: picker.show };
+  const chatDeps = { projects, boards, settings, slots, router };
 
   // The view over home: a task, a chat or Closed, with its page's header and rail.
   let chrome = $state.raw<PageChrome>({});
   const viewShown = $derived(
-    page.kind === 'task' || page.kind === 'chatView' || page.kind === 'closed',
+    page.kind === 'task' ||
+      page.kind === 'chatView' ||
+      page.kind === 'closed' ||
+      page.kind === 'newChat',
   );
   const rail = $derived(page.kind === 'task' ? railOfSearch(router.search) : null);
 
@@ -226,7 +231,7 @@
     onSearchChatText={searchChatText}
     onBoard={() => undefined}
     onNew={() => {
-      startChat(chatDeps, projectFilter);
+      router.navigate(newChatPath({ project: projectFilter }));
     }}
     onClosed={() => {
       router.navigate(closedPath());
@@ -279,6 +284,8 @@
     {/key}
   {:else if page.kind === 'closed'}
     <ClosedPage onChrome={setChrome} />
+  {:else if page.kind === 'newChat'}
+    <NewChatPage onChrome={setChrome} onOpenFolder={picker.pickFor} compact />
   {/if}
 {/snippet}
 
