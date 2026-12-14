@@ -10,7 +10,7 @@ import type {
   Repositories,
   TranscriptReader,
 } from '@modelboard/core';
-import { AGENT_TITLE_MAX, DEFAULT_AGENT_TITLE, isHandoffTurn } from '@modelboard/shared';
+import { AGENT_TITLE_MAX, DEFAULT_AGENT_TITLE, isHandoffTurn, taskKey } from '@modelboard/shared';
 import type {
   AccountName,
   Agent,
@@ -1064,7 +1064,8 @@ export class SessionManager {
     const marker: SessionMarker = { sessionId: resume, configDir: targetDir, cwd: project.path };
     // A session on a task reports its turns to the host, and the project's local hooks (an
     // issue tracker's prompts and stop checks) stay out of it.
-    const protocol = agent.taskId === null ? null : new TurnProtocol();
+    const protocol =
+      agent.taskId === null ? null : new TurnProtocol(() => this.#openSubtask(agentId));
     state.protocol = protocol;
     const localSettings = protocol === null ? null : await readLocalSettings(project.path);
     const session = runtime.openSession(
@@ -1131,6 +1132,31 @@ export class SessionManager {
   }
 
   /** A main-thread tool call's request shows right after the call; others after the last entry. */
+  /**
+   * The key of the agent's task when it is a sub-task still open with no ask open, no open
+   * sub-task of its own and not in review; null otherwise, and when it cannot be read.
+   */
+  async #openSubtask(agentId: AgentId): Promise<string | null> {
+    const { repos, logger } = this.#d;
+    try {
+      const taskId = (await repos.agents.findById(agentId))?.taskId ?? null;
+      const task = taskId === null ? undefined : await repos.tasks.findById(taskId);
+      if (task?.lifecycle !== 'open' || (task.requesterId ?? task.parentId) === null) return null;
+      if (task.review) return null;
+      const [asks, children, project] = await Promise.all([
+        repos.asks.listByTasks([task.id], true),
+        repos.tasks.listChildren([task.id]),
+        repos.projects.findById(task.projectId),
+      ]);
+      // A task waiting on its own sub-tasks hears when they close.
+      if (asks.length > 0 || children.some((c) => c.lifecycle === 'open')) return null;
+      return taskKey(project?.key ?? '?', task);
+    } catch (err) {
+      logger.warn({ err, agentId }, 'reading whether the task is still open failed');
+      return null;
+    }
+  }
+
   #permissionAnchor(ask: PermissionAsk): Partial<MarkAnchor> | undefined {
     if (ask.toolUseId === null || ask.subagentId !== null) return undefined;
     return { afterEntryId: ask.toolUseId as EntryId };

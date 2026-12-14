@@ -6,7 +6,10 @@ const stopInput = { hook_event_name: 'Stop' } as never;
 const run = async (block: boolean) => {
   const outputs: RuntimeOutput[] = [];
   const hook = makeStopHook(
-    () => (block ? { block: true, reason: 'End the turn with report()' } : { block: false }),
+    () =>
+      Promise.resolve(
+        block ? { block: true, reason: 'End the turn with report()' } : { block: false },
+      ),
     (o) => outputs.push(o),
     () => 'entry-1',
   );
