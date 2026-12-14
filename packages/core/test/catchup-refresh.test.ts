@@ -36,11 +36,14 @@ const at = (minutes: number): Timestamp =>
   new Date(base + minutes * 60_000).toISOString() as Timestamp;
 
 let seq = 0;
-const entry = <K extends AgentEntry['kind']>(
-  agentId: AgentId,
-  minutes: number,
-  fields: Omit<Extract<AgentEntry, { kind: K }>, 'id' | 'agentId' | 'seq' | 'createdAt'>,
-): AgentEntry => {
+/** An entry's own fields, by kind. */
+type EntryFields = AgentEntry extends infer E
+  ? E extends AgentEntry
+    ? Omit<E, 'id' | 'agentId' | 'seq' | 'createdAt'>
+    : never
+  : never;
+
+const entry = (agentId: AgentId, minutes: number, fields: EntryFields): AgentEntry => {
   seq++;
   return AgentEntry.parse({
     id: `e${String(seq)}` as EntryId,
@@ -52,7 +55,7 @@ const entry = <K extends AgentEntry['kind']>(
 };
 
 const owner = (agentId: AgentId, minutes: number, text: string): AgentEntry =>
-  entry<'user_message'>(agentId, minutes, {
+  entry(agentId, minutes, {
     kind: 'user_message',
     text,
     source: 'user',
@@ -64,7 +67,7 @@ const owner = (agentId: AgentId, minutes: number, text: string): AgentEntry =>
   });
 
 const reply = (agentId: AgentId, minutes: number, text: string): AgentEntry =>
-  entry<'assistant_text'>(agentId, minutes, { kind: 'assistant_text', text });
+  entry(agentId, minutes, { kind: 'assistant_text', text });
 
 const call = (
   agentId: AgentId,
@@ -74,7 +77,7 @@ const call = (
   result: string,
   subagent: Extract<AgentEntry, { kind: 'tool_call' }>['subagent'] = null,
 ): AgentEntry =>
-  entry<'tool_call'>(agentId, minutes, {
+  entry(agentId, minutes, {
     kind: 'tool_call',
     toolUseId: `tool-${String(seq + 1)}`,
     name,
@@ -85,7 +88,7 @@ const call = (
   });
 
 const turnEnd = (agentId: AgentId, minutes: number): AgentEntry =>
-  entry<'turn_result'>(agentId, minutes, {
+  entry(agentId, minutes, {
     kind: 'turn_result',
     durationMs: 1,
     isError: false,

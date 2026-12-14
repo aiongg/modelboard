@@ -2,6 +2,7 @@
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Plus from '@lucide/svelte/icons/plus';
+  import type { TaskId } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
   import { taskState } from '../../lib/core/statusState.ts';
   import { cardIcon } from '../../railCards/registry.ts';
@@ -98,7 +99,7 @@
           view={view.catchup}
           linkTask={actions.linkTask}
           onRefresh={actions.onRefreshCatchup}
-          onOpenTask={(taskId) => {
+          onOpenTask={(taskId: TaskId) => {
             actions.onOpen({ kind: 'task', taskId });
           }}
         />

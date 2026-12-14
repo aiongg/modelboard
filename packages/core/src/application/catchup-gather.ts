@@ -323,11 +323,11 @@ export const gatherCatchup = async (
   const cards = items.filter((item) => isAfter(item.createdAt, until));
 
   const materials = await Promise.all(
-    chats.map((agent) => {
+    chats.map(async (agent): Promise<ChatMaterial> => {
       const cursor = covers.chats[agent.id] ?? null;
       return quietSince(agent, cursor)
         ? { agent, items: [], cursor }
-        : chatMaterial(transcripts, agent, cursor);
+        : await chatMaterial(transcripts, agent, cursor);
     }),
   );
 
@@ -343,7 +343,7 @@ export const gatherCatchup = async (
     stored?.updatedAt
       ? `(written ${clockTime(stored.updatedAt)} by ${stored.updatedBy === 'system' ? 'a refresh' : (stored.updatedBy ?? 'unknown')})`
       : '',
-    stored?.text.trim() || '(empty)',
+    stored === undefined || stored.text.trim() === '' ? '(empty)' : stored.text.trim(),
     '',
     `# Task ${keyOf(task)} ${task.title}`,
     `Lifecycle: ${task.lifecycle}`,

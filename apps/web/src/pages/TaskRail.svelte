@@ -188,11 +188,7 @@
     const note =
       ask?.state === 'failed'
         ? "Couldn't ask for a refresh. Try again."
-        : error !== null
-          ? error
-          : ask?.state === 'nothing_new'
-            ? 'Nothing new since the last refresh'
-            : null;
+        : (error ?? (ask?.state === 'nothing_new' ? 'Nothing new since the last refresh' : null));
     return {
       text: shape === 'text' ? (catchup?.text ?? '') : '',
       updated: shape === 'text' && catchup?.updatedAt ? ago(catchup.updatedAt) : null,

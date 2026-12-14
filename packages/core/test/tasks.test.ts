@@ -683,8 +683,9 @@ describe('catch-ups', () => {
 
     const at = new Date().toISOString() as Timestamp;
     const stored = await t.deps.repos.taskCatchups.find(task.id);
+    if (!stored) throw new Error('no catch-up stored');
     await t.deps.repos.taskCatchups.save({
-      ...(stored as NonNullable<typeof stored>),
+      ...stored,
       covers: { chats: { [agent]: at }, until: at, subtasks: {} },
     });
     await useCases.tasks.writeCatchup(task.id, 'new text', 'owner');
