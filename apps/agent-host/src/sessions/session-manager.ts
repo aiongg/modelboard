@@ -1147,7 +1147,7 @@ export class SessionManager {
       ]);
       // A task waiting on its own sub-tasks hears when they close.
       if (asks.length > 0 || children.some((c) => c.lifecycle === 'open')) return null;
-      return taskKey(project?.key ?? '?', task);
+      return taskKey(project?.taskKey ?? '?', task);
     } catch (err) {
       logger.warn({ err, agentId }, 'reading whether the task is still open failed');
       return null;

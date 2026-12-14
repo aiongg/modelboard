@@ -192,7 +192,7 @@ export const makeTaskSessionUseCases = ({
   const keysOf = async (tasks: readonly Task[]): Promise<Map<ProjectId, string>> => {
     const ids = [...new Set(tasks.map((t) => t.projectId))];
     const projects = await Promise.all(ids.map((id) => repos.projects.findById(id)));
-    return new Map(projects.flatMap((p) => (p ? [[p.id, p.key] as const] : [])));
+    return new Map(projects.flatMap((p) => (p ? [[p.id, p.taskKey] as const] : [])));
   };
 
   const refOf = (keys: ReadonlyMap<ProjectId, string>, task: Task): TaskRef => ({

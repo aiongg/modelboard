@@ -529,7 +529,7 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
             rank === undefined ? r.tasks.maxRank(existing.projectId, parentId) : null,
             r.projects.findById(existing.projectId),
           ]);
-          const place = await placement(r, task, parent, project?.key ?? '');
+          const place = await placement(r, task, parent, project?.taskKey ?? '');
           task = { ...task, ...place, parentId, rank: rank ?? (maxRank ?? 0) + 1 };
           moved = true;
           await journal(
@@ -549,7 +549,7 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
         if (moved) {
           const project = await r.projects.findById(task.projectId);
           const before = new Map([[task.id, pathOf(existing)]]);
-          await repathBelow(r, out, task, before, project?.key ?? '', now);
+          await repathBelow(r, out, task, before, project?.taskKey ?? '', now);
         }
         return task;
       }),
@@ -796,7 +796,7 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
           const open = below.filter((t) => t.lifecycle === 'open');
           if (open.length > 0) {
             const project = await r.projects.findById(task.projectId);
-            const summary = `Closed with ${taskKey(project?.key ?? '', task)}`;
+            const summary = `Closed with ${taskKey(project?.taskKey ?? '', task)}`;
             for (const child of open) {
               const closed: Task = {
                 ...child,
@@ -909,7 +909,7 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
             r.tasks.maxRank(target.projectId, target.id),
           ]);
         const now = clock.now();
-        const projectKey = project?.key ?? '';
+        const projectKey = project?.taskKey ?? '';
         const sourceKey = taskKey(projectKey, source);
         const takesPlace = aboveTarget.includes(source.id) && target.parentId !== source.parentId;
         // A target that takes the source's place gets a key there.

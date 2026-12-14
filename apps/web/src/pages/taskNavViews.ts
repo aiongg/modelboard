@@ -75,7 +75,7 @@ export class TaskNavViews {
         ref,
         projectId: project.id,
         machineName: this.#projects.machineLabel(ref.machine),
-        projectKey: project.key,
+        projectKey: this.#projects.taskKeyOf(task.projectId) ?? project.key,
         color: project.color,
         path: taskPathOf(task),
         title: task.title,
@@ -172,7 +172,11 @@ export class TaskNavViews {
         const project = task && this.#projects.displayOf(task.projectId);
         return (
           task &&
-          project && { projectKey: project.key, color: project.color, path: taskPathOf(task) }
+          project && {
+            projectKey: this.#projects.taskKeyOf(task.projectId) ?? project.key,
+            color: project.color,
+            path: taskPathOf(task),
+          }
         );
       },
     };
@@ -194,7 +198,7 @@ export class TaskNavViews {
     if (!project || task.lifecycle === 'open') return undefined;
     return {
       id: task.id,
-      projectKey: project.key,
+      projectKey: this.#projects.taskKeyOf(task.projectId) ?? project.key,
       color: project.color,
       path: taskPathOf(task),
       title: task.title,

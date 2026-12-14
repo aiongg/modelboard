@@ -1,16 +1,20 @@
 import { Project } from '@modelboard/shared';
 import type { MachineId, ProjectId } from '@modelboard/shared';
-import type { Insertable, Kysely, Selectable } from 'kysely';
+import type { ExpressionBuilder, Insertable, Kysely, Selectable } from 'kysely';
 import type { ProjectRepository } from '../../domain/ports.ts';
 import type { Database, ProjectsTable } from '../db/schema.ts';
 
-const toEntity = (row: Selectable<ProjectsTable>): Project =>
+type ProjectRow = Selectable<ProjectsTable> & { numbering_key: string | null };
+
+const toEntity = (row: ProjectRow): Project =>
   Project.parse({
     id: row.id,
     path: row.path,
     open: row.open === 1,
     tabIndex: row.tab_index,
     key: row.key,
+    numberingProjectId: row.numbering_project_id,
+    taskKey: row.numbering_key ?? row.key,
     color: row.color,
     remotes: [],
     machineId: row.machine_id,
@@ -24,6 +28,7 @@ const toRow = (w: Project): Insertable<ProjectsTable> => ({
   open: w.open ? 1 : 0,
   tab_index: w.tabIndex,
   key: w.key,
+  numbering_project_id: w.numberingProjectId,
   color: w.color,
   machine_id: w.machineId,
   created_at: w.createdAt,
@@ -33,33 +38,46 @@ const toRow = (w: Project): Insertable<ProjectsTable> => ({
 export class KyselyProjectRepository implements ProjectRepository {
   constructor(private readonly db: Kysely<Database>) {}
 
-  async list(): Promise<Project[]> {
-    const rows = await this.db
+  /** Projects with the key of the project that numbers their tasks, in the same query. */
+  #select() {
+    return this.db
       .selectFrom('projects')
-      .selectAll()
-      .orderBy('last_opened_at', 'desc')
-      .orderBy('id')
+      .leftJoin('projects as numbering', 'numbering.id', 'projects.numbering_project_id')
+      .selectAll('projects')
+      .select('numbering.key as numbering_key');
+  }
+
+  async list(): Promise<Project[]> {
+    const rows = await this.#select()
+      .orderBy('projects.last_opened_at', 'desc')
+      .orderBy('projects.id')
       .execute();
     return rows.map(toEntity);
   }
 
   async findById(id: ProjectId): Promise<Project | undefined> {
-    const row = await this.db
-      .selectFrom('projects')
-      .selectAll()
-      .where('id', '=', id)
-      .executeTakeFirst();
+    const row = await this.#select().where('projects.id', '=', id).executeTakeFirst();
     return row && toEntity(row);
   }
 
   async findByPath(machineId: MachineId | null, path: string): Promise<Project | undefined> {
-    const row = await this.db
-      .selectFrom('projects')
-      .selectAll()
-      .where('path', '=', path)
-      .where('machine_id', machineId === null ? 'is' : '=', machineId)
+    const row = await this.#select()
+      .where('projects.path', '=', path)
+      .where('projects.machine_id', machineId === null ? 'is' : '=', machineId)
       .executeTakeFirst();
     return row && toEntity(row);
+  }
+
+  /** `id`'s numbering project, else `id` itself; a subquery, so the update stays one statement. */
+  #counterOf(id: ProjectId) {
+    return (eb: ExpressionBuilder<Database, 'projects'>) =>
+      eb.fn.coalesce(
+        eb
+          .selectFrom('projects as own')
+          .select('own.numbering_project_id')
+          .where('own.id', '=', id),
+        eb.val(id),
+      );
   }
 
   async insert(project: Project): Promise<void> {
@@ -87,7 +105,7 @@ export class KyselyProjectRepository implements ProjectRepository {
     const row = await this.db
       .updateTable('projects')
       .set((eb) => ({ next_task_number: eb('next_task_number', '+', 1) }))
-      .where('id', '=', id)
+      .where('id', '=', this.#counterOf(id))
       .returning('next_task_number')
       .executeTakeFirst();
     return row && row.next_task_number - 1;
@@ -97,7 +115,7 @@ export class KyselyProjectRepository implements ProjectRepository {
     const row = await this.db
       .updateTable('projects')
       .set((eb) => ({ next_subtask_number: eb('next_subtask_number', '+', 1) }))
-      .where('id', '=', id)
+      .where('id', '=', this.#counterOf(id))
       .returning('next_subtask_number')
       .executeTakeFirst();
     return row && row.next_subtask_number - 1;

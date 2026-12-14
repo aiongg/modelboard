@@ -36,9 +36,11 @@ const withKeyAndColor = (value: unknown): unknown => {
   const path = project['path'];
   let hash = 0;
   for (let i = 0; i < path.length; i++) hash = (hash * 31 + path.charCodeAt(i)) >>> 0;
+  const key = project['key'] ?? deriveProjectKey(path, []);
   return {
     ...project,
-    key: project['key'] ?? deriveProjectKey(path, []),
+    key,
+    taskKey: project['taskKey'] ?? key,
     color: project['color'] ?? PROJECT_COLORS[hash % PROJECT_COLORS.length],
   };
 };
@@ -51,6 +53,13 @@ export const Project = z.preprocess(
     /** Absolute real path (symlinks resolved); the project's identity. */
     path: AbsolutePath,
     key: ProjectKey,
+    /**
+     * The project whose key and counters this project's tasks use (another folder of the same
+     * repo); null when it numbers its own.
+     */
+    numberingProjectId: ProjectId.nullable().default(null),
+    /** The key in this project's task keys: the numbering project's, else its own. */
+    taskKey: ProjectKey,
     color: ProjectColor,
     /**
      * Normalized git remotes of the folder (`normalizeRemote`), read when the project is

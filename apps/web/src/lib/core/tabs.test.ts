@@ -13,6 +13,8 @@ const ws = (id: string, path: string, tabIndex: number | null, lastOpenedAt: str
   id: id as ProjectId,
   path,
   key: 'WS',
+  numberingProjectId: null,
+  taskKey: 'WS',
   color: 'blue',
   machineId: null,
   remotes: [],

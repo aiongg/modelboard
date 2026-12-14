@@ -61,6 +61,7 @@ export class KyselySearchRepository implements SearchRepository {
     const task = await this.db
       .selectFrom('tasks')
       .innerJoin('projects', 'projects.id', 'tasks.project_id')
+      .leftJoin('projects as numbering', 'numbering.id', 'projects.numbering_project_id')
       .select([
         'tasks.id',
         'tasks.project_id',
@@ -69,8 +70,8 @@ export class KyselySearchRepository implements SearchRepository {
         'tasks.number',
         'tasks.path',
         'tasks.aliases',
-        'projects.key',
       ])
+      .select((eb) => eb.fn.coalesce('numbering.key', 'projects.key').as('key'))
       .where('tasks.id', '=', id)
       .executeTakeFirst();
     if (!task) return;

@@ -158,7 +158,7 @@
     const link = upLink(
       task?.parentId,
       (id) => tasks.task(id),
-      (id) => projects.displayOf(id)?.key,
+      (id) => projects.taskKeyOf(id),
     );
     return (
       link && {
@@ -213,7 +213,8 @@
     const id = task?.mergedInto ?? null;
     if (id === null) return null;
     const target = tasks.task(id);
-    const key = target && project ? taskKey(project.key, target) : null;
+    const projectKey = target && projects.taskKeyOf(target.projectId);
+    const key = target && projectKey ? taskKey(projectKey, target) : null;
     return { id, key };
   });
 
@@ -291,7 +292,7 @@
 {#snippet header()}
   {#if task && project}
     <TaskHeader
-      projectKey={project.key}
+      projectKey={projects.taskKeyOf(task.projectId) ?? project.key}
       color={project.color}
       path={taskPathOf(task)}
       title={task.title}

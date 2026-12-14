@@ -201,7 +201,7 @@
     const shown = tasks.task(t.id) ?? t;
     return {
       id: t.id,
-      projectKey: project?.key ?? '?',
+      projectKey: projects.taskKeyOf(t.projectId) ?? '?',
       color: project?.color ?? 'blue',
       path: taskPathOf(t),
       title: shown.title,
@@ -265,19 +265,20 @@
     loading: detail === undefined,
   });
 
-  /** `MD-58` to a task the rail knows: open here, or a sub-task or dependency of this one. */
-  /** A task's key, or an earlier key it keeps as an alias, among the tasks this page knows. */
+  /**
+   * `MD-58` to a task the rail knows (open here, or a sub-task or dependency of this one): by its
+   * key, else by an earlier key it keeps as an alias.
+   */
   function linkTask(key: string): TaskId | null {
     const parsed = parseTaskKey(key);
-    const project = [...projects.all.values()].find((p) => p.key === parsed?.projectKey);
-    if (!parsed || !project) return null;
-    const known = [...tasks.open, ...(detail?.children ?? [])].filter(
-      (t) => t.projectId === project.id,
-    );
+    if (!parsed) return null;
+    const known = [...tasks.open, ...(detail?.children ?? [])];
     return (
       (
-        known.find((t) => taskPathOf(t) === parsed.path) ??
-        known.find((t) => t.aliases.includes(key))
+        known.find(
+          (t) =>
+            taskPathOf(t) === parsed.path && projects.taskKeyOf(t.projectId) === parsed.projectKey,
+        ) ?? known.find((t) => t.aliases.includes(key))
       )?.id ?? null
     );
   }
@@ -410,7 +411,7 @@
   /** Where a card of another task lives, for the line over it that opens that task. */
   function homeLine(id: TaskId): { label: string; path: string } {
     const home = tasks.task(id);
-    const key = home ? projects.displayOf(home.projectId)?.key : undefined;
+    const key = home ? projects.taskKeyOf(home.projectId) : undefined;
     const label = home ? `${key ? `${taskKey(key, home)} ` : ''}${home.title}` : 'another task';
     return { label, path: taskPath(id) };
   }
@@ -461,7 +462,7 @@
   /** The project's other open tasks, latest changed first. */
   const mergeCandidates: readonly MergeCandidate[] = $derived.by(() => {
     if (!task) return [];
-    const key = projects.displayOf(task.projectId)?.key ?? '?';
+    const key = projects.taskKeyOf(task.projectId) ?? '?';
     return tasks.open
       .filter((t) => t.projectId === task.projectId && t.id !== taskId && t.number > 0)
       .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
@@ -702,7 +703,7 @@
 
 {#snippet mergeForm(close: () => void)}
   <TaskMergePicker
-    sourceKey={task ? taskKey(projects.displayOf(task.projectId)?.key ?? '?', task) : ''}
+    sourceKey={task ? taskKey(projects.taskKeyOf(task.projectId) ?? '?', task) : ''}
     candidates={mergeCandidates}
     onMerge={(into: TaskId) => {
       close();
