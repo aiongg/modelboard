@@ -49,7 +49,15 @@ it("replaces the open task view's catch-up when a task.catchup event arrives", a
     updatedAt: '2026-12-13T10:00:00.000Z',
   };
   const catchup = (text: string) => ({ taskId: id, text }) as unknown as TaskCatchup;
-  const detail = { task, catchup: catchup('old'), cards: [], journal: [], sessions: [] };
+  const child = newTaskId();
+  const detail = {
+    task,
+    catchup: catchup('old'),
+    catchupHeads: [{ taskId: child, text: 'Child: waiting on CI' }],
+    cards: [],
+    journal: [],
+    sessions: [],
+  };
   const store = new TasksStore({
     gateway: { getTask: () => Promise.resolve(detail) },
     cards: { pendingOps: () => [] },
@@ -62,6 +70,10 @@ it("replaces the open task view's catch-up when a task.catchup event arrives", a
   expect(store.detail(id)).toBeUndefined();
 
   await store.loadDetail(id);
-  store.applyCatchup(catchup('new'));
-  expect(store.detail(id)?.catchup?.text).toBe('new');
+  store.applyCatchup(catchup('## Decide: ship it?\n\nmore'));
+  expect(store.detail(id)?.catchup?.text).toBe('## Decide: ship it?\n\nmore');
+  // The status text is the catch-up's first line, else the state paragraph.
+  expect(store.statusText({ id, state: 'Reported' })).toBe('Decide: ship it?');
+  expect(store.statusText({ id: child, state: '' })).toBe('Child: waiting on CI');
+  expect(store.statusText({ id: newTaskId(), state: 'Old state' })).toBe('Old state');
 });

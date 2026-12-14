@@ -332,8 +332,6 @@ export interface TaskStatusInput {
   /** The task's sessions, in any order. */
   sessions: readonly (Pick<Agent, 'status' | 'turnStartedAt' | 'createdAt'> &
     Partial<Pick<Agent, 'closedAt'>>)[];
-  /** The task's unanswered asks. */
-  openAsks: readonly Pick<Ask, 'audience'>[];
   /** Dependencies not closed yet. */
   openDependencies: number;
   /** Sub-tasks not closed yet. */
@@ -341,25 +339,19 @@ export interface TaskStatusInput {
 }
 
 /**
- * The task's status; the first rule that matches wins: closed, an ask for the owner (a session
- * waiting on a tool permission counts), Review, Stalled (nothing runs or waits for a slot, or a
+ * The task's status; the first rule that matches wins: closed, a session waiting on a tool
+ * permission, Review, Stalled (nothing runs or waits for a slot, or a
  * running session went quiet), Working, Queued, Waiting (an open dependency, or the last report
  * waits on open sub-tasks), Reported, To do (no session has started a turn).
  */
 export const deriveTaskStatus = ({
   task,
   sessions,
-  openAsks,
   openDependencies,
   openChildren,
 }: TaskStatusInput): TaskStatus => {
   if (task.lifecycle !== 'open') return task.lifecycle;
-  if (
-    openAsks.some((a) => a.audience === 'owner') ||
-    sessions.some((s) => s.status === 'awaiting_permission')
-  ) {
-    return 'asks_you';
-  }
+  if (sessions.some((s) => s.status === 'awaiting_permission')) return 'asks_you';
   if (task.review) return 'review';
   const running = sessions.some((s) => s.status === 'running');
   const queued = sessions.some((s) => s.status === 'queued');

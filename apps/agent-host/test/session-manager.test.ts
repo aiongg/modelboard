@@ -63,7 +63,6 @@ import { SessionManager } from '../src/sessions/session-manager.ts';
 import { mergeTranscript, toTranscriptMark } from '../src/sessions/transcript-merge.ts';
 import { accountConfigDirs, transcriptPath } from '../src/sessions/transcripts.ts';
 import { TurnSlots } from '../src/sessions/turn-slots.ts';
-import { PROTOCOL_REASON } from '../src/sessions/turn-protocol.ts';
 import { TaskSessions } from '../src/supervisor/task-sessions.ts';
 import type { StartTaskSession } from '../src/supervisor/task-sessions.ts';
 import { FakeRuntime } from './fakes.ts';
@@ -1378,35 +1377,37 @@ describe('sessions on a task', () => {
     expect((await taskOf(t, task.id)).lastTurn).toMatchObject({ kind: 'handoff' });
     const journal = await t.repos.taskEvents.listByTask(task.id, 50);
     expect(journal.map((e) => e.type)).toEqual(
-      expect.arrayContaining(['compacted_without_handoff', 'session_ended']),
+      expect.arrayContaining(['compacted_without_handoff']),
     );
   });
 
-  it('holds a turn without a report once, then stalls the task and keeps the text', async () => {
+  it('ends a turn without a protocol call, with no stall, as earlier workers’ turns too', async () => {
     const t = await setup();
     const { task, agent } = await onTask(t);
     await t.send(agent.id, 'fix it');
     const session = await t.turnSent(0);
     const check = { lastAssistantMessage: 'Fixed the flag.', wakingWork: false };
-    expect(session.spec.onStop?.(check)).toEqual({ block: true, reason: PROTOCOL_REASON });
     expect(session.spec.onStop?.(check)).toEqual({ block: false });
     session.endTurn();
     await t.statusIs(agent.id, 'idle');
 
-    await deliver(t, host(t));
-    expect((await taskOf(t, task.id)).stall).toMatchObject({ reason: 'no_report' });
-    const items = await t.repos.items.listByTasks([task.id]);
-    const note = items.find((item) => item.kind === 'note' && item.taskId === task.id);
-    expect(note?.data).toMatchObject({ text: 'Fixed the flag.' });
+    const tasks = host(t);
+    await deliver(t, tasks);
+    expect(await taskOf(t, task.id)).toMatchObject({ stall: null, lastTurn: { kind: 'none' } });
 
-    // The next turn clears the stall.
-    await t.send(agent.id, 'and report');
-    const next = await t.turnSent(0, 2);
-    next.emit(protocolCall('report', 'tu_r2'));
-    next.endTurn();
-    await t.statusIs(agent.id, 'idle');
-    await deliver(t, host(t));
+    // A worker on an earlier release stalls such a turn as no report.
+    await tasks.signal(agent.id, {
+      kind: 'turn_ended',
+      startedAt: '2026-12-13T10:00:00.000Z' as Timestamp,
+      ended: 'none',
+      stall: { reason: 'no_report', detail: null, resetsAt: null },
+      lastText: 'Fixed the flag.',
+      proseQuestion: false,
+      interrupted: false,
+    });
     expect((await taskOf(t, task.id)).stall).toBeNull();
+    const items = await t.repos.items.listByTasks([task.id]);
+    expect(items.filter((item) => item.kind === 'note')).toEqual([]);
   });
 
   it('opens permission requests as asks; an answer settles the request', async () => {
@@ -1476,7 +1477,7 @@ describe('sessions on a task', () => {
     session.endTurn();
     await t.statusIs(agent.id, 'idle');
     await deliver(t, tasks);
-    expect((await taskOf(t, task.id)).stall).toMatchObject({ reason: 'permission_denied' });
+    expect((await taskOf(t, task.id)).stall).toBeNull();
     expect(await t.repos.asks.listByTasks([task.id], true)).toEqual([]);
   });
 
@@ -1517,7 +1518,7 @@ describe('sessions on a task', () => {
     expect(await t.repos.asks.listByTasks([task.id], true)).toEqual([]);
   });
 
-  it('a turn after an interrupt is held to the protocol again', async () => {
+  it('a turn the session starts by itself after an interrupt is a turn of its own', async () => {
     const t = await setup();
     const { agent } = await onTask(t);
     await t.send(agent.id, 'go');
@@ -1528,10 +1529,10 @@ describe('sessions on a task', () => {
     await t.statusIs(agent.id, 'idle');
     // The session goes on by itself (a background task finished).
     session.emit({ type: 'busy', busy: true });
-    expect(session.spec.onStop?.(check)).toEqual({ block: true, reason: PROTOCOL_REASON });
+    expect(t.signals.filter((s) => s.signal.kind === 'turn_started')).toHaveLength(2);
   });
 
-  it('a message Stop left untaken runs as a turn of its own, held to the protocol', async () => {
+  it('a message Stop left untaken runs as a turn of its own', async () => {
     const t = await setup();
     const { agent } = await onTask(t);
     await t.send(agent.id, 'go');
@@ -1547,7 +1548,6 @@ describe('sessions on a task', () => {
     expect(session.spec.onStop?.(check)).toEqual({ block: false });
     const left = session.prompts[1]?.uuid ?? '';
     session.emit({ type: 'answering', uuid: left });
-    expect(session.spec.onStop?.(check)).toEqual({ block: true, reason: PROTOCOL_REASON });
     expect(t.signals.filter((s) => s.signal.kind === 'turn_started')).toHaveLength(2);
     await t.statusIs(agent.id, 'running');
     session.endTurn();

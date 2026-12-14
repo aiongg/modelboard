@@ -26,7 +26,7 @@
   const router = getRouter();
 
   const task = $derived(tasks.task(taskId));
-  const status = $derived(statusLines(task?.state ?? ''));
+  const status = $derived(statusLines(task ? tasks.statusText(task) : ''));
 
   $effect(() => {
     const id = taskId;

@@ -247,6 +247,15 @@ export const makeTaskSessionUseCases = ({
         );
     const after = (at: Timestamp | null): boolean =>
       at !== null && (previous === undefined || at > previous.createdAt);
+    // A handoff is a journal line; tasks that handed off before keep their handoff cards.
+    const handoffLine = [...journal]
+      .reverse()
+      .find(
+        (e) =>
+          e.type === 'session_ended' &&
+          (handoffFrom === undefined || e.actor === handoffFrom) &&
+          HandoffData.safeParse(e.payload).success,
+      );
     const handoffCard = [...cards]
       .reverse()
       .find(
@@ -278,8 +287,13 @@ export const makeTaskSessionUseCases = ({
           return t ? [refOf(keys, t)] : [];
         }),
         since: previous ? { answers: asks.filter((a) => after(a.answeredAt)), messages } : null,
-        handoff:
-          handoffCard?.kind === 'handoff'
+        handoff: handoffLine
+          ? {
+              ...HandoffData.parse(handoffLine.payload),
+              author: AgentId.safeParse(handoffLine.actor).success ? handoffLine.actor : null,
+              cardId: handoffLine.id,
+            }
+          : handoffCard?.kind === 'handoff'
             ? {
                 ...HandoffData.parse(handoffCard.data),
                 author: handoffCard.sourceSessionId,
