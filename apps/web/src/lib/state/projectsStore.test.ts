@@ -94,3 +94,27 @@ it('makes tab labels unique only among projects of the same machine', async () =
   expect(store.label(b)).toBe('b/cgui');
   expect(store.label(remote)).toBe('cgui');
 });
+
+it('shows folders that share a remote as one project, starting chats in this instance’s folder', async () => {
+  const withRemote = (path: string, remotes: string[]): Project => ({
+    ...project(path, 0),
+    remotes,
+  });
+  const here = withRemote('/home/me/cgui', ['github.com/org/cgui']);
+  const there = withRemote('/Users/me/cgui', ['github.com/me/cgui', 'github.com/org/cgui']);
+  const gateway = {
+    getMeta: () => Promise.resolve({ homeDir: '/home/me', version: '1' }),
+    listProjects: (machine?: MachineId | null) => Promise.resolve(machine ? [there] : [here]),
+  } as unknown as ProjectGateway;
+  const store = new ProjectsStore(gateway);
+  store.setMachines([mac]);
+  await Promise.all([store.load(), store.loadMachine(mac)]);
+
+  expect(store.shown.map((p) => p.id)).toEqual([store.primaryOf(here.id)]);
+  expect(store.primaryOf(there.id)).toBe(here.id);
+  expect(store.folderFor(there.id)).toBe(here.id);
+
+  // Separating the other machine's folder shows it again.
+  store.links = { [there.id]: 'separate' };
+  expect(store.shown).toHaveLength(2);
+});

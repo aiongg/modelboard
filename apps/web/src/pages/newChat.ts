@@ -24,11 +24,13 @@ export const startChatWith = (
   text: string,
   files: readonly File[],
 ) => {
-  const board = deps.boards.get(projectId);
-  const agentId = board.createChat(deps.settings.of(deps.projects.machineOf(projectId)).settings);
+  // In a combined project the chat starts in this instance's folder, else the latest.
+  const folder = deps.projects.folderFor(projectId);
+  const board = deps.boards.get(folder);
+  const agentId = board.createChat(deps.settings.of(deps.projects.machineOf(folder)).settings);
   deps.agents.setDraft(agentId, text);
   if (files.length > 0) {
-    agentUploadActions(board, deps.agents, deps.uploads, projectId, agentId).attach(files);
+    agentUploadActions(board, deps.agents, deps.uploads, folder, agentId).attach(files);
   }
   deps.router.navigate(chatViewPath(agentId));
 };

@@ -318,6 +318,12 @@
   setBoardSlotsStore(boardSlotsStore);
   setTextDrafts(textDrafts);
   setSettingsStore(settingsStore);
+  $effect(() => {
+    projectsStore.links = settingsStore.settings.projectLinks;
+  });
+  $effect(() => {
+    projectsStore.machineNames = Object.fromEntries(machinesStore.list.map((m) => [m.id, m.name]));
+  });
   setAccountsStore(accountsStore);
   setCommandsStore(commandsStore);
   setGithubStore(githubStore);

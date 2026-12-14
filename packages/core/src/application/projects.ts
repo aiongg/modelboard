@@ -2,6 +2,7 @@ import {
   deriveProjectKey,
   moveTab,
   newBoardId,
+  normalizeRemote,
   pickProjectColor,
   untildify,
 } from '@modelboard/shared';
@@ -79,6 +80,7 @@ export const ensureOpenProject = async (
       all.map((p) => p.key),
     ),
     color: pickProjectColor(all.map((p) => p.color)),
+    remotes: [],
     open: true,
     tabIndex: nextTabIndex(maxTab),
     createdAt: now,
@@ -90,94 +92,101 @@ export const ensureOpenProject = async (
   return { project, created: true };
 };
 
-export const makeProjectUseCases = ({ repos, tx, clock, fs, events }: CoreDeps) => ({
-  listProjects: (): Promise<Project[]> => repos.projects.list(),
+export const makeProjectUseCases = ({ repos, tx, clock, fs, events }: CoreDeps) => {
+  /** The project with the normalized git remotes of its folder, read from disk each time. */
+  const withRemotes = async (project: Project): Promise<Project> => {
+    const urls = await fs.gitRemoteUrls(project.path);
+    const remotes = [...new Set(urls.map(normalizeRemote).filter((r): r is string => r !== null))];
+    return { ...project, remotes };
+  };
+  return {
+    listProjects: async (): Promise<Project[]> =>
+      Promise.all((await repos.projects.list()).map(withRemotes)),
 
-  /** See `assignMissingKeys`; the server runs it as it starts. */
-  assignMissingKeys: async (): Promise<Project[]> => {
-    const changed = await tx.run(assignMissingKeys);
-    for (const project of changed) {
+    /** See `assignMissingKeys`; the server runs it as it starts. */
+    assignMissingKeys: async (): Promise<Project[]> => {
+      const changed = await tx.run(assignMissingKeys);
+      for (const project of changed) {
+        events.publish(project.id, { type: 'project.upserted', project });
+      }
+      return changed;
+    },
+
+    getProject: async (id: ProjectId): Promise<Project> => {
+      const project = await repos.projects.findById(id);
+      if (!project) throw new NotFoundError('project', id);
+      return withRemotes(project);
+    },
+
+    /** Idempotent on the real path: an already known folder reopens its project. */
+    openProject: async (
+      input: CreateProjectInput,
+    ): Promise<{ project: Project; created: boolean }> => {
+      const realPath = await fs.realDir(untildify(input.path, fs.homeDir));
+      const result = await tx.run((r) => ensureOpenProject(r, input.id, realPath, clock.now()));
+      const project = await withRemotes(result.project);
       events.publish(project.id, { type: 'project.upserted', project });
-    }
-    return changed;
-  },
+      return { ...result, project };
+    },
 
-  getProject: async (id: ProjectId): Promise<Project> => {
-    const project = await repos.projects.findById(id);
-    if (!project) throw new NotFoundError('project', id);
-    return project;
-  },
-
-  /** Idempotent on the real path: an already known folder reopens its project. */
-  openProject: async (
-    input: CreateProjectInput,
-  ): Promise<{ project: Project; created: boolean }> => {
-    const realPath = await fs.realDir(untildify(input.path, fs.homeDir));
-    const result = await tx.run((r) => ensureOpenProject(r, input.id, realPath, clock.now()));
-    events.publish(result.project.id, {
-      type: 'project.upserted',
-      project: result.project,
-    });
-    return result;
-  },
-
-  /** Publishes the project when its key or colour changed, which every client shows. */
-  updateProject: async (id: ProjectId, patch: UpdateProjectPatch): Promise<Project> => {
-    const updated = await tx.run(async (r) => {
-      const [existing, maxTab] = await Promise.all([
-        r.projects.findById(id),
-        r.projects.maxTabIndex(),
-      ]);
-      if (!existing) throw new NotFoundError('project', id);
-      let project: Project;
-      if (patch.open === true) {
-        project = reopenProject(existing, maxTab, clock.now());
-      } else if (patch.open === false) {
-        project = closeProject(existing);
-      } else {
-        project = existing;
-      }
-      if (patch.key !== undefined && patch.key !== project.key) {
-        const others = await r.projects.list();
-        if (others.some((p) => p.id !== id && p.key === patch.key)) {
-          throw new ConflictError('project', id, `key ${patch.key} is taken`);
+    /** Publishes the project when its key or colour changed, which every client shows. */
+    updateProject: async (id: ProjectId, patch: UpdateProjectPatch): Promise<Project> => {
+      const updated = await tx.run(async (r) => {
+        const [existing, maxTab] = await Promise.all([
+          r.projects.findById(id),
+          r.projects.maxTabIndex(),
+        ]);
+        if (!existing) throw new NotFoundError('project', id);
+        let project: Project;
+        if (patch.open === true) {
+          project = reopenProject(existing, maxTab, clock.now());
+        } else if (patch.open === false) {
+          project = closeProject(existing);
+        } else {
+          project = existing;
         }
-        project = { ...project, key: patch.key };
-      }
-      if (patch.color !== undefined) project = { ...project, color: patch.color };
-      const writes: Project[] = [];
-      if (patch.tabIndex !== undefined && project.open) {
-        const others = (await r.projects.list()).filter((w) => w.id !== id);
-        for (const tab of moveTab([...others, project], id, patch.tabIndex)) {
-          if (tab.id === id) project = tab;
-          else if (others.find((w) => w.id === tab.id)?.tabIndex !== tab.tabIndex) {
-            writes.push(tab);
+        if (patch.key !== undefined && patch.key !== project.key) {
+          const others = await r.projects.list();
+          if (others.some((p) => p.id !== id && p.key === patch.key)) {
+            throw new ConflictError('project', id, `key ${patch.key} is taken`);
+          }
+          project = { ...project, key: patch.key };
+        }
+        if (patch.color !== undefined) project = { ...project, color: patch.color };
+        const writes: Project[] = [];
+        if (patch.tabIndex !== undefined && project.open) {
+          const others = (await r.projects.list()).filter((w) => w.id !== id);
+          for (const tab of moveTab([...others, project], id, patch.tabIndex)) {
+            if (tab.id === id) project = tab;
+            else if (others.find((w) => w.id === tab.id)?.tabIndex !== tab.tabIndex) {
+              writes.push(tab);
+            }
           }
         }
+        writes.push(project);
+        // In id order, so concurrent moves lock rows in the same order and do not deadlock.
+        writes.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+        for (const tab of writes) await r.projects.update(tab);
+        return project;
+      });
+      if (patch.key !== undefined || patch.color !== undefined) {
+        events.publish(id, { type: 'project.upserted', project: await withRemotes(updated) });
       }
-      writes.push(project);
-      // In id order, so concurrent moves lock rows in the same order and do not deadlock.
-      writes.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-      for (const tab of writes) await r.projects.update(tab);
-      return project;
-    });
-    if (patch.key !== undefined || patch.color !== undefined) {
-      events.publish(id, { type: 'project.upserted', project: updated });
-    }
-    return updated;
-  },
+      return withRemotes(updated);
+    },
 
-  getBoardSnapshot: async (
-    projectId: ProjectId,
-  ): Promise<{ board: Board; items: BoardItem[]; agents: Agent[] }> => {
-    const [board, items, agents] = await Promise.all([
-      repos.boards.findByProject(projectId),
-      repos.items.listByProject(projectId),
-      repos.agents.listByProject(projectId),
-    ]);
-    if (!board) throw new NotFoundError('project', projectId);
-    return { board, items, agents };
-  },
-});
+    getBoardSnapshot: async (
+      projectId: ProjectId,
+    ): Promise<{ board: Board; items: BoardItem[]; agents: Agent[] }> => {
+      const [board, items, agents] = await Promise.all([
+        repos.boards.findByProject(projectId),
+        repos.items.listByProject(projectId),
+        repos.agents.listByProject(projectId),
+      ]);
+      if (!board) throw new NotFoundError('project', projectId);
+      return { board, items, agents };
+    },
+  };
+};
 
 export type ProjectUseCases = ReturnType<typeof makeProjectUseCases>;

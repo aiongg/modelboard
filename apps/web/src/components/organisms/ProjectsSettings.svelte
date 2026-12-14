@@ -14,15 +14,21 @@
     path: string;
     key: string;
     color: ProjectColor;
+    /** Every folder of the project, on any machine; more than one when combined. */
+    folders: readonly { id: ProjectId; path: string; machineName: string | null }[];
   }
 
   interface Props {
     projects: readonly ProjectRow[];
     /** Rejects with the server's reason, e.g. a key another project has. */
     onSave: (id: ProjectId, patch: { key?: ProjectKey; color?: ProjectColor }) => Promise<void>;
+    /** Puts `id`'s project into `target`'s, which keeps its name, key and colour. */
+    onCombine: (id: ProjectId, target: ProjectId) => void;
+    /** Takes a folder out of the project it is combined into, or matched into by its remote. */
+    onSeparate: (id: ProjectId) => void;
   }
 
-  let { projects, onSave }: Props = $props();
+  let { projects, onSave, onCombine, onSeparate }: Props = $props();
 
   /** Keys typed and not saved yet, by project. */
   let drafts = $state<Record<string, string | undefined>>({});
@@ -65,7 +71,23 @@
         <span class="swatch"></span>
         <span class="name">{project.label}</span>
       </div>
-      <div class="path">{project.path}</div>
+      {#each project.folders as folder (folder.id)}
+        <div class="path">
+          <span class="folder">{folder.path}</span>
+          {#if folder.machineName}<span class="machine">{folder.machineName}</span>{/if}
+          {#if project.folders.length > 1}
+            <button
+              type="button"
+              class="link"
+              onclick={() => {
+                onSeparate(folder.id);
+              }}
+            >
+              Separate
+            </button>
+          {/if}
+        </div>
+      {/each}
       <label class="field">
         <span class="caption">Key</span>
         <input
@@ -108,6 +130,25 @@
           {/each}
         </div>
       </div>
+      {#if projects.length > 1}
+        <label class="field">
+          <span class="caption">Combine with…</span>
+          <select
+            class="combine"
+            value=""
+            onchange={(event) => {
+              const target = event.currentTarget.value as ProjectId;
+              event.currentTarget.value = '';
+              if (target !== ('' as string)) onCombine(project.id, target);
+            }}
+          >
+            <option value="">Choose a project</option>
+            {#each projects.filter((p) => p.id !== project.id) as other (other.id)}
+              <option value={other.id}>{other.key} · {other.label}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
       {#if errors[project.id]}
         <p class="error" role="alert">{errors[project.id]}</p>
       {/if}
@@ -154,11 +195,45 @@
   }
 
   .path {
-    overflow: hidden;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
+  }
+
+  .folder {
+    min-width: 0;
+    overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .machine {
+    flex: none;
+  }
+
+  .link {
+    flex: none;
+    margin-left: auto;
+    padding: var(--space-1) var(--space-2);
+    border: 0;
+    background: transparent;
+    color: var(--color-accent, inherit);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  .combine {
+    max-width: 100%;
+    padding: var(--space-1) var(--space-2);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--color-surface);
+    color: inherit;
+    font: inherit;
+    font-size: max(16px, var(--text-sm));
   }
 
   .field {

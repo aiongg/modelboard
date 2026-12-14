@@ -52,6 +52,11 @@ export const Project = z.preprocess(
     path: AbsolutePath,
     key: ProjectKey,
     color: ProjectColor,
+    /**
+     * Normalized git remotes of the folder (`normalizeRemote`), read when the project is
+     * listed; empty for a folder without a remote and for a machine of an earlier release.
+     */
+    remotes: z.array(z.string().max(512)).max(32).default([]),
     open: z.boolean(),
     /** Tab position among open projects; null when closed. */
     tabIndex: z.number().int().min(0).nullable(),
@@ -146,4 +151,120 @@ export const pickProjectColor = (used: Iterable<ProjectColor>): ProjectColor => 
     if ((counts.get(color) ?? 0) < (counts.get(best) ?? 0)) best = color;
   }
   return best;
+};
+
+/**
+ * A git remote url as `host/owner/name`, lower case, so the same repository matches however it
+ * is spelled: `git@github.com:Org/Repo.git`, `https://user@github.com/org/repo/` and
+ * `ssh://git@github.com:22/org/repo.git` all give `github.com/org/repo`. Null for a url that
+ * names no host and path (a local path or an empty string).
+ */
+export const normalizeRemote = (url: string): string | null => {
+  let rest = url.trim();
+  if (rest === '') return null;
+  const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.exec(rest);
+  if (scheme) {
+    rest = rest.slice(scheme[0].length);
+  } else if (!/^[^/@\s]+@[^/:\s]+:/.test(rest) && !/^[^/\s]+:(?!\/)/.test(rest)) {
+    return null;
+  }
+  rest = rest.replace(/^[^/@]*@/, '');
+  // scp form `host:owner/name`; a url's `host:port/path` keeps no port.
+  rest = rest.replace(/^([^/:]+)(?::\d+)?[:/]/, '$1/');
+  rest = rest
+    .replace(/[?#].*$/, '')
+    .replace(/\/+$/, '')
+    .replace(/\.git$/i, '')
+    .replace(/\/+$/, '')
+    .toLowerCase();
+  const parts = rest.split('/');
+  return parts.length >= 3 && parts.every((part) => part !== '') ? rest : null;
+};
+
+/** A manual link: the project joins `target`'s group, or `'separate'` leaves its automatic group. */
+export const ProjectLink = z.union([ProjectId, z.literal('separate')]);
+export type ProjectLink = z.infer<typeof ProjectLink>;
+
+export interface ProjectGroup {
+  /** The project whose name, key and colour the group shows. */
+  readonly primary: ProjectId;
+  /** Every member, primary first. */
+  readonly members: readonly ProjectId[];
+}
+
+/**
+ * Puts projects into groups: folders that share a normalized remote, plus manual links.
+ * A project linked to a target joins the target's group (a chain follows to its end); one
+ * linked `'separate'` stays alone. A link whose target is unknown is ignored. The primary is
+ * the manual target, else the first of `preferred` in the group, else the oldest project.
+ * Returns each project's group, keyed by member.
+ */
+export const groupProjects = (
+  projects: readonly Pick<Project, 'id' | 'remotes' | 'createdAt'>[],
+  links: Readonly<Record<string, ProjectLink | undefined>>,
+  preferred: ReadonlySet<ProjectId> = new Set(),
+): Map<ProjectId, ProjectGroup> => {
+  const byId = new Map(projects.map((p) => [p.id, p]));
+  const parent = new Map<ProjectId, ProjectId>(projects.map((p) => [p.id, p.id]));
+  const find = (id: ProjectId): ProjectId => {
+    let root = id;
+    for (
+      let next = parent.get(root);
+      next !== undefined && next !== root;
+      next = parent.get(root)
+    ) {
+      root = next;
+    }
+    parent.set(id, root);
+    return root;
+  };
+  const union = (a: ProjectId, b: ProjectId) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent.set(ra, rb);
+  };
+  const separate = (id: ProjectId) => links[id] === 'separate';
+  const owner = new Map<string, ProjectId>();
+  for (const p of projects) {
+    if (separate(p.id)) continue;
+    for (const remote of p.remotes) {
+      const first = owner.get(remote);
+      if (first === undefined) owner.set(remote, p.id);
+      else union(first, p.id);
+    }
+  }
+  const targets = new Set<ProjectId>();
+  for (const p of projects) {
+    const link = links[p.id];
+    if (link === undefined || link === 'separate' || !byId.has(link) || link === p.id) continue;
+    union(p.id, link);
+    targets.add(link);
+  }
+  const buckets = new Map<ProjectId, ProjectId[]>();
+  for (const p of projects) {
+    const root = find(p.id);
+    buckets.set(root, [...(buckets.get(root) ?? []), p.id]);
+  }
+  const groups = new Map<ProjectId, ProjectGroup>();
+  for (const ids of buckets.values()) {
+    const rank = (id: ProjectId): [number, number, string, string] => [
+      // A target that is itself linked onward is not the end of its chain.
+      targets.has(id) && !(links[id] && links[id] !== 'separate') ? 0 : 1,
+      preferred.has(id) ? 0 : 1,
+      byId.get(id)?.createdAt ?? '',
+      id,
+    ];
+    const members = [...ids].sort((a, b) => {
+      const ra = rank(a);
+      const rb = rank(b);
+      return (
+        ra[0] - rb[0] || ra[1] - rb[1] || ra[2].localeCompare(rb[2]) || ra[3].localeCompare(rb[3])
+      );
+    });
+    const primary = members[0];
+    if (primary === undefined) continue;
+    const group: ProjectGroup = { primary, members };
+    for (const id of ids) groups.set(id, group);
+  }
+  return groups;
 };

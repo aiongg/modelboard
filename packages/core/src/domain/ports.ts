@@ -407,6 +407,8 @@ export interface FileSystem {
   /** Creates `name` inside `parent` (fine if it exists) and returns its real path. */
   mkdir(parent: string, name: string): Promise<string>;
   isGitRepo(path: string): Promise<boolean>;
+  /** Urls of the git remotes of the repository at `path`, as configured; empty for none or no repository. */
+  gitRemoteUrls(path: string): Promise<string[]>;
 
   // Inside a project folder `root`, for file windows. `path` is relative to `root` in canonical
   // form (`ProjectFilePath`); PathNotAllowedError when it resolves outside `root`, NotFoundError
