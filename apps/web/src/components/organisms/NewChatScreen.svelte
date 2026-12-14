@@ -11,7 +11,7 @@
   import TextInput from '../atoms/TextInput.svelte';
   import Composer from '../molecules/Composer.svelte';
   import ModelEffortPicker from '../molecules/ModelEffortPicker.svelte';
-  import type { NewChatTaskView, ProjectOptionView } from '../types.ts';
+  import type { NewChatFolderView, NewChatTaskView, ProjectOptionView } from '../types.ts';
 
   /** An empty chat with the project and task it goes to above it, both changeable until the first message. */
   interface Props {
@@ -36,6 +36,14 @@
     onTask: (task: TaskId | 'new' | '') => void;
     /** Opens the folder browser to open a folder as a project. */
     onOpenFolder: () => void;
+    /** The project's folders, on this computer and other machines; the chat works in `folder`. */
+    folders: readonly NewChatFolderView[];
+    folder: ProjectId | null;
+    /** The folder is the open task's and can't change. */
+    folderFixed: boolean;
+    onFolder: (id: ProjectId) => void;
+    /** Opens the folder browser to add a folder to the project. */
+    onAddFolder: () => void;
     /** Sheets with finger-sized rows. */
     compact: boolean;
   }
@@ -56,6 +64,11 @@
     onProject,
     onTask,
     onOpenFolder,
+    folders,
+    folder,
+    folderFixed,
+    onFolder,
+    onAddFolder,
     compact,
   }: Props = $props();
 
@@ -121,6 +134,11 @@
       {#if project?.id === p.id}<Icon icon={Check} size={16} />{/if}
     </span>
   </button>
+{/snippet}
+
+{#snippet folderLine(f: NewChatFolderView)}
+  <span class="path">{f.path}</span>
+  {#if f.machine}<span class="machine">{f.machine}</span>{/if}
 {/snippet}
 
 {#snippet taskRow(value: TaskId | 'new' | '', t: NewChatTaskView | null, label: string)}
@@ -263,6 +281,38 @@
         </div>
       </Popover>
     </span>
+
+    {#if project}
+      <div class="folders" role="group" aria-label="Folder">
+        <span class="label folders-label" class:touch={compact}>Folder</span>
+        <div class="folder-list">
+          {#each folders as f (f.id)}
+            {#if folderFixed}
+              <span class="folder fixed" class:touch={compact}>{@render folderLine(f)}</span>
+            {:else}
+              <button
+                type="button"
+                class="folder"
+                class:touch={compact}
+                aria-pressed={folder === f.id}
+                onclick={() => {
+                  onFolder(f.id);
+                }}
+              >
+                <span class="radio" class:on={folder === f.id}></span>
+                {@render folderLine(f)}
+              </button>
+            {/if}
+          {/each}
+          {#if !folderFixed}
+            <button type="button" class="folder add" class:touch={compact} onclick={onAddFolder}>
+              <Icon icon={Plus} size={16} />
+              <span class="muted">Add folder</span>
+            </button>
+          {/if}
+        </div>
+      </div>
+    {/if}
   </div>
 
   <div class="fill"></div>
@@ -377,6 +427,93 @@
 
   .fill {
     flex: 1;
+  }
+
+  .folders {
+    display: flex;
+    gap: var(--space-3);
+    padding: 0 var(--space-3) var(--space-1);
+    font-size: var(--text-sm);
+  }
+
+  .folders-label {
+    display: flex;
+    align-items: center;
+    height: 40px;
+  }
+
+  .folders-label.touch {
+    height: 48px;
+    font-size: var(--text-md);
+  }
+
+  .folder-list {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .folder {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 40px;
+    padding: 0 var(--space-2);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--color-ink);
+    font-size: var(--text-sm);
+    text-align: left;
+  }
+
+  .folder.touch {
+    min-height: 48px;
+    font-size: var(--text-md);
+  }
+
+  button.folder {
+    cursor: pointer;
+  }
+
+  button.folder:hover {
+    background: var(--color-surface-hover);
+  }
+
+  .folder.fixed {
+    padding-left: 0;
+  }
+
+  .radio {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    border: 1.5px solid var(--color-ink-muted);
+    border-radius: var(--radius-pill);
+  }
+
+  .radio.on {
+    border: 4px solid var(--color-accent);
+  }
+
+  .path {
+    min-width: 0;
+    overflow: hidden;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .machine {
+    flex: none;
+    padding: 0 var(--space-2);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-pill);
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+    line-height: 18px;
   }
 
   .footer {
