@@ -1,5 +1,5 @@
 <script lang="ts">
-  import GitFork from '@lucide/svelte/icons/git-fork';
+  import ForkIcon from '../atoms/ForkIcon.svelte';
   import type { Delivery } from '../../lib/core/transcript.ts';
   import type { ItemChipView } from '../types.ts';
   import IconButton from '../atoms/IconButton.svelte';
@@ -92,7 +92,7 @@
       {/if}
       {#if onFork}
         <span class="fork">
-          <IconButton icon={GitFork} label="Fork from this message" size="sm" onclick={onFork} />
+          <IconButton icon={ForkIcon} label="Fork from this message" size="sm" onclick={onFork} />
         </span>
       {/if}
     </div>
