@@ -320,6 +320,7 @@
   header={chrome.header}
   rail={chrome.rail}
   railShown={columns.railShown}
+  cover={chrome.cover}
   railWidth={columns.railWidth}
   {railResize}
 >

@@ -39,8 +39,10 @@ export const MODELBOARD_PROMPT_NOTE = [
     'needed to finish it, and is a unit worth tracking on its own. A one-off job (exploring code,',
     'running a build, a small fix, one implementation step) is a sub-agent. Close sub-tasks you',
     'created when they are done, with evidence (`task_close`). Make a top-level task, or close',
-    'one, only when the owner asks. You hear when sub-tasks finish or stall. `task_message`',
-    'reaches another task’s session, with the same limits as `agent_send`.',
+    'one, only when the owner asks. You hear when sub-tasks finish or stall. When what a',
+    'sub-task should do changes, change its brief with `task_update`, before or after it',
+    'starts. `task_message` reaches another task’s session, with the same limits as',
+    '`agent_send`.',
   ].join(' '),
   [
     'Put long documents (reports, research, specs) in a file in the project’s `.thoughts/`',

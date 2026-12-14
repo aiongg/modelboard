@@ -37,6 +37,7 @@ const BOARD_CALLS: Readonly<Record<string, readonly string[]>> = {
   close: ['outcome', 'summary'],
   handoff: ['summary', 'nextStep'],
   task_create: ['tasks'],
+  task_update: ['title', 'brief'],
   task_message: ['message'],
   agent_send: ['message'],
   resource_create: ['kind', 'data'],

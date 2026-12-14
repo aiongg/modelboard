@@ -5,6 +5,7 @@
     taskKey,
     taskPath as taskPathOf,
     type ItemId,
+    type MockupItem,
     type TaskId,
   } from '@modelboard/shared';
   import { untrack, type Snippet } from 'svelte';
@@ -12,8 +13,11 @@
   import TodoStart from '../components/organisms/TodoStart.svelte';
   import { isMacPlatform } from '../lib/actions/keyboard.ts';
   import { nowTimestamp } from '../lib/core/clock.ts';
+  import { formatElapsed } from '../lib/core/usage.ts';
   import { toggleSide } from '../lib/core/shellLayout.ts';
   import { resolveBindings } from '../lib/core/shortcuts.ts';
+  import { earlierVersions } from '../lib/core/taskRail.ts';
+  import { mockupOfSearch, withMockup, withoutMockup } from '../lib/routing/mockupRoute.ts';
   import { taskChatPath, taskPath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
@@ -28,8 +32,15 @@
   import { navKey } from '../lib/state/tasksStore.svelte.ts';
   import { newChatDraftKey, todoDraftKey } from '../lib/state/textDrafts.svelte.ts';
   import type { SetPageChrome } from './pageChrome.ts';
+  import MockupFull from '../railCards/MockupFull.svelte';
   import { PinnedNav } from './pinnedNav.ts';
-  import { RailNav, RouteRailNav, type RailNavigation } from './railNav.svelte.ts';
+  import {
+    goBack,
+    RailNav,
+    RouteRailNav,
+    withMockups,
+    type RailNavigation,
+  } from './railNav.svelte.ts';
   import SessionChat from './SessionChat.svelte';
   import { transcriptTaskView } from './taskChat.ts';
   import TaskRail from './TaskRail.svelte';
@@ -63,13 +74,53 @@
   const router = getRouter();
   const views = new TaskNavViews(tasks, projects, slots);
   const pinnedNav = new PinnedNav(slots, tasks, router);
-  /** What the context rail shows; the chat opens cards, files, steps and sessions with `railNav.open`. */
-  // The shell mounts the other layout's page when the layout changes, so `compact` stays.
-  const railNav: RailNavigation = untrack(() => compact)
-    ? new RouteRailNav(router, () => taskPath(taskId))
-    : new RailNav(() => {
-        devicePrefs.setShell(toggleSide(devicePrefs.shell, 'rail', false));
+  /**
+   * What the context rail shows; the chat opens cards, files, steps and sessions with
+   * `railNav.open`, and mockup cards large over chat and rail.
+   */
+  const railNav: RailNavigation = withMockups(
+    // The shell mounts the other layout's page when the layout changes, so `compact` stays.
+    untrack(() => compact)
+      ? new RouteRailNav(router, () => taskPath(taskId))
+      : new RailNav(() => {
+          devicePrefs.setShell(toggleSide(devicePrefs.shell, 'rail', false));
+        }),
+    (id) => tasks.detail(taskId)?.cards.find((c) => c.id === id),
+    openMockup,
+  );
+
+  /** The mockup shown large over chat and rail (`?mockup=`), and its task's cards. */
+  const mockup = $derived(mockupOfSearch(router.search));
+  const mockupTask = $derived(mockup?.taskId ?? taskId);
+  const mockupCards = $derived(mockup ? tasks.detail(mockupTask)?.cards : undefined);
+  const mockupCard = $derived.by((): MockupItem | null => {
+    const card = mockupCards?.find((c) => c.id === mockup?.cardId);
+    return card?.kind === 'mockup' ? card : null;
+  });
+
+  function openMockup(card: MockupItem) {
+    const path = taskPath(taskId);
+    // A search hit's `?card=` gives way to the task, so closing the mockup leads there.
+    if (new URLSearchParams(router.search).has('card')) {
+      router.navigate(path, { replace: true });
+    }
+    const of = card.taskId === null || card.taskId === taskId ? null : card.taskId;
+    router.navigate(`${path}${withMockup(router.search, { cardId: card.id, taskId: of })}`);
+  }
+
+  function closeMockup() {
+    goBack(router, `${taskPath(taskId)}${withoutMockup(router.search)}`);
+  }
+
+  // A sub-task's mockup opened from an address: its task's cards load for it.
+  $effect(() => {
+    const id = mockupTask;
+    if (mockup && id !== taskId) {
+      untrack(() => {
+        if (!tasks.detail(id)) void tasks.loadDetail(id).catch(() => undefined);
       });
+    }
+  });
 
   /** The card the owner came for (a search hit opens `/t/:id?card=<id>`): the rail shows it. */
   const railCardId = $derived(new URLSearchParams(router.search).get('card') as ItemId | null);
@@ -130,9 +181,11 @@
     });
   });
 
+  // Waits for the task's cards, so a mockup's hit opens it large.
+  const cardsLoaded = $derived(tasks.detail(taskId) !== undefined);
   $effect(() => {
     const cardId = railCardId;
-    if (cardId !== null) {
+    if (cardId !== null && cardsLoaded) {
       untrack(() => {
         railNav.open({ kind: 'card', cardId });
       });
@@ -188,7 +241,7 @@
   const onKeydown = pinnedNav.keydown(() => ref, resolveBindings(), isMacPlatform());
 
   $effect(() => {
-    onChrome({ header, rail });
+    onChrome({ header, rail, cover: mockup ? cover : undefined });
     return () => {
       onChrome({});
     };
@@ -222,8 +275,27 @@
   {/if}
 {/snippet}
 
+{#snippet cover()}
+  <MockupFull
+    card={mockupCard}
+    loading={mockupCards === undefined}
+    earlier={mockupCard && mockupCards
+      ? earlierVersions(mockupCards, mockupCard.id).map((c) => c.id)
+      : []}
+    onVersion={(id: ItemId) => {
+      const path = taskPath(taskId);
+      const of = mockup?.taskId ?? null;
+      router.navigate(`${path}${withMockup(router.search, { cardId: id, taskId: of })}`, {
+        replace: true,
+      });
+    }}
+    onClose={closeMockup}
+    {compact}
+  />
+{/snippet}
+
 {#snippet rail()}
-  <TaskRail {taskId} nav={railNav} shownChat={sessionId} {compact} />
+  <TaskRail {taskId} nav={railNav} shownChat={sessionId} onMockup={openMockup} {compact} />
 {/snippet}
 
 <svelte:head>
@@ -271,6 +343,9 @@
     {:else}
       <TodoStart
         brief={chosen === 'new' ? null : (brief?.text ?? null)}
+        briefChanged={brief?.updatedAt && brief.updatedAt > brief.createdAt
+          ? formatElapsed(Date.now() - Date.parse(brief.updatedAt))
+          : null}
         hint={chosen === 'new'
           ? 'New chat on this task. Your first message starts it.'
           : 'No chat yet. Your first message starts one.'}

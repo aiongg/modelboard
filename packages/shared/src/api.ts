@@ -23,7 +23,7 @@ import type {
   HistoryUsageParams,
 } from './history.ts';
 import type { AskId, BoardId, PermissionRequestId } from './ids.ts';
-import { AgentId, ItemId, MachineId, MessageId, ProjectId, TaskId } from './ids.ts';
+import { AgentId, ItemId, MachineId, MessageId, ProjectId, TaskEventId, TaskId } from './ids.ts';
 import { AccountQuota } from './quota.ts';
 import { Timestamp } from './timestamps.ts';
 import { Account, ModelOption, Settings } from './settings.ts';
@@ -162,6 +162,7 @@ export const apiPaths = {
     withQuery(`/api/projects/${id}/tasks`, { lifecycle }),
   task: (id: TaskId) => `/api/tasks/${id}`,
   taskDependencies: (id: TaskId) => `/api/tasks/${id}/dependencies`,
+  taskBrief: (id: TaskId) => `/api/tasks/${id}/brief`,
   taskClose: (id: TaskId) => `/api/tasks/${id}/close`,
   taskReopen: (id: TaskId) => `/api/tasks/${id}/reopen`,
   taskSeen: (id: TaskId) => `/api/tasks/${id}/seen`,
@@ -762,6 +763,16 @@ export const UpdateTaskPatch = z
   });
 export type UpdateTaskPatch = z.infer<typeof UpdateTaskPatch>;
 
+/**
+ * PUT /api/tasks/:id/brief (the owner): the brief's new text. The task's open session hears of
+ * it; the same `changeId` again changes nothing.
+ */
+export const ChangeBriefInput = z.object({
+  changeId: TaskEventId,
+  text: z.string().max(NOTE_TEXT_MAX),
+});
+export type ChangeBriefInput = z.infer<typeof ChangeBriefInput>;
+
 export const TaskResponse = z.object({ task: Task });
 export type TaskResponse = z.infer<typeof TaskResponse>;
 
@@ -901,6 +912,8 @@ export const TaskBriefExcerpt = z.object({
   itemId: ItemId,
   text: z.string(),
   createdAt: Timestamp,
+  /** When the brief last changed; null from machines on earlier releases. */
+  updatedAt: Timestamp.nullable().default(null),
 });
 export type TaskBriefExcerpt = z.infer<typeof TaskBriefExcerpt>;
 

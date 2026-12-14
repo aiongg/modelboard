@@ -19,6 +19,7 @@ import {
   ModelId,
   newAskId,
   newMessageId,
+  newTaskEventId,
   newTaskId,
   NOTE_TEXT_MAX,
   PEER_HOPS_MAX,
@@ -27,6 +28,7 @@ import {
   TASK_SUMMARY_MAX,
   RESOURCE_TOOL_NAMES,
   TASK_TOOL_NAMES,
+  TaskEventId,
   TaskId,
   TaskListFilter,
   TaskTitle,
@@ -220,6 +222,31 @@ export const TASK_SPECS = {
       adopt: z.boolean().optional().describe('Chats only: this chat becomes the task’s session'),
     },
   },
+  update: {
+    name: TASK_TOOL_NAMES.update,
+    description:
+      'Change the title, brief or start of a task your task requested. A task with no session ' +
+      'yet starts from the new brief. An open session gets the new brief as a message at its ' +
+      'next step, and later sessions start from it. The brief you send replaces the whole ' +
+      `current one, which ${TASK_TOOL_NAMES.read} shows.`,
+    inputShape: {
+      taskId: TaskId,
+      title: TaskTitle.optional(),
+      brief: z
+        .string()
+        .max(NOTE_TEXT_MAX)
+        .optional()
+        .describe('The whole new brief, self-contained, as for task_create'),
+      start: z
+        .enum(START)
+        .optional()
+        .describe(
+          'now: start a session now if it has none; when_ready: once its dependencies are ' +
+            'done (now, if none is open); no: a to-do',
+        ),
+      changeId: TaskEventId.optional().describe('A new UUID of your own makes a retry safe'),
+    },
+  },
   list: {
     name: TASK_TOOL_NAMES.list,
     description:
@@ -335,6 +362,12 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
       throw new InvalidInputError(`No task ${id} in this project`);
     }
     return task;
+  };
+
+  const hasOpenDependency = async (taskId: TaskId): Promise<boolean> => {
+    const edges = await deps.repos.taskDependencies.listByTasks([taskId]);
+    const targets = await deps.repos.tasks.findByIds(edges.map((d) => d.dependsOnId));
+    return targets.some((t) => t.lifecycle !== 'done');
   };
 
   const createTasks = async (specs: readonly NewTask[], adopt: boolean): Promise<ToolOutcome> => {
@@ -607,6 +640,65 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
     defineHostTool({
       ...TASK_SPECS.create,
       handler: ({ tasks, adopt }) => answering(() => createTasks(tasks, adopt === true)),
+    }),
+    defineHostTool({
+      ...TASK_SPECS.update,
+      handler: ({ taskId, title, brief, start, changeId }) =>
+        answering(async () => {
+          const [caller, task] = await Promise.all([binding.caller(), projectTask(taskId)]);
+          if (caller.taskId === null || task.requesterId !== caller.taskId) {
+            return failed('Only the task that requested this one changes its brief.');
+          }
+          if (title === undefined && brief === undefined && start === undefined) {
+            return failed('Give a title, a brief or a start.');
+          }
+          const { changed } = await deps.tasks.changeBrief(
+            taskId,
+            {
+              changeId: changeId ?? newTaskEventId(),
+              ...(title !== undefined && { title }),
+              ...(brief !== undefined && { brief }),
+              ...(start !== undefined && { startWhenReady: start === 'when_ready' }),
+            },
+            agentId,
+            { hops: turnHops },
+          );
+          const live = latestSession(await deps.taskSessions.sessionsOf(taskId));
+          if (live) {
+            return ok({
+              changed,
+              session: live.id,
+              ...(changed && { next: 'Its open session gets the change at its next step.' }),
+            });
+          }
+          const ready =
+            start === 'now' || (start === 'when_ready' && !(await hasOpenDependency(taskId)));
+          if (!ready) {
+            return ok({
+              changed,
+              session: null,
+              next: 'Its first session starts from this brief.',
+            });
+          }
+          try {
+            const session = await startTaskSession(deps, taskId, {}, agentId, {
+              model: caller.model,
+              effort: caller.effort,
+              account: caller.account,
+            });
+            return ok({ changed, session: session.id });
+          } catch (err) {
+            if (err instanceof SessionLimitError) {
+              return ok({ changed, session: null, note: `Not started: ${err.message}.` });
+            }
+            // A concurrent start won; that session starts from the new brief.
+            if (!(err instanceof ConflictError)) throw err;
+            return ok({
+              changed,
+              session: latestSession(await deps.taskSessions.sessionsOf(taskId))?.id ?? null,
+            });
+          }
+        }),
     }),
     defineHostTool({
       ...TASK_SPECS.list,

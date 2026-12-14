@@ -4,12 +4,13 @@
   import type { RailCardProps } from './types.ts';
 
   let { card, ctx }: RailCardProps<NoteItem> = $props();
+  const note = $derived(ctx.note(card));
 </script>
 
 <div class="body">
   <RailNote
-    note={ctx.note(card)}
-    editing={card.data.text === ''}
+    {note}
+    editing={card.data.text === '' || note.edit}
     onTextChange={(text: string) => {
       ctx.onNoteText(card.id, text);
     }}
