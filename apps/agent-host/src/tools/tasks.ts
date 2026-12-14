@@ -67,33 +67,38 @@ const unknownTaskKey = (issue: z.core.$ZodRawIssue): string | undefined => {
   return `Unknown key in a task: ${issue.keys.join(', ')}`;
 };
 
-const NewTask = z.strictObject({
-  id: TaskId.optional().describe('A new UUID of your own makes a retry of this call safe'),
-  title: TaskTitle.describe('Short title'),
-  brief: z
-    .string()
-    .max(NOTE_TEXT_MAX)
-    .optional()
-    .describe('What is wanted, self-contained: the session starts from this and nothing else'),
-  parentId: TaskId.nullable()
-    .optional()
-    .describe('Parent task; default your own task (a chat: none)'),
-  dependsOn: z
-    .array(z.union([TaskId, z.number().int().min(0)]))
-    .max(TASK_CREATE_MAX)
-    .optional()
-    .describe('Tasks it waits for: task ids, or the 0-based index of an earlier task in this call'),
-  start: z
-    .enum(START)
-    .optional()
-    .describe(
-      'now: start a session now; when_ready: once its dependencies are done; no (default): a to-do',
-    ),
-  role: SessionRole.optional().describe('Label for its session, such as implementer or reviewer'),
-  model: ModelId.optional().describe('Model alias for its session; default yours'),
-  effort: Effort.optional().describe('Effort for its session; default yours'),
-  ownerReview: z.boolean().optional().describe('The owner reviews closing it'),
-}, { error: unknownTaskKey });
+const NewTask = z.strictObject(
+  {
+    id: TaskId.optional().describe('A new UUID of your own makes a retry of this call safe'),
+    title: TaskTitle.describe('Short title'),
+    brief: z
+      .string()
+      .max(NOTE_TEXT_MAX)
+      .optional()
+      .describe('What is wanted, self-contained: the session starts from this and nothing else'),
+    parentId: TaskId.nullable()
+      .optional()
+      .describe('Parent task; default your own task (a chat: none)'),
+    dependsOn: z
+      .array(z.union([TaskId, z.number().int().min(0)]))
+      .max(TASK_CREATE_MAX)
+      .optional()
+      .describe(
+        'Tasks it waits for: task ids, or the 0-based index of an earlier task in this call',
+      ),
+    start: z
+      .enum(START)
+      .optional()
+      .describe(
+        'now: start a session now; when_ready: once its dependencies are done; no (default): a to-do',
+      ),
+    role: SessionRole.optional().describe('Label for its session, such as implementer or reviewer'),
+    model: ModelId.optional().describe('Model alias for its session; default yours'),
+    effort: Effort.optional().describe('Effort for its session; default yours'),
+    ownerReview: z.boolean().optional().describe('The owner reviews closing it'),
+  },
+  { error: unknownTaskKey },
+);
 type NewTask = z.infer<typeof NewTask>;
 
 const CLOSE_INPUT = {
