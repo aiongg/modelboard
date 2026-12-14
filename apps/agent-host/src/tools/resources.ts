@@ -122,9 +122,9 @@ export const RESOURCE_SPECS = {
   create: {
     name: RESOURCE_TOOL_NAMES.create,
     description:
-      'Add a resource to your task (in a chat, to the project’s "Notes" to-do): a result the ' +
-      'owner keeps (note, finding, test result, diff, image, mockup, link, file…), shown in ' +
-      'the task’s Resources. Change a note you keep with ' +
+      'Add a resource to your task (in a chat, to the project’s "Notes" to-do): something ' +
+      'the owner should see or keep (note, finding, test result, diff, image, mockup, link, file…), shown in ' +
+      'the task’s Resources. Working material for yourself or other agents goes in `.thoughts/` files, not here. Change a note you keep with ' +
       `${RESOURCE_TOOL_NAMES.update} rather than adding a new one. A long document (report, research, spec) ` +
       "goes in a file in the project's `.thoughts/` folder, added as a file resource, not as a " +
       'note; so does any other file you wrote that the owner should see. `supersedes` ' +

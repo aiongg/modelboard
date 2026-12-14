@@ -213,13 +213,13 @@ describe('closing rules', () => {
     expect(published.length).toBe(events);
   });
 
-  it('holds a session to evidence, closed sub-tasks and a reason to drop', async () => {
+  it('holds a session to a summary, closed sub-tasks and a reason to drop', async () => {
     const task = await create('Task');
     const agent = await session(task.id);
     const close = (outcome: 'done' | 'dropped', evidence: string[], summary = '') =>
       useCases.tasks.closeTask(task.id, { outcome, summary, evidence: evidence as never }, agent);
 
-    await expect(close('done', [])).rejects.toThrow(/evidence/);
+    await expect(close('done', [])).rejects.toThrow(/evidence in the summary/);
     const note = await card(task.id, 'note');
     await expect(close('done', [note])).rejects.toThrow(/not evidence/);
     await expect(close('dropped', [])).rejects.toThrow(/reason/);
@@ -234,6 +234,17 @@ describe('closing rules', () => {
     );
     // Evidence from the subtree counts.
     expect(await close('done', [diff])).toMatchObject({ lifecycle: 'done', closedBy: agent });
+  });
+
+  it('lets a session close as done with the evidence in the summary and no cards', async () => {
+    const task = await create('Task');
+    const agent = await session(task.id);
+    const closed = await useCases.tasks.closeTask(
+      task.id,
+      { outcome: 'done', summary: 'Commit abc123; pnpm check passes', evidence: [] },
+      agent,
+    );
+    expect(closed).toMatchObject({ lifecycle: 'done', closeEvidence: [], closedBy: agent });
   });
 
   it('refuses a session of an unrelated task', async () => {

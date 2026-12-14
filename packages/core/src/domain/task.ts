@@ -18,7 +18,8 @@ export interface CloseRequest {
 /**
  * What closing does: nothing (already closed so, or already in Review so: a retry), ask the
  * owner for Review (an agent closing an `ownerReview` task), or close. Throws when an agent's
- * close breaks a rule: `done` needs evidence among the cards of the task or its subtree, every
+ * close breaks a rule: `done` needs a summary stating the evidence (listed cards must be evidence
+ * kinds on the task or its subtree), every
  * sub-task must be closed, and `dropped` needs a reason.
  */
 export const decideClose = (request: CloseRequest): 'unchanged' | 'review' | 'close' => {
@@ -32,8 +33,8 @@ export const decideClose = (request: CloseRequest): 'unchanged' | 'review' | 'cl
     throw new InvalidInputError('Dropping a task needs a reason in the summary');
   }
   if (outcome === 'done') {
-    if (evidence.length === 0) {
-      throw new InvalidInputError('Closing a task as done needs at least one evidence card');
+    if (summary.trim() === '') {
+      throw new InvalidInputError('Closing a task as done needs the evidence in the summary');
     }
     for (const id of evidence) {
       const kind = request.cardKinds.get(id);
