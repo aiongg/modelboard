@@ -83,7 +83,9 @@ const messageText = (message: UserMessage, max: number): string => {
   }
   const notes = [
     ...(message.source === 'user' ? [] : ['(sent by another agent)']),
-    ...(message.pickup ? [`(picked up from "${message.pickup.title}")`] : []),
+    ...(message.pickup && !message.pickup.fork
+      ? [`(picked up from "${message.pickup.title}")`]
+      : []),
     ...(message.attachments.length > 0
       ? [
           `(attached: ${message.attachments

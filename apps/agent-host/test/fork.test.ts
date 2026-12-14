@@ -23,6 +23,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AgentRecords } from '../src/sessions/agent-records.ts';
 import { makeTranscriptFork } from '../src/sessions/fork.ts';
 import type { SessionForker } from '../src/sessions/fork.ts';
+import { classifyForkError, UnforkableSessionError } from '../src/sessions/fork-errors.ts';
 import { AgentSessionFiles } from '../src/sessions/session-files.ts';
 import { TranscriptService } from '../src/sessions/transcript-service.ts';
 import { transcriptPath } from '../src/sessions/transcripts.ts';
@@ -47,6 +48,8 @@ const inProcessForker: SessionForker = async ({
   process.env['CLAUDE_CONFIG_DIR'] = configDir;
   try {
     return (await forkSession(sessionId, { dir, upToMessageId, title })).sessionId;
+  } catch (err) {
+    throw classifyForkError(err);
   } finally {
     if (previous === undefined) delete process.env['CLAUDE_CONFIG_DIR'];
     else process.env['CLAUDE_CONFIG_DIR'] = previous;
@@ -172,6 +175,18 @@ const shown = (entries: readonly AgentEntry[]) =>
     e.kind === 'user_message' || e.kind === 'assistant_text' ? `${e.kind}:${e.text}` : e.kind,
   );
 
+const makeFork = (forker: SessionForker) =>
+  makeTranscriptFork({
+    repos,
+    tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
+    records,
+    clock: systemClock,
+    configDirs: () => Promise.resolve([configDir()]),
+    transcript: (id) => service.listAll(id),
+    forker,
+    logger: pino({ level: 'silent' }),
+  });
+
 describe('forking a chat', () => {
   it('holds the conversation before the message, once', async () => {
     const { originalId, taskId } = await seedOriginal();
@@ -184,16 +199,7 @@ describe('forking a chat', () => {
       'assistant_text:Two',
       'turn_result',
     ]);
-    const forkTranscript = makeTranscriptFork({
-      repos,
-      tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
-      records,
-      clock: systemClock,
-      configDirs: () => Promise.resolve([configDir()]),
-      transcript: (id) => service.listAll(id),
-      forker: inProcessForker,
-      logger: pino({ level: 'silent' }),
-    });
+    const forkTranscript = makeFork(inProcessForker);
     const input = { agentId: newAgentId(), entryId: U2 as EntryId };
 
     const { agent, created } = await useCases.agents.forkAgent(originalId, input);
@@ -237,5 +243,49 @@ describe('forking a chat', () => {
     expect(taken?.pickup).toMatchObject({ fork: true, firstRequest: null });
     expect(taken?.pickup.context).toMatch(/^<forked_chat title="Fork me[^"]*" agent_id=/);
     expect(taken?.pickup.context).toContain('This conversation was forked from the chat');
+  });
+
+  it('keeps the session another process recorded first', async () => {
+    const { originalId } = await seedOriginal();
+    const input = { agentId: newAgentId(), entryId: U2 as EntryId };
+    const { agent } = await useCases.agents.forkAgent(originalId, input);
+    // The other process (the fork's worker) records its copy while this one is still forking.
+    const other = makeFork(inProcessForker);
+    let lost = '';
+    await makeFork(async (request) => {
+      await other(agent.id);
+      lost = await inProcessForker(request);
+      return lost;
+    })(agent.id);
+
+    const sessions = await repos.sessions.listByAgent(agent.id);
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0]?.claudeSessionId).not.toBe(lost);
+    expect((await repos.agents.findById(agent.id))?.claudeSessionId).toBe(
+      sessions[0]?.claudeSessionId,
+    );
+    expect(shown(await service.listAll(agent.id))).toEqual([
+      'user_message:first',
+      'assistant_text:One',
+      'turn_result',
+    ]);
+  });
+
+  it('starts fresh, once, when the SDK cannot fork the session', async () => {
+    const { originalId } = await seedOriginal();
+    const input = { agentId: newAgentId(), entryId: U2 as EntryId };
+    const { agent } = await useCases.agents.forkAgent(originalId, input);
+    let calls = 0;
+    const forkTranscript = makeFork(() => {
+      calls++;
+      return Promise.reject(new UnforkableSessionError('Message x not found in session y'));
+    });
+
+    await forkTranscript(agent.id);
+    await forkTranscript(agent.id);
+
+    expect(calls).toBe(1);
+    expect(await repos.sessions.listByAgent(agent.id)).toEqual([]);
+    expect(shown(await service.listAll(agent.id))).toEqual(['notice']);
   });
 });
