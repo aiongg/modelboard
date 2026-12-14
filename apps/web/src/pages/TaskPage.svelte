@@ -98,6 +98,19 @@
     return live?.id ?? starting?.sessionId ?? null;
   });
   const brief = $derived(tasks.brief(taskId));
+  /** A sub-task's parent, for the header's "MD-40 ›". */
+  const parent = $derived.by(() => {
+    const up = task?.parentId ? tasks.task(task.parentId) : undefined;
+    const key = up ? projects.displayOf(up.projectId)?.key : undefined;
+    return up && key
+      ? {
+          key: taskKey(key, up),
+          onOpen: () => {
+            router.navigate(taskPath(up.id));
+          },
+        }
+      : null;
+  });
   const ref = $derived(task ? views.refOfTask(task) : null);
   const dots = $derived(compact ? null : pinnedNav.dots(ref));
   const draftKey = $derived(chosen === 'new' ? newChatDraftKey(taskId) : todoDraftKey(taskId));
@@ -200,6 +213,7 @@
         pinnedNav.go(ref, index);
       }}
       {railToggle}
+      {parent}
       {compact}
     />
   {:else}

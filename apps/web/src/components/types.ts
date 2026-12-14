@@ -567,6 +567,8 @@ export interface RailCatchupView {
 }
 
 export interface ContextRailView {
+  /** A sub-task's parent, for "Part of MD-40 title" at the top. */
+  readonly parent: { readonly id: TaskId; readonly key: string; readonly title: string } | null;
   /** Absent when the task has no catch-up text and no chats. */
   readonly catchup: RailCatchupView | null;
   /** The note the owner just added, which opens in the editor. */
@@ -600,6 +602,8 @@ export interface ContextRailActions {
   readonly onOpenChat: (id: AgentId) => void;
   /** Shows the composer that starts a new chat on the task. */
   readonly onNewChat: () => void;
+  /** Opens a task's own view. */
+  readonly onOpenTask: (id: TaskId) => void;
   readonly onOpen: OpenInRail;
 }
 

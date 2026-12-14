@@ -16,6 +16,7 @@ import {
   earlierVersions,
   railItems,
   splitSubTasks,
+  statusLines,
   subTaskRows,
   withCard,
 } from './taskRail.ts';
@@ -158,5 +159,14 @@ describe('splitSubTasks', () => {
     const split = splitSubTasks(subTaskRows(taskId, [finished, open]));
     expect(split.open.map((r) => r.task.id)).toEqual([open.id]);
     expect(split.done.map((r) => r.task.id)).toEqual([finished.id]);
+  });
+});
+
+describe('statusLines', () => {
+  it('keeps the first two non-empty lines', () => {
+    expect(statusLines('\nDone: header.\n\n  Next: panel.  \nThird')).toBe(
+      'Done: header.\n\nNext: panel.',
+    );
+    expect(statusLines('')).toBe('');
   });
 });

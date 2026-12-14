@@ -34,8 +34,8 @@
     content?: Snippet | undefined;
     /** The shown content's name, on the back row. */
     contentTitle?: string;
-    /** At the back row's end, e.g. "Open" for a sub-task. */
-    contentAction?: Snippet | undefined;
+    /** In place of the title on the back row, e.g. a sub-task's key and title. */
+    contentHead?: Snippet | undefined;
     onBack: () => void;
     /** Small screens: every tap target is 48px high. */
     compact?: boolean;
@@ -47,7 +47,7 @@
     taskRows = [],
     content,
     contentTitle = '',
-    contentAction,
+    contentHead,
     onBack,
     compact = false,
   }: Props = $props();
@@ -101,12 +101,28 @@
   {#if content}
     <div class="back-row">
       <IconButton icon={ArrowLeft} label="Back in the rail" size="sm" onclick={onBack} />
-      <span class="back-title">{contentTitle}</span>
-      {#if contentAction}{@render contentAction()}{/if}
+      {#if contentHead}
+        <span class="back-title head">{@render contentHead()}</span>
+      {:else}
+        <span class="back-title">{contentTitle}</span>
+      {/if}
     </div>
     <div class="content">{@render content()}</div>
   {:else}
     <div class="overview">
+      {#if view.parent}
+        {@const parent = view.parent}
+        <button
+          type="button"
+          class="parent"
+          onclick={() => {
+            actions.onOpenTask(parent.id);
+          }}
+        >
+          Part of <strong>{parent.key}</strong>
+          {parent.title}
+        </button>
+      {/if}
       {#if view.catchup}
         <RailCatchup
           view={view.catchup}
@@ -492,6 +508,29 @@
     font-weight: var(--weight-medium);
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .back-title.head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .parent {
+    display: block;
+    flex: none;
+    min-height: var(--touch-min, 0px);
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    background: transparent;
+    color: var(--color-accent);
+    font: inherit;
+    font-size: var(--text-sm);
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
   }
 
   .content {
