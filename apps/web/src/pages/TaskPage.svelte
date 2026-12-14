@@ -181,7 +181,17 @@
     const id = taskId;
     untrack(() => {
       tasks.markOpened(navKey('task', id));
-      // Handoff lines and card chips read the task's cards, with the rail shut too.
+    });
+  });
+
+  // Handoff lines and card chips read the task's cards, with the rail shut too. Opened from an
+  // address before its machine's feed listed it, the task loads again once it is known, since
+  // only then does the request find that machine.
+  const known = $derived(task !== undefined);
+  $effect(() => {
+    const id = taskId;
+    void known;
+    untrack(() => {
       if (!tasks.detail(id)) void tasks.loadDetail(id).catch(() => undefined);
     });
   });

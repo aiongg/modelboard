@@ -165,9 +165,14 @@ const openEventSource = <T>(
 const eventIds = (event: ProjectEvent): string[] => {
   switch (event.type) {
     case 'board.item_upserted':
+    case 'card.upserted':
       return [event.item.id];
     case 'agent.upserted':
       return [event.agent.id];
+    case 'task.upserted':
+      return [event.task.id];
+    case 'ask.upserted':
+      return [event.ask.id];
     default:
       return [];
   }

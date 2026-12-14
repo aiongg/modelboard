@@ -1,10 +1,16 @@
 import {
   NOTE_DEFAULT_DATA,
+  type AgentId,
+  type AskId,
   type BoardId,
   type ItemId,
   type MachineId,
+  type MessageId,
   type Project,
   type ProjectId,
+  type TaskEventId,
+  type TaskId,
+  type Timestamp,
 } from '@modelboard/shared';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { KeyedStorage } from '../ports/keyedStorage.ts';
@@ -13,6 +19,8 @@ import { createHttpBoardGateway } from './httpBoardGateway.ts';
 import { createHttpClient } from './httpClient.ts';
 import { createHttpFileGateway } from './httpFileGateway.ts';
 import { createHttpProjectGateway } from './httpProjectGateway.ts';
+import { createHttpSearchGateway } from './httpSearchGateway.ts';
+import { createHttpTaskGateway } from './httpTaskGateway.ts';
 import { MachineRouter } from './machineRouter.ts';
 
 const memory = <T>(): KeyedStorage<T> => {
@@ -43,7 +51,7 @@ const json = (status: number, body: unknown) =>
 
 /** This instance and a machine `mac` behind it, which answers only while `online`. */
 const server = () => {
-  const state = { online: true, requests: [] as string[] };
+  const state = { online: true, requests: [] as string[], hits: [] as unknown[] };
   const fetch = vi.fn((path: string, init?: RequestInit) => {
     state.requests.push(`${init?.method ?? 'GET'} ${path}`);
     if (path.startsWith('/api/machines/mac/') && !state.online) {
@@ -52,6 +60,7 @@ const server = () => {
       );
     }
     const rest = path.replace(/^\/api\/machines\/mac/, '/api');
+    if (rest.startsWith('/api/search')) return Promise.resolve(json(200, { hits: state.hits }));
     if (rest === '/api/projects') return Promise.resolve(json(200, { projects: [project] }));
     if (rest === `/api/projects/${projectId}/board`) {
       const board = { id: boardId, projectId, createdAt: now, updatedAt: now };
@@ -141,4 +150,60 @@ it('sends requests about a machine’s project there, also after a reload while 
   ]);
   expect(after.status.pending).toBe(0);
   after.dispose();
+});
+
+it('sends every request about a machine’s task there, also after a reload', async () => {
+  const { state, fetch } = server();
+  const ids = memory<MachineId>();
+  const router = new MachineRouter(ids);
+  router.assign(mac, [projectId]);
+  const taskId = crypto.randomUUID() as TaskId;
+  const chatId = crypto.randomUUID() as AgentId;
+  const tasks = createHttpTaskGateway(createHttpClient({ fetch, router }), router);
+  // The fake answers only what the board needs; a request counts once it has left.
+  const sent = (call: Promise<unknown>) => call.catch(() => undefined);
+
+  // "Make a task" on a chat: the new task goes to the chat's machine, and so does the adopt.
+  await sent(tasks.createTask(projectId, { id: taskId, title: 'From a chat' }));
+  router.assign(mac, [chatId]);
+
+  // A reload: only what storage kept says where the task lives.
+  const reloaded = new MachineRouter(ids);
+  const after = createHttpTaskGateway(createHttpClient({ fetch, router: reloaded }), reloaded);
+  const sessionId = crypto.randomUUID() as AgentId;
+  await sent(after.adopt(taskId, chatId));
+  await sent(after.getTask(taskId));
+  await sent(after.markSeen(taskId));
+  await sent(
+    after.startSession(taskId, { sessionId, messageId: crypto.randomUUID() as MessageId }),
+  );
+  await sent(after.changeBrief(taskId, crypto.randomUUID() as TaskEventId, 'Brief'));
+  await sent(after.closeTask(taskId, { outcome: 'done', summary: 'Done', evidence: [] }));
+  await sent(after.closeChat(chatId, now as Timestamp));
+
+  // A task no listing brought yet, opened from a search hit.
+  const found = crypto.randomUUID() as TaskId;
+  const askId = crypto.randomUUID() as AskId;
+  state.hits = [{ kind: 'task', id: found, projectId, title: 'Found', snippet: '' }];
+  await createHttpSearchGateway(createHttpClient({ fetch, router: reloaded }), reloaded).search(
+    mac,
+    'found',
+    undefined,
+  );
+  reloaded.assign(mac, [askId]);
+  await sent(after.getTask(found));
+  await sent(after.answerAsk(askId, { optionId: null, text: 'yes' }));
+
+  expect(state.requests.filter((r) => !r.includes('/search'))).toEqual([
+    `POST /api/machines/mac/projects/${projectId}/tasks`,
+    `POST /api/machines/mac/tasks/${taskId}/adopt`,
+    `GET /api/machines/mac/tasks/${taskId}`,
+    `POST /api/machines/mac/tasks/${taskId}/seen`,
+    `POST /api/machines/mac/tasks/${taskId}/sessions`,
+    `PUT /api/machines/mac/tasks/${taskId}/brief`,
+    `POST /api/machines/mac/tasks/${taskId}/close`,
+    `POST /api/machines/mac/agents/${chatId}/close`,
+    `GET /api/machines/mac/tasks/${found}`,
+    `POST /api/machines/mac/asks/${askId}/answer`,
+  ]);
 });

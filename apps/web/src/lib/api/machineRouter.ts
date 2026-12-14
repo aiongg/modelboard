@@ -3,7 +3,7 @@ import type { KeyedStorage } from '../ports/keyedStorage.ts';
 import type { MachineRoutes } from '../ports/machines.ts';
 
 /** Api paths that start with the id of a thing that lives on one machine. */
-const OWNED_PATH = /^\/api\/(?:projects|boards|items|agents)\/([^/?]+)/;
+const OWNED_PATH = /^\/api\/(?:projects|boards|items|agents|tasks|asks)\/([^/?]+)/;
 
 /**
  * The one place that maps ids to machines. It holds only ids of other machines, learned from
