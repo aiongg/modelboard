@@ -9,6 +9,7 @@
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
   import ProjectKey from '../atoms/ProjectKey.svelte';
+  import TaskTree from '../molecules/TaskTree.svelte';
   import DotMap from '../molecules/DotMap.svelte';
   import EditableTitle from '../molecules/EditableTitle.svelte';
 
@@ -37,8 +38,14 @@
     /** A chat: closes it. */
     onCloseChat?: (() => void) | undefined;
     railToggle?: Snippet | undefined;
-    /** A sub-task: its parent's key, tappable, before the sub-task's own key. */
-    parent?: { readonly key: string; readonly onOpen: () => void } | null;
+    /** A sub-task: its direct parent, tappable, on a line above the sub-task's own. */
+    parent?: {
+      readonly projectKey: string;
+      readonly color: ProjectColor;
+      readonly path: string;
+      readonly title: string;
+      readonly onOpen: () => void;
+    } | null;
     /** Small screens: "Make a task" as an icon. */
     compact?: boolean;
   }
@@ -62,28 +69,26 @@
   }: Props = $props();
 </script>
 
+{#snippet child()}
+  <ProjectKey {projectKey} {color} {path} />
+  <h1 class="title">
+    <EditableTitle
+      {title}
+      {onRename}
+      label={path === null ? 'Chat title' : 'Task title'}
+      maxLength={TASK_TITLE_MAX}
+      size="md"
+    />
+  </h1>
+{/snippet}
+
 <div class="header" class:compact>
   <div class="start" class:compact>
     {#if parent}
-      <button
-        type="button"
-        class="parent"
-        aria-label={`Part of ${parent.key}`}
-        onclick={parent.onOpen}
-      >
-        {parent.key} ›
-      </button>
+      <TaskTree {parent} {compact} {child} />
+    {:else}
+      {@render child()}
     {/if}
-    <ProjectKey {projectKey} {color} {path} />
-    <h1 class="title">
-      <EditableTitle
-        {title}
-        {onRename}
-        label={path === null ? 'Chat title' : 'Task title'}
-        maxLength={TASK_TITLE_MAX}
-        size="md"
-      />
-    </h1>
   </div>
   <div class="end">
     {#if onMakeTask && compact}
@@ -144,18 +149,6 @@
 
   .header.compact {
     gap: var(--space-1);
-  }
-
-  .parent {
-    flex: none;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--color-accent);
-    font: inherit;
-    font-size: var(--text-sm);
-    white-space: nowrap;
-    cursor: pointer;
   }
 
   .title {
