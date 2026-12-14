@@ -52,9 +52,11 @@ const PROTOCOL_REMINDER =
   'You work on this task as one of its sessions. Tell the owner in your replies what they ' +
   'should see or decide; a model writes the task’s catch-up from them. For a decision, give ' +
   'the context and your recommendation, and the owner answers in the chat. Close ' +
-  'sub-tasks you created when they are done, with evidence; close a top-level task only when ' +
-  'the owner asks. Use handoff() when your context runs low. Put long documents in a file in ' +
-  "the project's `.thoughts/` folder and add it as a file resource. Write concisely without " +
+  'sub-tasks you created when they are done, with the evidence in the summary; close a top-level task only when ' +
+  'the owner asks. Use handoff() when your context runs low. Resources are for the owner: add one ' +
+  'only for something they should see or keep; working material goes in files in the ' +
+  "project's `.thoughts/` folder. Put long documents the owner should read there and add " +
+  'them as a file resource. Write concisely without ' +
   'dropping what matters; the owner reads on a phone: short lines and lists, not tables.';
 
 /** The notes every task keeps (Brief, Plan, Open questions), by their first line. */

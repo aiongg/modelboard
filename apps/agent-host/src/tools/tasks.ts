@@ -173,15 +173,15 @@ export const TASK_SPECS = {
     description:
       'Close your task. On a sub-task, close it yourself when its work is done. Close a ' +
       'top-level task only when the owner asks you to in the chat; many run for a long time. ' +
-      'done needs evidence: resource ids of diffs, test results, PRs, findings, images or mockups ' +
-      'on the task or its sub-tasks; every sub-task must be closed; dropped needs the reason ' +
+      'done needs evidence: state it in `summary` (commits, commands and their results), and list ' +
+      'resource ids in `evidence` only for resources the owner should see; every sub-task must be closed; dropped needs the reason ' +
       'in `summary`. A task the owner reviews goes to Review instead.',
     inputShape: CLOSE_INPUT,
   },
   closeOther: {
     name: TASK_TOOL_NAMES.closeOther,
     description:
-      `Close a sub-task you created once its work is done, with evidence, as for ` +
+      'Close a sub-task you created once its work is done, with the evidence in `summary`, as for ' +
       `${TASK_TOOL_NAMES.close}.`,
     inputShape: { ...CLOSE_INPUT, taskId: TaskId },
   },
