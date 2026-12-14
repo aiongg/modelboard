@@ -558,7 +558,7 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
      * Changes the task's title, brief (its first note card, made when it has none) and whether it
      * starts once its dependencies are done. The brief changes only until the task's first
      * session starts; after that its requester steers the session with messages. A session
-     * changes only tasks its own task requested. A changed title or brief is a `brief_changed`
+     * changes only tasks its own task requested; a chat retitles the tasks it created. A changed title or brief is a `brief_changed`
      * journal line with id `changeId`; the same `changeId` again changes nothing. The owner's
      * brief always counts as changed: the brief note's own saves may have stored its text
      * already.
@@ -584,7 +584,14 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
           return { task: existing, brief: current, changed: false };
         }
         if (isSession(actor)) {
-          if (existing.requesterId === null || session?.taskId !== existing.requesterId) {
+          const chatRetitle =
+            session?.taskId === null &&
+            existing.createdBy === actor &&
+            input.brief === undefined &&
+            input.startWhenReady === undefined;
+          const requester =
+            existing.requesterId !== null && session?.taskId === existing.requesterId;
+          if (!requester && !chatRetitle) {
             throw new InvalidInputError('Only the task that requested this one changes its brief');
           }
           if (existing.lifecycle !== 'open') {
@@ -714,8 +721,8 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
 
     /**
      * Closes the task, or puts it to the owner for Review (see `decideClose`). The owner closes
-     * any task; a session closes its own task, or one its task requested. A closed task leaves
-     * the owner's board.
+     * any task; a session closes its own task, or one its task requested; a chat (a session with
+     * no task) closes the tasks it created. A closed task leaves the owner's board.
      */
     closeTask: (id: TaskId, input: CloseTaskInput, actor: Actor): Promise<Task> =>
       commit(async (r, out) => {
@@ -725,9 +732,15 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
           r.tasks.descendantIds(id),
         ]);
         if (isSession(actor)) {
-          const own = session !== undefined && session.taskId !== null;
-          if (!own || (session.taskId !== task.id && session.taskId !== task.requesterId)) {
-            throw new InvalidInputError('A session closes only its own task or one it requested');
+          const mayClose =
+            session !== undefined &&
+            (session.taskId === null
+              ? task.createdBy === actor
+              : session.taskId === task.id || session.taskId === task.requesterId);
+          if (!mayClose) {
+            throw new InvalidInputError(
+              'A session closes only its own task or one it requested; a chat, the tasks it created',
+            );
           }
         }
         const [below, cards] = await Promise.all([

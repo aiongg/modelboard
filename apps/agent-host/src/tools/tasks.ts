@@ -58,7 +58,16 @@ const CardInput = z.object({
 
 const START = ['now', 'when_ready', 'no'] as const;
 
-const NewTask = z.object({
+/** A misplaced key is an error, not dropped: `adopt` inside a task once left a chat taskless. */
+const unknownTaskKey = (issue: z.core.$ZodRawIssue): string | undefined => {
+  if (issue.code !== 'unrecognized_keys') return undefined;
+  if (issue.keys.includes('adopt')) {
+    return '`adopt` goes at the top level of task_create, beside `tasks`, not inside a task';
+  }
+  return `Unknown key in a task: ${issue.keys.join(', ')}`;
+};
+
+const NewTask = z.strictObject({
   id: TaskId.optional().describe('A new UUID of your own makes a retry of this call safe'),
   title: TaskTitle.describe('Short title'),
   brief: z
@@ -84,7 +93,7 @@ const NewTask = z.object({
   model: ModelId.optional().describe('Model alias for its session; default yours'),
   effort: Effort.optional().describe('Effort for its session; default yours'),
   ownerReview: z.boolean().optional().describe('The owner reviews closing it'),
-});
+}, { error: unknownTaskKey });
 type NewTask = z.infer<typeof NewTask>;
 
 const CLOSE_INPUT = {
@@ -182,7 +191,7 @@ export const TASK_SPECS = {
     name: TASK_TOOL_NAMES.closeOther,
     description:
       'Close a sub-task you created once its work is done, with the evidence in `summary`, as for ' +
-      `${TASK_TOOL_NAMES.close}.`,
+      `${TASK_TOOL_NAMES.close}. A chat closes the tasks it created.`,
     inputShape: { ...CLOSE_INPUT, taskId: TaskId },
   },
   merge: {
@@ -226,7 +235,8 @@ export const TASK_SPECS = {
       'Change the title, brief or start of a task your task requested. The brief changes only ' +
       'until the task’s first session starts, which starts from it; the brief you send replaces ' +
       `the whole current one, which ${TASK_TOOL_NAMES.read} shows. Once it has started, steer ` +
-      `its session with ${TASK_TOOL_NAMES.message}; the title and start still change.`,
+      `its session with ${TASK_TOOL_NAMES.message}; the title and start still change. A chat ` +
+      'changes the title of the tasks it created.',
     inputShape: {
       taskId: TaskId,
       title: TaskTitle.optional(),
@@ -588,8 +598,10 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
       ...TASK_SPECS.closeOther,
       handler: ({ outcome, summary, evidence, taskId }) =>
         answering(async () => {
-          const own = await binding.ownTask();
-          if (taskId === own) return failed(`Close your own task with ${TASK_TOOL_NAMES.close}.`);
+          const caller = await binding.caller();
+          if (taskId === caller.taskId) {
+            return failed(`Close your own task with ${TASK_TOOL_NAMES.close}.`);
+          }
           const task = await deps.tasks.closeTask(taskId, { outcome, summary, evidence }, agentId);
           return ok({
             taskId: task.id,
@@ -645,7 +657,14 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
       handler: ({ taskId, title, brief, start, changeId }) =>
         answering(async () => {
           const [caller, task] = await Promise.all([binding.caller(), projectTask(taskId)]);
-          if (caller.taskId === null || task.requesterId !== caller.taskId) {
+          const chatCreated = caller.taskId === null && task.createdBy === agentId;
+          if (chatCreated && (brief !== undefined || start !== undefined)) {
+            return failed(
+              'A chat changes only the title of the tasks it created. Make this chat a task with ' +
+                'task_create({tasks: [...], adopt: true}) to request and steer tasks.',
+            );
+          }
+          if (!chatCreated && (caller.taskId === null || task.requesterId !== caller.taskId)) {
             return failed('Only the task that requested this one changes its brief.');
           }
           if (title === undefined && brief === undefined && start === undefined) {
