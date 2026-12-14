@@ -1,6 +1,6 @@
 <script lang="ts">
   import Gauge from '@lucide/svelte/icons/gauge';
-  import GitFork from '@lucide/svelte/icons/git-fork';
+  import ForkIcon from '../atoms/ForkIcon.svelte';
   import X from '@lucide/svelte/icons/x';
   import type {
     AgentConfigFields,
@@ -224,7 +224,7 @@
   {#snippet forkLine()}
     {#if chat.forkedFrom}
       <p class="fork-line">
-        <Icon icon={GitFork} size={14} />
+        <Icon icon={ForkIcon} size={14} />
         <span>
           Forked from
           <button type="button" class="link" onclick={actions.onOpenForkedFrom}>
