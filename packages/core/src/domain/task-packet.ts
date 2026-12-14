@@ -56,7 +56,7 @@ const PROTOCOL_REMINDER =
   'the owner asks. Use handoff() when your context runs low. Resources are for the owner: add one ' +
   'only for something they should see or keep; working material goes in files in the ' +
   "project's `.thoughts/` folder. Put long documents the owner should read there and add " +
-  'them as a file resource. Write concisely without " +
+  'them as a file resource. Write concisely without ' +
   'dropping what matters; the owner reads on a phone: short lines and lists, not tables.';
 
 /** The notes every task keeps (Brief, Plan, Open questions), by their first line. */

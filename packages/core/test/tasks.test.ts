@@ -216,13 +216,13 @@ describe('closing rules', () => {
   it('holds a session to a summary, closed sub-tasks and a reason to drop', async () => {
     const task = await create('Task');
     const agent = await session(task.id);
-    const close = (outcome: 'done' | 'dropped', evidence: string[], summary = '') =>
+    const close = (outcome: 'done' | 'dropped', evidence: string[], summary = 'Done') =>
       useCases.tasks.closeTask(task.id, { outcome, summary, evidence: evidence as never }, agent);
 
-    await expect(close('done', [])).rejects.toThrow(/evidence in the summary/);
+    await expect(close('done', [], '')).rejects.toThrow(/evidence in the summary/);
     const note = await card(task.id, 'note');
     await expect(close('done', [note])).rejects.toThrow(/not evidence/);
-    await expect(close('dropped', [])).rejects.toThrow(/reason/);
+    await expect(close('dropped', [], '')).rejects.toThrow(/reason/);
 
     const child = await create('Child', { parentId: task.id });
     const diff = await card(child.id, 'diff');
