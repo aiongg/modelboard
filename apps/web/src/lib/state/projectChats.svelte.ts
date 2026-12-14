@@ -121,6 +121,7 @@ export class ProjectChats {
       claudeSessionId: null,
       status: 'idle',
       turnStartedAt: null,
+      backgroundJobs: 0,
       lastActivityAt: null,
       usage: EMPTY_USAGE,
       context: null,
