@@ -815,10 +815,10 @@ export type TaskDetailResponse = z.infer<typeof TaskDetailResponse>;
 export const TASK_JOURNAL_PAGE = 500;
 
 /**
- * POST /api/tasks/:id/sessions: starts a session on the task, its first message the task
- * packet. Idempotent on `sessionId`. A task has one live session: starting another needs
- * `handoffFrom`, its latest session. Model, effort and account default to that session's, else
- * to the settings.
+ * POST /api/tasks/:id/sessions: starts a chat on the task, its first message the task packet.
+ * Idempotent on `sessionId`. A task has any number of open chats; `handoffFrom` continues one of
+ * them, which closes it. Model, effort and account default to that chat's, else to the
+ * settings.
  */
 export const StartTaskSessionInput = z.object({
   sessionId: AgentId,

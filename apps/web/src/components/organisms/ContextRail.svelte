@@ -20,10 +20,11 @@
   import Markdown from '../atoms/Markdown.svelte';
   import Popover from '../atoms/Popover.svelte';
   import ProjectKey from '../atoms/ProjectKey.svelte';
+  import StatusDot from '../atoms/StatusDot.svelte';
   import TaskStatusIcon from '../atoms/TaskStatusIcon.svelte';
   import RailNote from '../molecules/RailNote.svelte';
   import TaskMergePicker from './TaskMergePicker.svelte';
-  import type { ContextRailActions, ContextRailView, RailTaskRow } from '../types.ts';
+  import type { ContextRailActions, ContextRailView, RailChatRow, RailTaskRow } from '../types.ts';
 
   /**
    * The task view's context rail: the task's notes, status, actions, sub-tasks, cards,
@@ -57,6 +58,7 @@
   const JOURNAL_SHOWN = 6;
 
   let agentsOpen = $state(false);
+  let closedChatsOpen = $state(false);
   let allJournal = $state(false);
   let closing = $state<'done' | 'dropped' | null>(null);
   let summary = $state('');
@@ -94,6 +96,17 @@
   <h3 class="heading">
     {label}{#if count !== undefined && count > 0}<span class="count">{count}</span>{/if}
   </h3>
+{/snippet}
+
+{#snippet chatRow(chat: RailChatRow, open: () => void)}
+  <button type="button" class="row" class:current={chat.current} onclick={open}>
+    <span class="kind"><Icon icon={MessageSquare} size={14} /></span>
+    <span class="row-title">{chat.title}</span>
+    {#if chat.tone !== 'idle'}
+      <span class="chat-status"><StatusDot tone={chat.tone} />{chat.status}</span>
+    {/if}
+    <span class="age">{chat.age}</span>
+  </button>
 {/snippet}
 
 {#snippet closePrompt(outcome: 'done' | 'dropped', anchor: HTMLElement | undefined)}
@@ -357,27 +370,46 @@
       {/if}
 
       <section>
-        {@render heading('Chats', view.sessions.length)}
-        {#if view.sessions.length > 0}
-          <div class="list">
-            {#each view.sessions as session (session.id)}
-              <button
-                type="button"
-                class="row"
-                disabled={session.live}
-                onclick={() => {
-                  actions.onOpen({ kind: 'session', agentId: session.id });
-                }}
-              >
-                <span class="kind"><Icon icon={MessageSquare} size={14} /></span>
-                <span class="row-title">{session.label}</span>
-                <span class="age">{session.detail}</span>
-              </button>
-            {/each}
-          </div>
-        {:else}
-          <p class="muted small">No session yet.</p>
-        {/if}
+        <div class="section-head">
+          {@render heading('Chats', view.chats.length)}
+          {#if view.open}
+            <button type="button" class="add-note" onclick={actions.onNewChat}>
+              <Icon icon={Plus} size={14} /> New chat
+            </button>
+          {/if}
+        </div>
+        <div class="list">
+          {#each view.chats as chat (chat.id)}
+            {@render chatRow(chat, () => {
+              actions.onOpenChat(chat.id);
+            })}
+          {/each}
+          {#if view.chats.length === 0}
+            <p class="muted small">{view.loading ? 'Loading…' : 'No chats yet.'}</p>
+          {/if}
+          {#if view.closedChats.length > 0}
+            <button
+              type="button"
+              class="row group"
+              aria-expanded={closedChatsOpen}
+              onclick={() => {
+                closedChatsOpen = !closedChatsOpen;
+              }}
+            >
+              <span class="chevron" class:open={closedChatsOpen}>
+                <Icon icon={ChevronRight} size={14} />
+              </span>
+              <span class="row-title">{view.closedChats.length} closed</span>
+            </button>
+            {#if closedChatsOpen}
+              {#each view.closedChats as chat (chat.id)}
+                {@render chatRow(chat, () => {
+                  actions.onOpen({ kind: 'session', agentId: chat.id });
+                })}
+              {/each}
+            {/if}
+          {/if}
+        </div>
       </section>
 
       {#if view.journal.length > 0}
@@ -503,6 +535,31 @@
     font-weight: var(--weight-medium);
     letter-spacing: 0.04em;
     text-transform: uppercase;
+  }
+
+  .section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .section-head .heading {
+    margin: 0;
+  }
+
+  .row.current {
+    background: var(--color-surface-hover);
+    font-weight: var(--weight-medium);
+  }
+
+  .chat-status {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-1);
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
   }
 
   .count {

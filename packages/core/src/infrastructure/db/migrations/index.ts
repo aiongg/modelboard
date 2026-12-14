@@ -16,6 +16,7 @@ import * as pushSubscriptions from './0014_push_subscriptions.ts';
 import * as search from './0015_search.ts';
 import * as closeWindowlessChats from './0016_close_windowless_chats.ts';
 import * as taskMergedInto from './0017_task_merged_into.ts';
+import * as taskChats from './0018_task_chats.ts';
 
 /**
  * SQLite's migrations. Static record: the production build is bundled, so migrations cannot be read
@@ -40,4 +41,5 @@ export const migrations: Record<string, Migration> = {
   '0015_search': search,
   '0016_close_windowless_chats': closeWindowlessChats,
   '0017_task_merged_into': taskMergedInto,
+  '0018_task_chats': taskChats,
 };

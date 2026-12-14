@@ -31,5 +31,7 @@ export class TextDrafts {
 
 /** The draft of a to-do's first message. */
 export const todoDraftKey = (taskId: string): string => `todo:${taskId}`;
+/** The first message of a new chat on a task that has chats. */
+export const newChatDraftKey = (taskId: string): string => `newchat:${taskId}`;
 /** The draft of a free answer to an ask. */
 export const askDraftKey = (askId: string): string => `ask:${askId}`;

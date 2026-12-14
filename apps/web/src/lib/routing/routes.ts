@@ -185,6 +185,10 @@ export const boardPath = (): string => routePath({ kind: 'home' });
 
 export const taskPath = (taskId: TaskId): string => routePath({ kind: 'task', taskId });
 
+/** The task with one of its chats in the middle; `new`: the composer that starts a chat. */
+export const taskChatPath = (taskId: TaskId, chat: AgentId | 'new'): string =>
+  `${taskPath(taskId)}?chat=${chat}`;
+
 export const chatViewPath = (agentId: AgentId): string => routePath({ kind: 'chatView', agentId });
 
 export const closedPath = (): string => routePath({ kind: 'closed' });

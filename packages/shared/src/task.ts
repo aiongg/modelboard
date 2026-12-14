@@ -267,8 +267,8 @@ export const TaskStatus = z.enum(TASK_STATUSES);
 export type TaskStatus = z.infer<typeof TaskStatus>;
 
 /**
- * The task's live session, the one messages and handoffs go to: the newest one not closed (a
- * merge closes the sessions it brought in after the live one), else the newest.
+ * The task's live session, the one messages to the task go to: its newest open chat (one that
+ * handed off is closed), else the newest.
  */
 export const liveSessionOf = <
   T extends { readonly createdAt: string; readonly closedAt?: string | null },

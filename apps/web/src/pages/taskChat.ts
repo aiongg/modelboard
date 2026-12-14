@@ -28,25 +28,21 @@ export interface TaskChatDeps {
 }
 
 /**
- * The one line a session's task packet shows as: where it continues from (the handoff card of
- * the session before), or that it is the first.
+ * The one line a chat's task packet shows as: the chat it continues by handoff (closed as this
+ * one started) with its handoff card's summary, or that the packet started it.
  */
 export const packetLine = (
-  sessions: readonly Pick<FeedAgent, 'id' | 'createdAt'>[],
+  sessions: readonly Pick<FeedAgent, 'id' | 'title' | 'createdAt' | 'closedAt'>[],
   sessionId: AgentId,
   cards: readonly BoardItem[],
 ): string => {
-  const ordered = [...sessions].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  const index = ordered.findIndex((s) => s.id === sessionId);
-  if (index <= 0) return 'Session 1 · started from the task packet';
-  const before = ordered[index - 1];
-  const handoffs = cards.filter((c) => c.kind === 'handoff');
-  const card =
-    handoffs.find((c) => c.sourceSessionId === before?.id) ??
-    handoffs.filter((c) => c.createdAt <= (ordered[index]?.createdAt ?? '')).at(-1);
+  const own = sessions.find((s) => s.id === sessionId);
+  const before = own && sessions.find((s) => s.id !== own.id && s.closedAt === own.createdAt);
+  if (!before) return 'Started from the task packet';
+  const card = cards.filter((c) => c.kind === 'handoff' && c.sourceSessionId === before.id).at(-1);
   const parsed = card ? HandoffData.safeParse(card.data) : null;
   const summary = parsed?.success ? noteFirstLine(parsed.data.summary) : null;
-  return `Continues from session ${String(index)}${summary ? ` · ${summary}` : ''}`;
+  return `Continues from ${before.title}${summary ? ` · ${summary}` : ''}`;
 };
 
 /** What the chat of `taskId`'s session `sessionId` adds to its transcript, over the stores. */

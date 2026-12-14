@@ -50,7 +50,6 @@ import { ConflictError, InvalidInputError, NotFoundError } from '../domain/error
 import type { Repositories } from '../domain/ports.ts';
 import { decideClose } from '../domain/task.ts';
 import type { CoreDeps } from './deps.ts';
-import { latestSession } from './task-sessions.ts';
 
 /** Project events a transaction produced, published once it committed. */
 type Published = ({ projectId: ProjectId; event: ProjectEvent } | { board: BoardEvent })[];
@@ -558,10 +557,9 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
      * only a task it may close (`closeTask`) or a task above its own into its own, and only the
      * owner one the owner reviews.
      *
-     * The live session is the calling session when it is on either task, else the target's,
-     * else the source's; sessions newer than it are closed, so it stays the newest open one
-     * (`liveSessionOf`). `stop` lists the source's busy sessions but the caller's, which the
-     * caller stops. Merging again into the same target changes nothing and lists them again.
+     * The source's chats become chats of the target. `stop` lists the source's busy sessions but
+     * the caller's, which the caller stops. Merging again into the same target changes nothing
+     * and lists them again.
      */
     mergeTask: (
       sourceId: TaskId,
@@ -789,23 +787,11 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
           throw new ConflictError('task', target.id, 'the merged dependencies would form a loop');
         }
 
-        // Sessions: the live one stays the newest open one; the source's busy ones stop.
+        // Sessions: the source's join the target; its busy ones stop.
         const sourceSessions = sessions.filter((s) => s.taskId === source.id);
-        const live =
-          sessions.find((s) => s.id === actor) ??
-          latestSession(sessions.filter((s) => s.taskId === target.id)) ??
-          latestSession(sourceSessions);
         await r.agents.moveToTask(source.id, target.id, now);
-        for (const s of sessions) {
-          const closes = live !== undefined && s.closedAt === null && s.createdAt > live.createdAt;
-          if (s.taskId !== source.id && !closes) continue;
-          if (closes) await r.agents.setClosed(s.id, now, now);
-          const agent: Agent = {
-            ...s,
-            taskId: target.id,
-            closedAt: closes ? now : s.closedAt,
-            updatedAt: now,
-          };
+        for (const s of sourceSessions) {
+          const agent: Agent = { ...s, taskId: target.id, updatedAt: now };
           out.push({ projectId: source.projectId, event: { type: 'agent.upserted', agent } });
         }
         const stop = sourceSessions

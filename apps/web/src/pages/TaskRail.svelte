@@ -5,8 +5,10 @@
     taskKey,
     type AgentEntry,
     type AgentId,
+    type AgentStatus,
     type BoardItem,
     type DiffData,
+    type FeedAgent,
     type ItemId,
     type NoteItem,
     type Task,
@@ -22,9 +24,11 @@
   import type {
     ContextRailActions,
     ContextRailView,
+    RailChatRow,
     RailNoteView,
     RailTaskRow,
     RailTarget,
+    StatusTone,
   } from '../components/types.ts';
   import { itemLabel } from '../lib/core/itemChips.ts';
   import {
@@ -39,7 +43,7 @@
   import { groupTranscript, type AttachedItem } from '../lib/core/transcript.ts';
   import type { MergeCandidate } from '../lib/core/taskMerge.ts';
   import { formatAge, formatElapsed } from '../lib/core/usage.ts';
-  import { taskPath } from '../lib/routing/routes.ts';
+  import { taskChatPath, taskPath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
     getBoardStores,
@@ -67,11 +71,13 @@
   interface Props {
     taskId: TaskId;
     nav: RailNavigation;
+    /** The chat the middle column shows. */
+    shownChat: AgentId | null;
     /** Small screens: pickers show as bottom sheets. */
     compact?: boolean;
   }
 
-  let { taskId, nav, compact = false }: Props = $props();
+  let { taskId, nav, shownChat, compact = false }: Props = $props();
 
   const tasks = getTasksStore();
   const projects = getProjectsStore();
@@ -109,15 +115,39 @@
     if (projectId) boards.get(projectId).ensureLoaded();
   });
 
-  const sessions = $derived(detail?.sessions ?? []);
-  const live = $derived(tasks.liveSession(taskId));
-  const sessionNumber = $derived(new Map(sessions.map((s, index) => [s.id, index + 1])));
+  /** The task's chats: the feed's, which stay current, over the detail's. */
+  const sessions = $derived.by(() => {
+    const feed = tasks.sessionsOf(taskId);
+    const known = new Set(feed.map((s) => s.id));
+    return [...feed, ...(detail?.sessions ?? []).filter((s) => !known.has(s.id))];
+  });
+  const shownSession = $derived(sessions.find((s) => s.id === shownChat));
 
-  /** "Session 2", or "Agent" for one not of this task. */
-  function sessionName(id: AgentId): string {
-    const n = sessionNumber.get(id);
-    return n === undefined ? (agents.get(id)?.title ?? 'Agent') : `Session ${String(n)}`;
+  function chatRow(s: FeedAgent): RailChatRow {
+    return {
+      id: s.id,
+      title: s.title,
+      ...CHAT_STATUS[s.status],
+      age: formatAge(now - Date.parse(s.lastActivityAt ?? s.createdAt)),
+      current: s.id === shownChat,
+    };
   }
+
+  const byActivity = (a: FeedAgent, b: FeedAgent): number =>
+    (b.lastActivityAt ?? b.createdAt).localeCompare(a.lastActivityAt ?? a.createdAt);
+
+  /** A chat's title, or "Agent" for one not known here. */
+  function sessionName(id: AgentId): string {
+    return sessions.find((s) => s.id === id)?.title ?? agents.get(id)?.title ?? 'Agent';
+  }
+
+  const CHAT_STATUS: Record<AgentStatus, { status: string; tone: StatusTone }> = {
+    idle: { status: '', tone: 'idle' },
+    queued: { status: 'queued', tone: 'busy' },
+    running: { status: 'working', tone: 'busy' },
+    awaiting_permission: { status: 'needs you', tone: 'warning' },
+    error: { status: 'failed', tone: 'danger' },
+  };
 
   const ago = (at: string): string => formatElapsed(now - Date.parse(at));
 
@@ -185,7 +215,7 @@
       starting: tasks.starting(taskId),
       starred: shown?.starred ?? false,
       ownerReview: shown?.ownerReview ?? false,
-      canHandOff: live !== undefined && shown?.lifecycle === 'open',
+      canHandOff: shownSession?.closedAt === null && shown?.lifecycle === 'open',
       key: shown ? taskKey(projectKey, shown.number) : '',
       mergeCandidates,
       subTasks: subTasks.mine.map(taskRow),
@@ -198,16 +228,14 @@
         version,
       })),
       dependencies: (detail?.dependsOn ?? []).map((t) => taskRow({ task: t, depth: 0 })),
-      sessions: [...sessions].reverse().map((s) => {
-        const isLive = s.id === live?.id;
-        const ended = s.lastActivityAt ?? s.createdAt;
-        return {
-          id: s.id,
-          label: [sessionName(s.id), s.model, s.role].filter(Boolean).join(' · '),
-          detail: isLive ? 'this conversation' : `ended ${ago(ended)}`,
-          live: isLive,
-        };
-      }),
+      chats: sessions
+        .filter((s) => s.closedAt === null)
+        .sort(byActivity)
+        .map(chatRow),
+      closedChats: sessions
+        .filter((s) => s.closedAt !== null)
+        .sort(byActivity)
+        .map(chatRow),
       journal: [...(detail?.journal ?? [])].reverse().map((e) => ({
         id: e.id,
         at: formatAge(now - Date.parse(e.at)),
@@ -258,7 +286,13 @@
       tasks.update(taskId, { ownerReview });
     },
     onHandOff: () => {
-      if (live) agents.handOff(live.id);
+      if (shownChat !== null) agents.handOff(shownChat);
+    },
+    onOpenChat: (id) => {
+      router.navigate(taskChatPath(taskId, id));
+    },
+    onNewChat: () => {
+      router.navigate(taskChatPath(taskId, 'new'));
     },
     onMerge: (into) => {
       tasks.merge(taskId, into);
