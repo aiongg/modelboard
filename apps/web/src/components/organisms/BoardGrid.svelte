@@ -6,7 +6,7 @@
   import Icon from '../atoms/Icon.svelte';
   import TaskTile from '../molecules/TaskTile.svelte';
   import type { BoardTileSlot } from '../types.ts';
-  import { BOARD_SLOT_ATTR, boardDrag, slotAt } from '../../lib/actions/boardDrag.ts';
+  import { BOARD_GRID_ATTR, BOARD_SLOT_ATTR, boardDrag } from '../../lib/actions/boardDrag.ts';
   import { FLIP_KEY_ATTR, measureFlip, playFlip } from '../../lib/actions/flip.ts';
   import { rectOf } from '../../lib/actions/zoom.ts';
   import { BOARD_COLUMNS } from '../../lib/core/boardGrid.ts';
@@ -26,7 +26,7 @@
     onUnpin: (slot: BoardTileSlot) => void;
     /** An empty slot was clicked. */
     onNewAt: (index: number, from: Rect) => void;
-    /** A tile is dragged over the slot `over` (null: over no slot). */
+    /** A dragged tile targets the slot `over` (null: none); called when that changes. */
     onDragMove: (ref: BoardSlotRef, over: number | null) => void;
     /** A tile drag ended over `slot` (null: over no slot, or cancelled). */
     onDragEnd: (ref: BoardSlotRef, slot: number | null) => void;
@@ -52,8 +52,8 @@
       drag = boardDrag({
         lift: true,
         payload: () => ({ ref, label: '' }),
-        onMove: (_payload, point) => {
-          onDragMove(ref, slotAt(point));
+        onOver: (_payload, slot) => {
+          onDragMove(ref, slot);
         },
         onEnd: (_payload, end) => {
           onDragEnd(ref, end.cancelled ? null : end.slot);
@@ -81,10 +81,11 @@
   });
 </script>
 
-<div class="grid" class:dragging={dragged !== null} bind:this={grid}>
+<div class="grid" class:dragging={dragged !== null} bind:this={grid} {...{ [BOARD_GRID_ATTR]: '' }}>
   <!--
     Drops land on these fixed positions, never on the tiles above them: tiles slide while a drag
-    goes on, and let the pointer through to the positions meanwhile.
+    goes on, and let the pointer through to the positions meanwhile. In the gaps between them a
+    drag keeps the slot it was over.
   -->
   {#each positions as { index, filled } (index)}
     {#if filled}
