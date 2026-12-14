@@ -31,7 +31,6 @@ import {
 } from '@modelboard/shared';
 import { SvelteMap } from 'svelte/reactivity';
 import { nowTimestamp } from '../core/clock.ts';
-import { catchupDueOnReturn, latestTime } from '../core/catchup.ts';
 import type { Loadable } from '../core/loadable.ts';
 import { NOT_LOADED } from '../core/loadable.ts';
 import {
@@ -432,27 +431,10 @@ export class TasksStore {
     if (task) this.#pushSeen(task);
   }
 
-  /**
-   * The task came on screen. After time away with something new since the catch-up was
-   * written, the catch-up refreshes; the old text shows, marked as updating, until it arrives.
-   */
-  async markShown(id: TaskId): Promise<void> {
+  /** The task came on screen. */
+  markShown(id: TaskId): void {
     const task = this.task(id);
-    if (!task) return;
-    const seenAt = task.seenAt;
-    this.#pushSeen(task);
-    if (!this.#details.has(id)) await this.loadDetail(id).catch(() => undefined);
-    const detail = this.#details.get(id);
-    if (!detail) return;
-    const activityAt = latestTime([
-      this.task(id)?.lastTurn?.at,
-      ...detail.sessions.map((s) => s.lastActivityAt),
-      ...detail.children.flatMap((c) => [c.lastTurn?.at, c.closedAt]),
-    ]);
-    const now = Date.now();
-    if (catchupDueOnReturn({ seenAt, activityAt, catchup: detail.catchup, now })) {
-      this.refreshCatchup(id, { quiet: true });
-    }
+    if (task) this.#pushSeen(task);
   }
 
   #pushSeen(task: Task): void {
