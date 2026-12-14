@@ -106,7 +106,8 @@ export const latestSession = (sessions: readonly Agent[]): Agent | undefined =>
 export const continuationOf = (sessions: readonly Agent[], id: AgentId): Agent | undefined => {
   let chat = sessions.find((s) => s.id === id);
   const seen = new Set<AgentId>();
-  while (chat && chat.closedAt !== null && !seen.has(chat.id)) {
+  for (;;) {
+    if (chat === undefined || chat.closedAt === null || seen.has(chat.id)) return chat;
     seen.add(chat.id);
     const from = chat.id;
     const next = sessions
@@ -115,10 +116,9 @@ export const continuationOf = (sessions: readonly Agent[], id: AgentId): Agent |
         (last, s) => (last && last.createdAt >= s.createdAt ? last : s),
         undefined,
       );
-    if (!next) break;
+    if (!next) return chat;
     chat = next;
   }
-  return chat;
 };
 
 /** How far back in a task's journal an exchange of `task_message`s counts. */
