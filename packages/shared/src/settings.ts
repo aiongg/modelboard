@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { AccountLabel } from './accounts.ts';
 import { AccountName, Effort, EFFORTS, ModelId } from './agent.ts';
 import { WindowSize } from './board-item.ts';
+import { ProjectId } from './ids.ts';
+import { ProjectLink } from './project.ts';
 
 export const HANDOFF_INSTRUCTION_MAX = 4_000;
 
@@ -92,6 +94,8 @@ const SettingsFields = z.object({
   codeWidth: CodeWidth,
   /** Display names of this machine's Claude accounts, by account name. */
   accountLabels: z.record(AccountName, AccountLabel),
+  /** Manual project grouping, by project id; kept on the hub and read for every machine. */
+  projectLinks: z.record(ProjectId, ProjectLink),
 });
 
 /**
@@ -101,6 +105,7 @@ const SettingsFields = z.object({
 export const Settings = SettingsFields.extend({
   codeWidth: CodeWidth.default('100'),
   accountLabels: z.record(AccountName, AccountLabel).default({}),
+  projectLinks: z.record(ProjectId, ProjectLink).default({}),
 });
 export type Settings = z.infer<typeof Settings>;
 
@@ -116,6 +121,7 @@ export const DEFAULT_SETTINGS: Settings = {
   windowSize: 'medium',
   codeWidth: '100',
   accountLabels: {},
+  projectLinks: {},
 };
 
 /**
@@ -123,7 +129,10 @@ export const DEFAULT_SETTINGS: Settings = {
  * one, null removes it.
  */
 export const UpdateSettingsPatch = SettingsFields.partial()
-  .extend({ accountLabels: z.record(AccountName, AccountLabel.nullable()).optional() })
+  .extend({
+    accountLabels: z.record(AccountName, AccountLabel.nullable()).optional(),
+    projectLinks: z.record(ProjectId, ProjectLink.nullable()).optional(),
+  })
   .strict()
   .refine((patch) => Object.keys(patch).length > 0, {
     error: 'Patch must change at least one field',
@@ -131,13 +140,19 @@ export const UpdateSettingsPatch = SettingsFields.partial()
 export type UpdateSettingsPatch = z.infer<typeof UpdateSettingsPatch>;
 
 export const applySettingsPatch = (current: Settings, patch: UpdateSettingsPatch): Settings => {
-  const { accountLabels, ...fields } = patch;
+  const { accountLabels, projectLinks, ...fields } = patch;
   const next: Record<string, unknown> = { ...current };
   for (const [key, value] of Object.entries(fields)) if (value !== undefined) next[key] = value;
   if (accountLabels !== undefined) {
     const merged = { ...current.accountLabels, ...accountLabels };
     next['accountLabels'] = Object.fromEntries(
       Object.entries(merged).filter(([, label]) => label !== null),
+    );
+  }
+  if (projectLinks !== undefined) {
+    const merged = { ...current.projectLinks, ...projectLinks };
+    next['projectLinks'] = Object.fromEntries(
+      Object.entries(merged).filter(([, link]) => link !== null),
     );
   }
   return next as Settings;

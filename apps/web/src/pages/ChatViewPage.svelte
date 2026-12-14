@@ -41,7 +41,7 @@
   const pinnedNav = new PinnedNav(slots, tasks, router);
 
   const agent = $derived(tasks.agent(agentId) ?? agents.get(agentId));
-  const project = $derived(agent ? projects.all.get(agent.projectId) : undefined);
+  const project = $derived(agent ? projects.displayOf(agent.projectId) : undefined);
   const ref = $derived(agent ? views.refOfChat(agent) : null);
   const pinned = $derived(ref !== null && slots.isPinned(ref));
 

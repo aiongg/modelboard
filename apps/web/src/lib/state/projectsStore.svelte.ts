@@ -1,4 +1,5 @@
 import {
+  groupProjects,
   newProjectId,
   tildify,
   projectTabLabels,
@@ -6,7 +7,9 @@ import {
   type Project,
   type ProjectColor,
   type ProjectId,
+  type ProjectGroup,
   type ProjectKey,
+  type ProjectLink,
 } from '@modelboard/shared';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { nowTimestamp } from '../core/clock.ts';
@@ -42,6 +45,25 @@ export class ProjectsStore {
    * unknown rather than on a machine that has not answered yet.
    */
   settled = $state(false);
+
+  /** Manual links, from this instance's settings; set by the app. */
+  links = $state.raw<Readonly<Record<string, ProjectLink | undefined>>>({});
+  /** Names of the machines, by id, for labels; set by the app. */
+  machineNames = $state.raw<Readonly<Record<string, string | undefined>>>({});
+
+  /**
+   * Folders that share a git remote, or were combined by hand, are one project. Each member
+   * maps to its group; the group's first member shows its name, key and colour, and is this
+   * instance's folder when the group has one.
+   */
+  readonly groups = $derived.by((): ReadonlyMap<ProjectId, ProjectGroup> => {
+    const here = new SvelteSet([...this.all.keys()].filter((id) => this.machineOf(id) === null));
+    return groupProjects([...this.all.values()], this.links, here);
+  });
+  /** One project per group, most recently opened first. */
+  readonly shown = $derived(
+    byRecent(this.all.values()).filter((p) => this.groups.get(p.id)?.primary === p.id),
+  );
 
   /** The machine of each project that is not this instance's. */
   readonly #machineOf = new SvelteMap<ProjectId, MachineId>();
@@ -126,6 +148,40 @@ export class ProjectsStore {
   /** The machine the project lives on; `null` for this instance. */
   machineOf(id: ProjectId): MachineId | null {
     return this.#machineOf.get(id) ?? null;
+  }
+
+  /** The project that stands for `id`'s group: whose key, colour and name it shows. */
+  primaryOf(id: ProjectId): ProjectId {
+    return this.groups.get(id)?.primary ?? id;
+  }
+
+  /** The project to show for `id`: its group's primary. */
+  displayOf(id: ProjectId): Project | undefined {
+    return this.all.get(this.primaryOf(id));
+  }
+
+  /** Every project of `id`'s group, the primary first. */
+  membersOf(id: ProjectId): readonly ProjectId[] {
+    return this.groups.get(id)?.members ?? [id];
+  }
+
+  /** The name of a machine for a small label; null for this instance. */
+  machineLabel(machine: MachineId | null): string | null {
+    return machine === null ? null : (this.machineNames[machine] ?? machine);
+  }
+
+  /**
+   * The folder a new chat in `id`'s group starts in: this instance's, else the most recently
+   * opened.
+   */
+  folderFor(id: ProjectId): ProjectId {
+    const members = this.membersOf(id)
+      .map((m) => this.all.get(m))
+      .filter((p): p is Project => p !== undefined);
+    const here = members.find((p) => this.machineOf(p.id) === null);
+    if (here) return here.id;
+    const latest = [...members].sort((a, b) => b.lastOpenedAt.localeCompare(a.lastOpenedAt))[0];
+    return latest?.id ?? id;
   }
 
   homeDirOf(machine: MachineId | null): string {

@@ -56,7 +56,7 @@ export class TaskNavViews {
   }
 
   taskRow(task: Task): Listed | undefined {
-    const project = this.#projects.all.get(task.projectId);
+    const project = this.#projects.displayOf(task.projectId);
     if (!project) return undefined;
     const ref = this.refOfTask(task);
     const id = navKey('task', task.id);
@@ -72,7 +72,8 @@ export class TaskNavViews {
       view: {
         id,
         ref,
-        projectId: task.projectId,
+        projectId: project.id,
+        machineName: this.#projects.machineLabel(ref.machine),
         projectKey: project.key,
         color: project.color,
         number: task.number,
@@ -88,7 +89,7 @@ export class TaskNavViews {
   }
 
   chatRow(agent: FeedAgent): Listed | undefined {
-    const project = this.#projects.all.get(agent.projectId);
+    const project = this.#projects.displayOf(agent.projectId);
     if (!project) return undefined;
     const ref = this.refOfChat(agent);
     const id = navKey('chat', agent.id);
@@ -98,7 +99,8 @@ export class TaskNavViews {
       view: {
         id,
         ref,
-        projectId: agent.projectId,
+        projectId: project.id,
+        machineName: this.#projects.machineLabel(ref.machine),
         projectKey: project.key,
         color: project.color,
         number: null,
@@ -159,7 +161,7 @@ export class TaskNavViews {
       },
       task: (hit) => {
         const task = hit.taskId === undefined ? undefined : this.#tasks.task(hit.taskId);
-        const project = task && this.#projects.all.get(task.projectId);
+        const project = task && this.#projects.displayOf(task.projectId);
         return (
           task && project && { projectKey: project.key, color: project.color, number: task.number }
         );
@@ -167,9 +169,9 @@ export class TaskNavViews {
     };
   }
 
-  /** Every project, for the project filter. */
+  /** Every project once, for the project filter and pickers. */
   projectOptions(): ProjectOptionView[] {
-    return [...this.#projects.all.values()].map((p) => ({
+    return this.#projects.shown.map((p) => ({
       id: p.id,
       key: p.key,
       color: p.color,
@@ -179,7 +181,7 @@ export class TaskNavViews {
   }
 
   closedRow(task: Task, now: number): ClosedTaskView | undefined {
-    const project = this.#projects.all.get(task.projectId);
+    const project = this.#projects.displayOf(task.projectId);
     if (!project || task.lifecycle === 'open') return undefined;
     return {
       id: task.id,

@@ -34,6 +34,7 @@
 >
   <ProjectKey projectKey={item.projectKey} color={item.color} number={item.number} />
   <span class="title">{item.title}</span>
+  {#if item.machineName}<span class="machine">{item.machineName}</span>{/if}
   <ActivityTime at={item.activityAt} />
   <StatusIcon state={taskState(item.status)} />
   {#if snippet !== ''}<span class="snippet">{snippet}</span>{/if}
@@ -75,6 +76,12 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .machine {
+    flex: none;
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
   }
 
   .chat .title {

@@ -11,6 +11,7 @@ const row = (id: TaskId | AgentId, kind: 'task' | 'chat', title: string): NavIte
   projectId,
   projectKey: 'MB',
   color: 'blue',
+  machineName: null,
   number: kind === 'task' ? 7 : null,
   title,
   status: 'working',

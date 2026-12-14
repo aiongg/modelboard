@@ -56,6 +56,7 @@
         {#if tile.ref.kind === 'chat'}
           <span class="kind"><Icon icon={MessageSquare} size={12} />Chat</span>
         {/if}
+        {#if tile.machineName}<span class="machine">{tile.machineName}</span>{/if}
         <span class="marks">
           <ActivityTime at={tile.activityAt} />
           {#if tile.starred}
@@ -88,6 +89,11 @@
 </div>
 
 <style>
+  .machine {
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+  }
+
   .tile {
     position: relative;
     width: 100%;

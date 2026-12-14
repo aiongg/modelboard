@@ -12,6 +12,7 @@ const toEntity = (row: Selectable<ProjectsTable>): Project =>
     tabIndex: row.tab_index,
     key: row.key,
     color: row.color,
+    remotes: [],
     createdAt: row.created_at,
     lastOpenedAt: row.last_opened_at,
   });

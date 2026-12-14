@@ -151,7 +151,7 @@
   }
 
   function taskRow({ task: t, depth }: SubTaskRow): RailTaskRow {
-    const project = projects.all.get(t.projectId);
+    const project = projects.displayOf(t.projectId);
     const shown = tasks.task(t.id) ?? t;
     return {
       id: t.id,
@@ -404,7 +404,7 @@
     {/if}
   {:else if current?.kind === 'task'}
     {@const other = otherTask(current.taskId)}
-    {@const project = other ? projects.all.get(other.projectId) : undefined}
+    {@const project = other ? projects.displayOf(other.projectId) : undefined}
     {#if other}
       <TaskPreview
         projectKey={project?.key ?? '?'}
