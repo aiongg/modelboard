@@ -20,7 +20,8 @@ export const tileOf = (row: NavItemView, tasks: TasksStore, now: number): TaskTi
   }
   const id = row.ref.id;
   const task = tasks.task(id);
-  const body = row.status === 'todo' ? (tasks.brief(id)?.text ?? '') : (task?.state ?? '');
+  const body =
+    row.status === 'todo' ? (tasks.brief(id)?.text ?? '') : task ? tasks.statusText(task) : '';
   return {
     ...row,
     starred: task?.starred ?? false,

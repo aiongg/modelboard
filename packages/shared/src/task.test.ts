@@ -11,7 +11,6 @@ const at = (minute: number) =>
 const input = (over: Partial<TaskStatusInput> = {}): TaskStatusInput => ({
   task: { lifecycle: 'open', review: null, stall: null, lastTurn: null },
   sessions: [],
-  openAsks: [],
   openDependencies: 0,
   openChildren: 0,
   ...over,
@@ -85,24 +84,21 @@ describe('deriveTaskStatus', () => {
       ),
     ).toBe('review');
     expect(
-      deriveTaskStatus(input({ task: task({ review }), openAsks: [{ audience: 'owner' }] })),
+      deriveTaskStatus(
+        input({ task: task({ review }), sessions: [session('awaiting_permission')] }),
+      ),
     ).toBe('asks_you');
     expect(
       deriveTaskStatus(
-        input({ task: task({ lifecycle: 'done' }), openAsks: [{ audience: 'owner' }] }),
+        input({ task: task({ lifecycle: 'done' }), sessions: [session('awaiting_permission')] }),
       ),
     ).toBe('done');
   });
 
-  it('counts a tool permission as asking the owner, an ask to the requester as not', () => {
+  it('counts a tool permission as asking the owner', () => {
     expect(deriveTaskStatus(input({ sessions: [session('awaiting_permission')] }))).toBe(
       'asks_you',
     );
-    expect(
-      deriveTaskStatus(
-        input({ sessions: [session('running')], openAsks: [{ audience: 'requester' }] }),
-      ),
-    ).toBe('working');
   });
 
   it('is Stalled when the latest session failed and nothing runs', () => {

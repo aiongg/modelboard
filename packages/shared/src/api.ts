@@ -12,7 +12,7 @@ import { AgentEntry } from './agent-entry.ts';
 import { Board } from './board.ts';
 import { BoardItem, NOTE_TEXT_MAX } from './board-item.ts';
 import { BoardSlot, BoardSlotRef, SlotIndex } from './board-slots.ts';
-import { TaskCatchup } from './catchup.ts';
+import { TaskCatchup, TaskCatchupHead } from './catchup.ts';
 import { DirEntry, DirName, FileEntry, ProjectFilePath } from './fs.ts';
 import { withQuery } from './history.ts';
 import type {
@@ -813,6 +813,8 @@ export const TaskDetailResponse = z.object({
   journal: z.array(TaskEvent),
   /** Its catch-up; null when nothing has written one or refreshed it. */
   catchup: TaskCatchup.nullable().default(null),
+  /** Heads of its sub-tasks' and dependencies' catch-ups, for those that have one. */
+  catchupHeads: z.array(TaskCatchupHead).default([]),
 });
 export type TaskDetailResponse = z.infer<typeof TaskDetailResponse>;
 
@@ -920,6 +922,8 @@ export const TaskFeedSnapshot = z.object({
   /** Agents without a task, newest activity first, at most `TASK_FEED_CHATS_MAX`. */
   chats: z.array(FeedAgent),
   briefs: z.array(TaskBriefExcerpt),
+  /** Heads of the listed tasks' catch-ups, for those that have one. */
+  catchupHeads: z.array(TaskCatchupHead).default([]),
 });
 export type TaskFeedSnapshot = z.infer<typeof TaskFeedSnapshot>;
 

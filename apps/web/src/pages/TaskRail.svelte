@@ -462,7 +462,7 @@
         path={taskPathOf(other)}
         title={other.title}
         status={tasks.status(other)}
-        state={other.state}
+        state={tasks.statusText(other)}
         brief={tasks.brief(other.id)?.text ?? null}
       />
     {:else}

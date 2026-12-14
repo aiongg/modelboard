@@ -1,4 +1,5 @@
 import {
+  catchupHead,
   byRecentActivity,
   isTaskUnread,
   newAgentId,
@@ -18,6 +19,7 @@ import {
   type Task,
   type TaskBriefExcerpt,
   type TaskCatchup,
+  type TaskCatchupHead,
   type TaskDetailResponse,
   type TaskEvent,
   type TaskFeedMessage,
@@ -48,7 +50,6 @@ import { agentsWithWrites, tasksWithWrites } from '../core/taskWrites.ts';
 import { errorMessage } from '../ports/errors.ts';
 import type { KeyedStorage } from '../ports/keyedStorage.ts';
 import type { TaskGateway } from '../ports/taskGateway.ts';
-import type { AsksStore } from './asksStore.svelte.ts';
 import type { SaveQueue } from '../sync/saveQueue.ts';
 import { TEXT_DEBOUNCE_MS } from '../sync/saveQueue.ts';
 import type { PendingWrites } from './pendingWrites.svelte.ts';
@@ -59,7 +60,6 @@ const OPENED_MAX = 300;
 export interface TasksStoreDeps {
   readonly gateway: TaskGateway;
   readonly writes: PendingWrites;
-  readonly asks: AsksStore;
   /** The machine a project lives on (null: this instance). */
   readonly machineOf: (projectId: ProjectId) => MachineId | null;
   /** When each task or chat was last opened on this device, by `navKey`. */
@@ -89,6 +89,8 @@ export class TasksStore {
   readonly #details = new SvelteMap<TaskId, TaskDetailResponse>();
   readonly #opened = new SvelteMap<string, Timestamp>();
   readonly #catchupAsks = new SvelteMap<TaskId, CatchupAsk>();
+  /** The first line of each task's catch-up, where one is known. */
+  readonly #catchupHeads = new SvelteMap<TaskId, string>();
   readonly #deps: TasksStoreDeps;
 
   /** Closed tasks of every instance, newest closure first, once `loadClosed` ran. */
@@ -120,7 +122,6 @@ export class TasksStore {
 
   readonly #sources: StatusSources = {
     sessionsOf: (id) => this.#sessions.get(id) ?? [],
-    openAsksOf: (id) => this.#deps.asks.openFor(id),
     dependsOn: (id) => this.#merged.dependsOn.get(id) ?? [],
     isClosed: (id) => {
       const task = this.#shown.get(id) ?? this.#merged.targets.get(id);
@@ -158,6 +159,14 @@ export class TasksStore {
    */
   liveSession(id: TaskId): FeedAgent | undefined {
     return newestSession(this.sessionsOf(id)) ?? newestSession(this.detail(id)?.sessions ?? []);
+  }
+
+  /**
+   * The task's status text: the first line of its catch-up, else (a task nothing wrote a
+   * catch-up for) its state paragraph.
+   */
+  statusText(task: Pick<Task, 'id' | 'state'>): string {
+    return this.#catchupHeads.get(task.id) ?? task.state;
   }
 
   brief(id: TaskId): TaskBriefExcerpt | undefined {
@@ -204,6 +213,8 @@ export class TasksStore {
     const detail = await this.#deps.gateway.getTask(id);
     const cards = cardsWithWrites(detail.cards, id, this.#deps.cards.pendingOps(), nowTimestamp());
     this.#details.set(id, { ...detail, cards });
+    this.#setHeads(detail.catchupHeads);
+    if (detail.catchup) this.#setHead(detail.catchup.taskId, detail.catchup.text);
     this.applyTask(detail.task);
   }
 
@@ -398,6 +409,7 @@ export class TasksStore {
 
   applyFeed(message: TaskFeedMessage, machine: MachineId | null): void {
     this.#feeds.set(machine, reduceFeed(this.#feeds.get(machine) ?? EMPTY_FEED, message));
+    if (message.type === 'snapshot') this.#setHeads(message.catchupHeads);
     if (message.type === 'task.upserted') this.#updateDetail(message.task);
     if (message.type === 'task.event') this.applyJournal(message.event);
   }
@@ -437,6 +449,17 @@ export class TasksStore {
   applyCatchup(catchup: TaskCatchup): void {
     const detail = this.#details.get(catchup.taskId);
     if (detail) this.#details.set(catchup.taskId, { ...detail, catchup });
+    this.#setHead(catchup.taskId, catchup.text);
+  }
+
+  #setHeads(heads: readonly TaskCatchupHead[]): void {
+    for (const head of heads) this.#catchupHeads.set(head.taskId, head.text);
+  }
+
+  #setHead(taskId: TaskId, text: string): void {
+    const head = catchupHead(text);
+    if (head === '') this.#catchupHeads.delete(taskId);
+    else this.#catchupHeads.set(taskId, head);
   }
 
   /** What the owner's last refresh request for the task did, for the catch-up header. */

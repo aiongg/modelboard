@@ -24,11 +24,7 @@ import type { PeerApi } from './peer.ts';
  * Called after a session's `handoff` recorded its handoff card. The runtime (track B2b) ends
  * the session and starts the next on the same task (`startTaskSession` with `handoffFrom`).
  */
-export type HandoffHook = (request: {
-  sessionId: AgentId;
-  taskId: TaskId;
-  cardId: ItemId;
-}) => Promise<void>;
+export type HandoffHook = (request: { sessionId: AgentId; taskId: TaskId }) => Promise<void>;
 
 export interface TaskToolDeps {
   repos: Pick<Repositories, 'agents' | 'tasks' | 'projects' | 'items'>;

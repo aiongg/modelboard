@@ -13,12 +13,7 @@ import {
   questionAsk,
   userQuestions,
 } from '../src/sessions/task-asks.ts';
-import {
-  endsWithQuestion,
-  PROTOCOL_REASON,
-  QUESTION_REASON,
-  TurnProtocol,
-} from '../src/sessions/turn-protocol.ts';
+import { TurnProtocol } from '../src/sessions/turn-protocol.ts';
 
 const at = '2026-12-13T10:00:00.000Z' as Timestamp;
 const ok = { error: null, interrupted: false };
@@ -33,7 +28,7 @@ const started = (): TurnProtocol => {
 };
 
 describe('TurnProtocol', () => {
-  it('lets a turn that reported end, and summarises it', () => {
+  it('lets every turn end, and summarises it with its last protocol call', () => {
     const p = started();
     p.noteToolCall(hostToolName('report'), false);
     expect(p.checkStop(stop())).toEqual({ block: false });
@@ -49,35 +44,17 @@ describe('TurnProtocol', () => {
     expect(p.finish(ok)).toBeNull();
   });
 
-  it('holds a turn without a protocol call once, then stalls it as no report', () => {
+  it('ends a turn without a protocol call, or on a question, without a stall', () => {
     const p = started();
     p.noteToolCall('Bash', false);
-    // A failed report does not count.
-    p.noteToolCall(hostToolName('report'), true);
-    expect(p.checkStop(stop())).toEqual({ block: true, reason: PROTOCOL_REASON });
-    expect(p.checkStop(stop('Still done.'))).toEqual({ block: false });
+    // A failed call does not count.
+    p.noteToolCall(hostToolName('close'), true);
+    expect(p.checkStop(stop('Shall I deploy?'))).toEqual({ block: false });
     expect(p.finish(ok)).toMatchObject({
       ended: 'none',
-      stall: { reason: 'no_report' },
-      lastText: 'Still done.',
-    });
-  });
-
-  it('asks for ask() when a turn ends on a question in prose', () => {
-    const p = started();
-    p.noteToolCall(hostToolName('report'), false);
-    expect(p.checkStop(stop('Shall I go on?'))).toEqual({ block: true, reason: QUESTION_REASON });
-    expect(p.checkStop(stop('Shall I go on?'))).toEqual({ block: false });
-    expect(p.finish(ok)).toMatchObject({ ended: 'report', stall: null, proseQuestion: true });
-
-    const asked = started();
-    asked.noteToolCall(hostToolName('ask'), false);
-    expect(asked.checkStop(stop('Which one?'))).toEqual({ block: false });
-
-    const neither = started();
-    expect(neither.checkStop(stop('Which one?'))).toEqual({
-      block: true,
-      reason: `${PROTOCOL_REASON} ${QUESTION_REASON}`,
+      stall: null,
+      lastText: 'Shall I deploy?',
+      proseQuestion: false,
     });
   });
 
@@ -86,20 +63,18 @@ describe('TurnProtocol', () => {
     expect(p.checkStop(stop(null, true))).toEqual({ block: false });
     expect(p.finish(ok)).toBeNull();
     p.start('2026-12-13T10:05:00.000Z' as Timestamp, false);
-    p.noteToolCall(hostToolName('report'), false);
     expect(p.checkStop(stop())).toEqual({ block: false });
-    expect(p.finish(ok)).toMatchObject({ startedAt: at, ended: 'report' });
+    expect(p.finish(ok)).toMatchObject({ startedAt: at, ended: 'none', stall: null });
   });
 
   it('starts afresh when a prompt follows a paused turn', () => {
     const p = started();
-    p.noteToolCall(hostToolName('report'), false);
+    p.noteToolCall(hostToolName('close'), false);
     expect(p.checkStop(stop(null, true))).toEqual({ block: false });
     const later = '2026-12-13T10:05:00.000Z' as Timestamp;
     p.start(later, true);
-    expect(p.checkStop(stop())).toEqual({ block: true, reason: PROTOCOL_REASON });
-    expect(p.checkStop(stop())).toEqual({ block: false });
-    expect(p.finish(ok)).toMatchObject({ startedAt: later, stall: { reason: 'no_report' } });
+    p.checkStop(stop());
+    expect(p.finish(ok)).toMatchObject({ startedAt: later, ended: 'none' });
   });
 
   it('ends a turn that hands off even while background work runs', () => {
@@ -109,7 +84,7 @@ describe('TurnProtocol', () => {
     expect(p.finish(ok)).toMatchObject({ ended: 'handoff', stall: null });
   });
 
-  it('names why a turn stalled: usage limit, error, denied permission; not an interrupt', () => {
+  it('names why a turn stalled: usage limit or error; not an interrupt', () => {
     const limited = started();
     limited.noteLimit('2026-12-13T15:00:00.000Z' as Timestamp);
     expect(limited.finish({ error: 'API Error', interrupted: false })?.stall).toEqual({
@@ -124,19 +99,7 @@ describe('TurnProtocol', () => {
       reason: 'error',
       detail: 'boom',
     });
-    const denied = started();
-    denied.noteDenied();
-    expect(denied.finish(ok)?.stall).toMatchObject({ reason: 'permission_denied' });
     expect(started().finish({ error: null, interrupted: true })?.stall).toBeNull();
-  });
-});
-
-describe('endsWithQuestion', () => {
-  it('looks at the end of the last paragraph only', () => {
-    expect(endsWithQuestion('Done.\n\nShould I deploy?')).toBe(true);
-    expect(endsWithQuestion('Should I deploy? **Yes?**')).toBe(true);
-    expect(endsWithQuestion('Why? Because.\n\nDeployed.')).toBe(false);
-    expect(endsWithQuestion('```\nx?\n```')).toBe(false);
   });
 });
 

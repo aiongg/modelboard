@@ -118,7 +118,6 @@ export const reduceFeed = (state: FeedState, message: TaskFeedMessage): FeedStat
 /** What a task's status derives from, gathered across feeds. */
 export interface StatusSources {
   sessionsOf(taskId: TaskId): readonly FeedAgent[];
-  openAsksOf(taskId: TaskId): readonly Ask[];
   /** Ids the task waits on. */
   dependsOn(taskId: TaskId): readonly TaskId[];
   /** Whether a task is closed; unknown tasks count as open. */
@@ -130,7 +129,6 @@ export const taskStatus = (task: Task, sources: StatusSources): TaskStatus =>
   deriveTaskStatus({
     task,
     sessions: sources.sessionsOf(task.id),
-    openAsks: sources.openAsksOf(task.id),
     openDependencies: sources.dependsOn(task.id).filter((id) => !sources.isClosed(id)).length,
     openChildren: sources.openChildren(task.id),
   });
@@ -142,7 +140,6 @@ export const chatStatus = (agent: FeedAgent): TaskStatus =>
   deriveTaskStatus({
     task: CHAT_TASK,
     sessions: [agent],
-    openAsks: [],
     openDependencies: 0,
     openChildren: 0,
   });
