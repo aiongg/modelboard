@@ -142,7 +142,10 @@
 
   /** What the view's top bar's back leads to when the browser has nothing to go back to. */
   const parent = $derived.by(() => {
-    if (page.kind !== 'task' || rail === null) return boardPath();
+    if (page.kind !== 'task') return boardPath();
+    // A sub-task's screen leads back to its parent task.
+    const up = tasks.task(page.taskId)?.parentId;
+    if (rail === null) return up ? taskPath(up) : boardPath();
     const path = taskPath(page.taskId);
     return rail.target === null ? path : `${path}?${railSearch(null)}`;
   });
