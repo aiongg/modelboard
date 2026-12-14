@@ -2,7 +2,6 @@
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import {
     isTaskUnread,
-    taskKey,
     type AgentEntry,
     type AgentId,
     type AgentStatus,
@@ -33,15 +32,13 @@
   import { itemLabel } from '../lib/core/itemChips.ts';
   import {
     earlierVersions,
-    journalText,
-    railCards,
-    railNotes,
+    railItems,
+    splitSubTasks,
     subTaskRows,
     type SubTaskRow,
   } from '../lib/core/taskRail.ts';
   import type { WrittenItem } from '../lib/core/boardWrites.ts';
   import { groupTranscript, type AttachedItem } from '../lib/core/transcript.ts';
-  import type { MergeCandidate } from '../lib/core/taskMerge.ts';
   import { formatAge, formatElapsed } from '../lib/core/usage.ts';
   import { taskChatPath, taskPath } from '../lib/routing/routes.ts';
   import {
@@ -73,11 +70,9 @@
     nav: RailNavigation;
     /** The chat the middle column shows. */
     shownChat: AgentId | null;
-    /** Small screens: pickers show as bottom sheets. */
-    compact?: boolean;
   }
 
-  let { taskId, nav, shownChat, compact = false }: Props = $props();
+  let { taskId, nav, shownChat }: Props = $props();
 
   const tasks = getTasksStore();
   const projects = getProjectsStore();
@@ -121,7 +116,6 @@
     const known = new Set(feed.map((s) => s.id));
     return [...feed, ...(detail?.sessions ?? []).filter((s) => !known.has(s.id))];
   });
-  const shownSession = $derived(sessions.find((s) => s.id === shownChat));
 
   function chatRow(s: FeedAgent): RailChatRow {
     return {
@@ -151,12 +145,12 @@
 
   const ago = (at: string): string => formatElapsed(now - Date.parse(at));
 
-  function noteView(card: NoteItem, brief: boolean): RailNoteView {
+  function noteView(card: NoteItem): RailNoteView {
     const author = card.sourceSessionId ?? card.data.source?.agentId ?? null;
     return {
       id: card.id,
       text: card.data.text,
-      brief,
+      brief: false,
       who: author === null ? 'You' : sessionName(author),
       when: ago(card.updatedAt),
       full: devicePrefs.noteFull.includes(card.id),
@@ -176,6 +170,7 @@
       status: tasks.status(shown),
       unread: isTaskUnread(shown),
       depth,
+      age: formatAge(now - Date.parse(shown.updatedAt)),
     };
   }
 
@@ -185,108 +180,41 @@
     subTaskRows(taskId, [...(detail?.children ?? []), ...tasks.open.filter((t) => t.parentId)]),
   );
 
-  const projectKey = $derived(projectId ? (projects.all.get(projectId)?.key ?? '?') : '?');
+  const split = $derived(splitSubTasks(subTasks));
 
-  /** The project's other open tasks, latest changed first. */
-  const mergeCandidates: readonly MergeCandidate[] = $derived(
-    tasks.open
-      .filter((t) => t.projectId === projectId && t.id !== taskId && t.number > 0)
-      .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
-      .map((t) => ({
-        id: t.id,
-        key: taskKey(projectKey, t.number),
-        title: t.title,
-        aliases: t.aliases,
-      })),
-  );
-
-  const view: ContextRailView = $derived.by(() => {
-    const notes = railNotes(cards);
-    const shown = task;
-    return {
-      notes: notes.map((n, index) => noteView(n, index === 0)),
-      newNoteId,
-      status: shown ? tasks.status(shown) : 'todo',
-      stall: shown?.stall?.reason ?? null,
-      updated: shown ? `updated ${ago(shown.updatedAt)}` : '',
-      state: shown?.state ?? '',
-      open: shown?.lifecycle === 'open',
-      todo: tasks.sessionsOf(taskId).length === 0,
-      starting: tasks.starting(taskId),
-      starred: shown?.starred ?? false,
-      ownerReview: shown?.ownerReview ?? false,
-      canHandOff: shownSession?.closedAt === null && shown?.lifecycle === 'open',
-      key: shown ? taskKey(projectKey, shown.number) : '',
-      mergeCandidates,
-      subTasks: subTasks.mine.map(taskRow),
-      agentSubTasks: subTasks.byAgents.map(taskRow),
-      cards: railCards(cards).map(({ card, version }) => ({
-        id: card.id,
-        kind: card.kind,
-        title: itemLabel(card).title,
-        age: formatAge(now - Date.parse(card.createdAt)),
-        version,
-      })),
-      dependencies: (detail?.dependsOn ?? []).map((t) => taskRow({ task: t, depth: 0 })),
-      chats: sessions
-        .filter((s) => s.closedAt === null)
-        .sort(byActivity)
-        .map(chatRow),
-      closedChats: sessions
-        .filter((s) => s.closedAt !== null)
-        .sort(byActivity)
-        .map(chatRow),
-      journal: [...(detail?.journal ?? [])].reverse().map((e) => ({
-        id: e.id,
-        at: formatAge(now - Date.parse(e.at)),
-        who:
-          e.actor === 'owner'
-            ? 'You'
-            : e.actor === 'system'
-              ? 'System'
-              : e.actor.startsWith('plugin:')
-                ? e.actor.slice('plugin:'.length)
-                : sessionName(e.actor as AgentId),
-        text: journalText(e),
-      })),
-      loading: detail === undefined,
-    };
+  const view: ContextRailView = $derived({
+    newNoteId,
+    open: task?.lifecycle === 'open',
+    subTasks: split.open.map(taskRow),
+    doneSubTasks: split.done.map(taskRow),
+    items: railItems(cards).map(({ card, version }) => ({
+      id: card.id,
+      kind: card.kind,
+      title: itemLabel(card).title,
+      age: formatAge(now - Date.parse(card.createdAt)),
+      version,
+    })),
+    chats: sessions
+      .filter((s) => s.closedAt === null)
+      .sort(byActivity)
+      .map(chatRow),
+    closedChats: sessions
+      .filter((s) => s.closedAt !== null)
+      .sort(byActivity)
+      .map(chatRow),
+    loading: detail === undefined,
   });
 
   const actions: ContextRailActions = {
-    onNoteText: (id, text) => {
-      tasks.editNote(taskId, id, text);
-    },
-    onNoteCommit: (id) => {
-      tasks.commitNote(id);
-      if (newNoteId === id) newNoteId = null;
-    },
-    onNoteFull: (id, full) => {
-      devicePrefs.setNoteFull(id, full);
-    },
-    onNoteFolded: (id, folded) => {
-      devicePrefs.setNoteFolded(id, folded);
-    },
     onAddNote: () => {
       const boardId = projectId ? boards.get(projectId).board?.id : undefined;
-      const boardOfCards = cards[0]?.boardId;
-      const target = boardId ?? boardOfCards;
-      if (target) newNoteId = tasks.addNote(taskId, target);
+      const target = boardId ?? cards[0]?.boardId;
+      if (!target) return;
+      newNoteId = tasks.addNote(taskId, target);
+      nav.open({ kind: 'card', cardId: newNoteId });
     },
-    onStart: () => {
-      tasks.start(taskId);
-    },
-    onClose: (outcome, summary) => {
-      tasks.close(taskId, { outcome, summary, evidence: [] });
-    },
-    onStar: (starred) => {
-      tasks.update(taskId, { starred });
-    },
-    onOwnerReview: (ownerReview) => {
-      tasks.update(taskId, { ownerReview });
-    },
-    onHandOff: () => {
-      if (shownChat !== null) agents.handOff(shownChat);
+    onAddSubTask: (title) => {
+      if (projectId) tasks.create(projectId, title, '', taskId);
     },
     onOpenChat: (id) => {
       router.navigate(taskChatPath(taskId, id));
@@ -294,12 +222,24 @@
     onNewChat: () => {
       router.navigate(taskChatPath(taskId, 'new'));
     },
-    onMerge: (into) => {
-      tasks.merge(taskId, into);
-      router.navigate(taskPath(into), { replace: true });
-    },
     onOpen: (target) => {
       nav.open(target);
+    },
+  };
+
+  const noteActions = {
+    onNoteText: (id: ItemId, text: string) => {
+      tasks.editNote(taskId, id, text);
+    },
+    onNoteCommit: (id: ItemId) => {
+      tasks.commitNote(id);
+      if (newNoteId === id) newNoteId = null;
+    },
+    onNoteFull: (id: ItemId, full: boolean) => {
+      devicePrefs.setNoteFull(id, full);
+    },
+    onNoteFolded: (id: ItemId, folded: boolean) => {
+      devicePrefs.setNoteFolded(id, folded);
     },
   };
 
@@ -329,11 +269,8 @@
       onGithubRefresh: (repo, items) => {
         void github.refresh(pid, repo, items);
       },
-      note: (card) => noteView(card, railNotes(cards)[0]?.id === card.id),
-      onNoteText: actions.onNoteText,
-      onNoteCommit: actions.onNoteCommit,
-      onNoteFull: actions.onNoteFull,
-      onNoteFolded: actions.onNoteFolded,
+      note: (card) => noteView(card),
+      ...noteActions,
       onOpen: actions.onOpen,
     };
   });
@@ -516,7 +453,6 @@
   contentTitle={current ? targetTitle(current) : ''}
   contentAction={current?.kind === 'task' ? openTask : undefined}
   onBack={nav.back}
-  {compact}
 />
 
 <style>

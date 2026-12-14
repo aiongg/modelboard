@@ -316,12 +316,16 @@ export class TasksStore {
 
   /**
    * Creates a to-do in `projectId`; it shows at once. `brief` becomes its first note card.
-   * Returns its id.
+   * Returns its id. `parentId` makes it a sub-task.
    */
-  create(projectId: ProjectId, title: string, brief = ''): TaskId {
+  create(projectId: ProjectId, title: string, brief = '', parentId?: TaskId): TaskId {
     const id = newTaskId();
-    const input =
-      brief.trim() === '' ? { id, title } : { id, title, brief, briefItemId: newItemId() };
+    const input = {
+      id,
+      title,
+      ...(parentId !== undefined && { parentId }),
+      ...(brief.trim() !== '' && { brief, briefItemId: newItemId() }),
+    };
     this.#deps.writes.push({ kind: 'create', projectId, input, at: nowTimestamp() });
     return id;
   }

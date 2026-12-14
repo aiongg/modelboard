@@ -11,6 +11,8 @@
   import ProjectKey from '../atoms/ProjectKey.svelte';
   import TaskStatusIcon from '../atoms/TaskStatusIcon.svelte';
   import DotMap from '../molecules/DotMap.svelte';
+  import OverflowMenu from '../molecules/OverflowMenu.svelte';
+  import type { MenuRow } from '../types.ts';
   import EditableTitle from '../molecules/EditableTitle.svelte';
 
   /**
@@ -37,6 +39,8 @@
     onMakeTask?: (() => void) | undefined;
     /** A chat: closes it. */
     onCloseChat?: (() => void) | undefined;
+    /** The ⋯ menu's rows (Start, Done, Drop, Star, …); none: no menu. */
+    menuRows?: readonly MenuRow[] | undefined;
     railToggle?: Snippet | undefined;
     /** Small screens: "Make a task" as an icon. */
     compact?: boolean;
@@ -56,6 +60,7 @@
     onPin,
     onMakeTask,
     onCloseChat,
+    menuRows,
     railToggle,
     compact = false,
   }: Props = $props();
@@ -99,6 +104,9 @@
         aria-pressed={pinned}
         onclick={onPin}
       />
+    {/if}
+    {#if menuRows && menuRows.length > 0}
+      <OverflowMenu label="Task options" rows={menuRows} sheet={compact} />
     {/if}
     {@render railToggle?.()}
   </div>
