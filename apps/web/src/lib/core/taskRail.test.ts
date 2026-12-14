@@ -14,9 +14,8 @@ import { describe, expect, it } from 'vitest';
 import {
   cardsWithWrites,
   earlierVersions,
-  journalText,
-  railCards,
-  railNotes,
+  railItems,
+  splitSubTasks,
   subTaskRows,
   withCard,
 } from './taskRail.ts';
@@ -119,15 +118,18 @@ describe('withCard', () => {
   });
 });
 
-describe('railCards', () => {
-  it('lists the latest version of each card, newest first, with its version number', () => {
+describe('railItems', () => {
+  it('lists notes and cards, latest version only, newest first, without handoff cards', () => {
     const v1 = finding('first', 1);
     const v2 = finding('second', 3, v1.id);
     const other = finding('other', 2);
-    const rows = railCards([note('brief', 0), v1, other, v2]);
+    const brief = note('brief', 0);
+    const handoff = { ...finding('h', 4), kind: 'handoff' } as unknown as BoardItem;
+    const rows = railItems([brief, v1, other, v2, handoff]);
     expect(rows.map((r) => [r.card.id, r.version])).toEqual([
       [v2.id, 2],
       [other.id, 1],
+      [brief.id, 1],
     ]);
     expect(earlierVersions([v1, other, v2], v2.id)).toEqual([v1]);
   });
@@ -148,23 +150,12 @@ describe('subTaskRows', () => {
   });
 });
 
-describe('journalText', () => {
-  it('names what happened, with the detail its payload carries', () => {
-    expect(journalText({ type: 'created', payload: { title: 'X' } })).toBe('created the task');
-    expect(journalText({ type: 'lifecycle_changed', payload: { from: 'open', to: 'done' } })).toBe(
-      'changed the lifecycle: done',
-    );
-  });
-});
-
-describe('railNotes', () => {
-  it('lists the brief, then Brief, Plan and Open questions, then other notes oldest first', () => {
-    const brief = note('Do the thing', 1);
-    const report = note('# Report\nlong text', 2);
-    const questions = note('# Open questions\n- one', 3);
-    const plan = note('## Plan\n- [ ] step', 4);
-    const later = note('Another note', 5);
-    const order = railNotes([brief, report, questions, plan, later]).map((n) => n.id);
-    expect(order).toEqual([brief.id, plan.id, questions.id, report.id, later.id]);
+describe('splitSubTasks', () => {
+  it('sets open sub-tasks apart from finished ones, whoever made them', () => {
+    const open = task(newTaskId(), taskId, 1);
+    const finished = { ...task(newTaskId(), taskId, 2, true), lifecycle: 'done' as const };
+    const split = splitSubTasks(subTaskRows(taskId, [finished, open]));
+    expect(split.open.map((r) => r.task.id)).toEqual([open.id]);
+    expect(split.done.map((r) => r.task.id)).toEqual([finished.id]);
   });
 });

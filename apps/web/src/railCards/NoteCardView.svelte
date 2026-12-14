@@ -9,6 +9,7 @@
 <div class="body">
   <RailNote
     note={ctx.note(card)}
+    editing={card.data.text === ''}
     onTextChange={(text: string) => {
       ctx.onNoteText(card.id, text);
     }}
