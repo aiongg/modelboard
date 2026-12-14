@@ -25,7 +25,7 @@
   interface Props {
     projectId: ProjectId;
     agentId: AgentId;
-    /** A task session: the packet line, approvals through asks, the context rail. */
+    /** A task session: approvals through asks, the context rail. */
     task?: TranscriptTaskView | undefined;
     /** Small screens: the composer and menus as on a phone. */
     compact?: boolean;

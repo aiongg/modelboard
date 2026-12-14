@@ -60,3 +60,48 @@ export const isRoutedMessage = (text: string): boolean => {
  */
 export const isTaskPacket = (messageText: string): boolean =>
   /^# \S+ [^\n]*\nTask id: /.test(messageText);
+
+/** What a task packet shows as in the chat: the task's brief, and who asked for the task. */
+export interface PacketBrief {
+  /** The brief as written, without the markers that quote an agent's text; '' for none. */
+  readonly text: string;
+  /** The key of the task that asked for this one; null when the owner did. */
+  readonly from: string | null;
+}
+
+const BRIEF_HEADING = '\n## Brief\n';
+
+/** The sections and the reminder `composeTaskPacket` writes after the brief. */
+const AFTER_BRIEF = new RegExp(
+  `\\n\\n(?:## (?:${[
+    'State',
+    'Cards',
+    'Open asks',
+    'Answered asks',
+    'Sub-tasks',
+    'Waits for',
+    'Answers since the last session',
+    'Messages since the last session',
+    'Handoff from the last session',
+    'Note from whoever started this session',
+  ].join('|')})\\n|You work on this task as one of its sessions\\.)`,
+);
+
+/** The brief of a task packet (`isTaskPacket`). */
+export const packetBrief = (packet: string): PacketBrief => {
+  const at = packet.indexOf(BRIEF_HEADING);
+  const head = at === -1 ? packet : packet.slice(0, at);
+  const from = /^Requested by: (\S+)/m.exec(head)?.[1] ?? null;
+  if (at === -1) return { text: '', from };
+  const rest = packet.slice(at + BRIEF_HEADING.length);
+  // An agent's brief is quoted and neutralised, so its end marker is the one way out of it.
+  const quoted = /^⟦agent-message (\S+) start: [^\n]*⟧\n/.exec(rest);
+  if (quoted) {
+    const end = rest.indexOf(`\n⟦agent-message ${quoted[1] ?? ''} end⟧`);
+    const body = rest.slice(quoted[0].length, end === -1 ? undefined : end);
+    return { text: body.trim(), from };
+  }
+  const end = rest.search(AFTER_BRIEF);
+  const body = (end === -1 ? rest : rest.slice(0, end)).trim();
+  return { text: body === '(no brief)' ? '' : body, from };
+};
