@@ -8,13 +8,17 @@ export interface HomeCandidate {
   readonly slot: number | null;
 }
 
-/** Pinned rows in board order, then the rest by latest activity. */
+/**
+ * Pinned rows in board order, then the rest by latest activity. `inFilter` narrows only the rest:
+ * pinned rows show whatever the project filter is.
+ */
 export const homeList = <R extends HomeCandidate>(
   rows: readonly R[],
+  inFilter: (row: R) => boolean = () => true,
 ): { pinned: R[]; rest: R[] } => ({
   pinned: rows.filter((r) => r.slot !== null).sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0)),
   rest: rows
-    .filter((r) => r.slot === null)
+    .filter((r) => r.slot === null && inFilter(r))
     .sort((a, b) => b.activityAt.localeCompare(a.activityAt)),
 });
 
