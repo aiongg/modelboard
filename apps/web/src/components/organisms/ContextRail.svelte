@@ -62,10 +62,10 @@
       actions.onOpen({ kind: 'task', taskId: row.id });
     }}
   >
-    <StatusIcon state={taskState(row.status)} />
     <ProjectKey projectKey={row.projectKey} color={row.color} number={row.number} />
     <span class="row-title">{row.title}</span>
     <span class="age">{row.age}</span>
+    <StatusIcon state={taskState(row.status)} />
   </button>
 {/snippet}
 
@@ -77,9 +77,9 @@
 
 {#snippet chatRow(chat: RailChatRow, open: () => void)}
   <button type="button" class="row" class:current={chat.current} onclick={open}>
-    <StatusIcon state={chat.state} />
     <span class="row-title">{chat.title}</span>
     <span class="age">{chat.age}</span>
+    <StatusIcon state={chat.state} />
   </button>
 {/snippet}
 
