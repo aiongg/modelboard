@@ -18,6 +18,11 @@ export interface ProjectsTable {
   next_task_number: Generated<number>;
   /** See migration 0019. */
   next_subtask_number: Generated<number>;
+  /** See migration 0023. */
+  machine_id: Generated<string | null>;
+  numbering_project_id: Generated<string | null>;
+  /** JSON array of strings. */
+  remotes: Generated<string | null>;
 }
 
 export interface BoardsTable {
@@ -257,6 +262,28 @@ export interface BoardSlotsTable {
   machine_id: string | null;
 }
 
+/** A machine's captured writes, in commit order; see migration 0023. */
+export interface OutboxTable {
+  seq: Generated<number>;
+  id: string;
+  /** The table written. */
+  tbl: string;
+  op: string;
+  /** The written row's key. */
+  key: string;
+  /** JSON of the whole row after the write; null for a delete. */
+  row: string | null;
+  /** The count of migrations the writer had run. */
+  schema: number;
+  at: string;
+}
+
+/** On the hub: the last outbox seq applied from each machine. */
+export interface MachineOutboxTable {
+  machine_id: string;
+  applied_seq: number;
+}
+
 export interface Database {
   projects: ProjectsTable;
   boards: BoardsTable;
@@ -275,4 +302,6 @@ export interface Database {
   task_catchups: TaskCatchupsTable;
   board_slots: BoardSlotsTable;
   search_docs: SearchDocsTable;
+  outbox: OutboxTable;
+  machine_outbox: MachineOutboxTable;
 }

@@ -21,6 +21,7 @@ import * as taskPaths from './0019_task_paths.ts';
 import * as taskCatchups from './0020_task_catchups.ts';
 import * as agentBackgroundJobs from './0021_agent_background_jobs.ts';
 import * as agentForkedFrom from './0022_agent_forked_from.ts';
+import * as machineReplicas from './0023_machine_replicas.ts';
 
 /**
  * SQLite's migrations. Static record: the production build is bundled, so migrations cannot be read
@@ -50,4 +51,5 @@ export const migrations: Record<string, Migration> = {
   '0020_task_catchups': taskCatchups,
   '0021_agent_background_jobs': agentBackgroundJobs,
   '0022_agent_forked_from': agentForkedFrom,
+  '0023_machine_replicas': machineReplicas,
 };
