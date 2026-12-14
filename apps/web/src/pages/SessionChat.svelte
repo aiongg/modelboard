@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { AgentId, ItemId, ProjectId, TaskId } from '@modelboard/shared';
   import { untrack } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import AgentChat from '../components/organisms/AgentChat.svelte';
   import type { TranscriptTaskView } from '../components/types.ts';
   import { writtenTaskIds } from '../lib/core/boardWrites.ts';
@@ -84,7 +85,7 @@
   );
 
   // The chips of a turn's resources read their tasks' resources, also another task's.
-  const requested = new Set<TaskId>();
+  const requested = new SvelteSet<TaskId>();
   $effect(() => {
     const ids = writtenTaskIds(chat.entries);
     untrack(() => {

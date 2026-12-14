@@ -19,12 +19,7 @@ import type { MachinesStore } from '../lib/state/machinesStore.svelte.ts';
 import type { MachineSettings, SettingsStore } from '../lib/state/settingsStore.svelte.ts';
 import type { UploadsStore } from '../lib/state/uploadsStore.svelte.ts';
 import type { AgentUploadActions } from './fileUploads.ts';
-import {
-  draftChipView,
-  sentChipView,
-  writtenChipView,
-  type WrittenLookup,
-} from './itemChips.ts';
+import { draftChipView, sentChipView, writtenChipView, type WrittenLookup } from './itemChips.ts';
 
 const NO_ENTRIES: readonly AgentEntry[] = [];
 const NO_MESSAGES: readonly OutgoingMessage[] = [];

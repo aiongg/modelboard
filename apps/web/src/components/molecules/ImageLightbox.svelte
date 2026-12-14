@@ -19,7 +19,7 @@
 
 <dialog
   class="lightbox"
-  aria-label={current?.title || 'Image'}
+  aria-label={current === null || current.title === '' ? 'Image' : current.title}
   {@attach modal(image !== null, onClose, (value) => {
     shown = value ? image : null;
   })}
