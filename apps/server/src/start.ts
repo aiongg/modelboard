@@ -1,0 +1,296 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import type { Server } from 'node:http';
+import type { Logger } from 'pino';
+import type { AppDatabase } from '@modelboard/core';
+import {
+  ClaudeAccountDirectory,
+  ClaudeAccountUuids,
+  ClaudeAuth,
+  ClaudeLogins,
+  EmbedHelper,
+  GitHistoryProjectFolder,
+  makeAccountUseCases,
+  makeGithubSummaryUseCases,
+  makeHistoryUseCases,
+  SqliteTranscriptIndex,
+  ClaudeQuotaFiles,
+  CachedGithub,
+  GhCliGithub,
+  GitCli,
+  createDatabase,
+  databaseLabel,
+  listenOnSocket,
+  peerApiFiles,
+  createRepositories,
+  KyselyTransactionRunner,
+  makeBoardSlotUseCases,
+  makeUseCases,
+  NodeFileSystem,
+  RipgrepTextSearch,
+  runMigrations,
+  systemClock,
+} from '@modelboard/core';
+import packageJson from '../package.json' with { type: 'json' };
+import { AuthFile } from './auth/auth-file.ts';
+import { UnixSocketAgentHostClient } from './agent-host/unix-socket-client.ts';
+import { HostSummarizer } from './agent-host/host-summarizer.ts';
+import type { Config } from './config.ts';
+import { createApp } from './http/app.ts';
+import { ChatActivityFeed, loadChatActivitySnapshot } from './http/chat-activity-feed.ts';
+import { forwardingTaskEvents } from './agent-host/task-events.ts';
+import { RealtimeHub } from './http/realtime-hub.ts';
+import { PushNotifier } from './push/notifier.ts';
+import { makeWebPushSender } from './push/web-push.ts';
+import { createLogger } from './logger.ts';
+import { HubLink, LinkedRequests } from './machines/hub-link.ts';
+import { MachineLinks } from './machines/machine-links.ts';
+import { PairingCodes } from './machines/pairing-codes.ts';
+import { MachineRegistry } from './machines/registry.ts';
+import { SelfUpdater } from './machines/self-update.ts';
+import { LocalPeer } from './peer/local-peer.ts';
+import { createPeerApi, writePeerSecret } from './peer/peer-api.ts';
+import { PeerRelay } from './peer/relay.ts';
+import { currentRelease } from './release.ts';
+
+/** `systemd-run` arguments that run the search helper in its own scope under a memory limit. */
+const searchHelperScope = (memoryMax: string | null): string[] =>
+  memoryMax === null
+    ? []
+    : [
+        'systemd-run',
+        '--user',
+        '--scope',
+        '--quiet',
+        '--collect',
+        '--description=Modelboard search helper',
+        `--property=MemoryMax=${memoryMax}`,
+      ];
+
+export interface StartServerOptions {
+  /**
+   * An open database, which stays open on `stop`; else one opened from `config.database`. The
+   * API and agent host of one instance started in one process share it: on SQLite each would
+   * otherwise block the whole process waiting on the other's write lock.
+   */
+  database?: AppDatabase;
+  logger?: Logger;
+  /**
+   * Whether a machine updates itself to its hub's release (default true). Instances started in
+   * tests turn it off.
+   */
+  selfUpdate?: boolean;
+}
+
+export interface ServerInstance {
+  /** The port it listens on: `config.port`, or the one chosen for port 0. */
+  port: number;
+  stop(): Promise<void>;
+}
+
+const listen = (app: ReturnType<typeof createApp>, port: number, host: string): Promise<Server> =>
+  new Promise((resolve, reject) => {
+    const server = app.listen(port, host);
+    const onError = (err: Error): void => {
+      reject(err);
+    };
+    server.once('error', onError);
+    server.once('listening', () => {
+      server.off('error', onError);
+      resolve(server);
+    });
+  });
+
+const closeServer = (server: Server): Promise<void> =>
+  new Promise((resolve, reject) => {
+    server.close((err) => {
+      if (err) reject(err);
+      else resolve();
+    });
+  });
+
+export const startServer = async (
+  config: Config,
+  options: StartServerOptions = {},
+): Promise<ServerInstance> => {
+  const { selfUpdate = true } = options;
+  const logger = options.logger ?? createLogger(config);
+  if (config.authMode === 'disabled') logger.warn('AUTH_MODE=disabled: the api is open to anyone');
+
+  const database =
+    options.database ??
+    createDatabase(config.database, {
+      onPoolError: (err) => {
+        logger.error({ err }, 'database connection error');
+      },
+    });
+  await runMigrations(database);
+  const { db } = database;
+
+  const hub = new RealtimeHub();
+  const host = new UnixSocketAgentHostClient({
+    socketPath: config.agentHostSocket,
+    fallbackModels: config.fallbackModels,
+    logger,
+    // Browsers may have missed host events; ending their streams makes them resync.
+    onResync: () => {
+      hub.close();
+    },
+  });
+  const unsubscribeHost = host.subscribe((hostEvent) => {
+    if ('board' in hostEvent) hub.publishBoard(hostEvent.board);
+    else hub.publish(hostEvent.projectId, hostEvent.event);
+  });
+  const fs = new NodeFileSystem(config.homeDir);
+  const accounts = new ClaudeAccountDirectory(config.claudeAccountCmd);
+  const logins = new ClaudeLogins(config.claudeBin);
+  const accountUseCases = makeAccountUseCases({
+    accounts,
+    auth: new ClaudeAuth(config.claudeBin),
+    logins,
+  });
+  const historyIndex = new SqliteTranscriptIndex(config.historyIndexPath);
+  const history = makeHistoryUseCases({
+    index: historyIndex,
+    semantic:
+      config.searchHelperScript === null
+        ? null
+        : new EmbedHelper({
+            script: config.searchHelperScript,
+            hits: historyIndex,
+            wrapper: searchHelperScope(config.searchHelperMemoryMax),
+            log: (message) => {
+              logger.warn(message);
+            },
+          }),
+    projectFolders: new GitHistoryProjectFolder(),
+    accounts,
+    accountUuids: new ClaudeAccountUuids(),
+    homeDir: config.homeDir,
+    roots: config.historyRoots,
+  });
+  const repos = createRepositories(db, logger);
+  const github = new CachedGithub(new GhCliGithub(config.ghBin));
+  const tx = new KyselyTransactionRunner(database, logger);
+  const useCases = makeUseCases({
+    repos,
+    tx,
+    clock: systemClock,
+    events: forwardingTaskEvents(hub, host, logger),
+    boardEvents: hub,
+    fs,
+    accounts,
+    quota: new ClaudeQuotaFiles(config.quotaDir, { refreshCommand: config.quotaRefreshCmd }),
+    textSearch: new RipgrepTextSearch(config.rgBin),
+    github,
+    transcripts: host,
+    git: new GitCli(),
+  });
+  const boardSlots = makeBoardSlotUseCases({ repos, tx, events: hub });
+  await useCases.projects.assignMissingKeys();
+  const githubSummaries = makeGithubSummaryUseCases({
+    repos,
+    github,
+    clock: systemClock,
+    summarizer: new HostSummarizer(host, logger),
+  });
+  const release = currentRelease();
+  const linked = new LinkedRequests();
+  const machines = new MachineLinks({
+    registry: new MachineRegistry(config.pairedMachinesFile, logger),
+    release,
+    logger,
+  });
+  const updater = selfUpdate ? new SelfUpdater({ release, logger }) : null;
+  const hubLink = new HubLink({
+    path: config.hubLinkFile,
+    release: release.id,
+    linked,
+    logger,
+    onOnline: (hubRelease) => {
+      void updater?.consider(hubRelease);
+    },
+  });
+  const pushNotifier = new PushNotifier({
+    hub,
+    push: useCases.push,
+    tasks: useCases.tasks,
+    projects: useCases.projects,
+    send: makeWebPushSender(() => useCases.push.vapidKeys(), config.pushSubject),
+    logger,
+  });
+  pushNotifier.start();
+  const peer = new LocalPeer(useCases.agents, host, logger);
+  const app = createApp({
+    accounts: accountUseCases,
+    useCases,
+    boardSlots,
+    githubSummaries,
+    history,
+    hub,
+    pushNotifier,
+    chatActivity: new ChatActivityFeed(hub, loadChatActivitySnapshot(useCases), logger),
+    host,
+    meta: { homeDir: fs.homeDir, version: packageJson.version },
+    auth: {
+      mode: config.authMode,
+      authFile: new AuthFile(config.authFile),
+      linked,
+    },
+    machines,
+    pairingCodes: new PairingCodes(),
+    install: {
+      script: join(release.dir, 'scripts/install.sh'),
+      sourceArchive: release.sourceArchive,
+    },
+    hubLink,
+    peer,
+    logger,
+    staticDir: config.staticDir,
+  });
+
+  const server = await listen(app, config.port, config.host);
+  const { port } = server.address() as AddressInfo;
+  logger.info({ host: config.host, port, db: databaseLabel(config.database) }, 'listening');
+  server.on('upgrade', machines.handleUpgrade);
+  await hubLink.start(app);
+  updater?.start(() => hubLink.hubRelease());
+
+  const peerFiles = peerApiFiles(config.agentHostSocket);
+  const peerApi = createServer(
+    createPeerApi(
+      new PeerRelay({ agents: useCases.agents, local: peer, machines, hubLink }),
+      await writePeerSecret(peerFiles.secret),
+      logger,
+    ),
+  );
+  await listenOnSocket(peerApi, peerFiles.socket);
+
+  let stopped: Promise<void> | null = null;
+  const stop = async (): Promise<void> => {
+    unsubscribeHost();
+    updater?.close();
+    hubLink.close();
+    machines.close();
+    logins.close();
+    const closed = Promise.all([closeServer(server), closeServer(peerApi)]);
+    hub.close();
+    server.closeIdleConnections();
+    try {
+      await closed;
+    } finally {
+      await Promise.all([
+        host.close(),
+        options.database ? undefined : db.destroy(),
+        historyIndex.close(),
+      ]).catch((err: unknown) => {
+        logger.error({ err }, 'closing resources failed');
+      });
+    }
+  };
+  return {
+    port,
+    stop: () => (stopped ??= stop()),
+  };
+};
