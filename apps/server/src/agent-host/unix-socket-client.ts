@@ -8,6 +8,7 @@ import {
 } from '@modelboard/core';
 import {
   ApiErrorBody,
+  CatchupRefreshResponse,
   HostEvent,
   internalPaths,
   InternalSummarizeResponse,
@@ -27,6 +28,7 @@ import type {
   ModelOption,
   PermissionRequestId,
   SlashCommand,
+  TaskId,
   TranscriptEnd,
   TranscriptRetention,
 } from '@modelboard/shared';
@@ -39,6 +41,8 @@ const COMMAND_TIMEOUT_MS = 10_000;
 const LISTING_TIMEOUT_MS = 70_000;
 /** A summary is one short model turn; the host gives up on it after 90 s. */
 const SUMMARIZE_TIMEOUT_MS = 100_000;
+/** A refresh answers once it has read the task's transcripts, which may be many. */
+const CATCHUP_TIMEOUT_MS = 60_000;
 const RECONNECT_MIN_MS = 500;
 const RECONNECT_MAX_MS = 10_000;
 /** No byte (not even a heartbeat) for this long means the stream is dead. */
@@ -151,7 +155,7 @@ export class UnixSocketAgentHostClient implements AgentHostClient {
     return ListEntriesResponse.parse(reply.body).entries;
   }
 
-  async listStepEntries(agentId: AgentId, toolUseId: string): Promise<AgentEntry[]> {
+  async stepEntries(agentId: AgentId, toolUseId: string): Promise<AgentEntry[]> {
     const path = internalPaths.agentStepEntries(agentId, toolUseId);
     const reply = await this.#request('GET', path);
     if (reply.status !== 200) throw replyError(path, reply);
@@ -237,6 +241,13 @@ export class UnixSocketAgentHostClient implements AgentHostClient {
     const reply = await this.#request('POST', path, input, SUMMARIZE_TIMEOUT_MS);
     if (reply.status !== 200) throw replyError(path, reply);
     return InternalSummarizeResponse.parse(reply.body);
+  }
+
+  async catchupRefresh(taskId: TaskId): Promise<CatchupRefreshResponse> {
+    const path = internalPaths.catchupRefresh(taskId);
+    const reply = await this.#request('POST', path, {}, CATCHUP_TIMEOUT_MS);
+    if (reply.status !== 200) throw replyError(path, reply);
+    return CatchupRefreshResponse.parse(reply.body);
   }
 
   async health(): Promise<boolean> {

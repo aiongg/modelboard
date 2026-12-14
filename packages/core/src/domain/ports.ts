@@ -489,6 +489,11 @@ export interface TranscriptReader {
     limit: number,
     kinds?: readonly AgentEntryKind[],
   ): Promise<AgentEntry[]>;
+  /**
+   * The entries of the sub-agent run that tool call `toolUseId` started, in file order; empty
+   * when no session file of the agent holds that run.
+   */
+  stepEntries(agentId: AgentId, toolUseId: string): Promise<AgentEntry[]>;
 }
 
 /** Claude logins available on the box (the `claude-account` tool). */
@@ -580,7 +585,17 @@ export interface Summarizer {
     /** Instructions; `prompt` carries the material. */
     system: string;
     prompt: string;
+    /**
+     * Larger limits for a long answer than a short summary's. Only a summarizer that runs the
+     * model in its own process applies them; one that asks over the internal link ignores them.
+     */
+    limits?: SummarizeLimits;
   }): Promise<{ ok: true; text: string; model: string } | { ok: false; message: string }>;
+}
+
+export interface SummarizeLimits {
+  maxOutputTokens: number;
+  timeoutMs: number;
 }
 
 /** What a diff compares: both null is the working tree against `HEAD`. */

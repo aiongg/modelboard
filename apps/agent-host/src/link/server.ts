@@ -13,11 +13,13 @@ import {
   ListEntriesQuery,
   PermissionRequestId,
   SSE_HEARTBEAT_MS,
+  TaskId,
   TranscriptEnd,
   TranscriptEndQuery,
 } from '@modelboard/shared';
 import type {
   AgentEntry,
+  CatchupRefreshResponse,
   InternalHealthResponse,
   InternalSummarizeResponse,
   ListCommandsResponse,
@@ -57,10 +59,10 @@ export interface LinkServerDeps {
   summarize: (input: InternalSummarizeInput) => Promise<InternalSummarizeResponse>;
   /** The agent's transcript entries with seq above `after`, one page. */
   entries: (agentId: AgentId, after: number) => Promise<AgentEntry[]>;
-  /** The entries of the subagent run that a tool call started. */
-  stepEntries: (agentId: AgentId, toolUseId: string) => Promise<AgentEntry[]>;
-  /** The transcript's first and last entries. */
+  /** The transcript's first and last entries, and sub-agent runs' entries. */
   transcripts: TranscriptReader;
+  /** Starts a refresh of the task's catch-up (`internalPaths.catchupRefresh`). */
+  catchupRefresh: (taskId: TaskId) => Promise<CatchupRefreshResponse>;
   /** A task event the api's own writes produced (`internalPaths.taskEvents`). */
   taskEvent?: (event: HostEvent) => void;
   bus: HostEventBus;
@@ -73,6 +75,7 @@ const ENTRIES_ROUTE = /^\/internal\/agents\/([^/]+)\/entries$/;
 const STEP_ROUTE = /^\/internal\/agents\/([^/]+)\/steps\/([^/]+)$/;
 const TRANSCRIPT_END_ROUTE = /^\/internal\/agents\/([^/]+)\/entries\/([^/]+)$/;
 const PERMISSION_ROUTE = /^\/internal\/agents\/([^/]+)\/permissions\/([^/]+)$/;
+const CATCHUP_ROUTE = /^\/internal\/tasks\/([^/]+)\/catchup\/refresh$/;
 
 /**
  * The internal link's HTTP server (routes in design §7). Only the api calls it, over a unix
@@ -151,6 +154,11 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
       accepted(res);
       return;
     }
+    const catchup = CATCHUP_ROUTE.exec(path);
+    if (method === 'POST' && catchup) {
+      sendJson(res, 200, await deps.catchupRefresh(parse(TaskId, catchup[1])));
+      return;
+    }
     if (method === 'GET' && path === '/internal/events') {
       openEvents(req, res);
       return;
@@ -167,7 +175,9 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
     if (method === 'GET' && step) {
       const agentId = parse(AgentId, step[1]);
       const toolUseId = decodeURIComponent(step[2] ?? '');
-      const body: ListEntriesResponse = { entries: await deps.stepEntries(agentId, toolUseId) };
+      const body: ListEntriesResponse = {
+        entries: await deps.transcripts.stepEntries(agentId, toolUseId),
+      };
       sendJson(res, 200, body);
       return;
     }

@@ -3,6 +3,7 @@ import type { TaskSessionUseCases, TaskUseCases } from '@modelboard/core';
 import type {
   AgentResponse,
   AskResponse,
+  CatchupRefreshResponse,
   ClosedTasksResponse,
   PermissionRequestId,
   CreateTaskResponse,
@@ -69,7 +70,7 @@ export const projectTasksRouter = (tasks: TaskUseCases): Router => {
 export const tasksRouter = (
   tasks: TaskUseCases,
   sessions: TaskSessionUseCases,
-  host: Pick<AgentHostClient, 'sendMessage' | 'decidePermission' | 'stop'>,
+  host: Pick<AgentHostClient, 'sendMessage' | 'decidePermission' | 'stop' | 'catchupRefresh'>,
   hub: RealtimeHub,
   logger: Logger,
 ): Router => {
@@ -134,6 +135,12 @@ export const tasksRouter = (
     const { task, merged, stop } = await tasks.mergeTask(taskOf(req.params), into, 'owner');
     for (const id of stop) await ignoreHostDown(host.stop(id), req.log);
     const response: MergeTaskResponse = { task, merged };
+    res.json(response);
+  });
+
+  /** Starts a refresh of the catch-up on the agent host, which runs the model. */
+  router.post('/tasks/:id/catchup/refresh', async (req, res) => {
+    const response: CatchupRefreshResponse = await host.catchupRefresh(taskOf(req.params));
     res.json(response);
   });
 
