@@ -8,14 +8,25 @@ interface EntryState {
   readonly under: string | null;
   /** For settings and history: the history entries between this one and `under`. */
   readonly depth: number;
+  /** The paths of the in-app entries behind this one, nearest first; `from` leads. */
+  readonly trail: readonly string[];
 }
 
+/** How many entries back `goTo` can find its target. */
+const TRAIL_MAX = 50;
+
 const readState = (state: unknown): EntryState => {
-  const { from, under, depth } = (state ?? {}) as Partial<EntryState>;
+  const { from, under, depth, trail } = (state ?? {}) as Partial<EntryState>;
+  const fromPath = typeof from === 'string' ? currentPath(from) : null;
   return {
-    from: typeof from === 'string' ? currentPath(from) : null,
+    from: fromPath,
     under: typeof under === 'string' ? currentPath(under) : null,
     depth: typeof depth === 'number' ? depth : 0,
+    trail: Array.isArray(trail)
+      ? trail.filter((path): path is string => typeof path === 'string').map(currentPath)
+      : fromPath === null
+        ? []
+        : [fromPath],
   };
 };
 
@@ -70,6 +81,7 @@ export class Router {
   /** The path of the page settings or history lie over; null elsewhere and for a deep link. */
   under = $state<string | null>(null);
   #depth = 0;
+  #trail: readonly string[] = [];
 
   readonly #history: HistoryHost;
   readonly #stop: () => void;
@@ -112,6 +124,17 @@ export class Router {
     this.#history.back(1);
   }
 
+  /**
+   * Shows `path` without adding a history entry: goes back to the nearest entry behind this
+   * one that shows it, or puts it in the current entry's place. The arrows that follow the task
+   * hierarchy (up to the parent, back to home) use this, so pressing them never grows history.
+   */
+  goTo(path: string): void {
+    const steps = this.#trail.indexOf(path) + 1;
+    if (steps > 0) this.#history.back(steps);
+    else this.navigate(path, { replace: true });
+  }
+
   /** Leaves settings or history for the page they lie over, or for `fallback` after a deep link. */
   dismiss(fallback: string): void {
     if (this.under !== null) this.#history.back(this.#depth);
@@ -120,19 +143,22 @@ export class Router {
 
   #entry(target: Route, current: string, replace: boolean): EntryState {
     const from = replace ? this.from : current;
-    if (!isOverlayRoute(target)) return { from, under: null, depth: 0 };
+    const trail = replace ? this.#trail : [current, ...this.#trail].slice(0, TRAIL_MAX);
+    if (!isOverlayRoute(target)) return { from, under: null, depth: 0, trail };
     const within = isOverlayRoute(this.route);
     return {
       from,
       under: within || replace ? this.under : current,
       depth: replace ? this.#depth : within ? this.#depth + 1 : 1,
+      trail,
     };
   }
 
-  #restore({ from, under, depth }: EntryState): void {
+  #restore({ from, under, depth, trail }: EntryState): void {
     this.from = from;
     this.under = under;
     this.#depth = depth;
+    this.#trail = trail;
   }
 
   dispose(): void {

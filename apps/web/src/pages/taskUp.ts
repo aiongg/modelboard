@@ -27,11 +27,7 @@ export const upLink = (
   };
 };
 
-/**
- * Opens the parent. When the parent opened this sub-task, that is going back, so up and back
- * do not pile up history entries.
- */
+/** Opens the parent, without adding a history entry. */
 export const goUp = (router: Router, up: UpLink): void => {
-  if (router.from === up.path) router.back();
-  else router.navigate(up.path);
+  router.goTo(up.path);
 };
