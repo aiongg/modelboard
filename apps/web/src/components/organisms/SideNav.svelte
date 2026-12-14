@@ -1,7 +1,6 @@
 <script lang="ts">
   import Archive from '@lucide/svelte/icons/archive';
   import TextSearch from '@lucide/svelte/icons/text-search';
-  import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import LayoutGrid from '@lucide/svelte/icons/layout-grid';
   import Plus from '@lucide/svelte/icons/plus';
   import type { ProjectId } from '@modelboard/shared';
@@ -12,7 +11,8 @@
   import TextInput from '../atoms/TextInput.svelte';
   import NavItemRow from '../molecules/NavItemRow.svelte';
   import CardHitRow from '../molecules/CardHitRow.svelte';
-  import type { NavItemView, ProjectChipView, SearchResultView } from '../types.ts';
+  import ProjectFilter from '../molecules/ProjectFilter.svelte';
+  import type { NavItemView, ProjectOptionView, SearchResultView } from '../types.ts';
 
   interface Props {
     /** The board is on screen. */
@@ -25,14 +25,14 @@
     onQuery: (query: string) => void;
     /** Text of the search field's shortcut, e.g. "/". */
     searchHint?: string | undefined;
-    projects: readonly ProjectChipView[];
-    /** The project the lists are narrowed to; null for all. */
+    projects: readonly ProjectOptionView[];
+    /** The project the list is narrowed to; null for all. */
     projectFilter: ProjectId | null;
     onProjectFilter: (id: ProjectId | null) => void;
-    recent: readonly NavItemView[];
-    todos: readonly NavItemView[];
-    /** Every open task and chat. */
-    all: readonly NavItemView[];
+    /** Pinned tasks and chats, above a divider. */
+    pinned: readonly NavItemView[];
+    /** The other open tasks and chats, latest activity first. */
+    rest: readonly NavItemView[];
     /** Matches of a search, shown instead of the lists while the query is not empty. */
     results: readonly SearchResultView[];
     /** The server has not answered the search yet. */
@@ -48,12 +48,10 @@
     /** Makes each row draggable, e.g. onto the board. */
     dragRow?: ((item: NavItemView) => Attachment<HTMLElement>) | undefined;
     /**
-     * Small screens' home: the top row titles the screen, the whole list scrolls as one, rows
-     * are finger-sized, and `board` shows above the search.
+     * Small screens' home: the whole list scrolls as one, rows are finger-sized, the project
+     * filter opens as a sheet, and there is no board.
      */
     compact?: boolean;
-    /** Above the search while no search is typed: a phone's board rows. */
-    board?: Snippet | undefined;
     /** Below Closed: settings and the other pages. */
     footer: Snippet;
     /** The search field, for focusing it with `/` or Mod+K. */
@@ -70,9 +68,8 @@
     projects,
     projectFilter,
     onProjectFilter,
-    recent,
-    todos,
-    all,
+    pinned,
+    rest,
     results,
     searchPending = false,
     onSelect,
@@ -83,13 +80,9 @@
     onClosed,
     dragRow,
     compact = false,
-    board,
     footer,
     searchElement = $bindable(),
   }: Props = $props();
-
-  let todosOpen = $state(false);
-  let allOpen = $state(false);
 
   const searching = $derived(query.trim() !== '');
 
@@ -107,63 +100,28 @@
   }
 </script>
 
-{#snippet rows(items: readonly NavItemView[])}
-  <div class="rows">
-    {#each items as item (item.id)}
-      <NavItemRow
-        {item}
-        current={item.id === currentId}
-        onSelect={() => {
-          onSelect(item);
-        }}
-        drag={dragRow?.(item)}
-        touch={compact}
-      />
-    {/each}
-  </div>
-{/snippet}
-
-{#snippet fold(label: string, items: readonly NavItemView[], open: boolean, toggle: () => void)}
-  <section class="section">
-    <button type="button" class="fold" aria-expanded={open} onclick={toggle}>
-      <span class="chevron" class:open><Icon icon={ChevronRight} size={14} /></span>
-      <span class="heading">{label}</span>
-      <span class="count">{items.length}</span>
-    </button>
-    {#if open}
-      {#if items.length > 0}
-        {@render rows(items)}
-      {:else}
-        <p class="empty">None.</p>
-      {/if}
-    {/if}
-  </section>
+{#snippet row(item: NavItemView)}
+  <NavItemRow
+    {item}
+    current={item.id === currentId}
+    onSelect={() => {
+      onSelect(item);
+    }}
+    drag={dragRow?.(item)}
+    touch={compact}
+  />
 {/snippet}
 
 <nav class="nav" class:compact aria-label="Tasks and chats">
   <div class="top">
-    {#if compact}
-      <h1 class="screen-title">Board</h1>
-    {:else}
+    {#if !compact}
       <!-- The shell's side nav toggle sits in this space. -->
       <span class="toggle-space"></span>
-      <button
-        type="button"
-        class="board-link"
-        class:current={onBoardPage}
-        aria-current={onBoardPage ? 'page' : undefined}
-        onclick={onBoard}
-      >
-        <Icon icon={LayoutGrid} size={16} />
-        Board
-      </button>
     {/if}
+    <ProjectFilter {projects} value={projectFilter} onChange={onProjectFilter} sheet={compact} />
+    <span class="spacer"></span>
     <IconButton icon={Plus} label="New" size={compact ? 'md' : 'sm'} onclick={onNew} />
   </div>
-
-  {#if board && !searching}
-    <div class="board">{@render board()}</div>
-  {/if}
 
   <div class="search">
     <TextInput
@@ -175,36 +133,6 @@
       onkeydown={onSearchKeydown}
     />
   </div>
-
-  {#if projects.length > 1}
-    <div class="chips" role="group" aria-label="Project">
-      <button
-        type="button"
-        class="chip"
-        aria-pressed={projectFilter === null}
-        onclick={() => {
-          onProjectFilter(null);
-        }}
-      >
-        All
-      </button>
-      {#each projects as project (project.id)}
-        <button
-          type="button"
-          class="chip"
-          style:--project="var(--project-{project.color})"
-          title={project.label}
-          aria-pressed={projectFilter === project.id}
-          onclick={() => {
-            onProjectFilter(projectFilter === project.id ? null : project.id);
-          }}
-        >
-          <span class="swatch"></span>
-          {project.key}
-        </button>
-      {/each}
-    </div>
-  {/if}
 
   <div class="lists">
     {#if searching}
@@ -253,24 +181,31 @@
         </button>
       </section>
     {:else}
-      <section class="section">
-        <h2 class="heading label">Recent</h2>
-        {#if recent.length > 0}
-          {@render rows(recent)}
-        {:else}
-          <p class="empty">Tasks and chats you open show here.</p>
-        {/if}
-      </section>
-      {@render fold('To-dos', todos, todosOpen, () => {
-        todosOpen = !todosOpen;
-      })}
-      {@render fold('Show all', all, allOpen, () => {
-        allOpen = !allOpen;
-      })}
+      {#if pinned.length > 0 || rest.length > 0}
+        <div class="rows">
+          {#each pinned as item (item.id)}{@render row(item)}{/each}
+          {#if pinned.length > 0 && rest.length > 0}<hr class="divider" />{/if}
+          {#each rest as item (item.id)}{@render row(item)}{/each}
+        </div>
+      {:else}
+        <p class="empty">No open tasks here.</p>
+      {/if}
     {/if}
   </div>
 
   <footer class="footer">
+    {#if !compact}
+      <button
+        type="button"
+        class="link"
+        class:current={onBoardPage}
+        aria-current={onBoardPage ? 'page' : undefined}
+        onclick={onBoard}
+      >
+        <Icon icon={LayoutGrid} size={16} />
+        Board
+      </button>
+    {/if}
     <button
       type="button"
       class="link"
@@ -302,25 +237,12 @@
     position: sticky;
     top: 0;
     z-index: 1;
-    padding: 0 var(--space-2) 0 var(--space-4);
     background: var(--color-surface);
   }
 
   .nav.compact .lists {
     flex: none;
     overflow: visible;
-  }
-
-  .screen-title {
-    flex: 1;
-    margin: 0;
-    font-size: var(--text-md);
-    font-weight: var(--weight-medium);
-  }
-
-  .board {
-    flex: none;
-    padding: var(--space-2) var(--space-2) 0;
   }
 
   .top {
@@ -338,7 +260,10 @@
     width: var(--control-size-sm);
   }
 
-  .board-link,
+  .spacer {
+    flex: 1;
+  }
+
   .link {
     display: flex;
     align-items: center;
@@ -353,17 +278,10 @@
     cursor: pointer;
   }
 
-  .board-link {
-    flex: 1;
-    font-weight: var(--weight-medium);
-  }
-
-  .board-link:hover,
   .link:hover {
     background: var(--color-surface-hover);
   }
 
-  .board-link.current,
   .link.current {
     background: var(--color-surface-active);
   }
@@ -401,45 +319,6 @@
     padding: var(--space-3) var(--space-3) var(--space-2);
   }
 
-  .chips {
-    display: flex;
-    flex: none;
-    flex-wrap: wrap;
-    gap: var(--space-1);
-    padding: 0 var(--space-3) var(--space-2);
-  }
-
-  .chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 24px;
-    padding: 0 var(--space-2);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-pill);
-    background: transparent;
-    color: var(--color-ink-muted);
-    font-size: var(--text-xs);
-    cursor: pointer;
-  }
-
-  .chip:hover {
-    background: var(--color-surface-hover);
-  }
-
-  .chip[aria-pressed='true'] {
-    border-color: var(--color-border-strong);
-    background: var(--color-surface-active);
-    color: var(--color-ink);
-  }
-
-  .swatch {
-    width: 8px;
-    height: 8px;
-    border-radius: var(--radius-pill);
-    background: var(--project);
-  }
-
   .lists {
     display: flex;
     flex-direction: column;
@@ -469,42 +348,16 @@
     padding: 0 var(--space-2) var(--space-1);
   }
 
-  .fold {
-    display: flex;
-    align-items: center;
-    gap: var(--space-1);
-    min-height: 28px;
-    padding: 0 var(--space-2) 0 var(--space-1);
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    cursor: pointer;
-  }
-
-  .fold:hover {
-    background: var(--color-surface-hover);
-  }
-
-  .chevron {
-    display: inline-flex;
-    color: var(--color-ink-muted);
-    transition: transform var(--duration-fast) var(--ease-out);
-  }
-
-  .chevron.open {
-    transform: rotate(90deg);
-  }
-
-  .count {
-    margin-left: auto;
-    color: var(--color-ink-muted);
-    font-size: var(--text-xs);
-    font-variant-numeric: tabular-nums;
-  }
-
   .rows {
     display: flex;
     flex-direction: column;
+  }
+
+  .divider {
+    width: calc(100% - 2 * var(--space-2));
+    margin: var(--space-1) var(--space-2);
+    border: 0;
+    border-top: 1px solid var(--color-border);
   }
 
   .empty {
