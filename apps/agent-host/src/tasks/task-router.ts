@@ -3,6 +3,7 @@ import type { Repositories, TaskSessionUseCases, TaskUseCases } from '@modelboar
 import {
   AgentId,
   AskId,
+  briefChangedMessage,
   newMessageId,
   PEER_HOPS_MAX,
   PEER_RATE,
@@ -57,6 +58,7 @@ const ROUTED: readonly TaskEventType[] = [
   'ask_answered',
   'ask_escalated',
   'lifecycle_changed',
+  'brief_changed',
 ];
 
 /** How far back a starting host looks for what it missed. */
@@ -159,6 +161,9 @@ export class TaskRouter {
         return;
       case 'ask_escalated':
         await this.#childEvent(line.taskId, 'escalated', line);
+        return;
+      case 'brief_changed':
+        await this.#briefChanged(line);
         return;
       case 'lifecycle_changed': {
         const to = line.payload['to'];
@@ -284,6 +289,40 @@ export class TaskRouter {
     }
     await this.#d.sendMessage(target.id, fromAgent(ask.sessionId, text, hops));
     await this.#delivered(requester.id, [line.id]);
+  }
+
+  /**
+   * Tells the task's open session that its title or brief changed, into its running turn. A
+   * session that started after the change started from it, and hears nothing.
+   */
+  async #briefChanged(line: TaskEvent): Promise<void> {
+    const task = await this.#d.repos.tasks.findById(line.taskId);
+    if (task?.lifecycle !== 'open') return;
+    const live = await this.#live(task.id);
+    if (!live || live.createdAt >= line.at) return;
+    const title = line.payload['title'];
+    const brief = line.payload['brief'];
+    const text = briefChangedMessage(
+      typeof title === 'string' ? title : null,
+      typeof brief === 'string' ? brief : null,
+    );
+    let source: MessageSource = 'user';
+    if (isSession(line.actor)) {
+      const hops = hopsOf(line) + 1;
+      if (hops > PEER_HOPS_MAX || !this.#allow(line.actor, live.id)) {
+        this.#d.logger.warn({ taskId: task.id }, 'brief change not delivered: chain or rate limit');
+        return;
+      }
+      source = { agentId: line.actor, agentSend: true, hops };
+    }
+    await this.#d.sendMessage(live.id, {
+      messageId: newMessageId(),
+      text,
+      attachments: [],
+      source,
+      midTurn: true,
+    });
+    await this.#delivered(task.id, [line.id]);
   }
 
   /** Counts a routed message from `from` to `to`; false past `PEER_RATE`. */

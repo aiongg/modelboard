@@ -27,7 +27,7 @@ import type { PeerApi } from './peer.ts';
 export type HandoffHook = (request: { sessionId: AgentId; taskId: TaskId }) => Promise<void>;
 
 export interface TaskToolDeps {
-  repos: Pick<Repositories, 'agents' | 'tasks' | 'projects' | 'items'>;
+  repos: Pick<Repositories, 'agents' | 'tasks' | 'projects' | 'items' | 'taskDependencies'>;
   tasks: TaskUseCases;
   taskSessions: TaskSessionUseCases;
   board: BoardOperations;

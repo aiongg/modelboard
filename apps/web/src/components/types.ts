@@ -511,6 +511,8 @@ export interface RailNoteView {
   readonly full: boolean;
   /** Folded to its header line. */
   readonly folded: boolean;
+  /** Opens in the editor, e.g. a note just added. */
+  readonly edit: boolean;
 }
 
 /** A sub-task row in the context rail. */

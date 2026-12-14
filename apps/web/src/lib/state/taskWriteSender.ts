@@ -32,6 +32,9 @@ export const taskWriteSender =
       case 'reopen':
         answers.task(await tasks.reopenTask(write.taskId, write.comment));
         return;
+      case 'brief':
+        answers.task(await tasks.changeBrief(write.taskId, write.changeId, write.text));
+        return;
       case 'seen':
         answers.task(await tasks.markSeen(write.taskId));
         return;

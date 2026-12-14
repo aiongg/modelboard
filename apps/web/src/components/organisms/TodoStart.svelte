@@ -5,6 +5,8 @@
   /** A main column whose composer's first message starts a chat on the task: a to-do's, or a new chat's. */
   interface Props {
     brief: string | null;
+    /** When the brief last changed, e.g. "3 h ago"; null when it never did. */
+    briefChanged?: string | null;
     /** What the first message does. */
     hint: string;
     draft: string;
@@ -13,13 +15,16 @@
     onStart: (text: string) => void;
   }
 
-  let { brief, hint, draft, onDraft, onStart }: Props = $props();
+  let { brief, briefChanged = null, hint, draft, onDraft, onStart }: Props = $props();
 </script>
 
 <div class="todo">
   <div class="body">
     {#if brief}
-      <div class="brief"><Markdown source={brief} /></div>
+      <div class="brief">
+        {#if briefChanged}<span class="changed">Brief · changed {briefChanged}</span>{/if}
+        <Markdown source={brief} />
+      </div>
     {/if}
     <p class="none">{hint}</p>
   </div>
@@ -68,6 +73,13 @@
     border: 1px solid var(--color-border);
     border-radius: var(--radius-md);
     background: var(--color-surface);
+  }
+
+  .changed {
+    display: block;
+    margin-bottom: var(--space-1);
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
   }
 
   .none {

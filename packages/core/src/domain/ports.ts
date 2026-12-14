@@ -35,6 +35,7 @@ import type {
   Task,
   TaskDependency,
   TaskEvent,
+  TaskEventId,
   TaskEventType,
   TaskId,
   Timestamp,
@@ -323,6 +324,8 @@ export interface AskRepository {
 
 export interface TaskEventRepository {
   insert(event: TaskEvent): Promise<void>;
+  /** Undefined also for a line of a type a later release added. */
+  findById(id: TaskEventId): Promise<TaskEvent | undefined>;
   /** The task's latest `limit` events, oldest first. */
   listByTask(taskId: TaskId, limit: number): Promise<TaskEvent[]>;
   /** Events of the types given, of any task, at or after `since`, oldest first. */

@@ -30,6 +30,7 @@ export const TASK_TOOL_NAMES = {
   handoff: 'handoff',
   catchupUpdate: 'catchup_update',
   create: 'task_create',
+  update: 'task_update',
   list: 'task_list',
   read: 'task_read',
   message: 'task_message',

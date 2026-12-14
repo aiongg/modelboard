@@ -3,6 +3,7 @@
   import ArrowUpFromLine from '@lucide/svelte/icons/arrow-up-from-line';
   import CircleCheck from '@lucide/svelte/icons/circle-check';
   import Merge from '@lucide/svelte/icons/merge';
+  import NotebookPen from '@lucide/svelte/icons/notebook-pen';
   import Pencil from '@lucide/svelte/icons/pencil';
   import Pin from '@lucide/svelte/icons/pin';
   import PinOff from '@lucide/svelte/icons/pin-off';
@@ -113,6 +114,10 @@
   const projectId = $derived(task?.projectId);
   const detail = $derived(tasks.detail(taskId));
   const cards = $derived(detail?.cards ?? []);
+  /** The brief: the task's first note card. */
+  const briefId = $derived(cards.find((c) => c.kind === 'note')?.id ?? null);
+  /** The brief's text when the owner started editing it; null while they don't. */
+  let briefBefore: string | null = null;
 
   let now = $state(Date.now());
   $effect(() => {
@@ -167,11 +172,12 @@
     return {
       id: card.id,
       text: card.data.text,
-      brief: false,
+      brief: card.id === briefId,
       who: author === null ? 'You' : sessionName(author),
       when: ago(card.updatedAt),
       full: devicePrefs.noteFull.includes(card.id),
       folded: devicePrefs.noteFolded.includes(card.id),
+      edit: card.id === newNoteId,
     };
   }
 
@@ -301,11 +307,21 @@
 
   const noteActions = {
     onNoteText: (id: ItemId, text: string) => {
+      if (id === briefId && briefBefore === null) {
+        const card = cardOf(id);
+        briefBefore = card?.kind === 'note' ? card.data.text : '';
+      }
       tasks.editNote(taskId, id, text);
     },
     onNoteCommit: (id: ItemId) => {
       tasks.commitNote(id);
       if (newNoteId === id) newNoteId = null;
+      if (id !== briefId || briefBefore === null) return;
+      // The open session hears of the new brief once, when the owner is done with it.
+      const card = cardOf(id);
+      const text = card?.kind === 'note' ? card.data.text : null;
+      if (text !== null && text !== briefBefore) tasks.changeBrief(taskId, text);
+      briefBefore = null;
     },
     onNoteFull: (id: ItemId, full: boolean) => {
       devicePrefs.setNoteFull(id, full);
@@ -448,6 +464,21 @@
       );
     }
     rows.push({ id: 'rename', label: 'Rename', icon: Pencil, submenu: renameForm });
+    if (open) {
+      rows.push({
+        id: 'brief',
+        label: 'Edit brief',
+        icon: NotebookPen,
+        onSelect: () => {
+          if (briefId === null) {
+            actions.onAddNote();
+            return;
+          }
+          newNoteId = briefId;
+          nav.open({ kind: 'card', cardId: briefId });
+        },
+      });
+    }
     if (open && todo) {
       rows.push({
         id: 'start',

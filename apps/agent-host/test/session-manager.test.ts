@@ -941,6 +941,36 @@ describe('SessionManager', () => {
     expect((await t.agentOf(agent.id)).usage.costUsd).toBe(0.5);
   });
 
+  it('takes an agent’s message marked mid-turn into the running turn, which joins its chain', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    await t.send(agent.id, 'long task', newMessageId());
+    const session = await t.turnSent(0);
+    session.emit(
+      { type: 'session', sessionId: 'sess-1' },
+      { type: 'busy', busy: true },
+      { type: 'entry', entry: call('tu_1') },
+    );
+    const changed = newMessageId();
+    await t.manager.sendMessage(agent.id, {
+      messageId: changed,
+      text: 'The brief changed',
+      source: { agentId: newAgentId(), agentSend: true, hops: 2 },
+      attachments: [],
+      midTurn: true,
+    });
+    expect(session.prompts[1]).toMatchObject({ uuid: changed, midTurn: true });
+    expect(t.manager.turnHops(agent.id)).toBe(2);
+    // Any other agent's message waits for the next turn.
+    await t.manager.sendMessage(agent.id, {
+      messageId: newMessageId(),
+      text: 'later',
+      source: { agentId: newAgentId(), agentSend: true, hops: 1 },
+      attachments: [],
+    });
+    expect(session.prompts).toHaveLength(2);
+  });
+
   it('keeps the turn going while the session runs a message it did not take in', async () => {
     const t = await setup();
     const agent = await t.newAgent();
