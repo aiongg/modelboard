@@ -1,4 +1,5 @@
 import {
+  catchupHead,
   AgentId,
   dependencyCycle,
   ITEM_KIND_SPECS,
@@ -14,6 +15,7 @@ import {
   TASK_LABELS_MAX,
 } from '@modelboard/shared';
 import type {
+  TaskCatchupHead,
   Actor,
   Agent,
   AgentStatus,
@@ -48,6 +50,7 @@ import type {
 } from '@modelboard/shared';
 import { nextZ } from '../domain/board-item.ts';
 import { ConflictError, InvalidInputError, NotFoundError } from '../domain/errors.ts';
+import type { StoredCatchup } from '../domain/catchup.ts';
 import type { Repositories } from '../domain/ports.ts';
 import { decideClose } from '../domain/task.ts';
 import { makeCatchupUseCases, publicCatchup } from './catchups.ts';
@@ -252,6 +255,13 @@ const leaveBoard = async (
   if (removed > 0) out.push({ board: { type: 'board.slots', slots: await r.boardSlots.list() } });
 };
 
+/** The heads of catch-ups that have text. */
+const headsOf = (catchups: readonly StoredCatchup[]): TaskCatchupHead[] =>
+  catchups.flatMap((c) => {
+    const text = catchupHead(c.text);
+    return text === '' ? [] : [{ taskId: c.taskId, text }];
+  });
+
 /** The task's brief: its first note card. */
 const briefOf = async (r: Repositories, id: TaskId): Promise<NoteItem | null> =>
   (await r.items.listByTasks([id])).find((item): item is NoteItem => item.kind === 'note') ?? null;
@@ -284,11 +294,12 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
         repos.agents.listChats(TASK_FEED_CHATS_MAX),
       ]);
       const ids = tasks.map((t) => t.id);
-      const [dependencies, asks, sessions, notes] = await Promise.all([
+      const [dependencies, asks, sessions, notes, catchups] = await Promise.all([
         repos.taskDependencies.listByTasks(ids),
         repos.asks.listByTasks(ids, true),
         repos.agents.listByTasks(ids),
         repos.items.listByTasks(ids, ['note']),
+        repos.taskCatchups.findMany(ids),
       ]);
       const targets = await repos.tasks.findByIds([
         ...new Set(dependencies.map((d) => d.dependsOnId)),
@@ -306,6 +317,7 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
         sessions: sessions.map(feedAgent),
         chats: chats.map(feedAgent),
         briefs: [...briefs.values()],
+        catchupHeads: headsOf(catchups),
       };
     },
 
@@ -353,6 +365,9 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
         ]);
       if (!task) throw new NotFoundError('task', id);
       const dependsOn = await repos.tasks.findByIds(dependencies.map((d) => d.dependsOnId));
+      const related = await repos.taskCatchups.findMany([
+        ...new Set([...children, ...dependsOn].map((t) => t.id)),
+      ]);
       return {
         task,
         cards,
@@ -362,6 +377,7 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
         sessions,
         journal: journalLines,
         catchup: catchup ? publicCatchup(catchup) : null,
+        catchupHeads: headsOf(related),
       };
     },
 

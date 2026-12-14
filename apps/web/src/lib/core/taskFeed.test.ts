@@ -34,6 +34,7 @@ const snapshot = (sessions: FeedAgent[]): TaskFeedMessage => ({
   sessions,
   chats: [],
   briefs: [],
+  catchupHeads: [],
 });
 
 describe('reduceFeed', () => {
