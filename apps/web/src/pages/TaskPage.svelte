@@ -79,7 +79,7 @@
   const railCardId = $derived(new URLSearchParams(router.search).get('card') as ItemId | null);
 
   const task = $derived(tasks.task(taskId));
-  const project = $derived(task ? projects.all.get(task.projectId) : undefined);
+  const project = $derived(task ? projects.displayOf(task.projectId) : undefined);
   const live = $derived(tasks.liveSession(taskId));
   /** The chat asked for in the address: one of the task's, `new`, or none. */
   const chosen = $derived.by((): AgentId | 'new' | null => {

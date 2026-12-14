@@ -395,9 +395,12 @@ export interface NavItemView {
   /** `navKey`: unique across tasks and chats. */
   readonly id: string;
   readonly ref: BoardSlotRef;
+  /** The project that stands for the task's group, whose key and colour it shows. */
   readonly projectId: ProjectId;
   readonly projectKey: string;
   readonly color: ProjectColor;
+  /** The machine it runs on, when not this instance. */
+  readonly machineName: string | null;
   /** The task's number; null for a chat. */
   readonly number: number | null;
   readonly title: string;
