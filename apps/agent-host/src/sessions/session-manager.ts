@@ -317,8 +317,7 @@ export class SessionManager {
             titleText: input.titleText ?? (input.text === '' ? titles.join('\n') : input.text),
             ...(quoted && { hops: quoted.hops }),
           };
-    const intoTurn = input.source === 'user' || input.midTurn === true;
-    if (intoTurn && (await this.#sendMidTurn(agent.id, state, message, mark))) {
+    if (await this.#sendMidTurn(agent.id, state, message, mark)) {
       return;
     }
     state.pending.push(message);
@@ -326,7 +325,8 @@ export class SessionManager {
   }
 
   /**
-   * Sends the user's message to the loop's running turn, which takes it in at its next step.
+   * Sends a message, the user's or another agent's, to the loop's running turn, which takes it
+   * in at its next step.
    * Returns false when the turn cannot take it: the message then waits for the next turn.
    */
   async #sendMidTurn(

@@ -555,11 +555,12 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
 
     /**
      * Changes the task's title, brief (its first note card, made when it has none) and whether it
-     * starts once its dependencies are done. A session changes only tasks its own task
-     * requested. A changed title or brief is a `brief_changed` journal line with id `changeId`,
-     * which the host delivers to the task's open session; the same `changeId` again changes
-     * nothing. The owner's brief always counts as changed: the brief note's own saves may have
-     * stored its text already.
+     * starts once its dependencies are done. The brief changes only until the task's first
+     * session starts; after that its requester steers the session with messages. A session
+     * changes only tasks its own task requested. A changed title or brief is a `brief_changed`
+     * journal line with id `changeId`; the same `changeId` again changes nothing. The owner's
+     * brief always counts as changed: the brief note's own saves may have stored its text
+     * already.
      */
     changeBrief: (
       id: TaskId,
@@ -568,11 +569,12 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
       context: Record<string, unknown> = {},
     ): Promise<{ task: Task; brief: NoteItem | null; changed: boolean }> =>
       commit(async (r, out) => {
-        const [existing, session, done, current] = await Promise.all([
+        const [existing, session, done, current, sessions] = await Promise.all([
           mustFind(r, id),
           sessionOf(r, actor),
           r.taskEvents.findById(input.changeId),
           briefOf(r, id),
+          input.brief === undefined ? [] : r.agents.listByTasks([id]),
         ]);
         if (done) {
           if (done.taskId !== id) {
@@ -587,6 +589,9 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
           if (existing.lifecycle !== 'open') {
             throw new InvalidInputError(`Task ${id} is closed`);
           }
+        }
+        if (sessions.length > 0) {
+          throw new InvalidInputError(`Task ${id} has started; its brief no longer changes`);
         }
         const now = clock.now();
         const title =

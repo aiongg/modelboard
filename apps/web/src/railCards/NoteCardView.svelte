@@ -10,7 +10,7 @@
 <div class="body">
   <RailNote
     {note}
-    editing={card.data.text === '' || note.edit}
+    editing={!note.locked && (card.data.text === '' || note.edit)}
     onTextChange={(text: string) => {
       ctx.onNoteText(card.id, text);
     }}

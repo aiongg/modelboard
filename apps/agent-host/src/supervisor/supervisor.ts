@@ -213,7 +213,8 @@ export class WorkerSupervisor implements LinkCommands {
         );
       }
       try {
-        await this.#command(link, workerPaths.messages(), input);
+        // Workers of earlier releases take an agent's message into the running turn only so.
+        await this.#command(link, workerPaths.messages(), { ...input, midTurn: true });
         return;
       } catch (err) {
         // The worker was exiting after going quiet: start a new one.

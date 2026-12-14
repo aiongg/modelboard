@@ -764,8 +764,8 @@ export const UpdateTaskPatch = z
 export type UpdateTaskPatch = z.infer<typeof UpdateTaskPatch>;
 
 /**
- * PUT /api/tasks/:id/brief (the owner): the brief's new text. The task's open session hears of
- * it; the same `changeId` again changes nothing.
+ * PUT /api/tasks/:id/brief (the owner): the brief's new text, until the task's first session
+ * starts; the same `changeId` again changes nothing.
  */
 export const ChangeBriefInput = z.object({
   changeId: TaskEventId,

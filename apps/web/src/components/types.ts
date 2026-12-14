@@ -527,6 +527,8 @@ export interface RailNoteView {
   readonly folded: boolean;
   /** Opens in the editor, e.g. a note just added. */
   readonly edit: boolean;
+  /** Read-only: the brief, once the task's first session started from it. */
+  readonly locked: boolean;
 }
 
 /** A sub-task row in the context rail. */
