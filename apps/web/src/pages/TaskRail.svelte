@@ -20,6 +20,7 @@
     type DiffData,
     type FeedAgent,
     type ItemId,
+    type MockupItem,
     type NoteItem,
     type Task,
     type TaskId,
@@ -89,11 +90,13 @@
     nav: RailNavigation;
     /** The chat the middle column shows. */
     shownChat: AgentId | null;
+    /** Shows a mockup card large over the task view; `nav` sends this task's there itself. */
+    onMockup: (card: MockupItem) => void;
     /** Small screens: 48px tap targets. */
     compact?: boolean;
   }
 
-  let { taskId, nav, shownChat, compact = false }: Props = $props();
+  let { taskId, nav, shownChat, onMockup, compact = false }: Props = $props();
 
   const tasks = getTasksStore();
   const projects = getProjectsStore();
@@ -606,7 +609,7 @@
 {/snippet}
 
 {#if current?.kind === 'task'}
-  <SubTaskRail taskId={current.taskId} onBack={nav.back} {compact} />
+  <SubTaskRail taskId={current.taskId} onBack={nav.back} {onMockup} {compact} />
 {:else}
   <ContextRail
     {view}

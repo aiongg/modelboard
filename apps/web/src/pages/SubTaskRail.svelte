@@ -1,12 +1,12 @@
 <script lang="ts">
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
-  import { taskPath as taskPathOf, type TaskId } from '@modelboard/shared';
+  import { taskPath as taskPathOf, type MockupItem, type TaskId } from '@modelboard/shared';
   import IconButton from '../components/atoms/IconButton.svelte';
   import ProjectKey from '../components/atoms/ProjectKey.svelte';
   import TaskTree from '../components/molecules/TaskTree.svelte';
   import { taskPath } from '../lib/routing/routes.ts';
   import { getProjectsStore, getRouter, getTasksStore } from '../lib/state/context.ts';
-  import { RailNav } from './railNav.svelte.ts';
+  import { RailNav, withMockups } from './railNav.svelte.ts';
   import TaskRail from './TaskRail.svelte';
 
   /**
@@ -16,16 +16,24 @@
   interface Props {
     taskId: TaskId;
     onBack: () => void;
+    /** Shows a mockup card large over the task view. */
+    onMockup: (card: MockupItem) => void;
     compact?: boolean;
   }
 
-  let { taskId, onBack, compact = false }: Props = $props();
+  let { taskId, onBack, onMockup, compact = false }: Props = $props();
 
   const tasks = getTasksStore();
   const projects = getProjectsStore();
   const router = getRouter();
   // What this task's own rail opens (cards, files, deeper tasks) stays in memory here.
-  const nav = new RailNav(() => undefined);
+  const nav = withMockups(
+    new RailNav(() => undefined),
+    (id) => tasks.detail(taskId)?.cards.find((c) => c.id === id),
+    (card) => {
+      onMockup(card);
+    },
+  );
 
   const task = $derived(tasks.task(taskId));
   const project = $derived(task ? projects.displayOf(task.projectId) : undefined);
@@ -72,7 +80,7 @@
   </div>
   <div class="body">
     {#key taskId}
-      <TaskRail {taskId} {nav} shownChat={null} {compact} />
+      <TaskRail {taskId} {nav} shownChat={null} {onMockup} {compact} />
     {/key}
   </div>
 </div>
