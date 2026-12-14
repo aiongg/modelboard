@@ -42,6 +42,7 @@ export const routeStep = (route: Route, context: ShellRouteContext): RouteStep =
   switch (route.kind) {
     case 'home':
     case 'closed':
+    case 'newChat':
       return { kind: 'show', projectId: null };
     case 'task':
       return { kind: 'show', projectId: context.taskProject(route.taskId) ?? null };

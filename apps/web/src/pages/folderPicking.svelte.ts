@@ -35,6 +35,9 @@ export class FolderPicking {
     files: readonly File[];
   } | null>(null);
 
+  /** Wants the project of the next folder opened, instead of a chat in it. */
+  #onOpened: ((id: ProjectId) => void) | null = null;
+
   constructor(
     projects: ProjectsStore,
     machines: MachinesStore,
@@ -68,11 +71,18 @@ export class FolderPicking {
     this.open = true;
   };
 
+  /** Opens the folder picker; the folder opened becomes a project that `onOpened` receives. */
+  pickFor = (onOpened: (id: ProjectId) => void): void => {
+    this.show();
+    this.#onOpened = onOpened;
+  };
+
   setMachine = (id: string): void => {
     this.machine = id;
   };
 
   close = (): void => {
+    this.#onOpened = null;
     this.open = false;
     this.#folders.reset();
   };
@@ -85,8 +95,13 @@ export class FolderPicking {
   openFolder = (path: string): void => {
     void this.#folders.open(path, this.machineId).then((project) => {
       if (project === null) return;
+      const onOpened = this.#onOpened;
       this.close();
       this.#boards.get(project.id).ensureLoaded();
+      if (onOpened) {
+        onOpened(project.id);
+        return;
+      }
       this.#pendingChat = { projectId: project.id, text: '', files: [] };
     });
   };
