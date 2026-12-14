@@ -65,8 +65,10 @@ describe('board tools', () => {
       agent.id,
     );
     const forwarded = forwardedHostTools(() => Promise.resolve({ text: '' }));
+    // The host still runs `report` and `ask` for workers on earlier releases; workers no longer
+    // offer them.
     expect(forwarded.map((t) => [t.name, t.description])).toEqual(
-      tools.map((t) => [t.name, t.description]),
+      tools.filter((t) => !['report', 'ask'].includes(t.name)).map((t) => [t.name, t.description]),
     );
     const create = tools.find((t) => t.name === 'board_create');
     expect(create?.description).toContain('note { text: Markdown text');

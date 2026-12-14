@@ -410,7 +410,8 @@ export class TaskSessions {
         : { kind: signal.ended, at: now, waitsOnChildren: false, proseQuestion: false };
     // Workers on earlier releases stall a turn that ended without a protocol call; turns end
     // that way now.
-    const stall = signal.stall && !ENDED_WITHOUT_CALL.includes(signal.stall.reason) ? signal.stall : null;
+    const stall =
+      signal.stall && !ENDED_WITHOUT_CALL.includes(signal.stall.reason) ? signal.stall : null;
     await tasks.recordTurn(task.id, { lastTurn, stall: stall && this.#stallAt(stall) });
     if (stall) {
       await tasks.appendJournal(task.id, agent.id, 'status_changed', {
@@ -430,7 +431,7 @@ export class TaskSessions {
    * Starts the chat that continues `agent` on its task, once: its handoff closes `agent`.
    */
   async #startNext(agent: Agent, task: Task): Promise<void> {
-    const { repos, tasks, logger } = this.#d;
+    const { repos, logger } = this.#d;
     const latest = await repos.agents.findById(agent.id);
     if (latest?.closedAt !== null || latest.taskId !== task.id) return;
     const scheduled = isHandoffTurn(latest) && latest.handoff?.manual === false;

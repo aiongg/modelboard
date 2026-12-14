@@ -760,5 +760,4 @@ export const forwardedTaskTools = (
 ): HostTool[] =>
   (Object.values(TASK_SPECS) as readonly ForwardedSpec[])
     .filter((spec) => !RETIRED.has(spec.name))
-    .map((spec) => defineHostTool({ ...spec, handler: (args) => run(spec.name, args) }),
-  );
+    .map((spec) => defineHostTool({ ...spec, handler: (args) => run(spec.name, args) }));
