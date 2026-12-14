@@ -1,7 +1,9 @@
 import {
+  DEFAULT_AGENT_TITLE,
   EMPTY_USAGE,
   newAgentId,
   newAskId,
+  newMessageId,
   newItemId,
   newProjectId,
   newTaskId,
@@ -12,13 +14,16 @@ import type {
   BoardEvent,
   ProjectEvent,
   ProjectId,
+  StartTaskSessionInput,
   TaskId,
   Timestamp,
 } from '@modelboard/shared';
 import { mkdirSync } from 'node:fs';
 import { sql } from 'kysely';
+import type { Kysely } from 'kysely';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { latestSession, makeBoardSlotUseCases, makeUseCases, runMigrations } from '../src/index.ts';
+import { makeBoardSlotUseCases, makeUseCases, runMigrations } from '../src/index.ts';
+import { up as upTaskChats } from '../src/infrastructure/db/migrations/0018_task_chats.ts';
 import type { UseCases } from '../src/index.ts';
 import { openTestDatabase } from './database.ts';
 import type { TestDatabase } from './database.ts';
@@ -334,13 +339,12 @@ describe('merging tasks', () => {
       closeSummary: `Merged into ${key}-${String(target.number)}`,
     });
     expect(task).toMatchObject({ parentId: top.id, aliases: [`${key}-${String(source.number)}`] });
-    // The target's session stays live; the source's busy ones stop, the newer one closes.
+    // The source's chats join the target's; its busy ones stop.
     expect(stop).toEqual([old, newer]);
 
     const detail = await useCases.tasks.getTask(target.id);
     expect(detail.sessions.map((s) => s.id)).toEqual([old, live, newer]);
-    expect(latestSession(detail.sessions)?.id).toBe(live);
-    expect(detail.sessions.find((s) => s.id === newer)?.closedAt).not.toBeNull();
+    expect(detail.sessions.every((s) => s.closedAt === null)).toBe(true);
     expect(detail.cards.map((c) => c.id)).toEqual([brief, note]);
     expect(detail.asks.map((a) => a.id)).toEqual([ask.id]);
     expect(detail.children.map((c) => c.id)).toEqual([own.id, other.id]);
@@ -383,7 +387,7 @@ describe('merging tasks', () => {
     );
   });
 
-  it('lets a session merge only tasks it may close, and keeps it live', async () => {
+  it('lets a session merge only tasks it may close', async () => {
     const mine = await create('Mine');
     const caller = await session(mine.id, { status: 'running', createdAt: at(1) });
     const requested = (
@@ -401,7 +405,7 @@ describe('merging tasks', () => {
     const { stop } = await useCases.tasks.mergeTask(requested.id, mine.id, caller);
     expect(stop).toEqual([newer]);
     const { sessions } = await useCases.tasks.getTask(mine.id);
-    expect(latestSession(sessions)?.id).toBe(caller);
+    expect(sessions.map((s) => s.id)).toEqual([caller, newer]);
   });
 
   it('lets a session merge the task above its own into its own', async () => {
@@ -604,5 +608,56 @@ describe('the review fixes', () => {
     expect(fixed?.id).toBe(id);
     expect(fixed?.key).not.toBe(key);
     expect(await useCases.projects.assignMissingKeys()).toEqual([]);
+  });
+});
+
+describe('task chats', () => {
+  const start = (taskId: TaskId, more: Partial<StartTaskSessionInput> = {}) =>
+    useCases.taskSessions.startSession(
+      taskId,
+      { sessionId: newAgentId(), messageId: newMessageId(), ...more },
+      'owner',
+    );
+
+  it('starts a chat while another works, and a handoff continues one chat and closes it', async () => {
+    const task = await create('Fix the stall');
+    const first = await start(task.id, { message: { id: newMessageId(), text: 'Look at it' } });
+    // The host titles it from the owner's message, not from the packet.
+    expect(first.agent.title).toBe(DEFAULT_AGENT_TITLE);
+    expect(first.message.titleText).toBe('');
+    await t.deps.repos.agents.updateRuntime(
+      first.agent.id,
+      { ...first.agent, status: 'running' },
+      first.agent.updatedAt,
+    );
+    await t.deps.repos.agents.setTitleIfDefault(first.agent.id, 'Stall bug', first.agent.updatedAt);
+
+    const second = await start(task.id);
+    expect(second.agent.title).toBe('Fix the stall');
+    expect(second.message.titleText).toBeUndefined();
+
+    const next = await start(task.id, { handoffFrom: first.agent.id });
+    expect(next.agent.title).toBe('Stall bug (part 2)');
+    await expect(start(task.id, { handoffFrom: first.agent.id })).rejects.toThrow(/handed off/);
+    const after = await start(task.id, { handoffFrom: next.agent.id });
+    expect(after.agent.title).toBe('Stall bug (part 3)');
+
+    const sessions = await useCases.taskSessions.sessionsOf(task.id);
+    const open = sessions.filter((s) => s.closedAt === null).map((s) => s.id);
+    expect(open).toEqual([second.agent.id, after.agent.id]);
+  });
+
+  it('migration 0018 closes all but each task’s live session and drops the key from titles', async () => {
+    const task = await create('Plan');
+    const key = `${(await useCases.projects.getProject(projectId)).key}-${String(task.number)}`;
+    const at = (minute: number) => `2026-01-01T00:0${String(minute)}:00.000Z` as Timestamp;
+    const old = await session(task.id, { title: `${key} Plan`, createdAt: at(1) });
+    const live = await session(task.id, { title: `${key} Plan`, createdAt: at(2) });
+    await upTaskChats(database.db as unknown as Kysely<unknown>);
+    const sessions = await useCases.taskSessions.sessionsOf(task.id);
+    expect(sessions.map((s) => [s.id, s.title, s.closedAt])).toEqual([
+      [old, 'Plan', at(2)],
+      [live, 'Plan', null],
+    ]);
   });
 });

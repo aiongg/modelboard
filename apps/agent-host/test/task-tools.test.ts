@@ -410,8 +410,8 @@ describe('task tools', () => {
       'owner',
     );
     const results = await Promise.allSettled([
-      startTaskSession(toolDeps, task.id, {}, 'owner'),
-      startTaskSession(toolDeps, task.id, {}, 'owner'),
+      startTaskSession(toolDeps, task.id, {}, 'system'),
+      startTaskSession(toolDeps, task.id, {}, 'system'),
     ]);
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     const reasons = results.flatMap((r): unknown[] => (r.status === 'rejected' ? [r.reason] : []));

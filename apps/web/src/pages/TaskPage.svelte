@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { isTaskUnread, taskKey, type ItemId, type TaskId } from '@modelboard/shared';
+  import { AgentId, isTaskUnread, taskKey, type ItemId, type TaskId } from '@modelboard/shared';
   import { untrack, type Snippet } from 'svelte';
   import TaskHeader from '../components/organisms/TaskHeader.svelte';
   import TodoStart from '../components/organisms/TodoStart.svelte';
@@ -7,7 +7,7 @@
   import { nowTimestamp } from '../lib/core/clock.ts';
   import { toggleSide } from '../lib/core/shellLayout.ts';
   import { resolveBindings } from '../lib/core/shortcuts.ts';
-  import { taskPath } from '../lib/routing/routes.ts';
+  import { taskChatPath, taskPath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
     getAsksStore,
@@ -19,7 +19,7 @@
     getTextDrafts,
   } from '../lib/state/context.ts';
   import { navKey } from '../lib/state/tasksStore.svelte.ts';
-  import { todoDraftKey } from '../lib/state/textDrafts.svelte.ts';
+  import { newChatDraftKey, todoDraftKey } from '../lib/state/textDrafts.svelte.ts';
   import type { SetPageChrome } from './pageChrome.ts';
   import { PinnedNav } from './pinnedNav.ts';
   import { RailNav, RouteRailNav, type RailNavigation } from './railNav.svelte.ts';
@@ -28,7 +28,10 @@
   import TaskRail from './TaskRail.svelte';
   import { TaskNavViews } from './taskNavViews.ts';
 
-  /** A task's view: header, its live session's chat (or the to-do's start), the context rail. */
+  /**
+   * A task's view: header, one of its chats (`?chat=<id>`, else the newest open one; `?chat=new`
+   * or a to-do: the composer that starts one), the context rail.
+   */
   interface Props {
     taskId: TaskId;
     /** The context rail's toggle, for the header's end. */
@@ -67,14 +70,31 @@
   const task = $derived(tasks.task(taskId));
   const project = $derived(task ? projects.all.get(task.projectId) : undefined);
   const live = $derived(tasks.liveSession(taskId));
-  const starting = $derived(tasks.pendingStart(taskId));
-  /** The session the chat shows: the live one, or the one a send is starting. */
-  const sessionId = $derived(live?.id ?? starting?.sessionId ?? null);
+  /** The chat asked for in the address: one of the task's, `new`, or none. */
+  const chosen = $derived.by((): AgentId | 'new' | null => {
+    const chat = new URLSearchParams(router.search).get('chat');
+    if (chat === 'new') return 'new';
+    const id = AgentId.safeParse(chat);
+    return id.success ? id.data : null;
+  });
+  const starting = $derived(
+    chosen === 'new' ? null : tasks.pendingStart(taskId, chosen ?? undefined),
+  );
+  /** The chat shown: the one chosen, else the newest open one, or the one a send is starting. */
+  const sessionId = $derived.by((): AgentId | null => {
+    if (chosen === 'new') return null;
+    const own = (id: AgentId) =>
+      tasks.agent(id)?.taskId === taskId ||
+      tasks.detail(taskId)?.sessions.some((s) => s.id === id) === true ||
+      starting?.sessionId === id;
+    if (chosen !== null && own(chosen)) return chosen;
+    return live?.id ?? starting?.sessionId ?? null;
+  });
   const brief = $derived(tasks.brief(taskId));
   const ref = $derived(task ? views.refOfTask(task) : null);
   const pinned = $derived(ref !== null && slots.isPinned(ref));
   const dots = $derived(compact ? null : pinnedNav.dots(ref));
-  const draftKey = $derived(todoDraftKey(taskId));
+  const draftKey = $derived(chosen === 'new' ? newChatDraftKey(taskId) : todoDraftKey(taskId));
 
   const chatTask = $derived(
     sessionId === null
@@ -141,8 +161,9 @@
   });
 
   function startSession(text: string) {
-    tasks.start(taskId, undefined, text);
+    const id = tasks.start(taskId, undefined, text);
     drafts.set(draftKey, '');
+    if (chosen === 'new') router.navigate(taskChatPath(taskId, id), { replace: true });
   }
 
   const onKeydown = pinnedNav.keydown(() => ref, resolveBindings(), isMacPlatform());
@@ -189,7 +210,7 @@
 {/snippet}
 
 {#snippet rail()}
-  <TaskRail {taskId} nav={railNav} {compact} />
+  <TaskRail {taskId} nav={railNav} shownChat={sessionId} {compact} />
 {/snippet}
 
 <svelte:head>
@@ -233,10 +254,13 @@
         <SessionChat projectId={task.projectId} agentId={sessionId} task={chatTask} {compact} />
       {/key}
     {:else if task.lifecycle !== 'open'}
-      <p class="center muted">{tasks.detail(taskId) ? 'No session.' : 'Loading…'}</p>
+      <p class="center muted">{tasks.detail(taskId) ? 'No chat.' : 'Loading…'}</p>
     {:else}
       <TodoStart
-        brief={brief?.text ?? null}
+        brief={chosen === 'new' ? null : (brief?.text ?? null)}
+        hint={chosen === 'new'
+          ? 'New chat on this task. Your first message starts it.'
+          : 'No chat yet. Your first message starts one.'}
         draft={drafts.get(draftKey)}
         onDraft={(text: string) => {
           drafts.set(draftKey, text);

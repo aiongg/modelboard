@@ -2,7 +2,6 @@ import type { Clock, ItemUseCases, Repositories, TaskUseCases } from '@modelboar
 import {
   APPROVAL_OPTION_IDS,
   deriveTaskStatus,
-  liveSessionOf,
   isHandoffTurn,
   NOTE_TEXT_MAX,
   newItemId,
@@ -73,7 +72,14 @@ export const SCHEDULED_HANDOFF_NOTE =
 
 type TurnEnded = Extract<WorkerTaskSignal, { kind: 'turn_ended' }>;
 
-const latestOf = (sessions: readonly Agent[]): Agent | undefined => liveSessionOf(sessions);
+/** Of a task's open chats, the one whose last turn ended last. */
+const lastActiveOf = (sessions: readonly Agent[]): Agent | undefined =>
+  sessions
+    .filter((s) => s.closedAt === null)
+    .reduce<Agent | undefined>((last, s) => {
+      const at = s.lastActivityAt ?? s.createdAt;
+      return last && (last.lastActivityAt ?? last.createdAt) >= at ? last : s;
+    }, undefined);
 
 /**
  * Which of the tasks are Reported (design §3): the owner's turn, with nothing asking, in review,
@@ -224,8 +230,8 @@ export class TaskSessions {
   /**
    * Catches up after the host was away, when signals may have been lost: closes the asks of
    * permission requests that are no longer pending, settles the requests still pending whose
-   * asks were answered, and starts the next session of tasks whose latest session handed off
-   * and is done.
+   * asks were answered, and starts the next session of tasks whose last turn was a handoff, from
+   * the open chat that ended it.
    */
   async reconcile(): Promise<void> {
     const { repos, logger } = this.#d;
@@ -277,27 +283,22 @@ export class TaskSessions {
       for (const task of tasks) {
         const lastTurn = task.lastTurn;
         if (lastTurn?.kind !== 'handoff') continue;
-        const latest = latestOf(sessions.filter((s) => s.taskId === task.id));
-        if (latest?.status !== 'idle' || latest.createdAt > lastTurn.at) continue;
-        await this.#serial(latest.id, () => this.#startNext(latest, task));
+        const last = lastActiveOf(sessions.filter((s) => s.taskId === task.id));
+        if (last?.status !== 'idle' || last.createdAt > lastTurn.at) continue;
+        await this.#serial(last.id, () => this.#startNext(last, task));
       }
     } catch (err) {
       logger.error({ err }, 'catching up on task sessions failed');
     }
   }
 
-  /** Marks the tasks whose latest session has been working without output for too long. */
+  /** Marks the tasks with an open chat that has been working without output for too long. */
   async sweep(): Promise<void> {
     const { repos, clock, logger } = this.#d;
     try {
       const now = Date.parse(clock.now());
-      const running = (await repos.agents.listByStatus(['running'])).filter(
-        (a) => a.taskId !== null,
-      );
-      const taskIds = [...new Set(running.flatMap((a) => (a.taskId === null ? [] : [a.taskId])))];
-      const sessions = await repos.agents.listByTasks(taskIds);
-      const working = running.filter(
-        (a) => latestOf(sessions.filter((s) => s.taskId === a.taskId))?.id === a.id,
+      const working = (await repos.agents.listByStatus(['running'])).filter(
+        (a) => a.taskId !== null && a.closedAt === null,
       );
       const ids = new Set(working.map((a) => a.id));
       for (const id of this.#lastOutput.keys()) if (!ids.has(id)) this.#lastOutput.delete(id);
@@ -430,13 +431,12 @@ export class TaskSessions {
   }
 
   /**
-   * Starts the session after `agent` on its task, once: only while `agent` is still the task's
-   * latest session.
+   * Starts the chat that continues `agent` on its task, once: its handoff closes `agent`.
    */
   async #startNext(agent: Agent, task: Task): Promise<void> {
     const { repos, tasks, logger } = this.#d;
-    const latest = latestOf(await repos.agents.listByTasks([task.id]));
-    if (latest?.id !== agent.id) return;
+    const latest = await repos.agents.findById(agent.id);
+    if (latest?.closedAt !== null || latest.taskId !== task.id) return;
     await tasks.appendJournal(task.id, agent.id, 'session_ended', { reason: 'handoff' });
     const scheduled = isHandoffTurn(latest) && latest.handoff?.manual === false;
     try {

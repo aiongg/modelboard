@@ -1,6 +1,7 @@
 import {
   AGENT_TITLE_MAX,
   AgentId,
+  DEFAULT_AGENT_TITLE,
   HandoffData,
   liveSessionOf,
   newTaskEventId,
@@ -45,9 +46,6 @@ export class SessionLimitError extends InvalidInputError {
   }
 }
 
-/** A session that is doing something; a new one must not start beside it, only supersede an idle or failed one. */
-const BUSY: ReadonlySet<string> = new Set(['running', 'queued', 'awaiting_permission']);
-
 /**
  * The tree a task counts in for the start budget: the top of its requester-or-parent chain;
  * a tree a chat made counts as that chat's, so a chat's top-level tasks share one budget.
@@ -81,32 +79,42 @@ const checkBudget = async (r: Repositories, task: Task, actor: Actor): Promise<v
 };
 
 /**
- * Whether a session may start beside the task's sessions: as a handoff from the latest, or
- * when the latest is idle or failed (the new one supersedes it). Throws otherwise.
+ * The chat a handoff continues: an open session of the task. Its handoff closes it, so it hands
+ * off once. Throws otherwise.
  */
-const checkStart = (
-  id: TaskId,
-  sessions: readonly Agent[],
-  handoffFrom: AgentId | undefined,
-): Agent | undefined => {
-  const latest = latestSession(sessions);
-  if (handoffFrom !== undefined) {
-    if (latest?.id !== handoffFrom) {
-      throw new InvalidInputError('A handoff comes from the task’s latest session');
-    }
-    return latest;
+const checkHandoff = (sessions: readonly Agent[], handoffFrom: AgentId): Agent => {
+  const from = sessions.find((s) => s.id === handoffFrom);
+  if (!from) throw new InvalidInputError('A handoff comes from a session of the task');
+  if (from.closedAt !== null) {
+    throw new InvalidInputError('That session handed off already or was closed');
   }
-  // One that has not had a turn yet is starting: its first message is on the way.
-  const starting = latest?.turnStartedAt === null && latest.lastActivityAt === null;
-  if (latest && (BUSY.has(latest.status) || starting)) {
-    throw new ConflictError('task', id, 'its session is working; send it a message');
-  }
-  return undefined;
+  return from;
 };
 
 /** The task's live session (`liveSessionOf`): the one messages to the task go to. */
 export const latestSession = (sessions: readonly Agent[]): Agent | undefined =>
   liveSessionOf(sessions);
+
+const PART = / \(part (\d+)\)$/;
+
+/** "Fix the stall (part 2)" for the chat after "Fix the stall", "… (part 3)" after that. */
+export const partTitle = (title: string): string => {
+  const match = PART.exec(title);
+  const n = match ? Number(match[1]) + 1 : 2;
+  const base = match ? title.slice(0, match.index) : title;
+  const suffix = ` (part ${String(n)})`;
+  return base.slice(0, AGENT_TITLE_MAX - suffix.length).trimEnd() + suffix;
+};
+
+/**
+ * A new chat's title: a handoff's continues its source's; a chat the owner starts with a message
+ * is titled from that message by the host; else the task's title.
+ */
+const chatTitle = (task: Task, from: Agent | undefined, ownerMessage: boolean): string => {
+  if (from && from.title !== DEFAULT_AGENT_TITLE) return partTitle(from.title);
+  if (ownerMessage) return DEFAULT_AGENT_TITLE;
+  return task.title.slice(0, AGENT_TITLE_MAX);
+};
 
 /** Who the first message of a session comes from: the owner's start, or the starting session. */
 const sourceOf = (actor: Actor): MessageSource => (isSession(actor) ? { agentId: actor } : 'user');
@@ -114,8 +122,16 @@ const sourceOf = (actor: Actor): MessageSource => (isSession(actor) ? { agentId:
 export interface StartedSession {
   agent: Agent;
   created: boolean;
-  /** The first message, for the caller to send to the agent host. */
-  message: { messageId: StartTaskSessionInput['messageId']; text: string; source: MessageSource };
+  /**
+   * The first message, for the caller to send to the agent host. `titleText` '': the host titles
+   * the chat from the owner's message that follows, not from the packet.
+   */
+  message: {
+    messageId: StartTaskSessionInput['messageId'];
+    text: string;
+    source: MessageSource;
+    titleText?: string;
+  };
 }
 
 export const makeTaskSessionUseCases = ({
@@ -143,7 +159,8 @@ export const makeTaskSessionUseCases = ({
 
   /**
    * The task packet as Markdown. For a new session it adds the answers and messages since the
-   * previous session started, the last handoff, and `note`.
+   * previous session started (the one it continues, by `handoffFrom`), the last handoff (that
+   * one's), and `note`.
    */
   const packet = async (
     id: TaskId,
@@ -151,6 +168,7 @@ export const makeTaskSessionUseCases = ({
     note: string | null = null,
     /** The session the packet is for, when it exists already. */
     forSession?: AgentId,
+    handoffFrom?: AgentId,
   ): Promise<string> => {
     const [task, cards, asks, children, dependencies, sessions, journal] = await Promise.all([
       repos.tasks.findById(id),
@@ -186,10 +204,24 @@ export const makeTaskSessionUseCases = ({
           superseded: superseded.has(c.id),
         };
       });
-    const previous = latestSession(sessions.filter((s) => s.id !== forSession));
+    // The chat this one continues, else the newest before it: what came after is new to this one.
+    const own = sessions.find((s) => s.id === forSession);
+    const previous =
+      sessions.find((s) => s.id === handoffFrom) ??
+      sessions
+        .filter((s) => s.id !== forSession && (own === undefined || s.createdAt < own.createdAt))
+        .reduce<Agent | undefined>(
+          (last, s) => (last && last.createdAt >= s.createdAt ? last : s),
+          undefined,
+        );
     const after = (at: Timestamp | null): boolean =>
       at !== null && (previous === undefined || at > previous.createdAt);
-    const handoffCard = [...cards].reverse().find((c) => c.kind === 'handoff');
+    const handoffCard = [...cards]
+      .reverse()
+      .find(
+        (c) =>
+          c.kind === 'handoff' && (handoffFrom === undefined || c.sourceSessionId === handoffFrom),
+      );
     const messages: PacketMessage[] = journal
       .filter((e: TaskEvent) => e.type === 'message_received' && after(e.at))
       .map((e) => ({
@@ -239,9 +271,10 @@ export const makeTaskSessionUseCases = ({
       ),
 
     /**
-     * Starts a session on the task: the agent (with `taskId` and `role`) and the
-     * first message, which the caller sends. A task has one live session, so a task with
-     * sessions takes a new one only as a handoff from its latest. Idempotent on `sessionId`.
+     * Starts a chat on the task: the agent (with `taskId` and `role`) and the first message,
+     * which the caller sends. A task has any number of open chats: the owner starts one at any
+     * time, others only its first; a handoff continues one and closes it. Idempotent on
+     * `sessionId`.
      * `defaults` are used where the input leaves model, effort or account out, before the
      * handoff source's and the settings'.
      */
@@ -268,15 +301,17 @@ export const makeTaskSessionUseCases = ({
           created: false,
           message: {
             messageId: input.messageId,
-            text: await packet(id, true, note, existing.id),
+            text: await packet(id, true, note, existing.id, input.handoffFrom),
             source: sourceOf(actor),
+            ...(input.message && { titleText: '' }),
           },
         };
       }
       if (task.lifecycle !== 'open') throw new InvalidInputError(`Task ${id} is closed`);
-      const from = checkStart(id, sessions, input.handoffFrom);
+      const from =
+        input.handoffFrom === undefined ? undefined : checkHandoff(sessions, input.handoffFrom);
       // Composed before anything is stored, so it reads what came before this session.
-      const text = await packet(id, true, note);
+      const text = await packet(id, true, note, undefined, input.handoffFrom);
       const model = input.model ?? defaults.model ?? from?.model ?? settings.defaultModel;
       const effort = input.effort ?? defaults.effort ?? from?.effort ?? settings.defaultEffort;
       const account =
@@ -291,15 +326,25 @@ export const makeTaskSessionUseCases = ({
         if (!project) throw new NotFoundError('project', task.projectId);
         // Again inside the transaction: a concurrent start may have won.
         const current = await r.agents.listByTasks([id]);
-        checkStart(id, current, input.handoffFrom);
+        if (input.handoffFrom !== undefined) checkHandoff(current, input.handoffFrom);
+        // Agents and the host start a task's first chat (two may race); the owner starts any.
+        else if (actor !== 'owner' && current.length > 0) {
+          throw new ConflictError('task', id, 'it has a session already; send it a message');
+        }
         if (current.length === 0) await checkBudget(r, task, actor);
         const now = clock.now();
-        const key = taskKey(project.key, task.number);
+        if (from) {
+          await r.agents.setClosed(from.id, now, now);
+          out.push([
+            task.projectId,
+            { type: 'agent.upserted', agent: { ...from, closedAt: now, updatedAt: now } },
+          ]);
+        }
         const agent = buildAgent(
           {
             id: input.sessionId,
             projectId: task.projectId,
-            title: `${key} ${task.title}`.slice(0, AGENT_TITLE_MAX),
+            title: chatTitle(task, from, input.message !== undefined),
             model,
             effort,
             account,
@@ -333,7 +378,12 @@ export const makeTaskSessionUseCases = ({
       return {
         agent,
         created: true,
-        message: { messageId: input.messageId, text, source: sourceOf(actor) },
+        message: {
+          messageId: input.messageId,
+          text,
+          source: sourceOf(actor),
+          ...(input.message && { titleText: '' }),
+        },
       };
     },
 

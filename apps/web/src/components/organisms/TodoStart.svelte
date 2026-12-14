@@ -2,19 +2,18 @@
   import Markdown from '../atoms/Markdown.svelte';
   import Composer from '../molecules/Composer.svelte';
 
-  /**
-   * A to-do's main column: its brief, "No session yet", and the composer whose first message
-   * starts session 1.
-   */
+  /** A main column whose composer's first message starts a chat on the task: a to-do's, or a new chat's. */
   interface Props {
     brief: string | null;
+    /** What the first message does. */
+    hint: string;
     draft: string;
     onDraft: (text: string) => void;
-    /** Starts the session with the text as its first message after the packet. */
+    /** Starts the chat with the text as its first message after the packet. */
     onStart: (text: string) => void;
   }
 
-  let { brief, draft, onDraft, onStart }: Props = $props();
+  let { brief, hint, draft, onDraft, onStart }: Props = $props();
 </script>
 
 <div class="todo">
@@ -22,7 +21,7 @@
     {#if brief}
       <div class="brief"><Markdown source={brief} /></div>
     {/if}
-    <p class="none">No session yet. Your first message starts one.</p>
+    <p class="none">{hint}</p>
   </div>
   <div class="footer">
     <Composer

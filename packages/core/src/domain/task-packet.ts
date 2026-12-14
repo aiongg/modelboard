@@ -47,7 +47,7 @@ export interface TaskPacketInput {
 }
 
 const PROTOCOL_REMINDER =
-  'You work on this task as its session. End every turn with exactly one of report() (where ' +
+  'You work on this task as one of its sessions. End every turn with exactly one of report() (where ' +
   'things stand), ask() (you need an answer), close() (done, with evidence cards) or ' +
   'handoff() (your context is running out). Keep three short notes on the task and update ' +
   "them as you work: `# Brief` (what is wanted, a few lines; the owner's brief if there is " +

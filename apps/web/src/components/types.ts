@@ -529,7 +529,7 @@ export interface RailNoteView {
   readonly text: string;
   /** The task's first note. */
   readonly brief: boolean;
-  /** Who changed it last: "You", "Session 2". */
+  /** Who changed it last: "You", a chat's title. */
   readonly who: string;
   /** "3 h ago". */
   readonly when: string;
@@ -563,15 +563,17 @@ export interface RailCardRow {
   readonly version: number;
 }
 
-/** A session of the task in the rail's Chats list. */
-export interface RailSessionRow {
+/** A chat of the task in the rail's Chats list. */
+export interface RailChatRow {
   readonly id: AgentId;
-  /** "Session 2 · Opus · implementer". */
-  readonly label: string;
-  /** "this conversation", "ended 3 h ago". */
-  readonly detail: string;
-  /** The session the chat column shows. */
-  readonly live: boolean;
+  readonly title: string;
+  /** "working", "needs you", "failed"; idle chats show none. */
+  readonly status: string;
+  readonly tone: StatusTone;
+  /** Since its last activity: "5m". */
+  readonly age: string;
+  /** The chat the middle column shows. */
+  readonly current: boolean;
 }
 
 /** A line of the task's journal. */
@@ -602,7 +604,7 @@ export interface ContextRailView {
   readonly starting: boolean;
   readonly starred: boolean;
   readonly ownerReview: boolean;
-  /** A live session that can be asked for a handoff now. */
+  /** The chat shown is open and can be asked for a handoff now. */
   readonly canHandOff: boolean;
   /** The task's key, `MD-39`. */
   readonly key: string;
@@ -612,7 +614,10 @@ export interface ContextRailView {
   readonly agentSubTasks: readonly RailTaskRow[];
   readonly cards: readonly RailCardRow[];
   readonly dependencies: readonly RailTaskRow[];
-  readonly sessions: readonly RailSessionRow[];
+  /** Open chats, latest activity first. */
+  readonly chats: readonly RailChatRow[];
+  /** Chats that handed off or were closed, latest first. */
+  readonly closedChats: readonly RailChatRow[];
   /** Newest first. */
   readonly journal: readonly RailJournalLine[];
   /** The task's cards, sessions and journal have not been read yet. */
@@ -630,6 +635,10 @@ export interface ContextRailActions {
   readonly onStar: (starred: boolean) => void;
   readonly onOwnerReview: (ownerReview: boolean) => void;
   readonly onHandOff: () => void;
+  /** Shows the chat in the middle column. */
+  readonly onOpenChat: (id: AgentId) => void;
+  /** Shows the composer that starts a new chat on the task. */
+  readonly onNewChat: () => void;
   /** Merges the task into `into`: its chats, cards and sub-tasks move there. */
   readonly onMerge: (into: TaskId) => void;
   readonly onOpen: OpenInRail;

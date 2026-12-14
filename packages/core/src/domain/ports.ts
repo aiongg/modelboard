@@ -113,7 +113,7 @@ export interface AgentRepository {
   /** Agents in any project whose status is one of `statuses`. */
   listByStatus(statuses: readonly AgentStatus[]): Promise<Agent[]>;
   /**
-   * Idle open chats and idle latest sessions of open tasks, whose last turn ended in
+   * Idle open chats, those of open tasks included, whose last turn ended in
    * (`endedAfter`, `endedBefore`], with at least `minContextTokens` of context, and whose last
    * turn was not a handoff.
    */

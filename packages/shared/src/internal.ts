@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { MessageFields, messageHasContent, PermissionDecisionInput } from './api.ts';
+import {
+  MESSAGE_TEXT_MAX,
+  MessageFields,
+  messageHasContent,
+  PermissionDecisionInput,
+} from './api.ts';
 import { AgentEntryKind, MessageSource, PickupSnapshot } from './agent-entry.ts';
 import { BoardEvent, ProjectEvent } from './events.ts';
 import type { AgentId, PermissionRequestId } from './ids.ts';
@@ -64,11 +69,14 @@ export type TranscriptEndQuery = z.infer<typeof TranscriptEndQuery>;
  * POST /internal/agents/:id/messages. A pickup's first message may be empty. `handoff`: a
  * handoff request the user asked for, `text` its instruction; it runs as a turn of its own.
  * Workers on earlier releases ignore the field and run the instruction as a plain message.
+ * `titleText`: what an untitled agent is titled from instead of `text`; '' for none (a task
+ * packet, when the owner's own message follows).
  */
 export const InternalMessageInput = MessageFields.extend({
   source: MessageSource,
   pickup: PickupSnapshot.optional(),
   handoff: z.boolean().optional(),
+  titleText: z.string().max(MESSAGE_TEXT_MAX).optional(),
 }).refine((input) => messageHasContent(input) || input.pickup !== undefined, {
   error: 'A message needs text or an attachment',
 });

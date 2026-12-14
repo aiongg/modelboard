@@ -221,7 +221,7 @@ export const TASK_SPECS = {
   message: {
     name: TASK_TOOL_NAMES.message,
     description:
-      'Message the live session of another task. A task you requested gets a session started ' +
+      'Message the newest open session of another task. A task you requested gets a session started ' +
       'if it has none. The same limits as agent_send apply; do not keep a back-and-forth going.',
     inputShape: { taskId: TaskId, text: z.string().trim().min(1).max(MESSAGE_TEXT_MAX) },
   },
@@ -632,7 +632,7 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
           const sessions = await deps.taskSessions.sessionsOf(taskId);
           const live = latestSession(sessions);
           const from = caller.taskId === null ? `chat ${agentId}` : `task session ${agentId}`;
-          if (live?.id === agentId) return failed('That is your own task.');
+          if (caller.taskId === taskId) return failed('That is your own task.');
           if (live === undefined) {
             if (caller.taskId === null || task.requesterId !== caller.taskId) {
               return failed(

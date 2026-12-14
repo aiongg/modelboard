@@ -314,7 +314,7 @@ export class SessionManager {
               input.pickup ?? null,
               images,
             ),
-            titleText: input.text === '' ? titles.join('\n') : input.text,
+            titleText: input.titleText ?? (input.text === '' ? titles.join('\n') : input.text),
             ...(quoted && { hops: quoted.hops }),
           };
     if (input.source === 'user' && (await this.#sendMidTurn(agent.id, state, message, mark))) {

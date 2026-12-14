@@ -143,8 +143,8 @@ export class TasksStore {
   }
 
   /**
-   * The task's newest session: the one its chat shows. The feed carries no sessions of a closed
-   * task, so those come from the task's detail.
+   * The task's newest open chat: the one its view shows unless another is chosen. The feed
+   * carries no sessions of a closed task, so those come from the task's detail.
    */
   liveSession(id: TaskId): FeedAgent | undefined {
     return newestSession(this.sessionsOf(id)) ?? newestSession(this.detail(id)?.sessions ?? []);
@@ -248,8 +248,8 @@ export class TasksStore {
   }
 
   /**
-   * Starts the to-do's first session, `note` added to its packet. Returns the session's id; it
-   * shows once the server has it.
+   * Starts a chat on the task, `note` added to its packet. Returns the chat's id; it shows once
+   * the server has it.
    */
   start(id: TaskId, note?: string, message?: string): AgentId {
     const sessionId = newAgentId();
@@ -265,10 +265,16 @@ export class TasksStore {
     return sessionId;
   }
 
-  /** The start of the task's session that is on its way to the server, if any. */
-  pendingStart(id: TaskId): StartTaskSessionInput | null {
+  /** A start of a chat on the task that is on its way to the server: `sessionId`'s, else any. */
+  pendingStart(id: TaskId, sessionId?: AgentId): StartTaskSessionInput | null {
     for (const w of this.#deps.writes.pending) {
-      if (w.kind === 'start' && w.taskId === id) return w.input;
+      if (
+        w.kind === 'start' &&
+        w.taskId === id &&
+        (sessionId === undefined || w.input.sessionId === sessionId)
+      ) {
+        return w.input;
+      }
     }
     return null;
   }
