@@ -44,6 +44,8 @@
     onNeedCommands: () => void;
     /** Controls in the row under the field, after the paperclip, e.g. the model picker. */
     toolbar?: Snippet | undefined;
+    /** Replaces the default placeholder. */
+    placeholder?: string | undefined;
   }
 
   let {
@@ -61,6 +63,7 @@
     commands,
     onNeedCommands,
     toolbar,
+    placeholder,
   }: Props = $props();
 
   const coarse = new MediaQuery('(pointer: coarse)', false);
@@ -244,7 +247,7 @@
       data-primary-field
       rows="1"
       maxlength={MESSAGE_TEXT_MAX}
-      placeholder={running ? 'Queue a message' : 'Message the agent'}
+      placeholder={placeholder ?? (running ? 'Queue a message' : 'Message the agent')}
       aria-label="Message"
       enterkeyhint={enterSends ? 'send' : 'enter'}
       aria-autocomplete="list"

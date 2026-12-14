@@ -643,3 +643,12 @@ export interface ContextRailActions {
   readonly onMerge: (into: TaskId) => void;
   readonly onOpen: OpenInRail;
 }
+
+/** An open task a new chat can go on. */
+export interface NewChatTaskView {
+  readonly id: TaskId;
+  readonly projectKey: string;
+  readonly color: ProjectColor;
+  readonly number: number;
+  readonly title: string;
+}

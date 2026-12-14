@@ -1,6 +1,6 @@
 import type { AgentId, ItemId, ProjectId, TaskId } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
-import { parseRoute, routePath, type Route } from './routes.ts';
+import { newChatPath, parseNewChatSearch, parseRoute, routePath, type Route } from './routes.ts';
 
 const projectId = '6f1c2a4e-1b2c-4d5e-8f90-123456789abc' as ProjectId;
 const agentId = '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d' as AgentId;
@@ -73,5 +73,26 @@ describe('routes', () => {
     for (const path of [...paths, `/p/${projectId}/a/nope`, `/p/${projectId}/n/nope`]) {
       expect(parseRoute(path)).toEqual({ kind: 'not_found', path });
     }
+  });
+});
+
+describe('new chat route', () => {
+  const project = projectId;
+  const task = taskId;
+
+  it('keeps project, task and slot in its query', () => {
+    expect(parseRoute('/new')).toEqual({ kind: 'newChat' });
+    const path = newChatPath({ project, task, slot: 3 });
+    expect(parseNewChatSearch(path.split('?')[1] ?? '')).toEqual({ project, task, slot: 3 });
+  });
+
+  it('reads a missing or bad query as the defaults', () => {
+    expect(parseNewChatSearch('')).toEqual({ project: null, task: '', slot: null });
+    expect(parseNewChatSearch('project=x&task=y&slot=-1')).toEqual({
+      project: null,
+      task: '',
+      slot: null,
+    });
+    expect(parseNewChatSearch('task=new').task).toBe('new');
   });
 });
