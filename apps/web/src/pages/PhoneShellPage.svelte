@@ -162,8 +162,14 @@
     return rail.target === null ? path : `${path}?${railSearch(null)}`;
   });
 
+  /** A task's or chat's own screen sits under home: its back opens home, whatever opened it. */
+  const underHome = $derived(
+    (page.kind === 'task' && rail === null && mockup === null) || page.kind === 'chatView',
+  );
+
   function back() {
-    goBack(router, parent);
+    if (underHome) router.goTo(boardPath());
+    else goBack(router, parent);
   }
 
   /** A sub-task's own screen (no rail, no mockup) has an up arrow to its parent in place of back. */
