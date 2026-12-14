@@ -499,6 +499,15 @@ export interface LoadedTileSlot extends BoardTileSlot {
 }
 
 /** A project in the project filter. */
+/** A folder of the new chat screen's project, which the chat can work in. */
+export interface NewChatFolderView {
+  readonly id: ProjectId;
+  /** `~/…` on its own machine. */
+  readonly path: string;
+  /** The machine's name; null for this computer. */
+  readonly machine: string | null;
+}
+
 export interface ProjectOptionView {
   readonly id: ProjectId;
   readonly key: string;

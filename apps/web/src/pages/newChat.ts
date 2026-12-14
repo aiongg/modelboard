@@ -51,9 +51,10 @@ export const titleOf = (text: string): string =>
     .slice(0, TASK_TITLE_MAX);
 
 /**
- * Starts what the new chat screen sends `text` to, with `config`'s model and effort: a chat
- * (`task` ''), a new task titled by its first line, or a chat on an open task. `slot` pins a new
- * chat or task on the board. Returns the path to open.
+ * Starts what the new chat screen sends `text` to, with `config`'s model and effort: a chat in
+ * `folder` (`task` ''), a new task there titled by its first line, or a chat on an open task,
+ * which runs on the task's own machine. `slot` pins a new chat or task on the board. Returns the
+ * path to open.
  */
 export const startFromScreen = (
   deps: {
@@ -65,7 +66,7 @@ export const startFromScreen = (
     readonly slots: BoardSlotsStore;
   },
   choice: {
-    readonly projectId: ProjectId;
+    readonly folder: ProjectId;
     readonly task: TaskId | 'new' | '';
     readonly slot: number | null;
   },
@@ -73,9 +74,7 @@ export const startFromScreen = (
   config: ChatConfig,
 ): string => {
   const { projects, tasks, slots } = deps;
-  const { task, slot } = choice;
-  // A combined project starts its chat or task in this instance's folder, else the latest.
-  const folder = projects.folderFor(choice.projectId);
+  const { folder, task, slot } = choice;
   const machine = projects.machineOf(folder);
   if (task === '') {
     const id = deps.boards.get(folder).createChat({
@@ -97,7 +96,7 @@ export const startFromScreen = (
 };
 
 /**
- * Saves `text` as a to-do in `projectId`: a top-level task titled by its first line with the whole
+ * Saves `text` as a to-do in `folder`: a top-level task titled by its first line with the whole
  * text as its brief, and no session. `slot` pins it on the board.
  */
 export const saveTodo = (
@@ -106,17 +105,30 @@ export const saveTodo = (
     readonly tasks: TasksStore;
     readonly slots: BoardSlotsStore;
   },
-  projectId: ProjectId,
+  folder: ProjectId,
   text: string,
   slot: number | null,
 ): TaskId => {
-  const folder = deps.projects.folderFor(projectId);
   const id = deps.tasks.create(folder, titleOf(text), text);
   if (slot !== null) {
     deps.slots.place({ kind: 'task', id, machine: deps.projects.machineOf(folder) }, slot);
   }
   return id;
 };
+
+/**
+ * The folder the new chat screen starts in, in the group of `primary`: `asked` when it is one of
+ * the group's folders (the project of the task or chat "+" was pressed on, or the folder chosen),
+ * else the folder new chats of the group start in.
+ */
+export const screenFolder = (
+  projects: Pick<ProjectsStore, 'membersOf' | 'folderFor'>,
+  primary: ProjectId,
+  asked: ProjectId | null,
+): ProjectId =>
+  asked !== null && projects.membersOf(primary).includes(asked)
+    ? asked
+    : projects.folderFor(primary);
 
 /** Where the shell finds the project of the task or chat on screen. */
 export interface OpenItemProjects {

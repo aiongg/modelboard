@@ -7,7 +7,11 @@
   } from '@modelboard/shared';
   import { untrack } from 'svelte';
   import NewChatScreen from '../components/organisms/NewChatScreen.svelte';
-  import type { NewChatTaskView, ProjectOptionView } from '../components/types.ts';
+  import type {
+    NewChatFolderView,
+    NewChatTaskView,
+    ProjectOptionView,
+  } from '../components/types.ts';
   import { newChatPath, parseNewChatSearch, taskPath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
@@ -26,6 +30,7 @@
   import {
     parseChatConfig,
     saveTodo,
+    screenFolder,
     serializeChatConfig,
     startFromScreen,
     type ChatConfig,
@@ -90,10 +95,38 @@
     choice.task === 'new' || taskOptions.some((t) => t.id === choice.task) ? choice.task : '',
   );
 
-  // The machine's defaults until the user picks a model or effort; the pick is kept with the draft.
-  const machineSettings = $derived(
-    settings.of(projectId === null ? null : projects.machineOf(projects.folderFor(projectId))),
+  // The folder the chat or new task starts in; the URL keeps it, so the machine chosen survives a
+  // reload. A chat on an open task runs where the task lives.
+  const chosenFolder = $derived(
+    projectId === null ? null : screenFolder(projects, projectId, choice.project),
   );
+  const folder = $derived(
+    task !== 'new' && task !== '' ? (tasks.task(task)?.projectId ?? null) : chosenFolder,
+  );
+  const machine = $derived(folder === null ? null : projects.machineOf(folder));
+  // Every folder of the project; only the open task's while one is chosen.
+  const folderOptions = $derived<NewChatFolderView[]>(
+    (projectId === null
+      ? []
+      : task !== 'new' && task !== ''
+        ? [folder]
+        : projects.membersOf(projectId)
+    ).flatMap((id) => {
+      const p = id === null ? undefined : projects.all.get(id);
+      return p
+        ? [
+            {
+              id: p.id,
+              path: projects.pathOf(p),
+              machine: projects.machineLabel(projects.machineOf(p.id)),
+            },
+          ]
+        : [];
+    }),
+  );
+
+  // The machine's defaults until the user picks a model or effort; the pick is kept with the draft.
+  const machineSettings = $derived(settings.of(machine));
   const config = $derived<ChatConfig>(
     parseChatConfig(drafts.get(NEW_CHAT_SCREEN_CONFIG_KEY)) ?? {
       model: machineSettings.settings.defaultModel,
@@ -112,7 +145,7 @@
 
   // The chosen project's board is wanted by the chat that starts.
   $effect(() => {
-    const id = projectId === null ? null : projects.folderFor(projectId);
+    const id = folder;
     if (id !== null) {
       untrack(() => {
         boards.get(id).ensureLoaded();
@@ -123,7 +156,7 @@
   const show = (next: { project?: ProjectId | null; task?: TaskId | 'new' | '' }) => {
     router.navigate(
       newChatPath({
-        project: next.project ?? projectId,
+        project: next.project ?? chosenFolder,
         task: next.task ?? '',
         slot: choice.slot,
       }),
@@ -132,10 +165,10 @@
   };
 
   function send(text: string): boolean {
-    if (projectId === null || text.trim() === '') return false;
+    if (folder === null || text.trim() === '') return false;
     const target = startFromScreen(
       { projects, boards, settings, tasks, agents, slots },
-      { projectId, task, slot: choice.slot },
+      { folder, task, slot: choice.slot },
       text,
       config,
     );
@@ -145,8 +178,8 @@
   }
 
   function saveAsTodo(text: string): boolean {
-    if (projectId === null || task !== 'new' || text.trim() === '') return false;
-    const id = saveTodo({ projects, tasks, slots }, projectId, text, choice.slot);
+    if (folder === null || task !== 'new' || text.trim() === '') return false;
+    const id = saveTodo({ projects, tasks, slots }, folder, text, choice.slot);
     clearDraft();
     router.navigate(taskPath(id), { replace: true });
     return true;
@@ -181,6 +214,21 @@
   }}
   onTask={(next: TaskId | 'new' | '') => {
     show({ task: next });
+  }}
+  folders={folderOptions}
+  {folder}
+  folderFixed={task !== 'new' && task !== ''}
+  onFolder={(id: ProjectId) => {
+    show({ project: id, task });
+  }}
+  onAddFolder={() => {
+    onOpenFolder((id: ProjectId) => {
+      // The folder joins the project, as combining folders in the settings does.
+      if (projectId !== null && !projects.membersOf(projectId).includes(id)) {
+        void settings.update({ projectLinks: { [id]: projectId } });
+      }
+      show({ project: id, task });
+    });
   }}
   onOpenFolder={() => {
     onOpenFolder((id: ProjectId) => {

@@ -7,6 +7,7 @@ import {
   openItemProject,
   parseChatConfig,
   saveTodo,
+  screenFolder,
   serializeChatConfig,
   startFromScreen,
 } from './newChat.ts';
@@ -21,13 +22,13 @@ it('saves a draft as a top-level to-do with the text as its brief and starts no 
   const folder = newProjectId();
   const placed: unknown[] = [];
   const deps = {
-    projects: { folderFor: () => folder, machineOf: () => null },
+    projects: { machineOf: () => null },
     tasks,
     slots: { place: (ref: unknown, index: number) => placed.push([ref, index]) },
   } as never;
   const text = '\nFix the login timeout\n\nIt logs out after a minute on phones.';
 
-  const id = saveTodo(deps, newProjectId(), text, 3);
+  const id = saveTodo(deps, folder, text, 3);
 
   expect(pushed).toHaveLength(1);
   expect(pushed[0]).toMatchObject({
@@ -49,6 +50,57 @@ it('defaults a new chat to the project of the task or chat on screen', () => {
   expect(openItemProject(parseRoute('/'), open)).toBeNull();
 });
 
+it('starts in the folder of the task or chat on screen, else the project’s usual one', () => {
+  const here = newProjectId();
+  const onM2 = newProjectId();
+  const elsewhere = newProjectId();
+  const projects = { membersOf: () => [here, onM2], folderFor: () => here };
+
+  expect(screenFolder(projects, here, onM2)).toBe(onM2);
+  expect(screenFolder(projects, here, null)).toBe(here);
+  expect(screenFolder(projects, here, elsewhere)).toBe(here);
+});
+
+it('creates a new task, and starts a chat, in the chosen machine’s folder', () => {
+  const pushed: TaskWrite[] = [];
+  const tasks = new TasksStore({
+    writes: { pending: [], push: (w: TaskWrite) => pushed.push(w) },
+    machineOf: () => 'm2',
+    opened: { loadAll: () => [], save: () => undefined, remove: () => undefined },
+  } as never);
+  const onM2 = newProjectId();
+  const boardsOf: unknown[] = [];
+  const settingsOf: unknown[] = [];
+  const placed: unknown[] = [];
+  const deps = {
+    projects: { machineOf: (id: unknown) => (id === onM2 ? 'm2' : null) },
+    settings: {
+      of: (machine: unknown) => {
+        settingsOf.push(machine);
+        return { settings: { defaultModel: 'opus', defaultEffort: 'high', defaultAccount: 'a' } };
+      },
+    },
+    boards: {
+      get: (id: unknown) => {
+        boardsOf.push(id);
+        return { createChat: () => newAgentId() };
+      },
+    },
+    agents: { send: () => undefined },
+    tasks,
+    slots: { place: (ref: unknown) => placed.push(ref) },
+  } as never;
+  const config = { model: 'opus', effort: 'high' } as const;
+
+  startFromScreen(deps, { folder: onM2, task: 'new', slot: 0 }, 'Design review', config);
+  startFromScreen(deps, { folder: onM2, task: '', slot: null }, 'Hi', config);
+
+  expect(pushed.find((w) => w.kind === 'create')).toMatchObject({ projectId: onM2 });
+  expect(placed).toMatchObject([{ kind: 'task', machine: 'm2' }]);
+  expect(boardsOf).toEqual([onM2]);
+  expect(settingsOf).toEqual(['m2']);
+});
+
 it('starts a new task with the model and effort chosen on the screen', () => {
   const pushed: TaskWrite[] = [];
   const tasks = new TasksStore({
@@ -63,7 +115,7 @@ it('starts a new task with the model and effort chosen on the screen', () => {
   } as never;
   const config = { model: 'fable', effort: 'max' } as const;
 
-  startFromScreen(deps, { projectId: newProjectId(), task: 'new', slot: null }, 'Hi', config);
+  startFromScreen(deps, { folder: newProjectId(), task: 'new', slot: null }, 'Hi', config);
 
   expect(pushed.find((w) => w.kind === 'start')).toMatchObject({ input: config });
 });
@@ -88,7 +140,7 @@ it('starts a chat with the model and effort chosen on the screen', () => {
     agents: { send: () => undefined },
   } as never;
 
-  startFromScreen(deps, { projectId: newProjectId(), task: '', slot: null }, 'Hi', {
+  startFromScreen(deps, { folder: newProjectId(), task: '', slot: null }, 'Hi', {
     model: 'haiku',
     effort: 'low',
   });
