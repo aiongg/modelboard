@@ -116,16 +116,14 @@ export const TASK_SPECS = {
     name: TASK_TOOL_NAMES.catchupUpdate,
     description:
       'Rewrite your task’s catch-up: the text at the top of the task’s right panel that the owner ' +
-      'reads after hours away to see what they should know. Send the whole text; it replaces the ' +
-      'current one, which task_get shows. Curated, not a log: only what the owner should look at ' +
-      'or act on. Decisions first: each decision the owner should make or review, including ones ' +
-      'you made that they should check, written out with enough context to understand it and ' +
-      'your recommendation with a short reason. Don’t give them options to pick from; they ' +
-      'answer in the chat. Then, as needed: problems and blockers; sub-tasks done since the owner ' +
-      'last looked, and those still open, one line each with their key; outputs worth opening ' +
-      '(documents, screenshots, mockups) with their paths. Leave out routine progress and ' +
-      'anything superseded. Markdown, short lines, no tables, about 25 lines at most. Update it ' +
-      'when something the owner should know changes, and before you hand off or close.',
+      'reads when they come back after time away. Send the whole text; it replaces the current ' +
+      'one, which task_get shows. Curated, not a log: only what the owner should look at or act ' +
+      'on. Decisions first: each decision the owner should make or review, including ones you ' +
+      'made that they should check, with enough context to understand it and your ' +
+      'recommendation with a short reason. Then, as needed: problems and blockers; outputs worth ' +
+      'opening (documents, screenshots, mockups) with their paths. Don’t list sub-tasks or their ' +
+      'status: the Sub-tasks section below the catch-up shows them. Name a sub-task only when ' +
+      'the owner has to act on it. Markdown, short lines, no tables, about 25 lines at most.',
     inputShape: { text: CatchupText },
   },
   ask: {
@@ -844,14 +842,19 @@ interface ForwardedSpec {
 
 /**
  * Tools the host still runs for workers on earlier releases, which offer them, but no longer
- * offers: decisions go in the catch-up, and status no longer waits on reports or asks.
+ * offers: decisions go in the chat, status no longer waits on reports or asks, and the catch-up
+ * is written by a refresh, not rewritten by agents while the owner reads it.
  */
-const RETIRED: ReadonlySet<string> = new Set([TASK_TOOL_NAMES.report, TASK_TOOL_NAMES.ask]);
+export const RETIRED_TASK_TOOLS: ReadonlySet<string> = new Set([
+  TASK_TOOL_NAMES.report,
+  TASK_TOOL_NAMES.ask,
+  TASK_TOOL_NAMES.catchupUpdate,
+]);
 
 /** The task tools as a worker offers them. */
 export const forwardedTaskTools = (
   run: (name: string, args: unknown) => Promise<ToolOutcome>,
 ): HostTool[] =>
   (Object.values(TASK_SPECS) as readonly ForwardedSpec[])
-    .filter((spec) => !RETIRED.has(spec.name))
+    .filter((spec) => !RETIRED_TASK_TOOLS.has(spec.name))
     .map((spec) => defineHostTool({ ...spec, handler: (args) => run(spec.name, args) }));

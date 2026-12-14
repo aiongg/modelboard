@@ -238,7 +238,7 @@ describe('task tools', () => {
     expect(sent[0]?.agentId).toBe(agent.id);
     expect(sent[0]?.input.source).toBe('user');
     expect(sent[0]?.input.text).toContain('Brief of Parent');
-    expect(sent[0]?.input.text).toContain('catchup_update');
+    expect(sent[0]?.input.text).toContain('the task’s catch-up');
 
     const batch = (n: number) =>
       Array.from({ length: n }, (_, i) => ({
