@@ -11,16 +11,24 @@
   import ProjectKey from '../atoms/ProjectKey.svelte';
   import StatusIcon from '../atoms/StatusIcon.svelte';
   import RailCatchup from '../molecules/RailCatchup.svelte';
-  import type { ContextRailActions, ContextRailView, RailChatRow, RailTaskRow } from '../types.ts';
+  import type {
+    ContextRailActions,
+    ContextRailView,
+    MenuRow,
+    RailChatRow,
+    RailTaskRow,
+  } from '../types.ts';
 
   /**
-   * The task view's context rail, top to bottom: Catch-up, Chats, Sub-tasks and
-   * Resources. Something opened from it (or from the chat) replaces the overview under a slim
-   * back row.
+   * The task view's context rail, top to bottom: Catch-up, Chats, Sub-tasks, Resources, and
+   * Task (pin, rename, close, merge…; a row with a form opens it in place under the row).
+   * Something opened from it (or from the chat) replaces the overview under a slim back row.
    */
   interface Props {
     view: ContextRailView;
     actions: ContextRailActions;
+    /** The Task section's rows; none: no section. */
+    taskRows?: readonly MenuRow[];
     /** What shows in place of the overview; absent: the overview. */
     content?: Snippet | undefined;
     /** The shown content's name, on the back row. */
@@ -35,6 +43,7 @@
   let {
     view,
     actions,
+    taskRows = [],
     content,
     contentTitle = '',
     contentAction,
@@ -46,6 +55,8 @@
   let doneOpen = $state(false);
   let addingSubTask = $state(false);
   let subTaskTitle = $state('');
+  /** The Task row whose form shows under it. */
+  let openTaskRow = $state<string | null>(null);
 
   function addSubTask() {
     const title = subTaskTitle.trim();
@@ -247,6 +258,36 @@
           <p class="muted small">{view.loading ? 'Loading…' : 'Nothing yet.'}</p>
         {/if}
       </section>
+
+      {#if taskRows.length > 0}
+        <section>
+          {@render heading('Task')}
+          <div class="list">
+            {#each taskRows as row (row.id)}
+              {@const form = row.submenu}
+              <button
+                type="button"
+                class="row action"
+                aria-expanded={form ? openTaskRow === row.id : undefined}
+                onclick={() => {
+                  if (form) openTaskRow = openTaskRow === row.id ? null : row.id;
+                  else row.onSelect?.();
+                }}
+              >
+                <span class="kind"><Icon icon={row.icon} size={18} /></span>
+                <span class="row-title">{row.label}</span>
+              </button>
+              {#if form && openTaskRow === row.id}
+                <div class="row-form">
+                  {@render form(() => {
+                    openTaskRow = null;
+                  })}
+                </div>
+              {/if}
+            {/each}
+          </div>
+        </section>
+      {/if}
     </div>
   {/if}
 </div>
@@ -367,6 +408,16 @@
 
   .group {
     color: var(--color-ink-muted);
+  }
+
+  .row.action {
+    min-height: max(40px, var(--touch-min, 0px));
+  }
+
+  .row-form {
+    margin: 0 0 var(--space-2);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
   }
 
   .chevron {
