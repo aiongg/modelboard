@@ -452,6 +452,76 @@ describe('task tools', () => {
     expect((await repos.agents.findById(first.id))?.closedAt).toBeNull();
   });
 
+  it('tells the requester once when a sub-task sits idle and open, not while jobs run', async () => {
+    const { json, taskWithSession, sent, toolDeps, useCases, repos } = await setup();
+    let timer: (() => void) | undefined;
+    const start = Date.parse('2026-12-14T10:00:00.000Z');
+    let now = start;
+    const router = new TaskRouter({
+      repos,
+      tasks: useCases.tasks,
+      taskSessions: useCases.taskSessions,
+      sendMessage: toolDeps.sendMessage,
+      startTaskSession: (taskId, options, actor) =>
+        startTaskSession(toolDeps, taskId, options, actor),
+      lastReply: () => Promise.resolve('Merged and deployed.\nAll tests pass.'),
+      logger: { warn: () => undefined, error: () => undefined },
+      now: () => now,
+      setTimer: (run) => {
+        timer = run;
+      },
+    });
+    const { agent: parent } = await taskWithSession('Parent');
+    const { created } = (await json(parent.id, 'task_create', {
+      tasks: [{ title: 'A', brief: 'a', start: 'now' }],
+    })) as { created: { taskId: TaskId; session: AgentId }[] };
+    const a = created[0];
+    if (!a) throw new Error('not created');
+    const ended = toTimestamp(new Date(start));
+    const idleWith = async (backgroundJobs: number) => {
+      const agent = await repos.agents.findById(a.session);
+      if (!agent) throw new Error('no session');
+      await repos.agents.updateRuntime(
+        a.session,
+        { ...agent, status: 'idle', turnStartedAt: ended, lastActivityAt: ended, backgroundJobs },
+        ended,
+      );
+    };
+    await useCases.tasks.recordTurn(a.taskId, {
+      lastTurn: { kind: 'none', at: ended, waitsOnChildren: false, proseQuestion: false },
+    });
+    sent.length = 0;
+    const news = () => sent.filter((m) => m.input.text.includes('Updates on sub-tasks'));
+
+    // Idle for less than the delay, then with a background job: nothing.
+    await idleWith(0);
+    now = start + 60_000;
+    await router.sweepIdle();
+    await idleWith(1);
+    now = start + 5 * 60_000;
+    await router.sweepIdle();
+    expect(timer).toBeUndefined();
+
+    await idleWith(0);
+    await router.sweepIdle();
+    await router.sweepIdle();
+    now += 30_000;
+    timer?.();
+    await vi.waitFor(() => {
+      expect(news()).toHaveLength(1);
+    });
+    expect(news()[0]?.agentId).toBe(parent.id);
+    expect(news()[0]?.input.text).toContain(
+      '"A": idle without closing. Its last message: Merged and deployed. All tests pass.',
+    );
+    // Once per idle period.
+    timer = undefined;
+    now += 60_000;
+    await router.sweepIdle();
+    expect(timer).toBeUndefined();
+    router.close();
+  });
+
   it('keeps every agent start within 50 per tree, also when calls run at once', async () => {
     const { json, call, taskWithSession, chat, useCases } = await setup();
     const { agent } = await taskWithSession('Parent');

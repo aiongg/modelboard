@@ -253,11 +253,17 @@ const main = async (): Promise<void> => {
     sendMessage: (agentId, input) => supervisor.sendMessage(agentId, input),
     startTaskSession: (taskId, options, actor) =>
       supervisor.startTaskSession(taskId, options, actor),
+    lastReply: async (agentId) => (await useCases.agents.readForPeer(agentId)).lastReply,
     logger,
   });
-  void router.recover().catch((err: unknown) => {
-    logger.error({ err }, 'routing missed task events failed');
-  });
+  void router
+    .recover()
+    .catch((err: unknown) => {
+      logger.error({ err }, 'routing missed task events failed');
+    })
+    .finally(() => {
+      router.start();
+    });
   const onTaskEvent = (event: ProjectEvent): void => {
     router.handle(event);
   };

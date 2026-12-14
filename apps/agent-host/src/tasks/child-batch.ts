@@ -3,7 +3,7 @@ import type { TaskId } from '@modelboard/shared';
 /** How long a parent's batch of sub-task events collects before it is sent (design §4.5). */
 export const CHILD_BATCH_MS = 30_000;
 
-export const CHILD_EVENT_KINDS = ['closed', 'stalled', 'escalated'] as const;
+export const CHILD_EVENT_KINDS = ['closed', 'stalled', 'escalated', 'idle'] as const;
 export type ChildEventKind = (typeof CHILD_EVENT_KINDS)[number];
 
 /** Something that happened to a sub-task that its parent (or requester) hears of. */

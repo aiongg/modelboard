@@ -23,6 +23,7 @@ import type {
   Timestamp,
 } from '@modelboard/shared';
 import type { Logger } from 'pino';
+import { reportedTasks } from '../supervisor/task-sessions.ts';
 import type { SessionOptions } from '../tools/task-binding.ts';
 import { addChildEvent, NO_BATCHES, takeDueBatches } from './child-batch.ts';
 import type { BatchState, ChildEvent } from './child-batch.ts';
@@ -40,10 +41,24 @@ export interface TaskRouterDeps {
     options: SessionOptions,
     actor: AgentId | 'system',
   ) => Promise<Agent>;
+  /** The agent's last assistant text, if any. */
+  lastReply?: (agentId: AgentId) => Promise<string | null>;
   logger: Pick<Logger, 'warn' | 'error'>;
   now?: () => number;
   setTimer?: (run: () => void, ms: number) => void;
 }
+
+const MINUTE = 60_000;
+/** How long a sub-task's session stays idle with its task open before its requester hears. */
+export const IDLE_NOTICE_MS = 2 * MINUTE;
+/** Idle periods that began longer ago than this are not reported (a host that was away). */
+const IDLE_LOOKBACK_MS = 60 * MINUTE;
+const IDLE_SWEEP_MS = 30_000;
+/** How much of the idle session's last message its requester reads. */
+const IDLE_QUOTE_MAX = 300;
+
+/** One idle period of a session: it ends when a turn starts and `lastActivityAt` moves. */
+const idleKey = (agent: Agent): string => `idle:${agent.id}@${agent.lastActivityAt ?? ''}`;
 
 const isSession = (actor: string): actor is AgentId => AgentId.safeParse(actor).success;
 
@@ -96,13 +111,84 @@ export class TaskRouter {
   /** Recent routed messages per sender and receiver, for `PEER_RATE`. */
   readonly #sent = new Map<string, number[]>();
   #closed = false;
+  #timer: NodeJS.Timeout | null = null;
 
   constructor(deps: TaskRouterDeps) {
     this.#d = deps;
   }
 
+  /** Starts looking for idle sub-task sessions; call after `recover`. */
+  start(): void {
+    this.#timer = setInterval(() => {
+      void this.sweepIdle();
+    }, IDLE_SWEEP_MS);
+    this.#timer.unref();
+  }
+
   close(): void {
     this.#closed = true;
+    if (this.#timer) clearInterval(this.#timer);
+    this.#timer = null;
+  }
+
+  /**
+   * Tells requesters about sub-tasks left open without anything going on: the task's latest
+   * session has been idle for `IDLE_NOTICE_MS` without background jobs, and the task is the
+   * owner's turn (`reportedTasks`: nothing runs, waits or stalled) with no ask or sub-task of its
+   * own open. Once per
+   * idle period, which a new turn ends. Failures are logged.
+   */
+  async sweepIdle(): Promise<void> {
+    if (this.#closed) return;
+    const { repos, logger } = this.#d;
+    try {
+      const now = (this.#d.now ?? Date.now)();
+      const idle = (await repos.agents.listByStatus(['idle'])).filter((a) => {
+        if (a.taskId === null || a.closedAt !== null || a.backgroundJobs > 0) return false;
+        const ended = a.lastActivityAt === null ? NaN : Date.parse(a.lastActivityAt);
+        return ended <= now - IDLE_NOTICE_MS && ended > now - IDLE_LOOKBACK_MS;
+      });
+      const fresh = idle.filter((a) => !this.#seen.has(idleKey(a)));
+      if (fresh.length === 0) return;
+      const taskIds = [...new Set(fresh.flatMap((a) => (a.taskId === null ? [] : [a.taskId])))];
+      const [tasks, sessions, asks, children] = await Promise.all([
+        repos.tasks.findByIds(taskIds),
+        repos.agents.listByTasks(taskIds),
+        repos.asks.listByTasks(taskIds, true),
+        repos.tasks.listChildren(taskIds),
+      ]);
+      const subtasks = tasks.filter(
+        (t) => t.lifecycle === 'open' && (t.requesterId ?? t.parentId) !== null,
+      );
+      const reported = await reportedTasks(
+        repos,
+        subtasks.map((t) => t.id),
+      );
+      // A task waiting on its own sub-tasks hears when they close.
+      const waiting = new Set([
+        ...asks.map((a) => a.taskId),
+        ...children.flatMap((c) => (c.lifecycle === 'open' && c.parentId ? [c.parentId] : [])),
+      ]);
+      for (const agent of fresh) {
+        const task = subtasks.find((t) => t.id === agent.taskId);
+        if (!task || !reported.has(task.id) || waiting.has(task.id)) continue;
+        if (task.lastTurn?.kind === 'handoff') continue;
+        const own = sessions.filter((s) => s.taskId === task.id);
+        if (latestSession(own)?.id !== agent.id) continue;
+        const key = idleKey(agent);
+        this.#seen.add(key);
+        const reply = (await this.#d.lastReply?.(agent.id)) ?? null;
+        const quote = reply === null ? '' : reply.replace(/\s+/g, ' ').trim();
+        const detail =
+          'idle without closing' +
+          (quote === ''
+            ? '.'
+            : `. Its last message: ${quote.length > IDLE_QUOTE_MAX ? `${quote.slice(0, IDLE_QUOTE_MAX)}…` : quote}`);
+        await this.#childEvent(task.id, 'idle', key, task, detail);
+      }
+    } catch (err) {
+      logger.error({ err }, 'looking for idle sub-task sessions failed');
+    }
   }
 
   /** Reacts to one project event; failures are logged, never thrown. */
@@ -338,6 +424,7 @@ export class TaskRouter {
     kind: ChildEvent['kind'],
     source: TaskEvent | string,
     known?: Task,
+    idleDetail?: string,
   ): Promise<void> {
     const line = typeof source === 'string' ? null : source;
     const sourceId = typeof source === 'string' ? source : source.id;
@@ -355,7 +442,9 @@ export class TaskRouter {
         ? `${child.lifecycle}${child.closeSummary ? `: ${firstLine(child.closeSummary)}` : ''}`
         : kind === 'stalled'
           ? `stalled (${child.stall?.reason ?? 'unknown'}${child.stall?.detail ? `: ${child.stall.detail}` : ''})`
-          : 'an ask went to the owner';
+          : kind === 'idle'
+            ? (idleDetail ?? 'idle without closing.')
+            : 'an ask went to the owner';
     const now = (this.#d.now ?? Date.now)();
     const { state, opened } = addChildEvent(
       this.#batches,

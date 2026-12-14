@@ -122,7 +122,7 @@ export interface SessionSpec {
   usageBaseline: AgentUsage | null;
   canUseTool: (ask: PermissionAsk) => Promise<PermissionAnswer>;
   /** Decides whether the model may end its turn (the Stop hook); null lets every turn end. */
-  onStop: ((check: StopCheck) => StopVerdict) | null;
+  onStop: ((check: StopCheck) => Promise<StopVerdict>) | null;
   /**
    * Null: Claude Code reads the project's local settings itself, hooks included. Set: it leaves
    * out the local setting source and the session applies these instead (no hooks).

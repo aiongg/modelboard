@@ -148,15 +148,17 @@ export const makeStopHook =
     emit: (output: RuntimeOutput) => void,
     newId: () => string,
   ): HookCallback =>
-  (hookInput) => {
-    if (hookInput.hook_event_name !== 'Stop') return Promise.resolve({});
-    const verdict = onStop({
+  async (hookInput) => {
+    if (hookInput.hook_event_name !== 'Stop') return {};
+    const background = hookInput.background_tasks ?? [];
+    const crons = (hookInput.session_crons?.length ?? 0) > 0;
+    const verdict = await onStop({
       lastAssistantMessage: hookInput.last_assistant_message ?? null,
-      wakingWork:
-        (hookInput.background_tasks ?? []).some((task) => task.type !== 'shell') ||
-        (hookInput.session_crons?.length ?? 0) > 0,
+      wakingWork: background.some((task) => task.type !== 'shell') || crons,
+      backgroundWork: background.length > 0 || crons,
+      stopHookActive: hookInput.stop_hook_active,
     });
-    if (!verdict.block) return Promise.resolve({});
+    if (!verdict.block) return {};
     emit({
       type: 'entry',
       entry: {
@@ -165,7 +167,7 @@ export const makeStopHook =
         text: `${STOP_FEEDBACK_PREFIX}\n${verdict.reason}`,
       },
     });
-    return Promise.resolve({ decision: 'block', reason: verdict.reason });
+    return { decision: 'block', reason: verdict.reason };
   };
 
 const mcpServerFor = (tools: readonly HostTool[]) =>

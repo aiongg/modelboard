@@ -13,7 +13,7 @@ import {
   questionAsk,
   userQuestions,
 } from '../src/sessions/task-asks.ts';
-import { TurnProtocol } from '../src/sessions/turn-protocol.ts';
+import { closeReminder, TurnProtocol } from '../src/sessions/turn-protocol.ts';
 
 const at = '2026-12-13T10:00:00.000Z' as Timestamp;
 const ok = { error: null, interrupted: false };
@@ -28,10 +28,10 @@ const started = (): TurnProtocol => {
 };
 
 describe('TurnProtocol', () => {
-  it('lets every turn end, and summarises it with its last protocol call', () => {
+  it('lets every turn end, and summarises it with its last protocol call', async () => {
     const p = started();
     p.noteToolCall(hostToolName('report'), false);
-    expect(p.checkStop(stop())).toEqual({ block: false });
+    expect(await p.checkStop(stop())).toEqual({ block: false });
     expect(p.finish(ok)).toEqual({
       kind: 'turn_ended',
       startedAt: at,
@@ -44,12 +44,12 @@ describe('TurnProtocol', () => {
     expect(p.finish(ok)).toBeNull();
   });
 
-  it('ends a turn without a protocol call, or on a question, without a stall', () => {
+  it('ends a turn without a protocol call, or on a question, without a stall', async () => {
     const p = started();
     p.noteToolCall('Bash', false);
     // A failed call does not count.
     p.noteToolCall(hostToolName('close'), true);
-    expect(p.checkStop(stop('Shall I deploy?'))).toEqual({ block: false });
+    expect(await p.checkStop(stop('Shall I deploy?'))).toEqual({ block: false });
     expect(p.finish(ok)).toMatchObject({
       ended: 'none',
       stall: null,
@@ -58,29 +58,29 @@ describe('TurnProtocol', () => {
     });
   });
 
-  it('judges a turn paused for background work when the session goes on', () => {
+  it('judges a turn paused for background work when the session goes on', async () => {
     const p = started();
-    expect(p.checkStop(stop(null, true))).toEqual({ block: false });
+    expect(await p.checkStop(stop(null, true))).toEqual({ block: false });
     expect(p.finish(ok)).toBeNull();
     p.start('2026-12-13T10:05:00.000Z' as Timestamp, false);
-    expect(p.checkStop(stop())).toEqual({ block: false });
+    expect(await p.checkStop(stop())).toEqual({ block: false });
     expect(p.finish(ok)).toMatchObject({ startedAt: at, ended: 'none', stall: null });
   });
 
-  it('starts afresh when a prompt follows a paused turn', () => {
+  it('starts afresh when a prompt follows a paused turn', async () => {
     const p = started();
     p.noteToolCall(hostToolName('close'), false);
-    expect(p.checkStop(stop(null, true))).toEqual({ block: false });
+    expect(await p.checkStop(stop(null, true))).toEqual({ block: false });
     const later = '2026-12-13T10:05:00.000Z' as Timestamp;
     p.start(later, true);
-    p.checkStop(stop());
+    await p.checkStop(stop());
     expect(p.finish(ok)).toMatchObject({ startedAt: later, ended: 'none' });
   });
 
-  it('ends a turn that hands off even while background work runs', () => {
+  it('ends a turn that hands off even while background work runs', async () => {
     const p = started();
     p.noteToolCall(hostToolName('handoff'), false);
-    expect(p.checkStop(stop('Handed off.', true))).toEqual({ block: false });
+    expect(await p.checkStop(stop('Handed off.', true))).toEqual({ block: false });
     expect(p.finish(ok)).toMatchObject({ ended: 'handoff', stall: null });
   });
 
@@ -100,6 +100,51 @@ describe('TurnProtocol', () => {
       detail: 'boom',
     });
     expect(started().finish({ error: null, interrupted: true })?.stall).toBeNull();
+  });
+});
+
+describe('TurnProtocol close reminder', () => {
+  const subtask = (key: string | null = 'MB-40.39') => {
+    let checks = 0;
+    const p = new TurnProtocol(() => {
+      checks += 1;
+      return Promise.resolve(key);
+    });
+    p.start(at, true);
+    return { p, checks: () => checks };
+  };
+  const reminded = { block: true, reason: closeReminder('MB-40.39') };
+
+  it('holds a sub-task turn that ends with its task open once, then lets it end', async () => {
+    const { p } = subtask();
+    expect(await p.checkStop(stop('Merged and deployed.'))).toEqual(reminded);
+    expect(await p.checkStop({ ...stop('Waiting on the owner.'), stopHookActive: true })).toEqual({
+      block: false,
+    });
+    expect(p.finish(ok)).toMatchObject({ ended: 'none', lastText: 'Waiting on the owner.' });
+    // The next turn gets its own reminder.
+    p.start('2026-12-13T10:05:00.000Z' as Timestamp, true);
+    expect(await p.checkStop(stop())).toEqual(reminded);
+  });
+
+  it('lets the turn end when it closed, handed off or asked, or work still runs', async () => {
+    for (const call of ['close', 'handoff', 'ask']) {
+      const { p, checks } = subtask();
+      p.noteToolCall(hostToolName(call), false);
+      expect(await p.checkStop(stop())).toEqual({ block: false });
+      expect(checks()).toBe(0);
+    }
+    const shell = subtask();
+    expect(await shell.p.checkStop({ ...stop(), backgroundWork: true })).toEqual({ block: false });
+    const agent = subtask();
+    expect(await agent.p.checkStop(stop('Started a subagent.', true))).toEqual({ block: false });
+  });
+
+  it('lets the turn end when the task is closed, top-level or waits on an ask', async () => {
+    const { p, checks } = subtask(null);
+    expect(await p.checkStop(stop())).toEqual({ block: false });
+    expect(checks()).toBe(1);
+    expect(await started().checkStop(stop())).toEqual({ block: false });
   });
 });
 
