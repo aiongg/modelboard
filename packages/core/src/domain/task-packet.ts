@@ -54,9 +54,9 @@ const PROTOCOL_REMINDER =
   'handoff() (your context is running out). Keep three short notes on the task and update ' +
   "them as you work: `# Brief` (what is wanted, a few lines; the owner's brief if there is " +
   'one), `# Plan` (a Markdown checklist, `- [ ]` / `- [x]`, of your steps) and `# Open ' +
-  "questions` (bullets; remove answered ones). Update them with card_update; don't post new " +
+  "questions` (bullets; remove answered ones). Update them with resource_update; don't post new " +
   'versions. Keep each under about 30 lines. Put long documents (reports, research, specs) ' +
-  "in a file in the project's `.thoughts/` folder and attach it as a file card, not as a note. " +
+  "in a file in the project's `.thoughts/` folder and add it as a file resource, not as a note. " +
   'The owner reads on a phone: in notes and reports, use short lines and lists, not tables.';
 
 /** The notes every task keeps (Brief, Plan, Open questions), by their first line. */

@@ -1,9 +1,9 @@
 import type { BoardOperations } from '@modelboard/core';
 import type { AgentId } from '@modelboard/shared';
 import type { HostTool, ToolOutcome } from '../runtime/agent-runtime.ts';
-import { PEER_TOOL_NAMES } from '@modelboard/shared';
-import { boardTools, forwardedBoardTools } from './board.ts';
-import { cardTools, forwardedCardTools } from './cards.ts';
+import { PEER_TOOL_NAMES, RESOURCE_TOOL_NAMES } from '@modelboard/shared';
+import { legacyTools } from './legacy.ts';
+import { forwardedResourceTools, resourceTools } from './resources.ts';
 import { bindTask } from './task-binding.ts';
 import type { TaskToolDeps } from './task-binding.ts';
 import { forwardedTaskTools, openAgentsAsSubTasks, taskTools } from './tasks.ts';
@@ -16,7 +16,7 @@ import type { PeerApi } from './peer.ts';
 export const MODELBOARD_PROMPT_NOTE = [
   [
     'You run inside Modelboard, where the owner works with several Claude agents. Work is',
-    'organised in tasks: each has a brief, a state, cards (results) and sub-tasks, and a session',
+    'organised in tasks: each has a brief, a state, resources (results) and sub-tasks, and a session',
     'is one agent run on a task. A chat is a session without a task, for quick questions.',
   ].join(' '),
   [
@@ -30,8 +30,8 @@ export const MODELBOARD_PROMPT_NOTE = [
     'In a chat, make a task once the work will produce something worth keeping (a code change, a',
     'decision, a finding, a document) or takes more than a short exchange:',
     '`task_create({tasks: [...], adopt: true})` turns this chat into that task’s session. A chat',
-    'has no cards of its own: until then, `open_agents` opens agents the owner can talk to, and',
-    '`board_create` posts notes and files on the project’s "Notes" to-do.',
+    'has no resources of its own: until then, `open_agents` opens agents the owner can talk to,',
+    `and \`${RESOURCE_TOOL_NAMES.create}\` adds notes and files to the project’s "Notes" to-do.`,
   ].join(' '),
   [
     'Sub-task or sub-agent: make it a sub-task (`task_create`) if the owner would want its result',
@@ -46,10 +46,11 @@ export const MODELBOARD_PROMPT_NOTE = [
     'Keep three short notes on your task and update them as you work: `# Brief` (what is',
     'wanted, a few lines; the owner’s brief if there is one), `# Plan` (a Markdown checklist,',
     '`- [ ]` / `- [x]`, of your steps) and `# Open questions` (bullets; remove answered ones).',
-    'Create each once with `card_create` (kind note) and update it with `card_update`; don’t',
-    'post new versions. Keep each under about 30 lines. Put long documents (reports, research,',
-    'specs) in a file in the project’s `.thoughts/` folder and attach it as a `file` card, not',
-    'as a note. Attach any other file you write that the owner should see as a `file` card too.',
+    `Create each once with \`${RESOURCE_TOOL_NAMES.create}\` (kind note) and update it with`,
+    `\`${RESOURCE_TOOL_NAMES.update}\`; don’t post new versions. Keep each under about 30 lines.`,
+    'Put long documents (reports, research, specs) in a file in the project’s `.thoughts/`',
+    'folder and add it as a `file` resource, not as a note. Add any other file you write that',
+    'the owner should see as a `file` resource too.',
     'The owner reads on a phone: in notes and reports, use short lines and lists, not tables.',
   ].join(' '),
   [
@@ -71,26 +72,25 @@ export interface HostToolDeps extends OpenAgentsDeps, TaskToolDeps {
 
 /**
  * Every tool the agent host runs for an agent, in a turn at `turnHops` (the worker's
- * `tool_call`).
+ * `tool_call`): those workers offer, then those only workers on earlier releases call.
  */
 export const hostTools = (deps: HostToolDeps, agentId: AgentId, turnHops = 0): HostTool[] => {
   const binding = bindTask(deps, agentId);
   return [
     openAgentsTool(deps, agentId, openAgentsAsSubTasks(deps, agentId, turnHops)),
-    ...boardTools(deps.board, binding),
+    ...resourceTools(deps.board, binding),
     ...peerTools(deps.peer, agentId, turnHops),
     ...taskTools(deps, agentId, turnHops),
-    ...cardTools(deps.board, binding),
+    ...legacyTools(deps.board, binding),
   ];
 };
 
-/** The same tools as a worker offers them: `run` asks the agent host to run one by name. */
+/** The tools a worker offers: `run` asks the agent host to run one by name. */
 export const forwardedHostTools = (
   run: (name: string, args: unknown) => Promise<ToolOutcome>,
 ): HostTool[] => [
   forwardedOpenAgentsTool((args) => run(OPEN_AGENTS_TOOL, args)),
-  ...forwardedBoardTools(run),
+  ...forwardedResourceTools(run),
   ...forwardedPeerTools(run),
   ...forwardedTaskTools(run),
-  ...forwardedCardTools(run),
 ];

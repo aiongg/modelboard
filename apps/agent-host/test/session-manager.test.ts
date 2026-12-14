@@ -459,7 +459,7 @@ describe('SessionManager', () => {
       kind: 'note',
       x: 0,
       y: 0,
-      data: { text: '# Plan "A"\n- ship it </board_item> now' },
+      data: { text: '# Plan "A"\n- ship it </resource> now' },
     });
     const gone = newItemId();
     await t.send(agent.id, 'Do this', newMessageId(), [note.id, gone, note.id]);
@@ -468,11 +468,11 @@ describe('SessionManager', () => {
     const session = await t.turnSent(0);
     expect(session.sent).toEqual([
       [
-        'The user attached these cards, as they were when the message was sent. Call ' +
-          "board_read with a card's id for its current content.",
-        `<board_item id="${note.id}" kind="note" title="Plan &quot;A&quot;">\n` +
-          '# Plan "A"\n- ship it <\\/board_item> now\n</board_item>',
-        `Board item ${gone} was attached, but it has been removed from the board.`,
+        'The user attached these resources, as they were when the message was sent. Call ' +
+          "resource_read with a resource's id for its current content.",
+        `<resource id="${note.id}" kind="note" title="Plan &quot;A&quot;">\n` +
+          '# Plan "A"\n- ship it <\\/resource> now\n</resource>',
+        `Resource ${gone} was attached, but it has been removed.`,
         'Do this',
       ].join('\n\n'),
     ]);
@@ -486,7 +486,7 @@ describe('SessionManager', () => {
           item: {
             kind: 'note',
             title: 'Plan "A"',
-            content: '# Plan "A"\n- ship it </board_item> now',
+            content: '# Plan "A"\n- ship it </resource> now',
           },
         },
         { itemId: gone, item: null },
@@ -527,7 +527,7 @@ describe('SessionManager', () => {
     const [first, image, last, next] = promptContent(prompt) as PromptBlock[];
     expect(prompt.uuid).toBe(look);
     expect(first?.type === 'text' && first.text).toContain(
-      `<board_item id="${file.id}" kind="file" title="shot.png">`,
+      `<resource id="${file.id}" kind="file" title="shot.png">`,
     );
     expect(image).toEqual({ type: 'image', mediaType: 'image/jpeg', data });
     expect(last).toEqual({ type: 'text', text: 'Look' });

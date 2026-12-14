@@ -25,19 +25,19 @@ import {
   SessionRole,
   TASK_STATE_MAX,
   TASK_SUMMARY_MAX,
+  RESOURCE_TOOL_NAMES,
   TASK_TOOL_NAMES,
   TaskId,
   TaskListFilter,
   TaskTitle,
   taskKey,
   AskId,
-  CARD_TOOL_NAMES,
 } from '@modelboard/shared';
 import type { Agent, Task, TaskStatus, TurnEndKind } from '@modelboard/shared';
 import { z } from 'zod';
 import { defineHostTool } from '../runtime/agent-runtime.ts';
 import type { HostTool, ToolOutcome } from '../runtime/agent-runtime.ts';
-import { answering, ok } from './board.ts';
+import { answering, ok } from './resources.ts';
 import type { OpenAgentSpec } from './open-agents.ts';
 import { refusal } from './peer.ts';
 import { PeerUnreachableError } from './peer.ts';
@@ -48,7 +48,7 @@ import type { TaskBinding, TaskToolDeps } from './task-binding.ts';
 export const TASK_CREATE_MAX = 12;
 
 const CardInput = z.object({
-  kind: ItemKind.describe(`A card kind, as for ${CARD_TOOL_NAMES.create}`),
+  kind: ItemKind.describe(`A resource kind, as for ${RESOURCE_TOOL_NAMES.create}`),
   data: z.record(z.string(), z.unknown()).describe('Fields for the kind'),
   pinned: z.boolean().optional(),
   supersedes: ItemId.optional().describe('A card of this task the new one replaces'),
@@ -104,7 +104,7 @@ export const TASK_SPECS = {
     description:
       'End the turn by reporting where your task stands. `state` replaces the task’s state ' +
       'paragraph: short Markdown the owner reads first. `cards` posts new results on the task; ' +
-      `update your Plan and Open questions notes with ${CARD_TOOL_NAMES.update} instead of ` +
+      `update your Plan and Open questions notes with ${RESOURCE_TOOL_NAMES.update} instead of ` +
       'posting new versions. Set `waitsOnChildren` when the task waits for its running sub-tasks.',
     inputShape: {
       state: z.string().max(TASK_STATE_MAX).describe('Where things stand, a short paragraph'),

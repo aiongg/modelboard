@@ -23,6 +23,7 @@ export type {
   BoardOperationsOptions,
   BoardReadResult,
   BoardUpdateInput,
+  ItemScope,
 } from './application/board-operations.ts';
 export type { DiffUseCases } from './application/diff.ts';
 export type { FileUseCases } from './application/files.ts';

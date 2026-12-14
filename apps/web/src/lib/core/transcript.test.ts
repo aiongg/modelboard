@@ -254,6 +254,21 @@ describe('board items a turn wrote', () => {
       ? { text: 'Not written', isError: true }
       : { text: JSON.stringify({ itemId: result.itemId, kind: result.kind }), isError: false },
   });
+  /** The same call with today's name and fields. */
+  const resource = (...args: Parameters<typeof board>): AgentEntry => {
+    const entry = board(...args) as Extract<AgentEntry, { kind: 'tool_call' }>;
+    const rename = (o: unknown) =>
+      JSON.parse(JSON.stringify(o).replace('"itemId"', '"resourceId"')) as object;
+    return {
+      ...entry,
+      name: entry.name.replace('__board_', '__resource_'),
+      input: rename(entry.input),
+      result: entry.result && {
+        ...entry.result,
+        text: entry.result.text.replace('"itemId"', '"resourceId"'),
+      },
+    };
+  };
   const written = (groups: TranscriptGroup[]) =>
     groups.flatMap((g) => (g.kind === 'written' ? [g.items] : []));
 
@@ -272,8 +287,13 @@ describe('board items a turn wrote', () => {
         ),
         board('m1', 'update', { itemId: itemId(1), rect: { x: 4 } }, { kind: 'note' }),
         board('e1', 'update', { itemId: itemId(1), edits: [] }, { kind: 'note' }),
-        board('w2', 'update', { itemId: itemId(2), data: { text: 'Shopping' } }, { kind: 'note' }),
-        board(
+        resource(
+          'w2',
+          'update',
+          { itemId: itemId(2), data: { text: 'Shopping' } },
+          { kind: 'note' },
+        ),
+        resource(
           'c3',
           'create',
           { kind: 'note', data: { text: 'Scratch' } },
@@ -282,7 +302,7 @@ describe('board items a turn wrote', () => {
             kind: 'note',
           },
         ),
-        board('d3', 'delete', { itemId: itemId(3) }),
+        resource('d3', 'delete', { itemId: itemId(3) }),
         board('c4', 'create', { kind: 'note', data: { text: 'Bad' } }, { error: true }),
         board('m5', 'update', { itemId: itemId(5), rect: { x: 1 } }, { kind: 'note' }),
         text('t1'),
