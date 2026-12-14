@@ -12,7 +12,7 @@ const row = (id: TaskId | AgentId, kind: 'task' | 'chat', title: string): NavIte
   projectKey: 'MB',
   color: 'blue',
   machineName: null,
-  number: kind === 'task' ? 7 : null,
+  path: kind === 'task' ? '7' : null,
   title,
   status: 'working',
   pinned: false,
@@ -25,7 +25,7 @@ const taskRow = row(taskId, 'task', 'Fix login');
 const chatRow = row(chatId, 'chat', 'Login chat');
 const resolver: HitResolver = {
   row: (hit) => [taskRow, chatRow].find((r) => r.ref.id === hit.id),
-  task: () => ({ projectKey: 'MB', color: 'blue', number: 7 }),
+  task: () => ({ projectKey: 'MB', color: 'blue', path: '7' }),
 };
 const hit = (kind: SearchHit['kind'], id: string, title: string, snippet = ''): SearchHit => ({
   kind,
@@ -45,7 +45,7 @@ describe('mergeSearchResults', () => {
       resolver,
     );
     expect(merged.map((r) => r.id)).toEqual([taskRow.id, chatRow.id, `card:${cardId}`]);
-    expect(merged[2]).toMatchObject({ kind: 'card', taskId, number: 7, snippet: 'the login form' });
+    expect(merged[2]).toMatchObject({ kind: 'card', taskId, path: '7', snippet: 'the login form' });
   });
 
   it('shows a row found both ways once, with the server snippet', () => {

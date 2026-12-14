@@ -402,8 +402,8 @@ export interface NavItemView {
   readonly color: ProjectColor;
   /** The machine it runs on, when not this instance. */
   readonly machineName: string | null;
-  /** The task's number; null for a chat. */
-  readonly number: number | null;
+  /** The task's path after the project key; null for a chat. */
+  readonly path: string | null;
   readonly title: string;
   readonly status: TaskStatus;
   /** On the board. */
@@ -430,8 +430,8 @@ export type SearchResultView =
       readonly taskId: TaskId;
       readonly projectKey: string;
       readonly color: ProjectColor;
-      /** The task's number. */
-      readonly number: number | null;
+      /** The task's path after the project key; null for a chat. */
+      readonly path: string | null;
       readonly title: string;
       readonly snippet: string;
     };
@@ -486,7 +486,7 @@ export interface ClosedTaskView {
   readonly id: TaskId;
   readonly projectKey: string;
   readonly color: ProjectColor;
-  readonly number: number;
+  readonly path: string;
   readonly title: string;
   readonly outcome: 'done' | 'dropped';
   readonly closedBy: ClosedBy;
@@ -520,7 +520,7 @@ export interface RailTaskRow {
   readonly id: TaskId;
   readonly projectKey: string;
   readonly color: ProjectColor;
-  readonly number: number;
+  readonly path: string;
   readonly title: string;
   readonly status: TaskStatus;
   /** How deep it sits under the shown task; 0 for a direct sub-task. */
@@ -588,6 +588,6 @@ export interface NewChatTaskView {
   readonly id: TaskId;
   readonly projectKey: string;
   readonly color: ProjectColor;
-  readonly number: number;
+  readonly path: string;
   readonly title: string;
 }

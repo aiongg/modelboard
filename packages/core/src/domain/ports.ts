@@ -56,6 +56,8 @@ export interface ProjectRepository {
   listMissingKeys(): Promise<{ id: ProjectId; path: string }[]>;
   /** The project's next task number, counted up so it is never given out again. */
   takeTaskNumber(id: ProjectId): Promise<number | undefined>;
+  /** The next sub-task `number`, from `SUBTASK_NUMBER_BASE` up; undefined when no project. */
+  takeSubtaskNumber(id: ProjectId): Promise<number | undefined>;
 }
 
 export interface BoardRepository {
@@ -288,6 +290,13 @@ export interface TaskRepository {
   ancestorIds(id: TaskId): Promise<TaskId[]>;
   /** Highest rank among the project's tasks under `parentId` (null: top level). */
   maxRank(projectId: ProjectId, parentId: TaskId | null): Promise<number | null>;
+  /** The task's next sub-task number, from 1, never reused; undefined when no task. */
+  takeChildNumber(id: TaskId): Promise<number | undefined>;
+  /**
+   * Tasks of the project with key `<projectKey>-<path>`, now or as an alias; the one it is now
+   * first.
+   */
+  findByKey(projectKey: string, path: string): Promise<Task[]>;
   insert(task: Task): Promise<void>;
   update(task: Task): Promise<void>;
 }

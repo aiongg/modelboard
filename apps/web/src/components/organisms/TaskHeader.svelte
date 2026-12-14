@@ -24,8 +24,8 @@
   interface Props {
     projectKey: string;
     color: ProjectColor;
-    /** Null for a chat; 0 while a new task has no number yet. */
-    number: number | null;
+    /** Null for a chat; '' while a new task has no number yet. */
+    path: string | null;
     title: string;
     status: TaskStatus;
     onRename: (title: string) => void;
@@ -50,7 +50,7 @@
   let {
     projectKey,
     color,
-    number,
+    path,
     title,
     status,
     onRename,
@@ -69,12 +69,12 @@
 
 <div class="header" class:compact>
   <div class="start" class:compact>
-    <ProjectKey {projectKey} {color} {number} />
+    <ProjectKey {projectKey} {color} {path} />
     <h1 class="title">
       <EditableTitle
         {title}
         {onRename}
-        label={number === null ? 'Chat title' : 'Task title'}
+        label={path === null ? 'Chat title' : 'Task title'}
         maxLength={TASK_TITLE_MAX}
         size="md"
       />

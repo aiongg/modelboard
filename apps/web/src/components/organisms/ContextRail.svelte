@@ -62,7 +62,7 @@
       actions.onOpen({ kind: 'task', taskId: row.id });
     }}
   >
-    <ProjectKey projectKey={row.projectKey} color={row.color} number={row.number} />
+    <ProjectKey projectKey={row.projectKey} color={row.color} path={row.path} />
     <span class="row-title">{row.title}</span>
     <span class="age">{row.age}</span>
     <StatusIcon state={taskState(row.status)} />

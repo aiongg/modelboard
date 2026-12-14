@@ -32,7 +32,7 @@
   onclick={onSelect}
   {@attach drag}
 >
-  <ProjectKey projectKey={item.projectKey} color={item.color} number={item.number} />
+  <ProjectKey projectKey={item.projectKey} color={item.color} path={item.path} />
   <span class="title">{item.title}</span>
   {#if item.machineName}<span class="machine">{item.machineName}</span>{/if}
   <ActivityTime at={item.activityAt} />

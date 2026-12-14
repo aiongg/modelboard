@@ -80,6 +80,7 @@ const draftTask = (write: Extract<TaskWrite, { kind: 'create' }>): Task => ({
   id: write.input.id,
   projectId: write.projectId,
   number: 0,
+  path: null,
   parentId: write.input.parentId ?? null,
   requesterId: null,
   rank: write.input.rank ?? 0,

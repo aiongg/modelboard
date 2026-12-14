@@ -16,6 +16,8 @@ export interface ProjectsTable {
   color: string | null;
   /** The number the project's next task takes. */
   next_task_number: Generated<number>;
+  /** See migration 0019. */
+  next_subtask_number: Generated<number>;
 }
 
 export interface BoardsTable {
@@ -144,6 +146,9 @@ export interface TasksTable {
   id: string;
   project_id: string;
   number: number;
+  /** See migration 0019; null for tasks workers on earlier releases created. */
+  path: string | null;
+  next_child_number: Generated<number>;
   parent_id: string | null;
   requester_id: string | null;
   rank: number;

@@ -5,15 +5,13 @@
     /** The project's key, e.g. `MB`. */
     projectKey: string;
     color: ProjectColor;
-    /** The task's number; null for a chat, which shows the project key only. 0: not numbered yet. */
-    number: number | null;
+    /** The task's path after the project key; null for a chat, which shows the project key only. '': not numbered yet. */
+    path: string | null;
   }
 
-  let { projectKey, color, number }: Props = $props();
+  let { projectKey, color, path }: Props = $props();
 
-  const text = $derived(
-    number === null ? projectKey : `${projectKey}-${number === 0 ? '…' : String(number)}`,
-  );
+  const text = $derived(path === null ? projectKey : `${projectKey}-${path === '' ? '…' : path}`);
 </script>
 
 <span class="key" style:--project="var(--project-{color})">{text}</span>

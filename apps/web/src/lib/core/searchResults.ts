@@ -7,7 +7,7 @@ export interface HitResolver {
   /** The row of a task or chat hit; undefined when its task or chat is not known here. */
   row(hit: SearchHit): NavItemView | undefined;
   /** The task a card hit belongs to. */
-  task(hit: SearchHit): { projectKey: string; color: ProjectColor; number: number } | undefined;
+  task(hit: SearchHit): { projectKey: string; color: ProjectColor; path: string } | undefined;
 }
 
 /**
@@ -35,7 +35,7 @@ export const mergeSearchResults = (
         taskId: hit.taskId,
         projectKey: task.projectKey,
         color: task.color,
-        number: task.number,
+        path: task.path,
         title: hit.title,
         snippet: hit.snippet === hit.title ? '' : hit.snippet,
       });

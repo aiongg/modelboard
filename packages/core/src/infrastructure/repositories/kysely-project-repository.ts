@@ -90,6 +90,16 @@ export class KyselyProjectRepository implements ProjectRepository {
     return row && row.next_task_number - 1;
   }
 
+  async takeSubtaskNumber(id: ProjectId): Promise<number | undefined> {
+    const row = await this.db
+      .updateTable('projects')
+      .set((eb) => ({ next_subtask_number: eb('next_subtask_number', '+', 1) }))
+      .where('id', '=', id)
+      .returning('next_subtask_number')
+      .executeTakeFirst();
+    return row && row.next_subtask_number - 1;
+  }
+
   async maxTabIndex(): Promise<number | null> {
     const row = await this.db
       .selectFrom('projects')
