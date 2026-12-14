@@ -1,8 +1,9 @@
 <script lang="ts">
   import type { Attachment } from 'svelte/attachments';
   import ActivityTime from '../atoms/ActivityTime.svelte';
-  import HomeStateIcon from '../atoms/HomeStateIcon.svelte';
   import ProjectKey from '../atoms/ProjectKey.svelte';
+  import StatusIcon from '../atoms/StatusIcon.svelte';
+  import { taskState } from '../../lib/core/statusState.ts';
   import type { NavItemView } from '../types.ts';
 
   interface Props {
@@ -34,7 +35,7 @@
   <ProjectKey projectKey={item.projectKey} color={item.color} number={item.number} />
   <span class="title">{item.title}</span>
   <ActivityTime at={item.activityAt} />
-  <HomeStateIcon status={item.status} size={15} />
+  <StatusIcon state={taskState(item.status)} />
   {#if snippet !== ''}<span class="snippet">{snippet}</span>{/if}
 </button>
 

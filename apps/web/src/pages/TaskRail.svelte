@@ -1,10 +1,8 @@
 <script lang="ts">
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import {
-    isTaskUnread,
     type AgentEntry,
     type AgentId,
-    type AgentStatus,
     type BoardItem,
     type DiffData,
     type FeedAgent,
@@ -27,7 +25,6 @@
     RailNoteView,
     RailTaskRow,
     RailTarget,
-    StatusTone,
   } from '../components/types.ts';
   import { itemLabel } from '../lib/core/itemChips.ts';
   import {
@@ -39,6 +36,7 @@
   } from '../lib/core/taskRail.ts';
   import type { WrittenItem } from '../lib/core/boardWrites.ts';
   import { groupTranscript, type AttachedItem } from '../lib/core/transcript.ts';
+  import { chatState } from '../lib/core/statusState.ts';
   import { formatAge, formatElapsed } from '../lib/core/usage.ts';
   import { taskChatPath, taskPath } from '../lib/routing/routes.ts';
   import {
@@ -123,7 +121,7 @@
     return {
       id: s.id,
       title: s.title,
-      ...CHAT_STATUS[s.status],
+      state: chatState(s.status, s.closedAt !== null),
       age: formatAge(now - Date.parse(s.lastActivityAt ?? s.createdAt)),
       current: s.id === shownChat,
     };
@@ -136,14 +134,6 @@
   function sessionName(id: AgentId): string {
     return sessions.find((s) => s.id === id)?.title ?? agents.get(id)?.title ?? 'Agent';
   }
-
-  const CHAT_STATUS: Record<AgentStatus, { status: string; tone: StatusTone }> = {
-    idle: { status: '', tone: 'idle' },
-    queued: { status: 'queued', tone: 'busy' },
-    running: { status: 'working', tone: 'busy' },
-    awaiting_permission: { status: 'needs you', tone: 'warning' },
-    error: { status: 'failed', tone: 'danger' },
-  };
 
   const ago = (at: string): string => formatElapsed(now - Date.parse(at));
 
@@ -170,7 +160,6 @@
       number: t.number,
       title: shown.title,
       status: tasks.status(shown),
-      unread: isTaskUnread(shown),
       depth,
       age: formatAge(now - Date.parse(shown.updatedAt)),
     };

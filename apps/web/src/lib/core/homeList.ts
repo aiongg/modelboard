@@ -1,16 +1,4 @@
-import type { ProjectId, TaskStatus } from '@modelboard/shared';
-
-/** The three states a home row shows, out of a task's or chat's status. */
-export type HomeState = 'working' | 'todo' | 'idle';
-
-export const homeState = (status: TaskStatus): HomeState =>
-  status === 'working' || status === 'queued' ? 'working' : status === 'todo' ? 'todo' : 'idle';
-
-export const HOME_STATE_LABEL: Readonly<Record<HomeState, string>> = {
-  working: 'Working: an agent is running',
-  todo: 'To do: no chat has started yet',
-  idle: 'Idle: the agent finished, your move',
-};
+import type { ProjectId } from '@modelboard/shared';
 
 /** A row as the home list orders it. */
 export interface HomeCandidate {

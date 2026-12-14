@@ -49,33 +49,3 @@ export const agentActivity = (input: ActivityInput): AgentActivity => {
       return hasUnseenTurn(input.lastActivityAt, input.seenAt) ? 'unread' : 'idle';
   }
 };
-
-/** Short label for the activity; `queued` is the one working status worth telling apart. */
-export const activityLabel = (activity: AgentActivity, status: AgentStatus): string => {
-  switch (activity) {
-    case 'waiting':
-      return 'Needs you';
-    case 'error':
-      return 'Failed';
-    case 'working':
-      return status === 'queued' ? 'Queued' : 'Working';
-    case 'unread':
-      return 'Done';
-    case 'idle':
-      return 'Idle';
-  }
-};
-
-const pad = (n: number): string => String(n).padStart(2, '0');
-
-/** How long a turn has run, e.g. `42s`, `3m 05s`, `1h 02m`; null before it started. */
-export const turnElapsed = (startedAt: string | null, now: number): string | null => {
-  if (startedAt === null) return null;
-  const started = Date.parse(startedAt);
-  if (Number.isNaN(started)) return null;
-  const seconds = Math.max(0, Math.floor((now - started) / 1000));
-  if (seconds < 60) return `${String(seconds)}s`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${String(minutes)}m ${pad(seconds % 60)}s`;
-  return `${String(Math.floor(minutes / 60))}h ${pad(minutes % 60)}m`;
-};

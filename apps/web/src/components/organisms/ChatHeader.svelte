@@ -4,10 +4,11 @@
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { accountLabel } from '../../lib/core/accounts.ts';
+  import { chatState } from '../../lib/core/statusState.ts';
+  import StatusIcon from '../atoms/StatusIcon.svelte';
   import type { AgentActivity } from '../../lib/core/agentStatus.ts';
   import type { PlanUsage } from '../types.ts';
   import AccountList from '../molecules/AccountList.svelte';
-  import AgentStatusBadge from '../molecules/AgentStatusBadge.svelte';
   import EditableTitle from '../molecules/EditableTitle.svelte';
   import OverflowMenu from '../molecules/OverflowMenu.svelte';
 
@@ -45,11 +46,6 @@
     trailing,
     onConfigure,
   }: Props = $props();
-
-  /** Header width (unscaled px) below which the header's chips are icons only. */
-  const NARROW = 560;
-
-  let width = $state(NARROW);
 </script>
 
 {#snippet accountStep(close: () => void)}
@@ -64,7 +60,7 @@
   />
 {/snippet}
 
-<header class="header {variant} {activity}" bind:clientWidth={width} {@attach attach}>
+<header class="header {variant} {activity}" {@attach attach}>
   {@render leading?.()}
   <span class="title">
     {#if variant === 'preview'}
@@ -78,12 +74,7 @@
       />
     {/if}
   </span>
-  <AgentStatusBadge
-    {activity}
-    status={agent.status}
-    turnStartedAt={agent.turnStartedAt}
-    showLabel={width >= NARROW || variant === 'preview' || activity === 'waiting'}
-  />
+  <StatusIcon state={chatState(agent.status)} />
   {#if variant !== 'preview'}
     <span class="menu">
       <OverflowMenu
