@@ -17,7 +17,9 @@
       target.postMessage({ mockupHtml: html }, '*');
     };
     window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
+    return () => {
+      window.removeEventListener('message', onMessage);
+    };
   });
 </script>
 

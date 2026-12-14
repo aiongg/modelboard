@@ -341,7 +341,7 @@ describe('api', () => {
 
   it('serves the mockup frame with its own policy: inline scripts, no network, sandboxed', async () => {
     const res = await request(t.app).get('/api/mockup-frame').expect(200);
-    const csp = res.headers['content-security-policy'] as string;
+    const csp = res.headers['content-security-policy'];
     expect(csp).toContain("script-src 'unsafe-inline'");
     expect(csp).toContain("default-src 'none'");
     expect(csp).toContain('sandbox allow-scripts');
