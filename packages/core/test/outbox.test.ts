@@ -80,7 +80,8 @@ const tableRow = async (database: TestDatabase, op: OutboxOp): Promise<unknown> 
     select * from ${sql.table(op.tbl)} where ${sql.raw(TABLE_KEYS[op.tbl] ?? 'id')} = ${op.key}
   `.execute(database.db);
   // Generated columns, such as `workspace_id` kept for old workers, are not copied.
-  const { workspace_id: _, ...row } = rows[0] as Record<string, unknown>;
+  const row = { ...(rows[0] as Record<string, unknown>) };
+  delete row['workspace_id'];
   return row;
 };
 
