@@ -16,7 +16,7 @@
 
   /**
    * One of a task's notes in the context rail: its title as a fold, who changed it last and
-   * when, and its Markdown, edited in place with the note editor.
+   * when, and its Markdown, edited in place with the note editor unless it is locked.
    */
   interface Props {
     note: RailNoteView;
@@ -40,7 +40,7 @@
     onFolded,
   }: Props = $props();
 
-  let editing = $state(untrack(() => startEditing));
+  let editing = $state(untrack(() => startEditing && !note.locked));
   const open = $derived(!note.folded);
   /** The rendered note is taller than its preview. */
   let tall = $state(false);
@@ -56,6 +56,7 @@
   preloadNoteEditor();
 
   function edit(at: NoteCaret) {
+    if (note.locked) return;
     caret = at;
     if (!open) onFolded(false);
     editing = true;
@@ -107,6 +108,12 @@
   }
 </script>
 
+{#snippet rendered()}
+  <div class="clip" class:clamped={!note.full} class:fade={!note.full && tall} {@attach measure}>
+    <NoteMarkdown source={parts.body} empty={note.text === ''} />
+  </div>
+{/snippet}
+
 <section class="note" class:editing>
   <div class="head">
     <button
@@ -121,7 +128,7 @@
       <span class="title">{title}</span>
     </button>
     <span class="by">{note.who} · {note.when}</span>
-    {#if !editing}
+    {#if !editing && !note.locked}
       <IconButton
         icon={Pencil}
         label="Edit note"
@@ -143,6 +150,10 @@
           onEscape={stopEditing}
         />
       </div>
+    {:else if note.locked}
+      <div class="body locked">
+        {@render rendered()}
+      </div>
     {:else}
       <div
         bind:this={body}
@@ -156,14 +167,7 @@
           edit('end');
         })}
       >
-        <div
-          class="clip"
-          class:clamped={!note.full}
-          class:fade={!note.full && tall}
-          {@attach measure}
-        >
-          <NoteMarkdown source={parts.body} empty={note.text === ''} />
-        </div>
+        {@render rendered()}
       </div>
       {#if tall}
         <button
@@ -247,6 +251,10 @@
     padding: 0 var(--space-3) var(--space-2) calc(var(--space-3) + 6px);
     font-size: var(--text-chat);
     cursor: text;
+  }
+
+  .body.locked {
+    cursor: auto;
   }
 
   .clamped {

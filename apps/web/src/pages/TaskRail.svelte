@@ -119,6 +119,13 @@
   const briefId = $derived(cards.find((c) => c.kind === 'note')?.id ?? null);
   /** The brief's text when the owner started editing it; null while they don't. */
   let briefBefore: string | null = null;
+  /** When the task's first session started; null for a to-do. The brief changes only before. */
+  const startedAt = $derived(
+    [...(detail?.sessions ?? []), ...tasks.sessionsOf(taskId)].reduce<string | null>(
+      (first, s) => (first === null || s.createdAt < first ? s.createdAt : first),
+      null,
+    ),
+  );
 
   let now = $state(Date.now());
   $effect(() => {
@@ -179,6 +186,7 @@
       full: devicePrefs.noteFull.includes(card.id),
       folded: devicePrefs.noteFolded.includes(card.id),
       edit: card.id === newNoteId,
+      locked: card.id === briefId && startedAt !== null && card.createdAt <= startedAt,
     };
   }
 
@@ -306,10 +314,12 @@
       tasks.commitNote(id);
       if (newNoteId === id) newNoteId = null;
       if (id !== briefId || briefBefore === null) return;
-      // The open session hears of the new brief once, when the owner is done with it.
+      // The brief goes once, when the owner is done with it.
       const card = cardOf(id);
       const text = card?.kind === 'note' ? card.data.text : null;
-      if (text !== null && text !== briefBefore) tasks.changeBrief(taskId, text);
+      if (text !== null && text !== briefBefore && startedAt === null) {
+        tasks.changeBrief(taskId, text);
+      }
       briefBefore = null;
     },
     onNoteFull: (id: ItemId, full: boolean) => {
@@ -453,7 +463,7 @@
       );
     }
     rows.push({ id: 'rename', label: 'Rename', icon: Pencil, submenu: renameForm });
-    if (open) {
+    if (open && startedAt === null) {
       rows.push({
         id: 'brief',
         label: 'Edit brief',

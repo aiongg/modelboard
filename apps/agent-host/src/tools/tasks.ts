@@ -223,10 +223,10 @@ export const TASK_SPECS = {
   update: {
     name: TASK_TOOL_NAMES.update,
     description:
-      'Change the title, brief or start of a task your task requested. A task with no session ' +
-      'yet starts from the new brief. An open session gets the new brief as a message at its ' +
-      'next step, and later sessions start from it. The brief you send replaces the whole ' +
-      `current one, which ${TASK_TOOL_NAMES.read} shows.`,
+      'Change the title, brief or start of a task your task requested. The brief changes only ' +
+      'until the task’s first session starts, which starts from it; the brief you send replaces ' +
+      `the whole current one, which ${TASK_TOOL_NAMES.read} shows. Once it has started, steer ` +
+      `its session with ${TASK_TOOL_NAMES.message}; the title and start still change.`,
     inputShape: {
       taskId: TaskId,
       title: TaskTitle.optional(),
@@ -265,8 +265,9 @@ export const TASK_SPECS = {
     description:
       'Message another task. It reaches the chat you last exchanged messages with there (for a ' +
       'sub-task writing to its requester, the chat that created it), else the task’s newest ' +
-      'open chat. A task you requested gets a session started if it has none. The same limits ' +
-      'as agent_send apply; do not keep a back-and-forth going.',
+      'open chat. A task you requested gets a session started if it has none. A running session ' +
+      'takes the message in at its next step, so use it to steer a task you requested. The ' +
+      'same limits as agent_send apply; do not keep a back-and-forth going.',
     inputShape: { taskId: TaskId, text: z.string().trim().min(1).max(MESSAGE_TEXT_MAX) },
   },
   askAnswer: {
@@ -650,6 +651,13 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
           if (title === undefined && brief === undefined && start === undefined) {
             return failed('Give a title, a brief or a start.');
           }
+          const sessions = await deps.taskSessions.sessionsOf(taskId);
+          if (brief !== undefined && sessions.length > 0) {
+            return failed(
+              `Task ${taskId} has started, so its brief no longer changes. Send its session ` +
+                `what changed with ${TASK_TOOL_NAMES.message}.`,
+            );
+          }
           const { changed } = await deps.tasks.changeBrief(
             taskId,
             {
@@ -661,14 +669,8 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
             agentId,
             { hops: turnHops },
           );
-          const live = latestSession(await deps.taskSessions.sessionsOf(taskId));
-          if (live) {
-            return ok({
-              changed,
-              session: live.id,
-              ...(changed && { next: 'Its open session gets the change at its next step.' }),
-            });
-          }
+          const live = latestSession(sessions);
+          if (live) return ok({ changed, session: live.id });
           const ready =
             start === 'now' || (start === 'when_ready' && !(await hasOpenDependency(taskId)));
           if (!ready) {

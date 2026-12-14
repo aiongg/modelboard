@@ -18,7 +18,6 @@ import {
   newAgentId,
   newProjectId,
   newTaskEventId,
-  parseBriefChanged,
   protocolCallOf,
   toTimestamp,
 } from '@modelboard/shared';
@@ -518,21 +517,8 @@ describe('task tools', () => {
     expect(packets[0]?.input.text).toContain('Flaky');
   });
 
-  it('changes a sub-task’s brief: its first session starts from it, an open one hears of it', async () => {
-    const { json, call, taskWithSession, bus, toolDeps, useCases, repos, sent } = await setup();
-    const router = new TaskRouter({
-      repos,
-      tasks: useCases.tasks,
-      taskSessions: useCases.taskSessions,
-      sendMessage: toolDeps.sendMessage,
-      startTaskSession: (taskId, options, actor) =>
-        startTaskSession(toolDeps, taskId, options, actor),
-      logger: { warn: () => undefined, error: () => undefined },
-      setTimer: () => undefined,
-    });
-    bus.subscribe((hostEvent) => {
-      if ('event' in hostEvent) router.handle(hostEvent.event);
-    });
+  it('changes a sub-task’s brief until it starts, then refuses it', async () => {
+    const { json, call, taskWithSession, useCases, sent } = await setup();
     const lead = await taskWithSession('Lead');
     const other = await taskWithSession('Other');
     const { created } = (await json(lead.agent.id, 'task_create', {
@@ -540,8 +526,8 @@ describe('task tools', () => {
     })) as { created: [{ taskId: TaskId }] };
     const sub = created[0].taskId;
 
-    const refused = await call(other.agent.id, 'task_update', { taskId: sub, brief: 'No tabs' });
-    expect(refused.isError).toBe(true);
+    const notRequester = await call(other.agent.id, 'task_update', { taskId: sub, brief: 'No' });
+    expect(notRequester.isError).toBe(true);
     await json(lead.agent.id, 'task_update', {
       taskId: sub,
       title: 'Panel, no tabs',
@@ -557,35 +543,20 @@ describe('task tools', () => {
     expect(packet).toContain('Build the panel as one list');
     expect(packet).not.toContain('with tabs');
 
-    const changeId = crypto.randomUUID();
-    const change = { taskId: sub, brief: 'Build the panel as a grid', changeId };
-    await json(lead.agent.id, 'task_update', change, 1);
-    await json(lead.agent.id, 'task_update', change, 1);
-    await vi.waitFor(() => {
-      expect(sent.filter((m) => m.input.text.includes('as a grid'))).toHaveLength(1);
-    });
-    const told = sent.find((m) => m.input.text.includes('as a grid'));
-    expect(told?.agentId).toBe(session);
-    expect(told?.input).toMatchObject({
-      midTurn: true,
-      source: { agentId: lead.agent.id, agentSend: true, hops: 2 },
-    });
-    expect(parseBriefChanged(told?.input.text ?? '')).toEqual({
-      title: null,
-      brief: 'Build the panel as a grid',
-    });
-
-    // The owner's change comes as the owner's.
-    await useCases.tasks.changeBrief(
-      sub,
-      { changeId: newTaskEventId(), brief: 'A grid of cards' },
-      'owner',
-    );
-    await vi.waitFor(() => {
-      expect(sent.find((m) => m.input.text.endsWith('A grid of cards'))?.input.source).toBe('user');
-    });
-    const later = await useCases.taskSessions.packet(sub, true);
-    expect(later).toContain('A grid of cards');
+    // Started: the brief stays, the title still changes, and nothing goes to the session.
+    sent.length = 0;
+    const refused = await call(lead.agent.id, 'task_update', { taskId: sub, brief: 'A grid' });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain('task_message');
+    await expect(
+      useCases.tasks.changeBrief(sub, { changeId: newTaskEventId(), brief: 'A grid' }, 'owner'),
+    ).rejects.toThrow(/started/);
+    const renamed = (await json(lead.agent.id, 'task_update', { taskId: sub, title: 'Grid' })) as {
+      changed: boolean;
+    };
+    expect(renamed.changed).toBe(true);
+    expect(await useCases.taskSessions.packet(sub, true)).toContain('Build the panel as one list');
+    expect(sent).toEqual([]);
   });
 
   it('starts a when_ready task once its dependencies are done', async () => {

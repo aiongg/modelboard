@@ -6,13 +6,11 @@
     text: string;
     /** The key of the task that asked for this one; null when the owner did. */
     from: string | null;
-    /** In place of "Brief" or "Brief from <key>". */
-    label?: string | undefined;
     linkFile?: ((text: string) => FileRef | null) | undefined;
     onOpenFile?: ((ref: FileRef) => void) | undefined;
   }
 
-  let { text, from, label, linkFile, onOpenFile }: Props = $props();
+  let { text, from, linkFile, onOpenFile }: Props = $props();
 
   let open = $state(false);
   /** Runs past the clamp, so it needs "Show more". */
@@ -37,7 +35,7 @@
 </script>
 
 <section class="brief" aria-label="Brief">
-  <span class="label">{label ?? (from ? `Brief from ${from}` : 'Brief')}</span>
+  <span class="label">{from ? `Brief from ${from}` : 'Brief'}</span>
   <div class="body" class:clamp={!open} class:faded={!open && long} bind:this={body}>
     <Markdown source={text} {linkFile} {onOpenFile} />
   </div>
