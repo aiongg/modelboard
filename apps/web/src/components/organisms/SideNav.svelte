@@ -272,7 +272,7 @@
         {#if pinned.length > 0 || pinDrag !== null}
           <div class="pins" {...{ [NAV_PINS_ATTR]: '' }}>
             {#each pinned as item, i (item.id)}
-              {#if dropAt === i}<span class="drop-line"></span>{/if}
+              {#if dropAt === i}<span class="drop-gap"></span>{/if}
               <div class:lifted={pinDrag?.dragged === item.id} {...{ [NAV_PIN_ATTR]: '' }}>
                 {@render row(item)}
               </div>
@@ -280,7 +280,7 @@
             {#if pinned.length === 0}
               <p class="drop-zone" class:over={dropAt !== null}>Drop here to pin</p>
             {:else if dropAt === pinned.length}
-              <span class="drop-line"></span>
+              <span class="drop-gap"></span>
             {/if}
             {#if pinned.length > 0 && rest.length > 0}<hr class="divider" />{/if}
           </div>
@@ -559,13 +559,26 @@
     opacity: 0.35;
   }
 
-  /* Takes no height, so the rows stay where the drag measured them. */
-  .drop-line {
-    position: relative;
-    z-index: 1;
+  /*
+   * A row's room at the drop position, under the finger or pointer, so the rows around it move
+   * apart while the dragged row covers it.
+   */
+  .drop-gap {
+    display: flex;
     flex: none;
+    align-items: center;
+    height: 32px;
+    padding: 0 var(--space-2);
+  }
+
+  .compact .drop-gap {
+    height: 48px;
+  }
+
+  .drop-gap::before {
+    content: '';
+    flex: 1;
     height: 2px;
-    margin: -1px var(--space-2);
     border-radius: 1px;
     background: var(--color-accent);
   }
