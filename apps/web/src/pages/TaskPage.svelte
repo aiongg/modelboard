@@ -186,6 +186,17 @@
     });
   });
 
+  // Opened from an address before its machine's feed listed it, the load above went to this
+  // instance; once listed, the request finds the task's machine.
+  const listed = $derived(task !== undefined);
+  $effect(() => {
+    const id = taskId;
+    if (!listed) return;
+    untrack(() => {
+      if (!tasks.detail(id)) void tasks.loadDetail(id).catch(() => undefined);
+    });
+  });
+
   // Waits for the task's cards, so a mockup's hit opens it large.
   const cardsLoaded = $derived(tasks.detail(taskId) !== undefined);
   $effect(() => {

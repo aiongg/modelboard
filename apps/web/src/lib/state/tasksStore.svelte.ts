@@ -88,6 +88,8 @@ export const navKey = (kind: 'task' | 'chat', id: string): string => `${kind}:${
 export class TasksStore {
   readonly #feeds = new SvelteMap<MachineId | null, FeedState>();
   readonly #details = new SvelteMap<TaskId, TaskDetailResponse>();
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- request bookkeeping, not state
+  readonly #loading = new Map<TaskId, Promise<void>>();
   readonly #opened = new SvelteMap<string, Timestamp>();
   readonly #catchupAsks = new SvelteMap<TaskId, CatchupAsk>();
   /** The first line of each task's catch-up, where one is known. */
@@ -218,8 +220,19 @@ export class TasksStore {
     return undefined;
   }
 
-  /** Reads the task view's data; the owner's card writes not sent yet show over its cards. */
-  async loadDetail(id: TaskId): Promise<void> {
+  /**
+   * Reads the task view's data; the owner's card writes not sent yet show over its cards. A call
+   * while one is in flight shares it.
+   */
+  loadDetail(id: TaskId): Promise<void> {
+    const loading = this.#loading.get(id);
+    if (loading) return loading;
+    const load = this.#loadDetail(id).finally(() => this.#loading.delete(id));
+    this.#loading.set(id, load);
+    return load;
+  }
+
+  async #loadDetail(id: TaskId): Promise<void> {
     const detail = await this.#deps.gateway.getTask(id);
     const cards = cardsWithWrites(detail.cards, id, this.#deps.cards.pendingOps(), nowTimestamp());
     this.#details.set(id, { ...detail, cards });
