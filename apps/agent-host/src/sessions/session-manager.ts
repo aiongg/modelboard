@@ -951,8 +951,8 @@ export class SessionManager {
     }
     state.known = { model: agent.model, effort: agent.effort, account: agent.account };
     const marker: SessionMarker = { sessionId: resume, configDir: targetDir, cwd: project.path };
-    // A session on a task ends its turns through the protocol tools, and the project's local
-    // hooks (an issue tracker's prompts and stop checks) stay out of it.
+    // A session on a task reports its turns to the host, and the project's local hooks (an
+    // issue tracker's prompts and stop checks) stay out of it.
     const protocol = agent.taskId === null ? null : new TurnProtocol();
     state.protocol = protocol;
     const localSettings = protocol === null ? null : await readLocalSettings(project.path);
@@ -969,12 +969,8 @@ export class SessionManager {
         canUseTool: (ask) =>
           protocol === null
             ? broker.request(agentId, ask, { anchor: this.#permissionAnchor(ask) })
-            : this.#taskPermission(agentId, protocol, ask),
-        // An interrupted turn ends as the user asked.
-        onStop:
-          protocol === null
-            ? null
-            : (check) => (state.interrupted ? { block: false } : protocol.checkStop(check)),
+            : this.#taskPermission(agentId, ask),
+        onStop: protocol === null ? null : (check) => protocol.checkStop(check),
         localSettings,
       },
       {
@@ -1034,11 +1030,7 @@ export class SessionManager {
    * also as an ask on the task, whose answer settles it (by the same id). A question's answer
    * goes to the model as the tool's answers.
    */
-  async #taskPermission(
-    agentId: AgentId,
-    protocol: TurnProtocol,
-    ask: PermissionAsk,
-  ): Promise<PermissionAnswer> {
+  async #taskPermission(agentId: AgentId, ask: PermissionAsk): Promise<PermissionAnswer> {
     const requestId = randomUUID() as PermissionRequestId;
     const askId = requestId as string as AskId;
     const questions = ask.toolName === 'AskUserQuestion' ? userQuestions(ask.input) : null;
@@ -1050,9 +1042,6 @@ export class SessionManager {
       requestId,
       onSettle: (result, by) => {
         settled.by = by;
-        if (content.askKind === 'approval' && result.behavior === 'deny' && by !== 'system') {
-          protocol.noteDenied();
-        }
         // Answered through the ask, the ask holds the answer already.
         if (by === 'ask') return;
         this.#signal(agentId, {

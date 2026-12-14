@@ -51,3 +51,24 @@ export const CatchupRefreshResponse = z.object({
   catchup: TaskCatchup.nullable(),
 });
 export type CatchupRefreshResponse = z.infer<typeof CatchupRefreshResponse>;
+
+/** Longest catch-up head, in characters. */
+export const CATCHUP_HEAD_MAX = 300;
+
+/**
+ * A task's one-line status: the first non-empty line of its catch-up, without Markdown heading,
+ * list or emphasis markers. '' when the text has none.
+ */
+export const catchupHead = (text: string): string => {
+  const line = text.split('\n').find((l) => l.trim() !== '') ?? '';
+  return line
+    .trim()
+    .replace(/^(#{1,6}\s+|[-*+]\s+|\d+[.)]\s+)/, '')
+    .replace(/^(\*\*|__)(.*?)\1:?/, '$2')
+    .trim()
+    .slice(0, CATCHUP_HEAD_MAX);
+};
+
+/** The head of a task's catch-up, where a listing shows a task's status line. */
+export const TaskCatchupHead = z.object({ taskId: TaskId, text: z.string() });
+export type TaskCatchupHead = z.infer<typeof TaskCatchupHead>;

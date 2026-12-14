@@ -266,7 +266,6 @@
   const tasksStore = new TasksStore({
     gateway: taskGateway,
     writes: pendingWrites,
-    asks: asksStore,
     machineOf: (projectId) => projectsStore.machineOf(projectId),
     opened: createLocalKeyedStorage('opened', SavedTimestamp),
     cards: saveQueue,
