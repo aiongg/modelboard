@@ -22,6 +22,7 @@
   import MessageBubble from '../molecules/MessageBubble.svelte';
   import PermissionCard from '../molecules/PermissionCard.svelte';
   import StepsFold from '../molecules/StepsFold.svelte';
+  import TaskBrief from '../molecules/TaskBrief.svelte';
 
   interface Props {
     groups: readonly TranscriptGroup[];
@@ -48,7 +49,7 @@
     footer?: Snippet | undefined;
     /** Shown while the chat has nothing to show, also before it loads: the pickup it waits on. */
     empty?: Snippet | undefined;
-    /** A task session's chat: the packet line, approvals through asks, the context rail. */
+    /** A task session's chat: approvals through asks, the context rail. */
     task?: TranscriptTaskView | undefined;
   }
 
@@ -184,10 +185,9 @@
 
 {#snippet item(group: TranscriptGroup)}
   {#if group.kind === 'user' && group.packet}
-    <details class="notice packet">
-      <summary>{task?.packetLine ?? 'Task packet'}</summary>
-      <p class="instruction">{group.text}</p>
-    </details>
+    {#if group.packet.text !== ''}
+      <TaskBrief text={group.packet.text} from={group.packet.from} {linkFile} {onOpenFile} />
+    {/if}
   {:else if group.kind === 'user' && group.handoff}
     {@const label = group.handoff === 'manual' ? 'Handoff request' : 'Automatic handoff request'}
     <div class="notice handoff">
@@ -465,15 +465,6 @@
     translate: -50% 0;
     cursor: pointer;
     animation: rise var(--duration-medium) var(--ease-out);
-  }
-
-  .packet summary {
-    cursor: pointer;
-  }
-
-  .packet .instruction {
-    max-height: 320px;
-    overflow: auto;
   }
 
   @keyframes rise {
