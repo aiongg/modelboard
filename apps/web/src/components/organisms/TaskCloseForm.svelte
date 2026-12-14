@@ -1,14 +1,13 @@
 <script lang="ts">
   import Button from '../atoms/Button.svelte';
 
-  /** The summary line that closes a task as done or drops it. */
+  /** Closes a task as done or drops it, with an optional summary. */
   interface Props {
-    outcome: 'done' | 'dropped';
-    onConfirm: (summary: string) => void;
+    onConfirm: (outcome: 'done' | 'dropped', summary: string) => void;
     onCancel: () => void;
   }
 
-  let { outcome, onConfirm, onCancel }: Props = $props();
+  let { onConfirm, onCancel }: Props = $props();
 
   let summary = $state('');
   let input = $state<HTMLTextAreaElement>();
@@ -22,12 +21,10 @@
   class="close-form"
   onsubmit={(event) => {
     event.preventDefault();
-    onConfirm(summary.trim());
+    onConfirm('done', summary.trim());
   }}
 >
-  <label class="close-label" for="task-close-summary">
-    {outcome === 'done' ? 'What was done?' : 'Why drop it?'}
-  </label>
+  <label class="close-label" for="task-close-summary"> What was done, or why drop it? </label>
   <textarea
     id="task-close-summary"
     class="close-text"
@@ -38,12 +35,20 @@
     onkeydown={(event) => {
       if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
-        onConfirm(summary.trim());
+        onConfirm('done', summary.trim());
       }
     }}></textarea>
   <div class="close-choices">
     <Button type="button" onclick={onCancel}>Cancel</Button>
-    <Button type="submit" variant="primary">{outcome === 'done' ? 'Done' : 'Drop'}</Button>
+    <Button
+      type="button"
+      onclick={() => {
+        onConfirm('dropped', summary.trim());
+      }}
+    >
+      Drop
+    </Button>
+    <Button type="submit" variant="primary">Done</Button>
   </div>
 </form>
 
