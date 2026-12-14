@@ -398,10 +398,19 @@ describe('SdkNormalizer', () => {
       sdk({ type: 'system', subtype: 'task_started', task_id: 't2', ambient: true }),
       sdk({ type: 'system', subtype: 'task_started', task_id: 't3', skip_transcript: true }),
       sdk({ type: 'system', subtype: 'task_notification', task_id: 't1', status: 'failed' }),
-    ]).filter((o) => o.type === 'task');
+      sdk({
+        type: 'system',
+        subtype: 'background_tasks_changed',
+        tasks: [
+          { task_id: 't4', task_type: 'local_bash', description: 'pnpm check' },
+          { task_id: 't5', task_type: 'local_agent', description: 'watch', ambient: true },
+        ],
+      }),
+    ]).filter((o) => o.type === 'task' || o.type === 'tasks');
     expect(out).toEqual([
       { type: 'task', taskId: 't1', running: true },
       { type: 'task', taskId: 't1', running: false },
+      { type: 'tasks', taskIds: ['t4'] },
     ]);
   });
 

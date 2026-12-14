@@ -1,3 +1,4 @@
+import { worksInBackground } from '@modelboard/shared';
 import type { AgentStatus, TaskStatus } from '@modelboard/shared';
 
 /** The one status every task, chat and sub-agent shows, out of its finer status. */
@@ -18,10 +19,30 @@ export const taskState = (status: TaskStatus): StatusState => {
   }
 };
 
-/** A chat's state from its agent's status; a closed chat is done. */
-export const chatState = (status: AgentStatus, closed = false): StatusState => {
+/** What a chat's state derives from; agents from earlier releases may lack the job count. */
+export interface ChatStateInput {
+  readonly status: AgentStatus;
+  readonly backgroundJobs?: number;
+}
+
+/**
+ * A chat's state from its agent: working in a turn, waiting for one, or between turns while its
+ * background jobs run; a closed chat is done.
+ */
+export const chatState = (agent: ChatStateInput, closed = false): StatusState => {
   if (closed) return 'done';
-  return status === 'running' || status === 'queued' ? 'working' : 'idle';
+  const { status } = agent;
+  return status === 'running' || status === 'queued' || worksInBackground(agent)
+    ? 'working'
+    : 'idle';
+};
+
+/** The label of a chat's state, naming the background jobs it waits for. */
+export const chatStateLabel = (agent: ChatStateInput, closed = false): string => {
+  const state = chatState(agent, closed);
+  if (state !== 'working' || !worksInBackground(agent)) return STATUS_LABEL[state];
+  const jobs = agent.backgroundJobs ?? 0;
+  return `Working: waiting for ${String(jobs)} background job${jobs === 1 ? '' : 's'}`;
 };
 
 export const STATUS_LABEL: Readonly<Record<StatusState, string>> = {

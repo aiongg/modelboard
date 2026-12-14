@@ -56,7 +56,7 @@
   import type { WrittenItem } from '../lib/core/boardWrites.ts';
   import { groupTranscript, type AttachedItem } from '../lib/core/transcript.ts';
   import type { MergeCandidate } from '../lib/core/taskMerge.ts';
-  import { chatState } from '../lib/core/statusState.ts';
+  import { chatState, chatStateLabel } from '../lib/core/statusState.ts';
   import { formatAge, formatElapsed } from '../lib/core/usage.ts';
   import { taskChatPath, taskPath } from '../lib/routing/routes.ts';
   import {
@@ -159,7 +159,8 @@
     return {
       id: s.id,
       title: s.title,
-      state: chatState(s.status, s.closedAt !== null),
+      state: chatState(s, s.closedAt !== null),
+      label: chatStateLabel(s, s.closedAt !== null),
       age: formatAge(now - Date.parse(s.lastActivityAt ?? s.createdAt)),
       current: s.id === shownChat,
     };

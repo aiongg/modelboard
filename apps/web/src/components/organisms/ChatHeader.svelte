@@ -4,7 +4,7 @@
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { accountLabel } from '../../lib/core/accounts.ts';
-  import { chatState } from '../../lib/core/statusState.ts';
+  import { chatState, chatStateLabel } from '../../lib/core/statusState.ts';
   import StatusIcon from '../atoms/StatusIcon.svelte';
   import type { AgentActivity } from '../../lib/core/agentStatus.ts';
   import type { PlanUsage } from '../types.ts';
@@ -74,7 +74,7 @@
       />
     {/if}
   </span>
-  <StatusIcon state={chatState(agent.status)} />
+  <StatusIcon state={chatState(agent)} label={chatStateLabel(agent)} />
   {#if variant !== 'preview'}
     <span class="menu">
       <OverflowMenu

@@ -20,6 +20,7 @@ const session: FeedAgent = {
   title: 'Session',
   status: 'idle',
   turnStartedAt: null,
+  backgroundJobs: 0,
   lastActivityAt: null,
   closedAt: null,
   createdAt: at,

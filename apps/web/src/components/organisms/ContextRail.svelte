@@ -89,7 +89,7 @@
   <button type="button" class="row" class:current={chat.current} onclick={open}>
     <span class="row-title">{chat.title}</span>
     <span class="age">{chat.age}</span>
-    <StatusIcon state={chat.state} />
+    <StatusIcon state={chat.state} label={chat.label} />
   </button>
 {/snippet}
 

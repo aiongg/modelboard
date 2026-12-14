@@ -239,6 +239,7 @@ export const feedAgent = (agent: Agent): FeedAgent => ({
   title: agent.title,
   status: agent.status,
   turnStartedAt: agent.turnStartedAt,
+  backgroundJobs: agent.backgroundJobs,
   lastActivityAt: agent.lastActivityAt,
   closedAt: agent.closedAt,
   createdAt: agent.createdAt,

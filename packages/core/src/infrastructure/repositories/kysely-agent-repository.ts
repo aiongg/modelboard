@@ -46,6 +46,7 @@ const toEntity = (row: Selectable<AgentsTable>): Agent => {
     claudeSessionId: row.claude_session_id,
     status: row.status,
     turnStartedAt: row.turn_started_at,
+    backgroundJobs: row.background_jobs,
     lastActivityAt: row.last_activity_at,
     usage: {
       inputTokens: row.input_tokens,
@@ -74,6 +75,7 @@ const runtimeColumns = (f: AgentRuntimeFields) => ({
   claude_session_id: f.claudeSessionId,
   status: f.status,
   turn_started_at: f.turnStartedAt,
+  background_jobs: f.backgroundJobs,
   last_activity_at: f.lastActivityAt,
   input_tokens: f.usage.inputTokens,
   output_tokens: f.usage.outputTokens,
@@ -154,6 +156,7 @@ export class KyselyAgentRepository implements AgentRepository {
         'agents.title',
         'agents.status',
         'agents.turn_started_at',
+        'agents.background_jobs',
         'agents.last_activity_at',
         'agents.handoff_turn_started_at',
         'agents.handoff_after_activity_at',
@@ -177,6 +180,7 @@ export class KyselyAgentRepository implements AgentRepository {
             ),
             eb.or([
               eb('agents.status', '!=', 'idle'),
+              eb('agents.background_jobs', '>', 0),
               eb('agents.last_activity_at', 'is not', null),
             ]),
           ]),
@@ -194,11 +198,23 @@ export class KyselyAgentRepository implements AgentRepository {
         title: row.title,
         status: row.status,
         turnStartedAt: row.turn_started_at,
+        backgroundJobs: row.background_jobs,
         lastActivityAt: row.last_activity_at,
         handoff: toHandoff(row),
         createdAt: row.created_at,
       }),
     );
+  }
+
+  async listInBackground(): Promise<Agent[]> {
+    const rows = await this.db
+      .selectFrom('agents')
+      .selectAll()
+      .where('background_jobs', '>', 0)
+      .orderBy('created_at')
+      .orderBy('id')
+      .execute();
+    return rows.map(toEntity);
   }
 
   async listByStatus(statuses: readonly AgentStatus[]): Promise<Agent[]> {
@@ -234,6 +250,7 @@ export class KyselyAgentRepository implements AgentRepository {
         ]),
       )
       .where('agents.status', '=', 'idle')
+      .where('agents.background_jobs', '=', 0)
       .where('agents.context_used_tokens', '>=', due.minContextTokens)
       .where('agents.last_activity_at', '<=', due.endedBefore)
       .where('agents.last_activity_at', '>', due.endedAfter)

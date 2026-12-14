@@ -267,6 +267,7 @@ describe('api', () => {
         claudeSessionId: null,
         status,
         turnStartedAt: lastActivityAt === null ? null : Timestamp.parse(lastActivityAt),
+        backgroundJobs: 0,
         lastActivityAt: lastActivityAt === null ? null : Timestamp.parse(lastActivityAt),
         usage: EMPTY_USAGE,
         context: null,

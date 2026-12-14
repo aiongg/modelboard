@@ -36,6 +36,7 @@ import {
   permissionDecisionOf,
   TASK_SIGNALS_PROTOCOL,
   toTimestamp,
+  worksInBackground,
 } from '@modelboard/shared';
 import type {
   Agent,
@@ -338,6 +339,37 @@ describe('SessionManager', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('shows an agent between turns as working while its background jobs run', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    await t.send(agent.id, 'hi');
+    const session = await t.turnSent(0);
+    const working = async (jobs: number): Promise<void> => {
+      await vi.waitFor(async () => {
+        const stored = await t.agentOf(agent.id);
+        expect(stored.backgroundJobs).toBe(jobs);
+        expect(worksInBackground(stored)).toBe(jobs > 0);
+      });
+    };
+    session.emit(
+      { type: 'session', sessionId: 'sess-1' },
+      { type: 'task', taskId: 'a', running: true },
+    );
+    session.endTurn();
+    await t.statusIs(agent.id, 'idle');
+    await working(1);
+    // The level signal replaces the edges: a missed end cannot leave a job running.
+    session.emit({ type: 'tasks', taskIds: ['b'] });
+    await working(1);
+    session.emit({ type: 'tasks', taskIds: [] });
+    await working(0);
+    session.emit({ type: 'tasks', taskIds: ['c', 'd'] });
+    await working(2);
+    // The worker exits: its session ends, and the jobs with it.
+    await t.manager.shutdown('Stopping.');
+    await working(0);
   });
 
   it('counts the idle time from the end of a turn the session started by itself', async () => {
@@ -1284,6 +1316,8 @@ describe('SessionManager', () => {
     const agent = await t.newAgent();
     const now = new Date().toISOString() as Timestamp;
     await t.repos.agents.updateRuntime(agent.id, { ...agent, status: 'awaiting_permission' }, now);
+    const between = await t.newAgent();
+    await t.repos.agents.updateRuntime(between.id, { ...between, backgroundJobs: 2 }, now);
     await t.repos.marks.insert({
       id: 'p1' as EntryId,
       agentId: agent.id,
@@ -1306,6 +1340,9 @@ describe('SessionManager', () => {
       await recoverAgents(t.repos, t.records, 'Interrupted: agent host restarted.'),
     ).toHaveLength(1);
     expect((await t.agentOf(agent.id)).status).toBe('idle');
+    // Its process is gone, so are its background jobs; it was not mid-turn, so no notice.
+    expect((await t.agentOf(between.id)).backgroundJobs).toBe(0);
+    expect(await t.entriesOf(between.id)).toEqual([]);
     const entries = await t.entriesOf(agent.id);
     expect(entries).toMatchObject([
       { kind: 'permission_request', decision: 'denied' },

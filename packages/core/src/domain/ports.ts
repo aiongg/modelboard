@@ -116,6 +116,8 @@ export interface AgentRepository {
   listActivity(chatLimit: number): Promise<ChatActivity[]>;
   /** Agents in any project whose status is one of `statuses`. */
   listByStatus(statuses: readonly AgentStatus[]): Promise<Agent[]>;
+  /** Agents whose stored count says background jobs still run. */
+  listInBackground(): Promise<Agent[]>;
   /**
    * Idle open chats, those of open tasks included, whose last turn ended in
    * (`endedAfter`, `endedBefore`], with at least `minContextTokens` of context, and whose last

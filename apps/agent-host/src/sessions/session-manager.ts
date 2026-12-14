@@ -176,6 +176,8 @@ class AgentState {
   idleTimer: NodeJS.Timeout | null = null;
   /** Background tasks the live session reports running; they die with the session. */
   tasks = new Set<string>();
+  /** The `backgroundJobs` last written for the agent; null before the first write. */
+  jobsWritten: number | null = null;
   /** Set up once: the current session file found and the agent tracked in the records. */
   ready: Promise<void> | null = null;
   /** The Claude session the agent is in and its file, to confirm live entries against. */
@@ -1222,8 +1224,31 @@ export class SessionManager {
         } else if (state.tasks.delete(output.taskId) && state.tasks.size === 0) {
           if (state.phase === 'idle' && !state.unprompted) this.#armIdle(agentId, state);
         }
+        this.#writeJobs(agentId, state);
         return;
+      case 'tasks': {
+        if (state.live?.marker !== marker) return;
+        const had = state.tasks.size;
+        state.tasks = new Set(output.taskIds);
+        if (had > 0 && state.tasks.size === 0 && state.phase === 'idle' && !state.unprompted) {
+          this.#armIdle(agentId, state);
+        }
+        this.#writeJobs(agentId, state);
+        return;
+      }
     }
+  }
+
+  /** Records how many background tasks run, when that changed. */
+  #writeJobs(agentId: AgentId, state: AgentState): void {
+    const count = state.tasks.size;
+    if (count === state.jobsWritten) return;
+    state.jobsWritten = count;
+    this.#d.records
+      .updateRuntime(agentId, () => ({ backgroundJobs: count }))
+      .catch((err: unknown) => {
+        this.#d.logger.error({ err, agentId }, 'recording background jobs failed');
+      });
   }
 
   #onEnd(agentId: AgentId, state: AgentState, marker: SessionMarker, error: Error | null): void {
@@ -1234,6 +1259,7 @@ export class SessionManager {
       });
       state.live = null;
       state.tasks.clear();
+      this.#writeJobs(agentId, state);
       state.busy = false;
       this.#clearIdle(state);
       this.#requeueUntaken(agentId, state);
@@ -1338,6 +1364,7 @@ export class SessionManager {
     if (!live) return;
     state.live = null;
     state.tasks.clear();
+    this.#writeJobs(agentId, state);
     state.busy = false;
     live.session.close();
     this.#endUnprompted(agentId, state);
