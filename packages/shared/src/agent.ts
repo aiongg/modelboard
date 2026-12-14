@@ -116,6 +116,12 @@ export const Agent = z.object({
    * Defaults to null because workers on an earlier release send agents without it.
    */
   turnStartedAt: Timestamp.nullable().default(null),
+  /**
+   * Background jobs of the agent's live session still running (shell commands, sub-agents,
+   * monitors). An idle agent with some is working. Defaults to 0 because workers on an earlier
+   * release send agents without it.
+   */
+  backgroundJobs: z.number().int().nonnegative().default(0),
   lastActivityAt: Timestamp.nullable(),
   usage: AgentUsage,
   context: AgentContext.nullable(),
@@ -149,11 +155,20 @@ export type AgentRuntimeFields = Pick<
   | 'claudeSessionId'
   | 'status'
   | 'turnStartedAt'
+  | 'backgroundJobs'
   | 'lastActivityAt'
   | 'usage'
   | 'context'
   | 'handoff'
 >;
+
+/**
+ * The agent is between turns but its background jobs still run, so it is working. Agents from
+ * earlier releases may lack the count.
+ */
+export const worksInBackground = (
+  agent: Pick<Agent, 'status'> & { readonly backgroundJobs?: number },
+): boolean => agent.status === 'idle' && (agent.backgroundJobs ?? 0) > 0;
 
 /** The agent's current or last turn is a handoff: no other turn started since. */
 export const isHandoffTurn = (agent: Pick<Agent, 'handoff' | 'turnStartedAt'>): boolean =>

@@ -572,6 +572,8 @@ export interface RailChatRow {
   readonly id: AgentId;
   readonly title: string;
   readonly state: StatusState;
+  /** The state's label, e.g. naming the background jobs it waits for. */
+  readonly label: string;
   /** Since its last activity: "5m". */
   readonly age: string;
   /** The chat the middle column shows. */

@@ -60,6 +60,8 @@ export interface AgentsTable {
   status: string;
   last_activity_at: string | null;
   turn_started_at: string | null;
+  /** See migration 0021. */
+  background_jobs: Generated<number>;
   input_tokens: number;
   output_tokens: number;
   cache_read_tokens: number;

@@ -32,6 +32,8 @@ export type RuntimeOutput =
   | { type: 'turn_end'; entry: TurnResultContent }
   /** A background task (subagent, shell command, monitor) started or ended. */
   | { type: 'task'; taskId: string; running: boolean }
+  /** Every background task running now; replaces what the edges above added up to. */
+  | { type: 'tasks'; taskIds: readonly string[] }
   /**
    * The session started or finished working. Authoritative for when a turn is over, and the only
    * sign of a turn the session starts by itself (after a background task finished).

@@ -135,7 +135,10 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
       channel.sendTask(signal);
     },
   });
-  await records.get(agentId);
+  // A count left by an earlier worker counts jobs of a session that is gone.
+  if ((await records.get(agentId)).backgroundJobs > 0) {
+    await records.updateRuntime(agentId, () => ({ backgroundJobs: 0 }));
+  }
 
   const streams = new Set<ServerResponse>();
   let inFlight = 0;

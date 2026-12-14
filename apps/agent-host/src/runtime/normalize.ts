@@ -249,6 +249,9 @@ export class SdkNormalizer {
           if (msg.tool_use_id !== undefined) {
             this.#endRun(msg.tool_use_id, emitMain, msg.status, msg.usage);
           }
+        } else if (msg.subtype === 'background_tasks_changed') {
+          const taskIds = msg.tasks.filter((t) => t.ambient !== true).map((t) => t.task_id);
+          out.push({ type: 'tasks', taskIds });
         } else if (msg.subtype === 'compact_boundary') {
           out.push({ type: 'compacted', trigger: msg.compact_metadata.trigger });
         } else if (msg.subtype === 'session_state_changed') {

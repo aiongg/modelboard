@@ -22,7 +22,8 @@ export interface RecoveredAgent {
 
 /**
  * Agents left mid-turn by a process that is gone go back to idle: their open permission requests
- * are denied and `notice` explains why. Returns the agents that were reset.
+ * are denied and `notice` explains why. Returns the agents that were reset. Background jobs of
+ * such a process are gone too, so their counts go back to 0 without a notice.
  */
 export const recoverAgents = async (
   repos: Repositories,
@@ -30,9 +31,16 @@ export const recoverAgents = async (
   notice: string,
   scope: RecoverScope = {},
 ): Promise<RecoveredAgent[]> => {
-  const stuck = (await repos.agents.listByStatus(MID_TURN)).filter(
-    (a) => !scope.skip?.has(a.id) && (scope.only === undefined || a.id === scope.only),
-  );
+  const inScope = (a: Agent): boolean =>
+    !scope.skip?.has(a.id) && (scope.only === undefined || a.id === scope.only);
+  const [midTurn, inBackground] = await Promise.all([
+    repos.agents.listByStatus(MID_TURN),
+    repos.agents.listInBackground(),
+  ]);
+  for (const agent of inBackground.filter(inScope)) {
+    await records.updateRuntime(agent.id, () => ({ backgroundJobs: 0 }));
+  }
+  const stuck = midTurn.filter(inScope);
   const marks = await repos.marks.listByAgents(stuck.map((a) => a.id));
   const recovered: RecoveredAgent[] = [];
   for (const agent of stuck) {

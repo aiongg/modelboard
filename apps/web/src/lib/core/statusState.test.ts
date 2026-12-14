@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chatState, taskState } from './statusState.ts';
+import { chatState, chatStateLabel, taskState } from './statusState.ts';
 
 describe('taskState', () => {
   it('folds the task statuses into working, to do, idle and done', () => {
@@ -16,11 +16,19 @@ describe('taskState', () => {
 
 describe('chatState', () => {
   it('is working while the agent runs or waits its turn, idle otherwise, done once closed', () => {
-    expect(chatState('running')).toBe('working');
-    expect(chatState('queued')).toBe('working');
+    expect(chatState({ status: 'running' })).toBe('working');
+    expect(chatState({ status: 'queued' })).toBe('working');
     for (const status of ['idle', 'awaiting_permission', 'error'] as const) {
-      expect(chatState(status)).toBe('idle');
+      expect(chatState({ status })).toBe('idle');
     }
-    expect(chatState('running', true)).toBe('done');
+    expect(chatState({ status: 'running' }, true)).toBe('done');
+  });
+
+  it('is working between turns while background jobs run, and says so', () => {
+    expect(chatState({ status: 'idle', backgroundJobs: 2 })).toBe('working');
+    expect(chatStateLabel({ status: 'idle', backgroundJobs: 2 })).toBe(
+      'Working: waiting for 2 background jobs',
+    );
+    expect(chatState({ status: 'idle', backgroundJobs: 0 })).toBe('idle');
   });
 });
