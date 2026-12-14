@@ -48,7 +48,7 @@
 
   function onKeydown(event: KeyboardEvent) {
     if (event.key !== 'Enter') return;
-    const first = choices.recent[0] ?? choices.rest[0];
+    const first = choices[0];
     if (!first) return;
     event.preventDefault();
     pick(first.id);
@@ -121,18 +121,11 @@
       <div class="options">
         {#if query.trim() === ''}
           {@render row(null, 'All projects', null)}
-          <hr class="divider" />
         {/if}
-        {#each choices.recent as project (project.id)}
+        {#each choices as project (project.id)}
           {@render row(project.id, project.name, project)}
         {/each}
-        {#if choices.recent.length > 0 && choices.rest.length > 0}
-          <hr class="divider" />
-        {/if}
-        {#each choices.rest as project (project.id)}
-          {@render row(project.id, project.name, project)}
-        {/each}
-        {#if choices.recent.length === 0 && choices.rest.length === 0}
+        {#if choices.length === 0}
           <p class="empty">No project matches.</p>
         {/if}
       </div>
@@ -259,14 +252,6 @@
     flex: none;
     width: 16px;
     color: var(--color-accent);
-  }
-
-  .divider {
-    flex: none;
-    width: 100%;
-    margin: var(--space-1) 0;
-    border: 0;
-    border-top: 1px solid var(--color-border);
   }
 
   .empty {
