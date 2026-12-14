@@ -291,6 +291,7 @@ describe('task tools', () => {
     const router = new TaskRouter({
       repos,
       tasks: useCases.tasks,
+      taskSessions: useCases.taskSessions,
       sendMessage: toolDeps.sendMessage,
       startTaskSession: (taskId, options, actor) =>
         startTaskSession(toolDeps, taskId, options, actor),
@@ -366,6 +367,79 @@ describe('task tools', () => {
     expect(news).toContain('"A": done: Chose zod');
     expect(news).toContain('"B": dropped: Not needed');
   });
+  it('routes sub-task news and replies to the chat of the task they belong to', async () => {
+    const { json, taskWithSession, sent, bus, toolDeps, useCases, peerSends, repos } =
+      await setup();
+    let timer: (() => void) | undefined;
+    let now = 0;
+    const router = new TaskRouter({
+      repos,
+      tasks: useCases.tasks,
+      taskSessions: useCases.taskSessions,
+      sendMessage: toolDeps.sendMessage,
+      startTaskSession: (taskId, options, actor) =>
+        startTaskSession(toolDeps, taskId, options, actor),
+      logger: { warn: () => undefined, error: () => undefined },
+      now: () => now,
+      setTimer: (run) => {
+        timer = run;
+      },
+    });
+    bus.subscribe((hostEvent) => {
+      if ('event' in hostEvent) router.handle(hostEvent.event);
+    });
+    const { task, agent: first } = await taskWithSession('Parent');
+    const second = await startTaskSession(toolDeps, task.id, {}, 'owner');
+    const create = async (chat: AgentId, title: string) => {
+      const { created } = (await json(chat, 'task_create', {
+        tasks: [{ title, brief: title, start: 'now' }],
+      })) as { created: { taskId: TaskId; session: AgentId }[] };
+      if (!created[0]) throw new Error('not created');
+      return created[0];
+    };
+    const a = await create(first.id, 'A');
+    const b = await create(second.id, 'B');
+
+    // A sub-task writes to its requester: the chat that created it, not the newest.
+    await json(a.session, 'task_message', { taskId: task.id, text: 'Started' });
+    expect(peerSends.at(-1)).toMatchObject({ agentId: first.id });
+    // The second chat writes to A; A's answer goes back to it.
+    await json(second.id, 'task_message', { taskId: a.taskId, text: 'Need anything?' });
+    await json(a.session, 'task_message', { taskId: task.id, text: 'No, thanks' });
+    expect(peerSends.at(-1)).toMatchObject({ agentId: second.id });
+
+    // The first chat is closed and the second hands off to a third.
+    const at = toTimestamp(new Date());
+    await repos.agents.setClosed(first.id, at, at);
+    const third = await startTaskSession(toolDeps, task.id, { handoffFrom: second.id }, second.id);
+    sent.length = 0;
+    await json(a.session, 'close', { outcome: 'dropped', summary: 'A is not needed' });
+    await json(b.session, 'close', { outcome: 'dropped', summary: 'B is not needed' });
+    await vi.waitFor(async () => {
+      expect(timer).toBeDefined();
+      expect(
+        (await useCases.tasks.getTask(task.id)).children.every((c) => c.lifecycle !== 'open'),
+      ).toBe(true);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    now = 30_000;
+    timer?.();
+    await vi.waitFor(() => {
+      expect(sent.filter((m) => m.input.text.includes('Updates on sub-tasks'))).toHaveLength(2);
+    });
+    const newsTo = (id: AgentId) =>
+      sent
+        .filter((m) => m.agentId === id)
+        .map((m) => m.input.text)
+        .join('\n');
+    expect(newsTo(first.id)).toContain('A is not needed');
+    expect(newsTo(first.id)).not.toContain('B is not needed');
+    expect(newsTo(third.id)).toContain('B is not needed');
+    expect(newsTo(third.id)).not.toContain('A is not needed');
+    // The closed first chat was reopened to hear it.
+    expect((await repos.agents.findById(first.id))?.closedAt).toBeNull();
+  });
+
   it('keeps every agent start within 50 per tree, also when calls run at once', async () => {
     const { json, call, taskWithSession, chat, useCases } = await setup();
     const { agent } = await taskWithSession('Parent');
@@ -436,6 +510,7 @@ describe('task tools', () => {
     const router = new TaskRouter({
       repos,
       tasks: useCases.tasks,
+      taskSessions: useCases.taskSessions,
       sendMessage: toolDeps.sendMessage,
       startTaskSession: (taskId, options, actor) =>
         startTaskSession(toolDeps, taskId, options, actor),
@@ -496,6 +571,7 @@ describe('task tools', () => {
     const router = new TaskRouter({
       repos,
       tasks: useCases.tasks,
+      taskSessions: useCases.taskSessions,
       sendMessage: toolDeps.sendMessage,
       startTaskSession: (taskId, options, actor) =>
         startTaskSession(toolDeps, taskId, options, actor),
@@ -545,6 +621,7 @@ describe('task tools', () => {
       new TaskRouter({
         repos,
         tasks: useCases.tasks,
+        taskSessions: useCases.taskSessions,
         sendMessage: toolDeps.sendMessage,
         startTaskSession: (taskId, options, actor) =>
           startTaskSession(toolDeps, taskId, options, actor),
@@ -578,6 +655,7 @@ describe('task tools', () => {
     const router = new TaskRouter({
       repos,
       tasks: useCases.tasks,
+      taskSessions: useCases.taskSessions,
       sendMessage: toolDeps.sendMessage,
       startTaskSession: (taskId, options, actor) =>
         startTaskSession(toolDeps, taskId, options, actor),

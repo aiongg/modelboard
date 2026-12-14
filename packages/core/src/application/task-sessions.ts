@@ -91,9 +91,38 @@ const checkHandoff = (sessions: readonly Agent[], handoffFrom: AgentId): Agent =
   return from;
 };
 
-/** The task's live session (`liveSessionOf`): the one messages to the task go to. */
+/**
+ * The task's live session (`liveSessionOf`): the one messages to the task go to when no chat of
+ * the task is theirs (`chatFor`).
+ */
 export const latestSession = (sessions: readonly Agent[]): Agent | undefined =>
   liveSessionOf(sessions);
+
+/**
+ * Where chat `id` went on among the task's `sessions`: itself, or once a handoff closed it the
+ * chat that continued it (the one it is the `parentAgentId` of), followed to the last. Undefined
+ * when `id` is not one of them.
+ */
+export const continuationOf = (sessions: readonly Agent[], id: AgentId): Agent | undefined => {
+  let chat = sessions.find((s) => s.id === id);
+  const seen = new Set<AgentId>();
+  for (;;) {
+    if (chat === undefined || chat.closedAt === null || seen.has(chat.id)) return chat;
+    seen.add(chat.id);
+    const from = chat.id;
+    const next = sessions
+      .filter((s) => s.parentAgentId === from)
+      .reduce<Agent | undefined>(
+        (last, s) => (last && last.createdAt >= s.createdAt ? last : s),
+        undefined,
+      );
+    if (!next) return chat;
+    chat = next;
+  }
+};
+
+/** How far back in a task's journal an exchange of `task_message`s counts. */
+const EXCHANGE_LINES = 500;
 
 const PART = / \(part (\d+)\)$/;
 
@@ -261,8 +290,73 @@ export const makeTaskSessionUseCases = ({
     );
   };
 
+  /**
+   * The chat a message to task `id` goes to: `preferred` (the chat that created the sub-task,
+   * asked, or took part in the exchange) or the chat that continued it, reopened when it was
+   * closed; when `preferred` is null or not a chat of the task, the newest open chat
+   * (`latestSession`). Undefined when the task has no session.
+   */
+  const chatFor = async (id: TaskId, preferred: AgentId | null): Promise<Agent | undefined> => {
+    const sessions = await repos.agents.listByTasks([id]);
+    const chat = preferred === null ? undefined : continuationOf(sessions, preferred);
+    if (!chat) return latestSession(sessions);
+    if (chat.closedAt === null) return chat;
+    const reopened = await tx.run(async (r: Repositories) => {
+      const current = continuationOf(await r.agents.listByTasks([id]), chat.id);
+      if (!current) return undefined;
+      if (current.closedAt === null) return { agent: current, changed: false };
+      const now = clock.now();
+      await r.agents.setClosed(current.id, null, now);
+      return { agent: { ...current, closedAt: null, updatedAt: now }, changed: true };
+    });
+    if (!reopened) return latestSession(await repos.agents.listByTasks([id]));
+    if (reopened.changed) {
+      events.publish(reopened.agent.projectId, { type: 'agent.upserted', agent: reopened.agent });
+    }
+    return reopened.agent;
+  };
+
+  /**
+   * The chat of task `to` that `from` last exchanged `task_message`s with, either way (the
+   * receiving chat is in each `message_received` line as `to`); else, for a message from a
+   * sub-task to its requester, the chat that created the sub-task. Null when there is none.
+   */
+  const replyChat = async (from: Agent, to: TaskId): Promise<AgentId | null> => {
+    const [sent, received, targets, ownTask] = await Promise.all([
+      repos.taskEvents.listByTask(to, EXCHANGE_LINES),
+      from.taskId === null ? [] : repos.taskEvents.listByTask(from.taskId, EXCHANGE_LINES),
+      repos.agents.listByTasks([to]),
+      from.taskId === null ? undefined : repos.tasks.findById(from.taskId),
+    ]);
+    const ofTarget = new Set(targets.map((s) => s.id));
+    let last: { at: Timestamp; chat: AgentId } | undefined;
+    const consider = (at: Timestamp, chat: AgentId): void => {
+      if (ofTarget.has(chat) && (last === undefined || at >= last.at)) last = { at, chat };
+    };
+    for (const line of sent) {
+      const chat = AgentId.safeParse(line.payload['to']);
+      if (line.type === 'message_received' && line.actor === from.id && chat.success) {
+        consider(line.at, chat.data);
+      }
+    }
+    for (const line of received) {
+      if (
+        line.type === 'message_received' &&
+        line.payload['to'] === from.id &&
+        isSession(line.actor)
+      ) {
+        consider(line.at, line.actor);
+      }
+    }
+    if (last) return last.chat;
+    if (ownTask?.requesterId === to && isSession(ownTask.createdBy)) return ownTask.createdBy;
+    return null;
+  };
+
   return {
     packet,
+    chatFor,
+    replyChat,
 
     /** The task's sessions, oldest first. */
     sessionsOf: async (id: TaskId): Promise<Agent[]> =>
