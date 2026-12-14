@@ -22,6 +22,7 @@ import {
   createRepositories,
   KyselyTransactionRunner,
   makeBoardSlotUseCases,
+  localIoDeps,
   makeUseCases,
   NodeFileSystem,
   RipgrepTextSearch,
@@ -94,19 +95,22 @@ export const buildTestApp = async (
   const fs = new NodeFileSystem(home);
   const repos = createRepositories(db);
   const tx = new KyselyTransactionRunner({ db, dialect: 'sqlite' });
+  const io = localIoDeps(repos, {
+    fs,
+    git: NO_GIT,
+    github: NO_GITHUB,
+    textSearch: new RipgrepTextSearch(),
+  });
   const useCases = makeUseCases({
     repos,
     tx,
     clock: systemClock,
     events: hub,
     boardEvents: hub,
-    fs,
+    ...io,
     accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve(home) },
     quota: NO_QUOTA,
-    textSearch: new RipgrepTextSearch(),
-    github: NO_GITHUB,
     transcripts: NO_TRANSCRIPTS,
-    git: NO_GIT,
   });
   const historyIndexPath = join(home, 'history', 'index.db');
   const historyIndex = new SqliteTranscriptIndex(historyIndexPath);
@@ -160,7 +164,7 @@ export const buildTestApp = async (
     boardSlots: makeBoardSlotUseCases({ repos, tx, events: hub }),
     githubSummaries: makeGithubSummaryUseCases({
       repos,
-      github: NO_GITHUB,
+      io: io.io,
       clock: systemClock,
       summarizer: {
         summarize: () => Promise.resolve({ ok: false, message: 'No model in tests' }),

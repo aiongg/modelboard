@@ -1,4 +1,3 @@
-import { NotFoundError } from '../domain/errors.ts';
 import type {
   GithubDetail,
   GithubIssueInfo,
@@ -12,6 +11,7 @@ import type {
 import type {
   Clock,
   GithubSource,
+  ProjectIo,
   Repositories,
   StoredGithubSummary,
   Summarizer,
@@ -149,29 +149,19 @@ export const summaryPrompt = (
 };
 
 export interface GithubSummaryDeps {
-  repos: Pick<Repositories, 'projects' | 'githubSummaries'>;
-  github: GithubSource;
+  repos: Pick<Repositories, 'githubSummaries'>;
+  /** `gh` runs in the project's folder, on its computer. */
+  io: (projectId: ProjectId) => Promise<ProjectIo>;
   clock: Clock;
   summarizer: Summarizer;
 }
 
 /** Summaries of issues and PRs, written by a small model on request and kept per item. */
-export const makeGithubSummaryUseCases = ({
-  repos,
-  github,
-  clock,
-  summarizer,
-}: GithubSummaryDeps) => {
+export const makeGithubSummaryUseCases = ({ repos, io, clock, summarizer }: GithubSummaryDeps) => {
   /** Runs per item (`repo#number`), shared by concurrent requests. */
   const running = new Map<string, Promise<GithubSummaryResponse>>();
   /** When each item's last run started, in ms. */
   const started = new Map<string, number>();
-
-  const folderOf = async (projectId: ProjectId): Promise<string> => {
-    const project = await repos.projects.findById(projectId);
-    if (!project) throw new NotFoundError('project', projectId);
-    return project.path;
-  };
 
   const view = (s: StoredGithubSummary, currentKey: string | null): GithubSummary => ({
     text: s.text,
@@ -189,6 +179,7 @@ export const makeGithubSummaryUseCases = ({
   };
 
   const generate = async (
+    github: GithubSource,
     cwd: string,
     request: GithubSummaryRequest,
     key: string,
@@ -247,7 +238,7 @@ export const makeGithubSummaryUseCases = ({
       repo: string,
       numbers: readonly number[],
     ): Promise<GithubSummariesResponse> => {
-      const cwd = await folderOf(projectId);
+      const { github, root: cwd } = await io(projectId);
       const stored = await repos.githubSummaries.list(repo.toLowerCase(), numbers);
       if (stored.length === 0) return { ok: true, summaries: [] };
       // The same numbers as the window's list, so this shares its cached call.
@@ -273,11 +264,11 @@ export const makeGithubSummaryUseCases = ({
       projectId: ProjectId,
       request: GithubSummaryRequest,
     ): Promise<GithubSummaryResponse> => {
-      const cwd = await folderOf(projectId);
+      const { github, root: cwd } = await io(projectId);
       const key = `${request.repo.toLowerCase()}#${String(request.number)}`;
       const shared = running.get(key);
       if (shared) return shared;
-      const run = generate(cwd, request, key).finally(() => {
+      const run = generate(github, cwd, request, key).finally(() => {
         running.delete(key);
       });
       running.set(key, run);

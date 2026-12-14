@@ -6,6 +6,7 @@ import {
   createDatabase,
   createRepositories,
   KyselyTransactionRunner,
+  localIoDeps,
   makeUseCases,
   NO_GIT,
   NO_GITHUB,
@@ -91,13 +92,15 @@ beforeEach(async () => {
     clock: systemClock,
     events: publisher,
     boardEvents: { publishBoard: () => undefined },
-    fs: new NodeFileSystem(home),
-    textSearch: NO_TEXT_SEARCH,
+    ...localIoDeps(repos, {
+      fs: new NodeFileSystem(home),
+      git: NO_GIT,
+      github: NO_GITHUB,
+      textSearch: NO_TEXT_SEARCH,
+    }),
     accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve(home) },
     quota: NO_QUOTA,
-    github: NO_GITHUB,
     transcripts: service,
-    git: NO_GIT,
   });
   records = new AgentRecords(
     repos,

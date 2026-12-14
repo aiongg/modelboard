@@ -22,6 +22,7 @@ import {
   createRepositories,
   KyselyTransactionRunner,
   makeBoardSlotUseCases,
+  localIoDeps,
   makeUseCases,
   NodeFileSystem,
   RipgrepTextSearch,
@@ -122,7 +123,12 @@ const main = async (): Promise<void> => {
     roots: config.historyRoots,
   });
   const repos = createRepositories(db, logger);
-  const github = new CachedGithub(new GhCliGithub(config.ghBin));
+  const io = localIoDeps(repos, {
+    fs,
+    git: new GitCli(),
+    github: new CachedGithub(new GhCliGithub(config.ghBin)),
+    textSearch: new RipgrepTextSearch(config.rgBin),
+  });
   const tx = new KyselyTransactionRunner(database, logger);
   const useCases = makeUseCases({
     repos,
@@ -130,19 +136,16 @@ const main = async (): Promise<void> => {
     clock: systemClock,
     events: forwardingTaskEvents(hub, host, logger),
     boardEvents: hub,
-    fs,
+    ...io,
     accounts,
     quota: new ClaudeQuotaFiles(config.quotaDir, { refreshCommand: config.quotaRefreshCmd }),
-    textSearch: new RipgrepTextSearch(config.rgBin),
-    github,
     transcripts: host,
-    git: new GitCli(),
   });
   const boardSlots = makeBoardSlotUseCases({ repos, tx, events: hub });
   await useCases.projects.assignMissingKeys();
   const githubSummaries = makeGithubSummaryUseCases({
     repos,
-    github,
+    io: io.io,
     clock: systemClock,
     summarizer: new HostSummarizer(host, logger),
   });

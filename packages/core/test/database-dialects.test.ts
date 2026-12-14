@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   createRepositories,
   KyselyTransactionRunner,
+  localIoDeps,
   makeUseCases,
   NO_GIT,
   NO_GITHUB,
@@ -97,13 +98,15 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
       clock: systemClock,
       events: { publish: () => undefined },
       boardEvents: { publishBoard: () => undefined },
-      fs: new NodeFileSystem(home),
+      ...localIoDeps(repos, {
+        fs: new NodeFileSystem(home),
+        git: NO_GIT,
+        github: NO_GITHUB,
+        textSearch: NO_TEXT_SEARCH,
+      }),
       accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve('/x') },
       quota: NO_QUOTA,
-      textSearch: NO_TEXT_SEARCH,
-      github: NO_GITHUB,
       transcripts: NO_TRANSCRIPTS,
-      git: NO_GIT,
     });
 
     const { project } = await useCases.projects.openProject({

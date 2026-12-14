@@ -1,11 +1,5 @@
 import type { AttachmentSnapshot, ItemId, ProjectId } from '@modelboard/shared';
-import type {
-  FileSystem,
-  GithubSource,
-  GitSource,
-  Repositories,
-  TranscriptReader,
-} from '../domain/ports.ts';
+import type { ProjectIo, Repositories, TranscriptReader } from '../domain/ports.ts';
 import { kindHandler } from './board-kinds.ts';
 import type { AgentImage } from './files.ts';
 
@@ -25,15 +19,11 @@ export const readAttachments = async (
   {
     repos,
     transcripts,
-    fs,
-    github,
-    git,
+    io,
   }: {
     repos: Repositories;
     transcripts: TranscriptReader;
-    fs: FileSystem;
-    github: GithubSource;
-    git: GitSource;
+    io: (projectId: ProjectId) => Promise<ProjectIo>;
   },
   projectId: ProjectId,
   itemIds: readonly ItemId[],
@@ -41,16 +31,23 @@ export const readAttachments = async (
   const unique = [...new Set(itemIds)];
   const images = new Map<ItemId, AgentImage>();
   if (unique.length === 0) return { snapshots: [], images };
-  const [project, items] = await Promise.all([
-    repos.projects.findById(projectId),
-    repos.items.listByProject(projectId, true),
-  ]);
+  const items = await repos.items.listByProject(projectId, true);
   const byId = new Map(items.map((item) => [item.id, item]));
-  const ctx = { repos, transcripts, fs, github, git, projectPath: project?.path ?? '/' };
+  // Read the folder only when an item is found: a gone project has none.
+  const found = unique.some((id) => byId.has(id));
+  const ports = found ? await io(projectId) : null;
+  const ctx = ports && {
+    repos,
+    transcripts,
+    fs: ports.fs,
+    github: ports.github,
+    git: ports.git,
+    projectPath: ports.root,
+  };
   const snapshots = await Promise.all(
     unique.map(async (itemId): Promise<AttachmentSnapshot> => {
       const item = byId.get(itemId);
-      if (!item) return { itemId, item: null };
+      if (!item || !ctx) return { itemId, item: null };
       const handler = kindHandler(item.kind);
       const [text, image] = await Promise.all([
         handler.attachmentText(item, ctx),

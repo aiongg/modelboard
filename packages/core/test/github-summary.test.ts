@@ -6,6 +6,7 @@ import {
   summaryPrompt,
 } from '../src/application/github-summary.ts';
 import type { GithubSource, StoredGithubSummary, Summarizer } from '../src/domain/ports.ts';
+import { NO_GIT, NO_TEXT_SEARCH, NodeFileSystem } from '../src/index.ts';
 
 const pr = (fields: Partial<GithubPullRequestInfo> = {}): GithubPullRequestInfo => ({
   type: 'pull_request',
@@ -73,9 +74,6 @@ const setup = () => {
   };
   const useCases = makeGithubSummaryUseCases({
     repos: {
-      projects: {
-        findById: (id: string) => Promise.resolve(id === 'w' ? { id, path: '/proj' } : undefined),
-      },
       githubSummaries: {
         list: (repo: string, numbers: readonly number[]) =>
           Promise.resolve(numbers.flatMap((n) => stored.get(`${repo}#${String(n)}`) ?? [])),
@@ -85,7 +83,14 @@ const setup = () => {
         },
       },
     } as never,
-    github,
+    io: () =>
+      Promise.resolve({
+        fs: new NodeFileSystem('/'),
+        git: NO_GIT,
+        github,
+        textSearch: NO_TEXT_SEARCH,
+        root: '/proj',
+      }),
     clock: { now: () => new Date(now).toISOString() as Timestamp },
     summarizer,
   });

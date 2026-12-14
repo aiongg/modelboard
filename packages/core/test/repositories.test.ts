@@ -58,6 +58,7 @@ const project = (path: string, fields: Partial<Project> = {}): Project => ({
   key: nextKey(),
   color: 'blue',
   remotes: [],
+  machineId: null,
   open: true,
   tabIndex: 0,
   createdAt: time(0),
@@ -143,10 +144,15 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
     for (const w of [a, b, c]) await repos.projects.insert(w);
 
     expect(await repos.projects.findById(a.id)).toEqual(a);
-    expect(await repos.projects.findByPath('/b')).toEqual(b);
-    expect(await repos.projects.findByPath('/nope')).toBeUndefined();
+    expect(await repos.projects.findByPath(null, '/b')).toEqual(b);
+    expect(await repos.projects.findByPath(null, '/nope')).toBeUndefined();
     const sameTime = [b, c].sort((x, y) => (x.id < y.id ? -1 : 1));
     expect(await repos.projects.list()).toEqual([...sameTime, a]);
+    const onMac = project('/m', { machineId: 'mac' });
+    await repos.projects.insert(onMac);
+    expect(await repos.projects.findByPath('mac', '/m')).toEqual(onMac);
+    expect(await repos.projects.findByPath(null, '/m')).toBeUndefined();
+    expect(await repos.projects.findByPath('mac', '/b')).toBeUndefined();
     expect(await repos.projects.maxTabIndex()).toBe(3);
 
     await repos.projects.update({ ...b, open: true, tabIndex: 9 });

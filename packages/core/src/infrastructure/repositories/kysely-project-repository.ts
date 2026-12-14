@@ -1,5 +1,5 @@
 import { Project } from '@modelboard/shared';
-import type { ProjectId } from '@modelboard/shared';
+import type { MachineId, ProjectId } from '@modelboard/shared';
 import type { Insertable, Kysely, Selectable } from 'kysely';
 import type { ProjectRepository } from '../../domain/ports.ts';
 import type { Database, ProjectsTable } from '../db/schema.ts';
@@ -13,6 +13,7 @@ const toEntity = (row: Selectable<ProjectsTable>): Project =>
     key: row.key,
     color: row.color,
     remotes: [],
+    machineId: row.machine_id,
     createdAt: row.created_at,
     lastOpenedAt: row.last_opened_at,
   });
@@ -24,6 +25,7 @@ const toRow = (w: Project): Insertable<ProjectsTable> => ({
   tab_index: w.tabIndex,
   key: w.key,
   color: w.color,
+  machine_id: w.machineId,
   created_at: w.createdAt,
   last_opened_at: w.lastOpenedAt,
 });
@@ -50,11 +52,12 @@ export class KyselyProjectRepository implements ProjectRepository {
     return row && toEntity(row);
   }
 
-  async findByPath(path: string): Promise<Project | undefined> {
+  async findByPath(machineId: MachineId | null, path: string): Promise<Project | undefined> {
     const row = await this.db
       .selectFrom('projects')
       .selectAll()
       .where('path', '=', path)
+      .where('machine_id', machineId === null ? 'is' : '=', machineId)
       .executeTakeFirst();
     return row && toEntity(row);
   }

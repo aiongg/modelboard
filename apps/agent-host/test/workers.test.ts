@@ -7,6 +7,7 @@ import {
   createDatabase,
   createRepositories,
   KyselyTransactionRunner,
+  localIoDeps,
   makeUseCases,
   NO_QUOTA,
   NO_TEXT_SEARCH,
@@ -99,9 +100,12 @@ const setup = async () => {
       release: dir,
       repos,
       tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
-      fs: new NodeFileSystem(dir),
-      github: NO_GITHUB,
-      git: NO_GIT,
+      io: {
+        fs: new NodeFileSystem(dir),
+        github: NO_GITHUB,
+        git: NO_GIT,
+        textSearch: NO_TEXT_SEARCH,
+      },
       runtime,
       accounts,
       clock: systemClock,
@@ -118,13 +122,15 @@ const setup = async () => {
       clock: systemClock,
       events: bus,
       boardEvents: bus,
-      fs: new NodeFileSystem(dir),
+      ...localIoDeps(repos, {
+        fs: new NodeFileSystem(dir),
+        git: NO_GIT,
+        github: NO_GITHUB,
+        textSearch: NO_TEXT_SEARCH,
+      }),
       accounts,
       quota: NO_QUOTA,
-      textSearch: NO_TEXT_SEARCH,
-      github: NO_GITHUB,
       transcripts: NO_TRANSCRIPTS,
-      git: NO_GIT,
     });
 
   /** One agent host process: its own event bus, scheduler and supervisor. */

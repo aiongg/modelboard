@@ -11,6 +11,7 @@ import type {
   Board,
   BoardItem,
   CreateProjectInput,
+  MachineId,
   Timestamp,
   UpdateProjectPatch,
   Project,
@@ -49,18 +50,19 @@ export const assignMissingKeys = async (repos: Repositories): Promise<Project[]>
 };
 
 /**
- * Opens the project at `realPath`, creating it and its board when the path is new. Runs
- * inside the caller's transaction.
+ * Opens the project at `realPath` on `machineId` (null: this computer), creating it and its
+ * board when the folder is new. Runs inside the caller's transaction.
  */
 export const ensureOpenProject = async (
   repos: Repositories,
   id: ProjectId,
+  machineId: MachineId | null,
   realPath: string,
   now: Timestamp,
 ): Promise<{ project: Project; created: boolean }> => {
   await assignMissingKeys(repos);
   const [byPath, maxTab, all] = await Promise.all([
-    repos.projects.findByPath(realPath),
+    repos.projects.findByPath(machineId, realPath),
     repos.projects.maxTabIndex(),
     repos.projects.list(),
   ]);
@@ -72,6 +74,10 @@ export const ensureOpenProject = async (
   if (await repos.projects.findById(id)) {
     throw new ConflictError('project', id, 'id already used for another path');
   }
+  // One project per path until the unique path index takes the machine too.
+  if (all.some((p) => p.path === realPath)) {
+    throw new ConflictError('project', id, 'path already open on another computer');
+  }
   const project: Project = {
     id,
     path: realPath,
@@ -81,6 +87,7 @@ export const ensureOpenProject = async (
     ),
     color: pickProjectColor(all.map((p) => p.color)),
     remotes: [],
+    machineId,
     open: true,
     tabIndex: nextTabIndex(maxTab),
     createdAt: now,
@@ -92,10 +99,10 @@ export const ensureOpenProject = async (
   return { project, created: true };
 };
 
-export const makeProjectUseCases = ({ repos, tx, clock, fs, events }: CoreDeps) => {
+export const makeProjectUseCases = ({ repos, tx, clock, ioOfMachine, events }: CoreDeps) => {
   /** The project with the normalized git remotes of its folder, read from disk each time. */
   const withRemotes = async (project: Project): Promise<Project> => {
-    const urls = await fs.gitRemoteUrls(project.path);
+    const urls = await ioOfMachine(project.machineId).fs.gitRemoteUrls(project.path);
     const remotes = [...new Set(urls.map(normalizeRemote).filter((r): r is string => r !== null))];
     return { ...project, remotes };
   };
@@ -118,12 +125,19 @@ export const makeProjectUseCases = ({ repos, tx, clock, fs, events }: CoreDeps) 
       return withRemotes(project);
     },
 
-    /** Idempotent on the real path: an already known folder reopens its project. */
+    /**
+     * Opens a folder of `machineId` (null: this computer). Idempotent on the machine and real
+     * path: an already known folder reopens its project.
+     */
     openProject: async (
       input: CreateProjectInput,
+      machineId: MachineId | null = null,
     ): Promise<{ project: Project; created: boolean }> => {
+      const { fs } = ioOfMachine(machineId);
       const realPath = await fs.realDir(untildify(input.path, fs.homeDir));
-      const result = await tx.run((r) => ensureOpenProject(r, input.id, realPath, clock.now()));
+      const result = await tx.run((r) =>
+        ensureOpenProject(r, input.id, machineId, realPath, clock.now()),
+      );
       const project = await withRemotes(result.project);
       events.publish(project.id, { type: 'project.upserted', project });
       return { ...result, project };

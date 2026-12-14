@@ -13,6 +13,7 @@ import {
   kindHandler,
   KyselyTransactionRunner,
   makeBoardOperations,
+  localIoDeps,
   makeUseCases,
   NO_QUOTA,
   NO_TEXT_SEARCH,
@@ -32,19 +33,21 @@ let home: string;
 let outside: string;
 let db: ReturnType<typeof createDatabase>['db'];
 
-const deps = () => ({
+const deps = (textSearch: TextSearch = NO_TEXT_SEARCH) => ({
   repos: createRepositories(db),
   tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
   clock: systemClock,
   events: { publish: () => undefined },
   boardEvents: { publishBoard: () => undefined },
-  fs: new NodeFileSystem(home),
+  ...localIoDeps(createRepositories(db), {
+    fs: new NodeFileSystem(home),
+    git: NO_GIT,
+    github: NO_GITHUB,
+    textSearch,
+  }),
   accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve('/x') },
   quota: NO_QUOTA,
-  textSearch: NO_TEXT_SEARCH,
-  github: NO_GITHUB,
   transcripts: NO_TRANSCRIPTS,
-  git: NO_GIT,
 });
 
 const write = (path: string, content: string | Uint8Array): void => {
@@ -85,7 +88,7 @@ const openProj = async (
   useCases: ReturnType<typeof makeUseCases>;
 }> => {
   await runMigrations({ db, dialect: 'sqlite' });
-  const useCases = makeUseCases({ ...deps(), textSearch });
+  const useCases = makeUseCases(deps(textSearch));
   const { project } = await useCases.projects.openProject({
     id: newProjectId(),
     path: '~/proj',

@@ -30,6 +30,7 @@ import type {
   FileStat,
   ItemId,
   ItemKind,
+  MachineId,
   PickupSnapshot,
   Settings,
   Task,
@@ -49,7 +50,8 @@ export interface ProjectRepository {
   /** Newest lastOpenedAt first. */
   list(): Promise<Project[]>;
   findById(id: ProjectId): Promise<Project | undefined>;
-  findByPath(path: string): Promise<Project | undefined>;
+  /** The project of the folder at `path` on `machineId` (null: this computer). */
+  findByPath(machineId: MachineId | null, path: string): Promise<Project | undefined>;
   insert(project: Project): Promise<void>;
   update(project: Project): Promise<void>;
   /** Highest tabIndex among open projects, or null when none is open. */
@@ -486,6 +488,20 @@ export interface TextSearch {
     query: string,
     options: TextSearchOptions,
   ): Promise<{ hits: TextSearchHit[]; truncated: boolean }>;
+}
+
+/** What one computer offers on its folders: files, git, GitHub (through `gh`) and text search. */
+export interface IoPorts {
+  fs: FileSystem;
+  git: GitSource;
+  github: GithubSource;
+  textSearch: TextSearch;
+}
+
+/** A project's folder with the ports of the computer that holds it. */
+export interface ProjectIo extends IoPorts {
+  /** Real path of the project folder on that computer. */
+  root: string;
 }
 
 /**

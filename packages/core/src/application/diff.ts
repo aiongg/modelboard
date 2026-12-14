@@ -119,22 +119,21 @@ export const diffTextForAgent = async (
   return `${label}: ${fileLine(file)}\n\n${patch.value}`;
 };
 
-const projectRoot = async (repos: CoreDeps['repos'], projectId: ProjectId): Promise<string> => {
-  const project = await repos.projects.findById(projectId);
-  if (!project) throw new NotFoundError('project', projectId);
-  return project.path;
-};
-
 /** Git diffs of a project's folder, for diff windows. */
-export const makeDiffUseCases = ({ repos, fs, git }: CoreDeps) => ({
+export const makeDiffUseCases = ({ io }: CoreDeps) => ({
   branches: async (projectId: ProjectId): Promise<GitBranchesResponse> => {
-    const result = await git.branches(await projectRoot(repos, projectId));
+    const { git, root } = await io(projectId);
+    const result = await git.branches(root);
     return result.ok ? { ok: true, branches: result.value } : result;
   },
-  files: async (projectId: ProjectId, range: GitRange): Promise<DiffFilesResponse> =>
-    diffFiles(git, await projectRoot(repos, projectId), range),
-  file: async (projectId: ProjectId, range: GitRange, path: string): Promise<DiffFileResponse> =>
-    diffFile(git, fs, await projectRoot(repos, projectId), range, path),
+  files: async (projectId: ProjectId, range: GitRange): Promise<DiffFilesResponse> => {
+    const { git, root } = await io(projectId);
+    return diffFiles(git, root, range);
+  },
+  file: async (projectId: ProjectId, range: GitRange, path: string): Promise<DiffFileResponse> => {
+    const { git, fs, root } = await io(projectId);
+    return diffFile(git, fs, root, range, path);
+  },
 });
 
 export type DiffUseCases = ReturnType<typeof makeDiffUseCases>;

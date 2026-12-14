@@ -6,6 +6,7 @@ import {
   createRepositories,
   KyselyTransactionRunner,
   makeCatchupRefresh,
+  localIoDeps,
   makeUseCases,
   CachedGithub,
   GhCliGithub,
@@ -99,20 +100,23 @@ const main = async (): Promise<void> => {
     logger,
     indexes,
   });
-  const git = new GitCli();
+  // This computer's folders; the host never searches file text.
+  const io = {
+    fs,
+    git: new GitCli(),
+    github: new CachedGithub(new GhCliGithub(config.ghBin)),
+    textSearch: NO_TEXT_SEARCH,
+  };
   const useCases = makeUseCases({
     repos,
     tx,
     clock: systemClock,
     events: bus,
     boardEvents: bus,
-    fs,
+    ...localIoDeps(repos, io),
     accounts,
     quota: NO_QUOTA,
-    textSearch: NO_TEXT_SEARCH,
-    github: new CachedGithub(new GhCliGithub(config.ghBin)),
     transcripts,
-    git,
   });
   const runtime = new ClaudeAgentSdkRuntime({
     claudeBin: config.claudeBin,
@@ -132,7 +136,6 @@ const main = async (): Promise<void> => {
   });
   // Refreshes a stopped host left marked as running will never end.
   await catchups.clearRefreshes();
-  const github = new CachedGithub(new GhCliGithub(config.ghBin));
   const inProcess =
     config.workerMode === 'inprocess'
       ? new InProcessWorkerLauncher((agentId, socketPath) =>
@@ -142,9 +145,7 @@ const main = async (): Promise<void> => {
             release: config.releaseDir,
             repos,
             tx,
-            fs,
-            github,
-            git,
+            io,
             runtime,
             accounts,
             clock: systemClock,

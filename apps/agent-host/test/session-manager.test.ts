@@ -13,6 +13,7 @@ import {
   createDatabase,
   createRepositories,
   KyselyTransactionRunner,
+  localIoDeps,
   makeUseCases,
   NO_QUOTA,
   NO_TEXT_SEARCH,
@@ -113,13 +114,15 @@ const setup = async (maxRunning = 6) => {
     clock: systemClock,
     events: bus,
     boardEvents: bus,
-    fs: new NodeFileSystem(home),
+    ...localIoDeps(repos, {
+      fs: new NodeFileSystem(home),
+      git: NO_GIT,
+      github: NO_GITHUB,
+      textSearch: NO_TEXT_SEARCH,
+    }),
     accounts,
     quota: NO_QUOTA,
-    textSearch: NO_TEXT_SEARCH,
-    github: NO_GITHUB,
     transcripts: NO_TRANSCRIPTS,
-    git: NO_GIT,
   });
   const runtime = new FakeRuntime();
   const logger = pino({ level: 'silent' });
@@ -139,9 +142,12 @@ const setup = async (maxRunning = 6) => {
     repos,
     transcripts: NO_TRANSCRIPTS,
     files,
-    fs: new NodeFileSystem(home),
-    github: NO_GITHUB,
-    git: NO_GIT,
+    io: localIoDeps(repos, {
+      fs: new NodeFileSystem(home),
+      github: NO_GITHUB,
+      git: NO_GIT,
+      textSearch: NO_TEXT_SEARCH,
+    }).io,
     accounts,
     slots: new TurnSlots(maxRunning),
     clock: systemClock,

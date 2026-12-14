@@ -21,13 +21,18 @@ export interface SpawnAgentSpec {
  * specs' order. Starting the agents is the caller's job.
  */
 export const makeSpawnAgents =
-  ({ repos, tx, clock, events, fs }: CoreDeps) =>
+  ({ repos, tx, clock, events, ioOfMachine }: CoreDeps) =>
   async (parentAgentId: AgentId, specs: readonly SpawnAgentSpec[]): Promise<Agent[]> => {
     if (specs.length < 1 || specs.length > SPAWN_MAX) {
       throw new InvalidInputError(`Open between 1 and ${SPAWN_MAX} agents at a time`);
     }
     const parent = await repos.agents.findById(parentAgentId);
     if (!parent) throw new NotFoundError('agent', parentAgentId);
+    // Other folders are on the parent's computer.
+    const parentProject = await repos.projects.findById(parent.projectId);
+    if (!parentProject) throw new NotFoundError('project', parent.projectId);
+    const { machineId } = parentProject;
+    const { fs } = ioOfMachine(machineId);
     const realPaths = await Promise.all(
       specs.map((s) =>
         s.projectPath === undefined
@@ -39,16 +44,13 @@ export const makeSpawnAgents =
     const { spawned, published } = await tx.run(async (r) => {
       const toPublish: { projectId: ProjectId; event: ProjectEvent }[] = [];
       const now = clock.now();
-      const parentProject = await r.projects.findById(parent.projectId);
-      if (!parentProject) throw new NotFoundError('project', parent.projectId);
-
       const touched = new Set<ProjectId>();
       const results: Agent[] = [];
       for (const [index, spec] of specs.entries()) {
         const realPath = realPaths[index];
         let projectId = parentProject.id;
         if (realPath !== undefined && realPath !== parentProject.path) {
-          const { project } = await ensureOpenProject(r, newProjectId(), realPath, now);
+          const { project } = await ensureOpenProject(r, newProjectId(), machineId, realPath, now);
           projectId = project.id;
           if (!touched.has(projectId)) {
             touched.add(projectId);
