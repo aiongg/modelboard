@@ -82,7 +82,7 @@ const setup = () => {
           return Promise.resolve();
         },
       },
-    } as never,
+    },
     io: () =>
       Promise.resolve({
         fs: new NodeFileSystem('/'),

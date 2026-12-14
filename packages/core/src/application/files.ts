@@ -26,7 +26,7 @@ import {
   textHead,
 } from '../domain/file-content.ts';
 import type { ImageMediaType } from '../domain/file-content.ts';
-import { DomainError, InvalidInputError, NotFoundError } from '../domain/errors.ts';
+import { DomainError, InvalidInputError } from '../domain/errors.ts';
 import type { FileSystem } from '../domain/ports.ts';
 import type { CoreDeps } from './deps.ts';
 

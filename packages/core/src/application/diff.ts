@@ -8,7 +8,7 @@ import type {
   GitBranchesResponse,
   ProjectId,
 } from '@modelboard/shared';
-import { DomainError, NotFoundError } from '../domain/errors.ts';
+import { DomainError } from '../domain/errors.ts';
 import type { FileSystem, GitRange, GitSource } from '../domain/ports.ts';
 import { AGENT_TEXT_MAX_BYTES } from './files.ts';
 import type { CoreDeps } from './deps.ts';
