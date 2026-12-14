@@ -331,7 +331,7 @@
 {/snippet}
 
 {#snippet rail()}
-  <TaskRail {taskId} nav={railNav} shownChat={sessionId} />
+  <TaskRail {taskId} nav={railNav} shownChat={sessionId} {compact} />
 {/snippet}
 
 <svelte:head>
