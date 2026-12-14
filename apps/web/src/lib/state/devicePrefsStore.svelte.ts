@@ -9,6 +9,7 @@ const NAV_WIDTH_KEY = 'navWidth';
 const RAIL_WIDTH_KEY = 'railWidth';
 /** Saved as true when the rail opened after the side nav. */
 const RAIL_LAST_KEY = 'railLast';
+const NAV_OLDER_OPEN_KEY = 'navOlderOpen';
 
 /** Notes whose fold state is remembered, per kind; the least recently changed go first. */
 const NOTE_STATES_MAX = 300;
@@ -31,6 +32,9 @@ export class DevicePrefsStore {
     lastOpened: 'rail',
   });
 
+  /** The side nav's "Older" fold is open. */
+  navOlderOpen = $state(false);
+
   /** Notes shown in full rather than as a short preview. */
   noteFull = $state<readonly string[]>([]);
   /** Notes folded to their header line. */
@@ -44,6 +48,7 @@ export class DevicePrefsStore {
     this.#storage = storage;
     const saved = Object.fromEntries(storage.loadAll());
     this.navPinned = saved[NAV_PINNED_KEY] === true;
+    this.navOlderOpen = saved[NAV_OLDER_OPEN_KEY] === true;
     const flag = (key: string, fallback: boolean) =>
       typeof saved[key] === 'boolean' ? saved[key] : fallback;
     const width = (key: string, fallback: number) =>
@@ -86,6 +91,12 @@ export class DevicePrefsStore {
     this.navPinned = value;
     if (value) this.#storage.save(NAV_PINNED_KEY, true);
     else this.#storage.remove(NAV_PINNED_KEY);
+  }
+
+  setNavOlderOpen(value: boolean): void {
+    this.navOlderOpen = value;
+    if (value) this.#storage.save(NAV_OLDER_OPEN_KEY, true);
+    else this.#storage.remove(NAV_OLDER_OPEN_KEY);
   }
 
   setNoteFull(id: string, value: boolean): void {
