@@ -509,11 +509,11 @@
   .machine {
     flex: none;
     padding: 0 var(--space-2);
+    border: 1px solid var(--color-border);
     border-radius: var(--radius-pill);
-    background: var(--color-surface-hover);
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
-    line-height: 20px;
+    line-height: 18px;
   }
 
   .footer {
