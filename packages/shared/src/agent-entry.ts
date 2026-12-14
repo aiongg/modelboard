@@ -97,6 +97,11 @@ export const UserMessageEntry = EntryBase.extend({
    * run as a turn of its own when the turn ends first.
    */
   midTurn: z.boolean().default(false),
+  /**
+   * Sent mid-turn and not taken in yet: the turn reads it at its next step. It shows after the
+   * turn's output until the turn takes it in or it runs as a turn of its own.
+   */
+  awaitingStep: z.boolean().optional(),
 });
 
 export const AssistantTextEntry = EntryBase.extend({

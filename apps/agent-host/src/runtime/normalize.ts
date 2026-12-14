@@ -355,6 +355,7 @@ export class SdkNormalizer {
   ) {
     if (event.type === 'message_start') {
       this.#streamMessageId = event.message.id;
+      out.push({ type: 'step' });
       return;
     }
     if (event.type !== 'content_block_delta' || this.#streamMessageId === null) return;

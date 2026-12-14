@@ -106,6 +106,7 @@ export class AgentsStore {
   readonly #unconfirmed = new SvelteSet<AgentId>();
   /** Forks whose transcript the server has not put in place: their messages wait for it. */
   readonly #forking = new SvelteSet<AgentId>();
+  readonly #stopping = new Set<AgentId>();
   /** Messages another write delivers (`showOutgoing`). */
   readonly #shown = new SvelteSet<MessageId>();
   readonly #loading = new SvelteMap<AgentId, Promise<void>>();
@@ -543,11 +544,16 @@ export class AgentsStore {
     return this.#gateway.listStepEntries(agentId, toolUseId);
   }
 
+  /** A repeated tap while a Stop is on its way sends nothing. */
   async interrupt(agentId: AgentId): Promise<void> {
+    if (this.#stopping.has(agentId)) return;
+    this.#stopping.add(agentId);
     try {
       await this.#gateway.interrupt(agentId);
     } catch (error) {
       this.errors.set(agentId, `Couldn't stop the agent: ${errorMessage(error)}`);
+    } finally {
+      this.#stopping.delete(agentId);
     }
   }
 

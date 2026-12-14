@@ -59,6 +59,20 @@ export class LiveTail {
     return { entry, isNew: !known && settled === undefined };
   }
 
+  /**
+   * Adds or replaces the entry with a new provisional seq, after everything published so far,
+   * keeping its creation time: it moves to where it took effect.
+   */
+  move(draft: AgentEntryDraft): AgentEntry {
+    const known = this.#entries.get(draft.id);
+    this.#entries.delete(draft.id);
+    this.#settled.delete(draft.id);
+    this.#lastSeq = nextProvisionalSeq(this.#lastSeq, this.#now());
+    const entry = { ...draft, seq: this.#lastSeq, createdAt: known?.createdAt ?? draft.createdAt };
+    this.#entries.set(entry.id, entry);
+    return entry;
+  }
+
   /** The seq the entry was last published with, if this tail published it. */
   seqOf(id: EntryId): number | undefined {
     return this.#entries.get(id)?.seq ?? this.#settled.get(id);

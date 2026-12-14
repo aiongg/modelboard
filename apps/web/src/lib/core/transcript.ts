@@ -77,11 +77,11 @@ export interface ThinkingStep {
 export type Step = ToolStep | ThinkingStep;
 
 /**
- * How a user message stands: `delivered` and `queued` are stored entries (queued: sent while a
- * turn was running and waiting for it to end, so it runs next); the rest are still on this
- * device.
+ * How a user message stands: `delivered`, `next_step` and `queued` are stored entries
+ * (`next_step`: sent into the running turn, which reads it at its next step; `queued`: waits for
+ * the running turn to end, so it runs next); the rest are still on this device.
  */
-export type Delivery = 'delivered' | 'queued' | OutgoingMessage['state'];
+export type Delivery = 'delivered' | 'next_step' | 'queued' | OutgoingMessage['state'];
 
 /**
  * A board item attached to a user message. Kind and title come from the host's snapshot; they
@@ -182,8 +182,9 @@ const someTool = (steps: readonly MutableToolStep[], test: (s: MutableToolStep) 
  * The board items a turn wrote with the board tools follow its reply, minus those it deleted.
  *
  * The host stores a message sent during a turn right away. One it sent into the turn
- * (`midTurn`) shows where it stands, delivered. Any other waits for the turn to end: it shows
- * after the turn's output, marked queued until then.
+ * (`midTurn`) shows after the turn's output until the turn takes it in (`awaitingStep`), then
+ * where the turn took it in, delivered. Any other waits for the turn to end: it shows after the
+ * turn's output, marked queued until then.
  */
 export const groupTranscript = ({
   entries,
@@ -275,7 +276,7 @@ export const groupTranscript = ({
       case 'user_message': {
         // The Stop hook's feedback continues the turn it held, out of sight.
         if (isStopHookFeedback(entry.text, entry.source)) break;
-        if (turnOpen && !entry.midTurn) {
+        if (turnOpen && (!entry.midTurn || entry.awaitingStep === true)) {
           held.push(entry);
         } else {
           pushUser(entry, 'delivered');
@@ -364,7 +365,9 @@ export const groupTranscript = ({
       failed: someTool(tools, (s) => s.result?.isError === true),
     };
   }
-  for (const message of held) pushUser(message, 'queued');
+  for (const message of held) {
+    pushUser(message, message.midTurn && message.awaitingStep === true ? 'next_step' : 'queued');
+  }
   for (const message of outbox) {
     if (stored.has(message.id)) continue;
     groups.push({

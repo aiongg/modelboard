@@ -172,14 +172,30 @@ describe('groupTranscript', () => {
     ]);
   });
 
-  it('shows a message sent into the running turn where it stands, delivered', () => {
-    const entries = [user('u1'), tool('r1', 'Read'), user('u2', 'u2', true), text('a1')];
-    expect(shape(groupTranscript({ entries }))).toEqual([
+  it('shows a message sent into the running turn last until the turn takes it in', () => {
+    const sent = { ...user('u2', 'u2', true), awaitingStep: true };
+    const waiting = [user('u1'), tool('r1', 'Read'), sent, text('a1'), tool('r2', 'Bash')];
+    expect(shape(groupTranscript({ entries: waiting }))).toEqual([
       'user:u1:delivered',
       'steps:Read 1 file',
-      'user:u2:delivered',
       'text:a1',
+      'steps:Ran 1 command',
+      'user:u2:next_step',
     ]);
+    // The host moves it to where the turn took it in.
+    const taken = [user('u1'), tool('r1', 'Read'), text('a1'), tool('r2', 'Bash')];
+    taken.push({ ...sent, awaitingStep: false, seq: ++seq }, text('a2'));
+    expect(shape(groupTranscript({ entries: taken }))).toEqual([
+      'user:u1:delivered',
+      'steps:Read 1 file',
+      'text:a1',
+      'steps:Ran 1 command',
+      'user:u2:delivered',
+      'text:a2',
+    ]);
+    // A turn that ended before taking it in: it runs next.
+    const stopped = [...waiting, done('d1')];
+    expect(shape(groupTranscript({ entries: stopped })).at(-1)).toBe('user:u2:delivered');
   });
 
   it('appends streaming text, then optimistic messages the server has not echoed', () => {

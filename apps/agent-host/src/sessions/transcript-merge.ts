@@ -266,6 +266,10 @@ export function mergeTranscript(sources: TranscriptSources): AgentEntry[] {
       out.set(mark.entry.id, {
         ...mark.entry,
         ...(mark.entry.kind === 'user_message' && fileText !== undefined ? { text: fileText } : {}),
+        // The file has its line: the turn took it in, or it ran.
+        ...(mark.entry.kind === 'user_message' && mark.entry.awaitingStep === true
+          ? { awaitingStep: false }
+          : {}),
         seq: fileKey(ordinal, line.lineOffset, block),
       });
     });
@@ -369,7 +373,9 @@ export function mergeTranscript(sources: TranscriptSources): AgentEntry[] {
   const groups = new Map<string, { base: Base; marks: TranscriptMark[] }>();
   for (const mark of anchored) {
     const base = resolve(mark, new Set());
-    const live = byTime.has(mark.entry.id) ? liveSeq.get(mark.entry.id) : undefined;
+    // A message still waiting for the turn's next step keeps the place it is shown at live.
+    const awaiting = mark.entry.kind === 'user_message' && mark.entry.awaitingStep === true;
+    const live = byTime.has(mark.entry.id) || awaiting ? liveSeq.get(mark.entry.id) : undefined;
     if (live !== undefined) {
       out.set(mark.entry.id, { ...withRewrite(mark), seq: live });
       continue;
