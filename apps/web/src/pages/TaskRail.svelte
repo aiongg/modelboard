@@ -178,16 +178,21 @@
 
   function noteView(card: NoteItem): RailNoteView {
     const author = card.sourceSessionId ?? card.data.source?.agentId ?? null;
+    const home = homeOf(card);
+    // Another task's brief changes on its own page, where its start is known.
+    const otherBrief =
+      home !== taskId && cardsOfTask(home).find((c) => c.kind === 'note')?.id === card.id;
     return {
       id: card.id,
       text: card.data.text,
-      brief: card.id === briefId,
+      brief: card.id === briefId || otherBrief,
       who: author === null ? 'You' : sessionName(author),
       when: ago(card.updatedAt),
       full: devicePrefs.noteFull.includes(card.id),
       folded: devicePrefs.noteFolded.includes(card.id),
       edit: card.id === newNoteId,
-      locked: card.id === briefId && startedAt !== null && card.createdAt <= startedAt,
+      locked:
+        otherBrief || (card.id === briefId && startedAt !== null && card.createdAt <= startedAt),
     };
   }
 
@@ -309,7 +314,8 @@
         const card = cardOf(id);
         briefBefore = card?.kind === 'note' ? card.data.text : '';
       }
-      tasks.editNote(taskId, id, text);
+      const card = cardOf(id);
+      tasks.editNote(card ? homeOf(card) : taskId, id, text);
     },
     onNoteCommit: (id: ItemId) => {
       tasks.commitNote(id);
@@ -386,9 +392,38 @@
     });
   });
 
+  /** One of the task's cards, else a loaded card of another task. */
   function cardOf(id: ItemId): BoardItem | undefined {
-    return cards.find((c) => c.id === id);
+    return cards.find((c) => c.id === id) ?? tasks.card(id);
   }
+
+  /** The task a card belongs to; this one's when the card does not say. */
+  function homeOf(card: BoardItem): TaskId {
+    return card.taskId ?? taskId;
+  }
+
+  /** The cards of the task `id`: this one's, or another task's once loaded. */
+  function cardsOfTask(id: TaskId): readonly BoardItem[] {
+    return id === taskId ? cards : (tasks.detail(id)?.cards ?? []);
+  }
+
+  /** Where a card of another task lives, for the line over it that opens that task. */
+  function homeLine(id: TaskId): { label: string; path: string } {
+    const home = tasks.task(id);
+    const key = home ? projects.displayOf(home.projectId)?.key : undefined;
+    const label = home ? `${key ? `${taskKey(key, home)} ` : ''}${home.title}` : 'another task';
+    return { label, path: taskPath(id) };
+  }
+
+  // A card of another task opened from the chat: that task's cards load for it.
+  $effect(() => {
+    const target = current;
+    if (target?.kind !== 'card' || target.taskId === undefined || target.taskId === taskId) return;
+    const id = target.taskId;
+    untrack(() => {
+      if (!tasks.detail(id)) void tasks.loadDetail(id).catch(() => undefined);
+    });
+  });
 
   function otherTask(id: TaskId): Task | undefined {
     return (
@@ -570,8 +605,22 @@
 {#snippet content()}
   {#if current?.kind === 'card'}
     {@const card = cardOf(current.cardId)}
+    {@const home = card ? homeOf(card) : (current.taskId ?? taskId)}
+    {#if home !== taskId}
+      {@const line = homeLine(home)}
+      <a
+        class="home-line"
+        href={line.path}
+        onclick={(event) => {
+          event.preventDefault();
+          router.navigate(line.path);
+        }}
+      >
+        In {line.label}
+      </a>
+    {/if}
     {#if card && cardCtx}
-      {@const earlier = earlierVersions(cards, card.id)}
+      {@const earlier = earlierVersions(cardsOfTask(home), card.id)}
       {#if earlier.length > 0}
         <div class="versions">
           <span>v{earlier.length + 1}</span>
@@ -592,7 +641,9 @@
         <RailCard {card} ctx={cardCtx} />
       {/key}
     {:else}
-      <p class="notice">{detail ? 'This card is not part of this task.' : 'Loading…'}</p>
+      <p class="notice">
+        {tasks.detail(home) ? 'This card is not part of this task.' : 'Loading…'}
+      </p>
     {/if}
   {:else if current?.kind === 'file'}
     {#if cardCtx}
@@ -674,6 +725,18 @@
 {/if}
 
 <style>
+  .home-line {
+    flex: none;
+    overflow: hidden;
+    padding: var(--space-1) var(--space-4);
+    border-bottom: 1px solid var(--color-border);
+    color: var(--color-accent);
+    font-size: var(--text-sm);
+    text-decoration: none;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .versions {
     display: flex;
     flex: none;

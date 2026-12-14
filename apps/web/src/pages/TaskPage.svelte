@@ -86,7 +86,7 @@
       : new RailNav(() => {
           devicePrefs.setShell(toggleSide(devicePrefs.shell, 'rail', false));
         }),
-    (id) => tasks.detail(taskId)?.cards.find((c) => c.id === id),
+    (id) => tasks.detail(taskId)?.cards.find((c) => c.id === id) ?? tasks.card(id),
     openMockup,
   );
 

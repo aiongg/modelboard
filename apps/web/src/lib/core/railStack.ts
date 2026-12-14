@@ -5,8 +5,11 @@ import type { AgentId, ItemId, TaskId } from '@modelboard/shared';
  * `OpenInRail`; the rail keeps the ones opened before it on a back stack.
  */
 export type RailTarget =
-  /** One of the task's cards (or a card of another task, by id). */
-  | { readonly kind: 'card'; readonly cardId: ItemId }
+  /**
+   * One of the task's cards, or a card of another task (`taskId`, so the rail can load that
+   * task's cards).
+   */
+  | { readonly kind: 'card'; readonly cardId: ItemId; readonly taskId?: TaskId | undefined }
   /** Lines of a project file, with the agent's note. Without `from`, the whole file. */
   | {
       readonly kind: 'file';
