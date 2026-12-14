@@ -12,8 +12,9 @@ export const CATCHUP_MODEL = 'claude-sonnet-5-5';
 
 /**
  * A task's catch-up: the curated text at the top of its right panel, what the owner should know
- * after hours away. Agents write it with `catchup_update`; a refresh has the model rewrite it from
- * what happened since the last refresh. `text` is '' until something writes it.
+ * when they come back after time away. A refresh has the model rewrite it from what happened since
+ * the last refresh; agents on earlier releases also write it with `catchup_update`. `text` is ''
+ * until something writes it.
  */
 export const TaskCatchup = z.object({
   taskId: TaskId,

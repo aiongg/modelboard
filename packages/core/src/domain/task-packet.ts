@@ -49,9 +49,9 @@ export interface TaskPacketInput {
 }
 
 const PROTOCOL_REMINDER =
-  'You work on this task as one of its sessions. Keep its catch-up (catchup_update) current ' +
-  'with what the owner should see or decide, curated rather than everything; put decisions ' +
-  'there with context and your recommendation, and the owner answers in the chat. Close ' +
+  'You work on this task as one of its sessions. Tell the owner in your replies what they ' +
+  'should see or decide; a model writes the task’s catch-up from them. For a decision, give ' +
+  'the context and your recommendation, and the owner answers in the chat. Close ' +
   'sub-tasks you created when they are done, with evidence; close a top-level task only when ' +
   'the owner asks. Use handoff() when your context runs low. Put long documents in a file in ' +
   "the project's `.thoughts/` folder and add it as a file resource. Write concisely without " +
