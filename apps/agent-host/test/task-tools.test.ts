@@ -204,6 +204,47 @@ describe('task tools', () => {
     expect(protocolCallOf('task_get')).toBeNull();
   });
 
+  it('refuses a task key it does not know, naming it; adopt inside a task points to the top', async () => {
+    const { call, chat, useCases, project } = await setup();
+    const agent = await chat();
+    const misplaced = await call(agent.id, 'task_create', {
+      tasks: [{ title: 'Import issues', adopt: true }],
+    });
+    expect(misplaced.isError).toBe(true);
+    expect(misplaced.text).toContain('`adopt` goes at the top level');
+    const unknown = await call(agent.id, 'task_create', {
+      tasks: [{ title: 'Import issues', priority: 'high' }],
+    });
+    expect(unknown.isError).toBe(true);
+    expect(unknown.text).toContain('priority');
+    expect((await useCases.tasks.listTasks(project.id, 'open')).tasks).toEqual([]);
+  });
+
+  it('lets a chat retitle and close the tasks it created, and no others', async () => {
+    const { json, call, chat, useCases } = await setup();
+    const agent = await chat();
+    const other = await chat();
+    const { created } = (await json(agent.id, 'task_create', {
+      tasks: [{ title: 'Import issues', brief: 'Move the open issues' }],
+    })) as { created: [{ taskId: TaskId }] };
+    const taskId = created[0].taskId;
+
+    await json(agent.id, 'task_update', { taskId, title: 'Import the open issues' });
+    expect((await useCases.tasks.getTask(taskId)).task.title).toBe('Import the open issues');
+    const brief = await call(agent.id, 'task_update', { taskId, brief: 'Something else' });
+    expect(brief.isError).toBe(true);
+    expect((await call(other.id, 'task_update', { taskId, title: 'Mine' })).isError).toBe(true);
+    const notTheirs = await call(other.id, 'task_close', {
+      taskId,
+      outcome: 'dropped',
+      summary: 'x',
+    });
+    expect(notTheirs.isError).toBe(true);
+
+    await json(agent.id, 'task_close', { taskId, outcome: 'done', summary: 'Imported 3' });
+    expect((await useCases.tasks.getTask(taskId)).task.lifecycle).toBe('done');
+  });
+
   it('merge a duplicate task this session requested into its own, stopping the duplicate', async () => {
     const { json, call, useCases, taskWithSession, repos, stopped } = await setup();
     const mine = await taskWithSession('Mine');
