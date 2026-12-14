@@ -142,9 +142,8 @@ describe('outbox capture', () => {
     // An old worker's own SQL.
     await runtimeUpdate(database, agentId, 'running');
     // The hub's config, as the runner writes it.
-    await sql`update agents set model = 'opus', effort = 'high', updated_at = ${time(5)}
-      where id = ${agentId}`.execute(database.db);
-    await repos.agents.setTask(agentId, null, null, time(6));
+    await sql`update agents set model = 'opus', effort = 'high', role = 'lead',
+      updated_at = ${time(5)} where id = ${agentId}`.execute(database.db);
     await repos.agents.setClosed(agentId, time(7), time(7));
 
     const captured = await ops(repos);
@@ -162,7 +161,11 @@ describe('outbox capture', () => {
     await expect(drop.execute(database.db)).rejects.toThrow();
 
     await runMigrations(database, undefined, {
-      '9999_drop_captured': { up: (db) => drop.execute(db) },
+      '9999_drop_captured': {
+        up: async (db) => {
+          await drop.execute(db);
+        },
+      },
     });
     await runtimeUpdate(database, agentId, 'running');
 
