@@ -249,6 +249,8 @@
       {/if}
       {#if group.delivery === 'queued'}
         <span>Queued · runs after this turn</span>
+      {:else if group.delivery === 'next_step'}
+        <span>Sent · read at the agent's next step</span>
       {:else if group.delivery === 'sending'}
         <span>Sending…</span>
       {:else if group.delivery === 'failed'}

@@ -99,6 +99,8 @@
   {/if}
   {#if delivery === 'queued'}
     <span class="status">Queued · runs after this turn</span>
+  {:else if delivery === 'next_step'}
+    <span class="status">Sent · read at the agent's next step</span>
   {:else if delivery === 'sending'}
     <span class="status">Sending…</span>
   {:else if delivery === 'failed'}

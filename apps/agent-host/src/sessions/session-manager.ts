@@ -38,7 +38,7 @@ import type {
   RuntimeSession,
   TurnResultContent,
 } from '../runtime/agent-runtime.ts';
-import type { AgentRecords, MarkContent } from './agent-records.ts';
+import type { AgentRecords, UserMessageMark } from './agent-records.ts';
 import { messageBlockStarts } from '../runtime/agent-runtime.ts';
 import { SessionFileIndex } from '../runtime/session-file.ts';
 import { promptText, userPrompt } from './attachments.ts';
@@ -63,6 +63,9 @@ import type { TurnSlotSource } from './turn-slots.ts';
 
 /** How long an interrupted turn may take to wind down before its session is closed. */
 const INTERRUPT_GRACE_MS = 10_000;
+
+/** A Stop this soon after the last one is the same tap repeated. */
+const STOP_REPEAT_MS = 2_000;
 const SHUTDOWN_GRACE_MS = 10_000;
 /** Claude Code writes lines shortly after it reports them; how long a turn end waits for them. */
 const CONFIRM_ATTEMPTS = 10;
@@ -124,7 +127,19 @@ interface TurnOutcome {
   result: TurnResultContent | null;
 }
 
-type UserMessageMark = Extract<MarkContent, { kind: 'user_message' }>;
+/** The message as stored while it waits for the running turn's next step. */
+const awaitingStep = (mark: UserMessageMark): UserMessageMark => ({
+  ...mark,
+  midTurn: true,
+  awaitingStep: true,
+});
+
+/** The message as stored once the running turn took it in, or it ran as a turn of its own. */
+const takenIn = (mark: UserMessageMark): UserMessageMark => ({
+  ...mark,
+  midTurn: true,
+  awaitingStep: false,
+});
 
 /** A stored message waiting for its turn. */
 interface PendingMessage {
@@ -207,7 +222,21 @@ class AgentState {
    */
   takesMessages = false;
   /** Messages sent into the loop's current turn, with their marks. */
-  midTurn = new Map<EntryId, { message: PendingMessage; mark: UserMessageMark }>();
+  midTurn = new Map<
+    EntryId,
+    {
+      message: PendingMessage;
+      /** As stored before it went into the turn. */
+      mark: UserMessageMark;
+      /** The transcript shows where the turn took it in. */
+      taken: boolean;
+    }
+  >();
+  /**
+   * The turn the user last stopped (`turns`) and when (ms), to ignore repeated taps. `followOn`:
+   * the turn now runs a message that Stop left, which a tap soon after the Stop must not stop.
+   */
+  stopped: { turn: number; at: number; followOn: boolean } | null = null;
   /**
    * The loop's turn took messages mid-turn and has a result, but the session is still busy: it
    * runs the messages it had not taken in as a turn of its own, which the loop's turn includes.
@@ -295,9 +324,12 @@ export class SessionManager {
       manualHandoff: input.handoff === true,
       midTurn: false,
     };
+    // Written as going into the turn right away, so it never shows as queued first.
+    let intoTurn: boolean;
     try {
       await this.#ready(agent.id, state);
-      await records.writeMark(agent.id, mark);
+      intoTurn = input.handoff !== true && this.#takesNow(state);
+      await records.writeMark(agent.id, intoTurn ? awaitingStep(mark) : mark);
     } catch (err) {
       // Not stored: a retry must go through.
       this.#seenMessages.delete(entryId);
@@ -321,7 +353,7 @@ export class SessionManager {
             titleText: input.titleText ?? (input.text === '' ? titles.join('\n') : input.text),
             ...(quoted && { hops: quoted.hops }),
           };
-    if (await this.#sendMidTurn(agent.id, state, message, mark)) {
+    if (await this.#sendMidTurn(agent.id, state, message, mark, intoTurn)) {
       return;
     }
     state.pending.push(message);
@@ -338,31 +370,64 @@ export class SessionManager {
     state: AgentState,
     message: PendingMessage,
     mark: UserMessageMark,
+    /** The mark was written as going into the turn. */
+    written: boolean,
   ): Promise<boolean> {
     const live = state.live;
-    const takes = (): boolean =>
-      state.takesMessages && state.live === live && state.pending.length === 0;
-    // Messages waiting for the next turn keep their order ahead of this one.
-    if (live === null || message.handoff || !takes()) return false;
+    const takes = (): boolean => this.#takesNow(state) && state.live === live;
     const { records, logger } = this.#d;
+    // Messages waiting for the next turn keep their order ahead of this one.
+    if (live === null || message.handoff || !takes()) {
+      if (written) await records.updateMark(agentId, mark);
+      return false;
+    }
     // Recorded before it goes, so the transcript never shows it twice or as queued.
     try {
       await records.placeMidTurnMessage(agentId, message.id);
-      await records.updateMark(agentId, { ...mark, midTurn: true });
+      if (!written) await records.updateMark(agentId, awaitingStep(mark));
     } catch (err) {
       logger.warn({ err, agentId }, 'recording a message for the running turn failed');
+      await records.updateMark(agentId, mark).catch(() => undefined);
       return false;
     }
     if (!takes()) {
       await records.updateMark(agentId, mark);
       return false;
     }
-    state.midTurn.set(message.id, { message, mark });
+    state.midTurn.set(message.id, { message, mark, taken: false });
     state.sentIds.push(message.id);
     // An agent's message joins the chain this turn answers.
     state.turnHops = Math.max(state.turnHops, message.hops ?? 0);
     live.session.send({ uuid: message.id, messages: [message.prompt], midTurn: true });
     return true;
+  }
+
+  /** The loop's running turn would take a message sent now. */
+  #takesNow(state: AgentState): boolean {
+    return state.live !== null && state.takesMessages && state.pending.length === 0;
+  }
+
+  /**
+   * Messages sent mid-turn that the session file shows the turn took in move to where it took
+   * them in: after what was published before this call, ahead of what is published after it.
+   */
+  #placeTaken(agentId: AgentId, state: AgentState): void {
+    const index = state.session.index;
+    if (index === null || ![...state.midTurn.values()].some((m) => !m.taken)) return;
+    this.#d.records
+      .takeIn(agentId, async () => {
+        await index.update();
+        const taken: UserMessageMark[] = [];
+        for (const [id, sent] of state.midTurn) {
+          if (sent.taken || index.userLine(id)?.midTurn !== true) continue;
+          sent.taken = true;
+          taken.push(takenIn(sent.mark));
+        }
+        return taken;
+      })
+      .catch((err: unknown) => {
+        this.#d.logger.warn({ err, agentId }, 'placing messages the turn took in failed');
+      });
   }
 
   /** Forgets the messages sent mid-turn that the session file shows a turn took in. */
@@ -372,9 +437,23 @@ export class SessionManager {
     await index.update().catch((err: unknown) => {
       this.#d.logger.warn({ err, agentId }, 'reading the session file failed');
     });
-    for (const id of state.midTurn.keys()) {
-      if (index.userLine(id)?.midTurn === true) state.midTurn.delete(id);
+    const unplaced: UserMessageMark[] = [];
+    for (const [id, sent] of state.midTurn) {
+      if (index.userLine(id)?.midTurn !== true) continue;
+      state.midTurn.delete(id);
+      if (!sent.taken) unplaced.push(takenIn(sent.mark));
     }
+    this.#publishTaken(agentId, unplaced);
+  }
+
+  /** Taken in after the last check: the transcript stops showing them as waiting. */
+  #publishTaken(agentId: AgentId, marks: UserMessageMark[]): void {
+    if (marks.length === 0) return;
+    this.#d.records
+      .takeIn(agentId, () => Promise.resolve(marks))
+      .catch((err: unknown) => {
+        this.#d.logger.warn({ err, agentId }, 'placing messages the turn took in failed');
+      });
   }
 
   /**
@@ -389,6 +468,10 @@ export class SessionManager {
     const requeue = async (): Promise<void> => {
       await index?.update();
       const untaken = sent.filter(({ message }) => index?.userLine(message.id) === undefined);
+      this.#publishTaken(
+        agentId,
+        sent.filter((m) => !m.taken && !untaken.includes(m)).map((m) => takenIn(m.mark)),
+      );
       if (untaken.length === 0) return;
       for (const { mark } of untaken) await this.#d.records.updateMark(agentId, mark);
       state.pending.unshift(...untaken.map(({ message }) => message));
@@ -484,6 +567,11 @@ export class SessionManager {
       state.cancelWait?.();
       await this.#notice(agentId, state, `Stopped before it started.${unsent}`);
     } else if (state.phase === 'running' || state.unprompted) {
+      // A repeated tap must not stop the turn that runs what the first Stop left.
+      const now = Date.parse(this.#d.clock.now());
+      const last = state.stopped;
+      if (last?.turn === state.turns && (!last.followOn || now - last.at < STOP_REPEAT_MS)) return;
+      state.stopped = { turn: state.turns, at: now, followOn: false };
       // Messages queued behind the turn stay: they go out together as the next turn.
       await this.#interruptTurn(agentId, state, 'The user interrupted the turn.');
       await this.#notice(agentId, state, 'Interrupted.');
@@ -496,6 +584,10 @@ export class SessionManager {
     const state = this.#states.get(agentId);
     if (!state) return;
     state.pending = [];
+    // Never to run: they no longer wait for a step of this turn.
+    for (const { mark, taken } of state.midTurn.values()) {
+      if (!taken) this.#d.records.updateMark(agentId, mark).catch(() => undefined);
+    }
     state.midTurn.clear();
     const wasActive = state.phase !== 'idle' || state.unprompted;
     state.cancelWait?.();
@@ -845,7 +937,13 @@ export class SessionManager {
    * result came before it was done, or a background task finished); otherwise the agent is idle.
    */
   #statusAfterLoop(state: AgentState): 'running' | 'idle' {
+    const was = state.unprompted;
     state.unprompted = state.busy && state.live !== null;
+    if (state.unprompted && !was) {
+      // A turn of its own: an interrupt of the loop's turn says nothing about it.
+      state.turns++;
+      state.interrupted = false;
+    }
     return state.unprompted ? 'running' : 'idle';
   }
 
@@ -924,7 +1022,9 @@ export class SessionManager {
       marks: marks.map(toTranscriptMark),
       live: records.liveEntries(agentId),
     });
-    const keys = new Map<string, number>(merged.map((e) => [e.id, e.seq]));
+    // A message still waiting for the turn's next step has no place yet: it moves when taken in.
+    const placed = merged.filter((e) => !(e.kind === 'user_message' && e.awaitingStep === true));
+    const keys = new Map<string, number>(placed.map((e) => [e.id, e.seq]));
     await records.rekey(agentId, keys, (e) => MARK_KIND_SET.has(e.kind) || inFile(index, e));
   }
 
@@ -1144,8 +1244,12 @@ export class SessionManager {
           })
           .catch(fail);
         return;
+      case 'step':
+        if (state.live?.marker === marker) this.#placeTaken(agentId, state);
+        return;
       case 'entry': {
         const { entry } = output;
+        if (state.live?.marker === marker) this.#placeTaken(agentId, state);
         if (state.protocol && state.live?.marker === marker) {
           if (entry.kind === 'tool_call' && entry.parentToolUseId === null && entry.result) {
             state.protocol.noteToolCall(entry.name, entry.result.isError);
@@ -1183,7 +1287,15 @@ export class SessionManager {
         if (goesOn) {
           // This turn is over: a timer of it must not cut off the turn that runs what it left.
           state.turns++;
+          if (state.stopped?.turn === state.turns - 1) {
+            state.stopped = { ...state.stopped, turn: state.turns, followOn: true };
+          }
         }
+        if (state.live?.marker === marker) this.#placeTaken(agentId, state);
+        // Stop's "Interrupted." says it; the CLI's diagnostic for the cut-off turn is noise.
+        const result: TurnResultContent = state.interrupted
+          ? { ...output.entry, isError: false, error: null }
+          : output.entry;
         if (state.live?.marker === marker) {
           const { isError, error } = output.entry;
           this.#endTaskTurn(agentId, state, {
@@ -1192,7 +1304,7 @@ export class SessionManager {
           });
         }
         void records
-          .writeMark(agentId, output.entry)
+          .writeMark(agentId, result)
           .catch(fail)
           .finally(() => {
             if (!sent) this.#unpromptedResult(agentId, output.entry).catch(fail);
@@ -1204,13 +1316,21 @@ export class SessionManager {
           });
         return;
       }
-      case 'answering':
+      case 'answering': {
         // The session runs a message sent mid-turn that the loop's turn did not take in.
-        if (state.live?.marker !== marker || !state.midTurn.delete(output.uuid as EntryId)) {
-          return;
+        const id = output.uuid as EntryId;
+        const sent = state.midTurn.get(id);
+        if (state.live?.marker !== marker || !sent) return;
+        state.midTurn.delete(id);
+        if (!sent.taken) {
+          // It shows after the turn it missed, and what follows it is its answer.
+          records
+            .takeIn(agentId, () => Promise.resolve([takenIn(sent.mark)]), { anchor: true })
+            .catch(fail);
         }
         if (state.afterResult) this.#runUntaken(agentId, state);
         return;
+      }
       case 'busy':
         if (state.live?.marker !== marker) return;
         state.busy = output.busy;

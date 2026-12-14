@@ -172,13 +172,44 @@ describe('groupTranscript', () => {
     ]);
   });
 
-  it('shows a message sent into the running turn where it stands, delivered', () => {
-    const entries = [user('u1'), tool('r1', 'Read'), user('u2', 'u2', true), text('a1')];
-    expect(shape(groupTranscript({ entries }))).toEqual([
+  it('shows a message sent into the running turn last until the turn takes it in', () => {
+    const sent = (awaitingStep: boolean): AgentEntry => ({
+      ...base('u2'),
+      kind: 'user_message',
+      text: 'u2',
+      source: 'user',
+      attachments: [],
+      pickup: null,
+      handoff: false,
+      manualHandoff: false,
+      midTurn: true,
+      awaitingStep,
+    });
+    const waiting = [user('u1'), tool('r1', 'Read'), sent(true), text('a1'), tool('r2', 'Bash')];
+    expect(shape(groupTranscript({ entries: waiting }))).toEqual([
       'user:u1:delivered',
       'steps:Read 1 file',
-      'user:u2:delivered',
       'text:a1',
+      'steps:Ran 1 command',
+      'user:u2:next_step',
+    ]);
+    // The host moves it to where the turn took it in.
+    const taken = [user('u1'), tool('r1', 'Read'), text('a1'), tool('r2', 'Bash')];
+    taken.push(sent(false), text('a2'));
+    expect(shape(groupTranscript({ entries: taken }))).toEqual([
+      'user:u1:delivered',
+      'steps:Read 1 file',
+      'text:a1',
+      'steps:Ran 1 command',
+      'user:u2:delivered',
+      'text:a2',
+    ]);
+    // A turn that ended before taking it in: it shows after the turn, and holds no later turn.
+    const stopped = [...waiting, done('d1'), user('u3'), text('a3')];
+    expect(shape(groupTranscript({ entries: stopped })).slice(-3)).toEqual([
+      'user:u2:delivered',
+      'user:u3:delivered',
+      'text:a3',
     ]);
   });
 

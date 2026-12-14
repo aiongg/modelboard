@@ -40,6 +40,7 @@ import {
 } from '@modelboard/shared';
 import type {
   Agent,
+  AgentEntry,
   AgentId,
   EntryId,
   HostEvent,
@@ -972,6 +973,200 @@ describe('SessionManager', () => {
     ]);
     expect(session.prompts).toHaveLength(2);
     expect((await t.agentOf(agent.id)).usage.costUsd).toBe(0.5);
+  });
+
+  /**
+   * The transcript as the browser holds it after applying the events so far, in order. Like the
+   * browser, it keeps a final seq when an entry comes again with a provisional one.
+   */
+  const liveView = (events: readonly Extract<HostEvent, { event: unknown }>[]) => {
+    const byId = new Map<string, AgentEntry>();
+    for (const { event } of events) {
+      if (event.type === 'agent.entry') {
+        const { entry } = event;
+        const known = byId.get(entry.id);
+        const keep = known && !isProvisionalSeq(known.seq) && isProvisionalSeq(entry.seq);
+        byId.set(entry.id, keep ? { ...entry, seq: known.seq } : entry);
+      } else if (event.type === 'agent.rekeyed') {
+        for (const { id, seq } of event.seqs) {
+          const known = byId.get(id);
+          if (known) byId.set(id, { ...known, seq });
+        }
+      }
+    }
+    return [...byId.values()].sort((a, b) => a.seq - b.seq);
+  };
+  const label = (e: AgentEntry): string =>
+    e.kind === 'user_message'
+      ? `user:${e.text}${e.awaitingStep === true ? ' (next step)' : ''}`
+      : e.kind === 'notice'
+        ? `notice:${e.text}`
+        : e.kind === 'turn_result'
+          ? `result${e.error === null ? '' : `:${e.error}`}`
+          : e.id;
+
+  // From a real chat: the message went in during a tool call, the turn took it in two steps
+  // later, then the user tapped Stop three times.
+  it('shows a message sent mid-turn where the turn took it in, live and on reload', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    const first = newMessageId();
+    await t.send(agent.id, 'run two commands', first);
+    const session = await t.turnSent(0);
+    session.emit(
+      { type: 'session', sessionId: 'sess-1' },
+      { type: 'busy', busy: true },
+      { type: 'step' },
+      { type: 'entry', entry: call('tu_1') },
+    );
+    const extra = newMessageId();
+    await t.send(agent.id, 'also: 2+2?', extra);
+    const file = t.sessionFile('sess-1');
+    mkdirSync(dirname(file), { recursive: true });
+    const lines = [
+      userLine('run two commands', {}, first),
+      assistantLine('msg_1', toolUse('tu_1')),
+      toolResultLine('tu_1', 'blocked'),
+      assistantLine('msg_2', text('Running it another way')),
+      assistantLine('msg_3', toolUse('tu_2')),
+    ];
+    writeFileSync(file, jsonl(lines));
+    session.emit(
+      { type: 'entry', entry: { ...call('tu_1'), result: { text: 'blocked', isError: false } } },
+      { type: 'step' },
+      { type: 'entry', entry: { id: 'msg_2:0' as EntryId, kind: 'assistant_text', text: 'R' } },
+      { type: 'step' },
+      { type: 'entry', entry: call('tu_2') },
+    );
+    await t.records.flush();
+    // Not taken in yet: it waits below the turn's output.
+    expect(liveView(t.events).map(label)).toEqual([
+      'user:run two commands',
+      'tu_1',
+      'user:also: 2+2? (next step)',
+      'msg_2:0',
+      'tu_2',
+    ]);
+    appendFileSync(
+      file,
+      jsonl([toolResultLine('tu_2', 'one'), queuedCommandLine(extra, 'also: 2+2?')]),
+    );
+    session.emit(
+      { type: 'entry', entry: { ...call('tu_2'), result: { text: 'one', isError: false } } },
+      { type: 'step' },
+      { type: 'entry', entry: { id: 'msg_4:0' as EntryId, kind: 'assistant_text', text: 'Four.' } },
+    );
+    appendFileSync(file, jsonl([assistantLine('msg_4', text('Four.'))]));
+    await t.records.flush();
+    const taken = ['user:run two commands', 'tu_1', 'msg_2:0', 'tu_2', 'user:also: 2+2?'];
+    expect(liveView(t.events).map(label)).toEqual([...taken, 'msg_4:0']);
+
+    await Promise.all([
+      t.manager.interrupt(agent.id),
+      t.manager.interrupt(agent.id),
+      t.manager.interrupt(agent.id),
+    ]);
+    session.emit({ type: 'busy', busy: false });
+    await t.statusIs(agent.id, 'idle');
+    expect(session.interrupted).toBe(1);
+    await vi.waitFor(() => {
+      expect(t.records.liveEntries(agent.id)).toEqual([]);
+    });
+    // One notice, and no error for the turn Stop cut off.
+    const after = [...taken, 'msg_4:0', 'result', 'notice:Interrupted.'];
+    expect(liveView(t.events).map(label)).toEqual(after);
+    expect((await t.entriesOf(agent.id)).map(label)).toEqual(after);
+  });
+
+  it('shows a message Stop left untaken after the stopped turn, then its answer', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    const first = newMessageId();
+    await t.send(agent.id, 'run a slow command', first);
+    const session = await t.turnSent(0);
+    session.emit(
+      { type: 'session', sessionId: 'sess-1' },
+      { type: 'busy', busy: true },
+      { type: 'entry', entry: call('tu_1') },
+    );
+    const extra = newMessageId();
+    await t.send(agent.id, 'also: 2+2?', extra);
+    const file = t.sessionFile('sess-1');
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(
+      file,
+      jsonl([
+        userLine('run a slow command', {}, first),
+        assistantLine('msg_1', toolUse('tu_1')),
+        toolResultLine('tu_1', 'cut off'),
+        userLine([text('[Request interrupted by user for tool use]')]),
+      ]),
+    );
+    await t.manager.interrupt(agent.id);
+    // The session runs the message as a turn of its own; repeated taps must not stop it.
+    await t.manager.interrupt(agent.id);
+    // The stopped turn's entries move to their file positions.
+    await vi.waitFor(() => {
+      expect(t.events.some((e) => e.event.type === 'agent.rekeyed')).toBe(true);
+    });
+    appendFileSync(file, jsonl([userLine('also: 2+2?', {}, extra)]));
+    session.emit(
+      { type: 'answering', uuid: extra },
+      { type: 'entry', entry: { id: 'msg_2:0' as EntryId, kind: 'assistant_text', text: '4' } },
+    );
+    appendFileSync(file, jsonl([assistantLine('msg_2', text('4'))]));
+    await t.manager.interrupt(agent.id);
+    await t.records.flush();
+    expect(liveView(t.events).map(label)).toEqual([
+      'user:run a slow command',
+      'tu_1',
+      'result',
+      'notice:Interrupted.',
+      'user:also: 2+2?',
+      'msg_2:0',
+    ]);
+    session.endTurn();
+    session.emit({ type: 'busy', busy: false });
+    await t.statusIs(agent.id, 'idle');
+    expect(session.interrupted).toBe(1);
+    await vi.waitFor(() => {
+      expect(t.records.liveEntries(agent.id)).toEqual([]);
+    });
+    const shown = [
+      'user:run a slow command',
+      'tu_1',
+      'result',
+      'notice:Interrupted.',
+      'user:also: 2+2?',
+      'msg_2:0',
+      'result',
+    ];
+    expect(liveView(t.events).map(label)).toEqual(shown);
+    expect((await t.entriesOf(agent.id)).map(label)).toEqual(shown);
+  });
+
+  it('stops the next turn at once, and work the session goes on with after a stopped turn', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    await t.send(agent.id, 'first');
+    const session = await t.turnSent(0);
+    session.emit({ type: 'busy', busy: true });
+    await t.manager.interrupt(agent.id);
+    // Still busy after the result: the session goes on by itself, and Stop reaches that too.
+    await vi.waitFor(async () => {
+      expect((await t.agentOf(agent.id)).usage.costUsd).toBe(0.5);
+    });
+    await t.records.flush();
+    await t.statusIs(agent.id, 'running');
+    await t.manager.interrupt(agent.id);
+    expect(session.interrupted).toBe(2);
+    session.emit({ type: 'busy', busy: false });
+    await t.statusIs(agent.id, 'idle');
+    await t.send(agent.id, 'second');
+    await t.turnSent(0, 2);
+    session.emit({ type: 'busy', busy: true });
+    await t.manager.interrupt(agent.id);
+    expect(session.interrupted).toBe(3);
   });
 
   it('takes an agent’s message into the running turn, which joins its chain', async () => {

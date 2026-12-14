@@ -21,6 +21,8 @@ import { mergeTranscript, toTranscriptMark } from './transcript-merge.ts';
 /** The entries stored as marks: what Claude's session files lack. */
 export type MarkContent = Extract<EntryContent, { kind: MarkKind }>;
 
+export type UserMessageMark = Extract<MarkContent, { kind: 'user_message' }>;
+
 /** A mark's kind-specific fields, as stored. */
 const markData = (mark: MarkContent): Record<string, unknown> => {
   const data: Record<string, unknown> = { ...mark };
@@ -179,6 +181,36 @@ export class AgentRecords {
         : { ...draft, seq: await this.#finalSeq(id, mark.id, null) };
       this.#events.publish(projectId, { type: 'agent.entry', entry });
       return entry;
+    });
+  }
+
+  /**
+   * Stores the user messages `find` returns, which a running turn has just taken in, and moves
+   * them after everything published so far: they show where the turn took them in. `find` runs
+   * in write order, so entries published after this call follow the messages. `anchor`: marks
+   * written next follow the last of them.
+   */
+  takeIn(
+    id: AgentId,
+    find: () => Promise<readonly UserMessageMark[]>,
+    options: { anchor?: boolean } = {},
+  ): Promise<void> {
+    return this.serial(id, async () => {
+      const marks = await find();
+      const last = marks.at(-1);
+      if (!last) return;
+      if (options.anchor === true) this.setAnchor(id, { afterEntryId: last.id });
+      const projectId = await this.#projectOf(id);
+      for (const mark of marks) {
+        const stored = await this.#repos.marks.update(mark.id, { data: markData(mark) });
+        if (!stored) continue;
+        const draft: AgentEntryDraft = { ...mark, agentId: id, createdAt: stored.createdAt };
+        const tail = this.#tails.get(id);
+        const entry = tail
+          ? tail.move(draft)
+          : { ...draft, seq: await this.#finalSeq(id, mark.id, null) };
+        this.#events.publish(projectId, { type: 'agent.entry', entry });
+      }
     });
   }
 

@@ -39,6 +39,11 @@ export type RuntimeOutput =
    * sign of a turn the session starts by itself (after a background task finished).
    */
   | { type: 'busy'; busy: boolean }
+  /**
+   * The main conversation starts a model request: messages a running turn takes in mid-turn are
+   * in the session file by now.
+   */
+  | { type: 'step' }
   /** The running turn answers the prompt sent with this uuid: it started on it. */
   | { type: 'answering'; uuid: string }
   /** The account's usage limit refused a request; `resetsAt` when the limit lifts, if known. */
