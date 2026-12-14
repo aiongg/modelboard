@@ -39,7 +39,7 @@ export interface ProjectChoice {
 }
 
 /**
- * The project filter's list, most recently opened first; with a query, only the projects whose
+ * The project filter's list, alphabetical by name (case-insensitive); with a query, only the projects whose
  * name or key holds each of its words.
  */
 export const projectChoices = <P extends ProjectChoice>(
@@ -52,5 +52,5 @@ export const projectChoices = <P extends ProjectChoice>(
       const text = `${p.key} ${p.name}`.toLowerCase();
       return words.every((w) => text.includes(w));
     })
-    .sort((a, b) => b.lastOpenedAt.localeCompare(a.lastOpenedAt));
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 };

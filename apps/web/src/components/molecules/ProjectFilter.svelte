@@ -171,7 +171,7 @@
 
   .toggle-key {
     font-family: var(--font-mono);
-    font-size: var(--text-xs);
+    font-size: var(--text-chat);
     font-weight: var(--weight-medium);
     white-space: nowrap;
   }
@@ -223,7 +223,7 @@
     border-radius: var(--radius-sm);
     background: transparent;
     color: var(--color-ink);
-    font-size: var(--text-sm);
+    font-size: var(--text-chat);
     text-align: left;
     cursor: pointer;
   }
@@ -244,7 +244,7 @@
     flex: none;
     color: var(--color-ink-muted);
     font-family: var(--font-mono);
-    font-size: var(--text-xs);
+    font-size: var(--text-chat);
   }
 
   .check {
@@ -258,6 +258,6 @@
     margin: 0;
     padding: var(--space-2);
     color: var(--color-ink-muted);
-    font-size: var(--text-sm);
+    font-size: var(--text-chat);
   }
 </style>
