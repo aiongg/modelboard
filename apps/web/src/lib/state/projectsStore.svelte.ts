@@ -4,7 +4,9 @@ import {
   projectTabLabels,
   type MachineId,
   type Project,
+  type ProjectColor,
   type ProjectId,
+  type ProjectKey,
 } from '@modelboard/shared';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { nowTimestamp } from '../core/clock.ts';
@@ -209,6 +211,15 @@ export class ProjectsStore {
         await this.#reload(id);
       }
     });
+  }
+
+  /**
+   * Changes a project's key or colour. Waits for the server, so a taken key rejects here
+   * instead of showing and then reverting.
+   */
+  async edit(id: ProjectId, patch: { key?: ProjectKey; color?: ProjectColor }): Promise<void> {
+    const project = await this.#gateway.updateProject(id, patch);
+    this.all.set(project.id, project);
   }
 
   #write(id: ProjectId, request: Promise<Project>): void {
