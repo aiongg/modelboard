@@ -31,6 +31,7 @@ import type {
   ProjectEvent,
   ProjectId,
   Agent,
+  Task,
   TaskId,
 } from '@modelboard/shared';
 import type { Logger } from 'pino';
@@ -500,6 +501,11 @@ export class WorkerSupervisor implements LinkCommands {
           link.hello.protocolVersion < TASK_SESSIONS_PROTOCOL
         ) {
           this.#publishFilled(link.agentId, message.event.projectId, message.event.event.agent);
+        } else if (
+          message.event.event.type === 'task.upserted' &&
+          message.event.event.task.path === null
+        ) {
+          this.#publishTaskFilled(link.agentId, message.event.projectId, message.event.event.task);
         } else {
           this.#d.bus.publish(message.event.projectId, placeEntry(message.event.event));
         }
@@ -537,6 +543,28 @@ export class WorkerSupervisor implements LinkCommands {
       .catch((err: unknown) => {
         this.#d.logger.warn({ err, agentId }, 'reading an agent’s task failed');
         this.#d.bus.publish(projectId, { type: 'agent.upserted', agent });
+      });
+    this.#filling.set(agentId, next);
+    void next.finally(() => {
+      if (this.#filling.get(agentId) === next) this.#filling.delete(agentId);
+    });
+  }
+
+  /**
+   * A worker of an earlier release publishes its tasks without `path`: take it from the database,
+   * so that clients do not see the task's key fall back to its number.
+   */
+  #publishTaskFilled(agentId: AgentId, projectId: ProjectId, task: Task): void {
+    const previous = this.#filling.get(agentId) ?? Promise.resolve();
+    const next = previous
+      .then(async () => {
+        const stored = await this.#d.repos.tasks.findById(task.id);
+        const filled = { ...task, path: stored?.path ?? null };
+        this.#d.bus.publish(projectId, { type: 'task.upserted', task: filled });
+      })
+      .catch((err: unknown) => {
+        this.#d.logger.warn({ err, taskId: task.id }, 'reading a task’s path failed');
+        this.#d.bus.publish(projectId, { type: 'task.upserted', task });
       });
     this.#filling.set(agentId, next);
     void next.finally(() => {

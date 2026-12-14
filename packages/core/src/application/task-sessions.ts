@@ -179,7 +179,7 @@ export const makeTaskSessionUseCases = ({
   };
 
   const refOf = (keys: ReadonlyMap<ProjectId, string>, task: Task): TaskRef => ({
-    key: taskKey(keys.get(task.projectId) ?? '?', task.number),
+    key: taskKey(keys.get(task.projectId) ?? '?', task),
     title: task.title,
     lifecycle: task.lifecycle,
     state: task.state,
@@ -263,7 +263,7 @@ export const makeTaskSessionUseCases = ({
     return composeTaskPacket(
       {
         task,
-        key: taskKey(keys.get(task.projectId) ?? '?', task.number),
+        key: taskKey(keys.get(task.projectId) ?? '?', task),
         brief: brief?.kind === 'note' ? brief.data.text : null,
         briefAuthor: brief?.sourceSessionId ?? null,
         parent: parent ? refOf(keys, parent) : null,

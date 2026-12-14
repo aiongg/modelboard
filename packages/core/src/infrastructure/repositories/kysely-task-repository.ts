@@ -2,7 +2,7 @@ import type { KyselySearchRepository } from './kysely-search-repository.ts';
 import { Task, TaskId } from '@modelboard/shared';
 import type { ProjectId, Timestamp } from '@modelboard/shared';
 import { sql } from 'kysely';
-import type { Kysely, Selectable } from 'kysely';
+import type { Insertable, Kysely, Selectable } from 'kysely';
 import type { TaskRepository } from '../../domain/ports.ts';
 import type { Database, TasksTable } from '../db/schema.ts';
 import { consoleLogger } from './kysely-board-item-repository.ts';
@@ -14,6 +14,7 @@ const rowFields = (row: Selectable<TasksTable>) => ({
   id: row.id,
   projectId: row.project_id,
   number: row.number,
+  path: row.path,
   parentId: row.parent_id,
   requesterId: row.requester_id,
   rank: row.rank,
@@ -43,8 +44,10 @@ const rowFields = (row: Selectable<TasksTable>) => ({
 
 const toJson = (value: unknown): string | null => (value === null ? null : JSON.stringify(value));
 
-/** The columns an update writes: all but the task's identity and creation. */
+/** The columns an update writes: all but the task's identity, creation and sub-task counter. */
 const updatable = (task: Task) => ({
+  number: task.number,
+  path: task.path,
   parent_id: task.parentId,
   requester_id: task.requesterId,
   rank: task.rank,
@@ -71,10 +74,9 @@ const updatable = (task: Task) => ({
   updated_at: task.updatedAt,
 });
 
-const toRow = (task: Task): TasksTable => ({
+const toRow = (task: Task): Insertable<TasksTable> => ({
   id: task.id,
   project_id: task.projectId,
-  number: task.number,
   created_at: task.createdAt,
   ...updatable(task),
 });
@@ -231,6 +233,42 @@ export class KyselyTaskRepository implements TaskRepository {
       .where('parent_id', parentId === null ? 'is' : '=', parentId)
       .executeTakeFirst();
     return row?.max ?? null;
+  }
+
+  async takeChildNumber(id: TaskId): Promise<number | undefined> {
+    const row = await this.db
+      .updateTable('tasks')
+      .set((eb) => ({ next_child_number: eb('next_child_number', '+', 1) }))
+      .where('id', '=', id)
+      .returning('next_child_number')
+      .executeTakeFirst();
+    return row && row.next_child_number - 1;
+  }
+
+  async findByKey(projectKey: string, path: string): Promise<Task[]> {
+    const key = `${projectKey}-${path}`;
+    const rows = await this.db
+      .selectFrom('tasks')
+      .innerJoin('projects', 'projects.id', 'tasks.project_id')
+      .selectAll('tasks')
+      .where('projects.key', '=', projectKey)
+      .where((eb) =>
+        eb.or([
+          eb('tasks.path', '=', path),
+          // Paths are digits and dots, keys letters too: nothing LIKE treats specially.
+          eb('tasks.aliases', 'like', `%${JSON.stringify(key)}%`),
+          ...(/^\d+$/.test(path)
+            ? [eb.and([eb('tasks.path', 'is', null), eb('tasks.number', '=', Number(path))])]
+            : []),
+        ]),
+      )
+      .orderBy('tasks.created_at')
+      .execute();
+    const tasks = rows.flatMap((row) => this.#readable(row) ?? []);
+    return [
+      ...tasks.filter((t) => (t.path ?? String(t.number)) === path),
+      ...tasks.filter((t) => (t.path ?? String(t.number)) !== path),
+    ];
   }
 
   async insert(task: Task): Promise<void> {

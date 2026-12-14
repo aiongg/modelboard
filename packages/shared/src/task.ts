@@ -79,12 +79,37 @@ export const TaskStall = z.object({
 });
 export type TaskStall = z.infer<typeof TaskStall>;
 
-/** One unit of work in a project, keyed `<project key>-<number>`. Its brief is its first note card. */
+/**
+ * What follows the project key in a task's key: `40` for MD-40, `40.3` for its third sub-task,
+ * `40.3.1` one level deeper.
+ */
+export const TaskPath = z.string().regex(/^[1-9]\d*(\.[1-9]\d*)*$/);
+export type TaskPath = z.infer<typeof TaskPath>;
+
+/**
+ * A sub-task's `number`, which workers on releases before sub-task keys show as its key, starts
+ * here, so it never collides with a top-level task's number.
+ */
+export const SUBTASK_NUMBER_BASE = 1_000_000;
+
+/**
+ * One unit of work in a project, keyed `<project key>-<path>` (`taskKey`). Its brief is its first
+ * note card.
+ */
 export const Task = z.object({
   id: TaskId,
   projectId: ProjectId,
-  /** Per project, from 1, never reused. */
+  /**
+   * Unique per project, never reused. A top-level task's is its path, from the project's
+   * counter; a sub-task's is from `SUBTASK_NUMBER_BASE` up (sub-tasks numbered before sub-task
+   * keys keep their earlier, lower number).
+   */
   number: z.number().int().positive(),
+  /**
+   * Null in events from workers on earlier releases, and for tasks they created: the key then
+   * falls back to `number`.
+   */
+  path: TaskPath.nullable().default(null),
   parentId: TaskId.nullable(),
   /** The task whose session created this one; its asks go there first. Null: the owner's. */
   requesterId: TaskId.nullable(),
@@ -127,9 +152,27 @@ export type Task = z.infer<typeof Task>;
 export const TaskRef = Task.pick({ id: true, projectId: true, lifecycle: true });
 export type TaskRef = z.infer<typeof TaskRef>;
 
-/** `MB-142`. */
-export const taskKey = (projectKey: string, number: number): string =>
-  `${projectKey}-${String(number)}`;
+/**
+ * What follows the project key in the task's key: its path, else (a task a worker on an earlier
+ * release created) its number. '' for a task the client created that has no number yet.
+ */
+export const taskPath = (task: { readonly number: number; readonly path: string | null }): string =>
+  task.path ?? (task.number > 0 ? String(task.number) : '');
+
+/** `MB-142`, `MB-142.3`. */
+export const taskKey = (
+  projectKey: string,
+  task: { readonly number: number; readonly path: string | null },
+): string => `${projectKey}-${taskPath(task)}`;
+
+/** The path of the `n`th sub-task of a task with path `parentPath`. */
+export const childPath = (parentPath: string, n: number): TaskPath => `${parentPath}.${String(n)}`;
+
+/** `{ projectKey, path }` of a key such as `MB-142.3`, or undefined when `text` is not one. */
+export const parseTaskKey = (text: string): { projectKey: string; path: TaskPath } | undefined => {
+  const [, projectKey, path] = /^([A-Za-z]{2,4})-([1-9]\d*(?:\.[1-9]\d*)*)$/.exec(text.trim()) ?? [];
+  return projectKey && path ? { projectKey: projectKey.toUpperCase(), path } : undefined;
+};
 
 /** Task `taskId` waits for `dependsOnId` to be closed. Tasks of other projects allowed. */
 export const TaskDependency = z.object({
