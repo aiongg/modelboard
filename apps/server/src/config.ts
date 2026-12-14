@@ -96,13 +96,41 @@ export interface Config {
 
 const nonEmpty = (v: string | undefined): string | undefined => (v === '' ? undefined : v);
 
-/** `$XDG_CONFIG_HOME/modelboard/<name>`, default `~/.config/modelboard/<name>`. */
-const configFilePath = (env: NodeJS.ProcessEnv, name: string): string =>
-  join(nonEmpty(env['XDG_CONFIG_HOME']) ?? join(homedir(), '.config'), 'modelboard', name);
+/** `$XDG_CONFIG_HOME/modelboard`, default `~/.config/modelboard`. */
+const configDir = (env: NodeJS.ProcessEnv): string =>
+  join(nonEmpty(env['XDG_CONFIG_HOME']) ?? join(homedir(), '.config'), 'modelboard');
+
+const configFilePath = (env: NodeJS.ProcessEnv, name: string): string => join(configDir(env), name);
 
 export const authFilePath = (env: NodeJS.ProcessEnv): string => configFilePath(env, 'auth.json');
 
 export const hubLinkPath = (env: NodeJS.ProcessEnv): string => configFilePath(env, 'hub-link.json');
+
+/**
+ * Where an instance keeps its machine pairings. An instance without auth is a throwaway one: it
+ * keeps them beside its SQLite database, so it never holds the installed instance's machines'
+ * credentials or dials its hub as the same machine.
+ */
+const machineFiles = (
+  env: NodeJS.ProcessEnv,
+  authMode: AuthMode,
+  database: DatabaseConfig,
+): Pick<Config, 'pairedMachinesFile' | 'hubLinkFile'> => {
+  if (authMode !== 'disabled') {
+    return {
+      pairedMachinesFile: configFilePath(env, 'paired-machines.json'),
+      hubLinkFile: hubLinkPath(env),
+    };
+  }
+  const dir =
+    database.dialect === 'sqlite'
+      ? dirname(database.path)
+      : join(configDir(env), 'unauthenticated');
+  return {
+    pairedMachinesFile: join(dir, 'paired-machines.json'),
+    hubLinkFile: join(dir, 'hub-link.json'),
+  };
+};
 
 export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
   const parsed = EnvSchema.safeParse(env);
@@ -134,8 +162,7 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     nodeEnv: e.NODE_ENV,
     authMode: e.AUTH_MODE,
     authFile: authFilePath(env),
-    pairedMachinesFile: configFilePath(env, 'paired-machines.json'),
-    hubLinkFile: hubLinkPath(env),
+    ...machineFiles(env, e.AUTH_MODE, database),
     homeDir: home,
     claudeAccountCmd: untildify(e.CLAUDE_ACCOUNT_CMD ?? '~/.local/bin/claude-account', home),
     claudeBin: e.CLAUDE_BIN ? untildify(e.CLAUDE_BIN, home) : 'claude',
