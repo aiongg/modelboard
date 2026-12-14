@@ -38,7 +38,9 @@ export const startChatWith = (
 
 /** A task's title from its first message: the first line, cut to length. */
 export const titleOf = (text: string): string =>
-  (text.split('\n').find((line) => line.trim() !== '') ?? 'New task').trim().slice(0, TASK_TITLE_MAX);
+  (text.split('\n').find((line) => line.trim() !== '') ?? 'New task')
+    .trim()
+    .slice(0, TASK_TITLE_MAX);
 
 /**
  * Saves `text` as a to-do in `projectId`: a top-level task titled by its first line with the whole

@@ -344,8 +344,10 @@
           onpointerdown={(event: PointerEvent) => {
             event.preventDefault();
           }}
-          onclick={saveTodo}>Save as to-do</button
+          onclick={saveTodo}
         >
+          Save as to-do
+        </button>
       {/if}
       {#if running}
         <IconButton icon={CircleStop} label="Stop" size="sm" onclick={onStop} />
