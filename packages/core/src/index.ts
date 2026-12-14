@@ -98,7 +98,13 @@ export {
   mapGraphqlResponse,
 } from './infrastructure/github-graphql.ts';
 export { systemClock } from './infrastructure/clock.ts';
-export { createDatabase, databaseLabel, isPostgresUrl } from './infrastructure/db/database.ts';
+export {
+  createDatabase,
+  databaseLabel,
+  disableOutboxCapture,
+  enableOutboxCapture,
+  isPostgresUrl,
+} from './infrastructure/db/database.ts';
 export type {
   AppDatabase,
   DatabaseConfig,
@@ -118,5 +124,6 @@ export { NO_TRANSCRIPTS } from './infrastructure/no-transcripts.ts';
 export { NO_TEXT_SEARCH, RipgrepTextSearch } from './infrastructure/ripgrep-text-search.ts';
 export { FILE_SEARCH_MAX_LINES } from './application/files.ts';
 export { createRepositories, KyselyTransactionRunner } from './infrastructure/transaction.ts';
+export { KyselyOutboxRepository } from './infrastructure/repositories/kysely-outbox-repository.ts';
 export { MARK_KINDS } from './domain/ports.ts';
 export type { RepositoryLogger } from './infrastructure/repositories/kysely-board-item-repository.ts';

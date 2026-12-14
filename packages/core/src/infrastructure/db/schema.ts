@@ -271,7 +271,7 @@ export interface OutboxTable {
   op: string;
   /** The written row's key. */
   key: string;
-  /** JSON of the whole row after the write; null for a delete. */
+  /** JSON of the whole row after the write; for a delete, the old row's id and agent. */
   row: string | null;
   /** The count of migrations the writer had run. */
   schema: number;

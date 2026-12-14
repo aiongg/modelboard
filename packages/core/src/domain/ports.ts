@@ -379,6 +379,31 @@ export interface SearchRepository {
   setCardContext(itemId: ItemId, text: string): Promise<void>;
 }
 
+/** A write captured on a machine, to be applied on the hub (see `enableOutboxCapture`). */
+export interface OutboxOp {
+  /** Commit order; never reused. */
+  seq: number;
+  id: string;
+  /** The table written. */
+  tbl: string;
+  /** `insert`, `update`, `delete`; for agents `runtime` or `title`. */
+  op: string;
+  /** The written row's key. */
+  key: string;
+  /** The whole row after the write, by column; for a delete, the old row's id and agent. */
+  row: Record<string, unknown> | null;
+  /** The count of migrations the writer's database had run. */
+  schema: number;
+  at: string;
+}
+
+export interface OutboxRepository {
+  /** Ops with a seq above `seq`, oldest first, at most `limit`. */
+  after(seq: number, limit: number): Promise<OutboxOp[]>;
+  /** Deletes the ops at or below `upTo`, which the hub has applied. */
+  ack(upTo: number): Promise<void>;
+}
+
 export interface Repositories {
   projects: ProjectRepository;
   boards: BoardRepository;
@@ -397,6 +422,7 @@ export interface Repositories {
   taskCatchups: TaskCatchupRepository;
   boardSlots: BoardSlotRepository;
   search: SearchRepository;
+  outbox: OutboxRepository;
 }
 
 export interface TransactionRunner {

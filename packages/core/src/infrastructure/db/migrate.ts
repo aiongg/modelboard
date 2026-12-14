@@ -1,7 +1,13 @@
 import { sql } from 'kysely';
 import type { Kysely } from 'kysely';
+import type { Migration } from 'kysely/migration';
 import { Migrator } from 'kysely/migration';
-import { isSqliteBusy } from './database.ts';
+import {
+  createOutboxTriggers,
+  dropOutboxTriggers,
+  isSqliteBusy,
+  outboxCaptureOn,
+} from './database.ts';
 import type { DatabaseDialect } from './database.ts';
 import { migrations } from './migrations/index.ts';
 import { postgresMigrations } from './migrations-postgres/index.ts';
@@ -52,12 +58,16 @@ const inSqliteWriteLock = async <DB>(db: Kysely<DB>, work: () => Promise<void>):
   }
 };
 
-/** Migrates to the latest schema, or to `target` (a migration name) when given. */
+/**
+ * Migrates to the latest schema, or to `target` (a migration name) when given. Tests pass
+ * `extra` to run migrations of their own after the release's.
+ */
 export const runMigrations = async <DB>(
   { db, dialect }: { db: Kysely<DB>; dialect: DatabaseDialect },
   target?: string,
+  extra: Record<string, Migration> = {},
 ): Promise<void> => {
-  const set = dialect === 'postgres' ? postgresMigrations : migrations;
+  const set = { ...(dialect === 'postgres' ? postgresMigrations : migrations), ...extra };
   const schema = dialect === 'postgres' ? await currentSchema(db) : undefined;
   const migrator = new Migrator({
     db,
@@ -73,6 +83,17 @@ export const runMigrations = async <DB>(
       throw error instanceof Error ? error : new Error('Migration failed', { cause: error });
     }
   };
-  if (dialect === 'sqlite') await inSqliteWriteLock(db, migrate);
-  else await migrate();
+  if (dialect === 'postgres') {
+    await migrate();
+    return;
+  }
+  // The capture triggers name columns, so a migration could not drop or rename one under them.
+  // They are created again over the migrated tables, and on every start, inside the same lock, so
+  // no write falls between.
+  await inSqliteWriteLock(db, async () => {
+    const capture = await outboxCaptureOn(db);
+    if (capture) await dropOutboxTriggers(db);
+    await migrate();
+    if (capture) await createOutboxTriggers(db);
+  });
 };
