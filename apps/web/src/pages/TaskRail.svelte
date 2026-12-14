@@ -551,7 +551,16 @@
       variant="chat"
       {agentTitle}
       sentChip={(attached: AttachedItem) => sentChipView(board, attached)}
-      writtenChip={(written: WrittenItem) => writtenChipView(board, written)}
+      writtenChip={(written: WrittenItem) =>
+        writtenChipView(
+          {
+            board,
+            card: (id: ItemId) => tasks.card(id),
+            ownTask: tasks.agent(agentId)?.taskId ?? null,
+            imageUrl: (path: string) => files?.rawUrl(path) ?? '',
+          },
+          written,
+        )}
       loadStepEntries={(toolUseId: string) => agents.listStepEntries(agentId, toolUseId)}
     />
   {/if}

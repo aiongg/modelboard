@@ -19,7 +19,7 @@ import type { MachinesStore } from '../lib/state/machinesStore.svelte.ts';
 import type { MachineSettings, SettingsStore } from '../lib/state/settingsStore.svelte.ts';
 import type { UploadsStore } from '../lib/state/uploadsStore.svelte.ts';
 import type { AgentUploadActions } from './fileUploads.ts';
-import { draftChipView, sentChipView, writtenChipView } from './itemChips.ts';
+import { draftChipView, sentChipView, writtenChipView, type WrittenLookup } from './itemChips.ts';
 
 const NO_ENTRIES: readonly AgentEntry[] = [];
 const NO_MESSAGES: readonly OutgoingMessage[] = [];
@@ -64,6 +64,7 @@ export const agentChatData = (
   id: AgentId,
   projectId: ProjectId,
   uploads: UploadsStore,
+  written: WrittenLookup,
   machine: () => MachineId | null = () => null,
   machineName: (machine: MachineId | null) => string = () => 'another machine',
 ): AgentChatData => {
@@ -91,7 +92,7 @@ export const agentChatData = (
       });
     },
     sentChip: (attached) => sentChipView(board, attached),
-    writtenChip: (written) => writtenChipView(board, written),
+    writtenChip: (item) => writtenChipView(written, item),
     get outbox() {
       return agents.outbox.get(id) ?? NO_MESSAGES;
     },
