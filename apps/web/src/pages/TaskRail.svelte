@@ -191,7 +191,10 @@
         : (error ?? (ask?.state === 'nothing_new' ? 'Nothing new since the last refresh' : null));
     return {
       text: shape === 'text' ? (catchup?.text ?? '') : '',
-      updated: shape === 'text' && catchup?.updatedAt ? ago(catchup.updatedAt) : null,
+      updated:
+        shape === 'text' && catchup?.updatedAt
+          ? formatAge(now - Date.parse(catchup.updatedAt))
+          : null,
       refreshing: ask?.state === 'sending' || catchupRefreshing(catchup, now),
       note,
       failed: ask?.state === 'failed' || error !== null,
