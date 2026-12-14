@@ -269,7 +269,9 @@
 {/snippet}
 
 {#snippet header()}
-  <IconButton icon={ArrowLeft} label="Back" size="sm" onclick={back} />
+  <span class="back" style:--touch-min="48px">
+    <IconButton icon={ArrowLeft} label="Back" size="sm" onclick={back} />
+  </span>
   {@render chrome.header?.()}
 {/snippet}
 

@@ -70,9 +70,11 @@
     nav: RailNavigation;
     /** The chat the middle column shows. */
     shownChat: AgentId | null;
+    /** Small screens: 48px tap targets. */
+    compact?: boolean;
   }
 
-  let { taskId, nav, shownChat }: Props = $props();
+  let { taskId, nav, shownChat, compact = false }: Props = $props();
 
   const tasks = getTasksStore();
   const projects = getProjectsStore();
@@ -453,6 +455,7 @@
   contentTitle={current ? targetTitle(current) : ''}
   contentAction={current?.kind === 'task' ? openTask : undefined}
   onBack={nav.back}
+  {compact}
 />
 
 <style>
