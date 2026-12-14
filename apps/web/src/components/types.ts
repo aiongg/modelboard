@@ -529,7 +529,7 @@ export interface RailTaskRow {
   readonly age: string;
 }
 
-/** A note, file, link or other card in the rail's "Notes, files and links". */
+/** A note, file, link or other card in the rail's "Resources". */
 export interface RailCardRow {
   readonly id: ItemId;
   readonly kind: ItemKind;
