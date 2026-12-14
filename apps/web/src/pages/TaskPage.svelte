@@ -12,6 +12,7 @@
   import TodoStart from '../components/organisms/TodoStart.svelte';
   import { isMacPlatform } from '../lib/actions/keyboard.ts';
   import { nowTimestamp } from '../lib/core/clock.ts';
+  import { formatElapsed } from '../lib/core/usage.ts';
   import { toggleSide } from '../lib/core/shellLayout.ts';
   import { resolveBindings } from '../lib/core/shortcuts.ts';
   import { taskChatPath, taskPath } from '../lib/routing/routes.ts';
@@ -271,6 +272,9 @@
     {:else}
       <TodoStart
         brief={chosen === 'new' ? null : (brief?.text ?? null)}
+        briefChanged={brief?.updatedAt && brief.updatedAt > brief.createdAt
+          ? formatElapsed(Date.now() - Date.parse(brief.updatedAt))
+          : null}
         hint={chosen === 'new'
           ? 'New chat on this task. Your first message starts it.'
           : 'No chat yet. Your first message starts one.'}

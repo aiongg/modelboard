@@ -34,6 +34,7 @@ import type {
   TaskDependency,
   TaskDetailResponse,
   TaskEvent,
+  TaskEventId,
   TaskEventType,
   TaskId,
   TaskListFilter,
@@ -60,6 +61,15 @@ import type { CoreDeps } from './deps.ts';
 type Published = ({ projectId: ProjectId; event: ProjectEvent } | { board: BoardEvent })[];
 
 const isSession = (actor: Actor): actor is AgentId => AgentId.safeParse(actor).success;
+
+/** What `changeBrief` changes; fields left out stay. */
+export interface BriefChange {
+  /** The journal line's id, so a retry changes nothing. */
+  changeId: TaskEventId;
+  title?: string;
+  brief?: string;
+  startWhenReady?: boolean;
+}
 
 /** A journal line, stored in the caller's transaction and added to `out` for publishing. */
 const journal = async (
@@ -242,6 +252,7 @@ export const briefExcerpt = (item: BoardItem): TaskBriefExcerpt | undefined =>
         itemId: item.id,
         text: item.data.text.slice(0, TASK_BRIEF_EXCERPT_MAX),
         createdAt: item.createdAt,
+        updatedAt: item.updatedAt,
       }
     : undefined;
 
@@ -540,6 +551,111 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
           await repathBelow(r, out, task, before, project?.key ?? '', now);
         }
         return task;
+      }),
+
+    /**
+     * Changes the task's title, brief (its first note card, made when it has none) and whether it
+     * starts once its dependencies are done. A session changes only tasks its own task
+     * requested. A changed title or brief is a `brief_changed` journal line with id `changeId`,
+     * which the host delivers to the task's open session; the same `changeId` again changes
+     * nothing. The owner's brief always counts as changed: the brief note's own saves may have
+     * stored its text already.
+     */
+    changeBrief: (
+      id: TaskId,
+      input: BriefChange,
+      actor: Actor,
+      context: Record<string, unknown> = {},
+    ): Promise<{ task: Task; brief: NoteItem | null; changed: boolean }> =>
+      commit(async (r, out) => {
+        const [existing, session, done, current] = await Promise.all([
+          mustFind(r, id),
+          sessionOf(r, actor),
+          r.taskEvents.findById(input.changeId),
+          briefOf(r, id),
+        ]);
+        if (done) {
+          if (done.taskId !== id) {
+            throw new ConflictError('task', id, 'change id already used for another task');
+          }
+          return { task: existing, brief: current, changed: false };
+        }
+        if (isSession(actor)) {
+          if (existing.requesterId === null || session?.taskId !== existing.requesterId) {
+            throw new InvalidInputError('Only the task that requested this one changes its brief');
+          }
+          if (existing.lifecycle !== 'open') {
+            throw new InvalidInputError(`Task ${id} is closed`);
+          }
+        }
+        const now = clock.now();
+        const title =
+          input.title !== undefined && input.title !== existing.title ? input.title : undefined;
+        const text =
+          input.brief !== undefined &&
+          (actor === 'owner' || input.brief !== (current?.data.text ?? ''))
+            ? input.brief
+            : undefined;
+        let task = existing;
+        if (title !== undefined || input.startWhenReady !== undefined) {
+          task = {
+            ...existing,
+            ...(title !== undefined && { title }),
+            ...(input.startWhenReady !== undefined && { startWhenReady: input.startWhenReady }),
+            updatedAt: now,
+          };
+          await r.tasks.update(task);
+          upserted(out, task);
+        }
+        let brief = current;
+        if (text !== undefined) {
+          if (current) {
+            brief = { ...current, data: { ...current.data, text }, updatedAt: now };
+            await r.items.update(brief);
+          } else {
+            const board = await r.boards.findByProject(existing.projectId);
+            if (!board) throw new NotFoundError('project', existing.projectId);
+            brief = {
+              id: newItemId(),
+              boardId: board.id,
+              kind: 'note',
+              x: 0,
+              y: 0,
+              ...ITEM_KIND_SPECS.note.defaultSize,
+              z: nextZ((await r.items.maxZ(board.id)) ?? null),
+              data: { text, color: NOTE_DEFAULT_DATA.color },
+              taskId: id,
+              pinned: false,
+              sourceSessionId: session?.id ?? null,
+              supersedesId: null,
+              createdAt: now,
+              updatedAt: now,
+            };
+            await r.items.insert(brief);
+          }
+          out.push({
+            projectId: existing.projectId,
+            event: { type: 'card.upserted', item: brief },
+          });
+        }
+        const changed = title !== undefined || text !== undefined;
+        if (changed) {
+          const event: TaskEvent = {
+            id: input.changeId,
+            taskId: id,
+            at: now,
+            actor,
+            type: 'brief_changed',
+            payload: {
+              ...context,
+              ...(title !== undefined && { title }),
+              ...(text !== undefined && { brief: text, briefItemId: brief?.id ?? null }),
+            },
+          };
+          await r.taskEvents.insert(event);
+          out.push({ projectId: existing.projectId, event: { type: 'task.event', event } });
+        }
+        return { task, brief, changed };
       }),
 
     /**

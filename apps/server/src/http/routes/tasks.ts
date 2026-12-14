@@ -15,6 +15,7 @@ import type {
   TaskResponse,
 } from '@modelboard/shared';
 import {
+  ChangeBriefInput,
   AdoptChatInput,
   AnswerAskInput,
   AskId,
@@ -99,6 +100,17 @@ export const tasksRouter = (
     const response: TaskResponse = {
       task: await tasks.updateTask(taskOf(req.params), patch, 'owner'),
     };
+    res.json(response);
+  });
+
+  router.put('/tasks/:id/brief', async (req, res) => {
+    const { changeId, text } = parseWith(ChangeBriefInput, req.body);
+    const { task } = await tasks.changeBrief(
+      taskOf(req.params),
+      { changeId, brief: text },
+      'owner',
+    );
+    const response: TaskResponse = { task };
     res.json(response);
   });
 

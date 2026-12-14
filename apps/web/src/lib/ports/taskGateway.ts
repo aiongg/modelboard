@@ -21,6 +21,7 @@ import type {
   Task,
   TaskDetailResponse,
   TaskFeedMessage,
+  TaskEventId,
   TaskId,
   TaskListFilter,
   UpdateTaskPatch,
@@ -49,6 +50,8 @@ export interface TaskGateway {
   /** Closes the chat and stops its agent; closing again changes nothing. */
   closeChat(agentId: AgentId, requestedAt: Timestamp): Promise<Agent>;
   setDependencies(id: TaskId, dependsOn: readonly TaskId[]): Promise<void>;
+  /** Replaces the brief; the same `changeId` again changes nothing. */
+  changeBrief(id: TaskId, changeId: TaskEventId, text: string): Promise<Task>;
   answerAsk(id: AskId, answer: AskAnswer): Promise<Ask>;
   /** Asks for a fresh catch-up; the text arrives as a `task.catchup` event. Safe to repeat. */
   refreshCatchup(id: TaskId): Promise<CatchupRefreshResponse>;

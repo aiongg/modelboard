@@ -79,6 +79,11 @@ export const InternalMessageInput = MessageFields.extend({
   pickup: PickupSnapshot.optional(),
   handoff: z.boolean().optional(),
   titleText: z.string().max(MESSAGE_TEXT_MAX).optional(),
+  /**
+   * May go into a running turn as the user's messages do, though another agent sent it (a
+   * changed brief). Workers on earlier releases ignore it: the message waits for the next turn.
+   */
+  midTurn: z.boolean().optional(),
 }).refine((input) => messageHasContent(input) || input.pickup !== undefined, {
   error: 'A message needs text or an attachment',
 });

@@ -77,6 +77,9 @@ export const createHttpTaskGateway = (http: HttpClient, routes?: MachineRoutes):
   async setDependencies(id, dependsOn) {
     await http.put(apiPaths.taskDependencies(id), { dependsOn }, TaskDependenciesResponse);
   },
+  async changeBrief(id, changeId, text) {
+    return (await http.put(apiPaths.taskBrief(id), { changeId, text }, TaskResponse)).task;
+  },
   async answerAsk(id, answer) {
     return (await http.post(apiPaths.askAnswer(id), answer, AskResponse)).ask;
   },

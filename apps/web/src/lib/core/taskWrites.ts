@@ -13,6 +13,7 @@ import {
   type ProjectId,
   type StartTaskSessionInput,
   type Task,
+  type TaskEventId,
   type TaskId,
   type Timestamp,
   type UpdateTaskPatch,
@@ -35,6 +36,13 @@ export type TaskWrite =
       readonly at: Timestamp;
     }
   | { readonly kind: 'reopen'; readonly taskId: TaskId; readonly comment: string }
+  /** The owner's new brief; the task's open session hears of it once, by `changeId`. */
+  | {
+      readonly kind: 'brief';
+      readonly taskId: TaskId;
+      readonly changeId: TaskEventId;
+      readonly text: string;
+    }
   /** Merges the task into `into`: its sessions, cards and sub-tasks move there, and it closes. */
   | {
       readonly kind: 'merge';

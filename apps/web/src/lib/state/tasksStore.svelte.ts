@@ -4,6 +4,7 @@ import {
   isTaskUnread,
   newAgentId,
   newItemId,
+  newTaskEventId,
   newMessageId,
   newTaskId,
   TASK_TITLE_MAX,
@@ -357,6 +358,11 @@ export class TasksStore {
 
   close(id: TaskId, input: CloseTaskInput): void {
     this.#deps.writes.push({ kind: 'close', taskId: id, input, at: nowTimestamp() });
+  }
+
+  /** Replaces the task's brief; its open session hears of it. */
+  changeBrief(id: TaskId, text: string): void {
+    this.#deps.writes.push({ kind: 'brief', taskId: id, changeId: newTaskEventId(), text });
   }
 
   reopen(id: TaskId, comment: string): void {
