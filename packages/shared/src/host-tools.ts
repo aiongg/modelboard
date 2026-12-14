@@ -1,7 +1,19 @@
 /** The MCP server through which the agent host offers its own tools to agents. */
 export const HOST_MCP_SERVER = 'modelboard';
 
-/** The board tools' names as the agent host defines them. */
+/** The tools for the resources on tasks (the cards of the task panel). */
+export const RESOURCE_TOOL_NAMES = {
+  list: 'resource_list',
+  read: 'resource_read',
+  create: 'resource_create',
+  update: 'resource_update',
+  delete: 'resource_delete',
+} as const;
+
+/**
+ * Earlier releases' names for the resource tools, for the whole project. Their workers still
+ * call them, and their transcripts hold them.
+ */
 export const BOARD_TOOL_NAMES = {
   list: 'board_list',
   read: 'board_read',
@@ -37,7 +49,7 @@ export const TASK_TOOL_NAMES = {
   askEscalate: 'ask_escalate',
 } as const;
 
-/** The board tools scoped to a task's cards. */
+/** Earlier releases' names for the resource tools, for a task's cards. */
 export const CARD_TOOL_NAMES = {
   list: 'card_list',
   read: 'card_read',
@@ -70,5 +82,5 @@ export const protocolCallOf = (toolName: string): ProtocolToolName | null => {
   return PROTOCOL_SET.has(bare) ? (bare as ProtocolToolName) : null;
 };
 
-/** A host tool's name as Claude Code reports it in transcripts, e.g. `mcp__modelboard__board_read`. */
+/** A host tool's name as Claude Code reports it in transcripts, e.g. `mcp__modelboard__resource_read`. */
 export const hostToolName = (name: string): string => `mcp__${HOST_MCP_SERVER}__${name}`;
