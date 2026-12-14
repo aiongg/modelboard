@@ -1,13 +1,11 @@
 import { unlinkSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { NotFoundError } from '@modelboard/core';
+import { localIoDeps, NotFoundError } from '@modelboard/core';
 import type {
   AccountDirectory,
   Clock,
-  FileSystem,
-  GithubSource,
-  GitSource,
+  IoPorts,
   Repositories,
   TransactionRunner,
 } from '@modelboard/core';
@@ -60,9 +58,8 @@ export interface WorkerDeps {
   release: string;
   repos: Repositories;
   tx: TransactionRunner;
-  fs: FileSystem;
-  github: GithubSource;
-  git: GitSource;
+  /** This computer's ports; the agent's project is always on it. */
+  io: IoPorts;
   runtime: AgentRuntime;
   accounts: AccountDirectory;
   clock: Clock;
@@ -130,9 +127,7 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
     repos: deps.repos,
     transcripts,
     files,
-    fs: deps.fs,
-    github: deps.github,
-    git: deps.git,
+    io: localIoDeps(deps.repos, deps.io).io,
     accounts: deps.accounts,
     slots: channel,
     clock: deps.clock,

@@ -128,15 +128,18 @@ describe('pull request diff from the project clone', () => {
   it('fetches the PR into its own refs and diffs it against its base, leaving the checkout alone', async () => {
     const ghCalls: number[] = [];
     const useCases = makeGithubUseCases({
-      repos: { projects: { findById: () => Promise.resolve({ path: work }) } },
-      git: new GitCli(),
-      fs: new NodeFileSystem(work),
-      github: {
-        pullRequestDiff: (_repo: string, number: number) => {
-          ghCalls.push(number);
-          return Promise.resolve({ ok: true, text: GH_DIFF });
-        },
-      },
+      io: () =>
+        Promise.resolve({
+          root: work,
+          git: new GitCli(),
+          fs: new NodeFileSystem(work),
+          github: {
+            pullRequestDiff: (_repo: string, number: number) => {
+              ghCalls.push(number);
+              return Promise.resolve({ ok: true, text: GH_DIFF });
+            },
+          },
+        }),
     } as never);
     const headBefore = git(work, 'rev-parse', 'HEAD');
 
@@ -171,15 +174,18 @@ describe('pull request diff from the project clone', () => {
     git(author, 'push', '-q', join(root, 'remotes', 'Owner', 'Name.git'), 'main');
     const ghCalls: number[] = [];
     const useCases = makeGithubUseCases({
-      repos: { projects: { findById: () => Promise.resolve({ path: work }) } },
-      git: new GitCli(),
-      fs: new NodeFileSystem(work),
-      github: {
-        pullRequestDiff: (_repo: string, number: number) => {
-          ghCalls.push(number);
-          return Promise.resolve({ ok: true, text: GH_DIFF });
-        },
-      },
+      io: () =>
+        Promise.resolve({
+          root: work,
+          git: new GitCli(),
+          fs: new NodeFileSystem(work),
+          github: {
+            pullRequestDiff: (_repo: string, number: number) => {
+              ghCalls.push(number);
+              return Promise.resolve({ ok: true, text: GH_DIFF });
+            },
+          },
+        }),
     } as never);
     expect(await useCases.diff('w' as never, 'owner/name', 7, 'main')).toMatchObject({
       ok: true,

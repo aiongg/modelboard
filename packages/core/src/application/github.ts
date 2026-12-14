@@ -1,4 +1,3 @@
-import { NotFoundError } from '../domain/errors.ts';
 import { DIFF_FILES_MAX, fileLanguage, GITHUB_DIFF_FILE_MAX_BYTES } from '@modelboard/shared';
 import type {
   DiffSide,
@@ -8,7 +7,7 @@ import type {
   GithubItemsResponse,
   ProjectId,
 } from '@modelboard/shared';
-import type { GitResult } from '../domain/ports.ts';
+import type { GitResult, GitSource } from '../domain/ports.ts';
 import type { CoreDeps } from './deps.ts';
 import { diffFile } from './diff.ts';
 import { parseUnifiedDiff, patchSides, pullRequestRange, remoteIsRepo } from './github-diff.ts';
@@ -22,47 +21,48 @@ const sideOfText = (text: string | null, binary: boolean, tooLarge: boolean): Di
   tooLarge,
 });
 
-export const makeGithubUseCases = ({ github, repos, git, fs }: CoreDeps) => {
-  /** `gh` runs in the project's folder. */
-  const folderOf = async (projectId: ProjectId): Promise<string> => {
-    const project = await repos.projects.findById(projectId);
-    if (!project) throw new NotFoundError('project', projectId);
-    return project.path;
-  };
+/** The folder is a clone of `repo`, so its git can read the pull request. */
+const isCloneOf = async (git: GitSource, cwd: string, repo: string): Promise<boolean> => {
+  const url = await git.remoteUrl(cwd, REMOTE);
+  return url !== null && remoteIsRepo(url, repo);
+};
 
-  /** The folder is a clone of `repo`, so its git can read the pull request. */
-  const isCloneOf = async (cwd: string, repo: string): Promise<boolean> => {
-    const url = await git.remoteUrl(cwd, REMOTE);
-    return url !== null && remoteIsRepo(url, repo);
-  };
+/** Brings the PR's head, and its base branch (the remote's default without one), up to date. */
+const fetchPullRequest = (
+  git: GitSource,
+  cwd: string,
+  number: number,
+  base: string | null,
+): Promise<GitResult<void>> => {
+  const refs = pullRequestRange(number);
+  return git.fetchRefs(cwd, REMOTE, [
+    { source: `refs/pull/${String(number)}/head`, target: refs.head },
+    { source: base === null ? 'HEAD' : `refs/heads/${base}`, target: refs.base },
+  ]);
+};
 
-  /** Brings the PR's head, and its base branch (the remote's default without one), up to date. */
-  const fetchPullRequest = (
-    cwd: string,
-    number: number,
-    base: string | null,
-  ): Promise<GitResult<void>> => {
-    const refs = pullRequestRange(number);
-    return git.fetchRefs(cwd, REMOTE, [
-      { source: `refs/pull/${String(number)}/head`, target: refs.head },
-      { source: base === null ? 'HEAD' : `refs/heads/${base}`, target: refs.base },
-    ]);
-  };
-
+/** `gh` and git run in the project's folder. */
+export const makeGithubUseCases = ({ io }: CoreDeps) => {
   return {
     /** The issues and pull requests as GitHub shows them now (or a few seconds ago). */
     items: async (
       projectId: ProjectId,
       repo: string,
       numbers: readonly number[],
-    ): Promise<GithubItemsResponse> => github.items(repo, numbers, await folderOf(projectId)),
+    ): Promise<GithubItemsResponse> => {
+      const { github, root } = await io(projectId);
+      return github.items(repo, numbers, root);
+    },
 
     /** One issue or pull request with its full body, comments, reviews and checks. */
     detail: async (
       projectId: ProjectId,
       repo: string,
       number: number,
-    ): Promise<GithubDetailResponse> => github.detail(repo, number, await folderOf(projectId)),
+    ): Promise<GithubDetailResponse> => {
+      const { github, root } = await io(projectId);
+      return github.detail(repo, number, root);
+    },
 
     /**
      * A pull request's changed files: from the project's clone when its origin is `repo`
@@ -75,9 +75,9 @@ export const makeGithubUseCases = ({ github, repos, git, fs }: CoreDeps) => {
       number: number,
       base: string | null,
     ): Promise<GithubDiffResponse> => {
-      const cwd = await folderOf(projectId);
-      if (await isCloneOf(cwd, repo)) {
-        const fetched = await fetchPullRequest(cwd, number, base);
+      const { git, github, root: cwd } = await io(projectId);
+      if (await isCloneOf(git, cwd, repo)) {
+        const fetched = await fetchPullRequest(git, cwd, number, base);
         if (!fetched.ok) return { ok: false, message: fetched.message };
         const merged = await git.headInBase(cwd, pullRequestRange(number));
         if (!merged.ok) return { ok: false, message: merged.message };
@@ -111,13 +111,13 @@ export const makeGithubUseCases = ({ github, repos, git, fs }: CoreDeps) => {
       base: string | null,
       path: string,
     ): Promise<GithubDiffFileResponse> => {
-      const cwd = await folderOf(projectId);
-      if (await isCloneOf(cwd, repo)) {
+      const { git, github, fs, root: cwd } = await io(projectId);
+      if (await isCloneOf(git, cwd, repo)) {
         const range = pullRequestRange(number);
         let merged = await git.headInBase(cwd, range);
         // The list fetches the refs; without them (another clone, refs removed) fetch once here.
         if (!merged.ok && merged.reason === 'bad_ref') {
-          const fetched = await fetchPullRequest(cwd, number, base);
+          const fetched = await fetchPullRequest(git, cwd, number, base);
           if (!fetched.ok) return { ok: false, message: fetched.message };
           merged = await git.headInBase(cwd, range);
         }

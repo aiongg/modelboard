@@ -3,6 +3,7 @@ import {
   createRepositories,
   KyselyTransactionRunner,
   makeBoardOperations,
+  localIoDeps,
   makeUseCases,
   NO_QUOTA,
   NO_TEXT_SEARCH,
@@ -35,13 +36,15 @@ describe('resource tools', () => {
       clock: systemClock,
       events: { publish: () => undefined },
       boardEvents: { publishBoard: () => undefined },
-      fs: new NodeFileSystem('/'),
+      ...localIoDeps(createRepositories(db), {
+        fs: new NodeFileSystem('/'),
+        git: NO_GIT,
+        github: NO_GITHUB,
+        textSearch: NO_TEXT_SEARCH,
+      }),
       accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve('/x') },
       quota: NO_QUOTA,
-      textSearch: NO_TEXT_SEARCH,
-      github: NO_GITHUB,
       transcripts: NO_TRANSCRIPTS,
-      git: NO_GIT,
     };
     const useCases = makeUseCases(deps);
     const { project } = await useCases.projects.openProject({

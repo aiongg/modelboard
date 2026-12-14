@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ProjectId } from './ids.ts';
+import { MachineId, ProjectId } from './ids.ts';
 import { Timestamp } from './timestamps.ts';
 
 export const PATH_MAX = 4096;
@@ -57,6 +57,8 @@ export const Project = z.preprocess(
      * listed; empty for a folder without a remote and for a machine of an earlier release.
      */
     remotes: z.array(z.string().max(512)).max(32).default([]),
+    /** The paired machine whose folder this is; null for this computer's own. */
+    machineId: MachineId.nullable().default(null),
     open: z.boolean(),
     /** Tab position among open projects; null when closed. */
     tabIndex: z.number().int().min(0).nullable(),

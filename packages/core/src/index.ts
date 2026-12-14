@@ -1,7 +1,8 @@
 export * from './domain/errors.ts';
 export type * from './domain/ports.ts';
 export type * from './domain/transcript-index.ts';
-export type { CoreDeps } from './application/deps.ts';
+export type { CoreDeps, IoDeps } from './application/deps.ts';
+export { localIoDeps, projectIoDeps } from './application/deps.ts';
 export { makeUseCases } from './application/index.ts';
 export type { UseCases } from './application/index.ts';
 export type { AgentUseCases } from './application/agents.ts';

@@ -4,9 +4,7 @@ import { MARK_KINDS, NotFoundError, readAttachments } from '@modelboard/core';
 import type {
   AccountDirectory,
   Clock,
-  FileSystem,
-  GithubSource,
-  GitSource,
+  ProjectIo,
   Repositories,
   TranscriptReader,
 } from '@modelboard/core';
@@ -24,6 +22,7 @@ import type {
   InternalMessageInput,
   MessageSource,
   PermissionRequestId,
+  ProjectId,
   WorkerHandoffInput,
   WorkerTaskSignal,
 } from '@modelboard/shared';
@@ -82,10 +81,8 @@ export interface SessionManagerDeps {
   files: SessionFiles;
   /** Reads attached agent windows. */
   transcripts: TranscriptReader;
-  /** Reads attached file windows. */
-  fs: FileSystem;
-  github: GithubSource;
-  git: GitSource;
+  /** Reads attached files, diffs and GitHub cards. */
+  io: (projectId: ProjectId) => Promise<ProjectIo>;
   accounts: AccountDirectory;
   slots: TurnSlotSource;
   clock: Clock;
@@ -303,11 +300,11 @@ export class SessionManager {
 
   /** Stores the message with a snapshot of its attachments and queues it for a turn. */
   async #receive(agent: Agent, state: AgentState, input: InternalMessageInput): Promise<void> {
-    const { records, repos, transcripts, fs, github, git } = this.#d;
+    const { records, repos, transcripts, io } = this.#d;
     const entryId = input.messageId as string as EntryId;
     if (this.#seenMessages.has(entryId) || (await repos.marks.findById(entryId))) return;
     const { snapshots: attachments, images } = await readAttachments(
-      { repos, transcripts, fs, github, git },
+      { repos, transcripts, io },
       agent.projectId,
       input.attachments.map((a) => a.itemId),
     );
