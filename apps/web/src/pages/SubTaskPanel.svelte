@@ -50,9 +50,7 @@
   const shown = $derived(chats.find((c) => c.id === picked) ?? chats[0]);
 
   const chatTask = $derived(
-    shown === undefined
-      ? undefined
-      : transcriptTaskView({ tasks, asks }, taskId, shown.id, undefined),
+    shown === undefined ? undefined : transcriptTaskView({ asks }, shown.id, undefined),
   );
 
   function open() {
