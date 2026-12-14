@@ -1,6 +1,5 @@
 import {
   chatActivityAt,
-  isTaskUnread,
   type Actor,
   type AgentId,
   type BoardSlotRef,
@@ -80,7 +79,6 @@ export class TaskNavViews {
         number: task.number,
         title: task.title,
         status: this.#tasks.status(task),
-        unread: isTaskUnread(task),
         pinned: this.#slots.isPinned(ref),
         activityAt: activity,
       },
@@ -108,7 +106,6 @@ export class TaskNavViews {
         number: null,
         title: agent.title,
         status: this.#tasks.chatStatus(agent),
-        unread: false,
         pinned: this.#slots.isPinned(ref),
         activityAt: activity,
       },

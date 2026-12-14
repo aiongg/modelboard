@@ -2,7 +2,7 @@
   import type { TaskId } from '@modelboard/shared';
   import Button from '../atoms/Button.svelte';
   import ProjectKey from '../atoms/ProjectKey.svelte';
-  import TaskStatusIcon from '../atoms/TaskStatusIcon.svelte';
+  import StatusIcon from '../atoms/StatusIcon.svelte';
   import TextInput from '../atoms/TextInput.svelte';
   import LoadFailed from '../molecules/LoadFailed.svelte';
   import type { ClosedBy, ClosedTaskView } from '../types.ts';
@@ -63,7 +63,7 @@
       {#each tasks as task (task.id)}
         <li class="row">
           <div class="head">
-            <TaskStatusIcon status={task.outcome} />
+            <StatusIcon state="done" />
             <ProjectKey projectKey={task.projectKey} color={task.color} number={task.number} />
             <button
               type="button"

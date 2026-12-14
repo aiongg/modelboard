@@ -9,7 +9,8 @@
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
   import ProjectKey from '../atoms/ProjectKey.svelte';
-  import TaskStatusIcon from '../atoms/TaskStatusIcon.svelte';
+  import StatusIcon from '../atoms/StatusIcon.svelte';
+  import { taskState } from '../../lib/core/statusState.ts';
   import DotMap from '../molecules/DotMap.svelte';
   import OverflowMenu from '../molecules/OverflowMenu.svelte';
   import type { MenuRow } from '../types.ts';
@@ -78,7 +79,7 @@
         size="md"
       />
     </h1>
-    <TaskStatusIcon {status} />
+    <StatusIcon state={taskState(status)} />
   </div>
   <div class="end">
     {#if onMakeTask && compact}
