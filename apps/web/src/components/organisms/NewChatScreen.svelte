@@ -24,6 +24,8 @@
     draft: string;
     onDraft: (text: string) => void;
     onSend: (text: string) => boolean;
+    /** Saves the text as a new task with no chat; offered while `task` is 'new'. */
+    onSaveTodo: (text: string) => boolean;
     onProject: (id: ProjectId) => void;
     onTask: (task: TaskId | 'new' | '') => void;
     /** Opens the folder browser to open a folder as a project. */
@@ -40,6 +42,7 @@
     draft,
     onDraft,
     onSend,
+    onSaveTodo,
     onProject,
     onTask,
     onOpenFolder,
@@ -268,6 +271,7 @@
       attachments={[]}
       {onDraft}
       {onSend}
+      onSaveTodo={task === 'new' ? onSaveTodo : undefined}
       onStop={() => undefined}
       onDetach={() => undefined}
       onOpenItem={() => undefined}
