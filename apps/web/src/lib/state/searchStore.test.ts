@@ -49,7 +49,9 @@ describe('SearchStore', () => {
       .mockImplementation((machine) =>
         machine === null ? Promise.resolve([hit('here')]) : Promise.reject(new Error('offline')),
       );
-    const store = new SearchStore({ search }, asHistory(noHistory()), { machines: () => [null, 'm1'] });
+    const store = new SearchStore({ search }, asHistory(noHistory()), {
+      machines: () => [null, 'm1'],
+    });
     store.set('x', null);
     await vi.advanceTimersByTimeAsync(250);
     expect(store.hits.map((h) => h.title)).toEqual(['here']);
