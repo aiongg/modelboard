@@ -31,8 +31,6 @@
   import TaskCloseForm from '../components/organisms/TaskCloseForm.svelte';
   import TaskMergePicker from '../components/organisms/TaskMergePicker.svelte';
   import TaskRenameForm from '../components/organisms/TaskRenameForm.svelte';
-  import ProjectKey from '../components/atoms/ProjectKey.svelte';
-  import StatusIcon from '../components/atoms/StatusIcon.svelte';
   import Transcript from '../components/organisms/Transcript.svelte';
   import type {
     ContextRailActions,
@@ -56,7 +54,7 @@
   import type { WrittenItem } from '../lib/core/boardWrites.ts';
   import { groupTranscript, type AttachedItem } from '../lib/core/transcript.ts';
   import type { MergeCandidate } from '../lib/core/taskMerge.ts';
-  import { chatState, taskState } from '../lib/core/statusState.ts';
+  import { chatState } from '../lib/core/statusState.ts';
   import { formatAge, formatElapsed } from '../lib/core/usage.ts';
   import { taskChatPath, taskPath } from '../lib/routing/routes.ts';
   import {
@@ -72,8 +70,8 @@
     getTasksStore,
   } from '../lib/state/context.ts';
   import RailCard from '../railCards/RailCard.svelte';
-  import SubTaskPanel from './SubTaskPanel.svelte';
   import type { RailCardContext } from '../railCards/types.ts';
+  import SubTaskRail from './SubTaskRail.svelte';
   import { sentChipView, writtenChipView } from './itemChips.ts';
   import {
     diffWindowView,
@@ -220,16 +218,7 @@
     };
   });
 
-  const parent = $derived.by((): ContextRailView['parent'] => {
-    const parentTask = task?.parentId ? tasks.task(task.parentId) : undefined;
-    const key = parentTask ? projects.displayOf(parentTask.projectId)?.key : undefined;
-    return parentTask && key
-      ? { id: parentTask.id, key: taskKey(key, parentTask), title: parentTask.title }
-      : null;
-  });
-
   const view: ContextRailView = $derived({
-    parent,
     catchup: catchupView,
     newNoteId,
     open: task?.lifecycle === 'open',
@@ -290,9 +279,6 @@
     },
     onNewChat: () => {
       router.navigate(taskChatPath(taskId, 'new'));
-    },
-    onOpenTask: (id) => {
-      router.navigate(taskPath(id));
     },
     onOpen: (target) => {
       nav.open(target);
@@ -582,15 +568,6 @@
     {:else}
       {@render transcript(entries, entries === undefined, current.agentId)}
     {/if}
-  {:else if current?.kind === 'task'}
-    {@const other = otherTask(current.taskId)}
-    {#if other}
-      {#key other.id}
-        <SubTaskPanel taskId={other.id} {compact} />
-      {/key}
-    {:else}
-      <p class="notice">This task is not open here.</p>
-    {/if}
   {/if}
 {/snippet}
 
@@ -628,32 +605,19 @@
   />
 {/snippet}
 
-{#snippet taskHead()}
-  {#if current?.kind === 'task'}
-    {@const other = otherTask(current.taskId)}
-    {@const project = other ? projects.displayOf(other.projectId) : undefined}
-    {#if other}
-      <ProjectKey
-        projectKey={project?.key ?? '?'}
-        color={project?.color ?? 'blue'}
-        path={taskPathOf(other)}
-      />
-      <span class="head-title">{other.title}</span>
-      <StatusIcon state={taskState(tasks.status(other))} />
-    {/if}
-  {/if}
-{/snippet}
-
-<ContextRail
-  {view}
-  {actions}
-  {taskRows}
-  content={current ? content : undefined}
-  contentTitle={current ? targetTitle(current) : ''}
-  contentHead={current?.kind === 'task' ? taskHead : undefined}
-  onBack={nav.back}
-  {compact}
-/>
+{#if current?.kind === 'task'}
+  <SubTaskRail taskId={current.taskId} onBack={nav.back} {compact} />
+{:else}
+  <ContextRail
+    {view}
+    {actions}
+    {taskRows}
+    content={current ? content : undefined}
+    contentTitle={current ? targetTitle(current) : ''}
+    onBack={nav.back}
+    {compact}
+  />
+{/if}
 
 <style>
   .versions {
@@ -679,13 +643,6 @@
     color: var(--color-accent);
     font: inherit;
     cursor: pointer;
-  }
-
-  .head-title {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .notice {
