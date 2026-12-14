@@ -16,6 +16,20 @@ describe('homeList', () => {
   });
 });
 
+describe('homeList with a project filter', () => {
+  it('keeps pinned rows of other projects and filters only the unpinned ones', () => {
+    const rows = [
+      { id: 'pinOther', project: 'b', activityAt: '2026-01-01T00:00:00Z', slot: 1 },
+      { id: 'pinSame', project: 'a', activityAt: '2026-01-01T00:00:00Z', slot: 0 },
+      { id: 'restOther', project: 'b', activityAt: '2026-01-03T00:00:00Z', slot: null },
+      { id: 'restSame', project: 'a', activityAt: '2026-01-02T00:00:00Z', slot: null },
+    ];
+    const { pinned, rest } = homeList(rows, (r) => r.project === 'a');
+    expect(pinned.map((r) => r.id)).toEqual(['pinSame', 'pinOther']);
+    expect(rest.map((r) => r.id)).toEqual(['restSame']);
+  });
+});
+
 describe('splitOlder', () => {
   it('folds rows with no activity in the last 24 hours', () => {
     const now = Date.parse('2026-01-10T12:00:00Z');

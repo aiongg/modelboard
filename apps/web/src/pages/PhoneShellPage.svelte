@@ -96,7 +96,7 @@
   let query = $state('');
   let projectFilter = $state<ProjectId | null>(null);
   const listed = $derived(views.listed(projectFilter));
-  const homeRows = $derived(views.home(listed));
+  const homeRows = $derived(views.home(views.listed(null), projectFilter));
   const search = getSearchStore();
   $effect(() => {
     search.set(query, projectFilter);
