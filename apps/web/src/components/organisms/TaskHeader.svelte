@@ -66,7 +66,7 @@
   }: Props = $props();
 </script>
 
-<div class="header">
+<div class="header" class:compact>
   <div class="start" class:compact>
     <ProjectKey {projectKey} {color} {number} />
     <h1 class="title">
@@ -113,6 +113,10 @@
 </div>
 
 <style>
+  .header.compact {
+    --touch-min: 48px;
+  }
+
   .header {
     display: flex;
     flex: 1;

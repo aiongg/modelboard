@@ -27,9 +27,19 @@
     /** At the back row's end, e.g. "Open" for a sub-task. */
     contentAction?: Snippet | undefined;
     onBack: () => void;
+    /** Small screens: every tap target is 48px high. */
+    compact?: boolean;
   }
 
-  let { view, actions, content, contentTitle = '', contentAction, onBack }: Props = $props();
+  let {
+    view,
+    actions,
+    content,
+    contentTitle = '',
+    contentAction,
+    onBack,
+    compact = false,
+  }: Props = $props();
 
   let closedChatsOpen = $state(false);
   let doneOpen = $state(false);
@@ -77,7 +87,7 @@
   </button>
 {/snippet}
 
-<div class="rail" data-scroll-region>
+<div class="rail" class:compact data-scroll-region>
   {#if content}
     <div class="back-row">
       <IconButton icon={ArrowLeft} label="Back in the rail" size="sm" onclick={onBack} />
@@ -234,6 +244,10 @@
 </div>
 
 <style>
+  .rail.compact {
+    --touch-min: 48px;
+  }
+
   .rail {
     display: flex;
     flex: 1;
@@ -257,7 +271,7 @@
     align-self: flex-start;
     align-items: center;
     gap: var(--space-1);
-    height: var(--control-size-sm);
+    height: max(var(--control-size-sm), var(--touch-min, 0px));
     padding: 0 var(--space-2);
     border: 0;
     border-radius: var(--radius-sm);
@@ -324,7 +338,7 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    min-height: 32px;
+    min-height: max(32px, var(--touch-min, 0px));
     padding: 0 var(--space-2) 0 calc(var(--space-2) + var(--depth, 0) * 18px);
     border: 0;
     border-radius: var(--radius-sm);
@@ -390,7 +404,7 @@
 
   .add-input {
     width: 100%;
-    height: 32px;
+    height: max(32px, var(--touch-min, 0px));
     padding: 0 var(--space-2);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-sm);
@@ -414,7 +428,7 @@
     flex: none;
     align-items: center;
     gap: var(--space-1);
-    height: 40px;
+    height: max(40px, var(--touch-min, 0px));
     padding: 0 var(--space-2);
     border-bottom: 1px solid var(--color-border);
   }
