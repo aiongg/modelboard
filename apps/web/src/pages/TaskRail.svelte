@@ -1,5 +1,15 @@
 <script lang="ts">
+  import ArrowRightLeft from '@lucide/svelte/icons/arrow-right-left';
+  import ArrowUpFromLine from '@lucide/svelte/icons/arrow-up-from-line';
+  import CircleCheck from '@lucide/svelte/icons/circle-check';
   import ExternalLink from '@lucide/svelte/icons/external-link';
+  import Merge from '@lucide/svelte/icons/merge';
+  import Pencil from '@lucide/svelte/icons/pencil';
+  import Pin from '@lucide/svelte/icons/pin';
+  import PinOff from '@lucide/svelte/icons/pin-off';
+  import Play from '@lucide/svelte/icons/play';
+  import Star from '@lucide/svelte/icons/star';
+  import UserCheck from '@lucide/svelte/icons/user-check';
   import {
     type AgentEntry,
     type AgentId,
@@ -10,6 +20,7 @@
     type NoteItem,
     type Task,
     type TaskId,
+    taskKey,
     taskPath as taskPathOf,
   } from '@modelboard/shared';
   import { untrack } from 'svelte';
@@ -17,11 +28,15 @@
   import Icon from '../components/atoms/Icon.svelte';
   import ContextRail from '../components/organisms/ContextRail.svelte';
   import RailFile from '../components/organisms/RailFile.svelte';
+  import TaskCloseForm from '../components/organisms/TaskCloseForm.svelte';
+  import TaskMergePicker from '../components/organisms/TaskMergePicker.svelte';
+  import TaskRenameForm from '../components/organisms/TaskRenameForm.svelte';
   import TaskPreview from '../components/organisms/TaskPreview.svelte';
   import Transcript from '../components/organisms/Transcript.svelte';
   import type {
     ContextRailActions,
     ContextRailView,
+    MenuRow,
     RailChatRow,
     RailNoteView,
     RailTaskRow,
@@ -37,11 +52,13 @@
   } from '../lib/core/taskRail.ts';
   import type { WrittenItem } from '../lib/core/boardWrites.ts';
   import { groupTranscript, type AttachedItem } from '../lib/core/transcript.ts';
+  import type { MergeCandidate } from '../lib/core/taskMerge.ts';
   import { chatState } from '../lib/core/statusState.ts';
   import { formatAge, formatElapsed } from '../lib/core/usage.ts';
   import { taskChatPath, taskPath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
+    getBoardSlotsStore,
     getBoardStores,
     getDevicePrefsStore,
     getDiffStores,
@@ -62,6 +79,7 @@
     projectFolderName,
   } from './projectFiles.ts';
   import type { RailNavigation } from './railNav.svelte.ts';
+  import { TaskNavViews } from './taskNavViews.ts';
 
   /** The task view's context rail over the stores, and what is opened in it. */
   interface Props {
@@ -84,6 +102,8 @@
   const github = getGithubStore();
   const router = getRouter();
   const devicePrefs = getDevicePrefsStore();
+  const slots = getBoardSlotsStore();
+  const navViews = new TaskNavViews(tasks, projects, slots);
 
   const task = $derived(tasks.task(taskId));
   const projectId = $derived(task?.projectId);
@@ -324,6 +344,104 @@
     }
   }
 
+  const ref = $derived(task ? navViews.refOfTask(task) : null);
+  const pinned = $derived(ref !== null && slots.isPinned(ref));
+
+  /** The project's other open tasks, latest changed first. */
+  const mergeCandidates: readonly MergeCandidate[] = $derived.by(() => {
+    if (!task) return [];
+    const key = projects.displayOf(task.projectId)?.key ?? '?';
+    return tasks.open
+      .filter((t) => t.projectId === task.projectId && t.id !== taskId && t.number > 0)
+      .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
+      .map((t) => ({ id: t.id, key: taskKey(key, t), title: t.title, aliases: t.aliases }));
+  });
+
+  /** The Task section: what can be done to the task itself. */
+  const taskRows = $derived.by((): MenuRow[] => {
+    if (!task) return [];
+    const open = task.lifecycle === 'open';
+    const todo = tasks.sessionsOf(taskId).length === 0;
+    const shown =
+      shownChat === null ? undefined : tasks.sessionsOf(taskId).find((s) => s.id === shownChat);
+    const rows: MenuRow[] = [];
+    if (ref !== null) {
+      const at = ref;
+      rows.push(
+        pinned
+          ? {
+              id: 'pin',
+              label: 'Unpin',
+              icon: PinOff,
+              onSelect: () => {
+                slots.remove(at);
+              },
+            }
+          : {
+              id: 'pin',
+              label: compact ? 'Pin to home' : 'Pin to the board',
+              icon: Pin,
+              onSelect: () => {
+                slots.pin(at);
+              },
+            },
+      );
+    }
+    rows.push({ id: 'rename', label: 'Rename', icon: Pencil, submenu: renameForm });
+    if (open && todo) {
+      rows.push({
+        id: 'start',
+        label: tasks.starting(taskId) ? 'Starting…' : 'Start',
+        icon: Play,
+        onSelect: () => {
+          tasks.start(taskId);
+        },
+      });
+    }
+    rows.push({
+      id: 'star',
+      label: task.starred ? 'Unstar' : 'Star',
+      icon: Star,
+      onSelect: () => {
+        tasks.update(taskId, { starred: !task.starred });
+      },
+    });
+    rows.push({
+      id: 'review',
+      label: task.ownerReview ? 'I no longer review this' : 'I review this',
+      icon: UserCheck,
+      onSelect: () => {
+        tasks.update(taskId, { ownerReview: !task.ownerReview });
+      },
+    });
+    if (open && shown?.closedAt === null) {
+      const id = shown.id;
+      rows.push({
+        id: 'handoff',
+        label: 'Hand off',
+        icon: ArrowRightLeft,
+        onSelect: () => {
+          agents.handOff(id);
+        },
+      });
+    }
+    if (open) rows.push({ id: 'close', label: 'Close task', icon: CircleCheck, submenu: closeForm });
+    if (open && mergeCandidates.length > 0) {
+      rows.push({ id: 'merge', label: 'Merge into…', icon: Merge, submenu: mergeForm });
+    }
+    if (task.parentId !== null) {
+      rows.push({
+        id: 'separate',
+        label: 'Make it a separate task',
+        icon: ArrowUpFromLine,
+        onSelect: () => {
+          tasks.update(taskId, { parentId: null });
+        },
+      });
+    }
+    return rows;
+  });
+
   const agentTitle = (id: AgentId): string | null => agents.get(id)?.title ?? null;
   const board = $derived(projectId ? boards.get(projectId) : null);
 </script>
@@ -422,6 +540,40 @@
   {/if}
 {/snippet}
 
+{#snippet renameForm(close: () => void)}
+  <TaskRenameForm
+    title={task?.title ?? ''}
+    onRename={(title: string) => {
+      close();
+      tasks.update(taskId, { title });
+    }}
+    onCancel={close}
+  />
+{/snippet}
+
+{#snippet closeForm(close: () => void)}
+  <TaskCloseForm
+    onConfirm={(outcome: 'done' | 'dropped', summary: string) => {
+      close();
+      tasks.close(taskId, { outcome, summary, evidence: [] });
+    }}
+    onCancel={close}
+  />
+{/snippet}
+
+{#snippet mergeForm(close: () => void)}
+  <TaskMergePicker
+    sourceKey={task ? taskKey(projects.displayOf(task.projectId)?.key ?? '?', task) : ''}
+    candidates={mergeCandidates}
+    onMerge={(into: TaskId) => {
+      close();
+      tasks.merge(taskId, into);
+      router.navigate(taskPath(into), { replace: true });
+    }}
+    onCancel={close}
+  />
+{/snippet}
+
 {#snippet openTask()}
   {#if current?.kind === 'task'}
     {@const id = current.taskId}
@@ -441,6 +593,7 @@
 <ContextRail
   {view}
   {actions}
+  {taskRows}
   content={current ? content : undefined}
   contentTitle={current ? targetTitle(current) : ''}
   contentAction={current?.kind === 'task' ? openTask : undefined}

@@ -1,11 +1,4 @@
 <script lang="ts">
-  import ArrowRightLeft from '@lucide/svelte/icons/arrow-right-left';
-  import Check from '@lucide/svelte/icons/check';
-  import CircleSlash from '@lucide/svelte/icons/circle-slash';
-  import Merge from '@lucide/svelte/icons/merge';
-  import Play from '@lucide/svelte/icons/play';
-  import Star from '@lucide/svelte/icons/star';
-  import UserCheck from '@lucide/svelte/icons/user-check';
   import {
     AgentId,
     isTaskUnread,
@@ -15,11 +8,7 @@
     type TaskId,
   } from '@modelboard/shared';
   import { untrack, type Snippet } from 'svelte';
-  import TaskCloseForm from '../components/organisms/TaskCloseForm.svelte';
   import TaskHeader from '../components/organisms/TaskHeader.svelte';
-  import TaskMergePicker from '../components/organisms/TaskMergePicker.svelte';
-  import type { MenuRow } from '../components/types.ts';
-  import type { MergeCandidate } from '../lib/core/taskMerge.ts';
   import TodoStart from '../components/organisms/TodoStart.svelte';
   import { isMacPlatform } from '../lib/actions/keyboard.ts';
   import { nowTimestamp } from '../lib/core/clock.ts';
@@ -110,7 +99,6 @@
   });
   const brief = $derived(tasks.brief(taskId));
   const ref = $derived(task ? views.refOfTask(task) : null);
-  const pinned = $derived(ref !== null && slots.isPinned(ref));
   const dots = $derived(compact ? null : pinnedNav.dots(ref));
   const draftKey = $derived(chosen === 'new' ? newChatDraftKey(taskId) : todoDraftKey(taskId));
 
@@ -184,79 +172,6 @@
     if (chosen === 'new') router.navigate(taskChatPath(taskId, id), { replace: true });
   }
 
-  /** The project's other open tasks, latest changed first. */
-  const mergeCandidates: readonly MergeCandidate[] = $derived(
-    task
-      ? tasks.open
-          .filter((t) => t.projectId === task.projectId && t.id !== taskId && t.number > 0)
-          .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
-          .map((t) => ({
-            id: t.id,
-            key: taskKey(project?.key ?? '?', t),
-            title: t.title,
-            aliases: t.aliases,
-          }))
-      : [],
-  );
-
-  /** The header's ⋯ menu: what the rail's action buttons used to do. */
-  const menuRows = $derived.by((): MenuRow[] => {
-    if (!task) return [];
-    const open = task.lifecycle === 'open';
-    const todo = tasks.sessionsOf(taskId).length === 0;
-    const shown =
-      sessionId === null ? undefined : tasks.sessionsOf(taskId).find((s) => s.id === sessionId);
-    const rows: MenuRow[] = [];
-    if (open && todo) {
-      rows.push({
-        id: 'start',
-        label: tasks.starting(taskId) ? 'Starting…' : 'Start',
-        icon: Play,
-        onSelect: () => {
-          tasks.start(taskId);
-        },
-      });
-    }
-    if (open) {
-      rows.push({ id: 'done', label: 'Done', icon: Check, submenu: doneForm });
-      rows.push({ id: 'drop', label: 'Drop', icon: CircleSlash, submenu: dropForm });
-    }
-    rows.push({
-      id: 'star',
-      label: task.starred ? 'Unstar' : 'Star',
-      icon: Star,
-      onSelect: () => {
-        tasks.update(taskId, { starred: !task.starred });
-      },
-    });
-    rows.push({
-      id: 'review',
-      label: task.ownerReview ? 'I no longer review this' : 'I review this',
-      icon: UserCheck,
-      onSelect: () => {
-        tasks.update(taskId, { ownerReview: !task.ownerReview });
-      },
-    });
-    if (open && shown?.closedAt === null && sessionId !== null) {
-      const id = sessionId;
-      rows.push({
-        id: 'handoff',
-        label: 'Hand off',
-        icon: ArrowRightLeft,
-        onSelect: () => {
-          agents.handOff(id);
-        },
-      });
-    }
-    if (open && mergeCandidates.length > 0) {
-      rows.push({ id: 'merge', label: 'Merge into…', icon: Merge, submenu: mergeStep });
-    }
-    return rows;
-  });
-
-  function closeTask(outcome: 'done' | 'dropped', summary: string) {
-    tasks.close(taskId, { outcome, summary, evidence: [] });
-  }
 
   const onKeydown = pinnedNav.keydown(() => ref, resolveBindings(), isMacPlatform());
 
@@ -270,41 +185,6 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-{#snippet doneForm(close: () => void)}
-  <TaskCloseForm
-    outcome="done"
-    onConfirm={(summary: string) => {
-      close();
-      closeTask('done', summary);
-    }}
-    onCancel={close}
-  />
-{/snippet}
-
-{#snippet dropForm(close: () => void)}
-  <TaskCloseForm
-    outcome="dropped"
-    onConfirm={(summary: string) => {
-      close();
-      closeTask('dropped', summary);
-    }}
-    onCancel={close}
-  />
-{/snippet}
-
-{#snippet mergeStep(close: () => void)}
-  <TaskMergePicker
-    sourceKey={task ? taskKey(project?.key ?? '?', task) : ''}
-    candidates={mergeCandidates}
-    onMerge={(into: TaskId) => {
-      close();
-      tasks.merge(taskId, into);
-      router.navigate(taskPath(into), { replace: true });
-    }}
-    onCancel={close}
-  />
-{/snippet}
-
 {#snippet header()}
   {#if task && project}
     <TaskHeader
@@ -312,7 +192,6 @@
       color={project.color}
       path={taskPathOf(task)}
       title={task.title}
-      status={tasks.status(task)}
       onRename={(title: string) => {
         tasks.update(taskId, { title });
       }}
@@ -321,13 +200,6 @@
       onDot={(index: number) => {
         pinnedNav.go(ref, index);
       }}
-      pinned={ref === null ? null : pinned}
-      onPin={() => {
-        if (ref === null) return;
-        if (pinned) slots.remove(ref);
-        else slots.pin(ref);
-      }}
-      {menuRows}
       {railToggle}
       {compact}
     />

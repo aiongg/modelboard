@@ -84,7 +84,6 @@
       color={project.color}
       path={null}
       title={agent.title}
-      status={tasks.chatStatus(agent)}
       onRename={(title: string) => {
         void agents.configure(agentId, { title });
       }}
