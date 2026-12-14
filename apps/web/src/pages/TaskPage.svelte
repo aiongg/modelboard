@@ -6,7 +6,14 @@
   import Play from '@lucide/svelte/icons/play';
   import Star from '@lucide/svelte/icons/star';
   import UserCheck from '@lucide/svelte/icons/user-check';
-  import { AgentId, isTaskUnread, taskKey, type ItemId, type TaskId } from '@modelboard/shared';
+  import {
+    AgentId,
+    isTaskUnread,
+    taskKey,
+    taskPath as taskPathOf,
+    type ItemId,
+    type TaskId,
+  } from '@modelboard/shared';
   import { untrack, type Snippet } from 'svelte';
   import TaskCloseForm from '../components/organisms/TaskCloseForm.svelte';
   import TaskHeader from '../components/organisms/TaskHeader.svelte';
@@ -79,7 +86,7 @@
   const railCardId = $derived(new URLSearchParams(router.search).get('card') as ItemId | null);
 
   const task = $derived(tasks.task(taskId));
-  const project = $derived(task ? projects.all.get(task.projectId) : undefined);
+  const project = $derived(task ? projects.displayOf(task.projectId) : undefined);
   const live = $derived(tasks.liveSession(taskId));
   /** The chat asked for in the address: one of the task's, `new`, or none. */
   const chosen = $derived.by((): AgentId | 'new' | null => {
@@ -136,7 +143,7 @@
     const id = task?.mergedInto ?? null;
     if (id === null) return null;
     const target = tasks.task(id);
-    const key = target && project ? taskKey(project.key, target.number) : null;
+    const key = target && project ? taskKey(project.key, target) : null;
     return { id, key };
   });
 
@@ -185,7 +192,7 @@
           .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
           .map((t) => ({
             id: t.id,
-            key: taskKey(project?.key ?? '?', t.number),
+            key: taskKey(project?.key ?? '?', t),
             title: t.title,
             aliases: t.aliases,
           }))
@@ -287,7 +294,7 @@
 
 {#snippet mergeStep(close: () => void)}
   <TaskMergePicker
-    sourceKey={task ? taskKey(project?.key ?? '?', task.number) : ''}
+    sourceKey={task ? taskKey(project?.key ?? '?', task) : ''}
     candidates={mergeCandidates}
     onMerge={(into: TaskId) => {
       close();
@@ -303,7 +310,7 @@
     <TaskHeader
       projectKey={project.key}
       color={project.color}
-      number={task.number}
+      path={taskPathOf(task)}
       title={task.title}
       status={tasks.status(task)}
       onRename={(title: string) => {

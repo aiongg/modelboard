@@ -7,5 +7,5 @@ export type CatchupShape = 'hidden' | 'header' | 'text';
 export const catchupShape = (catchup: TaskCatchup | null, chatCount: number): CatchupShape =>
   catchup !== null && catchup.text.trim() !== '' ? 'text' : chatCount > 0 ? 'header' : 'hidden';
 
-/** `MD-58`: a project key and a task number. */
-export const TASK_KEY = /\b([A-Z]{2,4})-(\d+)\b/g;
+/** `MD-58`, `MD-40.3`: a project key and a task path. */
+export const TASK_KEY = /\b[A-Z]{2,4}-[1-9]\d*(?:\.[1-9]\d*)*\b/g;

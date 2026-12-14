@@ -212,13 +212,31 @@
       <BoardSettings settings={settings.settings} onChange={update} />
     {:else if current === 'projects'}
       <ProjectsSettings
-        projects={projects.recent.map((p) => ({
+        projects={projects.shown.map((p) => ({
           id: p.id,
           label: projects.label(p),
           path: projects.pathOf(p),
           key: p.key,
           color: p.color,
+          folders: projects.membersOf(p.id).flatMap((m) => {
+            const folder = projects.all.get(m);
+            return folder
+              ? [
+                  {
+                    id: folder.id,
+                    path: projects.pathOf(folder),
+                    machineName: projects.machineLabel(projects.machineOf(folder.id)),
+                  },
+                ]
+              : [];
+          }),
         }))}
+        onCombine={(id: ProjectId, target: ProjectId) => {
+          update({ projectLinks: { [id]: target } });
+        }}
+        onSeparate={(id: ProjectId) => {
+          update({ projectLinks: { [id]: 'separate' } });
+        }}
         onSave={(id: ProjectId, patch: { key?: ProjectKey; color?: ProjectColor }) =>
           projects.edit(id, patch)}
       />

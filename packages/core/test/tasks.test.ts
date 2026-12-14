@@ -336,9 +336,17 @@ describe('merging tasks', () => {
     expect(merged).toMatchObject({
       lifecycle: 'dropped',
       mergedInto: target.id,
-      closeSummary: `Merged into ${key}-${String(target.number)}`,
+      closeSummary: `Merged into ${key}-1.2`,
     });
-    expect(task).toMatchObject({ parentId: top.id, aliases: [`${key}-${String(source.number)}`] });
+    // The target takes a key in the source's place; the sub-tasks follow it.
+    expect(task).toMatchObject({
+      parentId: top.id,
+      path: '1.2',
+      aliases: [`${key}-1.1`, `${key}-1.1.1`],
+    });
+    const below = await useCases.tasks.getTask(own.id);
+    expect(below.task.path).toBe('1.2.1');
+    expect((await useCases.tasks.getTask(other.id)).task.path).toBe('1.2.2');
     // The source's chats join the target's; its busy ones stop.
     expect(stop).toEqual([old, newer]);
 

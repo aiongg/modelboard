@@ -1,6 +1,5 @@
 import {
   chatActivityAt,
-  isTaskUnread,
   type Actor,
   type AgentId,
   type BoardSlotRef,
@@ -8,6 +7,7 @@ import {
   type ProjectId,
   type Task,
   type TaskId,
+  taskPath as taskPathOf,
 } from '@modelboard/shared';
 import type { HitResolver } from '../lib/core/searchResults.ts';
 import type {
@@ -57,7 +57,7 @@ export class TaskNavViews {
   }
 
   taskRow(task: Task): Listed | undefined {
-    const project = this.#projects.all.get(task.projectId);
+    const project = this.#projects.displayOf(task.projectId);
     if (!project) return undefined;
     const ref = this.refOfTask(task);
     const id = navKey('task', task.id);
@@ -73,13 +73,13 @@ export class TaskNavViews {
       view: {
         id,
         ref,
-        projectId: task.projectId,
+        projectId: project.id,
+        machineName: this.#projects.machineLabel(ref.machine),
         projectKey: project.key,
         color: project.color,
-        number: task.number,
+        path: taskPathOf(task),
         title: task.title,
         status: this.#tasks.status(task),
-        unread: isTaskUnread(task),
         pinned: this.#slots.isPinned(ref),
         activityAt: activity,
       },
@@ -90,7 +90,7 @@ export class TaskNavViews {
   }
 
   chatRow(agent: FeedAgent): Listed | undefined {
-    const project = this.#projects.all.get(agent.projectId);
+    const project = this.#projects.displayOf(agent.projectId);
     if (!project) return undefined;
     const ref = this.refOfChat(agent);
     const id = navKey('chat', agent.id);
@@ -100,13 +100,13 @@ export class TaskNavViews {
       view: {
         id,
         ref,
-        projectId: agent.projectId,
+        projectId: project.id,
+        machineName: this.#projects.machineLabel(ref.machine),
         projectKey: project.key,
         color: project.color,
-        number: null,
+        path: null,
         title: agent.title,
         status: this.#tasks.chatStatus(agent),
-        unread: false,
         pinned: this.#slots.isPinned(ref),
         activityAt: activity,
       },
@@ -143,7 +143,7 @@ export class TaskNavViews {
     return listed
       .map((r) => r.view)
       .filter((v) => {
-        const key = v.number === null ? v.projectKey : `${v.projectKey}-${String(v.number)}`;
+        const key = v.path === null ? v.projectKey : `${v.projectKey}-${v.path}`;
         const text = `${key} ${v.title}`.toLowerCase();
         return words.every((w) => text.includes(w));
       });
@@ -162,17 +162,18 @@ export class TaskNavViews {
       },
       task: (hit) => {
         const task = hit.taskId === undefined ? undefined : this.#tasks.task(hit.taskId);
-        const project = task && this.#projects.all.get(task.projectId);
+        const project = task && this.#projects.displayOf(task.projectId);
         return (
-          task && project && { projectKey: project.key, color: project.color, number: task.number }
+          task &&
+          project && { projectKey: project.key, color: project.color, path: taskPathOf(task) }
         );
       },
     };
   }
 
-  /** Every project, for the project filter. */
+  /** Every project once, for the project filter and pickers. */
   projectOptions(): ProjectOptionView[] {
-    return [...this.#projects.all.values()].map((p) => ({
+    return this.#projects.shown.map((p) => ({
       id: p.id,
       key: p.key,
       color: p.color,
@@ -182,13 +183,13 @@ export class TaskNavViews {
   }
 
   closedRow(task: Task, now: number): ClosedTaskView | undefined {
-    const project = this.#projects.all.get(task.projectId);
+    const project = this.#projects.displayOf(task.projectId);
     if (!project || task.lifecycle === 'open') return undefined;
     return {
       id: task.id,
       projectKey: project.key,
       color: project.color,
-      number: task.number,
+      path: taskPathOf(task),
       title: task.title,
       outcome: task.lifecycle,
       closedBy: closedBy(task.closedBy),

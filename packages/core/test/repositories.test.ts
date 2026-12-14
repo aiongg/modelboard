@@ -57,6 +57,7 @@ const project = (path: string, fields: Partial<Project> = {}): Project => ({
   path,
   key: nextKey(),
   color: 'blue',
+  remotes: [],
   open: true,
   tabIndex: 0,
   createdAt: time(0),

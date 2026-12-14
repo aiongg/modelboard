@@ -9,7 +9,8 @@
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
   import ProjectKey from '../atoms/ProjectKey.svelte';
-  import TaskStatusIcon from '../atoms/TaskStatusIcon.svelte';
+  import StatusIcon from '../atoms/StatusIcon.svelte';
+  import { taskState } from '../../lib/core/statusState.ts';
   import DotMap from '../molecules/DotMap.svelte';
   import OverflowMenu from '../molecules/OverflowMenu.svelte';
   import type { MenuRow } from '../types.ts';
@@ -23,8 +24,8 @@
   interface Props {
     projectKey: string;
     color: ProjectColor;
-    /** Null for a chat; 0 while a new task has no number yet. */
-    number: number | null;
+    /** Null for a chat; '' while a new task has no number yet. */
+    path: string | null;
     title: string;
     status: TaskStatus;
     onRename: (title: string) => void;
@@ -49,7 +50,7 @@
   let {
     projectKey,
     color,
-    number,
+    path,
     title,
     status,
     onRename,
@@ -68,17 +69,17 @@
 
 <div class="header" class:compact>
   <div class="start" class:compact>
-    <ProjectKey {projectKey} {color} {number} />
+    <ProjectKey {projectKey} {color} {path} />
     <h1 class="title">
       <EditableTitle
         {title}
         {onRename}
-        label={number === null ? 'Chat title' : 'Task title'}
+        label={path === null ? 'Chat title' : 'Task title'}
         maxLength={TASK_TITLE_MAX}
         size="md"
       />
     </h1>
-    <TaskStatusIcon {status} />
+    <StatusIcon state={taskState(status)} />
   </div>
   <div class="end">
     {#if onMakeTask && compact}

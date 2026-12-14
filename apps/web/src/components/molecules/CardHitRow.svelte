@@ -8,18 +8,18 @@
   interface Props {
     projectKey: string;
     color: ProjectColor;
-    /** The task's number. */
-    number: number | null;
+    /** The task's path after the project key; null for a chat. */
+    path: string | null;
     title: string;
     snippet: string;
     onSelect: () => void;
   }
 
-  let { projectKey, color, number, title, snippet, onSelect }: Props = $props();
+  let { projectKey, color, path, title, snippet, onSelect }: Props = $props();
 </script>
 
 <button type="button" class="row" onclick={onSelect}>
-  <ProjectKey {projectKey} {color} {number} />
+  <ProjectKey {projectKey} {color} {path} />
   <span class="title">{title}</span>
   <span class="kind" title="Card"><Icon icon={StickyNote} size={14} /></span>
   {#if snippet !== ''}<span class="snippet">{snippet}</span>{/if}

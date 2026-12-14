@@ -1,5 +1,10 @@
 <script lang="ts">
-  import { TASK_TITLE_MAX, type ProjectId, type TaskId } from '@modelboard/shared';
+  import {
+    TASK_TITLE_MAX,
+    taskPath as taskPathOf,
+    type ProjectId,
+    type TaskId,
+  } from '@modelboard/shared';
   import { untrack } from 'svelte';
   import NewChatScreen from '../components/organisms/NewChatScreen.svelte';
   import type { NewChatTaskView, ProjectOptionView } from '../components/types.ts';
@@ -54,8 +59,8 @@
   const choice = $derived(parseNewChatSearch(router.search));
   const projectId = $derived(
     choice.project !== null && projects.all.has(choice.project)
-      ? choice.project
-      : (projects.recent[0]?.id ?? null),
+      ? projects.primaryOf(choice.project)
+      : (projects.shown[0]?.id ?? null),
   );
   const projectView = $derived<ProjectOptionView | null>(
     views.projectOptions().find((p) => p.id === projectId) ?? null,
@@ -65,14 +70,15 @@
   const taskOptions = $derived.by<NewChatTaskView[]>(() => {
     const project = projectId === null ? undefined : projects.all.get(projectId);
     if (!project) return [];
+    const members = new Set(projects.membersOf(project.id));
     return tasks.open
-      .filter((t) => t.projectId === project.id && t.parentId === null)
+      .filter((t) => members.has(t.projectId) && t.parentId === null)
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
       .map((t) => ({
         id: t.id,
         projectKey: project.key,
         color: project.color,
-        number: t.number,
+        path: taskPathOf(t),
         title: t.title,
       }));
   });
@@ -82,7 +88,7 @@
 
   // The chosen project's board is wanted by the chat that starts.
   $effect(() => {
-    const id = projectId;
+    const id = projectId === null ? null : projects.folderFor(projectId);
     if (id !== null) {
       untrack(() => {
         boards.get(id).ensureLoaded();
@@ -109,15 +115,17 @@
 
   function send(text: string): boolean {
     if (projectId === null || text.trim() === '') return false;
-    const machine = projects.machineOf(projectId);
+    // A combined project starts its chat or task in this instance's folder, else the latest.
+    const folder = projects.folderFor(projectId);
+    const machine = projects.machineOf(folder);
     let target: string;
     if (task === '') {
-      const id = boards.get(projectId).createChat(settings.of(machine).settings);
+      const id = boards.get(folder).createChat(settings.of(machine).settings);
       agents.send(id, text);
       if (choice.slot !== null) slots.place({ kind: 'chat', id, machine }, choice.slot);
       target = chatViewPath(id);
     } else if (task === 'new') {
-      const id = tasks.create(projectId, titleOf(text));
+      const id = tasks.create(folder, titleOf(text));
       tasks.start(id, undefined, text);
       if (choice.slot !== null) slots.place({ kind: 'task', id, machine }, choice.slot);
       target = taskPath(id);

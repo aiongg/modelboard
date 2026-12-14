@@ -145,7 +145,7 @@
                 <CardHitRow
                   projectKey={result.projectKey}
                   color={result.color}
-                  number={result.number}
+                  path={result.path}
                   title={result.title}
                   snippet={result.snippet}
                   onSelect={() => {

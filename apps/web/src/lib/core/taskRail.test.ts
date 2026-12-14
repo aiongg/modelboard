@@ -54,6 +54,7 @@ const task = (id: TaskId, parentId: TaskId | null, rank: number, byAgent = false
   id,
   projectId,
   number: rank,
+  path: String(rank),
   parentId,
   requesterId: null,
   rank,

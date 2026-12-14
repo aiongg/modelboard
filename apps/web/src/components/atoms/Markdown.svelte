@@ -72,7 +72,10 @@
           const ref = inLink === 0 ? linkFile(text) : null;
           const code = `<code>${escapeHtml(text)}</code>`;
           if (ref) return anchor(ref, code);
-          const taskId = inLink === 0 && /^[A-Z]{2,4}-\d+$/.test(text) ? linkTask?.(text) : null;
+          const taskId =
+            inLink === 0 && /^[A-Z]{2,4}-[1-9]\d*(?:\.[1-9]\d*)*$/.test(text)
+              ? linkTask?.(text)
+              : null;
           return taskId ? taskAnchor(taskId, code) : code;
         },
         text(token) {

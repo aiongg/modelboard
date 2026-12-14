@@ -67,6 +67,7 @@ export class KyselySearchRepository implements SearchRepository {
         'tasks.title',
         'tasks.state',
         'tasks.number',
+        'tasks.path',
         'tasks.aliases',
         'projects.key',
       ])
@@ -84,7 +85,7 @@ export class KyselySearchRepository implements SearchRepository {
       const { text } = JSON.parse(data) as { text?: unknown };
       return typeof text === 'string' ? [text] : [];
     });
-    const key = task.key === null ? '' : `${task.key}-${String(task.number)} `;
+    const key = task.key === null ? '' : `${task.key}-${task.path ?? String(task.number)} `;
     // Earlier keys, such as those of tasks merged into this one, find it too.
     const aliases = (JSON.parse(task.aliases) as unknown[]).filter(
       (a): a is string => typeof a === 'string',

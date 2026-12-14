@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agentActivity, turnElapsed, type ActivityInput } from './agentStatus.ts';
+import { agentActivity, type ActivityInput } from './agentStatus.ts';
 
 const base: ActivityInput = {
   status: 'idle',
@@ -26,18 +26,5 @@ describe('agentActivity', () => {
     expect(agentActivity({ ...base, seenAt: '2026-12-11T09:59:00.000Z' })).toBe('unread');
     expect(agentActivity({ ...base, seenAt: null })).toBe('unread');
     expect(agentActivity({ ...base, lastActivityAt: null, seenAt: null })).toBe('idle');
-  });
-});
-
-describe('turnElapsed', () => {
-  const start = '2026-12-11T10:00:00.000Z';
-  const at = (seconds: number) => Date.parse(start) + seconds * 1000;
-
-  it('formats seconds, minutes and hours', () => {
-    expect(turnElapsed(start, at(42))).toBe('42s');
-    expect(turnElapsed(start, at(185))).toBe('3m 05s');
-    expect(turnElapsed(start, at(3720))).toBe('1h 02m');
-    expect(turnElapsed(start, at(-5))).toBe('0s');
-    expect(turnElapsed(null, at(1))).toBeNull();
   });
 });

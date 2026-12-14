@@ -5,6 +5,7 @@ import {
   NOTE_DEFAULT_DATA,
   newItemId,
   taskKey,
+  childPath,
   newTaskEventId,
   CLOSED_TASKS_MAX,
   TASK_BRIEF_EXCERPT_MAX,
@@ -114,6 +115,104 @@ const stopAgain = async (
 
 /** Unique values, first occurrence first. */
 const unique = <T>(values: readonly T[]): T[] => [...new Set(values)];
+
+/** What follows the project key in the task's key. */
+const pathOf = (task: Pick<Task, 'number' | 'path'>): string => task.path ?? String(task.number);
+
+/** `aliases` with `key` first, without `current`, within the cap. */
+const withAlias = (aliases: readonly string[], key: string, current: string): string[] =>
+  unique([key, ...aliases])
+    .filter((alias) => alias !== current)
+    .slice(0, TASK_LABELS_MAX);
+
+/**
+ * The number, path and aliases of `task`, under its current parent, once it moves under `parent`
+ * (null: top level). A top-level task takes the project's next number; a sub-task its parent's
+ * next sub-task number. Its earlier key becomes an alias.
+ */
+const placement = async (
+  r: Repositories,
+  task: Task,
+  parent: Task | null,
+  projectKey: string,
+): Promise<Pick<Task, 'number' | 'path' | 'aliases'>> => {
+  let number: number;
+  let path: string;
+  if (parent === null) {
+    const taken = await r.projects.takeTaskNumber(task.projectId);
+    if (taken === undefined) throw new NotFoundError('project', task.projectId);
+    number = taken;
+    path = String(number);
+  } else {
+    const [child, sub] = await Promise.all([
+      r.tasks.takeChildNumber(parent.id),
+      task.parentId === null ? r.projects.takeSubtaskNumber(task.projectId) : task.number,
+    ]);
+    if (child === undefined) throw new NotFoundError('task', parent.id);
+    if (sub === undefined) throw new NotFoundError('project', task.projectId);
+    number = sub;
+    path = childPath(pathOf(parent), child);
+  }
+  const before = taskKey(projectKey, task);
+  const after = taskKey(projectKey, { number, path });
+  return { number, path, aliases: withAlias(task.aliases, before, after) };
+};
+
+/**
+ * After tasks moved, saved, the paths below `root` follow them at every depth, keeping each
+ * sub-task's number under its parent; each earlier key becomes an alias. `before` has the paths
+ * the moved tasks had. A sub-task whose path does not match its parent's, such as one a worker on
+ * an earlier release moved, takes a new number.
+ */
+const repathBelow = async (
+  r: Repositories,
+  out: Published,
+  root: Task,
+  before: ReadonlyMap<TaskId, string>,
+  projectKey: string,
+  now: Timestamp,
+): Promise<void> => {
+  const below = await r.tasks.findByIds(await r.tasks.descendantIds(root.id));
+  const children = new Map<TaskId, Task[]>();
+  for (const task of below) {
+    if (task.parentId === null) continue;
+    children.set(task.parentId, [...(children.get(task.parentId) ?? []), task]);
+  }
+  const queue = [{ task: root, oldPath: before.get(root.id) ?? pathOf(root) }];
+  for (let item = queue.shift(); item; item = queue.shift()) {
+    const newPath = pathOf(item.task);
+    const segment = (path: string | null, prefix: string): string | undefined => {
+      if (!path?.startsWith(`${prefix}.`)) return undefined;
+      const rest = path.slice(prefix.length + 1);
+      return /^\d+$/.test(rest) ? rest : undefined;
+    };
+    for (const child of children.get(item.task.id) ?? []) {
+      const childOld = pathOf(child);
+      let path: string;
+      if (segment(child.path, newPath) !== undefined) {
+        path = childOld;
+      } else {
+        const kept = segment(child.path, item.oldPath);
+        const n = kept === undefined ? await r.tasks.takeChildNumber(item.task.id) : Number(kept);
+        if (n === undefined) throw new NotFoundError('task', item.task.id);
+        path = childPath(newPath, n);
+      }
+      let next = child;
+      if (path !== childOld) {
+        const before = taskKey(projectKey, child);
+        next = {
+          ...child,
+          path,
+          aliases: withAlias(child.aliases, before, taskKey(projectKey, { ...child, path })),
+          updatedAt: now,
+        };
+        await r.tasks.update(next);
+        upserted(out, next);
+      }
+      queue.push({ task: next, oldPath: before.get(child.id) ?? childOld });
+    }
+  }
+};
 
 const sameAnswer = (a: AskAnswer, b: AskAnswer): boolean =>
   a.optionId === b.optionId && a.text === b.text;
@@ -304,12 +403,16 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
           throw new InvalidInputError('A dependency is not a task');
         }
         if (briefTaken) throw new ConflictError('item', briefTaken.item.id, 'id already used');
-        const number = await r.projects.takeTaskNumber(projectId);
+        const [number, child] = await Promise.all([
+          parent ? r.projects.takeSubtaskNumber(projectId) : r.projects.takeTaskNumber(projectId),
+          parent ? r.tasks.takeChildNumber(parent.id) : undefined,
+        ]);
         if (number === undefined) throw new NotFoundError('project', projectId);
         const task: Task = {
           id: input.id,
           projectId,
           number,
+          path: parent && child !== undefined ? childPath(pathOf(parent), child) : String(number),
           parentId,
           requesterId: session?.taskId ?? null,
           rank: input.rank ?? (maxRank ?? 0) + 1,
@@ -378,22 +481,29 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
           Object.entries(fields).filter(([, value]) => value !== undefined),
         ) as Partial<Task>;
         let task: Task = { ...existing, ...changed, updatedAt: now };
+        let moved = false;
         if (parentId !== undefined && parentId !== existing.parentId) {
+          let parent: Task | null = null;
           if (parentId !== null) {
-            const [parent, above] = await Promise.all([
+            const [found, above] = await Promise.all([
               r.tasks.findById(parentId),
               r.tasks.ancestorIds(parentId),
             ]);
-            if (parent?.projectId !== existing.projectId) {
+            if (found?.projectId !== existing.projectId) {
               throw new InvalidInputError(`Parent ${parentId} is not a task of this project`);
             }
             if (parentId === id || above.includes(id)) {
               throw new ConflictError('task', id, 'a task cannot go under itself');
             }
+            parent = found;
           }
-          const maxRank =
-            rank === undefined ? await r.tasks.maxRank(existing.projectId, parentId) : null;
-          task = { ...task, parentId, rank: rank ?? (maxRank ?? 0) + 1 };
+          const [maxRank, project] = await Promise.all([
+            rank === undefined ? r.tasks.maxRank(existing.projectId, parentId) : null,
+            r.projects.findById(existing.projectId),
+          ]);
+          const place = await placement(r, task, parent, project?.key ?? '');
+          task = { ...task, ...place, parentId, rank: rank ?? (maxRank ?? 0) + 1 };
+          moved = true;
           await journal(
             r,
             out,
@@ -408,6 +518,11 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
         }
         await r.tasks.update(task);
         upserted(out, task);
+        if (moved) {
+          const project = await r.projects.findById(task.projectId);
+          const before = new Map([[task.id, pathOf(existing)]]);
+          await repathBelow(r, out, task, before, project?.key ?? '', now);
+        }
         return task;
       }),
 
@@ -530,7 +645,7 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
           const open = below.filter((t) => t.lifecycle === 'open');
           if (open.length > 0) {
             const project = await r.projects.findById(task.projectId);
-            const summary = `Closed with ${taskKey(project?.key ?? '', task.number)}`;
+            const summary = `Closed with ${taskKey(project?.key ?? '', task)}`;
             for (const child of open) {
               const closed: Task = {
                 ...child,
@@ -643,8 +758,19 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
             r.tasks.maxRank(target.projectId, target.id),
           ]);
         const now = clock.now();
-        const sourceKey = taskKey(project?.key ?? '', source.number);
-        const targetKey = taskKey(project?.key ?? '', target.number);
+        const projectKey = project?.key ?? '';
+        const sourceKey = taskKey(projectKey, source);
+        const takesPlace = aboveTarget.includes(source.id) && target.parentId !== source.parentId;
+        // A target that takes the source's place gets a key there.
+        const place = takesPlace
+          ? await placement(
+              r,
+              target,
+              source.parentId === null ? null : await mustFind(r, source.parentId),
+              projectKey,
+            )
+          : target;
+        const targetKey = taskKey(projectKey, place);
 
         // The journal moves first: the lines written below belong where they are written.
         await r.taskEvents.moveToTask(source.id, target.id);
@@ -654,7 +780,9 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
           target.requesterId === source.id ? source.requesterId : target.requesterId;
         let next: Task = {
           ...target,
-          aliases: unique([sourceKey, ...target.aliases, ...source.aliases])
+          number: place.number,
+          path: place.path,
+          aliases: unique([sourceKey, ...place.aliases, ...source.aliases])
             .filter((alias) => alias !== targetKey)
             .slice(0, TASK_LABELS_MAX),
           labels: unique([...target.labels, ...source.labels]).slice(0, TASK_LABELS_MAX),
@@ -665,7 +793,7 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
           lastTurn: target.lastTurn ?? source.lastTurn,
           updatedAt: now,
         };
-        if (aboveTarget.includes(source.id) && target.parentId !== source.parentId) {
+        if (takesPlace) {
           next = { ...next, parentId: source.parentId, rank: source.rank };
           await journal(
             r,
@@ -688,6 +816,7 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
           const child = known.parentId === source.id;
           moved.set(task.id, {
             ...known,
+            ...(child && (await placement(r, known, next, projectKey))),
             parentId: child ? target.id : known.parentId,
             rank: child ? ++rank : known.rank,
             requesterId: known.requesterId === source.id ? target.id : known.requesterId,
@@ -880,6 +1009,10 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
         );
         await r.tasks.update(next);
         upserted(out, next);
+        const before = new Map(
+          [target, ...children].map((t): [TaskId, string] => [t.id, pathOf(t)]),
+        );
+        await repathBelow(r, out, next, before, projectKey, now);
         await journal(
           r,
           out,

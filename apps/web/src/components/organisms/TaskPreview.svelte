@@ -1,15 +1,15 @@
 <script lang="ts">
   import type { ProjectColor, TaskStatus } from '@modelboard/shared';
-  import { TASK_STATUS_LABEL } from '../../lib/core/taskFeed.ts';
+  import { taskState } from '../../lib/core/statusState.ts';
   import Markdown from '../atoms/Markdown.svelte';
   import ProjectKey from '../atoms/ProjectKey.svelte';
-  import TaskStatusIcon from '../atoms/TaskStatusIcon.svelte';
+  import StatusIcon from '../atoms/StatusIcon.svelte';
 
   /** Another task (a sub-task, a dependency) previewed in the context rail. */
   interface Props {
     projectKey: string;
     color: ProjectColor;
-    number: number;
+    path: string;
     title: string;
     status: TaskStatus;
     /** Its last report. */
@@ -18,18 +18,15 @@
     brief: string | null;
   }
 
-  let { projectKey, color, number, title, status, state, brief }: Props = $props();
+  let { projectKey, color, path, title, status, state, brief }: Props = $props();
 </script>
 
 <div class="preview">
   <h3 class="title">
-    <ProjectKey {projectKey} {color} {number} />
+    <ProjectKey {projectKey} {color} {path} />
     <span>{title}</span>
+    <StatusIcon state={taskState(status)} />
   </h3>
-  <p class="status">
-    <TaskStatusIcon {status} size={14} />
-    {TASK_STATUS_LABEL[status]}
-  </p>
   {#if state}
     <div class="text"><Markdown source={state} /></div>
   {/if}
@@ -50,20 +47,11 @@
 
   .title {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: var(--space-2);
     margin: 0;
     font-size: var(--text-chat);
     font-weight: var(--weight-medium);
-  }
-
-  .status {
-    display: flex;
-    align-items: center;
-    gap: var(--space-1);
-    margin: 0;
-    color: var(--color-ink-muted);
-    font-size: var(--text-sm);
   }
 
   .text {

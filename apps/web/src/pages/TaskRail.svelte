@@ -2,10 +2,10 @@
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import {
     catchupRefreshing,
-    isTaskUnread,
+    parseTaskKey,
+    taskPath as pathOfTask,
     type AgentEntry,
     type AgentId,
-    type AgentStatus,
     type BoardItem,
     type DiffData,
     type FeedAgent,
@@ -13,6 +13,7 @@
     type NoteItem,
     type Task,
     type TaskId,
+    taskPath as taskPathOf,
   } from '@modelboard/shared';
   import { untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
@@ -29,7 +30,6 @@
     RailNoteView,
     RailTaskRow,
     RailTarget,
-    StatusTone,
   } from '../components/types.ts';
   import { catchupShape } from '../lib/core/catchup.ts';
   import { itemLabel } from '../lib/core/itemChips.ts';
@@ -42,6 +42,7 @@
   } from '../lib/core/taskRail.ts';
   import type { WrittenItem } from '../lib/core/boardWrites.ts';
   import { groupTranscript, type AttachedItem } from '../lib/core/transcript.ts';
+  import { chatState } from '../lib/core/statusState.ts';
   import { formatAge, formatElapsed } from '../lib/core/usage.ts';
   import { taskChatPath, taskPath } from '../lib/routing/routes.ts';
   import {
@@ -126,7 +127,7 @@
     return {
       id: s.id,
       title: s.title,
-      ...CHAT_STATUS[s.status],
+      state: chatState(s.status, s.closedAt !== null),
       age: formatAge(now - Date.parse(s.lastActivityAt ?? s.createdAt)),
       current: s.id === shownChat,
     };
@@ -139,14 +140,6 @@
   function sessionName(id: AgentId): string {
     return sessions.find((s) => s.id === id)?.title ?? agents.get(id)?.title ?? 'Agent';
   }
-
-  const CHAT_STATUS: Record<AgentStatus, { status: string; tone: StatusTone }> = {
-    idle: { status: '', tone: 'idle' },
-    queued: { status: 'queued', tone: 'busy' },
-    running: { status: 'working', tone: 'busy' },
-    awaiting_permission: { status: 'needs you', tone: 'warning' },
-    error: { status: 'failed', tone: 'danger' },
-  };
 
   const ago = (at: string): string => formatElapsed(now - Date.parse(at));
 
@@ -164,16 +157,15 @@
   }
 
   function taskRow({ task: t, depth }: SubTaskRow): RailTaskRow {
-    const project = projects.all.get(t.projectId);
+    const project = projects.displayOf(t.projectId);
     const shown = tasks.task(t.id) ?? t;
     return {
       id: t.id,
       projectKey: project?.key ?? '?',
       color: project?.color ?? 'blue',
-      number: t.number,
+      path: taskPathOf(t),
       title: shown.title,
       status: tasks.status(shown),
-      unread: isTaskUnread(shown),
       depth,
       age: formatAge(now - Date.parse(shown.updatedAt)),
     };
@@ -235,12 +227,20 @@
   });
 
   /** `MD-58` to a task the rail knows: open here, or a sub-task or dependency of this one. */
+  /** A task's key, or an earlier key it keeps as an alias, among the tasks this page knows. */
   function linkTask(key: string): TaskId | null {
-    const [projectKey, number] = key.split('-');
-    const project = [...projects.all.values()].find((p) => p.key === projectKey);
-    if (!project) return null;
-    const known = [...tasks.open, ...(detail?.children ?? [])];
-    return known.find((t) => t.projectId === project.id && t.number === Number(number))?.id ?? null;
+    const parsed = parseTaskKey(key);
+    const project = [...projects.all.values()].find((p) => p.key === parsed?.projectKey);
+    if (!parsed || !project) return null;
+    const known = [...tasks.open, ...(detail?.children ?? [])].filter(
+      (t) => t.projectId === project.id,
+    );
+    return (
+      (
+        known.find((t) => pathOfTask(t) === parsed.path) ??
+        known.find((t) => t.aliases.includes(key))
+      )?.id ?? null
+    );
   }
 
   const actions: ContextRailActions = {
@@ -455,12 +455,12 @@
     {/if}
   {:else if current?.kind === 'task'}
     {@const other = otherTask(current.taskId)}
-    {@const project = other ? projects.all.get(other.projectId) : undefined}
+    {@const project = other ? projects.displayOf(other.projectId) : undefined}
     {#if other}
       <TaskPreview
         projectKey={project?.key ?? '?'}
         color={project?.color ?? 'blue'}
-        number={other.number}
+        path={taskPathOf(other)}
         title={other.title}
         status={tasks.status(other)}
         state={other.state}

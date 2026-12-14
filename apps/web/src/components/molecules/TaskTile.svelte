@@ -7,9 +7,10 @@
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
   import ProjectKey from '../atoms/ProjectKey.svelte';
-  import TaskStatusIcon from '../atoms/TaskStatusIcon.svelte';
+  import StatusIcon from '../atoms/StatusIcon.svelte';
   import type { TaskTileView } from '../types.ts';
   import { DRAG_IGNORE_ATTR } from '../../lib/actions/boardDrag.ts';
+  import { taskState } from '../../lib/core/statusState.ts';
 
   /**
    * A task or chat pinned to the board: key, title, status, state (or a to-do's note) and a
@@ -51,16 +52,17 @@
   <button type="button" class="open" onclick={onOpen}>
     {#if tile}
       <span class="top">
-        <ProjectKey projectKey={tile.projectKey} color={tile.color} number={tile.number} />
+        <ProjectKey projectKey={tile.projectKey} color={tile.color} path={tile.path} />
         {#if tile.ref.kind === 'chat'}
           <span class="kind"><Icon icon={MessageSquare} size={12} />Chat</span>
         {/if}
+        {#if tile.machineName}<span class="machine">{tile.machineName}</span>{/if}
         <span class="marks">
           <ActivityTime at={tile.activityAt} />
           {#if tile.starred}
             <span class="star" title="Starred"><Icon icon={Star} size={14} filled /></span>
           {/if}
-          <TaskStatusIcon status={tile.status} unread={tile.unread} />
+          <StatusIcon state={taskState(tile.status)} />
         </span>
       </span>
       <span class="title">{tile.title}</span>
@@ -87,6 +89,11 @@
 </div>
 
 <style>
+  .machine {
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+  }
+
   .tile {
     position: relative;
     width: 100%;

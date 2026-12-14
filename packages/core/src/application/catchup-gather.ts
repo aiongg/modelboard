@@ -295,7 +295,10 @@ export const gatherCatchup = async (
     repos.tasks.listChildren([taskId]),
     repos.items.listByTasks([taskId]),
   ]);
-  const keyOf = (t: Task): string => taskKey(project?.key ?? '', t.number);
+  const keyOf = (t: Task): string => {
+    const key = taskKey(project?.key ?? '', t);
+    return t.aliases.length === 0 ? key : `${key} (also ${t.aliases.join(', ')})`;
+  };
 
   const childCatchups = new Map(
     (children.length === 0 ? [] : await repos.taskCatchups.findMany(children.map((c) => c.id)))

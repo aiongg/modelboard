@@ -8,6 +8,7 @@ import {
   mkdir,
   open,
   readdir,
+  readFile,
   realpath,
   rm,
   stat,
@@ -213,6 +214,33 @@ export class NodeFileSystem implements FileSystem {
       return true;
     } catch {
       return false;
+    }
+  }
+
+  async gitRemoteUrls(path: string): Promise<string[]> {
+    try {
+      let gitDir = join(path, '.git');
+      // A worktree's `.git` is a file naming its own directory; the remotes live in the main one.
+      const pointer = /^gitdir:\s*(.+)$/m.exec(await readFile(gitDir, 'utf8').catch(() => ''));
+      if (pointer?.[1]) {
+        gitDir = resolve(path, pointer[1].trim());
+        const common = await readFile(join(gitDir, 'commondir'), 'utf8').catch(() => '');
+        if (common.trim() !== '') gitDir = resolve(gitDir, common.trim());
+      }
+      const config = await readFile(join(gitDir, 'config'), 'utf8');
+      const urls: string[] = [];
+      let inRemote = false;
+      for (const line of config.split('\n')) {
+        const section = /^\s*\[(.*)\]\s*$/.exec(line);
+        if (section) inRemote = /^remote\s+"/.test(section[1] ?? '');
+        else if (inRemote) {
+          const url = /^\s*url\s*=\s*(.+?)\s*$/.exec(line);
+          if (url?.[1]) urls.push(url[1]);
+        }
+      }
+      return urls;
+    } catch {
+      return [];
     }
   }
 

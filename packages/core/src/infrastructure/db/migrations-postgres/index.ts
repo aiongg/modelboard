@@ -10,7 +10,8 @@ import * as search from './0015_search.ts';
 import * as closeWindowlessChats from '../migrations/0016_close_windowless_chats.ts';
 import * as taskMergedInto from '../migrations/0017_task_merged_into.ts';
 import * as taskChats from '../migrations/0018_task_chats.ts';
-import * as taskCatchups from './0019_task_catchups.ts';
+import * as taskPaths from '../migrations/0019_task_paths.ts';
+import * as taskCatchups from './0020_task_catchups.ts';
 
 /**
  * PostgreSQL's migrations. The baseline creates what SQLite's 0001-0008 end in; later migrations
@@ -28,5 +29,6 @@ export const postgresMigrations: Record<string, Migration> = {
   '0016_close_windowless_chats': closeWindowlessChats,
   '0017_task_merged_into': taskMergedInto,
   '0018_task_chats': taskChats,
-  '0019_task_catchups': taskCatchups,
+  '0019_task_paths': taskPaths,
+  '0020_task_catchups': taskCatchups,
 };

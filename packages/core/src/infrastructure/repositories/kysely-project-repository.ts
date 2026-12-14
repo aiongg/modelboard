@@ -12,6 +12,7 @@ const toEntity = (row: Selectable<ProjectsTable>): Project =>
     tabIndex: row.tab_index,
     key: row.key,
     color: row.color,
+    remotes: [],
     createdAt: row.created_at,
     lastOpenedAt: row.last_opened_at,
   });
@@ -87,6 +88,16 @@ export class KyselyProjectRepository implements ProjectRepository {
       .returning('next_task_number')
       .executeTakeFirst();
     return row && row.next_task_number - 1;
+  }
+
+  async takeSubtaskNumber(id: ProjectId): Promise<number | undefined> {
+    const row = await this.db
+      .updateTable('projects')
+      .set((eb) => ({ next_subtask_number: eb('next_subtask_number', '+', 1) }))
+      .where('id', '=', id)
+      .returning('next_subtask_number')
+      .executeTakeFirst();
+    return row && row.next_subtask_number - 1;
   }
 
   async maxTabIndex(): Promise<number | null> {

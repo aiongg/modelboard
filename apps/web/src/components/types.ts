@@ -35,6 +35,7 @@ import type { WrittenItem } from '../lib/core/boardWrites.ts';
 import type { FileRef } from '../lib/core/fileRefs.ts';
 import type { ItemChip } from '../lib/core/itemChips.ts';
 import type { Loadable } from '../lib/core/loadable.ts';
+import type { StatusState } from '../lib/core/statusState.ts';
 import type { FileShown } from '../lib/state/filesStore.svelte.ts';
 import type { ColdLimits } from '../lib/core/pickup.ts';
 import type { OpenInRail, RailTarget } from '../lib/core/railStack.ts';
@@ -395,15 +396,16 @@ export interface NavItemView {
   /** `navKey`: unique across tasks and chats. */
   readonly id: string;
   readonly ref: BoardSlotRef;
+  /** The project that stands for the task's group, whose key and colour it shows. */
   readonly projectId: ProjectId;
   readonly projectKey: string;
   readonly color: ProjectColor;
-  /** The task's number; null for a chat. */
-  readonly number: number | null;
+  /** The machine it runs on, when not this instance. */
+  readonly machineName: string | null;
+  /** The task's path after the project key; null for a chat. */
+  readonly path: string | null;
   readonly title: string;
   readonly status: TaskStatus;
-  /** A report the owner has not opened. */
-  readonly unread: boolean;
   /** On the board. */
   readonly pinned: boolean;
   /** ISO time of the last activity, as Recent orders by. */
@@ -428,8 +430,8 @@ export type SearchResultView =
       readonly taskId: TaskId;
       readonly projectKey: string;
       readonly color: ProjectColor;
-      /** The task's number. */
-      readonly number: number | null;
+      /** The task's path after the project key; null for a chat. */
+      readonly path: string | null;
       readonly title: string;
       readonly snippet: string;
     };
@@ -484,7 +486,7 @@ export interface ClosedTaskView {
   readonly id: TaskId;
   readonly projectKey: string;
   readonly color: ProjectColor;
-  readonly number: number;
+  readonly path: string;
   readonly title: string;
   readonly outcome: 'done' | 'dropped';
   readonly closedBy: ClosedBy;
@@ -518,10 +520,9 @@ export interface RailTaskRow {
   readonly id: TaskId;
   readonly projectKey: string;
   readonly color: ProjectColor;
-  readonly number: number;
+  readonly path: string;
   readonly title: string;
   readonly status: TaskStatus;
-  readonly unread: boolean;
   /** How deep it sits under the shown task; 0 for a direct sub-task. */
   readonly depth: number;
   /** "3h": since it last changed. */
@@ -543,9 +544,7 @@ export interface RailCardRow {
 export interface RailChatRow {
   readonly id: AgentId;
   readonly title: string;
-  /** "working", "needs you", "failed"; idle chats show none. */
-  readonly status: string;
-  readonly tone: StatusTone;
+  readonly state: StatusState;
   /** Since its last activity: "5m". */
   readonly age: string;
   /** The chat the middle column shows. */
@@ -609,6 +608,6 @@ export interface NewChatTaskView {
   readonly id: TaskId;
   readonly projectKey: string;
   readonly color: ProjectColor;
-  readonly number: number;
+  readonly path: string;
   readonly title: string;
 }

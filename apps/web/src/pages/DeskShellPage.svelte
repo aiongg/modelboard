@@ -188,9 +188,9 @@
       payload: (): BoardDragPayload => ({
         ref: item.ref,
         label:
-          item.number === null
+          item.path === null
             ? `${item.projectKey} ${item.title}`
-            : `${item.projectKey}-${String(item.number)} ${item.title}`,
+            : `${item.projectKey}-${item.path} ${item.title}`,
       }),
       onMove: (payload, point) => {
         incoming = { ref: payload.ref, over: slotAt(point) };
