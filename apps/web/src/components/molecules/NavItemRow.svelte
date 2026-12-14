@@ -61,7 +61,9 @@
   <span class="title">{item.title}</span>
   {#if item.machineName}<span class="machine">{item.machineName}</span>{/if}
   {#if item.pinned}
-    <span class="pin" title="Pinned" role="img" aria-label="Pinned"><Icon icon={Pin} size={14} /></span>
+    <span class="pin" title="Pinned" role="img" aria-label="Pinned">
+      <Icon icon={Pin} size={14} />
+    </span>
   {/if}
   <ActivityTime at={item.activityAt} />
   <StatusIcon state={taskState(item.status)} />

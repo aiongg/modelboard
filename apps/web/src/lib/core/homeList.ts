@@ -42,7 +42,10 @@ export interface ProjectChoice {
  * The project filter's list, most recently opened first; with a query, only the projects whose
  * name or key holds each of its words.
  */
-export const projectChoices = <P extends ProjectChoice>(projects: readonly P[], query: string): P[] => {
+export const projectChoices = <P extends ProjectChoice>(
+  projects: readonly P[],
+  query: string,
+): P[] => {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   return projects
     .filter((p) => {
