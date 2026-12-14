@@ -710,12 +710,12 @@ describe('session start rate', () => {
         { sessionId: newAgentId(), messageId: newMessageId() },
         actor,
       );
-    const next = kids[STARTS_PER_TREE_PER_HOUR] as TaskId;
+    const [next, other] = kids.slice(STARTS_PER_TREE_PER_HOUR) as [TaskId, TaskId];
     await expect(start(next, agent)).rejects.toThrow(
       /20 tasks of this tree started in the last hour/,
     );
     // The owner's start is exempt.
-    await start(kids[STARTS_PER_TREE_PER_HOUR + 1] as TaskId, 'owner');
+    await start(other, 'owner');
     // At minute 61 the oldest start (minute 0) is over an hour old.
     nowMinute = 61;
     await start(next, agent);
