@@ -10,6 +10,7 @@ describe('rail routes', () => {
   it('round-trips every rail target through the query string', () => {
     const targets: RailTarget[] = [
       { kind: 'card', cardId: id as ItemId },
+      { kind: 'card', cardId: id as ItemId, taskId: agentId as string as TaskId },
       { kind: 'task', taskId: id as TaskId },
       { kind: 'session', agentId },
       { kind: 'step', agentId, toolUseId: 'toolu_01' },

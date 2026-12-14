@@ -1,5 +1,6 @@
 import { diffLabel, fileName, noteFirstLine, selectionRange } from '@modelboard/shared';
-import type { BoardItem, ItemId, ItemKind } from '@modelboard/shared';
+import type { BoardItem, ItemId, ItemKind, TaskId } from '@modelboard/shared';
+import type { RailTarget } from './railStack.ts';
 import type { WrittenItem } from './boardWrites.ts';
 import type { AttachedItem } from './transcript.ts';
 
@@ -83,3 +84,28 @@ export const writtenChip = (written: WrittenItem, current: ItemLabel | null): It
   title: current?.title ?? written.title ?? REMOVED_TITLE,
   onBoard: current !== null,
 });
+
+/**
+ * Where a chip opens its item: in the shown page's context rail, whichever task the item belongs
+ * to (`home`, null when unknown); where there is no rail (a chat's page), on its task's page.
+ */
+export type ItemOpening =
+  | { readonly in: 'rail'; readonly target: RailTarget }
+  | { readonly in: 'task'; readonly taskId: TaskId; readonly itemId: ItemId }
+  | null;
+
+export const itemOpening = (
+  itemId: ItemId,
+  home: TaskId | null,
+  shown: TaskId | null,
+  hasRail: boolean,
+): ItemOpening => {
+  if (hasRail) {
+    const target: RailTarget =
+      home === null || home === shown
+        ? { kind: 'card', cardId: itemId }
+        : { kind: 'card', cardId: itemId, taskId: home };
+    return { in: 'rail', target };
+  }
+  return home === null ? null : { in: 'task', taskId: home, itemId };
+};

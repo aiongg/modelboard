@@ -5,6 +5,7 @@
   import AgentChat from '../components/organisms/AgentChat.svelte';
   import type { TranscriptTaskView } from '../components/types.ts';
   import { writtenTaskIds } from '../lib/core/boardWrites.ts';
+  import { itemOpening } from '../lib/core/itemChips.ts';
   import { chatViewPath, taskPath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
@@ -98,15 +99,16 @@
   });
 
   /**
-   * Opens a resource in the rail beside the chat; one of another task (a chat's go to the Notes
-   * to-do) on that task's page.
+   * Opens a resource in the rail beside the chat, whichever task it belongs to; a chat's page has
+   * no rail, so there on its task's page (a chat's resources are in the Notes to-do).
    */
   function openItem(itemId: ItemId) {
-    const home = tasks.card(itemId)?.taskId ?? null;
-    if (home !== null && (home !== ownTask || !task?.onOpenInRail)) {
-      router.navigate(`${taskPath(home)}?card=${itemId}`);
-    } else {
-      task?.onOpenInRail?.({ kind: 'card', cardId: itemId });
+    const home = tasks.card(itemId)?.taskId ?? board.items.get(itemId)?.taskId ?? null;
+    const openInRail = task?.onOpenInRail;
+    const opening = itemOpening(itemId, home, ownTask, openInRail !== undefined);
+    if (opening?.in === 'rail') openInRail?.(opening.target);
+    else if (opening?.in === 'task') {
+      router.navigate(`${taskPath(opening.taskId)}?card=${opening.itemId}`);
     }
   }
 

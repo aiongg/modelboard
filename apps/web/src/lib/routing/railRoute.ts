@@ -19,6 +19,7 @@ export const railSearch = (target: RailTarget | null): string => {
       break;
     case 'card':
       params.set('id', target.cardId);
+      if (target.taskId !== undefined) params.set('task', target.taskId);
       break;
     case 'task':
       params.set('id', target.taskId);
@@ -52,7 +53,11 @@ const targetOf = (params: URLSearchParams): RailTarget | null => {
   switch (kind) {
     case 'card': {
       const cardId = ItemId.safeParse(id);
-      return cardId.success ? { kind: 'card', cardId: cardId.data } : null;
+      if (!cardId.success) return null;
+      const taskId = TaskId.safeParse(params.get('task'));
+      return taskId.success
+        ? { kind: 'card', cardId: cardId.data, taskId: taskId.data }
+        : { kind: 'card', cardId: cardId.data };
     }
     case 'task': {
       const taskId = TaskId.safeParse(id);
