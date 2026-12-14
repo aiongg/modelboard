@@ -79,6 +79,8 @@ export interface AgentsTable {
   role: string | null;
   /** See migration 0016. */
   closed_at: string | null;
+  /** See migration 0022. */
+  forked_from: string | null;
   created_at: string;
   updated_at: string;
 }

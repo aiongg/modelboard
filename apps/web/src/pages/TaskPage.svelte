@@ -142,8 +142,10 @@
   /** The chat shown: the one chosen, else the newest open one, or the one a send is starting. */
   const sessionId = $derived.by((): AgentId | null => {
     if (chosen === 'new') return null;
+    // A fork made here shows before the server has it.
     const own = (id: AgentId) =>
       tasks.agent(id)?.taskId === taskId ||
+      agents.get(id)?.taskId === taskId ||
       tasks.detail(taskId)?.sessions.some((s) => s.id === id) === true ||
       starting?.sessionId === id;
     if (chosen !== null && own(chosen)) return chosen;

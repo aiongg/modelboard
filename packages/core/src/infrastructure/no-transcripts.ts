@@ -5,4 +5,5 @@ export const NO_TRANSCRIPTS: TranscriptReader = {
   listFirst: () => Promise.resolve([]),
   listRecent: () => Promise.resolve([]),
   stepEntries: () => Promise.resolve([]),
+  findEntry: () => Promise.resolve(null),
 };

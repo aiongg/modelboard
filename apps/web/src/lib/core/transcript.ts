@@ -252,7 +252,11 @@ export const groupTranscript = ({
       })),
       source: entry.source,
       delivery,
-      pickedUpFrom: entry.pickup && { itemId: entry.pickup.itemId, title: entry.pickup.title },
+      // A fork's first message carries a note, not a pickup.
+      pickedUpFrom:
+        entry.pickup && !entry.pickup.fork
+          ? { itemId: entry.pickup.itemId, title: entry.pickup.title }
+          : null,
       handoff: entry.handoff ? (entry.manualHandoff ? 'manual' : 'automatic') : null,
       packet: isTaskPacket(entry.text) ? packetBrief(entry.text) : null,
     });

@@ -1,7 +1,13 @@
 <script lang="ts">
   import Gauge from '@lucide/svelte/icons/gauge';
+  import GitFork from '@lucide/svelte/icons/git-fork';
   import X from '@lucide/svelte/icons/x';
-  import type { AgentConfigFields, MessageId, PermissionRequestId } from '@modelboard/shared';
+  import type {
+    AgentConfigFields,
+    EntryId,
+    MessageId,
+    PermissionRequestId,
+  } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { whenVisible } from '../../lib/actions/visible.ts';
@@ -44,6 +50,8 @@
     header?: boolean;
     /** A task session's chat: approvals through asks, the context rail. */
     task?: TranscriptTaskView | undefined;
+    /** An entry to scroll to and mark, e.g. the message a fork links to. */
+    focus?: string | null;
   }
 
   let {
@@ -56,6 +64,7 @@
     trailing,
     header = true,
     task,
+    focus = null,
   }: Props = $props();
 
   const agent = $derived(chat.agent);
@@ -203,10 +212,28 @@
     onDecide={(requestId: PermissionRequestId, decision: 'allow' | 'deny') => {
       actions.onDecide(requestId, decision);
     }}
+    onFork={(entryId: EntryId) => {
+      actions.onFork(entryId);
+    }}
+    {focus}
+    header={chat.forkedFrom ? forkLine : undefined}
     footer={rowOffer && !askingNow ? offerRow : undefined}
-    empty={agent.pendingPickup ? waiting : undefined}
+    empty={agent.pendingPickup && !agent.pendingPickup.fork ? waiting : undefined}
     {task}
   />
+  {#snippet forkLine()}
+    {#if chat.forkedFrom}
+      <p class="fork-line">
+        <Icon icon={GitFork} size={14} />
+        <span>
+          Forked from
+          <button type="button" class="link" onclick={actions.onOpenForkedFrom}>
+            {chat.forkedFrom.title}
+          </button>
+        </span>
+      </p>
+    {/if}
+  {/snippet}
   {#snippet waiting()}
     {#if agent.pendingPickup}
       {@const from = agent.pendingPickup.itemId}
@@ -299,6 +326,35 @@
     min-height: 0;
     /* Focusable only so Escape reaches the chat after a click anywhere in it. */
     outline: none;
+  }
+
+  .fork-line {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    margin: 0;
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+
+  .fork-line .link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-ink);
+    font-size: inherit;
+    font-weight: var(--weight-medium);
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  @media (pointer: coarse) {
+    .fork-line .link {
+      min-height: 48px;
+    }
   }
 
   .footer {

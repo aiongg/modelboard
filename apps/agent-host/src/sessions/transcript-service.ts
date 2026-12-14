@@ -137,6 +137,15 @@ export class TranscriptService implements TranscriptReader {
     return ofKinds(await this.#merged(agentId), kinds).slice(-limit);
   }
 
+  /** The agent's whole transcript, in seq order. */
+  listAll(agentId: AgentId): Promise<AgentEntry[]> {
+    return this.#merged(agentId);
+  }
+
+  async findEntry(agentId: AgentId, entryId: EntryId): Promise<AgentEntry | null> {
+    return (await this.#merged(agentId)).find((e) => e.id === entryId) ?? null;
+  }
+
   /**
    * The entries of the subagent run that tool call `toolUseId` started, in file order; empty
    * when no session file of the agent holds that run.

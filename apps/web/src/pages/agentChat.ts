@@ -47,6 +47,7 @@ const placeholderAgent = (id: AgentId, projectId: ProjectId, settings: MachineSe
     context: null,
     handoff: null,
     pendingPickup: null,
+    forkedFrom: null,
     closedAt: null,
     createdAt: now,
     updatedAt: now,
@@ -129,6 +130,10 @@ export const agentChatData = (
     get commands() {
       return commands.get(projectId, (agents.get(id) ?? placeholder).account);
     },
+    get forkedFrom() {
+      const from = agents.get(id)?.forkedFrom;
+      return from ? { title: agents.get(from.agentId)?.title ?? from.title } : null;
+    },
   };
 };
 
@@ -145,7 +150,10 @@ export const quotaSources = (machines: MachinesStore) => ({
   ],
 });
 
-/** `onOpenChat` shows the new chat after a pickup. */
+/**
+ * `onOpenChat` shows the new chat after a pickup or a fork; `onOpenForkedFrom` the chat this one
+ * was forked from, at the message.
+ */
 export const agentChatActions = (
   agents: AgentsStore,
   board: BoardStore,
@@ -157,9 +165,11 @@ export const agentChatActions = (
   uploadActions: AgentUploadActions,
   links: Pick<AgentChatActions, 'linkFile' | 'onOpenFile'>,
   onNeedQuota: () => void,
+  onOpenForkedFrom: () => void,
 ): AgentChatActions => ({
   ...links,
   onNeedQuota,
+  onOpenForkedFrom,
   onLoad: () => {
     void agents.ensureEntries(id);
   },
@@ -178,6 +188,10 @@ export const agentChatActions = (
   },
   onPickUp: () => {
     const next = board.pickUp(id);
+    if (next) onOpenChat(next);
+  },
+  onFork: (entryId) => {
+    const next = board.fork(id, entryId);
     if (next) onOpenChat(next);
   },
   onHandOff: () => {

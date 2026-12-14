@@ -4,6 +4,7 @@ import type {
   BoardId,
   CreateAgentInput,
   CreateBoardItemInput,
+  ForkAgentInput,
   ItemId,
   PickUpAgentInput,
   UpdateBoardItemPatch,
@@ -45,6 +46,15 @@ export type SaveOp =
       readonly agent: Agent;
       readonly pickedUpFrom?: PickedUpFrom;
     }
+  | {
+      /** Creates the agent as a fork of `fromAgentId`, holding its conversation. */
+      readonly kind: 'forkAgent';
+      readonly projectId: ProjectId;
+      readonly fromAgentId: AgentId;
+      readonly input: ForkAgentInput;
+      /** The new agent as shown until the server has it, also after a reload. */
+      readonly agent: Agent;
+    }
   | { readonly kind: 'updateItem'; readonly itemId: ItemId; readonly patch: UpdateBoardItemPatch }
   | { readonly kind: 'deleteItem'; readonly itemId: ItemId };
 
@@ -68,6 +78,8 @@ export interface SaveQueueOptions {
   readonly baseRetryMs?: number;
   readonly maxRetryMs?: number;
   readonly onPermanentFailure?: (op: SaveOp, error: unknown) => void;
+  /** Hears of each op the server took. */
+  readonly onSaved?: (op: SaveOp) => void;
   /** Keeps unfinished ops (by item id) across reloads; the constructor sends what it holds. */
   readonly journal?: KeyedStorage<SaveOp[]>;
 }
@@ -102,7 +114,9 @@ const defaultSchedule: Schedule = (fn, ms) => {
 
 /** The lane of the op: the item it writes, or the agent it creates. */
 export const laneOf = (op: SaveOp): string =>
-  op.kind === 'createAgent' || op.kind === 'pickUpAgent' ? op.input.agentId : op.itemId;
+  op.kind === 'createAgent' || op.kind === 'pickUpAgent' || op.kind === 'forkAgent'
+    ? op.input.agentId
+    : op.itemId;
 
 /** Folds `next` into `prev` when one request can carry both; PATCH carries absolute values. */
 export const coalesce = (prev: SaveOp, next: SaveOp): SaveOp | null => {
@@ -128,6 +142,7 @@ export const coalesce = (prev: SaveOp, next: SaveOp): SaveOp | null => {
     }
     case 'createAgent':
     case 'pickUpAgent':
+    case 'forkAgent':
     case 'deleteItem':
       return null;
   }
@@ -150,6 +165,7 @@ export class SaveQueue {
   readonly #baseRetryMs: number;
   readonly #maxRetryMs: number;
   readonly #onPermanentFailure: ((op: SaveOp, error: unknown) => void) | undefined;
+  readonly #onSaved: ((op: SaveOp) => void) | undefined;
   readonly #journal: KeyedStorage<SaveOp[]> | undefined;
   readonly #lanes = new Map<string, Lane>();
   readonly #listeners = new Set<(status: SyncStatus) => void>();
@@ -162,6 +178,7 @@ export class SaveQueue {
     this.#baseRetryMs = options.baseRetryMs ?? 500;
     this.#maxRetryMs = options.maxRetryMs ?? 30_000;
     this.#onPermanentFailure = options.onPermanentFailure;
+    this.#onSaved = options.onSaved;
     this.#journal = options.journal;
     for (const [key, ops] of this.#journal?.loadAll() ?? []) {
       const lane = this.#lane(key);
@@ -321,6 +338,7 @@ export class SaveQueue {
         lane.inFlight = null;
         lane.failures = 0;
         this.#lastError = null;
+        this.#onSaved?.(op);
         this.#pump(key, lane);
         this.#persist(key);
         this.#emit();
@@ -369,6 +387,9 @@ export class SaveQueue {
         return;
       case 'pickUpAgent':
         await this.#gateway.pickUpAgent(op.fromAgentId, op.input);
+        return;
+      case 'forkAgent':
+        await this.#gateway.forkAgent(op.fromAgentId, op.input);
         return;
       case 'updateItem':
         await this.#gateway.updateItem(op.itemId, op.patch);

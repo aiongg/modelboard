@@ -1,5 +1,6 @@
 import {
   AgentId,
+  EntryId,
   HistoryConversationId,
   ItemId,
   MachineId,
@@ -184,6 +185,19 @@ export const taskChatPath = (taskId: TaskId, chat: AgentId | 'new'): string =>
   `${taskPath(taskId)}?chat=${chat}`;
 
 export const chatViewPath = (agentId: AgentId): string => routePath({ kind: 'chatView', agentId });
+
+/**
+ * A chat's or task's path with the message to scroll to and mark (`?entry=`): a chat view, or a
+ * task with one of its chats in the middle.
+ */
+export const atEntry = (path: string, entryId: EntryId): string =>
+  `${path}${path.includes('?') ? '&' : '?'}entry=${encodeURIComponent(entryId)}`;
+
+/** The message a chat's address asks to scroll to (`?entry=`); null when none. */
+export const entryOfSearch = (search: string): EntryId | null => {
+  const entry = EntryId.safeParse(new URLSearchParams(search).get('entry'));
+  return entry.success ? entry.data : null;
+};
 
 /** What the new chat screen shows chosen; the query keeps it across a reload. */
 export interface NewChatChoice {

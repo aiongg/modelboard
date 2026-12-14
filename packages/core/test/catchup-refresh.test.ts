@@ -107,6 +107,7 @@ const reader: TranscriptReader = {
     ),
   listRecent: () => Promise.reject(new Error('not used')),
   stepEntries: (_agentId, toolUseId) => Promise.resolve(steps.get(toolUseId) ?? []),
+  findEntry: () => Promise.reject(new Error('not used')),
 };
 
 const summarizer: Summarizer = {
@@ -167,6 +168,7 @@ const chat = async (taskId: TaskId, entries: (id: AgentId) => AgentEntry[]): Pro
     context: null,
     handoff: null,
     pendingPickup: null,
+    forkedFrom: null,
     closedAt: null,
     createdAt: now,
     updatedAt: now,

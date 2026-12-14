@@ -40,6 +40,11 @@ export interface AgentHostClient extends TranscriptReader {
   reloadConfig(agentId: AgentId): Promise<void>;
   /** Stops the agent: its turn ends and its worker exits. */
   stop(agentId: AgentId): Promise<void>;
+  /**
+   * Puts the fork's conversation in place (`Agent.forkedFrom`): its Claude session and the
+   * original's marks before the message. Resolves once done; a repeat does nothing.
+   */
+  forkTranscript(agentId: AgentId): Promise<void>;
   /** A task event the api's own writes produced, for the host's task routing. */
   taskEvent(event: HostEvent): Promise<void>;
   /** The agent's transcript entries with seq above `after`, one page. */

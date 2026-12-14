@@ -9,6 +9,7 @@ import {
 import {
   ApiErrorBody,
   CatchupRefreshResponse,
+  FindEntryResponse,
   HostEvent,
   internalPaths,
   InternalSummarizeResponse,
@@ -22,6 +23,7 @@ import type {
   AgentEntry,
   AgentEntryKind,
   AgentId,
+  EntryId,
   InternalMessageInput,
   InternalPermissionInput,
   InternalSummarizeInput,
@@ -43,6 +45,8 @@ const LISTING_TIMEOUT_MS = 70_000;
 const SUMMARIZE_TIMEOUT_MS = 100_000;
 /** A refresh answers once it has read the task's transcripts, which may be many. */
 const CATCHUP_TIMEOUT_MS = 60_000;
+/** A fork copies the original's session file in a child process. */
+const FORK_TIMEOUT_MS = 60_000;
 const RECONNECT_MIN_MS = 500;
 const RECONNECT_MAX_MS = 10_000;
 /** No byte (not even a heartbeat) for this long means the stream is dead. */
@@ -148,6 +152,12 @@ export class UnixSocketAgentHostClient implements AgentHostClient {
     return this.#command(internalPaths.taskEvents(), event);
   }
 
+  async forkTranscript(agentId: AgentId): Promise<void> {
+    const path = internalPaths.agentFork(agentId);
+    const reply = await this.#request('POST', path, {}, FORK_TIMEOUT_MS);
+    if (reply.status < 200 || reply.status >= 300) throw replyError(path, reply);
+  }
+
   async listEntries(agentId: AgentId, after: number): Promise<AgentEntry[]> {
     const path = internalPaths.agentEntries(agentId, after);
     const reply = await this.#request('GET', path);
@@ -160,6 +170,13 @@ export class UnixSocketAgentHostClient implements AgentHostClient {
     const reply = await this.#request('GET', path);
     if (reply.status !== 200) throw replyError(path, reply);
     return ListEntriesResponse.parse(reply.body).entries;
+  }
+
+  async findEntry(agentId: AgentId, entryId: EntryId): Promise<AgentEntry | null> {
+    const path = internalPaths.agentEntry(agentId, entryId);
+    const reply = await this.#request('GET', path);
+    if (reply.status !== 200) throw replyError(path, reply);
+    return FindEntryResponse.parse(reply.body).entry;
   }
 
   listFirst(

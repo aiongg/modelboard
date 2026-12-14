@@ -64,7 +64,9 @@ const toEntity = (row: Selectable<AgentsTable>): Agent => {
       agentId: pickup.agentId,
       itemId: pickup.itemId,
       title: pickup.title,
+      fork: pickup.fork,
     },
+    forkedFrom: row.forked_from === null ? null : (JSON.parse(row.forked_from) as unknown),
     closedAt: row.closed_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -279,6 +281,7 @@ export class KyselyAgentRepository implements AgentRepository {
         created_at: agent.createdAt,
         updated_at: agent.updatedAt,
         pending_pickup: pendingPickup && JSON.stringify(pendingPickup),
+        forked_from: agent.forkedFrom && JSON.stringify(agent.forkedFrom),
         ...configColumns(agent),
         ...runtimeColumns(agent),
       })

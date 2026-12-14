@@ -38,7 +38,7 @@ const SavedItemOp = z.looseObject({
   itemId: z.string(),
 });
 const SavedAgentOp = z.looseObject({
-  kind: z.enum(['createAgent', 'pickUpAgent']),
+  kind: z.enum(['createAgent', 'pickUpAgent', 'forkAgent']),
   input: z.looseObject({ agentId: z.string() }),
 });
 

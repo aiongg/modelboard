@@ -104,6 +104,8 @@ export class AgentsStore {
   readonly #createdHere = new SvelteSet<AgentId>();
   /** Created here and not yet seen from the server: their messages wait until it has them. */
   readonly #unconfirmed = new SvelteSet<AgentId>();
+  /** Forks whose transcript the server has not put in place: their messages wait for it. */
+  readonly #forking = new SvelteSet<AgentId>();
   /** Messages another write delivers (`showOutgoing`). */
   readonly #shown = new SvelteSet<MessageId>();
   readonly #loading = new SvelteMap<AgentId, Promise<void>>();
@@ -248,9 +250,28 @@ export class AgentsStore {
   upsert(agent: Agent): void {
     const current = this.agents.get(agent.id);
     const optimistic = this.#optimistic.delete(agent.id);
-    if (this.#unconfirmed.delete(agent.id)) void this.#deliverWaiting(agent.id);
+    if (this.#unconfirmed.delete(agent.id) && !this.#forking.has(agent.id)) {
+      void this.#deliverWaiting(agent.id);
+    }
     if (current && !optimistic && current.updatedAt > agent.updatedAt) return;
     this.agents.set(agent.id, agent);
+  }
+
+  /**
+   * The chat is a fork the server has not finished: its messages wait until `forkSaved`, so
+   * the first one never starts the agent before it holds the original conversation.
+   */
+  awaitFork(agentId: AgentId): void {
+    this.#forking.add(agentId);
+  }
+
+  /** The fork's transcript is in place: shows it and sends what waited for it. */
+  forkSaved(agentId: AgentId): void {
+    if (!this.#forking.delete(agentId)) return;
+    // A load that started before the fork was done may come back empty: fetch after it.
+    const running = this.#loading.get(agentId) ?? Promise.resolve();
+    void running.then(() => this.#fetchFrom(agentId, 0));
+    if (!this.#unconfirmed.has(agentId)) void this.#deliverWaiting(agentId);
   }
 
   /** Sends, in order, the messages that waited for the server to have their agent. */
@@ -378,10 +399,12 @@ export class AgentsStore {
   /**
    * Shows the message at once and sends it with the draft's attachments, which it takes out of
    * the draft; the host runs it after any running turn. The first message of a chat that waits
-   * on a pickup starts it, with the old chat's context, and may be empty.
+   * on a pickup starts it, with the old chat's context, and may be empty. A fork's note goes
+   * with its first message out of sight.
    */
   send(agentId: AgentId, text: string): void {
-    const pickup = this.agents.get(agentId)?.pendingPickup;
+    const waiting = this.agents.get(agentId)?.pendingPickup;
+    const pickup = waiting?.fork === true ? null : waiting;
     const first = (this.outbox.get(agentId) ?? []).length === 0;
     const message: OutgoingMessage = {
       id: newMessageId(),
@@ -453,19 +476,40 @@ export class AgentsStore {
   }
 
   /**
+   * The server refused a fork: what the fork's composer and messages hold goes into the
+   * original chat's composer.
+   */
+  forkFailed(fromAgentId: AgentId, agentId: AgentId, error: unknown): void {
+    this.#forking.delete(agentId);
+    this.#moveToComposer(fromAgentId, agentId, { text: '', attachments: [] });
+    this.errors.set(fromAgentId, `Couldn't fork the chat: ${errorMessage(error)}`);
+  }
+
+  /**
    * The server refused a pickup: what the new chat's composer and messages hold goes back into
    * the old chat's composer, with the message of an op an earlier release saved.
    */
   pickUpFailed(fromAgentId: AgentId, input: PickUpAgentInput, error: unknown): void {
-    const messages = this.outbox.get(input.agentId) ?? [];
-    this.outbox.delete(input.agentId);
+    const first = { text: input.text ?? '', attachments: input.attachments ?? [] };
+    this.#moveToComposer(fromAgentId, input.agentId, first, input.messageId);
+    this.errors.set(fromAgentId, `Couldn't pick up in a new chat: ${errorMessage(error)}`);
+  }
+
+  /**
+   * Moves what the new chat `agentId` holds (`first`, its unsent messages but `sent`, its
+   * composer) into `fromAgentId`'s composer.
+   */
+  #moveToComposer(
+    fromAgentId: AgentId,
+    agentId: AgentId,
+    first: { text: string; attachments: readonly MessageAttachment[] },
+    sent?: MessageId,
+  ): void {
+    const messages = this.outbox.get(agentId) ?? [];
+    this.outbox.delete(agentId);
     for (const m of messages) this.#storage.outbox.remove(m.id);
-    const draft = this.takeDraft(input.agentId);
-    const parts = [
-      { text: input.text ?? '', attachments: input.attachments ?? [] },
-      ...messages.filter((m) => m.id !== input.messageId),
-      draft,
-    ];
+    const draft = this.takeDraft(agentId);
+    const parts = [first, ...messages.filter((m) => m.id !== sent), draft];
     this.addToDraft(fromAgentId, {
       text: parts
         .map((p) => p.text.trim())
@@ -473,7 +517,6 @@ export class AgentsStore {
         .join('\n\n'),
       attachments: parts.flatMap((p) => p.attachments),
     });
-    this.errors.set(fromAgentId, `Couldn't pick up in a new chat: ${errorMessage(error)}`);
   }
 
   /** Sends a failed message again with the same id, so the server never runs it twice. */
@@ -545,7 +588,7 @@ export class AgentsStore {
   async #deliver(agentId: AgentId, message: OutgoingMessage): Promise<void> {
     this.#setOutgoing(agentId, message.id, 'sending');
     this.#unsent.delete(message.id);
-    if (this.#unconfirmed.has(agentId)) return;
+    if (this.#unconfirmed.has(agentId) || this.#forking.has(agentId)) return;
     try {
       await this.#gateway.sendMessage(agentId, {
         messageId: message.id,
