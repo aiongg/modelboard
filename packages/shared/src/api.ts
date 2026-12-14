@@ -12,6 +12,7 @@ import { AgentEntry } from './agent-entry.ts';
 import { Board } from './board.ts';
 import { BoardItem, NOTE_TEXT_MAX } from './board-item.ts';
 import { BoardSlot, BoardSlotRef, SlotIndex } from './board-slots.ts';
+import { TaskCatchup } from './catchup.ts';
 import { DirEntry, DirName, FileEntry, ProjectFilePath } from './fs.ts';
 import { withQuery } from './history.ts';
 import type {
@@ -167,6 +168,7 @@ export const apiPaths = {
   taskSessions: (id: TaskId) => `/api/tasks/${id}/sessions`,
   taskAdopt: (id: TaskId) => `/api/tasks/${id}/adopt`,
   taskMerge: (id: TaskId) => `/api/tasks/${id}/merge`,
+  taskCatchupRefresh: (id: TaskId) => `/api/tasks/${id}/catchup/refresh`,
   askAnswer: (id: AskId) => `/api/asks/${id}/answer`,
   search: (query: SearchQuery) => withQuery('/api/search', query),
   boardSlots: () => '/api/board/slots',
@@ -809,6 +811,8 @@ export const TaskDetailResponse = z.object({
   sessions: z.array(Agent),
   /** Its journal, oldest first: the latest `TASK_JOURNAL_PAGE` lines. */
   journal: z.array(TaskEvent),
+  /** Its catch-up; null when nothing has written one or refreshed it. */
+  catchup: TaskCatchup.nullable().default(null),
 });
 export type TaskDetailResponse = z.infer<typeof TaskDetailResponse>;
 

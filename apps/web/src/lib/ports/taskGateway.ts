@@ -7,6 +7,7 @@ import type {
   BoardEvent,
   BoardSlot,
   BoardSlotRef,
+  CatchupRefreshResponse,
   CloseTaskInput,
   CreateTaskInput,
   CreateTaskResponse,
@@ -49,6 +50,8 @@ export interface TaskGateway {
   closeChat(agentId: AgentId, requestedAt: Timestamp): Promise<Agent>;
   setDependencies(id: TaskId, dependsOn: readonly TaskId[]): Promise<void>;
   answerAsk(id: AskId, answer: AskAnswer): Promise<Ask>;
+  /** Asks for a fresh catch-up; the text arrives as a `task.catchup` event. Safe to repeat. */
+  refreshCatchup(id: TaskId): Promise<CatchupRefreshResponse>;
 }
 
 /** The owner's board on this instance: which task or chat fills each slot. */

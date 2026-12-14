@@ -44,6 +44,8 @@ export interface TaskPacketInput {
   handoff: (HandoffData & { author: string | null; cardId: string }) | null;
   /** Said by whoever started the session. */
   note: string | null;
+  /** The task's catch-up text; '' when there is none. */
+  catchup: string;
 }
 
 const PROTOCOL_REMINDER =
@@ -119,6 +121,7 @@ export const composeTaskPacket = (input: TaskPacketInput, forNewSession: boolean
       brief === '' ? '(no brief)' : byAuthor(`${task.id}-brief`, input.briefAuthor, brief),
     ]),
     ...section('State', task.state.trim() === '' ? [] : [task.state]),
+    ...section('Catch-up', input.catchup.trim() === '' ? [] : [input.catchup]),
     ...section(
       'Cards',
       cards.map(

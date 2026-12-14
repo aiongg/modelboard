@@ -75,7 +75,7 @@ export const agentsRouter = (
     const id = parseWith(AgentId, req.params.id);
     const toolUseId = parseWith(z.string().min(1).max(200), req.params.toolUseId);
     await agents.getAgent(id);
-    const response: ListEntriesResponse = { entries: await host.listStepEntries(id, toolUseId) };
+    const response: ListEntriesResponse = { entries: await host.stepEntries(id, toolUseId) };
     res.json(response);
   });
 
