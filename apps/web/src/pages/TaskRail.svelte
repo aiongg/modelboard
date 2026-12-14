@@ -577,6 +577,7 @@
   entries: readonly AgentEntry[] | undefined,
   loading: boolean,
   agentId: AgentId,
+  focus: string | null = null,
 )}
   {#if board}
     <Transcript
@@ -598,6 +599,7 @@
           written,
         )}
       loadStepEntries={(toolUseId: string) => agents.listStepEntries(agentId, toolUseId)}
+      {focus}
     />
   {/if}
 {/snippet}
@@ -665,6 +667,7 @@
       agents.entries.get(current.agentId),
       !agents.loaded.has(current.agentId),
       current.agentId,
+      current.entryId ?? null,
     )}
   {:else if current?.kind === 'step'}
     {@const entries = stepEntries.get(stepKey(current.agentId, current.toolUseId))}

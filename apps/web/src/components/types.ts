@@ -14,6 +14,7 @@ import type {
   AskId,
   DiffFileResponse,
   DiffFilesResponse,
+  EntryId,
   FileEntry,
   GitBranch,
   HistoryRole,
@@ -149,6 +150,8 @@ export interface AgentChatData {
   readonly coldLimits: ColdLimits;
   /** Slash commands and skills the composer completes; empty until fetched. */
   readonly commands: readonly SlashCommand[];
+  /** The chat this one was forked from, by its title now; null when it is no fork. */
+  readonly forkedFrom: { readonly title: string } | null;
 }
 
 /** An account's latest plan usage reading, from any machine where the account is. */
@@ -188,6 +191,10 @@ export interface AgentChatActions {
   /** Shows the file in a file window (full screen on small screens). */
   readonly onOpenFile: (ref: FileRef) => void;
   readonly onRetry: (messageId: MessageId) => void;
+  /** Opens a new chat with this one's conversation before the owner's message `entryId`. */
+  readonly onFork: (entryId: EntryId) => void;
+  /** Opens the chat this one was forked from at the message it was forked before. */
+  readonly onOpenForkedFrom: () => void;
   /** Loads the entries of the sub-agent run that a tool call started. */
   readonly loadStepEntries: (toolUseId: string) => Promise<readonly AgentEntry[]>;
   readonly onStop: () => void;

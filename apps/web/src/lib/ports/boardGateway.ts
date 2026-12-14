@@ -6,6 +6,8 @@ import type {
   CreateAgentInput,
   CreateAgentResponse,
   CreateBoardItemInput,
+  ForkAgentInput,
+  ForkAgentResponse,
   ItemId,
   PickUpAgentInput,
   PickUpAgentResponse,
@@ -26,6 +28,11 @@ export interface BoardGateway {
    * to repeat with the same ids.
    */
   pickUpAgent(fromAgentId: AgentId, input: PickUpAgentInput): Promise<PickUpAgentResponse>;
+  /**
+   * Opens a new chat as a fork of `fromAgentId` made before one of the owner's messages;
+   * resolves once its transcript is in place. Safe to repeat with the same ids.
+   */
+  forkAgent(fromAgentId: AgentId, input: ForkAgentInput): Promise<ForkAgentResponse>;
   updateItem(itemId: ItemId, patch: UpdateBoardItemPatch): Promise<BoardItem>;
   deleteItem(itemId: ItemId): Promise<void>;
 }

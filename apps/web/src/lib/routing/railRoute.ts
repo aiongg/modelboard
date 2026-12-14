@@ -1,4 +1,4 @@
-import { AgentId, ItemId, TaskId } from '@modelboard/shared';
+import { AgentId, EntryId, ItemId, TaskId } from '@modelboard/shared';
 import type { RailTarget } from '../core/railStack.ts';
 
 /**
@@ -26,6 +26,7 @@ export const railSearch = (target: RailTarget | null): string => {
       break;
     case 'session':
       params.set('agent', target.agentId);
+      if (target.entryId !== undefined) params.set('entry', target.entryId);
       break;
     case 'step':
       params.set('agent', target.agentId);
@@ -63,8 +64,13 @@ const targetOf = (params: URLSearchParams): RailTarget | null => {
       const taskId = TaskId.safeParse(id);
       return taskId.success ? { kind: 'task', taskId: taskId.data } : null;
     }
-    case 'session':
-      return agent.success ? { kind: 'session', agentId: agent.data } : null;
+    case 'session': {
+      if (!agent.success) return null;
+      const entryId = EntryId.safeParse(params.get('entry'));
+      return entryId.success
+        ? { kind: 'session', agentId: agent.data, entryId: entryId.data }
+        : { kind: 'session', agentId: agent.data };
+    }
     case 'step': {
       const toolUseId = params.get('tool') ?? '';
       return agent.success && toolUseId !== ''

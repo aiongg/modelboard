@@ -39,6 +39,7 @@ const fakeGateway = () => {
     getSnapshot: () => Promise.reject(new Error('unused')),
     createAgent: () => Promise.reject(new Error('unused')),
     pickUpAgent: (...args) => record('pickUpAgent', args, {} as PickUpAgentResponse),
+    forkAgent: () => Promise.reject(new Error('unused')),
     createItem: (...args) => record('createItem', args, item),
     updateItem: (...args) => record('updateItem', args, item),
     deleteItem: (...args) => record('deleteItem', args, undefined),

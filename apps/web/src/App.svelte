@@ -134,9 +134,13 @@
     onPermanentFailure: (op, error) => {
       console.error(`Dropped ${op.kind} for ${laneOf(op)}`, error);
       if (op.kind === 'pickUpAgent') agentsStore.pickUpFailed(op.fromAgentId, op.input, error);
+      if (op.kind === 'forkAgent') agentsStore.forkFailed(op.fromAgentId, op.agent.id, error);
       // Show what the server has, e.g. an item another device changed meanwhile.
       boardStores.reloadAll();
       tasksStore.reloadDetails();
+    },
+    onSaved: (op) => {
+      if (op.kind === 'forkAgent') agentsStore.forkSaved(op.agent.id);
     },
   });
   const agentsStore = new AgentsStore(
@@ -152,6 +156,10 @@
       pendingWrites.dropCloseChat(agentId);
     },
   );
+  // Messages to a fork a previous page left unfinished wait for it, from the first send on.
+  for (const op of saveQueue.pendingOps()) {
+    if (op.kind === 'forkAgent') agentsStore.awaitFork(op.agent.id);
+  }
   const settingsStore = new SettingsStore(createHttpSettingsGateway(http));
   const boardStores = new BoardStores({
     gateway: boardGateway,

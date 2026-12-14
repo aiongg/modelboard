@@ -4,6 +4,7 @@ import type {
   BoardItem,
   CanvasItem,
   DiffData,
+  EntryId,
   FileSelection,
   FileSidebar,
   ItemId,
@@ -178,6 +179,9 @@ export class BoardStore {
   }
   pickUp(fromAgentId: AgentId): AgentId | null {
     return this.#chats.pickUp(fromAgentId);
+  }
+  fork(fromAgentId: AgentId, entryId: EntryId): AgentId | null {
+    return this.#chats.fork(fromAgentId, entryId);
   }
 }
 
