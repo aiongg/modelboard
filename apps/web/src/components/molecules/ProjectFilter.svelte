@@ -29,7 +29,7 @@
   const choices = $derived(projectChoices(projects, query));
 
   $effect(() => {
-    // A phone's keyboard would cover the list; search there is a tap away.
+    // The sheet's dialog focuses its first field itself.
     if (open && !sheet) input?.focus();
   });
 
