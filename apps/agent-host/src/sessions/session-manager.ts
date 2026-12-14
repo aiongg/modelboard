@@ -232,8 +232,11 @@ class AgentState {
       taken: boolean;
     }
   >();
-  /** When the user last stopped a turn, to ignore repeated taps (ms). */
-  stoppedAt = -Infinity;
+  /**
+   * The turn the user last stopped (`turns`) and when (ms), to ignore repeated taps. `followOn`:
+   * the turn now runs a message that Stop left, which a tap soon after the Stop must not stop.
+   */
+  stopped: { turn: number; at: number; followOn: boolean } | null = null;
   /**
    * The loop's turn took messages mid-turn and has a result, but the session is still busy: it
    * runs the messages it had not taken in as a turn of its own, which the loop's turn includes.
@@ -434,9 +437,23 @@ export class SessionManager {
     await index.update().catch((err: unknown) => {
       this.#d.logger.warn({ err, agentId }, 'reading the session file failed');
     });
-    for (const id of state.midTurn.keys()) {
-      if (index.userLine(id)?.midTurn === true) state.midTurn.delete(id);
+    const unplaced: UserMessageMark[] = [];
+    for (const [id, sent] of state.midTurn) {
+      if (index.userLine(id)?.midTurn !== true) continue;
+      state.midTurn.delete(id);
+      if (!sent.taken) unplaced.push(takenIn(sent.mark));
     }
+    this.#publishTaken(agentId, unplaced);
+  }
+
+  /** Taken in after the last check: the transcript stops showing them as waiting. */
+  #publishTaken(agentId: AgentId, marks: UserMessageMark[]): void {
+    if (marks.length === 0) return;
+    this.#d.records
+      .takeIn(agentId, () => Promise.resolve(marks))
+      .catch((err: unknown) => {
+        this.#d.logger.warn({ err, agentId }, 'placing messages the turn took in failed');
+      });
   }
 
   /**
@@ -451,6 +468,10 @@ export class SessionManager {
     const requeue = async (): Promise<void> => {
       await index?.update();
       const untaken = sent.filter(({ message }) => index?.userLine(message.id) === undefined);
+      this.#publishTaken(
+        agentId,
+        sent.filter((m) => !m.taken && !untaken.includes(m)).map((m) => takenIn(m.mark)),
+      );
       if (untaken.length === 0) return;
       for (const { mark } of untaken) await this.#d.records.updateMark(agentId, mark);
       state.pending.unshift(...untaken.map(({ message }) => message));
@@ -548,8 +569,9 @@ export class SessionManager {
     } else if (state.phase === 'running' || state.unprompted) {
       // A repeated tap must not stop the turn that runs what the first Stop left.
       const now = Date.parse(this.#d.clock.now());
-      if (state.interrupted || now - state.stoppedAt < STOP_REPEAT_MS) return;
-      state.stoppedAt = now;
+      const last = state.stopped;
+      if (last?.turn === state.turns && (!last.followOn || now - last.at < STOP_REPEAT_MS)) return;
+      state.stopped = { turn: state.turns, at: now, followOn: false };
       // Messages queued behind the turn stay: they go out together as the next turn.
       await this.#interruptTurn(agentId, state, 'The user interrupted the turn.');
       await this.#notice(agentId, state, 'Interrupted.');
@@ -562,6 +584,10 @@ export class SessionManager {
     const state = this.#states.get(agentId);
     if (!state) return;
     state.pending = [];
+    // Never to run: they no longer wait for a step of this turn.
+    for (const { mark, taken } of state.midTurn.values()) {
+      if (!taken) this.#d.records.updateMark(agentId, mark).catch(() => undefined);
+    }
     state.midTurn.clear();
     const wasActive = state.phase !== 'idle' || state.unprompted;
     state.cancelWait?.();
@@ -911,7 +937,13 @@ export class SessionManager {
    * result came before it was done, or a background task finished); otherwise the agent is idle.
    */
   #statusAfterLoop(state: AgentState): 'running' | 'idle' {
+    const was = state.unprompted;
     state.unprompted = state.busy && state.live !== null;
+    if (state.unprompted && !was) {
+      // A turn of its own: an interrupt of the loop's turn says nothing about it.
+      state.turns++;
+      state.interrupted = false;
+    }
     return state.unprompted ? 'running' : 'idle';
   }
 
@@ -1255,6 +1287,9 @@ export class SessionManager {
         if (goesOn) {
           // This turn is over: a timer of it must not cut off the turn that runs what it left.
           state.turns++;
+          if (state.stopped?.turn === state.turns - 1) {
+            state.stopped = { ...state.stopped, turn: state.turns, followOn: true };
+          }
         }
         if (state.live?.marker === marker) this.#placeTaken(agentId, state);
         // Stop's "Interrupted." says it; the CLI's diagnostic for the cut-off turn is noise.

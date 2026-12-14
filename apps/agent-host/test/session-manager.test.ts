@@ -1145,6 +1145,30 @@ describe('SessionManager', () => {
     expect((await t.entriesOf(agent.id)).map(label)).toEqual(shown);
   });
 
+  it('stops the next turn at once, and work the session goes on with after a stopped turn', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    await t.send(agent.id, 'first');
+    const session = await t.turnSent(0);
+    session.emit({ type: 'busy', busy: true });
+    await t.manager.interrupt(agent.id);
+    // Still busy after the result: the session goes on by itself, and Stop reaches that too.
+    await vi.waitFor(async () => {
+      expect((await t.agentOf(agent.id)).usage.costUsd).toBe(0.5);
+    });
+    await t.records.flush();
+    await t.statusIs(agent.id, 'running');
+    await t.manager.interrupt(agent.id);
+    expect(session.interrupted).toBe(2);
+    session.emit({ type: 'busy', busy: false });
+    await t.statusIs(agent.id, 'idle');
+    await t.send(agent.id, 'second');
+    await t.turnSent(0, 2);
+    session.emit({ type: 'busy', busy: true });
+    await t.manager.interrupt(agent.id);
+    expect(session.interrupted).toBe(3);
+  });
+
   it('takes an agent’s message into the running turn, which joins its chain', async () => {
     const t = await setup();
     const agent = await t.newAgent();

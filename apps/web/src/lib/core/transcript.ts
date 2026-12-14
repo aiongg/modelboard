@@ -267,8 +267,10 @@ export const groupTranscript = ({
     turnOpen = false;
     if (held.length === 0) return;
     for (const message of held) pushUser(message, 'delivered');
+    // A queued message runs next. One sent into the turn that it never took in runs next only
+    // if the host moves it there; until then it opens no turn.
+    turnOpen = held.some((m) => !(m.midTurn && m.awaitingStep === true));
     held = [];
-    turnOpen = true;
   };
 
   for (const entry of entries) {

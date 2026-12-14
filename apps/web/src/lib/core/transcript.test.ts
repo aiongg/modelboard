@@ -204,9 +204,13 @@ describe('groupTranscript', () => {
       'user:u2:delivered',
       'text:a2',
     ]);
-    // A turn that ended before taking it in: it runs next.
-    const stopped = [...waiting, done('d1')];
-    expect(shape(groupTranscript({ entries: stopped })).at(-1)).toBe('user:u2:delivered');
+    // A turn that ended before taking it in: it shows after the turn, and holds no later turn.
+    const stopped = [...waiting, done('d1'), user('u3'), text('a3')];
+    expect(shape(groupTranscript({ entries: stopped })).slice(-3)).toEqual([
+      'user:u2:delivered',
+      'user:u3:delivered',
+      'text:a3',
+    ]);
   });
 
   it('appends streaming text, then optimistic messages the server has not echoed', () => {
