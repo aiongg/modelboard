@@ -40,6 +40,9 @@ const BOARD_CALLS: Readonly<Record<string, readonly string[]>> = {
   task_update: ['title', 'brief'],
   task_message: ['message'],
   agent_send: ['message'],
+  resource_create: ['kind', 'data'],
+  resource_update: ['data', 'edits'],
+  // Earlier releases' names.
   card_create: ['kind', 'data'],
   card_update: ['data', 'edits'],
   task_close: ['outcome', 'summary'],
@@ -125,7 +128,7 @@ const boardCallItem = (
   for (const field of BOARD_CALLS[name] ?? []) if (field in input) args[field] = input[field];
   const json = JSON.stringify(args);
   // A mockup's html is page source, not something the agent said.
-  if ((name === 'card_create' || name === 'card_update') && json.includes('html')) return null;
+  if (/_(create|update)$/.test(name) && json.includes('html')) return null;
   return `AGENT [${name}]: ${clip(json, BOARD_CALL_MAX)}`;
 };
 

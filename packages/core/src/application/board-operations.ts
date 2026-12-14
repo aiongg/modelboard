@@ -325,7 +325,7 @@ export const makeBoardOperations = (deps: CoreDeps, options: BoardOperationsOpti
             const applied = handler.applyEdits(item, edits);
             if (!applied.ok) {
               throw new InvalidInputError(
-                `Not written. ${applied.message}. Current version: ${versionOf(item)}; use board_read for the text.`,
+                `Not written. ${applied.message}. Current version: ${versionOf(item)}; use resource_read for the text.`,
               );
             }
             patchData = applied.data;
