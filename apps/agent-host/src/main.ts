@@ -5,6 +5,7 @@ import {
   databaseLabel,
   createRepositories,
   KyselyTransactionRunner,
+  makeCatchupRefresh,
   makeUseCases,
   CachedGithub,
   GhCliGithub,
@@ -16,18 +17,21 @@ import {
   runMigrations,
   systemClock,
 } from '@modelboard/core';
+import type { ProjectEvent } from '@modelboard/shared';
 import type { Config } from './config.ts';
 import { loadConfig } from './config.ts';
 import { HostEventBus } from './link/event-bus.ts';
 import { createLinkServer, listenOnSocket } from './link/server.ts';
 import { createLogger } from './logger.ts';
 import { ClaudeAgentSdkRuntime } from './runtime/claude-agent-sdk-runtime.ts';
+import { runtimeSummarizer } from './runtime/runtime-summarizer.ts';
 import { AgentRecords } from './sessions/agent-records.ts';
 import { CommandCatalog } from './sessions/command-catalog.ts';
 import { pruneLegacyAgent, pruneLegacyEntries } from './sessions/legacy-entries.ts';
 import { ModelCatalog } from './sessions/model-catalog.ts';
 import { AgentSessionFiles, SessionFileIndexes } from './sessions/session-files.ts';
 import { TranscriptService } from './sessions/transcript-service.ts';
+import { catchupRefreshFor } from './tasks/catchup-triggers.ts';
 import { TaskRouter } from './tasks/task-router.ts';
 import { backfillTaskStates } from './tasks/state-backfill.ts';
 import { peerApiClient } from './tools/peer.ts';
@@ -115,6 +119,19 @@ const main = async (): Promise<void> => {
     homeDir: config.homeDir,
     logger,
   });
+  const catchups = makeCatchupRefresh({
+    repos,
+    tx,
+    clock: systemClock,
+    events: bus,
+    transcripts,
+    summarizer: runtimeSummarizer(runtime, logger),
+    onError: (err, taskId) => {
+      logger.error({ err, taskId }, 'refreshing a catch-up failed');
+    },
+  });
+  // Refreshes a stopped host left marked as running will never end.
+  await catchups.clearRefreshes();
   const github = new CachedGithub(new GhCliGithub(config.ghBin));
   const inProcess =
     config.workerMode === 'inprocess'
@@ -230,8 +247,17 @@ const main = async (): Promise<void> => {
   void router.recover().catch((err: unknown) => {
     logger.error({ err }, 'routing missed task events failed');
   });
+  const onTaskEvent = (event: ProjectEvent): void => {
+    router.handle(event);
+    const catchupOf = catchupRefreshFor(event);
+    if (catchupOf !== null) {
+      catchups.refresh(catchupOf).catch((err: unknown) => {
+        logger.warn({ err, taskId: catchupOf }, 'refreshing a catch-up failed');
+      });
+    }
+  };
   const stopRouting = bus.subscribe((hostEvent) => {
-    if ('event' in hostEvent) router.handle(hostEvent.event);
+    if ('event' in hostEvent) onTaskEvent(hostEvent.event);
   });
 
   const link = createLinkServer({
@@ -242,13 +268,13 @@ const main = async (): Promise<void> => {
         await namedConfigDirs(accounts, config.defaultClaudeConfigDir, logger),
       ),
     entries: (agentId, after) => transcripts.listEntries(agentId, after),
-    stepEntries: (agentId, toolUseId) => transcripts.stepEntries(agentId, toolUseId),
     transcripts,
     slashCommands: (cwd, account) => slashCommands.list(cwd, account),
     summarize: (input) => runtime.summarize(input),
     taskEvent: (hostEvent) => {
-      if ('event' in hostEvent) router.handle(hostEvent.event);
+      if ('event' in hostEvent) onTaskEvent(hostEvent.event);
     },
+    catchupRefresh: (taskId) => catchups.refresh(taskId),
     bus,
     logger,
   });

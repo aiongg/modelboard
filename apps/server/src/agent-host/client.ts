@@ -2,6 +2,7 @@ import type { TranscriptReader } from '@modelboard/core';
 import type {
   AgentEntry,
   AgentId,
+  CatchupRefreshResponse,
   HostEvent,
   InternalMessageInput,
   InternalPermissionInput,
@@ -10,6 +11,7 @@ import type {
   ModelOption,
   PermissionRequestId,
   SlashCommand,
+  TaskId,
   TranscriptRetention,
 } from '@modelboard/shared';
 
@@ -43,12 +45,14 @@ export interface AgentHostClient extends TranscriptReader {
   /** The agent's transcript entries with seq above `after`, one page. */
   listEntries(agentId: AgentId, after: number): Promise<AgentEntry[]>;
   /** The entries of the subagent run that tool call `toolUseId` started. */
-  listStepEntries(agentId: AgentId, toolUseId: string): Promise<AgentEntry[]>;
+  stepEntries(agentId: AgentId, toolUseId: string): Promise<AgentEntry[]>;
   /** Claude's session-file retention per account; fails when the host cannot be asked. */
   transcriptRetention(): Promise<TranscriptRetention[]>;
   listModels(): Promise<ModelOption[]>;
   /** Empty when the host cannot be asked. */
   listCommands(cwd: string, account: string | null): Promise<SlashCommand[]>;
+  /** Starts a refresh of the task's catch-up; its text arrives as a `task.catchup` event. */
+  catchupRefresh(taskId: TaskId): Promise<CatchupRefreshResponse>;
   /** One short model call with no tools and no saved session (GitHub summaries). */
   summarize(input: InternalSummarizeInput): Promise<InternalSummarizeResponse>;
   health(): Promise<boolean>;

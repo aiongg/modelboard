@@ -3,6 +3,7 @@ import { Agent } from './agent.ts';
 import { AgentEntry } from './agent-entry.ts';
 import { BoardItem } from './board-item.ts';
 import { BoardSlot } from './board-slots.ts';
+import { TaskCatchup } from './catchup.ts';
 import { AgentId, EntryId, ItemId } from './ids.ts';
 import { Project } from './project.ts';
 import { Ask, Task, TaskEvent } from './task.ts';
@@ -29,6 +30,8 @@ export const ProjectEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ask.upserted'), ask: Ask }),
   /** A line was added to a task's journal. */
   z.object({ type: z.literal('task.event'), event: TaskEvent }),
+  /** A task's catch-up was written, or a refresh of it started or ended. */
+  z.object({ type: z.literal('task.catchup'), catchup: TaskCatchup }),
   z.object({ type: z.literal('agent.entry'), entry: AgentEntry }),
   /**
    * A turn ended and the worker matched its live entries to the session file: these are their

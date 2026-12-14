@@ -68,6 +68,7 @@ const setup = async () => {
   const transcripts: TranscriptReader = {
     listFirst: async (agentId, limit, kinds) => (await stored(agentId, kinds)).slice(0, limit),
     listRecent: async (agentId, limit, kinds) => (await stored(agentId, kinds)).slice(-limit),
+    stepEntries: () => Promise.resolve([]),
   };
   const deps = {
     repos,

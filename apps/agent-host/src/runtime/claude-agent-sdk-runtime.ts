@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { UUID } from 'node:crypto';
 import { createSdkMcpServer, query, tool } from '@anthropic-ai/claude-agent-sdk';
+import type { SummarizeLimits } from '@modelboard/core';
 import type {
   CanUseTool,
   HookCallback,
@@ -35,9 +36,8 @@ import { AsyncQueue } from './async-queue.ts';
 import { SdkNormalizer } from './normalize.ts';
 
 const LISTING_TIMEOUT_MS = 60_000;
-const SUMMARIZE_TIMEOUT_MS = 90_000;
 /** A summary is a few sentences; this caps what one run can cost. */
-const SUMMARIZE_MAX_OUTPUT_TOKENS = 600;
+const SUMMARY_LIMITS: SummarizeLimits = { maxOutputTokens: 600, timeoutMs: 90_000 };
 /** Rows show one line of a description; some run to over a thousand characters. */
 const DESCRIPTION_MAX = 300;
 
@@ -327,18 +327,21 @@ export class ClaudeAgentSdkRuntime implements AgentRuntime {
     );
   }
 
-  async summarize(input: InternalSummarizeInput): Promise<InternalSummarizeResponse> {
+  async summarize(
+    input: InternalSummarizeInput,
+    limits: SummarizeLimits = SUMMARY_LIMITS,
+  ): Promise<InternalSummarizeResponse> {
     const abortController = new AbortController();
     const timer = setTimeout(() => {
       abortController.abort();
-    }, SUMMARIZE_TIMEOUT_MS);
+    }, limits.timeoutMs);
     const q = query({
       prompt: input.prompt,
       options: {
         cwd: this.#options.homeDir,
         env: {
           ...sessionEnv(null),
-          CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(SUMMARIZE_MAX_OUTPUT_TOKENS),
+          CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(limits.maxOutputTokens),
         },
         pathToClaudeCodeExecutable: this.#options.claudeBin,
         model: input.model,

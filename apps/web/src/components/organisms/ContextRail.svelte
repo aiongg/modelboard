@@ -2,6 +2,7 @@
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Plus from '@lucide/svelte/icons/plus';
+  import type { TaskId } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
   import { taskState } from '../../lib/core/statusState.ts';
   import { cardIcon } from '../../railCards/registry.ts';
@@ -9,12 +10,12 @@
   import IconButton from '../atoms/IconButton.svelte';
   import ProjectKey from '../atoms/ProjectKey.svelte';
   import StatusIcon from '../atoms/StatusIcon.svelte';
+  import RailCatchup from '../molecules/RailCatchup.svelte';
   import type { ContextRailActions, ContextRailView, RailChatRow, RailTaskRow } from '../types.ts';
 
   /**
-   * The task view's context rail, top to bottom: Chats, Sub-tasks, and Notes, files and links.
-   * ("Since you were here" goes above Chats once the catch-up text exists.) Something opened from
-   * it (or from the chat) replaces the overview under a slim back row.
+   * The task view's context rail, top to bottom: Since you were here, Chats, Sub-tasks, and Notes,
+   * files and links. Something opened from it (or from the chat) replaces the overview under a slim back row.
    */
   interface Props {
     view: ContextRailView;
@@ -93,6 +94,16 @@
     <div class="content">{@render content()}</div>
   {:else}
     <div class="overview">
+      {#if view.catchup}
+        <RailCatchup
+          view={view.catchup}
+          linkTask={actions.linkTask}
+          onRefresh={actions.onRefreshCatchup}
+          onOpenTask={(taskId: TaskId) => {
+            actions.onOpen({ kind: 'task', taskId });
+          }}
+        />
+      {/if}
       <section>
         <div class="section-head">
           {@render heading('Chats', view.chats.length)}

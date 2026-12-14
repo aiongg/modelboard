@@ -15,11 +15,12 @@ export class UnavailableAgentHostClient implements AgentHostClient {
   stop = unavailable;
   taskEvent = unavailable;
   listEntries = unavailable;
-  listStepEntries = unavailable;
+  stepEntries = unavailable;
   transcriptRetention = unavailable;
   listFirst = unavailable;
   listRecent = unavailable;
   summarize = unavailable;
+  catchupRefresh = unavailable;
 
   listModels(): Promise<ModelOption[]> {
     return Promise.resolve([...this.fallbackModels]);

@@ -10,7 +10,7 @@ import type {
   SlashCommand,
   Timestamp,
 } from '@modelboard/shared';
-import type { ImageMediaType } from '@modelboard/core';
+import type { ImageMediaType, SummarizeLimits } from '@modelboard/core';
 import { z } from 'zod';
 import type { StopCheck, StopVerdict } from '../sessions/turn-protocol.ts';
 import type { LocalSettings } from './local-settings.ts';
@@ -196,7 +196,10 @@ export interface AgentRuntime {
   listCommands: (cwd: string, configDir: string | null) => Promise<SlashCommand[]>;
   /**
    * One turn of `model` on `prompt`, with no tools and no saved session: its answer and the
-   * model that gave it.
+   * model that gave it. Without `limits`, those of a short summary.
    */
-  summarize: (input: InternalSummarizeInput) => Promise<InternalSummarizeResponse>;
+  summarize: (
+    input: InternalSummarizeInput,
+    limits?: SummarizeLimits,
+  ) => Promise<InternalSummarizeResponse>;
 }
