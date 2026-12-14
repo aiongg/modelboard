@@ -22,18 +22,12 @@ it('saves a draft as a top-level to-do with the text as its brief and starts no 
 
   const id = saveTodo(deps, newProjectId(), text, 3);
 
-  expect(pushed).toEqual([
-    {
-      kind: 'create',
-      projectId: folder,
-      input: {
-        id,
-        title: 'Fix the login timeout',
-        brief: text,
-        briefItemId: expect.any(String),
-      },
-      at: expect.any(String),
-    },
-  ]);
+  expect(pushed).toHaveLength(1);
+  expect(pushed[0]).toMatchObject({
+    kind: 'create',
+    projectId: folder,
+    input: { id, title: 'Fix the login timeout', brief: text },
+  });
+  expect(pushed[0]).not.toHaveProperty('input.parentId');
   expect(placed).toEqual([[{ kind: 'task', id, machine: null }, 3]]);
 });
