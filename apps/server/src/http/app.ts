@@ -41,6 +41,7 @@ import { diffRouter } from './routes/diff.ts';
 import { githubRouter } from './routes/github.ts';
 import { historyRouter } from './routes/history.ts';
 import { healthHandler, metaRouter } from './routes/meta.ts';
+import { mockupFrameHandler } from './routes/mockup-frame.ts';
 import { claudeAccountsRouter } from './routes/claude-accounts.ts';
 import { pushRouter } from './routes/push.ts';
 import { settingsRouter } from './routes/settings.ts';
@@ -113,6 +114,7 @@ export const createApp = ({
   const api = express.Router();
   api.use(requireJsonForMutations);
   api.get('/health', healthHandler);
+  api.get('/mockup-frame', mockupFrameHandler);
   api.use(authRoutes);
   api.use('/link/peer', notFromHub, peerFromMachineRouter(peer, machines.registry));
   api.use('/link', notFromHub, pairRouter(pairingCodes, machines.registry, install));
