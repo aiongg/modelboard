@@ -28,6 +28,7 @@ describe('withTaskWrites', () => {
     ];
     expect(withTaskWrites(undefined, id, writes)).toMatchObject({
       number: 0,
+      path: null,
       title: 'Renamed',
       starred: true,
       lifecycle: 'done',

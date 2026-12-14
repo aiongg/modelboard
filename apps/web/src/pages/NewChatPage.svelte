@@ -1,5 +1,10 @@
 <script lang="ts">
-  import { TASK_TITLE_MAX, type ProjectId, type TaskId } from '@modelboard/shared';
+  import {
+    TASK_TITLE_MAX,
+    taskPath as taskPathOf,
+    type ProjectId,
+    type TaskId,
+  } from '@modelboard/shared';
   import { untrack } from 'svelte';
   import NewChatScreen from '../components/organisms/NewChatScreen.svelte';
   import type { NewChatTaskView, ProjectOptionView } from '../components/types.ts';
@@ -72,7 +77,7 @@
         id: t.id,
         projectKey: project.key,
         color: project.color,
-        number: t.number,
+        path: taskPathOf(t),
         title: t.title,
       }));
   });

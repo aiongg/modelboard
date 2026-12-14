@@ -57,7 +57,7 @@
   const choices = $derived(projectChoices(projects, query));
   const placeholder = $derived(
     chosen
-      ? `Message in ${chosen.projectKey}-${String(chosen.number)}`
+      ? `Message in ${chosen.projectKey}-${chosen.path}`
       : project
         ? `Message in ${project.name}`
         : 'Choose a project first',
@@ -121,7 +121,7 @@
     }}
   >
     {#if t}
-      <ProjectKey projectKey={t.projectKey} color={t.color} number={t.number} />
+      <ProjectKey projectKey={t.projectKey} color={t.color} path={t.path} />
     {:else if value === 'new'}
       <Icon icon={Plus} size={16} />
     {/if}
@@ -222,11 +222,7 @@
         <span class="label">Task</span>
         <span class="value">
           {#if chosen}
-            <ProjectKey
-              projectKey={chosen.projectKey}
-              color={chosen.color}
-              number={chosen.number}
-            />
+            <ProjectKey projectKey={chosen.projectKey} color={chosen.color} path={chosen.path} />
             <span class="text">{chosen.title}</span>
           {:else if task === 'new'}
             <span class="text">New task</span>

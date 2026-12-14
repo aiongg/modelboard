@@ -12,6 +12,7 @@
     type NoteItem,
     type Task,
     type TaskId,
+    taskPath as taskPathOf,
   } from '@modelboard/shared';
   import { untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
@@ -167,7 +168,7 @@
       id: t.id,
       projectKey: project?.key ?? '?',
       color: project?.color ?? 'blue',
-      number: t.number,
+      path: taskPathOf(t),
       title: shown.title,
       status: tasks.status(shown),
       unread: isTaskUnread(shown),
@@ -420,7 +421,7 @@
       <TaskPreview
         projectKey={project?.key ?? '?'}
         color={project?.color ?? 'blue'}
-        number={other.number}
+        path={taskPathOf(other)}
         title={other.title}
         status={tasks.status(other)}
         state={other.state}

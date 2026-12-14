@@ -9,7 +9,7 @@
   interface Props {
     projectKey: string;
     color: ProjectColor;
-    number: number;
+    path: string;
     title: string;
     status: TaskStatus;
     /** Its last report. */
@@ -18,12 +18,12 @@
     brief: string | null;
   }
 
-  let { projectKey, color, number, title, status, state, brief }: Props = $props();
+  let { projectKey, color, path, title, status, state, brief }: Props = $props();
 </script>
 
 <div class="preview">
   <h3 class="title">
-    <ProjectKey {projectKey} {color} {number} />
+    <ProjectKey {projectKey} {color} {path} />
     <span>{title}</span>
   </h3>
   <p class="status">

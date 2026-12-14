@@ -31,7 +31,7 @@
   onclick={onSelect}
   {@attach drag}
 >
-  <ProjectKey projectKey={item.projectKey} color={item.color} number={item.number} />
+  <ProjectKey projectKey={item.projectKey} color={item.color} path={item.path} />
   <span class="title">{item.title}</span>
   <ActivityTime at={item.activityAt} />
   <HomeStateIcon status={item.status} size={15} />

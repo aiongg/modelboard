@@ -64,7 +64,7 @@
     }}
   >
     <TaskStatusIcon status={row.status} unread={row.unread} size={14} />
-    <ProjectKey projectKey={row.projectKey} color={row.color} number={row.number} />
+    <ProjectKey projectKey={row.projectKey} color={row.color} path={row.path} />
     <span class="row-title">{row.title}</span>
     <span class="age">{row.age}</span>
   </button>

@@ -8,6 +8,7 @@ import {
   type ProjectId,
   type Task,
   type TaskId,
+  taskPath as taskPathOf,
 } from '@modelboard/shared';
 import type { HitResolver } from '../lib/core/searchResults.ts';
 import type {
@@ -76,7 +77,7 @@ export class TaskNavViews {
         projectId: task.projectId,
         projectKey: project.key,
         color: project.color,
-        number: task.number,
+        path: taskPathOf(task),
         title: task.title,
         status: this.#tasks.status(task),
         unread: isTaskUnread(task),
@@ -103,7 +104,7 @@ export class TaskNavViews {
         projectId: agent.projectId,
         projectKey: project.key,
         color: project.color,
-        number: null,
+        path: null,
         title: agent.title,
         status: this.#tasks.chatStatus(agent),
         unread: false,
@@ -143,7 +144,7 @@ export class TaskNavViews {
     return listed
       .map((r) => r.view)
       .filter((v) => {
-        const key = v.number === null ? v.projectKey : `${v.projectKey}-${String(v.number)}`;
+        const key = v.path === null ? v.projectKey : `${v.projectKey}-${v.path}`;
         const text = `${key} ${v.title}`.toLowerCase();
         return words.every((w) => text.includes(w));
       });
@@ -164,7 +165,8 @@ export class TaskNavViews {
         const task = hit.taskId === undefined ? undefined : this.#tasks.task(hit.taskId);
         const project = task && this.#projects.all.get(task.projectId);
         return (
-          task && project && { projectKey: project.key, color: project.color, number: task.number }
+          task &&
+          project && { projectKey: project.key, color: project.color, path: taskPathOf(task) }
         );
       },
     };
@@ -188,7 +190,7 @@ export class TaskNavViews {
       id: task.id,
       projectKey: project.key,
       color: project.color,
-      number: task.number,
+      path: taskPathOf(task),
       title: task.title,
       outcome: task.lifecycle,
       closedBy: closedBy(task.closedBy),

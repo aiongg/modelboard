@@ -6,18 +6,18 @@
   interface Props {
     projectKey: string;
     color: ProjectColor;
-    /** The task's number; null for a chat. */
-    number: number | null;
+    /** The task's path after the project key; null for a chat. */
+    path: string | null;
     title: string;
     status: TaskStatus;
     unread?: boolean;
   }
 
-  let { projectKey, color, number, title, status, unread = false }: Props = $props();
+  let { projectKey, color, path, title, status, unread = false }: Props = $props();
 </script>
 
 <div class="line">
-  <ProjectKey {projectKey} {color} {number} />
+  <ProjectKey {projectKey} {color} {path} />
   <h1 class="title">{title}</h1>
   <TaskStatusIcon {status} {unread} />
 </div>

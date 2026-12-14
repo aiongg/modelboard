@@ -82,7 +82,7 @@
     <TaskHeader
       projectKey={project.key}
       color={project.color}
-      number={null}
+      path={null}
       title={agent.title}
       status={tasks.chatStatus(agent)}
       onRename={(title: string) => {
