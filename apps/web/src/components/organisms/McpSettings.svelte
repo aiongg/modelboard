@@ -1,6 +1,13 @@
 <script lang="ts">
   import type { McpServer, McpServerStatus, ProjectId } from '@modelboard/shared';
-  import { emptyMcpForm, formFromServer, type McpForm } from '../../lib/core/mcpForm.ts';
+  import {
+    emptyMcpForm,
+    formFromServer,
+    mcpFormChanged,
+    mcpStatusLabel,
+    type McpForm,
+    type OAuthReturn,
+  } from '../../lib/core/mcpForm.ts';
   import { errorMessage } from '../../lib/ports/errors.ts';
   import type { TextDrafts } from '../../lib/state/textDrafts.svelte.ts';
 
@@ -17,6 +24,11 @@
     /** Keeps the form across reloads. The key being typed is never kept. */
     drafts: TextDrafts;
     newId: () => string;
+    /** The result of a sign-in the browser just came back from. */
+    notice: OAuthReturn | null;
+    /** Starts the sign-in; the browser leaves this page. */
+    onConnect: (id: string) => Promise<void>;
+    onDisconnect: (id: string) => Promise<void>;
     /** Rejects with the reason to show. `key` is empty when the field was left alone. */
     onSave: (form: McpForm, key: string) => Promise<void>;
     onToggle: (server: McpServer, on: boolean) => Promise<void>;
@@ -33,6 +45,9 @@
     hasKey,
     drafts,
     newId,
+    notice,
+    onConnect,
+    onDisconnect,
     onSave,
     onToggle,
     onRemove,
@@ -61,6 +76,39 @@
   let rowError = $state<string | null>(null);
   let busy = $state(false);
   let confirming = $state(false);
+  let disconnecting = $state(false);
+
+  const saved = $derived(form && !isNew ? servers.find((s) => s.id === form?.id) : undefined);
+
+  async function connect() {
+    if (!form) return;
+    busy = true;
+    formError = null;
+    try {
+      await onConnect(form.id);
+    } catch (e) {
+      formError = errorMessage(e);
+      busy = false;
+    }
+  }
+
+  async function disconnect() {
+    if (!form) return;
+    busy = true;
+    formError = null;
+    try {
+      await onDisconnect(form.id);
+    } catch (e) {
+      formError = errorMessage(e);
+    } finally {
+      busy = false;
+      disconnecting = false;
+    }
+  }
+
+  function changeTransport() {
+    if (form?.transport === 'stdio' && form.auth === 'oauth') form.auth = 'none';
+  }
 
   $effect(() => {
     if (form) drafts.set(draftKey(form.id, isNew), JSON.stringify($state.snapshot(form)));
@@ -74,6 +122,7 @@
     typedKey = '';
     formError = null;
     confirming = false;
+    disconnecting = false;
   }
 
   function close() {
@@ -121,12 +170,6 @@
   }
 
   const AUTH_LABEL = { none: 'No auth', api_key: 'API key', oauth: 'OAuth' } as const;
-
-  const summary = (server: McpServer, status: McpServerStatus | undefined): string => {
-    if (!server.enabled) return 'Off';
-    if (!status) return 'Not used yet';
-    return status.state === 'connected' ? 'Connected' : (status.message ?? 'Failed to connect');
-  };
 </script>
 
 <div class="mcp">
@@ -164,7 +207,7 @@
 
       <label class="field">
         <span class="caption">Transport</span>
-        <select bind:value={form.transport}>
+        <select bind:value={form.transport} onchange={changeTransport}>
           <option value="http">HTTP</option>
           <option value="stdio">Command (stdio)</option>
         </select>
@@ -209,7 +252,7 @@
         <select bind:value={form.auth}>
           <option value="none">None</option>
           <option value="api_key">API key</option>
-          <option value="oauth">OAuth</option>
+          <option value="oauth" disabled={form.transport === 'stdio'}>OAuth</option>
         </select>
       </label>
 
@@ -247,7 +290,55 @@
           </span>
         </label>
       {:else if form.auth === 'oauth'}
-        <button type="button" class="secondary" disabled>Connect (coming next)</button>
+        {#if saved === undefined || mcpFormChanged(form, saved)}
+          <p class="help">Save first, then Connect.</p>
+        {:else}
+          <div class="actions">
+            {#if saved.oauthSecretId !== null}
+              <span class="confirm">Signed in.</span>
+              {#if disconnecting}
+                <span class="confirm">Disconnect {form.name}?</span>
+                <button
+                  type="button"
+                  class="danger"
+                  disabled={busy}
+                  onclick={() => void disconnect()}
+                >
+                  Disconnect
+                </button>
+                <button
+                  type="button"
+                  class="secondary"
+                  onclick={() => {
+                    disconnecting = false;
+                  }}
+                >
+                  Keep
+                </button>
+              {:else}
+                <button
+                  type="button"
+                  class="danger"
+                  disabled={busy}
+                  onclick={() => {
+                    disconnecting = true;
+                  }}
+                >
+                  Disconnect
+                </button>
+              {/if}
+            {:else}
+              <button
+                type="button"
+                class="secondary"
+                disabled={busy}
+                onclick={() => void connect()}
+              >
+                Connect
+              </button>
+            {/if}
+          </div>
+        {/if}
       {/if}
 
       <label class="check">
@@ -294,6 +385,9 @@
       {/if}
     </form>
   {:else}
+    {#if notice}
+      <p class={notice.kind === 'error' ? 'error' : 'help'} role="status">{notice.message}</p>
+    {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if rowError}<p class="error" role="alert">{rowError}</p>{/if}
     {#if loaded && servers.length === 0}
@@ -319,7 +413,7 @@
               <span class="name">{server.name}</span>
               <span class="meta">
                 {server.projectId === null ? 'All projects' : projectKey(server.projectId)} ·
-                {server.transport === 'http' ? 'HTTP' : 'stdio'} · {AUTH_LABEL[server.auth]} · {summary(
+                {server.transport === 'http' ? 'HTTP' : 'stdio'} · {AUTH_LABEL[server.auth]} · {mcpStatusLabel(
                   server,
                   status,
                 )}

@@ -25,6 +25,7 @@ import {
   databaseLabel,
   listenOnSocket,
   loadSecretKeyFile,
+  makeMcpOAuthTokens,
   makeMcpServerUseCases,
   makeSecretUseCases,
   peerApiFiles,
@@ -288,6 +289,11 @@ export const startServer = async (
     logger,
   });
   pushNotifier.start();
+  const secretUseCases = makeSecretUseCases({
+    repos,
+    clock: systemClock,
+    cipher: new AesGcmSecretCipher(keyRing),
+  });
   const app = createApp({
     accounts: accountUseCases,
     useCases,
@@ -296,12 +302,9 @@ export const startServer = async (
     history,
     hub,
     pushNotifier,
-    secrets: makeSecretUseCases({
-      repos,
-      clock: systemClock,
-      cipher: new AesGcmSecretCipher(keyRing),
-    }),
+    secrets: secretUseCases,
     mcpServers: makeMcpServerUseCases({ repos, clock: systemClock, boardEvents: hub }),
+    mcpOAuthTokens: makeMcpOAuthTokens({ repos, secrets: secretUseCases, clock: systemClock }),
     chatActivity: new ChatActivityFeed(hub, loadChatActivitySnapshot(useCases), logger),
     host,
     meta: { homeDir: fs.homeDir, version: packageJson.version },

@@ -26,6 +26,7 @@ import {
   makeMachineImportUseCases,
   loadSecretKeyFile,
   localIoDeps,
+  makeMcpOAuthTokens,
   makeMcpServerUseCases,
   makeSecretUseCases,
   makeUseCases,
@@ -48,6 +49,7 @@ import { MachineRegistry } from '../src/machines/registry.ts';
 import type { AgentHostClient } from '../src/agent-host/client.ts';
 import { UnavailableAgentHostClient } from '../src/agent-host/unavailable-client.ts';
 import { createApp } from '../src/http/app.ts';
+import type { AppDeps } from '../src/http/app.ts';
 import type { InstallFiles } from '../src/http/pairing.ts';
 import { ChatActivityFeed, loadChatActivitySnapshot } from '../src/http/chat-activity-feed.ts';
 import { RealtimeHub } from '../src/http/realtime-hub.ts';
@@ -89,6 +91,7 @@ export const buildTestApp = async (
   host: AgentHostClient = new UnavailableAgentHostClient(FALLBACK_MODELS),
   link: { heartbeatMs?: number; retryMs?: { min: number; max: number }; pollMs?: number } = {},
   install: InstallFiles = { script: join(repoRoot, 'scripts/install.sh'), sourceArchive: null },
+  extra: Partial<AppDeps> = {},
 ): Promise<TestApp> => {
   const home = mkdtempSync(join(tmpdir(), 'modelboard-api-'));
   const authFile = join(home, '.config', 'modelboard', 'auth.json');
@@ -165,6 +168,11 @@ export const buildTestApp = async (
     },
     logger,
   });
+  const secrets = makeSecretUseCases({
+    repos,
+    clock: systemClock,
+    cipher: new AesGcmSecretCipher(await loadSecretKeyFile(join(home, 'secret.key'))),
+  });
   const app = createApp({
     useCases,
     boardSlots: makeBoardSlotUseCases({ repos, tx, events: hub }),
@@ -180,12 +188,9 @@ export const buildTestApp = async (
     accounts,
     hub,
     pushNotifier,
-    secrets: makeSecretUseCases({
-      repos,
-      clock: systemClock,
-      cipher: new AesGcmSecretCipher(await loadSecretKeyFile(join(home, 'secret.key'))),
-    }),
+    secrets,
     mcpServers: makeMcpServerUseCases({ repos, clock: systemClock, boardEvents: hub }),
+    mcpOAuthTokens: makeMcpOAuthTokens({ repos, secrets, clock: systemClock }),
     chatActivity: new ChatActivityFeed(hub, loadChatActivitySnapshot(useCases), logger, 10),
     host,
     meta: { homeDir: fs.homeDir, version: 'test' },
@@ -222,6 +227,7 @@ export const buildTestApp = async (
     runnerStore: { tx, clock: systemClock, projects: repos.projects, io: ports },
     logger,
     staticDir,
+    ...extra,
   });
   await hubLink.start(app);
   return {

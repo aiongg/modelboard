@@ -3,6 +3,7 @@ import type {
   BoardSlotUseCases,
   GithubSummaryUseCases,
   HistoryUseCases,
+  McpOAuthTokens,
   McpServerUseCases,
   OutboxRepository,
   ProjectRepository,
@@ -55,7 +56,8 @@ import { healthHandler, metaRouter } from './routes/meta.ts';
 import { mockupFrameHandler } from './routes/mockup-frame.ts';
 import { claudeAccountsRouter } from './routes/claude-accounts.ts';
 import { pushRouter } from './routes/push.ts';
-import { mcpServersRouter } from './routes/mcp-servers.ts';
+import { MCP_OAUTH_CALLBACK_PATH, McpOAuth, PendingOAuthFlows } from './mcp-oauth.ts';
+import { mcpOAuthCallbackRouter, mcpServersRouter } from './routes/mcp-servers.ts';
 import { secretsRouter } from './routes/secrets.ts';
 import { settingsRouter } from './routes/settings.ts';
 import { projectsRouter } from './routes/projects.ts';
@@ -76,6 +78,10 @@ export interface AppDeps {
   secrets: SecretUseCases;
   /** MCP servers: written through `/api/mcp-servers`; secret references stay references. */
   mcpServers: McpServerUseCases;
+  /** MCP servers' OAuth tokens, written on the sign-in callback. */
+  mcpOAuthTokens: McpOAuthTokens;
+  /** Sign-ins waiting for their callback; tests pass their own clock through it. */
+  mcpOAuthFlows?: PendingOAuthFlows | undefined;
   chatActivity: ChatActivityFeed;
   host: AgentHostClient;
   meta: MetaResponse;
@@ -103,6 +109,12 @@ export interface AppDeps {
   staticDir?: string | undefined;
 }
 
+/** The request as logged, without the OAuth callback's code and state. */
+const withoutOAuthQuery = <T extends { url?: string; query?: unknown }>(req: T): T =>
+  req.url?.startsWith(MCP_OAUTH_CALLBACK_PATH)
+    ? { ...req, url: MCP_OAUTH_CALLBACK_PATH, query: {} }
+    : req;
+
 export const createApp = ({
   useCases,
   boardSlots,
@@ -113,6 +125,8 @@ export const createApp = ({
   pushNotifier,
   secrets,
   mcpServers,
+  mcpOAuthTokens,
+  mcpOAuthFlows = new PendingOAuthFlows(),
   chatActivity,
   host,
   meta,
@@ -135,7 +149,7 @@ export const createApp = ({
   // The reverse proxy connects from loopback; its X-Forwarded-Proto decides the cookie's Secure flag.
   app.set('trust proxy', 'loopback');
   app.use(helmet());
-  app.use(pinoHttp({ logger }));
+  app.use(pinoHttp({ logger, serializers: { req: withoutOAuthQuery } }));
 
   const { routes: authRoutes, guard, sessionGuard, notFromHub } = createAuth(auth);
   // Ahead of compression and the body parser: bodies and responses pass through as they are,
@@ -161,6 +175,15 @@ export const createApp = ({
   api.use('/link', notFromHub, pairRouter(pairingCodes, machines.registry, install));
   api.use('/pairing-codes', sessionGuard, pairingCodesRouter(pairingCodes));
   api.use('/hub', sessionGuard, hubLinkRouter(hubLink));
+  const mcpOAuth = new McpOAuth({
+    mcpServers,
+    secrets,
+    tokens: mcpOAuthTokens,
+    flows: mcpOAuthFlows,
+    logger,
+  });
+  // The authorization server's redirect: authenticated by its single-use state, not the session.
+  api.use(MCP_OAUTH_CALLBACK_PATH.replace(/^\/api/, ''), mcpOAuthCallbackRouter(mcpOAuth));
   api.use(guard);
   api.use(metaRouter(meta));
   // `/workspaces…` is what projects' routes were called before, for browsers and hubs still on
@@ -200,7 +223,7 @@ export const createApp = ({
   api.use('/board', boardRouter(boardSlots, hub));
   api.use('/push', pushRouter(useCases.push, pushNotifier));
   api.use('/secrets', secretsRouter(secrets));
-  api.use('/mcp-servers', mcpServersRouter(mcpServers));
+  api.use('/mcp-servers', mcpServersRouter(mcpServers, mcpOAuth));
   api.use(settingsRouter(useCases.settings, host));
   api.use('/claude-accounts', claudeAccountsRouter(accounts));
   api.use((req, _res, next) => {

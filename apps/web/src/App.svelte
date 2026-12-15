@@ -401,6 +401,7 @@
       },
       onMessage: (event) => {
         if (event.type === 'board.slots') boardSlotsStore.replace(event.slots);
+        else if (mcpStore.loaded) void mcpStore.load();
       },
     });
     return () => {

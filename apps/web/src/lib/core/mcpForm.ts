@@ -2,6 +2,7 @@ import {
   SetMcpServerInput,
   type McpAuth,
   type McpServer,
+  type McpServerStatus,
   type McpTransport,
   type McpValue,
   type ProjectId,
@@ -157,4 +158,54 @@ export const planKey = (
     value: form.bearer ? `Bearer ${value}` : value,
     removeId: moved ? existing.id : null,
   };
+};
+
+/** The status line of a server in the list. */
+export const mcpStatusLabel = (
+  server: Pick<McpServer, 'enabled' | 'auth' | 'oauthSecretId'>,
+  status: Pick<McpServerStatus, 'state' | 'message'> | undefined,
+): string => {
+  if (!server.enabled) return 'Off';
+  if (!status) {
+    return server.auth === 'oauth' && server.oauthSecretId === null
+      ? 'Needs sign-in'
+      : 'Not used yet';
+  }
+  if (status.state === 'connected') return 'Connected';
+  if (status.state === 'needs_sign_in') return 'Needs sign-in';
+  return `Error: ${status.message ?? 'failed to connect'}`;
+};
+
+/** Whether the form differs from the saved server, so a sign-in would use stale settings. */
+export const mcpFormChanged = (form: McpForm, server: McpServer): boolean => {
+  const saved = formFromServer(server);
+  return (Object.keys(saved) as (keyof McpForm)[]).some((key) => form[key] !== saved[key]);
+};
+
+export interface OAuthReturn {
+  readonly kind: 'connected' | 'error';
+  readonly message: string;
+}
+
+/** The result the API appends to the return path after a sign-in, or null. */
+export const parseOAuthReturn = (search: string): OAuthReturn | null => {
+  const params = new URLSearchParams(search);
+  const result = params.get('oauth');
+  if (result === 'connected') return { kind: 'connected', message: 'Signed in.' };
+  if (result === 'error') {
+    const message = params.get('message');
+    return {
+      kind: 'error',
+      message: message === null || message === '' ? 'Sign-in failed.' : message,
+    };
+  }
+  return null;
+};
+
+/** `search` without the sign-in result parameters. */
+export const withoutOAuthReturn = (search: string): string => {
+  const params = new URLSearchParams(search);
+  for (const key of ['oauth', 'server', 'message']) params.delete(key);
+  const rest = params.toString();
+  return rest === '' ? '' : `?${rest}`;
 };

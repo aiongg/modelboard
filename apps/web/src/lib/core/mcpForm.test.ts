@@ -1,6 +1,14 @@
 import type { ProjectId, SecretMeta } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
-import { buildMcpInput, emptyMcpForm, mcpSecretName, planKey } from './mcpForm.ts';
+import {
+  buildMcpInput,
+  emptyMcpForm,
+  mcpSecretName,
+  mcpStatusLabel,
+  parseOAuthReturn,
+  planKey,
+  withoutOAuthReturn,
+} from './mcpForm.ts';
 
 const ID = '11111111-1111-4111-8111-111111111111';
 const PROJECT = 'project-1' as ProjectId;
@@ -81,5 +89,32 @@ describe('buildMcpInput', () => {
     expect(
       buildMcpInput({ ...emptyMcpForm(ID), name: 'Bad Name', url: 'https://x.dev' }),
     ).toHaveProperty('error');
+  });
+});
+
+describe('mcpStatusLabel', () => {
+  const oauth = { enabled: true, auth: 'oauth', oauthSecretId: null } as const;
+
+  it('asks for sign-in when an oauth server has no tokens and no status', () => {
+    expect(mcpStatusLabel(oauth, undefined)).toBe('Needs sign-in');
+    expect(mcpStatusLabel({ ...oauth, oauthSecretId: 's' }, undefined)).toBe('Not used yet');
+  });
+
+  it('labels each state', () => {
+    expect(mcpStatusLabel(oauth, { state: 'connected', message: null })).toBe('Connected');
+    expect(mcpStatusLabel(oauth, { state: 'needs_sign_in', message: null })).toBe('Needs sign-in');
+    expect(mcpStatusLabel(oauth, { state: 'error', message: 'boom' })).toBe('Error: boom');
+  });
+});
+
+describe('oauth return', () => {
+  it('reads the result and strips its parameters', () => {
+    expect(parseOAuthReturn('?oauth=error&server=a&message=denied')).toEqual({
+      kind: 'error',
+      message: 'denied',
+    });
+    expect(parseOAuthReturn('?x=1')).toBeNull();
+    expect(withoutOAuthReturn('?oauth=connected&server=a&x=1')).toBe('?x=1');
+    expect(withoutOAuthReturn('?oauth=connected&server=a')).toBe('');
   });
 });
