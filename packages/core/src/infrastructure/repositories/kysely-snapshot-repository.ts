@@ -33,7 +33,7 @@ export class KyselySnapshotRepository implements SnapshotRepository {
     const spec = snapshotTable(table);
     let query = this.#db.selectFrom(table).select([...spec.columns]);
     for (const key of spec.key) query = query.orderBy(key);
-    return (await query.execute()) as SnapshotRow[];
+    return await query.execute();
   }
 
   async count(table: SnapshotTableName): Promise<number> {
@@ -41,7 +41,7 @@ export class KyselySnapshotRepository implements SnapshotRepository {
       .selectFrom(table)
       .select((eb) => eb.fn.countAll().as('n'))
       .executeTakeFirst();
-    return Number(row?.['n'] ?? 0);
+    return Number(row?.n ?? 0);
   }
 
   async outboxSeq(): Promise<number> {
@@ -56,14 +56,14 @@ export class KyselySnapshotRepository implements SnapshotRepository {
       .selectFrom('outbox')
       .select((eb) => eb.fn.max('seq').as('seq'))
       .executeTakeFirst();
-    return Math.max(given, Number(last?.['seq'] ?? 0));
+    return Math.max(given, Number(last?.seq ?? 0));
   }
 
   async schemaVersion(): Promise<number> {
     const { rows } = await sql<{ n: number }>`select count(*) as n from kysely_migration`.execute(
       this.#db,
     );
-    return Number(rows[0]?.n ?? 0);
+    return rows[0]?.n ?? 0;
   }
 
   async existing(table: SnapshotTableName, rows: readonly SnapshotRow[]): Promise<SnapshotRow[]> {

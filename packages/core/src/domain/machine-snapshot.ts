@@ -214,10 +214,10 @@ export interface SnapshotHeader {
   counts: Record<string, number>;
 }
 
-export type MachineSnapshot = {
+export interface MachineSnapshot {
   header: SnapshotHeader;
   rows: Record<SnapshotTableName, SnapshotRow[]>;
-};
+}
 
 /** One line of ndjson per row, after the header. */
 export const snapshotLines = (snapshot: MachineSnapshot): string[] => [

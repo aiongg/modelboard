@@ -65,7 +65,7 @@ const exportOf = async (remotes: Record<string, string[]>): Promise<MachineSnaps
       outboxSeq: 7,
       counts: Object.fromEntries(
         await Promise.all(
-          SNAPSHOT_TABLES.map(async (t) => [t.name, await r.snapshot.count(t.name)]),
+          SNAPSHOT_TABLES.map(async (t) => [t.name, await r.snapshot.count(t.name)] as const),
         ),
       ),
     },
@@ -155,7 +155,7 @@ describe('import of a machine', () => {
     );
     expect(await hub.deps.repos.projects.findById(macCg)).toBeUndefined();
 
-    await sql`delete from tasks where id = ${macTask.id}`.execute(hubDb.db as never);
+    await sql`delete from tasks where id = ${macTask.id}`.execute(hubDb.db);
     await importer().importMachine('mac', snapshot);
     expect((await hub.deps.repos.tasks.findById(macTask.id))?.title).toBe('one');
   });
@@ -191,7 +191,7 @@ describe('import of a machine', () => {
     for (const { name, columns } of SNAPSHOT_TABLES) {
       const { rows } = await sql<{ name: string }>`
         select name from pragma_table_xinfo(${name}) where hidden = 0
-      `.execute(macDb.db as never);
+      `.execute(macDb.db);
       expect([...columns].sort(), name).toEqual(rows.map((r) => r.name).sort());
     }
   });

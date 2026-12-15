@@ -42,7 +42,7 @@ const incomingOf = (row: SnapshotRow): IncomingProject => ({
 
 /** The last dotted segment of `path` when it sits right under `parentPath`. */
 const segmentUnder = (parentPath: string, path: string | null): number | undefined => {
-  if (path === null || !path.startsWith(`${parentPath}.`)) return undefined;
+  if (!path?.startsWith(`${parentPath}.`)) return undefined;
   const rest = path.slice(parentPath.length + 1);
   return /^\d+$/.test(rest) ? Number(rest) : undefined;
 };

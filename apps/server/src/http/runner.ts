@@ -27,7 +27,12 @@ import type {
   ProjectUseCases,
   TransactionRunner,
 } from '@modelboard/core';
-import { normalizeRemote, OutboxAckInput, RunnerLaunchInput, RunnerProjectInput } from '@modelboard/shared';
+import {
+  normalizeRemote,
+  OutboxAckInput,
+  RunnerLaunchInput,
+  RunnerProjectInput,
+} from '@modelboard/shared';
 import type { ListModelsResponse, Project, RunnerExportPreview } from '@modelboard/shared';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -216,7 +221,9 @@ export const runnerRouter = (
       outboxSeq: await r.snapshot.outboxSeq(),
       projects: await r.projects.list(),
       counts: Object.fromEntries(
-        await Promise.all(SNAPSHOT_TABLES.map(async (t) => [t.name, await r.snapshot.count(t.name)])),
+        await Promise.all(
+          SNAPSHOT_TABLES.map(async (t) => [t.name, await r.snapshot.count(t.name)]),
+        ),
       ) as Record<string, number>,
     }));
     const preview: RunnerExportPreview = {
@@ -239,7 +246,9 @@ export const runnerRouter = (
       const outboxSeq = await r.snapshot.outboxSeq();
       const schema = await r.snapshot.schemaVersion();
       const rows = Object.fromEntries(
-        await Promise.all(SNAPSHOT_TABLES.map(async (t) => [t.name, await r.snapshot.rows(t.name)])),
+        await Promise.all(
+          SNAPSHOT_TABLES.map(async (t) => [t.name, await r.snapshot.rows(t.name)]),
+        ),
       ) as MachineSnapshot['rows'];
       const counts = Object.fromEntries(SNAPSHOT_TABLES.map((t) => [t.name, rows[t.name].length]));
       return { header: { type: 'header', version: 1, schema, outboxSeq, counts }, rows };
