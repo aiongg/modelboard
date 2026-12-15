@@ -49,11 +49,11 @@ export class TaskNavViews {
   }
 
   refOfTask(task: Pick<Task, 'id' | 'projectId'>): BoardSlotRef {
-    return { kind: 'task', id: task.id, machine: this.#projects.machineOf(task.projectId) };
+    return { kind: 'task', id: task.id };
   }
 
   refOfChat(agent: Pick<FeedAgent, 'id' | 'projectId'>): BoardSlotRef {
-    return { kind: 'chat', id: agent.id, machine: this.#projects.machineOf(agent.projectId) };
+    return { kind: 'chat', id: agent.id };
   }
 
   taskRow(task: Task): Listed | undefined {
@@ -74,7 +74,7 @@ export class TaskNavViews {
         id,
         ref,
         projectId: project.id,
-        machineName: this.#projects.machineLabel(ref.machine),
+        machineName: this.#projects.machineLabel(this.#projects.machineOf(task.projectId)),
         projectKey: this.#projects.taskKeyOf(task.projectId) ?? project.key,
         color: project.color,
         path: taskPathOf(task),
@@ -101,7 +101,7 @@ export class TaskNavViews {
         id,
         ref,
         projectId: project.id,
-        machineName: this.#projects.machineLabel(ref.machine),
+        machineName: this.#projects.machineLabel(this.#projects.machineOf(agent.projectId)),
         projectKey: project.key,
         color: project.color,
         path: null,

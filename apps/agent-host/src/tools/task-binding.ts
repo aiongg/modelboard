@@ -18,7 +18,7 @@ import type {
   ModelId,
   TaskId,
 } from '@modelboard/shared';
-import type { PeerApi } from './peer.ts';
+import type { PeerDirectory } from './peer.ts';
 
 /**
  * Called after a session's `handoff` recorded its handoff card. The runtime (track B2b) ends
@@ -35,7 +35,8 @@ export interface TaskToolDeps {
   sendMessage: (agentId: AgentId, input: InternalMessageInput) => Promise<void>;
   /** Stops an agent's worker; nothing when none runs. */
   stop: (agentId: AgentId) => Promise<void>;
-  peer: PeerApi;
+  /** For messages to other agents' sessions (`sendAsAgent`). */
+  peers: PeerDirectory;
   clock: Clock;
   /** Absent until the runtime switches sessions on handoff (B2b). */
   onHandoff?: HandoffHook | undefined;

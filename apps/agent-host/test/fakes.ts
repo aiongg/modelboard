@@ -1,4 +1,6 @@
+import { NotFoundError } from '@modelboard/core';
 import { FALLBACK_MODELS } from '@modelboard/shared';
+import { pino } from 'pino';
 import type { EntryId } from '@modelboard/shared';
 import type {
   AgentRuntime,
@@ -10,6 +12,8 @@ import type {
   UserPrompt,
 } from '../src/runtime/agent-runtime.ts';
 import { promptText } from '../src/sessions/attachments.ts';
+import type { PeerDirectory } from '../src/tools/peer.ts';
+import { PeerRateLimit } from '../src/tools/peer-rate-limit.ts';
 
 /** Fake Agent SDK sessions: tests drive their output by hand. */
 export class FakeSession implements RuntimeSession {
@@ -89,4 +93,15 @@ export const turnResult = (isError: boolean): TurnResultContent => ({
   error: isError ? 'stopped' : null,
   usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 },
   costUsd: 0.5,
+});
+
+/** Peer tools that find no agents and no machines, for tests that do not use them. */
+export const noPeers = (): PeerDirectory => ({
+  agents: {
+    listForPeers: () => Promise.resolve([]),
+    readForPeer: (id) => Promise.reject(new NotFoundError('agent', id)),
+  },
+  machines: () => Promise.resolve([]),
+  limit: new PeerRateLimit(),
+  logger: pino({ level: 'silent' }),
 });

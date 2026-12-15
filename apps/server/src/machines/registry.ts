@@ -11,7 +11,7 @@ const PairedMachine = z.object({
   /** sha256 of the machine's credential, hex. */
   credentialHash: z.string().regex(/^[0-9a-f]{64}$/),
   pairedAt: z.iso.datetime(),
-  /** Its agents may reach agents on this instance (`peer.ts`); off until the user allows it. */
+  /** Its agents may reach agents on other computers (the peer tools); off until the user allows it. */
   allowAgents: z.boolean().default(false),
   /** How the machine runs; `instance` until it moves to the hub's database. */
   mode: MachineMode.default('instance'),

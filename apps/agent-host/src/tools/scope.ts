@@ -24,9 +24,10 @@ export const scopeRefusal = async (
     'The owner has not allowed agents on this computer to reach agents elsewhere (Settings → ' +
     'Machines). You can message agents on this computer only; do not retry the rest until the ' +
     'owner allows it.';
-  if (toolName === PEER_TOOL_NAMES.machines || toolName === PEER_TOOL_NAMES.list) return refused;
   const { machine, agentId } = (args ?? {}) as { machine?: unknown; agentId?: unknown };
-  if (machine !== undefined) return refused;
+  if (machine !== undefined && machine !== machineId) return refused;
+  if (toolName === PEER_TOOL_NAMES.machines) return refused;
+  if (toolName === PEER_TOOL_NAMES.list) return machine === machineId ? null : refused;
   const target = AgentId.safeParse(agentId);
   if (!target.success) return null;
   const found = (await deps.repos.agents.machineOf([target.data])).get(target.data);

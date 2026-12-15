@@ -17,6 +17,7 @@ import {
 import { newAgentId, newProjectId, newTaskId } from '@modelboard/shared';
 import type { Timestamp } from '@modelboard/shared';
 import { afterEach, describe, expect, it } from 'vitest';
+import { noPeers } from './fakes.ts';
 import { forwardedHostTools, hostTools } from '../src/tools/index.ts';
 import { LEGACY_TOOL_NAMES } from '../src/tools/legacy.ts';
 import { RETIRED_TASK_TOOLS } from '../src/tools/tasks.ts';
@@ -66,7 +67,7 @@ describe('resource tools', () => {
           onHandoff: () => Promise.resolve(),
           sendMessage: () => Promise.resolve(),
           stop: () => Promise.resolve(),
-          peer: () => Promise.reject(new Error('no peer api in this test')),
+          peers: noPeers(),
         },
         agent.id,
       );

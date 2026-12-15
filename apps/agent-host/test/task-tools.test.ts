@@ -22,17 +22,12 @@ import {
   protocolCallOf,
   toTimestamp,
 } from '@modelboard/shared';
-import type {
-  AgentId,
-  AskId,
-  EntryId,
-  InternalMessageInput,
-  PeerRequest,
-  TaskId,
-} from '@modelboard/shared';
+import type { AgentId, AskId, EntryId, InternalMessageInput, TaskId } from '@modelboard/shared';
+import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HostEventBus } from '../src/link/event-bus.ts';
 import { TaskRouter } from '../src/tasks/task-router.ts';
+import { PeerRateLimit } from '../src/tools/peer-rate-limit.ts';
 import { hostTools } from '../src/tools/index.ts';
 import type { HostToolDeps } from '../src/tools/index.ts';
 import { startTaskSession } from '../src/tools/task-binding.ts';
@@ -70,7 +65,6 @@ const setup = async () => {
   const useCases = makeUseCases(deps);
   const { project } = await useCases.projects.openProject({ id: newProjectId(), path: '/' });
   const sent: { agentId: AgentId; input: InternalMessageInput }[] = [];
-  const peerSends: PeerRequest[] = [];
   const handoffs: unknown[] = [];
   const stopped: AgentId[] = [];
   /** Sends that fail before any goes through, as when a worker will not start. */
@@ -95,9 +89,11 @@ const setup = async () => {
       stopped.push(agentId);
       return Promise.resolve();
     },
-    peer: (request) => {
-      peerSends.push(request);
-      return Promise.resolve({ status: 202, body: null });
+    peers: {
+      agents: useCases.agents,
+      machines: () => Promise.resolve([]),
+      limit: new PeerRateLimit(),
+      logger: pino({ level: 'silent' }),
     },
     onHandoff: (request) => {
       handoffs.push(request);
@@ -134,7 +130,6 @@ const setup = async () => {
     useCases,
     project,
     sent,
-    peerSends,
     handoffs,
     call,
     json,
@@ -341,8 +336,7 @@ describe('task tools', () => {
   });
 
   it('route a sub-task’s ask to the requester and the answer back; batch sub-task news', async () => {
-    const { json, taskWithSession, sent, bus, toolDeps, useCases, peerSends, repos } =
-      await setup();
+    const { json, taskWithSession, sent, bus, toolDeps, useCases, repos } = await setup();
     let timer: (() => void) | undefined;
     let now = 0;
     const router = new TaskRouter({
@@ -391,7 +385,10 @@ describe('task tools', () => {
     });
 
     await json(parent.id, 'task_message', { taskId: b.taskId, text: 'Status?' });
-    expect(peerSends.at(-1)).toMatchObject({ op: 'send', agentId: b.session, hops: 1 });
+    expect(sent.at(-1)).toMatchObject({
+      agentId: b.session,
+      input: { source: { agentSend: true, hops: 1 } },
+    });
 
     sent.length = 0;
     const card = (await json(a.session, 'resource_create', {
@@ -425,8 +422,7 @@ describe('task tools', () => {
     expect(news).toContain('"B": dropped: Not needed');
   });
   it('routes sub-task news and replies to the chat of the task they belong to', async () => {
-    const { json, taskWithSession, sent, bus, toolDeps, useCases, peerSends, repos } =
-      await setup();
+    const { json, taskWithSession, sent, bus, toolDeps, useCases, repos } = await setup();
     let timer: (() => void) | undefined;
     let now = 0;
     const router = new TaskRouter({
@@ -459,11 +455,11 @@ describe('task tools', () => {
 
     // A sub-task writes to its requester: the chat that created it, not the newest.
     await json(a.session, 'task_message', { taskId: task.id, text: 'Started' });
-    expect(peerSends.at(-1)).toMatchObject({ agentId: first.id });
+    expect(sent.at(-1)).toMatchObject({ agentId: first.id });
     // The second chat writes to A; A's answer goes back to it.
     await json(second.id, 'task_message', { taskId: a.taskId, text: 'Need anything?' });
     await json(a.session, 'task_message', { taskId: task.id, text: 'No, thanks' });
-    expect(peerSends.at(-1)).toMatchObject({ agentId: second.id });
+    expect(sent.at(-1)).toMatchObject({ agentId: second.id });
 
     // The first chat is closed and the second hands off to a third.
     const at = toTimestamp(new Date());

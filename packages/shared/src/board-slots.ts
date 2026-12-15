@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AgentId, MachineId, TaskId } from './ids.ts';
+import { AgentId, TaskId } from './ids.ts';
 
 /** The board's most slots; tiles fill them in reading order, four to a row. */
 export const BOARD_SLOTS_MAX = 400;
@@ -10,13 +10,10 @@ export const SlotIndex = z
   .min(0)
   .max(BOARD_SLOTS_MAX - 1);
 
-/**
- * What a slot holds: a task or a chat, on this instance (`machine` null) or on a paired
- * machine.
- */
+/** What a slot holds: a task or a chat. */
 export const BoardSlotRef = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('task'), id: TaskId, machine: MachineId.nullable().default(null) }),
-  z.object({ kind: z.literal('chat'), id: AgentId, machine: MachineId.nullable().default(null) }),
+  z.object({ kind: z.literal('task'), id: TaskId }),
+  z.object({ kind: z.literal('chat'), id: AgentId }),
 ]);
 export type BoardSlotRef = z.infer<typeof BoardSlotRef>;
 
@@ -25,7 +22,7 @@ export const BoardSlot = z.object({ index: SlotIndex, ref: BoardSlotRef });
 export type BoardSlot = z.infer<typeof BoardSlot>;
 
 export const sameSlotRef = (a: BoardSlotRef, b: BoardSlotRef): boolean =>
-  a.kind === b.kind && a.id === b.id && a.machine === b.machine;
+  a.kind === b.kind && a.id === b.id;
 
 const byIndex = (a: BoardSlot, b: BoardSlot): number => a.index - b.index;
 

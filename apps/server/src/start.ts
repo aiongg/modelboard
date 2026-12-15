@@ -57,9 +57,7 @@ import { RunnerSwitch } from './machines/runner-switch.ts';
 import { PairingCodes } from './machines/pairing-codes.ts';
 import { MachineRegistry } from './machines/registry.ts';
 import { SelfUpdater } from './machines/self-update.ts';
-import { LocalPeer } from './peer/local-peer.ts';
-import { createPeerApi, writePeerSecret } from './peer/peer-api.ts';
-import { PeerRelay } from './peer/relay.ts';
+import { createInternalApi, writeInternalSecret } from './machines/internal-api.ts';
 import { currentRelease } from './release.ts';
 
 /** `systemd-run` arguments that run the search helper in its own scope under a memory limit. */
@@ -277,7 +275,6 @@ export const startServer = async (
     logger,
   });
   pushNotifier.start();
-  const peer = new LocalPeer(useCases.agents, host, logger);
   const app = createApp({
     accounts: accountUseCases,
     useCases,
@@ -303,7 +300,6 @@ export const startServer = async (
       sourceArchive: release.sourceArchive,
     },
     hubLink,
-    peer,
     projectRepo: repos.projects,
     outbox: repos.outbox,
     hostSocketPath: config.agentHostSocket,
@@ -319,20 +315,15 @@ export const startServer = async (
   await hubLink.start(app);
   updater?.start(() => hubLink.hubRelease());
 
-  const peerFiles = peerApiFiles(config.agentHostSocket);
-  const peerApi = createServer(
-    createPeerApi(
-      new PeerRelay({ agents: useCases.agents, local: peer, machines, hubLink }),
-      await writePeerSecret(peerFiles.secret),
-      logger,
-      machines,
-    ),
+  const internalFiles = peerApiFiles(config.agentHostSocket);
+  const internalApi = createServer(
+    createInternalApi(await writeInternalSecret(internalFiles.secret), logger, machines),
   );
   // Once closing, each answer ends its connection: the host polls over one keep-alive connection.
-  peerApi.on('request', (_req, res) => {
-    if (!peerApi.listening) res.setHeader('connection', 'close');
+  internalApi.on('request', (_req, res) => {
+    if (!internalApi.listening) res.setHeader('connection', 'close');
   });
-  await listenOnSocket(peerApi, peerFiles.socket);
+  await listenOnSocket(internalApi, internalFiles.socket);
 
   let stopped: Promise<void> | null = null;
   const stop = async (): Promise<void> => {
@@ -342,10 +333,10 @@ export const startServer = async (
     hubLink.close();
     machines.close();
     logins.close();
-    const closed = Promise.all([closeServer(server), closeServer(peerApi)]);
+    const closed = Promise.all([closeServer(server), closeServer(internalApi)]);
     hub.close();
     server.closeIdleConnections();
-    peerApi.closeIdleConnections();
+    internalApi.closeIdleConnections();
     try {
       await closed;
     } finally {

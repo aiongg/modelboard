@@ -45,7 +45,7 @@ import { RoutingTranscripts } from './machines/remote-transcripts.ts';
 import type { LocalTranscripts } from './machines/remote-transcripts.ts';
 import { runnerRoutes } from './machines/runner-routes.ts';
 import { RunnerWorkers } from './supervisor/runner-workers.ts';
-import { peerApiClient } from './tools/peer.ts';
+import { PeerRateLimit } from './tools/peer-rate-limit.ts';
 import { readTranscriptRetention } from './runtime/claude-settings.ts';
 import { childProcessForker, makeTranscriptFork } from './sessions/fork.ts';
 import { accountConfigDirs, namedConfigDirs } from './sessions/transcripts.ts';
@@ -305,7 +305,12 @@ export const startAgentHost = async (
     tasks: useCases.tasks,
     taskSessions: useCases.taskSessions,
     clock: systemClock,
-    peer: peerApiClient(peerApiFiles(config.socketPath)),
+    peers: {
+      agents: useCases.agents,
+      machines: () => internal.machines(),
+      limit: new PeerRateLimit(),
+      logger,
+    },
     scheduler: slots,
     machineSlots: new MachineSlots(config.maxRunningAgents, logger),
     taskRuntime,

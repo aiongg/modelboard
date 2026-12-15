@@ -4,8 +4,8 @@ import { Timestamp } from './timestamps.ts';
 
 // Chat history: search and a reader over the transcript index that the history indexer keeps
 // (every Claude Code conversation on the machine, main sessions and subagents). Nothing here has
-// an owned id, so the client calls these endpoints on an explicit machine
-// (`machineApiPath`) and adds that machine's id to what it shows.
+// an owned id, so the client names the machine with `?machine=<id>` (none: the hub's own) and
+// adds that machine's id to what it shows.
 //
 // While the index is missing or from an older version, every endpoint answers 503 `unavailable`
 // with a message the client can show as it is.

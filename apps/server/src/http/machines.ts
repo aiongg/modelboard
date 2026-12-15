@@ -77,32 +77,23 @@ export const passedResponseHeaders = (headers: IncomingHttpHeaders): OutgoingHtt
   }
   return out;
 };
-/** First path segments under a machine that are not passed through. */
-/** `peer` is for the hub's own server, which reaches it over the link directly. */
-const NOT_PASSED = new Set(['auth', 'machines', 'hub', 'link', 'pairing-codes', 'peer']);
-
 /**
- * `/<rest>?<query>` → `/api/<rest>?<query>`, or null when it would leave the machine's api:
- * dot or empty segments, backslashes, or an excluded first segment.
+ * Whether `path` (no query) stays where it points: no dot or empty segments except a trailing
+ * slash, no backslashes, nothing that does not decode.
  */
-export const upstreamPath = (url: string): string | null => {
-  const q = url.indexOf('?');
-  const path = q === -1 ? url : url.slice(0, q);
+export const isPlainPath = (path: string): boolean => {
   const segments = path.split('/').slice(1);
-  if (segments.length === 0 || path.includes('\\')) return null;
-  for (const [i, segment] of segments.entries()) {
+  if (segments.length === 0 || path.includes('\\')) return false;
+  return segments.every((segment, i) => {
     let decoded: string;
     try {
       decoded = decodeURIComponent(segment);
     } catch {
-      return null;
+      return false;
     }
-    // A trailing slash is fine; any other empty segment is not.
-    if (decoded === '' && i !== segments.length - 1) return null;
-    if (decoded === '.' || decoded === '..' || decoded.includes('\\')) return null;
-    if (i === 0 && (decoded === '' || NOT_PASSED.has(decoded.toLowerCase()))) return null;
-  }
-  return `/api${url}`;
+    if (decoded === '') return i === segments.length - 1 && i > 0;
+    return decoded !== '.' && decoded !== '..' && !decoded.includes('\\');
+  });
 };
 
 const unavailable = (name: string, reason: string): ApiHttpError =>
@@ -225,8 +216,7 @@ const MOVE_ROUTE = /^\/([^/?]+)\/move(\/preview)?(?:\?|$)/;
  * Mounted at `/api/machines`, ahead of the body parser and compression, so bodies and event
  * streams pass through untouched. `GET /` lists the machines, `DELETE /<id>` removes one,
  * `PATCH /<id>` renames one or changes whether its agents may reach agents here,
- * `GET /<id>/move/preview` and `POST /<id>/move` preview and start the move of its data here,
- * and `/<id>/<rest>` passes through to it.
+ * and `GET /<id>/move/preview` and `POST /<id>/move` preview and start the move of its data here.
  */
 export const machinesHandler =
   (links: MachineLinks, moves: MachineMoves): RequestHandler =>
@@ -278,67 +268,49 @@ export const machinesHandler =
     }
     const q = url.indexOf('?');
     const slash = url.indexOf('/', 1);
-    if (slash === -1 || (q !== -1 && q < slash)) {
-      const id = url.slice(1, q === -1 ? undefined : q);
-      if (req.method !== 'DELETE' && req.method !== 'PATCH') {
-        next(new NotFoundError('route', req.originalUrl));
-        return;
-      }
-      requireJsonForMutations(req, res, (err?: unknown) => {
-        if (err) {
-          next(err);
-          return;
-        }
-        if (req.method === 'PATCH') {
-          // This handler sits ahead of the body parser, so the body is read here.
-          json(req, res, (parseErr?: unknown) => {
-            if (parseErr) {
-              next(parseErr);
-              return;
-            }
-            Promise.resolve()
-              .then(() => {
-                const { name, allowAgents } = parseWith(UpdateMachineInput, req.body);
-                return links.registry.update(id, {
-                  ...(name !== undefined && { name }),
-                  ...(allowAgents !== undefined && { allowAgents }),
-                });
-              })
-              .then((updated) => {
-                if (!updated) throw new NotFoundError('machine', id);
-                res.json(summary(links, moves, updated));
-              })
-              .catch(next);
-          });
-          return;
-        }
-        // Removing a machine that is already gone succeeds.
-        links
-          .remove(id)
-          .then(() => res.status(204).end())
-          .catch(next);
-      });
+    if (slash !== -1 && (q === -1 || slash < q)) {
+      next(new NotFoundError('route', req.originalUrl));
       return;
     }
-    const id = url.slice(1, slash);
-    const path = upstreamPath(url.slice(slash));
-    links.registry
-      .get(id)
-      .then((machine) => {
-        if (!machine) throw new NotFoundError('machine', id);
-        if (path === null) throw new NotFoundError('route', req.originalUrl);
-        // A machine in runner mode keeps its data here: a device still addressing it gets an
-        // error it retries, and keeps its queued writes until it reloads and uses this hub.
-        if (machine.mode === 'runner') {
-          throw new ApiHttpError(
-            'machine_moving',
-            `${machine.name} keeps its data on this hub now; reload to reach it here`,
-          );
-        }
-        refuseWhileMoving(machine, req.method);
-        passThrough(links, machine, path, req, res, next);
-      })
-      .catch(next);
+    const id = url.slice(1, q === -1 ? undefined : q);
+    if (req.method !== 'DELETE' && req.method !== 'PATCH') {
+      next(new NotFoundError('route', req.originalUrl));
+      return;
+    }
+    requireJsonForMutations(req, res, (err?: unknown) => {
+      if (err) {
+        next(err);
+        return;
+      }
+      if (req.method === 'PATCH') {
+        // This handler sits ahead of the body parser, so the body is read here.
+        json(req, res, (parseErr?: unknown) => {
+          if (parseErr) {
+            next(parseErr);
+            return;
+          }
+          Promise.resolve()
+            .then(() => {
+              const { name, allowAgents } = parseWith(UpdateMachineInput, req.body);
+              return links.registry.update(id, {
+                ...(name !== undefined && { name }),
+                ...(allowAgents !== undefined && { allowAgents }),
+              });
+            })
+            .then((updated) => {
+              if (!updated) throw new NotFoundError('machine', id);
+              res.json(summary(links, moves, updated));
+            })
+            .catch(next);
+        });
+        return;
+      }
+      // Removing a machine that is already gone succeeds.
+      links
+        .remove(id)
+        .then(() => res.status(204).end())
+        .catch(next);
+    });
   };
 
 /** Sends a request on to a runner route of a machine, as `passThrough` does. */
@@ -380,19 +352,13 @@ export const machineQueryHandler =
       return;
     }
     query.delete('machine');
-    const path = upstreamPath(q === -1 ? url.slice('/api'.length) : url.slice('/api'.length, q));
-    if (path === null) {
+    const path = q === -1 ? url.slice('/api'.length) : url.slice('/api'.length, q);
+    if (!isPlainPath(path)) {
       next(new NotFoundError('route', req.originalUrl));
       return;
     }
     const rest = query.toString();
-    forward(
-      machine,
-      `/api/runner${path.slice('/api'.length)}${rest ? `?${rest}` : ''}`,
-      req,
-      res,
-      next,
-    );
+    forward(machine, `/api/runner${path}${rest ? `?${rest}` : ''}`, req, res, next);
   };
 
 /**

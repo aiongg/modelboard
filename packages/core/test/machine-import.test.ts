@@ -98,9 +98,11 @@ describe('import of a machine', () => {
     const macLr = await open(mac, 'learn', 'LR');
     const lr = await create(mac, macLr, 'lr one');
     const hubLr = await open(hub, 'learn', 'LR');
-    await hub.deps.repos.boardSlots.replaceAll([
-      { index: 0, ref: { kind: 'task', id: macThree.id, machine: 'mac' } },
-    ]);
+    // A slot of the hub's board that pointed at a task on the Mac.
+    await hubDb.db
+      .insertInto('board_slots')
+      .values({ slot_index: 0, kind: 'task', ref_id: macThree.id, machine_id: 'mac' })
+      .execute();
 
     const snapshot = await exportOf({ [macCg]: ['github.com/o/cg'] });
     const result = await importer().importMachine('mac', snapshot);
@@ -136,8 +138,11 @@ describe('import of a machine', () => {
     expect((await hub.deps.repos.projects.findById(hubLr))?.machineId).toBeNull();
 
     expect(await hub.deps.repos.boardSlots.list()).toEqual([
-      { index: 0, ref: { kind: 'task', id: macThree.id, machine: null } },
+      { index: 0, ref: { kind: 'task', id: macThree.id } },
     ]);
+    expect(
+      await hubDb.db.selectFrom('board_slots').select('machine_id').executeTakeFirst(),
+    ).toEqual({ machine_id: null });
     expect(await hub.deps.repos.machineOutbox.appliedSeq('mac')).toBe(7);
     // Search finds the imported task.
     expect((await hub.useCases.search.search('three.1')).map((h) => h.id)).toContain(macSub.id);

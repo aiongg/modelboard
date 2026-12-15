@@ -49,7 +49,7 @@ import { scopeRefusal } from '../tools/scope.ts';
 import type { AllowAgents } from '../tools/scope.ts';
 import { startTaskSession } from '../tools/task-binding.ts';
 import type { HandoffHook, SessionOptions } from '../tools/task-binding.ts';
-import type { PeerApi } from '../tools/peer.ts';
+import type { PeerDirectory } from '../tools/peer.ts';
 import type { WorkerLauncher } from './launcher.ts';
 import type { MachineSlots, SlotScheduler } from './slot-scheduler.ts';
 import type { TaskSessions } from './task-sessions.ts';
@@ -104,8 +104,8 @@ export interface SupervisorDeps {
   clock: Clock;
   /** What a session's `handoff` call starts; until it is wired, the call is only recorded. */
   onHandoff?: HandoffHook;
-  /** This computer's peer api, for the agent tools that reach other agents. */
-  peer: PeerApi;
+  /** What the agent tools that reach other agents read. */
+  peers: PeerDirectory;
   scheduler: SlotScheduler;
   /** Turn slots of the runner-mode machines' agents, one scheduler per machine. */
   machineSlots?: MachineSlots;
@@ -770,7 +770,7 @@ export class WorkerSupervisor implements LinkCommands {
     args: unknown,
     hops: number,
   ): Promise<void> {
-    const { logger, spawnAgents, board, peer, repos, tasks, taskSessions, clock } = this.#d;
+    const { logger, spawnAgents, board, peers, repos, tasks, taskSessions, clock } = this.#d;
     const { onHandoff } = this.#d;
     if (name === OPEN_SUBTASK_TOOL) {
       const key = await openSubtaskKey(repos, logger, link.agentId);
@@ -789,7 +789,7 @@ export class WorkerSupervisor implements LinkCommands {
       {
         spawnAgents,
         board,
-        peer,
+        peers,
         repos,
         tasks,
         taskSessions,
