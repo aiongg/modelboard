@@ -43,6 +43,7 @@
   const changed = $derived(
     original !== null && (original.model !== model || original.effort !== effort),
   );
+  const showReset = $derived(changed && blocked === null);
   const originalName = $derived(
     original === null
       ? ''
@@ -181,7 +182,7 @@
 {/snippet}
 
 <span class="picker" data-drag-ignore data-pan-ignore>
-  <span class="anchor" bind:this={anchor}>
+  <span class="anchor" class:changed={showReset} bind:this={anchor}>
     <ChipButton
       pressed={open}
       disabled={blocked !== null}
@@ -199,7 +200,7 @@
       <Icon icon={ChevronDown} size={12} />
     </ChipButton>
     {#if blocked !== null}<span class="blocked">{blocked}</span>{/if}
-    {#if changed && original !== null && blocked === null}
+    {#if showReset && original !== null}
       {@const label = `Reset to ${originalName} · ${original.effort}`}
       <button type="button" class="reset" title={label} aria-label={label} onclick={reset}>
         <Icon icon={RotateCcw} size={14} />
@@ -253,28 +254,45 @@
     text-overflow: ellipsis;
   }
 
-  .anchor:has(.blocked, .reset) {
+  .anchor:has(.blocked) {
     align-items: center;
     gap: var(--space-1);
   }
 
+  /* A changed choice: chip and reset button form one tinted pill, so the button reads as part of
+     the picker. */
+  .anchor.changed :global(.chip) {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+    background: var(--color-accent-soft);
+    color: var(--color-accent);
+  }
+
   .reset {
+    position: relative;
     display: inline-flex;
     flex: none;
     align-items: center;
     justify-content: center;
-    min-width: var(--control-size-sm);
-    min-height: var(--control-size-sm);
-    padding: 0;
+    height: 24px;
+    padding: 0 var(--space-2);
     border: none;
-    border-radius: var(--radius-sm);
-    background: none;
-    color: var(--color-ink-muted);
+    border-left: 1px solid color-mix(in srgb, var(--color-accent) 30%, transparent);
+    border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
+    background: var(--color-accent-soft);
+    color: var(--color-accent);
     cursor: pointer;
   }
 
+  /* The tap area grows to `--touch-min` like the chip's; the pill keeps its size. */
+  .reset::after {
+    content: '';
+    position: absolute;
+    inset: min(0px, (100% - var(--touch-min, 0px)) / 2);
+  }
+
   .reset:hover {
-    color: var(--color-accent);
+    color: var(--color-accent-hover);
   }
 
   .blocked {
