@@ -721,25 +721,28 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
 
     /**
      * Closes the task, or puts it to the owner for Review (see `decideClose`). The owner closes
-     * any task; a session closes its own task, or one its task requested; a chat (a session with
-     * no task) closes the tasks it created. A closed task leaves the owner's board.
+     * any task; a session closes its own task, one below it at any depth, or one its task
+     * requested; a chat (a session with no task) closes the tasks it created. A closed task leaves
+     * the owner's board.
      */
     closeTask: (id: TaskId, input: CloseTaskInput, actor: Actor): Promise<Task> =>
       commit(async (r, out) => {
-        const [task, session, descendants] = await Promise.all([
+        const [task, session, descendants, ancestors] = await Promise.all([
           mustFind(r, id),
           sessionOf(r, actor),
           r.tasks.descendantIds(id),
+          isSession(actor) ? r.tasks.ancestorIds(id) : ([] as TaskId[]),
         ]);
         if (isSession(actor)) {
+          const own = session?.taskId ?? null;
           const mayClose =
             session !== undefined &&
-            (session.taskId === null
+            (own === null
               ? task.createdBy === actor
-              : session.taskId === task.id || session.taskId === task.requesterId);
+              : own === task.id || own === task.requesterId || ancestors.includes(own));
           if (!mayClose) {
             throw new InvalidInputError(
-              'A session closes only its own task or one it requested; a chat, the tasks it created',
+              'A session closes only its own task, one below it, or one its task requested; a chat, the tasks it created',
             );
           }
         }
