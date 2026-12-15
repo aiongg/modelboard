@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
-import { NotFoundError } from '@modelboard/core';
-import type { Repositories } from '@modelboard/core';
+import { ioReply, NotFoundError, toWire, UnavailableError } from '@modelboard/core';
+import type { IoCall, Repositories } from '@modelboard/core';
 import {
   ApiErrorBody,
   internalApiPaths,
@@ -37,6 +37,9 @@ export const failure = (reply: WorkerReply, what: string): Error => {
  * A runner-mode machine's workers, as the hub's host reaches them: through the hub's peer
  * socket, `/internal/machines/<id>/runner/host/...`, over the machine's link.
  */
+/** How long a machine may take to answer one call of a port of its computer. */
+const IO_TIMEOUT_MS = 60_000;
+
 export class RemoteWorkers {
   readonly #files: PeerFiles;
   readonly #repos: Repositories;
@@ -54,6 +57,32 @@ export class RemoteWorkers {
       headers: async () => ({
         authorization: `Bearer ${(await readFile(this.#files.secret, 'utf8')).trim()}`,
       }),
+    };
+  }
+
+  /** The ports of the machine's computer (`linkIoPorts`), through the machine's API. */
+  ioCall(machineId: string): IoCall {
+    const endpoint: WorkerEndpoint = {
+      socketPath: this.#files.socket,
+      path: (path) => internalApiPaths.machine(machineId, path),
+      headers: async () => ({
+        authorization: `Bearer ${(await readFile(this.#files.secret, 'utf8')).trim()}`,
+      }),
+    };
+    return async (port, method, args) => {
+      let reply: WorkerReply;
+      try {
+        reply = await workerRequest(
+          endpoint,
+          'POST',
+          `/runner/io/${port}/${method}`,
+          { args: toWire(args) },
+          IO_TIMEOUT_MS,
+        );
+      } catch (err) {
+        throw new UnavailableError(err instanceof Error ? err.message : String(err));
+      }
+      return ioReply(reply.status, JSON.stringify(reply.body ?? null));
     };
   }
 

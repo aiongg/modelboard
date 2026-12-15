@@ -151,6 +151,10 @@ export class NodeFileSystem implements FileSystem {
     this.homeDir = realpathSync(homeDir);
   }
 
+  home(): Promise<string> {
+    return Promise.resolve(this.homeDir);
+  }
+
   #isInside(path: string): boolean {
     return path === this.homeDir || path.startsWith(`${this.homeDir}/`);
   }

@@ -1,11 +1,41 @@
-import { InvalidInputError } from '@modelboard/core';
-import { writeMachineAgent, writeMachineProject } from '@modelboard/core';
-import type { Clock, OutboxRepository, TransactionRunner } from '@modelboard/core';
-import { OutboxAckInput, RunnerLaunchInput, RunnerProjectInput } from '@modelboard/shared';
 import { request } from 'node:http';
+import { isAbsolute, resolve, sep } from 'node:path';
+import {
+  fromWire,
+  InvalidInputError,
+  IO_METHODS,
+  IO_PATH_SCOPE,
+  ioPathArg,
+  NotFoundError,
+  PathNotAllowedError,
+  toWire,
+  writeMachineAgent,
+  writeMachineProject,
+} from '@modelboard/core';
+import type {
+  AccountUseCases,
+  Clock,
+  FileUseCases,
+  HistoryUseCases,
+  IoPortName,
+  IoPorts,
+  OutboxRepository,
+  ProjectRepository,
+  ProjectUseCases,
+  TransactionRunner,
+} from '@modelboard/core';
+import { OutboxAckInput, RunnerLaunchInput, RunnerProjectInput } from '@modelboard/shared';
+import type { ListModelsResponse } from '@modelboard/shared';
 import { Router } from 'express';
+import { z } from 'zod';
+import type { AgentHostClient } from '../agent-host/client.ts';
 import type { LinkedRequests } from '../machines/hub-link.ts';
 import { ApiHttpError } from './errors.ts';
+import { claudeAccountsRouter } from './routes/claude-accounts.ts';
+import { commandsRouter } from './routes/commands.ts';
+import { filesRouter } from './routes/files.ts';
+import { historyRouter } from './routes/history.ts';
+import { uploadsRouter } from './routes/uploads.ts';
 import { parseWith } from './validate.ts';
 
 /** How often the live tail looks for ops written by other processes. */
@@ -16,11 +46,30 @@ export interface RunnerRouterOptions {
   watchMs?: number;
 }
 
-/** What the config push writes with. */
+/** What the config push writes with, and what the I/O routes read: this computer's folders. */
 export interface RunnerStore {
   tx: TransactionRunner;
   clock: Clock;
+  projects: ProjectRepository;
+  /** The ports of this computer, served over the link. */
+  io: IoPorts;
 }
+
+/** What the hub asks of this machine besides the outbox, the host and its rows. */
+export interface RunnerServices {
+  files: FileUseCases;
+  projects: ProjectUseCases;
+  history: HistoryUseCases;
+  accounts: AccountUseCases;
+  host: AgentHostClient;
+}
+
+const IoCallInput = z.object({ args: z.array(z.unknown()).max(8) });
+
+const isPort = (name: string): name is IoPortName => Object.hasOwn(IO_METHODS, name);
+
+const within = (root: string, path: string): boolean =>
+  path === root || path.startsWith(root.endsWith(sep) ? root : `${root}${sep}`);
 
 /**
  * Mounted at `/api/runner`: what the hub's host calls on a machine over its link, never a browser.
@@ -31,7 +80,8 @@ export const runnerRouter = (
   outbox: OutboxRepository,
   linked: LinkedRequests,
   hostSocketPath: string,
-  { tx, clock }: RunnerStore,
+  { tx, clock, projects, io }: RunnerStore,
+  services: RunnerServices,
   { watchMs = WATCH_MS }: RunnerRouterOptions = {},
 ): Router => {
   const router = Router();
@@ -144,6 +194,60 @@ export const runnerRouter = (
       await writeMachineAgent(r, agent, clock.now());
     });
     res.status(204).end();
+  });
+
+  // The ports of this computer for the hub: files, git, GitHub and text search. A path must be
+  // inside this machine's home directory (the folder picker) or one of its project folders.
+  router.post('/io/:port/:method', async (req, res) => {
+    const { port, method } = req.params;
+    if (!isPort(port) || !(IO_METHODS[port] as readonly string[]).includes(method)) {
+      throw new NotFoundError('route', req.path);
+    }
+    const args = fromWire(parseWith(IoCallInput, req.body).args) as unknown[];
+    const scope = IO_PATH_SCOPE[port][method];
+    if (scope !== undefined) {
+      const given = args[ioPathArg(port)];
+      if (typeof given !== 'string' || !isAbsolute(given)) {
+        throw new InvalidInputError('The path must be absolute');
+      }
+      const path = resolve(given);
+      const allowed =
+        scope === 'home'
+          ? within(await io.fs.home(), path)
+          : (await projects.list()).some((p) => within(p.path, path));
+      if (!allowed) {
+        throw new PathNotAllowedError(
+          given,
+          scope === 'home' ? 'the home directory' : "the machine's project folders",
+        );
+      }
+    }
+    // The hub going away stops a search that is under way.
+    const abort = new AbortController();
+    res.on('close', () => {
+      if (!res.writableFinished) abort.abort();
+    });
+    const last = args[args.length - 1];
+    if (port === 'textSearch' && typeof last === 'object' && last !== null) {
+      args[args.length - 1] = { ...last, signal: abort.signal };
+    }
+    const target = io[port] as unknown as Record<string, (...given: unknown[]) => Promise<unknown>>;
+    const fn = target[method];
+    if (!fn) throw new NotFoundError('route', req.path);
+    const result = await fn.apply(target, args);
+    res.set('Cache-Control', 'no-store').json({ result: toWire(result) ?? null });
+  });
+
+  // What the hub forwards for a browser: bytes of a project's files, uploads, slash commands,
+  // models, the transcript history and the Claude accounts of this computer.
+  router.use('/projects/:projectId/files', filesRouter(services.files));
+  router.use('/projects/:projectId/uploads', uploadsRouter(services.files));
+  router.use('/projects/:projectId/commands', commandsRouter(services.projects, services.host));
+  router.use('/history', historyRouter(services.history));
+  router.use('/claude-accounts', claudeAccountsRouter(services.accounts));
+  router.get('/models', async (_req, res) => {
+    const response: ListModelsResponse = { models: await services.host.listModels() };
+    res.json(response);
   });
 
   router.post('/outbox/ack', async (req, res) => {

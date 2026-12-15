@@ -1,7 +1,8 @@
 import type { IncomingHttpHeaders, OutgoingHttpHeaders } from 'node:http';
 import type { ClientHttp2Stream } from 'node:http2';
 import { NotFoundError } from '@modelboard/core';
-import { UpdateMachineInput } from '@modelboard/shared';
+import type { ProjectRepository } from '@modelboard/core';
+import { ProjectId, UpdateMachineInput } from '@modelboard/shared';
 import type { ListMachinesResponse, MachineSummary } from '@modelboard/shared';
 import express from 'express';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
@@ -276,6 +277,90 @@ export const machinesHandler =
         if (!machine) throw new NotFoundError('machine', id);
         if (path === null) throw new NotFoundError('route', req.originalUrl);
         passThrough(links, machine, path, req, res, next);
+      })
+      .catch(next);
+  };
+
+/** Sends a request on to a runner route of a machine, as `passThrough` does. */
+export type RunnerForward = (
+  machineId: string,
+  path: string,
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => void;
+
+export const runnerForward =
+  (links: MachineLinks): RunnerForward =>
+  (machineId, path, req, res, next) => {
+    links.registry
+      .get(machineId)
+      .then((machine) => {
+        if (!machine) throw new NotFoundError('machine', machineId);
+        passThrough(links, machine, path, req, res, next);
+      })
+      .catch(next);
+  };
+
+/**
+ * For routes that answer for this computer and, with `?machine=<id>`, for a paired machine: that
+ * request goes to the machine's route of the same path under `/api/runner`, without the
+ * `machine` parameter. Mounted ahead of the body parser, like `machinesHandler`.
+ */
+export const machineQueryHandler =
+  (forward: RunnerForward): RequestHandler =>
+  (req, res, next) => {
+    const url = req.originalUrl;
+    const q = url.indexOf('?');
+    const query = new URLSearchParams(q === -1 ? '' : url.slice(q + 1));
+    const machine = query.get('machine');
+    if (machine === null) {
+      next();
+      return;
+    }
+    query.delete('machine');
+    const path = upstreamPath(q === -1 ? url.slice('/api'.length) : url.slice('/api'.length, q));
+    if (path === null) {
+      next(new NotFoundError('route', req.originalUrl));
+      return;
+    }
+    const rest = query.toString();
+    forward(
+      machine,
+      `/api/runner${path.slice('/api'.length)}${rest ? `?${rest}` : ''}`,
+      req,
+      res,
+      next,
+    );
+  };
+
+/**
+ * For a route under `/projects/:projectId`: a project of a paired machine goes to the machine's
+ * route of the same path, `/api/runner/projects/<id>/<segment><rest of the url>`.
+ */
+export const remoteProjectHandler =
+  (
+    projects: Pick<ProjectRepository, 'findById'>,
+    forward: RunnerForward,
+    segment: string,
+  ): RequestHandler =>
+  (req, res, next) => {
+    const params = req.params as { projectId?: string };
+    Promise.resolve()
+      .then(async () => {
+        const id = parseWith(ProjectId, params.projectId);
+        const project = await projects.findById(id);
+        if (!project?.machineId) {
+          next();
+          return;
+        }
+        forward(
+          project.machineId,
+          `/api/runner/projects/${id}/${segment}${req.url}`,
+          req,
+          res,
+          next,
+        );
       })
       .catch(next);
   };

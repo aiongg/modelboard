@@ -6,6 +6,16 @@ import type { Database, ProjectsTable } from '../db/schema.ts';
 
 type ProjectRow = Selectable<ProjectsTable> & { numbering_key: string | null };
 
+const parseRemotes = (json: string | null): string[] => {
+  if (json === null) return [];
+  try {
+    const value: unknown = JSON.parse(json);
+    return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+  } catch {
+    return [];
+  }
+};
+
 const toEntity = (row: ProjectRow): Project =>
   Project.parse({
     id: row.id,
@@ -16,7 +26,7 @@ const toEntity = (row: ProjectRow): Project =>
     numberingProjectId: row.numbering_project_id,
     taskKey: row.numbering_key ?? row.key,
     color: row.color,
-    remotes: [],
+    remotes: parseRemotes(row.remotes),
     machineId: row.machine_id,
     createdAt: row.created_at,
     lastOpenedAt: row.last_opened_at,
@@ -87,6 +97,14 @@ export class KyselyProjectRepository implements ProjectRepository {
   async update(project: Project): Promise<void> {
     const { id, ...fields } = toRow(project);
     await this.db.updateTable('projects').set(fields).where('id', '=', id).execute();
+  }
+
+  async setRemotes(id: ProjectId, remotes: readonly string[]): Promise<void> {
+    await this.db
+      .updateTable('projects')
+      .set({ remotes: JSON.stringify(remotes) })
+      .where('id', '=', id)
+      .execute();
   }
 
   async listMissingKeys(): Promise<{ id: ProjectId; path: string }[]> {

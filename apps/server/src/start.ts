@@ -26,7 +26,7 @@ import {
   createRepositories,
   KyselyTransactionRunner,
   makeBoardSlotUseCases,
-  localIoDeps,
+  projectIoDeps,
   makeUseCases,
   NodeFileSystem,
   RipgrepTextSearch,
@@ -48,6 +48,7 @@ import { createLogger } from './logger.ts';
 import { HubLink, LinkedRequests } from './machines/hub-link.ts';
 import type { HubLinkOptions } from './machines/hub-link.ts';
 import { ConfigPush } from './machines/config-push.ts';
+import { linkPortsOf } from './machines/link-io.ts';
 import { MachineLinks } from './machines/machine-links.ts';
 import { PairingCodes } from './machines/pairing-codes.ts';
 import { MachineRegistry } from './machines/registry.ts';
@@ -176,12 +177,31 @@ export const startServer = async (
     roots: config.historyRoots,
   });
   const repos = createRepositories(db, logger);
-  const io = localIoDeps(repos, {
+  const localPorts = {
     fs,
     git: new GitCli(),
     github: new CachedGithub(new GhCliGithub(config.ghBin)),
     textSearch: new RipgrepTextSearch(config.rgBin),
+  };
+  const release = currentRelease();
+  const linked = new LinkedRequests();
+  const machines: MachineLinks = new MachineLinks({
+    registry: new MachineRegistry(config.pairedMachinesFile, logger),
+    release,
+    logger,
+    onUp: (machineId) => {
+      configPush.snapshot(machineId).catch((err: unknown) => {
+        logger.warn({ err, machine: machineId }, 'sending a machine its config failed');
+      });
+      useCases.projects.refreshRemotes(machineId).catch((err: unknown) => {
+        logger.warn({ err, machine: machineId }, "reading a machine's git remotes failed");
+      });
+    },
   });
+  // A machine's folders are read on the machine, over its link.
+  const io = projectIoDeps(repos, (machineId) =>
+    machineId === null ? localPorts : linkPortsOf(machines, machineId),
+  );
   const tx = new KyselyTransactionRunner(database, logger);
   const useCases = makeUseCases({
     repos,
@@ -201,18 +221,6 @@ export const startServer = async (
     io: io.io,
     clock: systemClock,
     summarizer: new HostSummarizer(host, logger),
-  });
-  const release = currentRelease();
-  const linked = new LinkedRequests();
-  const machines: MachineLinks = new MachineLinks({
-    registry: new MachineRegistry(config.pairedMachinesFile, logger),
-    release,
-    logger,
-    onUp: (machineId) => {
-      configPush.snapshot(machineId).catch((err: unknown) => {
-        logger.warn({ err, machine: machineId }, 'sending a machine its config failed');
-      });
-    },
   });
   const configPush = new ConfigPush({ repos, machines, logger });
   configPush.watch(hub);
@@ -261,9 +269,10 @@ export const startServer = async (
     },
     hubLink,
     peer,
+    projectRepo: repos.projects,
     outbox: repos.outbox,
     hostSocketPath: config.agentHostSocket,
-    runnerStore: { tx, clock: systemClock },
+    runnerStore: { tx, clock: systemClock, projects: repos.projects, io: localPorts },
     logger,
     staticDir: config.staticDir,
   });

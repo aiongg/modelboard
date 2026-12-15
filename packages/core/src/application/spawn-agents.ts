@@ -33,11 +33,12 @@ export const makeSpawnAgents =
     if (!parentProject) throw new NotFoundError('project', parent.projectId);
     const { machineId } = parentProject;
     const { fs } = ioOfMachine(machineId);
+    const home = specs.some((s) => s.projectPath !== undefined) ? await fs.home() : '';
     const realPaths = await Promise.all(
       specs.map((s) =>
         s.projectPath === undefined
           ? Promise.resolve(undefined)
-          : fs.realDir(untildify(s.projectPath, fs.homeDir)),
+          : fs.realDir(untildify(s.projectPath, home)),
       ),
     );
 

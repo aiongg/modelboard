@@ -103,15 +103,39 @@ export const ensureOpenProject = async (
 };
 
 export const makeProjectUseCases = ({ repos, tx, clock, ioOfMachine, events }: CoreDeps) => {
-  /** The project with the normalized git remotes of its folder, read from disk each time. */
-  const withRemotes = async (project: Project): Promise<Project> => {
+  const readRemotes = async (project: Project): Promise<string[]> => {
     const urls = await ioOfMachine(project.machineId).fs.gitRemoteUrls(project.path);
-    const remotes = [...new Set(urls.map(normalizeRemote).filter((r): r is string => r !== null))];
-    return { ...project, remotes };
+    return [...new Set(urls.map(normalizeRemote).filter((r): r is string => r !== null))];
   };
+  /**
+   * The project with the normalized git remotes of its folder: read from disk each time for this
+   * computer's, and as `refreshRemotes` stored them for a machine's.
+   */
+  const withRemotes = async (project: Project): Promise<Project> =>
+    project.machineId === null ? { ...project, remotes: await readRemotes(project) } : project;
   return {
     listProjects: async (): Promise<Project[]> =>
       Promise.all((await repos.projects.list()).map(withRemotes)),
+
+    /**
+     * Reads the git remotes of a machine's projects on the machine and stores those that changed;
+     * the server runs it when the machine's link comes up. A project whose folder cannot be read
+     * keeps its remotes.
+     */
+    refreshRemotes: async (machineId: MachineId): Promise<void> => {
+      const projects = (await repos.projects.list()).filter((p) => p.machineId === machineId);
+      for (const project of projects) {
+        let remotes: string[];
+        try {
+          remotes = await readRemotes(project);
+        } catch {
+          continue;
+        }
+        if (remotes.join('\n') === project.remotes.join('\n')) continue;
+        await repos.projects.setRemotes(project.id, remotes);
+        events.publish(project.id, { type: 'project.upserted', project: { ...project, remotes } });
+      }
+    },
 
     /** See `assignMissingKeys`; the server runs it as it starts. */
     assignMissingKeys: async (): Promise<Project[]> => {
@@ -137,11 +161,17 @@ export const makeProjectUseCases = ({ repos, tx, clock, ioOfMachine, events }: C
       machineId: MachineId | null = null,
     ): Promise<{ project: Project; created: boolean }> => {
       const { fs } = ioOfMachine(machineId);
-      const realPath = await fs.realDir(untildify(input.path, fs.homeDir));
+      const realPath = await fs.realDir(untildify(input.path, await fs.home()));
       const result = await tx.run((r) =>
         ensureOpenProject(r, input.id, machineId, realPath, clock.now()),
       );
-      const project = await withRemotes(result.project);
+      let project = await withRemotes(result.project);
+      if (machineId !== null) {
+        // Reads them now, while the machine answers; they are stored for later listings.
+        const remotes = await readRemotes(project);
+        await repos.projects.setRemotes(project.id, remotes);
+        project = { ...project, remotes };
+      }
       events.publish(project.id, { type: 'project.upserted', project });
       return { ...result, project };
     },
