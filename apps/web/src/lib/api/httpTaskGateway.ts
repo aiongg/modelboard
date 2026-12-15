@@ -20,8 +20,8 @@ export const createHttpTaskGateway = (http: HttpClient): TaskGateway => ({
   async listTasks(projectId, lifecycle) {
     return http.get(apiPaths.projectTasks(projectId, lifecycle), ListTasksResponse);
   },
-  async listClosed(machine) {
-    const { tasks } = await http.on(machine).get(apiPaths.closedTasks(), ClosedTasksResponse);
+  async listClosed() {
+    const { tasks } = await http.get(apiPaths.closedTasks(), ClosedTasksResponse);
     return tasks;
   },
   async getTask(id) {

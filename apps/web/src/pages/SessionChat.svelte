@@ -86,7 +86,6 @@
       projectId,
       uploads,
       written,
-      () => projects.machineOf(projectId),
       quotaFrom.name,
     ),
   );
@@ -156,7 +155,7 @@
       agentUploadActions(board, agents, uploads, projectId, agentId),
       chatFileLinks(projects, projectId, task?.onOpenInRail),
       () => {
-        settings.loadQuotaFrom(quotaFrom.online());
+        settings.loadQuotaFrom(quotaFrom.asked());
       },
       openForkedFrom,
     ),

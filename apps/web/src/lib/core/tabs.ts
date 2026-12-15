@@ -1,45 +1,6 @@
-import {
-  moveTab,
-  openTabs,
-  tildify,
-  type MachineId,
-  type Project,
-  type ProjectId,
-} from '@modelboard/shared';
+import { tildify, type Project, type ProjectId } from '@modelboard/shared';
 
 export { openTabs } from '@modelboard/shared';
-
-/**
- * Open tabs: this instance's first, then each machine's in `machines` order, each group in its
- * own tab order (every instance numbers its own tabs). Projects of machines not listed are
- * left out.
- */
-export const machineTabs = (
-  projects: Iterable<Project>,
-  machineOf: (id: ProjectId) => MachineId | null,
-  machines: readonly MachineId[],
-): Project[] => {
-  const tabs = openTabs(projects);
-  return [null, ...machines].flatMap((machine) => tabs.filter((w) => machineOf(w.id) === machine));
-};
-
-/**
- * Moves tab `id` to position `index` of `tabs` (from `machineTabs`), kept inside its machine's
- * group. Returns the group's renumbered tabs and the index within the group, which is what its
- * machine stores.
- */
-export const moveMachineTab = (
-  tabs: readonly Project[],
-  id: ProjectId,
-  index: number,
-  machineOf: (id: ProjectId) => MachineId | null,
-): { moved: Project[]; groupIndex: number } => {
-  const machine = machineOf(id);
-  const start = tabs.findIndex((w) => machineOf(w.id) === machine);
-  const group = tabs.filter((w) => machineOf(w.id) === machine);
-  const groupIndex = Math.min(Math.max(index - start, 0), group.length - 1);
-  return { moved: moveTab(group, id, groupIndex), groupIndex };
-};
 
 /** Every project, most recently opened first. */
 export const byRecent = (projects: Iterable<Project>): Project[] =>

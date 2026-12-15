@@ -56,7 +56,7 @@ const placeholderAgent = (id: AgentId, projectId: ProjectId, settings: MachineSe
 
 /**
  * A live view of one agent's chat over the stores: every field reads them when used. Models and
- * accounts are those of `machine`, the instance the project lives on (`null`: this one).
+ * accounts are the hub's.
  */
 export const agentChatData = (
   agents: AgentsStore,
@@ -67,10 +67,9 @@ export const agentChatData = (
   projectId: ProjectId,
   uploads: UploadsStore,
   written: WrittenLookup,
-  machine: () => MachineId | null = () => null,
   machineName: (machine: MachineId | null) => string = () => 'another machine',
 ): AgentChatData => {
-  const placeholder = placeholderAgent(id, projectId, settings.of(machine()));
+  const placeholder = placeholderAgent(id, projectId, settings);
   return {
     get agent() {
       return agents.get(id) ?? placeholder;
@@ -108,19 +107,18 @@ export const agentChatData = (
       return agents.activity(agents.get(id) ?? placeholder);
     },
     get models() {
-      return settings.of(machine()).models;
+      return settings.models;
     },
     get accounts() {
-      return settings.of(machine()).accounts;
+      return settings.accounts;
     },
     planUsage: (account) => {
-      const here = machine();
-      const name = account ?? settings.of(here).accounts.find((a) => a.active)?.name;
-      const shared = name === undefined ? null : settings.quota(here, name);
+      const name = account ?? settings.accounts.find((a) => a.active)?.name;
+      const shared = name === undefined ? null : settings.quota(null, name);
       if (shared === null) return null;
       return {
         reading: shared.reading,
-        from: shared.machine === here ? null : machineName(shared.machine),
+        from: shared.machine === null ? null : machineName(shared.machine),
       };
     },
     agentTitle: (other) => agents.get(other)?.title ?? null,
@@ -138,17 +136,13 @@ export const agentChatData = (
 };
 
 /**
- * Where plan usage comes from: every instance that answers (a plan belongs to the person, so any
- * machine's reading counts), and their names for "read on …".
+ * Where plan usage comes from, and the names of the machines it was read on, for "read on …".
+ * Only the hub is asked: a paired machine has no quota route of its own yet.
  */
 export const quotaSources = (machines: MachinesStore) => ({
   name: (id: MachineId | null): string =>
     id === null ? 'this machine' : (machines.get(id)?.name ?? 'another machine'),
-  // A machine whose data the hub holds has no quota route of its own yet.
-  online: (): (MachineId | null)[] => [
-    null,
-    ...machines.instances.filter((m) => m.online).map((m) => m.id),
-  ],
+  asked: (): (MachineId | null)[] => [null],
 });
 
 /**

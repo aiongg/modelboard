@@ -1,12 +1,6 @@
-import {
-  Project,
-  withProjectNames,
-  type MessageAttachment,
-  type Timestamp,
-} from '@modelboard/shared';
+import { withProjectNames, type MessageAttachment, type Timestamp } from '@modelboard/shared';
 import { z } from 'zod';
 import type { StoredMessage } from '../state/agentsStore.svelte.ts';
-import type { MachineProjects } from '../state/projectsStore.svelte.ts';
 import type { SaveOp } from '../sync/saveQueue.ts';
 import type { QueuedWrite } from '../sync/writeQueue.ts';
 import type { TaskWrite } from '../core/taskWrites.ts';
@@ -66,14 +60,6 @@ export const SavedOps = z.preprocess(
 ) as unknown as z.ZodType<SaveOp[]>;
 
 export const SavedTimestamp = z.iso.datetime() as unknown as z.ZodType<Timestamp>;
-
-export const SavedMachineProjects = z.preprocess(
-  (value) =>
-    typeof value === 'object' && value !== null && 'workspaces' in value
-      ? { ...value, projects: value.workspaces }
-      : value,
-  z.object({ homeDir: z.string(), projects: z.array(Project) }),
-) as unknown as z.ZodType<MachineProjects>;
 
 /** A device preference: a flag or a width. */
 export const SavedDevicePref = z.union([z.boolean(), z.number()]);
