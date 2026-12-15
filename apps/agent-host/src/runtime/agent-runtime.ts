@@ -31,6 +31,13 @@ export interface TaskDetail {
   readonly toolUseId: string | null;
 }
 
+/** What the session says about a running background task's progress. */
+export interface TaskProgress {
+  readonly summary: string;
+  readonly lastToolName: string | null;
+  readonly toolUses: number;
+}
+
 export type RuntimeOutput =
   | { type: 'session'; sessionId: string }
   /** Insert or replace the entry with this id. */
@@ -41,6 +48,8 @@ export type RuntimeOutput =
   | { type: 'turn_end'; entry: TurnResultContent }
   /** A background task (subagent, shell command, monitor) started or ended. */
   | { type: 'task'; taskId: string; running: boolean; detail?: TaskDetail }
+  /** A running sub-agent reports what it is doing. */
+  | { type: 'task_progress'; taskId: string; progress: TaskProgress }
   /** Every background task running now; replaces what the edges above added up to. */
   | { type: 'tasks'; taskIds: readonly string[]; details?: readonly TaskDetail[] }
   /**

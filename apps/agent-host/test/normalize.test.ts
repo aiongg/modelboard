@@ -424,6 +424,40 @@ describe('SdkNormalizer', () => {
     ]);
   });
 
+  it('reports a sub-agent\'s progress', () => {
+    const n = new SdkNormalizer(newId);
+    const out = run(n, [
+      sdk({
+        type: 'system',
+        subtype: 'task_progress',
+        task_id: 't1',
+        description: 'x',
+        usage: { total_tokens: 10, tool_uses: 4, duration_ms: 1 },
+        last_tool_name: 'Bash',
+        summary: 'Running the tests',
+      }),
+      sdk({
+        type: 'system',
+        subtype: 'task_progress',
+        task_id: 't2',
+        description: 'y',
+        usage: { total_tokens: 10, tool_uses: 0, duration_ms: 1 },
+      }),
+    ]).filter((o) => o.type === 'task_progress');
+    expect(out).toEqual([
+      {
+        type: 'task_progress',
+        taskId: 't1',
+        progress: { summary: 'Running the tests', lastToolName: 'Bash', toolUses: 4 },
+      },
+      {
+        type: 'task_progress',
+        taskId: 't2',
+        progress: { summary: '', lastToolName: null, toolUses: 0 },
+      },
+    ]);
+  });
+
   it('reports when the session starts and stops working', () => {
     const n = new SdkNormalizer(newId);
     const out = run(n, [

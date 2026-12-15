@@ -24,6 +24,7 @@ import {
   runMigrations,
   systemClock,
 } from '@modelboard/core';
+import type { TranscriptReader } from '@modelboard/core';
 import {
   handoffWritten,
   hostToolName,
@@ -96,7 +97,7 @@ afterEach(async () => {
   rmSync(home, { recursive: true, force: true });
 });
 
-const setup = async (maxRunning = 6) => {
+const setup = async (maxRunning = 6, transcripts: TranscriptReader = NO_TRANSCRIPTS) => {
   await runMigrations({ db, dialect: 'sqlite' });
   const repos = createRepositories(db);
   const bus = new HostEventBus();
@@ -143,7 +144,7 @@ const setup = async (maxRunning = 6) => {
     records,
     broker: new PermissionBroker(records, logger),
     repos,
-    transcripts: NO_TRANSCRIPTS,
+    transcripts,
     files,
     io: localIoDeps(repos, {
       fs: new NodeFileSystem(home),
@@ -394,6 +395,92 @@ describe('SessionManager', () => {
     // The CLI restarted: its set starts empty.
     session.emit({ type: 'tasks', taskIds: [] });
     await listed([]);
+  });
+
+  it('stores a sub-agent\'s progress, at most once per interval', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const t = await setup();
+      const agent = await t.newAgent();
+      await t.send(agent.id, 'hi');
+      const session = await t.turnSent(0);
+      const progress = (toolUses: number, summary = '') => ({
+        type: 'task_progress' as const,
+        taskId: 'a',
+        progress: { summary, lastToolName: 'Bash', toolUses },
+      });
+      const stored = async () => (await t.agentOf(agent.id)).backgroundTasks[0];
+      session.emit(
+        { type: 'session', sessionId: 'sess-1' },
+        {
+          type: 'task',
+          taskId: 'a',
+          running: true,
+          detail: { taskId: 'a', kind: 'agent', description: 'Review', toolUseId: 'tu-1' },
+        },
+        progress(1),
+      );
+      session.endTurn();
+      await vi.waitFor(async () => {
+        expect(await stored()).toMatchObject({ lastToolName: 'Bash', toolUses: 1 });
+      });
+      // Within the interval, only memory changes.
+      session.emit(progress(2), progress(3, 'Reading the tests'));
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(await stored()).toMatchObject({ toolUses: 1, summary: '' });
+      await vi.advanceTimersByTimeAsync(5_000);
+      await vi.waitFor(async () => {
+        expect(await stored()).toMatchObject({ toolUses: 3, summary: 'Reading the tests' });
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('finds what a background task is in the transcript when the session sent only its id', async () => {
+    const call = (id: string, name: string, input: object, text: string) =>
+      ({
+        kind: 'tool_call',
+        id: `e-${id}`,
+        toolUseId: id,
+        name,
+        input,
+        parentToolUseId: null,
+        result: { text, isError: false },
+        subagent: null,
+      }) as unknown as AgentEntry;
+    const reader: TranscriptReader = {
+      ...NO_TRANSCRIPTS,
+      listRecent: () =>
+        Promise.resolve([
+          call(
+            'tu-9',
+            'Bash',
+            { command: 'pnpm test\n--watch', description: 'Run engine tests' },
+            'Command running in background with ID: bx1',
+          ),
+          call('tu-8', 'Bash', { command: 'sleep 9' }, 'Command running in background with ID: bx2'),
+        ]),
+    };
+    const t = await setup(6, reader);
+    const agent = await t.newAgent();
+    await t.send(agent.id, 'hi');
+    const session = await t.turnSent(0);
+    session.emit(
+      { type: 'session', sessionId: 'sess-1' },
+      { type: 'task', taskId: 'bx1', running: true },
+      { type: 'task', taskId: 'bx2', running: true },
+      { type: 'task', taskId: 'unknown', running: true },
+    );
+    session.endTurn();
+    await vi.waitFor(async () => {
+      const { backgroundTasks } = await t.agentOf(agent.id);
+      expect(backgroundTasks).toMatchObject([
+        { taskId: 'bx1', kind: 'shell', description: 'Run engine tests', toolUseId: 'tu-9' },
+        { taskId: 'bx2', kind: 'shell', description: 'sleep 9', toolUseId: 'tu-8' },
+        { taskId: 'unknown', kind: 'other', description: '', toolUseId: null },
+      ]);
+    });
   });
 
   it('shows an agent between turns as working while its background jobs run', async () => {

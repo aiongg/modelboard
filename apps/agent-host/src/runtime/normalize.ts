@@ -271,6 +271,16 @@ export class SdkNormalizer {
               description: stringOr(msg.description) ?? step.description,
             }));
           }
+        } else if (msg.subtype === 'task_progress') {
+          out.push({
+            type: 'task_progress',
+            taskId: msg.task_id,
+            progress: {
+              summary: msg.summary ?? '',
+              lastToolName: stringOr(msg.last_tool_name),
+              toolUses: msg.usage.tool_uses,
+            },
+          });
         } else if (msg.subtype === 'task_notification') {
           out.push({ type: 'task', taskId: msg.task_id, running: false });
           if (msg.tool_use_id !== undefined) {

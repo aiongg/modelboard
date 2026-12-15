@@ -19,6 +19,9 @@ export const backgroundRows = (agent: {
       description: '',
       startedAt: '',
       toolUseId: null,
+      summary: '',
+      lastToolName: null,
+      toolUses: 0,
     } as BackgroundTask);
   }
   return rows;
@@ -27,17 +30,24 @@ export const backgroundRows = (agent: {
 export const taskLabel = (task: Pick<BackgroundTask, 'description'>): string =>
   task.description.trim() === '' ? DEFAULT_TASK_LABEL : task.description;
 
-/** "1 subagent", "1 command", "N running". */
-export const chipLabel = (rows: readonly Pick<BackgroundTask, 'kind'>[]): string => {
-  const [only] = rows;
-  if (rows.length !== 1 || !only) return `${rows.length} running`;
-  return only.kind === 'agent'
-    ? '1 subagent'
-    : only.kind === 'shell'
-      ? '1 command'
-      : only.kind === 'monitor'
-        ? '1 monitor'
-        : '1 background task';
+/** What the collapsed chip shows: the newest task, and how many others run besides it. */
+export const chipSummary = <T extends { description: string; startedAt: string }>(
+  rows: readonly T[],
+): { task: T; label: string; more: number } | null => {
+  // Placeholders have no start time and rank oldest.
+  const startOf = (row: T): number => Date.parse(row.startedAt) || -Infinity;
+  let newest: T | undefined;
+  for (const row of rows) if (!newest || startOf(row) >= startOf(newest)) newest = row;
+  return newest ? { task: newest, label: taskLabel(newest), more: rows.length - 1 } : null;
+};
+
+/** A sub-agent's progress line: its summary, else "Bash · 12 tool calls"; empty when unknown. */
+export const taskProgress = (
+  task: Pick<BackgroundTask, 'summary' | 'lastToolName' | 'toolUses'>,
+): string => {
+  if (task.summary.trim() !== '') return task.summary.trim();
+  const calls = task.toolUses > 0 ? `${task.toolUses} tool ${task.toolUses === 1 ? 'call' : 'calls'}` : '';
+  return [task.lastToolName, calls].filter((part) => part).join(' · ');
 };
 
 /** "12s", "4m", "1h 5m"; empty when the start is unknown. */

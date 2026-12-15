@@ -4,7 +4,7 @@
   import Cog from '@lucide/svelte/icons/cog';
   import Terminal from '@lucide/svelte/icons/terminal';
   import type { BackgroundTask } from '@modelboard/shared';
-  import { chipLabel, taskElapsed, taskLabel } from '../../lib/core/backgroundTasks.ts';
+  import { chipSummary, taskElapsed, taskLabel, taskProgress } from '../../lib/core/backgroundTasks.ts';
   import Icon from '../atoms/Icon.svelte';
   import Spinner from '../atoms/Spinner.svelte';
 
@@ -22,6 +22,7 @@
   let open = $state(false);
   let now = $state(Date.now());
   let root = $state<HTMLElement>();
+  const summary = $derived(chipSummary(rows));
 
   $effect(() => {
     if (rows.length === 0) return;
@@ -63,7 +64,12 @@
               }}
             >
               <Icon icon={ICONS[row.kind]} size={14} />
-              <span class="desc">{taskLabel(row)}</span>
+              <span class="text">
+                <span class="desc">{taskLabel(row)}</span>
+                {#if taskProgress(row) !== ''}
+                  <span class="progress">{taskProgress(row)}</span>
+                {/if}
+              </span>
               <span class="time">{taskElapsed(row.startedAt, now)}</span>
             </button>
           </li>
@@ -80,7 +86,15 @@
       }}
     >
       <Spinner size={11} label="Running" />
-      <span>{chipLabel(rows)}</span>
+      {#if summary}
+        <Icon icon={ICONS[summary.task.kind]} size={13} />
+        <span class="label">{summary.label}</span>
+        {#if summary.more > 0}
+          <span class="more">+{summary.more}</span>
+        {:else}
+          <span class="time">{taskElapsed(summary.task.startedAt, now)}</span>
+        {/if}
+      {/if}
     </button>
   </div>
 {/if}
@@ -105,8 +119,23 @@
     border-radius: var(--radius-pill);
     background: var(--color-surface-hover);
     color: var(--color-ink-muted);
+    white-space: nowrap;
     font-size: var(--text-sm);
     cursor: pointer;
+  }
+
+  .label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .more,
+  .time {
+    flex: none;
+    color: var(--color-ink-muted);
+    font-variant-numeric: tabular-nums;
   }
 
   .list {
@@ -127,7 +156,7 @@
     gap: var(--space-2);
     width: 100%;
     min-height: 32px;
-    padding: 0 var(--space-2);
+    padding: var(--space-1) var(--space-2);
     border: 0;
     border-radius: var(--radius-sm);
     background: transparent;
@@ -145,17 +174,22 @@
     background: var(--color-surface-hover);
   }
 
-  .desc {
+  .text {
+    display: flex;
     flex: 1;
+    flex-direction: column;
     min-width: 0;
+  }
+
+  .desc,
+  .progress {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .time {
-    flex: none;
+  .progress {
     color: var(--color-ink-muted);
-    font-variant-numeric: tabular-nums;
+    font-size: var(--text-xs);
   }
 </style>
