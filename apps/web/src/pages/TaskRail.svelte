@@ -75,6 +75,7 @@
   import type { RailCardContext } from '../railCards/types.ts';
   import SubTaskRail from './SubTaskRail.svelte';
   import { sentChipView, writtenChipView } from './itemChips.ts';
+  import { senderTitle } from './agentChat.ts';
   import {
     diffWindowView,
     loadDiffWindow,
@@ -570,7 +571,7 @@
     return rows;
   });
 
-  const agentTitle = (id: AgentId): string | null => agents.get(id)?.title ?? null;
+  const agentTitle = senderTitle(agents, tasks, projects);
   const board = $derived(projectId ? boards.get(projectId) : null);
 </script>
 

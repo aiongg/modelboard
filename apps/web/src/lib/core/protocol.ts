@@ -6,9 +6,9 @@ import {
 } from '@modelboard/shared';
 
 /**
- * The task protocol's traffic, which the chat leaves out: the session's task tool calls, the
- * messages the host routes between tasks and the Stop hook's feedback. Agents still get all of
- * it; the context rail shows what it produced.
+ * The task protocol's traffic: the session's task tool calls and the Stop hook's feedback, which
+ * the chat leaves out (the context rail shows what they produced), and the messages the host
+ * routes between tasks, which it folds.
  */
 
 const PREFIX = `mcp__${HOST_MCP_SERVER}__`;
@@ -48,7 +48,7 @@ const ROUTED_STARTS = [
   /^Your ask \S+ \(".*"\) was answered by /,
 ];
 
-/** A message the host routed between tasks: no text of the owner's. */
+/** A message the host routed between tasks. */
 export const isRoutedMessage = (text: string): boolean => {
   const trimmed = text.trimStart();
   return ROUTED_STARTS.some((start) => start.test(trimmed));
@@ -105,3 +105,34 @@ export const packetBrief = (packet: string): PacketBrief => {
   const body = (end === -1 ? rest : rest.slice(0, end)).trim();
   return { text: body === '(no brief)' ? '' : body, from };
 };
+
+/** A sub-task named in a routed message: `- MB-2 "Fix": …` or `Sub-task MB-2 "Fix" asks you`. */
+const SUBTASK_UPDATE = /^- (\S+) "(.*?)": /gm;
+const SUBTASK_ASK = /^Sub-task (\S+) "(.*)" asks you \(ask /;
+
+/**
+ * Who a routed message is from, as its text names them: the sub-task with its key, or how many
+ * sub-tasks an update covers. Null when the text names no sub-task.
+ */
+export const routedSender = (text: string): string | null => {
+  const trimmed = text.trimStart();
+  const ask = SUBTASK_ASK.exec(trimmed);
+  if (ask) return `${ask[1] ?? ''} ${ask[2] ?? ''}`;
+  if (!trimmed.startsWith('Updates on sub-tasks of your task:')) return null;
+  const subtasks = new Map<string, string>();
+  for (const [, key = '', title = ''] of trimmed.matchAll(SUBTASK_UPDATE)) subtasks.set(key, title);
+  const [only] = subtasks;
+  if (subtasks.size === 1 && only) return `${only[0]} ${only[1]}`;
+  return subtasks.size > 1 ? `${String(subtasks.size)} sub-tasks` : null;
+};
+
+/** The lines that open and close a quoted agent message, as sent or neutralised inside one. */
+const QUOTE_LINE = /^\s*[⟦[]agent[- ]message \S+ (?:start:.*|end)[⟧\]]\s*$/;
+
+/** A received message's text without the marker lines around quoted agent text. */
+export const receivedText = (text: string): string =>
+  text
+    .split('\n')
+    .filter((line) => !QUOTE_LINE.test(line))
+    .join('\n')
+    .trim();

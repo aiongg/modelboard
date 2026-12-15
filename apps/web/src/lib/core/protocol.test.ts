@@ -51,7 +51,7 @@ describe('the chat of a task session', () => {
       g.kind === 'steps' ? `steps:${g.steps.map((s) => s.id).join(',')}` : `${g.kind}:${g.id}`,
     );
 
-  it('shows no task tool calls, routed updates or Stop hook feedback', () => {
+  it('shows no task tool calls or Stop hook feedback, and folds routed updates', () => {
     const routedFrom = {
       agentId: '00000000-0000-4000-8000-000000000002' as AgentId,
       agentSend: true as const,
@@ -83,7 +83,7 @@ describe('the chat of a task session', () => {
         },
       ],
     });
-    expect(shape(groups)).toEqual(['user:p', 'steps:r1,b1']);
+    expect(shape(groups)).toEqual(['user:p', 'steps:r1,b1', 'received:u']);
     expect(groups[0]).toMatchObject({
       kind: 'user',
       packet: { text: '', from: null },

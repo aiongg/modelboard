@@ -16,6 +16,8 @@ import { boardWrite, type WrittenItem } from './boardWrites.ts';
 import {
   isRoutedMessage,
   isStopHookFeedback,
+  receivedText,
+  routedSender,
   isTaskPacket,
   isTaskToolCall,
   packetBrief,
@@ -112,6 +114,18 @@ export type TranscriptGroup =
       readonly packet: PacketBrief | null;
     }
   | {
+      /** A message from another agent, or one the host routed from sub-tasks: shown folded. */
+      readonly kind: 'received';
+      readonly id: string;
+      /** Without the markers that quote an agent's text. */
+      readonly text: string;
+      readonly source: Exclude<MessageSource, 'user'>;
+      /** Who it is from when the text names it (a sub-task); else the source says. */
+      readonly from: string | null;
+      readonly at: Timestamp;
+      readonly delivery: Delivery;
+    }
+  | {
       readonly kind: 'text';
       readonly id: string;
       readonly text: string;
@@ -176,8 +190,8 @@ const someTool = (steps: readonly MutableToolStep[], test: (s: MutableToolStep) 
 };
 
 /**
- * Turns a transcript into what the chat shows: user bubbles, assistant text, and one fold per
- * run of steps (thinking, tool calls with their subagent calls nested) between two texts.
+ * Turns a transcript into what the chat shows: user bubbles, folded messages from other agents,
+ * assistant text, and one fold per run of steps (thinking, tool calls with their subagent calls nested) between two texts.
  * Permission requests, notices and failed turns stand alone; finished turns show nothing.
  * The board items a turn wrote with the board tools follow its reply, minus those it deleted.
  *
@@ -243,7 +257,20 @@ export const groupTranscript = ({
   const pushUser = (entry: EntryOf<'user_message'>, delivery: Delivery) => {
     flushWritten();
     closeFold();
-    // A routed update starts a turn but has nothing of the owner's to show.
+    const packet = isTaskPacket(entry.text) ? packetBrief(entry.text) : null;
+    if (entry.source !== 'user' && packet === null && !entry.handoff) {
+      groups.push({
+        kind: 'received',
+        id: entry.id,
+        text: receivedText(entry.text),
+        source: entry.source,
+        from: routedSender(entry.text),
+        at: entry.createdAt,
+        delivery,
+      });
+      return;
+    }
+    // The owner's answer to an ask, routed back: nothing new to show.
     if (isRoutedMessage(entry.text)) return;
     groups.push({
       kind: 'user',
@@ -262,7 +289,7 @@ export const groupTranscript = ({
           ? { itemId: entry.pickup.itemId, title: entry.pickup.title }
           : null,
       handoff: entry.handoff ? (entry.manualHandoff ? 'manual' : 'automatic') : null,
-      packet: isTaskPacket(entry.text) ? packetBrief(entry.text) : null,
+      packet,
     });
   };
 
@@ -396,7 +423,6 @@ export const groupTranscript = ({
   return groups;
 };
 
-/** True while the agent waits on a permission request the user has not answered. */
 /**
  * Who sent a message, as its bubble names them after "from": another agent here by its title,
  * one on another machine as "<title> on <machine>"; null for the user's own.
@@ -411,6 +437,7 @@ export const messageSender = (
   return `${title === '' ? 'an agent' : title} on ${machineName === '' ? 'another computer' : machineName}`;
 };
 
+/** True while the agent waits on a permission request the user has not answered. */
 export const hasPendingPermission = (entries: readonly AgentEntry[]): boolean =>
   entries.some((e) => e.kind === 'permission_request' && e.decision === 'pending');
 

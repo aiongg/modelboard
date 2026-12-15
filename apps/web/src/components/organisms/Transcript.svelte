@@ -25,6 +25,7 @@
   import LiveStatus from '../molecules/LiveStatus.svelte';
   import MessageBubble from '../molecules/MessageBubble.svelte';
   import PermissionCard from '../molecules/PermissionCard.svelte';
+  import ReceivedMessage from '../molecules/ReceivedMessage.svelte';
   import StepsFold from '../molecules/StepsFold.svelte';
   import TaskBrief from '../molecules/TaskBrief.svelte';
 
@@ -115,7 +116,8 @@
     let i = shown.length;
     while (i > 0) {
       const group = shown[i - 1];
-      if (group?.kind !== 'user' || group.delivery === 'delivered') break;
+      if (group?.kind !== 'user' && group?.kind !== 'received') break;
+      if (group.delivery === 'delivered') break;
       i -= 1;
     }
     return i;
@@ -229,6 +231,9 @@
 
   const fromAgent = (group: TranscriptGroup & { kind: 'user' }): string | null =>
     messageSender(group.source, agentTitle);
+
+  const receivedFrom = (group: TranscriptGroup & { kind: 'received' }): string =>
+    group.from ?? messageSender(group.source, agentTitle) ?? 'another agent';
 </script>
 
 {#snippet item(group: TranscriptGroup)}
@@ -299,6 +304,15 @@
           }
         : undefined}
       highlighted={flash === group.id}
+    />
+  {:else if group.kind === 'received'}
+    <ReceivedMessage
+      text={group.text}
+      from={receivedFrom(group)}
+      at={group.at}
+      delivery={group.delivery}
+      {linkFile}
+      {onOpenFile}
     />
   {:else if group.kind === 'text'}
     <AssistantText text={group.text} streaming={group.streaming} {linkFile} {onOpenFile} />
