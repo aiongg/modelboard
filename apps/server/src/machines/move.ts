@@ -351,7 +351,7 @@ export class MachineMoves {
     if (status !== 200) {
       throw new MoveError(`The machine answered ${String(status)} to ${path}: ${errorText(text)}`);
     }
-    return schema.parse(JSON.parse(text)) as z.infer<T>;
+    return schema.parse(JSON.parse(text));
   }
 
   #download(machineId: string, path: string, file: string): Promise<void> {

@@ -278,7 +278,7 @@ export class HubLink {
         authorization: `Bearer ${record.credential}`,
         [RELEASE_HEADER]: this.#o.release,
         [RUNNER_HEADER]: String(RUNNER_PROTOCOL_VERSION),
-        ...(this.#o.runner === true && { [MODE_HEADER]: 'runner' }),
+        ...(this.#o.runner && { [MODE_HEADER]: 'runner' }),
       },
       perMessageDeflate: false,
       maxPayload: MAX_MESSAGE_BYTES,
