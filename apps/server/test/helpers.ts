@@ -188,6 +188,7 @@ export const buildTestApp = async (
     hubLink,
     peer,
     outbox: repos.outbox,
+    hostSocketPath: '/nonexistent-host.sock',
     logger,
     staticDir,
   });

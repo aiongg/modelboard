@@ -16,6 +16,12 @@ export interface ApplyOptions {
    * so apply publishes nothing for them.
    */
   hasLiveStream?: (agentId: AgentId) => boolean;
+  /**
+   * Called once per `worker_exited` op, in order, after the batch is committed: the machine's
+   * host found the agent's worker gone mid-turn and reset the agent. `deniedRequests` are the
+   * permission requests that were pending.
+   */
+  workerExited?: (agentId: AgentId, deniedRequests: string[]) => void | Promise<void>;
 }
 
 export interface ApplyResult {
@@ -103,6 +109,7 @@ const KNOWN: Record<string, readonly string[]> = {
   agent_marks: ['insert', 'update'],
   agent_sessions: ['insert', 'update'],
   agent_entries: ['delete'],
+  worker_exited: ['exit'],
 };
 
 export const makeMachineOutboxUseCases = ({ repos, tx, clock, events }: CoreDeps) => {
@@ -145,6 +152,8 @@ export const makeMachineOutboxUseCases = ({ repos, tx, clock, events }: CoreDeps
         });
         return true;
       }
+      case 'worker_exited':
+        return true;
       default: {
         const id = text(row['id']);
         if (id === null) return false;
@@ -171,6 +180,7 @@ export const makeMachineOutboxUseCases = ({ repos, tx, clock, events }: CoreDeps
       options: ApplyOptions = {},
     ): Promise<ApplyResult> => {
       const changed = new Map<AgentId, number>();
+      const exits: { agentId: AgentId; denied: string[] }[] = [];
       const result = await tx.run(async (r): Promise<ApplyResult> => {
         const cursor = await r.machineOutbox.appliedSeq(machineId);
         const fresh = ops.filter((op) => op.seq > cursor).sort((a, b) => a.seq - b.seq);
@@ -178,6 +188,7 @@ export const makeMachineOutboxUseCases = ({ repos, tx, clock, events }: CoreDeps
           ...new Set(fresh.flatMap((op) => agentOf(op) ?? [])),
         ]);
         changed.clear();
+        exits.length = 0;
         let appliedSeq = cursor;
         let applied = 0;
         let refused = 0;
@@ -193,6 +204,13 @@ export const makeMachineOutboxUseCases = ({ repos, tx, clock, events }: CoreDeps
           } else if (await applyOne(r, op, agentId)) {
             applied += 1;
             changed.set(agentId, op.seq);
+            if (op.tbl === 'worker_exited') {
+              const denied = op.row?.['denied'];
+              exits.push({
+                agentId,
+                denied: Array.isArray(denied) ? denied.filter((d) => typeof d === 'string') : [],
+              });
+            }
           } else {
             refused += 1;
           }
@@ -208,6 +226,7 @@ export const makeMachineOutboxUseCases = ({ repos, tx, clock, events }: CoreDeps
         const agent = await repos.agents.findById(id);
         if (agent) events.publish(agent.projectId, { type: 'agent.upserted', agent });
       }
+      for (const exit of exits) await options.workerExited?.(exit.agentId, exit.denied);
       return result;
     },
   };

@@ -12,6 +12,8 @@ export interface RecoverScope {
   skip?: ReadonlySet<AgentId>;
   /** Only this agent. */
   only?: AgentId;
+  /** Leave agents of runner-mode machines alone: their machine's host recovers them. */
+  localOnly?: boolean;
 }
 
 export interface RecoveredAgent {
@@ -33,10 +35,16 @@ export const recoverAgents = async (
 ): Promise<RecoveredAgent[]> => {
   const inScope = (a: Agent): boolean =>
     !scope.skip?.has(a.id) && (scope.only === undefined || a.id === scope.only);
-  const [midTurn, inBackground] = await Promise.all([
+  const [midTurnAll, inBackgroundAll] = await Promise.all([
     repos.agents.listByStatus(MID_TURN),
     repos.agents.listInBackground(),
   ]);
+  const owners = scope.localOnly
+    ? await repos.agents.machineOf([...midTurnAll, ...inBackgroundAll].map((a) => a.id))
+    : new Map<AgentId, string | null>();
+  const local = (a: Agent): boolean => (owners.get(a.id) ?? null) === null;
+  const midTurn = midTurnAll.filter(local);
+  const inBackground = inBackgroundAll.filter(local);
   for (const agent of inBackground.filter(inScope)) {
     await records.updateRuntime(agent.id, () => ({ backgroundJobs: 0 }));
   }

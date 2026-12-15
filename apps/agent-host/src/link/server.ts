@@ -69,6 +69,8 @@ export interface LinkServerDeps {
   forkTranscript: (agentId: AgentId) => Promise<void>;
   /** A task event the api's own writes produced (`internalPaths.taskEvents`). */
   taskEvent?: (event: HostEvent) => void;
+  /** Routes for the hub's host, in runner mode (`runnerRoutes`); true when it answered. */
+  runner?: (req: IncomingMessage, res: ServerResponse, url: URL) => Promise<boolean>;
   bus: HostEventBus;
   logger: Logger;
   heartbeatMs?: number;
@@ -122,6 +124,7 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
     const url = new URL(req.url ?? '/', 'http://agent-host');
     const path = url.pathname;
     const method = req.method ?? 'GET';
+    if (path.startsWith('/runner/') && deps.runner && (await deps.runner(req, res, url))) return;
     if (method === 'GET' && path === '/internal/health') {
       const body: InternalHealthResponse = { status: 'ok' };
       sendJson(res, 200, body);

@@ -1,0 +1,36 @@
+import { z } from 'zod';
+import { Agent } from './agent.ts';
+import { AgentId } from './ids.ts';
+import { Project } from './project.ts';
+import { WorkerHello } from './worker.ts';
+
+/**
+ * What the hub's agent host asks of a machine in runner mode. The host calls
+ * `/api/runner/host<path>` on the machine over its link; the machine's API passes it on to its
+ * own agent host, which serves `<path>`.
+ */
+export const runnerHostPaths = {
+  /** Where the machine's API passes requests to its host (`/api` + this + the host path). */
+  mount: () => '/runner/host',
+  /** GET: the live workers, as RunnerWorkersResponse. */
+  workers: () => '/runner/workers',
+  /** POST RunnerLaunchInput: writes the rows, starts the worker if need be; answers its hello. */
+  worker: (agentId: AgentId) => `/runner/workers/${agentId}`,
+  /** Any method: `/runner/workers/<id>/relay<workerPath>` is `<workerPath>` on the worker's socket. */
+  relay: (agentId: AgentId, workerPath: string) => `/runner/workers/${agentId}/relay${workerPath}`,
+  /** POST RunnerLaunchInput: writes the rows, then puts the fork's conversation in place. */
+  fork: (agentId: AgentId) => `/runner/agents/${agentId}/fork`,
+} as const;
+
+/** The hub's rows for the agent and its project, which the machine's workers read. */
+export const RunnerLaunchInput = z.object({ agent: Agent, project: Project });
+export type RunnerLaunchInput = z.infer<typeof RunnerLaunchInput>;
+
+export const RunnerWorkersResponse = z.object({
+  workers: z.array(z.object({ agentId: AgentId, hello: WorkerHello })),
+});
+export type RunnerWorkersResponse = z.infer<typeof RunnerWorkersResponse>;
+
+/** The answer to a launch. */
+export const RunnerLaunchResponse = z.object({ hello: WorkerHello });
+export type RunnerLaunchResponse = z.infer<typeof RunnerLaunchResponse>;

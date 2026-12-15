@@ -71,8 +71,10 @@ const EnvSchema = z.object({
 });
 
 export interface Config {
-  /** The SQLite file; its folder also holds the worker logs. */
+  /** The SQLite file; its folder also holds the worker logs and the runner-mode file. */
   databasePath: string;
+  /** Its presence puts the host in runner mode (the hub's host runs the agents' tasks). */
+  runnerModeFile: string;
   /** `DATABASE_URL` when set, else the SQLite file. */
   database: DatabaseConfig;
   logLevel: string;
@@ -146,6 +148,7 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     : { dialect: 'sqlite', path: databasePath };
   return {
     databasePath,
+    runnerModeFile: join(dirname(databasePath), 'runner-mode'),
     database,
     logLevel: e.LOG_LEVEL,
     nodeEnv: e.NODE_ENV,

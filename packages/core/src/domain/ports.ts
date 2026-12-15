@@ -410,6 +410,11 @@ export interface OutboxRepository {
   after(seq: number, limit: number): Promise<OutboxOp[]>;
   /** Deletes the ops at or below `upTo`, which the hub has applied. */
   ack(upTo: number): Promise<void>;
+  /**
+   * Adds an op the triggers do not write, after the ops already there. The row is stored whole;
+   * `schema` and `at` are filled in.
+   */
+  append(op: { tbl: string; op: string; key: string; row: Record<string, unknown> }): Promise<void>;
 }
 
 /** On the hub: how far each machine's outbox has been applied. */

@@ -96,6 +96,7 @@ const replyError = (path: string, reply: Reply): Error => {
     case 'validation_failed':
       return new InvalidInputError(message);
     case 'host_unavailable':
+    case 'machine_unavailable':
       return new HostUnavailableError(message);
     case 'unavailable':
       return new UnavailableError(message);
