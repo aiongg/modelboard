@@ -48,7 +48,7 @@ import { RunnerWorkers } from './supervisor/runner-workers.ts';
 import { PeerRateLimit } from './tools/peer-rate-limit.ts';
 import { readTranscriptRetention } from './runtime/claude-settings.ts';
 import { childProcessForker, makeTranscriptFork } from './sessions/fork.ts';
-import { accountConfigDirs, namedConfigDirs } from './sessions/transcripts.ts';
+import { accountConfigDirs, namedConfigDirs, sessionConfigDir } from './sessions/transcripts.ts';
 import {
   DetachedWorkerLauncher,
   InProcessWorkerLauncher,
@@ -322,7 +322,7 @@ export const startAgentHost = async (
   const models = new ModelCatalog(() => runtime.listModels(), logger);
   const slashCommands = new CommandCatalog(
     async (cwd, account) =>
-      runtime.listCommands(cwd, account === null ? null : await accounts.configDir(account)),
+      runtime.listCommands(cwd, await sessionConfigDir(accounts, account, logger)),
     logger,
   );
 
