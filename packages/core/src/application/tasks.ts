@@ -570,12 +570,13 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
       context: Record<string, unknown> = {},
     ): Promise<{ task: Task; brief: NoteItem | null; changed: boolean }> =>
       commit(async (r, out) => {
-        const [existing, session, done, current, sessions] = await Promise.all([
+        const [existing, session, done, current, sessions, ancestors] = await Promise.all([
           mustFind(r, id),
           sessionOf(r, actor),
           r.taskEvents.findById(input.changeId),
           briefOf(r, id),
           input.brief === undefined ? [] : r.agents.listByTasks([id]),
+          isSession(actor) ? r.tasks.ancestorIds(id) : ([] as TaskId[]),
         ]);
         if (done) {
           if (done.taskId !== id) {
@@ -589,10 +590,13 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
             existing.createdBy === actor &&
             input.brief === undefined &&
             input.startWhenReady === undefined;
-          const requester =
-            existing.requesterId !== null && session?.taskId === existing.requesterId;
-          if (!requester && !chatRetitle) {
-            throw new InvalidInputError('Only the task that requested this one changes its brief');
+          const own = session?.taskId ?? null;
+          const steers =
+            own !== null && (own === existing.requesterId || ancestors.includes(own));
+          if (!steers && !chatRetitle) {
+            throw new InvalidInputError(
+              'Only a task above this one, or the task that requested it, changes its brief',
+            );
           }
           if (existing.lifecycle !== 'open') {
             throw new InvalidInputError(`Task ${id} is closed`);

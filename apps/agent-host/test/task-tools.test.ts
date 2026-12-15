@@ -674,6 +674,38 @@ describe('task tools', () => {
     expect(sent).toEqual([]);
   });
 
+  it('lets a session above an imported task steer and start it, and no unrelated one', async () => {
+    const { json, call, chat, taskWithSession, sent } = await setup();
+    const lead = await taskWithSession('Lead');
+    const other = await taskWithSession('Other');
+    const { created: mids } = (await json(lead.agent.id, 'task_create', {
+      tasks: [{ title: 'Area', brief: 'Group the imported issues' }],
+    })) as { created: [{ taskId: TaskId }] };
+    // An import from a chat: the task has a parent but no requester.
+    const importer = await chat();
+    const { created } = (await json(importer.id, 'task_create', {
+      tasks: [{ title: 'Issue 7', brief: 'As filed', parentId: mids[0].taskId }],
+    })) as { created: [{ taskId: TaskId }] };
+    const sub = created[0].taskId;
+
+    expect((await call(other.agent.id, 'task_update', { taskId: sub, brief: 'No' })).isError).toBe(
+      true,
+    );
+    expect((await call(other.agent.id, 'task_message', { taskId: sub, text: 'Go' })).isError).toBe(
+      true,
+    );
+
+    await json(lead.agent.id, 'task_update', { taskId: sub, brief: 'Fix issue 7 in the parser' });
+    sent.length = 0;
+    const { started } = (await json(lead.agent.id, 'task_message', {
+      taskId: sub,
+      text: 'Start with the failing test',
+    })) as { started: AgentId };
+    const packet = sent.find((m) => m.agentId === started)?.input.text ?? '';
+    expect(packet).toContain('Fix issue 7 in the parser');
+    expect(packet).toContain('Start with the failing test');
+  });
+
   it('starts a when_ready task once its dependencies are done', async () => {
     const { json, taskWithSession, bus, toolDeps, useCases, repos, sent } = await setup();
     const router = new TaskRouter({
