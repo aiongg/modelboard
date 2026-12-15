@@ -32,7 +32,10 @@ const copyChat = async (from: Board, to: Board, projectId: string, machineId: st
       // `workspace_id` is generated.
       const values = { ...row } as Record<string, unknown>;
       delete values['workspace_id'];
-      await to.database.db.insertInto(table).values(values).execute();
+      await to.database.db
+        .insertInto(table)
+        .values(values as never)
+        .execute();
     }
   }
 };
