@@ -239,7 +239,8 @@ export const TASK_SPECS = {
   update: {
     name: TASK_TOOL_NAMES.update,
     description:
-      'Change the title, brief or start of a task your task requested. The brief changes only ' +
+      'Change the title, brief or start of a task below yours, at any depth, or one your task ' +
+      'requested. The brief changes only ' +
       'until the task’s first session starts, which starts from it; the brief you send replaces ' +
       `the whole current one, which ${TASK_TOOL_NAMES.read} shows. Once it has started, steer ` +
       `its session with ${TASK_TOOL_NAMES.message}; the title and start still change. A chat ` +
@@ -283,8 +284,9 @@ export const TASK_SPECS = {
     description:
       'Message another task. It reaches the chat you last exchanged messages with there (for a ' +
       'sub-task writing to its requester, the chat that created it), else the task’s newest ' +
-      'open chat. A task you requested gets a session started if it has none. A running session ' +
-      'takes the message in at its next step, so use it to steer a task you requested. The ' +
+      'open chat. A task below yours, at any depth, or one you requested gets a session started ' +
+      'if it has none. A running session takes the message in at its next step, so use it to ' +
+      'steer such a task. The ' +
       'same limits as agent_send apply; do not keep a back-and-forth going.',
     inputShape: { taskId: TaskId, text: z.string().trim().min(1).max(MESSAGE_TEXT_MAX) },
   },
@@ -379,6 +381,13 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
       throw new InvalidInputError(`No task ${id} in this project`);
     }
     return task;
+  };
+
+  /** The caller's task requested this one or is above it, at any depth. */
+  const steers = async (caller: Agent, task: Task): Promise<boolean> => {
+    const own = caller.taskId;
+    if (own === null) return false;
+    return own === task.requesterId || (await deps.repos.tasks.ancestorIds(task.id)).includes(own);
   };
 
   const hasOpenDependency = async (taskId: TaskId): Promise<boolean> => {
@@ -672,8 +681,11 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
                 'task_create({tasks: [...], adopt: true}) to request and steer tasks.',
             );
           }
-          if (!chatCreated && (caller.taskId === null || task.requesterId !== caller.taskId)) {
-            return failed('Only the task that requested this one changes its brief.');
+          if (!chatCreated && !(await steers(caller, task))) {
+            return failed(
+              'Only a task above this one, or the task that requested it, changes its brief; ' +
+                'a chat, the title of the tasks it created.',
+            );
           }
           if (title === undefined && brief === undefined && start === undefined) {
             return failed('Give a title, a brief or a start.');
@@ -778,9 +790,10 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
           const from = caller.taskId === null ? `chat ${agentId}` : `task session ${agentId}`;
           if (caller.taskId === taskId) return failed('That is your own task.');
           if (live === undefined) {
-            if (caller.taskId === null || task.requesterId !== caller.taskId) {
+            if (!(await steers(caller, task))) {
               return failed(
-                'That task has no session, and only its requester starts one with a message.',
+                'That task has no session, and only a task above it, or the task that requested ' +
+                  'it, starts one with a message.',
               );
             }
             try {
