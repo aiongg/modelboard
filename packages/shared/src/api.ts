@@ -15,6 +15,8 @@ import { BoardSlot, BoardSlotRef, SlotIndex } from './board-slots.ts';
 import { TaskCatchup, TaskCatchupHead } from './catchup.ts';
 import { DirEntry, DirName, FileEntry, ProjectFilePath } from './fs.ts';
 import { withQuery } from './history.ts';
+import { MachineMode } from './peer.ts';
+import { RunnerExportPreview } from './runner.ts';
 import type {
   HistoryChunksParams,
   HistoryConversationsParams,
@@ -215,6 +217,41 @@ export type HealthResponse = z.infer<typeof HealthResponse>;
 
 export const MachineName = z.string().trim().min(1).max(100);
 
+/** Where the move of a machine's data to the hub stands (`POST /api/machines/<id>/move`). */
+export const MACHINE_MOVE_PHASES = [
+  'checking',
+  'workers',
+  'pausing',
+  'restarting',
+  'snapshot',
+  'importing',
+  'resuming',
+  'failed',
+] as const;
+export const MachineMoveState = z.object({
+  phase: z.enum(MACHINE_MOVE_PHASES),
+  /** Set when phase is `failed`: what went wrong, and whether the machine is back in instance mode. */
+  error: z.string().optional(),
+});
+export type MachineMoveState = z.infer<typeof MachineMoveState>;
+
+/**
+ * GET /api/machines/<id>/move/preview → what the move would do, shown before the owner confirms.
+ * `refusal` is set when the move cannot start (offline, not an installed instance, already
+ * moved, a pre-runner worker mid-turn); then `preview` may be absent.
+ * POST /api/machines/<id>/move → 202 with the MachineSummary; progress shows in `move`.
+ * POST /api/machines/<id>/move/cancel is not offered; a failed move rolls back by itself.
+ */
+export const MachineMovePreview = z.object({
+  refusal: z.string().optional(),
+  preview: RunnerExportPreview.optional(),
+  /** Projects that would join an existing project's numbering: machine project id → hub project key. */
+  joins: z
+    .array(z.object({ projectId: z.string(), key: z.string().nullable(), joinsKey: z.string() }))
+    .default([]),
+});
+export type MachineMovePreview = z.infer<typeof MachineMovePreview>;
+
 export const MachineSummary = z.object({
   id: MachineId,
   name: z.string(),
@@ -227,6 +264,10 @@ export const MachineSummary = z.object({
    * the user turns it on; agents here reach it either way.
    */
   allowAgents: z.boolean().default(false),
+  /** How it runs: a full instance until it moves its data to this instance's database. */
+  mode: MachineMode.default('instance'),
+  /** The move in progress or the last one that failed; absent otherwise. */
+  move: MachineMoveState.optional(),
 });
 export type MachineSummary = z.infer<typeof MachineSummary>;
 
@@ -705,6 +746,8 @@ export const API_ERROR_CODES = [
   'rate_limited',
   /** The hub does not let this machine's agents reach agents there. */
   'peer_not_allowed',
+  /** A write for a machine whose data is moving to the hub; the client keeps it queued. */
+  'machine_moving',
 ] as const;
 export const ApiErrorCode = z.enum(API_ERROR_CODES);
 export type ApiErrorCode = z.infer<typeof ApiErrorCode>;
@@ -723,6 +766,7 @@ export const API_ERROR_STATUS = {
   unavailable: 503,
   rate_limited: 429,
   peer_not_allowed: 403,
+  machine_moving: 503,
 } as const satisfies Record<ApiErrorCode, number>;
 
 const TaskLabels = z.array(z.string().trim().min(1).max(TASK_LABEL_MAX)).max(TASK_LABELS_MAX);
