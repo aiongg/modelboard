@@ -52,11 +52,18 @@ const peerAgent = (agent: Agent, project: Project | undefined): PeerAgent => ({
   lastActivityAt: agent.lastActivityAt,
 });
 
-/** The settings' default account, else the active one; null when neither is known. */
+/**
+ * The account a new agent in `project` gets when none is asked for: the settings' default, else
+ * the active one; null when neither is known. A project on another computer gets none: these
+ * settings and accounts are this computer's, and that machine runs the agent on its own active
+ * account.
+ */
 export const resolveDefaultAccount = async (
   settings: Settings,
   accounts: AccountDirectory,
+  project: Pick<Project, 'machineId'>,
 ): Promise<AccountName | null> => {
+  if (project.machineId !== null) return null;
   if (settings.defaultAccount !== null) return settings.defaultAccount;
   const list: Account[] = await accounts.list();
   return list.find((a) => a.active)?.name ?? null;
@@ -211,12 +218,15 @@ export const makeAgentUseCases = ({
       projectId: ProjectId,
       input: CreateAgentInput,
     ): Promise<{ agent: Agent; created: boolean }> => {
-      const settings = await repos.settings.get();
+      const [settings, project] = await Promise.all([
+        repos.settings.get(),
+        repos.projects.findById(projectId),
+      ]);
       return insertAgent(projectId, input.agentId, {
         title: input.title ?? DEFAULT_AGENT_TITLE,
         model: input.model ?? settings.defaultModel,
         effort: input.effort ?? settings.defaultEffort,
-        account: input.account ?? (await resolveDefaultAccount(settings, accounts)),
+        account: input.account ?? (await resolveDefaultAccount(settings, accounts, project ?? { machineId: null })),
         parentAgentId: null,
       });
     },

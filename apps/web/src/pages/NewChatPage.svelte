@@ -17,6 +17,7 @@
     getAgentsStore,
     getBoardSlotsStore,
     getBoardStores,
+    getMachinesStore,
     getProjectsStore,
     getRouter,
     getSettingsStore,
@@ -35,6 +36,7 @@
     startFromScreen,
     type ChatConfig,
   } from './newChat.ts';
+  import { offlineNote } from './agentChat.ts';
   import type { SetPageChrome } from './pageChrome.ts';
   import { TaskNavViews } from './taskNavViews.ts';
 
@@ -54,6 +56,7 @@
   const boards = getBoardStores();
   const agents = getAgentsStore();
   const settings = getSettingsStore();
+  const offline = offlineNote(getMachinesStore());
   const slots = getBoardSlotsStore();
   const drafts = getTextDrafts();
   const views = new TaskNavViews(tasks, projects, slots);
@@ -103,7 +106,6 @@
   const folder = $derived(
     task !== 'new' && task !== '' ? (tasks.task(task)?.projectId ?? null) : chosenFolder,
   );
-  const machine = $derived(folder === null ? null : projects.machineOf(folder));
   // Every folder of the project; only the open task's while one is chosen.
   const folderOptions = $derived<NewChatFolderView[]>(
     (projectId === null
@@ -126,7 +128,8 @@
   );
 
   // The machine's defaults until the user picks a model or effort; the pick is kept with the draft.
-  const machineSettings = $derived(settings.of(machine));
+  const computer = $derived(folder === null ? null : projects.computerOf(folder));
+  const machineSettings = $derived(settings.of(computer));
   const config = $derived<ChatConfig>(
     parseChatConfig(drafts.get(NEW_CHAT_SCREEN_CONFIG_KEY)) ?? {
       model: machineSettings.settings.defaultModel,
@@ -206,6 +209,7 @@
   model={config.model}
   effort={config.effort}
   models={machineSettings.models}
+  modelsBlocked={offline(computer)}
   onConfigure={configure}
   onSend={send}
   onSaveTodo={saveAsTodo}

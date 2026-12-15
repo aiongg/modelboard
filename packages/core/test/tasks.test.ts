@@ -3,6 +3,7 @@ import {
   EMPTY_USAGE,
   newAgentId,
   newAskId,
+  newBoardId,
   newMessageId,
   newItemId,
   newProjectId,
@@ -816,5 +817,49 @@ describe('catch-ups', () => {
     });
     expect((await useCases.tasks.getTask(task.id)).catchup?.text).toBe('new text');
     await expect(useCases.tasks.writeCatchup(newTaskId(), 'x', 'owner')).rejects.toThrow();
+  });
+});
+
+describe('accounts of agents on another machine', () => {
+  it('leaves a new agent’s account to its machine, also when a hub session starts it', async () => {
+    await useCases.settings.updateSettings({ defaultAccount: 'a' });
+    const hub = await useCases.projects.getProject(projectId);
+    const macId = newProjectId();
+    await t.deps.repos.projects.insert({
+      ...hub,
+      id: macId,
+      path: '/mac/proj',
+      key: 'MC',
+      taskKey: 'MC',
+      machineId: 'mac',
+    });
+    const now = new Date().toISOString() as Timestamp;
+    await t.deps.repos.boards.insert({
+      id: newBoardId(),
+      projectId: macId,
+      createdAt: now,
+      updatedAt: now,
+    });
+    const chat = (project: ProjectId) =>
+      useCases.agents.createAgent(project, { agentId: newAgentId() });
+    expect((await chat(projectId)).agent.account).toBe('a');
+    expect((await chat(macId)).agent.account).toBeNull();
+
+    const task = (await useCases.tasks.createTask(macId, { id: newTaskId(), title: 'T' }, 'owner'))
+      .task;
+    const startBy = async (caller: AgentId, taskId: TaskId) =>
+      (
+        await useCases.taskSessions.startSession(
+          taskId,
+          { sessionId: newAgentId(), messageId: newMessageId() },
+          caller,
+          { account: 'a' },
+        )
+      ).agent.account;
+    expect(await startBy(await session(null, { account: 'a' }), task.id)).toBeNull();
+    const other = (await useCases.tasks.createTask(macId, { id: newTaskId(), title: 'U' }, 'owner'))
+      .task;
+    const macCaller = await session(null, { projectId: macId, account: 'a' });
+    expect(await startBy(macCaller, other.id)).toBe('a');
   });
 });

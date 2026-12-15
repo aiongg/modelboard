@@ -215,7 +215,11 @@
   const accountsStore = new AccountsStore(createHttpAccountsGateway(slowHttp), {
     // New chats pick from the accounts an instance's settings list.
     onChanged: (machine) =>
-      void (machine === null ? settingsStore.load() : settingsStore.loadMachine(machine)),
+      void (machine === null
+        ? settingsStore.load()
+        : machineRouter.hubHolds(machine)
+          ? settingsStore.loadHeld(machine)
+          : settingsStore.loadMachine(machine)),
   });
   // Offline machines are skipped, so they never hold up the others. History and usage ask the
   // hub with `?machine=` for a machine whose data it holds; search finds its data in the hub's.
@@ -464,6 +468,7 @@
       }
       // First, so writes retried below go to the hub under the same ids.
       machineRouter.setHeld(machinesStore.held);
+      settingsStore.setHeld(machinesStore.held);
       const changes = machineChanges(seen, list);
       projectsStore.setMachines(machinesStore.instances.map((m) => m.id));
       for (const id of [...changes.gone, ...changes.held]) {
@@ -477,10 +482,15 @@
         listings.push(projectsStore.loadMachine(id));
         void settingsStore.loadMachine(id);
       }
+      // A held machine's accounts and models are read on it, so only while it is online.
+      for (const id of changes.held) {
+        if (machinesStore.get(id)?.online) void settingsStore.loadHeld(id);
+      }
       for (const machine of changes.back) {
         saveQueue.retryNow();
         uploadsStore.retryFailed();
         if (machine.mode === 'runner') {
+          void settingsStore.loadHeld(machine.id);
           // The hub's streams stayed up while the machine was away, so nothing resynced.
           pendingWrites.retryNow();
           agentsStore.retryUnsent(onComputer(machine.id));

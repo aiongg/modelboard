@@ -25,7 +25,7 @@
     getTasksStore,
     getUploadsStore,
   } from '../lib/state/context.ts';
-  import { agentChatActions, agentChatData, quotaSources } from './agentChat.ts';
+  import { agentChatActions, agentChatData, offlineNote, quotaSources } from './agentChat.ts';
   import { chatFileLinks } from './fileLinks.ts';
   import { agentUploadActions } from './fileUploads.ts';
   import type { WrittenLookup } from './itemChips.ts';
@@ -47,7 +47,9 @@
 
   const agents = getAgentsStore();
   const settings = getSettingsStore();
-  const quotaFrom = quotaSources(getMachinesStore());
+  const machines = getMachinesStore();
+  const quotaFrom = quotaSources(machines);
+  const offline = offlineNote(machines);
   const commands = getCommandsStore();
   const boards = getBoardStores();
   const uploads = getUploadsStore();
@@ -86,8 +88,9 @@
       projectId,
       uploads,
       written,
-      () => projects.machineOf(projectId),
+      () => projects.computerOf(projectId),
       quotaFrom.name,
+      offline,
     ),
   );
 

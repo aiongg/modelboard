@@ -12,11 +12,13 @@
     accounts: readonly Account[];
     /** Plan usage of an account (`null`: the active one), from any machine. */
     planUsage?: ((account: string | null) => PlanUsage | null) | undefined;
+    /** Why no account can be picked now, e.g. "m2 is offline": shown instead of the list. */
+    blocked?: string | null | undefined;
     /** An account was picked, the current one included. */
     onPick: (account: string | null) => void;
   }
 
-  let { account, accounts, planUsage = () => null, onPick }: Props = $props();
+  let { account, accounts, planUsage = () => null, blocked = null, onPick }: Props = $props();
 
   /** The list shows inside menus, so it mounts as it opens: reset times count from then. */
   const now = Date.now();
@@ -26,6 +28,9 @@
 
 <div class="accounts">
   <p class="heading" id={headingId}>Claude account</p>
+  {#if blocked !== null}
+    <p class="blocked">{blocked}</p>
+  {:else}
   <ul class="list" aria-labelledby={headingId}>
     {#each choices as choice (choice.value ?? '')}
       {@const usage = planUsage(choice.value)}
@@ -49,6 +54,7 @@
       </li>
     {/each}
   </ul>
+  {/if}
 </div>
 
 <style>
@@ -64,6 +70,13 @@
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
     font-weight: var(--weight-medium);
+  }
+
+  .blocked {
+    margin: 0;
+    padding: var(--space-1) var(--space-2);
+    color: var(--color-ink-muted);
+    font-size: var(--text-sm);
   }
 
   .list {
