@@ -1,5 +1,6 @@
 import { existsSync, unlinkSync } from 'node:fs';
 import type { Logger } from 'pino';
+import { createMcpProxy } from './mcp/setup.ts';
 import type { AppDatabase } from '@modelboard/core';
 import {
   ClaudeAccountDirectory,
@@ -289,8 +290,16 @@ export const startAgentHost = async (
     logger,
     beforeStart,
   });
+  const mcp = await createMcpProxy({
+    secretKeyFile: config.secretKeyFile,
+    repos,
+    clock: systemClock,
+    boardEvents: bus,
+    logger,
+  });
   const supervisor: WorkerSupervisor = new WorkerSupervisor({
     launcher,
+    ...(mcp && { mcp }),
     ...(remote && {
       remote,
       allowAgents: async (machineId: string) =>
@@ -495,6 +504,7 @@ export const startAgentHost = async (
     stopRouting();
     router.close();
     supervisor.close();
+    void mcp?.close();
     try {
       if (!keepWorkers) await inProcess?.shutdown('Interrupted: agent host stopped.');
       await closed;

@@ -25,7 +25,7 @@ export interface ProjectsTable {
   numbering_project_id: Generated<string | null>;
   /** JSON array of strings. */
   remotes: Generated<string | null>;
-  /** See migration 0029. */
+  /** See migration 0030. */
   deleted_at: Generated<string | null>;
 }
 
@@ -189,6 +189,14 @@ export interface McpServersTable {
   updated_at: string;
 }
 
+export interface McpServerStatusTable {
+  server_id: string;
+  /** `connected` or `error`. */
+  state: string;
+  message: string | null;
+  checked_at: string;
+}
+
 export interface TasksTable {
   id: string;
   project_id: string;
@@ -335,6 +343,7 @@ export interface Database {
   push_subscriptions: PushSubscriptionsTable;
   secrets: SecretsTable;
   mcp_servers: McpServersTable;
+  mcp_server_status: McpServerStatusTable;
   tasks: TasksTable;
   task_dependencies: TaskDependenciesTable;
   asks: AsksTable;

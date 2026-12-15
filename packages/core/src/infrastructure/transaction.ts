@@ -22,6 +22,7 @@ import { KyselyMachineOutboxRepository } from './repositories/kysely-machine-out
 import { KyselyOutboxRepository } from './repositories/kysely-outbox-repository.ts';
 import { KyselyProjectRepository } from './repositories/kysely-project-repository.ts';
 import { KyselyMcpServerRepository } from './repositories/kysely-mcp-server-repository.ts';
+import { KyselyMcpServerStatusRepository } from './repositories/kysely-mcp-server-status-repository.ts';
 import { KyselySecretRepository } from './repositories/kysely-secret-repository.ts';
 import { KyselySearchRepository } from './repositories/kysely-search-repository.ts';
 import { KyselySnapshotRepository } from './repositories/kysely-snapshot-repository.ts';
@@ -48,6 +49,7 @@ export const createRepositories = (
     push: new KyselyPushRepository(db),
     secrets: new KyselySecretRepository(db),
     mcpServers: new KyselyMcpServerRepository(db),
+    mcpServerStatus: new KyselyMcpServerStatusRepository(db),
     tasks: new KyselyTaskRepository(db, logger, search),
     taskDependencies: new KyselyTaskDependencyRepository(db),
     asks: new KyselyAskRepository(db, logger),

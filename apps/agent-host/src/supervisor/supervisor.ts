@@ -15,12 +15,16 @@ import {
   configChange,
   RUNNER_SIGNALS_PROTOCOL,
   TASK_SESSIONS_PROTOCOL,
+  MCP_CALL_TOOL,
+  MCP_TOOLS_TOOL,
+  McpCallArgs,
   OPEN_SUBTASK_TOOL,
   WORKER_PROTOCOL_VERSION,
   WorkerHandoffReply,
   WorkerLiveResponse,
   workerPaths,
 } from '@modelboard/shared';
+import type { McpProxy } from '../mcp/proxy.ts';
 import { nextProvisionalSeq } from '../sessions/transcript-merge.ts';
 import type {
   AgentEntry,
@@ -126,6 +130,8 @@ export interface SupervisorDeps {
   remote?: RemoteWorkers;
   /** Whether a machine's agents may reach agents elsewhere; without it they may. */
   allowAgents?: AllowAgents;
+  /** The MCP servers agents on this computer may use; without it agents have none. */
+  mcp?: McpProxy;
 }
 
 /** The host's connection to one live worker. */
@@ -800,6 +806,10 @@ export class WorkerSupervisor implements LinkCommands {
       await this.#returnTool(link, callId, { text: key ?? '' });
       return;
     }
+    if (name === MCP_TOOLS_TOOL || name === MCP_CALL_TOOL) {
+      await this.#returnTool(link, callId, await this.#runMcp(link, name, args));
+      return;
+    }
     const { allowAgents } = this.#d;
     if (link.machineId !== null && allowAgents) {
       const refused = await scopeRefusal({ repos, allowAgents }, link.machineId, name, args);
@@ -831,6 +841,28 @@ export class WorkerSupervisor implements LinkCommands {
         })
       : { text: `This agent host has no tool named ${name}.`, isError: true };
     await this.#returnTool(link, callId, outcome);
+  }
+
+  /**
+   * Proxied MCP tools. Credentials stay on this computer, so the agents of paired machines get
+   * none: their worker is told there are no servers and a call is refused.
+   */
+  async #runMcp(link: WorkerLink, name: string, args: unknown): Promise<ToolOutcome> {
+    const { mcp, repos, logger } = this.#d;
+    if (name === MCP_TOOLS_TOOL) {
+      const agent = link.machineId === null ? await repos.agents.findById(link.agentId) : null;
+      const servers = mcp && agent ? await mcp.toolsFor(agent.projectId) : [];
+      return { text: JSON.stringify({ servers }) };
+    }
+    const parsed = McpCallArgs.safeParse(args);
+    if (!parsed.success) return { text: 'Malformed MCP call.', isError: true };
+    const agent = link.machineId === null ? await repos.agents.findById(link.agentId) : null;
+    if (!mcp || !agent)
+      return { text: 'MCP servers are not available to this agent.', isError: true };
+    return mcp.call(agent.projectId, parsed.data).catch((err: unknown) => {
+      logger.error({ err, agentId: link.agentId }, 'MCP call failed');
+      return { text: 'The MCP call failed.', isError: true };
+    });
   }
 
   async #returnTool(link: WorkerLink, callId: string, outcome: ToolOutcome): Promise<void> {

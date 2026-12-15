@@ -19,7 +19,8 @@ import * as projectPaths from './0024_project_paths.ts';
 import * as agentBackgroundTasks from '../migrations/0026_agent_background_tasks.ts';
 import * as secrets from './0027_secrets.ts';
 import * as mcpServers from './0028_mcp_servers.ts';
-import * as projectDeleted from '../migrations/0029_project_deleted.ts';
+import * as mcpServerStatus from './0029_mcp_server_status.ts';
+import * as projectDeleted from '../migrations/0030_project_deleted.ts';
 
 /**
  * PostgreSQL's migrations. The baseline creates what SQLite's 0001-0008 end in; later migrations
@@ -46,5 +47,6 @@ export const postgresMigrations: Record<string, Migration> = {
   '0026_agent_background_tasks': agentBackgroundTasks,
   '0027_secrets': secrets,
   '0028_mcp_servers': mcpServers,
-  '0029_project_deleted': projectDeleted,
+  '0029_mcp_server_status': mcpServerStatus,
+  '0030_project_deleted': projectDeleted,
 };

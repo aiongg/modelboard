@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { McpServerListResponse } from '@modelboard/shared';
+import type { McpServerListResponse, McpServerStatus, Timestamp } from '@modelboard/shared';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { TestApp } from './helpers.ts';
@@ -52,6 +52,32 @@ describe('/api/mcp-servers', () => {
       .expect(204);
     const after = await request(t.app).get('/api/mcp-servers').expect(200);
     expect((after.body as McpServerListResponse).servers).toEqual([]);
+  });
+
+  it('lists the statuses of the servers it lists', async () => {
+    const globalId = randomUUID();
+    const projectServerId = randomUUID();
+    await request(t.app).put(`/api/mcp-servers/${globalId}`).send(body()).expect(204);
+    await request(t.app)
+      .put(`/api/mcp-servers/${projectServerId}`)
+      .send(body({ projectId: randomUUID() }))
+      .expect(204);
+    const status = (serverId: string): McpServerStatus => ({
+      serverId,
+      state: 'error',
+      message: 'unauthorized',
+      checkedAt: new Date().toISOString() as Timestamp,
+    });
+    const globalStatus = status(globalId);
+    await t.repos.mcpServerStatus.set(globalStatus);
+    await t.repos.mcpServerStatus.set(status(projectServerId));
+    const all = await request(t.app).get('/api/mcp-servers').expect(200);
+    expect((all.body as McpServerListResponse).statuses).toHaveLength(2);
+    const elsewhere = await request(t.app)
+      .get('/api/mcp-servers')
+      .query({ projectId: randomUUID() })
+      .expect(200);
+    expect((elsewhere.body as McpServerListResponse).statuses).toEqual([globalStatus]);
   });
 
   it('rejects a transport without its command or url, and a duplicate name', async () => {

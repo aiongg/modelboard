@@ -12,6 +12,9 @@ import type {
   SDKUserMessage,
   SlashCommand as SdkSlashCommand,
 } from '@anthropic-ai/claude-agent-sdk';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import type { ProxiedMcpServer } from '../tools/mcp.ts';
 import { EFFORTS, HOST_MCP_SERVER } from '@modelboard/shared';
 import type {
   Effort,
@@ -191,6 +194,37 @@ export const sdkToolsFor = (tools: readonly HostTool[]) =>
 const mcpServerFor = (tools: readonly HostTool[]) =>
   createSdkMcpServer({ name: HOST_MCP_SERVER, tools: sdkToolsFor(tools) });
 
+/**
+ * An SDK MCP server that offers an upstream server's tools. The upstream JSON Schemas are carried
+ * through unchanged: the server answers `tools/list` and `tools/call` itself instead of
+ * registering Zod tools, so no schema is converted.
+ */
+export const proxiedMcpServer = (server: ProxiedMcpServer) => {
+  const mcp = new McpServer(
+    { name: server.name, version: '1' },
+    {
+      capabilities: { tools: {} },
+      ...(server.instructions !== undefined && { instructions: server.instructions }),
+    },
+  );
+  mcp.server.setRequestHandler(ListToolsRequestSchema, () => ({
+    tools: server.tools.map((t) => ({
+      name: t.name,
+      description: t.description,
+      inputSchema: { type: 'object' as const, ...t.inputSchema },
+      ...(t.annotations !== undefined && { annotations: t.annotations }),
+    })),
+  }));
+  mcp.server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    const outcome = await server.call(request.params.name, request.params.arguments ?? {});
+    return {
+      content: [{ type: 'text' as const, text: outcome.text }],
+      ...(outcome.isError === true && { isError: true }),
+    };
+  });
+  return { type: 'sdk' as const, name: server.name, instance: mcp };
+};
+
 /** The SDK user message for a prompt; images go as base64 content blocks. */
 export const userMessage = (prompt: UserPrompt): SDKUserMessage => {
   const content = promptContent(prompt);
@@ -271,7 +305,16 @@ export class ClaudeAgentSdkRuntime implements AgentRuntime {
         log.debug({ stderr: data.trimEnd() }, 'claude stderr');
       },
       ...(spec.resume !== null && { resume: spec.resume }),
-      ...(spec.tools.length > 0 && { mcpServers: { [HOST_MCP_SERVER]: mcpServerFor(spec.tools) } }),
+      ...(spec.tools.length + (spec.mcpServers?.length ?? 0) > 0 && {
+        mcpServers: {
+          ...(spec.tools.length > 0 && { [HOST_MCP_SERVER]: mcpServerFor(spec.tools) }),
+          ...Object.fromEntries(
+            (spec.mcpServers ?? [])
+              .filter((s) => s.name !== HOST_MCP_SERVER)
+              .map((s) => [s.name, proxiedMcpServer(s)]),
+          ),
+        },
+      }),
     };
     const q: Query = query({ prompt: input, options });
     const normalizer = new SdkNormalizer(randomUUID, spec.usageBaseline);

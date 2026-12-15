@@ -1,4 +1,10 @@
-import type { McpServer, McpValue, ProjectId, SetMcpServerInput } from '@modelboard/shared';
+import type {
+  McpServer,
+  McpServerStatus,
+  McpValue,
+  ProjectId,
+  SetMcpServerInput,
+} from '@modelboard/shared';
 import { ConflictError, DomainError } from '../domain/errors.ts';
 import type { CoreDeps } from './deps.ts';
 import type { SecretUseCases } from './secrets.ts';
@@ -111,6 +117,25 @@ export const makeMcpServerUseCases = ({
   async list(projectId?: ProjectId): Promise<McpServer[]> {
     const all = await repos.mcpServers.list();
     return projectId ? effectiveMcpServers(all, projectId) : all;
+  },
+
+  /**
+   * Records the host's last connection attempt. Writes and publishes only when the state or the
+   * message changed, so a host re-checking a healthy server writes nothing. Unknown servers are
+   * ignored.
+   */
+  async setStatus(status: McpServerStatus): Promise<void> {
+    const server = await repos.mcpServers.findById(status.serverId);
+    if (!server) return;
+    const current = await repos.mcpServerStatus.find(status.serverId);
+    if (current?.state === status.state && current.message === status.message) return;
+    await repos.mcpServerStatus.set(status);
+    boardEvents.publishBoard({ type: 'mcp_servers.changed', projectId: server.projectId });
+  },
+
+  /** The status of every server the host has tried to connect to. */
+  async statuses(): Promise<McpServerStatus[]> {
+    return repos.mcpServerStatus.list();
   },
 });
 

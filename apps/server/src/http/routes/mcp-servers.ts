@@ -7,14 +7,23 @@ import { parseWith } from '../validate.ts';
 
 /**
  * Mounted at /api/mcp-servers. Secret references go out as `{ secret: name }`; the route never
- * resolves them. `?projectId=` lists the servers in effect in that project.
+ * resolves them. `?projectId=` lists the servers in effect in that project. Each list carries the
+ * statuses of its servers.
  */
 export const mcpServersRouter = (mcpServers: McpServerUseCases): Router => {
   const router = Router();
 
   router.get('/', async (req, res) => {
     const projectId = parseWith(ProjectId.optional(), req.query['projectId']);
-    const response: McpServerListResponse = { servers: await mcpServers.list(projectId) };
+    const [servers, statuses] = await Promise.all([
+      mcpServers.list(projectId),
+      mcpServers.statuses(),
+    ]);
+    const listed = new Set(servers.map((s) => s.id));
+    const response: McpServerListResponse = {
+      servers,
+      statuses: statuses.filter((s) => listed.has(s.serverId)),
+    };
     res.json(response);
   });
 
