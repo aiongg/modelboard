@@ -46,6 +46,7 @@ import { SessionManager } from '../sessions/session-manager.ts';
 import { childProcessForker, makeTranscriptFork } from '../sessions/fork.ts';
 import { TranscriptService } from '../sessions/transcript-service.ts';
 import { accountConfigDirs } from '../sessions/transcripts.ts';
+import { forwardedMcpServers } from '../tools/mcp.ts';
 import { forwardedHostTools, MODELBOARD_PROMPT_NOTE } from '../tools/index.ts';
 import { HostChannel } from './host-channel.ts';
 
@@ -157,6 +158,11 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
     systemPromptAppend: MODELBOARD_PROMPT_NOTE,
     toolsFor: (id) =>
       forwardedHostTools((name, args) => channel.callTool(name, args, manager.turnHops(id))),
+    mcpFor: (id) =>
+      forwardedMcpServers(
+        (name, args, hops, timeoutMs) => channel.callTool(name, args, hops, timeoutMs),
+        () => manager.turnHops(id),
+      ),
     taskSignal: (_, signal) => {
       channel.sendTask(signal);
     },

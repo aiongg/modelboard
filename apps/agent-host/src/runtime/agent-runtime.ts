@@ -1,3 +1,4 @@
+import type { ProxiedMcpServer } from '../tools/mcp.ts';
 import type {
   AgentContext,
   AgentEntryDraft,
@@ -137,6 +138,8 @@ export interface SessionSpec {
   configDir: string | null;
   systemPromptAppend: string;
   tools: readonly HostTool[];
+  /** Upstream MCP servers the host proxies; each shows in the chat as `mcp__<name>__<tool>`. */
+  mcpServers?: readonly ProxiedMcpServer[];
   /**
    * The agent's running totals when a resumed session opens. A resumed session may report totals
    * that already include earlier turns; this lets the runtime report only each turn's share.
