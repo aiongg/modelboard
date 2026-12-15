@@ -15,6 +15,8 @@
   interface Props {
     agent: Agent;
     accounts: readonly Account[];
+    /** Why no account can be picked now, e.g. "m2 is offline". */
+    accountsBlocked?: string | null | undefined;
     /** Plan usage of an account, shown in the menu's account list. */
     planUsage?: ((account: string | null) => PlanUsage | null) | undefined;
     onNeedQuota?: (() => void) | undefined;
@@ -36,6 +38,7 @@
   let {
     agent,
     accounts,
+    accountsBlocked = null,
     planUsage,
     onNeedQuota,
     activity,
@@ -53,6 +56,7 @@
     account={agent.account}
     {accounts}
     {planUsage}
+    blocked={accountsBlocked}
     onPick={(account: string | null) => {
       close();
       if (account !== agent.account) onConfigure?.({ account });

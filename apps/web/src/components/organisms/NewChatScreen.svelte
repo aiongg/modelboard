@@ -27,6 +27,8 @@
     model: string;
     effort: Effort;
     models: readonly ModelOption[];
+    /** Why the model can't be chosen now, e.g. "m2 is offline". */
+    modelsBlocked?: string | null;
     onConfigure: (patch: { model?: string; effort?: Effort }) => void;
     onDraft: (text: string) => void;
     onSend: (text: string) => boolean;
@@ -57,6 +59,7 @@
     model,
     effort,
     models,
+    modelsBlocked = null,
     onConfigure,
     onDraft,
     onSend,
@@ -338,7 +341,7 @@
 </div>
 
 {#snippet toolbar()}
-  <ModelEffortPicker {model} {effort} {models} onChange={onConfigure} />
+  <ModelEffortPicker {model} {effort} {models} blocked={modelsBlocked} onChange={onConfigure} />
 {/snippet}
 
 <style>

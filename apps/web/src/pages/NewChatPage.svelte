@@ -17,6 +17,7 @@
     getAgentsStore,
     getBoardSlotsStore,
     getBoardStores,
+    getMachinesStore,
     getProjectsStore,
     getRouter,
     getSettingsStore,
@@ -35,6 +36,7 @@
     startFromScreen,
     type ChatConfig,
   } from './newChat.ts';
+  import { offlineNote } from './agentChat.ts';
   import type { SetPageChrome } from './pageChrome.ts';
   import { TaskNavViews } from './taskNavViews.ts';
 
@@ -54,6 +56,7 @@
   const boards = getBoardStores();
   const agents = getAgentsStore();
   const settings = getSettingsStore();
+  const offline = offlineNote(getMachinesStore());
   const slots = getBoardSlotsStore();
   const drafts = getTextDrafts();
   const views = new TaskNavViews(tasks, projects, slots);
@@ -124,11 +127,13 @@
     }),
   );
 
-  // The defaults until the user picks a model or effort; the pick is kept with the draft.
+  // The machine's defaults until the user picks a model or effort; the pick is kept with the draft.
+  const computer = $derived(folder === null ? null : projects.computerOf(folder));
+  const machineSettings = $derived(settings.of(computer));
   const config = $derived<ChatConfig>(
     parseChatConfig(drafts.get(NEW_CHAT_SCREEN_CONFIG_KEY)) ?? {
-      model: settings.settings.defaultModel,
-      effort: settings.settings.defaultEffort,
+      model: machineSettings.settings.defaultModel,
+      effort: machineSettings.settings.defaultEffort,
     },
   );
 
@@ -165,7 +170,7 @@
   function send(text: string): boolean {
     if (folder === null || text.trim() === '') return false;
     const target = startFromScreen(
-      { boards, settings, tasks, agents, slots },
+      { projects, boards, settings, tasks, agents, slots },
       { folder, task, slot: choice.slot },
       text,
       config,
@@ -203,7 +208,8 @@
   }}
   model={config.model}
   effort={config.effort}
-  models={settings.models}
+  models={machineSettings.models}
+  modelsBlocked={offline(computer)}
   onConfigure={configure}
   onSend={send}
   onSaveTodo={saveAsTodo}

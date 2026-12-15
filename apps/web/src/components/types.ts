@@ -142,6 +142,8 @@ export interface AgentChatData {
   readonly activity: AgentActivity;
   readonly models: readonly ModelOption[];
   readonly accounts: readonly Account[];
+  /** Why the model and account can't be changed now, e.g. "m2 is offline"; null when they can. */
+  readonly configBlocked: string | null;
   /** Plan usage of an account here (`null`: the active one); null without a reading. */
   readonly planUsage: (account: string | null) => PlanUsage | null;
   /** Title of another agent, for "from <title>" on the messages it sent. */
