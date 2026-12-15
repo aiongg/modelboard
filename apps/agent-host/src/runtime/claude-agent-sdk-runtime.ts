@@ -170,19 +170,26 @@ export const makeStopHook =
     return { decision: 'block', reason: verdict.reason };
   };
 
-const mcpServerFor = (tools: readonly HostTool[]) =>
-  createSdkMcpServer({
-    name: HOST_MCP_SERVER,
-    tools: tools.map((t) =>
-      tool(t.name, t.description, t.inputShape, async (args) => {
+/** The SDK definitions of the host tools. */
+export const sdkToolsFor = (tools: readonly HostTool[]) =>
+  tools.map((t) =>
+    tool(
+      t.name,
+      t.description,
+      t.inputShape,
+      async (args) => {
         const outcome = await t.handler(args);
         return {
           content: [{ type: 'text', text: outcome.text }],
           ...(outcome.isError === true && { isError: true }),
         };
-      }),
+      },
+      { alwaysLoad: t.alwaysLoad === true },
     ),
-  });
+  );
+
+const mcpServerFor = (tools: readonly HostTool[]) =>
+  createSdkMcpServer({ name: HOST_MCP_SERVER, tools: sdkToolsFor(tools) });
 
 /** The SDK user message for a prompt; images go as base64 content blocks. */
 export const userMessage = (prompt: UserPrompt): SDKUserMessage => {

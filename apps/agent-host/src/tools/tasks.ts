@@ -194,6 +194,7 @@ export const TASK_SPECS = {
   },
   closeOther: {
     name: TASK_TOOL_NAMES.closeOther,
+    alwaysLoad: true,
     description:
       'Close a task below yours, or one you requested, once its work is done, with the evidence ' +
       `in \`summary\`, as for ${TASK_TOOL_NAMES.close}. A chat closes the tasks it created.`,
@@ -221,6 +222,7 @@ export const TASK_SPECS = {
   },
   create: {
     name: TASK_TOOL_NAMES.create,
+    alwaysLoad: true,
     description:
       `Create 1 to ${String(TASK_CREATE_MAX)} tasks, by default sub-tasks of yours, and ` +
       'optionally start a session on each. A sub-task is part of your task, related to it, ' +
@@ -277,6 +279,7 @@ export const TASK_SPECS = {
   },
   message: {
     name: TASK_TOOL_NAMES.message,
+    alwaysLoad: true,
     description:
       'Message another task. It reaches the chat you last exchanged messages with there (for a ' +
       'sub-task writing to its requester, the chat that created it), else the task’s newest ' +
@@ -862,6 +865,7 @@ interface ForwardedSpec {
   name: string;
   description: string;
   inputShape: z.ZodRawShape;
+  alwaysLoad?: boolean;
 }
 
 /**
