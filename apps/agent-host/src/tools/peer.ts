@@ -167,7 +167,7 @@ export const sendAsAgent = async (
       deps.repos.agents.machineOf([from, target]),
     ]);
     // A closed chat is out of other agents' reach, as if it were gone.
-    if (!agent || agent.closedAt !== null) throw new NotFoundError('agent', target);
+    if (agent?.closedAt !== null) throw new NotFoundError('agent', target);
     const callerMachine = machines.get(from) ?? null;
     const targetMachine = machines.get(target) ?? null;
     onMachine(target, targetMachine, options.machine);
@@ -215,7 +215,7 @@ export const peerTools = (deps: PeerToolDeps, agentId: AgentId, turnHops = 0): H
   };
   const names = async (): Promise<Map<string, string>> => {
     const machines = await peers.machines().catch((): InternalMachine[] => []);
-    return new Map(machines.map((m) => [m.id, m.name]));
+    return new Map(machines.filter((m) => m.name !== '').map((m) => [m.id, m.name]));
   };
 
   return [
@@ -262,7 +262,7 @@ export const peerTools = (deps: PeerToolDeps, agentId: AgentId, turnHops = 0): H
           const named = await names();
           const line = (a: PeerAgent): string => {
             const m = at.get(a.id) ?? null;
-            const on = m === null ? '' : ` on ${quoted(named.get(m) || m)}`;
+            const on = m === null ? '' : ` on ${quoted(named.get(m) ?? m)}`;
             return (
               `- ${a.id} ${quoted(a.title)}: ${a.status}, in ${a.folder}${on}, ` +
               `last active ${a.lastActivityAt ?? 'never'}${a.id === agentId ? ' (you)' : ''}`
