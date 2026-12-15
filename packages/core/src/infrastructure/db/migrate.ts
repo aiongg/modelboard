@@ -107,11 +107,13 @@ export const runMigrations = async <DB>(
     .execute(db)
     .then((r) => new Set(r.rows.map((row) => row.name)))
     .catch(() => new Set<string>());
+  // Going up runs what is not done and up to the target; going down undoes what is done above it.
   const rebuilding = Object.keys(set).some(
     (name) =>
       MIGRATIONS_WITHOUT_FOREIGN_KEYS.has(name) &&
-      !done.has(name) &&
-      (target === undefined || name <= target),
+      (done.has(name)
+        ? target !== undefined && name > target
+        : target === undefined || name <= target),
   );
   if (!rebuilding) {
     await run();
