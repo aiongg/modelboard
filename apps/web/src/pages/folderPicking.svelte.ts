@@ -65,7 +65,7 @@ export class FolderPicking {
   /** Opens the folder picker on the shown project's computer. */
   show = (): void => {
     const projects = this.#projects;
-    const shown = projects.activeId ? projects.machineOf(projects.activeId) : null;
+    const shown = projects.activeId ? projects.computerOf(projects.activeId) : null;
     this.machine = shown ?? '';
     this.#folders.reset();
     this.open = true;

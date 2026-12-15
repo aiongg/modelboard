@@ -39,6 +39,11 @@ export interface MachineMovesOptions {
   /** Where the export is staged before the import reads it. */
   stagingDir: string;
   logger: Logger;
+  /**
+   * Moves a newly paired machine (`moveOnLink`) on its link without the owner, when it holds no
+   * tasks or chats. Tests that set a machine up in instance mode turn it off.
+   */
+  moveNew?: boolean;
   helloTimeoutMs?: number;
   workersTimeoutMs?: number;
   pollMs?: number;
@@ -79,6 +84,7 @@ export class MachineMoves {
       helloTimeoutMs: HELLO_TIMEOUT_MS,
       workersTimeoutMs: WORKERS_TIMEOUT_MS,
       pollMs: POLL_MS,
+      moveNew: true,
       ...options,
     };
   }
@@ -105,9 +111,16 @@ export class MachineMoves {
     }
   }
 
-  /** For `MachineLinks.onUp`: finishes a rollback the machine was offline for. */
+  /**
+   * For `MachineLinks.onUp`: finishes a rollback the machine was offline for, or moves a newly
+   * paired machine.
+   */
   linkUp(machineId: string): void {
-    if (!this.#rollBack.has(machineId) || this.#running.has(machineId)) return;
+    if (this.#running.has(machineId)) return;
+    if (!this.#rollBack.has(machineId)) {
+      if (this.#o.moveNew) void this.#moveNew(machineId);
+      return;
+    }
     const hello = this.#o.links.hello(machineId);
     if (hello?.mode !== 'runner') {
       this.#rollBack.delete(machineId);
@@ -122,6 +135,45 @@ export class MachineMoves {
         this.#o.logger.warn({ machine: machineId, err }, 'switching a machine back failed');
       },
     );
+  }
+
+  /**
+   * A newly paired machine has nothing to preview: unless it holds tasks or chats, it moves now,
+   * which also registers its projects on this hub. One that holds some waits for the owner's
+   * move. A refusal (offline, an earlier release, mid-turn workers) is tried again on the next
+   * link; a move that fails is left to the owner, so a failing machine is not moved again and
+   * again.
+   */
+  async #moveNew(machineId: string): Promise<void> {
+    const machine = await this.#o.links.registry.get(machineId);
+    if (machine?.moveOnLink !== true || this.#running.has(machineId)) return;
+    if (machine.mode !== 'instance') {
+      await this.#o.links.registry.update(machineId, { moveOnLink: false });
+      return;
+    }
+    this.#running.add(machineId);
+    try {
+      const checked = await this.#check(machine);
+      if (checked.refusal !== undefined) {
+        this.#o.logger.info(
+          { machine: machineId, refusal: checked.refusal },
+          'a new machine cannot move yet',
+        );
+        return;
+      }
+      if (checked.preview && holdsData(checked.preview)) {
+        await this.#o.links.registry.update(machineId, { moveOnLink: false });
+        this.#o.logger.info({ machine: machineId }, 'a new machine holds data; the owner moves it');
+        return;
+      }
+      this.#o.logger.info({ machine: machineId }, 'moving a new machine to runner mode');
+      const moved = await this.#run(machine);
+      if (!moved) await this.#o.links.registry.update(machineId, { moveOnLink: false });
+    } catch (err) {
+      this.#o.logger.warn({ machine: machineId, err }, 'moving a new machine failed');
+    } finally {
+      this.#running.delete(machineId);
+    }
   }
 
   async preview(machineId: string): Promise<MachineMovePreview> {
@@ -213,7 +265,8 @@ export class MachineMoves {
     this.#o.logger.info({ machine: machineId, phase }, 'machine move');
   }
 
-  async #run(machine: PairedMachine): Promise<void> {
+  /** True once the machine runs in runner mode; false after a failure, shown in its state. */
+  async #run(machine: PairedMachine): Promise<boolean> {
     const { id, name } = machine;
     const { registry } = this.#o.links;
     const file = join(this.#o.stagingDir, `machine-move-${id}.ndjson`);
@@ -242,9 +295,10 @@ export class MachineMoves {
       // The hub's host now reads the machine's outbox from the snapshot's seq, which the import
       // stored, and adopts its workers.
       this.#phase(id, 'resuming');
-      await registry.update(id, { mode: 'runner' });
+      await registry.update(id, { mode: 'runner', moveOnLink: false });
       this.#states.delete(id);
       this.#o.logger.info({ machine: id, counts: result.counts }, 'machine moved');
+      return true;
     } catch (err) {
       const why = reason(err);
       this.#o.logger.error({ machine: id, err }, 'machine move failed');
@@ -259,6 +313,7 @@ export class MachineMoves {
           : `${why}. ${name} goes back to instance mode when it reconnects.`;
       }
       this.#states.set(id, { phase: 'failed', error });
+      return false;
     } finally {
       await rm(file, { force: true }).catch(() => undefined);
     }
@@ -372,6 +427,13 @@ export class MachineMoves {
     });
   }
 }
+
+/** Tables whose rows a new machine still has once it has projects open: nothing to preview. */
+const SETUP_TABLES = new Set(['projects', 'boards']);
+
+/** The machine has tasks, chats or cards, which the owner sees in the preview before they move. */
+const holdsData = (preview: RunnerExportPreview): boolean =>
+  Object.entries(preview.counts).some(([table, count]) => count > 0 && !SETUP_TABLES.has(table));
 
 /** One JSON request to the machine over its link; the body of the answer as text. */
 const linkCall = (

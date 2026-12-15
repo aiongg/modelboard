@@ -16,7 +16,6 @@ it('saves a draft as a top-level to-do with the text as its brief and starts no 
   const pushed: TaskWrite[] = [];
   const tasks = new TasksStore({
     writes: { pending: [], push: (w: TaskWrite) => pushed.push(w) },
-    machineOf: () => null,
     opened: { loadAll: () => [], save: () => undefined, remove: () => undefined },
   } as never);
   const folder = newProjectId();
@@ -64,7 +63,6 @@ it('creates a new task, and starts a chat, in the chosen machine’s folder', ()
   const pushed: TaskWrite[] = [];
   const tasks = new TasksStore({
     writes: { pending: [], push: (w: TaskWrite) => pushed.push(w) },
-    machineOf: () => 'm2',
     opened: { loadAll: () => [], save: () => undefined, remove: () => undefined },
   } as never);
   const onM2 = newProjectId();
@@ -73,7 +71,6 @@ it('creates a new task, and starts a chat, in the chosen machine’s folder', ()
   const placed: unknown[] = [];
   const deps = {
     projects: {
-      machineOf: (id: unknown) => (id === onM2 ? 'm2' : null),
       computerOf: (id: unknown) => (id === onM2 ? 'm2' : null),
     },
     settings: {
@@ -107,11 +104,10 @@ it('starts a new task with the model and effort chosen on the screen', () => {
   const pushed: TaskWrite[] = [];
   const tasks = new TasksStore({
     writes: { pending: [], push: (w: TaskWrite) => pushed.push(w) },
-    machineOf: () => null,
     opened: { loadAll: () => [], save: () => undefined, remove: () => undefined },
   } as never);
   const deps = {
-    projects: { folderFor: (id: unknown) => id, machineOf: () => null },
+    projects: { folderFor: (id: unknown) => id, computerOf: () => null },
     tasks,
     slots: { place: () => undefined },
   } as never;
@@ -125,7 +121,7 @@ it('starts a new task with the model and effort chosen on the screen', () => {
 it('starts a chat with the model and effort chosen on the screen', () => {
   let defaults: unknown;
   const deps = {
-    projects: { folderFor: (id: unknown) => id, machineOf: () => null, computerOf: () => null },
+    projects: { folderFor: (id: unknown) => id, computerOf: () => null },
     settings: {
       of: () => ({
         settings: { defaultModel: 'opus', defaultEffort: 'high', defaultAccount: 'a' },

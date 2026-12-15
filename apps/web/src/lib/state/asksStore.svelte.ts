@@ -1,5 +1,4 @@
-import type { Ask, AskAnswer, AskId, MachineId, TaskFeedMessage, TaskId } from '@modelboard/shared';
-import { SvelteMap } from 'svelte/reactivity';
+import type { Ask, AskAnswer, AskId, TaskFeedMessage, TaskId } from '@modelboard/shared';
 import { nowTimestamp } from '../core/clock.ts';
 import { byId, groupBy, withEntry } from '../core/taskFeed.ts';
 import { withAskWrites } from '../core/taskWrites.ts';
@@ -7,17 +6,13 @@ import type { PendingWrites } from './pendingWrites.svelte.ts';
 
 /** Unanswered asks of every project's open tasks, with the owner's answers shown at once. */
 export class AsksStore {
-  readonly #byMachine = new SvelteMap<MachineId | null, ReadonlyMap<AskId, Ask>>();
+  #asks = $state.raw<ReadonlyMap<AskId, Ask>>(byId<AskId, Ask>([]));
   readonly #writes: PendingWrites;
 
   /** Every known ask, answers not yet through applied. */
   readonly #all = $derived.by(() => {
     const writes = this.#writes.pending;
-    return byId(
-      [...this.#byMachine.values()].flatMap((asks) =>
-        [...asks.values()].map((ask) => withAskWrites(ask, writes)),
-      ),
-    );
+    return byId([...this.#asks.values()].map((ask) => withAskWrites(ask, writes)));
   });
 
   /** Open asks by task. */
@@ -43,24 +38,18 @@ export class AsksStore {
     this.#writes.push({ kind: 'answer', askId: id, answer, at: nowTimestamp() });
   }
 
-  applyFeed(message: TaskFeedMessage, machine: MachineId | null): void {
+  applyFeed(message: TaskFeedMessage): void {
     if (message.type === 'snapshot') {
-      this.#byMachine.set(machine, byId(message.asks.filter((a) => a.answer === null)));
+      this.#asks = byId(message.asks.filter((a) => a.answer === null));
     } else if (message.type === 'ask.upserted') {
-      this.upsert(message.ask, machine);
+      this.upsert(message.ask);
     }
   }
 
   /** An ask from an event or an answer the server returned. */
-  upsert(ask: Ask, machine: MachineId | null): void {
-    const asks = this.#byMachine.get(machine);
-    const known = asks?.get(ask.id);
+  upsert(ask: Ask): void {
+    const known = this.#asks.get(ask.id);
     if (known && known.updatedAt > ask.updatedAt) return;
-    this.#byMachine.set(machine, withEntry(asks ?? byId<AskId, Ask>([]), ask.id, ask));
-  }
-
-  /** Forgets a machine that is no longer listed. */
-  drop(machine: MachineId): void {
-    this.#byMachine.delete(machine);
+    this.#asks = withEntry(this.#asks, ask.id, ask);
   }
 }

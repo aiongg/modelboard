@@ -153,17 +153,13 @@ export const offlineNote =
   };
 
 /**
- * Where plan usage comes from: every instance that answers (a plan belongs to the person, so any
- * machine's reading counts), and their names for "read on …".
+ * Where plan usage comes from, and the names of the machines it was read on, for "read on …".
+ * Only the hub is asked: a paired machine has no quota route of its own yet.
  */
 export const quotaSources = (machines: MachinesStore) => ({
   name: (id: MachineId | null): string =>
     id === null ? 'this machine' : (machines.get(id)?.name ?? 'another machine'),
-  // A machine whose data the hub holds has no quota route of its own yet.
-  online: (): (MachineId | null)[] => [
-    null,
-    ...machines.instances.filter((m) => m.online).map((m) => m.id),
-  ],
+  asked: (): (MachineId | null)[] => [null],
 });
 
 /**

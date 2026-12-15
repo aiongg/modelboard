@@ -120,19 +120,3 @@ const alternate = <T>(a: readonly T[], b: readonly T[]): T[] => {
   }
   return merged;
 };
-
-/**
- * One list from several machines' answers, each best first: their first hits, then their second
- * hits, and so on. Scores compare only within one machine.
- */
-export const interleaveHits = <T>(groups: readonly (readonly T[])[]): T[] => {
-  const longest = Math.max(0, ...groups.map((g) => g.length));
-  const merged: T[] = [];
-  for (let i = 0; i < longest; i++) {
-    for (const group of groups) {
-      const hit = group[i];
-      if (hit) merged.push(hit);
-    }
-  }
-  return merged;
-};

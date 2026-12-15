@@ -121,14 +121,13 @@
     }),
   );
 
-  // While Accounts is shown: each online instance's accounts and plan usage, asked of each on
-  // its own, again when a machine comes online.
+  // While Accounts is shown: the accounts and plan usage of the instances asked.
   $effect(() => {
     if (current !== 'accounts') return;
-    const online = quotaFrom.online();
+    const asked = quotaFrom.asked();
     untrack(() => {
-      accounts.load(online);
-      settings.loadQuotaFrom(online);
+      accounts.load(asked);
+      settings.loadQuotaFrom(asked);
     });
   });
 
