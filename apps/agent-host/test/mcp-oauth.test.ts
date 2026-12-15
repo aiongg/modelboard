@@ -22,7 +22,7 @@ afterEach(async () => {
 
 const row = (extra: Partial<McpServer> = {}): McpServer => ({
   id: crypto.randomUUID(),
-  projectId: null,
+  scope: { kind: 'all' },
   name: 'docs',
   transport: 'http',
   command: null,
@@ -54,6 +54,7 @@ const setup = (server: McpServer, expiresAt: Timestamp | null = at(3_600_000)) =
   const connect = sdkConnect();
   const proxy = new McpProxy({
     servers: () => Promise.resolve([server]),
+    project: (id) => Promise.resolve({ id, path: '/work/app' }),
     resolve: () => Promise.resolve({ env: {}, headers: {} }),
     connect: (s, resolved, oauth) => {
       attempts += 1;

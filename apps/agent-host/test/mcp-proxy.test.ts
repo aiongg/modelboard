@@ -17,7 +17,7 @@ const NOW = '2026-12-15T10:00:00.000Z' as Timestamp;
 
 const row = (name: string, extra: Partial<McpServer> = {}): McpServer => ({
   id: crypto.randomUUID(),
-  projectId: null,
+  scope: { kind: 'all' },
   name,
   transport: 'http',
   command: null,
@@ -48,7 +48,11 @@ const fakeUpstream = () => {
   return { server, calls };
 };
 
-const setup = (servers: McpServer[], broken: ReadonlySet<string> = new Set()) => {
+const setup = (
+  servers: McpServer[],
+  broken: ReadonlySet<string> = new Set(),
+  pending: () => McpServer[] = () => [],
+) => {
   const logs: string[] = [];
   const logger = pino({ level: 'debug' }, { write: (line: string) => logs.push(line) });
   const statuses: McpServerStatus[] = [];
@@ -56,8 +60,10 @@ const setup = (servers: McpServer[], broken: ReadonlySet<string> = new Set()) =>
   const upstream = fakeUpstream();
   const proxy = new McpProxy({
     servers: () => Promise.resolve(servers),
+    project: (id) => Promise.resolve({ id, path: '/work/app' }),
     resolve: (_server, _project) =>
       Promise.resolve({ env: {}, headers: { Authorization: `Bearer ${SECRET}` } }),
+    pendingChecks: () => Promise.resolve(pending()),
     connect: sdkConnect(async (server, resolved) => {
       resolvedSeen.push(resolved);
       if (broken.has(server.name)) {
@@ -118,6 +124,24 @@ describe('McpProxy', () => {
 
     const result = await proxy.call(PROJECT, { server: 'bad', tool: 'greet', arguments: {} });
     expect(result.isError).toBe(true);
+    await proxy.close();
+  });
+});
+
+describe('McpProxy status checks', () => {
+  it('connects to a server waiting for a check and replaces its stale status', async () => {
+    const stale = row('notes', { auth: 'api_key' });
+    const { proxy, statuses } = setup([stale], new Set(), () => [stale]);
+    await proxy.runChecks();
+    expect(statuses).toMatchObject([{ serverId: stale.id, state: 'connected', message: null }]);
+    await proxy.close();
+  });
+
+  it('records the error of a server that fails its check', async () => {
+    const bad = row('bad');
+    const { proxy, statuses } = setup([bad], new Set(['bad']), () => [bad]);
+    await proxy.runChecks();
+    expect(statuses).toMatchObject([{ serverId: bad.id, state: 'error' }]);
     await proxy.close();
   });
 });

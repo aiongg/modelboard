@@ -1,3 +1,4 @@
+import { NotFoundError } from '@modelboard/core';
 import type { McpServerUseCases } from '@modelboard/core';
 import type { McpOAuthConnectResponse, McpServerListResponse } from '@modelboard/shared';
 import { McpOAuthConnectInput, ProjectId, SetMcpServerInput } from '@modelboard/shared';
@@ -9,7 +10,7 @@ import { parseWith } from '../validate.ts';
 
 /**
  * Mounted at /api/mcp-servers. Secret references go out as `{ secret: name }`; the route never
- * resolves them. `?projectId=` lists the servers in effect in that project. Each list carries the
+ * resolves them. `?projectId=` lists the servers whose scope includes that project. Each list carries the
  * statuses of its servers. `/:id/oauth/connect` starts a sign-in; `DELETE /:id/oauth` signs out.
  */
 export const mcpServersRouter = (mcpServers: McpServerUseCases, oauth: McpOAuth): Router => {
@@ -39,6 +40,12 @@ export const mcpServersRouter = (mcpServers: McpServerUseCases, oauth: McpOAuth)
 
   router.delete('/:id', async (req, res) => {
     await mcpServers.remove(parseWith(z.uuid(), req.params.id));
+    res.status(204).end();
+  });
+
+  router.post('/:id/check', async (req, res) => {
+    const id = parseWith(z.uuid(), req.params.id);
+    if (!(await mcpServers.checkNow(id))) throw new NotFoundError('mcp server', id);
     res.status(204).end();
   });
 

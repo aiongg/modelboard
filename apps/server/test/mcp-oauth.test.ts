@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import type { McpOAuthConnectResponse, McpServerListResponse } from '@modelboard/shared';
 import { pino } from 'pino';
 import request from 'supertest';
@@ -36,7 +38,7 @@ const addServer = async (auth = 'oauth'): Promise<string> => {
   const id = randomUUID();
   await request(t.app)
     .put(`/api/mcp-servers/${id}`)
-    .send({ projectId: null, name: 'docs', transport: 'http', url: fake.mcpUrl, auth })
+    .send({ scope: { kind: 'all' }, name: 'docs', transport: 'http', url: fake.mcpUrl, auth })
     .expect(204);
   return id;
 };
@@ -126,7 +128,7 @@ describe('MCP OAuth sign-in', () => {
     await request(t.app)
       .put(`/api/mcp-servers/${id}`)
       .send({
-        projectId: null,
+        scope: { kind: 'all' },
         name: 'docs2',
         transport: 'http',
         url: fake.mcpUrl,
@@ -152,5 +154,36 @@ describe('MCP OAuth sign-in', () => {
   it('refuses to connect a server without OAuth', async () => {
     const id = await addServer('none');
     await request(t.app).post(`/api/mcp-servers/${id}/oauth/connect`).send({}).expect(409);
+  });
+
+  it('says so in plain words when the server hides its sign-in discovery behind a login page', async () => {
+    const wall = createServer((_req, res) => {
+      res.writeHead(302, { location: 'https://team.login.example/cdn-cgi/access/login/mcp.test' });
+      res.end();
+    });
+    await new Promise<void>((resolve) => wall.listen(0, '127.0.0.1', resolve));
+    try {
+      const id = randomUUID();
+      const url = `http://127.0.0.1:${(wall.address() as AddressInfo).port}/mcp`;
+      await request(t.app)
+        .put(`/api/mcp-servers/${id}`)
+        .send({ scope: { kind: 'all' }, name: 'walled', transport: 'http', url, auth: 'oauth' })
+        .expect(204);
+      const res = await request(t.app)
+        .post(`/api/mcp-servers/${id}/oauth/connect`)
+        .set('Origin', ORIGIN)
+        .send({ returnTo: '/settings/mcp' })
+        .expect(503);
+      const message = (res.body as { error: { message: string } }).error.message;
+      const [plain, technical] = message.split('\n');
+      expect(plain).toBe(
+        "This server doesn't offer sign-in that Modelboard can use: its sign-in discovery (/.well-known/oauth-protected-resource) redirects to a login page (team.login.example). Use an API key if the server supports one, or ask its owner to make discovery public.",
+      );
+      expect(technical?.length).toBeLessThan(130);
+      const { statuses } = await listed();
+      expect(statuses).toMatchObject([{ serverId: id, state: 'error', message: plain }]);
+    } finally {
+      wall.close();
+    }
   });
 });

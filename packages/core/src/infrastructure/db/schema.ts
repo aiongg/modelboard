@@ -171,7 +171,8 @@ export interface SecretsTable {
 
 export interface McpServersTable {
   id: string;
-  project_id: string | null;
+  /** JSON `McpScope`; see migration 0031. */
+  scope: string;
   name: string;
   transport: string;
   command: string | null;

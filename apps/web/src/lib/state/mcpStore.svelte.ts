@@ -66,9 +66,8 @@ export class McpStore {
     this.#show(form.id, built.input, previous);
     try {
       if (plan.action === 'set') {
-        if (plan.removeId) await this.#gateway.removeKey(plan.removeId);
         await this.#gateway.setKey(plan.id, {
-          projectId: form.projectId,
+          projectId: null,
           name: mcpSecretName(form.id),
           kind: 'value',
           value: plan.value,
@@ -85,7 +84,7 @@ export class McpStore {
 
   async setEnabled(server: McpServer, enabled: boolean): Promise<void> {
     const input: SetMcpServerInput = {
-      projectId: server.projectId,
+      scope: server.scope,
       name: server.name,
       transport: server.transport,
       command: server.command,
@@ -114,6 +113,19 @@ export class McpStore {
   async disconnectOAuth(id: string): Promise<void> {
     try {
       await this.#gateway.disconnectOAuth(id);
+    } finally {
+      await this.load();
+    }
+  }
+
+  /** Asks the host to connect again; the row reads "Checking…" until it answers. */
+  async check(id: string): Promise<void> {
+    this.statuses = [
+      ...this.statuses.filter((s) => s.serverId !== id),
+      { serverId: id, state: 'checking', message: null, checkedAt: nowTimestamp() },
+    ];
+    try {
+      await this.#gateway.checkServer(id);
     } finally {
       await this.load();
     }

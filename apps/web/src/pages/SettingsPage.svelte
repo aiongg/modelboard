@@ -303,9 +303,12 @@
         error={mcp.error}
         projects={projects.shown.map((p) => ({
           id: p.id,
+          key: p.key,
+          path: p.path,
           label: `${p.key} · ${projects.label(p)}`,
         }))}
         projectKey={(id: ProjectId) => projects.all.get(id)?.key ?? 'Project'}
+        home={projects.homeDir}
         statusOf={(id: string) => mcp.statusOf(id)}
         hasKey={(id: string) => mcp.keyOf(id) !== undefined}
         drafts={textDrafts}
@@ -318,6 +321,7 @@
         newId={() => crypto.randomUUID()}
         onSave={(form: McpForm, key: string) => mcp.save(form, key)}
         onToggle={(server: McpServer, on: boolean) => mcp.setEnabled(server, on)}
+        onCheck={(id: string) => mcp.check(id)}
         onRemove={(id: string) => mcp.remove(id)}
       />
     {:else if current === 'machines'}

@@ -1,18 +1,24 @@
 import {
+  mcpScopeIncludes,
   SetMcpServerInput,
+  tildify,
   type McpAuth,
+  type McpScope,
   type McpServer,
   type McpServerStatus,
   type McpTransport,
   type McpValue,
   type ProjectId,
-  type SecretMeta,
 } from '@modelboard/shared';
 
 /** What the add/edit form holds. The key itself is not part of it: it is write-only. */
 export interface McpForm {
   id: string;
-  projectId: ProjectId | null;
+  scopeKind: McpScope['kind'];
+  /** The projects of the `projects` scope. */
+  projectIds: ProjectId[];
+  /** The directory of the `folder` scope. */
+  folder: string;
   name: string;
   transport: McpTransport;
   url: string;
@@ -32,7 +38,9 @@ export const mcpSecretName = (serverId: string): string => `mcp.${serverId}`;
 
 export const emptyMcpForm = (id: string): McpForm => ({
   id,
-  projectId: null,
+  scopeKind: 'all',
+  projectIds: [],
+  folder: '',
   name: '',
   transport: 'http',
   url: '',
@@ -56,7 +64,9 @@ const keyEntry = (server: McpServer): string | null => {
 
 export const formFromServer = (server: McpServer): McpForm => ({
   id: server.id,
-  projectId: server.projectId,
+  scopeKind: server.scope.kind,
+  projectIds: server.scope.kind === 'projects' ? [...server.scope.projectIds] : [],
+  folder: server.scope.kind === 'folder' ? server.scope.path : '',
   name: server.name,
   transport: server.transport,
   url: server.url ?? '',
@@ -79,12 +89,31 @@ const otherValues = (
   return Object.fromEntries(Object.entries(values).filter(([, value]) => !isRef(value, name)));
 };
 
+/** The scope the form describes, or the reason it is not valid. */
+export const scopeFromForm = (
+  form: Pick<McpForm, 'scopeKind' | 'projectIds' | 'folder'>,
+): { scope: McpScope } | { error: string } => {
+  if (form.scopeKind === 'all') return { scope: { kind: 'all' } };
+  if (form.scopeKind === 'projects') {
+    return form.projectIds.length === 0
+      ? { error: 'Select at least one project.' }
+      : { scope: { kind: 'projects', projectIds: [...form.projectIds] } };
+  }
+  const path = form.folder.trim();
+  if (!path.startsWith('/')) {
+    return { error: 'Enter the folder as an absolute path, like /home/me/src.' };
+  }
+  return { scope: { kind: 'folder', path } };
+};
+
 /** The PUT body for the form, or the reason it is not valid. `previous` keeps other headers. */
 export const buildMcpInput = (
   form: McpForm,
   previous?: McpServer,
 ): { input: SetMcpServerInput } | { error: string } => {
   const http = form.transport === 'http';
+  const scoped = scopeFromForm(form);
+  if ('error' in scoped) return scoped;
   const keyName = form.keyName.trim();
   if (form.auth === 'api_key' && keyName === '') {
     return { error: http ? 'Name the header that carries the key.' : 'Name the variable.' };
@@ -93,7 +122,7 @@ export const buildMcpInput = (
     form.auth === 'api_key' ? { [keyName]: { secret: mcpSecretName(form.id) } } : {};
   const others = otherValues(previous, form.transport);
   const parsed = SetMcpServerInput.safeParse({
-    projectId: form.projectId,
+    scope: scoped.scope,
     name: form.name.trim(),
     transport: form.transport,
     command: http ? null : form.command.trim() || null,
@@ -119,44 +148,32 @@ export const buildMcpInput = (
 export type KeyPlan =
   /** Nothing to do to the stored key. */
   | { readonly action: 'keep' }
-  /** Store `value`; `removeId` is an old key in another scope that it replaces. */
-  | {
-      readonly action: 'set';
-      readonly id: string;
-      readonly value: string;
-      readonly removeId: string | null;
-    }
+  | { readonly action: 'set'; readonly id: string; readonly value: string }
   | { readonly action: 'delete'; readonly id: string }
   | { readonly action: 'missing'; readonly reason: string };
 
 /**
  * What to do to a server's key when saving. `existing` is the stored key (metadata only). A
- * typed value replaces it; an empty field keeps it; a scope change cannot carry the old value
- * over, because the page never has it, so the key must be typed again.
+ * typed value replaces it; an empty field keeps it. The key is global and named by the server, so
+ * changing the scope leaves it as it is.
  */
 export const planKey = (
-  form: Pick<McpForm, 'auth' | 'projectId' | 'bearer'>,
+  form: Pick<McpForm, 'auth' | 'bearer'>,
   typed: string,
-  existing: SecretMeta | undefined,
+  existing: { id: string } | undefined,
   newId: () => string,
 ): KeyPlan => {
   if (form.auth !== 'api_key') {
     return existing ? { action: 'delete', id: existing.id } : { action: 'keep' };
   }
   const value = typed.trim();
-  const moved = existing !== undefined && existing.projectId !== form.projectId;
   if (value === '') {
-    if (existing && !moved) return { action: 'keep' };
-    return {
-      action: 'missing',
-      reason: moved ? 'Enter the key again: the scope changed.' : 'Enter the key.',
-    };
+    return existing ? { action: 'keep' } : { action: 'missing', reason: 'Enter the key.' };
   }
   return {
     action: 'set',
-    id: existing && !moved ? existing.id : newId(),
+    id: existing?.id ?? newId(),
     value: form.bearer ? `Bearer ${value}` : value,
-    removeId: moved ? existing.id : null,
   };
 };
 
@@ -171,6 +188,7 @@ export const mcpStatusLabel = (
       ? 'Needs sign-in'
       : 'Not used yet';
   }
+  if (status.state === 'checking') return 'Checking…';
   if (status.state === 'connected') return 'Connected';
   if (status.state === 'needs_sign_in') return 'Needs sign-in';
   return `Error: ${status.message ?? 'failed to connect'}`;
@@ -179,7 +197,9 @@ export const mcpStatusLabel = (
 /** Whether the form differs from the saved server, so a sign-in would use stale settings. */
 export const mcpFormChanged = (form: McpForm, server: McpServer): boolean => {
   const saved = formFromServer(server);
-  return (Object.keys(saved) as (keyof McpForm)[]).some((key) => form[key] !== saved[key]);
+  return (Object.keys(saved) as (keyof McpForm)[]).some(
+    (key) => JSON.stringify(form[key]) !== JSON.stringify(saved[key]),
+  );
 };
 
 export interface OAuthReturn {
@@ -209,3 +229,40 @@ export const withoutOAuthReturn = (search: string): string => {
   const rest = params.toString();
   return rest === '' ? '' : `?${rest}`;
 };
+
+/** `path` for a list row: `~` for the home folder, and a long path cut in the middle. */
+export const shortenPath = (path: string, home: string, max = 24): string => {
+  const shown = tildify(path.replace(/(?<=.)\/+$/, ''), home);
+  if (shown.length <= max) return shown;
+  const segments = shown.split('/').filter((s) => s !== '');
+  const prefix = shown.startsWith('~') ? '~/' : '/';
+  const last = segments.at(-1) ?? '';
+  let tail = last;
+  for (let i = segments.length - 2; i > 0; i--) {
+    const next = `${segments[i] ?? ''}/${tail}`;
+    if ((prefix + '…/' + next).length > max) break;
+    tail = next;
+  }
+  return `${prefix}…/${tail}`;
+};
+
+/** Where a server applies, briefly: `All`, `CG, DS` or `~/…/craft-apps`. */
+export const scopeLabel = (
+  scope: McpScope,
+  projectKey: (id: ProjectId) => string,
+  home: string,
+): string => {
+  if (scope.kind === 'all') return 'All';
+  if (scope.kind === 'folder') return shortenPath(scope.path, home);
+  const keys = scope.projectIds.map(projectKey).sort((a, b) => a.localeCompare(b));
+  return keys.length > 3 ? `${keys.slice(0, 3).join(', ')} +${keys.length - 3}` : keys.join(', ');
+};
+
+/** The projects a folder scope matches, for the line under the field. */
+export const projectsInFolder = <P extends { id: string; path: string }>(
+  folder: string,
+  projects: readonly P[],
+): P[] =>
+  folder.trim().startsWith('/')
+    ? projects.filter((p) => mcpScopeIncludes({ kind: 'folder', path: folder.trim() }, p))
+    : [];

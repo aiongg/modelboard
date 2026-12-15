@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { HOST_MCP_SERVER } from './host-tools.ts';
 import { ProjectId } from './ids.ts';
+import { AbsolutePath } from './project.ts';
 import { SecretName } from './secrets.ts';
 import { Timestamp } from './timestamps.ts';
 
@@ -23,11 +24,48 @@ export type McpAuth = z.infer<typeof McpAuth>;
 export const McpValue = z.union([z.string().max(8192), z.object({ secret: SecretName }).strict()]);
 export type McpValue = z.infer<typeof McpValue>;
 
+/**
+ * Where a server is available: every project, the listed ones, or the projects whose folder is
+ * the directory or below it. Use `mcpScopeIncludes` to decide; paths compare as normalized
+ * absolute paths, so `/a/craft` does not include `/a/craft-apps`.
+ */
+export const McpScope = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('all') }),
+  z.object({ kind: z.literal('projects'), projectIds: z.array(ProjectId).min(1).max(500) }),
+  z.object({ kind: z.literal('folder'), path: AbsolutePath }),
+]);
+export type McpScope = z.infer<typeof McpScope>;
+
+/** `path` with `.`, `..` and repeated slashes resolved and a trailing `/`; `/` stays `/`. */
+export const normalizeDirectory = (path: string): string => {
+  const parts: string[] = [];
+  for (const part of path.split('/')) {
+    if (part === '' || part === '.') continue;
+    if (part === '..') parts.pop();
+    else parts.push(part);
+  }
+  return parts.length === 0 ? '/' : `/${parts.join('/')}/`;
+};
+
+/** Whether `project` is in `scope`. A folder includes a project whose path is it or below it. */
+export const mcpScopeIncludes = (
+  scope: McpScope,
+  project: { id: string; path: string },
+): boolean => {
+  switch (scope.kind) {
+    case 'all':
+      return true;
+    case 'projects':
+      return scope.projectIds.includes(project.id as ProjectId);
+    case 'folder':
+      return normalizeDirectory(project.path).startsWith(normalizeDirectory(scope.path));
+  }
+};
+
 const McpValues = z.record(z.string().min(1).max(200), McpValue);
 
 const McpServerFields = z.object({
-  /** Null: the server is available in every project. */
-  projectId: ProjectId.nullable(),
+  scope: McpScope,
   name: McpServerName,
   transport: McpTransport,
   /** stdio: the executable and its arguments. */
@@ -75,8 +113,11 @@ export const McpServer = McpServerFields.extend({
 }).refine(transportFits, { error: transportMessage });
 export type McpServer = z.infer<typeof McpServer>;
 
-/** `needs_sign_in`: an OAuth server with no tokens, or whose refresh failed; Connect fixes it. */
-export const McpServerState = z.enum(['connected', 'needs_sign_in', 'error']);
+/**
+ * `needs_sign_in`: an OAuth server with no tokens, or whose refresh failed; Connect fixes it.
+ * `checking`: the server was saved or a check was asked for, and the host has not answered yet.
+ */
+export const McpServerState = z.enum(['connected', 'needs_sign_in', 'error', 'checking']);
 export type McpServerState = z.infer<typeof McpServerState>;
 
 /** The host's last attempt to connect to a server. */

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { CoreDeps } from './deps.ts';
 import type { SecretUseCases } from './secrets.ts';
 
-/** The name of a server's `oauth` secret; unique, so it never clashes in the server's scope. */
+/** The name of a server's `oauth` secret; global and unique per server. */
 export const mcpOAuthSecretName = (serverId: string): string => `mcp-oauth.${serverId}`;
 
 /**
@@ -62,7 +62,7 @@ export const makeMcpOAuthTokens = ({
 
   /** Stores `grant` as the secret `secretId` of `server` and returns what was stored. */
   async save(
-    server: Pick<McpServer, 'id' | 'projectId'>,
+    server: Pick<McpServer, 'id'>,
     secretId: string,
     grant: McpOAuthGrant,
   ): Promise<McpOAuthSecret> {
@@ -76,10 +76,10 @@ export const makeMcpOAuthTokens = ({
     };
     // A secret of this name left by an interrupted sign-in would make the name clash.
     const name = mcpOAuthSecretName(server.id);
-    const left = await repos.secrets.findByScopeName(server.projectId, name);
+    const left = await repos.secrets.findByScopeName(null, name);
     if (left && left.id !== secretId) await repos.secrets.remove(left.id);
     await secrets.set(secretId, {
-      projectId: server.projectId,
+      projectId: null,
       name,
       kind: 'oauth',
       value: JSON.stringify(stored),

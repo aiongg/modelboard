@@ -11,9 +11,10 @@ import type {
 } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { ConflictError, NotFoundError } from '@modelboard/core';
 import type { McpOAuthTokens, McpServerUseCases, SecretUseCases } from '@modelboard/core';
-import type { McpServer } from '@modelboard/shared';
+import type { McpServer, Timestamp } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import { ApiHttpError } from './errors.ts';
+import { diagnoseDiscovery, discoveryMessage } from './mcp-discovery.ts';
 
 /** Where the authorization server sends the browser back to, under the instance's origin. */
 export const MCP_OAUTH_CALLBACK_PATH = '/api/mcp/oauth/callback';
@@ -205,6 +206,8 @@ export interface McpOAuthDeps {
   tokens: McpOAuthTokens;
   flows: PendingOAuthFlows;
   logger: Logger;
+  /** Used to look at the server's discovery paths after a failed sign-in; tests replace it. */
+  fetch?: typeof fetch;
 }
 
 /**
@@ -242,7 +245,16 @@ export class McpOAuth {
     } catch (err) {
       const message = shortMessage(err);
       this.d.logger.warn({ server: server.name, message }, 'MCP sign-in did not start');
-      throw new ApiHttpError('unavailable', `Could not start sign-in: ${message}`);
+      const problem = await diagnoseDiscovery(flow.serverUrl, this.d.fetch);
+      if (!problem) throw new ApiHttpError('unavailable', `Could not start sign-in: ${message}`);
+      const plain = discoveryMessage(problem);
+      await this.d.mcpServers.setStatus({
+        serverId,
+        state: 'error',
+        message: plain.length > 300 ? `${plain.slice(0, 299)}…` : plain,
+        checkedAt: new Date().toISOString() as Timestamp,
+      });
+      throw new ApiHttpError('unavailable', `${plain}\n${message.slice(0, 120)}`);
     }
     // Kept once complete: the registration and PKCE verifier are in it now.
     this.d.flows.add(state, flow);

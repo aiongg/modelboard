@@ -42,7 +42,7 @@ const bearerOf = (headers: RequestInit['headers']): string | undefined => {
  * the server's `oauth` secret. Holds credentials: never log it.
  */
 export class OAuthSession {
-  readonly #server: Pick<McpServer, 'id' | 'projectId' | 'url'>;
+  readonly #server: Pick<McpServer, 'id' | 'url'>;
   readonly #secretId: string;
   readonly #d: OAuthSessionDeps;
   #secret: Promise<McpOAuthSecret> | undefined;
@@ -50,11 +50,7 @@ export class OAuthSession {
   #discovery: OAuthDiscoveryState | undefined;
   #signInNeeded = false;
 
-  constructor(
-    server: Pick<McpServer, 'id' | 'projectId' | 'url'>,
-    secretId: string,
-    deps: OAuthSessionDeps,
-  ) {
+  constructor(server: Pick<McpServer, 'id' | 'url'>, secretId: string, deps: OAuthSessionDeps) {
     this.#server = server;
     this.#secretId = secretId;
     this.#d = deps;

@@ -1,3 +1,4 @@
+import { mcpScopeIncludes } from '@modelboard/shared';
 import type {
   McpServer,
   McpServerStatus,
@@ -63,16 +64,26 @@ export const resolveMcpServerSecrets = async (
 };
 
 /**
- * The servers an agent in a project can use: the global ones and the project's own, where a
- * project server hides the global one of the same name. Disabled servers stay in the list, so
- * a disabled project server still hides the global one; the caller skips them.
+ * The servers an agent in `project` can use: those whose scope includes it. This is the one place
+ * that decides scope. Names are unique across servers; if rows from before that rule share one,
+ * the oldest wins, so the tools of a name never come from two servers. Disabled servers stay in
+ * the list; the caller skips them.
  */
-export const effectiveMcpServers = (servers: McpServer[], projectId: ProjectId): McpServer[] => {
-  const own = servers.filter((s) => s.projectId === projectId);
-  const hidden = new Set(own.map((s) => s.name));
-  return [...servers.filter((s) => s.projectId === null && !hidden.has(s.name)), ...own].sort(
-    (a, b) => a.name.localeCompare(b.name),
+export const effectiveMcpServers = (
+  servers: McpServer[],
+  project: { id: ProjectId; path: string },
+): McpServer[] => {
+  const oldestFirst = [...servers].sort(
+    (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
   );
+  const taken = new Set<string>();
+  const kept: McpServer[] = [];
+  for (const server of oldestFirst) {
+    if (taken.has(server.name)) continue;
+    taken.add(server.name);
+    if (mcpScopeIncludes(server.scope, project)) kept.push(server);
+  }
+  return kept.sort((a, b) => a.name.localeCompare(b.name));
 };
 
 /** OAuth tokens stay valid only while the server is the same http + oauth endpoint. */
@@ -99,8 +110,17 @@ export const makeMcpServerUseCases = ({
     const current = await repos.mcpServerStatus.find(status.serverId);
     if (current?.state === status.state && current.message === status.message) return;
     await repos.mcpServerStatus.set(status);
-    boardEvents.publishBoard({ type: 'mcp_servers.changed', projectId: server.projectId });
+    boardEvents.publishBoard({ type: 'mcp_servers.changed', projectId: null });
   };
+
+  /** The host connects to every server in this state and writes the result. */
+  const markChecking = (serverId: string): Promise<void> =>
+    repos.mcpServerStatus.set({
+      serverId,
+      state: 'checking',
+      message: null,
+      checkedAt: clock.now(),
+    });
 
   /** Points the server at another `oauth` secret, or none, and removes the one it replaces. */
   const setOAuthSecret = async (server: McpServer, secretId: string | null): Promise<void> => {
@@ -108,7 +128,7 @@ export const makeMcpServerUseCases = ({
     if (server.oauthSecretId !== null && server.oauthSecretId !== secretId) {
       await repos.secrets.remove(server.oauthSecretId);
     }
-    boardEvents.publishBoard({ type: 'mcp_servers.changed', projectId: server.projectId });
+    boardEvents.publishBoard({ type: 'mcp_servers.changed', projectId: null });
   };
 
   return {
@@ -124,6 +144,14 @@ export const makeMcpServerUseCases = ({
         existing?.oauthSecretId != null && keepsOAuth(existing, input)
           ? existing.oauthSecretId
           : null;
+      // The unique index is missing where rows from before the rule share a name, so check here;
+      // such a row can keep its own name.
+      if (existing?.name !== input.name) {
+        const clash = (await repos.mcpServers.list()).some(
+          (s) => s.name === input.name && s.id !== id,
+        );
+        if (clash) throw new ConflictError('mcp server', id, 'name already used by another server');
+      }
       try {
         await repos.mcpServers.upsert({
           ...input,
@@ -134,18 +162,24 @@ export const makeMcpServerUseCases = ({
         });
       } catch (err) {
         if (isUniqueViolation(err)) {
-          throw new ConflictError('mcp server', id, 'name already used in this scope');
+          throw new ConflictError('mcp server', id, 'name already used by another server');
         }
         throw err;
       }
       if (existing?.oauthSecretId != null && existing.oauthSecretId !== oauthSecretId) {
         await repos.secrets.remove(existing.oauthSecretId);
       }
-      // A server moved to another scope changes both lists.
-      if (existing && existing.projectId !== input.projectId) {
-        boardEvents.publishBoard({ type: 'mcp_servers.changed', projectId: existing.projectId });
-      }
-      boardEvents.publishBoard({ type: 'mcp_servers.changed', projectId: input.projectId });
+      // The old status describes the old settings; the host checks the server and replaces it.
+      await markChecking(id);
+      boardEvents.publishBoard({ type: 'mcp_servers.changed', projectId: null });
+    },
+
+    /** Asks the host to connect to the server again; false for an unknown server. */
+    async checkNow(id: string): Promise<boolean> {
+      if (!(await repos.mcpServers.findById(id))) return false;
+      await markChecking(id);
+      boardEvents.publishBoard({ type: 'mcp_servers.changed', projectId: null });
+      return true;
     },
 
     /** Deletes the server; nothing happens when it does not exist. */
@@ -154,15 +188,17 @@ export const makeMcpServerUseCases = ({
       if (!existing) return;
       await repos.mcpServers.remove(id);
       if (existing.oauthSecretId !== null) await repos.secrets.remove(existing.oauthSecretId);
-      boardEvents.publishBoard({ type: 'mcp_servers.changed', projectId: existing.projectId });
+      boardEvents.publishBoard({ type: 'mcp_servers.changed', projectId: null });
     },
 
     get: (id: string): Promise<McpServer | undefined> => repos.mcpServers.findById(id),
 
-    /** Every server of every scope, or with a project, the ones in effect there. */
+    /** Every server, or with a project, the ones in effect there (none for an unknown project). */
     async list(projectId?: ProjectId): Promise<McpServer[]> {
       const all = await repos.mcpServers.list();
-      return projectId ? effectiveMcpServers(all, projectId) : all;
+      if (!projectId) return all;
+      const project = await repos.projects.findById(projectId);
+      return project ? effectiveMcpServers(all, project) : [];
     },
 
     setStatus,

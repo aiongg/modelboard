@@ -58,7 +58,7 @@ export type ProjectEventType = ProjectEvent['type'];
 export const BoardEvent = z.discriminatedUnion('type', [
   /** The board's filled slots after a change, all of them. */
   z.object({ type: z.literal('board.slots'), slots: z.array(BoardSlot) }),
-  /** An MCP server was set or deleted; refetch the list. `projectId` is its scope, null for global. */
+  /** An MCP server was set or deleted; refetch the list. `projectId` is always null: a server's scope is no longer one project. */
   z.object({ type: z.literal('mcp_servers.changed'), projectId: ProjectId.nullable() }),
 ]);
 export type BoardEvent = z.infer<typeof BoardEvent>;

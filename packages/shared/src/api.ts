@@ -67,6 +67,7 @@ export const apiPaths = {
   meta: () => '/api/meta',
   mcpServers: () => '/api/mcp-servers',
   mcpServer: (id: string) => `/api/mcp-servers/${id}`,
+  mcpServerCheck: (id: string) => `/api/mcp-servers/${id}/check`,
   mcpOAuthConnect: (id: string) => `/api/mcp-servers/${id}/oauth/connect`,
   mcpOAuth: (id: string) => `/api/mcp-servers/${id}/oauth`,
   secrets: () => '/api/secrets',

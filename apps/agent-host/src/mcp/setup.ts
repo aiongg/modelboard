@@ -31,14 +31,23 @@ export const createMcpProxy = async (deps: {
   }
   const secrets = makeSecretUseCases({ repos, clock, cipher: new AesGcmSecretCipher(keyRing) });
   const servers = makeMcpServerUseCases({ repos, clock, boardEvents });
-  return new McpProxy({
+  const proxy = new McpProxy({
     servers: () => servers.list(),
+    project: (id) => repos.projects.findById(id),
     resolve: (server, projectId) =>
       resolveMcpServerSecrets(server, projectId, (...a) => secrets.reveal(...a)),
     connect: sdkConnect(),
+    pendingChecks: async () => {
+      const waiting = new Set(
+        (await servers.statuses()).filter((s) => s.state === 'checking').map((s) => s.serverId),
+      );
+      return waiting.size === 0 ? [] : (await servers.list()).filter((s) => waiting.has(s.id));
+    },
     setStatus: (status) => servers.setStatus(status),
     oauthTokens: makeMcpOAuthTokens({ repos, secrets, clock }),
     logger,
     now: () => clock.now(),
   });
+  proxy.watchChecks();
+  return proxy;
 };
