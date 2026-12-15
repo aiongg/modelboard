@@ -1,0 +1,75 @@
+import { z } from 'zod';
+import { HOST_MCP_SERVER } from './host-tools.ts';
+import { ProjectId } from './ids.ts';
+import { SecretName } from './secrets.ts';
+import { Timestamp } from './timestamps.ts';
+
+/** The server's tool prefix, so a slug: lower-case letters, digits, `-` and `_`. */
+export const McpServerName = z
+  .string()
+  .min(1)
+  .max(40)
+  .regex(/^[a-z0-9][a-z0-9_-]*$/)
+  .refine((name) => name !== HOST_MCP_SERVER, { error: "reserved for Modelboard's own tools" });
+export type McpServerName = z.infer<typeof McpServerName>;
+
+export const McpTransport = z.enum(['stdio', 'http']);
+export type McpTransport = z.infer<typeof McpTransport>;
+
+export const McpAuth = z.enum(['none', 'api_key', 'oauth']);
+export type McpAuth = z.infer<typeof McpAuth>;
+
+/** A header or env value: a literal, or a reference to a stored secret by name. */
+export const McpValue = z.union([z.string().max(8192), z.object({ secret: SecretName }).strict()]);
+export type McpValue = z.infer<typeof McpValue>;
+
+const McpValues = z.record(z.string().min(1).max(200), McpValue);
+
+const McpServerFields = z.object({
+  /** Null: the server is available in every project. */
+  projectId: ProjectId.nullable(),
+  name: McpServerName,
+  transport: McpTransport,
+  /** stdio: the executable and its arguments. */
+  command: z.string().min(1).max(1000).nullable().default(null),
+  args: z.array(z.string().max(4096)).max(100).default([]),
+  /** http: the endpoint. */
+  url: z
+    .url({ protocol: /^https?$/ })
+    .max(2000)
+    .nullable()
+    .default(null),
+  /** stdio: environment of the server process. */
+  env: McpValues.default({}),
+  /** http: headers sent with every request. */
+  headers: McpValues.default({}),
+  auth: McpAuth.default('none'),
+  /** The `oauth` secret holding the tokens, once the server is connected. */
+  oauthSecretId: z.uuid().nullable().default(null),
+  enabled: z.boolean().default(true),
+});
+
+/** A stdio server needs a command and no url; an http server the reverse. */
+const transportFits = (s: z.infer<typeof McpServerFields>): boolean =>
+  s.transport === 'stdio'
+    ? s.command !== null && s.url === null
+    : s.url !== null && s.command === null;
+
+const transportMessage = 'stdio needs `command` and no `url`; http needs `url` and no `command`';
+
+/** The body of `PUT /api/mcp-servers/:id`. */
+export const SetMcpServerInput = McpServerFields.refine(transportFits, {
+  error: transportMessage,
+});
+export type SetMcpServerInput = z.infer<typeof SetMcpServerInput>;
+
+/** An MCP server as stored. Literal values are returned as written; secrets only by name. */
+export const McpServer = McpServerFields.extend({
+  id: z.uuid(),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+}).refine(transportFits, { error: transportMessage });
+export type McpServer = z.infer<typeof McpServer>;
+
+export const McpServerListResponse = z.object({ servers: z.array(McpServer) });
+export type McpServerListResponse = z.infer<typeof McpServerListResponse>;

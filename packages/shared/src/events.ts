@@ -4,7 +4,7 @@ import { AgentEntry } from './agent-entry.ts';
 import { BoardItem } from './board-item.ts';
 import { BoardSlot } from './board-slots.ts';
 import { TaskCatchup } from './catchup.ts';
-import { AgentId, EntryId, ItemId } from './ids.ts';
+import { AgentId, EntryId, ItemId, ProjectId } from './ids.ts';
 import { Project } from './project.ts';
 import { Ask, Task, TaskEvent } from './task.ts';
 
@@ -58,6 +58,8 @@ export type ProjectEventType = ProjectEvent['type'];
 export const BoardEvent = z.discriminatedUnion('type', [
   /** The board's filled slots after a change, all of them. */
   z.object({ type: z.literal('board.slots'), slots: z.array(BoardSlot) }),
+  /** An MCP server was set or deleted; refetch the list. `projectId` is its scope, null for global. */
+  z.object({ type: z.literal('mcp_servers.changed'), projectId: ProjectId.nullable() }),
 ]);
 export type BoardEvent = z.infer<typeof BoardEvent>;
 
