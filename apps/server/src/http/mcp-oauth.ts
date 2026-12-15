@@ -34,6 +34,9 @@ interface Flow {
   expiresAt: number;
 }
 
+/** A sign-in's `state`: 32 random bytes, base64url. */
+const newOAuthState = (): string => randomBytes(32).toString('base64url');
+
 /**
  * Sign-ins waiting for their callback, by `state`. Kept in memory: a restart only means the owner
  * presses Connect again. Each state is taken once, and only within ten minutes.
@@ -51,17 +54,15 @@ export class PendingOAuthFlows {
     this.#pruner.unref();
   }
 
-  /** Keeps `flow` and returns its new state: 32 random bytes, base64url. */
-  add(flow: Omit<Flow, 'expiresAt'>): string {
+  /** Keeps `flow` under `state` for ten minutes. */
+  add(state: string, flow: Omit<Flow, 'expiresAt'>): void {
     this.#prune();
     while (this.#flows.size >= FLOWS_MAX) {
       const oldest = this.#flows.keys().next().value;
       if (oldest === undefined) break;
       this.#flows.delete(oldest);
     }
-    const state = randomBytes(32).toString('base64url');
     this.#flows.set(state, { ...flow, expiresAt: this.#now() + FLOW_TTL_MS });
-    return state;
   }
 
   /** The flow of `state`, removed so it cannot be used again; undefined when unknown or expired. */
@@ -231,7 +232,7 @@ export class McpOAuth {
       codeVerifier: undefined,
       discovery: undefined,
     };
-    const state = this.d.flows.add(flow);
+    const state = newOAuthState();
     const provider = new FlowProvider(flow, state);
     try {
       const result = await auth(provider, { serverUrl: flow.serverUrl });
@@ -239,11 +240,12 @@ export class McpOAuth {
         throw new Error('the authorization server did not ask for a sign-in');
       }
     } catch (err) {
-      this.d.flows.take(state);
       const message = shortMessage(err);
       this.d.logger.warn({ server: server.name, message }, 'MCP sign-in did not start');
       throw new ApiHttpError('unavailable', `Could not start sign-in: ${message}`);
     }
+    // Kept once complete: the registration and PKCE verifier are in it now.
+    this.d.flows.add(state, flow);
     return provider.authorizationUrl.href;
   }
 

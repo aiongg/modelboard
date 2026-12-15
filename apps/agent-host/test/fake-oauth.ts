@@ -20,6 +20,8 @@ export interface FakeOAuth {
   /** The MCP endpoint, a protected resource of `issuer`. */
   mcpUrl: string;
   registrations: number;
+  /** Every access and refresh token issued. */
+  issued: string[];
   /** Token requests by grant type, with the resource indicator each carried. */
   tokenRequests: { grantType: string; resource: string | null }[];
   /** Makes every issued access token invalid, so the next MCP request gets a 401. */
@@ -64,6 +66,7 @@ export const startFakeOAuth = async (): Promise<FakeOAuth> => {
       expires_in: 3600,
     };
     access.add(pair.access_token);
+    fake.issued.push(pair.access_token, pair.refresh_token);
     refresh.set(pair.refresh_token, clientId);
     return pair;
   };
@@ -72,6 +75,7 @@ export const startFakeOAuth = async (): Promise<FakeOAuth> => {
     issuer: '',
     mcpUrl: '',
     registrations: 0,
+    issued: [],
     tokenRequests: [],
     expireAccessTokens: () => {
       access.clear();
@@ -126,12 +130,11 @@ export const startFakeOAuth = async (): Promise<FakeOAuth> => {
         const challenge = createHash('sha256')
           .update(form.get('code_verifier') ?? '')
           .digest('base64url');
-        if (
-          !grant ||
-          grant.challenge !== challenge ||
-          grant.redirectUri !== form.get('redirect_uri') ||
-          grant.clientId !== form.get('client_id')
-        ) {
+        const valid =
+          grant?.challenge === challenge &&
+          grant.redirectUri === form.get('redirect_uri') &&
+          grant.clientId === form.get('client_id');
+        if (!grant || !valid) {
           json(res, 400, { error: 'invalid_grant' });
           return;
         }
@@ -166,10 +169,8 @@ export const startFakeOAuth = async (): Promise<FakeOAuth> => {
         { description: 'Greets', inputSchema: { who: z.string() } },
         ({ who }) => ({ content: [{ type: 'text', text: `hello ${who}` }] }),
       );
-      const transport = new StreamableHTTPServerTransport({
-        sessionIdGenerator: undefined,
-        enableJsonResponse: true,
-      });
+      // Stateless: no session id generator.
+      const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });
       await server.connect(transport);
       await transport.handleRequest(req, res);
     } else {

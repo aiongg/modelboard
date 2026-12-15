@@ -163,10 +163,12 @@ export class OAuthSession {
   async #runRefresh(): Promise<McpOAuthSecret> {
     const secret = await this.ready();
     if (!secret.tokens.refresh_token) throw this.#needSignIn();
-    let client: OAuthClientInformationMixed | undefined =
-      secret.client as OAuthClientInformationMixed;
-    let tokens: OAuthTokens | undefined = secret.tokens as OAuthTokens;
-    let received: OAuthTokens | undefined;
+    // What the SDK reads and writes during the refresh.
+    const held: {
+      client: OAuthClientInformationMixed | undefined;
+      tokens: OAuthTokens | undefined;
+      received: OAuthTokens | undefined;
+    } = { client: secret.client, tokens: secret.tokens, received: undefined };
     const metadata: OAuthClientMetadata = {
       client_name: 'Modelboard',
       redirect_uris: [secret.redirectUri],
@@ -177,10 +179,10 @@ export class OAuthSession {
     const provider: OAuthClientProvider = {
       redirectUrl: secret.redirectUri,
       clientMetadata: metadata,
-      clientInformation: () => client,
-      tokens: () => tokens,
-      saveTokens: (t) => {
-        received = t;
+      clientInformation: () => held.client,
+      tokens: () => held.tokens,
+      saveTokens: (tokens) => {
+        held.received = tokens;
       },
       // Asking for a new authorization means the refresh failed.
       redirectToAuthorization: () => undefined,
@@ -193,8 +195,8 @@ export class OAuthSession {
         this.#discovery = state;
       },
       invalidateCredentials: (scope) => {
-        if (scope === 'all' || scope === 'tokens') tokens = undefined;
-        if (scope === 'all' || scope === 'client') client = undefined;
+        if (scope === 'all' || scope === 'tokens') held.tokens = undefined;
+        if (scope === 'all' || scope === 'client') held.client = undefined;
         if (scope === 'all' || scope === 'discovery') this.#discovery = undefined;
       },
     };
@@ -204,6 +206,7 @@ export class OAuthSession {
     } catch {
       throw this.#needSignIn();
     }
+    const { client, received } = held;
     if (result !== 'AUTHORIZED' || !received || !client) throw this.#needSignIn();
     const saved = await this.#d.tokens.save(this.#server, this.#secretId, {
       client,
