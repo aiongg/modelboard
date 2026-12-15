@@ -360,7 +360,7 @@ describe('SessionManager', () => {
     const listed = async (expected: readonly object[]): Promise<void> => {
       await vi.waitFor(async () => {
         const stored = await t.agentOf(agent.id);
-        expect(stored.backgroundTasks).toEqual(expected.map((e) => expect.objectContaining(e)));
+        expect(stored.backgroundTasks).toMatchObject(expected);
         expect(stored.backgroundJobs).toBe(expected.length);
       });
     };

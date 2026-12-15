@@ -18,8 +18,7 @@ describe('backgroundRows', () => {
     expect(rows).toHaveLength(3);
     expect(rows[1]?.kind).toBe('other');
     expect(rows[1]?.toolUseId).toBeNull();
-    expect(taskLabel(rows[0]!)).toBe('build');
-    expect(taskLabel(rows[1]!)).toBe('Background task');
+    expect(rows.map(taskLabel)).toEqual(['build', 'Background task', 'Background task']);
     expect(chipLabel(rows)).toBe('3 running');
     expect(chipLabel([task('a')])).toBe('1 command');
   });
