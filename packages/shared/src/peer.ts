@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AgentStatus, AgentTitle } from './agent.ts';
 import { MachineName, MESSAGE_TEXT_MAX } from './api.ts';
+import { MachineMode } from './machine-mode.ts';
 import { AgentId, MachineId, MessageId, ProjectId } from './ids.ts';
 import { Timestamp } from './timestamps.ts';
 
@@ -166,9 +167,7 @@ export type PeerMachine = z.infer<typeof PeerMachine>;
 export const PeerMachinesResponse = z.object({ machines: z.array(PeerMachine) });
 export type PeerMachinesResponse = z.infer<typeof PeerMachinesResponse>;
 
-/** How a paired machine runs: as a full instance, being moved, or as a runner for the hub's database. */
-export const MachineMode = z.enum(['instance', 'moving', 'runner']);
-export type MachineMode = z.infer<typeof MachineMode>;
+export { MachineMode } from './machine-mode.ts';
 
 /** One write a machine captured, as `GET /api/runner/outbox` streams it (one JSON object per line). */
 export const OutboxOpWire = z.object({
