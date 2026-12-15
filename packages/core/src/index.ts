@@ -51,6 +51,12 @@ export {
   resolveMcpServerSecrets,
 } from './application/mcp-servers.ts';
 export type { McpServerUseCases, ResolvedMcpServer } from './application/mcp-servers.ts';
+export {
+  makeMcpOAuthTokens,
+  McpOAuthSecret,
+  mcpOAuthSecretName,
+} from './application/mcp-oauth.ts';
+export type { McpOAuthGrant, McpOAuthTokens } from './application/mcp-oauth.ts';
 export { AesGcmSecretCipher } from './infrastructure/secret-cipher.ts';
 export { loadSecretKeyFile, secretKeyFilePath } from './infrastructure/secret-key-file.ts';
 export type { SecretKeyRing } from './infrastructure/secret-key-file.ts';

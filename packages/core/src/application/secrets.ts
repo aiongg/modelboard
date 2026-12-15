@@ -49,6 +49,12 @@ export const makeSecretUseCases = ({
       (await repos.secrets.findByScopeName(null, name));
     return row && cipher.decrypt(row.value, row.id);
   },
+
+  /** The plaintext of the secret `id`, e.g. a server's `oauth` secret; same rules as `reveal`. */
+  async revealById(id: string): Promise<string | undefined> {
+    const row = await repos.secrets.findById(id);
+    return row && cipher.decrypt(row.value, row.id);
+  },
 });
 
 export type SecretUseCases = ReturnType<typeof makeSecretUseCases>;

@@ -75,68 +75,126 @@ export const effectiveMcpServers = (servers: McpServer[], projectId: ProjectId):
   );
 };
 
+/** OAuth tokens stay valid only while the server is the same http + oauth endpoint. */
+const keepsOAuth = (existing: McpServer, input: SetMcpServerInput): boolean =>
+  input.transport === 'http' &&
+  input.auth === 'oauth' &&
+  existing.auth === 'oauth' &&
+  input.url === existing.url;
+
 /** Built by the processes that write server rows; changes reach browsers as board events. */
 export const makeMcpServerUseCases = ({
   repos,
   clock,
   boardEvents,
-}: Pick<CoreDeps, 'repos' | 'clock' | 'boardEvents'>) => ({
-  /** Stores or replaces the server `id`; a retry with the same input leaves the same state. */
-  async set(id: string, input: SetMcpServerInput): Promise<void> {
-    const existing = await repos.mcpServers.findById(id);
-    const now = clock.now();
-    try {
-      await repos.mcpServers.upsert({
-        ...input,
-        id,
-        createdAt: existing?.createdAt ?? now,
-        updatedAt: now,
-      });
-    } catch (err) {
-      if (isUniqueViolation(err)) {
-        throw new ConflictError('mcp server', id, 'name already used in this scope');
-      }
-      throw err;
-    }
-    // A server moved to another scope changes both lists.
-    if (existing && existing.projectId !== input.projectId) {
-      boardEvents.publishBoard({ type: 'mcp_servers.changed', projectId: existing.projectId });
-    }
-    boardEvents.publishBoard({ type: 'mcp_servers.changed', projectId: input.projectId });
-  },
-
-  /** Deletes the server; nothing happens when it does not exist. */
-  async remove(id: string): Promise<void> {
-    const existing = await repos.mcpServers.findById(id);
-    if (!existing) return;
-    await repos.mcpServers.remove(id);
-    boardEvents.publishBoard({ type: 'mcp_servers.changed', projectId: existing.projectId });
-  },
-
-  /** Every server of every scope, or with a project, the ones in effect there. */
-  async list(projectId?: ProjectId): Promise<McpServer[]> {
-    const all = await repos.mcpServers.list();
-    return projectId ? effectiveMcpServers(all, projectId) : all;
-  },
-
+}: Pick<CoreDeps, 'repos' | 'clock' | 'boardEvents'>) => {
   /**
    * Records the host's last connection attempt. Writes and publishes only when the state or the
    * message changed, so a host re-checking a healthy server writes nothing. Unknown servers are
    * ignored.
    */
-  async setStatus(status: McpServerStatus): Promise<void> {
+  const setStatus = async (status: McpServerStatus): Promise<void> => {
     const server = await repos.mcpServers.findById(status.serverId);
     if (!server) return;
     const current = await repos.mcpServerStatus.find(status.serverId);
     if (current?.state === status.state && current.message === status.message) return;
     await repos.mcpServerStatus.set(status);
     boardEvents.publishBoard({ type: 'mcp_servers.changed', projectId: server.projectId });
-  },
+  };
 
-  /** The status of every server the host has tried to connect to. */
-  async statuses(): Promise<McpServerStatus[]> {
-    return repos.mcpServerStatus.list();
-  },
-});
+  /** Points the server at another `oauth` secret, or none, and removes the one it replaces. */
+  const setOAuthSecret = async (server: McpServer, secretId: string | null): Promise<void> => {
+    await repos.mcpServers.upsert({ ...server, oauthSecretId: secretId, updatedAt: clock.now() });
+    if (server.oauthSecretId !== null && server.oauthSecretId !== secretId) {
+      await repos.secrets.remove(server.oauthSecretId);
+    }
+    boardEvents.publishBoard({ type: 'mcp_servers.changed', projectId: server.projectId });
+  };
+
+  return {
+    /**
+     * Stores or replaces the server `id`; a retry with the same input leaves the same state.
+     * `oauthSecretId` is written only by the sign-in flow: the stored one is kept while the server
+     * stays the same http + oauth endpoint, and removed with its secret otherwise.
+     */
+    async set(id: string, input: SetMcpServerInput): Promise<void> {
+      const existing = await repos.mcpServers.findById(id);
+      const now = clock.now();
+      const oauthSecretId =
+        existing?.oauthSecretId != null && keepsOAuth(existing, input)
+          ? existing.oauthSecretId
+          : null;
+      try {
+        await repos.mcpServers.upsert({
+          ...input,
+          oauthSecretId,
+          id,
+          createdAt: existing?.createdAt ?? now,
+          updatedAt: now,
+        });
+      } catch (err) {
+        if (isUniqueViolation(err)) {
+          throw new ConflictError('mcp server', id, 'name already used in this scope');
+        }
+        throw err;
+      }
+      if (existing?.oauthSecretId != null && existing.oauthSecretId !== oauthSecretId) {
+        await repos.secrets.remove(existing.oauthSecretId);
+      }
+      // A server moved to another scope changes both lists.
+      if (existing && existing.projectId !== input.projectId) {
+        boardEvents.publishBoard({ type: 'mcp_servers.changed', projectId: existing.projectId });
+      }
+      boardEvents.publishBoard({ type: 'mcp_servers.changed', projectId: input.projectId });
+    },
+
+    /** Deletes the server; nothing happens when it does not exist. */
+    async remove(id: string): Promise<void> {
+      const existing = await repos.mcpServers.findById(id);
+      if (!existing) return;
+      await repos.mcpServers.remove(id);
+      if (existing.oauthSecretId !== null) await repos.secrets.remove(existing.oauthSecretId);
+      boardEvents.publishBoard({ type: 'mcp_servers.changed', projectId: existing.projectId });
+    },
+
+    /** Every server of every scope, or with a project, the ones in effect there. */
+    async list(projectId?: ProjectId): Promise<McpServer[]> {
+      const all = await repos.mcpServers.list();
+      return projectId ? effectiveMcpServers(all, projectId) : all;
+    },
+
+    setStatus,
+
+    /**
+     * Finishes a sign-in: the server uses the `oauth` secret `secretId`, already stored, and is
+     * connected. False when the server is gone or no longer an http + oauth server.
+     */
+    async connectOAuth(id: string, secretId: string): Promise<boolean> {
+      const server = await repos.mcpServers.findById(id);
+      if (server?.transport !== 'http' || server.auth !== 'oauth') return false;
+      if (server.oauthSecretId !== secretId) await setOAuthSecret(server, secretId);
+      await setStatus({ serverId: id, state: 'connected', message: null, checkedAt: clock.now() });
+      return true;
+    },
+
+    /** Signs the server out: removes its `oauth` secret. Nothing happens for an unknown server. */
+    async disconnectOAuth(id: string): Promise<void> {
+      const server = await repos.mcpServers.findById(id);
+      if (!server) return;
+      if (server.oauthSecretId !== null) await setOAuthSecret(server, null);
+      await setStatus({
+        serverId: id,
+        state: 'needs_sign_in',
+        message: null,
+        checkedAt: clock.now(),
+      });
+    },
+
+    /** The status of every server the host has tried to connect to. */
+    async statuses(): Promise<McpServerStatus[]> {
+      return repos.mcpServerStatus.list();
+    },
+  };
+};
 
 export type McpServerUseCases = ReturnType<typeof makeMcpServerUseCases>;
