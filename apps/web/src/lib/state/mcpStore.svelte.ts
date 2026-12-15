@@ -106,6 +106,19 @@ export class McpStore {
     }
   }
 
+  /** Starts the sign-in and returns the page to open. The server must be saved. */
+  connectOAuth(id: string, returnTo: string): Promise<string> {
+    return this.#gateway.connectOAuth(id, returnTo);
+  }
+
+  async disconnectOAuth(id: string): Promise<void> {
+    try {
+      await this.#gateway.disconnectOAuth(id);
+    } finally {
+      await this.load();
+    }
+  }
+
   async remove(id: string): Promise<void> {
     const key = this.keyOf(id);
     this.servers = this.servers.filter((s) => s.id !== id);

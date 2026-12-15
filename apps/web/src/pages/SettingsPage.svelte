@@ -49,7 +49,7 @@
     getTasksStore,
     getTextDrafts,
   } from '../lib/state/context.ts';
-  import type { McpForm } from '../lib/core/mcpForm.ts';
+  import { parseOAuthReturn, withoutOAuthReturn, type McpForm } from '../lib/core/mcpForm.ts';
   import { quotaSources } from './agentChat.ts';
   import { deleteBlock, sortProjectRows } from './projectRows.ts';
   import { SETTINGS_SECTION_VIEWS } from './settingsSections.ts';
@@ -73,6 +73,13 @@
   const accounts = getAccountsStore();
   const push = getPushStore();
   const mcp = getMcpStore();
+
+  // Coming back from a sign-in: show its result once and drop it from the address.
+  const oauthNotice = parseOAuthReturn(window.location.search);
+  if (oauthNotice) {
+    const { pathname, search, hash } = window.location;
+    history.replaceState(history.state, '', pathname + withoutOAuthReturn(search) + hash);
+  }
   const textDrafts = getTextDrafts();
   const projects = getProjectsStore();
   const tasksStore = getTasksStore();
@@ -302,6 +309,12 @@
         statusOf={(id: string) => mcp.statusOf(id)}
         hasKey={(id: string) => mcp.keyOf(id) !== undefined}
         drafts={textDrafts}
+        notice={oauthNotice}
+        onConnect={async (id: string) => {
+          const url = await mcp.connectOAuth(id, window.location.pathname);
+          window.location.assign(url);
+        }}
+        onDisconnect={(id: string) => mcp.disconnectOAuth(id)}
         newId={() => crypto.randomUUID()}
         onSave={(form: McpForm, key: string) => mcp.save(form, key)}
         onToggle={(server: McpServer, on: boolean) => mcp.setEnabled(server, on)}
