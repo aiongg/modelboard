@@ -142,6 +142,7 @@ describe('machines', () => {
         online: true,
         release: expect.stringMatching(/^test-/) as string,
         allowAgents: false,
+        mode: 'instance',
       },
     ]);
 
@@ -318,6 +319,7 @@ describe('machines', () => {
       name: 'Mac',
       online: false,
       allowAgents: false,
+      mode: 'instance',
     });
     const offline = await request(hub.app)
       .get(`/api/machines/${id}/projects`)
