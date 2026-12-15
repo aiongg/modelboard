@@ -32,6 +32,7 @@ import type {
   ItemKind,
   MachineId,
   PickupSnapshot,
+  SecretMeta,
   Settings,
   Task,
   TaskDependency,
@@ -288,6 +289,28 @@ export interface VapidKeys {
   privateKey: string;
 }
 
+/** A secret as stored: its metadata and `value`, the cipher's envelope. */
+export interface StoredSecret extends SecretMeta {
+  value: string;
+}
+
+export interface SecretRepository {
+  /** Metadata only: the listing never reads `value`. */
+  list(): Promise<SecretMeta[]>;
+  findById(id: string): Promise<StoredSecret | undefined>;
+  findByScopeName(projectId: ProjectId | null, name: string): Promise<StoredSecret | undefined>;
+  /** Inserts, or updates the row with the same id. A name taken by another id in the scope throws. */
+  upsert(secret: StoredSecret): Promise<void>;
+  remove(id: string): Promise<void>;
+}
+
+/** Seals a secret's value; the AAD ties the envelope to the row it is stored in. */
+export interface SecretCipher {
+  readonly keyId: string;
+  encrypt(plaintext: string, aad: string): string;
+  decrypt(envelope: string, aad: string): string;
+}
+
 export interface PushRepository {
   list(): Promise<StoredPushSubscription[]>;
   /** Stores the subscription, replacing the one with the same endpoint. */
@@ -467,6 +490,7 @@ export interface Repositories {
   settings: SettingsRepository;
   githubSummaries: GithubSummaryRepository;
   push: PushRepository;
+  secrets: SecretRepository;
   tasks: TaskRepository;
   taskDependencies: TaskDependencyRepository;
   asks: AskRepository;

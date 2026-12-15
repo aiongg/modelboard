@@ -1,7 +1,7 @@
 import { accessSync, constants, mkdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
-import { defaultSocketPath, isPostgresUrl } from '@modelboard/core';
+import { defaultSocketPath, isPostgresUrl, secretKeyFilePath } from '@modelboard/core';
 import type { DatabaseConfig } from '@modelboard/core';
 import { untildify } from '@modelboard/shared';
 import { z } from 'zod';
@@ -43,6 +43,8 @@ const EnvSchema = z.object({
   CLAUDE_BIN: optionalString,
   GH_BIN: optionalString,
   CLAUDE_CONFIG_DIR: optionalString,
+  XDG_CONFIG_HOME: optionalString,
+  MODELBOARD_SECRET_KEY_FILE: optionalString,
   AGENT_HOST_SOCKET: optionalString,
   XDG_RUNTIME_DIR: optionalString,
   /** Seconds an agent's live session stays open after its last turn. */
@@ -97,6 +99,8 @@ export interface Config {
   idleTimeoutMs: number;
   maxRunningAgents: number;
   minFreeMemoryBytes: number;
+  /** The master key file for stored secrets; loaded by the steps that read secrets. */
+  secretKeyFile: string;
   workerMode: 'systemd' | 'detached' | 'inprocess';
   workerShell: string;
   /** Output of detached workers, beside the database. */
@@ -161,6 +165,7 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
       : join(home, '.claude'),
     claudeConfigDirSet: e.CLAUDE_CONFIG_DIR !== undefined,
     path: e.PATH,
+    secretKeyFile: secretKeyFilePath(env),
     socketPath,
     agentSocketsDir: e.AGENT_SOCKETS_DIR
       ? untildify(e.AGENT_SOCKETS_DIR, home)
