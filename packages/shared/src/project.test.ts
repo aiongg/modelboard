@@ -53,6 +53,21 @@ describe('Project', () => {
     expect(project.key).toBe('SS');
     expect(PROJECT_COLORS).toContain(project.color);
   });
+
+  it('reads a colour from a later release as the colour derived from its path', () => {
+    const base = {
+      id: '1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f',
+      path: '/srv/sushi-stt',
+      key: 'SS',
+      open: true,
+      tabIndex: 0,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      lastOpenedAt: '2026-01-01T00:00:00.000Z',
+    };
+    const derived = Project.parse(base).color;
+    expect(Project.parse({ ...base, color: 'chartreuse' }).color).toBe(derived);
+    expect(Project.parse({ ...base, color: 'rose' }).color).toBe('rose');
+  });
 });
 
 describe('normalizeRemote', () => {
