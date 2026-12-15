@@ -44,7 +44,7 @@ export const linkIoCall =
       signal?.addEventListener('abort', abort, { once: true });
       call.on('error', () => undefined);
       call.on('response', (headers) => {
-        status = Number(headers[':status'] ?? 502);
+        status = headers[':status'] ?? 502;
       });
       call.on('data', (chunk: Buffer) => chunks.push(chunk));
       call.on('close', () => {
@@ -57,7 +57,7 @@ export const linkIoCall =
         try {
           resolve(ioReply(status, Buffer.concat(chunks).toString('utf8')));
         } catch (err) {
-          reject(err);
+          reject(err instanceof Error ? err : new Error(String(err)));
         }
       });
       call.end(JSON.stringify({ args: toWire(args) }));

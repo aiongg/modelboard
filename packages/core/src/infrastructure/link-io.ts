@@ -137,7 +137,7 @@ const withoutSignal = (args: unknown[]): { args: unknown[]; signal?: AbortSignal
   return { args };
 };
 
-const remote = <T>(port: IoPortName, call: IoCall): T =>
+const remote = (port: IoPortName, call: IoCall): unknown =>
   Object.fromEntries(
     IO_METHODS[port].map((method) => [
       method,
@@ -146,12 +146,12 @@ const remote = <T>(port: IoPortName, call: IoCall): T =>
         return call(port, method, args, signal);
       },
     ]),
-  ) as T;
+  );
 
 /** The ports of a paired machine's computer, over `call`. */
 export const linkIoPorts = (call: IoCall): IoPorts => ({
-  fs: remote<FileSystem>('fs', call),
-  git: remote<GitSource>('git', call),
-  github: remote<GithubSource>('github', call),
-  textSearch: remote<TextSearch>('textSearch', call),
+  fs: remote('fs', call) as FileSystem,
+  git: remote('git', call) as GitSource,
+  github: remote('github', call) as GithubSource,
+  textSearch: remote('textSearch', call) as TextSearch,
 });

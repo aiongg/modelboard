@@ -14,7 +14,7 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-const start = async () => {
+const start = () => {
   const home = mkdtempSync(join(tmpdir(), 'mb-io-'));
   dirs.push(home);
   const project = join(home, 'proj');
@@ -59,7 +59,7 @@ const start = async () => {
 };
 
 it('serves a project folder and refuses paths outside the project folders and the home', async () => {
-  const s = await start();
+  const s = start();
   try {
     const ok = await s.call('fs/statInside', [s.project, 'a.txt']);
     expect(ok.status).toBe(200);
