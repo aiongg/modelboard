@@ -50,6 +50,8 @@ export interface HttpClient {
   put<T>(path: string, body: unknown, schema: z.ZodType<T>): Promise<T>;
   /** POST for endpoints that answer with no body (204). */
   postEmpty(path: string, body?: unknown): Promise<void>;
+  /** PUT for endpoints that answer with no body (204). */
+  putEmpty(path: string, body: unknown): Promise<void>;
   delete(path: string, body?: unknown): Promise<void>;
   /**
    * The same client for requests about `machine`'s own computer (history index, Claude
@@ -149,6 +151,9 @@ export const createHttpClient = (
     put: (path, body, schema) => sendAndParse('PUT', path, body, schema),
     postEmpty: async (path, body) => {
       await send('POST', path, body);
+    },
+    putEmpty: async (path, body) => {
+      await send('PUT', path, body);
     },
     delete: async (path, body) => {
       await send('DELETE', path, body);

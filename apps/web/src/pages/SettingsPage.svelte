@@ -3,6 +3,7 @@
     ConnectHubInput,
     MachineId,
     MachineSummary,
+    McpServer,
     UpdateSettingsPatch,
     ProjectColor,
     ProjectId,
@@ -16,6 +17,7 @@
   import BoardSettings from '../components/organisms/BoardSettings.svelte';
   import HubLinkSettings from '../components/organisms/HubLinkSettings.svelte';
   import IdleChatSettings from '../components/organisms/IdleChatSettings.svelte';
+  import McpSettings from '../components/organisms/McpSettings.svelte';
   import ProjectsSettings from '../components/organisms/ProjectsSettings.svelte';
   import NotificationSettings from '../components/organisms/NotificationSettings.svelte';
   import MachinesSettings from '../components/organisms/MachinesSettings.svelte';
@@ -40,11 +42,14 @@
     getMachinesStore,
     getPairingStore,
     getProjectsStore,
+    getMcpStore,
     getPushStore,
     getRouter,
     getSettingsStore,
     getTasksStore,
+    getTextDrafts,
   } from '../lib/state/context.ts';
+  import type { McpForm } from '../lib/core/mcpForm.ts';
   import { quotaSources } from './agentChat.ts';
   import { deleteBlock, sortProjectRows } from './projectRows.ts';
   import { SETTINGS_SECTION_VIEWS } from './settingsSections.ts';
@@ -67,6 +72,8 @@
   const hubLink = getHubLinkStore();
   const accounts = getAccountsStore();
   const push = getPushStore();
+  const mcp = getMcpStore();
+  const textDrafts = getTextDrafts();
   const projects = getProjectsStore();
   const tasksStore = getTasksStore();
   const chatActivity = getChatActivityStore();
@@ -97,6 +104,7 @@
 
   $effect(() => {
     if (current === 'notifications') void push.load();
+    if (current === 'mcp') void mcp.load();
   });
 
   const sections: readonly SettingsSectionView[] = SETTINGS_SECTION_VIEWS;
@@ -280,6 +288,24 @@
         onSave={(id: ProjectId, patch: { key?: ProjectKey; color?: ProjectColor }) =>
           projects.edit(id, patch)}
         onDelete={(id: ProjectId) => projects.deleteProject(id)}
+      />
+    {:else if current === 'mcp'}
+      <McpSettings
+        servers={mcp.servers}
+        loaded={mcp.loaded}
+        error={mcp.error}
+        projects={projects.shown.map((p) => ({
+          id: p.id,
+          label: `${p.key} · ${projects.label(p)}`,
+        }))}
+        projectKey={(id: ProjectId) => projects.all.get(id)?.key ?? 'Project'}
+        statusOf={(id: string) => mcp.statusOf(id)}
+        hasKey={(id: string) => mcp.keyOf(id) !== undefined}
+        drafts={textDrafts}
+        newId={() => crypto.randomUUID()}
+        onSave={(form: McpForm, key: string) => mcp.save(form, key)}
+        onToggle={(server: McpServer, on: boolean) => mcp.setEnabled(server, on)}
+        onRemove={(id: string) => mcp.remove(id)}
       />
     {:else if current === 'machines'}
       <MachinesSettings
