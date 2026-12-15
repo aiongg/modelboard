@@ -7,10 +7,12 @@ import type {
   AgentId,
   AgentRuntimeFields,
   AgentStatus,
+  ConfigChange,
   EntryId,
   Timestamp,
   ProjectId,
 } from '@modelboard/shared';
+import { configChangeText } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { EntryContent } from '../runtime/agent-runtime.ts';
 import { LIVE_TAIL_MAX, LiveTail } from './live-tail.ts';
@@ -216,6 +218,16 @@ export class AgentRecords {
 
   notice(id: AgentId, text: string): Promise<AgentEntry> {
     return this.writeMark(id, { id: crypto.randomUUID() as EntryId, kind: 'notice', text });
+  }
+
+  /** The line about a model or effort change. */
+  configNotice(id: AgentId, config: ConfigChange): Promise<AgentEntry> {
+    return this.writeMark(id, {
+      id: crypto.randomUUID() as EntryId,
+      kind: 'notice',
+      text: configChangeText(config),
+      config,
+    });
   }
 
   /**

@@ -24,6 +24,7 @@ import type {
   AgentEntryKind,
   AgentId,
   EntryId,
+  InternalConfigInput,
   InternalMessageInput,
   InternalPermissionInput,
   InternalSummarizeInput,
@@ -142,8 +143,8 @@ export class UnixSocketAgentHostClient implements AgentHostClient {
     return this.#command(internalPaths.agentPermission(agentId, requestId), input);
   }
 
-  reloadConfig(agentId: AgentId): Promise<void> {
-    return this.#command(internalPaths.agentConfig(agentId));
+  reloadConfig(agentId: AgentId, input: InternalConfigInput): Promise<void> {
+    return this.#command(internalPaths.agentConfig(agentId), input);
   }
 
   stop(agentId: AgentId): Promise<void> {

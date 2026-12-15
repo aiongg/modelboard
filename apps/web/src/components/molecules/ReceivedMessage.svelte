@@ -1,7 +1,7 @@
 <script lang="ts">
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import type { FileRef } from '../../lib/core/fileRefs.ts';
-  import { formatHistoryDate } from '../../lib/core/history.ts';
+  import { entryTime } from '../../lib/core/history.ts';
   import type { Delivery } from '../../lib/core/transcript.ts';
   import Icon from '../atoms/Icon.svelte';
   import Markdown from '../atoms/Markdown.svelte';
@@ -22,14 +22,7 @@
 
   let expanded = $state(false);
 
-  /** The time today, else the date. */
-  const time = $derived.by(() => {
-    const date = new Date(at);
-    if (Number.isNaN(date.getTime())) return '';
-    return date.toDateString() === new Date().toDateString()
-      ? date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
-      : formatHistoryDate(at);
-  });
+  const time = $derived(entryTime(at));
   const waiting = $derived(
     delivery === 'queued' ? 'queued' : delivery === 'next_step' ? 'next step' : null,
   );

@@ -389,11 +389,14 @@ export const makeAgentUseCases = ({
       await setPendingPickup(id, stored, (current) => current === null);
     },
 
-    /** `runtimeConfigChanged`: the agent host must reload the agent (model, effort or account). */
+    /**
+     * `runtimeConfigChanged`: the agent host must reload the agent (model, effort or account).
+     * `before`: the row as it was.
+     */
     updateAgent: async (
       id: AgentId,
       patch: UpdateAgentPatch,
-    ): Promise<{ agent: Agent; runtimeConfigChanged: boolean }> => {
+    ): Promise<{ agent: Agent; before: Agent; runtimeConfigChanged: boolean }> => {
       const result = await tx.run(async (r) => {
         const existing = await r.agents.findById(id);
         if (!existing) throw new NotFoundError('agent', id);
@@ -407,6 +410,7 @@ export const makeAgentUseCases = ({
         await r.agents.updateConfig(id, fields, now);
         return {
           agent: { ...existing, ...fields, updatedAt: now },
+          before: existing,
           runtimeConfigChanged: changesRuntimeConfig(existing, fields),
         };
       });

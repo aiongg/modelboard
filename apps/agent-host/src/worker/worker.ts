@@ -10,6 +10,7 @@ import type {
   TransactionRunner,
 } from '@modelboard/core';
 import {
+  InternalConfigInput,
   InternalMessageInput,
   InternalPermissionInput,
   OPEN_SUBTASK_TOOL,
@@ -270,7 +271,7 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
         await manager.interrupt(agentId);
         break;
       case workerPaths.config():
-        await manager.reloadConfig(agentId);
+        await manager.reloadConfig(agentId, parse(InternalConfigInput, await readJson(req)));
         break;
       case workerPaths.stop():
         await manager.stop(agentId);

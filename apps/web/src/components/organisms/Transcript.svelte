@@ -13,6 +13,8 @@
   import { SvelteSet } from 'svelte/reactivity';
   import type { FileRef } from '../../lib/core/fileRefs.ts';
   import { canFork } from '../../lib/core/fork.ts';
+  import { entryTime } from '../../lib/core/history.ts';
+  import { configChangeLine } from '../../lib/core/modelLabel.ts';
   import type { WrittenItem } from '../../lib/core/boardWrites.ts';
   import { messageSender } from '../../lib/core/transcript.ts';
   import type { AttachedItem, TranscriptGroup } from '../../lib/core/transcript.ts';
@@ -40,6 +42,8 @@
     /** `preview`: the last few groups, bottom-aligned, no scrolling or controls. */
     variant: 'chat' | 'preview';
     agentTitle: (id: AgentId) => string | null;
+    /** A model's name for the lines about model changes; the id without it. */
+    modelName?: ((id: string) => string) | undefined;
     sentChip: (attached: AttachedItem) => ItemChipView;
     writtenChip: (written: WrittenItem) => ItemChipView | null;
     onOpenItem?: (itemId: ItemId) => void;
@@ -71,6 +75,7 @@
     loading,
     variant,
     agentTitle,
+    modelName = (id: string) => id,
     sentChip,
     writtenChip,
     onOpenItem,
@@ -388,6 +393,11 @@
         }
       }}
     />
+  {:else if group.kind === 'config'}
+    <p class="notice">
+      {configChangeLine(group.change, modelName)}{#if entryTime(group.at) !== ''}
+        · {entryTime(group.at)}{/if}
+    </p>
   {:else}
     <p class="notice" class:error={group.tone === 'error'}>{group.text}</p>
   {/if}

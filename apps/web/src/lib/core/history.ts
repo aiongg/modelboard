@@ -269,6 +269,15 @@ export const formatHistoryDate = (ts: string | null, now: Date = new Date()): st
   );
 };
 
+/** An entry's time: the time of day today, else the date. Empty for an unreadable time. */
+export const entryTime = (at: string, now: Date = new Date()): string => {
+  const date = new Date(at);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toDateString() === now.toDateString()
+    ? date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+    : formatHistoryDate(at, now);
+};
+
 /** Token counts as 12k or 1.2M. */
 export const formatTokens = (tokens: number): string => {
   if (tokens >= 1e6) return `${(tokens / 1e6).toFixed(1)}M`;

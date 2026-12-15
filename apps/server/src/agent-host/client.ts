@@ -4,6 +4,7 @@ import type {
   AgentId,
   CatchupRefreshResponse,
   HostEvent,
+  InternalConfigInput,
   InternalMessageInput,
   InternalPermissionInput,
   InternalSummarizeInput,
@@ -40,7 +41,7 @@ export interface AgentHostClient extends TranscriptReader {
     input: InternalPermissionInput,
   ): Promise<void>;
   /** The agent row's model, effort or account changed. */
-  reloadConfig(agentId: AgentId): Promise<void>;
+  reloadConfig(agentId: AgentId, input: InternalConfigInput): Promise<void>;
   /** Stops the agent: its turn ends and its worker exits. */
   stop(agentId: AgentId): Promise<void>;
   /**

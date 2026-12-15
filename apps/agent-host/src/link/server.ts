@@ -8,6 +8,7 @@ import {
   EntryId,
   HostEvent,
   internalPaths,
+  InternalConfigInput,
   InternalMessageInput,
   InternalPermissionInput,
   InternalSummarizeInput,
@@ -51,7 +52,7 @@ export interface LinkCommands {
     fromAsk?: boolean,
     answer?: AskAnswer,
   ) => Promise<boolean>;
-  reloadConfig: (agentId: AgentId) => Promise<void>;
+  reloadConfig: (agentId: AgentId, input: InternalConfigInput) => Promise<void>;
   stop: (agentId: AgentId) => Promise<void>;
 }
 
@@ -273,7 +274,7 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
           await commands.interrupt(agentId);
           break;
         case 'config':
-          await commands.reloadConfig(agentId);
+          await commands.reloadConfig(agentId, parse(InternalConfigInput, await readJson(req)));
           break;
         case 'fork':
           await deps.forkTranscript(agentId);

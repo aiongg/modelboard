@@ -12,6 +12,7 @@ import type {
 import {
   AGENT_MESSAGES_PROTOCOL,
   AgentId,
+  configChange,
   RUNNER_SIGNALS_PROTOCOL,
   TASK_SESSIONS_PROTOCOL,
   OPEN_SUBTASK_TOOL,
@@ -24,6 +25,7 @@ import { nextProvisionalSeq } from '../sessions/transcript-merge.ts';
 import type {
   AgentEntry,
   AskAnswer,
+  InternalConfigInput,
   InternalMessageInput,
   MessageSource,
   PermissionRequestId,
@@ -361,9 +363,30 @@ export class WorkerSupervisor implements LinkCommands {
     await this.#forward(agentId, workerPaths.interrupt());
   }
 
-  async reloadConfig(agentId: AgentId): Promise<void> {
-    // A worker that is not running reads the agent row when it starts.
-    await this.#forward(agentId, workerPaths.config());
+  /**
+   * A running worker applies the change and writes the transcript's line about it. A worker that
+   * is not running reads the agent row when it starts, so the host writes the line. An agent on
+   * a machine gets no line then: the machine only stores the row the hub pushes.
+   */
+  async reloadConfig(agentId: AgentId, input: InternalConfigInput): Promise<void> {
+    const agent = await this.#d.repos.agents.findById(agentId);
+    if (!agent) throw new NotFoundError('agent', agentId);
+    const remote =
+      this.#d.remote !== undefined &&
+      Boolean((await this.#d.repos.agents.machineOf([agentId])).get(agentId));
+    const link = await this.#liveLink(agentId);
+    if (link) {
+      try {
+        await this.#command(link, workerPaths.config(), input);
+        return;
+      } catch (err) {
+        // A worker on its way out wrote nothing; the host writes the line.
+        if (!(err instanceof WorkerGoneError)) throw err;
+      }
+    }
+    if (input.before === null || remote) return;
+    const change = configChange(input.before, input.after ?? agent);
+    if (change) await this.#d.records.configNotice(agentId, change);
   }
 
   async stop(agentId: AgentId): Promise<void> {

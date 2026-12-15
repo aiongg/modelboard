@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { AgentUseCases, SettingsUseCases } from '@modelboard/core';
 import type {
+  Agent,
   AgentResponse,
   ForkAgentResponse,
   PickUpAgentResponse,
@@ -34,9 +35,13 @@ export const agentsRouter = (
   router.patch('/:id', async (req, res) => {
     const id = parseWith(AgentId, req.params.id);
     const patch = parseWith(UpdateAgentPatch, req.body);
-    const { agent, runtimeConfigChanged } = await agents.updateAgent(id, patch);
+    const { agent, before, runtimeConfigChanged } = await agents.updateAgent(id, patch);
     // A host that is down reads the new row when it next starts the agent.
-    if (runtimeConfigChanged) await ignoreHostDown(host.reloadConfig(id), req.log);
+    if (runtimeConfigChanged) {
+      const settings = ({ model, effort, account }: Agent) => ({ model, effort, account });
+      const input = { before: settings(before), after: settings(agent) };
+      await ignoreHostDown(host.reloadConfig(id, input), req.log);
+    }
     const response: AgentResponse = { agent };
     res.json(response);
   });

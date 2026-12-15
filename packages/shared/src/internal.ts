@@ -6,6 +6,7 @@ import {
   PermissionDecisionInput,
 } from './api.ts';
 import { AgentEntry, AgentEntryKind, MessageSource, PickupSnapshot } from './agent-entry.ts';
+import { AccountName, Effort, ModelId } from './agent.ts';
 import { BoardEvent, ProjectEvent } from './events.ts';
 import { AskAnswer } from './task.ts';
 import type { AgentId, EntryId, PermissionRequestId, TaskId } from './ids.ts';
@@ -22,7 +23,7 @@ export const internalPaths = {
   agentInterrupt: (id: AgentId) => `/internal/agents/${id}/interrupt`,
   agentPermission: (id: AgentId, requestId: PermissionRequestId) =>
     `/internal/agents/${id}/permissions/${encodeURIComponent(requestId)}`,
-  /** The agent row changed (model, effort, account); the host reloads it. */
+  /** The agent row changed (model, effort, account); the host reloads it. Body: InternalConfigInput. */
   agentConfig: (id: AgentId) => `/internal/agents/${id}/config`,
   /** GET: entries with seq > `after`, as ListEntriesResponse. */
   agentEntries: (id: AgentId, after?: number) =>
@@ -120,6 +121,22 @@ export const InternalMessageInput = MessageFields.extend({
 export type InternalMessageInput = z.infer<typeof InternalMessageInput>;
 
 /** POST /internal/agents/:id/permissions/:requestId */
+const RunSettingsInput = z.object({
+  model: ModelId,
+  effort: Effort,
+  account: AccountName.nullable(),
+});
+
+/**
+ * The agent row's model, effort and account before and after the change, for the transcript's
+ * line about it. Also the body of `workerPaths.config()`. Null when the sender did not know them.
+ */
+export const InternalConfigInput = z.object({
+  before: RunSettingsInput.nullable().default(null),
+  after: RunSettingsInput.nullable().default(null),
+});
+export type InternalConfigInput = z.infer<typeof InternalConfigInput>;
+
 export const InternalPermissionInput = PermissionDecisionInput.extend({
   /** The owner answered the request's ask (same id); its answer is stored with the ask. */
   fromAsk: z.boolean().optional(),
