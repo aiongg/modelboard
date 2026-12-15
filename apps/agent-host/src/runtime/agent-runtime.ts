@@ -80,6 +80,8 @@ export interface HostTool {
   name: string;
   description: string;
   inputShape: z.ZodRawShape;
+  /** Kept in the model's prompt from the first turn instead of deferred behind tool search. */
+  alwaysLoad?: boolean;
   /** Takes the arguments as the model sent them; validates them itself. */
   handler: (args: unknown) => Promise<ToolOutcome>;
 }
@@ -89,6 +91,7 @@ export const defineHostTool = <Shape extends z.ZodRawShape>(tool: {
   name: string;
   description: string;
   inputShape: Shape;
+  alwaysLoad?: boolean;
   handler: (args: z.output<z.ZodObject<Shape>>) => Promise<ToolOutcome>;
 }): HostTool => {
   const schema = z.object(tool.inputShape);
@@ -96,6 +99,7 @@ export const defineHostTool = <Shape extends z.ZodRawShape>(tool: {
     name: tool.name,
     description: tool.description,
     inputShape: tool.inputShape,
+    ...(tool.alwaysLoad === true && { alwaysLoad: true }),
     handler: async (args) => {
       const parsed = schema.safeParse(args);
       if (!parsed.success) return { text: z.prettifyError(parsed.error), isError: true };
