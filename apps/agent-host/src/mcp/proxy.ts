@@ -3,7 +3,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { effectiveMcpServers } from '@modelboard/core';
-import type { ResolvedMcpServer } from '@modelboard/core';
+import type { McpOAuthTokens, ResolvedMcpServer } from '@modelboard/core';
 import type {
   McpCallArgs,
   McpProxiedServer,
@@ -15,6 +15,7 @@ import type {
 } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { ToolOutcome } from '../runtime/agent-runtime.ts';
+import { NeedsSignInError, OAuthSession } from './oauth.ts';
 
 /** The upstream server as the proxy uses it: one open connection. */
 export interface UpstreamClient {
@@ -24,10 +25,14 @@ export interface UpstreamClient {
   close: () => Promise<void>;
 }
 
-/** Opens a connection with the secrets resolved. The result holds credentials: never log it. */
+/**
+ * Opens a connection with the secrets resolved, and for an OAuth server its session. The result
+ * holds credentials: never log it.
+ */
 export type ConnectUpstream = (
   server: McpServer,
   resolved: ResolvedMcpServer,
+  oauth?: OAuthSession,
 ) => Promise<UpstreamClient>;
 
 export interface McpProxyDeps {
@@ -35,6 +40,8 @@ export interface McpProxyDeps {
   resolve: (server: McpServer, projectId: ProjectId) => Promise<ResolvedMcpServer>;
   connect: ConnectUpstream;
   setStatus: (status: McpServerStatus) => Promise<void>;
+  /** The `oauth` secrets of OAuth servers; without them such servers need a sign-in. */
+  oauthTokens?: Pick<McpOAuthTokens, 'read' | 'save'>;
   logger: Logger;
   now: () => Timestamp;
   /** A connection with no call or listing for this long is closed. */
@@ -54,9 +61,13 @@ const MESSAGE_MAX = 200;
 const CONNECT_TIMEOUT_MS = 15_000;
 
 /** `text` without any of the secret values, cut short for a status line. */
-export const redact = (text: string, resolved: ResolvedMcpServer): string => {
+export const redact = (text: string, resolved: ResolvedMcpServer, more: string[] = []): string => {
   let out = text;
-  for (const value of [...Object.values(resolved.env), ...Object.values(resolved.headers)]) {
+  for (const value of [
+    ...Object.values(resolved.env),
+    ...Object.values(resolved.headers),
+    ...more,
+  ]) {
     if (value.length >= 4) out = out.split(value).join('***');
   }
   return out.length > MESSAGE_MAX ? `${out.slice(0, MESSAGE_MAX)}…` : out;
@@ -94,12 +105,19 @@ export const sdkConnect =
     transportFor: (
       server: McpServer,
       resolved: ResolvedMcpServer,
+      oauth?: OAuthSession,
     ) => Transport | Promise<Transport> = defaultTransport,
   ) =>
-  async (server: McpServer, resolved: ResolvedMcpServer): Promise<UpstreamClient> => {
+  async (
+    server: McpServer,
+    resolved: ResolvedMcpServer,
+    oauth?: OAuthSession,
+  ): Promise<UpstreamClient> => {
     const client = new Client({ name: 'modelboard', version: '1' });
     try {
-      await client.connect(await transportFor(server, resolved), { timeout: CONNECT_TIMEOUT_MS });
+      await client.connect(await transportFor(server, resolved, oauth), {
+        timeout: CONNECT_TIMEOUT_MS,
+      });
       const tools: McpProxiedTool[] = [];
       let cursor: string | undefined;
       do {
@@ -133,7 +151,11 @@ export const sdkConnect =
     }
   };
 
-function defaultTransport(server: McpServer, resolved: ResolvedMcpServer): Transport {
+function defaultTransport(
+  server: McpServer,
+  resolved: ResolvedMcpServer,
+  oauth?: OAuthSession,
+): Transport {
   if (server.transport === 'stdio') {
     return new StdioClientTransport({
       command: server.command ?? '',
@@ -144,6 +166,7 @@ function defaultTransport(server: McpServer, resolved: ResolvedMcpServer): Trans
   }
   return new StreamableHTTPClientTransport(new URL(server.url ?? ''), {
     requestInit: { headers: resolved.headers },
+    ...(oauth && { authProvider: oauth.provider, fetch: oauth.fetch }),
   });
 }
 
@@ -156,7 +179,10 @@ function defaultTransport(server: McpServer, resolved: ResolvedMcpServer): Trans
 export class McpProxy {
   readonly #d: McpProxyDeps;
   readonly #entries = new Map<string, Entry>();
-  readonly #failedAt = new Map<string, number>();
+  /** When a connection last failed, and the row version it failed with: an edit retries at once. */
+  readonly #failedAt = new Map<string, { at: number; version: string }>();
+  /** By server id: one OAuth session per row version, shared by the server's clients. */
+  readonly #oauth = new Map<string, { version: string; session: OAuthSession }>();
 
   constructor(deps: McpProxyDeps) {
     this.#d = deps;
@@ -218,7 +244,10 @@ export class McpProxy {
     }
     if (!entry) {
       const failed = this.#failedAt.get(key);
-      if (failed !== undefined && Date.parse(this.#d.now()) - failed < (this.#d.retryMs ?? 30_000))
+      if (
+        failed?.version === version &&
+        Date.parse(this.#d.now()) - failed.at < (this.#d.retryMs ?? 30_000)
+      )
         return null;
       const created: Entry = { version, client: this.#open(server, projectId), idle: undefined };
       entry = created;
@@ -232,20 +261,73 @@ export class McpProxy {
       this.#touch(key, entry);
       return client;
     } catch {
-      this.#failedAt.set(key, Date.parse(this.#d.now()));
+      this.#failedAt.set(key, { at: Date.parse(this.#d.now()), version });
       return null;
     }
   }
 
+  /**
+   * The OAuth session of an http + oauth server; undefined when it has no `oauth` secret. A new
+   * sign-in or sign-out changes the row, so it starts a new session.
+   */
+  #session(server: McpServer): OAuthSession | undefined {
+    if (server.oauthSecretId === null || !this.#d.oauthTokens) {
+      this.#oauth.delete(server.id);
+      return undefined;
+    }
+    const version = `${server.updatedAt}:${server.oauthSecretId}`;
+    const current = this.#oauth.get(server.id);
+    if (current?.version === version) return current.session;
+    const session: OAuthSession = new OAuthSession(server, server.oauthSecretId, {
+      tokens: this.#d.oauthTokens,
+      now: () => Date.parse(this.#d.now()),
+      onSignInNeeded: () => {
+        if (this.#oauth.get(server.id)?.session === session) void this.#signInNeeded(server);
+      },
+    });
+    this.#oauth.set(server.id, { version, session });
+    return session;
+  }
+
+  /** Leaves the server's tools out in every project until the owner signs in again. */
+  async #signInNeeded(server: McpServer): Promise<void> {
+    this.#d.logger.warn({ server: server.name }, 'MCP server needs a new sign-in');
+    for (const [key, entry] of this.#entries) {
+      if (key.startsWith(`${server.id}:`)) {
+        this.#entries.delete(key);
+        void this.#drop(entry);
+      }
+    }
+    await this.#report(server, 'needs_sign_in', null);
+  }
+
   async #open(server: McpServer, projectId: ProjectId): Promise<UpstreamClient> {
     let resolved: ResolvedMcpServer = { env: {}, headers: {} };
+    const oauth =
+      server.transport === 'http' && server.auth === 'oauth' ? this.#session(server) : undefined;
     try {
+      if (server.transport === 'http' && server.auth === 'oauth') {
+        if (!oauth) throw new NeedsSignInError();
+        await oauth.ready();
+      }
       resolved = await this.#d.resolve(server, projectId);
-      const client = await this.#d.connect(server, resolved);
+      const client = await this.#d.connect(server, resolved, oauth);
       await this.#report(server, 'connected', null);
       return client;
     } catch (err) {
-      const message = redact(err instanceof Error ? err.message : String(err), resolved);
+      if (
+        server.transport === 'http' &&
+        server.auth === 'oauth' &&
+        (!oauth || oauth.signInNeeded)
+      ) {
+        await this.#report(server, 'needs_sign_in', null);
+        throw new NeedsSignInError();
+      }
+      const message = redact(
+        err instanceof Error ? err.message : String(err),
+        resolved,
+        (await oauth?.secrets()) ?? [],
+      );
       this.#d.logger.warn({ server: server.name, message }, 'MCP server did not connect');
       await this.#report(server, 'error', message);
       throw new Error(message, { cause: err });

@@ -1,6 +1,7 @@
 import {
   AesGcmSecretCipher,
   loadSecretKeyFile,
+  makeMcpOAuthTokens,
   makeMcpServerUseCases,
   makeSecretUseCases,
   resolveMcpServerSecrets,
@@ -36,6 +37,7 @@ export const createMcpProxy = async (deps: {
       resolveMcpServerSecrets(server, projectId, (...a) => secrets.reveal(...a)),
     connect: sdkConnect(),
     setStatus: (status) => servers.setStatus(status),
+    oauthTokens: makeMcpOAuthTokens({ repos, secrets, clock }),
     logger,
     now: () => clock.now(),
   });
