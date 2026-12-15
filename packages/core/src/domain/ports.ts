@@ -30,6 +30,7 @@ import type {
   FileStat,
   ItemId,
   ItemKind,
+  McpServer,
   MachineId,
   PickupSnapshot,
   SecretMeta,
@@ -311,6 +312,14 @@ export interface SecretCipher {
   decrypt(envelope: string, aad: string): string;
 }
 
+export interface McpServerRepository {
+  list(): Promise<McpServer[]>;
+  findById(id: string): Promise<McpServer | undefined>;
+  /** Inserts, or updates the row with the same id. A name taken by another id in the scope throws. */
+  upsert(server: McpServer): Promise<void>;
+  remove(id: string): Promise<void>;
+}
+
 export interface PushRepository {
   list(): Promise<StoredPushSubscription[]>;
   /** Stores the subscription, replacing the one with the same endpoint. */
@@ -491,6 +500,7 @@ export interface Repositories {
   githubSummaries: GithubSummaryRepository;
   push: PushRepository;
   secrets: SecretRepository;
+  mcpServers: McpServerRepository;
   tasks: TaskRepository;
   taskDependencies: TaskDependencyRepository;
   asks: AskRepository;

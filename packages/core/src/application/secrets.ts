@@ -2,16 +2,7 @@ import type { ProjectId, SecretMeta, SetSecretInput } from '@modelboard/shared';
 import { ConflictError } from '../domain/errors.ts';
 import type { SecretCipher } from '../domain/ports.ts';
 import type { CoreDeps } from './deps.ts';
-
-/** SQLite and PostgreSQL word a unique violation differently; neither message holds a value. */
-const isUniqueViolation = (err: unknown): boolean => {
-  const e = err as { code?: unknown; message?: unknown } | null;
-  return (
-    e?.code === '23505' ||
-    e?.code === 'SQLITE_CONSTRAINT_UNIQUE' ||
-    (typeof e?.message === 'string' && /unique/i.test(e.message))
-  );
-};
+import { isUniqueViolation } from './unique-violation.ts';
 
 /** Only a process that loaded the master key builds these, so they are not part of `makeUseCases`. */
 export const makeSecretUseCases = ({
