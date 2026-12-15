@@ -1,5 +1,5 @@
-import { McpAuth, McpTransport } from '@modelboard/shared';
-import type { McpServer, ProjectId, Timestamp } from '@modelboard/shared';
+import { McpAuth, McpScope, McpTransport } from '@modelboard/shared';
+import type { McpServer, Timestamp } from '@modelboard/shared';
 import type { Kysely } from 'kysely';
 import type { McpServerRepository } from '../../domain/ports.ts';
 import type { Database } from '../db/schema.ts';
@@ -8,7 +8,7 @@ type Row = Database['mcp_servers'];
 
 const toServer = (r: Row): McpServer => ({
   id: r.id,
-  projectId: r.project_id as ProjectId | null,
+  scope: McpScope.parse(JSON.parse(r.scope)),
   name: r.name,
   transport: McpTransport.parse(r.transport),
   command: r.command,
@@ -47,7 +47,7 @@ export class KyselyMcpServerRepository implements McpServerRepository {
 
   async upsert(s: McpServer): Promise<void> {
     const fields = {
-      project_id: s.projectId,
+      scope: JSON.stringify(s.scope),
       name: s.name,
       transport: s.transport,
       command: s.command,

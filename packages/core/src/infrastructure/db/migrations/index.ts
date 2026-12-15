@@ -29,6 +29,7 @@ import * as secrets from './0027_secrets.ts';
 import * as mcpServers from './0028_mcp_servers.ts';
 import * as mcpServerStatus from './0029_mcp_server_status.ts';
 import * as projectDeleted from './0030_project_deleted.ts';
+import * as mcpServerScope from './0031_mcp_server_scope.ts';
 
 /**
  * SQLite's migrations. Static record: the production build is bundled, so migrations cannot be read
@@ -66,4 +67,5 @@ export const migrations: Record<string, Migration> = {
   '0028_mcp_servers': mcpServers,
   '0029_mcp_server_status': mcpServerStatus,
   '0030_project_deleted': projectDeleted,
+  '0031_mcp_server_scope': mcpServerScope,
 };

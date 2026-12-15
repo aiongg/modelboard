@@ -2,8 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { sql } from 'kysely';
 import type {
   BoardEvent,
+  McpServer,
   McpServerStatus,
   ProjectId,
   SetMcpServerInput,
@@ -13,6 +15,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   AesGcmSecretCipher,
   createRepositories,
+  effectiveMcpServers,
   loadSecretKeyFile,
   makeMcpServerUseCases,
   makeSecretUseCases,
@@ -34,7 +37,7 @@ const PROJECT = randomUUID() as ProjectId;
 const OTHER_PROJECT = randomUUID() as ProjectId;
 
 const http = (patch: Partial<SetMcpServerInput> = {}): SetMcpServerInput => ({
-  projectId: null,
+  scope: { kind: 'all' },
   name: 'docs',
   transport: 'http',
   command: null,
@@ -94,7 +97,7 @@ describe.each(testDialects)('MCP server use cases (%s)', (dialect) => {
     const { database, servers } = await setup();
     const id = randomUUID();
     const input = http({
-      projectId: PROJECT,
+      scope: { kind: 'projects', projectIds: [PROJECT] },
       name: 'local',
       transport: 'stdio',
       command: 'npx',
@@ -109,28 +112,59 @@ describe.each(testDialects)('MCP server use cases (%s)', (dialect) => {
     await database.close();
   });
 
-  it('lets a project server hide the global one of the same name', async () => {
+  it('selects projects by scope: all, listed, or a folder and below', async () => {
     const { database, servers } = await setup();
-    const globalDocs = randomUUID();
-    const projectDocs = randomUUID();
-    const globalOther = randomUUID();
-    const otherProjectDocs = randomUUID();
-    await servers.set(globalDocs, http({ name: 'docs' }));
-    await servers.set(globalOther, http({ name: 'search' }));
-    await servers.set(projectDocs, http({ name: 'docs', projectId: PROJECT }));
-    await servers.set(otherProjectDocs, http({ name: 'docs', projectId: OTHER_PROJECT }));
-    const ids = async (p?: ProjectId) => (await servers.list(p)).map((s) => s.id);
-    expect(await ids(PROJECT)).toEqual([projectDocs, globalOther]);
-    expect(await ids(OTHER_PROJECT)).toEqual([otherProjectDocs, globalOther]);
-    expect(await ids(randomUUID() as ProjectId)).toEqual([globalDocs, globalOther]);
-    expect(await ids()).toHaveLength(4);
+    const everywhere = randomUUID();
+    const listed = randomUUID();
+    const folder = randomUUID();
+    await servers.set(everywhere, http({ name: 'everywhere' }));
+    await servers.set(
+      listed,
+      http({ name: 'listed', scope: { kind: 'projects', projectIds: [PROJECT] } }),
+    );
+    await servers.set(
+      folder,
+      http({ name: 'folder', scope: { kind: 'folder', path: '/a/craft/' } }),
+    );
+    const project = async (path: string): Promise<ProjectId> => {
+      const id = randomUUID() as ProjectId;
+      const at = new Date().toISOString();
+      await sql`
+        insert into projects (id, path, open, created_at, last_opened_at, key)
+        values (${id}, ${path}, 1, ${at}, ${at}, ${path.slice(-2).toUpperCase()})
+      `.execute(database.db);
+      return id;
+    };
+    const inCraft = await project('/a/craft');
+    const below = await project('/a/craft/apps/../web');
+    const sibling = await project('/a/craft-apps');
+    const names = async (p: ProjectId) => (await servers.list(p)).map((s) => s.name);
+    expect(await names(inCraft)).toEqual(['everywhere', 'folder']);
+    expect(await names(below)).toEqual(['everywhere', 'folder']);
+    expect(await names(sibling)).toEqual(['everywhere']);
+    expect(await names(randomUUID() as ProjectId)).toEqual([]);
+    expect(await servers.list()).toHaveLength(3);
     await database.close();
+  });
+
+  it('keeps the effective list to one server per name when old rows share it', () => {
+    const row = (id: string, createdAt: string): McpServer => ({
+      ...http(),
+      id,
+      createdAt: createdAt as Timestamp,
+      updatedAt: createdAt as Timestamp,
+    });
+    const effective = effectiveMcpServers(
+      [row('b', '2026-02-01T00:00:00.000Z'), row('a', '2026-01-01T00:00:00.000Z')],
+      { id: PROJECT, path: '/x' },
+    );
+    expect(effective.map((s) => s.id)).toEqual(['a']);
   });
 
   it('stores a status only when it changes, and drops it with its server', async () => {
     const { database, servers, events } = await setup();
     const id = randomUUID();
-    await servers.set(id, http({ projectId: PROJECT }));
+    await servers.set(id, http());
     events.length = 0;
     const status = (patch: Partial<McpServerStatus> = {}): McpServerStatus => ({
       serverId: id,
@@ -144,7 +178,7 @@ describe.each(testDialects)('MCP server use cases (%s)', (dialect) => {
     await servers.setStatus(status({ checkedAt: '2030-01-01T00:00:00.000Z' as Timestamp }));
     await servers.setStatus(status({ serverId: randomUUID() }));
     expect(await servers.statuses()).toEqual([first]);
-    expect(events).toEqual([{ type: 'mcp_servers.changed', projectId: PROJECT }]);
+    expect(events).toEqual([{ type: 'mcp_servers.changed', projectId: null }]);
     const connected = status({ state: 'connected', message: null });
     await servers.setStatus(connected);
     expect(await servers.statuses()).toEqual([connected]);
@@ -154,11 +188,39 @@ describe.each(testDialects)('MCP server use cases (%s)', (dialect) => {
     await database.close();
   });
 
-  it('refuses a second server with the same name in a scope', async () => {
+  it('refuses a second server with the same name, whatever its scope', async () => {
     const { database, servers } = await setup();
     await servers.set(randomUUID(), http());
     await expect(servers.set(randomUUID(), http())).rejects.toThrow(/conflicts/);
-    await servers.set(randomUUID(), http({ projectId: PROJECT }));
+    await expect(
+      servers.set(randomUUID(), http({ scope: { kind: 'projects', projectIds: [PROJECT] } })),
+    ).rejects.toThrow(/conflicts/);
+    await servers.set(randomUUID(), http({ name: 'other' }));
+    await database.close();
+  });
+
+  it('replaces a stale status when a server is saved, and again on a check request', async () => {
+    const { database, servers } = await setup();
+    const id = randomUUID();
+    await servers.set(id, http({ auth: 'oauth' }));
+    await servers.setStatus({
+      serverId: id,
+      state: 'needs_sign_in',
+      message: null,
+      checkedAt: new Date().toISOString() as Timestamp,
+    });
+    await servers.set(id, http({ auth: 'api_key', headers: { Authorization: { secret: 'K' } } }));
+    expect(await servers.statuses()).toMatchObject([{ serverId: id, state: 'checking' }]);
+
+    await servers.setStatus({
+      serverId: id,
+      state: 'connected',
+      message: null,
+      checkedAt: new Date().toISOString() as Timestamp,
+    });
+    expect(await servers.checkNow(id)).toBe(true);
+    expect(await servers.statuses()).toMatchObject([{ state: 'checking' }]);
+    expect(await servers.checkNow(randomUUID())).toBe(false);
     await database.close();
   });
 

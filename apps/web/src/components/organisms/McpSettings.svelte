@@ -5,6 +5,8 @@
     formFromServer,
     mcpFormChanged,
     mcpStatusLabel,
+    projectsInFolder,
+    scopeLabel,
     type McpForm,
     type OAuthReturn,
   } from '../../lib/core/mcpForm.ts';
@@ -15,9 +17,11 @@
     servers: readonly McpServer[];
     loaded: boolean;
     error: string | null;
-    projects: readonly { id: ProjectId; label: string }[];
+    projects: readonly { id: ProjectId; key: string; label: string; path: string }[];
     /** The key of a project, for the scope of a server. */
     projectKey: (id: ProjectId) => string;
+    /** The hub's home folder, so paths in the list read as `~/…`. */
+    home: string;
     statusOf: (serverId: string) => McpServerStatus | undefined;
     /** Whether the server has a stored key. */
     hasKey: (serverId: string) => boolean;
@@ -32,6 +36,8 @@
     /** Rejects with the reason to show. `key` is empty when the field was left alone. */
     onSave: (form: McpForm, key: string) => Promise<void>;
     onToggle: (server: McpServer, on: boolean) => Promise<void>;
+    /** Asks the host to connect to the server again. */
+    onCheck: (id: string) => Promise<void>;
     onRemove: (id: string) => Promise<void>;
   }
 
@@ -41,6 +47,7 @@
     error,
     projects,
     projectKey,
+    home,
     statusOf,
     hasKey,
     drafts,
@@ -50,6 +57,7 @@
     onDisconnect,
     onSave,
     onToggle,
+    onCheck,
     onRemove,
   }: Props = $props();
 
@@ -169,6 +177,24 @@
     }
   }
 
+  async function check(server: McpServer) {
+    rowError = null;
+    try {
+      await onCheck(server.id);
+    } catch (e) {
+      rowError = errorMessage(e);
+    }
+  }
+
+  const sortedProjects = $derived([...projects].sort((a, b) => a.label.localeCompare(b.label)));
+  const folderMatches = $derived(form ? projectsInFolder(form.folder, projects) : []);
+
+  function toggleProject(id: ProjectId, on: boolean) {
+    if (!form) return;
+    const rest = form.projectIds.filter((p) => p !== id);
+    form.projectIds = on ? [...rest, id] : rest;
+  }
+
   const AUTH_LABEL = { none: 'No auth', api_key: 'API key', oauth: 'OAuth' } as const;
 </script>
 
@@ -197,13 +223,50 @@
 
       <label class="field">
         <span class="caption">Available in</span>
-        <select bind:value={form.projectId}>
-          <option value={null}>All projects</option>
-          {#each projects as project (project.id)}
-            <option value={project.id}>{project.label}</option>
-          {/each}
+        <select bind:value={form.scopeKind}>
+          <option value="all">All projects</option>
+          <option value="projects">Selected projects</option>
+          <option value="folder">Projects in a folder</option>
         </select>
       </label>
+
+      {#if form.scopeKind === 'projects'}
+        <fieldset class="projects">
+          <legend class="caption">Projects</legend>
+          {#each sortedProjects as project (project.id)}
+            <label class="check">
+              <input
+                type="checkbox"
+                checked={form.projectIds.includes(project.id)}
+                onchange={(event) => {
+                  toggleProject(project.id, event.currentTarget.checked);
+                }}
+              />
+              <span>{project.label}</span>
+            </label>
+          {/each}
+        </fieldset>
+      {:else if form.scopeKind === 'folder'}
+        <label class="field">
+          <span class="caption">Folder</span>
+          <input
+            bind:value={form.folder}
+            autocapitalize="none"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="/home/me/src"
+          />
+          <span class="help">
+            {#if form.folder.trim() === ''}
+              Every project whose folder is this one or inside it.
+            {:else if folderMatches.length === 0}
+              No project is in this folder yet.
+            {:else}
+              Matches: {folderMatches.map((p) => p.key).join(', ')}
+            {/if}
+          </span>
+        </label>
+      {/if}
 
       <label class="field">
         <span class="caption">Transport</span>
@@ -412,13 +475,21 @@
             <span class="text">
               <span class="name">{server.name}</span>
               <span class="meta">
-                {server.projectId === null ? 'All projects' : projectKey(server.projectId)} ·
+                {scopeLabel(server.scope, projectKey, home)} ·
                 {server.transport === 'http' ? 'HTTP' : 'stdio'} · {AUTH_LABEL[server.auth]} · {mcpStatusLabel(
                   server,
                   status,
                 )}
               </span>
             </span>
+          </button>
+          <button
+            type="button"
+            class="check-now"
+            disabled={status?.state === 'checking'}
+            onclick={() => void check(server)}
+          >
+            Check now
           </button>
           <input
             type="checkbox"
@@ -535,6 +606,27 @@
     white-space: normal;
   }
 
+  .check-now {
+    flex: none;
+    padding: 0 var(--space-2);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--color-ink-muted);
+    font: inherit;
+    font-size: var(--text-xs);
+    cursor: pointer;
+  }
+
+  .projects {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
   .switch {
     flex: none;
     width: 20px;
@@ -614,6 +706,7 @@
 
   .error {
     margin: 0;
+    white-space: pre-line;
     color: var(--color-danger, #c2413a);
     font-size: var(--text-sm);
   }

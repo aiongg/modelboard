@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import type { McpServerListResponse, McpServerStatus, Timestamp } from '@modelboard/shared';
+import type {
+  McpServerListResponse,
+  McpServerStatus,
+  ProjectId,
+  Timestamp,
+} from '@modelboard/shared';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { TestApp } from './helpers.ts';
@@ -14,7 +19,7 @@ afterEach(async () => {
 });
 
 const body = (patch: Record<string, unknown> = {}) => ({
-  projectId: null,
+  scope: { kind: 'all' },
   name: 'docs',
   transport: 'http',
   url: 'https://mcp.example.test/mcp',
@@ -57,10 +62,27 @@ describe('/api/mcp-servers', () => {
   it('lists the statuses of the servers it lists', async () => {
     const globalId = randomUUID();
     const projectServerId = randomUUID();
+    const projectId = randomUUID() as ProjectId;
+    const at = new Date().toISOString() as Timestamp;
+    await t.repos.projects.insert({
+      id: projectId,
+      path: '/work/app',
+      key: 'AP',
+      numberingProjectId: null,
+      taskKey: 'AP',
+      color: 'blue',
+      remotes: [],
+      machineId: null,
+      open: true,
+      tabIndex: 0,
+      deletedAt: null,
+      createdAt: at,
+      lastOpenedAt: at,
+    });
     await request(t.app).put(`/api/mcp-servers/${globalId}`).send(body()).expect(204);
     await request(t.app)
       .put(`/api/mcp-servers/${projectServerId}`)
-      .send(body({ projectId: randomUUID() }))
+      .send(body({ name: 'elsewhere', scope: { kind: 'folder', path: '/other' } }))
       .expect(204);
     const status = (serverId: string): McpServerStatus => ({
       serverId,
@@ -73,11 +95,8 @@ describe('/api/mcp-servers', () => {
     await t.repos.mcpServerStatus.set(status(projectServerId));
     const all = await request(t.app).get('/api/mcp-servers').expect(200);
     expect((all.body as McpServerListResponse).statuses).toHaveLength(2);
-    const elsewhere = await request(t.app)
-      .get('/api/mcp-servers')
-      .query({ projectId: randomUUID() })
-      .expect(200);
-    expect((elsewhere.body as McpServerListResponse).statuses).toEqual([globalStatus]);
+    const inProject = await request(t.app).get('/api/mcp-servers').query({ projectId }).expect(200);
+    expect((inProject.body as McpServerListResponse).statuses).toEqual([globalStatus]);
   });
 
   it('rejects a transport without its command or url, and a duplicate name', async () => {
@@ -91,5 +110,22 @@ describe('/api/mcp-servers', () => {
       .expect(400);
     await request(t.app).put(`/api/mcp-servers/${randomUUID()}`).send(body()).expect(204);
     await request(t.app).put(`/api/mcp-servers/${randomUUID()}`).send(body()).expect(409);
+  });
+
+  it('writes a "checking" status on save and on a check request', async () => {
+    const id = randomUUID();
+    await request(t.app).put(`/api/mcp-servers/${id}`).send(body()).expect(204);
+    await t.repos.mcpServerStatus.set({
+      serverId: id,
+      state: 'needs_sign_in',
+      message: null,
+      checkedAt: new Date().toISOString() as Timestamp,
+    });
+    await request(t.app)
+      .put(`/api/mcp-servers/${id}`)
+      .send(body({ auth: 'none' }))
+      .expect(204);
+    expect((await t.repos.mcpServerStatus.find(id))?.state).toBe('checking');
+    await request(t.app).post(`/api/mcp-servers/${randomUUID()}/check`).send({}).expect(404);
   });
 });

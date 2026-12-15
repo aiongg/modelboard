@@ -37,8 +37,12 @@ export type ConnectUpstream = (
 
 export interface McpProxyDeps {
   servers: () => Promise<McpServer[]>;
-  resolve: (server: McpServer, projectId: ProjectId) => Promise<ResolvedMcpServer>;
+  /** The project an agent works in; its folder decides which servers are in scope. */
+  project: (id: ProjectId) => Promise<{ id: ProjectId; path: string } | undefined>;
+  resolve: (server: McpServer, projectId: ProjectId | null) => Promise<ResolvedMcpServer>;
   connect: ConnectUpstream;
+  /** The servers whose status is `checking`: saved or asked for a check, not yet answered. */
+  pendingChecks?: () => Promise<McpServer[]>;
   setStatus: (status: McpServerStatus) => Promise<void>;
   /** The `oauth` secrets of OAuth servers; without them such servers need a sign-in. */
   oauthTokens?: Pick<McpOAuthTokens, 'read' | 'save'>;
@@ -182,6 +186,8 @@ export class McpProxy {
   /** When a connection last failed, and the row version it failed with: an edit retries at once. */
   readonly #failedAt = new Map<string, { at: number; version: string }>();
   /** By server id: one OAuth session per row version, shared by the server's clients. */
+  readonly #checking = new Set<string>();
+  #checkTimer: NodeJS.Timeout | undefined;
   readonly #oauth = new Map<string, { version: string; session: OAuthSession }>();
 
   constructor(deps: McpProxyDeps) {
@@ -222,19 +228,67 @@ export class McpProxy {
     }
   }
 
+  /**
+   * Connects to `server` now with a fresh connection and records the result as its status (the
+   * connection code reports it). The connection stays in the pool for the agents that follow.
+   * Secrets are global, so no project is needed.
+   */
+  async check(server: McpServer): Promise<void> {
+    const prefix = `${server.id}:`;
+    for (const [key, entry] of this.#entries) {
+      if (!key.startsWith(prefix)) continue;
+      this.#entries.delete(key);
+      void this.#drop(entry);
+    }
+    for (const key of this.#failedAt.keys()) if (key.startsWith(prefix)) this.#failedAt.delete(key);
+    await this.#client(server, null);
+  }
+
+  /** Checks every server that waits for it; one check at a time per server. */
+  async runChecks(): Promise<void> {
+    const waiting = (await this.#d.pendingChecks?.()) ?? [];
+    await Promise.all(
+      waiting
+        .filter((s) => !this.#checking.has(s.id))
+        .map(async (server) => {
+          this.#checking.add(server.id);
+          try {
+            await this.check(server);
+          } finally {
+            this.#checking.delete(server.id);
+          }
+        }),
+    );
+  }
+
+  /** Polls for servers to check, so a saved server gets a fresh status without an agent. */
+  watchChecks(everyMs = 2000): void {
+    if (this.#checkTimer || !this.#d.pendingChecks) return;
+    this.#checkTimer = setInterval(() => {
+      this.runChecks().catch((err: unknown) => {
+        this.#d.logger.warn({ err }, 'MCP status checks failed');
+      });
+    }, everyMs);
+    this.#checkTimer.unref();
+  }
+
   async close(): Promise<void> {
+    clearInterval(this.#checkTimer);
+    this.#checkTimer = undefined;
     const entries = [...this.#entries.values()];
     this.#entries.clear();
     await Promise.all(entries.map((e) => this.#drop(e)));
   }
 
   async #inEffect(projectId: ProjectId): Promise<McpServer[]> {
-    return effectiveMcpServers(await this.#d.servers(), projectId).filter((s) => s.enabled);
+    const project = await this.#d.project(projectId);
+    if (!project) return [];
+    return effectiveMcpServers(await this.#d.servers(), project).filter((s) => s.enabled);
   }
 
   /** The open connection, or null (logged and recorded as the server's status) when it fails. */
-  async #client(server: McpServer, projectId: ProjectId): Promise<UpstreamClient | null> {
-    const key = `${server.id}:${projectId}`;
+  async #client(server: McpServer, projectId: ProjectId | null): Promise<UpstreamClient | null> {
+    const key = `${server.id}:${projectId ?? ''}`;
     const version = server.updatedAt;
     let entry = this.#entries.get(key);
     if (entry && entry.version !== version) {
@@ -301,7 +355,7 @@ export class McpProxy {
     await this.#report(server, 'needs_sign_in', null);
   }
 
-  async #open(server: McpServer, projectId: ProjectId): Promise<UpstreamClient> {
+  async #open(server: McpServer, projectId: ProjectId | null): Promise<UpstreamClient> {
     let resolved: ResolvedMcpServer = { env: {}, headers: {} };
     const oauth =
       server.transport === 'http' && server.auth === 'oauth' ? this.#session(server) : undefined;
