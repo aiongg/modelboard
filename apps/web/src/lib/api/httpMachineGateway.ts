@@ -3,6 +3,7 @@ import {
   CreatePairingCodeResponse,
   HubLinkStatus,
   ListMachinesResponse,
+  MachineMovePreview,
   MachineSummary,
 } from '@modelboard/shared';
 import type { HubLinkGateway, MachineGateway } from '../ports/machines.ts';
@@ -22,6 +23,12 @@ export const createHttpMachineGateway = (http: HttpClient): MachineGateway => ({
   },
   createPairingCode() {
     return http.on(null).post(apiPaths.pairingCodes(), {}, CreatePairingCodeResponse);
+  },
+  movePreview(id) {
+    return http.on(null).get(`${apiPaths.machine(id)}/move/preview`, MachineMovePreview);
+  },
+  move(id) {
+    return http.on(null).post(`${apiPaths.machine(id)}/move`, {}, MachineSummary);
   },
 });
 

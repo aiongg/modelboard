@@ -3,6 +3,7 @@ import type {
   CreatePairingCodeResponse,
   HubLinkStatus,
   MachineId,
+  MachineMovePreview,
   MachineSummary,
   UpdateMachineInput,
 } from '@modelboard/shared';
@@ -14,6 +15,11 @@ import type {
  */
 export interface MachineRoutes {
   machineOf(id: string): MachineId | null;
+  /**
+   * Whether the hub holds `machine`'s data (runner mode): requests about it go to the hub's own
+   * paths, never through to the machine.
+   */
+  hubHolds(machine: MachineId | null): boolean;
   /** `ids` live on `machine`. */
   assign(machine: MachineId | null, ids: Iterable<string>): void;
   /** `ids` live where `anchor` lives, e.g. a new item on its board's machine. */
@@ -40,6 +46,10 @@ export interface MachineGateway {
   update(id: MachineId, input: UpdateMachineInput): Promise<MachineSummary>;
   /** A one-time code that pairs one more machine with this instance. */
   createPairingCode(): Promise<CreatePairingCodeResponse>;
+  /** What moving the machine's data to the hub would do, or why it can't start. */
+  movePreview(id: MachineId): Promise<MachineMovePreview>;
+  /** Starts the move; answers the machine with `move` set. Progress shows in `list`. */
+  move(id: MachineId): Promise<MachineSummary>;
 }
 
 /** This instance's own link to a hub, as a machine. Always about this instance, never a machine's. */
