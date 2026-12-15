@@ -49,7 +49,13 @@ describe('sdkToolsFor', () => {
     const loaded = tools
       .filter((t) => t._meta?.['anthropic/alwaysLoad'] === true)
       .map((t) => t.name);
-    expect(loaded.sort()).toEqual(['resource_create', 'task_close', 'task_create', 'task_message']);
+    expect(loaded.sort()).toEqual([
+      'close',
+      'resource_create',
+      'task_close',
+      'task_create',
+      'task_message',
+    ]);
   });
 });
 
