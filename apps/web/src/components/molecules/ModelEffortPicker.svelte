@@ -2,11 +2,12 @@
   import Check from '@lucide/svelte/icons/check';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import type { Effort, ModelOption } from '@modelboard/shared';
-  import { onDestroy, tick, type Snippet } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
-  import { undoTarget, type RunChoice } from '../../lib/core/configUndo.ts';
   import { shortModelLabel } from '../../lib/core/modelLabel.ts';
+  import type { RunChoice } from '../../lib/core/originalRun.ts';
   import ChipButton from '../atoms/ChipButton.svelte';
   import Icon from '../atoms/Icon.svelte';
   import Popover from '../atoms/Popover.svelte';
@@ -17,13 +18,12 @@
     models: readonly ModelOption[];
     /** Why the model can't be changed now, e.g. "m2 is offline": the chip is disabled. */
     blocked?: string | null | undefined;
+    /** What the chat started on; a reset button shows while the current choice differs. */
+    original?: RunChoice | null | undefined;
     onChange: (patch: { model?: string; effort?: Effort }) => void;
   }
 
-  let { model, effort, models, blocked = null, onChange }: Props = $props();
-
-  /** How long "Switched to … · Undo" shows after a change. */
-  const UNDO_MS = 6000;
+  let { model, effort, models, blocked = null, original = null, onChange }: Props = $props();
 
   /** Model ids listed in the menu itself, in this order; the rest are under Other. */
   const MAIN_MODELS = ['opus', 'fable', 'sonnet', 'haiku'];
@@ -40,33 +40,21 @@
   const otherModels = $derived(models.filter((m) => !MAIN_MODELS.includes(m.id)));
   const otherCurrent = $derived(otherModels.find((m) => m.id === model));
 
-  /** What Undo restores, while its notice shows. */
-  let undo = $state<RunChoice | null>(null);
-  let undoTimer: ReturnType<typeof setTimeout> | undefined;
-  // Hidden once the agent is back on it, whoever changed it.
-  const showUndo = $derived(undo !== null && (undo.model !== model || undo.effort !== effort));
+  const changed = $derived(
+    original !== null && (original.model !== model || original.effort !== effort),
+  );
+  const originalName = $derived(
+    original === null
+      ? ''
+      : (models.find((m) => m.id === original.model)?.displayName ?? original.model),
+  );
 
-  onDestroy(() => {
-    clearTimeout(undoTimer);
-  });
-
-  function change(patch: { model?: string; effort?: Effort }) {
-    undo = undoTarget({ model, effort }, patch, undo);
-    clearTimeout(undoTimer);
-    if (undo !== null) {
-      undoTimer = setTimeout(() => {
-        undo = null;
-      }, UNDO_MS);
-    }
-    onChange(patch);
-  }
-
-  function restore() {
-    if (undo === null) return;
-    const target = undo;
-    undo = null;
-    clearTimeout(undoTimer);
-    onChange({ model: target.model, effort: target.effort });
+  function reset() {
+    if (original === null) return;
+    onChange({
+      ...(original.model !== model && { model: original.model }),
+      ...(original.effort !== effort && { effort: original.effort }),
+    });
   }
 
   function close() {
@@ -111,7 +99,7 @@
   function pickModel(next: ModelOption) {
     flyout = null;
     if (next.id === model) return;
-    change({
+    onChange({
       model: next.id,
       ...(!next.efforts.includes(effort) && { effort: next.defaultEffort }),
     });
@@ -141,7 +129,7 @@
         aria-pressed={option === effort}
         onclick={() => {
           flyout = null;
-          if (option !== effort) change({ effort: option });
+          if (option !== effort) onChange({ effort: option });
         }}
       >
         <span>{option}</span>
@@ -211,11 +199,11 @@
       <Icon icon={ChevronDown} size={12} />
     </ChipButton>
     {#if blocked !== null}<span class="blocked">{blocked}</span>{/if}
-    {#if showUndo && blocked === null}
-      <span class="undo" role="status">
-        <span class="switched">Switched to {displayName} · {effort}</span>
-        <button type="button" class="undo-button" onclick={restore}>Undo</button>
-      </span>
+    {#if changed && original !== null && blocked === null}
+      {@const label = `Reset to ${originalName} · ${original.effort}`}
+      <button type="button" class="reset" title={label} aria-label={label} onclick={reset}>
+        <Icon icon={RotateCcw} size={14} />
+      </button>
     {/if}
   </span>
   <Popover {open} {anchor} above width="260px" label="Model and effort" flyouts onClose={close}>
@@ -265,36 +253,28 @@
     text-overflow: ellipsis;
   }
 
-  .anchor:has(.blocked, .undo) {
+  .anchor:has(.blocked, .reset) {
     align-items: center;
     gap: var(--space-1);
   }
 
-  .undo {
+  .reset {
     display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    min-width: 0;
-    font-size: var(--text-xs);
-  }
-
-  .switched {
-    overflow: hidden;
-    color: var(--color-ink-muted);
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-
-  .undo-button {
     flex: none;
-    min-height: 2rem;
-    padding: 0 var(--space-2);
+    align-items: center;
+    justify-content: center;
+    min-width: var(--control-size-sm);
+    min-height: var(--control-size-sm);
+    padding: 0;
     border: none;
+    border-radius: var(--radius-sm);
     background: none;
-    color: var(--color-accent);
-    font: inherit;
-    font-weight: 600;
+    color: var(--color-ink-muted);
     cursor: pointer;
+  }
+
+  .reset:hover {
+    color: var(--color-accent);
   }
 
   .blocked {

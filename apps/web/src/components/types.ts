@@ -1,3 +1,4 @@
+import type { RunChoice } from '../lib/core/originalRun.ts';
 import type { LucideProps } from '@lucide/svelte';
 import type { TextRun } from '../lib/core/history.ts';
 import type { NavPinDrop } from '../lib/core/navPins.ts';
@@ -144,6 +145,8 @@ export interface AgentChatData {
   readonly accounts: readonly Account[];
   /** Why the model and account can't be changed now, e.g. "m2 is offline"; null when they can. */
   readonly configBlocked: string | null;
+  /** The model and effort the chat started on, for the picker's reset button. */
+  readonly originalRun: RunChoice;
   /** Plan usage of an account here (`null`: the active one); null without a reading. */
   readonly planUsage: (account: string | null) => PlanUsage | null;
   /** Title of another agent, for "from <title>" on the messages it sent. */
