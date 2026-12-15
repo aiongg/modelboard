@@ -9,6 +9,7 @@ import {
 import { expect, it, vi } from 'vitest';
 import { createHttpClient } from '../api/httpClient.ts';
 import { createHttpSettingsGateway } from '../api/httpSettingsGateway.ts';
+import { accountGroups } from '../core/accountGroups.ts';
 import type { SaveQueue } from '../sync/saveQueue.ts';
 import type { AgentsStore } from './agentsStore.svelte.ts';
 import { ProjectChats } from './projectChats.svelte.ts';
@@ -95,4 +96,76 @@ it('gives a moved machine’s chats its own accounts and models, and no hub acco
   expect(op?.kind === 'createAgent' && op.input).not.toHaveProperty('account');
   // The hub's own chats keep its default.
   expect(settings.of(null).settings.defaultAccount).toBe('a');
+});
+
+it('sets only hub accounts as the default for new chats while a moved machine is present', async () => {
+  const writes: { path: string; body: unknown }[] = [];
+  let hub = { ...DEFAULT_SETTINGS };
+  const managed = (name: string, active: boolean) => ({
+    name,
+    email: null,
+    plan: null,
+    signedIn: true,
+    active,
+    login: null,
+  });
+  const fetch = vi.fn((path: string, init?: RequestInit) => {
+    if (init?.method === 'PATCH') {
+      const body: unknown = JSON.parse(String(init.body));
+      writes.push({ path, body });
+      hub = { ...hub, ...(body as Partial<typeof hub>) };
+    }
+    if (path === '/api/settings') return json({ settings: hub });
+    if (path === '/api/accounts') {
+      const picker = (name: string, active: boolean) => ({
+        name,
+        label: name,
+        identity: null,
+        signedIn: true,
+        active,
+      });
+      return json({ accounts: [picker('main', true), picker('work', false)] });
+    }
+    if (path === '/api/claude-accounts?machine=mac') {
+      return json({ accounts: [managed('a', true), managed('b', false)] });
+    }
+    if (path.startsWith('/api/models')) return json({ models: [model('opus')] });
+    return json({ retention: [] });
+  });
+  const http = createHttpClient({ fetch: fetch as unknown as typeof globalThis.fetch });
+  const settings = new SettingsStore(createHttpSettingsGateway(http));
+  settings.setHeld([mac]);
+  await settings.load();
+  await settings.loadHeld(mac);
+
+  // The new-chat default lists the hub's accounts only.
+  expect(settings.accounts.map((a) => a.name)).toEqual(['main', 'work']);
+  const answer = (accounts: ReturnType<typeof managed>[]) => ({
+    accounts,
+    loading: false,
+    error: null,
+  });
+  const groups = () =>
+    accountGroups({
+      instances: [
+        { machine: null, name: 'This computer', online: true },
+        { machine: mac, name: 'Mac', online: true, held: true },
+      ],
+      answers: new Map([
+        [null, answer([managed('main', true), managed('work', false)])],
+        [mac, answer([managed('a', true), managed('b', false)])],
+      ]),
+      settings: (machine) => settings.of(machine).settings,
+    });
+  // Only the hub's group offers a default choice.
+  expect(groups().map((g) => g.ownSettings)).toEqual([true, false]);
+
+  await settings.update({ defaultAccount: 'work' });
+
+  expect(writes).toEqual([{ path: '/api/settings', body: { defaultAccount: 'work' } }]);
+  expect(settings.settings.defaultAccount).toBe('work');
+  // The moved machine's chats still follow its active account.
+  const [, onMac] = groups();
+  expect(onMac?.followsActive).toBe(true);
+  expect(onMac?.rows?.find((r) => r.isDefault)?.name).toBe('a');
 });
