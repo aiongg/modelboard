@@ -60,7 +60,9 @@ const setup = (servers: McpServer[], broken: ReadonlySet<string> = new Set()) =>
     connect: sdkConnect(async (server, resolved) => {
       resolvedSeen.push(resolved);
       if (broken.has(server.name)) {
-        throw new Error(`cannot reach ${server.url ?? ''} with ${resolved.headers.Authorization}`);
+        throw new Error(
+          `cannot reach ${server.url ?? ''} with ${resolved.headers['Authorization']}`,
+        );
       }
       const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
       await upstream.server.connect(serverSide);
@@ -96,7 +98,7 @@ describe('McpProxy', () => {
     expect(outcome).toEqual({ text: 'hello Ed' });
     expect(upstream.calls).toEqual(['Ed']);
 
-    expect(resolvedSeen[0]?.headers.Authorization).toBe(`Bearer ${SECRET}`);
+    expect(resolvedSeen[0]?.headers['Authorization']).toBe(`Bearer ${SECRET}`);
     const visible = JSON.stringify({ servers, outcome, logs, statuses });
     expect(visible).not.toContain(SECRET);
     expect(statuses.at(-1)).toMatchObject({ state: 'connected', message: null });
