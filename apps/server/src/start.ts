@@ -253,6 +253,7 @@ export const startServer = async (
     },
     hubLink,
     peer,
+    outbox: repos.outbox,
     logger,
     staticDir: config.staticDir,
   });
@@ -270,8 +271,13 @@ export const startServer = async (
       new PeerRelay({ agents: useCases.agents, local: peer, machines, hubLink }),
       await writePeerSecret(peerFiles.secret),
       logger,
+      machines,
     ),
   );
+  // Once closing, each answer ends its connection: the host polls over one keep-alive connection.
+  peerApi.on('request', (_req, res) => {
+    if (!peerApi.listening) res.setHeader('connection', 'close');
+  });
   await listenOnSocket(peerApi, peerFiles.socket);
 
   let stopped: Promise<void> | null = null;
@@ -284,6 +290,7 @@ export const startServer = async (
     const closed = Promise.all([closeServer(server), closeServer(peerApi)]);
     hub.close();
     server.closeIdleConnections();
+    peerApi.closeIdleConnections();
     try {
       await closed;
     } finally {

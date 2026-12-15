@@ -187,6 +187,7 @@ export const buildTestApp = async (
     install,
     hubLink,
     peer,
+    outbox: repos.outbox,
     logger,
     staticDir,
   });
@@ -206,6 +207,7 @@ export const buildTestApp = async (
       new PeerRelay({ agents: useCases.agents, local: peer, machines, hubLink }),
       PEER_SECRET,
       logger,
+      machines,
     ),
     close: async () => {
       hubLink.close();

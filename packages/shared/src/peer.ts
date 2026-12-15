@@ -165,3 +165,45 @@ export type PeerMachine = z.infer<typeof PeerMachine>;
 
 export const PeerMachinesResponse = z.object({ machines: z.array(PeerMachine) });
 export type PeerMachinesResponse = z.infer<typeof PeerMachinesResponse>;
+
+/** How a paired machine runs: as a full instance, being moved, or as a runner for the hub's database. */
+export const MachineMode = z.enum(['instance', 'moving', 'runner']);
+export type MachineMode = z.infer<typeof MachineMode>;
+
+/** One write a machine captured, as `GET /api/runner/outbox` streams it (one JSON object per line). */
+export const OutboxOpWire = z.object({
+  seq: z.number().int().positive(),
+  id: z.string(),
+  tbl: z.string(),
+  op: z.string(),
+  key: z.string(),
+  row: z.record(z.string(), z.unknown()).nullable(),
+  schema: z.number().int().nonnegative().default(0),
+  at: z.string(),
+});
+export type OutboxOpWire = z.infer<typeof OutboxOpWire>;
+
+/** The body of `POST /api/runner/outbox/ack`: the hub applied every op up to `upTo`. */
+export const OutboxAckInput = z.object({ upTo: z.number().int().nonnegative() });
+export type OutboxAckInput = z.infer<typeof OutboxAckInput>;
+
+/** A paired machine as the hub's host sees it. */
+export const InternalMachine = z.object({
+  id: MachineId,
+  mode: MachineMode,
+  allowAgents: z.boolean(),
+  online: z.boolean(),
+});
+export type InternalMachine = z.infer<typeof InternalMachine>;
+export const InternalMachinesResponse = z.object({ machines: z.array(InternalMachine) });
+export type InternalMachinesResponse = z.infer<typeof InternalMachinesResponse>;
+
+/**
+ * Served on the peer api's socket, with the same Bearer secret, for the hub's agent host:
+ * `machines()` lists the paired machines, and `machine(id, path)` is `/api<path>` on that machine,
+ * passed over its link (body and response streamed).
+ */
+export const internalApiPaths = {
+  machines: () => '/internal/machines',
+  machine: (id: string, path: string) => `/internal/machines/${id}${path}`,
+} as const;

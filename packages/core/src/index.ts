@@ -124,6 +124,7 @@ export { NO_TRANSCRIPTS } from './infrastructure/no-transcripts.ts';
 export { NO_TEXT_SEARCH, RipgrepTextSearch } from './infrastructure/ripgrep-text-search.ts';
 export { FILE_SEARCH_MAX_LINES } from './application/files.ts';
 export { createRepositories, KyselyTransactionRunner } from './infrastructure/transaction.ts';
+export { KyselyMachineOutboxRepository } from './infrastructure/repositories/kysely-machine-outbox-repository.ts';
 export { KyselyOutboxRepository } from './infrastructure/repositories/kysely-outbox-repository.ts';
 export { MARK_KINDS } from './domain/ports.ts';
 export type { RepositoryLogger } from './infrastructure/repositories/kysely-board-item-repository.ts';

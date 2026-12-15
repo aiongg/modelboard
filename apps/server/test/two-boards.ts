@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, connect } from 'node:net';
 import type { AddressInfo, Server, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -81,6 +81,11 @@ export interface TwoBoards {
   /** Closes the link's TCP connections and refuses new ones until `restoreLink`. */
   cutLink(): void;
   restoreLink(): void;
+  /**
+   * Sets the machine's mode in the hub's paired-machines file and restarts the hub's API to read
+   * it, then waits for the link.
+   */
+  setMachineMode(mode: 'instance' | 'moving' | 'runner'): Promise<void>;
   /** Whether the hub lists the machine as online. */
   linkOnline(): Promise<boolean>;
   /** Waits until the hub lists the machine as online. */
@@ -181,6 +186,7 @@ class TestBoard implements Board {
   constructor(
     readonly name: BoardName,
     readonly dir: string,
+    private readonly outboxRefreshMs?: number,
   ) {
     this.#logger = pino({
       level: process.env['TWO_BOARDS_LOG'] ?? 'silent',
@@ -222,6 +228,7 @@ class TestBoard implements Board {
         logger: this.#logger.child({ service: 'host' }),
         database: this.database,
         runtime: this.runtime,
+        ...(this.outboxRefreshMs !== undefined && { outboxRefreshMs: this.outboxRefreshMs }),
       },
     );
   }
@@ -291,7 +298,9 @@ class TestBoard implements Board {
   }
 }
 
-export const startTwoBoards = async (): Promise<TwoBoards> => {
+export const startTwoBoards = async (
+  options: { outboxRefreshMs?: number } = {},
+): Promise<TwoBoards> => {
   const root = mkdtempSync(join(tmpdir(), 'mb-2b-'));
   const boards: TestBoard[] = [];
   let proxy: LinkProxy | null = null;
@@ -305,7 +314,7 @@ export const startTwoBoards = async (): Promise<TwoBoards> => {
     const make = async (name: BoardName): Promise<TestBoard> => {
       const dir = join(root, name === 'hub' ? 'h' : 'm');
       mkdirSync(dir);
-      const board = new TestBoard(name, dir);
+      const board = new TestBoard(name, dir, options.outboxRefreshMs);
       boards.push(board);
       await board.start();
       return board;
@@ -388,6 +397,15 @@ export const startTwoBoards = async (): Promise<TwoBoards> => {
         link.restore();
       },
       linkOnline,
+      setMachineMode: async (mode) => {
+        const file = join(hub.dir, 'paired-machines.json');
+        const { machines } = JSON.parse(readFileSync(file, 'utf8')) as {
+          machines: Record<string, unknown>[];
+        };
+        writeFileSync(file, JSON.stringify({ machines: machines.map((m) => ({ ...m, mode })) }));
+        await hub.restartApi();
+        await until('the machine link', linkOnline, 10_000);
+      },
       waitForLink: async (ms = WAIT_MS) => {
         await until('the machine link', linkOnline, ms);
       },

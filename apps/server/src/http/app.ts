@@ -3,6 +3,7 @@ import type {
   BoardSlotUseCases,
   GithubSummaryUseCases,
   HistoryUseCases,
+  OutboxRepository,
   UseCases,
 } from '@modelboard/core';
 import { NotFoundError } from '@modelboard/core';
@@ -23,6 +24,7 @@ import { createAuth, requireJsonForMutations } from './auth.ts';
 import type { ChatActivityFeed } from './chat-activity-feed.ts';
 import { errorHandler } from './errors.ts';
 import { machinesHandler } from './machines.ts';
+import { runnerRouter } from './runner.ts';
 import type { InstallFiles } from './pairing.ts';
 import { hubLinkRouter, pairingCodesRouter, pairRouter } from './pairing.ts';
 import { peerFromHubRouter, peerFromMachineRouter } from './peer.ts';
@@ -72,6 +74,8 @@ export interface AppDeps {
   hubLink: HubLink;
   /** This instance's agents, as agents on the hub or on paired machines reach them. */
   peer: LocalPeer;
+  /** This machine's outbox, served to its hub's host (`/api/runner/outbox`). */
+  outbox: OutboxRepository;
   logger: Logger;
   staticDir?: string | undefined;
 }
@@ -93,6 +97,7 @@ export const createApp = ({
   install,
   hubLink,
   peer,
+  outbox,
   logger,
   staticDir,
 }: AppDeps): Express => {
@@ -129,6 +134,7 @@ export const createApp = ({
     req.url = req.url.replace(/^\/workspaces(?=[/?]|$)/, '/projects');
     next();
   });
+  api.use('/runner', runnerRouter(outbox, auth.linked));
   api.use('/fs', fsRouter(useCases.fs));
   api.use('/projects/:projectId/commands', commandsRouter(useCases.projects, host));
   api.use('/projects/:projectId/files', filesRouter(useCases.files));

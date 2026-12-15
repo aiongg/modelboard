@@ -107,7 +107,7 @@ const unavailable = (name: string, reason: string): ApiHttpError =>
   new ApiHttpError('machine_unavailable', `${name} ${reason}`);
 
 /** Passes the request through as it comes: body and response are streamed, never buffered. */
-const passThrough = (
+export const passThrough = (
   links: MachineLinks,
   machine: { id: string; name: string },
   path: string,

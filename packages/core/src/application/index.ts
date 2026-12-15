@@ -13,6 +13,7 @@ import { makeSpawnAgents } from './spawn-agents.ts';
 import { makeTaskSessionUseCases } from './task-sessions.ts';
 import { makeTaskUseCases } from './tasks.ts';
 import { makeProjectUseCases } from './projects.ts';
+import { makeMachineOutboxUseCases } from './machine-outbox.ts';
 
 export const makeUseCases = (deps: CoreDeps) => ({
   projects: makeProjectUseCases(deps),
@@ -29,6 +30,7 @@ export const makeUseCases = (deps: CoreDeps) => ({
   push: makePushUseCases(deps),
   tasks: makeTaskUseCases(deps),
   taskSessions: makeTaskSessionUseCases(deps),
+  machineOutbox: makeMachineOutboxUseCases(deps),
 });
 
 export type UseCases = ReturnType<typeof makeUseCases>;

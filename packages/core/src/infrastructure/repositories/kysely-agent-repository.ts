@@ -5,6 +5,7 @@ import type {
   AgentId,
   AgentRuntimeFields,
   AgentStatus,
+  MachineId,
   TaskId,
   Timestamp,
   ProjectId,
@@ -364,6 +365,19 @@ export class KyselyAgentRepository implements AgentRepository {
       .set({ task_id: to, updated_at: updatedAt })
       .where('task_id', '=', from)
       .execute();
+  }
+
+  async machineOf(ids: readonly AgentId[]): Promise<Map<AgentId, MachineId | null>> {
+    const found = new Map<AgentId, MachineId | null>();
+    if (ids.length === 0) return found;
+    const rows = await this.db
+      .selectFrom('agents')
+      .innerJoin('projects', 'projects.id', 'agents.project_id')
+      .select(['agents.id as id', 'projects.machine_id as machine_id'])
+      .where('agents.id', 'in', ids)
+      .execute();
+    for (const r of rows) found.set(r.id as AgentId, r.machine_id);
+    return found;
   }
 
   async updateRuntime(
