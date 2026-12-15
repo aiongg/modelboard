@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { BackgroundTask } from '@modelboard/shared';
-import { backgroundRows, chipSummary, taskElapsed, taskLabel, taskProgress } from './backgroundTasks.ts';
+import {
+  backgroundRows,
+  chipSummary,
+  taskElapsed,
+  taskLabel,
+  taskProgress,
+} from './backgroundTasks.ts';
 
 const task = (taskId: string, description = ''): BackgroundTask =>
   ({
@@ -41,7 +47,9 @@ describe('backgroundRows', () => {
   it('describes a sub-agent by its summary, else by its last tool and call count', () => {
     const base = task('a');
     expect(taskProgress({ ...base, summary: 'Reading the tests' })).toBe('Reading the tests');
-    expect(taskProgress({ ...base, lastToolName: 'Bash', toolUses: 12 })).toBe('Bash · 12 tool calls');
+    expect(taskProgress({ ...base, lastToolName: 'Bash', toolUses: 12 })).toBe(
+      'Bash · 12 tool calls',
+    );
     expect(taskProgress({ ...base, lastToolName: 'Read', toolUses: 1 })).toBe('Read · 1 tool call');
     expect(taskProgress(base)).toBe('');
   });

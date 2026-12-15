@@ -4,7 +4,12 @@
   import Cog from '@lucide/svelte/icons/cog';
   import Terminal from '@lucide/svelte/icons/terminal';
   import type { BackgroundTask } from '@modelboard/shared';
-  import { chipSummary, taskElapsed, taskLabel, taskProgress } from '../../lib/core/backgroundTasks.ts';
+  import {
+    chipSummary,
+    taskElapsed,
+    taskLabel,
+    taskProgress,
+  } from '../../lib/core/backgroundTasks.ts';
   import Icon from '../atoms/Icon.svelte';
   import Spinner from '../atoms/Spinner.svelte';
 

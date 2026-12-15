@@ -1449,7 +1449,7 @@ export class SessionManager {
     const calls = await this.#d.transcripts.listRecent(agentId, LOOKUP_ENTRIES, ['tool_call']);
     const found = findBackgroundTask([...calls, ...this.#d.records.liveEntries(agentId)], taskId);
     const task = state.tasks.get(taskId);
-    if (!found || !task || task.description !== '') return;
+    if (!found || task?.description !== '') return;
     state.tasks.set(taskId, {
       ...task,
       kind: found.kind,

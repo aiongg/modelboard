@@ -397,7 +397,7 @@ describe('SessionManager', () => {
     await listed([]);
   });
 
-  it('stores a sub-agent\'s progress, at most once per interval', async () => {
+  it("stores a sub-agent's progress, at most once per interval", async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       const t = await setup();
@@ -459,7 +459,12 @@ describe('SessionManager', () => {
             { command: 'pnpm test\n--watch', description: 'Run engine tests' },
             'Command running in background with ID: bx1',
           ),
-          call('tu-8', 'Bash', { command: 'sleep 9' }, 'Command running in background with ID: bx2'),
+          call(
+            'tu-8',
+            'Bash',
+            { command: 'sleep 9' },
+            'Command running in background with ID: bx2',
+          ),
         ]),
     };
     const t = await setup(6, reader);

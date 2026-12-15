@@ -46,7 +46,8 @@ export const taskProgress = (
   task: Pick<BackgroundTask, 'summary' | 'lastToolName' | 'toolUses'>,
 ): string => {
   if (task.summary.trim() !== '') return task.summary.trim();
-  const calls = task.toolUses > 0 ? `${task.toolUses} tool ${task.toolUses === 1 ? 'call' : 'calls'}` : '';
+  const calls =
+    task.toolUses > 0 ? `${task.toolUses} tool ${task.toolUses === 1 ? 'call' : 'calls'}` : '';
   return [task.lastToolName, calls].filter((part) => part).join(' · ');
 };
 

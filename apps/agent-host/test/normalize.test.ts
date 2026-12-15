@@ -424,7 +424,7 @@ describe('SdkNormalizer', () => {
     ]);
   });
 
-  it('reports a sub-agent\'s progress', () => {
+  it("reports a sub-agent's progress", () => {
     const n = new SdkNormalizer(newId);
     const out = run(n, [
       sdk({
