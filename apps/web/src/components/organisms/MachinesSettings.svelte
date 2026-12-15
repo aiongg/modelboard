@@ -1,6 +1,11 @@
 <script lang="ts">
-  import type { CreatePairingCodeResponse, MachineSummary } from '@modelboard/shared';
+  import type {
+    CreatePairingCodeResponse,
+    MachineMovePreview,
+    MachineSummary,
+  } from '@modelboard/shared';
   import { copyText } from '../../lib/actions/copyText.ts';
+  import { moveCounts, moveJoins, moveStatus } from '../../lib/core/machineMove.ts';
   import { formatCountdown, installCommand } from '../../lib/core/pairing.ts';
   import Button from '../atoms/Button.svelte';
   import Dialog from '../atoms/Dialog.svelte';
@@ -31,6 +36,10 @@
     onAllowAgents: (machine: MachineSummary, allow: boolean) => void;
     /** Resolves once the hub has answered. */
     onRemove: (machine: MachineSummary) => Promise<unknown>;
+    /** What moving the machine's data here would do; null when the hub did not answer. */
+    onMovePreview: (machine: MachineSummary) => Promise<MachineMovePreview | null>;
+    /** Starts the move; resolves to whether the hub took it. */
+    onMove: (machine: MachineSummary) => Promise<boolean>;
   }
 
   let {
@@ -49,6 +58,8 @@
     onRename,
     onAllowAgents,
     onRemove,
+    onMovePreview,
+    onMove,
   }: Props = $props();
 
   let now = $state(Date.now());
@@ -120,6 +131,24 @@
     await onRemove(removing);
     removing = null;
   }
+
+  let moving = $state.raw<MachineSummary | null>(null);
+  let preview = $state.raw<MachineMovePreview | null>(null);
+  let previewing = $state(false);
+  const moveBusy = $derived(moving !== null && busy.has(moving.id));
+  async function startMove(machine: MachineSummary) {
+    moving = machine;
+    preview = null;
+    previewing = true;
+    const answer = await onMovePreview(machine);
+    if (moving !== machine) return;
+    preview = answer;
+    previewing = false;
+  }
+  async function confirmMove() {
+    if (moving === null || moveBusy || !preview || preview.refusal) return;
+    if (await onMove(moving)) moving = null;
+  }
 </script>
 
 <div class="settings">
@@ -140,6 +169,7 @@
   {:else}
     <ul class="list">
       {#each machines as machine (machine.id)}
+        {@const status = moveStatus(machine)}
         <li class="row">
           <StatusDot tone={machine.online ? 'ok' : 'idle'} />
           <div class="info">
@@ -178,6 +208,21 @@
               {machine.online ? 'Online' : 'Offline: its projects are unavailable until it returns'}
               {#if machine.release}· release {machine.release}{/if}
             </span>
+            {#if status}
+              <span class={status.done ? 'meta' : 'move'} role="status">{status.text}</span>
+              {#if status.error}<span class="error">{status.error}</span>{/if}
+            {/if}
+            {#if machine.mode === 'instance' && machine.online}
+              <div class="actions">
+                <Button
+                  variant="outline"
+                  disabled={busy.has(machine.id)}
+                  onclick={() => void startMove(machine)}
+                >
+                  Move {machine.name}'s data here
+                </Button>
+              </div>
+            {/if}
             <label class="check">
               <input
                 type="checkbox"
@@ -296,6 +341,62 @@
   </Dialog>
 {/if}
 
+{#if moving}
+  <Dialog
+    open
+    placement="confirm"
+    label={`Move ${moving.name}'s data here`}
+    onClose={() => {
+      moving = null;
+    }}
+  >
+    {#if previewing}
+      <p class="hint">Asking {moving.name} what it holds…</p>
+    {:else if preview === null}
+      <p class="error" role="alert">Could not ask {moving.name}{error ? `: ${error}` : '.'}</p>
+    {:else}
+      {@const counts = moveCounts(preview)}
+      {@const joins = moveJoins(preview)}
+      {#if counts}<p class="confirm">{counts} move to this board.</p>{/if}
+      {#if joins.length > 0}
+        <p class="confirm">
+          These join a project here and get new task numbers; old keys still work:
+        </p>
+        <ul class="joins">
+          {#each joins as join (join)}<li>{join}</li>{/each}
+        </ul>
+      {/if}
+      {#if preview.refusal}
+        <p class="error" role="alert">Can't move now: {preview.refusal}</p>
+      {:else}
+        <p class="confirm">
+          {moving.name} restarts and pauses for a minute or two; running agents keep going. After the
+          move, going back loses what was written here since.
+        </p>
+      {/if}
+    {/if}
+    <div class="actions">
+      <Button
+        size="lg"
+        variant="outline"
+        onclick={() => {
+          moving = null;
+        }}
+      >
+        Cancel
+      </Button>
+      <Button
+        size="lg"
+        variant="primary"
+        disabled={moveBusy || previewing || !preview || preview.refusal !== undefined}
+        onclick={confirmMove}
+      >
+        Move
+      </Button>
+    </div>
+  </Dialog>
+{/if}
+
 <style>
   .settings {
     display: flex;
@@ -321,6 +422,18 @@
     margin: 0;
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
+  }
+
+  .move {
+    margin: 0;
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+  }
+
+  .joins {
+    margin: 0;
+    padding-left: var(--space-4);
+    font-size: var(--text-sm);
   }
 
   .error {
