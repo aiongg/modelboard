@@ -34,6 +34,25 @@ const exists = async (path: string): Promise<boolean> => {
   }
 };
 
+/**
+ * The config dir a session on `account` runs in. A null account is the machine's active one, as
+ * the account list marks it; null (Claude's default dir) when none is active or the list fails.
+ */
+export const sessionConfigDir = async (
+  accounts: AccountDirectory,
+  account: string | null,
+  logger: Pick<Logger, 'warn'>,
+): Promise<string | null> => {
+  if (account !== null) return accounts.configDir(account);
+  try {
+    const active = (await accounts.list()).find((a) => a.active);
+    return active === undefined ? null : await accounts.configDir(active.name);
+  } catch (err) {
+    logger.warn({ err }, 'finding the active account failed');
+    return null;
+  }
+};
+
 /** Every Claude config directory a session file may be in: the default one, then each account's. */
 export const accountConfigDirs = async (
   accounts: AccountDirectory,

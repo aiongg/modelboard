@@ -142,6 +142,22 @@ export class SettingsStore {
   }
 
   /**
+   * Reads the accounts agents on `machine` (null: this instance) pick from again, so the active
+   * one is current. A failed read keeps the last.
+   */
+  async refreshAccounts(machine: MachineId | null): Promise<void> {
+    if (machine !== null) {
+      await (this.#held.has(machine) ? this.loadHeld(machine) : this.loadMachine(machine));
+      return;
+    }
+    try {
+      this.accounts = await this.#gateway.listAccounts();
+    } catch (error) {
+      console.warn('Accounts failed to load', error);
+    }
+  }
+
+  /**
    * The settings that apply to agents on `machine`; `null` is this instance. A machine whose data
    * the hub holds has the hub's settings with that machine's accounts and models.
    */

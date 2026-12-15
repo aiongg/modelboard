@@ -40,6 +40,7 @@ import {
   worksInBackground,
 } from '@modelboard/shared';
 import type {
+  Account,
   Agent,
   AgentEntry,
   AgentId,
@@ -103,10 +104,12 @@ const setup = async (maxRunning = 6) => {
   bus.subscribe((e) => {
     if ('event' in e) events.push(e);
   });
+  const accountList: Account[] = [
+    { name: 'b', label: 'b', identity: null, signedIn: null, active: false },
+  ];
   const accounts = {
-    list: () =>
-      Promise.resolve([{ name: 'b', label: 'b', identity: null, signedIn: null, active: false }]),
-    configDir: () => Promise.resolve(join(home, 'acct-b')),
+    list: () => Promise.resolve(accountList),
+    configDir: (name: string) => Promise.resolve(join(home, `acct-${name}`)),
   };
   const useCases = makeUseCases({
     repos,
@@ -228,6 +231,7 @@ const setup = async (maxRunning = 6) => {
   };
   return {
     db,
+    accountList,
     signals,
     turnSent,
     records,
@@ -1387,6 +1391,27 @@ describe('SessionManager', () => {
     expect(existsSync(transcriptPath(join(home, 'acct-b'), join(home, 'proj'), 'sess-1'))).toBe(
       true,
     );
+  });
+
+  it('runs an agent with no account on the machine’s active account, at each session start', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    expect(agent.account).toBeNull();
+    await t.send(agent.id, 'first');
+    const first = await t.turnSent(0);
+    expect(first.spec).toMatchObject({ configDir: null });
+    first.endTurn();
+    await t.statusIs(agent.id, 'idle');
+
+    // The machine's active account changes; the next session starts there.
+    t.accountList.push({ name: 'c', label: 'c', identity: null, signedIn: true, active: true });
+    const now = new Date().toISOString() as Timestamp;
+    await t.repos.agents.updateConfig(agent.id, { ...agent, effort: 'low' }, now);
+    await t.manager.reloadConfig(agent.id);
+    expect(first.closed).toBe(true);
+    await t.send(agent.id, 'second');
+    expect((await t.turnSent(1)).spec).toMatchObject({ configDir: join(home, 'acct-c') });
+    expect((await t.agentOf(agent.id)).account).toBeNull();
   });
 
   it('shows everything streamed mid-turn, then moves it to its file positions', async () => {

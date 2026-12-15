@@ -14,16 +14,25 @@
     planUsage?: ((account: string | null) => PlanUsage | null) | undefined;
     /** Why no account can be picked now, e.g. "m2 is offline": shown instead of the list. */
     blocked?: string | null | undefined;
+    /** Offer "Active account"; off, only named accounts are listed while there are any. */
+    followActive?: boolean;
     /** An account was picked, the current one included. */
     onPick: (account: string | null) => void;
   }
 
-  let { account, accounts, planUsage = () => null, blocked = null, onPick }: Props = $props();
+  let {
+    account,
+    accounts,
+    planUsage = () => null,
+    blocked = null,
+    followActive = true,
+    onPick,
+  }: Props = $props();
 
   /** The list shows inside menus, so it mounts as it opens: reset times count from then. */
   const now = Date.now();
   const headingId = $props.id();
-  const choices = $derived(accountChoices(accounts));
+  const choices = $derived(accountChoices(accounts, followActive));
 </script>
 
 <div class="accounts">

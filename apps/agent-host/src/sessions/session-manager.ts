@@ -59,7 +59,12 @@ import { TurnProtocol } from './turn-protocol.ts';
 import type { TurnEnd } from './turn-protocol.ts';
 import type { CurrentSession, MarkAnchor, SessionFiles } from './session-files.ts';
 import { mergeTranscript, toTranscriptMark } from './transcript-merge.ts';
-import { accountConfigDirs, ensureTranscript, transcriptPath } from './transcripts.ts';
+import {
+  accountConfigDirs,
+  ensureTranscript,
+  sessionConfigDir,
+  transcriptPath,
+} from './transcripts.ts';
 import type { TurnSlotSource } from './turn-slots.ts';
 
 /** How long an interrupted turn may take to wind down before its session is closed. */
@@ -628,7 +633,7 @@ export class SessionManager {
     const changes: string[] = [];
     if (agent.effort !== before.effort) changes.push(`Effort changed to ${agent.effort}.`);
     if (agent.account !== before.account) {
-      changes.push(`Account changed to ${agent.account ?? 'the default account'}.`);
+      changes.push(`Account changed to ${agent.account ?? 'the active account'}.`);
     }
     if (changes.length > 0) {
       await this.#notice(agentId, state, changes.join(' '));
@@ -1047,7 +1052,7 @@ export class SessionManager {
     }
     const project = await repos.projects.findById(agent.projectId);
     if (!project) throw new NotFoundError('project', agent.projectId);
-    const configDir = agent.account === null ? null : await accounts.configDir(agent.account);
+    const configDir = await sessionConfigDir(accounts, agent.account, this.#d.logger);
     const targetDir = configDir ?? defaultConfigDir;
     let resume = agent.claudeSessionId;
     if (forHandoff && resume === null) throw new Error('The chat has no conversation to hand off');
