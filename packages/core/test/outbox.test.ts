@@ -45,6 +45,7 @@ const setup = async () => {
     machineId: null,
     open: true,
     tabIndex: 0,
+    deletedAt: null,
     createdAt: time(0),
     lastOpenedAt: time(0),
   });

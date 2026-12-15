@@ -25,6 +25,8 @@ export interface ProjectsTable {
   numbering_project_id: Generated<string | null>;
   /** JSON array of strings. */
   remotes: Generated<string | null>;
+  /** See migration 0029. */
+  deleted_at: Generated<string | null>;
 }
 
 export interface BoardsTable {

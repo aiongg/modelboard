@@ -25,6 +25,7 @@ export const SNAPSHOT_TABLES = [
       'machine_id',
       'numbering_project_id',
       'remotes',
+      'deleted_at',
     ],
   },
   { name: 'boards', key: ['id'], columns: ['id', 'project_id', 'created_at', 'updated_at'] },

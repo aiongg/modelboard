@@ -33,8 +33,19 @@ export class ProjectsStore {
   /** The project the route shows; set by the shell page. */
   activeId = $state<ProjectId | null>(null);
 
+  /**
+   * Projects the owner has not deleted. Deleted ones stay in `all`, so history and search that
+   * name them still resolve, but they show nowhere else.
+   */
+  readonly live = $derived([...this.all.values()].filter((p) => !p.deletedAt));
+
   /** Manual links, from this instance's settings; set by the app. */
   links = $state.raw<Readonly<Record<string, ProjectLink | undefined>>>({});
+  /**
+   * Called with a folder of a deleted project, which has just been opened again. The app
+   * sets it to make the folder a project of its own.
+   */
+  onRestored: ((id: ProjectId) => Promise<void>) | null = null;
   /** Names of the machines, by id, for labels; set by the app. */
   machineNames = $state.raw<Readonly<Record<string, string | undefined>>>({});
 
@@ -44,16 +55,16 @@ export class ProjectsStore {
    * instance's folder when the group has one.
    */
   readonly groups = $derived.by((): ReadonlyMap<ProjectId, ProjectGroup> => {
-    const here = new SvelteSet([...this.all.keys()].filter((id) => this.computerOf(id) === null));
-    return groupProjects([...this.all.values()], this.links, here);
+    const here = new SvelteSet([...this.live].filter((p) => p.machineId === null).map((p) => p.id));
+    return groupProjects(this.live, this.links, here);
   });
   /** One project per group, most recently opened first. */
   readonly shown = $derived(
-    byRecent(this.all.values()).filter((p) => this.groups.get(p.id)?.primary === p.id),
+    byRecent(this.live).filter((p) => this.groups.get(p.id)?.primary === p.id),
   );
 
-  readonly tabs = $derived(openTabs(this.all.values()));
-  readonly recent = $derived(byRecent(this.all.values()));
+  readonly tabs = $derived(openTabs(this.live));
+  readonly recent = $derived(byRecent(this.live));
   /** Labels are made unique per machine: the machine badge tells the rest apart. */
   readonly #labels = $derived.by(() => {
     const labels = new SvelteMap<MachineId | null, Map<string, string>>();
@@ -161,8 +172,36 @@ export class ProjectsStore {
    */
   async openPath(path: string, machine: MachineId | null = null): Promise<Project> {
     const project = await this.#gateway.openProject({ id: newProjectId(), path }, machine);
+    const before = this.all.get(project.id);
     this.all.set(project.id, project);
+    // A folder of a deleted project starts as a project of its own, whatever it was combined
+    // with; adding it to a project links it again after this.
+    if (before?.deletedAt) {
+      await this.onRestored?.(project.id);
+    }
     return project;
+  }
+
+  /**
+   * Deletes the project `id` stands for, all its folders. Shows it at once; rejects with the
+   * server's reason (open tasks, running chats) and puts it back.
+   */
+  async deleteProject(id: ProjectId): Promise<void> {
+    const ids = this.membersOf(id);
+    const before = ids.flatMap((m) => {
+      const p = this.all.get(m);
+      return p ? [p] : [];
+    });
+    const at = nowTimestamp();
+    for (const p of before) {
+      this.all.set(p.id, { ...p, open: false, tabIndex: null, deletedAt: at });
+    }
+    try {
+      for (const p of await this.#gateway.deleteProjects(ids)) this.all.set(p.id, p);
+    } catch (error) {
+      for (const p of before) this.all.set(p.id, p);
+      throw error;
+    }
   }
 
   /**
@@ -173,6 +212,9 @@ export class ProjectsStore {
   applyListed(listed: readonly Project[]): void {
     for (const w of listed) {
       const known = this.all.get(w.id);
+      if (known && known.deletedAt !== w.deletedAt) {
+        this.all.set(w.id, { ...known, deletedAt: w.deletedAt });
+      }
       if (known && (known.open || !w.open)) continue;
       this.all.set(w.id, w);
     }

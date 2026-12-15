@@ -92,6 +92,12 @@ export const Project = z.preprocess(
     open: z.boolean(),
     /** Tab position among open projects; null when closed. */
     tabIndex: z.number().int().min(0).nullable(),
+    /**
+     * When the owner deleted the project this folder belongs to: it shows nowhere, but its tasks,
+     * chats and search entries stay. Opening the folder again clears it. Defaults to null
+     * because workers on an earlier release send projects without it.
+     */
+    deletedAt: Timestamp.nullable().default(null),
     createdAt: Timestamp,
     lastOpenedAt: Timestamp,
   }),

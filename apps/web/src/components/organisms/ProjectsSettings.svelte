@@ -14,6 +14,8 @@
     path: string;
     key: string;
     color: ProjectColor;
+    /** Why the project cannot be deleted now (`3 open tasks`); null when it can. */
+    deleteBlock: string | null;
     /** Every folder of the project, on any machine; more than one when combined. */
     folders: readonly { id: ProjectId; path: string; machineName: string | null }[];
   }
@@ -26,9 +28,27 @@
     onCombine: (id: ProjectId, target: ProjectId) => void;
     /** Takes a folder out of the project it is combined into, or matched into by its remote. */
     onSeparate: (id: ProjectId) => void;
+    /** Deletes the project; its closed tasks and chats stay searchable. */
+    onDelete: (id: ProjectId) => Promise<void>;
   }
 
-  let { projects, onSave, onCombine, onSeparate }: Props = $props();
+  let { projects, onSave, onCombine, onSeparate, onDelete }: Props = $props();
+
+  /** The project whose delete is waiting for a confirm. */
+  let confirming = $state<ProjectId | null>(null);
+
+  async function run(id: ProjectId, action: () => Promise<void>) {
+    busy = id;
+    errors[id] = undefined;
+    try {
+      await action();
+    } catch (error) {
+      errors[id] = errorMessage(error);
+    } finally {
+      busy = null;
+      confirming = null;
+    }
+  }
 
   /** Keys typed and not saved yet, by project. */
   let drafts = $state<Record<string, string | undefined>>({});
@@ -149,6 +169,44 @@
           </select>
         </label>
       {/if}
+      <div class="delete">
+        {#if confirming === project.id}
+          <span class="confirm">Delete {project.label}? Its closed tasks stay searchable.</span>
+          <button
+            type="button"
+            class="danger"
+            disabled={busy === project.id}
+            onclick={() => {
+              void run(project.id, () => onDelete(project.id));
+            }}
+          >
+            Delete
+          </button>
+          <button
+            type="button"
+            class="link"
+            onclick={() => {
+              confirming = null;
+            }}
+          >
+            Cancel
+          </button>
+        {:else}
+          <button
+            type="button"
+            class="danger"
+            disabled={busy === project.id || project.deleteBlock !== null}
+            onclick={() => {
+              confirming = project.id;
+            }}
+          >
+            Delete project
+          </button>
+          {#if project.deleteBlock}<span class="reason">
+              Can't delete: {project.deleteBlock}.
+            </span>{/if}
+        {/if}
+      </div>
       {#if errors[project.id]}
         <p class="error" role="alert">{errors[project.id]}</p>
       {/if}
@@ -223,6 +281,39 @@
     font: inherit;
     text-decoration: underline;
     cursor: pointer;
+  }
+
+  .reason {
+    margin: 0;
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+  }
+
+  .delete {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .confirm {
+    font-size: var(--text-sm);
+  }
+
+  .danger {
+    padding: var(--space-1) var(--space-3);
+    border: 1px solid var(--color-danger, #c2413a);
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--color-danger, #c2413a);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .danger:disabled {
+    border-color: var(--color-border-strong);
+    color: var(--color-ink-muted);
+    cursor: default;
   }
 
   .combine {

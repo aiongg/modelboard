@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sortProjectRows } from './projectRows.ts';
+import { deleteBlock, sortProjectRows } from './projectRows.ts';
 
 describe('sortProjectRows', () => {
   it('orders projects by label, ignoring case, and folders by machine, then path', () => {
@@ -23,5 +23,13 @@ describe('sortProjectRows', () => {
       'mac/a',
       'mac/b',
     ]);
+  });
+});
+
+describe('delete reason', () => {
+  it('names what blocks deleting a project, or null when nothing does', () => {
+    expect(deleteBlock(0, 0)).toBeNull();
+    expect(deleteBlock(3, 0)).toBe('3 open tasks');
+    expect(deleteBlock(1, 2)).toBe('1 open task, 2 running chats');
   });
 });

@@ -73,6 +73,7 @@ const project = (path: string, fields: Partial<Project> = {}): Project => {
     machineId: null,
     open: true,
     tabIndex: 0,
+    deletedAt: null,
     createdAt: time(0),
     lastOpenedAt: time(0),
     ...fields,

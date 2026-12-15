@@ -48,6 +48,7 @@ const toEntity = (row: ProjectRow): Project =>
     color: isProjectColor(row.palette_color) ? row.palette_color : row.color,
     remotes: parseRemotes(row.remotes),
     machineId: row.machine_id,
+    deletedAt: row.deleted_at,
     createdAt: row.created_at,
     lastOpenedAt: row.last_opened_at,
   });
@@ -62,6 +63,7 @@ const toRow = (w: Project): Insertable<ProjectsTable> => ({
   color: FIRST_PALETTE_COLOR[w.color],
   palette_color: w.color,
   machine_id: w.machineId,
+  deleted_at: w.deletedAt,
   created_at: w.createdAt,
   last_opened_at: w.lastOpenedAt,
 });

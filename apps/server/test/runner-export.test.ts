@@ -51,6 +51,7 @@ it('exports every row with the outbox seq, and previews the counts and remotes o
     machineId: null,
     open: true,
     tabIndex: 0,
+    deletedAt: null,
     createdAt: at,
     lastOpenedAt: at,
   });

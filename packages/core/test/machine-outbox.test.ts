@@ -40,6 +40,7 @@ const seed = async (machineId: MachineId | null, capture: boolean, agentId = new
     machineId,
     open: true,
     tabIndex: 0,
+    deletedAt: null,
     createdAt: time(0),
     lastOpenedAt: time(0),
   });
