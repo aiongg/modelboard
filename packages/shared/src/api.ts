@@ -15,8 +15,7 @@ import { BoardSlot, BoardSlotRef, SlotIndex } from './board-slots.ts';
 import { TaskCatchup, TaskCatchupHead } from './catchup.ts';
 import { DirEntry, DirName, FileEntry, ProjectFilePath } from './fs.ts';
 import { withQuery } from './history.ts';
-import { MachineMode } from './peer.ts';
-import { RunnerExportPreview } from './runner.ts';
+import { MachineMode, RunnerExportPreview } from './machine-mode.ts';
 import type {
   HistoryChunksParams,
   HistoryConversationsParams,
