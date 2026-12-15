@@ -82,8 +82,8 @@ it('shows folders that share a remote as one project, starting chats in the hubâ
 });
 
 it('a deleted project shows nowhere but stays known, and comes back when deleting is refused', async () => {
-  const main = { ...project('/home/me/app', 0), deletedAt: null } as Project;
-  const joined = { ...project('/home/me/app-2', 1), deletedAt: null } as Project;
+  const main = { ...project('/home/me/app', 0), deletedAt: null, remotes: [] } as Project;
+  const joined = { ...project('/home/me/app-2', 1), deletedAt: null, remotes: [] } as Project;
   const deleteProjects = vi.fn<ProjectGateway['deleteProjects']>();
   const gateway = { ...gatewayOf([main, joined]), deleteProjects };
   deleteProjects.mockRejectedValueOnce(new Error('2 open tasks'));
