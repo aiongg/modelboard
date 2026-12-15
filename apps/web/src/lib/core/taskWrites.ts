@@ -189,14 +189,11 @@ export const withAskWrites = (ask: Ask, writes: readonly TaskWrite[]): Ask => {
 
 /** A chat's tile becomes its task's, as the server's adopt does. */
 const adoptOnBoard = (slots: BoardSlot[], agentId: AgentId, taskId: TaskId): BoardSlot[] => {
-  const isChat = (s: BoardSlot): boolean =>
-    s.ref.kind === 'chat' && s.ref.id === agentId && s.ref.machine === null;
-  const hasTask = slots.some(
-    (s) => s.ref.kind === 'task' && s.ref.id === taskId && s.ref.machine === null,
-  );
+  const isChat = (s: BoardSlot): boolean => s.ref.kind === 'chat' && s.ref.id === agentId;
+  const hasTask = slots.some((s) => s.ref.kind === 'task' && s.ref.id === taskId);
   return slots.flatMap((s): BoardSlot[] => {
     if (!isChat(s)) return [s];
-    return hasTask ? [] : [{ index: s.index, ref: { kind: 'task', id: taskId, machine: null } }];
+    return hasTask ? [] : [{ index: s.index, ref: { kind: 'task', id: taskId } }];
   });
 };
 
@@ -211,7 +208,7 @@ export const withSlotWrites = (
     else if (write.kind === 'remove') shown = removeFromBoard(shown, write.ref);
     else if (write.kind === 'adopt') shown = adoptOnBoard(shown, write.agentId, write.taskId);
     else if (write.kind === 'closeChat') {
-      shown = removeFromBoard(shown, { kind: 'chat', id: write.agentId, machine: null });
+      shown = removeFromBoard(shown, { kind: 'chat', id: write.agentId });
     }
   }
   return shown;

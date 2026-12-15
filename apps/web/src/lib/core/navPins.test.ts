@@ -8,7 +8,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { insertAt, navPinWrite, type NavPinDrop } from './navPins.ts';
 
-const ref = (name: string): BoardSlotRef => ({ kind: 'task', id: name as TaskId, machine: null });
+const ref = (name: string): BoardSlotRef => ({ kind: 'task', id: name as TaskId });
 const board = (layout: Record<string, number>): BoardSlot[] =>
   Object.entries(layout).map(([name, index]) => ({ index, ref: ref(name) }));
 const names = (slots: readonly BoardSlot[]) => slots.map((s) => s.ref.id);

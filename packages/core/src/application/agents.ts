@@ -102,7 +102,7 @@ export const makeAgentUseCases = ({
       }
       let slots: BoardSlot[] | null = null;
       if (closing) {
-        const removed = await r.boardSlots.remove([{ kind: 'chat', id, machine: null }]);
+        const removed = await r.boardSlots.remove([{ kind: 'chat', id }]);
         if (removed > 0) slots = await r.boardSlots.list();
       }
       if ((existing.closedAt !== null) === closing)

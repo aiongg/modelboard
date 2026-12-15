@@ -263,7 +263,7 @@ const leaveBoard = async (
   out: Published,
   ids: readonly TaskId[],
 ): Promise<void> => {
-  const removed = await r.boardSlots.remove(ids.map((id) => ({ kind: 'task', id, machine: null })));
+  const removed = await r.boardSlots.remove(ids.map((id) => ({ kind: 'task', id })));
   if (removed > 0) out.push({ board: { type: 'board.slots', slots: await r.boardSlots.list() } });
 };
 
@@ -1122,14 +1122,12 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
 
         // The board: the target takes the source's slot, unless it has one of its own.
         const isTask = (s: BoardSlot, id: TaskId): boolean =>
-          s.ref.kind === 'task' && s.ref.id === id && s.ref.machine === null;
+          s.ref.kind === 'task' && s.ref.id === id;
         if (slots.some((s) => isTask(s, source.id))) {
           const pinned = slots.some((s) => isTask(s, target.id));
           const board = slots.flatMap((s): BoardSlot[] => {
             if (!isTask(s, source.id)) return [s];
-            return pinned
-              ? []
-              : [{ index: s.index, ref: { kind: 'task', id: target.id, machine: null } }];
+            return pinned ? [] : [{ index: s.index, ref: { kind: 'task', id: target.id } }];
           });
           await r.boardSlots.replaceAll(board);
           out.push({ board: { type: 'board.slots', slots: board } });

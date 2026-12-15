@@ -55,8 +55,8 @@ describe('withTaskWrites', () => {
 
 describe('withSlotWrites', () => {
   it('applies places and removes in order, shifting like a launcher', () => {
-    const a: BoardSlotRef = { kind: 'task', id: newTaskId(), machine: null };
-    const b: BoardSlotRef = { kind: 'chat', id: newAgentId(), machine: null };
+    const a: BoardSlotRef = { kind: 'task', id: newTaskId() };
+    const b: BoardSlotRef = { kind: 'chat', id: newAgentId() };
     const slots = withSlotWrites(
       [{ index: 0, ref: a }],
       [
@@ -71,10 +71,10 @@ describe('withSlotWrites', () => {
     const agentId = newAgentId();
     const taskId = newTaskId();
     const slots = withSlotWrites(
-      [{ index: 2, ref: { kind: 'chat', id: agentId, machine: null } }],
+      [{ index: 2, ref: { kind: 'chat', id: agentId } }],
       [{ kind: 'adopt', taskId, agentId }],
     );
-    expect(slots).toEqual([{ index: 2, ref: { kind: 'task', id: taskId, machine: null } }]);
+    expect(slots).toEqual([{ index: 2, ref: { kind: 'task', id: taskId } }]);
   });
 
   it('takes a chat off the board and out of the agents while its close is on the way', () => {
@@ -83,12 +83,12 @@ describe('withSlotWrites', () => {
     const write: TaskWrite = { kind: 'closeChat', agentId, at };
     const slots = withSlotWrites(
       [
-        { index: 0, ref: { kind: 'chat', id: agentId, machine: null } },
-        { index: 1, ref: { kind: 'chat', id: other, machine: null } },
+        { index: 0, ref: { kind: 'chat', id: agentId } },
+        { index: 1, ref: { kind: 'chat', id: other } },
       ],
       [write],
     );
-    expect(slots).toEqual([{ index: 1, ref: { kind: 'chat', id: other, machine: null } }]);
+    expect(slots).toEqual([{ index: 1, ref: { kind: 'chat', id: other } }]);
     const agents = new Map([
       [agentId, { id: agentId, taskId: null }],
       [other, { id: other, taskId: null }],
