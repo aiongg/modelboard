@@ -3,13 +3,14 @@
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import FolderPlus from '@lucide/svelte/icons/folder-plus';
   import Plus from '@lucide/svelte/icons/plus';
-  import type { Effort, ModelOption, ProjectId, TaskId } from '@modelboard/shared';
+  import type { Account, Effort, ModelOption, ProjectId, TaskId } from '@modelboard/shared';
   import { projectChoices } from '../../lib/core/homeList.ts';
   import Icon from '../atoms/Icon.svelte';
   import Popover from '../atoms/Popover.svelte';
   import ProjectKey from '../atoms/ProjectKey.svelte';
   import TextInput from '../atoms/TextInput.svelte';
   import Composer from '../molecules/Composer.svelte';
+  import AccountPicker from '../molecules/AccountPicker.svelte';
   import ModelEffortPicker from '../molecules/ModelEffortPicker.svelte';
   import type { NewChatFolderView, NewChatTaskView, ProjectOptionView } from '../types.ts';
 
@@ -30,6 +31,10 @@
     /** Why the model can't be chosen now, e.g. "m2 is offline". */
     modelsBlocked?: string | null;
     onConfigure: (patch: { model?: string; effort?: Effort }) => void;
+    /** The Claude account the agent starts on, chosen from the folder's machine's `accounts`. */
+    account: string | null;
+    accounts: readonly Account[];
+    onAccount: (account: string | null) => void;
     onDraft: (text: string) => void;
     onSend: (text: string) => boolean;
     /** Saves the text as a new task with no chat; offered while `task` is 'new'. */
@@ -61,6 +66,9 @@
     models,
     modelsBlocked = null,
     onConfigure,
+    account,
+    accounts,
+    onAccount,
     onDraft,
     onSend,
     onSaveTodo,
@@ -342,6 +350,7 @@
 
 {#snippet toolbar()}
   <ModelEffortPicker {model} {effort} {models} blocked={modelsBlocked} onChange={onConfigure} />
+  <AccountPicker {account} {accounts} blocked={modelsBlocked} onChange={onAccount} />
 {/snippet}
 
 <style>

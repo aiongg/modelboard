@@ -1,10 +1,5 @@
 <script lang="ts">
-  import {
-    taskPath as taskPathOf,
-    type Effort,
-    type ProjectId,
-    type TaskId,
-  } from '@modelboard/shared';
+  import { taskPath as taskPathOf, type ProjectId, type TaskId } from '@modelboard/shared';
   import { untrack } from 'svelte';
   import NewChatScreen from '../components/organisms/NewChatScreen.svelte';
   import type {
@@ -31,6 +26,7 @@
   import {
     parseChatConfig,
     saveTodo,
+    screenAccount,
     screenFolder,
     serializeChatConfig,
     startFromScreen,
@@ -137,9 +133,26 @@
     },
   );
 
-  function configure(patch: { model?: string; effort?: Effort }) {
+  // The machine's default account until the user picks one there; another machine's folder
+  // starts from that machine's default.
+  const account = $derived(screenAccount(config.account, computer, machineSettings));
+
+  function configure(patch: Partial<ChatConfig>) {
     drafts.set(NEW_CHAT_SCREEN_CONFIG_KEY, serializeChatConfig({ ...config, ...patch }));
   }
+
+  // A folder on another machine lists that machine's accounts, read again in case its active
+  // account changed, and drops the account picked on the last one.
+  $effect(() => {
+    if (folder === null) return;
+    const machine = computer;
+    untrack(() => {
+      void settings.refreshAccounts(machine);
+      if (config.account !== undefined && config.account.machine !== machine) {
+        configure({ account: undefined });
+      }
+    });
+  });
 
   function clearDraft() {
     drafts.set(NEW_CHAT_SCREEN_DRAFT_KEY, '');
@@ -170,10 +183,10 @@
   function send(text: string): boolean {
     if (folder === null || text.trim() === '') return false;
     const target = startFromScreen(
-      { projects, boards, settings, tasks, agents, slots },
+      { boards, tasks, agents, slots },
       { folder, task, slot: choice.slot },
       text,
-      config,
+      { model: config.model, effort: config.effort, account },
     );
     clearDraft();
     router.navigate(target, { replace: true });
@@ -211,6 +224,11 @@
   models={machineSettings.models}
   modelsBlocked={offline(computer)}
   onConfigure={configure}
+  {account}
+  accounts={machineSettings.accounts}
+  onAccount={(name: string | null) => {
+    configure({ account: name === null ? undefined : { machine: computer, name } });
+  }}
   onSend={send}
   onSaveTodo={saveAsTodo}
   onProject={(id: ProjectId) => {

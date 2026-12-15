@@ -12,18 +12,26 @@ export interface AccountChoice {
 
 /**
  * The rows of the account list. "Active account" points at one of the named rows, so it shows
- * no plan usage of its own while that row is listed.
+ * no plan usage of its own while that row is listed. With `followActive` off it is left out
+ * while there are named rows to pick.
  */
-export const accountChoices = (accounts: readonly Account[]): AccountChoice[] => {
+export const accountChoices = (
+  accounts: readonly Account[],
+  followActive = true,
+): AccountChoice[] => {
   const active = accounts.find((a) => a.active);
   return [
-    {
-      value: null,
-      label: 'Active account',
-      detail: active?.label ?? null,
-      signedOut: false,
-      showUsage: active === undefined,
-    },
+    ...(followActive || accounts.length === 0
+      ? [
+          {
+            value: null,
+            label: 'Active account',
+            detail: active?.label ?? null,
+            signedOut: false,
+            showUsage: active === undefined,
+          },
+        ]
+      : []),
     ...accounts.map((a) => ({
       value: a.name,
       label: a.label,

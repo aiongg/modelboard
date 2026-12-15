@@ -290,14 +290,14 @@ export class TasksStore {
   }
 
   /**
-   * Starts a chat on the task, `note` added to its packet, with `config`'s model and effort
-   * (else the settings'). Returns the chat's id; it shows once the server has it.
+   * Starts a chat on the task, `note` added to its packet, with `config`'s model, effort and
+   * account (else the settings'). Returns the chat's id; it shows once the server has it.
    */
   start(
     id: TaskId,
     note?: string,
     message?: string,
-    config?: Pick<StartTaskSessionInput, 'model' | 'effort'>,
+    config?: Pick<StartTaskSessionInput, 'model' | 'effort' | 'account'>,
   ): AgentId {
     const sessionId = newAgentId();
     const first = message?.trim() ?? '';
@@ -307,6 +307,7 @@ export class TasksStore {
       itemId: newItemId(),
       ...(config?.model !== undefined && { model: config.model }),
       ...(config?.effort !== undefined && { effort: config.effort }),
+      ...(config?.account !== undefined && { account: config.account }),
       ...(note !== undefined && note.trim() !== '' && { note }),
       ...(first !== '' && { message: { id: newMessageId(), text: first } }),
     };
