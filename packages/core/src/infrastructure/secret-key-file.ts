@@ -18,7 +18,8 @@ export const secretKeyFilePath = (env: NodeJS.ProcessEnv): string => {
   const explicit = env['MODELBOARD_SECRET_KEY_FILE'];
   if (explicit) return resolve(untildify(explicit, homedir()));
   const xdg = env['XDG_CONFIG_HOME'];
-  return join(xdg ? xdg : join(homedir(), '.config'), 'modelboard', 'secret.key');
+  const base = xdg !== undefined && xdg !== '' ? xdg : join(homedir(), '.config');
+  return join(base, 'modelboard', 'secret.key');
 };
 
 const LINE = /^([0-9a-f]{8}) ([A-Za-z0-9+/]{43}=)$/;

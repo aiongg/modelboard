@@ -15,12 +15,12 @@ export const secretsRouter = (secrets: SecretUseCases): Router => {
   });
 
   router.put('/:id', async (req, res) => {
-    await secrets.set(parseWith(z.uuid(), req.params['id']), parseWith(SetSecretInput, req.body));
+    await secrets.set(parseWith(z.uuid(), req.params.id), parseWith(SetSecretInput, req.body));
     res.status(204).end();
   });
 
   router.delete('/:id', async (req, res) => {
-    await secrets.remove(parseWith(z.uuid(), req.params['id']));
+    await secrets.remove(parseWith(z.uuid(), req.params.id));
     res.status(204).end();
   });
 

@@ -25,7 +25,7 @@ export const addSecrets = async (
     .createIndex('secrets_scope_name')
     .unique()
     .on('secrets')
-    .expression(sql`coalesce(project_id, ''), name`)
+    .columns([sql`coalesce(project_id, '')`, 'name'])
     .execute();
 };
 
