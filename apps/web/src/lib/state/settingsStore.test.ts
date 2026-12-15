@@ -111,7 +111,7 @@ it('sets only hub accounts as the default for new chats while a moved machine is
   });
   const fetch = vi.fn((path: string, init?: RequestInit) => {
     if (init?.method === 'PATCH') {
-      const body: unknown = JSON.parse(String(init.body));
+      const body: unknown = JSON.parse(init.body as string);
       writes.push({ path, body });
       hub = { ...hub, ...(body as Partial<typeof hub>) };
     }
