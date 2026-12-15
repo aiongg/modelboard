@@ -53,7 +53,11 @@
             router.navigate(taskPath(taskId));
           }}
         >
-          <ProjectKey projectKey={project.key} color={project.color} path={taskPathOf(task)} />
+          <ProjectKey
+            projectKey={projects.taskKeyOf(task.projectId) ?? project.key}
+            color={project.color}
+            path={taskPathOf(task)}
+          />
           <span class="title">{task.title}</span>
         </button>
       {/snippet}
@@ -61,7 +65,7 @@
         <TaskTree
           {compact}
           parent={{
-            projectKey: parentProject.key,
+            projectKey: projects.taskKeyOf(parent.projectId) ?? parentProject.key,
             color: parentProject.color,
             path: taskPathOf(parent),
             title: parent.title,

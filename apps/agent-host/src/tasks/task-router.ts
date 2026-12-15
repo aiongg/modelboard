@@ -295,7 +295,7 @@ export class TaskRouter {
 
   async #keyOf(task: Task): Promise<string> {
     const project = await this.#d.repos.projects.findById(task.projectId);
-    return taskKey(project?.key ?? '?', task);
+    return taskKey(project?.taskKey ?? '?', task);
   }
 
   async #live(taskId: TaskId): Promise<Agent | undefined> {

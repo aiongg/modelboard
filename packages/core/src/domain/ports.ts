@@ -58,9 +58,15 @@ export interface ProjectRepository {
   maxTabIndex(): Promise<number | null>;
   /** Projects written without a key or colour (by a release before tasks). */
   listMissingKeys(): Promise<{ id: ProjectId; path: string }[]>;
-  /** The project's next task number, counted up so it is never given out again. */
+  /**
+   * The next task number for the project's tasks, from its numbering project's counter when it
+   * has one; counted up so it is never given out again.
+   */
   takeTaskNumber(id: ProjectId): Promise<number | undefined>;
-  /** The next sub-task `number`, from `SUBTASK_NUMBER_BASE` up; undefined when no project. */
+  /**
+   * The next sub-task `number`, from `SUBTASK_NUMBER_BASE` up, from the numbering project's counter
+   * as for `takeTaskNumber`; undefined when no project.
+   */
   takeSubtaskNumber(id: ProjectId): Promise<number | undefined>;
 }
 
@@ -309,8 +315,8 @@ export interface TaskRepository {
   /** The task's next sub-task number, from 1, never reused; undefined when no task. */
   takeChildNumber(id: TaskId): Promise<number | undefined>;
   /**
-   * Tasks of the project with key `<projectKey>-<path>`, now or as an alias; the one it is now
-   * first.
+   * Tasks whose key is `<projectKey>-<path>` (the key of their numbering project, else their
+   * own), then tasks in any project with that key among their aliases.
    */
   findByKey(projectKey: string, path: string): Promise<Task[]>;
   insert(task: Task): Promise<void>;
