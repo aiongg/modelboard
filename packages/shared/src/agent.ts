@@ -31,6 +31,8 @@ export type AccountName = z.infer<typeof AccountName>;
 export const AGENT_TITLE_MAX = 200;
 export const AgentTitle = z.string().trim().min(1).max(AGENT_TITLE_MAX);
 export const DEFAULT_AGENT_TITLE = 'New agent';
+/** A task started from a message, until its chat's generated title replaces it. */
+export const DEFAULT_TASK_TITLE = 'New task';
 
 export const PICKUP_SUFFIX = ' (cont.)';
 

@@ -4,6 +4,7 @@ import type {
   AgentRuntimeFields,
   EntryId,
   MachineId,
+  Task,
   Timestamp,
 } from '@modelboard/shared';
 import type { AgentMark, OutboxOp, Repositories } from '../domain/ports.ts';
@@ -119,7 +120,12 @@ const KNOWN: Record<string, readonly string[]> = {
 };
 
 export const makeMachineOutboxUseCases = ({ repos, tx, clock, events }: CoreDeps) => {
-  const applyOne = async (r: Repositories, op: OutboxOp, agentId: AgentId): Promise<boolean> => {
+  const applyOne = async (
+    r: Repositories,
+    op: OutboxOp,
+    agentId: AgentId,
+    retitled: Task[],
+  ): Promise<boolean> => {
     const row = op.row;
     if (!row) return false;
     switch (op.tbl) {
@@ -127,7 +133,11 @@ export const makeMachineOutboxUseCases = ({ repos, tx, clock, events }: CoreDeps
         if (op.op === 'title') {
           const title = text(row['title']);
           if (title === null) return false;
-          await r.agents.setTitleIfDefault(agentId, title, clock.now());
+          const agent = await r.agents.setTitleIfDefault(agentId, title, clock.now());
+          if (agent?.taskId) {
+            const task = await r.tasks.setTitleIfDefault(agent.taskId, title, clock.now());
+            if (task) retitled.push(task);
+          }
           return true;
         }
         const fields = runtimeOf(row);
@@ -188,6 +198,7 @@ export const makeMachineOutboxUseCases = ({ repos, tx, clock, events }: CoreDeps
       options: ApplyOptions = {},
     ): Promise<ApplyResult> => {
       const changed = new Map<AgentId, number>();
+      const retitled: Task[] = [];
       const after: (
         | { exit: { agentId: AgentId; denied: string[] } }
         | { signal: { agentId: AgentId; signal: WorkerTaskSignal } }
@@ -199,6 +210,7 @@ export const makeMachineOutboxUseCases = ({ repos, tx, clock, events }: CoreDeps
           ...new Set(fresh.flatMap((op) => agentOf(op) ?? [])),
         ]);
         changed.clear();
+        retitled.length = 0;
         after.length = 0;
         let appliedSeq = cursor;
         let applied = 0;
@@ -212,7 +224,7 @@ export const makeMachineOutboxUseCases = ({ repos, tx, clock, events }: CoreDeps
           const agentId = agentOf(op);
           if (agentId === null || owners.get(agentId) !== machineId) {
             refused += 1;
-          } else if (await applyOne(r, op, agentId)) {
+          } else if (await applyOne(r, op, agentId, retitled)) {
             applied += 1;
             if (op.tbl === 'task_signal') {
               const signal = WorkerTaskSignal.parse(op.row?.['signal']);
@@ -237,6 +249,7 @@ export const makeMachineOutboxUseCases = ({ repos, tx, clock, events }: CoreDeps
         if (appliedSeq !== cursor) await r.machineOutbox.setAppliedSeq(machineId, appliedSeq);
         return { appliedSeq, applied, refused, stoppedAt };
       });
+      for (const task of retitled) events.publish(task.projectId, { type: 'task.upserted', task });
       // One upsert per agent, from the hub row, in the order of each agent's last op.
       const agentIds = [...changed.entries()].sort((a, b) => a[1] - b[1]).map(([id]) => id);
       for (const id of agentIds) {

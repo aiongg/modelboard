@@ -1,5 +1,6 @@
 import {
   AccountName,
+  DEFAULT_TASK_TITLE,
   Effort,
   MachineId,
   ModelId,
@@ -46,7 +47,7 @@ export const startChatWith = (
   deps.router.navigate(chatViewPath(agentId));
 };
 
-/** A task's title from its first message: the first line, cut to length. */
+/** A to-do's title from its first line, cut to length. */
 export const titleOf = (text: string): string =>
   (text.split('\n').find((line) => line.trim() !== '') ?? 'New task')
     .trim()
@@ -55,7 +56,7 @@ export const titleOf = (text: string): string =>
 /**
  * Starts what the new chat screen sends `text` to, with `config`'s model, effort and account
  * (null: the machine's active one, when it lists no accounts): a chat in
- * `folder` (`task` ''), a new task there titled by its first line, or a chat on an open task,
+ * `folder` (`task` ''), a new task there (titled by its chat's generated title), or a chat on an open task,
  * which runs on the task's own machine. `slot` pins a new chat or task on the board. Returns the
  * path to open.
  */
@@ -92,7 +93,7 @@ export const startFromScreen = (
     ...(config.account !== null && { account: config.account }),
   };
   if (task === 'new') {
-    const id = tasks.create(folder, titleOf(text));
+    const id = tasks.create(folder, DEFAULT_TASK_TITLE);
     tasks.start(id, undefined, text, session);
     if (slot !== null) slots.place({ kind: 'task', id }, slot);
     return taskPath(id);
