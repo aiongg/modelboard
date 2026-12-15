@@ -44,6 +44,7 @@ import type {
   TaskId,
 } from '@modelboard/shared';
 import type { Logger } from 'pino';
+import type { BrokerNames } from './broker-names.ts';
 import type { HostEventBus } from '../link/event-bus.ts';
 import { LinkError } from '../link/http.ts';
 import type { LinkCommands } from '../link/server.ts';
@@ -132,6 +133,8 @@ export interface SupervisorDeps {
   allowAgents?: AllowAgents;
   /** The MCP servers agents on this computer may use; without it agents have none. */
   mcp?: McpProxy;
+  /** Names the workers' units for the box's build-broker; local workers only. */
+  brokerNames?: BrokerNames;
 }
 
 /** The host's connection to one live worker. */
@@ -619,6 +622,7 @@ export class WorkerSupervisor implements LinkCommands {
     }
     link = { agentId, endpoint, machineId, hello, close: stream.close };
     this.#links.set(agentId, link);
+    if (machineId === null) this.#d.brokerNames?.track(agentId);
     logger.info(
       { agentId, release: hello.release, status: hello.status, slot: hello.slot },
       'connected to agent worker',
@@ -912,6 +916,7 @@ export class WorkerSupervisor implements LinkCommands {
     } catch {
       // The worker is gone.
     }
+    this.#d.brokerNames?.untrack(agentId);
     const { repos, records, logger } = this.#d;
     try {
       const reset = await recoverAgents(repos, records, 'Interrupted: the agent process stopped.', {
