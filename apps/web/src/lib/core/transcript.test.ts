@@ -172,6 +172,24 @@ describe('groupTranscript', () => {
     ]);
   });
 
+  it('shows a message that joined the prompt opening the turn as delivered, in place', () => {
+    // A task start: the packet and the owner's message go to the model as one prompt.
+    const start = [user('packet'), { ...user('owner'), joinsPrompt: true }, text('a1')];
+    expect(shape(groupTranscript({ entries: start }))).toEqual([
+      'user:packet:delivered',
+      'user:owner:delivered',
+      'text:a1',
+    ]);
+    // The turn ends with nothing waiting: the next message opens a turn of its own.
+    const next = [...start, done('d1'), user('u2')];
+    expect(shape(groupTranscript({ entries: next }))).toEqual([
+      'user:packet:delivered',
+      'user:owner:delivered',
+      'text:a1',
+      'user:u2:delivered',
+    ]);
+  });
+
   it('shows a message sent into the running turn last until the turn takes it in', () => {
     const sent = (awaitingStep: boolean): AgentEntry => ({
       ...base('u2'),

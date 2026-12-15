@@ -485,6 +485,16 @@ describe('SessionManager', () => {
       blockIndex: 1,
       data: { text: 'three' },
     });
+    // The second shows with the first, live and on reload.
+    const joins = (entry: AgentEntry | undefined) =>
+      entry?.kind === 'user_message' && entry.joinsPrompt === true;
+    const lastPublished = t.events
+      .flatMap(({ event }) => (event.type === 'agent.entry' ? [event.entry] : []))
+      .findLast((e) => e.id === (three as string));
+    expect(joins(lastPublished)).toBe(true);
+    const read = await t.entriesOf(b.id);
+    expect(joins(read.find((e) => e.id === (three as string)))).toBe(true);
+    expect(joins(read.find((e) => e.id === (two as string)))).toBe(false);
   });
 
   it('sends attached board items as they were, and a line for a removed one', async () => {

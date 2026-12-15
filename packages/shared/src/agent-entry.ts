@@ -107,6 +107,11 @@ export const UserMessageEntry = EntryBase.extend({
    * turn's output until the turn takes it in or it runs as a turn of its own.
    */
   awaitingStep: z.boolean().optional(),
+  /**
+   * Went to Claude in one prompt with the user message before it (a task packet and the owner's
+   * first message): it shows with that message, delivered when that one is.
+   */
+  joinsPrompt: z.boolean().optional(),
 });
 
 export const AssistantTextEntry = EntryBase.extend({
