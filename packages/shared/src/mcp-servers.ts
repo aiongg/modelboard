@@ -57,10 +57,14 @@ const transportFits = (s: z.infer<typeof McpServerFields>): boolean =>
 
 const transportMessage = 'stdio needs `command` and no `url`; http needs `url` and no `command`';
 
+/** OAuth is the MCP authorization flow, which only HTTP servers have. */
+const authFits = (s: z.infer<typeof McpServerFields>): boolean =>
+  s.auth !== 'oauth' || s.transport === 'http';
+
 /** The body of `PUT /api/mcp-servers/:id`. */
 export const SetMcpServerInput = McpServerFields.refine(transportFits, {
   error: transportMessage,
-});
+}).refine(authFits, { error: 'OAuth needs an http server' });
 export type SetMcpServerInput = z.infer<typeof SetMcpServerInput>;
 
 /** An MCP server as stored. Literal values are returned as written; secrets only by name. */
@@ -71,7 +75,8 @@ export const McpServer = McpServerFields.extend({
 }).refine(transportFits, { error: transportMessage });
 export type McpServer = z.infer<typeof McpServer>;
 
-export const McpServerState = z.enum(['connected', 'error']);
+/** `needs_sign_in`: an OAuth server with no tokens, or whose refresh failed; Connect fixes it. */
+export const McpServerState = z.enum(['connected', 'needs_sign_in', 'error']);
 export type McpServerState = z.infer<typeof McpServerState>;
 
 /** The host's last attempt to connect to a server. */
@@ -90,3 +95,18 @@ export const McpServerListResponse = z.object({
   statuses: z.array(McpServerStatus).default([]),
 });
 export type McpServerListResponse = z.infer<typeof McpServerListResponse>;
+
+/** The body of `POST /api/mcp-servers/:id/oauth/connect`. */
+export const McpOAuthConnectInput = z.object({
+  /** Path of this app to come back to after sign-in, e.g. `/settings/mcp`. */
+  returnTo: z
+    .string()
+    .max(500)
+    .regex(/^\/(?!\/)/)
+    .default('/settings/mcp'),
+});
+export type McpOAuthConnectInput = z.infer<typeof McpOAuthConnectInput>;
+
+/** The authorization server's sign-in page; the browser navigates to it. */
+export const McpOAuthConnectResponse = z.object({ authorizeUrl: z.url() });
+export type McpOAuthConnectResponse = z.infer<typeof McpOAuthConnectResponse>;
