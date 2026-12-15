@@ -24,6 +24,9 @@ export class HostUnavailableError extends Error {
   }
 }
 
+/** The machine the agent runs on is offline; the api answers 503 machine_unavailable. */
+export class MachineUnavailableError extends HostUnavailableError {}
+
 /**
  * The api's view of the agent host (the internal link over a unix socket). Commands and
  * transcript reads reject with HostUnavailableError when the host cannot be reached.

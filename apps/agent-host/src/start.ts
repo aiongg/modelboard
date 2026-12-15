@@ -40,6 +40,8 @@ import { backfillTaskStates } from './tasks/state-backfill.ts';
 import { internalApiClient } from './machines/internal-api.ts';
 import { MachineOutboxReader } from './machines/outbox-reader.ts';
 import { RemoteWorkers } from './machines/remote-workers.ts';
+import { RoutingTranscripts } from './machines/remote-transcripts.ts';
+import type { LocalTranscripts } from './machines/remote-transcripts.ts';
 import { runnerRoutes } from './machines/runner-routes.ts';
 import { RunnerWorkers } from './supervisor/runner-workers.ts';
 import { peerApiClient } from './tools/peer.ts';
@@ -51,7 +53,7 @@ import {
   InProcessWorkerLauncher,
   SystemdWorkerLauncher,
 } from './supervisor/launcher.ts';
-import { ProcMeminfoProbe, SlotScheduler } from './supervisor/slot-scheduler.ts';
+import { MachineSlots, ProcMeminfoProbe, SlotScheduler } from './supervisor/slot-scheduler.ts';
 import { HandoffScheduler } from './supervisor/handoff-scheduler.ts';
 import { WorkerSupervisor } from './supervisor/supervisor.ts';
 import { TaskSessions } from './supervisor/task-sessions.ts';
@@ -134,7 +136,7 @@ export const startAgentHost = async (
   const tx = new KyselyTransactionRunner(database, logger);
   const indexes = new SessionFileIndexes(logger);
   // Reads the live tail through the supervisor, which is set up below.
-  const transcripts = new TranscriptService({
+  const localTranscripts = new TranscriptService({
     repos,
     tx,
     configDirs,
@@ -143,6 +145,12 @@ export const startAgentHost = async (
     logger,
     indexes,
   });
+  const internal = internalApiClient(peerApiFiles(config.socketPath));
+  const remote = runner ? undefined : new RemoteWorkers(peerApiFiles(config.socketPath), repos);
+  // A machine's agents' transcripts are read on that machine.
+  const transcripts: LocalTranscripts = remote
+    ? new RoutingTranscripts(localTranscripts, remote, repos)
+    : localTranscripts;
   // This computer's folders; the host never searches file text.
   const io = {
     fs,
@@ -239,7 +247,7 @@ export const startAgentHost = async (
     records,
     clock: systemClock,
     configDirs,
-    transcript: (agentId) => transcripts.listAll(agentId),
+    transcript: (agentId) => localTranscripts.listAll(agentId),
     forker: childProcessForker,
     logger,
   });
@@ -255,7 +263,7 @@ export const startAgentHost = async (
         }));
   // Workers of earlier releases may have written rows since the last prune.
   const beforeStart = async (agentId: AgentId): Promise<void> => {
-    await pruneLegacyAgent({ repos, tx, transcripts, logger }, agentId);
+    await pruneLegacyAgent({ repos, tx, transcripts: localTranscripts, logger }, agentId);
   };
   const runnerWorkers: RunnerWorkers = new RunnerWorkers({
     launcher,
@@ -265,10 +273,13 @@ export const startAgentHost = async (
     logger,
     beforeStart,
   });
-  const remote = runner ? undefined : new RemoteWorkers(peerApiFiles(config.socketPath), repos);
   const supervisor: WorkerSupervisor = new WorkerSupervisor({
     launcher,
-    ...(remote && { remote }),
+    ...(remote && {
+      remote,
+      allowAgents: async (machineId: string) =>
+        (await internal.machines()).some((m) => m.id === machineId && m.allowAgents),
+    }),
     socketsDir: config.agentSocketsDir,
     repos,
     records,
@@ -280,6 +291,7 @@ export const startAgentHost = async (
     clock: systemClock,
     peer: peerApiClient(peerApiFiles(config.socketPath)),
     scheduler: slots,
+    machineSlots: new MachineSlots(config.maxRunningAgents, logger),
     taskRuntime,
     onHandoff: (request): Promise<void> =>
       taskRuntime.handoffRecorded(request.sessionId, supervisor.workerProtocol(request.sessionId)),
@@ -318,7 +330,7 @@ export const startAgentHost = async (
     logger,
   });
   const outboxReader = new MachineOutboxReader({
-    api: internalApiClient(peerApiFiles(config.socketPath)),
+    api: internal,
     outbox: useCases.machineOutbox,
     logger,
     apply: {
@@ -409,7 +421,7 @@ export const startAgentHost = async (
   // Reads merge archived rows correctly while this runs, so it need not hold up the link.
   background.push(
     pruneLegacyEntries(
-      { repos, tx, transcripts, logger },
+      { repos, tx, transcripts: localTranscripts, logger },
       async (agentId) => (await repos.agents.machineOf([agentId])).get(agentId) != null,
     ).then(
       (pruned) => {

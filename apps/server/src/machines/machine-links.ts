@@ -31,6 +31,8 @@ export interface MachineLinksOptions {
   release: HubRelease;
   logger: Logger;
   heartbeatMs?: number;
+  /** Called when a machine's link is up. */
+  onUp?: (machineId: string) => void;
 }
 
 const refuse = (socket: Duplex, status: number, reason: string): void => {
@@ -50,9 +52,11 @@ export class MachineLinks {
   #alive = new WeakSet<WebSocket>();
   #logger: Logger;
   #closed = false;
+  readonly #onUp: ((machineId: string) => void) | undefined;
 
-  constructor({ registry, release, logger, heartbeatMs = HEARTBEAT_MS }: MachineLinksOptions) {
+  constructor({ registry, release, logger, heartbeatMs = HEARTBEAT_MS, onUp }: MachineLinksOptions) {
     this.registry = registry;
+    this.#onUp = onUp;
     this.#logger = logger;
     this.#wss = new WebSocketServer({
       noServer: true,
@@ -166,6 +170,7 @@ export class MachineLinks {
       })
       .catch(() => undefined);
     this.#logger.info({ machine: id, release }, 'machine link up');
+    this.#onUp?.(id);
   }
 
   isOnline(id: string): boolean {

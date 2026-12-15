@@ -1,6 +1,7 @@
 import { InvalidInputError } from '@modelboard/core';
-import type { OutboxRepository } from '@modelboard/core';
-import { OutboxAckInput } from '@modelboard/shared';
+import { writeMachineAgent, writeMachineProject } from '@modelboard/core';
+import type { Clock, OutboxRepository, TransactionRunner } from '@modelboard/core';
+import { OutboxAckInput, RunnerLaunchInput, RunnerProjectInput } from '@modelboard/shared';
 import { request } from 'node:http';
 import { Router } from 'express';
 import type { LinkedRequests } from '../machines/hub-link.ts';
@@ -15,6 +16,12 @@ export interface RunnerRouterOptions {
   watchMs?: number;
 }
 
+/** What the config push writes with. */
+export interface RunnerStore {
+  tx: TransactionRunner;
+  clock: Clock;
+}
+
 /**
  * Mounted at `/api/runner`: what the hub's host calls on a machine over its link, never a browser.
  * `GET /outbox?after=<seq>` stays open and writes each op as a line of JSON as soon as it is
@@ -24,6 +31,7 @@ export const runnerRouter = (
   outbox: OutboxRepository,
   linked: LinkedRequests,
   hostSocketPath: string,
+  { tx, clock }: RunnerStore,
   { watchMs = WATCH_MS }: RunnerRouterOptions = {},
 ): Router => {
   const router = Router();
@@ -119,6 +127,23 @@ export const runnerRouter = (
       if (res.headersSent) res.destroy();
       else next(err);
     });
+  });
+
+  // The config push (`runnerApiPaths`): the hub's rows of this machine's projects and agents.
+  router.put('/projects/:id', async (req, res) => {
+    const { project } = parseWith(RunnerProjectInput, req.body);
+    if (project.id !== req.params['id']) throw new InvalidInputError('The project does not match');
+    await tx.run((r) => writeMachineProject(r, project));
+    res.status(204).end();
+  });
+  router.put('/agents/:id/config', async (req, res) => {
+    const { agent, project } = parseWith(RunnerLaunchInput, req.body);
+    if (agent.id !== req.params['id']) throw new InvalidInputError('The agent does not match');
+    await tx.run(async (r) => {
+      await writeMachineProject(r, project);
+      await writeMachineAgent(r, agent, clock.now());
+    });
+    res.status(204).end();
   });
 
   router.post('/outbox/ack', async (req, res) => {

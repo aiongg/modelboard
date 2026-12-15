@@ -189,6 +189,7 @@ export const buildTestApp = async (
     peer,
     outbox: repos.outbox,
     hostSocketPath: '/nonexistent-host.sock',
+    runnerStore: { tx, clock: systemClock },
     logger,
     staticDir,
   });
