@@ -1,0 +1,161 @@
+<script lang="ts">
+  import Activity from '@lucide/svelte/icons/activity';
+  import Bot from '@lucide/svelte/icons/bot';
+  import Cog from '@lucide/svelte/icons/cog';
+  import Terminal from '@lucide/svelte/icons/terminal';
+  import type { BackgroundTask } from '@modelboard/shared';
+  import { chipLabel, taskElapsed, taskLabel } from '../../lib/core/backgroundTasks.ts';
+  import Icon from '../atoms/Icon.svelte';
+  import Spinner from '../atoms/Spinner.svelte';
+
+  interface Props {
+    rows: readonly BackgroundTask[];
+    /** Called for a row that has a tool call; the list collapses after. */
+    onOpenStep: (toolUseId: string) => void;
+  }
+
+  let { rows, onOpenStep }: Props = $props();
+
+  const TICK_MS = 5_000;
+  const ICONS = { agent: Bot, shell: Terminal, monitor: Activity, other: Cog } as const;
+
+  let open = $state(false);
+  let now = $state(Date.now());
+  let root = $state<HTMLElement>();
+
+  $effect(() => {
+    if (rows.length === 0) return;
+    const timer = setInterval(() => {
+      now = Date.now();
+    }, TICK_MS);
+    return () => {
+      clearInterval(timer);
+    };
+  });
+
+  $effect(() => {
+    if (!open) return;
+    const outside = (event: PointerEvent) => {
+      if (root && event.target instanceof Node && !root.contains(event.target)) open = false;
+    };
+    document.addEventListener('pointerdown', outside, true);
+    return () => {
+      document.removeEventListener('pointerdown', outside, true);
+    };
+  });
+</script>
+
+{#if rows.length > 0}
+  <div class="wrap" bind:this={root}>
+    {#if open}
+      <ul class="list">
+        {#each rows as row (row.taskId)}
+          {@const toolUseId = row.toolUseId}
+          <li>
+            <button
+              type="button"
+              class="row"
+              disabled={toolUseId === null}
+              onclick={() => {
+                if (toolUseId === null) return;
+                open = false;
+                onOpenStep(toolUseId);
+              }}
+            >
+              <Icon icon={ICONS[row.kind]} size={14} />
+              <span class="desc">{taskLabel(row)}</span>
+              <span class="time">{taskElapsed(row.startedAt, now)}</span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    <button
+      type="button"
+      class="chip"
+      aria-expanded={open}
+      onclick={() => {
+        open = !open;
+        now = Date.now();
+      }}
+    >
+      <Spinner size={11} label="Running" />
+      <span>{chipLabel(rows)}</span>
+    </button>
+  </div>
+{/if}
+
+<style>
+  .wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
+    padding: 0 var(--space-1);
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    max-width: 100%;
+    min-height: 28px;
+    padding: 0 var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-pill);
+    background: var(--color-surface-hover);
+    color: var(--color-ink-muted);
+    font-size: var(--text-sm);
+    cursor: pointer;
+  }
+
+  .list {
+    align-self: stretch;
+    max-height: 180px;
+    margin: 0;
+    padding: var(--space-1);
+    overflow-y: auto;
+    list-style: none;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: var(--color-surface);
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    min-height: 32px;
+    padding: 0 var(--space-2);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--color-ink);
+    font-size: var(--text-sm);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .row:disabled {
+    cursor: default;
+  }
+
+  .row:not(:disabled):hover {
+    background: var(--color-surface-hover);
+  }
+
+  .desc {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .time {
+    flex: none;
+    color: var(--color-ink-muted);
+    font-variant-numeric: tabular-nums;
+  }
+</style>

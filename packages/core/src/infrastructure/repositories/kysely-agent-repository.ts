@@ -11,6 +11,7 @@ import type {
   ProjectId,
 } from '@modelboard/shared';
 import type { Kysely, Selectable } from 'kysely';
+import { parseBackgroundTasks } from '../../domain/agent.ts';
 import type { AgentRepository, HandoffDue } from '../../domain/ports.ts';
 import type { AgentsTable, Database } from '../db/schema.ts';
 
@@ -48,6 +49,7 @@ const toEntity = (row: Selectable<AgentsTable>): Agent => {
     status: row.status,
     turnStartedAt: row.turn_started_at,
     backgroundJobs: row.background_jobs,
+    backgroundTasks: parseBackgroundTasks(row.background_tasks),
     lastActivityAt: row.last_activity_at,
     usage: {
       inputTokens: row.input_tokens,
@@ -79,6 +81,7 @@ const runtimeColumns = (f: AgentRuntimeFields) => ({
   status: f.status,
   turn_started_at: f.turnStartedAt,
   background_jobs: f.backgroundJobs,
+  background_tasks: f.backgroundTasks.length === 0 ? null : JSON.stringify(f.backgroundTasks),
   last_activity_at: f.lastActivityAt,
   input_tokens: f.usage.inputTokens,
   output_tokens: f.usage.outputTokens,

@@ -114,6 +114,7 @@ const AGENT_RUNTIME_COLUMNS = [
   'status',
   'turn_started_at',
   'background_jobs',
+  'background_tasks',
   'last_activity_at',
   'input_tokens',
   'output_tokens',

@@ -46,7 +46,7 @@ export const recoverAgents = async (
   const midTurn = midTurnAll.filter(local);
   const inBackground = inBackgroundAll.filter(local);
   for (const agent of inBackground.filter(inScope)) {
-    await records.updateRuntime(agent.id, () => ({ backgroundJobs: 0 }));
+    await records.updateRuntime(agent.id, () => ({ backgroundJobs: 0, backgroundTasks: [] }));
   }
   const stuck = midTurn.filter(inScope);
   const marks = await repos.marks.listByAgents(stuck.map((a) => a.id));

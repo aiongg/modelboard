@@ -409,9 +409,18 @@ describe('SdkNormalizer', () => {
       }),
     ]).filter((o) => o.type === 'task' || o.type === 'tasks');
     expect(out).toEqual([
-      { type: 'task', taskId: 't1', running: true },
+      {
+        type: 'task',
+        taskId: 't1',
+        running: true,
+        detail: { taskId: 't1', kind: 'other', description: 'x', toolUseId: null },
+      },
       { type: 'task', taskId: 't1', running: false },
-      { type: 'tasks', taskIds: ['t4'] },
+      {
+        type: 'tasks',
+        taskIds: ['t4'],
+        details: [{ taskId: 't4', kind: 'shell', description: 'pnpm check', toolUseId: null }],
+      },
     ]);
   });
 

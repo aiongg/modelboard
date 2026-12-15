@@ -23,6 +23,7 @@ import type {
   AgentUsage,
   AskAnswer,
   AskId,
+  BackgroundTask,
   Effort,
   EntryId,
   InternalConfigInput,
@@ -41,6 +42,7 @@ import type {
   PermissionAnswer,
   PermissionAsk,
   RuntimeOutput,
+  TaskDetail,
   RuntimeSession,
   TurnResultContent,
 } from '../runtime/agent-runtime.ts';
@@ -206,10 +208,10 @@ class AgentState {
   titling = false;
   restartAfterTurn = false;
   idleTimer: NodeJS.Timeout | null = null;
-  /** Background tasks the live session reports running; they die with the session. */
-  tasks = new Set<string>();
-  /** The `backgroundJobs` last written for the agent; null before the first write. */
-  jobsWritten: number | null = null;
+  /** Background tasks the live session reports running, oldest first; they die with the session. */
+  tasks = new Map<string, BackgroundTask>();
+  /** The background tasks last written for the agent, as JSON; null before the first write. */
+  jobsWritten: string | null = null;
   /** Set up once: the current session file found and the agent tracked in the records. */
   ready: Promise<void> | null = null;
   /** The Claude session the agent is in and its file, to confirm live entries against. */
@@ -1383,7 +1385,7 @@ export class SessionManager {
       case 'task':
         if (state.live?.marker !== marker) return;
         if (output.running) {
-          state.tasks.add(output.taskId);
+          state.tasks.set(output.taskId, this.#backgroundTask(output.taskId, output.detail));
         } else if (state.tasks.delete(output.taskId) && state.tasks.size === 0) {
           if (state.phase === 'idle' && !state.unprompted) this.#armIdle(agentId, state);
         }
@@ -1392,7 +1394,13 @@ export class SessionManager {
       case 'tasks': {
         if (state.live?.marker !== marker) return;
         const had = state.tasks.size;
-        state.tasks = new Set(output.taskIds);
+        const details = new Map(output.details?.map((d) => [d.taskId, d]));
+        state.tasks = new Map(
+          output.taskIds.map((id) => [
+            id,
+            state.tasks.get(id) ?? this.#backgroundTask(id, details.get(id)),
+          ]),
+        );
         if (had > 0 && state.tasks.size === 0 && state.phase === 'idle' && !state.unprompted) {
           this.#armIdle(agentId, state);
         }
@@ -1402,13 +1410,25 @@ export class SessionManager {
     }
   }
 
-  /** Records how many background tasks run, when that changed. */
+  /** A task the session reported only by id shows without details. */
+  #backgroundTask(taskId: string, detail: TaskDetail | undefined): BackgroundTask {
+    return {
+      taskId,
+      kind: detail?.kind ?? 'other',
+      description: detail?.description ?? '',
+      startedAt: this.#d.clock.now(),
+      toolUseId: detail?.toolUseId ?? null,
+    };
+  }
+
+  /** Records which background tasks run, when that changed. */
   #writeJobs(agentId: AgentId, state: AgentState): void {
-    const count = state.tasks.size;
-    if (count === state.jobsWritten) return;
-    state.jobsWritten = count;
+    const tasks = [...state.tasks.values()];
+    const written = JSON.stringify(tasks);
+    if (written === state.jobsWritten) return;
+    state.jobsWritten = written;
     this.#d.records
-      .updateRuntime(agentId, () => ({ backgroundJobs: count }))
+      .updateRuntime(agentId, () => ({ backgroundJobs: tasks.length, backgroundTasks: tasks }))
       .catch((err: unknown) => {
         this.#d.logger.error({ err, agentId }, 'recording background jobs failed');
       });

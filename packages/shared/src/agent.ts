@@ -121,6 +121,24 @@ export type AgentForkedFrom = z.infer<typeof AgentForkedFrom>;
 /** What a session does on its task, e.g. `implementer` or `reviewer`. */
 export const SessionRole = z.string().trim().min(1).max(64);
 
+export const BACKGROUND_TASK_KINDS = ['agent', 'shell', 'monitor', 'other'] as const;
+export const BackgroundTaskKind = z.enum(BACKGROUND_TASK_KINDS);
+export type BackgroundTaskKind = z.infer<typeof BackgroundTaskKind>;
+
+/**
+ * A background task of the agent's live session: a sub-agent, shell command or monitor.
+ * `description` is empty when the session reported only the task's id.
+ */
+export const BackgroundTask = z.object({
+  taskId: z.string().min(1),
+  kind: BackgroundTaskKind.catch('other'),
+  description: z.string(),
+  startedAt: Timestamp,
+  /** The tool call that started it, when known: its step in the transcript. */
+  toolUseId: z.string().min(1).nullable().default(null),
+});
+export type BackgroundTask = z.infer<typeof BackgroundTask>;
+
 export const Agent = z.object({
   id: AgentId,
   projectId: ProjectId,
@@ -150,6 +168,12 @@ export const Agent = z.object({
    * release send agents without it.
    */
   backgroundJobs: z.number().int().nonnegative().default(0),
+  /**
+   * The background jobs with what is known of each, oldest first. It may hold fewer than
+   * `backgroundJobs` (jobs it lacks show without details), and means nothing while that is 0.
+   * Defaults to empty because workers on an earlier release send agents without it.
+   */
+  backgroundTasks: z.array(BackgroundTask).default([]),
   lastActivityAt: Timestamp.nullable(),
   usage: AgentUsage,
   context: AgentContext.nullable(),
@@ -186,6 +210,7 @@ export type AgentRuntimeFields = Pick<
   | 'status'
   | 'turnStartedAt'
   | 'backgroundJobs'
+  | 'backgroundTasks'
   | 'lastActivityAt'
   | 'usage'
   | 'context'

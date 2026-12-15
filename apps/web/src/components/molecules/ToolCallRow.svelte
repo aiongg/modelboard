@@ -46,7 +46,11 @@
 {#if step.kind === 'tool' && step.subagent && loadStepEntries}
   <SubagentRow {step} subagent={step.subagent} {running} {loadStepEntries} onOpen={onOpenStep} />
 {:else}
-  <li class="step" class:failed>
+  <li
+    class="step"
+    class:failed
+    data-tool-use-id={step.kind === 'tool' ? step.toolUseId : undefined}
+  >
     <button
       type="button"
       class="row"

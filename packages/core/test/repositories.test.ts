@@ -597,6 +597,7 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
       status: 'running' as const,
       turnStartedAt: time(n),
       backgroundJobs: n,
+      backgroundTasks: [],
       lastActivityAt: time(n),
       usage: {
         inputTokens: n,
