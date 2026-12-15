@@ -14,10 +14,12 @@
     model: string;
     effort: Effort;
     models: readonly ModelOption[];
+    /** Why the model can't be changed now, e.g. "m2 is offline": the chip is disabled. */
+    blocked?: string | null | undefined;
     onChange: (patch: { model?: string; effort?: Effort }) => void;
   }
 
-  let { model, effort, models, onChange }: Props = $props();
+  let { model, effort, models, blocked = null, onChange }: Props = $props();
 
   /** Model ids listed in the menu itself, in this order; the rest are under Other. */
   const MAIN_MODELS = ['opus', 'fable', 'sonnet', 'haiku'];
@@ -161,9 +163,12 @@
   <span class="anchor" bind:this={anchor}>
     <ChipButton
       pressed={open}
+      disabled={blocked !== null}
       aria-haspopup="dialog"
-      title="Model and effort: {displayName} · {effort}"
-      aria-label="Model and effort: {displayName} · {effort}"
+      title="Model and effort: {displayName} · {effort}{blocked === null ? '' : ` (${blocked})`}"
+      aria-label="Model and effort: {displayName} · {effort}{blocked === null
+        ? ''
+        : ` (${blocked})`}"
       onclick={() => {
         open = !open;
         flyout = null;
@@ -172,6 +177,7 @@
       <span class="text">{shortModelLabel(displayName, effort)}</span>
       <Icon icon={ChevronDown} size={12} />
     </ChipButton>
+    {#if blocked !== null}<span class="blocked">{blocked}</span>{/if}
   </span>
   <Popover {open} {anchor} above width="260px" label="Model and effort" flyouts onClose={close}>
     <div class="body">
@@ -217,6 +223,19 @@
 
   .text {
     overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .anchor:has(.blocked) {
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .blocked {
+    overflow: hidden;
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+    white-space: nowrap;
     text-overflow: ellipsis;
   }
 

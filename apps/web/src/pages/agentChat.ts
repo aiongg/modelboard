@@ -56,7 +56,7 @@ const placeholderAgent = (id: AgentId, projectId: ProjectId, settings: MachineSe
 
 /**
  * A live view of one agent's chat over the stores: every field reads them when used. Models and
- * accounts are those of `machine`, the instance the project lives on (`null`: this one).
+ * accounts are those of `machine`, the computer the project is on (`null`: this one).
  */
 export const agentChatData = (
   agents: AgentsStore,
@@ -69,6 +69,7 @@ export const agentChatData = (
   written: WrittenLookup,
   machine: () => MachineId | null = () => null,
   machineName: (machine: MachineId | null) => string = () => 'another machine',
+  offline: (machine: MachineId | null) => string | null = () => null,
 ): AgentChatData => {
   const placeholder = placeholderAgent(id, projectId, settings.of(machine()));
   return {
@@ -113,6 +114,9 @@ export const agentChatData = (
     get accounts() {
       return settings.of(machine()).accounts;
     },
+    get configBlocked() {
+      return offline(machine());
+    },
     planUsage: (account) => {
       const here = machine();
       const name = account ?? settings.of(here).accounts.find((a) => a.active)?.name;
@@ -136,6 +140,17 @@ export const agentChatData = (
     },
   };
 };
+
+/**
+ * Why agents on `machine` can't change model or account now: it is offline, so its list can't be
+ * read. Null when they can.
+ */
+export const offlineNote =
+  (machines: MachinesStore) =>
+  (machine: MachineId | null): string | null => {
+    const known = machine === null ? undefined : machines.get(machine);
+    return known && !known.online ? `${known.name} is offline` : null;
+  };
 
 /**
  * Where plan usage comes from: every instance that answers (a plan belongs to the person, so any
