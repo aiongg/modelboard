@@ -21,7 +21,6 @@ import type { MachineLinks } from '../machines/machine-links.ts';
 import type { MachineMoves } from '../machines/move.ts';
 import type { RunnerSwitch } from '../machines/runner-switch.ts';
 import type { PairingCodes } from '../machines/pairing-codes.ts';
-import type { LocalPeer } from '../peer/local-peer.ts';
 import type { AuthOptions } from './auth.ts';
 import { createAuth, requireJsonForMutations } from './auth.ts';
 import type { ChatActivityFeed } from './chat-activity-feed.ts';
@@ -36,7 +35,6 @@ import { runnerRouter } from './runner.ts';
 import type { RunnerStore } from './runner.ts';
 import type { InstallFiles } from './pairing.ts';
 import { hubLinkRouter, pairingCodesRouter, pairRouter } from './pairing.ts';
-import { peerFromHubRouter, peerFromMachineRouter } from './peer.ts';
 import type { PushNotifier } from '../push/notifier.ts';
 import type { RealtimeHub } from './realtime-hub.ts';
 import { agentsRouter } from './routes/agents.ts';
@@ -74,7 +72,7 @@ export interface AppDeps {
   host: AgentHostClient;
   meta: MetaResponse;
   auth: AuthOptions;
-  /** As a hub: the machines paired with this instance, reached under `/api/machines/<id>/`. */
+  /** As a hub: the machines paired with this instance, managed under `/api/machines`. */
   machines: MachineLinks;
   /** As a hub: the moves of machines' data into this instance's database. */
   moves: MachineMoves;
@@ -85,8 +83,6 @@ export interface AppDeps {
   install: InstallFiles;
   /** As a machine: this instance's link to its hub. */
   hubLink: HubLink;
-  /** This instance's agents, as agents on the hub or on paired machines reach them. */
-  peer: LocalPeer;
   /** Finds a project's machine, to forward its files, uploads and commands. */
   projectRepo: Pick<ProjectRepository, 'findById'>;
   /** This machine's outbox, served to its hub's host (`/api/runner/outbox`). */
@@ -117,7 +113,6 @@ export const createApp = ({
   pairingCodes,
   install,
   hubLink,
-  peer,
   projectRepo,
   outbox,
   hostSocketPath,
@@ -153,9 +148,7 @@ export const createApp = ({
   api.get('/health', healthHandler);
   api.get('/mockup-frame', mockupFrameHandler);
   api.use(authRoutes);
-  api.use('/link/peer', notFromHub, peerFromMachineRouter(peer, machines.registry));
   api.use('/link', notFromHub, pairRouter(pairingCodes, machines.registry, install));
-  api.use('/peer', peerFromHubRouter(peer, auth.linked, hubLink));
   api.use('/pairing-codes', sessionGuard, pairingCodesRouter(pairingCodes));
   api.use('/hub', sessionGuard, hubLinkRouter(hubLink));
   api.use(guard);

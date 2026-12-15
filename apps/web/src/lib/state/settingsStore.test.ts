@@ -9,8 +9,6 @@ import {
 import { expect, it, vi } from 'vitest';
 import { createHttpClient } from '../api/httpClient.ts';
 import { createHttpSettingsGateway } from '../api/httpSettingsGateway.ts';
-import { MachineRouter } from '../api/machineRouter.ts';
-import type { KeyedStorage } from '../ports/keyedStorage.ts';
 import type { SaveQueue } from '../sync/saveQueue.ts';
 import type { AgentsStore } from './agentsStore.svelte.ts';
 import { ProjectChats } from './projectChats.svelte.ts';
@@ -27,11 +25,6 @@ const json = (body: unknown) =>
   Promise.resolve(
     new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } }),
   );
-const noIds: KeyedStorage<MachineId> = {
-  loadAll: () => [],
-  save: () => undefined,
-  remove: () => undefined,
-};
 
 it('gives a moved machine’s chats its own accounts and models, and no hub account', async () => {
   const requests: string[] = [];
@@ -68,9 +61,7 @@ it('gives a moved machine’s chats its own accounts and models, and no hub acco
     }
     return json({ retention: [] });
   });
-  const router = new MachineRouter(noIds);
-  router.setHeld([mac]);
-  const http = createHttpClient({ fetch: fetch as unknown as typeof globalThis.fetch, router });
+  const http = createHttpClient({ fetch: fetch as unknown as typeof globalThis.fetch });
   const settings = new SettingsStore(createHttpSettingsGateway(http));
   settings.setHeld([mac]);
   await settings.load();

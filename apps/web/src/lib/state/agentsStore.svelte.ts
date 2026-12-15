@@ -76,8 +76,10 @@ const LOAD_ERROR = "Couldn't load the chat: ";
  */
 const HOST_RETRY_MAX = 10;
 
-const isHostUnavailable = (error: unknown): boolean =>
-  error instanceof GatewayError && error.code === 'host_unavailable';
+/** The host restarts, or the agent's machine reconnects, during a deploy. */
+const isBrieflyAway = (error: unknown): boolean =>
+  error instanceof GatewayError &&
+  (error.code === 'host_unavailable' || error.code === 'machine_unavailable');
 
 export class AgentsStore {
   readonly agents = new SvelteMap<AgentId, Agent>();
@@ -360,9 +362,14 @@ export class AgentsStore {
   /**
    * After the event stream reconnects: fetch what was missed for every transcript on screen in
    * the project. Starts before the oldest entry that may have changed in place, and drops
-   * any half-streamed text, since deltas are never replayed.
+   * any half-streamed text, since deltas are never replayed. Transcripts whose load failed are
+   * fetched again from the start.
    */
   resync(projectId: ProjectId): void {
+    for (const [agentId, error] of this.errors) {
+      if (this.loaded.has(agentId) || !error.startsWith(LOAD_ERROR)) continue;
+      if (this.agents.get(agentId)?.projectId === projectId) void this.#fetchFrom(agentId, 0);
+    }
     for (const agentId of this.loaded) {
       if (this.agents.get(agentId)?.projectId !== projectId) continue;
       this.#flushDelta(agentId);
@@ -654,8 +661,7 @@ export class AgentsStore {
           try {
             page = await this.#gateway.listEntries(agentId, cursor);
           } catch (error) {
-            // The host is briefly away during a deploy.
-            if (!isHostUnavailable(error) || attempt >= HOST_RETRY_MAX) throw error;
+            if (!isBrieflyAway(error) || attempt >= HOST_RETRY_MAX) throw error;
             attempt += 1;
             await new Promise((resolve) => setTimeout(resolve, reconnectDelay(attempt)));
             continue;

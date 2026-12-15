@@ -182,7 +182,7 @@
 
   function saveAsTodo(text: string): boolean {
     if (folder === null || task !== 'new' || text.trim() === '') return false;
-    const id = saveTodo({ projects, tasks, slots }, folder, text, choice.slot);
+    const id = saveTodo({ tasks, slots }, folder, text, choice.slot);
     clearDraft();
     router.navigate(taskPath(id), { replace: true });
     return true;

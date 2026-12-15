@@ -12,7 +12,7 @@ import {
 const projectId = newProjectId();
 const row = (id: TaskId | AgentId, kind: 'task' | 'chat', title: string): NavItemView => ({
   id: `${kind}:${id}`,
-  ref: { kind, id, machine: null } as NavItemView['ref'],
+  ref: { kind, id } as NavItemView['ref'],
   projectId,
   projectKey: 'MB',
   color: 'blue',

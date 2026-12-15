@@ -71,13 +71,10 @@ export interface FeedHandlers<T> {
 }
 
 /**
- * Every project's open tasks on `machine` (null: this instance): a snapshot on each
+ * Every project's open tasks: a snapshot on each
  * (re)connect, then changes. `close` stops it for good.
  */
-export type ConnectTaskFeed = (
-  handlers: FeedHandlers<TaskFeedMessage>,
-  machine?: MachineId | null,
-) => { close(): void };
+export type ConnectTaskFeed = (handlers: FeedHandlers<TaskFeedMessage>) => { close(): void };
 
-/** The board's slot changes on this instance. */
+/** The board's slot changes. */
 export type ConnectBoardEvents = (handlers: FeedHandlers<BoardEvent>) => { close(): void };

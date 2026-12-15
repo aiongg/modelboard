@@ -1,5 +1,4 @@
 import {
-  MachineId,
   Project,
   withProjectNames,
   type MessageAttachment,
@@ -67,8 +66,6 @@ export const SavedOps = z.preprocess(
 ) as unknown as z.ZodType<SaveOp[]>;
 
 export const SavedTimestamp = z.iso.datetime() as unknown as z.ZodType<Timestamp>;
-
-export const SavedMachineId = MachineId;
 
 export const SavedMachineProjects = z.preprocess(
   (value) =>

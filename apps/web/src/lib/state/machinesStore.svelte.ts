@@ -8,10 +8,7 @@ import { SvelteSet } from 'svelte/reactivity';
 import { errorMessage } from '../ports/errors.ts';
 import type { MachineGateway } from '../ports/machines.ts';
 
-/**
- * The other instances this one passes requests through to, and whether each can be reached:
- * from the hub's list, and from every request since.
- */
+/** The machines paired with the hub, and whether each can be reached, from the hub's list. */
 export class MachinesStore {
   list = $state.raw<readonly MachineSummary[]>([]);
   /** The list has been fetched at least once. */
@@ -123,11 +120,5 @@ export class MachinesStore {
 
   get(id: MachineId): MachineSummary | null {
     return this.list.find((m) => m.id === id) ?? null;
-  }
-
-  /** A request just showed whether the hub can reach `id`. */
-  setOnline(id: MachineId, online: boolean): void {
-    if (this.get(id)?.online === online) return;
-    this.list = this.list.map((m) => (m.id === id ? { ...m, online } : m));
   }
 }

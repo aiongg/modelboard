@@ -47,14 +47,12 @@ import { createApp } from '../src/http/app.ts';
 import type { InstallFiles } from '../src/http/pairing.ts';
 import { ChatActivityFeed, loadChatActivitySnapshot } from '../src/http/chat-activity-feed.ts';
 import { RealtimeHub } from '../src/http/realtime-hub.ts';
-import { LocalPeer } from '../src/peer/local-peer.ts';
-import { createPeerApi } from '../src/peer/peer-api.ts';
-import { PeerRelay } from '../src/peer/relay.ts';
+import { createInternalApi } from '../src/machines/internal-api.ts';
 
 const repoRoot = resolve(import.meta.dirname, '../../..');
 
-/** The peer api's secret in every test app. */
-export const PEER_SECRET = 'test-peer-secret';
+/** The internal api's secret in every test app. */
+export const INTERNAL_SECRET = 'test-internal-secret';
 
 export interface TestApp {
   app: Express;
@@ -76,8 +74,8 @@ export interface TestApp {
   historyIndexPath: string;
   /** For writing what only the agent host writes, e.g. an agent's Claude session id. */
   repos: Repositories;
-  /** The peer api, as the agent host on this computer calls it with `PEER_SECRET`. */
-  peerApi: Express;
+  /** The internal api, as the agent host on this computer calls it with `INTERNAL_SECRET`. */
+  internalApi: Express;
   close: () => Promise<void>;
 }
 
@@ -141,7 +139,6 @@ export const buildTestApp = async (
     ...(link.heartbeatMs !== undefined && { heartbeatMs: link.heartbeatMs }),
   });
   const hubLink = new HubLink({ path: hubLinkFile, release, linked, logger, ...link });
-  const peer = new LocalPeer(useCases.agents, host, logger);
   const accounts = makeAccountUseCases({
     accounts: {
       list: () => Promise.resolve([]),
@@ -209,7 +206,6 @@ export const buildTestApp = async (
     pairingCodes: new PairingCodes(),
     install,
     hubLink,
-    peer,
     projectRepo: repos.projects,
     outbox: repos.outbox,
     hostSocketPath: '/nonexistent-host.sock',
@@ -229,12 +225,7 @@ export const buildTestApp = async (
     hubLinkFile,
     historyIndexPath,
     repos,
-    peerApi: createPeerApi(
-      new PeerRelay({ agents: useCases.agents, local: peer, machines, hubLink }),
-      PEER_SECRET,
-      logger,
-      machines,
-    ),
+    internalApi: createInternalApi(INTERNAL_SECRET, logger, machines),
     close: async () => {
       hubLink.close();
       machines.close();

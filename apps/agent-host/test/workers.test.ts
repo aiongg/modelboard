@@ -50,7 +50,7 @@ import { SlotScheduler } from '../src/supervisor/slot-scheduler.ts';
 import type { TaskSessions } from '../src/supervisor/task-sessions.ts';
 import { WorkerSupervisor } from '../src/supervisor/supervisor.ts';
 import { startWorker } from '../src/worker/worker.ts';
-import { FakeRuntime } from './fakes.ts';
+import { FakeRuntime, noPeers } from './fakes.ts';
 
 const logger = pino({ level: 'silent' });
 let dir: string;
@@ -164,7 +164,7 @@ const setup = async () => {
       tasks: useCasesFor(bus).tasks,
       taskSessions: useCasesFor(bus).taskSessions,
       clock: systemClock,
-      peer: () => Promise.reject(new Error('no peer api in this test')),
+      peers: noPeers(),
       scheduler: new SlotScheduler({
         maxRunning: 6,
         minFreeBytes: 0,

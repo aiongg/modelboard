@@ -75,7 +75,6 @@ export const startFromScreen = (
 ): string => {
   const { projects, tasks, slots } = deps;
   const { folder, task, slot } = choice;
-  const machine = projects.machineOf(folder);
   if (task === '') {
     const id = deps.boards.get(folder).createChat({
       ...deps.settings.of(projects.computerOf(folder)).settings,
@@ -83,13 +82,13 @@ export const startFromScreen = (
       defaultEffort: config.effort,
     });
     deps.agents.send(id, text);
-    if (slot !== null) slots.place({ kind: 'chat', id, machine }, slot);
+    if (slot !== null) slots.place({ kind: 'chat', id }, slot);
     return chatViewPath(id);
   }
   if (task === 'new') {
     const id = tasks.create(folder, titleOf(text));
     tasks.start(id, undefined, text, config);
-    if (slot !== null) slots.place({ kind: 'task', id, machine }, slot);
+    if (slot !== null) slots.place({ kind: 'task', id }, slot);
     return taskPath(id);
   }
   return taskChatPath(task, tasks.start(task, undefined, text, config));
@@ -101,7 +100,6 @@ export const startFromScreen = (
  */
 export const saveTodo = (
   deps: {
-    readonly projects: ProjectsStore;
     readonly tasks: TasksStore;
     readonly slots: BoardSlotsStore;
   },
@@ -110,9 +108,7 @@ export const saveTodo = (
   slot: number | null,
 ): TaskId => {
   const id = deps.tasks.create(folder, titleOf(text), text);
-  if (slot !== null) {
-    deps.slots.place({ kind: 'task', id, machine: deps.projects.machineOf(folder) }, slot);
-  }
+  if (slot !== null) deps.slots.place({ kind: 'task', id }, slot);
   return id;
 };
 

@@ -1,7 +1,6 @@
-import { ApiErrorBody, machineApiPath, type MachineId } from '@modelboard/shared';
+import { ApiErrorBody, type MachineId } from '@modelboard/shared';
 import type { z } from 'zod';
 import { GatewayError } from '../ports/errors.ts';
-import type { MachineRouter } from './machineRouter.ts';
 
 export type ApiErrorKind = 'network' | 'timeout' | 'http' | 'invalid_response';
 
@@ -39,13 +38,8 @@ export interface HttpClientOptions {
   readonly baseUrl?: string;
   readonly timeoutMs?: number;
   readonly fetch?: typeof fetch;
-  /**
-   * Called on every 401, so the app can return to the login page. Requests passed through to
-   * another machine answer 401 only when this browser's own session has expired.
-   */
+  /** Called on every 401, so the app can return to the login page. */
   readonly onUnauthorized?: () => void;
-  /** Sends requests for things on other machines through this instance to them. */
-  readonly router?: MachineRouter;
 }
 
 export interface HttpClient {
@@ -58,19 +52,26 @@ export interface HttpClient {
   postEmpty(path: string, body?: unknown): Promise<void>;
   delete(path: string, body?: unknown): Promise<void>;
   /**
-   * The same client for paths that name nothing on a machine (listings, settings, folders),
-   * sent to `machine`; `null` is this instance.
+   * The same client for requests about `machine`'s own computer (history index, Claude
+   * accounts, models, folders, opening a folder as a project), which the hub answers for it
+   * when given `?machine=`; `null` is the hub's own computer.
    */
   on(machine: MachineId | null): HttpClient;
   /** The same client with another timeout, for requests known to take long. */
   withTimeout(timeoutMs: number): HttpClient;
 }
 
-/** Whether a failed response says the hub could not reach the machine. */
-export const isMachineUnavailable = (error: unknown): boolean =>
-  error instanceof ApiError && error.body?.error.code === 'machine_unavailable';
-
 const DEFAULT_TIMEOUT_MS = 10_000;
+
+/** Paths the hub answers about a machine's own computer when given `?machine=<id>`. */
+const MACHINE_QUERY_PATH =
+  /^\/api\/(?:history(?:\/|\?|$)|claude-accounts(?:\/|\?|$)|models(?:\?|$)|fs\/dirs(?:\?|$)|projects(?:\?|$))/;
+
+/** `path` as asked about `machine`'s computer; every other path is the hub's own. */
+export const machinePath = (path: string, machine: MachineId | null): string =>
+  machine !== null && MACHINE_QUERY_PATH.test(path)
+    ? `${path}${path.includes('?') ? '&' : '?'}machine=${encodeURIComponent(machine)}`
+    : path;
 
 export const createHttpClient = (
   options: HttpClientOptions = {},
@@ -79,7 +80,6 @@ export const createHttpClient = (
   const baseUrl = options.baseUrl ?? '';
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const doFetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
-  const { router } = options;
 
   async function send(
     method: string,
@@ -87,9 +87,7 @@ export const createHttpClient = (
     body?: unknown,
     cancel?: AbortSignal,
   ): Promise<Response> {
-    const target = router ? router.target(path, machine) : (machine ?? null);
-    const routed = router ? router.path(path, machine) : null;
-    const url = `${baseUrl}${routed ?? (target === null ? path : machineApiPath(target, path))}`;
+    const url = `${baseUrl}${machinePath(path, machine ?? null)}`;
     const headers: Record<string, string> = { Accept: 'application/json' };
     const timeout = AbortSignal.timeout(timeoutMs);
     const signal = cancel ? AbortSignal.any([cancel, timeout]) : timeout;
@@ -118,14 +116,11 @@ export const createHttpClient = (
       const message = parsed.success
         ? parsed.data.error.message
         : `${method} ${path} failed with HTTP ${response.status}`;
-      const error = new ApiError('http', message, {
+      throw new ApiError('http', message, {
         status: response.status,
         ...(parsed.success ? { body: parsed.data } : {}),
       });
-      if (target !== null) router?.reached(target, !isMachineUnavailable(error));
-      throw error;
     }
-    if (target !== null) router?.reached(target, true);
     return response;
   }
 

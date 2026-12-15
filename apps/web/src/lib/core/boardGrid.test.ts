@@ -12,7 +12,7 @@ import {
 } from './boardGrid.ts';
 import { clipInsets, ZoomHandoff, ZOOM_HANDOFF_MS } from './zoomHandoff.ts';
 
-const ref = (id: string): BoardSlotRef => ({ kind: 'task', id: id as TaskId, machine: null });
+const ref = (id: string): BoardSlotRef => ({ kind: 'task', id: id as TaskId });
 const slot = (index: number, id: string): BoardSlot => ({ index, ref: ref(id) });
 const order = (slots: readonly BoardSlot[]) => slots.map((s) => `${String(s.index)}:${s.ref.id}`);
 

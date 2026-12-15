@@ -191,16 +191,6 @@ export const apiPaths = {
   closedTasks: () => '/api/tasks/closed',
 } as const;
 
-/**
- * The same api path on another machine, passed through by this instance:
- * `/api/<rest>` becomes `/api/machines/<id>/<rest>`. `/api/auth/*`, `/api/machines/*`,
- * `/api/hub`, `/api/link/*` and `/api/pairing-codes` are not passed through.
- */
-export const machineApiPath = (machineId: MachineId, path: string): string => {
-  if (!path.startsWith('/api/')) throw new Error(`Not an api path: ${path}`);
-  return `/api/machines/${machineId}/${path.slice('/api/'.length)}`;
-};
-
 /** An absolute path, or one starting with `~` for the home directory. */
 export const InputPath = z
   .string()

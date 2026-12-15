@@ -6,7 +6,6 @@ import type { TaskId } from './ids.ts';
 const ref = (n: number): BoardSlotRef => ({
   kind: 'task',
   id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}` as TaskId,
-  machine: null,
 });
 const board = (...entries: [number, number][]): BoardSlot[] =>
   entries.map(([index, n]) => ({ index, ref: ref(n) }));
