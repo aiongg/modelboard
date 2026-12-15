@@ -121,6 +121,7 @@ export const RESOURCE_SPECS = {
   },
   create: {
     name: RESOURCE_TOOL_NAMES.create,
+    alwaysLoad: true,
     description:
       'Add a resource to your task (in a chat, to the project’s "Notes" to-do): something ' +
       'the owner should see or keep (note, finding, test result, diff, image, mockup, link, file…), shown in ' +
@@ -235,5 +236,6 @@ export const forwardedResourceTools = (
       name: string;
       description: string;
       inputShape: z.ZodRawShape;
+      alwaysLoad?: boolean;
     }[]
   ).map((spec) => defineHostTool({ ...spec, handler: (args) => run(spec.name, args) }));
