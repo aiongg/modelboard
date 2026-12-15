@@ -46,8 +46,8 @@ const spaced = (text: string): string => text.replaceAll('_', ' ');
 export const toolLabel = (name: string): string => {
   const match = /^mcp__(.+?)__(.+)$/.exec(name);
   if (!match) return name;
-  const server = match[1] as string;
-  const tool = match[2] as string;
+  const server = match[1]!;
+  const tool = match[2]!;
   if (server === HOST_MCP_SERVER) return HOST_LABELS[tool] ?? spaced(tool);
   return `${spaced(server.replace(/^claude_ai_/, ''))}: ${spaced(tool)}`;
 };
