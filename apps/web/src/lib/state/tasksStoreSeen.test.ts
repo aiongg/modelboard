@@ -19,7 +19,6 @@ it('stamps seen no earlier than the last turn, so a slow device clock cannot lea
   const pushed: TaskWrite[] = [];
   const store = new TasksStore({
     writes: { pending: [], push: (w: TaskWrite) => pushed.push(w) },
-    machineOf: () => null,
     opened: { loadAll: () => [], save: () => undefined, remove: () => undefined },
   } as never);
   const id = newTaskId();
@@ -62,7 +61,6 @@ it("replaces the open task view's catch-up when a task.catchup event arrives", a
     gateway: { getTask: () => Promise.resolve(detail) },
     cards: { pendingOps: () => [] },
     writes: { pending: [] },
-    machineOf: () => null,
     opened: { loadAll: () => [], save: () => undefined, remove: () => undefined },
   } as never);
 

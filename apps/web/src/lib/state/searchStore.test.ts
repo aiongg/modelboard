@@ -30,7 +30,7 @@ const asHistory = (g: Pick<HistoryGateway, 'search'>) => g as HistoryGateway;
 describe('SearchStore', () => {
   it('asks once, 200 ms after the last keystroke', async () => {
     const search = vi.fn<SearchGateway['search']>().mockResolvedValue([hit('a')]);
-    const store = new SearchStore({ search }, asHistory(noHistory()), { machines: () => [null] });
+    const store = new SearchStore({ search }, asHistory(noHistory()));
     store.set('l', null);
     await vi.advanceTimersByTimeAsync(150);
     store.set('lo', null);
@@ -38,20 +38,14 @@ describe('SearchStore', () => {
     expect(search).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(60);
     expect(search).toHaveBeenCalledTimes(1);
-    expect(search.mock.calls[0]?.slice(0, 3)).toEqual([null, 'lo', undefined]);
+    expect(search.mock.calls[0]?.slice(0, 2)).toEqual(['lo', undefined]);
     expect(store.hits.map((h) => h.title)).toEqual(['a']);
     expect(store.pending).toBe(false);
   });
 
-  it('clears at once for an empty query, and keeps the other machines when one fails', async () => {
-    const search = vi
-      .fn<SearchGateway['search']>()
-      .mockImplementation((machine) =>
-        machine === null ? Promise.resolve([hit('here')]) : Promise.reject(new Error('offline')),
-      );
-    const store = new SearchStore({ search }, asHistory(noHistory()), {
-      machines: () => [null, 'm1'],
-    });
+  it('clears at once for an empty query', async () => {
+    const search = vi.fn<SearchGateway['search']>().mockResolvedValue([hit('here')]);
+    const store = new SearchStore({ search }, asHistory(noHistory()));
     store.set('x', null);
     await vi.advanceTimersByTimeAsync(250);
     expect(store.hits.map((h) => h.title)).toEqual(['here']);
@@ -87,9 +81,7 @@ describe('SearchStore', () => {
         },
       ],
     });
-    const store = new SearchStore({ search }, asHistory({ search: historySearch }), {
-      machines: () => [null],
-    });
+    const store = new SearchStore({ search }, asHistory({ search: historySearch }));
     store.set('cache', null);
     await vi.advanceTimersByTimeAsync(250);
     expect(historySearch.mock.calls[0]?.[1]).toMatchObject({ q: 'cache', mode: 'hybrid' });

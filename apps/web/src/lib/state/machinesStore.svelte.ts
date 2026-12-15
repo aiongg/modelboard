@@ -13,8 +13,6 @@ export class MachinesStore {
   list = $state.raw<readonly MachineSummary[]>([]);
   /** The list has been fetched at least once. */
   loaded = $state(false);
-  /** A fetch of the list has finished, whether or not it succeeded. */
-  attempted = $state(false);
 
   /** Why the last removal or change failed. */
   error = $state<string | null>(null);
@@ -23,8 +21,6 @@ export class MachinesStore {
 
   /** Machines whose data the hub holds (runner mode): the app asks the hub about them. */
   readonly held = $derived(this.list.filter((m) => m.mode === 'runner').map((m) => m.id));
-  /** Machines that answer on their own (instance or moving mode), each with its own listings and streams. */
-  readonly instances = $derived(this.list.filter((m) => m.mode !== 'runner'));
   /** A move is under way somewhere, so the list is worth asking for often. */
   readonly moving = $derived(
     this.list.some((m) => m.mode === 'moving' || (m.move && m.move.phase !== 'failed')),
@@ -42,8 +38,6 @@ export class MachinesStore {
       this.loaded = true;
     } catch (error) {
       console.warn('Machines list failed', error);
-    } finally {
-      this.attempted = true;
     }
   }
 

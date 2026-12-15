@@ -7,23 +7,20 @@ const machine = (id: string, patch: Partial<MachineSummary> = {}): MachineSummar
   name: id,
   online: true,
   allowAgents: false,
-  mode: 'instance',
+  mode: 'runner',
   ...patch,
 });
 const seen = (list: MachineSummary[]) => new Map<string, MachineSeen>(list.map((m) => [m.id, m]));
 
-it('lists new and returning machines, and those the hub now holds', () => {
-  const first = [machine('mac'), machine('pi', { online: false })];
-  expect(machineChanges(new Map(), first)).toMatchObject({ load: ['mac', 'pi'], held: [] });
+it('notices machines coming back online and machines the hub takes over', () => {
+  const first = [machine('mac', { mode: 'moving' }), machine('pi', { online: false })];
+  expect(machineChanges(new Map(), first)).toEqual({ back: [], held: ['pi'] });
 
-  // The move ends while the Pi is away; when it returns its own listing isn't asked for.
-  const moved = [machine('mac', { mode: 'runner' }), machine('pi', { online: false })];
-  const changes = machineChanges(seen(first), moved);
-  expect(changes).toMatchObject({ load: [], back: [], held: ['mac'], gone: [] });
+  // The move ends while the Pi comes back.
+  const next = [machine('mac'), machine('pi')];
+  const changes = machineChanges(seen(first), next);
+  expect(changes.back.map((m) => m.id)).toEqual(['pi']);
+  expect(changes.held).toEqual(['mac']);
 
-  const back = [machine('mac', { mode: 'runner', online: false }), machine('pi')];
-  expect(machineChanges(seen(moved), back)).toMatchObject({ load: ['pi'], held: [] });
-  const heldBack = machineChanges(seen(back), [machine('mac', { mode: 'runner' })]);
-  expect(heldBack.back.map((m) => m.id)).toEqual(['mac']);
-  expect(heldBack).toMatchObject({ load: [], held: [], gone: ['pi'] });
+  expect(machineChanges(seen(next), next)).toEqual({ back: [], held: [] });
 });

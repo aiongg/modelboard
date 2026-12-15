@@ -14,7 +14,6 @@ import {
   type CloseTaskInput,
   type FeedAgent,
   type ItemId,
-  type MachineId,
   type ProjectId,
   type StartTaskSessionInput,
   type Task,
@@ -37,7 +36,7 @@ import {
   chatStatus,
   EMPTY_FEED,
   groupBy,
-  mergeFeeds,
+  indexFeed,
   newestSession,
   reduceFeed,
   taskStatus,
@@ -61,8 +60,6 @@ const OPENED_MAX = 300;
 export interface TasksStoreDeps {
   readonly gateway: TaskGateway;
   readonly writes: PendingWrites;
-  /** The machine a project lives on (null: this instance). */
-  readonly machineOf: (projectId: ProjectId) => MachineId | null;
   /** When each task or chat was last opened on this device, by `navKey`. */
   readonly opened: KeyedStorage<Timestamp>;
   /** The board writes queue, which carries card writes (notes added or edited in the rail). */
@@ -81,12 +78,13 @@ export interface CatchupAsk {
 export const navKey = (kind: 'task' | 'chat', id: string): string => `${kind}:${id}`;
 
 /**
- * Every project's open tasks and recent chats on this instance and each machine, from their
- * task feeds, with the owner's writes shown before the server confirms them. Statuses derive
+ * Every project's open tasks and recent chats, from the hub's task feed, with the owner's writes
+ * shown before the server confirms them. Statuses derive
  * from the tasks' sessions, asks, dependencies and sub-tasks.
  */
 export class TasksStore {
-  readonly #feeds = new SvelteMap<MachineId | null, FeedState>();
+  /** What the feed has said; null until its first snapshot. */
+  #feed = $state.raw<FeedState | null>(null);
   readonly #details = new SvelteMap<TaskId, TaskDetailResponse>();
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- request bookkeeping, not state
   readonly #loading = new Map<TaskId, Promise<void>>();
@@ -96,10 +94,10 @@ export class TasksStore {
   readonly #catchupHeads = new SvelteMap<TaskId, string>();
   readonly #deps: TasksStoreDeps;
 
-  /** Closed tasks of every instance, newest closure first, once `loadClosed` ran. */
+  /** Closed tasks, newest closure first, once `loadClosed` ran. */
   closed = $state.raw<Loadable<readonly Task[]>>(NOT_LOADED);
 
-  readonly #merged = $derived(mergeFeeds(this.#feeds.values()));
+  readonly #merged = $derived(indexFeed(this.#feed ?? EMPTY_FEED));
 
   /** Every known task with the owner's pending writes applied, drafts included. */
   readonly #shown = $derived.by(() =>
@@ -138,9 +136,9 @@ export class TasksStore {
     for (const [key, at] of deps.opened.loadAll()) this.#opened.set(key, at);
   }
 
-  /** Whether `machine`'s feed (null: this instance) has sent its first snapshot. */
-  loaded(machine: MachineId | null = null): boolean {
-    return this.#feeds.has(machine);
+  /** Whether the feed has sent its first snapshot. */
+  loaded(): boolean {
+    return this.#feed !== null;
   }
 
   /** An open task from the feeds, else one whose detail is loaded (a closed or merged task). */
@@ -351,14 +349,13 @@ export class TasksStore {
     return this.#deps.writes.pending.some((w) => w.kind === 'start' && w.taskId === id);
   }
 
-  /** Closed tasks of this instance and each of `machines`, newest closure first. */
-  async loadClosed(machines: readonly MachineId[]): Promise<void> {
+  /** Closed tasks, newest closure first. */
+  async loadClosed(): Promise<void> {
     this.closed = { ...this.closed, loading: true };
     try {
-      const lists = await Promise.all(
-        [null, ...machines].map((m) => this.#deps.gateway.listClosed(m).catch(() => [])),
+      const tasks = (await this.#deps.gateway.listClosed()).sort((a, b) =>
+        (b.closedAt ?? '').localeCompare(a.closedAt ?? ''),
       );
-      const tasks = lists.flat().sort((a, b) => (b.closedAt ?? '').localeCompare(a.closedAt ?? ''));
       this.closed = { data: tasks, loading: false, error: null };
     } catch (error) {
       this.closed = { ...this.closed, loading: false, error: errorMessage(error) };
@@ -457,8 +454,8 @@ export class TasksStore {
     this.#deps.writes.push({ kind: 'seen', taskId: task.id, at });
   }
 
-  applyFeed(message: TaskFeedMessage, machine: MachineId | null): void {
-    this.#feeds.set(machine, reduceFeed(this.#feeds.get(machine) ?? EMPTY_FEED, message));
+  applyFeed(message: TaskFeedMessage): void {
+    this.#feed = reduceFeed(this.#feed ?? EMPTY_FEED, message);
     if (message.type === 'snapshot') this.#setHeads(message.catchupHeads);
     if (message.type === 'task.upserted') this.#updateDetail(message.task);
     if (message.type === 'task.event') this.applyJournal(message.event);
@@ -466,8 +463,7 @@ export class TasksStore {
 
   /** A task from the shown project's stream or a write's answer. */
   applyTask(task: Task): void {
-    const machine = this.#deps.machineOf(task.projectId);
-    this.#feeds.set(machine, withTask(this.#feeds.get(machine) ?? EMPTY_FEED, task));
+    this.#feed = withTask(this.#feed ?? EMPTY_FEED, task);
     this.#updateDetail(task);
     const closed = this.closed.data;
     if (closed && task.lifecycle !== 'open' && !closed.some((t) => t.id === task.id)) {
@@ -477,8 +473,7 @@ export class TasksStore {
 
   /** An agent from the shown project's stream. */
   applyAgent(agent: FeedAgent): void {
-    const machine = this.#deps.machineOf(agent.projectId);
-    this.#feeds.set(machine, withAgent(this.#feeds.get(machine) ?? EMPTY_FEED, agent));
+    this.#feed = withAgent(this.#feed ?? EMPTY_FEED, agent);
   }
 
   /**
@@ -542,11 +537,6 @@ export class TasksStore {
         else this.#catchupAsks.set(id, { state: 'failed' });
       },
     );
-  }
-
-  /** Forgets a machine that is no longer listed. */
-  drop(machine: MachineId): void {
-    this.#feeds.delete(machine);
   }
 
   #updateDetail(task: Task): void {

@@ -13,7 +13,6 @@ import type {
   CreateTaskResponse,
   Timestamp,
   ListTasksResponse,
-  MachineId,
   MergeTaskResponse,
   ProjectId,
   StartTaskSessionInput,
@@ -28,13 +27,12 @@ import type {
 } from '@modelboard/shared';
 
 /**
- * Tasks and their asks. Each call goes to the machine the task's project lives on; every write
- * is safe to repeat. Rejects with `GatewayError`.
+ * Tasks and their asks, on the hub; every write is safe to repeat. Rejects with `GatewayError`.
  */
 export interface TaskGateway {
   listTasks(projectId: ProjectId, lifecycle: TaskListFilter): Promise<ListTasksResponse>;
-  /** Closed tasks of every project on `machine` (null: this instance), newest closure first. */
-  listClosed(machine: MachineId | null): Promise<Task[]>;
+  /** Closed tasks of every project, newest closure first. */
+  listClosed(): Promise<Task[]>;
   getTask(id: TaskId): Promise<TaskDetailResponse>;
   createTask(projectId: ProjectId, input: CreateTaskInput): Promise<CreateTaskResponse>;
   updateTask(id: TaskId, patch: UpdateTaskPatch): Promise<Task>;

@@ -81,7 +81,7 @@ export const showRoute = (
 ): void => {
   const context: ShellRouteContext = {
     get tasksLoaded() {
-      return tasks.loaded(null);
+      return tasks.loaded();
     },
     agentTask: (id) => {
       const agent = tasks.agent(id) ?? agents.get(id);
