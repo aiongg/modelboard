@@ -34,7 +34,8 @@
 
   let filter = $state<ClosedBy | null>(null);
 
-  const online = $derived(machines.list.filter((m) => m.online).map((m) => m.id));
+  // A machine whose data the hub holds has its closed tasks in the hub's list.
+  const online = $derived(machines.instances.filter((m) => m.online).map((m) => m.id));
 
   function load() {
     void tasks.loadClosed(online);

@@ -13,6 +13,7 @@ import {
   type Timestamp,
 } from '@modelboard/shared';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import type { KeyedStorage } from '../ports/keyedStorage.ts';
 import { SaveQueue, type SaveOp } from '../sync/saveQueue.ts';
 import { createHttpBoardGateway } from './httpBoardGateway.ts';
@@ -51,9 +52,21 @@ const json = (status: number, body: unknown) =>
 
 /** This instance and a machine `mac` behind it, which answers only while `online`. */
 const server = () => {
-  const state = { online: true, requests: [] as string[], hits: [] as unknown[] };
+  const state = {
+    online: true,
+    moving: false,
+    requests: [] as string[],
+    bodies: [] as unknown[],
+    hits: [] as unknown[],
+  };
   const fetch = vi.fn((path: string, init?: RequestInit) => {
     state.requests.push(`${init?.method ?? 'GET'} ${path}`);
+    if (typeof init?.body === 'string') state.bodies.push(JSON.parse(init.body));
+    if (path.startsWith('/api/machines/mac/') && state.moving) {
+      return Promise.resolve(
+        json(503, { error: { code: 'machine_moving', message: 'mac is moving' } }),
+      );
+    }
     if (path.startsWith('/api/machines/mac/') && !state.online) {
       return Promise.resolve(
         json(503, { error: { code: 'machine_unavailable', message: 'mac is offline' } }),
@@ -206,4 +219,52 @@ it('sends every request about a machine’s task there, also after a reload', as
     `GET /api/machines/mac/tasks/${found}`,
     `POST /api/machines/mac/asks/${askId}/answer`,
   ]);
+});
+
+it('keeps a machine’s writes queued through its move, then sends them to the hub under the same ids', async () => {
+  const { state, fetch } = server();
+  const ids = memory<MachineId>();
+  const router = new MachineRouter(ids);
+  router.assign(mac, [projectId, boardId, itemId]);
+  const http = createHttpClient({ fetch, router });
+  const queue = new SaveQueue({
+    gateway: createHttpBoardGateway(http, router),
+    journal: memory<SaveOp[]>(),
+  });
+
+  // The hub refuses the machine's writes while its data moves; the edit waits.
+  state.moving = true;
+  queue.enqueue({ kind: 'updateItem', itemId, patch: { x: 40 } });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(state.requests).toEqual([`PATCH /api/machines/mac/items/${itemId}`]);
+  expect(queue.status.pending).toBe(1);
+
+  // The move is done: the machine's ids are forgotten, also in storage.
+  router.setHeld([mac]);
+  expect(router.machineOf(itemId)).toBeNull();
+  expect(new MachineRouter(ids).machineOf(projectId)).toBeNull();
+  router.assign(mac, [boardId]);
+  expect(router.machineOf(boardId)).toBeNull();
+
+  state.requests.length = 0;
+  queue.retryNow();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(state.requests).toEqual([`PATCH /api/items/${itemId}`]);
+  expect(queue.status.pending).toBe(0);
+  queue.dispose();
+
+  // Calls that name the machine: its own disk through the hub with `?machine=`, the rest the hub's.
+  state.requests.length = 0;
+  const projects = createHttpProjectGateway(http, router);
+  await projects.listDirs('/Users/me', mac).catch(() => undefined);
+  await projects.createDir('/Users/me', 'new', mac).catch(() => undefined);
+  await projects.openProject({ id: projectId, path: '/Users/me/code' }, mac).catch(() => undefined);
+  await http.on(mac).get('/api/settings', z.unknown());
+  expect(state.requests).toEqual([
+    'GET /api/fs/dirs?path=%2FUsers%2Fme&machine=mac',
+    'POST /api/fs/dirs?machine=mac',
+    'POST /api/projects?machine=mac',
+    'GET /api/settings',
+  ]);
+  expect(state.bodies.at(-2)).toEqual({ parent: '/Users/me', name: 'new', machine: mac });
 });

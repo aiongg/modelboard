@@ -118,3 +118,33 @@ it('shows folders that share a remote as one project, starting chats in this ins
   store.links = { [there.id]: 'separate' };
   expect(store.shown).toHaveLength(2);
 });
+
+it('takes a moved machine’s projects from this instance’s listing, still on that machine', async () => {
+  const remote = project('/Users/me/there', 0);
+  const cache = new Map<string, MachineProjects>([
+    [mac, { homeDir: '/Users/me', projects: [remote] }],
+  ]);
+  const storage: KeyedStorage<MachineProjects> = {
+    loadAll: () => [...cache],
+    save: (key, value) => void cache.set(key, value),
+    remove: (key) => void cache.delete(key),
+  };
+  const gateway: ProjectGateway = {
+    getMeta: () => Promise.resolve({ homeDir: '/home/me', version: '1' }),
+    listProjects: () => Promise.resolve([{ ...remote, machineId: mac }]),
+    openProject: vi.fn(),
+    updateProject: vi.fn(),
+    listDirs: vi.fn(),
+    createDir: vi.fn(),
+  };
+
+  // The page starts with the machine's cached listing; the hub's listing holds the same project.
+  const store = new ProjectsStore(gateway, storage);
+  await store.load();
+  store.setMachines([]);
+
+  expect(store.tabs.map((w) => w.id)).toEqual([remote.id]);
+  expect(store.machineOf(remote.id)).toBeNull();
+  expect(store.computerOf(remote.id)).toBe(mac);
+  expect(store.pathOf(remote)).toBe('/Users/me/there');
+});

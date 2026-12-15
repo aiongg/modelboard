@@ -118,7 +118,7 @@
             {
               id: p.id,
               path: projects.pathOf(p),
-              machine: projects.machineLabel(projects.machineOf(p.id)),
+              machine: projects.machineLabel(projects.computerOf(p.id)),
             },
           ]
         : [];

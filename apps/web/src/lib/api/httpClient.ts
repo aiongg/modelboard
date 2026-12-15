@@ -6,8 +6,8 @@ import type { MachineRouter } from './machineRouter.ts';
 export type ApiErrorKind = 'network' | 'timeout' | 'http' | 'invalid_response';
 
 /**
- * A failed HTTP call. Network failures, timeouts, 408, 429 and 5xx are retryable; other 4xx
- * responses and responses that don't match the contract are permanent.
+ * A failed HTTP call. Network failures, timeouts, 408, 429, 5xx and `machine_moving` are
+ * retryable; other 4xx responses and responses that don't match the contract are permanent.
  */
 export class ApiError extends GatewayError {
   readonly kind: ApiErrorKind;
@@ -20,9 +20,11 @@ export class ApiError extends GatewayError {
     details: { status?: number; body?: ApiErrorBody; cause?: unknown } = {},
   ) {
     const status = details.status ?? null;
+    // A write refused while its machine's data moves to the hub goes through once the move ends.
     const retryable =
       kind === 'network' ||
       kind === 'timeout' ||
+      details.body?.error.code === 'machine_moving' ||
       (kind === 'http' && status !== null && (status >= 500 || status === 408 || status === 429));
     super(message, retryable, { cause: details.cause, code: details.body?.error.code });
     this.name = 'ApiError';
@@ -86,7 +88,8 @@ export const createHttpClient = (
     cancel?: AbortSignal,
   ): Promise<Response> {
     const target = router ? router.target(path, machine) : (machine ?? null);
-    const url = `${baseUrl}${target === null ? path : machineApiPath(target, path)}`;
+    const routed = router ? router.path(path, machine) : null;
+    const url = `${baseUrl}${routed ?? (target === null ? path : machineApiPath(target, path))}`;
     const headers: Record<string, string> = { Accept: 'application/json' };
     const timeout = AbortSignal.timeout(timeoutMs);
     const signal = cancel ? AbortSignal.any([cancel, timeout]) : timeout;
