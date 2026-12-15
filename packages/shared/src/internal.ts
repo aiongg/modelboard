@@ -7,6 +7,7 @@ import {
 } from './api.ts';
 import { AgentEntry, AgentEntryKind, MessageSource, PickupSnapshot } from './agent-entry.ts';
 import { BoardEvent, ProjectEvent } from './events.ts';
+import { AskAnswer } from './task.ts';
 import type { AgentId, EntryId, PermissionRequestId, TaskId } from './ids.ts';
 import { ProjectId } from './ids.ts';
 
@@ -106,6 +107,11 @@ export type InternalMessageInput = z.infer<typeof InternalMessageInput>;
 export const InternalPermissionInput = PermissionDecisionInput.extend({
   /** The owner answered the request's ask (same id); its answer is stored with the ask. */
   fromAsk: z.boolean().optional(),
+  /**
+   * With `fromAsk`: the ask's answer. A worker on a machine has no copy of the ask, so the
+   * answer to an `AskUserQuestion` travels with the decision.
+   */
+  answer: AskAnswer.optional(),
 });
 export type InternalPermissionInput = z.infer<typeof InternalPermissionInput>;
 

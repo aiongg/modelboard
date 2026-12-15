@@ -13,6 +13,7 @@ import {
   AGENT_MESSAGES_PROTOCOL,
   AgentId,
   TASK_SESSIONS_PROTOCOL,
+  OPEN_SUBTASK_TOOL,
   WORKER_PROTOCOL_VERSION,
   WorkerHandoffReply,
   WorkerLiveResponse,
@@ -21,6 +22,7 @@ import {
 import { nextProvisionalSeq } from '../sessions/transcript-merge.ts';
 import type {
   AgentEntry,
+  AskAnswer,
   InternalMessageInput,
   MessageSource,
   PermissionRequestId,
@@ -56,6 +58,7 @@ import {
   workerRequest,
 } from './worker-client.ts';
 import type { WorkerEndpoint, WorkerReply } from './worker-client.ts';
+import { openSubtaskKey } from '../sessions/open-subtask.ts';
 
 const SOCKET_FILE = /^([0-9a-f-]{36})\.sock$/;
 /** Pause before checking whether a worker whose stream ended is still there. */
@@ -252,7 +255,10 @@ export class WorkerSupervisor implements LinkCommands {
       }
       try {
         // Workers of earlier releases take an agent's message into the running turn only so.
-        await this.#command(link, workerPaths.messages(), { ...input, midTurn: true });
+        await this.#command(link, workerPaths.messages(), {
+          ...(await this.#withSenderTitle(link, input)),
+          midTurn: true,
+        });
         return;
       } catch (err) {
         // The worker was exiting after going quiet: start a new one.
@@ -261,6 +267,21 @@ export class WorkerSupervisor implements LinkCommands {
         await delay(200 * attempt);
       }
     }
+  }
+
+  /**
+   * A worker on a machine has no row for the agent that sent the message; the hub's title goes
+   * along with the source, for the worker to quote.
+   */
+  async #withSenderTitle(
+    link: WorkerLink,
+    input: InternalMessageInput,
+  ): Promise<InternalMessageInput> {
+    const source = input.source;
+    if (link.machineId === null || source === 'user' || 'peer' in source) return input;
+    if (source.agentSend !== true || source.title !== undefined) return input;
+    const sender = await this.#d.repos.agents.findById(source.agentId);
+    return sender ? { ...input, source: { ...source, title: sender.title } } : input;
   }
 
   /**
@@ -322,6 +343,7 @@ export class WorkerSupervisor implements LinkCommands {
     decision: 'allow' | 'deny',
     message?: string,
     fromAsk = false,
+    answer?: AskAnswer,
   ): Promise<boolean> {
     const link = await this.#liveLink(agentId);
     if (!link) return false;
@@ -330,6 +352,7 @@ export class WorkerSupervisor implements LinkCommands {
         decision,
         ...(message !== undefined && { message }),
         ...(fromAsk && { fromAsk }),
+        ...(answer !== undefined && { answer }),
       });
       return true;
     } catch (err) {
@@ -710,6 +733,11 @@ export class WorkerSupervisor implements LinkCommands {
   ): Promise<void> {
     const { logger, spawnAgents, board, peer, repos, tasks, taskSessions, clock } = this.#d;
     const { onHandoff } = this.#d;
+    if (name === OPEN_SUBTASK_TOOL) {
+      const key = await openSubtaskKey(repos, logger, link.agentId);
+      await this.#returnTool(link, callId, { text: key ?? '' });
+      return;
+    }
     const tool = hostTools(
       {
         spawnAgents,
@@ -732,10 +760,14 @@ export class WorkerSupervisor implements LinkCommands {
           return { text: `${name} failed: ${String(err)}`, isError: true };
         })
       : { text: `This agent host has no tool named ${name}.`, isError: true };
+    await this.#returnTool(link, callId, outcome);
+  }
+
+  async #returnTool(link: WorkerLink, callId: string, outcome: ToolOutcome): Promise<void> {
     try {
       await this.#command(link, workerPaths.toolResult(callId), outcome);
     } catch (err) {
-      logger.warn({ err, agentId: link.agentId, callId }, 'returning a tool result failed');
+      this.#d.logger.warn({ err, agentId: link.agentId, callId }, 'returning a tool result failed');
     }
   }
 

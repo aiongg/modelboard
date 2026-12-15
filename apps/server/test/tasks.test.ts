@@ -308,14 +308,23 @@ describe('tasks api', () => {
     expect(decided[0]).toEqual({
       agentId: sessionId,
       requestId: first,
-      input: { decision: 'deny', message: 'Not now', fromAsk: true },
+      input: {
+        decision: 'deny',
+        message: 'Not now',
+        fromAsk: true,
+        answer: { optionId: 'deny', text: 'Not now' },
+      },
     });
     const res = await request(t.app)
       .post(`/api/asks/${second}/answer`)
       .send({ optionId: 'allow', text: '' })
       .expect(200);
     expect((res.body as AskResponse).ask.answer).toEqual({ optionId: 'allow', text: '' });
-    expect(decided[1]?.input).toEqual({ decision: 'allow', fromAsk: true });
+    expect(decided[1]?.input).toEqual({
+      decision: 'allow',
+      fromAsk: true,
+      answer: { optionId: 'allow', text: '' },
+    });
   });
 });
 

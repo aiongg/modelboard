@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { AgentId, EntryId, PermissionRequestId } from '@modelboard/shared';
+import type { AgentId, AskAnswer, EntryId, PermissionRequestId } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { PermissionAnswer, PermissionAsk } from '../runtime/agent-runtime.ts';
 import type { AgentRecords } from './agent-records.ts';
@@ -28,7 +28,7 @@ export interface RequestOptions {
   /** The request's id; a new one by default. */
   requestId?: PermissionRequestId;
   /** Called once, as the request is settled. */
-  onSettle?: (answer: PermissionAnswer, by: SettledBy) => void;
+  onSettle?: (answer: PermissionAnswer, by: SettledBy, askAnswer?: AskAnswer) => void;
 }
 
 interface Pending {
@@ -92,6 +92,7 @@ export class PermissionBroker {
     decision: 'allow' | 'deny',
     message?: string,
     via: 'owner' | 'ask' = 'owner',
+    askAnswer?: AskAnswer,
   ): boolean {
     if (this.#pending.get(requestId)?.agentId !== agentId) return false;
     this.#settle(
@@ -100,6 +101,7 @@ export class PermissionBroker {
         ? { behavior: 'allow' }
         : { behavior: 'deny', message: message ?? DENIED_BY_USER },
       via,
+      askAnswer,
     );
     return true;
   }
@@ -115,7 +117,12 @@ export class PermissionBroker {
     return [...this.#pending.values()].some((p) => p.agentId === agentId);
   }
 
-  #settle(requestId: PermissionRequestId, answer: PermissionAnswer, by: SettledBy): void {
+  #settle(
+    requestId: PermissionRequestId,
+    answer: PermissionAnswer,
+    by: SettledBy,
+    askAnswer?: AskAnswer,
+  ): void {
     const p = this.#pending.get(requestId);
     if (!p) return;
     this.#pending.delete(requestId);
@@ -131,7 +138,7 @@ export class PermissionBroker {
         )
         .catch(fail);
     }
-    p.onSettle?.(answer, by);
+    p.onSettle?.(answer, by, askAnswer);
     p.resolve(answer);
   }
 }

@@ -49,7 +49,7 @@ export interface TaskSessionsDeps {
   decidePermission: (
     agentId: AgentId,
     requestId: PermissionRequestId,
-    decision: PermissionDecisionInput,
+    decision: PermissionDecisionInput & { answer?: AskAnswer },
   ) => Promise<unknown>;
   clock: Clock;
   logger: Logger;
@@ -267,7 +267,10 @@ export class TaskSessions {
           if (decision !== 'pending') continue;
           const requestId = ask.id as string as PermissionRequestId;
           try {
-            await this.#d.decidePermission(sessionId, requestId, answered);
+            await this.#d.decidePermission(sessionId, requestId, {
+              ...answered,
+              ...(ask.answer !== null && { answer: ask.answer }),
+            });
           } catch (err) {
             logger.warn({ err, askId: ask.id }, 'settling an answered permission request failed');
           }

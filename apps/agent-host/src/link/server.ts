@@ -20,6 +20,7 @@ import {
 } from '@modelboard/shared';
 import type {
   AgentEntry,
+  AskAnswer,
   CatchupRefreshResponse,
   FindEntryResponse,
   InternalHealthResponse,
@@ -47,6 +48,7 @@ export interface LinkCommands {
     decision: 'allow' | 'deny',
     message?: string,
     fromAsk?: boolean,
+    answer?: AskAnswer,
   ) => Promise<boolean>;
   reloadConfig: (agentId: AgentId) => Promise<void>;
   stop: (agentId: AgentId) => Promise<void>;
@@ -225,6 +227,7 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
         input.decision,
         input.message,
         input.fromAsk,
+        input.answer,
       );
       if (!decided) {
         throw new NotFoundError('permission request', requestId);

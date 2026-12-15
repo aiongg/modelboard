@@ -21,7 +21,7 @@ import {
   runMigrations,
   systemClock,
 } from '@modelboard/core';
-import type { AgentId, ProjectEvent } from '@modelboard/shared';
+import type { AgentId, ProjectEvent, WorkerTaskSignal } from '@modelboard/shared';
 import type { Config } from './config.ts';
 import { HostEventBus } from './link/event-bus.ts';
 import { createLinkServer, listenOnSocket } from './link/server.ts';
@@ -88,6 +88,8 @@ export interface StartAgentHostOptions {
   runtime?: AgentRuntime;
   /** How often the hub's host looks for machines whose outbox to read; tests shorten it. */
   outboxRefreshMs?: number;
+  /** Tests: called after a machine's `task_signal` op was applied and the task told. */
+  onTaskSignal?: (agentId: AgentId, signal: WorkerTaskSignal) => void;
   /** Tests: called after a machine's `worker_exited` op was applied and its agent's task told. */
   onWorkerExited?: (agentId: AgentId, deniedRequests: string[]) => void;
 }
@@ -195,6 +197,7 @@ export const startAgentHost = async (
             logger: logger.child({ agentId }),
             idleTimeoutMs: config.idleTimeoutMs,
             defaultConfigDir: config.defaultClaudeConfigDir,
+            runnerModeFile: config.runnerModeFile,
           }),
         )
       : null;
@@ -218,8 +221,8 @@ export const startAgentHost = async (
     startTaskSession: async (taskId, { handoffFrom, ...next }) => {
       await supervisor.startTaskSession(taskId, { ...next, handoffFrom }, handoffFrom);
     },
-    decidePermission: (agentId, requestId, { decision, message }) =>
-      supervisor.decidePermission(agentId, requestId, decision, message, true),
+    decidePermission: (agentId, requestId, { decision, message, answer }) =>
+      supervisor.decidePermission(agentId, requestId, decision, message, true, answer),
     clock: systemClock,
     logger,
   });
@@ -320,6 +323,10 @@ export const startAgentHost = async (
     logger,
     apply: {
       hasLiveStream: (agentId) => supervisor.hasLink(agentId),
+      taskSignal: async (agentId, signal) => {
+        await taskRuntime.signal(agentId, signal);
+        options.onTaskSignal?.(agentId, signal);
+      },
       workerExited: async (agentId, deniedRequests) => {
         await taskRuntime.processDied(agentId, deniedRequests);
         options.onWorkerExited?.(agentId, deniedRequests);

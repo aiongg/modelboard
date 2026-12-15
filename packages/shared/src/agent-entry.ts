@@ -42,6 +42,11 @@ export const MessageSource = z.union([
     agentSend: z.literal(true).optional(),
     /** With `agentSend`: its place in a chain of agent messages; absent counts as 1. */
     hops: z.number().int().min(1).optional(),
+    /**
+     * The sender's title. The hub's host fills it in for an agent on a machine, whose database
+     * has no row for the sender.
+     */
+    title: z.string().max(200).optional(),
   }),
 ]);
 export type MessageSource = z.infer<typeof MessageSource>;

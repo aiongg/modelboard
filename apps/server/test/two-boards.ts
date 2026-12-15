@@ -16,6 +16,7 @@ import type {
   ListMachinesResponse,
   ProjectId,
   ProjectResponse,
+  WorkerTaskSignal,
 } from '@modelboard/shared';
 import { pino } from 'pino';
 import type { Logger } from 'pino';
@@ -75,6 +76,7 @@ export interface Board {
   workers(): ReadonlyMap<AgentId, { shutdown(notice: string): Promise<void> }>;
   /** `worker_exited` ops this board's host applied from a machine, oldest first. */
   readonly workerExits: { agentId: AgentId; denied: string[] }[];
+  readonly taskSignals: { agentId: AgentId; signal: WorkerTaskSignal }[];
   /** Puts the board's host in runner mode (writes the mode file) and restarts it. */
   enterRunnerMode(): Promise<void>;
 }
@@ -191,6 +193,7 @@ class TestBoard implements Board {
   readonly repos: ReturnType<typeof createRepositories>;
   readonly runtime = new FakeRuntime();
   readonly workerExits: { agentId: AgentId; denied: string[] }[] = [];
+  readonly taskSignals: { agentId: AgentId; signal: WorkerTaskSignal }[] = [];
   /** Each agent's fake session, once a turn found it. */
   readonly sessions = new Map<AgentId, FakeSession>();
   #api: ServerInstance | null = null;
@@ -242,6 +245,9 @@ class TestBoard implements Board {
         logger: this.#logger.child({ service: 'host' }),
         database: this.database,
         runtime: this.runtime,
+        onTaskSignal: (agentId, signal) => {
+          this.taskSignals.push({ agentId, signal });
+        },
         onWorkerExited: (agentId, denied) => {
           this.workerExits.push({ agentId, denied });
         },

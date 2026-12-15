@@ -1766,6 +1766,46 @@ describe('sessions on a task', () => {
     expect(await t.repos.asks.listByTasks([task.id], true)).toEqual([]);
   });
 
+  it('settles a question with the answer that came with the decision, with no stored ask', async () => {
+    const t = await setup();
+    const { agent } = await onTask(t);
+    await t.send(agent.id, 'ask me');
+    const session = await t.turnSent(0);
+    const question = session.spec.canUseTool({
+      ...ask('AskUserQuestion'),
+      input: {
+        questions: [
+          {
+            question: 'Which?',
+            header: 'Pick',
+            options: [
+              { label: 'a', description: '' },
+              { label: 'b', description: '' },
+            ],
+            multiSelect: false,
+          },
+        ],
+      },
+    });
+    await t.statusIs(agent.id, 'awaiting_permission');
+    // A worker on a machine has no ask row: the answer travels with the decision.
+    const [mark] = (await t.repos.marks.listByAgent(agent.id)).filter(
+      (m) => m.kind === 'permission_request',
+    );
+    t.manager.decidePermission(
+      agent.id,
+      mark?.id as string as PermissionRequestId,
+      'allow',
+      undefined,
+      'ask',
+      { optionId: '2', text: '' },
+    );
+    await expect(question).resolves.toMatchObject({
+      behavior: 'allow',
+      updatedInput: { answers: { 'Which?': 'b' } },
+    });
+  });
+
   it('stalls a task whose session works without output, until output comes', async () => {
     const t = await setup();
     const { task, agent } = await onTask(t);

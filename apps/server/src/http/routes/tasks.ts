@@ -202,7 +202,11 @@ export const tasksRouter = (
     if (ask.sessionId !== null && decision !== null) {
       const requestId = ask.id as string as PermissionRequestId;
       try {
-        await host.decidePermission(ask.sessionId, requestId, { ...decision, fromAsk: true });
+        await host.decidePermission(ask.sessionId, requestId, {
+          ...decision,
+          fromAsk: true,
+          ...(ask.answer !== null && { answer: ask.answer }),
+        });
       } catch (err) {
         if (err instanceof HostUnavailableError) {
           // The host settles the request when it is back (it reconciles asks on start).
