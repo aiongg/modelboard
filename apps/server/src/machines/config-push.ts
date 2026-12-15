@@ -12,7 +12,10 @@ const PUSH_TIMEOUT_MS = 15_000;
 const SNAPSHOT_PARALLEL = 4;
 
 interface Source {
-  watchAll(listener: (projectId: ProjectId, event: ProjectEvent) => void, end: () => void): () => void;
+  watchAll(
+    listener: (projectId: ProjectId, event: ProjectEvent) => void,
+    end: () => void,
+  ): () => void;
 }
 
 const configOf = (agent: Agent): string =>
@@ -76,7 +79,8 @@ export class ConfigPush {
 
   /** The machine's link came up: send all its rows again, since it may have missed any. */
   async snapshot(machineId: string): Promise<void> {
-    for (const key of this.#sent.keys()) if (key.startsWith(`${machineId}:`)) this.#sent.delete(key);
+    for (const key of this.#sent.keys())
+      if (key.startsWith(`${machineId}:`)) this.#sent.delete(key);
     const projects = (await this.#repos.projects.list()).filter((p) => p.machineId === machineId);
     for (const project of projects) await this.#sendProject(machineId, project);
     const agents = (
@@ -129,7 +133,7 @@ export class ConfigPush {
     const agent = await this.#repos.agents.findById(agentId);
     if (!agent) return;
     const project = await this.#repos.projects.findById(agent.projectId);
-    if (!project || project.machineId !== machineId) return;
+    if (project?.machineId !== machineId) return;
     const key = `${machineId}:${agentId}`;
     const value = configOf(agent);
     if (this.#sent.get(key) === value) return;

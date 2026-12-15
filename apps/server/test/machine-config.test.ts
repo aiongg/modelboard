@@ -115,7 +115,8 @@ it('refuses a machine agent’s message to a hub agent while allowAgents is off,
   await two.runTurn(hub, agentId, 'first', 'one', machine);
   const session = machine.runtime.sessions.at(-1);
   const read = session?.spec.tools.find((t) => t.name === 'agent_read');
-  const reach = async (): Promise<string> => JSON.stringify(await read?.handler({ agentId: target }));
+  const reach = async (): Promise<string> =>
+    JSON.stringify(await read?.handler({ agentId: target }));
 
   // A machine is paired with allowAgents off.
   expect(await reach()).toContain('not allowed');

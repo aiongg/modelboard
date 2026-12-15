@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { Agent } from './agent.ts';
-import { AgentId, ProjectId } from './ids.ts';
+import type { ProjectId } from './ids.ts';
+import { AgentId } from './ids.ts';
 import { Project } from './project.ts';
 import { WorkerHello } from './worker.ts';
 

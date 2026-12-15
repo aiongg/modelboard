@@ -132,13 +132,13 @@ export const runnerRouter = (
   // The config push (`runnerApiPaths`): the hub's rows of this machine's projects and agents.
   router.put('/projects/:id', async (req, res) => {
     const { project } = parseWith(RunnerProjectInput, req.body);
-    if (project.id !== req.params['id']) throw new InvalidInputError('The project does not match');
+    if (project.id !== req.params.id) throw new InvalidInputError('The project does not match');
     await tx.run((r) => writeMachineProject(r, project));
     res.status(204).end();
   });
   router.put('/agents/:id/config', async (req, res) => {
     const { agent, project } = parseWith(RunnerLaunchInput, req.body);
-    if (agent.id !== req.params['id']) throw new InvalidInputError('The agent does not match');
+    if (agent.id !== req.params.id) throw new InvalidInputError('The agent does not match');
     await tx.run(async (r) => {
       await writeMachineProject(r, project);
       await writeMachineAgent(r, agent, clock.now());

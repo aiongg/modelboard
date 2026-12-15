@@ -63,7 +63,10 @@ export class RoutingTranscripts implements LocalTranscripts {
       ? this.#local.listFirst(agentId, limit, kinds)
       : this.#entries(
           machineId,
-          internalPaths.agentTranscriptEnd(agentId, 'first', { limit, ...(kinds && { kinds: [...kinds] }) }),
+          internalPaths.agentTranscriptEnd(agentId, 'first', {
+            limit,
+            ...(kinds && { kinds: [...kinds] }),
+          }),
         );
   }
 
@@ -77,7 +80,10 @@ export class RoutingTranscripts implements LocalTranscripts {
       ? this.#local.listRecent(agentId, limit, kinds)
       : this.#entries(
           machineId,
-          internalPaths.agentTranscriptEnd(agentId, 'last', { limit, ...(kinds && { kinds: [...kinds] }) }),
+          internalPaths.agentTranscriptEnd(agentId, 'last', {
+            limit,
+            ...(kinds && { kinds: [...kinds] }),
+          }),
         );
   }
 

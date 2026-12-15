@@ -54,7 +54,13 @@ export class MachineLinks {
   #closed = false;
   readonly #onUp: ((machineId: string) => void) | undefined;
 
-  constructor({ registry, release, logger, heartbeatMs = HEARTBEAT_MS, onUp }: MachineLinksOptions) {
+  constructor({
+    registry,
+    release,
+    logger,
+    heartbeatMs = HEARTBEAT_MS,
+    onUp,
+  }: MachineLinksOptions) {
     this.registry = registry;
     this.#onUp = onUp;
     this.#logger = logger;
