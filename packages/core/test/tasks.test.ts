@@ -330,6 +330,26 @@ describe('closing rules', () => {
     ).rejects.toThrow(/own task/);
   });
 
+  it('lets a session close a task below its own that a chat created', async () => {
+    const parent = await create('Parent');
+    const child = await create('Child', { parentId: parent.id });
+    const chat = await session(null);
+    const { task: grandchild } = await useCases.tasks.createTask(
+      projectId,
+      { id: newTaskId(), title: 'Grandchild', parentId: child.id },
+      chat,
+    );
+    expect(grandchild).toMatchObject({ requesterId: null, createdBy: chat });
+    const drop = { outcome: 'dropped' as const, summary: 'x', evidence: [] };
+
+    const unrelated = await session((await create('Other')).id);
+    await expect(useCases.tasks.closeTask(grandchild.id, drop, unrelated)).rejects.toThrow(
+      /one below it/,
+    );
+    const closed = await useCases.tasks.closeTask(grandchild.id, drop, await session(parent.id));
+    expect(closed).toMatchObject({ lifecycle: 'dropped' });
+  });
+
   it('puts an ownerReview task to the owner instead of closing it', async () => {
     const task = await create('Task', { ownerReview: true });
     const agent = await session(task.id);

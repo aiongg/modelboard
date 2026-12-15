@@ -195,8 +195,8 @@ export const TASK_SPECS = {
   closeOther: {
     name: TASK_TOOL_NAMES.closeOther,
     description:
-      'Close a sub-task you created once its work is done, with the evidence in `summary`, as for ' +
-      `${TASK_TOOL_NAMES.close}. A chat closes the tasks it created.`,
+      'Close a task below yours, or one you requested, once its work is done, with the evidence ' +
+      `in \`summary\`, as for ${TASK_TOOL_NAMES.close}. A chat closes the tasks it created.`,
     inputShape: { ...CLOSE_INPUT, taskId: TaskId },
   },
   merge: {
