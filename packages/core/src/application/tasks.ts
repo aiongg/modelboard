@@ -591,8 +591,7 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
             input.brief === undefined &&
             input.startWhenReady === undefined;
           const own = session?.taskId ?? null;
-          const steers =
-            own !== null && (own === existing.requesterId || ancestors.includes(own));
+          const steers = own !== null && (own === existing.requesterId || ancestors.includes(own));
           if (!steers && !chatRetitle) {
             throw new InvalidInputError(
               'Only a task above this one, or the task that requested it, changes its brief',
