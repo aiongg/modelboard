@@ -4,11 +4,22 @@ import { startAgentHost } from './start.ts';
 
 /** Below the unit's TimeoutStopSec, so a stuck shutdown still exits on its own. */
 const SHUTDOWN_TIMEOUT_MS = 25_000;
+/**
+ * The exit code of a restart the API asked for. Not 0: launchd (`KeepAlive` with
+ * `SuccessfulExit` false) and systemd (`Restart=on-failure`) start the host again only after a
+ * failed exit.
+ */
+const RESTART_EXIT_CODE = 75;
 
 const main = async (): Promise<void> => {
   const config = loadConfig();
   const logger = createLogger(config);
-  const host = await startAgentHost(config, { logger });
+  const host = await startAgentHost(config, {
+    logger,
+    onRestart: () => {
+      process.exit(RESTART_EXIT_CODE);
+    },
+  });
 
   let shuttingDown = false;
   const shutdown = (signal: string): void => {

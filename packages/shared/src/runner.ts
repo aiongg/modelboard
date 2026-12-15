@@ -49,7 +49,25 @@ export const runnerApiPaths = {
   exportPreview: '/api/runner/export/preview',
   /** GET: ndjson, a header line then one line per row (`parseSnapshot` in core reads it). */
   export: '/api/runner/export',
+  /** GET RunnerModeStatus. */
+  mode: '/api/runner/mode',
+  /**
+   * POST RunnerSwitchInput: the machine sets up the mode, answers 202, then restarts its agent
+   * host and API, which start in that mode. 409 when it cannot restart itself.
+   */
+  switch: '/api/runner/switch',
 } as const;
+
+/** How a machine runs, and why it could not switch, if it could not. */
+export const RunnerModeStatus = z.object({
+  mode: z.enum(['instance', 'runner']),
+  /** Why this machine cannot switch modes (not on SQLite, or cannot restart itself); else null. */
+  refusal: z.string().nullable(),
+});
+export type RunnerModeStatus = z.infer<typeof RunnerModeStatus>;
+
+export const RunnerSwitchInput = z.object({ mode: z.enum(['instance', 'runner']) });
+export type RunnerSwitchInput = z.infer<typeof RunnerSwitchInput>;
 
 export const RunnerProjectInput = z.object({ project: Project });
 export type RunnerProjectInput = z.infer<typeof RunnerProjectInput>;

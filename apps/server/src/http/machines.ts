@@ -8,6 +8,7 @@ import express from 'express';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { endToEndHeaders } from '../machines/link-protocol.ts';
 import type { MachineLinks } from '../machines/machine-links.ts';
+import type { MachineMoves } from '../machines/move.ts';
 import type { PairedMachine } from '../machines/registry.ts';
 import { requireJsonForMutations } from './auth.ts';
 import { ApiHttpError } from './errors.ts';
@@ -107,6 +108,18 @@ export const upstreamPath = (url: string): string | null => {
 const unavailable = (name: string, reason: string): ApiHttpError =>
   new ApiHttpError('machine_unavailable', `${name} ${reason}`);
 
+const READS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/** While a machine's data moves to this hub, writes for it wait in the browser. */
+const refuseWhileMoving = (machine: PairedMachine, method: string): void => {
+  if (machine.mode === 'moving' && !READS.has(method)) {
+    throw new ApiHttpError(
+      'machine_moving',
+      `${machine.name} is moving its data to this hub; this is sent once it is done`,
+    );
+  }
+};
+
 /** Passes the request through as it comes: body and response are streamed, never buffered. */
 export const passThrough = (
   links: MachineLinks,
@@ -188,27 +201,65 @@ export const passThrough = (
 
 const json: RequestHandler = express.json({ limit: '4kb' });
 
-const summary = (links: MachineLinks, machine: PairedMachine): MachineSummary => {
+const summary = (
+  links: MachineLinks,
+  moves: MachineMoves,
+  machine: PairedMachine,
+): MachineSummary => {
   const release = links.release(machine.id);
+  const move = moves.state(machine.id);
   return {
     id: machine.id,
     name: machine.name,
     online: links.isOnline(machine.id),
     ...(release !== undefined && { release }),
     allowAgents: machine.allowAgents,
+    mode: machine.mode,
+    ...(move !== undefined && { move }),
   };
 };
+
+const MOVE_ROUTE = /^\/([^/?]+)\/move(\/preview)?(?:\?|$)/;
 
 /**
  * Mounted at `/api/machines`, ahead of the body parser and compression, so bodies and event
  * streams pass through untouched. `GET /` lists the machines, `DELETE /<id>` removes one,
- * `PATCH /<id>` renames one or changes whether its agents may reach agents here, and
- * `/<id>/<rest>` passes through to it.
+ * `PATCH /<id>` renames one or changes whether its agents may reach agents here,
+ * `GET /<id>/move/preview` and `POST /<id>/move` preview and start the move of its data here,
+ * and `/<id>/<rest>` passes through to it.
  */
 export const machinesHandler =
-  (links: MachineLinks): RequestHandler =>
+  (links: MachineLinks, moves: MachineMoves): RequestHandler =>
   (req, res, next) => {
     const url = req.url;
+    const move = MOVE_ROUTE.exec(url);
+    if (move?.[1] !== undefined) {
+      const id = decodeURIComponent(move[1]);
+      if (move[2] !== undefined && req.method === 'GET') {
+        moves
+          .preview(id)
+          .then((preview) => res.set('Cache-Control', 'no-store').json(preview))
+          .catch(next);
+        return;
+      }
+      if (move[2] === undefined && req.method === 'POST') {
+        requireJsonForMutations(req, res, (err?: unknown) => {
+          if (err) {
+            next(err);
+            return;
+          }
+          moves
+            .start(id)
+            .then(async () => {
+              const machine = await links.registry.get(id);
+              if (!machine) throw new NotFoundError('machine', id);
+              res.status(202).json(summary(links, moves, machine));
+            })
+            .catch(next);
+        });
+        return;
+      }
+    }
     if (url === '/' || url.startsWith('/?')) {
       if (req.method !== 'GET') {
         next(new NotFoundError('route', req.originalUrl));
@@ -218,7 +269,7 @@ export const machinesHandler =
         .list()
         .then((machines) => {
           const body: ListMachinesResponse = {
-            machines: machines.map((machine) => summary(links, machine)),
+            machines: machines.map((machine) => summary(links, moves, machine)),
           };
           res.json(body);
         })
@@ -255,7 +306,7 @@ export const machinesHandler =
               })
               .then((updated) => {
                 if (!updated) throw new NotFoundError('machine', id);
-                res.json(summary(links, updated));
+                res.json(summary(links, moves, updated));
               })
               .catch(next);
           });
@@ -276,6 +327,7 @@ export const machinesHandler =
       .then((machine) => {
         if (!machine) throw new NotFoundError('machine', id);
         if (path === null) throw new NotFoundError('route', req.originalUrl);
+        refuseWhileMoving(machine, req.method);
         passThrough(links, machine, path, req, res, next);
       })
       .catch(next);
@@ -297,6 +349,7 @@ export const runnerForward =
       .get(machineId)
       .then((machine) => {
         if (!machine) throw new NotFoundError('machine', machineId);
+        refuseWhileMoving(machine, req.method);
         passThrough(links, machine, path, req, res, next);
       })
       .catch(next);

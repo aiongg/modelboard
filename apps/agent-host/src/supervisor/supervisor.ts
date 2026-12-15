@@ -12,6 +12,7 @@ import type {
 import {
   AGENT_MESSAGES_PROTOCOL,
   AgentId,
+  RUNNER_SIGNALS_PROTOCOL,
   TASK_SESSIONS_PROTOCOL,
   OPEN_SUBTASK_TOOL,
   WORKER_PROTOCOL_VERSION,
@@ -176,6 +177,31 @@ export class WorkerSupervisor implements LinkCommands {
   /** Agents with a connected worker. */
   get live(): AgentId[] {
     return [...this.#links.keys()];
+  }
+
+  /**
+   * Connected workers of releases from before the runner protocol, which read asks and tasks
+   * from this computer's database and so cannot keep running once it moves. With `stopIdle`,
+   * idle ones are stopped; the next message starts the agent on the current release.
+   */
+  async preRunnerWorkers(stopIdle: boolean): Promise<{ idle: AgentId[]; busy: AgentId[] }> {
+    const idle: AgentId[] = [];
+    const busy: AgentId[] = [];
+    for (const [agentId, link] of this.#links) {
+      if (link.hello.protocolVersion >= RUNNER_SIGNALS_PROTOCOL) continue;
+      const agent = await this.#d.repos.agents.findById(agentId);
+      (agent?.status === 'idle' ? idle : busy).push(agentId);
+    }
+    if (stopIdle) {
+      await Promise.all(
+        idle.map((agentId) =>
+          this.stop(agentId).catch((err: unknown) => {
+            this.#d.logger.warn({ agentId, err }, 'stopping an earlier release’s worker failed');
+          }),
+        ),
+      );
+    }
+    return { idle, busy };
   }
 
   /**

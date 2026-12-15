@@ -32,12 +32,14 @@ import {
   OutboxAckInput,
   RunnerLaunchInput,
   RunnerProjectInput,
+  RunnerSwitchInput,
 } from '@modelboard/shared';
 import type { ListModelsResponse, Project, RunnerExportPreview } from '@modelboard/shared';
 import { Router } from 'express';
 import { z } from 'zod';
 import type { AgentHostClient } from '../agent-host/client.ts';
 import type { LinkedRequests } from '../machines/hub-link.ts';
+import type { RunnerSwitch } from '../machines/runner-switch.ts';
 import { ApiHttpError } from './errors.ts';
 import { claudeAccountsRouter } from './routes/claude-accounts.ts';
 import { commandsRouter } from './routes/commands.ts';
@@ -70,6 +72,8 @@ export interface RunnerServices {
   history: HistoryUseCases;
   accounts: AccountUseCases;
   host: AgentHostClient;
+  /** This machine's mode, and the switch the move asks for. */
+  modes: RunnerSwitch;
 }
 
 const IoCallInput = z.object({ args: z.array(z.unknown()).max(8) });
@@ -142,6 +146,22 @@ export const runnerRouter = (
           .json({ error: { code: 'host_unavailable', message: 'The host is not answering' } });
     });
     upstream.end(body);
+  });
+
+  // The move: the hub asks how this machine runs, then switches it (also in instance mode, so
+  // these routes are open to the hub whatever the mode). The answer goes out before the restart.
+  router.get('/mode', (_req, res) => {
+    res.set('Cache-Control', 'no-store').json(services.modes.status());
+  });
+  router.post('/switch', async (req, res) => {
+    const input = parseWith(RunnerSwitchInput, req.body);
+    const { refusal } = services.modes.status();
+    if (refusal !== null) throw new ApiHttpError('conflict', refusal);
+    await services.modes.prepare(input);
+    res.on('finish', () => {
+      services.modes.restart();
+    });
+    res.status(202).end();
   });
 
   router.get('/outbox', (req, res, next) => {

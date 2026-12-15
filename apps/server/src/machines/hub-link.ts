@@ -22,10 +22,13 @@ import {
   LINK_PATH,
   LinkClose,
   MAX_MESSAGE_BYTES,
+  MODE_HEADER,
   normalizeHubUrl,
   parseReleaseTime,
   RELEASE_HEADER,
   RELEASE_TIME_HEADER,
+  RUNNER_HEADER,
+  RUNNER_PROTOCOL_VERSION,
   STREAM_WINDOW_BYTES,
 } from './link-protocol.ts';
 import type { HubRelease } from './link-protocol.ts';
@@ -50,6 +53,8 @@ export interface HubLinkOptions {
   /** hub-link.json */
   path: string;
   release: string;
+  /** Whether this instance runs in runner mode, as read at start; told to the hub in the hello. */
+  runner?: boolean;
   linked: LinkedRequests;
   logger: Logger;
   heartbeatMs?: number;
@@ -111,6 +116,7 @@ export class HubLink {
       heartbeatMs: HEARTBEAT_MS,
       retryMs: { min: 1_000, max: 60_000 },
       pollMs: 5_000,
+      runner: false,
       onOnline: () => undefined,
       ...options,
     };
@@ -268,7 +274,12 @@ export class HubLink {
   #dial(record: HubLinkRecord): void {
     this.#state = 'connecting';
     const ws = new WebSocket(linkUrl(record.hubUrl), {
-      headers: { authorization: `Bearer ${record.credential}`, [RELEASE_HEADER]: this.#o.release },
+      headers: {
+        authorization: `Bearer ${record.credential}`,
+        [RELEASE_HEADER]: this.#o.release,
+        [RUNNER_HEADER]: String(RUNNER_PROTOCOL_VERSION),
+        ...(this.#o.runner === true && { [MODE_HEADER]: 'runner' }),
+      },
       perMessageDeflate: false,
       maxPayload: MAX_MESSAGE_BYTES,
       handshakeTimeout: HANDSHAKE_TIMEOUT_MS,

@@ -74,6 +74,8 @@ export interface WorkerDeps {
   slotAnswerMs?: number;
   /** The machine's runner-mode file (see `HostChannel`); absent on the hub. */
   runnerModeFile?: string;
+  /** Tests: the protocol version the hello reports, to stand in for a worker of an earlier release. */
+  protocolVersion?: number;
 }
 
 /** One agent's worker, serving its socket. */
@@ -178,7 +180,7 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
   let exiting = false;
 
   const hello = (): WorkerHello => ({
-    protocolVersion: WORKER_PROTOCOL_VERSION,
+    protocolVersion: deps.protocolVersion ?? WORKER_PROTOCOL_VERSION,
     release: deps.release,
     agentId,
     pid: process.pid,

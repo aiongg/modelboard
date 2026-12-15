@@ -22,6 +22,7 @@ import {
   createRepositories,
   KyselyTransactionRunner,
   makeBoardSlotUseCases,
+  makeMachineImportUseCases,
   localIoDeps,
   makeUseCases,
   NodeFileSystem,
@@ -36,6 +37,8 @@ import { AuthFile } from '../src/auth/auth-file.ts';
 import { PushNotifier } from '../src/push/notifier.ts';
 import { HubLink, LinkedRequests } from '../src/machines/hub-link.ts';
 import { MachineLinks } from '../src/machines/machine-links.ts';
+import { MachineMoves } from '../src/machines/move.ts';
+import { RunnerSwitch } from '../src/machines/runner-switch.ts';
 import { PairingCodes } from '../src/machines/pairing-codes.ts';
 import { MachineRegistry } from '../src/machines/registry.ts';
 import type { AgentHostClient } from '../src/agent-host/client.ts';
@@ -89,8 +92,9 @@ export const buildTestApp = async (
   const authFile = join(home, '.config', 'modelboard', 'auth.json');
   const hubLinkFile = join(home, '.config', 'modelboard', 'hub-link.json');
   mkdirSync(join(home, 'proj'));
-  const db = createDatabase({ dialect: 'sqlite', path: ':memory:' }).db;
-  await runMigrations({ db, dialect: 'sqlite' });
+  const database = createDatabase({ dialect: 'sqlite', path: ':memory:' });
+  const { db } = database;
+  await runMigrations(database);
   const hub = new RealtimeHub();
   const fs = new NodeFileSystem(home);
   const repos = createRepositories(db);
@@ -184,6 +188,24 @@ export const buildTestApp = async (
       linked,
     },
     machines,
+    moves: new MachineMoves({
+      links: machines,
+      imports: makeMachineImportUseCases(
+        { repos, tx, events: hub },
+        useCases.projects.listProjects,
+      ),
+      projects: () => repos.projects.list(),
+      stagingDir: home,
+      logger,
+    }),
+    modes: new RunnerSwitch({
+      database,
+      modeFile: join(home, 'runner-mode'),
+      runner: false,
+      hostSocketPath: '/nonexistent-host.sock',
+      restart: null,
+      logger,
+    }),
     pairingCodes: new PairingCodes(),
     install,
     hubLink,

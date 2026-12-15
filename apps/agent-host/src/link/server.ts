@@ -29,6 +29,7 @@ import type {
   ListEntriesResponse,
   ListModelsResponse,
   ModelOption,
+  PreRunnerWorkersResponse,
   SlashCommand,
   TranscriptRetention,
 } from '@modelboard/shared';
@@ -71,6 +72,13 @@ export interface LinkServerDeps {
   forkTranscript: (agentId: AgentId) => Promise<void>;
   /** A task event the api's own writes produced (`internalPaths.taskEvents`). */
   taskEvent?: (event: HostEvent) => void;
+  /**
+   * Restarts this host (`internalPaths.restart`), called after the 202 went out; absent when it
+   * cannot restart itself.
+   */
+  restart?: () => void;
+  /** Workers of releases from before the runner protocol (`internalPaths.preRunnerWorkers`). */
+  preRunnerWorkers?: (stopIdle: boolean) => Promise<PreRunnerWorkersResponse>;
   /** Routes for the hub's host, in runner mode (`runnerRoutes`); true when it answered. */
   runner?: (req: IncomingMessage, res: ServerResponse, url: URL) => Promise<boolean>;
   bus: HostEventBus;
@@ -127,6 +135,25 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
     const path = url.pathname;
     const method = req.method ?? 'GET';
     if (path.startsWith('/runner/') && deps.runner && (await deps.runner(req, res, url))) return;
+    if (method === 'POST' && path === internalPaths.restart()) {
+      const restart = deps.restart;
+      if (!restart) {
+        throw new LinkError('conflict', 'This agent host cannot restart itself');
+        return;
+      }
+      res.on('finish', restart);
+      accepted(res);
+      return;
+    }
+    const preRunner = path === internalPaths.preRunnerWorkers();
+    if (
+      deps.preRunnerWorkers &&
+      ((method === 'GET' && preRunner) ||
+        (method === 'POST' && path === internalPaths.stopPreRunnerWorkers()))
+    ) {
+      sendJson(res, 200, await deps.preRunnerWorkers(!preRunner));
+      return;
+    }
     if (method === 'GET' && path === '/internal/health') {
       const body: InternalHealthResponse = { status: 'ok' };
       sendJson(res, 200, body);
