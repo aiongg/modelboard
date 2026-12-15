@@ -8,7 +8,7 @@
     MessageId,
     PermissionRequestId,
   } from '@modelboard/shared';
-  import type { Snippet } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { whenVisible } from '../../lib/actions/visible.ts';
   import { accountLabel as labelOf } from '../../lib/core/accounts.ts';
@@ -27,6 +27,8 @@
     isClearCommand,
     sentSinceLastTurn,
   } from '../../lib/core/pickup.ts';
+  import BackgroundTasksChip from '../molecules/BackgroundTasksChip.svelte';
+  import { backgroundRows } from '../../lib/core/backgroundTasks.ts';
   import Composer from '../molecules/Composer.svelte';
   import PickupOffer from '../molecules/PickupOffer.svelte';
   import PickupWaiting from '../molecules/PickupWaiting.svelte';
@@ -73,6 +75,24 @@
     groupTranscript({ entries: chat.entries, delta: chat.delta, outbox: chat.outbox }),
   );
   const busy = $derived(isBusy(agent.status));
+  const bgRows = $derived(backgroundRows(agent));
+  let chatEl = $state<HTMLElement>();
+
+  /** Scrolls to a tool step, opening the folded steps that hold it first. */
+  const showStep = async (toolUseId: string) => {
+    if (!chatEl) return;
+    const sel = (attr: string) => `[${attr}="${CSS.escape(toolUseId)}"]`;
+    let step = chatEl.querySelector(sel('data-tool-use-id'));
+    if (!step) {
+      const fold = [...chatEl.querySelectorAll<HTMLElement>('[data-fold-tool-use-ids]')].find((f) =>
+        (f.dataset['foldToolUseIds'] ?? '').split(' ').includes(toolUseId),
+      );
+      fold?.querySelector<HTMLElement>('button[aria-expanded="false"]')?.click();
+      await tick();
+      step = chatEl.querySelector(sel('data-tool-use-id'));
+    }
+    step?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  };
   const live = $derived.by(() => {
     if (agent.status === 'queued') return { text: 'Queued', busy: true };
     if (agent.status === 'awaiting_permission') {
@@ -172,6 +192,7 @@
 
 <div
   class="chat {variant}"
+  bind:this={chatEl}
   {@attach whenVisible(actions.onLoad)}
   tabindex="-1"
   {@attach escape(() => {
@@ -281,6 +302,7 @@
         }}
       />
     {/if}
+    <BackgroundTasksChip rows={bgRows} onOpenStep={showStep} />
     <Composer
       running={busy}
       {compact}

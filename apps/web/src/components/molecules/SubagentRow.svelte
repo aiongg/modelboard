@@ -64,7 +64,7 @@
   });
 </script>
 
-<li class="step" class:failed={subagent.status === 'failed'}>
+<li class="step" class:failed={subagent.status === 'failed'} data-tool-use-id={step.toolUseId}>
   <button
     type="button"
     class="row"

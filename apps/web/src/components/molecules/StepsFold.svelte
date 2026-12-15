@@ -22,9 +22,16 @@
   let { label, steps, pending, failed, running, loadStepEntries, onOpenStep }: Props = $props();
 
   let expanded = $state(false);
+
+  const toolUseIds = (list: readonly Step[]): string =>
+    list
+      .flatMap((s) =>
+        s.kind === 'tool' ? [s.toolUseId, ...toolUseIds(s.children).split(' ')] : [],
+      )
+      .join(' ');
 </script>
 
-<div class="fold">
+<div class="fold" data-fold-tool-use-ids={toolUseIds(steps)}>
   <button
     type="button"
     class="toggle"
