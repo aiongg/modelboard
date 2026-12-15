@@ -46,7 +46,10 @@ describe('/api/mcp-servers', () => {
       enabled: true,
     });
     expect(listed.text).not.toContain('top-secret-value');
-    await request(t.app).delete(`/api/mcp-servers/${id}`).expect(204);
+    await request(t.app)
+      .delete(`/api/mcp-servers/${id}`)
+      .set('Content-Type', 'application/json')
+      .expect(204);
     const after = await request(t.app).get('/api/mcp-servers').expect(200);
     expect((after.body as McpServerListResponse).servers).toEqual([]);
   });
