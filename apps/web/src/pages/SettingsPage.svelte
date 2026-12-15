@@ -9,6 +9,7 @@
     ProjectKey,
   } from '@modelboard/shared';
   import { untrack } from 'svelte';
+  import { SvelteMap } from 'svelte/reactivity';
   import Dialog from '../components/atoms/Dialog.svelte';
   import AccountsSettings from '../components/organisms/AccountsSettings.svelte';
   import AgentDefaultsSettings from '../components/organisms/AgentDefaultsSettings.svelte';
@@ -72,7 +73,7 @@
 
   /** Chats of each project row that are working now or waiting to. */
   const runningByProject = $derived.by(() => {
-    const counts = new Map<ProjectId, number>();
+    const counts = new SvelteMap<ProjectId, number>();
     for (const chat of chatActivity.chats) {
       if (
         chat.status === 'running' ||
@@ -85,7 +86,7 @@
     return counts;
   });
   const openTasksByProject = $derived.by(() => {
-    const counts = new Map<ProjectId, number>();
+    const counts = new SvelteMap<ProjectId, number>();
     for (const task of tasksStore.open) {
       counts.set(task.projectId, (counts.get(task.projectId) ?? 0) + 1);
     }

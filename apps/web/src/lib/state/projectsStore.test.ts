@@ -84,9 +84,10 @@ it('shows folders that share a remote as one project, starting chats in the hubâ
 it('a deleted project shows nowhere but stays known, and comes back when deleting is refused', async () => {
   const main = { ...project('/home/me/app', 0), deletedAt: null } as Project;
   const joined = { ...project('/home/me/app-2', 1), deletedAt: null } as Project;
-  const gateway = gatewayOf([main, joined]);
-  vi.mocked(gateway.deleteProjects).mockRejectedValueOnce(new Error('2 open tasks'));
-  vi.mocked(gateway.deleteProjects).mockImplementationOnce((ids) =>
+  const deleteProjects = vi.fn<ProjectGateway['deleteProjects']>();
+  const gateway = { ...gatewayOf([main, joined]), deleteProjects };
+  deleteProjects.mockRejectedValueOnce(new Error('2 open tasks'));
+  deleteProjects.mockImplementationOnce((ids) =>
     Promise.resolve(
       ids.map(
         (id) => ({ ...(id === main.id ? main : joined), open: false, deletedAt: now }) as Project,
@@ -102,7 +103,7 @@ it('a deleted project shows nowhere but stays known, and comes back when deletin
   expect(store.tabs).toHaveLength(2);
 
   await store.deleteProject(main.id);
-  expect(gateway.deleteProjects).toHaveBeenLastCalledWith([main.id, joined.id]);
+  expect(deleteProjects).toHaveBeenLastCalledWith([main.id, joined.id]);
   expect(store.shown).toEqual([]);
   expect(store.tabs).toEqual([]);
   expect(store.recent).toEqual([]);
