@@ -15,6 +15,11 @@ const PairedMachine = z.object({
   allowAgents: z.boolean().default(false),
   /** How the machine runs; `instance` until it moves to the hub's database. */
   mode: MachineMode.default('instance'),
+  /**
+   * Paired, and not yet moved: on a link, the hub moves it to runner mode by itself unless it
+   * holds tasks or chats, which wait for the owner's move.
+   */
+  moveOnLink: z.boolean().default(false),
 });
 export type PairedMachine = z.infer<typeof PairedMachine>;
 
@@ -108,6 +113,7 @@ export class MachineRegistry {
       pairedAt: now.toISOString(),
       allowAgents: false,
       mode: 'instance',
+      moveOnLink: true,
     };
     this.#machines = [...this.#machines, machine];
     await this.#save();
@@ -117,7 +123,7 @@ export class MachineRegistry {
   /** The updated machine, or undefined when there is no such machine. */
   async update(
     id: string,
-    fields: Partial<Pick<PairedMachine, 'name' | 'allowAgents' | 'mode'>>,
+    fields: Partial<Pick<PairedMachine, 'name' | 'allowAgents' | 'mode' | 'moveOnLink'>>,
   ): Promise<PairedMachine | undefined> {
     await this.#load();
     const current = this.#machines.find((m) => m.id === id);

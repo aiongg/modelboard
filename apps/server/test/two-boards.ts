@@ -229,6 +229,7 @@ class TestBoard implements Board {
     readonly name: BoardName,
     readonly dir: string,
     private readonly outboxRefreshMs?: number,
+    private readonly moveNewMachines = false,
   ) {
     this.#logger = pino({
       level: process.env['TWO_BOARDS_LOG'] ?? 'silent',
@@ -308,6 +309,7 @@ class TestBoard implements Board {
         logger: this.#logger.child({ service: 'api' }),
         database: this.database,
         selfUpdate: false,
+        moveNewMachines: this.moveNewMachines,
         hubLink,
         restart: () => {
           this.#restart = this.#restartBoth();
@@ -388,9 +390,18 @@ class TestBoard implements Board {
   }
 }
 
-export const startTwoBoards = async (
-  options: { outboxRefreshMs?: number } = {},
-): Promise<TwoBoards> => {
+export interface TwoBoardsOptions {
+  outboxRefreshMs?: number;
+  /**
+   * How the hub takes the new machine: `runner` moves it on its first link, as in production;
+   * `instance` (default) leaves it in instance mode for tests that set it up themselves.
+   */
+  pairing?: 'instance' | 'runner';
+  /** Runs on the machine before it pairs, as on a computer that already ran Modelboard. */
+  beforePair?: (machine: Board) => Promise<void>;
+}
+
+export const startTwoBoards = async (options: TwoBoardsOptions = {}): Promise<TwoBoards> => {
   const root = mkdtempSync(join(tmpdir(), 'mb-2b-'));
   const boards: TestBoard[] = [];
   let proxy: LinkProxy | null = null;
@@ -404,7 +415,12 @@ export const startTwoBoards = async (
     const make = async (name: BoardName): Promise<TestBoard> => {
       const dir = join(root, name === 'hub' ? 'h' : 'm');
       mkdirSync(dir);
-      const board = new TestBoard(name, dir, options.outboxRefreshMs);
+      const board = new TestBoard(
+        name,
+        dir,
+        options.outboxRefreshMs,
+        name === 'hub' && options.pairing === 'runner',
+      );
       boards.push(board);
       await board.start();
       return board;
@@ -414,6 +430,7 @@ export const startTwoBoards = async (
     proxy = new LinkProxy(() => Number(new URL(hub.url()).port));
     const proxyPort = await proxy.listen();
     const link = proxy;
+    await options.beforePair?.(machine);
 
     const { code } = await hub.call<CreatePairingCodeResponse>(
       'POST',

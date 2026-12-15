@@ -94,6 +94,11 @@ export interface StartServerOptions {
    * exits with 75). Without it, a switch is refused: nothing would start the API again.
    */
   restart?: () => void;
+  /**
+   * Whether a newly paired machine moves to runner mode on its first link (default true). Tests
+   * that set a machine up in instance mode turn it off.
+   */
+  moveNewMachines?: boolean;
 }
 
 export interface ServerInstance {
@@ -237,6 +242,7 @@ export const startServer = async (
     projects: () => repos.projects.list(),
     stagingDir: config.dataDir,
     logger,
+    moveNew: options.moveNewMachines ?? true,
   });
   await moves.recover().catch((err: unknown) => {
     logger.error({ err }, 'recovering an interrupted machine move failed');
