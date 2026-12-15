@@ -41,8 +41,7 @@ import { defineHostTool } from '../runtime/agent-runtime.ts';
 import type { HostTool, ToolOutcome } from '../runtime/agent-runtime.ts';
 import { answering, ok } from './resources.ts';
 import type { OpenAgentSpec } from './open-agents.ts';
-import { refusal } from './peer.ts';
-import { PeerUnreachableError } from './peer.ts';
+import { sendAsAgent } from './peer.ts';
 import { bindTask, startTaskSession } from './task-binding.ts';
 import type { TaskBinding, TaskToolDeps } from './task-binding.ts';
 
@@ -463,30 +462,8 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
     return ok({ created });
   };
 
-  const sendToSession = async (target: Agent, text: string): Promise<ToolOutcome | null> => {
-    const hops = turnHops + 1;
-    if (hops > PEER_HOPS_MAX) {
-      return failed(
-        `Not sent: this turn answers a chain of ${String(turnHops)} messages between agents, ` +
-          `and a chain ends after ${String(PEER_HOPS_MAX)}. Report what you have instead.`,
-      );
-    }
-    const request = {
-      op: 'send' as const,
-      from: agentId,
-      agentId: target.id,
-      messageId: newMessageId(),
-      text,
-      hops,
-    };
-    try {
-      const answer = await deps.peer(request);
-      return answer.status === 202 ? null : refusal(answer, request);
-    } catch (err) {
-      if (!(err instanceof PeerUnreachableError)) throw err;
-      return failed('The Modelboard server on this computer is not reachable; try again later.');
-    }
-  };
+  const sendToSession = (target: Agent, text: string): Promise<ToolOutcome | null> =>
+    sendAsAgent(deps, agentId, target.id, text, { turnHops });
 
   return [
     defineHostTool({

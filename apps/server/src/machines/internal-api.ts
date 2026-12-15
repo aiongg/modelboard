@@ -3,23 +3,20 @@ import { chmod, mkdir, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { NotFoundError } from '@modelboard/core';
 import type { InternalMachinesResponse } from '@modelboard/shared';
-import { PeerRequest, peerApiPaths } from '@modelboard/shared';
 import type { Express } from 'express';
 import express from 'express';
 import type { Logger } from 'pino';
 import { ApiHttpError, errorHandler } from '../http/errors.ts';
-import { parseWith } from '../http/validate.ts';
-import { passThrough, upstreamPath } from '../http/machines.ts';
+import { isPlainPath, passThrough } from '../http/machines.ts';
 import { readBearer } from '../machines/link-protocol.ts';
 import type { MachineLinks } from '../machines/machine-links.ts';
-import type { PeerRelay } from './relay.ts';
 
 /**
- * A new secret for the peer api, written whole (mode 0600, in a 0700 folder) before the api
+ * A new secret for the internal api, written whole (mode 0600, in a 0700 folder) before the api
  * listens. Callers read the file for each call, so a restart's new secret needs no restart of
  * theirs.
  */
-export const writePeerSecret = async (path: string): Promise<string> => {
+export const writeInternalSecret = async (path: string): Promise<string> => {
   const secret = randomBytes(32).toString('base64url');
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   const tmp = `${path}.${String(process.pid)}.tmp`;
@@ -37,8 +34,8 @@ const matches = (given: string | null, secret: string): boolean => {
 };
 
 /**
- * `GET /` lists the paired machines (mode, `allowAgents`, online): only the server reads the
- * registry. `/<id>/<rest>` is `/api/<rest>` on that machine, over its link.
+ * `GET /` lists the paired machines (name, mode, `allowAgents`, online): only the server reads
+ * the registry. `/<id>/runner/<rest>` is `/api/runner/<rest>` on that machine, over its link.
  */
 const internalMachines =
   (machines: MachineLinks): express.RequestHandler =>
@@ -51,6 +48,7 @@ const internalMachines =
           const body: InternalMachinesResponse = {
             machines: list.map((m) => ({
               id: m.id,
+              name: m.name,
               mode: m.mode,
               allowAgents: m.allowAgents,
               online: machines.isOnline(m.id),
@@ -63,22 +61,25 @@ const internalMachines =
     }
     const slash = url.indexOf('/', 1);
     const id = slash === -1 ? '' : url.slice(1, slash);
-    const path = slash === -1 ? null : upstreamPath(url.slice(slash));
+    const rest = slash === -1 ? '' : url.slice(slash);
+    const q = rest.indexOf('?');
+    const runner = rest.startsWith('/runner/') && isPlainPath(q === -1 ? rest : rest.slice(0, q));
     machines.registry
       .get(id)
       .then((machine) => {
-        if (!machine || path === null) throw new NotFoundError('machine', id);
-        passThrough(machines, machine, path, req, res, next);
+        if (!machine) throw new NotFoundError('machine', id);
+        if (!runner) throw new NotFoundError('route', req.originalUrl);
+        passThrough(machines, machine, `/api${rest}`, req, res, next);
       })
       .catch(next);
   };
 
 /**
- * The peer api (`peerApiPaths`): served on a unix socket of its own, never by the app browsers
- * and links reach. Every request carries the secret as a Bearer token.
+ * The internal api (`internalApiPaths`) for this computer's agent host: served on a unix socket
+ * of its own, never by the app browsers and links reach. Every request carries the secret as a
+ * Bearer token.
  */
-export const createPeerApi = (
-  relay: PeerRelay,
+export const createInternalApi = (
   secret: string,
   logger: Logger,
   machines: MachineLinks,
@@ -89,17 +90,11 @@ export const createPeerApi = (
     next(
       matches(readBearer(req.get('authorization')), secret)
         ? undefined
-        : new ApiHttpError('unauthenticated', 'Needs the peer api secret'),
+        : new ApiHttpError('unauthenticated', 'Needs the internal api secret'),
     );
   });
-  // Ahead of the body parser: bodies and responses pass over the link as they are.
+  // Bodies and responses pass over the link as they are: no body parser.
   app.use('/internal/machines', internalMachines(machines));
-  app.use(express.json({ limit: '256kb' }));
-  app.post(peerApiPaths.request(), async (req, res) => {
-    const result = await relay.handle(parseWith(PeerRequest, req.body));
-    if ('accepted' in result) res.status(202).end();
-    else res.json(result);
-  });
   app.use((req, _res, next) => {
     next(new NotFoundError('route', req.path));
   });
