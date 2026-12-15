@@ -261,6 +261,8 @@ export class ClaudeAgentSdkRuntime implements AgentRuntime {
         settingSources: ['user', 'project'],
         ...(localSettings.settings !== null && { settings: localSettings.settings }),
       }),
+      // The model-written one-line status of each sub-agent, for the background-task chip.
+      agentProgressSummaries: true,
       includePartialMessages: true,
       env: sessionEnv(spec.configDir),
       pathToClaudeCodeExecutable: this.#options.claudeBin,

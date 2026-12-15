@@ -51,6 +51,7 @@ import type { AgentRecords, UserMessageMark } from './agent-records.ts';
 import { messageBlockStarts } from '../runtime/agent-runtime.ts';
 import { SessionFileIndex } from '../runtime/session-file.ts';
 import { promptText, userPrompt } from './attachments.ts';
+import { findBackgroundTask } from './background-lookup.ts';
 import { quotedAgentMessage } from '../tools/peer-text.ts';
 import type { PermissionBroker, SettledBy } from './permission-broker.ts';
 import { anchorAtEnd } from './session-files.ts';
@@ -84,6 +85,11 @@ const SHUTDOWN_GRACE_MS = 10_000;
 /** Claude Code writes lines shortly after it reports them; how long a turn end waits for them. */
 const CONFIRM_ATTEMPTS = 10;
 const CONFIRM_RETRY_MS = 100;
+
+/** At most one write of background-task progress per agent in this time. */
+const PROGRESS_WRITE_MS = 5_000;
+/** Recent tool calls searched for the call that started a background task. */
+const LOOKUP_ENTRIES = 300;
 
 const MARK_KIND_SET: ReadonlySet<string> = new Set(MARK_KINDS);
 
@@ -212,6 +218,11 @@ class AgentState {
   tasks = new Map<string, BackgroundTask>();
   /** The background tasks last written for the agent, as JSON; null before the first write. */
   jobsWritten: string | null = null;
+  /** Task ids already looked up in the transcript, found or not. */
+  tasksLookedUp = new Set<string>();
+  /** When progress last caused a write (ms), and the timer that writes what came since. */
+  progressWrittenAt = 0;
+  progressTimer: NodeJS.Timeout | null = null;
   /** Set up once: the current session file found and the agent tracked in the records. */
   ready: Promise<void> | null = null;
   /** The Claude session the agent is in and its file, to confirm live entries against. */
@@ -1390,7 +1401,16 @@ export class SessionManager {
           if (state.phase === 'idle' && !state.unprompted) this.#armIdle(agentId, state);
         }
         this.#writeJobs(agentId, state);
+        this.#lookUpTasks(agentId, state);
         return;
+      case 'task_progress': {
+        if (state.live?.marker !== marker) return;
+        const task = state.tasks.get(output.taskId);
+        if (!task) return;
+        state.tasks.set(output.taskId, { ...task, ...output.progress });
+        this.#writeProgress(agentId, state);
+        return;
+      }
       case 'tasks': {
         if (state.live?.marker !== marker) return;
         const had = state.tasks.size;
@@ -1405,9 +1425,54 @@ export class SessionManager {
           this.#armIdle(agentId, state);
         }
         this.#writeJobs(agentId, state);
+        this.#lookUpTasks(agentId, state);
         return;
       }
     }
+  }
+
+  /**
+   * Fills in tasks the session reported only by id from the transcript, once per id: the call
+   * that started a task says what it is.
+   */
+  #lookUpTasks(agentId: AgentId, state: AgentState): void {
+    for (const task of state.tasks.values()) {
+      if (task.description !== '' || state.tasksLookedUp.has(task.taskId)) continue;
+      state.tasksLookedUp.add(task.taskId);
+      this.#lookUpTask(agentId, state, task.taskId).catch((err: unknown) => {
+        this.#d.logger.warn({ err, agentId }, 'looking up a background task failed');
+      });
+    }
+  }
+
+  async #lookUpTask(agentId: AgentId, state: AgentState, taskId: string): Promise<void> {
+    const calls = await this.#d.transcripts.listRecent(agentId, LOOKUP_ENTRIES, ['tool_call']);
+    const found = findBackgroundTask([...calls, ...this.#d.records.liveEntries(agentId)], taskId);
+    const task = state.tasks.get(taskId);
+    if (!found || task?.description !== '') return;
+    state.tasks.set(taskId, {
+      ...task,
+      kind: found.kind,
+      description: found.description,
+      toolUseId: task.toolUseId ?? found.toolUseId,
+    });
+    this.#writeJobs(agentId, state);
+  }
+
+  /** Progress changes often; the stored list is written at most once per PROGRESS_WRITE_MS. */
+  #writeProgress(agentId: AgentId, state: AgentState): void {
+    if (state.progressTimer) return;
+    const wait = state.progressWrittenAt + PROGRESS_WRITE_MS - Date.now();
+    if (wait <= 0) {
+      state.progressWrittenAt = Date.now();
+      this.#writeJobs(agentId, state);
+      return;
+    }
+    state.progressTimer = setTimeout(() => {
+      state.progressTimer = null;
+      state.progressWrittenAt = Date.now();
+      this.#writeJobs(agentId, state);
+    }, wait);
   }
 
   /** A task the session reported only by id shows without details. */
@@ -1418,6 +1483,9 @@ export class SessionManager {
       description: detail?.description ?? '',
       startedAt: this.#d.clock.now(),
       toolUseId: detail?.toolUseId ?? null,
+      summary: '',
+      lastToolName: null,
+      toolUses: 0,
     };
   }
 
@@ -1442,6 +1510,9 @@ export class SessionManager {
       });
       state.live = null;
       state.tasks.clear();
+      state.tasksLookedUp.clear();
+      if (state.progressTimer) clearTimeout(state.progressTimer);
+      state.progressTimer = null;
       this.#writeJobs(agentId, state);
       state.busy = false;
       this.#clearIdle(state);

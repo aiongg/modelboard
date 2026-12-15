@@ -136,6 +136,12 @@ export const BackgroundTask = z.object({
   startedAt: Timestamp,
   /** The tool call that started it, when known: its step in the transcript. */
   toolUseId: z.string().min(1).nullable().default(null),
+  /** A one-line status the session reports for a sub-agent; empty before it sends one. */
+  summary: z.string().default(''),
+  /** The sub-agent's latest tool, e.g. `Bash`. Workers of earlier releases send none. */
+  lastToolName: z.string().min(1).nullable().default(null),
+  /** Tool calls the sub-agent has made so far. */
+  toolUses: z.number().int().min(0).default(0),
 });
 export type BackgroundTask = z.infer<typeof BackgroundTask>;
 

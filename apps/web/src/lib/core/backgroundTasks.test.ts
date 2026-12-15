@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { BackgroundTask } from '@modelboard/shared';
-import { backgroundRows, chipLabel, taskElapsed, taskLabel } from './backgroundTasks.ts';
+import {
+  backgroundRows,
+  chipSummary,
+  taskElapsed,
+  taskLabel,
+  taskProgress,
+} from './backgroundTasks.ts';
 
 const task = (taskId: string, description = ''): BackgroundTask =>
   ({
@@ -9,6 +15,9 @@ const task = (taskId: string, description = ''): BackgroundTask =>
     description,
     startedAt: '2026-01-01T00:00:00.000Z',
     toolUseId: null,
+    summary: '',
+    lastToolName: null,
+    toolUses: 0,
   }) as BackgroundTask;
 
 describe('backgroundRows', () => {
@@ -19,8 +28,30 @@ describe('backgroundRows', () => {
     expect(rows[1]?.kind).toBe('other');
     expect(rows[1]?.toolUseId).toBeNull();
     expect(rows.map(taskLabel)).toEqual(['build', 'Background task', 'Background task']);
-    expect(chipLabel(rows)).toBe('3 running');
-    expect(chipLabel([task('a')])).toBe('1 command');
+  });
+
+  it('summarises one task by its description and several by the newest plus a count', () => {
+    const one = chipSummary([task('a', 'Run textimport tests')]);
+    expect(one).toMatchObject({ label: 'Run textimport tests', more: 0 });
+    const rows = [
+      { ...task('a', 'old'), startedAt: '2026-01-01T00:00:00.000Z' },
+      { ...task('b', 'newest'), startedAt: '2026-01-01T00:10:00.000Z' },
+      { ...task('c', 'middle'), startedAt: '2026-01-01T00:05:00.000Z' },
+    ];
+    expect(chipSummary(rows)).toMatchObject({ label: 'newest', more: 2 });
+    // A task without details still names itself.
+    expect(chipSummary([task('a')])?.label).toBe('Background task');
+    expect(chipSummary([])).toBeNull();
+  });
+
+  it('describes a sub-agent by its summary, else by its last tool and call count', () => {
+    const base = task('a');
+    expect(taskProgress({ ...base, summary: 'Reading the tests' })).toBe('Reading the tests');
+    expect(taskProgress({ ...base, lastToolName: 'Bash', toolUses: 12 })).toBe(
+      'Bash · 12 tool calls',
+    );
+    expect(taskProgress({ ...base, lastToolName: 'Read', toolUses: 1 })).toBe('Read · 1 tool call');
+    expect(taskProgress(base)).toBe('');
   });
 
   it('formats elapsed time', () => {
