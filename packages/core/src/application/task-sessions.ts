@@ -13,6 +13,7 @@ import type {
   Agent,
   BoardSlot,
   MessageSource,
+  Project,
   ProjectEvent,
   ProjectId,
   StartTaskSessionInput,
@@ -387,6 +388,22 @@ export const makeTaskSessionUseCases = ({
     return null;
   };
 
+  /**
+   * A calling session's account, which a session it starts gets; none when the caller runs on
+   * another computer than `project`, whose accounts are that machine's own.
+   */
+  const carriedAccount = async (
+    account: Agent['account'] | undefined,
+    actor: Actor,
+    project: Project,
+  ): Promise<Agent['account'] | undefined> => {
+    if (account === undefined || !isSession(actor)) return account;
+    const caller = await repos.agents.findById(actor);
+    if (!caller || caller.projectId === project.id) return account;
+    const callerProject = await repos.projects.findById(caller.projectId);
+    return callerProject?.machineId === project.machineId ? account : undefined;
+  };
+
   return {
     packet,
     chatFor,
@@ -442,11 +459,13 @@ export const makeTaskSessionUseCases = ({
       const text = await packet(id, true, note, undefined, input.handoffFrom);
       const model = input.model ?? defaults.model ?? from?.model ?? settings.defaultModel;
       const effort = input.effort ?? defaults.effort ?? from?.effort ?? settings.defaultEffort;
+      const project = await repos.projects.findById(task.projectId);
+      if (!project) throw new NotFoundError('project', task.projectId);
       const account =
         input.account ??
-        defaults.account ??
+        (await carriedAccount(defaults.account, actor, project)) ??
         from?.account ??
-        (await resolveDefaultAccount(settings, accounts));
+        (await resolveDefaultAccount(settings, accounts, project));
 
       const { agent, out } = await tx.run(async (r) => {
         const out: [ProjectId, ProjectEvent][] = [];

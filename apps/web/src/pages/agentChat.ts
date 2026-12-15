@@ -56,7 +56,7 @@ const placeholderAgent = (id: AgentId, projectId: ProjectId, settings: MachineSe
 
 /**
  * A live view of one agent's chat over the stores: every field reads them when used. Models and
- * accounts are the hub's.
+ * accounts are those of `machine`, the computer the project is on (`null`: this one).
  */
 export const agentChatData = (
   agents: AgentsStore,
@@ -67,9 +67,11 @@ export const agentChatData = (
   projectId: ProjectId,
   uploads: UploadsStore,
   written: WrittenLookup,
+  machine: () => MachineId | null = () => null,
   machineName: (machine: MachineId | null) => string = () => 'another machine',
+  offline: (machine: MachineId | null) => string | null = () => null,
 ): AgentChatData => {
-  const placeholder = placeholderAgent(id, projectId, settings);
+  const placeholder = placeholderAgent(id, projectId, settings.of(machine()));
   return {
     get agent() {
       return agents.get(id) ?? placeholder;
@@ -107,18 +109,22 @@ export const agentChatData = (
       return agents.activity(agents.get(id) ?? placeholder);
     },
     get models() {
-      return settings.models;
+      return settings.of(machine()).models;
     },
     get accounts() {
-      return settings.accounts;
+      return settings.of(machine()).accounts;
+    },
+    get configBlocked() {
+      return offline(machine());
     },
     planUsage: (account) => {
-      const name = account ?? settings.accounts.find((a) => a.active)?.name;
-      const shared = name === undefined ? null : settings.quota(null, name);
+      const here = machine();
+      const name = account ?? settings.of(here).accounts.find((a) => a.active)?.name;
+      const shared = name === undefined ? null : settings.quota(here, name);
       if (shared === null) return null;
       return {
         reading: shared.reading,
-        from: shared.machine === null ? null : machineName(shared.machine),
+        from: shared.machine === here ? null : machineName(shared.machine),
       };
     },
     agentTitle: (other) => agents.get(other)?.title ?? null,
@@ -134,6 +140,17 @@ export const agentChatData = (
     },
   };
 };
+
+/**
+ * Why agents on `machine` can't change model or account now: it is offline, so its list can't be
+ * read. Null when they can.
+ */
+export const offlineNote =
+  (machines: MachinesStore) =>
+  (machine: MachineId | null): string | null => {
+    const known = machine === null ? undefined : machines.get(machine);
+    return known && !known.online ? `${known.name} is offline` : null;
+  };
 
 /**
  * Where plan usage comes from, and the names of the machines it was read on, for "read on …".

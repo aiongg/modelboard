@@ -59,7 +59,7 @@ it('starts in the folder of the task or chat on screen, else the project’s usu
   expect(screenFolder(projects, here, elsewhere)).toBe(here);
 });
 
-it('creates a new task, and starts a chat, in the chosen folder', () => {
+it('creates a new task, and starts a chat, in the chosen machine’s folder', () => {
   const pushed: TaskWrite[] = [];
   const tasks = new TasksStore({
     writes: { pending: [], push: (w: TaskWrite) => pushed.push(w) },
@@ -67,9 +67,18 @@ it('creates a new task, and starts a chat, in the chosen folder', () => {
   } as never);
   const onM2 = newProjectId();
   const boardsOf: unknown[] = [];
+  const settingsOf: unknown[] = [];
   const placed: unknown[] = [];
   const deps = {
-    settings: { settings: { defaultModel: 'opus', defaultEffort: 'high', defaultAccount: 'a' } },
+    projects: {
+      computerOf: (id: unknown) => (id === onM2 ? 'm2' : null),
+    },
+    settings: {
+      of: (machine: unknown) => {
+        settingsOf.push(machine);
+        return { settings: { defaultModel: 'opus', defaultEffort: 'high', defaultAccount: 'a' } };
+      },
+    },
     boards: {
       get: (id: unknown) => {
         boardsOf.push(id);
@@ -88,6 +97,7 @@ it('creates a new task, and starts a chat, in the chosen folder', () => {
   expect(pushed.find((w) => w.kind === 'create')).toMatchObject({ projectId: onM2 });
   expect(placed).toMatchObject([{ kind: 'task' }]);
   expect(boardsOf).toEqual([onM2]);
+  expect(settingsOf).toEqual(['m2']);
 });
 
 it('starts a new task with the model and effort chosen on the screen', () => {
@@ -97,6 +107,7 @@ it('starts a new task with the model and effort chosen on the screen', () => {
     opened: { loadAll: () => [], save: () => undefined, remove: () => undefined },
   } as never);
   const deps = {
+    projects: { folderFor: (id: unknown) => id, computerOf: () => null },
     tasks,
     slots: { place: () => undefined },
   } as never;
@@ -110,7 +121,12 @@ it('starts a new task with the model and effort chosen on the screen', () => {
 it('starts a chat with the model and effort chosen on the screen', () => {
   let defaults: unknown;
   const deps = {
-    settings: { settings: { defaultModel: 'opus', defaultEffort: 'high', defaultAccount: 'a' } },
+    projects: { folderFor: (id: unknown) => id, computerOf: () => null },
+    settings: {
+      of: () => ({
+        settings: { defaultModel: 'opus', defaultEffort: 'high', defaultAccount: 'a' },
+      }),
+    },
     boards: {
       get: () => ({
         createChat: (d: unknown) => {

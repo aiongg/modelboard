@@ -200,7 +200,11 @@
   const accountsStore = new AccountsStore(createHttpAccountsGateway(slowHttp), {
     // New chats pick from the accounts an instance's settings list.
     onChanged: (machine) =>
-      void (machine === null ? settingsStore.load() : settingsStore.loadMachine(machine)),
+      void (machine === null
+        ? settingsStore.load()
+        : machinesStore.held.includes(machine)
+          ? settingsStore.loadHeld(machine)
+          : settingsStore.loadMachine(machine)),
   });
   // History and usage ask the hub with `?machine=` for each online machine; offline ones are
   // skipped, so they never hold up the others.
@@ -411,11 +415,17 @@
     const list = machinesStore.list;
     if (!signedIn || !machinesStore.loaded) return;
     untrack(() => {
+      settingsStore.setHeld(machinesStore.held);
       const changes = machineChanges(seen, list);
       if (changes.held.length > 0 && seen.size > 0) void projectsStore.load();
+      // A held machine's accounts and models are read on it, so only while it is online.
+      for (const id of changes.held) {
+        if (machinesStore.get(id)?.online) void settingsStore.loadHeld(id);
+      }
       for (const machine of changes.back) {
         saveQueue.retryNow();
         uploadsStore.retryFailed();
+        if (machine.mode === 'runner') void settingsStore.loadHeld(machine.id);
         // The hub's streams stayed up while the machine was away, so nothing resynced.
         pendingWrites.retryNow();
         agentsStore.retryUnsent(onComputer(machine.id));

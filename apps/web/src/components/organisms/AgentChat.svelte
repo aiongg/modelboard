@@ -182,6 +182,7 @@
     <ChatHeader
       {agent}
       accounts={chat.accounts}
+      accountsBlocked={chat.configBlocked}
       planUsage={chat.planUsage}
       onNeedQuota={actions.onNeedQuota}
       activity={chat.activity}
@@ -302,6 +303,7 @@
     model={agent.model}
     effort={agent.effort}
     models={chat.models}
+    blocked={chat.configBlocked}
     onChange={(patch: Partial<AgentConfigFields>) => {
       actions.onConfigure(patch);
     }}

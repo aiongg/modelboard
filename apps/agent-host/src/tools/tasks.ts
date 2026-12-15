@@ -181,6 +181,7 @@ export const TASK_SPECS = {
   },
   close: {
     name: TASK_TOOL_NAMES.close,
+    alwaysLoad: true,
     description:
       'Close your task. On a sub-task, close it yourself when its work is done. Close a ' +
       'top-level task only when the owner asks you to in the chat; many run for a long time. ' +
