@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { defaultSocketPath, isPostgresUrl } from '@modelboard/core';
+import { defaultSocketPath, isPostgresUrl, secretKeyFilePath } from '@modelboard/core';
 import type { DatabaseConfig } from '@modelboard/core';
 import { FALLBACK_MODELS, untildify } from '@modelboard/shared';
 import type { ModelOption } from '@modelboard/shared';
@@ -39,6 +39,7 @@ const EnvSchema = z.object({
   GH_BIN: optionalString,
   /** The contact URL a push service sees in VAPID requests (`mailto:` or `https:`). */
   PUSH_SUBJECT: optionalString,
+  MODELBOARD_SECRET_KEY_FILE: optionalString,
   RG_BIN: optionalString,
   AGENT_HOST_SOCKET: optionalString,
   XDG_RUNTIME_DIR: optionalString,
@@ -70,6 +71,11 @@ export interface Config {
   authMode: AuthMode;
   /** Password hash and session secret (auth.json, mode 0600). */
   authFile: string;
+  /**
+   * The master key for stored secrets (secret.key). Beside auth.json, not beside the database, so a
+   * database backup does not hold the key.
+   */
+  secretKeyFile: string;
   /** As a hub: the machines paired with this instance (paired-machines.json, mode 0600). */
   pairedMachinesFile: string;
   /** As a machine: the hub this instance is paired with (hub-link.json, mode 0600). */
@@ -178,6 +184,7 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     nodeEnv: e.NODE_ENV,
     authMode: e.AUTH_MODE,
     authFile: authFilePath(env),
+    secretKeyFile: secretKeyFilePath(env),
     ...machineFiles(env, e.AUTH_MODE, database),
     homeDir: home,
     claudeAccountCmd: untildify(e.CLAUDE_ACCOUNT_CMD ?? '~/.local/bin/claude-account', home),

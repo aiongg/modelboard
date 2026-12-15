@@ -155,6 +155,18 @@ export interface PushSubscriptionsTable {
   created_at: string;
 }
 
+export interface SecretsTable {
+  id: string;
+  project_id: string | null;
+  name: string;
+  kind: string;
+  /** The cipher's envelope. */
+  value: string;
+  key_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface TasksTable {
   id: string;
   project_id: string;
@@ -299,6 +311,7 @@ export interface Database {
   settings: SettingsTable;
   github_summaries: GithubSummariesTable;
   push_subscriptions: PushSubscriptionsTable;
+  secrets: SecretsTable;
   tasks: TasksTable;
   task_dependencies: TaskDependenciesTable;
   asks: AsksTable;

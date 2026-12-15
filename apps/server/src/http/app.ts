@@ -5,6 +5,7 @@ import type {
   HistoryUseCases,
   OutboxRepository,
   ProjectRepository,
+  SecretUseCases,
   UseCases,
 } from '@modelboard/core';
 import { NotFoundError } from '@modelboard/core';
@@ -53,6 +54,7 @@ import { healthHandler, metaRouter } from './routes/meta.ts';
 import { mockupFrameHandler } from './routes/mockup-frame.ts';
 import { claudeAccountsRouter } from './routes/claude-accounts.ts';
 import { pushRouter } from './routes/push.ts';
+import { secretsRouter } from './routes/secrets.ts';
 import { settingsRouter } from './routes/settings.ts';
 import { projectsRouter } from './routes/projects.ts';
 import { projectTasksRouter, tasksRouter } from './routes/tasks.ts';
@@ -68,6 +70,8 @@ export interface AppDeps {
   accounts: AccountUseCases;
   hub: RealtimeHub;
   pushNotifier: PushNotifier;
+  /** Encrypted credentials: written through `/api/secrets`, never read back. */
+  secrets: SecretUseCases;
   chatActivity: ChatActivityFeed;
   host: AgentHostClient;
   meta: MetaResponse;
@@ -103,6 +107,7 @@ export const createApp = ({
   accounts,
   hub,
   pushNotifier,
+  secrets,
   chatActivity,
   host,
   meta,
@@ -189,6 +194,7 @@ export const createApp = ({
   api.use(tasksRouter(useCases.tasks, useCases.taskSessions, host, hub, logger));
   api.use('/board', boardRouter(boardSlots, hub));
   api.use('/push', pushRouter(useCases.push, pushNotifier));
+  api.use('/secrets', secretsRouter(secrets));
   api.use(settingsRouter(useCases.settings, host));
   api.use('/claude-accounts', claudeAccountsRouter(accounts));
   api.use((req, _res, next) => {

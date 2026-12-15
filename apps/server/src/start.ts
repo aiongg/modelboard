@@ -6,6 +6,7 @@ import type { Server } from 'node:http';
 import type { Logger } from 'pino';
 import type { AppDatabase } from '@modelboard/core';
 import {
+  AesGcmSecretCipher,
   ClaudeAccountDirectory,
   ClaudeAccountUuids,
   ClaudeAuth,
@@ -23,6 +24,8 @@ import {
   createDatabase,
   databaseLabel,
   listenOnSocket,
+  loadSecretKeyFile,
+  makeSecretUseCases,
   peerApiFiles,
   createRepositories,
   KyselyTransactionRunner,
@@ -136,6 +139,9 @@ export const startServer = async (
   const logger = options.logger ?? createLogger(config);
   if (config.authMode === 'disabled') logger.warn('AUTH_MODE=disabled: the api is open to anyone');
 
+  // A refusal (wrong mode, owner or format) ends startup with its message, which never holds a key.
+  const keyRing = await loadSecretKeyFile(config.secretKeyFile);
+  logger.info({ path: config.secretKeyFile, keyId: keyRing.current.id }, 'secret key file loaded');
   const database =
     options.database ??
     createDatabase(config.database, {
@@ -289,6 +295,11 @@ export const startServer = async (
     history,
     hub,
     pushNotifier,
+    secrets: makeSecretUseCases({
+      repos,
+      clock: systemClock,
+      cipher: new AesGcmSecretCipher(keyRing),
+    }),
     chatActivity: new ChatActivityFeed(hub, loadChatActivitySnapshot(useCases), logger),
     host,
     meta: { homeDir: fs.homeDir, version: packageJson.version },
