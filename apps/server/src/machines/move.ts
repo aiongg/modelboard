@@ -264,21 +264,24 @@ export class MachineMoves {
     }
   }
 
-  /** Stops idle workers of earlier releases, and waits for the busy ones to finish. */
+  /**
+   * Stops idle workers of earlier releases, and waits until none is left: a stopped worker exits
+   * once it has been quiet a few seconds, and a busy one is stopped once its turn ends.
+   */
   async #settleWorkers(machine: PairedMachine): Promise<void> {
     const deadline = Date.now() + this.#o.workersTimeoutMs;
     for (;;) {
-      const { busy } = await this.#call(
+      const { idle, busy } = await this.#call(
         machine.id,
         'POST',
         `/api/runner/host${internalPaths.stopPreRunnerWorkers()}`,
         PreRunnerWorkersResponse,
       );
-      if (busy.length === 0) return;
+      if (idle.length === 0 && busy.length === 0) return;
       if (Date.now() > deadline) {
         throw new MoveError(
-          `${String(busy.length)} ${busy.length === 1 ? 'chat' : 'chats'} on ${machine.name} ` +
-            'on an earlier release did not finish their turns',
+          `${String(idle.length + busy.length)} ${idle.length + busy.length === 1 ? 'chat' : 'chats'} ` +
+            `on ${machine.name} on an earlier release did not stop`,
         );
       }
       await sleep(this.#o.pollMs);
@@ -342,7 +345,9 @@ export class MachineMoves {
     path: string,
     schema: T,
   ): Promise<z.infer<T>> {
-    const { status, text } = await linkCall(this.#o.links, machineId, method, path);
+    // The machine's API takes writes only as JSON.
+    const body = method === 'GET' ? undefined : {};
+    const { status, text } = await linkCall(this.#o.links, machineId, method, path, body);
     if (status !== 200) {
       throw new MoveError(`The machine answered ${String(status)} to ${path}: ${errorText(text)}`);
     }

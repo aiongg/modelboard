@@ -327,6 +327,14 @@ export const machinesHandler =
       .then((machine) => {
         if (!machine) throw new NotFoundError('machine', id);
         if (path === null) throw new NotFoundError('route', req.originalUrl);
+        // A machine in runner mode keeps its data here: a device still addressing it gets an
+        // error it retries, and keeps its queued writes until it reloads and uses this hub.
+        if (machine.mode === 'runner') {
+          throw new ApiHttpError(
+            'machine_moving',
+            `${machine.name} keeps its data on this hub now; reload to reach it here`,
+          );
+        }
         refuseWhileMoving(machine, req.method);
         passThrough(links, machine, path, req, res, next);
       })

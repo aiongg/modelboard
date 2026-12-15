@@ -79,6 +79,18 @@ export interface Board {
   readonly taskSignals: { agentId: AgentId; signal: WorkerTaskSignal }[];
   /** Puts the board's host in runner mode (writes the mode file) and restarts it. */
   enterRunnerMode(): Promise<void>;
+  /**
+   * Protocol versions in-process workers report, by agent, to stand in for workers of earlier
+   * releases. Read when a worker starts.
+   */
+  readonly workerProtocols: Map<AgentId, number>;
+  /**
+   * Holds the restart a switch of mode asks for (`POST /api/runner/switch`) until the returned
+   * function is called. The host has stopped by then; the API waits.
+   */
+  holdRestart(): () => void;
+  /** The restart a switch asked for, as the service manager would do it; resolves once both run. */
+  restarted(): Promise<void>;
 }
 
 export interface TwoBoards {
@@ -194,6 +206,11 @@ class TestBoard implements Board {
   readonly runtime = new FakeRuntime();
   readonly workerExits: { agentId: AgentId; denied: string[] }[] = [];
   readonly taskSignals: { agentId: AgentId; signal: WorkerTaskSignal }[] = [];
+  readonly workerProtocols = new Map<AgentId, number>();
+  /** In-process workers of every host this board ran: a restart leaves them running. */
+  readonly #workerSets: ReadonlyMap<AgentId, { shutdown(notice: string): Promise<void> }>[] = [];
+  #hold: Promise<void> = Promise.resolve();
+  #restart: Promise<void> = Promise.resolve();
   /** Each agent's fake session, once a turn found it. */
   readonly sessions = new Map<AgentId, FakeSession>();
   #api: ServerInstance | null = null;
@@ -251,9 +268,13 @@ class TestBoard implements Board {
         onWorkerExited: (agentId, denied) => {
           this.workerExits.push({ agentId, denied });
         },
+        inProcessProtocol: (agentId) => this.workerProtocols.get(agentId),
+        // The API restarts both, in `#restartBoth`.
+        onRestart: () => undefined,
         ...(this.outboxRefreshMs !== undefined && { outboxRefreshMs: this.outboxRefreshMs }),
       },
     );
+    this.#workerSets.push(this.#host.inProcessWorkers);
   }
 
   async startApi(hubLink: {
@@ -280,8 +301,33 @@ class TestBoard implements Board {
         database: this.database,
         selfUpdate: false,
         hubLink,
+        restart: () => {
+          this.#restart = this.#restartBoth();
+        },
       },
     );
+  }
+
+  /** What launchd or systemd does after both services exit with 75: start them again. */
+  async #restartBoth(): Promise<void> {
+    await this.#hold;
+    await this.stopApi();
+    // It stopped itself on the restart command; this waits for that.
+    await this.stopHost();
+    await this.startHost();
+    await this.startApi(this.#hubLink);
+  }
+
+  holdRestart(): () => void {
+    let release = (): void => undefined;
+    this.#hold = new Promise((resolve) => {
+      release = resolve;
+    });
+    return release;
+  }
+
+  restarted(): Promise<void> {
+    return this.#restart;
   }
 
   #hubLink = { retryMs: { min: 10, max: 200 }, pollMs: 50 };
@@ -324,8 +370,12 @@ class TestBoard implements Board {
   }
 
   async stop(): Promise<void> {
+    await this.#restart.catch(() => undefined);
     await this.stopApi();
     await this.stopHost();
+    await Promise.all(
+      this.#workerSets.flatMap((set) => [...set.values()].map((w) => w.shutdown('Test over.'))),
+    );
     await this.database.db.destroy();
   }
 }
