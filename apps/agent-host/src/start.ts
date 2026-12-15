@@ -23,7 +23,8 @@ import {
   runMigrations,
   systemClock,
 } from '@modelboard/core';
-import type { AgentId, ProjectEvent, WorkerTaskSignal } from '@modelboard/shared';
+import { taskKey, type AgentId, type ProjectEvent, type WorkerTaskSignal } from '@modelboard/shared';
+import { BrokerNames } from './supervisor/broker-names.ts';
 import type { Config } from './config.ts';
 import { HostEventBus } from './link/event-bus.ts';
 import { createLinkServer, listenOnSocket } from './link/server.ts';
@@ -297,8 +298,22 @@ export const startAgentHost = async (
     boardEvents: bus,
     logger,
   });
+  const brokerNames = new BrokerNames({
+    runtimeDir: process.env['XDG_RUNTIME_DIR'],
+    logger,
+    describe: async (agentId) => {
+      const agent = await repos.agents.findById(agentId);
+      if (!agent) return null;
+      const task = agent.taskId ? await repos.tasks.findById(agent.taskId) : undefined;
+      if (!task) return agent.title;
+      const project = await repos.projects.findById(task.projectId);
+      const key = project ? taskKey(project.key, task) : '';
+      return `${agent.title} — ${key} ${task.title}`;
+    },
+  });
   const supervisor: WorkerSupervisor = new WorkerSupervisor({
     launcher,
+    brokerNames,
     ...(mcp && { mcp }),
     ...(remote && {
       remote,
