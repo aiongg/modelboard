@@ -107,6 +107,10 @@ export const toTranscriptMark = (mark: AgentMark): TranscriptMark => ({
       midTurn: false,
     }),
     ...mark.data,
+    // The prompt line takes its first message's uuid; the others went in with that one.
+    ...(mark.kind === 'user_message' &&
+      mark.claudeUuid !== null &&
+      mark.claudeUuid !== mark.id && { joinsPrompt: true }),
     id: mark.id,
     agentId: mark.agentId,
     kind: mark.kind,

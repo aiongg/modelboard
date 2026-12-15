@@ -184,7 +184,8 @@ const someTool = (steps: readonly MutableToolStep[], test: (s: MutableToolStep) 
  * The host stores a message sent during a turn right away. One it sent into the turn
  * (`midTurn`) shows after the turn's output until the turn takes it in (`awaitingStep`), then
  * where the turn took it in, delivered. Any other waits for the turn to end: it shows after the
- * turn's output, marked queued until then.
+ * turn's output, marked queued until then. A message that went in one prompt with the one before
+ * it (`joinsPrompt`) shows with that one.
  */
 export const groupTranscript = ({
   entries,
@@ -196,6 +197,8 @@ export const groupTranscript = ({
   let fold: { id: string; steps: MutableStep[] } | null = null;
   let turnOpen = false;
   let held: EntryOf<'user_message'>[] = [];
+  /** The last user message waits for its turn; one that joined its prompt waits with it. */
+  let lastHeld = false;
 
   const folds: { index: number; id: string; steps: MutableStep[] }[] = [];
   let written: { id: string; items: Map<ItemId, WrittenItem> } | null = null;
@@ -265,6 +268,7 @@ export const groupTranscript = ({
 
   const endTurn = () => {
     turnOpen = false;
+    lastHeld = false;
     if (held.length === 0) return;
     for (const message of held) pushUser(message, 'delivered');
     // A queued message runs next. One sent into the turn that it never took in runs next only
@@ -278,11 +282,16 @@ export const groupTranscript = ({
       case 'user_message': {
         // The Stop hook's feedback continues the turn it held, out of sight.
         if (isStopHookFeedback(entry.text, entry.source)) break;
-        if (turnOpen && (!entry.midTurn || entry.awaitingStep === true)) {
+        if (entry.joinsPrompt === true && !lastHeld) {
+          // Part of the prompt that opened the running turn.
+          pushUser(entry, 'delivered');
+        } else if (turnOpen && (!entry.midTurn || entry.awaitingStep === true)) {
           held.push(entry);
+          lastHeld = true;
         } else {
           pushUser(entry, 'delivered');
           turnOpen = true;
+          lastHeld = false;
         }
         break;
       }

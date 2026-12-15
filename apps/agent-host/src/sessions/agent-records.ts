@@ -220,7 +220,8 @@ export class AgentRecords {
 
   /**
    * The messages went to Claude as one prompt line with uuid `lineUuid`, in order, each from
-   * its `blockIndex` up to the next one's. Marks written next follow that line.
+   * its `blockIndex` up to the next one's. Marks written next follow that line. The messages
+   * after the first are published again: they joined its prompt (`joinsPrompt`).
    */
   placeUserMessages(
     id: AgentId,
@@ -232,6 +233,19 @@ export class AgentRecords {
         messages.map((m) => this.#repos.marks.setClaudeRef(m.id, lineUuid, m.blockIndex)),
       );
       this.setAnchor(id, { afterEntryId: lineUuid });
+      const joined = messages.filter((m) => m.id !== lineUuid);
+      if (joined.length === 0) return;
+      const projectId = await this.#projectOf(id);
+      for (const { id: entryId } of joined) {
+        const mark = await this.#repos.marks.findById(entryId);
+        if (!mark) continue;
+        const draft = toTranscriptMark(mark).entry;
+        const tail = this.#tails.get(id);
+        const entry = tail
+          ? tail.put(draft).entry
+          : { ...draft, seq: await this.#finalSeq(id, entryId, null) };
+        this.#events.publish(projectId, { type: 'agent.entry', entry });
+      }
     });
   }
 
