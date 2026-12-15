@@ -74,10 +74,6 @@ export const ensureOpenProject = async (
   if (await repos.projects.findById(id)) {
     throw new ConflictError('project', id, 'id already used for another path');
   }
-  // One project per path until the unique path index takes the machine too.
-  if (all.some((p) => p.path === realPath)) {
-    throw new ConflictError('project', id, 'path already open on another computer');
-  }
   const key = deriveProjectKey(
     realPath,
     all.map((p) => p.key),

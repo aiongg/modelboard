@@ -5,7 +5,6 @@ import { newProjectId } from '@modelboard/shared';
 import type { MachineId } from '@modelboard/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
-  ConflictError,
   makeUseCases,
   NO_GIT,
   NO_GITHUB,
@@ -96,10 +95,10 @@ describe('project I/O', () => {
     expect(again).toMatchObject({ created: false, project: { id: mac.id } });
   });
 
-  it('refuses a path another computer already holds', async () => {
-    await useCases.projects.openProject({ id: newProjectId(), path: '~/proj' });
-    await expect(
-      useCases.projects.openProject({ id: newProjectId(), path: '~/proj' }, TWIN),
-    ).rejects.toThrow(ConflictError);
+  it('keeps a path on another computer as a project of its own', async () => {
+    const here = await useCases.projects.openProject({ id: newProjectId(), path: '~/proj' });
+    const there = await useCases.projects.openProject({ id: newProjectId(), path: '~/proj' }, TWIN);
+    expect(there.created).toBe(true);
+    expect(there.project.id).not.toBe(here.project.id);
   });
 });

@@ -19,6 +19,12 @@ const currentSchema = async <DB>(db: Kysely<DB>): Promise<string | undefined> =>
   return rows[0]?.schema ?? undefined;
 };
 
+/**
+ * Migrations that rebuild a table other tables point to. They run with foreign keys off, which
+ * SQLite cannot change inside the transaction, so the lock below is taken after turning them off.
+ */
+export const MIGRATIONS_WITHOUT_FOREIGN_KEYS: ReadonlySet<string> = new Set(['0024_project_paths']);
+
 /** How long a process waits for another one's migrations before it gives up. */
 const SQLITE_LOCK_WAIT_MS = 10 * 60_000;
 const SQLITE_LOCK_RETRY_MS = 100;
@@ -90,10 +96,33 @@ export const runMigrations = async <DB>(
   // The capture triggers name columns, so a migration could not drop or rename one under them.
   // They are created again over the migrated tables, and on every start, inside the same lock, so
   // no write falls between.
-  await inSqliteWriteLock(db, async () => {
-    const capture = await outboxCaptureOn(db);
-    if (capture) await dropOutboxTriggers(db);
-    await migrate();
-    if (capture) await createOutboxTriggers(db);
-  });
+  const run = (): Promise<void> =>
+    inSqliteWriteLock(db, async () => {
+      const capture = await outboxCaptureOn(db);
+      if (capture) await dropOutboxTriggers(db);
+      await migrate();
+      if (capture) await createOutboxTriggers(db);
+    });
+  const done = await sql<{ name: string }>`select name from kysely_migration`
+    .execute(db)
+    .then((r) => new Set(r.rows.map((row) => row.name)))
+    .catch(() => new Set<string>());
+  // Going up runs what is not done and up to the target; going down undoes what is done above it.
+  const rebuilding = Object.keys(set).some(
+    (name) =>
+      MIGRATIONS_WITHOUT_FOREIGN_KEYS.has(name) &&
+      (done.has(name)
+        ? target !== undefined && name > target
+        : target === undefined || name <= target),
+  );
+  if (!rebuilding) {
+    await run();
+    return;
+  }
+  await sql`pragma foreign_keys = off`.execute(db);
+  try {
+    await run();
+  } finally {
+    await sql`pragma foreign_keys = on`.execute(db);
+  }
 };

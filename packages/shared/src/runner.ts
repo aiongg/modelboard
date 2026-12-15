@@ -45,7 +45,30 @@ export const runnerApiPaths = {
   agentConfig: (id: AgentId) => `/api/runner/agents/${id}/config`,
   /** PUT RunnerProjectInput. */
   projectConfig: (id: ProjectId) => `/api/runner/projects/${id}`,
+  /** GET RunnerExportPreview. */
+  exportPreview: '/api/runner/export/preview',
+  /** GET: ndjson, a header line then one line per row (`parseSnapshot` in core reads it). */
+  export: '/api/runner/export',
 } as const;
 
 export const RunnerProjectInput = z.object({ project: Project });
 export type RunnerProjectInput = z.infer<typeof RunnerProjectInput>;
+
+/** What a machine would hand over: counts and its projects, for the owner to see before the move. */
+export const RunnerExportPreview = z.object({
+  /** The count of migrations the machine has run. */
+  schema: z.number().int().nonnegative(),
+  /** The outbox seq now; the export carries the seq of its own read. */
+  outboxSeq: z.number().int().nonnegative(),
+  counts: z.record(z.string(), z.number().int().nonnegative()),
+  projects: z.array(
+    z.object({
+      id: z.string(),
+      key: z.string().nullable(),
+      path: z.string(),
+      /** Normalized git remotes of the folder. */
+      remotes: z.array(z.string()),
+    }),
+  ),
+});
+export type RunnerExportPreview = z.infer<typeof RunnerExportPreview>;
