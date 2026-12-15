@@ -124,6 +124,8 @@ export interface AgentRepository {
   listActivity(chatLimit: number): Promise<ChatActivity[]>;
   /** Agents in any project whose status is one of `statuses`. */
   listByStatus(statuses: readonly AgentStatus[]): Promise<Agent[]>;
+  /** The machine (null: the hub) of each given agent's project; agents that do not exist are absent. */
+  machineOf(ids: readonly AgentId[]): Promise<Map<AgentId, MachineId | null>>;
   /** Agents whose stored count says background jobs still run. */
   listInBackground(): Promise<Agent[]>;
   /**
@@ -410,6 +412,13 @@ export interface OutboxRepository {
   ack(upTo: number): Promise<void>;
 }
 
+/** On the hub: how far each machine's outbox has been applied. */
+export interface MachineOutboxRepository {
+  /** The last seq applied from `machineId`; 0 before the first. */
+  appliedSeq(machineId: string): Promise<number>;
+  setAppliedSeq(machineId: string, seq: number): Promise<void>;
+}
+
 export interface Repositories {
   projects: ProjectRepository;
   boards: BoardRepository;
@@ -429,6 +438,7 @@ export interface Repositories {
   boardSlots: BoardSlotRepository;
   search: SearchRepository;
   outbox: OutboxRepository;
+  machineOutbox: MachineOutboxRepository;
 }
 
 export interface TransactionRunner {

@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { MachineId } from '@modelboard/shared';
+import { MachineId, MachineMode } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 
@@ -13,6 +13,8 @@ const PairedMachine = z.object({
   pairedAt: z.iso.datetime(),
   /** Its agents may reach agents on this instance (`peer.ts`); off until the user allows it. */
   allowAgents: z.boolean().default(false),
+  /** How the machine runs; `instance` until it moves to the hub's database. */
+  mode: MachineMode.default('instance'),
 });
 export type PairedMachine = z.infer<typeof PairedMachine>;
 
@@ -105,6 +107,7 @@ export class MachineRegistry {
       credentialHash: digest(credential).toString('hex'),
       pairedAt: now.toISOString(),
       allowAgents: false,
+      mode: 'instance',
     };
     this.#machines = [...this.#machines, machine];
     await this.#save();
@@ -114,7 +117,7 @@ export class MachineRegistry {
   /** The updated machine, or undefined when there is no such machine. */
   async update(
     id: string,
-    fields: Partial<Pick<PairedMachine, 'name' | 'allowAgents'>>,
+    fields: Partial<Pick<PairedMachine, 'name' | 'allowAgents' | 'mode'>>,
   ): Promise<PairedMachine | undefined> {
     await this.#load();
     const current = this.#machines.find((m) => m.id === id);

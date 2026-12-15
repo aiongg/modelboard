@@ -36,6 +36,8 @@ import { AgentSessionFiles, SessionFileIndexes } from './sessions/session-files.
 import { TranscriptService } from './sessions/transcript-service.ts';
 import { TaskRouter } from './tasks/task-router.ts';
 import { backfillTaskStates } from './tasks/state-backfill.ts';
+import { internalApiClient } from './machines/internal-api.ts';
+import { MachineOutboxReader } from './machines/outbox-reader.ts';
 import { peerApiClient } from './tools/peer.ts';
 import { readTranscriptRetention } from './runtime/claude-settings.ts';
 import { childProcessForker, makeTranscriptFork } from './sessions/fork.ts';
@@ -80,6 +82,8 @@ export interface StartAgentHostOptions {
   logger?: Logger;
   /** The model runtime; the Claude Agent SDK unless given (tests pass a fake). */
   runtime?: AgentRuntime;
+  /** How often the hub's host looks for machines whose outbox to read; tests shorten it. */
+  outboxRefreshMs?: number;
 }
 
 export interface AgentHost {
@@ -279,6 +283,13 @@ export const startAgentHost = async (
     lastReply: async (agentId) => (await useCases.agents.readForPeer(agentId)).lastReply,
     logger,
   });
+  const outboxReader = new MachineOutboxReader({
+    api: internalApiClient(peerApiFiles(config.socketPath)),
+    outbox: useCases.machineOutbox,
+    logger,
+    ...(options.outboxRefreshMs !== undefined && { refreshMs: options.outboxRefreshMs }),
+  });
+  outboxReader.start();
   let stopping = false;
   // Work started here that reads the database; `stop` waits for it before closing the database.
   const background: Promise<unknown>[] = [];
@@ -369,6 +380,7 @@ export const startAgentHost = async (
     try {
       await inProcess?.shutdown('Interrupted: agent host stopped.');
       await closed;
+      await outboxReader.close();
       await Promise.all(background);
       if (!options.database) await db.destroy();
     } finally {
