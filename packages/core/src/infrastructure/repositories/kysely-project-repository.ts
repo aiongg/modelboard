@@ -1,5 +1,5 @@
-import { Project } from '@modelboard/shared';
-import type { MachineId, ProjectId } from '@modelboard/shared';
+import { isProjectColor, Project } from '@modelboard/shared';
+import type { MachineId, ProjectColor, ProjectId } from '@modelboard/shared';
 import type { ExpressionBuilder, Insertable, Kysely, Selectable } from 'kysely';
 import type { ProjectRepository } from '../../domain/ports.ts';
 import type { Database, ProjectsTable } from '../db/schema.ts';
@@ -16,6 +16,26 @@ const parseRemotes = (json: string | null): string[] => {
   }
 };
 
+/** What `color` holds for each name, for releases that know only the first eight (migration 0025). */
+const FIRST_PALETTE_COLOR: Record<ProjectColor, ProjectColor> = {
+  red: 'red',
+  orange: 'orange',
+  yellow: 'yellow',
+  green: 'green',
+  teal: 'teal',
+  blue: 'blue',
+  purple: 'purple',
+  pink: 'pink',
+  indigo: 'blue',
+  cyan: 'teal',
+  lime: 'green',
+  gray: 'blue',
+  brown: 'orange',
+  slate: 'blue',
+  fuchsia: 'purple',
+  rose: 'pink',
+};
+
 const toEntity = (row: ProjectRow): Project =>
   Project.parse({
     id: row.id,
@@ -25,7 +45,7 @@ const toEntity = (row: ProjectRow): Project =>
     key: row.key,
     numberingProjectId: row.numbering_project_id,
     taskKey: row.numbering_key ?? row.key,
-    color: row.color,
+    color: isProjectColor(row.palette_color) ? row.palette_color : row.color,
     remotes: parseRemotes(row.remotes),
     machineId: row.machine_id,
     createdAt: row.created_at,
@@ -39,7 +59,8 @@ const toRow = (w: Project): Insertable<ProjectsTable> => ({
   tab_index: w.tabIndex,
   key: w.key,
   numbering_project_id: w.numberingProjectId,
-  color: w.color,
+  color: FIRST_PALETTE_COLOR[w.color],
+  palette_color: w.color,
   machine_id: w.machineId,
   created_at: w.createdAt,
   last_opened_at: w.lastOpenedAt,

@@ -14,6 +14,8 @@ export interface ProjectsTable {
   /** Null only before the project is written by this release; see migration 0012. */
   key: string | null;
   color: string | null;
+  /** See migration 0025. */
+  palette_color: Generated<string | null>;
   /** The number the project's next task takes. */
   next_task_number: Generated<number>;
   /** See migration 0019. */

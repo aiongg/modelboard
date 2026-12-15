@@ -11,7 +11,10 @@ export const ProjectKey = z.string().regex(/^[A-Z]{2,4}$/, {
 });
 export type ProjectKey = z.infer<typeof ProjectKey>;
 
-/** Names of the project colour palette; the web app maps each to a light and a dark value. */
+/**
+ * Names of the project colour palette; the web app maps each to a light and a dark value. New
+ * names go at the end: the order decides `pickProjectColor` and colours derived from a path.
+ */
 export const PROJECT_COLORS = [
   'red',
   'orange',
@@ -21,13 +24,29 @@ export const PROJECT_COLORS = [
   'blue',
   'purple',
   'pink',
+  'indigo',
+  'cyan',
+  'lime',
+  'gray',
+  'brown',
+  'slate',
+  'fuchsia',
+  'rose',
 ] as const;
 export const ProjectColor = z.enum(PROJECT_COLORS);
 export type ProjectColor = z.infer<typeof ProjectColor>;
 
+/** Releases before the palette grew know only these eight, the start of `PROJECT_COLORS`. */
+const FIRST_PALETTE_SIZE = 8;
+
+export const isProjectColor = (value: unknown): value is ProjectColor =>
+  ProjectColor.safeParse(value).success;
+
 /**
  * A project from an earlier release (a machine not yet updated, a record saved in the browser)
- * has no key or colour; it reads with ones derived from its path.
+ * has no key or colour, and one from a later release may have a colour this one doesn't know; it
+ * reads with ones derived from its path. Derived colours come from the first palette, so they
+ * match what earlier releases derive.
  */
 const withKeyAndColor = (value: unknown): unknown => {
   if (typeof value !== 'object' || value === null) return value;
@@ -41,7 +60,9 @@ const withKeyAndColor = (value: unknown): unknown => {
     ...project,
     key,
     taskKey: project['taskKey'] ?? key,
-    color: project['color'] ?? PROJECT_COLORS[hash % PROJECT_COLORS.length],
+    color: isProjectColor(project['color'])
+      ? project['color']
+      : PROJECT_COLORS[hash % FIRST_PALETTE_SIZE],
   };
 };
 

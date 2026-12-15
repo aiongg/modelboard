@@ -43,6 +43,7 @@
     getSettingsStore,
   } from '../lib/state/context.ts';
   import { quotaSources } from './agentChat.ts';
+  import { sortProjectRows } from './projectRows.ts';
   import { SETTINGS_SECTION_VIEWS } from './settingsSections.ts';
 
   interface Props {
@@ -216,25 +217,27 @@
       <BoardSettings settings={settings.settings} onChange={update} />
     {:else if current === 'projects'}
       <ProjectsSettings
-        projects={projects.shown.map((p) => ({
-          id: p.id,
-          label: projects.label(p),
-          path: projects.pathOf(p),
-          key: p.key,
-          color: p.color,
-          folders: projects.membersOf(p.id).flatMap((m) => {
-            const folder = projects.all.get(m);
-            return folder
-              ? [
-                  {
-                    id: folder.id,
-                    path: projects.pathOf(folder),
-                    machineName: projects.machineLabel(projects.computerOf(folder.id)),
-                  },
-                ]
-              : [];
-          }),
-        }))}
+        projects={sortProjectRows(
+          projects.shown.map((p) => ({
+            id: p.id,
+            label: projects.label(p),
+            path: projects.pathOf(p),
+            key: p.key,
+            color: p.color,
+            folders: projects.membersOf(p.id).flatMap((m) => {
+              const folder = projects.all.get(m);
+              return folder
+                ? [
+                    {
+                      id: folder.id,
+                      path: projects.pathOf(folder),
+                      machineName: projects.machineLabel(projects.computerOf(folder.id)),
+                    },
+                  ]
+                : [];
+            }),
+          })),
+        )}
         onCombine={(id: ProjectId, target: ProjectId) => {
           update({ projectLinks: { [id]: target } });
         }}

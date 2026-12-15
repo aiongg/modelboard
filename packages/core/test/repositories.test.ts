@@ -176,6 +176,22 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
     await rejects(repos.projects.insert({ ...a, path: '/other' }));
   });
 
+  it('projects: a colour from the grown palette keeps one of the first eight in `color`', async () => {
+    const { repos, database } = await setup(dialect);
+    const w = project('/w', { color: 'indigo' });
+    await repos.projects.insert(w);
+    const stored = await database.db
+      .selectFrom('projects')
+      .select(['color', 'palette_color'])
+      .executeTakeFirstOrThrow();
+    expect(stored).toEqual({ color: 'blue', palette_color: 'indigo' });
+    expect(await repos.projects.findById(w.id)).toEqual(w);
+
+    // A write from a release before the palette grew leaves `palette_color` null.
+    await database.db.updateTable('projects').set({ color: 'red', palette_color: null }).execute();
+    expect(await repos.projects.findById(w.id)).toMatchObject({ color: 'red' });
+  });
+
   it('boards: one per project', async () => {
     const { repos } = await setup(dialect);
     const board = await seedBoard(repos);

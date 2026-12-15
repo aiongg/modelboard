@@ -19,6 +19,7 @@ export const SNAPSHOT_TABLES = [
       'last_opened_at',
       'key',
       'color',
+      'palette_color',
       'next_task_number',
       'next_subtask_number',
       'machine_id',
