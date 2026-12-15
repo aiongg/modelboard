@@ -3,6 +3,7 @@
   import ShieldQuestion from '@lucide/svelte/icons/shield-question';
   import X from '@lucide/svelte/icons/x';
   import { toolInputSummary } from '../../lib/core/toolSummary.ts';
+  import { toolLabel } from '../../lib/core/toolLabel.ts';
   import Button from '../atoms/Button.svelte';
   import Icon from '../atoms/Icon.svelte';
 
@@ -28,7 +29,7 @@
 >
   <div class="head">
     <span class="icon"><Icon icon={ShieldQuestion} size={16} /></span>
-    <span class="title">{title ?? `Allow ${toolName}?`}</span>
+    <span class="title" title={toolName}>{title ?? `Allow ${toolLabel(toolName)}?`}</span>
   </div>
   {#if summary}<code class="summary">{summary}</code>{/if}
   {#if reason}<p class="reason">{reason}</p>{/if}
