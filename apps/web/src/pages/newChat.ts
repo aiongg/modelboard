@@ -36,7 +36,7 @@ export const startChatWith = (
   // In a combined project the chat starts in this instance's folder, else the latest.
   const folder = deps.projects.folderFor(projectId);
   const board = deps.boards.get(folder);
-  const agentId = board.createChat(deps.settings.of(deps.projects.machineOf(folder)).settings);
+  const agentId = board.createChat(deps.settings.settings);
   deps.agents.setDraft(agentId, text);
   if (files.length > 0) {
     agentUploadActions(board, deps.agents, deps.uploads, folder, agentId).attach(files);
@@ -58,7 +58,6 @@ export const titleOf = (text: string): string =>
  */
 export const startFromScreen = (
   deps: {
-    readonly projects: ProjectsStore;
     readonly boards: BoardStores;
     readonly settings: SettingsStore;
     readonly tasks: TasksStore;
@@ -73,12 +72,11 @@ export const startFromScreen = (
   text: string,
   config: ChatConfig,
 ): string => {
-  const { projects, tasks, slots } = deps;
+  const { tasks, slots } = deps;
   const { folder, task, slot } = choice;
-  const machine = projects.machineOf(folder);
   if (task === '') {
     const id = deps.boards.get(folder).createChat({
-      ...deps.settings.of(machine).settings,
+      ...deps.settings.settings,
       defaultModel: config.model,
       defaultEffort: config.effort,
     });

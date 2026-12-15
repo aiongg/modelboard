@@ -99,7 +99,6 @@
     SavedHistorySearch,
     SavedUsageInput,
     SavedDevicePref,
-    SavedMachineProjects,
     SavedMessage,
     SavedOps,
     SavedTaskWrite,
@@ -182,10 +181,7 @@
     },
   };
   const connectChatActivity = createChatActivityStream(streamOptions);
-  const projectsStore = new ProjectsStore(
-    projectGateway,
-    createLocalKeyedStorage('machine-projects', SavedMachineProjects, 'machine-workspaces'),
-  );
+  const projectsStore = new ProjectsStore(projectGateway);
   const machineGateway = createHttpMachineGateway(http);
   const machinesStore = new MachinesStore(machineGateway);
   const pairingStore = new PairingStore(machineGateway, machinesStore);
@@ -206,24 +202,18 @@
     onChanged: (machine) =>
       void (machine === null ? settingsStore.load() : settingsStore.loadMachine(machine)),
   });
-  // Offline machines are skipped, so they never hold up the others. History and usage ask the
-  // hub with `?machine=` for a machine whose data it holds; search finds its data in the hub's.
+  // History and usage ask the hub with `?machine=` for each online machine; offline ones are
+  // skipped, so they never hold up the others.
   const onlineMachines = () => [
     null,
     ...machinesStore.list.filter((m) => m.online).map((m) => m.id),
-  ];
-  const onlineInstances = () => [
-    null,
-    ...machinesStore.instances.filter((m) => m.online).map((m) => m.id),
   ];
   const historyStore = new HistoryStore(
     historyGateway,
     createLocalKeyedStorage('history', SavedHistorySearch),
     { machines: onlineMachines },
   );
-  const searchStore = new SearchStore(createHttpSearchGateway(http), historyGateway, {
-    machines: onlineInstances,
-  });
+  const searchStore = new SearchStore(createHttpSearchGateway(http), historyGateway);
   const usageStore = new UsageStore(
     historyGateway,
     createLocalKeyedStorage('usage', SavedUsageInput),
@@ -246,7 +236,7 @@
           tasksStore.applyAgent(agent);
         },
         ask: (ask) => {
-          asksStore.upsert(ask, null);
+          asksStore.upsert(ask);
         },
         slots: (slots) => {
           boardSlotsStore.replace(slots);
@@ -262,7 +252,6 @@
   const tasksStore = new TasksStore({
     gateway: taskGateway,
     writes: pendingWrites,
-    machineOf: (projectId) => projectsStore.machineOf(projectId),
     opened: createLocalKeyedStorage('opened', SavedTimestamp),
     cards: saveQueue,
   });
@@ -285,11 +274,7 @@
       tasksStore.reloadDetails();
       void appUpdate.check();
     },
-    {
-      tasks: tasksStore,
-      asks: asksStore,
-      machineOf: (projectId) => projectsStore.machineOf(projectId),
-    },
+    { tasks: tasksStore, asks: asksStore },
   );
   const stopWake = onWake(() => {
     saveQueue.retryNow();
@@ -381,7 +366,7 @@
     if (hubFeeds === null) return;
     const feed = connectChatActivity((chats, projects) => {
       chatActivityStore.replace(chats);
-      projectsStore.applyListed(null, projects);
+      projectsStore.applyListed(projects);
     });
     return () => {
       feed.close();
@@ -396,8 +381,8 @@
         pendingWrites.retryNow();
       },
       onMessage: (message) => {
-        tasksStore.applyFeed(message, null);
-        asksStore.applyFeed(message, null);
+        tasksStore.applyFeed(message);
+        asksStore.applyFeed(message);
       },
     });
     const board = connectBoardEvents({
@@ -414,9 +399,8 @@
     };
   });
 
-  // Other machines: their projects and settings. Each loads on its own, so a slow or offline
-  // machine never holds up this instance's. A machine whose data the hub holds has none of its
-  // own: the hub's listings, feeds and paths carry it.
+  // The hub's listings, feeds and paths carry every machine's projects; a machine coming back
+  // online gets what waited for it.
   let seen = new Map<MachineId, MachineSeen>();
   /** An unsent message to an agent on `machine`'s computer, or one whose agent isn't known here. */
   const onComputer = (machine: MachineId) => (agentId: AgentId) => {
@@ -425,25 +409,10 @@
   };
   $effect(() => {
     const list = machinesStore.list;
-    if (!signedIn || !machinesStore.attempted) return;
+    if (!signedIn || !machinesStore.loaded) return;
     untrack(() => {
-      if (!machinesStore.loaded) {
-        projectsStore.machinesSettled();
-        return;
-      }
       const changes = machineChanges(seen, list);
-      projectsStore.setMachines(machinesStore.instances.map((m) => m.id));
-      for (const id of [...changes.gone, ...changes.held]) {
-        chatActivityStore.drop(id);
-        tasksStore.drop(id);
-        asksStore.drop(id);
-      }
       if (changes.held.length > 0 && seen.size > 0) void projectsStore.load();
-      const listings: Promise<void>[] = [];
-      for (const id of changes.load) {
-        listings.push(projectsStore.loadMachine(id));
-        void settingsStore.loadMachine(id);
-      }
       for (const machine of changes.back) {
         saveQueue.retryNow();
         uploadsStore.retryFailed();
@@ -456,11 +425,6 @@
         tasksStore.reloadDetails();
       }
       seen = new Map(list.map((m) => [m.id, m]));
-      if (!projectsStore.settled) {
-        void Promise.all(listings).then(() => {
-          projectsStore.machinesSettled();
-        });
-      }
     });
   });
 

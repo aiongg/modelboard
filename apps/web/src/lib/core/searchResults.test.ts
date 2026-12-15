@@ -2,12 +2,7 @@ import { newAgentId, newItemId, newProjectId, newTaskId } from '@modelboard/shar
 import type { AgentId, SearchHit, TaskId } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
 import type { NavItemView } from '../../components/types.ts';
-import {
-  interleaveHits,
-  mergeSearchResults,
-  type HitResolver,
-  type PassageHit,
-} from './searchResults.ts';
+import { mergeSearchResults, type HitResolver, type PassageHit } from './searchResults.ts';
 
 const projectId = newProjectId();
 const row = (id: TaskId | AgentId, kind: 'task' | 'chat', title: string): NavItemView => ({
@@ -95,13 +90,5 @@ describe('passages in mergeSearchResults', () => {
         { text: 'audio', hit: true },
       ],
     });
-  });
-});
-
-describe('interleaveHits', () => {
-  it('alternates machines by rank', () => {
-    const a = [hit('task', 'a1', 'a1'), hit('task', 'a2', 'a2')];
-    const b = [hit('task', 'b1', 'b1')];
-    expect(interleaveHits([a, b]).map((h) => h.id)).toEqual(['a1', 'b1', 'a2']);
   });
 });

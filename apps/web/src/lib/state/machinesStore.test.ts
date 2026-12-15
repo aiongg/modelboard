@@ -27,7 +27,7 @@ const setup = (list: MachineSummary[]) => {
   return { store: new MachinesStore(gateway), moveMock, previewMock };
 };
 
-it('tells machines the hub holds from those that answer on their own, and notices a move', async () => {
+it('lists the machines the hub holds, and notices a move', async () => {
   const { store, moveMock, previewMock } = setup([
     machine('mac'),
     machine('pi', { mode: 'runner' }),
@@ -37,7 +37,6 @@ it('tells machines the hub holds from those that answer on their own, and notice
   ]);
   await store.load();
   expect(store.held).toEqual(['pi']);
-  expect(store.instances.map((m) => m.id)).toEqual(['mac', 'old']);
   // A failed move is shown but needs no fast polling.
   expect(store.moving).toBe(false);
 
@@ -52,5 +51,4 @@ it('tells machines the hub holds from those that answer on their own, and notice
   expect(await store.move('mac')).toBe(true);
   expect(store.get('mac')?.move?.phase).toBe('checking');
   expect(store.moving).toBe(true);
-  expect(store.instances.map((m) => m.id)).toContain('mac');
 });
