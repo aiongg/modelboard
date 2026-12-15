@@ -31,6 +31,7 @@ import type {
   ItemId,
   ItemKind,
   McpServer,
+  McpServerStatus,
   MachineId,
   PickupSnapshot,
   SecretMeta,
@@ -320,6 +321,14 @@ export interface McpServerRepository {
   remove(id: string): Promise<void>;
 }
 
+/** One row per server, deleted with the server. */
+export interface McpServerStatusRepository {
+  list(): Promise<McpServerStatus[]>;
+  find(serverId: string): Promise<McpServerStatus | undefined>;
+  /** Inserts, or replaces the row of the same server. */
+  set(status: McpServerStatus): Promise<void>;
+}
+
 export interface PushRepository {
   list(): Promise<StoredPushSubscription[]>;
   /** Stores the subscription, replacing the one with the same endpoint. */
@@ -501,6 +510,7 @@ export interface Repositories {
   push: PushRepository;
   secrets: SecretRepository;
   mcpServers: McpServerRepository;
+  mcpServerStatus: McpServerStatusRepository;
   tasks: TaskRepository;
   taskDependencies: TaskDependencyRepository;
   asks: AskRepository;

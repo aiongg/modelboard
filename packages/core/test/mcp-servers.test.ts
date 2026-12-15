@@ -2,7 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { BoardEvent, ProjectId, SetMcpServerInput } from '@modelboard/shared';
+import type {
+  BoardEvent,
+  McpServerStatus,
+  ProjectId,
+  SetMcpServerInput,
+  Timestamp,
+} from '@modelboard/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   AesGcmSecretCipher,
@@ -118,6 +124,33 @@ describe.each(testDialects)('MCP server use cases (%s)', (dialect) => {
     expect(await ids(OTHER_PROJECT)).toEqual([otherProjectDocs, globalOther]);
     expect(await ids(randomUUID() as ProjectId)).toEqual([globalDocs, globalOther]);
     expect(await ids()).toHaveLength(4);
+    await database.close();
+  });
+
+  it('stores a status only when it changes, and drops it with its server', async () => {
+    const { database, servers, events } = await setup();
+    const id = randomUUID();
+    await servers.set(id, http({ projectId: PROJECT }));
+    events.length = 0;
+    const status = (patch: Partial<McpServerStatus> = {}): McpServerStatus => ({
+      serverId: id,
+      state: 'error',
+      message: 'connection refused',
+      checkedAt: new Date().toISOString() as Timestamp,
+      ...patch,
+    });
+    const first = status();
+    await servers.setStatus(first);
+    await servers.setStatus(status({ checkedAt: '2030-01-01T00:00:00.000Z' as Timestamp }));
+    await servers.setStatus(status({ serverId: randomUUID() }));
+    expect(await servers.statuses()).toEqual([first]);
+    expect(events).toEqual([{ type: 'mcp_servers.changed', projectId: PROJECT }]);
+    const connected = status({ state: 'connected', message: null });
+    await servers.setStatus(connected);
+    expect(await servers.statuses()).toEqual([connected]);
+    expect(events).toHaveLength(2);
+    await servers.remove(id);
+    expect(await servers.statuses()).toEqual([]);
     await database.close();
   });
 
