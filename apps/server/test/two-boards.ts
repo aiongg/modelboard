@@ -140,7 +140,15 @@ class LinkProxy {
         client.destroy();
         return;
       }
-      const upstream = connect(target(), '127.0.0.1');
+      let port: number;
+      try {
+        port = target();
+      } catch {
+        // The hub's API is restarting: the machine redials.
+        client.destroy();
+        return;
+      }
+      const upstream = connect(port, '127.0.0.1');
       for (const [socket, other] of [
         [client, upstream],
         [upstream, client],
