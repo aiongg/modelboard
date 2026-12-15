@@ -1,4 +1,4 @@
-import { AgentStatus } from '@modelboard/shared';
+import { AgentStatus, WorkerTaskSignal } from '@modelboard/shared';
 import type {
   AgentId,
   AgentRuntimeFields,
@@ -22,6 +22,11 @@ export interface ApplyOptions {
    * permission requests that were pending.
    */
   workerExited?: (agentId: AgentId, deniedRequests: string[]) => void | Promise<void>;
+  /**
+   * Called once per `task_signal` op, in order with the `worker_exited` ops, after the batch is
+   * committed: a worker on the machine told the host about its agent's task.
+   */
+  taskSignal?: (agentId: AgentId, signal: WorkerTaskSignal) => void | Promise<void>;
 }
 
 export interface ApplyResult {
@@ -110,6 +115,7 @@ const KNOWN: Record<string, readonly string[]> = {
   agent_sessions: ['insert', 'update'],
   agent_entries: ['delete'],
   worker_exited: ['exit'],
+  task_signal: ['signal'],
 };
 
 export const makeMachineOutboxUseCases = ({ repos, tx, clock, events }: CoreDeps) => {
@@ -154,6 +160,8 @@ export const makeMachineOutboxUseCases = ({ repos, tx, clock, events }: CoreDeps
       }
       case 'worker_exited':
         return true;
+      case 'task_signal':
+        return WorkerTaskSignal.safeParse(row['signal']).success;
       default: {
         const id = text(row['id']);
         if (id === null) return false;
@@ -180,7 +188,10 @@ export const makeMachineOutboxUseCases = ({ repos, tx, clock, events }: CoreDeps
       options: ApplyOptions = {},
     ): Promise<ApplyResult> => {
       const changed = new Map<AgentId, number>();
-      const exits: { agentId: AgentId; denied: string[] }[] = [];
+      const after: (
+        | { exit: { agentId: AgentId; denied: string[] } }
+        | { signal: { agentId: AgentId; signal: WorkerTaskSignal } }
+      )[] = [];
       const result = await tx.run(async (r): Promise<ApplyResult> => {
         const cursor = await r.machineOutbox.appliedSeq(machineId);
         const fresh = ops.filter((op) => op.seq > cursor).sort((a, b) => a.seq - b.seq);
@@ -188,7 +199,7 @@ export const makeMachineOutboxUseCases = ({ repos, tx, clock, events }: CoreDeps
           ...new Set(fresh.flatMap((op) => agentOf(op) ?? [])),
         ]);
         changed.clear();
-        exits.length = 0;
+        after.length = 0;
         let appliedSeq = cursor;
         let applied = 0;
         let refused = 0;
@@ -203,12 +214,19 @@ export const makeMachineOutboxUseCases = ({ repos, tx, clock, events }: CoreDeps
             refused += 1;
           } else if (await applyOne(r, op, agentId)) {
             applied += 1;
-            changed.set(agentId, op.seq);
+            if (op.tbl === 'task_signal') {
+              const signal = WorkerTaskSignal.parse(op.row?.['signal']);
+              after.push({ signal: { agentId, signal } });
+            } else {
+              changed.set(agentId, op.seq);
+            }
             if (op.tbl === 'worker_exited') {
               const denied = op.row?.['denied'];
-              exits.push({
-                agentId,
-                denied: Array.isArray(denied) ? denied.filter((d) => typeof d === 'string') : [],
+              after.push({
+                exit: {
+                  agentId,
+                  denied: Array.isArray(denied) ? denied.filter((d) => typeof d === 'string') : [],
+                },
               });
             }
           } else {
@@ -226,7 +244,10 @@ export const makeMachineOutboxUseCases = ({ repos, tx, clock, events }: CoreDeps
         const agent = await repos.agents.findById(id);
         if (agent) events.publish(agent.projectId, { type: 'agent.upserted', agent });
       }
-      for (const exit of exits) await options.workerExited?.(exit.agentId, exit.denied);
+      for (const item of after) {
+        if ('exit' in item) await options.workerExited?.(item.exit.agentId, item.exit.denied);
+        else await options.taskSignal?.(item.signal.agentId, item.signal.signal);
+      }
       return result;
     },
   };

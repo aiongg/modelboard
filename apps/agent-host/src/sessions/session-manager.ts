@@ -8,7 +8,7 @@ import type {
   Repositories,
   TranscriptReader,
 } from '@modelboard/core';
-import { AGENT_TITLE_MAX, DEFAULT_AGENT_TITLE, isHandoffTurn, taskKey } from '@modelboard/shared';
+import { AGENT_TITLE_MAX, DEFAULT_AGENT_TITLE, isHandoffTurn } from '@modelboard/shared';
 import type {
   AccountName,
   Agent,
@@ -16,6 +16,7 @@ import type {
   AgentEntry,
   AgentId,
   AgentUsage,
+  AskAnswer,
   AskId,
   Effort,
   EntryId,
@@ -37,6 +38,7 @@ import type {
   RuntimeSession,
   TurnResultContent,
 } from '../runtime/agent-runtime.ts';
+import { openSubtaskKey } from './open-subtask.ts';
 import type { AgentRecords, UserMessageMark } from './agent-records.ts';
 import { messageBlockStarts } from '../runtime/agent-runtime.ts';
 import { SessionFileIndex } from '../runtime/session-file.ts';
@@ -95,6 +97,11 @@ export interface SessionManagerDeps {
   toolsFor: (agentId: AgentId) => HostTool[];
   /** Tells the agent host about a session on a task (turns, stalls, asks). */
   taskSignal?: (agentId: AgentId, signal: WorkerTaskSignal) => void;
+  /**
+   * Whether the agent's task is an open sub-task, as `openSubtaskKey` answers. Absent: read the
+   * local database. A worker on a machine has no tasks there and asks the host.
+   */
+  openSubtask?: (agentId: AgentId) => Promise<string | null> | undefined;
   /** Puts a fork's conversation in place when the agent host has not (`makeTranscriptFork`). */
   forkTranscript?: (agentId: AgentId) => Promise<void>;
 }
@@ -489,10 +496,13 @@ export class SessionManager {
     source: MessageSource,
   ): Promise<{ text: string; hops: number } | null> {
     if (source === 'user' || !('peer' in source || source.agentSend === true)) return null;
-    const local =
-      'peer' in source ? undefined : await this.#d.repos.agents.findById(source.agentId);
+    // The host fills the title in for an agent on a machine, whose database has no sender row.
+    const title =
+      'peer' in source
+        ? null
+        : (source.title ?? (await this.#d.repos.agents.findById(source.agentId))?.title ?? null);
     return {
-      text: quotedAgentMessage(id, source, local?.title ?? null, text),
+      text: quotedAgentMessage(id, source, title, text),
       hops: source.hops ?? 1,
     };
   }
@@ -636,8 +646,9 @@ export class SessionManager {
     decision: 'allow' | 'deny',
     message?: string,
     via: 'owner' | 'ask' = 'owner',
+    answer?: AskAnswer,
   ): boolean {
-    return this.#d.broker.decide(agentId, requestId, decision, message, via);
+    return this.#d.broker.decide(agentId, requestId, decision, message, via, answer);
   }
 
   /** True while the agent has a turn, queued messages or an open session. */
@@ -1129,29 +1140,9 @@ export class SessionManager {
   }
 
   /** A main-thread tool call's request shows right after the call; others after the last entry. */
-  /**
-   * The key of the agent's task when it is a sub-task still open with no ask open, no open
-   * sub-task of its own and not in review; null otherwise, and when it cannot be read.
-   */
-  async #openSubtask(agentId: AgentId): Promise<string | null> {
-    const { repos, logger } = this.#d;
-    try {
-      const taskId = (await repos.agents.findById(agentId))?.taskId ?? null;
-      const task = taskId === null ? undefined : await repos.tasks.findById(taskId);
-      if (task?.lifecycle !== 'open' || (task.requesterId ?? task.parentId) === null) return null;
-      if (task.review) return null;
-      const [asks, children, project] = await Promise.all([
-        repos.asks.listByTasks([task.id], true),
-        repos.tasks.listChildren([task.id]),
-        repos.projects.findById(task.projectId),
-      ]);
-      // A task waiting on its own sub-tasks hears when they close.
-      if (asks.length > 0 || children.some((c) => c.lifecycle === 'open')) return null;
-      return taskKey(project?.taskKey ?? '?', task);
-    } catch (err) {
-      logger.warn({ err, agentId }, 'reading whether the task is still open failed');
-      return null;
-    }
+  /** See `openSubtaskKey`; a worker on a machine asks the host, which holds the tasks. */
+  #openSubtask(agentId: AgentId): Promise<string | null> {
+    return this.#d.openSubtask?.(agentId) ?? openSubtaskKey(this.#d.repos, this.#d.logger, agentId);
   }
 
   #permissionAnchor(ask: PermissionAsk): Partial<MarkAnchor> | undefined {
@@ -1170,12 +1161,13 @@ export class SessionManager {
     const questions = ask.toolName === 'AskUserQuestion' ? userQuestions(ask.input) : null;
     const content: AskContent = questions === null ? approvalAsk(ask) : questionAsk(questions);
     this.#signal(agentId, { kind: 'ask_opened', askId, ...content });
-    const settled: { by: SettledBy } = { by: 'system' };
+    const settled: { by: SettledBy; answer: AskAnswer | null } = { by: 'system', answer: null };
     const answer = await this.#d.broker.request(agentId, ask, {
       anchor: this.#permissionAnchor(ask),
       requestId,
-      onSettle: (result, by) => {
+      onSettle: (result, by, askAnswer) => {
         settled.by = by;
+        settled.answer = askAnswer ?? null;
         // Answered through the ask, the ask holds the answer already.
         if (by === 'ask') return;
         this.#signal(agentId, {
@@ -1188,13 +1180,14 @@ export class SessionManager {
     });
     // A question settled in the permission prompt keeps the prompt's own result.
     if (questions === null || answer.behavior === 'deny' || settled.by !== 'ask') return answer;
-    const stored = await this.#d.repos.asks.findById(askId);
-    if (!stored?.answer) {
+    // A worker on a machine gets the answer with the decision; it has no copy of the ask.
+    const given = settled.answer ?? (await this.#d.repos.asks.findById(askId))?.answer ?? null;
+    if (!given) {
       return { behavior: 'deny', message: 'The owner closed the question without answering it.' };
     }
     return {
       behavior: 'allow',
-      updatedInput: { ...ask.input, answers: questionAnswers(questions, stored.answer) },
+      updatedInput: { ...ask.input, answers: questionAnswers(questions, given) },
     };
   }
 

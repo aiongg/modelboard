@@ -12,7 +12,16 @@ import { AskAnswer, AskOption, StallReason, TurnEndKind } from './task.ts';
  * field or message type never changes the meaning of an existing one, and both sides ignore
  * what they do not know.
  */
-export const WORKER_PROTOCOL_VERSION = 5;
+export const WORKER_PROTOCOL_VERSION = 6;
+
+/**
+ * The first protocol version whose workers on a machine in runner mode write task signals to the
+ * outbox, and ask the host whether their task is an open sub-task (`OPEN_SUBTASK_TOOL`).
+ */
+export const RUNNER_SIGNALS_PROTOCOL = 6;
+
+/** The reserved tool name of the worker's request for its task's open sub-task key. */
+export const OPEN_SUBTASK_TOOL = '__open_subtask';
 
 /**
  * The first protocol version whose workers take messages agents send with `agent_send`

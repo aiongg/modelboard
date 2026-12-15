@@ -69,6 +69,7 @@ const main = async (): Promise<void> => {
     logger,
     idleTimeoutMs: config.idleTimeoutMs,
     defaultConfigDir: config.defaultClaudeConfigDir,
+    runnerModeFile: config.runnerModeFile,
   });
 
   const stop = (signal: string): void => {

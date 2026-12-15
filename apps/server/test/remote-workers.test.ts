@@ -196,3 +196,32 @@ it('puts a fork of a machine agent in place on the machine only', async () => {
     return JSON.stringify(h) === JSON.stringify(m);
   });
 });
+
+it('delivers task signals written while the link was cut, in order, to the hub after it returns', async () => {
+  const { two, hub, machine, agentId } = await setup();
+  await two.runTurn(hub, agentId, 'first', 'one', machine);
+  two.cutLink();
+  await until('the link down', async () => !(await two.linkOnline()), 5_000);
+
+  // What a worker writes on a machine before it quiet-exits.
+  const signals = [
+    { kind: 'turn_started' },
+    { kind: 'compacted', trigger: 'auto' },
+    { kind: 'compacted', trigger: 'manual' },
+  ] as const;
+  for (const signal of signals) {
+    await machine.repos.outbox.append({
+      tbl: 'task_signal',
+      op: 'signal',
+      key: agentId,
+      row: { agent_id: agentId, signal },
+    });
+  }
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(hub.taskSignals).toHaveLength(0);
+
+  two.restoreLink();
+  await until('the hub to hear the signals', () => hub.taskSignals.length >= 3, 10_000);
+  expect(hub.taskSignals.map((s) => s.signal)).toEqual(signals);
+  expect(hub.taskSignals.every((s) => s.agentId === agentId)).toBe(true);
+});

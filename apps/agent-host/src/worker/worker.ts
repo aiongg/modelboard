@@ -12,6 +12,7 @@ import type {
 import {
   InternalMessageInput,
   InternalPermissionInput,
+  OPEN_SUBTASK_TOOL,
   PermissionRequestId,
   WORKER_PROTOCOL_VERSION,
   WorkerHandoffInput,
@@ -48,6 +49,8 @@ import { forwardedHostTools, MODELBOARD_PROMPT_NOTE } from '../tools/index.ts';
 import { HostChannel } from './host-channel.ts';
 
 const QUIET_CHECK_MS = 1_000;
+/** The hub's host answers a task question at once; a turn end does not wait longer. */
+const OPEN_SUBTASK_TIMEOUT_MS = 10_000;
 /** A worker reads its own agent's files and the few it attaches; the host caches the rest. */
 const WORKER_MAX_CACHED_BYTES = 32 * 1024 * 1024;
 
@@ -69,6 +72,8 @@ export interface WorkerDeps {
   /** How long the worker stays up with nothing to do (no session, no turn) before it exits. */
   quietExitMs?: number;
   slotAnswerMs?: number;
+  /** The machine's runner-mode file (see `HostChannel`); absent on the hub. */
+  runnerModeFile?: string;
 }
 
 /** One agent's worker, serving its socket. */
@@ -95,6 +100,18 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
   const channel = new HostChannel({
     logger,
     ...(deps.slotAnswerMs !== undefined && { slotAnswerMs: deps.slotAnswerMs }),
+    ...(deps.runnerModeFile !== undefined && {
+      outbox: {
+        modeFile: deps.runnerModeFile,
+        append: (signal) =>
+          deps.repos.outbox.append({
+            tbl: 'task_signal',
+            op: 'signal',
+            key: agentId,
+            row: { agent_id: agentId, signal },
+          }),
+      },
+    }),
   });
   const configDirs = (): Promise<string[]> =>
     accountConfigDirs(deps.accounts, deps.defaultConfigDir, logger);
@@ -140,6 +157,15 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
     taskSignal: (_, signal) => {
       channel.sendTask(signal);
     },
+    // A machine's database has no tasks: the hub's host answers.
+    openSubtask: (id) =>
+      channel.outboxMode
+        ? channel
+            .callTool(OPEN_SUBTASK_TOOL, {}, 0, OPEN_SUBTASK_TIMEOUT_MS)
+            .then((outcome) =>
+              outcome.isError === true || outcome.text === '' ? null : outcome.text,
+            )
+        : undefined,
     forkTranscript,
   });
   // A count left by an earlier worker counts jobs of a session that is gone.
@@ -210,7 +236,16 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
       const requestId = parse(PermissionRequestId, decodeURIComponent(permission[1] ?? ''));
       const input = parse(InternalPermissionInput, await readJson(req));
       const via = input.fromAsk === true ? 'ask' : 'owner';
-      if (!manager.decidePermission(agentId, requestId, input.decision, input.message, via)) {
+      if (
+        !manager.decidePermission(
+          agentId,
+          requestId,
+          input.decision,
+          input.message,
+          via,
+          input.answer,
+        )
+      ) {
         throw new NotFoundError('permission request', requestId);
       }
       accepted(res);
@@ -279,6 +314,7 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
     });
     for (const res of streams) res.end();
     server.closeIdleConnections();
+    await channel.flush();
     await records.flush();
     await closed;
     logger.info('agent worker exited');
