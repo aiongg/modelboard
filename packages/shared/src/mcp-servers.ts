@@ -71,5 +71,22 @@ export const McpServer = McpServerFields.extend({
 }).refine(transportFits, { error: transportMessage });
 export type McpServer = z.infer<typeof McpServer>;
 
-export const McpServerListResponse = z.object({ servers: z.array(McpServer) });
+export const McpServerState = z.enum(['connected', 'error']);
+export type McpServerState = z.infer<typeof McpServerState>;
+
+/** The host's last attempt to connect to a server. */
+export const McpServerStatus = z.object({
+  serverId: z.uuid(),
+  state: McpServerState,
+  /** Short text for the owner, e.g. the error; never holds a secret value. */
+  message: z.string().max(300).nullable(),
+  checkedAt: Timestamp,
+});
+export type McpServerStatus = z.infer<typeof McpServerStatus>;
+
+export const McpServerListResponse = z.object({
+  servers: z.array(McpServer),
+  /** The status of the listed servers the host has tried to connect to. */
+  statuses: z.array(McpServerStatus).default([]),
+});
 export type McpServerListResponse = z.infer<typeof McpServerListResponse>;

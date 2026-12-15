@@ -52,6 +52,7 @@ import { messageBlockStarts } from '../runtime/agent-runtime.ts';
 import { SessionFileIndex } from '../runtime/session-file.ts';
 import { promptText, userPrompt } from './attachments.ts';
 import { findBackgroundTask } from './background-lookup.ts';
+import type { ProxiedMcpServer } from '../tools/mcp.ts';
 import { quotedAgentMessage } from '../tools/peer-text.ts';
 import type { PermissionBroker, SettledBy } from './permission-broker.ts';
 import { anchorAtEnd } from './session-files.ts';
@@ -114,6 +115,8 @@ export interface SessionManagerDeps {
   systemPromptAppend: string;
   /** In-process tools for an agent's sessions, bound to that agent. */
   toolsFor: (agentId: AgentId) => HostTool[];
+  /** The MCP servers the host proxies for an agent's sessions; none when it has no host. */
+  mcpFor?: (agentId: AgentId) => Promise<ProxiedMcpServer[]>;
   /** Tells the agent host about a session on a task (turns, stalls, asks). */
   taskSignal?: (agentId: AgentId, signal: WorkerTaskSignal) => void;
   /**
@@ -1119,6 +1122,7 @@ export class SessionManager {
         configDir,
         systemPromptAppend: this.#d.systemPromptAppend,
         tools: this.#d.toolsFor(agentId),
+        mcpServers: (await this.#d.mcpFor?.(agentId)) ?? [],
         usageBaseline: resume === null ? null : agent.usage,
         canUseTool: (ask) =>
           protocol === null

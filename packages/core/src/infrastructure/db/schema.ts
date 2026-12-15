@@ -187,6 +187,14 @@ export interface McpServersTable {
   updated_at: string;
 }
 
+export interface McpServerStatusTable {
+  server_id: string;
+  /** `connected` or `error`. */
+  state: string;
+  message: string | null;
+  checked_at: string;
+}
+
 export interface TasksTable {
   id: string;
   project_id: string;
@@ -333,6 +341,7 @@ export interface Database {
   push_subscriptions: PushSubscriptionsTable;
   secrets: SecretsTable;
   mcp_servers: McpServersTable;
+  mcp_server_status: McpServerStatusTable;
   tasks: TasksTable;
   task_dependencies: TaskDependenciesTable;
   asks: AsksTable;
