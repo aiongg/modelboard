@@ -84,6 +84,14 @@
   --project-blue: #3461d6;
   --project-purple: #7a4fc9;
   --project-pink: #b8437f;
+  --project-indigo: #4a43c4;
+  --project-cyan: #0a76a6;
+  --project-lime: #4d7c0f;
+  --project-gray: #696969;
+  --project-brown: #8a5a36;
+  --project-slate: #4e6280;
+  --project-fuchsia: #a63bb5;
+  --project-rose: #c22a52;
 
   /* Radii */
   --radius-sm: 6px;
@@ -209,6 +217,14 @@
     --project-blue: #8fa9ff;
     --project-purple: #b99cf0;
     --project-pink: #ec94c0;
+    --project-indigo: #8a80ff;
+    --project-cyan: #5fc0ef;
+    --project-lime: #b0dc5a;
+    --project-gray: #bdbdbd;
+    --project-brown: #d0a582;
+    --project-slate: #a8b8d0;
+    --project-fuchsia: #e07cf2;
+    --project-rose: #ff6b8e;
 
     --shadow-panel: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.35);
     --shadow-note: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 16px rgb(0 0 0 / 0.3);
