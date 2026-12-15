@@ -38,6 +38,8 @@ const setup = async () => {
     id: projectId,
     path: '/w',
     key: 'OB',
+    numberingProjectId: null,
+    taskKey: 'OB',
     color: 'blue',
     remotes: [],
     machineId: null,
