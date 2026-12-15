@@ -109,7 +109,12 @@
     accountGroups({
       instances: [
         { machine: null, name: 'This computer', online: true },
-        ...machines.list.map((m) => ({ machine: m.id, name: m.name, online: m.online })),
+        ...machines.list.map((m) => ({
+          machine: m.id,
+          name: m.name,
+          online: m.online,
+          held: m.mode === 'runner',
+        })),
       ],
       answers: accounts.answers,
       settings: (machine) => settings.of(machine).settings,
