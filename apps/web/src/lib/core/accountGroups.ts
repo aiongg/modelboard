@@ -35,6 +35,11 @@ export interface AccountGroup {
   readonly missingDefault: string | null;
   /** The default is whichever account `claude-account` reports as active. */
   readonly followsActive: boolean;
+  /**
+   * Its default account and labels can be set. A machine whose data the hub holds has no
+   * settings of its own: its new chats follow its active account.
+   */
+  readonly ownSettings: boolean;
 }
 
 export interface AccountGroupsInput {
@@ -43,6 +48,8 @@ export interface AccountGroupsInput {
     readonly machine: MachineId | null;
     readonly name: string;
     readonly online: boolean;
+    /** The hub holds the machine's data (it has moved). */
+    readonly held?: boolean;
   }[];
   readonly answers: ReadonlyMap<MachineId | null, InstanceAccounts>;
   readonly settings: (
@@ -60,7 +67,7 @@ export const accountGroups = ({
   answers,
   settings,
 }: AccountGroupsInput): AccountGroup[] =>
-  instances.map(({ machine, name, online }) => {
+  instances.map(({ machine, name, online, held = false }) => {
     const answer = answers.get(machine);
     const { defaultAccount, accountLabels } = settings(machine);
     const accounts = answer?.accounts ?? null;
@@ -92,6 +99,7 @@ export const accountGroups = ({
           ? defaultAccount
           : null,
       followsActive: defaultAccount === null,
+      ownSettings: !held,
     };
   });
 

@@ -189,7 +189,7 @@
                     type="button"
                     class="name"
                     aria-label={`Rename ${row.title}`}
-                    disabled={!group.online}
+                    disabled={!group.online || !group.ownSettings}
                     onclick={() => {
                       startEdit(group.machine, row);
                     }}
@@ -226,7 +226,9 @@
 
               {#if group.online}
                 <div class="actions">
-                  {#if !row.isDefault}
+                  {#if !group.ownSettings}
+                    <!-- Its new chats follow its active account; the hub's settings aren't its. -->
+                  {:else if !row.isDefault}
                     <Button
                       variant="outline"
                       onclick={() => {
