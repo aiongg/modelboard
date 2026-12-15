@@ -158,7 +158,7 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
       channel.sendTask(signal);
     },
     // A machine's database has no tasks: the hub's host answers.
-    openSubtask: (id) =>
+    openSubtask: () =>
       channel.outboxMode
         ? channel
             .callTool(OPEN_SUBTASK_TOOL, {}, 0, OPEN_SUBTASK_TIMEOUT_MS)
