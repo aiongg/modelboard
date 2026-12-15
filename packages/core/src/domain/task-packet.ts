@@ -53,8 +53,10 @@ const PROTOCOL_REMINDER =
   'should see or decide; a model writes the task’s catch-up from them. For a decision, give ' +
   'the context and your recommendation, and the owner answers in the chat. Close ' +
   'sub-tasks you created when they are done, with the evidence in the summary; close a top-level task only when ' +
-  'the owner asks. Use handoff() when your context runs low. Resources are for the owner: add one ' +
-  'only for something they should see or keep; working material goes in files in the ' +
+  'the owner asks. Use handoff() when your context runs low. When your reply shows the owner ' +
+  'a file to look at (an image, screenshot, mockup, PDF or report), add it with ' +
+  'resource_create in the same turn rather than only giving its path. Resources are for the ' +
+  'owner: working material goes in files in the ' +
   "project's `.thoughts/` folder. Put long documents the owner should read there and add " +
   'them as a file resource. Write concisely without ' +
   'dropping what matters; the owner reads on a phone: short lines and lists, not tables.';
