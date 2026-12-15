@@ -25,6 +25,7 @@ import type { ChatActivityFeed } from './chat-activity-feed.ts';
 import { errorHandler } from './errors.ts';
 import { machinesHandler } from './machines.ts';
 import { runnerRouter } from './runner.ts';
+import type { RunnerStore } from './runner.ts';
 import type { InstallFiles } from './pairing.ts';
 import { hubLinkRouter, pairingCodesRouter, pairRouter } from './pairing.ts';
 import { peerFromHubRouter, peerFromMachineRouter } from './peer.ts';
@@ -76,6 +77,8 @@ export interface AppDeps {
   peer: LocalPeer;
   /** This machine's outbox, served to its hub's host (`/api/runner/outbox`). */
   outbox: OutboxRepository;
+  /** The config push's writes, as a machine. */
+  runnerStore: RunnerStore;
   /** This machine's agent host socket, which `/api/runner/host` passes on to. */
   hostSocketPath: string;
   logger: Logger;
@@ -101,6 +104,7 @@ export const createApp = ({
   peer,
   outbox,
   hostSocketPath,
+  runnerStore,
   logger,
   staticDir,
 }: AppDeps): Express => {
@@ -137,7 +141,7 @@ export const createApp = ({
     req.url = req.url.replace(/^\/workspaces(?=[/?]|$)/, '/projects');
     next();
   });
-  api.use('/runner', runnerRouter(outbox, auth.linked, hostSocketPath));
+  api.use('/runner', runnerRouter(outbox, auth.linked, hostSocketPath, runnerStore));
   api.use('/fs', fsRouter(useCases.fs));
   api.use('/projects/:projectId/commands', commandsRouter(useCases.projects, host));
   api.use('/projects/:projectId/files', filesRouter(useCases.files));

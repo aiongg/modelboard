@@ -23,7 +23,7 @@ export interface PeerFiles {
 }
 
 /** The machine's answer was an error, not a worker's. */
-const failure = (reply: WorkerReply, what: string): Error => {
+export const failure = (reply: WorkerReply, what: string): Error => {
   const parsed = ApiErrorBody.safeParse(reply.body);
   const message = parsed.success ? parsed.data.error.message : `${what} answered ${reply.status}`;
   if (parsed.success && parsed.data.error.code === 'machine_unavailable') {

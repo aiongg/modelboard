@@ -36,7 +36,7 @@ import type {
 } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { AgentHostClient } from './client.ts';
-import { HostUnavailableError } from './client.ts';
+import { HostUnavailableError, MachineUnavailableError } from './client.ts';
 
 const COMMAND_TIMEOUT_MS = 10_000;
 /** The host asks Claude Code for its models and commands, which can take a while. */
@@ -96,8 +96,9 @@ const replyError = (path: string, reply: Reply): Error => {
     case 'validation_failed':
       return new InvalidInputError(message);
     case 'host_unavailable':
-    case 'machine_unavailable':
       return new HostUnavailableError(message);
+    case 'machine_unavailable':
+      return new MachineUnavailableError(message);
     case 'unavailable':
       return new UnavailableError(message);
     default:

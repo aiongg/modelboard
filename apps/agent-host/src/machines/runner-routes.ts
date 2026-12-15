@@ -1,5 +1,6 @@
 import { request } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { writeMachineAgent, writeMachineProject } from '@modelboard/core';
 import type { Clock, TransactionRunner } from '@modelboard/core';
 import { AgentId, RunnerLaunchInput } from '@modelboard/shared';
 import type { RunnerLaunchResponse, RunnerWorkersResponse } from '@modelboard/shared';
@@ -19,38 +20,13 @@ export interface RunnerRoutesDeps {
 const ROUTE = /^\/runner\/(workers|agents)(?:\/([^/]+)(?:\/(relay|fork)(\/.*)?)?)?$/;
 const SOCKET_ERRORS = new Set(['ECONNREFUSED', 'ENOENT', 'ECONNRESET', 'EPIPE']);
 
-/**
- * Writes the hub's rows for the agent and its project, unless this machine has them: config
- * columns only on an agent it has, so the runtime columns stay the machine's own. The machine's
- * copy of the project has no machine and no numbering project, as for any project of its own.
- */
 const writeRows = async (
   { tx, clock }: Pick<RunnerRoutesDeps, 'tx' | 'clock'>,
   { agent, project }: RunnerLaunchInput,
 ): Promise<void> => {
-  const local = { ...project, machineId: null, numberingProjectId: null };
   await tx.run(async (r) => {
-    if (await r.projects.findById(project.id)) await r.projects.update(local);
-    else await r.projects.insert(local);
-    const stored = await r.agents.findById(agent.id);
-    if (!stored) {
-      const parent = agent.parentAgentId ? await r.agents.findById(agent.parentAgentId) : undefined;
-      await r.agents.insert({ ...agent, parentAgentId: parent ? agent.parentAgentId : null });
-      return;
-    }
-    const now = clock.now();
-    if (
-      stored.title !== agent.title ||
-      stored.model !== agent.model ||
-      stored.effort !== agent.effort ||
-      stored.account !== agent.account
-    ) {
-      await r.agents.updateConfig(agent.id, agent, now);
-    }
-    if (agent.taskId !== null && (stored.taskId !== agent.taskId || stored.role !== agent.role)) {
-      await r.agents.setTask(agent.id, agent.taskId, agent.role, now);
-    }
-    if (stored.closedAt !== agent.closedAt) await r.agents.setClosed(agent.id, agent.closedAt, now);
+    await writeMachineProject(r, project);
+    await writeMachineAgent(r, agent, clock.now());
   });
 };
 

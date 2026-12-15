@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { Agent } from './agent.ts';
+import type { ProjectId } from './ids.ts';
 import { AgentId } from './ids.ts';
 import { Project } from './project.ts';
 import { WorkerHello } from './worker.ts';
@@ -34,3 +35,17 @@ export type RunnerWorkersResponse = z.infer<typeof RunnerWorkersResponse>;
 /** The answer to a launch. */
 export const RunnerLaunchResponse = z.object({ hello: WorkerHello });
 export type RunnerLaunchResponse = z.infer<typeof RunnerLaunchResponse>;
+
+/**
+ * The config push: the hub's API writes its rows of a machine's project and agents on the
+ * machine, which only writes the config columns (`PUT`, body as below, answered 204).
+ */
+export const runnerApiPaths = {
+  /** PUT RunnerLaunchInput: the agent's config columns, and its project. */
+  agentConfig: (id: AgentId) => `/api/runner/agents/${id}/config`,
+  /** PUT RunnerProjectInput. */
+  projectConfig: (id: ProjectId) => `/api/runner/projects/${id}`,
+} as const;
+
+export const RunnerProjectInput = z.object({ project: Project });
+export type RunnerProjectInput = z.infer<typeof RunnerProjectInput>;

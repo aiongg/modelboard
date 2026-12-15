@@ -44,11 +44,13 @@ import type { ToolOutcome } from '../runtime/agent-runtime.ts';
 import type { AgentRecords } from '../sessions/agent-records.ts';
 import { recoverAgents } from '../sessions/recovery.ts';
 import { hostTools } from '../tools/index.ts';
+import { scopeRefusal } from '../tools/scope.ts';
+import type { AllowAgents } from '../tools/scope.ts';
 import { startTaskSession } from '../tools/task-binding.ts';
 import type { HandoffHook, SessionOptions } from '../tools/task-binding.ts';
 import type { PeerApi } from '../tools/peer.ts';
 import type { WorkerLauncher } from './launcher.ts';
-import type { SlotScheduler } from './slot-scheduler.ts';
+import type { MachineSlots, SlotScheduler } from './slot-scheduler.ts';
 import type { TaskSessions } from './task-sessions.ts';
 import type { RemoteWorkers } from '../machines/remote-workers.ts';
 import {
@@ -104,6 +106,8 @@ export interface SupervisorDeps {
   /** This computer's peer api, for the agent tools that reach other agents. */
   peer: PeerApi;
   scheduler: SlotScheduler;
+  /** Turn slots of the runner-mode machines' agents, one scheduler per machine. */
+  machineSlots?: MachineSlots;
   /** Records what workers report about sessions on tasks. */
   taskRuntime?: TaskSessions;
   logger: Logger;
@@ -117,6 +121,8 @@ export interface SupervisorDeps {
    * A machine's agents are the ones whose project has a `machineId`.
    */
   remote?: RemoteWorkers;
+  /** Whether a machine's agents may reach agents elsewhere; without it they may. */
+  allowAgents?: AllowAgents;
 }
 
 /** The host's connection to one live worker. */
@@ -240,6 +246,7 @@ export class WorkerSupervisor implements LinkCommands {
     for (const link of this.#links.values()) link.close();
     this.#links.clear();
     this.#d.scheduler.close();
+    this.#d.machineSlots?.close();
   }
 
   async sendMessage(agentId: AgentId, input: InternalMessageInput): Promise<void> {
@@ -696,8 +703,14 @@ export class WorkerSupervisor implements LinkCommands {
     });
   }
 
+  /** The turn slots the machine's agents draw from: the hub's own, or the machine's. */
+  #slotsOf(machineId: string | null): SlotScheduler {
+    const { machineSlots, scheduler } = this.#d;
+    return machineId !== null && machineSlots ? machineSlots.of(machineId) : scheduler;
+  }
+
   #onSlot(link: WorkerLink, state: WorkerSlotState): void {
-    const { scheduler } = this.#d;
+    const scheduler = this.#slotsOf(link.machineId);
     const { agentId } = link;
     if (state === 'none') {
       scheduler.release(agentId);
@@ -713,14 +726,14 @@ export class WorkerSupervisor implements LinkCommands {
 
   async #answerSlot(link: WorkerLink, granted: boolean): Promise<void> {
     if (this.#links.get(link.agentId) !== link) {
-      if (granted) this.#d.scheduler.release(link.agentId);
+      if (granted) this.#slotsOf(link.machineId).release(link.agentId);
       return;
     }
     try {
       await this.#command(link, workerPaths.slot(), { granted });
     } catch (err) {
       this.#d.logger.warn({ err, agentId: link.agentId }, 'answering a slot request failed');
-      if (granted) this.#d.scheduler.release(link.agentId);
+      if (granted) this.#slotsOf(link.machineId).release(link.agentId);
     }
   }
 
@@ -737,6 +750,14 @@ export class WorkerSupervisor implements LinkCommands {
       const key = await openSubtaskKey(repos, logger, link.agentId);
       await this.#returnTool(link, callId, { text: key ?? '' });
       return;
+    }
+    const { allowAgents } = this.#d;
+    if (link.machineId !== null && allowAgents) {
+      const refused = await scopeRefusal({ repos, allowAgents }, link.machineId, name, args);
+      if (refused !== null) {
+        await this.#returnTool(link, callId, { text: refused, isError: true });
+        return;
+      }
     }
     const tool = hostTools(
       {
@@ -776,7 +797,7 @@ export class WorkerSupervisor implements LinkCommands {
     link.close();
     if (this.#links.get(link.agentId) !== link) return;
     this.#links.delete(link.agentId);
-    this.#d.scheduler.release(link.agentId);
+    this.#slotsOf(link.machineId).release(link.agentId);
   }
 
   /** The worker's stream ended: reconnect if it is still there, else reset its agent. */
@@ -784,7 +805,7 @@ export class WorkerSupervisor implements LinkCommands {
     const { agentId } = link;
     if (this.#links.get(agentId) !== link) return;
     this.#links.delete(agentId);
-    this.#d.scheduler.release(agentId);
+    this.#slotsOf(link.machineId).release(agentId);
     if (this.#closed) return;
     setTimeout(() => {
       void this.#afterLoss(agentId, link.machineId);
