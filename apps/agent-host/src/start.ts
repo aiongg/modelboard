@@ -1,10 +1,11 @@
-import { unlinkSync } from 'node:fs';
+import { existsSync, unlinkSync } from 'node:fs';
 import type { Logger } from 'pino';
 import type { AppDatabase } from '@modelboard/core';
 import {
   ClaudeAccountDirectory,
   createDatabase,
   databaseLabel,
+  enableOutboxCapture,
   createRepositories,
   KyselyTransactionRunner,
   makeCatchupRefresh,
@@ -20,7 +21,7 @@ import {
   runMigrations,
   systemClock,
 } from '@modelboard/core';
-import type { ProjectEvent } from '@modelboard/shared';
+import type { AgentId, ProjectEvent } from '@modelboard/shared';
 import type { Config } from './config.ts';
 import { HostEventBus } from './link/event-bus.ts';
 import { createLinkServer, listenOnSocket } from './link/server.ts';
@@ -38,6 +39,9 @@ import { TaskRouter } from './tasks/task-router.ts';
 import { backfillTaskStates } from './tasks/state-backfill.ts';
 import { internalApiClient } from './machines/internal-api.ts';
 import { MachineOutboxReader } from './machines/outbox-reader.ts';
+import { RemoteWorkers } from './machines/remote-workers.ts';
+import { runnerRoutes } from './machines/runner-routes.ts';
+import { RunnerWorkers } from './supervisor/runner-workers.ts';
 import { peerApiClient } from './tools/peer.ts';
 import { readTranscriptRetention } from './runtime/claude-settings.ts';
 import { childProcessForker, makeTranscriptFork } from './sessions/fork.ts';
@@ -84,11 +88,15 @@ export interface StartAgentHostOptions {
   runtime?: AgentRuntime;
   /** How often the hub's host looks for machines whose outbox to read; tests shorten it. */
   outboxRefreshMs?: number;
+  /** Tests: called after a machine's `worker_exited` op was applied and its agent's task told. */
+  onWorkerExited?: (agentId: AgentId, deniedRequests: string[]) => void;
 }
 
 export interface AgentHost {
   /** Closes the link socket and the database. Agent workers keep running, except in-process ones. */
   stop(): Promise<void>;
+  /** The workers running in this process (`WORKER_MODE=inprocess`), for tests that end one. */
+  inProcessWorkers: ReadonlyMap<AgentId, { shutdown(notice: string): Promise<void> }>;
 }
 
 export const startAgentHost = async (
@@ -106,6 +114,14 @@ export const startAgentHost = async (
     });
   await runMigrations(database);
   const { db } = database;
+  // Runner mode (the hub's host runs this machine's agents' tasks) is set by a file that the
+  // move writes next to the database.
+  const runner = existsSync(config.runnerModeFile);
+  if (runner) {
+    if (config.database.dialect !== 'sqlite') throw new Error('Runner mode needs SQLite');
+    await enableOutboxCapture(database);
+    logger.info('runner mode');
+  }
 
   const repos = createRepositories(db, logger);
   const bus = new HostEventBus();
@@ -120,7 +136,8 @@ export const startAgentHost = async (
     repos,
     tx,
     configDirs,
-    liveTail: (agentId) => supervisor.liveTail(agentId),
+    liveTail: (agentId) =>
+      runner ? runnerWorkers.liveTail(agentId) : supervisor.liveTail(agentId),
     logger,
     indexes,
   });
@@ -161,7 +178,7 @@ export const startAgentHost = async (
     },
   });
   // Refreshes a stopped host left marked as running will never end.
-  await catchups.clearRefreshes();
+  if (!runner) await catchups.clearRefreshes();
   const inProcess =
     config.workerMode === 'inprocess'
       ? new InProcessWorkerLauncher((agentId, socketPath) =>
@@ -223,17 +240,32 @@ export const startAgentHost = async (
     forker: childProcessForker,
     logger,
   });
+  const launcher =
+    inProcess ??
+    (config.workerMode === 'detached'
+      ? new DetachedWorkerLauncher({ ...workerOptions, logDir: config.workerLogDir })
+      : new SystemdWorkerLauncher({
+          ...workerOptions,
+          memoryMax: config.workerMemoryMax,
+          // The URL holds the password; detached and in-process workers inherit it.
+          passEnv: config.database.dialect === 'postgres' ? ['DATABASE_URL'] : [],
+        }));
+  // Workers of earlier releases may have written rows since the last prune.
+  const beforeStart = async (agentId: AgentId): Promise<void> => {
+    await pruneLegacyAgent({ repos, tx, transcripts, logger }, agentId);
+  };
+  const runnerWorkers: RunnerWorkers = new RunnerWorkers({
+    launcher,
+    socketsDir: config.agentSocketsDir,
+    repos,
+    records,
+    logger,
+    beforeStart,
+  });
+  const remote = runner ? undefined : new RemoteWorkers(peerApiFiles(config.socketPath), repos);
   const supervisor: WorkerSupervisor = new WorkerSupervisor({
-    launcher:
-      inProcess ??
-      (config.workerMode === 'detached'
-        ? new DetachedWorkerLauncher({ ...workerOptions, logDir: config.workerLogDir })
-        : new SystemdWorkerLauncher({
-            ...workerOptions,
-            memoryMax: config.workerMemoryMax,
-            // The URL holds the password; detached and in-process workers inherit it.
-            passEnv: config.database.dialect === 'postgres' ? ['DATABASE_URL'] : [],
-          })),
+    launcher,
+    ...(remote && { remote }),
     socketsDir: config.agentSocketsDir,
     repos,
     records,
@@ -249,10 +281,7 @@ export const startAgentHost = async (
     onHandoff: (request): Promise<void> =>
       taskRuntime.handoffRecorded(request.sessionId, supervisor.workerProtocol(request.sessionId)),
     logger,
-    // Workers of the previous release may have written rows since the last prune.
-    beforeStart: async (agentId) => {
-      await pruneLegacyAgent({ repos, tx, transcripts, logger }, agentId);
-    },
+    beforeStart,
   });
   const models = new ModelCatalog(() => runtime.listModels(), logger);
   const slashCommands = new CommandCatalog(
@@ -261,7 +290,7 @@ export const startAgentHost = async (
     logger,
   );
 
-  const { adopted, recovered } = await supervisor.start();
+  const { adopted, recovered } = await (runner ? runnerWorkers : supervisor).start();
   if (adopted > 0) logger.info({ adopted }, 'adopted running agent workers');
   if (recovered > 0) logger.info({ recovered }, 'reset agents interrupted by the last stop');
   const handoffs = new HandoffScheduler({
@@ -271,8 +300,10 @@ export const startAgentHost = async (
     slotFree: () => slots.free,
     logger,
   });
-  handoffs.start();
-  taskRuntime.start();
+  if (!runner) {
+    handoffs.start();
+    taskRuntime.start();
+  }
   const router = new TaskRouter({
     repos,
     tasks: useCases.tasks,
@@ -287,22 +318,35 @@ export const startAgentHost = async (
     api: internalApiClient(peerApiFiles(config.socketPath)),
     outbox: useCases.machineOutbox,
     logger,
+    apply: {
+      hasLiveStream: (agentId) => supervisor.hasLink(agentId),
+      workerExited: async (agentId, deniedRequests) => {
+        await taskRuntime.processDied(agentId, deniedRequests);
+        options.onWorkerExited?.(agentId, deniedRequests);
+      },
+    },
+    onOnline: async (machineId) => {
+      const adopted = await supervisor.adoptMachine(machineId);
+      if (adopted > 0) logger.info({ machineId, adopted }, 'adopted a machine’s workers');
+    },
     ...(options.outboxRefreshMs !== undefined && { refreshMs: options.outboxRefreshMs }),
   });
-  outboxReader.start();
+  if (!runner) outboxReader.start();
   let stopping = false;
   // Work started here that reads the database; `stop` waits for it before closing the database.
   const background: Promise<unknown>[] = [];
-  background.push(
-    router
-      .recover()
-      .catch((err: unknown) => {
-        logger.error({ err }, 'routing missed task events failed');
-      })
-      .finally(() => {
-        if (!stopping) router.start();
-      }),
-  );
+  if (!runner) {
+    background.push(
+      router
+        .recover()
+        .catch((err: unknown) => {
+          logger.error({ err }, 'routing missed task events failed');
+        })
+        .finally(() => {
+          if (!stopping) router.start();
+        }),
+    );
+  }
   const onTaskEvent = (event: ProjectEvent): void => {
     router.handle(event);
   };
@@ -325,7 +369,21 @@ export const startAgentHost = async (
       if ('event' in hostEvent) onTaskEvent(hostEvent.event);
     },
     catchupRefresh: (taskId) => catchups.refresh(taskId),
-    forkTranscript,
+    forkTranscript: async (agentId) => {
+      const machineId = remote ? (await repos.agents.machineOf([agentId])).get(agentId) : null;
+      // A fork of a machine's agent is written where its session files are: on the machine.
+      if (remote && machineId) await remote.fork(machineId, agentId);
+      else await forkTranscript(agentId);
+    },
+    ...(runner && {
+      runner: runnerRoutes({
+        workers: runnerWorkers,
+        tx,
+        clock: systemClock,
+        forkTranscript,
+        logger,
+      }),
+    }),
     bus,
     logger,
   });
@@ -343,7 +401,10 @@ export const startAgentHost = async (
 
   // Reads merge archived rows correctly while this runs, so it need not hold up the link.
   background.push(
-    pruneLegacyEntries({ repos, tx, transcripts, logger }).then(
+    pruneLegacyEntries(
+      { repos, tx, transcripts, logger },
+      async (agentId) => (await repos.agents.machineOf([agentId])).get(agentId) != null,
+    ).then(
       (pruned) => {
         if (pruned.agents > 0) logger.info(pruned, 'pruned archived transcript rows');
       },
@@ -351,15 +412,17 @@ export const startAgentHost = async (
         logger.error({ err }, 'pruning archived transcript rows failed');
       },
     ),
-    backfillTaskStates({
-      repos,
-      tasks: useCases.tasks,
-      configDirs,
-      clock: systemClock,
-      logger,
-    }).catch((err: unknown) => {
-      logger.error({ err }, 'filling empty task states failed');
-    }),
+    runner
+      ? Promise.resolve()
+      : backfillTaskStates({
+          repos,
+          tasks: useCases.tasks,
+          configDirs,
+          clock: systemClock,
+          logger,
+        }).catch((err: unknown) => {
+          logger.error({ err }, 'filling empty task states failed');
+        }),
   );
 
   let stopped: Promise<void> | null = null;
@@ -393,5 +456,6 @@ export const startAgentHost = async (
   };
   return {
     stop: () => (stopped ??= stop()),
+    inProcessWorkers: inProcess?.workers ?? new Map(),
   };
 };

@@ -5,6 +5,7 @@ export type { CoreDeps, IoDeps } from './application/deps.ts';
 export { localIoDeps, projectIoDeps } from './application/deps.ts';
 export { makeUseCases } from './application/index.ts';
 export type { UseCases } from './application/index.ts';
+export type { ApplyOptions, ApplyResult } from './application/machine-outbox.ts';
 export type { AgentUseCases } from './application/agents.ts';
 export { makeAccountUseCases } from './application/accounts.ts';
 export type { AccountDeps, AccountUseCases } from './application/accounts.ts';

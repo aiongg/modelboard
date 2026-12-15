@@ -71,6 +71,12 @@ export interface Board {
   call<T>(method: string, path: string, body?: unknown, expect?: number): Promise<T>;
   restartApi(): Promise<void>;
   restartHost(): Promise<void>;
+  /** The workers this board's host runs in process, by agent. */
+  workers(): ReadonlyMap<AgentId, { shutdown(notice: string): Promise<void> }>;
+  /** `worker_exited` ops this board's host applied from a machine, oldest first. */
+  readonly workerExits: { agentId: AgentId; denied: string[] }[];
+  /** Puts the board's host in runner mode (writes the mode file) and restarts it. */
+  enterRunnerMode(): Promise<void>;
 }
 
 export interface TwoBoards {
@@ -97,7 +103,14 @@ export interface TwoBoards {
    * model, and waits until the agent is idle with the turn counted. Turns on one board run one
    * at a time: the harness finds a new agent's session as the next one its runtime opens.
    */
-  runTurn(board: Board, agentId: AgentId, text: string, reply?: string): Promise<void>;
+  runTurn(
+    board: Board,
+    agentId: AgentId,
+    text: string,
+    reply?: string,
+    /** The board whose host runs the agent's worker; `board` unless the agent is a machine's. */
+    runsOn?: Board,
+  ): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -177,6 +190,7 @@ class TestBoard implements Board {
   readonly database: AppDatabase;
   readonly repos: ReturnType<typeof createRepositories>;
   readonly runtime = new FakeRuntime();
+  readonly workerExits: { agentId: AgentId; denied: string[] }[] = [];
   /** Each agent's fake session, once a turn found it. */
   readonly sessions = new Map<AgentId, FakeSession>();
   #api: ServerInstance | null = null;
@@ -228,6 +242,9 @@ class TestBoard implements Board {
         logger: this.#logger.child({ service: 'host' }),
         database: this.database,
         runtime: this.runtime,
+        onWorkerExited: (agentId, denied) => {
+          this.workerExits.push({ agentId, denied });
+        },
         ...(this.outboxRefreshMs !== undefined && { outboxRefreshMs: this.outboxRefreshMs }),
       },
     );
@@ -278,6 +295,15 @@ class TestBoard implements Board {
     const host = this.#host;
     this.#host = null;
     await host?.stop();
+  }
+
+  workers(): ReadonlyMap<AgentId, { shutdown(notice: string): Promise<void> }> {
+    return this.#host?.inProcessWorkers ?? new Map();
+  }
+
+  async enterRunnerMode(): Promise<void> {
+    writeFileSync(join(this.dir, 'runner-mode'), '');
+    await this.restartHost();
   }
 
   async restartApi(): Promise<void> {
@@ -351,12 +377,14 @@ export const startTwoBoards = async (
       agentId: AgentId,
       text: string,
       reply = 'done',
+      runsOn: Board = board,
     ): Promise<void> => {
       const b = boards.find((candidate) => candidate === board);
-      if (!b) throw new Error('Not a board of this harness');
+      const r = boards.find((candidate) => candidate === runsOn);
+      if (!b || !r) throw new Error('Not a board of this harness');
       const before = await b.repos.agents.findById(agentId);
       if (!before) throw new Error(`No agent ${agentId} on the ${b.name}`);
-      const opened = b.runtime.sessions.length;
+      const opened = r.runtime.sessions.length;
       await b.call(
         'POST',
         `/api/agents/${agentId}/messages`,
@@ -368,11 +396,11 @@ export const startTwoBoards = async (
         202,
       );
       const session = await until(`the ${b.name} model to get "${text}"`, () => {
-        const known = b.sessions.get(agentId);
-        const found = known ?? b.runtime.sessions.slice(opened).find((s) => s.sent.includes(text));
+        const known = r.sessions.get(agentId);
+        const found = known ?? r.runtime.sessions.slice(opened).find((s) => s.sent.includes(text));
         return found?.sent.includes(text) === true ? found : undefined;
       });
-      b.sessions.set(agentId, session);
+      r.sessions.set(agentId, session);
       session.emit({
         type: 'entry',
         entry: { id: `a:${randomUUID()}` as EntryId, kind: 'assistant_text', text: reply },

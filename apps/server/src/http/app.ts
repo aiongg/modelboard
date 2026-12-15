@@ -76,6 +76,8 @@ export interface AppDeps {
   peer: LocalPeer;
   /** This machine's outbox, served to its hub's host (`/api/runner/outbox`). */
   outbox: OutboxRepository;
+  /** This machine's agent host socket, which `/api/runner/host` passes on to. */
+  hostSocketPath: string;
   logger: Logger;
   staticDir?: string | undefined;
 }
@@ -98,6 +100,7 @@ export const createApp = ({
   hubLink,
   peer,
   outbox,
+  hostSocketPath,
   logger,
   staticDir,
 }: AppDeps): Express => {
@@ -134,7 +137,7 @@ export const createApp = ({
     req.url = req.url.replace(/^\/workspaces(?=[/?]|$)/, '/projects');
     next();
   });
-  api.use('/runner', runnerRouter(outbox, auth.linked));
+  api.use('/runner', runnerRouter(outbox, auth.linked, hostSocketPath));
   api.use('/fs', fsRouter(useCases.fs));
   api.use('/projects/:projectId/commands', commandsRouter(useCases.projects, host));
   api.use('/projects/:projectId/files', filesRouter(useCases.files));

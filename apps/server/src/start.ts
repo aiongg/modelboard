@@ -254,6 +254,7 @@ export const startServer = async (
     hubLink,
     peer,
     outbox: repos.outbox,
+    hostSocketPath: config.agentHostSocket,
     logger,
     staticDir: config.staticDir,
   });

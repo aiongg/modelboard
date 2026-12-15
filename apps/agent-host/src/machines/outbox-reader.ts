@@ -1,7 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import { OutboxOpWire } from '@modelboard/shared';
 import type { InternalMachine } from '@modelboard/shared';
-import type { UseCases } from '@modelboard/core';
+import type { ApplyOptions, UseCases } from '@modelboard/core';
 import type { Logger } from 'pino';
 import type { InternalApi } from './internal-api.ts';
 
@@ -13,6 +13,13 @@ export interface MachineOutboxReaderOptions {
   refreshMs?: number;
   /** How long a machine whose ops this release cannot apply waits before the next try. */
   blockedMs?: number;
+  /** Passed to every apply. */
+  apply?: ApplyOptions;
+  /**
+   * A runner-mode machine's link came up (or was up when this host started): adopt its workers.
+   * Not awaited; a failure is logged.
+   */
+  onOnline?: (machineId: string) => Promise<void>;
 }
 
 const ndjson = async function* (res: IncomingMessage): AsyncGenerator<string[]> {
@@ -32,7 +39,8 @@ const ndjson = async function* (res: IncomingMessage): AsyncGenerator<string[]> 
  * cursor in the database.
  */
 export class MachineOutboxReader {
-  readonly #o: Required<MachineOutboxReaderOptions>;
+  readonly #o: MachineOutboxReaderOptions & { refreshMs: number; blockedMs: number };
+  readonly #online = new Set<string>();
   readonly #readers = new Map<string, AbortController>();
   readonly #running = new Set<Promise<void>>();
   readonly #blockedUntil = new Map<string, number>();
@@ -68,6 +76,15 @@ export class MachineOutboxReader {
       const wanted = new Set(
         machines.filter((m: InternalMachine) => m.mode === 'runner' && m.online).map((m) => m.id),
       );
+      for (const id of this.#online) if (!wanted.has(id)) this.#online.delete(id);
+      for (const id of wanted) {
+        if (this.#online.has(id)) continue;
+        this.#online.add(id);
+        this.#o.onOnline?.(id).catch((err: unknown) => {
+          this.#online.delete(id);
+          this.#o.logger.warn({ machineId: id, err }, 'adopting the machine’s workers failed');
+        });
+      }
       for (const [id, controller] of this.#readers) {
         if (!wanted.has(id)) controller.abort();
       }
@@ -103,7 +120,7 @@ export class MachineOutboxReader {
       }
       for await (const lines of ndjson(res)) {
         const ops = lines.map((line) => OutboxOpWire.parse(JSON.parse(line)));
-        const result = await outbox.apply(machineId, ops);
+        const result = await outbox.apply(machineId, ops, this.#o.apply);
         if (result.refused > 0) logger.warn({ machineId, refused: result.refused }, 'refused ops');
         if (result.appliedSeq > 0) {
           const status = await api.post(machineId, '/runner/outbox/ack', {

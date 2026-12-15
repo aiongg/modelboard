@@ -48,8 +48,14 @@ import type { PeerApi } from '../tools/peer.ts';
 import type { WorkerLauncher } from './launcher.ts';
 import type { SlotScheduler } from './slot-scheduler.ts';
 import type { TaskSessions } from './task-sessions.ts';
-import { openWorkerStream, WorkerGoneError, workerRequest } from './worker-client.ts';
-import type { WorkerReply } from './worker-client.ts';
+import type { RemoteWorkers } from '../machines/remote-workers.ts';
+import {
+  localEndpoint,
+  openWorkerStream,
+  WorkerGoneError,
+  workerRequest,
+} from './worker-client.ts';
+import type { WorkerEndpoint, WorkerReply } from './worker-client.ts';
 
 const SOCKET_FILE = /^([0-9a-f-]{36})\.sock$/;
 /** Pause before checking whether a worker whose stream ended is still there. */
@@ -103,12 +109,19 @@ export interface SupervisorDeps {
   /** How long a new worker may take to answer on its socket. */
   startTimeoutMs?: number;
   helloTimeoutMs?: number;
+  /**
+   * The workers of runner-mode machines. Without it, every agent's worker runs on this computer.
+   * A machine's agents are the ones whose project has a `machineId`.
+   */
+  remote?: RemoteWorkers;
 }
 
 /** The host's connection to one live worker. */
 interface WorkerLink {
   agentId: AgentId;
-  socketPath: string;
+  endpoint: WorkerEndpoint;
+  /** The machine the worker runs on; null for this computer. */
+  machineId: string | null;
   hello: WorkerHello;
   close: () => void;
 }
@@ -183,7 +196,7 @@ export class WorkerSupervisor implements LinkCommands {
       this.#d.repos,
       this.#d.records,
       'Interrupted: agent host restarted.',
-      { skip: new Set(this.#links.keys()) },
+      { skip: new Set(this.#links.keys()), localOnly: true },
     );
     for (const { agent, deniedRequests } of recovered) {
       void this.#d.taskRuntime?.processDied(agent.id, deniedRequests);
@@ -191,6 +204,31 @@ export class WorkerSupervisor implements LinkCommands {
     // Workers replay what they could not send while no host listened; this catches up on the rest.
     void this.#d.taskRuntime?.reconcile();
     return { adopted: this.#links.size, recovered: recovered.length };
+  }
+
+  /** Whether the host holds a connection to the agent's worker. */
+  hasLink(agentId: AgentId): boolean {
+    return this.#links.has(agentId);
+  }
+
+  /**
+   * Connects to the workers a runner-mode machine runs, after its link came up. Workers the host
+   * is connected to already stay as they are.
+   */
+  async adoptMachine(machineId: string): Promise<number> {
+    const { remote, logger } = this.#d;
+    if (!remote) return 0;
+    let adopted = 0;
+    for (const { agentId } of await remote.list(machineId)) {
+      if (this.#links.has(agentId) || this.#starting.has(agentId)) continue;
+      try {
+        await this.#connect(agentId, remote.workerEndpoint(machineId, agentId), machineId);
+        adopted += 1;
+      } catch (err) {
+        logger.warn({ err, agentId, machineId }, 'adopting a machine’s worker failed');
+      }
+    }
+    return adopted;
   }
 
   /** Disconnects from the workers without stopping them. */
@@ -259,7 +297,7 @@ export class WorkerSupervisor implements LinkCommands {
       if (err instanceof WorkerStartError) return 'unavailable';
       throw err;
     }
-    const reply = await workerRequest(link.socketPath, 'POST', workerPaths.handoff(), input);
+    const reply = await workerRequest(link.endpoint, 'POST', workerPaths.handoff(), input);
     if (reply.status === 404) return 'unavailable';
     if (reply.status !== 200) throw this.#replyError(link, workerPaths.handoff(), reply);
     return WorkerHandoffReply.parse(reply.body).queued ? 'queued' : 'declined';
@@ -310,7 +348,7 @@ export class WorkerSupervisor implements LinkCommands {
     if (link.hello.protocolVersion < LIVE_TAIL_PROTOCOL) return [];
     try {
       const reply = await workerRequest(
-        link.socketPath,
+        link.endpoint,
         'GET',
         workerPaths.live(),
         undefined,
@@ -348,7 +386,7 @@ export class WorkerSupervisor implements LinkCommands {
   }
 
   async #command(link: WorkerLink, path: string, body: unknown = {}): Promise<void> {
-    const reply = await workerRequest(link.socketPath, 'POST', path, body);
+    const reply = await workerRequest(link.endpoint, 'POST', path, body);
     if (reply.status >= 200 && reply.status < 300) return;
     throw this.#replyError(link, path, reply);
   }
@@ -356,6 +394,11 @@ export class WorkerSupervisor implements LinkCommands {
   #replyError(link: WorkerLink, path: string, reply: WorkerReply): Error {
     const body = reply.body as { error?: { message?: string; details?: unknown } } | undefined;
     const message = body?.error?.message ?? `Worker answered ${String(reply.status)} to ${path}`;
+    if (
+      (body as { error?: { code?: string } } | undefined)?.error?.code === 'machine_unavailable'
+    ) {
+      return new LinkError('machine_unavailable', message);
+    }
     switch (reply.status) {
       case 404:
         return new NotFoundError('resource', path);
@@ -388,7 +431,24 @@ export class WorkerSupervisor implements LinkCommands {
   }
 
   async #startWorker(agentId: AgentId, notify: boolean): Promise<WorkerLink> {
-    const { launcher, logger, records } = this.#d;
+    const { launcher, logger, records, remote } = this.#d;
+    const machineId = remote
+      ? (await this.#d.repos.agents.machineOf([agentId])).get(agentId)
+      : null;
+    if (remote && machineId) {
+      // The machine's host starts the worker, prunes the agent's old rows first, and leaves its
+      // own notice if the start fails.
+      let hello: WorkerHello;
+      try {
+        hello = await remote.launch(machineId, agentId);
+      } catch (err) {
+        if (err instanceof LinkError || err instanceof NotFoundError) throw err;
+        logger.error({ err, agentId, machineId }, 'starting the agent worker on a machine failed');
+        throw new WorkerStartError('The agent could not be started');
+      }
+      logger.debug({ agentId, machineId, pid: hello.pid }, 'a machine started the agent worker');
+      return this.#connect(agentId, remote.workerEndpoint(machineId, agentId), machineId);
+    }
     try {
       return await this.#connect(agentId);
     } catch {
@@ -427,9 +487,12 @@ export class WorkerSupervisor implements LinkCommands {
   }
 
   /** Connects to the agent's worker and takes over its slot state. */
-  async #connect(agentId: AgentId): Promise<WorkerLink> {
+  async #connect(
+    agentId: AgentId,
+    endpoint: WorkerEndpoint = localEndpoint(this.#socketFor(agentId)),
+    machineId: string | null = null,
+  ): Promise<WorkerLink> {
     const { logger } = this.#d;
-    const socketPath = this.#socketFor(agentId);
     let link: WorkerLink | null = null;
     // A worker writes its hello and replays the signals it buffered while no host listened in
     // one go, so lines can arrive before `link` is set; they are delivered once it is.
@@ -438,7 +501,7 @@ export class WorkerSupervisor implements LinkCommands {
       messages: [],
     };
     const stream = await openWorkerStream(
-      socketPath,
+      endpoint,
       workerPaths.events(),
       {
         logger,
@@ -469,7 +532,7 @@ export class WorkerSupervisor implements LinkCommands {
       stream.close();
       return existing;
     }
-    link = { agentId, socketPath, hello, close: stream.close };
+    link = { agentId, endpoint, machineId, hello, close: stream.close };
     this.#links.set(agentId, link);
     logger.info(
       { agentId, release: hello.release, status: hello.status, slot: hello.slot },
@@ -497,7 +560,9 @@ export class WorkerSupervisor implements LinkCommands {
         if (message.event.event.type === 'agent.upserted') {
           this.#d.taskRuntime?.agentChanged(message.event.event.agent);
         }
-        if (
+        if (message.event.event.type === 'agent.upserted' && link.machineId !== null) {
+          this.#publishMerged(link.agentId, message.event.projectId, message.event.event.agent);
+        } else if (
           message.event.event.type === 'agent.upserted' &&
           link.hello.protocolVersion < TASK_SESSIONS_PROTOCOL
         ) {
@@ -544,6 +609,41 @@ export class WorkerSupervisor implements LinkCommands {
       .catch((err: unknown) => {
         this.#d.logger.warn({ err, agentId }, 'reading an agent’s task failed');
         this.#d.bus.publish(projectId, { type: 'agent.upserted', agent });
+      });
+    this.#filling.set(agentId, next);
+    void next.finally(() => {
+      if (this.#filling.get(agentId) === next) this.#filling.delete(agentId);
+    });
+  }
+
+  /**
+   * A machine's worker publishes its agent with the machine's copy of the config columns, which
+   * the hub owns: take those from the hub's row, so that a stale title never reaches a browser.
+   */
+  #publishMerged(agentId: AgentId, projectId: ProjectId, agent: Agent): void {
+    const previous = this.#filling.get(agentId) ?? Promise.resolve();
+    const next = previous
+      .then(async () => {
+        const stored = await this.#d.repos.agents.findById(agent.id);
+        const merged = stored
+          ? {
+              ...agent,
+              title: stored.title,
+              model: stored.model,
+              effort: stored.effort,
+              account: stored.account,
+              taskId: stored.taskId,
+              role: stored.role,
+              closedAt: stored.closedAt,
+              pendingPickup: stored.pendingPickup,
+              parentAgentId: stored.parentAgentId,
+              forkedFrom: stored.forkedFrom,
+            }
+          : agent;
+        this.#d.bus.publish(projectId, { type: 'agent.upserted', agent: merged });
+      })
+      .catch((err: unknown) => {
+        this.#d.logger.warn({ err, agentId }, 'reading an agent’s config failed');
       });
     this.#filling.set(agentId, next);
     void next.finally(() => {
@@ -655,12 +755,23 @@ export class WorkerSupervisor implements LinkCommands {
     this.#d.scheduler.release(agentId);
     if (this.#closed) return;
     setTimeout(() => {
-      void this.#afterLoss(agentId);
+      void this.#afterLoss(agentId, link.machineId);
     }, LOST_CHECK_MS).unref();
   }
 
-  async #afterLoss(agentId: AgentId): Promise<void> {
+  async #afterLoss(agentId: AgentId, machineId: string | null): Promise<void> {
     if (this.#closed || this.#links.has(agentId) || this.#starting.has(agentId)) return;
+    if (machineId !== null) {
+      // Only the machine's host decides that a worker died: asking it to relay reconnects, or
+      // makes it reset the agent and send `worker_exited`. While the link is down there is
+      // nothing to do: the machine's workers go on, and its link coming up adopts them.
+      try {
+        await this.#connect(agentId, this.#d.remote?.workerEndpoint(machineId, agentId), machineId);
+      } catch (err) {
+        this.#d.logger.debug({ err, agentId, machineId }, 'a machine’s worker is not reachable');
+      }
+      return;
+    }
     try {
       await this.#connect(agentId);
       return;

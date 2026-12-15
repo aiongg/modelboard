@@ -1,6 +1,7 @@
 import { InvalidInputError } from '@modelboard/core';
 import type { OutboxRepository } from '@modelboard/core';
 import { OutboxAckInput } from '@modelboard/shared';
+import { request } from 'node:http';
 import { Router } from 'express';
 import type { LinkedRequests } from '../machines/hub-link.ts';
 import { ApiHttpError } from './errors.ts';
@@ -22,6 +23,7 @@ export interface RunnerRouterOptions {
 export const runnerRouter = (
   outbox: OutboxRepository,
   linked: LinkedRequests,
+  hostSocketPath: string,
   { watchMs = WATCH_MS }: RunnerRouterOptions = {},
 ): Router => {
   const router = Router();
@@ -31,6 +33,49 @@ export const runnerRouter = (
         ? undefined
         : new ApiHttpError('forbidden', 'Open only to the hub of this machine'),
     );
+  });
+
+  // The hub's host drives this machine's host: the request goes on to the host's socket as it
+  // is, and the response streams back. When the link closes, so does this response, which
+  // closes the request to the host and, for a worker's event stream, the host's to the worker:
+  // the worker then has no subscriber and fails its tool calls at once.
+  router.use('/host', (req, res) => {
+    const body =
+      req.body !== undefined && Object.keys(req.body as object).length > 0
+        ? JSON.stringify(req.body)
+        : null;
+    const upstream = request(
+      {
+        socketPath: hostSocketPath,
+        path: req.url,
+        method: req.method,
+        headers:
+          body === null
+            ? {}
+            : { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
+      },
+      (reply) => {
+        res.writeHead(reply.statusCode ?? 502, {
+          ...(reply.headers['content-type'] && { 'content-type': reply.headers['content-type'] }),
+          'cache-control': 'no-store',
+        });
+        reply.pipe(res);
+        reply.on('error', () => {
+          res.destroy();
+        });
+      },
+    );
+    res.on('close', () => {
+      upstream.destroy();
+    });
+    upstream.on('error', () => {
+      if (res.headersSent) res.destroy();
+      else
+        res
+          .status(503)
+          .json({ error: { code: 'host_unavailable', message: 'The host is not answering' } });
+    });
+    upstream.end(body);
   });
 
   router.get('/outbox', (req, res, next) => {

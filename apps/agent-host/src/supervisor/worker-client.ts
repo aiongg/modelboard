@@ -8,30 +8,55 @@ const COMMAND_TIMEOUT_MS = 10_000;
 /** The worker is not there (no socket, refused, broke off) or is on its way out. */
 export class WorkerGoneError extends Error {}
 
+/**
+ * Where a worker's socket routes are reached: on this computer's unix socket, or through the
+ * hub's peer socket and a machine's link (`remote-workers.ts`).
+ */
+export interface WorkerEndpoint {
+  socketPath: string;
+  /** The request path for a worker path. */
+  path(workerPath: string): string;
+  /** Headers every request carries (the peer api's secret). */
+  headers(): Promise<Record<string, string>>;
+}
+
+export const localEndpoint = (socketPath: string): WorkerEndpoint => ({
+  socketPath,
+  path: (workerPath) => workerPath,
+  headers: () => Promise.resolve({}),
+});
+
 export interface WorkerReply {
   status: number;
   body: unknown;
 }
 
 /** One request to a worker socket. Connection failures become WorkerGoneError. */
-export const workerRequest = (
-  socketPath: string,
+export const workerRequest = async (
+  endpoint: WorkerEndpoint,
   method: 'GET' | 'POST',
   path: string,
   body?: unknown,
   timeoutMs = COMMAND_TIMEOUT_MS,
-): Promise<WorkerReply> =>
-  new Promise((resolve, reject) => {
+): Promise<WorkerReply> => {
+  const extra = await endpoint.headers().catch((err: unknown) => {
+    throw new WorkerGoneError(err instanceof Error ? err.message : String(err));
+  });
+  return new Promise((resolve, reject) => {
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const req = request(
       {
-        socketPath,
-        path,
+        socketPath: endpoint.socketPath,
+        path: endpoint.path(path),
         method,
         timeout: timeoutMs,
-        headers: payload
-          ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }
-          : {},
+        headers: {
+          ...extra,
+          ...(payload && {
+            'Content-Type': 'application/json',
+            'Content-Length': Buffer.byteLength(payload),
+          }),
+        },
       },
       (res) => {
         const chunks: Buffer[] = [];
@@ -59,6 +84,7 @@ export const workerRequest = (
     });
     req.end(payload);
   });
+};
 
 export interface WorkerStream {
   hello: WorkerHello;
@@ -77,17 +103,25 @@ export interface WorkerStreamHandlers {
  * Opens a worker's event stream and resolves with its hello (the first line). Lines this host
  * does not understand, from a newer worker, are skipped.
  */
-export const openWorkerStream = (
-  socketPath: string,
+export const openWorkerStream = async (
+  endpoint: WorkerEndpoint,
   path: string,
   handlers: WorkerStreamHandlers,
   helloTimeoutMs: number,
-): Promise<WorkerStream> =>
-  new Promise((resolve, reject) => {
+): Promise<WorkerStream> => {
+  const extra = await endpoint.headers().catch((err: unknown) => {
+    throw new WorkerGoneError(err instanceof Error ? err.message : String(err));
+  });
+  return new Promise((resolve, reject) => {
     let hello: WorkerHello | null = null;
     let closedByUs = false;
     let ended = false;
-    const req = request({ socketPath, path, method: 'GET' });
+    const req = request({
+      socketPath: endpoint.socketPath,
+      path: endpoint.path(path),
+      method: 'GET',
+      headers: extra,
+    });
     const timer = setTimeout(() => {
       req.destroy(new WorkerGoneError('The worker sent no hello'));
     }, helloTimeoutMs);
@@ -155,3 +189,4 @@ export const openWorkerStream = (
     });
     req.end();
   });
+};
