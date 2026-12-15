@@ -1,5 +1,11 @@
-import { MESSAGE_ATTACHMENTS_MAX, newAgentId, newItemId, newMessageId } from '@modelboard/shared';
-import type { MessageAttachment, Timestamp } from '@modelboard/shared';
+import {
+  MESSAGE_ATTACHMENTS_MAX,
+  newAgentId,
+  newItemId,
+  newMessageId,
+  newProjectId,
+} from '@modelboard/shared';
+import type { Agent, MessageAttachment, Timestamp } from '@modelboard/shared';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { AgentGateway } from '../ports/agentGateway.ts';
 import { GatewayError } from '../ports/errors.ts';
@@ -58,12 +64,36 @@ it('leaves a message another write delivers to that write after a reload', async
 
 afterEach(() => vi.useRealTimers());
 
-it('retries loading the transcript while the host is unavailable', async () => {
-  vi.useFakeTimers();
+it.each(['host_unavailable', 'machine_unavailable'])(
+  'retries loading the transcript on %s',
+  async (code) => {
+    vi.useFakeTimers();
+    const agentId = newAgentId();
+    const listEntries = vi
+      .fn<AgentGateway['listEntries']>()
+      .mockRejectedValueOnce(new GatewayError('down', true, { code }))
+      .mockResolvedValue([]);
+    const store = new AgentsStore({ listEntries } as unknown as AgentGateway, {
+      drafts: memory<string>(),
+      draftAttachments: memory<readonly MessageAttachment[]>(),
+      outbox: memory<StoredMessage>(),
+      seen: memory<Timestamp>(),
+    });
+    const load = store.ensureEntries(agentId);
+    await vi.advanceTimersByTimeAsync(30_000);
+    await load;
+    expect(listEntries).toHaveBeenCalledTimes(2);
+    expect(store.loaded.has(agentId)).toBe(true);
+    expect(store.errors.has(agentId)).toBe(false);
+  },
+);
+
+it('loads a chat whose load failed again when its project resyncs', async () => {
   const agentId = newAgentId();
+  const projectId = newProjectId();
   const listEntries = vi
     .fn<AgentGateway['listEntries']>()
-    .mockRejectedValueOnce(new GatewayError('down', true, { code: 'host_unavailable' }))
+    .mockRejectedValueOnce(new GatewayError('mac is offline', true))
     .mockResolvedValue([]);
   const store = new AgentsStore({ listEntries } as unknown as AgentGateway, {
     drafts: memory<string>(),
@@ -71,11 +101,18 @@ it('retries loading the transcript while the host is unavailable', async () => {
     outbox: memory<StoredMessage>(),
     seen: memory<Timestamp>(),
   });
-  const load = store.ensureEntries(agentId);
-  await vi.advanceTimersByTimeAsync(30_000);
-  await load;
-  expect(listEntries).toHaveBeenCalledTimes(2);
-  expect(store.loaded.has(agentId)).toBe(true);
+  store.upsert({
+    id: agentId,
+    projectId,
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  } as unknown as Agent);
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  await store.ensureEntries(agentId);
+  expect(store.errors.has(agentId)).toBe(true);
+  store.resync(projectId);
+  await vi.waitFor(() => {
+    expect(store.loaded.has(agentId)).toBe(true);
+  });
   expect(store.errors.has(agentId)).toBe(false);
 });
 
