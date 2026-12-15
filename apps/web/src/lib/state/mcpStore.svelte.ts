@@ -84,10 +84,22 @@ export class McpStore {
   }
 
   async setEnabled(server: McpServer, enabled: boolean): Promise<void> {
-    const { id: _id, createdAt: _c, updatedAt: _u, ...fields } = server;
-    this.#show(server.id, { ...fields, enabled }, server);
+    const input: SetMcpServerInput = {
+      projectId: server.projectId,
+      name: server.name,
+      transport: server.transport,
+      command: server.command,
+      args: server.args,
+      url: server.url,
+      env: server.env,
+      headers: server.headers,
+      auth: server.auth,
+      oauthSecretId: server.oauthSecretId,
+      enabled,
+    };
+    this.#show(server.id, input, server);
     try {
-      await this.#gateway.setServer(server.id, { ...fields, enabled });
+      await this.#gateway.setServer(server.id, input);
     } catch (error) {
       await this.load();
       throw error;

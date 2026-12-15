@@ -72,7 +72,7 @@ const otherValues = (
   server: McpServer | undefined,
   transport: McpTransport,
 ): Record<string, McpValue> => {
-  if (!server || server.transport !== transport) return {};
+  if (server?.transport !== transport) return {};
   const name = mcpSecretName(server.id);
   const values = transport === 'http' ? server.headers : server.env;
   return Object.fromEntries(Object.entries(values).filter(([, value]) => !isRef(value, name)));
