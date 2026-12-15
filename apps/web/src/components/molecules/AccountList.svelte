@@ -31,29 +31,29 @@
   {#if blocked !== null}
     <p class="blocked">{blocked}</p>
   {:else}
-  <ul class="list" aria-labelledby={headingId}>
-    {#each choices as choice (choice.value ?? '')}
-      {@const usage = planUsage(choice.value)}
-      <li>
-        <button
-          type="button"
-          class="option"
-          aria-pressed={choice.value === account}
-          onclick={() => {
-            onPick(choice.value);
-          }}
-        >
-          <span class="labels">
-            <span>{choice.label}</span>
-            {#if choice.detail}<span class="detail">{choice.detail}</span>{/if}
-            {#if choice.signedOut}<span class="signed-out">Not signed in here</span>{/if}
-            {#if usage && choice.showUsage}<QuotaDetails {usage} {now} compact />{/if}
-          </span>
-          {#if choice.value === account}<Icon icon={Check} size={14} />{/if}
-        </button>
-      </li>
-    {/each}
-  </ul>
+    <ul class="list" aria-labelledby={headingId}>
+      {#each choices as choice (choice.value ?? '')}
+        {@const usage = planUsage(choice.value)}
+        <li>
+          <button
+            type="button"
+            class="option"
+            aria-pressed={choice.value === account}
+            onclick={() => {
+              onPick(choice.value);
+            }}
+          >
+            <span class="labels">
+              <span>{choice.label}</span>
+              {#if choice.detail}<span class="detail">{choice.detail}</span>{/if}
+              {#if choice.signedOut}<span class="signed-out">Not signed in here</span>{/if}
+              {#if usage && choice.showUsage}<QuotaDetails {usage} {now} compact />{/if}
+            </span>
+            {#if choice.value === account}<Icon icon={Check} size={14} />{/if}
+          </button>
+        </li>
+      {/each}
+    </ul>
   {/if}
 </div>
 

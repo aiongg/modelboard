@@ -10,7 +10,7 @@ import {
   type TranscriptRetention,
   type UpdateSettingsPatch,
 } from '@modelboard/shared';
-import { SvelteMap } from 'svelte/reactivity';
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { heldMachineSettings } from '../core/machineDefaults.ts';
 import { mergeQuota, quotaKey, type SharedReading } from '../core/quota.ts';
 import { errorMessage } from '../ports/errors.ts';
@@ -59,11 +59,8 @@ export class SettingsStore {
 
   readonly #machines = new SvelteMap<MachineId, MachineSettings>();
   /** Machines whose data the hub holds: their accounts and models, read on them through the hub. */
-  #held = $state<ReadonlySet<MachineId>>(new Set());
-  readonly #heldChoices = new SvelteMap<
-    MachineId,
-    Pick<MachineSettings, 'accounts' | 'models'>
-  >();
+  readonly #held = new SvelteSet<MachineId>();
+  readonly #heldChoices = new SvelteMap<MachineId, Pick<MachineSettings, 'accounts' | 'models'>>();
   /** Each instance's last answer, kept while it is offline: plans don't belong to a machine. */
   readonly #quota = new SvelteMap<MachineId | null, readonly AccountQuota[]>();
   readonly #sharedQuota = $derived(
@@ -121,7 +118,8 @@ export class SettingsStore {
 
   /** Which machines' data the hub holds; their agents' choices are read with `loadHeld`. */
   setHeld(machines: Iterable<MachineId>): void {
-    this.#held = new Set(machines);
+    this.#held.clear();
+    for (const machine of machines) this.#held.add(machine);
   }
 
   /**

@@ -226,7 +226,9 @@ export const makeAgentUseCases = ({
         title: input.title ?? DEFAULT_AGENT_TITLE,
         model: input.model ?? settings.defaultModel,
         effort: input.effort ?? settings.defaultEffort,
-        account: input.account ?? (await resolveDefaultAccount(settings, accounts, project ?? { machineId: null })),
+        account:
+          input.account ??
+          (await resolveDefaultAccount(settings, accounts, project ?? { machineId: null })),
         parentAgentId: null,
       });
     },

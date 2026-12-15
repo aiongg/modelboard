@@ -27,7 +27,11 @@ const json = (body: unknown) =>
   Promise.resolve(
     new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } }),
   );
-const noIds: KeyedStorage<MachineId> = { loadAll: () => [], save: () => {}, remove: () => {} };
+const noIds: KeyedStorage<MachineId> = {
+  loadAll: () => [],
+  save: () => undefined,
+  remove: () => undefined,
+};
 
 it('gives a moved machine’s chats its own accounts and models, and no hub account', async () => {
   const requests: string[] = [];
@@ -88,15 +92,16 @@ it('gives a moved machine’s chats its own accounts and models, and no hub acco
   });
 
   // A new chat there sends no account, so the machine starts it on its active one.
-  const enqueue = vi.fn();
+  const enqueue = vi.fn<SaveQueue['enqueue']>();
   const chats = new ProjectChats({
     projectId: crypto.randomUUID() as ProjectId,
     queue: { enqueue } as unknown as SaveQueue,
     agents: { addLocal: vi.fn() } as unknown as AgentsStore,
   });
   chats.createChat(onMac.settings);
-  expect(enqueue.mock.calls[0]?.[0]).toMatchObject({ kind: 'createAgent' });
-  expect(enqueue.mock.calls[0]?.[0].input).not.toHaveProperty('account');
+  const op = enqueue.mock.calls[0]?.[0];
+  expect(op?.kind).toBe('createAgent');
+  expect(op?.kind === 'createAgent' && op.input).not.toHaveProperty('account');
   // The hub's own chats keep its default.
   expect(settings.of(null).settings.defaultAccount).toBe('a');
 });

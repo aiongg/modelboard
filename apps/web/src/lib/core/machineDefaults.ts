@@ -6,10 +6,7 @@ import type { Account, ManagedAccount, ModelOption, Settings } from '@modelboard
  * its own. The hub's default model and effort apply where the machine offers them, else its first
  * model and that model's effort.
  */
-export const heldMachineSettings = (
-  hub: Settings,
-  models: readonly ModelOption[],
-): Settings => {
+export const heldMachineSettings = (hub: Settings, models: readonly ModelOption[]): Settings => {
   const model = models.find((m) => m.id === hub.defaultModel) ?? models[0];
   if (model === undefined) return { ...hub, defaultAccount: null, accountLabels: {} };
   return {
