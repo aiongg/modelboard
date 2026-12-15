@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { chmod, link, mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { untildify } from '@modelboard/shared';
 
 /** The master keys. The first one seals new secrets; the others only open older ones. */
 export interface SecretKeyRing {
@@ -15,7 +16,7 @@ export interface SecretKeyRing {
  */
 export const secretKeyFilePath = (env: NodeJS.ProcessEnv): string => {
   const explicit = env['MODELBOARD_SECRET_KEY_FILE'];
-  if (explicit) return explicit;
+  if (explicit) return resolve(untildify(explicit, homedir()));
   const xdg = env['XDG_CONFIG_HOME'];
   return join(xdg ? xdg : join(homedir(), '.config'), 'modelboard', 'secret.key');
 };
