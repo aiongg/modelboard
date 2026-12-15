@@ -54,6 +54,11 @@ export interface ProjectRepository {
   findByPath(machineId: MachineId | null, path: string): Promise<Project | undefined>;
   insert(project: Project): Promise<void>;
   update(project: Project): Promise<void>;
+  /**
+   * Stores the normalized git remotes of a machine's project, which `update` leaves alone: they
+   * are read on the machine and kept here, so listings never wait on its link.
+   */
+  setRemotes(id: ProjectId, remotes: readonly string[]): Promise<void>;
   /** Highest tabIndex among open projects, or null when none is open. */
   maxTabIndex(): Promise<number | null>;
   /** Projects written without a key or colour (by a release before tasks). */
@@ -475,7 +480,7 @@ export interface BoardEventPublisher {
  */
 export interface FileSystem {
   /** Real path of the home directory. */
-  readonly homeDir: string;
+  home(): Promise<string>;
   /** Real path of an existing directory; NotFoundError when missing or not a directory. */
   realDir(path: string): Promise<string>;
   /** Subdirectories, sorted by name; hidden ones and ones resolving outside home left out. */

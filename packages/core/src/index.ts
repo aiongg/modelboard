@@ -115,6 +115,16 @@ export type {
 } from './infrastructure/db/database.ts';
 export { runMigrations } from './infrastructure/db/migrate.ts';
 export type { Database } from './infrastructure/db/schema.ts';
+export {
+  fromWire,
+  IO_METHODS,
+  IO_PATH_SCOPE,
+  ioReply,
+  ioPathArg,
+  linkIoPorts,
+  toWire,
+} from './infrastructure/link-io.ts';
+export type { IoCall, IoPortName } from './infrastructure/link-io.ts';
 export { NodeFileSystem } from './infrastructure/node-file-system.ts';
 export {
   defaultSocketPath,

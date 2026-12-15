@@ -9,6 +9,7 @@ import {
   CreateAgentInput,
   CreateProjectInput,
   UpdateProjectPatch,
+  MachineId,
   ProjectId,
 } from '@modelboard/shared';
 import { Router } from 'express';
@@ -30,7 +31,10 @@ export const projectsRouter = (
 
   router.post('/', async (req, res) => {
     const input = parseWith(CreateProjectInput, req.body);
-    const { project, created } = await projects.openProject(input);
+    const { project, created } = await projects.openProject(
+      input,
+      parseWith(MachineId.optional(), req.query['machine']) ?? null,
+    );
     const response: ProjectResponse = { project };
     res.status(created ? 201 : 200).json(response);
   });

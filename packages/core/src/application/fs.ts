@@ -12,9 +12,10 @@ export const makeFsUseCases = ({ ioOfMachine }: CoreDeps) => ({
     machineId: MachineId | null = null,
   ): Promise<{ path: string; parent: string | null; entries: DirEntry[] }> => {
     const { fs } = ioOfMachine(machineId);
-    const dir = await fs.realDir(untildify(path ?? '~', fs.homeDir));
+    const home = await fs.home();
+    const dir = await fs.realDir(untildify(path ?? '~', home));
     const entries = await fs.listDirs(dir);
-    return { path: dir, parent: dir === fs.homeDir ? null : parentOf(dir), entries };
+    return { path: dir, parent: dir === home ? null : parentOf(dir), entries };
   },
 
   createDir: async (
@@ -23,7 +24,7 @@ export const makeFsUseCases = ({ ioOfMachine }: CoreDeps) => ({
     machineId: MachineId | null = null,
   ): Promise<string> => {
     const { fs } = ioOfMachine(machineId);
-    return fs.mkdir(await fs.realDir(untildify(parent, fs.homeDir)), name);
+    return fs.mkdir(await fs.realDir(untildify(parent, await fs.home())), name);
   },
 });
 

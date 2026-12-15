@@ -4,6 +4,7 @@ import type {
   GithubSummaryUseCases,
   HistoryUseCases,
   OutboxRepository,
+  ProjectRepository,
   UseCases,
 } from '@modelboard/core';
 import { NotFoundError } from '@modelboard/core';
@@ -23,7 +24,12 @@ import type { AuthOptions } from './auth.ts';
 import { createAuth, requireJsonForMutations } from './auth.ts';
 import type { ChatActivityFeed } from './chat-activity-feed.ts';
 import { errorHandler } from './errors.ts';
-import { machinesHandler } from './machines.ts';
+import {
+  machineQueryHandler,
+  machinesHandler,
+  remoteProjectHandler,
+  runnerForward,
+} from './machines.ts';
 import { runnerRouter } from './runner.ts';
 import type { RunnerStore } from './runner.ts';
 import type { InstallFiles } from './pairing.ts';
@@ -75,6 +81,8 @@ export interface AppDeps {
   hubLink: HubLink;
   /** This instance's agents, as agents on the hub or on paired machines reach them. */
   peer: LocalPeer;
+  /** Finds a project's machine, to forward its files, uploads and commands. */
+  projectRepo: Pick<ProjectRepository, 'findById'>;
   /** This machine's outbox, served to its hub's host (`/api/runner/outbox`). */
   outbox: OutboxRepository;
   /** The config push's writes, as a machine. */
@@ -102,6 +110,7 @@ export const createApp = ({
   install,
   hubLink,
   peer,
+  projectRepo,
   outbox,
   hostSocketPath,
   runnerStore,
@@ -119,6 +128,14 @@ export const createApp = ({
   // Ahead of compression and the body parser: bodies and responses pass through as they are,
   // and the machine applies its own content-type rule and limits.
   app.use('/api/machines', sessionGuard, machinesHandler(machines));
+  // `?machine=<id>` asks a machine instead, over its link.
+  const forward = runnerForward(machines);
+  app.use(
+    ['/api/history', '/api/claude-accounts', '/api/models'],
+    sessionGuard,
+    machineQueryHandler(forward),
+  );
+  const remote = (segment: string) => remoteProjectHandler(projectRepo, forward, segment);
 
   app.use(compression());
   app.use(express.json({ limit: '256kb' }));
@@ -141,11 +158,23 @@ export const createApp = ({
     req.url = req.url.replace(/^\/workspaces(?=[/?]|$)/, '/projects');
     next();
   });
-  api.use('/runner', runnerRouter(outbox, auth.linked, hostSocketPath, runnerStore));
+  api.use(
+    '/runner',
+    runnerRouter(outbox, auth.linked, hostSocketPath, runnerStore, {
+      files: useCases.files,
+      projects: useCases.projects,
+      history,
+      accounts,
+      host,
+    }),
+  );
   api.use('/fs', fsRouter(useCases.fs));
-  api.use('/projects/:projectId/commands', commandsRouter(useCases.projects, host));
-  api.use('/projects/:projectId/files', filesRouter(useCases.files));
-  api.use('/projects/:projectId/uploads', uploadsRouter(useCases.files));
+  api.use(
+    '/projects/:projectId/commands',
+    commandsRouter(useCases.projects, host, remote('commands')),
+  );
+  api.use('/projects/:projectId/files', filesRouter(useCases.files, remote('files')));
+  api.use('/projects/:projectId/uploads', uploadsRouter(useCases.files, remote('uploads')));
   api.use('/projects/:projectId/diff', diffRouter(useCases.diff));
   api.use('/projects/:projectId/github', githubRouter(useCases.github, githubSummaries));
   api.use('/projects/:projectId/tasks', projectTasksRouter(useCases.tasks));

@@ -353,7 +353,11 @@ export const MetaResponse = z.object({ homeDir: AbsolutePath, version: z.string(
 export type MetaResponse = z.infer<typeof MetaResponse>;
 
 /** GET /api/fs/dirs?path= (defaults to the home directory) */
-export const ListDirsQuery = z.object({ path: InputPath.optional() });
+/** `machine`: a paired machine's folders; none for this computer's. */
+export const ListDirsQuery = z.object({
+  path: InputPath.optional(),
+  machine: MachineId.optional(),
+});
 export type ListDirsQuery = z.infer<typeof ListDirsQuery>;
 
 export const ListDirsResponse = z.object({
@@ -365,7 +369,11 @@ export const ListDirsResponse = z.object({
 export type ListDirsResponse = z.infer<typeof ListDirsResponse>;
 
 /** POST /api/fs/dirs → 201 (also when the folder already exists) */
-export const CreateDirInput = z.object({ parent: InputPath, name: DirName });
+export const CreateDirInput = z.object({
+  parent: InputPath,
+  name: DirName,
+  machine: MachineId.optional(),
+});
 export type CreateDirInput = z.infer<typeof CreateDirInput>;
 
 export const CreateDirResponse = z.object({ path: AbsolutePath });

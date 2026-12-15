@@ -95,12 +95,13 @@ export const buildTestApp = async (
   const fs = new NodeFileSystem(home);
   const repos = createRepositories(db);
   const tx = new KyselyTransactionRunner({ db, dialect: 'sqlite' });
-  const io = localIoDeps(repos, {
+  const ports = {
     fs,
     git: NO_GIT,
     github: NO_GITHUB,
     textSearch: new RipgrepTextSearch(),
-  });
+  };
+  const io = localIoDeps(repos, ports);
   const useCases = makeUseCases({
     repos,
     tx,
@@ -187,9 +188,10 @@ export const buildTestApp = async (
     install,
     hubLink,
     peer,
+    projectRepo: repos.projects,
     outbox: repos.outbox,
     hostSocketPath: '/nonexistent-host.sock',
-    runnerStore: { tx, clock: systemClock },
+    runnerStore: { tx, clock: systemClock, projects: repos.projects, io: ports },
     logger,
     staticDir,
   });
