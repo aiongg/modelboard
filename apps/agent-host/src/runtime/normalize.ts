@@ -1,6 +1,18 @@
 import type { SDKMessage, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
-import type { AgentUsage, EntryId, SubagentStep, Timestamp, ToolResult } from '@modelboard/shared';
-import type { EntryContent, RuntimeOutput, TurnResultContent } from './agent-runtime.ts';
+import type {
+  AgentUsage,
+  BackgroundTaskKind,
+  EntryId,
+  SubagentStep,
+  Timestamp,
+  ToolResult,
+} from '@modelboard/shared';
+import type {
+  EntryContent,
+  RuntimeOutput,
+  TaskDetail,
+  TurnResultContent,
+} from './agent-runtime.ts';
 
 type ToolCallContent = Extract<EntryContent, { kind: 'tool_call' }>;
 
@@ -56,6 +68,15 @@ const parseTaskNotification = (content: string): { toolUseId: string; status: st
   if (!content.startsWith('<task-notification>')) return null;
   const match = NOTIFICATION.exec(content);
   return match?.[1] && match[2] ? { toolUseId: match[1], status: match[2] } : null;
+};
+
+/** The SDK's task types, e.g. `local_agent`, `local_bash`, `monitor_mcp`, as the chat groups them. */
+const taskKind = (taskType: string | undefined): BackgroundTaskKind => {
+  if (taskType === undefined) return 'other';
+  if (taskType.includes('agent')) return 'agent';
+  if (taskType.includes('bash') || taskType.includes('shell')) return 'shell';
+  if (taskType.includes('monitor')) return 'monitor';
+  return 'other';
 };
 
 const stringOr = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
@@ -236,7 +257,13 @@ export class SdkNormalizer {
       case 'system':
         // Ambient tasks are housekeeping; they must not keep a session alive.
         if (msg.subtype === 'task_started' && !msg.skip_transcript && !msg.ambient) {
-          out.push({ type: 'task', taskId: msg.task_id, running: true });
+          const detail: TaskDetail = {
+            taskId: msg.task_id,
+            kind: taskKind(msg.task_type),
+            description: msg.description,
+            toolUseId: msg.tool_use_id ?? null,
+          };
+          out.push({ type: 'task', taskId: msg.task_id, running: true, detail });
           if (msg.tool_use_id !== undefined) {
             this.#updateStep(msg.tool_use_id, emitMain, (step) => ({
               ...step,
@@ -250,8 +277,15 @@ export class SdkNormalizer {
             this.#endRun(msg.tool_use_id, emitMain, msg.status, msg.usage);
           }
         } else if (msg.subtype === 'background_tasks_changed') {
-          const taskIds = msg.tasks.filter((t) => t.ambient !== true).map((t) => t.task_id);
-          out.push({ type: 'tasks', taskIds });
+          const details = msg.tasks
+            .filter((t) => t.ambient !== true)
+            .map((t): TaskDetail => ({
+              taskId: t.task_id,
+              kind: taskKind(t.task_type),
+              description: t.description,
+              toolUseId: null,
+            }));
+          out.push({ type: 'tasks', taskIds: details.map((t) => t.taskId), details });
         } else if (msg.subtype === 'compact_boundary') {
           out.push({ type: 'compacted', trigger: msg.compact_metadata.trigger });
         } else if (msg.subtype === 'session_state_changed') {

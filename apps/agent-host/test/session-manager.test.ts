@@ -352,6 +352,50 @@ describe('SessionManager', () => {
     }
   });
 
+  it('records the details of running background tasks', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    await t.send(agent.id, 'hi');
+    const session = await t.turnSent(0);
+    const listed = async (expected: readonly object[]): Promise<void> => {
+      await vi.waitFor(async () => {
+        const stored = await t.agentOf(agent.id);
+        expect(stored.backgroundTasks).toEqual(expected.map((e) => expect.objectContaining(e)));
+        expect(stored.backgroundJobs).toBe(expected.length);
+      });
+    };
+    const review = {
+      taskId: 'a',
+      kind: 'agent',
+      description: 'Review',
+      toolUseId: 'tu-1',
+    } as const;
+    session.emit(
+      { type: 'session', sessionId: 'sess-1' },
+      { type: 'task', taskId: 'a', running: true, detail: review },
+      // A release before the details sends ids only.
+      { type: 'task', taskId: 'b', running: true },
+    );
+    session.endTurn();
+    await listed([review, { taskId: 'b', kind: 'other', description: '', toolUseId: null }]);
+    session.emit({ type: 'task', taskId: 'b', running: false });
+    await listed([review]);
+    // The level signal keeps what the edges knew and adds tasks with their own details.
+    session.emit({
+      type: 'tasks',
+      taskIds: ['a', 'c'],
+      details: [
+        { taskId: 'a', kind: 'agent', description: 'Review', toolUseId: null },
+        { taskId: 'c', kind: 'shell', description: 'pnpm check', toolUseId: null },
+      ],
+    });
+    const check = { taskId: 'c', kind: 'shell', description: 'pnpm check', toolUseId: null };
+    await listed([review, check]);
+    // The CLI restarted: its set starts empty.
+    session.emit({ type: 'tasks', taskIds: [] });
+    await listed([]);
+  });
+
   it('shows an agent between turns as working while its background jobs run', async () => {
     const t = await setup();
     const agent = await t.newAgent();

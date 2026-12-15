@@ -24,6 +24,7 @@ import * as agentForkedFrom from './0022_agent_forked_from.ts';
 import * as machineReplicas from './0023_machine_replicas.ts';
 import * as projectPaths from './0024_project_paths.ts';
 import * as projectPaletteColor from './0025_project_palette_color.ts';
+import * as agentBackgroundTasks from './0026_agent_background_tasks.ts';
 
 /**
  * SQLite's migrations. Static record: the production build is bundled, so migrations cannot be read
@@ -56,4 +57,5 @@ export const migrations: Record<string, Migration> = {
   '0023_machine_replicas': machineReplicas,
   '0024_project_paths': projectPaths,
   '0025_project_palette_color': projectPaletteColor,
+  '0026_agent_background_tasks': agentBackgroundTasks,
 };

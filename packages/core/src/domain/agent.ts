@@ -1,4 +1,5 @@
-import { EMPTY_USAGE } from '@modelboard/shared';
+import { z } from 'zod';
+import { BackgroundTask, EMPTY_USAGE } from '@modelboard/shared';
 import type {
   Agent,
   AgentConfigFields,
@@ -25,6 +26,7 @@ export const buildAgent = (input: NewAgent, now: Timestamp): Agent => ({
   status: 'idle',
   turnStartedAt: null,
   backgroundJobs: 0,
+  backgroundTasks: [],
   lastActivityAt: null,
   usage: EMPTY_USAGE,
   context: null,
@@ -41,3 +43,19 @@ export const changesRuntimeConfig = (agent: Agent, fields: AgentConfigFields): b
   agent.model !== fields.model ||
   agent.effort !== fields.effort ||
   agent.account !== fields.account;
+
+const BackgroundTasks = z.array(BackgroundTask);
+
+/**
+ * The stored `background_tasks` column. Rows written by releases before it have none; details
+ * that don't parse are dropped, since `backgroundJobs` still counts the jobs.
+ */
+export const parseBackgroundTasks = (column: unknown): BackgroundTask[] => {
+  if (typeof column !== 'string') return [];
+  try {
+    const parsed = BackgroundTasks.safeParse(JSON.parse(column));
+    return parsed.success ? parsed.data : [];
+  } catch {
+    return [];
+  }
+};

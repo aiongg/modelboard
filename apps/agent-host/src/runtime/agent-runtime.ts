@@ -2,6 +2,7 @@ import type {
   AgentContext,
   AgentEntryDraft,
   AgentUsage,
+  BackgroundTaskKind,
   Effort,
   EntryId,
   InternalSummarizeInput,
@@ -22,6 +23,14 @@ export type EntryContent = DistributiveOmit<AgentEntryDraft, 'agentId' | 'create
 export type TurnResultContent = Extract<EntryContent, { kind: 'turn_result' }>;
 
 /** What a live session reports, already mapped from the SDK's messages. */
+/** What the session says about a background task as it starts. */
+export interface TaskDetail {
+  readonly taskId: string;
+  readonly kind: BackgroundTaskKind;
+  readonly description: string;
+  readonly toolUseId: string | null;
+}
+
 export type RuntimeOutput =
   | { type: 'session'; sessionId: string }
   /** Insert or replace the entry with this id. */
@@ -31,9 +40,9 @@ export type RuntimeOutput =
   /** The turn ended; its usage is this turn's share only. */
   | { type: 'turn_end'; entry: TurnResultContent }
   /** A background task (subagent, shell command, monitor) started or ended. */
-  | { type: 'task'; taskId: string; running: boolean }
+  | { type: 'task'; taskId: string; running: boolean; detail?: TaskDetail }
   /** Every background task running now; replaces what the edges above added up to. */
-  | { type: 'tasks'; taskIds: readonly string[] }
+  | { type: 'tasks'; taskIds: readonly string[]; details?: readonly TaskDetail[] }
   /**
    * The session started or finished working. Authoritative for when a turn is over, and the only
    * sign of a turn the session starts by itself (after a background task finished).

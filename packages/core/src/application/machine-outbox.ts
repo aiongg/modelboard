@@ -10,6 +10,7 @@ import type {
 import type { AgentMark, OutboxOp, Repositories } from '../domain/ports.ts';
 import { MARK_KINDS } from '../domain/ports.ts';
 import type { CoreDeps } from './deps.ts';
+import { parseBackgroundTasks } from '../domain/agent.ts';
 
 export interface ApplyOptions {
   /**
@@ -57,6 +58,7 @@ const runtimeOf = (row: Record<string, unknown>): AgentRuntimeFields | null => {
     status: status.data,
     turnStartedAt: text(row['turn_started_at']) as Timestamp | null,
     backgroundJobs: int(row['background_jobs']),
+    backgroundTasks: parseBackgroundTasks(row['background_tasks']),
     lastActivityAt: text(row['last_activity_at']) as Timestamp | null,
     usage: {
       inputTokens: int(row['input_tokens']),

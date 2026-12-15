@@ -78,6 +78,7 @@ const chat = async (title: string, taskId: TaskId | null = null): Promise<AgentI
     status: 'idle',
     turnStartedAt: null,
     backgroundJobs: 0,
+    backgroundTasks: [],
     lastActivityAt: null,
     usage: EMPTY_USAGE,
     context: null,
