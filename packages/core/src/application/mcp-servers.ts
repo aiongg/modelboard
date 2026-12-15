@@ -157,6 +157,8 @@ export const makeMcpServerUseCases = ({
       boardEvents.publishBoard({ type: 'mcp_servers.changed', projectId: existing.projectId });
     },
 
+    get: (id: string): Promise<McpServer | undefined> => repos.mcpServers.findById(id),
+
     /** Every server of every scope, or with a project, the ones in effect there. */
     async list(projectId?: ProjectId): Promise<McpServer[]> {
       const all = await repos.mcpServers.list();

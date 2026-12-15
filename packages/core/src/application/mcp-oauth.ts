@@ -1,13 +1,16 @@
 import { Timestamp } from '@modelboard/shared';
 import type { McpServer } from '@modelboard/shared';
 import { z } from 'zod';
-import type { Clock } from '../domain/ports.ts';
+import type { CoreDeps } from './deps.ts';
 import type { SecretUseCases } from './secrets.ts';
 
 /** The name of a server's `oauth` secret; unique, so it never clashes in the server's scope. */
 export const mcpOAuthSecretName = (serverId: string): string => `mcp-oauth.${serverId}`;
 
-/** OAuth client information as the authorization server registered it (RFC 7591). */
+/**
+ * OAuth client information as the authorization server registered it (RFC 7591). Fields the
+ * client library adds, such as the issuer it was registered with, are kept.
+ */
 const OAuthClient = z.looseObject({
   client_id: z.string().min(1),
   client_secret: z.string().optional(),
@@ -24,10 +27,6 @@ const OAuthTokens = z.looseObject({
 
 /** The JSON value of a server's `oauth` secret. */
 export const McpOAuthSecret = z.object({
-  /** The authorization server that registered the client and issued the tokens. */
-  authorizationServerUrl: z.string(),
-  /** The RFC 8707 resource indicator sent with every token request; null when none is used. */
-  resource: z.string().nullable(),
   client: OAuthClient,
   /** The redirect URI the client was registered with. */
   redirectUri: z.string(),
@@ -45,12 +44,10 @@ export type McpOAuthGrant = Omit<McpOAuthSecret, 'expiresAt'>;
  * (refresh); the values never leave these processes.
  */
 export const makeMcpOAuthTokens = ({
+  repos,
   secrets,
   clock,
-}: {
-  secrets: SecretUseCases;
-  clock: Clock;
-}) => ({
+}: Pick<CoreDeps, 'repos' | 'clock'> & { secrets: SecretUseCases }) => ({
   /** The secret's value, or undefined when it does not exist or does not parse. */
   async read(secretId: string): Promise<McpOAuthSecret | undefined> {
     const value = await secrets.revealById(secretId);
@@ -77,9 +74,13 @@ export const makeMcpOAuthTokens = ({
           ? null
           : (new Date(Date.parse(clock.now()) + expiresIn * 1000).toISOString() as Timestamp),
     };
+    // A secret of this name left by an interrupted sign-in would make the name clash.
+    const name = mcpOAuthSecretName(server.id);
+    const left = await repos.secrets.findByScopeName(server.projectId, name);
+    if (left && left.id !== secretId) await repos.secrets.remove(left.id);
     await secrets.set(secretId, {
       projectId: server.projectId,
-      name: mcpOAuthSecretName(server.id),
+      name,
       kind: 'oauth',
       value: JSON.stringify(stored),
     });

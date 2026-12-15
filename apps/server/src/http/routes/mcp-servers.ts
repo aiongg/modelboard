@@ -1,16 +1,18 @@
 import type { McpServerUseCases } from '@modelboard/core';
-import type { McpServerListResponse } from '@modelboard/shared';
-import { ProjectId, SetMcpServerInput } from '@modelboard/shared';
+import type { McpOAuthConnectResponse, McpServerListResponse } from '@modelboard/shared';
+import { McpOAuthConnectInput, ProjectId, SetMcpServerInput } from '@modelboard/shared';
 import { Router } from 'express';
 import { z } from 'zod';
+import type { McpOAuth } from '../mcp-oauth.ts';
+import { requestOrigin } from '../mcp-oauth.ts';
 import { parseWith } from '../validate.ts';
 
 /**
  * Mounted at /api/mcp-servers. Secret references go out as `{ secret: name }`; the route never
  * resolves them. `?projectId=` lists the servers in effect in that project. Each list carries the
- * statuses of its servers.
+ * statuses of its servers. `/:id/oauth/connect` starts a sign-in; `DELETE /:id/oauth` signs out.
  */
-export const mcpServersRouter = (mcpServers: McpServerUseCases): Router => {
+export const mcpServersRouter = (mcpServers: McpServerUseCases, oauth: McpOAuth): Router => {
   const router = Router();
 
   router.get('/', async (req, res) => {
@@ -40,5 +42,29 @@ export const mcpServersRouter = (mcpServers: McpServerUseCases): Router => {
     res.status(204).end();
   });
 
+  router.post('/:id/oauth/connect', async (req, res) => {
+    const id = parseWith(z.uuid(), req.params.id);
+    const { returnTo } = parseWith(McpOAuthConnectInput, req.body ?? {});
+    const origin = requestOrigin(req.get('origin'), req.protocol, req.get('host'));
+    const response: McpOAuthConnectResponse = {
+      authorizeUrl: await oauth.connect(id, returnTo, origin),
+    };
+    res.json(response);
+  });
+
+  router.delete('/:id/oauth', async (req, res) => {
+    await oauth.disconnect(parseWith(z.uuid(), req.params.id));
+    res.status(204).end();
+  });
+
+  return router;
+};
+
+/** `GET /api/mcp/oauth/callback`: the authorization server's redirect, checked by its state. */
+export const mcpOAuthCallbackRouter = (oauth: McpOAuth): Router => {
+  const router = Router();
+  router.get('/', async (req, res) => {
+    res.redirect(303, await oauth.callback(req.query));
+  });
   return router;
 };
