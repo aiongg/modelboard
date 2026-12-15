@@ -1,6 +1,7 @@
 import {
   apiPaths,
   CreateDirResponse,
+  DeleteProjectsResponse,
   ListDirsResponse,
   ListProjectsResponse,
   MetaResponse,
@@ -21,6 +22,10 @@ export const createHttpProjectGateway = (http: HttpClient): ProjectGateway => ({
   },
   async updateProject(id, patch) {
     return (await http.patch(apiPaths.project(id), patch, ProjectResponse)).project;
+  },
+  async deleteProjects(ids) {
+    const body = { ids: [...ids] };
+    return (await http.post(apiPaths.projectsDelete(), body, DeleteProjectsResponse)).projects;
   },
   listDirs: (path, machine = null) => http.on(machine).get(apiPaths.fsDirs(path), ListDirsResponse),
   async createDir(parent, name, machine = null) {

@@ -14,6 +14,7 @@ const ws = (id: string, path: string, tabIndex: number | null, lastOpenedAt: str
   path,
   key: 'WS',
   numberingProjectId: null,
+  deletedAt: null,
   taskKey: 'WS',
   color: 'blue',
   machineId: null,

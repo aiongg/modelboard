@@ -25,3 +25,14 @@ export const sortProjectRows = <R extends { label: string; folders: readonly Fol
       ),
     }))
     .sort((a, b) => byText(a.label, b.label));
+
+const count = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
+/** Why a project cannot be deleted now, or null when it can. */
+export const deleteBlock = (openTasks: number, runningChats: number): string | null => {
+  const reasons = [
+    ...(openTasks > 0 ? [count(openTasks, 'open task')] : []),
+    ...(runningChats > 0 ? [count(runningChats, 'running chat')] : []),
+  ];
+  return reasons.length > 0 ? reasons.join(', ') : null;
+};

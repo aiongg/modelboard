@@ -21,6 +21,7 @@ const gatewayOf = (projects: Project[]): ProjectGateway => ({
   listProjects: () => Promise.resolve(projects),
   openProject: vi.fn(),
   updateProject: vi.fn(),
+  deleteProjects: vi.fn(),
   listDirs: vi.fn(),
   createDir: vi.fn(),
 });
@@ -78,4 +79,34 @@ it('shows folders that share a remote as one project, starting chats in the hubâ
   // Separating the other machine's folder shows it again.
   store.links = { [there.id]: 'separate' };
   expect(store.shown).toHaveLength(2);
+});
+
+it('a deleted project shows nowhere but stays known, and comes back when deleting is refused', async () => {
+  const main = { ...project('/home/me/app', 0), deletedAt: null, remotes: [] } as Project;
+  const joined = { ...project('/home/me/app-2', 1), deletedAt: null, remotes: [] } as Project;
+  const deleteProjects = vi.fn<ProjectGateway['deleteProjects']>();
+  const gateway = { ...gatewayOf([main, joined]), deleteProjects };
+  deleteProjects.mockRejectedValueOnce(new Error('2 open tasks'));
+  deleteProjects.mockImplementationOnce((ids) =>
+    Promise.resolve(
+      ids.map(
+        (id) => ({ ...(id === main.id ? main : joined), open: false, deletedAt: now }) as Project,
+      ),
+    ),
+  );
+  const store = new ProjectsStore(gateway);
+  await store.load();
+  store.links = { [joined.id]: main.id };
+
+  await expect(store.deleteProject(main.id)).rejects.toThrow('2 open tasks');
+  expect(store.shown.map((p) => p.id)).toEqual([main.id]);
+  expect(store.tabs).toHaveLength(2);
+
+  await store.deleteProject(main.id);
+  expect(deleteProjects).toHaveBeenLastCalledWith([main.id, joined.id]);
+  expect(store.shown).toEqual([]);
+  expect(store.tabs).toEqual([]);
+  expect(store.recent).toEqual([]);
+  // Still known, so a search hit in its history resolves.
+  expect(store.all.get(main.id)?.path).toBe('/home/me/app');
 });

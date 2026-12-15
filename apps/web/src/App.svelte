@@ -300,6 +300,7 @@
   $effect(() => {
     projectsStore.links = settingsStore.settings.projectLinks;
   });
+  projectsStore.onRestored = (id) => settingsStore.update({ projectLinks: { [id]: 'separate' } });
   $effect(() => {
     projectsStore.machineNames = Object.fromEntries(machinesStore.list.map((m) => [m.id, m.name]));
   });

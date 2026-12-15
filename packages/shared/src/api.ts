@@ -102,6 +102,7 @@ export const apiPaths = {
   githubSummary: (projectId: ProjectId) => `/api/projects/${projectId}/github/summary`,
   projects: () => '/api/projects',
   project: (id: ProjectId) => `/api/projects/${id}`,
+  projectsDelete: () => '/api/projects/delete',
   projectBoard: (id: ProjectId) => `/api/projects/${id}/board`,
   projectFiles: (id: ProjectId, op: 'stat' | 'list' | 'content' | 'raw', path: string) =>
     `/api/projects/${id}/files/${op}?path=${encodeURIComponent(path)}`,
@@ -485,6 +486,16 @@ export type UpdateProjectPatch = z.infer<typeof UpdateProjectPatch>;
 
 export const ProjectResponse = z.object({ project: Project });
 export type ProjectResponse = z.infer<typeof ProjectResponse>;
+
+/**
+ * POST /api/projects/delete → 200 with the deleted projects. Deletes the folders of one project
+ * together, hiding them with their history; 409 with the reason while any has open tasks or
+ * running chats. Ids already deleted are skipped.
+ */
+export const DeleteProjectsInput = z.object({ ids: z.array(ProjectId).min(1).max(64) });
+export type DeleteProjectsInput = z.infer<typeof DeleteProjectsInput>;
+export const DeleteProjectsResponse = z.object({ projects: z.array(Project) });
+export type DeleteProjectsResponse = z.infer<typeof DeleteProjectsResponse>;
 
 /** GET /api/projects/:id/board */
 export const BoardSnapshotResponse = z.object({

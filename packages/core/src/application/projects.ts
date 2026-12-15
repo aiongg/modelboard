@@ -67,7 +67,8 @@ export const ensureOpenProject = async (
     repos.projects.list(),
   ]);
   if (byPath) {
-    const project = reopenProject(byPath, maxTab, now);
+    // A folder of a deleted project comes back as it is, history included.
+    const project = { ...reopenProject(byPath, maxTab, now), deletedAt: null };
     await repos.projects.update(project);
     return { project, created: false };
   }
@@ -89,6 +90,7 @@ export const ensureOpenProject = async (
     machineId,
     open: true,
     tabIndex: nextTabIndex(maxTab),
+    deletedAt: null,
     createdAt: now,
     lastOpenedAt: now,
   };
@@ -97,6 +99,16 @@ export const ensureOpenProject = async (
   await repos.boards.insert(board);
   return { project, created: true };
 };
+
+/** Chats of the project that are working now or waiting to; an idle or closed chat does not count. */
+const countRunning = async (repos: Repositories, projectId: ProjectId): Promise<number> =>
+  (await repos.agents.listByProject(projectId)).filter(
+    (a) =>
+      a.closedAt === null &&
+      (a.status === 'running' || a.status === 'queued' || a.status === 'awaiting_permission'),
+  ).length;
+
+const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
 export const makeProjectUseCases = ({ repos, tx, clock, ioOfMachine, events }: CoreDeps) => {
   const readRemotes = async (project: Project): Promise<string[]> => {
@@ -232,6 +244,51 @@ export const makeProjectUseCases = ({ repos, tx, clock, ioOfMachine, events }: C
         });
       }
       return withRemotes(updated);
+    },
+
+    /**
+     * Deletes projects, the folders of one project together: they are hidden, not erased, so
+     * closed tasks, transcripts and search keep working. Refused, with the reason, while any has
+     * open tasks or running chats. Ids already deleted are skipped, so a retry is harmless.
+     */
+    deleteProjects: async (ids: readonly ProjectId[]): Promise<Project[]> => {
+      const deleted: Project[] = [];
+      await tx.run(async (r) => {
+        deleted.length = 0;
+        const found: Project[] = [];
+        for (const id of ids) {
+          const existing = await r.projects.findById(id);
+          if (!existing) throw new NotFoundError('project', id);
+          if (existing.deletedAt === null) found.push(existing);
+        }
+        let openTasks = 0;
+        let running = 0;
+        for (const project of found) {
+          openTasks += (await r.tasks.listByProject(project.id, 'open')).length;
+          running += await countRunning(r, project.id);
+        }
+        const reasons = [
+          ...(openTasks > 0 ? [plural(openTasks, 'open task')] : []),
+          ...(running > 0 ? [plural(running, 'running chat')] : []),
+        ];
+        if (reasons.length > 0) {
+          throw new ConflictError('project', ids.join(','), reasons.join(', '));
+        }
+        const now = clock.now();
+        for (const project of found) {
+          const next = { ...closeProject(project), deletedAt: now };
+          await r.projects.update(next);
+          deleted.push(next);
+        }
+      });
+      const result = [...deleted];
+      for (const project of result) {
+        events.publish(project.id, {
+          type: 'project.upserted',
+          project: await withRemotes(project),
+        });
+      }
+      return result;
     },
 
     getBoardSnapshot: async (

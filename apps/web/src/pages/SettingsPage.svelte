@@ -9,6 +9,7 @@
     ProjectKey,
   } from '@modelboard/shared';
   import { untrack } from 'svelte';
+  import { SvelteMap } from 'svelte/reactivity';
   import Dialog from '../components/atoms/Dialog.svelte';
   import AccountsSettings from '../components/organisms/AccountsSettings.svelte';
   import AgentDefaultsSettings from '../components/organisms/AgentDefaultsSettings.svelte';
@@ -33,6 +34,7 @@
   } from '../lib/routing/routes.ts';
   import {
     getAccountsStore,
+    getChatActivityStore,
     getHubLinkStore,
     getLayoutStore,
     getMachinesStore,
@@ -41,9 +43,10 @@
     getPushStore,
     getRouter,
     getSettingsStore,
+    getTasksStore,
   } from '../lib/state/context.ts';
   import { quotaSources } from './agentChat.ts';
-  import { sortProjectRows } from './projectRows.ts';
+  import { deleteBlock, sortProjectRows } from './projectRows.ts';
   import { SETTINGS_SECTION_VIEWS } from './settingsSections.ts';
 
   interface Props {
@@ -65,6 +68,32 @@
   const accounts = getAccountsStore();
   const push = getPushStore();
   const projects = getProjectsStore();
+  const tasksStore = getTasksStore();
+  const chatActivity = getChatActivityStore();
+
+  /** Chats of each project row that are working now or waiting to. */
+  const runningByProject = $derived.by(() => {
+    const counts = new SvelteMap<ProjectId, number>();
+    for (const chat of chatActivity.chats) {
+      if (
+        chat.status === 'running' ||
+        chat.status === 'queued' ||
+        chat.status === 'awaiting_permission'
+      ) {
+        counts.set(chat.projectId, (counts.get(chat.projectId) ?? 0) + 1);
+      }
+    }
+    return counts;
+  });
+  const openTasksByProject = $derived.by(() => {
+    const counts = new SvelteMap<ProjectId, number>();
+    for (const task of tasksStore.open) {
+      counts.set(task.projectId, (counts.get(task.projectId) ?? 0) + 1);
+    }
+    return counts;
+  });
+  const sum = (ids: readonly ProjectId[], counts: ReadonlyMap<ProjectId, number>): number =>
+    ids.reduce((total, id) => total + (counts.get(id) ?? 0), 0);
 
   $effect(() => {
     if (current === 'notifications') void push.load();
@@ -224,6 +253,10 @@
             path: projects.pathOf(p),
             key: p.key,
             color: p.color,
+            deleteBlock: deleteBlock(
+              sum(projects.membersOf(p.id), openTasksByProject),
+              sum(projects.membersOf(p.id), runningByProject),
+            ),
             folders: projects.membersOf(p.id).flatMap((m) => {
               const folder = projects.all.get(m);
               return folder
@@ -246,6 +279,7 @@
         }}
         onSave={(id: ProjectId, patch: { key?: ProjectKey; color?: ProjectColor }) =>
           projects.edit(id, patch)}
+        onDelete={(id: ProjectId) => projects.deleteProject(id)}
       />
     {:else if current === 'machines'}
       <MachinesSettings
