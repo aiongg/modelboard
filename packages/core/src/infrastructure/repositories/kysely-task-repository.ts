@@ -1,5 +1,5 @@
 import type { KyselySearchRepository } from './kysely-search-repository.ts';
-import { Task, TaskId, taskPath } from '@modelboard/shared';
+import { DEFAULT_TASK_TITLE, Task, TaskId, taskPath } from '@modelboard/shared';
 import type { ProjectId, Timestamp } from '@modelboard/shared';
 import { sql } from 'kysely';
 import type { Insertable, Kysely, Selectable } from 'kysely';
@@ -288,5 +288,21 @@ export class KyselyTaskRepository implements TaskRepository {
   async update(task: Task): Promise<void> {
     await this.db.updateTable('tasks').set(updatable(task)).where('id', '=', task.id).execute();
     await this.search?.reindexTask(task.id);
+  }
+
+  async setTitleIfDefault(
+    id: TaskId,
+    title: string,
+    updatedAt: Timestamp,
+  ): Promise<Task | undefined> {
+    const done = await this.db
+      .updateTable('tasks')
+      .set({ title, updated_at: updatedAt })
+      .where('id', '=', id)
+      .where('title', '=', DEFAULT_TASK_TITLE)
+      .executeTakeFirst();
+    if (!done.numUpdatedRows) return undefined;
+    await this.search?.reindexTask(id);
+    return this.findById(id);
   }
 }

@@ -329,6 +329,8 @@ export interface TaskRepository {
   findByKey(projectKey: string, path: string): Promise<Task[]>;
   insert(task: Task): Promise<void>;
   update(task: Task): Promise<void>;
+  /** Sets the title only while it is the default, so a rename always wins; the task if changed. */
+  setTitleIfDefault(id: TaskId, title: string, updatedAt: Timestamp): Promise<Task | undefined>;
 }
 
 export interface TaskDependencyRepository {

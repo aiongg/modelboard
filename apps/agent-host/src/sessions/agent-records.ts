@@ -313,11 +313,22 @@ export class AgentRecords {
     return this.updateRuntime(id, () => ({ status }));
   }
 
-  /** Stores a generated title unless the agent was renamed, and publishes the agent if so. */
+  /**
+   * Stores a generated title unless the agent was renamed, and publishes the agent if so. The
+   * agent's task takes it too while the task still has the default title.
+   */
   setTitleIfDefault(id: AgentId, title: string): Promise<void> {
     return this.serial(id, async () => {
       const agent = await this.#repos.agents.setTitleIfDefault(id, title, this.#clock.now());
-      if (agent) this.#events.publish(agent.projectId, { type: 'agent.upserted', agent });
+      if (!agent) return;
+      this.#events.publish(agent.projectId, { type: 'agent.upserted', agent });
+      if (!agent.taskId) return;
+      const task = await this.#repos.tasks.setTitleIfDefault(
+        agent.taskId,
+        title,
+        this.#clock.now(),
+      );
+      if (task) this.#events.publish(task.projectId, { type: 'task.upserted', task });
     });
   }
 

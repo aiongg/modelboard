@@ -1,5 +1,6 @@
 import {
   DEFAULT_AGENT_TITLE,
+  DEFAULT_TASK_TITLE,
   EMPTY_USAGE,
   newAgentId,
   newAskId,
@@ -731,6 +732,21 @@ describe('task chats', () => {
       { sessionId: newAgentId(), messageId: newMessageId(), ...more },
       'owner',
     );
+
+  it('a generated title renames a default-titled chat and task, and no other task', async () => {
+    const fresh = await create(DEFAULT_TASK_TITLE);
+    const named = await create('Fix the stall');
+    const chat = await start(fresh.id, { message: { id: newMessageId(), text: 'Look at it' } });
+    const other = await start(named.id, { message: { id: newMessageId(), text: 'Look' } });
+    const { agents, tasks } = t.deps.repos;
+    for (const agent of [chat.agent, other.agent]) {
+      const titled = await agents.setTitleIfDefault(agent.id, 'Stall bug', agent.updatedAt);
+      expect(titled?.title).toBe('Stall bug');
+      await tasks.setTitleIfDefault(agent.taskId ?? fresh.id, 'Stall bug', agent.updatedAt);
+    }
+    expect((await tasks.findById(fresh.id))?.title).toBe('Stall bug');
+    expect((await tasks.findById(named.id))?.title).toBe('Fix the stall');
+  });
 
   it('starts a chat while another works, and a handoff continues one chat and closes it', async () => {
     const task = await create('Fix the stall');
