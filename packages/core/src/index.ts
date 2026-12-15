@@ -46,6 +46,8 @@ export type { SearchUseCases } from './application/search.ts';
 export type { SettingsUseCases } from './application/settings.ts';
 export { SPAWN_MAX } from './application/spawn-agents.ts';
 export type { SpawnAgents, SpawnAgentSpec } from './application/spawn-agents.ts';
+export { makeMachineImportUseCases } from './application/machine-import.ts';
+export type { MachineImportResult, MachineImportUseCases } from './application/machine-import.ts';
 export type { ProjectUseCases } from './application/projects.ts';
 export type { BriefChange, TaskUseCases } from './application/tasks.ts';
 export type { CatchupUseCases } from './application/catchups.ts';
@@ -140,3 +142,17 @@ export { KyselyMachineOutboxRepository } from './infrastructure/repositories/kys
 export { KyselyOutboxRepository } from './infrastructure/repositories/kysely-outbox-repository.ts';
 export { MARK_KINDS } from './domain/ports.ts';
 export type { RepositoryLogger } from './infrastructure/repositories/kysely-board-item-repository.ts';
+export {
+  parseSnapshot,
+  planProjectImport,
+  SNAPSHOT_TABLES,
+  snapshotLines,
+} from './domain/machine-snapshot.ts';
+export type {
+  IncomingProject,
+  MachineSnapshot,
+  ProjectImportPlan,
+  SnapshotHeader,
+  SnapshotRow,
+  SnapshotTableName,
+} from './domain/machine-snapshot.ts';

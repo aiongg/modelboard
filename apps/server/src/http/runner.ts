@@ -7,12 +7,15 @@ import {
   IO_PATH_SCOPE,
   ioPathArg,
   NotFoundError,
+  SNAPSHOT_TABLES,
+  snapshotLines,
   PathNotAllowedError,
   toWire,
   writeMachineAgent,
   writeMachineProject,
 } from '@modelboard/core';
 import type {
+  MachineSnapshot,
   AccountUseCases,
   Clock,
   FileUseCases,
@@ -24,8 +27,8 @@ import type {
   ProjectUseCases,
   TransactionRunner,
 } from '@modelboard/core';
-import { OutboxAckInput, RunnerLaunchInput, RunnerProjectInput } from '@modelboard/shared';
-import type { ListModelsResponse } from '@modelboard/shared';
+import { normalizeRemote, OutboxAckInput, RunnerLaunchInput, RunnerProjectInput } from '@modelboard/shared';
+import type { ListModelsResponse, Project, RunnerExportPreview } from '@modelboard/shared';
 import { Router } from 'express';
 import { z } from 'zod';
 import type { AgentHostClient } from '../agent-host/client.ts';
@@ -194,6 +197,77 @@ export const runnerRouter = (
       await writeMachineAgent(r, agent, clock.now());
     });
     res.status(204).end();
+  });
+
+  // What the move takes: a preview for the owner, and every row from one read transaction. The
+  // rows are read into memory inside the transaction and streamed after it, so a slow link never
+  // holds this machine's only database connection.
+  const remotesOf = async (project: Project): Promise<string[]> => {
+    try {
+      const urls = await io.fs.gitRemoteUrls(project.path);
+      return [...new Set(urls.map(normalizeRemote).filter((r): r is string => r !== null))];
+    } catch {
+      return [];
+    }
+  };
+  router.get('/export/preview', async (_req, res) => {
+    const read = await tx.run(async (r) => ({
+      schema: await r.snapshot.schemaVersion(),
+      outboxSeq: await r.snapshot.outboxSeq(),
+      projects: await r.projects.list(),
+      counts: Object.fromEntries(
+        await Promise.all(SNAPSHOT_TABLES.map(async (t) => [t.name, await r.snapshot.count(t.name)])),
+      ) as Record<string, number>,
+    }));
+    const preview: RunnerExportPreview = {
+      schema: read.schema,
+      outboxSeq: read.outboxSeq,
+      counts: read.counts,
+      projects: await Promise.all(
+        read.projects.map(async (p) => ({
+          id: p.id,
+          key: p.key,
+          path: p.path,
+          remotes: await remotesOf(p),
+        })),
+      ),
+    };
+    res.set('Cache-Control', 'no-store').json(preview);
+  });
+  router.get('/export', async (_req, res) => {
+    const snapshot = await tx.run(async (r): Promise<MachineSnapshot> => {
+      const outboxSeq = await r.snapshot.outboxSeq();
+      const schema = await r.snapshot.schemaVersion();
+      const rows = Object.fromEntries(
+        await Promise.all(SNAPSHOT_TABLES.map(async (t) => [t.name, await r.snapshot.rows(t.name)])),
+      ) as MachineSnapshot['rows'];
+      const counts = Object.fromEntries(SNAPSHOT_TABLES.map((t) => [t.name, rows[t.name].length]));
+      return { header: { type: 'header', version: 1, schema, outboxSeq, counts }, rows };
+    });
+    // The hub plans numbering by remote, which only this machine can read from its folders.
+    const remotes = new Map(
+      await Promise.all(
+        (await projects.list()).map(async (p) => [p.id, await remotesOf(p)] as const),
+      ),
+    );
+    snapshot.rows.projects = snapshot.rows.projects.map((row) => ({
+      ...row,
+      remotes: JSON.stringify(remotes.get(String(row['id']) as Project['id']) ?? []),
+    }));
+    res.status(200);
+    res.setHeader('content-type', 'application/x-ndjson');
+    res.setHeader('cache-control', 'no-store');
+    const lines = snapshotLines(snapshot);
+    for (let i = 0; i < lines.length; i += 500) {
+      if (!res.write(lines.slice(i, i + 500).join('\n') + '\n')) {
+        await new Promise<void>((resolve) => {
+          res.once('drain', resolve);
+          res.once('close', resolve);
+        });
+      }
+      if (res.destroyed) return;
+    }
+    res.end();
   });
 
   // The ports of this computer for the hub: files, git, GitHub and text search. A path must be

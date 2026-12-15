@@ -66,4 +66,12 @@ export class KyselyBoardSlotRepository implements BoardSlotRepository {
       .execute();
     return Number(result?.numDeletedRows ?? 0);
   }
+
+  async clearMachine(machineId: string): Promise<void> {
+    await this.db
+      .updateTable('board_slots')
+      .set({ machine_id: null })
+      .where('machine_id', '=', machineId)
+      .execute();
+  }
 }

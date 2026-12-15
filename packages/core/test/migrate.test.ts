@@ -100,4 +100,36 @@ describe('SQLite migrations', () => {
     `.execute(database.db);
     expect(last[0]?.name).toBe('0012_tasks');
   });
+
+  it('rebuild projects for per-machine paths and keep what points at them', async () => {
+    const database = open(join(dir, 'board.db'));
+    await runMigrations(database, '0023_machine_replicas');
+    await seed(database);
+    await sql`update projects set key = 'AL', next_task_number = 7`.execute(database.db);
+    await runMigrations(database);
+
+    const count = async (table: string): Promise<number> =>
+      (await sql<{ n: number }>`select count(*) as n from ${sql.table(table)}`.execute(database.db))
+        .rows[0]?.n ?? -1;
+    expect(await count('projects')).toBe(1);
+    expect(await count('boards')).toBe(1);
+    expect(await count('agents')).toBe(1);
+    expect(await count('workspaces')).toBe(1);
+    const { rows } = await sql<{ foreign_keys: number }>`pragma foreign_keys`.execute(database.db);
+    expect(rows[0]?.foreign_keys).toBe(1);
+    expect((await sql`pragma foreign_key_check`.execute(database.db)).rows).toEqual([]);
+    const { rows: kept } = await sql<{ next: number }>`
+      select next_task_number as next from projects
+    `.execute(database.db);
+    expect(kept[0]?.next).toBe(7);
+
+    const insert = (id: string, machine: string | null, key: string) =>
+      sql`
+        insert into projects (id, path, open, created_at, last_opened_at, key, machine_id)
+        values (${id}, '/srv/al', 1, 'a', 'a', ${key}, ${machine})
+      `.execute(database.db);
+    await expect(insert('p2', null, 'B1')).rejects.toThrow();
+    await insert('p2', 'mac', 'B1');
+    await expect(insert('p3', 'mac', 'B2')).rejects.toThrow();
+  });
 });

@@ -22,6 +22,7 @@ import { KyselyMachineOutboxRepository } from './repositories/kysely-machine-out
 import { KyselyOutboxRepository } from './repositories/kysely-outbox-repository.ts';
 import { KyselyProjectRepository } from './repositories/kysely-project-repository.ts';
 import { KyselySearchRepository } from './repositories/kysely-search-repository.ts';
+import { KyselySnapshotRepository } from './repositories/kysely-snapshot-repository.ts';
 import { KyselyTaskDependencyRepository } from './repositories/kysely-task-dependency-repository.ts';
 import { KyselyTaskEventRepository } from './repositories/kysely-task-event-repository.ts';
 import { KyselyTaskRepository } from './repositories/kysely-task-repository.ts';
@@ -52,6 +53,7 @@ export const createRepositories = (
     search,
     outbox: new KyselyOutboxRepository(db),
     machineOutbox: new KyselyMachineOutboxRepository(db),
+    snapshot: new KyselySnapshotRepository(db, search),
   };
 };
 

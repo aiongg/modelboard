@@ -45,6 +45,7 @@ import type {
   ProjectId,
 } from '@modelboard/shared';
 import type { StoredCatchup } from './catchup.ts';
+import type { SnapshotRow, SnapshotTableName } from './machine-snapshot.ts';
 
 export interface ProjectRepository {
   /** Newest lastOpenedAt first. */
@@ -380,6 +381,30 @@ export interface BoardSlotRepository {
   reservedIndexes(): Promise<Set<number>>;
   /** Empties the slots holding any of `refs`; returns how many it emptied. */
   remove(refs: readonly BoardSlotRef[]): Promise<number>;
+  /** Makes the slots that point at `machineId`'s rows point at this instance's. */
+  clearMachine(machineId: string): Promise<void>;
+}
+
+/** Whole rows of the tables a machine hands to the hub (`SNAPSHOT_TABLES`), by their columns. */
+export interface SnapshotRepository {
+  /** Every row of `table`, ordered by key. */
+  rows(table: SnapshotTableName): Promise<SnapshotRow[]>;
+  /** How many rows `table` has. */
+  count(table: SnapshotTableName): Promise<number>;
+  /** The last seq the outbox gave out, also after its rows were acked and deleted. */
+  outboxSeq(): Promise<number>;
+  /** How many migrations ran. */
+  schemaVersion(): Promise<number>;
+  /** The stored rows with the keys of `rows`. */
+  existing(table: SnapshotTableName, rows: readonly SnapshotRow[]): Promise<SnapshotRow[]>;
+  /** Inserts rows by their columns; a column a row lacks takes its default. */
+  insert(table: SnapshotTableName, rows: readonly SnapshotRow[]): Promise<void>;
+  /** Sets `column` of the rows of `table` with `id`. */
+  setColumn(
+    table: SnapshotTableName,
+    column: string,
+    values: readonly { id: string; value: unknown }[],
+  ): Promise<void>;
 }
 
 export interface SearchRepository {
@@ -449,6 +474,7 @@ export interface Repositories {
   search: SearchRepository;
   outbox: OutboxRepository;
   machineOutbox: MachineOutboxRepository;
+  snapshot: SnapshotRepository;
 }
 
 export interface TransactionRunner {

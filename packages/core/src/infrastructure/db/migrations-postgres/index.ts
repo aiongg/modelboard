@@ -15,6 +15,7 @@ import * as taskCatchups from './0020_task_catchups.ts';
 import * as agentBackgroundJobs from '../migrations/0021_agent_background_jobs.ts';
 import * as agentForkedFrom from '../migrations/0022_agent_forked_from.ts';
 import * as machineReplicas from './0023_machine_replicas.ts';
+import * as projectPaths from './0024_project_paths.ts';
 
 /**
  * PostgreSQL's migrations. The baseline creates what SQLite's 0001-0008 end in; later migrations
@@ -37,4 +38,5 @@ export const postgresMigrations: Record<string, Migration> = {
   '0021_agent_background_jobs': agentBackgroundJobs,
   '0022_agent_forked_from': agentForkedFrom,
   '0023_machine_replicas': machineReplicas,
+  '0024_project_paths': projectPaths,
 };
