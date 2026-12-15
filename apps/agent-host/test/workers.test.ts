@@ -410,6 +410,31 @@ describe('worker start', () => {
   });
 });
 
+describe('config changes', () => {
+  it('leave a line with the old and new model and effort, also when no worker runs', async () => {
+    const t = await setup();
+    const host = await t.startHost();
+    const change = async (patch: { model?: string; effort?: 'high' }) => {
+      const { before } = await t.useCases.agents.updateAgent(t.agent.id, patch);
+      const { model, effort, account } = before;
+      await host.supervisor.reloadConfig(t.agent.id, { before: { model, effort, account } });
+    };
+    await change({ model: 'opus', effort: 'high' });
+    // Picking the same model again changes nothing and writes nothing.
+    await change({ model: 'opus' });
+    const notices = host.events.flatMap(({ event }) =>
+      event.type === 'agent.entry' && event.entry.kind === 'notice' ? [event.entry] : [],
+    );
+    expect(notices).toHaveLength(1);
+    expect(notices[0]?.config).toEqual({
+      model: { from: t.agent.model, to: 'opus' },
+      effort: { from: t.agent.effort, to: 'high' },
+    });
+    expect(t.launcher.workers.size).toBe(0);
+    host.supervisor.close();
+  });
+});
+
 describe('HandoffScheduler', () => {
   it('asks a large, idle chat for one handoff per idle period, before its cache expires', async () => {
     const t = await setup();

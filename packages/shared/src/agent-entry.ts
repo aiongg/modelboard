@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { TokenUsage } from './agent.ts';
+import { Effort, ModelId, TokenUsage } from './agent.ts';
 import { ItemKind } from './board-item.ts';
 import { AgentId, EntryId, ItemId, PermissionRequestId } from './ids.ts';
 import { Timestamp } from './timestamps.ts';
@@ -181,8 +181,45 @@ export const TurnResultEntry = EntryBase.extend({
   costUsd: z.number().min(0),
 });
 
+/** What a change to the agent row's model or effort changed; a field that stayed is absent. */
+export const ConfigChange = z.object({
+  model: z.object({ from: ModelId, to: ModelId }).optional(),
+  effort: z.object({ from: Effort, to: Effort }).optional(),
+});
+export type ConfigChange = z.infer<typeof ConfigChange>;
+
 /** Model changed, interrupted, host restarted… */
-export const NoticeEntry = EntryBase.extend({ kind: z.literal('notice'), text: z.string() });
+export const NoticeEntry = EntryBase.extend({
+  kind: z.literal('notice'),
+  text: z.string(),
+  /** Set on the notice a model or effort change writes; `text` says the same in words. */
+  config: ConfigChange.optional(),
+});
+
+/** The model and effort an agent ran on, and the account. */
+export interface RunSettings {
+  readonly model: string;
+  readonly effort: Effort;
+  readonly account: string | null;
+}
+
+/** The model and effort change from `before` to `after`; null when neither changed. */
+export const configChange = (before: RunSettings, after: RunSettings): ConfigChange | null => {
+  const change: ConfigChange = {
+    ...(before.model !== after.model && { model: { from: before.model, to: after.model } }),
+    ...(before.effort !== after.effort && { effort: { from: before.effort, to: after.effort } }),
+  };
+  return change.model || change.effort ? change : null;
+};
+
+/** The change in words, for readers that do not know `config`: "Model: sonnet → opus". */
+export const configChangeText = (change: ConfigChange): string =>
+  [
+    change.model && `Model: ${change.model.from} → ${change.model.to}`,
+    change.effort && `Effort: ${change.effort.from} → ${change.effort.to}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
 /** Persisted transcript entry. Entries are appended, and updated in place by id. */
 export const AgentEntry = z.discriminatedUnion('kind', [

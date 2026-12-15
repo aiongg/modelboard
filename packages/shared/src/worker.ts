@@ -54,7 +54,7 @@ export const workerPaths = {
     `/worker/permissions/${encodeURIComponent(requestId)}`,
   /** GET: the worker's live tail, as WorkerLiveResponse. Version 1 workers answer 404. */
   live: () => '/worker/live',
-  /** The agent row changed (model, effort, account). */
+  /** The agent row changed (model, effort, account). Body: InternalConfigInput. */
   config: () => '/worker/config',
   /** The agent was stopped (its chat closed): end the turn and the session. */
   stop: () => '/worker/stop',

@@ -8,7 +8,12 @@ import type {
   Repositories,
   TranscriptReader,
 } from '@modelboard/core';
-import { AGENT_TITLE_MAX, DEFAULT_AGENT_TITLE, isHandoffTurn } from '@modelboard/shared';
+import {
+  AGENT_TITLE_MAX,
+  configChange,
+  DEFAULT_AGENT_TITLE,
+  isHandoffTurn,
+} from '@modelboard/shared';
 import type {
   AccountName,
   Agent,
@@ -20,6 +25,7 @@ import type {
   AskId,
   Effort,
   EntryId,
+  InternalConfigInput,
   InternalMessageInput,
   MessageSource,
   PermissionRequestId,
@@ -611,34 +617,44 @@ export class SessionManager {
     if (wasActive) await this.#notice(agentId, state, 'Stopped: the chat was closed.');
   }
 
-  /** The agent row's model, effort or account changed. */
-  async reloadConfig(agentId: AgentId): Promise<void> {
+  /**
+   * The agent row's model, effort or account changed. `input.before` stands in for what the
+   * worker knew when it has not read the row yet.
+   */
+  async reloadConfig(
+    agentId: AgentId,
+    input: InternalConfigInput = { before: null },
+  ): Promise<void> {
     const { records, logger } = this.#d;
     const agent = await records.get(agentId);
     const state = this.#state(agentId);
     await this.#ready(agentId, state);
-    const before = state.known;
+    const known = state.known;
     state.known = { model: agent.model, effort: agent.effort, account: agent.account };
+    const before = known ?? input.before;
     if (before === null) return;
-    const live = state.live;
-    if (agent.model !== before.model) {
-      await this.#notice(agentId, state, `Model changed to ${agent.model}.`);
-      if (live) {
-        await live.session.setModel(agent.model).catch((err: unknown) => {
-          logger.warn({ err, agentId }, 'setModel failed; the session restarts');
-          state.restartAfterTurn = true;
-        });
-      }
+    const change = configChange(before, agent);
+    if (change) {
+      await records.configNotice(agentId, change);
+      this.#scheduleConfirm(agentId, state);
     }
-    const changes: string[] = [];
-    if (agent.effort !== before.effort) changes.push(`Effort changed to ${agent.effort}.`);
     if (agent.account !== before.account) {
-      changes.push(`Account changed to ${agent.account ?? 'the active account'}.`);
+      await this.#notice(
+        agentId,
+        state,
+        `Account changed to ${agent.account ?? 'the active account'}.`,
+      );
     }
-    if (changes.length > 0) {
-      await this.#notice(agentId, state, changes.join(' '));
-      state.restartAfterTurn = true;
+    // Without a known config the worker has no session open on the old one.
+    if (known === null) return;
+    const live = state.live;
+    if (change?.model && live) {
+      await live.session.setModel(agent.model).catch((err: unknown) => {
+        logger.warn({ err, agentId }, 'setModel failed; the session restarts');
+        state.restartAfterTurn = true;
+      });
     }
+    if (change?.effort || agent.account !== known.account) state.restartAfterTurn = true;
     if (state.restartAfterTurn && state.phase === 'idle' && !state.unprompted) {
       state.restartAfterTurn = false;
       this.#closeLive(agentId, state);

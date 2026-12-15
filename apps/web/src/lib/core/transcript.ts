@@ -1,5 +1,6 @@
 import type {
   AgentEntry,
+  ConfigChange,
   AgentId,
   EntryId,
   ItemId,
@@ -155,6 +156,14 @@ export type TranscriptGroup =
       readonly id: string;
       readonly text: string;
       readonly tone: 'info' | 'error';
+    }
+  | {
+      /** The model or effort changed. */
+      readonly kind: 'config';
+      readonly id: string;
+      readonly change: ConfigChange;
+      /** ISO time of the change. */
+      readonly at: string;
     };
 
 export interface TranscriptInput {
@@ -378,7 +387,11 @@ export const groupTranscript = ({
         if (isStopHookFeedback(entry.text, 'user')) break;
         flushWritten();
         closeFold();
-        groups.push({ kind: 'notice', id: entry.id, text: entry.text, tone: 'info' });
+        groups.push(
+          entry.config
+            ? { kind: 'config', id: entry.id, change: entry.config, at: entry.createdAt }
+            : { kind: 'notice', id: entry.id, text: entry.text, tone: 'info' },
+        );
         endTurn();
         break;
       }

@@ -12,6 +12,7 @@
   import type { Attachment } from 'svelte/attachments';
   import { whenVisible } from '../../lib/actions/visible.ts';
   import { accountLabel as labelOf } from '../../lib/core/accounts.ts';
+  import { modelName } from '../../lib/core/modelLabel.ts';
   import { quotaWarning } from '../../lib/core/quota.ts';
   import { groupTranscript, hasTurns } from '../../lib/core/transcript.ts';
   import Icon from '../atoms/Icon.svelte';
@@ -201,6 +202,7 @@
     loading={!chat.loaded}
     variant="chat"
     agentTitle={chat.agentTitle}
+    modelName={(id: string) => modelName(chat.models, id)}
     sentChip={chat.sentChip}
     writtenChip={chat.writtenChip}
     onOpenItem={actions.onOpenItem}

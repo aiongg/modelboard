@@ -3,8 +3,9 @@
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import type { Effort, ModelOption } from '@modelboard/shared';
-  import { tick, type Snippet } from 'svelte';
+  import { onDestroy, tick, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
+  import { undoTarget, type RunChoice } from '../../lib/core/configUndo.ts';
   import { shortModelLabel } from '../../lib/core/modelLabel.ts';
   import ChipButton from '../atoms/ChipButton.svelte';
   import Icon from '../atoms/Icon.svelte';
@@ -21,6 +22,9 @@
 
   let { model, effort, models, blocked = null, onChange }: Props = $props();
 
+  /** How long "Switched to … · Undo" shows after a change. */
+  const UNDO_MS = 6000;
+
   /** Model ids listed in the menu itself, in this order; the rest are under Other. */
   const MAIN_MODELS = ['opus', 'fable', 'sonnet', 'haiku'];
 
@@ -35,6 +39,35 @@
   const mainModels = $derived(MAIN_MODELS.flatMap((id) => models.filter((m) => m.id === id)));
   const otherModels = $derived(models.filter((m) => !MAIN_MODELS.includes(m.id)));
   const otherCurrent = $derived(otherModels.find((m) => m.id === model));
+
+  /** What Undo restores, while its notice shows. */
+  let undo = $state<RunChoice | null>(null);
+  let undoTimer: ReturnType<typeof setTimeout> | undefined;
+  // Hidden once the agent is back on it, whoever changed it.
+  const showUndo = $derived(undo !== null && (undo.model !== model || undo.effort !== effort));
+
+  onDestroy(() => {
+    clearTimeout(undoTimer);
+  });
+
+  function change(patch: { model?: string; effort?: Effort }) {
+    undo = undoTarget({ model, effort }, patch, undo);
+    clearTimeout(undoTimer);
+    if (undo !== null) {
+      undoTimer = setTimeout(() => {
+        undo = null;
+      }, UNDO_MS);
+    }
+    onChange(patch);
+  }
+
+  function restore() {
+    if (undo === null) return;
+    const target = undo;
+    undo = null;
+    clearTimeout(undoTimer);
+    onChange({ model: target.model, effort: target.effort });
+  }
 
   function close() {
     open = false;
@@ -78,7 +111,7 @@
   function pickModel(next: ModelOption) {
     flyout = null;
     if (next.id === model) return;
-    onChange({
+    change({
       model: next.id,
       ...(!next.efforts.includes(effort) && { effort: next.defaultEffort }),
     });
@@ -108,7 +141,7 @@
         aria-pressed={option === effort}
         onclick={() => {
           flyout = null;
-          if (option !== effort) onChange({ effort: option });
+          if (option !== effort) change({ effort: option });
         }}
       >
         <span>{option}</span>
@@ -178,6 +211,12 @@
       <Icon icon={ChevronDown} size={12} />
     </ChipButton>
     {#if blocked !== null}<span class="blocked">{blocked}</span>{/if}
+    {#if showUndo && blocked === null}
+      <span class="undo" role="status">
+        <span class="switched">Switched to {displayName} · {effort}</span>
+        <button type="button" class="undo-button" onclick={restore}>Undo</button>
+      </span>
+    {/if}
   </span>
   <Popover {open} {anchor} above width="260px" label="Model and effort" flyouts onClose={close}>
     <div class="body">
@@ -226,9 +265,36 @@
     text-overflow: ellipsis;
   }
 
-  .anchor:has(.blocked) {
+  .anchor:has(.blocked, .undo) {
     align-items: center;
     gap: var(--space-1);
+  }
+
+  .undo {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-width: 0;
+    font-size: var(--text-xs);
+  }
+
+  .switched {
+    overflow: hidden;
+    color: var(--color-ink-muted);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .undo-button {
+    flex: none;
+    min-height: 2rem;
+    padding: 0 var(--space-2);
+    border: none;
+    background: none;
+    color: var(--color-accent);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
   }
 
   .blocked {
