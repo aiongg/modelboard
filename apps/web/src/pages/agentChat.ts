@@ -12,6 +12,7 @@ import {
 } from '@modelboard/shared';
 import type { AgentChatActions, AgentChatData } from '../components/types.ts';
 import { nowTimestamp } from '../lib/core/clock.ts';
+import { originalRun } from '../lib/core/originalRun.ts';
 import type { OutgoingMessage } from '../lib/core/transcript.ts';
 import type { AgentsStore } from '../lib/state/agentsStore.svelte.ts';
 import type { BoardStore } from '../lib/state/boardStore.svelte.ts';
@@ -131,6 +132,10 @@ export const agentChatData = (
     },
     get accounts() {
       return settings.of(machine()).accounts;
+    },
+    get originalRun() {
+      const agent = agents.get(id) ?? placeholder;
+      return originalRun(agents.entries.get(id) ?? NO_ENTRIES, agent);
     },
     get configBlocked() {
       return offline(machine());

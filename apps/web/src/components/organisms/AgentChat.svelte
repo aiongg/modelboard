@@ -306,6 +306,7 @@
     effort={agent.effort}
     models={chat.models}
     blocked={chat.configBlocked}
+    original={chat.originalRun}
     onChange={(patch: Partial<AgentConfigFields>) => {
       actions.onConfigure(patch);
     }}
