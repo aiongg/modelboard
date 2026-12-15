@@ -11,10 +11,7 @@ interface Folder {
  * Settings → Projects in alphabetical order of their labels, case-insensitive; the folders of a
  * combined project by machine, then path.
  */
-export const sortProjectRows = <
-  F extends Folder,
-  R extends { label: string; folders: readonly F[] },
->(
+export const sortProjectRows = <R extends { label: string; folders: readonly Folder[] }>(
   rows: readonly R[],
 ): R[] =>
   rows
