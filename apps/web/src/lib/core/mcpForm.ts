@@ -193,7 +193,11 @@ export const parseOAuthReturn = (search: string): OAuthReturn | null => {
   const result = params.get('oauth');
   if (result === 'connected') return { kind: 'connected', message: 'Signed in.' };
   if (result === 'error') {
-    return { kind: 'error', message: params.get('message') || 'Sign-in failed.' };
+    const message = params.get('message');
+    return {
+      kind: 'error',
+      message: message === null || message === '' ? 'Sign-in failed.' : message,
+    };
   }
   return null;
 };

@@ -107,7 +107,7 @@
   }
 
   function changeTransport() {
-    if (form && form.transport === 'stdio' && form.auth === 'oauth') form.auth = 'none';
+    if (form?.transport === 'stdio' && form.auth === 'oauth') form.auth = 'none';
   }
 
   $effect(() => {
