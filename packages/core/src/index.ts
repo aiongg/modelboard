@@ -44,6 +44,13 @@ export type { ItemUseCases } from './application/items.ts';
 export type { PushUseCases } from './application/push.ts';
 export { makeSecretUseCases } from './application/secrets.ts';
 export type { SecretUseCases } from './application/secrets.ts';
+export {
+  effectiveMcpServers,
+  makeMcpServerUseCases,
+  MissingSecretError,
+  resolveMcpServerSecrets,
+} from './application/mcp-servers.ts';
+export type { McpServerUseCases, ResolvedMcpServer } from './application/mcp-servers.ts';
 export { AesGcmSecretCipher } from './infrastructure/secret-cipher.ts';
 export { loadSecretKeyFile, secretKeyFilePath } from './infrastructure/secret-key-file.ts';
 export type { SecretKeyRing } from './infrastructure/secret-key-file.ts';

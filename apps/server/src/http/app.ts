@@ -3,6 +3,7 @@ import type {
   BoardSlotUseCases,
   GithubSummaryUseCases,
   HistoryUseCases,
+  McpServerUseCases,
   OutboxRepository,
   ProjectRepository,
   SecretUseCases,
@@ -54,6 +55,7 @@ import { healthHandler, metaRouter } from './routes/meta.ts';
 import { mockupFrameHandler } from './routes/mockup-frame.ts';
 import { claudeAccountsRouter } from './routes/claude-accounts.ts';
 import { pushRouter } from './routes/push.ts';
+import { mcpServersRouter } from './routes/mcp-servers.ts';
 import { secretsRouter } from './routes/secrets.ts';
 import { settingsRouter } from './routes/settings.ts';
 import { projectsRouter } from './routes/projects.ts';
@@ -72,6 +74,8 @@ export interface AppDeps {
   pushNotifier: PushNotifier;
   /** Encrypted credentials: written through `/api/secrets`, never read back. */
   secrets: SecretUseCases;
+  /** MCP servers: written through `/api/mcp-servers`; secret references stay references. */
+  mcpServers: McpServerUseCases;
   chatActivity: ChatActivityFeed;
   host: AgentHostClient;
   meta: MetaResponse;
@@ -108,6 +112,7 @@ export const createApp = ({
   hub,
   pushNotifier,
   secrets,
+  mcpServers,
   chatActivity,
   host,
   meta,
@@ -195,6 +200,7 @@ export const createApp = ({
   api.use('/board', boardRouter(boardSlots, hub));
   api.use('/push', pushRouter(useCases.push, pushNotifier));
   api.use('/secrets', secretsRouter(secrets));
+  api.use('/mcp-servers', mcpServersRouter(mcpServers));
   api.use(settingsRouter(useCases.settings, host));
   api.use('/claude-accounts', claudeAccountsRouter(accounts));
   api.use((req, _res, next) => {

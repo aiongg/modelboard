@@ -394,7 +394,7 @@
         void boardSlotsStore.load();
       },
       onMessage: (event) => {
-        boardSlotsStore.replace(event.slots);
+        if (event.type === 'board.slots') boardSlotsStore.replace(event.slots);
       },
     });
     return () => {

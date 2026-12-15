@@ -167,6 +167,26 @@ export interface SecretsTable {
   updated_at: string;
 }
 
+export interface McpServersTable {
+  id: string;
+  project_id: string | null;
+  name: string;
+  transport: string;
+  command: string | null;
+  /** JSON array of strings. */
+  args: string;
+  url: string | null;
+  /** JSON object of literal or `{ secret }` values. */
+  env: string;
+  headers: string;
+  auth: string;
+  oauth_secret_id: string | null;
+  /** 0 or 1. */
+  enabled: number;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface TasksTable {
   id: string;
   project_id: string;
@@ -312,6 +332,7 @@ export interface Database {
   github_summaries: GithubSummariesTable;
   push_subscriptions: PushSubscriptionsTable;
   secrets: SecretsTable;
+  mcp_servers: McpServersTable;
   tasks: TasksTable;
   task_dependencies: TaskDependenciesTable;
   asks: AsksTable;
