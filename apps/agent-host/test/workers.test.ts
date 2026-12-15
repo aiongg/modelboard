@@ -415,9 +415,12 @@ describe('config changes', () => {
     const t = await setup();
     const host = await t.startHost();
     const change = async (patch: { model?: string; effort?: 'high' }) => {
-      const { before } = await t.useCases.agents.updateAgent(t.agent.id, patch);
-      const { model, effort, account } = before;
-      await host.supervisor.reloadConfig(t.agent.id, { before: { model, effort, account } });
+      const { agent, before } = await t.useCases.agents.updateAgent(t.agent.id, patch);
+      const settings = ({ model, effort, account }: typeof agent) => ({ model, effort, account });
+      await host.supervisor.reloadConfig(t.agent.id, {
+        before: settings(before),
+        after: settings(agent),
+      });
     };
     await change({ model: 'opus', effort: 'high' });
     // Picking the same model again changes nothing and writes nothing.

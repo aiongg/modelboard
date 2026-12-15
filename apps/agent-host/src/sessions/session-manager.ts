@@ -623,7 +623,7 @@ export class SessionManager {
    */
   async reloadConfig(
     agentId: AgentId,
-    input: InternalConfigInput = { before: null },
+    input: InternalConfigInput = { before: null, after: null },
   ): Promise<void> {
     const { records, logger } = this.#d;
     const agent = await records.get(agentId);

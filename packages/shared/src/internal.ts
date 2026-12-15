@@ -121,15 +121,19 @@ export const InternalMessageInput = MessageFields.extend({
 export type InternalMessageInput = z.infer<typeof InternalMessageInput>;
 
 /** POST /internal/agents/:id/permissions/:requestId */
+const RunSettingsInput = z.object({
+  model: ModelId,
+  effort: Effort,
+  account: AccountName.nullable(),
+});
+
 /**
- * The agent row's model, effort and account before the change, for the transcript's line about
- * it. Also the body of `workerPaths.config()`. Null when the sender did not know them.
+ * The agent row's model, effort and account before and after the change, for the transcript's
+ * line about it. Also the body of `workerPaths.config()`. Null when the sender did not know them.
  */
 export const InternalConfigInput = z.object({
-  before: z
-    .object({ model: ModelId, effort: Effort, account: AccountName.nullable() })
-    .nullable()
-    .default(null),
+  before: RunSettingsInput.nullable().default(null),
+  after: RunSettingsInput.nullable().default(null),
 });
 export type InternalConfigInput = z.infer<typeof InternalConfigInput>;
 
