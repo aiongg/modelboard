@@ -2,6 +2,7 @@ import Bell from '@lucide/svelte/icons/bell';
 import Bot from '@lucide/svelte/icons/bot';
 import Clock from '@lucide/svelte/icons/clock';
 import LayoutGrid from '@lucide/svelte/icons/layout-grid';
+import Plug from '@lucide/svelte/icons/plug';
 import Laptop from '@lucide/svelte/icons/laptop';
 import FolderKanban from '@lucide/svelte/icons/folder-kanban';
 import UserRound from '@lucide/svelte/icons/user-round';
@@ -14,6 +15,7 @@ const SECTION_VIEWS: Record<SettingsSection, Omit<SettingsSectionView, 'id'>> = 
   idle: { label: 'Idle chats and handoff', icon: Clock },
   board: { label: 'Board', icon: LayoutGrid },
   projects: { label: 'Projects', icon: FolderKanban },
+  mcp: { label: 'MCP', icon: Plug },
   machines: { label: 'Machines', icon: Laptop },
   notifications: { label: 'Notifications', icon: Bell },
 };

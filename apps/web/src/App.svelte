@@ -48,6 +48,7 @@
     setDevicePrefsStore,
     setLayoutStore,
     setHubLinkStore,
+    setMcpStore,
     setPushStore,
     setMachinesStore,
     setPairingStore,
@@ -78,6 +79,8 @@
   import { LayoutStore } from './lib/state/layoutStore.svelte.ts';
   import { createHttpPushGateway } from './lib/api/httpPushGateway.ts';
   import { createBrowserPushDevice } from './lib/realtime/browserPushDevice.ts';
+  import { McpStore } from './lib/state/mcpStore.svelte.ts';
+  import { createHttpMcpGateway } from './lib/api/httpMcpGateway.ts';
   import { PushStore } from './lib/state/pushStore.svelte.ts';
   import { HubLinkStore } from './lib/state/hubLinkStore.svelte.ts';
   import { MachinesStore } from './lib/state/machinesStore.svelte.ts';
@@ -187,6 +190,7 @@
   const pairingStore = new PairingStore(machineGateway, machinesStore);
   const hubLinkStore = new HubLinkStore(createHttpHubLinkGateway(http));
   const pushStore = new PushStore(createHttpPushGateway(http), createBrowserPushDevice());
+  const mcpStore = new McpStore(createHttpMcpGateway(http));
   const commandsStore = new CommandsStore(createHttpCommandGateway(http));
   const githubStore = new GithubStore(createHttpGithubGateway(http));
   // For requests that may take long: history search, and accounts, whose sign-in waits on the CLI.
@@ -312,6 +316,7 @@
   setPairingStore(pairingStore);
   setHubLinkStore(hubLinkStore);
   setPushStore(pushStore);
+  setMcpStore(mcpStore);
   setDevicePrefsStore(devicePrefsStore);
   setRouter(router);
   setHistoryStore(historyStore);
