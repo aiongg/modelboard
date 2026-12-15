@@ -73,7 +73,10 @@ it('creates a new task, and starts a chat, in the chosen machine’s folder', ()
   const settingsOf: unknown[] = [];
   const placed: unknown[] = [];
   const deps = {
-    projects: { machineOf: (id: unknown) => (id === onM2 ? 'm2' : null) },
+    projects: {
+      machineOf: (id: unknown) => (id === onM2 ? 'm2' : null),
+      computerOf: (id: unknown) => (id === onM2 ? 'm2' : null),
+    },
     settings: {
       of: (machine: unknown) => {
         settingsOf.push(machine);
@@ -123,7 +126,7 @@ it('starts a new task with the model and effort chosen on the screen', () => {
 it('starts a chat with the model and effort chosen on the screen', () => {
   let defaults: unknown;
   const deps = {
-    projects: { folderFor: (id: unknown) => id, machineOf: () => null },
+    projects: { folderFor: (id: unknown) => id, machineOf: () => null, computerOf: () => null },
     settings: {
       of: () => ({
         settings: { defaultModel: 'opus', defaultEffort: 'high', defaultAccount: 'a' },
