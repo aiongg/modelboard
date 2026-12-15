@@ -8,6 +8,7 @@ import {
   type MachineId,
   type MessageAttachment,
   type ProjectId,
+  taskKey,
 } from '@modelboard/shared';
 import type { AgentChatActions, AgentChatData } from '../components/types.ts';
 import { nowTimestamp } from '../lib/core/clock.ts';
@@ -16,10 +17,26 @@ import type { AgentsStore } from '../lib/state/agentsStore.svelte.ts';
 import type { BoardStore } from '../lib/state/boardStore.svelte.ts';
 import type { CommandsStore } from '../lib/state/commandsStore.svelte.ts';
 import type { MachinesStore } from '../lib/state/machinesStore.svelte.ts';
+import type { ProjectsStore } from '../lib/state/projectsStore.svelte.ts';
 import type { MachineSettings, SettingsStore } from '../lib/state/settingsStore.svelte.ts';
+import type { TasksStore } from '../lib/state/tasksStore.svelte.ts';
 import type { UploadsStore } from '../lib/state/uploadsStore.svelte.ts';
 import type { AgentUploadActions } from './fileUploads.ts';
 import { draftChipView, sentChipView, writtenChipView, type WrittenLookup } from './itemChips.ts';
+
+/**
+ * How a chat names another agent that messaged it: a task's session by its task's key and title
+ * ("MB-40.53 Fix the login"), any other agent by its title; null when it is not known here.
+ */
+export const senderTitle =
+  (agents: AgentsStore, tasks: TasksStore, projects: ProjectsStore) =>
+  (id: AgentId): string | null => {
+    const taskId = tasks.agent(id)?.taskId ?? agents.get(id)?.taskId ?? null;
+    const task = taskId === null ? undefined : tasks.task(taskId);
+    if (!task) return agents.get(id)?.title ?? null;
+    const key = projects.taskKeyOf(task.projectId);
+    return key ? `${taskKey(key, task)} ${task.title}` : task.title;
+  };
 
 const NO_ENTRIES: readonly AgentEntry[] = [];
 const NO_MESSAGES: readonly OutgoingMessage[] = [];
@@ -70,6 +87,7 @@ export const agentChatData = (
   machine: () => MachineId | null = () => null,
   machineName: (machine: MachineId | null) => string = () => 'another machine',
   offline: (machine: MachineId | null) => string | null = () => null,
+  agentTitle: (other: AgentId) => string | null = (other) => agents.get(other)?.title ?? null,
 ): AgentChatData => {
   const placeholder = placeholderAgent(id, projectId, settings.of(machine()));
   return {
@@ -127,7 +145,7 @@ export const agentChatData = (
         from: shared.machine === here ? null : machineName(shared.machine),
       };
     },
-    agentTitle: (other) => agents.get(other)?.title ?? null,
+    agentTitle,
     get coldLimits() {
       return settings.settings;
     },

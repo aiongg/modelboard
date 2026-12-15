@@ -3,6 +3,7 @@ import type {
   AgentId,
   EntryId,
   MessageId,
+  MessageSource,
   PermissionRequestId,
   Timestamp,
 } from '@modelboard/shared';
@@ -488,6 +489,47 @@ describe('rekeyEntries', () => {
       ['r1', 3],
       ['r2', 9],
     ]);
+  });
+});
+
+describe('messages from other agents', () => {
+  it('fold as received messages with their sender and without quote markers', () => {
+    const fromAgent = (id: string, body: string, source: MessageSource): AgentEntry => ({
+      ...(user(id, body) as Extract<AgentEntry, { kind: 'user_message' }>),
+      source,
+    });
+    const other = '00000000-0000-4000-8000-000000000002' as AgentId;
+    const peer: MessageSource = {
+      agentId: other,
+      peer: { machineId: 'm2', machineName: 'Studio', title: 'Builder' },
+    };
+    const groups = groupTranscript({
+      entries: [
+        user('mine', 'Ship it'),
+        done('d1'),
+        fromAgent(
+          'p',
+          '[agent message x1 start: from the agent "Lead" on this computer.]\nBuilt on main.\n[agent message x1 end]',
+          peer,
+        ),
+        done('d2'),
+        fromAgent(
+          'u',
+          'Updates on sub-tasks of your task:\n- MB-40.53 "Fix the login": done: merged\n\nRead one with task_read.',
+          { agentId: other, agentSend: true },
+        ),
+        done('d3'),
+      ],
+    });
+    expect(groups.map((g) => g.kind)).toEqual(['user', 'received', 'received']);
+    expect(groups[0]).toMatchObject({ kind: 'user', text: 'Ship it', source: 'user' });
+    expect(groups[1]).toMatchObject({ text: 'Built on main.', from: null, source: peer });
+    expect(groups[2]).toMatchObject({
+      text: expect.stringContaining('- MB-40.53 "Fix the login": done: merged') as unknown,
+      from: 'MB-40.53 Fix the login',
+      at: createdAt,
+      delivery: 'delivered',
+    });
   });
 });
 
