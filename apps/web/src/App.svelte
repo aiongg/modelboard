@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { MachineId } from '@modelboard/shared';
+  import type { AgentId, MachineId } from '@modelboard/shared';
   import { onDestroy, untrack } from 'svelte';
   import { z } from 'zod';
   import { createHttpAgentGateway } from './lib/api/httpAgentGateway.ts';
@@ -32,6 +32,7 @@
   import { RealtimeSync } from './lib/realtime/realtimeSync.ts';
   import { retryLater } from './lib/realtime/retryLater.ts';
   import { onWake } from './lib/realtime/wake.ts';
+  import { machineChanges, type MachineSeen } from './lib/core/machineChanges.ts';
   import { browserHistory, Router } from './lib/routing/router.svelte.ts';
   import { AccountsStore } from './lib/state/accountsStore.svelte.ts';
   import { AgentsStore } from './lib/state/agentsStore.svelte.ts';
@@ -112,6 +113,7 @@
 
   const MACHINE_POLL_MS = 120_000;
   const MACHINE_POLL_OFFLINE_MS = 20_000;
+  const MACHINE_POLL_MOVING_MS = 2_000;
   /**
    * A meaning search may take 20 s before it falls back to keywords; an account's sign-in may
    * wait 30 s for the CLI.
@@ -215,10 +217,15 @@
     onChanged: (machine) =>
       void (machine === null ? settingsStore.load() : settingsStore.loadMachine(machine)),
   });
-  // Offline machines are skipped, so they never hold up the others.
+  // Offline machines are skipped, so they never hold up the others. History and usage ask the
+  // hub with `?machine=` for a machine whose data it holds; search finds its data in the hub's.
   const onlineMachines = () => [
     null,
     ...machinesStore.list.filter((m) => m.online).map((m) => m.id),
+  ];
+  const onlineInstances = () => [
+    null,
+    ...machinesStore.instances.filter((m) => m.online).map((m) => m.id),
   ];
   const historyStore = new HistoryStore(
     historyGateway,
@@ -229,7 +236,7 @@
     createHttpSearchGateway(http, machineRouter),
     historyGateway,
     {
-      machines: onlineMachines,
+      machines: onlineInstances,
     },
   );
   const usageStore = new UsageStore(
@@ -395,9 +402,13 @@
     });
   });
 
+  // The hub's own feeds run while signed in, and connect again when the hub takes over a
+  // machine's data, so their snapshots bring its tasks and chats.
+  const hubFeeds = $derived(signedIn ? `held: ${machinesStore.held.join(' ')}` : null);
+
   // Every project's chat activity, for the navigation; each (re)connect sends all of it.
   $effect(() => {
-    if (!signedIn) return;
+    if (hubFeeds === null) return;
     const feed = connectChatActivity((chats, projects) => {
       chatActivityStore.replace(chats);
       projectsStore.applyListed(null, projects);
@@ -409,7 +420,7 @@
 
   // Every project's tasks and chats on this instance, and the board, for the side nav and board.
   $effect(() => {
-    if (!signedIn) return;
+    if (hubFeeds === null) return;
     const feed = connectTaskFeed({
       onOpen: () => {
         pendingWrites.retryNow();
@@ -434,9 +445,15 @@
   });
 
   // Other machines: their projects, settings and chat activity. Each loads on its own, so a
-  // slow or offline machine never holds up this instance's.
-  const machineIds = $derived(machinesStore.list.map((m) => m.id).join(' '));
-  let wasOnline = new Map<MachineId, boolean>();
+  // slow or offline machine never holds up this instance's. A machine whose data the hub holds
+  // has none of its own: the hub's listings, feeds and paths carry it.
+  const machineIds = $derived(machinesStore.instances.map((m) => m.id).join(' '));
+  let seen = new Map<MachineId, MachineSeen>();
+  /** An unsent message to an agent on `machine`'s computer, or one whose agent isn't known here. */
+  const onComputer = (machine: MachineId) => (agentId: AgentId) => {
+    const projectId = agentsStore.agents.get(agentId)?.projectId;
+    return projectId === undefined || projectsStore.computerOf(projectId) === machine;
+  };
   $effect(() => {
     const list = machinesStore.list;
     if (!signedIn || !machinesStore.attempted) return;
@@ -445,29 +462,37 @@
         projectsStore.machinesSettled();
         return;
       }
-      projectsStore.setMachines(list.map((m) => m.id));
-      for (const id of wasOnline.keys()) {
-        if (!list.some((m) => m.id === id)) {
-          chatActivityStore.drop(id);
-          tasksStore.drop(id);
-          asksStore.drop(id);
-        }
+      // First, so writes retried below go to the hub under the same ids.
+      machineRouter.setHeld(machinesStore.held);
+      const changes = machineChanges(seen, list);
+      projectsStore.setMachines(machinesStore.instances.map((m) => m.id));
+      for (const id of [...changes.gone, ...changes.held]) {
+        chatActivityStore.drop(id);
+        tasksStore.drop(id);
+        asksStore.drop(id);
       }
+      if (changes.held.length > 0 && seen.size > 0) void projectsStore.load();
       const listings: Promise<void>[] = [];
-      for (const machine of list) {
-        const before = wasOnline.get(machine.id);
-        const back = before === false && machine.online;
-        if (before === undefined || back) {
-          listings.push(projectsStore.loadMachine(machine.id));
-          void settingsStore.loadMachine(machine.id);
-        }
-        if (back) {
-          saveQueue.retryNow();
-          uploadsStore.retryFailed();
+      for (const id of changes.load) {
+        listings.push(projectsStore.loadMachine(id));
+        void settingsStore.loadMachine(id);
+      }
+      for (const machine of changes.back) {
+        saveQueue.retryNow();
+        uploadsStore.retryFailed();
+        if (machine.mode === 'runner') {
+          // The hub's streams stayed up while the machine was away, so nothing resynced.
+          pendingWrites.retryNow();
+          agentsStore.retryUnsent(onComputer(machine.id));
+          for (const project of projectsStore.all.values()) {
+            if (projectsStore.computerOf(project.id) === machine.id) agentsStore.resync(project.id);
+          }
+          tasksStore.reloadDetails();
+        } else {
           agentsStore.retryUnsent((id) => machineRouter.machineOf(id) === machine.id);
         }
       }
-      wasOnline = new Map(list.map((m) => [m.id, m.online]));
+      seen = new Map(list.map((m) => [m.id, m]));
       if (!projectsStore.settled) {
         void Promise.all(listings).then(() => {
           projectsStore.machinesSettled();
@@ -508,16 +533,18 @@
   });
 
   // The list asks every machine whether it answers; while one doesn't, it is asked more often,
-  // to notice its return.
+  // to notice its return, and while a move runs, to show its progress.
   $effect(() => {
     if (!signedIn) return;
     const offline = machinesStore.list.some((m) => !m.online);
-    const timer = setInterval(
-      () => {
-        if (document.visibilityState === 'visible') void machinesStore.load();
-      },
-      offline ? MACHINE_POLL_OFFLINE_MS : MACHINE_POLL_MS,
-    );
+    const every = machinesStore.moving
+      ? MACHINE_POLL_MOVING_MS
+      : offline
+        ? MACHINE_POLL_OFFLINE_MS
+        : MACHINE_POLL_MS;
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') void machinesStore.load();
+    }, every);
     return () => {
       clearInterval(timer);
     };

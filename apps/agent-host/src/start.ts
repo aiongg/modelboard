@@ -95,6 +95,14 @@ export interface StartAgentHostOptions {
   onTaskSignal?: (agentId: AgentId, signal: WorkerTaskSignal) => void;
   /** Tests: called after a machine's `worker_exited` op was applied and its agent's task told. */
   onWorkerExited?: (agentId: AgentId, deniedRequests: string[]) => void;
+  /**
+   * Called once the `restart` command (`internalPaths.restart`) stopped this host, leaving its
+   * workers running: `main` exits for the service manager to start it again. Without it the
+   * command is refused.
+   */
+  onRestart?: () => void;
+  /** Tests: the protocol version an in-process worker reports, to stand in for earlier releases. */
+  inProcessProtocol?: (agentId: AgentId) => number | undefined;
 }
 
 export interface AgentHost {
@@ -192,6 +200,10 @@ export const startAgentHost = async (
   });
   // Refreshes a stopped host left marked as running will never end.
   if (!runner) await catchups.clearRefreshes();
+  const protocolOf = (agentId: AgentId): { protocolVersion?: number } => {
+    const protocolVersion = options.inProcessProtocol?.(agentId);
+    return protocolVersion === undefined ? {} : { protocolVersion };
+  };
   const inProcess =
     config.workerMode === 'inprocess'
       ? new InProcessWorkerLauncher((agentId, socketPath) =>
@@ -209,6 +221,7 @@ export const startAgentHost = async (
             idleTimeoutMs: config.idleTimeoutMs,
             defaultConfigDir: config.defaultClaudeConfigDir,
             runnerModeFile: config.runnerModeFile,
+            ...protocolOf(agentId),
           }),
         )
       : null;
@@ -376,6 +389,7 @@ export const startAgentHost = async (
     if ('event' in hostEvent) onTaskEvent(hostEvent.event);
   });
 
+  let stopped: Promise<void> | null = null;
   const link = createLinkServer({
     commands: supervisor,
     models: () => models.list(),
@@ -391,6 +405,20 @@ export const startAgentHost = async (
       if ('event' in hostEvent) onTaskEvent(hostEvent.event);
     },
     catchupRefresh: (taskId) => catchups.refresh(taskId),
+    ...(options.onRestart && {
+      restart: () => {
+        const onRestart = options.onRestart;
+        logger.info('restarting; agent workers keep running');
+        void (stopped ??= stop(true)).then(
+          () => onRestart?.(),
+          (err: unknown) => {
+            logger.error({ err }, 'stopping for the restart failed');
+            onRestart?.();
+          },
+        );
+      },
+    }),
+    preRunnerWorkers: (stopIdle) => supervisor.preRunnerWorkers(stopIdle),
     forkTranscript: async (agentId) => {
       const machineId = remote ? (await repos.agents.machineOf([agentId])).get(agentId) : null;
       // A fork of a machine's agent is written where its session files are: on the machine.
@@ -447,8 +475,8 @@ export const startAgentHost = async (
         }),
   );
 
-  let stopped: Promise<void> | null = null;
-  const stop = async (): Promise<void> => {
+  /** `keepWorkers`: in-process workers go on too (a restart in a test that shares the process). */
+  const stop = async (keepWorkers = false): Promise<void> => {
     stopping = true;
     const closed = new Promise<void>((resolve) => {
       link.server.close(() => {
@@ -463,7 +491,7 @@ export const startAgentHost = async (
     router.close();
     supervisor.close();
     try {
-      await inProcess?.shutdown('Interrupted: agent host stopped.');
+      if (!keepWorkers) await inProcess?.shutdown('Interrupted: agent host stopped.');
       await closed;
       await outboxReader.close();
       await Promise.all(background);

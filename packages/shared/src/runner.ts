@@ -49,26 +49,27 @@ export const runnerApiPaths = {
   exportPreview: '/api/runner/export/preview',
   /** GET: ndjson, a header line then one line per row (`parseSnapshot` in core reads it). */
   export: '/api/runner/export',
+  /** GET RunnerModeStatus. */
+  mode: '/api/runner/mode',
+  /**
+   * POST RunnerSwitchInput: the machine sets up the mode, answers 202, then restarts its agent
+   * host and API, which start in that mode. 409 when it cannot restart itself.
+   */
+  switch: '/api/runner/switch',
 } as const;
+
+/** How a machine runs, and why it could not switch, if it could not. */
+export const RunnerModeStatus = z.object({
+  mode: z.enum(['instance', 'runner']),
+  /** Why this machine cannot switch modes (not on SQLite, or cannot restart itself); else null. */
+  refusal: z.string().nullable(),
+});
+export type RunnerModeStatus = z.infer<typeof RunnerModeStatus>;
+
+export const RunnerSwitchInput = z.object({ mode: z.enum(['instance', 'runner']) });
+export type RunnerSwitchInput = z.infer<typeof RunnerSwitchInput>;
 
 export const RunnerProjectInput = z.object({ project: Project });
 export type RunnerProjectInput = z.infer<typeof RunnerProjectInput>;
 
-/** What a machine would hand over: counts and its projects, for the owner to see before the move. */
-export const RunnerExportPreview = z.object({
-  /** The count of migrations the machine has run. */
-  schema: z.number().int().nonnegative(),
-  /** The outbox seq now; the export carries the seq of its own read. */
-  outboxSeq: z.number().int().nonnegative(),
-  counts: z.record(z.string(), z.number().int().nonnegative()),
-  projects: z.array(
-    z.object({
-      id: z.string(),
-      key: z.string().nullable(),
-      path: z.string(),
-      /** Normalized git remotes of the folder. */
-      remotes: z.array(z.string()),
-    }),
-  ),
-});
-export type RunnerExportPreview = z.infer<typeof RunnerExportPreview>;
+export { RunnerExportPreview } from './machine-mode.ts';

@@ -54,6 +54,16 @@ export interface Config {
   host: string;
   /** `DATABASE_URL` when set, else the SQLite file `DATABASE_PATH`. */
   database: DatabaseConfig;
+  /**
+   * The SQLite database's folder (else the data folder under XDG_DATA_HOME): where a machine's
+   * move to this hub is staged.
+   */
+  dataDir: string;
+  /**
+   * As a machine on SQLite: the file whose presence puts this instance in runner mode, beside the
+   * database (the agent host reads the same one). Null on PostgreSQL, which never runs as one.
+   */
+  runnerModeFile: string | null;
   staticDir: string | undefined;
   logLevel: string;
   nodeEnv: 'development' | 'production' | 'test';
@@ -153,10 +163,16 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     mkdirSync(dirname(path), { recursive: true });
     database = { dialect: 'sqlite', path };
   }
+  const dataDir =
+    database.dialect === 'sqlite'
+      ? dirname(database.path)
+      : join(e.XDG_DATA_HOME ?? join(home, '.local/share'), 'modelboard');
   return {
     port: e.PORT,
     host: e.HOST,
     database,
+    dataDir,
+    runnerModeFile: database.dialect === 'sqlite' ? join(dataDir, 'runner-mode') : null,
     staticDir: e.STATIC_DIR ? resolve(e.STATIC_DIR) : undefined,
     logLevel: e.LOG_LEVEL,
     nodeEnv: e.NODE_ENV,

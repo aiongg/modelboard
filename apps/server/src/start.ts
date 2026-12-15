@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -26,6 +27,7 @@ import {
   createRepositories,
   KyselyTransactionRunner,
   makeBoardSlotUseCases,
+  makeMachineImportUseCases,
   projectIoDeps,
   makeUseCases,
   NodeFileSystem,
@@ -50,6 +52,8 @@ import type { HubLinkOptions } from './machines/hub-link.ts';
 import { ConfigPush } from './machines/config-push.ts';
 import { linkPortsOf } from './machines/link-io.ts';
 import { MachineLinks } from './machines/machine-links.ts';
+import { MachineMoves } from './machines/move.ts';
+import { RunnerSwitch } from './machines/runner-switch.ts';
 import { PairingCodes } from './machines/pairing-codes.ts';
 import { MachineRegistry } from './machines/registry.ts';
 import { SelfUpdater } from './machines/self-update.ts';
@@ -87,6 +91,11 @@ export interface StartServerOptions {
   selfUpdate?: boolean;
   /** Timings of this instance's link to a hub, as a machine; tests shorten them. */
   hubLink?: Pick<HubLinkOptions, 'heartbeatMs' | 'retryMs' | 'pollMs'>;
+  /**
+   * Stops this API for its service manager to start it again, after a switch of mode (`main`
+   * exits with 75). Without it, a switch is refused: nothing would start the API again.
+   */
+  restart?: () => void;
 }
 
 export interface ServerInstance {
@@ -190,6 +199,7 @@ export const startServer = async (
     release,
     logger,
     onUp: (machineId) => {
+      moves.linkUp(machineId);
       configPush.snapshot(machineId).catch((err: unknown) => {
         logger.warn({ err, machine: machineId }, 'sending a machine its config failed');
       });
@@ -203,11 +213,12 @@ export const startServer = async (
     machineId === null ? localPorts : linkPortsOf(machines, machineId),
   );
   const tx = new KyselyTransactionRunner(database, logger);
+  const events = forwardingTaskEvents(hub, host, logger);
   const useCases = makeUseCases({
     repos,
     tx,
     clock: systemClock,
-    events: forwardingTaskEvents(hub, host, logger),
+    events,
     boardEvents: hub,
     ...io,
     accounts,
@@ -222,12 +233,34 @@ export const startServer = async (
     clock: systemClock,
     summarizer: new HostSummarizer(host, logger),
   });
+  const moves = new MachineMoves({
+    links: machines,
+    imports: makeMachineImportUseCases({ repos, tx, events }, useCases.projects.listProjects),
+    projects: () => repos.projects.list(),
+    stagingDir: config.dataDir,
+    logger,
+  });
+  await moves.recover().catch((err: unknown) => {
+    logger.error({ err }, 'recovering an interrupted machine move failed');
+  });
+  // Runner mode (the hub runs this machine's tasks) is set by a file the move writes; the API
+  // and the agent host read it at start.
+  const runner = config.runnerModeFile !== null && existsSync(config.runnerModeFile);
+  const modes = new RunnerSwitch({
+    database,
+    modeFile: config.runnerModeFile,
+    runner,
+    hostSocketPath: config.agentHostSocket,
+    restart: options.restart ?? null,
+    logger,
+  });
   const configPush = new ConfigPush({ repos, machines, logger });
   configPush.watch(hub);
   const updater = selfUpdate ? new SelfUpdater({ release, logger }) : null;
   const hubLink = new HubLink({
     path: config.hubLinkFile,
     release: release.id,
+    runner,
     linked,
     logger,
     ...options.hubLink,
@@ -262,6 +295,8 @@ export const startServer = async (
       linked,
     },
     machines,
+    moves,
+    modes,
     pairingCodes: new PairingCodes(),
     install: {
       script: join(release.dir, 'scripts/install.sh'),

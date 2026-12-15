@@ -58,7 +58,23 @@ export const internalPaths = {
   catchupRefresh: (id: TaskId) => `/internal/tasks/${id}/catchup/refresh`,
   events: () => '/internal/events',
   health: () => '/internal/health',
+  /**
+   * POST: the host answers 202, closes its supervisor and exits for its service manager to start
+   * it again; agent workers keep running. 409 when it cannot restart itself.
+   */
+  restart: () => '/internal/restart',
+  /** GET: workers on releases from before the runner protocol, as PreRunnerWorkersResponse. */
+  preRunnerWorkers: () => '/internal/workers/pre-runner',
+  /** POST: stops the idle ones (the next message starts the current release), then as GET. */
+  stopPreRunnerWorkers: () => '/internal/workers/pre-runner/stop',
 } as const;
+
+/** Workers of releases from before the runner protocol: idle ones, and those mid-turn. */
+export const PreRunnerWorkersResponse = z.object({
+  idle: z.array(z.string()),
+  busy: z.array(z.string()),
+});
+export type PreRunnerWorkersResponse = z.infer<typeof PreRunnerWorkersResponse>;
 
 export const TranscriptEnd = z.enum(['first', 'last']);
 export type TranscriptEnd = z.infer<typeof TranscriptEnd>;

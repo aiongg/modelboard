@@ -57,7 +57,7 @@ export class ProjectsStore {
    * instance's folder when the group has one.
    */
   readonly groups = $derived.by((): ReadonlyMap<ProjectId, ProjectGroup> => {
-    const here = new SvelteSet([...this.all.keys()].filter((id) => this.machineOf(id) === null));
+    const here = new SvelteSet([...this.all.keys()].filter((id) => this.computerOf(id) === null));
     return groupProjects([...this.all.values()], this.links, here);
   });
   /** One project per group, most recently opened first. */
@@ -145,9 +145,18 @@ export class ProjectsStore {
     }
   }
 
-  /** The machine the project lives on; `null` for this instance. */
+  /** The instance that answers for the project; `null` for this one. */
   machineOf(id: ProjectId): MachineId | null {
     return this.#machineOf.get(id) ?? null;
+  }
+
+  /**
+   * The computer whose folder the project is; `null` for this one. A machine whose data this
+   * instance holds is answered for here, so its projects' `machineOf` is `null` and this is the
+   * machine.
+   */
+  computerOf(id: ProjectId): MachineId | null {
+    return this.all.get(id)?.machineId ?? this.machineOf(id);
   }
 
   /** The project that stands for `id`'s group: whose key, colour and name it shows. */
@@ -187,7 +196,7 @@ export class ProjectsStore {
     const members = this.membersOf(id)
       .map((m) => this.all.get(m))
       .filter((p): p is Project => p !== undefined);
-    const here = members.find((p) => this.machineOf(p.id) === null);
+    const here = members.find((p) => this.computerOf(p.id) === null);
     if (here) return here.id;
     const latest = [...members].sort((a, b) => b.lastOpenedAt.localeCompare(a.lastOpenedAt))[0];
     return latest?.id ?? id;
@@ -210,7 +219,7 @@ export class ProjectsStore {
 
   /** `~/…` form of the project's folder, on its own machine. */
   pathOf(project: Project): string {
-    return this.displayPath(project.path, this.machineOf(project.id));
+    return this.displayPath(project.path, this.computerOf(project.id));
   }
 
   /**
@@ -319,7 +328,8 @@ export class ProjectsStore {
     }
     for (const w of projects) {
       this.all.set(w.id, w);
-      if (machine !== null) this.#machineOf.set(w.id, machine);
+      if (machine === null) this.#machineOf.delete(w.id);
+      else this.#machineOf.set(w.id, machine);
     }
   }
 }

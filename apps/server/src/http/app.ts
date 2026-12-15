@@ -18,6 +18,8 @@ import { pinoHttp } from 'pino-http';
 import type { AgentHostClient } from '../agent-host/client.ts';
 import type { HubLink } from '../machines/hub-link.ts';
 import type { MachineLinks } from '../machines/machine-links.ts';
+import type { MachineMoves } from '../machines/move.ts';
+import type { RunnerSwitch } from '../machines/runner-switch.ts';
 import type { PairingCodes } from '../machines/pairing-codes.ts';
 import type { LocalPeer } from '../peer/local-peer.ts';
 import type { AuthOptions } from './auth.ts';
@@ -74,6 +76,10 @@ export interface AppDeps {
   auth: AuthOptions;
   /** As a hub: the machines paired with this instance, reached under `/api/machines/<id>/`. */
   machines: MachineLinks;
+  /** As a hub: the moves of machines' data into this instance's database. */
+  moves: MachineMoves;
+  /** As a machine: its mode, and the switch its hub asks for. */
+  modes: RunnerSwitch;
   pairingCodes: PairingCodes;
   /** As a hub: the installer and the running release's source, for machines. */
   install: InstallFiles;
@@ -106,6 +112,8 @@ export const createApp = ({
   meta,
   auth,
   machines,
+  moves,
+  modes,
   pairingCodes,
   install,
   hubLink,
@@ -127,7 +135,7 @@ export const createApp = ({
   const { routes: authRoutes, guard, sessionGuard, notFromHub } = createAuth(auth);
   // Ahead of compression and the body parser: bodies and responses pass through as they are,
   // and the machine applies its own content-type rule and limits.
-  app.use('/api/machines', sessionGuard, machinesHandler(machines));
+  app.use('/api/machines', sessionGuard, machinesHandler(machines, moves));
   // `?machine=<id>` asks a machine instead, over its link.
   const forward = runnerForward(machines);
   app.use(
@@ -166,6 +174,7 @@ export const createApp = ({
       history,
       accounts,
       host,
+      modes,
     }),
   );
   api.use('/fs', fsRouter(useCases.fs));

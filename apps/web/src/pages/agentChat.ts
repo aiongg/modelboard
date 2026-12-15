@@ -144,9 +144,10 @@ export const agentChatData = (
 export const quotaSources = (machines: MachinesStore) => ({
   name: (id: MachineId | null): string =>
     id === null ? 'this machine' : (machines.get(id)?.name ?? 'another machine'),
+  // A machine whose data the hub holds has no quota route of its own yet.
   online: (): (MachineId | null)[] => [
     null,
-    ...machines.list.filter((m) => m.online).map((m) => m.id),
+    ...machines.instances.filter((m) => m.online).map((m) => m.id),
   ],
 });
 

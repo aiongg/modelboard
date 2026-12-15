@@ -34,7 +34,9 @@ export const createHttpProjectGateway = (
   },
   listDirs: (path, machine = null) => http.on(machine).get(apiPaths.fsDirs(path), ListDirsResponse),
   async createDir(parent, name, machine = null) {
-    return (await http.on(machine).post(apiPaths.fsDirs(), { parent, name }, CreateDirResponse))
-      .path;
+    // The hub makes a folder on a machine whose data it holds when the body names the machine.
+    const body =
+      machine && routes?.hubHolds(machine) ? { parent, name, machine } : { parent, name };
+    return (await http.on(machine).post(apiPaths.fsDirs(), body, CreateDirResponse)).path;
   },
 });

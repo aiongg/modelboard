@@ -225,7 +225,7 @@
                   {
                     id: folder.id,
                     path: projects.pathOf(folder),
-                    machineName: projects.machineLabel(projects.machineOf(folder.id)),
+                    machineName: projects.machineLabel(projects.computerOf(folder.id)),
                   },
                 ]
               : [];
@@ -259,6 +259,8 @@
           void machines.setAllowAgents(machine.id, allow);
         }}
         onRemove={(machine: MachineSummary) => machines.remove(machine.id)}
+        onMovePreview={(machine: MachineSummary) => machines.movePreview(machine.id)}
+        onMove={(machine: MachineSummary) => machines.move(machine.id)}
       />
       <HubLinkSettings
         status={hubLink.status}

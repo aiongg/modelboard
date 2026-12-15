@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
 export interface Release {
@@ -51,3 +51,12 @@ export const currentRelease = (root = resolve(import.meta.dirname, '../../..')):
     time: readReleaseTime(real),
   };
 };
+
+/**
+ * Whether the release runs as an install made by scripts/install.sh: install.env in the install
+ * root, from which deploy-local.sh writes the launchd agents or systemd units that start the API
+ * and the agent host again after they exit with a failure code. A checkout (`dev`) or a manual
+ * deploy cannot count on that.
+ */
+export const runsAsInstalledService = (release: Release): boolean =>
+  release.installRoot !== null && existsSync(join(release.installRoot, 'install.env'));
