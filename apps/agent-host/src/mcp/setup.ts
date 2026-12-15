@@ -32,7 +32,8 @@ export const createMcpProxy = async (deps: {
   const servers = makeMcpServerUseCases({ repos, clock, boardEvents });
   return new McpProxy({
     servers: () => servers.list(),
-    resolve: (server, projectId) => resolveMcpServerSecrets(server, projectId, secrets.reveal),
+    resolve: (server, projectId) =>
+      resolveMcpServerSecrets(server, projectId, (...a) => secrets.reveal(...a)),
     connect: sdkConnect(),
     setStatus: (status) => servers.setStatus(status),
     logger,

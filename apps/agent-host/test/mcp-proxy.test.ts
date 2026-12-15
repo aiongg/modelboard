@@ -8,6 +8,7 @@ import type { ResolvedMcpServer } from '@modelboard/core';
 import type { McpServer, McpServerStatus, ProjectId, Timestamp } from '@modelboard/shared';
 import { McpProxy, sdkConnect } from '../src/mcp/proxy.ts';
 import { proxiedMcpServer } from '../src/runtime/claude-agent-sdk-runtime.ts';
+import type { ProxiedMcpServer } from '../src/tools/mcp.ts';
 import { forwardedMcpServers } from '../src/tools/mcp.ts';
 
 const SECRET = 'tok-very-secret-123';
@@ -124,41 +125,41 @@ describe('McpProxy', () => {
 describe('proxied servers in a session', () => {
   it('serves the upstream schemas and forwards calls through the host', async () => {
     const forwarded: unknown[] = [];
-    const [servers] = [
-      await forwardedMcpServers(
-        (name, args) => {
-          forwarded.push({ name, args });
-          return Promise.resolve(
-            name === '__mcp_tools'
-              ? {
-                  text: JSON.stringify({
-                    servers: [
-                      {
-                        name: 'notes',
-                        tools: [
-                          {
-                            name: 'greet',
-                            description: 'Greets',
-                            inputSchema: {
-                              type: 'object',
-                              properties: { who: { type: 'string', pattern: '^[A-Z]' } },
-                            },
+    const servers = await forwardedMcpServers(
+      (name, args) => {
+        forwarded.push({ name, args });
+        return Promise.resolve(
+          name === '__mcp_tools'
+            ? {
+                text: JSON.stringify({
+                  servers: [
+                    {
+                      name: 'notes',
+                      tools: [
+                        {
+                          name: 'greet',
+                          description: 'Greets',
+                          inputSchema: {
+                            type: 'object',
+                            properties: { who: { type: 'string', pattern: '^[A-Z]' } },
                           },
-                        ],
-                      },
-                      { name: 'modelboard', tools: [{ name: 'x', inputSchema: {} }] },
-                    ],
-                  }),
-                }
-              : { text: 'hello Ed' },
-          );
-        },
-        () => 0,
-      ),
-    ];
-    expect(servers?.map((s) => s.name)).toEqual(['notes']);
+                        },
+                      ],
+                    },
+                    { name: 'modelboard', tools: [{ name: 'x', inputSchema: {} }] },
+                  ],
+                }),
+              }
+            : { text: 'hello Ed' },
+        );
+      },
+      () => 0,
+    );
+    expect(servers.map((s) => s.name)).toEqual(['notes']);
 
-    const sdk = proxiedMcpServer(servers![0]!);
+    const first: ProxiedMcpServer | undefined = servers[0];
+    if (!first) throw new Error('no server');
+    const sdk = proxiedMcpServer(first);
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
     await sdk.instance.connect(serverSide);
     const client = new Client({ name: 't', version: '1' });

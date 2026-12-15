@@ -110,7 +110,7 @@ export const sdkConnect =
           tools.push({
             name: t.name,
             description: t.description ?? '',
-            inputSchema: t.inputSchema as Record<string, unknown>,
+            inputSchema: t.inputSchema,
             ...(t.annotations !== undefined && { annotations: t.annotations }),
           });
         }
@@ -248,7 +248,7 @@ export class McpProxy {
       const message = redact(err instanceof Error ? err.message : String(err), resolved);
       this.#d.logger.warn({ server: server.name, message }, 'MCP server did not connect');
       await this.#report(server, 'error', message);
-      throw new Error(message);
+      throw new Error(message, { cause: err });
     }
   }
 
