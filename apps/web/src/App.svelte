@@ -17,7 +17,6 @@
     createHttpHubLinkGateway,
     createHttpMachineGateway,
   } from './lib/api/httpMachineGateway.ts';
-  import { MachineRouter } from './lib/api/machineRouter.ts';
   import { createHttpSettingsGateway } from './lib/api/httpSettingsGateway.ts';
   import { createHttpUploadGateway } from './lib/api/httpUploadGateway.ts';
   import { createHttpProjectGateway } from './lib/api/httpProjectGateway.ts';
@@ -99,7 +98,6 @@
     SavedAttachments,
     SavedHistorySearch,
     SavedUsageInput,
-    SavedMachineId,
     SavedDevicePref,
     SavedMachineProjects,
     SavedMessage,
@@ -121,15 +119,13 @@
   const SLOW_TIMEOUT_MS = 45_000;
 
   // Composition root: the only place that picks concrete adapters.
-  const machineRouter = new MachineRouter(createLocalKeyedStorage('machine-of', SavedMachineId));
   const http = createHttpClient({
     onUnauthorized: () => {
       authStore.markSignedOut();
     },
-    router: machineRouter,
   });
   const authStore = new AuthStore(createHttpAuthGateway(http));
-  const boardGateway = createHttpBoardGateway(http, machineRouter);
+  const boardGateway = createHttpBoardGateway(http);
   const saveQueue = new SaveQueue({
     gateway: boardGateway,
     journal: createLocalKeyedStorage('save', SavedOps),
@@ -174,19 +170,16 @@
       onUnauthorized: () => {
         authStore.markSignedOut();
       },
-      router: machineRouter,
     }),
     createIndexedDbUploadStorage(),
   );
   const chatActivityStore = new ChatActivityStore();
-  const projectGateway = createHttpProjectGateway(http, machineRouter);
+  const projectGateway = createHttpProjectGateway(http);
   const streamOptions = {
-    // A 401 from any request returns the app to the login page, and a machine that can't be
-    // reached shows as offline.
-    onConnectFailed: (machine: MachineId | null) => {
-      projectGateway.getMeta(machine).catch(() => undefined);
+    // A 401 from any request returns the app to the login page.
+    onConnectFailed: () => {
+      projectGateway.getMeta(null).catch(() => undefined);
     },
-    routes: machineRouter,
   };
   const connectChatActivity = createChatActivityStream(streamOptions);
   const projectsStore = new ProjectsStore(
@@ -198,9 +191,6 @@
   const pairingStore = new PairingStore(machineGateway, machinesStore);
   const hubLinkStore = new HubLinkStore(createHttpHubLinkGateway(http));
   const pushStore = new PushStore(createHttpPushGateway(http), createBrowserPushDevice());
-  const stopReachable = machineRouter.onReachable((machine, reachable) => {
-    machinesStore.setOnline(machine, reachable);
-  });
   const commandsStore = new CommandsStore(createHttpCommandGateway(http));
   const githubStore = new GithubStore(createHttpGithubGateway(http));
   // For requests that may take long: history search, and accounts, whose sign-in waits on the CLI.
@@ -209,7 +199,6 @@
     onUnauthorized: () => {
       authStore.markSignedOut();
     },
-    router: machineRouter,
   });
   const historyGateway = createHttpHistoryGateway(slowHttp);
   const accountsStore = new AccountsStore(createHttpAccountsGateway(slowHttp), {
@@ -232,19 +221,15 @@
     createLocalKeyedStorage('history', SavedHistorySearch),
     { machines: onlineMachines },
   );
-  const searchStore = new SearchStore(
-    createHttpSearchGateway(http, machineRouter),
-    historyGateway,
-    {
-      machines: onlineInstances,
-    },
-  );
+  const searchStore = new SearchStore(createHttpSearchGateway(http), historyGateway, {
+    machines: onlineInstances,
+  });
   const usageStore = new UsageStore(
     historyGateway,
     createLocalKeyedStorage('usage', SavedUsageInput),
     { machines: onlineMachines },
   );
-  const taskGateway = createHttpTaskGateway(http, machineRouter);
+  const taskGateway = createHttpTaskGateway(http);
   const boardSlotGateway = createHttpBoardSlotGateway(http);
   const pendingWrites = new PendingWrites(
     createLocalKeyedStorage('task-write', SavedTaskWrite),
@@ -256,26 +241,16 @@
         },
         merged: (task, merged) => {
           tasksStore.applyMerge(task, merged);
-          // The server hands the slot over on its own board; a task of another machine sits
-          // on this instance's.
-          const machine = projectsStore.machineOf(task.projectId);
-          if (machine !== null) {
-            boardSlotsStore.handOver(
-              { kind: 'task', id: merged.id, machine },
-              { kind: 'task', id: task.id, machine },
-            );
-          }
         },
         agent: (agent) => {
           tasksStore.applyAgent(agent);
         },
-        ask: (ask, machine) => {
-          asksStore.upsert(ask, machine);
+        ask: (ask) => {
+          asksStore.upsert(ask, null);
         },
         slots: (slots) => {
           boardSlotsStore.replace(slots);
         },
-        machineOfAsk: (ask) => machineRouter.machineOf(ask.id),
       })(write),
     (write, error) => {
       console.error(`Dropped the ${write.kind} write`, error);
@@ -303,13 +278,8 @@
   const realtime = new RealtimeSync(
     boardStores,
     agentsStore,
-    // Of the project streams, only a machine's is checked.
-    createEventSourceStreams({
-      ...streamOptions,
-      onConnectFailed: (machine) => {
-        if (machine !== null) streamOptions.onConnectFailed(machine);
-      },
-    }),
+    // The chat activity stream checks a failed connect; the project streams need not.
+    createEventSourceStreams(),
     () => {
       saveQueue.retryNow();
       tasksStore.reloadDetails();
@@ -358,7 +328,7 @@
   setSearchStore(searchStore);
   setUsageStore(usageStore);
   setUploadsStore(uploadsStore);
-  setFilesStores(new FilesStores(createHttpFileGateway(http, { routes: machineRouter })));
+  setFilesStores(new FilesStores(createHttpFileGateway(http)));
   setDiffStores(new DiffStores(createHttpDiffGateway(http)));
   setFoldersStore(new FoldersStore(projectGateway, projectsStore));
   void authStore.check();
@@ -444,10 +414,9 @@
     };
   });
 
-  // Other machines: their projects, settings and chat activity. Each loads on its own, so a
-  // slow or offline machine never holds up this instance's. A machine whose data the hub holds
-  // has none of its own: the hub's listings, feeds and paths carry it.
-  const machineIds = $derived(machinesStore.instances.map((m) => m.id).join(' '));
+  // Other machines: their projects and settings. Each loads on its own, so a slow or offline
+  // machine never holds up this instance's. A machine whose data the hub holds has none of its
+  // own: the hub's listings, feeds and paths carry it.
   let seen = new Map<MachineId, MachineSeen>();
   /** An unsent message to an agent on `machine`'s computer, or one whose agent isn't known here. */
   const onComputer = (machine: MachineId) => (agentId: AgentId) => {
@@ -462,8 +431,6 @@
         projectsStore.machinesSettled();
         return;
       }
-      // First, so writes retried below go to the hub under the same ids.
-      machineRouter.setHeld(machinesStore.held);
       const changes = machineChanges(seen, list);
       projectsStore.setMachines(machinesStore.instances.map((m) => m.id));
       for (const id of [...changes.gone, ...changes.held]) {
@@ -480,17 +447,13 @@
       for (const machine of changes.back) {
         saveQueue.retryNow();
         uploadsStore.retryFailed();
-        if (machine.mode === 'runner') {
-          // The hub's streams stayed up while the machine was away, so nothing resynced.
-          pendingWrites.retryNow();
-          agentsStore.retryUnsent(onComputer(machine.id));
-          for (const project of projectsStore.all.values()) {
-            if (projectsStore.computerOf(project.id) === machine.id) agentsStore.resync(project.id);
-          }
-          tasksStore.reloadDetails();
-        } else {
-          agentsStore.retryUnsent((id) => machineRouter.machineOf(id) === machine.id);
+        // The hub's streams stayed up while the machine was away, so nothing resynced.
+        pendingWrites.retryNow();
+        agentsStore.retryUnsent(onComputer(machine.id));
+        for (const project of projectsStore.all.values()) {
+          if (projectsStore.computerOf(project.id) === machine.id) agentsStore.resync(project.id);
         }
+        tasksStore.reloadDetails();
       }
       seen = new Map(list.map((m) => [m.id, m]));
       if (!projectsStore.settled) {
@@ -499,37 +462,6 @@
         });
       }
     });
-  });
-
-  $effect(() => {
-    if (!signedIn) return;
-    const feeds = machineIds
-      .split(' ')
-      .filter((id) => id !== '')
-      .map((id) =>
-        connectChatActivity((chats, projects) => {
-          chatActivityStore.replace(chats, id);
-          projectsStore.applyListed(id, projects);
-        }, id),
-      );
-    const taskFeeds = machineIds
-      .split(' ')
-      .filter((id) => id !== '')
-      .map((id) =>
-        connectTaskFeed(
-          {
-            onOpen: () => undefined,
-            onMessage: (message) => {
-              tasksStore.applyFeed(message, id);
-              asksStore.applyFeed(message, id);
-            },
-          },
-          id,
-        ),
-      );
-    return () => {
-      for (const feed of [...feeds, ...taskFeeds]) feed.close();
-    };
   });
 
   // The list asks every machine whether it answers; while one doesn't, it is asked more often,
@@ -551,7 +483,6 @@
   });
 
   onDestroy(() => {
-    stopReachable();
     historyStore.dispose();
     usageStore.dispose();
     realtime.dispose();

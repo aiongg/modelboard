@@ -10,7 +10,6 @@ import { forwardedTaskTools, openAgentsAsSubTasks, taskTools } from './tasks.ts'
 import { forwardedOpenAgentsTool, OPEN_AGENTS_TOOL, openAgentsTool } from './open-agents.ts';
 import type { OpenAgentsDeps } from './open-agents.ts';
 import { forwardedPeerTools, peerTools } from './peer.ts';
-import type { PeerApi } from './peer.ts';
 
 /** Appended to every agent's system prompt. */
 export const MODELBOARD_PROMPT_NOTE = [
@@ -70,7 +69,6 @@ export const MODELBOARD_PROMPT_NOTE = [
 
 export interface HostToolDeps extends OpenAgentsDeps, TaskToolDeps {
   board: BoardOperations;
-  peer: PeerApi;
 }
 
 /**
@@ -82,7 +80,7 @@ export const hostTools = (deps: HostToolDeps, agentId: AgentId, turnHops = 0): H
   return [
     openAgentsTool(deps, agentId, openAgentsAsSubTasks(deps, agentId, turnHops)),
     ...resourceTools(deps.board, binding),
-    ...peerTools(deps.peer, agentId, turnHops),
+    ...peerTools(deps, agentId, turnHops),
     ...taskTools(deps, agentId, turnHops),
     ...legacyTools(deps.board, binding),
   ];

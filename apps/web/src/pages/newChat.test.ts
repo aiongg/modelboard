@@ -22,7 +22,6 @@ it('saves a draft as a top-level to-do with the text as its brief and starts no 
   const folder = newProjectId();
   const placed: unknown[] = [];
   const deps = {
-    projects: { machineOf: () => null },
     tasks,
     slots: { place: (ref: unknown, index: number) => placed.push([ref, index]) },
   } as never;
@@ -37,7 +36,7 @@ it('saves a draft as a top-level to-do with the text as its brief and starts no 
     input: { id, title: 'Fix the login timeout', brief: text },
   });
   expect(pushed[0]).not.toHaveProperty('input.parentId');
-  expect(placed).toEqual([[{ kind: 'task', id, machine: null }, 3]]);
+  expect(placed).toEqual([[{ kind: 'task', id }, 3]]);
 });
 
 it('defaults a new chat to the project of the task or chat on screen', () => {
@@ -96,7 +95,7 @@ it('creates a new task, and starts a chat, in the chosen machine’s folder', ()
   startFromScreen(deps, { folder: onM2, task: '', slot: null }, 'Hi', config);
 
   expect(pushed.find((w) => w.kind === 'create')).toMatchObject({ projectId: onM2 });
-  expect(placed).toMatchObject([{ kind: 'task', machine: 'm2' }]);
+  expect(placed).toMatchObject([{ kind: 'task' }]);
   expect(boardsOf).toEqual([onM2]);
   expect(settingsOf).toEqual(['m2']);
 });

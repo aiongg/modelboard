@@ -71,7 +71,7 @@ it('moves a machine to the hub: an idle earlier-release worker stops, a turn und
     { id: newTaskId(), title: 'Carried over' },
     201,
   );
-  const before = await listed(hub, `/api/machines/${machineId}`, projectId);
+  const before = await listed(machine, '/api', projectId);
   expect(before.agents).toHaveLength(2);
   expect(before.tasks).toHaveLength(1);
 
@@ -109,18 +109,9 @@ it('moves a machine to the hub: an idle earlier-release worker stops, a turn und
   expect((await summary()).mode).toBe('moving');
   expect(machine.workers().has(old)).toBe(false);
 
-  // A write for the machine waits in the browser while it moves.
+  // A message sent while the machine moves waits in the browser.
   const queued = { messageId: newMessageId(), text: 'queued in the pause', attachments: [] };
-  const refused = await hub.call<{ error: { code: string } }>(
-    'POST',
-    `/api/machines/${machineId}/agents/${old}/messages`,
-    queued,
-    503,
-  );
-  expect(refused.error.code).toBe('machine_moving');
-  // Reads still pass through.
-  await hub.call('GET', `/api/machines/${machineId}/projects/${projectId}/board`);
-  // So does a second move, refused.
+  // A second move is refused.
   const again = await hub.call<MachineMovePreview>(
     'GET',
     `/api/machines/${machineId}/move/preview`,
@@ -141,14 +132,6 @@ it('moves a machine to the hub: an idle earlier-release worker stops, a turn und
 
   // The hub lists the same tasks and chats from its own database.
   expect(await listed(hub, '/api', projectId)).toEqual(before);
-  // A device still addressing the machine gets an error it retries.
-  const stale = await hub.call<{ error: { code: string } }>(
-    'GET',
-    `/api/machines/${machineId}/projects/${projectId}/board`,
-    undefined,
-    503,
-  );
-  expect(stale.error.code).toBe('machine_moving');
 
   // The turn that ran through the move finishes, and the hub shows its result.
   session.emit({

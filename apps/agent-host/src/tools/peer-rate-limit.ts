@@ -6,14 +6,26 @@ import {
   PEER_RATE,
   PEER_READ_RATE,
 } from '@modelboard/shared';
-import { ApiHttpError } from '../http/errors.ts';
+
+/** A peer tool call the limits or the lookups refuse, with the code the tool reports. */
+export class PeerRefusal extends Error {
+  constructor(
+    readonly code: 'not_found' | 'rate_limited' | 'unavailable' | 'validation_failed',
+    message: string,
+  ) {
+    super(message);
+  }
+}
 
 interface Sent {
   at: number;
   messageId: string;
 }
 
-/** Who sends a message: an agent here (`machineId` null) or on another machine. */
+/**
+ * Who sends a message: `machineId` is the sender's computer when the target is on another one
+ * (`hub` for the hub), null when both are on the same computer.
+ */
 export interface PeerSenderKey {
   machineId: string | null;
   agentId: string;
@@ -40,8 +52,8 @@ const SWEEP_MS = 60_000;
 const parseTime = (at: string | null): number => (at === null ? 0 : Date.parse(at));
 
 /**
- * Limits what agents elsewhere may do with the agents on this instance, so that agents
- * answering each other cannot go on forever and a machine cannot flood this one:
+ * Limits what agents may do with other agents, so that agents answering each other cannot go
+ * on forever and the agents of one computer cannot flood another:
  * - per sending agent `PEER_RATE`, per sending machine `PEER_MACHINE_RATE` and
  *   `PEER_MACHINE_SENDERS`;
  * - `PEER_QUEUE_MAX` waiting for one receiving agent: delivered, and no turn of it has started
@@ -72,10 +84,10 @@ export class PeerRateLimit {
     const sent = this.#recent(this.#bySender, senderKey, now - PEER_RATE.perMs);
     if (sent.some((s) => s.messageId === messageId)) return NOTHING;
     if (sent.length >= PEER_RATE.messages) {
-      throw new ApiHttpError(
+      throw new PeerRefusal(
         'rate_limited',
         `${sender.title} sent ${String(PEER_RATE.messages)} messages in the last minute, the most ` +
-          'one agent may send here; wait a minute before sending again',
+          'one agent may send; wait a minute before sending again',
       );
     }
     const machine = sender.machineId;
@@ -83,24 +95,26 @@ export class PeerRateLimit {
     if (machine !== null) {
       const fromMachine = this.#recent(this.#byMachine, machine, now - PEER_MACHINE_RATE.perMs);
       if (fromMachine.length >= PEER_MACHINE_RATE.messages) {
-        throw new ApiHttpError(
+        throw new PeerRefusal(
           'rate_limited',
-          `Agents on that machine sent ${String(PEER_MACHINE_RATE.messages)} messages here in ` +
-            'the last minute, the most one machine may send; wait a minute before sending again',
+          `Agents on that computer sent ${String(PEER_MACHINE_RATE.messages)} messages to other ` +
+            'computers in the last minute, the most one computer may send; wait a minute before ' +
+            'sending again',
         );
       }
       senders = this.#senders(machine, now);
       if (!senders.has(sender.agentId) && senders.size >= PEER_MACHINE_SENDERS.senders) {
-        throw new ApiHttpError(
+        throw new PeerRefusal(
           'rate_limited',
-          `${String(PEER_MACHINE_SENDERS.senders)} agents on that machine sent messages here ` +
-            'recently, the most one machine may send from; wait before sending from another agent',
+          `${String(PEER_MACHINE_SENDERS.senders)} agents on that computer sent messages to other ` +
+            'computers recently, the most one computer may send from; wait before sending from ' +
+            'another agent',
         );
       }
     }
     const waiting = this.#waiting(target);
     if (waiting.length >= PEER_QUEUE_MAX) {
-      throw new ApiHttpError(
+      throw new PeerRefusal(
         'rate_limited',
         `"${target.title}" has ${String(PEER_QUEUE_MAX)} messages from other agents waiting; ` +
           'wait until it has worked through them',
@@ -138,16 +152,17 @@ export class PeerRateLimit {
     };
   }
 
-  /** Counts one list or read by agents on `machine`; throws `rate_limited` past the limit. */
+  /** Counts one look at another computer's agents from `machine`; throws `rate_limited` past the limit. */
   read(machine: string): void {
     const now = this.now();
     const reads = (this.#reads.get(machine) ?? []).filter((at) => at > now - PEER_READ_RATE.perMs);
     if (reads.length >= PEER_READ_RATE.requests) {
       this.#reads.set(machine, reads);
-      throw new ApiHttpError(
+      throw new PeerRefusal(
         'rate_limited',
-        `Agents on that machine looked at agents here ${String(PEER_READ_RATE.requests)} times ` +
-          'in the last minute, the most one machine may; wait a minute before looking again',
+        `Agents on that computer looked at agents on other computers ` +
+          `${String(PEER_READ_RATE.requests)} times in the last minute, the most one computer ` +
+          'may; wait a minute before looking again',
       );
     }
     this.#reads.set(machine, [...reads, now]);

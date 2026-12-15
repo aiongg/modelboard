@@ -101,7 +101,7 @@ describe.each(testDialects)('closed chats (%s)', (dialect) => {
         agent.updatedAt,
       );
     }
-    await slots.place({ kind: 'chat', id: closing, machine: null }, 0);
+    await slots.place({ kind: 'chat', id: closing }, 0);
 
     const ids = async () => ({
       chats: (await useCases.tasks.readFeed()).chats.map((a) => a.id).sort(),

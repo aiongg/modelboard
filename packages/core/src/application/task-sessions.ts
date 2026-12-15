@@ -563,17 +563,11 @@ export const makeTaskSessionUseCases = ({
         // The chat's board tile becomes the task's: the chat row is gone from the feed.
         const current = await r.boardSlots.list();
         let slots: BoardSlot[] | null = null;
-        if (
-          current.some(
-            (s) => s.ref.kind === 'chat' && s.ref.id === agentId && s.ref.machine === null,
-          )
-        ) {
-          const hasTask = current.some(
-            (s) => s.ref.kind === 'task' && s.ref.id === id && s.ref.machine === null,
-          );
+        if (current.some((s) => s.ref.kind === 'chat' && s.ref.id === agentId)) {
+          const hasTask = current.some((s) => s.ref.kind === 'task' && s.ref.id === id);
           slots = current.flatMap((s): BoardSlot[] => {
-            if (s.ref.kind !== 'chat' || s.ref.id !== agentId || s.ref.machine !== null) return [s];
-            return hasTask ? [] : [{ index: s.index, ref: { kind: 'task', id, machine: null } }];
+            if (s.ref.kind !== 'chat' || s.ref.id !== agentId) return [s];
+            return hasTask ? [] : [{ index: s.index, ref: { kind: 'task', id } }];
           });
           await r.boardSlots.replaceAll(slots);
         }
