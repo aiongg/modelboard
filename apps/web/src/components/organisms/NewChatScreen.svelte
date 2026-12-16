@@ -3,13 +3,14 @@
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import FolderPlus from '@lucide/svelte/icons/folder-plus';
   import Plus from '@lucide/svelte/icons/plus';
-  import type { Account, Effort, ModelOption, ProjectId, TaskId } from '@modelboard/shared';
+  import type { Effort, ModelOption, ProjectId, TaskId } from '@modelboard/shared';
   import { projectChoices } from '../../lib/core/homeList.ts';
   import Icon from '../atoms/Icon.svelte';
   import Popover from '../atoms/Popover.svelte';
   import ProjectKey from '../atoms/ProjectKey.svelte';
   import TextInput from '../atoms/TextInput.svelte';
   import Composer from '../molecules/Composer.svelte';
+  import type { PickerAccount } from '../../lib/core/accounts.ts';
   import AccountPicker from '../molecules/AccountPicker.svelte';
   import ModelEffortPicker from '../molecules/ModelEffortPicker.svelte';
   import type { NewChatFolderView, NewChatTaskView, ProjectOptionView } from '../types.ts';
@@ -33,7 +34,7 @@
     onConfigure: (patch: { model?: string; effort?: Effort }) => void;
     /** The Claude account the agent starts on, chosen from the folder's machine's `accounts`. */
     account: string | null;
-    accounts: readonly Account[];
+    accounts: readonly PickerAccount[];
     onAccount: (account: string | null) => void;
     onDraft: (text: string) => void;
     onSend: (text: string) => boolean;

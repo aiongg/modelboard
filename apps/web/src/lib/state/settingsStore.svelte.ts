@@ -1,4 +1,5 @@
 import {
+  accountTitle,
   applySettingsPatch,
   DEFAULT_SETTINGS,
   FALLBACK_MODELS,
@@ -12,6 +13,7 @@ import {
 } from '@modelboard/shared';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { heldMachineSettings } from '../core/machineDefaults.ts';
+import { withMissingLogins, type PickerAccount } from '../core/accounts.ts';
 import { mergeQuota, quotaKey, type SharedReading } from '../core/quota.ts';
 import { errorMessage } from '../ports/errors.ts';
 import type { SettingsGateway } from '../ports/settingsGateway.ts';
@@ -194,6 +196,41 @@ export class SettingsStore {
       };
     }
     return this.#machines.get(machine) ?? UNKNOWN_MACHINE;
+  }
+
+  /** What the owner calls `name` on `machine`: its login email, else the name. */
+  accountTitle(machine: MachineId | null, name: string): string {
+    const found = this.of(machine).accounts.find((a) => a.name === name);
+    return found === undefined ? name : accountTitle(found);
+  }
+
+  /** `accountTitle` for a name whose machine is not known: the first instance that lists it. */
+  accountTitleAny(name: string): string {
+    for (const accounts of [this.accounts, ...[...this.#machines.values()].map((m) => m.accounts)]) {
+      const found = accounts.find((a) => a.name === name);
+      if (found !== undefined) return accountTitle(found);
+    }
+    return name;
+  }
+
+  /**
+   * The accounts to pick from for agents on `machine` (`null`: this instance): its own, plus each
+   * login that another instance has and it lacks, marked as missing there. One login is one
+   * account across machines (account UUID, else email).
+   */
+  pickerAccounts(machine: MachineId | null, machineName: string): readonly PickerAccount[] {
+    const others = new Map<MachineId | null, readonly Account[]>();
+    others.set(null, this.accounts);
+    for (const [id, m] of this.#machines) others.set(id, m.accounts);
+    for (const [id, m] of this.#heldChoices) others.set(id, m.accounts);
+    others.delete(machine);
+    return withMissingLogins(
+      machine,
+      this.of(machine).accounts,
+      [...others].map(([machine, accounts]) => ({ machine, accounts })),
+      machineName,
+      (m, name) => this.#quota.get(m)?.find((q) => q.account === name)?.accountUuid ?? null,
+    );
   }
 
   /**

@@ -9,6 +9,7 @@ import type {
   TranscriptReader,
 } from '@modelboard/core';
 import {
+  accountTitle,
   AGENT_TITLE_MAX,
   configChange,
   DEFAULT_AGENT_TITLE,
@@ -671,6 +672,12 @@ export class SessionManager {
     }
   }
 
+  /** The account's login email, else its name. */
+  async #accountTitle(name: AccountName): Promise<string> {
+    const found = (await this.#d.accounts.list()).find((a) => a.name === name);
+    return found === undefined ? name : accountTitle(found);
+  }
+
   async #applyConfig(
     agentId: AgentId,
     state: AgentState,
@@ -692,7 +699,8 @@ export class SessionManager {
       await this.#notice(
         agentId,
         state,
-        input.reason ?? `Account changed to ${agent.account ?? 'the active account'}.`,
+        input.reason ??
+          `Account changed to ${agent.account === null ? 'the active account' : await this.#accountTitle(agent.account)}.`,
       );
     }
     // Without a known config the worker has no session open on the old one.
@@ -1164,7 +1172,7 @@ export class SessionManager {
     const label =
       agent.account === null
         ? 'the active account'
-        : ((await accounts.list()).find((a) => a.name === agent.account)?.label ?? agent.account);
+        : await this.#accountTitle(agent.account);
     await records.notice(
       agentId,
       `Started a new conversation on ${label}, with a summary of the earlier one: its context ` +

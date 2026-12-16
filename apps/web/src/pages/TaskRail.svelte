@@ -747,7 +747,7 @@
 {#snippet accountForm(close: () => void)}
   {@const machine = task ? projects.computerOf(task.projectId) : null}
   <TaskAccountSwitchForm
-    accounts={settings.of(machine).accounts}
+    accounts={settings.pickerAccounts(machine, machine === null ? 'this computer' : (projects.machineLabel(machine) ?? 'another machine'))}
     blocked={offline(machine)}
     handoffAboveTokens={settings.settings.handoffAboveTokens}
     preview={(account: AccountName | null, above: number) =>

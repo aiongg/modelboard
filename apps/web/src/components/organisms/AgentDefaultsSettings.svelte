@@ -6,6 +6,7 @@
     Settings,
     UpdateSettingsPatch,
   } from '@modelboard/shared';
+  import { accountTitle } from '@modelboard/shared';
   import type { RetentionWarning } from '../../lib/core/retention.ts';
   import RetentionWarnings from '../molecules/RetentionWarnings.svelte';
   import SelectField from '../molecules/SelectField.svelte';
@@ -29,11 +30,11 @@
   const accountOptions = $derived<SelectOption[]>([
     {
       value: ACTIVE_ACCOUNT,
-      label: activeAccount ? `Active account (${activeAccount.label})` : 'Active account',
+      label: activeAccount ? `Active account (${accountTitle(activeAccount)})` : 'Active account',
     },
     ...accounts.map((a) => ({
       value: a.name,
-      label: a.identity ? `${a.label} · ${a.identity}` : a.label,
+      label: a.label === a.name || a.identity === null ? accountTitle(a) : `${accountTitle(a)} · ${a.label}`,
     })),
   ]);
 

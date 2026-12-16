@@ -45,7 +45,10 @@
   const machines = getMachinesStore();
   const settingsStore = getSettingsStore();
   const hubSettings = $derived(settingsStore.settings);
-  const currentAccount = $derived(currentAccountName(hubSettings, settingsStore.accounts));
+  const currentAccount = $derived.by(() => {
+    const name = currentAccountName(hubSettings, settingsStore.accounts);
+    return name === null ? null : settingsStore.accountTitle(null, name);
+  });
   const router = getRouter();
 
   onMount(() => {
@@ -277,7 +280,7 @@
       usage.set(patch);
     }}
     projects={history.projects.map((p) => ({ value: p.key, label: p.name }))}
-    accounts={history.accounts.map((a) => ({ value: a, label: a }))}
+    accounts={history.accounts.map((a) => ({ value: a, label: settingsStore.accountTitleAny(a) }))}
     {measure}
     onMeasure={(m: UsageMeasure) => {
       measure = m;
