@@ -1581,10 +1581,7 @@ describe('SessionManager', () => {
       { claudeSessionId: 'sess-1', configDir: join(home, 'acct-c') },
     ]);
     const notices = (await t.entriesOf(agent.id)).filter((e) => e.kind === 'notice');
-    expect(notices.map((e) => e.text)).toEqual([
-      'Account changed to b.',
-      'Account changed to c.',
-    ]);
+    expect(notices.map((e) => e.text)).toEqual(['Account changed to b.', 'Account changed to c.']);
   });
 
   it('reopens an open session in its account’s dir when the account’s dir changed', async () => {
