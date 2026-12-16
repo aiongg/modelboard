@@ -11,6 +11,7 @@
   import Play from '@lucide/svelte/icons/play';
   import Star from '@lucide/svelte/icons/star';
   import UserCheck from '@lucide/svelte/icons/user-check';
+  import UserRoundCog from '@lucide/svelte/icons/user-round-cog';
   import {
     catchupRefreshing,
     parseTaskKey,
@@ -20,6 +21,8 @@
     type AgentId,
     type BoardItem,
     type DiffData,
+    type AccountName,
+    type AccountSwitchPlan,
     type FeedAgent,
     type ItemId,
     type MockupItem,
@@ -31,6 +34,7 @@
   import { SvelteMap } from 'svelte/reactivity';
   import ContextRail from '../components/organisms/ContextRail.svelte';
   import RailFile from '../components/organisms/RailFile.svelte';
+  import TaskAccountSwitchForm from '../components/organisms/TaskAccountSwitchForm.svelte';
   import TaskMergePicker from '../components/organisms/TaskMergePicker.svelte';
   import TaskRenameForm from '../components/organisms/TaskRenameForm.svelte';
   import Transcript from '../components/organisms/Transcript.svelte';
@@ -67,8 +71,10 @@
     getDiffStores,
     getFilesStores,
     getGithubStore,
+    getMachinesStore,
     getProjectsStore,
     getRouter,
+    getSettingsStore,
     getTasksStore,
   } from '../lib/state/context.ts';
   import RailCard from '../railCards/RailCard.svelte';
@@ -76,7 +82,7 @@
   import SubTaskRail from './SubTaskRail.svelte';
   import { thumbnailUrl } from '../lib/core/thumbnails.ts';
   import { sentChipView, writtenChipView } from './itemChips.ts';
-  import { senderTitle } from './agentChat.ts';
+  import { offlineNote, senderTitle } from './agentChat.ts';
   import {
     diffWindowView,
     loadDiffWindow,
@@ -113,6 +119,8 @@
   const router = getRouter();
   const devicePrefs = getDevicePrefsStore();
   const slots = getBoardSlotsStore();
+  const settings = getSettingsStore();
+  const offline = offlineNote(getMachinesStore());
   const navViews = new TaskNavViews(tasks, projects, slots);
 
   const task = $derived(tasks.task(taskId));
@@ -569,6 +577,14 @@
       });
     }
     if (open) {
+      rows.push({
+        id: 'account',
+        label: 'Switch account…',
+        icon: UserRoundCog,
+        submenu: accountForm,
+      });
+    }
+    if (open) {
       const finish = (outcome: 'done' | 'dropped') => {
         tasks.finish(taskId, outcome, taskKey(projects.taskKeyOf(task.projectId) ?? '?', task));
         onClosed?.();
@@ -723,6 +739,26 @@
     onRename={(title: string) => {
       close();
       tasks.update(taskId, { title });
+    }}
+    onCancel={close}
+  />
+{/snippet}
+
+{#snippet accountForm(close: () => void)}
+  {@const machine = task ? projects.computerOf(task.projectId) : null}
+  <TaskAccountSwitchForm
+    accounts={settings.of(machine).accounts}
+    blocked={offline(machine)}
+    preview={(account: AccountName | null, above: number) =>
+      tasks.previewAccountSwitch(taskId, account, above)}
+    onApply={(
+      account: AccountName | null,
+      label: string,
+      above: number,
+      plan: AccountSwitchPlan,
+    ) => {
+      close();
+      tasks.switchAccount(taskId, account, label, above, plan);
     }}
     onCancel={close}
   />

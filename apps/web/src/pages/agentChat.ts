@@ -68,6 +68,7 @@ const placeholderAgent = (id: AgentId, projectId: ProjectId, settings: MachineSe
     pendingPickup: null,
     forkedFrom: null,
     rewinds: [],
+    handoffTo: null,
     closedAt: null,
     createdAt: now,
     updatedAt: now,
@@ -91,11 +92,13 @@ export const agentChatData = (
   machineName: (machine: MachineId | null) => string = () => 'another machine',
   offline: (machine: MachineId | null) => string | null = () => null,
   agentTitle: (other: AgentId) => string | null = (other) => agents.get(other)?.title ?? null,
+  /** The agent as the owner's pending writes leave it. */
+  shown: (agent: Agent) => Agent = (agent) => agent,
 ): AgentChatData => {
   const placeholder = placeholderAgent(id, projectId, settings.of(machine()));
   return {
     get agent() {
-      return agents.get(id) ?? placeholder;
+      return shown(agents.get(id) ?? placeholder);
     },
     get entries() {
       return agents.entries.get(id) ?? NO_ENTRIES;

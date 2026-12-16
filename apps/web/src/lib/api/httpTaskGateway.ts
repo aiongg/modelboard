@@ -1,4 +1,6 @@
 import {
+  AccountSwitchPlanResponse,
+  AccountSwitchResponse,
   AgentResponse,
   apiPaths,
   AskResponse,
@@ -41,6 +43,14 @@ export const createHttpTaskGateway = (http: HttpClient): TaskGateway => ({
   },
   async mergeTask(id, into) {
     return http.post(apiPaths.taskMerge(id), { into }, MergeTaskResponse);
+  },
+  async previewAccountSwitch(id, account, handoffAboveTokens) {
+    const query = { ...(account !== null && { account }), handoffAboveTokens };
+    const path = apiPaths.taskAccountSwitch(id, query);
+    return (await http.get(path, AccountSwitchPlanResponse)).plan;
+  },
+  async switchAccount(id, input) {
+    return http.post(apiPaths.taskAccountSwitch(id), input, AccountSwitchResponse);
   },
   async markSeen(id) {
     return (await http.post(apiPaths.taskSeen(id), {}, TaskResponse)).task;
