@@ -1812,6 +1812,58 @@ describe('sessions on a task', () => {
     );
   });
 
+  it('switches a task tree to another account: small chats move, large ones hand off to it', async () => {
+    const t = await setup();
+    const { task, agent: small } = await onTask(t);
+    const { task: child } = await t.useCases.tasks.createTask(
+      t.project.id,
+      { id: newTaskId(), title: 'Sub-task', parentId: task.id },
+      'owner',
+    );
+    const inTask = async (id: TaskId, set: Record<string, unknown> = {}) => {
+      const agent = await t.newAgent();
+      await t.db
+        .updateTable('agents')
+        .set({ task_id: id, ...set })
+        .where('id', '=', agent.id)
+        .execute();
+      return agent;
+    };
+    const large = await inTask(child.id, {
+      context_used_tokens: 120_000,
+      context_max_tokens: 200_000,
+    });
+    const onB = await inTask(child.id, { account: 'b' });
+    const closed = await inTask(task.id, { closed_at: '2026-01-01T00:00:00.000Z' });
+    const input = { id: crypto.randomUUID(), account: 'b', handoffAboveTokens: 80_000 };
+
+    const { plan } = await t.useCases.taskSessions.switchAccount(task.id, input);
+    expect(plan).toEqual({
+      switch: [small.id],
+      handOff: [large.id],
+      already: [onB.id],
+      otherMachine: [],
+    });
+    expect(await t.agentOf(small.id)).toMatchObject({ account: 'b', handoffTo: null });
+    expect(await t.agentOf(large.id)).toMatchObject({ account: null, handoffTo: { account: 'b' } });
+    expect(await t.agentOf(closed.id)).toMatchObject({ account: null, handoffTo: null });
+    // A repeat finds nothing to change.
+    const again = await t.useCases.taskSessions.switchAccount(task.id, input);
+    expect(again.changed).toEqual([]);
+    expect(again.plan).toMatchObject({ switch: [], handOff: [large.id] });
+
+    // The large chat hands off on its own account; the next session starts on b.
+    await t.send(large.id, 'go on');
+    const session = await t.turnSent(0);
+    session.emit(protocolCall('handoff'));
+    await session.spec.onStop?.({ lastAssistantMessage: 'Handed off.', wakingWork: false });
+    session.endTurn();
+    await t.statusIs(large.id, 'idle');
+    const start = vi.fn<StartTaskSession>(() => Promise.resolve());
+    await deliver(t, host(t, start));
+    expect(start).toHaveBeenCalledWith(child.id, expect.objectContaining({ account: 'b' }));
+  });
+
   it('ends a turn without a protocol call, with no stall, as earlier workers’ turns too', async () => {
     const t = await setup();
     const { task, agent } = await onTask(t);

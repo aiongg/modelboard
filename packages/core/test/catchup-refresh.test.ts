@@ -171,6 +171,7 @@ const chat = async (taskId: TaskId, entries: (id: AgentId) => AgentEntry[]): Pro
     pendingPickup: null,
     forkedFrom: null,
     rewinds: [],
+    handoffTo: null,
     closedAt: null,
     createdAt: now,
     updatedAt: now,

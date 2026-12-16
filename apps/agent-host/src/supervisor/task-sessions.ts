@@ -9,6 +9,7 @@ import {
   TASK_SIGNALS_PROTOCOL,
 } from '@modelboard/shared';
 import type {
+  AccountName,
   Agent,
   AgentId,
   AskAnswer,
@@ -33,6 +34,8 @@ export interface NextTaskSession {
   model: ModelId;
   effort: Effort;
   handoffFrom: AgentId;
+  /** Absent: the account of the session it takes over from. Null: the active account. */
+  account?: AccountName | null;
   /** Added to the new session's first message. */
   note?: string;
 }
@@ -69,6 +72,12 @@ const MID_TURN: readonly Agent['status'][] = ['running', 'queued', 'awaiting_per
 export const SCHEDULED_HANDOFF_NOTE =
   'This session continues from an automatic handoff, made because the last session was idle ' +
   'with a large context. Read the handoff below, then wait for new input; do not start new work.';
+
+/** What a session started by an account switch's handoff is told. */
+export const SWITCH_HANDOFF_NOTE =
+  'This session continues from a handoff the owner asked for to move this chat to another ' +
+  'account; the last session was idle. Read the handoff below, then wait for new input or for ' +
+  'what the handoff says it waits on; do not start new work.';
 
 type TurnEnded = Extract<WorkerTaskSignal, { kind: 'turn_ended' }>;
 
@@ -438,13 +447,20 @@ export class TaskSessions {
     const latest = await repos.agents.findById(agent.id);
     if (latest?.closedAt !== null || latest.taskId !== task.id) return;
     const scheduled = isHandoffTurn(latest) && latest.handoff?.manual === false;
+    const handoffTo = latest.handoffTo;
+    const note = !scheduled
+      ? undefined
+      : handoffTo === null
+        ? SCHEDULED_HANDOFF_NOTE
+        : SWITCH_HANDOFF_NOTE;
     try {
       await this.#d.startTaskSession(task.id, {
         role: latest.role,
         model: latest.model,
         effort: latest.effort,
         handoffFrom: latest.id,
-        ...(scheduled && { note: SCHEDULED_HANDOFF_NOTE }),
+        ...(handoffTo !== null && { account: handoffTo.account }),
+        ...(note !== undefined && { note }),
       });
     } catch (err) {
       logger.error({ err, agentId: agent.id, taskId: task.id }, 'starting the next session failed');

@@ -185,6 +185,7 @@ export class ProjectChats {
       pendingPickup: null,
       forkedFrom: null,
       rewinds: [],
+      handoffTo: null,
       closedAt: null,
       ...fields,
       claudeSessionId: null,

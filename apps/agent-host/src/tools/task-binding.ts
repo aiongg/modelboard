@@ -9,6 +9,7 @@ import type {
 } from '@modelboard/core';
 import { newAgentId, newMessageId, TASK_TOOL_NAMES } from '@modelboard/shared';
 import type {
+  AccountName,
   Agent,
   AgentId,
   Effort,
@@ -48,6 +49,8 @@ export interface SessionOptions {
   model?: ModelId | undefined;
   effort?: Effort | undefined;
   handoffFrom?: AgentId | undefined;
+  /** Null: the active account. */
+  account?: AccountName | null | undefined;
   note?: string | undefined;
 }
 
@@ -70,6 +73,7 @@ export const startTaskSession = async (
     ...(options.model !== undefined && { model: options.model }),
     ...(options.effort !== undefined && { effort: options.effort }),
     ...(options.handoffFrom !== undefined && { handoffFrom: options.handoffFrom }),
+    ...(options.account !== undefined && { account: options.account }),
     ...(options.note !== undefined && { note: options.note }),
   };
   // A packet that did not go is sent again with the same ids: the session exists by then, and

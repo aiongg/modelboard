@@ -87,6 +87,14 @@ export const AgentHandoff = z.object({
 export type AgentHandoff = z.infer<typeof AgentHandoff>;
 
 /**
+ * The owner moved the chat's task to another account while its context was large: it hands off
+ * at its next idle point, the handoff written on its own account, and the next session starts on
+ * `account` (null: the active account).
+ */
+export const AgentHandoffTo = z.object({ account: AccountName.nullable() });
+export type AgentHandoffTo = z.infer<typeof AgentHandoffTo>;
+
+/**
  * The chat a new chat picks up from, until its first message goes: the chat waits for the user
  * to continue, and that message carries the old chat's context.
  */
@@ -205,6 +213,8 @@ export const Agent = z.object({
   /** Defaults to null because workers on an earlier release send agents without it. */
   handoff: AgentHandoff.nullable().default(null),
   /** Defaults to null because workers on an earlier release send agents without it. */
+  handoffTo: AgentHandoffTo.nullable().default(null),
+  /** Defaults to null because workers on an earlier release send agents without it. */
   pendingPickup: AgentPendingPickup.nullable().default(null),
   /** Defaults to null because workers on an earlier release send agents without it. */
   forkedFrom: AgentForkedFrom.nullable().default(null),
@@ -270,3 +280,27 @@ export const handoffWritten = (
   agent.lastActivityAt !== null &&
   agent.handoff !== null &&
   agent.lastActivityAt >= agent.handoff.turnStartedAt;
+
+/** What switching a task's chats to another account does to one chat. */
+export type AccountSwitchMove =
+  /** Its account changes; it resumes the same conversation from its next idle point. */
+  | 'switch'
+  /** Its context is over the threshold: it hands off at its next idle point (`handoffTo`). */
+  | 'hand_off'
+  /** It is on the account already. */
+  | 'already'
+  /** Its project is on another machine, which has other accounts. */
+  | 'other_machine';
+
+/** The move for an open chat; `sameMachine`: its project is on the task's machine. */
+export const accountSwitchMove = (
+  agent: Pick<Agent, 'account' | 'handoffTo' | 'context'>,
+  target: AccountName | null,
+  handoffAboveTokens: number,
+  sameMachine: boolean,
+): AccountSwitchMove => {
+  if (!sameMachine) return 'other_machine';
+  if (agent.handoffTo !== null && agent.handoffTo.account === target) return 'hand_off';
+  if (agent.account === target) return 'already';
+  return (agent.context?.usedTokens ?? 0) > handoffAboveTokens ? 'hand_off' : 'switch';
+};

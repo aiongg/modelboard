@@ -92,6 +92,7 @@ const session = async (taskId: TaskId | null, more: Partial<Agent> = {}): Promis
     pendingPickup: null,
     forkedFrom: null,
     rewinds: [],
+    handoffTo: null,
     closedAt: null,
     createdAt: now,
     updatedAt: now,

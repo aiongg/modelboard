@@ -6,6 +6,7 @@ import type {
   AgentConfigFields,
   AgentEntry,
   AgentEntryKind,
+  AgentHandoffTo,
   AgentId,
   AgentRewind,
   AgentRuntimeFields,
@@ -167,6 +168,13 @@ export interface AgentRepository {
    * close a task chat that hands off and reopen a closed one a message to the task is for.
    */
   setClosed(id: AgentId, closedAt: Timestamp | null, updatedAt: Timestamp): Promise<void>;
+  /** Sets `Agent.handoffTo`; the API writes it for the owner. */
+  setHandoffTo(id: AgentId, handoffTo: AgentHandoffTo | null, updatedAt: Timestamp): Promise<void>;
+  /**
+   * Idle open sessions of open tasks with a `handoffTo`, no background job, a conversation, and
+   * a last turn that was not a handoff; longest idle first.
+   */
+  listHandoffToDue(): Promise<Agent[]>;
   /** Makes a chat a session of `taskId`; written only by task use cases. */
   setTask(id: AgentId, taskId: TaskId, role: string | null, updatedAt: Timestamp): Promise<void>;
   /** Moves every session of task `from` to task `to` (a merge); written only by task use cases. */
