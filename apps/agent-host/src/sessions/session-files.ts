@@ -2,6 +2,7 @@ import type { Clock, Repositories } from '@modelboard/core';
 import type { AgentId, EntryId } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import { SessionFileIndex } from '../runtime/session-file.ts';
+import { copiedBytesOf } from './transcript-merge.ts';
 import { findSessionFile } from './transcripts.ts';
 
 /** Where a mark sits: its session (null before the agent has one) and the item it follows. */
@@ -15,6 +16,8 @@ export interface MarkAnchor {
 export interface CurrentSession {
   ordinal: number | null;
   index: SessionFileIndex | null;
+  /** The start of the file a rewind copied from earlier sessions (`TranscriptBand`). */
+  copiedBytes?: number;
 }
 
 export interface SessionFiles {
@@ -104,6 +107,7 @@ export class AgentSessionFiles implements SessionFiles {
       this.#configDirs(),
     ]);
     if (!project) return { ordinal: session.ordinal, index: null };
+    const copiedBytes = copiedBytesOf(agent.rewinds, session.ordinal);
     const path = await findSessionFile(
       session.claudeSessionId,
       project.path,
@@ -114,7 +118,7 @@ export class AgentSessionFiles implements SessionFiles {
     try {
       const index = await this.#indexes.get(path);
       if (index) this.#indexes.evict(new Set([index]));
-      return { ordinal: session.ordinal, index };
+      return { ordinal: session.ordinal, index, copiedBytes };
     } catch (err) {
       this.#logger.warn({ err, agentId, path }, 'reading the session file failed');
       return { ordinal: session.ordinal, index: null };

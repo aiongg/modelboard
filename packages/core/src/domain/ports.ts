@@ -7,6 +7,7 @@ import type {
   AgentEntry,
   AgentEntryKind,
   AgentId,
+  AgentRewind,
   AgentRuntimeFields,
   AgentStatus,
   SearchHit,
@@ -30,11 +31,16 @@ import type {
   FileStat,
   ItemId,
   ItemKind,
+  McpServer,
+  McpServerStatus,
+  MachineId,
   PickupSnapshot,
+  SecretMeta,
   Settings,
   Task,
   TaskDependency,
   TaskEvent,
+  TaskEventId,
   TaskEventType,
   TaskId,
   Timestamp,
@@ -42,20 +48,36 @@ import type {
   ProjectEvent,
   ProjectId,
 } from '@modelboard/shared';
+import type { StoredCatchup } from './catchup.ts';
+import type { SnapshotRow, SnapshotTableName } from './machine-snapshot.ts';
 
 export interface ProjectRepository {
   /** Newest lastOpenedAt first. */
   list(): Promise<Project[]>;
   findById(id: ProjectId): Promise<Project | undefined>;
-  findByPath(path: string): Promise<Project | undefined>;
+  /** The project of the folder at `path` on `machineId` (null: this computer). */
+  findByPath(machineId: MachineId | null, path: string): Promise<Project | undefined>;
   insert(project: Project): Promise<void>;
   update(project: Project): Promise<void>;
+  /**
+   * Stores the normalized git remotes of a machine's project, which `update` leaves alone: they
+   * are read on the machine and kept here, so listings never wait on its link.
+   */
+  setRemotes(id: ProjectId, remotes: readonly string[]): Promise<void>;
   /** Highest tabIndex among open projects, or null when none is open. */
   maxTabIndex(): Promise<number | null>;
   /** Projects written without a key or colour (by a release before tasks). */
   listMissingKeys(): Promise<{ id: ProjectId; path: string }[]>;
-  /** The project's next task number, counted up so it is never given out again. */
+  /**
+   * The next task number for the project's tasks, from its numbering project's counter when it
+   * has one; counted up so it is never given out again.
+   */
   takeTaskNumber(id: ProjectId): Promise<number | undefined>;
+  /**
+   * The next sub-task `number`, from `SUBTASK_NUMBER_BASE` up, from the numbering project's counter
+   * as for `takeTaskNumber`; undefined when no project.
+   */
+  takeSubtaskNumber(id: ProjectId): Promise<number | undefined>;
 }
 
 export interface BoardRepository {
@@ -112,6 +134,10 @@ export interface AgentRepository {
   listActivity(chatLimit: number): Promise<ChatActivity[]>;
   /** Agents in any project whose status is one of `statuses`. */
   listByStatus(statuses: readonly AgentStatus[]): Promise<Agent[]>;
+  /** The machine (null: the hub) of each given agent's project; agents that do not exist are absent. */
+  machineOf(ids: readonly AgentId[]): Promise<Map<AgentId, MachineId | null>>;
+  /** Agents whose stored count says background jobs still run. */
+  listInBackground(): Promise<Agent[]>;
   /**
    * Idle open chats, those of open tasks included, whose last turn ended in
    * (`endedAfter`, `endedBefore`], with at least `minContextTokens` of context, and whose last
@@ -128,6 +154,8 @@ export interface AgentRepository {
   updateConfig(id: AgentId, fields: AgentConfigFields, updatedAt: Timestamp): Promise<void>;
   /** Writes only the host-owned fields; the agent host is their one writer. */
   updateRuntime(id: AgentId, fields: AgentRuntimeFields, updatedAt: Timestamp): Promise<void>;
+  /** Appends a rewind to `Agent.rewinds` unless one with its id is there. Host only. */
+  addRewind(id: AgentId, rewind: AgentRewind, updatedAt: Timestamp): Promise<void>;
   /**
    * Titles an agent that still has the default title and returns it; otherwise writes nothing.
    * The one browser-owned field the host writes too: conditional, so a rename always wins.
@@ -170,6 +198,11 @@ export type AgentMarkDraft = Omit<AgentMark, 'seq'>;
 export interface AgentMarkRepository {
   /** Stores the mark with the agent's next seq. */
   insert(mark: AgentMarkDraft): Promise<AgentMark>;
+  /**
+   * Stores a mark copied from the machine that wrote it, by id, with its seq. Another mark of the
+   * agent holding that seq is deleted and reported to the logger.
+   */
+  putReplica(mark: AgentMark): Promise<void>;
   /** Replaces the given fields; undefined fields stay. Returns the mark, or undefined if absent. */
   update(
     id: EntryId,
@@ -201,6 +234,11 @@ export interface AgentSessionRepository {
     createdAt: Timestamp,
     configDir?: string | null,
   ): Promise<AgentSession>;
+  /**
+   * Stores a session copied from the machine that wrote it, by agent and ordinal. Another ordinal
+   * of the agent holding that session id is deleted and reported to the logger.
+   */
+  putReplica(session: AgentSession): Promise<void>;
   /** Ordered by ordinal. */
   listByAgent(agentId: AgentId): Promise<AgentSession[]>;
   setConfigDir(agentId: AgentId, ordinal: number, configDir: string): Promise<void>;
@@ -256,6 +294,44 @@ export interface VapidKeys {
   privateKey: string;
 }
 
+/** A secret as stored: its metadata and `value`, the cipher's envelope. */
+export interface StoredSecret extends SecretMeta {
+  value: string;
+}
+
+export interface SecretRepository {
+  /** Metadata only: the listing never reads `value`. */
+  list(): Promise<SecretMeta[]>;
+  findById(id: string): Promise<StoredSecret | undefined>;
+  findByScopeName(projectId: ProjectId | null, name: string): Promise<StoredSecret | undefined>;
+  /** Inserts, or updates the row with the same id. A name taken by another id in the scope throws. */
+  upsert(secret: StoredSecret): Promise<void>;
+  remove(id: string): Promise<void>;
+}
+
+/** Seals a secret's value; the AAD ties the envelope to the row it is stored in. */
+export interface SecretCipher {
+  readonly keyId: string;
+  encrypt(plaintext: string, aad: string): string;
+  decrypt(envelope: string, aad: string): string;
+}
+
+export interface McpServerRepository {
+  list(): Promise<McpServer[]>;
+  findById(id: string): Promise<McpServer | undefined>;
+  /** Inserts, or updates the row with the same id. A name taken by another id in the scope throws. */
+  upsert(server: McpServer): Promise<void>;
+  remove(id: string): Promise<void>;
+}
+
+/** One row per server, deleted with the server. */
+export interface McpServerStatusRepository {
+  list(): Promise<McpServerStatus[]>;
+  find(serverId: string): Promise<McpServerStatus | undefined>;
+  /** Inserts, or replaces the row of the same server. */
+  set(status: McpServerStatus): Promise<void>;
+}
+
 export interface PushRepository {
   list(): Promise<StoredPushSubscription[]>;
   /** Stores the subscription, replacing the one with the same endpoint. */
@@ -288,8 +364,17 @@ export interface TaskRepository {
   ancestorIds(id: TaskId): Promise<TaskId[]>;
   /** Highest rank among the project's tasks under `parentId` (null: top level). */
   maxRank(projectId: ProjectId, parentId: TaskId | null): Promise<number | null>;
+  /** The task's next sub-task number, from 1, never reused; undefined when no task. */
+  takeChildNumber(id: TaskId): Promise<number | undefined>;
+  /**
+   * Tasks whose key is `<projectKey>-<path>` (the key of their numbering project, else their
+   * own), then tasks in any project with that key among their aliases.
+   */
+  findByKey(projectKey: string, path: string): Promise<Task[]>;
   insert(task: Task): Promise<void>;
   update(task: Task): Promise<void>;
+  /** Sets the title only while it is the default, so a rename always wins; the task if changed. */
+  setTitleIfDefault(id: TaskId, title: string, updatedAt: Timestamp): Promise<Task | undefined>;
 }
 
 export interface TaskDependencyRepository {
@@ -313,12 +398,24 @@ export interface AskRepository {
 
 export interface TaskEventRepository {
   insert(event: TaskEvent): Promise<void>;
+  /** Undefined also for a line of a type a later release added. */
+  findById(id: TaskEventId): Promise<TaskEvent | undefined>;
   /** The task's latest `limit` events, oldest first. */
   listByTask(taskId: TaskId, limit: number): Promise<TaskEvent[]>;
   /** Events of the types given, of any task, at or after `since`, oldest first. */
   listSince(types: readonly TaskEventType[], since: Timestamp): Promise<TaskEvent[]>;
   /** Moves task `from`'s journal to task `to` (a merge). */
   moveToTask(from: TaskId, to: TaskId): Promise<void>;
+}
+
+export interface TaskCatchupRepository {
+  find(taskId: TaskId): Promise<StoredCatchup | undefined>;
+  /** The catch-ups that exist among `taskIds`, in one query. */
+  findMany(taskIds: readonly TaskId[]): Promise<StoredCatchup[]>;
+  /** Stores the whole row, replacing the one the task had. */
+  save(catchup: StoredCatchup): Promise<void>;
+  /** Ends every refresh in progress: the host calls it at start, when none can still run. */
+  clearRefreshes(): Promise<void>;
 }
 
 export interface BoardSlotRepository {
@@ -330,6 +427,30 @@ export interface BoardSlotRepository {
   reservedIndexes(): Promise<Set<number>>;
   /** Empties the slots holding any of `refs`; returns how many it emptied. */
   remove(refs: readonly BoardSlotRef[]): Promise<number>;
+  /** Makes the slots that point at `machineId`'s rows point at this instance's. */
+  clearMachine(machineId: string): Promise<void>;
+}
+
+/** Whole rows of the tables a machine hands to the hub (`SNAPSHOT_TABLES`), by their columns. */
+export interface SnapshotRepository {
+  /** Every row of `table`, ordered by key. */
+  rows(table: SnapshotTableName): Promise<SnapshotRow[]>;
+  /** How many rows `table` has. */
+  count(table: SnapshotTableName): Promise<number>;
+  /** The last seq the outbox gave out, also after its rows were acked and deleted. */
+  outboxSeq(): Promise<number>;
+  /** How many migrations ran. */
+  schemaVersion(): Promise<number>;
+  /** The stored rows with the keys of `rows`. */
+  existing(table: SnapshotTableName, rows: readonly SnapshotRow[]): Promise<SnapshotRow[]>;
+  /** Inserts rows by their columns; a column a row lacks takes its default. */
+  insert(table: SnapshotTableName, rows: readonly SnapshotRow[]): Promise<void>;
+  /** Sets `column` of the rows of `table` with `id`. */
+  setColumn(
+    table: SnapshotTableName,
+    column: string,
+    values: readonly { id: string; value: unknown }[],
+  ): Promise<void>;
 }
 
 export interface SearchRepository {
@@ -340,6 +461,43 @@ export interface SearchRepository {
    * writer calls it yet: transcripts are not in the database.
    */
   setCardContext(itemId: ItemId, text: string): Promise<void>;
+}
+
+/** A write captured on a machine, to be applied on the hub (see `enableOutboxCapture`). */
+export interface OutboxOp {
+  /** Commit order; never reused. */
+  seq: number;
+  id: string;
+  /** The table written. */
+  tbl: string;
+  /** `insert`, `update`, `delete`; for agents `runtime` or `title`. */
+  op: string;
+  /** The written row's key. */
+  key: string;
+  /** The whole row after the write, by column; for a delete, the old row's id and agent. */
+  row: Record<string, unknown> | null;
+  /** The count of migrations the writer's database had run. */
+  schema: number;
+  at: string;
+}
+
+export interface OutboxRepository {
+  /** Ops with a seq above `seq`, oldest first, at most `limit`. */
+  after(seq: number, limit: number): Promise<OutboxOp[]>;
+  /** Deletes the ops at or below `upTo`, which the hub has applied. */
+  ack(upTo: number): Promise<void>;
+  /**
+   * Adds an op the triggers do not write, after the ops already there. The row is stored whole;
+   * `schema` and `at` are filled in.
+   */
+  append(op: { tbl: string; op: string; key: string; row: Record<string, unknown> }): Promise<void>;
+}
+
+/** On the hub: how far each machine's outbox has been applied. */
+export interface MachineOutboxRepository {
+  /** The last seq applied from `machineId`; 0 before the first. */
+  appliedSeq(machineId: string): Promise<number>;
+  setAppliedSeq(machineId: string, seq: number): Promise<void>;
 }
 
 export interface Repositories {
@@ -353,12 +511,19 @@ export interface Repositories {
   settings: SettingsRepository;
   githubSummaries: GithubSummaryRepository;
   push: PushRepository;
+  secrets: SecretRepository;
+  mcpServers: McpServerRepository;
+  mcpServerStatus: McpServerStatusRepository;
   tasks: TaskRepository;
   taskDependencies: TaskDependencyRepository;
   asks: AskRepository;
   taskEvents: TaskEventRepository;
+  taskCatchups: TaskCatchupRepository;
   boardSlots: BoardSlotRepository;
   search: SearchRepository;
+  outbox: OutboxRepository;
+  machineOutbox: MachineOutboxRepository;
+  snapshot: SnapshotRepository;
 }
 
 export interface TransactionRunner {
@@ -390,7 +555,7 @@ export interface BoardEventPublisher {
  */
 export interface FileSystem {
   /** Real path of the home directory. */
-  readonly homeDir: string;
+  home(): Promise<string>;
   /** Real path of an existing directory; NotFoundError when missing or not a directory. */
   realDir(path: string): Promise<string>;
   /** Subdirectories, sorted by name; hidden ones and ones resolving outside home left out. */
@@ -462,6 +627,20 @@ export interface TextSearch {
   ): Promise<{ hits: TextSearchHit[]; truncated: boolean }>;
 }
 
+/** What one computer offers on its folders: files, git, GitHub (through `gh`) and text search. */
+export interface IoPorts {
+  fs: FileSystem;
+  git: GitSource;
+  github: GithubSource;
+  textSearch: TextSearch;
+}
+
+/** A project's folder with the ports of the computer that holds it. */
+export interface ProjectIo extends IoPorts {
+  /** Real path of the project folder on that computer. */
+  root: string;
+}
+
 /**
  * Agents' transcripts as the chat shows them: Claude Code's session files merged with the marks.
  * The agent host reads them; the api asks the host.
@@ -479,6 +658,13 @@ export interface TranscriptReader {
     limit: number,
     kinds?: readonly AgentEntryKind[],
   ): Promise<AgentEntry[]>;
+  /**
+   * The entries of the sub-agent run that tool call `toolUseId` started, in file order; empty
+   * when no session file of the agent holds that run.
+   */
+  stepEntries(agentId: AgentId, toolUseId: string): Promise<AgentEntry[]>;
+  /** The agent's transcript entry `entryId`; null when its transcript has none. */
+  findEntry(agentId: AgentId, entryId: EntryId): Promise<AgentEntry | null>;
 }
 
 /** Claude logins available on the box (the `claude-account` tool). */
@@ -570,7 +756,17 @@ export interface Summarizer {
     /** Instructions; `prompt` carries the material. */
     system: string;
     prompt: string;
+    /**
+     * Larger limits for a long answer than a short summary's. Only a summarizer that runs the
+     * model in its own process applies them; one that asks over the internal link ignores them.
+     */
+    limits?: SummarizeLimits;
   }): Promise<{ ok: true; text: string; model: string } | { ok: false; message: string }>;
+}
+
+export interface SummarizeLimits {
+  maxOutputTokens: number;
+  timeoutMs: number;
 }
 
 /** What a diff compares: both null is the working tree against `HEAD`. */

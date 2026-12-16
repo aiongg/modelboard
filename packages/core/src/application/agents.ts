@@ -1,5 +1,7 @@
 import {
   DEFAULT_AGENT_TITLE,
+  forkTitle,
+  newTaskEventId,
   PEER_REPLY_MAX,
   pickupTitle,
   TASK_FEED_CHATS_MAX,
@@ -13,11 +15,14 @@ import type {
   BoardSlot,
   ChatActivity,
   CreateAgentInput,
+  ForkAgentInput,
   PeerAgent,
   PeerAgentDetail,
   PickupSnapshot,
   PickUpAgentInput,
+  ProjectEvent,
   Settings,
+  TaskEvent,
   Timestamp,
   UpdateAgentPatch,
   Project,
@@ -27,14 +32,15 @@ import { buildAgent, changesRuntimeConfig } from '../domain/agent.ts';
 import { ConflictError, InvalidInputError, NotFoundError } from '../domain/errors.ts';
 import type { AccountDirectory } from '../domain/ports.ts';
 import type { CoreDeps } from './deps.ts';
-import { buildPickupContext } from './pickup.ts';
+import { buildForkNote, buildPickupContext } from './pickup.ts';
 
 type NewAgentFields = Pick<Agent, 'title' | 'model' | 'effort' | 'account' | 'parentAgentId'>;
 
-const summary = ({ agentId, itemId, title }: PickupSnapshot): AgentPendingPickup => ({
+const summary = ({ agentId, itemId, title, fork }: PickupSnapshot): AgentPendingPickup => ({
   agentId,
   itemId,
   title,
+  fork,
 });
 
 const peerAgent = (agent: Agent, project: Project | undefined): PeerAgent => ({
@@ -46,11 +52,18 @@ const peerAgent = (agent: Agent, project: Project | undefined): PeerAgent => ({
   lastActivityAt: agent.lastActivityAt,
 });
 
-/** The settings' default account, else the active one; null when neither is known. */
+/**
+ * The account a new agent in `project` gets when none is asked for: the settings' default, else
+ * the active one; null when neither is known. A project on another computer gets none: these
+ * settings and accounts are this computer's, and that machine runs the agent on its own active
+ * account.
+ */
 export const resolveDefaultAccount = async (
   settings: Settings,
   accounts: AccountDirectory,
+  project: Pick<Project, 'machineId'>,
 ): Promise<AccountName | null> => {
+  if (project.machineId !== null) return null;
   if (settings.defaultAccount !== null) return settings.defaultAccount;
   const list: Account[] = await accounts.list();
   return list.find((a) => a.active)?.name ?? null;
@@ -83,9 +96,6 @@ export const makeAgentUseCases = ({
     const { agent, changed, slots } = await tx.run(async (r) => {
       const existing = await r.agents.findById(id);
       if (!existing) throw new NotFoundError('agent', id);
-      if (existing.taskId !== null) {
-        throw new InvalidInputError(`Agent ${id} is a session of a task, not a chat`);
-      }
       if (
         closing &&
         existing.closedAt === null &&
@@ -96,7 +106,7 @@ export const makeAgentUseCases = ({
       }
       let slots: BoardSlot[] | null = null;
       if (closing) {
-        const removed = await r.boardSlots.remove([{ kind: 'chat', id, machine: null }]);
+        const removed = await r.boardSlots.remove([{ kind: 'chat', id }]);
         if (removed > 0) slots = await r.boardSlots.list();
       }
       if ((existing.closedAt !== null) === closing)
@@ -146,7 +156,14 @@ export const makeAgentUseCases = ({
   /** The old chat as it is now, with a context built from its transcript. */
   const snapshotOf = async (from: Agent): Promise<PickupSnapshot> => {
     const { context, firstRequest } = await buildPickupContext(transcripts, from);
-    return { agentId: from.id, itemId: null, title: from.title, context, firstRequest };
+    return {
+      agentId: from.id,
+      itemId: null,
+      title: from.title,
+      context,
+      firstRequest,
+      fork: false,
+    };
   };
 
   /**
@@ -154,6 +171,8 @@ export const makeAgentUseCases = ({
    * anew when the old chat had a turn since. An old chat that is gone leaves the stored one.
    */
   const currentPickup = async (agent: Agent, stored: PickupSnapshot): Promise<PickupSnapshot> => {
+    // A fork's note says where the fork was made; the original's later turns are not in it.
+    if (stored.fork) return stored;
     const from = await repos.agents.findById(stored.agentId);
     if (!from) return stored;
     const since = (at: Timestamp | null) => at !== null && at > agent.createdAt;
@@ -196,12 +215,17 @@ export const makeAgentUseCases = ({
       projectId: ProjectId,
       input: CreateAgentInput,
     ): Promise<{ agent: Agent; created: boolean }> => {
-      const settings = await repos.settings.get();
+      const [settings, project] = await Promise.all([
+        repos.settings.get(),
+        repos.projects.findById(projectId),
+      ]);
       return insertAgent(projectId, input.agentId, {
         title: input.title ?? DEFAULT_AGENT_TITLE,
         model: input.model ?? settings.defaultModel,
         effort: input.effort ?? settings.defaultEffort,
-        account: input.account ?? (await resolveDefaultAccount(settings, accounts)),
+        account:
+          input.account ??
+          (await resolveDefaultAccount(settings, accounts, project ?? { machineId: null })),
         parentAgentId: null,
       });
     },
@@ -248,6 +272,97 @@ export const makeAgentUseCases = ({
     },
 
     /**
+     * Opens chat `input.agentId` as a fork of `fromId` made before the owner's message
+     * `input.entryId`: in the same project and task (a task's new session), with the same role,
+     * model, effort and account. It waits on a pickup holding the fork's note. The agent host
+     * puts the conversation in place (`forkTranscript`). A repeat returns the stored chat.
+     */
+    forkAgent: async (
+      fromId: AgentId,
+      input: ForkAgentInput,
+    ): Promise<{ agent: Agent; created: boolean }> => {
+      const [from, existing] = await Promise.all([
+        repos.agents.findById(fromId),
+        repos.agents.findById(input.agentId),
+      ]);
+      if (!from) throw new NotFoundError('agent', fromId);
+      const isRepeat = (agent: Agent): boolean =>
+        agent.forkedFrom?.agentId === from.id && agent.forkedFrom.entryId === input.entryId;
+      if (existing) {
+        if (isRepeat(existing)) return { agent: existing, created: false };
+        throw new ConflictError('agent', input.agentId, 'id already used');
+      }
+      const entry = await transcripts.findEntry(from.id, input.entryId);
+      if (entry?.kind !== 'user_message' || entry.source !== 'user') {
+        throw new InvalidInputError(
+          `Entry ${input.entryId} is not a message the owner sent in chat ${from.id}`,
+        );
+      }
+      const result = await tx.run(async (r) => {
+        const [again, project] = await Promise.all([
+          r.agents.findById(input.agentId),
+          r.projects.findById(from.projectId),
+        ]);
+        if (again) {
+          if (isRepeat(again)) return { agent: again, created: false, out: [] };
+          throw new ConflictError('agent', input.agentId, 'id already used');
+        }
+        if (!project) throw new NotFoundError('project', from.projectId);
+        const now = clock.now();
+        const pickup: PickupSnapshot = {
+          agentId: from.id,
+          itemId: null,
+          title: from.title,
+          context: buildForkNote(from, entry.createdAt),
+          firstRequest: null,
+          fork: true,
+        };
+        const built = buildAgent(
+          {
+            id: input.agentId,
+            projectId: from.projectId,
+            title: forkTitle(from.title),
+            model: from.model,
+            effort: from.effort,
+            account: from.account,
+            parentAgentId: from.id,
+            taskId: from.taskId,
+            role: from.role,
+          },
+          now,
+        );
+        const agent: Agent = {
+          ...built,
+          forkedFrom: {
+            agentId: from.id,
+            entryId: input.entryId,
+            title: from.title,
+            at: entry.createdAt,
+          },
+          pendingPickup: summary(pickup),
+        };
+        await r.agents.insert(agent, pickup);
+        const out: ProjectEvent[] = [{ type: 'agent.upserted', agent }];
+        if (agent.taskId !== null) {
+          // As for any new session, so the task's views show it.
+          const event: TaskEvent = {
+            id: newTaskEventId(),
+            taskId: agent.taskId,
+            at: now,
+            actor: 'owner',
+            type: 'session_started',
+            payload: { sessionId: agent.id, role: agent.role },
+          };
+          await r.taskEvents.insert(event);
+          out.push({ type: 'task.event', event });
+        }
+        return { agent, created: true, out };
+      });
+      for (const event of result.out) events.publish(from.projectId, event);
+      return { agent: result.agent, created: result.created };
+    },
+
+    /**
      * Takes the pickup the agent waits on, for the message that starts it; null when it waits on
      * none. Taken before the message goes, so two messages never both carry it: if sending
      * fails, the caller gives `stored` back with `restorePickup`.
@@ -271,11 +386,14 @@ export const makeAgentUseCases = ({
       await setPendingPickup(id, stored, (current) => current === null);
     },
 
-    /** `runtimeConfigChanged`: the agent host must reload the agent (model, effort or account). */
+    /**
+     * `runtimeConfigChanged`: the agent host must reload the agent (model, effort or account).
+     * `before`: the row as it was.
+     */
     updateAgent: async (
       id: AgentId,
       patch: UpdateAgentPatch,
-    ): Promise<{ agent: Agent; runtimeConfigChanged: boolean }> => {
+    ): Promise<{ agent: Agent; before: Agent; runtimeConfigChanged: boolean }> => {
       const result = await tx.run(async (r) => {
         const existing = await r.agents.findById(id);
         if (!existing) throw new NotFoundError('agent', id);
@@ -289,6 +407,7 @@ export const makeAgentUseCases = ({
         await r.agents.updateConfig(id, fields, now);
         return {
           agent: { ...existing, ...fields, updatedAt: now },
+          before: existing,
           runtimeConfigChanged: changesRuntimeConfig(existing, fields),
         };
       });
@@ -298,7 +417,8 @@ export const makeAgentUseCases = ({
 
     /**
      * The owner is done with the chat: it leaves the chat lists, activity, peers, automatic
-     * handoffs and the board. Retry-safe. The caller stops its agent.
+     * handoffs and the board. A chat of a task stays one of its chats, listed as closed, and the
+     * task stays open. Retry-safe. The caller stops its agent.
      */
     closeChat: (id: AgentId, requestedAt?: Timestamp): Promise<Agent> =>
       setClosed(id, true, requestedAt),

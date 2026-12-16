@@ -1,23 +1,30 @@
-import type { MachineId, MachineSummary, UpdateMachineInput } from '@modelboard/shared';
+import type {
+  MachineId,
+  MachineMovePreview,
+  MachineSummary,
+  UpdateMachineInput,
+} from '@modelboard/shared';
 import { SvelteSet } from 'svelte/reactivity';
 import { errorMessage } from '../ports/errors.ts';
 import type { MachineGateway } from '../ports/machines.ts';
 
-/**
- * The other instances this one passes requests through to, and whether each can be reached:
- * from the hub's list, and from every request since.
- */
+/** The machines paired with the hub, and whether each can be reached, from the hub's list. */
 export class MachinesStore {
   list = $state.raw<readonly MachineSummary[]>([]);
   /** The list has been fetched at least once. */
   loaded = $state(false);
-  /** A fetch of the list has finished, whether or not it succeeded. */
-  attempted = $state(false);
 
   /** Why the last removal or change failed. */
   error = $state<string | null>(null);
   /** Machines with a removal or change on its way to the hub. */
   readonly busy = new SvelteSet<MachineId>();
+
+  /** Machines whose data the hub holds (runner mode): the app asks the hub about them. */
+  readonly held = $derived(this.list.filter((m) => m.mode === 'runner').map((m) => m.id));
+  /** A move is under way somewhere, so the list is worth asking for often. */
+  readonly moving = $derived(
+    this.list.some((m) => m.mode === 'moving' || (m.move && m.move.phase !== 'failed')),
+  );
 
   readonly #gateway: MachineGateway;
 
@@ -31,8 +38,6 @@ export class MachinesStore {
       this.loaded = true;
     } catch (error) {
       console.warn('Machines list failed', error);
-    } finally {
-      this.attempted = true;
     }
   }
 
@@ -80,13 +85,34 @@ export class MachinesStore {
     return true;
   }
 
-  get(id: MachineId): MachineSummary | null {
-    return this.list.find((m) => m.id === id) ?? null;
+  /** What moving `id`'s data to the hub would do; null with `error` set when the hub didn't answer. */
+  async movePreview(id: MachineId): Promise<MachineMovePreview | null> {
+    this.error = null;
+    try {
+      return await this.#gateway.movePreview(id);
+    } catch (error) {
+      this.error = errorMessage(error);
+      return null;
+    }
   }
 
-  /** A request just showed whether the hub can reach `id`. */
-  setOnline(id: MachineId, online: boolean): void {
-    if (this.get(id)?.online === online) return;
-    this.list = this.list.map((m) => (m.id === id ? { ...m, online } : m));
+  /** Starts moving `id`'s data to the hub; its progress shows in the list's `move`. */
+  async move(id: MachineId): Promise<boolean> {
+    this.error = null;
+    this.busy.add(id);
+    try {
+      const moved = await this.#gateway.move(id);
+      this.list = this.list.map((m) => (m.id === id ? moved : m));
+    } catch (error) {
+      this.error = errorMessage(error);
+      return false;
+    } finally {
+      this.busy.delete(id);
+    }
+    return true;
+  }
+
+  get(id: MachineId): MachineSummary | null {
+    return this.list.find((m) => m.id === id) ?? null;
   }
 }

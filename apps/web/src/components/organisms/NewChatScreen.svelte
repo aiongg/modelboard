@@ -3,14 +3,16 @@
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import FolderPlus from '@lucide/svelte/icons/folder-plus';
   import Plus from '@lucide/svelte/icons/plus';
-  import type { ProjectId, TaskId } from '@modelboard/shared';
+  import type { Account, Effort, ModelOption, ProjectId, TaskId } from '@modelboard/shared';
   import { projectChoices } from '../../lib/core/homeList.ts';
   import Icon from '../atoms/Icon.svelte';
   import Popover from '../atoms/Popover.svelte';
   import ProjectKey from '../atoms/ProjectKey.svelte';
   import TextInput from '../atoms/TextInput.svelte';
   import Composer from '../molecules/Composer.svelte';
-  import type { NewChatTaskView, ProjectOptionView } from '../types.ts';
+  import AccountPicker from '../molecules/AccountPicker.svelte';
+  import ModelEffortPicker from '../molecules/ModelEffortPicker.svelte';
+  import type { NewChatFolderView, NewChatTaskView, ProjectOptionView } from '../types.ts';
 
   /** An empty chat with the project and task it goes to above it, both changeable until the first message. */
   interface Props {
@@ -22,12 +24,33 @@
     /** The project's open top-level tasks. */
     tasks: readonly NewChatTaskView[];
     draft: string;
+    /** The model and effort the agent starts with, chosen from `models`. */
+    model: string;
+    effort: Effort;
+    models: readonly ModelOption[];
+    /** Why the model can't be chosen now, e.g. "m2 is offline". */
+    modelsBlocked?: string | null;
+    onConfigure: (patch: { model?: string; effort?: Effort }) => void;
+    /** The Claude account the agent starts on, chosen from the folder's machine's `accounts`. */
+    account: string | null;
+    accounts: readonly Account[];
+    onAccount: (account: string | null) => void;
     onDraft: (text: string) => void;
     onSend: (text: string) => boolean;
+    /** Saves the text as a new task with no chat; offered while `task` is 'new'. */
+    onSaveTodo: (text: string) => boolean;
     onProject: (id: ProjectId) => void;
     onTask: (task: TaskId | 'new' | '') => void;
     /** Opens the folder browser to open a folder as a project. */
     onOpenFolder: () => void;
+    /** The project's folders, on this computer and other machines; the chat works in `folder`. */
+    folders: readonly NewChatFolderView[];
+    folder: ProjectId | null;
+    /** The folder is the open task's and can't change. */
+    folderFixed: boolean;
+    onFolder: (id: ProjectId) => void;
+    /** Opens the folder browser to add a folder to the project. */
+    onAddFolder: () => void;
     /** Sheets with finger-sized rows. */
     compact: boolean;
   }
@@ -38,11 +61,25 @@
     task,
     tasks,
     draft,
+    model,
+    effort,
+    models,
+    modelsBlocked = null,
+    onConfigure,
+    account,
+    accounts,
+    onAccount,
     onDraft,
     onSend,
+    onSaveTodo,
     onProject,
     onTask,
     onOpenFolder,
+    folders,
+    folder,
+    folderFixed,
+    onFolder,
+    onAddFolder,
     compact,
   }: Props = $props();
 
@@ -57,7 +94,7 @@
   const choices = $derived(projectChoices(projects, query));
   const placeholder = $derived(
     chosen
-      ? `Message in ${chosen.projectKey}-${String(chosen.number)}`
+      ? `Message in ${chosen.projectKey}-${chosen.path}`
       : project
         ? `Message in ${project.name}`
         : 'Choose a project first',
@@ -84,7 +121,7 @@
 
   function onFind(event: KeyboardEvent) {
     if (event.key !== 'Enter') return;
-    const first = choices.recent[0] ?? choices.rest[0];
+    const first = choices[0];
     if (!first) return;
     event.preventDefault();
     pickProject(first.id);
@@ -110,6 +147,11 @@
   </button>
 {/snippet}
 
+{#snippet folderLine(f: NewChatFolderView)}
+  <span class="path">{f.path}</span>
+  {#if f.machine}<span class="machine">{f.machine}</span>{/if}
+{/snippet}
+
 {#snippet taskRow(value: TaskId | 'new' | '', t: NewChatTaskView | null, label: string)}
   <button
     type="button"
@@ -121,7 +163,7 @@
     }}
   >
     {#if t}
-      <ProjectKey projectKey={t.projectKey} color={t.color} number={t.number} />
+      <ProjectKey projectKey={t.projectKey} color={t.color} path={t.path} />
     {:else if value === 'new'}
       <Icon icon={Plus} size={16} />
     {/if}
@@ -177,16 +219,10 @@
             />
           </div>
           <div class="options">
-            {#each choices.recent as p (p.id)}
+            {#each choices as p (p.id)}
               {@render projectRow(p)}
             {/each}
-            {#if choices.recent.length > 0 && choices.rest.length > 0}
-              <hr class="divider" />
-            {/if}
-            {#each choices.rest as p (p.id)}
-              {@render projectRow(p)}
-            {/each}
-            {#if choices.recent.length === 0 && choices.rest.length === 0}
+            {#if choices.length === 0}
               <p class="empty">No project matches.</p>
             {/if}
             <hr class="divider" />
@@ -222,11 +258,7 @@
         <span class="label">Task</span>
         <span class="value">
           {#if chosen}
-            <ProjectKey
-              projectKey={chosen.projectKey}
-              color={chosen.color}
-              number={chosen.number}
-            />
+            <ProjectKey projectKey={chosen.projectKey} color={chosen.color} path={chosen.path} />
             <span class="text">{chosen.title}</span>
           {:else if task === 'new'}
             <span class="text">New task</span>
@@ -260,6 +292,38 @@
         </div>
       </Popover>
     </span>
+
+    {#if project}
+      <div class="folders" role="group" aria-label="Folder">
+        <span class="label folders-label" class:touch={compact}>Folder</span>
+        <div class="folder-list">
+          {#each folders as f (f.id)}
+            {#if folderFixed}
+              <span class="folder fixed" class:touch={compact}>{@render folderLine(f)}</span>
+            {:else}
+              <button
+                type="button"
+                class="folder"
+                class:touch={compact}
+                aria-pressed={folder === f.id}
+                onclick={() => {
+                  onFolder(f.id);
+                }}
+              >
+                <span class="radio" class:on={folder === f.id}></span>
+                {@render folderLine(f)}
+              </button>
+            {/if}
+          {/each}
+          {#if !folderFixed}
+            <button type="button" class="folder add" class:touch={compact} onclick={onAddFolder}>
+              <Icon icon={Plus} size={16} />
+              <span class="muted">Add folder</span>
+            </button>
+          {/if}
+        </div>
+      </div>
+    {/if}
   </div>
 
   <div class="fill"></div>
@@ -272,15 +336,22 @@
       attachments={[]}
       {onDraft}
       {onSend}
+      onSaveTodo={task === 'new' ? onSaveTodo : undefined}
       onStop={() => undefined}
       onDetach={() => undefined}
       onOpenItem={() => undefined}
       commands={[]}
       onNeedCommands={() => undefined}
       {placeholder}
+      {toolbar}
     />
   </div>
 </div>
+
+{#snippet toolbar()}
+  <ModelEffortPicker {model} {effort} {models} blocked={modelsBlocked} onChange={onConfigure} />
+  <AccountPicker {account} {accounts} blocked={modelsBlocked} onChange={onAccount} />
+{/snippet}
 
 <style>
   .screen {
@@ -368,6 +439,93 @@
 
   .fill {
     flex: 1;
+  }
+
+  .folders {
+    display: flex;
+    gap: var(--space-3);
+    padding: 0 var(--space-3) var(--space-1);
+    font-size: var(--text-sm);
+  }
+
+  .folders-label {
+    display: flex;
+    align-items: center;
+    height: 40px;
+  }
+
+  .folders-label.touch {
+    height: 48px;
+    font-size: var(--text-md);
+  }
+
+  .folder-list {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .folder {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 40px;
+    padding: 0 var(--space-2);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--color-ink);
+    font-size: var(--text-sm);
+    text-align: left;
+  }
+
+  .folder.touch {
+    min-height: 48px;
+    font-size: var(--text-md);
+  }
+
+  button.folder {
+    cursor: pointer;
+  }
+
+  button.folder:hover {
+    background: var(--color-surface-hover);
+  }
+
+  .folder.fixed {
+    padding-left: 0;
+  }
+
+  .radio {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    border: 1.5px solid var(--color-ink-muted);
+    border-radius: var(--radius-pill);
+  }
+
+  .radio.on {
+    border: 4px solid var(--color-accent);
+  }
+
+  .path {
+    min-width: 0;
+    overflow: hidden;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .machine {
+    flex: none;
+    padding: 0 var(--space-2);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-pill);
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+    line-height: 18px;
   }
 
   .footer {

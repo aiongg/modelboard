@@ -3,15 +3,12 @@ import {
   BoardEvent,
   ChatActivitySnapshot,
   TaskFeedMessage,
-  machineApiPath,
   ProjectEvent,
   SSE_HEARTBEAT_MS,
-  type MachineId,
 } from '@modelboard/shared';
 import type { z } from 'zod';
 import { reconnectDelay } from '../core/backoff.ts';
 import type { ConnectChatActivity } from '../ports/chatActivity.ts';
-import type { MachineRoutes } from '../ports/machines.ts';
 import type { ConnectProjectEvents } from '../ports/projectEvents.ts';
 import type { ConnectBoardEvents, ConnectTaskFeed } from '../ports/taskGateway.ts';
 import { onWake, type OnWake } from './wake.ts';
@@ -32,13 +29,10 @@ export interface EventSourceStreamOptions {
   /** The clock the silence check on wake reads; defaults to `Date.now`. */
   readonly now?: () => number;
   /**
-   * A connection to `machine` (`null`: this instance) failed before it opened. `EventSource`
-   * hides the HTTP status, so this is where the app can make a request that tells a 401, or a
-   * machine that can't be reached, apart.
+   * A connection failed before it opened. `EventSource` hides the HTTP status, so this is where
+   * the app can make a request that tells a 401 apart.
    */
-  readonly onConnectFailed?: (machine: MachineId | null) => void;
-  /** Where each stream lives; without it every stream is this instance's. */
-  readonly routes?: MachineRoutes;
+  readonly onConnectFailed?: () => void;
 }
 
 /** The server sends a heartbeat every `SSE_HEARTBEAT_MS`; this long without any sign of life means a dead stream. */
@@ -57,12 +51,10 @@ const defaultSchedule = (fn: () => void, ms: number) => {
  * backoff instead. A wake skips the rest of the wait. A phone can drop a stream without any
  * error, so a stream that shows no sign of life (message or heartbeat event) for `SILENCE_MS`
  * is replaced at once, by a watchdog timer or, as phones throttle timers in the background, by
- * the check on wake. `url` is asked again on every connect, as
- * the machine an id lives on may become known meanwhile.
+ * the check on wake.
  */
 const openEventSource = <T>(
-  url: () => string,
-  machine: () => MachineId | null,
+  url: string,
   schema: z.ZodType<T>,
   handlers: { readonly onOpen: () => void; readonly onEvent: (event: T) => void },
   options: EventSourceStreamOptions,
@@ -82,7 +74,7 @@ const openEventSource = <T>(
 
   const connect = (): void => {
     cancelRetry = null;
-    const next = createSource(url());
+    const next = createSource(url);
     source = next;
     let opened = false;
     const alive = () => {
@@ -119,7 +111,7 @@ const openEventSource = <T>(
       }
       const parsed = schema.safeParse(json);
       if (parsed.success) handlers.onEvent(parsed.data);
-      else console.warn(`Ignored an unreadable event from ${url()}`, parsed.error);
+      else console.warn(`Ignored an unreadable event from ${url}`, parsed.error);
     };
     next.onerror = () => {
       next.close();
@@ -129,7 +121,7 @@ const openEventSource = <T>(
       }
       if (closed || source !== next) return;
       source = null;
-      if (!opened) options.onConnectFailed?.(machine());
+      if (!opened) options.onConnectFailed?.();
       failures += 1;
       cancelRetry = schedule(connect, reconnectDelay(failures));
     };
@@ -161,120 +153,51 @@ const openEventSource = <T>(
   };
 };
 
-/** Ids an event brings that later requests are about. */
-const eventIds = (event: ProjectEvent): string[] => {
-  switch (event.type) {
-    case 'board.item_upserted':
-      return [event.item.id];
-    case 'agent.upserted':
-      return [event.agent.id];
-    default:
-      return [];
-  }
-};
-
 /** Project events over SSE, reconnecting until closed. */
 export const createEventSourceStreams =
   (options: EventSourceStreamOptions = {}): ConnectProjectEvents =>
-  (projectId, handlers) => {
-    const path = apiPaths.projectEvents(projectId);
-    return openEventSource(
-      () => options.routes?.path(path) ?? path,
-      () => options.routes?.machineOf(projectId) ?? null,
+  (projectId, handlers) =>
+    openEventSource(
+      apiPaths.projectEvents(projectId),
       ProjectEvent,
-      {
-        onOpen: handlers.onOpen,
-        onEvent: (event) => {
-          options.routes?.follow(projectId, eventIds(event));
-          handlers.onEvent(event);
-        },
-      },
+      { onOpen: handlers.onOpen, onEvent: handlers.onEvent },
       options,
     );
-  };
 
-/**
- * Chat activity of every project on one machine (`null`: this instance) over SSE; every
- * (re)connect starts with a whole snapshot.
- */
+/** Chat activity of every project over SSE; every (re)connect starts with a whole snapshot. */
 export const createChatActivityStream =
   (options: EventSourceStreamOptions = {}): ConnectChatActivity =>
-  (onSnapshot, machine: MachineId | null = null) => {
-    const path = apiPaths.chatActivity();
-    const url = machine === null ? path : machineApiPath(machine, path);
-    return openEventSource(
-      () => url,
-      () => machine,
+  (onSnapshot) =>
+    openEventSource(
+      apiPaths.chatActivity(),
       ChatActivitySnapshot,
       {
         onOpen: () => undefined,
         onEvent: (snapshot) => {
-          options.routes?.assign(
-            machine,
-            snapshot.chats.flatMap((c) => [c.id, c.projectId]),
-          );
           onSnapshot(snapshot.chats, snapshot.projects);
         },
       },
       options,
     );
-  };
 
-/** Ids a task feed message brings, which later requests name. */
-const feedIds = (message: TaskFeedMessage): string[] => {
-  switch (message.type) {
-    case 'snapshot':
-      return [
-        ...message.tasks.flatMap((t) => [t.id, t.projectId]),
-        ...message.asks.map((a) => a.id),
-        ...message.sessions.map((s) => s.id),
-        ...message.chats.flatMap((c) => [c.id, c.projectId]),
-        ...message.briefs.map((b) => b.itemId),
-      ];
-    case 'task.upserted':
-      return [message.task.id];
-    case 'ask.upserted':
-      return [message.ask.id];
-    case 'agent.upserted':
-      return [message.agent.id];
-    case 'brief.upserted':
-      return [message.brief.itemId];
-    case 'task.event':
-      return [];
-  }
-};
-
-/** Every project's open tasks on one machine (`null`: this instance) over SSE. */
+/** Every project's open tasks over SSE. */
 export const createTaskFeedStream =
   (options: EventSourceStreamOptions = {}): ConnectTaskFeed =>
-  (handlers, machine: MachineId | null = null) => {
-    const path = apiPaths.taskFeed();
-    const url = machine === null ? path : machineApiPath(machine, path);
-    return openEventSource(
-      () => url,
-      () => machine,
+  (handlers) =>
+    openEventSource(
+      apiPaths.taskFeed(),
       TaskFeedMessage,
-      {
-        onOpen: handlers.onOpen,
-        onEvent: (message) => {
-          if (machine !== null) options.routes?.assign(machine, feedIds(message));
-          handlers.onMessage(message);
-        },
-      },
+      { onOpen: handlers.onOpen, onEvent: handlers.onMessage },
       options,
     );
-  };
 
-/** The board's slot changes on this instance over SSE. */
+/** The board's slot changes over SSE. */
 export const createBoardEventStream =
   (options: EventSourceStreamOptions = {}): ConnectBoardEvents =>
-  (handlers) => {
-    const path = apiPaths.boardEvents();
-    return openEventSource(
-      () => path,
-      () => null,
+  (handlers) =>
+    openEventSource(
+      apiPaths.boardEvents(),
       BoardEvent,
       { onOpen: handlers.onOpen, onEvent: handlers.onMessage },
       options,
     );
-  };

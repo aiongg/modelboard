@@ -22,10 +22,13 @@ import {
   LINK_PATH,
   LinkClose,
   MAX_MESSAGE_BYTES,
+  MODE_HEADER,
   normalizeHubUrl,
   parseReleaseTime,
   RELEASE_HEADER,
   RELEASE_TIME_HEADER,
+  RUNNER_HEADER,
+  RUNNER_PROTOCOL_VERSION,
   STREAM_WINDOW_BYTES,
 } from './link-protocol.ts';
 import type { HubRelease } from './link-protocol.ts';
@@ -50,6 +53,8 @@ export interface HubLinkOptions {
   /** hub-link.json */
   path: string;
   release: string;
+  /** Whether this instance runs in runner mode, as read at start; told to the hub in the hello. */
+  runner?: boolean;
   linked: LinkedRequests;
   logger: Logger;
   heartbeatMs?: number;
@@ -66,15 +71,6 @@ const HANDSHAKE_TIMEOUT_MS = 15_000;
 const CONNECT_WAIT_MS = 5_000;
 
 const defaultName = (): string => hostname().slice(0, 100) || 'Machine';
-
-/** How this instance names its hub to its agents: the hub's host, as the user typed it. */
-const hubDisplayName = (hubUrl: string): string => {
-  try {
-    return new URL(hubUrl).host.slice(0, 100) || 'Hub';
-  } catch {
-    return 'Hub';
-  }
-};
 
 const linkUrl = (hubUrl: string): string => `${hubUrl.replace(/^http/, 'ws')}${LINK_PATH}`;
 
@@ -111,6 +107,7 @@ export class HubLink {
       heartbeatMs: HEARTBEAT_MS,
       retryMs: { min: 1_000, max: 60_000 },
       pollMs: 5_000,
+      runner: false,
       onOnline: () => undefined,
       ...options,
     };
@@ -175,20 +172,6 @@ export class HubLink {
   /** The release of the hub while the link is up. */
   hubRelease(): HubRelease | null {
     return this.#state === 'online' ? this.#hubRelease : null;
-  }
-
-  /**
-   * What this instance's server needs to call the hub's peer routes: null when not paired.
-   * `online` is the link's state, which stands for whether the hub can be reached.
-   */
-  hub(): (HubLinkRecord & { displayName: string; online: boolean }) | null {
-    const record = this.#record;
-    if (!record) return null;
-    return {
-      ...record,
-      displayName: hubDisplayName(record.hubUrl),
-      online: this.#state === 'online',
-    };
   }
 
   /** Drops the link and forgets the hub; the hub forgets this machine if the link was up. */
@@ -268,7 +251,12 @@ export class HubLink {
   #dial(record: HubLinkRecord): void {
     this.#state = 'connecting';
     const ws = new WebSocket(linkUrl(record.hubUrl), {
-      headers: { authorization: `Bearer ${record.credential}`, [RELEASE_HEADER]: this.#o.release },
+      headers: {
+        authorization: `Bearer ${record.credential}`,
+        [RELEASE_HEADER]: this.#o.release,
+        [RUNNER_HEADER]: String(RUNNER_PROTOCOL_VERSION),
+        ...(this.#o.runner && { [MODE_HEADER]: 'runner' }),
+      },
       perMessageDeflate: false,
       maxPayload: MAX_MESSAGE_BYTES,
       handshakeTimeout: HANDSHAKE_TIMEOUT_MS,
@@ -299,7 +287,7 @@ export class HubLink {
       this.#error = null;
       this.#attempt = 0;
       this.#o.logger.info({ hub: record.hubUrl }, 'hub link up');
-      this.#serve(ws);
+      this.#serve(ws, record);
       this.#settle();
       this.#o.onOnline(this.#hubRelease);
     });
@@ -345,7 +333,7 @@ export class HubLink {
       });
   }
 
-  #serve(ws: WebSocket): void {
+  #serve(ws: WebSocket, record: HubLinkRecord): void {
     const duplex = createWebSocketStream(ws);
     duplex.on('error', () => undefined);
     const session = performServerHandshake(duplex as unknown as Socket, {
@@ -357,11 +345,24 @@ export class HubLink {
     session.on('stream', (stream, headers) => {
       this.#serveStream(stream, headers);
     });
+    // A closing link says why in its close event; an open one must not outlive its session.
+    session.on('close', () => {
+      if (ws.readyState === WebSocket.OPEN) this.#drop(ws, record, 'The hub link ended');
+    });
+    // The hub opens its HTTP/2 session as soon as it takes the link. A peer that never does is
+    // not serving this link, however well it answers pings.
+    const opened = setTimeout(() => {
+      this.#drop(ws, record, 'The hub did not start the link');
+    }, HANDSHAKE_TIMEOUT_MS);
+    opened.unref();
+    session.once('remoteSettings', () => {
+      clearTimeout(opened);
+    });
 
     let alive = true;
     const heartbeat = setInterval(() => {
       if (!alive) {
-        ws.terminate();
+        this.#drop(ws, record, 'The hub stopped answering');
         return;
       }
       alive = false;
@@ -375,8 +376,22 @@ export class HubLink {
     ws.on('ping', answered);
     ws.on('close', () => {
       clearInterval(heartbeat);
+      clearTimeout(opened);
       session.destroy();
     });
+  }
+
+  /**
+   * Ends a link that stopped working and dials again at once, without waiting for its close
+   * event: a socket that is half open may take minutes to report closing.
+   */
+  #drop(ws: WebSocket, record: HubLinkRecord, reason: string): void {
+    ws.terminate();
+    if (this.#ws !== ws) return;
+    this.#ws = null;
+    this.#o.logger.warn({ hub: record.hubUrl, reason }, 'hub link dropped');
+    this.#error = reason;
+    this.#scheduleRetry(record);
   }
 
   /** One request from the hub, made to the local app on a connection marked as linked. */

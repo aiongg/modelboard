@@ -8,37 +8,51 @@ import {
 } from '@modelboard/core';
 import {
   ApiErrorBody,
+  CatchupRefreshResponse,
+  FindEntryResponse,
   HostEvent,
   internalPaths,
   InternalSummarizeResponse,
   ListCommandsResponse,
   ListEntriesResponse,
   ListModelsResponse,
+  RewindAgentResponse,
   SSE_HEARTBEAT_MS,
   TranscriptRetentionResponse,
 } from '@modelboard/shared';
 import type {
+  Agent,
   AgentEntry,
   AgentEntryKind,
   AgentId,
+  EntryId,
+  InternalConfigInput,
   InternalMessageInput,
   InternalPermissionInput,
   InternalSummarizeInput,
   ModelOption,
   PermissionRequestId,
+  RewindAgentInput,
   SlashCommand,
+  TaskId,
   TranscriptEnd,
   TranscriptRetention,
 } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { AgentHostClient } from './client.ts';
-import { HostUnavailableError } from './client.ts';
+import { HostUnavailableError, MachineUnavailableError } from './client.ts';
 
 const COMMAND_TIMEOUT_MS = 10_000;
 /** The host asks Claude Code for its models and commands, which can take a while. */
 const LISTING_TIMEOUT_MS = 70_000;
 /** A summary is one short model turn; the host gives up on it after 90 s. */
 const SUMMARIZE_TIMEOUT_MS = 100_000;
+/** A refresh answers once it has read the task's transcripts, which may be many. */
+const CATCHUP_TIMEOUT_MS = 60_000;
+/** A fork copies the original's session file in a child process. */
+const FORK_TIMEOUT_MS = 60_000;
+/** A rewind waits for the agent's worker to exit, then copies its session file. */
+const REWIND_TIMEOUT_MS = 60_000;
 const RECONNECT_MIN_MS = 500;
 const RECONNECT_MAX_MS = 10_000;
 /** No byte (not even a heartbeat) for this long means the stream is dead. */
@@ -89,6 +103,8 @@ const replyError = (path: string, reply: Reply): Error => {
       return new InvalidInputError(message);
     case 'host_unavailable':
       return new HostUnavailableError(message);
+    case 'machine_unavailable':
+      return new MachineUnavailableError(message);
     case 'unavailable':
       return new UnavailableError(message);
     default:
@@ -132,8 +148,8 @@ export class UnixSocketAgentHostClient implements AgentHostClient {
     return this.#command(internalPaths.agentPermission(agentId, requestId), input);
   }
 
-  reloadConfig(agentId: AgentId): Promise<void> {
-    return this.#command(internalPaths.agentConfig(agentId));
+  reloadConfig(agentId: AgentId, input: InternalConfigInput): Promise<void> {
+    return this.#command(internalPaths.agentConfig(agentId), input);
   }
 
   stop(agentId: AgentId): Promise<void> {
@@ -144,6 +160,19 @@ export class UnixSocketAgentHostClient implements AgentHostClient {
     return this.#command(internalPaths.taskEvents(), event);
   }
 
+  async forkTranscript(agentId: AgentId): Promise<void> {
+    const path = internalPaths.agentFork(agentId);
+    const reply = await this.#request('POST', path, {}, FORK_TIMEOUT_MS);
+    if (reply.status < 200 || reply.status >= 300) throw replyError(path, reply);
+  }
+
+  async rewind(agentId: AgentId, input: RewindAgentInput): Promise<Agent> {
+    const path = internalPaths.agentRewind(agentId);
+    const reply = await this.#request('POST', path, input, REWIND_TIMEOUT_MS);
+    if (reply.status !== 200) throw replyError(path, reply);
+    return RewindAgentResponse.parse(reply.body).agent;
+  }
+
   async listEntries(agentId: AgentId, after: number): Promise<AgentEntry[]> {
     const path = internalPaths.agentEntries(agentId, after);
     const reply = await this.#request('GET', path);
@@ -151,11 +180,18 @@ export class UnixSocketAgentHostClient implements AgentHostClient {
     return ListEntriesResponse.parse(reply.body).entries;
   }
 
-  async listStepEntries(agentId: AgentId, toolUseId: string): Promise<AgentEntry[]> {
+  async stepEntries(agentId: AgentId, toolUseId: string): Promise<AgentEntry[]> {
     const path = internalPaths.agentStepEntries(agentId, toolUseId);
     const reply = await this.#request('GET', path);
     if (reply.status !== 200) throw replyError(path, reply);
     return ListEntriesResponse.parse(reply.body).entries;
+  }
+
+  async findEntry(agentId: AgentId, entryId: EntryId): Promise<AgentEntry | null> {
+    const path = internalPaths.agentEntry(agentId, entryId);
+    const reply = await this.#request('GET', path);
+    if (reply.status !== 200) throw replyError(path, reply);
+    return FindEntryResponse.parse(reply.body).entry;
   }
 
   listFirst(
@@ -237,6 +273,13 @@ export class UnixSocketAgentHostClient implements AgentHostClient {
     const reply = await this.#request('POST', path, input, SUMMARIZE_TIMEOUT_MS);
     if (reply.status !== 200) throw replyError(path, reply);
     return InternalSummarizeResponse.parse(reply.body);
+  }
+
+  async catchupRefresh(taskId: TaskId): Promise<CatchupRefreshResponse> {
+    const path = internalPaths.catchupRefresh(taskId);
+    const reply = await this.#request('POST', path, {}, CATCHUP_TIMEOUT_MS);
+    if (reply.status !== 200) throw replyError(path, reply);
+    return CatchupRefreshResponse.parse(reply.body);
   }
 
   async health(): Promise<boolean> {

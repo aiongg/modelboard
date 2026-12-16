@@ -14,8 +14,19 @@ export interface ProjectsTable {
   /** Null only before the project is written by this release; see migration 0012. */
   key: string | null;
   color: string | null;
+  /** See migration 0025. */
+  palette_color: Generated<string | null>;
   /** The number the project's next task takes. */
   next_task_number: Generated<number>;
+  /** See migration 0019. */
+  next_subtask_number: Generated<number>;
+  /** See migration 0023. */
+  machine_id: Generated<string | null>;
+  numbering_project_id: Generated<string | null>;
+  /** JSON array of strings. */
+  remotes: Generated<string | null>;
+  /** See migration 0030. */
+  deleted_at: Generated<string | null>;
 }
 
 export interface BoardsTable {
@@ -58,6 +69,10 @@ export interface AgentsTable {
   status: string;
   last_activity_at: string | null;
   turn_started_at: string | null;
+  /** See migration 0021. */
+  background_jobs: Generated<number>;
+  /** See migration 0026. */
+  background_tasks: string | null;
   input_tokens: number;
   output_tokens: number;
   cache_read_tokens: number;
@@ -75,6 +90,10 @@ export interface AgentsTable {
   role: string | null;
   /** See migration 0016. */
   closed_at: string | null;
+  /** See migration 0022. */
+  forked_from: string | null;
+  /** See migration 0032. */
+  rewinds: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -140,10 +159,54 @@ export interface PushSubscriptionsTable {
   created_at: string;
 }
 
+export interface SecretsTable {
+  id: string;
+  project_id: string | null;
+  name: string;
+  kind: string;
+  /** The cipher's envelope. */
+  value: string;
+  key_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface McpServersTable {
+  id: string;
+  /** JSON `McpScope`; see migration 0031. */
+  scope: string;
+  name: string;
+  transport: string;
+  command: string | null;
+  /** JSON array of strings. */
+  args: string;
+  url: string | null;
+  /** JSON object of literal or `{ secret }` values. */
+  env: string;
+  headers: string;
+  auth: string;
+  oauth_secret_id: string | null;
+  /** 0 or 1. */
+  enabled: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface McpServerStatusTable {
+  server_id: string;
+  /** `connected` or `error`. */
+  state: string;
+  message: string | null;
+  checked_at: string;
+}
+
 export interface TasksTable {
   id: string;
   project_id: string;
   number: number;
+  /** See migration 0019; null for tasks workers on earlier releases created. */
+  path: string | null;
+  next_child_number: Generated<number>;
   parent_id: string | null;
   requester_id: string | null;
   rank: number;
@@ -226,6 +289,18 @@ export interface TaskEventsTable {
   payload: string;
 }
 
+/** A task's catch-up and its refresh cursor; see migration 0019. */
+export interface TaskCatchupsTable {
+  task_id: string;
+  text: string;
+  updated_at: string | null;
+  updated_by: string | null;
+  /** JSON object. */
+  covers: string;
+  refresh_started_at: string | null;
+  refresh_error: string | null;
+}
+
 /** The owner's board: one row per filled slot. */
 export interface BoardSlotsTable {
   slot_index: number;
@@ -234,6 +309,28 @@ export interface BoardSlotsTable {
   ref_id: string;
   /** Null: this instance. */
   machine_id: string | null;
+}
+
+/** A machine's captured writes, in commit order; see migration 0023. */
+export interface OutboxTable {
+  seq: Generated<number>;
+  id: string;
+  /** The table written. */
+  tbl: string;
+  op: string;
+  /** The written row's key. */
+  key: string;
+  /** JSON of the whole row after the write; for a delete, the old row's id and agent. */
+  row: string | null;
+  /** The count of migrations the writer had run. */
+  schema: number;
+  at: string;
+}
+
+/** On the hub: the last outbox seq applied from each machine. */
+export interface MachineOutboxTable {
+  machine_id: string;
+  applied_seq: number;
 }
 
 export interface Database {
@@ -247,10 +344,16 @@ export interface Database {
   settings: SettingsTable;
   github_summaries: GithubSummariesTable;
   push_subscriptions: PushSubscriptionsTable;
+  secrets: SecretsTable;
+  mcp_servers: McpServersTable;
+  mcp_server_status: McpServerStatusTable;
   tasks: TasksTable;
   task_dependencies: TaskDependenciesTable;
   asks: AsksTable;
   task_events: TaskEventsTable;
+  task_catchups: TaskCatchupsTable;
   board_slots: BoardSlotsTable;
   search_docs: SearchDocsTable;
+  outbox: OutboxTable;
+  machine_outbox: MachineOutboxTable;
 }

@@ -1,13 +1,6 @@
-import {
-  MachineId,
-  Project,
-  withProjectNames,
-  type MessageAttachment,
-  type Timestamp,
-} from '@modelboard/shared';
+import { withProjectNames, type MessageAttachment, type Timestamp } from '@modelboard/shared';
 import { z } from 'zod';
 import type { StoredMessage } from '../state/agentsStore.svelte.ts';
-import type { MachineProjects } from '../state/projectsStore.svelte.ts';
 import type { SaveOp } from '../sync/saveQueue.ts';
 import type { QueuedWrite } from '../sync/writeQueue.ts';
 import type { TaskWrite } from '../core/taskWrites.ts';
@@ -38,8 +31,14 @@ const SavedItemOp = z.looseObject({
   itemId: z.string(),
 });
 const SavedAgentOp = z.looseObject({
-  kind: z.enum(['createAgent', 'pickUpAgent']),
+  kind: z.enum(['createAgent', 'pickUpAgent', 'forkAgent']),
   input: z.looseObject({ agentId: z.string() }),
+});
+const SavedRewindOp = z.looseObject({
+  kind: z.literal('rewindAgent'),
+  agentId: z.string(),
+  fromSeq: z.number(),
+  input: z.looseObject({ rewindId: z.string(), entryId: z.string() }),
 });
 
 const WINDOW_OWNING_KINDS = new Set(['createAgent', 'pickUpAgent', 'openAgentWindow']);
@@ -63,20 +62,10 @@ const withoutWindowOps = (value: unknown): unknown => {
 
 export const SavedOps = z.preprocess(
   (value) => withoutWindowOps(withProjectNames(value)),
-  z.array(z.union([SavedItemOp, SavedAgentOp])),
+  z.array(z.union([SavedItemOp, SavedAgentOp, SavedRewindOp])),
 ) as unknown as z.ZodType<SaveOp[]>;
 
 export const SavedTimestamp = z.iso.datetime() as unknown as z.ZodType<Timestamp>;
-
-export const SavedMachineId = MachineId;
-
-export const SavedMachineProjects = z.preprocess(
-  (value) =>
-    typeof value === 'object' && value !== null && 'workspaces' in value
-      ? { ...value, projects: value.workspaces }
-      : value,
-  z.object({ homeDir: z.string(), projects: z.array(Project) }),
-) as unknown as z.ZodType<MachineProjects>;
 
 /** A device preference: a flag or a width. */
 export const SavedDevicePref = z.union([z.boolean(), z.number()]);

@@ -2,13 +2,16 @@ import type { AgentUseCases, ProjectUseCases } from '@modelboard/core';
 import type {
   BoardSnapshotResponse,
   CreateAgentResponse,
+  DeleteProjectsResponse,
   ListProjectsResponse,
   ProjectResponse,
 } from '@modelboard/shared';
 import {
   CreateAgentInput,
   CreateProjectInput,
+  DeleteProjectsInput,
   UpdateProjectPatch,
+  MachineId,
   ProjectId,
 } from '@modelboard/shared';
 import { Router } from 'express';
@@ -30,7 +33,10 @@ export const projectsRouter = (
 
   router.post('/', async (req, res) => {
     const input = parseWith(CreateProjectInput, req.body);
-    const { project, created } = await projects.openProject(input);
+    const { project, created } = await projects.openProject(
+      input,
+      parseWith(MachineId.optional(), req.query['machine']) ?? null,
+    );
     const response: ProjectResponse = { project };
     res.status(created ? 201 : 200).json(response);
   });
@@ -39,6 +45,12 @@ export const projectsRouter = (
     const id = parseWith(ProjectId, req.params.id);
     const patch = parseWith(UpdateProjectPatch, req.body);
     const response: ProjectResponse = { project: await projects.updateProject(id, patch) };
+    res.json(response);
+  });
+
+  router.post('/delete', async (req, res) => {
+    const { ids } = parseWith(DeleteProjectsInput, req.body);
+    const response: DeleteProjectsResponse = { projects: await projects.deleteProjects(ids) };
     res.json(response);
   });
 

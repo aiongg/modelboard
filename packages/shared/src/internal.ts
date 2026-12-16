@@ -5,9 +5,11 @@ import {
   messageHasContent,
   PermissionDecisionInput,
 } from './api.ts';
-import { AgentEntryKind, MessageSource, PickupSnapshot } from './agent-entry.ts';
+import { AgentEntry, AgentEntryKind, MessageSource, PickupSnapshot } from './agent-entry.ts';
+import { AccountName, Effort, ModelId } from './agent.ts';
 import { BoardEvent, ProjectEvent } from './events.ts';
-import type { AgentId, PermissionRequestId } from './ids.ts';
+import { AskAnswer } from './task.ts';
+import type { AgentId, EntryId, PermissionRequestId, TaskId } from './ids.ts';
 import { ProjectId } from './ids.ts';
 
 /**
@@ -21,7 +23,7 @@ export const internalPaths = {
   agentInterrupt: (id: AgentId) => `/internal/agents/${id}/interrupt`,
   agentPermission: (id: AgentId, requestId: PermissionRequestId) =>
     `/internal/agents/${id}/permissions/${encodeURIComponent(requestId)}`,
-  /** The agent row changed (model, effort, account); the host reloads it. */
+  /** The agent row changed (model, effort, account); the host reloads it. Body: InternalConfigInput. */
   agentConfig: (id: AgentId) => `/internal/agents/${id}/config`,
   /** GET: entries with seq > `after`, as ListEntriesResponse. */
   agentEntries: (id: AgentId, after?: number) =>
@@ -35,6 +37,16 @@ export const internalPaths = {
   agentTranscriptEnd: (id: AgentId, end: TranscriptEnd, query: TranscriptEndQuery) =>
     `/internal/agents/${id}/entries/${end}?limit=${String(query.limit)}` +
     (query.kinds === undefined ? '' : `&kinds=${query.kinds.join(',')}`),
+  /** GET: one transcript entry, as FindEntryResponse. */
+  agentEntry: (id: AgentId, entryId: EntryId) =>
+    `/internal/agents/${id}/entry/${encodeURIComponent(entryId)}`,
+  /**
+   * POST: puts a fork's conversation in place (`Agent.forkedFrom`): its Claude session and the
+   * original's marks before the message. Answers 202 once done; a repeat does nothing.
+   */
+  agentFork: (id: AgentId) => `/internal/agents/${id}/fork`,
+  /** POST RewindAgentInput: rewinds the chat (`Agent.rewinds`), answered with RewindAgentResponse. */
+  agentRewind: (id: AgentId) => `/internal/agents/${id}/rewind`,
   /** The agent's window was closed. */
   agentStop: (id: AgentId) => `/internal/agents/${id}/stop`,
   models: () => '/internal/models',
@@ -45,14 +57,36 @@ export const internalPaths = {
     (account === null ? '' : `&account=${encodeURIComponent(account)}`),
   /** POST InternalSummarizeInput: one short model call, answered with InternalSummarizeResponse. */
   summarize: () => '/internal/summarize',
+  /** POST: refresh a task's catch-up (the owner asked), answered with CatchupRefreshResponse. */
+  catchupRefresh: (id: TaskId) => `/internal/tasks/${id}/catchup/refresh`,
   events: () => '/internal/events',
   health: () => '/internal/health',
+  /**
+   * POST: the host answers 202, closes its supervisor and exits for its service manager to start
+   * it again; agent workers keep running. 409 when it cannot restart itself.
+   */
+  restart: () => '/internal/restart',
+  /** GET: workers on releases from before the runner protocol, as PreRunnerWorkersResponse. */
+  preRunnerWorkers: () => '/internal/workers/pre-runner',
+  /** POST: stops the idle ones (the next message starts the current release), then as GET. */
+  stopPreRunnerWorkers: () => '/internal/workers/pre-runner/stop',
 } as const;
+
+/** Workers of releases from before the runner protocol: idle ones, and those mid-turn. */
+export const PreRunnerWorkersResponse = z.object({
+  idle: z.array(z.string()),
+  busy: z.array(z.string()),
+});
+export type PreRunnerWorkersResponse = z.infer<typeof PreRunnerWorkersResponse>;
 
 export const TranscriptEnd = z.enum(['first', 'last']);
 export type TranscriptEnd = z.infer<typeof TranscriptEnd>;
 
 export const TRANSCRIPT_END_MAX = 1_000;
+
+/** GET /internal/agents/:id/entry/:entryId; `entry` null when the transcript has none. */
+export const FindEntryResponse = z.object({ entry: AgentEntry.nullable() });
+export type FindEntryResponse = z.infer<typeof FindEntryResponse>;
 
 /** GET /internal/agents/:id/entries/:end. `kinds`: comma-separated; all kinds when absent. */
 export const TranscriptEndQuery = z.object({
@@ -77,15 +111,42 @@ export const InternalMessageInput = MessageFields.extend({
   pickup: PickupSnapshot.optional(),
   handoff: z.boolean().optional(),
   titleText: z.string().max(MESSAGE_TEXT_MAX).optional(),
+  /**
+   * May go into a running turn though another agent sent it. Workers take every message into the
+   * running turn; those of earlier releases did so for an agent's message only with this flag,
+   * and the host sets it for them.
+   */
+  midTurn: z.boolean().optional(),
 }).refine((input) => messageHasContent(input) || input.pickup !== undefined, {
   error: 'A message needs text or an attachment',
 });
 export type InternalMessageInput = z.infer<typeof InternalMessageInput>;
 
 /** POST /internal/agents/:id/permissions/:requestId */
+const RunSettingsInput = z.object({
+  model: ModelId,
+  effort: Effort,
+  account: AccountName.nullable(),
+});
+
+/**
+ * The agent row's model, effort and account before and after the change, for the transcript's
+ * line about it. Also the body of `workerPaths.config()`. Null when the sender did not know them.
+ */
+export const InternalConfigInput = z.object({
+  before: RunSettingsInput.nullable().default(null),
+  after: RunSettingsInput.nullable().default(null),
+});
+export type InternalConfigInput = z.infer<typeof InternalConfigInput>;
+
 export const InternalPermissionInput = PermissionDecisionInput.extend({
   /** The owner answered the request's ask (same id); its answer is stored with the ask. */
   fromAsk: z.boolean().optional(),
+  /**
+   * With `fromAsk`: the ask's answer. A worker on a machine has no copy of the ask, so the
+   * answer to an `AskUserQuestion` travels with the decision.
+   */
+  answer: AskAnswer.optional(),
 });
 export type InternalPermissionInput = z.infer<typeof InternalPermissionInput>;
 

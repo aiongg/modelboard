@@ -1,6 +1,6 @@
 import type { AgentImage } from '@modelboard/core';
 import {
-  BOARD_TOOL_NAMES,
+  RESOURCE_TOOL_NAMES,
   type AttachmentSnapshot,
   type ItemId,
   type PickupSnapshot,
@@ -10,14 +10,14 @@ import type { MessagePrompt, PromptBlock } from '../runtime/agent-runtime.ts';
 const attribute = (value: string): string =>
   value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
 
-/** Content can't close its own block: `</board_item` becomes `<\/board_item`. */
-const body = (content: string): string => content.replace(/<\/(board_item)/gi, '<\\/$1');
+/** Content can't close its own block: `</resource` becomes `<\/resource`. */
+const body = (content: string): string => content.replace(/<\/(resource)/gi, '<\\/$1');
 
 const block = ({ itemId, item }: AttachmentSnapshot): string =>
   item === null
-    ? `Board item ${itemId} was attached, but it has been removed from the board.`
-    : `<board_item id="${itemId}" kind="${item.kind}" title="${attribute(item.title)}">\n` +
-      `${body(item.content)}\n</board_item>`;
+    ? `Resource ${itemId} was attached, but it has been removed.`
+    : `<resource id="${itemId}" kind="${item.kind}" title="${attribute(item.title)}">\n` +
+      `${body(item.content)}\n</resource>`;
 
 /** Prompts as one, in order; text runs merge, so prompts without images stay a string. */
 const joinPrompts = (prompts: readonly MessagePrompt[]): MessagePrompt => {
@@ -50,8 +50,8 @@ const messagePrompt = (
 ): MessagePrompt => {
   if (attachments.length === 0) return text;
   const intro =
-    'The user attached these cards, as they were when the message was sent. ' +
-    `Call ${BOARD_TOOL_NAMES.read} with a card's id for its current content.`;
+    'The user attached these resources, as they were when the message was sent. ' +
+    `Call ${RESOURCE_TOOL_NAMES.read} with a resource's id for its current content.`;
   return joinPrompts([
     intro,
     ...attachments.map((attachment): MessagePrompt => {

@@ -13,6 +13,7 @@ import {
   createDatabase,
   createRepositories,
   KyselyTransactionRunner,
+  localIoDeps,
   makeUseCases,
   NO_QUOTA,
   NO_TEXT_SEARCH,
@@ -23,6 +24,7 @@ import {
   runMigrations,
   systemClock,
 } from '@modelboard/core';
+import type { TranscriptReader } from '@modelboard/core';
 import {
   handoffWritten,
   hostToolName,
@@ -36,9 +38,12 @@ import {
   permissionDecisionOf,
   TASK_SIGNALS_PROTOCOL,
   toTimestamp,
+  worksInBackground,
 } from '@modelboard/shared';
 import type {
+  Account,
   Agent,
+  AgentEntry,
   AgentId,
   EntryId,
   HostEvent,
@@ -63,7 +68,6 @@ import { SessionManager } from '../src/sessions/session-manager.ts';
 import { mergeTranscript, toTranscriptMark } from '../src/sessions/transcript-merge.ts';
 import { accountConfigDirs, transcriptPath } from '../src/sessions/transcripts.ts';
 import { TurnSlots } from '../src/sessions/turn-slots.ts';
-import { PROTOCOL_REASON } from '../src/sessions/turn-protocol.ts';
 import { TaskSessions } from '../src/supervisor/task-sessions.ts';
 import type { StartTaskSession } from '../src/supervisor/task-sessions.ts';
 import { FakeRuntime } from './fakes.ts';
@@ -93,7 +97,7 @@ afterEach(async () => {
   rmSync(home, { recursive: true, force: true });
 });
 
-const setup = async (maxRunning = 6) => {
+const setup = async (maxRunning = 6, transcripts: TranscriptReader = NO_TRANSCRIPTS) => {
   await runMigrations({ db, dialect: 'sqlite' });
   const repos = createRepositories(db);
   const bus = new HostEventBus();
@@ -101,10 +105,12 @@ const setup = async (maxRunning = 6) => {
   bus.subscribe((e) => {
     if ('event' in e) events.push(e);
   });
+  const accountList: Account[] = [
+    { name: 'b', label: 'b', identity: null, signedIn: null, active: false },
+  ];
   const accounts = {
-    list: () =>
-      Promise.resolve([{ name: 'b', label: 'b', identity: null, signedIn: null, active: false }]),
-    configDir: () => Promise.resolve(join(home, 'acct-b')),
+    list: () => Promise.resolve(accountList),
+    configDir: (name: string) => Promise.resolve(join(home, `acct-${name}`)),
   };
   const useCases = makeUseCases({
     repos,
@@ -112,13 +118,15 @@ const setup = async (maxRunning = 6) => {
     clock: systemClock,
     events: bus,
     boardEvents: bus,
-    fs: new NodeFileSystem(home),
+    ...localIoDeps(repos, {
+      fs: new NodeFileSystem(home),
+      git: NO_GIT,
+      github: NO_GITHUB,
+      textSearch: NO_TEXT_SEARCH,
+    }),
     accounts,
     quota: NO_QUOTA,
-    textSearch: NO_TEXT_SEARCH,
-    github: NO_GITHUB,
     transcripts: NO_TRANSCRIPTS,
-    git: NO_GIT,
   });
   const runtime = new FakeRuntime();
   const logger = pino({ level: 'silent' });
@@ -136,11 +144,14 @@ const setup = async (maxRunning = 6) => {
     records,
     broker: new PermissionBroker(records, logger),
     repos,
-    transcripts: NO_TRANSCRIPTS,
+    transcripts,
     files,
-    fs: new NodeFileSystem(home),
-    github: NO_GITHUB,
-    git: NO_GIT,
+    io: localIoDeps(repos, {
+      fs: new NodeFileSystem(home),
+      github: NO_GITHUB,
+      git: NO_GIT,
+      textSearch: NO_TEXT_SEARCH,
+    }).io,
     accounts,
     slots: new TurnSlots(maxRunning),
     clock: systemClock,
@@ -221,6 +232,7 @@ const setup = async (maxRunning = 6) => {
   };
   return {
     db,
+    accountList,
     signals,
     turnSent,
     records,
@@ -341,6 +353,172 @@ describe('SessionManager', () => {
     }
   });
 
+  it('records the details of running background tasks', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    await t.send(agent.id, 'hi');
+    const session = await t.turnSent(0);
+    const listed = async (expected: readonly object[]): Promise<void> => {
+      await vi.waitFor(async () => {
+        const stored = await t.agentOf(agent.id);
+        expect(stored.backgroundTasks).toMatchObject(expected);
+        expect(stored.backgroundJobs).toBe(expected.length);
+      });
+    };
+    const review = {
+      taskId: 'a',
+      kind: 'agent',
+      description: 'Review',
+      toolUseId: 'tu-1',
+    } as const;
+    session.emit(
+      { type: 'session', sessionId: 'sess-1' },
+      { type: 'task', taskId: 'a', running: true, detail: review },
+      // A release before the details sends ids only.
+      { type: 'task', taskId: 'b', running: true },
+    );
+    session.endTurn();
+    await listed([review, { taskId: 'b', kind: 'other', description: '', toolUseId: null }]);
+    session.emit({ type: 'task', taskId: 'b', running: false });
+    await listed([review]);
+    // The level signal keeps what the edges knew and adds tasks with their own details.
+    session.emit({
+      type: 'tasks',
+      taskIds: ['a', 'c'],
+      details: [
+        { taskId: 'a', kind: 'agent', description: 'Review', toolUseId: null },
+        { taskId: 'c', kind: 'shell', description: 'pnpm check', toolUseId: null },
+      ],
+    });
+    const check = { taskId: 'c', kind: 'shell', description: 'pnpm check', toolUseId: null };
+    await listed([review, check]);
+    // The CLI restarted: its set starts empty.
+    session.emit({ type: 'tasks', taskIds: [] });
+    await listed([]);
+  });
+
+  it("stores a sub-agent's progress, at most once per interval", async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const t = await setup();
+      const agent = await t.newAgent();
+      await t.send(agent.id, 'hi');
+      const session = await t.turnSent(0);
+      const progress = (toolUses: number, summary = '') => ({
+        type: 'task_progress' as const,
+        taskId: 'a',
+        progress: { summary, lastToolName: 'Bash', toolUses },
+      });
+      const stored = async () => (await t.agentOf(agent.id)).backgroundTasks[0];
+      session.emit(
+        { type: 'session', sessionId: 'sess-1' },
+        {
+          type: 'task',
+          taskId: 'a',
+          running: true,
+          detail: { taskId: 'a', kind: 'agent', description: 'Review', toolUseId: 'tu-1' },
+        },
+        progress(1),
+      );
+      session.endTurn();
+      await vi.waitFor(async () => {
+        expect(await stored()).toMatchObject({ lastToolName: 'Bash', toolUses: 1 });
+      });
+      // Within the interval, only memory changes.
+      session.emit(progress(2), progress(3, 'Reading the tests'));
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(await stored()).toMatchObject({ toolUses: 1, summary: '' });
+      await vi.advanceTimersByTimeAsync(5_000);
+      await vi.waitFor(async () => {
+        expect(await stored()).toMatchObject({ toolUses: 3, summary: 'Reading the tests' });
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('finds what a background task is in the transcript when the session sent only its id', async () => {
+    const call = (id: string, name: string, input: object, text: string) =>
+      ({
+        kind: 'tool_call',
+        id: `e-${id}`,
+        toolUseId: id,
+        name,
+        input,
+        parentToolUseId: null,
+        result: { text, isError: false },
+        subagent: null,
+      }) as unknown as AgentEntry;
+    const reader: TranscriptReader = {
+      ...NO_TRANSCRIPTS,
+      listRecent: () =>
+        Promise.resolve([
+          call(
+            'tu-9',
+            'Bash',
+            { command: 'pnpm test\n--watch', description: 'Run engine tests' },
+            'Command running in background with ID: bx1',
+          ),
+          call(
+            'tu-8',
+            'Bash',
+            { command: 'sleep 9' },
+            'Command running in background with ID: bx2',
+          ),
+        ]),
+    };
+    const t = await setup(6, reader);
+    const agent = await t.newAgent();
+    await t.send(agent.id, 'hi');
+    const session = await t.turnSent(0);
+    session.emit(
+      { type: 'session', sessionId: 'sess-1' },
+      { type: 'task', taskId: 'bx1', running: true },
+      { type: 'task', taskId: 'bx2', running: true },
+      { type: 'task', taskId: 'unknown', running: true },
+    );
+    session.endTurn();
+    await vi.waitFor(async () => {
+      const { backgroundTasks } = await t.agentOf(agent.id);
+      expect(backgroundTasks).toMatchObject([
+        { taskId: 'bx1', kind: 'shell', description: 'Run engine tests', toolUseId: 'tu-9' },
+        { taskId: 'bx2', kind: 'shell', description: 'sleep 9', toolUseId: 'tu-8' },
+        { taskId: 'unknown', kind: 'other', description: '', toolUseId: null },
+      ]);
+    });
+  });
+
+  it('shows an agent between turns as working while its background jobs run', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    await t.send(agent.id, 'hi');
+    const session = await t.turnSent(0);
+    const working = async (jobs: number): Promise<void> => {
+      await vi.waitFor(async () => {
+        const stored = await t.agentOf(agent.id);
+        expect(stored.backgroundJobs).toBe(jobs);
+        expect(worksInBackground(stored)).toBe(jobs > 0);
+      });
+    };
+    session.emit(
+      { type: 'session', sessionId: 'sess-1' },
+      { type: 'task', taskId: 'a', running: true },
+    );
+    session.endTurn();
+    await t.statusIs(agent.id, 'idle');
+    await working(1);
+    // The level signal replaces the edges: a missed end cannot leave a job running.
+    session.emit({ type: 'tasks', taskIds: ['b'] });
+    await working(1);
+    session.emit({ type: 'tasks', taskIds: [] });
+    await working(0);
+    session.emit({ type: 'tasks', taskIds: ['c', 'd'] });
+    await working(2);
+    // The worker exits: its session ends, and the jobs with it.
+    await t.manager.shutdown('Stopping.');
+    await working(0);
+  });
+
   it('counts the idle time from the end of a turn the session started by itself', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
@@ -447,6 +625,16 @@ describe('SessionManager', () => {
       blockIndex: 1,
       data: { text: 'three' },
     });
+    // The second shows with the first, live and on reload.
+    const joins = (entry: AgentEntry | undefined) =>
+      entry?.kind === 'user_message' && entry.joinsPrompt === true;
+    const lastPublished = t.events
+      .flatMap(({ event }) => (event.type === 'agent.entry' ? [event.entry] : []))
+      .findLast((e) => e.id === (three as string));
+    expect(joins(lastPublished)).toBe(true);
+    const read = await t.entriesOf(b.id);
+    expect(joins(read.find((e) => e.id === (three as string)))).toBe(true);
+    expect(joins(read.find((e) => e.id === (two as string)))).toBe(false);
   });
 
   it('sends attached board items as they were, and a line for a removed one', async () => {
@@ -459,7 +647,7 @@ describe('SessionManager', () => {
       kind: 'note',
       x: 0,
       y: 0,
-      data: { text: '# Plan "A"\n- ship it </board_item> now' },
+      data: { text: '# Plan "A"\n- ship it </resource> now' },
     });
     const gone = newItemId();
     await t.send(agent.id, 'Do this', newMessageId(), [note.id, gone, note.id]);
@@ -468,11 +656,11 @@ describe('SessionManager', () => {
     const session = await t.turnSent(0);
     expect(session.sent).toEqual([
       [
-        'The user attached these cards, as they were when the message was sent. Call ' +
-          "board_read with a card's id for its current content.",
-        `<board_item id="${note.id}" kind="note" title="Plan &quot;A&quot;">\n` +
-          '# Plan "A"\n- ship it <\\/board_item> now\n</board_item>',
-        `Board item ${gone} was attached, but it has been removed from the board.`,
+        'The user attached these resources, as they were when the message was sent. Call ' +
+          "resource_read with a resource's id for its current content.",
+        `<resource id="${note.id}" kind="note" title="Plan &quot;A&quot;">\n` +
+          '# Plan "A"\n- ship it <\\/resource> now\n</resource>',
+        `Resource ${gone} was attached, but it has been removed.`,
         'Do this',
       ].join('\n\n'),
     ]);
@@ -486,7 +674,7 @@ describe('SessionManager', () => {
           item: {
             kind: 'note',
             title: 'Plan "A"',
-            content: '# Plan "A"\n- ship it </board_item> now',
+            content: '# Plan "A"\n- ship it </resource> now',
           },
         },
         { itemId: gone, item: null },
@@ -527,7 +715,7 @@ describe('SessionManager', () => {
     const [first, image, last, next] = promptContent(prompt) as PromptBlock[];
     expect(prompt.uuid).toBe(look);
     expect(first?.type === 'text' && first.text).toContain(
-      `<board_item id="${file.id}" kind="file" title="shot.png">`,
+      `<resource id="${file.id}" kind="file" title="shot.png">`,
     );
     expect(image).toEqual({ type: 'image', mediaType: 'image/jpeg', data });
     expect(last).toEqual({ type: 'text', text: 'Look' });
@@ -550,6 +738,7 @@ describe('SessionManager', () => {
       title: 'Old',
       context: 'DIGEST',
       firstRequest: null,
+      fork: false,
     };
     await t.manager.sendMessage(agent.id, {
       messageId: newMessageId(),
@@ -651,6 +840,7 @@ describe('SessionManager', () => {
       title: 'Old',
       context: 'DIGEST',
       firstRequest: null,
+      fork: false,
     };
     await t.manager.sendMessage(agent.id, {
       messageId,
@@ -862,12 +1052,12 @@ describe('SessionManager', () => {
     });
   });
 
-  it('interrupts a running turn and sends the queued messages as the next turn', async () => {
+  it('interrupts a running turn that has agents’ messages to take in', async () => {
     const t = await setup();
     const agent = await t.newAgent();
     await t.send(agent.id, 'long task');
     const session = await t.turnSent(0);
-    // Another agent's messages wait for the next turn.
+    // Another agent's messages go into the running turn, as the user's do.
     const fromAgent = (text: string) =>
       t.manager.sendMessage(agent.id, {
         messageId: newMessageId(),
@@ -877,10 +1067,9 @@ describe('SessionManager', () => {
       });
     await fromAgent('later');
     await fromAgent('and this');
+    expect(session.prompts.slice(1)).toMatchObject([{ midTurn: true }, { midTurn: true }]);
     await t.manager.interrupt(agent.id);
-    await t.turnSent(0, 2);
     expect(session.interrupted).toBe(1);
-    expect(session.prompts[1]?.messages).toHaveLength(2);
     await t.statusIs(agent.id, 'running');
     const notices = (await t.entriesOf(agent.id)).filter((e) => e.kind === 'notice');
     expect(notices).toMatchObject([{ text: 'Interrupted.' }]);
@@ -940,6 +1129,221 @@ describe('SessionManager', () => {
     ]);
     expect(session.prompts).toHaveLength(2);
     expect((await t.agentOf(agent.id)).usage.costUsd).toBe(0.5);
+  });
+
+  /**
+   * The transcript as the browser holds it after applying the events so far, in order. Like the
+   * browser, it keeps a final seq when an entry comes again with a provisional one.
+   */
+  const liveView = (events: readonly Extract<HostEvent, { event: unknown }>[]) => {
+    const byId = new Map<string, AgentEntry>();
+    for (const { event } of events) {
+      if (event.type === 'agent.entry') {
+        const { entry } = event;
+        const known = byId.get(entry.id);
+        const keep = known && !isProvisionalSeq(known.seq) && isProvisionalSeq(entry.seq);
+        byId.set(entry.id, keep ? { ...entry, seq: known.seq } : entry);
+      } else if (event.type === 'agent.rekeyed') {
+        for (const { id, seq } of event.seqs) {
+          const known = byId.get(id);
+          if (known) byId.set(id, { ...known, seq });
+        }
+      }
+    }
+    return [...byId.values()].sort((a, b) => a.seq - b.seq);
+  };
+  const label = (e: AgentEntry): string =>
+    e.kind === 'user_message'
+      ? `user:${e.text}${e.awaitingStep === true ? ' (next step)' : ''}`
+      : e.kind === 'notice'
+        ? `notice:${e.text}`
+        : e.kind === 'turn_result'
+          ? `result${e.error === null ? '' : `:${e.error}`}`
+          : e.id;
+
+  // From a real chat: the message went in during a tool call, the turn took it in two steps
+  // later, then the user tapped Stop three times.
+  it('shows a message sent mid-turn where the turn took it in, live and on reload', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    const first = newMessageId();
+    await t.send(agent.id, 'run two commands', first);
+    const session = await t.turnSent(0);
+    session.emit(
+      { type: 'session', sessionId: 'sess-1' },
+      { type: 'busy', busy: true },
+      { type: 'step' },
+      { type: 'entry', entry: call('tu_1') },
+    );
+    const extra = newMessageId();
+    await t.send(agent.id, 'also: 2+2?', extra);
+    const file = t.sessionFile('sess-1');
+    mkdirSync(dirname(file), { recursive: true });
+    const lines = [
+      userLine('run two commands', {}, first),
+      assistantLine('msg_1', toolUse('tu_1')),
+      toolResultLine('tu_1', 'blocked'),
+      assistantLine('msg_2', text('Running it another way')),
+      assistantLine('msg_3', toolUse('tu_2')),
+    ];
+    writeFileSync(file, jsonl(lines));
+    session.emit(
+      { type: 'entry', entry: { ...call('tu_1'), result: { text: 'blocked', isError: false } } },
+      { type: 'step' },
+      { type: 'entry', entry: { id: 'msg_2:0' as EntryId, kind: 'assistant_text', text: 'R' } },
+      { type: 'step' },
+      { type: 'entry', entry: call('tu_2') },
+    );
+    await t.records.flush();
+    // Not taken in yet: it waits below the turn's output.
+    expect(liveView(t.events).map(label)).toEqual([
+      'user:run two commands',
+      'tu_1',
+      'user:also: 2+2? (next step)',
+      'msg_2:0',
+      'tu_2',
+    ]);
+    appendFileSync(
+      file,
+      jsonl([toolResultLine('tu_2', 'one'), queuedCommandLine(extra, 'also: 2+2?')]),
+    );
+    session.emit(
+      { type: 'entry', entry: { ...call('tu_2'), result: { text: 'one', isError: false } } },
+      { type: 'step' },
+      { type: 'entry', entry: { id: 'msg_4:0' as EntryId, kind: 'assistant_text', text: 'Four.' } },
+    );
+    appendFileSync(file, jsonl([assistantLine('msg_4', text('Four.'))]));
+    await t.records.flush();
+    const taken = ['user:run two commands', 'tu_1', 'msg_2:0', 'tu_2', 'user:also: 2+2?'];
+    expect(liveView(t.events).map(label)).toEqual([...taken, 'msg_4:0']);
+
+    await Promise.all([
+      t.manager.interrupt(agent.id),
+      t.manager.interrupt(agent.id),
+      t.manager.interrupt(agent.id),
+    ]);
+    session.emit({ type: 'busy', busy: false });
+    await t.statusIs(agent.id, 'idle');
+    expect(session.interrupted).toBe(1);
+    await vi.waitFor(() => {
+      expect(t.records.liveEntries(agent.id)).toEqual([]);
+    });
+    // One notice, and no error for the turn Stop cut off.
+    const after = [...taken, 'msg_4:0', 'result', 'notice:Interrupted.'];
+    expect(liveView(t.events).map(label)).toEqual(after);
+    expect((await t.entriesOf(agent.id)).map(label)).toEqual(after);
+  });
+
+  it('shows a message Stop left untaken after the stopped turn, then its answer', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    const first = newMessageId();
+    await t.send(agent.id, 'run a slow command', first);
+    const session = await t.turnSent(0);
+    session.emit(
+      { type: 'session', sessionId: 'sess-1' },
+      { type: 'busy', busy: true },
+      { type: 'entry', entry: call('tu_1') },
+    );
+    const extra = newMessageId();
+    await t.send(agent.id, 'also: 2+2?', extra);
+    const file = t.sessionFile('sess-1');
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(
+      file,
+      jsonl([
+        userLine('run a slow command', {}, first),
+        assistantLine('msg_1', toolUse('tu_1')),
+        toolResultLine('tu_1', 'cut off'),
+        userLine([text('[Request interrupted by user for tool use]')]),
+      ]),
+    );
+    await t.manager.interrupt(agent.id);
+    // The session runs the message as a turn of its own; repeated taps must not stop it.
+    await t.manager.interrupt(agent.id);
+    // The stopped turn's entries move to their file positions.
+    await vi.waitFor(() => {
+      expect(t.events.some((e) => e.event.type === 'agent.rekeyed')).toBe(true);
+    });
+    appendFileSync(file, jsonl([userLine('also: 2+2?', {}, extra)]));
+    session.emit(
+      { type: 'answering', uuid: extra },
+      { type: 'entry', entry: { id: 'msg_2:0' as EntryId, kind: 'assistant_text', text: '4' } },
+    );
+    appendFileSync(file, jsonl([assistantLine('msg_2', text('4'))]));
+    await t.manager.interrupt(agent.id);
+    await t.records.flush();
+    expect(liveView(t.events).map(label)).toEqual([
+      'user:run a slow command',
+      'tu_1',
+      'result',
+      'notice:Interrupted.',
+      'user:also: 2+2?',
+      'msg_2:0',
+    ]);
+    session.endTurn();
+    session.emit({ type: 'busy', busy: false });
+    await t.statusIs(agent.id, 'idle');
+    expect(session.interrupted).toBe(1);
+    await vi.waitFor(() => {
+      expect(t.records.liveEntries(agent.id)).toEqual([]);
+    });
+    const shown = [
+      'user:run a slow command',
+      'tu_1',
+      'result',
+      'notice:Interrupted.',
+      'user:also: 2+2?',
+      'msg_2:0',
+      'result',
+    ];
+    expect(liveView(t.events).map(label)).toEqual(shown);
+    expect((await t.entriesOf(agent.id)).map(label)).toEqual(shown);
+  });
+
+  it('stops the next turn at once, and work the session goes on with after a stopped turn', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    await t.send(agent.id, 'first');
+    const session = await t.turnSent(0);
+    session.emit({ type: 'busy', busy: true });
+    await t.manager.interrupt(agent.id);
+    // Still busy after the result: the session goes on by itself, and Stop reaches that too.
+    await vi.waitFor(async () => {
+      expect((await t.agentOf(agent.id)).usage.costUsd).toBe(0.5);
+    });
+    await t.records.flush();
+    await t.statusIs(agent.id, 'running');
+    await t.manager.interrupt(agent.id);
+    expect(session.interrupted).toBe(2);
+    session.emit({ type: 'busy', busy: false });
+    await t.statusIs(agent.id, 'idle');
+    await t.send(agent.id, 'second');
+    await t.turnSent(0, 2);
+    session.emit({ type: 'busy', busy: true });
+    await t.manager.interrupt(agent.id);
+    expect(session.interrupted).toBe(3);
+  });
+
+  it('takes an agent’s message into the running turn, which joins its chain', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    await t.send(agent.id, 'long task', newMessageId());
+    const session = await t.turnSent(0);
+    session.emit(
+      { type: 'session', sessionId: 'sess-1' },
+      { type: 'busy', busy: true },
+      { type: 'entry', entry: call('tu_1') },
+    );
+    const changed = newMessageId();
+    await t.manager.sendMessage(agent.id, {
+      messageId: changed,
+      text: 'Use a grid instead',
+      source: { agentId: newAgentId(), agentSend: true, hops: 2 },
+      attachments: [],
+    });
+    expect(session.prompts[1]).toMatchObject({ uuid: changed, midTurn: true });
+    expect(t.manager.turnHops(agent.id)).toBe(2);
   });
 
   it('keeps the turn going while the session runs a message it did not take in', async () => {
@@ -1125,6 +1529,27 @@ describe('SessionManager', () => {
     );
   });
 
+  it('runs an agent with no account on the machine’s active account, at each session start', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    expect(agent.account).toBeNull();
+    await t.send(agent.id, 'first');
+    const first = await t.turnSent(0);
+    expect(first.spec).toMatchObject({ configDir: null });
+    first.endTurn();
+    await t.statusIs(agent.id, 'idle');
+
+    // The machine's active account changes; the next session starts there.
+    t.accountList.push({ name: 'c', label: 'c', identity: null, signedIn: true, active: true });
+    const now = new Date().toISOString() as Timestamp;
+    await t.repos.agents.updateConfig(agent.id, { ...agent, effort: 'low' }, now);
+    await t.manager.reloadConfig(agent.id);
+    expect(first.closed).toBe(true);
+    await t.send(agent.id, 'second');
+    expect((await t.turnSent(1)).spec).toMatchObject({ configDir: join(home, 'acct-c') });
+    expect((await t.agentOf(agent.id)).account).toBeNull();
+  });
+
   it('shows everything streamed mid-turn, then moves it to its file positions', async () => {
     const t = await setup();
     const agent = await t.newAgent();
@@ -1265,6 +1690,8 @@ describe('SessionManager', () => {
     const agent = await t.newAgent();
     const now = new Date().toISOString() as Timestamp;
     await t.repos.agents.updateRuntime(agent.id, { ...agent, status: 'awaiting_permission' }, now);
+    const between = await t.newAgent();
+    await t.repos.agents.updateRuntime(between.id, { ...between, backgroundJobs: 2 }, now);
     await t.repos.marks.insert({
       id: 'p1' as EntryId,
       agentId: agent.id,
@@ -1287,6 +1714,9 @@ describe('SessionManager', () => {
       await recoverAgents(t.repos, t.records, 'Interrupted: agent host restarted.'),
     ).toHaveLength(1);
     expect((await t.agentOf(agent.id)).status).toBe('idle');
+    // Its process is gone, so are its background jobs; it was not mid-turn, so no notice.
+    expect((await t.agentOf(between.id)).backgroundJobs).toBe(0);
+    expect(await t.entriesOf(between.id)).toEqual([]);
     const entries = await t.entriesOf(agent.id);
     expect(entries).toMatchObject([
       { kind: 'permission_request', decision: 'denied' },
@@ -1358,7 +1788,7 @@ describe('sessions on a task', () => {
     expect(session.spec.localSettings).not.toBeNull();
     session.emit({ type: 'compacted', trigger: 'auto' }, protocolCall('handoff'));
     expect(
-      session.spec.onStop?.({ lastAssistantMessage: 'Handed off.', wakingWork: false }),
+      await session.spec.onStop?.({ lastAssistantMessage: 'Handed off.', wakingWork: false }),
     ).toEqual({ block: false });
     session.endTurn();
     await t.statusIs(agent.id, 'idle');
@@ -1378,35 +1808,62 @@ describe('sessions on a task', () => {
     expect((await taskOf(t, task.id)).lastTurn).toMatchObject({ kind: 'handoff' });
     const journal = await t.repos.taskEvents.listByTask(task.id, 50);
     expect(journal.map((e) => e.type)).toEqual(
-      expect.arrayContaining(['compacted_without_handoff', 'session_ended']),
+      expect.arrayContaining(['compacted_without_handoff']),
     );
   });
 
-  it('holds a turn without a report once, then stalls the task and keeps the text', async () => {
+  it('ends a turn without a protocol call, with no stall, as earlier workers’ turns too', async () => {
     const t = await setup();
     const { task, agent } = await onTask(t);
     await t.send(agent.id, 'fix it');
     const session = await t.turnSent(0);
     const check = { lastAssistantMessage: 'Fixed the flag.', wakingWork: false };
-    expect(session.spec.onStop?.(check)).toEqual({ block: true, reason: PROTOCOL_REASON });
-    expect(session.spec.onStop?.(check)).toEqual({ block: false });
+    expect(await session.spec.onStop?.(check)).toEqual({ block: false });
     session.endTurn();
     await t.statusIs(agent.id, 'idle');
 
-    await deliver(t, host(t));
-    expect((await taskOf(t, task.id)).stall).toMatchObject({ reason: 'no_report' });
-    const items = await t.repos.items.listByTasks([task.id]);
-    const note = items.find((item) => item.kind === 'note' && item.taskId === task.id);
-    expect(note?.data).toMatchObject({ text: 'Fixed the flag.' });
+    const tasks = host(t);
+    await deliver(t, tasks);
+    expect(await taskOf(t, task.id)).toMatchObject({ stall: null, lastTurn: { kind: 'none' } });
 
-    // The next turn clears the stall.
-    await t.send(agent.id, 'and report');
-    const next = await t.turnSent(0, 2);
-    next.emit(protocolCall('report', 'tu_r2'));
-    next.endTurn();
-    await t.statusIs(agent.id, 'idle');
-    await deliver(t, host(t));
+    // A worker on an earlier release stalls such a turn as no report.
+    await tasks.signal(agent.id, {
+      kind: 'turn_ended',
+      startedAt: '2026-12-13T10:00:00.000Z' as Timestamp,
+      ended: 'none',
+      stall: { reason: 'no_report', detail: null, resetsAt: null },
+      lastText: 'Fixed the flag.',
+      proseQuestion: false,
+      interrupted: false,
+    });
     expect((await taskOf(t, task.id)).stall).toBeNull();
+    const items = await t.repos.items.listByTasks([task.id]);
+    expect(items.filter((item) => item.kind === 'note')).toEqual([]);
+  });
+
+  it('reminds a sub-task session once to close its task while it is open', async () => {
+    const t = await setup();
+    const { task: parent } = await onTask(t);
+    const { task: child } = await t.useCases.tasks.createTask(
+      t.project.id,
+      { id: newTaskId(), title: 'Fix the flag', parentId: parent.id },
+      'owner',
+    );
+    const agent = await t.newAgent();
+    await t.db
+      .updateTable('agents')
+      .set({ task_id: child.id })
+      .where('id', '=', agent.id)
+      .execute();
+    await t.send(agent.id, 'fix it');
+    const session = await t.turnSent(0);
+    const check = { lastAssistantMessage: 'Fixed the flag.', wakingWork: false };
+    const verdict = await session.spec.onStop?.(check);
+    expect(verdict).toMatchObject({ block: true });
+    expect(verdict?.block === true && verdict.reason).toContain('is still open');
+    expect(await session.spec.onStop?.({ ...check, stopHookActive: true })).toEqual({
+      block: false,
+    });
   });
 
   it('opens permission requests as asks; an answer settles the request', async () => {
@@ -1476,8 +1933,48 @@ describe('sessions on a task', () => {
     session.endTurn();
     await t.statusIs(agent.id, 'idle');
     await deliver(t, tasks);
-    expect((await taskOf(t, task.id)).stall).toMatchObject({ reason: 'permission_denied' });
+    expect((await taskOf(t, task.id)).stall).toBeNull();
     expect(await t.repos.asks.listByTasks([task.id], true)).toEqual([]);
+  });
+
+  it('settles a question with the answer that came with the decision, with no stored ask', async () => {
+    const t = await setup();
+    const { agent } = await onTask(t);
+    await t.send(agent.id, 'ask me');
+    const session = await t.turnSent(0);
+    const question = session.spec.canUseTool({
+      ...ask('AskUserQuestion'),
+      input: {
+        questions: [
+          {
+            question: 'Which?',
+            header: 'Pick',
+            options: [
+              { label: 'a', description: '' },
+              { label: 'b', description: '' },
+            ],
+            multiSelect: false,
+          },
+        ],
+      },
+    });
+    await t.statusIs(agent.id, 'awaiting_permission');
+    // A worker on a machine has no ask row: the answer travels with the decision.
+    const [mark] = (await t.repos.marks.listByAgent(agent.id)).filter(
+      (m) => m.kind === 'permission_request',
+    );
+    t.manager.decidePermission(
+      agent.id,
+      mark?.id as string as PermissionRequestId,
+      'allow',
+      undefined,
+      'ask',
+      { optionId: '2', text: '' },
+    );
+    await expect(question).resolves.toMatchObject({
+      behavior: 'allow',
+      updatedInput: { answers: { 'Which?': 'b' } },
+    });
   });
 
   it('stalls a task whose session works without output, until output comes', async () => {
@@ -1517,21 +2014,21 @@ describe('sessions on a task', () => {
     expect(await t.repos.asks.listByTasks([task.id], true)).toEqual([]);
   });
 
-  it('a turn after an interrupt is held to the protocol again', async () => {
+  it('a turn the session starts by itself after an interrupt is a turn of its own', async () => {
     const t = await setup();
     const { agent } = await onTask(t);
     await t.send(agent.id, 'go');
     const session = await t.turnSent(0);
     const check = { lastAssistantMessage: 'Stopped.', wakingWork: false };
     await t.manager.interrupt(agent.id);
-    expect(session.spec.onStop?.(check)).toEqual({ block: false });
+    expect(await session.spec.onStop?.(check)).toEqual({ block: false });
     await t.statusIs(agent.id, 'idle');
     // The session goes on by itself (a background task finished).
     session.emit({ type: 'busy', busy: true });
-    expect(session.spec.onStop?.(check)).toEqual({ block: true, reason: PROTOCOL_REASON });
+    expect(t.signals.filter((s) => s.signal.kind === 'turn_started')).toHaveLength(2);
   });
 
-  it('a message Stop left untaken runs as a turn of its own, held to the protocol', async () => {
+  it('a message Stop left untaken runs as a turn of its own', async () => {
     const t = await setup();
     const { agent } = await onTask(t);
     await t.send(agent.id, 'go');
@@ -1541,13 +2038,12 @@ describe('sessions on a task', () => {
     expect(session.prompts[1]?.midTurn).toBe(true);
     const check = { lastAssistantMessage: 'Stopped.', wakingWork: false };
     await t.manager.interrupt(agent.id);
-    expect(session.spec.onStop?.(check)).toEqual({ block: false });
+    expect(await session.spec.onStop?.(check)).toEqual({ block: false });
     // Output before the session starts on the message is no turn of its own.
     session.emit({ type: 'entry', entry: { id: 'n1' as EntryId, kind: 'thinking', text: '' } });
-    expect(session.spec.onStop?.(check)).toEqual({ block: false });
+    expect(await session.spec.onStop?.(check)).toEqual({ block: false });
     const left = session.prompts[1]?.uuid ?? '';
     session.emit({ type: 'answering', uuid: left });
-    expect(session.spec.onStop?.(check)).toEqual({ block: true, reason: PROTOCOL_REASON });
     expect(t.signals.filter((s) => s.signal.kind === 'turn_started')).toHaveLength(2);
     await t.statusIs(agent.id, 'running');
     session.endTurn();

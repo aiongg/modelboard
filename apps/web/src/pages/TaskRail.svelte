@@ -1,31 +1,50 @@
 <script lang="ts">
-  import ExternalLink from '@lucide/svelte/icons/external-link';
+  import ArrowRightLeft from '@lucide/svelte/icons/arrow-right-left';
+  import ArrowUpFromLine from '@lucide/svelte/icons/arrow-up-from-line';
+  import CircleCheck from '@lucide/svelte/icons/circle-check';
+  import Merge from '@lucide/svelte/icons/merge';
+  import NotebookPen from '@lucide/svelte/icons/notebook-pen';
+  import Pencil from '@lucide/svelte/icons/pencil';
+  import Pin from '@lucide/svelte/icons/pin';
+  import PinOff from '@lucide/svelte/icons/pin-off';
+  import Play from '@lucide/svelte/icons/play';
+  import Star from '@lucide/svelte/icons/star';
+  import UserCheck from '@lucide/svelte/icons/user-check';
   import {
+    catchupRefreshing,
+    parseTaskKey,
+    taskKey,
+    taskPath as taskPathOf,
     type AgentEntry,
     type AgentId,
     type BoardItem,
     type DiffData,
     type FeedAgent,
     type ItemId,
+    type MockupItem,
     type NoteItem,
     type Task,
     type TaskId,
   } from '@modelboard/shared';
   import { untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
-  import Icon from '../components/atoms/Icon.svelte';
   import ContextRail from '../components/organisms/ContextRail.svelte';
   import RailFile from '../components/organisms/RailFile.svelte';
-  import TaskPreview from '../components/organisms/TaskPreview.svelte';
+  import TaskCloseForm from '../components/organisms/TaskCloseForm.svelte';
+  import TaskMergePicker from '../components/organisms/TaskMergePicker.svelte';
+  import TaskRenameForm from '../components/organisms/TaskRenameForm.svelte';
   import Transcript from '../components/organisms/Transcript.svelte';
   import type {
     ContextRailActions,
     ContextRailView,
+    MenuRow,
+    RailCatchupView,
     RailChatRow,
     RailNoteView,
     RailTaskRow,
     RailTarget,
   } from '../components/types.ts';
+  import { catchupShape } from '../lib/core/catchup.ts';
   import { itemLabel } from '../lib/core/itemChips.ts';
   import {
     earlierVersions,
@@ -36,11 +55,13 @@
   } from '../lib/core/taskRail.ts';
   import type { WrittenItem } from '../lib/core/boardWrites.ts';
   import { groupTranscript, type AttachedItem } from '../lib/core/transcript.ts';
-  import { chatState } from '../lib/core/statusState.ts';
+  import type { MergeCandidate } from '../lib/core/taskMerge.ts';
+  import { chatState, chatStateLabel } from '../lib/core/statusState.ts';
   import { formatAge, formatElapsed } from '../lib/core/usage.ts';
   import { taskChatPath, taskPath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
+    getBoardSlotsStore,
     getBoardStores,
     getDevicePrefsStore,
     getDiffStores,
@@ -52,7 +73,9 @@
   } from '../lib/state/context.ts';
   import RailCard from '../railCards/RailCard.svelte';
   import type { RailCardContext } from '../railCards/types.ts';
+  import SubTaskRail from './SubTaskRail.svelte';
   import { sentChipView, writtenChipView } from './itemChips.ts';
+  import { senderTitle } from './agentChat.ts';
   import {
     diffWindowView,
     loadDiffWindow,
@@ -61,6 +84,7 @@
     projectFolderName,
   } from './projectFiles.ts';
   import type { RailNavigation } from './railNav.svelte.ts';
+  import { TaskNavViews } from './taskNavViews.ts';
 
   /** The task view's context rail over the stores, and what is opened in it. */
   interface Props {
@@ -68,11 +92,13 @@
     nav: RailNavigation;
     /** The chat the middle column shows. */
     shownChat: AgentId | null;
+    /** Shows a mockup card large over the task view; `nav` sends this task's there itself. */
+    onMockup: (card: MockupItem) => void;
     /** Small screens: 48px tap targets. */
     compact?: boolean;
   }
 
-  let { taskId, nav, shownChat, compact = false }: Props = $props();
+  let { taskId, nav, shownChat, onMockup, compact = false }: Props = $props();
 
   const tasks = getTasksStore();
   const projects = getProjectsStore();
@@ -83,11 +109,24 @@
   const github = getGithubStore();
   const router = getRouter();
   const devicePrefs = getDevicePrefsStore();
+  const slots = getBoardSlotsStore();
+  const navViews = new TaskNavViews(tasks, projects, slots);
 
   const task = $derived(tasks.task(taskId));
   const projectId = $derived(task?.projectId);
   const detail = $derived(tasks.detail(taskId));
   const cards = $derived(detail?.cards ?? []);
+  /** The brief: the task's first note card. */
+  const briefId = $derived(cards.find((c) => c.kind === 'note')?.id ?? null);
+  /** The brief's text when the owner started editing it; null while they don't. */
+  let briefBefore: string | null = null;
+  /** When the task's first session started; null for a to-do. The brief changes only before. */
+  const startedAt = $derived(
+    [...(detail?.sessions ?? []), ...tasks.sessionsOf(taskId)].reduce<string | null>(
+      (first, s) => (first === null || s.createdAt < first ? s.createdAt : first),
+      null,
+    ),
+  );
 
   let now = $state(Date.now());
   $effect(() => {
@@ -121,7 +160,8 @@
     return {
       id: s.id,
       title: s.title,
-      state: chatState(s.status, s.closedAt !== null),
+      state: chatState(s, s.closedAt !== null),
+      label: chatStateLabel(s, s.closedAt !== null),
       age: formatAge(now - Date.parse(s.lastActivityAt ?? s.createdAt)),
       current: s.id === shownChat,
     };
@@ -139,14 +179,21 @@
 
   function noteView(card: NoteItem): RailNoteView {
     const author = card.sourceSessionId ?? card.data.source?.agentId ?? null;
+    const home = homeOf(card);
+    // Another task's brief changes on its own page, where its start is known.
+    const otherBrief =
+      home !== taskId && cardsOfTask(home).find((c) => c.kind === 'note')?.id === card.id;
     return {
       id: card.id,
       text: card.data.text,
-      brief: false,
+      brief: card.id === briefId || otherBrief,
       who: author === null ? 'You' : sessionName(author),
       when: ago(card.updatedAt),
       full: devicePrefs.noteFull.includes(card.id),
       folded: devicePrefs.noteFolded.includes(card.id),
+      edit: card.id === newNoteId,
+      locked:
+        otherBrief || (card.id === briefId && startedAt !== null && card.createdAt <= startedAt),
     };
   }
 
@@ -155,9 +202,9 @@
     const shown = tasks.task(t.id) ?? t;
     return {
       id: t.id,
-      projectKey: project?.key ?? '?',
+      projectKey: projects.taskKeyOf(t.projectId) ?? '?',
       color: project?.color ?? 'blue',
-      number: t.number,
+      path: taskPathOf(t),
       title: shown.title,
       status: tasks.status(shown),
       depth,
@@ -173,7 +220,30 @@
 
   const split = $derived(splitSubTasks(subTasks));
 
+  const catchupView = $derived.by((): RailCatchupView | null => {
+    const catchup = detail?.catchup ?? null;
+    const shape = catchupShape(catchup, sessions.length);
+    if (shape === 'hidden') return null;
+    const ask = tasks.catchupAsk(taskId);
+    const error = catchup?.refreshError ?? null;
+    const note =
+      ask?.state === 'failed'
+        ? "Couldn't ask for a refresh. Try again."
+        : (error ?? (ask?.state === 'nothing_new' ? 'Nothing new since the last refresh' : null));
+    return {
+      text: shape === 'text' ? (catchup?.text ?? '') : '',
+      updated:
+        shape === 'text' && catchup?.updatedAt
+          ? formatAge(now - Date.parse(catchup.updatedAt))
+          : null,
+      refreshing: ask?.state === 'sending' || catchupRefreshing(catchup, now),
+      note,
+      failed: ask?.state === 'failed' || error !== null,
+    };
+  });
+
   const view: ContextRailView = $derived({
+    catchup: catchupView,
     newNoteId,
     open: task?.lifecycle === 'open',
     subTasks: split.open.map(taskRow),
@@ -196,7 +266,29 @@
     loading: detail === undefined,
   });
 
+  /**
+   * `MD-58` to a task the rail knows (open here, or a sub-task or dependency of this one): by its
+   * key, else by an earlier key it keeps as an alias.
+   */
+  function linkTask(key: string): TaskId | null {
+    const parsed = parseTaskKey(key);
+    if (!parsed) return null;
+    const known = [...tasks.open, ...(detail?.children ?? [])];
+    return (
+      (
+        known.find(
+          (t) =>
+            taskPathOf(t) === parsed.path && projects.taskKeyOf(t.projectId) === parsed.projectKey,
+        ) ?? known.find((t) => t.aliases.includes(key))
+      )?.id ?? null
+    );
+  }
+
   const actions: ContextRailActions = {
+    onRefreshCatchup: () => {
+      tasks.refreshCatchup(taskId);
+    },
+    linkTask,
     onAddNote: () => {
       const boardId = projectId ? boards.get(projectId).board?.id : undefined;
       const target = boardId ?? cards[0]?.boardId;
@@ -210,6 +302,12 @@
     onOpenChat: (id) => {
       router.navigate(taskChatPath(taskId, id));
     },
+    onCloseChat: (id) => {
+      // The chat on screen gives way to the task's next open chat; with none, it stays shown.
+      const next = id === shownChat ? view.chats.find((c) => c.id !== id) : undefined;
+      tasks.closeChat(id);
+      if (next) router.navigate(taskChatPath(taskId, next.id));
+    },
     onNewChat: () => {
       router.navigate(taskChatPath(taskId, 'new'));
     },
@@ -220,11 +318,24 @@
 
   const noteActions = {
     onNoteText: (id: ItemId, text: string) => {
-      tasks.editNote(taskId, id, text);
+      if (id === briefId && briefBefore === null) {
+        const card = cardOf(id);
+        briefBefore = card?.kind === 'note' ? card.data.text : '';
+      }
+      const card = cardOf(id);
+      tasks.editNote(card ? homeOf(card) : taskId, id, text);
     },
     onNoteCommit: (id: ItemId) => {
       tasks.commitNote(id);
       if (newNoteId === id) newNoteId = null;
+      if (id !== briefId || briefBefore === null) return;
+      // The brief goes once, when the owner is done with it.
+      const card = cardOf(id);
+      const text = card?.kind === 'note' ? card.data.text : null;
+      if (text !== null && text !== briefBefore && startedAt === null) {
+        tasks.changeBrief(taskId, text);
+      }
+      briefBefore = null;
     },
     onNoteFull: (id: ItemId, full: boolean) => {
       devicePrefs.setNoteFull(id, full);
@@ -289,9 +400,38 @@
     });
   });
 
+  /** One of the task's cards, else a loaded card of another task. */
   function cardOf(id: ItemId): BoardItem | undefined {
-    return cards.find((c) => c.id === id);
+    return cards.find((c) => c.id === id) ?? tasks.card(id);
   }
+
+  /** The task a card belongs to; this one's when the card does not say. */
+  function homeOf(card: BoardItem): TaskId {
+    return card.taskId ?? taskId;
+  }
+
+  /** The cards of the task `id`: this one's, or another task's once loaded. */
+  function cardsOfTask(id: TaskId): readonly BoardItem[] {
+    return id === taskId ? cards : (tasks.detail(id)?.cards ?? []);
+  }
+
+  /** Where a card of another task lives, for the line over it that opens that task. */
+  function homeLine(id: TaskId): { label: string; path: string } {
+    const home = tasks.task(id);
+    const key = home ? projects.taskKeyOf(home.projectId) : undefined;
+    const label = home ? `${key ? `${taskKey(key, home)} ` : ''}${home.title}` : 'another task';
+    return { label, path: taskPath(id) };
+  }
+
+  // A card of another task opened from the chat: that task's cards load for it.
+  $effect(() => {
+    const target = current;
+    if (target?.kind !== 'card' || target.taskId === undefined || target.taskId === taskId) return;
+    const id = target.taskId;
+    untrack(() => {
+      if (!tasks.detail(id)) void tasks.loadDetail(id).catch(() => undefined);
+    });
+  });
 
   function otherTask(id: TaskId): Task | undefined {
     return (
@@ -323,7 +463,121 @@
     }
   }
 
-  const agentTitle = (id: AgentId): string | null => agents.get(id)?.title ?? null;
+  const ref = $derived(task ? navViews.refOfTask(task) : null);
+  const pinned = $derived(ref !== null && slots.isPinned(ref));
+
+  /** The project's other open tasks, latest changed first. */
+  const mergeCandidates: readonly MergeCandidate[] = $derived.by(() => {
+    if (!task) return [];
+    const key = projects.taskKeyOf(task.projectId) ?? '?';
+    return tasks.open
+      .filter((t) => t.projectId === task.projectId && t.id !== taskId && t.number > 0)
+      .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
+      .map((t) => ({ id: t.id, key: taskKey(key, t), title: t.title, aliases: t.aliases }));
+  });
+
+  /** The Task section: what can be done to the task itself. */
+  const taskRows = $derived.by((): MenuRow[] => {
+    if (!task) return [];
+    const open = task.lifecycle === 'open';
+    const todo = tasks.sessionsOf(taskId).length === 0;
+    const shown =
+      shownChat === null ? undefined : tasks.sessionsOf(taskId).find((s) => s.id === shownChat);
+    const rows: MenuRow[] = [];
+    if (ref !== null) {
+      const at = ref;
+      rows.push(
+        pinned
+          ? {
+              id: 'pin',
+              label: 'Unpin',
+              icon: PinOff,
+              onSelect: () => {
+                slots.remove(at);
+              },
+            }
+          : {
+              id: 'pin',
+              label: compact ? 'Pin to home' : 'Pin to the board',
+              icon: Pin,
+              onSelect: () => {
+                slots.pin(at);
+              },
+            },
+      );
+    }
+    rows.push({ id: 'rename', label: 'Rename', icon: Pencil, submenu: renameForm });
+    if (open && startedAt === null) {
+      rows.push({
+        id: 'brief',
+        label: 'Edit brief',
+        icon: NotebookPen,
+        onSelect: () => {
+          if (briefId === null) {
+            actions.onAddNote();
+            return;
+          }
+          newNoteId = briefId;
+          nav.open({ kind: 'card', cardId: briefId });
+        },
+      });
+    }
+    if (open && todo) {
+      rows.push({
+        id: 'start',
+        label: tasks.starting(taskId) ? 'Starting…' : 'Start',
+        icon: Play,
+        onSelect: () => {
+          tasks.start(taskId);
+        },
+      });
+    }
+    rows.push({
+      id: 'star',
+      label: task.starred ? 'Unstar' : 'Star',
+      icon: Star,
+      onSelect: () => {
+        tasks.update(taskId, { starred: !task.starred });
+      },
+    });
+    rows.push({
+      id: 'review',
+      label: task.ownerReview ? 'I no longer review this' : 'I review this',
+      icon: UserCheck,
+      onSelect: () => {
+        tasks.update(taskId, { ownerReview: !task.ownerReview });
+      },
+    });
+    if (open && shown?.closedAt === null) {
+      const id = shown.id;
+      rows.push({
+        id: 'handoff',
+        label: 'Hand off',
+        icon: ArrowRightLeft,
+        onSelect: () => {
+          agents.handOff(id);
+        },
+      });
+    }
+    if (open)
+      rows.push({ id: 'close', label: 'Close task', icon: CircleCheck, submenu: closeForm });
+    if (open && mergeCandidates.length > 0) {
+      rows.push({ id: 'merge', label: 'Merge into…', icon: Merge, submenu: mergeForm });
+    }
+    if (task.parentId !== null) {
+      rows.push({
+        id: 'separate',
+        label: 'Make it a separate task',
+        icon: ArrowUpFromLine,
+        onSelect: () => {
+          tasks.update(taskId, { parentId: null });
+        },
+      });
+    }
+    return rows;
+  });
+
+  const agentTitle = senderTitle(agents, tasks, projects);
   const board = $derived(projectId ? boards.get(projectId) : null);
 </script>
 
@@ -331,6 +585,7 @@
   entries: readonly AgentEntry[] | undefined,
   loading: boolean,
   agentId: AgentId,
+  focus: string | null = null,
 )}
   {#if board}
     <Transcript
@@ -341,8 +596,18 @@
       variant="chat"
       {agentTitle}
       sentChip={(attached: AttachedItem) => sentChipView(board, attached)}
-      writtenChip={(written: WrittenItem) => writtenChipView(board, written)}
+      writtenChip={(written: WrittenItem) =>
+        writtenChipView(
+          {
+            board,
+            card: (id: ItemId) => tasks.card(id),
+            ownTask: tasks.agent(agentId)?.taskId ?? null,
+            imageUrl: (path: string) => files?.rawUrl(path) ?? '',
+          },
+          written,
+        )}
       loadStepEntries={(toolUseId: string) => agents.listStepEntries(agentId, toolUseId)}
+      {focus}
     />
   {/if}
 {/snippet}
@@ -350,8 +615,22 @@
 {#snippet content()}
   {#if current?.kind === 'card'}
     {@const card = cardOf(current.cardId)}
+    {@const home = card ? homeOf(card) : (current.taskId ?? taskId)}
+    {#if home !== taskId}
+      {@const line = homeLine(home)}
+      <a
+        class="home-line"
+        href={line.path}
+        onclick={(event) => {
+          event.preventDefault();
+          router.navigate(line.path);
+        }}
+      >
+        In {line.label}
+      </a>
+    {/if}
     {#if card && cardCtx}
-      {@const earlier = earlierVersions(cards, card.id)}
+      {@const earlier = earlierVersions(cardsOfTask(home), card.id)}
       {#if earlier.length > 0}
         <div class="versions">
           <span>v{earlier.length + 1}</span>
@@ -372,7 +651,9 @@
         <RailCard {card} ctx={cardCtx} />
       {/key}
     {:else}
-      <p class="notice">{detail ? 'This card is not part of this task.' : 'Loading…'}</p>
+      <p class="notice">
+        {tasks.detail(home) ? 'This card is not part of this task.' : 'Loading…'}
+      </p>
     {/if}
   {:else if current?.kind === 'file'}
     {#if cardCtx}
@@ -394,6 +675,7 @@
       agents.entries.get(current.agentId),
       !agents.loaded.has(current.agentId),
       current.agentId,
+      current.entryId ?? null,
     )}
   {:else if current?.kind === 'step'}
     {@const entries = stepEntries.get(stepKey(current.agentId, current.toolUseId))}
@@ -402,52 +684,70 @@
     {:else}
       {@render transcript(entries, entries === undefined, current.agentId)}
     {/if}
-  {:else if current?.kind === 'task'}
-    {@const other = otherTask(current.taskId)}
-    {@const project = other ? projects.displayOf(other.projectId) : undefined}
-    {#if other}
-      <TaskPreview
-        projectKey={project?.key ?? '?'}
-        color={project?.color ?? 'blue'}
-        number={other.number}
-        title={other.title}
-        status={tasks.status(other)}
-        state={other.state}
-        brief={tasks.brief(other.id)?.text ?? null}
-      />
-    {:else}
-      <p class="notice">This task is not open here.</p>
-    {/if}
   {/if}
 {/snippet}
 
-{#snippet openTask()}
-  {#if current?.kind === 'task'}
-    {@const id = current.taskId}
-    <a
-      class="open-link"
-      href={taskPath(id)}
-      onclick={(event) => {
-        event.preventDefault();
-        router.navigate(taskPath(id));
-      }}
-    >
-      Open <Icon icon={ExternalLink} size={14} />
-    </a>
-  {/if}
+{#snippet renameForm(close: () => void)}
+  <TaskRenameForm
+    title={task?.title ?? ''}
+    onRename={(title: string) => {
+      close();
+      tasks.update(taskId, { title });
+    }}
+    onCancel={close}
+  />
 {/snippet}
 
-<ContextRail
-  {view}
-  {actions}
-  content={current ? content : undefined}
-  contentTitle={current ? targetTitle(current) : ''}
-  contentAction={current?.kind === 'task' ? openTask : undefined}
-  onBack={nav.back}
-  {compact}
-/>
+{#snippet closeForm(close: () => void)}
+  <TaskCloseForm
+    onConfirm={(outcome: 'done' | 'dropped', summary: string) => {
+      close();
+      tasks.close(taskId, { outcome, summary, evidence: [] });
+    }}
+    onCancel={close}
+  />
+{/snippet}
+
+{#snippet mergeForm(close: () => void)}
+  <TaskMergePicker
+    sourceKey={task ? taskKey(projects.taskKeyOf(task.projectId) ?? '?', task) : ''}
+    candidates={mergeCandidates}
+    onMerge={(into: TaskId) => {
+      close();
+      tasks.merge(taskId, into);
+      router.navigate(taskPath(into), { replace: true });
+    }}
+    onCancel={close}
+  />
+{/snippet}
+
+{#if current?.kind === 'task'}
+  <SubTaskRail taskId={current.taskId} onBack={nav.back} {onMockup} {compact} />
+{:else}
+  <ContextRail
+    {view}
+    {actions}
+    {taskRows}
+    content={current ? content : undefined}
+    contentTitle={current ? targetTitle(current) : ''}
+    onBack={nav.back}
+    {compact}
+  />
+{/if}
 
 <style>
+  .home-line {
+    flex: none;
+    overflow: hidden;
+    padding: var(--space-1) var(--space-4);
+    border-bottom: 1px solid var(--color-border);
+    color: var(--color-accent);
+    font-size: var(--text-sm);
+    text-decoration: none;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .versions {
     display: flex;
     flex: none;
@@ -471,16 +771,6 @@
     color: var(--color-accent);
     font: inherit;
     cursor: pointer;
-  }
-
-  .open-link {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    padding: 0 var(--space-2);
-    color: var(--color-accent);
-    font-size: var(--text-sm);
-    text-decoration: none;
   }
 
   .notice {

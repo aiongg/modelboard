@@ -17,11 +17,18 @@ import {
   NO_GITHUB,
   NO_QUOTA,
   NO_TRANSCRIPTS,
+  AesGcmSecretCipher,
   NO_GIT,
   createDatabase,
   createRepositories,
   KyselyTransactionRunner,
   makeBoardSlotUseCases,
+  makeMachineImportUseCases,
+  loadSecretKeyFile,
+  localIoDeps,
+  makeMcpOAuthTokens,
+  makeMcpServerUseCases,
+  makeSecretUseCases,
   makeUseCases,
   NodeFileSystem,
   RipgrepTextSearch,
@@ -35,22 +42,23 @@ import { AuthFile } from '../src/auth/auth-file.ts';
 import { PushNotifier } from '../src/push/notifier.ts';
 import { HubLink, LinkedRequests } from '../src/machines/hub-link.ts';
 import { MachineLinks } from '../src/machines/machine-links.ts';
+import { MachineMoves } from '../src/machines/move.ts';
+import { RunnerSwitch } from '../src/machines/runner-switch.ts';
 import { PairingCodes } from '../src/machines/pairing-codes.ts';
 import { MachineRegistry } from '../src/machines/registry.ts';
 import type { AgentHostClient } from '../src/agent-host/client.ts';
 import { UnavailableAgentHostClient } from '../src/agent-host/unavailable-client.ts';
 import { createApp } from '../src/http/app.ts';
+import type { AppDeps } from '../src/http/app.ts';
 import type { InstallFiles } from '../src/http/pairing.ts';
 import { ChatActivityFeed, loadChatActivitySnapshot } from '../src/http/chat-activity-feed.ts';
 import { RealtimeHub } from '../src/http/realtime-hub.ts';
-import { LocalPeer } from '../src/peer/local-peer.ts';
-import { createPeerApi } from '../src/peer/peer-api.ts';
-import { PeerRelay } from '../src/peer/relay.ts';
+import { createInternalApi } from '../src/machines/internal-api.ts';
 
 const repoRoot = resolve(import.meta.dirname, '../../..');
 
-/** The peer api's secret in every test app. */
-export const PEER_SECRET = 'test-peer-secret';
+/** The internal api's secret in every test app. */
+export const INTERNAL_SECRET = 'test-internal-secret';
 
 export interface TestApp {
   app: Express;
@@ -72,8 +80,8 @@ export interface TestApp {
   historyIndexPath: string;
   /** For writing what only the agent host writes, e.g. an agent's Claude session id. */
   repos: Repositories;
-  /** The peer api, as the agent host on this computer calls it with `PEER_SECRET`. */
-  peerApi: Express;
+  /** The internal api, as the agent host on this computer calls it with `INTERNAL_SECRET`. */
+  internalApi: Express;
   close: () => Promise<void>;
 }
 
@@ -83,30 +91,36 @@ export const buildTestApp = async (
   host: AgentHostClient = new UnavailableAgentHostClient(FALLBACK_MODELS),
   link: { heartbeatMs?: number; retryMs?: { min: number; max: number }; pollMs?: number } = {},
   install: InstallFiles = { script: join(repoRoot, 'scripts/install.sh'), sourceArchive: null },
+  extra: Partial<AppDeps> = {},
 ): Promise<TestApp> => {
   const home = mkdtempSync(join(tmpdir(), 'modelboard-api-'));
   const authFile = join(home, '.config', 'modelboard', 'auth.json');
   const hubLinkFile = join(home, '.config', 'modelboard', 'hub-link.json');
   mkdirSync(join(home, 'proj'));
-  const db = createDatabase({ dialect: 'sqlite', path: ':memory:' }).db;
-  await runMigrations({ db, dialect: 'sqlite' });
+  const database = createDatabase({ dialect: 'sqlite', path: ':memory:' });
+  const { db } = database;
+  await runMigrations(database);
   const hub = new RealtimeHub();
   const fs = new NodeFileSystem(home);
   const repos = createRepositories(db);
   const tx = new KyselyTransactionRunner({ db, dialect: 'sqlite' });
+  const ports = {
+    fs,
+    git: NO_GIT,
+    github: NO_GITHUB,
+    textSearch: new RipgrepTextSearch(),
+  };
+  const io = localIoDeps(repos, ports);
   const useCases = makeUseCases({
     repos,
     tx,
     clock: systemClock,
     events: hub,
     boardEvents: hub,
-    fs,
+    ...io,
     accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve(home) },
     quota: NO_QUOTA,
-    textSearch: new RipgrepTextSearch(),
-    github: NO_GITHUB,
     transcripts: NO_TRANSCRIPTS,
-    git: NO_GIT,
   });
   const historyIndexPath = join(home, 'history', 'index.db');
   const historyIndex = new SqliteTranscriptIndex(historyIndexPath);
@@ -132,7 +146,6 @@ export const buildTestApp = async (
     ...(link.heartbeatMs !== undefined && { heartbeatMs: link.heartbeatMs }),
   });
   const hubLink = new HubLink({ path: hubLinkFile, release, linked, logger, ...link });
-  const peer = new LocalPeer(useCases.agents, host, logger);
   const accounts = makeAccountUseCases({
     accounts: {
       list: () => Promise.resolve([]),
@@ -155,12 +168,17 @@ export const buildTestApp = async (
     },
     logger,
   });
+  const secrets = makeSecretUseCases({
+    repos,
+    clock: systemClock,
+    cipher: new AesGcmSecretCipher(await loadSecretKeyFile(join(home, 'secret.key'))),
+  });
   const app = createApp({
     useCases,
     boardSlots: makeBoardSlotUseCases({ repos, tx, events: hub }),
     githubSummaries: makeGithubSummaryUseCases({
       repos,
-      github: NO_GITHUB,
+      io: io.io,
       clock: systemClock,
       summarizer: {
         summarize: () => Promise.resolve({ ok: false, message: 'No model in tests' }),
@@ -170,6 +188,9 @@ export const buildTestApp = async (
     accounts,
     hub,
     pushNotifier,
+    secrets,
+    mcpServers: makeMcpServerUseCases({ repos, clock: systemClock, boardEvents: hub }),
+    mcpOAuthTokens: makeMcpOAuthTokens({ repos, secrets, clock: systemClock }),
     chatActivity: new ChatActivityFeed(hub, loadChatActivitySnapshot(useCases), logger, 10),
     host,
     meta: { homeDir: fs.homeDir, version: 'test' },
@@ -179,12 +200,34 @@ export const buildTestApp = async (
       linked,
     },
     machines,
+    moves: new MachineMoves({
+      links: machines,
+      imports: makeMachineImportUseCases(
+        { repos, tx, events: hub },
+        useCases.projects.listProjects,
+      ),
+      projects: () => repos.projects.list(),
+      stagingDir: home,
+      logger,
+    }),
+    modes: new RunnerSwitch({
+      database,
+      modeFile: join(home, 'runner-mode'),
+      runner: false,
+      hostSocketPath: '/nonexistent-host.sock',
+      restart: null,
+      logger,
+    }),
     pairingCodes: new PairingCodes(),
     install,
     hubLink,
-    peer,
+    projectRepo: repos.projects,
+    outbox: repos.outbox,
+    hostSocketPath: '/nonexistent-host.sock',
+    runnerStore: { tx, clock: systemClock, projects: repos.projects, io: ports },
     logger,
     staticDir,
+    ...extra,
   });
   await hubLink.start(app);
   return {
@@ -198,11 +241,7 @@ export const buildTestApp = async (
     hubLinkFile,
     historyIndexPath,
     repos,
-    peerApi: createPeerApi(
-      new PeerRelay({ agents: useCases.agents, local: peer, machines, hubLink }),
-      PEER_SECRET,
-      logger,
-    ),
+    internalApi: createInternalApi(INTERNAL_SECRET, logger, machines),
     close: async () => {
       hubLink.close();
       machines.close();

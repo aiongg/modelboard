@@ -1,5 +1,7 @@
+import type { RunChoice } from '../lib/core/originalRun.ts';
 import type { LucideProps } from '@lucide/svelte';
 import type { TextRun } from '../lib/core/history.ts';
+import type { NavPinDrop } from '../lib/core/navPins.ts';
 import type {
   Account,
   QuotaReading,
@@ -13,10 +15,12 @@ import type {
   AskId,
   DiffFileResponse,
   DiffFilesResponse,
+  EntryId,
   FileEntry,
   GitBranch,
   HistoryRole,
   ItemId,
+  MachineId,
   MessageId,
   ModelOption,
   PermissionRequestId,
@@ -111,6 +115,8 @@ export interface ItemChipView extends ItemChip {
   readonly icon: IconComponent;
   /** Present until the file the item shows has been uploaded. */
   readonly upload?: ChipUpload | undefined;
+  /** An image resource's picture URL: the chat shows a thumbnail in place of the chip. */
+  readonly image?: string | undefined;
 }
 
 /** Everything a chat shows about one agent; built by the page from the stores. */
@@ -125,8 +131,8 @@ export interface AgentChatData {
   readonly attachments: readonly ItemChipView[];
   /** The chip for an item attached to a message in the transcript. */
   readonly sentChip: (attached: AttachedItem) => ItemChipView;
-  /** The chip for an item a turn created or changed with the board tools. */
-  readonly writtenChip: (written: WrittenItem) => ItemChipView;
+  /** The chip for a resource a turn created or changed; null leaves it out. */
+  readonly writtenChip: (written: WrittenItem) => ItemChipView | null;
   /** Messages sent from this device that the server has not echoed yet. */
   readonly outbox: readonly OutgoingMessage[];
   /** The transcript has been fetched. */
@@ -137,6 +143,10 @@ export interface AgentChatData {
   readonly activity: AgentActivity;
   readonly models: readonly ModelOption[];
   readonly accounts: readonly Account[];
+  /** Why the model and account can't be changed now, e.g. "m2 is offline"; null when they can. */
+  readonly configBlocked: string | null;
+  /** The model and effort the chat started on, for the picker's reset button. */
+  readonly originalRun: RunChoice;
   /** Plan usage of an account here (`null`: the active one); null without a reading. */
   readonly planUsage: (account: string | null) => PlanUsage | null;
   /** Title of another agent, for "from <title>" on the messages it sent. */
@@ -145,6 +155,8 @@ export interface AgentChatData {
   readonly coldLimits: ColdLimits;
   /** Slash commands and skills the composer completes; empty until fetched. */
   readonly commands: readonly SlashCommand[];
+  /** The chat this one was forked from, by its title now; null when it is no fork. */
+  readonly forkedFrom: { readonly title: string } | null;
 }
 
 /** An account's latest plan usage reading, from any machine where the account is. */
@@ -184,6 +196,15 @@ export interface AgentChatActions {
   /** Shows the file in a file window (full screen on small screens). */
   readonly onOpenFile: (ref: FileRef) => void;
   readonly onRetry: (messageId: MessageId) => void;
+  /** Opens a new chat with this one's conversation before the owner's message `entryId`. */
+  readonly onFork: (entryId: EntryId) => void;
+  /** Opens the chat this one was forked from at the message it was forked before. */
+  readonly onOpenForkedFrom: () => void;
+  /**
+   * Drops the owner's message `entryId` and everything after it from the conversation, and puts
+   * the message back in the composer.
+   */
+  readonly onRewind: (entryId: EntryId) => void;
   /** Loads the entries of the sub-agent run that a tool call started. */
   readonly loadStepEntries: (toolUseId: string) => Promise<readonly AgentEntry[]>;
   readonly onStop: () => void;
@@ -192,15 +213,13 @@ export interface AgentChatActions {
 }
 
 /**
- * What a task session's chat adds to the transcript: the packet line, approvals answered
- * through their asks, and the context rail to open things in. Built by the page over the stores.
+ * What a task session's chat adds to the transcript: approvals answered through their asks,
+ * and the context rail to open things in. Built by the page over the stores.
  */
 export interface TranscriptTaskView {
   /** An open approval ask stands for the permission request (same id). */
   readonly asksFor: (requestId: PermissionRequestId) => boolean;
   readonly onAnswer: (id: AskId, answer: AskAnswer) => void;
-  /** The one line the task packet shows as: a handoff from the session before, or the start. */
-  readonly packetLine: string;
   /** Opens a card, file range or sub-agent run in the context rail; absent without a rail. */
   readonly onOpenInRail?: OpenInRail | undefined;
   /** Opens a sub-agent run of the session in the context rail; absent without a rail. */
@@ -402,8 +421,8 @@ export interface NavItemView {
   readonly color: ProjectColor;
   /** The machine it runs on, when not this instance. */
   readonly machineName: string | null;
-  /** The task's number; null for a chat. */
-  readonly number: number | null;
+  /** The task's path after the project key; null for a chat. */
+  readonly path: string | null;
   readonly title: string;
   readonly status: TaskStatus;
   /** On the board. */
@@ -412,7 +431,15 @@ export interface NavItemView {
   readonly activityAt: string;
 }
 
-/** A match of the side nav's search: a task or chat as a row, or a card of a task. */
+/** A side nav row being dragged. */
+export interface NavPinDragView {
+  /** `navKey` of the dragged row. */
+  readonly dragged: string;
+  /** Where it would land; null where a drop changes nothing. */
+  readonly drop: NavPinDrop | null;
+}
+
+/** A match of the side nav's search: a task or chat as a row, a card of a task, or a passage of an earlier conversation. */
 export type SearchResultView =
   | {
       readonly kind: 'row';
@@ -430,10 +457,23 @@ export type SearchResultView =
       readonly taskId: TaskId;
       readonly projectKey: string;
       readonly color: ProjectColor;
-      /** The task's number. */
-      readonly number: number | null;
+      /** The task's path after the project key; null for a chat. */
+      readonly path: string | null;
       readonly title: string;
       readonly snippet: string;
+    }
+  | {
+      readonly kind: 'passage';
+      /** `passage:` and where it is. */
+      readonly id: string;
+      readonly machine: MachineId | null;
+      /** The conversation the history reader opens, at `seq`. */
+      readonly conversationId: string;
+      readonly seq: number;
+      /** The conversation's title. */
+      readonly title: string;
+      /** The passage, split at the matched words. */
+      readonly runs: readonly TextRun[];
     };
 
 /** A board tile: a nav row with what the tile shows besides. */
@@ -469,6 +509,15 @@ export interface LoadedTileSlot extends BoardTileSlot {
 }
 
 /** A project in the project filter. */
+/** A folder of the new chat screen's project, which the chat can work in. */
+export interface NewChatFolderView {
+  readonly id: ProjectId;
+  /** `~/…` on its own machine. */
+  readonly path: string;
+  /** The machine's name; null for this computer. */
+  readonly machine: string | null;
+}
+
 export interface ProjectOptionView {
   readonly id: ProjectId;
   readonly key: string;
@@ -486,7 +535,7 @@ export interface ClosedTaskView {
   readonly id: TaskId;
   readonly projectKey: string;
   readonly color: ProjectColor;
-  readonly number: number;
+  readonly path: string;
   readonly title: string;
   readonly outcome: 'done' | 'dropped';
   readonly closedBy: ClosedBy;
@@ -513,6 +562,10 @@ export interface RailNoteView {
   readonly full: boolean;
   /** Folded to its header line. */
   readonly folded: boolean;
+  /** Opens in the editor, e.g. a note just added. */
+  readonly edit: boolean;
+  /** Read-only: the brief, once the task's first session started from it. */
+  readonly locked: boolean;
 }
 
 /** A sub-task row in the context rail. */
@@ -520,7 +573,7 @@ export interface RailTaskRow {
   readonly id: TaskId;
   readonly projectKey: string;
   readonly color: ProjectColor;
-  readonly number: number;
+  readonly path: string;
   readonly title: string;
   readonly status: TaskStatus;
   /** How deep it sits under the shown task; 0 for a direct sub-task. */
@@ -529,7 +582,7 @@ export interface RailTaskRow {
   readonly age: string;
 }
 
-/** A note, file, link or other card in the rail's "Notes, files and links". */
+/** A note, file, link or other card in the rail's "Resources". */
 export interface RailCardRow {
   readonly id: ItemId;
   readonly kind: ItemKind;
@@ -545,6 +598,8 @@ export interface RailChatRow {
   readonly id: AgentId;
   readonly title: string;
   readonly state: StatusState;
+  /** The state's label, e.g. naming the background jobs it waits for. */
+  readonly label: string;
   /** Since its last activity: "5m". */
   readonly age: string;
   /** The chat the middle column shows. */
@@ -552,7 +607,23 @@ export interface RailChatRow {
 }
 
 /** Everything the context rail's overview shows; built by the page over the stores. */
+/** The "Catch-up" section. */
+export interface RailCatchupView {
+  /** Markdown; '' while nothing wrote it yet (the section then has only its header row). */
+  readonly text: string;
+  /** "10 min ago"; null while there is no text. */
+  readonly updated: string | null;
+  /** A refresh runs: the request is in flight, or the host is rewriting the text. */
+  readonly refreshing: boolean;
+  /** A short secondary line under the header: "Nothing new since the last refresh", or why a refresh failed. */
+  readonly note: string | null;
+  /** `note` is an error. */
+  readonly failed: boolean;
+}
+
 export interface ContextRailView {
+  /** Absent when the task has no catch-up text and no chats. */
+  readonly catchup: RailCatchupView | null;
   /** The note the owner just added, which opens in the editor. */
   readonly newNoteId: ItemId | null;
   /** The task is open: chats and sub-tasks can be added. */
@@ -572,12 +643,18 @@ export interface ContextRailView {
 }
 
 export interface ContextRailActions {
+  /** Asks for a fresh catch-up. */
+  readonly onRefreshCatchup: () => void;
+  /** Resolves a task key in the catch-up text; null when the task is not known here. */
+  readonly linkTask: (key: string) => TaskId | null;
   /** Adds an empty note to the task and opens it for typing. */
   readonly onAddNote: () => void;
   /** Adds a sub-task with this title. */
   readonly onAddSubTask: (title: string) => void;
   /** Shows the chat in the middle column. */
   readonly onOpenChat: (id: AgentId) => void;
+  /** Closes an open chat of the task: it moves to the closed group and its agent stops. */
+  readonly onCloseChat: (id: AgentId) => void;
   /** Shows the composer that starts a new chat on the task. */
   readonly onNewChat: () => void;
   readonly onOpen: OpenInRail;
@@ -588,6 +665,6 @@ export interface NewChatTaskView {
   readonly id: TaskId;
   readonly projectKey: string;
   readonly color: ProjectColor;
-  readonly number: number;
+  readonly path: string;
   readonly title: string;
 }

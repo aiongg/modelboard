@@ -16,7 +16,7 @@ const keyed = (container: HTMLElement): HTMLElement[] => [
 ];
 
 /** Where each keyed element inside `container` is drawn, relative to the container. */
-export const measureFlip = (container: HTMLElement): Map<string, Rect> => {
+const drawnBoxes = (container: HTMLElement): Map<string, Rect> => {
   const origin = container.getBoundingClientRect();
   const boxes = new Map<string, Rect>();
   for (const el of keyed(container)) {
@@ -33,17 +33,42 @@ export const measureFlip = (container: HTMLElement): Map<string, Rect> => {
   return boxes;
 };
 
+/** Where an element is laid out, whatever a running animation draws it at. */
+const laidOut = (el: HTMLElement): string => `${String(el.offsetLeft)},${String(el.offsetTop)}`;
+
+/** The keyed elements in a container before the DOM changes. */
+export interface FlipSnapshot {
+  /** Where each is drawn, moves in progress included. */
+  readonly drawn: ReadonlyMap<string, Rect>;
+  /** Where each is laid out. */
+  readonly laid: ReadonlyMap<string, string>;
+}
+
+/** Where the keyed elements in `container` are; take it before the DOM changes. */
+export const measureFlip = (container: HTMLElement): FlipSnapshot => {
+  const laid = new Map<string, string>();
+  for (const el of keyed(container)) {
+    const key = el.getAttribute(FLIP_KEY_ATTR);
+    if (key !== null) laid.set(key, laidOut(el));
+  }
+  return { drawn: drawnBoxes(container), laid };
+};
+
 /**
- * Animates the keyed elements in `container` from where `before` saw them to where they are
- * now (FLIP), and fades in the ones that are new. A move that interrupts a running one starts
- * from where it was drawn.
+ * Animates the keyed elements in `container` that were laid out elsewhere in `before` from where
+ * they were drawn to where they are now (FLIP), and fades in the ones that are new. A move that
+ * interrupts a running one starts from where it was drawn; an element whose place did not change
+ * keeps its running move, so re-renders that move nothing leave slides alone.
  */
-export const playFlip = (container: HTMLElement, before: ReadonlyMap<string, Rect>): void => {
+export const playFlip = (container: HTMLElement, before: FlipSnapshot): void => {
   if (reducedMotion()) return;
-  const elements = keyed(container);
+  const elements = keyed(container).filter((el) => {
+    const key = el.getAttribute(FLIP_KEY_ATTR);
+    return key !== null && before.laid.get(key) !== laidOut(el);
+  });
+  if (elements.length === 0) return;
   for (const el of elements) running.get(el)?.cancel();
-  const after = measureFlip(container);
-  const offsets = flipOffsets(before, after);
+  const offsets = flipOffsets(before.drawn, drawnBoxes(container));
   for (const el of elements) {
     const key = el.getAttribute(FLIP_KEY_ATTR);
     if (key === null) continue;
@@ -57,7 +82,7 @@ export const playFlip = (container: HTMLElement, before: ReadonlyMap<string, Rec
         ],
         { duration: FLIP_MS, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
       );
-    } else if (before.size > 0 && !before.has(key)) {
+    } else if (before.laid.size > 0 && !before.laid.has(key)) {
       animation = el.animate(
         [
           { opacity: 0, transform: 'scale(0.94)' },

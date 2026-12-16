@@ -2,7 +2,6 @@ import {
   deriveTaskStatus,
   liveSessionOf,
   type AgentId,
-  type Ask,
   type FeedAgent,
   type Task,
   type TaskBriefExcerpt,
@@ -14,7 +13,7 @@ import {
 } from '@modelboard/shared';
 import { mergeFeedAgent } from './taskWrites.ts';
 
-/** What one instance's task feed has said so far, asks aside (`AsksStore` keeps those). */
+/** What the task feed has said so far, asks aside (`AsksStore` keeps those). */
 export interface FeedState {
   /** Open tasks, and tasks closed since the snapshot. */
   readonly tasks: ReadonlyMap<TaskId, Task>;
@@ -118,7 +117,6 @@ export const reduceFeed = (state: FeedState, message: TaskFeedMessage): FeedStat
 /** What a task's status derives from, gathered across feeds. */
 export interface StatusSources {
   sessionsOf(taskId: TaskId): readonly FeedAgent[];
-  openAsksOf(taskId: TaskId): readonly Ask[];
   /** Ids the task waits on. */
   dependsOn(taskId: TaskId): readonly TaskId[];
   /** Whether a task is closed; unknown tasks count as open. */
@@ -130,7 +128,6 @@ export const taskStatus = (task: Task, sources: StatusSources): TaskStatus =>
   deriveTaskStatus({
     task,
     sessions: sources.sessionsOf(task.id),
-    openAsks: sources.openAsksOf(task.id),
     openDependencies: sources.dependsOn(task.id).filter((id) => !sources.isClosed(id)).length,
     openChildren: sources.openChildren(task.id),
   });
@@ -142,7 +139,6 @@ export const chatStatus = (agent: FeedAgent): TaskStatus =>
   deriveTaskStatus({
     task: CHAT_TASK,
     sessions: [agent],
-    openAsks: [],
     openDependencies: 0,
     openChildren: 0,
   });
@@ -174,32 +170,18 @@ export const groupBy = <K, V>(items: Iterable<V>, key: (item: V) => K | null): M
   return groups;
 };
 
-/** Every machine's feed as one: tasks, agents and briefs by id, and what each task waits on. */
-export const mergeFeeds = (
-  feeds: Iterable<FeedState>,
-): {
-  tasks: ReadonlyMap<TaskId, Task>;
-  agents: ReadonlyMap<AgentId, FeedAgent>;
-  briefs: ReadonlyMap<TaskId, TaskBriefExcerpt>;
-  dependsOn: ReadonlyMap<TaskId, TaskId[]>;
-  targets: ReadonlyMap<TaskId, TaskRef>;
-} => {
-  const all = [...feeds];
-  return {
-    tasks: new Map(all.flatMap((f) => [...f.tasks])),
-    agents: new Map(all.flatMap((f) => [...f.agents])),
-    briefs: new Map(all.flatMap((f) => [...f.briefs])),
-    targets: new Map(all.flatMap((f) => [...f.targets])),
-    dependsOn: new Map(
-      [
-        ...groupBy(
-          all.flatMap((f) => f.dependencies),
-          (d) => d.taskId,
-        ),
-      ].map(([id, deps]) => [id, deps.map((d) => d.dependsOnId)]),
-    ),
-  };
-};
+/** The feed with what each task waits on, by task. */
+export const indexFeed = (
+  feed: FeedState,
+): FeedState & { readonly dependsOn: ReadonlyMap<TaskId, TaskId[]> } => ({
+  ...feed,
+  dependsOn: new Map(
+    [...groupBy(feed.dependencies, (d) => d.taskId)].map(([id, deps]) => [
+      id,
+      deps.map((d) => d.dependsOnId),
+    ]),
+  ),
+});
 
 /** Items by their id. */
 export const byId = <K, T extends { readonly id: K }>(items: Iterable<T>): Map<K, T> =>

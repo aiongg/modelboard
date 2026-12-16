@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { MachineId } from '@modelboard/shared';
+  import type { AgentId, MachineId } from '@modelboard/shared';
   import { onDestroy, untrack } from 'svelte';
   import { z } from 'zod';
   import { createHttpAgentGateway } from './lib/api/httpAgentGateway.ts';
@@ -17,7 +17,6 @@
     createHttpHubLinkGateway,
     createHttpMachineGateway,
   } from './lib/api/httpMachineGateway.ts';
-  import { MachineRouter } from './lib/api/machineRouter.ts';
   import { createHttpSettingsGateway } from './lib/api/httpSettingsGateway.ts';
   import { createHttpUploadGateway } from './lib/api/httpUploadGateway.ts';
   import { createHttpProjectGateway } from './lib/api/httpProjectGateway.ts';
@@ -32,6 +31,7 @@
   import { RealtimeSync } from './lib/realtime/realtimeSync.ts';
   import { retryLater } from './lib/realtime/retryLater.ts';
   import { onWake } from './lib/realtime/wake.ts';
+  import { machineChanges, type MachineSeen } from './lib/core/machineChanges.ts';
   import { browserHistory, Router } from './lib/routing/router.svelte.ts';
   import { AccountsStore } from './lib/state/accountsStore.svelte.ts';
   import { AgentsStore } from './lib/state/agentsStore.svelte.ts';
@@ -48,6 +48,7 @@
     setDevicePrefsStore,
     setLayoutStore,
     setHubLinkStore,
+    setMcpStore,
     setPushStore,
     setMachinesStore,
     setPairingStore,
@@ -78,6 +79,8 @@
   import { LayoutStore } from './lib/state/layoutStore.svelte.ts';
   import { createHttpPushGateway } from './lib/api/httpPushGateway.ts';
   import { createBrowserPushDevice } from './lib/realtime/browserPushDevice.ts';
+  import { McpStore } from './lib/state/mcpStore.svelte.ts';
+  import { createHttpMcpGateway } from './lib/api/httpMcpGateway.ts';
   import { PushStore } from './lib/state/pushStore.svelte.ts';
   import { HubLinkStore } from './lib/state/hubLinkStore.svelte.ts';
   import { MachinesStore } from './lib/state/machinesStore.svelte.ts';
@@ -98,9 +101,7 @@
     SavedAttachments,
     SavedHistorySearch,
     SavedUsageInput,
-    SavedMachineId,
     SavedDevicePref,
-    SavedMachineProjects,
     SavedMessage,
     SavedOps,
     SavedTaskWrite,
@@ -112,6 +113,7 @@
 
   const MACHINE_POLL_MS = 120_000;
   const MACHINE_POLL_OFFLINE_MS = 20_000;
+  const MACHINE_POLL_MOVING_MS = 2_000;
   /**
    * A meaning search may take 20 s before it falls back to keywords; an account's sign-in may
    * wait 30 s for the CLI.
@@ -119,24 +121,32 @@
   const SLOW_TIMEOUT_MS = 45_000;
 
   // Composition root: the only place that picks concrete adapters.
-  const machineRouter = new MachineRouter(createLocalKeyedStorage('machine-of', SavedMachineId));
   const http = createHttpClient({
     onUnauthorized: () => {
       authStore.markSignedOut();
     },
-    router: machineRouter,
   });
   const authStore = new AuthStore(createHttpAuthGateway(http));
-  const boardGateway = createHttpBoardGateway(http, machineRouter);
+  const boardGateway = createHttpBoardGateway(http);
   const saveQueue = new SaveQueue({
     gateway: boardGateway,
     journal: createLocalKeyedStorage('save', SavedOps),
     onPermanentFailure: (op, error) => {
       console.error(`Dropped ${op.kind} for ${laneOf(op)}`, error);
       if (op.kind === 'pickUpAgent') agentsStore.pickUpFailed(op.fromAgentId, op.input, error);
+      if (op.kind === 'forkAgent') agentsStore.forkFailed(op.fromAgentId, op.agent.id, error);
+      if (op.kind === 'rewindAgent') {
+        agentsStore.rewindFailed(op.agentId, op.input.rewindId, op.fromSeq, error);
+      }
       // Show what the server has, e.g. an item another device changed meanwhile.
       boardStores.reloadAll();
       tasksStore.reloadDetails();
+    },
+    onSaved: (op) => {
+      if (op.kind === 'forkAgent') agentsStore.forkSaved(op.agent.id);
+      if (op.kind === 'rewindAgent') {
+        agentsStore.rewindSaved(op.agentId, op.input.rewindId, op.fromSeq);
+      }
     },
   });
   const agentsStore = new AgentsStore(
@@ -152,6 +162,14 @@
       pendingWrites.dropCloseChat(agentId);
     },
   );
+  // Messages to a fork or a rewound chat a previous page left unfinished wait for it, from the
+  // first send on.
+  for (const op of saveQueue.pendingOps()) {
+    if (op.kind === 'forkAgent') agentsStore.awaitFork(op.agent.id);
+    if (op.kind === 'rewindAgent') {
+      agentsStore.awaitRewind(op.agentId, op.input.rewindId, op.fromSeq);
+    }
+  }
   const settingsStore = new SettingsStore(createHttpSettingsGateway(http));
   const boardStores = new BoardStores({
     gateway: boardGateway,
@@ -164,33 +182,25 @@
       onUnauthorized: () => {
         authStore.markSignedOut();
       },
-      router: machineRouter,
     }),
     createIndexedDbUploadStorage(),
   );
   const chatActivityStore = new ChatActivityStore();
-  const projectGateway = createHttpProjectGateway(http, machineRouter);
+  const projectGateway = createHttpProjectGateway(http);
   const streamOptions = {
-    // A 401 from any request returns the app to the login page, and a machine that can't be
-    // reached shows as offline.
-    onConnectFailed: (machine: MachineId | null) => {
-      projectGateway.getMeta(machine).catch(() => undefined);
+    // A 401 from any request returns the app to the login page.
+    onConnectFailed: () => {
+      projectGateway.getMeta(null).catch(() => undefined);
     },
-    routes: machineRouter,
   };
   const connectChatActivity = createChatActivityStream(streamOptions);
-  const projectsStore = new ProjectsStore(
-    projectGateway,
-    createLocalKeyedStorage('machine-projects', SavedMachineProjects, 'machine-workspaces'),
-  );
+  const projectsStore = new ProjectsStore(projectGateway);
   const machineGateway = createHttpMachineGateway(http);
   const machinesStore = new MachinesStore(machineGateway);
   const pairingStore = new PairingStore(machineGateway, machinesStore);
   const hubLinkStore = new HubLinkStore(createHttpHubLinkGateway(http));
   const pushStore = new PushStore(createHttpPushGateway(http), createBrowserPushDevice());
-  const stopReachable = machineRouter.onReachable((machine, reachable) => {
-    machinesStore.setOnline(machine, reachable);
-  });
+  const mcpStore = new McpStore(createHttpMcpGateway(http));
   const commandsStore = new CommandsStore(createHttpCommandGateway(http));
   const githubStore = new GithubStore(createHttpGithubGateway(http));
   // For requests that may take long: history search, and accounts, whose sign-in waits on the CLI.
@@ -199,15 +209,19 @@
     onUnauthorized: () => {
       authStore.markSignedOut();
     },
-    router: machineRouter,
   });
   const historyGateway = createHttpHistoryGateway(slowHttp);
   const accountsStore = new AccountsStore(createHttpAccountsGateway(slowHttp), {
     // New chats pick from the accounts an instance's settings list.
     onChanged: (machine) =>
-      void (machine === null ? settingsStore.load() : settingsStore.loadMachine(machine)),
+      void (machine === null
+        ? settingsStore.load()
+        : machinesStore.held.includes(machine)
+          ? settingsStore.loadHeld(machine)
+          : settingsStore.loadMachine(machine)),
   });
-  // Offline machines are skipped, so they never hold up the others.
+  // History and usage ask the hub with `?machine=` for each online machine; offline ones are
+  // skipped, so they never hold up the others.
   const onlineMachines = () => [
     null,
     ...machinesStore.list.filter((m) => m.online).map((m) => m.id),
@@ -217,13 +231,13 @@
     createLocalKeyedStorage('history', SavedHistorySearch),
     { machines: onlineMachines },
   );
-  const searchStore = new SearchStore(createHttpSearchGateway(http), { machines: onlineMachines });
+  const searchStore = new SearchStore(createHttpSearchGateway(http), historyGateway);
   const usageStore = new UsageStore(
     historyGateway,
     createLocalKeyedStorage('usage', SavedUsageInput),
     { machines: onlineMachines },
   );
-  const taskGateway = createHttpTaskGateway(http, machineRouter);
+  const taskGateway = createHttpTaskGateway(http);
   const boardSlotGateway = createHttpBoardSlotGateway(http);
   const pendingWrites = new PendingWrites(
     createLocalKeyedStorage('task-write', SavedTaskWrite),
@@ -235,26 +249,16 @@
         },
         merged: (task, merged) => {
           tasksStore.applyMerge(task, merged);
-          // The server hands the slot over on its own board; a task of another machine sits
-          // on this instance's.
-          const machine = projectsStore.machineOf(task.projectId);
-          if (machine !== null) {
-            boardSlotsStore.handOver(
-              { kind: 'task', id: merged.id, machine },
-              { kind: 'task', id: task.id, machine },
-            );
-          }
         },
         agent: (agent) => {
           tasksStore.applyAgent(agent);
         },
-        ask: (ask, machine) => {
-          asksStore.upsert(ask, machine);
+        ask: (ask) => {
+          asksStore.upsert(ask);
         },
         slots: (slots) => {
           boardSlotsStore.replace(slots);
         },
-        machineOfAsk: (ask) => machineRouter.machineOf(ask.id),
       })(write),
     (write, error) => {
       console.error(`Dropped the ${write.kind} write`, error);
@@ -266,8 +270,6 @@
   const tasksStore = new TasksStore({
     gateway: taskGateway,
     writes: pendingWrites,
-    asks: asksStore,
-    machineOf: (projectId) => projectsStore.machineOf(projectId),
     opened: createLocalKeyedStorage('opened', SavedTimestamp),
     cards: saveQueue,
   });
@@ -283,23 +285,14 @@
   const realtime = new RealtimeSync(
     boardStores,
     agentsStore,
-    // Of the project streams, only a machine's is checked.
-    createEventSourceStreams({
-      ...streamOptions,
-      onConnectFailed: (machine) => {
-        if (machine !== null) streamOptions.onConnectFailed(machine);
-      },
-    }),
+    // The chat activity stream checks a failed connect; the project streams need not.
+    createEventSourceStreams(),
     () => {
       saveQueue.retryNow();
       tasksStore.reloadDetails();
       void appUpdate.check();
     },
-    {
-      tasks: tasksStore,
-      asks: asksStore,
-      machineOf: (projectId) => projectsStore.machineOf(projectId),
-    },
+    { tasks: tasksStore, asks: asksStore },
   );
   const stopWake = onWake(() => {
     saveQueue.retryNow();
@@ -321,6 +314,7 @@
   $effect(() => {
     projectsStore.links = settingsStore.settings.projectLinks;
   });
+  projectsStore.onRestored = (id) => settingsStore.update({ projectLinks: { [id]: 'separate' } });
   $effect(() => {
     projectsStore.machineNames = Object.fromEntries(machinesStore.list.map((m) => [m.id, m.name]));
   });
@@ -332,13 +326,14 @@
   setPairingStore(pairingStore);
   setHubLinkStore(hubLinkStore);
   setPushStore(pushStore);
+  setMcpStore(mcpStore);
   setDevicePrefsStore(devicePrefsStore);
   setRouter(router);
   setHistoryStore(historyStore);
   setSearchStore(searchStore);
   setUsageStore(usageStore);
   setUploadsStore(uploadsStore);
-  setFilesStores(new FilesStores(createHttpFileGateway(http, { routes: machineRouter })));
+  setFilesStores(new FilesStores(createHttpFileGateway(http)));
   setDiffStores(new DiffStores(createHttpDiffGateway(http)));
   setFoldersStore(new FoldersStore(projectGateway, projectsStore));
   void authStore.check();
@@ -382,12 +377,16 @@
     });
   });
 
+  // The hub's own feeds run while signed in, and connect again when the hub takes over a
+  // machine's data, so their snapshots bring its tasks and chats.
+  const hubFeeds = $derived(signedIn ? `held: ${machinesStore.held.join(' ')}` : null);
+
   // Every project's chat activity, for the navigation; each (re)connect sends all of it.
   $effect(() => {
-    if (!signedIn) return;
+    if (hubFeeds === null) return;
     const feed = connectChatActivity((chats, projects) => {
       chatActivityStore.replace(chats);
-      projectsStore.applyListed(null, projects);
+      projectsStore.applyListed(projects);
     });
     return () => {
       feed.close();
@@ -396,14 +395,14 @@
 
   // Every project's tasks and chats on this instance, and the board, for the side nav and board.
   $effect(() => {
-    if (!signedIn) return;
+    if (hubFeeds === null) return;
     const feed = connectTaskFeed({
       onOpen: () => {
         pendingWrites.retryNow();
       },
       onMessage: (message) => {
-        tasksStore.applyFeed(message, null);
-        asksStore.applyFeed(message, null);
+        tasksStore.applyFeed(message);
+        asksStore.applyFeed(message);
       },
     });
     const board = connectBoardEvents({
@@ -411,7 +410,8 @@
         void boardSlotsStore.load();
       },
       onMessage: (event) => {
-        boardSlotsStore.replace(event.slots);
+        if (event.type === 'board.slots') boardSlotsStore.replace(event.slots);
+        else if (mcpStore.loaded) void mcpStore.load();
       },
     });
     return () => {
@@ -420,98 +420,60 @@
     };
   });
 
-  // Other machines: their projects, settings and chat activity. Each loads on its own, so a
-  // slow or offline machine never holds up this instance's.
-  const machineIds = $derived(machinesStore.list.map((m) => m.id).join(' '));
-  let wasOnline = new Map<MachineId, boolean>();
+  // The hub's listings, feeds and paths carry every machine's projects; a machine coming back
+  // online gets what waited for it.
+  let seen = new Map<MachineId, MachineSeen>();
+  /** An unsent message to an agent on `machine`'s computer, or one whose agent isn't known here. */
+  const onComputer = (machine: MachineId) => (agentId: AgentId) => {
+    const projectId = agentsStore.agents.get(agentId)?.projectId;
+    return projectId === undefined || projectsStore.computerOf(projectId) === machine;
+  };
   $effect(() => {
     const list = machinesStore.list;
-    if (!signedIn || !machinesStore.attempted) return;
+    if (!signedIn || !machinesStore.loaded) return;
     untrack(() => {
-      if (!machinesStore.loaded) {
-        projectsStore.machinesSettled();
-        return;
+      settingsStore.setHeld(machinesStore.held);
+      const changes = machineChanges(seen, list);
+      if (changes.held.length > 0 && seen.size > 0) void projectsStore.load();
+      // A held machine's accounts and models are read on it, so only while it is online.
+      for (const id of changes.held) {
+        if (machinesStore.get(id)?.online) void settingsStore.loadHeld(id);
       }
-      projectsStore.setMachines(list.map((m) => m.id));
-      for (const id of wasOnline.keys()) {
-        if (!list.some((m) => m.id === id)) {
-          chatActivityStore.drop(id);
-          tasksStore.drop(id);
-          asksStore.drop(id);
+      for (const machine of changes.back) {
+        saveQueue.retryNow();
+        uploadsStore.retryFailed();
+        if (machine.mode === 'runner') void settingsStore.loadHeld(machine.id);
+        // The hub's streams stayed up while the machine was away, so nothing resynced.
+        pendingWrites.retryNow();
+        agentsStore.retryUnsent(onComputer(machine.id));
+        for (const project of projectsStore.all.values()) {
+          if (projectsStore.computerOf(project.id) === machine.id) agentsStore.resync(project.id);
         }
+        tasksStore.reloadDetails();
       }
-      const listings: Promise<void>[] = [];
-      for (const machine of list) {
-        const before = wasOnline.get(machine.id);
-        const back = before === false && machine.online;
-        if (before === undefined || back) {
-          listings.push(projectsStore.loadMachine(machine.id));
-          void settingsStore.loadMachine(machine.id);
-        }
-        if (back) {
-          saveQueue.retryNow();
-          uploadsStore.retryFailed();
-          agentsStore.retryUnsent((id) => machineRouter.machineOf(id) === machine.id);
-        }
-      }
-      wasOnline = new Map(list.map((m) => [m.id, m.online]));
-      if (!projectsStore.settled) {
-        void Promise.all(listings).then(() => {
-          projectsStore.machinesSettled();
-        });
-      }
+      seen = new Map(list.map((m) => [m.id, m]));
     });
   });
 
-  $effect(() => {
-    if (!signedIn) return;
-    const feeds = machineIds
-      .split(' ')
-      .filter((id) => id !== '')
-      .map((id) =>
-        connectChatActivity((chats, projects) => {
-          chatActivityStore.replace(chats, id);
-          projectsStore.applyListed(id, projects);
-        }, id),
-      );
-    const taskFeeds = machineIds
-      .split(' ')
-      .filter((id) => id !== '')
-      .map((id) =>
-        connectTaskFeed(
-          {
-            onOpen: () => undefined,
-            onMessage: (message) => {
-              tasksStore.applyFeed(message, id);
-              asksStore.applyFeed(message, id);
-            },
-          },
-          id,
-        ),
-      );
-    return () => {
-      for (const feed of [...feeds, ...taskFeeds]) feed.close();
-    };
-  });
-
   // The list asks every machine whether it answers; while one doesn't, it is asked more often,
-  // to notice its return.
+  // to notice its return, and while a move runs, to show its progress.
   $effect(() => {
     if (!signedIn) return;
     const offline = machinesStore.list.some((m) => !m.online);
-    const timer = setInterval(
-      () => {
-        if (document.visibilityState === 'visible') void machinesStore.load();
-      },
-      offline ? MACHINE_POLL_OFFLINE_MS : MACHINE_POLL_MS,
-    );
+    const every = machinesStore.moving
+      ? MACHINE_POLL_MOVING_MS
+      : offline
+        ? MACHINE_POLL_OFFLINE_MS
+        : MACHINE_POLL_MS;
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') void machinesStore.load();
+    }, every);
     return () => {
       clearInterval(timer);
     };
   });
 
   onDestroy(() => {
-    stopReachable();
     historyStore.dispose();
     usageStore.dispose();
     realtime.dispose();

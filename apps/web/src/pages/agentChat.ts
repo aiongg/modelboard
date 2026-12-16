@@ -8,18 +8,36 @@ import {
   type MachineId,
   type MessageAttachment,
   type ProjectId,
+  taskKey,
 } from '@modelboard/shared';
 import type { AgentChatActions, AgentChatData } from '../components/types.ts';
 import { nowTimestamp } from '../lib/core/clock.ts';
+import { originalRun } from '../lib/core/originalRun.ts';
 import type { OutgoingMessage } from '../lib/core/transcript.ts';
 import type { AgentsStore } from '../lib/state/agentsStore.svelte.ts';
 import type { BoardStore } from '../lib/state/boardStore.svelte.ts';
 import type { CommandsStore } from '../lib/state/commandsStore.svelte.ts';
 import type { MachinesStore } from '../lib/state/machinesStore.svelte.ts';
+import type { ProjectsStore } from '../lib/state/projectsStore.svelte.ts';
 import type { MachineSettings, SettingsStore } from '../lib/state/settingsStore.svelte.ts';
+import type { TasksStore } from '../lib/state/tasksStore.svelte.ts';
 import type { UploadsStore } from '../lib/state/uploadsStore.svelte.ts';
 import type { AgentUploadActions } from './fileUploads.ts';
-import { draftChipView, sentChipView, writtenChipView } from './itemChips.ts';
+import { draftChipView, sentChipView, writtenChipView, type WrittenLookup } from './itemChips.ts';
+
+/**
+ * How a chat names another agent that messaged it: a task's session by its task's key and title
+ * ("MB-40.53 Fix the login"), any other agent by its title; null when it is not known here.
+ */
+export const senderTitle =
+  (agents: AgentsStore, tasks: TasksStore, projects: ProjectsStore) =>
+  (id: AgentId): string | null => {
+    const taskId = tasks.agent(id)?.taskId ?? agents.get(id)?.taskId ?? null;
+    const task = taskId === null ? undefined : tasks.task(taskId);
+    if (!task) return agents.get(id)?.title ?? null;
+    const key = projects.taskKeyOf(task.projectId);
+    return key ? `${taskKey(key, task)} ${task.title}` : task.title;
+  };
 
 const NO_ENTRIES: readonly AgentEntry[] = [];
 const NO_MESSAGES: readonly OutgoingMessage[] = [];
@@ -41,11 +59,15 @@ const placeholderAgent = (id: AgentId, projectId: ProjectId, settings: MachineSe
     claudeSessionId: null,
     status: 'idle',
     turnStartedAt: null,
+    backgroundJobs: 0,
+    backgroundTasks: [],
     lastActivityAt: null,
     usage: EMPTY_USAGE,
     context: null,
     handoff: null,
     pendingPickup: null,
+    forkedFrom: null,
+    rewinds: [],
     closedAt: null,
     createdAt: now,
     updatedAt: now,
@@ -54,7 +76,7 @@ const placeholderAgent = (id: AgentId, projectId: ProjectId, settings: MachineSe
 
 /**
  * A live view of one agent's chat over the stores: every field reads them when used. Models and
- * accounts are those of `machine`, the instance the project lives on (`null`: this one).
+ * accounts are those of `machine`, the computer the project is on (`null`: this one).
  */
 export const agentChatData = (
   agents: AgentsStore,
@@ -64,8 +86,11 @@ export const agentChatData = (
   id: AgentId,
   projectId: ProjectId,
   uploads: UploadsStore,
+  written: WrittenLookup,
   machine: () => MachineId | null = () => null,
   machineName: (machine: MachineId | null) => string = () => 'another machine',
+  offline: (machine: MachineId | null) => string | null = () => null,
+  agentTitle: (other: AgentId) => string | null = (other) => agents.get(other)?.title ?? null,
 ): AgentChatData => {
   const placeholder = placeholderAgent(id, projectId, settings.of(machine()));
   return {
@@ -91,7 +116,7 @@ export const agentChatData = (
       });
     },
     sentChip: (attached) => sentChipView(board, attached),
-    writtenChip: (written) => writtenChipView(board, written),
+    writtenChip: (item) => writtenChipView(written, item),
     get outbox() {
       return agents.outbox.get(id) ?? NO_MESSAGES;
     },
@@ -110,6 +135,13 @@ export const agentChatData = (
     get accounts() {
       return settings.of(machine()).accounts;
     },
+    get originalRun() {
+      const agent = agents.get(id) ?? placeholder;
+      return originalRun(agents.entries.get(id) ?? NO_ENTRIES, agent);
+    },
+    get configBlocked() {
+      return offline(machine());
+    },
     planUsage: (account) => {
       const here = machine();
       const name = account ?? settings.of(here).accounts.find((a) => a.active)?.name;
@@ -120,30 +152,45 @@ export const agentChatData = (
         from: shared.machine === here ? null : machineName(shared.machine),
       };
     },
-    agentTitle: (other) => agents.get(other)?.title ?? null,
+    agentTitle,
     get coldLimits() {
       return settings.settings;
     },
     get commands() {
       return commands.get(projectId, (agents.get(id) ?? placeholder).account);
     },
+    get forkedFrom() {
+      const from = agents.get(id)?.forkedFrom;
+      return from ? { title: agents.get(from.agentId)?.title ?? from.title } : null;
+    },
   };
 };
 
 /**
- * Where plan usage comes from: every instance that answers (a plan belongs to the person, so any
- * machine's reading counts), and their names for "read on …".
+ * Why agents on `machine` can't change model or account now: it is offline, so its list can't be
+ * read. Null when they can.
+ */
+export const offlineNote =
+  (machines: MachinesStore) =>
+  (machine: MachineId | null): string | null => {
+    const known = machine === null ? undefined : machines.get(machine);
+    return known && !known.online ? `${known.name} is offline` : null;
+  };
+
+/**
+ * Where plan usage comes from, and the names of the machines it was read on, for "read on …".
+ * Only the hub is asked: a paired machine has no quota route of its own yet.
  */
 export const quotaSources = (machines: MachinesStore) => ({
   name: (id: MachineId | null): string =>
     id === null ? 'this machine' : (machines.get(id)?.name ?? 'another machine'),
-  online: (): (MachineId | null)[] => [
-    null,
-    ...machines.list.filter((m) => m.online).map((m) => m.id),
-  ],
+  asked: (): (MachineId | null)[] => [null],
 });
 
-/** `onOpenChat` shows the new chat after a pickup. */
+/**
+ * `onOpenChat` shows the new chat after a pickup or a fork; `onOpenForkedFrom` the chat this one
+ * was forked from, at the message.
+ */
 export const agentChatActions = (
   agents: AgentsStore,
   board: BoardStore,
@@ -155,9 +202,11 @@ export const agentChatActions = (
   uploadActions: AgentUploadActions,
   links: Pick<AgentChatActions, 'linkFile' | 'onOpenFile'>,
   onNeedQuota: () => void,
+  onOpenForkedFrom: () => void,
 ): AgentChatActions => ({
   ...links,
   onNeedQuota,
+  onOpenForkedFrom,
   onLoad: () => {
     void agents.ensureEntries(id);
   },
@@ -177,6 +226,13 @@ export const agentChatActions = (
   onPickUp: () => {
     const next = board.pickUp(id);
     if (next) onOpenChat(next);
+  },
+  onFork: (entryId) => {
+    const next = board.fork(id, entryId);
+    if (next) onOpenChat(next);
+  },
+  onRewind: (entryId) => {
+    board.rewind(id, entryId);
   },
   onHandOff: () => {
     agents.handOff(id);

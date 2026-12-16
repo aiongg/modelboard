@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { UUID } from 'node:crypto';
 import { createSdkMcpServer, query, tool } from '@anthropic-ai/claude-agent-sdk';
+import type { SummarizeLimits } from '@modelboard/core';
 import type {
   CanUseTool,
   HookCallback,
@@ -11,6 +12,9 @@ import type {
   SDKUserMessage,
   SlashCommand as SdkSlashCommand,
 } from '@anthropic-ai/claude-agent-sdk';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import type { ProxiedMcpServer } from '../tools/mcp.ts';
 import { EFFORTS, HOST_MCP_SERVER } from '@modelboard/shared';
 import type {
   Effort,
@@ -35,9 +39,8 @@ import { AsyncQueue } from './async-queue.ts';
 import { SdkNormalizer } from './normalize.ts';
 
 const LISTING_TIMEOUT_MS = 60_000;
-const SUMMARIZE_TIMEOUT_MS = 90_000;
 /** A summary is a few sentences; this caps what one run can cost. */
-const SUMMARIZE_MAX_OUTPUT_TOKENS = 600;
+const SUMMARY_LIMITS: SummarizeLimits = { maxOutputTokens: 600, timeoutMs: 90_000 };
 /** Rows show one line of a description; some run to over a thousand characters. */
 const DESCRIPTION_MAX = 300;
 
@@ -148,15 +151,17 @@ export const makeStopHook =
     emit: (output: RuntimeOutput) => void,
     newId: () => string,
   ): HookCallback =>
-  (hookInput) => {
-    if (hookInput.hook_event_name !== 'Stop') return Promise.resolve({});
-    const verdict = onStop({
+  async (hookInput) => {
+    if (hookInput.hook_event_name !== 'Stop') return {};
+    const background = hookInput.background_tasks ?? [];
+    const crons = (hookInput.session_crons?.length ?? 0) > 0;
+    const verdict = await onStop({
       lastAssistantMessage: hookInput.last_assistant_message ?? null,
-      wakingWork:
-        (hookInput.background_tasks ?? []).some((task) => task.type !== 'shell') ||
-        (hookInput.session_crons?.length ?? 0) > 0,
+      wakingWork: background.some((task) => task.type !== 'shell') || crons,
+      backgroundWork: background.length > 0 || crons,
+      stopHookActive: hookInput.stop_hook_active,
     });
-    if (!verdict.block) return Promise.resolve({});
+    if (!verdict.block) return {};
     emit({
       type: 'entry',
       entry: {
@@ -165,22 +170,60 @@ export const makeStopHook =
         text: `${STOP_FEEDBACK_PREFIX}\n${verdict.reason}`,
       },
     });
-    return Promise.resolve({ decision: 'block', reason: verdict.reason });
+    return { decision: 'block', reason: verdict.reason };
   };
 
-const mcpServerFor = (tools: readonly HostTool[]) =>
-  createSdkMcpServer({
-    name: HOST_MCP_SERVER,
-    tools: tools.map((t) =>
-      tool(t.name, t.description, t.inputShape, async (args) => {
+/** The SDK definitions of the host tools. */
+export const sdkToolsFor = (tools: readonly HostTool[]) =>
+  tools.map((t) =>
+    tool(
+      t.name,
+      t.description,
+      t.inputShape,
+      async (args) => {
         const outcome = await t.handler(args);
         return {
           content: [{ type: 'text', text: outcome.text }],
           ...(outcome.isError === true && { isError: true }),
         };
-      }),
+      },
+      { alwaysLoad: t.alwaysLoad === true },
     ),
+  );
+
+const mcpServerFor = (tools: readonly HostTool[]) =>
+  createSdkMcpServer({ name: HOST_MCP_SERVER, tools: sdkToolsFor(tools) });
+
+/**
+ * An SDK MCP server that offers an upstream server's tools. The upstream JSON Schemas are carried
+ * through unchanged: the server answers `tools/list` and `tools/call` itself instead of
+ * registering Zod tools, so no schema is converted.
+ */
+export const proxiedMcpServer = (server: ProxiedMcpServer) => {
+  const mcp = new McpServer(
+    { name: server.name, version: '1' },
+    {
+      capabilities: { tools: {} },
+      ...(server.instructions !== undefined && { instructions: server.instructions }),
+    },
+  );
+  mcp.server.setRequestHandler(ListToolsRequestSchema, () => ({
+    tools: server.tools.map((t) => ({
+      name: t.name,
+      description: t.description,
+      inputSchema: { type: 'object' as const, ...t.inputSchema },
+      ...(t.annotations !== undefined && { annotations: t.annotations }),
+    })),
+  }));
+  mcp.server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    const outcome = await server.call(request.params.name, request.params.arguments ?? {});
+    return {
+      content: [{ type: 'text' as const, text: outcome.text }],
+      ...(outcome.isError === true && { isError: true }),
+    };
   });
+  return { type: 'sdk' as const, name: server.name, instance: mcp };
+};
 
 /** The SDK user message for a prompt; images go as base64 content blocks. */
 export const userMessage = (prompt: UserPrompt): SDKUserMessage => {
@@ -252,6 +295,8 @@ export class ClaudeAgentSdkRuntime implements AgentRuntime {
         settingSources: ['user', 'project'],
         ...(localSettings.settings !== null && { settings: localSettings.settings }),
       }),
+      // The model-written one-line status of each sub-agent, for the background-task chip.
+      agentProgressSummaries: true,
       includePartialMessages: true,
       env: sessionEnv(spec.configDir),
       pathToClaudeCodeExecutable: this.#options.claudeBin,
@@ -260,7 +305,16 @@ export class ClaudeAgentSdkRuntime implements AgentRuntime {
         log.debug({ stderr: data.trimEnd() }, 'claude stderr');
       },
       ...(spec.resume !== null && { resume: spec.resume }),
-      ...(spec.tools.length > 0 && { mcpServers: { [HOST_MCP_SERVER]: mcpServerFor(spec.tools) } }),
+      ...(spec.tools.length + (spec.mcpServers?.length ?? 0) > 0 && {
+        mcpServers: {
+          ...(spec.tools.length > 0 && { [HOST_MCP_SERVER]: mcpServerFor(spec.tools) }),
+          ...Object.fromEntries(
+            (spec.mcpServers ?? [])
+              .filter((s) => s.name !== HOST_MCP_SERVER)
+              .map((s) => [s.name, proxiedMcpServer(s)]),
+          ),
+        },
+      }),
     };
     const q: Query = query({ prompt: input, options });
     const normalizer = new SdkNormalizer(randomUUID, spec.usageBaseline);
@@ -327,18 +381,21 @@ export class ClaudeAgentSdkRuntime implements AgentRuntime {
     );
   }
 
-  async summarize(input: InternalSummarizeInput): Promise<InternalSummarizeResponse> {
+  async summarize(
+    input: InternalSummarizeInput,
+    limits: SummarizeLimits = SUMMARY_LIMITS,
+  ): Promise<InternalSummarizeResponse> {
     const abortController = new AbortController();
     const timer = setTimeout(() => {
       abortController.abort();
-    }, SUMMARIZE_TIMEOUT_MS);
+    }, limits.timeoutMs);
     const q = query({
       prompt: input.prompt,
       options: {
         cwd: this.#options.homeDir,
         env: {
           ...sessionEnv(null),
-          CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(SUMMARIZE_MAX_OUTPUT_TOKENS),
+          CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(limits.maxOutputTokens),
         },
         pathToClaudeCodeExecutable: this.#options.claudeBin,
         model: input.model,

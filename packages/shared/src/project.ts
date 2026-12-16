@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ProjectId } from './ids.ts';
+import { MachineId, ProjectId } from './ids.ts';
 import { Timestamp } from './timestamps.ts';
 
 export const PATH_MAX = 4096;
@@ -11,7 +11,10 @@ export const ProjectKey = z.string().regex(/^[A-Z]{2,4}$/, {
 });
 export type ProjectKey = z.infer<typeof ProjectKey>;
 
-/** Names of the project colour palette; the web app maps each to a light and a dark value. */
+/**
+ * Names of the project colour palette; the web app maps each to a light and a dark value. New
+ * names go at the end: the order decides `pickProjectColor` and colours derived from a path.
+ */
 export const PROJECT_COLORS = [
   'red',
   'orange',
@@ -21,13 +24,29 @@ export const PROJECT_COLORS = [
   'blue',
   'purple',
   'pink',
+  'indigo',
+  'cyan',
+  'lime',
+  'gray',
+  'brown',
+  'slate',
+  'fuchsia',
+  'rose',
 ] as const;
 export const ProjectColor = z.enum(PROJECT_COLORS);
 export type ProjectColor = z.infer<typeof ProjectColor>;
 
+/** Releases before the palette grew know only these eight, the start of `PROJECT_COLORS`. */
+const FIRST_PALETTE_SIZE = 8;
+
+export const isProjectColor = (value: unknown): value is ProjectColor =>
+  ProjectColor.safeParse(value).success;
+
 /**
  * A project from an earlier release (a machine not yet updated, a record saved in the browser)
- * has no key or colour; it reads with ones derived from its path.
+ * has no key or colour, and one from a later release may have a colour this one doesn't know; it
+ * reads with ones derived from its path. Derived colours come from the first palette, so they
+ * match what earlier releases derive.
  */
 const withKeyAndColor = (value: unknown): unknown => {
   if (typeof value !== 'object' || value === null) return value;
@@ -36,10 +55,14 @@ const withKeyAndColor = (value: unknown): unknown => {
   const path = project['path'];
   let hash = 0;
   for (let i = 0; i < path.length; i++) hash = (hash * 31 + path.charCodeAt(i)) >>> 0;
+  const key = project['key'] ?? deriveProjectKey(path, []);
   return {
     ...project,
-    key: project['key'] ?? deriveProjectKey(path, []),
-    color: project['color'] ?? PROJECT_COLORS[hash % PROJECT_COLORS.length],
+    key,
+    taskKey: project['taskKey'] ?? key,
+    color: isProjectColor(project['color'])
+      ? project['color']
+      : PROJECT_COLORS[hash % FIRST_PALETTE_SIZE],
   };
 };
 
@@ -51,15 +74,30 @@ export const Project = z.preprocess(
     /** Absolute real path (symlinks resolved); the project's identity. */
     path: AbsolutePath,
     key: ProjectKey,
+    /**
+     * The project whose key and counters this project's tasks use (another folder of the same
+     * repo); null when it numbers its own.
+     */
+    numberingProjectId: ProjectId.nullable().default(null),
+    /** The key in this project's task keys: the numbering project's, else its own. */
+    taskKey: ProjectKey,
     color: ProjectColor,
     /**
      * Normalized git remotes of the folder (`normalizeRemote`), read when the project is
      * listed; empty for a folder without a remote and for a machine of an earlier release.
      */
     remotes: z.array(z.string().max(512)).max(32).default([]),
+    /** The paired machine whose folder this is; null for this computer's own. */
+    machineId: MachineId.nullable().default(null),
     open: z.boolean(),
     /** Tab position among open projects; null when closed. */
     tabIndex: z.number().int().min(0).nullable(),
+    /**
+     * When the owner deleted the project this folder belongs to: it shows nowhere, but its tasks,
+     * chats and search entries stay. Opening the folder again clears it. Defaults to null
+     * because workers on an earlier release send projects without it.
+     */
+    deletedAt: Timestamp.nullable().default(null),
     createdAt: Timestamp,
     lastOpenedAt: Timestamp,
   }),

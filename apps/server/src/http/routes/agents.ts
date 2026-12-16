@@ -1,8 +1,17 @@
 import { z } from 'zod';
 import type { AgentUseCases, SettingsUseCases } from '@modelboard/core';
-import type { AgentResponse, PickUpAgentResponse, ListEntriesResponse } from '@modelboard/shared';
+import type {
+  Agent,
+  AgentResponse,
+  ForkAgentResponse,
+  PickUpAgentResponse,
+  ListEntriesResponse,
+  RewindAgentResponse,
+} from '@modelboard/shared';
 import {
   AgentId,
+  ForkAgentInput,
+  RewindAgentInput,
   handoffInstruction,
   ListEntriesQuery,
   messageHasContent,
@@ -28,9 +37,13 @@ export const agentsRouter = (
   router.patch('/:id', async (req, res) => {
     const id = parseWith(AgentId, req.params.id);
     const patch = parseWith(UpdateAgentPatch, req.body);
-    const { agent, runtimeConfigChanged } = await agents.updateAgent(id, patch);
+    const { agent, before, runtimeConfigChanged } = await agents.updateAgent(id, patch);
     // A host that is down reads the new row when it next starts the agent.
-    if (runtimeConfigChanged) await ignoreHostDown(host.reloadConfig(id), req.log);
+    if (runtimeConfigChanged) {
+      const settings = ({ model, effort, account }: Agent) => ({ model, effort, account });
+      const input = { before: settings(before), after: settings(agent) };
+      await ignoreHostDown(host.reloadConfig(id, input), req.log);
+    }
     const response: AgentResponse = { agent };
     res.json(response);
   });
@@ -63,6 +76,28 @@ export const agentsRouter = (
     res.status(created ? 201 : 200).json(response);
   });
 
+  /**
+   * Opens a fork of the chat and answers once its conversation is in place. A host that is down
+   * fails the request (503) and the client retries: every step is safe to repeat.
+   */
+  router.post('/:id/fork', async (req, res) => {
+    const id = parseWith(AgentId, req.params.id);
+    const input = parseWith(ForkAgentInput, req.body);
+    const { created } = await agents.forkAgent(id, input);
+    await host.forkTranscript(input.agentId);
+    // Read again: the host has set the fork's Claude session.
+    const response: ForkAgentResponse = { agent: await agents.getAgent(input.agentId) };
+    res.status(created ? 201 : 200).json(response);
+  });
+
+  /** Answers once the host has stopped the agent and rewound its conversation. */
+  router.post('/:id/rewind', async (req, res) => {
+    const id = parseWith(AgentId, req.params.id);
+    const input = parseWith(RewindAgentInput, req.body);
+    const response: RewindAgentResponse = { agent: await host.rewind(id, input) };
+    res.json(response);
+  });
+
   router.get('/:id/entries', async (req, res) => {
     const id = parseWith(AgentId, req.params.id);
     const { after } = parseWith(ListEntriesQuery, req.query);
@@ -75,7 +110,7 @@ export const agentsRouter = (
     const id = parseWith(AgentId, req.params.id);
     const toolUseId = parseWith(z.string().min(1).max(200), req.params.toolUseId);
     await agents.getAgent(id);
-    const response: ListEntriesResponse = { entries: await host.listStepEntries(id, toolUseId) };
+    const response: ListEntriesResponse = { entries: await host.stepEntries(id, toolUseId) };
     res.json(response);
   });
 
@@ -84,7 +119,7 @@ export const agentsRouter = (
     const input = parseWith(SendMessageInput, req.body);
     let agent = await agents.getAgent(id);
     // A message to a closed chat brings it back.
-    if (agent.closedAt !== null && agent.taskId === null) agent = await agents.reopenChat(id);
+    if (agent.closedAt !== null) agent = await agents.reopenChat(id);
     const { messageId } = input;
     if (input.handoff === true) {
       await host.sendMessage(id, {

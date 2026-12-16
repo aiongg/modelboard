@@ -9,7 +9,7 @@ import { API_ERROR_STATUS } from '@modelboard/shared';
 import type { ApiErrorBody, ApiErrorCode } from '@modelboard/shared';
 import type { ErrorRequestHandler, Response } from 'express';
 import type { Logger } from 'pino';
-import { HostUnavailableError } from '../agent-host/client.ts';
+import { HostUnavailableError, MachineUnavailableError } from '../agent-host/client.ts';
 import { RequestValidationError } from './validate.ts';
 
 /** An error that maps straight to an api error code. */
@@ -56,6 +56,8 @@ export const errorHandler =
       send(res, 'conflict', err.message);
     } else if (err instanceof UnavailableError) {
       send(res, 'unavailable', err.message);
+    } else if (err instanceof MachineUnavailableError) {
+      send(res, 'machine_unavailable', err.message);
     } else if (err instanceof HostUnavailableError) {
       send(res, 'host_unavailable', err.message);
     } else if (bodyParserErrorType(err) === 'entity.parse.failed') {

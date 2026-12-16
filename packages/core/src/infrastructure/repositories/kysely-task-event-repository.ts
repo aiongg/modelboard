@@ -1,5 +1,5 @@
 import { TaskEvent } from '@modelboard/shared';
-import type { TaskEventType, TaskId, Timestamp } from '@modelboard/shared';
+import type { TaskEventId, TaskEventType, TaskId, Timestamp } from '@modelboard/shared';
 import type { Kysely, Selectable } from 'kysely';
 import type { TaskEventRepository } from '../../domain/ports.ts';
 import type { Database, TaskEventsTable } from '../db/schema.ts';
@@ -32,6 +32,15 @@ export class KyselyTaskEventRepository implements TaskEventRepository {
         payload: JSON.stringify(event.payload),
       })
       .execute();
+  }
+
+  async findById(id: TaskEventId): Promise<TaskEvent | undefined> {
+    const row = await this.db
+      .selectFrom('task_events')
+      .selectAll()
+      .where('id', '=', id)
+      .executeTakeFirst();
+    return row ? readable(row)[0] : undefined;
   }
 
   async listByTask(taskId: TaskId, limit: number): Promise<TaskEvent[]> {

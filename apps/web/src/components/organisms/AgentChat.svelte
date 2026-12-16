@@ -1,12 +1,20 @@
 <script lang="ts">
   import Gauge from '@lucide/svelte/icons/gauge';
+  import ForkIcon from '../atoms/ForkIcon.svelte';
   import X from '@lucide/svelte/icons/x';
-  import type { AgentConfigFields, MessageId, PermissionRequestId } from '@modelboard/shared';
-  import type { Snippet } from 'svelte';
+  import type {
+    AgentConfigFields,
+    EntryId,
+    MessageId,
+    PermissionRequestId,
+  } from '@modelboard/shared';
+  import { tick, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { whenVisible } from '../../lib/actions/visible.ts';
   import { accountLabel as labelOf } from '../../lib/core/accounts.ts';
+  import { modelName } from '../../lib/core/modelLabel.ts';
   import { quotaWarning } from '../../lib/core/quota.ts';
+  import { rewindWarning } from '../../lib/core/rewind.ts';
   import { groupTranscript, hasTurns } from '../../lib/core/transcript.ts';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
@@ -20,9 +28,12 @@
     isClearCommand,
     sentSinceLastTurn,
   } from '../../lib/core/pickup.ts';
+  import BackgroundTasksChip from '../molecules/BackgroundTasksChip.svelte';
+  import { backgroundRows } from '../../lib/core/backgroundTasks.ts';
   import Composer from '../molecules/Composer.svelte';
   import PickupOffer from '../molecules/PickupOffer.svelte';
   import PickupWaiting from '../molecules/PickupWaiting.svelte';
+  import RewindConfirm from '../molecules/RewindConfirm.svelte';
   import ModelEffortPicker from '../molecules/ModelEffortPicker.svelte';
   import UsageBadge from '../molecules/UsageBadge.svelte';
   import type { AgentChatActions, AgentChatData, TranscriptTaskView } from '../types.ts';
@@ -42,8 +53,10 @@
     trailing?: Snippet;
     /** False where the page shows its own header, as the task view does. */
     header?: boolean;
-    /** A task session's chat: the packet line, approvals through asks, the context rail. */
+    /** A task session's chat: approvals through asks, the context rail. */
     task?: TranscriptTaskView | undefined;
+    /** An entry to scroll to and mark, e.g. the message a fork links to. */
+    focus?: string | null;
   }
 
   let {
@@ -56,6 +69,7 @@
     trailing,
     header = true,
     task,
+    focus = null,
   }: Props = $props();
 
   const agent = $derived(chat.agent);
@@ -63,6 +77,24 @@
     groupTranscript({ entries: chat.entries, delta: chat.delta, outbox: chat.outbox }),
   );
   const busy = $derived(isBusy(agent.status));
+  const bgRows = $derived(backgroundRows(agent));
+  let chatEl = $state<HTMLElement>();
+
+  /** Scrolls to a tool step, opening the folded steps that hold it first. */
+  const showStep = async (toolUseId: string) => {
+    if (!chatEl) return;
+    const sel = (attr: string) => `[${attr}="${CSS.escape(toolUseId)}"]`;
+    let step = chatEl.querySelector(sel('data-tool-use-id'));
+    if (!step) {
+      const fold = [...chatEl.querySelectorAll<HTMLElement>('[data-fold-tool-use-ids]')].find((f) =>
+        (f.dataset['foldToolUseIds'] ?? '').split(' ').includes(toolUseId),
+      );
+      fold?.querySelector<HTMLElement>('button[aria-expanded="false"]')?.click();
+      await tick();
+      step = chatEl.querySelector(sel('data-tool-use-id'));
+    }
+    step?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  };
   const live = $derived.by(() => {
     if (agent.status === 'queued') return { text: 'Queued', busy: true };
     if (agent.status === 'awaiting_permission') {
@@ -158,10 +190,19 @@
     actions.onDraft('');
   }
   const uploading = $derived(chat.attachments.some((chip) => chip.upload !== undefined));
+
+  /** The owner's message a rewind waits on the confirm step for. */
+  let rewindTo = $state<EntryId | null>(null);
+
+  function rewind() {
+    if (rewindTo !== null) actions.onRewind(rewindTo);
+    rewindTo = null;
+  }
 </script>
 
 <div
   class="chat {variant}"
+  bind:this={chatEl}
   {@attach whenVisible(actions.onLoad)}
   tabindex="-1"
   {@attach escape(() => {
@@ -173,6 +214,7 @@
     <ChatHeader
       {agent}
       accounts={chat.accounts}
+      accountsBlocked={chat.configBlocked}
       planUsage={chat.planUsage}
       onNeedQuota={actions.onNeedQuota}
       activity={chat.activity}
@@ -191,6 +233,7 @@
     loading={!chat.loaded}
     variant="chat"
     agentTitle={chat.agentTitle}
+    modelName={(id: string) => modelName(chat.models, id)}
     sentChip={chat.sentChip}
     writtenChip={chat.writtenChip}
     onOpenItem={actions.onOpenItem}
@@ -203,10 +246,31 @@
     onDecide={(requestId: PermissionRequestId, decision: 'allow' | 'deny') => {
       actions.onDecide(requestId, decision);
     }}
+    onFork={(entryId: EntryId) => {
+      actions.onFork(entryId);
+    }}
+    onRewind={(entryId: EntryId) => {
+      rewindTo = entryId;
+    }}
+    {focus}
+    header={chat.forkedFrom ? forkLine : undefined}
     footer={rowOffer && !askingNow ? offerRow : undefined}
-    empty={agent.pendingPickup ? waiting : undefined}
+    empty={agent.pendingPickup && !agent.pendingPickup.fork ? waiting : undefined}
     {task}
   />
+  {#snippet forkLine()}
+    {#if chat.forkedFrom}
+      <p class="fork-line">
+        <Icon icon={ForkIcon} size={14} />
+        <span>
+          Forked from
+          <button type="button" class="link" onclick={actions.onOpenForkedFrom}>
+            {chat.forkedFrom.title}
+          </button>
+        </span>
+      </p>
+    {/if}
+  {/snippet}
   {#snippet waiting()}
     {#if agent.pendingPickup}
       {@const from = agent.pendingPickup.itemId}
@@ -251,6 +315,7 @@
         }}
       />
     {/if}
+    <BackgroundTasksChip rows={bgRows} onOpenStep={showStep} />
     <Composer
       running={busy}
       {compact}
@@ -270,11 +335,23 @@
   </div>
 </div>
 
+{#if rewindTo !== null}
+  <RewindConfirm
+    lines={rewindWarning(agent)}
+    onConfirm={rewind}
+    onCancel={() => {
+      rewindTo = null;
+    }}
+  />
+{/if}
+
 {#snippet toolbar()}
   <ModelEffortPicker
     model={agent.model}
     effort={agent.effort}
     models={chat.models}
+    blocked={chat.configBlocked}
+    original={chat.originalRun}
     onChange={(patch: Partial<AgentConfigFields>) => {
       actions.onConfigure(patch);
     }}
@@ -299,6 +376,35 @@
     min-height: 0;
     /* Focusable only so Escape reaches the chat after a click anywhere in it. */
     outline: none;
+  }
+
+  .fork-line {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    margin: 0;
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+
+  .fork-line .link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-ink);
+    font-size: inherit;
+    font-weight: var(--weight-medium);
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  @media (pointer: coarse) {
+    .fork-line .link {
+      min-height: 48px;
+    }
   }
 
   .footer {

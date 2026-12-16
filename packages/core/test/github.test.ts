@@ -1,6 +1,7 @@
 import { GithubDetailResponse, GithubItemInfo, GithubItemsResponse } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
 import { makeGithubUseCases } from '../src/application/github.ts';
+import { NotFoundError } from '../src/domain/errors.ts';
 import { CachedGithub } from '../src/infrastructure/cached-github.ts';
 import { GhCliGithub } from '../src/infrastructure/gh-cli-github.ts';
 import { mapGraphqlDetail, mapGraphqlResponse } from '../src/infrastructure/github-graphql.ts';
@@ -362,23 +363,21 @@ describe('CachedGithub', () => {
 describe('github use case', () => {
   it('runs gh in the project folder', async () => {
     const seen: string[] = [];
+    const github = {
+      items: (_repo: string, _numbers: readonly number[], cwd: string) => {
+        seen.push(cwd);
+        return Promise.resolve({
+          ok: true as const,
+          items: [],
+          fetchedAt: '2026-01-01T00:00:00.000Z',
+        });
+      },
+    };
     const useCases = makeGithubUseCases({
-      repos: {
-        projects: {
-          findById: (id: string) =>
-            Promise.resolve(id === 'w1' ? { id, path: '/home/x/proj' } : undefined),
-        },
-      },
-      github: {
-        items: (_repo: string, _numbers: readonly number[], cwd: string) => {
-          seen.push(cwd);
-          return Promise.resolve({
-            ok: true as const,
-            items: [],
-            fetchedAt: '2026-01-01T00:00:00.000Z',
-          });
-        },
-      },
+      io: (id: string) =>
+        id === 'w1'
+          ? Promise.resolve({ root: '/home/x/proj', github })
+          : Promise.reject(new NotFoundError('project', id)),
     } as never);
     await useCases.items('w1' as never, 'a/b', [1]);
     expect(seen).toEqual(['/home/x/proj']);

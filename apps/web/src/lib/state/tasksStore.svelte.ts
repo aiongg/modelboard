@@ -1,8 +1,10 @@
 import {
+  catchupHead,
   byRecentActivity,
   isTaskUnread,
   newAgentId,
   newItemId,
+  newTaskEventId,
   newMessageId,
   newTaskId,
   TASK_TITLE_MAX,
@@ -12,11 +14,12 @@ import {
   type CloseTaskInput,
   type FeedAgent,
   type ItemId,
-  type MachineId,
   type ProjectId,
   type StartTaskSessionInput,
   type Task,
   type TaskBriefExcerpt,
+  type TaskCatchup,
+  type TaskCatchupHead,
   type TaskDetailResponse,
   type TaskEvent,
   type TaskFeedMessage,
@@ -33,7 +36,7 @@ import {
   chatStatus,
   EMPTY_FEED,
   groupBy,
-  mergeFeeds,
+  indexFeed,
   newestSession,
   reduceFeed,
   taskStatus,
@@ -47,7 +50,6 @@ import { agentsWithWrites, tasksWithWrites } from '../core/taskWrites.ts';
 import { errorMessage } from '../ports/errors.ts';
 import type { KeyedStorage } from '../ports/keyedStorage.ts';
 import type { TaskGateway } from '../ports/taskGateway.ts';
-import type { AsksStore } from './asksStore.svelte.ts';
 import type { SaveQueue } from '../sync/saveQueue.ts';
 import { TEXT_DEBOUNCE_MS } from '../sync/saveQueue.ts';
 import type { PendingWrites } from './pendingWrites.svelte.ts';
@@ -58,33 +60,44 @@ const OPENED_MAX = 300;
 export interface TasksStoreDeps {
   readonly gateway: TaskGateway;
   readonly writes: PendingWrites;
-  readonly asks: AsksStore;
-  /** The machine a project lives on (null: this instance). */
-  readonly machineOf: (projectId: ProjectId) => MachineId | null;
   /** When each task or chat was last opened on this device, by `navKey`. */
   readonly opened: KeyedStorage<Timestamp>;
   /** The board writes queue, which carries card writes (notes added or edited in the rail). */
   readonly cards: Pick<SaveQueue, 'enqueue' | 'flush' | 'isPending' | 'pendingOps'>;
 }
 
+/** How long "Nothing new since the last refresh" stays up. */
+const NOTHING_NEW_MS = 5000;
+
+/** The owner's refresh request: in flight, answered `nothing_new`, or failed. */
+export interface CatchupAsk {
+  readonly state: 'sending' | 'nothing_new' | 'failed';
+}
+
 /** A task or chat, as the side nav and the board name them. */
 export const navKey = (kind: 'task' | 'chat', id: string): string => `${kind}:${id}`;
 
 /**
- * Every project's open tasks and recent chats on this instance and each machine, from their
- * task feeds, with the owner's writes shown before the server confirms them. Statuses derive
+ * Every project's open tasks and recent chats, from the hub's task feed, with the owner's writes
+ * shown before the server confirms them. Statuses derive
  * from the tasks' sessions, asks, dependencies and sub-tasks.
  */
 export class TasksStore {
-  readonly #feeds = new SvelteMap<MachineId | null, FeedState>();
+  /** What the feed has said; null until its first snapshot. */
+  #feed = $state.raw<FeedState | null>(null);
   readonly #details = new SvelteMap<TaskId, TaskDetailResponse>();
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- request bookkeeping, not state
+  readonly #loading = new Map<TaskId, Promise<void>>();
   readonly #opened = new SvelteMap<string, Timestamp>();
+  readonly #catchupAsks = new SvelteMap<TaskId, CatchupAsk>();
+  /** The first line of each task's catch-up, where one is known. */
+  readonly #catchupHeads = new SvelteMap<TaskId, string>();
   readonly #deps: TasksStoreDeps;
 
-  /** Closed tasks of every instance, newest closure first, once `loadClosed` ran. */
+  /** Closed tasks, newest closure first, once `loadClosed` ran. */
   closed = $state.raw<Loadable<readonly Task[]>>(NOT_LOADED);
 
-  readonly #merged = $derived(mergeFeeds(this.#feeds.values()));
+  readonly #merged = $derived(indexFeed(this.#feed ?? EMPTY_FEED));
 
   /** Every known task with the owner's pending writes applied, drafts included. */
   readonly #shown = $derived.by(() =>
@@ -110,7 +123,6 @@ export class TasksStore {
 
   readonly #sources: StatusSources = {
     sessionsOf: (id) => this.#sessions.get(id) ?? [],
-    openAsksOf: (id) => this.#deps.asks.openFor(id),
     dependsOn: (id) => this.#merged.dependsOn.get(id) ?? [],
     isClosed: (id) => {
       const task = this.#shown.get(id) ?? this.#merged.targets.get(id);
@@ -124,9 +136,9 @@ export class TasksStore {
     for (const [key, at] of deps.opened.loadAll()) this.#opened.set(key, at);
   }
 
-  /** Whether `machine`'s feed (null: this instance) has sent its first snapshot. */
-  loaded(machine: MachineId | null = null): boolean {
-    return this.#feeds.has(machine);
+  /** Whether the feed has sent its first snapshot. */
+  loaded(): boolean {
+    return this.#feed !== null;
   }
 
   /** An open task from the feeds, else one whose detail is loaded (a closed or merged task). */
@@ -148,6 +160,14 @@ export class TasksStore {
    */
   liveSession(id: TaskId): FeedAgent | undefined {
     return newestSession(this.sessionsOf(id)) ?? newestSession(this.detail(id)?.sessions ?? []);
+  }
+
+  /**
+   * The task's status text: the first line of its catch-up, else (a task nothing wrote a
+   * catch-up for) its state paragraph.
+   */
+  statusText(task: Pick<Task, 'id' | 'state'>): string {
+    return this.#catchupHeads.get(task.id) ?? task.state;
   }
 
   brief(id: TaskId): TaskBriefExcerpt | undefined {
@@ -189,11 +209,33 @@ export class TasksStore {
     return this.#details.get(id);
   }
 
-  /** Reads the task view's data; the owner's card writes not sent yet show over its cards. */
-  async loadDetail(id: TaskId): Promise<void> {
+  /** A card of a task whose view data is loaded. */
+  card(id: ItemId): BoardItem | undefined {
+    for (const detail of this.#details.values()) {
+      const card = detail.cards.find((c) => c.id === id);
+      if (card) return card;
+    }
+    return undefined;
+  }
+
+  /**
+   * Reads the task view's data; the owner's card writes not sent yet show over its cards. A call
+   * while one is in flight shares it.
+   */
+  loadDetail(id: TaskId): Promise<void> {
+    const loading = this.#loading.get(id);
+    if (loading) return loading;
+    const load = this.#loadDetail(id).finally(() => this.#loading.delete(id));
+    this.#loading.set(id, load);
+    return load;
+  }
+
+  async #loadDetail(id: TaskId): Promise<void> {
     const detail = await this.#deps.gateway.getTask(id);
     const cards = cardsWithWrites(detail.cards, id, this.#deps.cards.pendingOps(), nowTimestamp());
     this.#details.set(id, { ...detail, cards });
+    this.#setHeads(detail.catchupHeads);
+    if (detail.catchup) this.#setHead(detail.catchup.taskId, detail.catchup.text);
     this.applyTask(detail.task);
   }
 
@@ -248,16 +290,24 @@ export class TasksStore {
   }
 
   /**
-   * Starts a chat on the task, `note` added to its packet. Returns the chat's id; it shows once
-   * the server has it.
+   * Starts a chat on the task, `note` added to its packet, with `config`'s model, effort and
+   * account (else the settings'). Returns the chat's id; it shows once the server has it.
    */
-  start(id: TaskId, note?: string, message?: string): AgentId {
+  start(
+    id: TaskId,
+    note?: string,
+    message?: string,
+    config?: Pick<StartTaskSessionInput, 'model' | 'effort' | 'account'>,
+  ): AgentId {
     const sessionId = newAgentId();
     const first = message?.trim() ?? '';
     const input = {
       sessionId,
       messageId: newMessageId(),
       itemId: newItemId(),
+      ...(config?.model !== undefined && { model: config.model }),
+      ...(config?.effort !== undefined && { effort: config.effort }),
+      ...(config?.account !== undefined && { account: config.account }),
       ...(note !== undefined && note.trim() !== '' && { note }),
       ...(first !== '' && { message: { id: newMessageId(), text: first } }),
     };
@@ -300,14 +350,13 @@ export class TasksStore {
     return this.#deps.writes.pending.some((w) => w.kind === 'start' && w.taskId === id);
   }
 
-  /** Closed tasks of this instance and each of `machines`, newest closure first. */
-  async loadClosed(machines: readonly MachineId[]): Promise<void> {
+  /** Closed tasks, newest closure first. */
+  async loadClosed(): Promise<void> {
     this.closed = { ...this.closed, loading: true };
     try {
-      const lists = await Promise.all(
-        [null, ...machines].map((m) => this.#deps.gateway.listClosed(m).catch(() => [])),
+      const tasks = (await this.#deps.gateway.listClosed()).sort((a, b) =>
+        (b.closedAt ?? '').localeCompare(a.closedAt ?? ''),
       );
-      const tasks = lists.flat().sort((a, b) => (b.closedAt ?? '').localeCompare(a.closedAt ?? ''));
       this.closed = { data: tasks, loading: false, error: null };
     } catch (error) {
       this.closed = { ...this.closed, loading: false, error: errorMessage(error) };
@@ -336,6 +385,11 @@ export class TasksStore {
 
   close(id: TaskId, input: CloseTaskInput): void {
     this.#deps.writes.push({ kind: 'close', taskId: id, input, at: nowTimestamp() });
+  }
+
+  /** Replaces the task's brief; its open session hears of it. */
+  changeBrief(id: TaskId, text: string): void {
+    this.#deps.writes.push({ kind: 'brief', taskId: id, changeId: newTaskEventId(), text });
   }
 
   reopen(id: TaskId, comment: string): void {
@@ -376,26 +430,41 @@ export class TasksStore {
     }
   }
 
-  /** The owner opened the task: its report is read. */
+  /** The owner has the task on screen: its report is read. */
   markSeen(id: TaskId): void {
     const task = this.task(id);
-    if (!task || !isTaskUnread(task)) return;
+    if (task && isTaskUnread(task)) this.#pushSeen(task);
+  }
+
+  /** The owner leaves the task: `seenAt` says when they last had it on screen. */
+  markLeft(id: TaskId): void {
+    const task = this.task(id);
+    if (task) this.#pushSeen(task);
+  }
+
+  /** The task came on screen. */
+  markShown(id: TaskId): void {
+    const task = this.task(id);
+    if (task) this.#pushSeen(task);
+  }
+
+  #pushSeen(task: Task): void {
     // A clock behind the server's would leave the task unread, and the page would write again.
     const now = nowTimestamp();
     const at = task.lastTurn && task.lastTurn.at > now ? task.lastTurn.at : now;
-    this.#deps.writes.push({ kind: 'seen', taskId: id, at });
+    this.#deps.writes.push({ kind: 'seen', taskId: task.id, at });
   }
 
-  applyFeed(message: TaskFeedMessage, machine: MachineId | null): void {
-    this.#feeds.set(machine, reduceFeed(this.#feeds.get(machine) ?? EMPTY_FEED, message));
+  applyFeed(message: TaskFeedMessage): void {
+    this.#feed = reduceFeed(this.#feed ?? EMPTY_FEED, message);
+    if (message.type === 'snapshot') this.#setHeads(message.catchupHeads);
     if (message.type === 'task.upserted') this.#updateDetail(message.task);
     if (message.type === 'task.event') this.applyJournal(message.event);
   }
 
   /** A task from the shown project's stream or a write's answer. */
   applyTask(task: Task): void {
-    const machine = this.#deps.machineOf(task.projectId);
-    this.#feeds.set(machine, withTask(this.#feeds.get(machine) ?? EMPTY_FEED, task));
+    this.#feed = withTask(this.#feed ?? EMPTY_FEED, task);
     this.#updateDetail(task);
     const closed = this.closed.data;
     if (closed && task.lifecycle !== 'open' && !closed.some((t) => t.id === task.id)) {
@@ -405,8 +474,16 @@ export class TasksStore {
 
   /** An agent from the shown project's stream. */
   applyAgent(agent: FeedAgent): void {
-    const machine = this.#deps.machineOf(agent.projectId);
-    this.#feeds.set(machine, withAgent(this.#feeds.get(machine) ?? EMPTY_FEED, agent));
+    this.#feed = withAgent(this.#feed ?? EMPTY_FEED, agent);
+    // A closed chat leaves the feed; the task's detail, which lists its closed chats, follows.
+    if (agent.taskId === null) return;
+    for (const [id, detail] of this.#details) {
+      const at = detail.sessions.findIndex((s) => s.id === agent.id);
+      const known = detail.sessions[at];
+      if (known === undefined || known.closedAt === agent.closedAt) continue;
+      const sessions = detail.sessions.with(at, { ...known, closedAt: agent.closedAt });
+      this.#details.set(id, { ...detail, sessions });
+    }
   }
 
   /**
@@ -423,9 +500,53 @@ export class TasksStore {
     this.#details.set(event.taskId, { ...detail, journal: [...detail.journal, event] });
   }
 
-  /** Forgets a machine that is no longer listed. */
-  drop(machine: MachineId): void {
-    this.#feeds.delete(machine);
+  /** A task's catch-up, written or refreshed; the open task view shows it. */
+  applyCatchup(catchup: TaskCatchup): void {
+    const detail = this.#details.get(catchup.taskId);
+    if (detail) this.#details.set(catchup.taskId, { ...detail, catchup });
+    this.#setHead(catchup.taskId, catchup.text);
+  }
+
+  #setHeads(heads: readonly TaskCatchupHead[]): void {
+    for (const head of heads) this.#catchupHeads.set(head.taskId, head.text);
+  }
+
+  #setHead(taskId: TaskId, text: string): void {
+    const head = catchupHead(text);
+    if (head === '') this.#catchupHeads.delete(taskId);
+    else this.#catchupHeads.set(taskId, head);
+  }
+
+  /** What the owner's last refresh request for the task did, for the catch-up header. */
+  catchupAsk(id: TaskId): CatchupAsk | undefined {
+    return this.#catchupAsks.get(id);
+  }
+
+  /**
+   * Asks for a fresh catch-up. The new text arrives as a `task.catchup` event; the answer only
+   * says whether a run started. Nothing is saved across reloads: the owner can ask again.
+   * `quiet`: the app asked by itself, so "nothing new" and a failed request show no note.
+   */
+  refreshCatchup(id: TaskId, { quiet = false }: { quiet?: boolean } = {}): void {
+    if (this.#catchupAsks.get(id)?.state === 'sending') return;
+    this.#catchupAsks.set(id, { state: 'sending' });
+    this.#deps.gateway.refreshCatchup(id).then(
+      (response) => {
+        if (response.catchup) this.applyCatchup(response.catchup);
+        if (response.status !== 'nothing_new' || quiet) {
+          this.#catchupAsks.delete(id);
+          return;
+        }
+        this.#catchupAsks.set(id, { state: 'nothing_new' });
+        setTimeout(() => {
+          if (this.#catchupAsks.get(id)?.state === 'nothing_new') this.#catchupAsks.delete(id);
+        }, NOTHING_NEW_MS);
+      },
+      () => {
+        if (quiet) this.#catchupAsks.delete(id);
+        else this.#catchupAsks.set(id, { state: 'failed' });
+      },
+    );
   }
 
   #updateDetail(task: Task): void {

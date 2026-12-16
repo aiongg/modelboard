@@ -2,10 +2,12 @@
   import Check from '@lucide/svelte/icons/check';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import type { Effort, ModelOption } from '@modelboard/shared';
   import { tick, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { shortModelLabel } from '../../lib/core/modelLabel.ts';
+  import type { RunChoice } from '../../lib/core/originalRun.ts';
   import ChipButton from '../atoms/ChipButton.svelte';
   import Icon from '../atoms/Icon.svelte';
   import Popover from '../atoms/Popover.svelte';
@@ -14,10 +16,14 @@
     model: string;
     effort: Effort;
     models: readonly ModelOption[];
+    /** Why the model can't be changed now, e.g. "m2 is offline": the chip is disabled. */
+    blocked?: string | null | undefined;
+    /** What the chat started on; a reset button shows while the current choice differs. */
+    original?: RunChoice | null | undefined;
     onChange: (patch: { model?: string; effort?: Effort }) => void;
   }
 
-  let { model, effort, models, onChange }: Props = $props();
+  let { model, effort, models, blocked = null, original = null, onChange }: Props = $props();
 
   /** Model ids listed in the menu itself, in this order; the rest are under Other. */
   const MAIN_MODELS = ['opus', 'fable', 'sonnet', 'haiku'];
@@ -33,6 +39,24 @@
   const mainModels = $derived(MAIN_MODELS.flatMap((id) => models.filter((m) => m.id === id)));
   const otherModels = $derived(models.filter((m) => !MAIN_MODELS.includes(m.id)));
   const otherCurrent = $derived(otherModels.find((m) => m.id === model));
+
+  const changed = $derived(
+    original !== null && (original.model !== model || original.effort !== effort),
+  );
+  const showReset = $derived(changed && blocked === null);
+  const originalName = $derived(
+    original === null
+      ? ''
+      : (models.find((m) => m.id === original.model)?.displayName ?? original.model),
+  );
+
+  function reset() {
+    if (original === null) return;
+    onChange({
+      ...(original.model !== model && { model: original.model }),
+      ...(original.effort !== effort && { effort: original.effort }),
+    });
+  }
 
   function close() {
     open = false;
@@ -158,12 +182,15 @@
 {/snippet}
 
 <span class="picker" data-drag-ignore data-pan-ignore>
-  <span class="anchor" bind:this={anchor}>
+  <span class="anchor" class:changed={showReset} bind:this={anchor}>
     <ChipButton
       pressed={open}
+      disabled={blocked !== null}
       aria-haspopup="dialog"
-      title="Model and effort: {displayName} · {effort}"
-      aria-label="Model and effort: {displayName} · {effort}"
+      title="Model and effort: {displayName} · {effort}{blocked === null ? '' : ` (${blocked})`}"
+      aria-label="Model and effort: {displayName} · {effort}{blocked === null
+        ? ''
+        : ` (${blocked})`}"
       onclick={() => {
         open = !open;
         flyout = null;
@@ -172,6 +199,13 @@
       <span class="text">{shortModelLabel(displayName, effort)}</span>
       <Icon icon={ChevronDown} size={12} />
     </ChipButton>
+    {#if blocked !== null}<span class="blocked">{blocked}</span>{/if}
+    {#if showReset && original !== null}
+      {@const label = `Reset to ${originalName} · ${original.effort}`}
+      <button type="button" class="reset" title={label} aria-label={label} onclick={reset}>
+        <Icon icon={RotateCcw} size={14} />
+      </button>
+    {/if}
   </span>
   <Popover {open} {anchor} above width="260px" label="Model and effort" flyouts onClose={close}>
     <div class="body">
@@ -217,6 +251,55 @@
 
   .text {
     overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .anchor:has(.blocked) {
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  /* A changed choice: chip and reset button form one tinted pill, so the button reads as part of
+     the picker. */
+  .anchor.changed :global(.chip) {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+    background: var(--color-accent-soft);
+    color: var(--color-accent);
+  }
+
+  .reset {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    height: 24px;
+    padding: 0 var(--space-2);
+    border: none;
+    border-left: 1px solid color-mix(in srgb, var(--color-accent) 30%, transparent);
+    border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
+    background: var(--color-accent-soft);
+    color: var(--color-accent);
+    cursor: pointer;
+  }
+
+  /* The tap area grows to `--touch-min` like the chip's; the pill keeps its size. */
+  .reset::after {
+    content: '';
+    position: absolute;
+    inset: min(0px, (100% - var(--touch-min, 0px)) / 2);
+  }
+
+  .reset:hover {
+    color: var(--color-accent-hover);
+  }
+
+  .blocked {
+    overflow: hidden;
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+    white-space: nowrap;
     text-overflow: ellipsis;
   }
 

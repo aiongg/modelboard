@@ -12,18 +12,40 @@ import {
   LINK_PATH,
   LinkClose,
   MAX_MESSAGE_BYTES,
+  MODE_HEADER,
   readBearer,
   RELEASE_HEADER,
   RELEASE_TIME_HEADER,
+  RUNNER_HEADER,
   STREAM_WINDOW_BYTES,
 } from './link-protocol.ts';
 import type { HubRelease } from './link-protocol.ts';
 
-interface Link {
+/** What a machine said about itself in its hello. */
+export interface LinkHello {
+  release: string | undefined;
+  /** The runner protocol it speaks; null on releases from before the move. */
+  runner: number | null;
+  /** How it runs, as it read its mode file at start. */
+  mode: 'instance' | 'runner';
+  /** Counts up with every link that comes up, so a caller can tell a new link from the last. */
+  seq: number;
+}
+
+interface Link extends LinkHello {
   ws: WebSocket;
   session: ClientHttp2Session;
-  release: string | undefined;
 }
+
+const readHello = (req: IncomingMessage): Omit<LinkHello, 'seq'> => {
+  const release = req.headers[RELEASE_HEADER]?.slice(0, 100);
+  const runner = req.headers[RUNNER_HEADER];
+  return {
+    release: typeof release === 'string' ? release : undefined,
+    runner: typeof runner === 'string' && /^\d{1,6}$/.test(runner) ? Number(runner) : null,
+    mode: req.headers[MODE_HEADER] === 'runner' ? 'runner' : 'instance',
+  };
+};
 
 export interface MachineLinksOptions {
   registry: MachineRegistry;
@@ -31,6 +53,8 @@ export interface MachineLinksOptions {
   release: HubRelease;
   logger: Logger;
   heartbeatMs?: number;
+  /** Called when a machine's link is up. */
+  onUp?: (machineId: string) => void;
 }
 
 const refuse = (socket: Duplex, status: number, reason: string): void => {
@@ -49,9 +73,19 @@ export class MachineLinks {
   /** Links that answered since the last ping. */
   #alive = new WeakSet<WebSocket>();
   #logger: Logger;
+  #closed = false;
+  #seq = 0;
+  readonly #onUp: ((machineId: string) => void) | undefined;
 
-  constructor({ registry, release, logger, heartbeatMs = HEARTBEAT_MS }: MachineLinksOptions) {
+  constructor({
+    registry,
+    release,
+    logger,
+    heartbeatMs = HEARTBEAT_MS,
+    onUp,
+  }: MachineLinksOptions) {
     this.registry = registry;
+    this.#onUp = onUp;
     this.#logger = logger;
     this.#wss = new WebSocketServer({
       noServer: true,
@@ -81,6 +115,12 @@ export class MachineLinks {
    */
   handleUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer): void => {
     socket.on('error', () => undefined);
+    // A hub that is shutting down takes no new links; the machine dials again and reaches the
+    // hub that replaces it.
+    if (this.#closed) {
+      refuse(socket, 503, 'Service Unavailable');
+      return;
+    }
     const path = (req.url ?? '').split('?')[0];
     if (path !== LINK_PATH || (req.headers.upgrade ?? '').toLowerCase() !== 'websocket') {
       refuse(socket, 404, 'Not Found');
@@ -94,13 +134,17 @@ export class MachineLinks {
     this.registry
       .findByCredential(credential)
       .then((machine) => {
+        if (this.#closed) {
+          refuse(socket, 503, 'Service Unavailable');
+          return;
+        }
         if (!machine) {
           refuse(socket, 401, 'Unauthorized');
           return;
         }
-        const release = req.headers[RELEASE_HEADER]?.slice(0, 100);
+        const hello = readHello(req);
         this.#wss.handleUpgrade(req, socket, head, (ws) => {
-          this.#attach(machine, ws, typeof release === 'string' ? release : undefined);
+          this.#attach(machine, ws, hello);
         });
       })
       .catch((err: unknown) => {
@@ -109,7 +153,7 @@ export class MachineLinks {
       });
   };
 
-  #attach(machine: PairedMachine, ws: WebSocket, release: string | undefined): void {
+  #attach(machine: PairedMachine, ws: WebSocket, hello: Omit<LinkHello, 'seq'>): void {
     const { id } = machine;
     this.#links.get(id)?.ws.close(LinkClose.replaced, 'replaced');
     const duplex = createWebSocketStream(ws);
@@ -124,7 +168,11 @@ export class MachineLinks {
     session.on('connect', () => {
       session.setLocalWindowSize(CONNECTION_WINDOW_BYTES);
     });
-    const link: Link = { ws, session, release };
+    // Requests go over the session: a link whose session ended can carry none, so it ends too.
+    session.on('close', () => {
+      ws.terminate();
+    });
+    const link: Link = { ws, session, ...hello, seq: ++this.#seq };
     this.#links.set(id, link);
     this.#alive.add(ws);
     ws.on('pong', () => {
@@ -150,7 +198,8 @@ export class MachineLinks {
         if (!current) ws.close(LinkClose.removed, 'removed');
       })
       .catch(() => undefined);
-    this.#logger.info({ machine: id, release }, 'machine link up');
+    this.#logger.info({ machine: id, ...hello }, 'machine link up');
+    this.#onUp?.(id);
   }
 
   isOnline(id: string): boolean {
@@ -159,6 +208,12 @@ export class MachineLinks {
 
   release(id: string): string | undefined {
     return this.#links.get(id)?.release;
+  }
+
+  /** What the machine said in the hello of its current link; undefined while it is offline. */
+  hello(id: string): LinkHello | undefined {
+    const link = this.#links.get(id);
+    return link && { release: link.release, runner: link.runner, mode: link.mode, seq: link.seq };
   }
 
   /**
@@ -183,6 +238,7 @@ export class MachineLinks {
   }
 
   close(): void {
+    this.#closed = true;
     clearInterval(this.#heartbeat);
     for (const { ws } of this.#links.values()) ws.terminate();
     this.#links.clear();

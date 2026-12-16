@@ -21,6 +21,7 @@ import {
   InvalidInputError,
   KyselyTransactionRunner,
   makeBoardOperations,
+  localIoDeps,
   makeUseCases,
   NO_QUOTA,
   NO_TEXT_SEARCH,
@@ -68,6 +69,9 @@ const setup = async () => {
   const transcripts: TranscriptReader = {
     listFirst: async (agentId, limit, kinds) => (await stored(agentId, kinds)).slice(0, limit),
     listRecent: async (agentId, limit, kinds) => (await stored(agentId, kinds)).slice(-limit),
+    stepEntries: () => Promise.resolve([]),
+    findEntry: async (agentId, entryId) =>
+      (await stored(agentId)).find((e) => e.id === entryId) ?? null,
   };
   const deps = {
     repos,
@@ -79,13 +83,10 @@ const setup = async () => {
       },
     },
     boardEvents: { publishBoard: () => undefined },
-    fs,
+    ...localIoDeps(repos, { fs, git: NO_GIT, github: NO_GITHUB, textSearch: NO_TEXT_SEARCH }),
     accounts: { list: () => Promise.resolve(ACCOUNTS), configDir: () => Promise.resolve('/x') },
     quota: NO_QUOTA,
-    textSearch: NO_TEXT_SEARCH,
-    github: NO_GITHUB,
     transcripts,
-    git: NO_GIT,
   };
   return { deps, useCases: makeUseCases(deps) };
 };

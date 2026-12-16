@@ -1,37 +1,42 @@
 import { SEARCH_QUERY_MAX } from '@modelboard/shared';
-import type { MachineId, ProjectId, SearchHit } from '@modelboard/shared';
-import { interleaveHits } from '../core/searchResults.ts';
+import type { ProjectId, SearchHit } from '@modelboard/shared';
+import { passagesOf, type PassageHit } from '../core/searchResults.ts';
+import type { HistoryGateway } from '../ports/historyGateway.ts';
 import type { SearchGateway } from '../ports/searchGateway.ts';
 
 export const SEARCH_DEBOUNCE_MS = 200;
+/** Conversations asked for; each shows its best passage. */
+const PASSAGE_LIMIT = 8;
 
 export interface SearchStoreOptions {
-  /** The instances to ask, this one (null) first; offline ones left out. */
-  readonly machines: () => readonly (MachineId | null)[];
   readonly debounceMs?: number;
 }
 
 /**
  * The side nav's server search. `set` takes the query as typed; the request goes out after
- * `debounceMs` without typing, and an older request is dropped when a newer one starts. Hits
- * from several machines are interleaved by rank; a machine that fails adds none.
+ * `debounceMs` without typing, and an older request is dropped when a newer one starts. Passages
+ * of earlier conversations (keyword and meaning search of the hub's transcript index) are asked
+ * separately, since a meaning search can take long, and arrive when they arrive; a failed request
+ * adds none.
  */
 export class SearchStore {
   /** Hits for `shownQuery`, best first. */
   hits = $state.raw<readonly SearchHit[]>([]);
+  /** The best passage of each earlier conversation for `shownQuery`, best first. */
+  passages = $state.raw<readonly PassageHit[]>([]);
   /** A request is out or waiting for the typing to pause. */
   pending = $state(false);
 
   readonly #gateway: SearchGateway;
-  readonly #machines: () => readonly (MachineId | null)[];
+  readonly #history: HistoryGateway;
   readonly #debounceMs: number;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #controller: AbortController | null = null;
   #sent: string | null = null;
 
-  constructor(gateway: SearchGateway, options: SearchStoreOptions) {
+  constructor(gateway: SearchGateway, history: HistoryGateway, options: SearchStoreOptions = {}) {
     this.#gateway = gateway;
-    this.#machines = options.machines;
+    this.#history = history;
     this.#debounceMs = options.debounceMs ?? SEARCH_DEBOUNCE_MS;
   }
 
@@ -43,6 +48,7 @@ export class SearchStore {
       this.#cancel();
       this.#sent = null;
       this.hits = [];
+      this.passages = [];
       this.pending = false;
       return;
     }
@@ -65,15 +71,31 @@ export class SearchStore {
     this.#controller?.abort();
     const controller = new AbortController();
     this.#controller = controller;
-    const asked = this.#machines().map((machine) =>
-      this.#gateway
-        .search(machine, text, project ?? undefined, controller.signal)
-        .catch((): SearchHit[] => []),
-    );
-    void Promise.all(asked).then((groups) => {
+    const asked = this.#gateway
+      .search(text, project ?? undefined, controller.signal)
+      .catch((): SearchHit[] => []);
+    const askedHistory = this.#history
+      .search(
+        null,
+        { q: text, mode: 'hybrid', scope: 'main', limit: PASSAGE_LIMIT },
+        controller.signal,
+      )
+      .then((response) => passagesOf(null, response.conversations))
+      .catch((): PassageHit[] => []);
+    let waiting = 2;
+    const done = () => {
+      waiting -= 1;
+      if (waiting === 0) this.pending = false;
+    };
+    void asked.then((hits) => {
       if (controller.signal.aborted) return;
-      this.hits = interleaveHits(groups);
-      this.pending = false;
+      this.hits = hits;
+      done();
+    });
+    void askedHistory.then((found) => {
+      if (controller.signal.aborted) return;
+      this.passages = found;
+      done();
     });
   }
 

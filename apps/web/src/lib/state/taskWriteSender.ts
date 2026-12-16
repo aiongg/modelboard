@@ -1,4 +1,4 @@
-import type { Agent, Ask, BoardSlot, MachineId, Task } from '@modelboard/shared';
+import type { Agent, Ask, BoardSlot, Task } from '@modelboard/shared';
 import type { TaskWrite } from '../core/taskWrites.ts';
 import type { BoardSlotGateway, TaskGateway } from '../ports/taskGateway.ts';
 
@@ -9,10 +9,8 @@ export interface WriteAnswers {
   merged(task: Task, merged: Task): void;
   /** A session a start made. */
   agent(agent: Agent): void;
-  ask(ask: Ask, machine: MachineId | null): void;
+  ask(ask: Ask): void;
   slots(slots: readonly BoardSlot[]): void;
-  /** The machine an ask lives on. */
-  machineOfAsk(ask: Ask): MachineId | null;
 }
 
 /** Sends one pending write and hands the answer to the stores before it leaves the queue. */
@@ -32,6 +30,9 @@ export const taskWriteSender =
       case 'reopen':
         answers.task(await tasks.reopenTask(write.taskId, write.comment));
         return;
+      case 'brief':
+        answers.task(await tasks.changeBrief(write.taskId, write.changeId, write.text));
+        return;
       case 'seen':
         answers.task(await tasks.markSeen(write.taskId));
         return;
@@ -49,11 +50,9 @@ export const taskWriteSender =
       case 'closeChat':
         answers.agent(await tasks.closeChat(write.agentId, write.at));
         return;
-      case 'answer': {
-        const ask = await tasks.answerAsk(write.askId, write.answer);
-        answers.ask(ask, answers.machineOfAsk(ask));
+      case 'answer':
+        answers.ask(await tasks.answerAsk(write.askId, write.answer));
         return;
-      }
       case 'place':
         answers.slots(await board.place(write.ref, write.index));
         return;

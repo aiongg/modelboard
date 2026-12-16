@@ -14,11 +14,18 @@ import { KyselyAskRepository } from './repositories/kysely-ask-repository.ts';
 import { KyselyBoardRepository } from './repositories/kysely-board-repository.ts';
 import { KyselyBoardSlotRepository } from './repositories/kysely-board-slot-repository.ts';
 import { KyselyPushRepository } from './repositories/kysely-push-repository.ts';
+import { KyselyTaskCatchupRepository } from './repositories/kysely-task-catchup-repository.ts';
 import { KyselyGithubSummaryRepository } from './repositories/kysely-github-summary-repository.ts';
 import { KyselyLegacyEntryRepository } from './repositories/kysely-legacy-entry-repository.ts';
 import { KyselySettingsRepository } from './repositories/kysely-settings-repository.ts';
+import { KyselyMachineOutboxRepository } from './repositories/kysely-machine-outbox-repository.ts';
+import { KyselyOutboxRepository } from './repositories/kysely-outbox-repository.ts';
 import { KyselyProjectRepository } from './repositories/kysely-project-repository.ts';
+import { KyselyMcpServerRepository } from './repositories/kysely-mcp-server-repository.ts';
+import { KyselyMcpServerStatusRepository } from './repositories/kysely-mcp-server-status-repository.ts';
+import { KyselySecretRepository } from './repositories/kysely-secret-repository.ts';
 import { KyselySearchRepository } from './repositories/kysely-search-repository.ts';
+import { KyselySnapshotRepository } from './repositories/kysely-snapshot-repository.ts';
 import { KyselyTaskDependencyRepository } from './repositories/kysely-task-dependency-repository.ts';
 import { KyselyTaskEventRepository } from './repositories/kysely-task-event-repository.ts';
 import { KyselyTaskRepository } from './repositories/kysely-task-repository.ts';
@@ -34,18 +41,25 @@ export const createRepositories = (
     boards: new KyselyBoardRepository(db),
     items: new KyselyBoardItemRepository(db, logger, search),
     agents: new KyselyAgentRepository(db, search),
-    marks: new KyselyAgentMarkRepository(db),
-    sessions: new KyselyAgentSessionRepository(db),
+    marks: new KyselyAgentMarkRepository(db, logger),
+    sessions: new KyselyAgentSessionRepository(db, logger),
     legacyEntries: new KyselyLegacyEntryRepository(db),
     settings: new KyselySettingsRepository(db),
     githubSummaries: new KyselyGithubSummaryRepository(db),
     push: new KyselyPushRepository(db),
+    secrets: new KyselySecretRepository(db),
+    mcpServers: new KyselyMcpServerRepository(db),
+    mcpServerStatus: new KyselyMcpServerStatusRepository(db),
     tasks: new KyselyTaskRepository(db, logger, search),
     taskDependencies: new KyselyTaskDependencyRepository(db),
     asks: new KyselyAskRepository(db, logger),
     taskEvents: new KyselyTaskEventRepository(db),
+    taskCatchups: new KyselyTaskCatchupRepository(db, search),
     boardSlots: new KyselyBoardSlotRepository(db),
     search,
+    outbox: new KyselyOutboxRepository(db),
+    machineOutbox: new KyselyMachineOutboxRepository(db),
+    snapshot: new KyselySnapshotRepository(db, search),
   };
 };
 

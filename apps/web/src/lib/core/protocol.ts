@@ -6,9 +6,9 @@ import {
 } from '@modelboard/shared';
 
 /**
- * The task protocol's traffic, which the chat leaves out: the session's task tool calls, the
- * messages the host routes between tasks and the Stop hook's feedback. Agents still get all of
- * it; the context rail shows what it produced.
+ * The task protocol's traffic: the session's task tool calls and the Stop hook's feedback, which
+ * the chat leaves out (the context rail shows what they produced), and the messages the host
+ * routes between tasks, which it folds.
  */
 
 const PREFIX = `mcp__${HOST_MCP_SERVER}__`;
@@ -48,7 +48,7 @@ const ROUTED_STARTS = [
   /^Your ask \S+ \(".*"\) was answered by /,
 ];
 
-/** A message the host routed between tasks: no text of the owner's. */
+/** A message the host routed between tasks. */
 export const isRoutedMessage = (text: string): boolean => {
   const trimmed = text.trimStart();
   return ROUTED_STARTS.some((start) => start.test(trimmed));
@@ -60,3 +60,79 @@ export const isRoutedMessage = (text: string): boolean => {
  */
 export const isTaskPacket = (messageText: string): boolean =>
   /^# \S+ [^\n]*\nTask id: /.test(messageText);
+
+/** What a task packet shows as in the chat: the task's brief, and who asked for the task. */
+export interface PacketBrief {
+  /** The brief as written, without the markers that quote an agent's text; '' for none. */
+  readonly text: string;
+  /** The key of the task that asked for this one; null when the owner did. */
+  readonly from: string | null;
+}
+
+const BRIEF_HEADING = '\n## Brief\n';
+
+/** The sections and the reminder `composeTaskPacket` writes after the brief. */
+const AFTER_BRIEF = new RegExp(
+  `\\n\\n(?:## (?:${[
+    'State',
+    'Cards',
+    'Open asks',
+    'Answered asks',
+    'Sub-tasks',
+    'Waits for',
+    'Answers since the last session',
+    'Messages since the last session',
+    'Handoff from the last session',
+    'Note from whoever started this session',
+  ].join('|')})\\n|You work on this task as one of its sessions\\.)`,
+);
+
+/** The brief of a task packet (`isTaskPacket`). */
+export const packetBrief = (packet: string): PacketBrief => {
+  const at = packet.indexOf(BRIEF_HEADING);
+  const head = at === -1 ? packet : packet.slice(0, at);
+  const from = /^Requested by: (\S+)/m.exec(head)?.[1] ?? null;
+  if (at === -1) return { text: '', from };
+  const rest = packet.slice(at + BRIEF_HEADING.length);
+  // An agent's brief is quoted and neutralised, so its end marker is the one way out of it.
+  const quoted = /^⟦agent-message (\S+) start: [^\n]*⟧\n/.exec(rest);
+  if (quoted) {
+    const end = rest.indexOf(`\n⟦agent-message ${quoted[1] ?? ''} end⟧`);
+    const body = rest.slice(quoted[0].length, end === -1 ? undefined : end);
+    return { text: body.trim(), from };
+  }
+  const end = rest.search(AFTER_BRIEF);
+  const body = (end === -1 ? rest : rest.slice(0, end)).trim();
+  return { text: body === '(no brief)' ? '' : body, from };
+};
+
+/** A sub-task named in a routed message: `- MB-2 "Fix": …` or `Sub-task MB-2 "Fix" asks you`. */
+const SUBTASK_UPDATE = /^- (\S+) "(.*?)": /gm;
+const SUBTASK_ASK = /^Sub-task (\S+) "(.*)" asks you \(ask /;
+
+/**
+ * Who a routed message is from, as its text names them: the sub-task with its key, or how many
+ * sub-tasks an update covers. Null when the text names no sub-task.
+ */
+export const routedSender = (text: string): string | null => {
+  const trimmed = text.trimStart();
+  const ask = SUBTASK_ASK.exec(trimmed);
+  if (ask) return `${ask[1] ?? ''} ${ask[2] ?? ''}`;
+  if (!trimmed.startsWith('Updates on sub-tasks of your task:')) return null;
+  const subtasks = new Map<string, string>();
+  for (const [, key = '', title = ''] of trimmed.matchAll(SUBTASK_UPDATE)) subtasks.set(key, title);
+  const [only] = subtasks;
+  if (subtasks.size === 1 && only) return `${only[0]} ${only[1]}`;
+  return subtasks.size > 1 ? `${String(subtasks.size)} sub-tasks` : null;
+};
+
+/** The lines that open and close a quoted agent message, as sent or neutralised inside one. */
+const QUOTE_LINE = /^\s*[⟦[]agent[- ]message \S+ (?:start:.*|end)[⟧\]]\s*$/;
+
+/** A received message's text without the marker lines around quoted agent text. */
+export const receivedText = (text: string): string =>
+  text
+    .split('\n')
+    .filter((line) => !QUOTE_LINE.test(line))
+    .join('\n')
+    .trim();

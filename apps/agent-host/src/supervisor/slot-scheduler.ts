@@ -136,3 +136,33 @@ export class SlotScheduler {
     this.#timer.unref();
   }
 }
+
+/** Turn slots per machine, each with its own count and no memory gate: the hub cannot see a machine's memory. */
+export class MachineSlots {
+  readonly #schedulers = new Map<string, SlotScheduler>();
+  readonly #maxRunning: number;
+  readonly #logger: Logger;
+
+  constructor(maxRunning: number, logger: Logger) {
+    this.#maxRunning = maxRunning;
+    this.#logger = logger;
+  }
+
+  of(machineId: string): SlotScheduler {
+    let scheduler = this.#schedulers.get(machineId);
+    if (!scheduler) {
+      scheduler = new SlotScheduler({
+        maxRunning: this.#maxRunning,
+        minFreeBytes: 0,
+        probe: { availableBytes: () => null },
+        logger: this.#logger,
+      });
+      this.#schedulers.set(machineId, scheduler);
+    }
+    return scheduler;
+  }
+
+  close(): void {
+    for (const scheduler of this.#schedulers.values()) scheduler.close();
+  }
+}

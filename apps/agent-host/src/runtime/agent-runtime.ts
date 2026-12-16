@@ -1,7 +1,9 @@
+import type { ProxiedMcpServer } from '../tools/mcp.ts';
 import type {
   AgentContext,
   AgentEntryDraft,
   AgentUsage,
+  BackgroundTaskKind,
   Effort,
   EntryId,
   InternalSummarizeInput,
@@ -10,7 +12,7 @@ import type {
   SlashCommand,
   Timestamp,
 } from '@modelboard/shared';
-import type { ImageMediaType } from '@modelboard/core';
+import type { ImageMediaType, SummarizeLimits } from '@modelboard/core';
 import { z } from 'zod';
 import type { StopCheck, StopVerdict } from '../sessions/turn-protocol.ts';
 import type { LocalSettings } from './local-settings.ts';
@@ -22,6 +24,21 @@ export type EntryContent = DistributiveOmit<AgentEntryDraft, 'agentId' | 'create
 export type TurnResultContent = Extract<EntryContent, { kind: 'turn_result' }>;
 
 /** What a live session reports, already mapped from the SDK's messages. */
+/** What the session says about a background task as it starts. */
+export interface TaskDetail {
+  readonly taskId: string;
+  readonly kind: BackgroundTaskKind;
+  readonly description: string;
+  readonly toolUseId: string | null;
+}
+
+/** What the session says about a running background task's progress. */
+export interface TaskProgress {
+  readonly summary: string;
+  readonly lastToolName: string | null;
+  readonly toolUses: number;
+}
+
 export type RuntimeOutput =
   | { type: 'session'; sessionId: string }
   /** Insert or replace the entry with this id. */
@@ -31,12 +48,21 @@ export type RuntimeOutput =
   /** The turn ended; its usage is this turn's share only. */
   | { type: 'turn_end'; entry: TurnResultContent }
   /** A background task (subagent, shell command, monitor) started or ended. */
-  | { type: 'task'; taskId: string; running: boolean }
+  | { type: 'task'; taskId: string; running: boolean; detail?: TaskDetail }
+  /** A running sub-agent reports what it is doing. */
+  | { type: 'task_progress'; taskId: string; progress: TaskProgress }
+  /** Every background task running now; replaces what the edges above added up to. */
+  | { type: 'tasks'; taskIds: readonly string[]; details?: readonly TaskDetail[] }
   /**
    * The session started or finished working. Authoritative for when a turn is over, and the only
    * sign of a turn the session starts by itself (after a background task finished).
    */
   | { type: 'busy'; busy: boolean }
+  /**
+   * The main conversation starts a model request: messages a running turn takes in mid-turn are
+   * in the session file by now.
+   */
+  | { type: 'step' }
   /** The running turn answers the prompt sent with this uuid: it started on it. */
   | { type: 'answering'; uuid: string }
   /** The account's usage limit refused a request; `resetsAt` when the limit lifts, if known. */
@@ -73,6 +99,8 @@ export interface HostTool {
   name: string;
   description: string;
   inputShape: z.ZodRawShape;
+  /** Kept in the model's prompt from the first turn instead of deferred behind tool search. */
+  alwaysLoad?: boolean;
   /** Takes the arguments as the model sent them; validates them itself. */
   handler: (args: unknown) => Promise<ToolOutcome>;
 }
@@ -82,6 +110,7 @@ export const defineHostTool = <Shape extends z.ZodRawShape>(tool: {
   name: string;
   description: string;
   inputShape: Shape;
+  alwaysLoad?: boolean;
   handler: (args: z.output<z.ZodObject<Shape>>) => Promise<ToolOutcome>;
 }): HostTool => {
   const schema = z.object(tool.inputShape);
@@ -89,6 +118,7 @@ export const defineHostTool = <Shape extends z.ZodRawShape>(tool: {
     name: tool.name,
     description: tool.description,
     inputShape: tool.inputShape,
+    ...(tool.alwaysLoad === true && { alwaysLoad: true }),
     handler: async (args) => {
       const parsed = schema.safeParse(args);
       if (!parsed.success) return { text: z.prettifyError(parsed.error), isError: true };
@@ -108,6 +138,8 @@ export interface SessionSpec {
   configDir: string | null;
   systemPromptAppend: string;
   tools: readonly HostTool[];
+  /** Upstream MCP servers the host proxies; each shows in the chat as `mcp__<name>__<tool>`. */
+  mcpServers?: readonly ProxiedMcpServer[];
   /**
    * The agent's running totals when a resumed session opens. A resumed session may report totals
    * that already include earlier turns; this lets the runtime report only each turn's share.
@@ -115,7 +147,7 @@ export interface SessionSpec {
   usageBaseline: AgentUsage | null;
   canUseTool: (ask: PermissionAsk) => Promise<PermissionAnswer>;
   /** Decides whether the model may end its turn (the Stop hook); null lets every turn end. */
-  onStop: ((check: StopCheck) => StopVerdict) | null;
+  onStop: ((check: StopCheck) => Promise<StopVerdict>) | null;
   /**
    * Null: Claude Code reads the project's local settings itself, hooks included. Set: it leaves
    * out the local setting source and the session applies these instead (no hooks).
@@ -196,7 +228,10 @@ export interface AgentRuntime {
   listCommands: (cwd: string, configDir: string | null) => Promise<SlashCommand[]>;
   /**
    * One turn of `model` on `prompt`, with no tools and no saved session: its answer and the
-   * model that gave it.
+   * model that gave it. Without `limits`, those of a short summary.
    */
-  summarize: (input: InternalSummarizeInput) => Promise<InternalSummarizeResponse>;
+  summarize: (
+    input: InternalSummarizeInput,
+    limits?: SummarizeLimits,
+  ) => Promise<InternalSummarizeResponse>;
 }

@@ -10,7 +10,8 @@ import {
   type TranscriptRetention,
   type UpdateSettingsPatch,
 } from '@modelboard/shared';
-import { SvelteMap } from 'svelte/reactivity';
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+import { heldMachineSettings } from '../core/machineDefaults.ts';
 import { mergeQuota, quotaKey, type SharedReading } from '../core/quota.ts';
 import { errorMessage } from '../ports/errors.ts';
 import type { SettingsGateway } from '../ports/settingsGateway.ts';
@@ -57,6 +58,9 @@ export class SettingsStore {
   error = $state<string | null>(null);
 
   readonly #machines = new SvelteMap<MachineId, MachineSettings>();
+  /** Machines whose data the hub holds: their accounts and models, read on them through the hub. */
+  readonly #held = new SvelteSet<MachineId>();
+  readonly #heldChoices = new SvelteMap<MachineId, Pick<MachineSettings, 'accounts' | 'models'>>();
   /** Each instance's last answer, kept while it is offline: plans don't belong to a machine. */
   readonly #quota = new SvelteMap<MachineId | null, readonly AccountQuota[]>();
   readonly #sharedQuota = $derived(
@@ -112,9 +116,62 @@ export class SettingsStore {
     }
   }
 
-  /** The settings that apply to agents on `machine`; `null` is this instance. */
+  /** Which machines' data the hub holds; their agents' choices are read with `loadHeld`. */
+  setHeld(machines: Iterable<MachineId>): void {
+    this.#held.clear();
+    for (const machine of machines) this.#held.add(machine);
+  }
+
+  /**
+   * Reads the accounts and models of a machine whose data the hub holds, on that machine; one
+   * that can't be reached keeps the last.
+   */
+  async loadHeld(machine: MachineId): Promise<void> {
+    try {
+      const [accounts, models] = await Promise.all([
+        this.#gateway.listHeldAccounts(machine),
+        this.#gateway.listModels(machine),
+      ]);
+      this.#heldChoices.set(machine, {
+        accounts,
+        models: models.length > 0 ? models : FALLBACK_MODELS,
+      });
+    } catch (error) {
+      console.warn(`Accounts and models of ${machine} failed to load`, error);
+    }
+  }
+
+  /**
+   * Reads the accounts agents on `machine` (null: this instance) pick from again, so the active
+   * one is current. A failed read keeps the last.
+   */
+  async refreshAccounts(machine: MachineId | null): Promise<void> {
+    if (machine !== null) {
+      await (this.#held.has(machine) ? this.loadHeld(machine) : this.loadMachine(machine));
+      return;
+    }
+    try {
+      this.accounts = await this.#gateway.listAccounts();
+    } catch (error) {
+      console.warn('Accounts failed to load', error);
+    }
+  }
+
+  /**
+   * The settings that apply to agents on `machine`; `null` is this instance. A machine whose data
+   * the hub holds has the hub's settings with that machine's accounts and models.
+   */
   of(machine: MachineId | null): MachineSettings {
     if (machine === null) return this;
+    if (this.#held.has(machine)) {
+      const { accounts, models } = this.#heldChoices.get(machine) ?? UNKNOWN_MACHINE;
+      return {
+        settings: heldMachineSettings(this.settings, models),
+        accounts,
+        models,
+        retention: [],
+      };
+    }
     return this.#machines.get(machine) ?? UNKNOWN_MACHINE;
   }
 

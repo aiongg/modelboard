@@ -31,7 +31,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AgentHostClient } from '../src/agent-host/client.ts';
 import { UnavailableAgentHostClient } from '../src/agent-host/unavailable-client.ts';
 import type { TestApp } from './helpers.ts';
-import { upstreamPath } from '../src/http/machines.ts';
 import { buildTestApp, readEvents, waitFor } from './helpers.ts';
 
 let t: TestApp;
@@ -96,7 +95,7 @@ describe('tasks api', () => {
       .post(`/api/projects/${project.id}/tasks`)
       .send({ id, title: 'A' })
       .expect(201);
-    const ref = { kind: 'task', id, machine: null };
+    const ref = { kind: 'task', id };
 
     const placed = await request(t.app)
       .post('/api/board/slots/place')
@@ -190,17 +189,6 @@ describe('tasks api', () => {
     expect((closed.body as { tasks: { id: string }[] }).tasks.map((x) => x.id)).toEqual([task.id]);
   });
 
-  it('passes task and ask routes through to machines', () => {
-    for (const path of [
-      '/tasks/feed',
-      '/projects/p/tasks',
-      '/tasks/t/close',
-      '/asks/a/answer',
-      '/board/slots',
-    ]) {
-      expect(upstreamPath(path)).toBe(`/api${path}`);
-    }
-  });
   it('starts a chat with the task packet; a retry sends it again, a second chat starts beside it', async () => {
     const sent: { agentId: string; input: InternalMessageInput }[] = [];
     const host: AgentHostClient = Object.assign(new UnavailableAgentHostClient(FALLBACK_MODELS), {
@@ -308,14 +296,23 @@ describe('tasks api', () => {
     expect(decided[0]).toEqual({
       agentId: sessionId,
       requestId: first,
-      input: { decision: 'deny', message: 'Not now', fromAsk: true },
+      input: {
+        decision: 'deny',
+        message: 'Not now',
+        fromAsk: true,
+        answer: { optionId: 'deny', text: 'Not now' },
+      },
     });
     const res = await request(t.app)
       .post(`/api/asks/${second}/answer`)
       .send({ optionId: 'allow', text: '' })
       .expect(200);
     expect((res.body as AskResponse).ask.answer).toEqual({ optionId: 'allow', text: '' });
-    expect(decided[1]?.input).toEqual({ decision: 'allow', fromAsk: true });
+    expect(decided[1]?.input).toEqual({
+      decision: 'allow',
+      fromAsk: true,
+      answer: { optionId: 'allow', text: '' },
+    });
   });
 });
 

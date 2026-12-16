@@ -1,8 +1,10 @@
 import {
   DEFAULT_AGENT_TITLE,
+  DEFAULT_TASK_TITLE,
   EMPTY_USAGE,
   newAgentId,
   newAskId,
+  newBoardId,
   newMessageId,
   newItemId,
   newProjectId,
@@ -22,7 +24,12 @@ import { mkdirSync } from 'node:fs';
 import { sql } from 'kysely';
 import type { Kysely } from 'kysely';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { makeBoardSlotUseCases, makeUseCases, runMigrations } from '../src/index.ts';
+import {
+  STARTS_PER_TREE_PER_HOUR,
+  makeBoardSlotUseCases,
+  makeUseCases,
+  runMigrations,
+} from '../src/index.ts';
 import { up as upTaskChats } from '../src/infrastructure/db/migrations/0018_task_chats.ts';
 import type { UseCases } from '../src/index.ts';
 import { openTestDatabase } from './database.ts';
@@ -76,11 +83,15 @@ const session = async (taskId: TaskId | null, more: Partial<Agent> = {}): Promis
     claudeSessionId: null,
     status: 'idle',
     turnStartedAt: null,
+    backgroundJobs: 0,
+    backgroundTasks: [],
     lastActivityAt: null,
     usage: EMPTY_USAGE,
     context: null,
     handoff: null,
     pendingPickup: null,
+    forkedFrom: null,
+    rewinds: [],
     closedAt: null,
     createdAt: now,
     updatedAt: now,
@@ -159,6 +170,74 @@ describe('creating tasks', () => {
   });
 });
 
+describe('one numbering per repo', () => {
+  /** Opens a project at `name` with key `key`. */
+  const open = async (name: string, key: string): Promise<ProjectId> => {
+    mkdirSync(`${t.home}/${name}`, { recursive: true });
+    const { project } = await useCases.projects.openProject({
+      id: newProjectId(),
+      path: `${t.home}/${name}`,
+    });
+    await useCases.projects.updateProject(project.id, { key });
+    return project.id;
+  };
+  const createIn = async (project: ProjectId, title: string, parentId?: TaskId) =>
+    (await useCases.tasks.createTask(project, { id: newTaskId(), title, parentId }, 'owner')).task;
+  /** Makes `project` take its task numbers and key from `numbering`. */
+  const numberBy = async (project: ProjectId, numbering: ProjectId): Promise<void> => {
+    const found = await t.deps.repos.projects.findById(project);
+    if (!found) throw new Error('no project');
+    await t.deps.repos.projects.update({ ...found, numberingProjectId: numbering });
+  };
+
+  it('a project numbered by CG creates CG-n tasks from CG’s counter, and its sub-tasks follow', async () => {
+    const cg = await open('cg', 'CG');
+    const joined = await open('joined', 'CGM');
+    await numberBy(joined, cg);
+    expect(await t.deps.repos.projects.findById(joined)).toMatchObject({
+      key: 'CGM',
+      taskKey: 'CG',
+      numberingProjectId: cg,
+    });
+    await createIn(cg, 'one');
+    const cgSub = await createIn(cg, 'one.1', (await createIn(cg, 'two')).id);
+    const three = await createIn(joined, 'three');
+    const sub = await createIn(joined, 'three.1', three.id);
+    expect(three).toMatchObject({ projectId: joined, number: 3, path: '3' });
+    expect(sub).toMatchObject({ path: '3.1', number: cgSub.number + 1 });
+    expect((await createIn(cg, 'four')).number).toBe(4);
+    const packet = await useCases.taskSessions.packet(three.id, false);
+    expect(packet).toContain('CG-3');
+
+    // Renaming CG renames the joined project's task keys.
+    published = [];
+    await useCases.projects.updateProject(cg, { key: 'CGX' });
+    expect(published).toContainEqual(
+      expect.objectContaining({
+        type: 'project.upserted',
+        project: expect.objectContaining({ id: joined, taskKey: 'CGX' }) as unknown,
+      }),
+    );
+  });
+
+  it('findByKey returns the exact CG-3 first, then a task elsewhere whose alias is CG-3', async () => {
+    const cg = await open('cg', 'CG');
+    const other = await open('other', 'OT');
+    const aliased = await createIn(other, 'was CG-3');
+    await t.deps.repos.tasks.update({ ...aliased, aliases: ['CG-3'] });
+    await createIn(cg, 'one');
+    await createIn(cg, 'two');
+    const exact = await createIn(cg, 'three');
+    const found = await t.deps.repos.tasks.findByKey('CG', '3');
+    expect(found.map((x) => x.id)).toEqual([exact.id, aliased.id]);
+    const hits = await useCases.search.search('CG-3');
+    expect(hits.slice(0, 2).map((h) => [h.id, h.snippet])).toEqual([
+      [exact.id, 'CG-3'],
+      [aliased.id, 'OT-1'],
+    ]);
+  });
+});
+
 describe('task feed', () => {
   it('lists open tasks with their sessions and briefs, and chats apart from sessions', async () => {
     const open = (
@@ -212,16 +291,16 @@ describe('closing rules', () => {
     expect(published.length).toBe(events);
   });
 
-  it('holds a session to evidence, closed sub-tasks and a reason to drop', async () => {
+  it('holds a session to a summary, closed sub-tasks and a reason to drop', async () => {
     const task = await create('Task');
     const agent = await session(task.id);
-    const close = (outcome: 'done' | 'dropped', evidence: string[], summary = '') =>
+    const close = (outcome: 'done' | 'dropped', evidence: string[], summary = 'Done') =>
       useCases.tasks.closeTask(task.id, { outcome, summary, evidence: evidence as never }, agent);
 
-    await expect(close('done', [])).rejects.toThrow(/evidence/);
+    await expect(close('done', [], '')).rejects.toThrow(/evidence in the summary/);
     const note = await card(task.id, 'note');
     await expect(close('done', [note])).rejects.toThrow(/not evidence/);
-    await expect(close('dropped', [])).rejects.toThrow(/reason/);
+    await expect(close('dropped', [], '')).rejects.toThrow(/reason/);
 
     const child = await create('Child', { parentId: task.id });
     const diff = await card(child.id, 'diff');
@@ -235,12 +314,43 @@ describe('closing rules', () => {
     expect(await close('done', [diff])).toMatchObject({ lifecycle: 'done', closedBy: agent });
   });
 
+  it('lets a session close as done with the evidence in the summary and no cards', async () => {
+    const task = await create('Task');
+    const agent = await session(task.id);
+    const closed = await useCases.tasks.closeTask(
+      task.id,
+      { outcome: 'done', summary: 'Commit abc123; pnpm check passes', evidence: [] },
+      agent,
+    );
+    expect(closed).toMatchObject({ lifecycle: 'done', closeEvidence: [], closedBy: agent });
+  });
+
   it('refuses a session of an unrelated task', async () => {
     const task = await create('Task');
     const other = await session((await create('Other')).id);
     await expect(
       useCases.tasks.closeTask(task.id, { outcome: 'dropped', summary: 'x', evidence: [] }, other),
     ).rejects.toThrow(/own task/);
+  });
+
+  it('lets a session close a task below its own that a chat created', async () => {
+    const parent = await create('Parent');
+    const child = await create('Child', { parentId: parent.id });
+    const chat = await session(null);
+    const { task: grandchild } = await useCases.tasks.createTask(
+      projectId,
+      { id: newTaskId(), title: 'Grandchild', parentId: child.id },
+      chat,
+    );
+    expect(grandchild).toMatchObject({ requesterId: null, createdBy: chat });
+    const drop = { outcome: 'dropped' as const, summary: 'x', evidence: [] };
+
+    const unrelated = await session((await create('Other')).id);
+    await expect(useCases.tasks.closeTask(grandchild.id, drop, unrelated)).rejects.toThrow(
+      /one below it/,
+    );
+    const closed = await useCases.tasks.closeTask(grandchild.id, drop, await session(parent.id));
+    expect(closed).toMatchObject({ lifecycle: 'dropped' });
   });
 
   it('puts an ownerReview task to the owner instead of closing it', async () => {
@@ -267,7 +377,7 @@ describe('closing rules', () => {
       tx: t.deps.tx,
       events: { publishBoard: () => undefined },
     });
-    const ref = { kind: 'task' as const, id: task.id, machine: null };
+    const ref = { kind: 'task' as const, id: task.id };
     await board.place(ref, 0);
     await useCases.tasks.closeTask(
       task.id,
@@ -328,7 +438,7 @@ describe('merging tasks', () => {
       tx: t.deps.tx,
       events: { publishBoard: () => undefined },
     });
-    await board.place({ kind: 'task', id: source.id, machine: null }, 2);
+    await board.place({ kind: 'task', id: source.id }, 2);
     published.length = 0;
 
     const { task, merged, stop } = await useCases.tasks.mergeTask(source.id, target.id, 'owner');
@@ -336,9 +446,17 @@ describe('merging tasks', () => {
     expect(merged).toMatchObject({
       lifecycle: 'dropped',
       mergedInto: target.id,
-      closeSummary: `Merged into ${key}-${String(target.number)}`,
+      closeSummary: `Merged into ${key}-1.2`,
     });
-    expect(task).toMatchObject({ parentId: top.id, aliases: [`${key}-${String(source.number)}`] });
+    // The target takes a key in the source's place; the sub-tasks follow it.
+    expect(task).toMatchObject({
+      parentId: top.id,
+      path: '1.2',
+      aliases: [`${key}-1.1`, `${key}-1.1.1`],
+    });
+    const below = await useCases.tasks.getTask(own.id);
+    expect(below.task.path).toBe('1.2.1');
+    expect((await useCases.tasks.getTask(other.id)).task.path).toBe('1.2.2');
     // The source's chats join the target's; its busy ones stop.
     expect(stop).toEqual([old, newer]);
 
@@ -359,9 +477,7 @@ describe('merging tasks', () => {
         [target.id, sourceWaitsOn.id],
       ].sort(),
     );
-    expect(await board.listSlots()).toEqual([
-      { index: 2, ref: { kind: 'task', id: target.id, machine: null } },
-    ]);
+    expect(await board.listSlots()).toEqual([{ index: 2, ref: { kind: 'task', id: target.id } }]);
     expect(published).toContainEqual({ type: 'task.upserted', task: merged });
     const movedSession = published.find((e) => e.type === 'agent.upserted' && e.agent.id === old);
     expect(movedSession).toMatchObject({ agent: { taskId: target.id } });
@@ -553,7 +669,7 @@ describe('the review fixes', () => {
       tx: t.deps.tx,
       events: { publishBoard: () => undefined },
     });
-    await expect(board.place({ kind: 'chat', id: stranger, machine: null }, 0)).rejects.toThrow(
+    await expect(board.place({ kind: 'chat', id: stranger }, 0)).rejects.toThrow(
       /session of a task/,
     );
   });
@@ -566,10 +682,10 @@ describe('the review fixes', () => {
       tx: t.deps.tx,
       events: { publishBoard: () => undefined },
     });
-    await board.place({ kind: 'chat', id: chatId, machine: null }, 3);
+    await board.place({ kind: 'chat', id: chatId }, 3);
     boardPublished.length = 0;
     await useCases.taskSessions.adopt(chatId, task.id, null);
-    const slots = [{ index: 3, ref: { kind: 'task', id: task.id, machine: null } }];
+    const slots = [{ index: 3, ref: { kind: 'task', id: task.id } }];
     expect(await board.listSlots()).toEqual(slots);
     expect(boardPublished).toEqual([{ type: 'board.slots', slots }]);
   });
@@ -619,6 +735,21 @@ describe('task chats', () => {
       'owner',
     );
 
+  it('a generated title renames a default-titled chat and task, and no other task', async () => {
+    const fresh = await create(DEFAULT_TASK_TITLE);
+    const named = await create('Fix the stall');
+    const chat = await start(fresh.id, { message: { id: newMessageId(), text: 'Look at it' } });
+    const other = await start(named.id, { message: { id: newMessageId(), text: 'Look' } });
+    const { agents, tasks } = t.deps.repos;
+    for (const agent of [chat.agent, other.agent]) {
+      const titled = await agents.setTitleIfDefault(agent.id, 'Stall bug', agent.updatedAt);
+      expect(titled?.title).toBe('Stall bug');
+      await tasks.setTitleIfDefault(agent.taskId ?? fresh.id, 'Stall bug', agent.updatedAt);
+    }
+    expect((await tasks.findById(fresh.id))?.title).toBe('Stall bug');
+    expect((await tasks.findById(named.id))?.title).toBe('Fix the stall');
+  });
+
   it('starts a chat while another works, and a handoff continues one chat and closes it', async () => {
     const task = await create('Fix the stall');
     const first = await start(task.id, { message: { id: newMessageId(), text: 'Look at it' } });
@@ -659,5 +790,137 @@ describe('task chats', () => {
       [old, 'Plan', at(2)],
       [live, 'Plan', null],
     ]);
+  });
+});
+
+describe('session start rate', () => {
+  it('limits an agent to 20 starts per tree in a rolling hour; the owner is exempt', async () => {
+    const at = (minute: number) =>
+      new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString() as Timestamp;
+    let nowMinute = 59;
+    const limited = makeUseCases({ ...t.deps, clock: { now: () => at(nowMinute) } });
+    const top = await create('Lead');
+    const kids: TaskId[] = [];
+    for (let i = 0; i <= STARTS_PER_TREE_PER_HOUR + 1; i++) {
+      kids.push((await create(`Part ${String(i)}`, { parentId: top.id })).id);
+    }
+    // 20 started at minute 0 .. 19 by agents.
+    for (let i = 0; i < STARTS_PER_TREE_PER_HOUR; i++) {
+      await session(kids[i] ?? null, { createdAt: at(i) });
+    }
+    const agent = await session(null);
+    const start = (id: TaskId, actor: AgentId | 'owner') =>
+      limited.taskSessions.startSession(
+        id,
+        { sessionId: newAgentId(), messageId: newMessageId() },
+        actor,
+      );
+    const [next, other] = kids.slice(STARTS_PER_TREE_PER_HOUR) as [TaskId, TaskId];
+    await expect(start(next, agent)).rejects.toThrow(
+      /20 tasks of this tree started in the last hour/,
+    );
+    // The owner's start is exempt.
+    await start(other, 'owner');
+    // At minute 61 the oldest start (minute 0) is over an hour old.
+    nowMinute = 61;
+    await start(next, agent);
+  });
+});
+
+describe('catch-ups', () => {
+  it('writes the text, publishes it, and keeps the refresh cursor across writes', async () => {
+    const task = await create('Catch me up');
+    const agent = await session(task.id);
+    expect(await useCases.tasks.getCatchup(task.id)).toBeNull();
+
+    const written = await useCases.tasks.writeCatchup(task.id, '- decide X', agent);
+    expect(published.at(-1)).toEqual({ type: 'task.catchup', catchup: written });
+    expect(await useCases.tasks.getCatchup(task.id)).toEqual(written);
+    expect(written).toMatchObject({ text: '- decide X', updatedBy: agent });
+
+    const at = new Date().toISOString() as Timestamp;
+    const stored = await t.deps.repos.taskCatchups.find(task.id);
+    if (!stored) throw new Error('no catch-up stored');
+    await t.deps.repos.taskCatchups.save({
+      ...stored,
+      covers: { chats: { [agent]: at }, until: at, subtasks: {} },
+    });
+    await useCases.tasks.writeCatchup(task.id, 'new text', 'owner');
+    expect((await t.deps.repos.taskCatchups.find(task.id))?.covers).toEqual({
+      chats: { [agent]: at },
+      until: at,
+      subtasks: {},
+    });
+    expect((await useCases.tasks.getTask(task.id)).catchup?.text).toBe('new text');
+    await expect(useCases.tasks.writeCatchup(newTaskId(), 'x', 'owner')).rejects.toThrow();
+  });
+});
+
+describe('accounts of agents on another machine', () => {
+  it('leaves a new agent’s account to its machine, also when a hub session starts it', async () => {
+    await useCases.settings.updateSettings({ defaultAccount: 'a' });
+    const hub = await useCases.projects.getProject(projectId);
+    const macId = newProjectId();
+    await t.deps.repos.projects.insert({
+      ...hub,
+      id: macId,
+      path: '/mac/proj',
+      key: 'MC',
+      taskKey: 'MC',
+      machineId: 'mac',
+    });
+    const now = new Date().toISOString() as Timestamp;
+    await t.deps.repos.boards.insert({
+      id: newBoardId(),
+      projectId: macId,
+      createdAt: now,
+      updatedAt: now,
+    });
+    const chat = (project: ProjectId) =>
+      useCases.agents.createAgent(project, { agentId: newAgentId() });
+    expect((await chat(projectId)).agent.account).toBe('a');
+    expect((await chat(macId)).agent.account).toBeNull();
+
+    const task = (await useCases.tasks.createTask(macId, { id: newTaskId(), title: 'T' }, 'owner'))
+      .task;
+    const startBy = async (caller: AgentId, taskId: TaskId) =>
+      (
+        await useCases.taskSessions.startSession(
+          taskId,
+          { sessionId: newAgentId(), messageId: newMessageId() },
+          caller,
+          { account: 'a' },
+        )
+      ).agent.account;
+    expect(await startBy(await session(null, { account: 'a' }), task.id)).toBeNull();
+    const other = (await useCases.tasks.createTask(macId, { id: newTaskId(), title: 'U' }, 'owner'))
+      .task;
+    const macCaller = await session(null, { projectId: macId, account: 'a' });
+    expect(await startBy(macCaller, other.id)).toBe('a');
+  });
+});
+
+describe('closing a chat of a task', () => {
+  it('keeps the task open, and a message goes to an open chat before a closed one', async () => {
+    const task = await create('Task');
+    const at = (minute: number) => `2026-01-01T00:0${String(minute)}:00.000Z` as Timestamp;
+    const first = await session(task.id, { createdAt: at(1) });
+    const second = await session(task.id, { createdAt: at(2) });
+
+    const closed = await useCases.agents.closeChat(second);
+    expect(closed.closedAt).not.toBeNull();
+    expect((await useCases.tasks.getTask(task.id)).task.lifecycle).toBe('open');
+
+    // The closed chat was the preferred one: the open chat hears it, the closed one stays closed.
+    expect((await useCases.taskSessions.chatFor(task.id, second))?.id).toBe(first);
+    expect((await useCases.agents.getAgent(second)).closedAt).not.toBeNull();
+
+    // With no open chat left, the chat asked for reopens, and so does the newest one.
+    await useCases.agents.closeChat(first);
+    expect((await useCases.taskSessions.chatFor(task.id, first))?.id).toBe(first);
+    expect((await useCases.agents.getAgent(first)).closedAt).toBeNull();
+    await useCases.agents.closeChat(first);
+    expect((await useCases.taskSessions.chatFor(task.id, null))?.id).toBe(second);
+    expect((await useCases.agents.getAgent(second)).closedAt).toBeNull();
   });
 });

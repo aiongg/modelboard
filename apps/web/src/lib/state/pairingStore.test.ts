@@ -8,6 +8,7 @@ import { PairingStore } from './pairingStore.svelte.ts';
 const machine = (id: string, online = true): MachineSummary => ({
   id,
   name: id,
+  mode: 'instance',
   online,
   allowAgents: false,
 });
@@ -24,6 +25,8 @@ const setup = (initial: MachineSummary[]) => {
     },
     createPairingCode: () =>
       Promise.resolve({ code: 'ABCD-EFGH', expiresAt: '2030-01-01T00:00:00.000Z' }),
+    movePreview: () => Promise.reject(new Error('unused')),
+    move: () => Promise.reject(new Error('unused')),
   };
   const machines = new MachinesStore(gateway);
   return {
@@ -53,6 +56,8 @@ it('does not make a code when the machine list cannot be read', async () => {
     remove: () => Promise.resolve(),
     update: () => Promise.reject(new GatewayError('offline', true)),
     createPairingCode: create,
+    movePreview: () => Promise.reject(new Error('unused')),
+    move: () => Promise.reject(new Error('unused')),
   };
   const pairing = new PairingStore(gateway, new MachinesStore(gateway));
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -80,6 +85,8 @@ it('shows a new name only once the hub has taken it', async () => {
     remove: () => Promise.resolve(),
     update: updateMock,
     createPairingCode: () => Promise.reject(new Error('unused')),
+    movePreview: () => Promise.reject(new Error('unused')),
+    move: () => Promise.reject(new Error('unused')),
   };
   const machines = new MachinesStore(gateway);
   await machines.load();

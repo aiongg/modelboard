@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { RuntimeOutput } from './agent-runtime.ts';
-import { isHostTool, makeStopHook, userMessage } from './claude-agent-sdk-runtime.ts';
+import { forwardedResourceTools } from '../tools/resources.ts';
+import { forwardedTaskTools } from '../tools/tasks.ts';
+import { isHostTool, makeStopHook, sdkToolsFor, userMessage } from './claude-agent-sdk-runtime.ts';
 
 const stopInput = { hook_event_name: 'Stop' } as never;
 const run = async (block: boolean) => {
   const outputs: RuntimeOutput[] = [];
   const hook = makeStopHook(
-    () => (block ? { block: true, reason: 'End the turn with report()' } : { block: false }),
+    () =>
+      Promise.resolve(
+        block ? { block: true, reason: 'End the turn with report()' } : { block: false },
+      ),
     (o) => outputs.push(o),
     () => 'entry-1',
   );
@@ -34,6 +39,23 @@ describe('makeStopHook', () => {
     const { outputs, result } = await run(false);
     expect(result).toEqual({});
     expect(outputs).toEqual([]);
+  });
+});
+
+describe('sdkToolsFor', () => {
+  it('keeps the tools agents must not miss loaded, and defers the rest', () => {
+    const run = () => Promise.resolve({ text: '' });
+    const tools = sdkToolsFor([...forwardedResourceTools(run), ...forwardedTaskTools(run)]);
+    const loaded = tools
+      .filter((t) => t._meta?.['anthropic/alwaysLoad'] === true)
+      .map((t) => t.name);
+    expect(loaded.sort()).toEqual([
+      'close',
+      'resource_create',
+      'task_close',
+      'task_create',
+      'task_message',
+    ]);
   });
 });
 

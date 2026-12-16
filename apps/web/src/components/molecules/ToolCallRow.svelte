@@ -5,6 +5,7 @@
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import Wrench from '@lucide/svelte/icons/wrench';
   import { toolInputSummary } from '../../lib/core/toolSummary.ts';
+  import { toolLabel } from '../../lib/core/toolLabel.ts';
   import type { Step } from '../../lib/core/transcript.ts';
   import Icon from '../atoms/Icon.svelte';
   import Spinner from '../atoms/Spinner.svelte';
@@ -45,7 +46,11 @@
 {#if step.kind === 'tool' && step.subagent && loadStepEntries}
   <SubagentRow {step} subagent={step.subagent} {running} {loadStepEntries} onOpen={onOpenStep} />
 {:else}
-  <li class="step" class:failed>
+  <li
+    class="step"
+    class:failed
+    data-tool-use-id={step.kind === 'tool' ? step.toolUseId : undefined}
+  >
     <button
       type="button"
       class="row"
@@ -56,7 +61,9 @@
     >
       <span class="chevron" class:open={expanded}><Icon icon={ChevronRight} size={12} /></span>
       <span class="kind"><Icon icon={step.kind === 'tool' ? Wrench : Brain} size={13} /></span>
-      <span class="name">{step.kind === 'tool' ? step.name : 'Thinking'}</span>
+      <span class="name" title={step.kind === 'tool' ? step.name : undefined}>
+        {step.kind === 'tool' ? toolLabel(step.name) : 'Thinking'}
+      </span>
       <span class="summary">{step.kind === 'tool' ? summary : step.text}</span>
       {#if inProgress}
         <Spinner size={11} label="Running" />

@@ -1,18 +1,31 @@
 <script lang="ts">
   import Archive from '@lucide/svelte/icons/archive';
-  import TextSearch from '@lucide/svelte/icons/text-search';
-  import LayoutGrid from '@lucide/svelte/icons/layout-grid';
+  import ChartColumn from '@lucide/svelte/icons/chart-column';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import House from '@lucide/svelte/icons/house';
+  import LogOut from '@lucide/svelte/icons/log-out';
   import Plus from '@lucide/svelte/icons/plus';
+  import Search from '@lucide/svelte/icons/search';
+  import Settings from '@lucide/svelte/icons/settings';
   import type { ProjectId } from '@modelboard/shared';
-  import type { Snippet } from 'svelte';
+  import type { Component } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
+  import { DRAG_SCROLL_ATTR } from '../../lib/actions/boardDrag.ts';
+  import { NAV_PIN_ATTR, NAV_PINS_ATTR, NAV_REST_ATTR } from '../../lib/actions/navPinDrop.ts';
+  import { splitOlder } from '../../lib/core/homeList.ts';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
   import TextInput from '../atoms/TextInput.svelte';
   import NavItemRow from '../molecules/NavItemRow.svelte';
   import CardHitRow from '../molecules/CardHitRow.svelte';
+  import PassageHitRow from '../molecules/PassageHitRow.svelte';
   import ProjectFilter from '../molecules/ProjectFilter.svelte';
-  import type { NavItemView, ProjectOptionView, SearchResultView } from '../types.ts';
+  import type {
+    NavItemView,
+    NavPinDragView,
+    ProjectOptionView,
+    SearchResultView,
+  } from '../types.ts';
 
   interface Props {
     /** The board is on screen. */
@@ -31,29 +44,38 @@
     onProjectFilter: (id: ProjectId | null) => void;
     /** Pinned tasks and chats, above a divider. */
     pinned: readonly NavItemView[];
-    /** The other open tasks and chats, latest activity first. */
+    /**
+     * The other open tasks and chats, latest activity first; those idle for a day fold under
+     * "Older".
+     */
     rest: readonly NavItemView[];
+    /** The "Older" fold is open. */
+    olderOpen: boolean;
+    onOlderOpen: (open: boolean) => void;
     /** Matches of a search, shown instead of the lists while the query is not empty. */
     results: readonly SearchResultView[];
     /** The server has not answered the search yet. */
     searchPending?: boolean;
     onSelect: (item: NavItemView) => void;
-    /** A search result was picked: a row opens its task or chat, a card its task. */
+    /** A search result was picked: a row opens its task or chat, a card its task, a passage its chat. */
     onSelectResult: (result: SearchResultView) => void;
-    /** Searches the text of earlier chats for the query. */
-    onSearchChatText: (query: string) => void;
     onBoard: () => void;
     onNew: () => void;
     onClosed: () => void;
-    /** Makes each row draggable, e.g. onto the board. */
+    onUsage: () => void;
+    onSettings: () => void;
+    /** Marks Settings: Claude Code deletes chat history early. */
+    settingsWarning: boolean;
+    onLogOut: () => void;
+    /** Makes each row draggable: into or out of the pinned group, or onto the board. */
     dragRow?: ((item: NavItemView) => Attachment<HTMLElement>) | undefined;
+    /** A row being dragged, and where it would land. */
+    pinDrag?: NavPinDragView | null;
     /**
-     * Small screens' home: the whole list scrolls as one, rows are finger-sized, the project
-     * filter opens as a sheet, and there is no board.
+     * Small screens' home: the search row stays at the top with "+" beside it, rows are
+     * finger-sized, the project filter opens as a sheet, and there is no board.
      */
     compact?: boolean;
-    /** Below Closed: settings and the other pages. */
-    footer: Snippet;
     /** The search field, for focusing it with `/` or Mod+K. */
     searchElement?: HTMLInputElement | undefined;
   }
@@ -70,21 +92,41 @@
     onProjectFilter,
     pinned,
     rest,
+    olderOpen,
+    onOlderOpen,
     results,
     searchPending = false,
     onSelect,
     onSelectResult,
-    onSearchChatText,
     onBoard,
     onNew,
     onClosed,
+    onUsage,
+    onSettings,
+    settingsWarning,
+    onLogOut,
     dragRow,
+    pinDrag = null,
     compact = false,
-    footer,
     searchElement = $bindable(),
   }: Props = $props();
 
   const searching = $derived(query.trim() !== '');
+
+  // Rows cross into "Older" as time passes, not only when the list changes.
+  let now = $state(Date.now());
+  $effect(() => {
+    const timer = setInterval(() => {
+      now = Date.now();
+    }, 60_000);
+    return () => {
+      clearInterval(timer);
+    };
+  });
+  const split = $derived(splitOlder(rest, now));
+
+  const dropAt = $derived(pinDrag?.drop?.kind === 'pin' ? pinDrag.drop.at : null);
+  const unpinning = $derived(pinDrag?.drop?.kind === 'unpin');
 
   function onSearchKeydown(event: KeyboardEvent) {
     if (event.key === 'Escape' && query !== '') {
@@ -112,29 +154,74 @@
   />
 {/snippet}
 
-<nav class="nav" class:compact aria-label="Tasks and chats">
-  <div class="top">
-    {#if !compact}
+{#snippet link(
+  icon: Component,
+  label: string,
+  onclick: () => void,
+  current = false,
+  warning = false,
+)}
+  <button
+    type="button"
+    class="link"
+    class:current
+    aria-current={current ? 'page' : undefined}
+    {onclick}
+  >
+    <span class="link-icon"><Icon {icon} size={compact ? 20 : 16} /></span>
+    <span class="link-label">{label}</span>
+    {#if warning}
+      <span class="warning-dot" title="Claude Code deletes chat history early"></span>
+    {/if}
+  </button>
+{/snippet}
+
+<nav
+  class="nav"
+  class:compact
+  aria-label="Tasks and chats"
+  {...compact ? { [DRAG_SCROLL_ATTR]: '' } : {}}
+>
+  {#if !compact}
+    <div class="top">
       <!-- The shell's side nav toggle sits in this space. -->
       <span class="toggle-space"></span>
-    {/if}
+      <button
+        type="button"
+        class="board"
+        class:current={onBoardPage}
+        aria-current={onBoardPage ? 'page' : undefined}
+        onclick={onBoard}
+      >
+        <Icon icon={House} size={16} />
+        Board
+      </button>
+      <span class="spacer"></span>
+      <IconButton icon={Plus} label="New" size="sm" onclick={onNew} />
+    </div>
+  {/if}
+
+  <div class="find">
     <ProjectFilter {projects} value={projectFilter} onChange={onProjectFilter} sheet={compact} />
-    <span class="spacer"></span>
-    <IconButton icon={Plus} label="New" size={compact ? 'md' : 'sm'} onclick={onNew} />
+    <span class="search">
+      <span class="search-icon"><Icon icon={Search} size={16} /></span>
+      <TextInput
+        type="search"
+        placeholder={searchHint ? `Search  ${searchHint}` : 'Search'}
+        aria-label="Search everything"
+        bind:element={searchElement}
+        bind:value={() => query, onQuery}
+        onkeydown={onSearchKeydown}
+      />
+    </span>
+    {#if compact}
+      <span class="new" style:--touch-min="48px">
+        <IconButton icon={Plus} label="New" size="md" onclick={onNew} />
+      </span>
+    {/if}
   </div>
 
-  <div class="search">
-    <TextInput
-      type="search"
-      placeholder={searchHint ? `Search  ${searchHint}` : 'Search'}
-      aria-label="Search tasks and chats"
-      bind:element={searchElement}
-      bind:value={() => query, onQuery}
-      onkeydown={onSearchKeydown}
-    />
-  </div>
-
-  <div class="lists">
+  <div class="lists" {...compact ? {} : { [DRAG_SCROLL_ATTR]: '' }}>
     {#if searching}
       <section class="section">
         <h2 class="heading label">Results</h2>
@@ -145,15 +232,25 @@
                 <CardHitRow
                   projectKey={result.projectKey}
                   color={result.color}
-                  number={result.number}
+                  path={result.path}
                   title={result.title}
                   snippet={result.snippet}
                   onSelect={() => {
                     onSelectResult(result);
                   }}
                 />
+              {:else if result.kind === 'passage'}
+                <PassageHitRow
+                  title={result.title}
+                  runs={result.runs}
+                  touch={compact}
+                  onSelect={() => {
+                    onSelectResult(result);
+                  }}
+                />
               {:else}
                 <NavItemRow
+                  showKind
                   item={result.item}
                   snippet={result.snippet}
                   current={result.item.id === currentId}
@@ -169,55 +266,60 @@
         {:else}
           <p class="empty">{searchPending ? 'Searching…' : 'Nothing matches.'}</p>
         {/if}
-        <button
-          type="button"
-          class="chat-text"
-          onclick={() => {
-            onSearchChatText(query.trim());
-          }}
-        >
-          <Icon icon={TextSearch} size={14} />
-          <span class="chat-text-label">Search chat text for “{query.trim()}”</span>
-        </button>
       </section>
     {:else}
-      {#if pinned.length > 0 || rest.length > 0}
-        <div class="rows">
-          {#each pinned as item (item.id)}{@render row(item)}{/each}
-          {#if pinned.length > 0 && rest.length > 0}<hr class="divider" />{/if}
-          {#each rest as item (item.id)}{@render row(item)}{/each}
+      <div class="rows">
+        {#if pinned.length > 0 || pinDrag !== null}
+          <div class="pins" {...{ [NAV_PINS_ATTR]: '' }}>
+            {#each pinned as item, i (item.id)}
+              {#if dropAt === i}<span class="drop-gap"></span>{/if}
+              <div class:lifted={pinDrag?.dragged === item.id} {...{ [NAV_PIN_ATTR]: '' }}>
+                {@render row(item)}
+              </div>
+            {/each}
+            {#if pinned.length === 0}
+              <p class="drop-zone" class:over={dropAt !== null}>Drop here to pin</p>
+            {:else if dropAt === pinned.length}
+              <span class="drop-gap"></span>
+            {/if}
+            {#if pinned.length > 0 && rest.length > 0}<hr class="divider" />{/if}
+          </div>
+        {/if}
+        <div class="rest" class:over={unpinning} {...{ [NAV_REST_ATTR]: '' }}>
+          {#each split.recent as item (item.id)}
+            <div class:lifted={pinDrag?.dragged === item.id}>{@render row(item)}</div>
+          {/each}
+          {#if pinned.length === 0 && rest.length === 0}
+            <p class="empty">No open tasks here.</p>
+          {/if}
+          {#if split.older.length > 0}
+            <button
+              type="button"
+              class="link fold"
+              class:open={olderOpen}
+              aria-expanded={olderOpen}
+              onclick={() => {
+                onOlderOpen(!olderOpen);
+              }}
+            >
+              <span class="link-icon chevron"><Icon icon={ChevronRight} size={16} /></span>
+              <span class="link-label">Older · {split.older.length}</span>
+            </button>
+            {#if olderOpen}
+              {#each split.older as item (item.id)}
+                <div class:lifted={pinDrag?.dragged === item.id}>{@render row(item)}</div>
+              {/each}
+            {/if}
+          {/if}
         </div>
-      {:else}
-        <p class="empty">No open tasks here.</p>
-      {/if}
+        <hr class="divider" />
+        {@render link(Archive, 'Closed tasks', onClosed, onClosedPage)}
+        {@render link(ChartColumn, 'Usage', onUsage)}
+        {@render link(Settings, 'Settings', onSettings, false, settingsWarning)}
+        {@render link(LogOut, 'Log out', onLogOut)}
+      </div>
     {/if}
   </div>
-
-  <footer class="footer">
-    {#if !compact}
-      <button
-        type="button"
-        class="link"
-        class:current={onBoardPage}
-        aria-current={onBoardPage ? 'page' : undefined}
-        onclick={onBoard}
-      >
-        <Icon icon={LayoutGrid} size={16} />
-        Board
-      </button>
-    {/if}
-    <button
-      type="button"
-      class="link"
-      class:current={onClosedPage}
-      aria-current={onClosedPage ? 'page' : undefined}
-      onclick={onClosed}
-    >
-      <Icon icon={Archive} size={16} />
-      Closed
-    </button>
-    {@render footer()}
-  </footer>
 </nav>
 
 <style>
@@ -228,15 +330,18 @@
     min-height: 0;
   }
 
-  /* A phone's home: one scroll, the top row stays. */
+  /* A phone's home: one scroll, the search row stays. */
   .nav.compact {
     overflow-y: auto;
+    /* The sticky search row; a drag scrolls up from below it. */
+    scroll-padding-top: calc(48px + 2 * var(--space-1));
   }
 
-  .nav.compact .top {
+  .nav.compact .find {
     position: sticky;
     top: 0;
     z-index: 1;
+    padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
     background: var(--color-surface);
   }
 
@@ -264,18 +369,93 @@
     flex: 1;
   }
 
-  .link {
-    display: flex;
+  .board {
+    display: inline-flex;
     align-items: center;
     gap: var(--space-2);
-    min-height: var(--control-size-sm);
+    height: var(--control-size-sm);
     padding: 0 var(--space-2);
     border: 0;
     border-radius: var(--radius-sm);
     background: transparent;
     color: var(--color-ink);
-    font-size: var(--text-sm);
+    font-size: var(--text-chat);
+    font-weight: var(--weight-medium);
     cursor: pointer;
+  }
+
+  .board:hover {
+    background: var(--color-surface-hover);
+  }
+
+  .board.current {
+    background: var(--color-surface-active);
+  }
+
+  .find {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-3) var(--space-2);
+  }
+
+  .search {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .search-icon {
+    position: absolute;
+    top: 50%;
+    left: var(--space-3);
+    display: inline-flex;
+    color: var(--color-ink-muted);
+    pointer-events: none;
+    transform: translateY(-50%);
+  }
+
+  .search :global(.input) {
+    height: var(--control-size-sm);
+    padding-left: calc(var(--space-3) + 16px + var(--space-2));
+    border-color: var(--color-border-strong);
+    border-radius: var(--radius-md);
+  }
+
+  .compact .search :global(.input) {
+    height: 48px;
+  }
+
+  .search :global(.input:focus) {
+    border-color: var(--color-accent);
+    outline: none;
+  }
+
+  .new {
+    display: inline-flex;
+    flex: none;
+  }
+
+  .link {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    min-height: 32px;
+    padding: var(--space-1) var(--space-2);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--color-ink);
+    font-size: var(--text-chat);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .compact .link {
+    min-height: 48px;
   }
 
   .link:hover {
@@ -286,47 +466,53 @@
     background: var(--color-surface-active);
   }
 
-  .chat-text {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    width: 100%;
-    min-height: 32px;
-    padding: var(--space-1) var(--space-2);
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
+  .link-icon {
+    display: inline-flex;
+    flex: none;
+    justify-content: center;
+    width: 16px;
     color: var(--color-ink-muted);
-    font-size: var(--text-sm);
-    text-align: left;
-    cursor: pointer;
   }
 
-  .chat-text:hover {
-    background: var(--color-surface-hover);
-    color: var(--color-ink);
+  .compact .link-icon {
+    width: 20px;
   }
 
-  .chat-text-label {
+  .link-label {
+    flex: 1;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .search {
+  .fold {
+    color: var(--color-ink-muted);
+  }
+
+  .chevron {
+    transition: rotate 120ms var(--ease-out);
+  }
+
+  .fold.open .chevron {
+    rotate: 90deg;
+  }
+
+  .warning-dot {
     flex: none;
-    padding: var(--space-3) var(--space-3) var(--space-2);
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--color-warning);
   }
 
   .lists {
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: var(--space-2) var(--space-2) var(--space-4);
+    padding: var(--space-1) var(--space-2) calc(var(--space-4) + var(--safe-bottom));
   }
 
   .section {
@@ -338,7 +524,7 @@
   .heading {
     margin: 0;
     color: var(--color-ink-muted);
-    font-size: var(--text-xs);
+    font-size: var(--text-chat);
     font-weight: var(--weight-medium);
     letter-spacing: 0.04em;
     text-transform: uppercase;
@@ -353,7 +539,68 @@
     flex-direction: column;
   }
 
+  .pins,
+  .rest {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .rest {
+    border-radius: var(--radius-sm);
+    transition: background-color 120ms var(--ease-out);
+  }
+
+  /* A pinned row dropped here unpins. */
+  .rest.over {
+    background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+  }
+
+  .lifted {
+    opacity: 0.35;
+  }
+
+  /*
+   * A row's room at the drop position, under the finger or pointer, so the rows around it move
+   * apart while the dragged row covers it.
+   */
+  .drop-gap {
+    display: flex;
+    flex: none;
+    align-items: center;
+    height: 32px;
+    padding: 0 var(--space-2);
+  }
+
+  .compact .drop-gap {
+    height: 48px;
+  }
+
+  .drop-gap::before {
+    content: '';
+    flex: 1;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--color-accent);
+  }
+
+  .drop-zone {
+    margin: var(--space-1) 0;
+    padding: var(--space-3);
+    border: 1px dashed var(--color-border-strong);
+    border-radius: var(--radius-md);
+    color: var(--color-ink-muted);
+    font-size: var(--text-chat);
+    text-align: center;
+  }
+
+  .drop-zone.over {
+    border-color: var(--color-accent);
+    background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+    color: var(--color-ink);
+  }
+
   .divider {
+    flex: none;
     width: calc(100% - 2 * var(--space-2));
     margin: var(--space-1) var(--space-2);
     border: 0;
@@ -364,16 +611,6 @@
     margin: 0;
     padding: var(--space-1) var(--space-2);
     color: var(--color-ink-muted);
-    font-size: var(--text-sm);
-  }
-
-  .footer {
-    display: flex;
-    flex: none;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-    padding: var(--space-2) var(--space-2) calc(var(--space-2) + var(--safe-bottom));
-    border-top: 1px solid var(--color-border);
+    font-size: var(--text-chat);
   }
 </style>

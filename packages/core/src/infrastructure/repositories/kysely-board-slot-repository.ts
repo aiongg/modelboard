@@ -20,7 +20,7 @@ export class KyselyBoardSlotRepository implements BoardSlotRepository {
     return rows.flatMap((row) => {
       const parsed = BoardSlot.safeParse({
         index: row.slot_index,
-        ref: { kind: row.kind, id: row.ref_id, machine: row.machine_id },
+        ref: { kind: row.kind, id: row.ref_id },
       });
       return parsed.success ? [parsed.data] : [];
     });
@@ -42,7 +42,7 @@ export class KyselyBoardSlotRepository implements BoardSlotRepository {
           slot_index: s.index,
           kind: s.ref.kind,
           ref_id: s.ref.id,
-          machine_id: s.ref.machine,
+          machine_id: null,
         })),
       )
       .execute();
@@ -53,17 +53,17 @@ export class KyselyBoardSlotRepository implements BoardSlotRepository {
     const [result] = await this.db
       .deleteFrom('board_slots')
       .where((eb) =>
-        eb.or(
-          refs.map((r) =>
-            eb.and([
-              eb('kind', '=', r.kind),
-              eb('ref_id', '=', r.id),
-              r.machine === null ? eb('machine_id', 'is', null) : eb('machine_id', '=', r.machine),
-            ]),
-          ),
-        ),
+        eb.or(refs.map((r) => eb.and([eb('kind', '=', r.kind), eb('ref_id', '=', r.id)]))),
       )
       .execute();
     return Number(result?.numDeletedRows ?? 0);
+  }
+
+  async clearMachine(machineId: string): Promise<void> {
+    await this.db
+      .updateTable('board_slots')
+      .set({ machine_id: null })
+      .where('machine_id', '=', machineId)
+      .execute();
   }
 }

@@ -13,6 +13,7 @@ import type {
   Agent,
   BoardSlot,
   MessageSource,
+  Project,
   ProjectEvent,
   ProjectId,
   StartTaskSessionInput,
@@ -32,15 +33,17 @@ import type { CoreDeps } from './deps.ts';
 
 const isSession = (actor: Actor): actor is AgentId => AgentId.safeParse(actor).success;
 
-/** Sub-tasks agents may start in one tree without the owner (design §4.5). */
-export const STARTED_PER_TREE_MAX = 50;
+/** Sub-tasks agents may start in one tree in any rolling hour without the owner (design §4.5). */
+export const STARTS_PER_TREE_PER_HOUR = 20;
 
-/** An agent's start would pass `STARTED_PER_TREE_MAX`. */
+const HOUR_MS = 60 * 60 * 1000;
+
+/** An agent's start would pass `STARTS_PER_TREE_PER_HOUR`. */
 export class SessionLimitError extends InvalidInputError {
   constructor() {
     super(
-      `${String(STARTED_PER_TREE_MAX)} tasks of this tree have started already; ask the owner ` +
-        '(kind approval) to start more',
+      `${String(STARTS_PER_TREE_PER_HOUR)} tasks of this tree started in the last hour; wait, ` +
+        'or ask the owner (kind approval) to start more',
     );
     this.name = 'SessionLimitError';
   }
@@ -64,18 +67,33 @@ const budgetKey = (byId: ReadonlyMap<TaskId, Task>, id: TaskId): string => {
     : task.id;
 };
 
-/** Throws when an agent's start of a task's first session would pass the tree's budget. */
-const checkBudget = async (r: Repositories, task: Task, actor: Actor): Promise<void> => {
+/** Throws when an agent's start of a task's first session would pass the tree's hourly rate. */
+const checkBudget = async (
+  r: Repositories,
+  task: Task,
+  actor: Actor,
+  now: Timestamp,
+): Promise<void> => {
   if (!isSession(actor)) return;
   const tasks = await r.tasks.listByProject(task.projectId, 'all');
   const sessions = await r.agents.listByTasks(tasks.map((t) => t.id));
   const byId = new Map(tasks.map((t) => [t.id, t]));
   const key = budgetKey(byId, task.id);
-  const started = new Set(sessions.flatMap((s) => (s.taskId ? [s.taskId] : [])));
+  // A task's start is the creation of its first session.
+  const firstStart = new Map<TaskId, number>();
+  for (const s of sessions) {
+    if (!s.taskId) continue;
+    const at = Date.parse(s.createdAt);
+    const seen = firstStart.get(s.taskId);
+    if (seen === undefined || at < seen) firstStart.set(s.taskId, at);
+  }
+  const since = Date.parse(now) - HOUR_MS;
   let count = 0;
   // The top of the tree is not one of its sub-tasks.
-  for (const id of started) if (id !== key && budgetKey(byId, id) === key) count++;
-  if (count >= STARTED_PER_TREE_MAX) throw new SessionLimitError();
+  for (const [id, at] of firstStart) {
+    if (id !== key && at > since && budgetKey(byId, id) === key) count++;
+  }
+  if (count >= STARTS_PER_TREE_PER_HOUR) throw new SessionLimitError();
 };
 
 /**
@@ -175,11 +193,11 @@ export const makeTaskSessionUseCases = ({
   const keysOf = async (tasks: readonly Task[]): Promise<Map<ProjectId, string>> => {
     const ids = [...new Set(tasks.map((t) => t.projectId))];
     const projects = await Promise.all(ids.map((id) => repos.projects.findById(id)));
-    return new Map(projects.flatMap((p) => (p ? [[p.id, p.key] as const] : [])));
+    return new Map(projects.flatMap((p) => (p ? [[p.id, p.taskKey] as const] : [])));
   };
 
   const refOf = (keys: ReadonlyMap<ProjectId, string>, task: Task): TaskRef => ({
-    key: taskKey(keys.get(task.projectId) ?? '?', task.number),
+    key: taskKey(keys.get(task.projectId) ?? '?', task),
     title: task.title,
     lifecycle: task.lifecycle,
     state: task.state,
@@ -199,15 +217,17 @@ export const makeTaskSessionUseCases = ({
     forSession?: AgentId,
     handoffFrom?: AgentId,
   ): Promise<string> => {
-    const [task, cards, asks, children, dependencies, sessions, journal] = await Promise.all([
-      repos.tasks.findById(id),
-      repos.items.listByTasks([id]),
-      repos.asks.listByTasks([id], false),
-      repos.tasks.listChildren([id]),
-      repos.taskDependencies.listByTasks([id]),
-      repos.agents.listByTasks([id]),
-      forNewSession ? repos.taskEvents.listByTask(id, TASK_JOURNAL_PAGE) : Promise.resolve([]),
-    ]);
+    const [task, cards, asks, children, dependencies, sessions, journal, catchup] =
+      await Promise.all([
+        repos.tasks.findById(id),
+        repos.items.listByTasks([id]),
+        repos.asks.listByTasks([id], false),
+        repos.tasks.listChildren([id]),
+        repos.taskDependencies.listByTasks([id]),
+        repos.agents.listByTasks([id]),
+        forNewSession ? repos.taskEvents.listByTask(id, TASK_JOURNAL_PAGE) : Promise.resolve([]),
+        repos.taskCatchups.find(id),
+      ]);
     if (!task) throw new NotFoundError('task', id);
     const related = await repos.tasks.findByIds([
       ...new Set([
@@ -245,6 +265,15 @@ export const makeTaskSessionUseCases = ({
         );
     const after = (at: Timestamp | null): boolean =>
       at !== null && (previous === undefined || at > previous.createdAt);
+    // A handoff is a journal line; tasks that handed off before keep their handoff cards.
+    const handoffLine = [...journal]
+      .reverse()
+      .find(
+        (e) =>
+          e.type === 'session_ended' &&
+          (handoffFrom === undefined || e.actor === handoffFrom) &&
+          HandoffData.safeParse(e.payload).success,
+      );
     const handoffCard = [...cards]
       .reverse()
       .find(
@@ -263,7 +292,7 @@ export const makeTaskSessionUseCases = ({
     return composeTaskPacket(
       {
         task,
-        key: taskKey(keys.get(task.projectId) ?? '?', task.number),
+        key: taskKey(keys.get(task.projectId) ?? '?', task),
         brief: brief?.kind === 'note' ? brief.data.text : null,
         briefAuthor: brief?.sourceSessionId ?? null,
         parent: parent ? refOf(keys, parent) : null,
@@ -276,8 +305,13 @@ export const makeTaskSessionUseCases = ({
           return t ? [refOf(keys, t)] : [];
         }),
         since: previous ? { answers: asks.filter((a) => after(a.answeredAt)), messages } : null,
-        handoff:
-          handoffCard?.kind === 'handoff'
+        handoff: handoffLine
+          ? {
+              ...HandoffData.parse(handoffLine.payload),
+              author: AgentId.safeParse(handoffLine.actor).success ? handoffLine.actor : null,
+              cardId: handoffLine.id,
+            }
+          : handoffCard?.kind === 'handoff'
             ? {
                 ...HandoffData.parse(handoffCard.data),
                 author: handoffCard.sourceSessionId,
@@ -285,6 +319,7 @@ export const makeTaskSessionUseCases = ({
               }
             : null,
         note,
+        catchup: catchup?.text ?? '',
       },
       forNewSession,
     );
@@ -292,19 +327,26 @@ export const makeTaskSessionUseCases = ({
 
   /**
    * The chat a message to task `id` goes to: `preferred` (the chat that created the sub-task,
-   * asked, or took part in the exchange) or the chat that continued it, reopened when it was
-   * closed; when `preferred` is null or not a chat of the task, the newest open chat
-   * (`latestSession`). Undefined when the task has no session.
+   * asked, or took part in the exchange) or the chat that continued it. A closed one is not
+   * picked while another chat of the task is open: the newest open chat (`latestSession`) hears
+   * it instead. When the task has no open chat, the closed one is reopened. When `preferred` is
+   * null or not a chat of the task, it is the newest open chat, else the newest. Undefined when
+   * the task has no session.
    */
   const chatFor = async (id: TaskId, preferred: AgentId | null): Promise<Agent | undefined> => {
     const sessions = await repos.agents.listByTasks([id]);
-    const chat = preferred === null ? undefined : continuationOf(sessions, preferred);
-    if (!chat) return latestSession(sessions);
+    const chat =
+      (preferred === null ? undefined : continuationOf(sessions, preferred)) ??
+      latestSession(sessions);
+    if (chat === undefined) return undefined;
     if (chat.closedAt === null) return chat;
     const reopened = await tx.run(async (r: Repositories) => {
-      const current = continuationOf(await r.agents.listByTasks([id]), chat.id);
+      const all = await r.agents.listByTasks([id]);
+      const current = continuationOf(all, chat.id);
       if (!current) return undefined;
       if (current.closedAt === null) return { agent: current, changed: false };
+      const open = latestSession(all);
+      if (open?.closedAt === null) return { agent: open, changed: false };
       const now = clock.now();
       await r.agents.setClosed(current.id, null, now);
       return { agent: { ...current, closedAt: null, updatedAt: now }, changed: true };
@@ -351,6 +393,22 @@ export const makeTaskSessionUseCases = ({
     if (last) return last.chat;
     if (ownTask?.requesterId === to && isSession(ownTask.createdBy)) return ownTask.createdBy;
     return null;
+  };
+
+  /**
+   * A calling session's account, which a session it starts gets; none when the caller runs on
+   * another computer than `project`, whose accounts are that machine's own.
+   */
+  const carriedAccount = async (
+    account: Agent['account'] | undefined,
+    actor: Actor,
+    project: Project,
+  ): Promise<Agent['account'] | undefined> => {
+    if (account === undefined || !isSession(actor)) return account;
+    const caller = await repos.agents.findById(actor);
+    if (!caller || caller.projectId === project.id) return account;
+    const callerProject = await repos.projects.findById(caller.projectId);
+    return callerProject?.machineId === project.machineId ? account : undefined;
   };
 
   return {
@@ -408,11 +466,13 @@ export const makeTaskSessionUseCases = ({
       const text = await packet(id, true, note, undefined, input.handoffFrom);
       const model = input.model ?? defaults.model ?? from?.model ?? settings.defaultModel;
       const effort = input.effort ?? defaults.effort ?? from?.effort ?? settings.defaultEffort;
+      const project = await repos.projects.findById(task.projectId);
+      if (!project) throw new NotFoundError('project', task.projectId);
       const account =
         input.account ??
-        defaults.account ??
+        (await carriedAccount(defaults.account, actor, project)) ??
         from?.account ??
-        (await resolveDefaultAccount(settings, accounts));
+        (await resolveDefaultAccount(settings, accounts, project));
 
       const { agent, out } = await tx.run(async (r) => {
         const out: [ProjectId, ProjectEvent][] = [];
@@ -425,8 +485,8 @@ export const makeTaskSessionUseCases = ({
         else if (actor !== 'owner' && current.length > 0) {
           throw new ConflictError('task', id, 'it has a session already; send it a message');
         }
-        if (current.length === 0) await checkBudget(r, task, actor);
         const now = clock.now();
+        if (current.length === 0) await checkBudget(r, task, actor, now);
         if (from) {
           await r.agents.setClosed(from.id, now, now);
           out.push([
@@ -529,17 +589,11 @@ export const makeTaskSessionUseCases = ({
         // The chat's board tile becomes the task's: the chat row is gone from the feed.
         const current = await r.boardSlots.list();
         let slots: BoardSlot[] | null = null;
-        if (
-          current.some(
-            (s) => s.ref.kind === 'chat' && s.ref.id === agentId && s.ref.machine === null,
-          )
-        ) {
-          const hasTask = current.some(
-            (s) => s.ref.kind === 'task' && s.ref.id === id && s.ref.machine === null,
-          );
+        if (current.some((s) => s.ref.kind === 'chat' && s.ref.id === agentId)) {
+          const hasTask = current.some((s) => s.ref.kind === 'task' && s.ref.id === id);
           slots = current.flatMap((s): BoardSlot[] => {
-            if (s.ref.kind !== 'chat' || s.ref.id !== agentId || s.ref.machine !== null) return [s];
-            return hasTask ? [] : [{ index: s.index, ref: { kind: 'task', id, machine: null } }];
+            if (s.ref.kind !== 'chat' || s.ref.id !== agentId) return [s];
+            return hasTask ? [] : [{ index: s.index, ref: { kind: 'task', id } }];
           });
           await r.boardSlots.replaceAll(slots);
         }

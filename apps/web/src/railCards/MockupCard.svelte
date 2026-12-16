@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { MockupItem } from '@modelboard/shared';
-  import type { RailCardProps } from './types.ts';
 
-  let { card }: RailCardProps<MockupItem> = $props();
+  /** Takes no rail context, so the large view over the chat (`MockupFull`) shows it too. */
+  let { card }: { card: MockupItem } = $props();
 
   let frame: HTMLIFrameElement | undefined = $state();
 

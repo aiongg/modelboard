@@ -204,12 +204,17 @@ export interface LegacyPruneResult {
  * after the migration) become marks first, and user messages are tied to their file lines. Safe
  * to run again; a second run changes nothing.
  */
-export const pruneLegacyEntries = async (deps: LegacyPruneDeps): Promise<LegacyPruneResult> => {
+export const pruneLegacyEntries = async (
+  deps: LegacyPruneDeps,
+  /** Agents to leave to another host: those of a runner-mode machine. */
+  skip?: (agentId: AgentId) => Promise<boolean>,
+): Promise<LegacyPruneResult> => {
   const { repos, logger } = deps;
   const result: LegacyPruneResult = { agents: 0, deleted: 0, kept: 0, matched: 0, moved: 0 };
   const cache = newRetentionCache();
   for (const agentId of await repos.legacyEntries.agentIdsWithEntries()) {
     try {
+      if (await skip?.(agentId)) continue;
       const one = await pruneLegacyAgent(deps, agentId, cache);
       if (!one) continue;
       result.agents++;

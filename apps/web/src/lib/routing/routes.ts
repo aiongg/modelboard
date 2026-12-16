@@ -1,5 +1,6 @@
 import {
   AgentId,
+  EntryId,
   HistoryConversationId,
   ItemId,
   MachineId,
@@ -13,6 +14,7 @@ export const SETTINGS_SECTIONS = [
   'idle',
   'board',
   'projects',
+  'mcp',
   'machines',
   'notifications',
 ] as const;
@@ -38,8 +40,6 @@ export type Route =
       /** The section open; null for the list of sections. */
       readonly section: SettingsSection | null;
     }
-  /** Search over earlier Claude conversations, lying over the page it was opened from. */
-  | { readonly kind: 'history' }
   /** Token use and API-equivalent cost over time, lying over the page it was opened from. */
   | { readonly kind: 'usage' }
   /** One earlier conversation; `at` is the chunk to show first. */
@@ -53,22 +53,16 @@ export type Route =
   | { readonly kind: 'not_found'; readonly path: string };
 
 /** Routes that lie over the page they were opened from, which stays mounted beneath. */
-export type OverlayRoute = Extract<
-  Route,
-  { kind: 'settings' | 'history' | 'historyReader' | 'usage' }
->;
+export type OverlayRoute = Extract<Route, { kind: 'settings' | 'historyReader' | 'usage' }>;
 
 export const isOverlayRoute = (route: Route): route is OverlayRoute =>
-  route.kind === 'settings' ||
-  route.kind === 'history' ||
-  route.kind === 'historyReader' ||
-  route.kind === 'usage';
+  route.kind === 'settings' || route.kind === 'historyReader' || route.kind === 'usage';
 
 /** The machine segment of a history path that names this instance. */
 const THIS_MACHINE = '-';
 
 const historyRoute = (pathname: string, segments: readonly string[]): Route => {
-  if (segments.length === 1) return { kind: 'history' };
+  if (segments.length === 1) return { kind: 'legacy' };
   const [, machineSegment, id, at] = segments;
   const machine = machineSegment === THIS_MACHINE ? null : MachineId.safeParse(machineSegment);
   const conversation = HistoryConversationId.safeParse(id);
@@ -108,7 +102,7 @@ const ITEM_SEGMENTS = new Set(['n', 'g', 'f', 'd']);
 export const currentPath = (pathname: string): string =>
   pathname.startsWith('/w/') ? `/p/${pathname.slice('/w/'.length)}` : pathname;
 
-/** `/t/:taskId`, `/c/:agentId`, `/new`, `/closed`, `/history`, `/history/:machine/:conversationId/:seq?` (machine `-` is this instance), `/usage`, `/`, `/settings/:section?`, `/p/:projectId/settings/:section?` and `/p/:projectId/a/:agentId`; ids are UUIDs. The old tabs and item routes (`/chats`, `/chat`, `/files`, `/p/:projectId`, its tabs and `…/n|g|f|d/:itemId`) parse as `legacy`. */
+/** `/t/:taskId`, `/c/:agentId`, `/new`, `/closed`, `/history/:machine/:conversationId/:seq?` (machine `-` is this instance), `/usage`, `/`, `/settings/:section?`, `/p/:projectId/settings/:section?` and `/p/:projectId/a/:agentId`; ids are UUIDs. The old tabs and item routes (`/chats`, `/chat`, `/files`, `/p/:projectId`, its tabs and `…/n|g|f|d/:itemId`) parse as `legacy`. */
 export const parseRoute = (pathname: string): Route => {
   const segments = pathname.split('/').filter(Boolean).map(decodeURIComponent);
   if (segments.length === 0) return { kind: 'home' };
@@ -171,8 +165,6 @@ export const routePath = (route: Route): string => {
       const base = route.projectId === null ? '' : `/p/${route.projectId}`;
       return `${base}/settings${route.section === null ? '' : `/${route.section}`}`;
     }
-    case 'history':
-      return '/history';
     case 'usage':
       return '/usage';
     case 'historyReader': {
@@ -185,8 +177,6 @@ export const routePath = (route: Route): string => {
   }
 };
 
-export const historyPath = (): string => routePath({ kind: 'history' });
-
 export const boardPath = (): string => routePath({ kind: 'home' });
 
 export const taskPath = (taskId: TaskId): string => routePath({ kind: 'task', taskId });
@@ -196,6 +186,19 @@ export const taskChatPath = (taskId: TaskId, chat: AgentId | 'new'): string =>
   `${taskPath(taskId)}?chat=${chat}`;
 
 export const chatViewPath = (agentId: AgentId): string => routePath({ kind: 'chatView', agentId });
+
+/**
+ * A chat's or task's path with the message to scroll to and mark (`?entry=`): a chat view, or a
+ * task with one of its chats in the middle.
+ */
+export const atEntry = (path: string, entryId: EntryId): string =>
+  `${path}${path.includes('?') ? '&' : '?'}entry=${encodeURIComponent(entryId)}`;
+
+/** The message a chat's address asks to scroll to (`?entry=`); null when none. */
+export const entryOfSearch = (search: string): EntryId | null => {
+  const entry = EntryId.safeParse(new URLSearchParams(search).get('entry'));
+  return entry.success ? entry.data : null;
+};
 
 /** What the new chat screen shows chosen; the query keeps it across a reload. */
 export interface NewChatChoice {

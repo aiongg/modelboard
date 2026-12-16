@@ -26,8 +26,8 @@ import {
   textHead,
 } from '../domain/file-content.ts';
 import type { ImageMediaType } from '../domain/file-content.ts';
-import { DomainError, InvalidInputError, NotFoundError } from '../domain/errors.ts';
-import type { FileSystem, Repositories } from '../domain/ports.ts';
+import { DomainError, InvalidInputError } from '../domain/errors.ts';
+import type { FileSystem } from '../domain/ports.ts';
 import type { CoreDeps } from './deps.ts';
 
 /** What an agent reads of a text file: at most this many lines and bytes. */
@@ -39,12 +39,6 @@ interface AllFiles {
   paths: string[];
   truncated: boolean;
 }
-
-const projectRoot = async (repos: Repositories, projectId: ProjectId): Promise<string> => {
-  const project = await repos.projects.findById(projectId);
-  if (!project) throw new NotFoundError('project', projectId);
-  return project.path;
-};
 
 const readContent = async (
   fs: FileSystem,
@@ -196,19 +190,24 @@ export const FILE_SEARCH_MAX_LINES = 200;
 const FILE_SEARCH_MAX_PER_FILE = 20;
 
 /** Files inside a project folder, for file windows; written only by uploads. */
-export const makeFileUseCases = ({ repos, fs, textSearch }: CoreDeps) => {
+export const makeFileUseCases = ({ io }: CoreDeps) => {
   const allCache = new Map<ProjectId, { at: number; result: Promise<AllFiles> }>();
   return {
     stat: async (projectId: ProjectId, path: string): Promise<FileStat> => {
-      const { kind, size, mtime } = await fs.statInside(await projectRoot(repos, projectId), path);
+      const { fs, root } = await io(projectId);
+      const { kind, size, mtime } = await fs.statInside(root, path);
       return { kind, size, mtime };
     },
 
-    list: async (projectId: ProjectId, path: string): Promise<FileEntry[]> =>
-      fs.listInside(await projectRoot(repos, projectId), path),
+    list: async (projectId: ProjectId, path: string): Promise<FileEntry[]> => {
+      const { fs, root } = await io(projectId);
+      return fs.listInside(root, path);
+    },
 
-    read: async (projectId: ProjectId, path: string): Promise<FileContent> =>
-      readContent(fs, await projectRoot(repos, projectId), path, FILE_TEXT_MAX_BYTES),
+    read: async (projectId: ProjectId, path: string): Promise<FileContent> => {
+      const { fs, root } = await io(projectId);
+      return readContent(fs, root, path, FILE_TEXT_MAX_BYTES);
+    },
 
     /** The real path and media type of an image or PDF, for sending its bytes. */
     raw: async (
@@ -217,7 +216,8 @@ export const makeFileUseCases = ({ repos, fs, textSearch }: CoreDeps) => {
     ): Promise<{ realPath: string; type: string }> => {
       const media = fileMedia(path);
       if (!media) throw new InvalidInputError(`${path} is not an image or PDF`);
-      const file = await fs.statInside(await projectRoot(repos, projectId), path);
+      const { fs, root } = await io(projectId);
+      const file = await fs.statInside(root, path);
       if (file.kind === 'dir') throw new InvalidInputError(`${path} is a folder`);
       return { realPath: file.realPath, type: media.type };
     },
@@ -235,7 +235,7 @@ export const makeFileUseCases = ({ repos, fs, textSearch }: CoreDeps) => {
       if (data.length > UPLOAD_MAX_BYTES) {
         throw new InvalidInputError(`Uploads are limited to ${formatSize(UPLOAD_MAX_BYTES)}`);
       }
-      const root = await projectRoot(repos, projectId);
+      const { fs, root } = await io(projectId);
       const uploadsParent = UPLOADS_DIR.slice(0, UPLOADS_DIR.lastIndexOf('/'));
       await fs.writeNewInside(root, `${uploadsParent}/.gitignore`, GITIGNORE_ALL);
       const path = uploadPath(uploadId, name);
@@ -248,7 +248,7 @@ export const makeFileUseCases = ({ repos, fs, textSearch }: CoreDeps) => {
       const now = Date.now();
       const cached = allCache.get(projectId);
       if (cached && now - cached.at < ALL_FILES_CACHE_MS) return cached.result;
-      const result = projectRoot(repos, projectId).then((root) => fs.listAll(root, ALL_FILES_MAX));
+      const result = io(projectId).then(({ fs, root }) => fs.listAll(root, ALL_FILES_MAX));
       allCache.set(projectId, { at: now, result });
       // A failed listing is not kept.
       result.catch(() => {
@@ -267,7 +267,7 @@ export const makeFileUseCases = ({ repos, fs, textSearch }: CoreDeps) => {
       caseSensitive: boolean,
       signal?: AbortSignal,
     ): Promise<SearchFilesResponse> => {
-      const root = await projectRoot(repos, projectId);
+      const { textSearch, root } = await io(projectId);
       const { hits, truncated } = await textSearch.search(root, query, {
         caseSensitive,
         maxLines: FILE_SEARCH_MAX_LINES,

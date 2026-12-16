@@ -40,6 +40,8 @@ const entries = vi.fn((id: AgentId, _after: number) =>
 const transcripts = {
   listFirst: vi.fn(() => Promise.resolve([])),
   listRecent: vi.fn(() => Promise.resolve([])),
+  stepEntries,
+  findEntry: vi.fn(() => Promise.resolve(null)),
 };
 
 const call = (method: string, path: string, body?: unknown) =>
@@ -65,11 +67,13 @@ beforeEach(async () => {
     models: () => Promise.resolve([...FALLBACK_MODELS]),
     transcriptRetention: () => Promise.resolve([]),
     entries,
-    stepEntries,
     transcripts,
     slashCommands: (cwd, account) =>
       Promise.resolve([{ name: cwd, description: account ?? '', argumentHint: '', aliases: [] }]),
     summarize: () => Promise.reject(new Error('No model in tests')),
+    catchupRefresh: () => Promise.reject(new Error('No model in tests')),
+    forkTranscript: () => Promise.resolve(),
+    rewind: () => Promise.reject(new Error('unused')),
     bus,
     logger: pino({ level: 'silent' }),
     heartbeatMs: 50,
@@ -103,10 +107,12 @@ describe('link server', () => {
       models: () => Promise.resolve([]),
       transcriptRetention: () => Promise.resolve([]),
       entries,
-      stepEntries,
       transcripts,
       slashCommands: () => Promise.resolve([]),
       summarize: () => Promise.reject(new Error('No model in tests')),
+      catchupRefresh: () => Promise.reject(new Error('No model in tests')),
+      forkTranscript: () => Promise.resolve(),
+      rewind: () => Promise.reject(new Error('unused')),
       bus,
       logger: pino({ level: 'silent' }),
     });

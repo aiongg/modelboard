@@ -1,56 +1,59 @@
 import type { BoardOperations } from '@modelboard/core';
 import type { AgentId } from '@modelboard/shared';
 import type { HostTool, ToolOutcome } from '../runtime/agent-runtime.ts';
-import { PEER_TOOL_NAMES } from '@modelboard/shared';
-import { boardTools, forwardedBoardTools } from './board.ts';
-import { cardTools, forwardedCardTools } from './cards.ts';
+import { PEER_TOOL_NAMES, RESOURCE_TOOL_NAMES } from '@modelboard/shared';
+import { legacyTools } from './legacy.ts';
+import { forwardedResourceTools, resourceTools } from './resources.ts';
 import { bindTask } from './task-binding.ts';
 import type { TaskToolDeps } from './task-binding.ts';
 import { forwardedTaskTools, openAgentsAsSubTasks, taskTools } from './tasks.ts';
 import { forwardedOpenAgentsTool, OPEN_AGENTS_TOOL, openAgentsTool } from './open-agents.ts';
 import type { OpenAgentsDeps } from './open-agents.ts';
 import { forwardedPeerTools, peerTools } from './peer.ts';
-import type { PeerApi } from './peer.ts';
 
 /** Appended to every agent's system prompt. */
 export const MODELBOARD_PROMPT_NOTE = [
   [
     'You run inside Modelboard, where the owner works with several Claude agents. Work is',
-    'organised in tasks: each has a brief, a state, cards (results) and sub-tasks, and a session',
+    'organised in tasks: each has a brief, a state, resources (results) and sub-tasks, and a session',
     'is one agent run on a task. A chat is a session without a task, for quick questions.',
   ].join(' '),
   [
-    'On a task, every turn ends with exactly one of these calls: `report` (rewrite the state,',
-    'post result cards), `ask` (a question, decision, approval or review; a blocking ask ends the',
-    'turn), `close` (done, citing evidence cards; or dropped, with the reason) or `handoff`',
-    '(context running low). Questions for the owner go through `ask`, not prose. `task_get`',
-    'shows the task packet.',
+    'On a task, the owner reads its catch-up, at the top of the task’s panel, when they come',
+    'back after time away. A model writes it from the task’s chats and sub-tasks, so tell the',
+    'owner in your replies what they should see or decide. When you need a decision, give enough',
+    'context to understand it and your recommendation; the owner answers in the chat. End turns',
+    'normally. `handoff` is for when your context runs low; `task_get` shows the task packet.',
   ].join(' '),
   [
     'In a chat, make a task once the work will produce something worth keeping (a code change, a',
     'decision, a finding, a document) or takes more than a short exchange:',
     '`task_create({tasks: [...], adopt: true})` turns this chat into that task’s session. A chat',
-    'has no cards of its own: until then, `open_agents` opens agents the owner can talk to, and',
-    '`board_create` posts notes and files on the project’s "Notes" to-do.',
+    'has no resources of its own: until then, `open_agents` opens agents the owner can talk to,',
+    `and \`${RESOURCE_TOOL_NAMES.create}\` adds notes and files to the project’s "Notes" to-do.`,
   ].join(' '),
   [
-    'Sub-task or sub-agent: make it a sub-task (`task_create`) if the owner would want its result',
-    'as its own card, if it needs its own branch or worktree, if it takes more than one turn, or',
-    'if it may need a decision; otherwise use a sub-agent. "Do these 12 things" is 12 tasks. A',
-    'sub-task’s asks come to you first: answer with `ask_answer` or pass them to the owner with',
-    '`ask_escalate`. You hear when sub-tasks finish or stall; close one that is finished with',
-    '`task_close`. `task_message` reaches another task’s session, with the same limits as',
-    '`agent_send`.',
+    'Sub-task or sub-agent: a sub-task (`task_create`) is part of your task, related to it, or',
+    'needed to finish it, and is a unit worth tracking on its own. A one-off job (exploring code,',
+    'running a build, a small fix, one implementation step) is a sub-agent. Close sub-tasks you',
+    'created when they are done (`task_close`), with the evidence in the summary: commits,',
+    'commands and their results. Make a top-level task, or close',
+    'one, only when the owner asks. You hear when sub-tasks finish or stall. When what a',
+    'sub-task should do changes, change its brief with `task_update` before it starts; once',
+    'it has started, steer it with `task_message`, which its session takes in at its next step.',
+    '`task_message` reaches another task’s session, with the same limits as `agent_send`.',
   ].join(' '),
   [
-    'Keep three short notes on your task and update them as you work: `# Brief` (what is',
-    'wanted, a few lines; the owner’s brief if there is one), `# Plan` (a Markdown checklist,',
-    '`- [ ]` / `- [x]`, of your steps) and `# Open questions` (bullets; remove answered ones).',
-    'Create each once with `card_create` (kind note) and update it with `card_update`; don’t',
-    'post new versions. Keep each under about 30 lines. Put long documents (reports, research,',
-    'specs) in a file in the project’s `.thoughts/` folder and attach it as a `file` card, not',
-    'as a note. Attach any other file you write that the owner should see as a `file` card too.',
-    'The owner reads on a phone: in notes and reports, use short lines and lists, not tables.',
+    'When your reply shows the owner something to look at (an image, screenshot, mockup, PDF,',
+    `report or other file), add it with \`${RESOURCE_TOOL_NAMES.create}\` in the same turn, as an`,
+    '`image` or `file` resource, rather than only giving its path. Resources are for the owner:',
+    'add one for something they should see or keep, such as a decision to make, a finding that',
+    'changes the plan or a document they asked for. Working material (measurements, logs,',
+    'intermediate results, notes for yourself or other agents) goes in files in the project’s',
+    '`.thoughts/` folder, named in your handoff or a `task_message`, not in resources. Put long',
+    'documents the owner should read (reports, research, specs) in a file in `.thoughts/` and',
+    'add it as a `file` resource. Write concisely, without dropping what matters. The owner',
+    'reads on a phone: use short lines and lists, not tables.',
   ].join(' '),
   [
     `With \`${PEER_TOOL_NAMES.list}\`, \`${PEER_TOOL_NAMES.read}\` and \`${PEER_TOOL_NAMES.send}\` you`,
@@ -66,31 +69,29 @@ export const MODELBOARD_PROMPT_NOTE = [
 
 export interface HostToolDeps extends OpenAgentsDeps, TaskToolDeps {
   board: BoardOperations;
-  peer: PeerApi;
 }
 
 /**
  * Every tool the agent host runs for an agent, in a turn at `turnHops` (the worker's
- * `tool_call`).
+ * `tool_call`): those workers offer, then those only workers on earlier releases call.
  */
 export const hostTools = (deps: HostToolDeps, agentId: AgentId, turnHops = 0): HostTool[] => {
   const binding = bindTask(deps, agentId);
   return [
     openAgentsTool(deps, agentId, openAgentsAsSubTasks(deps, agentId, turnHops)),
-    ...boardTools(deps.board, binding),
-    ...peerTools(deps.peer, agentId, turnHops),
+    ...resourceTools(deps.board, binding),
+    ...peerTools(deps, agentId, turnHops),
     ...taskTools(deps, agentId, turnHops),
-    ...cardTools(deps.board, binding),
+    ...legacyTools(deps.board, binding),
   ];
 };
 
-/** The same tools as a worker offers them: `run` asks the agent host to run one by name. */
+/** The tools a worker offers: `run` asks the agent host to run one by name. */
 export const forwardedHostTools = (
   run: (name: string, args: unknown) => Promise<ToolOutcome>,
 ): HostTool[] => [
   forwardedOpenAgentsTool((args) => run(OPEN_AGENTS_TOOL, args)),
-  ...forwardedBoardTools(run),
+  ...forwardedResourceTools(run),
   ...forwardedPeerTools(run),
   ...forwardedTaskTools(run),
-  ...forwardedCardTools(run),
 ];

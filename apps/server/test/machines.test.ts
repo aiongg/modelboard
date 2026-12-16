@@ -1,30 +1,14 @@
 import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { get } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
-import {
-  FALLBACK_MODELS,
-  newAgentId,
-  newItemId,
-  newMessageId,
-  newUploadId,
-  newProjectId,
-  PEER_HOPS_MAX,
-  PEER_RATE,
-} from '@modelboard/shared';
+import { FALLBACK_MODELS, newAgentId } from '@modelboard/shared';
 import type {
   AgentId,
-  BoardSnapshotResponse,
   CreatePairingCodeResponse,
   HubLinkStatus,
   InternalMessageInput,
   ListMachinesResponse,
-  MachineSummary,
-  PeerAgentResponse,
-  PeerAgentsResponse,
-  PeerMachinesResponse,
-  ProjectResponse,
 } from '@modelboard/shared';
 import type { Express } from 'express';
 import pino from 'pino';
@@ -35,8 +19,8 @@ import { UnavailableAgentHostClient } from '../src/agent-host/unavailable-client
 import { createAuthRecord, writeAuthFile } from '../src/auth/auth-file.ts';
 import type { TestApp } from './helpers.ts';
 import { MachineRegistry } from '../src/machines/registry.ts';
-import { passedResponseHeaders } from '../src/http/machines.ts';
-import { buildTestApp, PEER_SECRET, readEvents, waitFor } from './helpers.ts';
+import { isPlainPath, passedResponseHeaders } from '../src/http/machines.ts';
+import { buildTestApp, INTERNAL_SECRET, waitFor } from './helpers.ts';
 
 /** The hub serves the browser; the machine dials out to it and listens on nothing. */
 let hub: TestApp;
@@ -131,7 +115,7 @@ afterEach(async () => {
 });
 
 describe('machines', () => {
-  it('pairs with a one-time code and passes requests, uploads and streams over the link', async () => {
+  it('pairs with a one-time code and lists the machine', async () => {
     const status = await pair();
     expect(status).toMatchObject({ state: 'online', hubUrl, name: 'Mac', error: null });
     const id = status.machineId ?? '';
@@ -142,78 +126,9 @@ describe('machines', () => {
         online: true,
         release: expect.stringMatching(/^test-/) as string,
         allowAgents: false,
+        mode: 'instance',
       },
     ]);
-
-    const via = (path: string) => `/api/machines/${id}/${path}`;
-    const created = await request(hubServer)
-      .post(via('projects'))
-      .set('Cookie', hubSession)
-      .send({ id: newProjectId(), path: '~/proj' })
-      .expect(201);
-    const { project } = created.body as ProjectResponse;
-    expect(await machine.repos.projects.findById(project.id)).toBeDefined();
-    expect(await hub.repos.projects.findById(project.id)).toBeUndefined();
-    // The machine applies its own content-type rule.
-    await request(hubServer)
-      .post(via('projects'))
-      .set('Cookie', hubSession)
-      .type('form')
-      .send('path=x')
-      .expect(400);
-
-    // Raw bytes beyond the hub's JSON limit go up and come back unchanged.
-    const bytes = Buffer.alloc(3_000_000, 7);
-    const put = await request(hubServer)
-      .put(via(`projects/${project.id}/uploads/${newUploadId()}?name=a.png`))
-      .set('Cookie', hubSession)
-      .set('Content-Type', 'application/octet-stream')
-      .send(bytes)
-      .expect(200);
-    const { path } = put.body as { path: string };
-    const raw = await request(hubServer)
-      .get(via(`projects/${project.id}/files/raw?path=${encodeURIComponent(path)}`))
-      .set('Cookie', hubSession)
-      .buffer(true)
-      .parse((res, done) => {
-        const chunks: Buffer[] = [];
-        res.on('data', (c: Buffer) => chunks.push(c));
-        res.on('end', () => {
-          done(null, Buffer.concat(chunks));
-        });
-      })
-      .expect(200);
-    expect(Buffer.compare(raw.body as Buffer, bytes)).toBe(0);
-    // An image shows inline, under the hub's own policy.
-    expect(raw.headers['content-type']).toBe('image/png');
-    expect(raw.headers['content-disposition']).toBeUndefined();
-    expect(raw.headers['content-security-policy']).not.toContain('sandbox');
-
-    const board = await request(hubServer)
-      .get(via(`projects/${project.id}/board`))
-      .set('Cookie', hubSession)
-      .expect(200);
-    const { board: b } = board.body as BoardSnapshotResponse;
-    const stream = readEvents(hubServer, via(`projects/${project.id}/events`), {
-      Cookie: hubSession,
-    });
-    const stop = await stream.ready;
-    await waitFor(() => machine.hub.subscriberCount(project.id) === 1);
-    expect(stream.headers()).toMatchObject({ 'content-type': 'text/event-stream; charset=utf-8' });
-    expect(stream.headers()['content-encoding']).toBeUndefined();
-    // Requests made while the stream is open do not wait behind it.
-    const itemId = newItemId();
-    await request(hubServer)
-      .post(via(`boards/${b.id}/items`))
-      .set('Cookie', hubSession)
-      .send({ id: itemId, kind: 'note', x: 0, y: 0 })
-      .expect(201);
-    await waitFor(() => stream.events.length >= 1);
-    expect(stream.events).toMatchObject([{ type: 'board.item_upserted', item: { id: itemId } }]);
-    // Closing the browser's stream closes the machine's.
-    stop();
-    await waitFor(() => machine.hub.subscriberCount(project.id) === 0);
-    expect(machine.hub.subscriberCount(project.id)).toBe(0);
   });
 
   it('uses each code once', async () => {
@@ -279,31 +194,11 @@ describe('machines', () => {
     expect(await statusOf('POST', '/api/link/pair')).toBe(403);
     expect(await statusOf('GET', '/health')).toBe(404);
 
-    // Sent as written: an HTTP client would resolve the dot segments itself.
-    const hubStatusOf = (path: string) =>
-      new Promise<number | undefined>((resolve, reject) => {
-        const { port } = hubServer.address() as AddressInfo;
-        get({ port, path, headers: { Cookie: hubSession } }, (res) => {
-          res.resume();
-          resolve(res.statusCode);
-        }).on('error', reject);
-      });
-    expect(await hubStatusOf(`/api/machines/${id}/health`)).toBe(200);
-    for (const rest of [
-      'AUTH/status',
-      'hub',
-      'pairing-codes',
-      'link/pair',
-      '%2e%2e/health',
-      'x/../../health',
-      '%5C..%5Chealth',
-      'machines',
-      '/health',
-      '',
-    ]) {
-      expect(await hubStatusOf(`/api/machines/${id}/${rest}`)).toBe(404);
-    }
-    await request(hubServer).get('/api/machines/nope/health').set('Cookie', hubSession).expect(404);
+    // The hub does not pass a browser's requests through to the machine.
+    await request(hubServer)
+      .get(`/api/machines/${id}/health`)
+      .set('Cookie', hubSession)
+      .expect(404);
   });
 
   it('reconnects after the hub restarts, and reports it offline meanwhile', async () => {
@@ -318,9 +213,10 @@ describe('machines', () => {
       name: 'Mac',
       online: false,
       allowAgents: false,
+      mode: 'instance',
     });
     const offline = await request(hub.app)
-      .get(`/api/machines/${id}/projects`)
+      .get(`/api/claude-accounts?machine=${id}`)
       .set('Cookie', hubSession)
       .expect(503);
     expect(offline.body).toMatchObject({ error: { code: 'machine_unavailable' } });
@@ -329,7 +225,31 @@ describe('machines', () => {
     await waitFor(() => machine.hubLink.status().state === 'online');
     expect(machine.hubLink.status().state).toBe('online');
     await request(hubServer)
-      .get(`/api/machines/${id}/projects`)
+      .get(`/api/claude-accounts?machine=${id}`)
+      .set('Cookie', hubSession)
+      .expect(200);
+  });
+
+  it('redials when the hub stops answering on a link that stays open', async () => {
+    await machine.close();
+    machine = await buildTestApp('password', undefined, recordingHost(machineSent), {
+      heartbeatMs: 50,
+      retryMs: { min: 10, max: 50 },
+      pollMs: 20,
+    });
+    machineSession = await login(machine);
+    const { machineId } = await pair();
+    const silent = [...linkSockets];
+    expect(silent).toHaveLength(1);
+    // The hub reads nothing more from the link, so the machine's pings go unanswered.
+    for (const socket of silent) socket.pause();
+
+    await waitFor(() => linkSockets.size > silent.length);
+    await waitFor(() => machine.hubLink.status().state === 'online');
+    expect(linkSockets.size).toBeGreaterThan(silent.length);
+    expect(machine.hubLink.status().state).toBe('online');
+    await request(hubServer)
+      .get(`/api/claude-accounts?machine=${machineId ?? ''}`)
       .set('Cookie', hubSession)
       .expect(200);
   });
@@ -347,7 +267,10 @@ describe('machines', () => {
     await waitFor(() => !existsSync(machine.hubLinkFile));
     expect(existsSync(machine.hubLinkFile)).toBe(false);
     expect(await listMachines()).toEqual([]);
-    await request(hub.app).get(`/api/machines/${id}/health`).set('Cookie', hubSession).expect(404);
+    await request(hub.app)
+      .get(`/api/claude-accounts?machine=${id}`)
+      .set('Cookie', hubSession)
+      .expect(404);
 
     // A machine removed while offline learns it when it next dials in.
     const second = await pair();
@@ -475,234 +398,33 @@ describe('renaming', () => {
   });
 });
 
-describe('peer messages', () => {
-  /** A project with one agent, made through `t`'s own api. */
-  const addAgent = async (t: TestApp, session: string, title: string): Promise<AgentId> => {
-    const created = await request(t.app)
-      .post('/api/projects')
-      .set('Cookie', session)
-      .send({ id: newProjectId(), path: '~/proj' });
-    // 200 when the folder is open already.
-    expect(created.ok).toBe(true);
-    const { project } = created.body as ProjectResponse;
-    const agentId = newAgentId();
-    await request(t.app)
-      .post(`/api/projects/${project.id}/agents`)
-      .set('Cookie', session)
-      .send({ agentId, title })
-      .expect(201);
-    return agentId;
-  };
+describe('internal api', () => {
+  const internal = (path: string) =>
+    request(hub.internalApi).get(path).set('Authorization', `Bearer ${INTERNAL_SECRET}`);
 
-  /** The peer api, as the agent host on `t`'s computer calls it. */
-  const peerApi = (t: TestApp, body: object) =>
-    request(t.peerApi).post('/peer').set('Authorization', `Bearer ${PEER_SECRET}`).send(body);
-
-  const allow = async (id: string, allowAgents: boolean): Promise<MachineSummary> =>
-    (
-      await request(hub.app)
-        .patch(`/api/machines/${id}`)
-        .set('Cookie', hubSession)
-        .send({ allowAgents })
-        .expect(200)
-    ).body as MachineSummary;
-
-  it('lists, reads and messages agents both ways, machine to hub only once allowed', async () => {
+  it('lists the machines and passes only runner routes to them, behind its secret', async () => {
     const { machineId } = await pair();
     const id = machineId ?? '';
-    const onHub = await addAgent(hub, hubSession, 'Planner');
-    const onMachine = await addAgent(machine, machineSession, 'Builder');
-
-    // Hub to machine needs no setting.
-    const machines = (await peerApi(hub, { from: onHub, op: 'machines' }).expect(200))
-      .body as PeerMachinesResponse;
-    expect(machines.machines).toEqual([{ id, name: 'Mac', online: true }]);
-    const listed = (await peerApi(hub, { from: onHub, machine: id, op: 'list' }).expect(200))
-      .body as PeerAgentsResponse;
-    expect(listed.agents).toMatchObject([{ id: onMachine, title: 'Builder', status: 'idle' }]);
-    const read = await peerApi(hub, { from: onHub, machine: id, op: 'read', agentId: onMachine });
-    expect((read.body as PeerAgentResponse).agent).toMatchObject({
-      id: onMachine,
-      lastReply: null,
+    await request(hub.internalApi).get('/internal/machines').expect(401);
+    const listed = await internal('/internal/machines').expect(200);
+    expect(listed.body).toEqual({
+      machines: [{ id, name: 'Mac', mode: 'instance', allowAgents: false, online: true }],
     });
-    const toMachine = {
-      from: onHub,
-      machine: id,
-      op: 'send',
-      agentId: onMachine,
-      messageId: newMessageId(),
-      text: 'Is the build green?',
-    };
-    await peerApi(hub, toMachine).expect(202);
-    expect(machineSent).toEqual([
-      {
-        agentId: onMachine,
-        input: {
-          messageId: toMachine.messageId,
-          text: 'Is the build green?',
-          attachments: [],
-          source: {
-            agentId: onHub,
-            peer: { machineId: 'hub', machineName: new URL(hubUrl).host, title: 'Planner' },
-            hops: 1,
-          },
-        },
-      },
-    ]);
-
-    // Machine to hub: refused until the hub allows this machine.
-    const toHub = {
-      from: onMachine,
-      machine: 'hub',
-      op: 'send',
-      agentId: onHub,
-      messageId: newMessageId(),
-      text: 'Green.',
-    };
-    const refused = await peerApi(machine, toHub).expect(403);
-    expect(refused.body).toMatchObject({ error: { code: 'peer_not_allowed' } });
-    expect(await allow(id, true)).toMatchObject({ id, allowAgents: true });
-    expect((await listMachines())[0]?.allowAgents).toBe(true);
-    const fromMachine = await peerApi(machine, { from: onMachine, machine: 'hub', op: 'list' });
-    expect((fromMachine.body as PeerAgentsResponse).agents).toMatchObject([{ id: onHub }]);
-    await peerApi(machine, toHub).expect(202);
-    // A retry delivers the same message id, which the host stores once.
-    await peerApi(machine, toHub).expect(202);
-    const fromBuilder = {
-      agentId: onMachine,
-      peer: { machineId: id, machineName: 'Mac', title: 'Builder' },
-      hops: 1,
-    };
-    expect(hubSent.map((s) => s.input.source)).toEqual([fromBuilder, fromBuilder]);
-    await allow(id, false);
-    await peerApi(machine, toHub).expect(403);
-
-    // Local messages go as from another agent here.
-    const second = await addAgent(hub, hubSession, 'Reviewer');
-    await peerApi(hub, { ...toMachine, machine: undefined, agentId: second }).expect(202);
-    expect(hubSent.at(-1)?.input.source).toEqual({ agentId: onHub, agentSend: true, hops: 1 });
-    // A chain of messages keeps its count across machines, and ends at its limit.
-    await peerApi(hub, { ...toMachine, messageId: newMessageId(), hops: 4 }).expect(202);
-    expect(machineSent.at(-1)?.input.source).toMatchObject({ hops: 4 });
-    const tooLong = { ...toMachine, messageId: newMessageId(), hops: PEER_HOPS_MAX + 1 };
-    expect((await peerApi(hub, tooLong).expect(429)).body).toMatchObject({
-      error: { code: 'rate_limited', message: expect.stringMatching(/chain/) as unknown },
-    });
-
-    // An agent this instance does not have is not found.
-    await peerApi(hub, { from: onHub, op: 'read', agentId: newAgentId() }).expect(404);
+    await internal(`/internal/machines/${id}/runner/mode`).expect(200);
+    for (const rest of ['health', 'projects', 'runner/%2e%2e/health', 'runner/x/../../health']) {
+      await internal(`/internal/machines/${id}/${rest}`).expect(404);
+    }
+    await internal(`/internal/machines/${newAgentId()}/runner/mode`).expect(404);
   });
+});
 
-  it('keeps the peer api and routes to their callers', async () => {
-    const { machineId } = await pair();
-    const id = machineId ?? '';
-    const onHub = await addAgent(hub, hubSession, 'Planner');
-    const onMachine = await addAgent(machine, machineSession, 'Builder');
-    await allow(id, true);
-    const { credential } = JSON.parse(await readFile(machine.hubLinkFile, 'utf8')) as {
-      credential: string;
-    };
-    const send = (sender: object) => ({
-      messageId: newMessageId(),
-      text: 'hi',
-      sender: { machineName: 'x', agentId: onMachine, title: 'Builder', ...sender },
-    });
-
-    // The peer api wants its secret and an agent of this instance as the caller.
-    await request(hub.peerApi).post('/peer').send({ from: onHub, op: 'machines' }).expect(401);
-    await peerApi(hub, { from: newAgentId(), op: 'machines' }).expect(403);
-    // A machine names only itself and its hub.
-    const other = await peerApi(machine, { from: onMachine, machine: newAgentId(), op: 'list' });
-    expect(other.status).toBe(403);
-
-    // A machine cannot speak for another machine.
-    const path = `/api/link/peer/agents/${onHub}/messages`;
-    const spoofed = await request(hubServer)
-      .post(path)
-      .set('Authorization', `Bearer ${credential}`)
-      .send(send({ machineId: newAgentId() }))
-      .expect(403);
-    expect(spoofed.body).toMatchObject({ error: { code: 'forbidden' } });
-    await request(hubServer)
-      .post(path)
-      .set('Authorization', `Bearer ${credential}`)
-      .send(send({ machineId: id }))
-      .expect(202);
-    await request(hubServer)
-      .post(path)
-      .send(send({ machineId: id }))
-      .expect(401);
-    expect(hubSent).toHaveLength(1);
-
-    // The hub-only routes: not for a browser, not passed through, not for a machine's link.
-    await request(machine.app).get('/api/peer/agents').set('Cookie', machineSession).expect(403);
-    await request(hubServer)
-      .get(`/api/machines/${id}/peer/agents`)
-      .set('Cookie', hubSession)
-      .expect(404);
-    const overLink = hub.machines.request(id, {
-      ':method': 'GET',
-      ':path': '/api/link/peer/agents',
-    });
-    if (!overLink) throw new Error('link is down');
-    overLink.end();
-    overLink.resume();
-    const status = await new Promise((resolve) => {
-      overLink.on('response', (h) => {
-        resolve(h[':status']);
-      });
-    });
-    expect(status).toBe(403);
-  });
-
-  it('limits how many messages one agent sends', async () => {
-    const { machineId } = await pair();
-    const id = machineId ?? '';
-    const onHub = await addAgent(hub, hubSession, 'Planner');
-    const onMachine = await addAgent(machine, machineSession, 'Builder');
-    const message = () => ({
-      from: onHub,
-      machine: id,
-      op: 'send',
-      agentId: onMachine,
-      messageId: newMessageId(),
-      text: 'again',
-    });
-    const first = message();
-    await peerApi(hub, first).expect(202);
-    for (let i = 1; i < PEER_RATE.messages; i++) await peerApi(hub, message()).expect(202);
-    const limited = await peerApi(hub, message()).expect(429);
-    expect(limited.body).toMatchObject({ error: { code: 'rate_limited' } });
-    // A retry of a message that went still goes.
-    await peerApi(hub, first).expect(202);
-    expect(machineSent).toHaveLength(PEER_RATE.messages + 1);
-  });
-
-  it('answers machine_unavailable for an offline target, without queueing', async () => {
-    const { machineId } = await pair();
-    const id = machineId ?? '';
-    await allow(id, true);
-    const onHub = await addAgent(hub, hubSession, 'Planner');
-    const onMachine = await addAgent(machine, machineSession, 'Builder');
-    await stopHubServer();
-    await waitFor(
-      () => machine.hubLink.status().state === 'connecting' && !hub.machines.isOnline(id),
-    );
-    const toMachine = await peerApi(hub, {
-      from: onHub,
-      machine: id,
-      op: 'send',
-      agentId: onMachine,
-      messageId: newMessageId(),
-      text: 'there?',
-    }).expect(503);
-    expect(toMachine.body).toMatchObject({ error: { code: 'machine_unavailable' } });
-    const toHub = await peerApi(machine, { from: onMachine, machine: 'hub', op: 'list' }).expect(
-      503,
-    );
-    expect(toHub.body).toMatchObject({ error: { code: 'machine_unavailable' } });
-    expect(machineSent).toEqual([]);
-    expect(hubSent).toEqual([]);
-    hubServer = await listen(hub.app);
+describe('plain paths', () => {
+  it('refuses paths that would leave where they point', () => {
+    for (const path of ['/history', '/history/abc/x', '/claude-accounts/', '/fs?x=1']) {
+      expect(isPlainPath(path.replace(/\?.*$/, ''))).toBe(true);
+    }
+    for (const path of ['', '/', '/a//b', '/%2e%2e/x', '/x/../y', '/a%5Cb', '/%zz']) {
+      expect(isPlainPath(path)).toBe(false);
+    }
   });
 });

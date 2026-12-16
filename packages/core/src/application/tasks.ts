@@ -1,10 +1,12 @@
 import {
+  catchupHead,
   AgentId,
   dependencyCycle,
   ITEM_KIND_SPECS,
   NOTE_DEFAULT_DATA,
   newItemId,
   taskKey,
+  childPath,
   newTaskEventId,
   CLOSED_TASKS_MAX,
   TASK_BRIEF_EXCERPT_MAX,
@@ -13,6 +15,7 @@ import {
   TASK_LABELS_MAX,
 } from '@modelboard/shared';
 import type {
+  TaskCatchupHead,
   Actor,
   Agent,
   AgentStatus,
@@ -31,6 +34,7 @@ import type {
   TaskDependency,
   TaskDetailResponse,
   TaskEvent,
+  TaskEventId,
   TaskEventType,
   TaskId,
   TaskListFilter,
@@ -47,14 +51,25 @@ import type {
 } from '@modelboard/shared';
 import { nextZ } from '../domain/board-item.ts';
 import { ConflictError, InvalidInputError, NotFoundError } from '../domain/errors.ts';
+import type { StoredCatchup } from '../domain/catchup.ts';
 import type { Repositories } from '../domain/ports.ts';
 import { decideClose } from '../domain/task.ts';
+import { makeCatchupUseCases, publicCatchup } from './catchups.ts';
 import type { CoreDeps } from './deps.ts';
 
 /** Project events a transaction produced, published once it committed. */
 type Published = ({ projectId: ProjectId; event: ProjectEvent } | { board: BoardEvent })[];
 
 const isSession = (actor: Actor): actor is AgentId => AgentId.safeParse(actor).success;
+
+/** What `changeBrief` changes; fields left out stay. */
+export interface BriefChange {
+  /** The journal line's id, so a retry changes nothing. */
+  changeId: TaskEventId;
+  title?: string;
+  brief?: string;
+  startWhenReady?: boolean;
+}
 
 /** A journal line, stored in the caller's transaction and added to `out` for publishing. */
 const journal = async (
@@ -114,6 +129,104 @@ const stopAgain = async (
 /** Unique values, first occurrence first. */
 const unique = <T>(values: readonly T[]): T[] => [...new Set(values)];
 
+/** What follows the project key in the task's key. */
+const pathOf = (task: Pick<Task, 'number' | 'path'>): string => task.path ?? String(task.number);
+
+/** `aliases` with `key` first, without `current`, within the cap. */
+const withAlias = (aliases: readonly string[], key: string, current: string): string[] =>
+  unique([key, ...aliases])
+    .filter((alias) => alias !== current)
+    .slice(0, TASK_LABELS_MAX);
+
+/**
+ * The number, path and aliases of `task`, under its current parent, once it moves under `parent`
+ * (null: top level). A top-level task takes the project's next number; a sub-task its parent's
+ * next sub-task number. Its earlier key becomes an alias.
+ */
+const placement = async (
+  r: Repositories,
+  task: Task,
+  parent: Task | null,
+  projectKey: string,
+): Promise<Pick<Task, 'number' | 'path' | 'aliases'>> => {
+  let number: number;
+  let path: string;
+  if (parent === null) {
+    const taken = await r.projects.takeTaskNumber(task.projectId);
+    if (taken === undefined) throw new NotFoundError('project', task.projectId);
+    number = taken;
+    path = String(number);
+  } else {
+    const [child, sub] = await Promise.all([
+      r.tasks.takeChildNumber(parent.id),
+      task.parentId === null ? r.projects.takeSubtaskNumber(task.projectId) : task.number,
+    ]);
+    if (child === undefined) throw new NotFoundError('task', parent.id);
+    if (sub === undefined) throw new NotFoundError('project', task.projectId);
+    number = sub;
+    path = childPath(pathOf(parent), child);
+  }
+  const before = taskKey(projectKey, task);
+  const after = taskKey(projectKey, { number, path });
+  return { number, path, aliases: withAlias(task.aliases, before, after) };
+};
+
+/**
+ * After tasks moved, saved, the paths below `root` follow them at every depth, keeping each
+ * sub-task's number under its parent; each earlier key becomes an alias. `before` has the paths
+ * the moved tasks had. A sub-task whose path does not match its parent's, such as one a worker on
+ * an earlier release moved, takes a new number.
+ */
+const repathBelow = async (
+  r: Repositories,
+  out: Published,
+  root: Task,
+  before: ReadonlyMap<TaskId, string>,
+  projectKey: string,
+  now: Timestamp,
+): Promise<void> => {
+  const below = await r.tasks.findByIds(await r.tasks.descendantIds(root.id));
+  const children = new Map<TaskId, Task[]>();
+  for (const task of below) {
+    if (task.parentId === null) continue;
+    children.set(task.parentId, [...(children.get(task.parentId) ?? []), task]);
+  }
+  const queue = [{ task: root, oldPath: before.get(root.id) ?? pathOf(root) }];
+  for (let item = queue.shift(); item; item = queue.shift()) {
+    const newPath = pathOf(item.task);
+    const segment = (path: string | null, prefix: string): string | undefined => {
+      if (!path?.startsWith(`${prefix}.`)) return undefined;
+      const rest = path.slice(prefix.length + 1);
+      return /^\d+$/.test(rest) ? rest : undefined;
+    };
+    for (const child of children.get(item.task.id) ?? []) {
+      const childOld = pathOf(child);
+      let path: string;
+      if (segment(child.path, newPath) !== undefined) {
+        path = childOld;
+      } else {
+        const kept = segment(child.path, item.oldPath);
+        const n = kept === undefined ? await r.tasks.takeChildNumber(item.task.id) : Number(kept);
+        if (n === undefined) throw new NotFoundError('task', item.task.id);
+        path = childPath(newPath, n);
+      }
+      let next = child;
+      if (path !== childOld) {
+        const before = taskKey(projectKey, child);
+        next = {
+          ...child,
+          path,
+          aliases: withAlias(child.aliases, before, taskKey(projectKey, { ...child, path })),
+          updatedAt: now,
+        };
+        await r.tasks.update(next);
+        upserted(out, next);
+      }
+      queue.push({ task: next, oldPath: before.get(child.id) ?? childOld });
+    }
+  }
+};
+
 const sameAnswer = (a: AskAnswer, b: AskAnswer): boolean =>
   a.optionId === b.optionId && a.text === b.text;
 
@@ -126,6 +239,7 @@ export const feedAgent = (agent: Agent): FeedAgent => ({
   title: agent.title,
   status: agent.status,
   turnStartedAt: agent.turnStartedAt,
+  backgroundJobs: agent.backgroundJobs,
   lastActivityAt: agent.lastActivityAt,
   closedAt: agent.closedAt,
   createdAt: agent.createdAt,
@@ -139,6 +253,7 @@ export const briefExcerpt = (item: BoardItem): TaskBriefExcerpt | undefined =>
         itemId: item.id,
         text: item.data.text.slice(0, TASK_BRIEF_EXCERPT_MAX),
         createdAt: item.createdAt,
+        updatedAt: item.updatedAt,
       }
     : undefined;
 
@@ -148,15 +263,23 @@ const leaveBoard = async (
   out: Published,
   ids: readonly TaskId[],
 ): Promise<void> => {
-  const removed = await r.boardSlots.remove(ids.map((id) => ({ kind: 'task', id, machine: null })));
+  const removed = await r.boardSlots.remove(ids.map((id) => ({ kind: 'task', id })));
   if (removed > 0) out.push({ board: { type: 'board.slots', slots: await r.boardSlots.list() } });
 };
+
+/** The heads of catch-ups that have text. */
+const headsOf = (catchups: readonly StoredCatchup[]): TaskCatchupHead[] =>
+  catchups.flatMap((c) => {
+    const text = catchupHead(c.text);
+    return text === '' ? [] : [{ taskId: c.taskId, text }];
+  });
 
 /** The task's brief: its first note card. */
 const briefOf = async (r: Repositories, id: TaskId): Promise<NoteItem | null> =>
   (await r.items.listByTasks([id])).find((item): item is NoteItem => item.kind === 'note') ?? null;
 
-export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: CoreDeps) => {
+export const makeTaskUseCases = (deps: CoreDeps) => {
+  const { repos, tx, clock, events, boardEvents } = deps;
   /** Runs `work` in a transaction, then publishes what it produced. */
   const commit = async <T>(work: (r: Repositories, out: Published) => Promise<T>): Promise<T> => {
     const { result, out } = await tx.run(async (r) => {
@@ -171,6 +294,8 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
   };
 
   return {
+    ...makeCatchupUseCases(deps),
+
     /**
      * Every project's open tasks with what their statuses derive from, the latest chats, and
      * the start of each task's brief: what the side nav and the board list.
@@ -181,11 +306,12 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
         repos.agents.listChats(TASK_FEED_CHATS_MAX),
       ]);
       const ids = tasks.map((t) => t.id);
-      const [dependencies, asks, sessions, notes] = await Promise.all([
+      const [dependencies, asks, sessions, notes, catchups] = await Promise.all([
         repos.taskDependencies.listByTasks(ids),
         repos.asks.listByTasks(ids, true),
         repos.agents.listByTasks(ids),
         repos.items.listByTasks(ids, ['note']),
+        repos.taskCatchups.findMany(ids),
       ]);
       const targets = await repos.tasks.findByIds([
         ...new Set(dependencies.map((d) => d.dependsOnId)),
@@ -203,6 +329,7 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
         sessions: sessions.map(feedAgent),
         chats: chats.map(feedAgent),
         briefs: [...briefs.values()],
+        catchupHeads: headsOf(catchups),
       };
     },
 
@@ -237,8 +364,8 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
     },
 
     getTask: async (id: TaskId): Promise<TaskDetailResponse> => {
-      const [task, cards, asks, children, dependencies, sessions, journalLines] = await Promise.all(
-        [
+      const [task, cards, asks, children, dependencies, sessions, journalLines, catchup] =
+        await Promise.all([
           repos.tasks.findById(id),
           repos.items.listByTasks([id]),
           repos.asks.listByTasks([id], false),
@@ -246,11 +373,24 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
           repos.taskDependencies.listByTasks([id]),
           repos.agents.listByTasks([id]),
           repos.taskEvents.listByTask(id, TASK_JOURNAL_PAGE),
-        ],
-      );
+          repos.taskCatchups.find(id),
+        ]);
       if (!task) throw new NotFoundError('task', id);
       const dependsOn = await repos.tasks.findByIds(dependencies.map((d) => d.dependsOnId));
-      return { task, cards, asks, children, dependsOn, sessions, journal: journalLines };
+      const related = await repos.taskCatchups.findMany([
+        ...new Set([...children, ...dependsOn].map((t) => t.id)),
+      ]);
+      return {
+        task,
+        cards,
+        asks,
+        children,
+        dependsOn,
+        sessions,
+        journal: journalLines,
+        catchup: catchup ? publicCatchup(catchup) : null,
+        catchupHeads: headsOf(related),
+      };
     },
 
     /**
@@ -291,12 +431,16 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
           throw new InvalidInputError('A dependency is not a task');
         }
         if (briefTaken) throw new ConflictError('item', briefTaken.item.id, 'id already used');
-        const number = await r.projects.takeTaskNumber(projectId);
+        const [number, child] = await Promise.all([
+          parent ? r.projects.takeSubtaskNumber(projectId) : r.projects.takeTaskNumber(projectId),
+          parent ? r.tasks.takeChildNumber(parent.id) : undefined,
+        ]);
         if (number === undefined) throw new NotFoundError('project', projectId);
         const task: Task = {
           id: input.id,
           projectId,
           number,
+          path: parent && child !== undefined ? childPath(pathOf(parent), child) : String(number),
           parentId,
           requesterId: session?.taskId ?? null,
           rank: input.rank ?? (maxRank ?? 0) + 1,
@@ -365,22 +509,29 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
           Object.entries(fields).filter(([, value]) => value !== undefined),
         ) as Partial<Task>;
         let task: Task = { ...existing, ...changed, updatedAt: now };
+        let moved = false;
         if (parentId !== undefined && parentId !== existing.parentId) {
+          let parent: Task | null = null;
           if (parentId !== null) {
-            const [parent, above] = await Promise.all([
+            const [found, above] = await Promise.all([
               r.tasks.findById(parentId),
               r.tasks.ancestorIds(parentId),
             ]);
-            if (parent?.projectId !== existing.projectId) {
+            if (found?.projectId !== existing.projectId) {
               throw new InvalidInputError(`Parent ${parentId} is not a task of this project`);
             }
             if (parentId === id || above.includes(id)) {
               throw new ConflictError('task', id, 'a task cannot go under itself');
             }
+            parent = found;
           }
-          const maxRank =
-            rank === undefined ? await r.tasks.maxRank(existing.projectId, parentId) : null;
-          task = { ...task, parentId, rank: rank ?? (maxRank ?? 0) + 1 };
+          const [maxRank, project] = await Promise.all([
+            rank === undefined ? r.tasks.maxRank(existing.projectId, parentId) : null,
+            r.projects.findById(existing.projectId),
+          ]);
+          const place = await placement(r, task, parent, project?.taskKey ?? '');
+          task = { ...task, ...place, parentId, rank: rank ?? (maxRank ?? 0) + 1 };
+          moved = true;
           await journal(
             r,
             out,
@@ -395,7 +546,132 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
         }
         await r.tasks.update(task);
         upserted(out, task);
+        if (moved) {
+          const project = await r.projects.findById(task.projectId);
+          const before = new Map([[task.id, pathOf(existing)]]);
+          await repathBelow(r, out, task, before, project?.taskKey ?? '', now);
+        }
         return task;
+      }),
+
+    /**
+     * Changes the task's title, brief (its first note card, made when it has none) and whether it
+     * starts once its dependencies are done. The brief changes only until the task's first
+     * session starts; after that its requester steers the session with messages. A session
+     * changes only tasks its own task requested; a chat retitles the tasks it created. A changed title or brief is a `brief_changed`
+     * journal line with id `changeId`; the same `changeId` again changes nothing. The owner's
+     * brief always counts as changed: the brief note's own saves may have stored its text
+     * already.
+     */
+    changeBrief: (
+      id: TaskId,
+      input: BriefChange,
+      actor: Actor,
+      context: Record<string, unknown> = {},
+    ): Promise<{ task: Task; brief: NoteItem | null; changed: boolean }> =>
+      commit(async (r, out) => {
+        const [existing, session, done, current, sessions, ancestors] = await Promise.all([
+          mustFind(r, id),
+          sessionOf(r, actor),
+          r.taskEvents.findById(input.changeId),
+          briefOf(r, id),
+          input.brief === undefined ? [] : r.agents.listByTasks([id]),
+          isSession(actor) ? r.tasks.ancestorIds(id) : ([] as TaskId[]),
+        ]);
+        if (done) {
+          if (done.taskId !== id) {
+            throw new ConflictError('task', id, 'change id already used for another task');
+          }
+          return { task: existing, brief: current, changed: false };
+        }
+        if (isSession(actor)) {
+          const chatRetitle =
+            session?.taskId === null &&
+            existing.createdBy === actor &&
+            input.brief === undefined &&
+            input.startWhenReady === undefined;
+          const own = session?.taskId ?? null;
+          const steers = own !== null && (own === existing.requesterId || ancestors.includes(own));
+          if (!steers && !chatRetitle) {
+            throw new InvalidInputError(
+              'Only a task above this one, or the task that requested it, changes its brief',
+            );
+          }
+          if (existing.lifecycle !== 'open') {
+            throw new InvalidInputError(`Task ${id} is closed`);
+          }
+        }
+        if (sessions.length > 0) {
+          throw new InvalidInputError(`Task ${id} has started; its brief no longer changes`);
+        }
+        const now = clock.now();
+        const title =
+          input.title !== undefined && input.title !== existing.title ? input.title : undefined;
+        const text =
+          input.brief !== undefined &&
+          (actor === 'owner' || input.brief !== (current?.data.text ?? ''))
+            ? input.brief
+            : undefined;
+        let task = existing;
+        if (title !== undefined || input.startWhenReady !== undefined) {
+          task = {
+            ...existing,
+            ...(title !== undefined && { title }),
+            ...(input.startWhenReady !== undefined && { startWhenReady: input.startWhenReady }),
+            updatedAt: now,
+          };
+          await r.tasks.update(task);
+          upserted(out, task);
+        }
+        let brief = current;
+        if (text !== undefined) {
+          if (current) {
+            brief = { ...current, data: { ...current.data, text }, updatedAt: now };
+            await r.items.update(brief);
+          } else {
+            const board = await r.boards.findByProject(existing.projectId);
+            if (!board) throw new NotFoundError('project', existing.projectId);
+            brief = {
+              id: newItemId(),
+              boardId: board.id,
+              kind: 'note',
+              x: 0,
+              y: 0,
+              ...ITEM_KIND_SPECS.note.defaultSize,
+              z: nextZ((await r.items.maxZ(board.id)) ?? null),
+              data: { text, color: NOTE_DEFAULT_DATA.color },
+              taskId: id,
+              pinned: false,
+              sourceSessionId: session?.id ?? null,
+              supersedesId: null,
+              createdAt: now,
+              updatedAt: now,
+            };
+            await r.items.insert(brief);
+          }
+          out.push({
+            projectId: existing.projectId,
+            event: { type: 'card.upserted', item: brief },
+          });
+        }
+        const changed = title !== undefined || text !== undefined;
+        if (changed) {
+          const event: TaskEvent = {
+            id: input.changeId,
+            taskId: id,
+            at: now,
+            actor,
+            type: 'brief_changed',
+            payload: {
+              ...context,
+              ...(title !== undefined && { title }),
+              ...(text !== undefined && { brief: text, briefItemId: brief?.id ?? null }),
+            },
+          };
+          await r.taskEvents.insert(event);
+          out.push({ projectId: existing.projectId, event: { type: 'task.event', event } });
+        }
+        return { task, brief, changed };
       }),
 
     /**
@@ -448,20 +724,29 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
 
     /**
      * Closes the task, or puts it to the owner for Review (see `decideClose`). The owner closes
-     * any task; a session closes its own task, or one its task requested. A closed task leaves
+     * any task; a session closes its own task, one below it at any depth, or one its task
+     * requested; a chat (a session with no task) closes the tasks it created. A closed task leaves
      * the owner's board.
      */
     closeTask: (id: TaskId, input: CloseTaskInput, actor: Actor): Promise<Task> =>
       commit(async (r, out) => {
-        const [task, session, descendants] = await Promise.all([
+        const [task, session, descendants, ancestors] = await Promise.all([
           mustFind(r, id),
           sessionOf(r, actor),
           r.tasks.descendantIds(id),
+          isSession(actor) ? r.tasks.ancestorIds(id) : ([] as TaskId[]),
         ]);
         if (isSession(actor)) {
-          const own = session !== undefined && session.taskId !== null;
-          if (!own || (session.taskId !== task.id && session.taskId !== task.requesterId)) {
-            throw new InvalidInputError('A session closes only its own task or one it requested');
+          const own = session?.taskId ?? null;
+          const mayClose =
+            session !== undefined &&
+            (own === null
+              ? task.createdBy === actor
+              : own === task.id || own === task.requesterId || ancestors.includes(own));
+          if (!mayClose) {
+            throw new InvalidInputError(
+              'A session closes only its own task, one below it, or one its task requested; a chat, the tasks it created',
+            );
           }
         }
         const [below, cards] = await Promise.all([
@@ -517,7 +802,7 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
           const open = below.filter((t) => t.lifecycle === 'open');
           if (open.length > 0) {
             const project = await r.projects.findById(task.projectId);
-            const summary = `Closed with ${taskKey(project?.key ?? '', task.number)}`;
+            const summary = `Closed with ${taskKey(project?.taskKey ?? '', task)}`;
             for (const child of open) {
               const closed: Task = {
                 ...child,
@@ -630,8 +915,19 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
             r.tasks.maxRank(target.projectId, target.id),
           ]);
         const now = clock.now();
-        const sourceKey = taskKey(project?.key ?? '', source.number);
-        const targetKey = taskKey(project?.key ?? '', target.number);
+        const projectKey = project?.taskKey ?? '';
+        const sourceKey = taskKey(projectKey, source);
+        const takesPlace = aboveTarget.includes(source.id) && target.parentId !== source.parentId;
+        // A target that takes the source's place gets a key there.
+        const place = takesPlace
+          ? await placement(
+              r,
+              target,
+              source.parentId === null ? null : await mustFind(r, source.parentId),
+              projectKey,
+            )
+          : target;
+        const targetKey = taskKey(projectKey, place);
 
         // The journal moves first: the lines written below belong where they are written.
         await r.taskEvents.moveToTask(source.id, target.id);
@@ -641,7 +937,9 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
           target.requesterId === source.id ? source.requesterId : target.requesterId;
         let next: Task = {
           ...target,
-          aliases: unique([sourceKey, ...target.aliases, ...source.aliases])
+          number: place.number,
+          path: place.path,
+          aliases: unique([sourceKey, ...place.aliases, ...source.aliases])
             .filter((alias) => alias !== targetKey)
             .slice(0, TASK_LABELS_MAX),
           labels: unique([...target.labels, ...source.labels]).slice(0, TASK_LABELS_MAX),
@@ -652,7 +950,7 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
           lastTurn: target.lastTurn ?? source.lastTurn,
           updatedAt: now,
         };
-        if (aboveTarget.includes(source.id) && target.parentId !== source.parentId) {
+        if (takesPlace) {
           next = { ...next, parentId: source.parentId, rank: source.rank };
           await journal(
             r,
@@ -675,6 +973,7 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
           const child = known.parentId === source.id;
           moved.set(task.id, {
             ...known,
+            ...(child && (await placement(r, known, next, projectKey))),
             parentId: child ? target.id : known.parentId,
             rank: child ? ++rank : known.rank,
             requesterId: known.requesterId === source.id ? target.id : known.requesterId,
@@ -829,14 +1128,12 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
 
         // The board: the target takes the source's slot, unless it has one of its own.
         const isTask = (s: BoardSlot, id: TaskId): boolean =>
-          s.ref.kind === 'task' && s.ref.id === id && s.ref.machine === null;
+          s.ref.kind === 'task' && s.ref.id === id;
         if (slots.some((s) => isTask(s, source.id))) {
           const pinned = slots.some((s) => isTask(s, target.id));
           const board = slots.flatMap((s): BoardSlot[] => {
             if (!isTask(s, source.id)) return [s];
-            return pinned
-              ? []
-              : [{ index: s.index, ref: { kind: 'task', id: target.id, machine: null } }];
+            return pinned ? [] : [{ index: s.index, ref: { kind: 'task', id: target.id } }];
           });
           await r.boardSlots.replaceAll(board);
           out.push({ board: { type: 'board.slots', slots: board } });
@@ -867,6 +1164,10 @@ export const makeTaskUseCases = ({ repos, tx, clock, events, boardEvents }: Core
         );
         await r.tasks.update(next);
         upserted(out, next);
+        const before = new Map(
+          [target, ...children].map((t): [TaskId, string] => [t.id, pathOf(t)]),
+        );
+        await repathBelow(r, out, next, before, projectKey, now);
         await journal(
           r,
           out,

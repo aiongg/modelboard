@@ -1,4 +1,4 @@
-import type { MachineId, ProjectEvent, ProjectId } from '@modelboard/shared';
+import type { ProjectEvent, ProjectId } from '@modelboard/shared';
 import type { ConnectProjectEvents, ProjectEventStream } from '../ports/projectEvents.ts';
 import type { AgentsStore } from '../state/agentsStore.svelte.ts';
 import type { AsksStore } from '../state/asksStore.svelte.ts';
@@ -9,8 +9,6 @@ import type { TasksStore } from '../state/tasksStore.svelte.ts';
 export interface TaskSinks {
   readonly tasks: TasksStore;
   readonly asks: AsksStore;
-  /** The machine the shown project lives on. */
-  readonly machineOf: (projectId: ProjectId) => MachineId | null;
 }
 
 /** Routes one project event into the stores. */
@@ -25,10 +23,13 @@ export const dispatchProjectEvent = (
       sinks.tasks.applyTask(event.task);
       return;
     case 'ask.upserted':
-      sinks.asks.upsert(event.ask, sinks.machineOf(board.projectId));
+      sinks.asks.upsert(event.ask);
       return;
     case 'task.event':
       sinks.tasks.applyJournal(event.event);
+      return;
+    case 'task.catchup':
+      sinks.tasks.applyCatchup(event.catchup);
       return;
     case 'board.item_upserted':
       board.applyRemoteItem(event.item);

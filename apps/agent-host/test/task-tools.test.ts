@@ -3,6 +3,7 @@ import {
   createRepositories,
   KyselyTransactionRunner,
   makeBoardOperations,
+  localIoDeps,
   makeUseCases,
   NO_GIT,
   NO_GITHUB,
@@ -14,18 +15,19 @@ import {
   systemClock,
   ConflictError,
 } from '@modelboard/core';
-import { newAgentId, newProjectId, protocolCallOf, toTimestamp } from '@modelboard/shared';
-import type {
-  AgentId,
-  AskId,
-  EntryId,
-  InternalMessageInput,
-  PeerRequest,
-  TaskId,
+import {
+  newAgentId,
+  newProjectId,
+  newTaskEventId,
+  protocolCallOf,
+  toTimestamp,
 } from '@modelboard/shared';
+import type { AgentId, AskId, EntryId, InternalMessageInput, TaskId } from '@modelboard/shared';
+import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HostEventBus } from '../src/link/event-bus.ts';
 import { TaskRouter } from '../src/tasks/task-router.ts';
+import { PeerRateLimit } from '../src/tools/peer-rate-limit.ts';
 import { hostTools } from '../src/tools/index.ts';
 import type { HostToolDeps } from '../src/tools/index.ts';
 import { startTaskSession } from '../src/tools/task-binding.ts';
@@ -50,18 +52,19 @@ const setup = async () => {
     clock: systemClock,
     events: bus,
     boardEvents: bus,
-    fs: new NodeFileSystem('/'),
+    ...localIoDeps(createRepositories(db), {
+      fs: new NodeFileSystem('/'),
+      git: NO_GIT,
+      github: NO_GITHUB,
+      textSearch: NO_TEXT_SEARCH,
+    }),
     accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve('/x') },
     quota: NO_QUOTA,
-    textSearch: NO_TEXT_SEARCH,
-    github: NO_GITHUB,
     transcripts: NO_TRANSCRIPTS,
-    git: NO_GIT,
   };
   const useCases = makeUseCases(deps);
   const { project } = await useCases.projects.openProject({ id: newProjectId(), path: '/' });
   const sent: { agentId: AgentId; input: InternalMessageInput }[] = [];
-  const peerSends: PeerRequest[] = [];
   const handoffs: unknown[] = [];
   const stopped: AgentId[] = [];
   /** Sends that fail before any goes through, as when a worker will not start. */
@@ -86,9 +89,11 @@ const setup = async () => {
       stopped.push(agentId);
       return Promise.resolve();
     },
-    peer: (request) => {
-      peerSends.push(request);
-      return Promise.resolve({ status: 202, body: null });
+    peers: {
+      agents: useCases.agents,
+      machines: () => Promise.resolve([]),
+      limit: new PeerRateLimit(),
+      logger: pino({ level: 'silent' }),
     },
     onHandoff: (request) => {
       handoffs.push(request);
@@ -125,7 +130,6 @@ const setup = async () => {
     useCases,
     project,
     sent,
-    peerSends,
     handoffs,
     call,
     json,
@@ -165,7 +169,7 @@ describe('task tools', () => {
     expect(detail.task.lastTurn?.kind).toBe('report');
     expect(detail.journal.map((e) => e.type)).toContain('card_posted');
 
-    await json(agent.id, 'card_create', { kind: 'note', data: { text: '# Plan\n- [ ] Fix' } });
+    await json(agent.id, 'resource_create', { kind: 'note', data: { text: '# Plan\n- [ ] Fix' } });
     const packet = await call(agent.id, 'task_get', {});
     expect(packet.text).toContain('The login form loses the password');
     // The task's standing notes come before its other cards.
@@ -174,6 +178,12 @@ describe('task tools', () => {
 
     await json(agent.id, 'handoff', { summary: 'Halfway', nextStep: 'Write the fix' });
     expect(handoffs).toEqual([expect.objectContaining({ sessionId: agent.id, taskId })]);
+    // The handoff posts no card; the next chat's packet carries it.
+    const after = await useCases.tasks.getTask(taskId);
+    expect(after.cards.some((c) => c.kind === 'handoff')).toBe(false);
+    const next = await useCases.taskSessions.packet(taskId, true, null, undefined, agent.id);
+    expect(next).toContain('## Handoff from the last session');
+    expect(next).toContain('Next step: Write the fix');
 
     const notEvidence = await call(agent.id, 'close', {
       outcome: 'done',
@@ -190,6 +200,47 @@ describe('task tools', () => {
     expect(detail.task.lifecycle).toBe('done');
     expect(protocolCallOf('mcp__modelboard__close')).toBe('close');
     expect(protocolCallOf('task_get')).toBeNull();
+  });
+
+  it('refuses a task key it does not know, naming it; adopt inside a task points to the top', async () => {
+    const { call, chat, useCases, project } = await setup();
+    const agent = await chat();
+    const misplaced = await call(agent.id, 'task_create', {
+      tasks: [{ title: 'Import issues', adopt: true }],
+    });
+    expect(misplaced.isError).toBe(true);
+    expect(misplaced.text).toContain('`adopt` goes at the top level');
+    const unknown = await call(agent.id, 'task_create', {
+      tasks: [{ title: 'Import issues', priority: 'high' }],
+    });
+    expect(unknown.isError).toBe(true);
+    expect(unknown.text).toContain('priority');
+    expect((await useCases.tasks.listTasks(project.id, 'open')).tasks).toEqual([]);
+  });
+
+  it('lets a chat retitle and close the tasks it created, and no others', async () => {
+    const { json, call, chat, useCases } = await setup();
+    const agent = await chat();
+    const other = await chat();
+    const { created } = (await json(agent.id, 'task_create', {
+      tasks: [{ title: 'Import issues', brief: 'Move the open issues' }],
+    })) as { created: [{ taskId: TaskId }] };
+    const taskId = created[0].taskId;
+
+    await json(agent.id, 'task_update', { taskId, title: 'Import the open issues' });
+    expect((await useCases.tasks.getTask(taskId)).task.title).toBe('Import the open issues');
+    const brief = await call(agent.id, 'task_update', { taskId, brief: 'Something else' });
+    expect(brief.isError).toBe(true);
+    expect((await call(other.id, 'task_update', { taskId, title: 'Mine' })).isError).toBe(true);
+    const notTheirs = await call(other.id, 'task_close', {
+      taskId,
+      outcome: 'dropped',
+      summary: 'x',
+    });
+    expect(notTheirs.isError).toBe(true);
+
+    await json(agent.id, 'task_close', { taskId, outcome: 'done', summary: 'Imported 3' });
+    expect((await useCases.tasks.getTask(taskId)).task.lifecycle).toBe('done');
   });
 
   it('merge a duplicate task this session requested into its own, stopping the duplicate', async () => {
@@ -220,13 +271,13 @@ describe('task tools', () => {
     expect(detail.sessions.map((s) => s.id)).toContain(dup.session);
   });
 
-  it('start sub-tasks with the task packet, up to 50 per tree', async () => {
+  it('start sub-tasks with the task packet, up to 20 per tree per hour', async () => {
     const { json, taskWithSession, sent, useCases } = await setup();
     const { task, agent } = await taskWithSession('Parent');
     expect(sent[0]?.agentId).toBe(agent.id);
     expect(sent[0]?.input.source).toBe('user');
     expect(sent[0]?.input.text).toContain('Brief of Parent');
-    expect(sent[0]?.input.text).toContain('End every turn');
+    expect(sent[0]?.input.text).toContain('the task’s catch-up');
 
     const batch = (n: number) =>
       Array.from({ length: n }, (_, i) => ({
@@ -254,19 +305,20 @@ describe('task tools', () => {
     );
     expect(tooMany).toBeInstanceOf(Error);
 
-    let notStarted = 0;
-    for (let i = 0; i < 4; i++) {
-      const { created } = (await json(agent.id, 'task_create', { tasks: batch(12) })) as {
-        created: { session: string | null }[];
-      };
-      notStarted += created.filter((c) => c.session === null).length;
-    }
-    // 2 started before, 48 of these 48; the next call starts none.
-    expect(notStarted).toBe(0);
+    // 2 started before; 12 more start, then 6 of the next 12 reach the limit of 20.
+    const filled = (await json(agent.id, 'task_create', { tasks: batch(12) })) as {
+      created: { session: string | null }[];
+    };
+    expect(filled.created.every((c) => c.session !== null)).toBe(true);
+    const over = (await json(agent.id, 'task_create', { tasks: batch(12) })) as {
+      created: { session: string | null }[];
+    };
+    expect(over.created.filter((c) => c.session === null)).toHaveLength(6);
+    // The limit is reached; the next call starts none.
     const { created } = (await json(agent.id, 'task_create', { tasks: batch(2) })) as {
       created: { session: string | null; note?: string }[];
     };
-    expect(created.every((c) => c.session === null && c.note?.includes('50'))).toBe(true);
+    expect(created.every((c) => c.session === null && c.note?.includes('20'))).toBe(true);
   });
 
   it('open_agents from a session on a task makes sub-tasks; from a chat, windows', async () => {
@@ -284,8 +336,7 @@ describe('task tools', () => {
   });
 
   it('route a sub-task’s ask to the requester and the answer back; batch sub-task news', async () => {
-    const { json, taskWithSession, sent, bus, toolDeps, useCases, peerSends, repos } =
-      await setup();
+    const { json, taskWithSession, sent, bus, toolDeps, useCases, repos } = await setup();
     let timer: (() => void) | undefined;
     let now = 0;
     const router = new TaskRouter({
@@ -334,17 +385,20 @@ describe('task tools', () => {
     });
 
     await json(parent.id, 'task_message', { taskId: b.taskId, text: 'Status?' });
-    expect(peerSends.at(-1)).toMatchObject({ op: 'send', agentId: b.session, hops: 1 });
+    expect(sent.at(-1)).toMatchObject({
+      agentId: b.session,
+      input: { source: { agentSend: true, hops: 1 } },
+    });
 
     sent.length = 0;
-    const card = (await json(a.session, 'card_create', {
+    const card = (await json(a.session, 'resource_create', {
       kind: 'test_result',
       data: { command: 'pnpm test', outcome: 'passed', passed: 3, failed: 0 },
-    })) as { cardId: string };
+    })) as { resourceId: string };
     await json(a.session, 'close', {
       outcome: 'done',
       summary: 'Chose zod',
-      evidence: [card.cardId],
+      evidence: [card.resourceId],
     });
     await json(b.session, 'close', { outcome: 'dropped', summary: 'Not needed' });
     await vi.waitFor(() => {
@@ -368,8 +422,7 @@ describe('task tools', () => {
     expect(news).toContain('"B": dropped: Not needed');
   });
   it('routes sub-task news and replies to the chat of the task they belong to', async () => {
-    const { json, taskWithSession, sent, bus, toolDeps, useCases, peerSends, repos } =
-      await setup();
+    const { json, taskWithSession, sent, bus, toolDeps, useCases, repos } = await setup();
     let timer: (() => void) | undefined;
     let now = 0;
     const router = new TaskRouter({
@@ -402,13 +455,13 @@ describe('task tools', () => {
 
     // A sub-task writes to its requester: the chat that created it, not the newest.
     await json(a.session, 'task_message', { taskId: task.id, text: 'Started' });
-    expect(peerSends.at(-1)).toMatchObject({ agentId: first.id });
+    expect(sent.at(-1)).toMatchObject({ agentId: first.id });
     // The second chat writes to A; A's answer goes back to it.
     await json(second.id, 'task_message', { taskId: a.taskId, text: 'Need anything?' });
     await json(a.session, 'task_message', { taskId: task.id, text: 'No, thanks' });
-    expect(peerSends.at(-1)).toMatchObject({ agentId: second.id });
+    expect(sent.at(-1)).toMatchObject({ agentId: second.id });
 
-    // The first chat is closed and the second hands off to a third.
+    // The first chat is closed, and the second hands off to a third, which stays open.
     const at = toTimestamp(new Date());
     await repos.agents.setClosed(first.id, at, at);
     const third = await startTaskSession(toolDeps, task.id, { handoffFrom: second.id }, second.id);
@@ -425,22 +478,91 @@ describe('task tools', () => {
     now = 30_000;
     timer?.();
     await vi.waitFor(() => {
-      expect(sent.filter((m) => m.input.text.includes('Updates on sub-tasks'))).toHaveLength(2);
+      expect(sent.some((m) => m.input.text.includes('Updates on sub-tasks'))).toBe(true);
     });
     const newsTo = (id: AgentId) =>
       sent
         .filter((m) => m.agentId === id)
         .map((m) => m.input.text)
         .join('\n');
-    expect(newsTo(first.id)).toContain('A is not needed');
-    expect(newsTo(first.id)).not.toContain('B is not needed');
+    // The first chat is closed and another chat is open: both news go to the open one.
+    expect(newsTo(third.id)).toContain('A is not needed');
     expect(newsTo(third.id)).toContain('B is not needed');
-    expect(newsTo(third.id)).not.toContain('A is not needed');
-    // The closed first chat was reopened to hear it.
-    expect((await repos.agents.findById(first.id))?.closedAt).toBeNull();
+    expect(newsTo(first.id)).toBe('');
+    expect((await repos.agents.findById(first.id))?.closedAt).not.toBeNull();
   });
 
-  it('keeps every agent start within 50 per tree, also when calls run at once', async () => {
+  it('tells the requester once when a sub-task sits idle and open, not while jobs run', async () => {
+    const { json, taskWithSession, sent, toolDeps, useCases, repos } = await setup();
+    let timer: (() => void) | undefined;
+    const start = Date.parse('2026-12-14T10:00:00.000Z');
+    let now = start;
+    const router = new TaskRouter({
+      repos,
+      tasks: useCases.tasks,
+      taskSessions: useCases.taskSessions,
+      sendMessage: toolDeps.sendMessage,
+      startTaskSession: (taskId, options, actor) =>
+        startTaskSession(toolDeps, taskId, options, actor),
+      lastReply: () => Promise.resolve('Merged and deployed.\nAll tests pass.'),
+      logger: { warn: () => undefined, error: () => undefined },
+      now: () => now,
+      setTimer: (run) => {
+        timer = run;
+      },
+    });
+    const { agent: parent } = await taskWithSession('Parent');
+    const { created } = (await json(parent.id, 'task_create', {
+      tasks: [{ title: 'A', brief: 'a', start: 'now' }],
+    })) as { created: { taskId: TaskId; session: AgentId }[] };
+    const a = created[0];
+    if (!a) throw new Error('not created');
+    const ended = toTimestamp(new Date(start));
+    const idleWith = async (backgroundJobs: number) => {
+      const agent = await repos.agents.findById(a.session);
+      if (!agent) throw new Error('no session');
+      await repos.agents.updateRuntime(
+        a.session,
+        { ...agent, status: 'idle', turnStartedAt: ended, lastActivityAt: ended, backgroundJobs },
+        ended,
+      );
+    };
+    await useCases.tasks.recordTurn(a.taskId, {
+      lastTurn: { kind: 'none', at: ended, waitsOnChildren: false, proseQuestion: false },
+    });
+    sent.length = 0;
+    const news = () => sent.filter((m) => m.input.text.includes('Updates on sub-tasks'));
+
+    // Idle for less than the delay, then with a background job: nothing.
+    await idleWith(0);
+    now = start + 60_000;
+    await router.sweepIdle();
+    await idleWith(1);
+    now = start + 5 * 60_000;
+    await router.sweepIdle();
+    expect(timer).toBeUndefined();
+
+    await idleWith(0);
+    await router.sweepIdle();
+    await router.sweepIdle();
+    now += 30_000;
+    timer?.();
+    await vi.waitFor(() => {
+      expect(news()).toHaveLength(1);
+    });
+    expect(news()[0]?.agentId).toBe(parent.id);
+    expect(news()[0]?.input.text).toContain(
+      '"A": idle without closing. Its last message: Merged and deployed. All tests pass.',
+    );
+    // Once per idle period.
+    timer = undefined;
+    now += 60_000;
+    await router.sweepIdle();
+    expect(timer).toBeUndefined();
+    router.close();
+  });
+
+  it('keeps every agent start within 20 per tree per hour, also when calls run at once', async () => {
     const { json, call, taskWithSession, chat, useCases } = await setup();
     const { agent } = await taskWithSession('Parent');
     const batch = (n: number, parentId?: null) =>
@@ -459,13 +581,13 @@ describe('task tools', () => {
       json(agent.id, 'task_create', { tasks: batch(12, null) }),
     ])) as unknown as Created[];
     const all = results.flatMap((r) => r.created);
-    expect(all.filter((c) => c.session !== null)).toHaveLength(50);
+    expect(all.filter((c) => c.session !== null)).toHaveLength(20);
     const todo = all.find((c) => c.session === null);
     if (!todo) throw new Error('all started');
     // A requester's message would start the to-do: refused at the limit.
     const refused = await call(agent.id, 'task_message', { taskId: todo.taskId, text: 'Go' });
     expect(refused.isError).toBe(true);
-    expect(refused.text).toContain('50');
+    expect(refused.text).toContain('20');
     expect(await useCases.taskSessions.sessionsOf(todo.taskId)).toHaveLength(0);
 
     // A chat's top-level tasks share one budget.
@@ -473,7 +595,7 @@ describe('task tools', () => {
     const fromChat = (await Promise.all(
       Array.from({ length: 5 }, () => json(helper.id, 'task_create', { tasks: batch(12) })),
     )) as unknown as Created[];
-    expect(fromChat.flatMap((r) => r.created).filter((c) => c.session !== null)).toHaveLength(50);
+    expect(fromChat.flatMap((r) => r.created).filter((c) => c.session !== null)).toHaveLength(20);
   });
 
   it('starts one session when two starts race, and resends a packet that failed', async () => {
@@ -505,6 +627,80 @@ describe('task tools', () => {
     expect(packets[0]?.input.text).toContain('Flaky');
   });
 
+  it('changes a sub-task’s brief until it starts, then refuses it', async () => {
+    const { json, call, taskWithSession, useCases, sent } = await setup();
+    const lead = await taskWithSession('Lead');
+    const other = await taskWithSession('Other');
+    const { created } = (await json(lead.agent.id, 'task_create', {
+      tasks: [{ title: 'Panel', brief: 'Build the panel with tabs' }],
+    })) as { created: [{ taskId: TaskId }] };
+    const sub = created[0].taskId;
+
+    const notRequester = await call(other.agent.id, 'task_update', { taskId: sub, brief: 'No' });
+    expect(notRequester.isError).toBe(true);
+    await json(lead.agent.id, 'task_update', {
+      taskId: sub,
+      title: 'Panel, no tabs',
+      brief: 'Build the panel as one list',
+    });
+    sent.length = 0;
+    const { session } = (await json(lead.agent.id, 'task_update', {
+      taskId: sub,
+      start: 'now',
+    })) as { session: AgentId };
+    const packet = sent.find((m) => m.agentId === session)?.input.text ?? '';
+    expect(packet).toContain('Panel, no tabs');
+    expect(packet).toContain('Build the panel as one list');
+    expect(packet).not.toContain('with tabs');
+
+    // Started: the brief stays, the title still changes, and nothing goes to the session.
+    sent.length = 0;
+    const refused = await call(lead.agent.id, 'task_update', { taskId: sub, brief: 'A grid' });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain('task_message');
+    await expect(
+      useCases.tasks.changeBrief(sub, { changeId: newTaskEventId(), brief: 'A grid' }, 'owner'),
+    ).rejects.toThrow(/started/);
+    const renamed = (await json(lead.agent.id, 'task_update', { taskId: sub, title: 'Grid' })) as {
+      changed: boolean;
+    };
+    expect(renamed.changed).toBe(true);
+    expect(await useCases.taskSessions.packet(sub, true)).toContain('Build the panel as one list');
+    expect(sent).toEqual([]);
+  });
+
+  it('lets a session above an imported task steer and start it, and no unrelated one', async () => {
+    const { json, call, chat, taskWithSession, sent } = await setup();
+    const lead = await taskWithSession('Lead');
+    const other = await taskWithSession('Other');
+    const { created: mids } = (await json(lead.agent.id, 'task_create', {
+      tasks: [{ title: 'Area', brief: 'Group the imported issues' }],
+    })) as { created: [{ taskId: TaskId }] };
+    // An import from a chat: the task has a parent but no requester.
+    const importer = await chat();
+    const { created } = (await json(importer.id, 'task_create', {
+      tasks: [{ title: 'Issue 7', brief: 'As filed', parentId: mids[0].taskId }],
+    })) as { created: [{ taskId: TaskId }] };
+    const sub = created[0].taskId;
+
+    expect((await call(other.agent.id, 'task_update', { taskId: sub, brief: 'No' })).isError).toBe(
+      true,
+    );
+    expect((await call(other.agent.id, 'task_message', { taskId: sub, text: 'Go' })).isError).toBe(
+      true,
+    );
+
+    await json(lead.agent.id, 'task_update', { taskId: sub, brief: 'Fix issue 7 in the parser' });
+    sent.length = 0;
+    const { started } = (await json(lead.agent.id, 'task_message', {
+      taskId: sub,
+      text: 'Start with the failing test',
+    })) as { started: AgentId };
+    const packet = sent.find((m) => m.agentId === started)?.input.text ?? '';
+    expect(packet).toContain('Fix issue 7 in the parser');
+    expect(packet).toContain('Start with the failing test');
+  });
+
   it('starts a when_ready task once its dependencies are done', async () => {
     const { json, taskWithSession, bus, toolDeps, useCases, repos, sent } = await setup();
     const router = new TaskRouter({
@@ -528,11 +724,15 @@ describe('task tools', () => {
       ],
     })) as { created: [{ session: AgentId; taskId: TaskId }, { taskId: TaskId }] };
     const [first, then] = created;
-    const card = (await json(first.session, 'card_create', {
+    const card = (await json(first.session, 'resource_create', {
       kind: 'finding',
       data: { claim: 'Works', evidence: 'ran it' },
-    })) as { cardId: string };
-    await json(first.session, 'close', { outcome: 'done', summary: 'ok', evidence: [card.cardId] });
+    })) as { resourceId: string };
+    await json(first.session, 'close', {
+      outcome: 'done',
+      summary: 'ok',
+      evidence: [card.resourceId],
+    });
     await vi.waitFor(async () => {
       expect(await useCases.taskSessions.sessionsOf(then.taskId)).toHaveLength(1);
     });
@@ -542,28 +742,25 @@ describe('task tools', () => {
     expect(journal).toContain('dependency_closed');
   });
 
-  it('refuses card-only kinds in board_create and card writes outside the caller’s tasks', async () => {
+  it('refuses resource writes outside the caller’s tasks', async () => {
     const { call, json, taskWithSession } = await setup();
     const { agent } = await taskWithSession('Mine');
     const { agent: stranger, task: theirs } = await taskWithSession('Theirs');
-    const onCanvas = await call(agent.id, 'board_create', {
-      kind: 'finding',
-      data: { claim: 'x', evidence: 'y' },
-    });
-    expect(onCanvas.isError).toBe(true);
-    const foreign = await call(agent.id, 'card_create', {
+    const foreign = await call(agent.id, 'resource_create', {
       taskId: theirs.id,
       kind: 'note',
       data: { text: 'mine now' },
     });
     expect(foreign.isError).toBe(true);
-    const own = (await json(stranger.id, 'card_create', {
+    const own = (await json(stranger.id, 'resource_create', {
       kind: 'note',
       data: { text: 'theirs' },
-    })) as { cardId: string };
-    expect((await call(agent.id, 'card_delete', { cardId: own.cardId })).isError).toBe(true);
-    expect((await call(agent.id, 'card_read', { cardId: own.cardId })).isError).toBeUndefined();
-    expect((await call(agent.id, 'card_create', { kind: 'pointer', data: {} })).isError).toBe(true);
+    })) as { resourceId: string };
+    const theirsId = { resourceId: own.resourceId };
+    expect((await call(agent.id, 'resource_delete', theirsId)).isError).toBe(true);
+    expect((await call(agent.id, 'resource_read', theirsId)).isError).toBeUndefined();
+    const pointer = await call(agent.id, 'resource_create', { kind: 'pointer', data: {} });
+    expect(pointer.isError).toBe(true);
   });
 
   it('ends a chain of asks and answers between tasks after 6 messages', async () => {
@@ -587,7 +784,10 @@ describe('task tools', () => {
     })) as { created: [{ session: AgentId; taskId: TaskId }] };
     const child = created[0].session;
     const toParent = () =>
-      sent.filter((m) => m.agentId === parent.id && m.input.text.includes('asks you'));
+      sent.filter(
+        (m) =>
+          m.agentId === parent.id && m.input.source !== 'user' && m.input.text.includes('asks you'),
+      );
     // Each side answers in a turn that the other's message started: hops grow by one.
     const { askId } = (await json(
       child,

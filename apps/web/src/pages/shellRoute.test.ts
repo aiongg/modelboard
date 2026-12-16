@@ -49,8 +49,7 @@ describe('routeStep', () => {
     );
   });
 
-  it('leaves history and usage over the page beneath', () => {
+  it('leaves usage over the page beneath', () => {
     expect(routeStep({ kind: 'usage' }, context())).toEqual({ kind: 'stay' });
-    expect(routeStep({ kind: 'history' }, context())).toEqual({ kind: 'stay' });
   });
 });

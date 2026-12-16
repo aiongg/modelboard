@@ -21,7 +21,12 @@ import type { SessionFileIndex } from '../runtime/session-file.ts';
 import { SessionFileIndexes } from './session-files.ts';
 import { parseSubagentMeta, runEntries, stepFromRun, summariseRun } from './subagent-steps.ts';
 import type { RunSummary, SubagentMeta } from './subagent-steps.ts';
-import { entriesAfter, mergeTranscript, toTranscriptMark } from './transcript-merge.ts';
+import {
+  copiedBytesOf,
+  entriesAfter,
+  mergeTranscript,
+  toTranscriptMark,
+} from './transcript-merge.ts';
 import type { TranscriptBand, TranscriptMark } from './transcript-merge.ts';
 import { findSessionFile } from './transcripts.ts';
 
@@ -137,6 +142,15 @@ export class TranscriptService implements TranscriptReader {
     return ofKinds(await this.#merged(agentId), kinds).slice(-limit);
   }
 
+  /** The agent's whole transcript, in seq order. */
+  listAll(agentId: AgentId): Promise<AgentEntry[]> {
+    return this.#merged(agentId);
+  }
+
+  async findEntry(agentId: AgentId, entryId: EntryId): Promise<AgentEntry | null> {
+    return (await this.#merged(agentId)).find((e) => e.id === entryId) ?? null;
+  }
+
   /**
    * The entries of the subagent run that tool call `toolUseId` started, in file order; empty
    * when no session file of the agent holds that run.
@@ -240,16 +254,19 @@ export class TranscriptService implements TranscriptReader {
 
   /** The agent's whole transcript, oldest first. */
   async #merged(agentId: AgentId): Promise<AgentEntry[]> {
-    const [files, [marks, rows], live] = await Promise.all([
+    const [agent, files, [marks, rows], live] = await Promise.all([
+      this.#d.repos.agents.findById(agentId),
       this.sessionFiles(agentId),
       this.#d.tx.run((repos) =>
         Promise.all([repos.marks.listByAgent(agentId), repos.legacyEntries.listByAgent(agentId)]),
       ),
       this.#d.liveTail(agentId),
     ]);
+    const rewinds = agent?.rewinds ?? [];
     const bands: TranscriptBand[] = files.map(({ session, file }) => ({
       ordinal: session.ordinal,
       file,
+      copiedBytes: copiedBytesOf(rewinds, session.ordinal),
     }));
     // Workers of an earlier release keep writing legacy rows after the migration, until they
     // exit. Every archived transcript has marks (its user messages), and the migration and the
@@ -288,6 +305,7 @@ export class TranscriptService implements TranscriptReader {
       legacy,
       lateLegacy: late.filter((row) => !placedIds.has(row.id)),
       live: live ?? [],
+      cuts: rewinds,
     });
     return this.#withSubagentSteps(merged, files, live !== null);
   }

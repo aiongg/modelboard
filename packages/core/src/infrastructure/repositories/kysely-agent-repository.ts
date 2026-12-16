@@ -3,13 +3,16 @@ import { Agent, ChatActivity, DEFAULT_AGENT_TITLE, PickupSnapshot } from '@model
 import type {
   AgentConfigFields,
   AgentId,
+  AgentRewind,
   AgentRuntimeFields,
   AgentStatus,
+  MachineId,
   TaskId,
   Timestamp,
   ProjectId,
 } from '@modelboard/shared';
 import type { Kysely, Selectable } from 'kysely';
+import { parseBackgroundTasks, parseRewinds } from '../../domain/agent.ts';
 import type { AgentRepository, HandoffDue } from '../../domain/ports.ts';
 import type { AgentsTable, Database } from '../db/schema.ts';
 
@@ -46,6 +49,8 @@ const toEntity = (row: Selectable<AgentsTable>): Agent => {
     claudeSessionId: row.claude_session_id,
     status: row.status,
     turnStartedAt: row.turn_started_at,
+    backgroundJobs: row.background_jobs,
+    backgroundTasks: parseBackgroundTasks(row.background_tasks),
     lastActivityAt: row.last_activity_at,
     usage: {
       inputTokens: row.input_tokens,
@@ -63,7 +68,10 @@ const toEntity = (row: Selectable<AgentsTable>): Agent => {
       agentId: pickup.agentId,
       itemId: pickup.itemId,
       title: pickup.title,
+      fork: pickup.fork,
     },
+    forkedFrom: row.forked_from === null ? null : (JSON.parse(row.forked_from) as unknown),
+    rewinds: parseRewinds(row.rewinds),
     closedAt: row.closed_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -74,6 +82,8 @@ const runtimeColumns = (f: AgentRuntimeFields) => ({
   claude_session_id: f.claudeSessionId,
   status: f.status,
   turn_started_at: f.turnStartedAt,
+  background_jobs: f.backgroundJobs,
+  background_tasks: f.backgroundTasks.length === 0 ? null : JSON.stringify(f.backgroundTasks),
   last_activity_at: f.lastActivityAt,
   input_tokens: f.usage.inputTokens,
   output_tokens: f.usage.outputTokens,
@@ -154,6 +164,7 @@ export class KyselyAgentRepository implements AgentRepository {
         'agents.title',
         'agents.status',
         'agents.turn_started_at',
+        'agents.background_jobs',
         'agents.last_activity_at',
         'agents.handoff_turn_started_at',
         'agents.handoff_after_activity_at',
@@ -177,6 +188,7 @@ export class KyselyAgentRepository implements AgentRepository {
             ),
             eb.or([
               eb('agents.status', '!=', 'idle'),
+              eb('agents.background_jobs', '>', 0),
               eb('agents.last_activity_at', 'is not', null),
             ]),
           ]),
@@ -194,11 +206,23 @@ export class KyselyAgentRepository implements AgentRepository {
         title: row.title,
         status: row.status,
         turnStartedAt: row.turn_started_at,
+        backgroundJobs: row.background_jobs,
         lastActivityAt: row.last_activity_at,
         handoff: toHandoff(row),
         createdAt: row.created_at,
       }),
     );
+  }
+
+  async listInBackground(): Promise<Agent[]> {
+    const rows = await this.db
+      .selectFrom('agents')
+      .selectAll()
+      .where('background_jobs', '>', 0)
+      .orderBy('created_at')
+      .orderBy('id')
+      .execute();
+    return rows.map(toEntity);
   }
 
   async listByStatus(statuses: readonly AgentStatus[]): Promise<Agent[]> {
@@ -234,6 +258,7 @@ export class KyselyAgentRepository implements AgentRepository {
         ]),
       )
       .where('agents.status', '=', 'idle')
+      .where('agents.background_jobs', '=', 0)
       .where('agents.context_used_tokens', '>=', due.minContextTokens)
       .where('agents.last_activity_at', '<=', due.endedBefore)
       .where('agents.last_activity_at', '>', due.endedAfter)
@@ -262,6 +287,8 @@ export class KyselyAgentRepository implements AgentRepository {
         created_at: agent.createdAt,
         updated_at: agent.updatedAt,
         pending_pickup: pendingPickup && JSON.stringify(pendingPickup),
+        forked_from: agent.forkedFrom && JSON.stringify(agent.forkedFrom),
+        rewinds: agent.rewinds.length === 0 ? null : JSON.stringify(agent.rewinds),
         ...configColumns(agent),
         ...runtimeColumns(agent),
       })
@@ -343,6 +370,35 @@ export class KyselyAgentRepository implements AgentRepository {
       .updateTable('agents')
       .set({ task_id: to, updated_at: updatedAt })
       .where('task_id', '=', from)
+      .execute();
+  }
+
+  async machineOf(ids: readonly AgentId[]): Promise<Map<AgentId, MachineId | null>> {
+    const found = new Map<AgentId, MachineId | null>();
+    if (ids.length === 0) return found;
+    const rows = await this.db
+      .selectFrom('agents')
+      .innerJoin('projects', 'projects.id', 'agents.project_id')
+      .select(['agents.id as id', 'projects.machine_id as machine_id'])
+      .where('agents.id', 'in', ids)
+      .execute();
+    for (const r of rows) found.set(r.id as AgentId, r.machine_id);
+    return found;
+  }
+
+  async addRewind(id: AgentId, rewind: AgentRewind, updatedAt: Timestamp): Promise<void> {
+    const row = await this.db
+      .selectFrom('agents')
+      .select('rewinds')
+      .where('id', '=', id)
+      .executeTakeFirst();
+    if (!row) return;
+    const rewinds = parseRewinds(row.rewinds);
+    if (rewinds.some((r) => r.id === rewind.id)) return;
+    await this.db
+      .updateTable('agents')
+      .set({ rewinds: JSON.stringify([...rewinds, rewind]), updated_at: updatedAt })
+      .where('id', '=', id)
       .execute();
   }
 

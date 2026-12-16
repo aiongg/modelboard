@@ -5,25 +5,35 @@ import type { TranscriptReader } from '@modelboard/core';
 import {
   AccountName,
   AgentId,
+  EntryId,
   HostEvent,
   internalPaths,
+  InternalConfigInput,
   InternalMessageInput,
   InternalPermissionInput,
   InternalSummarizeInput,
   ListEntriesQuery,
   PermissionRequestId,
+  RewindAgentInput,
   SSE_HEARTBEAT_MS,
+  TaskId,
   TranscriptEnd,
   TranscriptEndQuery,
 } from '@modelboard/shared';
 import type {
+  Agent,
   AgentEntry,
+  AskAnswer,
+  CatchupRefreshResponse,
+  FindEntryResponse,
   InternalHealthResponse,
   InternalSummarizeResponse,
   ListCommandsResponse,
   ListEntriesResponse,
   ListModelsResponse,
   ModelOption,
+  PreRunnerWorkersResponse,
+  RewindAgentResponse,
   SlashCommand,
   TranscriptRetention,
 } from '@modelboard/shared';
@@ -43,8 +53,9 @@ export interface LinkCommands {
     decision: 'allow' | 'deny',
     message?: string,
     fromAsk?: boolean,
+    answer?: AskAnswer,
   ) => Promise<boolean>;
-  reloadConfig: (agentId: AgentId) => Promise<void>;
+  reloadConfig: (agentId: AgentId, input: InternalConfigInput) => Promise<void>;
   stop: (agentId: AgentId) => Promise<void>;
 }
 
@@ -57,22 +68,38 @@ export interface LinkServerDeps {
   summarize: (input: InternalSummarizeInput) => Promise<InternalSummarizeResponse>;
   /** The agent's transcript entries with seq above `after`, one page. */
   entries: (agentId: AgentId, after: number) => Promise<AgentEntry[]>;
-  /** The entries of the subagent run that a tool call started. */
-  stepEntries: (agentId: AgentId, toolUseId: string) => Promise<AgentEntry[]>;
-  /** The transcript's first and last entries. */
+  /** The transcript's first and last entries, and sub-agent runs' entries. */
   transcripts: TranscriptReader;
+  /** Starts a refresh of the task's catch-up (`internalPaths.catchupRefresh`). */
+  catchupRefresh: (taskId: TaskId) => Promise<CatchupRefreshResponse>;
+  /** Puts a fork's conversation in place (`internalPaths.agentFork`). */
+  forkTranscript: (agentId: AgentId) => Promise<void>;
+  /** Rewinds a chat to one of the owner's messages (`internalPaths.agentRewind`). */
+  rewind: (agentId: AgentId, input: RewindAgentInput) => Promise<Agent>;
   /** A task event the api's own writes produced (`internalPaths.taskEvents`). */
   taskEvent?: (event: HostEvent) => void;
+  /**
+   * Restarts this host (`internalPaths.restart`), called after the 202 went out; absent when it
+   * cannot restart itself.
+   */
+  restart?: () => void;
+  /** Workers of releases from before the runner protocol (`internalPaths.preRunnerWorkers`). */
+  preRunnerWorkers?: (stopIdle: boolean) => Promise<PreRunnerWorkersResponse>;
+  /** Routes for the hub's host, in runner mode (`runnerRoutes`); true when it answered. */
+  runner?: (req: IncomingMessage, res: ServerResponse, url: URL) => Promise<boolean>;
   bus: HostEventBus;
   logger: Logger;
   heartbeatMs?: number;
 }
 
-const AGENT_ROUTE = /^\/internal\/agents\/([^/]+)\/(messages|interrupt|config|stop)$/;
+const REWIND_ROUTE = /^\/internal\/agents\/([^/]+)\/rewind$/;
+const AGENT_ROUTE = /^\/internal\/agents\/([^/]+)\/(messages|interrupt|config|stop|fork)$/;
+const ENTRY_ROUTE = /^\/internal\/agents\/([^/]+)\/entry\/([^/]+)$/;
 const ENTRIES_ROUTE = /^\/internal\/agents\/([^/]+)\/entries$/;
 const STEP_ROUTE = /^\/internal\/agents\/([^/]+)\/steps\/([^/]+)$/;
 const TRANSCRIPT_END_ROUTE = /^\/internal\/agents\/([^/]+)\/entries\/([^/]+)$/;
 const PERMISSION_ROUTE = /^\/internal\/agents\/([^/]+)\/permissions\/([^/]+)$/;
+const CATCHUP_ROUTE = /^\/internal\/tasks\/([^/]+)\/catchup\/refresh$/;
 
 /**
  * The internal link's HTTP server (routes in design §7). Only the api calls it, over a unix
@@ -114,6 +141,26 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
     const url = new URL(req.url ?? '/', 'http://agent-host');
     const path = url.pathname;
     const method = req.method ?? 'GET';
+    if (path.startsWith('/runner/') && deps.runner && (await deps.runner(req, res, url))) return;
+    if (method === 'POST' && path === internalPaths.restart()) {
+      const restart = deps.restart;
+      if (!restart) {
+        throw new LinkError('conflict', 'This agent host cannot restart itself');
+        return;
+      }
+      res.on('finish', restart);
+      accepted(res);
+      return;
+    }
+    const preRunner = path === internalPaths.preRunnerWorkers();
+    if (
+      deps.preRunnerWorkers &&
+      ((method === 'GET' && preRunner) ||
+        (method === 'POST' && path === internalPaths.stopPreRunnerWorkers()))
+    ) {
+      sendJson(res, 200, await deps.preRunnerWorkers(!preRunner));
+      return;
+    }
     if (method === 'GET' && path === '/internal/health') {
       const body: InternalHealthResponse = { status: 'ok' };
       sendJson(res, 200, body);
@@ -151,6 +198,11 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
       accepted(res);
       return;
     }
+    const catchup = CATCHUP_ROUTE.exec(path);
+    if (method === 'POST' && catchup) {
+      sendJson(res, 200, await deps.catchupRefresh(parse(TaskId, catchup[1])));
+      return;
+    }
     if (method === 'GET' && path === '/internal/events') {
       openEvents(req, res);
       return;
@@ -167,7 +219,19 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
     if (method === 'GET' && step) {
       const agentId = parse(AgentId, step[1]);
       const toolUseId = decodeURIComponent(step[2] ?? '');
-      const body: ListEntriesResponse = { entries: await deps.stepEntries(agentId, toolUseId) };
+      const body: ListEntriesResponse = {
+        entries: await deps.transcripts.stepEntries(agentId, toolUseId),
+      };
+      sendJson(res, 200, body);
+      return;
+    }
+    const entry = ENTRY_ROUTE.exec(path);
+    if (method === 'GET' && entry) {
+      const agentId = parse(AgentId, entry[1]);
+      const entryId = parse(EntryId, decodeURIComponent(entry[2] ?? ''));
+      const body: FindEntryResponse = {
+        entry: await deps.transcripts.findEntry(agentId, entryId),
+      };
       sendJson(res, 200, body);
       return;
     }
@@ -197,11 +261,19 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
         input.decision,
         input.message,
         input.fromAsk,
+        input.answer,
       );
       if (!decided) {
         throw new NotFoundError('permission request', requestId);
       }
       accepted(res);
+      return;
+    }
+    const rewind = REWIND_ROUTE.exec(path);
+    if (method === 'POST' && rewind) {
+      const agentId = parse(AgentId, rewind[1]);
+      const agent = await deps.rewind(agentId, parse(RewindAgentInput, await readJson(req)));
+      sendJson(res, 200, { agent } satisfies RewindAgentResponse);
       return;
     }
     const agentRoute = AGENT_ROUTE.exec(path);
@@ -215,7 +287,10 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
           await commands.interrupt(agentId);
           break;
         case 'config':
-          await commands.reloadConfig(agentId);
+          await commands.reloadConfig(agentId, parse(InternalConfigInput, await readJson(req)));
+          break;
+        case 'fork':
+          await deps.forkTranscript(agentId);
           break;
         default:
           await commands.stop(agentId);

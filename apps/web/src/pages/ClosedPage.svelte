@@ -1,12 +1,11 @@
 <script lang="ts">
   import type { TaskId } from '@modelboard/shared';
-  import { untrack } from 'svelte';
+  import { onMount } from 'svelte';
   import ClosedList from '../components/organisms/ClosedList.svelte';
   import type { ClosedBy, ClosedTaskView } from '../components/types.ts';
   import { taskPath } from '../lib/routing/routes.ts';
   import {
     getBoardSlotsStore,
-    getMachinesStore,
     getProjectsStore,
     getRouter,
     getTasksStore,
@@ -15,7 +14,6 @@
   import { TaskNavViews } from './taskNavViews.ts';
 
   const tasks = getTasksStore();
-  const machines = getMachinesStore();
   const router = getRouter();
   const views = new TaskNavViews(tasks, getProjectsStore(), getBoardSlotsStore());
 
@@ -34,19 +32,11 @@
 
   let filter = $state<ClosedBy | null>(null);
 
-  const online = $derived(machines.list.filter((m) => m.online).map((m) => m.id));
-
   function load() {
-    void tasks.loadClosed(online);
+    void tasks.loadClosed();
   }
 
-  // Lists again when a machine comes or goes.
-  $effect(() => {
-    const machineIds = online;
-    untrack(() => {
-      void tasks.loadClosed(machineIds);
-    });
-  });
+  onMount(load);
 
   const rows = $derived.by(() => {
     const now = Date.now();

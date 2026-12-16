@@ -100,4 +100,89 @@ describe('SQLite migrations', () => {
     `.execute(database.db);
     expect(last[0]?.name).toBe('0012_tasks');
   });
+
+  it('rebuild projects for per-machine paths and keep what points at them', async () => {
+    const database = open(join(dir, 'board.db'));
+    await runMigrations(database, '0023_machine_replicas');
+    await seed(database);
+    await sql`update projects set key = 'AL', next_task_number = 7`.execute(database.db);
+    await runMigrations(database);
+
+    const count = async (table: string): Promise<number> =>
+      (await sql<{ n: number }>`select count(*) as n from ${sql.table(table)}`.execute(database.db))
+        .rows[0]?.n ?? -1;
+    expect(await count('projects')).toBe(1);
+    expect(await count('boards')).toBe(1);
+    expect(await count('agents')).toBe(1);
+    expect(await count('workspaces')).toBe(1);
+    const { rows } = await sql<{ foreign_keys: number }>`pragma foreign_keys`.execute(database.db);
+    expect(rows[0]?.foreign_keys).toBe(1);
+    expect((await sql`pragma foreign_key_check`.execute(database.db)).rows).toEqual([]);
+    const { rows: kept } = await sql<{ next: number }>`
+      select next_task_number as next from projects
+    `.execute(database.db);
+    expect(kept[0]?.next).toBe(7);
+
+    const insert = (id: string, machine: string | null, key: string) =>
+      sql`
+        insert into projects (id, path, open, created_at, last_opened_at, key, machine_id)
+        values (${id}, '/srv/al', 1, 'a', 'a', ${key}, ${machine})
+      `.execute(database.db);
+    await expect(insert('p2', null, 'B1')).rejects.toThrow();
+    await insert('p2', 'mac', 'B1');
+    await expect(insert('p3', 'mac', 'B2')).rejects.toThrow();
+  });
+
+  it('maps MCP server scopes to JSON and moves their secrets to the global scope', async () => {
+    const database = open(join(dir, 'board.db'));
+    await runMigrations(database, '0030_project_deleted');
+    const db = database.db as never;
+    const insert = (id: string, name: string, project: string | null) =>
+      sql`
+        insert into mcp_servers (id, project_id, name, transport, url, args, env, headers, auth,
+          enabled, created_at, updated_at)
+        values (${id}, ${project}, ${name}, 'http', 'https://x.test/mcp', '[]', '{}', '{}', 'none',
+          1, 'a', 'a')
+      `.execute(db);
+    await insert('s-global', 'notes', null);
+    await insert('s-project', 'docs', 'p1');
+    await sql`
+      insert into secrets (id, project_id, name, kind, value, key_id, created_at, updated_at)
+      values ('k1', 'p1', 'mcp.s-project', 'value', 'v1.k.n.c', 'k', 'a', 'a')
+    `.execute(db);
+    await runMigrations(database);
+
+    const { rows } = await sql<{ id: string; scope: string }>`
+      select id, scope from mcp_servers order by id
+    `.execute(db);
+    expect(rows.map((r) => [r.id, JSON.parse(r.scope) as unknown])).toEqual([
+      ['s-global', { kind: 'all' }],
+      ['s-project', { kind: 'projects', projectIds: ['p1'] }],
+    ]);
+    const { rows: secret } = await sql<{ project_id: string | null }>`
+      select project_id from secrets where id = 'k1'
+    `.execute(db);
+    expect(secret[0]?.project_id).toBeNull();
+    await expect(insert('s-dup', 'notes', null)).rejects.toThrow();
+  });
+
+  it('keeps MCP servers that already share a name and leaves the name index off', async () => {
+    const database = open(join(dir, 'board.db'));
+    await runMigrations(database, '0030_project_deleted');
+    const db = database.db as never;
+    for (const [id, project] of [
+      ['s1', null],
+      ['s2', 'p1'],
+    ] as const) {
+      await sql`
+        insert into mcp_servers (id, project_id, name, transport, url, args, env, headers, auth,
+          enabled, created_at, updated_at)
+        values (${id}, ${project}, 'docs', 'http', 'https://x.test/mcp', '[]', '{}', '{}', 'none',
+          1, 'a', 'a')
+      `.execute(db);
+    }
+    await runMigrations(database);
+    const { rows } = await sql<{ n: number }>`select count(*) as n from mcp_servers`.execute(db);
+    expect(rows[0]?.n).toBe(2);
+  });
 });

@@ -13,6 +13,7 @@ import {
   type ProjectId,
   type StartTaskSessionInput,
   type Task,
+  type TaskEventId,
   type TaskId,
   type Timestamp,
   type UpdateTaskPatch,
@@ -35,6 +36,13 @@ export type TaskWrite =
       readonly at: Timestamp;
     }
   | { readonly kind: 'reopen'; readonly taskId: TaskId; readonly comment: string }
+  /** The owner's new brief; the task's open session hears of it once, by `changeId`. */
+  | {
+      readonly kind: 'brief';
+      readonly taskId: TaskId;
+      readonly changeId: TaskEventId;
+      readonly text: string;
+    }
   /** Merges the task into `into`: its sessions, cards and sub-tasks move there, and it closes. */
   | {
       readonly kind: 'merge';
@@ -80,6 +88,7 @@ const draftTask = (write: Extract<TaskWrite, { kind: 'create' }>): Task => ({
   id: write.input.id,
   projectId: write.projectId,
   number: 0,
+  path: null,
   parentId: write.input.parentId ?? null,
   requesterId: null,
   rank: write.input.rank ?? 0,
@@ -180,14 +189,11 @@ export const withAskWrites = (ask: Ask, writes: readonly TaskWrite[]): Ask => {
 
 /** A chat's tile becomes its task's, as the server's adopt does. */
 const adoptOnBoard = (slots: BoardSlot[], agentId: AgentId, taskId: TaskId): BoardSlot[] => {
-  const isChat = (s: BoardSlot): boolean =>
-    s.ref.kind === 'chat' && s.ref.id === agentId && s.ref.machine === null;
-  const hasTask = slots.some(
-    (s) => s.ref.kind === 'task' && s.ref.id === taskId && s.ref.machine === null,
-  );
+  const isChat = (s: BoardSlot): boolean => s.ref.kind === 'chat' && s.ref.id === agentId;
+  const hasTask = slots.some((s) => s.ref.kind === 'task' && s.ref.id === taskId);
   return slots.flatMap((s): BoardSlot[] => {
     if (!isChat(s)) return [s];
-    return hasTask ? [] : [{ index: s.index, ref: { kind: 'task', id: taskId, machine: null } }];
+    return hasTask ? [] : [{ index: s.index, ref: { kind: 'task', id: taskId } }];
   });
 };
 
@@ -202,7 +208,7 @@ export const withSlotWrites = (
     else if (write.kind === 'remove') shown = removeFromBoard(shown, write.ref);
     else if (write.kind === 'adopt') shown = adoptOnBoard(shown, write.agentId, write.taskId);
     else if (write.kind === 'closeChat') {
-      shown = removeFromBoard(shown, { kind: 'chat', id: write.agentId, machine: null });
+      shown = removeFromBoard(shown, { kind: 'chat', id: write.agentId });
     }
   }
   return shown;
@@ -227,9 +233,12 @@ export const mergeFeedAgent = <T extends Pick<FeedAgent, 'taskId' | 'role'>>(
 
 /**
  * Agents with the pending adoptions, closes and merges applied: a chat being made a task shows
- * as its session, a chat being closed is gone, a merged task's sessions are the other task's.
+ * as its session, a chat being closed is gone, a chat of a task being closed shows as closed, a
+ * merged task's sessions are the other task's.
  */
-export const agentsWithWrites = <T extends Pick<FeedAgent, 'id' | 'taskId'>>(
+export const agentsWithWrites = <
+  T extends Pick<FeedAgent, 'id' | 'taskId'> & Partial<Pick<FeedAgent, 'closedAt'>>,
+>(
   agents: ReadonlyMap<AgentId, T>,
   writes: readonly TaskWrite[],
 ): ReadonlyMap<AgentId, T> => {
@@ -246,9 +255,13 @@ export const agentsWithWrites = <T extends Pick<FeedAgent, 'id' | 'taskId'>>(
       continue;
     }
     const agent = shown.get(write.agentId);
-    if (agent?.taskId !== null) continue;
-    if (write.kind === 'closeChat') shown.delete(write.agentId);
-    else shown.set(write.agentId, { ...agent, taskId: write.taskId });
+    if (agent === undefined) continue;
+    if (write.kind === 'closeChat') {
+      if (agent.taskId === null) shown.delete(write.agentId);
+      else if ((agent.closedAt ?? null) === null) {
+        shown.set(write.agentId, { ...agent, closedAt: write.at });
+      }
+    } else if (agent.taskId === null) shown.set(write.agentId, { ...agent, taskId: write.taskId });
   }
   return shown;
 };

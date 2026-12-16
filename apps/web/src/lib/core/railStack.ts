@@ -1,12 +1,15 @@
-import type { AgentId, ItemId, TaskId } from '@modelboard/shared';
+import type { AgentId, EntryId, ItemId, TaskId } from '@modelboard/shared';
 
 /**
  * What the context rail can show in place of the task's overview. The task view opens one with
  * `OpenInRail`; the rail keeps the ones opened before it on a back stack.
  */
 export type RailTarget =
-  /** One of the task's cards (or a card of another task, by id). */
-  | { readonly kind: 'card'; readonly cardId: ItemId }
+  /**
+   * One of the task's cards, or a card of another task (`taskId`, so the rail can load that
+   * task's cards).
+   */
+  | { readonly kind: 'card'; readonly cardId: ItemId; readonly taskId?: TaskId | undefined }
   /** Lines of a project file, with the agent's note. Without `from`, the whole file. */
   | {
       readonly kind: 'file';
@@ -17,8 +20,12 @@ export type RailTarget =
     }
   /** The transcript of a sub-agent run, by the tool call that started it. */
   | { readonly kind: 'step'; readonly agentId: AgentId; readonly toolUseId: string }
-  /** A session's transcript, read-only. */
-  | { readonly kind: 'session'; readonly agentId: AgentId }
+  /** A session's transcript, read-only; scrolled to `entryId`, which is marked for a moment. */
+  | {
+      readonly kind: 'session';
+      readonly agentId: AgentId;
+      readonly entryId?: EntryId | undefined;
+    }
   /** A sub-task's overview, with a link to open it. */
   | { readonly kind: 'task'; readonly taskId: TaskId };
 

@@ -1,4 +1,4 @@
-import { InvalidInputError, NotFoundError } from '@modelboard/core';
+import { InvalidInputError, NotFoundError, notesTaskId } from '@modelboard/core';
 import type {
   BoardItemRef,
   BoardOperations,
@@ -18,20 +18,16 @@ import type {
   ModelId,
   TaskId,
 } from '@modelboard/shared';
-import type { PeerApi } from './peer.ts';
+import type { PeerDirectory } from './peer.ts';
 
 /**
  * Called after a session's `handoff` recorded its handoff card. The runtime (track B2b) ends
  * the session and starts the next on the same task (`startTaskSession` with `handoffFrom`).
  */
-export type HandoffHook = (request: {
-  sessionId: AgentId;
-  taskId: TaskId;
-  cardId: ItemId;
-}) => Promise<void>;
+export type HandoffHook = (request: { sessionId: AgentId; taskId: TaskId }) => Promise<void>;
 
 export interface TaskToolDeps {
-  repos: Pick<Repositories, 'agents' | 'tasks' | 'projects' | 'items'>;
+  repos: Pick<Repositories, 'agents' | 'tasks' | 'projects' | 'items' | 'taskDependencies'>;
   tasks: TaskUseCases;
   taskSessions: TaskSessionUseCases;
   board: BoardOperations;
@@ -39,7 +35,8 @@ export interface TaskToolDeps {
   sendMessage: (agentId: AgentId, input: InternalMessageInput) => Promise<void>;
   /** Stops an agent's worker; nothing when none runs. */
   stop: (agentId: AgentId) => Promise<void>;
-  peer: PeerApi;
+  /** For messages to other agents' sessions (`sendAsAgent`). */
+  peers: PeerDirectory;
   clock: Clock;
   /** Absent until the runtime switches sessions on handoff (B2b). */
   onHandoff?: HandoffHook | undefined;
@@ -114,6 +111,13 @@ export interface TaskBinding {
   mayWrite(taskId: TaskId): Promise<void>;
   /** The same for the task a card is on; a card that is gone passes (deleting it again). */
   mayWriteCard(cardId: ItemId): Promise<void>;
+  /**
+   * Throws unless the caller may change the task's resources: what `mayWrite` allows, and the
+   * project's Notes to-do. A chat, which works for the owner directly, may change any task's.
+   */
+  mayWriteResources(taskId: TaskId): Promise<void>;
+  /** The same for the task a resource is on; one that is gone passes. */
+  mayWriteResource(itemId: ItemId): Promise<void>;
 }
 
 export const bindTask = (deps: TaskToolDeps, agentId: AgentId): TaskBinding => {
@@ -141,8 +145,14 @@ export const bindTask = (deps: TaskToolDeps, agentId: AgentId): TaskBinding => {
       }
     }
     throw new InvalidInputError(
-      'You change cards only on your own task, the tasks below it and the tasks it requested',
+      'You change resources only on your own task, the tasks below it, the tasks it requested ' +
+        'and the Notes to-do',
     );
+  };
+  const mayWriteResources = async (taskId: TaskId): Promise<void> => {
+    const { taskId: own, projectId } = await caller();
+    if (own === null || taskId === notesTaskId(projectId)) return;
+    await mayWrite(taskId);
   };
   return {
     agentId,
@@ -151,6 +161,11 @@ export const bindTask = (deps: TaskToolDeps, agentId: AgentId): TaskBinding => {
     mayWriteCard: async (cardId) => {
       const located = await deps.repos.items.findById(cardId);
       if (located?.item.taskId) await mayWrite(located.item.taskId);
+    },
+    mayWriteResources,
+    mayWriteResource: async (itemId) => {
+      const located = await deps.repos.items.findById(itemId);
+      if (located?.item.taskId) await mayWriteResources(located.item.taskId);
     },
     ownTask: async () => {
       const { taskId } = await caller();

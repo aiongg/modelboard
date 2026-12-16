@@ -3,6 +3,7 @@ import type { TaskSessionUseCases, TaskUseCases } from '@modelboard/core';
 import type {
   AgentResponse,
   AskResponse,
+  CatchupRefreshResponse,
   ClosedTasksResponse,
   PermissionRequestId,
   CreateTaskResponse,
@@ -14,6 +15,7 @@ import type {
   TaskResponse,
 } from '@modelboard/shared';
 import {
+  ChangeBriefInput,
   AdoptChatInput,
   AnswerAskInput,
   AskId,
@@ -69,7 +71,7 @@ export const projectTasksRouter = (tasks: TaskUseCases): Router => {
 export const tasksRouter = (
   tasks: TaskUseCases,
   sessions: TaskSessionUseCases,
-  host: Pick<AgentHostClient, 'sendMessage' | 'decidePermission' | 'stop'>,
+  host: Pick<AgentHostClient, 'sendMessage' | 'decidePermission' | 'stop' | 'catchupRefresh'>,
   hub: RealtimeHub,
   logger: Logger,
 ): Router => {
@@ -98,6 +100,17 @@ export const tasksRouter = (
     const response: TaskResponse = {
       task: await tasks.updateTask(taskOf(req.params), patch, 'owner'),
     };
+    res.json(response);
+  });
+
+  router.put('/tasks/:id/brief', async (req, res) => {
+    const { changeId, text } = parseWith(ChangeBriefInput, req.body);
+    const { task } = await tasks.changeBrief(
+      taskOf(req.params),
+      { changeId, brief: text },
+      'owner',
+    );
+    const response: TaskResponse = { task };
     res.json(response);
   });
 
@@ -134,6 +147,12 @@ export const tasksRouter = (
     const { task, merged, stop } = await tasks.mergeTask(taskOf(req.params), into, 'owner');
     for (const id of stop) await ignoreHostDown(host.stop(id), req.log);
     const response: MergeTaskResponse = { task, merged };
+    res.json(response);
+  });
+
+  /** Starts a refresh of the catch-up on the agent host, which runs the model. */
+  router.post('/tasks/:id/catchup/refresh', async (req, res) => {
+    const response: CatchupRefreshResponse = await host.catchupRefresh(taskOf(req.params));
     res.json(response);
   });
 
@@ -183,7 +202,11 @@ export const tasksRouter = (
     if (ask.sessionId !== null && decision !== null) {
       const requestId = ask.id as string as PermissionRequestId;
       try {
-        await host.decidePermission(ask.sessionId, requestId, { ...decision, fromAsk: true });
+        await host.decidePermission(ask.sessionId, requestId, {
+          ...decision,
+          fromAsk: true,
+          ...(ask.answer !== null && { answer: ask.answer }),
+        });
       } catch (err) {
         if (err instanceof HostUnavailableError) {
           // The host settles the request when it is back (it reconciles asks on start).
