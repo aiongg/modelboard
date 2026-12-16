@@ -1849,9 +1849,8 @@ describe('sessions on a task', () => {
     expect(session.sent[0]?.endsWith('</restored_chat>\n\ngo on')).toBe(true);
     const shown = await t.entriesOf(large.id);
     expect(shown.find((e) => e.kind === 'user_message')).toMatchObject({ text: 'go on' });
-    expect(shown.find((e) => e.kind === 'notice')).toMatchObject({
-      text: expect.stringContaining('Started a new conversation on b'),
-    });
+    const notice = shown.find((e) => e.kind === 'notice');
+    expect(notice?.kind === 'notice' && notice.text).toContain('Started a new conversation on b');
     // Until the new conversation exists, the next turn would start fresh again.
     expect((await t.agentOf(large.id)).freshStart).not.toBeNull();
 

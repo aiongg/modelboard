@@ -1137,8 +1137,7 @@ export class SessionManager {
     }
     const project = await repos.projects.findById(agent.projectId);
     if (!project) throw new NotFoundError('project', agent.projectId);
-    const account =
-      forHandoff && agent.freshStart !== null ? agent.freshStart.from : agent.account;
+    const account = forHandoff && agent.freshStart !== null ? agent.freshStart.from : agent.account;
     const configDir = await sessionConfigDir(accounts, account, this.#d.logger);
     const targetDir = configDir ?? defaultConfigDir;
     let resume = freshStart === null ? agent.claudeSessionId : null;

@@ -449,11 +449,7 @@ export class TaskSessions {
     const scheduled = isHandoffTurn(latest) && latest.handoff?.manual === false;
     // An account switch's main chat: its successor starts on the chat's account, the switch's.
     const switched = latest.freshStart !== null;
-    const note = !scheduled
-      ? undefined
-      : switched
-        ? SWITCH_HANDOFF_NOTE
-        : SCHEDULED_HANDOFF_NOTE;
+    const note = !scheduled ? undefined : switched ? SWITCH_HANDOFF_NOTE : SCHEDULED_HANDOFF_NOTE;
     try {
       await this.#d.startTaskSession(task.id, {
         role: latest.role,

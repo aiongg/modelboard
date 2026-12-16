@@ -26,7 +26,11 @@ const render = (m: UserMessage): string => `### Owner\n\n${clip(m.text.trim(), M
  * The owner's messages: the first and the newest within `SPINE_MAX`, with a line for those left
  * out in between.
  */
-const spine = (first: UserMessage | null, recent: readonly UserMessage[], full: boolean): string => {
+const spine = (
+  first: UserMessage | null,
+  recent: readonly UserMessage[],
+  full: boolean,
+): string => {
   const rest = first === null ? recent : recent.filter((m) => m.id !== first.id);
   const head = first === null ? [] : [render(first)];
   let budget = SPINE_MAX - (head[0]?.length ?? 0);
