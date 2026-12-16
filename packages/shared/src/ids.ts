@@ -29,6 +29,9 @@ export type AskId = z.infer<typeof AskId>;
 export const TaskEventId = z.uuid().brand<'TaskEventId'>();
 export type TaskEventId = z.infer<typeof TaskEventId>;
 
+export const RewindId = z.uuid().brand<'RewindId'>();
+export type RewindId = z.infer<typeof RewindId>;
+
 /**
  * Transcript entry ids are chosen by the agent host and may derive from SDK ids
  * (message uuids, tool-use ids), so they are opaque strings rather than UUIDs.
@@ -50,6 +53,7 @@ export const newBoardId = (): BoardId => crypto.randomUUID() as BoardId;
 export const newItemId = (): ItemId => crypto.randomUUID() as ItemId;
 export const newAgentId = (): AgentId => crypto.randomUUID() as AgentId;
 export const newMessageId = (): MessageId => crypto.randomUUID() as MessageId;
+export const newRewindId = (): RewindId => crypto.randomUUID() as RewindId;
 export const newTaskId = (): TaskId => crypto.randomUUID() as TaskId;
 export const newAskId = (): AskId => crypto.randomUUID() as AskId;
 export const newTaskEventId = (): TaskEventId => crypto.randomUUID() as TaskEventId;

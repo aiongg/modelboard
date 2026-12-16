@@ -92,6 +92,8 @@ export interface AgentsTable {
   closed_at: string | null;
   /** See migration 0022. */
   forked_from: string | null;
+  /** See migration 0032. */
+  rewinds: string | null;
   created_at: string;
   updated_at: string;
 }

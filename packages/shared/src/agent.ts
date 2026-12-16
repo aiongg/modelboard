@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AgentId, EntryId, ItemId, ProjectId, TaskId } from './ids.ts';
+import { AgentId, EntryId, ItemId, ProjectId, RewindId, TaskId } from './ids.ts';
 import { Timestamp } from './timestamps.ts';
 
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
@@ -118,6 +118,25 @@ export const AgentForkedFrom = z.object({
 });
 export type AgentForkedFrom = z.infer<typeof AgentForkedFrom>;
 
+/**
+ * A rewind of the chat to one of the owner's messages: that message and everything after it left
+ * the conversation. Entries from `fromSeq` up to session band `untilOrdinal` are not shown, nor
+ * the first `copiedBytes` of that band's file, which repeat the conversation kept.
+ */
+export const AgentRewind = z.object({
+  id: RewindId,
+  /** The owner's message rewound to. */
+  entryId: EntryId,
+  /** The first transcript position dropped: that message's line. */
+  fromSeq: z.number().int().nonnegative(),
+  /** The session band the conversation continues in. */
+  untilOrdinal: z.number().int().positive(),
+  /** Bytes at the start of band `untilOrdinal`'s file copied from the conversation kept. */
+  copiedBytes: z.number().int().nonnegative(),
+  at: Timestamp,
+});
+export type AgentRewind = z.infer<typeof AgentRewind>;
+
 /** What a session does on its task, e.g. `implementer` or `reviewer`. */
 export const SessionRole = z.string().trim().min(1).max(64);
 
@@ -189,6 +208,11 @@ export const Agent = z.object({
   pendingPickup: AgentPendingPickup.nullable().default(null),
   /** Defaults to null because workers on an earlier release send agents without it. */
   forkedFrom: AgentForkedFrom.nullable().default(null),
+  /**
+   * The chat's rewinds, oldest first. Defaults to empty because workers on an earlier release
+   * send agents without it.
+   */
+  rewinds: z.array(AgentRewind).default([]),
   /**
    * When the owner closed this chat: it leaves the lists, peers and automatic handoffs until a
    * message reopens it. Defaults to null because workers on an earlier release send agents

@@ -162,6 +162,7 @@ export class ProjectChats {
       role: null,
       pendingPickup: null,
       forkedFrom: null,
+      rewinds: [],
       closedAt: null,
       ...fields,
       claudeSessionId: null,
