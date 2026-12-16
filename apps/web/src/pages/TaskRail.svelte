@@ -1,7 +1,7 @@
 <script lang="ts">
   import ArrowRightLeft from '@lucide/svelte/icons/arrow-right-left';
   import ArrowUpFromLine from '@lucide/svelte/icons/arrow-up-from-line';
-  import CircleCheck from '@lucide/svelte/icons/circle-check';
+  import CircleX from '@lucide/svelte/icons/circle-x';
   import Merge from '@lucide/svelte/icons/merge';
   import NotebookPen from '@lucide/svelte/icons/notebook-pen';
   import Pencil from '@lucide/svelte/icons/pencil';
@@ -30,7 +30,6 @@
   import { SvelteMap } from 'svelte/reactivity';
   import ContextRail from '../components/organisms/ContextRail.svelte';
   import RailFile from '../components/organisms/RailFile.svelte';
-  import TaskCloseForm from '../components/organisms/TaskCloseForm.svelte';
   import TaskMergePicker from '../components/organisms/TaskMergePicker.svelte';
   import TaskRenameForm from '../components/organisms/TaskRenameForm.svelte';
   import Transcript from '../components/organisms/Transcript.svelte';
@@ -94,11 +93,13 @@
     shownChat: AgentId | null;
     /** Shows a mockup card large over the task view; `nav` sends this task's there itself. */
     onMockup: (card: MockupItem) => void;
+    /** The owner closed the task from here; its own page takes a phone back. */
+    onClosed?: (() => void) | undefined;
     /** Small screens: 48px tap targets. */
     compact?: boolean;
   }
 
-  let { taskId, nav, shownChat, onMockup, compact = false }: Props = $props();
+  let { taskId, nav, shownChat, onMockup, onClosed, compact = false }: Props = $props();
 
   const tasks = getTasksStore();
   const projects = getProjectsStore();
@@ -561,7 +562,15 @@
       });
     }
     if (open)
-      rows.push({ id: 'close', label: 'Close task', icon: CircleCheck, submenu: closeForm });
+      rows.push({
+        id: 'drop',
+        label: 'Drop task',
+        icon: CircleX,
+        onSelect: () => {
+          tasks.finish(taskId, 'dropped', taskKey(projects.taskKeyOf(task.projectId) ?? '?', task));
+          onClosed?.();
+        },
+      });
     if (open && mergeCandidates.length > 0) {
       rows.push({ id: 'merge', label: 'Merge into…', icon: Merge, submenu: mergeForm });
     }
@@ -694,16 +703,6 @@
     onRename={(title: string) => {
       close();
       tasks.update(taskId, { title });
-    }}
-    onCancel={close}
-  />
-{/snippet}
-
-{#snippet closeForm(close: () => void)}
-  <TaskCloseForm
-    onConfirm={(outcome: 'done' | 'dropped', summary: string) => {
-      close();
-      tasks.close(taskId, { outcome, summary, evidence: [] });
     }}
     onCancel={close}
   />
