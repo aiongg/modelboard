@@ -35,9 +35,7 @@ const parentsFirst = (tasks: readonly Task[]): Task[] => {
     .map((task) => ({ task, depth: depth(task) }))
     .sort(
       (a, b) =>
-        a.depth - b.depth ||
-        a.task.number - b.task.number ||
-        a.task.id.localeCompare(b.task.id),
+        a.depth - b.depth || a.task.number - b.task.number || a.task.id.localeCompare(b.task.id),
     )
     .map((x) => x.task);
 };

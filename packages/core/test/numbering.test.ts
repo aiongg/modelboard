@@ -23,8 +23,9 @@ afterEach(async () => {
 
 const m2 = 'm2' as MachineId;
 
-const setRemote = (path: string, remote: string): void =>
+const setRemote = (path: string, remote: string): void => {
   writeFileSync(join(path, '.git', 'config'), `[remote "origin"]\n\turl = ${remote}\n`);
+};
 
 /** A folder of `machine` (null: this computer), its project keyed `key`. */
 const open = async (
