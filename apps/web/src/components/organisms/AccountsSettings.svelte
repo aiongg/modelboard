@@ -164,7 +164,7 @@
       {:else}
         <p class="hint">
           {#if group.missingDefault}
-            New chats use {group.missingDefault}, which this computer does not have.
+            New chats use {group.missingDefault}, which {place(group)} does not have.
           {:else if group.followsActive}
             New chats use the account <span class="mono">claude-account</span> reports as active.
           {/if}
@@ -209,7 +209,9 @@
                   <span class="badge">
                     {group.machine === null
                       ? currentAccountMark({ autoAccount: automatic })
-                      : 'Default'}
+                      : group.automaticDefault
+                        ? currentAccountMark({ autoAccount: true })
+                        : 'Default'}
                   </span>
                 {/if}
               </div>

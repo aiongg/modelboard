@@ -19,6 +19,24 @@ const answered = (accounts: ManagedAccount[]): InstanceAccounts => ({
 });
 
 describe('accountGroups', () => {
+  it("marks a held machine's default as automatic only with an automatic account set", () => {
+    const answers = new Map<string | null, InstanceAccounts>([
+      ['m2', answered([account('a', { email: 'a@example.test' }), account('b', { active: true })])],
+    ]);
+    const group = (autoAccount: boolean, defaultAccount: string | null, held = true) =>
+      accountGroups({
+        instances: [{ machine: 'm2', name: 'm2', online: true, held }],
+        answers,
+        settings: () => ({ autoAccount, defaultAccount, accountLabels: {} }),
+      })[0];
+    const auto = group(true, 'A@example.test');
+    expect(auto?.automaticDefault).toBe(true);
+    expect(auto?.rows?.map((r) => r.isDefault)).toEqual([true, false]);
+    expect(group(true, null)?.automaticDefault).toBe(false);
+    expect(group(false, null)?.automaticDefault).toBe(false);
+    expect(group(true, 'a', false)?.automaticDefault).toBe(false);
+  });
+
   const instances = [
     { machine: null, name: 'This computer', online: true },
     { machine: 'laptop', name: 'Laptop', online: false },

@@ -194,7 +194,7 @@ export class SettingsStore {
     if (this.#held.has(machine)) {
       const { accounts, models } = this.#heldChoices.get(machine) ?? UNKNOWN_MACHINE;
       return {
-        settings: heldMachineSettings(this.settings, models),
+        settings: heldMachineSettings(this.settings, models, machine),
         accounts,
         models,
         retention: [],
