@@ -231,6 +231,9 @@ export const agentChatActions = (
     const next = board.fork(id, entryId);
     if (next) onOpenChat(next);
   },
+  onRewind: (entryId) => {
+    board.rewind(id, entryId);
+  },
   onHandOff: () => {
     agents.handOff(id);
   },

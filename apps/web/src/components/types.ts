@@ -200,6 +200,11 @@ export interface AgentChatActions {
   readonly onFork: (entryId: EntryId) => void;
   /** Opens the chat this one was forked from at the message it was forked before. */
   readonly onOpenForkedFrom: () => void;
+  /**
+   * Drops the owner's message `entryId` and everything after it from the conversation, and puts
+   * the message back in the composer.
+   */
+  readonly onRewind: (entryId: EntryId) => void;
   /** Loads the entries of the sub-agent run that a tool call started. */
   readonly loadStepEntries: (toolUseId: string) => Promise<readonly AgentEntry[]>;
   readonly onStop: () => void;
