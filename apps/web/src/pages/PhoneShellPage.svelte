@@ -18,6 +18,7 @@
   import { railOfSearch, railSearch } from '../lib/routing/railRoute.ts';
   import {
     boardPath,
+    editGroupsPath,
     newChatPath,
     chatViewPath,
     closedPath,
@@ -35,6 +36,7 @@
     getBoardSlotsStore,
     getBoardStores,
     getFoldersStore,
+    getProjectFoldersStore,
     getMachinesStore,
     getProjectsStore,
     getRouter,
@@ -56,6 +58,7 @@
   import EditGroupsPage from './EditGroupsPage.svelte';
   import SettingsPage from './SettingsPage.svelte';
   import { pageRouteOf, showRoute } from './shellRoute.ts';
+  import { HomeNav } from './homeNav.svelte.ts';
   import { TaskNavViews } from './taskNavViews.ts';
   import TaskPage from './TaskPage.svelte';
   import { goUp, upLink } from './taskUp.ts';
@@ -76,6 +79,7 @@
   const agents = getAgentsStore();
   const folders = getFoldersStore();
   const devicePrefs = getDevicePrefsStore();
+  const projectFolders = getProjectFoldersStore();
   const views = new TaskNavViews(tasks, projects, slots);
   const pinnedNav = new PinnedNav(slots, tasks, router);
 
@@ -95,12 +99,11 @@
 
   // Home: one list, pinned first.
   let query = $state('');
-  let projectFilter = $state<ProjectId | null>(null);
-  const listed = $derived(views.listed(projectFilter));
-  const homeRows = $derived(views.home(views.listed(null), projectFilter));
+  const listed = $derived(views.listed(null));
+  const homeNav = new HomeNav(views, projectFolders, devicePrefs, () => listed);
   const search = getSearchStore();
   $effect(() => {
-    search.set(query, projectFilter);
+    search.set(query, null);
   });
   const results = $derived.by(() => {
     if (query.trim() === '') return [];
@@ -111,8 +114,7 @@
       search.passages,
     );
   });
-  const projectOptions = $derived(views.projectOptions());
-  const pinDrag = new NavPinDrag(slots, { pinned: () => homeRows.pinned });
+  const pinDrag = new NavPinDrag(slots, { pinned: () => homeNav.pinned });
 
   const pathOf = (ref: BoardSlotRef) =>
     ref.kind === 'task' ? taskPath(ref.id) : chatViewPath(ref.id);
@@ -135,7 +137,8 @@
   });
   const chatDeps = { projects, boards, settings, slots, router };
 
-  // "+" sits on home, so a new chat takes the project of the task or chat shown last.
+  // "+" sits on home, so a new chat takes the project of the task or chat shown last, else the
+  // group's.
   const openProjects = openItemProjects(tasks, agents);
   let lastViewedProject = $state<ProjectId | null>(null);
   $effect(() => {
@@ -250,16 +253,18 @@
     onQuery={(next: string) => {
       query = next;
     }}
-    projects={projectOptions}
-    {projectFilter}
-    onProjectFilter={(id: ProjectId | null) => {
-      projectFilter = id;
+    groups={homeNav.groups}
+    group={homeNav.group}
+    onGroup={homeNav.setGroup}
+    onEditGroups={() => {
+      router.navigate(editGroupsPath());
     }}
-    pinned={homeRows.pinned}
-    rest={homeRows.rest}
-    olderOpen={devicePrefs.navOlderOpen}
-    onOlderOpen={(open: boolean) => {
-      devicePrefs.setNavOlderOpen(open);
+    pinned={homeNav.pinned}
+    tree={homeNav.tree}
+    isNodeOpen={homeNav.isOpen}
+    onNodeOpen={homeNav.setOpen}
+    onNewIn={(project: ProjectId) => {
+      router.navigate(newChatPath({ project, slot: null }));
     }}
     {results}
     searchPending={search.pending}
@@ -267,7 +272,9 @@
     onSelectResult={openResult}
     onBoard={() => undefined}
     onNew={() => {
-      router.navigate(newChatPath({ project: projectFilter ?? lastViewedProject }));
+      router.navigate(
+        newChatPath({ project: homeNav.newChatProject(lastViewedProject), slot: null }),
+      );
     }}
     onClosed={() => {
       router.navigate(closedPath());

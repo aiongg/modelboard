@@ -151,6 +151,17 @@ export const openItemProject = (route: Route, open: OpenItemProjects): ProjectId
   return null;
 };
 
+/**
+ * The project the top "+" starts a chat in: that of the task or chat on screen, else the one
+ * the owner last started a chat in (`recent`, newest first) that the current group holds, else
+ * the group's first project. Null when the group has none.
+ */
+export const newChatProject = (
+  onScreen: ProjectId | null,
+  recent: readonly ProjectId[],
+  group: readonly ProjectId[],
+): ProjectId | null => onScreen ?? recent.find((id) => group.includes(id)) ?? group[0] ?? null;
+
 /** The account picked on the new chat screen, for the machine it was picked on (null: here). */
 export interface PickedAccount {
   readonly machine: MachineId | null;

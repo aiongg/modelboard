@@ -1,3 +1,4 @@
+import type { ProjectId } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
 import type { KeyedStorage } from '../ports/keyedStorage.ts';
 import { DevicePrefsStore, type DevicePrefValue } from './devicePrefsStore.svelte.ts';
@@ -39,12 +40,18 @@ describe('DevicePrefsStore note fold state', () => {
 });
 
 describe('DevicePrefsStore side nav', () => {
-  it('keeps the Older fold open across a reload', () => {
+  it('keeps the group, the opened rows and the recent chat projects across a reload', () => {
     const { storage } = memory();
-    new DevicePrefsStore(storage).setNavOlderOpen(true);
+    const store = new DevicePrefsStore(storage);
+    store.setNavGroup('g1');
+    store.setNavNodeOpen('f:x', false);
+    store.noteChatStarted('a' as ProjectId);
+    store.noteChatStarted('b' as ProjectId);
+    store.noteChatStarted('a' as ProjectId);
     const again = new DevicePrefsStore(storage);
-    expect(again.navOlderOpen).toBe(true);
-    again.setNavOlderOpen(false);
-    expect(new DevicePrefsStore(storage).navOlderOpen).toBe(false);
+    expect(again.navGroup).toBe('g1');
+    expect(again.navNodeOpen('f:x', true)).toBe(false);
+    expect(again.navNodeOpen('f:y', true)).toBe(true);
+    expect(again.recentChatProjects).toEqual(['a', 'b']);
   });
 });
