@@ -72,7 +72,10 @@ const setup = async () => {
     transcripts: NO_TRANSCRIPTS,
   };
   const useCases = makeUseCases(deps);
-  const { project } = await useCases.projects.openProject({ id: newProjectId(), path: join(root, 'a') });
+  const { project } = await useCases.projects.openProject({
+    id: newProjectId(),
+    path: join(root, 'a'),
+  });
   const sent: { agentId: AgentId; input: InternalMessageInput }[] = [];
   const handoffs: unknown[] = [];
   const stopped: AgentId[] = [];

@@ -7,7 +7,14 @@ import {
   TextEdit,
 } from '@modelboard/core';
 import type { BoardItemRef, BoardOperations, BoardUpdateInput, ItemScope } from '@modelboard/core';
-import { ITEM_KINDS, ItemId, ItemKind, RESOURCE_TOOL_NAMES, TaskId, TaskIdOrKey } from '@modelboard/shared';
+import {
+  ITEM_KINDS,
+  ItemId,
+  ItemKind,
+  RESOURCE_TOOL_NAMES,
+  TaskId,
+  TaskIdOrKey,
+} from '@modelboard/shared';
 import type { AgentId } from '@modelboard/shared';
 import { z } from 'zod';
 import { defineHostTool } from '../runtime/agent-runtime.ts';
@@ -111,7 +118,9 @@ export const RESOURCE_SPECS = {
       scope: z
         .union([z.literal(PROJECT), TaskIdOrKey])
         .optional()
-        .describe(`A task of your project (id or key, e.g. AT-20), or "${PROJECT}"; default your task`),
+        .describe(
+          `A task of your project (id or key, e.g. AT-20), or "${PROJECT}"; default your task`,
+        ),
       kinds: z.array(ItemKind).optional().describe('Only these kinds; default all'),
     },
   },

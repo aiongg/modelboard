@@ -493,7 +493,8 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
       ...TASK_SPECS.get,
       handler: ({ taskId }) =>
         answering(async () => {
-          const id = taskId === undefined ? await binding.ownTask() : (await binding.resolveTask(taskId)).id;
+          const id =
+            taskId === undefined ? await binding.ownTask() : (await binding.resolveTask(taskId)).id;
           return { text: await deps.taskSessions.packet(id, false) };
         }),
     }),
@@ -602,7 +603,10 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
       ...TASK_SPECS.closeOther,
       handler: ({ outcome, summary, evidence, taskId }) =>
         answering(async () => {
-          const [caller, target] = await Promise.all([binding.caller(), binding.resolveTask(taskId)]);
+          const [caller, target] = await Promise.all([
+            binding.caller(),
+            binding.resolveTask(taskId),
+          ]);
           if (target.id === caller.taskId) {
             return failed(`Close your own task with ${TASK_TOOL_NAMES.close}.`);
           }
