@@ -66,3 +66,14 @@ export class SemanticUnavailableError extends DomainError {
     this.name = 'SemanticUnavailableError';
   }
 }
+
+/** Another process held the database's write lock for longer than a write waits. */
+export class DatabaseBusyError extends UnavailableError {
+  constructor(options?: ErrorOptions) {
+    super(
+      'The database was busy for too long, so this write was rolled back. The call is safe to repeat.',
+    );
+    if (options?.cause !== undefined) this.cause = options.cause;
+    this.name = 'DatabaseBusyError';
+  }
+}
