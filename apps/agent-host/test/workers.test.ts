@@ -25,6 +25,7 @@ import {
   newAgentId,
   newMessageId,
   newProjectId,
+  newTaskId,
   PEER_HOPS_MAX,
   PEER_TOOL_NAMES,
   toTimestamp,
@@ -525,6 +526,53 @@ describe('HandoffScheduler', () => {
     expect(await scheduler.sweep()).toBe(true);
 
     second.supervisor.close();
+    await t.launcher.shutdown('test over');
+  });
+
+  it('hands off an idle session moved to another account at once, automatic handoffs off', async () => {
+    const t = await setup();
+    await t.useCases.settings.updateSettings({ autoHandoff: false });
+    const { task } = await t.useCases.tasks.createTask(
+      t.agent.projectId,
+      { id: newTaskId(), title: 'Fix the parser' },
+      'owner',
+    );
+    await db.updateTable('agents').set({ task_id: task.id }).where('id', '=', t.agent.id).execute();
+    const host = await t.startHost();
+    const scheduler = new HandoffScheduler({
+      repos: t.repos,
+      clock: systemClock,
+      handoff: (id, input) => host.supervisor.handoff(id, input),
+      slotFree: () => true,
+      logger,
+    });
+    await host.supervisor.sendMessage(t.agent.id, {
+      messageId: newMessageId(),
+      text: 'fix the parser',
+      source: 'user',
+      attachments: [],
+    });
+    await vi.waitFor(() => {
+      expect(t.runtime.sessions[0]?.sent).toHaveLength(1);
+    });
+    t.runtime.sessions[0]?.emit({ type: 'session', sessionId: 'sess-1' });
+    t.runtime.sessions[0]?.endTurn();
+    await vi.waitFor(async () => {
+      expect((await t.repos.agents.findById(t.agent.id))?.status).toBe('idle');
+    });
+    expect(await scheduler.sweep()).toBe(false);
+
+    await db
+      .updateTable('agents')
+      .set({ handoff_to: JSON.stringify({ account: 'b' }) })
+      .where('id', '=', t.agent.id)
+      .execute();
+    expect(await scheduler.sweep()).toBe(true);
+    await vi.waitFor(() => {
+      expect(t.runtime.sessions[0]?.sent).toHaveLength(2);
+    });
+
+    host.supervisor.close();
     await t.launcher.shutdown('test over');
   });
 });

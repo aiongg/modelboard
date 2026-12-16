@@ -405,8 +405,11 @@ export const makeAgentUseCases = ({
         };
         const now = clock.now();
         await r.agents.updateConfig(id, fields, now);
+        // The owner's pick replaces a pending switch to another account.
+        const handoffTo = patch.account === undefined ? existing.handoffTo : null;
+        if (handoffTo !== existing.handoffTo) await r.agents.setHandoffTo(id, null, now);
         return {
-          agent: { ...existing, ...fields, updatedAt: now },
+          agent: { ...existing, ...fields, handoffTo, updatedAt: now },
           before: existing,
           runtimeConfigChanged: changesRuntimeConfig(existing, fields),
         };

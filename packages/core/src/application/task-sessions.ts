@@ -27,6 +27,7 @@ import { ConflictError, InvalidInputError, NotFoundError } from '../domain/error
 import type { Repositories } from '../domain/ports.ts';
 import { composeTaskPacket } from '../domain/task-packet.ts';
 import type { PacketCard, PacketMessage, TaskRef } from '../domain/task-packet.ts';
+import { makeAccountSwitch } from './account-switch.ts';
 import { resolveDefaultAccount } from './agents.ts';
 import { kindHandler } from './board-kinds.ts';
 import type { CoreDeps } from './deps.ts';
@@ -415,6 +416,7 @@ export const makeTaskSessionUseCases = ({
     packet,
     chatFor,
     replyChat,
+    ...makeAccountSwitch({ repos, tx, clock, events, accounts }),
 
     /** The task's sessions, oldest first. */
     sessionsOf: async (id: TaskId): Promise<Agent[]> =>
@@ -469,10 +471,11 @@ export const makeTaskSessionUseCases = ({
       const project = await repos.projects.findById(task.projectId);
       if (!project) throw new NotFoundError('project', task.projectId);
       const account =
-        input.account ??
-        (await carriedAccount(defaults.account, actor, project)) ??
-        from?.account ??
-        (await resolveDefaultAccount(settings, accounts, project));
+        input.account !== undefined
+          ? input.account
+          : ((await carriedAccount(defaults.account, actor, project)) ??
+            from?.account ??
+            (await resolveDefaultAccount(settings, accounts, project)));
 
       const { agent, out } = await tx.run(async (r) => {
         const out: [ProjectId, ProjectEvent][] = [];

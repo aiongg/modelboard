@@ -1,6 +1,9 @@
 import { NotFoundError } from '@modelboard/core';
 import type { TaskSessionUseCases, TaskUseCases } from '@modelboard/core';
 import type {
+  AccountSwitchPlanResponse,
+  AccountSwitchResponse,
+  Agent,
   AgentResponse,
   AskResponse,
   CatchupRefreshResponse,
@@ -15,6 +18,7 @@ import type {
   TaskResponse,
 } from '@modelboard/shared';
 import {
+  AccountSwitchQuery,
   ChangeBriefInput,
   AdoptChatInput,
   AnswerAskInput,
@@ -28,6 +32,7 @@ import {
   ReopenTaskInput,
   SetTaskDependenciesInput,
   StartTaskSessionInput,
+  SwitchTaskAccountInput,
   TaskId,
   UpdateTaskPatch,
 } from '@modelboard/shared';
@@ -71,7 +76,10 @@ export const projectTasksRouter = (tasks: TaskUseCases): Router => {
 export const tasksRouter = (
   tasks: TaskUseCases,
   sessions: TaskSessionUseCases,
-  host: Pick<AgentHostClient, 'sendMessage' | 'decidePermission' | 'stop' | 'catchupRefresh'>,
+  host: Pick<
+    AgentHostClient,
+    'sendMessage' | 'decidePermission' | 'stop' | 'catchupRefresh' | 'reloadConfig'
+  >,
   hub: RealtimeHub,
   logger: Logger,
 ): Router => {
@@ -183,6 +191,45 @@ export const tasksRouter = (
     }
     const response: StartTaskSessionResponse = { agent };
     res.status(created ? 201 : 200).json(response);
+  });
+
+  /** What moving the task's open chats, and its sub-tasks', to an account would do. */
+  router.get('/tasks/:id/account-switch', async (req, res) => {
+    const { account, handoffAboveTokens } = parseWith(AccountSwitchQuery, req.query);
+    const response: AccountSwitchPlanResponse = {
+      plan: await sessions.planAccountSwitch(
+        taskOf(req.params),
+        account ?? null,
+        handoffAboveTokens,
+      ),
+    };
+    res.json(response);
+  });
+
+  /**
+   * Moves the task's open chats, and its sub-tasks', to an account. Chats on the account already
+   * are told again, which changes nothing for those told before: a retry reaches the chats a
+   * failed first attempt did not.
+   */
+  router.post('/tasks/:id/account-switch', async (req, res) => {
+    const input = parseWith(SwitchTaskAccountInput, req.body);
+    const { plan, changed } = await sessions.switchAccount(taskOf(req.params), input);
+    const config = ({ model, effort, account }: Agent) => ({ model, effort, account });
+    const switched = changed.filter((c) => c.before.account !== c.agent.account);
+    const told = new Set(switched.map((c) => c.agent.id));
+    await Promise.all([
+      ...switched.map(({ before, agent }) =>
+        ignoreHostDown(
+          host.reloadConfig(agent.id, { before: config(before), after: config(agent) }),
+          req.log,
+        ),
+      ),
+      ...plan.already
+        .filter((id) => !told.has(id))
+        .map((id) => ignoreHostDown(host.reloadConfig(id, { before: null, after: null }), req.log)),
+    ]);
+    const response: AccountSwitchResponse = { plan, agents: changed.map((c) => c.agent) };
+    res.json(response);
   });
 
   /** The owner makes a chat the task's first session. */

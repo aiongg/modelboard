@@ -40,6 +40,7 @@ export interface TaskRouterDeps {
     taskId: TaskId,
     options: SessionOptions,
     actor: AgentId | 'system',
+    defaults?: Partial<Pick<Agent, 'account'>>,
   ) => Promise<Agent>;
   /** The agent's last assistant text, if any. */
   lastReply?: (agentId: AgentId) => Promise<string | null>;
@@ -262,6 +263,21 @@ export class TaskRouter {
    * A task closed as done: its dependents journal it, and each that starts when ready and has
    * no open dependency left gets a session, as its creator (so within the creator's budget).
    */
+  /**
+   * The account a session's task runs on: the session's own, or, once it handed off, its
+   * newest open successor's (an account switch may have moved it).
+   */
+  async #accountOf(actor: AgentId | 'system'): Promise<Partial<Pick<Agent, 'account'>>> {
+    if (actor === 'system') return {};
+    const session = await this.#d.repos.agents.findById(actor);
+    if (!session) return {};
+    if (session.closedAt === null || session.taskId === null) return { account: session.account };
+    const open = (await this.#d.repos.agents.listByTasks([session.taskId])).filter(
+      (a) => a.closedAt === null,
+    );
+    return { account: (open.at(-1) ?? session).account };
+  }
+
   async #dependencyDone(doneId: TaskId): Promise<void> {
     const edges = await this.#d.repos.taskDependencies.listDependents([doneId]);
     for (const { taskId } of edges) {
@@ -276,7 +292,7 @@ export class TaskRouter {
       if ((await this.#d.repos.agents.listByTasks([taskId])).length > 0) continue;
       const actor = isSession(task.createdBy) ? task.createdBy : 'system';
       try {
-        await this.#d.startTaskSession(taskId, {}, actor);
+        await this.#d.startTaskSession(taskId, {}, actor, await this.#accountOf(actor));
       } catch (err) {
         if (!(err instanceof ConflictError || err instanceof SessionLimitError)) throw err;
         this.#d.logger.warn({ err, taskId }, 'a task ready to start did not start');
