@@ -1,6 +1,7 @@
 import {
   ENTRIES_PAGE_MAX,
   MESSAGE_ATTACHMENTS_MAX,
+  isProvisionalSeq,
   newMessageId,
   type Agent,
   type AgentConfigFields,
@@ -13,12 +14,14 @@ import {
   type PermissionRequestId,
   type PickUpAgentInput,
   type ProjectId,
+  type RewindId,
   type Timestamp,
 } from '@modelboard/shared';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { agentActivity, newsEndedAt, type AgentActivity } from '../core/agentStatus.ts';
 import { reconnectDelay } from '../core/backoff.ts';
 import { nowTimestamp } from '../core/clock.ts';
+import { forkDraft } from '../core/fork.ts';
 import { definedFields } from '../core/objects.ts';
 import {
   hasPendingPermission,
@@ -108,6 +111,13 @@ export class AgentsStore {
   readonly #unconfirmed = new SvelteSet<AgentId>();
   /** Forks whose transcript the server has not put in place: their messages wait for it. */
   readonly #forking = new SvelteSet<AgentId>();
+  /**
+   * Rewinds made here that the server has not done, with their agent and the first `seq` they
+   * drop: the chat hides entries from it on, and its messages wait.
+   */
+  readonly #rewinding = new SvelteMap<RewindId, { agentId: AgentId; fromSeq: number }>();
+  /** Per agent, the rewinds this page knows of; one it has not seen drops entries. */
+  readonly #rewindsSeen = new SvelteMap<AgentId, SvelteSet<string>>();
   readonly #stopping = new SvelteSet<AgentId>();
   /** Messages another write delivers (`showOutgoing`). */
   readonly #shown = new SvelteSet<MessageId>();
@@ -253,11 +263,124 @@ export class AgentsStore {
   upsert(agent: Agent): void {
     const current = this.agents.get(agent.id);
     const optimistic = this.#optimistic.delete(agent.id);
-    if (this.#unconfirmed.delete(agent.id) && !this.#forking.has(agent.id)) {
+    if (this.#unconfirmed.delete(agent.id) && !this.#held(agent.id)) {
       void this.#deliverWaiting(agent.id);
     }
+    this.#noteRewinds(agent);
     if (current && !optimistic && current.updatedAt > agent.updatedAt) return;
     this.agents.set(agent.id, agent);
+  }
+
+  /**
+   * A rewind this page has not seen, made on another device or by an earlier page: drops the
+   * entries it left out and fetches the transcript again from there. The first version of an
+   * agent only records its rewinds, as its transcript is fetched whole anyway.
+   */
+  #noteRewinds(agent: Agent): void {
+    // An agent saved by an earlier release has no `rewinds`.
+    const rewinds = (agent.rewinds as Agent['rewinds'] | undefined) ?? [];
+    const seen = this.#rewindsSeen.get(agent.id);
+    if (!seen) {
+      this.#rewindsSeen.set(agent.id, new SvelteSet(rewinds.map((r) => r.id)));
+      return;
+    }
+    const fresh = rewinds.filter((r) => !seen.has(r.id));
+    for (const r of fresh) seen.add(r.id);
+    // A rewind made here is shown when its write is saved (`rewindSaved`).
+    const others = fresh.filter((r) => !this.#rewinding.has(r.id));
+    if (others.length === 0) return;
+    if (!this.loaded.has(agent.id) && !this.#loading.has(agent.id)) return;
+    this.#reloadFrom(agent.id, Math.min(...others.map((r) => r.fromSeq)));
+  }
+
+  /**
+   * Drops the owner's message `entryId` and everything after it from the chat at once, and
+   * puts the message's text and items back in the composer, before what it holds. Returns the
+   * message's `seq`; null when it is no stored message of the owner's.
+   */
+  rewind(agentId: AgentId, rewindId: RewindId, entryId: EntryId): number | null {
+    const entry = this.entries.get(agentId)?.find((e) => e.id === entryId);
+    if (entry?.kind !== 'user_message' || isProvisionalSeq(entry.seq)) return null;
+    this.awaitRewind(agentId, rewindId, entry.seq);
+    this.#dropFrom(agentId, entry.seq);
+    const { text, attachments } = forkDraft(entry);
+    const current = (this.drafts.get(agentId) ?? '').trim();
+    this.setDraft(agentId, [text, current].filter((t) => t !== '').join('\n\n'));
+    const kept = this.draftAttachments.get(agentId) ?? [];
+    const added = attachments.filter((a) => !kept.some((k) => k.itemId === a.itemId));
+    this.#setAttachments(agentId, [...added, ...kept].slice(0, MESSAGE_ATTACHMENTS_MAX));
+    return entry.seq;
+  }
+
+  /**
+   * The rewind is waiting for the server, also one a previous page left: the chat hides entries
+   * from `fromSeq` on, and its messages wait until `rewindSaved` or `rewindFailed`.
+   */
+  awaitRewind(agentId: AgentId, rewindId: RewindId, fromSeq: number): void {
+    this.#rewinding.set(rewindId, { agentId, fromSeq });
+  }
+
+  /** The server cut the conversation: fetches the transcript from there and sends what waited. */
+  rewindSaved(agentId: AgentId, rewindId: RewindId, fromSeq: number): void {
+    this.#rewinding.delete(rewindId);
+    this.#rewindsSeen.get(agentId)?.add(rewindId);
+    this.#reloadFrom(agentId, fromSeq);
+    if (!this.#held(agentId)) void this.#deliverWaiting(agentId);
+  }
+
+  /**
+   * The server refused the rewind: the entries it hid come back, the composer keeps the
+   * message, and what waited is sent.
+   */
+  rewindFailed(agentId: AgentId, rewindId: RewindId, fromSeq: number, error: unknown): void {
+    this.#rewinding.delete(rewindId);
+    this.errors.set(agentId, `Couldn't rewind: ${errorMessage(error)}`);
+    const running = this.#loading.get(agentId) ?? Promise.resolve();
+    void running.then(() => this.#fetchFrom(agentId, fromSeq - 1));
+    if (!this.#held(agentId)) void this.#deliverWaiting(agentId);
+  }
+
+  /** The first `seq` a rewind of the agent waiting for the server hides; null when none waits. */
+  #rewindFloor(agentId: AgentId): number | null {
+    let floor: number | null = null;
+    for (const r of this.#rewinding.values()) {
+      if (r.agentId === agentId && (floor === null || r.fromSeq < floor)) floor = r.fromSeq;
+    }
+    return floor;
+  }
+
+  #dropFrom(agentId: AgentId, fromSeq: number): void {
+    const list = this.entries.get(agentId);
+    if (list?.some((e) => e.seq >= fromSeq)) {
+      this.entries.set(
+        agentId,
+        list.filter((e) => e.seq < fromSeq),
+      );
+    }
+    this.#pending.delete(agentId);
+    this.deltas.delete(agentId);
+  }
+
+  /**
+   * Drops entries from `fromSeq` on and fetches them again, after any load in flight, which may
+   * bring back what was dropped.
+   */
+  #reloadFrom(agentId: AgentId, fromSeq: number): void {
+    this.#dropFrom(agentId, fromSeq);
+    const running = this.#loading.get(agentId) ?? Promise.resolve();
+    void running.then(() => {
+      this.#dropFrom(agentId, fromSeq);
+      return this.#fetchFrom(agentId, fromSeq - 1);
+    });
+  }
+
+  /** Its messages wait: the server lacks the agent, its fork or a rewind made here. */
+  #held(agentId: AgentId): boolean {
+    return (
+      this.#unconfirmed.has(agentId) ||
+      this.#forking.has(agentId) ||
+      this.#rewindFloor(agentId) !== null
+    );
   }
 
   /**
@@ -274,7 +397,7 @@ export class AgentsStore {
     // A load that started before the fork was done may come back empty: fetch after it.
     const running = this.#loading.get(agentId) ?? Promise.resolve();
     void running.then(() => this.#fetchFrom(agentId, 0));
-    if (!this.#unconfirmed.has(agentId)) void this.#deliverWaiting(agentId);
+    if (!this.#held(agentId)) void this.#deliverWaiting(agentId);
   }
 
   /** Sends, in order, the messages that waited for the server to have their agent. */
@@ -304,6 +427,8 @@ export class AgentsStore {
    */
   applyDelta(agentId: AgentId, delta: LiveDelta): void {
     if (this.#brokenDeltas.get(agentId) === delta.entryId) return;
+    // A rewind waiting for the server stops the turn that streams it.
+    if (this.#rewindFloor(agentId) !== null) return;
     this.#brokenDeltas.delete(agentId);
     if (delta.kind === 'thinking') {
       this.#pending.delete(agentId);
@@ -601,7 +726,7 @@ export class AgentsStore {
   async #deliver(agentId: AgentId, message: OutgoingMessage): Promise<void> {
     this.#setOutgoing(agentId, message.id, 'sending');
     this.#unsent.delete(message.id);
-    if (this.#unconfirmed.has(agentId) || this.#forking.has(agentId)) return;
+    if (this.#held(agentId)) return;
     try {
       await this.#gateway.sendMessage(agentId, {
         messageId: message.id,
@@ -685,7 +810,10 @@ export class AgentsStore {
     return load;
   }
 
-  #merge(agentId: AgentId, incoming: readonly AgentEntry[]): void {
+  #merge(agentId: AgentId, all: readonly AgentEntry[]): void {
+    // While a rewind waits for the server, what it drops stays out, e.g. the stopping turn.
+    const floor = this.#rewindFloor(agentId);
+    const incoming = floor === null ? all : all.filter((e) => e.seq < floor);
     if (incoming.length === 0) return;
     this.entries.set(agentId, mergeEntries(this.entries.get(agentId) ?? [], incoming));
     this.#flushDelta(agentId);

@@ -5,6 +5,7 @@ import {
   newItemId,
   newMessageId,
   newProjectId,
+  newRewindId,
   type Agent,
   type AgentEntry,
   type EntryId,
@@ -71,6 +72,7 @@ const pickupFixture = () => {
         };
       }),
   );
+  const rewindAgent = vi.fn<BoardGateway['rewindAgent']>(() => new Promise(() => undefined));
   const sendMessage = vi.fn<AgentGateway['sendMessage']>(() => Promise.resolve());
   const listEntries = vi.fn<AgentGateway['listEntries']>(() => Promise.resolve([]));
   const gateway = {
@@ -78,6 +80,7 @@ const pickupFixture = () => {
     pickUpAgent,
     createAgent,
     forkAgent,
+    rewindAgent,
   } as unknown as BoardGateway;
   const storage = {
     drafts: memory<string>(),
@@ -112,6 +115,7 @@ const pickupFixture = () => {
     finishFork: () => {
       finishFork();
     },
+    rewindAgent,
     sendMessage,
     listEntries,
     journal,
@@ -206,6 +210,67 @@ it('forks a chat before a message, sending nothing to it until the fork is in pl
   });
   expect(sendMessage.mock.calls[0]?.[1]).not.toHaveProperty('continuePickup');
   expect(listEntries).toHaveBeenCalledWith(id, 0);
+});
+
+it('rewinds a chat to a message here at once, and on another page when the agent comes back', async () => {
+  const { at, old, rewindAgent, listEntries, page } = pickupFixture();
+  const itemId = newItemId();
+  const message = (id: string, seq: number, text: string): AgentEntry => ({
+    id: id as EntryId,
+    agentId: old.id,
+    seq,
+    createdAt: at,
+    kind: 'user_message',
+    text,
+    source: 'user',
+    attachments:
+      id === 'u-2' ? [{ itemId, item: { kind: 'note', title: 'Plan', content: '' } }] : [],
+    pickup: null,
+    handoff: false,
+    manualHandoff: false,
+    midTurn: false,
+  });
+  let served = [
+    message('u-1', 5, 'Read the parser'),
+    message('u-2', 10, 'Try the other parser'),
+    message('u-3', 20, 'Faster'),
+  ];
+  listEntries.mockImplementation((_id, after = 0) =>
+    Promise.resolve(served.filter((e) => e.seq > after)),
+  );
+  const other = page();
+  await other.board.load();
+  await other.agents.ensureEntries(old.id);
+
+  const here = page();
+  await here.board.load();
+  await here.agents.ensureEntries(old.id);
+  here.agents.setDraft(old.id, 'and add tests');
+  expect(here.board.rewind(old.id, 'u-2' as EntryId)).toBe(true);
+  expect(here.agents.entries.get(old.id)?.map((e) => e.id)).toEqual(['u-1']);
+  expect(here.agents.drafts.get(old.id)).toBe('Try the other parser\n\nand add tests');
+  expect(here.agents.draftAttachments.get(old.id)).toEqual([{ itemId }]);
+  expect(rewindAgent).toHaveBeenCalledTimes(1);
+  const input = rewindAgent.mock.calls[0]?.[1];
+  expect(rewindAgent).toHaveBeenCalledWith(old.id, { rewindId: input?.rewindId, entryId: 'u-2' });
+
+  // The server cut the conversation and sends the agent with the rewind to every page.
+  served = served.slice(0, 1);
+  const rewind = {
+    id: input?.rewindId ?? newRewindId(),
+    entryId: 'u-2' as EntryId,
+    fromSeq: 10,
+    untilOrdinal: 1,
+    copiedBytes: 0,
+    at,
+  };
+  const later = '2026-01-01T00:01:00.000Z' as Timestamp;
+  other.agents.upsert({ ...old, rewinds: [rewind], updatedAt: later });
+  expect(other.agents.entries.get(old.id)?.map((e) => e.id)).toEqual(['u-1']);
+  await vi.waitFor(() => {
+    expect(listEntries).toHaveBeenCalledWith(old.id, 9);
+  });
+  expect(other.agents.entries.get(old.id)?.map((e) => e.id)).toEqual(['u-1']);
 });
 
 it('starts a chat without a board item', async () => {

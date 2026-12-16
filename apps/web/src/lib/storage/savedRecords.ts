@@ -34,6 +34,12 @@ const SavedAgentOp = z.looseObject({
   kind: z.enum(['createAgent', 'pickUpAgent', 'forkAgent']),
   input: z.looseObject({ agentId: z.string() }),
 });
+const SavedRewindOp = z.looseObject({
+  kind: z.literal('rewindAgent'),
+  agentId: z.string(),
+  fromSeq: z.number(),
+  input: z.looseObject({ rewindId: z.string(), entryId: z.string() }),
+});
 
 const WINDOW_OWNING_KINDS = new Set(['createAgent', 'pickUpAgent', 'openAgentWindow']);
 const kindOf = (op: unknown): unknown =>
@@ -56,7 +62,7 @@ const withoutWindowOps = (value: unknown): unknown => {
 
 export const SavedOps = z.preprocess(
   (value) => withoutWindowOps(withProjectNames(value)),
-  z.array(z.union([SavedItemOp, SavedAgentOp])),
+  z.array(z.union([SavedItemOp, SavedAgentOp, SavedRewindOp])),
 ) as unknown as z.ZodType<SaveOp[]>;
 
 export const SavedTimestamp = z.iso.datetime() as unknown as z.ZodType<Timestamp>;

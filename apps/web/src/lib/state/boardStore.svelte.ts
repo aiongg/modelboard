@@ -45,7 +45,7 @@ interface BoardDeps {
  *
  * The methods are documented in the parts that do the work: `BoardItems` (the items),
  * `BoardSync` (snapshots, liveness), `ItemWindows` (notes, files, diffs and GitHub items) and
- * `ProjectChats` (new chats and pickups).
+ * `ProjectChats` (new chats, pickups, forks and rewinds).
  */
 export class BoardStore {
   readonly projectId: ProjectId;
@@ -182,6 +182,9 @@ export class BoardStore {
   }
   fork(fromAgentId: AgentId, entryId: EntryId): AgentId | null {
     return this.#chats.fork(fromAgentId, entryId);
+  }
+  rewind(agentId: AgentId, entryId: EntryId): boolean {
+    return this.#chats.rewind(agentId, entryId);
   }
 }
 
