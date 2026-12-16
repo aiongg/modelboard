@@ -97,6 +97,15 @@ describe('withSlotWrites', () => {
   });
 });
 
+describe('agentsWithWrites', () => {
+  it('shows a chat of a task as closed, not gone, while its close is on the way', () => {
+    const agentId = newAgentId();
+    const agents = new Map([[agentId, { id: agentId, taskId: newTaskId(), closedAt: null }]]);
+    const shown = agentsWithWrites(agents, [{ kind: 'closeChat', agentId, at }]);
+    expect(shown.get(agentId)?.closedAt).toBe(at);
+  });
+});
+
 describe('mergeFeedAgent', () => {
   const agent = (taskId: FeedAgent['taskId'], role: string | null) =>
     ({ taskId, role, status: 'idle' }) as Pick<FeedAgent, 'taskId' | 'role' | 'status'>;

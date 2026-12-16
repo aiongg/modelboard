@@ -233,9 +233,12 @@ export const mergeFeedAgent = <T extends Pick<FeedAgent, 'taskId' | 'role'>>(
 
 /**
  * Agents with the pending adoptions, closes and merges applied: a chat being made a task shows
- * as its session, a chat being closed is gone, a merged task's sessions are the other task's.
+ * as its session, a chat being closed is gone, a chat of a task being closed shows as closed, a
+ * merged task's sessions are the other task's.
  */
-export const agentsWithWrites = <T extends Pick<FeedAgent, 'id' | 'taskId'>>(
+export const agentsWithWrites = <
+  T extends Pick<FeedAgent, 'id' | 'taskId'> & Partial<Pick<FeedAgent, 'closedAt'>>,
+>(
   agents: ReadonlyMap<AgentId, T>,
   writes: readonly TaskWrite[],
 ): ReadonlyMap<AgentId, T> => {
@@ -252,9 +255,13 @@ export const agentsWithWrites = <T extends Pick<FeedAgent, 'id' | 'taskId'>>(
       continue;
     }
     const agent = shown.get(write.agentId);
-    if (agent?.taskId !== null) continue;
-    if (write.kind === 'closeChat') shown.delete(write.agentId);
-    else shown.set(write.agentId, { ...agent, taskId: write.taskId });
+    if (agent === undefined) continue;
+    if (write.kind === 'closeChat') {
+      if (agent.taskId === null) shown.delete(write.agentId);
+      else if ((agent.closedAt ?? null) === null) {
+        shown.set(write.agentId, { ...agent, closedAt: write.at });
+      }
+    } else if (agent.taskId === null) shown.set(write.agentId, { ...agent, taskId: write.taskId });
   }
   return shown;
 };

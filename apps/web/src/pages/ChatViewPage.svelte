@@ -94,7 +94,7 @@
         else slots.pin(ref);
       }}
       onMakeTask={agent.taskId === null ? makeTask : undefined}
-      onCloseChat={agent.taskId === null ? closeChat : undefined}
+      onCloseChat={closeChat}
       {compact}
     />
   {:else}

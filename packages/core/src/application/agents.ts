@@ -96,9 +96,6 @@ export const makeAgentUseCases = ({
     const { agent, changed, slots } = await tx.run(async (r) => {
       const existing = await r.agents.findById(id);
       if (!existing) throw new NotFoundError('agent', id);
-      if (existing.taskId !== null) {
-        throw new InvalidInputError(`Agent ${id} is a session of a task, not a chat`);
-      }
       if (
         closing &&
         existing.closedAt === null &&
@@ -420,7 +417,8 @@ export const makeAgentUseCases = ({
 
     /**
      * The owner is done with the chat: it leaves the chat lists, activity, peers, automatic
-     * handoffs and the board. Retry-safe. The caller stops its agent.
+     * handoffs and the board. A chat of a task stays one of its chats, listed as closed, and the
+     * task stays open. Retry-safe. The caller stops its agent.
      */
     closeChat: (id: AgentId, requestedAt?: Timestamp): Promise<Agent> =>
       setClosed(id, true, requestedAt),

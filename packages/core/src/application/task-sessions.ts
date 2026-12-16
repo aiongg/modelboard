@@ -327,19 +327,25 @@ export const makeTaskSessionUseCases = ({
 
   /**
    * The chat a message to task `id` goes to: `preferred` (the chat that created the sub-task,
-   * asked, or took part in the exchange) or the chat that continued it, reopened when it was
-   * closed; when `preferred` is null or not a chat of the task, the newest open chat
-   * (`latestSession`). Undefined when the task has no session.
+   * asked, or took part in the exchange) or the chat that continued it. A closed one is not
+   * picked while another chat of the task is open: the newest open chat (`latestSession`) hears
+   * it instead. When the task has no open chat, the closed one is reopened. When `preferred` is
+   * null or not a chat of the task, it is the newest open chat, else the newest. Undefined when
+   * the task has no session.
    */
   const chatFor = async (id: TaskId, preferred: AgentId | null): Promise<Agent | undefined> => {
     const sessions = await repos.agents.listByTasks([id]);
-    const chat = preferred === null ? undefined : continuationOf(sessions, preferred);
-    if (!chat) return latestSession(sessions);
-    if (chat.closedAt === null) return chat;
+    const chat =
+      (preferred === null ? undefined : continuationOf(sessions, preferred)) ??
+      latestSession(sessions);
+    if (!chat || chat.closedAt === null) return chat;
     const reopened = await tx.run(async (r: Repositories) => {
-      const current = continuationOf(await r.agents.listByTasks([id]), chat.id);
+      const all = await r.agents.listByTasks([id]);
+      const current = continuationOf(all, chat.id);
       if (!current) return undefined;
       if (current.closedAt === null) return { agent: current, changed: false };
+      const open = latestSession(all);
+      if (open && open.closedAt === null) return { agent: open, changed: false };
       const now = clock.now();
       await r.agents.setClosed(current.id, null, now);
       return { agent: { ...current, closedAt: null, updatedAt: now }, changed: true };

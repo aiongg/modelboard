@@ -648,6 +648,8 @@ export interface ContextRailActions {
   readonly onAddSubTask: (title: string) => void;
   /** Shows the chat in the middle column. */
   readonly onOpenChat: (id: AgentId) => void;
+  /** Closes an open chat of the task: it moves to the closed group and its agent stops. */
+  readonly onCloseChat: (id: AgentId) => void;
   /** Shows the composer that starts a new chat on the task. */
   readonly onNewChat: () => void;
   readonly onOpen: OpenInRail;

@@ -475,6 +475,15 @@ export class TasksStore {
   /** An agent from the shown project's stream. */
   applyAgent(agent: FeedAgent): void {
     this.#feed = withAgent(this.#feed ?? EMPTY_FEED, agent);
+    // A closed chat leaves the feed; the task's detail, which lists its closed chats, follows.
+    if (agent.taskId === null) return;
+    for (const [id, detail] of this.#details) {
+      const at = detail.sessions.findIndex((s) => s.id === agent.id);
+      const known = detail.sessions[at];
+      if (known === undefined || known.closedAt === agent.closedAt) continue;
+      const sessions = detail.sessions.with(at, { ...known, closedAt: agent.closedAt });
+      this.#details.set(id, { ...detail, sessions });
+    }
   }
 
   /**

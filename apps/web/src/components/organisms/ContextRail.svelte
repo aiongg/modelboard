@@ -1,6 +1,7 @@
 <script lang="ts">
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import MessageSquareX from '@lucide/svelte/icons/message-square-x';
   import Plus from '@lucide/svelte/icons/plus';
   import type { TaskId } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
@@ -85,12 +86,22 @@
   </h3>
 {/snippet}
 
-{#snippet chatRow(chat: RailChatRow, open: () => void)}
-  <button type="button" class="row" class:current={chat.current} onclick={open}>
-    <span class="row-title">{chat.title}</span>
-    <span class="age">{chat.age}</span>
-    <StatusIcon state={chat.state} label={chat.label} />
-  </button>
+{#snippet chatRow(chat: RailChatRow, open: () => void, close?: () => void)}
+  {#snippet line()}
+    <button type="button" class="row" class:current={chat.current} onclick={open}>
+      <span class="row-title">{chat.title}</span>
+      <span class="age">{chat.age}</span>
+      <StatusIcon state={chat.state} label={chat.label} />
+    </button>
+  {/snippet}
+  {#if close}
+    <div class="chat-line">
+      {@render line()}
+      <IconButton icon={MessageSquareX} label="Close chat" size="sm" onclick={close} />
+    </div>
+  {:else}
+    {@render line()}
+  {/if}
 {/snippet}
 
 <div class="rail" class:compact data-scroll-region>
@@ -123,9 +134,15 @@
         </div>
         <div class="list">
           {#each view.chats as chat (chat.id)}
-            {@render chatRow(chat, () => {
-              actions.onOpenChat(chat.id);
-            })}
+            {@render chatRow(
+              chat,
+              () => {
+                actions.onOpenChat(chat.id);
+              },
+              () => {
+                actions.onCloseChat(chat.id);
+              },
+            )}
           {/each}
           {#if view.chats.length === 0}
             <p class="muted small">{view.loading ? 'Loading…' : 'No chats yet.'}</p>
@@ -353,6 +370,16 @@
 
   .section-head .heading {
     margin: 0;
+  }
+
+  .chat-line {
+    display: flex;
+    align-items: center;
+  }
+
+  .chat-line .row {
+    flex: 1;
+    min-width: 0;
   }
 
   .row.current {
