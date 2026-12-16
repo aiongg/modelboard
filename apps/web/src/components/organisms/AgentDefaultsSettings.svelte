@@ -59,12 +59,14 @@
   <SelectField
     id="settings-account"
     label="Account"
+    disabled={settings.autoAccount}
     value={settings.defaultAccount ?? ACTIVE_ACCOUNT}
     options={accountOptions}
     onChange={(value: string) => {
       onChange({ defaultAccount: value === ACTIVE_ACCOUNT ? null : value });
     }}
   />
+  {#if settings.autoAccount}<p class="hint">Chosen automatically</p>{/if}
   <SelectField
     id="settings-model"
     label="Model"
@@ -90,5 +92,11 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
+  }
+
+  .hint {
+    margin: calc(var(--space-2) * -1) 0 0;
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
   }
 </style>

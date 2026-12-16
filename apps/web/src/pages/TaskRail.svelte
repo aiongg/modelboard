@@ -749,6 +749,7 @@
   <TaskAccountSwitchForm
     accounts={settings.of(machine).accounts}
     blocked={offline(machine)}
+    handoffAboveTokens={settings.settings.handoffAboveTokens}
     preview={(account: AccountName | null, above: number) =>
       tasks.previewAccountSwitch(taskId, account, above)}
     onApply={(

@@ -63,6 +63,20 @@ const SettingsFields = z.object({
   /** Null: use whichever account `claude-account` reports as active. */
   defaultAccount: AccountName.nullable(),
   /**
+   * The agent host keeps `defaultAccount` on the account `chooseAccount` picks, and moves a chat
+   * whose account is full (`chatFullPercent`) to it at the chat's next turn.
+   */
+  autoAccount: z.boolean(),
+  /** New chats skip an account at or over this share of its 5-hour or weekly limit. */
+  newChatFullPercent: z.number().min(1).max(100),
+  /** A chat moves off its account at its next turn once the account is at or over this share. */
+  chatFullPercent: z.number().min(1).max(100),
+  /**
+   * A chat moved to another account with at most this much context resumes its conversation
+   * there; a larger one starts a new conversation with a summary of the earlier one.
+   */
+  handoffAboveTokens: z.number().int().min(0),
+  /**
    * A chat counts as cold this long after its last turn ended: its prompt cache has expired,
    * so the next message writes the whole context to the cache again.
    */
@@ -99,10 +113,13 @@ const SettingsFields = z.object({
 });
 
 /**
- * As stored and sent by other releases: a settings object without `codeWidth` gets 100, one
- * without `accountLabels` none.
+ * As stored and sent by other releases: fields added later get their `DEFAULT_SETTINGS` value.
  */
 export const Settings = SettingsFields.extend({
+  autoAccount: z.boolean().default(true),
+  newChatFullPercent: z.number().min(1).max(100).default(98),
+  chatFullPercent: z.number().min(1).max(100).default(99),
+  handoffAboveTokens: z.number().int().min(0).default(200_000),
   codeWidth: CodeWidth.default('100'),
   accountLabels: z.record(AccountName, AccountLabel).default({}),
   projectLinks: z.record(ProjectId, ProjectLink).default({}),
@@ -113,6 +130,10 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultModel: 'sonnet',
   defaultEffort: 'medium',
   defaultAccount: null,
+  autoAccount: true,
+  newChatFullPercent: 98,
+  chatFullPercent: 99,
+  handoffAboveTokens: 200_000,
   coldAfterMinutes: 55,
   coldContextTokens: 150_000,
   autoHandoff: true,

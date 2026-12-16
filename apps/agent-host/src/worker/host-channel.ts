@@ -8,6 +8,7 @@ import type {
   WorkerToolResult,
   ProjectEvent,
   ProjectId,
+  Timestamp,
 } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { ToolOutcome } from '../runtime/agent-runtime.ts';
@@ -108,6 +109,15 @@ export class HostChannel implements EventPublisher, TurnSlotSource {
     if (this.#broadcast({ type: 'task', signal })) return;
     if (this.#unsent.length >= UNSENT_MAX) this.#unsent.shift();
     this.#unsent.push(signal);
+  }
+
+  /**
+   * A turn failed at the account's usage limit. Only a connected host can act on it, so it is
+   * not kept; a machine's worker does not send it, as its accounts are the machine's own.
+   */
+  sendTurnLimit(resetsAt: Timestamp | null): void {
+    if (this.outboxMode) return;
+    this.#broadcast({ type: 'turn_limit', resetsAt });
   }
 
   /** Whether task signals go to the outbox. */

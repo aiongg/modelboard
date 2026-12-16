@@ -1,4 +1,4 @@
-import { accountSwitchMove } from '@modelboard/shared';
+import { accountSwitchMove, quotaFull } from '@modelboard/shared';
 import type {
   AccountName,
   AccountSwitchMove,
@@ -11,6 +11,7 @@ import type {
 } from '@modelboard/shared';
 import { InvalidInputError, NotFoundError } from '../domain/errors.ts';
 import type { Repositories } from '../domain/ports.ts';
+import { readQuota } from './quota.ts';
 import type { CoreDeps } from './deps.ts';
 
 interface Move {
@@ -40,11 +41,37 @@ const subtree = async (r: Repositories, id: TaskId): Promise<{ root: Task; all: 
   return { root, all };
 };
 
+/**
+ * Gives the chat `target` as `move` says, keeping its earlier conversation's account in
+ * `freshStart`; writes nothing for 'already' and 'other_machine'. The chat as stored after.
+ */
+export const applyAccountMove = async (
+  r: Repositories,
+  agent: Agent,
+  move: AccountSwitchMove,
+  target: AccountName | null,
+  now: Agent['updatedAt'],
+): Promise<Agent> => {
+  if (move === 'already' || move === 'other_machine') return agent;
+  // The account the chat's conversation ran on, kept across switches until it restarts.
+  const home = agent.freshStart === null ? agent.account : agent.freshStart.from;
+  const freshStart = move === 'switch' ? null : { from: home, handOff: move === 'hand_off' };
+  await r.agents.updateConfig(agent.id, { ...agent, account: target }, now);
+  if (JSON.stringify(freshStart) !== JSON.stringify(agent.freshStart)) {
+    await r.agents.setFreshStart(agent.id, freshStart, now);
+  }
+  return { ...agent, account: target, freshStart, updatedAt: now };
+};
+
+/** Whether `account` (null: the active one) is at or over `chatFullPercent` on either window. */
+type AccountFull = (account: AccountName | null) => boolean;
+
 const movesOf = async (
   r: Repositories,
   id: TaskId,
   target: AccountName | null,
   handoffAboveTokens: number,
+  homeFull: AccountFull,
 ): Promise<{ moves: Move[]; machineId: MachineId | null }> => {
   const { root, all } = await subtree(r, id);
   const rootProject = root.projectId;
@@ -59,20 +86,24 @@ const movesOf = async (
   const main = agents
     .filter((a) => a.taskId === root.id)
     .reduce<Agent | null>((m, a) => (m === null || a.createdAt > m.createdAt ? a : m), null);
-  return {
-    machineId,
-    moves: agents.map((agent) => ({
+  const moves = agents.map((agent) => ({
+    agent,
+    move: accountSwitchMove(
       agent,
-      move: accountSwitchMove(
-        agent,
-        target,
-        // A machine's worker cannot report the fresh start back to the hub: chats there resume.
-        machineId === null ? handoffAboveTokens : Number.MAX_SAFE_INTEGER,
-        (machineOf.get(agent.projectId) ?? null) === machineId,
-        agent.id === main?.id,
-      ),
-    })),
-  };
+      target,
+      // A machine's worker cannot report the fresh start back to the hub: chats there resume.
+      machineId === null ? handoffAboveTokens : Number.MAX_SAFE_INTEGER,
+      (machineOf.get(agent.projectId) ?? null) === machineId,
+      agent.id === main?.id,
+    ),
+  }));
+  // A handoff turn runs on the account the conversation ran on: never on a full one.
+  for (const m of moves) {
+    if (m.move !== 'hand_off') continue;
+    const home = m.agent.freshStart === null ? m.agent.account : m.agent.freshStart.from;
+    if (homeFull(home)) m.move = 'fresh';
+  }
+  return { machineId, moves };
 };
 
 const planOf = (moves: readonly Move[]): AccountSwitchPlan => {
@@ -100,7 +131,24 @@ export const makeAccountSwitch = ({
   clock,
   events,
   accounts,
-}: Pick<CoreDeps, 'repos' | 'tx' | 'clock' | 'events' | 'accounts'>) => {
+  quota,
+}: Pick<CoreDeps, 'repos' | 'tx' | 'clock' | 'events' | 'accounts' | 'quota'>) => {
+  /** Read before any transaction: it reads the quota files. */
+  const fullness = async (): Promise<AccountFull> => {
+    const [{ quota: readings }, settings, list] = await Promise.all([
+      readQuota(accounts, quota),
+      repos.settings.get(),
+      accounts.list(),
+    ]);
+    const active = list.find((a) => a.active)?.name ?? null;
+    const now = Date.parse(clock.now());
+    return (account) => {
+      const name = account ?? active;
+      const reading = readings.find((q) => q.account === name)?.reading ?? null;
+      return quotaFull(reading, settings.chatFullPercent, now);
+    };
+  };
+
   /** This computer's accounts are known here; a machine's are checked by its own host. */
   const checkAccount = async (
     machineId: MachineId | null,
@@ -119,7 +167,13 @@ export const makeAccountSwitch = ({
       target: AccountName | null,
       handoffAboveTokens: number,
     ): Promise<AccountSwitchPlan> => {
-      const { moves, machineId } = await movesOf(repos, id, target, handoffAboveTokens);
+      const { moves, machineId } = await movesOf(
+        repos,
+        id,
+        target,
+        handoffAboveTokens,
+        await fullness(),
+      );
       await checkAccount(machineId, target);
       return planOf(moves);
     },
@@ -130,24 +184,23 @@ export const makeAccountSwitch = ({
       input: SwitchTaskAccountInput,
     ): Promise<{ plan: AccountSwitchPlan; changed: SwitchedAgent[] }> => {
       const target = input.account;
+      const homeFull = await fullness();
       const result = await tx.run(async (r) => {
-        const { moves, machineId } = await movesOf(r, id, target, input.handoffAboveTokens);
+        const { moves, machineId } = await movesOf(
+          r,
+          id,
+          target,
+          input.handoffAboveTokens,
+          homeFull,
+        );
         await checkAccount(machineId, target);
         const now = clock.now();
         const changed: SwitchedAgent[] = [];
         for (const { agent, move } of moves) {
           if (move === 'already' || move === 'other_machine') continue;
-          // The account the chat's conversation ran on, kept across switches until it restarts.
-          const home = agent.freshStart === null ? agent.account : agent.freshStart.from;
-          const freshStart =
-            move === 'switch' ? null : { from: home, handOff: move === 'hand_off' };
-          await r.agents.updateConfig(agent.id, { ...agent, account: target }, now);
-          if (JSON.stringify(freshStart) !== JSON.stringify(agent.freshStart)) {
-            await r.agents.setFreshStart(agent.id, freshStart, now);
-          }
           changed.push({
             before: agent,
-            agent: { ...agent, account: target, freshStart, updatedAt: now },
+            agent: await applyAccountMove(r, agent, move, target, now),
           });
         }
         return { plan: planOf(moves), changed };

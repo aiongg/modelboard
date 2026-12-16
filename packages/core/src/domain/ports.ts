@@ -752,6 +752,8 @@ export interface AccountDir {
  */
 export interface QuotaSource {
   read(accounts: readonly AccountDir[]): Promise<{ quota: AccountQuota[]; refreshing: boolean }>;
+  /** Writes newer readings now, or waits for the refresh under way; bounded by its timeout. */
+  refresh(): Promise<void>;
 }
 
 /**

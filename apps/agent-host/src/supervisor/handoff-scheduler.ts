@@ -1,6 +1,6 @@
 import type { Clock, Repositories } from '@modelboard/core';
 import { handoffInstruction, isHandoffTurn, newMessageId, toTimestamp } from '@modelboard/shared';
-import type { AgentId, Settings, WorkerHandoffInput } from '@modelboard/shared';
+import type { Agent, AgentId, Settings, WorkerHandoffInput } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { HandoffAnswer } from './supervisor.ts';
 import { reportedTasks } from './task-sessions.ts';
@@ -18,6 +18,10 @@ export interface HandoffSchedulerDeps {
   handoff: (agentId: AgentId, input: WorkerHandoffInput) => Promise<HandoffAnswer>;
   /** No user turn waits for a slot and one is free: a handoff would hold nobody up. */
   slotFree: () => boolean;
+  /** The account the chat's handoff turn would run on is full: no handoff turn runs there. */
+  handoffAccountFull?: (agent: Agent) => Promise<boolean>;
+  /** Drops a switch's pending handoff: the chat's next turn starts fresh instead. */
+  dropSwitchHandoff?: (agentId: AgentId) => Promise<void>;
   logger: Logger;
   intervalMs?: number;
 }
@@ -106,6 +110,7 @@ export class HandoffScheduler {
         }
         if (queued) continue;
         try {
+          if (await this.#d.handoffAccountFull?.(agent)) continue;
           const answer = await this.#d.handoff(agent.id, {
             messageId: newMessageId(),
             text: handoffInstruction(settings, false, agent.taskId !== null),
@@ -150,6 +155,10 @@ export class HandoffScheduler {
         continue;
       }
       try {
+        if (await this.#d.handoffAccountFull?.(agent)) {
+          await this.#d.dropSwitchHandoff?.(agent.id);
+          continue;
+        }
         const answer = await this.#d.handoff(agent.id, {
           messageId: newMessageId(),
           text: handoffInstruction(settings, false, true),

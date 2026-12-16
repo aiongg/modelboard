@@ -1,4 +1,4 @@
-import { EMPTY_USAGE, newAgentId, newProjectId, newTaskId } from '@modelboard/shared';
+import { EMPTY_USAGE, newAgentId, newMessageId, newProjectId, newTaskId } from '@modelboard/shared';
 import type {
   Agent,
   AgentEntry,
@@ -147,6 +147,98 @@ describe('switchAccount', () => {
     // Picking the chat's own account again resumes its conversation there.
     await useCases.agents.updateAgent(big.id, { account: null });
     expect(await stored(big.id)).toEqual({ account: null, freshStart: null });
+  });
+});
+
+describe('switchAccount on a full account', () => {
+  it('starts the main chat fresh instead of handing off on its full account', async () => {
+    const full = makeUseCases({
+      ...t.deps,
+      accounts: {
+        list: () =>
+          Promise.resolve(
+            ['b', 'c'].map((name) => ({
+              name,
+              label: name,
+              identity: null,
+              signedIn: true,
+              active: false,
+            })),
+          ),
+        configDir: () => Promise.resolve('/x'),
+      },
+      quota: {
+        read: () =>
+          Promise.resolve({
+            quota: [
+              {
+                account: 'c',
+                accountUuid: 'u',
+                identity: null,
+                reading: {
+                  readAt: new Date().toISOString() as Timestamp,
+                  fiveHour: null,
+                  weekly: {
+                    usedPercent: 99.5,
+                    resetsAt: new Date(Date.now() + 3600_000).toISOString() as Timestamp,
+                    burnPerHour: null,
+                    burnMinutes: null,
+                    runsOutAt: null,
+                  },
+                },
+              },
+            ],
+            refreshing: false,
+          }),
+        refresh: () => Promise.resolve(),
+      },
+    });
+    const root = await create('Root');
+    const main = await chat(root.id, { ...large, account: 'c' });
+    const input = { id: crypto.randomUUID(), account: 'b', handoffAboveTokens: 80_000 };
+    const { plan } = await full.taskSessions.switchAccount(root.id, input);
+    expect(plan).toMatchObject({ fresh: [main.id], handOff: [] });
+    expect(await stored(main.id)).toEqual({
+      account: 'b',
+      freshStart: { from: 'c', handOff: false },
+    });
+  });
+});
+
+describe('startSession with the automatic account', () => {
+  it('starts a handoff’s successor on the current account, not its predecessor’s', async () => {
+    await useCases.settings.updateSettings({ defaultAccount: 'b' });
+    const task = await create('Root');
+    const from = await chat(task.id, { account: 'c' });
+    const { agent } = await useCases.taskSessions.startSession(
+      task.id,
+      { sessionId: newAgentId(), messageId: newMessageId(), handoffFrom: from.id },
+      from.id,
+    );
+    expect(agent.account).toBe('b');
+  });
+
+  it('gives a sub-task’s session and an opened agent the current account, not the caller’s', async () => {
+    await useCases.settings.updateSettings({ defaultAccount: 'b' });
+    const caller = await chat(null, { account: 'c' });
+    const start = async (account?: string) =>
+      (
+        await useCases.taskSessions.startSession(
+          (await create('Sub')).id,
+          {
+            sessionId: newAgentId(),
+            messageId: newMessageId(),
+            ...(account !== undefined && { account }),
+          },
+          caller.id,
+          { account: caller.account },
+        )
+      ).agent.account;
+    expect(await start()).toBe('b');
+    // An account the caller names still wins.
+    expect(await start('c')).toBe('c');
+    const [opened] = await useCases.spawnAgents(caller.id, [{ title: 'Helper' }]);
+    expect(opened?.account).toBe('b');
   });
 });
 

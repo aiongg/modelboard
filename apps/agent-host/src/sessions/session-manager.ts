@@ -32,6 +32,7 @@ import type {
   MessageSource,
   PermissionRequestId,
   ProjectId,
+  Timestamp,
   WorkerHandoffInput,
   WorkerTaskSignal,
 } from '@modelboard/shared';
@@ -66,7 +67,7 @@ import {
   userQuestions,
 } from './task-asks.ts';
 import type { AskContent } from './task-asks.ts';
-import { TurnProtocol } from './turn-protocol.ts';
+import { TurnProtocol, USAGE_LIMIT_TEXT } from './turn-protocol.ts';
 import type { TurnEnd } from './turn-protocol.ts';
 import type { CurrentSession, MarkAnchor, SessionFiles } from './session-files.ts';
 import { copiedBytesOf, mergeTranscript, toTranscriptMark } from './transcript-merge.ts';
@@ -94,6 +95,9 @@ const PROGRESS_WRITE_MS = 5_000;
 const LOOKUP_ENTRIES = 300;
 
 const MARK_KIND_SET: ReadonlySet<string> = new Set(MARK_KINDS);
+
+/** How long queued messages wait after a turn failed at the limit (`AgentState.limitHold`). */
+const LIMIT_HOLD_MS = 20_000;
 
 export interface SessionManagerDeps {
   runtime: AgentRuntime;
@@ -129,6 +133,8 @@ export interface SessionManagerDeps {
   forkTranscript?: (agentId: AgentId) => Promise<void>;
   /** What a chat's new conversation is told about its earlier one (`buildRestoreContext`). */
   restoreContext: (agent: Agent) => Promise<string>;
+  /** Tells the agent host that a turn failed at the account's usage limit. */
+  turnLimit?: (agentId: AgentId, resetsAt: Timestamp | null) => void;
 }
 
 interface RunConfig {
@@ -255,6 +261,13 @@ class AgentState {
   unprompted = false;
   /** The live session's protocol bookkeeping when the agent is a session on a task. */
   protocol: TurnProtocol | null = null;
+  /** The usage limit stopped a request of the loop's running turn; `resetsAt` when known. */
+  limitHit: { resetsAt: Timestamp | null } | null = null;
+  /**
+   * After a turn failed at the usage limit, queued messages wait for the host to move the chat
+   * (a config reload) or for `LIMIT_HOLD_MS`, rather than fail on the same account.
+   */
+  limitHold: { done: Promise<void>; release: () => void } | null = null;
   /**
    * The loop's running turn takes the user's messages as they arrive (`UserPrompt.midTurn`): it
    * was sent, is no handoff, and has no result yet.
@@ -649,9 +662,22 @@ export class SessionManager {
     agentId: AgentId,
     input: InternalConfigInput = { before: null, after: null },
   ): Promise<void> {
+    const state = this.#state(agentId);
+    try {
+      await this.#applyConfig(agentId, state, input);
+    } finally {
+      // The host moved the chat after a limit, or chose not to: queued messages go on.
+      state.limitHold?.release();
+    }
+  }
+
+  async #applyConfig(
+    agentId: AgentId,
+    state: AgentState,
+    input: InternalConfigInput,
+  ): Promise<void> {
     const { records, logger } = this.#d;
     const agent = await records.get(agentId);
-    const state = this.#state(agentId);
     await this.#ready(agentId, state);
     const known = state.known;
     state.known = { model: agent.model, effort: agent.effort, account: agent.account };
@@ -666,7 +692,7 @@ export class SessionManager {
       await this.#notice(
         agentId,
         state,
-        `Account changed to ${agent.account ?? 'the active account'}.`,
+        input.reason ?? `Account changed to ${agent.account ?? 'the active account'}.`,
       );
     }
     // Without a known config the worker has no session open on the old one.
@@ -730,6 +756,7 @@ export class SessionManager {
     const { records, logger } = this.#d;
     for (const [agentId, state] of this.#states) {
       state.pending = [];
+      state.limitHold?.release();
       state.cancelWait?.();
       if (state.phase === 'running' || state.unprompted) {
         await records.notice(agentId, notice).catch((err: unknown) => {
@@ -777,10 +804,31 @@ export class SessionManager {
     this.#scheduleConfirm(agentId, state);
   }
 
+  /** Holds the queue after a turn failed at the limit (`AgentState.limitHold`). */
+  #holdAfterLimit(state: AgentState): void {
+    state.limitHold?.release();
+    let resolve!: () => void;
+    const done = new Promise<void>((r) => {
+      resolve = r;
+    });
+    const release = (): void => {
+      clearTimeout(timer);
+      if (state.limitHold?.done === done) state.limitHold = null;
+      resolve();
+    };
+    const timer = setTimeout(release, LIMIT_HOLD_MS);
+    timer.unref();
+    state.limitHold = { done, release };
+  }
+
   async #loop(agentId: AgentId, state: AgentState): Promise<void> {
     const { records, slots, logger } = this.#d;
     try {
       while (state.pending.length > 0 && !this.#closing) {
+        if (state.limitHold) {
+          await state.limitHold.done;
+          continue;
+        }
         state.phase = 'waiting';
         state.interrupted = false;
         this.#clearIdle(state);
@@ -813,6 +861,7 @@ export class SessionManager {
         state.phase = 'running';
         state.turns++;
         state.unprompted = false;
+        state.limitHit = null;
         // A chat that became a task since its session opened reopens it on the task protocol.
         if (
           state.live &&
@@ -993,6 +1042,13 @@ export class SessionManager {
       ...(context !== null && { context }),
       ...(result !== null && { usage: addUsage(agent.usage, result) }),
     }));
+    const error = outcome.error?.message ?? (result?.isError === true ? result.error : null);
+    const atLimit = state.limitHit !== null || (error != null && USAGE_LIMIT_TEXT.test(error));
+    if (failed && atLimit && handoff === undefined && this.#d.turnLimit) {
+      this.#holdAfterLimit(state);
+      this.#d.turnLimit(agentId, state.limitHit?.resetsAt ?? null);
+    }
+    state.limitHit = null;
     if (!state.unprompted) this.#afterIdle(agentId, state);
   }
 
@@ -1386,7 +1442,10 @@ export class SessionManager {
         return;
       }
       case 'limit':
-        if (state.live?.marker === marker) state.protocol?.noteLimit(output.resetsAt);
+        if (state.live?.marker === marker) {
+          state.limitHit = { resetsAt: output.resetsAt ?? state.limitHit?.resetsAt ?? null };
+          state.protocol?.noteLimit(output.resetsAt);
+        }
         return;
       case 'compacted':
         if (state.live?.marker === marker && state.protocol) {

@@ -205,6 +205,8 @@ const scratchEnv = (dir: string): Record<string, string> => {
     CLAUDE_ACCOUNT_CMD: missing,
     CLAUDE_CONFIG_DIR: join(dir, 'claude'),
     GH_BIN: missing,
+    QUOTA_DIR: join(dir, 'quota'),
+    QUOTA_REFRESH_CMD: missing,
   };
 };
 
@@ -290,7 +292,6 @@ class TestBoard implements Board {
     retryMs: { min: number; max: number };
     pollMs: number;
   }): Promise<void> {
-    const missing = join(this.dir, 'missing');
     this.#api = await startServer(
       {
         ...loadConfig({
@@ -298,8 +299,6 @@ class TestBoard implements Board {
           HOST: '127.0.0.1',
           AUTH_MODE: 'disabled',
           XDG_CONFIG_HOME: join(this.dir, 'config'),
-          QUOTA_DIR: join(this.dir, 'quota'),
-          QUOTA_REFRESH_CMD: missing,
           MODELBOARD_HISTORY_DIR: join(this.dir, 'history'),
           SEARCH_HELPER: 'off',
         }),

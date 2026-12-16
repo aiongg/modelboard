@@ -1,5 +1,6 @@
 import { makePushUseCases } from './push.ts';
 import { makeAgentUseCases } from './agents.ts';
+import { makeAutoAccountUseCases } from './auto-account.ts';
 import { makeBoardOperations } from './board-operations.ts';
 import type { CoreDeps } from './deps.ts';
 import { makeDiffUseCases } from './diff.ts';
@@ -19,6 +20,7 @@ export const makeUseCases = (deps: CoreDeps) => ({
   projects: makeProjectUseCases(deps),
   items: makeItemUseCases(deps),
   agents: makeAgentUseCases(deps),
+  autoAccount: makeAutoAccountUseCases(deps),
   search: makeSearchUseCases(deps),
   settings: makeSettingsUseCases(deps),
   fs: makeFsUseCases(deps),
