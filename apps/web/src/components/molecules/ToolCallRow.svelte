@@ -9,6 +9,7 @@
   import type { Step } from '../../lib/core/transcript.ts';
   import Icon from '../atoms/Icon.svelte';
   import Spinner from '../atoms/Spinner.svelte';
+  import ImageLightbox from './ImageLightbox.svelte';
   import SubagentRow from './SubagentRow.svelte';
   import ToolCallRow from './ToolCallRow.svelte';
 
@@ -19,9 +20,21 @@
     loadStepEntries?: ((toolUseId: string) => Promise<readonly AgentEntry[]>) | undefined;
     /** Opens a sub-agent run elsewhere (the context rail) instead of in place. */
     onOpenStep?: ((toolUseId: string) => void) | undefined;
+    /** The picture a call shows, e.g. the image file Read opened; null for a call with none. */
+    toolImage?: ((name: string, input: unknown) => string | null) | undefined;
   }
 
-  let { step, running, loadStepEntries, onOpenStep }: Props = $props();
+  let { step, running, loadStepEntries, onOpenStep, toolImage }: Props = $props();
+
+  let enlarged = $state(false);
+  let failedUrl = $state<string | null>(null);
+  const image = $derived.by(() => {
+    if (step.kind !== 'tool' || !toolImage || step.result === null || step.result.isError) {
+      return null;
+    }
+    const url = toolImage(step.name, step.input);
+    return url === failedUrl ? null : url;
+  });
 
   /** Longest result shown; the rest is cut so huge outputs don't stall the page. */
   const MAX_RESULT = 6000;
@@ -87,10 +100,36 @@
         {/if}
       </div>
     {/if}
+    {#if image !== null}
+      <button
+        type="button"
+        class="thumb"
+        aria-label="Show the image"
+        onclick={() => {
+          enlarged = true;
+        }}
+      >
+        <img
+          src={image}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          onerror={() => {
+            failedUrl = image;
+          }}
+        />
+      </button>
+      <ImageLightbox
+        image={enlarged ? { url: image, title: summary } : null}
+        onClose={() => {
+          enlarged = false;
+        }}
+      />
+    {/if}
     {#if step.kind === 'tool' && step.children.length > 0}
       <ul class="children">
         {#each step.children as child (child.id)}
-          <ToolCallRow step={child} {running} {loadStepEntries} {onOpenStep} />
+          <ToolCallRow step={child} {running} {loadStepEntries} {onOpenStep} {toolImage} />
         {/each}
       </ul>
     {/if}
@@ -100,6 +139,26 @@
 <style>
   .step {
     list-style: none;
+  }
+
+  .thumb {
+    display: block;
+    width: 72px;
+    height: 72px;
+    margin: var(--space-1) 0 var(--space-1) var(--space-5);
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-surface-hover);
+    cursor: zoom-in;
+  }
+
+  .thumb img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
   }
 
   .row {

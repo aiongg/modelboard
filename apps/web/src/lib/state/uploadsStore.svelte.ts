@@ -1,5 +1,6 @@
 import type { ItemId } from '@modelboard/shared';
 import { SvelteMap } from 'svelte/reactivity';
+import { isImagePath } from '../core/thumbnails.ts';
 import { errorMessage, isRetryable } from '../ports/errors.ts';
 import type { PendingUpload, PendingUploadStorage, UploadGateway } from '../ports/uploadGateway.ts';
 
@@ -18,6 +19,8 @@ export interface UploadState {
  */
 export class UploadsStore {
   readonly states = new SvelteMap<ItemId, UploadState>();
+  /** Blob URLs of the pictures being uploaded, to show before the server has them. */
+  readonly previews = new SvelteMap<ItemId, string>();
   readonly #pending = new SvelteMap<ItemId, PendingUpload>();
   readonly #aborts = new SvelteMap<ItemId, AbortController>();
   readonly #gateway: UploadGateway;
@@ -63,6 +66,9 @@ export class UploadsStore {
     this.#pending.delete(itemId);
     this.#aborts.delete(itemId);
     this.states.delete(itemId);
+    const preview = this.previews.get(itemId);
+    if (preview !== undefined) URL.revokeObjectURL(preview);
+    this.previews.delete(itemId);
     void this.#storage.remove(itemId);
   }
 
@@ -72,6 +78,13 @@ export class UploadsStore {
     this.#pending.set(itemId, upload);
     this.#aborts.set(itemId, abort);
     this.states.set(itemId, { progress: 0, error: null, retryable: false });
+    if (
+      !this.previews.has(itemId) &&
+      isImagePath(upload.name) &&
+      typeof URL.createObjectURL === 'function'
+    ) {
+      this.previews.set(itemId, URL.createObjectURL(upload.file));
+    }
     try {
       await this.#gateway.upload(upload.projectId, upload.uploadId, upload.name, upload.file, {
         signal: abort.signal,
