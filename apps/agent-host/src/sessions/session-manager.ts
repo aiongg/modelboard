@@ -741,18 +741,15 @@ export class SessionManager {
    * in the account's dir.
    */
   async #checkLive(agentId: AgentId, state: AgentState): Promise<void> {
-    await this.#applyConfig(agentId, state, { before: null, after: null });
-    const live = state.live;
-    if (!live || state.restartAfterTurn) return;
     const { records, accounts, defaultConfigDir, logger } = this.#d;
     const agent = await records.get(agentId);
     // A chat that became a task since its session opened reopens it on the task protocol.
-    if (state.protocol === null && agent.taskId !== null) {
-      state.restartAfterTurn = true;
-      return;
-    }
+    if (state.protocol === null && agent.taskId !== null) state.restartAfterTurn = true;
     // A switched chat's turn starts afresh, or hands off on the account it ran on.
     if (agent.freshStart !== null) return;
+    await this.#applyConfig(agentId, state, { before: null, after: null });
+    const live = state.live;
+    if (!live || state.restartAfterTurn) return;
     const dir = (await sessionConfigDir(accounts, agent.account, logger)) ?? defaultConfigDir;
     if (dir === live.marker.configDir) return;
     logger.info(
