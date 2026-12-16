@@ -1541,6 +1541,76 @@ describe('SessionManager', () => {
     );
   });
 
+  // On a machine the hub's reload can reach the worker before the config push writes the row.
+  it('applies an account change whose row lands after the reload: at once, or at the next turn', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    await t.send(agent.id, 'first');
+    const first = await t.turnSent(0);
+    first.emit({ type: 'session', sessionId: 'sess-1' });
+    first.endTurn();
+    await t.statusIs(agent.id, 'idle');
+    const original = transcriptPath(join(home, '.claude'), join(home, 'proj'), 'sess-1');
+    mkdirSync(dirname(original), { recursive: true });
+    writeFileSync(original, '{}\n');
+    const config = { model: agent.model, effort: agent.effort, account: null };
+    const now = new Date().toISOString() as Timestamp;
+
+    // The row lands while the reload waits for it.
+    const reload = t.manager.reloadConfig(agent.id, {
+      before: config,
+      after: { ...config, account: 'b' },
+    });
+    await new Promise((r) => setTimeout(r, 150));
+    await t.repos.agents.updateConfig(agent.id, { ...agent, account: 'b' }, now);
+    await reload;
+    expect(first.closed).toBe(true);
+    await t.send(agent.id, 'second');
+    const second = await t.turnSent(1);
+    expect(second.spec).toMatchObject({ resume: 'sess-1', configDir: join(home, 'acct-b') });
+    second.endTurn();
+    await t.statusIs(agent.id, 'idle');
+
+    // No reload reaches the worker at all: the next turn reopens the session on the row's account.
+    await t.repos.agents.updateConfig(agent.id, { ...agent, account: 'c' }, now);
+    await t.send(agent.id, 'third');
+    const third = await t.turnSent(2);
+    expect(second.closed).toBe(true);
+    expect(third.spec).toMatchObject({ resume: 'sess-1', configDir: join(home, 'acct-c') });
+    expect(await t.repos.sessions.listByAgent(agent.id)).toMatchObject([
+      { claudeSessionId: 'sess-1', configDir: join(home, 'acct-c') },
+    ]);
+    const notices = (await t.entriesOf(agent.id)).filter((e) => e.kind === 'notice');
+    expect(notices.map((e) => e.kind === 'notice' && e.text)).toEqual([
+      'Account changed to b.',
+      'Account changed to c.',
+    ]);
+  });
+
+  it('reopens an open session in its account’s dir when the account’s dir changed', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    await t.send(agent.id, 'first');
+    const first = await t.turnSent(0);
+    first.emit({ type: 'session', sessionId: 'sess-1' });
+    first.endTurn();
+    await t.statusIs(agent.id, 'idle');
+    const original = transcriptPath(join(home, '.claude'), join(home, 'proj'), 'sess-1');
+    mkdirSync(dirname(original), { recursive: true });
+    writeFileSync(original, '{}\n');
+
+    // A chat with no account, and the machine's active login changes under its open session.
+    t.accountList.push({ name: 'c', label: 'c', identity: null, signedIn: true, active: true });
+    await t.send(agent.id, 'second');
+    const second = await t.turnSent(1);
+    expect(first.closed).toBe(true);
+    expect(second.spec).toMatchObject({ resume: 'sess-1', configDir: join(home, 'acct-c') });
+    const notices = (await t.entriesOf(agent.id)).filter((e) => e.kind === 'notice');
+    expect(notices.map((e) => e.kind === 'notice' && e.text)).toEqual([
+      `Moved the conversation to the active account: it was running in ${join(home, '.claude')}.`,
+    ]);
+  });
+
   it('runs an agent with no account on the machine’s active account, at each session start', async () => {
     const t = await setup();
     const agent = await t.newAgent();

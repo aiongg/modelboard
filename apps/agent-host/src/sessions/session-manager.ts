@@ -88,6 +88,9 @@ const SHUTDOWN_GRACE_MS = 10_000;
 /** Claude Code writes lines shortly after it reports them; how long a turn end waits for them. */
 const CONFIRM_ATTEMPTS = 10;
 const CONFIRM_RETRY_MS = 100;
+/** How long a config reload waits for the agent row to show the change (see `#rowAfter`). */
+const ROW_WAIT_MS = 3_000;
+const ROW_POLL_MS = 100;
 
 /** At most one write of background-task progress per agent in this time. */
 const PROGRESS_WRITE_MS = 5_000;
@@ -677,7 +680,7 @@ export class SessionManager {
     input: InternalConfigInput,
   ): Promise<void> {
     const { records, logger } = this.#d;
-    const agent = await records.get(agentId);
+    const agent = await this.#rowAfter(agentId, input.after);
     await this.#ready(agentId, state);
     const known = state.known;
     state.known = { model: agent.model, effort: agent.effort, account: agent.account };
@@ -709,6 +712,60 @@ export class SessionManager {
       state.restartAfterTurn = false;
       this.#closeLive(agentId, state);
     }
+  }
+
+  /**
+   * The agent row, once it shows `after`. A worker on a machine reads the copy the hub's config
+   * push writes, which can land after the hub's reload reaches the worker; past `ROW_WAIT_MS`
+   * the row as it is, and the next turn's `#checkLive` applies it.
+   */
+  async #rowAfter(agentId: AgentId, after: InternalConfigInput['after']): Promise<Agent> {
+    const deadline = Date.now() + ROW_WAIT_MS;
+    for (;;) {
+      const agent = await this.#d.records.get(agentId);
+      const shows =
+        after === null ||
+        (agent.model === after.model &&
+          agent.effort === after.effort &&
+          agent.account === after.account);
+      if (shows || Date.now() >= deadline) return agent;
+      await delay(ROW_POLL_MS);
+    }
+  }
+
+  /**
+   * Before a turn on the open session: marks it to reopen when it no longer fits the agent row:
+   * a config change whose reload came before the row (see `#rowAfter`) applies here, with its
+   * notice, and a session open in another config dir than its account's (an account change
+   * this worker never saw, or a null account whose machine changed its active login) resumes
+   * in the account's dir.
+   */
+  async #checkLive(agentId: AgentId, state: AgentState): Promise<void> {
+    await this.#applyConfig(agentId, state, { before: null, after: null });
+    const live = state.live;
+    if (!live || state.restartAfterTurn) return;
+    const { records, accounts, defaultConfigDir, logger } = this.#d;
+    const agent = await records.get(agentId);
+    // A chat that became a task since its session opened reopens it on the task protocol.
+    if (state.protocol === null && agent.taskId !== null) {
+      state.restartAfterTurn = true;
+      return;
+    }
+    // A switched chat's turn starts afresh, or hands off on the account it ran on.
+    if (agent.freshStart !== null) return;
+    const dir = (await sessionConfigDir(accounts, agent.account, logger)) ?? defaultConfigDir;
+    if (dir === live.marker.configDir) return;
+    logger.info(
+      { agentId, account: agent.account, from: live.marker.configDir, to: dir },
+      'the open session runs in another config dir than its account; it reopens there',
+    );
+    await this.#notice(
+      agentId,
+      state,
+      `Moved the conversation to ${agent.account ?? 'the active account'}: it was running in ` +
+        `${live.marker.configDir}.`,
+    );
+    state.restartAfterTurn = true;
   }
 
   decidePermission(
@@ -862,14 +919,7 @@ export class SessionManager {
         state.turns++;
         state.unprompted = false;
         state.limitHit = null;
-        // A chat that became a task since its session opened reopens it on the task protocol.
-        if (
-          state.live &&
-          state.protocol === null &&
-          ((await this.#d.repos.agents.findById(agentId))?.taskId ?? null) !== null
-        ) {
-          state.restartAfterTurn = true;
-        }
+        if (state.live) await this.#checkLive(agentId, state);
         if (state.restartAfterTurn) {
           state.restartAfterTurn = false;
           this.#closeLive(agentId, state);
