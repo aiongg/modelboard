@@ -11,6 +11,7 @@ import {
   type AgentId,
   type BoardId,
   type BoardItem,
+  type CloseOutcome,
   type CloseTaskInput,
   type FeedAgent,
   type ItemId,
@@ -68,6 +69,16 @@ export interface TasksStoreDeps {
 
 /** How long "Nothing new since the last refresh" stays up. */
 const NOTHING_NEW_MS = 5000;
+
+/** A short message over the shell: what just happened, and perhaps how to take it back. */
+export interface TaskNotice {
+  readonly id: number;
+  readonly text: string;
+  /** The notice's button; null for a message without one. */
+  readonly undo: (() => void) | null;
+  /** Stays until dismissed. */
+  readonly error: boolean;
+}
 
 /** The owner's refresh request: in flight, answered `nothing_new`, or failed. */
 export interface CatchupAsk {
@@ -383,8 +394,70 @@ export class TasksStore {
     this.#deps.writes.push({ kind: 'update', taskId: id, patch });
   }
 
+  /** The latest notice (a close with Undo, or a refused close); the shell shows it for a while. */
+  notice = $state.raw<TaskNotice | null>(null);
+  #noticeSeq = 0;
+  readonly #finishing = new Map<TaskId, string>();
+
   close(id: TaskId, input: CloseTaskInput): void {
     this.#deps.writes.push({ kind: 'close', taskId: id, input, at: nowTimestamp() });
+  }
+
+  /**
+   * Closes the task at once with `outcome` and shows "Closed <label> · Undo". Sub-tasks still open
+   * close with it (the server's rule), so Undo opens those again too.
+   */
+  finish(id: TaskId, outcome: CloseOutcome, label: string): void {
+    const below = this.#openBelow(id);
+    this.close(id, { outcome, summary: '', evidence: [] });
+    this.#finishing.set(id, label);
+    this.#show({
+      text: `${outcome === 'done' ? 'Closed' : 'Dropped'} ${label}`,
+      undo: () => {
+        this.#finishing.delete(id);
+        for (const taskId of [id, ...below]) this.reopen(taskId, '');
+      },
+    });
+  }
+
+  /** The server refused a close: the task shows open again, and the notice says why. */
+  closeRefused(id: TaskId, error: unknown): void {
+    const label = this.#finishing.get(id);
+    this.#finishing.delete(id);
+    this.#show({
+      text: `Couldn't close ${label ?? 'the task'}: ${errorMessage(error)}`,
+      undo: null,
+      error: true,
+    });
+  }
+
+  /** What the notice's button does; the notice goes away. */
+  undoNotice(): void {
+    const undo = this.notice?.undo;
+    this.notice = null;
+    undo?.();
+  }
+
+  dismissNotice(): void {
+    this.notice = null;
+  }
+
+  #show(notice: Omit<TaskNotice, 'id' | 'error'> & { error?: boolean }): void {
+    this.notice = { error: false, ...notice, id: ++this.#noticeSeq };
+  }
+
+  /** Open tasks under `id`, at any depth. */
+  #openBelow(id: TaskId): TaskId[] {
+    const found: TaskId[] = [];
+    for (let at = 0, queue = [id]; at < queue.length; at += 1) {
+      for (const task of this.open) {
+        if (task.parentId === queue[at]) {
+          found.push(task.id);
+          queue.push(task.id);
+        }
+      }
+    }
+    return found;
   }
 
   /** Replaces the task's brief; its open session hears of it. */
