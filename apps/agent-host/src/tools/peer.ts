@@ -10,6 +10,7 @@ import {
   PEER_QUEUE_MAX,
   PEER_RATE,
   PEER_TOOL_NAMES,
+  TASK_TOOL_NAMES,
 } from '@modelboard/shared';
 import type { InternalMachine, InternalMessageInput, PeerAgent } from '@modelboard/shared';
 import type { Logger } from 'pino';
@@ -59,7 +60,9 @@ const specs = {
     name: PEER_TOOL_NAMES.list,
     description:
       'List the agents on this board, on every computer or on one (the sessions of open tasks ' +
-      'and the open chats): id, title, status, folder and last activity.',
+      'and the open chats): id, task key and title (e.g. AT-20 "AutoCraft health") or chat ' +
+      'title, status, folder and last activity. Find the agent for a task key or a chat title ' +
+      `here, then use ${PEER_TOOL_NAMES.send} with its id, or ${TASK_TOOL_NAMES.message} with the key.`,
     inputShape: { machine: machineInput },
   },
   read: {
@@ -263,8 +266,12 @@ export const peerTools = (deps: PeerToolDeps, agentId: AgentId, turnHops = 0): H
           const line = (a: PeerAgent): string => {
             const m = at.get(a.id) ?? null;
             const on = m === null ? '' : ` on ${quoted(named.get(m) ?? m)}`;
+            const name = a.task
+              ? `${a.task.key} ${quoted(a.task.title)}` +
+                (a.title === a.task.title ? '' : ` (session ${quoted(a.title)})`)
+              : quoted(a.title);
             return (
-              `- ${a.id} ${quoted(a.title)}: ${a.status}, in ${a.folder}${on}, ` +
+              `- ${a.id} ${name}: ${a.status}, in ${a.folder}${on}, ` +
               `last active ${a.lastActivityAt ?? 'never'}${a.id === agentId ? ' (you)' : ''}`
             );
           };
@@ -287,7 +294,7 @@ export const peerTools = (deps: PeerToolDeps, agentId: AgentId, turnHops = 0): H
           const agent = await peers.agents.readForPeer(target);
           return {
             text: [
-              `${quoted(agent.title)} (${agent.id}): ${agent.status}, in ` +
+              `${agent.task ? `${agent.task.key} ` : ''}${quoted(agent.title)} (${agent.id}): ${agent.status}, in ` +
                 `${plainName(agent.folder)}, last active ${agent.lastActivityAt ?? 'never'}.`,
               agent.lastReply === null ? 'No reply yet.' : quotedAgentReply(agent.lastReply),
             ].join('\n'),

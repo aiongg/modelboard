@@ -17,6 +17,7 @@ import type {
   ItemId,
   ItemKind,
   ModelId,
+  Task,
   TaskId,
 } from '@modelboard/shared';
 import type { PeerDirectory } from './peer.ts';
@@ -106,6 +107,8 @@ export interface TaskBinding {
   caller(): Promise<Agent>;
   /** The caller's task; a chat has none, which is an error the agent can act on. */
   ownTask(): Promise<TaskId>;
+  /** The task an id or key (`AT-20`) names, in any project; an error the agent can act on. */
+  resolveTask(ref: string): Promise<Task>;
   /** Posts a card on the task as the caller and journals it. */
   postCard(taskId: TaskId, post: CardPost): Promise<BoardItemRef>;
   /**
@@ -171,6 +174,7 @@ export const bindTask = (deps: TaskToolDeps, agentId: AgentId): TaskBinding => {
       const located = await deps.repos.items.findById(itemId);
       if (located?.item.taskId) await mayWriteResources(located.item.taskId);
     },
+    resolveTask: (ref) => deps.tasks.resolveRef(ref),
     ownTask: async () => {
       const { taskId } = await caller();
       if (taskId === null) {
