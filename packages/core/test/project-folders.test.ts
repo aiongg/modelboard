@@ -18,11 +18,11 @@ describe.each(testDialects)('project folders (%s)', (dialect) => {
   it('keeps folders and placements, moves contents up on delete, and repeats safely', async () => {
     database = await openTestDatabase(dialect);
     const t = testUseCases(database);
-    cleanup = t.cleanup;
+    cleanup = () => t.cleanup();
     const events: BoardEvent[] = [];
     const folders = makeProjectFolderUseCases({
       ...t.deps,
-      events: { publishBoard: (e) => events.push(e) },
+      events: { publishBoard: (e) => void events.push(e) },
     });
     const [outer, inner] = [newFolderId(), newFolderId()];
     const project = newProjectId();
