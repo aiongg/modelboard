@@ -392,6 +392,8 @@ export const startAgentHost = async (
     clock: systemClock,
     handoff: (agentId, input) => supervisor.handoff(agentId, input),
     slotFree: () => slots.free,
+    handoffAccountFull: (agent) => autoAccount.handoffAccountFull(agent),
+    dropSwitchHandoff: (agentId) => useCases.autoAccount.dropSwitchHandoff(agentId),
     logger,
   });
   if (!runner) {

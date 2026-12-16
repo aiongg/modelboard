@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
 import { access, open, readdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { toTimestamp } from '@modelboard/shared';
 import type { AccountQuota, QuotaReading, QuotaWindow } from '@modelboard/shared';
 import { z } from 'zod';
@@ -101,6 +102,9 @@ export const quotaWindow = (
     runsOutAt: rate !== null && rate > 0 ? time(writtenAt + ((100 - used) / rate) * 3600) : null,
   };
 };
+
+/** How long `refresh` waits past the command's timeout before it gives up on it. */
+const REFRESH_GRACE_MS = 2_000;
 
 const CHUNK_BYTES = 64 * 1024;
 const MAX_TAIL_BYTES = 4 * 1024 * 1024;
@@ -240,10 +244,16 @@ export class ClaudeQuotaFiles implements QuotaSource {
     return found;
   }
 
-  /** Runs the refresh command now, or joins the run under way; resolves when it exits. */
+  /**
+   * Runs the refresh command now, or joins the run under way; resolves when it exits, or shortly
+   * after its timeout (a process it started may keep its output open past the kill).
+   */
   async refresh(): Promise<void> {
     if (this.#run === null && !(await this.#runnable())) return;
-    await this.#start();
+    await Promise.race([
+      this.#start(),
+      delay(this.#timeoutMs + REFRESH_GRACE_MS, undefined, { ref: false }),
+    ]);
   }
 
   async #refreshIf(stale: boolean): Promise<boolean> {

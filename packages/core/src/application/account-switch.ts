@@ -64,7 +64,7 @@ export const applyAccountMove = async (
 };
 
 /** Whether `account` (null: the active one) is at or over `chatFullPercent` on either window. */
-type AccountFull = (r: Repositories, account: AccountName | null) => Promise<boolean>;
+type AccountFull = (account: AccountName | null) => boolean;
 
 const movesOf = async (
   r: Repositories,
@@ -101,7 +101,7 @@ const movesOf = async (
   for (const m of moves) {
     if (m.move !== 'hand_off') continue;
     const home = m.agent.freshStart === null ? m.agent.account : m.agent.freshStart.from;
-    if (await homeFull(r, home)) m.move = 'fresh';
+    if (homeFull(home)) m.move = 'fresh';
   }
   return { machineId, moves };
 };
@@ -133,15 +133,20 @@ export const makeAccountSwitch = ({
   accounts,
   quota,
 }: Pick<CoreDeps, 'repos' | 'tx' | 'clock' | 'events' | 'accounts' | 'quota'>) => {
-  const homeFull: AccountFull = async (r, account) => {
+  /** Read before any transaction: it reads the quota files. */
+  const fullness = async (): Promise<AccountFull> => {
     const [{ quota: readings }, settings, list] = await Promise.all([
       readQuota(accounts, quota),
-      r.settings.get(),
+      repos.settings.get(),
       accounts.list(),
     ]);
-    const name = account ?? list.find((a) => a.active)?.name ?? null;
-    const reading = readings.find((q) => q.account === name)?.reading ?? null;
-    return quotaFull(reading, settings.chatFullPercent, Date.parse(clock.now()));
+    const active = list.find((a) => a.active)?.name ?? null;
+    const now = Date.parse(clock.now());
+    return (account) => {
+      const name = account ?? active;
+      const reading = readings.find((q) => q.account === name)?.reading ?? null;
+      return quotaFull(reading, settings.chatFullPercent, now);
+    };
   };
 
   /** This computer's accounts are known here; a machine's are checked by its own host. */
@@ -162,7 +167,13 @@ export const makeAccountSwitch = ({
       target: AccountName | null,
       handoffAboveTokens: number,
     ): Promise<AccountSwitchPlan> => {
-      const { moves, machineId } = await movesOf(repos, id, target, handoffAboveTokens, homeFull);
+      const { moves, machineId } = await movesOf(
+        repos,
+        id,
+        target,
+        handoffAboveTokens,
+        await fullness(),
+      );
       await checkAccount(machineId, target);
       return planOf(moves);
     },
@@ -173,6 +184,7 @@ export const makeAccountSwitch = ({
       input: SwitchTaskAccountInput,
     ): Promise<{ plan: AccountSwitchPlan; changed: SwitchedAgent[] }> => {
       const target = input.account;
+      const homeFull = await fullness();
       const result = await tx.run(async (r) => {
         const { moves, machineId } = await movesOf(
           r,

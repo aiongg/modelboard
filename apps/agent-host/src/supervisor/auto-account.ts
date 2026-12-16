@@ -21,6 +21,8 @@ import type { Logger } from 'pino';
 
 /** How often the default account is checked against the readings. */
 const CHECK_MS = 60_000;
+/** The least time an account counts as limited when the limit's reset time is unknown. */
+const LIMIT_HOLD_MS = 15 * 60_000;
 /** Readings older than this are refreshed before a limit stall is acted on. */
 const FRESH_READING_MS = 2 * 60_000;
 /** A chat in one of these has a turn under way or waiting: it finishes where it is. */
@@ -105,9 +107,11 @@ export class AutoAccount {
    * account, so the turn runs there.
    */
   async beforeTurn(agentId: AgentId): Promise<void> {
+    const settings = await this.#d.settings.getSettings();
+    if (!settings.autoAccount) return;
     const agent = await this.#movable(agentId);
     if (!agent) return;
-    const snapshot = await this.#snapshot();
+    const snapshot = await this.#snapshot(settings);
     const move = this.#moveOf(agent, snapshot);
     if (move) await this.#apply(agentId, move, snapshot);
   }
@@ -118,13 +122,15 @@ export class AutoAccount {
    */
   async onTurnLimit(agentId: AgentId, resetsAt: Timestamp | null): Promise<void> {
     if (this.#retrying.has(agentId)) return;
+    const settings = await this.#d.settings.getSettings();
+    if (!settings.autoAccount) return;
     const agent = await this.#d.repos.agents.findById(agentId);
     if (!agent) return;
     const project = await this.#d.repos.projects.findById(agent.projectId);
-    if (!project || project.machineId !== null) return;
-    const before = await this.#snapshot();
+    if (project?.machineId !== null) return;
+    const before = await this.#snapshot(settings);
     const account = agent.account ?? before.active;
-    if (!before.settings.autoAccount || account === null) return;
+    if (account === null) return;
     this.#limited.set(account, {
       at: before.now,
       resetsAt: resetsAt === null ? null : Date.parse(resetsAt),
@@ -136,7 +142,7 @@ export class AutoAccount {
     ) {
       await this.#d.quota.refresh();
     }
-    const snapshot = await this.#snapshot();
+    const snapshot = await this.#snapshot(await this.#d.settings.getSettings());
     await this.#keepDefault(snapshot);
     const latest = await this.#movable(agentId);
     const move = latest && this.#moveOf(latest, snapshot);
@@ -155,10 +161,27 @@ export class AutoAccount {
     }
   }
 
+  /**
+   * Whether the chat's handoff turn would run on an account that is full for chats or limited:
+   * no handoff turn runs there. Only while the automatic account is on, for chats on this
+   * computer. A switch's handoff runs on `freshStart.from`, any other on the chat's account.
+   */
+  async handoffAccountFull(agent: Agent): Promise<boolean> {
+    const settings = await this.#d.settings.getSettings();
+    if (!settings.autoAccount) return false;
+    const project = await this.#d.repos.projects.findById(agent.projectId);
+    if (project?.machineId !== null) return false;
+    const snapshot = await this.#snapshot(settings);
+    const account =
+      (agent.freshStart === null ? agent.account : agent.freshStart.from) ?? snapshot.active;
+    return account !== null && this.#fullForChats(account, snapshot);
+  }
+
   #checkSoon(): void {
     this.#checking = this.#checking
       .then(async () => {
-        await this.#keepDefault(await this.#snapshot());
+        const settings = await this.#d.settings.getSettings();
+        if (settings.autoAccount) await this.#keepDefault(await this.#snapshot(settings));
       })
       .catch((err: unknown) => {
         this.#d.logger.warn({ err }, 'checking the automatic account failed');
@@ -186,11 +209,16 @@ export class AutoAccount {
     if (!settings.autoAccount) return null;
     const from = agent.account ?? snapshot.active;
     if (from === null || current === null || current === from) return null;
-    const own = snapshot.candidates.find((c) => c.account === from);
-    if (!own || accountUsable(own, settings.chatFullPercent, now)) return null;
+    if (!this.#fullForChats(from, snapshot)) return null;
     const next = snapshot.candidates.find((c) => c.account === current);
     if (!next || !accountUsable(next, settings.newChatFullPercent, now)) return null;
     return { from, to: current };
+  }
+
+  /** The account is known here and not usable for a chat's turn (`chatFullPercent`, a limit). */
+  #fullForChats(account: AccountName, snapshot: Snapshot): boolean {
+    const c = snapshot.candidates.find((x) => x.account === account);
+    return c !== undefined && !accountUsable(c, snapshot.settings.chatFullPercent, snapshot.now);
   }
 
   /** Moves the chat and tells it why; whether it moved. */
@@ -222,9 +250,9 @@ export class AutoAccount {
       : 'its 5-hour limit';
   }
 
-  async #snapshot(): Promise<Snapshot> {
-    const [settings, accounts, { quota }] = await Promise.all([
-      this.#d.settings.getSettings(),
+  /** Reads the quota files: only while the automatic account is on (`settings`). */
+  async #snapshot(settings: Settings): Promise<Snapshot> {
+    const [accounts, { quota }] = await Promise.all([
       this.#d.settings.listAccounts(),
       this.#d.settings.listQuota(),
     ]);
@@ -242,7 +270,7 @@ export class AutoAccount {
       labels: new Map(accounts.map((a) => [a.name, a.label])),
       now,
     };
-    const withLimits = this.#withLimits(candidates, partial);
+    const withLimits = this.#withLimits(candidates, now);
     return {
       ...partial,
       candidates: withLimits,
@@ -252,19 +280,20 @@ export class AutoAccount {
 
   /**
    * Marks the accounts a turn found at their limit: until the reset, or with no reset known,
-   * until a reading newer than the limit.
+   * until a reading taken after the limit shows the account under it, and `LIMIT_HOLD_MS` has
+   * passed (a refresh right after the limit may not count it yet).
    */
-  #withLimits(
-    candidates: readonly AccountCandidate[],
-    { now }: Pick<Snapshot, 'now'>,
-  ): AccountCandidate[] {
+  #withLimits(candidates: readonly AccountCandidate[], now: number): AccountCandidate[] {
     return candidates.map((c) => {
       const hit = this.#limited.get(c.account);
       if (!hit) return c;
       const limited =
         hit.resetsAt !== null
           ? now < hit.resetsAt
-          : c.reading === null || Date.parse(c.reading.readAt) <= hit.at;
+          : c.reading === null ||
+            Date.parse(c.reading.readAt) <= hit.at ||
+            now - hit.at < LIMIT_HOLD_MS ||
+            quotaFull(c.reading, 100, now);
       if (!limited) this.#limited.delete(c.account);
       return { ...c, limited };
     });

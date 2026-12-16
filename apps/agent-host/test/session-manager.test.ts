@@ -1738,7 +1738,7 @@ describe('SessionManager', () => {
 });
 
 describe('usage limits', () => {
-  it('tells the host when a turn fails at the usage limit, and only then', async () => {
+  it('tells the host when a turn fails at the usage limit, and only then, and holds the queue', async () => {
     const t = await setup();
     const agent = await t.newAgent();
     const resetsAt = '2026-12-16T20:00:00.000Z' as Timestamp;
@@ -1757,10 +1757,21 @@ describe('usage limits', () => {
     };
     // The SDK reported the rejected request.
     await fail(1, 'stopped', { type: 'limit', resetsAt });
+    // The next message waits for the host to move the chat (a config reload).
+    const waiting = t.send(agent.id, 'queued');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(t.runtime.sessions.flatMap((x) => x.sent)).toHaveLength(1);
+    await t.manager.reloadConfig(agent.id);
+    await waiting;
+    await vi.waitFor(() => {
+      expect(t.runtime.sessions.flatMap((x) => x.sent)).toEqual(['turn 1', 'queued']);
+    });
+    t.runtime.sessions.at(-1)?.endTurn();
+    await t.statusIs(agent.id, 'idle');
     // An ordinary failure.
-    await fail(2, 'Connection reset');
+    await fail(3, 'Connection reset');
     // Only the error's text says so.
-    await fail(3, "You've hit your usage limit · resets 8pm");
+    await fail(4, "You've hit your usage limit · resets 8pm");
     await vi.waitFor(() => {
       expect(t.limits).toEqual([
         { agentId: agent.id, resetsAt },

@@ -58,6 +58,22 @@ export const makeAutoAccountUseCases = ({
     }
     return moved;
   },
+
+  /**
+   * A switch's main chat whose account became full: its pending handoff turn (which would run
+   * on that account) is dropped, and its next turn starts fresh with a summary instead.
+   */
+  dropSwitchHandoff: async (id: AgentId): Promise<void> => {
+    const changed = await tx.run(async (r) => {
+      const agent = await r.agents.findById(id);
+      if (agent?.freshStart?.handOff !== true) return null;
+      const now = clock.now();
+      const freshStart = { ...agent.freshStart, handOff: false };
+      await r.agents.setFreshStart(id, freshStart, now);
+      return { ...agent, freshStart, updatedAt: now };
+    });
+    if (changed) events.publish(changed.projectId, { type: 'agent.upserted', agent: changed });
+  },
 });
 
 export type AutoAccountUseCases = ReturnType<typeof makeAutoAccountUseCases>;
