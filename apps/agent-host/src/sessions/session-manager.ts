@@ -236,6 +236,8 @@ class AgentState {
   /** A title request is in flight. */
   titling = false;
   restartAfterTurn = false;
+  /** The account the chat last moved from, for the note on thinking that stayed behind. */
+  movedFrom: { account: AccountRef | null } | null = null;
   idleTimer: NodeJS.Timeout | null = null;
   /** Background tasks the live session reports running, oldest first; they die with the session. */
   tasks = new Map<string, BackgroundTask>();
@@ -708,6 +710,7 @@ export class SessionManager {
     }
     const accountChanged = !(await this.#sameAccount(agent.account, before.account));
     if (accountChanged) {
+      state.movedFrom = { account: before.account };
       await this.#notice(
         agentId,
         state,
@@ -875,6 +878,17 @@ export class SessionManager {
   async #notice(agentId: AgentId, state: AgentState, text: string): Promise<void> {
     await this.#d.records.notice(agentId, text);
     this.#scheduleConfirm(agentId, state);
+  }
+
+  /** After an account move, Claude can't use the thinking the old account wrote: one quiet line. */
+  async #thinkingNotice(agentId: AgentId, state: AgentState): Promise<void> {
+    const from = state.movedFrom?.account ?? null;
+    const label = from === null ? 'the previous account' : await this.#accountTitle(from);
+    await this.#notice(
+      agentId,
+      state,
+      `Earlier thinking stays with ${label}; this turn rereads the chat.`,
+    );
   }
 
   /** Holds the queue after a turn failed at the limit (`AgentState.limitHold`). */
@@ -1510,6 +1524,9 @@ export class SessionManager {
           state.limitHit = { resetsAt: output.resetsAt ?? state.limitHit?.resetsAt ?? null };
           state.protocol?.noteLimit(output.resetsAt);
         }
+        return;
+      case 'thinking_unavailable':
+        this.#thinkingNotice(agentId, state).catch(fail);
         return;
       case 'compacted':
         if (state.live?.marker === marker && state.protocol) {
