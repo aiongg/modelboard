@@ -98,9 +98,6 @@
     event.preventDefault();
     if (plan !== null && tokens !== null && moving > 0) onApply(account, label, tokens, plan);
   }}
-  onkeydown={(event: KeyboardEvent) => {
-    if (event.key === 'Escape') onCancel();
-  }}
 >
   <AccountList
     {account}
@@ -113,7 +110,15 @@
   <div class="field">
     <label for={fieldId}>Hand off chats above</label>
     <span class="size">
-      <TextInput id={fieldId} bind:value={thresholdK} inputmode="numeric" autocomplete="off" />
+      <TextInput
+        id={fieldId}
+        bind:value={thresholdK}
+        inputmode="numeric"
+        autocomplete="off"
+        onkeydown={(event: KeyboardEvent) => {
+          if (event.key === 'Escape') onCancel();
+        }}
+      />
       <span class="unit">k tokens</span>
     </span>
   </div>

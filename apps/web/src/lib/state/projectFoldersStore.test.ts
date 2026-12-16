@@ -76,6 +76,7 @@ const setup = (
       task: vi.fn(),
       merged: vi.fn(),
       agent: vi.fn(),
+      accountSwitched: vi.fn(),
       ask: vi.fn(),
       slots: vi.fn(),
       folders: (tree) => {
