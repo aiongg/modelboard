@@ -149,8 +149,30 @@ export type FileLineOutput =
 type EntrySink = (entry: EntryContent, block: number, thread: string | null) => void;
 
 const INTERRUPTED = '[Request interrupted by user';
+
+/** Written by a session the SDK runs, not by the Claude Code CLI. */
+const isSdkLine = (line: Record<string, unknown>): boolean =>
+  typeof line['entrypoint'] === 'string' && line['entrypoint'].startsWith('sdk');
 const COMMAND_NAME = /<command-name>([^<]*)<\/command-name>/;
 const COMMAND_ARGS = /<command-args>([^<]*)<\/command-args>/;
+
+const LOCAL_CAVEAT = '<local-command-caveat>';
+const LOCAL_OUTPUT = /<local-command-(stdout|stderr)>[\s\S]*?<\/local-command-\1>/g;
+
+/** The text of a user line's string or text blocks. */
+const lineText = (content: unknown): string | null => {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return null;
+  return content
+    .map((b) =>
+      isRecord(b) && b['type'] === 'text' && typeof b['text'] === 'string' ? b['text'] : '',
+    )
+    .join('');
+};
+
+/** A slash command's output, which Claude Code records as a user line of its own. */
+const isLocalOutput = (text: string): boolean =>
+  text.includes('<local-command-') && text.replace(LOCAL_OUTPUT, '').trim() === '';
 
 /** A typed slash command is stored expanded into tags; show it as it was typed. */
 const promptText = (text: string): string => {
@@ -191,6 +213,8 @@ export class SdkNormalizer {
     { status: string; usage: { total_tokens: number; tool_uses: number } | null | undefined }
   >();
   readonly #now: () => Timestamp | null;
+  /** Meta lines that introduce a local command the SDK ran (a model change), by uuid. */
+  readonly #sdkCaveats = new Set<string>();
 
   constructor(
     newId: () => string,
@@ -369,7 +393,16 @@ export class SdkNormalizer {
   #userLine(line: Record<string, unknown>, content: unknown): FileLineOutput | null {
     const uuid = line['uuid'] as string;
     if (line['isCompactSummary'] === true) return { type: 'compacted', uuid };
-    if (line['isMeta'] === true) return null;
+    const text = lineText(content);
+    if (line['isMeta'] === true) {
+      if (text?.startsWith(LOCAL_CAVEAT) === true && isSdkLine(line)) this.#sdkCaveats.add(uuid);
+      return null;
+    }
+    if (text !== null && isLocalOutput(text)) return null;
+    // The SDK records a model change as the /model command; Modelboard shows its own notice,
+    // and a command the owner sent shows from its message. One typed in Claude Code shows.
+    const parent = line['parentUuid'];
+    if (typeof parent === 'string' && this.#sdkCaveats.delete(parent)) return null;
     const origin = line['origin'];
     if (isRecord(origin) && origin['kind'] !== 'human') return null;
     return this.#promptBlocks(uuid, content, false);

@@ -323,6 +323,47 @@ describe('SdkNormalizer', () => {
     expect(rm[0]).toMatchObject({ entry: { subagent: { status: 'running' } } });
   });
 
+  it('hides the lines of a model change the SDK made, and shows a command typed in the CLI', () => {
+    // As Claude Code writes `setModel`: a caveat, the command, its output (trimmed).
+    const modelChange = (entrypoint: string, n: string) => {
+      const line = (uuid: string, parentUuid: string, content: string, extra = {}) => ({
+        type: 'user',
+        uuid,
+        parentUuid,
+        entrypoint,
+        message: { role: 'user', content },
+        ...extra,
+      });
+      return [
+        line(
+          `caveat-${n}`,
+          `before-${n}`,
+          '<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user.</local-command-caveat>',
+          { isMeta: true },
+        ),
+        line(
+          `cmd-${n}`,
+          `caveat-${n}`,
+          '<command-name>/model</command-name>\n            <command-message>model</command-message>\n            <command-args>opus</command-args>',
+        ),
+        line(
+          `out-${n}`,
+          `cmd-${n}`,
+          '<local-command-stdout>Set model to `opus (claude-opus-5-5)`</local-command-stdout>',
+        ),
+        line(`next-${n}`, `out-${n}`, 'i changed to opus'),
+      ];
+    };
+    const shown = (entrypoint: string) => {
+      const normalizer = new SdkNormalizer(newId, null, () => null);
+      return modelChange(entrypoint, entrypoint)
+        .flatMap((l) => normalizer.pushFileLine(l))
+        .map((o) => (o.type === 'user_text' ? o.blocks : o.type));
+    };
+    expect(shown('sdk-ts')).toEqual([['i changed to opus']]);
+    expect(shown('cli')).toEqual([['/model opus'], ['i changed to opus']]);
+  });
+
   it('gives Agent calls read from a session file a step line from the call alone', () => {
     const normalizer = new SdkNormalizer(newId, null, () => null);
     const out = normalizer.pushFileLine({

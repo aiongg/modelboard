@@ -112,6 +112,11 @@ export const UserMessageEntry = EntryBase.extend({
    * first message): it shows with that message, delivered when that one is.
    */
   joinsPrompt: z.boolean().optional(),
+  /**
+   * Claude's session file holds the message's prompt line, so Claude has it: it shows where it
+   * is and never waits for a running turn to end. Set on entries read from the file.
+   */
+  inFile: z.boolean().optional(),
 });
 
 export const AssistantTextEntry = EntryBase.extend({

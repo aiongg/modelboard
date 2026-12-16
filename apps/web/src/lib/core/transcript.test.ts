@@ -173,6 +173,20 @@ describe('groupTranscript', () => {
     ]);
   });
 
+  it('shows messages the session file holds in place, though no turn result ended their turn', () => {
+    // A local command (a model change, a command typed in Claude Code) is a user line with no
+    // turn of Modelboard's; the owner's next message and its reply follow it.
+    const filed = (id: string) => ({ ...user(id), inFile: true }) as AgentEntry;
+    const entries = [user('u1'), text('a1'), done('d1'), filed('cmd'), filed('u2'), text('a2')];
+    expect(shape(groupTranscript({ entries: [...entries, done('d2')] }))).toEqual([
+      'user:u1:delivered',
+      'text:a1',
+      'user:cmd:delivered',
+      'user:u2:delivered',
+      'text:a2',
+    ]);
+  });
+
   it('shows a message that joined the prompt opening the turn as delivered, in place', () => {
     // A task start: the packet and the owner's message go to the model as one prompt.
     const start = [user('packet'), { ...user('owner'), joinsPrompt: true }, text('a1')];
