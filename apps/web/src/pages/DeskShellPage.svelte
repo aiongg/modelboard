@@ -24,6 +24,7 @@
   import { resolveBindings, shortcutLabel } from '../lib/core/shortcuts.ts';
   import {
     boardPath,
+    editGroupsPath,
     newChatPath,
     chatViewPath,
     closedPath,
@@ -41,6 +42,7 @@
     getBoardStores,
     getDevicePrefsStore,
     getFoldersStore,
+    getProjectFoldersStore,
     getMachinesStore,
     getProjectsStore,
     getRouter,
@@ -63,6 +65,7 @@
   import type { PageChrome } from './pageChrome.ts';
   import SettingsPage from './SettingsPage.svelte';
   import { pageRouteOf, showRoute } from './shellRoute.ts';
+  import { HomeNav } from './homeNav.svelte.ts';
   import { TaskNavViews } from './taskNavViews.ts';
   import TaskPage from './TaskPage.svelte';
   import UsagePage from './UsagePage.svelte';
@@ -78,6 +81,7 @@
   const boards = getBoardStores();
   const agents = getAgentsStore();
   const folders = getFoldersStore();
+  const projectFolders = getProjectFoldersStore();
   const views = new TaskNavViews(tasks, projects, slots);
 
   $effect(() => {
@@ -126,12 +130,11 @@
 
   // Side nav: one list, pinned first.
   let query = $state('');
-  let projectFilter = $state<ProjectId | null>(null);
-  const listed = $derived(views.listed(projectFilter));
-  const homeRows = $derived(views.home(views.listed(null), projectFilter));
+  const listed = $derived(views.listed(null));
+  const homeNav = new HomeNav(views, projectFolders, devicePrefs, () => listed);
   const search = getSearchStore();
   $effect(() => {
-    search.set(query, projectFilter);
+    search.set(query, null);
   });
   const results = $derived.by(() => {
     if (query.trim() === '') return [];
@@ -142,7 +145,6 @@
       search.passages,
     );
   });
-  const projectOptions = $derived(views.projectOptions());
   const currentId = $derived(
     page.kind === 'task'
       ? navKey('task', page.taskId)
@@ -182,7 +184,7 @@
   // Rows dragged within the nav's pins, or onto the board.
   let incoming = $state.raw<BoardDragState | null>(null);
   const pinDrag = new NavPinDrag(slots, {
-    pinned: () => homeRows.pinned,
+    pinned: () => homeNav.pinned,
     onOver: (ref, slot) => {
       incoming = { ref, over: slot };
     },
@@ -202,11 +204,11 @@
   const openProjects = openItemProjects(tasks, agents);
 
   /**
-   * Opens the new chat screen on the project of the task or chat on screen, else the filtered
-   * one, pinning the chat to a slot if given.
+   * Opens the new chat screen on the project of the task or chat on screen, else the group's
+   * (`HomeNav.newChatProject`), pinning the chat to a slot if given.
    */
   function newChat(at?: { readonly slot: number }) {
-    const project = openItemProject(page, openProjects) ?? projectFilter;
+    const project = homeNav.newChatProject(openItemProject(page, openProjects));
     router.navigate(newChatPath({ project, slot: at?.slot ?? null }));
   }
 
@@ -287,16 +289,18 @@
       query = next;
     }}
     searchHint={searchKeys?.text}
-    projects={projectOptions}
-    {projectFilter}
-    onProjectFilter={(id: ProjectId | null) => {
-      projectFilter = id;
+    groups={homeNav.groups}
+    group={homeNav.group}
+    onGroup={homeNav.setGroup}
+    onEditGroups={() => {
+      router.navigate(editGroupsPath());
     }}
-    pinned={homeRows.pinned}
-    rest={homeRows.rest}
-    olderOpen={devicePrefs.navOlderOpen}
-    onOlderOpen={(open: boolean) => {
-      devicePrefs.setNavOlderOpen(open);
+    pinned={homeNav.pinned}
+    tree={homeNav.tree}
+    isNodeOpen={homeNav.isOpen}
+    onNodeOpen={homeNav.setOpen}
+    onNewIn={(project: ProjectId) => {
+      router.navigate(newChatPath({ project, slot: null }));
     }}
     {results}
     searchPending={search.pending}

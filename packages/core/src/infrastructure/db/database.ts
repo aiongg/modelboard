@@ -1,6 +1,7 @@
 import BetterSqlite3 from 'better-sqlite3';
 import { Kysely, PostgresDialect, sql, SqliteDialect } from 'kysely';
 import pg from 'pg';
+import { DatabaseBusyError } from '../../domain/errors.ts';
 import type { Database } from './schema.ts';
 
 export type DatabaseDialect = 'sqlite' | 'postgres';
@@ -50,11 +51,14 @@ const numberTypes = (): pg.TypeOverrides => {
   return types;
 };
 
+/** How long a statement outside `sqliteWriteTransaction` waits for the write lock, blocking. */
+const SQLITE_BUSY_TIMEOUT_MS = 5000;
+
 const sqlite = (path: string): Kysely<Database> => {
   const database = new BetterSqlite3(path);
   database.pragma('journal_mode = WAL');
   database.pragma('foreign_keys = ON');
-  database.pragma('busy_timeout = 5000');
+  database.pragma(`busy_timeout = ${String(SQLITE_BUSY_TIMEOUT_MS)}`);
   return new Kysely<Database>({ dialect: new SqliteDialect({ database }) });
 };
 
@@ -85,9 +89,92 @@ export const isTransactionConflict = (err: unknown): boolean => {
   return code === '40001' || code === '40P01';
 };
 
-/** Whether SQLite refused a lock because another connection holds it. */
+/**
+ * Whether SQLite refused a lock because another connection holds it, or (SQLITE_BUSY_SNAPSHOT)
+ * because a transaction that read first tried to write after another connection committed.
+ */
 export const isSqliteBusy = (err: unknown): boolean =>
-  err instanceof Error && 'code' in err && err.code === 'SQLITE_BUSY';
+  err instanceof Error &&
+  'code' in err &&
+  typeof err.code === 'string' &&
+  err.code.startsWith('SQLITE_BUSY');
+
+export interface SqliteWriteOptions {
+  /** How long to keep trying for the write lock before giving up with `DatabaseBusyError`. */
+  busyWaitMs?: number | undefined;
+  /** Hears once about a transaction that waited long or ran again. */
+  logger?: { warn(details: object, message: string): void } | undefined;
+}
+
+const SQLITE_BUSY_WAIT_MS = 10_000;
+/** A wait for the write lock this long or longer is logged. */
+const SQLITE_SLOW_LOCK_MS = 1000;
+const busyBackoffMs = (attempt: number): number => 2 + Math.random() * Math.min(50, 2 ** attempt);
+
+const BUSY = Symbol('busy');
+
+/** Takes the write lock, or returns false at once when another connection holds it. */
+const beginImmediate = async (conn: Kysely<Database>): Promise<boolean> => {
+  await sql`pragma busy_timeout = 0`.execute(conn);
+  try {
+    await sql`begin immediate`.execute(conn);
+    return true;
+  } catch (err) {
+    if (isSqliteBusy(err)) return false;
+    throw err;
+  } finally {
+    await sql.raw(`pragma busy_timeout = ${String(SQLITE_BUSY_TIMEOUT_MS)}`).execute(conn);
+  }
+};
+
+/**
+ * Runs `work` in a `begin immediate` transaction. A deferred `begin` that reads and then writes
+ * fails at once, whatever the busy timeout, when another connection committed in between; this
+ * one holds the write lock from the start. The lock is retried here rather than through the busy
+ * timeout, which blocks the whole process while it waits, and the connection is let go between
+ * tries so this process's other queries go on. `work` runs again if it still meets a busy
+ * database, so it must be safe to repeat (see `TransactionRunner`).
+ */
+export const sqliteWriteTransaction = async <T>(
+  db: Kysely<Database>,
+  work: (trx: Kysely<Database>) => Promise<T>,
+  { busyWaitMs = SQLITE_BUSY_WAIT_MS, logger }: SqliteWriteOptions = {},
+): Promise<T> => {
+  const started = Date.now();
+  let lastBusy: unknown = undefined;
+  let reruns = 0;
+  for (let attempt = 1; ; attempt++) {
+    const outcome = await db.connection().execute(async (conn) => {
+      if (!(await beginImmediate(conn))) return BUSY;
+      try {
+        const value = await work(conn);
+        await sql`commit`.execute(conn);
+        return { value };
+      } catch (err) {
+        await sql`rollback`.execute(conn).catch(() => undefined);
+        if (!isSqliteBusy(err)) throw err;
+        lastBusy = err;
+        reruns++;
+        return BUSY;
+      }
+    });
+    const waitedMs = Date.now() - started;
+    if (outcome !== BUSY) {
+      if (waitedMs >= SQLITE_SLOW_LOCK_MS || reruns > 0) {
+        logger?.warn({ waitedMs, attempts: attempt, reruns }, 'waited for the database write lock');
+      }
+      return outcome.value;
+    }
+    if (waitedMs >= busyWaitMs) {
+      logger?.warn(
+        { waitedMs, attempts: attempt, reruns },
+        'gave up waiting for the database write lock',
+      );
+      throw new DatabaseBusyError(lastBusy === undefined ? undefined : { cause: lastBusy });
+    }
+    await new Promise((resolve) => setTimeout(resolve, busyBackoffMs(attempt)));
+  }
+};
 
 /** Only this module knows the SQL engines' drivers. */
 export const createDatabase = (
@@ -276,7 +363,7 @@ export const createOutboxTriggers = async <DB>(db: Kysely<DB>): Promise<void> =>
  */
 export const enableOutboxCapture = async (database: AppDatabase): Promise<void> => {
   sqliteOnly(database);
-  await database.db.transaction().execute(async (trx) => {
+  await sqliteWriteTransaction(database.db, async (trx) => {
     await trx
       .insertInto('settings')
       .values({ key: OUTBOX_CAPTURE_KEY, value: 'true' })
@@ -290,7 +377,7 @@ export const enableOutboxCapture = async (database: AppDatabase): Promise<void> 
 /** Stops capture; rows already in the outbox stay. Throws on PostgreSQL. */
 export const disableOutboxCapture = async (database: AppDatabase): Promise<void> => {
   sqliteOnly(database);
-  await database.db.transaction().execute(async (trx) => {
+  await sqliteWriteTransaction(database.db, async (trx) => {
     await trx.deleteFrom('settings').where('key', '=', OUTBOX_CAPTURE_KEY).execute();
     await dropOutboxTriggers<Database>(trx);
   });

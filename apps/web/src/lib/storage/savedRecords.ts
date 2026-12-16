@@ -67,8 +67,8 @@ export const SavedOps = z.preprocess(
 
 export const SavedTimestamp = z.iso.datetime() as unknown as z.ZodType<Timestamp>;
 
-/** A device preference: a flag or a width. */
-export const SavedDevicePref = z.union([z.boolean(), z.number()]);
+/** A device preference: a flag, a width or a text. */
+export const SavedDevicePref = z.union([z.boolean(), z.number(), z.string()]);
 
 /** The history search screen's query and filters; a field that doesn't parse falls back. */
 export const SavedHistorySearch = z.object({

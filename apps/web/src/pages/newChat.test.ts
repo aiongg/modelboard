@@ -16,6 +16,7 @@ import { TasksStore } from '../lib/state/tasksStore.svelte.ts';
 import type { SaveQueue } from '../lib/sync/saveQueue.ts';
 import { parseRoute } from '../lib/routing/routes.ts';
 import {
+  newChatProject,
   openItemProject,
   parseChatConfig,
   saveTodo,
@@ -200,4 +201,14 @@ it('keeps the chosen model, effort and account as text and ignores what does not
   expect(parseChatConfig('')).toBeNull();
   expect(parseChatConfig('{"model":"sonnet","effort":"huge"}')).toBeNull();
   expect(parseChatConfig('not json')).toBeNull();
+});
+
+it('starts a new chat in the project on screen, else the last used in the group, else its first', () => {
+  const [a, b, c, other] = [newProjectId(), newProjectId(), newProjectId(), newProjectId()];
+  const group = [a, b, c];
+  expect(newChatProject(c, [b], group)).toBe(c);
+  // The newest project outside the group is skipped.
+  expect(newChatProject(null, [other, b, a], group)).toBe(b);
+  expect(newChatProject(null, [other], group)).toBe(a);
+  expect(newChatProject(null, [], [])).toBeNull();
 });
