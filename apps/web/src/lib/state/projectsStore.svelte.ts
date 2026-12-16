@@ -114,12 +114,11 @@ export class ProjectsStore {
   }
 
   /**
-   * The key in task keys of `id`'s tasks: its numbering project's when it has one, else its
-   * group primary's.
+   * The key in task keys of `id`'s tasks: its numbering project's when it has one, else its own,
+   * whatever group it is in, since its tasks take numbers from that project's counter.
    */
   taskKeyOf(id: ProjectId): string | undefined {
-    const own = this.all.get(id);
-    return own?.numberingProjectId ? own.taskKey : this.displayOf(id)?.taskKey;
+    return this.all.get(id)?.taskKey;
   }
 
   /** Every project of `id`'s group, the primary first. */
