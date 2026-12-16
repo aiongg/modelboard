@@ -44,15 +44,13 @@ export class MachineAccounts implements MachineAccountSource {
     return this.#kept(this.#accounts, machineId, async () => {
       const { status, text } = await this.#get(machineId, '/runner/claude-accounts');
       if (status !== 200) throw new Error(`${machineId} answered ${String(status)} for accounts`);
-      return ManagedAccountsResponse.parse(JSON.parse(text)).accounts.map(
-        (a): Account => ({
-          name: a.name,
-          label: a.name,
-          identity: a.email,
-          signedIn: a.signedIn,
-          active: a.active,
-        }),
-      );
+      return ManagedAccountsResponse.parse(JSON.parse(text)).accounts.map((a): Account => ({
+        name: a.name,
+        label: a.name,
+        identity: a.email,
+        signedIn: a.signedIn,
+        active: a.active,
+      }));
     });
   }
 
@@ -70,11 +68,7 @@ export class MachineAccounts implements MachineAccountSource {
     this.#quota.delete(machineId);
   }
 
-  #kept<T>(
-    map: Map<MachineId, Kept<T>>,
-    machineId: MachineId,
-    read: () => Promise<T>,
-  ): Promise<T> {
+  #kept<T>(map: Map<MachineId, Kept<T>>, machineId: MachineId, read: () => Promise<T>): Promise<T> {
     const now = this.#now();
     const kept = map.get(machineId);
     if (kept && now - kept.at < KEEP_MS) return kept.value;

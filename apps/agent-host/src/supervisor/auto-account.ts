@@ -265,9 +265,7 @@ export class AutoAccount {
   }
 
   /** The chat and its computer, when the automatic account may move it: between turns. */
-  async #movable(
-    agentId: AgentId,
-  ): Promise<{ agent: Agent; machineId: MachineId | null } | null> {
+  async #movable(agentId: AgentId): Promise<{ agent: Agent; machineId: MachineId | null } | null> {
     const agent = await this.#d.repos.agents.findById(agentId);
     if (!agent || BUSY.includes(agent.status)) return null;
     const machineId = await this.#machineOf(agent);

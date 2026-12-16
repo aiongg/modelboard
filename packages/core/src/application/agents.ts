@@ -68,7 +68,8 @@ const peerAgent = (
 export const machineAutoAccount = (
   settings: Settings,
   machineId: MachineId,
-): AccountRef | undefined => (settings.autoAccount ? settings.machineAccounts[machineId] : undefined);
+): AccountRef | undefined =>
+  settings.autoAccount ? settings.machineAccounts[machineId] : undefined;
 
 /**
  * The account a new agent in `project` gets when none is asked for: the settings' default, else
