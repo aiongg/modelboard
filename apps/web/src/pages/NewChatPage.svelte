@@ -262,7 +262,10 @@
   modelsBlocked={offline(computer)}
   onConfigure={configure}
   {account}
-  accounts={settings.pickerAccounts(computer, computer === null ? 'this computer' : (projects.machineLabel(computer) ?? 'another machine'))}
+  accounts={settings.pickerAccounts(
+    computer,
+    computer === null ? 'this computer' : (projects.machineLabel(computer) ?? 'another machine'),
+  )}
   onAccount={(name: string | null) => {
     configure({ account: name === null ? undefined : { machine: computer, name } });
   }}

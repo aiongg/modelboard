@@ -206,7 +206,10 @@ export class SettingsStore {
 
   /** `accountTitle` for a name whose machine is not known: the first instance that lists it. */
   accountTitleAny(name: string): string {
-    for (const accounts of [this.accounts, ...[...this.#machines.values()].map((m) => m.accounts)]) {
+    for (const accounts of [
+      this.accounts,
+      ...[...this.#machines.values()].map((m) => m.accounts),
+    ]) {
       const found = accounts.find((a) => a.name === name);
       if (found !== undefined) return accountTitle(found);
     }
@@ -219,15 +222,16 @@ export class SettingsStore {
    * account across machines (account UUID, else email).
    */
   pickerAccounts(machine: MachineId | null, machineName: string): readonly PickerAccount[] {
-    const others = new Map<MachineId | null, readonly Account[]>();
-    others.set(null, this.accounts);
-    for (const [id, m] of this.#machines) others.set(id, m.accounts);
-    for (const [id, m] of this.#heldChoices) others.set(id, m.accounts);
-    others.delete(machine);
+    const instances = [
+      { machine: null, accounts: this.accounts },
+      ...[...this.#machines].map(([id, m]) => ({ machine: id, accounts: m.accounts })),
+      ...[...this.#heldChoices].map(([id, m]) => ({ machine: id, accounts: m.accounts })),
+    ];
+    const others = instances.filter((i) => i.machine !== machine);
     return withMissingLogins(
       machine,
       this.of(machine).accounts,
-      [...others].map(([machine, accounts]) => ({ machine, accounts })),
+      others,
       machineName,
       (m, name) => this.#quota.get(m)?.find((q) => q.account === name)?.accountUuid ?? null,
     );

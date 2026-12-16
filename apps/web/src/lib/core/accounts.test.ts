@@ -28,7 +28,7 @@ describe('accountChoices', () => {
 describe('logins across machines', () => {
   const hub = [account('a', true, 'a@example.test'), account('acct-c', false, 'c@example.test')];
 
-  it('lists a login once, under the machine\'s own account name', () => {
+  it("lists a login once, under the machine's own account name", () => {
     const m2 = [account('c', true, 'A@example.test')];
     const rows = withMissingLogins('m2', m2, [{ machine: null, accounts: hub }], 'm2');
     const choices = accountChoices(rows, false);

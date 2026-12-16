@@ -58,7 +58,10 @@
               {#if choice.note}<span class="signed-out">{choice.note}</span>{/if}
               {#if usage && choice.showUsage}<QuotaDetails {usage} {now} compact />{/if}
             </span>
-            {#if !choice.unavailable && choice.value === account}<Icon icon={Check} size={14} />{/if}
+            {#if !choice.unavailable && choice.value === account}<Icon
+                icon={Check}
+                size={14}
+              />{/if}
           </button>
         </li>
       {/each}

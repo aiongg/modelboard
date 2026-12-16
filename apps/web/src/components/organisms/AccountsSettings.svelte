@@ -126,7 +126,11 @@
   const statusText = (row: AccountRow) =>
     row.signedIn === true ? 'Signed in' : row.signedIn === false ? 'Signed out' : 'Sign-in unknown';
   const meta = (row: AccountRow) =>
-    [statusText(row), row.email === row.title ? null : row.email, row.plan === null ? null : planName(row.plan)]
+    [
+      statusText(row),
+      row.email === row.title ? null : row.email,
+      row.plan === null ? null : planName(row.plan),
+    ]
       .filter((part) => part !== null)
       .join(' · ');
   const place = (group: AccountGroup) =>

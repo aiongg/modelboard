@@ -1165,14 +1165,12 @@ export class SessionManager {
     agentId: AgentId,
     state: AgentState,
   ): Promise<{ freshStart: AgentFreshStart; context: string } | null> {
-    const { records, accounts } = this.#d;
+    const { records } = this.#d;
     const agent = await records.get(agentId);
     if (agent.freshStart === null) return null;
     this.#closeLive(agentId, state);
     const label =
-      agent.account === null
-        ? 'the active account'
-        : await this.#accountTitle(agent.account);
+      agent.account === null ? 'the active account' : await this.#accountTitle(agent.account);
     await records.notice(
       agentId,
       `Started a new conversation on ${label}, with a summary of the earlier one: its context ` +

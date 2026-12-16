@@ -5,7 +5,13 @@ import type {
   Repositories,
   SettingsUseCases,
 } from '@modelboard/core';
-import { accountTitle, accountUsable, chooseAccount, newMessageId, quotaFull } from '@modelboard/shared';
+import {
+  accountTitle,
+  accountUsable,
+  chooseAccount,
+  newMessageId,
+  quotaFull,
+} from '@modelboard/shared';
 import type {
   AccountCandidate,
   AccountName,

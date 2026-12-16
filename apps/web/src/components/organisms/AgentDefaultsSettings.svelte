@@ -34,7 +34,10 @@
     },
     ...accounts.map((a) => ({
       value: a.name,
-      label: a.label === a.name || a.identity === null ? accountTitle(a) : `${accountTitle(a)} · ${a.label}`,
+      label:
+        a.label === a.name || a.identity === null
+          ? accountTitle(a)
+          : `${accountTitle(a)} · ${a.label}`,
     })),
   ]);
 
