@@ -17,6 +17,7 @@ import {
 import type {
   MachineSnapshot,
   AccountUseCases,
+  SettingsUseCases,
   Clock,
   FileUseCases,
   HistoryUseCases,
@@ -34,7 +35,12 @@ import {
   RunnerProjectInput,
   RunnerSwitchInput,
 } from '@modelboard/shared';
-import type { ListModelsResponse, Project, RunnerExportPreview } from '@modelboard/shared';
+import type {
+  ListModelsResponse,
+  Project,
+  QuotaResponse,
+  RunnerExportPreview,
+} from '@modelboard/shared';
 import { Router } from 'express';
 import { z } from 'zod';
 import type { AgentHostClient } from '../agent-host/client.ts';
@@ -71,6 +77,8 @@ export interface RunnerServices {
   projects: ProjectUseCases;
   history: HistoryUseCases;
   accounts: AccountUseCases;
+  /** This computer's plan usage readings (`GET /quota`), for the hub's automatic account. */
+  settings: Pick<SettingsUseCases, 'listQuota'>;
   host: AgentHostClient;
   /** This machine's mode, and the switch the move asks for. */
   modes: RunnerSwitch;
@@ -348,6 +356,10 @@ export const runnerRouter = (
   router.use('/projects/:projectId/commands', commandsRouter(services.projects, services.host));
   router.use('/history', historyRouter(services.history));
   router.use('/claude-accounts', claudeAccountsRouter(services.accounts));
+  router.get('/quota', async (_req, res) => {
+    const response: QuotaResponse = await services.settings.listQuota();
+    res.set('Cache-Control', 'no-store').json(response);
+  });
   router.get('/models', async (_req, res) => {
     const response: ListModelsResponse = { models: await services.host.listModels() };
     res.json(response);

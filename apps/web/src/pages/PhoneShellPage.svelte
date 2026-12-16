@@ -62,7 +62,7 @@
   import { TaskNavViews } from './taskNavViews.ts';
   import TaskPage from './TaskPage.svelte';
   import { goUp, upLink } from './taskUp.ts';
-  import { loadNavUsage, navUsage } from './navUsage.ts';
+  import { loadNavUsage, navUsage, navUsageAccounts } from './navUsage.ts';
   import UsagePage from './UsagePage.svelte';
 
   /**
@@ -103,6 +103,7 @@
     };
   });
   const usage = $derived(navUsage(settings, now));
+  const usageAccounts = $derived(navUsageAccounts(settings, machines));
   const retentionWarnings = $derived([
     ...retentionWarningsFor(settings.retention, settings.accounts),
     ...machines.list.flatMap((m) => {
@@ -302,6 +303,7 @@
     settingsWarning={retentionWarnings.length > 0}
     usagePercent={usage?.percent ?? null}
     usageWarn={usage?.warn ?? false}
+    {usageAccounts}
     onLogOut={() => {
       void auth.logout();
     }}

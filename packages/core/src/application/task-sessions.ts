@@ -29,7 +29,13 @@ import type { Repositories } from '../domain/ports.ts';
 import { composeTaskPacket } from '../domain/task-packet.ts';
 import type { PacketCard, PacketMessage, TaskRef } from '../domain/task-packet.ts';
 import { makeAccountSwitch } from './account-switch.ts';
-import { resolveDefaultAccount } from './agents.ts';
+import { machineAutoAccount, resolveDefaultAccount } from './agents.ts';
+
+/** New chats in the project take the automatic account: this computer's, or its machine's once known. */
+const automatic = (settings: Settings, project: Project): boolean =>
+  project.machineId === null
+    ? settings.autoAccount
+    : machineAutoAccount(settings, project.machineId) !== undefined;
 import { kindHandler } from './board-kinds.ts';
 import type { CoreDeps } from './deps.ts';
 
@@ -422,7 +428,7 @@ export const makeTaskSessionUseCases = ({
     project: Project,
     settings: Settings,
   ): Promise<Agent['account'] | undefined> => {
-    if (settings.autoAccount && project.machineId === null) return undefined;
+    if (automatic(settings, project)) return undefined;
     if (account === undefined || !isSession(actor)) return account;
     const caller = await repos.agents.findById(actor);
     if (!caller || caller.projectId === project.id) return account;
@@ -488,9 +494,9 @@ export const makeTaskSessionUseCases = ({
       const effort = input.effort ?? defaults.effort ?? from?.effort ?? settings.defaultEffort;
       const project = await repos.projects.findById(task.projectId);
       if (!project) throw new NotFoundError('project', task.projectId);
-      // While this computer's account is chosen automatically, a handoff's successor takes the
-      // current one rather than its predecessor's, which may be full.
-      const inherited = settings.autoAccount && project.machineId === null ? null : from?.account;
+      // While the account is chosen automatically, a handoff's successor takes the current one
+      // rather than its predecessor's, which may be full.
+      const inherited = automatic(settings, project) ? null : from?.account;
       const account =
         input.account !== undefined
           ? input.account

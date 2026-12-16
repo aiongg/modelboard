@@ -30,6 +30,7 @@ const configOf = (agent: Agent): string =>
     agent.pendingPickup,
     agent.parentAgentId,
     agent.forkedFrom,
+    agent.freshStart,
   ]);
 
 /**

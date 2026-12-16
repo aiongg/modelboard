@@ -23,6 +23,7 @@ import type {
   PickupSnapshot,
   PickUpAgentInput,
   ProjectEvent,
+  MachineId,
   Settings,
   Task,
   TaskEvent,
@@ -61,17 +62,26 @@ const peerAgent = (
 });
 
 /**
+ * The account a paired machine's new chats take while the automatic account is on
+ * (`Settings.machineAccounts`); undefined when it is off or the machine has none yet.
+ */
+export const machineAutoAccount = (
+  settings: Settings,
+  machineId: MachineId,
+): AccountRef | undefined =>
+  settings.autoAccount ? settings.machineAccounts[machineId] : undefined;
+
+/**
  * The account a new agent in `project` gets when none is asked for: the settings' default, else
- * the active one; null when neither is known. A project on another computer gets none: these
- * settings and accounts are this computer's, and that machine runs the agent on its own active
- * account.
+ * the active one; null when neither is known. A project on a paired machine gets that machine's
+ * automatic account (`machineAutoAccount`), else none: the machine runs it on its active account.
  */
 export const resolveDefaultAccount = async (
   settings: Settings,
   accounts: AccountDirectory,
   project: Pick<Project, 'machineId'>,
 ): Promise<AccountRef | null> => {
-  if (project.machineId !== null) return null;
+  if (project.machineId !== null) return machineAutoAccount(settings, project.machineId) ?? null;
   if (settings.defaultAccount !== null) return settings.defaultAccount;
   const active = (await accounts.list()).find((a) => a.active);
   return active === undefined ? null : accountRefOf(active);

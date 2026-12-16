@@ -204,6 +204,7 @@ export const createApp = ({
       projects: useCases.projects,
       history,
       accounts,
+      settings: useCases.settings,
       host,
       modes,
     }),
