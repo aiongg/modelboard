@@ -1581,7 +1581,7 @@ describe('SessionManager', () => {
       { claudeSessionId: 'sess-1', configDir: join(home, 'acct-c') },
     ]);
     const notices = (await t.entriesOf(agent.id)).filter((e) => e.kind === 'notice');
-    expect(notices.map((e) => e.kind === 'notice' && e.text)).toEqual([
+    expect(notices.map((e) => e.text)).toEqual([
       'Account changed to b.',
       'Account changed to c.',
     ]);
@@ -1606,7 +1606,7 @@ describe('SessionManager', () => {
     expect(first.closed).toBe(true);
     expect(second.spec).toMatchObject({ resume: 'sess-1', configDir: join(home, 'acct-c') });
     const notices = (await t.entriesOf(agent.id)).filter((e) => e.kind === 'notice');
-    expect(notices.map((e) => e.kind === 'notice' && e.text)).toEqual([
+    expect(notices.map((e) => e.text)).toEqual([
       `Moved the conversation to the active account: it was running in ${join(home, '.claude')}.`,
     ]);
   });
