@@ -338,14 +338,15 @@ export const makeTaskSessionUseCases = ({
     const chat =
       (preferred === null ? undefined : continuationOf(sessions, preferred)) ??
       latestSession(sessions);
-    if (!chat || chat.closedAt === null) return chat;
+    if (chat === undefined) return undefined;
+    if (chat.closedAt === null) return chat;
     const reopened = await tx.run(async (r: Repositories) => {
       const all = await r.agents.listByTasks([id]);
       const current = continuationOf(all, chat.id);
       if (!current) return undefined;
       if (current.closedAt === null) return { agent: current, changed: false };
       const open = latestSession(all);
-      if (open && open.closedAt === null) return { agent: open, changed: false };
+      if (open?.closedAt === null) return { agent: open, changed: false };
       const now = clock.now();
       await r.agents.setClosed(current.id, null, now);
       return { agent: { ...current, closedAt: null, updatedAt: now }, changed: true };
