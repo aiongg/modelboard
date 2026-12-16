@@ -3,6 +3,7 @@
   import type { MachineId } from '@modelboard/shared';
   import type { AccountGroup, AccountRow } from '../../lib/core/accountGroups.ts';
   import { labelFor, planName } from '../../lib/core/accountGroups.ts';
+  import { currentAccountMark } from '../../lib/core/currentAccount.ts';
   import Button from '../atoms/Button.svelte';
   import Dialog from '../atoms/Dialog.svelte';
   import StatusDot from '../atoms/StatusDot.svelte';
@@ -15,6 +16,8 @@
 
   interface Props {
     groups: readonly AccountGroup[];
+    /** This computer's account is chosen automatically. */
+    automatic?: boolean;
     /** A request for the account is running. */
     busy: (machine: Machine, name: string) => boolean;
     /** Why the account's last request failed. */
@@ -36,6 +39,7 @@
 
   let {
     groups,
+    automatic = false,
     busy,
     error,
     usage,
@@ -197,7 +201,13 @@
                     {row.title}
                   </button>
                 {/if}
-                {#if row.isDefault}<span class="badge">Default</span>{/if}
+                {#if row.isDefault}
+                  <span class="badge">
+                    {group.machine === null
+                      ? currentAccountMark({ autoAccount: automatic })
+                      : 'Default'}
+                  </span>
+                {/if}
               </div>
               <p class="meta">
                 {#if row.label}<span class="mono">{row.name}</span> ·{/if}
@@ -226,8 +236,8 @@
 
               {#if group.online}
                 <div class="actions">
-                  {#if !group.ownSettings}
-                    <!-- Its new chats follow its active account; the hub's settings aren't its. -->
+                  {#if !group.ownSettings || (automatic && group.machine === null)}
+                    <!-- Its new chats follow its active account, or are chosen automatically. -->
                   {:else if !row.isDefault}
                     <Button
                       variant="outline"

@@ -1,10 +1,5 @@
 <script lang="ts">
-  import {
-    DEFAULT_SWITCH_HANDOFF_TOKENS,
-    type Account,
-    type AccountName,
-    type AccountSwitchPlan,
-  } from '@modelboard/shared';
+  import type { Account, AccountName, AccountSwitchPlan } from '@modelboard/shared';
   import { accountSwitchPreview, switchTargetLabel } from '../../lib/core/accountSwitch.ts';
   import Button from '../atoms/Button.svelte';
   import TextInput from '../atoms/TextInput.svelte';
@@ -19,6 +14,8 @@
     accounts: readonly Account[];
     /** Why no account can be picked now, e.g. "m2 is offline". */
     blocked?: string | null | undefined;
+    /** The settings' context size above which a moved chat starts fresh; the field starts there. */
+    handoffAboveTokens: number;
     preview: (
       account: AccountName | null,
       handoffAboveTokens: number,
@@ -32,13 +29,21 @@
     onCancel: () => void;
   }
 
-  let { accounts, blocked = null, preview, onApply, onCancel }: Props = $props();
+  let {
+    accounts,
+    blocked = null,
+    handoffAboveTokens,
+    preview,
+    onApply,
+    onCancel,
+  }: Props = $props();
 
   const THRESHOLD_DEBOUNCE_MS = 400;
   const fieldId = $props.id();
 
   let account = $state<AccountName | null>(null);
-  let thresholdK = $state(String(DEFAULT_SWITCH_HANDOFF_TOKENS / 1000));
+  // svelte-ignore state_referenced_locally
+  let thresholdK = $state(String(handoffAboveTokens / 1000));
   let loaded = $state.raw<{
     account: AccountName | null;
     tokens: number;

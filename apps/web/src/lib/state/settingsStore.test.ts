@@ -5,11 +5,13 @@ import {
   type MachineId,
   type ModelOption,
   type ProjectId,
+  type Settings,
 } from '@modelboard/shared';
 import { expect, it, vi } from 'vitest';
 import { createHttpClient } from '../api/httpClient.ts';
 import { createHttpSettingsGateway } from '../api/httpSettingsGateway.ts';
 import { accountGroups } from '../core/accountGroups.ts';
+import type { SettingsGateway } from '../ports/settingsGateway.ts';
 import type { SaveQueue } from '../sync/saveQueue.ts';
 import type { AgentsStore } from './agentsStore.svelte.ts';
 import { ProjectChats } from './projectChats.svelte.ts';
@@ -168,4 +170,23 @@ it('sets only hub accounts as the default for new chats while a moved machine is
   const [, onMac] = groups();
   expect(onMac?.followsActive).toBe(true);
   expect(onMac?.rows?.find((r) => r.isDefault)?.name).toBe('a');
+});
+
+it('does not let a reload overwrite a save that is still out', async () => {
+  let finishSave: (settings: Settings) => void = () => undefined;
+  const gateway = {
+    getSettings: () => Promise.resolve({ ...DEFAULT_SETTINGS, chatFullPercent: 90 }),
+    updateSettings: () =>
+      new Promise<Settings>((resolve) => {
+        finishSave = resolve;
+      }),
+  } as unknown as SettingsGateway;
+  const store = new SettingsStore(gateway);
+  const saving = store.update({ chatFullPercent: 80 });
+  await store.reloadSettings();
+  expect(store.settings.chatFullPercent).toBe(80);
+  finishSave({ ...DEFAULT_SETTINGS, chatFullPercent: 80 });
+  await saving;
+  await store.reloadSettings();
+  expect(store.settings.chatFullPercent).toBe(90);
 });

@@ -1,14 +1,15 @@
 import type { MachinesStore } from '../lib/state/machinesStore.svelte.ts';
 import type { SettingsStore } from '../lib/state/settingsStore.svelte.ts';
+import { currentAccountName } from '../lib/core/currentAccount.ts';
 import { quotaView } from '../lib/core/quota.ts';
 import { quotaSources } from './agentChat.ts';
 
-/** What the side nav's usage badge shows: the active account's 5-hour limit on this instance. */
+/** What the side nav's usage badge shows: the current account's 5-hour limit on this instance. */
 export const navUsage = (
   settings: SettingsStore,
   now: number,
 ): { percent: number; warn: boolean } | null => {
-  const account = settings.of(null).accounts.find((a) => a.active)?.name;
+  const account = currentAccountName(settings.settings, settings.accounts) ?? undefined;
   const shared = account === undefined ? null : settings.quota(null, account);
   if (shared === null) return null;
   const view = quotaView(shared.reading, now);
