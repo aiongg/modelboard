@@ -31,6 +31,7 @@ import {
   MachineId,
   MessageId,
   ProjectId,
+  RewindId,
   TaskEventId,
   TaskId,
 } from './ids.ts';
@@ -155,6 +156,7 @@ export const apiPaths = {
   agent: (id: AgentId) => `/api/agents/${id}`,
   agentPickup: (id: AgentId) => `/api/agents/${id}/pickup`,
   agentFork: (id: AgentId) => `/api/agents/${id}/fork`,
+  agentRewind: (id: AgentId) => `/api/agents/${id}/rewind`,
   /** POST: closes the chat and stops its agent (`AgentResponse`); a message reopens it. */
   agentClose: (id: AgentId) => `/api/agents/${id}/close`,
   agentEntries: (id: AgentId, after?: number) =>
@@ -710,6 +712,20 @@ export type ForkAgentInput = z.infer<typeof ForkAgentInput>;
 
 export const ForkAgentResponse = z.object({ agent: Agent });
 export type ForkAgentResponse = z.infer<typeof ForkAgentResponse>;
+
+/**
+ * POST /api/agents/:id/rewind → 200 RewindAgentResponse. Drops the owner's message `entryId`
+ * and everything after it from the chat's conversation; a running turn and background jobs
+ * stop first. Files are not changed. A repeat of `rewindId` answers the agent as it is.
+ */
+export const RewindAgentInput = z.object({
+  rewindId: RewindId,
+  entryId: EntryId,
+});
+export type RewindAgentInput = z.infer<typeof RewindAgentInput>;
+
+export const RewindAgentResponse = z.object({ agent: Agent });
+export type RewindAgentResponse = z.infer<typeof RewindAgentResponse>;
 
 /** POST /api/agents/:id/permissions/:requestId → 202 */
 export const PermissionDecisionInput = z.object({

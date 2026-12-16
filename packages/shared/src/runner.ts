@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { Agent } from './agent.ts';
 import type { ProjectId } from './ids.ts';
 import { AgentId } from './ids.ts';
+import { RewindAgentInput } from './api.ts';
 import { Project } from './project.ts';
 import { WorkerHello } from './worker.ts';
 
@@ -21,11 +22,16 @@ export const runnerHostPaths = {
   relay: (agentId: AgentId, workerPath: string) => `/runner/workers/${agentId}/relay${workerPath}`,
   /** POST RunnerLaunchInput: writes the rows, then puts the fork's conversation in place. */
   fork: (agentId: AgentId) => `/runner/agents/${agentId}/fork`,
+  /** POST RunnerRewindInput: writes the rows, then rewinds the chat; answers RewindAgentResponse. */
+  rewind: (agentId: AgentId) => `/runner/agents/${agentId}/rewind`,
 } as const;
 
 /** The hub's rows for the agent and its project, which the machine's workers read. */
 export const RunnerLaunchInput = z.object({ agent: Agent, project: Project });
 export type RunnerLaunchInput = z.infer<typeof RunnerLaunchInput>;
+
+export const RunnerRewindInput = z.object({ rows: RunnerLaunchInput, rewind: RewindAgentInput });
+export type RunnerRewindInput = z.infer<typeof RunnerRewindInput>;
 
 export const RunnerWorkersResponse = z.object({
   workers: z.array(z.object({ agentId: AgentId, hello: WorkerHello })),

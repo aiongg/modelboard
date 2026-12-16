@@ -2,8 +2,14 @@ import { request } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { writeMachineAgent, writeMachineProject } from '@modelboard/core';
 import type { Clock, TransactionRunner } from '@modelboard/core';
-import { AgentId, RunnerLaunchInput } from '@modelboard/shared';
-import type { RunnerLaunchResponse, RunnerWorkersResponse } from '@modelboard/shared';
+import { AgentId, RunnerLaunchInput, RunnerRewindInput } from '@modelboard/shared';
+import type {
+  Agent,
+  RewindAgentInput,
+  RewindAgentResponse,
+  RunnerLaunchResponse,
+  RunnerWorkersResponse,
+} from '@modelboard/shared';
 import type { Logger } from 'pino';
 import { LinkError, parse, readJson, sendError, sendJson } from '../link/http.ts';
 import type { RunnerWorkers } from '../supervisor/runner-workers.ts';
@@ -14,10 +20,12 @@ export interface RunnerRoutesDeps {
   clock: Clock;
   /** Puts a fork's conversation in place (`makeTranscriptFork`). */
   forkTranscript: (agentId: AgentId) => Promise<void>;
+  /** Rewinds a chat (`makeRewind`). */
+  rewind: (agentId: AgentId, input: RewindAgentInput) => Promise<Agent>;
   logger: Logger;
 }
 
-const ROUTE = /^\/runner\/(workers|agents)(?:\/([^/]+)(?:\/(relay|fork)(\/.*)?)?)?$/;
+const ROUTE = /^\/runner\/(workers|agents)(?:\/([^/]+)(?:\/(relay|fork|rewind)(\/.*)?)?)?$/;
 const SOCKET_ERRORS = new Set(['ECONNREFUSED', 'ENOENT', 'ECONNRESET', 'EPIPE']);
 
 const writeRows = async (
@@ -124,6 +132,16 @@ export const runnerRoutes =
       await writeRows(deps, input);
       await deps.forkTranscript(agentId);
       res.writeHead(202).end();
+      return true;
+    }
+    if (kind === 'agents' && action === 'rewind' && method === 'POST') {
+      const input = parse(RunnerRewindInput, await readJson(req));
+      if (input.rows.agent.id !== agentId) {
+        throw new LinkError('validation_failed', 'The agent does not match the route');
+      }
+      await writeRows(deps, input.rows);
+      const body: RewindAgentResponse = { agent: await deps.rewind(agentId, input.rewind) };
+      sendJson(res, 200, body);
       return true;
     }
     return false;

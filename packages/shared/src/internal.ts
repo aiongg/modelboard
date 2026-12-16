@@ -45,6 +45,8 @@ export const internalPaths = {
    * original's marks before the message. Answers 202 once done; a repeat does nothing.
    */
   agentFork: (id: AgentId) => `/internal/agents/${id}/fork`,
+  /** POST RewindAgentInput: rewinds the chat (`Agent.rewinds`), answered with RewindAgentResponse. */
+  agentRewind: (id: AgentId) => `/internal/agents/${id}/rewind`,
   /** The agent's window was closed. */
   agentStop: (id: AgentId) => `/internal/agents/${id}/stop`,
   models: () => '/internal/models',

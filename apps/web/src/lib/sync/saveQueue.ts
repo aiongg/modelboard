@@ -7,6 +7,7 @@ import type {
   ForkAgentInput,
   ItemId,
   PickUpAgentInput,
+  RewindAgentInput,
   UpdateBoardItemPatch,
   ProjectId,
 } from '@modelboard/shared';
@@ -54,6 +55,14 @@ export type SaveOp =
       readonly input: ForkAgentInput;
       /** The new agent as shown until the server has it, also after a reload. */
       readonly agent: Agent;
+    }
+  | {
+      /** Drops the owner's message `input.entryId` and everything after it from the chat. */
+      readonly kind: 'rewindAgent';
+      readonly agentId: AgentId;
+      readonly input: RewindAgentInput;
+      /** The message's `seq`: the chat hides entries from it on until the server answers. */
+      readonly fromSeq: number;
     }
   | { readonly kind: 'updateItem'; readonly itemId: ItemId; readonly patch: UpdateBoardItemPatch }
   | { readonly kind: 'deleteItem'; readonly itemId: ItemId };
@@ -112,11 +121,21 @@ const defaultSchedule: Schedule = (fn, ms) => {
   };
 };
 
-/** The lane of the op: the item it writes, or the agent it creates. */
-export const laneOf = (op: SaveOp): string =>
-  op.kind === 'createAgent' || op.kind === 'pickUpAgent' || op.kind === 'forkAgent'
-    ? op.input.agentId
-    : op.itemId;
+/** The lane of the op: the item it writes, the agent it creates, or the agent it rewinds. */
+export const laneOf = (op: SaveOp): string => {
+  switch (op.kind) {
+    case 'createAgent':
+    case 'pickUpAgent':
+    case 'forkAgent':
+      return op.input.agentId;
+    case 'rewindAgent':
+      return op.agentId;
+    case 'createItem':
+    case 'updateItem':
+    case 'deleteItem':
+      return op.itemId;
+  }
+};
 
 /** Folds `next` into `prev` when one request can carry both; PATCH carries absolute values. */
 export const coalesce = (prev: SaveOp, next: SaveOp): SaveOp | null => {
@@ -143,6 +162,7 @@ export const coalesce = (prev: SaveOp, next: SaveOp): SaveOp | null => {
     case 'createAgent':
     case 'pickUpAgent':
     case 'forkAgent':
+    case 'rewindAgent':
     case 'deleteItem':
       return null;
   }
@@ -390,6 +410,9 @@ export class SaveQueue {
         return;
       case 'forkAgent':
         await this.#gateway.forkAgent(op.fromAgentId, op.input);
+        return;
+      case 'rewindAgent':
+        await this.#gateway.rewindAgent(op.agentId, op.input);
         return;
       case 'updateItem':
         await this.#gateway.updateItem(op.itemId, op.patch);

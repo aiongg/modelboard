@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BackgroundTask, EMPTY_USAGE } from '@modelboard/shared';
+import { AgentRewind, BackgroundTask, EMPTY_USAGE } from '@modelboard/shared';
 import type {
   Agent,
   AgentConfigFields,
@@ -33,6 +33,7 @@ export const buildAgent = (input: NewAgent, now: Timestamp): Agent => ({
   handoff: null,
   pendingPickup: null,
   forkedFrom: null,
+  rewinds: [],
   closedAt: null,
   createdAt: now,
   updatedAt: now,
@@ -59,3 +60,9 @@ export const parseBackgroundTasks = (column: unknown): BackgroundTask[] => {
     return [];
   }
 };
+
+const Rewinds = z.array(AgentRewind);
+
+/** The stored `rewinds` column; null for a chat never rewound. */
+export const parseRewinds = (column: string | null): AgentRewind[] =>
+  column === null ? [] : Rewinds.parse(JSON.parse(column));

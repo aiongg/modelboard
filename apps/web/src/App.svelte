@@ -135,12 +135,18 @@
       console.error(`Dropped ${op.kind} for ${laneOf(op)}`, error);
       if (op.kind === 'pickUpAgent') agentsStore.pickUpFailed(op.fromAgentId, op.input, error);
       if (op.kind === 'forkAgent') agentsStore.forkFailed(op.fromAgentId, op.agent.id, error);
+      if (op.kind === 'rewindAgent') {
+        agentsStore.rewindFailed(op.agentId, op.input.rewindId, op.fromSeq, error);
+      }
       // Show what the server has, e.g. an item another device changed meanwhile.
       boardStores.reloadAll();
       tasksStore.reloadDetails();
     },
     onSaved: (op) => {
       if (op.kind === 'forkAgent') agentsStore.forkSaved(op.agent.id);
+      if (op.kind === 'rewindAgent') {
+        agentsStore.rewindSaved(op.agentId, op.input.rewindId, op.fromSeq);
+      }
     },
   });
   const agentsStore = new AgentsStore(
@@ -156,9 +162,13 @@
       pendingWrites.dropCloseChat(agentId);
     },
   );
-  // Messages to a fork a previous page left unfinished wait for it, from the first send on.
+  // Messages to a fork or a rewound chat a previous page left unfinished wait for it, from the
+  // first send on.
   for (const op of saveQueue.pendingOps()) {
     if (op.kind === 'forkAgent') agentsStore.awaitFork(op.agent.id);
+    if (op.kind === 'rewindAgent') {
+      agentsStore.awaitRewind(op.agentId, op.input.rewindId, op.fromSeq);
+    }
   }
   const settingsStore = new SettingsStore(createHttpSettingsGateway(http));
   const boardStores = new BoardStores({

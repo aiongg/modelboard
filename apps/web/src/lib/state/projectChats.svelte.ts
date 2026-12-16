@@ -3,6 +3,7 @@ import {
   EMPTY_USAGE,
   forkTitle,
   newAgentId,
+  newRewindId,
   pickupTitle,
   type Agent,
   type AgentId,
@@ -24,7 +25,10 @@ interface ProjectChatsDeps {
   readonly agents: AgentsStore;
 }
 
-/** New chats of one project: started by the user, picking up from or forking another chat. */
+/**
+ * Chats of one project: new ones started by the user, picking up from or forking another chat,
+ * and rewinds of a chat to one of the owner's messages.
+ */
 export class ProjectChats {
   readonly #deps: ProjectChatsDeps;
 
@@ -116,6 +120,24 @@ export class ProjectChats {
   }
 
   /**
+   * Drops the owner's message `entryId` and everything after it from the chat at once, puts the
+   * message back in the composer, and queues the rewind. False when the message can't be
+   * rewound to.
+   */
+  rewind(agentId: AgentId, entryId: EntryId): boolean {
+    const rewindId = newRewindId();
+    const fromSeq = this.#deps.agents.rewind(agentId, rewindId, entryId);
+    if (fromSeq === null) return false;
+    this.#deps.queue.enqueue({
+      kind: 'rewindAgent',
+      agentId,
+      input: { rewindId, entryId },
+      fromSeq,
+    });
+    return true;
+  }
+
+  /**
    * Pickups and forks of this project the server has not confirmed, e.g. queued before a
    * reload: shows their chat, and the message of a pickup an earlier release saved.
    */
@@ -162,6 +184,7 @@ export class ProjectChats {
       role: null,
       pendingPickup: null,
       forkedFrom: null,
+      rewinds: [],
       closedAt: null,
       ...fields,
       claudeSessionId: null,

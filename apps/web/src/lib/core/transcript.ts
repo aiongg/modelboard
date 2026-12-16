@@ -100,6 +100,8 @@ export type TranscriptGroup =
   | {
       readonly kind: 'user';
       readonly id: string;
+      /** The entry's transcript position; null for a message the server has not echoed. */
+      readonly seq: number | null;
       readonly text: string;
       readonly attachments: readonly AttachedItem[];
       readonly source: MessageSource;
@@ -285,6 +287,7 @@ export const groupTranscript = ({
     groups.push({
       kind: 'user',
       id: entry.id,
+      seq: entry.seq,
       text: entry.text,
       attachments: entry.attachments.map(({ itemId, item }) => ({
         itemId,
@@ -429,6 +432,7 @@ export const groupTranscript = ({
     groups.push({
       kind: 'user',
       id: message.id,
+      seq: null,
       text: message.text,
       attachments: message.attachments.map(({ itemId }) => ({ itemId, kind: null, title: null })),
       source: 'user',

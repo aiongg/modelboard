@@ -64,6 +64,26 @@ export class RunnerWorkers {
     }
   }
 
+  /**
+   * Stops the agent's worker (its turn and session end) and waits until nothing answers on its
+   * socket. One that outlasts `timeoutMs` fails it; trying again is safe.
+   */
+  async stopAndWait(agentId: AgentId, timeoutMs = 30_000): Promise<void> {
+    const endpoint = localEndpoint(this.socketOf(agentId));
+    try {
+      await workerRequest(endpoint, 'POST', workerPaths.stop(), {});
+    } catch (err) {
+      if (!(err instanceof WorkerGoneError)) throw err;
+    }
+    const deadline = Date.now() + timeoutMs;
+    while ((await this.hello(agentId)) !== null) {
+      if (Date.now() > deadline) {
+        throw new LinkError('host_unavailable', 'The chat’s agent did not stop in time');
+      }
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  }
+
   /** Checks every worker socket; the ones nobody answers on are gone (see `gone`). */
   async list(): Promise<{ agentId: AgentId; hello: WorkerHello }[]> {
     const { socketsDir } = this.#d;

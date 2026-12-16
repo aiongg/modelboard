@@ -67,6 +67,7 @@ const placeholderAgent = (id: AgentId, projectId: ProjectId, settings: MachineSe
     handoff: null,
     pendingPickup: null,
     forkedFrom: null,
+    rewinds: [],
     closedAt: null,
     createdAt: now,
     updatedAt: now,
@@ -229,6 +230,9 @@ export const agentChatActions = (
   onFork: (entryId) => {
     const next = board.fork(id, entryId);
     if (next) onOpenChat(next);
+  },
+  onRewind: (entryId) => {
+    board.rewind(id, entryId);
   },
   onHandOff: () => {
     agents.handOff(id);

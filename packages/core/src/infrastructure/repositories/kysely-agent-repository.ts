@@ -3,6 +3,7 @@ import { Agent, ChatActivity, DEFAULT_AGENT_TITLE, PickupSnapshot } from '@model
 import type {
   AgentConfigFields,
   AgentId,
+  AgentRewind,
   AgentRuntimeFields,
   AgentStatus,
   MachineId,
@@ -11,7 +12,7 @@ import type {
   ProjectId,
 } from '@modelboard/shared';
 import type { Kysely, Selectable } from 'kysely';
-import { parseBackgroundTasks } from '../../domain/agent.ts';
+import { parseBackgroundTasks, parseRewinds } from '../../domain/agent.ts';
 import type { AgentRepository, HandoffDue } from '../../domain/ports.ts';
 import type { AgentsTable, Database } from '../db/schema.ts';
 
@@ -70,6 +71,7 @@ const toEntity = (row: Selectable<AgentsTable>): Agent => {
       fork: pickup.fork,
     },
     forkedFrom: row.forked_from === null ? null : (JSON.parse(row.forked_from) as unknown),
+    rewinds: parseRewinds(row.rewinds),
     closedAt: row.closed_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -286,6 +288,7 @@ export class KyselyAgentRepository implements AgentRepository {
         updated_at: agent.updatedAt,
         pending_pickup: pendingPickup && JSON.stringify(pendingPickup),
         forked_from: agent.forkedFrom && JSON.stringify(agent.forkedFrom),
+        rewinds: agent.rewinds.length === 0 ? null : JSON.stringify(agent.rewinds),
         ...configColumns(agent),
         ...runtimeColumns(agent),
       })
@@ -381,6 +384,22 @@ export class KyselyAgentRepository implements AgentRepository {
       .execute();
     for (const r of rows) found.set(r.id as AgentId, r.machine_id);
     return found;
+  }
+
+  async addRewind(id: AgentId, rewind: AgentRewind, updatedAt: Timestamp): Promise<void> {
+    const row = await this.db
+      .selectFrom('agents')
+      .select('rewinds')
+      .where('id', '=', id)
+      .executeTakeFirst();
+    if (!row) return;
+    const rewinds = parseRewinds(row.rewinds);
+    if (rewinds.some((r) => r.id === rewind.id)) return;
+    await this.db
+      .updateTable('agents')
+      .set({ rewinds: JSON.stringify([...rewinds, rewind]), updated_at: updatedAt })
+      .where('id', '=', id)
+      .execute();
   }
 
   async updateRuntime(

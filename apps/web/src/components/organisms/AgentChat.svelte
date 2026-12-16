@@ -14,6 +14,7 @@
   import { accountLabel as labelOf } from '../../lib/core/accounts.ts';
   import { modelName } from '../../lib/core/modelLabel.ts';
   import { quotaWarning } from '../../lib/core/quota.ts';
+  import { rewindWarning } from '../../lib/core/rewind.ts';
   import { groupTranscript, hasTurns } from '../../lib/core/transcript.ts';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
@@ -32,6 +33,7 @@
   import Composer from '../molecules/Composer.svelte';
   import PickupOffer from '../molecules/PickupOffer.svelte';
   import PickupWaiting from '../molecules/PickupWaiting.svelte';
+  import RewindConfirm from '../molecules/RewindConfirm.svelte';
   import ModelEffortPicker from '../molecules/ModelEffortPicker.svelte';
   import UsageBadge from '../molecules/UsageBadge.svelte';
   import type { AgentChatActions, AgentChatData, TranscriptTaskView } from '../types.ts';
@@ -188,6 +190,14 @@
     actions.onDraft('');
   }
   const uploading = $derived(chat.attachments.some((chip) => chip.upload !== undefined));
+
+  /** The owner's message a rewind waits on the confirm step for. */
+  let rewindTo = $state<EntryId | null>(null);
+
+  function rewind() {
+    if (rewindTo !== null) actions.onRewind(rewindTo);
+    rewindTo = null;
+  }
 </script>
 
 <div
@@ -238,6 +248,9 @@
     }}
     onFork={(entryId: EntryId) => {
       actions.onFork(entryId);
+    }}
+    onRewind={(entryId: EntryId) => {
+      rewindTo = entryId;
     }}
     {focus}
     header={chat.forkedFrom ? forkLine : undefined}
@@ -321,6 +334,16 @@
     />
   </div>
 </div>
+
+{#if rewindTo !== null}
+  <RewindConfirm
+    lines={rewindWarning(agent)}
+    onConfirm={rewind}
+    onCancel={() => {
+      rewindTo = null;
+    }}
+  />
+{/if}
 
 {#snippet toolbar()}
   <ModelEffortPicker

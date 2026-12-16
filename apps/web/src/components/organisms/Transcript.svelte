@@ -13,6 +13,7 @@
   import { SvelteSet } from 'svelte/reactivity';
   import type { FileRef } from '../../lib/core/fileRefs.ts';
   import { canFork } from '../../lib/core/fork.ts';
+  import { canRewind } from '../../lib/core/rewind.ts';
   import { entryTime } from '../../lib/core/history.ts';
   import { configChangeLine } from '../../lib/core/modelLabel.ts';
   import type { WrittenItem } from '../../lib/core/boardWrites.ts';
@@ -53,6 +54,8 @@
     onRetry?: (messageId: MessageId) => void;
     /** Opens a new chat with the conversation before one of the owner's messages. */
     onFork?: (entryId: EntryId) => void;
+    /** Asks to rewind the chat to one of the owner's messages that Claude's session file holds. */
+    onRewind?: (entryId: EntryId) => void;
     /** An entry to scroll to and mark for a moment, once the transcript holds it. */
     focus?: string | null;
     /** Shown first, above the conversation, also while it is empty. */
@@ -83,6 +86,7 @@
     onOpenFile,
     onRetry,
     onFork,
+    onRewind,
     focus = null,
     header,
     loadStepEntries,
@@ -306,6 +310,11 @@
       onFork={onFork && variant === 'chat' && canFork(group)
         ? () => {
             onFork(group.id as EntryId);
+          }
+        : undefined}
+      onRewind={onRewind && variant === 'chat' && canRewind(group)
+        ? () => {
+            onRewind(group.id as EntryId);
           }
         : undefined}
       highlighted={flash === group.id}

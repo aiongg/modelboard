@@ -345,7 +345,10 @@ export class AgentRecords {
     const marks = await this.#repos.marks.listByAgent(id);
     const merged = mergeTranscript({
       agentId: id,
-      bands: session.ordinal === null ? [] : [{ ordinal: session.ordinal, file: session.index }],
+      bands:
+        session.ordinal === null
+          ? []
+          : [{ ordinal: session.ordinal, file: session.index, copiedBytes: session.copiedBytes }],
       marks: marks.map(toTranscriptMark),
     });
     const seq = merged.find((e) => e.id === entryId)?.seq;

@@ -73,6 +73,7 @@ beforeEach(async () => {
     summarize: () => Promise.reject(new Error('No model in tests')),
     catchupRefresh: () => Promise.reject(new Error('No model in tests')),
     forkTranscript: () => Promise.resolve(),
+    rewind: () => Promise.reject(new Error('unused')),
     bus,
     logger: pino({ level: 'silent' }),
     heartbeatMs: 50,
@@ -111,6 +112,7 @@ describe('link server', () => {
       summarize: () => Promise.reject(new Error('No model in tests')),
       catchupRefresh: () => Promise.reject(new Error('No model in tests')),
       forkTranscript: () => Promise.resolve(),
+      rewind: () => Promise.reject(new Error('unused')),
       bus,
       logger: pino({ level: 'silent' }),
     });
