@@ -1,8 +1,7 @@
 <script lang="ts">
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import UserRound from '@lucide/svelte/icons/user-round';
-  import type { Account } from '@modelboard/shared';
-  import { accountLabel } from '../../lib/core/accounts.ts';
+  import { accountLabel, type PickerAccount } from '../../lib/core/accounts.ts';
   import ChipButton from '../atoms/ChipButton.svelte';
   import Icon from '../atoms/Icon.svelte';
   import Popover from '../atoms/Popover.svelte';
@@ -12,7 +11,7 @@
   interface Props {
     /** Null: the machine's active account (only when it lists no accounts). */
     account: string | null;
-    accounts: readonly Account[];
+    accounts: readonly PickerAccount[];
     /** Why the account can't be chosen now, e.g. "m2 is offline": the chip is disabled. */
     blocked?: string | null | undefined;
     onChange: (account: string | null) => void;

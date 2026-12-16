@@ -165,8 +165,15 @@ const sumBy = <T extends { usage: HistoryUsageCost }>(
  * One report from several machines' answers: every count summed, rows of one model, account,
  * project (by key) or subagent type merged, and the costliest conversations of them all.
  */
-export const mergeUsage = (answers: readonly MachineUsage[]): MergedUsage => {
-  const all = answers.map((a) => a.usage);
+export const mergeUsage = (
+  answers: readonly MachineUsage[],
+  /** What to call an account of a machine: its login email, so one login is one row. */
+  accountTitle: (machine: MachineId | null, name: string) => string = (_m, name) => name,
+): MergedUsage => {
+  const all = answers.map((a) => ({
+    ...a.usage,
+    accounts: a.usage.accounts.map((acc) => ({ ...acc, name: accountTitle(a.machine, acc.name) })),
+  }));
   const days = new Map<string, HistoryUsageDay>();
   for (const usage of all) {
     for (const d of usage.days) {

@@ -5,7 +5,13 @@ import type {
   Repositories,
   SettingsUseCases,
 } from '@modelboard/core';
-import { accountUsable, chooseAccount, newMessageId, quotaFull } from '@modelboard/shared';
+import {
+  accountTitle,
+  accountUsable,
+  chooseAccount,
+  newMessageId,
+  quotaFull,
+} from '@modelboard/shared';
 import type {
   AccountCandidate,
   AccountName,
@@ -267,7 +273,7 @@ export class AutoAccount {
     const partial = {
       settings,
       active: accounts.find((a) => a.active)?.name ?? null,
-      labels: new Map(accounts.map((a) => [a.name, a.label])),
+      labels: new Map(accounts.map((a) => [a.name, accountTitle(a)])),
       now,
     };
     const withLimits = this.#withLimits(candidates, now);

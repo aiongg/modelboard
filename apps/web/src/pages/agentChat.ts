@@ -140,7 +140,8 @@ export const agentChatData = (
       return settings.of(machine()).models;
     },
     get accounts() {
-      return settings.of(machine()).accounts;
+      const here = machine();
+      return settings.pickerAccounts(here, here === null ? 'this computer' : machineName(here));
     },
     get originalRun() {
       const agent = agents.get(id) ?? placeholder;

@@ -15,6 +15,8 @@ import type { MachineAnswer } from './historyStore.svelte.ts';
 export interface UsageStoreOptions {
   /** The machines to ask, this instance (null) first; offline ones left out. */
   readonly machines: () => readonly (MachineId | null)[];
+  /** What to call an account of a machine in the report (its login email). */
+  readonly accountTitle?: (machine: MachineId | null, name: string) => string;
   /** The device's local date, YYYY-MM-DD. */
   readonly today?: () => string;
 }
@@ -38,6 +40,7 @@ export class UsageStore {
       this.answers.flatMap((a) =>
         a.kind === 'done' ? [{ machine: a.machine, usage: a.value }] : [],
       ),
+      (machine, name) => this.#accountTitle(machine, name),
     ),
   );
   readonly loading = $derived(this.answers.some((a) => a.kind === 'pending'));
@@ -54,6 +57,7 @@ export class UsageStore {
   readonly #storage: KeyedStorage<UsageInput>;
   readonly #machines: () => readonly (MachineId | null)[];
   readonly #today: () => string;
+  readonly #accountTitle: (machine: MachineId | null, name: string) => string;
   #request: AbortController | null = null;
 
   constructor(
@@ -65,6 +69,7 @@ export class UsageStore {
     this.#storage = storage;
     this.#machines = options.machines;
     this.#today = options.today ?? (() => localDay());
+    this.#accountTitle = options.accountTitle ?? ((_m, name) => name);
     const saved = storage.loadAll().find(([key]) => key === SAVED_KEY)?.[1];
     if (saved) this.input = { ...EMPTY_USAGE_INPUT, ...saved };
   }
