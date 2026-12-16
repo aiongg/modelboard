@@ -14,7 +14,7 @@
   import IconButton from '../atoms/IconButton.svelte';
   import Popover from '../atoms/Popover.svelte';
   import type { ItemChipView } from '../types.ts';
-  import ItemChip from './ItemChip.svelte';
+  import AttachmentChip from './AttachmentChip.svelte';
   import CommandList from './CommandList.svelte';
 
   interface Props {
@@ -249,7 +249,7 @@
       <ul class="attachments" aria-label="Attached items">
         {#each attachments as chip (chip.itemId)}
           <li>
-            <ItemChip
+            <AttachmentChip
               {chip}
               onOpen={() => {
                 onOpenItem(chip.itemId);

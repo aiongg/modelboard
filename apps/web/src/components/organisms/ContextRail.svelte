@@ -260,7 +260,11 @@
                   actions.onOpen({ kind: 'card', cardId: card.id });
                 }}
               >
-                <span class="kind"><Icon icon={cardIcon(card.kind)} size={14} /></span>
+                {#if card.image !== undefined}
+                  <img class="row-thumb" src={card.image} alt="" loading="lazy" decoding="async" />
+                {:else}
+                  <span class="kind"><Icon icon={cardIcon(card.kind)} size={14} /></span>
+                {/if}
                 <span class="row-title">{card.title}</span>
                 {#if card.version > 1}<span class="version">v{card.version}</span>{/if}
                 <span class="age">{card.age}</span>
@@ -455,6 +459,17 @@
   .kind {
     display: flex;
     color: var(--color-ink-muted);
+  }
+
+  .row-thumb {
+    display: block;
+    flex: none;
+    width: 36px;
+    height: 36px;
+    margin-block: var(--space-1);
+    border-radius: var(--radius-sm);
+    background: var(--color-surface-hover);
+    object-fit: cover;
   }
 
   .version {

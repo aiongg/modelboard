@@ -74,6 +74,7 @@
   import RailCard from '../railCards/RailCard.svelte';
   import type { RailCardContext } from '../railCards/types.ts';
   import SubTaskRail from './SubTaskRail.svelte';
+  import { thumbnailUrl } from '../lib/core/thumbnails.ts';
   import { sentChipView, writtenChipView } from './itemChips.ts';
   import { senderTitle } from './agentChat.ts';
   import {
@@ -244,6 +245,10 @@
     };
   });
 
+  /** The picture of an image card in its row; nothing without the project's files. */
+  const rowImage = (card: BoardItem): string | undefined =>
+    files ? thumbnailUrl(card, { rawUrl: (path) => files.rawUrl(path) }) : undefined;
+
   const view: ContextRailView = $derived({
     catchup: catchupView,
     newNoteId,
@@ -256,6 +261,7 @@
       title: itemLabel(card).title,
       age: formatAge(now - Date.parse(card.createdAt)),
       version,
+      image: rowImage(card),
     })),
     chats: sessions
       .filter((s) => s.closedAt === null)
@@ -618,7 +624,8 @@
       {loading}
       variant="chat"
       {agentTitle}
-      sentChip={(attached: AttachedItem) => sentChipView(board, attached)}
+      sentChip={(attached: AttachedItem) =>
+        sentChipView(board, attached, { rawUrl: (path: string) => files?.rawUrl(path) ?? '' })}
       writtenChip={(written: WrittenItem) =>
         writtenChipView(
           {

@@ -239,6 +239,7 @@
     onOpenItem={actions.onOpenItem}
     linkFile={actions.linkFile}
     onOpenFile={actions.onOpenFile}
+    imageUrl={chat.imageUrl}
     onRetry={(id: MessageId) => {
       actions.onRetry(id);
     }}

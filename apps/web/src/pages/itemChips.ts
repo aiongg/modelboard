@@ -10,6 +10,7 @@ import {
   type ItemChip,
   type ItemLabel,
 } from '../lib/core/itemChips.ts';
+import { thumbnailUrl, type ThumbnailSource } from '../lib/core/thumbnails.ts';
 import type { AttachedItem } from '../lib/core/transcript.ts';
 import type { BoardStore } from '../lib/state/boardStore.svelte.ts';
 import { cardIcon } from '../railCards/registry.ts';
@@ -27,11 +28,33 @@ export const boardItemLabel = (board: Items, itemId: ItemId): ItemLabel | null =
   return item ? itemLabel(item) : null;
 };
 
-export const draftChipView = (board: Items, itemId: ItemId): ItemChipView =>
-  withIcon(draftChip(itemId, boardItemLabel(board, itemId)));
+/** The chip with the picture of an image item on the board, if the item is one. */
+const withImage = (chip: ItemChipView, item: BoardItem | undefined, source: ThumbnailSource) => {
+  const image = thumbnailUrl(item, source);
+  return image === undefined || image === '' ? chip : { ...chip, image };
+};
 
-export const sentChipView = (board: Items, attached: AttachedItem): ItemChipView =>
-  withIcon(sentChip(attached, boardItemLabel(board, attached.itemId)));
+export const draftChipView = (
+  board: Items,
+  itemId: ItemId,
+  source: ThumbnailSource,
+): ItemChipView =>
+  withImage(
+    withIcon(draftChip(itemId, boardItemLabel(board, itemId))),
+    board.items.get(itemId),
+    source,
+  );
+
+export const sentChipView = (
+  board: Items,
+  attached: AttachedItem,
+  source: ThumbnailSource,
+): ItemChipView =>
+  withImage(
+    withIcon(sentChip(attached, boardItemLabel(board, attached.itemId))),
+    board.items.get(attached.itemId),
+    source,
+  );
 
 /** Where the chips of a turn's resources find them as they are now. */
 export interface WrittenLookup {
@@ -40,7 +63,7 @@ export interface WrittenLookup {
   readonly card: (id: ItemId) => BoardItem | undefined;
   /** Where a write that named no task went: the session's own task; null in a chat. */
   readonly ownTask: TaskId | null;
-  /** The URL that shows a project file, an image resource's picture. */
+  /** The URL that shows a project file: the picture of an image resource or image file. */
   readonly imageUrl: (path: string) => string;
 }
 
@@ -52,7 +75,7 @@ export const writtenChipView = (look: WrittenLookup, written: WrittenItem): Item
   const card = look.card(written.itemId);
   if (card) {
     const chip = withIcon(writtenChip(written, itemLabel(card)));
-    return card.kind === 'image' ? { ...chip, image: look.imageUrl(card.data.path) } : chip;
+    return withImage(chip, card, { rawUrl: look.imageUrl });
   }
   const onBoard = boardItemLabel(look.board, written.itemId);
   if (onBoard) return withIcon(writtenChip(written, onBoard));

@@ -17,9 +17,12 @@
     loadStepEntries?: ((toolUseId: string) => Promise<readonly AgentEntry[]>) | undefined;
     /** Opens a sub-agent run elsewhere (the context rail) instead of in place. */
     onOpenStep?: ((toolUseId: string) => void) | undefined;
+    /** The picture a tool call shows; see `ToolCallRow`. */
+    toolImage?: ((name: string, input: unknown) => string | null) | undefined;
   }
 
-  let { label, steps, pending, failed, running, loadStepEntries, onOpenStep }: Props = $props();
+  let { label, steps, pending, failed, running, loadStepEntries, onOpenStep, toolImage }: Props =
+    $props();
 
   let expanded = $state(false);
 
@@ -51,7 +54,7 @@
   {#if expanded}
     <ul class="steps">
       {#each steps as step (step.id)}
-        <ToolCallRow {step} {running} {loadStepEntries} {onOpenStep} />
+        <ToolCallRow {step} {running} {loadStepEntries} {onOpenStep} {toolImage} />
       {/each}
     </ul>
   {/if}

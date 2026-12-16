@@ -109,14 +109,18 @@ export const agentChatData = (
     get attachments() {
       return (agents.draftAttachments.get(id) ?? NO_ATTACHMENTS).map(({ itemId }) => {
         const upload = uploads.states.get(itemId);
-        const chip = draftChipView(board, itemId);
+        const chip = draftChipView(board, itemId, {
+          rawUrl: written.imageUrl,
+          local: uploads.previews.get(itemId),
+        });
         return upload
           ? { ...chip, upload: { progress: upload.progress, error: upload.error } }
           : chip;
       });
     },
-    sentChip: (attached) => sentChipView(board, attached),
+    sentChip: (attached) => sentChipView(board, attached, { rawUrl: written.imageUrl }),
     writtenChip: (item) => writtenChipView(written, item),
+    imageUrl: written.imageUrl,
     get outbox() {
       return agents.outbox.get(id) ?? NO_MESSAGES;
     },
