@@ -4,12 +4,13 @@ import {
   newTaskEventId,
   PEER_REPLY_MAX,
   pickupTitle,
+  sameAccount,
   TASK_FEED_CHATS_MAX,
   taskKey,
 } from '@modelboard/shared';
 import type {
   Account,
-  AccountName,
+  AccountRef,
   Agent,
   AgentId,
   AgentPendingPickup,
@@ -69,7 +70,7 @@ export const resolveDefaultAccount = async (
   settings: Settings,
   accounts: AccountDirectory,
   project: Pick<Project, 'machineId'>,
-): Promise<AccountName | null> => {
+): Promise<AccountRef | null> => {
   if (project.machineId !== null) return null;
   if (settings.defaultAccount !== null) return settings.defaultAccount;
   const list: Account[] = await accounts.list();
@@ -401,9 +402,12 @@ export const makeAgentUseCases = ({
       id: AgentId,
       patch: UpdateAgentPatch,
     ): Promise<{ agent: Agent; before: Agent; runtimeConfigChanged: boolean }> => {
+      // Read before the transaction: it runs `claude-account`.
+      const list = patch.account === undefined ? [] : await accounts.list().catch(() => []);
       const result = await tx.run(async (r) => {
         const existing = await r.agents.findById(id);
         if (!existing) throw new NotFoundError('agent', id);
+        const project = await r.projects.findById(existing.projectId);
         const fields = {
           title: patch.title ?? existing.title,
           model: patch.model ?? existing.model,
@@ -413,10 +417,16 @@ export const makeAgentUseCases = ({
         const now = clock.now();
         await r.agents.updateConfig(id, fields, now);
         // Back on the account its conversation ran on, a chat moved by a switch resumes it.
+        // This computer's accounts tell a name and an email of one login apart; a machine's
+        // chats compare references only.
         const back =
           patch.account !== undefined &&
           existing.freshStart !== null &&
-          existing.freshStart.from === patch.account;
+          sameAccount(
+            (project?.machineId ?? null) === null ? list : [],
+            existing.freshStart.from,
+            patch.account,
+          );
         if (back) await r.agents.setFreshStart(id, null, now);
         const freshStart = back ? null : existing.freshStart;
         return {

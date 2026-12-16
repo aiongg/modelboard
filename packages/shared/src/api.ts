@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import {
-  AccountName,
+  AccountRef,
   Agent,
   AgentConfigFields,
   AgentTitle,
@@ -566,7 +566,7 @@ export const CreateAgentInput = z.object({
   title: AgentTitle.optional(),
   model: ModelId.optional(),
   effort: Effort.optional(),
-  account: AccountName.optional(),
+  account: AccountRef.optional(),
 });
 export type CreateAgentInput = z.infer<typeof CreateAgentInput>;
 
@@ -952,7 +952,7 @@ export const StartTaskSessionInput = z.object({
   model: ModelId.optional(),
   effort: Effort.optional(),
   /** Null: the active account. */
-  account: AccountName.nullable().optional(),
+  account: AccountRef.nullable().optional(),
   handoffFrom: AgentId.optional(),
   /** Added to the packet, e.g. why the owner started it now. */
   note: z.string().max(MESSAGE_TEXT_MAX).optional(),
@@ -988,7 +988,7 @@ export type AccountSwitchPlan = z.infer<typeof AccountSwitchPlan>;
 
 /** Query of GET /api/tasks/:id/account-switch; no `account`: the active account. */
 export const AccountSwitchQuery = z.object({
-  account: AccountName.optional(),
+  account: AccountRef.optional(),
   handoffAboveTokens: z.coerce.number().int().min(0),
 });
 export type AccountSwitchQuery = z.infer<typeof AccountSwitchQuery>;
@@ -1003,7 +1003,7 @@ export type AccountSwitchQuery = z.infer<typeof AccountSwitchQuery>;
  */
 export const SwitchTaskAccountInput = z.object({
   id: z.uuid(),
-  account: AccountName.nullable(),
+  account: AccountRef.nullable(),
   handoffAboveTokens: z.number().int().min(0),
 });
 export type SwitchTaskAccountInput = z.infer<typeof SwitchTaskAccountInput>;

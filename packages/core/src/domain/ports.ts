@@ -136,6 +136,8 @@ export interface AgentRepository {
   listActivity(chatLimit: number): Promise<ChatActivity[]>;
   /** Agents in any project whose status is one of `statuses`. */
   listByStatus(statuses: readonly AgentStatus[]): Promise<Agent[]>;
+  /** Agents whose `account` or `freshStart.from` is one of `refs`, oldest first. */
+  listByAccounts(refs: readonly string[]): Promise<Agent[]>;
   /** The machine (null: the hub) of each given agent's project; agents that do not exist are absent. */
   machineOf(ids: readonly AgentId[]): Promise<Map<AgentId, MachineId | null>>;
   /** Agents whose stored count says background jobs still run. */
@@ -695,8 +697,11 @@ export interface TranscriptReader {
 /** Claude logins available on the box (the `claude-account` tool). */
 export interface AccountDirectory {
   list(): Promise<Account[]>;
-  /** The account's CLAUDE_CONFIG_DIR; NotFoundError for an unknown name. */
-  configDir(name: string): Promise<string>;
+  /**
+   * The CLAUDE_CONFIG_DIR of the account `ref` points at, a login email or an account name
+   * (`resolveAccountRef`); NotFoundError when none does.
+   */
+  configDir(ref: string): Promise<string>;
 }
 
 /** Adds accounts to the `claude-account` tool. */

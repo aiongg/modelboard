@@ -22,6 +22,7 @@ const reading = (
 });
 const account = (name: string, r: QuotaReading | null, more: Partial<AccountCandidate> = {}) => ({
   account: name,
+  identity: `${name}@example.test`,
   signedIn: true,
   reading: r,
   limited: false,
@@ -47,6 +48,14 @@ describe('chooseAccount', () => {
       account('e', reading([97, 5])),
     ];
     expect(chooseAccount(accounts, 'a', 98, NOW)).toBe('e');
+  });
+
+  it('never picks an account whose login is unknown', () => {
+    const accounts = [
+      account('unknown', reading([10, 1]), { identity: null }),
+      account('known', reading([10, 50])),
+    ];
+    expect(chooseAccount(accounts, null, 98, NOW)).toBe('known');
   });
 
   it('counts a window that has reset as empty', () => {

@@ -695,9 +695,9 @@ describe('automatic account', () => {
     runsOutAt: null,
   });
   const LABELED: Account[] = [
-    { name: 'a', label: 'A', identity: null, signedIn: true, active: true },
-    { name: 'c', label: 'C', identity: null, signedIn: true, active: false },
-    { name: 'd', label: 'D', identity: null, signedIn: true, active: false },
+    { name: 'a', label: 'A', identity: 'a@example.test', signedIn: true, active: true },
+    { name: 'c', label: 'C', identity: 'c@example.test', signedIn: true, active: false },
+    { name: 'd', label: 'D', identity: 'd@example.test', signedIn: true, active: false },
   ];
   /** Weekly resets: a's week ends first, then c's, then d's, so they are used in that order. */
   const WEEK_ENDS: Record<string, number> = { a: 24, c: 48, d: 72 };
@@ -723,6 +723,7 @@ describe('automatic account', () => {
         },
       }));
     const onMachine = { value: false };
+    const accounts = { value: LABELED };
     const refresh = vi.fn(() => {
       readAt.value = toTimestamp(new Date());
       return Promise.resolve();
@@ -744,7 +745,7 @@ describe('automatic account', () => {
       },
       settings: {
         getSettings: () => t.useCases.settings.getSettings(),
-        listAccounts: () => Promise.resolve(LABELED),
+        listAccounts: () => Promise.resolve(accounts.value),
         listQuota: () => Promise.resolve({ quota: quota(), refreshing: false }),
       },
       autoAccount: t.useCases.autoAccount,
@@ -800,6 +801,7 @@ describe('automatic account', () => {
       weekly,
       readAt,
       onMachine,
+      accounts,
       refresh,
       limits,
       agentNow,
@@ -818,7 +820,7 @@ describe('automatic account', () => {
       const a = await autoSetup({ a: 99.5, c: 10 }, context);
       await a.send('hi');
       expect(await a.agentNow()).toMatchObject({ account: 'c', freshStart });
-      expect(a.notices()[0]).toBe('Moved to account C: account A reached its weekly limit.');
+      expect(a.notices()[0]).toBe('Moved to account c@example.test: account a@example.test reached its weekly limit.');
       // A fresh start sends a summary of the earlier conversation ahead of the message.
       await vi.waitFor(() => {
         expect(a.t.runtime.sessions[0]?.sent[0]?.endsWith('hi')).toBe(true);
@@ -826,6 +828,14 @@ describe('automatic account', () => {
       await a.done();
     },
   );
+
+  it('never moves a chat to an account whose login is unknown', async () => {
+    const a = await autoSetup({ a: 99.5, c: 10, d: 10 });
+    a.accounts.value = LABELED.map((x) => (x.name === 'c' ? { ...x, identity: null } : x));
+    await a.auto.beforeTurn(a.t.agent.id);
+    expect((await a.agentNow()).account).toBe('d');
+    await a.done();
+  });
 
   it('leaves alone a chat whose account is usable, a running chat and a chat on a machine', async () => {
     const a = await autoSetup({ a: 97, c: 10 });
@@ -878,15 +888,15 @@ describe('automatic account', () => {
     expect((await a.t.useCases.settings.getSettings()).defaultAccount).toBe('c');
     expect((await a.agentNow()).account).toBe('c');
     await vi.waitFor(() => {
-      expect(a.t.runtime.sessions[1]?.sent[0]).toMatch(continued('A', 'C'));
+      expect(a.t.runtime.sessions[1]?.sent[0]).toMatch(continued('a@example.test', 'c@example.test'));
     });
-    expect(a.notices()).toContain('Moved to account C: account A reached its usage limit.');
+    expect(a.notices()).toContain('Moved to account c@example.test: account a@example.test reached its usage limit.');
 
     // The continued turn stops at c's limit too: on to d.
     await failAtLimit(a, 2);
     expect((await a.agentNow()).account).toBe('d');
     await vi.waitFor(() => {
-      expect(a.t.runtime.sessions[2]?.sent[0]).toMatch(continued('C', 'D'));
+      expect(a.t.runtime.sessions[2]?.sent[0]).toMatch(continued('c@example.test', 'd@example.test'));
     });
 
     // And at d's: no account is left, so the chat stays and waits.

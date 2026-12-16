@@ -6,7 +6,7 @@ import {
   PermissionDecisionInput,
 } from './api.ts';
 import { AgentEntry, AgentEntryKind, MessageSource, PickupSnapshot } from './agent-entry.ts';
-import { AccountName, Effort, ModelId } from './agent.ts';
+import { AccountRef, Effort, ModelId } from './agent.ts';
 import { BoardEvent, ProjectEvent } from './events.ts';
 import { AskAnswer } from './task.ts';
 import type { AgentId, EntryId, PermissionRequestId, TaskId } from './ids.ts';
@@ -126,7 +126,7 @@ export type InternalMessageInput = z.infer<typeof InternalMessageInput>;
 const RunSettingsInput = z.object({
   model: ModelId,
   effort: Effort,
-  account: AccountName.nullable(),
+  account: AccountRef.nullable(),
 });
 
 /**

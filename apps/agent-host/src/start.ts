@@ -24,6 +24,7 @@ import {
   systemClock,
 } from '@modelboard/core';
 import {
+  STORE_ACCOUNT_EMAILS,
   taskKey,
   type AgentId,
   type ProjectEvent,
@@ -368,6 +369,15 @@ export const startAgentHost = async (
     beforeTurn: (agentId) => autoAccount.beforeTurn(agentId),
     onTurnLimit: (agentId, resetsAt) => autoAccount.onTurnLimit(agentId, resetsAt),
   });
+  // Runner mode is left out: its agent writes are copied to the hub (`enableOutboxCapture`).
+  if (STORE_ACCOUNT_EMAILS && !runner) {
+    try {
+      const moved = await useCases.autoAccount.storeAccountEmails(await accounts.list());
+      if (moved.length > 0) logger.info({ chats: moved.length }, 'stored accounts by login email');
+    } catch (err) {
+      logger.warn({ err }, 'storing accounts by login email failed');
+    }
+  }
   const autoAccount = new AutoAccount({
     repos,
     settings: useCases.settings,

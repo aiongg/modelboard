@@ -227,6 +227,21 @@ export class KyselyAgentRepository implements AgentRepository {
     return rows.map(toEntity);
   }
 
+  async listByAccounts(refs: readonly string[]): Promise<Agent[]> {
+    if (refs.length === 0) return [];
+    const rows = await this.db
+      .selectFrom('agents')
+      .selectAll()
+      .where((eb) => eb.or([eb('account', 'in', refs), eb('fresh_start', 'is not', null)]))
+      .orderBy('created_at')
+      .orderBy('id')
+      .execute();
+    return rows.map(toEntity).filter(
+      (a) => (a.account !== null && refs.includes(a.account)) ||
+        (a.freshStart?.from != null && refs.includes(a.freshStart.from)),
+    );
+  }
+
   async listByStatus(statuses: readonly AgentStatus[]): Promise<Agent[]> {
     if (statuses.length === 0) return [];
     const rows = await this.db
