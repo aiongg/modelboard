@@ -10,7 +10,10 @@ export type RailTarget =
    * task's cards).
    */
   | { readonly kind: 'card'; readonly cardId: ItemId; readonly taskId?: TaskId | undefined }
-  /** Lines of a project file, with the agent's note. Without `from`, the whole file. */
+  /**
+   * Lines of a project file, with the agent's note. Without `from`, the whole file. An empty
+   * `path` is the project's root folder.
+   */
   | {
       readonly kind: 'file';
       readonly path: string;

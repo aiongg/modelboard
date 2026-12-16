@@ -287,6 +287,13 @@
     if (chosen === 'new') router.navigate(taskChatPath(taskId, id), { replace: true });
   }
 
+  /** The project's root folder in the rail; where it already shows on a phone, nothing happens. */
+  function openFiles() {
+    const shown = railNav.current;
+    if (compact && shown?.kind === 'file' && shown.path === '') return;
+    railNav.open({ kind: 'file', path: '' });
+  }
+
   const onKeydown = pinnedNav.keydown(() => ref, resolveBindings(), isMacPlatform());
 
   $effect(() => {
@@ -319,6 +326,7 @@
       onDot={(index: number) => {
         pinnedNav.go(ref, index);
       }}
+      onFiles={openFiles}
       {railToggle}
       {up}
       {compact}

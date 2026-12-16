@@ -4,7 +4,7 @@
   import type { Delivery } from '../../lib/core/transcript.ts';
   import type { ItemChipView } from '../types.ts';
   import IconButton from '../atoms/IconButton.svelte';
-  import ItemChip from './ItemChip.svelte';
+  import AttachmentChip from './AttachmentChip.svelte';
 
   interface Props {
     text: string;
@@ -80,7 +80,7 @@
     <ul class="attachments" aria-label="Attached items">
       {#each attachments as chip (chip.itemId)}
         <li>
-          <ItemChip
+          <AttachmentChip
             {chip}
             onOpen={onOpenItem &&
               (() => {

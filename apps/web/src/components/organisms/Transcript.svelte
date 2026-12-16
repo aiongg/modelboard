@@ -23,6 +23,7 @@
   import Icon from '../atoms/Icon.svelte';
   import Spinner from '../atoms/Spinner.svelte';
   import AssistantText from '../molecules/AssistantText.svelte';
+  import { isImagePath } from '../../lib/core/thumbnails.ts';
   import ImageLightbox from '../molecules/ImageLightbox.svelte';
   import ItemChip from '../molecules/ItemChip.svelte';
   import LiveStatus from '../molecules/LiveStatus.svelte';
@@ -51,6 +52,8 @@
     /** Makes file names in the assistant's text links. */
     linkFile?: (text: string) => FileRef | null;
     onOpenFile?: (ref: FileRef) => void;
+    /** The URL of a project file, for the picture a Read of an image file shows. */
+    imageUrl?: ((path: string) => string) | undefined;
     onRetry?: (messageId: MessageId) => void;
     /** Opens a new chat with the conversation before one of the owner's messages. */
     onFork?: (entryId: EntryId) => void;
@@ -84,6 +87,7 @@
     onOpenItem,
     linkFile,
     onOpenFile,
+    imageUrl,
     onRetry,
     onFork,
     onRewind,
@@ -116,6 +120,15 @@
   const broken = new SvelteSet<string>();
   const showsImage = (chip: ItemChipView): chip is ItemChipView & { image: string } =>
     chip.image !== undefined && !broken.has(chip.image);
+  /** The picture a call shows: the image file a Read opened, when the project holds it. */
+  const toolImage = (name: string, input: unknown): string | null => {
+    if (name !== 'Read' || !linkFile || !imageUrl || typeof input !== 'object' || input === null) {
+      return null;
+    }
+    const target = (input as { file_path?: unknown }).file_path;
+    const ref = typeof target === 'string' ? linkFile(target) : null;
+    return ref && isImagePath(ref.path) ? imageUrl(ref.path) : null;
+  };
   let seenCount = 0;
   let seenSize = 0;
 
@@ -339,6 +352,7 @@
       {running}
       {loadStepEntries}
       onOpenStep={task?.onOpenStep}
+      {toolImage}
     />
   {:else if group.kind === 'written'}
     {@const chips = group.items.flatMap((written) => writtenChip(written) ?? [])}

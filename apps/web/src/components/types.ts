@@ -134,6 +134,8 @@ export interface AgentChatData {
   readonly sentChip: (attached: AttachedItem) => ItemChipView;
   /** The chip for a resource a turn created or changed; null leaves it out. */
   readonly writtenChip: (written: WrittenItem) => ItemChipView | null;
+  /** The URL of a project file, for pictures in the transcript. */
+  readonly imageUrl: (path: string) => string;
   /** Messages sent from this device that the server has not echoed yet. */
   readonly outbox: readonly OutgoingMessage[];
   /** The transcript has been fetched. */
@@ -613,6 +615,8 @@ export interface RailCardRow {
   readonly age: string;
   /** 1 for a card that replaces none. */
   readonly version: number;
+  /** The picture an image card or image file shows in its row; absent for other cards. */
+  readonly image?: string | undefined;
 }
 
 /** A chat of the task in the rail's Chats list. */
