@@ -21,7 +21,7 @@
     <NoticeBar
       text={notice.text}
       error={notice.error}
-      actionLabel={notice.undo ? 'Undo' : undefined}
+      actionLabel={notice.undo ? notice.actionLabel : undefined}
       onAction={() => {
         tasks.undoNotice();
       }}

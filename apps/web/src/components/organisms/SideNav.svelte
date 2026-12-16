@@ -2,18 +2,19 @@
   import Archive from '@lucide/svelte/icons/archive';
   import ChartColumn from '@lucide/svelte/icons/chart-column';
   import House from '@lucide/svelte/icons/house';
+  import Menu from '@lucide/svelte/icons/menu';
   import LogOut from '@lucide/svelte/icons/log-out';
   import Plus from '@lucide/svelte/icons/plus';
   import Search from '@lucide/svelte/icons/search';
   import Settings from '@lucide/svelte/icons/settings';
   import type { ProjectId } from '@modelboard/shared';
-  import type { Component } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { DRAG_SCROLL_ATTR } from '../../lib/actions/boardDrag.ts';
   import { NAV_PIN_ATTR, NAV_PINS_ATTR, NAV_REST_ATTR } from '../../lib/actions/navPinDrop.ts';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
   import TextInput from '../atoms/TextInput.svelte';
+  import OverflowMenu from '../molecules/OverflowMenu.svelte';
   import NavItemRow from '../molecules/NavItemRow.svelte';
   import CardHitRow from '../molecules/CardHitRow.svelte';
   import PassageHitRow from '../molecules/PassageHitRow.svelte';
@@ -23,6 +24,7 @@
     GroupOptionView,
     NavItemView,
     NavPinDragView,
+    MenuRow,
     NavTreeView,
     SearchResultView,
   } from '../types.ts';
@@ -32,8 +34,6 @@
     onBoardPage: boolean;
     /** `navKey` of the task or chat on screen. */
     currentId: string | null;
-    /** The Closed list is on screen. */
-    onClosedPage: boolean;
     query: string;
     onQuery: (query: string) => void;
     /** Text of the search field's shortcut, e.g. "/". */
@@ -65,8 +65,12 @@
     onClosed: () => void;
     onUsage: () => void;
     onSettings: () => void;
-    /** Marks Settings: Claude Code deletes chat history early. */
+    /** Marks Settings, and the menu button: Claude Code deletes chat history early. */
     settingsWarning: boolean;
+    /** Use of the 5-hour plan limit, whole percent; null without a reading. */
+    usagePercent: number | null;
+    /** The plan limits are nearly used up. */
+    usageWarn: boolean;
     onLogOut: () => void;
     /** Makes each row draggable: into or out of the pinned group, or onto the board. */
     dragRow?: ((item: NavItemView) => Attachment<HTMLElement>) | undefined;
@@ -84,7 +88,6 @@
   let {
     onBoardPage,
     currentId,
-    onClosedPage,
     query,
     onQuery,
     searchHint,
@@ -107,12 +110,27 @@
     onUsage,
     onSettings,
     settingsWarning,
+    usagePercent,
+    usageWarn,
     onLogOut,
     dragRow,
     pinDrag = null,
     compact = false,
     searchElement = $bindable(),
   }: Props = $props();
+
+  const menuRows = $derived<MenuRow[]>([
+    { id: 'closed', label: 'Closed tasks', icon: Archive, onSelect: onClosed },
+    { id: 'usage', label: 'Usage', icon: ChartColumn, onSelect: onUsage },
+    {
+      id: 'settings',
+      label: 'Settings',
+      icon: Settings,
+      warning: settingsWarning ? 'Claude Code deletes chat history early' : undefined,
+      onSelect: onSettings,
+    },
+    { id: 'logout', label: 'Log out', icon: LogOut, onSelect: onLogOut },
+  ]);
 
   const searching = $derived(query.trim() !== '');
 
@@ -143,28 +161,6 @@
     drag={dragRow?.(item)}
     touch={compact}
   />
-{/snippet}
-
-{#snippet link(
-  icon: Component,
-  label: string,
-  onclick: () => void,
-  current = false,
-  warning = false,
-)}
-  <button
-    type="button"
-    class="link"
-    class:current
-    aria-current={current ? 'page' : undefined}
-    {onclick}
-  >
-    <span class="link-icon"><Icon {icon} size={compact ? 20 : 16} /></span>
-    <span class="link-label">{label}</span>
-    {#if warning}
-      <span class="warning-dot" title="Claude Code deletes chat history early"></span>
-    {/if}
-  </button>
 {/snippet}
 
 <nav
@@ -199,6 +195,30 @@
       {/if}
       <span class="new" style:--touch-min={compact ? '48px' : undefined}>
         <IconButton icon={Plus} label="New chat" size={compact ? 'md' : 'sm'} onclick={onNew} />
+      </span>
+      <button
+        type="button"
+        class="usage"
+        class:warn={usageWarn}
+        class:touch={compact}
+        title="Plan usage, 5-hour limit"
+        aria-label={usagePercent === null
+          ? 'Usage'
+          : `Usage: ${String(usagePercent)}% of the 5-hour limit`}
+        onclick={onUsage}
+      >
+        <Icon icon={ChartColumn} size={14} />
+        {#if usagePercent !== null}<span>{usagePercent}%</span>{/if}
+      </button>
+      <span class="new" style:--touch-min={compact ? '48px' : undefined}>
+        <OverflowMenu
+          label="Menu"
+          icon={Menu}
+          dot={settingsWarning}
+          rows={menuRows}
+          sheet={compact}
+          width="220px"
+        />
       </span>
     </div>
 
@@ -297,11 +317,6 @@
             <p class="empty">No projects here.</p>
           {/if}
         </div>
-        <hr class="divider" />
-        {@render link(Archive, 'Closed tasks', onClosed, onClosedPage)}
-        {@render link(ChartColumn, 'Usage', onUsage)}
-        {@render link(Settings, 'Settings', onSettings, false, settingsWarning)}
-        {@render link(LogOut, 'Log out', onLogOut)}
       </div>
     {/if}
   </div>
@@ -413,60 +428,31 @@
     flex: none;
   }
 
-  .link {
-    display: flex;
+  .usage {
+    display: inline-flex;
+    flex: none;
     align-items: center;
-    gap: var(--space-2);
-    width: 100%;
-    min-height: 32px;
-    padding: var(--space-1) var(--space-2);
+    gap: var(--space-1);
+    height: var(--control-size-sm);
+    padding: 0 var(--space-2);
     border: 0;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-md);
     background: transparent;
-    color: var(--color-ink);
-    font-size: var(--text-chat);
-    text-align: left;
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
     cursor: pointer;
   }
 
-  .compact .link {
-    min-height: 48px;
+  .usage.touch {
+    height: 48px;
   }
 
-  .link:hover {
+  .usage:hover {
     background: var(--color-surface-hover);
   }
 
-  .link.current {
-    background: var(--color-surface-active);
-  }
-
-  .link-icon {
-    display: inline-flex;
-    flex: none;
-    justify-content: center;
-    width: 16px;
-    color: var(--color-ink-muted);
-  }
-
-  .compact .link-icon {
-    width: 20px;
-  }
-
-  .link-label {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .warning-dot {
-    flex: none;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--color-warning);
+  .usage.warn {
+    color: var(--color-warning);
   }
 
   .lists {

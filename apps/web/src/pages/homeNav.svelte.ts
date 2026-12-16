@@ -33,7 +33,16 @@ export class HomeNav {
       g.kind === 'folder' ? [{ id: g.id, name: g.name }] : [],
     ),
   );
-  readonly #byProject = $derived.by(() => this.#views.itemsByProject(this.#listed()));
+  /** Open items by project: the ones marked "New" first. */
+  readonly #byProject = $derived.by(() => {
+    const fresh = new Set(this.#prefs.freshItems);
+    const byProject = new Map<ProjectId, NavItemView[]>();
+    for (const [id, items] of this.#views.itemsByProject(this.#listed())) {
+      const marked = items.map((i) => (fresh.has(i.id) ? { ...i, isNew: true } : i));
+      byProject.set(id, [...marked.filter((i) => i.isNew), ...marked.filter((i) => !i.isNew)]);
+    }
+    return byProject;
+  });
   readonly pinned: readonly NavItemView[] = $derived.by(() => this.#views.pinned(this.#listed()));
   readonly tree: readonly NavTreeView[] = $derived.by(() =>
     this.#views.treeView(
@@ -68,6 +77,11 @@ export class HomeNav {
 
   setGroup = (id: string): void => {
     this.#prefs.setNavGroup(id);
+  };
+
+  /** The owner opened an item from the list: it is no longer "New". */
+  opened = (key: string): void => {
+    this.#prefs.clearFresh(key);
   };
 
   /** The project the top "+" starts a chat in, given the one on screen. */

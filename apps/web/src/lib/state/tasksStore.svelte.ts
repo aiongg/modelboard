@@ -76,6 +76,8 @@ export interface TaskNotice {
   readonly text: string;
   /** The notice's button; null for a message without one. */
   readonly undo: (() => void) | null;
+  /** The button's text. */
+  readonly actionLabel: string;
   /** Stays until dismissed. */
   readonly error: boolean;
 }
@@ -442,8 +444,18 @@ export class TasksStore {
     this.notice = null;
   }
 
-  #show(notice: Omit<TaskNotice, 'id' | 'error'> & { error?: boolean }): void {
-    this.notice = { error: false, ...notice, id: ++this.#noticeSeq };
+  /** Shows `text` with a button, e.g. "Show", that runs `action`. */
+  notify(text: string, actionLabel: string, action: () => void): void {
+    this.#show({ text, undo: action, actionLabel });
+  }
+
+  #show(
+    notice: Omit<TaskNotice, 'id' | 'error' | 'actionLabel'> & {
+      error?: boolean;
+      actionLabel?: string;
+    },
+  ): void {
+    this.notice = { error: false, actionLabel: 'Undo', ...notice, id: ++this.#noticeSeq };
   }
 
   /** Open tasks under `id`, at any depth. */

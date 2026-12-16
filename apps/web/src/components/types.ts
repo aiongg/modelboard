@@ -64,6 +64,8 @@ export interface MenuRow {
   icon: IconComponent;
   /** Secondary text at the row's end, e.g. the current choice. */
   detail?: string | undefined;
+  /** Marks the row with a warning dot; the text is its tooltip. */
+  warning?: string | undefined;
   /** Replaces the rows, under a Back row; `close` shuts the menu after a pick. */
   submenu?: Snippet<[close: () => void]> | undefined;
   /** Runs after the menu has closed. */
@@ -433,6 +435,8 @@ export interface NavItemView {
   readonly pinned: boolean;
   /** ISO time of the last activity, as Recent orders by. */
   readonly activityAt: string;
+  /** Made outside the shown group and not opened since: marked "New". */
+  readonly isNew?: boolean;
 }
 
 /** A project in the side nav's tree: its row, and its open tasks and chats, newest first. */

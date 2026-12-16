@@ -6,7 +6,7 @@
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
   import Popover from '../atoms/Popover.svelte';
-  import type { MenuRow } from '../types.ts';
+  import type { IconComponent, MenuRow } from '../types.ts';
 
   interface Props {
     /** Accessible name of the button and the menu. */
@@ -18,9 +18,24 @@
     width?: string;
     /** The menu opened, e.g. to refresh what it shows. */
     onOpen?: (() => void) | undefined;
+    /** The button's icon. */
+    icon?: IconComponent;
+    /** Marks the button with a warning dot. */
+    dot?: boolean;
+    /** Which edge of the button the popover lines up with. */
+    align?: 'start' | 'end';
   }
 
-  let { label = 'More', rows, sheet = false, width = '300px', onOpen }: Props = $props();
+  let {
+    label = 'More',
+    rows,
+    sheet = false,
+    width = '300px',
+    onOpen,
+    icon = EllipsisVertical,
+    dot = false,
+    align = 'end',
+  }: Props = $props();
 
   let open = $state(false);
   /** The row whose submenu shows in place of the rows. */
@@ -93,7 +108,8 @@
 
 <span class="overflow" bind:this={anchor} data-drag-ignore data-pan-ignore>
   <IconButton
-    icon={EllipsisVertical}
+    {icon}
+    {dot}
     {label}
     size="sm"
     active={open}
@@ -104,7 +120,7 @@
       else show();
     }}
   />
-  <Popover {open} {anchor} align="end" {width} {label} {sheet} onClose={close}>
+  <Popover {open} {anchor} {align} {width} {label} {sheet} onClose={close}>
     <div class="body" class:sheet bind:this={body} role="presentation" onkeydown={onKeydown}>
       {#if step?.submenu}
         <button type="button" class="row" onclick={back}>
@@ -127,6 +143,7 @@
             >
               <Icon icon={row.icon} size={iconSize} />
               <span class="label">{row.label}</span>
+              {#if row.warning}<span class="warning" title={row.warning}></span>{/if}
               {#if row.detail}<span class="detail">{row.detail}</span>{/if}
               {#if row.submenu}<Icon icon={ChevronRight} size={iconSize} />{/if}
             </button>
@@ -156,6 +173,10 @@
   .body.sheet {
     padding: 0;
     overflow: visible;
+  }
+
+  .sheet .row {
+    min-height: 48px;
   }
 
   .rows {
@@ -192,6 +213,14 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .warning {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--color-warning);
   }
 
   .detail {

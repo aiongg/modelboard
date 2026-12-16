@@ -60,6 +60,7 @@
   {/if}
   <ProjectKey projectKey={item.projectKey} color={item.color} path={item.path} />
   <span class="title">{item.title}</span>
+  {#if item.isNew}<span class="new">New</span>{/if}
   {#if item.machineName}<span class="machine">{item.machineName}</span>{/if}
   {#if item.pinned}
     <span class="pin" title="Pinned" role="img" aria-label="Pinned">
@@ -72,6 +73,16 @@
 </button>
 
 <style>
+  .new {
+    flex: none;
+    padding: 0 var(--space-1);
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+    color: var(--color-accent);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+  }
+
   .row {
     display: flex;
     flex-wrap: wrap;

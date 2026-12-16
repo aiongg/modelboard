@@ -68,6 +68,7 @@
   import { HomeNav } from './homeNav.svelte.ts';
   import { TaskNavViews } from './taskNavViews.ts';
   import TaskPage from './TaskPage.svelte';
+  import { loadNavUsage, navUsage } from './navUsage.ts';
   import UsagePage from './UsagePage.svelte';
 
   const auth = getAuthStore();
@@ -90,6 +91,19 @@
   });
 
   const page = $derived(pageRouteOf(router));
+  // The usage badge in the nav's top bar.
+  let now = $state(Date.now());
+  $effect(() => {
+    loadNavUsage(settings, machines);
+    const timer = setInterval(() => {
+      now = Date.now();
+      loadNavUsage(settings, machines);
+    }, 60_000);
+    return () => {
+      clearInterval(timer);
+    };
+  });
+  const usage = $derived(navUsage(settings, now));
   const retentionWarnings = $derived([
     ...retentionWarningsFor(settings.retention, settings.accounts),
     ...machines.list.flatMap((m) => {
@@ -178,6 +192,7 @@
   });
 
   function open(item: NavItemView) {
+    homeNav.opened(item.id);
     router.navigate(item.ref.kind === 'task' ? taskPath(item.ref.id) : chatViewPath(item.ref.id));
   }
 
@@ -283,7 +298,6 @@
     bind:searchElement
     onBoardPage={page.kind === 'home'}
     {currentId}
-    onClosedPage={page.kind === 'closed'}
     {query}
     onQuery={(next: string) => {
       query = next;
@@ -322,6 +336,8 @@
       router.navigate(settingsPath(null));
     }}
     settingsWarning={retentionWarnings.length > 0}
+    usagePercent={usage?.percent ?? null}
+    usageWarn={usage?.warn ?? false}
     onLogOut={() => {
       void auth.logout();
     }}

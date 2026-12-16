@@ -17,6 +17,7 @@
     getProjectsStore,
     getRouter,
     getSettingsStore,
+    getProjectFoldersStore,
     getTasksStore,
     getTextDrafts,
   } from '../lib/state/context.ts';
@@ -24,6 +25,8 @@
     NEW_CHAT_SCREEN_CONFIG_KEY,
     NEW_CHAT_SCREEN_DRAFT_KEY,
   } from '../lib/state/textDrafts.svelte.ts';
+  import { createdOutsideGroup, revealProject } from '../lib/core/newItemNotice.ts';
+  import { navKey } from '../lib/state/tasksStore.svelte.ts';
   import {
     parseChatConfig,
     saveTodo,
@@ -57,6 +60,7 @@
   const slots = getBoardSlotsStore();
   const drafts = getTextDrafts();
   const devicePrefs = getDevicePrefsStore();
+  const projectFolders = getProjectFoldersStore();
   const views = new TaskNavViews(tasks, projects, slots);
 
   $effect(() => {
@@ -182,10 +186,26 @@
     );
   };
 
+  /**
+   * A task or chat made in a project the nav's group does not show: marks it "New" and offers
+   * to show it.
+   */
+  function noteCreated(key: string, project: ProjectId) {
+    const primary = projects.primaryOf(project);
+    const view = projectFolders.view;
+    if (!createdOutsideGroup(view, devicePrefs.navGroup, primary)) return;
+    devicePrefs.markFresh(key);
+    tasks.notify(`Created in ${projects.displayOf(primary)?.key ?? 'another project'}`, 'Show', () => {
+      const { group, open } = revealProject(view, primary);
+      devicePrefs.setNavGroup(group);
+      for (const row of open) devicePrefs.setNavNodeOpen(row, true);
+    });
+  }
+
   function send(text: string): boolean {
     if (folder === null || text.trim() === '') return false;
     const target = startFromScreen(
-      { boards, tasks, agents, slots },
+      { boards, tasks, agents, slots, onCreated: (key) => { noteCreated(key, folder); } },
       { folder, task, slot: choice.slot },
       text,
       { model: config.model, effort: config.effort, account },
@@ -200,6 +220,7 @@
   function saveAsTodo(text: string): boolean {
     if (folder === null || task !== 'new' || text.trim() === '') return false;
     const id = saveTodo({ tasks, slots }, folder, text, choice.slot);
+    noteCreated(navKey('task', id), folder);
     clearDraft();
     router.navigate(taskPath(id), { replace: true });
     return true;
