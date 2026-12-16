@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { AccountName, AccountSwitchPlan } from '@modelboard/shared';
+  import type { AccountRef, AccountSwitchPlan } from '@modelboard/shared';
   import type { PickerAccount } from '../../lib/core/accounts.ts';
   import { accountSwitchPreview, switchTargetLabel } from '../../lib/core/accountSwitch.ts';
   import Button from '../atoms/Button.svelte';
@@ -17,12 +17,9 @@
     blocked?: string | null | undefined;
     /** The settings' context size above which a moved chat starts fresh; the field starts there. */
     handoffAboveTokens: number;
-    preview: (
-      account: AccountName | null,
-      handoffAboveTokens: number,
-    ) => Promise<AccountSwitchPlan>;
+    preview: (account: AccountRef | null, handoffAboveTokens: number) => Promise<AccountSwitchPlan>;
     onApply: (
-      account: AccountName | null,
+      account: AccountRef | null,
       label: string,
       handoffAboveTokens: number,
       plan: AccountSwitchPlan,
@@ -42,11 +39,11 @@
   const THRESHOLD_DEBOUNCE_MS = 400;
   const fieldId = $props.id();
 
-  let account = $state<AccountName | null>(null);
+  let account = $state<AccountRef | null>(null);
   // svelte-ignore state_referenced_locally
   let thresholdK = $state(String(handoffAboveTokens / 1000));
   let loaded = $state.raw<{
-    account: AccountName | null;
+    account: AccountRef | null;
     tokens: number;
     plan: AccountSwitchPlan;
   } | null>(null);
@@ -63,7 +60,7 @@
   );
 
   // A new account asks at once; typing in the threshold waits for a pause.
-  let askedFor: AccountName | null | undefined;
+  let askedFor: AccountRef | null | undefined;
   let seq = 0;
   $effect(() => {
     const target = account;

@@ -150,6 +150,81 @@ describe('switchAccount', () => {
   });
 });
 
+describe('accounts by login email', () => {
+  const B = 'b@example.test';
+  const LOGINS = [
+    { name: 'b', label: 'b', identity: B, signedIn: true, active: false },
+    { name: 'c', label: 'c', identity: null, signedIn: true, active: false },
+  ];
+  const withLogins = () =>
+    makeUseCases({
+      ...t.deps,
+      accounts: { list: () => Promise.resolve(LOGINS), configDir: () => Promise.resolve('/x') },
+    });
+
+  it('finds a chat stored by name on the login it is switched to by email', async () => {
+    const logins = withLogins();
+    const root = await create('Root');
+    const onB = await chat(root.id, { account: 'b' });
+    const back = await chat(root.id, {
+      ...large,
+      account: 'c',
+      freshStart: { from: 'b', handOff: false },
+    });
+    const input = { id: crypto.randomUUID(), account: B, handoffAboveTokens: 80_000 };
+    const { plan } = await logins.taskSessions.switchAccount(root.id, input);
+    expect(plan).toMatchObject({ already: [onB.id], switch: [back.id] });
+    expect(await stored(back.id)).toEqual({ account: B, freshStart: null });
+    await expect(
+      logins.taskSessions.switchAccount(root.id, {
+        ...input,
+        id: crypto.randomUUID(),
+        account: 'nobody@example.test',
+      }),
+    ).rejects.toThrow('There is no account');
+  });
+
+  it('rewrites this computer’s names to emails, leaving unknown logins and other machines', async () => {
+    const logins = withLogins();
+    const root = await create('Root');
+    const onB = await chat(root.id, { account: 'b' });
+    const onC = await chat(root.id, { account: 'c' });
+    const moved = await chat(root.id, { account: 'c', freshStart: { from: 'b', handOff: true } });
+    const hub = await useCases.projects.getProject(projectId);
+    const macId = newProjectId();
+    await t.deps.repos.projects.insert({
+      ...hub,
+      id: macId,
+      path: '/mac/proj',
+      key: 'MC',
+      taskKey: 'MC',
+      machineId: 'mac',
+    });
+    const onMac = await chat(null, { projectId: macId, account: 'b' });
+    await useCases.settings.updateSettings({
+      defaultAccount: 'b',
+      accountLabels: { b: 'Work', c: 'Other' },
+    });
+
+    const changed = await logins.autoAccount.storeAccountEmails(LOGINS);
+    expect(changed.map((a) => a.id).toSorted()).toEqual([onB.id, moved.id].toSorted());
+    expect(await stored(onB.id)).toEqual({ account: B, freshStart: null });
+    expect(await stored(onC.id)).toEqual({ account: 'c', freshStart: null });
+    expect(await stored(moved.id)).toEqual({
+      account: 'c',
+      freshStart: { from: B, handOff: true },
+    });
+    expect(await stored(onMac.id)).toEqual({ account: 'b', freshStart: null });
+    expect(await useCases.settings.getSettings()).toMatchObject({
+      defaultAccount: B,
+      accountLabels: { [B]: 'Work', c: 'Other' },
+    });
+
+    // A repeat changes nothing.
+    expect(await logins.autoAccount.storeAccountEmails(LOGINS)).toEqual([]);
+  });
+});
+
 describe('switchAccount on a full account', () => {
   it('starts the main chat fresh instead of handing off on its full account', async () => {
     const full = makeUseCases({

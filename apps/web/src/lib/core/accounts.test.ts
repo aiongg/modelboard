@@ -1,6 +1,6 @@
 import type { Account } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
-import { accountChoices, accountLabel, withMissingLogins } from './accounts.ts';
+import { accountChoices, accountLabel, isPicked, withMissingLogins } from './accounts.ts';
 
 const account = (name: string, active: boolean, identity: string | null = null): Account => ({
   name,
@@ -56,10 +56,22 @@ describe('logins across machines', () => {
     expect(rows.map((r) => r.name)).toEqual(['c', 'acct-c']);
   });
 
-  it('falls back to the name when the email is unknown', () => {
+  it('shows an account whose email is unknown as an unknown login, picked by its name', () => {
     const rows = [account('work', true)];
-    expect(accountChoices(rows, false)[0]?.label).toBe('work');
+    expect(accountChoices(rows, false, true)[0]).toMatchObject({
+      label: 'Unknown login (work)',
+      value: 'work',
+    });
     expect(accountLabel(rows, 'work')).toBe('work');
     expect(accountLabel([account('a', true, 'a@example.test')], null)).toBe('a@example.test');
+  });
+
+  it('picks by login email once emails are stored, and finds a chat stored by name', () => {
+    const m2 = [account('c', true, 'a@example.test'), account('d', false)];
+    const choices = accountChoices(m2, false, true);
+    expect(choices.map((c) => c.value)).toEqual(['a@example.test', 'd']);
+    expect(accountLabel(m2, 'A@example.test')).toBe('a@example.test');
+    // A chat on m2 stored by its earlier name shows as picked on the email's row.
+    expect(choices.map((c) => isPicked(c, 'c', m2))).toEqual([true, false]);
   });
 });

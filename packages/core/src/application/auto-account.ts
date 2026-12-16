@@ -1,5 +1,13 @@
-import { accountSwitchMove } from '@modelboard/shared';
-import type { AccountName, AccountSwitchMove, Agent, AgentId, Settings } from '@modelboard/shared';
+import { accountRefOf, accountSwitchMove } from '@modelboard/shared';
+import type {
+  Account,
+  AccountName,
+  AccountRef,
+  AccountSwitchMove,
+  Agent,
+  AgentId,
+  Settings,
+} from '@modelboard/shared';
 import { NotFoundError } from '../domain/errors.ts';
 import { applyAccountMove } from './account-switch.ts';
 import type { CoreDeps } from './deps.ts';
@@ -20,12 +28,13 @@ export const makeAutoAccountUseCases = ({
   clock,
   events,
   boardEvents,
-}: Pick<CoreDeps, 'tx' | 'clock' | 'events' | 'boardEvents'>) => ({
+  accounts,
+}: Pick<CoreDeps, 'tx' | 'clock' | 'events' | 'boardEvents' | 'accounts'>) => ({
   /**
    * Makes `account` the default while the automatic account is on; the settings as stored, or
    * null when nothing changed.
    */
-  setAutoAccount: async (account: AccountName): Promise<Settings | null> => {
+  setAutoAccount: async (account: AccountRef): Promise<Settings | null> => {
     const saved = await tx.run(async (r) => {
       const settings = await r.settings.get();
       if (!settings.autoAccount || settings.defaultAccount === account) return null;
@@ -43,13 +52,15 @@ export const makeAutoAccountUseCases = ({
    */
   moveAgentAccount: async (
     id: AgentId,
-    target: AccountName,
+    target: AccountRef,
     handoffAboveTokens: number,
   ): Promise<MovedAgent> => {
+    // Read before the transaction: it runs `claude-account`.
+    const list = await accounts.list();
     const moved = await tx.run(async (r) => {
       const before = await r.agents.findById(id);
       if (!before) throw new NotFoundError('agent', id);
-      const move = accountSwitchMove(before, target, handoffAboveTokens, true, false);
+      const move = accountSwitchMove(before, target, handoffAboveTokens, true, false, list);
       const after = await applyAccountMove(r, before, move, target, clock.now());
       return { before, after, move };
     });
@@ -57,6 +68,67 @@ export const makeAutoAccountUseCases = ({
       events.publish(moved.after.projectId, { type: 'agent.upserted', agent: moved.after });
     }
     return moved;
+  },
+
+  /**
+   * Rewrites this computer's stored account names to login emails (`STORE_ACCOUNT_EMAILS`), by
+   * `list`, its accounts: the chats of its own projects (`account`, `freshStart.from`) and its
+   * settings (`defaultAccount`, `accountLabels` keys, where a label kept by email wins). A name
+   * whose account has no known login stays. Safe to repeat; the chats it changed.
+   */
+  storeAccountEmails: async (list: readonly Account[]): Promise<Agent[]> => {
+    const emailOf = new Map<AccountName, AccountRef>();
+    for (const a of list) {
+      const ref = accountRefOf(a, true);
+      if (ref !== a.name) emailOf.set(a.name, ref);
+    }
+    if (emailOf.size === 0) return [];
+    const swap = (ref: AccountRef | null): AccountRef | null =>
+      ref === null ? null : (emailOf.get(ref) ?? ref);
+    const result = await tx.run(async (r) => {
+      const found = await r.agents.listByAccounts([...emailOf.keys()]);
+      const machines = await r.agents.machineOf(found.map((a) => a.id));
+      const now = clock.now();
+      const changed: Agent[] = [];
+      for (const agent of found) {
+        // A paired machine's chats use that machine's accounts.
+        if (machines.get(agent.id) !== null) continue;
+        const account = swap(agent.account);
+        const freshStart =
+          agent.freshStart === null
+            ? null
+            : { ...agent.freshStart, from: swap(agent.freshStart.from) };
+        if (account !== agent.account) {
+          await r.agents.updateConfig(agent.id, { ...agent, account }, now);
+        }
+        if (freshStart?.from !== agent.freshStart?.from) {
+          await r.agents.setFreshStart(agent.id, freshStart, now);
+        }
+        changed.push({ ...agent, account, freshStart, updatedAt: now });
+      }
+      const settings = await r.settings.get();
+      const labels: Record<string, string> = {};
+      const renamed: [string, string][] = [];
+      for (const [key, label] of Object.entries(settings.accountLabels)) {
+        const email = emailOf.get(key);
+        if (email === undefined) labels[key] = label;
+        else renamed.push([email, label]);
+      }
+      for (const [email, label] of renamed) labels[email] ??= label;
+      const next: Settings = {
+        ...settings,
+        defaultAccount: swap(settings.defaultAccount),
+        accountLabels: labels,
+      };
+      const settingsChanged = next.defaultAccount !== settings.defaultAccount || renamed.length > 0;
+      if (settingsChanged) await r.settings.save(next);
+      return { changed, settingsChanged };
+    });
+    for (const agent of result.changed) {
+      events.publish(agent.projectId, { type: 'agent.upserted', agent });
+    }
+    if (result.settingsChanged) boardEvents.publishBoard({ type: 'settings.changed' });
+    return result.changed;
   },
 
   /**

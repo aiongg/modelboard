@@ -3,7 +3,7 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { NotFoundError } from '@modelboard/core';
 import type { TranscriptReader } from '@modelboard/core';
 import {
-  AccountName,
+  AccountRef,
   AgentId,
   EntryId,
   HostEvent,
@@ -182,7 +182,7 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
       const body: ListCommandsResponse = {
         commands: await deps.slashCommands(
           cwd,
-          account === null ? null : parse(AccountName, account),
+          account === null ? null : parse(AccountRef, account),
         ),
       };
       sendJson(res, 200, body);

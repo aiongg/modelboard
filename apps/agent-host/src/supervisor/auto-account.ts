@@ -6,15 +6,20 @@ import type {
   SettingsUseCases,
 } from '@modelboard/core';
 import {
+  accountRefOf,
   accountTitle,
   accountUsable,
   chooseAccount,
   newMessageId,
   quotaFull,
+  resolveAccountRef,
+  sameAccount,
 } from '@modelboard/shared';
 import type {
+  Account,
   AccountCandidate,
   AccountName,
+  AccountRef,
   Agent,
   AgentId,
   AgentStatus,
@@ -56,9 +61,13 @@ export interface AutoAccountDeps {
   checkMs?: number;
 }
 
-/** This computer's accounts as they stand now, for the automatic account's decisions. */
+/**
+ * This computer's accounts as they stand now, for the automatic account's decisions. Accounts are
+ * by their name here; stored references are resolved against `accounts` (`resolveAccountRef`).
+ */
 interface Snapshot {
   settings: Settings;
+  accounts: Account[];
   candidates: AccountCandidate[];
   /** The account `claude-account` reports as active, which chats without one use. */
   active: AccountName | null;
@@ -135,7 +144,7 @@ export class AutoAccount {
     const project = await this.#d.repos.projects.findById(agent.projectId);
     if (project?.machineId !== null) return;
     const before = await this.#snapshot(settings);
-    const account = agent.account ?? before.active;
+    const account = nameOf(before, agent.account);
     if (account === null) return;
     this.#limited.set(account, {
       at: before.now,
@@ -178,8 +187,10 @@ export class AutoAccount {
     const project = await this.#d.repos.projects.findById(agent.projectId);
     if (project?.machineId !== null) return false;
     const snapshot = await this.#snapshot(settings);
-    const account =
-      (agent.freshStart === null ? agent.account : agent.freshStart.from) ?? snapshot.active;
+    const account = nameOf(
+      snapshot,
+      agent.freshStart === null ? agent.account : agent.freshStart.from,
+    );
     return account !== null && this.#fullForChats(account, snapshot);
   }
 
@@ -196,8 +207,14 @@ export class AutoAccount {
 
   async #keepDefault(snapshot: Snapshot): Promise<void> {
     const { settings, current } = snapshot;
-    if (!settings.autoAccount || current === null || current === settings.defaultAccount) return;
-    await this.#d.autoAccount.setAutoAccount(current);
+    if (
+      !settings.autoAccount ||
+      current === null ||
+      sameAccount(snapshot.accounts, current, settings.defaultAccount)
+    ) {
+      return;
+    }
+    await this.#d.autoAccount.setAutoAccount(refOf(snapshot, current));
     this.#d.logger.info({ account: current }, 'automatic account changed');
   }
 
@@ -213,7 +230,7 @@ export class AutoAccount {
   #moveOf(agent: Agent, snapshot: Snapshot): Move | null {
     const { settings, current, now } = snapshot;
     if (!settings.autoAccount) return null;
-    const from = agent.account ?? snapshot.active;
+    const from = nameOf(snapshot, agent.account);
     if (from === null || current === null || current === from) return null;
     if (!this.#fullForChats(from, snapshot)) return null;
     const next = snapshot.candidates.find((c) => c.account === current);
@@ -231,7 +248,7 @@ export class AutoAccount {
   async #apply(agentId: AgentId, move: Move, snapshot: Snapshot): Promise<boolean> {
     const moved = await this.#d.autoAccount.moveAgentAccount(
       agentId,
-      move.to,
+      refOf(snapshot, move.to),
       snapshot.settings.handoffAboveTokens,
     );
     if (moved.move === 'already' || moved.move === 'other_machine') return false;
@@ -268,10 +285,19 @@ export class AutoAccount {
     const candidates = accounts.flatMap((a): AccountCandidate[] => {
       const q = readings.get(a.name);
       if (a.signedIn === false || (q?.accountUuid == null && q?.reading == null)) return [];
-      return [{ account: a.name, signedIn: true, reading: q.reading, limited: false }];
+      return [
+        {
+          account: a.name,
+          identity: a.identity,
+          signedIn: true,
+          reading: q.reading,
+          limited: false,
+        },
+      ];
     });
     const partial = {
       settings,
+      accounts,
       active: accounts.find((a) => a.active)?.name ?? null,
       labels: new Map(accounts.map((a) => [a.name, accountTitle(a)])),
       now,
@@ -280,7 +306,14 @@ export class AutoAccount {
     return {
       ...partial,
       candidates: withLimits,
-      current: chooseAccount(withLimits, settings.defaultAccount, settings.newChatFullPercent, now),
+      current: chooseAccount(
+        withLimits,
+        settings.defaultAccount === null
+          ? null
+          : resolveAccountRef(accounts, settings.defaultAccount),
+        settings.newChatFullPercent,
+        now,
+      ),
     };
   }
 
@@ -308,3 +341,13 @@ export class AutoAccount {
 
 const label = (snapshot: Snapshot, account: AccountName): string =>
   snapshot.labels.get(account) ?? account;
+
+/** The name of the account `ref` (null: the active one) points at here; null if none. */
+const nameOf = (snapshot: Snapshot, ref: AccountRef | null): AccountName | null =>
+  ref === null ? snapshot.active : resolveAccountRef(snapshot.accounts, ref);
+
+/** What a write stores for the account named `name` (`accountRefOf`). */
+const refOf = (snapshot: Snapshot, name: AccountName): AccountRef => {
+  const account = snapshot.accounts.find((a) => a.name === name);
+  return account === undefined ? name : accountRefOf(account);
+};

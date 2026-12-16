@@ -1,4 +1,4 @@
-import { applySettingsPatch } from '@modelboard/shared';
+import { accountLabelOf, applySettingsPatch } from '@modelboard/shared';
 import type { Account, QuotaResponse, Settings, UpdateSettingsPatch } from '@modelboard/shared';
 import type { CoreDeps } from './deps.ts';
 import { readQuota } from './quota.ts';
@@ -19,7 +19,7 @@ export const makeSettingsUseCases = ({ repos, tx, boardEvents, accounts, quota }
   /** Each account under its display name, when one is set. */
   listAccounts: async (): Promise<Account[]> => {
     const [list, settings] = await Promise.all([accounts.list(), repos.settings.get()]);
-    return list.map((a) => ({ ...a, label: settings.accountLabels[a.name] ?? a.label }));
+    return list.map((a) => ({ ...a, label: accountLabelOf(settings.accountLabels, a) ?? a.label }));
   },
 
   /** Plan usage per account; an account whose folder can't be found has no reading. */

@@ -9,7 +9,7 @@ import {
   TASK_SIGNALS_PROTOCOL,
 } from '@modelboard/shared';
 import type {
-  AccountName,
+  AccountRef,
   Agent,
   AgentId,
   AskAnswer,
@@ -35,7 +35,7 @@ export interface NextTaskSession {
   effort: Effort;
   handoffFrom: AgentId;
   /** Absent: the account of the session it takes over from. Null: the active account. */
-  account?: AccountName | null;
+  account?: AccountRef | null;
   /** Added to the new session's first message. */
   note?: string;
 }

@@ -1,5 +1,6 @@
 <script lang="ts">
   import CircleUserRound from '@lucide/svelte/icons/circle-user-round';
+  import { sameAccount } from '@modelboard/shared';
   import type { Agent, AgentConfigFields } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
@@ -65,7 +66,7 @@
     blocked={accountsBlocked}
     onPick={(account: string | null) => {
       close();
-      if (account !== agent.account) onConfigure?.({ account });
+      if (!sameAccount(accounts, account, agent.account)) onConfigure?.({ account });
     }}
   />
 {/snippet}

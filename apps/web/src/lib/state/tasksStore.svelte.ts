@@ -8,7 +8,7 @@ import {
   newMessageId,
   newTaskId,
   TASK_TITLE_MAX,
-  type AccountName,
+  type AccountRef,
   type AccountSwitchPlan,
   type AccountSwitchResponse,
   type Agent,
@@ -519,7 +519,7 @@ export class TasksStore {
   /** What moving the open chats of the task and its sub-tasks to `account` would do. */
   previewAccountSwitch(
     id: TaskId,
-    account: AccountName | null,
+    account: AccountRef | null,
     handoffAboveTokens: number,
   ): Promise<AccountSwitchPlan> {
     return this.#deps.gateway.previewAccountSwitch(id, account, handoffAboveTokens);
@@ -531,7 +531,7 @@ export class TasksStore {
    */
   switchAccount(
     id: TaskId,
-    account: AccountName | null,
+    account: AccountRef | null,
     label: string,
     handoffAboveTokens: number,
     plan: AccountSwitchPlan,

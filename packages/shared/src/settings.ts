@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { AccountLabel } from './accounts.ts';
-import { AccountName, Effort, EFFORTS, ModelId } from './agent.ts';
+import { AccountName, AccountRef, Effort, EFFORTS, ModelId } from './agent.ts';
 import { WindowSize } from './board-item.ts';
 import { ProjectId } from './ids.ts';
 import { ProjectLink } from './project.ts';
@@ -61,7 +61,7 @@ const SettingsFields = z.object({
   defaultModel: ModelId,
   defaultEffort: Effort,
   /** Null: use whichever account `claude-account` reports as active. */
-  defaultAccount: AccountName.nullable(),
+  defaultAccount: AccountRef.nullable(),
   /**
    * The agent host keeps `defaultAccount` on the account `chooseAccount` picks, and moves a chat
    * whose account is full (`chatFullPercent`) to it at the chat's next turn.
@@ -106,8 +106,8 @@ const SettingsFields = z.object({
   windowSize: WindowSize,
   /** The most columns of code "fit width" makes room for. */
   codeWidth: CodeWidth,
-  /** Display names of this machine's Claude accounts, by account name. */
-  accountLabels: z.record(AccountName, AccountLabel),
+  /** Display names of this machine's Claude accounts, by login email or account name. */
+  accountLabels: z.record(AccountRef, AccountLabel),
   /** Manual project grouping, by project id; kept on the hub and read for every machine. */
   projectLinks: z.record(ProjectId, ProjectLink),
 });
@@ -121,7 +121,7 @@ export const Settings = SettingsFields.extend({
   chatFullPercent: z.number().min(1).max(100).default(99),
   handoffAboveTokens: z.number().int().min(0).default(200_000),
   codeWidth: CodeWidth.default('100'),
-  accountLabels: z.record(AccountName, AccountLabel).default({}),
+  accountLabels: z.record(AccountRef, AccountLabel).default({}),
   projectLinks: z.record(ProjectId, ProjectLink).default({}),
 });
 export type Settings = z.infer<typeof Settings>;
@@ -151,7 +151,7 @@ export const DEFAULT_SETTINGS: Settings = {
  */
 export const UpdateSettingsPatch = SettingsFields.partial()
   .extend({
-    accountLabels: z.record(AccountName, AccountLabel.nullable()).optional(),
+    accountLabels: z.record(AccountRef, AccountLabel.nullable()).optional(),
     projectLinks: z.record(ProjectId, ProjectLink.nullable()).optional(),
   })
   .strict()

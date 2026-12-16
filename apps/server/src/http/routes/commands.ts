@@ -1,6 +1,6 @@
 import type { ProjectUseCases } from '@modelboard/core';
 import type { ListCommandsResponse } from '@modelboard/shared';
-import { AccountName, ProjectId } from '@modelboard/shared';
+import { AccountRef, ProjectId } from '@modelboard/shared';
 import { Router } from 'express';
 import type { RequestHandler } from 'express';
 import type { AgentHostClient } from '../../agent-host/client.ts';
@@ -25,7 +25,7 @@ export const commandsRouter = (
     const response: ListCommandsResponse = {
       commands: await host.listCommands(
         path,
-        account === undefined ? null : parseWith(AccountName, account),
+        account === undefined ? null : parseWith(AccountRef, account),
       ),
     };
     res.set('Cache-Control', 'no-store').json(response);

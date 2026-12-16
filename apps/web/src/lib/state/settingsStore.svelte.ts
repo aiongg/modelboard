@@ -1,10 +1,14 @@
 import {
+  accountLabelOf,
   accountTitle,
   applySettingsPatch,
   DEFAULT_SETTINGS,
   FALLBACK_MODELS,
+  findAccount,
+  resolveAccountRef,
   type Account,
   type AccountQuota,
+  type AccountRef,
   type MachineId,
   type ModelOption,
   type Settings,
@@ -31,7 +35,8 @@ export interface MachineSettings {
 const withLabels = (
   accounts: readonly Account[],
   labels: Settings['accountLabels'],
-): readonly Account[] => accounts.map((a) => ({ ...a, label: labels[a.name] ?? a.name }));
+): readonly Account[] =>
+  accounts.map((a) => ({ ...a, label: accountLabelOf(labels, a) ?? a.name }));
 
 /** Quota is asked for at most this often per instance. */
 const QUOTA_MIN_INTERVAL_MS = 30_000;
@@ -198,10 +203,10 @@ export class SettingsStore {
     return this.#machines.get(machine) ?? UNKNOWN_MACHINE;
   }
 
-  /** What the owner calls `name` on `machine`: its login email, else the name. */
-  accountTitle(machine: MachineId | null, name: string): string {
-    const found = this.of(machine).accounts.find((a) => a.name === name);
-    return found === undefined ? name : accountTitle(found);
+  /** What the owner calls `account` on `machine`: its login email, else the name. */
+  accountTitle(machine: MachineId | null, account: AccountRef): string {
+    const found = findAccount(this.of(machine).accounts, account);
+    return found === undefined ? account : accountTitle(found);
   }
 
   /** `accountTitle` for a name whose machine is not known: the first instance that lists it. */
@@ -241,8 +246,9 @@ export class SettingsStore {
    * The freshest plan usage of `account` on `machine` (`null`: this instance), read on whichever
    * instance has the same account; null until one has.
    */
-  quota(machine: MachineId | null, account: string): SharedReading | null {
-    return this.#sharedQuota.get(quotaKey(machine, account)) ?? null;
+  quota(machine: MachineId | null, account: AccountRef): SharedReading | null {
+    const name = resolveAccountRef(this.of(machine).accounts, account) ?? account;
+    return this.#sharedQuota.get(quotaKey(machine, name)) ?? null;
   }
 
   /** Asks each instance on its own, so an offline or slow one holds up none of the others. */

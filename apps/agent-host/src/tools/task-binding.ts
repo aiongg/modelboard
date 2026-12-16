@@ -9,7 +9,7 @@ import type {
 } from '@modelboard/core';
 import { newAgentId, newMessageId, TASK_TOOL_NAMES } from '@modelboard/shared';
 import type {
-  AccountName,
+  AccountRef,
   Agent,
   AgentId,
   Effort,
@@ -50,7 +50,7 @@ export interface SessionOptions {
   effort?: Effort | undefined;
   handoffFrom?: AgentId | undefined;
   /** Null: the active account. */
-  account?: AccountName | null | undefined;
+  account?: AccountRef | null | undefined;
   note?: string | undefined;
 }
 

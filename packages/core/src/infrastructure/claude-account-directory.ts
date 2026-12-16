@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { AccountName, NewAccountName } from '@modelboard/shared';
-import type { Account } from '@modelboard/shared';
+import { AccountName, isLoginEmail, NewAccountName, resolveAccountRef } from '@modelboard/shared';
+import type { Account, AccountRef } from '@modelboard/shared';
 import { InvalidInputError, NotFoundError, UnavailableError } from '../domain/errors.ts';
 import type { AccountAdmin, AccountDirectory } from '../domain/ports.ts';
 
@@ -130,7 +130,23 @@ export class ClaudeAccountDirectory implements AccountDirectory, AccountAdmin {
     this.#dirs.clear();
   }
 
-  configDir(name: string): Promise<string> {
+  /** The name of this machine's account `ref` points at (`resolveAccountRef`); null if none. */
+  async resolve(ref: AccountRef): Promise<AccountName | null> {
+    return resolveAccountRef(await this.list(), ref);
+  }
+
+  /**
+   * A name is looked up directly, so a name `names` leaves out still finds its folder; an email
+   * goes through `resolve`.
+   */
+  async configDir(ref: AccountRef): Promise<string> {
+    if (!isLoginEmail(ref)) return this.#dirOf(ref);
+    const name = await this.resolve(ref);
+    if (name === null) throw new NotFoundError('account', ref);
+    return this.#dirOf(name);
+  }
+
+  #dirOf(name: string): Promise<string> {
     const cached = this.#dirs.get(name);
     if (this.#fresh(cached)) return cached.value;
     const value = this.#loadDir(name);

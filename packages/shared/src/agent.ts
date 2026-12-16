@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import { sameAccount } from './account-ref.ts';
 import { AgentId, EntryId, ItemId, ProjectId, RewindId, TaskId } from './ids.ts';
+import type { Account } from './settings.ts';
 import { Timestamp } from './timestamps.ts';
 
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
@@ -27,6 +29,18 @@ export const AccountName = z
   .max(64)
   .regex(/^[A-Za-z0-9._-]+$/);
 export type AccountName = z.infer<typeof AccountName>;
+
+/**
+ * Which account an agent or setting uses: a login email (it has an '@'), or an account's name on
+ * the machine that runs it. Each machine's agent host resolves it to one of its own accounts
+ * (`resolveAccountRef`). Names are what releases before emails stored and their workers send.
+ */
+export const AccountRef = z
+  .string()
+  .min(1)
+  .max(254)
+  .regex(/^(?:[A-Za-z0-9._-]{1,64}|[^\s@]+@[^\s@]+)$/);
+export type AccountRef = z.infer<typeof AccountRef>;
 
 export const AGENT_TITLE_MAX = 200;
 export const AgentTitle = z.string().trim().min(1).max(AGENT_TITLE_MAX);
@@ -94,7 +108,7 @@ export type AgentHandoff = z.infer<typeof AgentHandoff>;
  */
 export const AgentFreshStart = z.object({
   /** The account the chat's conversation ran on; a handoff turn resumes it there. */
-  from: AccountName.nullable(),
+  from: AccountRef.nullable(),
   /**
    * The switch's main chat (the root task's newest open chat): while idle it gets one handoff
    * turn on `from`, and its next session starts on the chat's account. When that turn cannot run
@@ -196,7 +210,7 @@ export const Agent = z.object({
   model: ModelId,
   effort: Effort,
   /** Null: no account override, the agent uses the default Claude config directory. */
-  account: AccountName.nullable(),
+  account: AccountRef.nullable(),
   parentAgentId: AgentId.nullable(),
   claudeSessionId: z.string().min(1).nullable(),
   status: AgentStatus,
@@ -249,7 +263,7 @@ export const AgentConfigFields = z.object({
   title: AgentTitle,
   model: ModelId,
   effort: Effort,
-  account: AccountName.nullable(),
+  account: AccountRef.nullable(),
 });
 export type AgentConfigFields = z.infer<typeof AgentConfigFields>;
 
@@ -306,20 +320,22 @@ export type AccountSwitchMove =
 
 /**
  * The move for an open chat; `sameMachine`: its project is on the task's machine; `main`: it is
- * the root task's newest open chat. A chat moved back to the account its conversation ran on
- * resumes it.
+ * the root task's newest open chat; `accounts`: that machine's accounts, to tell a name and an
+ * email of one login apart from another login (`sameAccount`). A chat moved back to the account
+ * its conversation ran on resumes it.
  */
 export const accountSwitchMove = (
   agent: Pick<Agent, 'account' | 'freshStart' | 'context'>,
-  target: AccountName | null,
+  target: AccountRef | null,
   handoffAboveTokens: number,
   sameMachine: boolean,
   main: boolean,
+  accounts: readonly Pick<Account, 'name' | 'identity'>[],
 ): AccountSwitchMove => {
   if (!sameMachine) return 'other_machine';
-  if (agent.account === target) return 'already';
+  if (sameAccount(accounts, agent.account, target)) return 'already';
   const home = agent.freshStart === null ? agent.account : agent.freshStart.from;
-  if (target === home) return 'switch';
+  if (sameAccount(accounts, target, home)) return 'switch';
   if ((agent.context?.usedTokens ?? 0) <= handoffAboveTokens) return 'switch';
   return main ? 'hand_off' : 'fresh';
 };

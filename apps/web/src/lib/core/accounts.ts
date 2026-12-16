@@ -1,5 +1,11 @@
-import { accountTitle } from '@modelboard/shared';
-import type { Account, MachineId } from '@modelboard/shared';
+import {
+  accountRefOf,
+  accountTitle,
+  findAccount,
+  sameAccount,
+  STORE_ACCOUNT_EMAILS,
+} from '@modelboard/shared';
+import type { Account, AccountRef, MachineId } from '@modelboard/shared';
 
 /** An account as the pickers list it; `missingOn` marks a login this machine does not have. */
 export interface PickerAccount extends Account {
@@ -8,11 +14,11 @@ export interface PickerAccount extends Account {
 }
 
 export interface AccountChoice {
-  /** Null: the agent follows whichever account is active. */
-  value: string | null;
+  /** What picking it stores (`accountRefOf`); null: the agent follows whichever account is active. */
+  value: AccountRef | null;
   /** Unique among the rows of one list. */
   key: string;
-  /** The login email, else the account's name. */
+  /** The login email; "Unknown login (name)" when that is not known. */
   label: string;
   /** The owner's label for it, when set. */
   detail: string | null;
@@ -30,11 +36,12 @@ const labelExtra = (a: Account): string | null => (a.label === a.name ? null : a
 /**
  * The rows of the account list. "Active account" points at one of the named rows, so it shows
  * no plan usage of its own while that row is listed. With `followActive` off it is left out
- * while there are named rows to pick.
+ * while there are named rows to pick. `storeEmails`: `STORE_ACCOUNT_EMAILS`.
  */
 export const accountChoices = (
   accounts: readonly PickerAccount[],
   followActive = true,
+  storeEmails = STORE_ACCOUNT_EMAILS,
 ): AccountChoice[] => {
   const active = accounts.find((a) => a.active);
   return [
@@ -52,9 +59,9 @@ export const accountChoices = (
         ]
       : []),
     ...accounts.map((a) => ({
-      value: a.missingOn === undefined ? a.name : null,
+      value: a.missingOn === undefined ? accountRefOf(a, storeEmails) : null,
       key: a.missingOn === undefined ? `name:${a.name}` : `login:${a.identity ?? a.name}`,
-      label: accountTitle(a),
+      label: a.identity ?? `Unknown login (${a.name})`,
       detail: labelExtra(a),
       note:
         a.missingOn !== undefined
@@ -68,11 +75,17 @@ export const accountChoices = (
   ];
 };
 
+/** Whether the row is the agent's account `account` (null: the active one), by login. */
+export const isPicked = (
+  choice: AccountChoice,
+  account: AccountRef | null,
+  accounts: readonly Account[],
+): boolean => !choice.unavailable && sameAccount(accounts, choice.value, account);
+
 /** What an agent's account is called: the login email, else the name or owner label; '' if unknown. */
-export const accountLabel = (accounts: readonly Account[], account: string | null): string => {
-  const name = account ?? accounts.find((a) => a.active)?.name;
-  const found = accounts.find((a) => a.name === name);
-  return found === undefined ? (name ?? '') : accountTitle(found);
+export const accountLabel = (accounts: readonly Account[], account: AccountRef | null): string => {
+  const found = account === null ? accounts.find((a) => a.active) : findAccount(accounts, account);
+  return found === undefined ? (account ?? '') : accountTitle(found);
 };
 
 /** One instance's accounts, `null` for this instance. */

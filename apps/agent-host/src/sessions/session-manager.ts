@@ -13,10 +13,12 @@ import {
   AGENT_TITLE_MAX,
   configChange,
   DEFAULT_AGENT_TITLE,
+  findAccount,
   isHandoffTurn,
+  sameAccount,
 } from '@modelboard/shared';
 import type {
-  AccountName,
+  AccountRef,
   Agent,
   AgentContext,
   AgentFreshStart,
@@ -144,7 +146,7 @@ export interface SessionManagerDeps {
 interface RunConfig {
   model: string;
   effort: Effort;
-  account: AccountName | null;
+  account: AccountRef | null;
 }
 
 /** Identifies one opened session; its hooks may still fire after it was replaced. */
@@ -676,9 +678,15 @@ export class SessionManager {
   }
 
   /** The account's login email, else its name. */
-  async #accountTitle(name: AccountName): Promise<string> {
-    const found = (await this.#d.accounts.list()).find((a) => a.name === name);
-    return found === undefined ? name : accountTitle(found);
+  async #accountTitle(ref: AccountRef): Promise<string> {
+    const found = findAccount(await this.#d.accounts.list(), ref);
+    return found === undefined ? ref : accountTitle(found);
+  }
+
+  /** The same login on this computer (`sameAccount`); unequal when its accounts can't be listed. */
+  async #sameAccount(a: AccountRef | null, b: AccountRef | null): Promise<boolean> {
+    if (a === b) return true;
+    return sameAccount(await this.#d.accounts.list().catch(() => []), a, b);
   }
 
   async #applyConfig(
@@ -698,7 +706,8 @@ export class SessionManager {
       await records.configNotice(agentId, change);
       this.#scheduleConfirm(agentId, state);
     }
-    if (agent.account !== before.account) {
+    const accountChanged = !(await this.#sameAccount(agent.account, before.account));
+    if (accountChanged) {
       await this.#notice(
         agentId,
         state,
@@ -715,7 +724,9 @@ export class SessionManager {
         state.restartAfterTurn = true;
       });
     }
-    if (change?.effort || agent.account !== known.account) state.restartAfterTurn = true;
+    if (change?.effort || !(await this.#sameAccount(agent.account, known.account))) {
+      state.restartAfterTurn = true;
+    }
     if (state.restartAfterTurn && state.phase === 'idle' && !state.unprompted) {
       state.restartAfterTurn = false;
       this.#closeLive(agentId, state);

@@ -6,7 +6,7 @@
     Settings,
     UpdateSettingsPatch,
   } from '@modelboard/shared';
-  import { accountTitle } from '@modelboard/shared';
+  import { accountRefOf, accountTitle, findAccount } from '@modelboard/shared';
   import type { RetentionWarning } from '../../lib/core/retention.ts';
   import RetentionWarnings from '../molecules/RetentionWarnings.svelte';
   import SelectField from '../molecules/SelectField.svelte';
@@ -33,13 +33,20 @@
       label: activeAccount ? `Active account (${accountTitle(activeAccount)})` : 'Active account',
     },
     ...accounts.map((a) => ({
-      value: a.name,
+      value: accountRefOf(a),
       label:
         a.label === a.name || a.identity === null
           ? accountTitle(a)
           : `${accountTitle(a)} · ${a.label}`,
     })),
   ]);
+
+  /** The default's option, also when it is stored under another reference to the same login. */
+  const accountValue = $derived.by(() => {
+    if (settings.defaultAccount === null) return ACTIVE_ACCOUNT;
+    const found = findAccount(accounts, settings.defaultAccount);
+    return found === undefined ? settings.defaultAccount : accountRefOf(found);
+  });
 
   const model = $derived(models.find((m) => m.id === settings.defaultModel));
   const modelOptions = $derived<SelectOption[]>([
@@ -64,7 +71,7 @@
     id="settings-account"
     label="Account"
     disabled={settings.autoAccount}
-    value={settings.defaultAccount ?? ACTIVE_ACCOUNT}
+    value={accountValue}
     options={accountOptions}
     onChange={(value: string) => {
       onChange({ defaultAccount: value === ACTIVE_ACCOUNT ? null : value });

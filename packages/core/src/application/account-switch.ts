@@ -1,6 +1,7 @@
-import { accountSwitchMove, quotaFull } from '@modelboard/shared';
+import { accountSwitchMove, quotaFull, resolveAccountRef } from '@modelboard/shared';
 import type {
-  AccountName,
+  Account,
+  AccountRef,
   AccountSwitchMove,
   AccountSwitchPlan,
   Agent,
@@ -49,7 +50,7 @@ export const applyAccountMove = async (
   r: Repositories,
   agent: Agent,
   move: AccountSwitchMove,
-  target: AccountName | null,
+  target: AccountRef | null,
   now: Agent['updatedAt'],
 ): Promise<Agent> => {
   if (move === 'already' || move === 'other_machine') return agent;
@@ -64,14 +65,16 @@ export const applyAccountMove = async (
 };
 
 /** Whether `account` (null: the active one) is at or over `chatFullPercent` on either window. */
-type AccountFull = (account: AccountName | null) => boolean;
+type AccountFull = (account: AccountRef | null) => boolean;
 
+/** `list`: this computer's accounts; a machine's chats compare references only (`sameAccount`). */
 const movesOf = async (
   r: Repositories,
   id: TaskId,
-  target: AccountName | null,
+  target: AccountRef | null,
   handoffAboveTokens: number,
   homeFull: AccountFull,
+  list: readonly Account[],
 ): Promise<{ moves: Move[]; machineId: MachineId | null }> => {
   const { root, all } = await subtree(r, id);
   const rootProject = root.projectId;
@@ -95,6 +98,7 @@ const movesOf = async (
       machineId === null ? handoffAboveTokens : Number.MAX_SAFE_INTEGER,
       (machineOf.get(agent.projectId) ?? null) === machineId,
       agent.id === main?.id,
+      machineId === null ? list : [],
     ),
   }));
   // A handoff turn runs on the account the conversation ran on: never on a full one.
@@ -143,19 +147,20 @@ export const makeAccountSwitch = ({
     const active = list.find((a) => a.active)?.name ?? null;
     const now = Date.parse(clock.now());
     return (account) => {
-      const name = account ?? active;
+      const name = account === null ? active : resolveAccountRef(list, account);
       const reading = readings.find((q) => q.account === name)?.reading ?? null;
       return quotaFull(reading, settings.chatFullPercent, now);
     };
   };
 
   /** This computer's accounts are known here; a machine's are checked by its own host. */
-  const checkAccount = async (
+  const checkAccount = (
     machineId: MachineId | null,
-    target: AccountName | null,
-  ): Promise<void> => {
+    target: AccountRef | null,
+    list: readonly Account[],
+  ): void => {
     if (target === null || machineId !== null) return;
-    if (!(await accounts.list()).some((a) => a.name === target)) {
+    if (resolveAccountRef(list, target) === null) {
       throw new InvalidInputError(`There is no account ${target} on this computer`);
     }
   };
@@ -164,17 +169,19 @@ export const makeAccountSwitch = ({
     /** What `switchAccount` would do; writes nothing. */
     planAccountSwitch: async (
       id: TaskId,
-      target: AccountName | null,
+      target: AccountRef | null,
       handoffAboveTokens: number,
     ): Promise<AccountSwitchPlan> => {
+      const [homeFull, list] = await Promise.all([fullness(), accounts.list()]);
       const { moves, machineId } = await movesOf(
         repos,
         id,
         target,
         handoffAboveTokens,
-        await fullness(),
+        homeFull,
+        list,
       );
-      await checkAccount(machineId, target);
+      checkAccount(machineId, target, list);
       return planOf(moves);
     },
 
@@ -184,7 +191,7 @@ export const makeAccountSwitch = ({
       input: SwitchTaskAccountInput,
     ): Promise<{ plan: AccountSwitchPlan; changed: SwitchedAgent[] }> => {
       const target = input.account;
-      const homeFull = await fullness();
+      const [homeFull, list] = await Promise.all([fullness(), accounts.list()]);
       const result = await tx.run(async (r) => {
         const { moves, machineId } = await movesOf(
           r,
@@ -192,8 +199,9 @@ export const makeAccountSwitch = ({
           target,
           input.handoffAboveTokens,
           homeFull,
+          list,
         );
-        await checkAccount(machineId, target);
+        checkAccount(machineId, target, list);
         const now = clock.now();
         const changed: SwitchedAgent[] = [];
         for (const { agent, move } of moves) {

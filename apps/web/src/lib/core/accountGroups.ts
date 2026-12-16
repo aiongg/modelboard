@@ -1,3 +1,4 @@
+import { accountLabelOf, resolveAccountRef } from '@modelboard/shared';
 import type { AccountLogin, MachineId, ManagedAccount, Settings } from '@modelboard/shared';
 
 /** What one instance last answered for its accounts. */
@@ -71,9 +72,11 @@ export const accountGroups = ({
     const answer = answers.get(machine);
     const { defaultAccount, accountLabels } = settings(machine);
     const accounts = answer?.accounts ?? null;
+    const known = accounts?.map((a) => ({ name: a.name, identity: a.email })) ?? [];
+    const defaultName = defaultAccount === null ? null : resolveAccountRef(known, defaultAccount);
     const rows =
       accounts?.map((a): AccountRow => {
-        const label = accountLabels[a.name] ?? null;
+        const label = accountLabelOf(accountLabels, { name: a.name, identity: a.email }) ?? null;
         return {
           name: a.name,
           title: a.email ?? label ?? a.name,
@@ -81,7 +84,7 @@ export const accountGroups = ({
           email: a.email,
           plan: a.plan,
           signedIn: a.signedIn,
-          isDefault: defaultAccount === null ? a.active : a.name === defaultAccount,
+          isDefault: defaultAccount === null ? a.active : a.name === defaultName,
           login: a.login,
         };
       }) ?? null;
@@ -93,9 +96,7 @@ export const accountGroups = ({
       loading: answer?.loading ?? false,
       error: answer?.error ?? null,
       missingDefault:
-        accounts !== null &&
-        defaultAccount !== null &&
-        !accounts.some((a) => a.name === defaultAccount)
+        accounts !== null && defaultAccount !== null && defaultName === null
           ? defaultAccount
           : null,
       followsActive: defaultAccount === null,

@@ -26,6 +26,8 @@ export const weeklyResetAt = (reading: QuotaReading | null, now: number): number
 /** One of this computer's accounts, as `chooseAccount` weighs it. */
 export interface AccountCandidate {
   account: AccountName;
+  /** Login email; null when unknown, and `chooseAccount` never picks it (nothing tells which login it is). */
+  identity: string | null;
   signedIn: boolean;
   reading: QuotaReading | null;
   /** A turn on it stopped at its usage limit, which no newer reading has cleared. */
@@ -41,9 +43,9 @@ export const accountUsable = (
   candidate.signedIn && !candidate.limited && !quotaFull(candidate.reading, fullPercent, now);
 
 /**
- * The account to work on: of the usable ones (`newChatFullPercent`), the one whose weekly limit
- * resets soonest, so each account is used up before its week ends. `current` when none is usable
- * (turns wait for a reset) or on a tie.
+ * The account to work on: of the usable ones (`newChatFullPercent`) with a known login, the one
+ * whose weekly limit resets soonest, so each account is used up before its week ends. `current`
+ * when none is usable (turns wait for a reset) or on a tie.
  */
 export const chooseAccount = (
   candidates: readonly AccountCandidate[],
@@ -53,7 +55,7 @@ export const chooseAccount = (
 ): AccountName | null => {
   let best: { account: AccountName; resetsAt: number } | null = null;
   for (const c of candidates) {
-    if (!accountUsable(c, fullPercent, now)) continue;
+    if (c.identity === null || !accountUsable(c, fullPercent, now)) continue;
     const resetsAt = weeklyResetAt(c.reading, now);
     if (
       best === null ||
