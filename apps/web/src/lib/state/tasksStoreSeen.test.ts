@@ -85,8 +85,9 @@ it('closes at once on Done and Undo reopens the task and the sub-tasks that clos
   } as never);
   const projectId = newProjectId();
   const [parent, child, grandchild] = [newTaskId(), newTaskId(), newTaskId()];
-  const open = (id: TaskId, parentId: TaskId | null) =>
+  const open = (id: TaskId, parentId: TaskId | null) => {
     store.applyTask({ id, projectId, parentId, lifecycle: 'open' } as unknown as Task);
+  };
   open(parent, null);
   open(child, parent);
   open(grandchild, child);

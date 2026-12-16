@@ -397,7 +397,7 @@ export class TasksStore {
   /** The latest notice (a close with Undo, or a refused close); the shell shows it for a while. */
   notice = $state.raw<TaskNotice | null>(null);
   #noticeSeq = 0;
-  readonly #finishing = new Map<TaskId, string>();
+  readonly #finishing = new SvelteMap<TaskId, string>();
 
   close(id: TaskId, input: CloseTaskInput): void {
     this.#deps.writes.push({ kind: 'close', taskId: id, input, at: nowTimestamp() });
