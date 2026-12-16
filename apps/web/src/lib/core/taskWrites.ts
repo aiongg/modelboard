@@ -10,6 +10,7 @@ import {
   type CloseTaskInput,
   type CreateTaskInput,
   type FeedAgent,
+  type FolderOp,
   type ProjectId,
   type StartTaskSessionInput,
   type Task,
@@ -64,9 +65,13 @@ export type TaskWrite =
       readonly at: Timestamp;
     }
   | { readonly kind: 'place'; readonly ref: BoardSlotRef; readonly index: number }
-  | { readonly kind: 'remove'; readonly ref: BoardSlotRef };
+  | { readonly kind: 'remove'; readonly ref: BoardSlotRef }
+  | { readonly kind: 'folderOp'; readonly op: FolderOp };
 
-/** Writes of one task, one ask, or the board run in order; others run independently. */
+/**
+ * Writes of one task, one ask, the board, or the project folders run in order; others run
+ * independently.
+ */
 export const writeLane = (write: TaskWrite): string => {
   switch (write.kind) {
     case 'create':
@@ -76,6 +81,8 @@ export const writeLane = (write: TaskWrite): string => {
     case 'place':
     case 'remove':
       return 'board';
+    case 'folderOp':
+      return 'folders';
     case 'closeChat':
       return `chat:${write.agentId}`;
     default:

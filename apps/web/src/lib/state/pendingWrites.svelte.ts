@@ -6,7 +6,8 @@ import { createTaskWriteRetry } from '../sync/taskWriteRetry.ts';
 import { WriteQueue, type QueuedWrite } from '../sync/writeQueue.ts';
 
 /**
- * The owner's task, ask and board writes the server has not taken yet, kept across reloads.
+ * The owner's task, ask, board and project folder writes the server has not taken yet, kept
+ * across reloads.
  * Stores show them over the server's state until each is through.
  */
 export class PendingWrites {
