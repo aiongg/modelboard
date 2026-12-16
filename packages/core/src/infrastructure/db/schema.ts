@@ -94,8 +94,10 @@ export interface AgentsTable {
   forked_from: string | null;
   /** See migration 0032. */
   rewinds: string | null;
-  /** See migration 0034. */
+  /** See migration 0034; read by workers on earlier releases only. */
   handoff_to: string | null;
+  /** See migration 0035. */
+  fresh_start: string | null;
   created_at: string;
   updated_at: string;
 }

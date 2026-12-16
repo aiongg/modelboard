@@ -18,6 +18,7 @@ import type {
   AccountName,
   Agent,
   AgentContext,
+  AgentFreshStart,
   AgentEntry,
   AgentId,
   AgentUsage,
@@ -50,7 +51,7 @@ import { openSubtaskKey } from './open-subtask.ts';
 import type { AgentRecords, UserMessageMark } from './agent-records.ts';
 import { messageBlockStarts } from '../runtime/agent-runtime.ts';
 import { SessionFileIndex } from '../runtime/session-file.ts';
-import { promptText, userPrompt } from './attachments.ts';
+import { joinPrompts, promptText, userPrompt } from './attachments.ts';
 import { findBackgroundTask } from './background-lookup.ts';
 import type { ProxiedMcpServer } from '../tools/mcp.ts';
 import { quotedAgentMessage } from '../tools/peer-text.ts';
@@ -126,6 +127,8 @@ export interface SessionManagerDeps {
   openSubtask?: (agentId: AgentId) => Promise<string | null> | undefined;
   /** Puts a fork's conversation in place when the agent host has not (`makeTranscriptFork`). */
   forkTranscript?: (agentId: AgentId) => Promise<void>;
+  /** What a chat's new conversation is told about its earlier one (`buildRestoreContext`). */
+  restoreContext: (agent: Agent) => Promise<string>;
 }
 
 interface RunConfig {
@@ -140,6 +143,11 @@ interface SessionMarker {
   /** Where the session writes its file. */
   configDir: string;
   cwd: string;
+  /**
+   * The `Agent.freshStart` this new conversation answers, cleared once the session reports its
+   * id; null for any other session.
+   */
+  freshStart: AgentFreshStart | null;
 }
 
 interface Live {
@@ -855,7 +863,13 @@ export class SessionManager {
             await records.setStatus(agentId, 'running');
           }
           // A handoff never starts a new conversation: its request is about the earlier one.
-          const live = await this.#ensureLive(agentId, state, handoff !== undefined);
+          const fresh = handoff === undefined ? await this.#freshStart(agentId, state) : null;
+          const live = await this.#ensureLive(
+            agentId,
+            state,
+            handoff !== undefined,
+            fresh?.freshStart ?? null,
+          );
           this.#startTaskTurn(agentId, state, true);
           const done = new Promise<TurnOutcome>((resolve) => {
             state.finishTurn = resolve;
@@ -867,6 +881,11 @@ export class SessionManager {
           const lineUuid = ids[0];
           if (lineUuid === undefined) throw new Error('No message to send');
           const prompts = messages.map((m) => m.prompt);
+          // The summary goes to the model only; the transcript shows what the owner typed.
+          const [firstPrompt] = prompts;
+          if (fresh && firstPrompt !== undefined) {
+            prompts[0] = joinPrompts([fresh.context, firstPrompt]);
+          }
           const starts = messageBlockStarts(prompts);
           await records.placeUserMessages(
             agentId,
@@ -1073,8 +1092,42 @@ export class SessionManager {
     await records.rekey(agentId, keys, (e) => MARK_KIND_SET.has(e.kind) || inFile(index, e));
   }
 
-  /** `forHandoff`: fail instead of starting a new conversation when there is no earlier one. */
-  async #ensureLive(agentId: AgentId, state: AgentState, forHandoff = false): Promise<Live> {
+  /**
+   * A chat an account switch moved while its context was large (`Agent.freshStart`): its open
+   * session closes, a notice says so, and the turn starts a new conversation on the chat's
+   * account with `context` ahead of its first message. Null for any other chat.
+   */
+  async #freshStart(
+    agentId: AgentId,
+    state: AgentState,
+  ): Promise<{ freshStart: AgentFreshStart; context: string } | null> {
+    const { records, accounts } = this.#d;
+    const agent = await records.get(agentId);
+    if (agent.freshStart === null) return null;
+    this.#closeLive(agentId, state);
+    const label =
+      agent.account === null
+        ? 'the active account'
+        : ((await accounts.list()).find((a) => a.name === agent.account)?.label ?? agent.account);
+    await records.notice(
+      agentId,
+      `Started a new conversation on ${label}, with a summary of the earlier one: its context ` +
+        'was large.',
+    );
+    return { freshStart: agent.freshStart, context: await this.#d.restoreContext(agent) };
+  }
+
+  /**
+   * `forHandoff`: fail instead of starting a new conversation when there is no earlier one; a
+   * chat an account switch moved resumes it on the account it ran on. `freshStart`: start a new
+   * conversation for it.
+   */
+  async #ensureLive(
+    agentId: AgentId,
+    state: AgentState,
+    forHandoff = false,
+    freshStart: AgentFreshStart | null = null,
+  ): Promise<Live> {
     if (state.live) return state.live;
     const { records, repos, accounts, runtime, broker, defaultConfigDir } = this.#d;
     let agent = await records.get(agentId);
@@ -1084,9 +1137,10 @@ export class SessionManager {
     }
     const project = await repos.projects.findById(agent.projectId);
     if (!project) throw new NotFoundError('project', agent.projectId);
-    const configDir = await sessionConfigDir(accounts, agent.account, this.#d.logger);
+    const account = forHandoff && agent.freshStart !== null ? agent.freshStart.from : agent.account;
+    const configDir = await sessionConfigDir(accounts, account, this.#d.logger);
     const targetDir = configDir ?? defaultConfigDir;
-    let resume = agent.claudeSessionId;
+    let resume = freshStart === null ? agent.claudeSessionId : null;
     if (forHandoff && resume === null) throw new Error('The chat has no conversation to hand off');
     if (resume !== null) {
       const sessions = await repos.sessions.listByAgent(agentId);
@@ -1105,8 +1159,13 @@ export class SessionManager {
         resume = null;
       }
     }
-    state.known = { model: agent.model, effort: agent.effort, account: agent.account };
-    const marker: SessionMarker = { sessionId: resume, configDir: targetDir, cwd: project.path };
+    state.known = { model: agent.model, effort: agent.effort, account };
+    const marker: SessionMarker = {
+      sessionId: resume,
+      configDir: targetDir,
+      cwd: project.path,
+      freshStart,
+    };
     // A session on a task reports its turns to the host, and the project's local hooks (an
     // issue tracker's prompts and stop checks) stay out of it.
     const protocol =
@@ -1284,6 +1343,11 @@ export class SessionManager {
         if (marker.sessionId === output.sessionId) return;
         marker.sessionId = output.sessionId;
         records.updateRuntime(agentId, () => ({ claudeSessionId: output.sessionId })).catch(fail);
+        // The new conversation exists: the chat resumes it from now on.
+        if (marker.freshStart !== null) {
+          records.clearFreshStart(agentId, marker.freshStart).catch(fail);
+          marker.freshStart = null;
+        }
         // Later writes wait, so they land in the new session's band.
         records
           .serial(agentId, async () => {

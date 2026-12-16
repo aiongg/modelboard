@@ -55,6 +55,10 @@ const movesOf = async (
   const projects = await Promise.all(projectIds.map((p) => r.projects.findById(p)));
   const machineOf = new Map(projects.flatMap((p) => (p ? [[p.id, p.machineId] as const] : [])));
   const machineId = machineOf.get(rootProject) ?? null;
+  // The main chat: the root task's newest open chat. Only it may hand off.
+  const main = agents
+    .filter((a) => a.taskId === root.id)
+    .reduce<Agent | null>((m, a) => (m === null || a.createdAt > m.createdAt ? a : m), null);
   return {
     machineId,
     moves: agents.map((agent) => ({
@@ -62,8 +66,10 @@ const movesOf = async (
       move: accountSwitchMove(
         agent,
         target,
-        handoffAboveTokens,
+        // A machine's worker cannot report the fresh start back to the hub: chats there resume.
+        machineId === null ? handoffAboveTokens : Number.MAX_SAFE_INTEGER,
         (machineOf.get(agent.projectId) ?? null) === machineId,
+        agent.id === main?.id,
       ),
     })),
   };
@@ -74,6 +80,7 @@ const planOf = (moves: readonly Move[]): AccountSwitchPlan => {
     moves.filter((m) => m.move === move).map((m) => m.agent.id);
   return {
     switch: of('switch'),
+    fresh: of('fresh'),
     handOff: of('hand_off'),
     already: of('already'),
     otherMachine: of('other_machine'),
@@ -82,9 +89,10 @@ const planOf = (moves: readonly Move[]): AccountSwitchPlan => {
 
 /**
  * Moving a task's open chats, and those of its sub-tasks at any depth, to another account
- * (`SwitchTaskAccountInput`). A chat with a small context gets the account at once and resumes
- * its conversation there from its next idle point; a larger one gets `handoffTo`, and the agent
- * host hands it off when it is next idle.
+ * (`SwitchTaskAccountInput`). Every moved chat gets the account at once, and nothing runs: a
+ * chat with a small context resumes its conversation there from its next idle point; a larger
+ * one gets `freshStart`, and its next turn starts a new conversation with a summary of this one.
+ * The main chat, when large, hands off first: the agent host asks it while it is idle.
  */
 export const makeAccountSwitch = ({
   repos,
@@ -128,21 +136,19 @@ export const makeAccountSwitch = ({
         const now = clock.now();
         const changed: SwitchedAgent[] = [];
         for (const { agent, move } of moves) {
-          if (move === 'switch') {
-            await r.agents.updateConfig(agent.id, { ...agent, account: target }, now);
-            if (agent.handoffTo !== null) await r.agents.setHandoffTo(agent.id, null, now);
-            changed.push({
-              before: agent,
-              agent: { ...agent, account: target, handoffTo: null, updatedAt: now },
-            });
-          } else if (move === 'hand_off' && agent.handoffTo?.account !== target) {
-            const handoffTo = { account: target };
-            await r.agents.setHandoffTo(agent.id, handoffTo, now);
-            changed.push({ before: agent, agent: { ...agent, handoffTo, updatedAt: now } });
-          } else if (move === 'already' && agent.handoffTo !== null) {
-            await r.agents.setHandoffTo(agent.id, null, now);
-            changed.push({ before: agent, agent: { ...agent, handoffTo: null, updatedAt: now } });
+          if (move === 'already' || move === 'other_machine') continue;
+          // The account the chat's conversation ran on, kept across switches until it restarts.
+          const home = agent.freshStart === null ? agent.account : agent.freshStart.from;
+          const freshStart =
+            move === 'switch' ? null : { from: home, handOff: move === 'hand_off' };
+          await r.agents.updateConfig(agent.id, { ...agent, account: target }, now);
+          if (JSON.stringify(freshStart) !== JSON.stringify(agent.freshStart)) {
+            await r.agents.setFreshStart(agent.id, freshStart, now);
           }
+          changed.push({
+            before: agent,
+            agent: { ...agent, account: target, freshStart, updatedAt: now },
+          });
         }
         return { plan: planOf(moves), changed };
       });

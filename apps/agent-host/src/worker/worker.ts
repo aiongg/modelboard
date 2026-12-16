@@ -1,7 +1,7 @@
 import { unlinkSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { localIoDeps, NotFoundError } from '@modelboard/core';
+import { buildRestoreContext, localIoDeps, NotFoundError } from '@modelboard/core';
 import type {
   AccountDirectory,
   Clock,
@@ -176,6 +176,7 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
             )
         : undefined,
     forkTranscript,
+    restoreContext: (agent) => buildRestoreContext(deps.repos, transcripts, agent),
   });
   // A count left by an earlier worker counts jobs of a session that is gone.
   if ((await records.get(agentId)).backgroundJobs > 0) {

@@ -3,7 +3,6 @@
   import type { Account, Agent, AgentConfigFields } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
-  import { switchTargetLabel } from '../../lib/core/accountSwitch.ts';
   import { accountLabel } from '../../lib/core/accounts.ts';
   import { chatState, chatStateLabel } from '../../lib/core/statusState.ts';
   import StatusIcon from '../atoms/StatusIcon.svelte';
@@ -52,9 +51,9 @@
   }: Props = $props();
 
   const accountDetail = $derived(
-    agent.handoffTo === null
+    agent.freshStart === null
       ? accountLabel(accounts, agent.account)
-      : `hands off to ${switchTargetLabel(accounts, agent.handoffTo.account)}`,
+      : `${accountLabel(accounts, agent.account)}, ${agent.freshStart.handOff ? 'hands off first' : 'starts fresh next time'}`,
   );
 </script>
 

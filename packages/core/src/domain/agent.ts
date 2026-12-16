@@ -34,7 +34,7 @@ export const buildAgent = (input: NewAgent, now: Timestamp): Agent => ({
   pendingPickup: null,
   forkedFrom: null,
   rewinds: [],
-  handoffTo: null,
+  freshStart: null,
   closedAt: null,
   createdAt: now,
   updatedAt: now,

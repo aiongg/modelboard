@@ -4,6 +4,7 @@ import type {
   Agent,
   AgentEntry,
   AgentEntryDraft,
+  AgentFreshStart,
   AgentId,
   AgentRuntimeFields,
   AgentStatus,
@@ -311,6 +312,23 @@ export class AgentRecords {
 
   setStatus(id: AgentId, status: AgentStatus): Promise<Agent> {
     return this.updateRuntime(id, () => ({ status }));
+  }
+
+  /**
+   * Clears `Agent.freshStart` once the chat's new conversation exists, unless the owner moved
+   * the chat again since it was read as `answered`.
+   */
+  clearFreshStart(id: AgentId, answered: AgentFreshStart): Promise<void> {
+    return this.serial(id, async () => {
+      const agent = await this.get(id);
+      if (JSON.stringify(agent.freshStart) !== JSON.stringify(answered)) return;
+      const now = this.#clock.now();
+      await this.#repos.agents.setFreshStart(id, null, now);
+      this.#events.publish(agent.projectId, {
+        type: 'agent.upserted',
+        agent: { ...agent, freshStart: null, updatedAt: now },
+      });
+    });
   }
 
   /**

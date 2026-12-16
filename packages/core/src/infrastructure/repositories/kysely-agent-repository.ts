@@ -2,7 +2,7 @@ import type { KyselySearchRepository } from './kysely-search-repository.ts';
 import { Agent, ChatActivity, DEFAULT_AGENT_TITLE, PickupSnapshot } from '@modelboard/shared';
 import type {
   AgentConfigFields,
-  AgentHandoffTo,
+  AgentFreshStart,
   AgentId,
   AgentRewind,
   AgentRuntimeFields,
@@ -73,7 +73,7 @@ const toEntity = (row: Selectable<AgentsTable>): Agent => {
     },
     forkedFrom: row.forked_from === null ? null : (JSON.parse(row.forked_from) as unknown),
     rewinds: parseRewinds(row.rewinds),
-    handoffTo: row.handoff_to === null ? null : (JSON.parse(row.handoff_to) as unknown),
+    freshStart: row.fresh_start === null ? null : (JSON.parse(row.fresh_start) as unknown),
     closedAt: row.closed_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -262,6 +262,8 @@ export class KyselyAgentRepository implements AgentRepository {
       .where('agents.status', '=', 'idle')
       .where('agents.background_jobs', '=', 0)
       .where('agents.context_used_tokens', '>=', due.minContextTokens)
+      // A chat moved to another account starts fresh rather than hand off.
+      .where('agents.fresh_start', 'is', null)
       .where('agents.last_activity_at', '<=', due.endedBefore)
       .where('agents.last_activity_at', '>', due.endedAfter)
       .where((eb) =>
@@ -291,7 +293,7 @@ export class KyselyAgentRepository implements AgentRepository {
         pending_pickup: pendingPickup && JSON.stringify(pendingPickup),
         forked_from: agent.forkedFrom && JSON.stringify(agent.forkedFrom),
         rewinds: agent.rewinds.length === 0 ? null : JSON.stringify(agent.rewinds),
-        handoff_to: agent.handoffTo && JSON.stringify(agent.handoffTo),
+        fresh_start: agent.freshStart && JSON.stringify(agent.freshStart),
         ...configColumns(agent),
         ...runtimeColumns(agent),
       })
@@ -345,26 +347,26 @@ export class KyselyAgentRepository implements AgentRepository {
     return row && toEntity(row);
   }
 
-  async setHandoffTo(
+  async setFreshStart(
     id: AgentId,
-    handoffTo: AgentHandoffTo | null,
+    freshStart: AgentFreshStart | null,
     updatedAt: Timestamp,
   ): Promise<void> {
     await this.db
       .updateTable('agents')
-      .set({ handoff_to: handoffTo && JSON.stringify(handoffTo), updated_at: updatedAt })
+      .set({ fresh_start: freshStart && JSON.stringify(freshStart), updated_at: updatedAt })
       .where('id', '=', id)
       .execute();
   }
 
-  async listHandoffToDue(): Promise<Agent[]> {
+  async listFreshHandoffDue(): Promise<Agent[]> {
     const rows = await this.db
       .selectFrom('agents')
       .selectAll('agents')
       .innerJoin('tasks', 'tasks.id', 'agents.task_id')
       .where('tasks.lifecycle', '=', 'open')
       .where('agents.closed_at', 'is', null)
-      .where('agents.handoff_to', 'is not', null)
+      .where('agents.fresh_start', 'is not', null)
       .where('agents.status', '=', 'idle')
       .where('agents.background_jobs', '=', 0)
       .where('agents.claude_session_id', 'is not', null)
@@ -378,7 +380,7 @@ export class KyselyAgentRepository implements AgentRepository {
       .orderBy('agents.last_activity_at')
       .orderBy('agents.id')
       .execute();
-    return rows.map(toEntity);
+    return rows.map(toEntity).filter((a) => a.freshStart?.handOff === true);
   }
 
   async setClosed(id: AgentId, closedAt: Timestamp | null, updatedAt: Timestamp): Promise<void> {

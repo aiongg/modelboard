@@ -447,19 +447,16 @@ export class TaskSessions {
     const latest = await repos.agents.findById(agent.id);
     if (latest?.closedAt !== null || latest.taskId !== task.id) return;
     const scheduled = isHandoffTurn(latest) && latest.handoff?.manual === false;
-    const handoffTo = latest.handoffTo;
-    const note = !scheduled
-      ? undefined
-      : handoffTo === null
-        ? SCHEDULED_HANDOFF_NOTE
-        : SWITCH_HANDOFF_NOTE;
+    // An account switch's main chat: its successor starts on the chat's account, the switch's.
+    const switched = latest.freshStart !== null;
+    const note = !scheduled ? undefined : switched ? SWITCH_HANDOFF_NOTE : SCHEDULED_HANDOFF_NOTE;
     try {
       await this.#d.startTaskSession(task.id, {
         role: latest.role,
         model: latest.model,
         effort: latest.effort,
         handoffFrom: latest.id,
-        ...(handoffTo !== null && { account: handoffTo.account }),
+        ...(switched && { account: latest.account }),
         ...(note !== undefined && { note }),
       });
     } catch (err) {

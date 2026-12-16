@@ -412,11 +412,15 @@ export const makeAgentUseCases = ({
         };
         const now = clock.now();
         await r.agents.updateConfig(id, fields, now);
-        // The owner's pick replaces a pending switch to another account.
-        const handoffTo = patch.account === undefined ? existing.handoffTo : null;
-        if (handoffTo !== existing.handoffTo) await r.agents.setHandoffTo(id, null, now);
+        // Back on the account its conversation ran on, a chat moved by a switch resumes it.
+        const back =
+          patch.account !== undefined &&
+          existing.freshStart !== null &&
+          existing.freshStart.from === patch.account;
+        if (back) await r.agents.setFreshStart(id, null, now);
+        const freshStart = back ? null : existing.freshStart;
         return {
-          agent: { ...existing, ...fields, handoffTo, updatedAt: now },
+          agent: { ...existing, ...fields, freshStart, updatedAt: now },
           before: existing,
           runtimeConfigChanged: changesRuntimeConfig(existing, fields),
         };

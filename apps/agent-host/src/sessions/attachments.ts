@@ -20,7 +20,7 @@ const block = ({ itemId, item }: AttachmentSnapshot): string =>
       `${body(item.content)}\n</resource>`;
 
 /** Prompts as one, in order; text runs merge, so prompts without images stay a string. */
-const joinPrompts = (prompts: readonly MessagePrompt[]): MessagePrompt => {
+export const joinPrompts = (prompts: readonly MessagePrompt[]): MessagePrompt => {
   if (prompts.every((p) => typeof p === 'string'))
     return prompts.filter((p) => p !== '').join('\n\n');
   const blocks: PromptBlock[] = [];

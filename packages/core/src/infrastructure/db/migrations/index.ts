@@ -33,6 +33,7 @@ import * as mcpServerScope from './0031_mcp_server_scope.ts';
 import * as agentHandoffTo from './0034_agent_handoff_to.ts';
 import * as agentRewinds from './0032_agent_rewinds.ts';
 import * as projectFolders from './0033_project_folders.ts';
+import * as agentFreshStart from './0035_agent_fresh_start.ts';
 
 /**
  * SQLite's migrations. Static record: the production build is bundled, so migrations cannot be read
@@ -74,4 +75,5 @@ export const migrations: Record<string, Migration> = {
   '0032_agent_rewinds': agentRewinds,
   '0033_project_folders': projectFolders,
   '0034_agent_handoff_to': agentHandoffTo,
+  '0035_agent_fresh_start': agentFreshStart,
 };

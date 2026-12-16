@@ -290,18 +290,20 @@ export const agentsWithWrites = <
   return shown;
 };
 
-/** `agent` as the pending account switches leave it: switched, or handing off to the target. */
-export const withAccountSwitches = <T extends Pick<Agent, 'id' | 'account' | 'handoffTo'>>(
+/** `agent` as the pending account switches leave it: on the target, starting fresh if large. */
+export const withAccountSwitches = <T extends Pick<Agent, 'id' | 'account' | 'freshStart'>>(
   agent: T,
   writes: readonly TaskWrite[],
 ): T => {
   let shown = agent;
   for (const write of writes) {
     if (write.kind !== 'switchAccount') continue;
+    const handOff = write.plan.handOff.includes(agent.id);
     if (write.plan.switch.includes(agent.id)) {
-      shown = { ...shown, account: write.account, handoffTo: null };
-    } else if (write.plan.handOff.includes(agent.id)) {
-      shown = { ...shown, handoffTo: { account: write.account } };
+      shown = { ...shown, account: write.account, freshStart: null };
+    } else if (handOff || write.plan.fresh.includes(agent.id)) {
+      const from = shown.freshStart?.from ?? shown.account;
+      shown = { ...shown, account: write.account, freshStart: { from, handOff } };
     }
   }
   return shown;

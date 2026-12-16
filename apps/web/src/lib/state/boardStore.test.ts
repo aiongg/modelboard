@@ -55,7 +55,7 @@ const pickupFixture = () => {
     pendingPickup: null,
     forkedFrom: null,
     rewinds: [],
-    handoffTo: null,
+    freshStart: null,
     closedAt: null,
     createdAt: at,
     updatedAt: at,

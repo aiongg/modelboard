@@ -52,7 +52,9 @@
   const plan = $derived(
     loaded !== null && loaded.account === account && loaded.tokens === tokens ? loaded.plan : null,
   );
-  const moving = $derived(plan === null ? 0 : plan.switch.length + plan.handOff.length);
+  const moving = $derived(
+    plan === null ? 0 : plan.switch.length + plan.fresh.length + plan.handOff.length,
+  );
 
   // A new account asks at once; typing in the threshold waits for a pause.
   let askedFor: AccountName | null | undefined;

@@ -81,6 +81,7 @@ export {
   STARTS_PER_TREE_PER_HOUR,
 } from './application/task-sessions.ts';
 export type { StartedSession, TaskSessionUseCases } from './application/task-sessions.ts';
+export { buildRestoreContext } from './application/restore.ts';
 export { composeTaskPacket } from './domain/task-packet.ts';
 export type { TaskPacketInput, TaskRef } from './domain/task-packet.ts';
 export { makeBoardSlotUseCases } from './application/board-slots.ts';
