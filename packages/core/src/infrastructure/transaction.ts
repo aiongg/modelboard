@@ -1,7 +1,7 @@
 import type { Kysely } from 'kysely';
 import type { Repositories, TransactionRunner } from '../domain/ports.ts';
-import { isTransactionConflict } from './db/database.ts';
-import type { AppDatabase } from './db/database.ts';
+import { isTransactionConflict, sqliteWriteTransaction } from './db/database.ts';
+import type { AppDatabase, SqliteWriteOptions } from './db/database.ts';
 import type { Database } from './db/schema.ts';
 import { KyselyAgentMarkRepository } from './repositories/kysely-agent-mark-repository.ts';
 import { KyselyAgentRepository } from './repositories/kysely-agent-repository.ts';
@@ -73,18 +73,22 @@ const backoffMs = (attempt: number): number => Math.random() * Math.min(200, 4 *
 /**
  * On PostgreSQL, transactions run SERIALIZABLE and run again when they conflict with a concurrent
  * one, so `work` may run more than once: it must do nothing but database and clock work, and
- * keep no state outside its result. SQLite runs one write transaction at a time.
+ * keep no state outside its result. On SQLite each transaction takes the write lock as it begins
+ * and waits for it (`sqliteWriteTransaction`), so they run one at a time across processes.
  */
 export class KyselyTransactionRunner implements TransactionRunner {
   constructor(
     private readonly database: AppDatabase,
     private readonly logger?: RepositoryLogger,
+    private readonly sqlite: Pick<SqliteWriteOptions, 'busyWaitMs'> = {},
   ) {}
 
   async run<T>(work: (repos: Repositories) => Promise<T>): Promise<T> {
     const { db, dialect } = this.database;
     const inTransaction = (trx: Kysely<Database>) => work(createRepositories(trx, this.logger));
-    if (dialect === 'sqlite') return db.transaction().execute(inTransaction);
+    if (dialect === 'sqlite') {
+      return sqliteWriteTransaction(db, inTransaction, { ...this.sqlite, logger: this.logger });
+    }
     for (let attempt = 1; ; attempt++) {
       try {
         return await db.transaction().setIsolationLevel('serializable').execute(inTransaction);
