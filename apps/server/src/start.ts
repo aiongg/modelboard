@@ -32,6 +32,7 @@ import {
   createRepositories,
   KyselyTransactionRunner,
   makeBoardSlotUseCases,
+  makeProjectFolderUseCases,
   makeMachineImportUseCases,
   projectIoDeps,
   makeUseCases,
@@ -237,6 +238,7 @@ export const startServer = async (
     transcripts: host,
   });
   const boardSlots = makeBoardSlotUseCases({ repos, tx, events: hub });
+  const projectFolders = makeProjectFolderUseCases({ repos, tx, events: hub });
   await useCases.projects.assignMissingKeys();
   const githubSummaries = makeGithubSummaryUseCases({
     repos,
@@ -298,6 +300,7 @@ export const startServer = async (
     accounts: accountUseCases,
     useCases,
     boardSlots,
+    projectFolders,
     githubSummaries,
     history,
     hub,

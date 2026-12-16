@@ -19,6 +19,7 @@ import type {
   BoardItem,
   BoardSlot,
   BoardSlotRef,
+  FolderState,
   DiffFile,
   DiffSide,
   GitBranch,
@@ -418,6 +419,13 @@ export interface TaskCatchupRepository {
   clearRefreshes(): Promise<void>;
 }
 
+export interface ProjectFolderRepository {
+  /** Every folder, deleted ones included, and every entry. */
+  load(): Promise<FolderState>;
+  /** Makes the stored folders and entries exactly `next`. */
+  save(next: FolderState): Promise<void>;
+}
+
 export interface BoardSlotRepository {
   /** Filled slots by index. */
   list(): Promise<BoardSlot[]>;
@@ -520,6 +528,7 @@ export interface Repositories {
   taskEvents: TaskEventRepository;
   taskCatchups: TaskCatchupRepository;
   boardSlots: BoardSlotRepository;
+  projectFolders: ProjectFolderRepository;
   search: SearchRepository;
   outbox: OutboxRepository;
   machineOutbox: MachineOutboxRepository;

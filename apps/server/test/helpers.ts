@@ -23,6 +23,7 @@ import {
   createRepositories,
   KyselyTransactionRunner,
   makeBoardSlotUseCases,
+  makeProjectFolderUseCases,
   makeMachineImportUseCases,
   loadSecretKeyFile,
   localIoDeps,
@@ -176,6 +177,7 @@ export const buildTestApp = async (
   const app = createApp({
     useCases,
     boardSlots: makeBoardSlotUseCases({ repos, tx, events: hub }),
+    projectFolders: makeProjectFolderUseCases({ repos, tx, events: hub }),
     githubSummaries: makeGithubSummaryUseCases({
       repos,
       io: io.io,
