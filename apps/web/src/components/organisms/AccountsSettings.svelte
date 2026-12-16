@@ -68,7 +68,7 @@
   let draft = $state('');
   function startEdit(machine: Machine, row: AccountRow) {
     editing = keyOf(machine, row.name);
-    draft = row.title;
+    draft = row.label ?? '';
   }
   function commitEdit(machine: Machine, row: AccountRow) {
     if (editing !== keyOf(machine, row.name)) return;
@@ -126,7 +126,11 @@
   const statusText = (row: AccountRow) =>
     row.signedIn === true ? 'Signed in' : row.signedIn === false ? 'Signed out' : 'Sign-in unknown';
   const meta = (row: AccountRow) =>
-    [statusText(row), row.email, row.plan === null ? null : planName(row.plan)]
+    [
+      statusText(row),
+      row.email === row.title ? null : row.email,
+      row.plan === null ? null : planName(row.plan),
+    ]
       .filter((part) => part !== null)
       .join(' · ');
   const place = (group: AccountGroup) =>
@@ -210,7 +214,7 @@
                 {/if}
               </div>
               <p class="meta">
-                {#if row.label}<span class="mono">{row.name}</span> ·{/if}
+                {#if row.label !== null && row.email !== null}<span>{row.label}</span> ·{/if}
                 {meta(row)}
               </p>
               {#if plan}<QuotaDetails usage={plan} {now} compact />{/if}

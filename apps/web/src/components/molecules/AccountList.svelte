@@ -1,7 +1,6 @@
 <script lang="ts">
   import Check from '@lucide/svelte/icons/check';
-  import type { Account } from '@modelboard/shared';
-  import { accountChoices } from '../../lib/core/accounts.ts';
+  import { accountChoices, type PickerAccount } from '../../lib/core/accounts.ts';
   import Icon from '../atoms/Icon.svelte';
   import type { PlanUsage } from '../types.ts';
   import QuotaDetails from './QuotaDetails.svelte';
@@ -9,7 +8,7 @@
   interface Props {
     /** Null: the agent uses whichever account is active. */
     account: string | null;
-    accounts: readonly Account[];
+    accounts: readonly PickerAccount[];
     /** Plan usage of an account (`null`: the active one), from any machine. */
     planUsage?: ((account: string | null) => PlanUsage | null) | undefined;
     /** Why no account can be picked now, e.g. "m2 is offline": shown instead of the list. */
@@ -41,13 +40,14 @@
     <p class="blocked">{blocked}</p>
   {:else}
     <ul class="list" aria-labelledby={headingId}>
-      {#each choices as choice (choice.value ?? '')}
+      {#each choices as choice (choice.key)}
         {@const usage = planUsage(choice.value)}
         <li>
           <button
             type="button"
             class="option"
-            aria-pressed={choice.value === account}
+            aria-pressed={!choice.unavailable && choice.value === account}
+            disabled={choice.unavailable}
             onclick={() => {
               onPick(choice.value);
             }}
@@ -55,10 +55,13 @@
             <span class="labels">
               <span>{choice.label}</span>
               {#if choice.detail}<span class="detail">{choice.detail}</span>{/if}
-              {#if choice.signedOut}<span class="signed-out">Not signed in here</span>{/if}
+              {#if choice.note}<span class="signed-out">{choice.note}</span>{/if}
               {#if usage && choice.showUsage}<QuotaDetails {usage} {now} compact />{/if}
             </span>
-            {#if choice.value === account}<Icon icon={Check} size={14} />{/if}
+            {#if !choice.unavailable && choice.value === account}<Icon
+                icon={Check}
+                size={14}
+              />{/if}
           </button>
         </li>
       {/each}
@@ -112,6 +115,15 @@
 
   .option:hover {
     background: var(--color-surface-hover);
+  }
+
+  .option:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+
+  .option:disabled:hover {
+    background: transparent;
   }
 
   .option[aria-pressed='true'] {

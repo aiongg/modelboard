@@ -238,7 +238,10 @@
   const usageStore = new UsageStore(
     historyGateway,
     createLocalKeyedStorage('usage', SavedUsageInput),
-    { machines: onlineMachines },
+    {
+      machines: onlineMachines,
+      accountTitle: (machine, name) => settingsStore.accountTitle(machine, name),
+    },
   );
   const taskGateway = createHttpTaskGateway(http);
   const boardSlotGateway = createHttpBoardSlotGateway(http);

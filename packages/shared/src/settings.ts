@@ -191,6 +191,11 @@ export const Account = z.object({
 });
 export type Account = z.infer<typeof Account>;
 
+/** What identifies an account to the owner: its login email, else its label (its name by default). */
+export const accountTitle = (
+  account: Pick<Account, 'name' | 'identity'> & { label?: string },
+): string => account.identity ?? account.label ?? account.name;
+
 export const ModelOption = z.object({
   id: ModelId,
   displayName: z.string().min(1),

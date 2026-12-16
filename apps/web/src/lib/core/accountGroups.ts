@@ -76,7 +76,7 @@ export const accountGroups = ({
         const label = accountLabels[a.name] ?? null;
         return {
           name: a.name,
-          title: label ?? a.name,
+          title: a.email ?? label ?? a.name,
           label,
           email: a.email,
           plan: a.plan,
