@@ -131,10 +131,10 @@ const stopAgain = async (
 const unique = <T>(values: readonly T[]): T[] => [...new Set(values)];
 
 /** What follows the project key in the task's key. */
-const pathOf = (task: Pick<Task, 'number' | 'path'>): string => task.path ?? String(task.number);
+export const pathOf = (task: Pick<Task, 'number' | 'path'>): string => task.path ?? String(task.number);
 
 /** `aliases` with `key` first, without `current`, within the cap. */
-const withAlias = (aliases: readonly string[], key: string, current: string): string[] =>
+export const withAlias = (aliases: readonly string[], key: string, current: string): string[] =>
   unique([key, ...aliases])
     .filter((alias) => alias !== current)
     .slice(0, TASK_LABELS_MAX);
