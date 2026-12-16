@@ -1,0 +1,77 @@
+import type { ProjectId } from '@modelboard/shared';
+import type { GroupOptionView, NavItemView, NavTreeView } from '../components/types.ts';
+import {
+  groupOrAll,
+  projectTree,
+  projectsOfGroup,
+  type NavGroup,
+} from '../lib/core/projectTree.ts';
+import type { DevicePrefsStore } from '../lib/state/devicePrefsStore.svelte.ts';
+import type { ProjectFoldersStore } from '../lib/state/projectFoldersStore.svelte.ts';
+import { newChatProject } from './newChat.ts';
+import type { Listed, TaskNavViews } from './taskNavViews.ts';
+
+/** Row keys that start open: folders. Projects and the quiet row start closed. */
+const startsOpen = (key: string): boolean => key.startsWith('f:');
+
+/**
+ * What the side nav shows under the search field, for both shells: the pinned rows, the group
+ * switcher and the shown group's tree, over the owner's folders and the open tasks and chats.
+ */
+export class HomeNav {
+  readonly #views: TaskNavViews;
+  readonly #folders: ProjectFoldersStore;
+  readonly #prefs: DevicePrefsStore;
+  readonly #listed: () => readonly Listed[];
+
+  /** The shown group: the saved one, or All when its folder is gone. */
+  readonly group: NavGroup = $derived.by(() =>
+    groupOrAll(this.#folders.view, this.#prefs.navGroup),
+  );
+  readonly groups: readonly GroupOptionView[] = $derived.by(() =>
+    this.#folders.view.groups.flatMap((g): GroupOptionView[] =>
+      g.kind === 'folder' ? [{ id: g.id, name: g.name }] : [],
+    ),
+  );
+  readonly #byProject = $derived.by(() => this.#views.itemsByProject(this.#listed()));
+  readonly pinned: readonly NavItemView[] = $derived.by(() => this.#views.pinned(this.#listed()));
+  readonly tree: readonly NavTreeView[] = $derived.by(() =>
+    this.#views.treeView(
+      projectTree(this.#folders.view, this.group, (id) =>
+        this.#views.workOf(this.#byProject.get(id)),
+      ),
+      this.#byProject,
+    ),
+  );
+  /** The projects of the shown group, in tree order. */
+  readonly groupProjects: readonly ProjectId[] = $derived.by(() =>
+    projectsOfGroup(this.#folders.view, this.group),
+  );
+
+  constructor(
+    views: TaskNavViews,
+    folders: ProjectFoldersStore,
+    prefs: DevicePrefsStore,
+    listed: () => readonly Listed[],
+  ) {
+    this.#views = views;
+    this.#folders = folders;
+    this.#prefs = prefs;
+    this.#listed = listed;
+  }
+
+  isOpen = (key: string): boolean => this.#prefs.navNodeOpen(key, startsOpen(key));
+
+  setOpen = (key: string, open: boolean): void => {
+    this.#prefs.setNavNodeOpen(key, open);
+  };
+
+  setGroup = (id: string): void => {
+    this.#prefs.setNavGroup(id);
+  };
+
+  /** The project the top "+" starts a chat in, given the one on screen. */
+  newChatProject(onScreen: ProjectId | null): ProjectId | null {
+    return newChatProject(onScreen, this.#prefs.recentChatProjects, this.groupProjects);
+  }
+}

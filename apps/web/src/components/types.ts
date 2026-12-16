@@ -2,6 +2,7 @@ import type { RunChoice } from '../lib/core/originalRun.ts';
 import type { LucideProps } from '@lucide/svelte';
 import type { TextRun } from '../lib/core/history.ts';
 import type { NavPinDrop } from '../lib/core/navPins.ts';
+import type { WorkStat } from '../lib/core/projectTree.ts';
 import type {
   Account,
   QuotaReading,
@@ -432,6 +433,47 @@ export interface NavItemView {
   readonly pinned: boolean;
   /** ISO time of the last activity, as Recent orders by. */
   readonly activityAt: string;
+}
+
+/** A project in the side nav's tree: its row, and its open tasks and chats, newest first. */
+export interface NavProjectView {
+  readonly kind: 'project';
+  /** `p:` and the project's id: what its open state is kept under. */
+  readonly key: string;
+  readonly projectId: ProjectId;
+  readonly projectKey: string;
+  readonly color: ProjectColor;
+  readonly name: string;
+  /** The machine it runs on, when not this instance. */
+  readonly machineName: string | null;
+  readonly stat: WorkStat;
+  readonly items: readonly NavItemView[];
+}
+
+/** A row of the side nav's project tree. */
+export type NavTreeView =
+  | {
+      readonly kind: 'folder';
+      readonly key: string;
+      readonly name: string;
+      /** The projects in no folder. */
+      readonly ungrouped: boolean;
+      readonly stat: WorkStat;
+      readonly children: readonly NavTreeView[];
+    }
+  | NavProjectView
+  | {
+      /** The projects of one folder with nothing open. */
+      readonly kind: 'quiet';
+      readonly key: string;
+      readonly projects: readonly NavProjectView[];
+    };
+
+/** A choice of the group switcher. */
+export interface GroupOptionView {
+  /** `all`, or a top-level folder's id. */
+  readonly id: string;
+  readonly name: string;
 }
 
 /** A row of Edit groups: a folder with what it holds, or a project. */

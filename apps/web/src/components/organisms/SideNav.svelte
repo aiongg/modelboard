@@ -1,7 +1,6 @@
 <script lang="ts">
   import Archive from '@lucide/svelte/icons/archive';
   import ChartColumn from '@lucide/svelte/icons/chart-column';
-  import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import House from '@lucide/svelte/icons/house';
   import LogOut from '@lucide/svelte/icons/log-out';
   import Plus from '@lucide/svelte/icons/plus';
@@ -12,18 +11,19 @@
   import type { Attachment } from 'svelte/attachments';
   import { DRAG_SCROLL_ATTR } from '../../lib/actions/boardDrag.ts';
   import { NAV_PIN_ATTR, NAV_PINS_ATTR, NAV_REST_ATTR } from '../../lib/actions/navPinDrop.ts';
-  import { splitOlder } from '../../lib/core/homeList.ts';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
   import TextInput from '../atoms/TextInput.svelte';
   import NavItemRow from '../molecules/NavItemRow.svelte';
   import CardHitRow from '../molecules/CardHitRow.svelte';
   import PassageHitRow from '../molecules/PassageHitRow.svelte';
-  import ProjectFilter from '../molecules/ProjectFilter.svelte';
+  import GroupSwitcher from '../molecules/GroupSwitcher.svelte';
+  import ProjectTree from './ProjectTree.svelte';
   import type {
+    GroupOptionView,
     NavItemView,
     NavPinDragView,
-    ProjectOptionView,
+    NavTreeView,
     SearchResultView,
   } from '../types.ts';
 
@@ -38,20 +38,21 @@
     onQuery: (query: string) => void;
     /** Text of the search field's shortcut, e.g. "/". */
     searchHint?: string | undefined;
-    projects: readonly ProjectOptionView[];
-    /** The project the list is narrowed to; null for all. */
-    projectFilter: ProjectId | null;
-    onProjectFilter: (id: ProjectId | null) => void;
-    /** Pinned tasks and chats, above a divider. */
+    /** The owner's groups, for the switcher at the top. */
+    groups: readonly GroupOptionView[];
+    /** The shown group: `all` or a group's id. */
+    group: string;
+    onGroup: (id: string) => void;
+    onEditGroups: () => void;
+    /** Pinned tasks and chats, above the tree. */
     pinned: readonly NavItemView[];
-    /**
-     * The other open tasks and chats, latest activity first; those idle for a day fold under
-     * "Older".
-     */
-    rest: readonly NavItemView[];
-    /** The "Older" fold is open. */
-    olderOpen: boolean;
-    onOlderOpen: (open: boolean) => void;
+    /** The shown group's folders and projects. */
+    tree: readonly NavTreeView[];
+    /** Whether the tree row with this key shows what it holds. */
+    isNodeOpen: (key: string) => boolean;
+    onNodeOpen: (key: string, open: boolean) => void;
+    /** "+" on a project row: a new chat in that project. */
+    onNewIn: (project: ProjectId) => void;
     /** Matches of a search, shown instead of the lists while the query is not empty. */
     results: readonly SearchResultView[];
     /** The server has not answered the search yet. */
@@ -72,8 +73,8 @@
     /** A row being dragged, and where it would land. */
     pinDrag?: NavPinDragView | null;
     /**
-     * Small screens' home: the search row stays at the top with "+" beside it, rows are
-     * finger-sized, the project filter opens as a sheet, and there is no board.
+     * Small screens' home: the group switcher, "+" and the search field stay at the top, rows
+     * are finger-sized, the switcher opens as a sheet, and there is no board.
      */
     compact?: boolean;
     /** The search field, for focusing it with `/` or Mod+K. */
@@ -87,13 +88,15 @@
     query,
     onQuery,
     searchHint,
-    projects,
-    projectFilter,
-    onProjectFilter,
+    groups,
+    group,
+    onGroup,
+    onEditGroups,
     pinned,
-    rest,
-    olderOpen,
-    onOlderOpen,
+    tree,
+    isNodeOpen,
+    onNodeOpen,
+    onNewIn,
     results,
     searchPending = false,
     onSelect,
@@ -112,18 +115,6 @@
   }: Props = $props();
 
   const searching = $derived(query.trim() !== '');
-
-  // Rows cross into "Older" as time passes, not only when the list changes.
-  let now = $state(Date.now());
-  $effect(() => {
-    const timer = setInterval(() => {
-      now = Date.now();
-    }, 60_000);
-    return () => {
-      clearInterval(timer);
-    };
-  });
-  const split = $derived(splitOlder(rest, now));
 
   const dropAt = $derived(pinDrag?.drop?.kind === 'pin' ? pinDrag.drop.at : null);
   const unpinning = $derived(pinDrag?.drop?.kind === 'unpin');
@@ -182,43 +173,48 @@
   aria-label="Tasks and chats"
   {...compact ? { [DRAG_SCROLL_ATTR]: '' } : {}}
 >
-  {#if !compact}
+  <div class="head">
     <div class="top">
-      <!-- The shell's side nav toggle sits in this space. -->
-      <span class="toggle-space"></span>
-      <button
-        type="button"
-        class="board"
-        class:current={onBoardPage}
-        aria-current={onBoardPage ? 'page' : undefined}
-        onclick={onBoard}
-      >
-        <Icon icon={House} size={16} />
-        Board
-      </button>
-      <span class="spacer"></span>
-      <IconButton icon={Plus} label="New" size="sm" onclick={onNew} />
-    </div>
-  {/if}
-
-  <div class="find">
-    <ProjectFilter {projects} value={projectFilter} onChange={onProjectFilter} sheet={compact} />
-    <span class="search">
-      <span class="search-icon"><Icon icon={Search} size={16} /></span>
-      <TextInput
-        type="search"
-        placeholder={searchHint ? `Search  ${searchHint}` : 'Search'}
-        aria-label="Search everything"
-        bind:element={searchElement}
-        bind:value={() => query, onQuery}
-        onkeydown={onSearchKeydown}
+      {#if !compact}
+        <!-- The shell's side nav toggle sits in this space. -->
+        <span class="toggle-space"></span>
+      {/if}
+      <GroupSwitcher
+        {groups}
+        value={group}
+        onChange={onGroup}
+        onEdit={onEditGroups}
+        sheet={compact}
       />
-    </span>
-    {#if compact}
-      <span class="new" style:--touch-min="48px">
-        <IconButton icon={Plus} label="New" size="md" onclick={onNew} />
+      <span class="spacer"></span>
+      {#if !compact}
+        <IconButton
+          icon={House}
+          label="Board"
+          size="sm"
+          active={onBoardPage}
+          aria-current={onBoardPage ? 'page' : undefined}
+          onclick={onBoard}
+        />
+      {/if}
+      <span class="new" style:--touch-min={compact ? '48px' : undefined}>
+        <IconButton icon={Plus} label="New chat" size={compact ? 'md' : 'sm'} onclick={onNew} />
       </span>
-    {/if}
+    </div>
+
+    <div class="find">
+      <span class="search">
+        <span class="search-icon"><Icon icon={Search} size={16} /></span>
+        <TextInput
+          type="search"
+          placeholder={searchHint ? `Search  ${searchHint}` : 'Search'}
+          aria-label="Search everything"
+          bind:element={searchElement}
+          bind:value={() => query, onQuery}
+          onkeydown={onSearchKeydown}
+        />
+      </span>
+    </div>
   </div>
 
   <div class="lists" {...compact ? {} : { [DRAG_SCROLL_ATTR]: '' }}>
@@ -282,34 +278,23 @@
             {:else if dropAt === pinned.length}
               <span class="drop-gap"></span>
             {/if}
-            {#if pinned.length > 0 && rest.length > 0}<hr class="divider" />{/if}
+            {#if tree.length > 0}<hr class="divider" />{/if}
           </div>
         {/if}
         <div class="rest" class:over={unpinning} {...{ [NAV_REST_ATTR]: '' }}>
-          {#each split.recent as item (item.id)}
-            <div class:lifted={pinDrag?.dragged === item.id}>{@render row(item)}</div>
-          {/each}
-          {#if pinned.length === 0 && rest.length === 0}
-            <p class="empty">No open tasks here.</p>
-          {/if}
-          {#if split.older.length > 0}
-            <button
-              type="button"
-              class="link fold"
-              class:open={olderOpen}
-              aria-expanded={olderOpen}
-              onclick={() => {
-                onOlderOpen(!olderOpen);
-              }}
-            >
-              <span class="link-icon chevron"><Icon icon={ChevronRight} size={16} /></span>
-              <span class="link-label">Older · {split.older.length}</span>
-            </button>
-            {#if olderOpen}
-              {#each split.older as item (item.id)}
-                <div class:lifted={pinDrag?.dragged === item.id}>{@render row(item)}</div>
-              {/each}
-            {/if}
+          <ProjectTree
+            nodes={tree}
+            {currentId}
+            isOpen={isNodeOpen}
+            onToggle={onNodeOpen}
+            {onSelect}
+            {onNewIn}
+            {dragRow}
+            lifted={pinDrag?.dragged ?? null}
+            touch={compact}
+          />
+          {#if pinned.length === 0 && tree.length === 0}
+            <p class="empty">No projects here.</p>
           {/if}
         </div>
         <hr class="divider" />
@@ -334,15 +319,28 @@
   .nav.compact {
     overflow-y: auto;
     /* The sticky search row; a drag scrolls up from below it. */
-    scroll-padding-top: calc(48px + 2 * var(--space-1));
+    scroll-padding-top: calc(2 * 48px + 3 * var(--space-1));
   }
 
-  .nav.compact .find {
+  .head {
+    flex: none;
+  }
+
+  .nav.compact .head {
     position: sticky;
     top: 0;
     z-index: 1;
-    padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
     background: var(--color-surface);
+  }
+
+  .compact .top {
+    height: 48px;
+    padding: 0 var(--space-1) 0 var(--space-2);
+    border-bottom: 0;
+  }
+
+  .compact .find {
+    padding: var(--space-1) var(--space-3);
   }
 
   .nav.compact .lists {
@@ -367,29 +365,6 @@
 
   .spacer {
     flex: 1;
-  }
-
-  .board {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    height: var(--control-size-sm);
-    padding: 0 var(--space-2);
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--color-ink);
-    font-size: var(--text-chat);
-    font-weight: var(--weight-medium);
-    cursor: pointer;
-  }
-
-  .board:hover {
-    background: var(--color-surface-hover);
-  }
-
-  .board.current {
-    background: var(--color-surface-active);
   }
 
   .find {
@@ -484,18 +459,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .fold {
-    color: var(--color-ink-muted);
-  }
-
-  .chevron {
-    transition: rotate 120ms var(--ease-out);
-  }
-
-  .fold.open .chevron {
-    rotate: 90deg;
   }
 
   .warning-dot {

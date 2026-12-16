@@ -10,6 +10,7 @@
   import { newChatPath, parseNewChatSearch, taskPath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
+    getDevicePrefsStore,
     getBoardSlotsStore,
     getBoardStores,
     getMachinesStore,
@@ -55,6 +56,7 @@
   const offline = offlineNote(getMachinesStore());
   const slots = getBoardSlotsStore();
   const drafts = getTextDrafts();
+  const devicePrefs = getDevicePrefsStore();
   const views = new TaskNavViews(tasks, projects, slots);
 
   $effect(() => {
@@ -188,6 +190,8 @@
       text,
       { model: config.model, effort: config.effort, account },
     );
+    // The top "+" starts the next chat in the project this one started in.
+    devicePrefs.noteChatStarted(projects.primaryOf(folder));
     clearDraft();
     router.navigate(target, { replace: true });
     return true;

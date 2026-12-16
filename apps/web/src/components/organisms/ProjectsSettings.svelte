@@ -30,11 +30,9 @@
     onSeparate: (id: ProjectId) => void;
     /** Deletes the project; its closed tasks and chats stay searchable. */
     onDelete: (id: ProjectId) => Promise<void>;
-    /** Opens Edit groups: the owner's folders of projects. */
-    onEditGroups: () => void;
   }
 
-  let { projects, onSave, onCombine, onSeparate, onDelete, onEditGroups }: Props = $props();
+  let { projects, onSave, onCombine, onSeparate, onDelete }: Props = $props();
 
   /** The project whose delete is waiting for a confirm. */
   let confirming = $state<ProjectId | null>(null);
@@ -86,10 +84,6 @@
 </script>
 
 <div class="projects">
-  <button type="button" class="groups" onclick={onEditGroups}>
-    <span class="groups-label">Edit groups</span>
-    <span class="groups-hint">Put projects in folders</span>
-  </button>
   <p class="hint">A key starts the task numbers, as in MD-12. Each key is used by one project.</p>
   {#each projects as project (project.id)}
     <section class="project" style:--project="var(--project-{project.color})">
@@ -225,35 +219,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
-  }
-
-  .groups {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-    padding: var(--space-3);
-    border: 1px solid var(--color-border-strong);
-    border-radius: var(--radius-sm);
-    background: var(--color-surface);
-    color: var(--color-ink);
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .groups:hover {
-    background: var(--color-surface-hover);
-  }
-
-  .groups-label {
-    color: var(--color-accent);
-    font-weight: var(--weight-medium);
-  }
-
-  .groups-hint {
-    color: var(--color-ink-muted);
-    font-size: var(--text-xs);
   }
 
   .hint {

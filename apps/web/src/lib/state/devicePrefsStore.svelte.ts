@@ -1,3 +1,4 @@
+import type { ProjectId } from '@modelboard/shared';
 import { SvelteMap } from 'svelte/reactivity';
 import type { KeyedStorage } from '../ports/keyedStorage.ts';
 import { NAV_WIDTH_DEFAULT, RAIL_WIDTH_DEFAULT, type ShellPrefs } from '../core/shellLayout.ts';
@@ -9,7 +10,13 @@ const NAV_WIDTH_KEY = 'navWidth';
 const RAIL_WIDTH_KEY = 'railWidth';
 /** Saved as true when the rail opened after the side nav. */
 const RAIL_LAST_KEY = 'railLast';
-const NAV_OLDER_OPEN_KEY = 'navOlderOpen';
+/** The group the side nav shows: `all` or a top-level folder's id. */
+const NAV_GROUP_KEY = 'navGroup';
+/** Collapsed or expanded, per tree row, under this prefix and the row's key. */
+const NAV_NODE_PREFIX = 'navNode:';
+/** Ids of projects a chat was started in, newest first, separated by spaces. */
+const RECENT_CHAT_PROJECTS_KEY = 'recentChatProjects';
+const RECENT_CHAT_PROJECTS_MAX = 50;
 
 /** Notes whose fold state is remembered, per kind; the least recently changed go first. */
 const NOTE_STATES_MAX = 300;
@@ -17,7 +24,7 @@ const NOTE_FULL_PREFIX = 'noteFull:';
 const NOTE_FOLDED_PREFIX = 'noteFolded:';
 
 /** A stored device preference; each key holds one kind. */
-export type DevicePrefValue = boolean | number;
+export type DevicePrefValue = boolean | number | string;
 
 /** Preferences that belong to this device, not the account. */
 export class DevicePrefsStore {
@@ -32,8 +39,12 @@ export class DevicePrefsStore {
     lastOpened: 'rail',
   });
 
-  /** The side nav's "Older" fold is open. */
-  navOlderOpen = $state(false);
+  /** The group the side nav shows: `all` or a top-level folder's id. */
+  navGroup = $state('all');
+  /** Projects a chat was started in, newest first. */
+  recentChatProjects = $state<readonly ProjectId[]>([]);
+  /** Tree rows the owner opened or closed, by row key. */
+  readonly #navNodes = new SvelteMap<string, boolean>();
 
   /** Notes shown in full rather than as a short preview. */
   noteFull = $state<readonly string[]>([]);
@@ -48,7 +59,16 @@ export class DevicePrefsStore {
     this.#storage = storage;
     const saved = Object.fromEntries(storage.loadAll());
     this.navPinned = saved[NAV_PINNED_KEY] === true;
-    this.navOlderOpen = saved[NAV_OLDER_OPEN_KEY] === true;
+    const group = saved[NAV_GROUP_KEY];
+    this.navGroup = typeof group === 'string' ? group : 'all';
+    const recent = saved[RECENT_CHAT_PROJECTS_KEY];
+    this.recentChatProjects =
+      typeof recent === 'string' ? (recent.split(' ').filter(Boolean) as ProjectId[]) : [];
+    for (const [key, value] of storage.loadAll()) {
+      if (key.startsWith(NAV_NODE_PREFIX) && typeof value === 'boolean') {
+        this.#navNodes.set(key.slice(NAV_NODE_PREFIX.length), value);
+      }
+    }
     const flag = (key: string, fallback: boolean) =>
       typeof saved[key] === 'boolean' ? saved[key] : fallback;
     const width = (key: string, fallback: number) =>
@@ -93,10 +113,28 @@ export class DevicePrefsStore {
     else this.#storage.remove(NAV_PINNED_KEY);
   }
 
-  setNavOlderOpen(value: boolean): void {
-    this.navOlderOpen = value;
-    if (value) this.#storage.save(NAV_OLDER_OPEN_KEY, true);
-    else this.#storage.remove(NAV_OLDER_OPEN_KEY);
+  setNavGroup(group: string): void {
+    this.navGroup = group;
+    this.#storage.save(NAV_GROUP_KEY, group);
+  }
+
+  /** Whether a tree row is open: as the owner left it, else `fallback`. */
+  navNodeOpen(key: string, fallback: boolean): boolean {
+    return this.#navNodes.get(key) ?? fallback;
+  }
+
+  setNavNodeOpen(key: string, open: boolean): void {
+    this.#navNodes.set(key, open);
+    this.#storage.save(NAV_NODE_PREFIX + key, open);
+  }
+
+  /** Notes that a chat was started in `project`. */
+  noteChatStarted(project: ProjectId): void {
+    this.recentChatProjects = [
+      project,
+      ...this.recentChatProjects.filter((id) => id !== project),
+    ].slice(0, RECENT_CHAT_PROJECTS_MAX);
+    this.#storage.save(RECENT_CHAT_PROJECTS_KEY, this.recentChatProjects.join(' '));
   }
 
   setNoteFull(id: string, value: boolean): void {
