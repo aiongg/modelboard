@@ -62,6 +62,7 @@ const chat = async (projectId: ProjectId, status: Agent['status']): Promise<void
     pendingPickup: null,
     forkedFrom: null,
     rewinds: [],
+    handoffTo: null,
     closedAt: null,
     createdAt: now,
     updatedAt: now,

@@ -2,6 +2,7 @@ import type { KyselySearchRepository } from './kysely-search-repository.ts';
 import { Agent, ChatActivity, DEFAULT_AGENT_TITLE, PickupSnapshot } from '@modelboard/shared';
 import type {
   AgentConfigFields,
+  AgentHandoffTo,
   AgentId,
   AgentRewind,
   AgentRuntimeFields,
@@ -72,6 +73,7 @@ const toEntity = (row: Selectable<AgentsTable>): Agent => {
     },
     forkedFrom: row.forked_from === null ? null : (JSON.parse(row.forked_from) as unknown),
     rewinds: parseRewinds(row.rewinds),
+    handoffTo: row.handoff_to === null ? null : (JSON.parse(row.handoff_to) as unknown),
     closedAt: row.closed_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -289,6 +291,7 @@ export class KyselyAgentRepository implements AgentRepository {
         pending_pickup: pendingPickup && JSON.stringify(pendingPickup),
         forked_from: agent.forkedFrom && JSON.stringify(agent.forkedFrom),
         rewinds: agent.rewinds.length === 0 ? null : JSON.stringify(agent.rewinds),
+        handoff_to: agent.handoffTo && JSON.stringify(agent.handoffTo),
         ...configColumns(agent),
         ...runtimeColumns(agent),
       })
@@ -340,6 +343,42 @@ export class KyselyAgentRepository implements AgentRepository {
       .executeTakeFirst();
     if (row) await this.search?.reindexAgent(id);
     return row && toEntity(row);
+  }
+
+  async setHandoffTo(
+    id: AgentId,
+    handoffTo: AgentHandoffTo | null,
+    updatedAt: Timestamp,
+  ): Promise<void> {
+    await this.db
+      .updateTable('agents')
+      .set({ handoff_to: handoffTo && JSON.stringify(handoffTo), updated_at: updatedAt })
+      .where('id', '=', id)
+      .execute();
+  }
+
+  async listHandoffToDue(): Promise<Agent[]> {
+    const rows = await this.db
+      .selectFrom('agents')
+      .selectAll('agents')
+      .innerJoin('tasks', 'tasks.id', 'agents.task_id')
+      .where('tasks.lifecycle', '=', 'open')
+      .where('agents.closed_at', 'is', null)
+      .where('agents.handoff_to', 'is not', null)
+      .where('agents.status', '=', 'idle')
+      .where('agents.background_jobs', '=', 0)
+      .where('agents.claude_session_id', 'is not', null)
+      .where((eb) =>
+        eb.or([
+          eb('agents.handoff_turn_started_at', 'is', null),
+          eb('agents.turn_started_at', 'is', null),
+          eb('agents.handoff_turn_started_at', '!=', eb.ref('agents.turn_started_at')),
+        ]),
+      )
+      .orderBy('agents.last_activity_at')
+      .orderBy('agents.id')
+      .execute();
+    return rows.map(toEntity);
   }
 
   async setClosed(id: AgentId, closedAt: Timestamp | null, updatedAt: Timestamp): Promise<void> {

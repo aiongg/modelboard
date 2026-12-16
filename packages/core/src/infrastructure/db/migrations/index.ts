@@ -30,6 +30,7 @@ import * as mcpServers from './0028_mcp_servers.ts';
 import * as mcpServerStatus from './0029_mcp_server_status.ts';
 import * as projectDeleted from './0030_project_deleted.ts';
 import * as mcpServerScope from './0031_mcp_server_scope.ts';
+import * as agentHandoffTo from './0034_agent_handoff_to.ts';
 import * as agentRewinds from './0032_agent_rewinds.ts';
 import * as projectFolders from './0033_project_folders.ts';
 
@@ -72,4 +73,5 @@ export const migrations: Record<string, Migration> = {
   '0031_mcp_server_scope': mcpServerScope,
   '0032_agent_rewinds': agentRewinds,
   '0033_project_folders': projectFolders,
+  '0034_agent_handoff_to': agentHandoffTo,
 };

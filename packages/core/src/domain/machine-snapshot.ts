@@ -62,6 +62,7 @@ export const SNAPSHOT_TABLES = [
       'closed_at',
       'forked_from',
       'rewinds',
+      'handoff_to',
       'created_at',
       'updated_at',
     ],

@@ -35,5 +35,8 @@ export const writeMachineAgent = async (
   if (agent.taskId !== null && (stored.taskId !== agent.taskId || stored.role !== agent.role)) {
     await r.agents.setTask(agent.id, agent.taskId, agent.role, now);
   }
+  if (JSON.stringify(stored.handoffTo) !== JSON.stringify(agent.handoffTo)) {
+    await r.agents.setHandoffTo(agent.id, agent.handoffTo, now);
+  }
   if (stored.closedAt !== agent.closedAt) await r.agents.setClosed(agent.id, agent.closedAt, now);
 };

@@ -191,6 +191,9 @@ export const apiPaths = {
   taskSessions: (id: TaskId) => `/api/tasks/${id}/sessions`,
   taskAdopt: (id: TaskId) => `/api/tasks/${id}/adopt`,
   taskMerge: (id: TaskId) => `/api/tasks/${id}/merge`,
+  /** No query: the POST that applies the switch. */
+  taskAccountSwitch: (id: TaskId, query?: AccountSwitchQuery) =>
+    withQuery(`/api/tasks/${id}/account-switch`, query ?? {}),
   taskCatchupRefresh: (id: TaskId) => `/api/tasks/${id}/catchup/refresh`,
   askAnswer: (id: AskId) => `/api/asks/${id}/answer`,
   search: (query: SearchQuery) => withQuery('/api/search', query),
@@ -948,7 +951,8 @@ export const StartTaskSessionInput = z.object({
   role: SessionRole.nullable().optional(),
   model: ModelId.optional(),
   effort: Effort.optional(),
-  account: AccountName.optional(),
+  /** Null: the active account. */
+  account: AccountName.nullable().optional(),
   handoffFrom: AgentId.optional(),
   /** Added to the packet, e.g. why the owner started it now. */
   note: z.string().max(MESSAGE_TEXT_MAX).optional(),
@@ -965,6 +969,52 @@ export type StartTaskSessionInput = z.infer<typeof StartTaskSessionInput>;
  */
 export const AdoptChatInput = z.object({ agentId: AgentId });
 export type AdoptChatInput = z.infer<typeof AdoptChatInput>;
+
+/** Above this context size a chat hands off rather than carry its history to the new account. */
+export const DEFAULT_SWITCH_HANDOFF_TOKENS = 80_000;
+
+/**
+ * GET /api/tasks/:id/account-switch (preview) and POST (apply): the open chats of the task and
+ * of its sub-tasks at any depth, by what the switch does to each (`accountSwitchMove`).
+ */
+export const AccountSwitchPlan = z.object({
+  switch: z.array(AgentId),
+  handOff: z.array(AgentId),
+  already: z.array(AgentId),
+  otherMachine: z.array(AgentId),
+});
+export type AccountSwitchPlan = z.infer<typeof AccountSwitchPlan>;
+
+/** Query of GET /api/tasks/:id/account-switch; no `account`: the active account. */
+export const AccountSwitchQuery = z.object({
+  account: AccountName.optional(),
+  handoffAboveTokens: z.coerce.number().int().min(0),
+});
+export type AccountSwitchQuery = z.infer<typeof AccountSwitchQuery>;
+
+/**
+ * POST /api/tasks/:id/account-switch (the owner): moves the open chats of the task and its
+ * sub-tasks to `account` (null: the active account). Each chat at most `handoffAboveTokens` of
+ * context switches at its next idle point and resumes its conversation; a larger one hands off
+ * then, its next session on `account`. `id` is the client's, for its pending write; a repeat
+ * finds the chats switched and changes nothing.
+ */
+export const SwitchTaskAccountInput = z.object({
+  id: z.uuid(),
+  account: AccountName.nullable(),
+  handoffAboveTokens: z.number().int().min(0),
+});
+export type SwitchTaskAccountInput = z.infer<typeof SwitchTaskAccountInput>;
+
+export const AccountSwitchPlanResponse = z.object({ plan: AccountSwitchPlan });
+export type AccountSwitchPlanResponse = z.infer<typeof AccountSwitchPlanResponse>;
+
+export const AccountSwitchResponse = z.object({
+  plan: AccountSwitchPlan,
+  /** The chats the switch changed, as now stored. */
+  agents: z.array(Agent),
+});
+export type AccountSwitchResponse = z.infer<typeof AccountSwitchResponse>;
 
 export const StartTaskSessionResponse = z.object({ agent: Agent });
 export type StartTaskSessionResponse = z.infer<typeof StartTaskSessionResponse>;

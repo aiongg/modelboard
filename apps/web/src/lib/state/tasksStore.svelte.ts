@@ -8,6 +8,10 @@ import {
   newMessageId,
   newTaskId,
   TASK_TITLE_MAX,
+  type AccountName,
+  type AccountSwitchPlan,
+  type AccountSwitchResponse,
+  type Agent,
   type AgentId,
   type BoardId,
   type BoardItem,
@@ -47,7 +51,13 @@ import {
   type StatusSources,
 } from '../core/taskFeed.ts';
 import { cardsWithWrites, withCard } from '../core/taskRail.ts';
-import { agentsWithWrites, tasksWithWrites } from '../core/taskWrites.ts';
+import { accountSwitchNotice } from '../core/accountSwitch.ts';
+import {
+  agentsWithWrites,
+  tasksWithWrites,
+  withAccountSwitches,
+  type TaskWrite,
+} from '../core/taskWrites.ts';
 import { errorMessage } from '../ports/errors.ts';
 import type { KeyedStorage } from '../ports/keyedStorage.ts';
 import type { TaskGateway } from '../ports/taskGateway.ts';
@@ -504,6 +514,58 @@ export class TasksStore {
 
   dismissMergeError(): void {
     this.mergeError = null;
+  }
+
+  /** What moving the open chats of the task and its sub-tasks to `account` would do. */
+  previewAccountSwitch(
+    id: TaskId,
+    account: AccountName | null,
+    handoffAboveTokens: number,
+  ): Promise<AccountSwitchPlan> {
+    return this.#deps.gateway.previewAccountSwitch(id, account, handoffAboveTokens);
+  }
+
+  /**
+   * Moves the open chats of the task and its sub-tasks to `account`, as `plan` previewed; the
+   * chats show it until the server answers. `label` names the account in the notice.
+   */
+  switchAccount(
+    id: TaskId,
+    account: AccountName | null,
+    label: string,
+    handoffAboveTokens: number,
+    plan: AccountSwitchPlan,
+  ): void {
+    this.#deps.writes.push({
+      kind: 'switchAccount',
+      id: crypto.randomUUID(),
+      taskId: id,
+      account,
+      label,
+      handoffAboveTokens,
+      plan,
+    });
+  }
+
+  /** `agent` with the owner's account switches the server has not taken yet. */
+  withAccountSwitches(agent: Agent): Agent {
+    return withAccountSwitches(agent, this.#deps.writes.pending);
+  }
+
+  /** A switch went through: the notice says what it did. */
+  accountSwitched(
+    write: Extract<TaskWrite, { kind: 'switchAccount' }>,
+    response: AccountSwitchResponse,
+  ): void {
+    this.#show({ text: accountSwitchNotice(response.plan, write.label), undo: null });
+  }
+
+  switchRefused(error: unknown): void {
+    this.#show({
+      text: `Couldn't switch the chats: ${errorMessage(error)}`,
+      undo: null,
+      error: true,
+    });
   }
 
   /** A merge went through: both tasks, and their views read again. */

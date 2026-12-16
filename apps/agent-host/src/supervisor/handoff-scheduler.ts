@@ -1,6 +1,6 @@
 import type { Clock, Repositories } from '@modelboard/core';
 import { handoffInstruction, isHandoffTurn, newMessageId, toTimestamp } from '@modelboard/shared';
-import type { AgentId, WorkerHandoffInput } from '@modelboard/shared';
+import type { AgentId, Settings, WorkerHandoffInput } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { HandoffAnswer } from './supervisor.ts';
 import { reportedTasks } from './task-sessions.ts';
@@ -8,6 +8,8 @@ import { reportedTasks } from './task-sessions.ts';
 const MINUTE = 60_000;
 /** Often enough that chats due together get their turn, one after another, within the window. */
 const SWEEP_MS = 20_000;
+/** How long a switch's handoff turn may wait for its worker before it is asked again. */
+const SWITCH_WINDOW_MS = 10 * MINUTE;
 
 export interface HandoffSchedulerDeps {
   repos: Repositories;
@@ -61,14 +63,21 @@ export class HandoffScheduler {
     if (this.#sweeping) return false;
     this.#sweeping = true;
     const { repos, clock, logger } = this.#d;
+    const unavailable = new Set<string>();
+    let swept = false;
     try {
-      const settings = await repos.settings.get();
-      if (!settings.autoHandoff || settings.handoffAfterMinutes >= settings.coldAfterMinutes) {
-        return false;
-      }
       if (!this.#d.slotFree()) return false;
       const busy = await repos.agents.listByStatus(['queued', 'running', 'awaiting_permission']);
       if (busy.some(isHandoffTurn)) return false;
+      const settings = await repos.settings.get();
+      swept = true;
+      if (await this.#switchHandoff(settings, unavailable)) {
+        for (const key of this.#unavailable) unavailable.add(key);
+        return true;
+      }
+      if (!settings.autoHandoff || settings.handoffAfterMinutes >= settings.coldAfterMinutes) {
+        return false;
+      }
       const now = Date.parse(clock.now());
       const ttl = settings.coldAfterMinutes * MINUTE;
       const due = await repos.agents.listHandoffDue({
@@ -81,7 +90,6 @@ export class HandoffScheduler {
         repos,
         due.flatMap((a) => (a.taskId === null ? [] : [a.taskId])),
       );
-      const unavailable = new Set<string>();
       let queued = false;
       for (const agent of due) {
         const endedAt = agent.lastActivityAt;
@@ -105,13 +113,44 @@ export class HandoffScheduler {
           logger.warn({ err, agentId: agent.id }, 'asking for a handoff turn failed');
         }
       }
-      this.#unavailable = unavailable;
       return queued;
     } catch (err) {
       logger.error({ err }, 'looking for chats due a handoff failed');
       return false;
     } finally {
+      if (swept) this.#unavailable = unavailable;
       this.#sweeping = false;
     }
+  }
+
+  /**
+   * Asks the longest idle chat the owner moved to another account (`Agent.handoffTo`) for its
+   * handoff turn, whatever the `autoHandoff` settings say. Returns whether one queued it.
+   */
+  async #switchHandoff(settings: Settings, unavailable: Set<string>): Promise<boolean> {
+    const { repos, clock, logger } = this.#d;
+    const now = Date.parse(clock.now());
+    for (const agent of await repos.agents.listHandoffToDue()) {
+      const endedAt = agent.lastActivityAt;
+      if (endedAt === null) continue;
+      const key = `${agent.id}@${endedAt}`;
+      if (this.#unavailable.has(key)) {
+        unavailable.add(key);
+        continue;
+      }
+      try {
+        const answer = await this.#d.handoff(agent.id, {
+          messageId: newMessageId(),
+          text: handoffInstruction(settings, false, true),
+          afterActivityAt: endedAt,
+          notAfter: toTimestamp(new Date(now + SWITCH_WINDOW_MS)),
+        });
+        if (answer === 'unavailable') unavailable.add(key);
+        if (answer === 'queued') return true;
+      } catch (err) {
+        logger.warn({ err, agentId: agent.id }, 'asking for a handoff to another account failed');
+      }
+    }
+    return false;
   }
 }

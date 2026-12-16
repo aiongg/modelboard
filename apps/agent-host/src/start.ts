@@ -386,8 +386,8 @@ export const startAgentHost = async (
     tasks: useCases.tasks,
     taskSessions: useCases.taskSessions,
     sendMessage: (agentId, input) => supervisor.sendMessage(agentId, input),
-    startTaskSession: (taskId, options, actor) =>
-      supervisor.startTaskSession(taskId, options, actor),
+    startTaskSession: (taskId, options, actor, defaults) =>
+      supervisor.startTaskSession(taskId, options, actor, defaults),
     lastReply: async (agentId) => (await useCases.agents.readForPeer(agentId)).lastReply,
     logger,
   });

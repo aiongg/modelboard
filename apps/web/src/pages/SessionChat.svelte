@@ -98,6 +98,7 @@
       quotaFrom.name,
       offline,
       senderTitle(agents, tasks, projects),
+      (agent) => tasks.withAccountSwitches(agent),
     ),
   );
 

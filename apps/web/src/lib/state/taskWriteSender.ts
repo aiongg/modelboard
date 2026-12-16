@@ -1,4 +1,11 @@
-import type { Agent, Ask, BoardSlot, FolderTree, Task } from '@modelboard/shared';
+import type {
+  AccountSwitchResponse,
+  Agent,
+  Ask,
+  BoardSlot,
+  FolderTree,
+  Task,
+} from '@modelboard/shared';
 import type { TaskWrite } from '../core/taskWrites.ts';
 import type { ProjectFolderGateway } from '../ports/projectFolderGateway.ts';
 import type { BoardSlotGateway, TaskGateway } from '../ports/taskGateway.ts';
@@ -10,6 +17,11 @@ export interface WriteAnswers {
   merged(task: Task, merged: Task): void;
   /** A session a start made. */
   agent(agent: Agent): void;
+  /** An account switch went through: the chats it changed, as stored. */
+  accountSwitched(
+    write: Extract<TaskWrite, { kind: 'switchAccount' }>,
+    response: AccountSwitchResponse,
+  ): void;
   ask(ask: Ask): void;
   slots(slots: readonly BoardSlot[]): void;
   folders(tree: FolderTree): void;
@@ -46,6 +58,12 @@ export const taskWriteSender =
       case 'merge': {
         const { task, merged } = await tasks.mergeTask(write.taskId, write.into);
         answers.merged(task, merged);
+        return;
+      }
+      case 'switchAccount': {
+        const { id, account, handoffAboveTokens } = write;
+        const input = { id, account, handoffAboveTokens };
+        answers.accountSwitched(write, await tasks.switchAccount(write.taskId, input));
         return;
       }
       case 'start':

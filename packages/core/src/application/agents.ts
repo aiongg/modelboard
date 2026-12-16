@@ -5,6 +5,7 @@ import {
   PEER_REPLY_MAX,
   pickupTitle,
   TASK_FEED_CHATS_MAX,
+  taskKey,
 } from '@modelboard/shared';
 import type {
   Account,
@@ -22,6 +23,7 @@ import type {
   PickUpAgentInput,
   ProjectEvent,
   Settings,
+  Task,
   TaskEvent,
   Timestamp,
   UpdateAgentPatch,
@@ -43,13 +45,18 @@ const summary = ({ agentId, itemId, title, fork }: PickupSnapshot): AgentPending
   fork,
 });
 
-const peerAgent = (agent: Agent, project: Project | undefined): PeerAgent => ({
+const peerAgent = (
+  agent: Agent,
+  project: Project | undefined,
+  task: Task | undefined,
+): PeerAgent => ({
   id: agent.id,
   title: agent.title,
   status: agent.status,
   projectId: agent.projectId,
   folder: project?.path ?? '',
   lastActivityAt: agent.lastActivityAt,
+  task: task ? { key: taskKey(project?.taskKey ?? '?', task), title: task.title } : null,
 });
 
 /**
@@ -405,8 +412,11 @@ export const makeAgentUseCases = ({
         };
         const now = clock.now();
         await r.agents.updateConfig(id, fields, now);
+        // The owner's pick replaces a pending switch to another account.
+        const handoffTo = patch.account === undefined ? existing.handoffTo : null;
+        if (handoffTo !== existing.handoffTo) await r.agents.setHandoffTo(id, null, now);
         return {
-          agent: { ...existing, ...fields, updatedAt: now },
+          agent: { ...existing, ...fields, handoffTo, updatedAt: now },
           before: existing,
           runtimeConfigChanged: changesRuntimeConfig(existing, fields),
         };
@@ -435,7 +445,14 @@ export const makeAgentUseCases = ({
       ]);
       const sessions = await repos.agents.listByTasks(tasks.map((t) => t.id));
       const byId = new Map(projects.map((w) => [w.id, w]));
-      return [...sessions, ...chats].map((agent) => peerAgent(agent, byId.get(agent.projectId)));
+      const taskById = new Map(tasks.map((t) => [t.id, t]));
+      return [...sessions, ...chats].map((agent) =>
+        peerAgent(
+          agent,
+          byId.get(agent.projectId),
+          agent.taskId === null ? undefined : taskById.get(agent.taskId),
+        ),
+      );
     },
 
     /** An agent's status and last reply, as another agent reads them. */
@@ -443,13 +460,14 @@ export const makeAgentUseCases = ({
       const agent = await repos.agents.findById(id);
       // A closed chat is out of other agents' reach, as if it were gone.
       if (agent?.closedAt !== null) throw new NotFoundError('agent', id);
-      const [project, replies] = await Promise.all([
+      const [project, task, replies] = await Promise.all([
         repos.projects.findById(agent.projectId),
+        agent.taskId === null ? undefined : repos.tasks.findById(agent.taskId),
         transcripts.listRecent(id, 1, ['assistant_text']),
       ]);
       const reply = replies[0];
       return {
-        ...peerAgent(agent, project),
+        ...peerAgent(agent, project, task),
         lastReply: reply?.kind === 'assistant_text' ? reply.text.slice(0, PEER_REPLY_MAX) : null,
       };
     },

@@ -1,4 +1,8 @@
 import type {
+  AccountName,
+  AccountSwitchPlan,
+  AccountSwitchResponse,
+  SwitchTaskAccountInput,
   Agent,
   AgentId,
   Ask,
@@ -40,6 +44,17 @@ export interface TaskGateway {
   reopenTask(id: TaskId, comment: string): Promise<Task>;
   /** Merges the task into `into`, of its project; merging again into the same task changes nothing. */
   mergeTask(id: TaskId, into: TaskId): Promise<MergeTaskResponse>;
+  /**
+   * What moving the open chats of the task and its sub-tasks to `account` (null: the active one)
+   * would do; writes nothing.
+   */
+  previewAccountSwitch(
+    id: TaskId,
+    account: AccountName | null,
+    handoffAboveTokens: number,
+  ): Promise<AccountSwitchPlan>;
+  /** Moves those chats; the same `input.id` again changes nothing. */
+  switchAccount(id: TaskId, input: SwitchTaskAccountInput): Promise<AccountSwitchResponse>;
   markSeen(id: TaskId): Promise<Task>;
   /** Starts a session on the task; the same `sessionId` again starts nothing more. */
   startSession(id: TaskId, input: StartTaskSessionInput): Promise<StartTaskSessionResponse>;
