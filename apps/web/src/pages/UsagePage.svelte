@@ -10,7 +10,13 @@
     UsageSectionView,
     UsageTileView,
   } from '../components/types.ts';
-  import { currentAccountMark, currentAccountName } from '../lib/core/currentAccount.ts';
+  import {
+    currentAccountMark,
+    currentAccountName,
+    machineCurrentAccounts,
+    markedAccountName,
+    type CurrentMark,
+  } from '../lib/core/currentAccount.ts';
   import { formatHistoryDate } from '../lib/core/history.ts';
   import { formatTokens } from '../lib/core/usage.ts';
   import {
@@ -45,10 +51,6 @@
   const machines = getMachinesStore();
   const settingsStore = getSettingsStore();
   const hubSettings = $derived(settingsStore.settings);
-  const currentAccount = $derived.by(() => {
-    const name = currentAccountName(hubSettings, settingsStore.accounts);
-    return name === null ? null : settingsStore.accountTitle(null, name);
-  });
   const router = getRouter();
 
   onMount(() => {
@@ -63,6 +65,27 @@
   const report = $derived(usage.answered > 0 || usage.loading ? usage.shown : null);
   const several = $derived(usage.answered > 1);
   const nameOf = (machine: MachineId | null) => machineName(machines, machine);
+
+  // The accounts new chats use now: this computer's, and each held machine's automatic one.
+  const currents = $derived.by((): CurrentMark[] => {
+    const here = currentAccountName(hubSettings, settingsStore.accounts);
+    const marks: CurrentMark[] = [];
+    if (here !== null) {
+      marks.push({
+        title: settingsStore.accountTitle(null, here),
+        mark: currentAccountMark(hubSettings),
+        where: several ? nameOf(null) : null,
+      });
+    }
+    for (const { machine, ref } of machineCurrentAccounts(hubSettings, machines.held)) {
+      marks.push({
+        title: settingsStore.accountTitle(machine, ref),
+        mark: currentAccountMark({ autoAccount: true }),
+        where: several ? nameOf(machine) : null,
+      });
+    }
+    return marks;
+  });
 
   const value = (u: HistoryUsageCost): number => (measure === 'cost' ? u.cost : u.tokens);
   const format = (n: number): string => (measure === 'cost' ? formatDollars(n) : formatTokens(n));
@@ -206,8 +229,7 @@
         rows: rows(
           report.accounts.map((a) => ({
             key: a.name,
-            name:
-              a.name === currentAccount ? `${a.name} · ${currentAccountMark(hubSettings)}` : a.name,
+            name: markedAccountName(a.name, currents),
             usage: a.usage,
           })),
         ),

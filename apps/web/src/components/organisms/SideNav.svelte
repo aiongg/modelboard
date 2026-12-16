@@ -71,6 +71,8 @@
     usagePercent: number | null;
     /** The plan limits are nearly used up. */
     usageWarn: boolean;
+    /** The account other machines' new chats use now, "machine: account" per line. */
+    usageAccounts?: readonly string[];
     onLogOut: () => void;
     /** Makes each row draggable: into or out of the pinned group, or onto the board. */
     dragRow?: ((item: NavItemView) => Attachment<HTMLElement>) | undefined;
@@ -112,6 +114,7 @@
     settingsWarning,
     usagePercent,
     usageWarn,
+    usageAccounts = [],
     onLogOut,
     dragRow,
     pinDrag = null,
@@ -201,10 +204,11 @@
         class="usage"
         class:warn={usageWarn}
         class:touch={compact}
-        title="Plan usage, 5-hour limit"
-        aria-label={usagePercent === null
-          ? 'Usage'
-          : `Usage: ${String(usagePercent)}% of the 5-hour limit`}
+        title={['Plan usage, 5-hour limit', ...usageAccounts].join('\n')}
+        aria-label={[
+          usagePercent === null ? 'Usage' : `Usage: ${String(usagePercent)}% of the 5-hour limit`,
+          ...usageAccounts,
+        ].join('. ')}
         onclick={onUsage}
       >
         <Icon icon={ChartColumn} size={14} />
