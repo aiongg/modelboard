@@ -148,8 +148,17 @@ describe('applying a machine outbox', () => {
     await hub.repos.agents.setFreshStart(agentId, later, time(3));
     await machine.repos.agents.setFreshStart(agentId, fresh, time(3));
     await machine.repos.agents.setFreshStart(agentId, null, time(4));
-    await useCases.apply(MACHINE, await machine.repos.outbox.after(ops[0]?.seq ?? 0, 100));
+    const seen = await machine.repos.outbox.after(ops[0]?.seq ?? 0, 100);
+    await useCases.apply(MACHINE, seen);
     expect(await hub.repos.agents.findById(agentId)).toMatchObject({ freshStart: later });
+
+    // A switch's handoff the hub dropped (`handOff` only) is still the move the machine answered.
+    const handOff = { from: 'c', handOff: true };
+    await hub.repos.agents.setFreshStart(agentId, { ...handOff, handOff: false }, time(5));
+    await machine.repos.agents.setFreshStart(agentId, handOff, time(5));
+    await machine.repos.agents.setFreshStart(agentId, null, time(6));
+    await useCases.apply(MACHINE, await machine.repos.outbox.after(seen.at(-1)?.seq ?? 0, 100));
+    expect(await hub.repos.agents.findById(agentId)).toMatchObject({ freshStart: null });
   });
 
   it('refuses ops for an agent of another machine and moves past them', async () => {

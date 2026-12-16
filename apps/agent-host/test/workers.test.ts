@@ -710,7 +710,7 @@ describe('automatic account', () => {
   const autoSetup = async (
     start: Record<string, number>,
     context = 1_000,
-    machine?: { accounts: Account[]; quota: AccountQuota[] },
+    machine?: { accounts: Account[]; quota: AccountQuota[] | null },
   ) => {
     const t = await setup();
     const weekly = { ...start };
@@ -957,6 +957,16 @@ describe('automatic account', () => {
         await a.done();
       },
     );
+
+    it('resumes a large chat on a machine whose release cannot report a fresh start', async () => {
+      const a = await autoSetup({ a: 99.5, c: 10, d: 10 }, 300_000, { accounts: M1, quota: null });
+      a.onMachine.value = true;
+      const agent = await a.agentNow();
+      await a.t.repos.agents.updateConfig(agent.id, { ...agent, account: 'z' }, agent.updatedAt);
+      await a.auto.beforeTurn(agent.id);
+      expect(await a.agentNow()).toMatchObject({ account: 'x', freshStart: null });
+      await a.done();
+    });
   });
 
   it('continues a turn that stopped at the usage limit on another account, then the next', async () => {

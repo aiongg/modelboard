@@ -21,14 +21,13 @@ interface Kept<T> {
 
 /**
  * Runner-mode machines' accounts (`/runner/claude-accounts`) and readings (`/runner/quota`), read
- * over their links for the automatic account and kept for `KEEP_MS`. A machine whose release
- * serves no readings gives none.
+ * over their links for the automatic account and kept for `KEEP_MS`.
  */
 export class MachineAccounts implements MachineAccountSource {
   readonly #api: InternalApi;
   readonly #now: () => number;
   readonly #accounts = new Map<MachineId, Kept<Account[]>>();
-  readonly #quota = new Map<MachineId, Kept<AccountQuota[]>>();
+  readonly #quota = new Map<MachineId, Kept<AccountQuota[] | null>>();
 
   constructor(api: InternalApi, now: () => number = Date.now) {
     this.#api = api;
@@ -54,10 +53,10 @@ export class MachineAccounts implements MachineAccountSource {
     });
   }
 
-  quota(machineId: MachineId): Promise<AccountQuota[]> {
+  quota(machineId: MachineId): Promise<AccountQuota[] | null> {
     return this.#kept(this.#quota, machineId, async () => {
       const { status, text } = await this.#get(machineId, '/runner/quota');
-      if (status === 404) return [];
+      if (status === 404) return null;
       if (status !== 200) throw new Error(`${machineId} answered ${String(status)} for quota`);
       return QuotaResponse.parse(JSON.parse(text)).quota;
     });

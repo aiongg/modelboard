@@ -158,11 +158,9 @@ export const makeMachineOutboxUseCases = ({ repos, tx, clock, events }: CoreDeps
           const cleared = freshStartOf(row['cleared']);
           if (cleared === null) return false;
           const agent = await r.agents.findById(agentId);
-          // The owner or the automatic account may have moved the chat again since.
-          if (
-            agent?.freshStart?.from === cleared.from &&
-            agent.freshStart.handOff === cleared.handOff
-          ) {
+          // The owner or the automatic account may have moved the chat again since. A dropped
+          // handoff (`handOff` only) is the same move.
+          if (agent?.freshStart?.from === cleared.from) {
             await r.agents.setFreshStart(agentId, null, clock.now());
             freshStarts.add(agentId);
           }

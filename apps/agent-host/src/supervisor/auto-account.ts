@@ -54,8 +54,11 @@ export interface MachineAccountSource {
   online(): Promise<MachineId[]>;
   /** The machine's accounts, by its own names. */
   accounts(machineId: MachineId): Promise<Account[]>;
-  /** The machine's own readings; empty when it has none. */
-  quota(machineId: MachineId): Promise<AccountQuota[]>;
+  /**
+   * The machine's own readings; null when its release serves none. Such a release also cannot
+   * tell the hub that a chat started fresh, so its chats are only moved to resume.
+   */
+  quota(machineId: MachineId): Promise<AccountQuota[] | null>;
   /** Drops what is kept of the machine's answers, so the next read asks again. */
   forget(machineId: MachineId): void;
 }
@@ -86,6 +89,8 @@ export interface AutoAccountDeps {
 interface Snapshot {
   /** The computer: null for this one. */
   machineId: MachineId | null;
+  /** Moved chats resume whatever their size: the machine can't report a fresh start. */
+  resumeOnly: boolean;
   settings: Settings;
   accounts: Account[];
   candidates: AccountCandidate[];
@@ -213,7 +218,9 @@ export class AutoAccount {
     if (!settings.autoAccount) return false;
     const machineId = await this.#machineOf(agent);
     if (machineId === undefined) return false;
-    const snapshot = await this.#snapshot(settings, machineId);
+    // A machine that can't be reached runs no handoff turn either.
+    const snapshot = await this.#snapshot(settings, machineId).catch(() => null);
+    if (snapshot === null) return false;
     const account = nameOf(
       snapshot,
       agent.freshStart === null ? agent.account : agent.freshStart.from,
@@ -295,7 +302,7 @@ export class AutoAccount {
     const moved = await this.#d.autoAccount.moveAgentAccount(
       agentId,
       refOf(snapshot, move.to),
-      snapshot.settings.handoffAboveTokens,
+      snapshot.resumeOnly ? Number.MAX_SAFE_INTEGER : snapshot.settings.handoffAboveTokens,
       snapshot.machineId === null ? undefined : snapshot.accounts,
     );
     if (moved.move === 'already' || moved.move === 'other_machine') return false;
@@ -325,7 +332,7 @@ export class AutoAccount {
 
   /** Reads the quota files: only while the automatic account is on (`settings`). */
   async #snapshot(settings: Settings, machineId: MachineId | null): Promise<Snapshot> {
-    const { accounts, quota } = await this.#accountsOf(machineId);
+    const { accounts, quota, resumeOnly } = await this.#accountsOf(machineId);
     const now = Date.parse(this.#d.clock.now());
     const readings = new Map(quota.map((q) => [q.account, q]));
     // An account without a login has no UUID and no reading: no chat can run on it.
@@ -344,6 +351,7 @@ export class AutoAccount {
     });
     const partial = {
       machineId,
+      resumeOnly,
       settings,
       accounts,
       active: accounts.find((a) => a.active)?.name ?? null,
@@ -370,21 +378,21 @@ export class AutoAccount {
    */
   async #accountsOf(
     machineId: MachineId | null,
-  ): Promise<{ accounts: Account[]; quota: AccountQuota[] }> {
+  ): Promise<{ accounts: Account[]; quota: AccountQuota[]; resumeOnly: boolean }> {
     const machines = this.#d.machines;
     if (machineId === null || !machines) {
       const [accounts, { quota }] = await Promise.all([
         this.#d.settings.listAccounts(),
         this.#d.settings.listQuota(),
       ]);
-      return { accounts, quota };
+      return { accounts, quota, resumeOnly: false };
     }
     const [accounts, own, { quota: here }] = await Promise.all([
       machines.accounts(machineId),
       machines.quota(machineId),
       this.#d.settings.listQuota(),
     ]);
-    const ownOf = new Map(own.map((q) => [q.account, q]));
+    const ownOf = new Map((own ?? []).map((q) => [q.account, q]));
     const theirs = accounts.map(
       (a): AccountQuota =>
         ownOf.get(a.name) ?? {
@@ -400,6 +408,7 @@ export class AutoAccount {
     ]);
     return {
       accounts,
+      resumeOnly: own === null,
       quota: theirs.map((q) => ({
         ...q,
         reading: merged.get(quotaKey(machineId, q.account))?.reading ?? null,
