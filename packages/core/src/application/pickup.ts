@@ -24,14 +24,14 @@ interface Turn {
   reply: string | null;
 }
 
-const clip = (text: string, max: number): string =>
+export const clip = (text: string, max: number): string =>
   text.length <= max ? text : `${text.slice(0, max - 1)}…`;
 
-const attribute = (value: string): string =>
+export const attribute = (value: string): string =>
   value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
 
 /** Chat text can't close the block: `</picked_up_chat` becomes `<\/picked_up_chat`. */
-const body = (text: string, tag = TAG): string =>
+export const body = (text: string, tag = TAG): string =>
   text.replace(new RegExp(`</(${tag})`, 'gi'), String.raw`<\/$1`);
 
 /**

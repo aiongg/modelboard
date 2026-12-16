@@ -182,6 +182,146 @@ export interface StartedSession {
   };
 }
 
+/** Project keys by id, read once for all the tasks given. */
+const keysOf = async (
+  repos: Repositories,
+  tasks: readonly Task[],
+): Promise<Map<ProjectId, string>> => {
+  const ids = [...new Set(tasks.map((t) => t.projectId))];
+  const projects = await Promise.all(ids.map((id) => repos.projects.findById(id)));
+  return new Map(projects.flatMap((p) => (p ? [[p.id, p.taskKey] as const] : [])));
+};
+
+const refOf = (keys: ReadonlyMap<ProjectId, string>, task: Task): TaskRef => ({
+  key: taskKey(keys.get(task.projectId) ?? '?', task),
+  title: task.title,
+  lifecycle: task.lifecycle,
+  state: task.state,
+  stall: task.stall,
+});
+
+/**
+ * The task packet as Markdown. For a new session it adds the answers and messages since the
+ * previous session started (the one it continues, by `handoffFrom`), the last handoff (that
+ * one's), and `note`.
+ */
+export const taskPacket = async (
+  repos: Repositories,
+  id: TaskId,
+  forNewSession: boolean,
+  note: string | null = null,
+  /** The session the packet is for, when it exists already. */
+  forSession?: AgentId,
+  handoffFrom?: AgentId,
+): Promise<string> => {
+  const [task, cards, asks, children, dependencies, sessions, journal, catchup] =
+    await Promise.all([
+      repos.tasks.findById(id),
+      repos.items.listByTasks([id]),
+      repos.asks.listByTasks([id], false),
+      repos.tasks.listChildren([id]),
+      repos.taskDependencies.listByTasks([id]),
+      repos.agents.listByTasks([id]),
+      forNewSession ? repos.taskEvents.listByTask(id, TASK_JOURNAL_PAGE) : Promise.resolve([]),
+      repos.taskCatchups.find(id),
+    ]);
+  if (!task) throw new NotFoundError('task', id);
+  const related = await repos.tasks.findByIds([
+    ...new Set([
+      ...dependencies.map((d) => d.dependsOnId),
+      ...(task.parentId ? [task.parentId] : []),
+      ...(task.requesterId ? [task.requesterId] : []),
+    ]),
+  ]);
+  const keys = await keysOf(repos, [task, ...related, ...children]);
+  const byId = new Map(related.map((t) => [t.id, t]));
+  const brief = cards.find((c) => c.kind === 'note');
+  const superseded = new Set(cards.flatMap((c) => (c.supersedesId ? [c.supersedesId] : [])));
+  const packetCards: PacketCard[] = cards
+    .filter((c) => c !== brief)
+    .map((c) => {
+      const handler = kindHandler(c.kind);
+      return {
+        id: c.id,
+        kind: c.kind,
+        title: handler.title(c),
+        summary: handler.summary(c),
+        pinned: c.pinned,
+        superseded: superseded.has(c.id),
+      };
+    });
+  // The chat this one continues, else the newest before it: what came after is new to this one.
+  const own = sessions.find((s) => s.id === forSession);
+  const previous =
+    sessions.find((s) => s.id === handoffFrom) ??
+    sessions
+      .filter((s) => s.id !== forSession && (own === undefined || s.createdAt < own.createdAt))
+      .reduce<Agent | undefined>(
+        (last, s) => (last && last.createdAt >= s.createdAt ? last : s),
+        undefined,
+      );
+  const after = (at: Timestamp | null): boolean =>
+    at !== null && (previous === undefined || at > previous.createdAt);
+  // A handoff is a journal line; tasks that handed off before keep their handoff cards.
+  const handoffLine = [...journal]
+    .reverse()
+    .find(
+      (e) =>
+        e.type === 'session_ended' &&
+        (handoffFrom === undefined || e.actor === handoffFrom) &&
+        HandoffData.safeParse(e.payload).success,
+    );
+  const handoffCard = [...cards]
+    .reverse()
+    .find(
+      (c) =>
+        c.kind === 'handoff' && (handoffFrom === undefined || c.sourceSessionId === handoffFrom),
+    );
+  const messages: PacketMessage[] = journal
+    .filter((e: TaskEvent) => e.type === 'message_received' && after(e.at))
+    .map((e) => ({
+      at: e.at,
+      from: typeof e.payload['from'] === 'string' ? e.payload['from'] : String(e.actor),
+      text: typeof e.payload['text'] === 'string' ? e.payload['text'] : '',
+    }));
+  const parent = task.parentId ? byId.get(task.parentId) : undefined;
+  const requester = task.requesterId ? byId.get(task.requesterId) : undefined;
+  return composeTaskPacket(
+    {
+      task,
+      key: taskKey(keys.get(task.projectId) ?? '?', task),
+      brief: brief?.kind === 'note' ? brief.data.text : null,
+      briefAuthor: brief?.sourceSessionId ?? null,
+      parent: parent ? refOf(keys, parent) : null,
+      requester: requester ? refOf(keys, requester) : null,
+      cards: packetCards,
+      asks,
+      children: children.map((c) => refOf(keys, c)),
+      dependsOn: dependencies.flatMap((d) => {
+        const t = byId.get(d.dependsOnId);
+        return t ? [refOf(keys, t)] : [];
+      }),
+      since: previous ? { answers: asks.filter((a) => after(a.answeredAt)), messages } : null,
+      handoff: handoffLine
+        ? {
+            ...HandoffData.parse(handoffLine.payload),
+            author: AgentId.safeParse(handoffLine.actor).success ? handoffLine.actor : null,
+            cardId: handoffLine.id,
+          }
+        : handoffCard?.kind === 'handoff'
+          ? {
+              ...HandoffData.parse(handoffCard.data),
+              author: handoffCard.sourceSessionId,
+              cardId: handoffCard.id,
+            }
+          : null,
+      note,
+      catchup: catchup?.text ?? '',
+    },
+    forNewSession,
+  );
+};
+
 export const makeTaskSessionUseCases = ({
   repos,
   tx,
@@ -190,141 +330,13 @@ export const makeTaskSessionUseCases = ({
   boardEvents,
   accounts,
 }: CoreDeps) => {
-  /** Project keys by id, read once for all the tasks given. */
-  const keysOf = async (tasks: readonly Task[]): Promise<Map<ProjectId, string>> => {
-    const ids = [...new Set(tasks.map((t) => t.projectId))];
-    const projects = await Promise.all(ids.map((id) => repos.projects.findById(id)));
-    return new Map(projects.flatMap((p) => (p ? [[p.id, p.taskKey] as const] : [])));
-  };
-
-  const refOf = (keys: ReadonlyMap<ProjectId, string>, task: Task): TaskRef => ({
-    key: taskKey(keys.get(task.projectId) ?? '?', task),
-    title: task.title,
-    lifecycle: task.lifecycle,
-    state: task.state,
-    stall: task.stall,
-  });
-
-  /**
-   * The task packet as Markdown. For a new session it adds the answers and messages since the
-   * previous session started (the one it continues, by `handoffFrom`), the last handoff (that
-   * one's), and `note`.
-   */
-  const packet = async (
+  const packet = (
     id: TaskId,
     forNewSession: boolean,
     note: string | null = null,
-    /** The session the packet is for, when it exists already. */
     forSession?: AgentId,
     handoffFrom?: AgentId,
-  ): Promise<string> => {
-    const [task, cards, asks, children, dependencies, sessions, journal, catchup] =
-      await Promise.all([
-        repos.tasks.findById(id),
-        repos.items.listByTasks([id]),
-        repos.asks.listByTasks([id], false),
-        repos.tasks.listChildren([id]),
-        repos.taskDependencies.listByTasks([id]),
-        repos.agents.listByTasks([id]),
-        forNewSession ? repos.taskEvents.listByTask(id, TASK_JOURNAL_PAGE) : Promise.resolve([]),
-        repos.taskCatchups.find(id),
-      ]);
-    if (!task) throw new NotFoundError('task', id);
-    const related = await repos.tasks.findByIds([
-      ...new Set([
-        ...dependencies.map((d) => d.dependsOnId),
-        ...(task.parentId ? [task.parentId] : []),
-        ...(task.requesterId ? [task.requesterId] : []),
-      ]),
-    ]);
-    const keys = await keysOf([task, ...related, ...children]);
-    const byId = new Map(related.map((t) => [t.id, t]));
-    const brief = cards.find((c) => c.kind === 'note');
-    const superseded = new Set(cards.flatMap((c) => (c.supersedesId ? [c.supersedesId] : [])));
-    const packetCards: PacketCard[] = cards
-      .filter((c) => c !== brief)
-      .map((c) => {
-        const handler = kindHandler(c.kind);
-        return {
-          id: c.id,
-          kind: c.kind,
-          title: handler.title(c),
-          summary: handler.summary(c),
-          pinned: c.pinned,
-          superseded: superseded.has(c.id),
-        };
-      });
-    // The chat this one continues, else the newest before it: what came after is new to this one.
-    const own = sessions.find((s) => s.id === forSession);
-    const previous =
-      sessions.find((s) => s.id === handoffFrom) ??
-      sessions
-        .filter((s) => s.id !== forSession && (own === undefined || s.createdAt < own.createdAt))
-        .reduce<Agent | undefined>(
-          (last, s) => (last && last.createdAt >= s.createdAt ? last : s),
-          undefined,
-        );
-    const after = (at: Timestamp | null): boolean =>
-      at !== null && (previous === undefined || at > previous.createdAt);
-    // A handoff is a journal line; tasks that handed off before keep their handoff cards.
-    const handoffLine = [...journal]
-      .reverse()
-      .find(
-        (e) =>
-          e.type === 'session_ended' &&
-          (handoffFrom === undefined || e.actor === handoffFrom) &&
-          HandoffData.safeParse(e.payload).success,
-      );
-    const handoffCard = [...cards]
-      .reverse()
-      .find(
-        (c) =>
-          c.kind === 'handoff' && (handoffFrom === undefined || c.sourceSessionId === handoffFrom),
-      );
-    const messages: PacketMessage[] = journal
-      .filter((e: TaskEvent) => e.type === 'message_received' && after(e.at))
-      .map((e) => ({
-        at: e.at,
-        from: typeof e.payload['from'] === 'string' ? e.payload['from'] : String(e.actor),
-        text: typeof e.payload['text'] === 'string' ? e.payload['text'] : '',
-      }));
-    const parent = task.parentId ? byId.get(task.parentId) : undefined;
-    const requester = task.requesterId ? byId.get(task.requesterId) : undefined;
-    return composeTaskPacket(
-      {
-        task,
-        key: taskKey(keys.get(task.projectId) ?? '?', task),
-        brief: brief?.kind === 'note' ? brief.data.text : null,
-        briefAuthor: brief?.sourceSessionId ?? null,
-        parent: parent ? refOf(keys, parent) : null,
-        requester: requester ? refOf(keys, requester) : null,
-        cards: packetCards,
-        asks,
-        children: children.map((c) => refOf(keys, c)),
-        dependsOn: dependencies.flatMap((d) => {
-          const t = byId.get(d.dependsOnId);
-          return t ? [refOf(keys, t)] : [];
-        }),
-        since: previous ? { answers: asks.filter((a) => after(a.answeredAt)), messages } : null,
-        handoff: handoffLine
-          ? {
-              ...HandoffData.parse(handoffLine.payload),
-              author: AgentId.safeParse(handoffLine.actor).success ? handoffLine.actor : null,
-              cardId: handoffLine.id,
-            }
-          : handoffCard?.kind === 'handoff'
-            ? {
-                ...HandoffData.parse(handoffCard.data),
-                author: handoffCard.sourceSessionId,
-                cardId: handoffCard.id,
-              }
-            : null,
-        note,
-        catchup: catchup?.text ?? '',
-      },
-      forNewSession,
-    );
-  };
+  ): Promise<string> => taskPacket(repos, id, forNewSession, note, forSession, handoffFrom);
 
   /**
    * The chat a message to task `id` goes to: `preferred` (the chat that created the sub-task,

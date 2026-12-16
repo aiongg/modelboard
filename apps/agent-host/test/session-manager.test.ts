@@ -10,6 +10,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
+  buildRestoreContext,
   createDatabase,
   createRepositories,
   KyselyTransactionRunner,
@@ -68,7 +69,7 @@ import { SessionManager } from '../src/sessions/session-manager.ts';
 import { mergeTranscript, toTranscriptMark } from '../src/sessions/transcript-merge.ts';
 import { accountConfigDirs, transcriptPath } from '../src/sessions/transcripts.ts';
 import { TurnSlots } from '../src/sessions/turn-slots.ts';
-import { TaskSessions } from '../src/supervisor/task-sessions.ts';
+import { SWITCH_HANDOFF_NOTE, TaskSessions } from '../src/supervisor/task-sessions.ts';
 import type { StartTaskSession } from '../src/supervisor/task-sessions.ts';
 import { FakeRuntime } from './fakes.ts';
 import type { FakeSession } from './fakes.ts';
@@ -163,6 +164,7 @@ const setup = async (maxRunning = 6, transcripts: TranscriptReader = NO_TRANSCRI
     taskSignal: (agentId, signal) => {
       signals.push({ agentId, signal });
     },
+    restoreContext: (agent) => buildRestoreContext(repos, transcripts, agent),
   });
   const { project } = await useCases.projects.openProject({
     id: newProjectId(),
@@ -1812,56 +1814,106 @@ describe('sessions on a task', () => {
     );
   });
 
-  it('switches a task tree to another account: small chats move, large ones hand off to it', async () => {
+  it('starts a chat moved while large afresh on its new account, with a summary', async () => {
     const t = await setup();
-    const { task, agent: small } = await onTask(t);
+    const { task } = await onTask(t);
     const { task: child } = await t.useCases.tasks.createTask(
       t.project.id,
       { id: newTaskId(), title: 'Sub-task', parentId: task.id },
       'owner',
     );
-    const inTask = async (id: TaskId, set: Record<string, unknown> = {}) => {
-      const agent = await t.newAgent();
-      await t.db
-        .updateTable('agents')
-        .set({ task_id: id, ...set })
-        .where('id', '=', agent.id)
-        .execute();
-      return agent;
-    };
-    const large = await inTask(child.id, {
-      context_used_tokens: 120_000,
-      context_max_tokens: 200_000,
-    });
-    const onB = await inTask(child.id, { account: 'b' });
-    const closed = await inTask(task.id, { closed_at: '2026-01-01T00:00:00.000Z' });
+    const large = await t.newAgent();
+    await t.db
+      .updateTable('agents')
+      .set({
+        task_id: child.id,
+        claude_session_id: 'sess-old',
+        context_used_tokens: 120_000,
+        context_max_tokens: 200_000,
+      })
+      .where('id', '=', large.id)
+      .execute();
     const input = { id: crypto.randomUUID(), account: 'b', handoffAboveTokens: 80_000 };
-
     const { plan } = await t.useCases.taskSessions.switchAccount(task.id, input);
-    expect(plan).toEqual({
-      switch: [small.id],
-      handOff: [large.id],
-      already: [onB.id],
-      otherMachine: [],
+    expect(plan.fresh).toEqual([large.id]);
+    expect(await t.agentOf(large.id)).toMatchObject({
+      account: 'b',
+      freshStart: { from: null, handOff: false },
     });
-    expect(await t.agentOf(small.id)).toMatchObject({ account: 'b', handoffTo: null });
-    expect(await t.agentOf(large.id)).toMatchObject({ account: null, handoffTo: { account: 'b' } });
-    expect(await t.agentOf(closed.id)).toMatchObject({ account: null, handoffTo: null });
-    // A repeat finds nothing to change.
-    const again = await t.useCases.taskSessions.switchAccount(task.id, input);
-    expect(again.changed).toEqual([]);
-    expect(again.plan).toMatchObject({ switch: [], handOff: [large.id] });
 
-    // The large chat hands off on its own account; the next session starts on b.
     await t.send(large.id, 'go on');
     const session = await t.turnSent(0);
+    expect(session.spec).toMatchObject({ resume: null, configDir: join(home, 'acct-b') });
+    expect(session.sent[0]).toMatch(new RegExp(`^<restored_chat agent_id="${large.id}"`));
+    expect(session.sent[0]).toContain('Sub-task');
+    expect(session.sent[0]?.endsWith('</restored_chat>\n\ngo on')).toBe(true);
+    const shown = await t.entriesOf(large.id);
+    expect(shown.find((e) => e.kind === 'user_message')).toMatchObject({ text: 'go on' });
+    expect(shown.find((e) => e.kind === 'notice')).toMatchObject({
+      text: expect.stringContaining('Started a new conversation on b'),
+    });
+    // Until the new conversation exists, the next turn would start fresh again.
+    expect((await t.agentOf(large.id)).freshStart).not.toBeNull();
+
+    session.emit({ type: 'session', sessionId: 'sess-new' });
+    await vi.waitFor(async () => {
+      expect(await t.agentOf(large.id)).toMatchObject({
+        freshStart: null,
+        claudeSessionId: 'sess-new',
+      });
+    });
+    session.endTurn();
+    await t.statusIs(large.id, 'idle');
+  });
+
+  it('hands off a switch’s main chat on the account it ran on; the next session starts on the new one', async () => {
+    const t = await setup();
+    const { task, agent } = await onTask(t);
+    await t.send(agent.id, 'first');
+    const first = await t.turnSent(0);
+    first.emit({ type: 'session', sessionId: 'sess-1' });
+    first.endTurn();
+    await t.statusIs(agent.id, 'idle');
+    const file = t.sessionFile('sess-1');
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, jsonl([userLine('first')]));
+    await t.db
+      .updateTable('agents')
+      .set({ context_used_tokens: 120_000 })
+      .where('id', '=', agent.id)
+      .execute();
+
+    const input = { id: crypto.randomUUID(), account: 'b', handoffAboveTokens: 80_000 };
+    const { plan } = await t.useCases.taskSessions.switchAccount(task.id, input);
+    expect(plan.handOff).toEqual([agent.id]);
+    await t.manager.reloadConfig(agent.id);
+    await vi.waitFor(() => {
+      expect(first.closed).toBe(true);
+    });
+
+    const endedAt = (await t.agentOf(agent.id)).lastActivityAt;
+    if (endedAt === null) throw new Error('no last activity');
+    expect(
+      await t.manager.handoff(agent.id, {
+        messageId: newMessageId(),
+        text: 'handoff please',
+        afterActivityAt: endedAt,
+        notAfter: toTimestamp(new Date(Date.now() + 60_000)),
+      }),
+    ).toBe(true);
+    const session = await t.turnSent(1);
+    expect(session.spec).toMatchObject({ resume: 'sess-1', configDir: null });
+    expect(session.sent).toEqual(['handoff please']);
     session.emit(protocolCall('handoff'));
     await session.spec.onStop?.({ lastAssistantMessage: 'Handed off.', wakingWork: false });
     session.endTurn();
-    await t.statusIs(large.id, 'idle');
+    await t.statusIs(agent.id, 'idle');
     const start = vi.fn<StartTaskSession>(() => Promise.resolve());
     await deliver(t, host(t, start));
-    expect(start).toHaveBeenCalledWith(child.id, expect.objectContaining({ account: 'b' }));
+    expect(start).toHaveBeenCalledWith(
+      task.id,
+      expect.objectContaining({ account: 'b', note: SWITCH_HANDOFF_NOTE }),
+    );
   });
 
   it('ends a turn without a protocol call, with no stall, as earlier workers’ turns too', async () => {

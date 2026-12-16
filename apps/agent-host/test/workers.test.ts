@@ -34,10 +34,12 @@ import {
   workerPaths,
 } from '@modelboard/shared';
 import type {
+  Account,
   AgentId,
   EntryId,
   HostEvent,
   MessageSource,
+  WorkerHandoffInput,
   WorkerTaskSignal,
 } from '@modelboard/shared';
 import { pino } from 'pino';
@@ -84,8 +86,11 @@ const getJson = (socketPath: string, path: string): Promise<unknown> =>
     req.end();
   });
 
+const ACCOUNTS: Account[] = [
+  { name: 'b', label: 'b', identity: null, signedIn: null, active: false },
+];
 const accounts = {
-  list: () => Promise.resolve([]),
+  list: () => Promise.resolve(ACCOUNTS),
   configDir: () => Promise.resolve(join(dir, '.claude')),
 };
 
@@ -529,7 +534,7 @@ describe('HandoffScheduler', () => {
     await t.launcher.shutdown('test over');
   });
 
-  it('hands off an idle session moved to another account at once, automatic handoffs off', async () => {
+  it('hands off only the main chat of a switch, once; when that fails its next turn starts fresh', async () => {
     const t = await setup();
     await t.useCases.settings.updateSettings({ autoHandoff: false });
     const { task } = await t.useCases.tasks.createTask(
@@ -537,15 +542,13 @@ describe('HandoffScheduler', () => {
       { id: newTaskId(), title: 'Fix the parser' },
       'owner',
     );
+    const { task: child } = await t.useCases.tasks.createTask(
+      t.agent.projectId,
+      { id: newTaskId(), title: 'Sub-task', parentId: task.id },
+      'owner',
+    );
     await db.updateTable('agents').set({ task_id: task.id }).where('id', '=', t.agent.id).execute();
     const host = await t.startHost();
-    const scheduler = new HandoffScheduler({
-      repos: t.repos,
-      clock: systemClock,
-      handoff: (id, input) => host.supervisor.handoff(id, input),
-      slotFree: () => true,
-      logger,
-    });
     await host.supervisor.sendMessage(t.agent.id, {
       messageId: newMessageId(),
       text: 'fix the parser',
@@ -560,17 +563,85 @@ describe('HandoffScheduler', () => {
     await vi.waitFor(async () => {
       expect((await t.repos.agents.findById(t.agent.id))?.status).toBe('idle');
     });
-    expect(await scheduler.sweep()).toBe(false);
-
+    // Two more large, idle chats in the sub-task.
+    const others: AgentId[] = [];
+    for (const n of [1, 2]) {
+      const { agent } = await t.useCases.agents.createAgent(t.agent.projectId, {
+        agentId: newAgentId(),
+        account: undefined,
+      });
+      await db
+        .updateTable('agents')
+        .set({
+          task_id: child.id,
+          claude_session_id: `sess-other-${String(n)}`,
+          last_activity_at: new Date().toISOString(),
+        })
+        .where('id', '=', agent.id)
+        .execute();
+      others.push(agent.id);
+    }
     await db
       .updateTable('agents')
-      .set({ handoff_to: JSON.stringify({ account: 'b' }) })
-      .where('id', '=', t.agent.id)
+      .set({ context_used_tokens: 120_000, context_max_tokens: 200_000 })
       .execute();
-    expect(await scheduler.sweep()).toBe(true);
-    await vi.waitFor(() => {
-      expect(t.runtime.sessions[0]?.sent).toHaveLength(2);
+    const { plan } = await t.useCases.taskSessions.switchAccount(task.id, {
+      id: crypto.randomUUID(),
+      account: 'b',
+      handoffAboveTokens: 80_000,
     });
+    expect(plan).toMatchObject({ handOff: [t.agent.id], fresh: others });
+
+    // A worker that cannot start: the chat is not asked again.
+    const unavailable = vi.fn(() => Promise.resolve('unavailable' as const));
+    const down = new HandoffScheduler({
+      repos: t.repos,
+      clock: systemClock,
+      handoff: unavailable,
+      slotFree: () => true,
+      logger,
+    });
+    expect(await down.sweep()).toBe(false);
+    expect(await down.sweep()).toBe(false);
+    expect(unavailable).toHaveBeenCalledTimes(1);
+
+    const handoff = vi.fn((id: AgentId, input: WorkerHandoffInput) =>
+      host.supervisor.handoff(id, input),
+    );
+    const scheduler = new HandoffScheduler({
+      repos: t.repos,
+      clock: systemClock,
+      handoff,
+      slotFree: () => true,
+      logger,
+    });
+    expect(await scheduler.sweep()).toBe(true);
+    const session = t.runtime.sessions[0];
+    await vi.waitFor(() => {
+      expect(session?.sent).toHaveLength(2);
+    });
+    // The handoff turn fails: it is not asked again, and no other chat is.
+    session?.endTurn(true);
+    await vi.waitFor(async () => {
+      expect((await t.repos.agents.findById(t.agent.id))?.status).toBe('idle');
+    });
+    expect(await scheduler.sweep()).toBe(false);
+    expect(handoff).toHaveBeenCalledTimes(1);
+    expect(t.runtime.sessions).toHaveLength(1);
+
+    // The owner's next message starts a new conversation on b, with a summary.
+    await host.supervisor.sendMessage(t.agent.id, {
+      messageId: newMessageId(),
+      text: 'go on',
+      source: 'user',
+      attachments: [],
+    });
+    await vi.waitFor(() => {
+      expect(t.runtime.sessions[1]?.sent).toHaveLength(1);
+    });
+    const fresh = t.runtime.sessions[1];
+    expect(fresh?.spec.resume).toBeNull();
+    expect(fresh?.sent[0]).toMatch(/^<restored_chat [\s\S]*\n\ngo on$/);
 
     host.supervisor.close();
     await t.launcher.shutdown('test over');

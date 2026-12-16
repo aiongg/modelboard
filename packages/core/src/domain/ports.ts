@@ -6,7 +6,7 @@ import type {
   AgentConfigFields,
   AgentEntry,
   AgentEntryKind,
-  AgentHandoffTo,
+  AgentFreshStart,
   AgentId,
   AgentRewind,
   AgentRuntimeFields,
@@ -168,13 +168,21 @@ export interface AgentRepository {
    * close a task chat that hands off and reopen a closed one a message to the task is for.
    */
   setClosed(id: AgentId, closedAt: Timestamp | null, updatedAt: Timestamp): Promise<void>;
-  /** Sets `Agent.handoffTo`; the API writes it for the owner. */
-  setHandoffTo(id: AgentId, handoffTo: AgentHandoffTo | null, updatedAt: Timestamp): Promise<void>;
   /**
-   * Idle open sessions of open tasks with a `handoffTo`, no background job, a conversation, and
-   * a last turn that was not a handoff; longest idle first.
+   * Sets `Agent.freshStart`: the API writes it at an account switch, the chat's worker clears it
+   * once its new conversation exists. Never part of the runtime fields, so a worker on an earlier
+   * release cannot overwrite it.
    */
-  listHandoffToDue(): Promise<Agent[]>;
+  setFreshStart(
+    id: AgentId,
+    freshStart: AgentFreshStart | null,
+    updatedAt: Timestamp,
+  ): Promise<void>;
+  /**
+   * Idle open sessions of open tasks whose `freshStart` asks for a handoff, with no background
+   * job, a conversation, and a last turn that was not a handoff; longest idle first.
+   */
+  listFreshHandoffDue(): Promise<Agent[]>;
   /** Makes a chat a session of `taskId`; written only by task use cases. */
   setTask(id: AgentId, taskId: TaskId, role: string | null, updatedAt: Timestamp): Promise<void>;
   /** Moves every session of task `from` to task `to` (a merge); written only by task use cases. */

@@ -39,6 +39,11 @@ export class HandoffScheduler {
   #sweeping = false;
   /** `agentId@lastActivityAt` of idle periods whose worker would not start: not asked again. */
   #unavailable = new Set<string>();
+  /**
+   * `agentId@lastActivityAt` of switch handoffs a worker queued. One its worker then dropped (the
+   * conversation would not resume) is not asked again: the chat starts fresh at its next turn.
+   */
+  #switchAsked = new Set<string>();
 
   constructor(deps: HandoffSchedulerDeps) {
     this.#d = deps;
@@ -124,16 +129,22 @@ export class HandoffScheduler {
   }
 
   /**
-   * Asks the longest idle chat the owner moved to another account (`Agent.handoffTo`) for its
-   * handoff turn, whatever the `autoHandoff` settings say. Returns whether one queued it.
+   * Asks the longest idle main chat of an account switch (`AgentFreshStart.handOff`) for its
+   * handoff turn, on the account its conversation ran on, whatever the `autoHandoff` settings
+   * say. Returns whether one queued it. A chat whose handoff cannot run or fails is not asked
+   * again (a failed handoff turn is the chat's last turn): its next turn starts fresh.
    */
   async #switchHandoff(settings: Settings, unavailable: Set<string>): Promise<boolean> {
     const { repos, clock, logger } = this.#d;
     const now = Date.parse(clock.now());
-    for (const agent of await repos.agents.listHandoffToDue()) {
+    const due = await repos.agents.listFreshHandoffDue();
+    const keys = new Set(due.map((a) => `${a.id}@${a.lastActivityAt ?? ''}`));
+    this.#switchAsked = new Set([...this.#switchAsked].filter((key) => keys.has(key)));
+    for (const agent of due) {
       const endedAt = agent.lastActivityAt;
       if (endedAt === null) continue;
       const key = `${agent.id}@${endedAt}`;
+      if (this.#switchAsked.has(key)) continue;
       if (this.#unavailable.has(key)) {
         unavailable.add(key);
         continue;
@@ -146,7 +157,10 @@ export class HandoffScheduler {
           notAfter: toTimestamp(new Date(now + SWITCH_WINDOW_MS)),
         });
         if (answer === 'unavailable') unavailable.add(key);
-        if (answer === 'queued') return true;
+        if (answer === 'queued') {
+          this.#switchAsked.add(key);
+          return true;
+        }
       } catch (err) {
         logger.warn({ err, agentId: agent.id }, 'asking for a handoff to another account failed');
       }
