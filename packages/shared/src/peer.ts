@@ -52,6 +52,8 @@ export const PeerAgent = z.object({
   /** The project's folder on its machine. */
   folder: z.string(),
   lastActivityAt: Timestamp.nullable(),
+  /** The task the agent works on, with its key (e.g. AT-20); null for a chat. */
+  task: z.object({ key: z.string(), title: z.string() }).nullable().default(null),
 });
 export type PeerAgent = z.infer<typeof PeerAgent>;
 

@@ -29,6 +29,7 @@ import {
   TaskEventId,
   TaskId,
   TaskListFilter,
+  TaskIdOrKey,
   TaskTitle,
   taskKey,
   AskId,
@@ -108,9 +109,11 @@ export const TASK_SPECS = {
   get: {
     name: TASK_TOOL_NAMES.get,
     description:
-      'The task packet of your task (or another of your project): brief, state, resources, asks, ' +
+      'The task packet of your task, or of any task on the board: brief, state, resources, asks, ' +
       'sub-tasks, dependencies and parent.',
-    inputShape: { taskId: TaskId.optional().describe('Default your own task') },
+    inputShape: {
+      taskId: TaskIdOrKey.optional().describe('Task id or key (e.g. AT-20); default your own task'),
+    },
   },
   report: {
     name: TASK_TOOL_NAMES.report,
@@ -196,14 +199,17 @@ export const TASK_SPECS = {
     description:
       'Close a task below yours, or one you requested, once its work is done, with the evidence ' +
       `in \`summary\`, as for ${TASK_TOOL_NAMES.close}. A chat closes the tasks it created.`,
-    inputShape: { ...CLOSE_INPUT, taskId: TaskId },
+    inputShape: { ...CLOSE_INPUT, taskId: TaskIdOrKey.describe('Task id or key (e.g. MB-40.75)') },
   },
   merge: {
     name: TASK_TOOL_NAMES.merge,
     description:
       'Merge a duplicate task into another: its sessions, cards and sub-tasks move to `into`; ' +
       '`from` closes as merged.',
-    inputShape: { from: TaskId, into: TaskId },
+    inputShape: {
+      from: TaskIdOrKey.describe('Task id or key (e.g. AT-20)'),
+      into: TaskIdOrKey.describe('Task id or key (e.g. AT-21)'),
+    },
   },
   handoff: {
     name: TASK_TOOL_NAMES.handoff,
@@ -244,7 +250,7 @@ export const TASK_SPECS = {
       `its session with ${TASK_TOOL_NAMES.message}; the title and start still change. A chat ` +
       'changes the title of the tasks it created.',
     inputShape: {
-      taskId: TaskId,
+      taskId: TaskIdOrKey.describe('Task id or key (e.g. MB-40.75)'),
       title: TaskTitle.optional(),
       brief: z
         .string()
@@ -273,20 +279,23 @@ export const TASK_SPECS = {
   },
   read: {
     name: TASK_TOOL_NAMES.read,
-    description: 'Read another task of your project: its task packet.',
-    inputShape: { taskId: TaskId },
+    description: 'Read any task on the board by id or key (e.g. AT-20): its task packet.',
+    inputShape: { taskId: TaskIdOrKey.describe('Task id or key (e.g. AT-20)') },
   },
   message: {
     name: TASK_TOOL_NAMES.message,
     alwaysLoad: true,
     description:
-      'Message another task. It reaches the chat you last exchanged messages with there (for a ' +
+      'Message any task on the board, by id or key (e.g. AT-20), in any project. It reaches the chat you last exchanged messages with there (for a ' +
       'sub-task writing to its requester, the chat that created it), else the task’s newest ' +
       'open chat. A task below yours, at any depth, or one you requested gets a session started ' +
       'if it has none. A running session takes the message in at its next step, so use it to ' +
       'steer such a task. The ' +
       'same limits as agent_send apply; do not keep a back-and-forth going.',
-    inputShape: { taskId: TaskId, text: z.string().trim().min(1).max(MESSAGE_TEXT_MAX) },
+    inputShape: {
+      taskId: TaskIdOrKey.describe('Task id or key (e.g. AT-20)'),
+      text: z.string().trim().min(1).max(MESSAGE_TEXT_MAX),
+    },
   },
   askAnswer: {
     name: TASK_TOOL_NAMES.askAnswer,
@@ -372,11 +381,14 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
     return taskKey(project?.taskKey ?? '?', task);
   };
 
-  /** A task of the caller's project. */
-  const projectTask = async (id: TaskId): Promise<Task> => {
-    const [caller, task] = await Promise.all([binding.caller(), deps.repos.tasks.findById(id)]);
-    if (task?.projectId !== caller.projectId) {
-      throw new InvalidInputError(`No task ${id} in this project`);
+  /** A task of the caller's project, by id or key: tools that change a task stay in the project. */
+  const projectTask = async (ref: string): Promise<Task> => {
+    const [caller, task] = await Promise.all([binding.caller(), binding.resolveTask(ref)]);
+    if (task.projectId !== caller.projectId) {
+      throw new InvalidInputError(
+        `Task ${await keyOf(task)} is in another project; this tool changes only tasks of your ` +
+          `own project. ${TASK_TOOL_NAMES.message} reaches it.`,
+      );
     }
     return task;
   };
@@ -481,8 +493,7 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
       ...TASK_SPECS.get,
       handler: ({ taskId }) =>
         answering(async () => {
-          const id = taskId ?? (await binding.ownTask());
-          if (taskId !== undefined) await projectTask(taskId);
+          const id = taskId === undefined ? await binding.ownTask() : (await binding.resolveTask(taskId)).id;
           return { text: await deps.taskSessions.packet(id, false) };
         }),
     }),
@@ -591,11 +602,15 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
       ...TASK_SPECS.closeOther,
       handler: ({ outcome, summary, evidence, taskId }) =>
         answering(async () => {
-          const caller = await binding.caller();
-          if (taskId === caller.taskId) {
+          const [caller, target] = await Promise.all([binding.caller(), binding.resolveTask(taskId)]);
+          if (target.id === caller.taskId) {
             return failed(`Close your own task with ${TASK_TOOL_NAMES.close}.`);
           }
-          const task = await deps.tasks.closeTask(taskId, { outcome, summary, evidence }, agentId);
+          const task = await deps.tasks.closeTask(
+            target.id,
+            { outcome, summary, evidence },
+            agentId,
+          );
           return ok({
             taskId: task.id,
             lifecycle: task.lifecycle,
@@ -610,8 +625,8 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
       ...TASK_SPECS.merge,
       handler: ({ from, into }) =>
         answering(async () => {
-          await Promise.all([projectTask(from), projectTask(into)]);
-          const { task, merged, stop } = await deps.tasks.mergeTask(from, into, agentId);
+          const [source, target] = await Promise.all([projectTask(from), projectTask(into)]);
+          const { task, merged, stop } = await deps.tasks.mergeTask(source.id, target.id, agentId);
           // The calling session is in the middle of this call: its turn ends on its own.
           for (const id of stop) if (id !== agentId) await deps.stop(id);
           return ok({ taskId: task.id, key: await keyOf(task), merged: merged.id });
@@ -647,9 +662,10 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
     }),
     defineHostTool({
       ...TASK_SPECS.update,
-      handler: ({ taskId, title, brief, start, changeId }) =>
+      handler: ({ taskId: taskRef, title, brief, start, changeId }) =>
         answering(async () => {
-          const [caller, task] = await Promise.all([binding.caller(), projectTask(taskId)]);
+          const [caller, task] = await Promise.all([binding.caller(), projectTask(taskRef)]);
+          const taskId = task.id;
           const chatCreated = caller.taskId === null && task.createdBy === agentId;
           if (chatCreated && (brief !== undefined || start !== undefined)) {
             return failed(
@@ -751,25 +767,29 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
       ...TASK_SPECS.read,
       handler: ({ taskId }) =>
         answering(async () => {
-          await projectTask(taskId);
-          return { text: await deps.taskSessions.packet(taskId, false) };
+          const task = await binding.resolveTask(taskId);
+          return { text: await deps.taskSessions.packet(task.id, false) };
         }),
     }),
     defineHostTool({
       ...TASK_SPECS.message,
-      handler: ({ taskId, text }) =>
+      handler: ({ taskId: ref, text }) =>
         answering(async () => {
-          const [caller, task] = await Promise.all([binding.caller(), projectTask(taskId)]);
-          if (task.lifecycle !== 'open') return failed(`Task ${taskId} is closed.`);
+          const [caller, task] = await Promise.all([binding.caller(), binding.resolveTask(ref)]);
+          const taskId = task.id;
+          const key = await keyOf(task);
+          if (task.lifecycle !== 'open') return failed(`Task ${key} is closed.`);
+          if (caller.taskId === taskId) return failed('That is your own task.');
+          const sessions = await deps.repos.agents.listByTasks([taskId]);
+          const hadOpenChat = sessions.some((s) => s.closedAt === null);
           const preferred = await deps.taskSessions.replyChat(caller, taskId);
           const live = await deps.taskSessions.chatFor(taskId, preferred);
           const from = caller.taskId === null ? `chat ${agentId}` : `task session ${agentId}`;
-          if (caller.taskId === taskId) return failed('That is your own task.');
           if (live === undefined) {
             if (!(await steers(caller, task))) {
               return failed(
-                'That task has no session, and only a task above it, or the task that requested ' +
-                  'it, starts one with a message.',
+                `Task ${key} has no session, and only a task above it, or the task that ` +
+                  'requested it, starts one with a message. Ask the owner to start it.',
               );
             }
             try {
@@ -778,14 +798,18 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
                 effort: caller.effort,
                 account: caller.account,
               });
-              return ok({ started: session.id });
+              return ok({
+                task: key,
+                started: session.id,
+                note: 'It had no session; a new one started from your message.',
+              });
             } catch (err) {
               // A concurrent start won: message its session instead.
               if (!(err instanceof ConflictError)) throw err;
             }
           }
           const target = live ?? (await deps.taskSessions.chatFor(taskId, preferred));
-          if (!target) return failed('That task has no session.');
+          if (!target) return failed(`Task ${key} has no session.`);
           const refused = await sendToSession(target, text);
           if (refused) return refused;
           await deps.tasks.appendJournal(taskId, agentId, 'message_received', {
@@ -798,7 +822,14 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
               to: taskId,
             });
           }
-          return ok({ sentTo: target.id });
+          return ok({
+            task: key,
+            sentTo: target.id,
+            ...(!hadOpenChat &&
+              sessions.length > 0 && {
+                note: 'It had no open chat; its latest chat was reopened for your message.',
+              }),
+          });
         }),
     }),
     defineHostTool({

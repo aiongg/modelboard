@@ -6,6 +6,8 @@ import {
   NOTE_DEFAULT_DATA,
   newItemId,
   taskKey,
+  TaskId,
+  parseTaskKey,
   childPath,
   newTaskEventId,
   CLOSED_TASKS_MAX,
@@ -36,7 +38,6 @@ import type {
   TaskEvent,
   TaskEventId,
   TaskEventType,
-  TaskId,
   TaskListFilter,
   TaskStall,
   TaskTurn,
@@ -361,6 +362,30 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
         lifecycle: l,
       }));
       return { tasks, dependencies, dependsOn, asks, sessions };
+    },
+
+    /**
+     * The task a tool's `taskId` argument names: an id, a key (`AT-20`, `MB-40.75`) or an
+     * earlier key of a task, in any case. A key is unique on the board; a task's current key
+     * wins over another task's alias of it.
+     */
+    resolveRef: async (ref: string): Promise<Task> => {
+      const text = ref.trim();
+      const id = TaskId.safeParse(text);
+      if (id.success) {
+        const task = await repos.tasks.findById(id.data);
+        if (!task) throw new InvalidInputError(`No task ${text} on this board`);
+        return task;
+      }
+      const key = parseTaskKey(text);
+      if (!key) {
+        throw new InvalidInputError(
+          `"${text}" is not a task id or key; a key looks like AT-20 or MB-40.75`,
+        );
+      }
+      const [task] = await repos.tasks.findByKey(key.projectKey, key.path);
+      if (!task) throw new InvalidInputError(`No task ${key.projectKey}-${key.path} on this board`);
+      return task;
     },
 
     getTask: async (id: TaskId): Promise<TaskDetailResponse> => {

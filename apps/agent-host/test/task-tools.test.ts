@@ -23,6 +23,9 @@ import {
   toTimestamp,
 } from '@modelboard/shared';
 import type { AgentId, AskId, EntryId, InternalMessageInput, TaskId } from '@modelboard/shared';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HostEventBus } from '../src/link/event-bus.ts';
@@ -33,6 +36,7 @@ import type { HostToolDeps } from '../src/tools/index.ts';
 import { startTaskSession } from '../src/tools/task-binding.ts';
 
 let db: ReturnType<typeof createDatabase>['db'];
+const roots: string[] = [];
 
 beforeEach(async () => {
   db = createDatabase({ dialect: 'sqlite', path: ':memory:' }).db;
@@ -41,10 +45,15 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await db.destroy();
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 /** A host with real use cases over an in-memory database and a fake runtime: messages are recorded. */
 const setup = async () => {
+  const root = mkdtempSync(join(tmpdir(), 'mb-tasks-'));
+  roots.push(root);
+  mkdirSync(join(root, 'a'));
+  mkdirSync(join(root, 'b'));
   const bus = new HostEventBus();
   const deps = {
     repos: createRepositories(db),
@@ -53,7 +62,7 @@ const setup = async () => {
     events: bus,
     boardEvents: bus,
     ...localIoDeps(createRepositories(db), {
-      fs: new NodeFileSystem('/'),
+      fs: new NodeFileSystem(root),
       git: NO_GIT,
       github: NO_GITHUB,
       textSearch: NO_TEXT_SEARCH,
@@ -63,7 +72,7 @@ const setup = async () => {
     transcripts: NO_TRANSCRIPTS,
   };
   const useCases = makeUseCases(deps);
-  const { project } = await useCases.projects.openProject({ id: newProjectId(), path: '/' });
+  const { project } = await useCases.projects.openProject({ id: newProjectId(), path: join(root, 'a') });
   const sent: { agentId: AgentId; input: InternalMessageInput }[] = [];
   const handoffs: unknown[] = [];
   const stopped: AgentId[] = [];
@@ -136,6 +145,7 @@ const setup = async () => {
     chat,
     taskWithSession,
     bus,
+    otherPath: join(root, 'b'),
     toolDeps,
     repos: deps.repos,
     failing,
@@ -667,6 +677,41 @@ describe('task tools', () => {
     expect(renamed.changed).toBe(true);
     expect(await useCases.taskSessions.packet(sub, true)).toContain('Build the panel as one list');
     expect(sent).toEqual([]);
+  });
+
+  it('reads and messages a task of another project by key, and refuses an unknown key', async () => {
+    const { json, call, chat, useCases, toolDeps, sent, otherPath } = await setup();
+    const { project: other } = await useCases.projects.openProject({
+      id: newProjectId(),
+      path: otherPath,
+    });
+    const { task } = await useCases.tasks.createTask(
+      other.id,
+      { id: crypto.randomUUID() as TaskId, title: 'Queue health', brief: 'Watch the queue' },
+      'owner',
+    );
+    const target = await startTaskSession(toolDeps, task.id, {}, 'owner');
+    const key = `${other.taskKey}-${String(task.number)}`;
+    const asker = await chat();
+
+    const packet = await call(asker.id, 'task_read', { taskId: key.toLowerCase() });
+    expect(packet.text).toContain('Watch the queue');
+
+    const listed = await call(asker.id, 'agents_list', {});
+    expect(listed.text).toContain(`${target.id} ${key} "Queue health"`);
+
+    sent.length = 0;
+    const reply = await json(asker.id, 'task_message', { taskId: key, text: 'Is it stuck?' });
+    expect(reply).toMatchObject({ task: key, sentTo: target.id });
+    expect(sent.map((m) => m.agentId)).toEqual([target.id]);
+
+    const unknown = await call(asker.id, 'task_message', { taskId: 'ZZZ-99', text: 'Hi' });
+    expect(unknown.isError).toBe(true);
+    expect(unknown.text).toBe('No task ZZZ-99 on this board');
+    // Writes stay in the caller's project.
+    const write = await call(asker.id, 'task_update', { taskId: key, title: 'Renamed' });
+    expect(write.isError).toBe(true);
+    expect(write.text).toContain('another project');
   });
 
   it('lets a session above an imported task steer and start it, and no unrelated one', async () => {

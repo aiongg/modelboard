@@ -7,7 +7,7 @@ import {
   TextEdit,
 } from '@modelboard/core';
 import type { BoardItemRef, BoardOperations, BoardUpdateInput, ItemScope } from '@modelboard/core';
-import { ITEM_KINDS, ItemId, ItemKind, RESOURCE_TOOL_NAMES, TaskId } from '@modelboard/shared';
+import { ITEM_KINDS, ItemId, ItemKind, RESOURCE_TOOL_NAMES, TaskId, TaskIdOrKey } from '@modelboard/shared';
 import type { AgentId } from '@modelboard/shared';
 import { z } from 'zod';
 import { defineHostTool } from '../runtime/agent-runtime.ts';
@@ -94,18 +94,24 @@ const asResource = <T extends { itemId: ItemId }>({ itemId, ...rest }: T) => ({
 
 const PROJECT = 'project';
 
+/** The id a task id or key names; an id passes as is, since a project's Notes to-do has no row. */
+const taskIdOf = async (binding: TaskBinding, ref: string): Promise<TaskId> => {
+  const id = TaskId.safeParse(ref);
+  return id.success ? id.data : (await binding.resolveTask(ref)).id;
+};
+
 export const RESOURCE_SPECS = {
   list: {
     name: RESOURCE_TOOL_NAMES.list,
     description:
       'List resources: resourceId, kind, version, taskId and a one-line summary, oldest first. ' +
       'Default your task’s resources (in a chat, the project’s "Notes" to-do); `scope` lists ' +
-      `another task of your project, or "${PROJECT}" every task's. Kinds: ${kindDocs}.`,
+      `another task of your project (by id or key), or "${PROJECT}" every task's. Kinds: ${kindDocs}.`,
     inputShape: {
       scope: z
-        .union([z.literal(PROJECT), TaskId])
+        .union([z.literal(PROJECT), TaskIdOrKey])
         .optional()
-        .describe(`A task of your project, or "${PROJECT}"; default your task`),
+        .describe(`A task of your project (id or key, e.g. AT-20), or "${PROJECT}"; default your task`),
       kinds: z.array(ItemKind).optional().describe('Only these kinds; default all'),
     },
   },
@@ -134,7 +140,9 @@ export const RESOURCE_SPECS = {
     inputShape: {
       kind: z.enum(creatable.filter(postable) as [ItemKind, ...ItemKind[]]),
       data: z.record(z.string(), z.unknown()).describe('Fields for the kind, as listed above'),
-      taskId: TaskId.optional().describe('A task of your project; default your own task'),
+      taskId: TaskIdOrKey.optional().describe(
+        'A task of your project, by id or key (e.g. AT-20); default your own task',
+      ),
       pinned: z.boolean().optional().describe('Show it first among the task’s resources'),
       supersedes: ItemId.optional().describe('The resource this one replaces'),
     },
@@ -182,7 +190,10 @@ export const resourceTools = (board: BoardOperations, binding: TaskBinding): Hos
           }
           // A chat lists the Notes to-do without making it.
           const caller = await binding.caller();
-          const task = scope ?? caller.taskId ?? notesTaskId(caller.projectId);
+          const task =
+            scope === undefined
+              ? (caller.taskId ?? notesTaskId(caller.projectId))
+              : await taskIdOf(binding, scope);
           const cards = await board.listCards(agentId, [task]);
           return ok({ resources: cards.filter(keep).map(asResource) });
         }),
@@ -196,7 +207,10 @@ export const resourceTools = (board: BoardOperations, binding: TaskBinding): Hos
       ...RESOURCE_SPECS.create,
       handler: ({ kind, data, taskId, pinned, supersedes }) =>
         answering(async () => {
-          const task = taskId ?? (await board.defaultCardTask(agentId));
+          const task =
+            taskId === undefined
+              ? await board.defaultCardTask(agentId)
+              : await taskIdOf(binding, taskId);
           await binding.mayWriteResources(task);
           const ref: BoardItemRef = await binding.postCard(task, {
             kind,
