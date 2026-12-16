@@ -217,6 +217,29 @@ describe('startSession with the automatic account', () => {
     );
     expect(agent.account).toBe('b');
   });
+
+  it('gives a sub-task’s session and an opened agent the current account, not the caller’s', async () => {
+    await useCases.settings.updateSettings({ defaultAccount: 'b' });
+    const caller = await chat(null, { account: 'c' });
+    const start = async (account?: string) =>
+      (
+        await useCases.taskSessions.startSession(
+          (await create('Sub')).id,
+          {
+            sessionId: newAgentId(),
+            messageId: newMessageId(),
+            ...(account !== undefined && { account }),
+          },
+          caller.id,
+          { account: caller.account },
+        )
+      ).agent.account;
+    expect(await start()).toBe('b');
+    // An account the caller names still wins.
+    expect(await start('c')).toBe('c');
+    const [opened] = await useCases.spawnAgents(caller.id, [{ title: 'Helper' }]);
+    expect(opened?.account).toBe('b');
+  });
 });
 
 /** A transcript reader over `entries`, as the agent host reads them. */

@@ -14,6 +14,7 @@ import type {
   BoardSlot,
   MessageSource,
   Project,
+  Settings,
   ProjectEvent,
   ProjectId,
   StartTaskSessionInput,
@@ -412,13 +413,16 @@ export const makeTaskSessionUseCases = ({
 
   /**
    * A calling session's account, which a session it starts gets; none when the caller runs on
-   * another computer than `project`, whose accounts are that machine's own.
+   * another computer than `project`, whose accounts are that machine's own, or while this
+   * computer's account is chosen automatically (the caller's may be full).
    */
   const carriedAccount = async (
     account: Agent['account'] | undefined,
     actor: Actor,
     project: Project,
+    settings: Settings,
   ): Promise<Agent['account'] | undefined> => {
+    if (settings.autoAccount && project.machineId === null) return undefined;
     if (account === undefined || !isSession(actor)) return account;
     const caller = await repos.agents.findById(actor);
     if (!caller || caller.projectId === project.id) return account;
@@ -490,7 +494,7 @@ export const makeTaskSessionUseCases = ({
       const account =
         input.account !== undefined
           ? input.account
-          : ((await carriedAccount(defaults.account, actor, project)) ??
+          : ((await carriedAccount(defaults.account, actor, project, settings)) ??
             inherited ??
             (await resolveDefaultAccount(settings, accounts, project)));
 
