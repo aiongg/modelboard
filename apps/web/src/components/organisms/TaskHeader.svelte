@@ -1,5 +1,6 @@
 <script lang="ts">
   import ArrowUp from '@lucide/svelte/icons/arrow-up';
+  import FolderCode from '@lucide/svelte/icons/folder-code';
   import ListPlus from '@lucide/svelte/icons/list-plus';
   import MessageSquareX from '@lucide/svelte/icons/message-square-x';
   import Pin from '@lucide/svelte/icons/pin';
@@ -16,7 +17,7 @@
   /**
    * The task view's header, one line across the chat and the context rail: key and title (click
    * to rename), which takes the room left; at the end, fixed in place, the board's dot map and the
-   * rail toggle. A chat, which has no rail, shows "Make a task", "Close chat" and the pin there.
+   * files button and the rail toggle. A chat, which has no rail, shows "Make a task", "Close chat" and the pin there.
    * The task's actions are in the rail. A sub-task starts with an up arrow to its parent.
    */
   interface Props {
@@ -37,6 +38,8 @@
     onMakeTask?: (() => void) | undefined;
     /** A chat: closes it. */
     onCloseChat?: (() => void) | undefined;
+    /** Opens the project's files in the rail; absent where there is no rail. */
+    onFiles?: (() => void) | undefined;
     railToggle?: Snippet | undefined;
     /** A sub-task: the arrow to its direct parent; `label` names the parent. */
     up?: { readonly label: string; readonly onOpen: () => void } | null;
@@ -57,6 +60,7 @@
     onPin,
     onMakeTask,
     onCloseChat,
+    onFiles,
     railToggle,
     up = null,
     compact = false,
@@ -103,6 +107,9 @@
         aria-pressed={pinned}
         onclick={onPin}
       />
+    {/if}
+    {#if onFiles}
+      <IconButton icon={FolderCode} label="Files" size="sm" onclick={onFiles} />
     {/if}
     {@render railToggle?.()}
   </div>

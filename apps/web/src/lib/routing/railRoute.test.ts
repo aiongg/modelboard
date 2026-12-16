@@ -16,6 +16,7 @@ describe('rail routes', () => {
       { kind: 'session', agentId, entryId: 'msg_01:2' as EntryId },
       { kind: 'step', agentId, toolUseId: 'toolu_01' },
       { kind: 'file', path: 'src/a b.ts', from: 3, to: 9, note: 'Here & there' },
+      { kind: 'file', path: '' },
     ];
     for (const target of targets) {
       expect(railOfSearch(railSearch(target))).toEqual({ target });

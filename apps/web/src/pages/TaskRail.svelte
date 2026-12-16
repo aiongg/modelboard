@@ -448,6 +448,7 @@
         return card ? itemLabel(card).title : 'Card';
       }
       case 'file': {
+        if (target.path === '') return 'Files';
         const range =
           target.from === undefined
             ? ''
