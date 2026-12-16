@@ -63,6 +63,8 @@ export const BoardEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('project_folders.tree'), tree: FolderTree }),
   /** An MCP server was set or deleted; refetch the list. `projectId` is always null: a server's scope is no longer one project. */
   z.object({ type: z.literal('mcp_servers.changed'), projectId: ProjectId.nullable() }),
+  /** This computer's settings changed (the owner, or the automatic account); refetch them. */
+  z.object({ type: z.literal('settings.changed') }),
 ]);
 export type BoardEvent = z.infer<typeof BoardEvent>;
 

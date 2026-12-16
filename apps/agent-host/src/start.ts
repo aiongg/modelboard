@@ -4,6 +4,7 @@ import { createMcpProxy } from './mcp/setup.ts';
 import type { AppDatabase } from '@modelboard/core';
 import {
   ClaudeAccountDirectory,
+  ClaudeQuotaFiles,
   createDatabase,
   databaseLabel,
   enableOutboxCapture,
@@ -16,7 +17,6 @@ import {
   CachedGithub,
   GhCliGithub,
   GitCli,
-  NO_QUOTA,
   NO_TEXT_SEARCH,
   NodeFileSystem,
   peerApiFiles,
@@ -63,6 +63,7 @@ import {
   SystemdWorkerLauncher,
 } from './supervisor/launcher.ts';
 import { MachineSlots, ProcMeminfoProbe, SlotScheduler } from './supervisor/slot-scheduler.ts';
+import { AutoAccount } from './supervisor/auto-account.ts';
 import { HandoffScheduler } from './supervisor/handoff-scheduler.ts';
 import { WorkerSupervisor } from './supervisor/supervisor.ts';
 import { TaskSessions } from './supervisor/task-sessions.ts';
@@ -175,6 +176,11 @@ export const startAgentHost = async (
     github: new CachedGithub(new GhCliGithub(config.ghBin)),
     textSearch: NO_TEXT_SEARCH,
   };
+  const quota = new ClaudeQuotaFiles(config.quotaDir, {
+    refreshCommand: config.quotaRefreshCmd,
+    staleAfterMs: 5 * 60_000,
+    refreshIntervalMs: 5 * 60_000,
+  });
   const useCases = makeUseCases({
     repos,
     tx,
@@ -185,7 +191,7 @@ export const startAgentHost = async (
       machineId === null || !remote ? io : linkIoPorts(remote.ioCall(machineId)),
     ),
     accounts,
-    quota: NO_QUOTA,
+    quota,
     transcripts,
   });
   const runtime =
@@ -359,6 +365,17 @@ export const startAgentHost = async (
       taskRuntime.handoffRecorded(request.sessionId, supervisor.workerProtocol(request.sessionId)),
     logger,
     beforeStart,
+    beforeTurn: (agentId) => autoAccount.beforeTurn(agentId),
+    onTurnLimit: (agentId, resetsAt) => autoAccount.onTurnLimit(agentId, resetsAt),
+  });
+  const autoAccount = new AutoAccount({
+    repos,
+    settings: useCases.settings,
+    autoAccount: useCases.autoAccount,
+    quota,
+    supervisor,
+    clock: systemClock,
+    logger,
   });
   const models = new ModelCatalog(() => runtime.listModels(), logger);
   const slashCommands = new CommandCatalog(
@@ -375,11 +392,14 @@ export const startAgentHost = async (
     clock: systemClock,
     handoff: (agentId, input) => supervisor.handoff(agentId, input),
     slotFree: () => slots.free,
+    handoffAccountFull: (agent) => autoAccount.handoffAccountFull(agent),
+    dropSwitchHandoff: (agentId) => useCases.autoAccount.dropSwitchHandoff(agentId),
     logger,
   });
   if (!runner) {
     handoffs.start();
     taskRuntime.start();
+    autoAccount.start();
   }
   const router = new TaskRouter({
     repos,
@@ -544,6 +564,7 @@ export const startAgentHost = async (
     link.server.closeIdleConnections();
     handoffs.close();
     taskRuntime.close();
+    const autoAccountClosed = autoAccount.close();
     stopRouting();
     router.close();
     supervisor.close();
@@ -552,7 +573,7 @@ export const startAgentHost = async (
       if (!keepWorkers) await inProcess?.shutdown('Interrupted: agent host stopped.');
       await closed;
       await outboxReader.close();
-      await Promise.all(background);
+      await Promise.all([...background, autoAccountClosed]);
       if (!options.database) await db.destroy();
     } finally {
       try {

@@ -35,6 +35,8 @@ import {
 } from '@modelboard/shared';
 import type {
   Account,
+  AccountQuota,
+  Agent,
   AgentId,
   EntryId,
   HostEvent,
@@ -51,9 +53,11 @@ import { InProcessWorkerLauncher } from '../src/supervisor/launcher.ts';
 import { HandoffScheduler } from '../src/supervisor/handoff-scheduler.ts';
 import { SlotScheduler } from '../src/supervisor/slot-scheduler.ts';
 import type { TaskSessions } from '../src/supervisor/task-sessions.ts';
+import { AutoAccount } from '../src/supervisor/auto-account.ts';
 import { WorkerSupervisor } from '../src/supervisor/supervisor.ts';
+import type { SupervisorDeps } from '../src/supervisor/supervisor.ts';
 import { startWorker } from '../src/worker/worker.ts';
-import { FakeRuntime, noPeers } from './fakes.ts';
+import { FakeRuntime, noPeers, turnResult } from './fakes.ts';
 
 const logger = pino({ level: 'silent' });
 let dir: string;
@@ -143,6 +147,7 @@ const setup = async () => {
   const startHost = async (
     beforeStart?: (agentId: AgentId) => Promise<void>,
     taskRuntime?: TaskSessions,
+    more: Pick<SupervisorDeps, 'beforeTurn' | 'onTurnLimit'> = {},
   ) => {
     const bus = new HostEventBus();
     const events: Extract<HostEvent, { event: unknown }>[] = [];
@@ -180,6 +185,7 @@ const setup = async () => {
       logger,
       ...(beforeStart && { beforeStart }),
       ...(taskRuntime && { taskRuntime }),
+      ...more,
     });
     const started = await supervisor.start();
     return { supervisor, events, started };
@@ -676,5 +682,261 @@ describe('SlotScheduler', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('automatic account', () => {
+  const inHours = (h: number) => toTimestamp(new Date(Date.now() + h * 3600_000));
+  const window = (usedPercent: number, resetsAt: string) => ({
+    usedPercent,
+    resetsAt: resetsAt as ReturnType<typeof toTimestamp>,
+    burnPerHour: null,
+    burnMinutes: null,
+    runsOutAt: null,
+  });
+  const LABELED: Account[] = [
+    { name: 'a', label: 'A', identity: null, signedIn: true, active: true },
+    { name: 'c', label: 'C', identity: null, signedIn: true, active: false },
+    { name: 'd', label: 'D', identity: null, signedIn: true, active: false },
+  ];
+  /** Weekly resets: a's week ends first, then c's, then d's, so they are used in that order. */
+  const WEEK_ENDS: Record<string, number> = { a: 24, c: 48, d: 72 };
+
+  /**
+   * A host whose supervisor asks an `AutoAccount` before each turn and on each limit; `weekly`
+   * is each account's weekly use. The test's chat runs on account a. Readings are taken
+   * `readAt`; a refresh takes new ones now.
+   */
+  const autoSetup = async (start: Record<string, number>, context = 1_000) => {
+    const t = await setup();
+    const weekly = { ...start };
+    const readAt = { value: toTimestamp(new Date()) };
+    const quota = (): AccountQuota[] =>
+      LABELED.map((a) => ({
+        account: a.name,
+        accountUuid: `uuid-${a.name}`,
+        identity: null,
+        reading: {
+          readAt: readAt.value,
+          fiveHour: window(0, inHours(3)),
+          weekly: window(weekly[a.name] ?? 0, inHours(WEEK_ENDS[a.name] ?? 96)),
+        },
+      }));
+    const onMachine = { value: false };
+    const refresh = vi.fn(() => {
+      readAt.value = toTimestamp(new Date());
+      return Promise.resolve();
+    });
+    const started: { host?: Awaited<ReturnType<typeof t.startHost>> } = {};
+    const supervisor = () => {
+      if (!started.host) throw new Error('no host yet');
+      return started.host.supervisor;
+    };
+    const auto = new AutoAccount({
+      repos: {
+        agents: t.repos.agents,
+        projects: {
+          findById: async (id) => {
+            const project = await t.repos.projects.findById(id);
+            return project && (onMachine.value ? { ...project, machineId: 'm1' } : project);
+          },
+        },
+      },
+      settings: {
+        getSettings: () => t.useCases.settings.getSettings(),
+        listAccounts: () => Promise.resolve(LABELED),
+        listQuota: () => Promise.resolve({ quota: quota(), refreshing: false }),
+      },
+      autoAccount: t.useCases.autoAccount,
+      quota: { refresh },
+      supervisor: {
+        sendMessage: (id, input) => supervisor().sendMessage(id, input),
+        reloadConfig: (id, input) => supervisor().reloadConfig(id, input),
+      },
+      clock: systemClock,
+      logger,
+    });
+    const limits: Promise<void>[] = [];
+    const host = await t.startHost(undefined, undefined, {
+      beforeTurn: (id) => auto.beforeTurn(id),
+      onTurnLimit: (id, resetsAt) => {
+        const done = auto.onTurnLimit(id, resetsAt);
+        limits.push(done);
+        return done;
+      },
+    });
+    started.host = host;
+    const now = toTimestamp(new Date());
+    await t.repos.agents.updateConfig(t.agent.id, { ...t.agent, account: 'a' }, now);
+    await t.repos.agents.updateRuntime(
+      t.agent.id,
+      { ...t.agent, context: { usedTokens: context, maxTokens: 1_000_000 } },
+      now,
+    );
+    const agentNow = async (): Promise<Agent> => {
+      const agent = await t.repos.agents.findById(t.agent.id);
+      if (!agent) throw new Error('missing agent');
+      return agent;
+    };
+    const notices = () =>
+      host.events.flatMap(({ event }) =>
+        event.type === 'agent.entry' && event.entry.kind === 'notice' ? [event.entry.text] : [],
+      );
+    const send = (text: string) =>
+      supervisor().sendMessage(t.agent.id, {
+        messageId: newMessageId(),
+        text,
+        source: 'user',
+        attachments: [],
+      });
+    const done = async () => {
+      supervisor().close();
+      await t.launcher.shutdown('test over');
+    };
+    return {
+      t,
+      auto,
+      host,
+      weekly,
+      readAt,
+      onMachine,
+      refresh,
+      limits,
+      agentNow,
+      notices,
+      send,
+      done,
+    };
+  };
+
+  it.each([
+    ['resumes a small chat', 1_000, null],
+    ['starts a large chat fresh', 300_000, { from: 'a', handOff: false }],
+  ] as const)(
+    'moves a chat off a full account before its turn: %s',
+    async (_, context, freshStart) => {
+      const a = await autoSetup({ a: 99.5, c: 10 }, context);
+      await a.send('hi');
+      expect(await a.agentNow()).toMatchObject({ account: 'c', freshStart });
+      expect(a.notices()[0]).toBe('Moved to account C: account A reached its weekly limit.');
+      // A fresh start sends a summary of the earlier conversation ahead of the message.
+      await vi.waitFor(() => {
+        expect(a.t.runtime.sessions[0]?.sent[0]?.endsWith('hi')).toBe(true);
+      });
+      await a.done();
+    },
+  );
+
+  it('leaves alone a chat whose account is usable, a running chat and a chat on a machine', async () => {
+    const a = await autoSetup({ a: 97, c: 10 });
+    await a.auto.beforeTurn(a.t.agent.id);
+    expect((await a.agentNow()).account).toBe('a');
+
+    a.weekly['a'] = 99.5;
+    const agent = await a.agentNow();
+    const now = toTimestamp(new Date());
+    await a.t.repos.agents.updateRuntime(agent.id, { ...agent, status: 'running' }, now);
+    await a.auto.beforeTurn(agent.id);
+    expect((await a.agentNow()).account).toBe('a');
+
+    await a.t.repos.agents.updateRuntime(agent.id, { ...agent, status: 'idle' }, now);
+    a.onMachine.value = true;
+    await a.auto.beforeTurn(agent.id);
+    expect((await a.agentNow()).account).toBe('a');
+    expect(a.notices()).toEqual([]);
+    await a.done();
+  });
+
+  /** Ends the latest session's turn at the usage limit and waits for the host to act on it. */
+  const failAtLimit = async (a: Awaited<ReturnType<typeof autoSetup>>, sessions: number) => {
+    await vi.waitFor(() => {
+      expect(a.t.runtime.sessions[sessions - 1]?.sent).toHaveLength(1);
+    });
+    a.t.runtime.sessions[sessions - 1]?.emit(
+      { type: 'limit', resetsAt: null },
+      { type: 'turn_end', entry: turnResult(true) },
+    );
+    await vi.waitFor(() => {
+      expect(a.limits).toHaveLength(sessions);
+    });
+    await a.limits[sessions - 1];
+  };
+  const continued = (from: string, to: string) =>
+    new RegExp(
+      `^Automatic message, not from the owner: your last turn stopped at the usage limit of ` +
+        `account ${from}, and this chat has moved to account ${to}\\.`,
+    );
+
+  it('continues a turn that stopped at the usage limit on another account, then the next', async () => {
+    const a = await autoSetup({ a: 50, c: 10, d: 10 });
+    // Old readings: the host refreshes them first. The new one, taken just after the limit,
+    // shows a under it; a still counts as limited.
+    a.readAt.value = toTimestamp(new Date(Date.now() - 10 * 60_000));
+    await a.send('hi');
+    await failAtLimit(a, 1);
+    expect(a.refresh).toHaveBeenCalledOnce();
+    expect((await a.t.useCases.settings.getSettings()).defaultAccount).toBe('c');
+    expect((await a.agentNow()).account).toBe('c');
+    await vi.waitFor(() => {
+      expect(a.t.runtime.sessions[1]?.sent[0]).toMatch(continued('A', 'C'));
+    });
+    expect(a.notices()).toContain('Moved to account C: account A reached its usage limit.');
+
+    // The continued turn stops at c's limit too: on to d.
+    await failAtLimit(a, 2);
+    expect((await a.agentNow()).account).toBe('d');
+    await vi.waitFor(() => {
+      expect(a.t.runtime.sessions[2]?.sent[0]).toMatch(continued('C', 'D'));
+    });
+
+    // And at d's: no account is left, so the chat stays and waits.
+    await failAtLimit(a, 3);
+    expect((await a.agentNow()).account).toBe('d');
+    expect(a.t.runtime.sessions.flatMap((x) => x.sent)).toHaveLength(3);
+    await a.done();
+  });
+
+  it('does not retry a turn at the limit when no other account is usable', async () => {
+    const a = await autoSetup({ a: 50, c: 99, d: 99 });
+    await a.send('hi');
+    await failAtLimit(a, 1);
+    expect((await a.agentNow()).account).toBe('a');
+    expect(a.t.runtime.sessions.flatMap((x) => x.sent)).toEqual(['hi']);
+    await a.done();
+  });
+
+  it('drops a switch’s pending handoff on an account that became full: the chat starts fresh', async () => {
+    const a = await autoSetup({ a: 99.5, c: 10 });
+    const { task } = await a.t.useCases.tasks.createTask(
+      a.t.agent.projectId,
+      { id: newTaskId(), title: 'Fix the parser' },
+      'owner',
+    );
+    await db
+      .updateTable('agents')
+      .set({
+        task_id: task.id,
+        account: 'c',
+        claude_session_id: 'sess-1',
+        last_activity_at: new Date().toISOString(),
+      })
+      .where('id', '=', a.t.agent.id)
+      .execute();
+    const now = toTimestamp(new Date());
+    await a.t.repos.agents.setFreshStart(a.t.agent.id, { from: 'a', handOff: true }, now);
+    const handoff = vi.fn(() => Promise.resolve('queued' as const));
+    const scheduler = new HandoffScheduler({
+      repos: a.t.repos,
+      clock: systemClock,
+      handoff,
+      slotFree: () => true,
+      handoffAccountFull: (agent) => a.auto.handoffAccountFull(agent),
+      dropSwitchHandoff: (id) => a.t.useCases.autoAccount.dropSwitchHandoff(id),
+      logger,
+    });
+    await scheduler.sweep();
+    expect(handoff).not.toHaveBeenCalled();
+    expect((await a.agentNow()).freshStart).toEqual({ from: 'a', handOff: false });
+    await a.done();
   });
 });

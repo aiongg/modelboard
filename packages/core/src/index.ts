@@ -8,6 +8,7 @@ export type { UseCases } from './application/index.ts';
 export { writeMachineAgent, writeMachineProject } from './application/machine-config.ts';
 export type { ApplyOptions, ApplyResult } from './application/machine-outbox.ts';
 export type { AgentUseCases } from './application/agents.ts';
+export type { AutoAccountUseCases, MovedAgent } from './application/auto-account.ts';
 export { makeAccountUseCases } from './application/accounts.ts';
 export type { AccountDeps, AccountUseCases } from './application/accounts.ts';
 export { readAttachments } from './application/attachments.ts';

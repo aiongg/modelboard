@@ -1,6 +1,7 @@
 import { newAgentId, newProjectId, untildify } from '@modelboard/shared';
 import type { Agent, AgentId, Effort, ModelId, ProjectEvent, ProjectId } from '@modelboard/shared';
 import { buildAgent } from '../domain/agent.ts';
+import { resolveDefaultAccount } from './agents.ts';
 import { InvalidInputError, NotFoundError } from '../domain/errors.ts';
 import type { CoreDeps } from './deps.ts';
 import { ensureOpenProject } from './projects.ts';
@@ -17,11 +18,12 @@ export interface SpawnAgentSpec {
 
 /**
  * Creates agents opened by another agent, as chats; a spec with another folder opens (or
- * creates) that project. Model, effort and account default to the parent's. Results follow the
- * specs' order. Starting the agents is the caller's job.
+ * creates) that project. Model, effort and account default to the parent's; while this computer's
+ * account is chosen automatically (`Settings.autoAccount`), the account is the current one.
+ * Results follow the specs' order. Starting the agents is the caller's job.
  */
 export const makeSpawnAgents =
-  ({ repos, tx, clock, events, ioOfMachine }: CoreDeps) =>
+  ({ repos, tx, clock, events, accounts, ioOfMachine }: CoreDeps) =>
   async (parentAgentId: AgentId, specs: readonly SpawnAgentSpec[]): Promise<Agent[]> => {
     if (specs.length < 1 || specs.length > SPAWN_MAX) {
       throw new InvalidInputError(`Open between 1 and ${SPAWN_MAX} agents at a time`);
@@ -32,6 +34,11 @@ export const makeSpawnAgents =
     const parentProject = await repos.projects.findById(parent.projectId);
     if (!parentProject) throw new NotFoundError('project', parent.projectId);
     const { machineId } = parentProject;
+    const settings = await repos.settings.get();
+    const account =
+      settings.autoAccount && machineId === null
+        ? await resolveDefaultAccount(settings, accounts, parentProject)
+        : parent.account;
     const { fs } = ioOfMachine(machineId);
     const home = specs.some((s) => s.projectPath !== undefined) ? await fs.home() : '';
     const realPaths = await Promise.all(
@@ -65,7 +72,7 @@ export const makeSpawnAgents =
             title: spec.title,
             model: spec.model ?? parent.model,
             effort: spec.effort ?? parent.effort,
-            account: parent.account,
+            account,
             parentAgentId: parent.id,
           },
           now,

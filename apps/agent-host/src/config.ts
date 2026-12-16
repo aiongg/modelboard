@@ -40,6 +40,8 @@ const EnvSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   CLAUDE_ACCOUNT_CMD: optionalString,
+  QUOTA_DIR: optionalString,
+  QUOTA_REFRESH_CMD: optionalString,
   CLAUDE_BIN: optionalString,
   GH_BIN: optionalString,
   CLAUDE_CONFIG_DIR: optionalString,
@@ -83,6 +85,10 @@ export interface Config {
   nodeEnv: 'development' | 'production' | 'test';
   homeDir: string;
   claudeAccountCmd: string;
+  /** Plan usage readings per Claude account (`<name>.json`, `<name>.history.jsonl`). */
+  quotaDir: string;
+  /** Run as `<cmd> refresh` to update old readings; off when the file is missing. */
+  quotaRefreshCmd: string;
   /** The system `claude` executable the Agent SDK runs. */
   claudeBin: string;
   /** The `gh` executable for GitHub windows: `GH_BIN`, else the first on PATH, else `gh`. */
@@ -158,6 +164,8 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     nodeEnv: e.NODE_ENV,
     homeDir: home,
     claudeAccountCmd: untildify(e.CLAUDE_ACCOUNT_CMD ?? '~/.local/bin/claude-account', home),
+    quotaDir: untildify(e.QUOTA_DIR ?? '~/.cache/claude-usage', home),
+    quotaRefreshCmd: untildify(e.QUOTA_REFRESH_CMD ?? '~/.local/bin/claude-quota', home),
     claudeBin,
     ghBin: e.GH_BIN ? untildify(e.GH_BIN, home) : (findOnPath('gh', e.PATH) ?? 'gh'),
     defaultClaudeConfigDir: e.CLAUDE_CONFIG_DIR

@@ -36,6 +36,8 @@ it('starts the agent host and the API on a scratch database and stops both with 
     CLAUDE_ACCOUNT_CMD: missing,
     CLAUDE_CONFIG_DIR: join(dir, 'claude'),
     GH_BIN: missing,
+    QUOTA_DIR: join(dir, 'quota'),
+    QUOTA_REFRESH_CMD: missing,
   };
   const logger = pino({ level: 'silent' });
   const before = activeResources();
@@ -57,8 +59,6 @@ it('starts the agent host and the API on a scratch database and stops both with 
         HOST: '127.0.0.1',
         AUTH_MODE: 'disabled',
         XDG_CONFIG_HOME: join(dir, 'config'),
-        QUOTA_DIR: join(dir, 'quota'),
-        QUOTA_REFRESH_CMD: missing,
         MODELBOARD_HISTORY_DIR: join(dir, 'history'),
         SEARCH_HELPER: 'off',
       }),

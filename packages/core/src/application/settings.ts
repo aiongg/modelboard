@@ -1,17 +1,20 @@
 import { applySettingsPatch } from '@modelboard/shared';
 import type { Account, QuotaResponse, Settings, UpdateSettingsPatch } from '@modelboard/shared';
-import type { AccountDir } from '../domain/ports.ts';
 import type { CoreDeps } from './deps.ts';
+import { readQuota } from './quota.ts';
 
-export const makeSettingsUseCases = ({ repos, tx, accounts, quota }: CoreDeps) => ({
+export const makeSettingsUseCases = ({ repos, tx, boardEvents, accounts, quota }: CoreDeps) => ({
   getSettings: (): Promise<Settings> => repos.settings.get(),
 
-  updateSettings: (patch: UpdateSettingsPatch): Promise<Settings> =>
-    tx.run(async (r) => {
-      const settings = applySettingsPatch(await r.settings.get(), patch);
-      await r.settings.save(settings);
-      return settings;
-    }),
+  updateSettings: async (patch: UpdateSettingsPatch): Promise<Settings> => {
+    const settings = await tx.run(async (r) => {
+      const next = applySettingsPatch(await r.settings.get(), patch);
+      await r.settings.save(next);
+      return next;
+    });
+    boardEvents.publishBoard({ type: 'settings.changed' });
+    return settings;
+  },
 
   /** Each account under its display name, when one is set. */
   listAccounts: async (): Promise<Account[]> => {
@@ -20,17 +23,7 @@ export const makeSettingsUseCases = ({ repos, tx, accounts, quota }: CoreDeps) =
   },
 
   /** Plan usage per account; an account whose folder can't be found has no reading. */
-  listQuota: async (): Promise<QuotaResponse> => {
-    const list = await accounts.list();
-    const dirs = await Promise.all(
-      list.map(async (a): Promise<AccountDir> => ({
-        name: a.name,
-        identity: a.identity,
-        configDir: await accounts.configDir(a.name).catch(() => null),
-      })),
-    );
-    return quota.read(dirs);
-  },
+  listQuota: (): Promise<QuotaResponse> => readQuota(accounts, quota),
 });
 
 export type SettingsUseCases = ReturnType<typeof makeSettingsUseCases>;
