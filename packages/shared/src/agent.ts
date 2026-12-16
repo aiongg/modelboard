@@ -87,12 +87,22 @@ export const AgentHandoff = z.object({
 export type AgentHandoff = z.infer<typeof AgentHandoff>;
 
 /**
- * The owner moved the chat's task to another account while its context was large: it hands off
- * at its next idle point, the handoff written on its own account, and the next session starts on
- * `account` (null: the active account).
+ * The owner moved the chat's task to another account while its context was large. Its next turn
+ * starts a new conversation on its account with a summary of this chat (`restoreContext`) rather
+ * than resume the large one, which the new account would read uncached. Written by the API at the
+ * switch; the worker clears it once the new conversation exists.
  */
-export const AgentHandoffTo = z.object({ account: AccountName.nullable() });
-export type AgentHandoffTo = z.infer<typeof AgentHandoffTo>;
+export const AgentFreshStart = z.object({
+  /** The account the chat's conversation ran on; a handoff turn resumes it there. */
+  from: AccountName.nullable(),
+  /**
+   * The switch's main chat (the root task's newest open chat): while idle it gets one handoff
+   * turn on `from`, and its next session starts on the chat's account. When that turn cannot run
+   * or fails, the chat starts fresh like the others.
+   */
+  handOff: z.boolean(),
+});
+export type AgentFreshStart = z.infer<typeof AgentFreshStart>;
 
 /**
  * The chat a new chat picks up from, until its first message goes: the chat waits for the user
@@ -213,7 +223,7 @@ export const Agent = z.object({
   /** Defaults to null because workers on an earlier release send agents without it. */
   handoff: AgentHandoff.nullable().default(null),
   /** Defaults to null because workers on an earlier release send agents without it. */
-  handoffTo: AgentHandoffTo.nullable().default(null),
+  freshStart: AgentFreshStart.nullable().default(null),
   /** Defaults to null because workers on an earlier release send agents without it. */
   pendingPickup: AgentPendingPickup.nullable().default(null),
   /** Defaults to null because workers on an earlier release send agents without it. */
@@ -285,22 +295,31 @@ export const handoffWritten = (
 export type AccountSwitchMove =
   /** Its account changes; it resumes the same conversation from its next idle point. */
   | 'switch'
-  /** Its context is over the threshold: it hands off at its next idle point (`handoffTo`). */
+  /** Its context is over the threshold: its account changes and its next turn starts fresh. */
+  | 'fresh'
+  /** As `fresh`, and it is the switch's main chat: it hands off first (`AgentFreshStart`). */
   | 'hand_off'
   /** It is on the account already. */
   | 'already'
   /** Its project is on another machine, which has other accounts. */
   | 'other_machine';
 
-/** The move for an open chat; `sameMachine`: its project is on the task's machine. */
+/**
+ * The move for an open chat; `sameMachine`: its project is on the task's machine; `main`: it is
+ * the root task's newest open chat. A chat moved back to the account its conversation ran on
+ * resumes it.
+ */
 export const accountSwitchMove = (
-  agent: Pick<Agent, 'account' | 'handoffTo' | 'context'>,
+  agent: Pick<Agent, 'account' | 'freshStart' | 'context'>,
   target: AccountName | null,
   handoffAboveTokens: number,
   sameMachine: boolean,
+  main: boolean,
 ): AccountSwitchMove => {
   if (!sameMachine) return 'other_machine';
-  if (agent.handoffTo !== null && agent.handoffTo.account === target) return 'hand_off';
   if (agent.account === target) return 'already';
-  return (agent.context?.usedTokens ?? 0) > handoffAboveTokens ? 'hand_off' : 'switch';
+  const home = agent.freshStart === null ? agent.account : agent.freshStart.from;
+  if (target === home) return 'switch';
+  if ((agent.context?.usedTokens ?? 0) <= handoffAboveTokens) return 'switch';
+  return main ? 'hand_off' : 'fresh';
 };
