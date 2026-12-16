@@ -176,7 +176,7 @@ describe('groupTranscript', () => {
   it('shows messages the session file holds in place, though no turn result ended their turn', () => {
     // A local command (a model change, a command typed in Claude Code) is a user line with no
     // turn of Modelboard's; the owner's next message and its reply follow it.
-    const filed = (id: string): AgentEntry => ({ ...user(id), inFile: true });
+    const filed = (id: string) => ({ ...user(id), inFile: true }) as AgentEntry;
     const entries = [user('u1'), text('a1'), done('d1'), filed('cmd'), filed('u2'), text('a2')];
     expect(shape(groupTranscript({ entries: [...entries, done('d2')] }))).toEqual([
       'user:u1:delivered',
