@@ -3,6 +3,7 @@ import {
   apiPaths,
   AskResponse,
   BoardSlotsResponse,
+  CatchupRefreshResponse,
   ClosedTasksResponse,
   CreateTaskResponse,
   ListTasksResponse,
@@ -12,40 +13,21 @@ import {
   TaskDetailResponse,
   TaskResponse,
 } from '@modelboard/shared';
-import type { MachineRoutes } from '../ports/machines.ts';
 import type { BoardSlotGateway, TaskGateway } from '../ports/taskGateway.ts';
 import type { HttpClient } from './httpClient.ts';
 
-export const createHttpTaskGateway = (http: HttpClient, routes?: MachineRoutes): TaskGateway => ({
+export const createHttpTaskGateway = (http: HttpClient): TaskGateway => ({
   async listTasks(projectId, lifecycle) {
-    const response = await http.get(apiPaths.projectTasks(projectId, lifecycle), ListTasksResponse);
-    routes?.follow(projectId, [
-      ...response.tasks.map((t) => t.id),
-      ...response.asks.map((a) => a.id),
-      ...response.sessions.map((s) => s.id),
-    ]);
-    return response;
+    return http.get(apiPaths.projectTasks(projectId, lifecycle), ListTasksResponse);
   },
-  async listClosed(machine) {
-    const { tasks } = await http.on(machine).get(apiPaths.closedTasks(), ClosedTasksResponse);
-    routes?.assign(
-      machine,
-      tasks.map((t) => t.id),
-    );
+  async listClosed() {
+    const { tasks } = await http.get(apiPaths.closedTasks(), ClosedTasksResponse);
     return tasks;
   },
   async getTask(id) {
-    const detail = await http.get(apiPaths.task(id), TaskDetailResponse);
-    routes?.follow(id, [
-      ...detail.cards.map((c) => c.id),
-      ...detail.asks.map((a) => a.id),
-      ...detail.children.map((t) => t.id),
-      ...detail.sessions.map((s) => s.id),
-    ]);
-    return detail;
+    return http.get(apiPaths.task(id), TaskDetailResponse);
   },
   async createTask(projectId, input) {
-    routes?.follow(projectId, [input.id, ...(input.briefItemId ? [input.briefItemId] : [])]);
     return http.post(apiPaths.projectTasks(projectId), input, CreateTaskResponse);
   },
   async updateTask(id, patch) {
@@ -64,7 +46,6 @@ export const createHttpTaskGateway = (http: HttpClient, routes?: MachineRoutes):
     return (await http.post(apiPaths.taskSeen(id), {}, TaskResponse)).task;
   },
   async startSession(id, input) {
-    routes?.follow(id, [input.sessionId]);
     return http.post(apiPaths.taskSessions(id), input, StartTaskSessionResponse);
   },
   async adopt(id, agentId) {
@@ -76,8 +57,14 @@ export const createHttpTaskGateway = (http: HttpClient, routes?: MachineRoutes):
   async setDependencies(id, dependsOn) {
     await http.put(apiPaths.taskDependencies(id), { dependsOn }, TaskDependenciesResponse);
   },
+  async changeBrief(id, changeId, text) {
+    return (await http.put(apiPaths.taskBrief(id), { changeId, text }, TaskResponse)).task;
+  },
   async answerAsk(id, answer) {
     return (await http.post(apiPaths.askAnswer(id), answer, AskResponse)).ask;
+  },
+  async refreshCatchup(id) {
+    return http.post(apiPaths.taskCatchupRefresh(id), {}, CatchupRefreshResponse);
   },
 });
 

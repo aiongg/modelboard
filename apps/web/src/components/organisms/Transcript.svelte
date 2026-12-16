@@ -4,12 +4,18 @@
     AgentEntry,
     AgentId,
     AskId,
+    EntryId,
     ItemId,
     MessageId,
     PermissionRequestId,
   } from '@modelboard/shared';
-  import type { Snippet } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import type { FileRef } from '../../lib/core/fileRefs.ts';
+  import { canFork } from '../../lib/core/fork.ts';
+  import { canRewind } from '../../lib/core/rewind.ts';
+  import { entryTime } from '../../lib/core/history.ts';
+  import { configChangeLine } from '../../lib/core/modelLabel.ts';
   import type { WrittenItem } from '../../lib/core/boardWrites.ts';
   import { messageSender } from '../../lib/core/transcript.ts';
   import type { AttachedItem, TranscriptGroup } from '../../lib/core/transcript.ts';
@@ -17,11 +23,14 @@
   import Icon from '../atoms/Icon.svelte';
   import Spinner from '../atoms/Spinner.svelte';
   import AssistantText from '../molecules/AssistantText.svelte';
+  import ImageLightbox from '../molecules/ImageLightbox.svelte';
   import ItemChip from '../molecules/ItemChip.svelte';
   import LiveStatus from '../molecules/LiveStatus.svelte';
   import MessageBubble from '../molecules/MessageBubble.svelte';
   import PermissionCard from '../molecules/PermissionCard.svelte';
+  import ReceivedMessage from '../molecules/ReceivedMessage.svelte';
   import StepsFold from '../molecules/StepsFold.svelte';
+  import TaskBrief from '../molecules/TaskBrief.svelte';
 
   interface Props {
     groups: readonly TranscriptGroup[];
@@ -34,13 +43,23 @@
     /** `preview`: the last few groups, bottom-aligned, no scrolling or controls. */
     variant: 'chat' | 'preview';
     agentTitle: (id: AgentId) => string | null;
+    /** A model's name for the lines about model changes; the id without it. */
+    modelName?: ((id: string) => string) | undefined;
     sentChip: (attached: AttachedItem) => ItemChipView;
-    writtenChip: (written: WrittenItem) => ItemChipView;
+    writtenChip: (written: WrittenItem) => ItemChipView | null;
     onOpenItem?: (itemId: ItemId) => void;
     /** Makes file names in the assistant's text links. */
     linkFile?: (text: string) => FileRef | null;
     onOpenFile?: (ref: FileRef) => void;
     onRetry?: (messageId: MessageId) => void;
+    /** Opens a new chat with the conversation before one of the owner's messages. */
+    onFork?: (entryId: EntryId) => void;
+    /** Asks to rewind the chat to one of the owner's messages that Claude's session file holds. */
+    onRewind?: (entryId: EntryId) => void;
+    /** An entry to scroll to and mark for a moment, once the transcript holds it. */
+    focus?: string | null;
+    /** Shown first, above the conversation, also while it is empty. */
+    header?: Snippet | undefined;
     /** Loads a sub-agent run's entries; without it a sub-agent call has no expansion. */
     loadStepEntries?: (toolUseId: string) => Promise<readonly AgentEntry[]>;
     onDecide?: (requestId: PermissionRequestId, decision: 'allow' | 'deny') => void;
@@ -48,7 +67,7 @@
     footer?: Snippet | undefined;
     /** Shown while the chat has nothing to show, also before it loads: the pickup it waits on. */
     empty?: Snippet | undefined;
-    /** A task session's chat: the packet line, approvals through asks, the context rail. */
+    /** A task session's chat: approvals through asks, the context rail. */
     task?: TranscriptTaskView | undefined;
   }
 
@@ -59,18 +78,26 @@
     loading,
     variant,
     agentTitle,
+    modelName = (id: string) => id,
     sentChip,
     writtenChip,
     onOpenItem,
     linkFile,
     onOpenFile,
     onRetry,
+    onFork,
+    onRewind,
+    focus = null,
+    header,
     loadStepEntries,
     onDecide,
     footer,
     empty,
     task,
   }: Props = $props();
+
+  /** How long an entry scrolled to stays marked. */
+  const FLASH_MS = 2000;
 
   /** Groups a preview shows. */
   const PREVIEW_GROUPS = 6;
@@ -82,6 +109,13 @@
   /** Follow new content; false once the user scrolls up. */
   let stuck = $state(true);
   let unseen = $state(false);
+
+  /** The image shown over the whole screen; null: none. */
+  let enlarged = $state<{ url: string; title: string } | null>(null);
+  /** Picture URLs that failed to load: their resources show as chips. */
+  const broken = new SvelteSet<string>();
+  const showsImage = (chip: ItemChipView): chip is ItemChipView & { image: string } =>
+    chip.image !== undefined && !broken.has(chip.image);
   let seenCount = 0;
   let seenSize = 0;
 
@@ -91,7 +125,8 @@
     let i = shown.length;
     while (i > 0) {
       const group = shown[i - 1];
-      if (group?.kind !== 'user' || group.delivery === 'delivered') break;
+      if (group?.kind !== 'user' && group?.kind !== 'received') break;
+      if (group.delivery === 'delivered') break;
       i -= 1;
     }
     return i;
@@ -172,6 +207,31 @@
     seenSize = size;
   });
 
+  /** The focus already scrolled to, so a growing transcript does not scroll back to it. */
+  let focused: string | null = null;
+  /** The entry marked after scrolling to it. */
+  let flash = $state<string | null>(null);
+
+  $effect(() => {
+    const id = focus;
+    if (id === null || id === focused || variant !== 'chat') return;
+    if (!groups.some((g) => g.id === id)) return;
+    focused = id;
+    flash = id;
+    void tick().then(() => {
+      const target = content?.querySelector('[data-highlighted]');
+      if (!(target instanceof HTMLElement) || !scroller) return;
+      stuck = false;
+      unseen = false;
+      scroller.scrollTop =
+        target.offsetTop - Math.max(0, (scroller.clientHeight - target.offsetHeight) / 2);
+      findReading();
+      setTimeout(() => {
+        if (flash === id) flash = null;
+      }, FLASH_MS);
+    });
+  });
+
   function jump() {
     stuck = true;
     unseen = false;
@@ -180,14 +240,16 @@
 
   const fromAgent = (group: TranscriptGroup & { kind: 'user' }): string | null =>
     messageSender(group.source, agentTitle);
+
+  const receivedFrom = (group: TranscriptGroup & { kind: 'received' }): string =>
+    group.from ?? messageSender(group.source, agentTitle) ?? 'another agent';
 </script>
 
 {#snippet item(group: TranscriptGroup)}
   {#if group.kind === 'user' && group.packet}
-    <details class="notice packet">
-      <summary>{task?.packetLine ?? 'Task packet'}</summary>
-      <p class="instruction">{group.text}</p>
-    </details>
+    {#if group.packet.text !== ''}
+      <TaskBrief text={group.packet.text} from={group.packet.from} {linkFile} {onOpenFile} />
+    {/if}
   {:else if group.kind === 'user' && group.handoff}
     {@const label = group.handoff === 'manual' ? 'Handoff request' : 'Automatic handoff request'}
     <div class="notice handoff">
@@ -201,6 +263,8 @@
       {/if}
       {#if group.delivery === 'queued'}
         <span>Queued · runs after this turn</span>
+      {:else if group.delivery === 'next_step'}
+        <span>Sent · read at the agent's next step</span>
       {:else if group.delivery === 'sending'}
         <span>Sending…</span>
       {:else if group.delivery === 'failed'}
@@ -243,6 +307,26 @@
             onRetry(group.id as MessageId);
           }
         : undefined}
+      onFork={onFork && variant === 'chat' && canFork(group)
+        ? () => {
+            onFork(group.id as EntryId);
+          }
+        : undefined}
+      onRewind={onRewind && variant === 'chat' && canRewind(group)
+        ? () => {
+            onRewind(group.id as EntryId);
+          }
+        : undefined}
+      highlighted={flash === group.id}
+    />
+  {:else if group.kind === 'received'}
+    <ReceivedMessage
+      text={group.text}
+      from={receivedFrom(group)}
+      at={group.at}
+      delivery={group.delivery}
+      {linkFile}
+      {onOpenFile}
     />
   {:else if group.kind === 'text'}
     <AssistantText text={group.text} streaming={group.streaming} {linkFile} {onOpenFile} />
@@ -257,20 +341,50 @@
       onOpenStep={task?.onOpenStep}
     />
   {:else if group.kind === 'written'}
-    <ul class="written" aria-label="Board items this turn wrote">
-      {#each group.items.map(writtenChip) as chip (chip.itemId)}
-        <li>
-          <ItemChip
-            {chip}
-            onOpen={onOpenItem && variant === 'chat'
-              ? () => {
-                  onOpenItem(chip.itemId);
-                }
-              : undefined}
-          />
-        </li>
-      {/each}
-    </ul>
+    {@const chips = group.items.flatMap((written) => writtenChip(written) ?? [])}
+    {@const images = chips.filter(showsImage)}
+    {@const others = chips.filter((chip) => !showsImage(chip))}
+    {#if images.length > 0}
+      <ul class="written images" aria-label="Images this turn added">
+        {#each images as chip (chip.itemId)}
+          <li>
+            <button
+              type="button"
+              class="thumb"
+              title={chip.title}
+              onclick={() => {
+                enlarged = { url: chip.image, title: chip.title };
+              }}
+            >
+              <img
+                src={chip.image}
+                alt={chip.title}
+                loading="lazy"
+                onerror={() => {
+                  broken.add(chip.image);
+                }}
+              />
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if others.length > 0}
+      <ul class="written" aria-label="Resources this turn added">
+        {#each others as chip (chip.itemId)}
+          <li>
+            <ItemChip
+              {chip}
+              onOpen={onOpenItem && variant === 'chat'
+                ? () => {
+                    onOpenItem(chip.itemId);
+                  }
+                : undefined}
+            />
+          </li>
+        {/each}
+      </ul>
+    {/if}
   {:else if group.kind === 'permission'}
     <PermissionCard
       toolName={group.request.toolName}
@@ -288,10 +402,22 @@
         }
       }}
     />
+  {:else if group.kind === 'config'}
+    <p class="notice">
+      {configChangeLine(group.change, modelName)}{#if entryTime(group.at) !== ''}
+        · {entryTime(group.at)}{/if}
+    </p>
   {:else}
     <p class="notice" class:error={group.tone === 'error'}>{group.text}</p>
   {/if}
 {/snippet}
+
+<ImageLightbox
+  image={enlarged}
+  onClose={() => {
+    enlarged = null;
+  }}
+/>
 
 <div class="transcript {variant}">
   <div
@@ -302,6 +428,9 @@
     data-pan-ignore={variant === 'chat' ? '' : undefined}
   >
     <div class="content" bind:this={content}>
+      {#if header && variant === 'chat'}
+        {@render header()}
+      {/if}
       {#if empty && groups.length === 0 && !live}
         {@render empty()}
       {:else if loading && groups.length === 0}
@@ -408,6 +537,41 @@
     max-width: 100%;
   }
 
+  .images {
+    gap: var(--space-2);
+  }
+
+  .thumb {
+    display: block;
+    width: 72px;
+    height: 72px;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-surface-hover);
+    cursor: zoom-in;
+  }
+
+  .thumb:hover {
+    border-color: var(--color-border-strong);
+  }
+
+  .thumb img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  @media (pointer: coarse) {
+    /* Chips stay small to look at; their press area reaches 48 px. */
+    .written:not(.images) {
+      row-gap: var(--space-4);
+      --item-chip-target: 48px;
+    }
+  }
+
   .handoff {
     display: flex;
     flex-direction: column;
@@ -465,15 +629,6 @@
     translate: -50% 0;
     cursor: pointer;
     animation: rise var(--duration-medium) var(--ease-out);
-  }
-
-  .packet summary {
-    cursor: pointer;
-  }
-
-  .packet .instruction {
-    max-height: 320px;
-    overflow: auto;
   }
 
   @keyframes rise {

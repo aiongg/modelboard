@@ -13,6 +13,15 @@ export const RELEASE_HEADER = 'x-modelboard-release';
 /** The hub's release time (`Release.time`), sent with its release id when it has one. */
 export const RELEASE_TIME_HEADER = 'x-modelboard-release-time';
 
+/**
+ * The runner protocol a machine speaks (`/api/runner`, the outbox, the switch), sent in its
+ * hello. A machine without it is on a release from before the move and cannot move.
+ */
+export const RUNNER_HEADER = 'x-modelboard-runner';
+export const RUNNER_PROTOCOL_VERSION = 1;
+/** `runner` when the machine runs in runner mode; absent in instance mode. */
+export const MODE_HEADER = 'x-modelboard-mode';
+
 /** The release a hub runs, as its machines see it. */
 export interface HubRelease {
   id: string;

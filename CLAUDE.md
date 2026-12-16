@@ -27,7 +27,7 @@ Browser → API (`apps/server`) → unix socket → agent host → one worker pr
 - Ids are client-generated UUIDs; every endpoint is safe to retry.
 - Never lose what the user typed: unsent input and writes survive a reload.
 - Schema changes are new files in `packages/core/src/infrastructure/db/migrations/`, registered in its `index.ts`. Never edit a shipped migration.
-- Who writes what: only the host and workers write agent runtime state and transcript entries. Projects, boards, board items and new agents are written by the API for the user and by the host for agents' tools (`open_agents`, `board_*`), always through `core` use cases, each publishing its event. Only the API writes agent and app settings; the one exception is the host titling an agent that still has the default title.
+- Who writes what: only the host and workers write agent runtime state and transcript entries. Projects, boards, board items and new agents are written by the API for the user and by the host for agents' tools (`open_agents`, `board_*`), always through `core` use cases, each publishing its event. Only the API writes agent and app settings; the one exception is the host titling an agent that still has the default title, and its task while that has the default title.
 - Workers on earlier releases keep running across deploys and send events in their release's shapes. A field added to a shared schema that workers send needs a default. They also read rows written by later releases, so they must tolerate item kinds they don't know: listings skip rows that don't parse (`KyselyBoardItemRepository`).
 - No test calls a real model.
 - The owner sets the password (`pnpm --filter @modelboard/server password`). Never run it.

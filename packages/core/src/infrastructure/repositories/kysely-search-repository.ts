@@ -61,18 +61,25 @@ export class KyselySearchRepository implements SearchRepository {
     const task = await this.db
       .selectFrom('tasks')
       .innerJoin('projects', 'projects.id', 'tasks.project_id')
+      .leftJoin('projects as numbering', 'numbering.id', 'projects.numbering_project_id')
       .select([
         'tasks.id',
         'tasks.project_id',
         'tasks.title',
         'tasks.state',
         'tasks.number',
+        'tasks.path',
         'tasks.aliases',
-        'projects.key',
       ])
+      .select((eb) => eb.fn.coalesce('numbering.key', 'projects.key').as('key'))
       .where('tasks.id', '=', id)
       .executeTakeFirst();
     if (!task) return;
+    const catchup = await this.db
+      .selectFrom('task_catchups')
+      .select('text')
+      .where('task_id', '=', id)
+      .executeTakeFirst();
     const notes = await this.db
       .selectFrom('board_items')
       .select('data')
@@ -84,14 +91,14 @@ export class KyselySearchRepository implements SearchRepository {
       const { text } = JSON.parse(data) as { text?: unknown };
       return typeof text === 'string' ? [text] : [];
     });
-    const key = task.key === null ? '' : `${task.key}-${String(task.number)} `;
+    const key = task.key === null ? '' : `${task.key}-${task.path ?? String(task.number)} `;
     // Earlier keys, such as those of tasks merged into this one, find it too.
     const aliases = (JSON.parse(task.aliases) as unknown[]).filter(
       (a): a is string => typeof a === 'string',
     );
     const keys = `${key}${aliases.map((a) => `${a} `).join('')}`;
     // Notes first, so a snippet starts with prose, not the key.
-    const body = `${noteText.join('\n')}\n${keys}${task.state.replaceAll('_', ' ')}`;
+    const body = `${[...noteText, catchup?.text ?? ''].join('\n')}\n${keys}${task.state.replaceAll('_', ' ')}`;
     await this.#upsert('task', id, task.project_id, id, task.title, clip(body, BODY_MAX));
   }
 

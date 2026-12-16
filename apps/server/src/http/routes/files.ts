@@ -8,13 +8,18 @@ import type {
 } from '@modelboard/shared';
 import { FilePathQuery, SearchFilesQuery, ProjectId } from '@modelboard/shared';
 import { Router } from 'express';
+import type { RequestHandler } from 'express';
 import { parseWith } from '../validate.ts';
 
 /**
  * Read-only access to the files of a project folder, mounted at
  * `/projects/:projectId/files`. Every path stays inside the folder after resolving symlinks.
  */
-export const filesRouter = (files: FileUseCases): Router => {
+const proceed: RequestHandler = (_req, _res, next) => {
+  next();
+};
+
+export const filesRouter = (files: FileUseCases, remote: RequestHandler = proceed): Router => {
   const router = Router({ mergeParams: true });
 
   const target = (params: unknown, query: unknown): [ProjectId, string] => [
@@ -72,8 +77,8 @@ export const filesRouter = (files: FileUseCases): Router => {
     res.set('Cache-Control', 'no-store').json(response);
   });
 
-  /** An image's or PDF's bytes. */
-  router.get('/raw', async (req, res, next) => {
+  /** An image's or PDF's bytes; a machine's project is forwarded to the machine. */
+  router.get('/raw', remote, async (req, res, next) => {
     const { realPath, type } = await files.raw(...target(req.params, req.query));
     res.type(type);
     res.set({ 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache' });

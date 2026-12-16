@@ -6,7 +6,7 @@ import { PLACE_NOT_FOUND_ATTEMPTS, createTaskWriteRetry } from './taskWriteRetry
 
 const place: TaskWrite = {
   kind: 'place',
-  ref: { kind: 'chat', id: newAgentId(), machine: null },
+  ref: { kind: 'chat', id: newAgentId() },
   index: 0,
 };
 const now = '2026-12-13T10:00:00.000Z' as Timestamp;

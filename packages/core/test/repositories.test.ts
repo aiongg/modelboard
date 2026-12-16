@@ -17,10 +17,16 @@ import type {
   Project,
 } from '@modelboard/shared';
 import { sql } from 'kysely';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildAgent } from '../src/domain/agent.ts';
 import { createRepositories, KyselyTransactionRunner } from '../src/index.ts';
-import type { AgentMarkDraft, DatabaseDialect, Repositories } from '../src/index.ts';
+import type {
+  AgentMark,
+  AgentMarkDraft,
+  AgentSession,
+  DatabaseDialect,
+  Repositories,
+} from '../src/index.ts';
 import { openTestDatabase, testDialects } from './database.ts';
 import type { TestDatabase } from './database.ts';
 
@@ -35,9 +41,11 @@ afterEach(async () => {
 const setup = async (dialect: DatabaseDialect) => {
   const database = await openTestDatabase(dialect);
   open.push(database);
+  const logger = { warn: vi.fn() };
   return {
     database,
-    repos: createRepositories(database.db),
+    logger,
+    repos: createRepositories(database.db, logger),
     tx: new KyselyTransactionRunner(database),
   };
 };
@@ -52,18 +60,25 @@ const nextKey = (): string => {
   return String.fromCharCode(65 + (Math.floor(n / 26) % 26), 65 + (n % 26));
 };
 
-const project = (path: string, fields: Partial<Project> = {}): Project => ({
-  id: newProjectId(),
-  path,
-  key: nextKey(),
-  color: 'blue',
-  remotes: [],
-  open: true,
-  tabIndex: 0,
-  createdAt: time(0),
-  lastOpenedAt: time(0),
-  ...fields,
-});
+const project = (path: string, fields: Partial<Project> = {}): Project => {
+  const key = fields.key ?? nextKey();
+  return {
+    id: newProjectId(),
+    path,
+    key,
+    numberingProjectId: null,
+    taskKey: key,
+    color: 'blue',
+    remotes: [],
+    machineId: null,
+    open: true,
+    tabIndex: 0,
+    deletedAt: null,
+    createdAt: time(0),
+    lastOpenedAt: time(0),
+    ...fields,
+  };
+};
 
 /** A project with its board. */
 const seedBoard = async (repos: Repositories, path = '/w'): Promise<Board> => {
@@ -143,10 +158,15 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
     for (const w of [a, b, c]) await repos.projects.insert(w);
 
     expect(await repos.projects.findById(a.id)).toEqual(a);
-    expect(await repos.projects.findByPath('/b')).toEqual(b);
-    expect(await repos.projects.findByPath('/nope')).toBeUndefined();
+    expect(await repos.projects.findByPath(null, '/b')).toEqual(b);
+    expect(await repos.projects.findByPath(null, '/nope')).toBeUndefined();
     const sameTime = [b, c].sort((x, y) => (x.id < y.id ? -1 : 1));
     expect(await repos.projects.list()).toEqual([...sameTime, a]);
+    const onMac = project('/m', { machineId: 'mac' });
+    await repos.projects.insert(onMac);
+    expect(await repos.projects.findByPath('mac', '/m')).toEqual(onMac);
+    expect(await repos.projects.findByPath(null, '/m')).toBeUndefined();
+    expect(await repos.projects.findByPath('mac', '/b')).toBeUndefined();
     expect(await repos.projects.maxTabIndex()).toBe(3);
 
     await repos.projects.update({ ...b, open: true, tabIndex: 9 });
@@ -155,6 +175,22 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
 
     await rejects(repos.projects.insert(project('/a')));
     await rejects(repos.projects.insert({ ...a, path: '/other' }));
+  });
+
+  it('projects: a colour from the grown palette keeps one of the first eight in `color`', async () => {
+    const { repos, database } = await setup(dialect);
+    const w = project('/w', { color: 'indigo' });
+    await repos.projects.insert(w);
+    const stored = await database.db
+      .selectFrom('projects')
+      .select(['color', 'palette_color'])
+      .executeTakeFirstOrThrow();
+    expect(stored).toEqual({ color: 'blue', palette_color: 'indigo' });
+    expect(await repos.projects.findById(w.id)).toEqual(w);
+
+    // A write from a release before the palette grew leaves `palette_color` null.
+    await database.db.updateTable('projects').set({ color: 'red', palette_color: null }).execute();
+    expect(await repos.projects.findById(w.id)).toMatchObject({ color: 'red' });
   });
 
   it('boards: one per project', async () => {
@@ -355,6 +391,7 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
       title: 'Old',
       context: 'ctx',
       firstRequest: null,
+      fork: false,
     };
     const waiting = agentOn(board);
     await repos.agents.insert(waiting, pickup);
@@ -363,6 +400,7 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
       agentId: notDue.id,
       itemId: null,
       title: 'Old',
+      fork: false,
     });
     await repos.agents.setPendingPickup(waiting.id, null, time(11));
     expect(await repos.agents.findPendingPickup(waiting.id)).toBeNull();
@@ -536,6 +574,140 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
     expect(await repos.githubSummaries.list('o/r', [1, 3])).toEqual([summary(1, 'again', 4)]);
     const both = await repos.githubSummaries.list('o/r', [1, 2]);
     expect(both.map((s) => s.text).sort()).toEqual(['again', 'other']);
+  });
+
+  it('replicas: applied twice or in overlapping batches, the rows come out the same', async () => {
+    type Op =
+      | { mark: AgentMark }
+      | { session: AgentSession }
+      | { runtime: Parameters<Repositories['agents']['updateRuntime']>[1]; at: Timestamp };
+    const agentId = newAgentId();
+    const replicaMark = (id: string, seq: number, text: string): AgentMark => ({
+      ...mark(agentId, id, { data: { text } }),
+      seq,
+    });
+    const session = (ordinal: number, configDir: string | null): AgentSession => ({
+      agentId,
+      ordinal,
+      claudeSessionId: `s${String(ordinal)}`,
+      configDir,
+      createdAt: time(ordinal),
+    });
+    const runtime = (n: number) => ({
+      claudeSessionId: `s${String(n)}`,
+      status: 'running' as const,
+      turnStartedAt: time(n),
+      backgroundJobs: n,
+      backgroundTasks: [],
+      lastActivityAt: time(n),
+      usage: {
+        inputTokens: n,
+        outputTokens: n,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        costUsd: n / 10,
+      },
+      context: { usedTokens: n, maxTokens: 1000 },
+      handoff: null,
+    });
+    const ops: Op[] = [
+      { session: session(1, null) },
+      { mark: replicaMark('m1', 1, 'one') },
+      { runtime: runtime(1), at: time(1) },
+      { mark: replicaMark('m2', 2, 'two') },
+      { session: session(1, '/c') },
+      { mark: replicaMark('m1', 1, 'one, edited') },
+      { session: session(2, '/c') },
+      { mark: replicaMark('m3', 3, 'three') },
+      { runtime: runtime(2), at: time(2) },
+    ];
+    const apply = async (repos: Repositories, batch: readonly Op[]) => {
+      for (const op of batch) {
+        if ('mark' in op) await repos.marks.putReplica(op.mark);
+        else if ('session' in op) await repos.sessions.putReplica(op.session);
+        else await repos.agents.updateRuntime(agentId, op.runtime, op.at);
+      }
+    };
+    const rowsAfter = async (batches: readonly (readonly Op[])[]) => {
+      const { repos } = await setup(dialect);
+      const board = await seedBoard(repos);
+      await repos.agents.insert({ ...agentOn(board), id: agentId });
+      for (const batch of batches) await apply(repos, batch);
+      return {
+        marks: await repos.marks.listByAgent(agentId),
+        sessions: await repos.sessions.listByAgent(agentId),
+        agent: { ...(await repos.agents.findById(agentId)), projectId: undefined },
+      };
+    };
+    const once = await rowsAfter([ops]);
+    expect(once.marks.map((m) => [m.id, m.seq, m.data['text']])).toEqual([
+      ['m1', 1, 'one, edited'],
+      ['m2', 2, 'two'],
+      ['m3', 3, 'three'],
+    ]);
+    expect(once.sessions.map((x) => [x.ordinal, x.configDir])).toEqual([
+      [1, '/c'],
+      [2, '/c'],
+    ]);
+    expect(once.agent.backgroundJobs).toBe(2);
+    expect(await rowsAfter([ops, ops])).toEqual(once);
+    for (const [end, start] of [
+      [3, 0],
+      [5, 2],
+      [7, 4],
+    ] as const) {
+      // A replay after a dropped link sends again ops the hub already applied.
+      expect(await rowsAfter([ops.slice(0, end), ops.slice(start)])).toEqual(once);
+    }
+  });
+
+  it('replicas: a mark keeps its seq and displaces the mark that held it', async () => {
+    const { repos, logger } = await setup(dialect);
+    const agent = agentOn(await seedBoard(repos));
+    await repos.agents.insert(agent);
+    await repos.marks.putReplica({ ...mark(agent.id, 'r5'), seq: 5 });
+    expect((await repos.marks.findById('r5' as EntryId))?.seq).toBe(5);
+    expect((await repos.marks.insert(mark(agent.id, 'h6'))).seq).toBe(6);
+
+    await repos.marks.putReplica({ ...mark(agent.id, 'r6'), seq: 6 });
+    expect((await repos.marks.listByAgent(agent.id)).map((m) => [m.id, m.seq])).toEqual([
+      ['r5', 5],
+      ['r6', 6],
+    ]);
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(logger.warn.mock.calls[0]?.[0]).toMatchObject({ kept: 'r6', deleted: ['h6'] });
+
+    // A session id held at another ordinal gives way the same way.
+    await repos.sessions.upsert(agent.id, 's', time(1));
+    await repos.sessions.putReplica({
+      agentId: agent.id,
+      ordinal: 2,
+      claudeSessionId: 's',
+      configDir: null,
+      createdAt: time(1),
+    });
+    expect((await repos.sessions.listByAgent(agent.id)).map((x) => x.ordinal)).toEqual([2]);
+    expect(logger.warn).toHaveBeenCalledTimes(2);
+  });
+
+  it('outbox: a seq is never reused, even after every row is deleted', async () => {
+    const { database } = await setup(dialect);
+    const db = database.db;
+    const op = (id: string) => ({
+      id,
+      tbl: 'agents',
+      op: 'update',
+      key: 'a',
+      row: '{}',
+      schema: 23,
+      at: time(0),
+    });
+    const put = async (id: string) =>
+      (await db.insertInto('outbox').values(op(id)).returning('seq').executeTakeFirstOrThrow()).seq;
+    expect(await put('1')).toBe(1);
+    expect(await put('2')).toBe(2);
+    await sql`delete from outbox`.execute(db);
+    expect(await put('3')).toBe(3);
   });
 
   it('transactions: commit together, roll back on error, read their own writes', async () => {

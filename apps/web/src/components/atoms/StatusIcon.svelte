@@ -12,12 +12,14 @@
    */
   interface Props {
     state: StatusState;
+    /** Says more than the state's own label, e.g. what a working agent waits for. */
+    label?: string;
   }
 
-  let { state }: Props = $props();
+  let { state, label: given }: Props = $props();
 
   const SIZE = 14;
-  const label = $derived(STATUS_LABEL[state]);
+  const label = $derived(given ?? STATUS_LABEL[state]);
 </script>
 
 <span class="status {state}" role="img" aria-label={label} title={label}>

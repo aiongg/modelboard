@@ -20,7 +20,7 @@
     ROLE_LABELS,
     type ChunkRange,
   } from '../lib/core/history.ts';
-  import { historyPath, historyReaderPath } from '../lib/routing/routes.ts';
+  import { historyReaderPath } from '../lib/routing/routes.ts';
   import {
     getHistoryStore,
     getMachinesStore,
@@ -165,7 +165,7 @@
 
   function back() {
     if (router.from !== null) router.back();
-    else router.navigate(historyPath(), { replace: true });
+    else router.navigate('/', { replace: true });
   }
 
   // Continue: a new chat in the project folder, the conversation attached as a file.

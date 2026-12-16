@@ -1,4 +1,4 @@
-import type { AgentId, ItemId, TaskId } from '@modelboard/shared';
+import type { AgentId, EntryId, ItemId, TaskId } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
 import type { RailTarget } from '../core/railStack.ts';
 import { railOfSearch, railSearch } from './railRoute.ts';
@@ -10,8 +10,10 @@ describe('rail routes', () => {
   it('round-trips every rail target through the query string', () => {
     const targets: RailTarget[] = [
       { kind: 'card', cardId: id as ItemId },
+      { kind: 'card', cardId: id as ItemId, taskId: agentId as string as TaskId },
       { kind: 'task', taskId: id as TaskId },
       { kind: 'session', agentId },
+      { kind: 'session', agentId, entryId: 'msg_01:2' as EntryId },
       { kind: 'step', agentId, toolUseId: 'toolu_01' },
       { kind: 'file', path: 'src/a b.ts', from: 3, to: 9, note: 'Here & there' },
     ];

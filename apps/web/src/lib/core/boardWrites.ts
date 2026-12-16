@@ -1,22 +1,28 @@
 import {
   BOARD_TOOL_NAMES,
+  CARD_TOOL_NAMES,
   diffLabel,
   fileName,
   hostToolName,
   ItemId,
   ItemKind,
   noteFirstLine,
+  RESOURCE_TOOL_NAMES,
+  TaskId,
+  type AgentEntry,
   type ToolResult,
 } from '@modelboard/shared';
 
 /**
- * A board item an agent created or changed the content of with the board tools. Kind and title
+ * A board item an agent created or changed the content of with the resource tools. Kind and title
  * come from the calls; null when no call said.
  */
 export interface WrittenItem {
   readonly itemId: ItemId;
   readonly kind: ItemKind | null;
   readonly title: string | null;
+  /** The task a create put it in, from the call's answer; null when the answer did not say. */
+  readonly taskId: TaskId | null;
 }
 
 /** What one finished board tool call did to the board, as far as chips care. */
@@ -30,9 +36,25 @@ interface ToolCall {
   readonly result: ToolResult | null;
 }
 
-const CREATE = hostToolName(BOARD_TOOL_NAMES.create);
-const UPDATE = hostToolName(BOARD_TOOL_NAMES.update);
-const DELETE = hostToolName(BOARD_TOOL_NAMES.delete);
+type Write = 'create' | 'update' | 'delete';
+
+/**
+ * The writing tools by name, with the field that holds the item's id in their arguments and
+ * answers; transcripts of earlier releases hold the `board_*` and `card_*` names.
+ */
+const WRITES: ReadonlyMap<string, { write: Write; id: string }> = new Map(
+  (
+    [
+      [RESOURCE_TOOL_NAMES, 'resourceId'],
+      [BOARD_TOOL_NAMES, 'itemId'],
+      [CARD_TOOL_NAMES, 'cardId'],
+    ] as const
+  ).flatMap(([names, id]) =>
+    (['create', 'update', 'delete'] as const).map(
+      (write) => [hostToolName(names[write]), { write, id }] as const,
+    ),
+  ),
+);
 
 const asRecord = (value: unknown): Record<string, unknown> | null =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -49,6 +71,11 @@ const parseJson = (text: string): Record<string, unknown> | null => {
 
 const itemIdOf = (value: unknown): ItemId | null => {
   const result = ItemId.safeParse(value);
+  return result.success ? result.data : null;
+};
+
+const taskIdOf = (value: unknown): TaskId | null => {
+  const result = TaskId.safeParse(value);
   return result.success ? result.data : null;
 };
 
@@ -83,39 +110,54 @@ const titleFrom = (kind: ItemKind | null, data: Record<string, unknown> | null):
 };
 
 /**
- * Reads a board tool call: a create, an update that changes content (not only a move or
+ * Reads a resource tool call: a create, an update that changes content (not only a move or
  * resize), or a delete. Calls still running, failed calls and every other tool give null.
  */
 export const boardWrite = ({ name, input, result }: ToolCall): BoardWrite | null => {
-  if (result === null || result.isError) return null;
+  const tool = WRITES.get(name);
+  if (tool === undefined || result === null || result.isError) return null;
   const args = asRecord(input) ?? {};
   const answer = parseJson(result.text);
-  switch (name) {
-    case CREATE: {
-      const itemId = itemIdOf(answer?.['itemId']);
+  switch (tool.write) {
+    case 'create': {
+      const itemId = itemIdOf(answer?.[tool.id]);
       if (itemId === null) return null;
       const kind = kindOf(answer?.['kind']) ?? kindOf(args['kind']);
       return {
         type: 'wrote',
-        item: { itemId, kind, title: titleFrom(kind, asRecord(args['data'])) },
+        item: {
+          itemId,
+          kind,
+          title: titleFrom(kind, asRecord(args['data'])),
+          taskId: taskIdOf(answer?.['taskId']),
+        },
       };
     }
-    case UPDATE: {
-      const itemId = itemIdOf(args['itemId']);
+    case 'update': {
+      const itemId = itemIdOf(args[tool.id]);
       if (itemId === null || (args['data'] === undefined && args['edits'] === undefined)) {
         return null;
       }
       const kind = kindOf(answer?.['kind']);
       return {
         type: 'wrote',
-        item: { itemId, kind, title: titleFrom(kind, asRecord(args['data'])) },
+        item: { itemId, kind, title: titleFrom(kind, asRecord(args['data'])), taskId: null },
       };
     }
-    case DELETE: {
-      const itemId = itemIdOf(args['itemId']);
+    case 'delete': {
+      const itemId = itemIdOf(args[tool.id]);
       return itemId === null ? null : { type: 'deleted', itemId };
     }
-    default:
-      return null;
   }
+};
+
+/** The tasks whose resources the transcript's resource tool calls created. */
+export const writtenTaskIds = (entries: readonly AgentEntry[]): TaskId[] => {
+  const ids = new Set<TaskId>();
+  for (const entry of entries) {
+    if (entry.kind !== 'tool_call') continue;
+    const write = boardWrite(entry);
+    if (write?.type === 'wrote' && write.item.taskId !== null) ids.add(write.item.taskId);
+  }
+  return [...ids];
 };

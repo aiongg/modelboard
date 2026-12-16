@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { worksInBackground } from './agent.ts';
 import type { Agent } from './agent.ts';
 import { AgentId, AskId, ItemId, ProjectId, TaskEventId, TaskId } from './ids.ts';
 import { Timestamp } from './timestamps.ts';
@@ -79,12 +80,37 @@ export const TaskStall = z.object({
 });
 export type TaskStall = z.infer<typeof TaskStall>;
 
-/** One unit of work in a project, keyed `<project key>-<number>`. Its brief is its first note card. */
+/**
+ * What follows the project key in a task's key: `40` for MD-40, `40.3` for its third sub-task,
+ * `40.3.1` one level deeper.
+ */
+export const TaskPath = z.string().regex(/^[1-9]\d*(\.[1-9]\d*)*$/);
+export type TaskPath = z.infer<typeof TaskPath>;
+
+/**
+ * A sub-task's `number`, which workers on releases before sub-task keys show as its key, starts
+ * here, so it never collides with a top-level task's number.
+ */
+export const SUBTASK_NUMBER_BASE = 1_000_000;
+
+/**
+ * One unit of work in a project, keyed `<project key>-<path>` (`taskKey`). Its brief is its first
+ * note card.
+ */
 export const Task = z.object({
   id: TaskId,
   projectId: ProjectId,
-  /** Per project, from 1, never reused. */
+  /**
+   * Unique per project, never reused. A top-level task's is its path, from the project's
+   * counter; a sub-task's is from `SUBTASK_NUMBER_BASE` up (sub-tasks numbered before sub-task
+   * keys keep their earlier, lower number).
+   */
   number: z.number().int().positive(),
+  /**
+   * Null in events from workers on earlier releases, and for tasks they created: the key then
+   * falls back to `number`.
+   */
+  path: TaskPath.nullable().default(null),
   parentId: TaskId.nullable(),
   /** The task whose session created this one; its asks go there first. Null: the owner's. */
   requesterId: TaskId.nullable(),
@@ -127,9 +153,28 @@ export type Task = z.infer<typeof Task>;
 export const TaskRef = Task.pick({ id: true, projectId: true, lifecycle: true });
 export type TaskRef = z.infer<typeof TaskRef>;
 
-/** `MB-142`. */
-export const taskKey = (projectKey: string, number: number): string =>
-  `${projectKey}-${String(number)}`;
+/**
+ * What follows the project key in the task's key: its path, else (a task a worker on an earlier
+ * release created) its number. '' for a task the client created that has no number yet.
+ */
+export const taskPath = (task: { readonly number: number; readonly path: string | null }): string =>
+  task.path ?? (task.number > 0 ? String(task.number) : '');
+
+/** `MB-142`, `MB-142.3`. */
+export const taskKey = (
+  projectKey: string,
+  task: { readonly number: number; readonly path: string | null },
+): string => `${projectKey}-${taskPath(task)}`;
+
+/** The path of the `n`th sub-task of a task with path `parentPath`. */
+export const childPath = (parentPath: string, n: number): TaskPath => `${parentPath}.${String(n)}`;
+
+/** `{ projectKey, path }` of a key such as `MB-142.3`, or undefined when `text` is not one. */
+export const parseTaskKey = (text: string): { projectKey: string; path: TaskPath } | undefined => {
+  const [, projectKey, path] =
+    /^([A-Za-z]{2,4})-([1-9]\d*(?:\.[1-9]\d*)*)$/.exec(text.trim()) ?? [];
+  return projectKey && path ? { projectKey: projectKey.toUpperCase(), path } : undefined;
+};
 
 /** Task `taskId` waits for `dependsOnId` to be closed. Tasks of other projects allowed. */
 export const TaskDependency = z.object({
@@ -235,6 +280,11 @@ export const TASK_EVENT_TYPES = [
   'lifecycle_changed',
   'compacted_without_handoff',
   'merged',
+  /**
+   * The title or brief changed; `{ title?, brief?, briefItemId }`, the new values. The brief
+   * changes only before the task's first session.
+   */
+  'brief_changed',
 ] as const;
 export const TaskEventType = z.enum(TASK_EVENT_TYPES);
 export type TaskEventType = z.infer<typeof TaskEventType>;
@@ -287,9 +337,7 @@ export interface TaskStatusInput {
   task: Pick<Task, 'lifecycle' | 'review' | 'stall' | 'lastTurn'>;
   /** The task's sessions, in any order. */
   sessions: readonly (Pick<Agent, 'status' | 'turnStartedAt' | 'createdAt'> &
-    Partial<Pick<Agent, 'closedAt'>>)[];
-  /** The task's unanswered asks. */
-  openAsks: readonly Pick<Ask, 'audience'>[];
+    Partial<Pick<Agent, 'closedAt' | 'backgroundJobs'>>)[];
   /** Dependencies not closed yet. */
   openDependencies: number;
   /** Sub-tasks not closed yet. */
@@ -297,27 +345,21 @@ export interface TaskStatusInput {
 }
 
 /**
- * The task's status; the first rule that matches wins: closed, an ask for the owner (a session
- * waiting on a tool permission counts), Review, Stalled (nothing runs or waits for a slot, or a
- * running session went quiet), Working, Queued, Waiting (an open dependency, or the last report
+ * The task's status; the first rule that matches wins: closed, a session waiting on a tool
+ * permission, Review, Stalled (nothing runs or waits for a slot, or a
+ * running session went quiet), Working (a turn runs, or an idle session's background jobs do), Queued, Waiting (an open dependency, or the last report
  * waits on open sub-tasks), Reported, To do (no session has started a turn).
  */
 export const deriveTaskStatus = ({
   task,
   sessions,
-  openAsks,
   openDependencies,
   openChildren,
 }: TaskStatusInput): TaskStatus => {
   if (task.lifecycle !== 'open') return task.lifecycle;
-  if (
-    openAsks.some((a) => a.audience === 'owner') ||
-    sessions.some((s) => s.status === 'awaiting_permission')
-  ) {
-    return 'asks_you';
-  }
+  if (sessions.some((s) => s.status === 'awaiting_permission')) return 'asks_you';
   if (task.review) return 'review';
-  const running = sessions.some((s) => s.status === 'running');
+  const running = sessions.some((s) => s.status === 'running' || worksInBackground(s));
   const queued = sessions.some((s) => s.status === 'queued');
   const latest = liveSessionOf(sessions);
   // A recorded stall is over once a session runs again, except a running one that went quiet.

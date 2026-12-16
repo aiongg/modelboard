@@ -60,7 +60,6 @@ export const routeStep = (route: Route, context: ShellRouteContext): RouteStep =
       return route.projectId === null
         ? { kind: 'stay' }
         : redirect(settingsPath(null, route.section));
-    case 'history':
     case 'historyReader':
     case 'usage':
       return { kind: 'stay' };
@@ -82,7 +81,7 @@ export const showRoute = (
 ): void => {
   const context: ShellRouteContext = {
     get tasksLoaded() {
-      return tasks.loaded(null);
+      return tasks.loaded();
     },
     agentTask: (id) => {
       const agent = tasks.agent(id) ?? agents.get(id);

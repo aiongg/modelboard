@@ -3,7 +3,8 @@ import { Agent } from './agent.ts';
 import { AgentEntry } from './agent-entry.ts';
 import { BoardItem } from './board-item.ts';
 import { BoardSlot } from './board-slots.ts';
-import { AgentId, EntryId, ItemId } from './ids.ts';
+import { TaskCatchup } from './catchup.ts';
+import { AgentId, EntryId, ItemId, ProjectId } from './ids.ts';
 import { Project } from './project.ts';
 import { FolderTree } from './project-folders.ts';
 import { Ask, Task, TaskEvent } from './task.ts';
@@ -30,6 +31,8 @@ export const ProjectEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ask.upserted'), ask: Ask }),
   /** A line was added to a task's journal. */
   z.object({ type: z.literal('task.event'), event: TaskEvent }),
+  /** A task's catch-up was written, or a refresh of it started or ended. */
+  z.object({ type: z.literal('task.catchup'), catchup: TaskCatchup }),
   z.object({ type: z.literal('agent.entry'), entry: AgentEntry }),
   /**
    * A turn ended and the worker matched its live entries to the session file: these are their
@@ -58,6 +61,8 @@ export const BoardEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('board.slots'), slots: z.array(BoardSlot) }),
   /** The owner's project folders after a change, all of them. */
   z.object({ type: z.literal('project_folders.tree'), tree: FolderTree }),
+  /** An MCP server was set or deleted; refetch the list. `projectId` is always null: a server's scope is no longer one project. */
+  z.object({ type: z.literal('mcp_servers.changed'), projectId: ProjectId.nullable() }),
 ]);
 export type BoardEvent = z.infer<typeof BoardEvent>;
 

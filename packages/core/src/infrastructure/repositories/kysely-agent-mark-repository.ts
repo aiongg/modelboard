@@ -8,6 +8,8 @@ import type {
   MarkKind,
 } from '../../domain/ports.ts';
 import type { AgentMarksTable, Database } from '../db/schema.ts';
+import { consoleLogger } from './kysely-board-item-repository.ts';
+import type { RepositoryLogger } from './kysely-board-item-repository.ts';
 
 const toMark = (row: Selectable<AgentMarksTable>): AgentMark => ({
   id: row.id as EntryId,
@@ -26,7 +28,10 @@ const toMark = (row: Selectable<AgentMarksTable>): AgentMark => ({
 const MAX_ATTEMPTS = 20;
 
 export class KyselyAgentMarkRepository implements AgentMarkRepository {
-  constructor(private readonly db: Kysely<Database>) {}
+  constructor(
+    private readonly db: Kysely<Database>,
+    private readonly logger: RepositoryLogger = consoleLogger,
+  ) {}
 
   async insert(mark: AgentMarkDraft): Promise<AgentMark> {
     // A concurrent insert can take the same seq first; this one then stores nothing and tries
@@ -56,6 +61,43 @@ export class KyselyAgentMarkRepository implements AgentMarkRepository {
       if (row) return toMark(row);
       if (attempt >= MAX_ATTEMPTS) throw new Error(`No free seq for a mark of ${mark.agentId}`);
     }
+  }
+
+  async putReplica(mark: AgentMark): Promise<void> {
+    const displaced = await this.db
+      .deleteFrom('agent_marks')
+      .where('agent_id', '=', mark.agentId)
+      .where('seq', '=', mark.seq)
+      .where('id', '!=', mark.id)
+      .returning('id')
+      .execute();
+    if (displaced.length > 0) {
+      this.logger.warn(
+        {
+          agentId: mark.agentId,
+          seq: mark.seq,
+          kept: mark.id,
+          deleted: displaced.map((r) => r.id),
+        },
+        'A replica mark took the seq of another mark, which was deleted',
+      );
+    }
+    const columns = {
+      agent_id: mark.agentId,
+      seq: mark.seq,
+      kind: mark.kind,
+      session_ordinal: mark.sessionOrdinal,
+      after_entry_id: mark.afterEntryId,
+      claude_uuid: mark.claudeUuid,
+      block_index: mark.blockIndex,
+      data: JSON.stringify(mark.data),
+      created_at: mark.createdAt,
+    };
+    await this.db
+      .insertInto('agent_marks')
+      .values({ id: mark.id, ...columns })
+      .onConflict((oc) => oc.column('id').doUpdateSet(columns))
+      .execute();
   }
 
   async update(

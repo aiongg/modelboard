@@ -60,7 +60,7 @@ export class PushNotifier {
       const { task } = await this.deps.tasks.getTask(trigger.taskId);
       const project = await this.deps.projects.getProject(task.projectId);
       this.#collapser.push(trigger.taskId, {
-        title: `${taskKey(project.key, task.number)} ${task.title}`,
+        title: `${taskKey(project.taskKey, task)} ${task.title}`,
         body: clip(triggerReason(trigger)),
         tag: `task-${trigger.taskId}`,
         url: `/t/${trigger.taskId}`,

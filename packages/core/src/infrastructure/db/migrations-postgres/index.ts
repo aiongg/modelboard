@@ -10,6 +10,19 @@ import * as search from './0015_search.ts';
 import * as closeWindowlessChats from '../migrations/0016_close_windowless_chats.ts';
 import * as taskMergedInto from '../migrations/0017_task_merged_into.ts';
 import * as taskChats from '../migrations/0018_task_chats.ts';
+import * as taskPaths from '../migrations/0019_task_paths.ts';
+import * as taskCatchups from './0020_task_catchups.ts';
+import * as agentBackgroundJobs from '../migrations/0021_agent_background_jobs.ts';
+import * as agentForkedFrom from '../migrations/0022_agent_forked_from.ts';
+import * as machineReplicas from './0023_machine_replicas.ts';
+import * as projectPaths from './0024_project_paths.ts';
+import * as agentBackgroundTasks from '../migrations/0026_agent_background_tasks.ts';
+import * as secrets from './0027_secrets.ts';
+import * as mcpServers from './0028_mcp_servers.ts';
+import * as mcpServerStatus from './0029_mcp_server_status.ts';
+import * as projectDeleted from '../migrations/0030_project_deleted.ts';
+import * as mcpServerScope from '../migrations/0031_mcp_server_scope.ts';
+import * as agentRewinds from '../migrations/0032_agent_rewinds.ts';
 
 /**
  * PostgreSQL's migrations. The baseline creates what SQLite's 0001-0008 end in; later migrations
@@ -27,4 +40,17 @@ export const postgresMigrations: Record<string, Migration> = {
   '0016_close_windowless_chats': closeWindowlessChats,
   '0017_task_merged_into': taskMergedInto,
   '0018_task_chats': taskChats,
+  '0019_task_paths': taskPaths,
+  '0020_task_catchups': taskCatchups,
+  '0021_agent_background_jobs': agentBackgroundJobs,
+  '0022_agent_forked_from': agentForkedFrom,
+  '0023_machine_replicas': machineReplicas,
+  '0024_project_paths': projectPaths,
+  '0026_agent_background_tasks': agentBackgroundTasks,
+  '0027_secrets': secrets,
+  '0028_mcp_servers': mcpServers,
+  '0029_mcp_server_status': mcpServerStatus,
+  '0030_project_deleted': projectDeleted,
+  '0031_mcp_server_scope': mcpServerScope,
+  '0032_agent_rewinds': agentRewinds,
 };

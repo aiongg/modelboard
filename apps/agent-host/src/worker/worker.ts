@@ -1,19 +1,19 @@
 import { unlinkSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { NotFoundError } from '@modelboard/core';
+import { localIoDeps, NotFoundError } from '@modelboard/core';
 import type {
   AccountDirectory,
   Clock,
-  FileSystem,
-  GithubSource,
-  GitSource,
+  IoPorts,
   Repositories,
   TransactionRunner,
 } from '@modelboard/core';
 import {
+  InternalConfigInput,
   InternalMessageInput,
   InternalPermissionInput,
+  OPEN_SUBTASK_TOOL,
   PermissionRequestId,
   WORKER_PROTOCOL_VERSION,
   WorkerHandoffInput,
@@ -43,12 +43,16 @@ import { AgentRecords } from '../sessions/agent-records.ts';
 import { PermissionBroker } from '../sessions/permission-broker.ts';
 import { AgentSessionFiles, SessionFileIndexes } from '../sessions/session-files.ts';
 import { SessionManager } from '../sessions/session-manager.ts';
+import { childProcessForker, makeTranscriptFork } from '../sessions/fork.ts';
 import { TranscriptService } from '../sessions/transcript-service.ts';
 import { accountConfigDirs } from '../sessions/transcripts.ts';
+import { forwardedMcpServers } from '../tools/mcp.ts';
 import { forwardedHostTools, MODELBOARD_PROMPT_NOTE } from '../tools/index.ts';
 import { HostChannel } from './host-channel.ts';
 
 const QUIET_CHECK_MS = 1_000;
+/** The hub's host answers a task question at once; a turn end does not wait longer. */
+const OPEN_SUBTASK_TIMEOUT_MS = 10_000;
 /** A worker reads its own agent's files and the few it attaches; the host caches the rest. */
 const WORKER_MAX_CACHED_BYTES = 32 * 1024 * 1024;
 
@@ -59,9 +63,8 @@ export interface WorkerDeps {
   release: string;
   repos: Repositories;
   tx: TransactionRunner;
-  fs: FileSystem;
-  github: GithubSource;
-  git: GitSource;
+  /** This computer's ports; the agent's project is always on it. */
+  io: IoPorts;
   runtime: AgentRuntime;
   accounts: AccountDirectory;
   clock: Clock;
@@ -71,6 +74,10 @@ export interface WorkerDeps {
   /** How long the worker stays up with nothing to do (no session, no turn) before it exits. */
   quietExitMs?: number;
   slotAnswerMs?: number;
+  /** The machine's runner-mode file (see `HostChannel`); absent on the hub. */
+  runnerModeFile?: string;
+  /** Tests: the protocol version the hello reports, to stand in for a worker of an earlier release. */
+  protocolVersion?: number;
 }
 
 /** One agent's worker, serving its socket. */
@@ -97,6 +104,18 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
   const channel = new HostChannel({
     logger,
     ...(deps.slotAnswerMs !== undefined && { slotAnswerMs: deps.slotAnswerMs }),
+    ...(deps.runnerModeFile !== undefined && {
+      outbox: {
+        modeFile: deps.runnerModeFile,
+        append: (signal) =>
+          deps.repos.outbox.append({
+            tbl: 'task_signal',
+            op: 'signal',
+            key: agentId,
+            row: { agent_id: agentId, signal },
+          }),
+      },
+    }),
   });
   const configDirs = (): Promise<string[]> =>
     accountConfigDirs(deps.accounts, deps.defaultConfigDir, logger);
@@ -112,6 +131,16 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
     logger,
     indexes,
   });
+  const forkTranscript = makeTranscriptFork({
+    repos: deps.repos,
+    tx: deps.tx,
+    records,
+    clock: deps.clock,
+    configDirs,
+    transcript: (id) => transcripts.listAll(id),
+    forker: childProcessForker,
+    logger,
+  });
   const manager: SessionManager = new SessionManager({
     runtime: deps.runtime,
     records,
@@ -119,9 +148,7 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
     repos: deps.repos,
     transcripts,
     files,
-    fs: deps.fs,
-    github: deps.github,
-    git: deps.git,
+    io: localIoDeps(deps.repos, deps.io).io,
     accounts: deps.accounts,
     slots: channel,
     clock: deps.clock,
@@ -131,18 +158,36 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
     systemPromptAppend: MODELBOARD_PROMPT_NOTE,
     toolsFor: (id) =>
       forwardedHostTools((name, args) => channel.callTool(name, args, manager.turnHops(id))),
+    mcpFor: (id) =>
+      forwardedMcpServers(
+        (name, args, hops, timeoutMs) => channel.callTool(name, args, hops, timeoutMs),
+        () => manager.turnHops(id),
+      ),
     taskSignal: (_, signal) => {
       channel.sendTask(signal);
     },
+    // A machine's database has no tasks: the hub's host answers.
+    openSubtask: () =>
+      channel.outboxMode
+        ? channel
+            .callTool(OPEN_SUBTASK_TOOL, {}, 0, OPEN_SUBTASK_TIMEOUT_MS)
+            .then((outcome) =>
+              outcome.isError === true || outcome.text === '' ? null : outcome.text,
+            )
+        : undefined,
+    forkTranscript,
   });
-  await records.get(agentId);
+  // A count left by an earlier worker counts jobs of a session that is gone.
+  if ((await records.get(agentId)).backgroundJobs > 0) {
+    await records.updateRuntime(agentId, () => ({ backgroundJobs: 0, backgroundTasks: [] }));
+  }
 
   const streams = new Set<ServerResponse>();
   let inFlight = 0;
   let exiting = false;
 
   const hello = (): WorkerHello => ({
-    protocolVersion: WORKER_PROTOCOL_VERSION,
+    protocolVersion: deps.protocolVersion ?? WORKER_PROTOCOL_VERSION,
     release: deps.release,
     agentId,
     pid: process.pid,
@@ -200,7 +245,16 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
       const requestId = parse(PermissionRequestId, decodeURIComponent(permission[1] ?? ''));
       const input = parse(InternalPermissionInput, await readJson(req));
       const via = input.fromAsk === true ? 'ask' : 'owner';
-      if (!manager.decidePermission(agentId, requestId, input.decision, input.message, via)) {
+      if (
+        !manager.decidePermission(
+          agentId,
+          requestId,
+          input.decision,
+          input.message,
+          via,
+          input.answer,
+        )
+      ) {
         throw new NotFoundError('permission request', requestId);
       }
       accepted(res);
@@ -223,7 +277,7 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
         await manager.interrupt(agentId);
         break;
       case workerPaths.config():
-        await manager.reloadConfig(agentId);
+        await manager.reloadConfig(agentId, parse(InternalConfigInput, await readJson(req)));
         break;
       case workerPaths.stop():
         await manager.stop(agentId);
@@ -269,6 +323,7 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
     });
     for (const res of streams) res.end();
     server.closeIdleConnections();
+    await channel.flush();
     await records.flush();
     await closed;
     logger.info('agent worker exited');

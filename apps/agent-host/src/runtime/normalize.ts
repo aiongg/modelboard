@@ -1,6 +1,18 @@
 import type { SDKMessage, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
-import type { AgentUsage, EntryId, SubagentStep, Timestamp, ToolResult } from '@modelboard/shared';
-import type { EntryContent, RuntimeOutput, TurnResultContent } from './agent-runtime.ts';
+import type {
+  AgentUsage,
+  BackgroundTaskKind,
+  EntryId,
+  SubagentStep,
+  Timestamp,
+  ToolResult,
+} from '@modelboard/shared';
+import type {
+  EntryContent,
+  RuntimeOutput,
+  TaskDetail,
+  TurnResultContent,
+} from './agent-runtime.ts';
 
 type ToolCallContent = Extract<EntryContent, { kind: 'tool_call' }>;
 
@@ -56,6 +68,15 @@ const parseTaskNotification = (content: string): { toolUseId: string; status: st
   if (!content.startsWith('<task-notification>')) return null;
   const match = NOTIFICATION.exec(content);
   return match?.[1] && match[2] ? { toolUseId: match[1], status: match[2] } : null;
+};
+
+/** The SDK's task types, e.g. `local_agent`, `local_bash`, `monitor_mcp`, as the chat groups them. */
+const taskKind = (taskType: string | undefined): BackgroundTaskKind => {
+  if (taskType === undefined) return 'other';
+  if (taskType.includes('agent')) return 'agent';
+  if (taskType.includes('bash') || taskType.includes('shell')) return 'shell';
+  if (taskType.includes('monitor')) return 'monitor';
+  return 'other';
 };
 
 const stringOr = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
@@ -128,8 +149,30 @@ export type FileLineOutput =
 type EntrySink = (entry: EntryContent, block: number, thread: string | null) => void;
 
 const INTERRUPTED = '[Request interrupted by user';
+
+/** Written by a session the SDK runs, not by the Claude Code CLI. */
+const isSdkLine = (line: Record<string, unknown>): boolean =>
+  typeof line['entrypoint'] === 'string' && line['entrypoint'].startsWith('sdk');
 const COMMAND_NAME = /<command-name>([^<]*)<\/command-name>/;
 const COMMAND_ARGS = /<command-args>([^<]*)<\/command-args>/;
+
+const LOCAL_CAVEAT = '<local-command-caveat>';
+const LOCAL_OUTPUT = /<local-command-(stdout|stderr)>[\s\S]*?<\/local-command-\1>/g;
+
+/** The text of a user line's string or text blocks. */
+const lineText = (content: unknown): string | null => {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return null;
+  return content
+    .map((b) =>
+      isRecord(b) && b['type'] === 'text' && typeof b['text'] === 'string' ? b['text'] : '',
+    )
+    .join('');
+};
+
+/** A slash command's output, which Claude Code records as a user line of its own. */
+const isLocalOutput = (text: string): boolean =>
+  text.includes('<local-command-') && text.replace(LOCAL_OUTPUT, '').trim() === '';
 
 /** A typed slash command is stored expanded into tags; show it as it was typed. */
 const promptText = (text: string): string => {
@@ -170,6 +213,8 @@ export class SdkNormalizer {
     { status: string; usage: { total_tokens: number; tool_uses: number } | null | undefined }
   >();
   readonly #now: () => Timestamp | null;
+  /** Meta lines that introduce a local command the SDK ran (a model change), by uuid. */
+  readonly #sdkCaveats = new Set<string>();
 
   constructor(
     newId: () => string,
@@ -236,7 +281,13 @@ export class SdkNormalizer {
       case 'system':
         // Ambient tasks are housekeeping; they must not keep a session alive.
         if (msg.subtype === 'task_started' && !msg.skip_transcript && !msg.ambient) {
-          out.push({ type: 'task', taskId: msg.task_id, running: true });
+          const detail: TaskDetail = {
+            taskId: msg.task_id,
+            kind: taskKind(msg.task_type),
+            description: msg.description,
+            toolUseId: msg.tool_use_id ?? null,
+          };
+          out.push({ type: 'task', taskId: msg.task_id, running: true, detail });
           if (msg.tool_use_id !== undefined) {
             this.#updateStep(msg.tool_use_id, emitMain, (step) => ({
               ...step,
@@ -244,11 +295,31 @@ export class SdkNormalizer {
               description: stringOr(msg.description) ?? step.description,
             }));
           }
+        } else if (msg.subtype === 'task_progress') {
+          out.push({
+            type: 'task_progress',
+            taskId: msg.task_id,
+            progress: {
+              summary: msg.summary ?? '',
+              lastToolName: stringOr(msg.last_tool_name),
+              toolUses: msg.usage.tool_uses,
+            },
+          });
         } else if (msg.subtype === 'task_notification') {
           out.push({ type: 'task', taskId: msg.task_id, running: false });
           if (msg.tool_use_id !== undefined) {
             this.#endRun(msg.tool_use_id, emitMain, msg.status, msg.usage);
           }
+        } else if (msg.subtype === 'background_tasks_changed') {
+          const details = msg.tasks
+            .filter((t) => t.ambient !== true)
+            .map((t): TaskDetail => ({
+              taskId: t.task_id,
+              kind: taskKind(t.task_type),
+              description: t.description,
+              toolUseId: null,
+            }));
+          out.push({ type: 'tasks', taskIds: details.map((t) => t.taskId), details });
         } else if (msg.subtype === 'compact_boundary') {
           out.push({ type: 'compacted', trigger: msg.compact_metadata.trigger });
         } else if (msg.subtype === 'session_state_changed') {
@@ -322,7 +393,16 @@ export class SdkNormalizer {
   #userLine(line: Record<string, unknown>, content: unknown): FileLineOutput | null {
     const uuid = line['uuid'] as string;
     if (line['isCompactSummary'] === true) return { type: 'compacted', uuid };
-    if (line['isMeta'] === true) return null;
+    const text = lineText(content);
+    if (line['isMeta'] === true) {
+      if (text?.startsWith(LOCAL_CAVEAT) === true && isSdkLine(line)) this.#sdkCaveats.add(uuid);
+      return null;
+    }
+    if (text !== null && isLocalOutput(text)) return null;
+    // The SDK records a model change as the /model command; Modelboard shows its own notice,
+    // and a command the owner sent shows from its message. One typed in Claude Code shows.
+    const parent = line['parentUuid'];
+    if (typeof parent === 'string' && this.#sdkCaveats.delete(parent)) return null;
     const origin = line['origin'];
     if (isRecord(origin) && origin['kind'] !== 'human') return null;
     return this.#promptBlocks(uuid, content, false);
@@ -352,6 +432,7 @@ export class SdkNormalizer {
   ) {
     if (event.type === 'message_start') {
       this.#streamMessageId = event.message.id;
+      out.push({ type: 'step' });
       return;
     }
     if (event.type !== 'content_block_delta' || this.#streamMessageId === null) return;

@@ -5,6 +5,7 @@ import {
   createRepositories,
   KyselyTransactionRunner,
   makeBoardOperations,
+  localIoDeps,
   makeUseCases,
   NO_GIT,
   NO_GITHUB,
@@ -36,13 +37,15 @@ export const testUseCases = (database: AppDatabase): TestUseCases => {
     clock: systemClock,
     events: { publish: () => undefined },
     boardEvents: { publishBoard: () => undefined },
-    fs: new NodeFileSystem(home),
+    ...localIoDeps(createRepositories(database.db), {
+      fs: new NodeFileSystem(home),
+      git: NO_GIT,
+      github: NO_GITHUB,
+      textSearch: NO_TEXT_SEARCH,
+    }),
     accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve('/x') },
     quota: NO_QUOTA,
-    textSearch: NO_TEXT_SEARCH,
-    github: NO_GITHUB,
     transcripts: NO_TRANSCRIPTS,
-    git: NO_GIT,
   };
   return {
     deps,

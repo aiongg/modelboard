@@ -3,6 +3,11 @@ import type {
   BoardSlotUseCases,
   GithubSummaryUseCases,
   HistoryUseCases,
+  McpOAuthTokens,
+  McpServerUseCases,
+  OutboxRepository,
+  ProjectRepository,
+  SecretUseCases,
   UseCases,
 } from '@modelboard/core';
 import { NotFoundError } from '@modelboard/core';
@@ -16,16 +21,23 @@ import { pinoHttp } from 'pino-http';
 import type { AgentHostClient } from '../agent-host/client.ts';
 import type { HubLink } from '../machines/hub-link.ts';
 import type { MachineLinks } from '../machines/machine-links.ts';
+import type { MachineMoves } from '../machines/move.ts';
+import type { RunnerSwitch } from '../machines/runner-switch.ts';
 import type { PairingCodes } from '../machines/pairing-codes.ts';
-import type { LocalPeer } from '../peer/local-peer.ts';
 import type { AuthOptions } from './auth.ts';
 import { createAuth, requireJsonForMutations } from './auth.ts';
 import type { ChatActivityFeed } from './chat-activity-feed.ts';
 import { errorHandler } from './errors.ts';
-import { machinesHandler } from './machines.ts';
+import {
+  machineQueryHandler,
+  machinesHandler,
+  remoteProjectHandler,
+  runnerForward,
+} from './machines.ts';
+import { runnerRouter } from './runner.ts';
+import type { RunnerStore } from './runner.ts';
 import type { InstallFiles } from './pairing.ts';
 import { hubLinkRouter, pairingCodesRouter, pairRouter } from './pairing.ts';
-import { peerFromHubRouter, peerFromMachineRouter } from './peer.ts';
 import type { PushNotifier } from '../push/notifier.ts';
 import type { RealtimeHub } from './realtime-hub.ts';
 import { agentsRouter } from './routes/agents.ts';
@@ -44,6 +56,9 @@ import { healthHandler, metaRouter } from './routes/meta.ts';
 import { mockupFrameHandler } from './routes/mockup-frame.ts';
 import { claudeAccountsRouter } from './routes/claude-accounts.ts';
 import { pushRouter } from './routes/push.ts';
+import { MCP_OAUTH_CALLBACK_PATH, McpOAuth, PendingOAuthFlows } from './mcp-oauth.ts';
+import { mcpOAuthCallbackRouter, mcpServersRouter } from './routes/mcp-servers.ts';
+import { secretsRouter } from './routes/secrets.ts';
 import { settingsRouter } from './routes/settings.ts';
 import { projectsRouter } from './routes/projects.ts';
 import { projectTasksRouter, tasksRouter } from './routes/tasks.ts';
@@ -59,22 +74,46 @@ export interface AppDeps {
   accounts: AccountUseCases;
   hub: RealtimeHub;
   pushNotifier: PushNotifier;
+  /** Encrypted credentials: written through `/api/secrets`, never read back. */
+  secrets: SecretUseCases;
+  /** MCP servers: written through `/api/mcp-servers`; secret references stay references. */
+  mcpServers: McpServerUseCases;
+  /** MCP servers' OAuth tokens, written on the sign-in callback. */
+  mcpOAuthTokens: McpOAuthTokens;
+  /** Sign-ins waiting for their callback; tests pass their own clock through it. */
+  mcpOAuthFlows?: PendingOAuthFlows | undefined;
   chatActivity: ChatActivityFeed;
   host: AgentHostClient;
   meta: MetaResponse;
   auth: AuthOptions;
-  /** As a hub: the machines paired with this instance, reached under `/api/machines/<id>/`. */
+  /** As a hub: the machines paired with this instance, managed under `/api/machines`. */
   machines: MachineLinks;
+  /** As a hub: the moves of machines' data into this instance's database. */
+  moves: MachineMoves;
+  /** As a machine: its mode, and the switch its hub asks for. */
+  modes: RunnerSwitch;
   pairingCodes: PairingCodes;
   /** As a hub: the installer and the running release's source, for machines. */
   install: InstallFiles;
   /** As a machine: this instance's link to its hub. */
   hubLink: HubLink;
-  /** This instance's agents, as agents on the hub or on paired machines reach them. */
-  peer: LocalPeer;
+  /** Finds a project's machine, to forward its files, uploads and commands. */
+  projectRepo: Pick<ProjectRepository, 'findById'>;
+  /** This machine's outbox, served to its hub's host (`/api/runner/outbox`). */
+  outbox: OutboxRepository;
+  /** The config push's writes, as a machine. */
+  runnerStore: RunnerStore;
+  /** This machine's agent host socket, which `/api/runner/host` passes on to. */
+  hostSocketPath: string;
   logger: Logger;
   staticDir?: string | undefined;
 }
+
+/** The request as logged, without the OAuth callback's code and state. */
+const withoutOAuthQuery = <T extends { url?: string; query?: unknown }>(req: T): T =>
+  req.url?.startsWith(MCP_OAUTH_CALLBACK_PATH)
+    ? { ...req, url: MCP_OAUTH_CALLBACK_PATH, query: {} }
+    : req;
 
 export const createApp = ({
   useCases,
@@ -84,15 +123,24 @@ export const createApp = ({
   accounts,
   hub,
   pushNotifier,
+  secrets,
+  mcpServers,
+  mcpOAuthTokens,
+  mcpOAuthFlows = new PendingOAuthFlows(),
   chatActivity,
   host,
   meta,
   auth,
   machines,
+  moves,
+  modes,
   pairingCodes,
   install,
   hubLink,
-  peer,
+  projectRepo,
+  outbox,
+  hostSocketPath,
+  runnerStore,
   logger,
   staticDir,
 }: AppDeps): Express => {
@@ -101,12 +149,20 @@ export const createApp = ({
   // The reverse proxy connects from loopback; its X-Forwarded-Proto decides the cookie's Secure flag.
   app.set('trust proxy', 'loopback');
   app.use(helmet());
-  app.use(pinoHttp({ logger }));
+  app.use(pinoHttp({ logger, serializers: { req: withoutOAuthQuery } }));
 
   const { routes: authRoutes, guard, sessionGuard, notFromHub } = createAuth(auth);
   // Ahead of compression and the body parser: bodies and responses pass through as they are,
   // and the machine applies its own content-type rule and limits.
-  app.use('/api/machines', sessionGuard, machinesHandler(machines));
+  app.use('/api/machines', sessionGuard, machinesHandler(machines, moves));
+  // `?machine=<id>` asks a machine instead, over its link.
+  const forward = runnerForward(machines);
+  app.use(
+    ['/api/history', '/api/claude-accounts', '/api/models'],
+    sessionGuard,
+    machineQueryHandler(forward),
+  );
+  const remote = (segment: string) => remoteProjectHandler(projectRepo, forward, segment);
 
   app.use(compression());
   app.use(express.json({ limit: '256kb' }));
@@ -116,11 +172,18 @@ export const createApp = ({
   api.get('/health', healthHandler);
   api.get('/mockup-frame', mockupFrameHandler);
   api.use(authRoutes);
-  api.use('/link/peer', notFromHub, peerFromMachineRouter(peer, machines.registry));
   api.use('/link', notFromHub, pairRouter(pairingCodes, machines.registry, install));
-  api.use('/peer', peerFromHubRouter(peer, auth.linked, hubLink));
   api.use('/pairing-codes', sessionGuard, pairingCodesRouter(pairingCodes));
   api.use('/hub', sessionGuard, hubLinkRouter(hubLink));
+  const mcpOAuth = new McpOAuth({
+    mcpServers,
+    secrets,
+    tokens: mcpOAuthTokens,
+    flows: mcpOAuthFlows,
+    logger,
+  });
+  // The authorization server's redirect: authenticated by its single-use state, not the session.
+  api.use(MCP_OAUTH_CALLBACK_PATH.replace(/^\/api/, ''), mcpOAuthCallbackRouter(mcpOAuth));
   api.use(guard);
   api.use(metaRouter(meta));
   // `/workspaces…` is what projects' routes were called before, for browsers and hubs still on
@@ -129,10 +192,24 @@ export const createApp = ({
     req.url = req.url.replace(/^\/workspaces(?=[/?]|$)/, '/projects');
     next();
   });
+  api.use(
+    '/runner',
+    runnerRouter(outbox, auth.linked, hostSocketPath, runnerStore, {
+      files: useCases.files,
+      projects: useCases.projects,
+      history,
+      accounts,
+      host,
+      modes,
+    }),
+  );
   api.use('/fs', fsRouter(useCases.fs));
-  api.use('/projects/:projectId/commands', commandsRouter(useCases.projects, host));
-  api.use('/projects/:projectId/files', filesRouter(useCases.files));
-  api.use('/projects/:projectId/uploads', uploadsRouter(useCases.files));
+  api.use(
+    '/projects/:projectId/commands',
+    commandsRouter(useCases.projects, host, remote('commands')),
+  );
+  api.use('/projects/:projectId/files', filesRouter(useCases.files, remote('files')));
+  api.use('/projects/:projectId/uploads', uploadsRouter(useCases.files, remote('uploads')));
   api.use('/projects/:projectId/diff', diffRouter(useCases.diff));
   api.use('/projects/:projectId/github', githubRouter(useCases.github, githubSummaries));
   api.use('/projects/:projectId/tasks', projectTasksRouter(useCases.tasks));
@@ -145,6 +222,8 @@ export const createApp = ({
   api.use(tasksRouter(useCases.tasks, useCases.taskSessions, host, hub, logger));
   api.use('/board', boardRouter(boardSlots, hub));
   api.use('/push', pushRouter(useCases.push, pushNotifier));
+  api.use('/secrets', secretsRouter(secrets));
+  api.use('/mcp-servers', mcpServersRouter(mcpServers, mcpOAuth));
   api.use(settingsRouter(useCases.settings, host));
   api.use('/claude-accounts', claudeAccountsRouter(accounts));
   api.use((req, _res, next) => {

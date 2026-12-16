@@ -120,7 +120,7 @@ const parseWith = <T>(schema: z.ZodType<T>, value: unknown, what: string): T => 
  * publish the same events as the browser's, so open boards update live.
  */
 export const makeBoardOperations = (deps: CoreDeps, options: BoardOperationsOptions = {}) => {
-  const { repos, tx, clock, events, fs, github, git, transcripts } = deps;
+  const { repos, tx, clock, events, io, transcripts } = deps;
   const tasks = makeTaskUseCases(deps);
   const quietMs = options.quietMs ?? QUIET_MS;
   const sleep = options.sleep ?? defaultSleep;
@@ -232,9 +232,7 @@ export const makeBoardOperations = (deps: CoreDeps, options: BoardOperationsOpti
       if (detail !== undefined && !(detail in handler.readDetails)) {
         throw new InvalidInputError(`A ${item.kind} has no detail "${detail}"`);
       }
-      const project = await repos.projects.findById(caller.projectId);
-      if (!project) throw new NotFoundError('project', caller.projectId);
-      const projectPath = project.path;
+      const { fs, github, git, root } = await io(caller.projectId);
       return {
         ...refOf(item),
         content: await handler.read(item, detail, {
@@ -243,7 +241,7 @@ export const makeBoardOperations = (deps: CoreDeps, options: BoardOperationsOpti
           fs,
           github,
           git,
-          projectPath,
+          projectPath: root,
         }),
       };
     },
@@ -325,7 +323,7 @@ export const makeBoardOperations = (deps: CoreDeps, options: BoardOperationsOpti
             const applied = handler.applyEdits(item, edits);
             if (!applied.ok) {
               throw new InvalidInputError(
-                `Not written. ${applied.message}. Current version: ${versionOf(item)}; use board_read for the text.`,
+                `Not written. ${applied.message}. Current version: ${versionOf(item)}; use resource_read for the text.`,
               );
             }
             patchData = applied.data;

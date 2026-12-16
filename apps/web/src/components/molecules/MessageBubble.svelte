@@ -1,6 +1,9 @@
 <script lang="ts">
+  import Undo2 from '@lucide/svelte/icons/undo-2';
+  import ForkIcon from '../atoms/ForkIcon.svelte';
   import type { Delivery } from '../../lib/core/transcript.ts';
   import type { ItemChipView } from '../types.ts';
+  import IconButton from '../atoms/IconButton.svelte';
   import ItemChip from './ItemChip.svelte';
 
   interface Props {
@@ -16,6 +19,12 @@
     onOpenPickedUp?: (() => void) | undefined;
     delivery: Delivery;
     onRetry?: (() => void) | undefined;
+    /** Opens a new chat with the conversation before this message; no button without it. */
+    onFork?: (() => void) | undefined;
+    /** Asks to drop this message and everything after it; no button without it. */
+    onRewind?: (() => void) | undefined;
+    /** Marked for a moment, e.g. after a link scrolled to it. */
+    highlighted?: boolean;
   }
 
   let {
@@ -27,10 +36,35 @@
     onOpenPickedUp,
     delivery,
     onRetry,
+    onFork,
+    onRewind,
+    highlighted = false,
   }: Props = $props();
+
+  const hasActions = $derived(onFork !== undefined || onRewind !== undefined);
+
+  /** Without hover, a tap on the message shows its buttons. */
+  let revealed = $state(false);
+
+  function toggleActions(event: MouseEvent) {
+    if (!hasActions) return;
+    if (event.target instanceof Element && event.target.closest('button, a')) return;
+    // Selecting text is not a tap.
+    if (window.getSelection()?.isCollapsed === false) return;
+    revealed = !revealed;
+  }
 </script>
 
-<div class="message" class:failed={delivery === 'failed'}>
+<!-- The tap only reveals the message's buttons, which are buttons of their own. -->
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div
+  class="message"
+  class:failed={delivery === 'failed'}
+  class:revealed
+  class:highlighted
+  data-highlighted={highlighted ? '' : undefined}
+  onclick={toggleActions}
+>
   {#if fromAgent !== null}<span class="from">from {fromAgent}</span>{/if}
   {#if pickedUpFrom !== null}
     <span class="from">
@@ -57,11 +91,27 @@
       {/each}
     </ul>
   {/if}
-  {#if text !== ''}
-    <div class="bubble" class:pending={delivery === 'sending'}>{text}</div>
+  {#if text !== '' || hasActions}
+    <div class="row">
+      {#if text !== ''}
+        <div class="bubble" class:pending={delivery === 'sending'}>{text}</div>
+      {/if}
+      {#if hasActions}
+        <span class="actions">
+          {#if onRewind}
+            <IconButton icon={Undo2} label="Rewind to here" size="sm" onclick={onRewind} />
+          {/if}
+          {#if onFork}
+            <IconButton icon={ForkIcon} label="Fork from this message" size="sm" onclick={onFork} />
+          {/if}
+        </span>
+      {/if}
+    </div>
   {/if}
   {#if delivery === 'queued'}
     <span class="status">Queued · runs after this turn</span>
+  {:else if delivery === 'next_step'}
+    <span class="status">Sent · read at the agent's next step</span>
   {:else if delivery === 'sending'}
     <span class="status">Sending…</span>
   {:else if delivery === 'failed'}
@@ -112,6 +162,54 @@
     line-height: 1.5;
     overflow-wrap: anywhere;
     white-space: pre-wrap;
+    transition: box-shadow var(--duration-medium) var(--ease-out);
+  }
+
+  .row {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    max-width: 100%;
+  }
+
+  /* Beside the bubble while the pointer is over the message; out of the flow. */
+  .actions {
+    position: absolute;
+    display: flex;
+    right: 100%;
+    bottom: 0;
+    padding-right: var(--space-1);
+    opacity: 0;
+    transition: opacity var(--duration-fast) var(--ease-out);
+  }
+
+  .actions :global(.icon-button) {
+    color: var(--color-ink-muted);
+  }
+
+  .message:hover .actions,
+  .actions:focus-within {
+    opacity: 1;
+  }
+
+  /* Without hover, a tap on the message shows it under the bubble, a full touch target. */
+  @media (hover: none) {
+    .actions {
+      position: static;
+      display: none;
+      padding: 0;
+      opacity: 1;
+      --touch-min: 48px;
+    }
+
+    .revealed .actions {
+      display: flex;
+    }
+  }
+
+  .highlighted .bubble {
+    box-shadow: 0 0 0 2px var(--color-accent);
   }
 
   .bubble.pending {

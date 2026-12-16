@@ -1,3 +1,4 @@
+import type { BoardItem, ItemId, MockupItem } from '@modelboard/shared';
 import { popRail, pushRail, type RailStack, type RailTarget } from '../lib/core/railStack.ts';
 import { railOfSearch, railSearch, searchHasCard } from '../lib/routing/railRoute.ts';
 import type { Router } from '../lib/routing/router.svelte.ts';
@@ -79,3 +80,23 @@ export class RouteRailNav implements RailNavigation {
     goBack(this.#router, this.current === null ? path : `${path}?${railSearch(null)}`);
   };
 }
+
+/**
+ * `nav`, except that a mockup card opens large over the chat and the rail (`onMockup`): a page
+ * built for a desktop window does not fit in the rail.
+ */
+export const withMockups = (
+  nav: RailNavigation,
+  cardOf: (id: ItemId) => BoardItem | undefined,
+  onMockup: (card: MockupItem) => void,
+): RailNavigation => ({
+  get current() {
+    return nav.current;
+  },
+  open: (target) => {
+    const card = target.kind === 'card' ? cardOf(target.cardId) : undefined;
+    if (card?.kind === 'mockup') onMockup(card);
+    else nav.open(target);
+  },
+  back: nav.back,
+});

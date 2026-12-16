@@ -2,17 +2,17 @@ import { newAgentId, newItemId, newProjectId, newTaskId } from '@modelboard/shar
 import type { AgentId, SearchHit, TaskId } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
 import type { NavItemView } from '../../components/types.ts';
-import { interleaveHits, mergeSearchResults, type HitResolver } from './searchResults.ts';
+import { mergeSearchResults, type HitResolver, type PassageHit } from './searchResults.ts';
 
 const projectId = newProjectId();
 const row = (id: TaskId | AgentId, kind: 'task' | 'chat', title: string): NavItemView => ({
   id: `${kind}:${id}`,
-  ref: { kind, id, machine: null } as NavItemView['ref'],
+  ref: { kind, id } as NavItemView['ref'],
   projectId,
   projectKey: 'MB',
   color: 'blue',
   machineName: null,
-  number: kind === 'task' ? 7 : null,
+  path: kind === 'task' ? '7' : null,
   title,
   status: 'working',
   pinned: false,
@@ -25,7 +25,7 @@ const taskRow = row(taskId, 'task', 'Fix login');
 const chatRow = row(chatId, 'chat', 'Login chat');
 const resolver: HitResolver = {
   row: (hit) => [taskRow, chatRow].find((r) => r.ref.id === hit.id),
-  task: () => ({ projectKey: 'MB', color: 'blue', number: 7 }),
+  task: () => ({ projectKey: 'MB', color: 'blue', path: '7' }),
 };
 const hit = (kind: SearchHit['kind'], id: string, title: string, snippet = ''): SearchHit => ({
   kind,
@@ -45,7 +45,7 @@ describe('mergeSearchResults', () => {
       resolver,
     );
     expect(merged.map((r) => r.id)).toEqual([taskRow.id, chatRow.id, `card:${cardId}`]);
-    expect(merged[2]).toMatchObject({ kind: 'card', taskId, number: 7, snippet: 'the login form' });
+    expect(merged[2]).toMatchObject({ kind: 'card', taskId, path: '7', snippet: 'the login form' });
   });
 
   it('shows a row found both ways once, with the server snippet', () => {
@@ -68,10 +68,27 @@ describe('mergeSearchResults', () => {
   });
 });
 
-describe('interleaveHits', () => {
-  it('alternates machines by rank', () => {
-    const a = [hit('task', 'a1', 'a1'), hit('task', 'a2', 'a2')];
-    const b = [hit('task', 'b1', 'b1')];
-    expect(interleaveHits([a, b]).map((h) => h.id)).toEqual(['a1', 'b1', 'a2']);
+describe('passages in mergeSearchResults', () => {
+  const passage = (seq: number): PassageHit => ({
+    machine: null,
+    conversationId: 'c1',
+    seq,
+    title: 'Audio cache',
+    snippet: { text: 'keeps audio', highlights: [[6, 11]] },
+  });
+
+  it('alternates passages with the server hits, after the local rows', () => {
+    const merged = mergeSearchResults([taskRow], [hit('chat', chatId, 'Login chat')], resolver, [
+      passage(1),
+      passage(2),
+    ]);
+    expect(merged.map((r) => r.kind)).toEqual(['row', 'row', 'passage', 'passage']);
+    expect(merged[2]).toMatchObject({
+      id: 'passage:-:c1:1',
+      runs: [
+        { text: 'keeps ', hit: false },
+        { text: 'audio', hit: true },
+      ],
+    });
   });
 });

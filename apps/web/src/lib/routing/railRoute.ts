@@ -1,4 +1,4 @@
-import { AgentId, ItemId, TaskId } from '@modelboard/shared';
+import { AgentId, EntryId, ItemId, TaskId } from '@modelboard/shared';
 import type { RailTarget } from '../core/railStack.ts';
 
 /**
@@ -19,12 +19,14 @@ export const railSearch = (target: RailTarget | null): string => {
       break;
     case 'card':
       params.set('id', target.cardId);
+      if (target.taskId !== undefined) params.set('task', target.taskId);
       break;
     case 'task':
       params.set('id', target.taskId);
       break;
     case 'session':
       params.set('agent', target.agentId);
+      if (target.entryId !== undefined) params.set('entry', target.entryId);
       break;
     case 'step':
       params.set('agent', target.agentId);
@@ -52,14 +54,23 @@ const targetOf = (params: URLSearchParams): RailTarget | null => {
   switch (kind) {
     case 'card': {
       const cardId = ItemId.safeParse(id);
-      return cardId.success ? { kind: 'card', cardId: cardId.data } : null;
+      if (!cardId.success) return null;
+      const taskId = TaskId.safeParse(params.get('task'));
+      return taskId.success
+        ? { kind: 'card', cardId: cardId.data, taskId: taskId.data }
+        : { kind: 'card', cardId: cardId.data };
     }
     case 'task': {
       const taskId = TaskId.safeParse(id);
       return taskId.success ? { kind: 'task', taskId: taskId.data } : null;
     }
-    case 'session':
-      return agent.success ? { kind: 'session', agentId: agent.data } : null;
+    case 'session': {
+      if (!agent.success) return null;
+      const entryId = EntryId.safeParse(params.get('entry'));
+      return entryId.success
+        ? { kind: 'session', agentId: agent.data, entryId: entryId.data }
+        : { kind: 'session', agentId: agent.data };
+    }
     case 'step': {
       const toolUseId = params.get('tool') ?? '';
       return agent.success && toolUseId !== ''

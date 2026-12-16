@@ -7,6 +7,7 @@ import {
   createDatabase,
   createRepositories,
   KyselyTransactionRunner,
+  localIoDeps,
   makeUseCases,
   NO_QUOTA,
   NO_TEXT_SEARCH,
@@ -49,7 +50,7 @@ import { SlotScheduler } from '../src/supervisor/slot-scheduler.ts';
 import type { TaskSessions } from '../src/supervisor/task-sessions.ts';
 import { WorkerSupervisor } from '../src/supervisor/supervisor.ts';
 import { startWorker } from '../src/worker/worker.ts';
-import { FakeRuntime } from './fakes.ts';
+import { FakeRuntime, noPeers } from './fakes.ts';
 
 const logger = pino({ level: 'silent' });
 let dir: string;
@@ -99,9 +100,12 @@ const setup = async () => {
       release: dir,
       repos,
       tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
-      fs: new NodeFileSystem(dir),
-      github: NO_GITHUB,
-      git: NO_GIT,
+      io: {
+        fs: new NodeFileSystem(dir),
+        github: NO_GITHUB,
+        git: NO_GIT,
+        textSearch: NO_TEXT_SEARCH,
+      },
       runtime,
       accounts,
       clock: systemClock,
@@ -118,13 +122,15 @@ const setup = async () => {
       clock: systemClock,
       events: bus,
       boardEvents: bus,
-      fs: new NodeFileSystem(dir),
+      ...localIoDeps(repos, {
+        fs: new NodeFileSystem(dir),
+        git: NO_GIT,
+        github: NO_GITHUB,
+        textSearch: NO_TEXT_SEARCH,
+      }),
       accounts,
       quota: NO_QUOTA,
-      textSearch: NO_TEXT_SEARCH,
-      github: NO_GITHUB,
       transcripts: NO_TRANSCRIPTS,
-      git: NO_GIT,
     });
 
   /** One agent host process: its own event bus, scheduler and supervisor. */
@@ -158,7 +164,7 @@ const setup = async () => {
       tasks: useCasesFor(bus).tasks,
       taskSessions: useCasesFor(bus).taskSessions,
       clock: systemClock,
-      peer: () => Promise.reject(new Error('no peer api in this test')),
+      peers: noPeers(),
       scheduler: new SlotScheduler({
         maxRunning: 6,
         minFreeBytes: 0,
@@ -401,6 +407,34 @@ describe('worker start', () => {
     expect(t.launcher.workers.size).toBe(1);
     host.supervisor.close();
     await t.launcher.shutdown('test over');
+  });
+});
+
+describe('config changes', () => {
+  it('leave a line with the old and new model and effort, also when no worker runs', async () => {
+    const t = await setup();
+    const host = await t.startHost();
+    const change = async (patch: { model?: string; effort?: 'high' }) => {
+      const { agent, before } = await t.useCases.agents.updateAgent(t.agent.id, patch);
+      const settings = ({ model, effort, account }: typeof agent) => ({ model, effort, account });
+      await host.supervisor.reloadConfig(t.agent.id, {
+        before: settings(before),
+        after: settings(agent),
+      });
+    };
+    await change({ model: 'opus', effort: 'high' });
+    // Picking the same model again changes nothing and writes nothing.
+    await change({ model: 'opus' });
+    const notices = host.events.flatMap(({ event }) =>
+      event.type === 'agent.entry' && event.entry.kind === 'notice' ? [event.entry] : [],
+    );
+    expect(notices).toHaveLength(1);
+    expect(notices[0]?.config).toEqual({
+      model: { from: t.agent.model, to: 'opus' },
+      effort: { from: t.agent.effort, to: 'high' },
+    });
+    expect(t.launcher.workers.size).toBe(0);
+    host.supervisor.close();
   });
 });
 

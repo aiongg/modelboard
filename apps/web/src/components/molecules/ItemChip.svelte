@@ -27,7 +27,10 @@
   );
 </script>
 
-<!-- Surroundings may set --item-chip-bg and --item-chip-ink, e.g. a note's own colours. -->
+<!--
+  Surroundings may set --item-chip-bg and --item-chip-ink, e.g. a note's own colours, and
+  --item-chip-target, the height an open chip takes presses over.
+-->
 <span
   class="chip"
   class:gone={!chip.onBoard}
@@ -108,7 +111,14 @@
   }
 
   button.label {
+    position: relative;
     cursor: pointer;
+  }
+
+  button.label::after {
+    position: absolute;
+    inset: min(0px, calc((100% - var(--item-chip-target, 0px)) / 2)) 0;
+    content: '';
   }
 
   button.label:hover {

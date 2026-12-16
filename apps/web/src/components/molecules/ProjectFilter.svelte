@@ -1,6 +1,6 @@
 <script lang="ts">
   import Check from '@lucide/svelte/icons/check';
-  import ChevronDown from '@lucide/svelte/icons/chevron-down';
+  import LayoutGrid from '@lucide/svelte/icons/layout-grid';
   import type { ProjectId } from '@modelboard/shared';
   import { projectChoices } from '../../lib/core/homeList.ts';
   import Icon from '../atoms/Icon.svelte';
@@ -8,7 +8,10 @@
   import TextInput from '../atoms/TextInput.svelte';
   import type { ProjectOptionView } from '../types.ts';
 
-  /** A dropdown naming the project the list is narrowed to, with every project to pick from. */
+  /**
+   * A square button showing the project the list is narrowed to (its key, or a grid for all),
+   * opening a picker of every project.
+   */
   interface Props {
     projects: readonly ProjectOptionView[];
     /** The project picked; null for all. */
@@ -45,7 +48,7 @@
 
   function onKeydown(event: KeyboardEvent) {
     if (event.key !== 'Enter') return;
-    const first = choices.recent[0] ?? choices.rest[0];
+    const first = choices[0];
     if (!first) return;
     event.preventDefault();
     pick(first.id);
@@ -78,20 +81,32 @@
     type="button"
     class="toggle"
     class:touch={sheet}
+    class:on={current !== null}
+    style:--project={current ? `var(--project-${current.color})` : undefined}
     aria-haspopup="dialog"
     aria-expanded={open}
+    aria-label={current ? `Project: ${current.name}` : 'All projects'}
+    title={current ? `Project: ${current.name}` : 'All projects'}
     onclick={() => {
       if (open) close();
       else open = true;
     }}
   >
     {#if current}
-      <span class="swatch" style:--project="var(--project-{current.color})"></span>
+      <span class="toggle-key">{current.key}</span>
+    {:else}
+      <Icon icon={LayoutGrid} size={sheet ? 20 : 16} />
     {/if}
-    <span class="label">{current?.name ?? 'All projects'}</span>
-    <Icon icon={ChevronDown} size={16} />
   </button>
-  <Popover {open} {anchor} {sheet} width="300px" label="Project" title="Project" onClose={close}>
+  <Popover
+    {open}
+    {anchor}
+    {sheet}
+    width="300px"
+    label="Project"
+    title="Show tasks from"
+    onClose={close}
+  >
     <div class="picker">
       <div class="find">
         <TextInput
@@ -106,18 +121,11 @@
       <div class="options">
         {#if query.trim() === ''}
           {@render row(null, 'All projects', null)}
-          <hr class="divider" />
         {/if}
-        {#each choices.recent as project (project.id)}
+        {#each choices as project (project.id)}
           {@render row(project.id, project.name, project)}
         {/each}
-        {#if choices.recent.length > 0 && choices.rest.length > 0}
-          <hr class="divider" />
-        {/if}
-        {#each choices.rest as project (project.id)}
-          {@render row(project.id, project.name, project)}
-        {/each}
-        {#if choices.recent.length === 0 && choices.rest.length === 0}
+        {#if choices.length === 0}
           <p class="empty">No project matches.</p>
         {/if}
       </div>
@@ -129,36 +137,45 @@
   .filter {
     position: relative;
     display: inline-flex;
-    flex: 0 1 auto;
-    min-width: 0;
+    flex: none;
   }
 
   .toggle {
     display: inline-flex;
     align-items: center;
-    gap: var(--space-1);
-    min-width: 0;
-    min-height: var(--control-size-sm);
-    padding: 0 var(--space-2);
-    border: 0;
+    justify-content: center;
+    min-width: var(--control-size-sm);
+    height: var(--control-size-sm);
+    padding: 0 var(--space-1);
+    border: 1px solid var(--color-border-strong);
     border-radius: var(--radius-md);
     background: transparent;
-    color: var(--color-ink);
-    font-size: var(--text-sm);
-    font-weight: var(--weight-medium);
+    color: var(--color-ink-muted);
     cursor: pointer;
   }
 
   .toggle.touch {
-    min-height: 48px;
-    font-size: var(--text-md);
+    min-width: 48px;
+    height: 48px;
   }
 
   .toggle:hover {
     background: var(--color-surface-hover);
   }
 
-  .label,
+  .toggle.on {
+    border-color: transparent;
+    background: color-mix(in srgb, var(--project) 14%, transparent);
+    color: var(--project);
+  }
+
+  .toggle-key {
+    font-family: var(--font-mono);
+    font-size: var(--text-chat);
+    font-weight: var(--weight-medium);
+    white-space: nowrap;
+  }
+
   .name {
     min-width: 0;
     overflow: hidden;
@@ -206,7 +223,7 @@
     border-radius: var(--radius-sm);
     background: transparent;
     color: var(--color-ink);
-    font-size: var(--text-sm);
+    font-size: var(--text-chat);
     text-align: left;
     cursor: pointer;
   }
@@ -227,7 +244,7 @@
     flex: none;
     color: var(--color-ink-muted);
     font-family: var(--font-mono);
-    font-size: var(--text-xs);
+    font-size: var(--text-chat);
   }
 
   .check {
@@ -237,18 +254,10 @@
     color: var(--color-accent);
   }
 
-  .divider {
-    flex: none;
-    width: 100%;
-    margin: var(--space-1) 0;
-    border: 0;
-    border-top: 1px solid var(--color-border);
-  }
-
   .empty {
     margin: 0;
     padding: var(--space-2);
     color: var(--color-ink-muted);
-    font-size: var(--text-sm);
+    font-size: var(--text-chat);
   }
 </style>

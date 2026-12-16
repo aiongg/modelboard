@@ -1,23 +1,23 @@
 <script lang="ts">
-  import ArrowRightLeft from '@lucide/svelte/icons/arrow-right-left';
-  import Check from '@lucide/svelte/icons/check';
-  import CircleSlash from '@lucide/svelte/icons/circle-slash';
-  import Merge from '@lucide/svelte/icons/merge';
-  import Play from '@lucide/svelte/icons/play';
-  import Star from '@lucide/svelte/icons/star';
-  import UserCheck from '@lucide/svelte/icons/user-check';
-  import { AgentId, isTaskUnread, taskKey, type ItemId, type TaskId } from '@modelboard/shared';
+  import {
+    AgentId,
+    isTaskUnread,
+    taskKey,
+    taskPath as taskPathOf,
+    type ItemId,
+    type MockupItem,
+    type TaskId,
+  } from '@modelboard/shared';
   import { untrack, type Snippet } from 'svelte';
-  import TaskCloseForm from '../components/organisms/TaskCloseForm.svelte';
   import TaskHeader from '../components/organisms/TaskHeader.svelte';
-  import TaskMergePicker from '../components/organisms/TaskMergePicker.svelte';
-  import type { MenuRow } from '../components/types.ts';
-  import type { MergeCandidate } from '../lib/core/taskMerge.ts';
   import TodoStart from '../components/organisms/TodoStart.svelte';
   import { isMacPlatform } from '../lib/actions/keyboard.ts';
   import { nowTimestamp } from '../lib/core/clock.ts';
+  import { formatElapsed } from '../lib/core/usage.ts';
   import { toggleSide } from '../lib/core/shellLayout.ts';
   import { resolveBindings } from '../lib/core/shortcuts.ts';
+  import { earlierVersions } from '../lib/core/taskRail.ts';
+  import { mockupOfSearch, withMockup, withoutMockup } from '../lib/routing/mockupRoute.ts';
   import { taskChatPath, taskPath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
@@ -32,12 +32,20 @@
   import { navKey } from '../lib/state/tasksStore.svelte.ts';
   import { newChatDraftKey, todoDraftKey } from '../lib/state/textDrafts.svelte.ts';
   import type { SetPageChrome } from './pageChrome.ts';
+  import MockupFull from '../railCards/MockupFull.svelte';
   import { PinnedNav } from './pinnedNav.ts';
-  import { RailNav, RouteRailNav, type RailNavigation } from './railNav.svelte.ts';
+  import {
+    goBack,
+    RailNav,
+    RouteRailNav,
+    withMockups,
+    type RailNavigation,
+  } from './railNav.svelte.ts';
   import SessionChat from './SessionChat.svelte';
   import { transcriptTaskView } from './taskChat.ts';
   import TaskRail from './TaskRail.svelte';
   import { TaskNavViews } from './taskNavViews.ts';
+  import { goUp, upLink } from './taskUp.ts';
 
   /**
    * A task's view: header, one of its chats (`?chat=<id>`, else the newest open one; `?chat=new`
@@ -67,13 +75,53 @@
   const router = getRouter();
   const views = new TaskNavViews(tasks, projects, slots);
   const pinnedNav = new PinnedNav(slots, tasks, router);
-  /** What the context rail shows; the chat opens cards, files, steps and sessions with `railNav.open`. */
-  // The shell mounts the other layout's page when the layout changes, so `compact` stays.
-  const railNav: RailNavigation = untrack(() => compact)
-    ? new RouteRailNav(router, () => taskPath(taskId))
-    : new RailNav(() => {
-        devicePrefs.setShell(toggleSide(devicePrefs.shell, 'rail', false));
+  /**
+   * What the context rail shows; the chat opens cards, files, steps and sessions with
+   * `railNav.open`, and mockup cards large over chat and rail.
+   */
+  const railNav: RailNavigation = withMockups(
+    // The shell mounts the other layout's page when the layout changes, so `compact` stays.
+    untrack(() => compact)
+      ? new RouteRailNav(router, () => taskPath(taskId))
+      : new RailNav(() => {
+          devicePrefs.setShell(toggleSide(devicePrefs.shell, 'rail', false));
+        }),
+    (id) => tasks.detail(taskId)?.cards.find((c) => c.id === id) ?? tasks.card(id),
+    openMockup,
+  );
+
+  /** The mockup shown large over chat and rail (`?mockup=`), and its task's cards. */
+  const mockup = $derived(mockupOfSearch(router.search));
+  const mockupTask = $derived(mockup?.taskId ?? taskId);
+  const mockupCards = $derived(mockup ? tasks.detail(mockupTask)?.cards : undefined);
+  const mockupCard = $derived.by((): MockupItem | null => {
+    const card = mockupCards?.find((c) => c.id === mockup?.cardId);
+    return card?.kind === 'mockup' ? card : null;
+  });
+
+  function openMockup(card: MockupItem) {
+    const path = taskPath(taskId);
+    // A search hit's `?card=` gives way to the task, so closing the mockup leads there.
+    if (new URLSearchParams(router.search).has('card')) {
+      router.navigate(path, { replace: true });
+    }
+    const of = card.taskId === null || card.taskId === taskId ? null : card.taskId;
+    router.navigate(`${path}${withMockup(router.search, { cardId: card.id, taskId: of })}`);
+  }
+
+  function closeMockup() {
+    goBack(router, `${taskPath(taskId)}${withoutMockup(router.search)}`);
+  }
+
+  // A sub-task's mockup opened from an address: its task's cards load for it.
+  $effect(() => {
+    const id = mockupTask;
+    if (mockup && id !== taskId) {
+      untrack(() => {
+        if (!tasks.detail(id)) void tasks.loadDetail(id).catch(() => undefined);
       });
+    }
+  });
 
   /** The card the owner came for (a search hit opens `/t/:id?card=<id>`): the rail shows it. */
   const railCardId = $derived(new URLSearchParams(router.search).get('card') as ItemId | null);
@@ -94,23 +142,39 @@
   /** The chat shown: the one chosen, else the newest open one, or the one a send is starting. */
   const sessionId = $derived.by((): AgentId | null => {
     if (chosen === 'new') return null;
+    // A fork made here shows before the server has it.
     const own = (id: AgentId) =>
       tasks.agent(id)?.taskId === taskId ||
+      agents.get(id)?.taskId === taskId ||
       tasks.detail(taskId)?.sessions.some((s) => s.id === id) === true ||
       starting?.sessionId === id;
     if (chosen !== null && own(chosen)) return chosen;
     return live?.id ?? starting?.sessionId ?? null;
   });
   const brief = $derived(tasks.brief(taskId));
+  /** A sub-task's arrow to its parent; on phones the shell's bar holds it in the back button's place. */
+  const up = $derived.by(() => {
+    if (compact) return null;
+    const link = upLink(
+      task?.parentId,
+      (id) => tasks.task(id),
+      (id) => projects.taskKeyOf(id),
+    );
+    return (
+      link && {
+        label: link.label,
+        onOpen: () => {
+          goUp(router, link);
+        },
+      }
+    );
+  });
   const ref = $derived(task ? views.refOfTask(task) : null);
-  const pinned = $derived(ref !== null && slots.isPinned(ref));
   const dots = $derived(compact ? null : pinnedNav.dots(ref));
   const draftKey = $derived(chosen === 'new' ? newChatDraftKey(taskId) : todoDraftKey(taskId));
 
   const chatTask = $derived(
-    sessionId === null
-      ? undefined
-      : transcriptTaskView({ tasks, asks }, taskId, sessionId, railNav.open),
+    sessionId === null ? undefined : transcriptTaskView({ asks }, sessionId, railNav.open),
   );
 
   $effect(() => {
@@ -122,9 +186,22 @@
     });
   });
 
+  // Opened from an address before its machine's feed listed it, the load above went to this
+  // instance; once listed, the request finds the task's machine.
+  const listed = $derived(task !== undefined);
+  $effect(() => {
+    const id = taskId;
+    if (!listed) return;
+    untrack(() => {
+      if (!tasks.detail(id)) void tasks.loadDetail(id).catch(() => undefined);
+    });
+  });
+
+  // Waits for the task's cards, so a mockup's hit opens it large.
+  const cardsLoaded = $derived(tasks.detail(taskId) !== undefined);
   $effect(() => {
     const cardId = railCardId;
-    if (cardId !== null) {
+    if (cardId !== null && cardsLoaded) {
       untrack(() => {
         railNav.open({ kind: 'card', cardId });
       });
@@ -136,7 +213,8 @@
     const id = task?.mergedInto ?? null;
     if (id === null) return null;
     const target = tasks.task(id);
-    const key = target && project ? taskKey(project.key, target.number) : null;
+    const projectKey = target && projects.taskKeyOf(target.projectId);
+    const key = target && projectKey ? taskKey(projectKey, target) : null;
     return { id, key };
   });
 
@@ -146,9 +224,26 @@
       : null,
   );
 
-  // Opening the task reads its report.
+  let pageVisible = $state(document.visibilityState === 'visible');
+  const taskKnown = $derived(task !== undefined);
+
+  // The task on screen: coming to it and leaving it record when the owner last looked.
   $effect(() => {
-    if (task && isTaskUnread(task)) {
+    const id = taskId;
+    if (!pageVisible || !taskKnown) return;
+    untrack(() => {
+      tasks.markShown(id);
+    });
+    return () => {
+      untrack(() => {
+        tasks.markLeft(id);
+      });
+    };
+  });
+
+  // Turns that end while the task is on screen are read.
+  $effect(() => {
+    if (pageVisible && task && isTaskUnread(task)) {
       untrack(() => {
         tasks.markSeen(taskId);
       });
@@ -177,84 +272,10 @@
     if (chosen === 'new') router.navigate(taskChatPath(taskId, id), { replace: true });
   }
 
-  /** The project's other open tasks, latest changed first. */
-  const mergeCandidates: readonly MergeCandidate[] = $derived(
-    task
-      ? tasks.open
-          .filter((t) => t.projectId === task.projectId && t.id !== taskId && t.number > 0)
-          .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
-          .map((t) => ({
-            id: t.id,
-            key: taskKey(project?.key ?? '?', t.number),
-            title: t.title,
-            aliases: t.aliases,
-          }))
-      : [],
-  );
-
-  /** The header's ⋯ menu: what the rail's action buttons used to do. */
-  const menuRows = $derived.by((): MenuRow[] => {
-    if (!task) return [];
-    const open = task.lifecycle === 'open';
-    const todo = tasks.sessionsOf(taskId).length === 0;
-    const shown =
-      sessionId === null ? undefined : tasks.sessionsOf(taskId).find((s) => s.id === sessionId);
-    const rows: MenuRow[] = [];
-    if (open && todo) {
-      rows.push({
-        id: 'start',
-        label: tasks.starting(taskId) ? 'Starting…' : 'Start',
-        icon: Play,
-        onSelect: () => {
-          tasks.start(taskId);
-        },
-      });
-    }
-    if (open) {
-      rows.push({ id: 'done', label: 'Done', icon: Check, submenu: doneForm });
-      rows.push({ id: 'drop', label: 'Drop', icon: CircleSlash, submenu: dropForm });
-    }
-    rows.push({
-      id: 'star',
-      label: task.starred ? 'Unstar' : 'Star',
-      icon: Star,
-      onSelect: () => {
-        tasks.update(taskId, { starred: !task.starred });
-      },
-    });
-    rows.push({
-      id: 'review',
-      label: task.ownerReview ? 'I no longer review this' : 'I review this',
-      icon: UserCheck,
-      onSelect: () => {
-        tasks.update(taskId, { ownerReview: !task.ownerReview });
-      },
-    });
-    if (open && shown?.closedAt === null && sessionId !== null) {
-      const id = sessionId;
-      rows.push({
-        id: 'handoff',
-        label: 'Hand off',
-        icon: ArrowRightLeft,
-        onSelect: () => {
-          agents.handOff(id);
-        },
-      });
-    }
-    if (open && mergeCandidates.length > 0) {
-      rows.push({ id: 'merge', label: 'Merge into…', icon: Merge, submenu: mergeStep });
-    }
-    return rows;
-  });
-
-  function closeTask(outcome: 'done' | 'dropped', summary: string) {
-    tasks.close(taskId, { outcome, summary, evidence: [] });
-  }
-
   const onKeydown = pinnedNav.keydown(() => ref, resolveBindings(), isMacPlatform());
 
   $effect(() => {
-    onChrome({ header, rail });
+    onChrome({ header, rail, cover: mockup ? cover : undefined });
     return () => {
       onChrome({});
     };
@@ -262,50 +283,19 @@
 </script>
 
 <svelte:window onkeydown={onKeydown} />
-
-{#snippet doneForm(close: () => void)}
-  <TaskCloseForm
-    outcome="done"
-    onConfirm={(summary: string) => {
-      close();
-      closeTask('done', summary);
-    }}
-    onCancel={close}
-  />
-{/snippet}
-
-{#snippet dropForm(close: () => void)}
-  <TaskCloseForm
-    outcome="dropped"
-    onConfirm={(summary: string) => {
-      close();
-      closeTask('dropped', summary);
-    }}
-    onCancel={close}
-  />
-{/snippet}
-
-{#snippet mergeStep(close: () => void)}
-  <TaskMergePicker
-    sourceKey={task ? taskKey(project?.key ?? '?', task.number) : ''}
-    candidates={mergeCandidates}
-    onMerge={(into: TaskId) => {
-      close();
-      tasks.merge(taskId, into);
-      router.navigate(taskPath(into), { replace: true });
-    }}
-    onCancel={close}
-  />
-{/snippet}
+<svelte:document
+  onvisibilitychange={() => {
+    pageVisible = document.visibilityState === 'visible';
+  }}
+/>
 
 {#snippet header()}
   {#if task && project}
     <TaskHeader
-      projectKey={project.key}
+      projectKey={projects.taskKeyOf(task.projectId) ?? project.key}
       color={project.color}
-      number={task.number}
+      path={taskPathOf(task)}
       title={task.title}
-      status={tasks.status(task)}
       onRename={(title: string) => {
         tasks.update(taskId, { title });
       }}
@@ -314,14 +304,8 @@
       onDot={(index: number) => {
         pinnedNav.go(ref, index);
       }}
-      pinned={ref === null ? null : pinned}
-      onPin={() => {
-        if (ref === null) return;
-        if (pinned) slots.remove(ref);
-        else slots.pin(ref);
-      }}
-      {menuRows}
       {railToggle}
+      {up}
       {compact}
     />
   {:else}
@@ -330,8 +314,27 @@
   {/if}
 {/snippet}
 
+{#snippet cover()}
+  <MockupFull
+    card={mockupCard}
+    loading={mockupCards === undefined}
+    earlier={mockupCard && mockupCards
+      ? earlierVersions(mockupCards, mockupCard.id).map((c) => c.id)
+      : []}
+    onVersion={(id: ItemId) => {
+      const path = taskPath(taskId);
+      const of = mockup?.taskId ?? null;
+      router.navigate(`${path}${withMockup(router.search, { cardId: id, taskId: of })}`, {
+        replace: true,
+      });
+    }}
+    onClose={closeMockup}
+    {compact}
+  />
+{/snippet}
+
 {#snippet rail()}
-  <TaskRail {taskId} nav={railNav} shownChat={sessionId} {compact} />
+  <TaskRail {taskId} nav={railNav} shownChat={sessionId} onMockup={openMockup} {compact} />
 {/snippet}
 
 <svelte:head>
@@ -379,6 +382,9 @@
     {:else}
       <TodoStart
         brief={chosen === 'new' ? null : (brief?.text ?? null)}
+        briefChanged={brief?.updatedAt && brief.updatedAt > brief.createdAt
+          ? formatElapsed(Date.now() - Date.parse(brief.updatedAt))
+          : null}
         hint={chosen === 'new'
           ? 'New chat on this task. Your first message starts it.'
           : 'No chat yet. Your first message starts one.'}

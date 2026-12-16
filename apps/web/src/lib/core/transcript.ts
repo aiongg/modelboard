@@ -1,5 +1,6 @@
 import type {
   AgentEntry,
+  ConfigChange,
   AgentId,
   EntryId,
   ItemId,
@@ -13,7 +14,16 @@ import type {
 } from '@modelboard/shared';
 import { isProvisionalSeq } from '@modelboard/shared';
 import { boardWrite, type WrittenItem } from './boardWrites.ts';
-import { isRoutedMessage, isStopHookFeedback, isTaskPacket, isTaskToolCall } from './protocol.ts';
+import {
+  isRoutedMessage,
+  isStopHookFeedback,
+  receivedText,
+  routedSender,
+  isTaskPacket,
+  isTaskToolCall,
+  packetBrief,
+  type PacketBrief,
+} from './protocol.ts';
 import { summariseTools } from './toolSummary.ts';
 
 type EntryOf<K extends AgentEntry['kind']> = Extract<AgentEntry, { kind: K }>;
@@ -70,11 +80,11 @@ export interface ThinkingStep {
 export type Step = ToolStep | ThinkingStep;
 
 /**
- * How a user message stands: `delivered` and `queued` are stored entries (queued: sent while a
- * turn was running and waiting for it to end, so it runs next); the rest are still on this
- * device.
+ * How a user message stands: `delivered`, `next_step` and `queued` are stored entries
+ * (`next_step`: sent into the running turn, which reads it at its next step; `queued`: waits for
+ * the running turn to end, so it runs next); the rest are still on this device.
  */
-export type Delivery = 'delivered' | 'queued' | OutgoingMessage['state'];
+export type Delivery = 'delivered' | 'next_step' | 'queued' | OutgoingMessage['state'];
 
 /**
  * A board item attached to a user message. Kind and title come from the host's snapshot; they
@@ -90,6 +100,8 @@ export type TranscriptGroup =
   | {
       readonly kind: 'user';
       readonly id: string;
+      /** The entry's transcript position; null for a message the server has not echoed. */
+      readonly seq: number | null;
       readonly text: string;
       readonly attachments: readonly AttachedItem[];
       readonly source: MessageSource;
@@ -101,8 +113,20 @@ export type TranscriptGroup =
        * sent it by itself; `manual`: the user asked for it.
        */
       readonly handoff: 'automatic' | 'manual' | null;
-      /** The task packet a session starts with. */
-      readonly packet: boolean;
+      /** The task packet a session starts with, shown as its brief. */
+      readonly packet: PacketBrief | null;
+    }
+  | {
+      /** A message from another agent, or one the host routed from sub-tasks: shown folded. */
+      readonly kind: 'received';
+      readonly id: string;
+      /** Without the markers that quote an agent's text. */
+      readonly text: string;
+      readonly source: Exclude<MessageSource, 'user'>;
+      /** Who it is from when the text names it (a sub-task); else the source says. */
+      readonly from: string | null;
+      readonly at: Timestamp;
+      readonly delivery: Delivery;
     }
   | {
       readonly kind: 'text';
@@ -134,6 +158,14 @@ export type TranscriptGroup =
       readonly id: string;
       readonly text: string;
       readonly tone: 'info' | 'error';
+    }
+  | {
+      /** The model or effort changed. */
+      readonly kind: 'config';
+      readonly id: string;
+      readonly change: ConfigChange;
+      /** ISO time of the change. */
+      readonly at: string;
     };
 
 export interface TranscriptInput {
@@ -169,14 +201,17 @@ const someTool = (steps: readonly MutableToolStep[], test: (s: MutableToolStep) 
 };
 
 /**
- * Turns a transcript into what the chat shows: user bubbles, assistant text, and one fold per
- * run of steps (thinking, tool calls with their subagent calls nested) between two texts.
+ * Turns a transcript into what the chat shows: user bubbles, folded messages from other agents,
+ * assistant text, and one fold per run of steps (thinking, tool calls with their subagent calls nested) between two texts.
  * Permission requests, notices and failed turns stand alone; finished turns show nothing.
  * The board items a turn wrote with the board tools follow its reply, minus those it deleted.
  *
  * The host stores a message sent during a turn right away. One it sent into the turn
- * (`midTurn`) shows where it stands, delivered. Any other waits for the turn to end: it shows
- * after the turn's output, marked queued until then.
+ * (`midTurn`) shows after the turn's output until the turn takes it in (`awaitingStep`), then
+ * where the turn took it in, delivered. Any other waits for the turn to end: it shows after the
+ * turn's output, marked queued until then. A message that went in one prompt with the one before
+ * it (`joinsPrompt`) shows with that one. A message Claude's session file holds (`inFile`) has
+ * gone in, so it shows where it is: a turn the session ran without Modelboard has no turn result.
  */
 export const groupTranscript = ({
   entries,
@@ -188,6 +223,8 @@ export const groupTranscript = ({
   let fold: { id: string; steps: MutableStep[] } | null = null;
   let turnOpen = false;
   let held: EntryOf<'user_message'>[] = [];
+  /** The last user message waits for its turn; one that joined its prompt waits with it. */
+  let lastHeld = false;
 
   const folds: { index: number; id: string; steps: MutableStep[] }[] = [];
   let written: { id: string; items: Map<ItemId, WrittenItem> } | null = null;
@@ -219,6 +256,7 @@ export const groupTranscript = ({
         itemId: write.item.itemId,
         kind: write.item.kind ?? before?.kind ?? null,
         title: write.item.title ?? before?.title ?? null,
+        taskId: write.item.taskId ?? before?.taskId ?? null,
       });
     }
   };
@@ -231,11 +269,25 @@ export const groupTranscript = ({
   const pushUser = (entry: EntryOf<'user_message'>, delivery: Delivery) => {
     flushWritten();
     closeFold();
-    // A routed update starts a turn but has nothing of the owner's to show.
+    const packet = isTaskPacket(entry.text) ? packetBrief(entry.text) : null;
+    if (entry.source !== 'user' && packet === null && !entry.handoff) {
+      groups.push({
+        kind: 'received',
+        id: entry.id,
+        text: receivedText(entry.text),
+        source: entry.source,
+        from: routedSender(entry.text),
+        at: entry.createdAt,
+        delivery,
+      });
+      return;
+    }
+    // The owner's answer to an ask, routed back: nothing new to show.
     if (isRoutedMessage(entry.text)) return;
     groups.push({
       kind: 'user',
       id: entry.id,
+      seq: entry.seq,
       text: entry.text,
       attachments: entry.attachments.map(({ itemId, item }) => ({
         itemId,
@@ -244,18 +296,25 @@ export const groupTranscript = ({
       })),
       source: entry.source,
       delivery,
-      pickedUpFrom: entry.pickup && { itemId: entry.pickup.itemId, title: entry.pickup.title },
+      // A fork's first message carries a note, not a pickup.
+      pickedUpFrom:
+        entry.pickup && !entry.pickup.fork
+          ? { itemId: entry.pickup.itemId, title: entry.pickup.title }
+          : null,
       handoff: entry.handoff ? (entry.manualHandoff ? 'manual' : 'automatic') : null,
-      packet: isTaskPacket(entry.text),
+      packet,
     });
   };
 
   const endTurn = () => {
     turnOpen = false;
+    lastHeld = false;
     if (held.length === 0) return;
     for (const message of held) pushUser(message, 'delivered');
+    // A queued message runs next. One sent into the turn that it never took in runs next only
+    // if the host moves it there; until then it opens no turn.
+    turnOpen = held.some((m) => !(m.midTurn && m.awaitingStep === true));
     held = [];
-    turnOpen = true;
   };
 
   for (const entry of entries) {
@@ -263,11 +322,20 @@ export const groupTranscript = ({
       case 'user_message': {
         // The Stop hook's feedback continues the turn it held, out of sight.
         if (isStopHookFeedback(entry.text, entry.source)) break;
-        if (turnOpen && !entry.midTurn) {
+        if (entry.joinsPrompt === true && !lastHeld) {
+          // Part of the prompt that opened the running turn.
+          pushUser(entry, 'delivered');
+        } else if (
+          turnOpen &&
+          entry.inFile !== true &&
+          (!entry.midTurn || entry.awaitingStep === true)
+        ) {
           held.push(entry);
+          lastHeld = true;
         } else {
           pushUser(entry, 'delivered');
           turnOpen = true;
+          lastHeld = false;
         }
         break;
       }
@@ -327,7 +395,11 @@ export const groupTranscript = ({
         if (isStopHookFeedback(entry.text, 'user')) break;
         flushWritten();
         closeFold();
-        groups.push({ kind: 'notice', id: entry.id, text: entry.text, tone: 'info' });
+        groups.push(
+          entry.config
+            ? { kind: 'config', id: entry.id, change: entry.config, at: entry.createdAt }
+            : { kind: 'notice', id: entry.id, text: entry.text, tone: 'info' },
+        );
         endTurn();
         break;
       }
@@ -352,25 +424,27 @@ export const groupTranscript = ({
       failed: someTool(tools, (s) => s.result?.isError === true),
     };
   }
-  for (const message of held) pushUser(message, 'queued');
+  for (const message of held) {
+    pushUser(message, message.midTurn && message.awaitingStep === true ? 'next_step' : 'queued');
+  }
   for (const message of outbox) {
     if (stored.has(message.id)) continue;
     groups.push({
       kind: 'user',
       id: message.id,
+      seq: null,
       text: message.text,
       attachments: message.attachments.map(({ itemId }) => ({ itemId, kind: null, title: null })),
       source: 'user',
       delivery: message.state,
       pickedUpFrom: message.pickedUpFrom ?? null,
       handoff: message.handoff === true ? 'manual' : null,
-      packet: false,
+      packet: null,
     });
   }
   return groups;
 };
 
-/** True while the agent waits on a permission request the user has not answered. */
 /**
  * Who sent a message, as its bubble names them after "from": another agent here by its title,
  * one on another machine as "<title> on <machine>"; null for the user's own.
@@ -385,6 +459,7 @@ export const messageSender = (
   return `${title === '' ? 'an agent' : title} on ${machineName === '' ? 'another computer' : machineName}`;
 };
 
+/** True while the agent waits on a permission request the user has not answered. */
 export const hasPendingPermission = (entries: readonly AgentEntry[]): boolean =>
   entries.some((e) => e.kind === 'permission_request' && e.decision === 'pending');
 

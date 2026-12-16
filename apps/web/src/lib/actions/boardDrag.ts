@@ -1,6 +1,6 @@
 import type { BoardSlotRef } from '@modelboard/shared';
 import type { Attachment } from 'svelte/attachments';
-import { edgeScrollStep } from '../core/boardGrid.ts';
+import { dragTarget, edgeScrollStep, type DragHit } from '../core/boardGrid.ts';
 
 /** What a row or tile carries while dragged towards the board. */
 export interface BoardDragPayload {
@@ -21,14 +21,29 @@ export interface DragPoint {
  */
 export const BOARD_SLOT_ATTR = 'data-board-slot';
 
+/** Marks the board's grid of slots: between its slots a drag keeps the slot it was over. */
+export const BOARD_GRID_ATTR = 'data-board-grid';
+
 /** Marks the board's scroller: a drag near its top or bottom edge scrolls it. */
 export const BOARD_SCROLL_ATTR = 'data-board-scroll';
+
+/**
+ * Marks another scroller a drag scrolls near its edges, e.g. the side nav. Its
+ * `scroll-padding-top` (a sticky header) moves the top edge down.
+ */
+export const DRAG_SCROLL_ATTR = 'data-drag-scroll';
 
 /** A press inside an element with this attribute (a tile's pin) never starts a drag. */
 export const DRAG_IGNORE_ATTR = 'data-drag-ignore';
 
 /** Pointer travel before a press becomes a drag; less is a click. */
 export const DRAG_THRESHOLD_PX = 10;
+
+/** How long a finger holds still to lift the element. */
+export const LONG_PRESS_MS = 400;
+
+/** Finger travel that turns a long press into a scroll. */
+export const LONG_PRESS_SLOP_PX = 8;
 
 export interface BoardDragOptions {
   readonly payload: () => BoardDragPayload;
@@ -37,10 +52,20 @@ export interface BoardDragOptions {
    * Otherwise the ghost is the payload's label.
    */
   readonly lift?: boolean;
+  /**
+   * A finger can drag it too: a long press lifts it, then it follows the finger. A finger that
+   * moves first scrolls as usual.
+   */
+  readonly touch?: boolean;
   readonly onStart?: (payload: BoardDragPayload, point: DragPoint) => void;
   readonly onMove?: (payload: BoardDragPayload, point: DragPoint) => void;
   /**
-   * The drag ended: over the slot `slot` (null: not over a slot) or cancelled (`cancelled`).
+   * The board slot the drag targets changed (null: none), as `slotAt` finds it; also called
+   * once when the drag starts.
+   */
+  readonly onOver?: (payload: BoardDragPayload, slot: number | null) => void;
+  /**
+   * The drag ended: targeting the slot `slot` (null: none) or cancelled (`cancelled`).
    * Always called once per started drag.
    */
   readonly onEnd: (
@@ -49,13 +74,22 @@ export interface BoardDragOptions {
   ) => void;
 }
 
-/** The board slot under `point`, if any. */
-export const slotAt = (point: DragPoint): number | null => {
-  const target = document.elementFromPoint(point.x, point.y)?.closest(`[${BOARD_SLOT_ATTR}]`);
-  const value = target?.getAttribute(BOARD_SLOT_ATTR);
-  const index = value === undefined || value === null ? NaN : Number(value);
-  return Number.isInteger(index) && index >= 0 ? index : null;
+const hitAt = (point: DragPoint): DragHit => {
+  const hit = document.elementFromPoint(point.x, point.y);
+  const target = hit?.closest(`[${BOARD_SLOT_ATTR}]`);
+  if (target) {
+    const index = Number(target.getAttribute(BOARD_SLOT_ATTR));
+    if (Number.isInteger(index) && index >= 0) return { slot: index };
+  }
+  return hit?.closest(`[${BOARD_GRID_ATTR}]`) ? 'gap' : null;
 };
+
+/**
+ * The board slot a drag at `point` targets: the slot under it; between slots, `previous`, so the
+ * target only changes when the pointer enters another slot; off the board's grid, none.
+ */
+export const slotAt = (point: DragPoint, previous: number | null = null): number | null =>
+  dragTarget(hitAt(point), previous);
 
 const labelGhost = (label: string): HTMLElement => {
   const ghost = document.createElement('div');
@@ -84,13 +118,17 @@ const liftedGhost = (node: HTMLElement, rect: DOMRect): HTMLElement => {
     marked.removeAttribute(BOARD_SLOT_ATTR);
   }
   ghost.removeAttribute(BOARD_SLOT_ATTR);
+  // A see-through element (a nav row) gets the page's surface, so the rows under it don't show.
+  const background = getComputedStyle(node).backgroundColor;
+  const clear = background === 'transparent' || background === 'rgba(0, 0, 0, 0)';
   Object.assign(ghost.style, {
     width: `${String(rect.width)}px`,
     height: `${String(rect.height)}px`,
     margin: '0',
-    opacity: '0.94',
+    opacity: clear ? '1' : '0.94',
     boxShadow: 'var(--shadow-window)',
     borderRadius: 'var(--radius-md)',
+    ...(clear ? { background: 'var(--color-surface)' } : {}),
   });
   return ghost;
 };
@@ -108,27 +146,45 @@ const floating = (ghost: HTMLElement): HTMLElement => {
   return ghost;
 };
 
-/** The board's scroller, if it is on screen. */
-const boardScroller = (): HTMLElement | null =>
-  document.querySelector<HTMLElement>(`[${BOARD_SCROLL_ATTR}]`);
+/** The scrollers a drag scrolls near their edges. */
+const scrollers = (): HTMLElement[] => [
+  ...document.querySelectorAll<HTMLElement>(`[${BOARD_SCROLL_ATTR}], [${DRAG_SCROLL_ATTR}]`),
+];
+
+/** One frame's edge scroll of the scroller under `point`; true when it scrolled. */
+const edgeScroll = (scroller: HTMLElement, point: DragPoint): boolean => {
+  const rect = scroller.getBoundingClientRect();
+  if (point.x < rect.left || point.x > rect.right) return false;
+  const inset = Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0;
+  const step = edgeScrollStep(point.y, rect.top + inset, rect.bottom);
+  if (step === 0) return false;
+  const before = scroller.scrollTop;
+  scroller.scrollTop += step;
+  return scroller.scrollTop !== before;
+};
 
 /**
  * Lets a mouse or pen drag the element onto the board's slots. A press that travels
  * `DRAG_THRESHOLD_PX` starts a drag with a ghost under the pointer, and the click that would
- * follow is swallowed; a shorter press clicks as usual. Escape cancels. Near the board
+ * follow is swallowed; a shorter press clicks as usual. Escape cancels. Near a marked
  * scroller's top or bottom edge the drag scrolls it. Moves are followed on the window, so the
- * element may move in the page while it is dragged.
+ * element may move in the page while it is dragged. With `touch`, a finger's long press
+ * starts a drag too.
  */
 export const boardDrag =
   (options: BoardDragOptions): Attachment<HTMLElement> =>
   (node) => {
     let press: { id: number; x: number; y: number } | null = null;
+    /** A finger on the element: waiting out the long press, then dragging. */
+    let finger: { id: number; x: number; y: number; timer: number } | null = null;
     let active: {
       payload: BoardDragPayload;
       ghost: HTMLElement;
       /** Where the ghost is held, from the pointer. */
       offset: DragPoint;
       point: DragPoint;
+      /** The slot the drag targets. */
+      slot: number | null;
       frame: number;
       userSelect: string;
     } | null = null;
@@ -140,19 +196,20 @@ export const boardDrag =
       drag.ghost.style.transform = `translate(${String(x)}px, ${String(y)}px)`;
     };
 
+    const target = (drag: NonNullable<typeof active>) => {
+      const slot = slotAt(drag.point, drag.slot);
+      if (slot === drag.slot) return;
+      drag.slot = slot;
+      options.onOver?.(drag.payload, slot);
+    };
+
     const scrollFrame = () => {
       const drag = active;
       if (!drag) return;
-      const scroller = boardScroller();
-      if (scroller) {
-        const rect = scroller.getBoundingClientRect();
-        const inside = drag.point.x >= rect.left && drag.point.x <= rect.right;
-        const step = inside ? edgeScrollStep(drag.point.y, rect.top, rect.bottom) : 0;
-        if (step !== 0) {
-          const before = scroller.scrollTop;
-          scroller.scrollTop += step;
-          if (scroller.scrollTop !== before) options.onMove?.(drag.payload, drag.point);
-        }
+      const scrolled = scrollers().filter((scroller) => edgeScroll(scroller, drag.point));
+      if (scrolled.length > 0) {
+        options.onMove?.(drag.payload, drag.point);
+        target(drag);
       }
       drag.frame = requestAnimationFrame(scrollFrame);
     };
@@ -168,16 +225,51 @@ export const boardDrag =
       const drag = active;
       active = null;
       press = null;
+      if (finger) clearTimeout(finger.timer);
+      finger = null;
       unlisten();
       if (!drag) return;
       cancelAnimationFrame(drag.frame);
       drag.ghost.remove();
       document.body.style.userSelect = drag.userSelect;
       options.onEnd(drag.payload, {
-        slot: cancelled ? null : slotAt(point),
+        slot: cancelled ? null : slotAt(point, drag.slot),
         point,
         cancelled,
       });
+    };
+
+    /** Lifts the element, grabbed at `grab`, the pointer now at `point`. */
+    const begin = (grab: DragPoint, point: DragPoint) => {
+      const payload = options.payload();
+      const rect = node.getBoundingClientRect();
+      const drag = {
+        payload,
+        ghost: floating(options.lift ? liftedGhost(node, rect) : labelGhost(payload.label)),
+        offset: options.lift ? { x: grab.x - rect.left, y: grab.y - rect.top } : { x: -12, y: -12 },
+        point,
+        slot: slotAt(point),
+        frame: 0,
+        userSelect: document.body.style.userSelect,
+      };
+      active = drag;
+      document.body.append(drag.ghost);
+      document.body.style.userSelect = 'none';
+      window.getSelection()?.removeAllRanges();
+      window.addEventListener('keydown', onKey, true);
+      drag.frame = requestAnimationFrame(scrollFrame);
+      swallowClick = true;
+      place(drag);
+      options.onStart?.(payload, point);
+      options.onOver?.(payload, drag.slot);
+    };
+
+    const follow = (point: DragPoint) => {
+      if (!active) return;
+      active.point = point;
+      place(active);
+      options.onMove?.(active.payload, point);
+      target(active);
     };
 
     function onKey(event: KeyboardEvent) {
@@ -192,36 +284,9 @@ export const boardDrag =
       const point = { x: event.clientX, y: event.clientY };
       if (!active) {
         if (Math.hypot(point.x - press.x, point.y - press.y) < DRAG_THRESHOLD_PX) return;
-        const payload = options.payload();
-        const rect = node.getBoundingClientRect();
-        active = options.lift
-          ? {
-              payload,
-              ghost: floating(liftedGhost(node, rect)),
-              offset: { x: press.x - rect.left, y: press.y - rect.top },
-              point,
-              frame: 0,
-              userSelect: document.body.style.userSelect,
-            }
-          : {
-              payload,
-              ghost: floating(labelGhost(payload.label)),
-              offset: { x: -12, y: -12 },
-              point,
-              frame: 0,
-              userSelect: document.body.style.userSelect,
-            };
-        document.body.append(active.ghost);
-        document.body.style.userSelect = 'none';
-        window.getSelection()?.removeAllRanges();
-        window.addEventListener('keydown', onKey, true);
-        active.frame = requestAnimationFrame(scrollFrame);
-        swallowClick = true;
-        options.onStart?.(payload, point);
+        begin(press, point);
       }
-      active.point = point;
-      place(active);
-      options.onMove?.(active.payload, point);
+      follow(point);
     }
 
     function onUp(event: PointerEvent) {
@@ -234,14 +299,77 @@ export const boardDrag =
       finish({ x: event.clientX, y: event.clientY }, true);
     }
 
+    const ignored = (target: EventTarget | null) =>
+      target instanceof Element && target.closest(`[${DRAG_IGNORE_ATTR}]`) !== null;
+
     const onDown = (event: PointerEvent) => {
       swallowClick = false;
-      if (event.button !== 0 || event.pointerType === 'touch') return;
-      if (event.target instanceof Element && event.target.closest(`[${DRAG_IGNORE_ATTR}]`)) return;
+      if (event.button !== 0 || event.pointerType === 'touch' || ignored(event.target)) return;
       press = { id: event.pointerId, x: event.clientX, y: event.clientY };
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
       window.addEventListener('pointercancel', onCancel);
+    };
+
+    // Touch events reach the element the finger went down on even after it leaves it, so the
+    // finger is followed there. The move listener is registered for the element's life, not
+    // per touch: iOS Safari ignores `preventDefault` in one added after the touch started.
+    const touchOf = (event: TouchEvent) =>
+      finger === null
+        ? undefined
+        : Array.from(event.changedTouches).find((t) => t.identifier === finger?.id);
+
+    const onTouchStart = (event: TouchEvent) => {
+      swallowClick = false;
+      const touch = event.changedTouches[0];
+      if (active || finger || event.touches.length !== 1 || !touch || ignored(event.target)) {
+        if (!active) finish({ x: 0, y: 0 }, true);
+        return;
+      }
+      const grab = { x: touch.clientX, y: touch.clientY };
+      finger = {
+        id: touch.identifier,
+        ...grab,
+        timer: window.setTimeout(() => {
+          if (!finger) return;
+          begin(grab, { x: finger.x, y: finger.y });
+          // Safari has no vibration.
+          if ('vibrate' in navigator) navigator.vibrate(10);
+        }, LONG_PRESS_MS),
+      };
+    };
+
+    const onTouchMove = (event: TouchEvent) => {
+      const touch = touchOf(event);
+      if (!touch || !finger) return;
+      const point = { x: touch.clientX, y: touch.clientY };
+      if (!active) {
+        // Moving before the long press is up is a scroll.
+        if (Math.hypot(point.x - finger.x, point.y - finger.y) > LONG_PRESS_SLOP_PX) {
+          finish(point, true);
+        }
+        return;
+      }
+      if (event.cancelable) event.preventDefault();
+      follow(point);
+    };
+
+    const onTouchEnd = (event: TouchEvent) => {
+      const touch = touchOf(event);
+      if (!touch) return;
+      // A lifted element's touch is a drag, not a tap.
+      if (active && event.cancelable) event.preventDefault();
+      finish({ x: touch.clientX, y: touch.clientY }, false);
+    };
+
+    const onTouchCancel = (event: TouchEvent) => {
+      const touch = touchOf(event);
+      if (touch) finish({ x: touch.clientX, y: touch.clientY }, true);
+    };
+
+    /** A long press's context menu (Android) or callout. */
+    const onContextMenu = (event: Event) => {
+      if (finger) event.preventDefault();
     };
 
     const onClick = (event: MouseEvent) => {
@@ -253,9 +381,21 @@ export const boardDrag =
 
     node.addEventListener('pointerdown', onDown);
     node.addEventListener('click', onClick, true);
+    if (options.touch) {
+      node.addEventListener('touchstart', onTouchStart, { passive: true });
+      node.addEventListener('touchmove', onTouchMove, { passive: false });
+      node.addEventListener('touchend', onTouchEnd);
+      node.addEventListener('touchcancel', onTouchCancel);
+      node.addEventListener('contextmenu', onContextMenu);
+    }
     return () => {
       finish({ x: 0, y: 0 }, true);
       node.removeEventListener('pointerdown', onDown);
       node.removeEventListener('click', onClick, true);
+      node.removeEventListener('touchstart', onTouchStart);
+      node.removeEventListener('touchmove', onTouchMove);
+      node.removeEventListener('touchend', onTouchEnd);
+      node.removeEventListener('touchcancel', onTouchCancel);
+      node.removeEventListener('contextmenu', onContextMenu);
     };
   };

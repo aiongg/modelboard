@@ -1,4 +1,4 @@
-import type { Agent, AgentEntry, AgentEntryKind } from '@modelboard/shared';
+import type { Agent, AgentEntry, AgentEntryKind, Timestamp } from '@modelboard/shared';
 import type { TranscriptReader } from '../domain/ports.ts';
 
 /** Characters of turns the digest keeps, newest first; the first request comes on top. */
@@ -31,8 +31,8 @@ const attribute = (value: string): string =>
   value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
 
 /** Chat text can't close the block: `</picked_up_chat` becomes `<\/picked_up_chat`. */
-const body = (text: string): string =>
-  text.replace(new RegExp(`</(${TAG})`, 'gi'), String.raw`<\/$1`);
+const body = (text: string, tag = TAG): string =>
+  text.replace(new RegExp(`</(${tag})`, 'gi'), String.raw`<\/$1`);
 
 /**
  * Splits entries into turns the way the chat shows them: a message sent while a turn runs
@@ -83,7 +83,9 @@ const messageText = (message: UserMessage, max: number): string => {
   }
   const notes = [
     ...(message.source === 'user' ? [] : ['(sent by another agent)']),
-    ...(message.pickup ? [`(picked up from "${message.pickup.title}")`] : []),
+    ...(message.pickup && !message.pickup.fork
+      ? [`(picked up from "${message.pickup.title}")`]
+      : []),
     ...(message.attachments.length > 0
       ? [
           `(attached: ${message.attachments
@@ -184,7 +186,7 @@ export const buildPickupContext = async (
     'progress the old chat left. The user may add a message after this block.';
   const attrs = `title="${attribute(from.title)}" agent_id="${from.id}"`;
   const wrap = (parts: string[]): string =>
-    [`<${TAG} ${attrs}>`, ...parts.map(body), `</${TAG}>`].join('\n\n');
+    [`<${TAG} ${attrs}>`, ...parts.map((p) => body(p)), `</${TAG}>`].join('\n\n');
 
   if (handoff !== null) {
     const parts = [
@@ -227,4 +229,20 @@ export const buildPickupContext = async (
       : []),
   ];
   return { context: wrap([...intro, ...sections]), firstRequest };
+};
+
+const FORK_TAG = 'forked_chat';
+
+/**
+ * What a fork's first message carries: that its conversation is the chat `from` up to just
+ * before the owner's message sent `at`, and that files and the repo were not rolled back.
+ */
+export const buildForkNote = (from: Pick<Agent, 'id' | 'title'>, at: Timestamp): string => {
+  const text =
+    `This conversation was forked from the chat "${from.title}", before the owner's message ` +
+    `of ${at}. Everything after that point in the original chat is not part of this ` +
+    'conversation. Files and the repo were not rolled back and may have changed since then; ' +
+    'check before relying on earlier state.';
+  const attrs = `title="${attribute(from.title)}" agent_id="${from.id}"`;
+  return [`<${FORK_TAG} ${attrs}>`, body(text, FORK_TAG), `</${FORK_TAG}>`].join('\n');
 };

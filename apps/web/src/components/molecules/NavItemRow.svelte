@@ -1,5 +1,9 @@
 <script lang="ts">
+  import MessageSquare from '@lucide/svelte/icons/message-square';
+  import Pin from '@lucide/svelte/icons/pin';
+  import SquareCheck from '@lucide/svelte/icons/square-check';
   import type { Attachment } from 'svelte/attachments';
+  import Icon from '../atoms/Icon.svelte';
   import ActivityTime from '../atoms/ActivityTime.svelte';
   import ProjectKey from '../atoms/ProjectKey.svelte';
   import StatusIcon from '../atoms/StatusIcon.svelte';
@@ -17,9 +21,19 @@
     snippet?: string | undefined;
     /** Finger-sized, for touch screens. */
     touch?: boolean;
+    /** Marks the row as a task or a chat, for lists that mix kinds. */
+    showKind?: boolean;
   }
 
-  let { item, current = false, onSelect, drag, snippet = '', touch = false }: Props = $props();
+  let {
+    item,
+    current = false,
+    onSelect,
+    drag,
+    snippet = '',
+    touch = false,
+    showKind = false,
+  }: Props = $props();
 </script>
 
 <button
@@ -27,14 +41,31 @@
   class="row"
   class:current
   class:touch
+  class:draggable={drag !== undefined}
   class:chat={item.ref.kind === 'chat'}
   aria-current={current ? 'page' : undefined}
   onclick={onSelect}
   {@attach drag}
 >
-  <ProjectKey projectKey={item.projectKey} color={item.color} number={item.number} />
+  {#if showKind}
+    {@const chat = item.ref.kind === 'chat'}
+    <span
+      class="kind"
+      title={chat ? 'Chat' : 'Task'}
+      role="img"
+      aria-label={chat ? 'Chat' : 'Task'}
+    >
+      <Icon icon={chat ? MessageSquare : SquareCheck} size={14} />
+    </span>
+  {/if}
+  <ProjectKey projectKey={item.projectKey} color={item.color} path={item.path} />
   <span class="title">{item.title}</span>
   {#if item.machineName}<span class="machine">{item.machineName}</span>{/if}
+  {#if item.pinned}
+    <span class="pin" title="Pinned" role="img" aria-label="Pinned">
+      <Icon icon={Pin} size={14} />
+    </span>
+  {/if}
   <ActivityTime at={item.activityAt} />
   <StatusIcon state={taskState(item.status)} />
   {#if snippet !== ''}<span class="snippet">{snippet}</span>{/if}
@@ -53,13 +84,20 @@
     border-radius: var(--radius-sm);
     background: transparent;
     color: var(--color-ink);
-    font-size: var(--text-sm);
+    font-size: var(--text-chat);
     text-align: left;
     cursor: pointer;
   }
 
   .row.touch {
     min-height: 48px;
+  }
+
+  /* A long press lifts the row: no text selection or callout. */
+  .row.draggable {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
   }
 
   .row:hover {
@@ -81,10 +119,17 @@
   .machine {
     flex: none;
     color: var(--color-ink-muted);
-    font-size: var(--text-xs);
+    font-size: var(--text-chat);
   }
 
   .chat .title {
+    color: var(--color-ink-muted);
+  }
+
+  .kind,
+  .pin {
+    display: inline-flex;
+    flex: none;
     color: var(--color-ink-muted);
   }
 
@@ -93,7 +138,7 @@
     min-width: 0;
     overflow: hidden;
     color: var(--color-ink-muted);
-    font-size: var(--text-xs);
+    font-size: var(--text-chat);
     text-overflow: ellipsis;
     white-space: nowrap;
   }

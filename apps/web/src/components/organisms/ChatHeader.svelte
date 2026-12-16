@@ -4,7 +4,7 @@
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { accountLabel } from '../../lib/core/accounts.ts';
-  import { chatState } from '../../lib/core/statusState.ts';
+  import { chatState, chatStateLabel } from '../../lib/core/statusState.ts';
   import StatusIcon from '../atoms/StatusIcon.svelte';
   import type { AgentActivity } from '../../lib/core/agentStatus.ts';
   import type { PlanUsage } from '../types.ts';
@@ -15,6 +15,8 @@
   interface Props {
     agent: Agent;
     accounts: readonly Account[];
+    /** Why no account can be picked now, e.g. "m2 is offline". */
+    accountsBlocked?: string | null | undefined;
     /** Plan usage of an account, shown in the menu's account list. */
     planUsage?: ((account: string | null) => PlanUsage | null) | undefined;
     onNeedQuota?: (() => void) | undefined;
@@ -36,6 +38,7 @@
   let {
     agent,
     accounts,
+    accountsBlocked = null,
     planUsage,
     onNeedQuota,
     activity,
@@ -53,6 +56,7 @@
     account={agent.account}
     {accounts}
     {planUsage}
+    blocked={accountsBlocked}
     onPick={(account: string | null) => {
       close();
       if (account !== agent.account) onConfigure?.({ account });
@@ -74,7 +78,7 @@
       />
     {/if}
   </span>
-  <StatusIcon state={chatState(agent.status)} />
+  <StatusIcon state={chatState(agent)} label={chatStateLabel(agent)} />
   {#if variant !== 'preview'}
     <span class="menu">
       <OverflowMenu

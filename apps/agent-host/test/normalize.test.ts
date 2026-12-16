@@ -91,6 +91,7 @@ describe('SdkNormalizer', () => {
 
     expect(out).toEqual([
       { type: 'session', sessionId: 's1' },
+      { type: 'step' },
       { type: 'delta', entryId: 'msg_1:0', kind: 'thinking', text: 'Hm' },
       { type: 'entry', entry: { id: 'msg_1:0', kind: 'thinking', text: 'Hm' } },
       { type: 'delta', entryId: 'msg_1:1', kind: 'text', text: 'Look' },
@@ -322,6 +323,47 @@ describe('SdkNormalizer', () => {
     expect(rm[0]).toMatchObject({ entry: { subagent: { status: 'running' } } });
   });
 
+  it('hides the lines of a model change the SDK made, and shows a command typed in the CLI', () => {
+    // As Claude Code writes `setModel`: a caveat, the command, its output (trimmed).
+    const modelChange = (entrypoint: string, n: string) => {
+      const line = (uuid: string, parentUuid: string, content: string, extra = {}) => ({
+        type: 'user',
+        uuid,
+        parentUuid,
+        entrypoint,
+        message: { role: 'user', content },
+        ...extra,
+      });
+      return [
+        line(
+          `caveat-${n}`,
+          `before-${n}`,
+          '<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user.</local-command-caveat>',
+          { isMeta: true },
+        ),
+        line(
+          `cmd-${n}`,
+          `caveat-${n}`,
+          '<command-name>/model</command-name>\n            <command-message>model</command-message>\n            <command-args>opus</command-args>',
+        ),
+        line(
+          `out-${n}`,
+          `cmd-${n}`,
+          '<local-command-stdout>Set model to `opus (claude-opus-5-5)`</local-command-stdout>',
+        ),
+        line(`next-${n}`, `out-${n}`, 'i changed to opus'),
+      ];
+    };
+    const shown = (entrypoint: string) => {
+      const normalizer = new SdkNormalizer(newId, null, () => null);
+      return modelChange(entrypoint, entrypoint)
+        .flatMap((l) => normalizer.pushFileLine(l))
+        .map((o) => (o.type === 'user_text' ? o.blocks : o.type));
+    };
+    expect(shown('sdk-ts')).toEqual([['i changed to opus']]);
+    expect(shown('cli')).toEqual([['/model opus'], ['i changed to opus']]);
+  });
+
   it('gives Agent calls read from a session file a step line from the call alone', () => {
     const normalizer = new SdkNormalizer(newId, null, () => null);
     const out = normalizer.pushFileLine({
@@ -398,10 +440,62 @@ describe('SdkNormalizer', () => {
       sdk({ type: 'system', subtype: 'task_started', task_id: 't2', ambient: true }),
       sdk({ type: 'system', subtype: 'task_started', task_id: 't3', skip_transcript: true }),
       sdk({ type: 'system', subtype: 'task_notification', task_id: 't1', status: 'failed' }),
-    ]).filter((o) => o.type === 'task');
+      sdk({
+        type: 'system',
+        subtype: 'background_tasks_changed',
+        tasks: [
+          { task_id: 't4', task_type: 'local_bash', description: 'pnpm check' },
+          { task_id: 't5', task_type: 'local_agent', description: 'watch', ambient: true },
+        ],
+      }),
+    ]).filter((o) => o.type === 'task' || o.type === 'tasks');
     expect(out).toEqual([
-      { type: 'task', taskId: 't1', running: true },
+      {
+        type: 'task',
+        taskId: 't1',
+        running: true,
+        detail: { taskId: 't1', kind: 'other', description: 'x', toolUseId: null },
+      },
       { type: 'task', taskId: 't1', running: false },
+      {
+        type: 'tasks',
+        taskIds: ['t4'],
+        details: [{ taskId: 't4', kind: 'shell', description: 'pnpm check', toolUseId: null }],
+      },
+    ]);
+  });
+
+  it("reports a sub-agent's progress", () => {
+    const n = new SdkNormalizer(newId);
+    const out = run(n, [
+      sdk({
+        type: 'system',
+        subtype: 'task_progress',
+        task_id: 't1',
+        description: 'x',
+        usage: { total_tokens: 10, tool_uses: 4, duration_ms: 1 },
+        last_tool_name: 'Bash',
+        summary: 'Running the tests',
+      }),
+      sdk({
+        type: 'system',
+        subtype: 'task_progress',
+        task_id: 't2',
+        description: 'y',
+        usage: { total_tokens: 10, tool_uses: 0, duration_ms: 1 },
+      }),
+    ]).filter((o) => o.type === 'task_progress');
+    expect(out).toEqual([
+      {
+        type: 'task_progress',
+        taskId: 't1',
+        progress: { summary: 'Running the tests', lastToolName: 'Bash', toolUses: 4 },
+      },
+      {
+        type: 'task_progress',
+        taskId: 't2',
+        progress: { summary: '', lastToolName: null, toolUses: 0 },
+      },
     ]);
   });
 

@@ -1,7 +1,7 @@
 import { accessSync, constants, mkdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
-import { defaultSocketPath, isPostgresUrl } from '@modelboard/core';
+import { defaultSocketPath, isPostgresUrl, secretKeyFilePath } from '@modelboard/core';
 import type { DatabaseConfig } from '@modelboard/core';
 import { untildify } from '@modelboard/shared';
 import { z } from 'zod';
@@ -43,6 +43,8 @@ const EnvSchema = z.object({
   CLAUDE_BIN: optionalString,
   GH_BIN: optionalString,
   CLAUDE_CONFIG_DIR: optionalString,
+  XDG_CONFIG_HOME: optionalString,
+  MODELBOARD_SECRET_KEY_FILE: optionalString,
   AGENT_HOST_SOCKET: optionalString,
   XDG_RUNTIME_DIR: optionalString,
   /** Seconds an agent's live session stays open after its last turn. */
@@ -71,8 +73,10 @@ const EnvSchema = z.object({
 });
 
 export interface Config {
-  /** The SQLite file; its folder also holds the worker logs. */
+  /** The SQLite file; its folder also holds the worker logs and the runner-mode file. */
   databasePath: string;
+  /** Its presence puts the host in runner mode (the hub's host runs the agents' tasks). */
+  runnerModeFile: string;
   /** `DATABASE_URL` when set, else the SQLite file. */
   database: DatabaseConfig;
   logLevel: string;
@@ -85,12 +89,18 @@ export interface Config {
   ghBin: string;
   /** Config directory of agents without an account: the inherited one, else `~/.claude`. */
   defaultClaudeConfigDir: string;
+  /** Whether `CLAUDE_CONFIG_DIR` was set, so workers get it too. */
+  claudeConfigDirSet: boolean;
+  /** The host's PATH, which workers get too. */
+  path: string | undefined;
   socketPath: string;
   /** Directory of the worker sockets, one `<agentId>.sock` per running agent. */
   agentSocketsDir: string;
   idleTimeoutMs: number;
   maxRunningAgents: number;
   minFreeMemoryBytes: number;
+  /** The master key file for stored secrets; loaded by the steps that read secrets. */
+  secretKeyFile: string;
   workerMode: 'systemd' | 'detached' | 'inprocess';
   workerShell: string;
   /** Output of detached workers, beside the database. */
@@ -142,6 +152,7 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     : { dialect: 'sqlite', path: databasePath };
   return {
     databasePath,
+    runnerModeFile: join(dirname(databasePath), 'runner-mode'),
     database,
     logLevel: e.LOG_LEVEL,
     nodeEnv: e.NODE_ENV,
@@ -152,6 +163,9 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     defaultClaudeConfigDir: e.CLAUDE_CONFIG_DIR
       ? untildify(e.CLAUDE_CONFIG_DIR, home)
       : join(home, '.claude'),
+    claudeConfigDirSet: e.CLAUDE_CONFIG_DIR !== undefined,
+    path: e.PATH,
+    secretKeyFile: secretKeyFilePath(env),
     socketPath,
     agentSocketsDir: e.AGENT_SOCKETS_DIR
       ? untildify(e.AGENT_SOCKETS_DIR, home)

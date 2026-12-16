@@ -16,6 +16,11 @@ export interface SettingsGateway {
   getSettings(machine?: MachineId | null): Promise<Settings>;
   updateSettings(patch: UpdateSettingsPatch, machine?: MachineId | null): Promise<Settings>;
   listAccounts(machine?: MachineId | null): Promise<Account[]>;
+  /**
+   * The accounts of a machine whose data the hub holds, read on that machine
+   * (`/api/claude-accounts?machine=`).
+   */
+  listHeldAccounts(machine: MachineId): Promise<Account[]>;
   listModels(machine?: MachineId | null): Promise<ModelOption[]>;
   /** Plan usage per account; may start a refresh that a later call returns. */
   listQuota(machine?: MachineId | null): Promise<QuotaResponse>;

@@ -9,9 +9,8 @@ export interface BoardSlotDeps {
   events: BoardEventPublisher;
 }
 
-/** A task or chat of this instance must exist, and a task be open; another machine's are not checked. */
+/** The task or chat must exist, and a task be open. */
 const checkPlaceable = async (r: Repositories, ref: BoardSlotRef): Promise<void> => {
-  if (ref.machine !== null) return;
   if (ref.kind === 'task') {
     const task = await r.tasks.findById(ref.id);
     if (!task) throw new NotFoundError('task', ref.id);

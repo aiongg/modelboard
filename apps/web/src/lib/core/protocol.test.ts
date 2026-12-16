@@ -1,6 +1,7 @@
+import { quotedAgentText } from '@modelboard/shared';
 import type { AgentEntry, AgentId, EntryId, MessageSource, Timestamp } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
-import { isTaskPacket } from './protocol.ts';
+import { isTaskPacket, packetBrief } from './protocol.ts';
 import { groupTranscript } from './transcript.ts';
 
 const ok = (value: unknown) => ({ text: JSON.stringify(value), isError: false });
@@ -50,7 +51,7 @@ describe('the chat of a task session', () => {
       g.kind === 'steps' ? `steps:${g.steps.map((s) => s.id).join(',')}` : `${g.kind}:${g.id}`,
     );
 
-  it('shows no task tool calls, routed updates or Stop hook feedback', () => {
+  it('shows no task tool calls or Stop hook feedback, and folds routed updates', () => {
     const routedFrom = {
       agentId: '00000000-0000-4000-8000-000000000002' as AgentId,
       agentSend: true as const,
@@ -82,8 +83,12 @@ describe('the chat of a task session', () => {
         },
       ],
     });
-    expect(shape(groups)).toEqual(['user:p', 'steps:r1,b1']);
-    expect(groups[0]).toMatchObject({ kind: 'user', packet: true, delivery: 'delivered' });
+    expect(shape(groups)).toEqual(['user:p', 'steps:r1,b1', 'received:u']);
+    expect(groups[0]).toMatchObject({
+      kind: 'user',
+      packet: { text: '', from: null },
+      delivery: 'delivered',
+    });
   });
 
   it('keeps a failed task tool call as a tool row, and other messages as bubbles', () => {
@@ -100,5 +105,55 @@ describe('the chat of a task session', () => {
   it('knows a task packet by its first lines', () => {
     expect(isTaskPacket('# MB-12 Fix the login\nTask id: abc. Lifecycle: open.')).toBe(true);
     expect(isTaskPacket('# Notes\nSomething')).toBe(false);
+  });
+
+  const reminder = 'You work on this task as one of its sessions. End every turn with report().';
+
+  it("shows the owner's brief, Markdown headings and all, up to the packet's next section", () => {
+    const packet = [
+      '# MB-12 Fix the login',
+      'Task id: t1. Lifecycle: open.',
+      '',
+      '## Brief',
+      'The login fails.',
+      '',
+      '## Steps',
+      '- try it',
+      '',
+      '## State',
+      'Looking.',
+      '',
+      reminder,
+    ].join('\n');
+    expect(packetBrief(packet)).toEqual({
+      text: 'The login fails.\n\n## Steps\n- try it',
+      from: null,
+    });
+  });
+
+  it("shows an agent's brief without its quote markers, from the task that asked", () => {
+    const packet = [
+      '# MB-12.3 Fix the login',
+      'Task id: t1. Lifecycle: open.',
+      'Parent: MB-12 Login',
+      'Requested by: MB-12 Login',
+      '',
+      '## Brief',
+      quotedAgentText('t1-brief', 'a1', 'Fix it.\n\n## State\nnot a section'),
+      '',
+      '## Cards',
+      '- c1 note: Plan — steps',
+      '',
+      reminder,
+    ].join('\n');
+    expect(packetBrief(packet)).toEqual({
+      text: 'Fix it.\n\n## State\nnot a section',
+      from: 'MB-12',
+    });
+  });
+
+  it('shows no brief for a task without one', () => {
+    const packet = ['# MB-1 T', 'Task id: t1. Lifecycle: open.', '', '## Brief', '(no brief)'];
+    expect(packetBrief([...packet, '', reminder].join('\n')).text).toBe('');
   });
 });

@@ -52,7 +52,7 @@
   <button type="button" class="open" onclick={onOpen}>
     {#if tile}
       <span class="top">
-        <ProjectKey projectKey={tile.projectKey} color={tile.color} number={tile.number} />
+        <ProjectKey projectKey={tile.projectKey} color={tile.color} path={tile.path} />
         {#if tile.ref.kind === 'chat'}
           <span class="kind"><Icon icon={MessageSquare} size={12} />Chat</span>
         {/if}

@@ -8,6 +8,7 @@ import {
   GitCli,
   KyselyTransactionRunner,
   NodeFileSystem,
+  NO_TEXT_SEARCH,
   systemClock,
 } from '@modelboard/core';
 import { AgentId } from '@modelboard/shared';
@@ -52,9 +53,12 @@ const main = async (): Promise<void> => {
     release: config.releaseDir,
     repos: createRepositories(db, logger),
     tx: new KyselyTransactionRunner(database, logger),
-    fs: new NodeFileSystem(config.homeDir),
-    github: new CachedGithub(new GhCliGithub(config.ghBin)),
-    git: new GitCli(),
+    io: {
+      fs: new NodeFileSystem(config.homeDir),
+      github: new CachedGithub(new GhCliGithub(config.ghBin)),
+      git: new GitCli(),
+      textSearch: NO_TEXT_SEARCH,
+    },
     runtime: new ClaudeAgentSdkRuntime({
       claudeBin: config.claudeBin,
       homeDir: config.homeDir,
@@ -65,6 +69,7 @@ const main = async (): Promise<void> => {
     logger,
     idleTimeoutMs: config.idleTimeoutMs,
     defaultConfigDir: config.defaultClaudeConfigDir,
+    runnerModeFile: config.runnerModeFile,
   });
 
   const stop = (signal: string): void => {

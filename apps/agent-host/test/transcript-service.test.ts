@@ -5,6 +5,7 @@ import {
   createDatabase,
   createRepositories,
   KyselyTransactionRunner,
+  localIoDeps,
   makeUseCases,
   NO_QUOTA,
   NO_GIT,
@@ -68,13 +69,15 @@ beforeEach(async () => {
     clock: systemClock,
     events: { publish: () => undefined },
     boardEvents: { publishBoard: () => undefined },
-    fs: new NodeFileSystem(home),
-    textSearch: NO_TEXT_SEARCH,
+    ...localIoDeps(repos, {
+      fs: new NodeFileSystem(home),
+      git: NO_GIT,
+      github: NO_GITHUB,
+      textSearch: NO_TEXT_SEARCH,
+    }),
     accounts: { list: () => Promise.resolve([]), configDir: () => Promise.resolve(home) },
     quota: NO_QUOTA,
-    github: NO_GITHUB,
     transcripts: NO_TRANSCRIPTS,
-    git: NO_GIT,
   });
   const { project } = await useCases.projects.openProject({
     id: newProjectId(),

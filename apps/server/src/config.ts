@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { defaultSocketPath, isPostgresUrl } from '@modelboard/core';
+import { defaultSocketPath, isPostgresUrl, secretKeyFilePath } from '@modelboard/core';
 import type { DatabaseConfig } from '@modelboard/core';
 import { FALLBACK_MODELS, untildify } from '@modelboard/shared';
 import type { ModelOption } from '@modelboard/shared';
@@ -39,6 +39,7 @@ const EnvSchema = z.object({
   GH_BIN: optionalString,
   /** The contact URL a push service sees in VAPID requests (`mailto:` or `https:`). */
   PUSH_SUBJECT: optionalString,
+  MODELBOARD_SECRET_KEY_FILE: optionalString,
   RG_BIN: optionalString,
   AGENT_HOST_SOCKET: optionalString,
   XDG_RUNTIME_DIR: optionalString,
@@ -54,12 +55,27 @@ export interface Config {
   host: string;
   /** `DATABASE_URL` when set, else the SQLite file `DATABASE_PATH`. */
   database: DatabaseConfig;
+  /**
+   * The SQLite database's folder (else the data folder under XDG_DATA_HOME): where a machine's
+   * move to this hub is staged.
+   */
+  dataDir: string;
+  /**
+   * As a machine on SQLite: the file whose presence puts this instance in runner mode, beside the
+   * database (the agent host reads the same one). Null on PostgreSQL, which never runs as one.
+   */
+  runnerModeFile: string | null;
   staticDir: string | undefined;
   logLevel: string;
   nodeEnv: 'development' | 'production' | 'test';
   authMode: AuthMode;
   /** Password hash and session secret (auth.json, mode 0600). */
   authFile: string;
+  /**
+   * The master key for stored secrets (secret.key). Beside auth.json, not beside the database, so a
+   * database backup does not hold the key.
+   */
+  secretKeyFile: string;
   /** As a hub: the machines paired with this instance (paired-machines.json, mode 0600). */
   pairedMachinesFile: string;
   /** As a machine: the hub this instance is paired with (hub-link.json, mode 0600). */
@@ -96,13 +112,41 @@ export interface Config {
 
 const nonEmpty = (v: string | undefined): string | undefined => (v === '' ? undefined : v);
 
-/** `$XDG_CONFIG_HOME/modelboard/<name>`, default `~/.config/modelboard/<name>`. */
-const configFilePath = (env: NodeJS.ProcessEnv, name: string): string =>
-  join(nonEmpty(env['XDG_CONFIG_HOME']) ?? join(homedir(), '.config'), 'modelboard', name);
+/** `$XDG_CONFIG_HOME/modelboard`, default `~/.config/modelboard`. */
+const configDir = (env: NodeJS.ProcessEnv): string =>
+  join(nonEmpty(env['XDG_CONFIG_HOME']) ?? join(homedir(), '.config'), 'modelboard');
+
+const configFilePath = (env: NodeJS.ProcessEnv, name: string): string => join(configDir(env), name);
 
 export const authFilePath = (env: NodeJS.ProcessEnv): string => configFilePath(env, 'auth.json');
 
 export const hubLinkPath = (env: NodeJS.ProcessEnv): string => configFilePath(env, 'hub-link.json');
+
+/**
+ * Where an instance keeps its machine pairings. An instance without auth is a throwaway one: it
+ * keeps them beside its SQLite database, so it never holds the installed instance's machines'
+ * credentials or dials its hub as the same machine.
+ */
+const machineFiles = (
+  env: NodeJS.ProcessEnv,
+  authMode: AuthMode,
+  database: DatabaseConfig,
+): Pick<Config, 'pairedMachinesFile' | 'hubLinkFile'> => {
+  if (authMode !== 'disabled') {
+    return {
+      pairedMachinesFile: configFilePath(env, 'paired-machines.json'),
+      hubLinkFile: hubLinkPath(env),
+    };
+  }
+  const dir =
+    database.dialect === 'sqlite'
+      ? dirname(database.path)
+      : join(configDir(env), 'unauthenticated');
+  return {
+    pairedMachinesFile: join(dir, 'paired-machines.json'),
+    hubLinkFile: join(dir, 'hub-link.json'),
+  };
+};
 
 export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
   const parsed = EnvSchema.safeParse(env);
@@ -125,17 +169,23 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     mkdirSync(dirname(path), { recursive: true });
     database = { dialect: 'sqlite', path };
   }
+  const dataDir =
+    database.dialect === 'sqlite'
+      ? dirname(database.path)
+      : join(e.XDG_DATA_HOME ?? join(home, '.local/share'), 'modelboard');
   return {
     port: e.PORT,
     host: e.HOST,
     database,
+    dataDir,
+    runnerModeFile: database.dialect === 'sqlite' ? join(dataDir, 'runner-mode') : null,
     staticDir: e.STATIC_DIR ? resolve(e.STATIC_DIR) : undefined,
     logLevel: e.LOG_LEVEL,
     nodeEnv: e.NODE_ENV,
     authMode: e.AUTH_MODE,
     authFile: authFilePath(env),
-    pairedMachinesFile: configFilePath(env, 'paired-machines.json'),
-    hubLinkFile: hubLinkPath(env),
+    secretKeyFile: secretKeyFilePath(env),
+    ...machineFiles(env, e.AUTH_MODE, database),
     homeDir: home,
     claudeAccountCmd: untildify(e.CLAUDE_ACCOUNT_CMD ?? '~/.local/bin/claude-account', home),
     claudeBin: e.CLAUDE_BIN ? untildify(e.CLAUDE_BIN, home) : 'claude',

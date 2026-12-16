@@ -70,14 +70,6 @@ export class BoardSlotsStore {
     return this.place(ref, firstEmptySlot(this.slots));
   }
 
-  /** `to` takes `from`'s slot, or `from` just leaves when `to` has one. */
-  handOver(from: BoardSlotRef, to: BoardSlotRef): void {
-    const index = this.slotOf(from);
-    if (index === null) return;
-    this.remove(from);
-    if (!this.isPinned(to)) this.place(to, index);
-  }
-
   remove(ref: BoardSlotRef): void {
     this.#writes.push({ kind: 'remove', ref });
   }

@@ -3,11 +3,13 @@ import type {
   AgentId,
   EntryId,
   MessageId,
+  MessageSource,
   PermissionRequestId,
   Timestamp,
 } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
 import { formatCost, formatElapsed, formatTokens, isCacheExpired } from './usage.ts';
+import { writtenTaskIds } from './boardWrites.ts';
 import { PROVISIONAL_SEQ_MIN } from '@modelboard/shared';
 import {
   groupTranscript,
@@ -171,13 +173,76 @@ describe('groupTranscript', () => {
     ]);
   });
 
-  it('shows a message sent into the running turn where it stands, delivered', () => {
-    const entries = [user('u1'), tool('r1', 'Read'), user('u2', 'u2', true), text('a1')];
-    expect(shape(groupTranscript({ entries }))).toEqual([
+  it('shows messages the session file holds in place, though no turn result ended their turn', () => {
+    // A local command (a model change, a command typed in Claude Code) is a user line with no
+    // turn of Modelboard's; the owner's next message and its reply follow it.
+    const filed = (id: string) => ({ ...user(id), inFile: true }) as AgentEntry;
+    const entries = [user('u1'), text('a1'), done('d1'), filed('cmd'), filed('u2'), text('a2')];
+    expect(shape(groupTranscript({ entries: [...entries, done('d2')] }))).toEqual([
+      'user:u1:delivered',
+      'text:a1',
+      'user:cmd:delivered',
+      'user:u2:delivered',
+      'text:a2',
+    ]);
+  });
+
+  it('shows a message that joined the prompt opening the turn as delivered, in place', () => {
+    // A task start: the packet and the owner's message go to the model as one prompt.
+    const start = [user('packet'), { ...user('owner'), joinsPrompt: true }, text('a1')];
+    expect(shape(groupTranscript({ entries: start }))).toEqual([
+      'user:packet:delivered',
+      'user:owner:delivered',
+      'text:a1',
+    ]);
+    // The turn ends with nothing waiting: the next message opens a turn of its own.
+    const next = [...start, done('d1'), user('u2')];
+    expect(shape(groupTranscript({ entries: next }))).toEqual([
+      'user:packet:delivered',
+      'user:owner:delivered',
+      'text:a1',
+      'user:u2:delivered',
+    ]);
+  });
+
+  it('shows a message sent into the running turn last until the turn takes it in', () => {
+    const sent = (awaitingStep: boolean): AgentEntry => ({
+      ...base('u2'),
+      kind: 'user_message',
+      text: 'u2',
+      source: 'user',
+      attachments: [],
+      pickup: null,
+      handoff: false,
+      manualHandoff: false,
+      midTurn: true,
+      awaitingStep,
+    });
+    const waiting = [user('u1'), tool('r1', 'Read'), sent(true), text('a1'), tool('r2', 'Bash')];
+    expect(shape(groupTranscript({ entries: waiting }))).toEqual([
       'user:u1:delivered',
       'steps:Read 1 file',
-      'user:u2:delivered',
       'text:a1',
+      'steps:Ran 1 command',
+      'user:u2:next_step',
+    ]);
+    // The host moves it to where the turn took it in.
+    const taken = [user('u1'), tool('r1', 'Read'), text('a1'), tool('r2', 'Bash')];
+    taken.push(sent(false), text('a2'));
+    expect(shape(groupTranscript({ entries: taken }))).toEqual([
+      'user:u1:delivered',
+      'steps:Read 1 file',
+      'text:a1',
+      'steps:Ran 1 command',
+      'user:u2:delivered',
+      'text:a2',
+    ]);
+    // A turn that ended before taking it in: it shows after the turn, and holds no later turn.
+    const stopped = [...waiting, done('d1'), user('u3'), text('a3')];
+    expect(shape(groupTranscript({ entries: stopped })).slice(-3)).toEqual([
+      'user:u2:delivered',
+      'user:u3:delivered',
+      'text:a3',
     ]);
   });
 
@@ -254,6 +319,21 @@ describe('board items a turn wrote', () => {
       ? { text: 'Not written', isError: true }
       : { text: JSON.stringify({ itemId: result.itemId, kind: result.kind }), isError: false },
   });
+  /** The same call with today's name and fields. */
+  const resource = (...args: Parameters<typeof board>): AgentEntry => {
+    const entry = board(...args) as Extract<AgentEntry, { kind: 'tool_call' }>;
+    const rename = (o: unknown) =>
+      JSON.parse(JSON.stringify(o).replace('"itemId"', '"resourceId"')) as object;
+    return {
+      ...entry,
+      name: entry.name.replace('__board_', '__resource_'),
+      input: rename(entry.input),
+      result: entry.result && {
+        ...entry.result,
+        text: entry.result.text.replace('"itemId"', '"resourceId"'),
+      },
+    };
+  };
   const written = (groups: TranscriptGroup[]) =>
     groups.flatMap((g) => (g.kind === 'written' ? [g.items] : []));
 
@@ -272,8 +352,13 @@ describe('board items a turn wrote', () => {
         ),
         board('m1', 'update', { itemId: itemId(1), rect: { x: 4 } }, { kind: 'note' }),
         board('e1', 'update', { itemId: itemId(1), edits: [] }, { kind: 'note' }),
-        board('w2', 'update', { itemId: itemId(2), data: { text: 'Shopping' } }, { kind: 'note' }),
-        board(
+        resource(
+          'w2',
+          'update',
+          { itemId: itemId(2), data: { text: 'Shopping' } },
+          { kind: 'note' },
+        ),
+        resource(
           'c3',
           'create',
           { kind: 'note', data: { text: 'Scratch' } },
@@ -282,7 +367,7 @@ describe('board items a turn wrote', () => {
             kind: 'note',
           },
         ),
-        board('d3', 'delete', { itemId: itemId(3) }),
+        resource('d3', 'delete', { itemId: itemId(3) }),
         board('c4', 'create', { kind: 'note', data: { text: 'Bad' } }, { error: true }),
         board('m5', 'update', { itemId: itemId(5), rect: { x: 1 } }, { kind: 'note' }),
         text('t1'),
@@ -304,11 +389,44 @@ describe('board items a turn wrote', () => {
     ]);
     expect(written(groups)).toEqual([
       [
-        { itemId: itemId(1), kind: 'note', title: 'Plan' },
-        { itemId: itemId(2), kind: 'note', title: 'Shopping' },
+        { itemId: itemId(1), kind: 'note', title: 'Plan', taskId: null },
+        { itemId: itemId(2), kind: 'note', title: 'Shopping', taskId: null },
       ],
-      [{ itemId: itemId(1), kind: 'note', title: 'Plan v2' }],
+      [{ itemId: itemId(1), kind: 'note', title: 'Plan v2', taskId: null }],
     ]);
+  });
+
+  it('keeps the task each resource went to, from the create through later updates', () => {
+    const taskId = '00000000-0000-4000-8000-000000000201';
+    const call = (id: string, name: string, input: object, answer: object): AgentEntry => ({
+      ...base(id),
+      kind: 'tool_call',
+      toolUseId: `use-${id}`,
+      name: `mcp__modelboard__${name}`,
+      input,
+      parentToolUseId: null,
+      subagent: null,
+      result: { text: JSON.stringify(answer), isError: false },
+    });
+    const image = { kind: 'image', data: { path: 'shots/a.png' } };
+    const entries = [
+      user('u1'),
+      call('c1', 'resource_create', image, { resourceId: itemId(1), kind: 'image', taskId }),
+      call('c2', 'card_create', image, { cardId: itemId(2), kind: 'image', taskId }),
+      call('c3', 'resource_create', image, { resourceId: itemId(3), kind: 'image', taskId }),
+      call('u3', 'resource_update', { resourceId: itemId(3), data: { caption: 'B' } }, {}),
+      call('d2', 'resource_delete', { resourceId: itemId(2) }, { deleted: true }),
+      call('u4', 'resource_update', { resourceId: itemId(4), data: { text: 'x' } }, {}),
+      text('t1'),
+    ];
+    expect(written(groupTranscript({ entries }))).toEqual([
+      [
+        { itemId: itemId(1), kind: 'image', title: null, taskId },
+        { itemId: itemId(3), kind: 'image', title: null, taskId },
+        { itemId: itemId(4), kind: null, title: null, taskId: null },
+      ],
+    ]);
+    expect(writtenTaskIds(entries)).toEqual([taskId]);
   });
 });
 
@@ -385,6 +503,47 @@ describe('rekeyEntries', () => {
       ['r1', 3],
       ['r2', 9],
     ]);
+  });
+});
+
+describe('messages from other agents', () => {
+  it('fold as received messages with their sender and without quote markers', () => {
+    const fromAgent = (id: string, body: string, source: MessageSource): AgentEntry => ({
+      ...(user(id, body) as Extract<AgentEntry, { kind: 'user_message' }>),
+      source,
+    });
+    const other = '00000000-0000-4000-8000-000000000002' as AgentId;
+    const peer: MessageSource = {
+      agentId: other,
+      peer: { machineId: 'm2', machineName: 'Studio', title: 'Builder' },
+    };
+    const groups = groupTranscript({
+      entries: [
+        user('mine', 'Ship it'),
+        done('d1'),
+        fromAgent(
+          'p',
+          '[agent message x1 start: from the agent "Lead" on this computer.]\nBuilt on main.\n[agent message x1 end]',
+          peer,
+        ),
+        done('d2'),
+        fromAgent(
+          'u',
+          'Updates on sub-tasks of your task:\n- MB-40.53 "Fix the login": done: merged\n\nRead one with task_read.',
+          { agentId: other, agentSend: true },
+        ),
+        done('d3'),
+      ],
+    });
+    expect(groups.map((g) => g.kind)).toEqual(['user', 'received', 'received']);
+    expect(groups[0]).toMatchObject({ kind: 'user', text: 'Ship it', source: 'user' });
+    expect(groups[1]).toMatchObject({ text: 'Built on main.', from: null, source: peer });
+    expect(groups[2]).toMatchObject({
+      text: expect.stringContaining('- MB-40.53 "Fix the login": done: merged') as unknown,
+      from: 'MB-40.53 Fix the login',
+      at: createdAt,
+      delivery: 'delivered',
+    });
   });
 });
 

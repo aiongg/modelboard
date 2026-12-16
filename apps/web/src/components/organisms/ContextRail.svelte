@@ -1,7 +1,9 @@
 <script lang="ts">
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import MessageSquareX from '@lucide/svelte/icons/message-square-x';
   import Plus from '@lucide/svelte/icons/plus';
+  import type { TaskId } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
   import { taskState } from '../../lib/core/statusState.ts';
   import { cardIcon } from '../../railCards/registry.ts';
@@ -9,22 +11,29 @@
   import IconButton from '../atoms/IconButton.svelte';
   import ProjectKey from '../atoms/ProjectKey.svelte';
   import StatusIcon from '../atoms/StatusIcon.svelte';
-  import type { ContextRailActions, ContextRailView, RailChatRow, RailTaskRow } from '../types.ts';
+  import RailCatchup from '../molecules/RailCatchup.svelte';
+  import type {
+    ContextRailActions,
+    ContextRailView,
+    MenuRow,
+    RailChatRow,
+    RailTaskRow,
+  } from '../types.ts';
 
   /**
-   * The task view's context rail, top to bottom: Chats, Sub-tasks, and Notes, files and links.
-   * ("Since you were here" goes above Chats once the catch-up text exists.) Something opened from
-   * it (or from the chat) replaces the overview under a slim back row.
+   * The task view's context rail, top to bottom: Catch-up, Chats, Sub-tasks, Resources, and
+   * Task (pin, rename, close, merge…; a row with a form opens it in place under the row).
+   * Something opened from it (or from the chat) replaces the overview under a slim back row.
    */
   interface Props {
     view: ContextRailView;
     actions: ContextRailActions;
+    /** The Task section's rows; none: no section. */
+    taskRows?: readonly MenuRow[];
     /** What shows in place of the overview; absent: the overview. */
     content?: Snippet | undefined;
     /** The shown content's name, on the back row. */
     contentTitle?: string;
-    /** At the back row's end, e.g. "Open" for a sub-task. */
-    contentAction?: Snippet | undefined;
     onBack: () => void;
     /** Small screens: every tap target is 48px high. */
     compact?: boolean;
@@ -33,9 +42,9 @@
   let {
     view,
     actions,
+    taskRows = [],
     content,
     contentTitle = '',
-    contentAction,
     onBack,
     compact = false,
   }: Props = $props();
@@ -44,6 +53,8 @@
   let doneOpen = $state(false);
   let addingSubTask = $state(false);
   let subTaskTitle = $state('');
+  /** The Task row whose form shows under it. */
+  let openTaskRow = $state<string | null>(null);
 
   function addSubTask() {
     const title = subTaskTitle.trim();
@@ -62,7 +73,7 @@
       actions.onOpen({ kind: 'task', taskId: row.id });
     }}
   >
-    <ProjectKey projectKey={row.projectKey} color={row.color} number={row.number} />
+    <ProjectKey projectKey={row.projectKey} color={row.color} path={row.path} />
     <span class="row-title">{row.title}</span>
     <span class="age">{row.age}</span>
     <StatusIcon state={taskState(row.status)} />
@@ -75,12 +86,22 @@
   </h3>
 {/snippet}
 
-{#snippet chatRow(chat: RailChatRow, open: () => void)}
-  <button type="button" class="row" class:current={chat.current} onclick={open}>
-    <span class="row-title">{chat.title}</span>
-    <span class="age">{chat.age}</span>
-    <StatusIcon state={chat.state} />
-  </button>
+{#snippet chatRow(chat: RailChatRow, open: () => void, close?: () => void)}
+  {#snippet line()}
+    <button type="button" class="row" class:current={chat.current} onclick={open}>
+      <span class="row-title">{chat.title}</span>
+      <span class="age">{chat.age}</span>
+      <StatusIcon state={chat.state} label={chat.label} />
+    </button>
+  {/snippet}
+  {#if close}
+    <div class="chat-line">
+      {@render line()}
+      <IconButton icon={MessageSquareX} label="Close chat" size="sm" onclick={close} />
+    </div>
+  {:else}
+    {@render line()}
+  {/if}
 {/snippet}
 
 <div class="rail" class:compact data-scroll-region>
@@ -88,11 +109,20 @@
     <div class="back-row">
       <IconButton icon={ArrowLeft} label="Back in the rail" size="sm" onclick={onBack} />
       <span class="back-title">{contentTitle}</span>
-      {#if contentAction}{@render contentAction()}{/if}
     </div>
     <div class="content">{@render content()}</div>
   {:else}
     <div class="overview">
+      {#if view.catchup}
+        <RailCatchup
+          view={view.catchup}
+          linkTask={actions.linkTask}
+          onRefresh={actions.onRefreshCatchup}
+          onOpenTask={(taskId: TaskId) => {
+            actions.onOpen({ kind: 'task', taskId });
+          }}
+        />
+      {/if}
       <section>
         <div class="section-head">
           {@render heading('Chats', view.chats.length)}
@@ -104,9 +134,15 @@
         </div>
         <div class="list">
           {#each view.chats as chat (chat.id)}
-            {@render chatRow(chat, () => {
-              actions.onOpenChat(chat.id);
-            })}
+            {@render chatRow(
+              chat,
+              () => {
+                actions.onOpenChat(chat.id);
+              },
+              () => {
+                actions.onCloseChat(chat.id);
+              },
+            )}
           {/each}
           {#if view.chats.length === 0}
             <p class="muted small">{view.loading ? 'Loading…' : 'No chats yet.'}</p>
@@ -207,7 +243,7 @@
 
       <section>
         <div class="section-head">
-          {@render heading('Notes, files and links', view.items.length)}
+          {@render heading('Resources', view.items.length)}
           {#if view.open}
             <button type="button" class="add-note" onclick={actions.onAddNote}>
               <Icon icon={Plus} size={14} /> Add
@@ -235,6 +271,36 @@
           <p class="muted small">{view.loading ? 'Loading…' : 'Nothing yet.'}</p>
         {/if}
       </section>
+
+      {#if taskRows.length > 0}
+        <section>
+          {@render heading('Task')}
+          <div class="list">
+            {#each taskRows as row (row.id)}
+              {@const form = row.submenu}
+              <button
+                type="button"
+                class="row action"
+                aria-expanded={form ? openTaskRow === row.id : undefined}
+                onclick={() => {
+                  if (form) openTaskRow = openTaskRow === row.id ? null : row.id;
+                  else row.onSelect?.();
+                }}
+              >
+                <span class="kind"><Icon icon={row.icon} size={18} /></span>
+                <span class="row-title">{row.label}</span>
+              </button>
+              {#if form && openTaskRow === row.id}
+                <div class="row-form">
+                  {@render form(() => {
+                    openTaskRow = null;
+                  })}
+                </div>
+              {/if}
+            {/each}
+          </div>
+        </section>
+      {/if}
     </div>
   {/if}
 </div>
@@ -306,6 +372,16 @@
     margin: 0;
   }
 
+  .chat-line {
+    display: flex;
+    align-items: center;
+  }
+
+  .chat-line .row {
+    flex: 1;
+    min-width: 0;
+  }
+
   .row.current {
     background: var(--color-surface-hover);
     font-weight: var(--weight-medium);
@@ -355,6 +431,16 @@
 
   .group {
     color: var(--color-ink-muted);
+  }
+
+  .row.action {
+    min-height: max(40px, var(--touch-min, 0px));
+  }
+
+  .row-form {
+    margin: 0 0 var(--space-2);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
   }
 
   .chevron {

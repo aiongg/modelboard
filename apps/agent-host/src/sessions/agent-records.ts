@@ -7,10 +7,12 @@ import type {
   AgentId,
   AgentRuntimeFields,
   AgentStatus,
+  ConfigChange,
   EntryId,
   Timestamp,
   ProjectId,
 } from '@modelboard/shared';
+import { configChangeText } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { EntryContent } from '../runtime/agent-runtime.ts';
 import { LIVE_TAIL_MAX, LiveTail } from './live-tail.ts';
@@ -20,6 +22,8 @@ import { mergeTranscript, toTranscriptMark } from './transcript-merge.ts';
 
 /** The entries stored as marks: what Claude's session files lack. */
 export type MarkContent = Extract<EntryContent, { kind: MarkKind }>;
+
+export type UserMessageMark = Extract<MarkContent, { kind: 'user_message' }>;
 
 /** A mark's kind-specific fields, as stored. */
 const markData = (mark: MarkContent): Record<string, unknown> => {
@@ -182,13 +186,54 @@ export class AgentRecords {
     });
   }
 
+  /**
+   * Stores the user messages `find` returns, which a running turn has just taken in, and moves
+   * them after everything published so far: they show where the turn took them in. `find` runs
+   * in write order, so entries published after this call follow the messages. `anchor`: marks
+   * written next follow the last of them.
+   */
+  takeIn(
+    id: AgentId,
+    find: () => Promise<readonly UserMessageMark[]>,
+    options: { anchor?: boolean } = {},
+  ): Promise<void> {
+    return this.serial(id, async () => {
+      const marks = await find();
+      const last = marks.at(-1);
+      if (!last) return;
+      if (options.anchor === true) this.setAnchor(id, { afterEntryId: last.id });
+      const projectId = await this.#projectOf(id);
+      for (const mark of marks) {
+        const stored = await this.#repos.marks.update(mark.id, { data: markData(mark) });
+        if (!stored) continue;
+        const draft: AgentEntryDraft = { ...mark, agentId: id, createdAt: stored.createdAt };
+        const tail = this.#tails.get(id);
+        const entry = tail
+          ? tail.move(draft)
+          : { ...draft, seq: await this.#finalSeq(id, mark.id, null) };
+        this.#events.publish(projectId, { type: 'agent.entry', entry });
+      }
+    });
+  }
+
   notice(id: AgentId, text: string): Promise<AgentEntry> {
     return this.writeMark(id, { id: crypto.randomUUID() as EntryId, kind: 'notice', text });
   }
 
+  /** The line about a model or effort change. */
+  configNotice(id: AgentId, config: ConfigChange): Promise<AgentEntry> {
+    return this.writeMark(id, {
+      id: crypto.randomUUID() as EntryId,
+      kind: 'notice',
+      text: configChangeText(config),
+      config,
+    });
+  }
+
   /**
    * The messages went to Claude as one prompt line with uuid `lineUuid`, in order, each from
-   * its `blockIndex` up to the next one's. Marks written next follow that line.
+   * its `blockIndex` up to the next one's. Marks written next follow that line. The messages
+   * after the first are published again: they joined its prompt (`joinsPrompt`).
    */
   placeUserMessages(
     id: AgentId,
@@ -200,6 +245,19 @@ export class AgentRecords {
         messages.map((m) => this.#repos.marks.setClaudeRef(m.id, lineUuid, m.blockIndex)),
       );
       this.setAnchor(id, { afterEntryId: lineUuid });
+      const joined = messages.filter((m) => m.id !== lineUuid);
+      if (joined.length === 0) return;
+      const projectId = await this.#projectOf(id);
+      for (const { id: entryId } of joined) {
+        const mark = await this.#repos.marks.findById(entryId);
+        if (!mark) continue;
+        const draft = toTranscriptMark(mark).entry;
+        const tail = this.#tails.get(id);
+        const entry = tail
+          ? tail.put(draft).entry
+          : { ...draft, seq: await this.#finalSeq(id, entryId, null) };
+        this.#events.publish(projectId, { type: 'agent.entry', entry });
+      }
     });
   }
 
@@ -255,11 +313,22 @@ export class AgentRecords {
     return this.updateRuntime(id, () => ({ status }));
   }
 
-  /** Stores a generated title unless the agent was renamed, and publishes the agent if so. */
+  /**
+   * Stores a generated title unless the agent was renamed, and publishes the agent if so. The
+   * agent's task takes it too while the task still has the default title.
+   */
   setTitleIfDefault(id: AgentId, title: string): Promise<void> {
     return this.serial(id, async () => {
       const agent = await this.#repos.agents.setTitleIfDefault(id, title, this.#clock.now());
-      if (agent) this.#events.publish(agent.projectId, { type: 'agent.upserted', agent });
+      if (!agent) return;
+      this.#events.publish(agent.projectId, { type: 'agent.upserted', agent });
+      if (!agent.taskId) return;
+      const task = await this.#repos.tasks.setTitleIfDefault(
+        agent.taskId,
+        title,
+        this.#clock.now(),
+      );
+      if (task) this.#events.publish(task.projectId, { type: 'task.upserted', task });
     });
   }
 
@@ -276,7 +345,10 @@ export class AgentRecords {
     const marks = await this.#repos.marks.listByAgent(id);
     const merged = mergeTranscript({
       agentId: id,
-      bands: session.ordinal === null ? [] : [{ ordinal: session.ordinal, file: session.index }],
+      bands:
+        session.ordinal === null
+          ? []
+          : [{ ordinal: session.ordinal, file: session.index, copiedBytes: session.copiedBytes }],
       marks: marks.map(toTranscriptMark),
     });
     const seq = merged.find((e) => e.id === entryId)?.seq;

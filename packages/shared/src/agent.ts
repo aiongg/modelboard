@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AgentId, ItemId, ProjectId, TaskId } from './ids.ts';
+import { AgentId, EntryId, ItemId, ProjectId, RewindId, TaskId } from './ids.ts';
 import { Timestamp } from './timestamps.ts';
 
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
@@ -31,6 +31,8 @@ export type AccountName = z.infer<typeof AccountName>;
 export const AGENT_TITLE_MAX = 200;
 export const AgentTitle = z.string().trim().min(1).max(AGENT_TITLE_MAX);
 export const DEFAULT_AGENT_TITLE = 'New agent';
+/** A task started from a message, until its chat's generated title replaces it. */
+export const DEFAULT_TASK_TITLE = 'New task';
 
 export const PICKUP_SUFFIX = ' (cont.)';
 
@@ -39,6 +41,12 @@ export const pickupTitle = (title: string): string => {
   if (title === DEFAULT_AGENT_TITLE || title.endsWith(PICKUP_SUFFIX)) return title;
   return title.slice(0, AGENT_TITLE_MAX - PICKUP_SUFFIX.length).trimEnd() + PICKUP_SUFFIX;
 };
+
+const FORK_SUFFIX = ' (fork)';
+
+/** A fork's title: the original's with ` (fork)`, cut to fit. */
+export const forkTitle = (title: string): string =>
+  title.slice(0, AGENT_TITLE_MAX - FORK_SUFFIX.length).trimEnd() + FORK_SUFFIX;
 
 const TokenCount = z.number().int().min(0);
 
@@ -87,11 +95,74 @@ export const AgentPendingPickup = z.object({
   /** The old chat's window at pickup; null when it had none. */
   itemId: ItemId.nullable(),
   title: z.string(),
+  /**
+   * The note a fork's first message carries (`Agent.forkedFrom`): the chat does not wait for a
+   * Continue. Defaults to false because workers on an earlier release send agents without it.
+   */
+  fork: z.boolean().default(false),
 });
 export type AgentPendingPickup = z.infer<typeof AgentPendingPickup>;
 
+/**
+ * The chat and message a fork was made from: it holds that chat's conversation up to just
+ * before the message.
+ */
+export const AgentForkedFrom = z.object({
+  agentId: AgentId,
+  /** The owner's message the fork was made before. */
+  entryId: EntryId,
+  /** The original chat's title at the fork. */
+  title: z.string(),
+  /** When that message was sent. */
+  at: Timestamp,
+});
+export type AgentForkedFrom = z.infer<typeof AgentForkedFrom>;
+
+/**
+ * A rewind of the chat to one of the owner's messages: that message and everything after it left
+ * the conversation. Entries from `fromSeq` up to session band `untilOrdinal` are not shown, nor
+ * the first `copiedBytes` of that band's file, which repeat the conversation kept.
+ */
+export const AgentRewind = z.object({
+  id: RewindId,
+  /** The owner's message rewound to. */
+  entryId: EntryId,
+  /** The first transcript position dropped: that message's line. */
+  fromSeq: z.number().int().nonnegative(),
+  /** The session band the conversation continues in. */
+  untilOrdinal: z.number().int().positive(),
+  /** Bytes at the start of band `untilOrdinal`'s file copied from the conversation kept. */
+  copiedBytes: z.number().int().nonnegative(),
+  at: Timestamp,
+});
+export type AgentRewind = z.infer<typeof AgentRewind>;
+
 /** What a session does on its task, e.g. `implementer` or `reviewer`. */
 export const SessionRole = z.string().trim().min(1).max(64);
+
+export const BACKGROUND_TASK_KINDS = ['agent', 'shell', 'monitor', 'other'] as const;
+export const BackgroundTaskKind = z.enum(BACKGROUND_TASK_KINDS);
+export type BackgroundTaskKind = z.infer<typeof BackgroundTaskKind>;
+
+/**
+ * A background task of the agent's live session: a sub-agent, shell command or monitor.
+ * `description` is empty when the session reported only the task's id.
+ */
+export const BackgroundTask = z.object({
+  taskId: z.string().min(1),
+  kind: BackgroundTaskKind.catch('other'),
+  description: z.string(),
+  startedAt: Timestamp,
+  /** The tool call that started it, when known: its step in the transcript. */
+  toolUseId: z.string().min(1).nullable().default(null),
+  /** A one-line status the session reports for a sub-agent; empty before it sends one. */
+  summary: z.string().default(''),
+  /** The sub-agent's latest tool, e.g. `Bash`. Workers of earlier releases send none. */
+  lastToolName: z.string().min(1).nullable().default(null),
+  /** Tool calls the sub-agent has made so far. */
+  toolUses: z.number().int().min(0).default(0),
+});
+export type BackgroundTask = z.infer<typeof BackgroundTask>;
 
 export const Agent = z.object({
   id: AgentId,
@@ -116,6 +187,18 @@ export const Agent = z.object({
    * Defaults to null because workers on an earlier release send agents without it.
    */
   turnStartedAt: Timestamp.nullable().default(null),
+  /**
+   * Background jobs of the agent's live session still running (shell commands, sub-agents,
+   * monitors). An idle agent with some is working. Defaults to 0 because workers on an earlier
+   * release send agents without it.
+   */
+  backgroundJobs: z.number().int().nonnegative().default(0),
+  /**
+   * The background jobs with what is known of each, oldest first. It may hold fewer than
+   * `backgroundJobs` (jobs it lacks show without details), and means nothing while that is 0.
+   * Defaults to empty because workers on an earlier release send agents without it.
+   */
+  backgroundTasks: z.array(BackgroundTask).default([]),
   lastActivityAt: Timestamp.nullable(),
   usage: AgentUsage,
   context: AgentContext.nullable(),
@@ -123,6 +206,13 @@ export const Agent = z.object({
   handoff: AgentHandoff.nullable().default(null),
   /** Defaults to null because workers on an earlier release send agents without it. */
   pendingPickup: AgentPendingPickup.nullable().default(null),
+  /** Defaults to null because workers on an earlier release send agents without it. */
+  forkedFrom: AgentForkedFrom.nullable().default(null),
+  /**
+   * The chat's rewinds, oldest first. Defaults to empty because workers on an earlier release
+   * send agents without it.
+   */
+  rewinds: z.array(AgentRewind).default([]),
   /**
    * When the owner closed this chat: it leaves the lists, peers and automatic handoffs until a
    * message reopens it. Defaults to null because workers on an earlier release send agents
@@ -149,11 +239,21 @@ export type AgentRuntimeFields = Pick<
   | 'claudeSessionId'
   | 'status'
   | 'turnStartedAt'
+  | 'backgroundJobs'
+  | 'backgroundTasks'
   | 'lastActivityAt'
   | 'usage'
   | 'context'
   | 'handoff'
 >;
+
+/**
+ * The agent is between turns but its background jobs still run, so it is working. Agents from
+ * earlier releases may lack the count.
+ */
+export const worksInBackground = (
+  agent: Pick<Agent, 'status'> & { readonly backgroundJobs?: number },
+): boolean => agent.status === 'idle' && (agent.backgroundJobs ?? 0) > 0;
 
 /** The agent's current or last turn is a handoff: no other turn started since. */
 export const isHandoffTurn = (agent: Pick<Agent, 'handoff' | 'turnStartedAt'>): boolean =>

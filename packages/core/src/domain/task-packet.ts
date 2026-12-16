@@ -44,18 +44,22 @@ export interface TaskPacketInput {
   handoff: (HandoffData & { author: string | null; cardId: string }) | null;
   /** Said by whoever started the session. */
   note: string | null;
+  /** The task's catch-up text; '' when there is none. */
+  catchup: string;
 }
 
 const PROTOCOL_REMINDER =
-  'You work on this task as one of its sessions. End every turn with exactly one of report() (where ' +
-  'things stand), ask() (you need an answer), close() (done, with evidence cards) or ' +
-  'handoff() (your context is running out). Keep three short notes on the task and update ' +
-  "them as you work: `# Brief` (what is wanted, a few lines; the owner's brief if there is " +
-  'one), `# Plan` (a Markdown checklist, `- [ ]` / `- [x]`, of your steps) and `# Open ' +
-  "questions` (bullets; remove answered ones). Update them with card_update; don't post new " +
-  'versions. Keep each under about 30 lines. Put long documents (reports, research, specs) ' +
-  "in a file in the project's `.thoughts/` folder and attach it as a file card, not as a note. " +
-  'The owner reads on a phone: in notes and reports, use short lines and lists, not tables.';
+  'You work on this task as one of its sessions. Tell the owner in your replies what they ' +
+  'should see or decide; a model writes the task’s catch-up from them. For a decision, give ' +
+  'the context and your recommendation, and the owner answers in the chat. Close ' +
+  'sub-tasks you created when they are done, with the evidence in the summary; close a top-level task only when ' +
+  'the owner asks. Use handoff() when your context runs low. When your reply shows the owner ' +
+  'a file to look at (an image, screenshot, mockup, PDF or report), add it with ' +
+  'resource_create in the same turn rather than only giving its path. Resources are for the ' +
+  'owner: working material goes in files in the ' +
+  "project's `.thoughts/` folder. Put long documents the owner should read there and add " +
+  'them as a file resource. Write concisely without ' +
+  'dropping what matters; the owner reads on a phone: short lines and lists, not tables.';
 
 /** The notes every task keeps (Brief, Plan, Open questions), by their first line. */
 const STANDING_NOTES = ['brief', 'plan', 'open questions'];
@@ -119,6 +123,7 @@ export const composeTaskPacket = (input: TaskPacketInput, forNewSession: boolean
       brief === '' ? '(no brief)' : byAuthor(`${task.id}-brief`, input.briefAuthor, brief),
     ]),
     ...section('State', task.state.trim() === '' ? [] : [task.state]),
+    ...section('Catch-up', input.catchup.trim() === '' ? [] : [input.catchup]),
     ...section(
       'Cards',
       cards.map(

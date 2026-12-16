@@ -12,7 +12,51 @@ import { AskAnswer, AskOption, StallReason, TurnEndKind } from './task.ts';
  * field or message type never changes the meaning of an existing one, and both sides ignore
  * what they do not know.
  */
-export const WORKER_PROTOCOL_VERSION = 5;
+export const WORKER_PROTOCOL_VERSION = 6;
+
+/**
+ * The first protocol version whose workers on a machine in runner mode write task signals to the
+ * outbox, and ask the host whether their task is an open sub-task (`OPEN_SUBTASK_TOOL`).
+ */
+export const RUNNER_SIGNALS_PROTOCOL = 6;
+
+/** The reserved tool name of the worker's request for its task's open sub-task key. */
+export const OPEN_SUBTASK_TOOL = '__open_subtask';
+
+/**
+ * The reserved tool names of MCP proxying. A worker asks the host which upstream tools its agent
+ * may use (`MCP_TOOLS_TOOL`, answered with an `McpToolsReply` as JSON text) and forwards each
+ * call (`MCP_CALL_TOOL`, with `McpCallArgs`). A host that does not know the names answers with
+ * an error, and the worker offers no proxied tools; a worker that does not know them never asks.
+ */
+export const MCP_TOOLS_TOOL = '__mcp_tools';
+export const MCP_CALL_TOOL = '__mcp_call';
+
+/** One tool of an upstream MCP server; `inputSchema` is the upstream JSON Schema, carried as is. */
+export const McpProxiedTool = z.object({
+  name: z.string().min(1),
+  description: z.string().default(''),
+  inputSchema: z.record(z.string(), z.unknown()),
+  annotations: z.record(z.string(), z.unknown()).optional(),
+});
+export type McpProxiedTool = z.infer<typeof McpProxiedTool>;
+
+export const McpProxiedServer = z.object({
+  name: z.string().min(1),
+  instructions: z.string().optional(),
+  tools: z.array(McpProxiedTool),
+});
+export type McpProxiedServer = z.infer<typeof McpProxiedServer>;
+
+export const McpToolsReply = z.object({ servers: z.array(McpProxiedServer).default([]) });
+export type McpToolsReply = z.infer<typeof McpToolsReply>;
+
+export const McpCallArgs = z.object({
+  server: z.string().min(1),
+  tool: z.string().min(1),
+  arguments: z.record(z.string(), z.unknown()).default({}),
+});
+export type McpCallArgs = z.infer<typeof McpCallArgs>;
 
 /**
  * The first protocol version whose workers take messages agents send with `agent_send`
@@ -45,7 +89,7 @@ export const workerPaths = {
     `/worker/permissions/${encodeURIComponent(requestId)}`,
   /** GET: the worker's live tail, as WorkerLiveResponse. Version 1 workers answer 404. */
   live: () => '/worker/live',
-  /** The agent row changed (model, effort, account). */
+  /** The agent row changed (model, effort, account). Body: InternalConfigInput. */
   config: () => '/worker/config',
   /** The agent was stopped (its chat closed): end the turn and the session. */
   stop: () => '/worker/stop',

@@ -21,6 +21,11 @@
     railWidth?: number;
     /** Drag behaviour of the context rail's left edge. */
     railResize?: Attachment<HTMLElement> | undefined;
+    /**
+     * Covers the main column and the rail under the header while set; both stay mounted,
+     * hidden, so their scroll positions and drafts stay.
+     */
+    cover?: Snippet | undefined;
     /** The main column. */
     children: Snippet;
     /** Dialogs and overlay routes. */
@@ -38,6 +43,7 @@
     railShown = false,
     railWidth = 0,
     railResize,
+    cover,
     children,
     overlays,
   }: Props = $props();
@@ -56,13 +62,22 @@
       <header class="header" data-shell-header>{@render header()}</header>
     {/if}
     <div class="body" data-shell-strip>
-      <main class="main">{@render children()}</main>
+      <main class="main" class:covered={cover !== undefined} inert={cover !== undefined}>
+        {@render children()}
+      </main>
       {#if rail && railShown}
-        <aside class="rail" style:width="{railWidth}px" aria-label="Context">
+        <aside
+          class="rail"
+          class:covered={cover !== undefined}
+          inert={cover !== undefined}
+          style:width="{railWidth}px"
+          aria-label="Context"
+        >
           {@render rail()}
           {#if railResize}<ResizeHandle edge="w" attach={railResize} />{/if}
         </aside>
       {/if}
+      {#if cover}<section class="cover">{@render cover()}</section>{/if}
     </div>
   </div>
   {@render overlays?.()}
@@ -124,6 +139,7 @@
   }
 
   .body {
+    position: relative;
     display: flex;
     flex: 1;
     min-height: 0;
@@ -145,5 +161,18 @@
     overflow: auto;
     padding-right: var(--safe-right);
     box-shadow: inset 1px 0 var(--color-border);
+  }
+
+  .covered {
+    visibility: hidden;
+  }
+
+  .cover {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    padding-right: var(--safe-right);
+    background: var(--color-surface);
   }
 </style>

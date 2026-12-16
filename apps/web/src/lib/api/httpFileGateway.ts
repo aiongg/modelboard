@@ -6,13 +6,12 @@ import {
   ListFilesResponse,
   SearchFilesResponse,
 } from '@modelboard/shared';
-import type { MachineRoutes } from '../ports/machines.ts';
 import type { FileGateway } from '../ports/fileGateway.ts';
 import type { HttpClient } from './httpClient.ts';
 
 export const createHttpFileGateway = (
   http: HttpClient,
-  options: { baseUrl?: string; routes?: MachineRoutes } = {},
+  options: { baseUrl?: string } = {},
 ): FileGateway => ({
   stat: (projectId, path) => http.get(apiPaths.projectFiles(projectId, 'stat', path), FileStat),
   async list(projectId, path) {
@@ -28,8 +27,6 @@ export const createHttpFileGateway = (
       SearchFilesResponse,
       signal,
     ),
-  rawUrl: (projectId, path) => {
-    const url = apiPaths.projectFiles(projectId, 'raw', path);
-    return `${options.baseUrl ?? ''}${options.routes?.path(url) ?? url}`;
-  },
+  rawUrl: (projectId, path) =>
+    `${options.baseUrl ?? ''}${apiPaths.projectFiles(projectId, 'raw', path)}`,
 });

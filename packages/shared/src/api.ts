@@ -12,9 +12,11 @@ import { AgentEntry } from './agent-entry.ts';
 import { Board } from './board.ts';
 import { BoardItem, NOTE_TEXT_MAX } from './board-item.ts';
 import { BoardSlot, BoardSlotRef, SlotIndex } from './board-slots.ts';
+import { TaskCatchup, TaskCatchupHead } from './catchup.ts';
 import { FolderOp, FolderTree } from './project-folders.ts';
 import { DirEntry, DirName, FileEntry, ProjectFilePath } from './fs.ts';
 import { withQuery } from './history.ts';
+import { MachineMode, RunnerExportPreview } from './machine-mode.ts';
 import type {
   HistoryChunksParams,
   HistoryConversationsParams,
@@ -23,7 +25,17 @@ import type {
   HistoryUsageParams,
 } from './history.ts';
 import type { AskId, BoardId, PermissionRequestId } from './ids.ts';
-import { AgentId, ItemId, MachineId, MessageId, ProjectId, TaskId } from './ids.ts';
+import {
+  AgentId,
+  EntryId,
+  ItemId,
+  MachineId,
+  MessageId,
+  ProjectId,
+  RewindId,
+  TaskEventId,
+  TaskId,
+} from './ids.ts';
 import { AccountQuota } from './quota.ts';
 import { Timestamp } from './timestamps.ts';
 import { Account, ModelOption, Settings } from './settings.ts';
@@ -55,6 +67,13 @@ export const apiPaths = {
   login: () => '/api/auth/login',
   logout: () => '/api/auth/logout',
   meta: () => '/api/meta',
+  mcpServers: () => '/api/mcp-servers',
+  mcpServer: (id: string) => `/api/mcp-servers/${id}`,
+  mcpServerCheck: (id: string) => `/api/mcp-servers/${id}/check`,
+  mcpOAuthConnect: (id: string) => `/api/mcp-servers/${id}/oauth/connect`,
+  mcpOAuth: (id: string) => `/api/mcp-servers/${id}/oauth`,
+  secrets: () => '/api/secrets',
+  secret: (id: string) => `/api/secrets/${id}`,
   machines: () => '/api/machines',
   machine: (id: MachineId) => `/api/machines/${id}`,
   pairingCodes: () => '/api/pairing-codes',
@@ -92,6 +111,7 @@ export const apiPaths = {
   githubSummary: (projectId: ProjectId) => `/api/projects/${projectId}/github/summary`,
   projects: () => '/api/projects',
   project: (id: ProjectId) => `/api/projects/${id}`,
+  projectsDelete: () => '/api/projects/delete',
   projectBoard: (id: ProjectId) => `/api/projects/${id}/board`,
   projectFiles: (id: ProjectId, op: 'stat' | 'list' | 'content' | 'raw', path: string) =>
     `/api/projects/${id}/files/${op}?path=${encodeURIComponent(path)}`,
@@ -136,6 +156,8 @@ export const apiPaths = {
   claudeAccountLogout: (name: string) => `/api/claude-accounts/${encodeURIComponent(name)}/logout`,
   agent: (id: AgentId) => `/api/agents/${id}`,
   agentPickup: (id: AgentId) => `/api/agents/${id}/pickup`,
+  agentFork: (id: AgentId) => `/api/agents/${id}/fork`,
+  agentRewind: (id: AgentId) => `/api/agents/${id}/rewind`,
   /** POST: closes the chat and stops its agent (`AgentResponse`); a message reopens it. */
   agentClose: (id: AgentId) => `/api/agents/${id}/close`,
   agentEntries: (id: AgentId, after?: number) =>
@@ -162,12 +184,14 @@ export const apiPaths = {
     withQuery(`/api/projects/${id}/tasks`, { lifecycle }),
   task: (id: TaskId) => `/api/tasks/${id}`,
   taskDependencies: (id: TaskId) => `/api/tasks/${id}/dependencies`,
+  taskBrief: (id: TaskId) => `/api/tasks/${id}/brief`,
   taskClose: (id: TaskId) => `/api/tasks/${id}/close`,
   taskReopen: (id: TaskId) => `/api/tasks/${id}/reopen`,
   taskSeen: (id: TaskId) => `/api/tasks/${id}/seen`,
   taskSessions: (id: TaskId) => `/api/tasks/${id}/sessions`,
   taskAdopt: (id: TaskId) => `/api/tasks/${id}/adopt`,
   taskMerge: (id: TaskId) => `/api/tasks/${id}/merge`,
+  taskCatchupRefresh: (id: TaskId) => `/api/tasks/${id}/catchup/refresh`,
   askAnswer: (id: AskId) => `/api/asks/${id}/answer`,
   search: (query: SearchQuery) => withQuery('/api/search', query),
   boardSlots: () => '/api/board/slots',
@@ -179,16 +203,6 @@ export const apiPaths = {
   taskFeed: () => '/api/tasks/feed',
   closedTasks: () => '/api/tasks/closed',
 } as const;
-
-/**
- * The same api path on another machine, passed through by this instance:
- * `/api/<rest>` becomes `/api/machines/<id>/<rest>`. `/api/auth/*`, `/api/machines/*`,
- * `/api/hub`, `/api/link/*` and `/api/pairing-codes` are not passed through.
- */
-export const machineApiPath = (machineId: MachineId, path: string): string => {
-  if (!path.startsWith('/api/')) throw new Error(`Not an api path: ${path}`);
-  return `/api/machines/${machineId}/${path.slice('/api/'.length)}`;
-};
 
 /** An absolute path, or one starting with `~` for the home directory. */
 export const InputPath = z
@@ -205,6 +219,41 @@ export type HealthResponse = z.infer<typeof HealthResponse>;
 
 export const MachineName = z.string().trim().min(1).max(100);
 
+/** Where the move of a machine's data to the hub stands (`POST /api/machines/<id>/move`). */
+export const MACHINE_MOVE_PHASES = [
+  'checking',
+  'workers',
+  'pausing',
+  'restarting',
+  'snapshot',
+  'importing',
+  'resuming',
+  'failed',
+] as const;
+export const MachineMoveState = z.object({
+  phase: z.enum(MACHINE_MOVE_PHASES),
+  /** Set when phase is `failed`: what went wrong, and whether the machine is back in instance mode. */
+  error: z.string().optional(),
+});
+export type MachineMoveState = z.infer<typeof MachineMoveState>;
+
+/**
+ * GET /api/machines/<id>/move/preview → what the move would do, shown before the owner confirms.
+ * `refusal` is set when the move cannot start (offline, not an installed instance, already
+ * moved, a pre-runner worker mid-turn); then `preview` may be absent.
+ * POST /api/machines/<id>/move → 202 with the MachineSummary; progress shows in `move`.
+ * POST /api/machines/<id>/move/cancel is not offered; a failed move rolls back by itself.
+ */
+export const MachineMovePreview = z.object({
+  refusal: z.string().optional(),
+  preview: RunnerExportPreview.optional(),
+  /** Projects that would join an existing project's numbering: machine project id → hub project key. */
+  joins: z
+    .array(z.object({ projectId: z.string(), key: z.string().nullable(), joinsKey: z.string() }))
+    .default([]),
+});
+export type MachineMovePreview = z.infer<typeof MachineMovePreview>;
+
 export const MachineSummary = z.object({
   id: MachineId,
   name: z.string(),
@@ -217,6 +266,10 @@ export const MachineSummary = z.object({
    * the user turns it on; agents here reach it either way.
    */
   allowAgents: z.boolean().default(false),
+  /** How it runs: a full instance until it moves its data to this instance's database. */
+  mode: MachineMode.default('instance'),
+  /** The move in progress or the last one that failed; absent otherwise. */
+  move: MachineMoveState.optional(),
 });
 export type MachineSummary = z.infer<typeof MachineSummary>;
 
@@ -343,7 +396,11 @@ export const MetaResponse = z.object({ homeDir: AbsolutePath, version: z.string(
 export type MetaResponse = z.infer<typeof MetaResponse>;
 
 /** GET /api/fs/dirs?path= (defaults to the home directory) */
-export const ListDirsQuery = z.object({ path: InputPath.optional() });
+/** `machine`: a paired machine's folders; none for this computer's. */
+export const ListDirsQuery = z.object({
+  path: InputPath.optional(),
+  machine: MachineId.optional(),
+});
 export type ListDirsQuery = z.infer<typeof ListDirsQuery>;
 
 export const ListDirsResponse = z.object({
@@ -355,7 +412,11 @@ export const ListDirsResponse = z.object({
 export type ListDirsResponse = z.infer<typeof ListDirsResponse>;
 
 /** POST /api/fs/dirs → 201 (also when the folder already exists) */
-export const CreateDirInput = z.object({ parent: InputPath, name: DirName });
+export const CreateDirInput = z.object({
+  parent: InputPath,
+  name: DirName,
+  machine: MachineId.optional(),
+});
 export type CreateDirInput = z.infer<typeof CreateDirInput>;
 
 export const CreateDirResponse = z.object({ path: AbsolutePath });
@@ -437,6 +498,16 @@ export type UpdateProjectPatch = z.infer<typeof UpdateProjectPatch>;
 
 export const ProjectResponse = z.object({ project: Project });
 export type ProjectResponse = z.infer<typeof ProjectResponse>;
+
+/**
+ * POST /api/projects/delete → 200 with the deleted projects. Deletes the folders of one project
+ * together, hiding them with their history; 409 with the reason while any has open tasks or
+ * running chats. Ids already deleted are skipped.
+ */
+export const DeleteProjectsInput = z.object({ ids: z.array(ProjectId).min(1).max(64) });
+export type DeleteProjectsInput = z.infer<typeof DeleteProjectsInput>;
+export const DeleteProjectsResponse = z.object({ projects: z.array(Project) });
+export type DeleteProjectsResponse = z.infer<typeof DeleteProjectsResponse>;
 
 /** GET /api/projects/:id/board */
 export const BoardSnapshotResponse = z.object({
@@ -525,6 +596,7 @@ export const ChatActivity = Agent.pick({
   title: true,
   status: true,
   turnStartedAt: true,
+  backgroundJobs: true,
   lastActivityAt: true,
   handoff: true,
   createdAt: true,
@@ -629,6 +701,35 @@ export type PickUpAgentInput = z.infer<typeof PickUpAgentInput>;
 export const PickUpAgentResponse = z.object({ agent: Agent });
 export type PickUpAgentResponse = z.infer<typeof PickUpAgentResponse>;
 
+/**
+ * POST /api/agents/:id/fork → 201 (200 on a repeat). Opens chat `agentId` as a fork of chat
+ * `:id` made before the owner's message `entryId`: in the same project and task, with the same
+ * model, effort and account, holding the conversation up to just before that message. Responds
+ * once the fork's transcript is in place. Its first message carries a note on the fork.
+ */
+export const ForkAgentInput = z.object({
+  agentId: AgentId,
+  entryId: EntryId,
+});
+export type ForkAgentInput = z.infer<typeof ForkAgentInput>;
+
+export const ForkAgentResponse = z.object({ agent: Agent });
+export type ForkAgentResponse = z.infer<typeof ForkAgentResponse>;
+
+/**
+ * POST /api/agents/:id/rewind → 200 RewindAgentResponse. Drops the owner's message `entryId`
+ * and everything after it from the chat's conversation; a running turn and background jobs
+ * stop first. Files are not changed. A repeat of `rewindId` answers the agent as it is.
+ */
+export const RewindAgentInput = z.object({
+  rewindId: RewindId,
+  entryId: EntryId,
+});
+export type RewindAgentInput = z.infer<typeof RewindAgentInput>;
+
+export const RewindAgentResponse = z.object({ agent: Agent });
+export type RewindAgentResponse = z.infer<typeof RewindAgentResponse>;
+
 /** POST /api/agents/:id/permissions/:requestId → 202 */
 export const PermissionDecisionInput = z.object({
   decision: z.enum(['allow', 'deny']),
@@ -671,6 +772,8 @@ export const API_ERROR_CODES = [
   'rate_limited',
   /** The hub does not let this machine's agents reach agents there. */
   'peer_not_allowed',
+  /** A write for a machine whose data is moving to the hub; the client keeps it queued. */
+  'machine_moving',
 ] as const;
 export const ApiErrorCode = z.enum(API_ERROR_CODES);
 export type ApiErrorCode = z.infer<typeof ApiErrorCode>;
@@ -689,6 +792,7 @@ export const API_ERROR_STATUS = {
   unavailable: 503,
   rate_limited: 429,
   peer_not_allowed: 403,
+  machine_moving: 503,
 } as const satisfies Record<ApiErrorCode, number>;
 
 const TaskLabels = z.array(z.string().trim().min(1).max(TASK_LABEL_MAX)).max(TASK_LABELS_MAX);
@@ -763,6 +867,16 @@ export const UpdateTaskPatch = z
   });
 export type UpdateTaskPatch = z.infer<typeof UpdateTaskPatch>;
 
+/**
+ * PUT /api/tasks/:id/brief (the owner): the brief's new text, until the task's first session
+ * starts; the same `changeId` again changes nothing.
+ */
+export const ChangeBriefInput = z.object({
+  changeId: TaskEventId,
+  text: z.string().max(NOTE_TEXT_MAX),
+});
+export type ChangeBriefInput = z.infer<typeof ChangeBriefInput>;
+
 export const TaskResponse = z.object({ task: Task });
 export type TaskResponse = z.infer<typeof TaskResponse>;
 
@@ -812,6 +926,10 @@ export const TaskDetailResponse = z.object({
   sessions: z.array(Agent),
   /** Its journal, oldest first: the latest `TASK_JOURNAL_PAGE` lines. */
   journal: z.array(TaskEvent),
+  /** Its catch-up; null when nothing has written one or refreshed it. */
+  catchup: TaskCatchup.nullable().default(null),
+  /** Heads of its sub-tasks' and dependencies' catch-ups, for those that have one. */
+  catchupHeads: z.array(TaskCatchupHead).default([]),
 });
 export type TaskDetailResponse = z.infer<typeof TaskDetailResponse>;
 
@@ -894,6 +1012,7 @@ export const FeedAgent = Agent.pick({
   title: true,
   status: true,
   turnStartedAt: true,
+  backgroundJobs: true,
   lastActivityAt: true,
   closedAt: true,
   createdAt: true,
@@ -906,6 +1025,8 @@ export const TaskBriefExcerpt = z.object({
   itemId: ItemId,
   text: z.string(),
   createdAt: Timestamp,
+  /** When the brief last changed; null from machines on earlier releases. */
+  updatedAt: Timestamp.nullable().default(null),
 });
 export type TaskBriefExcerpt = z.infer<typeof TaskBriefExcerpt>;
 
@@ -927,6 +1048,8 @@ export const TaskFeedSnapshot = z.object({
   /** Agents without a task, newest activity first, at most `TASK_FEED_CHATS_MAX`. */
   chats: z.array(FeedAgent),
   briefs: z.array(TaskBriefExcerpt),
+  /** Heads of the listed tasks' catch-ups, for those that have one. */
+  catchupHeads: z.array(TaskCatchupHead).default([]),
 });
 export type TaskFeedSnapshot = z.infer<typeof TaskFeedSnapshot>;
 

@@ -3,18 +3,21 @@
     ConnectHubInput,
     MachineId,
     MachineSummary,
+    McpServer,
     UpdateSettingsPatch,
     ProjectColor,
     ProjectId,
     ProjectKey,
   } from '@modelboard/shared';
   import { untrack } from 'svelte';
+  import { SvelteMap } from 'svelte/reactivity';
   import Dialog from '../components/atoms/Dialog.svelte';
   import AccountsSettings from '../components/organisms/AccountsSettings.svelte';
   import AgentDefaultsSettings from '../components/organisms/AgentDefaultsSettings.svelte';
   import BoardSettings from '../components/organisms/BoardSettings.svelte';
   import HubLinkSettings from '../components/organisms/HubLinkSettings.svelte';
   import IdleChatSettings from '../components/organisms/IdleChatSettings.svelte';
+  import McpSettings from '../components/organisms/McpSettings.svelte';
   import ProjectsSettings from '../components/organisms/ProjectsSettings.svelte';
   import NotificationSettings from '../components/organisms/NotificationSettings.svelte';
   import MachinesSettings from '../components/organisms/MachinesSettings.svelte';
@@ -33,16 +36,22 @@
   } from '../lib/routing/routes.ts';
   import {
     getAccountsStore,
+    getChatActivityStore,
     getHubLinkStore,
     getLayoutStore,
     getMachinesStore,
     getPairingStore,
     getProjectsStore,
+    getMcpStore,
     getPushStore,
     getRouter,
     getSettingsStore,
+    getTasksStore,
+    getTextDrafts,
   } from '../lib/state/context.ts';
+  import { parseOAuthReturn, withoutOAuthReturn, type McpForm } from '../lib/core/mcpForm.ts';
   import { quotaSources } from './agentChat.ts';
+  import { deleteBlock, sortProjectRows } from './projectRows.ts';
   import { SETTINGS_SECTION_VIEWS } from './settingsSections.ts';
 
   interface Props {
@@ -63,10 +72,46 @@
   const hubLink = getHubLinkStore();
   const accounts = getAccountsStore();
   const push = getPushStore();
+  const mcp = getMcpStore();
+
+  // Coming back from a sign-in: show its result once and drop it from the address.
+  const oauthNotice = parseOAuthReturn(window.location.search);
+  if (oauthNotice) {
+    const { pathname, search, hash } = window.location;
+    history.replaceState(history.state, '', pathname + withoutOAuthReturn(search) + hash);
+  }
+  const textDrafts = getTextDrafts();
   const projects = getProjectsStore();
+  const tasksStore = getTasksStore();
+  const chatActivity = getChatActivityStore();
+
+  /** Chats of each project row that are working now or waiting to. */
+  const runningByProject = $derived.by(() => {
+    const counts = new SvelteMap<ProjectId, number>();
+    for (const chat of chatActivity.chats) {
+      if (
+        chat.status === 'running' ||
+        chat.status === 'queued' ||
+        chat.status === 'awaiting_permission'
+      ) {
+        counts.set(chat.projectId, (counts.get(chat.projectId) ?? 0) + 1);
+      }
+    }
+    return counts;
+  });
+  const openTasksByProject = $derived.by(() => {
+    const counts = new SvelteMap<ProjectId, number>();
+    for (const task of tasksStore.open) {
+      counts.set(task.projectId, (counts.get(task.projectId) ?? 0) + 1);
+    }
+    return counts;
+  });
+  const sum = (ids: readonly ProjectId[], counts: ReadonlyMap<ProjectId, number>): number =>
+    ids.reduce((total, id) => total + (counts.get(id) ?? 0), 0);
 
   $effect(() => {
     if (current === 'notifications') void push.load();
+    if (current === 'mcp') void mcp.load();
   });
 
   const sections: readonly SettingsSectionView[] = SETTINGS_SECTION_VIEWS;
@@ -109,21 +154,25 @@
     accountGroups({
       instances: [
         { machine: null, name: 'This computer', online: true },
-        ...machines.list.map((m) => ({ machine: m.id, name: m.name, online: m.online })),
+        ...machines.list.map((m) => ({
+          machine: m.id,
+          name: m.name,
+          online: m.online,
+          held: m.mode === 'runner',
+        })),
       ],
       answers: accounts.answers,
       settings: (machine) => settings.of(machine).settings,
     }),
   );
 
-  // While Accounts is shown: each online instance's accounts and plan usage, asked of each on
-  // its own, again when a machine comes online.
+  // While Accounts is shown: the accounts and plan usage of the instances asked.
   $effect(() => {
     if (current !== 'accounts') return;
-    const online = quotaFrom.online();
+    const asked = quotaFrom.asked();
     untrack(() => {
-      accounts.load(online);
-      settings.loadQuotaFrom(online);
+      accounts.load(asked);
+      settings.loadQuotaFrom(asked);
     });
   });
 
@@ -212,25 +261,31 @@
       <BoardSettings settings={settings.settings} onChange={update} />
     {:else if current === 'projects'}
       <ProjectsSettings
-        projects={projects.shown.map((p) => ({
-          id: p.id,
-          label: projects.label(p),
-          path: projects.pathOf(p),
-          key: p.key,
-          color: p.color,
-          folders: projects.membersOf(p.id).flatMap((m) => {
-            const folder = projects.all.get(m);
-            return folder
-              ? [
-                  {
-                    id: folder.id,
-                    path: projects.pathOf(folder),
-                    machineName: projects.machineLabel(projects.machineOf(folder.id)),
-                  },
-                ]
-              : [];
-          }),
-        }))}
+        projects={sortProjectRows(
+          projects.shown.map((p) => ({
+            id: p.id,
+            label: projects.label(p),
+            path: projects.pathOf(p),
+            key: p.key,
+            color: p.color,
+            deleteBlock: deleteBlock(
+              sum(projects.membersOf(p.id), openTasksByProject),
+              sum(projects.membersOf(p.id), runningByProject),
+            ),
+            folders: projects.membersOf(p.id).flatMap((m) => {
+              const folder = projects.all.get(m);
+              return folder
+                ? [
+                    {
+                      id: folder.id,
+                      path: projects.pathOf(folder),
+                      machineName: projects.machineLabel(projects.computerOf(folder.id)),
+                    },
+                  ]
+                : [];
+            }),
+          })),
+        )}
         onCombine={(id: ProjectId, target: ProjectId) => {
           update({ projectLinks: { [id]: target } });
         }}
@@ -239,6 +294,35 @@
         }}
         onSave={(id: ProjectId, patch: { key?: ProjectKey; color?: ProjectColor }) =>
           projects.edit(id, patch)}
+        onDelete={(id: ProjectId) => projects.deleteProject(id)}
+      />
+    {:else if current === 'mcp'}
+      <McpSettings
+        servers={mcp.servers}
+        loaded={mcp.loaded}
+        error={mcp.error}
+        projects={projects.shown.map((p) => ({
+          id: p.id,
+          key: p.key,
+          path: p.path,
+          label: `${p.key} · ${projects.label(p)}`,
+        }))}
+        projectKey={(id: ProjectId) => projects.all.get(id)?.key ?? 'Project'}
+        home={projects.homeDir}
+        statusOf={(id: string) => mcp.statusOf(id)}
+        hasKey={(id: string) => mcp.keyOf(id) !== undefined}
+        drafts={textDrafts}
+        notice={oauthNotice}
+        onConnect={async (id: string) => {
+          const url = await mcp.connectOAuth(id, window.location.pathname);
+          window.location.assign(url);
+        }}
+        onDisconnect={(id: string) => mcp.disconnectOAuth(id)}
+        newId={() => crypto.randomUUID()}
+        onSave={(form: McpForm, key: string) => mcp.save(form, key)}
+        onToggle={(server: McpServer, on: boolean) => mcp.setEnabled(server, on)}
+        onCheck={(id: string) => mcp.check(id)}
+        onRemove={(id: string) => mcp.remove(id)}
       />
     {:else if current === 'machines'}
       <MachinesSettings
@@ -259,6 +343,8 @@
           void machines.setAllowAgents(machine.id, allow);
         }}
         onRemove={(machine: MachineSummary) => machines.remove(machine.id)}
+        onMovePreview={(machine: MachineSummary) => machines.movePreview(machine.id)}
+        onMove={(machine: MachineSummary) => machines.move(machine.id)}
       />
       <HubLinkSettings
         status={hubLink.status}

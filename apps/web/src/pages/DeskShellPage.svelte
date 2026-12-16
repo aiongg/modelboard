@@ -5,13 +5,11 @@
   import { untrack } from 'svelte';
   import { innerWidth } from 'svelte/reactivity/window';
   import IconButton from '../components/atoms/IconButton.svelte';
-  import NavFooter from '../components/molecules/NavFooter.svelte';
   import FolderPicker from '../components/organisms/FolderPicker.svelte';
   import SideNav from '../components/organisms/SideNav.svelte';
   import AppShell from '../components/templates/AppShell.svelte';
   import type { NavItemView, SearchResultView } from '../components/types.ts';
   import { mergeSearchResults } from '../lib/core/searchResults.ts';
-  import { boardDrag, slotAt, type BoardDragPayload } from '../lib/actions/boardDrag.ts';
   import { isMacPlatform } from '../lib/actions/keyboard.ts';
   import { resizeEdge } from '../lib/actions/resizeEdge.ts';
   import { zoomIn } from '../lib/actions/zoom.ts';
@@ -29,11 +27,11 @@
     newChatPath,
     chatViewPath,
     closedPath,
-    historyPath,
     routePath,
     settingsPath,
     taskPath,
     usagePath,
+    historyReaderPath,
   } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
@@ -47,7 +45,6 @@
     getProjectsStore,
     getRouter,
     getSearchStore,
-    getHistoryStore,
     getSettingsStore,
     getTasksStore,
   } from '../lib/state/context.ts';
@@ -58,10 +55,10 @@
   import ClosedPage from './ClosedPage.svelte';
   import { deskKeydown } from './deskKeys.ts';
   import { FolderPicking } from './folderPicking.svelte.ts';
-  import { startChatWith } from './newChat.ts';
+  import { NavPinDrag } from './navPinDrag.svelte.ts';
+  import { openItemProject, openItemProjects, startChatWith } from './newChat.ts';
   import NewChatPage from './NewChatPage.svelte';
   import HistoryReaderPage from './HistoryReaderPage.svelte';
-  import HistorySearchPage from './HistorySearchPage.svelte';
   import type { PageChrome } from './pageChrome.ts';
   import SettingsPage from './SettingsPage.svelte';
   import { pageRouteOf, showRoute } from './shellRoute.ts';
@@ -80,7 +77,6 @@
   const boards = getBoardStores();
   const agents = getAgentsStore();
   const folders = getFoldersStore();
-  const history = getHistoryStore();
   const views = new TaskNavViews(tasks, projects, slots);
 
   $effect(() => {
@@ -131,14 +127,19 @@
   let query = $state('');
   let projectFilter = $state<ProjectId | null>(null);
   const listed = $derived(views.listed(projectFilter));
-  const homeRows = $derived(views.home(listed));
+  const homeRows = $derived(views.home(views.listed(null), projectFilter));
   const search = getSearchStore();
   $effect(() => {
     search.set(query, projectFilter);
   });
   const results = $derived.by(() => {
     if (query.trim() === '') return [];
-    return mergeSearchResults(views.search(listed, query), search.hits, views.hitResolver());
+    return mergeSearchResults(
+      views.search(listed, query),
+      search.hits,
+      views.hitResolver(),
+      search.passages,
+    );
   });
   const projectOptions = $derived(views.projectOptions());
   const currentId = $derived(
@@ -152,13 +153,9 @@
   /** A task opens with the card in its context rail, a chat and a task row as they are. */
   function openResult(result: SearchResultView) {
     if (result.kind === 'row') open(result.item);
-    else router.navigate(`${taskPath(result.taskId)}?card=${result.cardId}`);
-  }
-
-  /** The history screen, searching the text of earlier chats. */
-  function searchChatText(text: string) {
-    history.set({ query: text });
-    router.navigate(historyPath());
+    else if (result.kind === 'passage') {
+      router.navigate(historyReaderPath(result.machine, result.conversationId, result.seq));
+    } else router.navigate(`${taskPath(result.taskId)}?card=${result.cardId}`);
   }
 
   // A task or chat opened from a board tile zooms in from it; the board zooms back out to the
@@ -181,25 +178,18 @@
     router.navigate(item.ref.kind === 'task' ? taskPath(item.ref.id) : chatViewPath(item.ref.id));
   }
 
-  // Rows dragged onto the board.
+  // Rows dragged within the nav's pins, or onto the board.
   let incoming = $state.raw<BoardDragState | null>(null);
-  const dragRow = (item: NavItemView) =>
-    boardDrag({
-      payload: (): BoardDragPayload => ({
-        ref: item.ref,
-        label:
-          item.number === null
-            ? `${item.projectKey} ${item.title}`
-            : `${item.projectKey}-${String(item.number)} ${item.title}`,
-      }),
-      onMove: (payload, point) => {
-        incoming = { ref: payload.ref, over: slotAt(point) };
-      },
-      onEnd: (payload, end) => {
-        incoming = null;
-        if (end.slot !== null) slots.place(payload.ref, end.slot);
-      },
-    });
+  const pinDrag = new NavPinDrag(slots, {
+    pinned: () => homeRows.pinned,
+    onOver: (ref, slot) => {
+      incoming = { ref, over: slot };
+    },
+    onEnd: (payload, end) => {
+      incoming = null;
+      if (end.slot !== null) slots.place(payload.ref, end.slot);
+    },
+  });
 
   const uploads = getUploadsStore();
   const picker = new FolderPicking(projects, machines, folders, boards, (id, text, files) => {
@@ -208,9 +198,15 @@
 
   const chatDeps = { projects, boards, settings, slots, router };
 
-  /** Opens the new chat screen on the filtered project, pinning the chat to a slot if given. */
+  const openProjects = openItemProjects(tasks, agents);
+
+  /**
+   * Opens the new chat screen on the project of the task or chat on screen, else the filtered
+   * one, pinning the chat to a slot if given.
+   */
   function newChat(at?: { readonly slot: number }) {
-    router.navigate(newChatPath({ project: projectFilter, slot: at?.slot ?? null }));
+    const project = openItemProject(page, openProjects) ?? projectFilter;
+    router.navigate(newChatPath({ project, slot: at?.slot ?? null }));
   }
 
   let searchElement = $state<HTMLInputElement | undefined>();
@@ -280,11 +276,14 @@
     }}
     pinned={homeRows.pinned}
     rest={homeRows.rest}
+    olderOpen={devicePrefs.navOlderOpen}
+    onOlderOpen={(open: boolean) => {
+      devicePrefs.setNavOlderOpen(open);
+    }}
     {results}
     searchPending={search.pending}
     onSelect={open}
     onSelectResult={openResult}
-    onSearchChatText={searchChatText}
     onBoard={() => {
       router.navigate(boardPath());
     }}
@@ -294,26 +293,19 @@
     onClosed={() => {
       router.navigate(closedPath());
     }}
-    {dragRow}
-  >
-    {#snippet footer()}
-      <NavFooter
-        onHistory={() => {
-          router.navigate(historyPath());
-        }}
-        onUsage={() => {
-          router.navigate(usagePath());
-        }}
-        onSettings={() => {
-          router.navigate(settingsPath(null));
-        }}
-        settingsWarning={retentionWarnings.length > 0}
-        onLogOut={() => {
-          void auth.logout();
-        }}
-      />
-    {/snippet}
-  </SideNav>
+    onUsage={() => {
+      router.navigate(usagePath());
+    }}
+    onSettings={() => {
+      router.navigate(settingsPath(null));
+    }}
+    settingsWarning={retentionWarnings.length > 0}
+    onLogOut={() => {
+      void auth.logout();
+    }}
+    dragRow={pinDrag.row}
+    pinDrag={pinDrag.view}
+  />
 {/snippet}
 
 <AppShell
@@ -325,6 +317,7 @@
   header={chrome.header}
   rail={chrome.rail}
   railShown={columns.railShown}
+  cover={chrome.cover}
   railWidth={columns.railWidth}
   {railResize}
 >
@@ -373,9 +366,7 @@
   {/if}
 
   {#snippet overlays()}
-    {#if router.route.kind === 'history'}
-      <HistorySearchPage onClose={closeOverlay} />
-    {:else if router.route.kind === 'historyReader'}
+    {#if router.route.kind === 'historyReader'}
       {#key routePath(router.route)}
         <HistoryReaderPage
           machine={router.route.machine}

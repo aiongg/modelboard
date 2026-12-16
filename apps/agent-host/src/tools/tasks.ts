@@ -9,6 +9,7 @@ import {
   ASK_TEXT_MAX,
   AskKind,
   AskOptionId,
+  CatchupText,
   CloseOutcome,
   deriveTaskStatus,
   Effort,
@@ -17,29 +18,28 @@ import {
   MESSAGE_TEXT_MAX,
   ModelId,
   newAskId,
-  newMessageId,
+  newTaskEventId,
   newTaskId,
   NOTE_TEXT_MAX,
-  PEER_HOPS_MAX,
   SessionRole,
   TASK_STATE_MAX,
   TASK_SUMMARY_MAX,
+  RESOURCE_TOOL_NAMES,
   TASK_TOOL_NAMES,
+  TaskEventId,
   TaskId,
   TaskListFilter,
   TaskTitle,
   taskKey,
   AskId,
-  CARD_TOOL_NAMES,
 } from '@modelboard/shared';
 import type { Agent, Task, TaskStatus, TurnEndKind } from '@modelboard/shared';
 import { z } from 'zod';
 import { defineHostTool } from '../runtime/agent-runtime.ts';
 import type { HostTool, ToolOutcome } from '../runtime/agent-runtime.ts';
-import { answering, ok } from './board.ts';
+import { answering, ok } from './resources.ts';
 import type { OpenAgentSpec } from './open-agents.ts';
-import { refusal } from './peer.ts';
-import { PeerUnreachableError } from './peer.ts';
+import { sendAsAgent } from './peer.ts';
 import { bindTask, startTaskSession } from './task-binding.ts';
 import type { TaskBinding, TaskToolDeps } from './task-binding.ts';
 
@@ -47,7 +47,7 @@ import type { TaskBinding, TaskToolDeps } from './task-binding.ts';
 export const TASK_CREATE_MAX = 12;
 
 const CardInput = z.object({
-  kind: ItemKind.describe(`A card kind, as for ${CARD_TOOL_NAMES.create}`),
+  kind: ItemKind.describe(`A resource kind, as for ${RESOURCE_TOOL_NAMES.create}`),
   data: z.record(z.string(), z.unknown()).describe('Fields for the kind'),
   pinned: z.boolean().optional(),
   supersedes: ItemId.optional().describe('A card of this task the new one replaces'),
@@ -55,33 +55,47 @@ const CardInput = z.object({
 
 const START = ['now', 'when_ready', 'no'] as const;
 
-const NewTask = z.object({
-  id: TaskId.optional().describe('A new UUID of your own makes a retry of this call safe'),
-  title: TaskTitle.describe('Short title'),
-  brief: z
-    .string()
-    .max(NOTE_TEXT_MAX)
-    .optional()
-    .describe('What is wanted, self-contained: the session starts from this and nothing else'),
-  parentId: TaskId.nullable()
-    .optional()
-    .describe('Parent task; default your own task (a chat: none)'),
-  dependsOn: z
-    .array(z.union([TaskId, z.number().int().min(0)]))
-    .max(TASK_CREATE_MAX)
-    .optional()
-    .describe('Tasks it waits for: task ids, or the 0-based index of an earlier task in this call'),
-  start: z
-    .enum(START)
-    .optional()
-    .describe(
-      'now: start a session now; when_ready: once its dependencies are done; no (default): a to-do',
-    ),
-  role: SessionRole.optional().describe('Label for its session, such as implementer or reviewer'),
-  model: ModelId.optional().describe('Model alias for its session; default yours'),
-  effort: Effort.optional().describe('Effort for its session; default yours'),
-  ownerReview: z.boolean().optional().describe('The owner reviews closing it'),
-});
+/** A misplaced key is an error, not dropped: `adopt` inside a task once left a chat taskless. */
+const unknownTaskKey = (issue: z.core.$ZodRawIssue): string | undefined => {
+  if (issue.code !== 'unrecognized_keys') return undefined;
+  if (issue.keys.includes('adopt')) {
+    return '`adopt` goes at the top level of task_create, beside `tasks`, not inside a task';
+  }
+  return `Unknown key in a task: ${issue.keys.join(', ')}`;
+};
+
+const NewTask = z.strictObject(
+  {
+    id: TaskId.optional().describe('A new UUID of your own makes a retry of this call safe'),
+    title: TaskTitle.describe('Short title'),
+    brief: z
+      .string()
+      .max(NOTE_TEXT_MAX)
+      .optional()
+      .describe('What is wanted, self-contained: the session starts from this and nothing else'),
+    parentId: TaskId.nullable()
+      .optional()
+      .describe('Parent task; default your own task (a chat: none)'),
+    dependsOn: z
+      .array(z.union([TaskId, z.number().int().min(0)]))
+      .max(TASK_CREATE_MAX)
+      .optional()
+      .describe(
+        'Tasks it waits for: task ids, or the 0-based index of an earlier task in this call',
+      ),
+    start: z
+      .enum(START)
+      .optional()
+      .describe(
+        'now: start a session now; when_ready: once its dependencies are done; no (default): a to-do',
+      ),
+    role: SessionRole.optional().describe('Label for its session, such as implementer or reviewer'),
+    model: ModelId.optional().describe('Model alias for its session; default yours'),
+    effort: Effort.optional().describe('Effort for its session; default yours'),
+    ownerReview: z.boolean().optional().describe('The owner reviews closing it'),
+  },
+  { error: unknownTaskKey },
+);
 type NewTask = z.infer<typeof NewTask>;
 
 const CLOSE_INPUT = {
@@ -94,30 +108,40 @@ export const TASK_SPECS = {
   get: {
     name: TASK_TOOL_NAMES.get,
     description:
-      'The task packet of your task (or another of your project): brief, state, cards, asks, ' +
+      'The task packet of your task (or another of your project): brief, state, resources, asks, ' +
       'sub-tasks, dependencies and parent.',
     inputShape: { taskId: TaskId.optional().describe('Default your own task') },
   },
   report: {
     name: TASK_TOOL_NAMES.report,
     description:
-      'End the turn by reporting where your task stands. `state` replaces the task’s state ' +
-      'paragraph: short Markdown the owner reads first. `cards` posts new results on the task; ' +
-      `update your Plan and Open questions notes with ${CARD_TOOL_NAMES.update} instead of ` +
-      'posting new versions. Set `waitsOnChildren` when the task waits for its running sub-tasks.',
+      'Record where your task stands: `state` replaces the task’s state paragraph; `cards` ' +
+      'posts results on the task.',
     inputShape: {
       state: z.string().max(TASK_STATE_MAX).describe('Where things stand, a short paragraph'),
       cards: z.array(CardInput).max(20).optional(),
       waitsOnChildren: z.boolean().optional(),
     },
   },
+  catchupUpdate: {
+    name: TASK_TOOL_NAMES.catchupUpdate,
+    description:
+      'Rewrite your task’s catch-up: the text at the top of the task’s right panel that the owner ' +
+      'reads when they come back after time away. Send the whole text; it replaces the current ' +
+      'one, which task_get shows. Curated, not a log: only what the owner should look at or act ' +
+      'on. Decisions first: each decision the owner should make or review, including ones you ' +
+      'made that they should check, with enough context to understand it and your ' +
+      'recommendation with a short reason. Then, as needed: problems and blockers; outputs worth ' +
+      'opening (documents, screenshots, mockups) with their paths. Don’t list sub-tasks or their ' +
+      'status: the Sub-tasks section below the catch-up shows them. Name a sub-task only when ' +
+      'the owner has to act on it. Markdown, short lines, no tables, about 25 lines at most.',
+    inputShape: { text: CatchupText },
+  },
   ask: {
     name: TASK_TOOL_NAMES.ask,
     description:
-      'Ask a question, a decision, an approval or a review. A blocking ask stops the task until ' +
-      'answered: end your turn after it. A non-blocking ask records that you go ahead with ' +
-      '`default` and what you do meanwhile; the answer comes later as a message. On a ' +
-      'sub-task, asks go to the requesting task first.',
+      'Record a question, decision, approval or review on your task. On a sub-task it goes to ' +
+      'the requesting task first.',
     inputShape: {
       kind: AskKind,
       text: z.string().min(1).max(ASK_TEXT_MAX),
@@ -157,17 +181,21 @@ export const TASK_SPECS = {
   },
   close: {
     name: TASK_TOOL_NAMES.close,
+    alwaysLoad: true,
     description:
-      'Close your task. done needs evidence: card ids of diffs, test results, PRs, findings, ' +
-      'images or mockups on the task or its sub-tasks; every sub-task must be closed; ' +
-      'dropped needs the reason in `summary`. A task the owner reviews goes to Review instead.',
+      'Close your task. On a sub-task, close it yourself when its work is done. Close a ' +
+      'top-level task only when the owner asks you to in the chat; many run for a long time. ' +
+      'done needs evidence: state it in `summary` (commits, commands and their results), and list ' +
+      'resource ids in `evidence` only for resources the owner should see; every sub-task must be closed; dropped needs the reason ' +
+      'in `summary`. A task the owner reviews goes to Review instead.',
     inputShape: CLOSE_INPUT,
   },
   closeOther: {
     name: TASK_TOOL_NAMES.closeOther,
+    alwaysLoad: true,
     description:
-      `Close a sub-task your task requested, with the same rules as ${TASK_TOOL_NAMES.close}. ` +
-      'It does not end your turn.',
+      'Close a task below yours, or one you requested, once its work is done, with the evidence ' +
+      `in \`summary\`, as for ${TASK_TOOL_NAMES.close}. A chat closes the tasks it created.`,
     inputShape: { ...CLOSE_INPUT, taskId: TaskId },
   },
   merge: {
@@ -180,9 +208,10 @@ export const TASK_SPECS = {
   handoff: {
     name: TASK_TOOL_NAMES.handoff,
     description:
-      'Hand your task to a fresh session when your context runs low: records a handoff card; ' +
-      'the next session starts with the task packet and it. Bring your Plan and Open questions ' +
-      'notes up to date first. End your turn after it.',
+      'Hand your task to a fresh chat when your context runs low. The new chat starts from the ' +
+      'task packet and your handoff, which is all it knows of this chat: write what was done, ' +
+      'where things stand and what to do next, without dropping what matters. The catch-up is ' +
+      'refreshed afterwards. End your turn after it.',
     inputShape: {
       summary: z.string().min(1).max(NOTE_TEXT_MAX).describe('What was done, where things stand'),
       nextStep: z.string().min(1).max(NOTE_TEXT_MAX).describe('What to do first'),
@@ -191,16 +220,45 @@ export const TASK_SPECS = {
   },
   create: {
     name: TASK_TOOL_NAMES.create,
+    alwaysLoad: true,
     description:
       `Create 1 to ${String(TASK_CREATE_MAX)} tasks, by default sub-tasks of yours, and ` +
-      'optionally start a session on each. Make it a task if the owner would want its result ' +
-      'as its own card, if it needs its own branch or worktree, if it takes more than one ' +
-      'turn, or if it may need a decision; otherwise use a sub-agent. From a chat, `adopt: ' +
-      'true` makes one task and moves this chat into it as its session. Returns their ids ' +
-      'and keys.',
+      'optionally start a session on each. A sub-task is part of your task, related to it, ' +
+      'or needed to finish it, and is a unit of work worth tracking on its own. A one-off job ' +
+      '(exploring code, running a build, a small fix, one implementation step) is a sub-agent, ' +
+      'not a sub-task. Make a top-level task (`parentId: null`) only when the owner asks for ' +
+      'a separate task. From a chat, `adopt: true` makes one task and moves this chat into it ' +
+      'as its session. Returns their ids and keys.',
     inputShape: {
       tasks: z.array(NewTask).min(1).max(TASK_CREATE_MAX),
       adopt: z.boolean().optional().describe('Chats only: this chat becomes the task’s session'),
+    },
+  },
+  update: {
+    name: TASK_TOOL_NAMES.update,
+    description:
+      'Change the title, brief or start of a task below yours, at any depth, or one your task ' +
+      'requested. The brief changes only ' +
+      'until the task’s first session starts, which starts from it; the brief you send replaces ' +
+      `the whole current one, which ${TASK_TOOL_NAMES.read} shows. Once it has started, steer ` +
+      `its session with ${TASK_TOOL_NAMES.message}; the title and start still change. A chat ` +
+      'changes the title of the tasks it created.',
+    inputShape: {
+      taskId: TaskId,
+      title: TaskTitle.optional(),
+      brief: z
+        .string()
+        .max(NOTE_TEXT_MAX)
+        .optional()
+        .describe('The whole new brief, self-contained, as for task_create'),
+      start: z
+        .enum(START)
+        .optional()
+        .describe(
+          'now: start a session now if it has none; when_ready: once its dependencies are ' +
+            'done (now, if none is open); no: a to-do',
+        ),
+      changeId: TaskEventId.optional().describe('A new UUID of your own makes a retry safe'),
     },
   },
   list: {
@@ -220,11 +278,14 @@ export const TASK_SPECS = {
   },
   message: {
     name: TASK_TOOL_NAMES.message,
+    alwaysLoad: true,
     description:
       'Message another task. It reaches the chat you last exchanged messages with there (for a ' +
       'sub-task writing to its requester, the chat that created it), else the task’s newest ' +
-      'open chat. A task you requested gets a session started if it has none. The same limits ' +
-      'as agent_send apply; do not keep a back-and-forth going.',
+      'open chat. A task below yours, at any depth, or one you requested gets a session started ' +
+      'if it has none. A running session takes the message in at its next step, so use it to ' +
+      'steer such a task. The ' +
+      'same limits as agent_send apply; do not keep a back-and-forth going.',
     inputShape: { taskId: TaskId, text: z.string().trim().min(1).max(MESSAGE_TEXT_MAX) },
   },
   askAnswer: {
@@ -250,7 +311,6 @@ const failed = (text: string): ToolOutcome => ({ text, isError: true });
 const statusesOf = (
   tasks: readonly Task[],
   dependencies: readonly { taskId: TaskId; dependsOnId: TaskId }[],
-  asks: readonly { taskId: string; audience: 'owner' | 'requester' }[],
   sessions: readonly Agent[],
 ): Map<string, TaskStatus> => {
   const open = new Set(tasks.filter((t) => t.lifecycle === 'open').map((t) => t.id));
@@ -261,7 +321,6 @@ const statusesOf = (
       deriveTaskStatus({
         task,
         sessions: sessions.filter((s) => s.taskId === task.id),
-        openAsks: asks.filter((a) => a.taskId === task.id),
         openDependencies: dependencies.filter(
           (d) => d.taskId === task.id && (open.has(d.dependsOnId) || !known.has(d.dependsOnId)),
         ).length,
@@ -310,7 +369,7 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
 
   const keyOf = async (task: Task): Promise<string> => {
     const project = await deps.repos.projects.findById(task.projectId);
-    return taskKey(project?.key ?? '?', task.number);
+    return taskKey(project?.taskKey ?? '?', task);
   };
 
   /** A task of the caller's project. */
@@ -320,6 +379,19 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
       throw new InvalidInputError(`No task ${id} in this project`);
     }
     return task;
+  };
+
+  /** The caller's task requested this one or is above it, at any depth. */
+  const steers = async (caller: Agent, task: Task): Promise<boolean> => {
+    const own = caller.taskId;
+    if (own === null) return false;
+    return own === task.requesterId || (await deps.repos.tasks.ancestorIds(task.id)).includes(own);
+  };
+
+  const hasOpenDependency = async (taskId: TaskId): Promise<boolean> => {
+    const edges = await deps.repos.taskDependencies.listByTasks([taskId]);
+    const targets = await deps.repos.tasks.findByIds(edges.map((d) => d.dependsOnId));
+    return targets.some((t) => t.lifecycle !== 'done');
   };
 
   const createTasks = async (specs: readonly NewTask[], adopt: boolean): Promise<ToolOutcome> => {
@@ -401,30 +473,8 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
     return ok({ created });
   };
 
-  const sendToSession = async (target: Agent, text: string): Promise<ToolOutcome | null> => {
-    const hops = turnHops + 1;
-    if (hops > PEER_HOPS_MAX) {
-      return failed(
-        `Not sent: this turn answers a chain of ${String(turnHops)} messages between agents, ` +
-          `and a chain ends after ${String(PEER_HOPS_MAX)}. Report what you have instead.`,
-      );
-    }
-    const request = {
-      op: 'send' as const,
-      from: agentId,
-      agentId: target.id,
-      messageId: newMessageId(),
-      text,
-      hops,
-    };
-    try {
-      const answer = await deps.peer(request);
-      return answer.status === 202 ? null : refusal(answer, request);
-    } catch (err) {
-      if (!(err instanceof PeerUnreachableError)) throw err;
-      return failed('The Modelboard server on this computer is not reachable; try again later.');
-    }
-  };
+  const sendToSession = (target: Agent, text: string): Promise<ToolOutcome | null> =>
+    sendAsAgent(deps, agentId, target.id, text, { turnHops });
 
   return [
     defineHostTool({
@@ -456,6 +506,15 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
             ...(waitsOnChildren !== undefined && { waitsOnChildren }),
           });
           return ok({ reported: true, cards: posted });
+        }),
+    }),
+    defineHostTool({
+      ...TASK_SPECS.catchupUpdate,
+      handler: ({ text }) =>
+        answering(async () => {
+          const taskId = await binding.ownTask();
+          const catchup = await deps.tasks.writeCatchup(taskId, text, agentId);
+          return ok({ updated: true, updatedAt: catchup.updatedAt });
         }),
     }),
     defineHostTool({
@@ -532,8 +591,10 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
       ...TASK_SPECS.closeOther,
       handler: ({ outcome, summary, evidence, taskId }) =>
         answering(async () => {
-          const own = await binding.ownTask();
-          if (taskId === own) return failed(`Close your own task with ${TASK_TOOL_NAMES.close}.`);
+          const caller = await binding.caller();
+          if (taskId === caller.taskId) {
+            return failed(`Close your own task with ${TASK_TOOL_NAMES.close}.`);
+          }
           const task = await deps.tasks.closeTask(taskId, { outcome, summary, evidence }, agentId);
           return ok({
             taskId: task.id,
@@ -561,24 +622,23 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
       handler: ({ summary, nextStep, openQuestions }) =>
         answering(async () => {
           const taskId = await binding.ownTask();
-          const ref = await binding.postCard(taskId, {
-            kind: 'handoff',
-            data: { summary, nextStep, ...(openQuestions && { openQuestions }) },
+          // The journal line carries the handoff to the next chat and starts a catch-up refresh.
+          await deps.tasks.appendJournal(taskId, agentId, 'session_ended', {
+            reason: 'handoff',
+            summary,
+            nextStep,
+            openQuestions: openQuestions ?? [],
           });
           await recordTurn(taskId, 'handoff');
           if (!deps.onHandoff) {
             return ok({
-              handoffCardId: ref.itemId,
               next:
                 'Recorded. The next session starts from it once the runtime supports handoffs; ' +
                 'end your turn now.',
             });
           }
-          await deps.onHandoff({ sessionId: agentId, taskId, cardId: ref.itemId });
-          return ok({
-            handoffCardId: ref.itemId,
-            next: 'End your turn now. A new session continues from your handoff.',
-          });
+          await deps.onHandoff({ sessionId: agentId, taskId });
+          return ok({ next: 'End your turn now. A new session continues from your handoff.' });
         }),
     }),
     defineHostTool({
@@ -586,11 +646,81 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
       handler: ({ tasks, adopt }) => answering(() => createTasks(tasks, adopt === true)),
     }),
     defineHostTool({
+      ...TASK_SPECS.update,
+      handler: ({ taskId, title, brief, start, changeId }) =>
+        answering(async () => {
+          const [caller, task] = await Promise.all([binding.caller(), projectTask(taskId)]);
+          const chatCreated = caller.taskId === null && task.createdBy === agentId;
+          if (chatCreated && (brief !== undefined || start !== undefined)) {
+            return failed(
+              'A chat changes only the title of the tasks it created. Make this chat a task with ' +
+                'task_create({tasks: [...], adopt: true}) to request and steer tasks.',
+            );
+          }
+          if (!chatCreated && !(await steers(caller, task))) {
+            return failed(
+              'Only a task above this one, or the task that requested it, changes its brief; ' +
+                'a chat, the title of the tasks it created.',
+            );
+          }
+          if (title === undefined && brief === undefined && start === undefined) {
+            return failed('Give a title, a brief or a start.');
+          }
+          const sessions = await deps.taskSessions.sessionsOf(taskId);
+          if (brief !== undefined && sessions.length > 0) {
+            return failed(
+              `Task ${taskId} has started, so its brief no longer changes. Send its session ` +
+                `what changed with ${TASK_TOOL_NAMES.message}.`,
+            );
+          }
+          const { changed } = await deps.tasks.changeBrief(
+            taskId,
+            {
+              changeId: changeId ?? newTaskEventId(),
+              ...(title !== undefined && { title }),
+              ...(brief !== undefined && { brief }),
+              ...(start !== undefined && { startWhenReady: start === 'when_ready' }),
+            },
+            agentId,
+            { hops: turnHops },
+          );
+          const live = latestSession(sessions);
+          if (live) return ok({ changed, session: live.id });
+          const ready =
+            start === 'now' || (start === 'when_ready' && !(await hasOpenDependency(taskId)));
+          if (!ready) {
+            return ok({
+              changed,
+              session: null,
+              next: 'Its first session starts from this brief.',
+            });
+          }
+          try {
+            const session = await startTaskSession(deps, taskId, {}, agentId, {
+              model: caller.model,
+              effort: caller.effort,
+              account: caller.account,
+            });
+            return ok({ changed, session: session.id });
+          } catch (err) {
+            if (err instanceof SessionLimitError) {
+              return ok({ changed, session: null, note: `Not started: ${err.message}.` });
+            }
+            // A concurrent start won; that session starts from the new brief.
+            if (!(err instanceof ConflictError)) throw err;
+            return ok({
+              changed,
+              session: latestSession(await deps.taskSessions.sessionsOf(taskId))?.id ?? null,
+            });
+          }
+        }),
+    }),
+    defineHostTool({
       ...TASK_SPECS.list,
       handler: ({ scope, lifecycle }) =>
         answering(async () => {
           const caller = await binding.caller();
-          const { tasks, dependencies, asks, sessions } = await deps.tasks.listTasks(
+          const { tasks, dependencies, sessions } = await deps.tasks.listTasks(
             caller.projectId,
             lifecycle,
           );
@@ -604,10 +734,10 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
                 : subtreeOf(tasks, own);
             shown = tasks.filter((t) => wanted.has(t.id));
           }
-          const statuses = statusesOf(tasks, dependencies, asks, sessions);
+          const statuses = statusesOf(tasks, dependencies, sessions);
           return ok({
             tasks: shown.map((t) => ({
-              key: taskKey(project?.key ?? '?', t.number),
+              key: taskKey(project?.taskKey ?? '?', t),
               taskId: t.id,
               title: t.title,
               parentId: t.parentId,
@@ -636,9 +766,10 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
           const from = caller.taskId === null ? `chat ${agentId}` : `task session ${agentId}`;
           if (caller.taskId === taskId) return failed('That is your own task.');
           if (live === undefined) {
-            if (caller.taskId === null || task.requesterId !== caller.taskId) {
+            if (!(await steers(caller, task))) {
               return failed(
-                'That task has no session, and only its requester starts one with a message.',
+                'That task has no session, and only a task above it, or the task that requested ' +
+                  'it, starts one with a message.',
               );
             }
             try {
@@ -723,12 +854,24 @@ interface ForwardedSpec {
   name: string;
   description: string;
   inputShape: z.ZodRawShape;
+  alwaysLoad?: boolean;
 }
+
+/**
+ * Tools the host still runs for workers on earlier releases, which offer them, but no longer
+ * offers: decisions go in the chat, status no longer waits on reports or asks, and the catch-up
+ * is written by a refresh, not rewritten by agents while the owner reads it.
+ */
+export const RETIRED_TASK_TOOLS: ReadonlySet<string> = new Set([
+  TASK_TOOL_NAMES.report,
+  TASK_TOOL_NAMES.ask,
+  TASK_TOOL_NAMES.catchupUpdate,
+]);
 
 /** The task tools as a worker offers them. */
 export const forwardedTaskTools = (
   run: (name: string, args: unknown) => Promise<ToolOutcome>,
 ): HostTool[] =>
-  (Object.values(TASK_SPECS) as readonly ForwardedSpec[]).map((spec) =>
-    defineHostTool({ ...spec, handler: (args) => run(spec.name, args) }),
-  );
+  (Object.values(TASK_SPECS) as readonly ForwardedSpec[])
+    .filter((spec) => !RETIRED_TASK_TOOLS.has(spec.name))
+    .map((spec) => defineHostTool({ ...spec, handler: (args) => run(spec.name, args) }));

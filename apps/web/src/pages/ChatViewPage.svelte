@@ -82,9 +82,8 @@
     <TaskHeader
       projectKey={project.key}
       color={project.color}
-      number={null}
+      path={null}
       title={agent.title}
-      status={tasks.chatStatus(agent)}
       onRename={(title: string) => {
         void agents.configure(agentId, { title });
       }}
@@ -95,7 +94,7 @@
         else slots.pin(ref);
       }}
       onMakeTask={agent.taskId === null ? makeTask : undefined}
-      onCloseChat={agent.taskId === null ? closeChat : undefined}
+      onCloseChat={closeChat}
       {compact}
     />
   {:else}

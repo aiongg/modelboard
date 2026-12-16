@@ -64,7 +64,7 @@
         <li class="row">
           <div class="head">
             <StatusIcon state="done" />
-            <ProjectKey projectKey={task.projectKey} color={task.color} number={task.number} />
+            <ProjectKey projectKey={task.projectKey} color={task.color} path={task.path} />
             <button
               type="button"
               class="title"

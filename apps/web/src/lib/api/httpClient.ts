@@ -1,13 +1,12 @@
-import { ApiErrorBody, machineApiPath, type MachineId } from '@modelboard/shared';
+import { ApiErrorBody, type MachineId } from '@modelboard/shared';
 import type { z } from 'zod';
 import { GatewayError } from '../ports/errors.ts';
-import type { MachineRouter } from './machineRouter.ts';
 
 export type ApiErrorKind = 'network' | 'timeout' | 'http' | 'invalid_response';
 
 /**
- * A failed HTTP call. Network failures, timeouts, 408, 429 and 5xx are retryable; other 4xx
- * responses and responses that don't match the contract are permanent.
+ * A failed HTTP call. Network failures, timeouts, 408, 429, 5xx and `machine_moving` are
+ * retryable; other 4xx responses and responses that don't match the contract are permanent.
  */
 export class ApiError extends GatewayError {
   readonly kind: ApiErrorKind;
@@ -20,9 +19,11 @@ export class ApiError extends GatewayError {
     details: { status?: number; body?: ApiErrorBody; cause?: unknown } = {},
   ) {
     const status = details.status ?? null;
+    // A write refused while its machine's data moves to the hub goes through once the move ends.
     const retryable =
       kind === 'network' ||
       kind === 'timeout' ||
+      details.body?.error.code === 'machine_moving' ||
       (kind === 'http' && status !== null && (status >= 500 || status === 408 || status === 429));
     super(message, retryable, { cause: details.cause, code: details.body?.error.code });
     this.name = 'ApiError';
@@ -37,13 +38,8 @@ export interface HttpClientOptions {
   readonly baseUrl?: string;
   readonly timeoutMs?: number;
   readonly fetch?: typeof fetch;
-  /**
-   * Called on every 401, so the app can return to the login page. Requests passed through to
-   * another machine answer 401 only when this browser's own session has expired.
-   */
+  /** Called on every 401, so the app can return to the login page. */
   readonly onUnauthorized?: () => void;
-  /** Sends requests for things on other machines through this instance to them. */
-  readonly router?: MachineRouter;
 }
 
 export interface HttpClient {
@@ -54,21 +50,30 @@ export interface HttpClient {
   put<T>(path: string, body: unknown, schema: z.ZodType<T>): Promise<T>;
   /** POST for endpoints that answer with no body (204). */
   postEmpty(path: string, body?: unknown): Promise<void>;
+  /** PUT for endpoints that answer with no body (204). */
+  putEmpty(path: string, body: unknown): Promise<void>;
   delete(path: string, body?: unknown): Promise<void>;
   /**
-   * The same client for paths that name nothing on a machine (listings, settings, folders),
-   * sent to `machine`; `null` is this instance.
+   * The same client for requests about `machine`'s own computer (history index, Claude
+   * accounts, models, folders, opening a folder as a project), which the hub answers for it
+   * when given `?machine=`; `null` is the hub's own computer.
    */
   on(machine: MachineId | null): HttpClient;
   /** The same client with another timeout, for requests known to take long. */
   withTimeout(timeoutMs: number): HttpClient;
 }
 
-/** Whether a failed response says the hub could not reach the machine. */
-export const isMachineUnavailable = (error: unknown): boolean =>
-  error instanceof ApiError && error.body?.error.code === 'machine_unavailable';
-
 const DEFAULT_TIMEOUT_MS = 10_000;
+
+/** Paths the hub answers about a machine's own computer when given `?machine=<id>`. */
+const MACHINE_QUERY_PATH =
+  /^\/api\/(?:history(?:\/|\?|$)|claude-accounts(?:\/|\?|$)|models(?:\?|$)|fs\/dirs(?:\?|$)|projects(?:\?|$))/;
+
+/** `path` as asked about `machine`'s computer; every other path is the hub's own. */
+export const machinePath = (path: string, machine: MachineId | null): string =>
+  machine !== null && MACHINE_QUERY_PATH.test(path)
+    ? `${path}${path.includes('?') ? '&' : '?'}machine=${encodeURIComponent(machine)}`
+    : path;
 
 export const createHttpClient = (
   options: HttpClientOptions = {},
@@ -77,7 +82,6 @@ export const createHttpClient = (
   const baseUrl = options.baseUrl ?? '';
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const doFetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
-  const { router } = options;
 
   async function send(
     method: string,
@@ -85,8 +89,7 @@ export const createHttpClient = (
     body?: unknown,
     cancel?: AbortSignal,
   ): Promise<Response> {
-    const target = router ? router.target(path, machine) : (machine ?? null);
-    const url = `${baseUrl}${target === null ? path : machineApiPath(target, path)}`;
+    const url = `${baseUrl}${machinePath(path, machine ?? null)}`;
     const headers: Record<string, string> = { Accept: 'application/json' };
     const timeout = AbortSignal.timeout(timeoutMs);
     const signal = cancel ? AbortSignal.any([cancel, timeout]) : timeout;
@@ -115,14 +118,11 @@ export const createHttpClient = (
       const message = parsed.success
         ? parsed.data.error.message
         : `${method} ${path} failed with HTTP ${response.status}`;
-      const error = new ApiError('http', message, {
+      throw new ApiError('http', message, {
         status: response.status,
         ...(parsed.success ? { body: parsed.data } : {}),
       });
-      if (target !== null) router?.reached(target, !isMachineUnavailable(error));
-      throw error;
     }
-    if (target !== null) router?.reached(target, true);
     return response;
   }
 
@@ -151,6 +151,9 @@ export const createHttpClient = (
     put: (path, body, schema) => sendAndParse('PUT', path, body, schema),
     postEmpty: async (path, body) => {
       await send('POST', path, body);
+    },
+    putEmpty: async (path, body) => {
+      await send('PUT', path, body);
     },
     delete: async (path, body) => {
       await send('DELETE', path, body);

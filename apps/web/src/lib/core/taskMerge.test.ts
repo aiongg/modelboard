@@ -17,6 +17,7 @@ const task = (id: TaskId, parentId: TaskId | null, number: number): Task => ({
   id,
   projectId,
   number,
+  path: String(number),
   parentId,
   requesterId: null,
   rank: number,

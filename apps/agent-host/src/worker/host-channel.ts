@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import type { EventPublisher } from '@modelboard/core';
 import type {
   WorkerSlotState,
@@ -27,6 +28,12 @@ export interface HostChannelOptions {
   /** How long a slot request waits for the host's first answer before the turn counts as queued. */
   slotAnswerMs?: number;
   toolCallTimeoutMs?: number;
+  /**
+   * On a machine in runner mode, task signals go to the machine's outbox, for the hub to read,
+   * instead of the event stream. The mode is on while `modeFile` exists; it is checked on every
+   * signal, so a worker started before the move switches over without a restart.
+   */
+  outbox?: { modeFile: string; append: (signal: WorkerTaskSignal) => Promise<void> };
 }
 
 /** Task signals kept for the next host; the oldest go first beyond this. */
@@ -46,12 +53,14 @@ const HOST_LOST =
  * with a message the model can read.
  */
 export class HostChannel implements EventPublisher, TurnSlotSource {
-  readonly #o: Required<HostChannelOptions>;
+  readonly #o: Required<Omit<HostChannelOptions, 'outbox'>> & Pick<HostChannelOptions, 'outbox'>;
   /** Oldest first; normally one, two while a restarted host takes over. */
   readonly #subscribers: HostSubscriber[] = [];
   readonly #calls = new Map<string, PendingCall>();
   #slot: WorkerSlotState = 'none';
   readonly #unsent: WorkerTaskSignal[] = [];
+  /** Outbox writes in flight, in order. */
+  #writes: Promise<void> = Promise.resolve();
   #firstAnswer: ((granted: boolean) => void) | null = null;
   #grant: ((granted: boolean) => void) | null = null;
 
@@ -91,9 +100,38 @@ export class HostChannel implements EventPublisher, TurnSlotSource {
    * connected (the host restarts on deploys while workers go on) and sent to the next one.
    */
   sendTask(signal: WorkerTaskSignal): void {
+    if (this.outboxMode) {
+      // The first time, the signals no host heard go first.
+      for (const queued of [...this.#unsent.splice(0), signal]) this.#toOutbox(queued);
+      return;
+    }
     if (this.#broadcast({ type: 'task', signal })) return;
     if (this.#unsent.length >= UNSENT_MAX) this.#unsent.shift();
     this.#unsent.push(signal);
+  }
+
+  /** Whether task signals go to the outbox. */
+  get outboxMode(): boolean {
+    const outbox = this.#o.outbox;
+    return outbox !== undefined && existsSync(outbox.modeFile);
+  }
+
+  /** Resolves once every signal sent so far is in the outbox. */
+  flush(): Promise<void> {
+    return this.#writes;
+  }
+
+  #toOutbox(signal: WorkerTaskSignal): void {
+    const append = this.#o.outbox?.append;
+    if (!append) return;
+    this.#writes = this.#writes.then(() =>
+      append(signal).catch((err: unknown) => {
+        this.#o.logger.warn(
+          { err, kind: signal.kind },
+          'writing a task signal to the outbox failed',
+        );
+      }),
+    );
   }
 
   acquire(): Promise<SlotRequest> {
@@ -148,14 +186,19 @@ export class HostChannel implements EventPublisher, TurnSlotSource {
   }
 
   /** Asks the newest host to run a tool for this worker's agent, in a turn at `hops`. */
-  callTool(name: string, args: unknown, hops = 0): Promise<ToolOutcome> {
+  callTool(
+    name: string,
+    args: unknown,
+    hops = 0,
+    timeoutMs = this.#o.toolCallTimeoutMs,
+  ): Promise<ToolOutcome> {
     const subscriber = this.#subscribers.at(-1);
     if (!subscriber) return Promise.resolve({ text: HOST_UNAVAILABLE, isError: true });
     const callId = randomUUID();
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         if (this.#calls.delete(callId)) resolve({ text: HOST_LOST, isError: true });
-      }, this.#o.toolCallTimeoutMs);
+      }, timeoutMs);
       timer.unref();
       this.#calls.set(callId, {
         subscriber,

@@ -7,6 +7,7 @@ import {
   type ProjectId,
   type Task,
   type TaskId,
+  taskPath as taskPathOf,
 } from '@modelboard/shared';
 import type { HitResolver } from '../lib/core/searchResults.ts';
 import type {
@@ -48,11 +49,11 @@ export class TaskNavViews {
   }
 
   refOfTask(task: Pick<Task, 'id' | 'projectId'>): BoardSlotRef {
-    return { kind: 'task', id: task.id, machine: this.#projects.machineOf(task.projectId) };
+    return { kind: 'task', id: task.id };
   }
 
   refOfChat(agent: Pick<FeedAgent, 'id' | 'projectId'>): BoardSlotRef {
-    return { kind: 'chat', id: agent.id, machine: this.#projects.machineOf(agent.projectId) };
+    return { kind: 'chat', id: agent.id };
   }
 
   taskRow(task: Task): Listed | undefined {
@@ -73,10 +74,10 @@ export class TaskNavViews {
         id,
         ref,
         projectId: project.id,
-        machineName: this.#projects.machineLabel(ref.machine),
-        projectKey: project.key,
+        machineName: this.#projects.machineLabel(this.#projects.computerOf(task.projectId)),
+        projectKey: this.#projects.taskKeyOf(task.projectId) ?? project.key,
         color: project.color,
-        number: task.number,
+        path: taskPathOf(task),
         title: task.title,
         status: this.#tasks.status(task),
         pinned: this.#slots.isPinned(ref),
@@ -100,10 +101,10 @@ export class TaskNavViews {
         id,
         ref,
         projectId: project.id,
-        machineName: this.#projects.machineLabel(ref.machine),
+        machineName: this.#projects.machineLabel(this.#projects.computerOf(agent.projectId)),
         projectKey: project.key,
         color: project.color,
-        number: null,
+        path: null,
         title: agent.title,
         status: this.#tasks.chatStatus(agent),
         pinned: this.#slots.isPinned(ref),
@@ -126,12 +127,19 @@ export class TaskNavViews {
       .sort((a, b) => b.at.localeCompare(a.at));
   }
 
-  /** Home: open chats and top-level tasks, pinned ones (sub-tasks too) first. */
-  home(listed: readonly Listed[]): { pinned: NavItemView[]; rest: NavItemView[] } {
+  /**
+   * Home: open chats and top-level tasks, pinned ones (sub-tasks too) first. `listed` is every row,
+   * unfiltered: the project filter narrows only the unpinned ones.
+   */
+  home(
+    listed: readonly Listed[],
+    projectId: ProjectId | null,
+  ): { pinned: NavItemView[]; rest: NavItemView[] } {
     const { pinned, rest } = homeList(
       listed
         .filter((r) => r.topLevel || r.slot !== null)
         .map((r) => ({ view: r.view, activityAt: r.view.activityAt, slot: r.slot })),
+      (r) => projectId === null || r.view.projectId === projectId,
     );
     return { pinned: pinned.map((r) => r.view), rest: rest.map((r) => r.view) };
   }
@@ -142,7 +150,7 @@ export class TaskNavViews {
     return listed
       .map((r) => r.view)
       .filter((v) => {
-        const key = v.number === null ? v.projectKey : `${v.projectKey}-${String(v.number)}`;
+        const key = v.path === null ? v.projectKey : `${v.projectKey}-${v.path}`;
         const text = `${key} ${v.title}`.toLowerCase();
         return words.every((w) => text.includes(w));
       });
@@ -163,7 +171,12 @@ export class TaskNavViews {
         const task = hit.taskId === undefined ? undefined : this.#tasks.task(hit.taskId);
         const project = task && this.#projects.displayOf(task.projectId);
         return (
-          task && project && { projectKey: project.key, color: project.color, number: task.number }
+          task &&
+          project && {
+            projectKey: this.#projects.taskKeyOf(task.projectId) ?? project.key,
+            color: project.color,
+            path: taskPathOf(task),
+          }
         );
       },
     };
@@ -185,9 +198,9 @@ export class TaskNavViews {
     if (!project || task.lifecycle === 'open') return undefined;
     return {
       id: task.id,
-      projectKey: project.key,
+      projectKey: this.#projects.taskKeyOf(task.projectId) ?? project.key,
       color: project.color,
-      number: task.number,
+      path: taskPathOf(task),
       title: task.title,
       outcome: task.lifecycle,
       closedBy: closedBy(task.closedBy),

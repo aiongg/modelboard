@@ -35,3 +35,5 @@ export const todoDraftKey = (taskId: string): string => `todo:${taskId}`;
 export const newChatDraftKey = (taskId: string): string => `newchat:${taskId}`;
 /** The first message of the new chat screen. */
 export const NEW_CHAT_SCREEN_DRAFT_KEY = 'newchat-screen';
+/** The model and effort chosen on the new chat screen, as JSON. */
+export const NEW_CHAT_SCREEN_CONFIG_KEY = 'newchat-screen-config';

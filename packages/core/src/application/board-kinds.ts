@@ -307,7 +307,7 @@ const GithubCreateInput = z.strictObject({
     `Markdown shown under the title, up to ${String(GITHUB_NOTE_MAX)} characters`,
   ),
   itemNotes: GithubItemNotes.optional().describe(
-    `Plain-text note per issue or PR, keyed by its number as a string (for example {"12": "waiting on review"}), up to ${String(GITHUB_ITEM_NOTE_MAX)} characters each and ${String(GITHUB_ITEMS_MAX)} keys. board_update replaces the whole record, so send every note you want to keep`,
+    `Plain-text note per issue or PR, keyed by its number as a string (for example {"12": "waiting on review"}), up to ${String(GITHUB_ITEM_NOTE_MAX)} characters each and ${String(GITHUB_ITEMS_MAX)} keys. resource_update replaces the whole record, so send every note you want to keep`,
   ),
 });
 

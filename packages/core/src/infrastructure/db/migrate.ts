@@ -1,7 +1,13 @@
 import { sql } from 'kysely';
 import type { Kysely } from 'kysely';
+import type { Migration } from 'kysely/migration';
 import { Migrator } from 'kysely/migration';
-import { isSqliteBusy } from './database.ts';
+import {
+  createOutboxTriggers,
+  dropOutboxTriggers,
+  isSqliteBusy,
+  outboxCaptureOn,
+} from './database.ts';
 import type { DatabaseDialect } from './database.ts';
 import { migrations } from './migrations/index.ts';
 import { postgresMigrations } from './migrations-postgres/index.ts';
@@ -12,6 +18,12 @@ const currentSchema = async <DB>(db: Kysely<DB>): Promise<string | undefined> =>
   );
   return rows[0]?.schema ?? undefined;
 };
+
+/**
+ * Migrations that rebuild a table other tables point to. They run with foreign keys off, which
+ * SQLite cannot change inside the transaction, so the lock below is taken after turning them off.
+ */
+export const MIGRATIONS_WITHOUT_FOREIGN_KEYS: ReadonlySet<string> = new Set(['0024_project_paths']);
 
 /** How long a process waits for another one's migrations before it gives up. */
 const SQLITE_LOCK_WAIT_MS = 10 * 60_000;
@@ -52,12 +64,16 @@ const inSqliteWriteLock = async <DB>(db: Kysely<DB>, work: () => Promise<void>):
   }
 };
 
-/** Migrates to the latest schema, or to `target` (a migration name) when given. */
+/**
+ * Migrates to the latest schema, or to `target` (a migration name) when given. Tests pass
+ * `extra` to run migrations of their own after the release's.
+ */
 export const runMigrations = async <DB>(
   { db, dialect }: { db: Kysely<DB>; dialect: DatabaseDialect },
   target?: string,
+  extra: Record<string, Migration> = {},
 ): Promise<void> => {
-  const set = dialect === 'postgres' ? postgresMigrations : migrations;
+  const set = { ...(dialect === 'postgres' ? postgresMigrations : migrations), ...extra };
   const schema = dialect === 'postgres' ? await currentSchema(db) : undefined;
   const migrator = new Migrator({
     db,
@@ -73,6 +89,40 @@ export const runMigrations = async <DB>(
       throw error instanceof Error ? error : new Error('Migration failed', { cause: error });
     }
   };
-  if (dialect === 'sqlite') await inSqliteWriteLock(db, migrate);
-  else await migrate();
+  if (dialect === 'postgres') {
+    await migrate();
+    return;
+  }
+  // The capture triggers name columns, so a migration could not drop or rename one under them.
+  // They are created again over the migrated tables, and on every start, inside the same lock, so
+  // no write falls between.
+  const run = (): Promise<void> =>
+    inSqliteWriteLock(db, async () => {
+      const capture = await outboxCaptureOn(db);
+      if (capture) await dropOutboxTriggers(db);
+      await migrate();
+      if (capture) await createOutboxTriggers(db);
+    });
+  const done = await sql<{ name: string }>`select name from kysely_migration`
+    .execute(db)
+    .then((r) => new Set(r.rows.map((row) => row.name)))
+    .catch(() => new Set<string>());
+  // Going up runs what is not done and up to the target; going down undoes what is done above it.
+  const rebuilding = Object.keys(set).some(
+    (name) =>
+      MIGRATIONS_WITHOUT_FOREIGN_KEYS.has(name) &&
+      (done.has(name)
+        ? target !== undefined && name > target
+        : target === undefined || name <= target),
+  );
+  if (!rebuilding) {
+    await run();
+    return;
+  }
+  await sql`pragma foreign_keys = off`.execute(db);
+  try {
+    await run();
+  } finally {
+    await sql`pragma foreign_keys = on`.execute(db);
+  }
 };

@@ -2,6 +2,7 @@ import { EMPTY_USAGE, newAgentId, newItemId, newProjectId, newTaskId } from '@mo
 import type { Agent, AgentId, ItemId, ProjectId, TaskId, Timestamp } from '@modelboard/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { makeUseCases } from '../src/index.ts';
+import { NO_COVERS } from '../src/domain/catchup.ts';
 import type { UseCases } from '../src/index.ts';
 import { openTestDatabase } from './database.ts';
 import type { TestDatabase } from './database.ts';
@@ -76,11 +77,15 @@ const chat = async (title: string, taskId: TaskId | null = null): Promise<AgentI
     claudeSessionId: null,
     status: 'idle',
     turnStartedAt: null,
+    backgroundJobs: 0,
+    backgroundTasks: [],
     lastActivityAt: null,
     usage: EMPTY_USAGE,
     context: null,
     handoff: null,
     pendingPickup: null,
+    forkedFrom: null,
+    rewinds: [],
     closedAt: null,
     createdAt: now,
     updatedAt: now,
@@ -92,6 +97,20 @@ const chat = async (title: string, taskId: TaskId | null = null): Promise<AgentI
 const find = (q: string, project?: ProjectId) => useCases.search.search(q, project);
 
 describe('search index', () => {
+  it('finds a task by its catch-up text', async () => {
+    const task = await createTask('Fix the login');
+    await t.deps.repos.taskCatchups.save({
+      taskId: task.id,
+      text: 'Waiting on the zebra certificate',
+      updatedAt: new Date().toISOString() as Timestamp,
+      updatedBy: 'owner',
+      covers: NO_COVERS,
+      refreshStartedAt: null,
+      refreshError: null,
+    });
+    expect((await find('zebra'))[0]).toMatchObject({ kind: 'task', id: task.id });
+  });
+
   it('finds tasks by title, key and note text, and follows their edits', async () => {
     const task = await createTask('Fix the login', 'The session cookie expires too early');
     expect((await find('login')).map((h) => [h.kind, h.id])).toEqual([['task', task.id]]);

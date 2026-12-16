@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { TokenUsage } from './agent.ts';
+import { Effort, ModelId, TokenUsage } from './agent.ts';
 import { ItemKind } from './board-item.ts';
 import { AgentId, EntryId, ItemId, PermissionRequestId } from './ids.ts';
 import { Timestamp } from './timestamps.ts';
@@ -42,6 +42,11 @@ export const MessageSource = z.union([
     agentSend: z.literal(true).optional(),
     /** With `agentSend`: its place in a chain of agent messages; absent counts as 1. */
     hops: z.number().int().min(1).optional(),
+    /**
+     * The sender's title. The hub's host fills it in for an agent on a machine, whose database
+     * has no row for the sender.
+     */
+    title: z.string().max(200).optional(),
   }),
 ]);
 export type MessageSource = z.infer<typeof MessageSource>;
@@ -74,6 +79,8 @@ export const PickupSnapshot = z.object({
   context: z.string(),
   /** The request that started the chain of chats, carried to the next pickup. */
   firstRequest: z.string().nullable().default(null),
+  /** A fork's note (`Agent.forkedFrom`) rather than a pickup's digest; not shown as a pickup. */
+  fork: z.boolean().default(false),
 });
 export type PickupSnapshot = z.infer<typeof PickupSnapshot>;
 
@@ -95,6 +102,21 @@ export const UserMessageEntry = EntryBase.extend({
    * run as a turn of its own when the turn ends first.
    */
   midTurn: z.boolean().default(false),
+  /**
+   * Sent mid-turn and not taken in yet: the turn reads it at its next step. It shows after the
+   * turn's output until the turn takes it in or it runs as a turn of its own.
+   */
+  awaitingStep: z.boolean().optional(),
+  /**
+   * Went to Claude in one prompt with the user message before it (a task packet and the owner's
+   * first message): it shows with that message, delivered when that one is.
+   */
+  joinsPrompt: z.boolean().optional(),
+  /**
+   * Claude's session file holds the message's prompt line, so Claude has it: it shows where it
+   * is and never waits for a running turn to end. Set on entries read from the file.
+   */
+  inFile: z.boolean().optional(),
 });
 
 export const AssistantTextEntry = EntryBase.extend({
@@ -164,8 +186,45 @@ export const TurnResultEntry = EntryBase.extend({
   costUsd: z.number().min(0),
 });
 
+/** What a change to the agent row's model or effort changed; a field that stayed is absent. */
+export const ConfigChange = z.object({
+  model: z.object({ from: ModelId, to: ModelId }).optional(),
+  effort: z.object({ from: Effort, to: Effort }).optional(),
+});
+export type ConfigChange = z.infer<typeof ConfigChange>;
+
 /** Model changed, interrupted, host restarted… */
-export const NoticeEntry = EntryBase.extend({ kind: z.literal('notice'), text: z.string() });
+export const NoticeEntry = EntryBase.extend({
+  kind: z.literal('notice'),
+  text: z.string(),
+  /** Set on the notice a model or effort change writes; `text` says the same in words. */
+  config: ConfigChange.optional(),
+});
+
+/** The model and effort an agent ran on, and the account. */
+export interface RunSettings {
+  readonly model: string;
+  readonly effort: Effort;
+  readonly account: string | null;
+}
+
+/** The model and effort change from `before` to `after`; null when neither changed. */
+export const configChange = (before: RunSettings, after: RunSettings): ConfigChange | null => {
+  const change: ConfigChange = {
+    ...(before.model !== after.model && { model: { from: before.model, to: after.model } }),
+    ...(before.effort !== after.effort && { effort: { from: before.effort, to: after.effort } }),
+  };
+  return change.model || change.effort ? change : null;
+};
+
+/** The change in words, for readers that do not know `config`: "Model: sonnet → opus". */
+export const configChangeText = (change: ConfigChange): string =>
+  [
+    change.model && `Model: ${change.model.from} → ${change.model.to}`,
+    change.effort && `Effort: ${change.effort.from} → ${change.effort.to}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
 /** Persisted transcript entry. Entries are appended, and updated in place by id. */
 export const AgentEntry = z.discriminatedUnion('kind', [

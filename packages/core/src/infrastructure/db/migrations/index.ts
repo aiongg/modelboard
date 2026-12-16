@@ -17,6 +17,20 @@ import * as search from './0015_search.ts';
 import * as closeWindowlessChats from './0016_close_windowless_chats.ts';
 import * as taskMergedInto from './0017_task_merged_into.ts';
 import * as taskChats from './0018_task_chats.ts';
+import * as taskPaths from './0019_task_paths.ts';
+import * as taskCatchups from './0020_task_catchups.ts';
+import * as agentBackgroundJobs from './0021_agent_background_jobs.ts';
+import * as agentForkedFrom from './0022_agent_forked_from.ts';
+import * as machineReplicas from './0023_machine_replicas.ts';
+import * as projectPaths from './0024_project_paths.ts';
+import * as projectPaletteColor from './0025_project_palette_color.ts';
+import * as agentBackgroundTasks from './0026_agent_background_tasks.ts';
+import * as secrets from './0027_secrets.ts';
+import * as mcpServers from './0028_mcp_servers.ts';
+import * as mcpServerStatus from './0029_mcp_server_status.ts';
+import * as projectDeleted from './0030_project_deleted.ts';
+import * as mcpServerScope from './0031_mcp_server_scope.ts';
+import * as agentRewinds from './0032_agent_rewinds.ts';
 
 /**
  * SQLite's migrations. Static record: the production build is bundled, so migrations cannot be read
@@ -42,4 +56,18 @@ export const migrations: Record<string, Migration> = {
   '0016_close_windowless_chats': closeWindowlessChats,
   '0017_task_merged_into': taskMergedInto,
   '0018_task_chats': taskChats,
+  '0019_task_paths': taskPaths,
+  '0020_task_catchups': taskCatchups,
+  '0021_agent_background_jobs': agentBackgroundJobs,
+  '0022_agent_forked_from': agentForkedFrom,
+  '0023_machine_replicas': machineReplicas,
+  '0024_project_paths': projectPaths,
+  '0025_project_palette_color': projectPaletteColor,
+  '0026_agent_background_tasks': agentBackgroundTasks,
+  '0027_secrets': secrets,
+  '0028_mcp_servers': mcpServers,
+  '0029_mcp_server_status': mcpServerStatus,
+  '0030_project_deleted': projectDeleted,
+  '0031_mcp_server_scope': mcpServerScope,
+  '0032_agent_rewinds': agentRewinds,
 };
