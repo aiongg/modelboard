@@ -16,7 +16,7 @@ export const ProjectFolder = z.object({
   /** Null: a top-level folder, a group. */
   parentId: FolderId.nullable(),
   /** Order among the parent's folders and projects, ascending; ties go by id. */
-  position: z.number().finite(),
+  position: z.number(),
 });
 export type ProjectFolder = z.infer<typeof ProjectFolder>;
 
@@ -28,7 +28,7 @@ export type ProjectFolder = z.infer<typeof ProjectFolder>;
 export const FolderEntry = z.object({
   projectId: ProjectId,
   folderId: FolderId.nullable(),
-  position: z.number().finite(),
+  position: z.number(),
 });
 export type FolderEntry = z.infer<typeof FolderEntry>;
 
@@ -60,7 +60,7 @@ export const FolderOp = z.discriminatedUnion('kind', [
     kind: z.literal('move'),
     node: FolderNode,
     parentId: FolderId.nullable(),
-    position: z.number().finite(),
+    position: z.number(),
   }),
   /** Its folders and projects move up to its parent, where it was, in their order. */
   z.object({ kind: z.literal('delete'), folderId: FolderId }),
@@ -68,7 +68,7 @@ export const FolderOp = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('restore'),
     folder: ProjectFolder,
-    children: z.array(z.object({ node: FolderNode, position: z.number().finite() })).max(10_000),
+    children: z.array(z.object({ node: FolderNode, position: z.number() })).max(10_000),
   }),
 ]);
 export type FolderOp = z.infer<typeof FolderOp>;
