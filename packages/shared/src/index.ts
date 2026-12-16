@@ -29,5 +29,6 @@ export * from './timestamps.ts';
 export * from './transcript-seq.ts';
 export * from './uploads.ts';
 export * from './project.ts';
+export * from './project-folders.ts';
 export * from './worker.ts';
 export * from './push.ts';

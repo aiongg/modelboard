@@ -53,3 +53,8 @@ export const newMessageId = (): MessageId => crypto.randomUUID() as MessageId;
 export const newTaskId = (): TaskId => crypto.randomUUID() as TaskId;
 export const newAskId = (): AskId => crypto.randomUUID() as AskId;
 export const newTaskEventId = (): TaskEventId => crypto.randomUUID() as TaskEventId;
+
+/** An owner-made folder of projects (see `project-folders.ts`). */
+export const FolderId = z.uuid().brand<'FolderId'>();
+export type FolderId = z.infer<typeof FolderId>;
+export const newFolderId = (): FolderId => crypto.randomUUID() as FolderId;

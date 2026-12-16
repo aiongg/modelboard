@@ -5,6 +5,7 @@ import { BoardItem } from './board-item.ts';
 import { BoardSlot } from './board-slots.ts';
 import { AgentId, EntryId, ItemId } from './ids.ts';
 import { Project } from './project.ts';
+import { FolderTree } from './project-folders.ts';
 import { Ask, Task, TaskEvent } from './task.ts';
 
 /**
@@ -55,6 +56,8 @@ export type ProjectEventType = ProjectEvent['type'];
 export const BoardEvent = z.discriminatedUnion('type', [
   /** The board's filled slots after a change, all of them. */
   z.object({ type: z.literal('board.slots'), slots: z.array(BoardSlot) }),
+  /** The owner's project folders after a change, all of them. */
+  z.object({ type: z.literal('project_folders.tree'), tree: FolderTree }),
 ]);
 export type BoardEvent = z.infer<typeof BoardEvent>;
 
