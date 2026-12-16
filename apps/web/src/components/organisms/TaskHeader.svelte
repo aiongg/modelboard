@@ -1,6 +1,5 @@
 <script lang="ts">
   import ArrowUp from '@lucide/svelte/icons/arrow-up';
-  import CircleCheck from '@lucide/svelte/icons/circle-check';
   import ListPlus from '@lucide/svelte/icons/list-plus';
   import MessageSquareX from '@lucide/svelte/icons/message-square-x';
   import Pin from '@lucide/svelte/icons/pin';
@@ -18,7 +17,7 @@
    * The task view's header, one line across the chat and the context rail: key and title (click
    * to rename), which takes the room left; at the end, fixed in place, the board's dot map and the
    * rail toggle. A chat, which has no rail, shows "Make a task", "Close chat" and the pin there.
-   * An open task shows Done there, which closes it at once; the task's other actions are in the rail. A sub-task starts with an up arrow to its parent.
+   * The task's actions are in the rail. A sub-task starts with an up arrow to its parent.
    */
   interface Props {
     projectKey: string;
@@ -38,8 +37,6 @@
     onMakeTask?: (() => void) | undefined;
     /** A chat: closes it. */
     onCloseChat?: (() => void) | undefined;
-    /** An open task: closes it as done at once. */
-    onDone?: (() => void) | undefined;
     railToggle?: Snippet | undefined;
     /** A sub-task: the arrow to its direct parent; `label` names the parent. */
     up?: { readonly label: string; readonly onOpen: () => void } | null;
@@ -60,7 +57,6 @@
     onPin,
     onMakeTask,
     onCloseChat,
-    onDone,
     railToggle,
     up = null,
     compact = false,
@@ -107,12 +103,6 @@
         aria-pressed={pinned}
         onclick={onPin}
       />
-    {/if}
-    {#if onDone}
-      <Button variant="outline" onclick={onDone}>
-        <Icon icon={CircleCheck} size={14} />
-        Done
-      </Button>
     {/if}
     {@render railToggle?.()}
   </div>
