@@ -42,6 +42,7 @@ import type {
   Agent,
   Task,
   TaskId,
+  Timestamp,
 } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { BrokerNames } from './broker-names.ts';
@@ -124,6 +125,13 @@ export interface SupervisorDeps {
   logger: Logger;
   /** Runs before a new worker is started for the agent; a failure is logged and ignored. */
   beforeStart?: (agentId: AgentId) => Promise<void>;
+  /**
+   * Runs before a message goes to the agent (the automatic account's move); a failure is logged
+   * and the message goes on.
+   */
+  beforeTurn?: (agentId: AgentId) => Promise<void>;
+  /** A turn of the agent stopped at its account's usage limit; a failure is logged. */
+  onTurnLimit?: (agentId: AgentId, resetsAt: Timestamp | null) => Promise<void>;
   /** How long a new worker may take to answer on its socket. */
   startTimeoutMs?: number;
   helloTimeoutMs?: number;
@@ -291,6 +299,9 @@ export class WorkerSupervisor implements LinkCommands {
 
   async sendMessage(agentId: AgentId, input: InternalMessageInput): Promise<void> {
     await this.#requireAgent(agentId);
+    await this.#d.beforeTurn?.(agentId).catch((err: unknown) => {
+      this.#d.logger.error({ err, agentId }, 'preparing the turn failed');
+    });
     for (let attempt = 1; ; attempt++) {
       const link = await this.#ensureWorker(agentId);
       if (isAgentSend(input.source) && link.hello.protocolVersion < AGENT_MESSAGES_PROTOCOL) {
@@ -397,8 +408,12 @@ export class WorkerSupervisor implements LinkCommands {
       }
     }
     if (input.before === null || remote) return;
-    const change = configChange(input.before, input.after ?? agent);
+    const after = input.after ?? agent;
+    const change = configChange(input.before, after);
     if (change) await this.#d.records.configNotice(agentId, change);
+    if (input.reason !== undefined && after.account !== input.before.account) {
+      await this.#d.records.notice(agentId, input.reason);
+    }
   }
 
   async stop(agentId: AgentId): Promise<void> {
@@ -691,6 +706,11 @@ export class WorkerSupervisor implements LinkCommands {
         return;
       case 'tool_call':
         void this.#runTool(link, message.callId, message.name, message.args, message.hops);
+        return;
+      case 'turn_limit':
+        void this.#d.onTurnLimit?.(link.agentId, message.resetsAt).catch((err: unknown) => {
+          this.#d.logger.error({ err, agentId: link.agentId }, 'acting on a usage limit failed');
+        });
         return;
       case 'hello':
         return;

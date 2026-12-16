@@ -165,7 +165,8 @@ export class ClaudeQuotaFiles implements QuotaSource {
   readonly #intervalMs: number;
   readonly #timeoutMs: number;
   readonly #now: () => number;
-  #running = false;
+  /** The refresh command's run under way. */
+  #run: Promise<void> | null = null;
   #lastStart = -Infinity;
   readonly #uuids: ClaudeAccountUuids;
 
@@ -239,30 +240,53 @@ export class ClaudeQuotaFiles implements QuotaSource {
     return found;
   }
 
+  /** Runs the refresh command now, or joins the run under way; resolves when it exits. */
+  async refresh(): Promise<void> {
+    if (this.#run === null && !(await this.#runnable())) return;
+    await this.#start();
+  }
+
   async #refreshIf(stale: boolean): Promise<boolean> {
-    if (this.#running) return true;
-    const command = this.#command;
-    if (!stale || command === null || this.#now() - this.#lastStart < this.#intervalMs) {
-      return false;
-    }
+    if (this.#run !== null) return true;
+    if (!stale || this.#now() - this.#lastStart < this.#intervalMs) return false;
     this.#lastStart = this.#now();
+    if (!(await this.#runnable())) return false;
+    void this.#start();
+    return true;
+  }
+
+  async #runnable(): Promise<boolean> {
+    const command = this.#command;
+    if (command === null) return false;
     // A bare name is looked up on PATH when it runs.
-    const runnable =
+    return (
       !command.includes('/') ||
-      (await access(command, constants.X_OK).then(
+      access(command, constants.X_OK).then(
         () => true,
         () => false,
-      ));
-    if (!runnable) return false;
-    this.#running = true;
-    execFile(command, [...this.#args], { timeout: this.#timeoutMs }, () => {
-      this.#running = false;
-    });
-    return true;
+      )
+    );
+  }
+
+  #start(): Promise<void> {
+    const command = this.#command;
+    if (command === null) return Promise.resolve();
+    if (this.#run === null) {
+      this.#lastStart = this.#now();
+      this.#run = new Promise<void>((resolve) => {
+        execFile(command, [...this.#args], { timeout: this.#timeoutMs }, () => {
+          resolve();
+        });
+      }).finally(() => {
+        this.#run = null;
+      });
+    }
+    return this.#run;
   }
 }
 
 /** For processes and tests without readings. */
 export const NO_QUOTA: QuotaSource = {
   read: () => Promise.resolve({ quota: [], refreshing: false }),
+  refresh: () => Promise.resolve(),
 };

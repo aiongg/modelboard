@@ -32,6 +32,7 @@ import type {
   MessageSource,
   PermissionRequestId,
   ProjectId,
+  Timestamp,
   WorkerHandoffInput,
   WorkerTaskSignal,
 } from '@modelboard/shared';
@@ -66,7 +67,7 @@ import {
   userQuestions,
 } from './task-asks.ts';
 import type { AskContent } from './task-asks.ts';
-import { TurnProtocol } from './turn-protocol.ts';
+import { TurnProtocol, USAGE_LIMIT_TEXT } from './turn-protocol.ts';
 import type { TurnEnd } from './turn-protocol.ts';
 import type { CurrentSession, MarkAnchor, SessionFiles } from './session-files.ts';
 import { copiedBytesOf, mergeTranscript, toTranscriptMark } from './transcript-merge.ts';
@@ -129,6 +130,8 @@ export interface SessionManagerDeps {
   forkTranscript?: (agentId: AgentId) => Promise<void>;
   /** What a chat's new conversation is told about its earlier one (`buildRestoreContext`). */
   restoreContext: (agent: Agent) => Promise<string>;
+  /** Tells the agent host that a turn failed at the account's usage limit. */
+  turnLimit?: (agentId: AgentId, resetsAt: Timestamp | null) => void;
 }
 
 interface RunConfig {
@@ -255,6 +258,8 @@ class AgentState {
   unprompted = false;
   /** The live session's protocol bookkeeping when the agent is a session on a task. */
   protocol: TurnProtocol | null = null;
+  /** The usage limit stopped a request of the loop's running turn; `resetsAt` when known. */
+  limitHit: { resetsAt: Timestamp | null } | null = null;
   /**
    * The loop's running turn takes the user's messages as they arrive (`UserPrompt.midTurn`): it
    * was sent, is no handoff, and has no result yet.
@@ -666,7 +671,7 @@ export class SessionManager {
       await this.#notice(
         agentId,
         state,
-        `Account changed to ${agent.account ?? 'the active account'}.`,
+        input.reason ?? `Account changed to ${agent.account ?? 'the active account'}.`,
       );
     }
     // Without a known config the worker has no session open on the old one.
@@ -813,6 +818,7 @@ export class SessionManager {
         state.phase = 'running';
         state.turns++;
         state.unprompted = false;
+        state.limitHit = null;
         // A chat that became a task since its session opened reopens it on the task protocol.
         if (
           state.live &&
@@ -993,6 +999,12 @@ export class SessionManager {
       ...(context !== null && { context }),
       ...(result !== null && { usage: addUsage(agent.usage, result) }),
     }));
+    const error = outcome.error?.message ?? (result?.isError === true ? result.error : null);
+    const atLimit = state.limitHit !== null || (error != null && USAGE_LIMIT_TEXT.test(error));
+    if (failed && atLimit && handoff === undefined) {
+      this.#d.turnLimit?.(agentId, state.limitHit?.resetsAt ?? null);
+    }
+    state.limitHit = null;
     if (!state.unprompted) this.#afterIdle(agentId, state);
   }
 
@@ -1386,7 +1398,10 @@ export class SessionManager {
         return;
       }
       case 'limit':
-        if (state.live?.marker === marker) state.protocol?.noteLimit(output.resetsAt);
+        if (state.live?.marker === marker) {
+          state.limitHit = { resetsAt: output.resetsAt ?? state.limitHit?.resetsAt ?? null };
+          state.protocol?.noteLimit(output.resetsAt);
+        }
         return;
       case 'compacted':
         if (state.live?.marker === marker && state.protocol) {

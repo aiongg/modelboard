@@ -6,7 +6,8 @@ import type {
   WorkerTurnStall,
 } from '@modelboard/shared';
 
-const USAGE_LIMIT_TEXT = /usage limit|hit your (?:usage )?limit|limit reached/i;
+/** How an error reads when the account's usage limit stopped the turn. */
+export const USAGE_LIMIT_TEXT = /usage limit|hit your (?:usage )?limit|limit reached/i;
 const STALL_DETAIL_MAX = 2_000;
 
 /** What the Stop hook knows when the model is about to end its turn. */

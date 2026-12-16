@@ -330,6 +330,7 @@ export const makeTaskSessionUseCases = ({
   events,
   boardEvents,
   accounts,
+  quota,
 }: CoreDeps) => {
   const packet = (
     id: TaskId,
@@ -429,7 +430,7 @@ export const makeTaskSessionUseCases = ({
     packet,
     chatFor,
     replyChat,
-    ...makeAccountSwitch({ repos, tx, clock, events, accounts }),
+    ...makeAccountSwitch({ repos, tx, clock, events, accounts, quota }),
 
     /** The task's sessions, oldest first. */
     sessionsOf: async (id: TaskId): Promise<Agent[]> =>
@@ -483,11 +484,14 @@ export const makeTaskSessionUseCases = ({
       const effort = input.effort ?? defaults.effort ?? from?.effort ?? settings.defaultEffort;
       const project = await repos.projects.findById(task.projectId);
       if (!project) throw new NotFoundError('project', task.projectId);
+      // While this computer's account is chosen automatically, a handoff's successor takes the
+      // current one rather than its predecessor's, which may be full.
+      const inherited = settings.autoAccount && project.machineId === null ? null : from?.account;
       const account =
         input.account !== undefined
           ? input.account
           : ((await carriedAccount(defaults.account, actor, project)) ??
-            from?.account ??
+            inherited ??
             (await resolveDefaultAccount(settings, accounts, project)));
 
       const { agent, out } = await tx.run(async (r) => {

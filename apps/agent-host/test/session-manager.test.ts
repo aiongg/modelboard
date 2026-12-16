@@ -59,7 +59,12 @@ import { pino } from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HostEventBus } from '../src/link/event-bus.ts';
 import { promptContent } from '../src/runtime/agent-runtime.ts';
-import type { PermissionAnswer, PermissionAsk, PromptBlock } from '../src/runtime/agent-runtime.ts';
+import type {
+  PermissionAnswer,
+  PermissionAsk,
+  PromptBlock,
+  RuntimeOutput,
+} from '../src/runtime/agent-runtime.ts';
 import { SessionFileIndex } from '../src/runtime/session-file.ts';
 import { AgentRecords } from '../src/sessions/agent-records.ts';
 import { PermissionBroker } from '../src/sessions/permission-broker.ts';
@@ -71,7 +76,7 @@ import { accountConfigDirs, transcriptPath } from '../src/sessions/transcripts.t
 import { TurnSlots } from '../src/sessions/turn-slots.ts';
 import { SWITCH_HANDOFF_NOTE, TaskSessions } from '../src/supervisor/task-sessions.ts';
 import type { StartTaskSession } from '../src/supervisor/task-sessions.ts';
-import { FakeRuntime } from './fakes.ts';
+import { FakeRuntime, turnResult } from './fakes.ts';
 import type { FakeSession } from './fakes.ts';
 import {
   assistantLine,
@@ -140,6 +145,7 @@ const setup = async (maxRunning = 6, transcripts: TranscriptReader = NO_TRANSCRI
   );
   const records = new AgentRecords(repos, bus, systemClock, files);
   const signals: { agentId: AgentId; signal: WorkerTaskSignal }[] = [];
+  const limits: { agentId: AgentId; resetsAt: string | null }[] = [];
   const manager = new SessionManager({
     runtime,
     records,
@@ -165,6 +171,9 @@ const setup = async (maxRunning = 6, transcripts: TranscriptReader = NO_TRANSCRI
       signals.push({ agentId, signal });
     },
     restoreContext: (agent) => buildRestoreContext(repos, transcripts, agent),
+    turnLimit: (agentId, resetsAt) => {
+      limits.push({ agentId, resetsAt });
+    },
   });
   const { project } = await useCases.projects.openProject({
     id: newProjectId(),
@@ -236,6 +245,7 @@ const setup = async (maxRunning = 6, transcripts: TranscriptReader = NO_TRANSCRI
     db,
     accountList,
     signals,
+    limits,
     turnSent,
     records,
     repos,
@@ -1724,6 +1734,39 @@ describe('SessionManager', () => {
       { kind: 'permission_request', decision: 'denied' },
       { kind: 'notice', text: 'Interrupted: agent host restarted.' },
     ]);
+  });
+});
+
+describe('usage limits', () => {
+  it('tells the host when a turn fails at the usage limit, and only then', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    const resetsAt = '2026-12-16T20:00:00.000Z' as Timestamp;
+    const fail = async (sends: number, error: string, ...outputs: RuntimeOutput[]) => {
+      await t.send(agent.id, `turn ${String(sends)}`);
+      await vi.waitFor(() => {
+        expect(t.runtime.sessions.flatMap((x) => x.sent)).toHaveLength(sends);
+      });
+      const session = t.runtime.sessions.at(-1);
+      if (!session) throw new Error('no session');
+      session.emit(...outputs, {
+        type: 'turn_end',
+        entry: { ...turnResult(true), error },
+      });
+      await t.statusIs(agent.id, 'error');
+    };
+    // The SDK reported the rejected request.
+    await fail(1, 'stopped', { type: 'limit', resetsAt });
+    // An ordinary failure.
+    await fail(2, 'Connection reset');
+    // Only the error's text says so.
+    await fail(3, "You've hit your usage limit · resets 8pm");
+    await vi.waitFor(() => {
+      expect(t.limits).toEqual([
+        { agentId: agent.id, resetsAt },
+        { agentId: agent.id, resetsAt: null },
+      ]);
+    });
   });
 });
 

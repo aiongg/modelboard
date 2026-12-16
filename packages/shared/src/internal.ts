@@ -140,7 +140,7 @@ export const InternalConfigInput = z.object({
    * Why the account changed, written as the transcript's line about it in place of the plain
    * one, e.g. "Moved to account C: account A reached its weekly limit."
    */
-  reason: z.string().max(500).nullable().default(null),
+  reason: z.string().max(500).optional(),
 });
 export type InternalConfigInput = z.infer<typeof InternalConfigInput>;
 
