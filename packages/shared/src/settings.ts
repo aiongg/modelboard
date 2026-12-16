@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { AccountLabel } from './accounts.ts';
 import { AccountName, AccountRef, Effort, EFFORTS, ModelId } from './agent.ts';
 import { WindowSize } from './board-item.ts';
-import { ProjectId } from './ids.ts';
+import { MachineId, ProjectId } from './ids.ts';
 import { ProjectLink } from './project.ts';
 
 export const HANDOFF_INSTRUCTION_MAX = 4_000;
@@ -123,6 +123,11 @@ export const Settings = SettingsFields.extend({
   codeWidth: CodeWidth.default('100'),
   accountLabels: z.record(AccountRef, AccountLabel).default({}),
   projectLinks: z.record(ProjectId, ProjectLink).default({}),
+  /**
+   * Each paired machine's automatic account, by machine id: what `defaultAccount` is for this
+   * computer. The agent host keeps it while `autoAccount` is on; the owner never sets it.
+   */
+  machineAccounts: z.record(MachineId, AccountRef).default({}),
 });
 export type Settings = z.infer<typeof Settings>;
 
@@ -143,6 +148,7 @@ export const DEFAULT_SETTINGS: Settings = {
   codeWidth: '100',
   accountLabels: {},
   projectLinks: {},
+  machineAccounts: {},
 };
 
 /**

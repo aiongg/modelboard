@@ -41,6 +41,8 @@ export interface AccountGroup {
    * settings of its own: its new chats follow its active account.
    */
   readonly ownSettings: boolean;
+  /** A machine the hub holds, whose new chats use the account the host picked for it. */
+  readonly automaticDefault: boolean;
 }
 
 export interface AccountGroupsInput {
@@ -55,7 +57,7 @@ export interface AccountGroupsInput {
   readonly answers: ReadonlyMap<MachineId | null, InstanceAccounts>;
   readonly settings: (
     machine: MachineId | null,
-  ) => Pick<Settings, 'defaultAccount' | 'accountLabels'>;
+  ) => Pick<Settings, 'defaultAccount' | 'accountLabels'> & Partial<Pick<Settings, 'autoAccount'>>;
 }
 
 /**
@@ -70,7 +72,7 @@ export const accountGroups = ({
 }: AccountGroupsInput): AccountGroup[] =>
   instances.map(({ machine, name, online, held = false }) => {
     const answer = answers.get(machine);
-    const { defaultAccount, accountLabels } = settings(machine);
+    const { defaultAccount, accountLabels, autoAccount = false } = settings(machine);
     const accounts = answer?.accounts ?? null;
     const known = accounts?.map((a) => ({ name: a.name, identity: a.email })) ?? [];
     const defaultName = defaultAccount === null ? null : resolveAccountRef(known, defaultAccount);
@@ -101,6 +103,7 @@ export const accountGroups = ({
           : null,
       followsActive: defaultAccount === null,
       ownSettings: !held,
+      automaticDefault: held && autoAccount && defaultAccount !== null,
     };
   });
 

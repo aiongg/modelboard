@@ -9,6 +9,7 @@ import type {
   TaskId,
   Timestamp,
 } from '@modelboard/shared';
+import { sql } from 'kysely';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildRestoreContext, makeUseCases } from '../src/index.ts';
 import type { TranscriptReader, UseCases } from '../src/index.ts';
@@ -314,6 +315,34 @@ describe('startSession with the automatic account', () => {
     expect(await start('c')).toBe('c');
     const [opened] = await useCases.spawnAgents(caller.id, [{ title: 'Helper' }]);
     expect(opened?.account).toBe('b');
+  });
+
+  it('gives new chats on a paired machine that machine’s automatic account', async () => {
+    await sql`update projects set machine_id = 'm1'`.execute(database.db);
+    await useCases.settings.updateSettings({ defaultAccount: 'b' });
+    await useCases.autoAccount.setAutoAccount('x', 'm1');
+    const caller = await chat(null, { account: 'z' });
+    const { agent: created } = await useCases.agents.createAgent(projectId, {
+      agentId: newAgentId(),
+    });
+    expect(created.account).toBe('x');
+    const task = await create('Root');
+    const from = await chat(task.id, { account: 'z' });
+    const { agent: successor } = await useCases.taskSessions.startSession(
+      task.id,
+      { sessionId: newAgentId(), messageId: newMessageId(), handoffFrom: from.id },
+      from.id,
+    );
+    expect(successor.account).toBe('x');
+    const { agent: sub } = await useCases.taskSessions.startSession(
+      (await create('Sub')).id,
+      { sessionId: newAgentId(), messageId: newMessageId() },
+      caller.id,
+      { account: caller.account },
+    );
+    expect(sub.account).toBe('x');
+    const [opened] = await useCases.spawnAgents(caller.id, [{ title: 'Helper' }]);
+    expect(opened?.account).toBe('x');
   });
 });
 

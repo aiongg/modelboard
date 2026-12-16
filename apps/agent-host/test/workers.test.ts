@@ -707,7 +707,11 @@ describe('automatic account', () => {
    * is each account's weekly use. The test's chat runs on account a. Readings are taken
    * `readAt`; a refresh takes new ones now.
    */
-  const autoSetup = async (start: Record<string, number>, context = 1_000) => {
+  const autoSetup = async (
+    start: Record<string, number>,
+    context = 1_000,
+    machine?: { accounts: Account[]; quota: AccountQuota[] | null },
+  ) => {
     const t = await setup();
     const weekly = { ...start };
     const readAt = { value: toTimestamp(new Date()) };
@@ -715,7 +719,7 @@ describe('automatic account', () => {
       LABELED.map((a) => ({
         account: a.name,
         accountUuid: `uuid-${a.name}`,
-        identity: null,
+        identity: a.identity,
         reading: {
           readAt: readAt.value,
           fiveHour: window(0, inHours(3)),
@@ -750,6 +754,14 @@ describe('automatic account', () => {
       },
       autoAccount: t.useCases.autoAccount,
       quota: { refresh },
+      ...(machine && {
+        machines: {
+          online: () => Promise.resolve(['m1']),
+          accounts: () => Promise.resolve(machine.accounts),
+          quota: () => Promise.resolve(machine.quota),
+          forget: () => undefined,
+        },
+      }),
       supervisor: {
         sendMessage: (id, input) => supervisor().sendMessage(id, input),
         reloadConfig: (id, input) => supervisor().reloadConfig(id, input),
@@ -878,6 +890,84 @@ describe('automatic account', () => {
       `^Automatic message, not from the owner: your last turn stopped at the usage limit of ` +
         `account ${from}, and this chat has moved to account ${to}\\.`,
     );
+
+  describe('on a paired machine', () => {
+    /** m1 has the hub's logins a, c and d under its own names z, x and y, and no readings. */
+    const M1: Account[] = [
+      { name: 'z', label: 'z', identity: 'a@example.test', signedIn: true, active: true },
+      { name: 'x', label: 'x', identity: 'c@example.test', signedIn: true, active: false },
+      { name: 'y', label: 'y', identity: 'd@example.test', signedIn: true, active: false },
+    ];
+
+    it('picks the soonest-reset login among its own, by any computer’s reading of it', async () => {
+      const own: AccountQuota[] = [
+        {
+          account: 'w',
+          accountUuid: 'uuid-w',
+          identity: 'e@example.test',
+          reading: {
+            readAt: toTimestamp(new Date()),
+            fiveHour: null,
+            weekly: window(5, inHours(12)),
+          },
+        },
+      ];
+      const a = await autoSetup({ a: 99.5, c: 10, d: 10 }, 1_000, { accounts: M1, quota: [] });
+      a.auto.start();
+      await a.auto.close();
+      // a is full; c's week ends before d's. The hub's own default is c too.
+      let settings = await a.t.useCases.settings.getSettings();
+      expect(settings.machineAccounts).toEqual({ m1: 'x' });
+      expect(settings.defaultAccount).toBe('c');
+
+      // A login only the machine has, read only there, whose week ends first.
+      const b = await autoSetup({ a: 99.5, c: 10, d: 10 }, 1_000, {
+        accounts: [
+          ...M1,
+          { name: 'w', label: 'w', identity: 'e@example.test', signedIn: true, active: false },
+        ],
+        quota: own,
+      });
+      b.auto.start();
+      await b.auto.close();
+      settings = await b.t.useCases.settings.getSettings();
+      expect(settings.machineAccounts).toEqual({ m1: 'w' });
+      await a.done();
+      await b.done();
+    });
+
+    it.each([
+      ['resumes a small chat', 1_000, null],
+      ['starts a large chat fresh', 300_000, { from: 'z', handOff: false }],
+    ] as const)(
+      'moves a chat off a full login at its next turn: %s',
+      async (_, context, freshStart) => {
+        const a = await autoSetup({ a: 99.5, c: 10, d: 10 }, context, {
+          accounts: M1,
+          quota: [],
+        });
+        a.onMachine.value = true;
+        const agent = await a.agentNow();
+        await a.t.repos.agents.updateConfig(agent.id, { ...agent, account: 'z' }, agent.updatedAt);
+        await a.send('hi');
+        expect(await a.agentNow()).toMatchObject({ account: 'x', freshStart });
+        expect(a.notices()[0]).toBe(
+          'Moved to account c@example.test: account a@example.test reached its weekly limit.',
+        );
+        await a.done();
+      },
+    );
+
+    it('resumes a large chat on a machine whose release cannot report a fresh start', async () => {
+      const a = await autoSetup({ a: 99.5, c: 10, d: 10 }, 300_000, { accounts: M1, quota: null });
+      a.onMachine.value = true;
+      const agent = await a.agentNow();
+      await a.t.repos.agents.updateConfig(agent.id, { ...agent, account: 'z' }, agent.updatedAt);
+      await a.auto.beforeTurn(agent.id);
+      expect(await a.agentNow()).toMatchObject({ account: 'x', freshStart: null });
+      await a.done();
+    });
+  });
 
   it('continues a turn that stopped at the usage limit on another account, then the next', async () => {
     const a = await autoSetup({ a: 50, c: 10, d: 10 });

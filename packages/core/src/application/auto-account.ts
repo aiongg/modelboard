@@ -6,6 +6,7 @@ import type {
   AccountSwitchMove,
   Agent,
   AgentId,
+  MachineId,
   Settings,
 } from '@modelboard/shared';
 import { NotFoundError } from '../domain/errors.ts';
@@ -31,14 +32,24 @@ export const makeAutoAccountUseCases = ({
   accounts,
 }: Pick<CoreDeps, 'tx' | 'clock' | 'events' | 'boardEvents' | 'accounts'>) => ({
   /**
-   * Makes `account` the default while the automatic account is on; the settings as stored, or
+   * Makes `account` the default of the computer `machineId` (null: this one; a paired machine's
+   * is `Settings.machineAccounts`) while the automatic account is on; the settings as stored, or
    * null when nothing changed.
    */
-  setAutoAccount: async (account: AccountRef): Promise<Settings | null> => {
+  setAutoAccount: async (
+    account: AccountRef,
+    machineId: MachineId | null = null,
+  ): Promise<Settings | null> => {
     const saved = await tx.run(async (r) => {
       const settings = await r.settings.get();
-      if (!settings.autoAccount || settings.defaultAccount === account) return null;
-      const next = { ...settings, defaultAccount: account };
+      if (!settings.autoAccount) return null;
+      const stored =
+        machineId === null ? settings.defaultAccount : settings.machineAccounts[machineId];
+      if (stored === account) return null;
+      const next =
+        machineId === null
+          ? { ...settings, defaultAccount: account }
+          : { ...settings, machineAccounts: { ...settings.machineAccounts, [machineId]: account } };
       await r.settings.save(next);
       return next;
     });
@@ -49,14 +60,16 @@ export const makeAutoAccountUseCases = ({
   /**
    * Moves the chat to `target` without a handoff: at most `handoffAboveTokens` of context it
    * resumes its conversation there, above that its next turn starts a new one with a summary.
+   * `machineAccounts`: the accounts of the chat's computer when it is a paired machine.
    */
   moveAgentAccount: async (
     id: AgentId,
     target: AccountRef,
     handoffAboveTokens: number,
+    machineAccounts?: readonly Account[],
   ): Promise<MovedAgent> => {
     // Read before the transaction: it runs `claude-account`.
-    const list = await accounts.list();
+    const list = machineAccounts ?? (await accounts.list());
     const moved = await tx.run(async (r) => {
       const before = await r.agents.findById(id);
       if (!before) throw new NotFoundError('agent', id);

@@ -1,7 +1,7 @@
 import { newAgentId, newProjectId, untildify } from '@modelboard/shared';
 import type { Agent, AgentId, Effort, ModelId, ProjectEvent, ProjectId } from '@modelboard/shared';
 import { buildAgent } from '../domain/agent.ts';
-import { resolveDefaultAccount } from './agents.ts';
+import { machineAutoAccount, resolveDefaultAccount } from './agents.ts';
 import { InvalidInputError, NotFoundError } from '../domain/errors.ts';
 import type { CoreDeps } from './deps.ts';
 import { ensureOpenProject } from './projects.ts';
@@ -35,10 +35,11 @@ export const makeSpawnAgents =
     if (!parentProject) throw new NotFoundError('project', parent.projectId);
     const { machineId } = parentProject;
     const settings = await repos.settings.get();
-    const account =
-      settings.autoAccount && machineId === null
+    const account = !settings.autoAccount
+      ? parent.account
+      : machineId === null
         ? await resolveDefaultAccount(settings, accounts, parentProject)
-        : parent.account;
+        : (machineAutoAccount(settings, machineId) ?? parent.account);
     const { fs } = ioOfMachine(machineId);
     const home = specs.some((s) => s.projectPath !== undefined) ? await fs.home() : '';
     const realPaths = await Promise.all(

@@ -1,4 +1,4 @@
-import { accountSwitchMove, quotaFull, resolveAccountRef } from '@modelboard/shared';
+import { accountSwitchMove, isLoginEmail, quotaFull, resolveAccountRef } from '@modelboard/shared';
 import type {
   Account,
   AccountRef,
@@ -94,18 +94,21 @@ const movesOf = async (
     move: accountSwitchMove(
       agent,
       target,
-      // A machine's worker cannot report the fresh start back to the hub: chats there resume.
-      machineId === null ? handoffAboveTokens : Number.MAX_SAFE_INTEGER,
+      handoffAboveTokens,
       (machineOf.get(agent.projectId) ?? null) === machineId,
       agent.id === main?.id,
       machineId === null ? list : [],
     ),
   }));
-  // A handoff turn runs on the account the conversation ran on: never on a full one.
+  // A handoff turn runs on the account the conversation ran on: never on a full one. A
+  // machine's account names are its own, so only a login email is looked up here; the agent
+  // host checks the rest before the handoff turn runs.
   for (const m of moves) {
     if (m.move !== 'hand_off') continue;
     const home = m.agent.freshStart === null ? m.agent.account : m.agent.freshStart.from;
-    if (homeFull(home)) m.move = 'fresh';
+    if ((machineId === null || (home !== null && isLoginEmail(home))) && homeFull(home)) {
+      m.move = 'fresh';
+    }
   }
   return { machineId, moves };
 };

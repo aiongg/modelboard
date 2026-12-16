@@ -1,4 +1,4 @@
-import type { AccountQuota, MachineId, QuotaReading, QuotaWindow } from '@modelboard/shared';
+import type { QuotaReading, QuotaWindow } from '@modelboard/shared';
 
 /** A limit used this much warns. */
 export const QUOTA_WARN_PERCENT = 90;
@@ -120,60 +120,5 @@ export const quotaWarning = (q: QuotaReading, now: number): string | null => {
   return `${parts.join('; ')}${view.stale ? ` (${view.age})` : ''}`;
 };
 
-/** The readings one instance (`null`: this one) gave for its accounts. */
-export interface MachineQuota {
-  machine: MachineId | null;
-  accounts: readonly AccountQuota[];
-}
-
-/** A reading and the instance that took it. */
-export interface SharedReading {
-  reading: QuotaReading;
-  machine: MachineId | null;
-}
-
-export const quotaKey = (machine: MachineId | null, account: string): string =>
-  `${machine ?? ''}/${account}`;
-
-/**
- * A plan belongs to the person, not the machine: for each account on each instance (by
- * `quotaKey`), the freshest reading of the same account from any instance. Accounts are the same
- * when they share the account UUID or the login email; names may differ between machines.
- */
-export const mergeQuota = (all: readonly MachineQuota[]): ReadonlyMap<string, SharedReading> => {
-  const entries = all.flatMap(({ machine, accounts }) => accounts.map((q) => ({ machine, q })));
-  const parent = entries.map((_, i) => i);
-  const root = (i: number): number => {
-    let r = i;
-    while (parent[r] !== r) r = parent[r] ?? r;
-    return r;
-  };
-  const firstWith = new Map<string, number>();
-  entries.forEach(({ q }, i) => {
-    const ids = [
-      q.accountUuid === null ? null : `uuid:${q.accountUuid}`,
-      q.identity === null ? null : `email:${q.identity.toLowerCase()}`,
-    ];
-    for (const id of ids) {
-      if (id === null) continue;
-      const first = firstWith.get(id);
-      if (first === undefined) firstWith.set(id, i);
-      else parent[root(i)] = root(first);
-    }
-  });
-  const freshest = new Map<number, SharedReading>();
-  entries.forEach(({ machine, q }, i) => {
-    if (q.reading === null) return;
-    const r = root(i);
-    const best = freshest.get(r);
-    if (best === undefined || Date.parse(q.reading.readAt) > Date.parse(best.reading.readAt)) {
-      freshest.set(r, { reading: q.reading, machine });
-    }
-  });
-  const merged = new Map<string, SharedReading>();
-  entries.forEach(({ machine, q }, i) => {
-    const best = freshest.get(root(i));
-    if (best) merged.set(quotaKey(machine, q.account), best);
-  });
-  return merged;
-};
+export { mergeQuota, quotaKey } from '@modelboard/shared';
+export type { MachineQuota, SharedReading } from '@modelboard/shared';
