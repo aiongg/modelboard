@@ -195,6 +195,11 @@ export const WorkerStreamMessage = z.discriminatedUnion('type', [
   }),
   /** Something the host records on the agent's task. Hosts before it skip the line. */
   z.object({ type: z.literal('task'), signal: WorkerTaskSignal }),
+  /**
+   * A turn ended at the account's usage limit; `resetsAt` when known. The host may move the chat
+   * to another account and continue it. Hosts before it skip the line.
+   */
+  z.object({ type: z.literal('turn_limit'), resetsAt: Timestamp.nullable() }),
 ]);
 export type WorkerStreamMessage = z.infer<typeof WorkerStreamMessage>;
 

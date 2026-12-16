@@ -970,9 +970,6 @@ export type StartTaskSessionInput = z.infer<typeof StartTaskSessionInput>;
 export const AdoptChatInput = z.object({ agentId: AgentId });
 export type AdoptChatInput = z.infer<typeof AdoptChatInput>;
 
-/** Above this context size a chat starts fresh rather than carry its history to the new account. */
-export const DEFAULT_SWITCH_HANDOFF_TOKENS = 80_000;
-
 /**
  * GET /api/tasks/:id/account-switch (preview) and POST (apply): the open chats of the task and
  * of its sub-tasks at any depth, by what the switch does to each (`accountSwitchMove`).
