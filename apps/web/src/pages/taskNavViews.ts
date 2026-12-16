@@ -14,9 +14,12 @@ import type {
   ClosedBy,
   ClosedTaskView,
   NavItemView,
+  NavProjectView,
+  NavTreeView,
   ProjectOptionView,
 } from '../components/types.ts';
-import { homeList } from '../lib/core/homeList.ts';
+import { pinnedList } from '../lib/core/homeList.ts';
+import { addWork, NO_WORK, type TreeNode, type WorkStat } from '../lib/core/projectTree.ts';
 import { baseName } from '../lib/core/tabs.ts';
 import { formatElapsed } from '../lib/core/usage.ts';
 import type { BoardSlotsStore } from '../lib/state/boardSlotsStore.svelte.ts';
@@ -24,7 +27,7 @@ import type { ProjectsStore } from '../lib/state/projectsStore.svelte.ts';
 import { navKey, type TasksStore } from '../lib/state/tasksStore.svelte.ts';
 
 /** A nav row with what the lists order and pick it by. */
-interface Listed {
+export interface Listed {
   readonly view: NavItemView;
   /** Last opened here or changed, whichever is later. */
   readonly at: string;
@@ -127,21 +130,70 @@ export class TaskNavViews {
       .sort((a, b) => b.at.localeCompare(a.at));
   }
 
-  /**
-   * Home: open chats and top-level tasks, pinned ones (sub-tasks too) first. `listed` is every row,
-   * unfiltered: the project filter narrows only the unpinned ones.
-   */
-  home(
-    listed: readonly Listed[],
-    projectId: ProjectId | null,
-  ): { pinned: NavItemView[]; rest: NavItemView[] } {
-    const { pinned, rest } = homeList(
+  /** Home's pinned tasks and chats (sub-tasks too) in board order. */
+  pinned(listed: readonly Listed[]): NavItemView[] {
+    return pinnedList(
       listed
         .filter((r) => r.topLevel || r.slot !== null)
-        .map((r) => ({ view: r.view, activityAt: r.view.activityAt, slot: r.slot })),
-      (r) => projectId === null || r.view.projectId === projectId,
+        .map((r) => ({ view: r.view, slot: r.slot })),
+    ).map((r) => r.view);
+  }
+
+  /** Open chats and top-level tasks by project, latest activity first. */
+  itemsByProject(listed: readonly Listed[]): Map<ProjectId, NavItemView[]> {
+    const byProject = new Map<ProjectId, NavItemView[]>();
+    const rows = listed
+      .filter((r) => r.topLevel)
+      .map((r) => r.view)
+      .sort((a, b) => b.activityAt.localeCompare(a.activityAt));
+    for (const view of rows)
+      byProject.set(view.projectId, [...(byProject.get(view.projectId) ?? []), view]);
+    return byProject;
+  }
+
+  /** What `items` have open: how many, and how many need you, failed or work. */
+  workOf(items: readonly NavItemView[] | undefined): WorkStat {
+    return (items ?? []).reduce(
+      (sum, { status }) =>
+        addWork(sum, {
+          count: 1,
+          needs: status === 'asks_you' || status === 'review' ? 1 : 0,
+          failed: status === 'stalled' ? 1 : 0,
+          working: status === 'working' || status === 'queued' ? 1 : 0,
+        }),
+      NO_WORK,
     );
-    return { pinned: pinned.map((r) => r.view), rest: rest.map((r) => r.view) };
+  }
+
+  /** The tree's nodes with the projects' names and open rows. */
+  treeView(
+    nodes: readonly TreeNode[],
+    byProject: ReadonlyMap<ProjectId, readonly NavItemView[]>,
+  ): NavTreeView[] {
+    const project = (node: Extract<TreeNode, { kind: 'project' }>): NavProjectView[] => {
+      const shown = this.#projects.displayOf(node.projectId);
+      if (!shown) return [];
+      return [
+        {
+          kind: 'project',
+          key: node.key,
+          projectId: shown.id,
+          projectKey: shown.key,
+          color: shown.color,
+          name: this.#projects.label(shown),
+          machineName: this.#projects.machineLabel(this.#projects.computerOf(shown.id)),
+          stat: node.stat,
+          items: byProject.get(shown.id) ?? [],
+        },
+      ];
+    };
+    return nodes.flatMap((n): NavTreeView[] => {
+      if (n.kind === 'project') return project(n);
+      if (n.kind === 'quiet') {
+        return [{ kind: 'quiet', key: n.key, projects: n.projects.flatMap(project) }];
+      }
+      return [{ ...n, children: this.treeView(n.children, byProject) }];
+    });
   }
 
   /** Rows whose key or title holds every word of `query`. */
