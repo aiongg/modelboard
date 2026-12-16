@@ -18,7 +18,7 @@
   import { resolveBindings } from '../lib/core/shortcuts.ts';
   import { earlierVersions } from '../lib/core/taskRail.ts';
   import { mockupOfSearch, withMockup, withoutMockup } from '../lib/routing/mockupRoute.ts';
-  import { taskChatPath, taskPath } from '../lib/routing/routes.ts';
+  import { boardPath, taskChatPath, taskPath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
     getAsksStore,
@@ -169,6 +169,21 @@
       }
     );
   });
+  /**
+   * A phone goes back to where the closed task came from, as its back button does: the parent
+   * task for a sub-task, else home. Large screens keep the task on screen, marked closed.
+   */
+  function leave() {
+    if (!compact || !task) return;
+    const link = upLink(
+      task.parentId,
+      (id) => tasks.task(id),
+      (id) => projects.taskKeyOf(id),
+    );
+    if (link) goUp(router, link);
+    else router.goTo(boardPath());
+  }
+
   const ref = $derived(task ? views.refOfTask(task) : null);
   const dots = $derived(compact ? null : pinnedNav.dots(ref));
   const draftKey = $derived(chosen === 'new' ? newChatDraftKey(taskId) : todoDraftKey(taskId));
@@ -334,7 +349,14 @@
 {/snippet}
 
 {#snippet rail()}
-  <TaskRail {taskId} nav={railNav} shownChat={sessionId} onMockup={openMockup} {compact} />
+  <TaskRail
+    {taskId}
+    nav={railNav}
+    shownChat={sessionId}
+    onMockup={openMockup}
+    onClosed={leave}
+    {compact}
+  />
 {/snippet}
 
 <svelte:head>

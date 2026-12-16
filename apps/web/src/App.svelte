@@ -272,6 +272,7 @@
       if (write.kind === 'place' || write.kind === 'remove') void boardSlotsStore.load();
       if (write.kind === 'folderOp') void projectFoldersStore.load();
       if (write.kind === 'merge') tasksStore.mergeRefused(write.taskId, write.into, error);
+      if (write.kind === 'close') tasksStore.closeRefused(write.taskId, error);
     },
   );
   const asksStore = new AsksStore(pendingWrites);
