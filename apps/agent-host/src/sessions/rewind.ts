@@ -30,6 +30,10 @@ export interface RewindDeps {
   forker: SessionForker;
   /** Ends the agent's turn and background jobs; resolves once its worker has exited. */
   stopWorker: (agentId: AgentId) => Promise<void>;
+  /** On the hub: rewinds a machine's chat on that machine, which holds its session files. */
+  remote?: {
+    rewind: (machineId: string, agentId: AgentId, input: RewindAgentInput) => Promise<Agent>;
+  };
   logger: Pick<Logger, 'info'>;
 }
 
@@ -51,14 +55,37 @@ const blockOf = (entryId: string, markBlock: number | null | undefined): number 
 export const makeRewind = (deps: RewindDeps) => {
   const running = new Map<AgentId, Promise<unknown>>();
 
+  /** The runtime a rewind leaves: no turn, no background jobs, the session it continues in. */
+  const settle = (agentId: AgentId, claudeSessionId: string | null): Promise<Agent> =>
+    deps.records.updateRuntime(agentId, () => ({
+      claudeSessionId,
+      status: 'idle',
+      backgroundJobs: 0,
+      backgroundTasks: [],
+      context: null,
+    }));
+
+  /** The machine stops the agent and rewinds it; the hub keeps a copy of what it recorded. */
+  const rewindOnMachine = async (
+    machineId: string,
+    agentId: AgentId,
+    input: RewindAgentInput,
+  ): Promise<Agent> => {
+    if (!deps.remote) throw new InvalidInputError('This computer cannot reach the chat’s machine');
+    const there = await deps.remote.rewind(machineId, agentId, input);
+    const record = there.rewinds.find((r) => r.id === input.rewindId);
+    if (!record) throw new Error(`The machine did not record rewind ${input.rewindId}`);
+    await deps.repos.agents.addRewind(agentId, record, deps.clock.now());
+    return settle(agentId, there.claudeSessionId);
+  };
+
   const rewind = async (agentId: AgentId, input: RewindAgentInput): Promise<Agent> => {
     const { repos } = deps;
     const agent = await repos.agents.findById(agentId);
     if (!agent) throw new NotFoundError('agent', agentId);
     if (agent.rewinds.some((r) => r.id === input.rewindId)) return agent;
-    if ((await repos.agents.machineOf([agentId])).get(agentId)) {
-      throw new InvalidInputError('A chat on a paired machine cannot be rewound from here');
-    }
+    const machineId = (await repos.agents.machineOf([agentId])).get(agentId) ?? null;
+    if (machineId !== null) return rewindOnMachine(machineId, agentId, input);
     const find = async () => (await deps.transcript(agentId)).find((e) => e.id === input.entryId);
     const entry = await find();
     if (entry?.kind !== 'user_message' || entry.source !== 'user') {
@@ -119,13 +146,7 @@ export const makeRewind = (deps: RewindDeps) => {
     };
     await repos.agents.addRewind(agentId, record, now);
     deps.logger.info({ agentId, ...record, sessionId }, 'chat rewound');
-    return deps.records.updateRuntime(agentId, () => ({
-      claudeSessionId: sessionId,
-      status: 'idle',
-      backgroundJobs: 0,
-      backgroundTasks: [],
-      context: null,
-    }));
+    return settle(agentId, sessionId);
   };
 
   return (agentId: AgentId, input: RewindAgentInput): Promise<Agent> => {

@@ -4,11 +4,19 @@ import type { IoCall, Repositories } from '@modelboard/core';
 import {
   ApiErrorBody,
   internalApiPaths,
+  RewindAgentResponse,
   RunnerLaunchResponse,
   RunnerWorkersResponse,
   runnerHostPaths,
 } from '@modelboard/shared';
-import type { AgentId, RunnerLaunchInput, WorkerHello } from '@modelboard/shared';
+import type {
+  Agent,
+  AgentId,
+  RewindAgentInput,
+  RunnerLaunchInput,
+  RunnerRewindInput,
+  WorkerHello,
+} from '@modelboard/shared';
 import { LinkError } from '../link/http.ts';
 import { workerRequest } from '../supervisor/worker-client.ts';
 import type { WorkerEndpoint, WorkerReply } from '../supervisor/worker-client.ts';
@@ -16,6 +24,8 @@ import type { WorkerEndpoint, WorkerReply } from '../supervisor/worker-client.ts
 /** Starting a worker can take as long as the machine's own start (30 s) plus the link. */
 const LAUNCH_TIMEOUT_MS = 40_000;
 const FORK_TIMEOUT_MS = 60_000;
+/** The machine stops the agent's worker, waits for it to exit, then copies its session. */
+const REWIND_TIMEOUT_MS = 55_000;
 
 export interface PeerFiles {
   socket: string;
@@ -136,5 +146,25 @@ export class RemoteWorkers {
       FORK_TIMEOUT_MS,
     );
     if (reply.status < 200 || reply.status >= 300) throw failure(reply, path);
+  }
+
+  /** Rewinds the chat on the machine, which holds its session files; answers the machine's agent. */
+  async rewind(machineId: string, agentId: AgentId, rewind: RewindAgentInput): Promise<Agent> {
+    const path = runnerHostPaths.rewind(agentId);
+    const body: RunnerRewindInput = { rows: await this.rows(agentId), rewind };
+    const reply = await workerRequest(
+      this.hostEndpoint(machineId),
+      'POST',
+      path,
+      body,
+      REWIND_TIMEOUT_MS,
+    );
+    if (reply.status === 200) return RewindAgentResponse.parse(reply.body).agent;
+    const parsed = ApiErrorBody.safeParse(reply.body);
+    // A refusal is final; anything else may pass.
+    if (parsed.success && parsed.data.error.code === 'validation_failed') {
+      throw new LinkError('validation_failed', parsed.data.error.message);
+    }
+    throw failure(reply, path);
   }
 }

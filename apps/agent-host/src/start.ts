@@ -283,6 +283,7 @@ export const startAgentHost = async (
     transcript: (agentId) => localTranscripts.listAll(agentId),
     forker: childProcessForker,
     stopWorker: (agentId) => supervisor.stopAndWait(agentId),
+    ...(remote && { remote }),
     logger,
   });
   const launcher =
@@ -477,6 +478,16 @@ export const startAgentHost = async (
         tx,
         clock: systemClock,
         forkTranscript,
+        rewind: makeRewind({
+          repos,
+          records,
+          clock: systemClock,
+          configDirs,
+          transcript: (agentId) => localTranscripts.listAll(agentId),
+          forker: childProcessForker,
+          stopWorker: (agentId) => runnerWorkers.stopAndWait(agentId),
+          logger,
+        }),
         logger,
       }),
     }),
