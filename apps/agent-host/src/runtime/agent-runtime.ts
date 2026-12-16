@@ -68,7 +68,12 @@ export type RuntimeOutput =
   /** The account's usage limit refused a request; `resetsAt` when the limit lifts, if known. */
   | { type: 'limit'; resetsAt: Timestamp | null }
   /** Claude Code summarised the conversation to free context. */
-  | { type: 'compacted'; trigger: 'manual' | 'auto' };
+  | { type: 'compacted'; trigger: 'manual' | 'auto' }
+  /**
+   * Claude Code reports that it can't use the earlier thinking, which another organization (a
+   * different account) wrote. Expected after a move; the host words the notice.
+   */
+  | { type: 'thinking_unavailable' };
 
 export interface PermissionAsk {
   toolName: string;

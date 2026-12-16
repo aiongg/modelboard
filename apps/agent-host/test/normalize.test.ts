@@ -513,6 +513,23 @@ describe('SdkNormalizer', () => {
     ]);
   });
 
+  it('reports the note on thinking from another organization apart from other warnings', () => {
+    const out = run(new SdkNormalizer(newId), [
+      sdk({
+        type: 'system',
+        subtype: 'informational',
+        level: 'warning',
+        content:
+          "Claude can't use thinking from another organization\nClaude's earlier thinking was written while you were signed in to another organization.",
+      }),
+      sdk({ type: 'system', subtype: 'informational', level: 'warning', content: 'Other trouble' }),
+    ]);
+    expect(out.filter((o) => o.type === 'thinking_unavailable')).toHaveLength(1);
+    expect(out.filter((o) => o.type === 'entry').map((o) => o.entry)).toMatchObject([
+      { kind: 'notice', text: 'Other trouble' },
+    ]);
+  });
+
   it('shows informational messages above info level, such as a hook blocking a prompt', () => {
     const informational = (level: string, content: string) =>
       sdk({ type: 'system', subtype: 'informational', level, content });

@@ -1541,6 +1541,34 @@ describe('SessionManager', () => {
     );
   });
 
+  it('turns Claude’s note on thinking from another organization into a quiet line naming the old account', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    await t.send(agent.id, 'first');
+    const first = await t.turnSent(0);
+    first.emit({ type: 'session', sessionId: 'sess-1' });
+    first.endTurn();
+    await t.statusIs(agent.id, 'idle');
+    const original = transcriptPath(join(home, '.claude'), join(home, 'proj'), 'sess-1');
+    mkdirSync(dirname(original), { recursive: true });
+    writeFileSync(original, '{}\n');
+    const now = new Date().toISOString() as Timestamp;
+
+    await t.repos.agents.updateConfig(agent.id, { ...agent, account: 'b' }, now);
+    await t.manager.reloadConfig(agent.id);
+    await t.send(agent.id, 'second');
+    const second = await t.turnSent(1);
+    second.emit({ type: 'thinking_unavailable' });
+    second.endTurn();
+    await t.statusIs(agent.id, 'idle');
+
+    const notices = (await t.entriesOf(agent.id)).filter((e) => e.kind === 'notice');
+    expect(notices.map((e) => e.text)).toEqual([
+      'Account changed to b.',
+      'Earlier thinking stays with the previous account; this turn rereads the chat.',
+    ]);
+  });
+
   // On a machine the hub's reload can reach the worker before the config push writes the row.
   it('applies an account change whose row lands after the reload: at once, or at the next turn', async () => {
     const t = await setup();

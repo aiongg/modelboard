@@ -148,6 +148,8 @@ export type FileLineOutput =
 /** Receives each entry the mapping produces; `thread` is the subagent's tool-use id. */
 type EntrySink = (entry: EntryContent, block: number, thread: string | null) => void;
 
+/** Part of the notice Claude Code gives when a resumed session's thinking came from another account. */
+const THINKING_OTHER_ORGANIZATION = 'thinking from another organization';
 const INTERRUPTED = '[Request interrupted by user';
 
 /** Written by a session the SDK runs, not by the Claude Code CLI. */
@@ -325,6 +327,11 @@ export class SdkNormalizer {
         } else if (msg.subtype === 'session_state_changed') {
           // `requires_action` (a permission prompt) is part of a running turn.
           out.push({ type: 'busy', busy: msg.state !== 'idle' });
+        } else if (
+          msg.subtype === 'informational' &&
+          msg.content.includes(THINKING_OTHER_ORGANIZATION)
+        ) {
+          out.push({ type: 'thinking_unavailable' });
         } else if (msg.subtype === 'informational' && msg.level !== 'info') {
           // E.g. a hook blocked the prompt: without this the turn ends with nothing to show.
           const id = this.#newId() as EntryId;
