@@ -124,6 +124,34 @@ describe('applying a machine outbox', () => {
     expect(await hub.repos.machineOutbox.appliedSeq(MACHINE)).toBe(first.appliedSeq);
   });
 
+  it('clears the hub’s fresh start once the machine’s new conversation answered it, unless the chat moved again', async () => {
+    const machine = await seed(MACHINE, true);
+    const hub = await seed(null, false, machine.agentId);
+    await sql`update projects set machine_id = ${MACHINE}`.execute(hub.database.db);
+    const { useCases, events } = hubUseCases(hub.database, hub.repos);
+    const fresh = { from: 'a', handOff: false };
+    const { agentId } = machine;
+    await hub.repos.agents.setFreshStart(agentId, fresh, time(1));
+    // The config push sets it on the machine; the worker clears it at its new conversation.
+    await machine.repos.agents.setFreshStart(agentId, fresh, time(1));
+    await machine.repos.agents.setFreshStart(agentId, null, time(2));
+    const ops = await machine.repos.outbox.after(0, 100);
+    expect(ops.map((o) => `${o.tbl} ${o.op}`)).toEqual(['agents fresh_start']);
+
+    // Published although the agent's stream is live: the stream's upsert has the hub's config.
+    await useCases.apply(MACHINE, ops, { hasLiveStream: () => true });
+    expect(await hub.repos.agents.findById(agentId)).toMatchObject({ freshStart: null });
+    expect(events).toMatchObject([{ type: 'agent.upserted', agent: { freshStart: null } }]);
+
+    // The chat moved again before the clear arrived: the newer fresh start stays.
+    const later = { from: 'c', handOff: false };
+    await hub.repos.agents.setFreshStart(agentId, later, time(3));
+    await machine.repos.agents.setFreshStart(agentId, fresh, time(3));
+    await machine.repos.agents.setFreshStart(agentId, null, time(4));
+    await useCases.apply(MACHINE, await machine.repos.outbox.after(ops[0]?.seq ?? 0, 100));
+    expect(await hub.repos.agents.findById(agentId)).toMatchObject({ freshStart: later });
+  });
+
   it('refuses ops for an agent of another machine and moves past them', async () => {
     const machine = await seed(MACHINE, true);
     // On the hub the same agent belongs to a hub project.

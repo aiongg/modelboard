@@ -1,4 +1,4 @@
-import { AgentStatus, WorkerTaskSignal } from '@modelboard/shared';
+import { AgentFreshStart, AgentStatus, WorkerTaskSignal } from '@modelboard/shared';
 import type {
   AgentId,
   AgentRuntimeFields,
@@ -112,8 +112,19 @@ const agentOf = (op: OutboxOp): AgentId | null => {
   return id === null ? null : (id as AgentId);
 };
 
+/** A stored `Agent.freshStart` as JSON text; null for none or one that doesn't parse. */
+const freshStartOf = (v: unknown): AgentFreshStart | null => {
+  if (typeof v !== 'string') return null;
+  try {
+    const parsed = AgentFreshStart.safeParse(JSON.parse(v));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+};
+
 const KNOWN: Record<string, readonly string[]> = {
-  agents: ['runtime', 'title'],
+  agents: ['runtime', 'title', 'fresh_start'],
   agent_marks: ['insert', 'update'],
   agent_sessions: ['insert', 'update'],
   agent_entries: ['delete'],
@@ -127,6 +138,7 @@ export const makeMachineOutboxUseCases = ({ repos, tx, clock, events }: CoreDeps
     op: OutboxOp,
     agentId: AgentId,
     retitled: Task[],
+    freshStarts: Set<AgentId>,
   ): Promise<boolean> => {
     const row = op.row;
     if (!row) return false;
@@ -139,6 +151,20 @@ export const makeMachineOutboxUseCases = ({ repos, tx, clock, events }: CoreDeps
           if (agent?.taskId) {
             const task = await r.tasks.setTitleIfDefault(agent.taskId, title, clock.now());
             if (task) retitled.push(task);
+          }
+          return true;
+        }
+        if (op.op === 'fresh_start') {
+          const cleared = freshStartOf(row['cleared']);
+          if (cleared === null) return false;
+          const agent = await r.agents.findById(agentId);
+          // The owner or the automatic account may have moved the chat again since.
+          if (
+            agent?.freshStart?.from === cleared.from &&
+            agent.freshStart.handOff === cleared.handOff
+          ) {
+            await r.agents.setFreshStart(agentId, null, clock.now());
+            freshStarts.add(agentId);
           }
           return true;
         }
@@ -201,6 +227,8 @@ export const makeMachineOutboxUseCases = ({ repos, tx, clock, events }: CoreDeps
     ): Promise<ApplyResult> => {
       const changed = new Map<AgentId, number>();
       const retitled: Task[] = [];
+      // Config the hub holds, which a live stream's upsert does not carry.
+      const freshStarts = new Set<AgentId>();
       const after: (
         | { exit: { agentId: AgentId; denied: string[] } }
         | { signal: { agentId: AgentId; signal: WorkerTaskSignal } }
@@ -213,6 +241,7 @@ export const makeMachineOutboxUseCases = ({ repos, tx, clock, events }: CoreDeps
         ]);
         changed.clear();
         retitled.length = 0;
+        freshStarts.clear();
         after.length = 0;
         let appliedSeq = cursor;
         let applied = 0;
@@ -226,7 +255,7 @@ export const makeMachineOutboxUseCases = ({ repos, tx, clock, events }: CoreDeps
           const agentId = agentOf(op);
           if (agentId === null || owners.get(agentId) !== machineId) {
             refused += 1;
-          } else if (await applyOne(r, op, agentId, retitled)) {
+          } else if (await applyOne(r, op, agentId, retitled, freshStarts)) {
             applied += 1;
             if (op.tbl === 'task_signal') {
               const signal = WorkerTaskSignal.parse(op.row?.['signal']);
@@ -255,7 +284,7 @@ export const makeMachineOutboxUseCases = ({ repos, tx, clock, events }: CoreDeps
       // One upsert per agent, from the hub row, in the order of each agent's last op.
       const agentIds = [...changed.entries()].sort((a, b) => a[1] - b[1]).map(([id]) => id);
       for (const id of agentIds) {
-        if (options.hasLiveStream?.(id)) continue;
+        if (options.hasLiveStream?.(id) && !freshStarts.has(id)) continue;
         const agent = await repos.agents.findById(id);
         if (agent) events.publish(agent.projectId, { type: 'agent.upserted', agent });
       }

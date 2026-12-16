@@ -48,6 +48,7 @@ import { TaskRouter } from './tasks/task-router.ts';
 import { backfillTaskStates } from './tasks/state-backfill.ts';
 import { internalApiClient } from './machines/internal-api.ts';
 import { MachineOutboxReader } from './machines/outbox-reader.ts';
+import { MachineAccounts } from './machines/machine-accounts.ts';
 import { RemoteWorkers } from './machines/remote-workers.ts';
 import { RoutingTranscripts } from './machines/remote-transcripts.ts';
 import type { LocalTranscripts } from './machines/remote-transcripts.ts';
@@ -383,6 +384,7 @@ export const startAgentHost = async (
     settings: useCases.settings,
     autoAccount: useCases.autoAccount,
     quota,
+    ...(remote && { machines: new MachineAccounts(internal) }),
     supervisor,
     clock: systemClock,
     logger,

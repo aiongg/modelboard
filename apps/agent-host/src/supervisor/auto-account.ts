@@ -10,8 +10,10 @@ import {
   accountTitle,
   accountUsable,
   chooseAccount,
+  mergeQuota,
   newMessageId,
   quotaFull,
+  quotaKey,
   resolveAccountRef,
   sameAccount,
 } from '@modelboard/shared';
@@ -19,12 +21,14 @@ import type {
   Account,
   AccountCandidate,
   AccountName,
+  AccountQuota,
   AccountRef,
   Agent,
   AgentId,
   AgentStatus,
   InternalConfigInput,
   InternalMessageInput,
+  MachineId,
   Settings,
   Timestamp,
 } from '@modelboard/shared';
@@ -44,6 +48,18 @@ export const continueAfterLimit = (from: string, to: string): string =>
   `Automatic message, not from the owner: your last turn stopped at the usage limit of ` +
   `account ${from}, and this chat has moved to account ${to}. Continue where you left off.`;
 
+/** Paired machines' accounts and readings, as the hub's host reads them over their links. */
+export interface MachineAccountSource {
+  /** Runner-mode machines whose link is up. */
+  online(): Promise<MachineId[]>;
+  /** The machine's accounts, by its own names. */
+  accounts(machineId: MachineId): Promise<Account[]>;
+  /** The machine's own readings; empty when it has none. */
+  quota(machineId: MachineId): Promise<AccountQuota[]>;
+  /** Drops what is kept of the machine's answers, so the next read asks again. */
+  forget(machineId: MachineId): void;
+}
+
 export interface AutoAccountDeps {
   repos: {
     agents: Pick<Repositories['agents'], 'findById'>;
@@ -52,6 +68,8 @@ export interface AutoAccountDeps {
   settings: Pick<SettingsUseCases, 'getSettings' | 'listAccounts' | 'listQuota'>;
   autoAccount: AutoAccountUseCases;
   quota: Pick<QuotaSource, 'refresh'>;
+  /** The hub's host: paired machines' chats follow the same rule over that machine's accounts. */
+  machines?: MachineAccountSource;
   supervisor: {
     sendMessage(agentId: AgentId, input: InternalMessageInput): Promise<void>;
     reloadConfig(agentId: AgentId, input: InternalConfigInput): Promise<void>;
@@ -62,16 +80,18 @@ export interface AutoAccountDeps {
 }
 
 /**
- * This computer's accounts as they stand now, for the automatic account's decisions. Accounts are
- * by their name here; stored references are resolved against `accounts` (`resolveAccountRef`).
+ * One computer's accounts as they stand now, for the automatic account's decisions. Accounts are
+ * by their name there; stored references are resolved against `accounts` (`resolveAccountRef`).
  */
 interface Snapshot {
+  /** The computer: null for this one. */
+  machineId: MachineId | null;
   settings: Settings;
   accounts: Account[];
   candidates: AccountCandidate[];
   /** The account `claude-account` reports as active, which chats without one use. */
   active: AccountName | null;
-  /** The account new chats should take (`chooseAccount`). */
+  /** The account new chats there should take (`chooseAccount`). */
   current: AccountName | null;
   labels: ReadonlyMap<AccountName, string>;
   now: number;
@@ -83,15 +103,21 @@ interface Move {
 }
 
 /**
- * The automatic account (`Settings.autoAccount`) on this computer: keeps `defaultAccount` on the
- * account `chooseAccount` picks, moves a chat whose account is full (`chatFullPercent`) to it
- * before the chat's next turn, and continues a turn that stopped at the usage limit there.
- * Chats on paired machines are left as they are.
+ * The automatic account (`Settings.autoAccount`), the same rule on every computer: keeps the
+ * computer's default (`defaultAccount` for this one, `machineAccounts` for a paired machine) on
+ * the account `chooseAccount` picks among that computer's accounts, moves a chat whose account is
+ * full (`chatFullPercent`) to it before the chat's next turn, and continues a turn that stopped at
+ * the usage limit there. A plan belongs to the person: a machine's account is weighed by the
+ * newest reading of its login from any computer (`mergeQuota`). Paired machines only with
+ * `machines` (the hub's host).
  */
 export class AutoAccount {
   readonly #d: AutoAccountDeps;
-  /** Accounts a turn found at their usage limit, with when and, when known, until when (ms). */
-  readonly #limited = new Map<AccountName, { at: number; resetsAt: number | null }>();
+  /**
+   * Accounts a turn found at their usage limit (`limitKey`), with when and, when known, until
+   * when (ms).
+   */
+  readonly #limited = new Map<string, { at: number; resetsAt: number | null }>();
   /** Chats a limit retry is being sent to. */
   readonly #retrying = new Set<AgentId>();
   #timer: NodeJS.Timeout | null = null;
@@ -124,10 +150,10 @@ export class AutoAccount {
   async beforeTurn(agentId: AgentId): Promise<void> {
     const settings = await this.#d.settings.getSettings();
     if (!settings.autoAccount) return;
-    const agent = await this.#movable(agentId);
-    if (!agent) return;
-    const snapshot = await this.#snapshot(settings);
-    const move = this.#moveOf(agent, snapshot);
+    const found = await this.#movable(agentId);
+    if (!found) return;
+    const snapshot = await this.#snapshot(settings, found.machineId);
+    const move = this.#moveOf(found.agent, snapshot);
     if (move) await this.#apply(agentId, move, snapshot);
   }
 
@@ -141,12 +167,13 @@ export class AutoAccount {
     if (!settings.autoAccount) return;
     const agent = await this.#d.repos.agents.findById(agentId);
     if (!agent) return;
-    const project = await this.#d.repos.projects.findById(agent.projectId);
-    if (project?.machineId !== null) return;
-    const before = await this.#snapshot(settings);
+    const machineId = await this.#machineOf(agent);
+    if (machineId === undefined) return;
+    if (machineId !== null) this.#d.machines?.forget(machineId);
+    const before = await this.#snapshot(settings, machineId);
     const account = nameOf(before, agent.account);
     if (account === null) return;
-    this.#limited.set(account, {
+    this.#limited.set(limitKey(machineId, account), {
       at: before.now,
       resetsAt: resetsAt === null ? null : Date.parse(resetsAt),
     });
@@ -157,10 +184,10 @@ export class AutoAccount {
     ) {
       await this.#d.quota.refresh();
     }
-    const snapshot = await this.#snapshot(await this.#d.settings.getSettings());
+    const snapshot = await this.#snapshot(await this.#d.settings.getSettings(), machineId);
     await this.#keepDefault(snapshot);
     const latest = await this.#movable(agentId);
-    const move = latest && this.#moveOf(latest, snapshot);
+    const move = latest && this.#moveOf(latest.agent, snapshot);
     if (!move) return;
     this.#retrying.add(agentId);
     try {
@@ -178,15 +205,15 @@ export class AutoAccount {
 
   /**
    * Whether the chat's handoff turn would run on an account that is full for chats or limited:
-   * no handoff turn runs there. Only while the automatic account is on, for chats on this
-   * computer. A switch's handoff runs on `freshStart.from`, any other on the chat's account.
+   * no handoff turn runs there. Only while the automatic account is on. A switch's handoff runs
+   * on `freshStart.from`, any other on the chat's account.
    */
   async handoffAccountFull(agent: Agent): Promise<boolean> {
     const settings = await this.#d.settings.getSettings();
     if (!settings.autoAccount) return false;
-    const project = await this.#d.repos.projects.findById(agent.projectId);
-    if (project?.machineId !== null) return false;
-    const snapshot = await this.#snapshot(settings);
+    const machineId = await this.#machineOf(agent);
+    if (machineId === undefined) return false;
+    const snapshot = await this.#snapshot(settings, machineId);
     const account = nameOf(
       snapshot,
       agent.freshStart === null ? agent.account : agent.freshStart.from,
@@ -198,7 +225,15 @@ export class AutoAccount {
     this.#checking = this.#checking
       .then(async () => {
         const settings = await this.#d.settings.getSettings();
-        if (settings.autoAccount) await this.#keepDefault(await this.#snapshot(settings));
+        if (!settings.autoAccount) return;
+        const machines = (await this.#d.machines?.online().catch(() => [])) ?? [];
+        for (const machineId of [null, ...machines]) {
+          try {
+            await this.#keepDefault(await this.#snapshot(settings, machineId));
+          } catch (err) {
+            this.#d.logger.warn({ err, machineId }, 'checking the automatic account failed');
+          }
+        }
       })
       .catch((err: unknown) => {
         this.#d.logger.warn({ err }, 'checking the automatic account failed');
@@ -206,24 +241,37 @@ export class AutoAccount {
   }
 
   async #keepDefault(snapshot: Snapshot): Promise<void> {
-    const { settings, current } = snapshot;
+    const { settings, current, machineId } = snapshot;
     if (
       !settings.autoAccount ||
       current === null ||
-      sameAccount(snapshot.accounts, current, settings.defaultAccount)
+      sameAccount(snapshot.accounts, current, defaultOf(settings, machineId))
     ) {
       return;
     }
-    await this.#d.autoAccount.setAutoAccount(refOf(snapshot, current));
-    this.#d.logger.info({ account: current }, 'automatic account changed');
+    await this.#d.autoAccount.setAutoAccount(refOf(snapshot, current), machineId);
+    this.#d.logger.info({ account: current, machineId }, 'automatic account changed');
   }
 
-  /** The chat, when the automatic account may move it: on this computer and between turns. */
-  async #movable(agentId: AgentId): Promise<Agent | null> {
+  /**
+   * The computer whose accounts the chat runs on: null for this one, a paired machine's id when
+   * this host reads machines' accounts; undefined when neither.
+   */
+  async #machineOf(agent: Agent): Promise<MachineId | null | undefined> {
+    const project = await this.#d.repos.projects.findById(agent.projectId);
+    if (!project) return undefined;
+    if (project.machineId === null) return null;
+    return this.#d.machines ? project.machineId : undefined;
+  }
+
+  /** The chat and its computer, when the automatic account may move it: between turns. */
+  async #movable(
+    agentId: AgentId,
+  ): Promise<{ agent: Agent; machineId: MachineId | null } | null> {
     const agent = await this.#d.repos.agents.findById(agentId);
     if (!agent || BUSY.includes(agent.status)) return null;
-    const project = await this.#d.repos.projects.findById(agent.projectId);
-    return project?.machineId === null ? agent : null;
+    const machineId = await this.#machineOf(agent);
+    return machineId === undefined ? null : { agent, machineId };
   }
 
   /** Where the chat should go: off a full account to a usable current one; null to stay. */
@@ -250,6 +298,7 @@ export class AutoAccount {
       agentId,
       refOf(snapshot, move.to),
       snapshot.settings.handoffAboveTokens,
+      snapshot.machineId === null ? undefined : snapshot.accounts,
     );
     if (moved.move === 'already' || moved.move === 'other_machine') return false;
     const config = ({ model, effort, account }: Agent) => ({ model, effort, account });
@@ -260,7 +309,10 @@ export class AutoAccount {
         `Moved to account ${label(snapshot, move.to)}: account ${label(snapshot, move.from)} ` +
         `reached ${this.#why(move.from, snapshot)}.`,
     });
-    this.#d.logger.info({ agentId, ...move, how: moved.move }, 'moved a chat off a full account');
+    this.#d.logger.info(
+      { agentId, ...move, how: moved.move, machineId: snapshot.machineId },
+      'moved a chat off a full account',
+    );
     return true;
   }
 
@@ -274,11 +326,8 @@ export class AutoAccount {
   }
 
   /** Reads the quota files: only while the automatic account is on (`settings`). */
-  async #snapshot(settings: Settings): Promise<Snapshot> {
-    const [accounts, { quota }] = await Promise.all([
-      this.#d.settings.listAccounts(),
-      this.#d.settings.listQuota(),
-    ]);
+  async #snapshot(settings: Settings, machineId: MachineId | null): Promise<Snapshot> {
+    const { accounts, quota } = await this.#accountsOf(machineId);
     const now = Date.parse(this.#d.clock.now());
     const readings = new Map(quota.map((q) => [q.account, q]));
     // An account without a login has no UUID and no reading: no chat can run on it.
@@ -296,24 +345,67 @@ export class AutoAccount {
       ];
     });
     const partial = {
+      machineId,
       settings,
       accounts,
       active: accounts.find((a) => a.active)?.name ?? null,
       labels: new Map(accounts.map((a) => [a.name, accountTitle(a)])),
       now,
     };
-    const withLimits = this.#withLimits(candidates, now);
+    const withLimits = this.#withLimits(machineId, candidates, now);
+    const stored = defaultOf(settings, machineId);
     return {
       ...partial,
       candidates: withLimits,
       current: chooseAccount(
         withLimits,
-        settings.defaultAccount === null
-          ? null
-          : resolveAccountRef(accounts, settings.defaultAccount),
+        stored === null ? null : resolveAccountRef(accounts, stored),
         settings.newChatFullPercent,
         now,
       ),
+    };
+  }
+
+  /**
+   * The computer's accounts and their readings. A paired machine's account takes the newest
+   * reading of its login from this computer or the machine (`mergeQuota`).
+   */
+  async #accountsOf(
+    machineId: MachineId | null,
+  ): Promise<{ accounts: Account[]; quota: AccountQuota[] }> {
+    const machines = this.#d.machines;
+    if (machineId === null || !machines) {
+      const [accounts, { quota }] = await Promise.all([
+        this.#d.settings.listAccounts(),
+        this.#d.settings.listQuota(),
+      ]);
+      return { accounts, quota };
+    }
+    const [accounts, own, { quota: here }] = await Promise.all([
+      machines.accounts(machineId),
+      machines.quota(machineId),
+      this.#d.settings.listQuota(),
+    ]);
+    const ownOf = new Map(own.map((q) => [q.account, q]));
+    const theirs = accounts.map(
+      (a): AccountQuota =>
+        ownOf.get(a.name) ?? {
+          account: a.name,
+          accountUuid: null,
+          identity: a.identity,
+          reading: null,
+        },
+    );
+    const merged = mergeQuota([
+      { machine: null, accounts: here },
+      { machine: machineId, accounts: theirs },
+    ]);
+    return {
+      accounts,
+      quota: theirs.map((q) => ({
+        ...q,
+        reading: merged.get(quotaKey(machineId, q.account))?.reading ?? null,
+      })),
     };
   }
 
@@ -322,9 +414,14 @@ export class AutoAccount {
    * until a reading taken after the limit shows the account under it, and `LIMIT_HOLD_MS` has
    * passed (a refresh right after the limit may not count it yet).
    */
-  #withLimits(candidates: readonly AccountCandidate[], now: number): AccountCandidate[] {
+  #withLimits(
+    machineId: MachineId | null,
+    candidates: readonly AccountCandidate[],
+    now: number,
+  ): AccountCandidate[] {
     return candidates.map((c) => {
-      const hit = this.#limited.get(c.account);
+      const key = limitKey(machineId, c.account);
+      const hit = this.#limited.get(key);
       if (!hit) return c;
       const limited =
         hit.resetsAt !== null
@@ -333,11 +430,19 @@ export class AutoAccount {
             Date.parse(c.reading.readAt) <= hit.at ||
             now - hit.at < LIMIT_HOLD_MS ||
             quotaFull(c.reading, 100, now);
-      if (!limited) this.#limited.delete(c.account);
+      if (!limited) this.#limited.delete(key);
       return { ...c, limited };
     });
   }
 }
+
+/** What `#limited` keys an account of a computer by. */
+const limitKey = (machineId: MachineId | null, account: AccountName): string =>
+  `${machineId ?? ''}/${account}`;
+
+/** The computer's stored automatic account: `defaultAccount`, or the machine's. */
+const defaultOf = (settings: Settings, machineId: MachineId | null): AccountRef | null =>
+  machineId === null ? settings.defaultAccount : (settings.machineAccounts[machineId] ?? null);
 
 const label = (snapshot: Snapshot, account: AccountName): string =>
   snapshot.labels.get(account) ?? account;

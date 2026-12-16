@@ -227,13 +227,17 @@ interface CaptureTrigger {
   key: string;
   /** For a delete, the columns of the old row it keeps; other triggers keep the whole new row. */
   oldColumns?: readonly string[];
+  /** SQL of the stored row instead of the whole row, over `new` and `old`. */
+  row?: string;
+  /** SQL of a condition the trigger fires under. */
+  when?: string;
 }
 
 /**
  * What a machine copies to the hub. Agents: `runtime` and `title` hold the whole row after an
- * update of those columns; agents are created by the hub, so inserts are not captured. Marks and
- * sessions: `insert` and `update` with the whole row. Legacy entries: `delete` with the row's id
- * and agent.
+ * update of those columns, `fresh_start` a cleared fresh start; agents are created by the hub, so
+ * inserts are not captured. Marks and sessions: `insert` and `update` with the whole row. Legacy
+ * entries: `delete` with the row's id and agent.
  */
 const CAPTURE_TRIGGERS: readonly CaptureTrigger[] = [
   {
@@ -251,6 +255,18 @@ const CAPTURE_TRIGGERS: readonly CaptureTrigger[] = [
     of: ['title'],
     op: 'title',
     key: 'new.id',
+  },
+  {
+    // A worker's new conversation answered the chat's fresh start (`Agent.freshStart`). The row
+    // keeps what it answered, so the hub clears its own only while it is still that one.
+    name: 'outbox_agents_fresh_start',
+    table: 'agents',
+    event: 'update',
+    of: ['fresh_start'],
+    op: 'fresh_start',
+    key: 'new.id',
+    row: "json_object('id', new.id, 'cleared', old.fresh_start)",
+    when: 'new.fresh_start is null and old.fresh_start is not null',
   },
   {
     name: 'outbox_agent_marks_insert',
@@ -344,11 +360,14 @@ export const createOutboxTriggers = async <DB>(db: Kysely<DB>): Promise<void> =>
     if (of?.length === 0) continue;
     const kept = t.oldColumns ? t.oldColumns.filter((c) => columns.includes(c)) : columns;
     const ref = t.event === 'delete' ? 'old' : 'new';
-    const row = `json_object(${kept.map((c) => `${quoteText(c)}, ${ref}.${quoteName(c)}`).join(', ')})`;
+    const row =
+      t.row ??
+      `json_object(${kept.map((c) => `${quoteText(c)}, ${ref}.${quoteName(c)}`).join(', ')})`;
     const event = of ? `update of ${of.map(quoteName).join(', ')}` : t.event;
     await sql
       .raw(
-        `create trigger ${t.name} after ${event} on ${t.table} begin ` +
+        `create trigger ${t.name} after ${event} on ${t.table}` +
+          `${t.when === undefined ? '' : ` when ${t.when}`} begin ` +
           'insert into outbox (id, tbl, op, key, row, schema, at) values (' +
           `${SQL_UUID}, ${quoteText(t.table)}, ${quoteText(t.op)}, ${t.key}, ${row}, ` +
           `${String(schema)}, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')); end`,
