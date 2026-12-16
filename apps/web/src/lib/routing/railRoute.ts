@@ -78,8 +78,8 @@ const targetOf = (params: URLSearchParams): RailTarget | null => {
         : null;
     }
     case 'file': {
-      const path = params.get('path') ?? '';
-      if (path === '') return null;
+      const path = params.get('path');
+      if (path === null) return null;
       const note = params.get('note');
       return {
         kind: 'file',
