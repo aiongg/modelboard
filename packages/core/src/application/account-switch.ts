@@ -66,7 +66,8 @@ const movesOf = async (
       move: accountSwitchMove(
         agent,
         target,
-        handoffAboveTokens,
+        // A machine's worker cannot report the fresh start back to the hub: chats there resume.
+        machineId === null ? handoffAboveTokens : Number.MAX_SAFE_INTEGER,
         (machineOf.get(agent.projectId) ?? null) === machineId,
         agent.id === main?.id,
       ),
