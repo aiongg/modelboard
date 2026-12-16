@@ -1,3 +1,4 @@
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import type { ProjectId } from '@modelboard/shared';
 import type { GroupOptionView, NavItemView, NavTreeView } from '../components/types.ts';
 import {
@@ -35,8 +36,8 @@ export class HomeNav {
   );
   /** Open items by project: the ones marked "New" first. */
   readonly #byProject = $derived.by(() => {
-    const fresh = new Set(this.#prefs.freshItems);
-    const byProject = new Map<ProjectId, NavItemView[]>();
+    const fresh = new SvelteSet(this.#prefs.freshItems);
+    const byProject = new SvelteMap<ProjectId, NavItemView[]>();
     for (const [id, items] of this.#views.itemsByProject(this.#listed())) {
       const marked = items.map((i) => (fresh.has(i.id) ? { ...i, isNew: true } : i));
       byProject.set(id, [...marked.filter((i) => i.isNew), ...marked.filter((i) => !i.isNew)]);

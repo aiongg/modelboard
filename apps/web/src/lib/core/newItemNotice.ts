@@ -1,11 +1,6 @@
 import type { ProjectId } from '@modelboard/shared';
 import type { FolderView, FolderViewNode } from './projectFolders.ts';
-import {
-  UNGROUPED_KEY,
-  groupOrAll,
-  projectsOfGroup,
-  type NavGroup,
-} from './projectTree.ts';
+import { UNGROUPED_KEY, groupOrAll, projectsOfGroup, type NavGroup } from './projectTree.ts';
 
 /** Whether a task or chat made in `project` is missing from the nav's shown `group`. */
 export const createdOutsideGroup = (

@@ -195,17 +195,29 @@
     const view = projectFolders.view;
     if (!createdOutsideGroup(view, devicePrefs.navGroup, primary)) return;
     devicePrefs.markFresh(key);
-    tasks.notify(`Created in ${projects.displayOf(primary)?.key ?? 'another project'}`, 'Show', () => {
-      const { group, open } = revealProject(view, primary);
-      devicePrefs.setNavGroup(group);
-      for (const row of open) devicePrefs.setNavNodeOpen(row, true);
-    });
+    tasks.notify(
+      `Created in ${projects.displayOf(primary)?.key ?? 'another project'}`,
+      'Show',
+      () => {
+        const { group, open } = revealProject(view, primary);
+        devicePrefs.setNavGroup(group);
+        for (const row of open) devicePrefs.setNavNodeOpen(row, true);
+      },
+    );
   }
 
   function send(text: string): boolean {
     if (folder === null || text.trim() === '') return false;
     const target = startFromScreen(
-      { boards, tasks, agents, slots, onCreated: (key) => { noteCreated(key, folder); } },
+      {
+        boards,
+        tasks,
+        agents,
+        slots,
+        onCreated: (key) => {
+          noteCreated(key, folder);
+        },
+      },
       { folder, task, slot: choice.slot },
       text,
       { model: config.model, effort: config.effort, account },
