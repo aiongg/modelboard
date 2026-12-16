@@ -176,6 +176,17 @@ export const parseTaskKey = (text: string): { projectKey: string; path: TaskPath
   return projectKey && path ? { projectKey: projectKey.toUpperCase(), path } : undefined;
 };
 
+/**
+ * What a board tool takes to name a task: its id, a key such as `AT-20` or `MB-40.75`, or an
+ * earlier key of it (an alias), in any case. Core resolves it (`resolveRef`).
+ */
+export const TaskIdOrKey = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .describe('Task id or key (e.g. AT-20, MB-40.75)');
+
 /** Task `taskId` waits for `dependsOnId` to be closed. Tasks of other projects allowed. */
 export const TaskDependency = z.object({
   taskId: TaskId,
