@@ -302,6 +302,12 @@
     onOpenChat: (id) => {
       router.navigate(taskChatPath(taskId, id));
     },
+    onCloseChat: (id) => {
+      // The chat on screen gives way to the task's next open chat; with none, it stays shown.
+      const next = id === shownChat ? view.chats.find((c) => c.id !== id) : undefined;
+      tasks.closeChat(id);
+      if (next) router.navigate(taskChatPath(taskId, next.id));
+    },
     onNewChat: () => {
       router.navigate(taskChatPath(taskId, 'new'));
     },

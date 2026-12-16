@@ -461,7 +461,7 @@ describe('task tools', () => {
     await json(a.session, 'task_message', { taskId: task.id, text: 'No, thanks' });
     expect(sent.at(-1)).toMatchObject({ agentId: second.id });
 
-    // The first chat is closed and the second hands off to a third.
+    // The first chat is closed, and the second hands off to a third, which stays open.
     const at = toTimestamp(new Date());
     await repos.agents.setClosed(first.id, at, at);
     const third = await startTaskSession(toolDeps, task.id, { handoffFrom: second.id }, second.id);
@@ -478,19 +478,18 @@ describe('task tools', () => {
     now = 30_000;
     timer?.();
     await vi.waitFor(() => {
-      expect(sent.filter((m) => m.input.text.includes('Updates on sub-tasks'))).toHaveLength(2);
+      expect(sent.some((m) => m.input.text.includes('Updates on sub-tasks'))).toBe(true);
     });
     const newsTo = (id: AgentId) =>
       sent
         .filter((m) => m.agentId === id)
         .map((m) => m.input.text)
         .join('\n');
-    expect(newsTo(first.id)).toContain('A is not needed');
-    expect(newsTo(first.id)).not.toContain('B is not needed');
+    // The first chat is closed and another chat is open: both news go to the open one.
+    expect(newsTo(third.id)).toContain('A is not needed');
     expect(newsTo(third.id)).toContain('B is not needed');
-    expect(newsTo(third.id)).not.toContain('A is not needed');
-    // The closed first chat was reopened to hear it.
-    expect((await repos.agents.findById(first.id))?.closedAt).toBeNull();
+    expect(newsTo(first.id)).toBe('');
+    expect((await repos.agents.findById(first.id))?.closedAt).not.toBeNull();
   });
 
   it('tells the requester once when a sub-task sits idle and open, not while jobs run', async () => {

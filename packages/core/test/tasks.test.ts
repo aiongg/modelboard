@@ -898,3 +898,28 @@ describe('accounts of agents on another machine', () => {
     expect(await startBy(macCaller, other.id)).toBe('a');
   });
 });
+
+describe('closing a chat of a task', () => {
+  it('keeps the task open, and a message goes to an open chat before a closed one', async () => {
+    const task = await create('Task');
+    const at = (minute: number) => `2026-01-01T00:0${String(minute)}:00.000Z` as Timestamp;
+    const first = await session(task.id, { createdAt: at(1) });
+    const second = await session(task.id, { createdAt: at(2) });
+
+    const closed = await useCases.agents.closeChat(second);
+    expect(closed.closedAt).not.toBeNull();
+    expect((await useCases.tasks.getTask(task.id)).task.lifecycle).toBe('open');
+
+    // The closed chat was the preferred one: the open chat hears it, the closed one stays closed.
+    expect((await useCases.taskSessions.chatFor(task.id, second))?.id).toBe(first);
+    expect((await useCases.agents.getAgent(second)).closedAt).not.toBeNull();
+
+    // With no open chat left, the chat asked for reopens, and so does the newest one.
+    await useCases.agents.closeChat(first);
+    expect((await useCases.taskSessions.chatFor(task.id, first))?.id).toBe(first);
+    expect((await useCases.agents.getAgent(first)).closedAt).toBeNull();
+    await useCases.agents.closeChat(first);
+    expect((await useCases.taskSessions.chatFor(task.id, null))?.id).toBe(second);
+    expect((await useCases.agents.getAgent(second)).closedAt).toBeNull();
+  });
+});
