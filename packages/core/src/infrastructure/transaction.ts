@@ -12,6 +12,7 @@ import {
 } from './repositories/kysely-board-item-repository.ts';
 import { KyselyAskRepository } from './repositories/kysely-ask-repository.ts';
 import { KyselyBoardRepository } from './repositories/kysely-board-repository.ts';
+import { KyselyProjectFolderRepository } from './repositories/kysely-project-folder-repository.ts';
 import { KyselyBoardSlotRepository } from './repositories/kysely-board-slot-repository.ts';
 import { KyselyPushRepository } from './repositories/kysely-push-repository.ts';
 import { KyselyTaskCatchupRepository } from './repositories/kysely-task-catchup-repository.ts';
@@ -56,6 +57,7 @@ export const createRepositories = (
     taskEvents: new KyselyTaskEventRepository(db),
     taskCatchups: new KyselyTaskCatchupRepository(db, search),
     boardSlots: new KyselyBoardSlotRepository(db),
+    projectFolders: new KyselyProjectFolderRepository(db),
     search,
     outbox: new KyselyOutboxRepository(db),
     machineOutbox: new KyselyMachineOutboxRepository(db),

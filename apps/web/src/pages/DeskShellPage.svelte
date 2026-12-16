@@ -57,6 +57,7 @@
   import { FolderPicking } from './folderPicking.svelte.ts';
   import { NavPinDrag } from './navPinDrag.svelte.ts';
   import { openItemProject, openItemProjects, startChatWith } from './newChat.ts';
+  import EditGroupsPage from './EditGroupsPage.svelte';
   import NewChatPage from './NewChatPage.svelte';
   import HistoryReaderPage from './HistoryReaderPage.svelte';
   import type { PageChrome } from './pageChrome.ts';
@@ -228,6 +229,15 @@
   function closeOverlay() {
     router.dismiss(boardPath());
   }
+
+  // Edit groups takes the side nav's place, so the nav shows while it is open.
+  const editingGroups = $derived(router.route.kind === 'editGroups');
+  $effect(() => {
+    if (!editingGroups) return;
+    untrack(() => {
+      if (!columns.navShown) toggle('nav');
+    });
+  });
 </script>
 
 <svelte:window onkeydown={onKeydown} />
@@ -259,6 +269,14 @@
 {/snippet}
 
 {#snippet nav()}
+  {#if editingGroups}
+    <EditGroupsPage />
+  {:else}
+    {@render sideNav()}
+  {/if}
+{/snippet}
+
+{#snippet sideNav()}
   <SideNav
     bind:searchElement
     onBoardPage={page.kind === 'home'}
@@ -353,7 +371,8 @@
         chrome = next;
       }}
     />
-  {:else if page.kind === 'home'}
+  {:else if page.kind === 'home' || page.kind === 'editGroups'}
+    <!-- Edit groups opened by its address has no page under it: the board shows. -->
     <BoardPage
       {incoming}
       onSearch={focusSearch}

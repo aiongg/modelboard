@@ -1,6 +1,7 @@
 import type {
   AccountUseCases,
   BoardSlotUseCases,
+  ProjectFolderUseCases,
   GithubSummaryUseCases,
   HistoryUseCases,
   McpOAuthTokens,
@@ -60,6 +61,7 @@ import { MCP_OAUTH_CALLBACK_PATH, McpOAuth, PendingOAuthFlows } from './mcp-oaut
 import { mcpOAuthCallbackRouter, mcpServersRouter } from './routes/mcp-servers.ts';
 import { secretsRouter } from './routes/secrets.ts';
 import { settingsRouter } from './routes/settings.ts';
+import { projectFoldersRouter } from './routes/project-folders.ts';
 import { projectsRouter } from './routes/projects.ts';
 import { projectTasksRouter, tasksRouter } from './routes/tasks.ts';
 
@@ -67,6 +69,8 @@ export interface AppDeps {
   useCases: UseCases;
   /** The owner's board of this instance. */
   boardSlots: BoardSlotUseCases;
+  /** The owner's project folders of this instance. */
+  projectFolders: ProjectFolderUseCases;
   githubSummaries: GithubSummaryUseCases;
   /** Search and reader over this machine's transcript index. */
   history: HistoryUseCases;
@@ -118,6 +122,7 @@ const withoutOAuthQuery = <T extends { url?: string; query?: unknown }>(req: T):
 export const createApp = ({
   useCases,
   boardSlots,
+  projectFolders,
   githubSummaries,
   history,
   accounts,
@@ -221,6 +226,7 @@ export const createApp = ({
   api.use(itemsRouter(useCases.items));
   api.use(tasksRouter(useCases.tasks, useCases.taskSessions, host, hub, logger));
   api.use('/board', boardRouter(boardSlots, hub));
+  api.use('/project-folders', projectFoldersRouter(projectFolders));
   api.use('/push', pushRouter(useCases.push, pushNotifier));
   api.use('/secrets', secretsRouter(secrets));
   api.use('/mcp-servers', mcpServersRouter(mcpServers, mcpOAuth));

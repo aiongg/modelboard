@@ -42,6 +42,8 @@ export type Route =
     }
   /** Token use and API-equivalent cost over time, lying over the page it was opened from. */
   | { readonly kind: 'usage' }
+  /** The owner's folders of projects, edited; in the side nav's place on large screens. */
+  | { readonly kind: 'editGroups' }
   /** One earlier conversation; `at` is the chunk to show first. */
   | {
       readonly kind: 'historyReader';
@@ -53,10 +55,16 @@ export type Route =
   | { readonly kind: 'not_found'; readonly path: string };
 
 /** Routes that lie over the page they were opened from, which stays mounted beneath. */
-export type OverlayRoute = Extract<Route, { kind: 'settings' | 'historyReader' | 'usage' }>;
+export type OverlayRoute = Extract<
+  Route,
+  { kind: 'settings' | 'historyReader' | 'usage' | 'editGroups' }
+>;
 
 export const isOverlayRoute = (route: Route): route is OverlayRoute =>
-  route.kind === 'settings' || route.kind === 'historyReader' || route.kind === 'usage';
+  route.kind === 'settings' ||
+  route.kind === 'historyReader' ||
+  route.kind === 'usage' ||
+  route.kind === 'editGroups';
 
 /** The machine segment of a history path that names this instance. */
 const THIS_MACHINE = '-';
@@ -102,12 +110,13 @@ const ITEM_SEGMENTS = new Set(['n', 'g', 'f', 'd']);
 export const currentPath = (pathname: string): string =>
   pathname.startsWith('/w/') ? `/p/${pathname.slice('/w/'.length)}` : pathname;
 
-/** `/t/:taskId`, `/c/:agentId`, `/new`, `/closed`, `/history/:machine/:conversationId/:seq?` (machine `-` is this instance), `/usage`, `/`, `/settings/:section?`, `/p/:projectId/settings/:section?` and `/p/:projectId/a/:agentId`; ids are UUIDs. The old tabs and item routes (`/chats`, `/chat`, `/files`, `/p/:projectId`, its tabs and `…/n|g|f|d/:itemId`) parse as `legacy`. */
+/** `/t/:taskId`, `/c/:agentId`, `/new`, `/closed`, `/history/:machine/:conversationId/:seq?` (machine `-` is this instance), `/usage`, `/groups`, `/`, `/settings/:section?`, `/p/:projectId/settings/:section?` and `/p/:projectId/a/:agentId`; ids are UUIDs. The old tabs and item routes (`/chats`, `/chat`, `/files`, `/p/:projectId`, its tabs and `…/n|g|f|d/:itemId`) parse as `legacy`. */
 export const parseRoute = (pathname: string): Route => {
   const segments = pathname.split('/').filter(Boolean).map(decodeURIComponent);
   if (segments.length === 0) return { kind: 'home' };
   if (segments[0] === 'history') return historyRoute(pathname, segments);
   if (segments[0] === 'usage' && segments.length === 1) return { kind: 'usage' };
+  if (segments[0] === 'groups' && segments.length === 1) return { kind: 'editGroups' };
   if (segments[0] === 'closed' && segments.length === 1) return { kind: 'closed' };
   if (segments[0] === 'new' && segments.length === 1) return { kind: 'newChat' };
   if (segments.length === 2 && segments[0] === 't') {
@@ -167,6 +176,8 @@ export const routePath = (route: Route): string => {
     }
     case 'usage':
       return '/usage';
+    case 'editGroups':
+      return '/groups';
     case 'historyReader': {
       const machine = route.machine ?? THIS_MACHINE;
       const at = route.at === null ? '' : `/${String(route.at)}`;
@@ -235,6 +246,8 @@ export const parseNewChatSearch = (search: string): NewChatChoice => {
 export const closedPath = (): string => routePath({ kind: 'closed' });
 
 export const usagePath = (): string => routePath({ kind: 'usage' });
+
+export const editGroupsPath = (): string => routePath({ kind: 'editGroups' });
 
 /** The reader for `conversationId` on `machine` (null: this instance), at chunk `at`. */
 export const historyReaderPath = (

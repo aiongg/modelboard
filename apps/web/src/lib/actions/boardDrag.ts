@@ -2,11 +2,15 @@ import type { BoardSlotRef } from '@modelboard/shared';
 import type { Attachment } from 'svelte/attachments';
 import { dragTarget, edgeScrollStep, type DragHit } from '../core/boardGrid.ts';
 
-/** What a row or tile carries while dragged towards the board. */
-export interface BoardDragPayload {
-  readonly ref: BoardSlotRef;
+/** What a dragged element carries. */
+export interface DragPayload {
   /** Shown under the pointer while dragging, e.g. `MB-142 Fix the login`. */
   readonly label: string;
+}
+
+/** What a row or tile carries while dragged towards the board. */
+export interface BoardDragPayload extends DragPayload {
+  readonly ref: BoardSlotRef;
 }
 
 /** Where a drag is, in viewport pixels. */
@@ -45,8 +49,8 @@ export const LONG_PRESS_MS = 400;
 /** Finger travel that turns a long press into a scroll. */
 export const LONG_PRESS_SLOP_PX = 8;
 
-export interface BoardDragOptions {
-  readonly payload: () => BoardDragPayload;
+export interface BoardDragOptions<P extends DragPayload = BoardDragPayload> {
+  readonly payload: () => P;
   /**
    * Lifts the element itself: the ghost is a copy of it at its size, held where it was grabbed.
    * Otherwise the ghost is the payload's label.
@@ -57,19 +61,24 @@ export interface BoardDragOptions {
    * moves first scrolls as usual.
    */
   readonly touch?: boolean;
-  readonly onStart?: (payload: BoardDragPayload, point: DragPoint) => void;
-  readonly onMove?: (payload: BoardDragPayload, point: DragPoint) => void;
+  /**
+   * The element is a drag handle styled `touch-action: none`: a finger drags it at once, as a
+   * mouse does, with no long press.
+   */
+  readonly handle?: boolean;
+  readonly onStart?: (payload: P, point: DragPoint) => void;
+  readonly onMove?: (payload: P, point: DragPoint) => void;
   /**
    * The board slot the drag targets changed (null: none), as `slotAt` finds it; also called
    * once when the drag starts.
    */
-  readonly onOver?: (payload: BoardDragPayload, slot: number | null) => void;
+  readonly onOver?: (payload: P, slot: number | null) => void;
   /**
    * The drag ended: targeting the slot `slot` (null: none) or cancelled (`cancelled`).
    * Always called once per started drag.
    */
   readonly onEnd: (
-    payload: BoardDragPayload,
+    payload: P,
     end: { readonly slot: number | null; readonly point: DragPoint; readonly cancelled: boolean },
   ) => void;
 }
@@ -169,16 +178,18 @@ const edgeScroll = (scroller: HTMLElement, point: DragPoint): boolean => {
  * follow is swallowed; a shorter press clicks as usual. Escape cancels. Near a marked
  * scroller's top or bottom edge the drag scrolls it. Moves are followed on the window, so the
  * element may move in the page while it is dragged. With `touch`, a finger's long press
- * starts a drag too.
+ * starts a drag too; with `handle`, a finger drags at once.
  */
 export const boardDrag =
-  (options: BoardDragOptions): Attachment<HTMLElement> =>
+  <P extends DragPayload = BoardDragPayload>(
+    options: BoardDragOptions<P>,
+  ): Attachment<HTMLElement> =>
   (node) => {
     let press: { id: number; x: number; y: number } | null = null;
     /** A finger on the element: waiting out the long press, then dragging. */
     let finger: { id: number; x: number; y: number; timer: number } | null = null;
     let active: {
-      payload: BoardDragPayload;
+      payload: P;
       ghost: HTMLElement;
       /** Where the ghost is held, from the pointer. */
       offset: DragPoint;
@@ -304,7 +315,8 @@ export const boardDrag =
 
     const onDown = (event: PointerEvent) => {
       swallowClick = false;
-      if (event.button !== 0 || event.pointerType === 'touch' || ignored(event.target)) return;
+      const longPressOnly = event.pointerType === 'touch' && !options.handle;
+      if (event.button !== 0 || longPressOnly || ignored(event.target)) return;
       press = { id: event.pointerId, x: event.clientX, y: event.clientY };
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
@@ -372,6 +384,11 @@ export const boardDrag =
       if (finger) event.preventDefault();
     };
 
+    /** A handle's drag: the page takes the finger's moves, so the browser starts no gesture. */
+    const onHandleTouchMove = (event: TouchEvent) => {
+      if (active && event.cancelable) event.preventDefault();
+    };
+
     const onClick = (event: MouseEvent) => {
       if (!swallowClick) return;
       swallowClick = false;
@@ -388,6 +405,9 @@ export const boardDrag =
       node.addEventListener('touchcancel', onTouchCancel);
       node.addEventListener('contextmenu', onContextMenu);
     }
+    if (options.handle) {
+      node.addEventListener('touchmove', onHandleTouchMove, { passive: false });
+    }
     return () => {
       finish({ x: 0, y: 0 }, true);
       node.removeEventListener('pointerdown', onDown);
@@ -397,5 +417,6 @@ export const boardDrag =
       node.removeEventListener('touchend', onTouchEnd);
       node.removeEventListener('touchcancel', onTouchCancel);
       node.removeEventListener('contextmenu', onContextMenu);
+      node.removeEventListener('touchmove', onHandleTouchMove);
     };
   };

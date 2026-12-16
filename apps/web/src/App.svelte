@@ -21,6 +21,7 @@
   import { createHttpUploadGateway } from './lib/api/httpUploadGateway.ts';
   import { createHttpProjectGateway } from './lib/api/httpProjectGateway.ts';
   import { createHttpBoardSlotGateway, createHttpTaskGateway } from './lib/api/httpTaskGateway.ts';
+  import { createHttpProjectFolderGateway } from './lib/api/httpProjectFolderGateway.ts';
   import { watchAppUpdate } from './lib/realtime/appUpdate.ts';
   import {
     createBoardEventStream,
@@ -66,10 +67,12 @@
     setTasksStore,
     setAsksStore,
     setBoardSlotsStore,
+    setProjectFoldersStore,
     setTextDrafts,
   } from './lib/state/context.ts';
   import { AsksStore } from './lib/state/asksStore.svelte.ts';
   import { BoardSlotsStore } from './lib/state/boardSlotsStore.svelte.ts';
+  import { ProjectFoldersStore } from './lib/state/projectFoldersStore.svelte.ts';
   import { PendingWrites } from './lib/state/pendingWrites.svelte.ts';
   import { TasksStore } from './lib/state/tasksStore.svelte.ts';
   import { TextDrafts } from './lib/state/textDrafts.svelte.ts';
@@ -239,11 +242,12 @@
   );
   const taskGateway = createHttpTaskGateway(http);
   const boardSlotGateway = createHttpBoardSlotGateway(http);
+  const projectFolderGateway = createHttpProjectFolderGateway(http);
   const pendingWrites = new PendingWrites(
     createLocalKeyedStorage('task-write', SavedTaskWrite),
     // The stores exist by the time `start` sends anything.
     (write) =>
-      taskWriteSender(taskGateway, boardSlotGateway, {
+      taskWriteSender(taskGateway, boardSlotGateway, projectFolderGateway, {
         task: (task) => {
           tasksStore.applyTask(task);
         },
@@ -259,10 +263,14 @@
         slots: (slots) => {
           boardSlotsStore.replace(slots);
         },
+        folders: (tree) => {
+          projectFoldersStore.replace(tree);
+        },
       })(write),
     (write, error) => {
       console.error(`Dropped the ${write.kind} write`, error);
       if (write.kind === 'place' || write.kind === 'remove') void boardSlotsStore.load();
+      if (write.kind === 'folderOp') void projectFoldersStore.load();
       if (write.kind === 'merge') tasksStore.mergeRefused(write.taskId, write.into, error);
       if (write.kind === 'close') tasksStore.closeRefused(write.taskId, error);
     },
@@ -275,6 +283,12 @@
     cards: saveQueue,
   });
   const boardSlotsStore = new BoardSlotsStore(boardSlotGateway, pendingWrites);
+  const projectFoldersStore = new ProjectFoldersStore({
+    gateway: projectFolderGateway,
+    writes: pendingWrites,
+    projects: projectsStore,
+    nameDrafts: createLocalKeyedStorage('folder-name-draft', z.string()),
+  });
   const textDrafts = new TextDrafts(createLocalKeyedStorage('task-draft', z.string()));
   const connectTaskFeed = createTaskFeedStream(streamOptions);
   const connectBoardEvents = createBoardEventStream(streamOptions);
@@ -310,6 +324,7 @@
   setTasksStore(tasksStore);
   setAsksStore(asksStore);
   setBoardSlotsStore(boardSlotsStore);
+  setProjectFoldersStore(projectFoldersStore);
   setTextDrafts(textDrafts);
   setSettingsStore(settingsStore);
   $effect(() => {
@@ -409,10 +424,20 @@
     const board = connectBoardEvents({
       onOpen: () => {
         void boardSlotsStore.load();
+        void projectFoldersStore.load();
       },
       onMessage: (event) => {
-        if (event.type === 'board.slots') boardSlotsStore.replace(event.slots);
-        else if (mcpStore.loaded) void mcpStore.load();
+        switch (event.type) {
+          case 'board.slots':
+            boardSlotsStore.replace(event.slots);
+            return;
+          case 'project_folders.tree':
+            projectFoldersStore.replace(event.tree);
+            return;
+          case 'mcp_servers.changed':
+            if (mcpStore.loaded) void mcpStore.load();
+            return;
+        }
       },
     });
     return () => {

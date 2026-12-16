@@ -1,5 +1,6 @@
-import type { Agent, Ask, BoardSlot, Task } from '@modelboard/shared';
+import type { Agent, Ask, BoardSlot, FolderTree, Task } from '@modelboard/shared';
 import type { TaskWrite } from '../core/taskWrites.ts';
+import type { ProjectFolderGateway } from '../ports/projectFolderGateway.ts';
 import type { BoardSlotGateway, TaskGateway } from '../ports/taskGateway.ts';
 
 /** Where the server's answers to writes go. */
@@ -11,11 +12,17 @@ export interface WriteAnswers {
   agent(agent: Agent): void;
   ask(ask: Ask): void;
   slots(slots: readonly BoardSlot[]): void;
+  folders(tree: FolderTree): void;
 }
 
 /** Sends one pending write and hands the answer to the stores before it leaves the queue. */
 export const taskWriteSender =
-  (tasks: TaskGateway, board: BoardSlotGateway, answers: WriteAnswers) =>
+  (
+    tasks: TaskGateway,
+    board: BoardSlotGateway,
+    folders: ProjectFolderGateway,
+    answers: WriteAnswers,
+  ) =>
   async (write: TaskWrite): Promise<void> => {
     switch (write.kind) {
       case 'create':
@@ -58,6 +65,9 @@ export const taskWriteSender =
         return;
       case 'remove':
         answers.slots(await board.remove(write.ref));
+        return;
+      case 'folderOp':
+        answers.folders(await folders.apply(write.op));
         return;
     }
   };

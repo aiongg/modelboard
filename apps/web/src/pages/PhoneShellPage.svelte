@@ -53,6 +53,7 @@
   import type { PageChrome } from './pageChrome.ts';
   import { PinnedNav } from './pinnedNav.ts';
   import { goBack } from './railNav.svelte.ts';
+  import EditGroupsPage from './EditGroupsPage.svelte';
   import SettingsPage from './SettingsPage.svelte';
   import { pageRouteOf, showRoute } from './shellRoute.ts';
   import { TaskNavViews } from './taskNavViews.ts';
@@ -354,6 +355,8 @@
       {/key}
     {:else if router.route.kind === 'usage'}
       <UsagePage onClose={closeOverlay} />
+    {:else if router.route.kind === 'editGroups'}
+      <EditGroupsPage compact />
     {/if}
 
     {#if router.route.kind === 'settings'}

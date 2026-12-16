@@ -25,6 +25,7 @@ import type { ProjectsStore } from './projectsStore.svelte.ts';
 import type { UploadsStore } from './uploadsStore.svelte.ts';
 import type { AsksStore } from './asksStore.svelte.ts';
 import type { BoardSlotsStore } from './boardSlotsStore.svelte.ts';
+import type { ProjectFoldersStore } from './projectFoldersStore.svelte.ts';
 import type { TasksStore } from './tasksStore.svelte.ts';
 import type { TextDrafts } from './textDrafts.svelte.ts';
 
@@ -60,3 +61,5 @@ export const [getTasksStore, setTasksStore] = createContext<TasksStore>();
 export const [getAsksStore, setAsksStore] = createContext<AsksStore>();
 export const [getTextDrafts, setTextDrafts] = createContext<TextDrafts>();
 export const [getBoardSlotsStore, setBoardSlotsStore] = createContext<BoardSlotsStore>();
+export const [getProjectFoldersStore, setProjectFoldersStore] =
+  createContext<ProjectFoldersStore>();

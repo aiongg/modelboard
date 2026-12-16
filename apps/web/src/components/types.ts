@@ -26,6 +26,7 @@ import type {
   PermissionRequestId,
   SlashCommand,
   BoardSlotRef,
+  FolderId,
   ProjectColor,
   ProjectId,
   ItemKind,
@@ -432,6 +433,27 @@ export interface NavItemView {
   /** ISO time of the last activity, as Recent orders by. */
   readonly activityAt: string;
 }
+
+/** A row of Edit groups: a folder with what it holds, or a project. */
+export type GroupNodeView =
+  | {
+      readonly kind: 'folder';
+      readonly id: FolderId;
+      readonly name: string;
+      readonly children: readonly GroupNodeView[];
+    }
+  | {
+      readonly kind: 'project';
+      /** The project the folder tree holds: what a move names. */
+      readonly id: ProjectId;
+      readonly projectKey: string;
+      readonly color: ProjectColor;
+      readonly name: string;
+      /** Another machine's project: that machine's name. */
+      readonly machineName: string | null;
+      /** The folder it is in; null for an ungrouped one. */
+      readonly folderId: FolderId | null;
+    };
 
 /** A side nav row being dragged. */
 export interface NavPinDragView {

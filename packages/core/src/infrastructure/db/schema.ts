@@ -311,6 +311,25 @@ export interface BoardSlotsTable {
   machine_id: string | null;
 }
 
+/** A folder of the owner's projects; a deleted one stays as a tombstone. */
+export interface ProjectFoldersTable {
+  id: string;
+  name: string;
+  parent_id: string | null;
+  position: number;
+  deleted: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Where a project sits; the project may belong to a paired machine, so no foreign key. */
+export interface ProjectFolderEntriesTable {
+  project_id: string;
+  folder_id: string | null;
+  position: number;
+  updated_at: string;
+}
+
 /** A machine's captured writes, in commit order; see migration 0023. */
 export interface OutboxTable {
   seq: Generated<number>;
@@ -353,6 +372,8 @@ export interface Database {
   task_events: TaskEventsTable;
   task_catchups: TaskCatchupsTable;
   board_slots: BoardSlotsTable;
+  project_folders: ProjectFoldersTable;
+  project_folder_entries: ProjectFolderEntriesTable;
   search_docs: SearchDocsTable;
   outbox: OutboxTable;
   machine_outbox: MachineOutboxTable;

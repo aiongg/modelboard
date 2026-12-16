@@ -32,6 +32,7 @@
     SETTINGS_SECTIONS,
     settingsPath,
     boardPath,
+    editGroupsPath,
     type SettingsSection,
   } from '../lib/routing/routes.ts';
   import {
@@ -295,6 +296,9 @@
         onSave={(id: ProjectId, patch: { key?: ProjectKey; color?: ProjectColor }) =>
           projects.edit(id, patch)}
         onDelete={(id: ProjectId) => projects.deleteProject(id)}
+        onEditGroups={() => {
+          router.navigate(editGroupsPath());
+        }}
       />
     {:else if current === 'mcp'}
       <McpSettings

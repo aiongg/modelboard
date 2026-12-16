@@ -13,6 +13,7 @@ import { Board } from './board.ts';
 import { BoardItem, NOTE_TEXT_MAX } from './board-item.ts';
 import { BoardSlot, BoardSlotRef, SlotIndex } from './board-slots.ts';
 import { TaskCatchup, TaskCatchupHead } from './catchup.ts';
+import { FolderOp, FolderTree } from './project-folders.ts';
 import { DirEntry, DirName, FileEntry, ProjectFilePath } from './fs.ts';
 import { withQuery } from './history.ts';
 import { MachineMode, RunnerExportPreview } from './machine-mode.ts';
@@ -197,6 +198,8 @@ export const apiPaths = {
   boardSlotsPlace: () => '/api/board/slots/place',
   boardSlotsRemove: () => '/api/board/slots/remove',
   boardEvents: () => '/api/board/events',
+  projectFolders: () => '/api/project-folders',
+  projectFoldersOps: () => '/api/project-folders/ops',
   taskFeed: () => '/api/tasks/feed',
   closedTasks: () => '/api/tasks/closed',
 } as const;
@@ -984,6 +987,14 @@ export type PlaceOnBoardInput = z.infer<typeof PlaceOnBoardInput>;
 /** POST /api/board/slots/remove; succeeds when the item is not on the board. */
 export const RemoveFromBoardInput = z.object({ ref: BoardSlotRef });
 export type RemoveFromBoardInput = z.infer<typeof RemoveFromBoardInput>;
+
+/** GET /api/project-folders, and the result of an op. */
+export const FolderTreeResponse = z.object({ tree: FolderTree });
+export type FolderTreeResponse = z.infer<typeof FolderTreeResponse>;
+
+/** POST /api/project-folders/ops: one owner change; see `FolderOp`. Safe to repeat. */
+export const FolderOpInput = z.object({ op: FolderOp });
+export type FolderOpInput = z.infer<typeof FolderOpInput>;
 
 /** The most tasks GET /api/tasks/closed returns. */
 export const CLOSED_TASKS_MAX = 500;
