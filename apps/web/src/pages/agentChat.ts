@@ -68,7 +68,7 @@ const placeholderAgent = (id: AgentId, projectId: ProjectId, settings: MachineSe
     pendingPickup: null,
     forkedFrom: null,
     rewinds: [],
-    handoffTo: null,
+    freshStart: null,
     closedAt: null,
     createdAt: now,
     updatedAt: now,
