@@ -1,5 +1,6 @@
 import type { TranscriptReader } from '@modelboard/core';
 import type {
+  Agent,
   AgentEntry,
   AgentId,
   CatchupRefreshResponse,
@@ -10,6 +11,7 @@ import type {
   InternalSummarizeInput,
   InternalSummarizeResponse,
   ModelOption,
+  RewindAgentInput,
   PermissionRequestId,
   SlashCommand,
   TaskId,
@@ -49,6 +51,11 @@ export interface AgentHostClient extends TranscriptReader {
    * original's marks before the message. Resolves once done; a repeat does nothing.
    */
   forkTranscript(agentId: AgentId): Promise<void>;
+  /**
+   * Rewinds the chat to one of the owner's messages (`Agent.rewinds`): its worker stops, and the
+   * message and everything after it leave the conversation. Resolves with the agent once done.
+   */
+  rewind(agentId: AgentId, input: RewindAgentInput): Promise<Agent>;
   /** A task event the api's own writes produced, for the host's task routing. */
   taskEvent(event: HostEvent): Promise<void>;
   /** The agent's transcript entries with seq above `after`, one page. */

@@ -55,6 +55,7 @@ import { RunnerWorkers } from './supervisor/runner-workers.ts';
 import { PeerRateLimit } from './tools/peer-rate-limit.ts';
 import { readTranscriptRetention } from './runtime/claude-settings.ts';
 import { childProcessForker, makeTranscriptFork } from './sessions/fork.ts';
+import { makeRewind } from './sessions/rewind.ts';
 import { accountConfigDirs, namedConfigDirs, sessionConfigDir } from './sessions/transcripts.ts';
 import {
   DetachedWorkerLauncher,
@@ -274,6 +275,16 @@ export const startAgentHost = async (
     forker: childProcessForker,
     logger,
   });
+  const rewind = makeRewind({
+    repos,
+    records,
+    clock: systemClock,
+    configDirs,
+    transcript: (agentId) => localTranscripts.listAll(agentId),
+    forker: childProcessForker,
+    stopWorker: (agentId) => supervisor.stopAndWait(agentId),
+    logger,
+  });
   const launcher =
     inProcess ??
     (config.workerMode === 'detached'
@@ -453,6 +464,7 @@ export const startAgentHost = async (
       },
     }),
     preRunnerWorkers: (stopIdle) => supervisor.preRunnerWorkers(stopIdle),
+    rewind,
     forkTranscript: async (agentId) => {
       const machineId = remote ? (await repos.agents.machineOf([agentId])).get(agentId) : null;
       // A fork of a machine's agent is written where its session files are: on the machine.

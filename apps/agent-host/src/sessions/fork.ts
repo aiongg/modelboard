@@ -73,7 +73,7 @@ export const childProcessForker: SessionForker = async (request) => {
 };
 
 /** The fields of a session-file line the fork reads. */
-interface Line {
+export interface Line {
   uuid: string;
   parentUuid: string | null;
   /** A queued prompt's attachment: the uuid of the message it carries. */
@@ -89,7 +89,7 @@ const RawLine = z.object({
   forkedFrom: z.object({ messageUuid: z.string() }).optional(),
 });
 
-const readLines = async (path: string): Promise<Line[]> => {
+export const readLines = async (path: string): Promise<Line[]> => {
   const text = await readFile(path, 'utf8');
   return text.split('\n').flatMap((raw) => {
     if (!raw.includes('"uuid"')) return [];
@@ -113,7 +113,7 @@ const readLines = async (path: string): Promise<Line[]> => {
 };
 
 /** The config dir of a session file's path (`<dir>/projects/<slug>/<id>.jsonl`). */
-const configDirOf = (path: string): string => dirname(dirname(dirname(path)));
+export const configDirOf = (path: string): string => dirname(dirname(dirname(path)));
 
 export interface TranscriptForkDeps {
   repos: Repositories;
@@ -136,6 +136,47 @@ interface Source {
   /** The line the fork keeps last. */
   forkPoint: string;
 }
+
+/** The session file holding the line of an owner's message, and that line. */
+export interface MessageLine {
+  session: AgentSession;
+  path: string;
+  lines: Line[];
+  line: Line;
+}
+
+/** Where the agent's message `entryId` is in its session files; null when no file holds it. */
+export const findMessageLine = async (
+  deps: Pick<TranscriptForkDeps, 'repos' | 'configDirs'>,
+  agent: Agent,
+  entryId: EntryId,
+): Promise<MessageLine | null> => {
+  const { repos } = deps;
+  const [mark, sessions, project, dirs] = await Promise.all([
+    repos.marks.findById(entryId),
+    repos.sessions.listByAgent(agent.id),
+    repos.projects.findById(agent.projectId),
+    deps.configDirs(),
+  ]);
+  if (!project) return null;
+  const lineUuid =
+    mark?.agentId === agent.id && mark.claudeUuid !== null
+      ? mark.claudeUuid
+      : (entryId.split(':')[0] ?? entryId);
+  for (const session of sessions.toReversed()) {
+    const path = await findSessionFile(
+      session.claudeSessionId,
+      project.path,
+      session.configDir,
+      dirs,
+    );
+    if (path === null) continue;
+    const lines = await readLines(path);
+    const line = lines.find((l) => l.uuid === lineUuid || l.sourceUuid === lineUuid);
+    if (line) return { session, path, lines, line };
+  }
+  return null;
+};
 
 /**
  * Puts a fork's conversation in place (`Agent.forkedFrom`): a copy of the original's Claude
@@ -161,32 +202,9 @@ export const makeTranscriptFork = (deps: TranscriptForkDeps) => {
 
   /** The original's session file holding the message's line, and that line's parent. */
   const findSource = async (from: Agent, entryId: EntryId): Promise<Source | null> => {
-    const { repos } = deps;
-    const [mark, sessions, project, dirs] = await Promise.all([
-      repos.marks.findById(entryId),
-      repos.sessions.listByAgent(from.id),
-      repos.projects.findById(from.projectId),
-      deps.configDirs(),
-    ]);
-    if (!project) return null;
-    const lineUuid =
-      mark?.agentId === from.id && mark.claudeUuid !== null
-        ? mark.claudeUuid
-        : (entryId.split(':')[0] ?? entryId);
-    for (const session of sessions.toReversed()) {
-      const path = await findSessionFile(
-        session.claudeSessionId,
-        project.path,
-        session.configDir,
-        dirs,
-      );
-      if (path === null) continue;
-      const lines = await readLines(path);
-      const line = lines.find((l) => l.uuid === lineUuid || l.sourceUuid === lineUuid);
-      if (!line) continue;
-      return line.parentUuid === null ? null : { session, path, lines, forkPoint: line.parentUuid };
-    }
-    return null;
+    const found = await findMessageLine(deps, from, entryId);
+    if (!found || found.line.parentUuid === null) return null;
+    return { ...found, forkPoint: found.line.parentUuid };
   };
 
   /**
@@ -260,7 +278,8 @@ export const makeTranscriptFork = (deps: TranscriptForkDeps) => {
       repos.agents.findById(agentId),
       repos.sessions.listByAgent(agentId),
     ]);
-    if (!agent?.forkedFrom) return;
+    // A rewound fork holds what the rewind kept, or nothing; copying again would undo it.
+    if (!agent?.forkedFrom || agent.rewinds.length > 0) return;
     const recorded = sessions.at(-1);
     if (recorded) {
       // The session was recorded but setting it on the agent did not happen.

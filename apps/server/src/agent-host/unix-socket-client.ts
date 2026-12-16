@@ -16,10 +16,12 @@ import {
   ListCommandsResponse,
   ListEntriesResponse,
   ListModelsResponse,
+  RewindAgentResponse,
   SSE_HEARTBEAT_MS,
   TranscriptRetentionResponse,
 } from '@modelboard/shared';
 import type {
+  Agent,
   AgentEntry,
   AgentEntryKind,
   AgentId,
@@ -30,6 +32,7 @@ import type {
   InternalSummarizeInput,
   ModelOption,
   PermissionRequestId,
+  RewindAgentInput,
   SlashCommand,
   TaskId,
   TranscriptEnd,
@@ -48,6 +51,8 @@ const SUMMARIZE_TIMEOUT_MS = 100_000;
 const CATCHUP_TIMEOUT_MS = 60_000;
 /** A fork copies the original's session file in a child process. */
 const FORK_TIMEOUT_MS = 60_000;
+/** A rewind waits for the agent's worker to exit, then copies its session file. */
+const REWIND_TIMEOUT_MS = 60_000;
 const RECONNECT_MIN_MS = 500;
 const RECONNECT_MAX_MS = 10_000;
 /** No byte (not even a heartbeat) for this long means the stream is dead. */
@@ -159,6 +164,13 @@ export class UnixSocketAgentHostClient implements AgentHostClient {
     const path = internalPaths.agentFork(agentId);
     const reply = await this.#request('POST', path, {}, FORK_TIMEOUT_MS);
     if (reply.status < 200 || reply.status >= 300) throw replyError(path, reply);
+  }
+
+  async rewind(agentId: AgentId, input: RewindAgentInput): Promise<Agent> {
+    const path = internalPaths.agentRewind(agentId);
+    const reply = await this.#request('POST', path, input, REWIND_TIMEOUT_MS);
+    if (reply.status !== 200) throw replyError(path, reply);
+    return RewindAgentResponse.parse(reply.body).agent;
   }
 
   async listEntries(agentId: AgentId, after: number): Promise<AgentEntry[]> {

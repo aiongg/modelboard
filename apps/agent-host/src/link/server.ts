@@ -14,12 +14,14 @@ import {
   InternalSummarizeInput,
   ListEntriesQuery,
   PermissionRequestId,
+  RewindAgentInput,
   SSE_HEARTBEAT_MS,
   TaskId,
   TranscriptEnd,
   TranscriptEndQuery,
 } from '@modelboard/shared';
 import type {
+  Agent,
   AgentEntry,
   AskAnswer,
   CatchupRefreshResponse,
@@ -31,6 +33,7 @@ import type {
   ListModelsResponse,
   ModelOption,
   PreRunnerWorkersResponse,
+  RewindAgentResponse,
   SlashCommand,
   TranscriptRetention,
 } from '@modelboard/shared';
@@ -71,6 +74,8 @@ export interface LinkServerDeps {
   catchupRefresh: (taskId: TaskId) => Promise<CatchupRefreshResponse>;
   /** Puts a fork's conversation in place (`internalPaths.agentFork`). */
   forkTranscript: (agentId: AgentId) => Promise<void>;
+  /** Rewinds a chat to one of the owner's messages (`internalPaths.agentRewind`). */
+  rewind: (agentId: AgentId, input: RewindAgentInput) => Promise<Agent>;
   /** A task event the api's own writes produced (`internalPaths.taskEvents`). */
   taskEvent?: (event: HostEvent) => void;
   /**
@@ -87,6 +92,7 @@ export interface LinkServerDeps {
   heartbeatMs?: number;
 }
 
+const REWIND_ROUTE = /^\/internal\/agents\/([^/]+)\/rewind$/;
 const AGENT_ROUTE = /^\/internal\/agents\/([^/]+)\/(messages|interrupt|config|stop|fork)$/;
 const ENTRY_ROUTE = /^\/internal\/agents\/([^/]+)\/entry\/([^/]+)$/;
 const ENTRIES_ROUTE = /^\/internal\/agents\/([^/]+)\/entries$/;
@@ -261,6 +267,13 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
         throw new NotFoundError('permission request', requestId);
       }
       accepted(res);
+      return;
+    }
+    const rewind = REWIND_ROUTE.exec(path);
+    if (method === 'POST' && rewind) {
+      const agentId = parse(AgentId, rewind[1]);
+      const agent = await deps.rewind(agentId, parse(RewindAgentInput, await readJson(req)));
+      sendJson(res, 200, { agent } satisfies RewindAgentResponse);
       return;
     }
     const agentRoute = AGENT_ROUTE.exec(path);

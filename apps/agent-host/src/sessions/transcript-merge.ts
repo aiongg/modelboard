@@ -29,6 +29,11 @@ import type { FileUserLine, SessionFileView } from '../runtime/session-file.ts';
  *
  * A line holding an item is at least 65 bytes plus the marks anchored there, so keys never
  * reach the next line's.
+ *
+ * A rewind (`Agent.rewinds`) cuts the transcript: nothing from its first dropped key up to the
+ * head of the band the conversation continues in is shown. That band's file starts with a copy of
+ * the conversation kept (`copiedBytes`), which is shown where it was first written: the copy's
+ * items are left out, and marks following them go to the band's head.
  */
 
 const MAX_BLOCK = 63;
@@ -55,7 +60,26 @@ export interface TranscriptBand {
   /** From 1, in the order the agent's sessions started. */
   ordinal: number;
   file: SessionFileView | null;
+  /** Bytes at the start of the file copied from earlier bands by a rewind; not shown. */
+  copiedBytes?: number | undefined;
 }
+
+/** The keys a rewind drops: from `fromSeq` up to the head of band `untilOrdinal`. */
+export interface TranscriptCut {
+  fromSeq: number;
+  untilOrdinal: number;
+  /** When the rewind happened: marks with no session written since belong to `untilOrdinal`. */
+  at: string;
+}
+
+/** How much of band `ordinal`'s file a rewind copied there from earlier bands. */
+export const copiedBytesOf = (
+  rewinds: readonly { untilOrdinal: number; copiedBytes: number }[],
+  ordinal: number,
+): number => rewinds.findLast((r) => r.untilOrdinal === ordinal)?.copiedBytes ?? 0;
+
+/** The first key of band `ordinal`'s head, which a cut up to that band keeps. */
+export const bandHeadKey = (ordinal: number): number => headKey(ordinal, 0);
 
 /** A metadata row: user message, permission request, turn result or notice. */
 export interface TranscriptMark {
@@ -89,6 +113,8 @@ export interface TranscriptSources {
   lateLegacy?: readonly AgentEntry[];
   /** Entries the worker emitted that may not be in a file yet, with provisional seqs. */
   live?: readonly AgentEntry[];
+  /** The agent's rewinds, oldest first. */
+  cuts?: readonly TranscriptCut[];
 }
 
 /**
@@ -209,9 +235,18 @@ export function mergeTranscript(sources: TranscriptSources): AgentEntry[] {
   const positions = new Map<string, Base>();
   const userLines = new Map<string, { ordinal: number; line: FileUserLine }>();
 
+  /** Whether the item is in a band's copy of earlier bands; what follows it goes to the head. */
+  const copied = (ordinal: number, lineOffset: number): boolean =>
+    lineOffset < (sources.bands.find((b) => b.ordinal === ordinal)?.copiedBytes ?? 0);
   for (const { ordinal, file } of sources.bands) {
     if (!file) continue;
+    const head: Base = { kind: 'head', ordinal };
     for (const item of file.entries()) {
+      if (copied(ordinal, item.lineOffset)) {
+        // Assistant items keep their ids in the copy: the original's place wins.
+        if (!positions.has(item.entry.id)) positions.set(item.entry.id, head);
+        continue;
+      }
       positions.set(item.entry.id, { kind: 'line', ordinal, lineOffset: item.lineOffset });
       out.set(item.entry.id, {
         ...item.entry,
@@ -221,11 +256,20 @@ export function mergeTranscript(sources: TranscriptSources): AgentEntry[] {
       });
     }
     for (const line of file.userLines()) {
+      if (copied(ordinal, line.lineOffset)) {
+        if (!positions.has(line.uuid)) positions.set(line.uuid, head);
+        continue;
+      }
       positions.set(line.uuid, { kind: 'line', ordinal, lineOffset: line.lineOffset });
       if (!userLines.has(line.uuid)) userLines.set(line.uuid, { ordinal, line });
     }
     for (const c of file.compactions()) {
       const id = `compacted:${c.uuid}` as EntryId;
+      if (copied(ordinal, c.lineOffset)) {
+        if (!positions.has(c.uuid)) positions.set(c.uuid, head);
+        if (!positions.has(id)) positions.set(id, head);
+        continue;
+      }
       const base: Base = { kind: 'line', ordinal, lineOffset: c.lineOffset };
       positions.set(c.uuid, base);
       positions.set(id, base);
@@ -239,6 +283,14 @@ export function mergeTranscript(sources: TranscriptSources): AgentEntry[] {
       });
     }
   }
+
+  const cuts = sources.cuts ?? [];
+  /** A mark's band: one written with no session after a rewind waits in the band it continues in. */
+  const bandOf = (mark: TranscriptMark): number => {
+    if (mark.sessionOrdinal !== null) return mark.sessionOrdinal;
+    const time = Date.parse(mark.entry.createdAt);
+    return cuts.findLast((c) => Date.parse(c.at) <= time)?.untilOrdinal ?? 0;
+  };
 
   // User messages found in a file take their line's key.
   const marksByLine = new Map<string, TranscriptMark[]>();
@@ -333,6 +385,7 @@ export function mergeTranscript(sources: TranscriptSources): AgentEntry[] {
     const file = sources.bands.find((b) => b.ordinal === ordinal)?.file;
     if (file) {
       const add = (x: { lineOffset: number; createdAt: string }): void => {
+        if (copied(ordinal, x.lineOffset)) return;
         const base: Base = { kind: 'line', ordinal, lineOffset: x.lineOffset };
         items.push({ order: x.lineOffset, time: Date.parse(x.createdAt), base });
       };
@@ -355,7 +408,7 @@ export function mergeTranscript(sources: TranscriptSources): AgentEntry[] {
     if (done) return done;
     let base: Base;
     const anchor = mark.afterEntryId;
-    const ordinal = mark.sessionOrdinal ?? 0;
+    const ordinal = bandOf(mark);
     if (anchor === null) {
       base = { kind: 'head', ordinal };
     } else {
@@ -438,7 +491,9 @@ export function mergeTranscript(sources: TranscriptSources): AgentEntry[] {
     }
   }
 
-  return [...out.values()].sort((a, b) => a.seq - b.seq);
+  const dropped = (seq: number): boolean =>
+    cuts.some((c) => seq >= c.fromSeq && seq < bandHeadKey(c.untilOrdinal));
+  return [...out.values()].filter((e) => !dropped(e.seq)).sort((a, b) => a.seq - b.seq);
 }
 
 /** The entries after `after`, at most `limit` of them; `entries` sorted by seq. */

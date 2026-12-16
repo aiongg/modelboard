@@ -68,7 +68,7 @@ import type { AskContent } from './task-asks.ts';
 import { TurnProtocol } from './turn-protocol.ts';
 import type { TurnEnd } from './turn-protocol.ts';
 import type { CurrentSession, MarkAnchor, SessionFiles } from './session-files.ts';
-import { mergeTranscript, toTranscriptMark } from './transcript-merge.ts';
+import { copiedBytesOf, mergeTranscript, toTranscriptMark } from './transcript-merge.ts';
 import {
   accountConfigDirs,
   ensureTranscript,
@@ -1048,7 +1048,7 @@ export class SessionManager {
    */
   async #confirm(agentId: AgentId, state: AgentState): Promise<void> {
     const { records, repos } = this.#d;
-    const { ordinal, index } = state.session;
+    const { ordinal, index, copiedBytes } = state.session;
     if (ordinal === null || index === null) return;
     // Let queued writes land first.
     await records.serial(agentId, () => Promise.resolve());
@@ -1063,7 +1063,7 @@ export class SessionManager {
     const marks = await repos.marks.listByAgent(agentId);
     const merged = mergeTranscript({
       agentId,
-      bands: [{ ordinal, file: index }],
+      bands: [{ ordinal, file: index, copiedBytes }],
       marks: marks.map(toTranscriptMark),
       live: records.liveEntries(agentId),
     });
@@ -1168,7 +1168,8 @@ export class SessionManager {
       await index.update().catch((err: unknown) => {
         logger.warn({ err, agentId, path }, 'reading the session file failed');
       });
-      state.session = { ordinal: row.ordinal, index };
+      const { rewinds } = await records.get(agentId);
+      state.session = { ordinal: row.ordinal, index, copiedBytes: copiedBytesOf(rewinds, row.ordinal) };
     }
     records.setAnchor(agentId, {
       sessionOrdinal: row.ordinal,

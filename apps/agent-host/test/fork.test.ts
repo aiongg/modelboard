@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { forkSession } from '@anthropic-ai/claude-agent-sdk';
@@ -17,7 +25,7 @@ import {
   systemClock,
 } from '@modelboard/core';
 import type { Repositories, UseCases } from '@modelboard/core';
-import { newAgentId, newMessageId, newProjectId, newTaskId } from '@modelboard/shared';
+import { newAgentId, newMessageId, newProjectId, newRewindId, newTaskId } from '@modelboard/shared';
 import type { AgentEntry, AgentId, EntryId, ProjectEvent, Timestamp } from '@modelboard/shared';
 import { pino } from 'pino';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -25,6 +33,7 @@ import { AgentRecords } from '../src/sessions/agent-records.ts';
 import { makeTranscriptFork } from '../src/sessions/fork.ts';
 import type { SessionForker } from '../src/sessions/fork.ts';
 import { classifyForkError, UnforkableSessionError } from '../src/sessions/fork-errors.ts';
+import { makeRewind } from '../src/sessions/rewind.ts';
 import { AgentSessionFiles } from '../src/sessions/session-files.ts';
 import { TranscriptService } from '../src/sessions/transcript-service.ts';
 import { transcriptPath } from '../src/sessions/transcripts.ts';
@@ -290,5 +299,79 @@ describe('forking a chat', () => {
     expect(calls).toBe(1);
     expect(await repos.sessions.listByAgent(agent.id)).toEqual([]);
     expect(shown(await service.listAll(agent.id))).toEqual(['notice']);
+  });
+});
+
+describe('rewinding a chat', () => {
+  const makeRewinder = (stopped: AgentId[]) =>
+    makeRewind({
+      repos,
+      records,
+      clock: systemClock,
+      configDirs: () => Promise.resolve([configDir()]),
+      transcript: (id) => service.listAll(id),
+      forker: inProcessForker,
+      stopWorker: (id) => {
+        stopped.push(id);
+        return Promise.resolve();
+      },
+      logger: pino({ level: 'silent' }),
+    });
+
+  it('leaves out the message and what followed, and continues from before it', async () => {
+    const { originalId } = await seedOriginal();
+    const before = await service.listAll(originalId);
+    const stopped: AgentId[] = [];
+    const rewind = makeRewinder(stopped);
+    const input = { rewindId: newRewindId(), entryId: U2 as EntryId };
+
+    const agent = await rewind(originalId, input);
+
+    expect(stopped).toEqual([originalId]);
+    const sessionId = agent.claudeSessionId;
+    expect(sessionId).not.toBeNull();
+    expect(sessionId).not.toBe(S1);
+    expect(agent.rewinds).toMatchObject([{ id: input.rewindId, entryId: U2, untilOrdinal: 2 }]);
+    const kept = await service.listAll(originalId);
+    expect(shown(kept)).toEqual(['user_message:first', 'assistant_text:One', 'turn_result']);
+    // What stays keeps its place.
+    expect(kept).toEqual(before.slice(0, 3));
+
+    // The conversation goes on in the copy: a notice before its next line, then a turn.
+    await records.notice(originalId, 'Model changed');
+    const path = transcriptPath(configDir(), cwd, sessionId ?? '');
+    const copied = readFileSync(path, 'utf8').trim().split('\n');
+    const last = (JSON.parse(copied.at(-1) ?? '{}') as { uuid: string }).uuid;
+    const U3 = '00000000-0000-4000-9000-000000000005';
+    appendFileSync(
+      path,
+      jsonl([
+        userLine('again', { parentUuid: last }, U3),
+        { ...assistantLine('msg_3', text('Three')), parentUuid: U3 },
+      ]),
+    );
+    expect(shown(await service.listAll(originalId))).toEqual([
+      'user_message:first',
+      'assistant_text:One',
+      'turn_result',
+      'notice',
+      'user_message:again',
+      'assistant_text:Three',
+    ]);
+
+    // A repeat changes nothing; a rewind to the first message leaves no conversation.
+    expect((await rewind(originalId, input)).rewinds).toHaveLength(1);
+    const emptied = await rewind(originalId, { rewindId: newRewindId(), entryId: U1 as EntryId });
+    expect(emptied.claudeSessionId).toBeNull();
+    expect(emptied.rewinds.at(-1)).toMatchObject({ untilOrdinal: 3, copiedBytes: 0 });
+    expect(await service.listAll(originalId)).toEqual([]);
+  });
+
+  it('refuses what is not a message the owner sent', async () => {
+    const { originalId } = await seedOriginal();
+    const rewind = makeRewinder([]);
+    await expect(
+      rewind(originalId, { rewindId: newRewindId(), entryId: 'msg_1:0' as EntryId }),
+    ).rejects.toThrow(/Only a message the owner sent/);
   });
 });

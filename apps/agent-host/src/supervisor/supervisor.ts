@@ -73,6 +73,9 @@ import { openSubtaskKey } from '../sessions/open-subtask.ts';
 const SOCKET_FILE = /^([0-9a-f-]{36})\.sock$/;
 /** Pause before checking whether a worker whose stream ended is still there. */
 const LOST_CHECK_MS = 300;
+/** A stopped worker exits once quiet for a few seconds (`quietExitMs`). */
+const STOP_WAIT_MS = 30_000;
+const STOP_POLL_MS = 100;
 /** A transcript read waits this long for a worker's live tail, then goes without it. */
 const LIVE_TAIL_TIMEOUT_MS = 2_000;
 /** A message an agent sent with `agent_send`, here or on another machine. */
@@ -400,6 +403,21 @@ export class WorkerSupervisor implements LinkCommands {
 
   async stop(agentId: AgentId): Promise<void> {
     await this.#forward(agentId, workerPaths.stop());
+  }
+
+  /**
+   * Stops the agent and waits until its worker has exited, so nothing of its session is written
+   * after. A worker that outlasts `timeoutMs` fails it; trying again is safe.
+   */
+  async stopAndWait(agentId: AgentId, timeoutMs = STOP_WAIT_MS): Promise<void> {
+    await this.stop(agentId);
+    const deadline = Date.now() + timeoutMs;
+    while (this.#links.has(agentId) || this.#starting.has(agentId)) {
+      if (Date.now() > deadline) {
+        throw new LinkError('host_unavailable', 'The chat’s agent did not stop in time');
+      }
+      await delay(STOP_POLL_MS);
+    }
   }
 
   async decidePermission(

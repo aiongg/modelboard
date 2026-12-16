@@ -6,10 +6,12 @@ import type {
   ForkAgentResponse,
   PickUpAgentResponse,
   ListEntriesResponse,
+  RewindAgentResponse,
 } from '@modelboard/shared';
 import {
   AgentId,
   ForkAgentInput,
+  RewindAgentInput,
   handoffInstruction,
   ListEntriesQuery,
   messageHasContent,
@@ -86,6 +88,14 @@ export const agentsRouter = (
     // Read again: the host has set the fork's Claude session.
     const response: ForkAgentResponse = { agent: await agents.getAgent(input.agentId) };
     res.status(created ? 201 : 200).json(response);
+  });
+
+  /** Answers once the host has stopped the agent and rewound its conversation. */
+  router.post('/:id/rewind', async (req, res) => {
+    const id = parseWith(AgentId, req.params.id);
+    const input = parseWith(RewindAgentInput, req.body);
+    const response: RewindAgentResponse = { agent: await host.rewind(id, input) };
+    res.json(response);
   });
 
   router.get('/:id/entries', async (req, res) => {
