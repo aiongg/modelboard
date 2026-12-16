@@ -110,3 +110,22 @@ it('a deleted project shows nowhere but stays known, and comes back when deletin
   // Still known, so a search hit in its history resolves.
   expect(store.all.get(main.id)?.path).toBe('/home/me/app');
 });
+
+it('keys a grouped folder’s tasks by its own numbering, not the group’s', async () => {
+  const remotes = ['github.com/org/libs'];
+  const here = { ...project('/home/me/libs', 0), key: 'CL', taskKey: 'CL', remotes };
+  const joined = {
+    ...project('/Users/me/libs', 1, mac),
+    key: 'CJ',
+    taskKey: 'CL',
+    numberingProjectId: here.id,
+    remotes,
+  };
+  const own = { ...project('/Users/me/libs2', 2, mac), key: 'CF', taskKey: 'CF', remotes };
+  const store = new ProjectsStore(gatewayOf([here, joined, own]));
+  await store.load();
+
+  expect(store.primaryOf(own.id)).toBe(here.id);
+  expect(store.taskKeyOf(joined.id)).toBe('CL');
+  expect(store.taskKeyOf(own.id)).toBe('CF');
+});

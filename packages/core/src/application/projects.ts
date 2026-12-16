@@ -21,6 +21,7 @@ import { ConflictError, NotFoundError } from '../domain/errors.ts';
 import type { Repositories } from '../domain/ports.ts';
 import { closeProject, nextTabIndex, reopenProject } from '../domain/project.ts';
 import type { CoreDeps } from './deps.ts';
+import { joinNumberings } from './numbering.ts';
 
 /**
  * Gives a free key and a colour to projects written without them (by the api of a release
@@ -121,14 +122,39 @@ export const makeProjectUseCases = ({ repos, tx, clock, ioOfMachine, events }: C
    */
   const withRemotes = async (project: Project): Promise<Project> =>
     project.machineId === null ? { ...project, remotes: await readRemotes(project) } : project;
+  const listProjects = async (): Promise<Project[]> =>
+    Promise.all((await repos.projects.list()).map(withRemotes));
+  /**
+   * See `joinNumberings`. Matches against the remotes read from this computer's folders now and
+   * those stored for machines' folders. Publishes the projects and tasks it changed.
+   */
+  const joinMatchingNumberings = async (): Promise<void> => {
+    const stored = await repos.projects.list();
+    if (!stored.some((p) => p.machineId !== null && p.numberingProjectId === null)) return;
+    const remotes = new Map((await listProjects()).map((p) => [p.id, p.remotes]));
+    const joined = await tx.run(async (r) =>
+      joinNumberings(
+        r,
+        (await r.projects.list()).map((p) => ({ ...p, remotes: remotes.get(p.id) ?? p.remotes })),
+        clock.now(),
+      ),
+    );
+    for (const project of joined.projects) {
+      events.publish(project.id, { type: 'project.upserted', project });
+    }
+    for (const task of joined.tasks) {
+      events.publish(task.projectId, { type: 'task.upserted', task });
+    }
+  };
   return {
-    listProjects: async (): Promise<Project[]> =>
-      Promise.all((await repos.projects.list()).map(withRemotes)),
+    listProjects,
+
+    joinNumberings: joinMatchingNumberings,
 
     /**
      * Reads the git remotes of a machine's projects on the machine and stores those that changed;
      * the server runs it when the machine's link comes up. A project whose folder cannot be read
-     * keeps its remotes.
+     * keeps its remotes. A project whose remotes now match another's joins its numbering.
      */
     refreshRemotes: async (machineId: MachineId): Promise<void> => {
       const projects = (await repos.projects.list()).filter((p) => p.machineId === machineId);
@@ -143,6 +169,7 @@ export const makeProjectUseCases = ({ repos, tx, clock, ioOfMachine, events }: C
         await repos.projects.setRemotes(project.id, remotes);
         events.publish(project.id, { type: 'project.upserted', project: { ...project, remotes } });
       }
+      await joinMatchingNumberings();
     },
 
     /** See `assignMissingKeys`; the server runs it as it starts. */
@@ -178,7 +205,8 @@ export const makeProjectUseCases = ({ repos, tx, clock, ioOfMachine, events }: C
         // Reads them now, while the machine answers; they are stored for later listings.
         const remotes = await readRemotes(project);
         await repos.projects.setRemotes(project.id, remotes);
-        project = { ...project, remotes };
+        await joinMatchingNumberings();
+        project = { ...((await repos.projects.findById(project.id)) ?? project), remotes };
       }
       events.publish(project.id, { type: 'project.upserted', project });
       return { ...result, project };
