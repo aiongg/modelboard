@@ -257,6 +257,10 @@
         agent: (agent) => {
           tasksStore.applyAgent(agent);
         },
+        accountSwitched: (write, response) => {
+          for (const agent of response.agents) agentsStore.upsert(agent);
+          tasksStore.accountSwitched(write, response);
+        },
         ask: (ask) => {
           asksStore.upsert(ask);
         },
@@ -273,6 +277,7 @@
       if (write.kind === 'folderOp') void projectFoldersStore.load();
       if (write.kind === 'merge') tasksStore.mergeRefused(write.taskId, write.into, error);
       if (write.kind === 'close') tasksStore.closeRefused(write.taskId, error);
+      if (write.kind === 'switchAccount') tasksStore.switchRefused(error);
     },
   );
   const asksStore = new AsksStore(pendingWrites);

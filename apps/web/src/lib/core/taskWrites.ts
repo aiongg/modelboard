@@ -1,6 +1,9 @@
 import {
   placeOnBoard,
   removeFromBoard,
+  type AccountName,
+  type AccountSwitchPlan,
+  type Agent,
   type Ask,
   type AgentId,
   type AskAnswer,
@@ -50,6 +53,20 @@ export type TaskWrite =
       readonly taskId: TaskId;
       readonly into: TaskId;
       readonly at: Timestamp;
+    }
+  /**
+   * Moves the open chats of the task and its sub-tasks to `account` (null: the active one);
+   * `plan` is the preview the owner applied, which the chats show until the server answers.
+   */
+  | {
+      readonly kind: 'switchAccount';
+      readonly id: string;
+      readonly taskId: TaskId;
+      readonly account: AccountName | null;
+      readonly handoffAboveTokens: number;
+      readonly plan: AccountSwitchPlan;
+      /** The account's label when applied, for the notice. */
+      readonly label: string;
     }
   | { readonly kind: 'seen'; readonly taskId: TaskId; readonly at: Timestamp }
   /** Starts a session; `input.sessionId` makes a repeat start nothing more. */
@@ -269,6 +286,23 @@ export const agentsWithWrites = <
         shown.set(write.agentId, { ...agent, closedAt: write.at });
       }
     } else if (agent.taskId === null) shown.set(write.agentId, { ...agent, taskId: write.taskId });
+  }
+  return shown;
+};
+
+/** `agent` as the pending account switches leave it: switched, or handing off to the target. */
+export const withAccountSwitches = <T extends Pick<Agent, 'id' | 'account' | 'handoffTo'>>(
+  agent: T,
+  writes: readonly TaskWrite[],
+): T => {
+  let shown = agent;
+  for (const write of writes) {
+    if (write.kind !== 'switchAccount') continue;
+    if (write.plan.switch.includes(agent.id)) {
+      shown = { ...shown, account: write.account, handoffTo: null };
+    } else if (write.plan.handOff.includes(agent.id)) {
+      shown = { ...shown, handoffTo: { account: write.account } };
+    }
   }
   return shown;
 };

@@ -191,6 +191,9 @@ export const apiPaths = {
   taskSessions: (id: TaskId) => `/api/tasks/${id}/sessions`,
   taskAdopt: (id: TaskId) => `/api/tasks/${id}/adopt`,
   taskMerge: (id: TaskId) => `/api/tasks/${id}/merge`,
+  /** No query: the POST that applies the switch. */
+  taskAccountSwitch: (id: TaskId, query?: AccountSwitchQuery) =>
+    withQuery(`/api/tasks/${id}/account-switch`, query ?? {}),
   taskCatchupRefresh: (id: TaskId) => `/api/tasks/${id}/catchup/refresh`,
   askAnswer: (id: AskId) => `/api/asks/${id}/answer`,
   search: (query: SearchQuery) => withQuery('/api/search', query),
