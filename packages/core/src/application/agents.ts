@@ -1,4 +1,5 @@
 import {
+  accountRefOf,
   DEFAULT_AGENT_TITLE,
   forkTitle,
   newTaskEventId,
@@ -9,7 +10,6 @@ import {
   taskKey,
 } from '@modelboard/shared';
 import type {
-  Account,
   AccountRef,
   Agent,
   AgentId,
@@ -73,8 +73,8 @@ export const resolveDefaultAccount = async (
 ): Promise<AccountRef | null> => {
   if (project.machineId !== null) return null;
   if (settings.defaultAccount !== null) return settings.defaultAccount;
-  const list: Account[] = await accounts.list();
-  return list.find((a) => a.active)?.name ?? null;
+  const active = (await accounts.list()).find((a) => a.active);
+  return active === undefined ? null : accountRefOf(active);
 };
 
 export const makeAgentUseCases = ({

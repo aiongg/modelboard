@@ -120,8 +120,7 @@ export const makeAutoAccountUseCases = ({
         defaultAccount: swap(settings.defaultAccount),
         accountLabels: labels,
       };
-      const settingsChanged =
-        next.defaultAccount !== settings.defaultAccount || renamed.length > 0;
+      const settingsChanged = next.defaultAccount !== settings.defaultAccount || renamed.length > 0;
       if (settingsChanged) await r.settings.save(next);
       return { changed, settingsChanged };
     });

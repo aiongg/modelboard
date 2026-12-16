@@ -1,6 +1,6 @@
 <script lang="ts">
   import Check from '@lucide/svelte/icons/check';
-  import { accountChoices, type PickerAccount } from '../../lib/core/accounts.ts';
+  import { accountChoices, isPicked, type PickerAccount } from '../../lib/core/accounts.ts';
   import Icon from '../atoms/Icon.svelte';
   import type { PlanUsage } from '../types.ts';
   import QuotaDetails from './QuotaDetails.svelte';
@@ -46,7 +46,7 @@
           <button
             type="button"
             class="option"
-            aria-pressed={!choice.unavailable && choice.value === account}
+            aria-pressed={isPicked(choice, account, accounts)}
             disabled={choice.unavailable}
             onclick={() => {
               onPick(choice.value);
@@ -58,10 +58,7 @@
               {#if choice.note}<span class="signed-out">{choice.note}</span>{/if}
               {#if usage && choice.showUsage}<QuotaDetails {usage} {now} compact />{/if}
             </span>
-            {#if !choice.unavailable && choice.value === account}<Icon
-                icon={Check}
-                size={14}
-              />{/if}
+            {#if isPicked(choice, account, accounts)}<Icon icon={Check} size={14} />{/if}
           </button>
         </li>
       {/each}

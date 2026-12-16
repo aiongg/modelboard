@@ -236,10 +236,13 @@ export class KyselyAgentRepository implements AgentRepository {
       .orderBy('created_at')
       .orderBy('id')
       .execute();
-    return rows.map(toEntity).filter(
-      (a) => (a.account !== null && refs.includes(a.account)) ||
-        (a.freshStart?.from != null && refs.includes(a.freshStart.from)),
-    );
+    return rows
+      .map(toEntity)
+      .filter(
+        (a) =>
+          (a.account !== null && refs.includes(a.account)) ||
+          (a.freshStart?.from != null && refs.includes(a.freshStart.from)),
+      );
   }
 
   async listByStatus(statuses: readonly AgentStatus[]): Promise<Agent[]> {

@@ -2,11 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { accountLabelOf, accountRefOf, resolveAccountRef, sameAccount } from './account-ref.ts';
 import { AccountRef } from './agent.ts';
 
-const hub = [
-  { name: 'a', identity: 'one@example.test' },
-  { name: 'b', identity: 'two@example.test' },
-  { name: 'c', identity: null },
-];
+const A = { name: 'a', identity: 'one@example.test' };
+const B = { name: 'b', identity: 'two@example.test' };
+const C = { name: 'c', identity: null };
+const hub = [A, B, C];
 // The same logins on another machine, under other names.
 const laptop = [
   { name: 'work', identity: 'two@example.test' },
@@ -46,14 +45,14 @@ describe('account references', () => {
   });
 
   it('stores the email once emails are stored, else the name', () => {
-    expect(accountRefOf(hub[0]!, false)).toBe('a');
-    expect(accountRefOf(hub[0]!, true)).toBe('one@example.test');
-    expect(accountRefOf(hub[2]!, true)).toBe('c');
+    expect(accountRefOf(A, false)).toBe('a');
+    expect(accountRefOf(A, true)).toBe('one@example.test');
+    expect(accountRefOf(C, true)).toBe('c');
   });
 
   it('finds a label kept by email or by name', () => {
-    expect(accountLabelOf({ 'ONE@example.test': 'Work' }, hub[0]!)).toBe('Work');
-    expect(accountLabelOf({ b: 'Home' }, hub[1]!)).toBe('Home');
-    expect(accountLabelOf({ a: 'Old' }, hub[1]!)).toBeUndefined();
+    expect(accountLabelOf({ 'ONE@example.test': 'Work' }, A)).toBe('Work');
+    expect(accountLabelOf({ b: 'Home' }, B)).toBe('Home');
+    expect(accountLabelOf({ a: 'Old' }, B)).toBeUndefined();
   });
 });

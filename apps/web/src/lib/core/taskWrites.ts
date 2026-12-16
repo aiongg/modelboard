@@ -1,7 +1,7 @@
 import {
   placeOnBoard,
   removeFromBoard,
-  type AccountName,
+  type AccountRef,
   type AccountSwitchPlan,
   type Agent,
   type Ask,
@@ -62,7 +62,7 @@ export type TaskWrite =
       readonly kind: 'switchAccount';
       readonly id: string;
       readonly taskId: TaskId;
-      readonly account: AccountName | null;
+      readonly account: AccountRef | null;
       readonly handoffAboveTokens: number;
       readonly plan: AccountSwitchPlan;
       /** The account's label when applied, for the notice. */

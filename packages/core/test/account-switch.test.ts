@@ -210,7 +210,10 @@ describe('accounts by login email', () => {
     expect(changed.map((a) => a.id).toSorted()).toEqual([onB.id, moved.id].toSorted());
     expect(await stored(onB.id)).toEqual({ account: B, freshStart: null });
     expect(await stored(onC.id)).toEqual({ account: 'c', freshStart: null });
-    expect(await stored(moved.id)).toEqual({ account: 'c', freshStart: { from: B, handOff: true } });
+    expect(await stored(moved.id)).toEqual({
+      account: 'c',
+      freshStart: { from: B, handOff: true },
+    });
     expect(await stored(onMac.id)).toEqual({ account: 'b', freshStart: null });
     expect(await useCases.settings.getSettings()).toMatchObject({
       defaultAccount: B,

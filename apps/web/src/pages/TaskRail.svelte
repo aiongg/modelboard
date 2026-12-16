@@ -21,7 +21,7 @@
     type AgentId,
     type BoardItem,
     type DiffData,
-    type AccountName,
+    type AccountRef,
     type AccountSwitchPlan,
     type FeedAgent,
     type ItemId,
@@ -753,10 +753,10 @@
     )}
     blocked={offline(machine)}
     handoffAboveTokens={settings.settings.handoffAboveTokens}
-    preview={(account: AccountName | null, above: number) =>
+    preview={(account: AccountRef | null, above: number) =>
       tasks.previewAccountSwitch(taskId, account, above)}
     onApply={(
-      account: AccountName | null,
+      account: AccountRef | null,
       label: string,
       above: number,
       plan: AccountSwitchPlan,

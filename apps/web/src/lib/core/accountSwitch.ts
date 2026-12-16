@@ -1,10 +1,10 @@
-import type { AccountName, AccountSwitchPlan } from '@modelboard/shared';
+import type { AccountRef, AccountSwitchPlan } from '@modelboard/shared';
 import { accountLabel, type PickerAccount } from './accounts.ts';
 
 /** How the switch texts name the target: its label, or "the active account" for null. */
 export const switchTargetLabel = (
   accounts: readonly PickerAccount[],
-  account: AccountName | null,
+  account: AccountRef | null,
 ): string => (account === null ? 'the active account' : accountLabel(accounts, account) || account);
 
 const chatCount = (n: number): string => (n === 1 ? '1 chat' : `${String(n)} chats`);

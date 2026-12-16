@@ -820,7 +820,9 @@ describe('automatic account', () => {
       const a = await autoSetup({ a: 99.5, c: 10 }, context);
       await a.send('hi');
       expect(await a.agentNow()).toMatchObject({ account: 'c', freshStart });
-      expect(a.notices()[0]).toBe('Moved to account c@example.test: account a@example.test reached its weekly limit.');
+      expect(a.notices()[0]).toBe(
+        'Moved to account c@example.test: account a@example.test reached its weekly limit.',
+      );
       // A fresh start sends a summary of the earlier conversation ahead of the message.
       await vi.waitFor(() => {
         expect(a.t.runtime.sessions[0]?.sent[0]?.endsWith('hi')).toBe(true);
@@ -888,15 +890,21 @@ describe('automatic account', () => {
     expect((await a.t.useCases.settings.getSettings()).defaultAccount).toBe('c');
     expect((await a.agentNow()).account).toBe('c');
     await vi.waitFor(() => {
-      expect(a.t.runtime.sessions[1]?.sent[0]).toMatch(continued('a@example.test', 'c@example.test'));
+      expect(a.t.runtime.sessions[1]?.sent[0]).toMatch(
+        continued('a@example.test', 'c@example.test'),
+      );
     });
-    expect(a.notices()).toContain('Moved to account c@example.test: account a@example.test reached its usage limit.');
+    expect(a.notices()).toContain(
+      'Moved to account c@example.test: account a@example.test reached its usage limit.',
+    );
 
     // The continued turn stops at c's limit too: on to d.
     await failAtLimit(a, 2);
     expect((await a.agentNow()).account).toBe('d');
     await vi.waitFor(() => {
-      expect(a.t.runtime.sessions[2]?.sent[0]).toMatch(continued('c@example.test', 'd@example.test'));
+      expect(a.t.runtime.sessions[2]?.sent[0]).toMatch(
+        continued('c@example.test', 'd@example.test'),
+      );
     });
 
     // And at d's: no account is left, so the chat stays and waits.

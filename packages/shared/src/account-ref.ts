@@ -8,7 +8,7 @@ import type { Account } from './settings.ts';
  * and `InternalConfigInput`, so a stored email would fail every read of that row. A later
  * release turns it on once no such worker is left.
  */
-export const STORE_ACCOUNT_EMAILS = false;
+export const STORE_ACCOUNT_EMAILS = false as boolean;
 
 /** What resolving needs of an account. */
 type Known = Pick<Account, 'name' | 'identity'>;
@@ -61,7 +61,10 @@ const EMAIL = /^[^\s@]+@[^\s@]+$/;
 
 /** What a new write stores for the account: its login email when known and stored, else its name. */
 export const accountRefOf = (account: Known, storeEmails = STORE_ACCOUNT_EMAILS): AccountRef =>
-  storeEmails && account.identity !== null && account.identity.length <= 254 && EMAIL.test(account.identity)
+  storeEmails &&
+  account.identity !== null &&
+  account.identity.length <= 254 &&
+  EMAIL.test(account.identity)
     ? account.identity
     : account.name;
 

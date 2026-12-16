@@ -1,5 +1,5 @@
 import type {
-  AccountName,
+  AccountRef,
   AccountSwitchPlan,
   AccountSwitchResponse,
   SwitchTaskAccountInput,
@@ -50,7 +50,7 @@ export interface TaskGateway {
    */
   previewAccountSwitch(
     id: TaskId,
-    account: AccountName | null,
+    account: AccountRef | null,
     handoffAboveTokens: number,
   ): Promise<AccountSwitchPlan>;
   /** Moves those chats; the same `input.id` again changes nothing. */

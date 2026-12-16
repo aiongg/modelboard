@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { accountRefOf } from '@modelboard/shared';
   import type {
+    AccountRef,
     ConnectHubInput,
     MachineId,
     MachineSummary,
@@ -179,6 +181,12 @@
 
   type Machine = MachineId | null;
 
+  /** What a write stores for the account named `name` on `machine` (`accountRefOf`). */
+  function refOf(machine: Machine, name: string): AccountRef {
+    const account = settings.of(machine).accounts.find((a) => a.name === name);
+    return account === undefined ? name : accountRefOf(account);
+  }
+
   function planUsage(machine: Machine, name: string): PlanUsage | null {
     const shared = settings.quota(machine, name);
     if (shared === null) return null;
@@ -190,10 +198,16 @@
 
   const accountActions = {
     onRename: (machine: Machine, name: string, label: string | null) => {
-      void settings.update({ accountLabels: { [name]: label } }, machine);
+      const ref = refOf(machine, name);
+      // A label kept under the name from earlier writes goes once it is kept by email.
+      const labels = ref === name ? { [name]: label } : { [ref]: label, [name]: null };
+      void settings.update({ accountLabels: labels }, machine);
     },
     onMakeDefault: (machine: Machine, name: string | null) => {
-      void settings.update({ defaultAccount: name }, machine);
+      void settings.update(
+        { defaultAccount: name === null ? null : refOf(machine, name) },
+        machine,
+      );
     },
     onAdd: (machine: Machine, name: string) => accounts.add(machine, name),
     onSignIn: (machine: Machine, name: string) => {

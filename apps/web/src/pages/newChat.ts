@@ -1,7 +1,9 @@
 import {
-  AccountName,
+  accountRefOf,
+  AccountRef,
   DEFAULT_TASK_TITLE,
   Effort,
+  findAccount,
   MachineId,
   ModelId,
   TASK_TITLE_MAX,
@@ -169,7 +171,8 @@ export const newChatProject = (
 /** The account picked on the new chat screen, for the machine it was picked on (null: here). */
 export interface PickedAccount {
   readonly machine: MachineId | null;
-  readonly name: AccountName;
+  /** An `AccountRef`; named `name` in drafts kept before login emails. */
+  readonly name: AccountRef;
 }
 
 /** The model and effort the new chat screen starts its agent with, and the account picked. */
@@ -197,21 +200,18 @@ export const screenAccount = (
   choices: Pick<MachineSettings, 'settings' | 'accounts'>,
 ): string | null => {
   const { accounts } = choices;
-  if (picked?.machine === machine && accounts.some((a) => a.name === picked.name)) {
+  if (picked?.machine === machine && findAccount(accounts, picked.name) !== undefined) {
     return picked.name;
   }
-  return (
-    choices.settings.defaultAccount ??
-    accounts.find((a) => a.active)?.name ??
-    accounts[0]?.name ??
-    null
-  );
+  if (choices.settings.defaultAccount !== null) return choices.settings.defaultAccount;
+  const fallback = accounts.find((a) => a.active) ?? accounts[0];
+  return fallback === undefined ? null : accountRefOf(fallback);
 };
 
 const StoredConfig = z.object({
   model: ModelId,
   effort: Effort,
-  account: z.object({ machine: MachineId.nullable(), name: AccountName }).optional(),
+  account: z.object({ machine: MachineId.nullable(), name: AccountRef }).optional(),
 });
 
 /** The model, effort and account kept with the new chat screen's draft; null when none is kept. */
