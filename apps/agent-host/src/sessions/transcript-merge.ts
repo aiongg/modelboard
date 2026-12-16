@@ -271,9 +271,10 @@ export function mergeTranscript(sources: TranscriptSources): AgentEntry[] {
         ...mark.entry,
         ...(mark.entry.kind === 'user_message' && fileText !== undefined ? { text: fileText } : {}),
         // The file has its line: the turn took it in, or it ran.
-        ...(mark.entry.kind === 'user_message' && mark.entry.awaitingStep === true
-          ? { awaitingStep: false }
-          : {}),
+        ...(mark.entry.kind === 'user_message' && {
+          inFile: true,
+          ...(mark.entry.awaitingStep === true && { awaitingStep: false }),
+        }),
         seq: fileKey(ordinal, line.lineOffset, block),
       });
     });
@@ -292,6 +293,7 @@ export function mergeTranscript(sources: TranscriptSources): AgentEntry[] {
         handoff: false,
         manualHandoff: false,
         midTurn: line.midTurn === true,
+        inFile: true,
         createdAt: line.createdAt,
         seq: fileKey(ordinal, line.lineOffset, block),
       });

@@ -208,7 +208,8 @@ const someTool = (steps: readonly MutableToolStep[], test: (s: MutableToolStep) 
  * (`midTurn`) shows after the turn's output until the turn takes it in (`awaitingStep`), then
  * where the turn took it in, delivered. Any other waits for the turn to end: it shows after the
  * turn's output, marked queued until then. A message that went in one prompt with the one before
- * it (`joinsPrompt`) shows with that one.
+ * it (`joinsPrompt`) shows with that one. A message Claude's session file holds (`inFile`) has
+ * gone in, so it shows where it is: a turn the session ran without Modelboard has no turn result.
  */
 export const groupTranscript = ({
   entries,
@@ -321,7 +322,11 @@ export const groupTranscript = ({
         if (entry.joinsPrompt === true && !lastHeld) {
           // Part of the prompt that opened the running turn.
           pushUser(entry, 'delivered');
-        } else if (turnOpen && (!entry.midTurn || entry.awaitingStep === true)) {
+        } else if (
+          turnOpen &&
+          entry.inFile !== true &&
+          (!entry.midTurn || entry.awaitingStep === true)
+        ) {
           held.push(entry);
           lastHeld = true;
         } else {
