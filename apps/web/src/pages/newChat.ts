@@ -17,7 +17,7 @@ import type { BoardSlotsStore } from '../lib/state/boardSlotsStore.svelte.ts';
 import type { BoardStores } from '../lib/state/boardStore.svelte.ts';
 import type { ProjectsStore } from '../lib/state/projectsStore.svelte.ts';
 import type { MachineSettings, SettingsStore } from '../lib/state/settingsStore.svelte.ts';
-import type { TasksStore } from '../lib/state/tasksStore.svelte.ts';
+import { navKey, type TasksStore } from '../lib/state/tasksStore.svelte.ts';
 import type { UploadsStore } from '../lib/state/uploadsStore.svelte.ts';
 import { agentUploadActions } from './fileUploads.ts';
 
@@ -66,6 +66,8 @@ export const startFromScreen = (
     readonly tasks: TasksStore;
     readonly agents: AgentsStore;
     readonly slots: BoardSlotsStore;
+    /** Told the `navKey` of the new task or chat. */
+    readonly onCreated?: (key: string) => void;
   },
   choice: {
     readonly folder: ProjectId;
@@ -84,6 +86,7 @@ export const startFromScreen = (
       defaultAccount: config.account,
     });
     deps.agents.send(id, text);
+    deps.onCreated?.(navKey('chat', id));
     if (slot !== null) slots.place({ kind: 'chat', id }, slot);
     return chatViewPath(id);
   }
@@ -95,6 +98,7 @@ export const startFromScreen = (
   if (task === 'new') {
     const id = tasks.create(folder, DEFAULT_TASK_TITLE);
     tasks.start(id, undefined, text, session);
+    deps.onCreated?.(navKey('task', id));
     if (slot !== null) slots.place({ kind: 'task', id }, slot);
     return taskPath(id);
   }

@@ -17,6 +17,9 @@ const NAV_NODE_PREFIX = 'navNode:';
 /** Ids of projects a chat was started in, newest first, separated by spaces. */
 const RECENT_CHAT_PROJECTS_KEY = 'recentChatProjects';
 const RECENT_CHAT_PROJECTS_MAX = 50;
+/** `navKey`s of tasks and chats made outside the shown group and not opened since, space-separated. */
+const FRESH_ITEMS_KEY = 'freshItems';
+const FRESH_ITEMS_MAX = 50;
 
 /** Notes whose fold state is remembered, per kind; the least recently changed go first. */
 const NOTE_STATES_MAX = 300;
@@ -43,6 +46,8 @@ export class DevicePrefsStore {
   navGroup = $state('all');
   /** Projects a chat was started in, newest first. */
   recentChatProjects = $state<readonly ProjectId[]>([]);
+  /** Tasks and chats marked "New" in the nav until opened, by `navKey`. */
+  freshItems = $state<readonly string[]>([]);
   /** Tree rows the owner opened or closed, by row key. */
   readonly #navNodes = new SvelteMap<string, boolean>();
 
@@ -64,6 +69,8 @@ export class DevicePrefsStore {
     const recent = saved[RECENT_CHAT_PROJECTS_KEY];
     this.recentChatProjects =
       typeof recent === 'string' ? (recent.split(' ').filter(Boolean) as ProjectId[]) : [];
+    const fresh = saved[FRESH_ITEMS_KEY];
+    this.freshItems = typeof fresh === 'string' ? fresh.split(' ').filter(Boolean) : [];
     for (const [key, value] of storage.loadAll()) {
       if (key.startsWith(NAV_NODE_PREFIX) && typeof value === 'boolean') {
         this.#navNodes.set(key.slice(NAV_NODE_PREFIX.length), value);
@@ -135,6 +142,21 @@ export class DevicePrefsStore {
       ...this.recentChatProjects.filter((id) => id !== project),
     ].slice(0, RECENT_CHAT_PROJECTS_MAX);
     this.#storage.save(RECENT_CHAT_PROJECTS_KEY, this.recentChatProjects.join(' '));
+  }
+
+  /** Marks a task or chat "New" until `clearFresh`. */
+  markFresh(key: string): void {
+    this.#saveFresh([...this.freshItems.filter((k) => k !== key), key].slice(-FRESH_ITEMS_MAX));
+  }
+
+  clearFresh(key: string): void {
+    if (this.freshItems.includes(key)) this.#saveFresh(this.freshItems.filter((k) => k !== key));
+  }
+
+  #saveFresh(keys: readonly string[]): void {
+    this.freshItems = keys;
+    if (keys.length === 0) this.#storage.remove(FRESH_ITEMS_KEY);
+    else this.#storage.save(FRESH_ITEMS_KEY, keys.join(' '));
   }
 
   setNoteFull(id: string, value: boolean): void {
