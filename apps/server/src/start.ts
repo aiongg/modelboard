@@ -240,6 +240,9 @@ export const startServer = async (
   const boardSlots = makeBoardSlotUseCases({ repos, tx, events: hub });
   const projectFolders = makeProjectFolderUseCases({ repos, tx, events: hub });
   await useCases.projects.assignMissingKeys();
+  await useCases.projects.joinNumberings().catch((err: unknown) => {
+    logger.warn({ err }, 'joining machine projects to their repo’s numbering failed');
+  });
   const githubSummaries = makeGithubSummaryUseCases({
     repos,
     io: io.io,

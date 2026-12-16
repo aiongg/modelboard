@@ -291,6 +291,24 @@ export interface ProjectImportPlan {
 }
 
 /**
+ * The project whose numbering a folder with `remotes` joins: of `projects` that number their own
+ * tasks, one that shares a remote with it, the hub's before machines', then the oldest.
+ */
+export const numberingFor = (
+  remotes: readonly string[],
+  projects: readonly Project[],
+): Project | undefined => {
+  const own = new Set(remotes);
+  return projects
+    .filter((p) => p.numberingProjectId === null && p.remotes.some((r) => own.has(r)))
+    .toSorted(
+      (a, b) =>
+        Number(a.machineId !== null) - Number(b.machineId !== null) ||
+        a.createdAt.localeCompare(b.createdAt),
+    )[0];
+};
+
+/**
  * How the machine's projects land on the hub. A project whose git remote matches a project of
  * the hub that has its own numbering joins that numbering; the others keep their own, with the
  * machine's key when it is free and a derived one when not.
@@ -306,18 +324,10 @@ export const planProjectImport = (
   const ids = new Set(incoming.map((p) => p.id));
   const others = existing.filter((p) => !ids.has(p.id));
   const taken = new Set(existing.map((p) => p.key));
-  const candidates = others
-    .filter((p) => p.numberingProjectId === null)
-    .toSorted(
-      (a, b) =>
-        Number(a.machineId !== null) - Number(b.machineId !== null) ||
-        a.createdAt.localeCompare(b.createdAt),
-    );
   const plan: ProjectImportPlan[] = [];
   for (const project of incoming) {
     // The machine sends them normalized, as the hub's are.
-    const remotes = new Set(project.remotes);
-    const numbering = candidates.find((c) => c.remotes.some((r) => remotes.has(r)));
+    const numbering = numberingFor(project.remotes, others);
     const kept = existing.find((p) => p.id === project.id);
     let key = kept?.key ?? project.key;
     if (key === null || (kept === undefined && taken.has(key))) {
