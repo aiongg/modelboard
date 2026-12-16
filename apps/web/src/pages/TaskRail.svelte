@@ -1,6 +1,7 @@
 <script lang="ts">
   import ArrowRightLeft from '@lucide/svelte/icons/arrow-right-left';
   import ArrowUpFromLine from '@lucide/svelte/icons/arrow-up-from-line';
+  import CircleCheck from '@lucide/svelte/icons/circle-check';
   import CircleX from '@lucide/svelte/icons/circle-x';
   import Merge from '@lucide/svelte/icons/merge';
   import NotebookPen from '@lucide/svelte/icons/notebook-pen';
@@ -561,16 +562,28 @@
         },
       });
     }
-    if (open)
+    if (open) {
+      const finish = (outcome: 'done' | 'dropped') => {
+        tasks.finish(taskId, outcome, taskKey(projects.taskKeyOf(task.projectId) ?? '?', task));
+        onClosed?.();
+      };
+      rows.push({
+        id: 'done',
+        label: 'Done',
+        icon: CircleCheck,
+        onSelect: () => {
+          finish('done');
+        },
+      });
       rows.push({
         id: 'drop',
         label: 'Drop task',
         icon: CircleX,
         onSelect: () => {
-          tasks.finish(taskId, 'dropped', taskKey(projects.taskKeyOf(task.projectId) ?? '?', task));
-          onClosed?.();
+          finish('dropped');
         },
       });
+    }
     if (open && mergeCandidates.length > 0) {
       rows.push({ id: 'merge', label: 'Merge into…', icon: Merge, submenu: mergeForm });
     }

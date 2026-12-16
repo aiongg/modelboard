@@ -184,12 +184,6 @@
     else router.goTo(boardPath());
   }
 
-  /** Done: closes the task at once, with Undo in a notice. */
-  function done() {
-    if (!task) return;
-    tasks.finish(taskId, 'done', taskKey(projects.taskKeyOf(task.projectId) ?? '?', task));
-    leave();
-  }
   const ref = $derived(task ? views.refOfTask(task) : null);
   const dots = $derived(compact ? null : pinnedNav.dots(ref));
   const draftKey = $derived(chosen === 'new' ? newChatDraftKey(taskId) : todoDraftKey(taskId));
@@ -332,7 +326,6 @@
       onDot={(index: number) => {
         pinnedNav.go(ref, index);
       }}
-      onDone={task.lifecycle === 'open' ? done : undefined}
       onFiles={openFiles}
       {railToggle}
       {up}
