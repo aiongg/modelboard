@@ -14,6 +14,7 @@
   import Dialog from '../components/atoms/Dialog.svelte';
   import AccountsSettings from '../components/organisms/AccountsSettings.svelte';
   import AgentDefaultsSettings from '../components/organisms/AgentDefaultsSettings.svelte';
+  import AutoAccountSettings from '../components/organisms/AutoAccountSettings.svelte';
   import BoardSettings from '../components/organisms/BoardSettings.svelte';
   import HubLinkSettings from '../components/organisms/HubLinkSettings.svelte';
   import IdleChatSettings from '../components/organisms/IdleChatSettings.svelte';
@@ -247,7 +248,9 @@
         onChange={update}
       />
     {:else if current === 'accounts'}
+      <AutoAccountSettings settings={settings.settings} onChange={update} />
       <AccountsSettings
+        automatic={settings.settings.autoAccount}
         {groups}
         busy={(machine: Machine, name: string) => accounts.busy.has(quotaKey(machine, name))}
         error={(machine: Machine, name: string) =>

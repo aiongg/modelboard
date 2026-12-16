@@ -439,6 +439,9 @@
           case 'project_folders.tree':
             projectFoldersStore.replace(event.tree);
             return;
+          case 'settings.changed':
+            if (settingsStore.loaded) void settingsStore.reloadSettings();
+            return;
           case 'mcp_servers.changed':
             if (mcpStore.loaded) void mcpStore.load();
             return;

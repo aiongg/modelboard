@@ -10,6 +10,7 @@
     UsageSectionView,
     UsageTileView,
   } from '../components/types.ts';
+  import { currentAccountMark, currentAccountName } from '../lib/core/currentAccount.ts';
   import { formatHistoryDate } from '../lib/core/history.ts';
   import { formatTokens } from '../lib/core/usage.ts';
   import {
@@ -27,6 +28,7 @@
   import {
     getHistoryStore,
     getMachinesStore,
+    getSettingsStore,
     getRouter,
     getUsageStore,
   } from '../lib/state/context.ts';
@@ -41,6 +43,9 @@
   const usage = getUsageStore();
   const history = getHistoryStore();
   const machines = getMachinesStore();
+  const settingsStore = getSettingsStore();
+  const hubSettings = $derived(settingsStore.settings);
+  const currentAccount = $derived(currentAccountName(hubSettings, settingsStore.accounts));
   const router = getRouter();
 
   onMount(() => {
@@ -195,7 +200,14 @@
         title: 'By account',
         column: 'account',
         summary: null,
-        rows: rows(report.accounts.map((a) => ({ key: a.name, name: a.name, usage: a.usage }))),
+        rows: rows(
+          report.accounts.map((a) => ({
+            key: a.name,
+            name:
+              a.name === currentAccount ? `${a.name} · ${currentAccountMark(hubSettings)}` : a.name,
+            usage: a.usage,
+          })),
+        ),
       });
     }
     out.push({

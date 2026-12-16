@@ -73,6 +73,10 @@ export class SettingsStore {
   readonly #quotaAskedAt: Record<string, number | undefined> = {};
   readonly #quotaFollowUps: Record<string, boolean | undefined> = {};
   readonly #gateway: SettingsGateway;
+  /** Saves of this instance's settings that have not been answered yet. */
+  #saving = 0;
+  /** Saves started so far. */
+  #saves = 0;
 
   constructor(gateway: SettingsGateway) {
     this.#gateway = gateway;
@@ -93,6 +97,23 @@ export class SettingsStore {
       this.error = null;
     } catch (error) {
       this.error = errorMessage(error);
+    }
+  }
+
+  /**
+   * Reads this instance's settings again after the server changed them. Does nothing while a save
+   * of ours is out, and drops an answer that a save overtook: that save's answer is newer.
+   */
+  async reloadSettings(): Promise<void> {
+    if (this.#saving > 0) return;
+    const before = this.#saves;
+    try {
+      const settings = await this.#gateway.getSettings();
+      if (this.#saving > 0 || this.#saves !== before) return;
+      this.settings = settings;
+      this.accounts = withLabels(this.accounts, settings.accountLabels);
+    } catch (error) {
+      console.warn('Settings failed to reload', error);
     }
   }
 
@@ -242,6 +263,10 @@ export class SettingsStore {
       settings,
       accounts: withLabels(previous.accounts, settings.accountLabels),
     });
+    if (machine === null) {
+      this.#saving += 1;
+      this.#saves += 1;
+    }
     try {
       const saved = await this.#gateway.updateSettings(patch, machine);
       const current = this.#snapshot(machine);
@@ -254,6 +279,8 @@ export class SettingsStore {
     } catch (error) {
       this.#set(machine, previous);
       this.error = errorMessage(error);
+    } finally {
+      if (machine === null) this.#saving -= 1;
     }
   }
 
