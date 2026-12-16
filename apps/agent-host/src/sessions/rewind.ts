@@ -2,13 +2,7 @@ import { stat } from 'node:fs/promises';
 import { InvalidInputError, NotFoundError } from '@modelboard/core';
 import type { Clock, Repositories } from '@modelboard/core';
 import { isProvisionalSeq, SPAN } from '@modelboard/shared';
-import type {
-  Agent,
-  AgentEntry,
-  AgentId,
-  AgentRewind,
-  RewindAgentInput,
-} from '@modelboard/shared';
+import type { Agent, AgentEntry, AgentId, AgentRewind, RewindAgentInput } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { AgentRecords } from './agent-records.ts';
 import { UnforkableSessionError } from './fork-errors.ts';

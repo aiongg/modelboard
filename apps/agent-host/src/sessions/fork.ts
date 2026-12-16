@@ -203,8 +203,8 @@ export const makeTranscriptFork = (deps: TranscriptForkDeps) => {
   /** The original's session file holding the message's line, and that line's parent. */
   const findSource = async (from: Agent, entryId: EntryId): Promise<Source | null> => {
     const found = await findMessageLine(deps, from, entryId);
-    if (!found || found.line.parentUuid === null) return null;
-    return { ...found, forkPoint: found.line.parentUuid };
+    const forkPoint = found?.line.parentUuid ?? null;
+    return found && forkPoint !== null ? { ...found, forkPoint } : null;
   };
 
   /**

@@ -1169,7 +1169,11 @@ export class SessionManager {
         logger.warn({ err, agentId, path }, 'reading the session file failed');
       });
       const { rewinds } = await records.get(agentId);
-      state.session = { ordinal: row.ordinal, index, copiedBytes: copiedBytesOf(rewinds, row.ordinal) };
+      state.session = {
+        ordinal: row.ordinal,
+        index,
+        copiedBytes: copiedBytesOf(rewinds, row.ordinal),
+      };
     }
     records.setAnchor(agentId, {
       sessionOrdinal: row.ordinal,
