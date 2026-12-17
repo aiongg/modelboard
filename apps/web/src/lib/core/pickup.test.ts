@@ -1,6 +1,7 @@
 import {
   DEFAULT_SETTINGS,
   type AgentEntry,
+  type AgentId,
   type MessageId,
   type Timestamp,
 } from '@modelboard/shared';
@@ -13,6 +14,7 @@ import {
   handoffBlocked,
   handoffOffer,
   isClearCommand,
+  pickupBlocked,
   sentSinceLastTurn,
 } from './pickup.ts';
 
@@ -122,6 +124,22 @@ describe('coldOffer', () => {
     expect(handoffBlocked(turn, [])).toBe('Handoff requested.');
     expect(handoffBlocked({ ...turn, handoff: { ...handoff, manual: false } }, [])).toBe(
       'Available once the turn ends.',
+    );
+  });
+
+  it('blocks a pickup like a handoff, and from a chat still waiting on its own pickup', () => {
+    const idle = {
+      status: 'idle' as const,
+      claudeSessionId: 'sess-1',
+      handoff: null,
+      turnStartedAt: null,
+      pendingPickup: null,
+    };
+    expect(pickupBlocked(idle, [])).toBeNull();
+    expect(pickupBlocked({ ...idle, status: 'running' }, [])).toBe('Available once the turn ends.');
+    const waiting = { agentId: 'a' as AgentId, itemId: null, title: 'Old', fork: false };
+    expect(pickupBlocked({ ...idle, claudeSessionId: null, pendingPickup: waiting }, [])).toBe(
+      'Available once this chat has picked up.',
     );
   });
 
