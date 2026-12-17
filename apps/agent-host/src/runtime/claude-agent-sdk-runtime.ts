@@ -34,7 +34,7 @@ import type {
   SessionSpec,
   UserPrompt,
 } from './agent-runtime.ts';
-import { promptContent } from './agent-runtime.ts';
+import { promptContent, STOP_FEEDBACK_PREFIX } from './agent-runtime.ts';
 import { AsyncQueue } from './async-queue.ts';
 import { SdkNormalizer } from './normalize.ts';
 
@@ -137,9 +137,6 @@ const HOST_TOOL_PREFIX = `mcp__${HOST_MCP_SERVER}__`;
 
 /** The board's own tools never ask: the owner already trusts the host that offers them. */
 export const isHostTool = (toolName: string): boolean => toolName.startsWith(HOST_TOOL_PREFIX);
-
-/** The Stop hook's feedback as the notice the transcript stores and the web shows as a line. */
-export const STOP_FEEDBACK_PREFIX = 'Stop hook feedback:';
 
 /**
  * The Stop hook's callback. When it blocks, it also emits a notice entry carrying the reason

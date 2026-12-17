@@ -132,6 +132,12 @@ export const defineHostTool = <Shape extends z.ZodRawShape>(tool: {
   };
 };
 
+/**
+ * Starts the notice that carries a Stop hook block's reason; the transcript stores it as a mark
+ * and the web shows it as a line.
+ */
+export const STOP_FEEDBACK_PREFIX = 'Stop hook feedback:';
+
 export interface SessionSpec {
   /** The project folder. */
   cwd: string;

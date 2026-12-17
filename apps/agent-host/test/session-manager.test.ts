@@ -59,7 +59,7 @@ import type {
 import { pino } from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HostEventBus } from '../src/link/event-bus.ts';
-import { promptContent } from '../src/runtime/agent-runtime.ts';
+import { promptContent, STOP_FEEDBACK_PREFIX } from '../src/runtime/agent-runtime.ts';
 import type {
   PermissionAnswer,
   PermissionAsk,
@@ -2242,7 +2242,7 @@ describe('sessions on a task', () => {
     ]);
   });
 
-  it('reminds a sub-task session once to close its task while it is open', async () => {
+  it('reminds a sub-task session once, also across a worker restart', async () => {
     const t = await setup();
     const { task: parent } = await onTask(t);
     const { task: child } = await t.useCases.tasks.createTask(
@@ -2265,6 +2265,34 @@ describe('sessions on a task', () => {
     expect(await session.spec.onStop?.({ ...check, stopHookActive: true })).toEqual({
       block: false,
     });
+    // The Stop hook stores its block as a notice.
+    session.emit({
+      type: 'entry',
+      entry: {
+        id: crypto.randomUUID() as EntryId,
+        kind: 'notice',
+        text: `${STOP_FEEDBACK_PREFIX}\n${verdict?.block === true ? verdict.reason : ''}`,
+      },
+    });
+    session.endTurn();
+    await t.statusIs(agent.id, 'idle');
+    await vi.waitFor(async () => {
+      expect(await t.repos.marks.listByAgent(agent.id)).toContainEqual(
+        expect.objectContaining({ kind: 'notice' }),
+      );
+    });
+
+    await t.send(agent.id, 'and the docs');
+    await t.turnSent(0, 2);
+    expect(await session.spec.onStop?.(check)).toEqual({ block: false });
+    session.endTurn();
+    await t.statusIs(agent.id, 'idle');
+
+    // A new worker starts the session with nothing in memory.
+    session.close();
+    await t.send(agent.id, 'and the changelog');
+    const next = await t.turnSent(1);
+    expect(await next.spec.onStop?.(check)).toEqual({ block: false });
   });
 
   it('opens permission requests as asks; an answer settles the request', async () => {
