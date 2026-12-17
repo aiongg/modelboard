@@ -12,6 +12,7 @@ import {
   type MessageAttachment,
   type MessageId,
   type PermissionRequestId,
+  type QuestionAnswers,
   type PickUpAgentInput,
   type ProjectId,
   type RewindId,
@@ -689,28 +690,35 @@ export class AgentsStore {
     }
   }
 
-  /** Shows the decision at once; reopens the request if the server refuses it. */
+  /**
+   * Shows the decision at once; reopens the request if the server refuses it. `answers` go with
+   * allowing an `AskUserQuestion` call. True once the server has taken it.
+   */
   async decide(
     agentId: AgentId,
     requestId: PermissionRequestId,
     decision: 'allow' | 'deny',
-  ): Promise<void> {
+    answers?: QuestionAnswers,
+  ): Promise<boolean> {
     const request = this.entries
       .get(agentId)
       ?.find((e) => e.kind === 'permission_request' && e.requestId === requestId);
-    if (request?.kind !== 'permission_request' || request.decision !== 'pending') return;
+    if (request?.kind !== 'permission_request' || request.decision !== 'pending') return false;
     const decided: AgentEntry = {
       ...request,
       decision: decision === 'allow' ? 'allowed' : 'denied',
+      answers: answers ?? null,
     };
     this.#merge(agentId, [decided]);
     try {
-      await this.#gateway.decide(agentId, requestId, { decision });
+      await this.#gateway.decide(agentId, requestId, { decision, ...(answers && { answers }) });
+      return true;
     } catch (error) {
       // Only undo our own guess; a server version that arrived meanwhile stays.
       const now = this.entries.get(agentId)?.find((e) => e.id === request.id);
       if (now === decided) this.#merge(agentId, [request]);
       this.errors.set(agentId, `Couldn't send the decision: ${errorMessage(error)}`);
+      return false;
     }
   }
 

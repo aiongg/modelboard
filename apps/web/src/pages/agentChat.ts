@@ -7,6 +7,7 @@ import {
   type ItemId,
   type MachineId,
   type MessageAttachment,
+  type PermissionRequestId,
   type ProjectId,
   taskKey,
 } from '@modelboard/shared';
@@ -21,6 +22,7 @@ import type { MachinesStore } from '../lib/state/machinesStore.svelte.ts';
 import type { ProjectsStore } from '../lib/state/projectsStore.svelte.ts';
 import type { MachineSettings, SettingsStore } from '../lib/state/settingsStore.svelte.ts';
 import type { TasksStore } from '../lib/state/tasksStore.svelte.ts';
+import { questionDraftKey, type TextDrafts } from '../lib/state/textDrafts.svelte.ts';
 import type { UploadsStore } from '../lib/state/uploadsStore.svelte.ts';
 import type { AgentUploadActions } from './fileUploads.ts';
 import { draftChipView, sentChipView, writtenChipView, type WrittenLookup } from './itemChips.ts';
@@ -94,6 +96,7 @@ export const agentChatData = (
   agentTitle: (other: AgentId) => string | null = (other) => agents.get(other)?.title ?? null,
   /** The agent as the owner's pending writes leave it. */
   shown: (agent: Agent) => Agent = (agent) => agent,
+  drafts?: Pick<TextDrafts, 'get'>,
 ): AgentChatData => {
   const placeholder = placeholderAgent(id, projectId, settings.of(machine()));
   return {
@@ -171,6 +174,8 @@ export const agentChatData = (
       const from = agents.get(id)?.forkedFrom;
       return from ? { title: agents.get(from.agentId)?.title ?? from.title } : null;
     },
+    questionDraft: (requestId: PermissionRequestId) =>
+      drafts?.get(questionDraftKey(requestId)) ?? '',
   };
 };
 
@@ -211,6 +216,7 @@ export const agentChatActions = (
   links: Pick<AgentChatActions, 'linkFile' | 'onOpenFile'>,
   onNeedQuota: () => void,
   onOpenForkedFrom: () => void,
+  drafts?: Pick<TextDrafts, 'set'>,
 ): AgentChatActions => ({
   ...links,
   onNeedQuota,
@@ -264,6 +270,14 @@ export const agentChatActions = (
   },
   onDecide: (requestId, decision) => {
     void agents.decide(id, requestId, decision);
+  },
+  onQuestionDraft: (requestId, draft) => {
+    drafts?.set(questionDraftKey(requestId), draft);
+  },
+  onAnswerQuestion: (requestId, answers) => {
+    void agents.decide(id, requestId, 'allow', answers).then((sent) => {
+      if (sent) drafts?.set(questionDraftKey(requestId), '');
+    });
   },
   onDismissError: () => {
     agents.dismissError(id);

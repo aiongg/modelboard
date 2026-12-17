@@ -8,6 +8,7 @@
     ItemId,
     MessageId,
     PermissionRequestId,
+    QuestionAnswers,
   } from '@modelboard/shared';
   import { tick, type Snippet } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
@@ -18,8 +19,13 @@
   import { configChangeLine } from '../../lib/core/modelLabel.ts';
   import type { WrittenItem } from '../../lib/core/boardWrites.ts';
   import { messageSender } from '../../lib/core/transcript.ts';
-  import type { AttachedItem, TranscriptGroup } from '../../lib/core/transcript.ts';
-  import type { ItemChipView, TranscriptTaskView } from '../types.ts';
+  import type {
+    AttachedItem,
+    PermissionRequestEntry,
+    TranscriptGroup,
+  } from '../../lib/core/transcript.ts';
+  import { askQuestions, type AskQuestion } from '../../lib/core/askQuestions.ts';
+  import type { ItemChipView, TranscriptQuestions, TranscriptTaskView } from '../types.ts';
   import Icon from '../atoms/Icon.svelte';
   import Spinner from '../atoms/Spinner.svelte';
   import AssistantText from '../molecules/AssistantText.svelte';
@@ -29,6 +35,7 @@
   import LiveStatus from '../molecules/LiveStatus.svelte';
   import MessageBubble from '../molecules/MessageBubble.svelte';
   import PermissionCard from '../molecules/PermissionCard.svelte';
+  import QuestionCard from '../molecules/QuestionCard.svelte';
   import ReceivedMessage from '../molecules/ReceivedMessage.svelte';
   import StepsFold from '../molecules/StepsFold.svelte';
   import TaskBrief from '../molecules/TaskBrief.svelte';
@@ -66,6 +73,8 @@
     /** Loads a sub-agent run's entries; without it a sub-agent call has no expansion. */
     loadStepEntries?: (toolUseId: string) => Promise<readonly AgentEntry[]>;
     onDecide?: (requestId: PermissionRequestId, decision: 'allow' | 'deny') => void;
+    /** Answering `AskUserQuestion` requests; without it a pending one shows as a plain request. */
+    questions?: TranscriptQuestions | undefined;
     /** Shown after the last message in a chat, e.g. an offer to pick up in a new chat. */
     footer?: Snippet | undefined;
     /** Shown while the chat has nothing to show, also before it loads: the pickup it waits on. */
@@ -95,10 +104,20 @@
     header,
     loadStepEntries,
     onDecide,
+    questions,
     footer,
     empty,
     task,
   }: Props = $props();
+
+  /**
+   * The questions of an `AskUserQuestion` request, shown as a question card; null shows the
+   * plain request (also a pending one where the transcript cannot answer it).
+   */
+  const questionsOf = (request: PermissionRequestEntry): AskQuestion[] | null =>
+    request.toolName === 'AskUserQuestion' && (questions || request.decision !== 'pending')
+      ? askQuestions(request.input)
+      : null;
 
   /** How long an entry scrolled to stays marked. */
   const FLASH_MS = 2000;
@@ -399,6 +418,23 @@
         {/each}
       </ul>
     {/if}
+  {:else if group.kind === 'permission' && questionsOf(group.request) !== null}
+    {@const { requestId, decision } = group.request}
+    <QuestionCard
+      questions={questionsOf(group.request) ?? []}
+      {decision}
+      answers={group.request.answers}
+      draft={questions?.draft(requestId) ?? ''}
+      onDraft={(draft: string) => {
+        questions?.onDraft(requestId, draft);
+      }}
+      onAnswer={(answers: QuestionAnswers) => {
+        questions?.onAnswer(requestId, answers);
+      }}
+      onDismiss={() => {
+        onDecide?.(requestId, 'deny');
+      }}
+    />
   {:else if group.kind === 'permission'}
     <PermissionCard
       toolName={group.request.toolName}

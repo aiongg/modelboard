@@ -247,6 +247,11 @@
     onDecide={(requestId: PermissionRequestId, decision: 'allow' | 'deny') => {
       actions.onDecide(requestId, decision);
     }}
+    questions={{
+      draft: chat.questionDraft,
+      onDraft: actions.onQuestionDraft,
+      onAnswer: actions.onAnswerQuestion,
+    }}
     onFork={(entryId: EntryId) => {
       actions.onFork(entryId);
     }}

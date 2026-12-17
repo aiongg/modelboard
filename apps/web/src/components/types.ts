@@ -25,6 +25,7 @@ import type {
   MessageId,
   ModelOption,
   PermissionRequestId,
+  QuestionAnswers,
   SlashCommand,
   BoardSlotRef,
   FolderId,
@@ -163,6 +164,8 @@ export interface AgentChatData {
   readonly commands: readonly SlashCommand[];
   /** The chat this one was forked from, by its title now; null when it is no fork. */
   readonly forkedFrom: { readonly title: string } | null;
+  /** The choices not sent yet for an `AskUserQuestion` request, as a draft. */
+  readonly questionDraft: (requestId: PermissionRequestId) => string;
 }
 
 /** An account's latest plan usage reading, from any machine where the account is. */
@@ -215,7 +218,17 @@ export interface AgentChatActions {
   readonly loadStepEntries: (toolUseId: string) => Promise<readonly AgentEntry[]>;
   readonly onStop: () => void;
   readonly onDecide: (requestId: PermissionRequestId, decision: 'allow' | 'deny') => void;
+  readonly onQuestionDraft: (requestId: PermissionRequestId, draft: string) => void;
+  /** Lets an `AskUserQuestion` call go on with the owner's answers. */
+  readonly onAnswerQuestion: (requestId: PermissionRequestId, answers: QuestionAnswers) => void;
   readonly onDismissError: () => void;
+}
+
+/** Answering an `AskUserQuestion` request in the transcript. */
+export interface TranscriptQuestions {
+  readonly draft: (requestId: PermissionRequestId) => string;
+  readonly onDraft: (requestId: PermissionRequestId, draft: string) => void;
+  readonly onAnswer: (requestId: PermissionRequestId, answers: QuestionAnswers) => void;
 }
 
 /**

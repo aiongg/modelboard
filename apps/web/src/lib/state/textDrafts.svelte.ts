@@ -33,6 +33,8 @@ export class TextDrafts {
 export const todoDraftKey = (taskId: string): string => `todo:${taskId}`;
 /** The first message of a new chat on a task that has chats. */
 export const newChatDraftKey = (taskId: string): string => `newchat:${taskId}`;
+/** The choices not sent yet for an `AskUserQuestion` permission request. */
+export const questionDraftKey = (requestId: string): string => `question:${requestId}`;
 /** The first message of the new chat screen. */
 export const NEW_CHAT_SCREEN_DRAFT_KEY = 'newchat-screen';
 /** The model and effort chosen on the new chat screen, as JSON. */

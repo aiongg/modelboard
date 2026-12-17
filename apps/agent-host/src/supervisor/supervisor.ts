@@ -19,6 +19,7 @@ import {
   MCP_TOOLS_TOOL,
   McpCallArgs,
   OPEN_SUBTASK_TOOL,
+  QUESTION_ANSWERS_PROTOCOL,
   WORKER_PROTOCOL_VERSION,
   WorkerHandoffReply,
   WorkerLiveResponse,
@@ -28,7 +29,7 @@ import type { McpProxy } from '../mcp/proxy.ts';
 import { nextProvisionalSeq } from '../sessions/transcript-merge.ts';
 import type {
   AgentEntry,
-  AskAnswer,
+  InternalPermissionInput,
   InternalConfigInput,
   InternalMessageInput,
   MessageSource,
@@ -438,20 +439,19 @@ export class WorkerSupervisor implements LinkCommands {
   async decidePermission(
     agentId: AgentId,
     requestId: PermissionRequestId,
-    decision: 'allow' | 'deny',
-    message?: string,
-    fromAsk = false,
-    answer?: AskAnswer,
+    input: InternalPermissionInput,
   ): Promise<boolean> {
     const link = await this.#liveLink(agentId);
     if (!link) return false;
+    if (input.answers && link.hello.protocolVersion < QUESTION_ANSWERS_PROTOCOL) {
+      throw new LinkError(
+        'unavailable',
+        'this agent runs an older version of Modelboard, which cannot take answers to its ' +
+          'questions; dismiss the question and type your answer in the chat',
+      );
+    }
     try {
-      await this.#command(link, workerPaths.permission(requestId), {
-        decision,
-        ...(message !== undefined && { message }),
-        ...(fromAsk && { fromAsk }),
-        ...(answer !== undefined && { answer }),
-      });
+      await this.#command(link, workerPaths.permission(requestId), input);
       return true;
     } catch (err) {
       if (err instanceof NotFoundError || err instanceof WorkerGoneError) return false;

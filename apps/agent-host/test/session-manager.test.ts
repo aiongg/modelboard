@@ -1040,6 +1040,26 @@ describe('SessionManager', () => {
     expect((await t.agentOf(renamed.id)).title).toBe('Mine');
   });
 
+  it('passes the answers to a question in a chat without a task to the tool', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    await t.send(agent.id, 'ask me');
+    const session = await t.turnSent(0);
+    const input = { questions: [{ question: 'Which?', options: [{ label: 'a' }, { label: 'b' }] }] };
+    const answer = session.spec.canUseTool({ ...ask('AskUserQuestion'), input });
+    await t.statusIs(agent.id, 'awaiting_permission');
+    const request = (await t.entriesOf(agent.id)).find((e) => e.kind === 'permission_request');
+    if (request?.kind !== 'permission_request') throw new Error('no request');
+    t.manager.decidePermission(agent.id, request.requestId, {
+      decision: 'allow',
+      answers: { 'Which?': 'a' },
+    });
+    await expect(answer).resolves.toEqual({
+      behavior: 'allow',
+      updatedInput: { ...input, answers: { 'Which?': 'a' } },
+    });
+  });
+
   it('holds an escalated tool call until the owner decides', async () => {
     const t = await setup();
     const agent = await t.newAgent();
@@ -1051,10 +1071,12 @@ describe('SessionManager', () => {
     if (request?.kind !== 'permission_request') throw new Error('no request');
     expect(request).toMatchObject({ toolName: 'Bash', decision: 'pending' });
 
-    expect(t.manager.decidePermission(agent.id, 'nope' as PermissionRequestId, 'allow')).toBe(
+    expect(t.manager.decidePermission(agent.id, 'nope' as PermissionRequestId, {
+        decision: 'allow',
+      })).toBe(
       false,
     );
-    expect(t.manager.decidePermission(agent.id, request.requestId, 'allow')).toBe(true);
+    expect(t.manager.decidePermission(agent.id, request.requestId, { decision: 'allow' })).toBe(true);
     await expect(answer).resolves.toEqual({ behavior: 'allow' });
     await t.statusIs(agent.id, 'running');
     await vi.waitFor(async () => {
@@ -1894,8 +1916,8 @@ describe('sessions on a task', () => {
       tasks: t.useCases.tasks,
       items: t.useCases.items,
       startTaskSession: start,
-      decidePermission: (agentId, requestId, { decision, message }) =>
-        Promise.resolve(t.manager.decidePermission(agentId, requestId, decision, message, 'ask')),
+      decidePermission: (agentId, requestId, { answer, ...decision }) =>
+        Promise.resolve(t.manager.decidePermission(agentId, requestId, decision, 'ask', answer)),
       clock: systemClock,
       logger: pino({ level: 'silent' }),
       quietMs: 20,
@@ -2142,8 +2164,7 @@ describe('sessions on a task', () => {
       t.manager.decidePermission(
         agent.id,
         opened.id as string as PermissionRequestId,
-        'deny',
-        'Not now',
+        { decision: 'deny', message: 'Not now' },
         'ask',
       ),
     ).toBe(true);
@@ -2173,8 +2194,7 @@ describe('sessions on a task', () => {
     t.manager.decidePermission(
       agent.id,
       asked.id as string as PermissionRequestId,
-      'allow',
-      undefined,
+      { decision: 'allow' },
       'ask',
     );
     await expect(question).resolves.toMatchObject({
@@ -2218,8 +2238,7 @@ describe('sessions on a task', () => {
     t.manager.decidePermission(
       agent.id,
       mark?.id as string as PermissionRequestId,
-      'allow',
-      undefined,
+      { decision: 'allow' },
       'ask',
       { optionId: '2', text: '' },
     );
@@ -2344,11 +2363,49 @@ describe('sessions on a task', () => {
     await deliver(t, tasks);
     const [asked] = await t.repos.asks.listByTasks([task.id], true);
     if (!asked) throw new Error('no question');
-    t.manager.decidePermission(agent.id, asked.id as string as PermissionRequestId, 'allow');
+    t.manager.decidePermission(agent.id, asked.id as string as PermissionRequestId, {
+      decision: 'allow',
+    });
     await expect(question).resolves.toEqual({ behavior: 'allow' });
     await deliver(t, tasks);
     expect(await t.repos.asks.findById(asked.id)).toMatchObject({
       answer: { optionId: null, text: 'Dismissed in the permission prompt.' },
+    });
+  });
+
+  it('answers to a question given in the chat reach the tool and settle the ask', async () => {
+    const t = await setup();
+    const { task, agent } = await onTask(t);
+    await t.send(agent.id, 'go');
+    const session = await t.turnSent(0);
+    const tasks = host(t);
+    const question = session.spec.canUseTool({
+      ...ask('AskUserQuestion'),
+      input: {
+        questions: [
+          { question: 'Which?', options: [{ label: 'a' }, { label: 'b' }] },
+          { question: 'Also?', options: [{ label: 'x' }, { label: 'y' }], multiSelect: true },
+        ],
+      },
+    });
+    await deliver(t, tasks);
+    const [asked] = await t.repos.asks.listByTasks([task.id], true);
+    if (!asked) throw new Error('no question');
+    const answers = { 'Which?': 'b', 'Also?': 'x, y' };
+    t.manager.decidePermission(agent.id, asked.id as string as PermissionRequestId, {
+      decision: 'allow',
+      answers,
+    });
+    await expect(question).resolves.toMatchObject({
+      behavior: 'allow',
+      updatedInput: { questions: expect.any(Array) as unknown, answers },
+    });
+    await deliver(t, tasks);
+    expect(await t.repos.asks.findById(asked.id)).toMatchObject({
+      answer: { optionId: null, text: 'Which? b\nAlso? x, y' },
+    });
+    expect(await t.repos.marks.findById(asked.id as string as EntryId)).toMatchObject({
+      data: { decision: 'allowed', answers },
     });
   });
 
@@ -2364,7 +2421,9 @@ describe('sessions on a task', () => {
     await deliver(t, tasks);
     const [opened] = await t.repos.asks.listByTasks([task.id], true);
     if (!opened) throw new Error('no ask');
-    t.manager.decidePermission(agent.id, opened.id as string as PermissionRequestId, 'allow');
+    t.manager.decidePermission(agent.id, opened.id as string as PermissionRequestId, {
+      decision: 'allow',
+    });
     session.endTurn();
     await t.statusIs(agent.id, 'idle');
     // The host missed what the worker said since.
