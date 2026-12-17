@@ -27,6 +27,7 @@ import type {
   WorkerTurnStall,
 } from '@modelboard/shared';
 import type { Logger } from 'pino';
+import { isStallText } from '../sessions/turn-protocol.ts';
 
 /** What the next session on a task runs with, and the session it takes over from. */
 export interface NextTaskSession {
@@ -431,7 +432,12 @@ export class TaskSessions {
         reason: stall.reason,
       });
     }
-    if (stall && signal.ended === 'none' && signal.lastText !== null) {
+    if (
+      stall &&
+      signal.ended === 'none' &&
+      signal.lastText !== null &&
+      !isStallText(signal.lastText, stall)
+    ) {
       await this.#keepAsNote(task, agent.id, signal.lastText);
     }
     if (signal.ended === 'handoff' && stall === null && task.lifecycle === 'open') {
