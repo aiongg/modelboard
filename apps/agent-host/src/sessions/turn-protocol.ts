@@ -9,6 +9,18 @@ import type {
 /** How an error reads when the account's usage limit stopped the turn. */
 export const USAGE_LIMIT_TEXT = /usage limit|hit your (?:usage )?limit|limit reached/i;
 const STALL_DETAIL_MAX = 2_000;
+/** The whole of the CLI's usage-limit message, e.g. "You've hit your weekly limit · resets …". */
+const LIMIT_MESSAGE = /^You['’]ve hit your [^\n]*limit[^\n]*$/i;
+
+/**
+ * `text` is the stall's own error, which the CLI also writes as the turn's last assistant text:
+ * the stall already says it, so it is not kept as a note.
+ */
+export const isStallText = (text: string, stall: WorkerTurnStall): boolean => {
+  const trimmed = text.trim();
+  if (stall.detail !== null && trimmed === stall.detail.trim()) return true;
+  return stall.reason === 'usage_limit' && LIMIT_MESSAGE.test(trimmed);
+};
 
 /** What the Stop hook knows when the model is about to end its turn. */
 export interface StopCheck {

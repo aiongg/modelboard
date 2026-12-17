@@ -54,6 +54,7 @@ import type {
   TaskId,
   Timestamp,
   WorkerTaskSignal,
+  WorkerTurnStall,
 } from '@modelboard/shared';
 import { pino } from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -2205,6 +2206,40 @@ describe('sessions on a task', () => {
     expect((await taskOf(t, task.id)).stall).toBeNull();
     const items = await t.repos.items.listByTasks([task.id]);
     expect(items.filter((item) => item.kind === 'note')).toEqual([]);
+  });
+
+  it('keeps a stalled turn’s prose as a note, but not the stall’s own error', async () => {
+    const t = await setup();
+    const { task, agent } = await onTask(t);
+    const tasks = host(t);
+    const limit = "You've hit your weekly limit · resets Dec 18, 4pm (UTC)";
+    const ended = (lastText: string, stall: WorkerTurnStall) =>
+      tasks.signal(agent.id, {
+        kind: 'turn_ended',
+        startedAt: '2026-12-13T10:00:00.000Z' as Timestamp,
+        ended: 'none',
+        stall,
+        lastText,
+        proseQuestion: false,
+        interrupted: false,
+      });
+    // Earlier workers' stall detail may differ from the text the CLI wrote.
+    await ended(limit, { reason: 'usage_limit', detail: 'limit reached', resetsAt: null });
+    await ended('API Error: 500 overloaded', {
+      reason: 'error',
+      detail: 'API Error: 500 overloaded',
+      resetsAt: null,
+    });
+    await ended('Half done: the parser is fixed, the tests are not.', {
+      reason: 'usage_limit',
+      detail: limit,
+      resetsAt: null,
+    });
+    expect((await taskOf(t, task.id)).stall).toMatchObject({ reason: 'usage_limit' });
+    const items = await t.repos.items.listByTasks([task.id]);
+    expect(items.filter((item) => item.kind === 'note').map((item) => item.data)).toEqual([
+      expect.objectContaining({ text: 'Half done: the parser is fixed, the tests are not.' }),
+    ]);
   });
 
   it('reminds a sub-task session once to close its task while it is open', async () => {
