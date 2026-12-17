@@ -73,6 +73,18 @@ export const handoffBlocked = (
 };
 
 /**
+ * Why the user cannot pick the chat up in a new chat now, or null when they can: as for a
+ * handoff, and not while the chat itself still waits to start from a pickup.
+ */
+export const pickupBlocked = (
+  agent: Pick<Agent, 'status' | 'claudeSessionId' | 'handoff' | 'turnStartedAt' | 'pendingPickup'>,
+  outbox: readonly OutgoingMessage[],
+): string | null =>
+  agent.pendingPickup !== null
+    ? 'Available once this chat has picked up.'
+    : handoffBlocked(agent, outbox);
+
+/**
  * The user has sent this chat a message since its last turn ended (it may still be on its way
  * or have failed), so they already chose to go on here: the chat does not ask again.
  */

@@ -4,6 +4,7 @@
   import CircleCheck from '@lucide/svelte/icons/circle-check';
   import CircleX from '@lucide/svelte/icons/circle-x';
   import Merge from '@lucide/svelte/icons/merge';
+  import MessageSquarePlus from '@lucide/svelte/icons/message-square-plus';
   import NotebookPen from '@lucide/svelte/icons/notebook-pen';
   import Pencil from '@lucide/svelte/icons/pencil';
   import Pin from '@lucide/svelte/icons/pin';
@@ -62,7 +63,7 @@
   import type { MergeCandidate } from '../lib/core/taskMerge.ts';
   import { chatState, chatStateLabel } from '../lib/core/statusState.ts';
   import { formatAge, formatElapsed } from '../lib/core/usage.ts';
-  import { handoffBlocked } from '../lib/core/pickup.ts';
+  import { handoffBlocked, pickupBlocked } from '../lib/core/pickup.ts';
   import { taskChatPath, taskPath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
@@ -581,6 +582,21 @@
           agents.handOff(id);
           // A phone shows the chat again, where the request and its progress show.
           if (compact) nav.back();
+        },
+      });
+      rows.push({
+        id: 'pickup',
+        label: 'Pick up in a new chat',
+        icon: MessageSquarePlus,
+        disabled:
+          (chat
+            ? pickupBlocked(chat, agents.outbox.get(id) ?? [])
+            : 'Available once the chat has loaded.') ?? undefined,
+        onSelect: () => {
+          const next = board?.pickUp(id);
+          if (!next) return;
+          // On a phone this leaves the rail's route, so the new chat shows in its place.
+          router.navigate(taskChatPath(taskId, next));
         },
       });
     }
