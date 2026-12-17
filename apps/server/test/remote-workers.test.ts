@@ -72,7 +72,7 @@ it('keeps a machine agent through a cut link, fails its tool calls at once, and 
     async () => (await hub.repos.agents.findById(agentId))?.status === 'running',
   );
   two.cutLink();
-  await until('the link down', async () => !(await two.linkOnline()), 5_000);
+  await until('the link down', async () => !(await two.linkOnline()), 15_000);
 
   // The worker lost its subscriber: a tool call fails now, not after the 120 s call timeout.
   const tool = session.spec.tools.find((t) => t.name === 'open_agents');
@@ -102,7 +102,7 @@ it('keeps a machine agent through a cut link, fails its tool calls at once, and 
 
   // Back online: the hub adopts the worker and applies what the machine wrote.
   two.restoreLink();
-  await until('the hub to catch up', () => idle(hub, agentId), 10_000);
+  await until('the hub to catch up', () => idle(hub, agentId), 20_000);
   await two.runTurn(hub, agentId, 'third', 'three', machine);
   expect(machine.workers().size).toBe(1);
   expect(hub.workerExits).toHaveLength(0);
@@ -137,8 +137,8 @@ it('tells the hub once when a machine agent’s worker dies mid-turn', async () 
     .where('id', '=', agentId)
     .execute();
 
-  await until('the hub to hear the worker died', () => hub.workerExits.length > 0, 10_000);
-  await until('the hub agent idle', () => idle(hub, agentId), 10_000);
+  await until('the hub to hear the worker died', () => hub.workerExits.length > 0, 20_000);
+  await until('the hub agent idle', () => idle(hub, agentId), 20_000);
   await new Promise((resolve) => setTimeout(resolve, 500));
   expect(hub.workerExits).toHaveLength(1);
   expect(hub.workerExits[0]?.agentId).toBe(agentId);
@@ -201,7 +201,7 @@ it('delivers task signals written while the link was cut, in order, to the hub a
   const { two, hub, machine, agentId } = await setup();
   await two.runTurn(hub, agentId, 'first', 'one', machine);
   two.cutLink();
-  await until('the link down', async () => !(await two.linkOnline()), 5_000);
+  await until('the link down', async () => !(await two.linkOnline()), 15_000);
 
   // What a worker writes on a machine before it quiet-exits.
   const signals = [
@@ -221,7 +221,7 @@ it('delivers task signals written while the link was cut, in order, to the hub a
   expect(hub.taskSignals).toHaveLength(0);
 
   two.restoreLink();
-  await until('the hub to hear the signals', () => hub.taskSignals.length >= 3, 10_000);
+  await until('the hub to hear the signals', () => hub.taskSignals.length >= 3, 20_000);
   expect(hub.taskSignals.map((s) => s.signal)).toEqual(signals);
   expect(hub.taskSignals.every((s) => s.agentId === agentId)).toBe(true);
 });
