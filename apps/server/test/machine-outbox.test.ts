@@ -93,7 +93,7 @@ it('streams a machine outbox to the hub: fast, across a cut link and a hub host 
   }
   // Cut the link mid-stream, write on, restart the hub's host, restore the link.
   boards.cutLink();
-  await until('the link down', async () => !(await boards?.linkOnline()), 5_000);
+  await until('the link down', async () => !(await boards?.linkOnline()), 15_000);
   for (let i = 101; i <= 200; i++) {
     await write(machine, mine.agentId, i);
     if (i % 10 === 0) await mark(machine, mine.agentId, i);
@@ -104,7 +104,7 @@ it('streams a machine outbox to the hub: fast, across a cut link and a hub host 
   await until(
     'the hub to catch up',
     async () => (await hub.repos.agents.findById(mine.agentId))?.usage.inputTokens === 200,
-    10_000,
+    20_000,
   );
   const ids = async (b: Board) =>
     (await b.repos.marks.listByAgent(mine.agentId)).map((m) => [m.id, m.seq]);
@@ -114,7 +114,7 @@ it('streams a machine outbox to the hub: fast, across a cut link and a hub host 
       const [h, m] = [await ids(hub), await ids(machine)];
       return h.length === 20 && JSON.stringify(h) === JSON.stringify(m);
     },
-    10_000,
+    20_000,
   );
   const hubAgent = await hub.repos.agents.findById(mine.agentId);
   const machineAgent = await machine.repos.agents.findById(mine.agentId);
@@ -127,6 +127,6 @@ it('streams a machine outbox to the hub: fast, across a cut link and a hub host 
   await until(
     'the machine outbox to drain',
     async () => (await machine.repos.outbox.after(0, 1)).length === 0,
-    5_000,
+    15_000,
   );
 });

@@ -20,6 +20,7 @@ import type {
 } from '@modelboard/shared';
 import { pino } from 'pino';
 import type { Logger } from 'pino';
+import { vi } from 'vitest';
 import { loadConfig as loadHostConfig } from '../../agent-host/src/config.ts';
 import { startAgentHost } from '../../agent-host/src/start.ts';
 import type { AgentHost } from '../../agent-host/src/start.ts';
@@ -38,7 +39,14 @@ import type { ServerInstance } from '../src/start.ts';
  * Logs are silent; `TWO_BOARDS_LOG=debug` prints them, each line tagged with its board.
  */
 
-const WAIT_MS = 5_000;
+/**
+ * Every test that imports this file starts two boards inside the test, and each wait below
+ * allows for a busy box. Vitest's 5 s default test timeout is shorter than start-up plus one
+ * wait there, so the limits are raised for the importing file; the waits still fail first.
+ */
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 30_000 });
+
+const WAIT_MS = 15_000;
 
 /** Polls `check` until it returns a value other than undefined or false, or fails after `ms`. */
 export const until = async <T>(

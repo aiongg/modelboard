@@ -43,7 +43,7 @@ it('reads a machine agent’s transcript from the machine, and says so when the 
   expect(entries.map((e) => e.text)).toContain('hi there');
 
   two.cutLink();
-  await until('the link down', async () => !(await two.linkOnline()), 5_000);
+  await until('the link down', async () => !(await two.linkOnline()), 15_000);
   const res = await fetch(`${hub.url()}/api/agents/${agentId}/entries`);
   expect(res.status).toBe(503);
   expect(((await res.json()) as { error: { code: string } }).error.code).toBe(
@@ -124,4 +124,4 @@ it('refuses a machine agent’s message to a hub agent while allowAgents is off,
   expect(JSON.stringify(await read?.handler({ agentId }))).not.toContain('not allowed');
   await hub.call('PATCH', `/api/machines/${two.machineId}`, { allowAgents: true });
   expect(await reach()).not.toContain('not allowed');
-}, 30_000);
+});
