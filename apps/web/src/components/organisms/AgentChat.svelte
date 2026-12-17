@@ -19,6 +19,7 @@
     coldOffer,
     describeOffer,
     handoffBlocked,
+    handingOff,
     handoffOffer,
     isClearCommand,
     sentSinceLastTurn,
@@ -90,11 +91,18 @@
     }
     step?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   };
+  /** The user asked for a handoff, and it is on its way or its turn waits or runs. */
+  const handoffUnderway = $derived(
+    handingOff(agent) ||
+      (!isBusy(agent.status) &&
+        chat.outbox.some((m) => m.handoff === true && m.state !== 'failed')),
+  );
   const live = $derived.by(() => {
-    if (agent.status === 'queued') return { text: 'Queued', busy: true };
     if (agent.status === 'awaiting_permission') {
       return { text: 'Waiting for approval', busy: false };
     }
+    if (handoffUnderway && chat.delta?.kind !== 'text') return { text: 'Handing off…', busy: true };
+    if (agent.status === 'queued') return { text: 'Queued', busy: true };
     if (agent.status === 'running' && chat.delta?.kind !== 'text') {
       return { text: 'Thinking…', busy: true };
     }
@@ -237,6 +245,9 @@
     imageUrl={chat.imageUrl}
     onRetry={(id: MessageId) => {
       actions.onRetry(id);
+    }}
+    onDiscard={(id: MessageId) => {
+      actions.onDiscard(id);
     }}
     loadStepEntries={actions.loadStepEntries}
     onDecide={(requestId: PermissionRequestId, decision: 'allow' | 'deny') => {

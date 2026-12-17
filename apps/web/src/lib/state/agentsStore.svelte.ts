@@ -90,6 +90,7 @@ const isBrieflyAway = (error: unknown): boolean =>
   error instanceof GatewayError &&
   (error.code === 'host_unavailable' || error.code === 'machine_unavailable');
 
+const HANDOFF_FAILED = "Couldn't ask for a handoff";
 export class AgentsStore {
   readonly agents = new SvelteMap<AgentId, Agent>();
   /** Transcript entries per agent, in `seq` order. */
@@ -700,6 +701,19 @@ export class AgentsStore {
     void this.#deliver(agentId, message);
   }
 
+  /** Takes a failed handoff request out of the chat, so it is never sent. */
+  discard(agentId: AgentId, messageId: MessageId): void {
+    const list = this.outbox.get(agentId) ?? [];
+    const message = list.find((m) => m.id === messageId);
+    if (message?.state !== 'failed' || message.handoff !== true) return;
+    this.#unsent.delete(messageId);
+    this.#storage.outbox.remove(messageId);
+    const rest = list.filter((m) => m.id !== messageId);
+    if (rest.length > 0) this.outbox.set(agentId, rest);
+    else this.outbox.delete(agentId);
+    if (this.errors.get(agentId)?.startsWith(HANDOFF_FAILED)) this.errors.delete(agentId);
+  }
+
   /** Sends again the messages of matching agents that failed for a reason that may have passed. */
   retryUnsent(matches: (agentId: AgentId) => boolean): void {
     for (const [agentId, messages] of this.outbox) {
@@ -790,8 +804,8 @@ export class AgentsStore {
       this.#setOutgoing(agentId, message.id, 'failed');
       if (isRetryable(error)) this.#unsent.add(message.id);
       this.#store(agentId, { ...message, state: 'failed' });
-      const what = message.handoff === true ? 'ask for a handoff' : 'send the message';
-      this.errors.set(agentId, `Couldn't ${what}: ${errorMessage(error)}`);
+      const what = message.handoff === true ? HANDOFF_FAILED : "Couldn't send the message";
+      this.errors.set(agentId, `${what}: ${errorMessage(error)}`);
     }
   }
 

@@ -95,7 +95,12 @@ describe('coldOffer', () => {
   });
 
   it('lets the user ask for a handoff only with nothing running or on its way', () => {
-    const idle = { status: 'idle' as const, claudeSessionId: 'sess-1' };
+    const idle = {
+      status: 'idle' as const,
+      claudeSessionId: 'sess-1',
+      handoff: null,
+      turnStartedAt: null,
+    };
     const message = (state: OutgoingMessage['state'], handoff = false): OutgoingMessage => ({
       id: 'm1' as MessageId,
       text: handoff ? '' : 'hi',
@@ -111,6 +116,13 @@ describe('coldOffer', () => {
     expect(handoffBlocked({ ...idle, status: 'awaiting_permission' }, [])).not.toBeNull();
     expect(handoffBlocked(idle, [message('sent')])).not.toBeNull();
     expect(handoffBlocked(idle, [message('sending', true)])).toBe('Handoff requested.');
+    const at = endedAgo(1);
+    const handoff = { turnStartedAt: at, afterActivityAt: null, manual: true };
+    const turn = { ...idle, status: 'running' as const, turnStartedAt: at, handoff };
+    expect(handoffBlocked(turn, [])).toBe('Handoff requested.');
+    expect(handoffBlocked({ ...turn, handoff: { ...handoff, manual: false } }, [])).toBe(
+      'Available once the turn ends.',
+    );
   });
 
   it('lets /clear through', () => {
