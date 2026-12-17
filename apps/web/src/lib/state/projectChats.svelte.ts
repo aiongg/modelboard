@@ -59,20 +59,22 @@ export class ProjectChats {
   }
 
   /**
-   * Opens a new chat with `fromAgentId`'s model, effort and account, waiting on the pickup until
-   * the user continues, and moves the old chat's composer text and attachments into its
-   * composer. Returns the new chat's id.
+   * Opens a new chat with `fromAgentId`'s task, role, model, effort and account, waiting on the
+   * pickup until the user continues, and moves the old chat's composer text and attachments
+   * into its composer. Returns the new chat's id.
    */
   pickUp(fromAgentId: AgentId): AgentId | null {
     const { agents } = this.#deps;
     const from = agents.get(fromAgentId);
     if (!from) return null;
     const agent = this.#addLocalAgent({
-      title: pickupTitle(from.title),
+      title: pickupTitle(from),
       model: from.model,
       effort: from.effort,
       account: from.account,
       parentAgentId: from.id,
+      taskId: from.taskId,
+      role: from.role,
       pendingPickup: { agentId: from.id, itemId: null, title: from.title, fork: false },
     });
     agents.addToDraft(agent.id, agents.takeDraft(fromAgentId));

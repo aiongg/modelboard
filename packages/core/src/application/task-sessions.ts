@@ -4,6 +4,7 @@ import {
   DEFAULT_AGENT_TITLE,
   HandoffData,
   liveSessionOf,
+  partTitle,
   newTaskEventId,
   TASK_JOURNAL_PAGE,
   taskKey,
@@ -149,17 +150,6 @@ export const continuationOf = (sessions: readonly Agent[], id: AgentId): Agent |
 
 /** How far back in a task's journal an exchange of `task_message`s counts. */
 const EXCHANGE_LINES = 500;
-
-const PART = / \(part (\d+)\)$/;
-
-/** "Fix the stall (part 2)" for the chat after "Fix the stall", "… (part 3)" after that. */
-export const partTitle = (title: string): string => {
-  const match = PART.exec(title);
-  const n = match ? Number(match[1]) + 1 : 2;
-  const base = match ? title.slice(0, match.index) : title;
-  const suffix = ` (part ${String(n)})`;
-  return base.slice(0, AGENT_TITLE_MAX - suffix.length).trimEnd() + suffix;
-};
 
 /**
  * A new chat's title: a handoff's continues its source's; a chat the owner starts with a message

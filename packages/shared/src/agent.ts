@@ -50,9 +50,26 @@ export const DEFAULT_TASK_TITLE = 'New task';
 
 export const PICKUP_SUFFIX = ' (cont.)';
 
-/** Title of the chat that picks up from one titled `title`; an untitled chat stays untitled. */
-export const pickupTitle = (title: string): string => {
-  if (title === DEFAULT_AGENT_TITLE || title.endsWith(PICKUP_SUFFIX)) return title;
+const PART = / \(part (\d+)\)$/;
+
+/** "Fix the stall (part 2)" for the chat after "Fix the stall", "… (part 3)" after that. */
+export const partTitle = (title: string): string => {
+  const match = PART.exec(title);
+  const n = match ? Number(match[1]) + 1 : 2;
+  const base = match ? title.slice(0, match.index) : title;
+  const suffix = ` (part ${String(n)})`;
+  return base.slice(0, AGENT_TITLE_MAX - suffix.length).trimEnd() + suffix;
+};
+
+/**
+ * Title of the chat that picks up from `from`: a task's next part (`partTitle`), as after a
+ * handoff, else the title with ` (cont.)`. An untitled chat stays untitled.
+ */
+export const pickupTitle = (from: { title: string; taskId: string | null }): string => {
+  const { title } = from;
+  if (title === DEFAULT_AGENT_TITLE) return title;
+  if (from.taskId !== null) return partTitle(title);
+  if (title.endsWith(PICKUP_SUFFIX)) return title;
   return title.slice(0, AGENT_TITLE_MAX - PICKUP_SUFFIX.length).trimEnd() + PICKUP_SUFFIX;
 };
 

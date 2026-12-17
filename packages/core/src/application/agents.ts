@@ -37,6 +37,7 @@ import { ConflictError, InvalidInputError, NotFoundError } from '../domain/error
 import type { AccountDirectory } from '../domain/ports.ts';
 import type { CoreDeps } from './deps.ts';
 import { buildForkNote, buildPickupContext } from './pickup.ts';
+import { taskPacket } from './task-sessions.ts';
 
 type NewAgentFields = Pick<Agent, 'title' | 'model' | 'effort' | 'account' | 'parentAgentId'>;
 
@@ -171,9 +172,18 @@ export const makeAgentUseCases = ({
     return result;
   };
 
-  /** The old chat as it is now, with a context built from its transcript. */
+  /**
+   * The old chat as it is now, with a context built from its transcript. A session of a task
+   * puts the task packet first, which the task's next session receives as after a handoff.
+   */
   const snapshotOf = async (from: Agent): Promise<PickupSnapshot> => {
-    const { context, firstRequest } = await buildPickupContext(transcripts, from);
+    const [digest, task] = await Promise.all([
+      buildPickupContext(transcripts, from),
+      from.taskId === null ? undefined : repos.tasks.findById(from.taskId),
+    ]);
+    const packet = task ? await taskPacket(repos, task.id, true, null, undefined, from.id) : null;
+    const { firstRequest } = digest;
+    const context = packet === null ? digest.context : `${packet}\n\n${digest.context}`;
     return {
       agentId: from.id,
       itemId: null,
@@ -251,8 +261,9 @@ export const makeAgentUseCases = ({
     /**
      * Opens a new chat to pick up from `fromId`: an agent with the same model, effort and account.
      * The chat waits on the pickup, with the old chat's context as it is now, until `takePickup`.
-     * A repeat (same agentId) succeeds, also after the new chat's first message went, and changes
-     * nothing.
+     * A session of a task continues as after a handoff: the new chat is the task's next session,
+     * with the same role, and the old one is closed. A repeat (same agentId) succeeds, also after
+     * the new chat's first message went, and changes nothing.
      *
      * `pickup` is the context to send now with the message of an earlier release's client
      * (`input.messageId`), which then does not wait; built anew on a repeat.
@@ -274,19 +285,73 @@ export const makeAgentUseCases = ({
       if (existing) throw new ConflictError('agent', input.agentId, 'id already used');
       // Built before anything is stored, so a failure here leaves no empty chat behind.
       const pickup = await snapshotOf(from);
-      const created = await insertAgent(
-        from.projectId,
-        input.agentId,
-        {
-          title: pickupTitle(from.title),
-          model: from.model,
-          effort: from.effort,
-          account: from.account,
-          parentAgentId: from.id,
-        },
-        sendsNow ? null : pickup,
-      );
-      return { ...created, pickup: sendsNow ? pickup : null };
+      const fields: NewAgentFields = {
+        title: pickupTitle(from),
+        model: from.model,
+        effort: from.effort,
+        account: from.account,
+        parentAgentId: from.id,
+      };
+      if (from.taskId === null) {
+        const created = await insertAgent(
+          from.projectId,
+          input.agentId,
+          fields,
+          sendsNow ? null : pickup,
+        );
+        return { ...created, pickup: sendsNow ? pickup : null };
+      }
+      const taskId = from.taskId;
+      const result = await tx.run(async (r) => {
+        const [again, current, project] = await Promise.all([
+          r.agents.findById(input.agentId),
+          r.agents.findById(from.id),
+          r.projects.findById(from.projectId),
+        ]);
+        if (again) {
+          if (again.parentAgentId === from.id && again.projectId === from.projectId) {
+            return { agent: again, created: false, out: [] };
+          }
+          throw new ConflictError('agent', input.agentId, 'id already used');
+        }
+        if (!current) throw new NotFoundError('agent', from.id);
+        if (!project) throw new NotFoundError('project', from.projectId);
+        const now = clock.now();
+        const out: ProjectEvent[] = [];
+        // The task keeps one live session, as after a handoff: the old chat is done.
+        if (current.closedAt === null) {
+          await r.agents.setClosed(current.id, now, now);
+          out.push({
+            type: 'agent.upserted',
+            agent: { ...current, closedAt: now, updatedAt: now },
+          });
+        }
+        const agent: Agent = {
+          ...buildAgent(
+            { id: input.agentId, projectId: from.projectId, ...fields, taskId, role: from.role },
+            now,
+          ),
+          pendingPickup: sendsNow ? null : summary(pickup),
+        };
+        await r.agents.insert(agent, sendsNow ? null : pickup);
+        const event: TaskEvent = {
+          id: newTaskEventId(),
+          taskId,
+          at: now,
+          actor: 'owner',
+          type: 'session_started',
+          payload: { sessionId: agent.id, role: agent.role, handoffFrom: from.id },
+        };
+        await r.taskEvents.insert(event);
+        out.push({ type: 'agent.upserted', agent }, { type: 'task.event', event });
+        return { agent, created: true, out };
+      });
+      for (const event of result.out) events.publish(from.projectId, event);
+      return {
+        agent: result.agent,
+        created: result.created,
+        pickup: sendsNow ? pickup : null,
+      };
     },
 
     /**
