@@ -1567,6 +1567,49 @@ describe('SessionManager', () => {
     );
   });
 
+  it('runs a message that changes the model as a turn of its own on the new model; the running turn keeps its own', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    await t.send(agent.id, 'long task');
+    const session = await t.turnSent(0);
+    session.emit({ type: 'session', sessionId: 'sess-1' }, { type: 'busy', busy: true });
+    const model = agent.model === 'opus' ? 'sonnet' : 'opus';
+    const before = { model: agent.model, effort: agent.effort, account: agent.account };
+    const now = new Date().toISOString() as Timestamp;
+    // The api writes the row and sends the change with the message.
+    await t.repos.agents.updateConfig(agent.id, { ...agent, model }, now);
+    const changed = newMessageId();
+    await t.manager.sendMessage(agent.id, {
+      messageId: changed,
+      text: 'on the new model',
+      source: 'user',
+      attachments: [],
+      config: { before, after: { ...before, model } },
+    });
+    expect(session.prompts).toHaveLength(1);
+    expect(session.models).toEqual([]);
+
+    session.endTurn();
+    session.emit({ type: 'busy', busy: false });
+    await t.turnSent(0, 2);
+    expect(session.models).toEqual([model]);
+    expect(session.prompts[1]).toEqual({ uuid: changed, messages: ['on the new model'] });
+    const file = t.sessionFile('sess-1');
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(
+      file,
+      jsonl([
+        userLine('long task', {}, session.prompts[0]?.uuid),
+        userLine('on the new model', {}, changed),
+      ]),
+    );
+    const entries = await t.entriesOf(agent.id);
+    const notices = entries.filter((e) => e.kind === 'notice' && e.config?.model?.to === model);
+    expect(notices).toHaveLength(1);
+    const at = (id: string) => entries.findIndex((e) => e.id === id);
+    expect(at(notices[0]?.id ?? '')).toBeLessThan(at(changed));
+  });
+
   it('turns Claude’s note on thinking from another organization into a quiet line naming the old account', async () => {
     const t = await setup();
     const agent = await t.newAgent();

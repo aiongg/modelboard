@@ -24,6 +24,7 @@ import { reconnectDelay } from '../core/backoff.ts';
 import { nowTimestamp } from '../core/clock.ts';
 import { forkDraft } from '../core/fork.ts';
 import { definedFields } from '../core/objects.ts';
+import { appliedRun, sameRun, type RunChoice } from '../core/runChoice.ts';
 import {
   hasPendingPermission,
   mergeEntries,
@@ -52,6 +53,8 @@ export interface StoredMessage {
   readonly handoff?: boolean;
   /** The first message of a chat that waits on a pickup: it carries the old chat. */
   readonly pickedUpFrom?: PickedUpFrom;
+  /** The model and effort the message's turn runs on, changed with it. */
+  readonly run?: RunChoice;
 }
 
 export interface AgentsStorage {
@@ -59,6 +62,8 @@ export interface AgentsStorage {
   readonly drafts: KeyedStorage<string>;
   /** Board items attached to the composer's message, by agent id. */
   readonly draftAttachments: KeyedStorage<readonly MessageAttachment[]>;
+  /** Model and effort chosen for the next message, by agent id. */
+  readonly runChoices: KeyedStorage<RunChoice>;
   /** Unsent messages by message id. */
   readonly outbox: KeyedStorage<StoredMessage>;
   /**
@@ -94,6 +99,11 @@ export class AgentsStore {
   readonly drafts = new SvelteMap<AgentId, string>();
   /** Board items attached to the composer's message, kept across reloads like its text. */
   readonly draftAttachments = new SvelteMap<AgentId, readonly MessageAttachment[]>();
+  /**
+   * Model and effort chosen in a chat for its next message, kept across reloads like its text;
+   * they go with that message.
+   */
+  readonly runChoices = new SvelteMap<AgentId, RunChoice>();
   /** Messages sent from this device, until their `user_message` entry arrives. */
   readonly outbox = new SvelteMap<AgentId, OutgoingMessage[]>();
   /** Last failed command per agent, shown in its chat until dismissed. */
@@ -158,6 +168,9 @@ export class AgentsStore {
     for (const [agentId, attachments] of storage.draftAttachments.loadAll()) {
       this.draftAttachments.set(agentId as AgentId, attachments);
     }
+    for (const [agentId, choice] of storage.runChoices.loadAll()) {
+      this.runChoices.set(agentId as AgentId, choice);
+    }
     const stored = storage.outbox.loadAll().map(([, message]) => message);
     for (const { agentId, failed, retryable, ...message } of stored.sort((a, b) =>
       a.createdAt < b.createdAt ? -1 : 1,
@@ -191,6 +204,28 @@ export class AgentsStore {
     } else {
       this.drafts.set(agentId, text);
       this.#storage.drafts.save(agentId, text);
+    }
+  }
+
+  /**
+   * What the chat's next turn runs on, the change of a message on its way included; null before
+   * the agent's record arrives.
+   */
+  appliedRun(agentId: AgentId): RunChoice | null {
+    const agent = this.agents.get(agentId);
+    return agent ? appliedRun(agent, this.outbox.get(agentId) ?? []) : null;
+  }
+
+  /** Holds a model and effort for the chat's next message; the applied ones drop the choice. */
+  chooseRun(agentId: AgentId, choice: RunChoice): void {
+    const applied = this.appliedRun(agentId);
+    if (applied === null || sameRun(choice, applied)) {
+      this.runChoices.delete(agentId);
+      this.#storage.runChoices.remove(agentId);
+    } else {
+      const run = { model: choice.model, effort: choice.effort };
+      this.runChoices.set(agentId, run);
+      this.#storage.runChoices.save(agentId, run);
     }
   }
 
@@ -540,6 +575,9 @@ export class AgentsStore {
     const waiting = this.agents.get(agentId)?.pendingPickup;
     const pickup = waiting?.fork === true ? null : waiting;
     const first = (this.outbox.get(agentId) ?? []).length === 0;
+    const chosen = this.runChoices.get(agentId);
+    const applied = this.appliedRun(agentId);
+    const run = chosen && applied && !sameRun(chosen, applied) ? chosen : undefined;
     const message: OutgoingMessage = {
       id: newMessageId(),
       text,
@@ -547,9 +585,11 @@ export class AgentsStore {
       attachments: this.draftAttachments.get(agentId) ?? [],
       state: 'sending',
       ...(pickup && first && { pickedUpFrom: { itemId: pickup.itemId, title: pickup.title } }),
+      ...(run && { run }),
     };
     this.#setAttachments(agentId, []);
     this.#queue(agentId, message);
+    if (chosen) this.chooseRun(agentId, chosen);
   }
 
   /**
@@ -742,6 +782,7 @@ export class AgentsStore {
         attachments: [...message.attachments],
         ...(message.handoff === true && { handoff: true }),
         ...(message.pickedUpFrom && { continuePickup: true }),
+        ...(message.run && { model: message.run.model, effort: message.run.effort }),
       });
       this.#setOutgoing(agentId, message.id, 'sent');
       this.#storage.outbox.remove(message.id);
@@ -756,7 +797,7 @@ export class AgentsStore {
 
   #store(
     agentId: AgentId,
-    { id, text, attachments, createdAt, state, handoff, pickedUpFrom }: OutgoingMessage,
+    { id, text, attachments, createdAt, state, handoff, pickedUpFrom, run }: OutgoingMessage,
   ): void {
     const failed = state === 'failed';
     const retryable = this.#unsent.has(id);
@@ -770,6 +811,7 @@ export class AgentsStore {
       retryable,
       ...(handoff === true && { handoff }),
       ...(pickedUpFrom && { pickedUpFrom }),
+      ...(run && { run }),
     });
   }
 

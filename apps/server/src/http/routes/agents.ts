@@ -27,6 +27,8 @@ import type { AgentHostClient } from '../../agent-host/client.ts';
 import { ignoreHostDown } from '../host-commands.ts';
 import { parseWith } from '../validate.ts';
 
+const runSettings = ({ model, effort, account }: Agent) => ({ model, effort, account });
+
 export const agentsRouter = (
   agents: AgentUseCases,
   host: AgentHostClient,
@@ -40,8 +42,7 @@ export const agentsRouter = (
     const { agent, before, runtimeConfigChanged } = await agents.updateAgent(id, patch);
     // A host that is down reads the new row when it next starts the agent.
     if (runtimeConfigChanged) {
-      const settings = ({ model, effort, account }: Agent) => ({ model, effort, account });
-      const input = { before: settings(before), after: settings(agent) };
+      const input = { before: runSettings(before), after: runSettings(agent) };
       await ignoreHostDown(host.reloadConfig(id, input), req.log);
     }
     const response: AgentResponse = { agent };
@@ -138,14 +139,27 @@ export const agentsRouter = (
       res.status(202).end();
       return;
     }
-    const { text, attachments } = input;
+    const { text, attachments, model, effort } = input;
     try {
+      // The row changes now and the message carries the change, which the host applies as the
+      // message's turn starts: a turn already running keeps its model. A retry finds the row
+      // changed and sends the same message, which the host stores once.
+      const config =
+        model === undefined && effort === undefined
+          ? undefined
+          : await agents
+              .updateAgent(id, {
+                ...(model !== undefined && { model }),
+                ...(effort !== undefined && { effort }),
+              })
+              .then((r) => ({ before: runSettings(r.before), after: runSettings(r.agent) }));
       await host.sendMessage(id, {
         messageId,
         text,
         attachments,
         source: 'user',
         ...(taken && { pickup: taken.pickup }),
+        ...(config && { config }),
       });
     } catch (err) {
       if (taken) await agents.restorePickup(id, taken.stored);

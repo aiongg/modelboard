@@ -5,6 +5,7 @@ import type { SaveOp } from '../sync/saveQueue.ts';
 import type { QueuedWrite } from '../sync/writeQueue.ts';
 import type { TaskWrite } from '../core/taskWrites.ts';
 import type { HistorySearchInput } from '../core/history.ts';
+import type { RunChoice } from '../core/runChoice.ts';
 import { USAGE_RANGES, type UsageInput } from '../core/usageReport.ts';
 
 // This app wrote these records, so the checks only guard against corrupt or foreign data.
@@ -24,7 +25,13 @@ export const SavedMessage = z.object({
   retryable: z.boolean().default(false),
   handoff: z.boolean().optional(),
   pickedUpFrom: z.object({ itemId: z.string().nullable(), title: z.string() }).optional(),
+  run: z.object({ model: z.string(), effort: z.string() }).optional(),
 }) as unknown as z.ZodType<StoredMessage>;
+
+export const SavedRunChoice = z.object({
+  model: z.string(),
+  effort: z.string(),
+}) as unknown as z.ZodType<RunChoice>;
 
 const SavedItemOp = z.looseObject({
   kind: z.enum(['createItem', 'updateItem', 'deleteItem']),

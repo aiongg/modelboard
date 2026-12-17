@@ -25,6 +25,7 @@ import {
   type PacketBrief,
 } from './protocol.ts';
 import { summariseTools } from './toolSummary.ts';
+import type { RunChoice } from './runChoice.ts';
 
 type EntryOf<K extends AgentEntry['kind']> = Extract<AgentEntry, { kind: K }>;
 export type ToolCallEntry = EntryOf<'tool_call'>;
@@ -49,6 +50,8 @@ export interface OutgoingMessage {
   readonly pickedUpFrom?: PickedUpFrom;
   /** A handoff request: no text of its own, the server sends the handoff instruction. */
   readonly handoff?: boolean;
+  /** The model and effort the owner chose with this message; its turn runs on them. */
+  readonly run?: RunChoice;
 }
 
 /** The chat a message picked up from: its window, if it has one, and its title. */

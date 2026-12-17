@@ -13,7 +13,7 @@ import {
 } from '@modelboard/shared';
 import type { AgentChatActions, AgentChatData } from '../components/types.ts';
 import { nowTimestamp } from '../lib/core/clock.ts';
-import { originalRun } from '../lib/core/originalRun.ts';
+import { appliedRun, runView } from '../lib/core/runChoice.ts';
 import type { OutgoingMessage } from '../lib/core/transcript.ts';
 import type { AgentsStore } from '../lib/state/agentsStore.svelte.ts';
 import type { BoardStore } from '../lib/state/boardStore.svelte.ts';
@@ -146,9 +146,9 @@ export const agentChatData = (
       const here = machine();
       return settings.pickerAccounts(here, here === null ? 'this computer' : machineName(here));
     },
-    get originalRun() {
-      const agent = agents.get(id) ?? placeholder;
-      return originalRun(agents.entries.get(id) ?? NO_ENTRIES, agent);
+    get run() {
+      const applied = appliedRun(this.agent, agents.outbox.get(id) ?? NO_MESSAGES);
+      return runView(applied, agents.runChoices.get(id));
     },
     get configBlocked() {
       return offline(machine());
@@ -226,6 +226,9 @@ export const agentChatActions = (
   },
   onConfigure: (patch) => {
     void agents.configure(id, patch);
+  },
+  onChooseRun: (choice) => {
+    agents.chooseRun(id, choice);
   },
   onDraft: (text) => {
     agents.setDraft(id, text);

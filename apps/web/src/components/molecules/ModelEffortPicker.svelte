@@ -7,7 +7,7 @@
   import { tick, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { shortModelLabel } from '../../lib/core/modelLabel.ts';
-  import type { RunChoice } from '../../lib/core/originalRun.ts';
+  import type { RunChoice } from '../../lib/core/runChoice.ts';
   import ChipButton from '../atoms/ChipButton.svelte';
   import Icon from '../atoms/Icon.svelte';
   import Popover from '../atoms/Popover.svelte';
@@ -18,12 +18,12 @@
     models: readonly ModelOption[];
     /** Why the model can't be changed now, e.g. "m2 is offline": the chip is disabled. */
     blocked?: string | null | undefined;
-    /** What the chat started on; a reset button shows while the current choice differs. */
-    original?: RunChoice | null | undefined;
+    /** While set, a reset button goes back to it: the choice differs from what is in use. */
+    resetTo?: RunChoice | null | undefined;
     onChange: (patch: { model?: string; effort?: Effort }) => void;
   }
 
-  let { model, effort, models, blocked = null, original = null, onChange }: Props = $props();
+  let { model, effort, models, blocked = null, resetTo = null, onChange }: Props = $props();
 
   /** Model ids listed in the menu itself, in this order; the rest are under Other. */
   const MAIN_MODELS = ['opus', 'fable', 'sonnet', 'haiku'];
@@ -40,21 +40,18 @@
   const otherModels = $derived(models.filter((m) => !MAIN_MODELS.includes(m.id)));
   const otherCurrent = $derived(otherModels.find((m) => m.id === model));
 
-  const changed = $derived(
-    original !== null && (original.model !== model || original.effort !== effort),
-  );
-  const showReset = $derived(changed && blocked === null);
-  const originalName = $derived(
-    original === null
+  const showReset = $derived(resetTo !== null && blocked === null);
+  const resetName = $derived(
+    resetTo === null
       ? ''
-      : (models.find((m) => m.id === original.model)?.displayName ?? original.model),
+      : (models.find((m) => m.id === resetTo.model)?.displayName ?? resetTo.model),
   );
 
   function reset() {
-    if (original === null) return;
+    if (resetTo === null) return;
     onChange({
-      ...(original.model !== model && { model: original.model }),
-      ...(original.effort !== effort && { effort: original.effort }),
+      ...(resetTo.model !== model && { model: resetTo.model }),
+      ...(resetTo.effort !== effort && { effort: resetTo.effort }),
     });
   }
 
@@ -200,8 +197,8 @@
       <Icon icon={ChevronDown} size={12} />
     </ChipButton>
     {#if blocked !== null}<span class="blocked">{blocked}</span>{/if}
-    {#if showReset && original !== null}
-      {@const label = `Reset to ${originalName} · ${original.effort}`}
+    {#if showReset && resetTo !== null}
+      {@const label = `Reset to ${resetName} · ${resetTo.effort}`}
       <button type="button" class="reset" title={label} aria-label={label} onclick={reset}>
         <Icon icon={RotateCcw} size={14} />
       </button>
