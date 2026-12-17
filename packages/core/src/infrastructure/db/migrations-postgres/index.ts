@@ -25,6 +25,7 @@ import * as mcpServerScope from '../migrations/0031_mcp_server_scope.ts';
 import * as agentRewinds from '../migrations/0032_agent_rewinds.ts';
 import * as agentHandoffTo from '../migrations/0034_agent_handoff_to.ts';
 import * as agentFreshStart from '../migrations/0035_agent_fresh_start.ts';
+import * as pickupTaskSessions from '../migrations/0036_pickup_task_sessions.ts';
 
 /**
  * PostgreSQL's migrations. The baseline creates what SQLite's 0001-0008 end in; later migrations
@@ -57,4 +58,5 @@ export const postgresMigrations: Record<string, Migration> = {
   '0032_agent_rewinds': agentRewinds,
   '0034_agent_handoff_to': agentHandoffTo,
   '0035_agent_fresh_start': agentFreshStart,
+  '0036_pickup_task_sessions': pickupTaskSessions,
 };

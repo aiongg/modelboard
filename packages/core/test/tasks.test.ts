@@ -31,6 +31,7 @@ import {
   runMigrations,
 } from '../src/index.ts';
 import { up as upTaskChats } from '../src/infrastructure/db/migrations/0018_task_chats.ts';
+import { up as upPickupTaskSessions } from '../src/infrastructure/db/migrations/0036_pickup_task_sessions.ts';
 import type { UseCases } from '../src/index.ts';
 import { openTestDatabase } from './database.ts';
 import type { TestDatabase } from './database.ts';
@@ -791,6 +792,53 @@ describe('task chats', () => {
       [old, 'Plan', at(2)],
       [live, 'Plan', null],
     ]);
+  });
+
+  it('a pickup from a session continues the task as after a handoff; a repeat returns it', async () => {
+    const task = await create('Plan');
+    const from = await session(task.id, { title: 'Plan (part 2)', role: 'implementer' });
+    const input = { agentId: newAgentId() };
+    const picked = await useCases.agents.pickUp(from, input);
+    expect(picked.created).toBe(true);
+    expect(picked.agent).toMatchObject({
+      taskId: task.id,
+      role: 'implementer',
+      title: 'Plan (part 3)',
+      parentAgentId: from,
+      pendingPickup: { agentId: from },
+    });
+    expect((await useCases.agents.getAgent(from)).closedAt).not.toBeNull();
+    const taken = await useCases.agents.takePickup(input.agentId);
+    expect(taken?.pickup.context).toContain(
+      await useCases.taskSessions.packet(task.id, true, null, undefined, from),
+    );
+    expect((await useCases.taskSessions.chatFor(task.id, from))?.id).toBe(input.agentId);
+
+    const again = await useCases.agents.pickUp(from, input);
+    expect(again).toMatchObject({ created: false, agent: { id: input.agentId } });
+    const sessions = await useCases.taskSessions.sessionsOf(task.id);
+    expect(sessions.map((s) => s.id)).toEqual([from, input.agentId]);
+  });
+
+  it('migration 0036 puts pickups from a session into its task and closes the session', async () => {
+    const task = await create('Plan');
+    const at = (minute: number) => `2026-01-01T00:0${String(minute)}:00.000Z` as Timestamp;
+    const from = await session(task.id, { title: 'Plan', role: 'lead', createdAt: at(1) });
+    const picked = await session(null, {
+      title: 'Plan (cont.)',
+      parentAgentId: from,
+      createdAt: at(2),
+    });
+    const plain = await session(null, { title: 'Other', parentAgentId: from, createdAt: at(3) });
+    const db = database.db as unknown as Kysely<unknown>;
+    await upPickupTaskSessions(db);
+    await upPickupTaskSessions(db);
+    const sessions = await useCases.taskSessions.sessionsOf(task.id);
+    expect(sessions.map((s) => [s.id, s.role, s.closedAt])).toEqual([
+      [from, 'lead', at(2)],
+      [picked, 'lead', null],
+    ]);
+    expect((await useCases.agents.getAgent(plain)).taskId).toBeNull();
   });
 });
 
