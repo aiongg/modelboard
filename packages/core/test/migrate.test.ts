@@ -133,6 +133,44 @@ describe('SQLite migrations', () => {
     await expect(insert('p3', 'mac', 'B2')).rejects.toThrow();
   });
 
+  it('deletes sessions’ notes that are only the usage-limit error, and their search text', async () => {
+    const database = open(join(dir, 'board.db'));
+    await runMigrations(database, '0023_machine_replicas');
+    await seed(database);
+    await runMigrations(database, '0036_pickup_task_sessions');
+    const db = database.db as never;
+    const ids = await sql<{ board: string; project: string }>`
+      select id as board, project_id as project from boards
+    `.execute(db);
+    const { board, project } = ids.rows[0] ?? { board: '', project: '' };
+    const limit = "You've hit your weekly limit · resets Dec 18, 4pm (UTC)";
+    const prose = `# Problem\n\nThe chat showed "${limit}" and stopped.`;
+    const note = (id: string, text: string, session: string | null) =>
+      sql`
+        insert into board_items (id, board_id, kind, x, y, width, height, z, data, created_at,
+          updated_at, task_id, source_session_id)
+        values (${id}, ${board}, 'note', 0, 0, 1, 1, 0, ${JSON.stringify({ text })}, 'a', 'a',
+          't1', ${session})
+      `.execute(db);
+    await note('junk', limit, 's1');
+    await note('prose', prose, 's1');
+    await note('owner', limit, null);
+    await sql`
+      insert into search_docs (kind, id, project_id, task_id, title, body)
+      values ('task', 't1', ${project}, 't1', 'Fix', ${`${limit}\n${prose}\n${limit}\nAL-1 open`})
+    `.execute(db);
+    await runMigrations(database);
+
+    const { rows } = await sql<{ id: string }>`
+      select id from board_items where kind = 'note' order by id
+    `.execute(db);
+    expect(rows.map((r) => r.id)).toEqual(['owner', 'prose']);
+    const { rows: docs } = await sql<{ body: string }>`
+      select body from search_docs where id = 't1'
+    `.execute(db);
+    expect(docs[0]?.body).toBe(`${prose}\n${limit}\nAL-1 open`);
+  });
+
   it('maps MCP server scopes to JSON and moves their secrets to the global scope', async () => {
     const database = open(join(dir, 'board.db'));
     await runMigrations(database, '0030_project_deleted');
