@@ -35,6 +35,8 @@
     onToggleSource: () => void;
     onOpenInNewWindow?: (() => void) | undefined;
     canOpenInNewWindow: boolean;
+    /** Where the shown file downloads from; null for a folder. */
+    downloadUrl: string | null;
     /** Before the path: a window's grip, a back button. */
     leading?: Snippet | undefined;
     /** After the actions: a close button. */
@@ -61,6 +63,7 @@
     onToggleSource,
     onOpenInNewWindow,
     canOpenInNewWindow,
+    downloadUrl,
     leading,
     trailing,
     dragHandle,
@@ -134,6 +137,7 @@
       {onToggleSource}
       {onOpenInNewWindow}
       {canOpenInNewWindow}
+      {downloadUrl}
     />
     {@render trailing?.()}
   </span>

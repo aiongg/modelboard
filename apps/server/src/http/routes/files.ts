@@ -6,10 +6,21 @@ import type {
   ListFilesResponse,
   SearchFilesResponse,
 } from '@modelboard/shared';
-import { FilePathQuery, SearchFilesQuery, ProjectId } from '@modelboard/shared';
+import { FilePathQuery, FileRawQuery, SearchFilesQuery, ProjectId } from '@modelboard/shared';
 import { Router } from 'express';
 import type { RequestHandler } from 'express';
 import { parseWith } from '../validate.ts';
+
+/** `attachment` with the file's base name, as UTF-8 and as an ASCII fallback. */
+const attachment = (path: string): string => {
+  const name = path.slice(path.lastIndexOf('/') + 1);
+  const ascii = name.replace(/[^\x20-\x7e]|["\\%]/g, '_');
+  const encoded = encodeURIComponent(name).replace(
+    /['()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
+};
 
 /**
  * Read-only access to the files of a project folder, mounted at
@@ -77,11 +88,18 @@ export const filesRouter = (files: FileUseCases, remote: RequestHandler = procee
     res.set('Cache-Control', 'no-store').json(response);
   });
 
-  /** An image's or PDF's bytes; a machine's project is forwarded to the machine. */
+  /**
+   * An image's or PDF's bytes, or with `download=1` any file's as an attachment; a machine's
+   * project is forwarded to the machine.
+   */
   router.get('/raw', remote, async (req, res, next) => {
-    const { realPath, type } = await files.raw(...target(req.params, req.query));
+    const projectId = parseWith(ProjectId, (req.params as { projectId?: unknown }).projectId);
+    const query = parseWith(FileRawQuery, req.query);
+    const download = query.download === '1';
+    const { realPath, type } = await files.raw(projectId, query.path, download);
     res.type(type);
     res.set({ 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache' });
+    if (download) res.set('Content-Disposition', attachment(query.path));
     // An SVG opened on its own must not run scripts in the app's origin. PDF viewers need
     // their plugin, which a sandbox would block.
     if (type === 'image/svg+xml') {

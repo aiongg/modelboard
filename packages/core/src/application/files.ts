@@ -209,17 +209,21 @@ export const makeFileUseCases = ({ io }: CoreDeps) => {
       return readContent(fs, root, path, FILE_TEXT_MAX_BYTES);
     },
 
-    /** The real path and media type of an image or PDF, for sending its bytes. */
+    /**
+     * The real path and media type of a file, for sending its bytes: an image or PDF, or any
+     * file when it is downloaded.
+     */
     raw: async (
       projectId: ProjectId,
       path: string,
+      download = false,
     ): Promise<{ realPath: string; type: string }> => {
       const media = fileMedia(path);
-      if (!media) throw new InvalidInputError(`${path} is not an image or PDF`);
+      if (!media && !download) throw new InvalidInputError(`${path} is not an image or PDF`);
       const { fs, root } = await io(projectId);
       const file = await fs.statInside(root, path);
       if (file.kind === 'dir') throw new InvalidInputError(`${path} is a folder`);
-      return { realPath: file.realPath, type: media.type };
+      return { realPath: file.realPath, type: media?.type ?? 'application/octet-stream' };
     },
 
     /**

@@ -370,6 +370,14 @@ describe('passed-through responses', () => {
       expect(sent(type)['access-control-allow-origin']).toBeUndefined();
     }
   });
+
+  it("keeps a machine's download file name", () => {
+    const named = `attachment; filename="a.ts"; filename*=UTF-8''a.ts`;
+    expect(
+      sent('application/octet-stream', { 'content-disposition': named })['content-disposition'],
+    ).toBe(named);
+    expect(sent('text/html', { 'content-disposition': named })['content-disposition']).toBe(named);
+  });
 });
 
 describe('renaming', () => {

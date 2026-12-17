@@ -29,4 +29,6 @@ export const createHttpFileGateway = (
     ),
   rawUrl: (projectId, path) =>
     `${options.baseUrl ?? ''}${apiPaths.projectFiles(projectId, 'raw', path)}`,
+  downloadUrl: (projectId, path) =>
+    `${options.baseUrl ?? ''}${apiPaths.projectFileDownload(projectId, path)}`,
 });
