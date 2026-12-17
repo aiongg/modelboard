@@ -1,19 +1,12 @@
 import type { BoardSlot, BoardSlotRef } from '@modelboard/shared';
 import { isEditableTarget, isOverlayOpen } from '../lib/actions/keyboard.ts';
 import { stripTransition } from '../lib/actions/stripTransition.ts';
-import {
-  boardDots,
-  neighbourSlot,
-  stripMove,
-  type BoardDirection,
-  type BoardDot,
-} from '../lib/core/boardNav.ts';
+import { neighbourSlot, stripMove, type BoardDirection } from '../lib/core/boardNav.ts';
 import { matchShortcut, type Bindings, type ShortcutId } from '../lib/core/shortcuts.ts';
 import type { SwipeStep } from '../lib/core/swipe.ts';
 import type { Router } from '../lib/routing/router.svelte.ts';
 import { chatViewPath, isOverlayRoute, taskPath } from '../lib/routing/routes.ts';
 import type { BoardSlotsStore } from '../lib/state/boardSlotsStore.svelte.ts';
-import type { TasksStore } from '../lib/state/tasksStore.svelte.ts';
 
 const DIRECTIONS: Partial<Record<ShortcutId, BoardDirection>> = {
   tileLeft: 'left',
@@ -26,17 +19,15 @@ const pathOf = (ref: BoardSlotRef): string =>
   ref.kind === 'task' ? taskPath(ref.id) : chatViewPath(ref.id);
 
 /**
- * Moving between the board's pinned tasks and chats from the task view: the header's dot map,
- * Alt+arrows, and the strip move between them.
+ * Moving between the board's pinned tasks and chats from the task view: the header's Pinned
+ * list, Alt+arrows, swipes, and the strip move between them.
  */
 export class PinnedNav {
   readonly #slots: BoardSlotsStore;
-  readonly #tasks: TasksStore;
   readonly #router: Router;
 
-  constructor(slots: BoardSlotsStore, tasks: TasksStore, router: Router) {
+  constructor(slots: BoardSlotsStore, router: Router) {
     this.#slots = slots;
-    this.#tasks = tasks;
     this.#router = router;
   }
 
@@ -47,22 +38,6 @@ export class PinnedNav {
   #slot(index: number): BoardSlot | undefined {
     return this.#slots.slots.find((s) => s.index === index);
   }
-
-  /** The board's dots with `ref`'s slot lit; null when it is not pinned. */
-  dots(ref: BoardSlotRef | null): BoardDot[][] | null {
-    const current = ref === null ? null : this.#slots.slotOf(ref);
-    return current === null ? null : boardDots(this.#filled(), current);
-  }
-
-  /** The title of what fills slot `index`. */
-  readonly labelOf = (index: number): string => {
-    const ref = this.#slot(index)?.ref;
-    if (!ref) return '';
-    return (
-      (ref.kind === 'task' ? this.#tasks.task(ref.id)?.title : this.#tasks.agent(ref.id)?.title) ??
-      'Untitled'
-    );
-  };
 
   /** Goes from `ref`'s slot to slot `index`, the views sliding as on the board. */
   go(ref: BoardSlotRef | null, index: number): void {

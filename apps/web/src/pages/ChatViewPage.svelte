@@ -38,7 +38,7 @@
   const slots = getBoardSlotsStore();
   const router = getRouter();
   const views = new TaskNavViews(tasks, projects, slots);
-  const pinnedNav = new PinnedNav(slots, tasks, router);
+  const pinnedNav = new PinnedNav(slots, router);
 
   const agent = $derived(tasks.agent(agentId) ?? agents.get(agentId));
   const project = $derived(agent ? projects.displayOf(agent.projectId) : undefined);

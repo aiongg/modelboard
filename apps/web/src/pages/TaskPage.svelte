@@ -11,6 +11,7 @@
   import { untrack, type Snippet } from 'svelte';
   import TaskHeader from '../components/organisms/TaskHeader.svelte';
   import TodoStart from '../components/organisms/TodoStart.svelte';
+  import type { NavItemView } from '../components/types.ts';
   import { isMacPlatform } from '../lib/actions/keyboard.ts';
   import { nowTimestamp } from '../lib/core/clock.ts';
   import { formatElapsed } from '../lib/core/usage.ts';
@@ -57,7 +58,7 @@
     railToggle: Snippet;
     onChrome: SetPageChrome;
     /**
-     * Small screens: no dot map, the chat as on a phone, and the rail and what opens in it as
+     * Small screens: the chat as on a phone, no Board page, and the rail and what opens in it as
      * routes of their own.
      */
     compact?: boolean;
@@ -74,7 +75,7 @@
   const drafts = getTextDrafts();
   const router = getRouter();
   const views = new TaskNavViews(tasks, projects, slots);
-  const pinnedNav = new PinnedNav(slots, tasks, router);
+  const pinnedNav = new PinnedNav(slots, router);
   /**
    * What the context rail shows; the chat opens cards, files, steps and sessions with
    * `railNav.open`, and mockup cards large over chat and rail.
@@ -185,7 +186,7 @@
   }
 
   const ref = $derived(task ? views.refOfTask(task) : null);
-  const dots = $derived(compact ? null : pinnedNav.dots(ref));
+  const pinnedItems = $derived(views.pinned(views.listed(null)));
   const draftKey = $derived(chosen === 'new' ? newChatDraftKey(taskId) : todoDraftKey(taskId));
 
   const chatTask = $derived(
@@ -321,11 +322,17 @@
       onRename={(title: string) => {
         tasks.update(taskId, { title });
       }}
-      {dots}
-      dotLabel={pinnedNav.labelOf}
-      onDot={(index: number) => {
-        pinnedNav.go(ref, index);
+      {pinnedItems}
+      currentId={navKey('task', taskId)}
+      onPinned={(item: NavItemView) => {
+        const to = slots.slotOf(item.ref);
+        if (to !== null) pinnedNav.go(ref, to);
       }}
+      onBoard={compact
+        ? undefined
+        : () => {
+            router.navigate(boardPath());
+          }}
       onFiles={openFiles}
       {railToggle}
       {up}

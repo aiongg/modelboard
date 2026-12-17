@@ -82,7 +82,7 @@
   const devicePrefs = getDevicePrefsStore();
   const projectFolders = getProjectFoldersStore();
   const views = new TaskNavViews(tasks, projects, slots);
-  const pinnedNav = new PinnedNav(slots, tasks, router);
+  const pinnedNav = new PinnedNav(slots, router);
 
   $effect(() => {
     if (projects.loadState.kind !== 'ready') return;

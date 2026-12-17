@@ -6,18 +6,18 @@
   import Pin from '@lucide/svelte/icons/pin';
   import { TASK_TITLE_MAX, type ProjectColor } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
-  import type { BoardDot } from '../../lib/core/boardNav.ts';
+  import type { NavItemView } from '../types.ts';
   import Button from '../atoms/Button.svelte';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
   import ProjectKey from '../atoms/ProjectKey.svelte';
-  import DotMap from '../molecules/DotMap.svelte';
   import EditableTitle from '../molecules/EditableTitle.svelte';
+  import PinnedMenu from '../molecules/PinnedMenu.svelte';
 
   /**
    * The task view's header, one line across the chat and the context rail: key and title (click
-   * to rename), which takes the room left; at the end, fixed in place, the board's dot map, a Files
-   * button and the rail toggle. A chat, which has no rail, shows "Make a task", "Close chat" and the pin there.
+   * to rename), which takes the room left; at the end, fixed in place, the Pinned button (the board's pinned
+   * items, while any are), a Files button and the rail toggle. A chat, which has no rail, shows "Make a task", "Close chat" and the pin there.
    * The task's actions are in the rail. A sub-task starts with an up arrow to its parent.
    */
   interface Props {
@@ -27,10 +27,13 @@
     path: string | null;
     title: string;
     onRename: (title: string) => void;
-    /** The board's dots, when this task or chat is pinned. */
-    dots?: readonly (readonly BoardDot[])[] | null;
-    dotLabel?: (index: number) => string;
-    onDot?: (index: number) => void;
+    /** The board's pinned tasks and chats, in board order. */
+    pinnedItems?: readonly NavItemView[];
+    /** `NavItemView.id` of this task or chat. */
+    currentId?: string | null;
+    onPinned?: (item: NavItemView) => void;
+    /** Opens the Board page; absent where there is none. */
+    onBoard?: (() => void) | undefined;
     /** A chat: whether it is pinned; null while it cannot be pinned (not known here yet). */
     pinned?: boolean | null;
     onPin?: (() => void) | undefined;
@@ -53,9 +56,10 @@
     path,
     title,
     onRename,
-    dots = null,
-    dotLabel = () => '',
-    onDot = () => undefined,
+    pinnedItems = [],
+    currentId = null,
+    onPinned = () => undefined,
+    onBoard,
     pinned = null,
     onPin,
     onMakeTask,
@@ -91,8 +95,8 @@
         <Icon icon={ListPlus} size={14} />
         Make a task
       </Button>
-    {:else if dots}
-      <DotMap rows={dots} labelOf={dotLabel} onGo={onDot} />
+    {:else if pinnedItems.length > 0}
+      <PinnedMenu items={pinnedItems} {currentId} onSelect={onPinned} {onBoard} touch={compact} />
     {/if}
     {#if onCloseChat}
       <IconButton icon={MessageSquareX} label="Close chat" size="sm" onclick={onCloseChat} />
