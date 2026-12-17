@@ -4,7 +4,7 @@ import { deleteBlock, sortProjectRows } from './projectRows.ts';
 describe('sortProjectRows', () => {
   it('orders projects by label, ignoring case, and folders by machine, then path', () => {
     const rows = sortProjectRows([
-      { label: 'sushi-stt', folders: [] },
+      { label: 'web-app', folders: [] },
       {
         label: 'Modelboard',
         folders: [
@@ -14,9 +14,9 @@ describe('sortProjectRows', () => {
           { path: '/c', machineName: 'box' },
         ],
       },
-      { label: 'aiong', folders: [] },
+      { label: 'alpha', folders: [] },
     ]);
-    expect(rows.map((r) => r.label)).toEqual(['aiong', 'Modelboard', 'sushi-stt']);
+    expect(rows.map((r) => r.label)).toEqual(['alpha', 'Modelboard', 'web-app']);
     expect(rows[1]?.folders.map((f) => `${f.machineName ?? '-'}${f.path}`)).toEqual([
       '-/z',
       'box/c',
