@@ -62,6 +62,8 @@
     /** The URL of a project file, for the picture a Read of an image file shows. */
     imageUrl?: ((path: string) => string) | undefined;
     onRetry?: (messageId: MessageId) => void;
+    /** Takes back a handoff request that failed to send. */
+    onDiscard?: (messageId: MessageId) => void;
     /** Opens a new chat with the conversation before one of the owner's messages. */
     onFork?: (entryId: EntryId) => void;
     /** Asks to rewind the chat to one of the owner's messages that Claude's session file holds. */
@@ -98,6 +100,7 @@
     onOpenFile,
     imageUrl,
     onRetry,
+    onDiscard,
     onFork,
     onRewind,
     focus = null,
@@ -311,6 +314,17 @@
               }}
             >
               Retry
+            </button>
+          {/if}
+          {#if onDiscard && variant === 'chat'}
+            · <button
+              type="button"
+              class="retry"
+              onclick={() => {
+                onDiscard(group.id as MessageId);
+              }}
+            >
+              Discard
             </button>
           {/if}
         </span>

@@ -137,6 +137,7 @@
               role="menuitem"
               data-row={row.id}
               aria-haspopup={row.submenu ? 'true' : undefined}
+              disabled={row.disabled !== undefined}
               onclick={() => {
                 choose(row);
               }}
@@ -144,7 +145,9 @@
               <Icon icon={row.icon} size={iconSize} />
               <span class="label">{row.label}</span>
               {#if row.warning}<span class="warning" title={row.warning}></span>{/if}
-              {#if row.detail}<span class="detail">{row.detail}</span>{/if}
+              {#if row.disabled ?? row.detail}
+                <span class="detail">{row.disabled ?? row.detail}</span>
+              {/if}
               {#if row.submenu}<Icon icon={ChevronRight} size={iconSize} />{/if}
             </button>
           {/each}
@@ -203,8 +206,13 @@
     cursor: pointer;
   }
 
-  .row:hover {
+  .row:hover:not(:disabled) {
     background: var(--color-surface-hover);
+  }
+
+  .row:disabled {
+    color: var(--color-ink-muted);
+    cursor: default;
   }
 
   .label {

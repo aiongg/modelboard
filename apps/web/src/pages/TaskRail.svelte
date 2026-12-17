@@ -62,6 +62,7 @@
   import type { MergeCandidate } from '../lib/core/taskMerge.ts';
   import { chatState, chatStateLabel } from '../lib/core/statusState.ts';
   import { formatAge, formatElapsed } from '../lib/core/usage.ts';
+  import { handoffBlocked } from '../lib/core/pickup.ts';
   import { taskChatPath, taskPath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
@@ -567,12 +568,19 @@
     });
     if (open && shown?.closedAt === null) {
       const id = shown.id;
+      const chat = agents.get(id);
       rows.push({
         id: 'handoff',
         label: 'Hand off',
         icon: ArrowRightLeft,
+        disabled:
+          (chat
+            ? handoffBlocked(chat, agents.outbox.get(id) ?? [])
+            : 'Available once the chat has loaded.') ?? undefined,
         onSelect: () => {
           agents.handOff(id);
+          // A phone shows the chat again, where the request and its progress show.
+          if (compact) nav.back();
         },
       });
     }

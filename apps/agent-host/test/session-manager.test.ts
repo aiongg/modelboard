@@ -1016,6 +1016,51 @@ describe('SessionManager', () => {
     ]);
   });
 
+  it('takes one handoff request at a time, and Stop cancels them', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    const askHandoff = () =>
+      t.manager.sendMessage(agent.id, {
+        messageId: newMessageId(),
+        text: 'handoff please',
+        attachments: [],
+        source: 'user',
+        handoff: true,
+      });
+    const notices = async () =>
+      (await t.entriesOf(agent.id)).flatMap((e) => (e.kind === 'notice' ? [e.text] : []));
+    await t.send(agent.id, 'hi');
+    const session = await t.turnSent(0);
+    session.emit({ type: 'session', sessionId: 'sess-1' });
+    // A second request, from another tab, while one waits and while its turn runs.
+    await askHandoff();
+    await askHandoff();
+    session.endTurn();
+    await t.turnSent(0, 2);
+    await askHandoff();
+    expect(await notices()).toEqual([
+      'A handoff is already requested.',
+      'A handoff is already requested.',
+    ]);
+
+    // Stop ends the handoff turn; an ordinary message queued behind it still goes.
+    await t.send(agent.id, 'after');
+    await t.manager.interrupt(agent.id);
+    expect(session.interrupted).toBe(1);
+    session.endTurn();
+    await t.turnSent(0, 3);
+    expect(session.sent).toEqual(['hi', 'handoff please', 'after']);
+    expect((await notices()).at(-1)).toBe('Handoff cancelled.');
+
+    // A request queued behind an ordinary turn goes with Stop too.
+    await askHandoff();
+    await t.manager.interrupt(agent.id);
+    session.endTurn();
+    await t.statusIs(agent.id, 'idle');
+    expect(session.sent).toHaveLength(3);
+    expect((await notices()).at(-1)).toBe('Interrupted. Handoff cancelled.');
+  });
+
   it('titles an untitled agent from its first message, but never over a rename', async () => {
     const t = await setup();
     const titled = await t.newAgent();

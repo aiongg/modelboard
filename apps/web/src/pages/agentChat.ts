@@ -267,6 +267,9 @@ export const agentChatActions = (
   onRetry: (messageId) => {
     agents.retry(id, messageId);
   },
+  onDiscard: (messageId) => {
+    agents.discard(id, messageId);
+  },
   loadStepEntries: (toolUseId) => agents.listStepEntries(id, toolUseId),
   onStop: () => {
     void agents.interrupt(id);

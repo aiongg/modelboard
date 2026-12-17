@@ -67,6 +67,8 @@ export interface MenuRow {
   detail?: string | undefined;
   /** Marks the row with a warning dot; the text is its tooltip. */
   warning?: string | undefined;
+  /** Why the row cannot be used now: it shows the reason and does nothing. */
+  disabled?: string | undefined;
   /** Replaces the rows, under a Back row; `close` shuts the menu after a pick. */
   submenu?: Snippet<[close: () => void]> | undefined;
   /** Runs after the menu has closed. */
@@ -207,6 +209,8 @@ export interface AgentChatActions {
   /** Shows the file in a file window (full screen on small screens). */
   readonly onOpenFile: (ref: FileRef) => void;
   readonly onRetry: (messageId: MessageId) => void;
+  /** Takes back a handoff request that failed to send. */
+  readonly onDiscard: (messageId: MessageId) => void;
   /** Opens a new chat with this one's conversation before the owner's message `entryId`. */
   readonly onFork: (entryId: EntryId) => void;
   /** Opens the chat this one was forked from at the message it was forked before. */

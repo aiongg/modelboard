@@ -1,4 +1,4 @@
-import { handoffWritten } from '@modelboard/shared';
+import { handoffWritten, isHandoffTurn } from '@modelboard/shared';
 import type { Agent, AgentEntry, Settings } from '@modelboard/shared';
 import { isBusy } from './agentStatus.ts';
 import type { OutgoingMessage } from './transcript.ts';
@@ -52,18 +52,22 @@ export const handoffOffer = (
   };
 };
 
+/** The chat's running or waiting turn answers a handoff request the user asked for. */
+export const handingOff = (agent: Pick<Agent, 'status' | 'handoff' | 'turnStartedAt'>): boolean =>
+  isBusy(agent.status) && agent.handoff?.manual === true && isHandoffTurn(agent);
+
 /**
  * Why the user cannot ask the chat for a handoff now, or null when they can. It needs a
  * conversation to hand off, no turn running or waiting, and nothing the user sent still on its
  * way; a failed message does not block it.
  */
 export const handoffBlocked = (
-  agent: Pick<Agent, 'status' | 'claudeSessionId'>,
+  agent: Pick<Agent, 'status' | 'claudeSessionId' | 'handoff' | 'turnStartedAt'>,
   outbox: readonly OutgoingMessage[],
 ): string | null => {
   if (agent.claudeSessionId === null) return 'Available once the chat has a reply.';
   const onItsWay = outbox.filter((m) => m.state !== 'failed');
-  if (onItsWay.some((m) => m.handoff === true)) return 'Handoff requested.';
+  if (onItsWay.some((m) => m.handoff === true) || handingOff(agent)) return 'Handoff requested.';
   if (isBusy(agent.status) || onItsWay.length > 0) return 'Available once the turn ends.';
   return null;
 };

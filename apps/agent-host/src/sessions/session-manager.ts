@@ -216,6 +216,9 @@ interface PendingMessage {
 /** An automatic handoff request waiting for its turn. */
 const isAutomaticHandoff = (m: PendingMessage): boolean => m.handoff?.manual === false;
 
+/** A handoff request the user asked for, waiting for its turn. */
+const isManualHandoff = (m: PendingMessage): boolean => m.handoff?.manual === true;
+
 /**
  * Takes the messages of the next turn: a handoff request alone, otherwise the messages before
  * the next handoff request or config change.
@@ -291,6 +294,8 @@ class AgentState {
    * was sent, is no handoff, and has no result yet.
    */
   takesMessages = false;
+  /** The loop's running turn answers a handoff request. */
+  handoffTurn = false;
   /** Messages sent into the loop's current turn, with their marks. */
   midTurn = new Map<
     EntryId,
@@ -377,6 +382,12 @@ export class SessionManager {
     const { records, repos, transcripts, io } = this.#d;
     const entryId = input.messageId as string as EntryId;
     if (this.#seenMessages.has(entryId) || (await repos.marks.findById(entryId))) return;
+    if (input.handoff === true && (state.handoffTurn || state.pending.some(isManualHandoff))) {
+      // One request at a time: another tab or an earlier client asked again.
+      this.#seenMessages.add(entryId);
+      await this.#notice(agent.id, state, 'A handoff is already requested.');
+      return;
+    }
     const { snapshots: attachments, images } = await readAttachments(
       { repos, transcripts, io },
       agent.projectId,
@@ -637,19 +648,34 @@ export class SessionManager {
     const state = this.#states.get(agentId);
     if (!state) return;
     if (state.phase === 'waiting') {
-      const dropped = state.pending.splice(0).length;
-      const unsent = dropped > 0 ? ` ${plural(dropped, 'queued message')} not sent.` : '';
+      const dropped = state.pending.splice(0);
+      const messages = dropped.filter((m) => !m.handoff).length;
+      const unsent = messages > 0 ? ` ${plural(messages, 'queued message')} not sent.` : '';
+      const handoff = dropped.some(isManualHandoff) ? ' Handoff cancelled.' : '';
       state.cancelWait?.();
-      await this.#notice(agentId, state, `Stopped before it started.${unsent}`);
+      await this.#notice(agentId, state, `Stopped before it started.${unsent}${handoff}`);
     } else if (state.phase === 'running' || state.unprompted) {
       // A repeated tap must not stop the turn that runs what the first Stop left.
       const now = Date.parse(this.#d.clock.now());
       const last = state.stopped;
       if (last?.turn === state.turns && (!last.followOn || now - last.at < STOP_REPEAT_MS)) return;
       state.stopped = { turn: state.turns, at: now, followOn: false };
-      // Messages queued behind the turn stay: they go out together as the next turn.
+      // Messages queued behind the turn stay: they go out together as the next turn. Handoff
+      // requests go: Stop is how the user takes one back.
+      const handoffTurn = state.handoffTurn;
+      const queued = state.pending.length;
+      state.pending = state.pending.filter((m) => !isManualHandoff(m));
+      const cancelled = handoffTurn || state.pending.length < queued;
       await this.#interruptTurn(agentId, state, 'The user interrupted the turn.');
-      await this.#notice(agentId, state, 'Interrupted.');
+      await this.#notice(
+        agentId,
+        state,
+        handoffTurn
+          ? 'Handoff cancelled.'
+          : cancelled
+            ? 'Interrupted. Handoff cancelled.'
+            : 'Interrupted.',
+      );
     }
   }
 
@@ -982,6 +1008,7 @@ export class SessionManager {
         try {
           // A message arriving from here on waits for the next turn.
           const handoffMessages = handoff ? takeTurn(state.pending) : [];
+          state.handoffTurn = handoff !== undefined;
           const request = handoffMessages[0];
           if (handoff && request) {
             if (!handoff.manual) {
@@ -1048,6 +1075,7 @@ export class SessionManager {
           slots.release();
           state.phase = 'idle';
           state.takesMessages = false;
+          state.handoffTurn = false;
           state.afterResult = false;
         }
         await this.#afterTurn(agentId, state, outcome, handoff).catch((err: unknown) => {
