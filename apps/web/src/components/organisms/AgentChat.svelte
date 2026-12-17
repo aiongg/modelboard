@@ -2,7 +2,7 @@
   import Gauge from '@lucide/svelte/icons/gauge';
   import ForkIcon from '../atoms/ForkIcon.svelte';
   import X from '@lucide/svelte/icons/x';
-  import type { EntryId, MessageId, PermissionRequestId } from '@modelboard/shared';
+  import type { Effort, EntryId, MessageId, PermissionRequestId } from '@modelboard/shared';
   import { tick, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { whenVisible } from '../../lib/actions/visible.ts';
@@ -353,7 +353,7 @@
     models={chat.models}
     blocked={chat.configBlocked}
     resetTo={chat.run.resetTo}
-    onChange={(patch) => {
+    onChange={(patch: { model?: string; effort?: Effort }) => {
       actions.onChooseRun({ ...chat.run.shown, ...patch });
     }}
   />
