@@ -21,6 +21,7 @@ import {
   OPEN_SUBTASK_TOOL,
   QUESTION_ANSWERS_PROTOCOL,
   WORKER_PROTOCOL_VERSION,
+  MESSAGE_CONFIG_PROTOCOL,
   WorkerHandoffReply,
   WorkerLiveResponse,
   workerPaths,
@@ -313,6 +314,10 @@ export class WorkerSupervisor implements LinkCommands {
         );
       }
       try {
+        // Workers of earlier releases ignore a message's config: they apply it at once.
+        if (input.config && link.hello.protocolVersion < MESSAGE_CONFIG_PROTOCOL) {
+          await this.#command(link, workerPaths.config(), input.config);
+        }
         // Workers of earlier releases take an agent's message into the running turn only so.
         await this.#command(link, workerPaths.messages(), {
           ...(await this.#withSenderTitle(link, input)),

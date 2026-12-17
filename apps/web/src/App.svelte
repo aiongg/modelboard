@@ -106,6 +106,7 @@
     SavedUsageInput,
     SavedDevicePref,
     SavedMessage,
+    SavedRunChoice,
     SavedOps,
     SavedTaskWrite,
     SavedTimestamp,
@@ -157,6 +158,7 @@
     {
       drafts: createLocalKeyedStorage('draft', z.string()),
       draftAttachments: createLocalKeyedStorage('draft-attachments', SavedAttachments),
+      runChoices: createLocalKeyedStorage('run-choice', SavedRunChoice),
       outbox: createLocalKeyedStorage('outbox', SavedMessage),
       seen: createLocalKeyedStorage('seen', SavedTimestamp),
     },

@@ -206,6 +206,11 @@ interface PendingMessage {
    * like any message; messages after it wait for the next turn.
    */
   handoff?: { manual: false; notAfter: number } | { manual: true };
+  /**
+   * The user changed the model or effort with this message: it never goes into a running turn,
+   * and starts a turn of its own, which applies the change first.
+   */
+  config?: InternalConfigInput;
 }
 
 /** An automatic handoff request waiting for its turn. */
@@ -213,11 +218,13 @@ const isAutomaticHandoff = (m: PendingMessage): boolean => m.handoff?.manual ===
 
 /**
  * Takes the messages of the next turn: a handoff request alone, otherwise the messages before
- * the next handoff request.
+ * the next handoff request or config change.
  */
 const takeTurn = (pending: PendingMessage[]): PendingMessage[] => {
   if (pending[0]?.handoff) return pending.splice(0, 1);
-  const next = pending.findIndex((m) => m.handoff !== undefined);
+  const next = pending.findIndex(
+    (m, i) => m.handoff !== undefined || (i > 0 && m.config !== undefined),
+  );
   return pending.splice(0, next < 0 ? pending.length : next);
 };
 
@@ -358,7 +365,8 @@ export class SessionManager {
 
   async sendMessage(agentId: AgentId, input: InternalMessageInput): Promise<void> {
     const agent = await this.#d.records.get(agentId);
-    const state = this.#state(agentId, agent);
+    // A worker starting for the message knows the config the change came from.
+    const state = this.#state(agentId, input.config?.before ?? agent);
     const received = state.receiving.then(() => this.#receive(agent, state, input));
     state.receiving = received.catch(() => undefined);
     await received;
@@ -391,7 +399,7 @@ export class SessionManager {
     let intoTurn: boolean;
     try {
       await this.#ready(agent.id, state);
-      intoTurn = input.handoff !== true && this.#takesNow(state);
+      intoTurn = input.handoff !== true && input.config === undefined && this.#takesNow(state);
       await records.writeMark(agent.id, intoTurn ? awaitingStep(mark) : mark);
     } catch (err) {
       // Not stored: a retry must go through.
@@ -415,6 +423,7 @@ export class SessionManager {
             ),
             titleText: input.titleText ?? (input.text === '' ? titles.join('\n') : input.text),
             ...(quoted && { hops: quoted.hops }),
+            ...(input.config && { config: input.config }),
           };
     if (await this.#sendMidTurn(agent.id, state, message, mark, intoTurn)) {
       return;
@@ -440,7 +449,7 @@ export class SessionManager {
     const takes = (): boolean => this.#takesNow(state) && state.live === live;
     const { records, logger } = this.#d;
     // Messages waiting for the next turn keep their order ahead of this one.
-    if (live === null || message.handoff || !takes()) {
+    if (live === null || message.handoff || message.config || !takes()) {
       if (written) await records.updateMark(agentId, mark);
       return false;
     }
@@ -951,6 +960,9 @@ export class SessionManager {
         state.turns++;
         state.unprompted = false;
         state.limitHit = null;
+        // The turn of a message that changed the model or effort runs on the new ones.
+        const config = state.pending[0]?.config;
+        if (config) await this.#applyConfig(agentId, state, config);
         if (state.live) await this.#checkLive(agentId, state);
         if (state.restartAfterTurn) {
           state.restartAfterTurn = false;

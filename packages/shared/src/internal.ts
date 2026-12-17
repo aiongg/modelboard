@@ -99,30 +99,6 @@ export const TranscriptEndQuery = z.object({
 });
 export type TranscriptEndQuery = z.infer<typeof TranscriptEndQuery>;
 
-/**
- * POST /internal/agents/:id/messages. A pickup's first message may be empty. `handoff`: a
- * handoff request the user asked for, `text` its instruction; it runs as a turn of its own.
- * Workers on earlier releases ignore the field and run the instruction as a plain message.
- * `titleText`: what an untitled agent is titled from instead of `text`; '' for none (a task
- * packet, when the owner's own message follows).
- */
-export const InternalMessageInput = MessageFields.extend({
-  source: MessageSource,
-  pickup: PickupSnapshot.optional(),
-  handoff: z.boolean().optional(),
-  titleText: z.string().max(MESSAGE_TEXT_MAX).optional(),
-  /**
-   * May go into a running turn though another agent sent it. Workers take every message into the
-   * running turn; those of earlier releases did so for an agent's message only with this flag,
-   * and the host sets it for them.
-   */
-  midTurn: z.boolean().optional(),
-}).refine((input) => messageHasContent(input) || input.pickup !== undefined, {
-  error: 'A message needs text or an attachment',
-});
-export type InternalMessageInput = z.infer<typeof InternalMessageInput>;
-
-/** POST /internal/agents/:id/permissions/:requestId */
 const RunSettingsInput = z.object({
   model: ModelId,
   effort: Effort,
@@ -144,6 +120,34 @@ export const InternalConfigInput = z.object({
 });
 export type InternalConfigInput = z.infer<typeof InternalConfigInput>;
 
+/**
+ * POST /internal/agents/:id/messages. A pickup's first message may be empty. `handoff`: a
+ * handoff request the user asked for, `text` its instruction; it runs as a turn of its own.
+ * Workers on earlier releases ignore the field and run the instruction as a plain message.
+ * `titleText`: what an untitled agent is titled from instead of `text`; '' for none (a task
+ * packet, when the owner's own message follows).
+ * `config`: the user changed the model or effort with this message; the api has written the
+ * agent row. The message waits for a turn of its own, which applies the change as it starts.
+ * Workers on earlier releases ignore the field; the host reloads their config first.
+ */
+export const InternalMessageInput = MessageFields.extend({
+  source: MessageSource,
+  pickup: PickupSnapshot.optional(),
+  handoff: z.boolean().optional(),
+  titleText: z.string().max(MESSAGE_TEXT_MAX).optional(),
+  /**
+   * May go into a running turn though another agent sent it. Workers take every message into the
+   * running turn; those of earlier releases did so for an agent's message only with this flag,
+   * and the host sets it for them.
+   */
+  midTurn: z.boolean().optional(),
+  config: InternalConfigInput.optional(),
+}).refine((input) => messageHasContent(input) || input.pickup !== undefined, {
+  error: 'A message needs text or an attachment',
+});
+export type InternalMessageInput = z.infer<typeof InternalMessageInput>;
+
+/** POST /internal/agents/:id/permissions/:requestId */
 export const InternalPermissionInput = PermissionDecisionInput.extend({
   /** The owner answered the request's ask (same id); its answer is stored with the ask. */
   fromAsk: z.boolean().optional(),

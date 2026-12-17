@@ -679,11 +679,14 @@ const EMPTY_MESSAGE = { error: 'A message needs text or an attachment' };
  * sends the handoff instruction in place of the text and attachments, which may be empty.
  * While the agent waits on a pickup (`Agent.pendingPickup`), the message carries the old chat's
  * context; `continuePickup` lets it be empty. An empty one to an agent that no longer waits is a
- * repeat and sends nothing.
+ * repeat and sends nothing. `model` and `effort`: the owner changed them for this message; its
+ * turn runs on them, and a turn already running keeps its own.
  */
 export const SendMessageInput = MessageFields.extend({
   handoff: z.boolean().optional(),
   continuePickup: z.boolean().optional(),
+  model: ModelId.optional(),
+  effort: Effort.optional(),
 }).refine(
   (input) => input.handoff === true || input.continuePickup === true || messageHasContent(input),
   EMPTY_MESSAGE,

@@ -1,3 +1,4 @@
+import type { RunChoice } from '../core/runChoice.ts';
 import {
   EMPTY_USAGE,
   newAgentId,
@@ -86,6 +87,7 @@ const pickupFixture = () => {
   const storage = {
     drafts: memory<string>(),
     draftAttachments: memory<readonly MessageAttachment[]>(),
+    runChoices: memory<RunChoice>(),
     outbox: memory<StoredMessage>(),
     seen: memory<Timestamp>(),
   };
@@ -350,6 +352,7 @@ it('is live only after a snapshot fetched since its stream last opened', async (
   const agents = new AgentsStore({} as AgentGateway, {
     drafts: memory<string>(),
     draftAttachments: memory<readonly MessageAttachment[]>(),
+    runChoices: memory<RunChoice>(),
     outbox: memory<StoredMessage>(),
     seen: memory<Timestamp>(),
   });

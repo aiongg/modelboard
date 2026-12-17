@@ -1,3 +1,4 @@
+import type { RunChoice } from '../core/runChoice.ts';
 import {
   MESSAGE_ATTACHMENTS_MAX,
   newAgentId,
@@ -25,6 +26,7 @@ it('keeps drafts and unsent messages across a reload, and sends with the same id
   const storage = {
     drafts: memory<string>(),
     draftAttachments: memory<readonly MessageAttachment[]>(),
+    runChoices: memory<RunChoice>(),
     outbox: memory<StoredMessage>(),
     seen: memory<Timestamp>(),
   };
@@ -43,11 +45,47 @@ it('keeps drafts and unsent messages across a reload, and sends with the same id
   expect(storage.outbox.loadAll()).toEqual([]);
 });
 
+it('keeps a model choice across a reload and sends it with the next message only', async () => {
+  const storage = {
+    drafts: memory<string>(),
+    draftAttachments: memory<readonly MessageAttachment[]>(),
+    runChoices: memory<RunChoice>(),
+    outbox: memory<StoredMessage>(),
+    seen: memory<Timestamp>(),
+  };
+  const agentId = newAgentId();
+  const agent = {
+    id: agentId,
+    projectId: newProjectId(),
+    model: 'opus',
+    effort: 'high',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  } as unknown as Agent;
+  const sendMessage = vi.fn<AgentGateway['sendMessage']>(() => Promise.resolve());
+  const before = new AgentsStore({ sendMessage } as unknown as AgentGateway, storage);
+  before.upsert(agent);
+  before.chooseRun(agentId, { model: 'sonnet', effort: 'high' });
+
+  const after = new AgentsStore({ sendMessage } as unknown as AgentGateway, storage);
+  after.upsert(agent);
+  expect(after.runChoices.get(agentId)).toEqual({ model: 'sonnet', effort: 'high' });
+  after.send(agentId, 'on sonnet');
+  after.send(agentId, 'next');
+  await vi.waitFor(() => {
+    expect(sendMessage).toHaveBeenCalledTimes(2);
+  });
+  expect(sendMessage.mock.calls[0]?.[1]).toMatchObject({ model: 'sonnet', effort: 'high' });
+  expect(sendMessage.mock.calls[1]?.[1]).not.toHaveProperty('model');
+  expect(after.runChoices.has(agentId)).toBe(false);
+  expect(storage.runChoices.loadAll()).toEqual([]);
+});
+
 it('leaves a message another write delivers to that write after a reload', async () => {
   const sendMessage = vi.fn<AgentGateway['sendMessage']>(() => Promise.resolve());
   const store = new AgentsStore({ sendMessage } as unknown as AgentGateway, {
     drafts: memory<string>(),
     draftAttachments: memory<readonly MessageAttachment[]>(),
+    runChoices: memory<RunChoice>(),
     outbox: memory<StoredMessage>(),
     seen: memory<Timestamp>(),
   });
@@ -76,6 +114,7 @@ it.each(['host_unavailable', 'machine_unavailable'])(
     const store = new AgentsStore({ listEntries } as unknown as AgentGateway, {
       drafts: memory<string>(),
       draftAttachments: memory<readonly MessageAttachment[]>(),
+      runChoices: memory<RunChoice>(),
       outbox: memory<StoredMessage>(),
       seen: memory<Timestamp>(),
     });
@@ -98,6 +137,7 @@ it('loads a chat whose load failed again when its project resyncs', async () => 
   const store = new AgentsStore({ listEntries } as unknown as AgentGateway, {
     drafts: memory<string>(),
     draftAttachments: memory<readonly MessageAttachment[]>(),
+    runChoices: memory<RunChoice>(),
     outbox: memory<StoredMessage>(),
     seen: memory<Timestamp>(),
   });
@@ -124,6 +164,7 @@ it('shows other load errors without retrying', async () => {
   const store = new AgentsStore({ listEntries } as unknown as AgentGateway, {
     drafts: memory<string>(),
     draftAttachments: memory<readonly MessageAttachment[]>(),
+    runChoices: memory<RunChoice>(),
     outbox: memory<StoredMessage>(),
     seen: memory<Timestamp>(),
   });
@@ -137,6 +178,7 @@ it('keeps attached items in the draft across a reload and sends them with the me
   const storage = {
     drafts: memory<string>(),
     draftAttachments: memory<readonly MessageAttachment[]>(),
+    runChoices: memory<RunChoice>(),
     outbox: memory<StoredMessage>(),
     seen: memory<Timestamp>(),
   };
@@ -174,6 +216,7 @@ it('clears a failed load once the chat loads', async () => {
   const storage = {
     drafts: memory<string>(),
     draftAttachments: memory<readonly MessageAttachment[]>(),
+    runChoices: memory<RunChoice>(),
     outbox: memory<StoredMessage>(),
     seen: memory<Timestamp>(),
   };
@@ -193,6 +236,7 @@ it('sends a message again after a reload when it failed for a passing reason', a
   const storage = {
     drafts: memory<string>(),
     draftAttachments: memory<readonly MessageAttachment[]>(),
+    runChoices: memory<RunChoice>(),
     outbox: memory<StoredMessage>(),
     seen: memory<Timestamp>(),
   };
@@ -219,6 +263,7 @@ it('applies streamed text once per frame and keeps no thinking text', async () =
   const store = new AgentsStore({} as unknown as AgentGateway, {
     drafts: memory<string>(),
     draftAttachments: memory<readonly MessageAttachment[]>(),
+    runChoices: memory<RunChoice>(),
     outbox: memory<StoredMessage>(),
     seen: memory<Timestamp>(),
   });
@@ -241,6 +286,7 @@ it('tells its owner of each message written to a chat', () => {
     {
       drafts: memory<string>(),
       draftAttachments: memory<readonly MessageAttachment[]>(),
+      runChoices: memory<RunChoice>(),
       outbox: memory<StoredMessage>(),
       seen: memory<Timestamp>(),
     },
