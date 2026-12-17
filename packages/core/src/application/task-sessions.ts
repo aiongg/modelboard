@@ -2,11 +2,13 @@ import {
   AGENT_TITLE_MAX,
   AgentId,
   DEFAULT_AGENT_TITLE,
+  DEFAULT_TASK_TITLES,
   HandoffData,
   liveSessionOf,
   partTitle,
   newTaskEventId,
   TASK_JOURNAL_PAGE,
+  TASK_TITLE_MAX,
   taskKey,
 } from '@modelboard/shared';
 import type {
@@ -606,6 +608,16 @@ export const makeTaskSessionUseCases = ({
           [task.projectId, { type: 'agent.upserted', agent: updated }],
           [task.projectId, { type: 'task.event', event }],
         ];
+        // A chat titled before it joined (its title raced "Make a task") names the task now: the
+        // host renames only a chat's task, and this chat had none then.
+        if (agent.title !== DEFAULT_AGENT_TITLE && DEFAULT_TASK_TITLES.includes(task.title)) {
+          const titled = await r.tasks.setTitleIfDefault(
+            id,
+            agent.title.slice(0, TASK_TITLE_MAX),
+            now,
+          );
+          if (titled) out.push([task.projectId, { type: 'task.upserted', task: titled }]);
+        }
         // The chat's board tile becomes the task's: the chat row is gone from the feed.
         const current = await r.boardSlots.list();
         let slots: BoardSlot[] | null = null;

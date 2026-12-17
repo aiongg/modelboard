@@ -1,6 +1,8 @@
 import {
   catchupHead,
   byRecentActivity,
+  DEFAULT_AGENT_TITLE,
+  DEFAULT_TASK_TITLE,
   isTaskUnread,
   newAgentId,
   newItemId,
@@ -354,10 +356,15 @@ export class TasksStore {
 
   /**
    * Makes the chat a task of its project, titled like it, with the chat as its first session.
+   * A chat not yet titled gives the default task title, which its generated title replaces.
    * Returns the task's id; the task and the move show at once.
    */
   makeTask(agent: Pick<FeedAgent, 'id' | 'projectId' | 'title'>): TaskId {
-    const title = agent.title.trim().slice(0, TASK_TITLE_MAX) || 'Untitled';
+    const chatTitle = agent.title.trim();
+    const title =
+      chatTitle === '' || chatTitle === DEFAULT_AGENT_TITLE
+        ? DEFAULT_TASK_TITLE
+        : chatTitle.slice(0, TASK_TITLE_MAX);
     const taskId = this.create(agent.projectId, title);
     this.#deps.writes.push({ kind: 'adopt', taskId, agentId: agent.id });
     return taskId;
