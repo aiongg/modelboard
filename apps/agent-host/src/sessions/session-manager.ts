@@ -52,7 +52,7 @@ import type {
   RuntimeSession,
   TurnResultContent,
 } from '../runtime/agent-runtime.ts';
-import { openSubtaskKey } from './open-subtask.ts';
+import { openSubtaskKey, remindedBefore } from './open-subtask.ts';
 import type { AgentRecords, UserMessageMark } from './agent-records.ts';
 import { messageBlockStarts } from '../runtime/agent-runtime.ts';
 import { SessionFileIndex } from '../runtime/session-file.ts';
@@ -1345,7 +1345,12 @@ export class SessionManager {
     // A session on a task reports its turns to the host, and the project's local hooks (an
     // issue tracker's prompts and stop checks) stay out of it.
     const protocol =
-      agent.taskId === null ? null : new TurnProtocol(() => this.#openSubtask(agentId));
+      agent.taskId === null
+        ? null
+        : new TurnProtocol(
+            () => this.#openSubtask(agentId),
+            () => remindedBefore(this.#d.repos, this.#d.logger, agentId),
+          );
     state.protocol = protocol;
     const localSettings = protocol === null ? null : await readLocalSettings(project.path);
     const session = runtime.openSession(

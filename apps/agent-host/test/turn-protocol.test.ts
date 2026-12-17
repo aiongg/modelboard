@@ -115,16 +115,34 @@ describe('TurnProtocol close reminder', () => {
   };
   const reminded = { block: true, reason: closeReminder('MB-40.39') };
 
-  it('holds a sub-task turn that ends with its task open once, then lets it end', async () => {
-    const { p } = subtask();
+  it('holds the first sub-task turn that ends with its task open, and no later one', async () => {
+    const { p, checks } = subtask();
     expect(await p.checkStop(stop('Merged and deployed.'))).toEqual(reminded);
     expect(await p.checkStop({ ...stop('Waiting on the owner.'), stopHookActive: true })).toEqual({
       block: false,
     });
     expect(p.finish(ok)).toMatchObject({ ended: 'none', lastText: 'Waiting on the owner.' });
-    // The next turn gets its own reminder.
+    p.start('2026-12-13T10:05:00.000Z' as Timestamp, true);
+    expect(await p.checkStop(stop())).toEqual({ block: false });
+    expect(checks()).toBe(1);
+  });
+
+  it('reminds after a turn the task did not need it, and not when reminded before', async () => {
+    let key: string | null = null;
+    const p = new TurnProtocol(() => Promise.resolve(key));
+    p.start(at, true);
+    expect(await p.checkStop(stop())).toEqual({ block: false });
+    p.finish(ok);
+    key = 'MB-40.39';
     p.start('2026-12-13T10:05:00.000Z' as Timestamp, true);
     expect(await p.checkStop(stop())).toEqual(reminded);
+
+    const restarted = new TurnProtocol(
+      () => Promise.resolve('MB-40.39'),
+      () => Promise.resolve(true),
+    );
+    restarted.start(at, true);
+    expect(await restarted.checkStop(stop())).toEqual({ block: false });
   });
 
   it('lets the turn end when it closed, handed off or asked, or work still runs', async () => {

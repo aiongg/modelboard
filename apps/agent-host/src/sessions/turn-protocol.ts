@@ -48,7 +48,16 @@ export type StopVerdict = { block: false } | { block: true; reason: string };
  */
 export type OpenSubtaskCheck = () => Promise<string | null>;
 
-/** The one reminder a sub-task session gets when it ends a turn with its task still open. */
+/**
+ * Whether the session got its close reminder before, under an earlier worker: workers restart
+ * across deploys while the session stays the same.
+ */
+export type RemindedCheck = () => Promise<boolean>;
+
+/**
+ * The reminder a sub-task session gets, once, the first time it ends a turn with its task still
+ * open. Later reminders mostly bought a turn repeating what the session waits on.
+ */
 export const closeReminder = (key: string): string =>
   `Your task ${key} is still open. If its work is done, close it with ${TASK_TOOL_NAMES.close} ` +
   '(summary with the evidence). If you are waiting on something, say on what in one line.';
@@ -73,13 +82,18 @@ export class TurnProtocol {
   #limit: { resetsAt: Timestamp | null } | null = null;
   /** The turn ended with background work running: the session goes on. */
   #paused = false;
-  /** The turn got its reminder to close the task. */
-  #reminded = false;
+  /** The session got its reminder to close the task; null until `remindedBefore` answers. */
+  #reminded: boolean | null = null;
   readonly #openSubtask: OpenSubtaskCheck | null;
+  readonly #remindedBefore: RemindedCheck;
 
   /** `openSubtask`: null for sessions that are never reminded to close their task. */
-  constructor(openSubtask: OpenSubtaskCheck | null = null) {
+  constructor(
+    openSubtask: OpenSubtaskCheck | null = null,
+    remindedBefore: RemindedCheck = () => Promise.resolve(false),
+  ) {
     this.#openSubtask = openSubtask;
+    this.#remindedBefore = remindedBefore;
   }
 
   /**
@@ -96,7 +110,6 @@ export class TurnProtocol {
     this.#lastText = null;
     this.#limit = null;
     this.#paused = false;
-    this.#reminded = false;
   }
 
   get running(): boolean {
@@ -123,9 +136,10 @@ export class TurnProtocol {
   }
 
   /**
-   * The Stop hook: notes whether the session goes on with background work. A sub-task's turn
-   * that ends with the task open and nothing under way is held once with `closeReminder`; a turn
-   * that closed, handed off or asked, or that was held already, ends.
+   * The Stop hook: notes whether the session goes on with background work. The first sub-task
+   * turn of the session that ends with the task open and nothing under way is held with
+   * `closeReminder`; a turn that closed, handed off or asked, or any turn after the reminder,
+   * ends.
    */
   async checkStop(check: StopCheck): Promise<StopVerdict> {
     if (check.lastAssistantMessage !== null) this.noteText(check.lastAssistantMessage);
@@ -134,7 +148,7 @@ export class TurnProtocol {
     this.#paused = check.wakingWork && !ends;
     if (
       this.#openSubtask === null ||
-      this.#reminded ||
+      this.#reminded === true ||
       check.stopHookActive === true ||
       ends ||
       this.#calls.includes('ask') ||
@@ -143,9 +157,12 @@ export class TurnProtocol {
     ) {
       return { block: false };
     }
-    this.#reminded = true;
+    this.#reminded ??= await this.#remindedBefore();
+    if (this.#reminded) return { block: false };
     const key = await this.#openSubtask();
-    return key === null ? { block: false } : { block: true, reason: closeReminder(key) };
+    if (key === null) return { block: false };
+    this.#reminded = true;
+    return { block: true, reason: closeReminder(key) };
   }
 
   /**
