@@ -66,7 +66,7 @@
           role={question.multiSelect ? 'group' : 'radiogroup'}
           aria-label={question.question}
         >
-          {#each question.options as option (option.label)}
+          {#each question.options as option, j (j)}
             {@const on = choice.picked.includes(option.label)}
             <button
               type="button"
@@ -80,7 +80,13 @@
             >
               <span class="mark">
                 <Icon
-                  icon={question.multiSelect ? (on ? SquareCheck : Square) : on ? CircleCheck : Circle}
+                  icon={question.multiSelect
+                    ? on
+                      ? SquareCheck
+                      : Square
+                    : on
+                      ? CircleCheck
+                      : Circle}
                   size={18}
                 />
               </span>
@@ -127,8 +133,7 @@
               autofocus={choice.other === ''}
               oninput={(event) => {
                 update(i, { ...choice, other: event.currentTarget.value });
-              }}
-            ></textarea>
+              }}></textarea>
           {/if}
         </div>
       {:else if decision === 'allowed' && answers?.[question.question] !== undefined}

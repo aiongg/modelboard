@@ -91,12 +91,13 @@ export const questionAnswers = (
 
 /** The choices kept in a draft, one per question; none chosen where the draft has nothing. */
 export const parseChoices = (draft: string, count: number): QuestionChoice[] => {
-  let saved: unknown = null;
-  try {
-    saved = draft === '' ? null : JSON.parse(draft);
-  } catch {
-    saved = null;
-  }
+  const saved = ((): unknown => {
+    try {
+      return draft === '' ? null : JSON.parse(draft);
+    } catch {
+      return null;
+    }
+  })();
   const list = Array.isArray(saved) ? saved : [];
   return Array.from({ length: count }, (_, i) => {
     const c: unknown = list[i];

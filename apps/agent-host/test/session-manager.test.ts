@@ -1045,7 +1045,9 @@ describe('SessionManager', () => {
     const agent = await t.newAgent();
     await t.send(agent.id, 'ask me');
     const session = await t.turnSent(0);
-    const input = { questions: [{ question: 'Which?', options: [{ label: 'a' }, { label: 'b' }] }] };
+    const input = {
+      questions: [{ question: 'Which?', options: [{ label: 'a' }, { label: 'b' }] }],
+    };
     const answer = session.spec.canUseTool({ ...ask('AskUserQuestion'), input });
     await t.statusIs(agent.id, 'awaiting_permission');
     const request = (await t.entriesOf(agent.id)).find((e) => e.kind === 'permission_request');
@@ -1071,12 +1073,14 @@ describe('SessionManager', () => {
     if (request?.kind !== 'permission_request') throw new Error('no request');
     expect(request).toMatchObject({ toolName: 'Bash', decision: 'pending' });
 
-    expect(t.manager.decidePermission(agent.id, 'nope' as PermissionRequestId, {
+    expect(
+      t.manager.decidePermission(agent.id, 'nope' as PermissionRequestId, {
         decision: 'allow',
-      })).toBe(
-      false,
+      }),
+    ).toBe(false);
+    expect(t.manager.decidePermission(agent.id, request.requestId, { decision: 'allow' })).toBe(
+      true,
     );
-    expect(t.manager.decidePermission(agent.id, request.requestId, { decision: 'allow' })).toBe(true);
     await expect(answer).resolves.toEqual({ behavior: 'allow' });
     await t.statusIs(agent.id, 'running');
     await vi.waitFor(async () => {

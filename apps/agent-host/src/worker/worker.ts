@@ -249,7 +249,9 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
       const requestId = parse(PermissionRequestId, decodeURIComponent(permission[1] ?? ''));
       const input = parse(InternalPermissionInput, await readJson(req));
       const { fromAsk, answer, ...decision } = input;
-      if (!manager.decidePermission(agentId, requestId, decision, fromAsk ? 'ask' : 'owner', answer)) {
+      if (
+        !manager.decidePermission(agentId, requestId, decision, fromAsk ? 'ask' : 'owner', answer)
+      ) {
         throw new NotFoundError('permission request', requestId);
       }
       accepted(res);
