@@ -249,6 +249,8 @@ export interface ProjectFilesData {
   textSearch(query: string, caseSensitive: boolean): Loadable<SearchFilesResponse>;
   /** Where an image's or PDF's bytes load from. */
   rawUrl(path: string): string;
+  /** Where the browser downloads any file from, as an attachment. */
+  downloadUrl(path: string): string;
   /** The working tree's git changes against `HEAD`; null until read. */
   readonly changes: DiffFilesResponse | null;
   /** One file's working-tree diff against `HEAD`. */

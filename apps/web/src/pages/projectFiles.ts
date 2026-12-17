@@ -20,6 +20,7 @@ export const projectFilesData = (files: FilesStore, diff: DiffStore): ProjectFil
   },
   textSearch: (query, caseSensitive) => files.textSearch(query, caseSensitive),
   rawUrl: (path) => files.rawUrl(path),
+  downloadUrl: (path) => files.downloadUrl(path),
   get changes() {
     return diff.changes;
   },

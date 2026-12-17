@@ -3,6 +3,7 @@
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import ArrowRight from '@lucide/svelte/icons/arrow-right';
   import Code from '@lucide/svelte/icons/code';
+  import Download from '@lucide/svelte/icons/download';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import Eye from '@lucide/svelte/icons/eye';
   import Icon from '../atoms/Icon.svelte';
@@ -24,6 +25,8 @@
     onOpenInNewWindow?: (() => void) | undefined;
     /** The path is a file, not a folder. */
     canOpenInNewWindow: boolean;
+    /** Where the file downloads from; null for a folder: no such row. */
+    downloadUrl: string | null;
   }
 
   let {
@@ -37,6 +40,7 @@
     onToggleSource,
     onOpenInNewWindow,
     canOpenInNewWindow,
+    downloadUrl,
   }: Props = $props();
 
   let open = $state(false);
@@ -120,7 +124,21 @@
           <Icon icon={AppWindow} size={16} /> Open in new window
         </button>
       {/if}
-      {#if !touch && !markdown && !onOpenInNewWindow}
+      {#if downloadUrl}
+        <!-- A plain link, so the browser's own download takes the bytes, iOS Safari included. -->
+        <a
+          class="item"
+          role="menuitem"
+          href={downloadUrl}
+          download
+          onclick={() => {
+            open = false;
+          }}
+        >
+          <Icon icon={Download} size={16} /> Download
+        </a>
+      {/if}
+      {#if !touch && !markdown && !onOpenInNewWindow && !downloadUrl}
         <p class="item none">No actions for this file</p>
       {/if}
     </div>
@@ -155,6 +173,7 @@
     font: inherit;
     font-size: var(--text-sm);
     text-align: left;
+    text-decoration: none;
     cursor: pointer;
   }
 

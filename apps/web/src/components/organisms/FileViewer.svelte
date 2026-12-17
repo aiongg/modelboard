@@ -394,6 +394,7 @@
     onToggleSource={() => (markdownSource = !markdownSource)}
     onOpenInNewWindow={onOpenInNewWindow ? openInNewWindow : undefined}
     canOpenInNewWindow={current?.kind === 'file'}
+    downloadUrl={current?.kind === 'file' ? files.downloadUrl(path) : null}
     {leading}
     {trailing}
     {dragHandle}

@@ -115,6 +115,8 @@ export const apiPaths = {
   projectBoard: (id: ProjectId) => `/api/projects/${id}/board`,
   projectFiles: (id: ProjectId, op: 'stat' | 'list' | 'content' | 'raw', path: string) =>
     `/api/projects/${id}/files/${op}?path=${encodeURIComponent(path)}`,
+  projectFileDownload: (id: ProjectId, path: string) =>
+    `/api/projects/${id}/files/raw?path=${encodeURIComponent(path)}&download=1`,
   projectUpload: (id: ProjectId, uploadId: UploadId, name: string) =>
     `/api/projects/${id}/uploads/${uploadId}?name=${encodeURIComponent(name)}`,
   projectDiff: (
@@ -431,6 +433,10 @@ export type CreateDirResponse = z.infer<typeof CreateDirResponse>;
  */
 export const FilePathQuery = z.object({ path: ProjectFilePath.default('') });
 export type FilePathQuery = z.infer<typeof FilePathQuery>;
+
+/** GET …/files/raw: `download=1` sends any file as an attachment, not only images and PDFs. */
+export const FileRawQuery = FilePathQuery.extend({ download: z.literal('1').optional() });
+export type FileRawQuery = z.infer<typeof FileRawQuery>;
 
 /** GET …/files/list: dirs first, then files, each by name. */
 export const ListFilesResponse = z.object({ entries: z.array(FileEntry) });

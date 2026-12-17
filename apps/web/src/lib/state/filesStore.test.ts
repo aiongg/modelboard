@@ -28,6 +28,7 @@ const fakeGateway = () => {
       return new Promise<SearchFilesResponse>(() => undefined);
     },
     rawUrl: (_projectId, path) => `/raw?path=${path}`,
+    downloadUrl: (_projectId, path) => `/raw?path=${path}&download=1`,
   };
   return {
     gateway,

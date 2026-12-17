@@ -182,6 +182,11 @@ export class FilesStore {
   rawUrl(path: string): string {
     return this.#gateway.rawUrl(this.projectId, path);
   }
+
+  /** Where the browser downloads any file from, as an attachment. */
+  downloadUrl(path: string): string {
+    return this.#gateway.downloadUrl(this.projectId, path);
+  }
 }
 
 /** One `FilesStore` per project, made on first use. */

@@ -381,6 +381,26 @@ describe('api', () => {
     const raw = await request(t.app).get(`${files}/raw`).query({ path: 'shot.png' }).expect(200);
     expect(raw.headers['content-type']).toBe('image/png');
     expect(raw.headers['x-content-type-options']).toBe('nosniff');
+    await request(t.app).get(`${files}/raw`).query({ path: 'loop/a.ts' }).expect(400);
+    const download = await request(t.app)
+      .get(`${files}/raw`)
+      .query({ path: 'loop/a.ts', download: '1' })
+      .buffer(true)
+      .parse((res, done) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => chunks.push(chunk));
+        res.on('end', () => {
+          done(null, Buffer.concat(chunks));
+        });
+      })
+      .expect(200);
+    expect((download.body as Buffer).toString()).toBe('const a = 1;\n');
+    expect(download.headers['content-type']).toBe('application/octet-stream');
+    expect(download.headers['content-disposition']).toBe(
+      `attachment; filename="a.ts"; filename*=UTF-8''a.ts`,
+    );
+    expect(download.headers['x-content-type-options']).toBe('nosniff');
+    await request(t.app).get(`${files}/raw`).query({ path: 'loop', download: '1' }).expect(400);
     const all = await request(t.app).get(`${files}/all`).expect(200);
     expect(all.body).toEqual({ paths: ['a.ts', 'shot.png'], truncated: false });
     await request(t.app).get(`${files}/content`).query({ path: '../x' }).expect(400);

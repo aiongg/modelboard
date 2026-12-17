@@ -27,4 +27,6 @@ export interface FileGateway {
   ): Promise<SearchFilesResponse>;
   /** Where the browser loads an image's or PDF's bytes from. */
   rawUrl(projectId: ProjectId, path: string): string;
+  /** Where the browser downloads any file from, as an attachment. */
+  downloadUrl(projectId: ProjectId, path: string): string;
 }

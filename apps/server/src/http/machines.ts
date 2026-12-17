@@ -70,7 +70,10 @@ export const passedResponseHeaders = (headers: IncomingHttpHeaders): OutgoingHtt
     .toLowerCase();
   if (!PASSIVE_TYPE.test(type)) {
     out['content-security-policy'] = SANDBOX_CSP;
-    out['content-disposition'] = 'attachment';
+    // A machine's own download keeps its file name.
+    const disposition = out['content-disposition'];
+    const named = typeof disposition === 'string' && /^attachment\s*;/i.test(disposition);
+    if (!named) out['content-disposition'] = 'attachment';
   } else if (type === 'application/pdf') {
     // Undefined: the hub's own header is removed.
     out['content-security-policy'] = undefined;
