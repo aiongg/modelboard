@@ -26,6 +26,8 @@ import * as agentRewinds from '../migrations/0032_agent_rewinds.ts';
 import * as agentHandoffTo from '../migrations/0034_agent_handoff_to.ts';
 import * as agentFreshStart from '../migrations/0035_agent_fresh_start.ts';
 import * as pickupTaskSessions from '../migrations/0036_pickup_task_sessions.ts';
+import * as dropLimitNotes from '../migrations/0037_drop_limit_notes.ts';
+import * as defaultTaskTitles from '../migrations/0038_default_task_titles.ts';
 
 /**
  * PostgreSQL's migrations. The baseline creates what SQLite's 0001-0008 end in; later migrations
@@ -59,4 +61,6 @@ export const postgresMigrations: Record<string, Migration> = {
   '0034_agent_handoff_to': agentHandoffTo,
   '0035_agent_fresh_start': agentFreshStart,
   '0036_pickup_task_sessions': pickupTaskSessions,
+  '0037_drop_limit_notes': dropLimitNotes,
+  '0038_default_task_titles': defaultTaskTitles,
 };

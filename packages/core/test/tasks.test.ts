@@ -692,6 +692,24 @@ describe('the review fixes', () => {
     expect(boardPublished).toEqual([{ type: 'board.slots', slots }]);
   });
 
+  it('a task made from a chat takes the chat’s title, before or after it joins', async () => {
+    const { agents, tasks } = t.deps.repos;
+    const now = new Date().toISOString() as Timestamp;
+    // Made while the chat was untitled, by a release that copied the agent's default title.
+    const legacy = await create(DEFAULT_AGENT_TITLE);
+    const untitled = await session(null, { title: DEFAULT_AGENT_TITLE });
+    await useCases.taskSessions.adopt(untitled, legacy.id, null);
+    expect((await tasks.findById(legacy.id))?.title).toBe(DEFAULT_AGENT_TITLE);
+    await agents.setTitleIfDefault(untitled, 'Stall bug', now);
+    await tasks.setTitleIfDefault(legacy.id, 'Stall bug', now);
+    expect((await tasks.findById(legacy.id))?.title).toBe('Stall bug');
+    // The chat's title arrived before "Make a task" reached the server.
+    const raced = await create(DEFAULT_TASK_TITLE);
+    const titled = await session(null, { title: 'Disk check' });
+    await useCases.taskSessions.adopt(titled, raced.id, null);
+    expect((await tasks.findById(raced.id))?.title).toBe('Disk check');
+  });
+
   it('opens a closed chat when it is adopted', async () => {
     const task = await create('Task');
     const chatId = await session(null);
