@@ -1,28 +1,6 @@
 /** Columns of the board's grid of slots. */
 export const BOARD_COLUMNS = 4;
 
-/** One dot of the task header's board map. */
-export interface BoardDot {
-  readonly index: number;
-  /** A pinned task or chat fills the slot. */
-  readonly filled: boolean;
-  /** The task or chat shown now. */
-  readonly current: boolean;
-}
-
-/** The board as rows of dots, up to the last filled slot or the current one. */
-export const boardDots = (filled: readonly number[], current: number | null): BoardDot[][] => {
-  const taken = new Set(filled);
-  const last = Math.max(-1, current ?? -1, ...filled);
-  const rows = Math.max(1, Math.ceil((last + 1) / BOARD_COLUMNS));
-  return Array.from({ length: rows }, (_, row) =>
-    Array.from({ length: BOARD_COLUMNS }, (_, column) => {
-      const index = row * BOARD_COLUMNS + column;
-      return { index, filled: taken.has(index), current: index === current };
-    }),
-  );
-};
-
 export type BoardDirection = 'left' | 'right' | 'up' | 'down';
 
 const rowOf = (index: number) => Math.floor(index / BOARD_COLUMNS);
