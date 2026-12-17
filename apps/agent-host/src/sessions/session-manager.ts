@@ -33,6 +33,7 @@ import type {
   InternalConfigInput,
   InternalMessageInput,
   MessageSource,
+  PermissionDecisionInput,
   PermissionRequestId,
   ProjectId,
   Timestamp,
@@ -59,11 +60,13 @@ import { joinPrompts, promptText, userPrompt } from './attachments.ts';
 import { findBackgroundTask } from './background-lookup.ts';
 import type { ProxiedMcpServer } from '../tools/mcp.ts';
 import { quotedAgentMessage } from '../tools/peer-text.ts';
+import { answersIn } from './permission-broker.ts';
 import type { PermissionBroker, SettledBy } from './permission-broker.ts';
 import { anchorAtEnd } from './session-files.ts';
 import { readLocalSettings } from '../runtime/local-settings.ts';
 import {
   approvalAsk,
+  answeredAsk,
   questionAnswers,
   questionAsk,
   settledAnswer,
@@ -790,12 +793,11 @@ export class SessionManager {
   decidePermission(
     agentId: AgentId,
     requestId: PermissionRequestId,
-    decision: 'allow' | 'deny',
-    message?: string,
+    decision: PermissionDecisionInput,
     via: 'owner' | 'ask' = 'owner',
     answer?: AskAnswer,
   ): boolean {
-    return this.#d.broker.decide(agentId, requestId, decision, message, via, answer);
+    return this.#d.broker.decide(agentId, requestId, decision, via, answer);
   }
 
   /** True while the agent has a turn, queued messages or an open session. */
@@ -1388,8 +1390,8 @@ export class SessionManager {
 
   /**
    * A permission request or `AskUserQuestion` call of a session on a task: shown as before, and
-   * also as an ask on the task, whose answer settles it (by the same id). A question's answer
-   * goes to the model as the tool's answers.
+   * also as an ask on the task, whose answer settles it (by the same id). A question's answers,
+   * given in the chat or through the ask, go to the model as the tool's answers.
    */
   async #taskPermission(agentId: AgentId, ask: PermissionAsk): Promise<PermissionAnswer> {
     const requestId = randomUUID() as PermissionRequestId;
@@ -1397,27 +1399,34 @@ export class SessionManager {
     const questions = ask.toolName === 'AskUserQuestion' ? userQuestions(ask.input) : null;
     const content: AskContent = questions === null ? approvalAsk(ask) : questionAsk(questions);
     this.#signal(agentId, { kind: 'ask_opened', askId, ...content });
-    const settled: { by: SettledBy; answer: AskAnswer | null } = { by: 'system', answer: null };
+    const settled: { by: SettledBy } = { by: 'system' };
     const answer = await this.#d.broker.request(agentId, ask, {
       anchor: this.#permissionAnchor(ask),
       requestId,
-      onSettle: (result, by, askAnswer) => {
+      ...(questions !== null && {
+        answersOf: (given: AskAnswer) => questionAnswers(questions, given),
+      }),
+      onSettle: (result, by) => {
         settled.by = by;
-        settled.answer = askAnswer ?? null;
         // Answered through the ask, the ask holds the answer already.
         if (by === 'ask') return;
+        const answers = result.behavior === 'allow' ? answersIn(result.updatedInput) : null;
         this.#signal(agentId, {
           kind: 'ask_settled',
           askId,
-          answer: settledAnswer(content.askKind, result),
+          answer:
+            questions !== null && answers !== null
+              ? answeredAsk(questions, answers)
+              : settledAnswer(content.askKind, result),
           by,
         });
       },
     });
-    // A question settled in the permission prompt keeps the prompt's own result.
-    if (questions === null || answer.behavior === 'deny' || settled.by !== 'ask') return answer;
-    // A worker on a machine gets the answer with the decision; it has no copy of the ask.
-    const given = settled.answer ?? (await this.#d.repos.asks.findById(askId))?.answer ?? null;
+    // A bare allow in the permission prompt keeps the prompt's own result.
+    if (questions === null || answer.behavior === 'deny' || answer.updatedInput) return answer;
+    if (settled.by !== 'ask') return answer;
+    // A hub of an earlier release sends no answer with the decision: read the ask's.
+    const given = (await this.#d.repos.asks.findById(askId))?.answer ?? null;
     if (!given) {
       return { behavior: 'deny', message: 'The owner closed the question without answering it.' };
     }

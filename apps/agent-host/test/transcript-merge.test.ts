@@ -152,6 +152,7 @@ describe('mergeTranscript', () => {
             title: null,
             reason: null,
             decision: 'allowed',
+            answers: null,
           },
           'toolu_1',
           2,

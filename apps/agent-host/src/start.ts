@@ -261,8 +261,8 @@ export const startAgentHost = async (
     startTaskSession: async (taskId, { handoffFrom, ...next }) => {
       await supervisor.startTaskSession(taskId, { ...next, handoffFrom }, handoffFrom);
     },
-    decidePermission: (agentId, requestId, { decision, message, answer }) =>
-      supervisor.decidePermission(agentId, requestId, decision, message, true, answer),
+    decidePermission: (agentId, requestId, input) =>
+      supervisor.decidePermission(agentId, requestId, { ...input, fromAsk: true }),
     clock: systemClock,
     logger,
   });

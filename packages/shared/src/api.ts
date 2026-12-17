@@ -739,10 +739,21 @@ export type RewindAgentInput = z.infer<typeof RewindAgentInput>;
 export const RewindAgentResponse = z.object({ agent: Agent });
 export type RewindAgentResponse = z.infer<typeof RewindAgentResponse>;
 
-/** POST /api/agents/:id/permissions/:requestId → 202 */
+/**
+ * The owner's answers to an `AskUserQuestion` call, by question text: the chosen option's label,
+ * several labels joined with ", ", or the text typed as "Other".
+ */
+export const QuestionAnswers = z.record(z.string().max(10_000), z.string().max(10_000));
+export type QuestionAnswers = z.infer<typeof QuestionAnswers>;
+
+/**
+ * POST /api/agents/:id/permissions/:requestId → 202. `answers` goes with allowing an
+ * `AskUserQuestion` call: the model reads them as the owner's answers.
+ */
 export const PermissionDecisionInput = z.object({
   decision: z.enum(['allow', 'deny']),
   message: z.string().max(10_000).optional(),
+  answers: QuestionAnswers.optional(),
 });
 export type PermissionDecisionInput = z.infer<typeof PermissionDecisionInput>;
 

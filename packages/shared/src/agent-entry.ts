@@ -173,6 +173,8 @@ export const PermissionRequestEntry = EntryBase.extend({
   title: z.string().nullable(),
   reason: z.string().nullable(),
   decision: z.enum(PERMISSION_DECISIONS),
+  /** The owner's answers to an `AskUserQuestion` call, by question text; null for other tools. */
+  answers: z.record(z.string(), z.string()).nullable().default(null),
 });
 
 export const TurnResultEntry = EntryBase.extend({

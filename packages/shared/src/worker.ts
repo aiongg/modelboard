@@ -12,7 +12,7 @@ import { AskAnswer, AskOption, StallReason, TurnEndKind } from './task.ts';
  * field or message type never changes the meaning of an existing one, and both sides ignore
  * what they do not know.
  */
-export const WORKER_PROTOCOL_VERSION = 6;
+export const WORKER_PROTOCOL_VERSION = 7;
 
 /**
  * The first protocol version whose workers on a machine in runner mode write task signals to the
@@ -76,6 +76,12 @@ export const TASK_SESSIONS_PROTOCOL = 4;
  * and send `task` messages (turn ends, stalls, asks). The host expects none from earlier ones.
  */
 export const TASK_SIGNALS_PROTOCOL = 5;
+
+/**
+ * The first protocol version whose workers take a permission decision's `answers` to an
+ * `AskUserQuestion` call. Earlier ones would let the call go on without them.
+ */
+export const QUESTION_ANSWERS_PROTOCOL = 7;
 
 export const workerPaths = {
   hello: () => '/worker/hello',

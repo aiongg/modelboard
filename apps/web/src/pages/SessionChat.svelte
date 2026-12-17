@@ -23,6 +23,7 @@
     getRouter,
     getSettingsStore,
     getTasksStore,
+    getTextDrafts,
     getUploadsStore,
   } from '../lib/state/context.ts';
   import {
@@ -61,6 +62,7 @@
   const uploads = getUploadsStore();
   const router = getRouter();
   const projects = getProjectsStore();
+  const drafts = getTextDrafts();
 
   const tasks = getTasksStore();
   const filesStores = getFilesStores();
@@ -99,6 +101,7 @@
       offline,
       senderTitle(agents, tasks, projects),
       (agent) => tasks.withAccountSwitches(agent),
+      drafts,
     ),
   );
 
@@ -170,6 +173,7 @@
         settings.loadQuotaFrom(quotaFrom.asked());
       },
       openForkedFrom,
+      drafts,
     ),
   );
 

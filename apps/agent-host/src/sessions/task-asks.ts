@@ -96,6 +96,26 @@ export const questionAnswers = (
   return Object.fromEntries(questions.map((q) => [q.question, text]));
 };
 
+/**
+ * The ask's answer for answers given in the chat: one question's chosen option, or its text;
+ * several questions as one text, a line each.
+ */
+export const answeredAsk = (
+  questions: readonly UserQuestion[],
+  answers: Readonly<Record<string, string>>,
+): AskAnswer => {
+  const [only] = questions;
+  if (questions.length === 1 && only) {
+    const reply = answers[only.question] ?? '';
+    const option = optionsOf(only).find((o) => o.label === reply);
+    return option
+      ? { optionId: option.id, text: '' }
+      : { optionId: null, text: reply.slice(0, TEXT_MAX) };
+  }
+  const text = questions.map((q) => `${q.question} ${answers[q.question] ?? '—'}`).join('\n');
+  return { optionId: null, text: text.slice(0, TEXT_MAX) };
+};
+
 /** The ask's answer that matches how the request was settled outside the ask. */
 export const settledAnswer = (kind: AskContent['askKind'], answer: PermissionAnswer): AskAnswer => {
   if (kind === 'approval') {

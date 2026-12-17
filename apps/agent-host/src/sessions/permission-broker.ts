@@ -1,5 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import type { AgentId, AskAnswer, EntryId, PermissionRequestId } from '@modelboard/shared';
+import { QuestionAnswers } from '@modelboard/shared';
+import type {
+  AgentId,
+  AskAnswer,
+  EntryId,
+  PermissionDecisionInput,
+  PermissionRequestId,
+} from '@modelboard/shared';
 import type { Logger } from 'pino';
 import type { PermissionAnswer, PermissionAsk } from '../runtime/agent-runtime.ts';
 import type { AgentRecords } from './agent-records.ts';
@@ -10,10 +17,11 @@ interface PermissionEntry {
   kind: 'permission_request';
   requestId: PermissionRequestId;
   toolName: string;
-  input: unknown;
+  input: Record<string, unknown>;
   title: string | null;
   reason: string | null;
   decision: 'pending' | 'allowed' | 'denied';
+  answers: QuestionAnswers | null;
 }
 
 /**
@@ -29,6 +37,8 @@ export interface RequestOptions {
   requestId?: PermissionRequestId;
   /** Called once, as the request is settled. */
   onSettle?: (answer: PermissionAnswer, by: SettledBy, askAnswer?: AskAnswer) => void;
+  /** For an `AskUserQuestion` call: its answers from the answer to the request's ask. */
+  answersOf?: (askAnswer: AskAnswer) => QuestionAnswers;
 }
 
 interface Pending {
@@ -36,6 +46,7 @@ interface Pending {
   entry: PermissionEntry;
   resolve: (answer: PermissionAnswer) => void;
   onSettle: RequestOptions['onSettle'];
+  answersOf: RequestOptions['answersOf'];
 }
 
 const DENIED_BY_USER = 'The user denied this action.';
@@ -69,9 +80,16 @@ export class PermissionBroker {
       title: ask.title,
       reason: ask.reason,
       decision: 'pending',
+      answers: null,
     };
     const answer = new Promise<PermissionAnswer>((resolve) => {
-      this.#pending.set(requestId, { agentId, entry, resolve, onSettle: options.onSettle });
+      this.#pending.set(requestId, {
+        agentId,
+        entry,
+        resolve,
+        onSettle: options.onSettle,
+        answersOf: options.answersOf,
+      });
     });
     const abort = (): void => {
       this.#settle(requestId, { behavior: 'deny', message: 'The turn was interrupted.' }, 'system');
@@ -85,21 +103,27 @@ export class PermissionBroker {
     });
   }
 
-  /** False when no such request is waiting for this agent. */
+  /**
+   * False when no such request is waiting for this agent. Allowing with answers (given, or
+   * read from the ask's answer) passes them to the tool as its input's `answers`.
+   */
   decide(
     agentId: AgentId,
     requestId: PermissionRequestId,
-    decision: 'allow' | 'deny',
-    message?: string,
+    { decision, message, answers }: PermissionDecisionInput,
     via: 'owner' | 'ask' = 'owner',
     askAnswer?: AskAnswer,
   ): boolean {
-    if (this.#pending.get(requestId)?.agentId !== agentId) return false;
+    const p = this.#pending.get(requestId);
+    if (p?.agentId !== agentId) return false;
+    const given = answers ?? (askAnswer && p.answersOf?.(askAnswer));
     this.#settle(
       requestId,
-      decision === 'allow'
-        ? { behavior: 'allow' }
-        : { behavior: 'deny', message: message ?? DENIED_BY_USER },
+      decision === 'deny'
+        ? { behavior: 'deny', message: message ?? DENIED_BY_USER }
+        : given === undefined
+          ? { behavior: 'allow' }
+          : { behavior: 'allow', updatedInput: { ...p.entry.input, answers: given } },
       via,
       askAnswer,
     );
@@ -130,7 +154,8 @@ export class PermissionBroker {
     const fail = (err: unknown): void => {
       this.#logger.error({ err, agentId: p.agentId, requestId }, 'recording a decision failed');
     };
-    this.#records.updateMark(p.agentId, { ...p.entry, decision }).catch(fail);
+    const answers = answer.behavior === 'allow' ? answersIn(answer.updatedInput) : null;
+    this.#records.updateMark(p.agentId, { ...p.entry, decision, answers }).catch(fail);
     if (!this.hasPending(p.agentId)) {
       this.#records
         .updateRuntime(p.agentId, (agent) =>
@@ -142,3 +167,9 @@ export class PermissionBroker {
     p.resolve(answer);
   }
 }
+
+/** The `answers` an allowed `AskUserQuestion` call goes on with; null when it has none. */
+export const answersIn = (input: Record<string, unknown> | undefined): QuestionAnswers | null => {
+  const parsed = QuestionAnswers.safeParse(input?.['answers']);
+  return parsed.success ? parsed.data : null;
+};

@@ -78,6 +78,7 @@ const permission = (id: string): AgentEntry => ({
   input: { command: 'rm -rf build' },
   title: null,
   reason: null,
+  answers: null,
   decision: 'pending',
 });
 
