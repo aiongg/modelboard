@@ -47,6 +47,11 @@ export const AgentTitle = z.string().trim().min(1).max(AGENT_TITLE_MAX);
 export const DEFAULT_AGENT_TITLE = 'New agent';
 /** A task started from a message, until its chat's generated title replaces it. */
 export const DEFAULT_TASK_TITLE = 'New task';
+/**
+ * Titles a chat's generated title replaces on its task: `DEFAULT_TASK_TITLE`, and the agent's
+ * default that "Make a task" copied from a chat not yet titled.
+ */
+export const DEFAULT_TASK_TITLES: readonly string[] = [DEFAULT_TASK_TITLE, DEFAULT_AGENT_TITLE];
 
 export const PICKUP_SUFFIX = ' (cont.)';
 
