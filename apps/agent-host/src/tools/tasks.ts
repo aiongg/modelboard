@@ -861,6 +861,27 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
       handler: ({ taskId: ref, text }) => answering(() => messageTask(ref, text)),
     }),
     defineHostTool({
+      ...TASK_SPECS.askAnswer,
+      handler: ({ askId, optionId, text }) =>
+        answering(async () => {
+          const ask = await deps.tasks.answerAsk(
+            askId,
+            { optionId: optionId ?? null, text },
+            agentId,
+            { hops: turnHops },
+          );
+          return ok({ askId: ask.id, answered: true });
+        }),
+    }),
+    defineHostTool({
+      ...TASK_SPECS.askEscalate,
+      handler: ({ askId, note }) =>
+        answering(async () => {
+          const ask = await deps.tasks.escalateAsk(askId, note, agentId);
+          return ok({ askId: ask.id, audience: ask.audience });
+        }),
+    }),
+    defineHostTool({
       ...OWNER_QUOTE_SPEC,
       handler: ({ agentId: target, taskId: ref, contains, note }) =>
         answering(async () => {
@@ -881,27 +902,6 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
           const outcome = await messageTask(ref, text, quote);
           if (outcome.isError === true) return outcome;
           return ok({ ...relayed, ...(JSON.parse(outcome.text) as object) });
-        }),
-    }),
-    defineHostTool({
-      ...TASK_SPECS.askAnswer,
-      handler: ({ askId, optionId, text }) =>
-        answering(async () => {
-          const ask = await deps.tasks.answerAsk(
-            askId,
-            { optionId: optionId ?? null, text },
-            agentId,
-            { hops: turnHops },
-          );
-          return ok({ askId: ask.id, answered: true });
-        }),
-    }),
-    defineHostTool({
-      ...TASK_SPECS.askEscalate,
-      handler: ({ askId, note }) =>
-        answering(async () => {
-          const ask = await deps.tasks.escalateAsk(askId, note, agentId);
-          return ok({ askId: ask.id, audience: ask.audience });
         }),
     }),
   ];
