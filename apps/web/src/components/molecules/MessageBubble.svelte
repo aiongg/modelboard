@@ -1,6 +1,7 @@
 <script lang="ts">
   import Undo2 from '@lucide/svelte/icons/undo-2';
   import ForkIcon from '../atoms/ForkIcon.svelte';
+  import { chipPictures } from '../../lib/core/lightbox.ts';
   import type { Delivery } from '../../lib/core/transcript.ts';
   import type { ItemChipView } from '../types.ts';
   import IconButton from '../atoms/IconButton.svelte';
@@ -41,6 +42,7 @@
     highlighted = false,
   }: Props = $props();
 
+  const pictures = $derived(chipPictures(attachments));
   const hasActions = $derived(onFork !== undefined || onRewind !== undefined);
 
   /** Without hover, a tap on the message shows its buttons. */
@@ -82,6 +84,7 @@
         <li>
           <AttachmentChip
             {chip}
+            {pictures}
             onOpen={onOpenItem &&
               (() => {
                 onOpenItem(chip);

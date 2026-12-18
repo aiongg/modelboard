@@ -30,6 +30,7 @@
   import Icon from '../atoms/Icon.svelte';
   import Spinner from '../atoms/Spinner.svelte';
   import AssistantText from '../molecules/AssistantText.svelte';
+  import type { LightboxImage } from '../../lib/core/lightbox.ts';
   import { isImagePath } from '../../lib/core/thumbnails.ts';
   import ImageLightbox from '../molecules/ImageLightbox.svelte';
   import ItemChip from '../molecules/ItemChip.svelte';
@@ -140,8 +141,8 @@
   let stuck = $state(true);
   let unseen = $state(false);
 
-  /** The image shown over the whole screen; null: none. */
-  let enlarged = $state<{ url: string; title: string } | null>(null);
+  /** The turn's images shown over the whole screen, from the one at `index`; null: none. */
+  let enlarged = $state<{ images: readonly LightboxImage[]; index: number } | null>(null);
   /** Picture URLs that failed to load: their resources show as chips. */
   const broken = new SvelteSet<string>();
   const showsImage = (chip: ItemChipView): chip is ItemChipView & { image: string } =>
@@ -399,14 +400,17 @@
     {@const others = chips.filter((chip) => !showsImage(chip))}
     {#if images.length > 0}
       <ul class="written images" aria-label="Images this turn added">
-        {#each images as chip (chip.itemId)}
+        {#each images as chip, index (chip.itemId)}
           <li>
             <button
               type="button"
               class="thumb"
               title={chip.title}
               onclick={() => {
-                enlarged = { url: chip.image, title: chip.title };
+                enlarged = {
+                  images: images.map(({ image, title }) => ({ url: image, title })),
+                  index,
+                };
               }}
             >
               <img
@@ -483,7 +487,8 @@
 {/snippet}
 
 <ImageLightbox
-  image={enlarged}
+  images={enlarged?.images ?? []}
+  index={enlarged?.index ?? null}
   onClose={() => {
     enlarged = null;
   }}

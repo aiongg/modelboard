@@ -1,6 +1,7 @@
 <script lang="ts">
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import X from '@lucide/svelte/icons/x';
+  import type { LightboxImage } from '../../lib/core/lightbox.ts';
   import Icon from '../atoms/Icon.svelte';
   import type { ItemChipView } from '../types.ts';
   import ImageLightbox from './ImageLightbox.svelte';
@@ -12,6 +13,8 @@
    */
   interface Props {
     chip: ItemChipView;
+    /** The pictures of the chip's group (a message's or the draft's), which the lightbox steps through. */
+    pictures?: readonly LightboxImage[] | undefined;
     /** Opens a non-image item; the chip is inert without it. */
     onOpen?: (() => void) | undefined;
     /** Takes the item out of the draft. */
@@ -20,12 +23,20 @@
     onRetry?: (() => void) | undefined;
   }
 
-  let { chip, onOpen, onRemove, onRetry }: Props = $props();
+  let { chip, pictures = [], onOpen, onRemove, onRetry }: Props = $props();
 
   let failedUrl = $state<string | null>(null);
   let enlarged = $state(false);
 
   const image = $derived(chip.image !== undefined && chip.image !== failedUrl ? chip.image : null);
+  /** The group's pictures and this one's place in them; this one alone if it is not there. */
+  const gallery = $derived.by(() => {
+    if (image === null) return { images: [], index: 0 };
+    const index = pictures.findIndex((picture) => picture.url === image);
+    return index < 0
+      ? { images: [{ url: image, title: chip.title }], index: 0 }
+      : { images: pictures, index };
+  });
   const failed = $derived(chip.upload !== undefined && chip.upload.error !== null);
   const status = $derived(
     chip.upload === undefined
@@ -74,7 +85,8 @@
     {/if}
   </span>
   <ImageLightbox
-    image={enlarged ? { url: image, title: chip.title } : null}
+    images={gallery.images}
+    index={enlarged ? gallery.index : null}
     onClose={() => {
       enlarged = false;
     }}

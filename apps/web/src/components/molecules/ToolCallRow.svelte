@@ -137,7 +137,8 @@
         />
       </button>
       <ImageLightbox
-        image={enlarged ? { url: image, title: summary } : null}
+        images={[{ url: image, title: summary }]}
+        index={enlarged ? 0 : null}
         onClose={() => {
           enlarged = false;
         }}
