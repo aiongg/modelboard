@@ -8,6 +8,7 @@ import type {
   MessageAttachment,
   MessageId,
   MessageSource,
+  OwnerQuote,
   SubagentStep,
   WorkflowProgress,
   Timestamp,
@@ -18,6 +19,7 @@ import { boardWrite, type WrittenItem } from './boardWrites.ts';
 import {
   isRoutedMessage,
   isStopHookFeedback,
+  ownerQuoteNote,
   receivedText,
   routedSender,
   isTaskPacket,
@@ -133,6 +135,8 @@ export type TranscriptGroup =
       readonly from: string | null;
       readonly at: Timestamp;
       readonly delivery: Delivery;
+      /** A message the owner typed that the sender relays; `text` is the sender's note. */
+      readonly ownerQuote: OwnerQuote | null;
     }
   | {
       readonly kind: 'text';
@@ -278,14 +282,16 @@ export const groupTranscript = ({
     closeFold();
     const packet = isTaskPacket(entry.text) ? packetBrief(entry.text) : null;
     if (entry.source !== 'user' && packet === null && !entry.handoff) {
+      const ownerQuote = ('peer' in entry.source ? undefined : entry.source.ownerQuote) ?? null;
       groups.push({
         kind: 'received',
         id: entry.id,
-        text: receivedText(entry.text),
+        text: ownerQuote ? ownerQuoteNote(entry.text) : receivedText(entry.text),
         source: entry.source,
         from: routedSender(entry.text),
         at: entry.createdAt,
         delivery,
+        ownerQuote,
       });
       return;
     }

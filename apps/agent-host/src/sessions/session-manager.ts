@@ -59,7 +59,7 @@ import { SessionFileIndex } from '../runtime/session-file.ts';
 import { joinPrompts, promptText, userPrompt } from './attachments.ts';
 import { findBackgroundTask } from './background-lookup.ts';
 import type { ProxiedMcpServer } from '../tools/mcp.ts';
-import { quotedAgentMessage } from '../tools/peer-text.ts';
+import { quotedAgentMessage, quotedOwnerMessage } from '../tools/peer-text.ts';
 import { answersIn } from './permission-broker.ts';
 import type { PermissionBroker, SettledBy } from './permission-broker.ts';
 import { anchorAtEnd } from './session-files.ts';
@@ -567,7 +567,8 @@ export class SessionManager {
 
   /**
    * A message another agent sent with `agent_send`, quoted with its sender, and its hops; null
-   * for the user's, and for the first prompt of an agent another agent opened for the user.
+   * for the user's, and for the first prompt of an agent another agent opened for the user. A
+   * relayed owner message is quoted as the owner's (`quotedOwnerMessage`).
    */
   async #quotedAgentMessage(
     id: EntryId,
@@ -580,8 +581,11 @@ export class SessionManager {
       'peer' in source
         ? null
         : (source.title ?? (await this.#d.repos.agents.findById(source.agentId))?.title ?? null);
+    const quote = 'peer' in source ? undefined : source.ownerQuote;
     return {
-      text: quotedAgentMessage(id, source, title, text),
+      text: quote
+        ? quotedOwnerMessage(id, { agentId: source.agentId, title }, quote, text)
+        : quotedAgentMessage(id, source, title, text),
       hops: source.hops ?? 1,
     };
   }

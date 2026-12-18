@@ -1,9 +1,12 @@
 import {
   HOST_MCP_SERVER,
+  OWNER_QUOTE_NO_NOTE,
   TASK_TOOL_NAMES,
   type MessageSource,
   type ToolResult,
 } from '@modelboard/shared';
+
+export { isRoutedMessage, isTaskPacket } from '@modelboard/shared';
 
 /**
  * The task protocol's traffic: the session's task tool calls and the Stop hook's feedback, which
@@ -40,26 +43,6 @@ const STOP_HOOK_FEEDBACK = 'Stop hook feedback:';
  */
 export const isStopHookFeedback = (text: string, source: MessageSource): boolean =>
   source === 'user' && text.trimStart().startsWith(STOP_HOOK_FEEDBACK);
-
-/** First lines of the messages the agent host's task router composes. */
-const ROUTED_STARTS = [
-  /^Updates on sub-tasks of your task:/,
-  /^Sub-task \S+ ".*" asks you \(ask /,
-  /^Your ask \S+ \(".*"\) was answered by /,
-];
-
-/** A message the host routed between tasks. */
-export const isRoutedMessage = (text: string): boolean => {
-  const trimmed = text.trimStart();
-  return ROUTED_STARTS.some((start) => start.test(trimmed));
-};
-
-/**
- * The first message of a task session: the task packet the host composed (`# KEY Title`, then
- * `Task id: …`).
- */
-export const isTaskPacket = (messageText: string): boolean =>
-  /^# \S+ [^\n]*\nTask id: /.test(messageText);
 
 /** What a task packet shows as in the chat: the task's brief, and who asked for the task. */
 export interface PacketBrief {
@@ -128,6 +111,22 @@ export const routedSender = (text: string): string | null => {
 
 /** The lines that open and close a quoted agent message, as sent or neutralised inside one. */
 const QUOTE_LINE = /^\s*[⟦[]agent[- ]message \S+ (?:start:.*|end)[⟧\]]\s*$/;
+
+/** The lines that open the relaying agent's note in a relayed owner message, and close it. */
+const OWNER_NOTE_LINE = /^⟦owner-quote \S+ note:.*⟧$/;
+const OWNER_END_LINE = /^⟦owner-quote \S+ end⟧$/;
+
+/**
+ * The relaying agent's note in a relayed owner message: the text as sent, or its note section
+ * once the transcript holds what the agent received; '' for the default note.
+ */
+export const ownerQuoteNote = (text: string): string => {
+  const lines = text.split('\n');
+  const start = lines.findIndex((line) => OWNER_NOTE_LINE.test(line));
+  const end = lines.findLastIndex((line) => OWNER_END_LINE.test(line));
+  const note = (start >= 0 && end > start ? lines.slice(start + 1, end).join('\n') : text).trim();
+  return note === OWNER_QUOTE_NO_NOTE ? '' : note;
+};
 
 /** A received message's text without the marker lines around quoted agent text. */
 export const receivedText = (text: string): string =>

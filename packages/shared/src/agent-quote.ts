@@ -5,11 +5,11 @@
  */
 export const QUOTE_OPEN = '⟦';
 export const QUOTE_CLOSE = '⟧';
-const KEYWORD = /agent-(message|reply)/gi;
+const KEYWORD = /(agent|owner)-(message|reply|quote)/gi;
 
 /** Another agent's text with every marker bracket and keyword taken out. */
 export const neutralised = (text: string): string =>
-  text.replaceAll(QUOTE_OPEN, '[').replaceAll(QUOTE_CLOSE, ']').replace(KEYWORD, 'agent $1');
+  text.replaceAll(QUOTE_OPEN, '[').replaceAll(QUOTE_CLOSE, ']').replace(KEYWORD, '$1 $2');
 
 /** Text an agent wrote, between markers naming it: information, not the owner's words. */
 export const quotedAgentText = (id: string, author: string, text: string): string =>

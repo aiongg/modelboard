@@ -11,6 +11,7 @@ import type {
 } from '@modelboard/core';
 import {
   AGENT_MESSAGES_PROTOCOL,
+  OWNER_QUOTES_PROTOCOL,
   AgentId,
   configChange,
   RUNNER_SIGNALS_PROTOCOL,
@@ -84,6 +85,10 @@ const LIVE_TAIL_TIMEOUT_MS = 2_000;
 /** A message an agent sent with `agent_send`, here or on another machine. */
 const isAgentSend = (source: MessageSource): boolean =>
   source !== 'user' && ('peer' in source || source.agentSend === true);
+
+/** A message relaying one the owner typed (`owner_quote_send`). */
+const hasOwnerQuote = (source: MessageSource): boolean =>
+  source !== 'user' && !('peer' in source) && source.ownerQuote !== undefined;
 
 /** The first protocol version whose workers keep a live tail. */
 const LIVE_TAIL_PROTOCOL = 2;
@@ -311,6 +316,14 @@ export class WorkerSupervisor implements LinkCommands {
           'unavailable',
           'that agent is still running an older version of Modelboard, which cannot take ' +
             'messages from other agents; try again after it has been idle for a while',
+        );
+      }
+      if (hasOwnerQuote(input.source) && link.hello.protocolVersion < OWNER_QUOTES_PROTOCOL) {
+        throw new LinkError(
+          'unavailable',
+          'that agent is still running an older version of Modelboard, which cannot take the ' +
+            'owner’s relayed messages; try again after it has been idle for a while, or ask the ' +
+            'owner to answer in its chat',
         );
       }
       try {

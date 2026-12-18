@@ -2,7 +2,10 @@ import {
   accountRefOf,
   DEFAULT_AGENT_TITLE,
   forkTitle,
+  isOwnerTyped,
   newTaskEventId,
+  OWNER_QUOTE_ANSWERED_MAX,
+  OWNER_QUOTE_TEXT_MAX,
   PEER_REPLY_MAX,
   pickupTitle,
   sameAccount,
@@ -24,6 +27,7 @@ import type {
   PickUpAgentInput,
   ProjectEvent,
   MachineId,
+  OwnerQuote,
   Settings,
   Task,
   TaskEvent,
@@ -47,6 +51,12 @@ const summary = ({ agentId, itemId, title, fork }: PickupSnapshot): AgentPending
   title,
   fork,
 });
+
+/** How many recent messages and replies of a chat `ownerQuoteFor` looks through. */
+const OWNER_QUOTE_SCAN = 200;
+
+/** Text compared without case or spacing differences. */
+const comparable = (text: string): string => text.toLowerCase().replace(/\s+/g, ' ').trim();
 
 const peerAgent = (
   agent: Agent,
@@ -558,6 +568,54 @@ export const makeAgentUseCases = ({
       return {
         ...peerAgent(agent, project, task),
         lastReply: reply?.kind === 'assistant_text' ? reply.text.slice(0, PEER_REPLY_MAX) : null,
+      };
+    },
+
+    /**
+     * The newest message the owner typed in chat `id` (`isOwnerTyped`), or the newest whose text
+     * contains `contains`, with the agent's last reply before it: what `owner_quote_send`
+     * relays. Refuses when the recent messages hold none.
+     */
+    ownerQuoteFor: async (id: AgentId, contains?: string): Promise<OwnerQuote> => {
+      const agent = await repos.agents.findById(id);
+      if (!agent) throw new NotFoundError('agent', id);
+      const [entries, task, project] = await Promise.all([
+        transcripts.listRecent(id, OWNER_QUOTE_SCAN, ['user_message', 'assistant_text']),
+        agent.taskId === null ? undefined : repos.tasks.findById(agent.taskId),
+        repos.projects.findById(agent.projectId),
+      ]);
+      const wanted = contains === undefined ? '' : comparable(contains);
+      const at = entries.findLastIndex(
+        (e) => isOwnerTyped(e) && comparable(e.text).includes(wanted),
+      );
+      const entry = entries[at];
+      if (entry === undefined || !isOwnerTyped(entry)) {
+        throw new InvalidInputError(
+          wanted === ''
+            ? 'Your chat has no recent message the owner typed. Only the owner’s own messages ' +
+                'in your chat can be relayed, not messages from agents, task packets or ' +
+                'automatic messages.'
+            : 'None of the owner’s recent messages in your chat contains that text. Pass a ' +
+                'part of the message exactly as the owner wrote it, or leave it out for their ' +
+                'latest message.',
+        );
+      }
+      const reply = entries
+        .slice(0, at)
+        .findLast((e) => e.kind === 'assistant_text' && e.text.trim() !== '');
+      const answered = reply?.kind === 'assistant_text' ? reply.text.trim() : null;
+      return {
+        entryId: entry.id,
+        agentId: id,
+        text: entry.text.slice(0, OWNER_QUOTE_TEXT_MAX),
+        cut: entry.text.length > OWNER_QUOTE_TEXT_MAX,
+        at: entry.createdAt,
+        chatTitle: agent.title.slice(0, 200),
+        task: task ? { key: taskKey(project?.taskKey ?? '?', task), title: task.title } : null,
+        answered:
+          answered === null || answered.length <= OWNER_QUOTE_ANSWERED_MAX
+            ? answered
+            : `…${answered.slice(-OWNER_QUOTE_ANSWERED_MAX)}`,
       };
     },
 

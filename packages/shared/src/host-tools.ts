@@ -30,6 +30,12 @@ export const PEER_TOOL_NAMES = {
   send: 'agent_send',
 } as const;
 
+/** Relays a message the owner typed to another agent or task, verified by the agent host. */
+export const OWNER_QUOTE_TOOL = 'owner_quote_send';
+
+/** The note a relayed owner message carries when the relaying agent gave none. */
+export const OWNER_QUOTE_NO_NOTE = 'Relaying the owner’s message.';
+
 /** The tools of a session's task (design §4.1), bound to the calling session's task. */
 export const TASK_TOOL_NAMES = {
   get: 'task_get',

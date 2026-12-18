@@ -372,6 +372,7 @@
   {:else if group.kind === 'received'}
     <ReceivedMessage
       text={group.text}
+      ownerQuote={group.ownerQuote}
       from={receivedFrom(group)}
       at={group.at}
       delivery={group.delivery}

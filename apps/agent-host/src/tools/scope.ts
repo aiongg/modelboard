@@ -1,10 +1,13 @@
 import type { Repositories } from '@modelboard/core';
-import { AgentId, PEER_TOOL_NAMES } from '@modelboard/shared';
+import { AgentId, OWNER_QUOTE_TOOL, PEER_TOOL_NAMES } from '@modelboard/shared';
 
 /** Whether the owner lets the agents of the machine reach agents elsewhere (`allowAgents`). */
 export type AllowAgents = (machineId: string) => Promise<boolean>;
 
-const PEER_TOOLS: ReadonlySet<string> = new Set(Object.values(PEER_TOOL_NAMES));
+const PEER_TOOLS: ReadonlySet<string> = new Set([
+  ...Object.values(PEER_TOOL_NAMES),
+  OWNER_QUOTE_TOOL,
+]);
 
 /**
  * The other tools work inside the caller's project, which is on the machine. The peer tools reach
@@ -24,7 +27,12 @@ export const scopeRefusal = async (
     'The owner has not allowed agents on this computer to reach agents elsewhere (Settings → ' +
     'Machines). You can message agents on this computer only; do not retry the rest until the ' +
     'owner allows it.';
-  const { machine, agentId } = (args ?? {}) as { machine?: unknown; agentId?: unknown };
+  const { machine, agentId, taskId } = (args ?? {}) as {
+    machine?: unknown;
+    agentId?: unknown;
+    taskId?: unknown;
+  };
+  if (toolName === OWNER_QUOTE_TOOL && taskId !== undefined) return refused;
   if (machine !== undefined && machine !== machineId) return refused;
   if (toolName === PEER_TOOL_NAMES.machines) return refused;
   if (toolName === PEER_TOOL_NAMES.list) return machine === machineId ? null : refused;

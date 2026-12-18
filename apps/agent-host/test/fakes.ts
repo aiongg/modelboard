@@ -100,6 +100,7 @@ export const noPeers = (): PeerDirectory => ({
   agents: {
     listForPeers: () => Promise.resolve([]),
     readForPeer: (id) => Promise.reject(new NotFoundError('agent', id)),
+    ownerQuoteFor: (id) => Promise.reject(new NotFoundError('agent', id)),
   },
   machines: () => Promise.resolve([]),
   limit: new PeerRateLimit(),

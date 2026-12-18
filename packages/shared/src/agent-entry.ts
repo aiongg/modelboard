@@ -30,6 +30,34 @@ export const PeerMessageSource = z.object({
 });
 export type PeerMessageSource = z.infer<typeof PeerMessageSource>;
 
+/** The longest owner text a verified quote carries. */
+export const OWNER_QUOTE_TEXT_MAX = 4_000;
+/** How much of the agent message an owner's message answered a quote carries. */
+export const OWNER_QUOTE_ANSWERED_MAX = 1_500;
+
+/**
+ * A message the owner typed in a chat, as the agent host read it from that chat's transcript
+ * for `owner_quote_send` (`ownerQuoteFor` in core). Only the host builds one.
+ */
+export const OwnerQuote = z.object({
+  /** The owner's message entry, in the chat `agentId`. */
+  entryId: EntryId,
+  agentId: AgentId,
+  text: z.string().max(OWNER_QUOTE_TEXT_MAX),
+  /** Whether `text` is cut to `OWNER_QUOTE_TEXT_MAX`. */
+  cut: z.boolean().default(false),
+  at: Timestamp,
+  chatTitle: z.string().max(200),
+  /** The task the chat is a session of; null for a chat. */
+  task: z.object({ key: z.string().max(40), title: z.string().max(200) }).nullable(),
+  /** The last thing the agent said before the owner's message, trimmed; null for none. */
+  answered: z
+    .string()
+    .max(OWNER_QUOTE_ANSWERED_MAX + 1)
+    .nullable(),
+});
+export type OwnerQuote = z.infer<typeof OwnerQuote>;
+
 /** The peer variant comes first: the agent variant would take a peer source and drop `peer`. */
 export const MessageSource = z.union([
   z.literal('user'),
@@ -48,6 +76,11 @@ export const MessageSource = z.union([
      * has no row for the sender.
      */
     title: z.string().max(200).optional(),
+    /**
+     * With `agentSend`: the message relays this message of the owner (`owner_quote_send`), and
+     * its text is the relaying agent's note. Releases without it read the note alone.
+     */
+    ownerQuote: OwnerQuote.optional(),
   }),
 ]);
 export type MessageSource = z.infer<typeof MessageSource>;
@@ -118,6 +151,11 @@ export const UserMessageEntry = EntryBase.extend({
    * is and never waits for a running turn to end. Set on entries read from the file.
    */
   inFile: z.boolean().optional(),
+  /**
+   * Modelboard delivered the message and stored it. Absent on a message only Claude's session
+   * file holds, which Claude Code wrote there itself (hook feedback, notifications).
+   */
+  sent: z.literal(true).optional(),
 });
 
 export const AssistantTextEntry = EntryBase.extend({
