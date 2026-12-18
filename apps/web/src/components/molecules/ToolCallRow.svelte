@@ -1,17 +1,20 @@
 <script lang="ts">
-  import type { AgentEntry } from '@modelboard/shared';
+  import type { AgentEntry, WorkflowProgress } from '@modelboard/shared';
   import Brain from '@lucide/svelte/icons/brain';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import Wrench from '@lucide/svelte/icons/wrench';
   import { toolInputSummary } from '../../lib/core/toolSummary.ts';
   import { toolLabel } from '../../lib/core/toolLabel.ts';
+  import { workflowCounts } from '../../lib/core/workflow.ts';
   import type { Step } from '../../lib/core/transcript.ts';
   import Icon from '../atoms/Icon.svelte';
   import Spinner from '../atoms/Spinner.svelte';
+  import WorkflowGrid from '../atoms/WorkflowGrid.svelte';
   import ImageLightbox from './ImageLightbox.svelte';
   import SubagentRow from './SubagentRow.svelte';
   import ToolCallRow from './ToolCallRow.svelte';
+  import WorkflowAgents from './WorkflowAgents.svelte';
 
   interface Props {
     step: Step;
@@ -22,9 +25,11 @@
     onOpenStep?: ((toolUseId: string) => void) | undefined;
     /** The picture a call shows, e.g. the image file Read opened; null for a call with none. */
     toolImage?: ((name: string, input: unknown) => string | null) | undefined;
+    /** A running workflow's agents, by the tool call that started it; null when not running. */
+    liveWorkflow?: ((toolUseId: string) => WorkflowProgress | null) | undefined;
   }
 
-  let { step, running, loadStepEntries, onOpenStep, toolImage }: Props = $props();
+  let { step, running, loadStepEntries, onOpenStep, toolImage, liveWorkflow }: Props = $props();
 
   let enlarged = $state(false);
   let failedUrl = $state<string | null>(null);
@@ -40,6 +45,11 @@
   const MAX_RESULT = 6000;
 
   let expanded = $state(false);
+
+  const workflow = $derived(
+    step.kind === 'tool' ? (step.workflow ?? liveWorkflow?.(step.toolUseId) ?? null) : null,
+  );
+  const workflowCount = $derived(workflow ? workflowCounts(workflow) : null);
 
   const summary = $derived(step.kind === 'tool' ? toolInputSummary(step.name, step.input) : '');
   const failed = $derived(step.kind === 'tool' && step.result?.isError === true);
@@ -78,7 +88,11 @@
         {step.kind === 'tool' ? toolLabel(step.name) : 'Thinking'}
       </span>
       <span class="summary">{step.kind === 'tool' ? summary : step.text}</span>
-      {#if inProgress}
+      {#if workflow && workflowCount && workflow.agents.length > 0}
+        <WorkflowGrid {workflow} />
+        <span class="count">{workflowCount.done}/{workflowCount.total}</span>
+      {/if}
+      {#if inProgress || (workflow !== null && step.kind === 'tool' && step.workflow === null)}
         <Spinner size={11} label="Running" />
       {:else if failed}
         <span class="error-icon" title="Failed"><Icon icon={CircleAlert} size={13} /></span>
@@ -89,6 +103,9 @@
         {#if step.kind === 'thinking'}
           <p class="thinking">{step.text}</p>
         {:else}
+          {#if workflow}
+            <WorkflowAgents {workflow} now={Date.now()} />
+          {/if}
           <p class="label">Input</p>
           <pre class="code">{inputText}</pre>
           <p class="label">{failed ? 'Error' : 'Result'}</p>
@@ -129,7 +146,14 @@
     {#if step.kind === 'tool' && step.children.length > 0}
       <ul class="children">
         {#each step.children as child (child.id)}
-          <ToolCallRow step={child} {running} {loadStepEntries} {onOpenStep} {toolImage} />
+          <ToolCallRow
+            step={child}
+            {running}
+            {loadStepEntries}
+            {onOpenStep}
+            {toolImage}
+            {liveWorkflow}
+          />
         {/each}
       </ul>
     {/if}

@@ -175,6 +175,7 @@ describe('mergeTranscript', () => {
           input: {},
           parentToolUseId: null,
           subagent: null,
+          workflow: null,
           result: { text: 'live result', isError: false },
         }),
         liveEntry('msg_4:0', p + 3),

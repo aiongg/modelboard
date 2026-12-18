@@ -6,6 +6,7 @@ import type {
   SubagentStep,
   Timestamp,
   ToolResult,
+  WorkflowProgress,
 } from '@modelboard/shared';
 import type {
   EntryContent,
@@ -13,8 +14,13 @@ import type {
   TaskDetail,
   TurnResultContent,
 } from './agent-runtime.ts';
+import { parseWorkflowProgress, withToolCalls } from './workflow-progress.ts';
+import type { ParsedWorkflow } from './workflow-progress.ts';
 
 type ToolCallContent = Extract<EntryContent, { kind: 'tool_call' }>;
+
+/** The tool that starts a workflow run; its call shows the run's agents. */
+const WORKFLOW_TOOL = 'Workflow';
 
 const ZERO: AgentUsage = {
   inputTokens: 0,
@@ -209,6 +215,10 @@ export class SdkNormalizer {
   #lastTotals: AgentUsage | null = null;
   /** Agent calls seen, latest state, so later updates (a background run ending) can reach them. */
   readonly #agentCalls = new Map<string, ToolCallContent>();
+  /** Workflow calls seen, latest state, so the run's end can store its agents on the call. */
+  readonly #workflowCalls = new Map<string, ToolCallContent>();
+  /** The latest agent report of each running workflow, by task id. */
+  readonly #workflows = new Map<string, ParsedWorkflow>();
   /** Runs a notification closed before their call was seen. */
   readonly #endedRuns = new Map<
     string,
@@ -298,6 +308,7 @@ export class SdkNormalizer {
             }));
           }
         } else if (msg.subtype === 'task_progress') {
+          const workflow = this.#workflowReport(msg.task_id, msg);
           out.push({
             type: 'task_progress',
             taskId: msg.task_id,
@@ -305,10 +316,16 @@ export class SdkNormalizer {
               summary: msg.summary ?? '',
               lastToolName: stringOr(msg.last_tool_name),
               toolUses: msg.usage.tool_uses,
+              ...(workflow !== null && { workflow }),
             },
           });
         } else if (msg.subtype === 'task_notification') {
           out.push({ type: 'task', taskId: msg.task_id, running: false });
+          const workflow = this.#workflowReport(msg.task_id, msg);
+          this.#workflows.delete(msg.task_id);
+          if (msg.tool_use_id !== undefined && workflow !== null) {
+            this.#endWorkflow(msg.tool_use_id, emitMain, workflow);
+          }
           if (msg.tool_use_id !== undefined) {
             this.#endRun(msg.tool_use_id, emitMain, msg.status, msg.usage);
           }
@@ -482,8 +499,10 @@ export class SdkNormalizer {
           parentToolUseId,
           result: null,
           subagent: SUBAGENT_TOOLS.has(name) ? subagentStepOf(input, null, this.#now()) : null,
+          workflow: null,
         };
         this.#toolCalls.set(call.toolUseId, call);
+        if (name === WORKFLOW_TOOL) this.#workflowCalls.set(call.toolUseId, call);
         if (call.subagent) {
           this.#agentCalls.set(call.toolUseId, call);
           // A run closed by a notification that came before its call was seen (a resumed session).
@@ -512,6 +531,30 @@ export class SdkNormalizer {
     if (!call?.subagent) return;
     const updated = { ...call, subagent: change(call.subagent) };
     this.#agentCalls.set(toolUseId, updated);
+    if (call.parentToolUseId === null) emit(updated);
+  }
+
+  /**
+   * A workflow task's agents from this message: its full report, else the last one with the
+   * tool-call counts this message updates; null for other tasks.
+   */
+  #workflowReport(taskId: string, msg: object): WorkflowProgress | null {
+    const raw = msg as Record<string, unknown>;
+    let parsed =
+      parseWorkflowProgress(raw['workflow_progress'], raw['workflow_progress_omitted']) ??
+      this.#workflows.get(taskId);
+    if (parsed === undefined) return null;
+    parsed = withToolCalls(parsed, raw['workflow_agent_tool_calls']);
+    this.#workflows.set(taskId, parsed);
+    return parsed.progress;
+  }
+
+  /** Stores a finished workflow's agents on its call, which shows them from then on. */
+  #endWorkflow(toolUseId: string, emit: (entry: EntryContent) => void, workflow: WorkflowProgress) {
+    const call = this.#workflowCalls.get(toolUseId);
+    if (!call) return;
+    const updated = { ...call, workflow };
+    this.#workflowCalls.set(toolUseId, updated);
     if (call.parentToolUseId === null) emit(updated);
   }
 
@@ -576,8 +619,10 @@ export class SdkNormalizer {
         tokens: totals.tokens ?? step.tokens,
       };
     }
-    const filled = { ...call, result, subagent: step };
+    const workflow = this.#workflowCalls.get(toolUseId)?.workflow ?? call.workflow;
+    const filled = { ...call, result, subagent: step, workflow };
     if (tracked) this.#agentCalls.set(toolUseId, filled);
+    if (this.#workflowCalls.has(toolUseId)) this.#workflowCalls.set(toolUseId, filled);
     emit(filled, 0, call.parentToolUseId);
   }
 

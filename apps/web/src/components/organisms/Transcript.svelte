@@ -9,6 +9,7 @@
     MessageId,
     PermissionRequestId,
     QuestionAnswers,
+    WorkflowProgress,
   } from '@modelboard/shared';
   import { tick, type Snippet } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
@@ -74,6 +75,8 @@
     header?: Snippet | undefined;
     /** Loads a sub-agent run's entries; without it a sub-agent call has no expansion. */
     loadStepEntries?: (toolUseId: string) => Promise<readonly AgentEntry[]>;
+    /** A running workflow's agents, by the tool call that started it; null when not running. */
+    liveWorkflow?: ((toolUseId: string) => WorkflowProgress | null) | undefined;
     onDecide?: (requestId: PermissionRequestId, decision: 'allow' | 'deny') => void;
     /** Answering `AskUserQuestion` requests; without it a pending one shows as a plain request. */
     questions?: TranscriptQuestions | undefined;
@@ -106,6 +109,7 @@
     focus = null,
     header,
     loadStepEntries,
+    liveWorkflow,
     onDecide,
     questions,
     footer,
@@ -386,6 +390,7 @@
       {loadStepEntries}
       onOpenStep={task?.onOpenStep}
       {toolImage}
+      {liveWorkflow}
     />
   {:else if group.kind === 'written'}
     {@const chips = group.items.flatMap((written) => writtenChip(written) ?? [])}

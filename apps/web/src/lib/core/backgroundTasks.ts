@@ -22,6 +22,7 @@ export const backgroundRows = (agent: {
       summary: '',
       lastToolName: null,
       toolUses: 0,
+      workflow: null,
     } as BackgroundTask);
   }
   return rows;
@@ -54,8 +55,12 @@ export const taskProgress = (
 /** "12s", "4m", "1h 5m"; empty when the start is unknown. */
 export const taskElapsed = (startedAt: string, now: number): string => {
   const start = Date.parse(startedAt);
-  if (Number.isNaN(start)) return '';
-  const s = Math.max(0, Math.floor((now - start) / 1000));
+  return Number.isNaN(start) ? '' : durationLabel(now - start);
+};
+
+/** "12s", "4m", "1h 5m". */
+export const durationLabel = (ms: number): string => {
+  const s = Math.max(0, Math.floor(ms / 1000));
   if (s < 60) return `${s}s`;
   const m = Math.floor(s / 60);
   if (m < 60) return `${m}m`;

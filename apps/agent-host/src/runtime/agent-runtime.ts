@@ -11,6 +11,7 @@ import type {
   ModelOption,
   SlashCommand,
   Timestamp,
+  WorkflowProgress,
 } from '@modelboard/shared';
 import type { ImageMediaType, SummarizeLimits } from '@modelboard/core';
 import { z } from 'zod';
@@ -37,6 +38,8 @@ export interface TaskProgress {
   readonly summary: string;
   readonly lastToolName: string | null;
   readonly toolUses: number;
+  /** Set for a workflow: its agents. */
+  readonly workflow?: WorkflowProgress;
 }
 
 export type RuntimeOutput =

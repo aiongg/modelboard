@@ -34,6 +34,7 @@ describe('the chat of a task session', () => {
     input: {},
     parentToolUseId: null,
     subagent: null,
+    workflow: null,
     result,
   });
   const end = (id: string): AgentEntry => ({

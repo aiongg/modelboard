@@ -1753,6 +1753,7 @@ export class SessionManager {
       summary: '',
       lastToolName: null,
       toolUses: 0,
+      workflow: null,
     };
   }
 

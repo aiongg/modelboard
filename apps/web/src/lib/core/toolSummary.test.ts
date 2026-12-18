@@ -7,4 +7,9 @@ describe('toolInputSummary', () => {
     expect(toolInputSummary('AskUserQuestion', input)).toBe('Which branch?');
     expect(toolInputSummary('Bash', { command: 'pnpm test\nmore' })).toBe('pnpm test');
   });
+
+  it("names a workflow by its script's meta name", () => {
+    const script = "export const meta = {\n  name: 'icon-spec',\n  description: 'Spec icons',\n}";
+    expect(toolInputSummary('Workflow', { script })).toBe('icon-spec');
+  });
 });

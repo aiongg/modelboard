@@ -273,6 +273,7 @@ const call = (id: string) => ({
   input: { command: 'ls' },
   parentToolUseId: null,
   subagent: null,
+  workflow: null,
   result: null,
 });
 
@@ -461,6 +462,7 @@ describe('SessionManager', () => {
         parentToolUseId: null,
         result: { text, isError: false },
         subagent: null,
+        workflow: null,
       }) as unknown as AgentEntry;
     const reader: TranscriptReader = {
       ...NO_TRANSCRIPTS,
