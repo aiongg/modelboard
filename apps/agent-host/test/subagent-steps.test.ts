@@ -23,6 +23,7 @@ const fileEntry = (id: string, kind: 'tool_call' | 'assistant_text', s: number):
             parentToolUseId: null,
             result: null,
             subagent: null,
+            workflow: null,
           }
         : { id, kind, text: 'report' },
     lineOffset: s,

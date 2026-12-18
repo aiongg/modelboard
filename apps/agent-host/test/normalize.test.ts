@@ -1,4 +1,5 @@
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Timestamp } from '@modelboard/shared';
 import type { RuntimeOutput } from '../src/runtime/agent-runtime.ts';
@@ -107,6 +108,7 @@ describe('SdkNormalizer', () => {
           input: { command: 'ls' },
           parentToolUseId: null,
           subagent: null,
+          workflow: null,
           result: null,
         },
       },
@@ -540,5 +542,55 @@ describe('SdkNormalizer', () => {
     expect(out.map((o) => o.entry)).toMatchObject([
       { kind: 'notice', text: 'UserPromptSubmit operation blocked by hook:\nx' },
     ]);
+  });
+});
+
+describe('workflow progress', () => {
+  // Real CLI events from two small workflow runs, minus ids and paths.
+  const fixture = JSON.parse(
+    readFileSync(new URL('./workflow-progress.fixture.json', import.meta.url), 'utf8'),
+  ) as Record<'queued' | 'progress' | 'toolCalls' | 'failedNotification', Record<string, unknown>>;
+  const workflowOf = (out: RuntimeOutput[]) =>
+    out.flatMap((o) => (o.type === 'task_progress' ? [o.progress.workflow] : []))[0];
+
+  it('reads agents, phases and states, and stores the final ones on the Workflow call', () => {
+    const normalizer = new SdkNormalizer(newId);
+    expect(workflowOf(run(normalizer, [sdk(fixture.queued)]))?.agents).toMatchObject([
+      { label: 'count a', phase: 'Count', state: 'working' },
+      { label: 'count b', state: 'waiting', startedAt: null },
+      { label: 'count c', state: 'waiting' },
+    ]);
+    const mid = workflowOf(run(normalizer, [sdk(fixture.progress)]));
+    expect(mid?.phases).toEqual(['Count', 'Sum']);
+    expect(mid?.agents.map((a) => [a.state, a.outcome])).toEqual([
+      ['done', '5'],
+      ['done', '6'],
+      ['working', null],
+    ]);
+    // A report of tool-call counts only updates the last full report.
+    const calls = workflowOf(
+      run(normalizer, [
+        sdk({ ...fixture.toolCalls, workflow_agent_tool_calls: [{ index: 3, toolCalls: 4 }] }),
+      ]),
+    );
+    expect(calls?.agents.map((a) => a.toolCalls)).toEqual([0, 0, 4]);
+
+    const toolUseId = fixture.failedNotification['tool_use_id'] as string;
+    run(normalizer, [
+      assistant('msg_w', [{ type: 'tool_use', id: toolUseId, name: 'Workflow', input: {} }]),
+      toolResult(toolUseId, 'Workflow launched in the background'),
+    ]);
+    const ended = run(normalizer, [sdk(fixture.failedNotification)]);
+    const call = ended.flatMap((o) =>
+      o.type === 'entry' && o.entry.kind === 'tool_call' ? [o.entry] : [],
+    )[0];
+    expect(call?.result?.text).toBe('Workflow launched in the background');
+    const agents = call?.workflow?.agents ?? [];
+    expect(agents).toMatchObject([
+      { label: 'good', state: 'done', outcome: 'ok' },
+      { label: 'bad', state: 'failed' },
+      { label: 'bad schema', state: 'failed', startedAt: null },
+    ]);
+    expect(agents[1]?.outcome).toContain('no-such-model');
   });
 });

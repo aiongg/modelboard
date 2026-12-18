@@ -1,0 +1,246 @@
+{
+  "queued": {
+    "type": "system",
+    "subtype": "task_progress",
+    "task_id": "w39zgdomq",
+    "tool_use_id": "toolu_01DMz9trk5WrTwx677miSGfM",
+    "description": "Count: count a",
+    "usage": {
+      "total_tokens": 0,
+      "tool_uses": 0,
+      "duration_ms": 112
+    },
+    "last_tool_name": "count a",
+    "summary": "Count letters in apple, banana, cherry with three Haiku agents, then sum them with one Haiku agent",
+    "workflow_progress": [
+      {
+        "type": "workflow_phase",
+        "index": 1,
+        "title": "Count"
+      },
+      {
+        "type": "workflow_phase",
+        "index": 2,
+        "title": "Sum"
+      },
+      {
+        "type": "workflow_agent",
+        "index": 1,
+        "label": "count a",
+        "phaseIndex": 1,
+        "phaseTitle": "Count",
+        "agentId": "a10958a71f3be9f15",
+        "model": "claude-haiku-5-5",
+        "state": "start",
+        "startedAt": 1797567006514,
+        "queuedAt": 1797567006504,
+        "attempt": 1,
+        "promptPreview": "How many letters are in the word \"apple\"? Reply with just the number, nothing else.",
+        "promptFramed": true,
+        "lastProgressAt": 1797567006518
+      },
+      {
+        "type": "workflow_agent",
+        "index": 2,
+        "label": "count b",
+        "phaseIndex": 1,
+        "phaseTitle": "Count",
+        "model": "haiku",
+        "state": "start",
+        "queuedAt": 1797567006505,
+        "promptPreview": "How many letters are in the word \"banana\"? Reply with just the number, nothing else.",
+        "lastProgressAt": 1797567006505
+      },
+      {
+        "type": "workflow_agent",
+        "index": 3,
+        "label": "count c",
+        "phaseIndex": 1,
+        "phaseTitle": "Count",
+        "model": "haiku",
+        "state": "start",
+        "queuedAt": 1797567006505,
+        "promptPreview": "How many letters are in the word \"cherry\"? Reply with just the number, nothing else.",
+        "lastProgressAt": 1797567006505
+      }
+    ]
+  },
+  "progress": {
+    "type": "system",
+    "subtype": "task_progress",
+    "task_id": "w39zgdomq",
+    "tool_use_id": "toolu_01DMz9trk5WrTwx677miSGfM",
+    "description": "Count: count c",
+    "usage": {
+      "total_tokens": 63075,
+      "tool_uses": 0,
+      "duration_ms": 2416
+    },
+    "last_tool_name": "count c",
+    "summary": "Count letters in apple, banana, cherry with three Haiku agents, then sum them with one Haiku agent",
+    "workflow_progress": [
+      {
+        "type": "workflow_phase",
+        "index": 1,
+        "title": "Count"
+      },
+      {
+        "type": "workflow_phase",
+        "index": 2,
+        "title": "Sum"
+      },
+      {
+        "type": "workflow_agent",
+        "index": 1,
+        "label": "count a",
+        "phaseIndex": 1,
+        "phaseTitle": "Count",
+        "agentId": "a10958a71f3be9f15",
+        "model": "claude-haiku-5-5",
+        "state": "done",
+        "startedAt": 1797567006514,
+        "queuedAt": 1797567006504,
+        "attempt": 1,
+        "promptPreview": "How many letters are in the word \"apple\"? Reply with just the number, nothing else.",
+        "promptFramed": true,
+        "lastProgressAt": 1797567008059,
+        "tokens": 21025,
+        "toolCalls": 0,
+        "durationMs": 1541,
+        "resultPreview": "5"
+      },
+      {
+        "type": "workflow_agent",
+        "index": 2,
+        "label": "count b",
+        "phaseIndex": 1,
+        "phaseTitle": "Count",
+        "agentId": "a36e41e071ad3d918",
+        "model": "claude-haiku-5-5",
+        "state": "done",
+        "startedAt": 1797567006517,
+        "queuedAt": 1797567006505,
+        "attempt": 1,
+        "promptPreview": "How many letters are in the word \"banana\"? Reply with just the number, nothing else.",
+        "promptFramed": true,
+        "lastProgressAt": 1797567008853,
+        "tokens": 21024,
+        "toolCalls": 0,
+        "durationMs": 1025,
+        "resultPreview": "6"
+      },
+      {
+        "type": "workflow_agent",
+        "index": 3,
+        "label": "count c",
+        "phaseIndex": 1,
+        "phaseTitle": "Count",
+        "agentId": "a1365ddc15de9ae19",
+        "model": "claude-haiku-5-5",
+        "state": "progress",
+        "startedAt": 1797567006518,
+        "queuedAt": 1797567006505,
+        "attempt": 1,
+        "promptPreview": "How many letters are in the word \"cherry\"? Reply with just the number, nothing else.",
+        "promptFramed": true,
+        "lastProgressAt": 1797567008857,
+        "tokens": 21026,
+        "toolCalls": 0
+      }
+    ]
+  },
+  "toolCalls": {
+    "type": "system",
+    "subtype": "task_progress",
+    "task_id": "w39zgdomq",
+    "tool_use_id": "toolu_01DMz9trk5WrTwx677miSGfM",
+    "description": "Count: count a",
+    "usage": {
+      "total_tokens": 21025,
+      "tool_uses": 0,
+      "duration_ms": 1558
+    },
+    "last_tool_name": "count a",
+    "summary": "Count letters in apple, banana, cherry with three Haiku agents, then sum them with one Haiku agent",
+    "workflow_agent_tool_calls": [
+      {
+        "index": 1,
+        "toolCalls": 0
+      }
+    ]
+  },
+  "failedNotification": {
+    "type": "system",
+    "subtype": "task_notification",
+    "task_id": "wmmwz76uc",
+    "tool_use_id": "toolu_01EkAvpg25bZLwPTLRinugka",
+    "status": "completed",
+    "summary": "Dynamic workflow \"Probe a failing agent\" completed",
+    "usage": {
+      "total_tokens": 21010,
+      "tool_uses": 0,
+      "duration_ms": 1017
+    },
+    "workflow_progress": [
+      {
+        "type": "workflow_phase",
+        "index": 1,
+        "title": "Try"
+      },
+      {
+        "type": "workflow_agent",
+        "index": 1,
+        "label": "good",
+        "phaseIndex": 1,
+        "phaseTitle": "Try",
+        "agentId": "aa313463e9c872434",
+        "model": "claude-haiku-5-5",
+        "state": "done",
+        "startedAt": 1797567038598,
+        "queuedAt": 1797567038586,
+        "attempt": 1,
+        "promptPreview": "Reply with just the word ok.",
+        "promptFramed": true,
+        "lastProgressAt": 1797567039575,
+        "tokens": 21010,
+        "toolCalls": 0,
+        "durationMs": 977,
+        "resultPreview": "ok"
+      },
+      {
+        "type": "workflow_agent",
+        "index": 2,
+        "label": "bad",
+        "phaseIndex": 1,
+        "phaseTitle": "Try",
+        "agentId": "a59a349b8ecfb5b0e",
+        "model": "no-such-model-xyz",
+        "state": "error",
+        "startedAt": 1797567038839,
+        "queuedAt": 1797567038587,
+        "attempt": 1,
+        "promptPreview": "Reply with just the word ok.",
+        "promptFramed": true,
+        "lastProgressAt": 1797567039354,
+        "error": "There's an issue with the selected model (no-such-model-xyz). It may not exist or you may not have access to it.",
+        "tokens": 0,
+        "toolCalls": 0,
+        "durationMs": 515
+      },
+      {
+        "type": "workflow_agent",
+        "index": 3,
+        "label": "bad schema",
+        "phaseIndex": 1,
+        "phaseTitle": "Try",
+        "model": "haiku",
+        "state": "error",
+        "error": "agent({schema}) received an unusable JSON Schema — no output can satisfy this schema, so StructuredOutput validation would fail on every attempt: the sub-schema at /properties/n has minimum 5 and maximum 1, which admit no number, so no value can satisfy it. The subagent was not started — fix the schema and call agent() again.",
+        "queuedAt": 1797567038588,
+        "promptPreview": "Reply with a JSON object.",
+        "lastProgressAt": 1797567038636
+      }
+    ],
+    "workflow_progress_omitted": 0
+  }
+}

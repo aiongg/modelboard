@@ -9,6 +9,7 @@ import type {
   MessageId,
   MessageSource,
   SubagentStep,
+  WorkflowProgress,
   Timestamp,
   ToolResult,
 } from '@modelboard/shared';
@@ -70,6 +71,8 @@ export interface ToolStep {
   readonly toolUseId: string;
   /** Set on Agent calls: the sub-agent run's step line. */
   readonly subagent: SubagentStep | null;
+  /** Set on a Workflow call whose run ended: its agents' final states. */
+  readonly workflow: WorkflowProgress | null;
   /** Calls a subagent made inside this call. */
   readonly children: readonly ToolStep[];
 }
@@ -185,6 +188,7 @@ interface MutableToolStep {
   result: ToolResult | null;
   toolUseId: string;
   subagent: SubagentStep | null;
+  workflow: WorkflowProgress | null;
   children: MutableToolStep[];
 }
 
@@ -362,6 +366,7 @@ export const groupTranscript = ({
           result: entry.result,
           toolUseId: entry.toolUseId,
           subagent: entry.subagent,
+          workflow: entry.workflow,
           children: [],
         };
         toolsById.set(entry.toolUseId, step);

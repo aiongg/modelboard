@@ -39,6 +39,11 @@ export const toolInputSummary = (name: string, input: unknown): string => {
   const questions = record['questions'];
   const question = Array.isArray(questions) ? asRecord(questions[0])['question'] : undefined;
   if (typeof question === 'string' && question.trim() !== '') return firstLine(question);
+  if (name === 'Workflow') {
+    const script = typeof record['script'] === 'string' ? record['script'] : '';
+    const metaName = /\bname:\s*['"`]([^'"`\n]+)['"`]/.exec(script)?.[1];
+    if (metaName !== undefined) return metaName;
+  }
   const known = SUMMARY_FIELD[name];
   const value = known ? record[known.field] : undefined;
   if (typeof value === 'string' && value.trim() !== '') {

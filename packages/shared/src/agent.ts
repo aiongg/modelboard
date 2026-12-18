@@ -3,6 +3,7 @@ import { sameAccount } from './account-ref.ts';
 import { AgentId, EntryId, ItemId, ProjectId, RewindId, TaskId } from './ids.ts';
 import type { Account } from './settings.ts';
 import { Timestamp } from './timestamps.ts';
+import { WorkflowProgress } from './workflow.ts';
 
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export const Effort = z.enum(EFFORTS);
@@ -215,6 +216,8 @@ export const BackgroundTask = z.object({
   lastToolName: z.string().min(1).nullable().default(null),
   /** Tool calls the sub-agent has made so far. */
   toolUses: z.number().int().min(0).default(0),
+  /** A workflow's agents; null for other tasks, and from workers of earlier releases. */
+  workflow: WorkflowProgress.nullable().default(null),
 });
 export type BackgroundTask = z.infer<typeof BackgroundTask>;
 

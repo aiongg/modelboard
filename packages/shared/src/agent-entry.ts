@@ -3,6 +3,7 @@ import { Effort, ModelId, TokenUsage } from './agent.ts';
 import { ItemKind } from './board-item.ts';
 import { AgentId, EntryId, ItemId, PermissionRequestId } from './ids.ts';
 import { Timestamp } from './timestamps.ts';
+import { WorkflowProgress } from './workflow.ts';
 
 const EntryBase = z.object({
   id: EntryId,
@@ -161,6 +162,8 @@ export const ToolCallEntry = EntryBase.extend({
   result: ToolResult.nullable(),
   /** Set on Agent/Task calls. Workers of earlier releases send none. */
   subagent: SubagentStep.nullable().default(null),
+  /** Set on a Workflow call once its run ended: the agents' final states. */
+  workflow: WorkflowProgress.nullable().default(null),
 });
 
 export const PERMISSION_DECISIONS = ['pending', 'allowed', 'denied'] as const;

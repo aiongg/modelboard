@@ -74,6 +74,8 @@
   );
   const busy = $derived(isBusy(agent.status));
   const bgRows = $derived(backgroundRows(agent));
+  const liveWorkflow = (toolUseId: string) =>
+    bgRows.find((row) => row.toolUseId === toolUseId)?.workflow ?? null;
   let chatEl = $state<HTMLElement>();
 
   /** Scrolls to a tool step, opening the folded steps that hold it first. */
@@ -250,6 +252,7 @@
       actions.onDiscard(id);
     }}
     loadStepEntries={actions.loadStepEntries}
+    {liveWorkflow}
     onDecide={(requestId: PermissionRequestId, decision: 'allow' | 'deny') => {
       actions.onDecide(requestId, decision);
     }}

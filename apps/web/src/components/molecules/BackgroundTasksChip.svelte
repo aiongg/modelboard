@@ -2,6 +2,7 @@
   import Activity from '@lucide/svelte/icons/activity';
   import Bot from '@lucide/svelte/icons/bot';
   import Cog from '@lucide/svelte/icons/cog';
+  import LayoutGrid from '@lucide/svelte/icons/layout-grid';
   import Terminal from '@lucide/svelte/icons/terminal';
   import type { BackgroundTask } from '@modelboard/shared';
   import {
@@ -10,8 +11,11 @@
     taskLabel,
     taskProgress,
   } from '../../lib/core/backgroundTasks.ts';
+  import { workflowCounts, workflowLine } from '../../lib/core/workflow.ts';
   import Icon from '../atoms/Icon.svelte';
   import Spinner from '../atoms/Spinner.svelte';
+  import WorkflowGrid from '../atoms/WorkflowGrid.svelte';
+  import WorkflowAgents from './WorkflowAgents.svelte';
 
   interface Props {
     rows: readonly BackgroundTask[];
@@ -28,6 +32,9 @@
   let now = $state(Date.now());
   let root = $state<HTMLElement>();
   const summary = $derived(chipSummary(rows));
+  const iconOf = (row: BackgroundTask) => (row.workflow ? LayoutGrid : ICONS[row.kind]);
+  const progressOf = (row: BackgroundTask) =>
+    row.workflow ? workflowLine(row.workflow) : taskProgress(row);
 
   $effect(() => {
     if (rows.length === 0) return;
@@ -68,15 +75,18 @@
                 onOpenStep(toolUseId);
               }}
             >
-              <Icon icon={ICONS[row.kind]} size={14} />
+              <Icon icon={iconOf(row)} size={14} />
               <span class="text">
                 <span class="desc">{taskLabel(row)}</span>
-                {#if taskProgress(row) !== ''}
-                  <span class="progress">{taskProgress(row)}</span>
+                {#if progressOf(row) !== ''}
+                  <span class="progress">{progressOf(row)}</span>
                 {/if}
               </span>
               <span class="time">{taskElapsed(row.startedAt, now)}</span>
             </button>
+            {#if row.workflow}
+              <WorkflowAgents workflow={row.workflow} {now} />
+            {/if}
           </li>
         {/each}
       </ul>
@@ -92,8 +102,14 @@
     >
       <Spinner size={11} label="Running" />
       {#if summary}
-        <Icon icon={ICONS[summary.task.kind]} size={13} />
+        {@const workflow = summary.task.workflow}
+        <Icon icon={iconOf(summary.task)} size={13} />
         <span class="label">{summary.label}</span>
+        {#if workflow && workflow.agents.length > 0}
+          {@const counts = workflowCounts(workflow)}
+          <WorkflowGrid {workflow} />
+          <span class="more">{counts.done}/{counts.total}</span>
+        {/if}
         {#if summary.more > 0}
           <span class="more">+{summary.more}</span>
         {:else}
@@ -145,7 +161,7 @@
 
   .list {
     align-self: stretch;
-    max-height: 180px;
+    max-height: min(50dvh, 360px);
     margin: 0;
     padding: var(--space-1);
     overflow-y: auto;

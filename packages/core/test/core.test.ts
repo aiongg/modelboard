@@ -506,6 +506,7 @@ describe('use cases', () => {
         input: { command: 'secret-tool-input' },
         parentToolUseId: null,
         subagent: null,
+        workflow: null,
         result: { text: 'tool output', isError: false },
       });
       await entries.upsert({ ...base, id: id(), kind: 'assistant_text', text: reply });

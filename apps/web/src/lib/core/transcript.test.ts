@@ -58,6 +58,7 @@ const tool = (
   input: {},
   parentToolUseId: opts.parent ? `use-${opts.parent}` : null,
   subagent: null,
+  workflow: null,
   result: opts.result === undefined ? { text: 'ok', isError: false } : opts.result,
 });
 const done = (id: string, error: string | null = null): AgentEntry => ({
@@ -316,6 +317,7 @@ describe('board items a turn wrote', () => {
     input,
     parentToolUseId: null,
     subagent: null,
+    workflow: null,
     result: result.error
       ? { text: 'Not written', isError: true }
       : { text: JSON.stringify({ itemId: result.itemId, kind: result.kind }), isError: false },
@@ -407,6 +409,7 @@ describe('board items a turn wrote', () => {
       input,
       parentToolUseId: null,
       subagent: null,
+      workflow: null,
       result: { text: JSON.stringify(answer), isError: false },
     });
     const image = { kind: 'image', data: { path: 'shots/a.png' } };

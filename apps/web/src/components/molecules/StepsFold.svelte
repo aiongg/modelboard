@@ -1,7 +1,7 @@
 <script lang="ts">
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
-  import type { AgentEntry } from '@modelboard/shared';
+  import type { AgentEntry, WorkflowProgress } from '@modelboard/shared';
   import type { Step } from '../../lib/core/transcript.ts';
   import Icon from '../atoms/Icon.svelte';
   import Spinner from '../atoms/Spinner.svelte';
@@ -19,10 +19,21 @@
     onOpenStep?: ((toolUseId: string) => void) | undefined;
     /** The picture a tool call shows; see `ToolCallRow`. */
     toolImage?: ((name: string, input: unknown) => string | null) | undefined;
+    /** A running workflow's agents, by the tool call that started it; null when not running. */
+    liveWorkflow?: ((toolUseId: string) => WorkflowProgress | null) | undefined;
   }
 
-  let { label, steps, pending, failed, running, loadStepEntries, onOpenStep, toolImage }: Props =
-    $props();
+  let {
+    label,
+    steps,
+    pending,
+    failed,
+    running,
+    loadStepEntries,
+    onOpenStep,
+    toolImage,
+    liveWorkflow,
+  }: Props = $props();
 
   let expanded = $state(false);
 
@@ -54,7 +65,7 @@
   {#if expanded}
     <ul class="steps">
       {#each steps as step (step.id)}
-        <ToolCallRow {step} {running} {loadStepEntries} {onOpenStep} {toolImage} />
+        <ToolCallRow {step} {running} {loadStepEntries} {onOpenStep} {toolImage} {liveWorkflow} />
       {/each}
     </ul>
   {/if}
