@@ -230,9 +230,9 @@ export const TASK_SPECS = {
     description:
       `Create 1 to ${String(TASK_CREATE_MAX)} tasks, by default sub-tasks of yours, and ` +
       'optionally start a session on each. A sub-task is part of your task, related to it, ' +
-      'or needed to finish it, and is a unit of work worth tracking on its own. A one-off job ' +
-      '(exploring code, running a build, a small fix, one implementation step) is a sub-agent, ' +
-      'not a sub-task. Make a top-level task (`parentId: null`) only when the owner asks for ' +
+      'or needed to finish it, and is a unit of work worth tracking on its own: each part of ' +
+      'work with several parts or steps. A one-off job (exploring code, running a build, a ' +
+      'small fix) is a sub-agent, not a sub-task. Make a top-level task (`parentId: null`) only when the owner asks for ' +
       'a separate task. From a chat, `adopt: true` makes one task and moves this chat into it ' +
       'as its session. Returns their ids and keys.',
     inputShape: {
