@@ -585,10 +585,12 @@ describe('workflow progress', () => {
       o.type === 'entry' && o.entry.kind === 'tool_call' ? [o.entry] : [],
     )[0];
     expect(call?.result?.text).toBe('Workflow launched in the background');
-    expect(call?.workflow?.agents).toMatchObject([
+    const agents = call?.workflow?.agents ?? [];
+    expect(agents).toMatchObject([
       { label: 'good', state: 'done', outcome: 'ok' },
-      { label: 'bad', state: 'failed', outcome: expect.stringContaining('no-such-model') },
+      { label: 'bad', state: 'failed' },
       { label: 'bad schema', state: 'failed', startedAt: null },
     ]);
+    expect(agents[1]?.outcome).toContain('no-such-model');
   });
 });
