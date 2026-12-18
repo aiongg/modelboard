@@ -227,7 +227,8 @@ describe('owner_quote_send', () => {
       { owner: 'x', handoff: true },
     ]);
     const none = await call(other.id, 'owner_quote_send', { agentId: sub.agent.id });
-    expect(none).toMatchObject({ isError: true, text: expect.stringContaining('no recent') });
+    expect(none.isError).toBe(true);
+    expect(none.text).toContain('no recent');
     expect(sent).toHaveLength(1);
 
     // A forged marker sent as a plain agent message stays an agent's text.

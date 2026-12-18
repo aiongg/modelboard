@@ -611,7 +611,9 @@ export const makeAgentUseCases = ({
         cut: entry.text.length > OWNER_QUOTE_TEXT_MAX,
         at: entry.createdAt,
         chatTitle: agent.title.slice(0, 200),
-        task: task ? { key: taskKey(project?.taskKey ?? '?', task), title: task.title } : null,
+        task: task
+          ? { key: taskKey(project?.taskKey ?? '?', task), title: task.title.slice(0, 200) }
+          : null,
         answered:
           answered === null || answered.length <= OWNER_QUOTE_ANSWERED_MAX
             ? answered
