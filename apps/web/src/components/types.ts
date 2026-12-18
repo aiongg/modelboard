@@ -62,6 +62,8 @@ export interface MenuRow {
   /** Unique within the menu. */
   id: string;
   label: string;
+  /** The row's full name, for its tooltip and screen readers, when `label` is a short form. */
+  description?: string | undefined;
   icon: IconComponent;
   /** Secondary text at the row's end, e.g. the current choice. */
   detail?: string | undefined;

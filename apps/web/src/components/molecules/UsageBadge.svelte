@@ -196,14 +196,15 @@
             <Button
               variant="outline"
               disabled={pickUpBlocked !== null}
-              title={pickUpBlocked}
+              title={pickUpBlocked ?? 'Pick up in a new chat'}
+              aria-label="Pick up in a new chat"
               onclick={() => {
                 open = false;
                 onPickUp();
               }}
             >
               <Icon icon={MessageSquarePlus} size={14} />
-              Pick up in a new chat
+              Fresh
             </Button>
           {/if}
         </div>
@@ -292,8 +293,8 @@
   .actions {
     display: flex;
     flex: none;
-    flex-direction: column;
-    align-items: flex-start;
+    flex-wrap: wrap;
+    align-items: center;
     gap: var(--space-1);
     padding: var(--space-2) var(--space-3) var(--space-3);
     border-top: 1px solid var(--color-border);

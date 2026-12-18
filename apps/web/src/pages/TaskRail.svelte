@@ -586,7 +586,8 @@
       });
       rows.push({
         id: 'pickup',
-        label: 'Pick up in a new chat',
+        label: 'Fresh',
+        description: 'Pick up in a new chat',
         icon: MessageSquarePlus,
         disabled:
           (chat
