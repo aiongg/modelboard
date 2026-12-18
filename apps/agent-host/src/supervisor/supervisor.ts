@@ -151,7 +151,7 @@ export interface SupervisorDeps {
   allowAgents?: AllowAgents;
   /** The MCP servers agents on this computer may use; without it agents have none. */
   mcp?: McpProxy;
-  /** Names the workers' units for the box's build-broker; local workers only. */
+  /** Names the workers' units for the box daemon; local workers only. */
   brokerNames?: BrokerNames;
 }
 

@@ -5,8 +5,8 @@ import type { Logger } from 'pino';
 import { workerUnitName } from './launcher.ts';
 
 /**
- * Display names for the box's build-broker. It labels the cgroup units whose CPU it reports with
- * the first line of `$XDG_RUNTIME_DIR/build-broker/names/<unit>`; any harness may write there.
+ * Display names for the box daemon. It labels the cgroup units whose CPU it reports with
+ * the first line of `$XDG_RUNTIME_DIR/box/names/<unit>`; any harness may write there.
  * Everything here is best-effort: a failure is logged at debug and never reaches the agent.
  */
 export interface BrokerNamesOptions {
@@ -30,7 +30,7 @@ export class BrokerNames {
 
   constructor(options: BrokerNamesOptions) {
     this.#o = options;
-    this.#dir = options.runtimeDir ? join(options.runtimeDir, 'build-broker', 'names') : null;
+    this.#dir = options.runtimeDir ? join(options.runtimeDir, 'box', 'names') : null;
   }
 
   /** Names the agent's unit now and again at each refresh, until `untrack`. */
@@ -54,7 +54,7 @@ export class BrokerNames {
       this.#timer = null;
     }
     rm(this.#fileOf(agentId), { force: true }).catch((err: unknown) => {
-      this.#o.logger.debug({ err, agentId }, 'removing the build-broker name failed');
+      this.#o.logger.debug({ err, agentId }, 'removing the box name failed');
     });
   }
 
@@ -74,7 +74,7 @@ export class BrokerNames {
       await rename(tmp, file);
       this.#written.set(agentId, line);
     } catch (err) {
-      this.#o.logger.debug({ err, agentId }, 'writing the build-broker name failed');
+      this.#o.logger.debug({ err, agentId }, 'writing the box name failed');
     }
   }
 

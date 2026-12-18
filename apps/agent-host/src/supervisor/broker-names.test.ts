@@ -21,7 +21,7 @@ it('writes the label to the unit’s file, rewrites it on a rename and removes i
     describe: () => Promise.resolve(label),
     logger: pino({ level: 'silent' }),
   });
-  const file = join(runtimeDir, 'build-broker', 'names', `modelboard-agent-${id}.service`);
+  const file = join(runtimeDir, 'box', 'names', `modelboard-agent-${id}.service`);
 
   names.track(id);
   await names.write(id);
@@ -33,7 +33,7 @@ it('writes the label to the unit’s file, rewrites it on a rename and removes i
 
   names.untrack(id);
   await new Promise((r) => setTimeout(r, 50));
-  expect(await readdir(join(runtimeDir, 'build-broker', 'names'))).toEqual([]);
+  expect(await readdir(join(runtimeDir, 'box', 'names'))).toEqual([]);
 });
 
 it('writes nothing without a runtime dir', async () => {
