@@ -1,6 +1,7 @@
 <script lang="ts">
   import Clock from '@lucide/svelte/icons/clock-alert';
   import Gauge from '@lucide/svelte/icons/gauge';
+  import MessageSquarePlus from '@lucide/svelte/icons/message-square-plus';
   import NotebookPen from '@lucide/svelte/icons/notebook-pen';
   import type { AgentContext, AgentUsage } from '@modelboard/shared';
   import { quotaView } from '../../lib/core/quota.ts';
@@ -34,6 +35,10 @@
     onHandOff?: () => void;
     /** Why a handoff cannot be asked for now; null when it can. */
     handOffBlocked?: string | null;
+    /** Picks the chat up in a new chat; without it the panel offers none. */
+    onPickUp?: () => void;
+    /** Why the chat cannot be picked up now; null when it can. */
+    pickUpBlocked?: string | null;
   }
 
   let {
@@ -45,6 +50,8 @@
     interactive = true,
     onHandOff,
     handOffBlocked = null,
+    onPickUp,
+    pickUpBlocked = null,
   }: Props = $props();
 
   const TICK_MS = 30_000;
@@ -168,8 +175,10 @@
           <p class="heading">Plan usage{accountLabel ? ` · ${accountLabel}` : ''}</p>
           <QuotaDetails usage={quota} {now} />
         {/if}
-        {#if onHandOff}
-          <div class="handoff">
+      </div>
+      {#if onHandOff !== undefined || onPickUp !== undefined}
+        <div class="actions">
+          {#if onHandOff}
             <Button
               variant="outline"
               disabled={handOffBlocked !== null}
@@ -182,9 +191,24 @@
               <Icon icon={NotebookPen} size={14} />
               Hand off
             </Button>
-          </div>
-        {/if}
-      </div>
+          {/if}
+          {#if onPickUp}
+            <Button
+              variant="outline"
+              disabled={pickUpBlocked !== null}
+              title={pickUpBlocked ?? 'Pick up in a new chat'}
+              aria-label="Pick up in a new chat"
+              onclick={() => {
+                open = false;
+                onPickUp();
+              }}
+            >
+              <Icon icon={MessageSquarePlus} size={14} />
+              Fresh
+            </Button>
+          {/if}
+        </div>
+      {/if}
     </Popover>
   {/if}
 </span>
@@ -265,12 +289,14 @@
     background: var(--color-accent);
   }
 
-  .handoff {
+  /* Outside the scrolling body, so a short panel still shows them. */
+  .actions {
     display: flex;
-    flex-direction: column;
-    align-items: flex-start;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
     gap: var(--space-1);
-    padding-top: var(--space-2);
+    padding: var(--space-2) var(--space-3) var(--space-3);
     border-top: 1px solid var(--color-border);
   }
 

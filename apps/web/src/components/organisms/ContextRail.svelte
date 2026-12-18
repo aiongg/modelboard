@@ -287,13 +287,17 @@
                 class="row action"
                 aria-expanded={form ? openTaskRow === row.id : undefined}
                 disabled={row.disabled !== undefined}
+                title={row.description}
                 onclick={() => {
                   if (form) openTaskRow = openTaskRow === row.id ? null : row.id;
                   else row.onSelect?.();
                 }}
               >
                 <span class="kind"><Icon icon={row.icon} size={18} /></span>
-                <span class="row-title">{row.label}</span>
+                <span class="row-title" aria-hidden={row.description ? 'true' : undefined}>
+                  {row.label}
+                </span>
+                {#if row.description}<span class="visually-hidden">{row.description}</span>{/if}
                 {#if row.disabled}<span class="row-hint">{row.disabled}</span>{/if}
               </button>
               {#if form && openTaskRow === row.id}

@@ -138,12 +138,16 @@
               data-row={row.id}
               aria-haspopup={row.submenu ? 'true' : undefined}
               disabled={row.disabled !== undefined}
+              title={row.description}
               onclick={() => {
                 choose(row);
               }}
             >
               <Icon icon={row.icon} size={iconSize} />
-              <span class="label">{row.label}</span>
+              <span class="label" aria-hidden={row.description ? 'true' : undefined}>
+                {row.label}
+              </span>
+              {#if row.description}<span class="visually-hidden">{row.description}</span>{/if}
               {#if row.warning}<span class="warning" title={row.warning}></span>{/if}
               {#if row.disabled ?? row.detail}
                 <span class="detail">{row.disabled ?? row.detail}</span>

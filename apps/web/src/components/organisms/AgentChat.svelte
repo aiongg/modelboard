@@ -22,6 +22,7 @@
     handingOff,
     handoffOffer,
     isClearCommand,
+    pickupBlocked,
     sentSinceLastTurn,
   } from '../../lib/core/pickup.ts';
   import BackgroundTasksChip from '../molecules/BackgroundTasksChip.svelte';
@@ -379,6 +380,8 @@
     {accountLabel}
     handOffBlocked={handoffBlocked(agent, chat.outbox)}
     onHandOff={actions.onHandOff}
+    pickUpBlocked={pickupBlocked(agent, chat.outbox)}
+    onPickUp={pickUp}
   />
 {/snippet}
 
