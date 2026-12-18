@@ -176,7 +176,7 @@
           <QuotaDetails usage={quota} {now} />
         {/if}
       </div>
-      {#if onHandOff || onPickUp}
+      {#if onHandOff !== undefined || onPickUp !== undefined}
         <div class="actions">
           {#if onHandOff}
             <Button
