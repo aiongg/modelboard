@@ -1,7 +1,13 @@
 <script lang="ts">
+  import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import Download from '@lucide/svelte/icons/download';
   import X from '@lucide/svelte/icons/x';
+  import { untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { modal } from '../../lib/actions/modal.ts';
+  import { downloadLink, stepIndex, type LightboxImage } from '../../lib/core/lightbox.ts';
+  import { swipeStep, type SwipeStep } from '../../lib/core/swipe.ts';
   import {
     clampView,
     FIT,
@@ -17,20 +23,35 @@
   import Icon from '../atoms/Icon.svelte';
 
   /**
-   * A picture over the whole screen that zooms (pinch, wheel, double tap) and pans (drag). The X
-   * button, Escape, or a tap beside the picture while it fits closes it.
+   * A picture over the whole screen that zooms (pinch, wheel, double tap) and pans (drag). With
+   * several pictures, the arrow buttons, the arrow keys or a swipe while the picture fits step
+   * between them. The X button, Escape, or a tap beside the picture while it fits closes it.
    */
   interface Props {
-    /** Null: closed. */
-    image: { readonly url: string; readonly title: string } | null;
+    images: readonly LightboxImage[];
+    /** The picture it opens on; null: closed. */
+    index: number | null;
     onClose: () => void;
   }
 
-  let { image, onClose }: Props = $props();
+  let { images, index, onClose }: Props = $props();
 
-  /** The picture stays until a frame after the dialog closed (see `modal`). */
-  let shown = $state<{ readonly url: string; readonly title: string } | null>(null);
-  const current = $derived(image ?? shown);
+  /** The pictures stay until a frame after the dialog closed (see `modal`). */
+  let shown = $state<readonly LightboxImage[]>([]);
+  let opened = false;
+  let at = $state(0);
+  const list = $derived(index !== null ? images : shown);
+  const current = $derived(list[Math.min(at, list.length - 1)] ?? null);
+  const atIndex = $derived(Math.min(at, list.length - 1));
+  const download = $derived(current ? downloadLink(current.url, current.title) : null);
+
+  const step = (to: SwipeStep) => {
+    const next = stepIndex(atIndex, list.length, to);
+    if (next === null) return;
+    at = next;
+    view = null;
+    easing = false;
+  };
 
   /** A finger moving less than this is still a tap. */
   const TAP_SLOP_PX = 10;
@@ -78,6 +99,8 @@
     const pointers = new Map<number, Point>();
     /** The press that may become a tap; null once it moved, or a second finger came. */
     let press: Point | null = null;
+    /** A one-finger press at fit, which may become a swipe; null once a second finger came. */
+    let swipeFrom: { at: Point; time: number } | null = null;
     let lastTap: { at: Point; time: number } | null = null;
 
     const pointAt = (event: { clientX: number; clientY: number }): Point => {
@@ -96,6 +119,8 @@
       const at = pointAt(event);
       pointers.set(event.pointerId, at);
       press = pointers.size === 1 ? at : null;
+      swipeFrom =
+        pointers.size === 1 && shownView.scale <= 1 ? { at, time: event.timeStamp } : null;
       dragging = true;
     };
 
@@ -126,8 +151,20 @@
       if (!pointers.delete(event.pointerId) || pointers.size > 0) return;
       dragging = false;
       const tap = press;
+      const from = swipeFrom;
       press = null;
-      if (!tap || event.type === 'pointercancel' || !frame) return;
+      swipeFrom = null;
+      if (event.type === 'pointercancel' || !frame) return;
+      if (from && shownView.scale <= 1) {
+        const end = pointAt(event);
+        const swiped = swipeStep(end.x - from.at.x, end.y - from.at.y, event.timeStamp - from.time);
+        if (swiped) {
+          lastTap = null;
+          step(swiped);
+          return;
+        }
+      }
+      if (!tap) return;
       if (shownView.scale <= 1 && !onPicture(shownView, frame, tap)) {
         lastTap = null;
         onClose();
@@ -185,15 +222,34 @@
     };
   };
 
+  const onKey = (event: KeyboardEvent) => {
+    if (index === null || event.defaultPrevented) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    step(event.key === 'ArrowRight' ? 'next' : 'previous');
+  };
+
   const px = (n: number): string => `${String(n)}px`;
 </script>
+
+<!-- On the window: the focus leaves the dialog when the button it was on goes at an end. -->
+<svelte:window onkeydown={onKey} />
 
 <dialog
   class="lightbox"
   aria-label={current === null || current.title === '' ? 'Image' : current.title}
-  {@attach modal(image !== null, onClose, (value) => {
-    shown = value ? image : null;
-    view = null;
+  {@attach modal(index !== null, onClose, (value) => {
+    untrack(() => {
+      if (value && !opened) {
+        shown = images;
+        at = index ?? 0;
+        view = null;
+      } else if (!value) {
+        shown = [];
+      }
+      opened = value;
+    });
   })}
 >
   {#if current}
@@ -214,9 +270,44 @@
       />
     </div>
     {#if current.title !== ''}<span class="caption">{current.title}</span>{/if}
-    <button type="button" class="close" aria-label="Close" onclick={onClose}>
-      <Icon icon={X} size={22} />
-    </button>
+    {#if list.length > 1}
+      <span class="count">{atIndex + 1} / {list.length}</span>
+      {#if atIndex > 0}
+        <button
+          type="button"
+          class="round previous"
+          aria-label="Previous image"
+          onclick={() => {
+            step('previous');
+          }}
+        >
+          <Icon icon={ChevronLeft} size={26} />
+        </button>
+      {/if}
+      {#if atIndex < list.length - 1}
+        <button
+          type="button"
+          class="round next"
+          aria-label="Next image"
+          onclick={() => {
+            step('next');
+          }}
+        >
+          <Icon icon={ChevronRight} size={26} />
+        </button>
+      {/if}
+    {/if}
+    <div class="bar">
+      {#if download}
+        <!-- A plain link, so the browser's own download takes the bytes, iOS Safari included. -->
+        <a class="round" href={download.href} download={download.name} aria-label="Download">
+          <Icon icon={Download} size={22} />
+        </a>
+      {/if}
+      <button type="button" class="round" aria-label="Close" onclick={onClose}>
+        <Icon icon={X} size={22} />
+      </button>
+    </div>
   {/if}
 </dialog>
 
@@ -311,18 +402,52 @@
     pointer-events: none;
   }
 
-  .close {
+  .bar {
     position: absolute;
     top: calc(var(--safe-top) + var(--space-2));
     right: var(--space-2);
+    display: flex;
+    gap: var(--space-2);
+  }
+
+  .count {
+    position: absolute;
+    top: calc(var(--safe-top) + var(--space-2));
+    left: var(--space-3);
+    display: flex;
+    align-items: center;
+    height: 48px;
+    color: rgb(255 255 255 / 0.85);
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 1px 2px rgb(0 0 0 / 0.8);
+    pointer-events: none;
+  }
+
+  .previous,
+  .next {
+    position: absolute;
+    top: 50%;
+    translate: 0 -50%;
+  }
+
+  .previous {
+    left: var(--space-2);
+  }
+
+  .next {
+    right: var(--space-2);
+  }
+
+  .round {
     display: grid;
     place-items: center;
     width: 48px;
     height: 48px;
     padding: 0;
-    border: 0;
+    border: 1px solid rgb(255 255 255 / 0.25);
     border-radius: 50%;
-    background: rgb(0 0 0 / 0.45);
+    background: rgb(0 0 0 / 0.55);
     color: white;
     cursor: pointer;
   }
