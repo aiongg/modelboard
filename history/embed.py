@@ -29,7 +29,8 @@
     embed.py serve               vector helper of the Modelboard server: JSON lines on stdin
                                  and stdout; see cmd_serve
 
-`modelboard-history embed|bench` runs this file with `uv run --script`.
+`modelboard-history embed|bench` and the Modelboard server run this file with the python of
+a venv built from the metadata above (packages/core/src/infrastructure/history/history-venv.ts).
 
 Vectors go to the `embeddings` table of the history index database (keyed by
 chunk hash). The TypeScript indexer in packages/core/src/infrastructure/history
