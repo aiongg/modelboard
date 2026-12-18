@@ -2,7 +2,8 @@
 # first pass over a large history takes many CPU hours; later runs take minutes.
 # Holds embed.lock, so a run that finds the last one still going exits at once.
 # ExecStart runs the current release, so it stays valid across deploys.
-# node and uv (%h/.local/bin) must be in PATH.
+# node and uv (%h/.local/bin) must be in PATH; uv only builds the embedding venv
+# ($XDG_DATA_HOME/modelboard/history-venv) and is not running while embed runs.
 [Unit]
 Description=Embed new Modelboard session history chunks
 

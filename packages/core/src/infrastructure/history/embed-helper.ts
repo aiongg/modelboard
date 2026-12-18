@@ -8,6 +8,7 @@ import type {
   SemanticSearch,
   SemanticSearchRequest,
 } from '../../domain/transcript-index.ts';
+import { ensureHistoryVenv } from './history-venv.ts';
 import { filterSql } from './index-queries.ts';
 import { CANDIDATES, rrf } from './rank-fusion.ts';
 
@@ -25,8 +26,8 @@ export interface EmbedHelperOptions {
   hits: HitSource;
   /** history/embed.py. */
   script: string;
-  /** Runs the script: `<command> run --quiet --script <script> serve`. */
-  command?: string;
+  /** The interpreter that runs `<python> <script> serve`; default the history venv's, built on first use. */
+  python?: () => Promise<string>;
   /** Put before the command, e.g. a `systemd-run --scope` with a memory limit. */
   wrapper?: readonly string[];
   env?: NodeJS.ProcessEnv;
@@ -53,6 +54,11 @@ const unavailable = (message: string): SemanticUnavailableError =>
   new SemanticUnavailableError(message);
 
 export { CANDIDATES, rrf };
+
+/** After a failed venv build, requests fail with its error for this long before a retry. */
+const BUILD_RETRY_MS = 10 * 60_000;
+/** How long a request waits for the interpreter before answering that it is being built. */
+const BUILD_WAIT_MS = 1000;
 
 /** What the helper needs from the index: keyword candidates, hit building and ref lookup. */
 export interface HitSource {
@@ -94,10 +100,12 @@ export class EmbedHelper implements SemanticSearch {
   #late: number | null = null;
   #chain: Promise<unknown> = Promise.resolve();
   #memTimer: NodeJS.Timeout | null = null;
+  #python: Promise<string> | null = null;
+  #buildFailed: { at: number; message: string } | null = null;
 
   constructor(options: EmbedHelperOptions) {
     this.#o = {
-      command: 'uv',
+      python: () => ensureHistoryVenv({ script: options.script, env: options.env ?? process.env }),
       wrapper: [],
       env: process.env,
       timeoutMs: 20_000,
@@ -152,8 +160,7 @@ export class EmbedHelper implements SemanticSearch {
     this.#memTimer = null;
     const c = this.#child;
     this.#child = null;
-    // uv runs the helper as its child and may not forward the signal; the helper also exits
-    // when its stdin closes.
+    // The helper also exits when its stdin closes, should a wrapper not forward the signal.
     if (c) {
       c.stdin.end();
       c.kill('SIGTERM');
@@ -195,17 +202,54 @@ export class EmbedHelper implements SemanticSearch {
     } else w.resolve(msg);
   }
 
-  #start(): ChildProcessWithoutNullStreams {
+  /**
+   * The helper's interpreter. Checked on each start, so a venv rebuilt for new dependencies is
+   * picked up; while a build runs, requests fail as unavailable instead of waiting minutes.
+   */
+  async #interpreter(): Promise<string> {
+    const failed = this.#buildFailed;
+    if (!this.#python && failed && Date.now() - failed.at < BUILD_RETRY_MS) {
+      throw unavailable(failed.message);
+    }
+    if (!this.#python) {
+      const p = this.#o.python();
+      this.#python = p;
+      p.then(
+        () => {
+          if (this.#python === p) this.#python = null;
+        },
+        (e: unknown) => {
+          if (this.#python !== p) return;
+          this.#python = null;
+          const message = e instanceof Error ? e.message : String(e);
+          this.#buildFailed = { at: Date.now(), message };
+          this.#o.log(`search helper: ${message}`);
+        },
+      );
+    }
+    let timer: NodeJS.Timeout | undefined;
+    const waited = new Promise<null>((ok) => {
+      timer = setTimeout(() => {
+        ok(null);
+      }, BUILD_WAIT_MS);
+    });
+    try {
+      const python = await Promise.race([this.#python, waited]);
+      if (python === null) throw unavailable('the search environment is being built');
+      this.#buildFailed = null;
+      return python;
+    } catch (e) {
+      if (e instanceof SemanticUnavailableError) throw e;
+      throw unavailable(e instanceof Error ? e.message : String(e));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  #start(python: string): ChildProcessWithoutNullStreams {
     if (this.#child) return this.#child;
-    const argv = [
-      ...this.#o.wrapper,
-      this.#o.command,
-      'run',
-      '--quiet',
-      '--script',
-      this.#o.script,
-    ];
-    const bin = argv[0] ?? this.#o.command;
+    const argv = [...this.#o.wrapper, python, this.#o.script];
+    const bin = argv[0] ?? python;
     const c = spawn(bin, [...argv.slice(1), 'serve'], {
       env: { HF_HUB_OFFLINE: '1', ...this.#o.env },
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -253,15 +297,14 @@ export class EmbedHelper implements SemanticSearch {
     return c;
   }
 
-  #send(op: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
-    if (this.#late !== null)
-      return Promise.reject(unavailable('the search model is still loading'));
+  async #send(op: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    if (this.#late !== null) throw unavailable('the search model is still loading');
     const need = this.#child ? this.#o.stopAvailableGb : this.#o.startAvailableGb;
     if (this.#o.memAvailableGb() < need) {
       if (this.#child) this.stop();
-      return Promise.reject(unavailable('box memory is short'));
+      throw unavailable('box memory is short');
     }
-    const child = this.#start();
+    const child = this.#child ?? this.#start(await this.#interpreter());
     const id = ++this.#seq;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {

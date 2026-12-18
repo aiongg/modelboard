@@ -434,7 +434,7 @@ describe('EmbedHelper', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  /** A stand-in for `uv run … embed.py serve` that answers each request line with `reply`. */
+  /** A stand-in for `python embed.py serve` that answers each request line with `reply`. */
   const stub = (name: string, reply: string): string => {
     const path = join(dir, name);
     writeFileSync(
@@ -475,7 +475,7 @@ rl.on('line', (line) => { const { id, op } = JSON.parse(line); ${reply} });
   const helper = (command: string, timeoutMs = 5_000, hits: HitSource = fakeHits()) =>
     new EmbedHelper({
       script: 'embed.py',
-      command,
+      python: () => Promise.resolve(command),
       hits,
       timeoutMs,
       memAvailableGb: () => 64,

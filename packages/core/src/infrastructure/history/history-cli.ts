@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-non-null-assertion, @typescript-eslint/prefer-nullish-coalescing -- the port keeps Python's `or` (empty strings fall through) and indexes regex groups and arrays it has just checked */
-// `modelboard-history update|stats|search`: the command-line side of the transcript index. bin/
+// `modelboard-history update|stats|search|embed|bench`: the command-line side of the transcript index. bin/
 // modelboard-history runs it (from the server bundle in a release, from source in development).
 // Erasable TypeScript only.
 
@@ -28,6 +28,7 @@ import {
   type ResolvedFilters,
 } from './index-queries.ts';
 import { collapseSpace, cpSlice } from './text-compat.ts';
+import { ensureHistoryVenvSync, historyVenvDir, HistoryVenvError } from './history-venv.ts';
 
 /** An error that ends the command with a message and a status. */
 class CliExit extends Error {
@@ -132,16 +133,37 @@ const makeHit = (
   path: r.path,
 });
 
+/** embed.py's python, built first if needed; says so on stderr while it builds. */
+const embedPython = (script: string, io: CliIo, output: 'inherit' | 'pipe'): string =>
+  ensureHistoryVenvSync({
+    script,
+    env: io.env,
+    output,
+    onBuild: (dir) => {
+      io.err(
+        `modelboard-history: building the embedding venv in ${dir} (a first build downloads about 1 GB)\n`,
+      );
+    },
+  });
+
 /** [chunk id, cosine] of the k chunks nearest the query, from embed.py. */
 const vectorRank = (
   script: string,
-  env: NodeJS.ProcessEnv,
+  io: CliIo,
   query: string,
   where: string,
   params: readonly unknown[],
   k: number,
 ): [number, number][] => {
-  const r = spawnSync('uv', ['run', '--quiet', '--script', script, 'rank'], {
+  const env = io.env;
+  let python: string;
+  try {
+    python = embedPython(script, io, 'pipe');
+  } catch (e) {
+    if (e instanceof HistoryVenvError) throw new VecUnavailable(e.message);
+    throw e;
+  }
+  const r = spawnSync(python, [script, 'rank'], {
     input: JSON.stringify({ query, where, params, k }),
     encoding: 'utf8',
     timeout: 300_000,
@@ -150,7 +172,9 @@ const vectorRank = (
   });
   if (r.error) {
     throw new VecUnavailable(
-      (r.error as NodeJS.ErrnoException).code === 'ENOENT' ? 'uv not found' : r.error.message,
+      (r.error as NodeJS.ErrnoException).code === 'ENOENT'
+        ? `${python} not found; remove ${historyVenvDir(env)} to rebuild it`
+        : r.error.message,
     );
   }
   if (r.status) {
@@ -226,7 +250,7 @@ const searchHits = (
       note,
     };
   }
-  const vec = vectorRank(embedScript(io.env), io.env, query, where, params, CANDIDATES);
+  const vec = vectorRank(embedScript(io.env), io, query, where, params, CANDIDATES);
   const ranked =
     o.mode === 'vec'
       ? vec
@@ -372,6 +396,8 @@ const USAGE = `usage: modelboard-history update [--reindex] [-v]
        modelboard-history search QUERY [--project S] [--since D] [--until D] [--main-only]
                                  [--limit N] [--mode hybrid|fts|vec] [--json]
        modelboard-history search --show REF [--context N]
+       modelboard-history embed [--limit N]
+       modelboard-history bench N
 `;
 
 const intOption = (name: string, v: string): number => {
@@ -452,7 +478,23 @@ const searchMain = (paths: HistoryPaths, argv: string[], io: CliIo): number => {
   }
 };
 
-/** Runs `update`, `stats` or `search` and returns the exit status. */
+/** Runs embed.py `embed` or `bench` with the venv's python, in the foreground. */
+const embedMain = (argv: string[], io: CliIo): number => {
+  const script = embedScript(io.env);
+  let python: string;
+  try {
+    python = embedPython(script, io, 'inherit');
+  } catch (e) {
+    if (e instanceof HistoryVenvError) throw new CliExit(`modelboard-history: ${e.message}`);
+    throw e;
+  }
+  const r = spawnSync(python, [script, ...argv], { stdio: 'inherit', env: io.env });
+  if (r.error) throw new CliExit(`modelboard-history: ${python}: ${r.error.message}`);
+  if (r.signal) process.kill(process.pid, r.signal);
+  return r.status ?? 1;
+};
+
+/** Runs `update`, `stats`, `search`, `embed` or `bench` and returns the exit status. */
 export const main = (argv: string[], io: CliIo): number => {
   const paths = historyPaths(io.env);
   try {
@@ -473,7 +515,8 @@ export const main = (argv: string[], io: CliIo): number => {
       parse(rest, {});
       return cmdStats(paths, io);
     }
-    throw new CliExit(`${USAGE}error: choose update, stats or search`, 2);
+    if (cmd === 'embed' || cmd === 'bench') return embedMain(argv, io);
+    throw new CliExit(`${USAGE}error: choose update, stats, search, embed or bench`, 2);
   } catch (e) {
     if (e instanceof CliExit) {
       io.err(`${e.message}\n`);
