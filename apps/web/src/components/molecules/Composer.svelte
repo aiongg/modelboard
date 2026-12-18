@@ -5,6 +5,7 @@
   import { MESSAGE_TEXT_MAX, type ItemId, type SlashCommand } from '@modelboard/shared';
   import { tick, untrack, type Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
+  import { chipPictures } from '../../lib/core/lightbox.ts';
   import {
     completeCommand,
     isCommand,
@@ -81,6 +82,7 @@
 
   /** A message goes only once the files it shows are on the server. */
   const uploading = $derived(attachments.some((chip) => chip.upload !== undefined));
+  const pictures = $derived(chipPictures(attachments));
   const canSend = $derived((draft.trim() !== '' || attachments.length > 0) && !uploading);
 
   const hasFiles = (event: DragEvent): boolean =>
@@ -251,6 +253,7 @@
           <li>
             <AttachmentChip
               {chip}
+              {pictures}
               onOpen={() => {
                 onOpenItem(chip.itemId);
               }}
