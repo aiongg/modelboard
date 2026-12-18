@@ -85,6 +85,7 @@ const call = (
     parentToolUseId: null,
     result: { text: result, isError: false },
     subagent,
+    workflow: null,
   });
 
 const turnEnd = (agentId: AgentId, minutes: number): AgentEntry =>
