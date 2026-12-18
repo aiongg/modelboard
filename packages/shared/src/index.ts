@@ -24,6 +24,7 @@ export * from './internal.ts';
 export * from './layout/index.ts';
 export * from './legacy-names.ts';
 export * from './paths.ts';
+export * from './owner-message.ts';
 export * from './peer.ts';
 export * from './runner.ts';
 export * from './quota.ts';

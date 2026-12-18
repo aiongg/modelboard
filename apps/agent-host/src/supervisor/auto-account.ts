@@ -9,6 +9,7 @@ import {
   accountRefOf,
   accountTitle,
   accountUsable,
+  AUTOMATIC_MESSAGE_START,
   chooseAccount,
   mergeQuota,
   newMessageId,
@@ -45,7 +46,7 @@ const BUSY: readonly AgentStatus[] = ['running', 'queued', 'awaiting_permission'
 
 /** The message that continues a chat moved after a turn stopped at the usage limit. */
 export const continueAfterLimit = (from: string, to: string): string =>
-  `Automatic message, not from the owner: your last turn stopped at the usage limit of ` +
+  `${AUTOMATIC_MESSAGE_START} your last turn stopped at the usage limit of ` +
   `account ${from}, and this chat has moved to account ${to}. Continue where you left off.`;
 
 /** Paired machines' accounts and readings, as the hub's host reads them over their links. */

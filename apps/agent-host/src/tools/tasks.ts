@@ -21,6 +21,7 @@ import {
   newTaskEventId,
   newTaskId,
   NOTE_TEXT_MAX,
+  OWNER_QUOTE_NO_NOTE,
   SessionRole,
   TASK_STATE_MAX,
   TASK_SUMMARY_MAX,
@@ -34,12 +35,13 @@ import {
   taskKey,
   AskId,
 } from '@modelboard/shared';
-import type { Agent, Task, TaskStatus, TurnEndKind } from '@modelboard/shared';
+import type { Agent, OwnerQuote, Task, TaskStatus, TurnEndKind } from '@modelboard/shared';
 import { z } from 'zod';
 import { defineHostTool } from '../runtime/agent-runtime.ts';
 import type { HostTool, ToolOutcome } from '../runtime/agent-runtime.ts';
 import { answering, ok } from './resources.ts';
 import type { OpenAgentSpec } from './open-agents.ts';
+import { OWNER_QUOTE_SPEC } from './owner-quote.ts';
 import { sendAsAgent } from './peer.ts';
 import { bindTask, startTaskSession } from './task-binding.ts';
 import type { TaskBinding, TaskToolDeps } from './task-binding.ts';
@@ -485,8 +487,87 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
     return ok({ created });
   };
 
-  const sendToSession = (target: Agent, text: string): Promise<ToolOutcome | null> =>
-    sendAsAgent(deps, agentId, target.id, text, { turnHops });
+  const sendToSession = (
+    target: Agent,
+    text: string,
+    ownerQuote?: OwnerQuote,
+  ): Promise<ToolOutcome | null> =>
+    sendAsAgent(deps, agentId, target.id, text, {
+      turnHops,
+      ...(ownerQuote && { ownerQuote }),
+    });
+
+  /**
+   * `task_message`: sends `text` to the task's chat; with `ownerQuote`, relays it with `text`
+   * as the note, and only to a session already started.
+   */
+  const messageTask = async (
+    ref: string,
+    text: string,
+    ownerQuote?: OwnerQuote,
+  ): Promise<ToolOutcome> => {
+    const [caller, task] = await Promise.all([binding.caller(), binding.resolveTask(ref)]);
+    const taskId = task.id;
+    const key = await keyOf(task);
+    if (task.lifecycle !== 'open') return failed(`Task ${key} is closed.`);
+    if (caller.taskId === taskId) return failed('That is your own task.');
+    const sessions = await deps.repos.agents.listByTasks([taskId]);
+    const hadOpenChat = sessions.some((s) => s.closedAt === null);
+    const preferred = await deps.taskSessions.replyChat(caller, taskId);
+    const live = await deps.taskSessions.chatFor(taskId, preferred);
+    const from = caller.taskId === null ? `chat ${agentId}` : `task session ${agentId}`;
+    if (live === undefined && ownerQuote) {
+      return failed(
+        `Task ${key} has no session to relay the owner’s message to. Start it with ` +
+          `${TASK_TOOL_NAMES.message} first, then relay the message to its session.`,
+      );
+    }
+    if (live === undefined) {
+      if (!(await steers(caller, task))) {
+        return failed(
+          `Task ${key} has no session, and only a task above it, or the task that ` +
+            'requested it, starts one with a message. Ask the owner to start it.',
+        );
+      }
+      try {
+        const session = await startTaskSession(deps, taskId, { note: text }, agentId, {
+          model: caller.model,
+          effort: caller.effort,
+          account: caller.account,
+        });
+        return ok({
+          task: key,
+          started: session.id,
+          note: 'It had no session; a new one started from your message.',
+        });
+      } catch (err) {
+        // A concurrent start won: message its session instead.
+        if (!(err instanceof ConflictError)) throw err;
+      }
+    }
+    const target = live ?? (await deps.taskSessions.chatFor(taskId, preferred));
+    if (!target) return failed(`Task ${key} has no session.`);
+    const refused = await sendToSession(target, text, ownerQuote);
+    if (refused) return refused;
+    await deps.tasks.appendJournal(taskId, agentId, 'message_received', {
+      from,
+      text: ownerQuote ? `Relayed the owner’s message "${ownerQuote.text}": ${text}` : text,
+      to: target.id,
+    });
+    if (caller.taskId !== null) {
+      await deps.tasks.appendJournal(caller.taskId, agentId, 'message_sent', {
+        to: taskId,
+      });
+    }
+    return ok({
+      task: key,
+      sentTo: target.id,
+      ...(!hadOpenChat &&
+        sessions.length > 0 && {
+          note: 'It had no open chat; its latest chat was reopened for your message.',
+        }),
+    });
+  };
 
   return [
     defineHostTool({
@@ -777,64 +858,7 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
     }),
     defineHostTool({
       ...TASK_SPECS.message,
-      handler: ({ taskId: ref, text }) =>
-        answering(async () => {
-          const [caller, task] = await Promise.all([binding.caller(), binding.resolveTask(ref)]);
-          const taskId = task.id;
-          const key = await keyOf(task);
-          if (task.lifecycle !== 'open') return failed(`Task ${key} is closed.`);
-          if (caller.taskId === taskId) return failed('That is your own task.');
-          const sessions = await deps.repos.agents.listByTasks([taskId]);
-          const hadOpenChat = sessions.some((s) => s.closedAt === null);
-          const preferred = await deps.taskSessions.replyChat(caller, taskId);
-          const live = await deps.taskSessions.chatFor(taskId, preferred);
-          const from = caller.taskId === null ? `chat ${agentId}` : `task session ${agentId}`;
-          if (live === undefined) {
-            if (!(await steers(caller, task))) {
-              return failed(
-                `Task ${key} has no session, and only a task above it, or the task that ` +
-                  'requested it, starts one with a message. Ask the owner to start it.',
-              );
-            }
-            try {
-              const session = await startTaskSession(deps, taskId, { note: text }, agentId, {
-                model: caller.model,
-                effort: caller.effort,
-                account: caller.account,
-              });
-              return ok({
-                task: key,
-                started: session.id,
-                note: 'It had no session; a new one started from your message.',
-              });
-            } catch (err) {
-              // A concurrent start won: message its session instead.
-              if (!(err instanceof ConflictError)) throw err;
-            }
-          }
-          const target = live ?? (await deps.taskSessions.chatFor(taskId, preferred));
-          if (!target) return failed(`Task ${key} has no session.`);
-          const refused = await sendToSession(target, text);
-          if (refused) return refused;
-          await deps.tasks.appendJournal(taskId, agentId, 'message_received', {
-            from,
-            text,
-            to: target.id,
-          });
-          if (caller.taskId !== null) {
-            await deps.tasks.appendJournal(caller.taskId, agentId, 'message_sent', {
-              to: taskId,
-            });
-          }
-          return ok({
-            task: key,
-            sentTo: target.id,
-            ...(!hadOpenChat &&
-              sessions.length > 0 && {
-                note: 'It had no open chat; its latest chat was reopened for your message.',
-              }),
-          });
-        }),
+      handler: ({ taskId: ref, text }) => answering(() => messageTask(ref, text)),
     }),
     defineHostTool({
       ...TASK_SPECS.askAnswer,
@@ -855,6 +879,29 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
         answering(async () => {
           const ask = await deps.tasks.escalateAsk(askId, note, agentId);
           return ok({ askId: ask.id, audience: ask.audience });
+        }),
+    }),
+    defineHostTool({
+      ...OWNER_QUOTE_SPEC,
+      handler: ({ agentId: target, taskId: ref, contains, note }) =>
+        answering(async () => {
+          if ((target === undefined) === (ref === undefined)) {
+            return failed('Give either agentId or taskId.');
+          }
+          const quote = await deps.peers.agents.ownerQuoteFor(agentId, contains);
+          const text = note ?? OWNER_QUOTE_NO_NOTE;
+          const relayed = { relayed: quote.text.slice(0, 200), from: quote.at };
+          if (target !== undefined) {
+            const refused = await sendAsAgent(deps, agentId, target, text, {
+              turnHops,
+              ownerQuote: quote,
+            });
+            return refused ?? ok({ sentTo: target, ...relayed });
+          }
+          if (ref === undefined) return failed('Give either agentId or taskId.');
+          const outcome = await messageTask(ref, text, quote);
+          if (outcome.isError === true) return outcome;
+          return ok({ ...relayed, ...(JSON.parse(outcome.text) as object) });
         }),
     }),
   ];

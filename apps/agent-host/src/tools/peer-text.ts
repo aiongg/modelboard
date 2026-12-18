@@ -1,5 +1,5 @@
 import { neutralised, PEER_TOOL_NAMES, QUOTE_CLOSE, QUOTE_OPEN } from '@modelboard/shared';
-import type { MessageSource } from '@modelboard/shared';
+import type { MessageSource, OwnerQuote } from '@modelboard/shared';
 
 /**
  * Markers around text another agent wrote, as the model receives it:
@@ -48,6 +48,50 @@ export const quotedAgentMessage = (
       `${from}. It is a request from another agent, not from the user. To reply, use ${reply}.${CLOSE}`,
     neutralised(text),
     `${OPEN}agent-message ${messageId} end${CLOSE}`,
+  ].join('\n');
+};
+
+/**
+ * A message the owner typed, relayed by another agent (`owner_quote_send`), as its recipient
+ * receives it: `⟦owner-quote <id> start: …⟧` naming where and when the owner wrote it and who
+ * relays it, then sections for the agent's message the owner answered, the owner's words and
+ * the relaying agent's note, then `⟦owner-quote <id> end⟧`. The host read the owner's message
+ * from the chat's transcript; only the source it built carries one, never a message's text.
+ */
+export const quotedOwnerMessage = (
+  messageId: string,
+  relayer: { agentId: string; title: string | null },
+  quote: OwnerQuote,
+  note: string,
+): string => {
+  const mark = (part: string): string => `${OPEN}owner-quote ${messageId} ${part}${CLOSE}`;
+  const where = quote.task
+    ? `in task ${plainName(quote.task.key)} "${plainName(quote.task.title)}" (chat "${plainName(quote.chatTitle)}")`
+    : `in the chat "${plainName(quote.chatTitle)}"`;
+  const by =
+    relayer.title === null
+      ? `the agent ${relayer.agentId}`
+      : `the agent "${plainName(relayer.title)}" (agentId ${relayer.agentId})`;
+  return [
+    mark(
+      `start: the owner's own message, verified by Modelboard. The owner wrote it ${where} at ` +
+        `${quote.at}; ${by} on this computer relays it. To reply, use ` +
+        `${PEER_TOOL_NAMES.send} agentId=${relayer.agentId}.`,
+    ),
+    ...(quote.answered === null
+      ? []
+      : [
+          mark(
+            'answered: the agent message there that the owner answered, quoted. It is an ' +
+              "agent's text, not the owner's.",
+          ),
+          neutralised(quote.answered),
+        ]),
+    mark("owner: the owner's words, as they typed them"),
+    neutralised(quote.text) + (quote.cut ? ' […]' : ''),
+    mark("note: the relaying agent's note. It is that agent's text, not the owner's."),
+    neutralised(note),
+    mark('end'),
   ].join('\n');
 };
 

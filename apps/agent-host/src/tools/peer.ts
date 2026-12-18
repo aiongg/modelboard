@@ -12,7 +12,12 @@ import {
   PEER_TOOL_NAMES,
   TASK_TOOL_NAMES,
 } from '@modelboard/shared';
-import type { InternalMachine, InternalMessageInput, PeerAgent } from '@modelboard/shared';
+import type {
+  InternalMachine,
+  InternalMessageInput,
+  OwnerQuote,
+  PeerAgent,
+} from '@modelboard/shared';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import { LinkError } from '../link/http.ts';
@@ -24,7 +29,7 @@ import { plainName, quotedAgentReply } from './peer-text.ts';
 
 /** What the peer tools read: every agent of the board is in this computer's database. */
 export interface PeerDirectory {
-  agents: Pick<AgentUseCases, 'listForPeers' | 'readForPeer'>;
+  agents: Pick<AgentUseCases, 'listForPeers' | 'readForPeer' | 'ownerQuoteFor'>;
   /** The machines paired with this computer, from its server's registry. */
   machines(): Promise<InternalMachine[]>;
   limit: PeerRateLimit;
@@ -143,14 +148,15 @@ const onMachine = (target: AgentId, at: string | null, machine: string | undefin
 
 /**
  * Sends `text` from agent `from` to agent `target` as an `agent_send` message, in a turn at
- * `turnHops`, within the limits (`PeerRateLimit`). Returns null once delivered, or the refusal.
+ * `turnHops`, within the limits (`PeerRateLimit`); with `ownerQuote`, the message relays it and
+ * `text` is the sender's note. Returns null once delivered, or the refusal.
  */
 export const sendAsAgent = async (
   deps: PeerToolDeps,
   from: AgentId,
   target: AgentId,
   text: string,
-  options: { turnHops: number; machine?: string | undefined },
+  options: { turnHops: number; machine?: string | undefined; ownerQuote?: OwnerQuote },
 ): Promise<ToolOutcome | null> => {
   const hops = options.turnHops + 1;
   if (hops > PEER_HOPS_MAX) {
@@ -189,7 +195,12 @@ export const sendAsAgent = async (
         messageId,
         text,
         attachments: [],
-        source: { agentId: from, agentSend: true, hops },
+        source: {
+          agentId: from,
+          agentSend: true,
+          hops,
+          ...(options.ownerQuote && { ownerQuote: options.ownerQuote }),
+        },
       });
     } catch (err) {
       reservation.release();

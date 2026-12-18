@@ -12,7 +12,7 @@ import { AskAnswer, AskOption, StallReason, TurnEndKind } from './task.ts';
  * field or message type never changes the meaning of an existing one, and both sides ignore
  * what they do not know.
  */
-export const WORKER_PROTOCOL_VERSION = 8;
+export const WORKER_PROTOCOL_VERSION = 9;
 
 /**
  * The first protocol version whose workers on a machine in runner mode write task signals to the
@@ -88,6 +88,12 @@ export const QUESTION_ANSWERS_PROTOCOL = 7;
  * they apply it as the message's turn starts. Earlier ones need the config reload first.
  */
 export const MESSAGE_CONFIG_PROTOCOL = 8;
+
+/**
+ * The first protocol version whose workers quote a relayed owner message (`MessageSource`'s
+ * `ownerQuote`) as verified. Earlier ones would show the relaying agent's note alone.
+ */
+export const OWNER_QUOTES_PROTOCOL = 9;
 
 export const workerPaths = {
   hello: () => '/worker/hello',
