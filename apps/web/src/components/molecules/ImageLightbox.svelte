@@ -222,19 +222,19 @@
     };
   };
 
-  const px = (n: number): string => `${String(n)}px`;
-</script>
-
-<!-- On the window: the focus leaves the dialog when the button it was on goes at an end. -->
-<svelte:window
-  onkeydown={(event) => {
+  const onKey = (event: KeyboardEvent) => {
     if (index === null || event.defaultPrevented) return;
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
     step(event.key === 'ArrowRight' ? 'next' : 'previous');
-  }}
-/>
+  };
+
+  const px = (n: number): string => `${String(n)}px`;
+</script>
+
+<!-- On the window: the focus leaves the dialog when the button it was on goes at an end. -->
+<svelte:window onkeydown={onKey} />
 
 <dialog
   class="lightbox"
