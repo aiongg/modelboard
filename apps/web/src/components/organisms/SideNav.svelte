@@ -191,9 +191,10 @@
   }
 </script>
 
-{#snippet row(item: NavItemView)}
+{#snippet row(item: NavItemView, inPins = false)}
   <NavItemRow
     {item}
+    {inPins}
     current={item.id === currentId}
     onSelect={() => {
       onSelect(item);
@@ -331,7 +332,7 @@
             {#each pinned as item, i (item.id)}
               {#if dropAt === i}<span class="drop-gap"></span>{/if}
               <div class:lifted={pinDrag?.dragged === item.id} {...{ [NAV_PIN_ATTR]: '' }}>
-                {@render row(item)}
+                {@render row(item, true)}
               </div>
             {/each}
             {#if pinned.length === 0 && pinDrag !== null}
@@ -348,7 +349,7 @@
                 touch={compact}
               >
                 {#each idlePins as item (item.id)}
-                  <div class:lifted={pinDrag?.dragged === item.id}>{@render row(item)}</div>
+                  <div class:lifted={pinDrag?.dragged === item.id}>{@render row(item, true)}</div>
                 {/each}
               </IdlePinsFold>
             {/if}

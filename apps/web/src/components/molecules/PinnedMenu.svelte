@@ -54,6 +54,7 @@
       {#each items as item (item.id)}
         <NavItemRow
           {item}
+          inPins
           current={item.id === currentId}
           {touch}
           onSelect={() => {

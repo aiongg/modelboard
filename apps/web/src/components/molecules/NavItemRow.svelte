@@ -29,6 +29,8 @@
     touch?: boolean;
     /** Marks the row as a task or a chat, for lists that mix kinds. */
     showKind?: boolean;
+    /** In a list of pins, where every row is pinned: no pin marker. */
+    inPins?: boolean;
   }
 
   let {
@@ -39,6 +41,7 @@
     snippet = '',
     touch = false,
     showKind = false,
+    inPins = false,
   }: Props = $props();
 
   /** Set inside the side nav: swipes, the menu, hover buttons and keys. */
@@ -133,12 +136,14 @@
     <span class="title">{item.title}</span>
     {#if item.isNew}<span class="new">New</span>{/if}
     {#if item.machineName}<span class="machine">{item.machineName}</span>{/if}
-    {#if item.pinned}
-      <span class="pin" title="Pinned" role="img" aria-label="Pinned">
-        <Icon icon={Pin} size={14} />
-      </span>
-    {/if}
-    <span class="when"><ActivityTime at={item.activityAt} /></span>
+    <span class="tail">
+      {#if item.pinned && !inPins}
+        <span class="pin" title="Pinned" role="img" aria-label="Pinned">
+          <Icon icon={Pin} size={14} />
+        </span>
+      {/if}
+      <span class="when"><ActivityTime at={item.activityAt} /></span>
+    </span>
     <StatusIcon state={taskState(item.status)} />
     {#if snippet !== ''}<span class="snippet">{snippet}</span>{/if}
   </button>
@@ -250,6 +255,14 @@
     color: var(--color-ink-muted);
   }
 
+  .tail {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-2);
+  }
+
   .kind,
   .pin,
   .when {
@@ -338,8 +351,8 @@
   }
 
   /*
-   * Pointer screens: hovering or focusing a row shows Pin and Done in place of its time. The
-   * time keeps its place, at least as wide as the buttons, so nothing else moves.
+   * Pointer screens: hovering or focusing a row shows Pin and Done in place of its pin marker and
+   * time. Those keep their place, always at least as wide as the buttons, so nothing else moves.
    */
   .hover-actions {
     position: absolute;
@@ -378,8 +391,12 @@
     display: inline-flex;
   }
 
-  .swipe.actions:not(.touch):is(:hover, :focus-within) .when {
+  .swipe.actions:not(.touch) .tail {
+    /* The two buttons and their gap. */
     min-width: 50px;
+  }
+
+  .swipe.actions:not(.touch):is(:hover, :focus-within) .tail {
     visibility: hidden;
   }
 </style>
