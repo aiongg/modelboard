@@ -192,7 +192,8 @@ export interface UserPrompt {
   /**
    * Sent during a running turn: the turn takes it in at its next step, where the session file
    * gets a `queued_command` attachment line naming `uuid`. A turn that ends before that leaves
-   * it to run as the session's next turn.
+   * it to run as the session's next turn: every message still queued then goes in one prompt
+   * line, their texts joined in order, under the last one's uuid.
    */
   midTurn?: boolean;
 }
