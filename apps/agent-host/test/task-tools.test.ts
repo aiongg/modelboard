@@ -14,12 +14,14 @@ import {
   runMigrations,
   systemClock,
   ConflictError,
+  STARTS_PER_TREE_PER_HOUR,
 } from '@modelboard/core';
 import {
   FALLBACK_MODELS,
   newAgentId,
   newProjectId,
   newTaskEventId,
+  PEER_HOPS_MAX,
   protocolCallOf,
   toTimestamp,
 } from '@modelboard/shared';
@@ -293,7 +295,7 @@ describe('task tools', () => {
     expect(detail.sessions.map((s) => s.id)).toContain(dup.session);
   });
 
-  it('start sub-tasks with the task packet, up to 20 per tree per hour', async () => {
+  it('start sub-tasks with the task packet, up to the start budget per tree per hour', async () => {
     const { json, taskWithSession, sent, useCases } = await setup();
     const { task, agent } = await taskWithSession('Parent');
     expect(sent[0]?.agentId).toBe(agent.id);
@@ -327,20 +329,27 @@ describe('task tools', () => {
     );
     expect(tooMany).toBeInstanceOf(Error);
 
-    // 2 started before; 12 more start, then 6 of the next 12 reach the limit of 20.
-    const filled = (await json(agent.id, 'task_create', { tasks: batch(12) })) as {
-      created: { session: string | null }[];
-    };
-    expect(filled.created.every((c) => c.session !== null)).toBe(true);
-    const over = (await json(agent.id, 'task_create', { tasks: batch(12) })) as {
-      created: { session: string | null }[];
-    };
-    expect(over.created.filter((c) => c.session === null)).toHaveLength(6);
-    // The limit is reached; the next call starts none.
+    // 2 started before; calls of 12 start the rest, the last one up to the limit.
+    let started = 2;
+    let calls = 0;
+    while (started < STARTS_PER_TREE_PER_HOUR) {
+      const filled = (await json(agent.id, 'task_create', { tasks: batch(12) })) as {
+        created: { session: string | null }[];
+      };
+      started += filled.created.filter((c) => c.session !== null).length;
+      calls++;
+    }
+    expect(started).toBe(STARTS_PER_TREE_PER_HOUR);
+    expect(calls).toBe(Math.ceil((STARTS_PER_TREE_PER_HOUR - 2) / 12));
+    // The limit is reached; the next call starts none and says what to do instead.
     const { created } = (await json(agent.id, 'task_create', { tasks: batch(2) })) as {
       created: { session: string | null; note?: string }[];
     };
-    expect(created.every((c) => c.session === null && c.note?.includes('20'))).toBe(true);
+    for (const c of created) {
+      expect(c.session).toBeNull();
+      expect(c.note).toContain(`${String(STARTS_PER_TREE_PER_HOUR)} tasks of this tree`);
+      expect(c.note).toContain('the owner');
+    }
   });
 
   it('open_agents from a session on a task makes sub-tasks; from a chat, windows', async () => {
@@ -584,7 +593,7 @@ describe('task tools', () => {
     router.close();
   });
 
-  it('keeps every agent start within 20 per tree per hour, also when calls run at once', async () => {
+  it('keeps every agent start within the budget per tree per hour, also when calls run at once', async () => {
     const { json, call, taskWithSession, chat, useCases } = await setup();
     const { agent } = await taskWithSession('Parent');
     const batch = (n: number, parentId?: null) =>
@@ -597,27 +606,34 @@ describe('task tools', () => {
     interface Created {
       created: { taskId: TaskId; session: string | null }[];
     }
+    // More calls of 12 than the budget takes, at once.
+    const calls = Math.ceil(STARTS_PER_TREE_PER_HOUR / 12) + 1;
     // Top-level tasks made from a session still count in its tree.
     const results = (await Promise.all([
-      ...Array.from({ length: 4 }, () => json(agent.id, 'task_create', { tasks: batch(12) })),
+      ...Array.from({ length: calls - 1 }, () =>
+        json(agent.id, 'task_create', { tasks: batch(12) }),
+      ),
       json(agent.id, 'task_create', { tasks: batch(12, null) }),
     ])) as unknown as Created[];
     const all = results.flatMap((r) => r.created);
-    expect(all.filter((c) => c.session !== null)).toHaveLength(20);
+    expect(all.filter((c) => c.session !== null)).toHaveLength(STARTS_PER_TREE_PER_HOUR);
     const todo = all.find((c) => c.session === null);
     if (!todo) throw new Error('all started');
     // A requester's message would start the to-do: refused at the limit.
     const refused = await call(agent.id, 'task_message', { taskId: todo.taskId, text: 'Go' });
     expect(refused.isError).toBe(true);
-    expect(refused.text).toContain('20');
+    expect(refused.text).toContain(String(STARTS_PER_TREE_PER_HOUR));
+    expect(refused.text).toContain('start it from the app');
     expect(await useCases.taskSessions.sessionsOf(todo.taskId)).toHaveLength(0);
 
     // A chat's top-level tasks share one budget.
     const helper = await chat();
     const fromChat = (await Promise.all(
-      Array.from({ length: 5 }, () => json(helper.id, 'task_create', { tasks: batch(12) })),
+      Array.from({ length: calls }, () => json(helper.id, 'task_create', { tasks: batch(12) })),
     )) as unknown as Created[];
-    expect(fromChat.flatMap((r) => r.created).filter((c) => c.session !== null)).toHaveLength(20);
+    expect(fromChat.flatMap((r) => r.created).filter((c) => c.session !== null)).toHaveLength(
+      STARTS_PER_TREE_PER_HOUR,
+    );
   });
 
   it('starts one session when two starts race, and resends a packet that failed', async () => {
@@ -885,7 +901,7 @@ describe('task tools', () => {
     expect(pointer.isError).toBe(true);
   });
 
-  it('ends a chain of asks and answers between tasks after 6 messages', async () => {
+  it('ends a chain of asks and answers between tasks after PEER_HOPS_MAX messages', async () => {
     const { json, taskWithSession, bus, toolDeps, useCases, repos, sent } = await setup();
     const router = new TaskRouter({
       repos,
@@ -915,22 +931,24 @@ describe('task tools', () => {
       child,
       'ask',
       { kind: 'question', text: 'One?', blocking: true },
-      4,
+      PEER_HOPS_MAX - 2,
     )) as { askId: string };
     await vi.waitFor(() => {
       expect(toParent()).toHaveLength(1);
     });
-    expect(toParent()[0]?.input.source).toMatchObject({ hops: 5 });
-    await json(parent.id, 'ask_answer', { askId, text: 'yes' }, 5);
+    expect(toParent()[0]?.input.source).toMatchObject({ hops: PEER_HOPS_MAX - 1 });
+    await json(parent.id, 'ask_answer', { askId, text: 'yes' }, PEER_HOPS_MAX - 1);
     await vi.waitFor(() => {
       expect(sent.filter((m) => m.agentId === child)).toHaveLength(2);
     });
-    expect(sent.filter((m) => m.agentId === child)[1]?.input.source).toMatchObject({ hops: 6 });
+    expect(sent.filter((m) => m.agentId === child)[1]?.input.source).toMatchObject({
+      hops: PEER_HOPS_MAX,
+    });
     const second = (await json(
       child,
       'ask',
       { kind: 'question', text: 'Two?', blocking: true },
-      6,
+      PEER_HOPS_MAX,
     )) as { askId: AskId };
     await vi.waitFor(async () => {
       expect((await repos.asks.findById(second.askId))?.audience).toBe('owner');

@@ -371,7 +371,11 @@ export class TaskRouter {
         return;
       } catch (err) {
         if (err instanceof SessionLimitError) {
-          await this.#d.tasks.escalateAsk(ask.id, err.message, 'system');
+          await this.#d.tasks.escalateAsk(
+            ask.id,
+            `The requester has no open session, and none could start: ${err.message}.`,
+            'system',
+          );
           return;
         }
         // A concurrent start won: message its session.
