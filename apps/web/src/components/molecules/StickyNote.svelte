@@ -205,8 +205,10 @@
   data-note={note.id}
 >
   <div class="head">
-    <span class="title">{title}</span>
-    <span class="by">{editing ? 'editing' : `${note.who} · ${note.when}`}</span>
+    <div class="label">
+      <span class="title">{title}</span>
+      <span class="by">{editing ? 'editing' : `${note.who} · ${note.when}`}</span>
+    </div>
     <span class="tools">
       {#if editing}
         <IconButton icon={Check} label="Done" size="sm" onclick={stopEditing} />
@@ -316,32 +318,44 @@
   }
 
   .head {
+    --label-pad: 6px;
+    --title-lh: 1.3;
     display: flex;
-    align-items: center;
+    flex: none;
+    align-items: flex-start;
     gap: var(--space-2);
     min-height: 38px;
     padding: 0 var(--space-1) 0 var(--space-3);
     border-bottom: 1px solid var(--note-grip-hover);
   }
 
-  .title {
+  .label {
+    display: flex;
     flex: 1;
+    flex-direction: column;
     min-width: 0;
-    overflow: hidden;
+    padding: var(--label-pad) 0;
+  }
+
+  .title {
     font-weight: 600;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    line-height: var(--title-lh);
+    overflow-wrap: anywhere;
   }
 
   .by {
-    flex: none;
     font-size: var(--text-sm);
+    line-height: 1.3;
     opacity: 0.65;
   }
 
+  /* A band as tall as the title's first line: the buttons centre on it however many lines the
+     title wraps to, even where touch targets make them taller than the band. */
   .tools {
     display: inline-flex;
     flex: none;
+    align-items: center;
+    height: calc(2 * var(--label-pad) + var(--title-lh) * 1em);
   }
 
   .tools :global(.icon-button) {
