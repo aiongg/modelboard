@@ -45,7 +45,7 @@ import type { CoreDeps } from './deps.ts';
 const isSession = (actor: Actor): actor is AgentId => AgentId.safeParse(actor).success;
 
 /** Sub-tasks agents may start in one tree in any rolling hour without the owner (design §4.5). */
-export const STARTS_PER_TREE_PER_HOUR = 20;
+export const STARTS_PER_TREE_PER_HOUR = 60;
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -53,8 +53,8 @@ const HOUR_MS = 60 * 60 * 1000;
 export class SessionLimitError extends InvalidInputError {
   constructor() {
     super(
-      `${String(STARTS_PER_TREE_PER_HOUR)} tasks of this tree started in the last hour; wait, ` +
-        'or ask the owner (kind approval) to start more',
+      `${String(STARTS_PER_TREE_PER_HOUR)} tasks of this tree started in the last hour, ` +
+        'the most agents may start in an hour',
     );
     this.name = 'SessionLimitError';
   }

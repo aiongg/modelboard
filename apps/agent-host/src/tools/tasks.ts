@@ -58,6 +58,10 @@ const CardInput = z.object({
 
 const START = ['now', 'when_ready', 'no'] as const;
 
+/** What an agent can do about a task the start budget kept a to-do; the owner's starts skip it. */
+const START_LATER =
+  'Start it once the hour allows, or tell the owner in your reply, who can start it from the app.';
+
 /** A misplaced key is an error, not dropped: `adopt` inside a task once left a chat taskless. */
 const unknownTaskKey = (issue: z.core.$ZodRawIssue): string | undefined => {
   if (issue.code !== 'unrecognized_keys') return undefined;
@@ -526,7 +530,7 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
           entry.session = session.id;
         } catch (err) {
           if (!(err instanceof SessionLimitError)) throw err;
-          entry.note = `Not started, a to-do: ${err.message}.`;
+          entry.note = `Not started, a to-do: ${err.message}. ${START_LATER}`;
         }
       }
       created.push(entry);
@@ -588,6 +592,9 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
           note: 'It had no session; a new one started from your message.',
         });
       } catch (err) {
+        if (err instanceof SessionLimitError) {
+          return failed(`Task ${key} not started, a to-do: ${err.message}. ${START_LATER}`);
+        }
         // A concurrent start won: message its session instead.
         if (!(err instanceof ConflictError)) throw err;
       }
@@ -888,7 +895,7 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
                 changed,
                 session: null,
                 ...firstSession,
-                note: `Not started: ${err.message}.`,
+                note: `Not started, a to-do: ${err.message}. ${START_LATER}`,
               });
             }
             // A concurrent start won; that session starts from the new brief.

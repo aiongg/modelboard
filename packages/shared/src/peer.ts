@@ -35,7 +35,7 @@ export const PEER_QUEUE_MAX = 50;
  * The longest chain of agent messages: a message sent from a turn that a message with `hops` h
  * started carries h + 1, and one sent from any other turn carries 1. Sends past this are refused.
  */
-export const PEER_HOPS_MAX = 6;
+export const PEER_HOPS_MAX = 20;
 
 /** A message's place in a chain of agent messages (`PEER_HOPS_MAX`). */
 export const PeerHops = z.number().int().min(1);
