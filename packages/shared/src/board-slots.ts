@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AgentId, TaskId } from './ids.ts';
+import { Timestamp } from './timestamps.ts';
 
 /** The board's most slots; tiles fill them in reading order, four to a row. */
 export const BOARD_SLOTS_MAX = 400;
@@ -18,7 +19,15 @@ export const BoardSlotRef = z.discriminatedUnion('kind', [
 export type BoardSlotRef = z.infer<typeof BoardSlotRef>;
 
 /** One filled slot of the owner's board, which spans every project. Empty slots have no row. */
-export const BoardSlot = z.object({ index: SlotIndex, ref: BoardSlotRef });
+export const BoardSlot = z.object({
+  index: SlotIndex,
+  ref: BoardSlotRef,
+  /**
+   * When the owner last pinned or moved it; tiles shifted along by another keep theirs. Null when
+   * a release without it wrote the slot.
+   */
+  pinnedAt: Timestamp.nullable().default(null),
+});
 export type BoardSlot = z.infer<typeof BoardSlot>;
 
 export const sameSlotRef = (a: BoardSlotRef, b: BoardSlotRef): boolean =>
@@ -29,6 +38,19 @@ const byIndex = (a: BoardSlot, b: BoardSlot): number => a.index - b.index;
 /** The slots without `ref`; its slot becomes empty. */
 export const removeFromBoard = (slots: readonly BoardSlot[], ref: BoardSlotRef): BoardSlot[] =>
   slots.filter((s) => !sameSlotRef(s.ref, ref)).sort(byIndex);
+
+/** The slots without any of `refs`; theirs become empty. */
+export const removeManyFromBoard = (
+  slots: readonly BoardSlot[],
+  refs: readonly BoardSlotRef[],
+): BoardSlot[] => slots.filter((s) => !refs.some((r) => sameSlotRef(s.ref, r))).sort(byIndex);
+
+export interface PlaceOptions {
+  /** What the placed item's `pinnedAt` becomes. */
+  readonly pinnedAt?: Timestamp | null;
+  /** Slots holding what this release cannot read. */
+  readonly reserved?: ReadonlySet<number>;
+}
 
 /**
  * The slots with `ref` at `index`, like an app icon dropped on a phone's home screen: an item
@@ -42,7 +64,7 @@ export const placeOnBoard = (
   slots: readonly BoardSlot[],
   ref: BoardSlotRef,
   index: number,
-  reserved: ReadonlySet<number> = new Set(),
+  { pinnedAt = null, reserved = new Set() }: PlaceOptions = {},
 ): BoardSlot[] | undefined => {
   const current = slots.find((s) => sameSlotRef(s.ref, ref));
   if (current?.index === index) return [...slots].sort(byIndex);
@@ -64,5 +86,24 @@ export const placeOnBoard = (
     const to = moved.get(s.index);
     return to === undefined ? s : { ...s, index: to };
   });
-  return [...shifted, { index, ref }].sort(byIndex);
+  return [...shifted, { index, ref, pinnedAt }].sort(byIndex);
+};
+
+/**
+ * The slots with `restored` put back where they were, with their `pinnedAt`, in index order:
+ * what Undo of unpinning several does. One already on the board, or that no longer fits, is
+ * left out, so restoring twice changes nothing more.
+ */
+export const restoreOnBoard = (
+  slots: readonly BoardSlot[],
+  restored: readonly BoardSlot[],
+  reserved: ReadonlySet<number> = new Set(),
+): BoardSlot[] => {
+  let shown = [...slots].sort(byIndex);
+  for (const slot of [...restored].sort(byIndex)) {
+    if (shown.some((s) => sameSlotRef(s.ref, slot.ref))) continue;
+    shown =
+      placeOnBoard(shown, slot.ref, slot.index, { pinnedAt: slot.pinnedAt, reserved }) ?? shown;
+  }
+  return shown;
 };

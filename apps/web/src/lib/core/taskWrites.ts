@@ -1,5 +1,7 @@
 import {
   placeOnBoard,
+  removeManyFromBoard,
+  restoreOnBoard,
   removeFromBoard,
   type AccountRef,
   type AccountSwitchPlan,
@@ -83,8 +85,18 @@ export type TaskWrite =
       readonly answer: AskAnswer;
       readonly at: Timestamp;
     }
-  | { readonly kind: 'place'; readonly ref: BoardSlotRef; readonly index: number }
+  /** `at`: when the owner placed it, shown as its `pinnedAt` until the server answers. */
+  | {
+      readonly kind: 'place';
+      readonly ref: BoardSlotRef;
+      readonly index: number;
+      readonly at?: Timestamp;
+    }
   | { readonly kind: 'remove'; readonly ref: BoardSlotRef }
+  /** Unpins several at once ("Unpin all" of the idle pins). */
+  | { readonly kind: 'removeMany'; readonly refs: readonly BoardSlotRef[] }
+  /** Puts slots back as they were, times included: Undo of `removeMany`. */
+  | { readonly kind: 'restore'; readonly slots: readonly BoardSlot[] }
   | { readonly kind: 'folderOp'; readonly op: FolderOp };
 
 /**
@@ -99,6 +111,8 @@ export const writeLane = (write: TaskWrite): string => {
       return `ask:${write.askId}`;
     case 'place':
     case 'remove':
+    case 'removeMany':
+    case 'restore':
       return 'board';
     case 'folderOp':
       return 'folders';
@@ -220,7 +234,7 @@ const adoptOnBoard = (slots: BoardSlot[], agentId: AgentId, taskId: TaskId): Boa
   const hasTask = slots.some((s) => s.ref.kind === 'task' && s.ref.id === taskId);
   return slots.flatMap((s): BoardSlot[] => {
     if (!isChat(s)) return [s];
-    return hasTask ? [] : [{ index: s.index, ref: { kind: 'task', id: taskId } }];
+    return hasTask ? [] : [{ ...s, ref: { kind: 'task', id: taskId } }];
   });
 };
 
@@ -231,8 +245,11 @@ export const withSlotWrites = (
 ): BoardSlot[] => {
   let shown = [...slots];
   for (const write of writes) {
-    if (write.kind === 'place') shown = placeOnBoard(shown, write.ref, write.index) ?? shown;
-    else if (write.kind === 'remove') shown = removeFromBoard(shown, write.ref);
+    if (write.kind === 'place') {
+      shown = placeOnBoard(shown, write.ref, write.index, { pinnedAt: write.at ?? null }) ?? shown;
+    } else if (write.kind === 'remove') shown = removeFromBoard(shown, write.ref);
+    else if (write.kind === 'removeMany') shown = removeManyFromBoard(shown, write.refs);
+    else if (write.kind === 'restore') shown = restoreOnBoard(shown, write.slots);
     else if (write.kind === 'adopt') shown = adoptOnBoard(shown, write.agentId, write.taskId);
     else if (write.kind === 'closeChat') {
       shown = removeFromBoard(shown, { kind: 'chat', id: write.agentId });

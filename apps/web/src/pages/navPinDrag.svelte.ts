@@ -106,7 +106,7 @@ export class NavPinDrag {
     if (drop === null) return null;
     const pinned = this.#options.pinned().flatMap((item): BoardSlot[] => {
       const index = this.#slots.slotOf(item.ref);
-      return index === null ? [] : [{ index, ref: item.ref }];
+      return index === null ? [] : [{ index, ref: item.ref, pinnedAt: null }];
     });
     return navPinWrite(pinned, ref, drop);
   }

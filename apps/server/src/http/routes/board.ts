@@ -1,6 +1,11 @@
 import type { BoardSlotUseCases } from '@modelboard/core';
 import type { BoardSlotsResponse } from '@modelboard/shared';
-import { PlaceOnBoardInput, RemoveFromBoardInput } from '@modelboard/shared';
+import {
+  PlaceOnBoardInput,
+  RemoveFromBoardInput,
+  RemoveManyFromBoardInput,
+  RestoreOnBoardInput,
+} from '@modelboard/shared';
 import { Router } from 'express';
 import type { RealtimeHub } from '../realtime-hub.ts';
 import { openEventStream } from '../sse.ts';
@@ -24,6 +29,18 @@ export const boardRouter = (board: BoardSlotUseCases, hub: RealtimeHub): Router 
   router.post('/slots/remove', async (req, res) => {
     const { ref } = parseWith(RemoveFromBoardInput, req.body);
     const response: BoardSlotsResponse = { slots: await board.remove(ref) };
+    res.json(response);
+  });
+
+  router.post('/slots/remove-many', async (req, res) => {
+    const { refs } = parseWith(RemoveManyFromBoardInput, req.body);
+    const response: BoardSlotsResponse = { slots: await board.removeMany(refs) };
+    res.json(response);
+  });
+
+  router.post('/slots/restore', async (req, res) => {
+    const { slots } = parseWith(RestoreOnBoardInput, req.body);
+    const response: BoardSlotsResponse = { slots: await board.restore(slots) };
     res.json(response);
   });
 

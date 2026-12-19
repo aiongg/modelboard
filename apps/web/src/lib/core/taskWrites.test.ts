@@ -58,23 +58,23 @@ describe('withSlotWrites', () => {
     const a: BoardSlotRef = { kind: 'task', id: newTaskId() };
     const b: BoardSlotRef = { kind: 'chat', id: newAgentId() };
     const slots = withSlotWrites(
-      [{ index: 0, ref: a }],
+      [{ index: 0, ref: a, pinnedAt: null }],
       [
         { kind: 'place', ref: b, index: 0 },
         { kind: 'remove', ref: a },
       ],
     );
-    expect(slots).toEqual([{ index: 0, ref: b }]);
+    expect(slots).toEqual([{ index: 0, ref: b, pinnedAt: null }]);
   });
 
   it('turns a chat’s tile into its task’s when the chat is adopted', () => {
     const agentId = newAgentId();
     const taskId = newTaskId();
     const slots = withSlotWrites(
-      [{ index: 2, ref: { kind: 'chat', id: agentId } }],
+      [{ index: 2, ref: { kind: 'chat', id: agentId }, pinnedAt: null }],
       [{ kind: 'adopt', taskId, agentId }],
     );
-    expect(slots).toEqual([{ index: 2, ref: { kind: 'task', id: taskId } }]);
+    expect(slots).toEqual([{ index: 2, ref: { kind: 'task', id: taskId }, pinnedAt: null }]);
   });
 
   it('takes a chat off the board and out of the agents while its close is on the way', () => {
@@ -83,12 +83,12 @@ describe('withSlotWrites', () => {
     const write: TaskWrite = { kind: 'closeChat', agentId, at };
     const slots = withSlotWrites(
       [
-        { index: 0, ref: { kind: 'chat', id: agentId } },
-        { index: 1, ref: { kind: 'chat', id: other } },
+        { index: 0, ref: { kind: 'chat', id: agentId }, pinnedAt: null },
+        { index: 1, ref: { kind: 'chat', id: other }, pinnedAt: null },
       ],
       [write],
     );
-    expect(slots).toEqual([{ index: 1, ref: { kind: 'chat', id: other } }]);
+    expect(slots).toEqual([{ index: 1, ref: { kind: 'chat', id: other }, pinnedAt: null }]);
     const agents = new Map([
       [agentId, { id: agentId, taskId: null }],
       [other, { id: other, taskId: null }],

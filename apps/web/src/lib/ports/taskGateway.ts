@@ -76,6 +76,8 @@ export interface BoardSlotGateway {
   list(): Promise<BoardSlot[]>;
   place(ref: BoardSlotRef, index: number): Promise<BoardSlot[]>;
   remove(ref: BoardSlotRef): Promise<BoardSlot[]>;
+  removeMany(refs: readonly BoardSlotRef[]): Promise<BoardSlot[]>;
+  restore(slots: readonly BoardSlot[]): Promise<BoardSlot[]>;
 }
 
 export interface FeedHandlers<T> {

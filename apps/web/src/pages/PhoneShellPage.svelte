@@ -60,6 +60,7 @@
   import SettingsPage from './SettingsPage.svelte';
   import { pageRouteOf, showRoute } from './shellRoute.ts';
   import { HomeNav } from './homeNav.svelte.ts';
+  import { unpinIdle } from './unpinIdle.ts';
   import { TaskNavViews } from './taskNavViews.ts';
   import TaskPage from './TaskPage.svelte';
   import { goUp, upLink } from './taskUp.ts';
@@ -286,6 +287,12 @@
       router.navigate(editGroupsPath());
     }}
     pinned={homeNav.pinned}
+    idlePins={homeNav.idlePins}
+    idleOpen={homeNav.idleOpen}
+    onIdleOpen={homeNav.setIdleOpen}
+    onUnpinIdle={() => {
+      unpinIdle(slots, tasks, homeNav.idlePins);
+    }}
     view={homeNav.view}
     onView={homeNav.setView}
     tree={homeNav.tree}
