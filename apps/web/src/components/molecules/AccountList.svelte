@@ -1,6 +1,7 @@
 <script lang="ts">
+  import type { Account } from '@modelboard/shared';
   import Check from '@lucide/svelte/icons/check';
-  import { accountChoices, isPicked, type PickerAccount } from '../../lib/core/accounts.ts';
+  import { accountChoices, isPicked } from '../../lib/core/accounts.ts';
   import Icon from '../atoms/Icon.svelte';
   import type { PlanUsage } from '../types.ts';
   import QuotaDetails from './QuotaDetails.svelte';
@@ -8,7 +9,7 @@
   interface Props {
     /** Null: the agent uses whichever account is active. */
     account: string | null;
-    accounts: readonly PickerAccount[];
+    accounts: readonly Account[];
     /** Plan usage of an account (`null`: the active one), from any machine. */
     planUsage?: ((account: string | null) => PlanUsage | null) | undefined;
     /** Why no account can be picked now, e.g. "m2 is offline": shown instead of the list. */
@@ -47,7 +48,6 @@
             type="button"
             class="option"
             aria-pressed={isPicked(choice, account, accounts)}
-            disabled={choice.unavailable}
             onclick={() => {
               onPick(choice.value);
             }}

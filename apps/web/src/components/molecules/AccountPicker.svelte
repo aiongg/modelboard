@@ -1,6 +1,7 @@
 <script lang="ts">
+  import type { Account } from '@modelboard/shared';
   import UserRound from '@lucide/svelte/icons/user-round';
-  import { accountLabel, type PickerAccount } from '../../lib/core/accounts.ts';
+  import { accountLabel } from '../../lib/core/accounts.ts';
   import IconButton from '../atoms/IconButton.svelte';
   import Popover from '../atoms/Popover.svelte';
   import AccountList from './AccountList.svelte';
@@ -9,7 +10,7 @@
   interface Props {
     /** Null: the machine's active account (only when it lists no accounts). */
     account: string | null;
-    accounts: readonly PickerAccount[];
+    accounts: readonly Account[];
     /** Why the account can't be chosen now, e.g. "m2 is offline": the button is disabled. */
     blocked?: string | null | undefined;
     onChange: (account: string | null) => void;

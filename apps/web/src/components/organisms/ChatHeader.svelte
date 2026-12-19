@@ -1,10 +1,10 @@
 <script lang="ts">
   import CircleUserRound from '@lucide/svelte/icons/circle-user-round';
   import { sameAccount } from '@modelboard/shared';
-  import type { Agent, AgentConfigFields } from '@modelboard/shared';
+  import type { Account, Agent, AgentConfigFields } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
-  import { accountLabel, type PickerAccount } from '../../lib/core/accounts.ts';
+  import { accountLabel } from '../../lib/core/accounts.ts';
   import { chatState, chatStateLabel } from '../../lib/core/statusState.ts';
   import StatusIcon from '../atoms/StatusIcon.svelte';
   import type { AgentActivity } from '../../lib/core/agentStatus.ts';
@@ -15,7 +15,7 @@
 
   interface Props {
     agent: Agent;
-    accounts: readonly PickerAccount[];
+    accounts: readonly Account[];
     /** Why no account can be picked now, e.g. "m2 is offline". */
     accountsBlocked?: string | null | undefined;
     /** Plan usage of an account, shown in the menu's account list. */
