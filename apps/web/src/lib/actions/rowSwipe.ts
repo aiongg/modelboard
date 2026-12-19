@@ -54,7 +54,11 @@ export const rowSwipe =
     const onTouchStart = (event: TouchEvent) => {
       const first = event.changedTouches[0];
       if (touch !== null || event.touches.length !== 1 || !first || isOverlayOpen()) {
-        if (touch?.gesture.phase === 'swipe') settle(0, () => paint({ phase: 'off' }));
+        if (touch?.gesture.phase === 'swipe') {
+          settle(0, () => {
+            paint({ phase: 'off' });
+          });
+        }
         touch = null;
         return;
       }
