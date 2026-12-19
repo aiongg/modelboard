@@ -134,10 +134,10 @@ export const toTranscriptMark = (mark: AgentMark): TranscriptMark => ({
     }),
     ...mark.data,
     ...(mark.kind === 'user_message' && { sent: true }),
-    // The prompt line takes its first message's uuid; the others went in with that one.
+    // A message past the first block of its prompt line went in with the one before it.
     ...(mark.kind === 'user_message' &&
       mark.claudeUuid !== null &&
-      mark.claudeUuid !== mark.id && { joinsPrompt: true }),
+      (mark.blockIndex ?? 0) > 0 && { joinsPrompt: true }),
     id: mark.id,
     agentId: mark.agentId,
     kind: mark.kind,

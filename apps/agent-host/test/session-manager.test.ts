@@ -1387,6 +1387,73 @@ describe('SessionManager', () => {
     expect((await t.entriesOf(agent.id)).map(label)).toEqual(shown);
   });
 
+  // From a real chat: two messages waited for a step of a turn running a subagent, the user
+  // tapped Stop, and Claude Code ran both as one prompt line under the second one's uuid.
+  it('shows messages Stop left queued in the prompt line they went in on, in order', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    const first = newMessageId();
+    await t.send(agent.id, 'post the mockup', first);
+    const session = await t.turnSent(0);
+    session.emit(
+      { type: 'session', sessionId: 'sess-1' },
+      { type: 'busy', busy: true },
+      { type: 'entry', entry: call('tu_1') },
+    );
+    const why = newMessageId();
+    const just = newMessageId();
+    await t.send(agent.id, 'why a subagent?', why);
+    await t.send(agent.id, 'just post it', just);
+    const file = t.sessionFile('sess-1');
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(
+      file,
+      jsonl([
+        userLine('post the mockup', {}, first),
+        assistantLine('msg_1', toolUse('tu_1')),
+        toolResultLine('tu_1', 'stopped'),
+        userLine([text('[Request interrupted by user for tool use]')]),
+      ]),
+    );
+    await t.manager.interrupt(agent.id);
+    appendFileSync(file, jsonl([userLine('why a subagent?\njust post it', {}, just)]));
+    session.emit(
+      { type: 'answering', uuid: just },
+      { type: 'entry', entry: { id: 'msg_2:0' as EntryId, kind: 'assistant_text', text: 'Done' } },
+    );
+    appendFileSync(file, jsonl([assistantLine('msg_2', text('Done'))]));
+    session.endTurn();
+    session.emit({ type: 'busy', busy: false });
+    await t.statusIs(agent.id, 'idle');
+    await vi.waitFor(() => {
+      expect(t.records.liveEntries(agent.id)).toEqual([]);
+    });
+    const shown = [
+      'user:post the mockup',
+      'tu_1',
+      'result',
+      'notice:Interrupted.',
+      'user:why a subagent?',
+      'user:just post it',
+      'msg_2:0',
+      'result',
+    ];
+    expect(liveView(t.events).map(label)).toEqual(shown);
+    const stored = await t.entriesOf(agent.id);
+    expect(stored.map(label)).toEqual(shown);
+    expect(stored.filter((e) => e.kind === 'user_message').map((e) => e.joinsPrompt)).toEqual([
+      undefined,
+      undefined,
+      true,
+    ]);
+    // The session ending sends nothing again: the session ran both.
+    session.close();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await t.records.flush();
+    expect(t.runtime.sessions).toHaveLength(1);
+    expect(session.prompts.map((p) => p.uuid)).toEqual([first, why, just]);
+  });
+
   it('stops the next turn at once, and work the session goes on with after a stopped turn', async () => {
     const t = await setup();
     const agent = await t.newAgent();

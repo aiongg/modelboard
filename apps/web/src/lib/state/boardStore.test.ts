@@ -12,6 +12,7 @@ import {
   type EntryId,
   type BoardSnapshotResponse,
   type MessageAttachment,
+  type RewindId,
   type Timestamp,
 } from '@modelboard/shared';
 import { expect, it, vi } from 'vitest';
@@ -274,6 +275,78 @@ it('rewinds a chat to a message here at once, and on another page when the agent
     expect(listEntries).toHaveBeenCalledWith(old.id, 9);
   });
   expect(other.agents.entries.get(old.id)?.map((e) => e.id)).toEqual(['u-1']);
+});
+
+it('rewinding to a message drops the message that went in on its prompt line before it', async () => {
+  const { at, old, rewindAgent, listEntries, page } = pickupFixture();
+  const message = (id: string, seq: number, text: string): AgentEntry => ({
+    id: id as EntryId,
+    agentId: old.id,
+    seq,
+    createdAt: at,
+    kind: 'user_message',
+    text,
+    source: 'user',
+    attachments: [],
+    pickup: null,
+    handoff: false,
+    manualHandoff: false,
+    midTurn: true,
+  });
+  // Both waited for a step of a stopped turn, which ran them as one prompt line.
+  let served = [
+    message('u-1', 5, 'Post the mockup'),
+    message('u-2', 9, 'Why a subagent?'),
+    message('u-3', 10, 'Just post it'),
+  ];
+  listEntries.mockImplementation((_id, after = 0) =>
+    Promise.resolve(served.filter((e) => e.seq > after)),
+  );
+  const later = '2026-01-01T00:01:00.000Z' as Timestamp;
+  const cut = (rewindId: RewindId) => ({
+    id: rewindId,
+    entryId: 'u-3' as EntryId,
+    fromSeq: 9,
+    untilOrdinal: 1,
+    copiedBytes: 0,
+    at,
+  });
+
+  // The write is saved before the agent with the rewind arrives.
+  const first = page();
+  await first.board.load();
+  await first.agents.ensureEntries(old.id);
+  expect(first.board.rewind(old.id, 'u-3' as EntryId)).toBe(true);
+  const firstId = rewindAgent.mock.calls[0]?.[1].rewindId ?? newRewindId();
+  served = served.slice(0, 1);
+  first.agents.rewindSaved(old.id, firstId, 10);
+  await vi.waitFor(() => {
+    expect(listEntries).toHaveBeenCalledWith(old.id, 9);
+  });
+  first.agents.upsert({ ...old, rewinds: [cut(firstId)], updatedAt: later });
+  await vi.waitFor(() => {
+    expect(first.agents.entries.get(old.id)?.map((e) => e.id)).toEqual(['u-1']);
+  });
+
+  // The agent with the rewind arrives before the write is saved.
+  served = [
+    message('u-1', 5, 'Post the mockup'),
+    message('u-2', 9, 'Why a subagent?'),
+    message('u-3', 10, 'Just post it'),
+  ];
+  const second = page();
+  await second.board.load();
+  await second.agents.ensureEntries(old.id);
+  expect(second.board.rewind(old.id, 'u-3' as EntryId)).toBe(true);
+  const secondId = rewindAgent.mock.calls[1]?.[1].rewindId ?? newRewindId();
+  served = served.slice(0, 1);
+  second.agents.upsert({ ...old, rewinds: [cut(secondId)], updatedAt: later });
+  expect(second.agents.entries.get(old.id)?.map((e) => e.id)).toEqual(['u-1']);
+  second.agents.rewindSaved(old.id, secondId, 10);
+  await vi.waitFor(() => {
+    expect(listEntries).toHaveBeenLastCalledWith(old.id, 8);
+  });
+  expect(second.agents.entries.get(old.id)?.map((e) => e.id)).toEqual(['u-1']);
 });
 
 it('starts a chat without a board item', async () => {
