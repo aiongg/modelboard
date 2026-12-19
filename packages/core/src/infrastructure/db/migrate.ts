@@ -1,8 +1,13 @@
+import { randomUUID } from 'node:crypto';
+import { rm } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import { sql } from 'kysely';
 import type { Kysely } from 'kysely';
 import type { Migration } from 'kysely/migration';
 import { Migrator } from 'kysely/migration';
 import {
+  copySqliteDatabase,
+  createDatabase,
   createOutboxTriggers,
   dropOutboxTriggers,
   isSqliteBusy,
@@ -124,5 +129,31 @@ export const runMigrations = async <DB>(
     await run();
   } finally {
     await sql`pragma foreign_keys = on`.execute(db);
+  }
+};
+
+/**
+ * Runs the migrations on a copy of the SQLite database at `path`, made beside it, then deletes
+ * the copy; rejects with what they throw. A deploy runs this with the new release before it
+ * restarts anything, so a release whose migrations fail on this database never replaces the
+ * running one. `extra` as for `runMigrations`.
+ */
+export const checkMigrations = async (
+  path: string,
+  extra: Record<string, Migration> = {},
+): Promise<void> => {
+  const copy = join(dirname(path), `.${basename(path)}.migration-check-${randomUUID()}`);
+  try {
+    copySqliteDatabase(path, copy);
+    const database = createDatabase({ dialect: 'sqlite', path: copy });
+    try {
+      await runMigrations(database, undefined, extra);
+    } finally {
+      await database.db.destroy();
+    }
+  } finally {
+    await Promise.all(
+      ['', '-wal', '-shm', '-journal'].map((suffix) => rm(`${copy}${suffix}`, { force: true })),
+    );
   }
 };

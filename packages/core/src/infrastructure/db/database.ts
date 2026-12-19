@@ -62,6 +62,19 @@ const sqlite = (path: string): Kysely<Database> => {
   return new Kysely<Database>({ dialect: new SqliteDialect({ database }) });
 };
 
+/**
+ * Copies the SQLite database at `from` to the new file `to` in one read transaction, so writers
+ * may go on meanwhile. Opens `from` read-only.
+ */
+export const copySqliteDatabase = (from: string, to: string): void => {
+  const database = new BetterSqlite3(from, { readonly: true, fileMustExist: true });
+  try {
+    database.prepare('vacuum into ?').run(to);
+  } finally {
+    database.close();
+  }
+};
+
 const postgres = (
   url: string,
   poolSize: number | undefined,

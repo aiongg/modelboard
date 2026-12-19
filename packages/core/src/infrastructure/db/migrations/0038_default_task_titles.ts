@@ -3,7 +3,8 @@ import { sql } from 'kysely';
 
 interface Row {
   id: string;
-  chat_title: string;
+  /** Null for a task without chats. */
+  chat_title: string | null;
 }
 
 /**
@@ -20,7 +21,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     where t.lifecycle = 'open' and t.title in ('New agent', 'New task')
   `.execute(db);
   for (const row of rows) {
-    const title = row.chat_title.trim();
+    const title = row.chat_title?.trim() ?? '';
     if (title === '' || title === 'New agent') continue;
     await sql`update tasks set title = ${title} where id = ${row.id}`.execute(db);
     await sql`

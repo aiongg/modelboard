@@ -133,7 +133,7 @@ export type {
   DatabaseDialect,
   DatabaseOptions,
 } from './infrastructure/db/database.ts';
-export { runMigrations } from './infrastructure/db/migrate.ts';
+export { checkMigrations, runMigrations } from './infrastructure/db/migrate.ts';
 export type { Database } from './infrastructure/db/schema.ts';
 export {
   fromWire,

@@ -14,9 +14,10 @@
 # Restarts the API and the agent host. Running agents keep going: each one runs on the
 # release it started with, in its own unit (modelboard-agent-<agentId>) on Linux and its own
 # process group on macOS, and the new host adopts it. Release folders that a running agent
-# uses are never pruned. A failed build leaves the running release as it was, and a release
-# whose API does not answer its health check within MODELBOARD_HEALTH_TIMEOUT seconds (120)
-# hands back to the one it replaced; both exit with an error.
+# uses are never pruned. A failed build, or a release whose migrations fail on a copy of the
+# database, leaves the running release as it was, and a release whose API does not answer its
+# health check within MODELBOARD_HEALTH_TIMEOUT seconds (120) hands back to the one it replaced;
+# all three exit with an error.
 #
 # Services: an install made by scripts/install.sh has install.env in MODELBOARD_HOME, and this
 # script writes the service definitions from it. Without it, on macOS it installs the launchd
@@ -153,6 +154,30 @@ if [[ ! -f "$RELEASE/.complete" ]]; then
     "$PNPM" --filter @modelboard/agent-host build
   )
   touch "$RELEASE/.complete"
+fi
+
+# The API's SQLite database: install.env's, the default on macOS, or DATABASE_PATH in the
+# service definition. Nothing when the API uses PostgreSQL or names no database.
+api_database() {
+  if [[ -n "$INSTALLED" || "$OS" == Darwin ]]; then
+    printf '%s\n' "$ROOT/data/modelboard.sqlite"
+    return
+  fi
+  local env
+  env="$(systemctl --user show -p Environment --value "$NAME.service" | tr ' ' '\n')"
+  grep -q '^DATABASE_URL=' <<<"$env" && return
+  sed -n 's/^DATABASE_PATH=//p' <<<"$env" | head -n 1
+}
+
+# The release's migrations run on a copy of the database before anything restarts.
+DATABASE="$(api_database || true)"
+if [[ -n "$DATABASE" && -f "$DATABASE" ]]; then
+  if ! "${NODE_BIN:-node}" "$RELEASE/apps/server/dist/migration-check.js" "$DATABASE"; then
+    echo "kept the running release: the migrations of $SHA fail on $DATABASE" >&2
+    exit 1
+  fi
+else
+  echo "skipped the migration check: no SQLite database to copy"
 fi
 
 # point_current <release folder>
