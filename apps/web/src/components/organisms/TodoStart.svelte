@@ -88,8 +88,12 @@
     font-size: var(--text-xs);
   }
 
+  /* Gives up height to the composer's field when the screen is short. */
   .footer {
-    flex: none;
+    display: flex;
+    flex: 0 1 auto;
+    flex-direction: column;
+    min-height: 0;
     padding: var(--space-2) var(--space-3) var(--keyboard-safe-bottom, 0px);
     border-top: 1px solid var(--color-border);
     background: var(--color-surface);

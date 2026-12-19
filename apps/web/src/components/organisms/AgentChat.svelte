@@ -429,7 +429,8 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
-    flex: none;
+    flex: 0 1 auto;
+    min-height: 0;
     padding: 0 var(--space-3) var(--space-2);
   }
 

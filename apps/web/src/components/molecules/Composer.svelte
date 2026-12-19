@@ -167,11 +167,19 @@
   });
 
   // Lines rewrap when the field's width changes: a resized window or a new UI scale.
+  // A focused field that loses height (the keyboard opening on a short screen) keeps its bottom
+  // line in view, which is where the caret is while typing.
   $effect(() => {
     if (!field) return;
     let width = field.clientWidth;
+    let height = field.clientHeight;
     const observer = new ResizeObserver(() => {
-      if (!field || field.clientWidth === width) return;
+      if (!field) return;
+      if (field.clientHeight < height && document.activeElement === field) {
+        field.scrollTop += height - field.clientHeight;
+      }
+      height = field.clientHeight;
+      if (field.clientWidth === width) return;
       width = field.clientWidth;
       fit();
     });
@@ -374,16 +382,19 @@
 </form>
 
 <style>
+  /* Shrinks with its field when the screen is short, e.g. while the on-screen keyboard is up. */
   .composer {
     position: relative;
     display: flex;
     flex-direction: column;
+    min-height: 0;
     margin: 0;
   }
 
   .box {
     display: flex;
     flex-direction: column;
+    min-height: 0;
     padding: var(--space-1);
     border: 1px solid var(--color-border-strong);
     border-radius: var(--radius-lg);
@@ -413,7 +424,8 @@
 
   .field {
     min-width: 0;
-    /* About eight lines, then the field scrolls. */
+    /* About eight lines, then the field scrolls; down to two when there is no room for more. */
+    min-height: calc(2lh + var(--space-2) + var(--space-1));
     max-height: calc(8lh + var(--space-2) + var(--space-1));
     padding: var(--space-2) var(--space-2) var(--space-1);
     border: 0;
