@@ -1,7 +1,9 @@
 import type { TaskId } from '@modelboard/shared';
 
-/** How long a parent's batch of sub-task events collects before it is sent (design §4.5). */
+/** How long a parent's batch of urgent sub-task events collects before it is sent (design §4.5). */
 export const CHILD_BATCH_MS = 30_000;
+/** How long routine events (sub-tasks closed as done) wait for more before they are sent. */
+export const ROUTINE_BATCH_MS = 10 * 60_000;
 
 export const CHILD_EVENT_KINDS = ['closed', 'stalled', 'escalated', 'idle'] as const;
 export type ChildEventKind = (typeof CHILD_EVENT_KINDS)[number];
@@ -10,6 +12,12 @@ export type ChildEventKind = (typeof CHILD_EVENT_KINDS)[number];
 export interface ChildEvent {
   childId: TaskId;
   kind: ChildEventKind;
+  /**
+   * A sub-task closed as done: it waits up to `ROUTINE_BATCH_MS`, and the message lists it on
+   * one line. Everything else (a stall, idle notice, escalation, dropped close) is urgent and
+   * keeps the `CHILD_BATCH_MS` window.
+   */
+  routine: boolean;
   /** One line for the message. */
   text: string;
   /** What it was routed from (journal line ids, stall keys), marked delivered once sent. */
@@ -26,30 +34,46 @@ export type BatchState = ReadonlyMap<TaskId, Batch>;
 
 export const NO_BATCHES: BatchState = new Map();
 
+/** When a batch holding `event` is due: `CHILD_BATCH_MS` or `ROUTINE_BATCH_MS` after `now`. */
+export const dueFor = (event: Pick<ChildEvent, 'routine'>, now: number): number =>
+  now + (event.routine ? ROUTINE_BATCH_MS : CHILD_BATCH_MS);
+
 /**
- * Adds an event to `target`'s batch. The first event opens the batch, due `CHILD_BATCH_MS`
- * later, and returns that time as `opened` so the caller sets a timer; later events join it.
- * A newer event of the same sub-task and kind replaces the older one and takes on its sources.
+ * Adds an event to `target`'s batch, due at `dueAt` (`dueFor` by default). A batch already
+ * waiting keeps the earlier of its due time and the new one, so an urgent event takes pending
+ * routine ones with it. Returns the due time as `due` when it is new or earlier, so the caller
+ * sets a timer. A newer event of the same sub-task and kind replaces the older one and takes
+ * on its sources.
  */
 export const addChildEvent = (
   state: BatchState,
   target: TaskId,
   event: ChildEvent,
   now: number,
-): { state: BatchState; opened: number | null } => {
+  dueAt = dueFor(event, now),
+): { state: BatchState; due: number | null } => {
   const next = new Map(state);
   const batch = state.get(target);
-  if (batch) {
-    const same = (e: ChildEvent) => e.childId === event.childId && e.kind === event.kind;
-    const replaced = batch.events.filter(same).flatMap((e) => e.sourceIds);
-    const events = batch.events.filter((e) => !same(e));
-    const merged = { ...event, sourceIds: [...new Set([...replaced, ...event.sourceIds])] };
-    next.set(target, { dueAt: batch.dueAt, events: [...events, merged] });
-    return { state: next, opened: null };
-  }
-  const dueAt = now + CHILD_BATCH_MS;
-  next.set(target, { dueAt, events: [event] });
-  return { state: next, opened: dueAt };
+  const same = (e: ChildEvent) => e.childId === event.childId && e.kind === event.kind;
+  const old = batch?.events ?? [];
+  const replaced = old.filter(same).flatMap((e) => e.sourceIds);
+  const merged = { ...event, sourceIds: [...new Set([...replaced, ...event.sourceIds])] };
+  const due = batch ? Math.min(batch.dueAt, dueAt) : dueAt;
+  next.set(target, { dueAt: due, events: [...old.filter((e) => !same(e)), merged] });
+  return { state: next, due: due === batch?.dueAt ? null : due };
+};
+
+/** Moves `target`'s waiting batch, if any, to be due by `dueAt`; returns the new due time. */
+export const hurryBatch = (
+  state: BatchState,
+  target: TaskId,
+  dueAt: number,
+): { state: BatchState; due: number | null } => {
+  const batch = state.get(target);
+  if (!batch || batch.dueAt <= dueAt) return { state, due: null };
+  const next = new Map(state);
+  next.set(target, { ...batch, dueAt });
+  return { state: next, due: dueAt };
 };
 
 /** Takes the batches due at `now` out of the state. */

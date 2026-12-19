@@ -449,9 +449,93 @@ describe('task tools', () => {
       expect(sent.filter((m) => m.agentId === parent.id)).toHaveLength(1);
     });
     const news = sent.find((m) => m.agentId === parent.id)?.input.text ?? '';
-    expect(news).toContain('"A": done: Chose zod');
+    expect(news).toContain('Done (1):\n- ');
+    expect(news).toContain('"A": Chose zod');
     expect(news).toContain('"B": dropped: Not needed');
   });
+  it('holds done sub-tasks for a digest; urgent news or the last one at work sends it', async () => {
+    const { json, taskWithSession, sent, bus, toolDeps, useCases, repos } = await setup();
+    let now = 0;
+    const timers: { at: number; run: () => void }[] = [];
+    const router = new TaskRouter({
+      repos,
+      tasks: useCases.tasks,
+      taskSessions: useCases.taskSessions,
+      sendMessage: toolDeps.sendMessage,
+      startTaskSession: (taskId, options, actor) =>
+        startTaskSession(toolDeps, taskId, options, actor),
+      logger: { warn: () => undefined, error: () => undefined },
+      now: () => now,
+      setTimer: (run, ms) => {
+        timers.push({ at: now + ms, run });
+      },
+    });
+    bus.subscribe((hostEvent) => {
+      if ('event' in hostEvent) router.handle(hostEvent.event);
+    });
+    const { agent: parent } = await taskWithSession('Parent');
+    const { created } = (await json(parent.id, 'task_create', {
+      tasks: ['A', 'B', 'C', 'D', 'E', 'F'].map((title) => ({ title, brief: title, start: 'now' })),
+    })) as { created: { taskId: TaskId; session: AgentId }[] };
+    for (const { session } of created) {
+      const agent = await repos.agents.findById(session);
+      if (!agent) throw new Error('no session');
+      await repos.agents.updateRuntime(session, { ...agent, status: 'running' }, agent.updatedAt);
+    }
+    const [a, b, c, d, e, f] = created;
+    if (!a || !b || !c || !d || !e || !f) throw new Error('not created');
+    const closed = async (child: { taskId: TaskId; session: AgentId }, outcome: string) => {
+      await json(child.session, 'close', { outcome, summary: `Closed ${outcome}` });
+      // Let the router take in the close.
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    };
+    const fire = () => {
+      const due = timers.filter((t) => t.at <= now);
+      timers.splice(0, timers.length, ...timers.filter((t) => t.at > now));
+      for (const timer of due) timer.run();
+    };
+    const news = () => sent.filter((m) => m.agentId === parent.id).map((m) => m.input.text);
+    sent.length = 0;
+
+    // Three done closes within 10 min arrive as one message after the window.
+    await closed(a, 'done');
+    now = 60_000;
+    await closed(b, 'done');
+    now = 5 * 60_000;
+    await closed(c, 'done');
+    now = 9 * 60_000;
+    fire();
+    expect(news()).toHaveLength(0);
+    now = 10 * 60_000;
+    fire();
+    await vi.waitFor(() => {
+      expect(news()).toHaveLength(1);
+    });
+    expect(news()[0]).toMatch(/^Updates on sub-tasks of your task:\nDone \(3\):\n/);
+    for (const title of ['A', 'B', 'C']) expect(news()[0]).toContain(`"${title}": Closed done`);
+
+    // A dropped close goes within 30 s and takes the pending done close with it.
+    await closed(d, 'done');
+    now += 60_000;
+    await closed(e, 'dropped');
+    now += 30_000;
+    fire();
+    await vi.waitFor(() => {
+      expect(news()).toHaveLength(2);
+    });
+    expect(news()[1]).toContain('"E": dropped: Closed dropped\nDone (1):\n- ');
+    expect(news()[1]).toContain('"D": Closed done');
+
+    // The last sub-task at work closes: sent at once.
+    await closed(f, 'done');
+    fire();
+    await vi.waitFor(() => {
+      expect(news()).toHaveLength(3);
+    });
+    expect(news()[2]).toContain('"F": Closed done');
+    router.close();
+  });
+
   it('routes sub-task news and replies to the chat of the task they belong to', async () => {
     const { json, taskWithSession, sent, bus, toolDeps, useCases, repos } = await setup();
     let timer: (() => void) | undefined;
