@@ -82,10 +82,7 @@
   class="scrim"
   class:touch
   role="presentation"
-  onpointerdown={(event) => {
-    event.preventDefault();
-    onDismiss();
-  }}
+  onclick={onDismiss}
   oncontextmenu={(event) => {
     event.preventDefault();
     onDismiss();
