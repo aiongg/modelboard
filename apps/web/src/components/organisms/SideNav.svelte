@@ -21,7 +21,10 @@
   import CardHitRow from '../molecules/CardHitRow.svelte';
   import PassageHitRow from '../molecules/PassageHitRow.svelte';
   import GroupSwitcher from '../molecules/GroupSwitcher.svelte';
+  import NavViewSwitch from '../molecules/NavViewSwitch.svelte';
   import ProjectTree from './ProjectTree.svelte';
+  import RecentList from './RecentList.svelte';
+  import type { NavView, RecentList as RecentListData } from '../../lib/core/projectTree.ts';
   import type {
     GroupOptionView,
     NavItemView,
@@ -50,8 +53,13 @@
     onEditGroups: () => void;
     /** Pinned tasks and chats, above the tree. */
     pinned: readonly NavItemView[];
+    /** Folders or Recent: what the list below the pinned rows shows. */
+    view: NavView;
+    onView: (view: NavView) => void;
     /** The shown group's folders and projects. */
     tree: readonly NavTreeView[];
+    /** The shown group's open items that are not pinned, for Recent. */
+    recent: RecentListData<NavItemView>;
     /** Whether the tree row with this key shows what it holds. */
     isNodeOpen: (key: string) => boolean;
     onNodeOpen: (key: string, open: boolean) => void;
@@ -107,7 +115,10 @@
     onGroup,
     onEditGroups,
     pinned,
+    view,
+    onView,
     tree,
+    recent,
     isNodeOpen,
     onNodeOpen,
     onNewIn,
@@ -316,23 +327,36 @@
             {:else if dropAt === pinned.length}
               <span class="drop-gap"></span>
             {/if}
-            {#if tree.length > 0}<hr class="divider" />{/if}
+            <hr class="divider" />
           </div>
         {/if}
         <div class="rest" class:over={unpinning} {...{ [NAV_REST_ATTR]: '' }}>
-          <ProjectTree
-            nodes={tree}
-            {currentId}
-            isOpen={isNodeOpen}
-            onToggle={onNodeOpen}
-            {onSelect}
-            {onNewIn}
-            {dragRow}
-            lifted={pinDrag?.dragged ?? null}
-            touch={compact}
-          />
-          {#if pinned.length === 0 && tree.length === 0}
-            <p class="empty">No projects here.</p>
+          <NavViewSwitch value={view} onChange={onView} touch={compact} />
+          {#if view === 'recent'}
+            <RecentList
+              items={recent.items}
+              recent={recent.recent}
+              {currentId}
+              {onSelect}
+              {dragRow}
+              lifted={pinDrag?.dragged ?? null}
+              touch={compact}
+            />
+          {:else}
+            <ProjectTree
+              nodes={tree}
+              {currentId}
+              isOpen={isNodeOpen}
+              onToggle={onNodeOpen}
+              {onSelect}
+              {onNewIn}
+              {dragRow}
+              lifted={pinDrag?.dragged ?? null}
+              touch={compact}
+            />
+            {#if tree.length === 0}
+              <p class="empty">No projects here.</p>
+            {/if}
           {/if}
         </div>
       </div>
