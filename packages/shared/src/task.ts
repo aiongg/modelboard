@@ -351,7 +351,8 @@ export const liveSessionOf = <
 };
 
 export interface TaskStatusInput {
-  task: Pick<Task, 'lifecycle' | 'review' | 'stall' | 'lastTurn'> & Partial<Pick<Task, 'startWhenReady'>>;
+  task: Pick<Task, 'lifecycle' | 'review' | 'stall' | 'lastTurn'> &
+    Partial<Pick<Task, 'startWhenReady'>>;
   /** The task's sessions, in any order. */
   sessions: readonly (Pick<Agent, 'status' | 'turnStartedAt' | 'createdAt'> &
     Partial<Pick<Agent, 'closedAt' | 'backgroundJobs'>>)[];

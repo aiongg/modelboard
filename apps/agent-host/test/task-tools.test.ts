@@ -410,7 +410,8 @@ describe('task tools', () => {
     await router.sweepQueued();
     expect((await startedIds()).size).toBe(0);
     // `start: no` takes the last one out of the queue.
-    const last = refused.at(-1)?.taskId as TaskId;
+    const last = refused[refused.length - 1]?.taskId;
+    if (!last) throw new Error('nothing queued');
     await json(agent.id, 'task_update', { taskId: last, start: 'no' });
     // 31 minutes on, the early half has left the window: its slots go to the queue, oldest first.
     now += 31 * 60_000;

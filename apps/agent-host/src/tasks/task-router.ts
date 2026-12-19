@@ -206,7 +206,6 @@ export class TaskRouter {
         .filter((t) => t.startWhenReady)
         .sort((a, b) => (a.updatedAt < b.updatedAt ? -1 : a.updatedAt > b.updatedAt ? 1 : 0));
       for (const task of queued) {
-        if (this.#closed) return;
         if ((await repos.agents.listByTasks([task.id])).length > 0) continue;
         const deps = await repos.taskDependencies.listByTasks([task.id]);
         const targets = await repos.tasks.findByIds(deps.map((d) => d.dependsOnId));

@@ -629,9 +629,17 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
             input.startWhenReady === undefined &&
             input.sessionModel === undefined &&
             input.sessionEffort === undefined;
+          // A session queues the start of a task it created, whatever its own task.
+          const queuesOwn =
+            existing.createdBy === actor &&
+            input.startWhenReady === true &&
+            input.title === undefined &&
+            input.brief === undefined &&
+            input.sessionModel === undefined &&
+            input.sessionEffort === undefined;
           const own = session?.taskId ?? null;
           const steers = own !== null && (own === existing.requesterId || ancestors.includes(own));
-          if (!steers && !chatRetitle) {
+          if (!steers && !chatRetitle && !queuesOwn) {
             throw new InvalidInputError(
               'Only a task above this one, or the task that requested it, changes its brief',
             );
