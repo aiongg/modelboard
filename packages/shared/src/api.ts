@@ -162,6 +162,8 @@ export const apiPaths = {
   agentRewind: (id: AgentId) => `/api/agents/${id}/rewind`,
   /** POST: closes the chat and stops its agent (`AgentResponse`); a message reopens it. */
   agentClose: (id: AgentId) => `/api/agents/${id}/close`,
+  /** POST: brings a closed chat back (`AgentResponse`); its agent stays stopped. Retry-safe. */
+  agentReopen: (id: AgentId) => `/api/agents/${id}/reopen`,
   agentEntries: (id: AgentId, after?: number) =>
     after === undefined ? `/api/agents/${id}/entries` : `/api/agents/${id}/entries?after=${after}`,
   /** GET: the entries of the sub-agent run started by tool call `toolUseId`. */

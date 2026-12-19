@@ -98,6 +98,18 @@ describe('withSlotWrites', () => {
 });
 
 describe('agentsWithWrites', () => {
+  it("shows a closed chat back on its slot while the close's Undo is on the way", () => {
+    const agentId = newAgentId();
+    const writes: TaskWrite[] = [
+      { kind: 'closeChat', agentId, at },
+      { kind: 'reopenChat', agentId, slot: 3 },
+    ];
+    const agents = new Map([[agentId, { id: agentId, taskId: null }]]);
+    expect([...agentsWithWrites(agents, writes).keys()]).toEqual([agentId]);
+    const slot = { index: 3, ref: { kind: 'chat', id: agentId }, pinnedAt: null } as const;
+    expect(withSlotWrites([slot], writes)).toMatchObject([{ index: 3, ref: slot.ref }]);
+  });
+
   it('shows a chat of a task as closed, not gone, while its close is on the way', () => {
     const agentId = newAgentId();
     const agents = new Map([[agentId, { id: agentId, taskId: newTaskId(), closedAt: null }]]);

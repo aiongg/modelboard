@@ -75,6 +75,12 @@ export const taskWriteSender =
       case 'closeChat':
         answers.agent(await tasks.closeChat(write.agentId, write.at));
         return;
+      case 'reopenChat':
+        answers.agent(await tasks.reopenChat(write.agentId));
+        if (write.slot !== null) {
+          answers.slots(await board.place({ kind: 'chat', id: write.agentId }, write.slot));
+        }
+        return;
       case 'answer':
         answers.ask(await tasks.answerAsk(write.askId, write.answer));
         return;

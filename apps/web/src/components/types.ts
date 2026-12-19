@@ -534,6 +534,37 @@ export interface NavPinDragView {
   readonly drop: NavPinDrop | null;
 }
 
+/**
+ * What the side nav's rows do besides opening: swipes, the long-press or right-click menu, the
+ * hover buttons and the keys of a focused row. Each action shows a notice with Undo.
+ */
+export interface NavRowActions {
+  /** Pins the row's item, or unpins it. */
+  readonly pin: (item: NavItemView) => void;
+  /** Done for a task; Close for a chat without a task. */
+  readonly close: (item: NavItemView) => void;
+  /** Drops a task. */
+  readonly drop: (item: NavItemView) => void;
+  /** Opens the row's menu: at `at` (a right-click), else under the row element `row`. */
+  readonly openMenu: (
+    item: NavItemView,
+    row: HTMLElement,
+    at: { readonly x: number; readonly y: number } | null,
+  ) => void;
+}
+
+/** A side nav row's open menu. */
+export interface NavRowMenuView {
+  readonly item: NavItemView;
+  /** The row it belongs to, shown raised above the scrim. */
+  readonly row: HTMLElement;
+  /** Where its top left corner goes, in viewport pixels, before it is kept on screen. */
+  readonly x: number;
+  readonly y: number;
+  /** The top of the row: the menu goes above it when there is no room below. */
+  readonly rowTop: number;
+}
+
 /** A match of the side nav's search: a task or chat as a row, a card of a task, or a passage of an earlier conversation. */
 export type SearchResultView =
   | {

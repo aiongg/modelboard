@@ -375,6 +375,15 @@ export class TasksStore {
     this.#deps.writes.push({ kind: 'closeChat', agentId: id, at: nowTimestamp() });
   }
 
+  /**
+   * Undoes `closeChat`: the chat, as it was before the close, shows again at once, back on board
+   * slot `slot` when it was pinned. Its agent stays stopped.
+   */
+  reopenChat(agent: FeedAgent, slot: number | null): void {
+    this.applyAgent({ ...agent, closedAt: null });
+    this.#deps.writes.push({ kind: 'reopenChat', agentId: agent.id, slot });
+  }
+
   /** A start of the task's session is on its way to the server. */
   starting(id: TaskId): boolean {
     return this.#deps.writes.pending.some((w) => w.kind === 'start' && w.taskId === id);

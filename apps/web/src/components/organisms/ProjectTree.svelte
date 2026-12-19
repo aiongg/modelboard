@@ -238,6 +238,11 @@
     pointer-events: none;
   }
 
+  /* A row being swiped slides over its own lines. */
+  .item:has(:global([data-swipe]))::before {
+    display: none;
+  }
+
   .row {
     display: flex;
     align-items: center;

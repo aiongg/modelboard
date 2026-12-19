@@ -62,6 +62,7 @@ export interface TaskGateway {
   adopt(id: TaskId, agentId: AgentId): Promise<Agent>;
   /** Closes the chat and stops its agent; closing again changes nothing. */
   closeChat(agentId: AgentId, requestedAt: Timestamp): Promise<Agent>;
+  reopenChat(agentId: AgentId): Promise<Agent>;
   setDependencies(id: TaskId, dependsOn: readonly TaskId[]): Promise<void>;
   /** Replaces the brief; the same `changeId` again changes nothing. */
   changeBrief(id: TaskId, changeId: TaskEventId, text: string): Promise<Task>;

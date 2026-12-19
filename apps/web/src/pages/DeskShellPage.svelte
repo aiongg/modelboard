@@ -58,6 +58,7 @@
   import { deskKeydown } from './deskKeys.ts';
   import { FolderPicking } from './folderPicking.svelte.ts';
   import { NavPinDrag } from './navPinDrag.svelte.ts';
+  import { NavRowCommands } from './navRowCommands.svelte.ts';
   import { openItemProject, openItemProjects, startChatWith } from './newChat.ts';
   import EditGroupsPage from './EditGroupsPage.svelte';
   import NewChatPage from './NewChatPage.svelte';
@@ -204,10 +205,18 @@
     router.navigate(item.ref.kind === 'task' ? taskPath(item.ref.id) : chatViewPath(item.ref.id));
   }
 
+  const rowCommands = new NavRowCommands(tasks, slots, {
+    // As the chat's own Close chat does.
+    onChatClosed: (item) => {
+      if (item.id === currentId) router.navigate(boardPath());
+    },
+  });
+
   // Rows dragged within the nav's pins, or onto the board.
   let incoming = $state.raw<BoardDragState | null>(null);
   const pinDrag = new NavPinDrag(slots, {
     pinned: () => homeNav.pinned,
+    onHold: rowCommands.hold,
     onOver: (ref, slot) => {
       incoming = { ref, over: slot };
     },
@@ -361,6 +370,9 @@
     }}
     dragRow={pinDrag.row}
     pinDrag={pinDrag.view}
+    rowActions={rowCommands}
+    rowMenu={rowCommands.menu}
+    onRowMenuDismiss={rowCommands.closeMenu}
   />
 {/snippet}
 

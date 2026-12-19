@@ -64,6 +64,9 @@ export const createHttpTaskGateway = (http: HttpClient): TaskGateway => ({
   async closeChat(agentId, requestedAt) {
     return (await http.post(apiPaths.agentClose(agentId), { requestedAt }, AgentResponse)).agent;
   },
+  async reopenChat(agentId) {
+    return (await http.post(apiPaths.agentReopen(agentId), {}, AgentResponse)).agent;
+  },
   async setDependencies(id, dependsOn) {
     await http.put(apiPaths.taskDependencies(id), { dependsOn }, TaskDependenciesResponse);
   },
