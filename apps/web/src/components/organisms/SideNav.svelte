@@ -56,6 +56,8 @@
     pinned: readonly NavItemView[];
     /** Pins with no activity for a while, folded into one row after the others. */
     idlePins?: readonly NavItemView[];
+    /** `id`s of pinned rows just pinned or put back: they slide in, scroll into view and light up. */
+    landed?: ReadonlySet<string>;
     /** The idle pins' fold is open. */
     idleOpen?: boolean;
     onIdleOpen?: (open: boolean) => void;
@@ -124,6 +126,7 @@
     onEditGroups,
     pinned,
     idlePins = [],
+    landed = new Set(),
     idleOpen = false,
     onIdleOpen = () => undefined,
     onUnpinIdle = () => undefined,
@@ -191,11 +194,12 @@
   }
 </script>
 
-{#snippet row(item: NavItemView, inPins = false)}
+{#snippet row(item: NavItemView, pin = false)}
   <NavItemRow
     {item}
-    {inPins}
+    inPins={pin}
     current={item.id === currentId}
+    landed={pin && landed.has(item.id)}
     onSelect={() => {
       onSelect(item);
     }}
@@ -331,7 +335,11 @@
           <div class="pins" {...{ [NAV_PINS_ATTR]: '' }}>
             {#each pinned as item, i (item.id)}
               {#if dropAt === i}<span class="drop-gap"></span>{/if}
-              <div class:lifted={pinDrag?.dragged === item.id} {...{ [NAV_PIN_ATTR]: '' }}>
+              <div
+                class:lifted={pinDrag?.dragged === item.id}
+                class:landing={landed.has(item.id)}
+                {...{ [NAV_PIN_ATTR]: '' }}
+              >
                 {@render row(item, true)}
               </div>
             {/each}
@@ -349,7 +357,12 @@
                 touch={compact}
               >
                 {#each idlePins as item (item.id)}
-                  <div class:lifted={pinDrag?.dragged === item.id}>{@render row(item, true)}</div>
+                  <div
+                    class:lifted={pinDrag?.dragged === item.id}
+                    class:landing={landed.has(item.id)}
+                  >
+                    {@render row(item, true)}
+                  </div>
                 {/each}
               </IdlePinsFold>
             {/if}
@@ -584,6 +597,28 @@
 
   .lifted {
     opacity: 0.35;
+  }
+
+  /* A row just pinned opens its room, so the rows below move down to make it. */
+  .landing {
+    overflow: clip;
+    animation: land-open 150ms var(--ease-out);
+  }
+
+  @keyframes land-open {
+    from {
+      max-height: 0;
+    }
+
+    to {
+      max-height: 64px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .landing {
+      animation: none;
+    }
   }
 
   /*
