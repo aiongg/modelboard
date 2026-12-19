@@ -88,10 +88,15 @@
   let taskOpen = $state(false);
   let query = $state('');
   let projectAnchor = $state<HTMLElement>();
-  let taskAnchor = $state<HTMLElement>();
+  let taskAnchor = $state<HTMLButtonElement>();
   let input = $state<HTMLInputElement>();
 
   const chosen = $derived(tasks.find((t) => t.id === task) ?? null);
+  /** An existing task is chosen, listed or not. */
+  const taskChosen = $derived(task !== '' && task !== 'new');
+  const chosenKey = $derived(
+    chosen ? `${chosen.projectKey}-${chosen.path === '' ? '…' : chosen.path}` : '',
+  );
   const choices = $derived(projectChoices(projects, query));
   const placeholder = $derived(
     chosen
@@ -153,24 +158,20 @@
   {#if f.machine}<span class="machine">{f.machine}</span>{/if}
 {/snippet}
 
-{#snippet taskRow(value: TaskId | 'new' | '', t: NewChatTaskView | null, label: string)}
+{#snippet taskRow(t: NewChatTaskView)}
   <button
     type="button"
     class="option"
     class:touch={compact}
-    aria-pressed={task === value}
+    aria-pressed={task === t.id}
     onclick={() => {
-      pickTask(value);
+      pickTask(t.id);
     }}
   >
-    {#if t}
-      <ProjectKey projectKey={t.projectKey} color={t.color} path={t.path} />
-    {:else if value === 'new'}
-      <Icon icon={Plus} size={16} />
-    {/if}
-    <span class="name" class:muted={value === 'new'}>{label}</span>
+    <ProjectKey projectKey={t.projectKey} color={t.color} path={t.path} />
+    <span class="name">{t.title}</span>
     <span class="check">
-      {#if task === value}<Icon icon={Check} size={16} />{/if}
+      {#if task === t.id}<Icon icon={Check} size={16} />{/if}
     </span>
   </button>
 {/snippet}
@@ -244,35 +245,55 @@
       </Popover>
     </span>
 
-    <span class="slot" bind:this={taskAnchor}>
-      <button
-        type="button"
-        class="where-row"
-        class:touch={compact}
-        disabled={project === null}
-        aria-haspopup="dialog"
-        aria-expanded={taskOpen}
-        onclick={() => {
-          taskOpen = !taskOpen;
-        }}
-      >
-        <span class="label">Task</span>
-        <span class="value">
-          {#if chosen}
-            <ProjectKey projectKey={chosen.projectKey} color={chosen.color} path={chosen.path} />
-            <span class="text">{chosen.title}</span>
-          {:else if task === 'new'}
-            <span class="text">New task</span>
-          {:else}
-            <span class="text muted">No task</span>
-          {/if}
-        </span>
-        <Icon icon={ChevronDown} size={16} />
-      </button>
+    <div class="slot task-row" class:touch={compact}>
+      <!-- On a phone the three segments need the label's room. -->
+      {#if !compact}<span class="label">Task</span>{/if}
+      <div class="segments" role="group" aria-label="Task">
+        <button
+          type="button"
+          class="segment"
+          disabled={project === null}
+          aria-pressed={task === ''}
+          onclick={() => {
+            pickTask('');
+          }}
+        >
+          <span class="text">Chat</span>
+        </button>
+        <button
+          type="button"
+          class="segment"
+          disabled={project === null}
+          aria-pressed={task === 'new'}
+          onclick={() => {
+            pickTask('new');
+          }}
+        >
+          <span class="text">New task</span>
+        </button>
+        <button
+          type="button"
+          class="segment"
+          bind:this={taskAnchor}
+          disabled={project === null}
+          aria-pressed={taskChosen}
+          aria-haspopup="dialog"
+          aria-expanded={taskOpen}
+          aria-label={chosen ? `Task ${chosenKey}: ${chosen.title}` : 'Select a task'}
+          title={chosen?.title}
+          onclick={() => {
+            taskOpen = !taskOpen;
+          }}
+        >
+          <span class="text">{chosen ? chosenKey : 'Select'}</span>
+          <Icon icon={ChevronDown} size={16} />
+        </button>
+      </div>
       <Popover
         open={taskOpen}
         anchor={taskAnchor}
         sheet={compact}
+        align="end"
         width="360px"
         label="Task"
         title={project ? `Task in ${project.name}` : 'Task'}
@@ -281,18 +302,14 @@
         }}
       >
         <div class="options">
-          {@render taskRow('', null, 'No task')}
-          <hr class="divider" />
           {#each tasks as t (t.id)}
-            {@render taskRow(t.id, t, t.title)}
+            {@render taskRow(t)}
           {:else}
             <p class="empty">No open tasks in this project.</p>
           {/each}
-          <hr class="divider" />
-          {@render taskRow('new', null, 'New task')}
         </div>
       </Popover>
-    </span>
+    </div>
 
     {#if project}
       <div class="folders" role="group" aria-label="Folder">
@@ -408,6 +425,68 @@
   }
 
   .where-row:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+
+  .task-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 40px;
+    padding: var(--space-1) var(--space-3);
+    font-size: var(--text-sm);
+  }
+
+  .task-row.touch {
+    padding: var(--space-1) var(--space-3);
+    font-size: var(--text-md);
+  }
+
+  .segments {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    padding: 2px;
+    gap: 2px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+  }
+
+  .segment {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    min-width: 0;
+    min-height: 28px;
+    padding: 0 var(--space-2);
+    border: 0;
+    border-radius: calc(var(--radius-sm) - 2px);
+    background: transparent;
+    color: var(--color-ink);
+    font: inherit;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .touch .segment {
+    min-height: 48px;
+    padding: 0 var(--space-1);
+  }
+
+  .segment:hover:not(:disabled) {
+    background: var(--color-surface-hover);
+  }
+
+  .segment[aria-pressed='true'],
+  .segment[aria-pressed='true']:hover:not(:disabled) {
+    background: var(--color-accent);
+    color: var(--color-ink-inverse);
+  }
+
+  .segment:disabled {
     cursor: default;
     opacity: 0.6;
   }
