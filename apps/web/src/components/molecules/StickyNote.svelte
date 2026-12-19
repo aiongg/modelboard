@@ -149,12 +149,7 @@
   </div>
   {#if editing && onTextChange}
     <div class="editor">
-      <NoteEditor
-        text={note.text}
-        {onTextChange}
-        onBlur={stopEditing}
-        onEscape={stopEditing}
-      />
+      <NoteEditor text={note.text} {onTextChange} onBlur={stopEditing} onEscape={stopEditing} />
     </div>
   {:else}
     <div class="body" data-quote-source={quoteSourceAttr({ kind: 'resource', id: note.id, title })}>

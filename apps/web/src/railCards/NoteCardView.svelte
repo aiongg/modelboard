@@ -31,7 +31,10 @@
     }}
     onQuote={quote
       ? () => {
-          quote({ source: { kind: 'resource', id: card.id, title: itemLabel(card).title }, text: '' });
+          quote({
+            source: { kind: 'resource', id: card.id, title: itemLabel(card).title },
+            text: '',
+          });
         }
       : undefined}
     onDelete={note.brief

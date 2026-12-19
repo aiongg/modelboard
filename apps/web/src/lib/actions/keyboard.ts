@@ -1,4 +1,3 @@
-
 /** True when keystrokes on `target` belong to text editing, so board shortcuts must not fire. */
 export const isEditableTarget = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement &&
