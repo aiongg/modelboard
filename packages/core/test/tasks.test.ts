@@ -867,17 +867,17 @@ describe('task chats', () => {
 });
 
 describe('session start rate', () => {
-  it('limits an agent to 20 starts per tree in a rolling hour; the owner is exempt', async () => {
-    const at = (minute: number) =>
-      new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString() as Timestamp;
-    let nowMinute = 59;
-    const limited = makeUseCases({ ...t.deps, clock: { now: () => at(nowMinute) } });
+  it('limits an agent to the start budget per tree in a rolling hour; the owner is exempt', async () => {
+    const at = (second: number) =>
+      new Date(Date.UTC(2026, 0, 1, 0, 0, second)).toISOString() as Timestamp;
+    let now = 59 * 60;
+    const limited = makeUseCases({ ...t.deps, clock: { now: () => at(now) } });
     const top = await create('Lead');
     const kids: TaskId[] = [];
     for (let i = 0; i <= STARTS_PER_TREE_PER_HOUR + 1; i++) {
       kids.push((await create(`Part ${String(i)}`, { parentId: top.id })).id);
     }
-    // 20 started at minute 0 .. 19 by agents.
+    // The budget's worth started by agents, one a second from second 0.
     for (let i = 0; i < STARTS_PER_TREE_PER_HOUR; i++) {
       await session(kids[i] ?? null, { createdAt: at(i) });
     }
@@ -890,12 +890,12 @@ describe('session start rate', () => {
       );
     const [next, other] = kids.slice(STARTS_PER_TREE_PER_HOUR) as [TaskId, TaskId];
     await expect(start(next, agent)).rejects.toThrow(
-      /20 tasks of this tree started in the last hour/,
+      `${String(STARTS_PER_TREE_PER_HOUR)} tasks of this tree started in the last hour`,
     );
     // The owner's start is exempt.
     await start(other, 'owner');
-    // At minute 61 the oldest start (minute 0) is over an hour old.
-    nowMinute = 61;
+    // An hour and a second later the oldest start (second 0) is over an hour old.
+    now = 60 * 60 + 1;
     await start(next, agent);
   });
 });
