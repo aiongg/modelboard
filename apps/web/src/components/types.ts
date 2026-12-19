@@ -475,6 +475,8 @@ export interface NavProjectView {
   readonly machineName: string | null;
   readonly stat: WorkStat;
   readonly items: readonly NavItemView[];
+  /** What shows before "Show all": `recentItems` of `items`. */
+  readonly recent: readonly NavItemView[];
 }
 
 /** A row of the side nav's project tree. */

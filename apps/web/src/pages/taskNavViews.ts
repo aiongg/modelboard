@@ -19,7 +19,14 @@ import type {
   ProjectOptionView,
 } from '../components/types.ts';
 import { pinnedList } from '../lib/core/homeList.ts';
-import { addWork, NO_WORK, type TreeNode, type WorkStat } from '../lib/core/projectTree.ts';
+import {
+  addWork,
+  NO_WORK,
+  recentItems,
+  workOfStatus,
+  type TreeNode,
+  type WorkStat,
+} from '../lib/core/projectTree.ts';
 import { baseName } from '../lib/core/tabs.ts';
 import { formatElapsed } from '../lib/core/usage.ts';
 import type { BoardSlotsStore } from '../lib/state/boardSlotsStore.svelte.ts';
@@ -153,26 +160,19 @@ export class TaskNavViews {
 
   /** What `items` have open: how many, and how many need you, failed or work. */
   workOf(items: readonly NavItemView[] | undefined): WorkStat {
-    return (items ?? []).reduce(
-      (sum, { status }) =>
-        addWork(sum, {
-          count: 1,
-          needs: status === 'asks_you' || status === 'review' ? 1 : 0,
-          failed: status === 'stalled' ? 1 : 0,
-          working: status === 'working' || status === 'queued' ? 1 : 0,
-        }),
-      NO_WORK,
-    );
+    return (items ?? []).reduce((sum, { status }) => addWork(sum, workOfStatus(status)), NO_WORK);
   }
 
-  /** The tree's nodes with the projects' names and open rows. */
+  /** The tree's nodes with the projects' names and open rows, the recent ones as of `now`. */
   treeView(
     nodes: readonly TreeNode[],
     byProject: ReadonlyMap<ProjectId, readonly NavItemView[]>,
+    now: number,
   ): NavTreeView[] {
     const project = (node: Extract<TreeNode, { kind: 'project' }>): NavProjectView[] => {
       const shown = this.#projects.displayOf(node.projectId);
       if (!shown) return [];
+      const items = byProject.get(shown.id) ?? [];
       return [
         {
           kind: 'project',
@@ -183,7 +183,8 @@ export class TaskNavViews {
           name: this.#projects.label(shown),
           machineName: this.#projects.machineLabel(this.#projects.computerOf(shown.id)),
           stat: node.stat,
-          items: byProject.get(shown.id) ?? [],
+          items,
+          recent: recentItems(items, now),
         },
       ];
     };
@@ -192,7 +193,7 @@ export class TaskNavViews {
       if (n.kind === 'quiet') {
         return [{ kind: 'quiet', key: n.key, projects: n.projects.flatMap(project) }];
       }
-      return [{ ...n, children: this.treeView(n.children, byProject) }];
+      return [{ ...n, children: this.treeView(n.children, byProject, now) }];
     });
   }
 

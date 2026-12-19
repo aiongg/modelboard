@@ -46,8 +46,6 @@
     touch = false,
   }: Props = $props();
 
-  /** Items shown under an open project before "Show all". */
-  const SHOWN = 5;
   /** Projects whose whole list shows. */
   const all = new SvelteSet<string>();
 </script>
@@ -125,7 +123,11 @@
     </button>
   </div>
   {#if open}
-    {@const shown = all.has(node.key) ? node.items : node.items.slice(0, SHOWN)}
+    {@const full = all.has(node.key)}
+    {@const shown = full ? node.items : node.recent}
+    {#if shown.length === 0}
+      <div class="row none" class:touch style:--depth={depth + 1}>No recent chats</div>
+    {/if}
     {#each shown as item (item.id)}
       <div class="item" class:lifted={lifted === item.id} style:--depth={depth + 1}>
         <NavItemRow
@@ -139,17 +141,18 @@
         />
       </div>
     {/each}
-    {#if shown.length < node.items.length}
+    {#if node.recent.length < node.items.length}
       <button
         type="button"
         class="row more"
         class:touch
         style:--depth={depth + 1}
         onclick={() => {
-          all.add(node.key);
+          if (full) all.delete(node.key);
+          else all.add(node.key);
         }}
       >
-        Show all {node.items.length}
+        {full ? 'Show less' : `Show all ${String(node.items.length)}`}
       </button>
     {/if}
   {/if}
@@ -250,13 +253,19 @@
   }
 
   .quiet,
-  .more {
+  .more,
+  .none {
     color: var(--color-ink-muted);
   }
 
-  .more {
+  .more,
+  .none {
     font-size: var(--text-xs);
     padding-left: calc(var(--space-2) + var(--depth) * var(--indent) + 14px + var(--space-2));
+  }
+
+  .none {
+    cursor: default;
   }
 
   /* A project row is two buttons: the row and "+". */
