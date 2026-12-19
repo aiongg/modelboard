@@ -104,7 +104,7 @@
           <p class="thinking">{step.text}</p>
         {:else}
           {#if workflow}
-            <WorkflowAgents {workflow} now={Date.now()} />
+            <WorkflowAgents {workflow} now={Date.now()} id={step.toolUseId} />
           {/if}
           <p class="label">Input</p>
           <pre class="code">{inputText}</pre>
