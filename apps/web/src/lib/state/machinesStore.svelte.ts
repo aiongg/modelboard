@@ -16,6 +16,8 @@ export class MachinesStore {
   hub = $state.raw<NonNullable<ListMachinesResponse['hub']> | null>(null);
   /** The list has been fetched at least once. */
   loaded = $state(false);
+  /** When the list was last fetched, in epoch milliseconds. */
+  listedAt = $state(0);
 
   /** Why the last removal or change failed. */
   error = $state<string | null>(null);
@@ -40,6 +42,7 @@ export class MachinesStore {
       const { machines, hub } = await this.#gateway.list();
       this.list = machines;
       this.hub = hub ?? null;
+      this.listedAt = Date.now();
       this.loaded = true;
     } catch (error) {
       console.warn('Machines list failed', error);

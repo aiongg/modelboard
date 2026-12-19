@@ -19,6 +19,8 @@
     hub: NonNullable<ListMachinesResponse['hub']> | null;
     /** The list has been read at least once. */
     loaded: boolean;
+    /** When the list was read (epoch ms), for its times and whether an update still builds. */
+    listedAt: number;
     /** Why removing or renaming a machine failed. */
     error: string | null;
     /** This board's address, as the other computer reaches it. */
@@ -50,6 +52,7 @@
     machines,
     hub,
     loaded,
+    listedAt,
     error,
     boardAddress,
     adding,
@@ -77,12 +80,6 @@
     return () => {
       clearInterval(timer);
     };
-  });
-
-  // The time the list was read, for its times and whether an update is still building.
-  const listedAt = $derived.by(() => {
-    void machines;
-    return Date.now();
   });
 
   const countdown = $derived(
