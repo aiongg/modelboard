@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sql } from 'kysely';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createDatabase, runMigrations } from '../src/index.ts';
+import { checkMigrations, createDatabase, runMigrations } from '../src/index.ts';
 import type { AppDatabase } from '../src/index.ts';
 
 let dir: string;
@@ -99,6 +99,28 @@ describe('SQLite migrations', () => {
       select max(name) as name from kysely_migration
     `.execute(database.db);
     expect(last[0]?.name).toBe('0012_tasks');
+  });
+
+  it('check on a copy, which they leave behind neither on success nor on failure', async () => {
+    const path = join(dir, 'board.db');
+    const database = open(path);
+    await runMigrations(database, '0012_tasks');
+    await seed(database);
+    const applied = async (): Promise<number> =>
+      (await sql<{ n: number }>`select count(*) as n from kysely_migration`.execute(database.db))
+        .rows[0]?.n ?? -1;
+    const before = await applied();
+
+    await checkMigrations(path);
+    const broken = {
+      '9999_broken': {
+        up: () => Promise.reject(new Error('broken migration')),
+      },
+    };
+    await expect(checkMigrations(path, broken)).rejects.toThrow('broken migration');
+
+    expect(await applied()).toBe(before);
+    expect(readdirSync(dir).filter((name) => name.includes('migration-check'))).toEqual([]);
   });
 
   it('rebuild projects for per-machine paths and keep what points at them', async () => {
