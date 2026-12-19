@@ -51,12 +51,16 @@ const HOUR_MS = 60 * 60 * 1000;
 
 /** An agent's start would pass `STARTS_PER_TREE_PER_HOUR`. */
 export class SessionLimitError extends InvalidInputError {
-  constructor() {
+  /** Minutes until the oldest start in the window leaves it and a slot frees. */
+  readonly retryInMinutes: number;
+
+  constructor(retryInMs = HOUR_MS) {
     super(
       `${String(STARTS_PER_TREE_PER_HOUR)} tasks of this tree started in the last hour, ` +
         'the most agents may start in an hour',
     );
     this.name = 'SessionLimitError';
+    this.retryInMinutes = Math.max(1, Math.ceil(retryInMs / 60_000));
   }
 }
 
@@ -99,12 +103,17 @@ const checkBudget = async (
     if (seen === undefined || at < seen) firstStart.set(s.taskId, at);
   }
   const since = Date.parse(now) - HOUR_MS;
-  let count = 0;
+  const starts: number[] = [];
   // The top of the tree is not one of its sub-tasks.
   for (const [id, at] of firstStart) {
-    if (id !== key && at > since && budgetKey(byId, id) === key) count++;
+    if (id !== key && at > since && budgetKey(byId, id) === key) starts.push(at);
   }
-  if (count >= STARTS_PER_TREE_PER_HOUR) throw new SessionLimitError();
+  if (starts.length >= STARTS_PER_TREE_PER_HOUR) {
+    // A slot frees when the oldest start beyond the newest `limit - 1` leaves the window.
+    starts.sort((a, b) => a - b);
+    const blocking = starts[starts.length - STARTS_PER_TREE_PER_HOUR] ?? starts[0] ?? since;
+    throw new SessionLimitError(blocking + HOUR_MS - Date.parse(now));
+  }
 };
 
 /**
