@@ -63,6 +63,13 @@ export const agentsRouter = (
     res.json(response);
   });
 
+  /** Brings a closed chat back, e.g. the owner's Undo of a close. A repeat changes nothing. */
+  router.post('/:id/reopen', async (req, res) => {
+    const id = parseWith(AgentId, req.params.id);
+    const response: AgentResponse = { agent: await agents.reopenChat(id) };
+    res.json(response);
+  });
+
   router.post('/:id/pickup', async (req, res) => {
     const id = parseWith(AgentId, req.params.id);
     const input = parseWith(PickUpAgentInput, req.body);

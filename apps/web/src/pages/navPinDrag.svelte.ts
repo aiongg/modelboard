@@ -4,6 +4,7 @@ import type { NavItemView, NavPinDragView } from '../components/types.ts';
 import { boardDrag, type BoardDragOptions, type DragPoint } from '../lib/actions/boardDrag.ts';
 import { navPinDropAt } from '../lib/actions/navPinDrop.ts';
 import { navPinWrite, type NavPinDrop, type NavPinWrite } from '../lib/core/navPins.ts';
+import { ROW_HOLD_MS } from '../lib/core/rowSwipe.ts';
 import type { BoardSlotsStore } from '../lib/state/boardSlotsStore.svelte.ts';
 
 export interface NavPinDragOptions {
@@ -13,6 +14,11 @@ export interface NavPinDragOptions {
   readonly onOver?: (ref: BoardSlotRef, slot: number | null) => void;
   /** Every drag's end; `slot` is the board slot under it, as `boardDrag` reports. */
   readonly onEnd?: BoardDragOptions['onEnd'];
+  /**
+   * A finger held still on a row for `ROW_HOLD_MS` (its menu); moving it on drags the row,
+   * calling the returned function first.
+   */
+  readonly onHold?: (item: NavItemView, point: DragPoint) => () => void;
 }
 
 const labelOf = (item: NavItemView): string =>
@@ -31,7 +37,7 @@ interface Row {
 }
 
 /**
- * Dragging the side nav's rows by mouse or long press: into the pinned group pins at the drop
+ * Dragging the side nav's rows by mouse, or by a finger held and then moved: into the pinned group pins at the drop
  * position, within it reorders, below it unpins. The board's slots order the pins.
  */
 export class NavPinDrag {
@@ -61,6 +67,11 @@ export class NavPinDrag {
       attach: boardDrag({
         lift: true,
         touch: true,
+        ...(this.#options.onHold && {
+          holdMs: ROW_HOLD_MS,
+          onHold: (point: DragPoint) =>
+            this.#options.onHold?.(entry.item, point) ?? (() => undefined),
+        }),
         payload: () => ({ ref: entry.item.ref, label: labelOf(entry.item) }),
         onStart: () => {
           this.view = { dragged: entry.item.id, drop: null };

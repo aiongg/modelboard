@@ -47,11 +47,19 @@ Large screens show `DeskShellPage`; small screens show `PhoneShellPage` (see [Sm
 
 The side nav (`SideNav`, see [Tasks shell](#tasks-shell-large-screens)) is the navigation on every screen size: a column beside the board and task views on large screens, the home screen on small ones.
 
+### Row actions
+
+Every task and chat row in the side nav (`NavItemRow` inside `SideNav`, which hands its rows `NavRowActions` through `setNavRowActions`) has quick actions; rows elsewhere, such as the Pinned list in a task's header, only open. `pages/navRowCommands.svelte.ts` (`NavRowCommands`) runs them for both shells, each with a `TasksStore.notice` and Undo: pin or unpin (`BoardSlotsStore.pin`, `remove`; Undo puts it back in its slot), Done (`TasksStore.finish`), Drop (tasks only), and Close for a chat without a task (`TasksStore.closeChat`; Undo is `TasksStore.reopenChat`, a `reopenChat` pending write through `POST /api/agents/:id/reopen` that also puts it back in its board slot; the agent stays stopped). Closing the chat on screen on a large screen goes to the board, as the chat's own Close chat does.
+
+- Swipe (touch rows, `lib/actions/rowSwipe.ts`, maths in `lib/core/rowSwipe.ts`): right pins or unpins (blue Pin, grey Unpin under the row), left is Done, or Close on a chat. It acts past 35% of the row's width and slides back when let go before. Up or down first is a scroll, and touches within 16px of the screen's side edges belong to the system's back gesture.
+- Long press: a finger held still for `ROW_HOLD_MS` (500ms) opens the row's menu (`NavRowMenu`: Pin or Unpin, Done or Close chat, then Drop for a task, red, behind a divider) under the row, which stands raised above a scrim. Moving the finger on closes the menu and drags the row as before: `boardDrag`'s `onHold`, given by `NavPinDrag`. Right-click opens the same menu at the pointer.
+- Pointer screens: hovering or focusing a row shows Pin (or Unpin) and Done (or Close chat) in place of its time. On a focused row P pins or unpins, E is Done, ↑ and ↓ move between rows, Enter opens, Shift+F10 or the Menu key opens the menu (`lib/actions/navRow.ts`; the keys are in `SHORTCUTS`). After P or E takes the row away, the row in its place takes the focus.
+
 ### Small screens
 
 Small screens (`LayoutStore.compact`) show one thing at a time (`PhoneShellPage`, template `PhoneShell`). Routes are those of large screens, so links, push notifications (`/t/:id`) and search hits (`/t/:id?card=…`) work alike.
 
-- Home (`/`): `SideNav` with `compact` set, the whole list scrolling as one, rows 48px high. No Board: the top row (group switcher as a sheet, "+" for a new chat) and the search field stay at the top, then the pinned rows and the project tree, ending in Closed tasks, Usage, Settings and Log out. Rows are pinned and unpinned with "Pin to home" in the task's rail, or a chat's pin in its header. There is no reordering on small screens.
+- Home (`/`): `SideNav` with `compact` set, the whole list scrolling as one, rows 48px high. No Board: the top row (group switcher as a sheet, "+" for a new chat) and the search field stay at the top, then the pinned rows and the project tree, ending in Closed tasks, Usage, Settings and Log out. Rows are pinned and unpinned with a swipe or a long press on the row ([Row actions](#row-actions)), "Pin to home" in the task's rail, or a chat's pin in its header. A row held and then moved drags into, within or out of the pins.
 - Task, chat and Closed: full screen over home (`ItemFullscreen`, so the composer stays above the on-screen keyboard as `visualViewport` moves), under a top bar of back, then the page's header (`TaskHeader` with `compact`: key, title, the Pinned button without "Open board", rail toggle; a chat's "Make a task" as an icon). The chat is `SessionChat` with `compact`, as phones had it. Home stays mounted beneath, so it keeps its scroll position and search.
 - Context rail: a route of its own, the task's path with `rail` in the query (`lib/routing/railRoute.ts`): `?rail=` is the overview, and each target opened from the chat or the rail adds its kind and fields (`?rail=card&id=…`). `TaskPage` with `compact` gives `TaskRail` a `RouteRailNav` instead of the in-memory `RailNav`, so opening a target pushes a history entry and the browser's back steps out again; a search hit's `?card=` turns into the task with the card's rail route over it. The rail covers the chat, which stays mounted, hidden, so its scroll and draft stay.
 - Back (top bar and the rail's back row): the browser's back when the page was opened in the app, else the parent route in place of the current one (rail target → overview → task → home) after a deep link (`goBack`).
@@ -167,6 +175,9 @@ File links in chats: `Markdown` takes an optional `linkFile(text)` and `onOpenFi
 | Enter      | Focus the full-screen view's text field (not on a button)   | no           |
 | Alt+arrows | Task view: the neighbouring pinned task or chat             | no           |
 | Escape     | Leave the text field; else from a task or chat to the board | yes          |
+| P, E       | Side nav row: pin or unpin; Done, or close the chat         | no           |
+| ↑, ↓       | Side nav row: the row above or below                        | no           |
+| Shift+F10  | Side nav row: its menu (also the Menu key)                  | no           |
 
 The shell pages handle search, Enter and Escape in one window `keydown` listener (`pages/deskKeys.ts`); the task and chat views add Alt+arrows (`PinnedNav.keydown`). Neither acts while a `<dialog>`, a popover (`role="dialog"`), a menu or an overlay route (settings, history, usage) is open, or when the press was already handled (`defaultPrevented`): components that act on Escape themselves (the slash-command list, a note's text, a running chat's stop, in the capture phase) call `preventDefault`. Enter focuses the `data-primary-field` inside `[data-item-fullscreen]` (`focusActiveField`).
 

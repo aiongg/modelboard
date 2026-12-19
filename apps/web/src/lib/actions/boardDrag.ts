@@ -66,6 +66,14 @@ export interface BoardDragOptions<P extends DragPayload = BoardDragPayload> {
    * mouse does, with no long press.
    */
   readonly handle?: boolean;
+  /**
+   * With `touch`: a finger held still for `holdMs` calls this instead of lifting the element,
+   * e.g. to open a menu. Moving the finger after that lifts it, calling the returned function
+   * first (to close the menu); letting go leaves what `onHold` did.
+   */
+  readonly onHold?: (point: DragPoint) => () => void;
+  /** How long a finger holds still for `onHold`; default `LONG_PRESS_MS`. */
+  readonly holdMs?: number;
   readonly onStart?: (payload: P, point: DragPoint) => void;
   readonly onMove?: (payload: P, point: DragPoint) => void;
   /**
@@ -187,7 +195,14 @@ export const boardDrag =
   (node) => {
     let press: { id: number; x: number; y: number } | null = null;
     /** A finger on the element: waiting out the long press, then dragging. */
-    let finger: { id: number; x: number; y: number; timer: number } | null = null;
+    let finger: {
+      id: number;
+      x: number;
+      y: number;
+      timer: number;
+      /** Held with `onHold`: what to undo when the finger then moves. */
+      held: (() => void) | null;
+    } | null = null;
     let active: {
       payload: P;
       ghost: HTMLElement;
@@ -342,12 +357,21 @@ export const boardDrag =
       finger = {
         id: touch.identifier,
         ...grab,
-        timer: window.setTimeout(() => {
-          if (!finger) return;
-          begin(grab, { x: finger.x, y: finger.y });
-          // Safari has no vibration.
-          if ('vibrate' in navigator) navigator.vibrate(10);
-        }, LONG_PRESS_MS),
+        held: null,
+        timer: window.setTimeout(
+          () => {
+            if (!finger) return;
+            if (options.onHold) {
+              finger.held = options.onHold({ x: finger.x, y: finger.y });
+              swallowClick = true;
+            } else {
+              begin(grab, { x: finger.x, y: finger.y });
+            }
+            // Safari has no vibration.
+            if ('vibrate' in navigator) navigator.vibrate(10);
+          },
+          options.onHold ? (options.holdMs ?? LONG_PRESS_MS) : LONG_PRESS_MS,
+        ),
       };
     };
 
@@ -356,11 +380,19 @@ export const boardDrag =
       if (!touch || !finger) return;
       const point = { x: touch.clientX, y: touch.clientY };
       if (!active) {
-        // Moving before the long press is up is a scroll.
-        if (Math.hypot(point.x - finger.x, point.y - finger.y) > LONG_PRESS_SLOP_PX) {
-          finish(point, true);
+        const far = Math.hypot(point.x - finger.x, point.y - finger.y) > LONG_PRESS_SLOP_PX;
+        if (finger.held === null) {
+          // Moving before the long press is up is a scroll.
+          if (far) finish(point, true);
+          return;
         }
-        return;
+        // Held: the page stays put, and moving on lifts the element.
+        if (event.cancelable) event.preventDefault();
+        if (!far) return;
+        const release = finger.held;
+        finger.held = null;
+        release();
+        begin({ x: finger.x, y: finger.y }, point);
       }
       if (event.cancelable) event.preventDefault();
       follow(point);
@@ -369,8 +401,8 @@ export const boardDrag =
     const onTouchEnd = (event: TouchEvent) => {
       const touch = touchOf(event);
       if (!touch) return;
-      // A lifted element's touch is a drag, not a tap.
-      if (active && event.cancelable) event.preventDefault();
+      // A lifted or held element's touch is a drag or a hold, not a tap.
+      if ((active || finger?.held) && event.cancelable) event.preventDefault();
       finish({ x: touch.clientX, y: touch.clientY }, false);
     };
 

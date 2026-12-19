@@ -16,6 +16,8 @@
   import TextInput from '../atoms/TextInput.svelte';
   import OverflowMenu from '../molecules/OverflowMenu.svelte';
   import NavItemRow from '../molecules/NavItemRow.svelte';
+  import NavRowMenu from '../molecules/NavRowMenu.svelte';
+  import { setNavRowActions } from '../molecules/navRowActions.ts';
   import CardHitRow from '../molecules/CardHitRow.svelte';
   import PassageHitRow from '../molecules/PassageHitRow.svelte';
   import GroupSwitcher from '../molecules/GroupSwitcher.svelte';
@@ -24,6 +26,8 @@
     GroupOptionView,
     NavItemView,
     NavPinDragView,
+    NavRowActions,
+    NavRowMenuView,
     MenuRow,
     NavTreeView,
     SearchResultView,
@@ -78,6 +82,11 @@
     dragRow?: ((item: NavItemView) => Attachment<HTMLElement>) | undefined;
     /** A row being dragged, and where it would land. */
     pinDrag?: NavPinDragView | null;
+    /** What rows do besides opening: swipes, their menu, hover buttons and keys. */
+    rowActions?: NavRowActions | undefined;
+    /** A row's open menu. */
+    rowMenu?: NavRowMenuView | null;
+    onRowMenuDismiss?: () => void;
     /**
      * Small screens' home: the group switcher, "+" and the search field stay at the top, rows
      * are finger-sized, the switcher opens as a sheet, and there is no board.
@@ -118,6 +127,9 @@
     onLogOut,
     dragRow,
     pinDrag = null,
+    rowActions,
+    rowMenu = null,
+    onRowMenuDismiss = () => undefined,
     compact = false,
     searchElement = $bindable(),
   }: Props = $props();
@@ -136,6 +148,8 @@
   ]);
 
   const searching = $derived(query.trim() !== '');
+
+  setNavRowActions(() => rowActions);
 
   const dropAt = $derived(pinDrag?.drop?.kind === 'pin' ? pinDrag.drop.at : null);
   const unpinning = $derived(pinDrag?.drop?.kind === 'unpin');
@@ -324,6 +338,16 @@
       </div>
     {/if}
   </div>
+  {#if rowMenu && rowActions}
+    <NavRowMenu
+      menu={rowMenu}
+      onPin={rowActions.pin}
+      onClose={rowActions.close}
+      onDrop={rowActions.drop}
+      onDismiss={onRowMenuDismiss}
+      touch={compact}
+    />
+  {/if}
 </nav>
 
 <style>

@@ -75,6 +75,8 @@ export type TaskWrite =
   | { readonly kind: 'adopt'; readonly taskId: TaskId; readonly agentId: AgentId }
   /** The owner is done with a chat: it leaves the lists and the board, and its agent stops. */
   | { readonly kind: 'closeChat'; readonly agentId: AgentId; readonly at: Timestamp }
+  /** Undoes a close: the chat comes back, onto board slot `slot` when it was pinned. */
+  | { readonly kind: 'reopenChat'; readonly agentId: AgentId; readonly slot: number | null }
   | {
       readonly kind: 'answer';
       readonly askId: AskId;
@@ -101,6 +103,7 @@ export const writeLane = (write: TaskWrite): string => {
     case 'folderOp':
       return 'folders';
     case 'closeChat':
+    case 'reopenChat':
       return `chat:${write.agentId}`;
     default:
       return `task:${write.taskId}`;
@@ -233,6 +236,8 @@ export const withSlotWrites = (
     else if (write.kind === 'adopt') shown = adoptOnBoard(shown, write.agentId, write.taskId);
     else if (write.kind === 'closeChat') {
       shown = removeFromBoard(shown, { kind: 'chat', id: write.agentId });
+    } else if (write.kind === 'reopenChat' && write.slot !== null) {
+      shown = placeOnBoard(shown, { kind: 'chat', id: write.agentId }, write.slot) ?? shown;
     }
   }
   return shown;
@@ -266,8 +271,14 @@ export const agentsWithWrites = <
   agents: ReadonlyMap<AgentId, T>,
   writes: readonly TaskWrite[],
 ): ReadonlyMap<AgentId, T> => {
+  // A reopen undoes the closes before it.
+  const reopened = (agentId: AgentId, at: number) =>
+    writes.some((r, after) => after > at && r.kind === 'reopenChat' && r.agentId === agentId);
   const changes = writes.filter(
-    (w) => w.kind === 'adopt' || w.kind === 'closeChat' || w.kind === 'merge',
+    (w, at): w is Extract<TaskWrite, { kind: 'adopt' | 'closeChat' | 'merge' }> =>
+      w.kind === 'adopt' ||
+      w.kind === 'merge' ||
+      (w.kind === 'closeChat' && !reopened(w.agentId, at)),
   );
   if (changes.length === 0) return agents;
   const shown = new Map(agents);

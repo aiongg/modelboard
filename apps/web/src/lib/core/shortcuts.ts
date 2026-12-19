@@ -6,7 +6,13 @@ export type ShortcutId =
   | 'tileRight'
   | 'tileUp'
   | 'tileDown'
-  | 'escape';
+  | 'escape'
+  | 'rowPin'
+  | 'rowClose'
+  | 'rowMenu'
+  | 'rowMenuKey'
+  | 'rowUp'
+  | 'rowDown';
 
 export interface ShortcutSpec {
   readonly id: ShortcutId;
@@ -22,7 +28,10 @@ export interface ShortcutSpec {
   readonly repeats: boolean;
 }
 
-/** Every global shortcut, in the order a match is looked for. */
+/**
+ * Every shortcut, in the order a match is looked for. The `row` ones act on the focused side
+ * nav row only.
+ */
 export const SHORTCUTS: readonly ShortcutSpec[] = [
   { id: 'omniSearch', label: 'Search', binding: 'Mod+K', whileTyping: true, repeats: false },
   { id: 'omniSearchSlash', label: 'Search', binding: '/', whileTyping: false, repeats: false },
@@ -54,6 +63,22 @@ export const SHORTCUTS: readonly ShortcutSpec[] = [
     whileTyping: true,
     repeats: false,
   },
+  ...(
+    [
+      ['rowPin', 'Side nav row: pin or unpin', 'P', false],
+      ['rowClose', 'Side nav row: Done, or close the chat', 'E', false],
+      ['rowMenu', 'Side nav row: its menu', 'Shift+F10', false],
+      ['rowMenuKey', 'Side nav row: its menu', 'ContextMenu', false],
+      ['rowUp', 'Side nav: the row above', 'ArrowUp', true],
+      ['rowDown', 'Side nav: the row below', 'ArrowDown', true],
+    ] as const
+  ).map(([id, label, binding, repeats]): ShortcutSpec => ({
+    id,
+    label,
+    binding,
+    whileTyping: false,
+    repeats,
+  })),
 ];
 
 /** The binding of every shortcut; null leaves it unbound. */

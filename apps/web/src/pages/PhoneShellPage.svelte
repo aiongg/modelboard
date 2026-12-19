@@ -50,6 +50,7 @@
   import { FolderPicking } from './folderPicking.svelte.ts';
   import HistoryReaderPage from './HistoryReaderPage.svelte';
   import { NavPinDrag } from './navPinDrag.svelte.ts';
+  import { NavRowCommands } from './navRowCommands.svelte.ts';
   import { openItemProject, openItemProjects, startChatWith } from './newChat.ts';
   import NewChatPage from './NewChatPage.svelte';
   import type { PageChrome } from './pageChrome.ts';
@@ -135,7 +136,11 @@
       search.passages,
     );
   });
-  const pinDrag = new NavPinDrag(slots, { pinned: () => homeNav.pinned });
+  const rowCommands = new NavRowCommands(tasks, slots);
+  const pinDrag = new NavPinDrag(slots, {
+    pinned: () => homeNav.pinned,
+    onHold: rowCommands.hold,
+  });
 
   const pathOf = (ref: BoardSlotRef) =>
     ref.kind === 'task' ? taskPath(ref.id) : chatViewPath(ref.id);
@@ -315,6 +320,9 @@
     }}
     dragRow={pinDrag.row}
     pinDrag={pinDrag.view}
+    rowActions={rowCommands}
+    rowMenu={rowCommands.menu}
+    onRowMenuDismiss={rowCommands.closeMenu}
   />
 {/snippet}
 
