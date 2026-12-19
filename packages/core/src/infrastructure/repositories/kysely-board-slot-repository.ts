@@ -21,6 +21,7 @@ export class KyselyBoardSlotRepository implements BoardSlotRepository {
       const parsed = BoardSlot.safeParse({
         index: row.slot_index,
         ref: { kind: row.kind, id: row.ref_id },
+        pinnedAt: row.pinned_at,
       });
       return parsed.success ? [parsed.data] : [];
     });
@@ -43,6 +44,7 @@ export class KyselyBoardSlotRepository implements BoardSlotRepository {
           kind: s.ref.kind,
           ref_id: s.ref.id,
           machine_id: null,
+          pinned_at: s.pinnedAt,
         })),
       )
       .execute();

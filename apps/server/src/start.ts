@@ -237,7 +237,7 @@ export const startServer = async (
     quota: new ClaudeQuotaFiles(config.quotaDir, { refreshCommand: config.quotaRefreshCmd }),
     transcripts: host,
   });
-  const boardSlots = makeBoardSlotUseCases({ repos, tx, events: hub });
+  const boardSlots = makeBoardSlotUseCases({ repos, tx, clock: systemClock, events: hub });
   const projectFolders = makeProjectFolderUseCases({ repos, tx, events: hub });
   await useCases.projects.assignMissingKeys();
   await useCases.projects.joinNumberings().catch((err: unknown) => {

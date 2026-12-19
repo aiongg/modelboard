@@ -16,6 +16,7 @@
   import TextInput from '../atoms/TextInput.svelte';
   import OverflowMenu from '../molecules/OverflowMenu.svelte';
   import NavItemRow from '../molecules/NavItemRow.svelte';
+  import IdlePinsFold from '../molecules/IdlePinsFold.svelte';
   import CardHitRow from '../molecules/CardHitRow.svelte';
   import PassageHitRow from '../molecules/PassageHitRow.svelte';
   import GroupSwitcher from '../molecules/GroupSwitcher.svelte';
@@ -47,8 +48,15 @@
     group: string;
     onGroup: (id: string) => void;
     onEditGroups: () => void;
-    /** Pinned tasks and chats, above the tree. */
+    /** Pinned tasks and chats, above the tree, without the idle ones. */
     pinned: readonly NavItemView[];
+    /** Pins with no activity for a while, folded into one row after the others. */
+    idlePins?: readonly NavItemView[];
+    /** The idle pins' fold is open. */
+    idleOpen?: boolean;
+    onIdleOpen?: (open: boolean) => void;
+    /** "Unpin all" in the open fold. */
+    onUnpinIdle?: () => void;
     /** Folders or Recent: what the list below the pinned rows shows. */
     view: NavView;
     onView: (view: NavView) => void;
@@ -106,6 +114,10 @@
     onGroup,
     onEditGroups,
     pinned,
+    idlePins = [],
+    idleOpen = false,
+    onIdleOpen = () => undefined,
+    onUnpinIdle = () => undefined,
     view,
     onView,
     tree,
@@ -300,7 +312,7 @@
       </section>
     {:else}
       <div class="rows">
-        {#if pinned.length > 0 || pinDrag !== null}
+        {#if pinned.length > 0 || idlePins.length > 0 || pinDrag !== null}
           <div class="pins" {...{ [NAV_PINS_ATTR]: '' }}>
             {#each pinned as item, i (item.id)}
               {#if dropAt === i}<span class="drop-gap"></span>{/if}
@@ -308,10 +320,23 @@
                 {@render row(item)}
               </div>
             {/each}
-            {#if pinned.length === 0}
+            {#if pinned.length === 0 && pinDrag !== null}
               <p class="drop-zone" class:over={dropAt !== null}>Drop here to pin</p>
             {:else if dropAt === pinned.length}
               <span class="drop-gap"></span>
+            {/if}
+            {#if idlePins.length > 0}
+              <IdlePinsFold
+                count={idlePins.length}
+                open={idleOpen}
+                onToggle={onIdleOpen}
+                onUnpinAll={onUnpinIdle}
+                touch={compact}
+              >
+                {#each idlePins as item (item.id)}
+                  <div class:lifted={pinDrag?.dragged === item.id}>{@render row(item)}</div>
+                {/each}
+              </IdlePinsFold>
             {/if}
             <hr class="divider" />
           </div>
