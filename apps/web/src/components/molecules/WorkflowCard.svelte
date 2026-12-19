@@ -34,7 +34,12 @@
 
   const TICK_MS = 5_000;
   const MARKS = { done: CircleCheck, failed: CircleX, stopped: CircleStop } as const;
-  const TITLES = { running: 'Running', done: 'Done', failed: 'Failed', stopped: 'Stopped' } as const;
+  const TITLES = {
+    running: 'Running',
+    done: 'Done',
+    failed: 'Failed',
+    stopped: 'Stopped',
+  } as const;
 
   let open = $state(false);
   let now = $state(Date.now());
