@@ -53,6 +53,8 @@ export interface HubLinkOptions {
   /** hub-link.json */
   path: string;
   release: string;
+  /** When the commit of `release` was made (`Release.time`); told to the hub in the hello. */
+  releaseTime?: number | null;
   /** Whether this instance runs in runner mode, as read at start; told to the hub in the hello. */
   runner?: boolean;
   linked: LinkedRequests;
@@ -108,6 +110,7 @@ export class HubLink {
       retryMs: { min: 1_000, max: 60_000 },
       pollMs: 5_000,
       runner: false,
+      releaseTime: null,
       onOnline: () => undefined,
       ...options,
     };
@@ -254,6 +257,9 @@ export class HubLink {
       headers: {
         authorization: `Bearer ${record.credential}`,
         [RELEASE_HEADER]: this.#o.release,
+        ...(this.#o.releaseTime !== null && {
+          [RELEASE_TIME_HEADER]: String(this.#o.releaseTime),
+        }),
         [RUNNER_HEADER]: String(RUNNER_PROTOCOL_VERSION),
         ...(this.#o.runner && { [MODE_HEADER]: 'runner' }),
       },

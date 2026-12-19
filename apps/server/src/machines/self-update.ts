@@ -2,6 +2,8 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { toTimestamp } from '@modelboard/shared';
+import type { MachineUpdateAttempt, ReleaseVsHub } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import type { Release } from '../release.ts';
@@ -32,6 +34,14 @@ type UpdateState = z.infer<typeof UpdateState>;
  */
 export const isLaterRelease = (target: HubRelease, own: Pick<Release, 'time'>): boolean =>
   target.time !== null && (own.time === null || target.time > own.time);
+
+/** How `own` compares with the hub's release, by `isLaterRelease`. */
+export const releaseVsHub = (own: HubRelease, hub: HubRelease): ReleaseVsHub => {
+  if (own.id === hub.id) return 'same';
+  if (isLaterRelease(hub, own)) return 'behind';
+  if (isLaterRelease(own, hub)) return 'ahead';
+  return 'different';
+};
 
 const MINUTE = 60_000;
 
@@ -134,6 +144,20 @@ export class SelfUpdater {
 
   close(): void {
     if (this.#timer) clearInterval(this.#timer);
+  }
+
+  /** The last update started, while this machine does not run its release yet. */
+  async pending(): Promise<MachineUpdateAttempt | null> {
+    const attempt = (await this.#read()).attempt;
+    if (!attempt || attempt.release === this.#release.id) return null;
+    return {
+      release: attempt.release,
+      attempts: attempt.attempts,
+      lastAttemptAt: toTimestamp(new Date(attempt.lastAttemptAt)),
+      nextAttemptAt: toTimestamp(
+        new Date(attempt.lastAttemptAt + retryDelayMs(attempt.attempts)),
+      ),
+    };
   }
 
   /** Starts an update to `hubRelease` when this machine should run it and may try now. */

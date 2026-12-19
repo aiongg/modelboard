@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AgentHostClient } from '../src/agent-host/client.ts';
 import { UnavailableAgentHostClient } from '../src/agent-host/unavailable-client.ts';
 import { createAuthRecord, writeAuthFile } from '../src/auth/auth-file.ts';
+import type { AppDeps } from '../src/http/app.ts';
 import type { TestApp } from './helpers.ts';
 import { MachineRegistry } from '../src/machines/registry.ts';
 import { isPlainPath, passedResponseHeaders } from '../src/http/machines.ts';
@@ -95,24 +96,41 @@ const recordingHost = (
     },
   });
 
-beforeEach(async () => {
+const start = async (
+  releaseTimes: { hub?: number; machine?: number } = {},
+  machineDeps: Partial<AppDeps> = {},
+): Promise<void> => {
   hubSent = [];
   machineSent = [];
-  hub = await buildTestApp('password', undefined, recordingHost(hubSent));
-  machine = await buildTestApp('password', undefined, recordingHost(machineSent), {
-    retryMs: { min: 10, max: 50 },
-    pollMs: 20,
+  hub = await buildTestApp('password', undefined, recordingHost(hubSent), {
+    ...(releaseTimes.hub !== undefined && { releaseTime: releaseTimes.hub }),
   });
+  machine = await buildTestApp(
+    'password',
+    undefined,
+    recordingHost(machineSent),
+    {
+      retryMs: { min: 10, max: 50 },
+      pollMs: 20,
+      ...(releaseTimes.machine !== undefined && { releaseTime: releaseTimes.machine }),
+    },
+    undefined,
+    machineDeps,
+  );
   hubSession = await login(hub);
   machineSession = await login(machine);
   hubServer = await listen(hub.app);
   hubUrl = `http://127.0.0.1:${(hubServer.address() as AddressInfo).port}`;
-});
-afterEach(async () => {
+};
+
+const stop = async (): Promise<void> => {
   await machine.close();
   await stopHubServer();
   await hub.close();
-});
+};
+
+beforeEach(() => start());
+afterEach(stop);
 
 describe('machines', () => {
   it('pairs with a one-time code and lists the machine', async () => {
@@ -125,9 +143,32 @@ describe('machines', () => {
         name: 'Mac',
         online: true,
         release: expect.stringMatching(/^test-/) as string,
+        // Neither test release has a time, so neither shows to be later.
+        releaseVsHub: 'different',
         allowAgents: false,
         mode: 'instance',
       },
+    ]);
+  });
+
+  it("shows each machine's release against the hub's, and an update that has not taken", async () => {
+    await stop();
+    const update = {
+      release: 'later',
+      attempts: 2,
+      lastAttemptAt: '2026-12-18T09:00:00.000Z',
+      nextAttemptAt: '2026-12-18T09:40:00.000Z',
+    };
+    await start({ hub: 2000, machine: 1000 }, { updateAttempt: () => Promise.resolve(update) });
+    await pair();
+    const res = await request(hub.app).get('/api/machines').set('Cookie', hubSession).expect(200);
+    const body = res.body as ListMachinesResponse;
+    expect(body.hub).toEqual({
+      release: expect.stringMatching(/^test-/) as string,
+      releaseTime: 2000,
+    });
+    expect(body.machines).toEqual([
+      expect.objectContaining({ releaseTime: 1000, releaseVsHub: 'behind', update }),
     ]);
   });
 
