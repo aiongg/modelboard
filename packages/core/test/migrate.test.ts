@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sql } from 'kysely';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createDatabase, runMigrations } from '../src/index.ts';
+import { checkMigrations, createDatabase, runMigrations } from '../src/index.ts';
 import type { AppDatabase } from '../src/index.ts';
 
 let dir: string;
@@ -101,6 +101,28 @@ describe('SQLite migrations', () => {
     expect(last[0]?.name).toBe('0012_tasks');
   });
 
+  it('check on a copy, which they leave behind neither on success nor on failure', async () => {
+    const path = join(dir, 'board.db');
+    const database = open(path);
+    await runMigrations(database, '0012_tasks');
+    await seed(database);
+    const applied = async (): Promise<number> =>
+      (await sql<{ n: number }>`select count(*) as n from kysely_migration`.execute(database.db))
+        .rows[0]?.n ?? -1;
+    const before = await applied();
+
+    await checkMigrations(path);
+    const broken = {
+      '9999_broken': {
+        up: () => Promise.reject(new Error('broken migration')),
+      },
+    };
+    await expect(checkMigrations(path, broken)).rejects.toThrow('broken migration');
+
+    expect(await applied()).toBe(before);
+    expect(readdirSync(dir).filter((name) => name.includes('migration-check'))).toEqual([]);
+  });
+
   it('rebuild projects for per-machine paths and keep what points at them', async () => {
     const database = open(join(dir, 'board.db'));
     await runMigrations(database, '0023_machine_replicas');
@@ -169,6 +191,36 @@ describe('SQLite migrations', () => {
       select body from search_docs where id = 't1'
     `.execute(db);
     expect(docs[0]?.body).toBe(`${prose}\n${limit}\nAL-1 open`);
+  });
+
+  it('give open default-titled tasks their first chat’s title, and pass over chat-less ones', async () => {
+    const database = open(join(dir, 'board.db'));
+    await runMigrations(database, '0023_machine_replicas');
+    await seed(database);
+    await runMigrations(database, '0037_drop_limit_notes');
+    const db = database.db as never;
+    const { rows: projects } = await sql<{ id: string }>`select id from projects`.execute(db);
+    const project = projects[0]?.id ?? '';
+    const task = (id: string, number: number, title: string) =>
+      sql`
+        insert into tasks (id, project_id, number, parent_id, requester_id, rank, title, state,
+          lifecycle, start_when_ready, owner_review, priority, starred, created_by, aliases,
+          labels, plugin_data, close_evidence, created_at, updated_at)
+        values (${id}, ${project}, ${number}, null, null, ${number}, ${title}, '', 'open', 0, 0,
+          null, 0, 'owner', '[]', '[]', '{}', '[]', 'a', 'a')
+      `.execute(db);
+    await task('chatless', 1, 'New agent');
+    await task('titled', 2, 'New task');
+    await sql`update agents set task_id = 'titled'`.execute(db);
+    await runMigrations(database);
+
+    const { rows } = await sql<{ id: string; title: string }>`
+      select id, title from tasks order by id
+    `.execute(db);
+    expect(rows).toEqual([
+      { id: 'chatless', title: 'New agent' },
+      { id: 'titled', title: 'Build parser' },
+    ]);
   });
 
   it('maps MCP server scopes to JSON and moves their secrets to the global scope', async () => {
