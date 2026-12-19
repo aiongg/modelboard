@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { AgentId, ItemId, ProjectId, TaskId } from '@modelboard/shared';
   import { untrack } from 'svelte';
+  import type { QuoteSink } from '../lib/core/quotes.ts';
   import { SvelteSet } from 'svelte/reactivity';
   import AgentChat from '../components/organisms/AgentChat.svelte';
   import type { TranscriptTaskView } from '../components/types.ts';
@@ -20,6 +21,7 @@
     getFilesStores,
     getMachinesStore,
     getProjectsStore,
+    getQuoteTargetStore,
     getRouter,
     getSettingsStore,
     getTasksStore,
@@ -64,6 +66,7 @@
   const router = getRouter();
   const projects = getProjectsStore();
   const drafts = getTextDrafts();
+  const quoteTarget = getQuoteTargetStore();
 
   const tasks = getTasksStore();
   const filesStores = getFilesStores();
@@ -200,7 +203,16 @@
 />
 
 <div class="chat">
-  <AgentChat {chat} {actions} variant="fullscreen" {compact} header={false} {task} {focus} />
+  <AgentChat
+    {chat}
+    {actions}
+    variant="fullscreen"
+    {compact}
+    header={false}
+    {task}
+    {focus}
+    onQuoteSink={task ? (sink: QuoteSink) => quoteTarget.register(sink) : undefined}
+  />
 </div>
 
 <style>

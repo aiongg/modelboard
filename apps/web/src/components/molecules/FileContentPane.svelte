@@ -6,10 +6,12 @@
     type FileSelection,
   } from '@modelboard/shared';
   import { formatBytes } from '../../lib/core/files.ts';
+  import { quoteText, type Quote } from '../../lib/core/quotes.ts';
   import type { CodeMeasure } from '../../lib/core/fitWidth.ts';
   import CodeView from '../atoms/CodeView.svelte';
   import Markdown from '../atoms/Markdown.svelte';
   import Spinner from '../atoms/Spinner.svelte';
+  import LinesBar from './LinesBar.svelte';
   import type { FileShown } from '../types.ts';
 
   interface Props {
@@ -34,6 +36,8 @@
     caseSensitive: boolean;
     /** The code editor has loaded. */
     onReady: () => void;
+    /** Quotes the picked lines into the task's chat; absent: no Quote button. */
+    onQuote?: ((quote: Quote) => void) | undefined;
   }
 
   let {
@@ -49,6 +53,7 @@
     query,
     caseSensitive,
     onReady,
+    onQuote,
   }: Props = $props();
 
   let codeView = $state<{
@@ -59,6 +64,16 @@
 
   const content = $derived(shown?.kind === 'file' ? shown.content : null);
   const versioned = (url: string, mtime: number): string => `${url}&v=${String(mtime)}`;
+
+  /** Quotes the picked lines of `text`. */
+  function quoteLines(picked: FileSelection, text: string): void {
+    const lines = text.split('\n').slice(picked.from - 1, picked.to);
+    onQuote?.({
+      source: { kind: 'file', path, from: picked.from, to: picked.to },
+      text: quoteText(lines.join('\n')),
+    });
+    codeView?.clearSelection();
+  }
 
   /** What the code editor reports about itself; null while no code shows or it is not laid out. */
   export function measure(): CodeMeasure | null {
@@ -101,13 +116,18 @@
       />
     </div>
     {#if selection}
-      <div class="selection-bar">
-        <span>
-          {selection.from === selection.to ? 'Line' : 'Lines'}
-          {selectionRange(selection).replace('-', '–')} selected
-        </span>
-        <button type="button" onclick={() => codeView?.clearSelection()}>Clear</button>
-      </div>
+      {@const lines = selection.from === selection.to ? 'line' : 'lines'}
+      {@const span = selectionRange(selection).replace('-', '–')}
+      <LinesBar
+        label="{lines === 'line' ? 'Line' : 'Lines'} {span} selected"
+        quoteLabel="Quote {lines} {span}"
+        onClear={() => codeView?.clearSelection()}
+        onQuote={onQuote
+          ? () => {
+              quoteLines(selection, content.text ?? '');
+            }
+          : undefined}
+      />
     {/if}
   {:else if content.kind === 'image'}
     <div class="media" data-scroll-region data-pan-ignore data-drag-ignore>
@@ -128,28 +148,6 @@
 {/if}
 
 <style>
-  .selection-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
-    flex: none;
-    padding: var(--space-1) var(--space-3);
-    border-top: 1px solid var(--color-border);
-    background: var(--color-accent-soft);
-    font-size: var(--text-sm);
-  }
-
-  .selection-bar button {
-    min-height: 32px;
-    padding: 0 var(--space-3);
-    border: 1px solid var(--color-border-strong);
-    border-radius: var(--radius-sm);
-    background: var(--color-surface);
-    color: inherit;
-    font: inherit;
-  }
-
   .code,
   .document,
   .media,

@@ -13,4 +13,5 @@
   path={card.data.path}
   range={card.data.selection ??
     (card.data.line ? { from: card.data.line, to: card.data.line } : null)}
+  onQuote={ctx.onQuote}
 />

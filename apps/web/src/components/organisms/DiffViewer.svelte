@@ -8,11 +8,14 @@
   import type { Attachment } from 'svelte/attachments';
   import { onVisibility } from '../../lib/actions/visible.ts';
   import { diffPane } from '../../lib/core/fileViewer.ts';
+  import { quoteText, type Quote } from '../../lib/core/quotes.ts';
+  import type { DiffSelection } from '../atoms/diffMirror.ts';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
   import Spinner from '../atoms/Spinner.svelte';
   import DiffFileBody from '../molecules/DiffFileBody.svelte';
   import DiffFileList from '../molecules/DiffFileList.svelte';
+  import LinesBar from '../molecules/LinesBar.svelte';
   import type { DiffWindowView } from '../types.ts';
 
   interface Props {
@@ -31,9 +34,27 @@
     trailing?: Snippet;
     /** Dragging the header moves the window around the viewer. */
     dragHandle?: Attachment<HTMLElement>;
+    /** Quotes selected lines into the task's chat; absent: no Quote button. */
+    onQuote?: ((quote: Quote) => void) | undefined;
   }
 
-  let { view, data, onLoad, onChange, onOpenFile, leading, trailing, dragHandle }: Props = $props();
+  let { view, data, onLoad, onChange, onOpenFile, leading, trailing, dragHandle, onQuote }: Props =
+    $props();
+
+  /** The lines selected in the shown file's diff. */
+  let pickedIn = $state<{ path: string | null; lines: DiffSelection | null }>({
+    path: null,
+    lines: null,
+  });
+  // A selection belongs to the file it was made in.
+  const picked = $derived(pickedIn.path === data.path ? pickedIn.lines : null);
+  const span = $derived(
+    picked === null
+      ? ''
+      : picked.from === picked.to
+        ? String(picked.from)
+        : `${String(picked.from)}–${String(picked.to)}`,
+  );
 
   let wasHidden = false;
 
@@ -139,9 +160,30 @@
     </div>
     <div class="body">
       {#if detail !== null || failure === null}
-        <DiffFileBody view={diffPane(detail, null)} />
+        <DiffFileBody
+          view={diffPane(detail, null)}
+          onSelect={(next: DiffSelection | null) => {
+            pickedIn = { path: data.path, lines: next };
+          }}
+        />
       {/if}
     </div>
+    {#if picked && onQuote}
+      {@const target = picked}
+      {@const path = data.path}
+      <LinesBar
+        label="{target.from === target.to ? 'Line' : 'Lines'} {span} ({target.side} side) selected"
+        quoteLabel="Quote {target.from === target.to ? 'line' : 'lines'} {span}"
+        onQuote={() => {
+          onQuote({
+            source: { kind: 'diff', path, side: target.side, from: target.from, to: target.to },
+            text: quoteText(target.text),
+          });
+          window.getSelection()?.removeAllRanges();
+          pickedIn = { path: data.path, lines: null };
+        }}
+      />
+    {/if}
   {:else}
     <div class="body list" data-scroll-region data-pan-ignore data-drag-ignore>
       {#if list === null && failure === null}

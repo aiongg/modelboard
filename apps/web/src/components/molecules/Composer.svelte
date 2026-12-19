@@ -245,18 +245,19 @@
     const text = parsed.texts[at.part] ?? '';
     if (target.value !== text) target.value = text;
     fit();
+    typedAt = at;
     if (!focus) return;
     target.focus({ preventScroll: true });
     target.setSelectionRange(at.offset, at.offset);
-    typedAt = at;
     target.scrollIntoView({ block: 'nearest' });
   }
 
   /**
    * Puts a quote where the caret was last left in the composer, or after everything, and the
-   * caret on a new line under it. False: the message has no room for it.
+   * caret on a new line under it. False: the message has no room for it. `focus` false adds it
+   * without taking the focus, for quotes made elsewhere on the page.
    */
-  export function addQuote(quote: Quote): boolean {
+  export function addQuote(quote: Quote, focus = true): boolean {
     const left = typedAt;
     const at =
       left !== null &&
@@ -275,8 +276,24 @@
       next = insertQuote(parsed, at, { ...quote, text });
     }
     onDraft(serializeDraft(next.draft));
-    void placeCaret(next.caret);
+    void placeCaret(next.caret, focus);
     return true;
+  }
+
+  /** How many quotes the draft holds. */
+  export function quoteCount(): number {
+    return parsed.quotes.length;
+  }
+
+  /** Puts the caret where it was last left, else at the end of the draft. */
+  export function focusComposer(): void {
+    const left = typedAt;
+    const part = left !== null && left.part < parsed.texts.length ? left.part : null;
+    const at: DraftCaret =
+      part === null
+        ? { part: parsed.texts.length - 1, offset: (parsed.texts.at(-1) ?? '').length }
+        : { part, offset: Math.min(left?.offset ?? 0, (parsed.texts[part] ?? '').length) };
+    void placeCaret(at);
   }
 
   function dropQuote(index: number, focus = true) {

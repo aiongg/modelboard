@@ -1,12 +1,18 @@
 <script lang="ts">
   import type { FindingItem } from '@modelboard/shared';
   import Markdown from '../components/atoms/Markdown.svelte';
+  import { quoteSourceAttr } from '../lib/actions/quoteSelection.ts';
+  import { itemLabel } from '../lib/core/itemChips.ts';
   import type { RailCardProps } from './types.ts';
 
   let { card }: RailCardProps<FindingItem> = $props();
+
+  const source = $derived(
+    quoteSourceAttr({ kind: 'resource', id: card.id, title: itemLabel(card).title }),
+  );
 </script>
 
-<div class="body">
+<div class="body" data-quote-source={source}>
   <p class="claim">{card.data.claim}</p>
   {#if card.data.confidence}
     <span class="confidence {card.data.confidence}">{card.data.confidence} confidence</span>

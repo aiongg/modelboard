@@ -8,6 +8,7 @@
   import NotebookPen from '@lucide/svelte/icons/notebook-pen';
   import Pencil from '@lucide/svelte/icons/pencil';
   import Pin from '@lucide/svelte/icons/pin';
+  import QuoteIcon from '@lucide/svelte/icons/quote';
   import PinOff from '@lucide/svelte/icons/pin-off';
   import Play from '@lucide/svelte/icons/play';
   import Star from '@lucide/svelte/icons/star';
@@ -32,7 +33,7 @@
     type Task,
     type TaskId,
   } from '@modelboard/shared';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import StickyNote from '../components/molecules/StickyNote.svelte';
   import ContextRail from '../components/organisms/ContextRail.svelte';
@@ -53,6 +54,7 @@
   } from '../components/types.ts';
   import { catchupShape } from '../lib/core/catchup.ts';
   import { itemLabel } from '../lib/core/itemChips.ts';
+  import type { Quote, QuoteSource } from '../lib/core/quotes.ts';
   import { splitNoteTitle } from '../lib/core/noteTitle.ts';
   import {
     earlierVersions,
@@ -79,6 +81,7 @@
     getGithubStore,
     getMachinesStore,
     getProjectsStore,
+    getQuoteTargetStore,
     getRouter,
     getSettingsStore,
     getTasksStore,
@@ -118,6 +121,8 @@
     onFocused?: (() => void) | undefined;
     /** The owner closed the task from here; its own page takes a phone back. */
     onClosed?: (() => void) | undefined;
+    /** Small screens: leaves the rail for the chat. */
+    onGoToMessage?: (() => void) | undefined;
     /** Small screens: 48px tap targets. */
     compact?: boolean;
   }
@@ -131,8 +136,40 @@
     focusNote = null,
     onFocused,
     onClosed,
+    onGoToMessage,
     compact = false,
   }: Props = $props();
+
+  const quoteTarget = getQuoteTargetStore();
+
+  /** Quotes from the rail go into the composer of the task's chat, when it shows. */
+  const onQuote = $derived(
+    quoteTarget.available
+      ? (quote: Quote) => {
+          quoteTarget.add(quote);
+        }
+      : undefined,
+  );
+  const quoted = $derived(
+    quoteTarget.noticed
+      ? {
+          count: quoteTarget.count,
+          onGo: () => {
+            onGoToMessage?.();
+            // The chat is hidden while the rail covers it.
+            void tick().then(() => {
+              quoteTarget.focus();
+            });
+          },
+          onDismiss: () => {
+            quoteTarget.dismiss();
+          },
+        }
+      : null,
+  );
+  $effect(() => () => {
+    quoteTarget.dismiss();
+  });
 
   const tasks = getTasksStore();
   const projects = getProjectsStore();
@@ -473,6 +510,7 @@
       },
       note: (card) => noteView(card),
       ...noteActions,
+      onQuote,
       compact,
       onOpen: actions.onOpen,
     };
@@ -564,6 +602,24 @@
         return otherTask(target.taskId)?.title ?? 'Task';
     }
   }
+
+  /** The ⋯ menu of an opened card: a reference to the whole of it. Notes are quoted by text. */
+  const contentRows = $derived.by((): MenuRow[] => {
+    if (current?.kind !== 'card' || !onQuote) return [];
+    const card = cardOf(current.cardId);
+    if (!card || card.kind === 'note') return [];
+    const source: QuoteSource = { kind: 'resource', id: card.id, title: itemLabel(card).title };
+    return [
+      {
+        id: 'quote',
+        label: 'Quote',
+        icon: QuoteIcon,
+        onSelect: () => {
+          onQuote({ source, text: '' });
+        },
+      },
+    ];
+  });
 
   const ref = $derived(task ? navViews.refOfTask(task) : null);
   const pinned = $derived(ref !== null && slots.isPinned(ref));
@@ -821,6 +877,7 @@
             ? null
             : { from: current.from, to: current.to ?? current.from }}
           note={current.note}
+          {onQuote}
         />
       {/key}
     {/if}
@@ -938,6 +995,9 @@
     pinnedNotes={pinnedNoteList}
     content={current ? content : undefined}
     contentTitle={current ? targetTitle(current) : ''}
+    {contentRows}
+    {onQuote}
+    {quoted}
     onBack={nav.back}
     {compact}
   />

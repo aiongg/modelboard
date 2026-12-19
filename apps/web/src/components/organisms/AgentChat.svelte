@@ -10,7 +10,7 @@
   import { modelName } from '../../lib/core/modelLabel.ts';
   import { quotaWarning } from '../../lib/core/quota.ts';
   import { rewindWarning } from '../../lib/core/rewind.ts';
-  import type { Quote } from '../../lib/core/quotes.ts';
+  import type { Quote, QuoteSink } from '../../lib/core/quotes.ts';
   import { groupTranscript, hasTurns } from '../../lib/core/transcript.ts';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
@@ -54,6 +54,8 @@
     header?: boolean;
     /** A task session's chat: approvals through asks, the context rail. */
     task?: TranscriptTaskView | undefined;
+    /** Offers the composer to quotes made elsewhere (a task's panel); returns what takes it back. */
+    onQuoteSink?: ((sink: QuoteSink) => () => void) | undefined;
     /** An entry to scroll to and mark, e.g. the message a fork links to. */
     focus?: string | null;
   }
@@ -68,6 +70,7 @@
     trailing,
     header = true,
     task,
+    onQuoteSink,
     focus = null,
   }: Props = $props();
 
@@ -79,9 +82,24 @@
   const bgRows = $derived(backgroundRows(agent));
   const liveWorkflow = (toolUseId: string) =>
     bgRows.find((row) => row.toolUseId === toolUseId)?.workflow ?? null;
+  $effect(() => {
+    const target = composer;
+    if (!target || !onQuoteSink) return;
+    return onQuoteSink({
+      add: (quote: Quote) => target.addQuote(quote, false),
+      count: () => target.quoteCount(),
+      focus: () => {
+        target.focusComposer();
+      },
+    });
+  });
   let chatEl = $state<HTMLElement>();
   let footerEl = $state<HTMLElement>();
-  let composer = $state<{ addQuote: (quote: Quote) => void }>();
+  let composer = $state<{
+    addQuote: (quote: Quote, focus?: boolean) => boolean;
+    quoteCount: () => number;
+    focusComposer: () => void;
+  }>();
 
   /** Scrolls to a tool step, opening the folded steps that hold it first. */
   const showStep = async (toolUseId: string) => {

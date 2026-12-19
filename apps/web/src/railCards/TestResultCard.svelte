@@ -1,9 +1,15 @@
 <script lang="ts">
   import type { TestResultItem } from '@modelboard/shared';
   import Markdown from '../components/atoms/Markdown.svelte';
+  import { quoteSourceAttr } from '../lib/actions/quoteSelection.ts';
+  import { itemLabel } from '../lib/core/itemChips.ts';
   import type { RailCardProps } from './types.ts';
 
   let { card }: RailCardProps<TestResultItem> = $props();
+
+  const source = $derived(
+    quoteSourceAttr({ kind: 'resource', id: card.id, title: itemLabel(card).title }),
+  );
 
   const counts = $derived(
     [
@@ -14,7 +20,7 @@
   );
 </script>
 
-<div class="body">
+<div class="body" data-quote-source={source}>
   <code class="command">{card.data.command}</code>
   <p class="outcome">
     <span class="badge {card.data.outcome}">{card.data.outcome}</span>

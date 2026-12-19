@@ -9,6 +9,7 @@
   import type { Attachment } from 'svelte/attachments';
   import { onVisibility } from '../../lib/actions/visible.ts';
   import { pathCrumbs } from '../../lib/core/files.ts';
+  import type { Quote } from '../../lib/core/quotes.ts';
   import { fitViewerWidth, longestLineColumns } from '../../lib/core/fitWidth.ts';
   import type { CodeMeasure } from '../../lib/core/fitWidth.ts';
   import {
@@ -74,6 +75,8 @@
     trailing?: Snippet;
     /** Dragging the header moves the window around the viewer. */
     dragHandle?: Attachment<HTMLElement>;
+    /** Quotes picked lines into the task's chat; absent: no Quote button. */
+    onQuote?: ((quote: Quote) => void) | undefined;
   }
 
   let {
@@ -98,6 +101,7 @@
     leading,
     trailing,
     dragHandle,
+    onQuote,
   }: Props = $props();
 
   /** How often an open file is checked for changes. */
@@ -452,6 +456,7 @@
           {query}
           {caseSensitive}
           onReady={() => (codeReady = true)}
+          {onQuote}
         />
       {/if}
     </div>

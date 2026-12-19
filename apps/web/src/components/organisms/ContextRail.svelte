@@ -1,16 +1,20 @@
 <script lang="ts">
+  import X from '@lucide/svelte/icons/x';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import MessageSquareX from '@lucide/svelte/icons/message-square-x';
   import Plus from '@lucide/svelte/icons/plus';
   import type { TaskId } from '@modelboard/shared';
   import type { Snippet } from 'svelte';
+  import type { Quote } from '../../lib/core/quotes.ts';
   import { taskState } from '../../lib/core/statusState.ts';
   import { cardIcon } from '../../railCards/registry.ts';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
   import ProjectKey from '../atoms/ProjectKey.svelte';
   import StatusIcon from '../atoms/StatusIcon.svelte';
+  import OverflowMenu from '../molecules/OverflowMenu.svelte';
+  import QuoteButton from '../molecules/QuoteButton.svelte';
   import RailCatchup from '../molecules/RailCatchup.svelte';
   import type {
     ContextRailActions,
@@ -37,6 +41,12 @@
     /** The shown content's name, on the back row. */
     contentTitle?: string;
     onBack: () => void;
+    /** The ⋯ menu on the back row, for what the shown content offers. */
+    contentRows?: readonly MenuRow[];
+    /** Quotes made from selected text in the rail; absent: no Quote button. */
+    onQuote?: ((quote: Quote) => void) | undefined;
+    /** Shows "Quoted in your message" under the rail while set. */
+    quoted?: { count: number; onGo: () => void; onDismiss: () => void } | null;
     /** Small screens: every tap target is 48px high. */
     compact?: boolean;
   }
@@ -49,9 +59,13 @@
     content,
     contentTitle = '',
     onBack,
+    contentRows = [],
+    onQuote,
+    quoted = null,
     compact = false,
   }: Props = $props();
 
+  let railEl = $state<HTMLElement>();
   let closedChatsOpen = $state(false);
   let doneOpen = $state(false);
   let addingSubTask = $state(false);
@@ -107,11 +121,14 @@
   {/if}
 {/snippet}
 
-<div class="rail" class:compact data-scroll-region>
+<div class="rail" class:compact data-scroll-region bind:this={railEl}>
   {#if content}
     <div class="back-row">
       <IconButton icon={ArrowLeft} label="Back in the rail" size="sm" onclick={onBack} />
       <span class="back-title">{contentTitle}</span>
+      {#if contentRows.length > 0}
+        <OverflowMenu label="Resource menu" rows={contentRows} sheet={compact} align="end" />
+      {/if}
     </div>
     <div class="content">{@render content()}</div>
   {:else}
@@ -321,7 +338,22 @@
       {/if}
     </div>
   {/if}
+  {#if quoted}
+    <div class="quoted" role="status">
+      <span class="quoted-text">
+        Quoted in your message<span class="quoted-count">&nbsp;·&nbsp;{quoted.count}</span>
+      </span>
+      {#if compact}
+        <button type="button" class="quoted-go" onclick={quoted.onGo}>Go to message</button>
+      {/if}
+      <IconButton icon={X} label="Dismiss" size="sm" onclick={quoted.onDismiss} />
+    </div>
+  {/if}
 </div>
+
+{#if onQuote}
+  <QuoteButton root={railEl} {onQuote} />
+{/if}
 
 <style>
   .swatch {
@@ -340,6 +372,40 @@
     flex: 1;
     flex-direction: column;
     min-height: 0;
+  }
+
+  .quoted {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+    margin: var(--space-2) var(--space-3);
+    padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+    border-radius: var(--radius-pill);
+    background: var(--color-ink);
+    color: var(--color-ink-inverse);
+    font-size: var(--text-sm);
+  }
+
+  .quoted-text {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .quoted-count {
+    opacity: 0.7;
+  }
+
+  .quoted-go {
+    min-height: max(32px, var(--touch-min, 0px));
+    padding: 0 var(--space-3);
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--color-accent);
+    color: var(--color-ink-inverse);
+    font: inherit;
+    font-weight: var(--weight-medium);
+    cursor: pointer;
   }
 
   .overview {

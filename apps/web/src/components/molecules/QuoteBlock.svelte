@@ -1,5 +1,8 @@
 <script lang="ts">
+  import FileCode from '@lucide/svelte/icons/file-code';
+  import FileDiff from '@lucide/svelte/icons/file-diff';
   import Reply from '@lucide/svelte/icons/reply';
+  import StickyNote from '@lucide/svelte/icons/sticky-note';
   import X from '@lucide/svelte/icons/x';
   import type { Component } from 'svelte';
   import { quoteLabel, type QuoteSource } from '../../lib/core/quotes.ts';
@@ -15,7 +18,12 @@
 
   let { source, text, onRemove }: Props = $props();
 
-  const ICONS: Record<QuoteSource['kind'], Component> = { message: Reply };
+  const ICONS: Record<QuoteSource['kind'], Component> = {
+    message: Reply,
+    file: FileCode,
+    diff: FileDiff,
+    resource: StickyNote,
+  };
 </script>
 
 <figure class="quote" class:removable={onRemove !== undefined}>
@@ -23,7 +31,7 @@
     <Icon icon={ICONS[source.kind]} size={12} />
     <span class="label">{quoteLabel(source)}</span>
   </figcaption>
-  <blockquote class="text">{text}</blockquote>
+  {#if text !== ''}<blockquote class="text">{text}</blockquote>{/if}
   {#if onRemove}
     <span class="remove">
       <IconButton
