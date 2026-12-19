@@ -11,6 +11,7 @@ import {
 const parent = 'p' as TaskId;
 const other = 'q' as TaskId;
 const ev = (child: number, kind: ChildEvent['kind'], text: string): ChildEvent => ({
+  routine: false,
   childId: `c${String(child)}` as TaskId,
   kind,
   text,
@@ -19,14 +20,14 @@ const ev = (child: number, kind: ChildEvent['kind'], text: string): ChildEvent =
 
 describe('sub-task event batches', () => {
   it('collect for 30 s from the first event, one batch per parent, latest event per child', () => {
-    let { state, opened } = addChildEvent(NO_BATCHES, parent, ev(1, 'stalled', 'a'), 0);
-    expect(opened).toBe(CHILD_BATCH_MS);
-    ({ state, opened } = addChildEvent(state, parent, ev(2, 'closed', 'b'), 10_000));
-    expect(opened).toBeNull();
-    ({ state, opened } = addChildEvent(state, parent, ev(1, 'stalled', 'a2'), 20_000));
-    expect(opened).toBeNull();
-    ({ state, opened } = addChildEvent(state, other, ev(3, 'closed', 'c'), 25_000));
-    expect(opened).toBe(25_000 + CHILD_BATCH_MS);
+    let { state, due } = addChildEvent(NO_BATCHES, parent, ev(1, 'stalled', 'a'), 0);
+    expect(due).toBe(CHILD_BATCH_MS);
+    ({ state, due } = addChildEvent(state, parent, ev(2, 'closed', 'b'), 10_000));
+    expect(due).toBeNull();
+    ({ state, due } = addChildEvent(state, parent, ev(1, 'stalled', 'a2'), 20_000));
+    expect(due).toBeNull();
+    ({ state, due } = addChildEvent(state, other, ev(3, 'closed', 'c'), 25_000));
+    expect(due).toBe(25_000 + CHILD_BATCH_MS);
 
     expect(takeDueBatches(state, CHILD_BATCH_MS - 1).due).toEqual([]);
     const first = takeDueBatches(state, CHILD_BATCH_MS);
@@ -39,7 +40,7 @@ describe('sub-task event batches', () => {
     ]);
     // A new event for the parent opens a new batch; the other parent's is still waiting.
     const again = addChildEvent(first.state, parent, ev(4, 'closed', 'd'), CHILD_BATCH_MS);
-    expect(again.opened).toBe(2 * CHILD_BATCH_MS);
+    expect(again.due).toBe(2 * CHILD_BATCH_MS);
     expect(takeDueBatches(again.state, 25_000 + CHILD_BATCH_MS).due.map((d) => d.target)).toEqual([
       other,
     ]);

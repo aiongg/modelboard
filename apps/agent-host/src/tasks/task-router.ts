@@ -11,6 +11,7 @@ import {
 } from '@modelboard/shared';
 import type {
   Agent,
+  AgentStatus,
   Ask,
   InternalMessageInput,
   MessageSource,
@@ -25,7 +26,7 @@ import type {
 import type { Logger } from 'pino';
 import { reportedTasks } from '../supervisor/task-sessions.ts';
 import type { SessionOptions } from '../tools/task-binding.ts';
-import { addChildEvent, NO_BATCHES, takeDueBatches } from './child-batch.ts';
+import { addChildEvent, hurryBatch, NO_BATCHES, takeDueBatches } from './child-batch.ts';
 import type { BatchState, ChildEvent } from './child-batch.ts';
 
 export interface TaskRouterDeps {
@@ -57,6 +58,10 @@ const IDLE_LOOKBACK_MS = 60 * MINUTE;
 const IDLE_SWEEP_MS = 30_000;
 /** How much of the idle session's last message its requester reads. */
 const IDLE_QUOTE_MAX = 300;
+/** How much of a done sub-task's summary its line in the digest shows. */
+const DONE_LINE_MAX = 160;
+/** Session statuses that mean a sub-task is still being worked on. */
+const WORKING: readonly AgentStatus[] = ['running', 'queued', 'awaiting_permission'];
 
 /** One idle period of a session: it ends when a turn starts and `lastActivityAt` moves. */
 const idleKey = (agent: Agent): string => `idle:${agent.id}@${agent.lastActivityAt ?? ''}`;
@@ -81,6 +86,9 @@ export const RECOVER_MS = 24 * 60 * 60 * 1_000;
 const firstLine = (text: string): string =>
   text.split('\n').find((line) => line.trim() !== '') ?? '';
 
+const clip = (text: string, max: number): string =>
+  text.length > max ? `${text.slice(0, max)}…` : text;
+
 /** A message the host composed from what agents wrote, quoted as coming from `from`. */
 const fromAgent = (from: AgentId, text: string, hops = 1): InternalMessageInput => ({
   messageId: newMessageId(),
@@ -100,7 +108,9 @@ const hopsOf = (line: TaskEvent): number => {
  * goes to the requester's chat that created the sub-task (one is started if the requester has
  * none), an answer goes to the chat that asked, and a sub-task that closed, stalled or had an
  * ask escalated wakes the chat of its requester (else its parent) that created it, with one
- * message per chat and 30 s batch. A chat that handed off is followed to the one that continued
+ * message per chat and batch. Urgent news collects for 30 s; sub-tasks closed as done wait up
+ * to 10 min, unless urgent news or an ask comes first, or none of its sub-tasks is still at
+ * work. A chat that handed off is followed to the one that continued
  * it; without a creator chat, the newest open chat hears it (`chatFor`). It hears the host's own
  * events and those the api forwards.
  */
@@ -250,8 +260,12 @@ export class TaskRouter {
       case 'lifecycle_changed': {
         const to = line.payload['to'];
         if (to !== 'done' && to !== 'dropped') return;
-        await this.#childEvent(line.taskId, 'closed', line);
-        if (to === 'done') await this.#dependencyDone(line.taskId);
+        // Dependents start first, so the requester's batch sees them running.
+        try {
+          if (to === 'done') await this.#dependencyDone(line.taskId);
+        } finally {
+          await this.#childEvent(line.taskId, 'closed', line);
+        }
         return;
       }
       default:
@@ -368,6 +382,7 @@ export class TaskRouter {
       try {
         await this.#d.startTaskSession(requester.id, { note: text }, ask.sessionId);
         await this.#delivered(requester.id, [line.id]);
+        this.#hurry(requester.id);
         return;
       } catch (err) {
         if (err instanceof SessionLimitError) {
@@ -386,6 +401,7 @@ export class TaskRouter {
     }
     await this.#d.sendMessage(target.id, fromAgent(ask.sessionId, text, hops));
     await this.#delivered(requester.id, [line.id]);
+    this.#hurry(requester.id);
   }
 
   /** Counts a routed message from `from` to `to`; false past `PEER_RATE`. */
@@ -453,6 +469,26 @@ export class TaskRouter {
       if (actor?.taskId === target) return;
     }
     const key = await this.#keyOf(child);
+    const routine = kind === 'closed' && line?.payload['to'] === 'done';
+    if (routine) {
+      const summary = child.closeSummary
+        ? clip(firstLine(child.closeSummary), DONE_LINE_MAX)
+        : 'done';
+      // The last sub-task at work just closed: nothing more is coming soon, so send at once.
+      const last = !(await this.#working(target));
+      this.#add(
+        target,
+        {
+          childId,
+          kind,
+          routine,
+          text: `${key} "${child.title}": ${summary}`,
+          sourceIds: [sourceId],
+        },
+        last ? (this.#d.now ?? Date.now)() : undefined,
+      );
+      return;
+    }
     const detail =
       kind === 'closed'
         ? `${child.lifecycle}${child.closeSummary ? `: ${firstLine(child.closeSummary)}` : ''}`
@@ -461,22 +497,60 @@ export class TaskRouter {
           : kind === 'idle'
             ? (idleDetail ?? 'idle without closing.')
             : 'an ask went to the owner';
-    const now = (this.#d.now ?? Date.now)();
-    const { state, opened } = addChildEvent(
-      this.#batches,
-      target,
-      { childId, kind, text: `${key} "${child.title}": ${detail}`, sourceIds: [sourceId] },
-      now,
+    this.#add(target, {
+      childId,
+      kind,
+      routine,
+      text: `${key} "${child.title}": ${detail}`,
+      sourceIds: [sourceId],
+    });
+  }
+
+  /** Whether a sub-task `target` hears of is open with a session at work. */
+  async #working(target: TaskId): Promise<boolean> {
+    const { tasks, agents } = this.#d.repos;
+    const [requested, children] = await Promise.all([
+      tasks.listRequestedBy([target]),
+      tasks.listChildren([target]),
+    ]);
+    const open = [...requested, ...children.filter((c) => c.requesterId === null)].filter(
+      (t) => t.lifecycle === 'open',
     );
+    if (open.length === 0) return false;
+    const sessions = await agents.listByTasks(open.map((t) => t.id));
+    // A session that has not run a turn yet was just started (a dependent of the closed task).
+    return sessions.some(
+      (s) => s.closedAt === null && (WORKING.includes(s.status) || s.lastActivityAt === null),
+    );
+  }
+
+  /** Adds an event to `target`'s batch, due at `dueAt` (by default as `addChildEvent` says). */
+  #add(target: TaskId, event: ChildEvent, dueAt?: number): void {
+    const now = (this.#d.now ?? Date.now)();
+    const { state, due } = addChildEvent(this.#batches, target, event, now, dueAt);
     this.#batches = state;
-    if (opened !== null) {
-      const setTimer = this.#d.setTimer ?? ((run, ms) => setTimeout(run, ms).unref());
-      setTimer(() => {
+    this.#flushAt(due, now);
+  }
+
+  /** Sends `target`'s waiting batch now: an urgent message just went to it. */
+  #hurry(target: TaskId): void {
+    const now = (this.#d.now ?? Date.now)();
+    const { state, due } = hurryBatch(this.#batches, target, now);
+    this.#batches = state;
+    this.#flushAt(due, now);
+  }
+
+  #flushAt(due: number | null, now: number): void {
+    if (due === null) return;
+    const setTimer = this.#d.setTimer ?? ((run, ms) => setTimeout(run, ms).unref());
+    setTimer(
+      () => {
         void this.flush().catch((err: unknown) => {
           this.#d.logger.error({ err }, 'sending sub-task updates failed');
         });
-      }, opened - now);
-    }
+      },
+      Math.max(0, due - now),
+    );
   }
 
   /** Sends every batch that is due: one message to each chat that created some of its sub-tasks. */
@@ -502,9 +576,13 @@ export class TaskRouter {
       for (const { chat, events: own } of byChat.values()) {
         const first = own[0];
         const childSession = first ? await this.#live(first.childId) : undefined;
+        const done = own.filter((e) => e.routine);
         const text = [
           'Updates on sub-tasks of your task:',
-          ...own.map((e) => `- ${e.text}`),
+          ...own.filter((e) => !e.routine).map((e) => `- ${e.text}`),
+          ...(done.length > 0
+            ? [`Done (${String(done.length)}):`, ...done.map((e) => `- ${e.text}`)]
+            : []),
           '',
           `Read one with ${TASK_TOOL_NAMES.read}; close what is finished, or continue.`,
         ].join('\n');
