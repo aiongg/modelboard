@@ -1,5 +1,6 @@
 import { accountLabelOf, resolveAccountRef } from '@modelboard/shared';
 import type { AccountLogin, MachineId, ManagedAccount, Settings } from '@modelboard/shared';
+import { sameLoginAs } from './accounts.ts';
 
 /** What one instance last answered for its accounts. */
 export interface InstanceAccounts {
@@ -21,6 +22,8 @@ export interface AccountRow {
   /** New chats on that instance use it. */
   readonly isDefault: boolean;
   readonly login: AccountLogin | null;
+  /** The instance's other accounts signed in to the same login. */
+  readonly sameLoginAs: readonly string[];
 }
 
 export interface AccountGroup {
@@ -88,6 +91,7 @@ export const accountGroups = ({
           signedIn: a.signedIn,
           isDefault: defaultAccount === null ? a.active : a.name === defaultName,
           login: a.login,
+          sameLoginAs: sameLoginAs(known, a.name),
         };
       }) ?? null;
     return {

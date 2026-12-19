@@ -17,7 +17,6 @@ import {
 } from '@modelboard/shared';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { heldMachineSettings } from '../core/machineDefaults.ts';
-import { onePerLogin } from '../core/accounts.ts';
 import { mergeQuota, quotaKey, type SharedReading } from '../core/quota.ts';
 import { errorMessage } from '../ports/errors.ts';
 import type { SettingsGateway } from '../ports/settingsGateway.ts';
@@ -221,9 +220,9 @@ export class SettingsStore {
     return name;
   }
 
-  /** The accounts agents on `machine` (`null`: this instance) pick from: its own, one per login. */
+  /** The accounts agents on `machine` (`null`: this instance) pick from: only its own. */
   pickerAccounts(machine: MachineId | null): readonly Account[] {
-    return onePerLogin(this.of(machine).accounts);
+    return this.of(machine).accounts;
   }
 
   /**

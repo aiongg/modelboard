@@ -1,6 +1,6 @@
 import type { Account } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
-import { accountChoices, accountLabel, isPicked, onePerLogin } from './accounts.ts';
+import { accountChoices, accountLabel, isPicked } from './accounts.ts';
 
 const account = (name: string, active: boolean, identity: string | null = null): Account => ({
   name,
@@ -26,21 +26,19 @@ describe('accountChoices', () => {
 });
 
 describe('logins', () => {
-  it('lists two account folders signed in to one login once, under the active one', () => {
-    // The hub's shape: a second folder added and signed in to the same email as an older one.
+  it('tells apart two accounts signed in to one login by name', () => {
+    // The hub's shape: a second config folder signed in to the same email as an older one.
     const hub = [
       account('a', false, 'a@example.test'),
       account('acct-c', false, 'c@example.test'),
       account('b', true, 'C@example.test'),
-      account('new', false),
     ];
-    const choices = accountChoices(onePerLogin(hub), false);
-    expect(choices.map((c) => [c.label, c.value])).toEqual([
-      ['a@example.test', 'a'],
-      ['C@example.test', 'b'],
-      ['Unknown login (new)', 'new'],
+    const choices = accountChoices(hub, false);
+    expect(choices.map((c) => [c.label, c.detail, c.note])).toEqual([
+      ['a@example.test', null, null],
+      ['c@example.test', 'acct-c', 'Same login as b'],
+      ['C@example.test', 'b', 'Same login as acct-c'],
     ]);
-    // A chat stored under the dropped folder's name shows as picked on its login's row.
     expect(choices.map((c) => isPicked(c, 'acct-c', hub))).toEqual([false, true, false]);
   });
 

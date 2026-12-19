@@ -10,13 +10,15 @@ import type { Account, AccountRef } from '@modelboard/shared';
 export interface AccountChoice {
   /** What picking it stores (`accountRefOf`); null: the agent follows whichever account is active. */
   value: AccountRef | null;
+  /** The account's name; null for "Active account". */
+  name: string | null;
   /** Unique among the rows of one list. */
   key: string;
   /** The login email; "Unknown login (name)" when that is not known. */
   label: string;
-  /** The owner's label for it, when set. */
+  /** The owner's label for it, when set; the account's name when another shares its login. */
   detail: string | null;
-  /** "Not signed in here"; null when fine. */
+  /** "Not signed in here", or the other accounts on the same login; null when fine. */
   note: string | null;
   /** Whether to show the plan usage of `value`. */
   showUsage: boolean;
@@ -41,6 +43,7 @@ export const accountChoices = (
       ? [
           {
             value: null,
+            name: null,
             key: '',
             label: 'Active account',
             detail: active === undefined ? null : accountTitle(active),
@@ -49,23 +52,38 @@ export const accountChoices = (
           },
         ]
       : []),
-    ...accounts.map((a) => ({
-      value: accountRefOf(a, storeEmails),
-      key: `name:${a.name}`,
-      label: a.identity ?? `Unknown login (${a.name})`,
-      detail: labelExtra(a),
-      note: a.signedIn === false ? 'Not signed in here' : null,
-      showUsage: true,
-    })),
+    ...accounts.map((a) => {
+      const shared = sameLoginAs(accounts, a.name);
+      return {
+        value: accountRefOf(a, storeEmails),
+        name: a.name,
+        key: `name:${a.name}`,
+        label: a.identity ?? `Unknown login (${a.name})`,
+        detail: labelExtra(a) ?? (shared.length > 0 ? a.name : null),
+        note:
+          a.signedIn === false
+            ? 'Not signed in here'
+            : shared.length > 0
+              ? `Same login as ${shared.join(', ')}`
+              : null,
+        showUsage: true,
+      };
+    }),
   ];
 };
 
-/** Whether the row is the agent's account `account` (null: the active one), by login. */
+/**
+ * Whether the row is the agent's account `account` (null: the active one): by name when `account`
+ * names one of `accounts`, so two accounts on one login are told apart; else by login.
+ */
 export const isPicked = (
   choice: AccountChoice,
   account: AccountRef | null,
   accounts: readonly Account[],
-): boolean => sameAccount(accounts, choice.value, account);
+): boolean =>
+  choice.name !== null && account !== null && accounts.some((a) => a.name === account)
+    ? choice.name === account
+    : sameAccount(accounts, choice.value, account);
 
 /** What an agent's account is called: the login email, else the name or owner label; '' if unknown. */
 export const accountLabel = (accounts: readonly Account[], account: AccountRef | null): string => {
@@ -74,16 +92,17 @@ export const accountLabel = (accounts: readonly Account[], account: AccountRef |
 };
 
 /**
- * A machine's accounts as the pickers list them: one row per login. Two account folders signed in
- * to the same email are one login, listed once under the active folder, else the first.
+ * The other accounts of the same machine signed in to the same login email as `name`: two config
+ * folders on one login, which the owner should sign in again to tell apart.
  */
-export const onePerLogin = (accounts: readonly Account[]): Account[] => {
-  const keep = new Map<string, Account>();
-  for (const a of accounts) {
-    if (a.identity === null) continue;
-    const key = a.identity.toLowerCase();
-    const kept = keep.get(key);
-    if (kept === undefined || (a.active && !kept.active)) keep.set(key, a);
-  }
-  return accounts.filter((a) => a.identity === null || keep.get(a.identity.toLowerCase()) === a);
+export const sameLoginAs = (
+  accounts: readonly Pick<Account, 'name' | 'identity'>[],
+  name: string,
+): string[] => {
+  const email = accounts.find((a) => a.name === name)?.identity?.toLowerCase() ?? null;
+  return email === null
+    ? []
+    : accounts
+        .filter((a) => a.name !== name && a.identity?.toLowerCase() === email)
+        .map((a) => a.name);
 };
