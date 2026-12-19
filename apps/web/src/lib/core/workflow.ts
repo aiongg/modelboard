@@ -28,8 +28,75 @@ export const workflowCounts = (workflow: WorkflowProgress): { done: number; tota
   total: workflow.agents.length + workflow.omitted,
 });
 
-/** Rows the grid stacks its boxes in, so a large run stays narrow. */
+/** Rows the grid stacks its boxes in when it has all the width it wants. */
 export const gridRows = (agents: number): number => (agents > 60 ? 3 : agents > 24 ? 2 : 1);
+
+/** Pixel sizes of the workflow grid; the component's CSS uses the same numbers. */
+export const GRID = {
+  box: 8,
+  smallBox: 6,
+  gap: 2,
+  phaseGap: 5,
+  /** The tallest the grid gets: six rows of full-size boxes. */
+  maxHeight: 6 * 8 + 5 * 2,
+} as const;
+
+export interface GridLayout {
+  readonly rows: number;
+  /** Box size in px. */
+  readonly box: number;
+  /** Boxes drawn per phase, in the order given; the rest are cut. */
+  readonly shown: readonly number[];
+  /** Boxes cut, counted in a "+N" after the grid. */
+  readonly hidden: number;
+}
+
+const rowsFitting = (box: number): number =>
+  Math.floor((GRID.maxHeight + GRID.gap) / (box + GRID.gap));
+
+/** Width in px of phases of `sizes` boxes laid out in `rows` rows of `box` px boxes. */
+export const gridWidth = (sizes: readonly number[], rows: number, box: number): number => {
+  const phases = sizes.filter((n) => n > 0);
+  if (phases.length === 0) return 0;
+  const columns = phases.reduce((sum, n) => sum + Math.ceil(n / rows), 0);
+  return (
+    columns * (box + GRID.gap) - GRID.gap * phases.length + GRID.phaseGap * (phases.length - 1)
+  );
+};
+
+/**
+ * Lays out phases of `sizes` boxes in `width` px: the fewest rows that fit, up to six; then
+ * smaller boxes; then as many boxes as fit, in order, cutting the rest. A null `width` (not
+ * measured yet) gives the layout the grid wants with no limit.
+ */
+export const gridLayout = (sizes: readonly number[], width: number | null): GridLayout => {
+  const total = sizes.reduce((sum, n) => sum + n, 0);
+  const all = { shown: sizes, hidden: 0 };
+  const ideal = gridRows(total);
+  if (width === null) return { rows: ideal, box: GRID.box, ...all };
+  for (const box of [GRID.box, GRID.smallBox]) {
+    for (let rows = ideal; rows <= rowsFitting(box); rows++) {
+      if (gridWidth(sizes, rows, box) <= width) return { rows, box, ...all };
+    }
+  }
+  const box = GRID.smallBox;
+  const rows = rowsFitting(box);
+  let left = width + GRID.phaseGap;
+  const shown = sizes.map((n) => {
+    if (n === 0 || left <= 0) return 0;
+    left -= GRID.phaseGap;
+    const columns = Math.min(Math.ceil(n / rows), Math.floor((left + GRID.gap) / (box + GRID.gap)));
+    if (columns <= 0) {
+      left = 0;
+      return 0;
+    }
+    left -= columns * (box + GRID.gap) - GRID.gap;
+    const count = Math.min(n, columns * rows);
+    if (count < n) left = 0;
+    return count;
+  });
+  return { rows, box, shown, hidden: total - shown.reduce((sum, n) => sum + n, 0) };
+};
 
 /** "6 of 9 done · 224 tool calls". */
 export const workflowLine = (workflow: WorkflowProgress): string => {

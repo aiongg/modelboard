@@ -145,6 +145,10 @@
     cursor: pointer;
   }
 
+  .chip > :global(svg) {
+    flex: none;
+  }
+
   .label {
     min-width: 0;
     overflow: hidden;
