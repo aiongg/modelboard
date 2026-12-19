@@ -2,6 +2,7 @@
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import type { DiffPane } from '../../lib/core/fileViewer.ts';
   import DiffCodeView from '../atoms/DiffCodeView.svelte';
+  import type { DiffSelection } from '../atoms/diffMirror.ts';
   import Icon from '../atoms/Icon.svelte';
   import Spinner from '../atoms/Spinner.svelte';
 
@@ -9,14 +10,21 @@
     view: DiffPane;
     /** Where a file too large to show here can be seen instead. */
     tooLargeHref?: string | undefined;
+    /** Whole lines the reader selected; null: none. */
+    onSelect?: ((selection: DiffSelection | null) => void) | undefined;
   }
 
-  let { view, tooLargeHref }: Props = $props();
+  let { view, tooLargeHref, onSelect }: Props = $props();
 </script>
 
 {#if view.kind === 'diff'}
   <div class="code">
-    <DiffCodeView original={view.original} modified={view.modified} language={view.language} />
+    <DiffCodeView
+      original={view.original}
+      modified={view.modified}
+      language={view.language}
+      {onSelect}
+    />
   </div>
 {:else if view.kind === 'binary'}
   <p class="notice">Binary file, no text diff</p>

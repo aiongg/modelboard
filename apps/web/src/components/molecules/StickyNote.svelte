@@ -15,6 +15,7 @@
   import { splitNoteTitle } from '../../lib/core/noteTitle.ts';
   import IconButton from '../atoms/IconButton.svelte';
   import type { NoteCaret } from '../atoms/noteEditor.ts';
+  import { quoteSourceAttr } from '../../lib/actions/quoteSelection.ts';
   import type { MenuRow, RailNoteView } from '../types.ts';
   import NoteEditor from './NoteEditor.svelte';
   import NoteMarkdown from './NoteMarkdown.svelte';
@@ -191,7 +192,13 @@
 {/snippet}
 
 {#snippet rendered()}
-  <div class="clip" class:clamped class:fade={clamped && tall} {@attach measure}>
+  <div
+    class="clip"
+    class:clamped
+    class:fade={clamped && tall}
+    data-quote-source={quoteSourceAttr({ kind: 'resource', id: note.id, title })}
+    {@attach measure}
+  >
     <NoteMarkdown source={parts.body} empty={note.text === ''} />
   </div>
 {/snippet}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { FILE_SIDEBAR_DEFAULT, type FileSelection, type FileSidebar } from '@modelboard/shared';
   import { untrack } from 'svelte';
+  import type { Quote } from '../../lib/core/quotes.ts';
   import Markdown from '../atoms/Markdown.svelte';
   import type { ProjectFilesActions, ProjectFilesData } from '../types.ts';
   import FileViewer from './FileViewer.svelte';
@@ -18,9 +19,11 @@
     /** The lines pointed at; null for the whole file. */
     range: FileSelection | null;
     note?: string | undefined;
+    /** Quotes picked lines into the task's chat; absent: no Quote button. */
+    onQuote?: ((quote: Quote) => void) | undefined;
   }
 
-  let { files, actions, rootName, path, range, note }: Props = $props();
+  let { files, actions, rootName, path, range, note, onQuote }: Props = $props();
 
   let shownPath = $state(untrack(() => path));
   let line = $state<number | null>(untrack(() => range?.from ?? null));
@@ -53,6 +56,7 @@
         sidebar = next;
       }}
       shortcuts={false}
+      {onQuote}
     />
   </div>
 </div>

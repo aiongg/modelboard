@@ -22,12 +22,47 @@ export interface MessageQuoteSource {
   readonly at: string;
 }
 
+/** Lines of a project file. `to` equals `from` for one line. */
+export interface FileQuoteSource {
+  readonly kind: 'file';
+  readonly path: string;
+  readonly from: number;
+  readonly to: number;
+}
+
+/** Lines of one side of a diff: the old file or the new one. */
+export interface DiffQuoteSource {
+  readonly kind: 'diff';
+  readonly path: string;
+  readonly side: 'old' | 'new';
+  readonly from: number;
+  readonly to: number;
+}
+
+/** A resource of the task's panel: selected text of it, or the whole (an empty quote text). */
+export interface ResourceQuoteSource {
+  readonly kind: 'resource';
+  readonly id: string;
+  readonly title: string;
+}
+
 /** Where a quote comes from. Each kind has one header form (`quoteHeader`). */
-export type QuoteSource = MessageQuoteSource;
+export type QuoteSource =
+  MessageQuoteSource | FileQuoteSource | DiffQuoteSource | ResourceQuoteSource;
 
 export interface Quote {
   readonly source: QuoteSource;
   readonly text: string;
+}
+
+/** The composer a task's panel quotes into. */
+export interface QuoteSink {
+  /** Adds the quote to the draft without moving the focus; false: the message has no room. */
+  add: (quote: Quote) => boolean;
+  /** How many quotes the draft holds now. */
+  count: () => number;
+  /** Puts the caret in the composer. */
+  focus: () => void;
 }
 
 /** A draft split at its quotes: `texts` has one more part than `quotes`, around each quote. */
@@ -48,16 +83,44 @@ const REPLY = ' reply';
 /** Header fields lose what would end them early. */
 const field = (text: string): string => text.replace(/[,\]\n]/g, ' ').trim();
 
+const lineSpan = (from: number, to: number): string => (to > from ? `${from}-${to}` : `${from}`);
+
 /** The quote's first line, without the `> ` prefix. */
 export const quoteHeader = (source: QuoteSource): string => {
+  if (source.kind === 'file') {
+    return `[file ${source.path.replace(/[\n\]]/g, ' ')}:${lineSpan(source.from, source.to)}]`;
+  }
+  if (source.kind === 'diff') {
+    const path = source.path.replace(/[\n\]]/g, ' ');
+    return `[diff ${path} ${source.side}:${lineSpan(source.from, source.to)}]`;
+  }
+  if (source.kind === 'resource') {
+    return `[resource ${source.id} "${source.title.replace(/["\]\n]/g, ' ').trim()}"]`;
+  }
   const who = source.who === null ? OWNER : `${field(source.who)}${REPLY}`;
   return `[${who}, ${field(source.at) || '?'}, entry ${source.entryId}]`;
 };
 
+const FILE_HEADER = /^> \[file (.+):(\d+)(?:-(\d+))?\]$/;
+const DIFF_HEADER = /^> \[diff (.+) (old|new):(\d+)(?:-(\d+))?\]$/;
+const RESOURCE_HEADER = /^> \[resource ([\w:-]+) "([^"\]\n]*)"\]$/;
 const MESSAGE_HEADER = /^> \[([^,\]\n]+), ([^\]\n]+), entry ([\w:-]+)\]$/;
 
 /** The source a header line names; null for any other line, an ordinary quote's included. */
 export const parseQuoteHeader = (line: string): QuoteSource | null => {
+  const file = FILE_HEADER.exec(line);
+  if (file) {
+    const from = Number(file[2]);
+    return { kind: 'file', path: file[1] ?? '', from, to: Number(file[3] ?? from) };
+  }
+  const diff = DIFF_HEADER.exec(line);
+  if (diff) {
+    const from = Number(diff[3]);
+    const side = diff[2] === 'old' ? 'old' : 'new';
+    return { kind: 'diff', path: diff[1] ?? '', side, from, to: Number(diff[4] ?? from) };
+  }
+  const resource = RESOURCE_HEADER.exec(line);
+  if (resource) return { kind: 'resource', id: resource[1] ?? '', title: resource[2] ?? '' };
   const message = MESSAGE_HEADER.exec(line);
   if (message) {
     const [, label = '', at = '', entryId = ''] = message;
@@ -70,8 +133,14 @@ export const parseQuoteHeader = (line: string): QuoteSource | null => {
 };
 
 /** How the composer and the chat name a source: "DS-31 reply · 16:55", "You · 16:50". */
-export const quoteLabel = (source: QuoteSource): string =>
-  `${source.who === null ? 'You' : `${source.who}${REPLY}`} · ${source.at}`;
+export const quoteLabel = (source: QuoteSource): string => {
+  if (source.kind === 'file') return `${source.path}:${lineSpan(source.from, source.to)}`;
+  if (source.kind === 'diff') {
+    return `${source.path} (${source.side}) ${lineSpan(source.from, source.to)}`;
+  }
+  if (source.kind === 'resource') return source.title || 'Resource';
+  return `${source.who === null ? 'You' : `${source.who}${REPLY}`} · ${source.at}`;
+};
 
 /** Selected text as a quote holds it: trimmed, no run of blank lines. */
 export const quoteText = (selected: string): string =>
@@ -84,7 +153,9 @@ export const quoteText = (selected: string): string =>
 const quoteBlock = (quote: Quote): string =>
   [
     `> ${quoteHeader(quote.source)}`,
-    ...quote.text.split('\n').map((line) => (line === '' ? '>' : `> ${line}`)),
+    ...(quote.text === '' ? [] : quote.text.split('\n')).map((line) =>
+      line === '' ? '>' : `> ${line}`,
+    ),
   ].join('\n');
 
 /** The draft as the message text the agent receives (before trimming). */

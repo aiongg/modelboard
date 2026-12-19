@@ -86,8 +86,10 @@ export const MODELBOARD_PROMPT_NOTE = [
   [
     'A Markdown quote in the owner’s message whose first line is `> […]` quotes a source the',
     'bracket names: a chat entry (`<who>, <time>, entry <id>`, where "my message" is the',
-    'owner’s and "<name> reply" an agent’s), a file and lines (`file <path>:<lines>`) or a',
-    'resource (`resource <id> "<title>"`). The owner’s text after a quote answers it.',
+    'owner’s and "<name> reply" an agent’s), a file and lines (`file <path>:<lines>`), lines of',
+    'one side of a diff (`diff <path> old:<lines>` or `new:<lines>`) or a resource of the task’s',
+    'panel (`resource <id> "<title>"`, with no quoted text when the owner pointed at the whole',
+    'resource). The owner’s text after a quote answers it.',
   ].join(' '),
 ].join('\n\n');
 

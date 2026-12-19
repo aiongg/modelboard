@@ -228,6 +228,11 @@
     else router.goTo(boardPath());
   }
 
+  /** Quotes were made from the rail; a phone shows the chat again. */
+  function goToMessage() {
+    if (compact) router.navigate(taskPath(taskId));
+  }
+
   const ref = $derived(task ? views.refOfTask(task) : null);
   const pinnedItems = $derived(views.pinned(views.listed(null)));
   const draftKey = $derived(chosen === 'new' ? newChatDraftKey(taskId) : todoDraftKey(taskId));
@@ -451,6 +456,7 @@
       focusNote = null;
     }}
     onClosed={leave}
+    onGoToMessage={goToMessage}
     {compact}
   />
 {/snippet}

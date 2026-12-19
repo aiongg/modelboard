@@ -39,12 +39,14 @@
   import { AuthStore } from './lib/state/authStore.svelte.ts';
   import { BoardStores } from './lib/state/boardStore.svelte.ts';
   import { ChatActivityStore } from './lib/state/chatActivityStore.svelte.ts';
+  import { QuoteTargetStore } from './lib/state/quoteTargetStore.svelte.ts';
   import {
     setAccountsStore,
     setAgentsStore,
     setAuthStore,
     setBoardStores,
     setChatActivityStore,
+    setQuoteTargetStore,
     setCommandsStore,
     setDevicePrefsStore,
     setLayoutStore,
@@ -191,6 +193,7 @@
     createIndexedDbUploadStorage(),
   );
   const chatActivityStore = new ChatActivityStore();
+  const quoteTargetStore = new QuoteTargetStore();
   const projectGateway = createHttpProjectGateway(http);
   const streamOptions = {
     // A 401 from any request returns the app to the login page.
@@ -330,6 +333,7 @@
   setBoardStores(boardStores);
   setAgentsStore(agentsStore);
   setChatActivityStore(chatActivityStore);
+  setQuoteTargetStore(quoteTargetStore);
   setProjectsStore(projectsStore);
   setTasksStore(tasksStore);
   setAsksStore(asksStore);

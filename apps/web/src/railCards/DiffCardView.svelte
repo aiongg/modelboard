@@ -21,6 +21,7 @@
     onOpenFile={(path: string) => {
       ctx.onOpen({ kind: 'file', path });
     }}
+    onQuote={ctx.onQuote}
   />
 </div>
 

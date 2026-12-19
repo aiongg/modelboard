@@ -1,15 +1,18 @@
 <script lang="ts">
   import type { FileLanguage } from '@modelboard/shared';
   import Spinner from './Spinner.svelte';
+  import type { DiffSelection } from './diffMirror.ts';
 
   interface Props {
     original: string;
     modified: string;
     /** Highlighting; null shows plain text. */
     language: FileLanguage | null;
+    /** Whole lines the reader selected (after a pause); null: none. */
+    onSelect?: ((selection: DiffSelection | null) => void) | undefined;
   }
 
-  let { original, modified, language }: Props = $props();
+  let { original, modified, language, onSelect }: Props = $props();
 
   let host = $state<HTMLElement>();
   let ready = $state(false);
@@ -25,7 +28,9 @@
     let destroy: (() => void) | null = null;
     void import('./diffMirror.ts').then(({ createDiffViewer }) => {
       if (gone) return;
-      const viewer = createDiffViewer(node, before, after, lang);
+      const viewer = createDiffViewer(node, before, after, lang, (selection) => {
+        onSelect?.(selection);
+      });
       destroy = () => {
         viewer.destroy();
       };
@@ -33,6 +38,7 @@
     });
     return () => {
       gone = true;
+      onSelect?.(null);
       destroy?.();
     };
   });

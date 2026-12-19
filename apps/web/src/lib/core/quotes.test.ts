@@ -85,6 +85,34 @@ describe('quotes in a message', () => {
     });
   });
 
+  it('writes and reads headers for files, diffs and resources', () => {
+    const quotes: Quote[] = [
+      { source: { kind: 'file', path: 'src/a b.ts', from: 41, to: 43 }, text: 'one\n\nthree' },
+      { source: { kind: 'file', path: 'README.md', from: 7, to: 7 }, text: 'seven' },
+      { source: { kind: 'diff', path: 'src/x.ts', side: 'old', from: 9, to: 10 }, text: 'a\nb' },
+      { source: { kind: 'resource', id: 'i-1', title: 'Findings, "v2"' }, text: 'a claim' },
+      { source: { kind: 'resource', id: 'i-2', title: 'Mockup 10' }, text: '' },
+    ];
+    const draft: QuotedDraft = { texts: ['', 'x', '', 'y', '', ''], quotes };
+    const sent = serializeDraft(draft);
+    expect(sent).toContain('> [file src/a b.ts:41-43]\n> one\n>\n> three');
+    expect(sent).toContain('> [file README.md:7]\n> seven');
+    expect(sent).toContain('> [diff src/x.ts old:9-10]\n> a\n> b');
+    expect(sent).toContain('> [resource i-1 "Findings,  v2"]\n> a claim');
+    expect(sent).toContain('> [resource i-2 "Mockup 10"]\n\n');
+    const back = parseDraft(sent);
+    expect(back.texts).toEqual(draft.texts);
+    expect(back.quotes.map((q) => q.text)).toEqual(quotes.map((q) => q.text));
+    expect(back.quotes.map((q) => quoteLabel(q.source))).toEqual([
+      'src/a b.ts:41-43',
+      'README.md:7',
+      'src/x.ts (old) 9-10',
+      'Findings,  v2',
+      'Mockup 10',
+    ]);
+    expect(serializeDraft(back)).toBe(sent);
+  });
+
   it('cleans selected text', () => {
     expect(quoteText('  one  \r\n\n\n\ntwo\n')).toBe('one\n\ntwo');
   });

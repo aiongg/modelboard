@@ -7,6 +7,7 @@ import type {
   NoteItem,
 } from '@modelboard/shared';
 import type { Component } from 'svelte';
+import type { Quote } from '../lib/core/quotes.ts';
 import type {
   DiffWindowView,
   IconComponent,
@@ -47,6 +48,8 @@ export interface RailCardContext {
   readonly onNoteLarge: (card: NoteItem) => void;
   /** Deletes the note, with Undo. */
   readonly onNoteDelete: (card: NoteItem) => void;
+  /** Quotes lines of a file or diff into the task's chat; absent: no Quote button. */
+  readonly onQuote?: ((quote: Quote) => void) | undefined;
   /** Small screens: menus open as sheets. */
   readonly compact: boolean;
   readonly onOpen: OpenInRail;
