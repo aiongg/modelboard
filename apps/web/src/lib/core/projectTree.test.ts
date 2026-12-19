@@ -12,6 +12,7 @@ import {
   projectTree,
   projectsOfGroup,
   recentItems,
+  recentList,
   type TreeNode,
   type WorkStat,
 } from './projectTree.ts';
@@ -120,5 +121,39 @@ describe('recentItems', () => {
 
   it('keeps nothing when every item is old and idle', () => {
     expect(recentItems([hoursAgo('a', 49), hoursAgo('b', 72, 'todo')], now)).toEqual([]);
+  });
+});
+
+describe('recentList', () => {
+  const now = Date.parse('2026-12-19T12:00:00Z');
+  const item = (id: string, hours: number, status: TaskStatus = 'reported', pinned = false) => ({
+    id,
+    status,
+    pinned,
+    activityAt: new Date(now - hours * 3_600_000).toISOString(),
+  });
+  const ids = (items: readonly { id: string }[]): string[] => items.map((i) => i.id);
+
+  it("lists the group's unpinned items by last activity, the last two days and urgent ones first", () => {
+    const byProject = new Map([
+      [a, [item('a-new', 1), item('a-pinned', 0.5, 'reported', true), item('a-old', 80)]],
+      [b, [item('b-mid', 10), item('b-stalled', 200, 'stalled')]],
+      [c, Array.from({ length: 6 }, (_, i) => item(`c${String(i)}`, 20 + i))],
+      [d, [item('d-other-group', 0.1)]],
+    ]);
+    const list = recentList([a, b, c], byProject, now);
+    expect(ids(list.items)).toEqual([
+      'a-new',
+      'b-mid',
+      'c0',
+      'c1',
+      'c2',
+      'c3',
+      'c4',
+      'c5',
+      'a-old',
+      'b-stalled',
+    ]);
+    expect(ids(list.recent)).toEqual(['a-new', 'b-mid', 'c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'b-stalled']);
   });
 });

@@ -15,7 +15,8 @@
 
   /**
    * The projects of the shown group as a tree the owner collapses: folders, projects with what
-   * is open in them, and a row folding the projects with nothing open.
+   * is open in them, and a row folding the projects with nothing open. A faint line under each
+   * level's chevron runs down beside what that level holds.
    */
   interface Props {
     nodes: readonly NavTreeView[];
@@ -215,6 +216,30 @@
     display: flex;
     flex-direction: column;
     --indent: 12px;
+    --guide: color-mix(in srgb, var(--color-ink) 13%, transparent);
+  }
+
+  .row,
+  .item {
+    position: relative;
+  }
+
+  /* Thread lines: one guide per level above the row, each under that level's chevron. */
+  .row::before,
+  .item::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(var(--space-2) + 7px);
+    z-index: 2;
+    width: calc(var(--depth, 0) * var(--indent));
+    background: repeating-linear-gradient(
+      90deg,
+      var(--guide) 0 1px,
+      transparent 1px var(--indent)
+    );
+    pointer-events: none;
   }
 
   .row {
