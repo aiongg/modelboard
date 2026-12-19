@@ -1,4 +1,5 @@
-import type { BackgroundTask } from '@modelboard/shared';
+import type { AgentEntry, BackgroundTask, WorkflowProgress } from '@modelboard/shared';
+import { toolInputSummary } from './toolSummary.ts';
 
 export const DEFAULT_TASK_LABEL = 'Background task';
 
@@ -24,6 +25,64 @@ export const backgroundRows = (agent: {
       toolUses: 0,
       workflow: null,
     } as BackgroundTask);
+  }
+  return rows;
+};
+
+/** A chip row: a running task, or the chat's last finished workflow with how it ended. */
+export type ChipRow = BackgroundTask & {
+  readonly outcome: 'running' | 'done' | 'failed';
+  /** How long a finished workflow ran; null while running or when unknown. */
+  readonly durationMs: number | null;
+};
+
+const WORKFLOW_TOOL = 'Workflow';
+
+/** From its agents' starts to the last end; null when no agent ran. */
+const runDuration = (workflow: WorkflowProgress): number | null => {
+  let start = Infinity;
+  let end = -Infinity;
+  for (const agent of workflow.agents) {
+    if (agent.startedAt === null) continue;
+    start = Math.min(start, agent.startedAt);
+    end = Math.max(end, agent.startedAt + (agent.durationMs ?? 0));
+  }
+  return end >= start ? end - start : null;
+};
+
+/**
+ * The running tasks, then the chat's most recent finished workflow: the last top-level Workflow
+ * call whose final progress is stored. Other tasks leave when they end. A run that left an agent
+ * failed or unfinished, or whose call failed, counts as failed.
+ */
+export const chipRows = (
+  agent: Parameters<typeof backgroundRows>[0],
+  entries: readonly AgentEntry[],
+): ChipRow[] => {
+  const running = backgroundRows(agent);
+  const rows: ChipRow[] = running.map((row) => ({ ...row, outcome: 'running', durationMs: null }));
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i];
+    if (entry?.kind !== 'tool_call' || entry.name !== WORKFLOW_TOOL) continue;
+    if (entry.parentToolUseId !== null || entry.workflow === null) continue;
+    if (running.some((row) => row.toolUseId === entry.toolUseId)) break;
+    const { workflow } = entry;
+    const failed =
+      entry.result?.isError === true || workflow.agents.some((a) => a.state !== 'done');
+    rows.push({
+      taskId: `workflow-${entry.toolUseId}`,
+      kind: 'other',
+      description: toolInputSummary(WORKFLOW_TOOL, entry.input) || WORKFLOW_TOOL,
+      startedAt: entry.createdAt,
+      toolUseId: entry.toolUseId,
+      summary: '',
+      lastToolName: null,
+      toolUses: 0,
+      workflow,
+      outcome: failed ? 'failed' : 'done',
+      durationMs: runDuration(workflow),
+    });
+    break;
   }
   return rows;
 };
