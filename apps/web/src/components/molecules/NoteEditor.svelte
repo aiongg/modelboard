@@ -1,21 +1,19 @@
 <script lang="ts">
   import { NOTE_TEXT_MAX } from '@modelboard/shared';
   import { untrack } from 'svelte';
-  import { editAt } from '../../lib/actions/focus.ts';
-  import type { NoteCaret, NoteEditor } from '../atoms/noteEditor.ts';
+  import { editAtEnd } from '../../lib/actions/focus.ts';
+  import type { NoteEditor } from '../atoms/noteEditor.ts';
   import { loadedNoteEditor, preloadNoteEditor } from './noteEditorLoader.ts';
 
   interface Props {
     text: string;
-    /** Where the caret goes when the editor opens. */
-    caret: NoteCaret;
     onTextChange: (text: string) => void;
     /** Focus left the editor. */
     onBlur: () => void;
     onEscape: () => void;
   }
 
-  let { text, caret, onTextChange, onBlur, onEscape }: Props = $props();
+  let { text, onTextChange, onBlur, onEscape }: Props = $props();
 
   const PLACEHOLDER = 'Type something…';
 
@@ -38,7 +36,6 @@
     const created = untrack(() =>
       editorModule.createNoteEditor(node, {
         text,
-        caret,
         placeholder: PLACEHOLDER,
         onChange: (next) => {
           onTextChange(next);
@@ -61,8 +58,6 @@
   $effect(() => {
     editor?.setText(text);
   });
-
-  const fallbackOffset = untrack(() => (caret === 'end' ? null : caret.offset));
 </script>
 
 {#if editorModule}
@@ -81,7 +76,7 @@
     bind:value={() => text, onTextChange}
     onblur={onBlur}
     onkeydown={onKeydown}
-    {@attach editAt(fallbackOffset)}></textarea>
+    {@attach editAtEnd}></textarea>
 {/if}
 
 <style>

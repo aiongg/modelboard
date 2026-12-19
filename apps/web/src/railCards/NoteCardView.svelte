@@ -1,10 +1,12 @@
 <script lang="ts">
   import type { NoteColor, NoteItem } from '@modelboard/shared';
   import StickyNote from '../components/molecules/StickyNote.svelte';
+  import { itemLabel } from '../lib/core/itemChips.ts';
   import type { RailCardProps } from './types.ts';
 
   let { card, ctx }: RailCardProps<NoteItem> = $props();
   const note = $derived(ctx.note(card));
+  const quote = $derived(ctx.onQuote);
 </script>
 
 <div class="body">
@@ -18,21 +20,23 @@
     onTextCommit={() => {
       ctx.onNoteCommit(card.id);
     }}
-    onFull={(full: boolean) => {
-      ctx.onNoteFull(card.id, full);
-    }}
     onColor={(color: NoteColor) => {
       ctx.onNoteColor(card.id, color);
     }}
     onPin={(pinned: boolean) => {
       ctx.onNotePin(card.id, pinned);
     }}
-    onChat={(shown: boolean) => {
-      ctx.onNoteChat(card.id, shown);
-    }}
     onOpenLarge={() => {
       ctx.onNoteLarge(card);
     }}
+    onQuote={quote
+      ? () => {
+          quote({
+            source: { kind: 'resource', id: card.id, title: itemLabel(card).title },
+            text: '',
+          });
+        }
+      : undefined}
     onDelete={note.brief
       ? undefined
       : () => {

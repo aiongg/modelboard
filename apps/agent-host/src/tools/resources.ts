@@ -23,14 +23,15 @@ import type { TaskBinding } from './task-binding.ts';
 
 const handlers = ITEM_KINDS.map(kindHandler);
 
-/** `name (optional): description` for each field of a kind's input schema. */
+/** `name (optional): description` for each field of a kind's input schema but deprecated ones. */
 const fieldDocs = (schema: z.ZodObject): string =>
   Object.entries(schema.shape as Record<string, z.ZodType>)
-    .map(([name, field]) => {
+    .flatMap(([name, field]) => {
       const optional = field.safeParse(undefined).success ? ' (optional)' : '';
       // `.partial()` wraps described fields in an undescribed optional.
       const inner = field instanceof z.ZodOptional ? (field.unwrap() as z.ZodType) : field;
-      return `${name}${optional}: ${field.description ?? inner.description ?? ''}`;
+      if (field.meta()?.deprecated === true || inner.meta()?.deprecated === true) return [];
+      return [`${name}${optional}: ${field.description ?? inner.description ?? ''}`];
     })
     .join('; ');
 

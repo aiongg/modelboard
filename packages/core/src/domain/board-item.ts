@@ -62,7 +62,6 @@ export const buildCreatedItem = (
           text: input.data?.text ?? NOTE_DEFAULT_DATA.text,
           color: input.data?.color ?? NOTE_DEFAULT_DATA.color,
           ...(input.data?.source && { source: input.data.source }),
-          ...(input.data?.onChat !== undefined && { onChat: input.data.onChat }),
         },
       };
     case 'file':

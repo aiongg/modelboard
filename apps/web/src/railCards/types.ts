@@ -41,14 +41,12 @@ export interface RailCardContext {
   readonly note: (card: NoteItem) => RailNoteView;
   readonly onNoteText: (id: ItemId, text: string) => void;
   readonly onNoteCommit: (id: ItemId) => void;
-  readonly onNoteFull: (id: ItemId, full: boolean) => void;
   readonly onNoteColor: (id: ItemId, color: NoteColor) => void;
   readonly onNotePin: (id: ItemId, pinned: boolean) => void;
-  readonly onNoteChat: (id: ItemId, shown: boolean) => void;
   readonly onNoteLarge: (card: NoteItem) => void;
   /** Deletes the note, with Undo. */
   readonly onNoteDelete: (card: NoteItem) => void;
-  /** Quotes lines of a file or diff into the task's chat; absent: no Quote button. */
+  /** Quotes lines of a file or diff, or a whole note, into the task's chat; absent: no Quote. */
   readonly onQuote?: ((quote: Quote) => void) | undefined;
   /** Small screens: menus open as sheets. */
   readonly compact: boolean;

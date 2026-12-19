@@ -24,10 +24,8 @@ const RECENT_CHAT_PROJECTS_MAX = 50;
 const FRESH_ITEMS_KEY = 'freshItems';
 const FRESH_ITEMS_MAX = 50;
 
-/** Notes whose fold state is remembered, per kind; the least recently changed go first. */
-const NOTE_STATES_MAX = 300;
-const NOTE_FULL_PREFIX = 'noteFull:';
-const NOTE_FOLDED_PREFIX = 'noteFolded:';
+/** Per-note display states earlier releases saved; removed on load. */
+const OLD_NOTE_PREFIXES = ['noteFull:', 'noteFolded:'];
 
 /** A stored device preference; each key holds one kind. */
 export type DevicePrefValue = boolean | number | string;
@@ -56,13 +54,6 @@ export class DevicePrefsStore {
   /** Tree rows the owner opened or closed, by row key. */
   readonly #navNodes = new SvelteMap<string, boolean>();
 
-  /** Notes shown in full rather than as a short preview. */
-  noteFull = $state<readonly string[]>([]);
-  /** Notes folded to their header line. */
-  noteFolded = $state<readonly string[]>([]);
-
-  /** Saved id -> time it last changed, oldest first, per prefix. */
-  readonly #noteTimes = new SvelteMap<string, SvelteMap<string, number>>();
   readonly #storage: KeyedStorage<DevicePrefValue>;
 
   constructor(storage: KeyedStorage<DevicePrefValue>) {
@@ -80,28 +71,14 @@ export class DevicePrefsStore {
     for (const [key, value] of storage.loadAll()) {
       if (key.startsWith(NAV_NODE_PREFIX) && typeof value === 'boolean') {
         this.#navNodes.set(key.slice(NAV_NODE_PREFIX.length), value);
+      } else if (OLD_NOTE_PREFIXES.some((prefix) => key.startsWith(prefix))) {
+        storage.remove(key);
       }
     }
     const flag = (key: string, fallback: boolean) =>
       typeof saved[key] === 'boolean' ? saved[key] : fallback;
     const width = (key: string, fallback: number) =>
       typeof saved[key] === 'number' ? saved[key] : fallback;
-    for (const prefix of [NOTE_FULL_PREFIX, NOTE_FOLDED_PREFIX]) {
-      const entries = storage
-        .loadAll()
-        .flatMap(([key, value]) =>
-          key.startsWith(prefix) && typeof value === 'number'
-            ? [[key.slice(prefix.length), value] as const]
-            : [],
-        )
-        .sort((a, b) => a[1] - b[1]);
-      for (const [id] of entries.slice(0, Math.max(0, entries.length - NOTE_STATES_MAX))) {
-        storage.remove(prefix + id);
-      }
-      this.#noteTimes.set(prefix, new SvelteMap(entries.slice(-NOTE_STATES_MAX)));
-    }
-    this.noteFull = [...(this.#noteTimes.get(NOTE_FULL_PREFIX)?.keys() ?? [])];
-    this.noteFolded = [...(this.#noteTimes.get(NOTE_FOLDED_PREFIX)?.keys() ?? [])];
     this.shell = {
       navOpen: flag(NAV_OPEN_KEY, true),
       railOpen: flag(RAIL_OPEN_KEY, true),
@@ -168,30 +145,5 @@ export class DevicePrefsStore {
     this.freshItems = keys;
     if (keys.length === 0) this.#storage.remove(FRESH_ITEMS_KEY);
     else this.#storage.save(FRESH_ITEMS_KEY, keys.join(' '));
-  }
-
-  setNoteFull(id: string, value: boolean): void {
-    this.noteFull = this.#setNoteState(NOTE_FULL_PREFIX, id, value);
-  }
-
-  setNoteFolded(id: string, value: boolean): void {
-    this.noteFolded = this.#setNoteState(NOTE_FOLDED_PREFIX, id, value);
-  }
-
-  #setNoteState(prefix: string, id: string, value: boolean): readonly string[] {
-    const times = this.#noteTimes.get(prefix) ?? new SvelteMap<string, number>();
-    this.#noteTimes.set(prefix, times);
-    times.delete(id);
-    if (value) {
-      times.set(id, Date.now());
-      this.#storage.save(prefix + id, Date.now());
-      for (const old of [...times.keys()].slice(0, Math.max(0, times.size - NOTE_STATES_MAX))) {
-        times.delete(old);
-        this.#storage.remove(prefix + old);
-      }
-    } else {
-      this.#storage.remove(prefix + id);
-    }
-    return [...times.keys()];
   }
 }

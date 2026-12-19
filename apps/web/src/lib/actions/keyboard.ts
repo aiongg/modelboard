@@ -1,5 +1,3 @@
-import type { Attachment } from 'svelte/attachments';
-
 /** True when keystrokes on `target` belong to text editing, so board shortcuts must not fire. */
 export const isEditableTarget = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement &&
@@ -20,25 +18,9 @@ export const isActivatable = (target: EventTarget | null): boolean =>
 export const isMacPlatform = (): boolean =>
   /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
 
-const OPEN_FIELD = 'modelboard:open-field';
-
-/**
- * For an element marked `data-primary-field` that is not a text field itself (a note not being
- * edited): `open` shows the field when Enter asks for it.
- */
-export const opensField =
-  (open: () => void): Attachment<HTMLElement> =>
-  (node) => {
-    node.addEventListener(OPEN_FIELD, open);
-    return () => {
-      node.removeEventListener(OPEN_FIELD, open);
-    };
-  };
-
 /**
  * Focuses the text field of the item shown full screen, else of the active board window: the
- * element marked `data-primary-field`, or the field it opens (`opensField`). False when there
- * is none.
+ * element marked `data-primary-field`. False when there is none.
  */
 export const focusActiveField = (): boolean => {
   const root =
@@ -47,7 +29,6 @@ export const focusActiveField = (): boolean => {
   const field = root?.querySelector<HTMLElement>('[data-primary-field]');
   if (!field) return false;
   if (isEditableTarget(field)) field.focus();
-  else field.dispatchEvent(new Event(OPEN_FIELD));
   return true;
 };
 

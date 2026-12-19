@@ -35,7 +35,6 @@
   } from '@modelboard/shared';
   import { tick, untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
-  import StickyNote from '../components/molecules/StickyNote.svelte';
   import ContextRail from '../components/organisms/ContextRail.svelte';
   import RailFile from '../components/organisms/RailFile.svelte';
   import TaskAccountSwitchForm from '../components/organisms/TaskAccountSwitchForm.svelte';
@@ -58,7 +57,6 @@
   import { splitNoteTitle } from '../lib/core/noteTitle.ts';
   import {
     earlierVersions,
-    noteItemCount,
     railItems,
     splitSubTasks,
     subTaskRows,
@@ -75,7 +73,6 @@
     getAgentsStore,
     getBoardSlotsStore,
     getBoardStores,
-    getDevicePrefsStore,
     getDiffStores,
     getFilesStores,
     getGithubStore,
@@ -115,10 +112,6 @@
     onLarge: (card: MockupItem | NoteItem) => void;
     /** A card shows large over the task view; the rail waits for it to close. */
     largeOpen?: boolean;
-    /** A pinned note to scroll to and highlight once the overview shows it, e.g. from the chat. */
-    focusNote?: ItemId | null;
-    /** `focusNote` was shown. */
-    onFocused?: (() => void) | undefined;
     /** The owner closed the task from here; its own page takes a phone back. */
     onClosed?: (() => void) | undefined;
     /** Small screens: leaves the rail for the chat. */
@@ -133,8 +126,6 @@
     shownChat,
     onLarge,
     largeOpen = false,
-    focusNote = null,
-    onFocused,
     onClosed,
     onGoToMessage,
     compact = false,
@@ -179,7 +170,6 @@
   const diffStores = getDiffStores();
   const github = getGithubStore();
   const router = getRouter();
-  const devicePrefs = getDevicePrefsStore();
   const slots = getBoardSlotsStore();
   const settings = getSettingsStore();
   const offline = offlineNote(getMachinesStore());
@@ -260,11 +250,8 @@
       brief: card.id === briefId || otherBrief,
       who: author === null ? 'You' : sessionName(author),
       when: formatAge(now - Date.parse(card.updatedAt)),
-      full: devicePrefs.noteFull.includes(card.id),
       color: card.data.color,
       pinned: card.pinned,
-      onChat: card.data.onChat === true,
-      items: noteItemCount(splitNoteTitle(card.data.text).body),
       edit: card.id === newNoteId,
       locked:
         otherBrief || (card.id === briefId && startedAt !== null && card.createdAt <= startedAt),
@@ -326,17 +313,15 @@
     open: task?.lifecycle === 'open',
     subTasks: split.open.map(taskRow),
     doneSubTasks: split.done.map(taskRow),
-    items: railItems(cards)
-      .filter(({ card }) => !(card.kind === 'note' && card.pinned))
-      .map(({ card, version }) => ({
-        id: card.id,
-        kind: card.kind,
-        title: itemLabel(card).title,
-        age: formatAge(now - Date.parse(card.createdAt)),
-        version,
-        image: rowImage(card),
-        color: card.kind === 'note' ? card.data.color : undefined,
-      })),
+    items: railItems(cards).map(({ card, version }) => ({
+      id: card.id,
+      kind: card.kind,
+      title: itemLabel(card).title,
+      age: formatAge(now - Date.parse(card.createdAt)),
+      version,
+      image: rowImage(card),
+      color: card.kind === 'note' ? card.data.color : undefined,
+    })),
     chats: sessions
       .filter((s) => s.closedAt === null)
       .sort(byActivity)
@@ -419,9 +404,6 @@
       }
       briefBefore = null;
     },
-    onNoteFull: (id: ItemId, full: boolean) => {
-      devicePrefs.setNoteFull(id, full);
-    },
     onNoteColor: (id: ItemId, color: NoteColor) => {
       const card = cardOf(id);
       tasks.setNoteData(card ? homeOf(card) : taskId, id, { color });
@@ -429,10 +411,6 @@
     onNotePin: (id: ItemId, pinned: boolean) => {
       const card = cardOf(id);
       tasks.pinCard(card ? homeOf(card) : taskId, id, pinned);
-    },
-    onNoteChat: (id: ItemId, shown: boolean) => {
-      const card = cardOf(id);
-      tasks.setNoteData(card ? homeOf(card) : taskId, id, { onChat: shown });
     },
     onNoteLarge: (card: NoteItem) => {
       onLarge(card);
@@ -443,11 +421,6 @@
     },
   };
 
-  /** The task's pinned notes, shown open at the top of the overview, newest first. */
-  const pinnedNotes = $derived(
-    railItems(cards).flatMap(({ card }) => (card.kind === 'note' && card.pinned ? [card] : [])),
-  );
-
   // A note deleted while open here (or in the large view over it) takes the rail back.
   $effect(() => {
     const target = current;
@@ -455,31 +428,6 @@
       untrack(() => {
         nav.back();
       });
-  });
-
-  /** The pinned note highlighted after the chat's strip led to it. */
-  let flashId = $state<ItemId | null>(null);
-
-  $effect(() => {
-    const id = focusNote;
-    if (id === null || current !== null || !pinnedNotes.some((n) => n.id === id)) return;
-    untrack(() => {
-      document
-        .querySelector(`.pinned-notes [data-note="${id}"]`)
-        ?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-      flashId = id;
-      onFocused?.();
-    });
-  });
-
-  $effect(() => {
-    if (flashId === null) return;
-    const timer = setTimeout(() => {
-      flashId = null;
-    }, 1600);
-    return () => {
-      clearTimeout(timer);
-    };
   });
 
   // What opened targets need from the project.
@@ -603,7 +551,7 @@
     }
   }
 
-  /** The ⋯ menu of an opened card: a reference to the whole of it. Notes are quoted by text. */
+  /** The ⋯ menu of an opened card: a reference to the whole of it. Notes have their own menu. */
   const contentRows = $derived.by((): MenuRow[] => {
     if (current?.kind !== 'card' || !onQuote) return [];
     const card = cardOf(current.cardId);
@@ -943,48 +891,6 @@
   />
 {/snippet}
 
-{#snippet pinnedNoteList()}
-  {#if pinnedNotes.length > 0}
-    {@const ctx = noteActions}
-    <div class="pinned-notes">
-      {#each pinnedNotes as card (card.id)}
-        {@const note = noteView(card)}
-        <StickyNote
-          {note}
-          {compact}
-          flash={flashId === card.id}
-          onTextChange={(text: string) => {
-            ctx.onNoteText(card.id, text);
-          }}
-          onTextCommit={() => {
-            ctx.onNoteCommit(card.id);
-          }}
-          onFull={(full: boolean) => {
-            ctx.onNoteFull(card.id, full);
-          }}
-          onColor={(color: NoteColor) => {
-            ctx.onNoteColor(card.id, color);
-          }}
-          onPin={(pinned: boolean) => {
-            ctx.onNotePin(card.id, pinned);
-          }}
-          onChat={(shown: boolean) => {
-            ctx.onNoteChat(card.id, shown);
-          }}
-          onOpenLarge={() => {
-            ctx.onNoteLarge(card);
-          }}
-          onDelete={note.brief
-            ? undefined
-            : () => {
-                ctx.onNoteDelete(card);
-              }}
-        />
-      {/each}
-    </div>
-  {/if}
-{/snippet}
-
 {#if current?.kind === 'task'}
   <SubTaskRail taskId={current.taskId} onBack={nav.back} {onLarge} {compact} />
 {:else}
@@ -992,7 +898,6 @@
     {view}
     {actions}
     {taskRows}
-    pinnedNotes={pinnedNoteList}
     content={current ? content : undefined}
     contentTitle={current ? targetTitle(current) : ''}
     {contentRows}
@@ -1004,12 +909,6 @@
 {/if}
 
 <style>
-  .pinned-notes {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-  }
-
   .home-line {
     flex: none;
     overflow: hidden;
