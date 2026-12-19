@@ -370,6 +370,14 @@
     border-bottom: 1px solid var(--color-border);
   }
 
+  /* With the keyboard up, the rows scroll so the composer keeps its room. Only then: on a wide
+     screen the pickers' popovers hang below the rows, and a scroller would clip them. */
+  :global([data-keyboard]) .where {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
   .slot {
     position: relative;
     display: block;
@@ -529,8 +537,12 @@
     line-height: 18px;
   }
 
+  /* Gives up height to the composer's field when the screen is short. */
   .footer {
-    flex: none;
+    display: flex;
+    flex: 0 1 auto;
+    flex-direction: column;
+    min-height: 0;
     padding: var(--space-2) var(--space-3) var(--keyboard-safe-bottom, 0px);
     border-top: 1px solid var(--color-border);
     background: var(--color-surface);
