@@ -21,6 +21,8 @@ import {
   type CloseTaskInput,
   type FeedAgent,
   type ItemId,
+  type NoteData,
+  type NoteItem,
   type ProjectId,
   type StartTaskSessionInput,
   type Task,
@@ -35,7 +37,7 @@ import {
   type Timestamp,
   type UpdateTaskPatch,
 } from '@modelboard/shared';
-import { SvelteMap } from 'svelte/reactivity';
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { nowTimestamp } from '../core/clock.ts';
 import type { Loadable } from '../core/loadable.ts';
 import { NOT_LOADED } from '../core/loadable.ts';
@@ -303,6 +305,53 @@ export class TasksStore {
     const input = { id: itemId, kind: 'note' as const, taskId, data: { text: '' } };
     this.#cardWrite(taskId, { kind: 'createItem', itemId, boardId, input }, 0);
     return itemId;
+  }
+
+  /** The owner changed a note's colour or whether it shows on the chat. */
+  setNoteData(
+    taskId: TaskId,
+    cardId: ItemId,
+    data: Partial<Pick<NoteData, 'color' | 'onChat'>>,
+  ): void {
+    this.#cardWrite(taskId, { kind: 'updateItem', itemId: cardId, patch: { data } }, 0);
+  }
+
+  /** Pins a card to the top of its task's panel, or unpins it. */
+  pinCard(taskId: TaskId, cardId: ItemId, pinned: boolean): void {
+    this.#cardWrite(taskId, { kind: 'updateItem', itemId: cardId, patch: { pinned } }, 0);
+  }
+
+  /** Notes deleted on this page and not put back; a view showing one leaves it. */
+  readonly #deletedNotes = new SvelteSet<ItemId>();
+
+  deletedHere(cardId: ItemId): boolean {
+    return this.#deletedNotes.has(cardId);
+  }
+
+  /** Deletes a note card at once and shows "Deleted <label> · Undo", which puts it back. */
+  deleteNote(taskId: TaskId, card: NoteItem, label: string): void {
+    this.#cardWrite(taskId, { kind: 'deleteItem', itemId: card.id }, 0);
+    this.#deletedNotes.add(card.id);
+    this.#show({
+      text: `Deleted ${label}`,
+      undo: () => {
+        this.#deletedNotes.delete(card.id);
+        const input = {
+          id: card.id,
+          kind: 'note' as const,
+          taskId: card.taskId ?? taskId,
+          pinned: card.pinned,
+          sourceSessionId: card.sourceSessionId,
+          supersedesId: card.supersedesId,
+          data: card.data,
+        };
+        this.#cardWrite(
+          taskId,
+          { kind: 'createItem', itemId: card.id, boardId: card.boardId, input },
+          0,
+        );
+      },
+    });
   }
 
   #cardWrite(taskId: TaskId, op: Parameters<SaveQueue['enqueue']>[0], debounceMs: number): void {

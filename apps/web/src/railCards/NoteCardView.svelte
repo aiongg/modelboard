@@ -1,6 +1,6 @@
 <script lang="ts">
-  import type { NoteItem } from '@modelboard/shared';
-  import RailNote from '../components/molecules/RailNote.svelte';
+  import type { NoteColor, NoteItem } from '@modelboard/shared';
+  import StickyNote from '../components/molecules/StickyNote.svelte';
   import type { RailCardProps } from './types.ts';
 
   let { card, ctx }: RailCardProps<NoteItem> = $props();
@@ -8,9 +8,10 @@
 </script>
 
 <div class="body">
-  <RailNote
+  <StickyNote
     {note}
     editing={!note.locked && (card.data.text === '' || note.edit)}
+    compact={ctx.compact}
     onTextChange={(text: string) => {
       ctx.onNoteText(card.id, text);
     }}
@@ -20,9 +21,23 @@
     onFull={(full: boolean) => {
       ctx.onNoteFull(card.id, full);
     }}
-    onFolded={(folded: boolean) => {
-      ctx.onNoteFolded(card.id, folded);
+    onColor={(color: NoteColor) => {
+      ctx.onNoteColor(card.id, color);
     }}
+    onPin={(pinned: boolean) => {
+      ctx.onNotePin(card.id, pinned);
+    }}
+    onChat={(shown: boolean) => {
+      ctx.onNoteChat(card.id, shown);
+    }}
+    onOpenLarge={() => {
+      ctx.onNoteLarge(card);
+    }}
+    onDelete={note.brief
+      ? undefined
+      : () => {
+          ctx.onNoteDelete(card);
+        }}
   />
 </div>
 

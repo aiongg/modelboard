@@ -1,6 +1,11 @@
 <script lang="ts">
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
-  import { taskPath as taskPathOf, type MockupItem, type TaskId } from '@modelboard/shared';
+  import {
+    taskPath as taskPathOf,
+    type MockupItem,
+    type NoteItem,
+    type TaskId,
+  } from '@modelboard/shared';
   import IconButton from '../components/atoms/IconButton.svelte';
   import ProjectKey from '../components/atoms/ProjectKey.svelte';
   import TaskTree from '../components/molecules/TaskTree.svelte';
@@ -16,12 +21,12 @@
   interface Props {
     taskId: TaskId;
     onBack: () => void;
-    /** Shows a mockup card large over the task view. */
-    onMockup: (card: MockupItem) => void;
+    /** Shows a mockup or note card large over the task view. */
+    onLarge: (card: MockupItem | NoteItem) => void;
     compact?: boolean;
   }
 
-  let { taskId, onBack, onMockup, compact = false }: Props = $props();
+  let { taskId, onBack, onLarge, compact = false }: Props = $props();
 
   const tasks = getTasksStore();
   const projects = getProjectsStore();
@@ -31,7 +36,7 @@
     new RailNav(() => undefined),
     (id) => tasks.detail(taskId)?.cards.find((c) => c.id === id),
     (card) => {
-      onMockup(card);
+      onLarge(card);
     },
   );
 
@@ -84,7 +89,7 @@
   </div>
   <div class="body">
     {#key taskId}
-      <TaskRail {taskId} {nav} shownChat={null} {onMockup} {compact} />
+      <TaskRail {taskId} {nav} shownChat={null} {onLarge} {compact} />
     {/key}
   </div>
 </div>

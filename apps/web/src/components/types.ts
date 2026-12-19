@@ -32,6 +32,7 @@ import type {
   ProjectColor,
   ProjectId,
   ItemKind,
+  NoteColor,
   TaskId,
   TaskStatus,
 } from '@modelboard/shared';
@@ -682,12 +683,17 @@ export interface RailNoteView {
   readonly brief: boolean;
   /** Who changed it last: "You", a chat's title. */
   readonly who: string;
-  /** "3 h ago". */
+  /** "2h". */
   readonly when: string;
   /** Shown in full rather than as a short preview. */
   readonly full: boolean;
-  /** Folded to its header line. */
-  readonly folded: boolean;
+  readonly color: NoteColor;
+  /** Sits open at the top of the task's panel. */
+  readonly pinned: boolean;
+  /** Shows as a strip at the top of the task's chat. */
+  readonly onChat: boolean;
+  /** Top-level list items, else `###` headings; 0: neither. */
+  readonly items: number;
   /** Opens in the editor, e.g. a note just added. */
   readonly edit: boolean;
   /** Read-only: the brief, once the task's first session started from it. */
@@ -719,6 +725,8 @@ export interface RailCardRow {
   readonly version: number;
   /** The picture an image card or image file shows in its row; absent for other cards. */
   readonly image?: string | undefined;
+  /** A note's colour, shown as a swatch in place of the kind's icon. */
+  readonly color?: NoteColor | undefined;
 }
 
 /** A chat of the task in the rail's Chats list. */
@@ -764,7 +772,7 @@ export interface ContextRailView {
   readonly chats: readonly RailChatRow[];
   /** Chats that handed off or were closed, latest first. */
   readonly closedChats: readonly RailChatRow[];
-  /** Every note and card of the task, titles only. */
+  /** Every note and card of the task, titles only, but pinned notes, which show at the top. */
   readonly items: readonly RailCardRow[];
   /** The task's cards and sessions have not been read yet. */
   readonly loading: boolean;
