@@ -5,6 +5,7 @@ import {
   type BoardSlot,
   type BoardSlotRef,
 } from '@modelboard/shared';
+import { nowTimestamp } from '../core/clock.ts';
 import { firstEmptySlot, withSlotWrites } from '../core/taskWrites.ts';
 import { errorMessage } from '../ports/errors.ts';
 import type { BoardSlotGateway } from '../ports/taskGateway.ts';
@@ -54,6 +55,11 @@ export class BoardSlotsStore {
     return this.slotOf(ref) !== null;
   }
 
+  /** When `ref` was last pinned or moved; null when not pinned or not known. */
+  pinnedAtOf(ref: BoardSlotRef): string | null {
+    return this.slots.find((s) => sameSlotRef(s.ref, ref))?.pinnedAt ?? null;
+  }
+
   /**
    * Puts `ref` at `index` (see shared `placeOnBoard`); false, changing nothing, when the board
    * is full.
@@ -61,7 +67,7 @@ export class BoardSlotsStore {
   place(ref: BoardSlotRef, index: number): boolean {
     if (index < 0 || index >= BOARD_SLOTS_MAX || !placeOnBoard(this.slots, ref, index))
       return false;
-    this.#writes.push({ kind: 'place', ref, index });
+    this.#writes.push({ kind: 'place', ref, index, at: nowTimestamp() });
     return true;
   }
 
@@ -72,5 +78,18 @@ export class BoardSlotsStore {
 
   remove(ref: BoardSlotRef): void {
     this.#writes.push({ kind: 'remove', ref });
+  }
+
+  /** Unpins all of `refs` in one write; returns their slots as they were, for `restore`. */
+  removeMany(refs: readonly BoardSlotRef[]): BoardSlot[] {
+    const removed = this.slots.filter((s) => refs.some((r) => sameSlotRef(s.ref, r)));
+    if (removed.length > 0)
+      this.#writes.push({ kind: 'removeMany', refs: removed.map((s) => s.ref) });
+    return removed;
+  }
+
+  /** Puts `slots` back where they were, with their times. */
+  restore(slots: readonly BoardSlot[]): void {
+    if (slots.length > 0) this.#writes.push({ kind: 'restore', slots });
   }
 }

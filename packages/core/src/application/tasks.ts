@@ -1159,7 +1159,7 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
           const pinned = slots.some((s) => isTask(s, target.id));
           const board = slots.flatMap((s): BoardSlot[] => {
             if (!isTask(s, source.id)) return [s];
-            return pinned ? [] : [{ index: s.index, ref: { kind: 'task', id: target.id } }];
+            return pinned ? [] : [{ ...s, ref: { kind: 'task', id: target.id } }];
           });
           await r.boardSlots.replaceAll(board);
           out.push({ board: { type: 'board.slots', slots: board } });

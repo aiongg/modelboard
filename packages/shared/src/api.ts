@@ -11,7 +11,7 @@ import {
 import { AgentEntry } from './agent-entry.ts';
 import { Board } from './board.ts';
 import { BoardItem, NOTE_TEXT_MAX } from './board-item.ts';
-import { BoardSlot, BoardSlotRef, SlotIndex } from './board-slots.ts';
+import { BOARD_SLOTS_MAX, BoardSlot, BoardSlotRef, SlotIndex } from './board-slots.ts';
 import { TaskCatchup, TaskCatchupHead } from './catchup.ts';
 import { FolderOp, FolderTree } from './project-folders.ts';
 import { DirEntry, DirName, FileEntry, ProjectFilePath } from './fs.ts';
@@ -202,6 +202,8 @@ export const apiPaths = {
   boardSlots: () => '/api/board/slots',
   boardSlotsPlace: () => '/api/board/slots/place',
   boardSlotsRemove: () => '/api/board/slots/remove',
+  boardSlotsRemoveMany: () => '/api/board/slots/remove-many',
+  boardSlotsRestore: () => '/api/board/slots/restore',
   boardEvents: () => '/api/board/events',
   projectFolders: () => '/api/project-folders',
   projectFoldersOps: () => '/api/project-folders/ops',
@@ -1059,6 +1061,19 @@ export type PlaceOnBoardInput = z.infer<typeof PlaceOnBoardInput>;
 /** POST /api/board/slots/remove; succeeds when the item is not on the board. */
 export const RemoveFromBoardInput = z.object({ ref: BoardSlotRef });
 export type RemoveFromBoardInput = z.infer<typeof RemoveFromBoardInput>;
+
+/** POST /api/board/slots/remove-many: unpins them all at once; ones not on the board are skipped. */
+export const RemoveManyFromBoardInput = z.object({
+  refs: z.array(BoardSlotRef).max(BOARD_SLOTS_MAX),
+});
+export type RemoveManyFromBoardInput = z.infer<typeof RemoveManyFromBoardInput>;
+
+/**
+ * POST /api/board/slots/restore: puts slots back as they were (see `restoreOnBoard`), for Undo
+ * of remove-many. A closed or deleted task or chat is skipped.
+ */
+export const RestoreOnBoardInput = z.object({ slots: z.array(BoardSlot).max(BOARD_SLOTS_MAX) });
+export type RestoreOnBoardInput = z.infer<typeof RestoreOnBoardInput>;
 
 /** GET /api/project-folders, and the result of an op. */
 export const FolderTreeResponse = z.object({ tree: FolderTree });

@@ -146,6 +146,11 @@ export class TaskNavViews {
     ).map((r) => r.view);
   }
 
+  /** When the item was last pinned or moved; null when not pinned or not known. */
+  pinnedAtOf(ref: BoardSlotRef): string | null {
+    return this.#slots.pinnedAtOf(ref);
+  }
+
   /** Open chats and top-level tasks by project, latest activity first. */
   itemsByProject(listed: readonly Listed[]): Map<ProjectId, NavItemView[]> {
     const byProject = new Map<ProjectId, NavItemView[]>();

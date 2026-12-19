@@ -377,6 +377,7 @@ describe('closing rules', () => {
     const board = makeBoardSlotUseCases({
       repos: t.deps.repos,
       tx: t.deps.tx,
+      clock: t.deps.clock,
       events: { publishBoard: () => undefined },
     });
     const ref = { kind: 'task' as const, id: task.id };
@@ -438,6 +439,7 @@ describe('merging tasks', () => {
     const board = makeBoardSlotUseCases({
       repos: t.deps.repos,
       tx: t.deps.tx,
+      clock: t.deps.clock,
       events: { publishBoard: () => undefined },
     });
     await board.place({ kind: 'task', id: source.id }, 2);
@@ -479,7 +481,9 @@ describe('merging tasks', () => {
         [target.id, sourceWaitsOn.id],
       ].sort(),
     );
-    expect(await board.listSlots()).toEqual([{ index: 2, ref: { kind: 'task', id: target.id } }]);
+    expect(await board.listSlots()).toMatchObject([
+      { index: 2, ref: { kind: 'task', id: target.id } },
+    ]);
     expect(published).toContainEqual({ type: 'task.upserted', task: merged });
     const movedSession = published.find((e) => e.type === 'agent.upserted' && e.agent.id === old);
     expect(movedSession).toMatchObject({ agent: { taskId: target.id } });
@@ -669,6 +673,7 @@ describe('the review fixes', () => {
     const board = makeBoardSlotUseCases({
       repos: t.deps.repos,
       tx: t.deps.tx,
+      clock: t.deps.clock,
       events: { publishBoard: () => undefined },
     });
     await expect(board.place({ kind: 'chat', id: stranger }, 0)).rejects.toThrow(
@@ -682,13 +687,14 @@ describe('the review fixes', () => {
     const board = makeBoardSlotUseCases({
       repos: t.deps.repos,
       tx: t.deps.tx,
+      clock: t.deps.clock,
       events: { publishBoard: () => undefined },
     });
     await board.place({ kind: 'chat', id: chatId }, 3);
     boardPublished.length = 0;
     await useCases.taskSessions.adopt(chatId, task.id, null);
-    const slots = [{ index: 3, ref: { kind: 'task', id: task.id } }];
-    expect(await board.listSlots()).toEqual(slots);
+    const slots = await board.listSlots();
+    expect(slots).toMatchObject([{ index: 3, ref: { kind: 'task', id: task.id } }]);
     expect(boardPublished).toEqual([{ type: 'board.slots', slots }]);
   });
 

@@ -625,7 +625,7 @@ export const makeTaskSessionUseCases = ({
           const hasTask = current.some((s) => s.ref.kind === 'task' && s.ref.id === id);
           slots = current.flatMap((s): BoardSlot[] => {
             if (s.ref.kind !== 'chat' || s.ref.id !== agentId) return [s];
-            return hasTask ? [] : [{ index: s.index, ref: { kind: 'task', id } }];
+            return hasTask ? [] : [{ ...s, ref: { kind: 'task', id } }];
           });
           await r.boardSlots.replaceAll(slots);
         }

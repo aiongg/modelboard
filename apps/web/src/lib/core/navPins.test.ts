@@ -10,7 +10,7 @@ import { insertAt, navPinWrite, type NavPinDrop } from './navPins.ts';
 
 const ref = (name: string): BoardSlotRef => ({ kind: 'task', id: name as TaskId });
 const board = (layout: Record<string, number>): BoardSlot[] =>
-  Object.entries(layout).map(([name, index]) => ({ index, ref: ref(name) }));
+  Object.entries(layout).map(([name, index]) => ({ index, ref: ref(name), pinnedAt: null }));
 const names = (slots: readonly BoardSlot[]) => slots.map((s) => s.ref.id);
 
 /** Drops `name` on the board as the nav would, the nav showing only `shown`. */

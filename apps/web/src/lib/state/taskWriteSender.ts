@@ -84,6 +84,12 @@ export const taskWriteSender =
       case 'remove':
         answers.slots(await board.remove(write.ref));
         return;
+      case 'removeMany':
+        answers.slots(await board.removeMany(write.refs));
+        return;
+      case 'restore':
+        answers.slots(await board.restore(write.slots));
+        return;
       case 'folderOp':
         answers.folders(await folders.apply(write.op));
         return;
