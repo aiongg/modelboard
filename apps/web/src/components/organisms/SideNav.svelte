@@ -197,6 +197,7 @@
 {#snippet row(item: NavItemView, pin = false)}
   <NavItemRow
     {item}
+    inPins={pin}
     current={item.id === currentId}
     landed={pin && landed.has(item.id)}
     onSelect={() => {
