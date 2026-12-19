@@ -38,6 +38,7 @@ import * as pickupTaskSessions from './0036_pickup_task_sessions.ts';
 import * as dropLimitNotes from './0037_drop_limit_notes.ts';
 import * as defaultTaskTitles from './0038_default_task_titles.ts';
 import * as boardSlotPinnedAt from './0039_board_slot_pinned_at.ts';
+import * as taskSessionConfig from './0040_task_session_config.ts';
 
 /**
  * SQLite's migrations. Static record: the production build is bundled, so migrations cannot be read
@@ -84,4 +85,5 @@ export const migrations: Record<string, Migration> = {
   '0037_drop_limit_notes': dropLimitNotes,
   '0038_default_task_titles': defaultTaskTitles,
   '0039_board_slot_pinned_at': boardSlotPinnedAt,
+  '0040_task_session_config': taskSessionConfig,
 };

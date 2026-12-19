@@ -34,6 +34,7 @@ import type { HostToolDeps } from '../src/tools/index.ts';
 import { PeerRateLimit } from '../src/tools/peer-rate-limit.ts';
 import { quotedAgentMessage, quotedOwnerMessage } from '../src/tools/peer-text.ts';
 import { startTaskSession } from '../src/tools/task-binding.ts';
+import { noRunConfig } from './fakes.ts';
 
 let db: ReturnType<typeof createDatabase>['db'];
 let root: string;
@@ -98,6 +99,7 @@ const setup = async () => {
       return Promise.resolve();
     },
     stop: () => Promise.resolve(),
+    ...noRunConfig(),
     peers: {
       agents: useCases.agents,
       machines: () => Promise.resolve([]),

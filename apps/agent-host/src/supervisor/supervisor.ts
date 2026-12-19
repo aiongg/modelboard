@@ -2,6 +2,7 @@ import { chmodSync, mkdirSync, readdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { NotFoundError } from '@modelboard/core';
 import type {
+  AgentUseCases,
   BoardOperations,
   Clock,
   Repositories,
@@ -43,11 +44,14 @@ import type {
   ProjectEvent,
   ProjectId,
   Agent,
+  ModelOption,
   Task,
   TaskId,
   Timestamp,
 } from '@modelboard/shared';
 import type { Logger } from 'pino';
+import { RunConfigChanges } from './run-config.ts';
+import type { RunConfigPatch } from './run-config.ts';
 import type { BrokerNames } from './broker-names.ts';
 import type { HostEventBus } from '../link/event-bus.ts';
 import { LinkError } from '../link/http.ts';
@@ -124,6 +128,10 @@ export interface SupervisorDeps {
   onHandoff?: HandoffHook;
   /** What the agent tools that reach other agents read. */
   peers: PeerDirectory;
+  /** Writes an agent's model and effort (`task_update`). */
+  agents: Pick<AgentUseCases, 'updateAgent'>;
+  /** The models offered on the computer that runs a project's agents: null, this one. */
+  models: (machineId: string | null) => Promise<ModelOption[]>;
   scheduler: SlotScheduler;
   /** Turn slots of the runner-mode machines' agents, one scheduler per machine. */
   machineSlots?: MachineSlots;
@@ -193,9 +201,14 @@ export class WorkerSupervisor implements LinkCommands {
   /** Per worker of an earlier release, its agent events in order while their task fields load. */
   readonly #filling = new Map<AgentId, Promise<void>>();
   #closed = false;
+  readonly #runConfig: RunConfigChanges;
 
   constructor(deps: SupervisorDeps) {
     this.#d = deps;
+    this.#runConfig = new RunConfigChanges({
+      ...deps,
+      reloadConfig: (agentId, input) => this.reloadConfig(agentId, input),
+    });
   }
 
   /** The protocol version of the agent's connected worker; null when it has none. */
@@ -298,6 +311,7 @@ export class WorkerSupervisor implements LinkCommands {
   /** Disconnects from the workers without stopping them. */
   close(): void {
     this.#closed = true;
+    this.#runConfig.close();
     for (const link of this.#links.values()) link.close();
     this.#links.clear();
     this.#d.scheduler.close();
@@ -437,6 +451,11 @@ export class WorkerSupervisor implements LinkCommands {
 
   async stop(agentId: AgentId): Promise<void> {
     await this.#forward(agentId, workerPaths.stop());
+  }
+
+  /** `RunConfigChanges.change`: from the next turn on, with the chat's line about it. */
+  changeRunConfig(agentId: AgentId, patch: RunConfigPatch): Promise<boolean> {
+    return this.#runConfig.change(agentId, patch);
   }
 
   /**
@@ -860,7 +879,7 @@ export class WorkerSupervisor implements LinkCommands {
     hops: number,
   ): Promise<void> {
     const { logger, spawnAgents, board, peers, repos, tasks, taskSessions, clock } = this.#d;
-    const { onHandoff } = this.#d;
+    const { onHandoff, models } = this.#d;
     if (name === OPEN_SUBTASK_TOOL) {
       const key = await openSubtaskKey(repos, logger, link.agentId);
       await this.#returnTool(link, callId, { text: key ?? '' });
@@ -890,6 +909,8 @@ export class WorkerSupervisor implements LinkCommands {
         onHandoff,
         sendMessage: (id, input) => this.sendMessage(id, input),
         stop: (id) => this.stop(id),
+        models,
+        changeRunConfig: (id, patch) => this.changeRunConfig(id, patch),
       },
       link.agentId,
       hops,

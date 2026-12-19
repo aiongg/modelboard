@@ -62,6 +62,8 @@ const task = (id: TaskId, parentId: TaskId | null, rank: number, byAgent = false
   state: '',
   lifecycle: 'open',
   startWhenReady: false,
+  sessionModel: null,
+  sessionEffort: null,
   ownerReview: false,
   priority: null,
   starred: false,

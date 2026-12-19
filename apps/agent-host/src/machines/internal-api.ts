@@ -1,8 +1,15 @@
 import { readFile } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
 import { request } from 'node:http';
-import { InternalMachinesResponse, internalApiPaths } from '@modelboard/shared';
-import type { InternalMachine } from '@modelboard/shared';
+import {
+  apiPaths,
+  FALLBACK_MODELS,
+  InternalMachinesResponse,
+  internalApiPaths,
+  ListModelsResponse,
+} from '@modelboard/shared';
+import type { InternalMachine, ModelOption } from '@modelboard/shared';
+import type { Logger } from 'pino';
 
 /** The hub server's internal routes (`internalApiPaths`), as the hub's host calls them. */
 export interface InternalApi {
@@ -66,3 +73,23 @@ export const internalApiClient = (files: { socket: string; secret: string }): In
     return res.statusCode ?? 500;
   },
 });
+
+const MACHINE_MODELS_TIMEOUT_MS = 10_000;
+
+/** The models a machine offers, as its model picker lists them; the fallback list while it is out of reach. */
+export const machineModels = async (
+  api: Pick<InternalApi, 'open'>,
+  machineId: string,
+  logger: Logger,
+): Promise<ModelOption[]> => {
+  try {
+    const signal = AbortSignal.timeout(MACHINE_MODELS_TIMEOUT_MS);
+    const res = await api.open(machineId, apiPaths.models(), signal);
+    const text = await readAll(res);
+    if (res.statusCode !== 200) throw new Error(`Status ${String(res.statusCode)}`);
+    return ListModelsResponse.parse(JSON.parse(text)).models;
+  } catch (err) {
+    logger.warn({ err, machineId }, 'listing a machine’s models failed; using the fallback list');
+    return [...FALLBACK_MODELS];
+  }
+};

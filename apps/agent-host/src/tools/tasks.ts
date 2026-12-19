@@ -93,8 +93,8 @@ const NewTask = z.strictObject(
         'now: start a session now; when_ready: once its dependencies are done; no (default): a to-do',
       ),
     role: SessionRole.optional().describe('Label for its session, such as implementer or reviewer'),
-    model: ModelId.optional().describe('Model alias for its session; default yours'),
-    effort: Effort.optional().describe('Effort for its session; default yours'),
+    model: ModelId.optional().describe('Model alias for its first session; default yours'),
+    effort: Effort.optional().describe('Effort for its first session; default yours'),
     ownerReview: z.boolean().optional().describe('The owner reviews closing it'),
   },
   { error: unknownTaskKey },
@@ -245,12 +245,13 @@ export const TASK_SPECS = {
   update: {
     name: TASK_TOOL_NAMES.update,
     description:
-      'Change the title, brief or start of a task below yours, at any depth, or one your task ' +
-      'requested. The brief changes only ' +
+      'Change the title, brief, start, model or effort of a task below yours, at any depth, or ' +
+      'one your task requested. The brief changes only ' +
       'until the task’s first session starts, which starts from it; the brief you send replaces ' +
       `the whole current one, which ${TASK_TOOL_NAMES.read} shows. Once it has started, steer ` +
-      `its session with ${TASK_TOOL_NAMES.message}; the title and start still change. A chat ` +
-      'changes the title of the tasks it created.',
+      `its session with ${TASK_TOOL_NAMES.message}; the title and start still change. The model ` +
+      'and effort are what its first session starts with; once it has started, its session ' +
+      'switches to them at its next turn. A chat changes the title of the tasks it created.',
     inputShape: {
       taskId: TaskIdOrKey.describe('Task id or key (e.g. MB-40.75)'),
       title: TaskTitle.optional(),
@@ -266,6 +267,8 @@ export const TASK_SPECS = {
           'now: start a session now if it has none; when_ready: once its dependencies are ' +
             'done (now, if none is open); no: a to-do',
         ),
+      model: ModelId.optional().describe('Model alias for its session, as for task_create'),
+      effort: Effort.optional().describe('Effort for its session'),
       changeId: TaskEventId.optional().describe('A new UUID of your own makes a retry safe'),
     },
   },
@@ -402,6 +405,48 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
     return own === task.requesterId || (await deps.repos.tasks.ancestorIds(task.id)).includes(own);
   };
 
+  /**
+   * The model and effort `task_update` sets, checked against the models offered where the
+   * task's sessions run, as the owner's picker offers them; else why not. A model that does
+   * not take the current effort gets its default effort, as in the picker.
+   */
+  const checkRunConfig = async (
+    task: Task,
+    live: Agent | undefined,
+    wanted: { model?: ModelId | undefined; effort?: Effort | undefined },
+  ): Promise<{ model?: ModelId; effort?: Effort } | string> => {
+    const project = await deps.repos.projects.findById(task.projectId);
+    const options = await deps.models(project?.machineId ?? null);
+    const current = live
+      ? { model: live.model, effort: live.effort }
+      : { model: task.sessionModel, effort: task.sessionEffort };
+    if (wanted.model !== undefined && !options.some((o) => o.id === wanted.model)) {
+      return (
+        `Model "${wanted.model}" is not offered where this task’s sessions run. ` +
+        `Offered: ${options.map((o) => o.id).join(', ')}.`
+      );
+    }
+    const modelId = wanted.model ?? current.model;
+    const option = options.find((o) => o.id === modelId);
+    let effort = wanted.effort;
+    if (option && effort !== undefined && !option.efforts.includes(effort)) {
+      return `Model "${option.id}" takes effort ${option.efforts.join(', ')}, not ${effort}.`;
+    }
+    if (
+      option &&
+      effort === undefined &&
+      wanted.model !== undefined &&
+      current.effort !== null &&
+      !option.efforts.includes(current.effort)
+    ) {
+      effort = option.defaultEffort;
+    }
+    return {
+      ...(wanted.model !== undefined && { model: wanted.model }),
+      ...(effort !== undefined && { effort }),
+    };
+  };
+
   const hasOpenDependency = async (taskId: TaskId): Promise<boolean> => {
     const edges = await deps.repos.taskDependencies.listByTasks([taskId]);
     const targets = await deps.repos.tasks.findByIds(edges.map((d) => d.dependsOnId));
@@ -446,6 +491,8 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
           parentId,
           dependsOn,
           startWhenReady: start === 'when_ready',
+          ...(spec.model !== undefined && { sessionModel: spec.model }),
+          ...(spec.effort !== undefined && { sessionEffort: spec.effort }),
           ...(spec.ownerReview !== undefined && { ownerReview: spec.ownerReview }),
         },
         agentId,
@@ -747,12 +794,13 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
     }),
     defineHostTool({
       ...TASK_SPECS.update,
-      handler: ({ taskId: taskRef, title, brief, start, changeId }) =>
+      handler: ({ taskId: taskRef, title, brief, start, model, effort, changeId }) =>
         answering(async () => {
           const [caller, task] = await Promise.all([binding.caller(), projectTask(taskRef)]);
           const taskId = task.id;
           const chatCreated = caller.taskId === null && task.createdBy === agentId;
-          if (chatCreated && (brief !== undefined || start !== undefined)) {
+          const runConfig = model !== undefined || effort !== undefined;
+          if (chatCreated && (brief !== undefined || start !== undefined || runConfig)) {
             return failed(
               'A chat changes only the title of the tasks it created. Make this chat a task with ' +
                 'task_create({tasks: [...], adopt: true}) to request and steer tasks.',
@@ -764,8 +812,8 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
                 'a chat, the title of the tasks it created.',
             );
           }
-          if (title === undefined && brief === undefined && start === undefined) {
-            return failed('Give a title, a brief or a start.');
+          if (title === undefined && brief === undefined && start === undefined && !runConfig) {
+            return failed('Give a title, a brief, a start, a model or an effort.');
           }
           const sessions = await deps.taskSessions.sessionsOf(taskId);
           if (brief !== undefined && sessions.length > 0) {
@@ -774,25 +822,56 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
                 `what changed with ${TASK_TOOL_NAMES.message}.`,
             );
           }
-          const { changed } = await deps.tasks.changeBrief(
-            taskId,
-            {
-              changeId: changeId ?? newTaskEventId(),
-              ...(title !== undefined && { title }),
-              ...(brief !== undefined && { brief }),
-              ...(start !== undefined && { startWhenReady: start === 'when_ready' }),
-            },
-            agentId,
-            { hops: turnHops },
-          );
           const live = latestSession(sessions);
-          if (live) return ok({ changed, session: live.id });
+          const config = runConfig
+            ? await checkRunConfig(task, live, { model, effort })
+            : undefined;
+          if (typeof config === 'string') return failed(config);
+          const firstConfig = live === undefined ? config : undefined;
+          const { changed } =
+            title === undefined &&
+            brief === undefined &&
+            start === undefined &&
+            firstConfig === undefined
+              ? { changed: false }
+              : await deps.tasks.changeBrief(
+                  taskId,
+                  {
+                    changeId: changeId ?? newTaskEventId(),
+                    ...(title !== undefined && { title }),
+                    ...(brief !== undefined && { brief }),
+                    ...(start !== undefined && { startWhenReady: start === 'when_ready' }),
+                    ...(firstConfig?.model !== undefined && { sessionModel: firstConfig.model }),
+                    ...(firstConfig?.effort !== undefined && {
+                      sessionEffort: firstConfig.effort,
+                    }),
+                  },
+                  agentId,
+                  { hops: turnHops },
+                );
+          if (live) {
+            if (config === undefined) return ok({ changed, session: live.id });
+            const switched = await deps.changeRunConfig(live.id, config);
+            return ok({
+              changed: changed || switched,
+              session: live.id,
+              ...config,
+              applies: switched
+                ? 'Its session switches to them at its next turn.'
+                : 'Its session runs on them already.',
+            });
+          }
+          const firstSession =
+            config === undefined
+              ? {}
+              : { ...config, applies: 'Its first session starts with them.' };
           const ready =
             start === 'now' || (start === 'when_ready' && !(await hasOpenDependency(taskId)));
           if (!ready) {
             return ok({
               changed,
               session: null,
+              ...firstSession,
               next: 'Its first session starts from this brief.',
             });
           }
@@ -802,10 +881,15 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
               effort: caller.effort,
               account: caller.account,
             });
-            return ok({ changed, session: session.id });
+            return ok({ changed, session: session.id, ...firstSession });
           } catch (err) {
             if (err instanceof SessionLimitError) {
-              return ok({ changed, session: null, note: `Not started: ${err.message}.` });
+              return ok({
+                changed,
+                session: null,
+                ...firstSession,
+                note: `Not started: ${err.message}.`,
+              });
             }
             // A concurrent start won; that session starts from the new brief.
             if (!(err instanceof ConflictError)) throw err;

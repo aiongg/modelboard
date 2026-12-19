@@ -137,6 +137,8 @@ const draftTask = (write: Extract<TaskWrite, { kind: 'create' }>): Task => ({
   state: '',
   lifecycle: 'open',
   startWhenReady: write.input.startWhenReady ?? false,
+  sessionModel: write.input.sessionModel ?? null,
+  sessionEffort: write.input.sessionEffort ?? null,
   ownerReview: write.input.ownerReview ?? false,
   priority: write.input.priority ?? null,
   starred: write.input.starred ?? false,

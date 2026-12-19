@@ -27,6 +27,8 @@ import type {
   BoardSlot,
   CloseTaskInput,
   CreateTaskInput,
+  Effort,
+  ModelId,
   ItemId,
   NoteItem,
   OpenAskInput,
@@ -70,6 +72,9 @@ export interface BriefChange {
   title?: string;
   brief?: string;
   startWhenReady?: boolean;
+  /** What the first session starts with; only before it starts. */
+  sessionModel?: ModelId;
+  sessionEffort?: Effort;
 }
 
 /** A journal line, stored in the caller's transaction and added to `out` for publishing. */
@@ -474,6 +479,8 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
           state: '',
           lifecycle: 'open',
           startWhenReady: input.startWhenReady ?? false,
+          sessionModel: input.sessionModel ?? null,
+          sessionEffort: input.sessionEffort ?? null,
           ownerReview: input.ownerReview ?? false,
           priority: input.priority ?? null,
           starred: input.starred ?? false,
@@ -601,7 +608,11 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
           sessionOf(r, actor),
           r.taskEvents.findById(input.changeId),
           briefOf(r, id),
-          input.brief === undefined ? [] : r.agents.listByTasks([id]),
+          input.brief === undefined &&
+          input.sessionModel === undefined &&
+          input.sessionEffort === undefined
+            ? []
+            : r.agents.listByTasks([id]),
           isSession(actor) ? r.tasks.ancestorIds(id) : ([] as TaskId[]),
         ]);
         if (done) {
@@ -615,7 +626,9 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
             session?.taskId === null &&
             existing.createdBy === actor &&
             input.brief === undefined &&
-            input.startWhenReady === undefined;
+            input.startWhenReady === undefined &&
+            input.sessionModel === undefined &&
+            input.sessionEffort === undefined;
           const own = session?.taskId ?? null;
           const steers = own !== null && (own === existing.requesterId || ancestors.includes(own));
           if (!steers && !chatRetitle) {
@@ -628,7 +641,11 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
           }
         }
         if (sessions.length > 0) {
-          throw new InvalidInputError(`Task ${id} has started; its brief no longer changes`);
+          throw new InvalidInputError(
+            input.brief === undefined
+              ? `Task ${id} has started; the model and effort of its first session no longer change`
+              : `Task ${id} has started; its brief no longer changes`,
+          );
         }
         const now = clock.now();
         const title =
@@ -638,12 +655,27 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
           (actor === 'owner' || input.brief !== (current?.data.text ?? ''))
             ? input.brief
             : undefined;
+        const sessionModel =
+          input.sessionModel !== undefined && input.sessionModel !== existing.sessionModel
+            ? input.sessionModel
+            : undefined;
+        const sessionEffort =
+          input.sessionEffort !== undefined && input.sessionEffort !== existing.sessionEffort
+            ? input.sessionEffort
+            : undefined;
         let task = existing;
-        if (title !== undefined || input.startWhenReady !== undefined) {
+        if (
+          title !== undefined ||
+          input.startWhenReady !== undefined ||
+          sessionModel !== undefined ||
+          sessionEffort !== undefined
+        ) {
           task = {
             ...existing,
             ...(title !== undefined && { title }),
             ...(input.startWhenReady !== undefined && { startWhenReady: input.startWhenReady }),
+            ...(sessionModel !== undefined && { sessionModel }),
+            ...(sessionEffort !== undefined && { sessionEffort }),
             updatedAt: now,
           };
           await r.tasks.update(task);
@@ -680,7 +712,11 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
             event: { type: 'card.upserted', item: brief },
           });
         }
-        const changed = title !== undefined || text !== undefined;
+        const changed =
+          title !== undefined ||
+          text !== undefined ||
+          sessionModel !== undefined ||
+          sessionEffort !== undefined;
         if (changed) {
           const event: TaskEvent = {
             id: input.changeId,
@@ -692,6 +728,8 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
               ...context,
               ...(title !== undefined && { title }),
               ...(text !== undefined && { brief: text, briefItemId: brief?.id ?? null }),
+              ...(sessionModel !== undefined && { model: sessionModel }),
+              ...(sessionEffort !== undefined && { effort: sessionEffort }),
             },
           };
           await r.taskEvents.insert(event);
