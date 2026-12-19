@@ -2,23 +2,29 @@
   import {
     AgentId,
     isTaskUnread,
+    noteFirstLine,
     taskKey,
     taskPath as taskPathOf,
     type ItemId,
     type MockupItem,
+    type NoteColor,
+    type NoteItem,
     type TaskId,
   } from '@modelboard/shared';
   import { untrack, type Snippet } from 'svelte';
+  import NoteStrip from '../components/molecules/NoteStrip.svelte';
   import TaskHeader from '../components/organisms/TaskHeader.svelte';
   import TodoStart from '../components/organisms/TodoStart.svelte';
-  import type { NavItemView } from '../components/types.ts';
+  import type { NavItemView, RailNoteView } from '../components/types.ts';
   import { isMacPlatform } from '../lib/actions/keyboard.ts';
   import { nowTimestamp } from '../lib/core/clock.ts';
-  import { formatElapsed } from '../lib/core/usage.ts';
+  import { splitNoteTitle } from '../lib/core/noteTitle.ts';
+  import { formatAge, formatElapsed } from '../lib/core/usage.ts';
   import { toggleSide } from '../lib/core/shellLayout.ts';
   import { resolveBindings } from '../lib/core/shortcuts.ts';
-  import { earlierVersions } from '../lib/core/taskRail.ts';
+  import { chatNote, earlierVersions, noteItemCount } from '../lib/core/taskRail.ts';
   import { mockupOfSearch, withMockup, withoutMockup } from '../lib/routing/mockupRoute.ts';
+  import { railSearch } from '../lib/routing/railRoute.ts';
   import { boardPath, taskChatPath, taskPath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
@@ -34,6 +40,7 @@
   import { newChatDraftKey, todoDraftKey } from '../lib/state/textDrafts.svelte.ts';
   import type { SetPageChrome } from './pageChrome.ts';
   import MockupFull from '../railCards/MockupFull.svelte';
+  import NoteFull from '../railCards/NoteFull.svelte';
   import { PinnedNav } from './pinnedNav.ts';
   import {
     goBack,
@@ -88,19 +95,56 @@
           devicePrefs.setShell(toggleSide(devicePrefs.shell, 'rail', false));
         }),
     (id) => tasks.detail(taskId)?.cards.find((c) => c.id === id) ?? tasks.card(id),
-    openMockup,
+    openLarge,
   );
 
-  /** The mockup shown large over chat and rail (`?mockup=`), and its task's cards. */
+  /** The mockup or note shown large over chat and rail (`?mockup=`), and its task's cards. */
   const mockup = $derived(mockupOfSearch(router.search));
   const mockupTask = $derived(mockup?.taskId ?? taskId);
   const mockupCards = $derived(mockup ? tasks.detail(mockupTask)?.cards : undefined);
-  const mockupCard = $derived.by((): MockupItem | null => {
-    const card = mockupCards?.find((c) => c.id === mockup?.cardId);
-    return card?.kind === 'mockup' ? card : null;
+  const largeCard = $derived(mockupCards?.find((c) => c.id === mockup?.cardId) ?? null);
+  const mockupCard = $derived(largeCard?.kind === 'mockup' ? largeCard : null);
+  const largeNote = $derived(largeCard?.kind === 'note' ? largeCard : null);
+
+  /** The large note as the sticky shows it; the brief stays read-only here. */
+  const largeNoteView = $derived.by((): RailNoteView | null => {
+    if (!largeNote) return null;
+    const author = largeNote.sourceSessionId ?? largeNote.data.source?.agentId ?? null;
+    const brief = mockupCards?.find((c) => c.kind === 'note')?.id === largeNote.id;
+    return {
+      id: largeNote.id,
+      text: largeNote.data.text,
+      brief,
+      who:
+        author === null
+          ? 'You'
+          : (agents.get(author)?.title ?? tasks.agent(author)?.title ?? 'Agent'),
+      when: formatAge(Date.now() - Date.parse(largeNote.updatedAt)),
+      full: true,
+      color: largeNote.data.color,
+      pinned: largeNote.pinned,
+      onChat: largeNote.data.onChat === true,
+      items: noteItemCount(splitNoteTitle(largeNote.data.text).body),
+      edit: false,
+      locked: brief,
+    };
   });
 
-  function openMockup(card: MockupItem) {
+  /** The note shown as a strip on the chat, if any. */
+  const stripNote = $derived(chatNote(tasks.detail(taskId)?.cards ?? []));
+  /** A pinned note the rail scrolls to and highlights, after a tap on the strip. */
+  let focusNote = $state<ItemId | null>(null);
+
+  function openStripNote(note: NoteItem) {
+    if (note.pinned) {
+      focusNote = note.id;
+      railNav.overview();
+    } else {
+      railNav.open({ kind: 'card', cardId: note.id });
+    }
+  }
+
+  function openLarge(card: MockupItem | NoteItem) {
     const path = taskPath(taskId);
     // A search hit's `?card=` gives way to the task, so closing the mockup leads there.
     if (new URLSearchParams(router.search).has('card')) {
@@ -345,22 +389,59 @@
 {/snippet}
 
 {#snippet cover()}
-  <MockupFull
-    card={mockupCard}
-    loading={mockupCards === undefined}
-    earlier={mockupCard && mockupCards
-      ? earlierVersions(mockupCards, mockupCard.id).map((c) => c.id)
-      : []}
-    onVersion={(id: ItemId) => {
-      const path = taskPath(taskId);
-      const of = mockup?.taskId ?? null;
-      router.navigate(`${path}${withMockup(router.search, { cardId: id, taskId: of })}`, {
-        replace: true,
-      });
-    }}
-    onClose={closeMockup}
-    {compact}
-  />
+  {#if largeNote}
+    {@const note = largeNote}
+    {@const home = note.taskId ?? mockupTask}
+    <NoteFull
+      note={largeNoteView}
+      loading={false}
+      onTextChange={(text: string) => {
+        tasks.editNote(home, note.id, text);
+      }}
+      onTextCommit={() => {
+        tasks.commitNote(note.id);
+      }}
+      onColor={(color: NoteColor) => {
+        tasks.setNoteData(home, note.id, { color });
+      }}
+      onPin={(pinned: boolean) => {
+        tasks.pinCard(home, note.id, pinned);
+      }}
+      onChat={(shown: boolean) => {
+        tasks.setNoteData(home, note.id, { onChat: shown });
+      }}
+      onDelete={largeNoteView?.brief
+        ? undefined
+        : () => {
+            const title = splitNoteTitle(note.data.text).title;
+            tasks.deleteNote(home, note, title === null ? 'note' : `“${title}”`);
+            // A phone shows the panel's overview in the overlay's place, so neither the
+            // overlay nor the rail's view of the note is left to step back through.
+            if (compact)
+              router.navigate(`${taskPath(taskId)}?${railSearch(null)}`, { replace: true });
+            else closeMockup();
+          }}
+      onClose={closeMockup}
+      {compact}
+    />
+  {:else}
+    <MockupFull
+      card={mockupCard}
+      loading={mockupCards === undefined}
+      earlier={mockupCard && mockupCards
+        ? earlierVersions(mockupCards, mockupCard.id).map((c) => c.id)
+        : []}
+      onVersion={(id: ItemId) => {
+        const path = taskPath(taskId);
+        const of = mockup?.taskId ?? null;
+        router.navigate(`${path}${withMockup(router.search, { cardId: id, taskId: of })}`, {
+          replace: true,
+        });
+      }}
+      onClose={closeMockup}
+      {compact}
+    />
+  {/if}
 {/snippet}
 
 {#snippet rail()}
@@ -368,7 +449,11 @@
     {taskId}
     nav={railNav}
     shownChat={sessionId}
-    onMockup={openMockup}
+    onLarge={openLarge}
+    {focusNote}
+    onFocused={() => {
+      focusNote = null;
+    }}
     onClosed={leave}
     {compact}
   />
@@ -406,6 +491,18 @@
         Dismiss
       </button>
     </p>
+  {/if}
+  {#if task && stripNote}
+    {@const note = stripNote}
+    <NoteStrip
+      title={splitNoteTitle(note.data.text).title ?? noteFirstLine(note.data.text) ?? 'Note'}
+      color={note.data.color}
+      items={noteItemCount(splitNoteTitle(note.data.text).body)}
+      age={formatAge(Date.now() - Date.parse(note.updatedAt))}
+      onOpen={() => {
+        openStripNote(note);
+      }}
+    />
   {/if}
   <div class="content">
     {#if !task}

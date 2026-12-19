@@ -163,6 +163,10 @@ const NoteCreateInput = z.strictObject({
     .max(NOTE_TEXT_MAX)
     .describe(`Markdown text, up to ${String(NOTE_TEXT_MAX)} characters`),
   color: NoteColor.optional().describe(`One of ${NOTE_COLORS.join(', ')}; default white`),
+  onChat: z
+    .boolean()
+    .optional()
+    .describe('Show it as a one-line strip at the top of the task’s chat; default false'),
 });
 
 const note: KindHandler<NoteItem, typeof NoteCreateInput> = {
@@ -193,6 +197,7 @@ const note: KindHandler<NoteItem, typeof NoteCreateInput> = {
         text: input.text,
         color: input.color ?? 'white',
         source: { agentId: ctx.callerAgentId },
+        ...(input.onChat !== undefined && { onChat: input.onChat }),
       },
       ...NOT_A_CARD,
       createdAt: ctx.now,

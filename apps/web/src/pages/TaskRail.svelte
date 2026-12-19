@@ -27,12 +27,14 @@
     type FeedAgent,
     type ItemId,
     type MockupItem,
+    type NoteColor,
     type NoteItem,
     type Task,
     type TaskId,
   } from '@modelboard/shared';
   import { untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
+  import StickyNote from '../components/molecules/StickyNote.svelte';
   import ContextRail from '../components/organisms/ContextRail.svelte';
   import RailFile from '../components/organisms/RailFile.svelte';
   import TaskAccountSwitchForm from '../components/organisms/TaskAccountSwitchForm.svelte';
@@ -51,8 +53,10 @@
   } from '../components/types.ts';
   import { catchupShape } from '../lib/core/catchup.ts';
   import { itemLabel } from '../lib/core/itemChips.ts';
+  import { splitNoteTitle } from '../lib/core/noteTitle.ts';
   import {
     earlierVersions,
+    noteItemCount,
     railItems,
     splitSubTasks,
     subTaskRows,
@@ -62,7 +66,7 @@
   import { groupTranscript, type AttachedItem } from '../lib/core/transcript.ts';
   import type { MergeCandidate } from '../lib/core/taskMerge.ts';
   import { chatState, chatStateLabel } from '../lib/core/statusState.ts';
-  import { formatAge, formatElapsed } from '../lib/core/usage.ts';
+  import { formatAge } from '../lib/core/usage.ts';
   import { handoffBlocked, pickupBlocked } from '../lib/core/pickup.ts';
   import { taskChatPath, taskPath } from '../lib/routing/routes.ts';
   import {
@@ -101,15 +105,31 @@
     nav: RailNavigation;
     /** The chat the middle column shows. */
     shownChat: AgentId | null;
-    /** Shows a mockup card large over the task view; `nav` sends this task's there itself. */
-    onMockup: (card: MockupItem) => void;
+    /**
+     * Shows a mockup or note card large over the task view; `nav` sends this task's mockups
+     * there itself.
+     */
+    onLarge: (card: MockupItem | NoteItem) => void;
+    /** A pinned note to scroll to and highlight once the overview shows it, e.g. from the chat. */
+    focusNote?: ItemId | null;
+    /** `focusNote` was shown. */
+    onFocused?: (() => void) | undefined;
     /** The owner closed the task from here; its own page takes a phone back. */
     onClosed?: (() => void) | undefined;
     /** Small screens: 48px tap targets. */
     compact?: boolean;
   }
 
-  let { taskId, nav, shownChat, onMockup, onClosed, compact = false }: Props = $props();
+  let {
+    taskId,
+    nav,
+    shownChat,
+    onLarge,
+    focusNote = null,
+    onFocused,
+    onClosed,
+    compact = false,
+  }: Props = $props();
 
   const tasks = getTasksStore();
   const projects = getProjectsStore();
@@ -188,8 +208,6 @@
     return sessions.find((s) => s.id === id)?.title ?? agents.get(id)?.title ?? 'Agent';
   }
 
-  const ago = (at: string): string => formatElapsed(now - Date.parse(at));
-
   function noteView(card: NoteItem): RailNoteView {
     const author = card.sourceSessionId ?? card.data.source?.agentId ?? null;
     const home = homeOf(card);
@@ -201,9 +219,12 @@
       text: card.data.text,
       brief: card.id === briefId || otherBrief,
       who: author === null ? 'You' : sessionName(author),
-      when: ago(card.updatedAt),
+      when: formatAge(now - Date.parse(card.updatedAt)),
       full: devicePrefs.noteFull.includes(card.id),
-      folded: devicePrefs.noteFolded.includes(card.id),
+      color: card.data.color,
+      pinned: card.pinned,
+      onChat: card.data.onChat === true,
+      items: noteItemCount(splitNoteTitle(card.data.text).body),
       edit: card.id === newNoteId,
       locked:
         otherBrief || (card.id === briefId && startedAt !== null && card.createdAt <= startedAt),
@@ -265,14 +286,17 @@
     open: task?.lifecycle === 'open',
     subTasks: split.open.map(taskRow),
     doneSubTasks: split.done.map(taskRow),
-    items: railItems(cards).map(({ card, version }) => ({
-      id: card.id,
-      kind: card.kind,
-      title: itemLabel(card).title,
-      age: formatAge(now - Date.parse(card.createdAt)),
-      version,
-      image: rowImage(card),
-    })),
+    items: railItems(cards)
+      .filter(({ card }) => !(card.kind === 'note' && card.pinned))
+      .map(({ card, version }) => ({
+        id: card.id,
+        kind: card.kind,
+        title: itemLabel(card).title,
+        age: formatAge(now - Date.parse(card.createdAt)),
+        version,
+        image: rowImage(card),
+        color: card.kind === 'note' ? card.data.color : undefined,
+      })),
     chats: sessions
       .filter((s) => s.closedAt === null)
       .sort(byActivity)
@@ -358,10 +382,58 @@
     onNoteFull: (id: ItemId, full: boolean) => {
       devicePrefs.setNoteFull(id, full);
     },
-    onNoteFolded: (id: ItemId, folded: boolean) => {
-      devicePrefs.setNoteFolded(id, folded);
+    onNoteColor: (id: ItemId, color: NoteColor) => {
+      const card = cardOf(id);
+      tasks.setNoteData(card ? homeOf(card) : taskId, id, { color });
+    },
+    onNotePin: (id: ItemId, pinned: boolean) => {
+      const card = cardOf(id);
+      tasks.pinCard(card ? homeOf(card) : taskId, id, pinned);
+    },
+    onNoteChat: (id: ItemId, shown: boolean) => {
+      const card = cardOf(id);
+      tasks.setNoteData(card ? homeOf(card) : taskId, id, { onChat: shown });
+    },
+    onNoteLarge: (card: NoteItem) => {
+      onLarge(card);
+    },
+    onNoteDelete: (card: NoteItem) => {
+      const title = splitNoteTitle(card.data.text).title;
+      tasks.deleteNote(homeOf(card), card, title === null ? 'note' : `“${title}”`);
     },
   };
+
+  /** The task's pinned notes, shown open at the top of the overview, newest first. */
+  const pinnedNotes = $derived(
+    railItems(cards).flatMap(({ card }) => (card.kind === 'note' && card.pinned ? [card] : [])),
+  );
+
+  // A note deleted while open here (or in the large view over it) takes the rail back.
+  $effect(() => {
+    const target = current;
+    if (target?.kind === 'card' && tasks.deletedHere(target.cardId)) untrack(() => nav.back());
+  });
+
+  /** The pinned note highlighted after the chat's strip led to it. */
+  let flashId = $state<ItemId | null>(null);
+
+  $effect(() => {
+    const id = focusNote;
+    if (id === null || current !== null || !pinnedNotes.some((n) => n.id === id)) return;
+    untrack(() => {
+      document
+        .querySelector(`.pinned-notes [data-note="${id}"]`)
+        ?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      flashId = id;
+      onFocused?.();
+    });
+    const timer = setTimeout(() => {
+      flashId = null;
+    }, 1600);
+    return () => {
+      clearTimeout(timer);
+    };
+  });
 
   // What opened targets need from the project.
   const files = $derived(projectId ? filesStores.get(projectId) : null);
@@ -391,6 +463,7 @@
       },
       note: (card) => noteView(card),
       ...noteActions,
+      compact,
       onOpen: actions.onOpen,
     };
   });
@@ -803,13 +876,56 @@
   />
 {/snippet}
 
+{#snippet pinnedNoteList()}
+  {#if pinnedNotes.length > 0 && cardCtx}
+    {@const ctx = cardCtx}
+    <div class="pinned-notes">
+      {#each pinnedNotes as card (card.id)}
+        {@const note = noteView(card)}
+        <StickyNote
+          {note}
+          {compact}
+          flash={flashId === card.id}
+          onTextChange={(text: string) => {
+            ctx.onNoteText(card.id, text);
+          }}
+          onTextCommit={() => {
+            ctx.onNoteCommit(card.id);
+          }}
+          onFull={(full: boolean) => {
+            ctx.onNoteFull(card.id, full);
+          }}
+          onColor={(color: NoteColor) => {
+            ctx.onNoteColor(card.id, color);
+          }}
+          onPin={(pinned: boolean) => {
+            ctx.onNotePin(card.id, pinned);
+          }}
+          onChat={(shown: boolean) => {
+            ctx.onNoteChat(card.id, shown);
+          }}
+          onOpenLarge={() => {
+            ctx.onNoteLarge(card);
+          }}
+          onDelete={note.brief
+            ? undefined
+            : () => {
+                ctx.onNoteDelete(card);
+              }}
+        />
+      {/each}
+    </div>
+  {/if}
+{/snippet}
+
 {#if current?.kind === 'task'}
-  <SubTaskRail taskId={current.taskId} onBack={nav.back} {onMockup} {compact} />
+  <SubTaskRail taskId={current.taskId} onBack={nav.back} {onLarge} {compact} />
 {:else}
   <ContextRail
     {view}
     {actions}
     {taskRows}
+    pinnedNotes={pinnedNoteList}
     content={current ? content : undefined}
     contentTitle={current ? targetTitle(current) : ''}
     onBack={nav.back}
@@ -818,6 +934,12 @@
 {/if}
 
 <style>
+  .pinned-notes {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
   .home-line {
     flex: none;
     overflow: hidden;

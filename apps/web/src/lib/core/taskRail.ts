@@ -39,8 +39,11 @@ const draftNote = (op: Extract<CardWrite, { kind: 'createItem' }>, at: Timestamp
     height: 240,
     z: 0,
     taskId: op.input.taskId ?? null,
+    pinned: op.input.pinned ?? false,
+    sourceSessionId: op.input.sourceSessionId ?? null,
+    supersedesId: op.input.supersedesId ?? null,
     kind: 'note',
-    data: { text: data?.text ?? '', color: data?.color ?? NOTE_DEFAULT_DATA.color },
+    data: { ...data, text: data?.text ?? '', color: data?.color ?? NOTE_DEFAULT_DATA.color },
     createdAt: at,
     updatedAt: at,
   };
@@ -48,7 +51,7 @@ const draftNote = (op: Extract<CardWrite, { kind: 'createItem' }>, at: Timestamp
 
 /**
  * `taskId`'s cards with the board writes not sent yet applied, oldest first: notes the owner
- * added, edits to their data, deletions. Other writes pass through untouched.
+ * added, edits to their data and pin, deletions. Other writes pass through untouched.
  */
 export const cardsWithWrites = (
   cards: readonly BoardItem[],
@@ -66,11 +69,17 @@ export const cardsWithWrites = (
         }
         break;
       case 'updateItem': {
-        const data = op.patch.data;
-        if (!data) break;
+        const { data, pinned } = op.patch;
+        if (!data && pinned === undefined) break;
         // Kinds validate their data on the server; locally a merge is what the edit shows.
         shown = shown.map((c) =>
-          c.id === op.itemId ? ({ ...c, data: { ...c.data, ...data } } as BoardItem) : c,
+          c.id === op.itemId
+            ? ({
+                ...c,
+                ...(pinned !== undefined && { pinned }),
+                ...(data && { data: { ...c.data, ...data } }),
+              } as BoardItem)
+            : c,
         );
         break;
       }
@@ -127,6 +136,34 @@ export const railItems = (cards: readonly BoardItem[]): RailCardRow[] => {
     .filter((c) => c.kind !== 'handoff' && !replaced.has(c.id))
     .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt))
     .map((card) => ({ card, version: earlierVersions(cards, card.id).length + 1 }));
+};
+
+/** The note shown as a strip on the task's chat: the latest changed one marked for it, or null. */
+export const chatNote = (cards: readonly BoardItem[]): NoteItem | null => {
+  const replaced = new Set(cards.flatMap((c) => (c.supersedesId ? [c.supersedesId] : [])));
+  let shown: NoteItem | null = null;
+  for (const card of cards) {
+    if (card.kind !== 'note' || card.data.onChat !== true || replaced.has(card.id)) continue;
+    if (shown === null || card.updatedAt > shown.updatedAt) shown = card;
+  }
+  return shown;
+};
+
+/**
+ * How many items a note lists: its top-level list items, else its `###` headings; 0 when it has
+ * neither. Fenced code is skipped.
+ */
+export const noteItemCount = (text: string): number => {
+  let items = 0;
+  let headings = 0;
+  let fenced = false;
+  for (const line of text.split('\n')) {
+    if (/^(```|~~~)/.test(line)) fenced = !fenced;
+    if (fenced) continue;
+    if (/^(?:[-*+]|\d+[.)])[ \t]+\S/.test(line)) items += 1;
+    else if (/^###[ \t]+\S/.test(line)) headings += 1;
+  }
+  return items > 0 ? items : headings;
 };
 
 /** A sub-task row: the task and how deep it sits under the shown one (0: a direct child). */

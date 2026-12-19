@@ -21,7 +21,7 @@
   } from '../types.ts';
 
   /**
-   * The task view's context rail, top to bottom: Catch-up, Chats, Sub-tasks, Resources, and
+   * The task view's context rail, top to bottom: pinned notes, Catch-up, Chats, Sub-tasks, Resources, and
    * Task (pin, rename, close, merge…; a row with a form opens it in place under the row).
    * Something opened from it (or from the chat) replaces the overview under a slim back row.
    */
@@ -30,6 +30,8 @@
     actions: ContextRailActions;
     /** The Task section's rows; none: no section. */
     taskRows?: readonly MenuRow[];
+    /** The overview's first block: the task's pinned notes. */
+    pinnedNotes?: Snippet | undefined;
     /** What shows in place of the overview; absent: the overview. */
     content?: Snippet | undefined;
     /** The shown content's name, on the back row. */
@@ -43,6 +45,7 @@
     view,
     actions,
     taskRows = [],
+    pinnedNotes,
     content,
     contentTitle = '',
     onBack,
@@ -113,6 +116,7 @@
     <div class="content">{@render content()}</div>
   {:else}
     <div class="overview">
+      {@render pinnedNotes?.()}
       {#if view.catchup}
         <RailCatchup
           view={view.catchup}
@@ -262,6 +266,10 @@
               >
                 {#if card.image !== undefined}
                   <img class="row-thumb" src={card.image} alt="" loading="lazy" decoding="async" />
+                {:else if card.color !== undefined}
+                  <span class="kind">
+                    <span class="swatch" style:background="var(--note-{card.color})"></span>
+                  </span>
                 {:else}
                   <span class="kind"><Icon icon={cardIcon(card.kind)} size={14} /></span>
                 {/if}
@@ -316,6 +324,13 @@
 </div>
 
 <style>
+  .swatch {
+    width: 12px;
+    height: 12px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: 3px;
+  }
+
   .rail.compact {
     --touch-min: 48px;
   }

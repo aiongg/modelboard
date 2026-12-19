@@ -1,4 +1,11 @@
-import type { BoardItem, DiffData, ItemId, ItemKind, NoteItem } from '@modelboard/shared';
+import type {
+  BoardItem,
+  DiffData,
+  ItemId,
+  ItemKind,
+  NoteColor,
+  NoteItem,
+} from '@modelboard/shared';
 import type { Component } from 'svelte';
 import type {
   DiffWindowView,
@@ -34,7 +41,14 @@ export interface RailCardContext {
   readonly onNoteText: (id: ItemId, text: string) => void;
   readonly onNoteCommit: (id: ItemId) => void;
   readonly onNoteFull: (id: ItemId, full: boolean) => void;
-  readonly onNoteFolded: (id: ItemId, folded: boolean) => void;
+  readonly onNoteColor: (id: ItemId, color: NoteColor) => void;
+  readonly onNotePin: (id: ItemId, pinned: boolean) => void;
+  readonly onNoteChat: (id: ItemId, shown: boolean) => void;
+  readonly onNoteLarge: (card: NoteItem) => void;
+  /** Deletes the note, with Undo. */
+  readonly onNoteDelete: (card: NoteItem) => void;
+  /** Small screens: menus open as sheets. */
+  readonly compact: boolean;
   readonly onOpen: OpenInRail;
 }
 

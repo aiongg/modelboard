@@ -41,7 +41,8 @@
     position: fixed;
     bottom: calc(96px + env(safe-area-inset-bottom, 0px));
     left: 50%;
-    z-index: var(--z-tooltip);
+    /* Over the phone's full-screen views too, which sit over the top bar. */
+    z-index: calc(var(--z-topbar) + 2);
     display: flex;
     align-items: center;
     gap: var(--space-3);

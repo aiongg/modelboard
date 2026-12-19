@@ -2,7 +2,7 @@
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import EllipsisVertical from '@lucide/svelte/icons/ellipsis-vertical';
-  import { tick } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
   import Popover from '../atoms/Popover.svelte';
@@ -24,6 +24,8 @@
     dot?: boolean;
     /** Which edge of the button the popover lines up with. */
     align?: 'start' | 'end';
+    /** Shows above the rows, e.g. colour swatches; `close` shuts the menu after a pick. */
+    header?: Snippet<[close: () => void]> | undefined;
   }
 
   let {
@@ -35,6 +37,7 @@
     icon = EllipsisVertical,
     dot = false,
     align = 'end',
+    header,
   }: Props = $props();
 
   let open = $state(false);
@@ -129,6 +132,7 @@
         </button>
         {@render step.submenu(close)}
       {:else}
+        {@render header?.(close)}
         <div class="rows" role="menu" aria-label={label}>
           {#each rows as row (row.id)}
             <button

@@ -27,6 +27,11 @@ export const NoteData = z.object({
   color: NoteColor,
   /** The agent this note came from, if any. */
   source: z.object({ agentId: AgentId }).optional(),
+  /**
+   * Shown as a strip at the top of its task's chat. Absent means false: notes written before
+   * the field existed, and workers on earlier releases, leave it out.
+   */
+  onChat: z.boolean().optional(),
 });
 export type NoteData = z.infer<typeof NoteData>;
 
